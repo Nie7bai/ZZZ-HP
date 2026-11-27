@@ -1165,11 +1165,10 @@ function normalizeConvert(value: unknown): BuffEffect['convert'] {
     from,
     panelSource,
     ratioPercent: readNumber(entry.ratioPercent),
-    ratioLevelSource:
-      typeof ratioLevelRaw === 'string' && isSkillConvertFromKey(ratioLevelRaw)
-        ? ratioLevelRaw
-        : undefined,
     // 0 / 缺省不落字段：保持旧数据的序列化形状不变
+    ...(typeof ratioLevelRaw === 'string' && isSkillConvertFromKey(ratioLevelRaw)
+      ? { ratioLevelSource: ratioLevelRaw }
+      : {}),
     ...(((ratioPercentPerLevelRaw == null || ratioPercentPerLevelRaw === ''
       ? 0
       : readNumber(ratioPercentPerLevelRaw)) || 0) !== 0
