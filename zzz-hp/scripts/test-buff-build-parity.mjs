@@ -31,6 +31,7 @@ import {
   isEnvironmentBuffSourceKey,
 } from '../src/utils/panelBuffCalc.ts'
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
+import { normalizeSkillSubcategoryMultFields } from '../src/utils/skillSubcategoryMult.ts'
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { schemeActivePanels, schemeAffixInputs } from '../src/utils/agentPanelSources.ts'
 import { BUFFS_JSON, DEV_ROOT, FRONTEND_ROOT, resolveSchemePath } from './_paths.mjs'
@@ -57,6 +58,14 @@ const FIXTURES = [
 ]
 
 const buffs = JSON.parse(fs.readFileSync(BUFFS_JSON, 'utf8'))
+
+// 与 App 读取入口同口径（stores/calculatorBuffs.ts 的 normalizeSkillSubcategory）：
+// 后端 JSON 的小类倍率修正存「百分点」（100 = ×1），而 resolveSkillMults 运行时只吃比率。
+// 直接把原始 JSON 喂进结算，会让倍率修正按 100 倍生效（本快照曾因此整体差 ×100）。
+buffs.skillSubcategories = (buffs.skillSubcategories ?? []).map((sub) => ({
+  ...sub,
+  ...normalizeSkillSubcategoryMultFields(sub),
+}))
 
 /** 固定口径的评估输入（与改造无关，必须稳定） */
 const FIXED_COUNTS = { ...createEmptyAffixCounts(), atkPercent: 20 }
