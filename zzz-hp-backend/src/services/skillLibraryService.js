@@ -17,7 +17,7 @@ const RETIRED_PUBLIC_ANOMALY_IDS = ['sk-public-anomaly-frost']
 
 let ensured = false
 
-async function ensureTable() {
+export async function ensureSkillLibrarySchema() {
   if (ensured) return
   await pool.query(`
     CREATE TABLE IF NOT EXISTS calculator_skills (
@@ -180,7 +180,6 @@ function rowToDoc(row) {
 }
 
 export async function listSkills() {
-  await ensureTable()
   const [rows] = await pool.query(
     `SELECT * FROM ${TABLE} ORDER BY agent_id ASC, damage_type ASC, sort_order ASC, name ASC, id ASC`,
   )
@@ -203,7 +202,7 @@ export async function listAgentSkills(agentId) {
 }
 
 export async function upsertSkill(doc) {
-  await ensureTable()
+  await ensureSkillLibrarySchema()
   let id = String(doc.id ?? '').trim()
   const agentId = String(doc.agentId ?? '').trim()
   const name = String(doc.name ?? '').trim()
@@ -290,7 +289,7 @@ export async function upsertSkill(doc) {
 }
 
 export async function deleteSkill(id) {
-  await ensureTable()
+  await ensureSkillLibrarySchema()
   const safeId = String(id ?? '').trim()
   if (!safeId) throw new Error('缺少招式 ID')
   await pool.query(`DELETE FROM ${TABLE} WHERE id = ?`, [safeId])
