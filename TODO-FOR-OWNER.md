@@ -35,7 +35,13 @@
 17. JSON 会话入库
 18. 临界推演 mock
 19. 增益录入工具化
-20. ⏳ **弱伤（dmgPenalty）展示口径不一致**（低优先级，当前无实际影响）
+20. ⏳ **数据库排序规则（collation）不一致**（中优先级，当前不阻塞业务；2026-11-27 记录，暂不处理）
+    - 背景：字符集均为 `utf8mb4`，不一致的是排序规则。数据库默认与 `init_schema.sql` 的已声明表使用 `utf8mb4_unicode_ci`，但 `calculator_skills`、`calculator_skill_groups`、`calculator_damage_event_modes`、`affix_preset_*` 等运行时建表使用 `utf8mb4_0900_ai_ci`。
+    - 根因：运行时 DDL 只写 `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`，未显式写 `COLLATE`；MySQL 8 会使用字符集默认的 `utf8mb4_0900_ai_ci`。`CREATE TABLE IF NOT EXISTS` 不会纠正已经建成的表。
+    - 当前影响：现有业务没有跨这些表直接执行 SQL JOIN，数据和计算未受实际影响；JSON 内容不含 collation 元数据，也不受影响。
+    - 明确风险：直接跨表关联（如 `character.id = calculator_skills.agent_id`）会报 `ER_CANT_AGGREGATE_2COLLATIONS`（1267）；也无法为这些字段增加外键。两套规则对尾部空格的比较不同（`unicode_ci` 为 PAD SPACE，`0900_ai_ci` 为 NO PAD），少数字符的排序也可能不同。
+    - 后续处理需先决定统一方向（`utf8mb4_unicode_ci` 或 `utf8mb4_0900_ai_ci`），再备份、迁移相关表、修正运行时 DDL 与 `init_schema.sql`，并验证唯一键、关联查询、导出和 JSON 导入匹配。未执行任何迁移。
+21. ⏳ **弱伤（dmgPenalty）展示口径不一致**（低优先级，当前无实际影响）
     - 背景：弱伤是减益，规则为「从增伤区里扣」（`1 + (增伤% − 弱伤%)/100`），**不是独立乘区**，故界面无需独立展示弱伤区——这点已确认无误。
     - 问题：通用乘区是直伤与异常**共用的底座**，而异常链**不扣弱伤**，因此引擎的通用乘区刻意用【未扣弱伤】的增伤区计算，直伤/命破/锐化链再在通用乘区之外单独补扣。结果是弱伤非 0 时，界面「增伤区」显示已扣弱伤的值（如 1.3），而「通用乘区」用的是未扣的值（等价于 1.5），**两点口径不一致**，用户拿界面数字手算会对不上。
     - 实测（增伤 50%、弱伤 20）：界面增伤区 1.3、通用乘区 1437.54，手算应得 1245.92。
