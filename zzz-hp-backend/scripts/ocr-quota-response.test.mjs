@@ -24,7 +24,9 @@ test('OCR 配额耗尽时返回 429，而不是云服务失败 502', async () =>
   const quotaPath = new URL('../data/ocr-quota.json', import.meta.url)
   const original = fs.readFileSync(quotaPath, 'utf8')
   const quota = JSON.parse(original)
-  quota.globalUsed = 1000
+  const now = new Date()
+  quota.month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  quota.globalUsed = Number.MAX_SAFE_INTEGER
   fs.writeFileSync(quotaPath, JSON.stringify(quota), 'utf8')
   const res = createResponse()
   await recognizePanel(
