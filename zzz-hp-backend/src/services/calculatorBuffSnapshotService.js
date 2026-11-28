@@ -2,14 +2,7 @@ import { listCalculatorBuffs, upsertAgent, upsertBangboo, upsertDriveDisc, upser
 import { listDamageEventModes, upsertDamageEventMode } from './damageEventModeService.js'
 import { listSkills, upsertSkill } from './skillLibraryService.js'
 import { listSkillGroups, upsertSkillGroup } from './skillGroupService.js'
-import {
-  assertAgentSkillConditions,
-  assertCurrentSkillTargetDocument,
-  assertDriveDiscSkillConditions,
-  assertSkillHasNoLegacyAnchor,
-  assertSnapshotHasNoLegacySkillConditions,
-  assertWengineSkillConditions,
-} from '../utils/calculatorSkillConditionValidation.js'
+import { assertCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import {
   DEFAULT_AFFIX_PRESET_SCHEME,
   listAffixPreset,
@@ -152,7 +145,6 @@ export function coerceCalculatorBuffSnapshot(raw) {
   if (typeof raw !== 'object') throw new Error('JSON 须为对象')
 
   // 旧小类 / 追加攻击分区或旧招式条件在导入前必须报错，不能丢弃后当作不限招式（Spec §6.1–2）。
-  assertSnapshotHasNoLegacySkillConditions(raw)
   assertCurrentSkillTargetDocument(raw)
 
   const hasKnownKey = SNAPSHOT_KEYS.some((key) => Array.isArray(raw[key]))
@@ -169,15 +161,12 @@ export function coerceCalculatorBuffSnapshot(raw) {
   }
 
   if (Array.isArray(doc.mindscapeBuffs) || doc.basePanel) {
-    assertAgentSkillConditions(doc, '角色增益')
     return { agents: [doc] }
   }
   if (doc.twoPieceMods || doc.fourPieceBuffs || doc.twoPieceNote != null || doc.fourPieceNote != null) {
-    assertDriveDiscSkillConditions(doc, '驱动盘增益')
     return { driveDiscs: [doc] }
   }
   if (doc.baseAtk != null || doc.baseDef != null || doc.advancedStats || doc.refinementBuffs || doc.fixedBuffs) {
-    assertWengineSkillConditions(doc, '音擎增益')
     return { wengines: [doc] }
   }
   if (doc.fixedMods || doc.refinementMods) return { bangboos: [doc] }
@@ -186,7 +175,6 @@ export function coerceCalculatorBuffSnapshot(raw) {
   }
   if (Array.isArray(doc.events) || doc.modeType) return { damageEventModes: [doc] }
   if (doc.damageType != null && (doc.baseMult != null || doc.skillTypes)) {
-    assertSkillHasNoLegacyAnchor(doc, '招式')
     return { skills: [doc] }
   }
   if (Array.isArray(doc.members) && doc.name && doc.agentId != null) return { skillGroups: [doc] }
@@ -194,7 +182,6 @@ export function coerceCalculatorBuffSnapshot(raw) {
     throw new Error('追加攻击规则已下线：文件仍含旧的追加攻击规则，请先执行离线迁移后再导入。')
   }
   if (doc.profession || doc.element) {
-    assertAgentSkillConditions(doc, '角色增益')
     return { agents: [doc] }
   }
 

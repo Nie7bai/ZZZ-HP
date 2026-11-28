@@ -366,7 +366,7 @@ export interface NanokaSkillPlanUnmatched {
 }
 
 /** 待确认原因：同名多候选 / 生成稳定 ID 被其他归属占用 / 只能靠旧小类命中 */
-export type NanokaSkillPendingReason = 'ambiguousName' | 'stableIdOccupied' | 'legacySubcategory'
+export type NanokaSkillPendingReason = 'ambiguousName' | 'stableIdOccupied'
 
 export interface NanokaSkillPendingCandidate {
   id: string

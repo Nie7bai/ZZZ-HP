@@ -88,7 +88,6 @@ for (const scheme of schemes) {
     slots: scheme.slots,
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId })),
     findSkill: (id) => skillById.get(id) ?? null,
-    skillSubcategories: buffs.skillSubcategories,
   })
   log(`[流程] 招式数=${flow.hits.length} 缺失=${flow.missingSkillIds.length}`)
 
@@ -131,9 +130,6 @@ for (const scheme of schemes) {
       anomalySlotPanels,
       convertSlotPanels: scheme.convertSlotPanels ?? undefined,
       hits: flow.hits,
-      resolveSubcategory: (id) => buffs.skillSubcategories.find((x) => x.id === id) ?? null,
-      skillSubcategories: buffs.skillSubcategories,
-      followUpSkillRules: buffs.followUpSkillRules,
     })
 
   // 复刻组件的 effectiveAnomalySlotPanels：主 C 在转模链里时会不会被剔除（剔除则基准失效）

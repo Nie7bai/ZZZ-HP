@@ -1,20 +1,7 @@
 import type { SkillTypeId } from '@/types/calculator'
-import { DESTRUCTION_SKILL_TYPE_OPTION } from '@/types/calculator'
+import { SKILL_TYPE_OPTIONS } from '@shared/skillTargets.js'
 
-export const SKILL_TYPE_OPTIONS: { id: SkillTypeId; label: string }[] = [
-  { id: 'basic', label: '普通攻击' },
-  { id: 'dodge', label: '闪避' },
-  { id: 'dash', label: '冲刺攻击' },
-  { id: 'dodgeCounter', label: '闪避反击' },
-  { id: 'assist', label: '支援技' },
-  { id: 'special', label: '特殊技' },
-  { id: 'specialBasic', label: '普通特殊技' },
-  { id: 'specialEnhanced', label: '强化特殊技' },
-  { id: 'chain', label: '连携技' },
-  { id: 'ultimate', label: '终结技' },
-  { id: 'followUp', label: '追加攻击' },
-  DESTRUCTION_SKILL_TYPE_OPTION,
-]
+export { SKILL_TYPE_OPTIONS }
 
 /** 子类型自动满足父类型，避免管理员手动勾两遍 */
 const SKILL_TYPE_IMPLIES: Partial<Record<SkillTypeId, SkillTypeId[]>> = {

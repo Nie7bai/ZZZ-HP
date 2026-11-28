@@ -15,8 +15,8 @@ import type {
   ConvertFromKey,
   CustomBuffStatKey,
   SkillCalcContext,
-  SkillTypeId,
 } from '@/types/calculator'
+import { findRetiredSkillField, normalizeSkillTargets } from '@shared/skillTargets.js'
 import { BUFF_APPLY_TARGET_LABELS, CONVERT_FROM_OPTIONS } from '@/types/calculator'
 import {
   ATTRIBUTE_ANOMALY_FIELD_RENAMES,
@@ -306,26 +306,6 @@ export function setEffectSkillTargets(effect: BuffEffect, targets: BuffSkillTarg
   if (targets.length > 0 && normalized.length === 0) return
   effect.skillTargets = normalized
   effect.skillTargetsPendingReview = undefined
-}
-
-export function normalizeNewBuffSkillTarget(value: unknown): BuffSkillTarget | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const entry = value as Record<string, unknown>
-  if (entry.kind === 'skillType') {
-    return isSkillTypeId(entry.skillType)
-      ? { kind: 'skillType', skillType: entry.skillType }
-      : null
-  }
-  if (entry.kind === 'skill') {
-    const skillId = typeof entry.skillId === 'string' ? entry.skillId.trim() : ''
-    return skillId ? { kind: 'skill', skillId } : null
-  }
-  return null
-}
-
-export function normalizeSkillTargets(targets: unknown): BuffSkillTarget[] {
-  if (!Array.isArray(targets)) return []
-  return targets.map(normalizeNewBuffSkillTarget).filter((target) => target != null)
 }
 
 /** 旧扁平 mods → fixed effects */
@@ -1056,12 +1036,6 @@ function normalizeStat(value: unknown): BuffStatKey | CustomBuffStatKey {
   return 'dmgBonus'
 }
 
-const SKILL_TYPE_ID_SET = new Set<SkillTypeId>(SKILL_TYPE_OPTIONS.map((option) => option.id))
-
-function isSkillTypeId(value: unknown): value is SkillTypeId {
-  return typeof value === 'string' && SKILL_TYPE_ID_SET.has(value as SkillTypeId)
-}
-
 function normalizeConvert(value: unknown): BuffEffect['convert'] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
   const entry = value as Record<string, unknown>
@@ -1146,8 +1120,8 @@ function normalizeElementFilter(value: unknown): BuffEffect['elementFilter'] {
 export function normalizeBuffEffect(value: unknown): BuffEffect | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const entry = value as Record<string, unknown>
-  // 旧个人效果/旧导入包可能仍写旧子类类型值（`conditions.damageTypes` / 旧 `scope`）：
-  // 在归一化（白名单）之前换成新值，转换幂等（Spec §4.4.3）。
+  if (findRetiredSkillField(entry)) return null
+  // 属性异常子类和作用域字段先统一到现行命名。
   const legacyMigrated = migrateAttributeAnomalyNamingDeep({
     scope: entry.scope,
     conditions: entry.conditions,
@@ -1186,8 +1160,7 @@ export function normalizeBuffEffect(value: unknown): BuffEffect | null {
     skillTargets: Array.isArray(entry.skillTargets)
       ? (entry.skillTargets as BuffSkillTarget[])
       : undefined,
-    skillTargetsPendingReview: entry.skillTargetsPendingReview === true ||
-      Boolean(entry.skillCategory || entry.skillSubcategoryId) ? true : undefined,
+    skillTargetsPendingReview: entry.skillTargetsPendingReview === true ? true : undefined,
     elementFilter: normalizeElementFilter(entry.elementFilter),
     kind: normalizeKind(entry.kind),
     stat: normalizeStat(entry.stat),

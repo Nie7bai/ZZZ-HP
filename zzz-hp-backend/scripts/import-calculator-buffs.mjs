@@ -26,7 +26,7 @@ import {
   normalizeTwoPieceMods,
   normalizeWengineAdvancedStats,
 } from '../src/utils/calculatorBuffFields.js'
-import { assertSnapshotHasNoLegacySkillConditions } from '../src/utils/calculatorSkillConditionValidation.js'
+import { assertCurrentSkillTargetDocument } from '../src/utils/calculatorSkillConditionValidation.js'
 import { upsertDamageEventMode } from '../src/services/damageEventModeService.js'
 import { upsertSkill } from '../src/services/skillLibraryService.js'
 import { upsertSkillGroup } from '../src/services/skillGroupService.js'
@@ -223,7 +223,7 @@ async function main() {
   }
 
   const data = JSON.parse(fs.readFileSync(filePath, 'utf8'))
-  assertSnapshotHasNoLegacySkillConditions(data)
+  assertCurrentSkillTargetDocument(data)
   const agents = (data.agents ?? []).map(normalizeAgent).filter((x) => x.id)
   const bangboos = (data.bangboos ?? []).map(normalizeBangboo).filter((x) => x.id)
   const driveDiscs = (data.driveDiscs ?? []).map(normalizeDriveDisc).filter((x) => x.id)

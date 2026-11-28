@@ -109,7 +109,6 @@ interface SkillGapRow {
 const SKILL_PENDING_REASON_LABELS: Record<NanokaSkillPendingReason, string> = {
   ambiguousName: '有多个同名招式',
   stableIdOccupied: '采集 ID 已被其他招式占用',
-  legacySubcategory: '只有旧小类匹配',
 }
 
 const STATUS_ORDER: readonly NanokaFieldStatus[] = [

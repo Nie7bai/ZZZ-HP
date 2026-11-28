@@ -19,6 +19,8 @@
  *   - 不读取旧小类目录，也不再按名称回落到旧锚点；只用 stable ID 与归一化名称匹配。
  */
 
+import { assertCurrentSkillTargetDocument } from '../../utils/calculatorSkillConditionValidation.js'
+
 const NANOKA_CATEGORY_TO_SKILL_TYPES = {
   basic: ['basic'],
   dodge: ['dodge'],
@@ -460,6 +462,7 @@ export function planAgentSkillImport({
 
   const librarySkills = Array.isArray(existingSkills) ? existingSkills : []
   const agentSkills = librarySkills.filter((skill) => String(skill.agentId ?? '') === agentId)
+  assertCurrentSkillTargetDocument(agentSkills, 'Nanoka 招式库')
   const usedIds = new Set(librarySkills.map((skill) => String(skill.id)))
 
   const create = []
@@ -579,8 +582,7 @@ export function planAgentSkillImport({
             damagePercentageGrowth: !sameGrowth,
             multSource: !sameSource,
           },
-          // 策略 B：重导入只更新倍率相关，保留 element / skillTypes / note / settlementMult 等；
-          // 旧锚点字段不再写回。
+          // 策略 B：重导入只更新倍率相关，保留 element / skillTypes / note / settlementMult 等。
           doc: { ...existing, ...multFields },
         })
       }

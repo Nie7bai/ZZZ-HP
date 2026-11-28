@@ -1,4 +1,5 @@
 import pool from '../config/db.js'
+import { assertCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 
 const TABLE = '`calculator_skills`'
 
@@ -261,6 +262,7 @@ export async function listAgentSkills(agentId) {
 }
 
 export async function upsertSkill(doc) {
+  assertCurrentSkillTargetDocument(doc, '招式保存')
   await ensureSkillLibrarySchema()
   let id = String(doc.id ?? '').trim()
   const agentId = String(doc.agentId ?? '').trim()

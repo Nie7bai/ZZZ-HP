@@ -1,4 +1,4 @@
-import { assertEffectListSkillConditions } from './calculatorSkillConditionValidation.js'
+import { assertCurrentSkillTargetDocument } from './calculatorSkillConditionValidation.js'
 import pool from '../config/db.js'
 
 let schemaEnsured = false
@@ -69,6 +69,7 @@ export function parseFieldBuffSetsJson(value) {
 export function serializeFieldBuffSets(value) {
   const sets = parseFieldBuffSetsJson(value)
   if (!sets.length) return null
+  assertCurrentSkillTargetDocument(sets, '场地 Buff')
   try {
     return JSON.stringify(JSON.parse(JSON.stringify(sets)))
   } catch {
@@ -225,7 +226,7 @@ export function parseEffectBlocksJson(value) {
 export function serializeEffectBlocks(value) {
   const blocks = parseEffectBlocksJson(value)
   if (!blocks) return null
-  for (const block of blocks) assertEffectListSkillConditions(block?.effects, '环境 Buff')
+  assertCurrentSkillTargetDocument(blocks, '环境 Buff')
   try {
     return JSON.stringify(blocks)
   } catch {

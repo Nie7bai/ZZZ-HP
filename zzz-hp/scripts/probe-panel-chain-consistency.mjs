@@ -105,9 +105,6 @@ function makeCtx(scheme, flow) {
       activeSlotPanels: schemeActivePanels(scheme),
       convertSlotPanels: scheme.convertSlotPanels ?? undefined,
       hits: flow.hits,
-      resolveSubcategory: (id) => buffs.skillSubcategories.find((x) => x.id === id) ?? null,
-      skillSubcategories: buffs.skillSubcategories,
-      followUpSkillRules: buffs.followUpSkillRules,
     }),
   }
 }
@@ -129,7 +126,6 @@ for (const scheme of Object.values(pack.schemes)) {
     slots: scheme.slots,
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId })),
     findSkill: (id) => skillById.get(id) ?? null,
-    skillSubcategories: buffs.skillSubcategories,
   })
   const made = makeCtx(scheme, flow)
   if (!made) continue

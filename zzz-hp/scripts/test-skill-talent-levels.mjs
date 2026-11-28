@@ -136,7 +136,6 @@ const existing = {
   name: '普攻伤害倍率',
   damageType: 'direct',
   skillTypes: ['basic'],
-  buffAnchorId: 'anchor-manual',
   element: '火',
   note: '手改备注',
   baseMult: 10,
@@ -144,7 +143,7 @@ const existing = {
   settlementMult: 0,
   multSource: null,
 }
-const { report, planned } = planAgentImport({
+const importInput = {
   agent: { id: 'agent-a', element: '冰' },
   level: 11,
   detail: { skill: { special: { description: [{
@@ -152,13 +151,16 @@ const { report, planned } = planAgentImport({
     param: [{ name: '伤害倍率', param: { n1: { main: 3000, growth: 100 } } }],
   }] } } },
   existingSkills: [existing],
-  subcategories: [],
-})
+}
+assert.throws(() => planAgentImport({
+  ...importInput,
+  existingSkills: [{ ...existing, buffAnchorId: 'anchor-manual' }],
+}), { code: 'LEGACY_SKILL_CONDITION' })
+const { report, planned } = planAgentImport(importInput)
 check('overwrite 条数', report.overwrite.length, 1)
 const doc = planned[0]?.doc
 check('保留 skillTypes', doc?.skillTypes, ['basic'])
 check('保留 element', doc?.element, '火')
-check('保留 buffAnchorId', doc?.buffAnchorId, 'anchor-manual')
 check('保留 note', doc?.note, '手改备注')
 check('写入 multSource', doc?.multSource, 'nanoka')
 check('写入 damagePercentage', doc?.damagePercentage, 3000)

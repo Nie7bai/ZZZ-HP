@@ -1,8 +1,9 @@
 import pool from '../config/db.js'
-import { normalizeBuffScopes, normalizeBuffSkillTargets } from './calculatorBuffService.js'
+import { normalizeBuffScopes } from './calculatorBuffService.js'
+import { resolveAffixSkillTargetState } from '../shared/skillTargets.js'
 import {
+  assertCurrentSkillTargetDocument,
   assertEffectSkillConditions,
-  isLegacyBuffSkillTarget,
 } from '../utils/calculatorSkillConditionValidation.js'
 
 /** 作用域（**数组口径**）：顶栏优先；兼容单值字符串 / 数组；两边都没有 → `undefined` */
@@ -255,40 +256,6 @@ function hasExplicitSkillTargetState(doc) {
   )
 }
 
-/** 旧小类条件（旧字段或旧形状目标）只在读档时用于阻断，不转换为新目标。 */
-function hasLegacySkillCondition(doc) {
-  if (!doc || typeof doc !== 'object') return false
-  if (doc.skillCategory != null && doc.skillCategory !== '') return true
-  if (doc.skillSubcategoryId != null && doc.skillSubcategoryId !== '') return true
-  return Array.isArray(doc.skillTargets) && doc.skillTargets.some(isLegacyBuffSkillTarget)
-}
-
-/**
- * 词条招式条件读回（Spec §2.2/§2.4）：顶层新目标或待补优先，其次模板同形条件。
- * 旧小类条件不映射成具体目标，只置待补阻断，避免旧限制被当成不限招式。
- */
-function resolveAffixEntrySkillTargetState(raw, specConditions) {
-  const topRaw = Array.isArray(raw?.skillTargets) ? raw.skillTargets : undefined
-  const specRaw = Array.isArray(specConditions?.skillTargets) ? specConditions.skillTargets : undefined
-  const topTargets = normalizeBuffSkillTargets(topRaw) ?? []
-  const specTargets = normalizeBuffSkillTargets(specRaw) ?? []
-  const topPending = raw?.skillTargetsPendingReview === true
-  const specPending = specConditions?.skillTargetsPendingReview === true
-  const legacyState = hasLegacySkillCondition(raw) || hasLegacySkillCondition(specConditions)
-  const invalidTop = topRaw !== undefined && topRaw.length > 0 && topTargets.length === 0
-  const invalidSpec = specRaw !== undefined && specRaw.length > 0 && specTargets.length === 0
-  const skillTargets = topTargets.length ? topTargets : specTargets
-  const pending =
-    topPending ||
-    (!topTargets.length && specPending) ||
-    (!skillTargets.length && (legacyState || invalidTop || invalidSpec))
-  return {
-    skillTargets,
-    pending,
-    hasStoredTargetState: topRaw !== undefined || specRaw !== undefined || pending,
-  }
-}
-
 function effectJsonForDoc(doc) {
   if (hasExplicitSkillTargetState(doc)) {
     const rebuilt = buildAffixEffectTemplate(doc)
@@ -308,12 +275,18 @@ function derivedTargetForDoc(doc, effectJson) {
 
 function rowToEntry(row) {
   const raw = parseRawJson(row.raw_json)
+  const storedTemplate = parseRawJson(row.effect_json)
+  const label = `词条 ${row.id}`
+  assertCurrentSkillTargetDocument(raw, label)
+  assertCurrentSkillTargetDocument(storedTemplate, label)
   const effectJson =
-    parseAffixEffectTemplate(parseRawJson(row.effect_json)) ??
+    parseAffixEffectTemplate(storedTemplate) ??
     parseAffixEffectTemplate(raw?.effectJson) ??
     parseAffixEffectTemplate(raw?.effectTemplate)
   const specCond = effectJson?.allocation === 'effect' ? effectJson.spec?.conditions ?? {} : {}
-  const targetState = resolveAffixEntrySkillTargetState(raw, specCond)
+  const targetState = resolveAffixSkillTargetState(
+    raw?.skillTargets, raw?.skillTargetsPendingReview, specCond.skillTargets, specCond.skillTargetsPendingReview,
+  )
   return {
     id: String(row.id),
     label: String(row.label ?? ''),
@@ -329,9 +302,9 @@ function rowToEntry(row) {
     // 作用域**数组口径**（读时兼容单值字符串；两边都认，顶栏优先）
     scope: readPresetScopes(raw?.scope, specCond.scope),
     ...(targetState.hasStoredTargetState
-      ? { skillTargets: targetState.pending ? [] : targetState.skillTargets }
+      ? { skillTargets: targetState.skillTargetsPendingReview ? [] : targetState.skillTargets }
       : {}),
-    ...(targetState.pending ? { skillTargetsPendingReview: true } : {}),
+    ...(targetState.skillTargetsPendingReview ? { skillTargetsPendingReview: true } : {}),
     effectJson: effectJson ?? null,
     raw: raw && typeof raw === 'object' ? raw : null,
   }
@@ -425,11 +398,7 @@ export async function replaceAffixPreset({ scheme, entries, groups }) {
   assertUniqueSortValues(entryList, '条目', '条')
   assertUniqueSortValues(groupList, '分组', '个分组')
   for (const [index, doc] of entryList.entries()) {
-    const label = '第 ' + (index + 1) + ' 条词条'
-    assertEffectSkillConditions(doc, label)
-    assertEffectSkillConditions(doc?.raw, label)
-    assertEffectSkillConditions(doc?.effectJson?.spec?.conditions, label)
-    assertEffectSkillConditions(doc?.raw?.effectJson?.spec?.conditions, label)
+    assertCurrentSkillTargetDocument(doc, `第 ${index + 1} 条词条`)
   }
 
   await ensureTables()

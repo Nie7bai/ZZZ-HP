@@ -10,6 +10,7 @@ import type {
   WengineBuffDoc,
 } from '@/types/calculator'
 import { handleAdminSessionExpired, withAdminAuthHeaders } from '@/utils/adminAuth'
+import { findRetiredSkillField } from '@shared/skillTargets.js'
 
 interface ApiResponse<T> {
   code: number
@@ -128,7 +129,7 @@ export function isAdminAuthError(err: unknown): boolean {
 
 export async function fetchCalculatorBuffs(): Promise<CalculatorBuffData> {
   const data = await requestJson<CalculatorBuffData>('/api/calculator-buffs')
-  if ('skillSubcategories' in data || 'followUpSkillRules' in data) {
+  if (findRetiredSkillField(data)) {
     throw new Error('计算器数据仍为旧版格式，请完成招式目标迁移并使用新版后端。')
   }
   return data

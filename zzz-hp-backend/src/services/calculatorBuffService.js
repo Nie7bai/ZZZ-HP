@@ -21,14 +21,8 @@ import {
   normalizeGroupId,
   normalizeTeammateProfessions,
 } from '../utils/buffEffectConditions.js'
-import {
-  isSupportedBuffSkillTarget,
-  assertEffectSkillConditions,
-  assertBangbooSkillConditions,
-  assertCurrentSkillTargetDocument,
-  assertDriveDiscSkillConditions,
-  assertWengineSkillConditions,
-} from '../utils/calculatorSkillConditionValidation.js'
+import { normalizeSkillTargets } from '../shared/skillTargets.js'
+import { assertEffectSkillConditions, assertCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 
 const WENGINE_TABLE = '`W-Engine`'
 
@@ -240,14 +234,8 @@ function normalizeConvert(value) {
   }
 }
 
-// SkillTypeId 白名单统一维护在 utils/calculatorSkillConditionValidation.js（Spec §2.1）
-
-/** 旧档招式目标大类（与前端 BuffSkillTargetId 同步，仅兼容读取） */
 export function normalizeBuffSkillTargets(value) {
-  if (!Array.isArray(value)) return undefined
-  return value.filter(isSupportedBuffSkillTarget).map((target) => target.kind === 'skill'
-    ? { kind: 'skill', skillId: target.skillId.trim() }
-    : { kind: 'skillType', skillType: target.skillType })
+  return Array.isArray(value) ? normalizeSkillTargets(value) : undefined
 }
 
 export function normalizeEffectList(rawValue, hasProvider = true) {
@@ -904,7 +892,7 @@ export async function deleteAgent(id) {
 }
 
 export async function upsertBangboo(doc) {
-  assertBangbooSkillConditions(doc, '邦布增益保存')
+  assertCurrentSkillTargetDocument(doc, '邦布增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
   if (!id || !name) {
@@ -1000,7 +988,7 @@ export async function upsertDriveDisc(doc) {
   if (!id || !name) {
     throw new Error('驱动盘 ID 与名称为必填项')
   }
-  assertDriveDiscSkillConditions(doc, '驱动盘增益保存')
+  assertCurrentSkillTargetDocument(doc, '驱动盘增益保存')
 
   const fourPieceBuffs = normalizeSelfTeamBuffs(doc.fourPieceBuffs ?? {})
   const twoPieceEffectBlocks = normalizeEffectBlocks(doc.twoPieceEffectBlocks)
@@ -1080,7 +1068,7 @@ export async function upsertWengine(doc) {
   if (!id || !name) {
     throw new Error('音擎 ID 与名称为必填项')
   }
-  assertWengineSkillConditions(doc, '音擎增益保存')
+  assertCurrentSkillTargetDocument(doc, '音擎增益保存')
 
   const avatar_image = await resolveAvatarImageForUpsert(
     WENGINE_TABLE,

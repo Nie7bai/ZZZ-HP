@@ -23,6 +23,8 @@
 
 属性、条件、叠层、转模、分组及计算规则必须统一。任何其他差异必须事先取得用户明确确认，不能由实现者自行增加，也不能把当前缺陷写成额外 Buff 的专属规则。
 
+招式目标的类型目录、目标格式和词条目标优先级由前后端共用 [`skillTargets.js`](../../zzz-hp-backend/src/shared/skillTargets.js)。管理侧网页增益快照、命令行增益快照和环境 Buff 导入在写入前共用 [`assertCurrentSkillTargetDocument`](../../zzz-hp-backend/src/utils/calculatorSkillConditionValidation.js)，结构化环境效果中的 JSON 字符串同样接受校验。旧小类和旧锚点只供离线迁移，导入仍带旧字段的文档会报错。
+
 ## F2. 全局设置不是“所有事件都无条件生效”
 
 全局设置表示未绑定到某个流程事件的增益配置，包含增益参数、启用状态和各项生效条件。带招式条件的增益仍属于全局配置，只在匹配的事件中生效。

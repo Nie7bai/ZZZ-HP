@@ -10,7 +10,8 @@ import { AFFIX_VALUE_PER_COUNT } from '@/utils/affixPanelCalc'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
 import type { ExtraBuffGain } from '@/types/extraBuff'
-import { createEmptyBuffEffect, formatSkillTargetBracket, normalizeSkillTargets } from '@/utils/buffEffect'
+import { createEmptyBuffEffect, formatSkillTargetBracket } from '@/utils/buffEffect'
+import { resolveAffixSkillTargetState } from '@shared/skillTargets.js'
 import type { AffixEffectTemplate } from '@/utils/affixEffectTemplate'
 import { buffScopeLabel, normalizeBuffScopes } from '@/utils/buffScope'
 import { containsRetiredSkillData, RETIRED_SKILL_DATA_MESSAGE } from '@/utils/retiredSkillFormat'
@@ -340,41 +341,16 @@ function affixTemplateConditions(raw: unknown): Record<string, unknown> {
     : {}
 }
 
-function resolveAffixSkillTargetSources(input: {
-  topTargets?: unknown
-  topPending?: unknown
-  template?: unknown
-  retiredCondition?: boolean
-}) {
-  const conditions = affixTemplateConditions(input.template)
-  const topTargets = normalizeSkillTargets(input.topTargets)
-  const templateTargets = normalizeSkillTargets(conditions.skillTargets)
-  const top = input.topTargets
-  const topIsArray = Array.isArray(top)
-  const template = conditions.skillTargets
-  const templateIsArray = Array.isArray(template)
-  const skillTargets = topTargets.length ? topTargets : templateTargets
-  const invalid = input.retiredCondition || (topIsArray && top.length > 0) ||
-    (templateIsArray && template.length > 0)
-  const pending = input.topPending === true || (!topTargets.length && conditions.skillTargetsPendingReview === true) ||
-    (!skillTargets.length && Boolean(invalid))
-  return {
-    skillTargets,
-    skillTargetsPendingReview: pending,
-    hasStoredTargetState: topIsArray || templateIsArray || pending,
-  }
-}
-
 /** 顶层有效目标或待补优先，其次采用模板的目标和状态。 */
 export function resolveAffixEntrySkillTargets(
   entry: AffixSkillConditionFields & { effectTemplate?: unknown },
   templateRaw: unknown = entry.effectTemplate,
 ) {
-  return resolveAffixSkillTargetSources({
-    topTargets: entry.skillTargets,
-    topPending: entry.skillTargetsPendingReview,
-    template: templateRaw,
-  })
+  const conditions = affixTemplateConditions(templateRaw)
+  return resolveAffixSkillTargetState(
+    entry.skillTargets, entry.skillTargetsPendingReview,
+    conditions.skillTargets, conditions.skillTargetsPendingReview,
+  )
 }
 
 /** 显式不限招式时清掉旧表单标记，保留其他作用域；空值归为 general。 */
@@ -833,12 +809,9 @@ function hoistPresetConditionFields(item: Record<string, unknown>): Partial<Affi
     readPresetConditionString(item.applySituation, AFFIX_APPLY_SITUATIONS) ??
     readPresetConditionString(specCond.applySituation, AFFIX_APPLY_SITUATIONS)
   const scope = readPresetConditionScopes(item.scope, specCond.scope)
-  const skillTargets = resolveAffixSkillTargetSources({
-    topTargets: item.skillTargets,
-    topPending: item.skillTargetsPendingReview,
-    template: templateRaw,
-    retiredCondition: Boolean(item.skillCategory || item.skillSubcategoryId),
-  })
+  const skillTargets = resolveAffixSkillTargetState(
+    item.skillTargets, item.skillTargetsPendingReview, specCond.skillTargets, specCond.skillTargetsPendingReview,
+  )
   const effectTemplate =
     templateRaw && typeof templateRaw === 'object' && !Array.isArray(templateRaw)
       ? (templateRaw as AffixEffectTemplate)
@@ -872,7 +845,8 @@ export function parseAffixPresetEntries(rawEntries: unknown[]): {
     if (
       typeof item?.id !== 'string' ||
       typeof item?.label !== 'string' ||
-      !isAffixLibraryEntryTarget(item?.target)
+      !isAffixLibraryEntryTarget(item?.target) ||
+      containsRetiredSkillData(item)
     ) {
       skipped += 1
       continue
@@ -1211,12 +1185,9 @@ function migrateCustomEntry(raw: unknown): AffixLibraryEntry | null {
       ? (specCond.applySituation as BuffApplySituation)
       : undefined)
   const scope = readPresetConditionScopes(item.scope, specCond.scope)
-  const targets = resolveAffixSkillTargetSources({
-    topTargets: item.skillTargets,
-    topPending: item.skillTargetsPendingReview,
-    template: templateRaw,
-    retiredCondition: Boolean(item.skillCategory || item.skillSubcategoryId),
-  })
+  const targets = resolveAffixSkillTargetState(
+    item.skillTargets, item.skillTargetsPendingReview, specCond.skillTargets, specCond.skillTargetsPendingReview,
+  )
 
   return {
     id,
@@ -1442,6 +1413,7 @@ export function createDefaultAffixLibraryStore(): AffixLibraryStore {
  */
 export function coerceAffixLibraryStore(raw: unknown): AffixLibraryStore | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  if (containsRetiredSkillData(raw)) return null
   const obj = raw as Record<string, unknown>
 
   if (Array.isArray(obj.sets)) {

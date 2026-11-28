@@ -1,4 +1,7 @@
 import type { AffixPresetEntryDoc, AffixPresetGroupDoc } from '@/api/affixPreset'
+import type { BuffSkillTarget, SkillTypeId } from '@shared/skillTargets.js'
+
+export type { BuffSkillTarget, SkillTypeId } from '@shared/skillTargets.js'
 
 /**
  * 词条库快照里的一套方案。
@@ -167,25 +170,6 @@ export type SkillCategoryId =
   | 'ultimate'
   /** 其他 / 无对应招式类型的事件模式 */
   | 'other'
-
-export const DESTRUCTION_SKILL_TYPE_OPTION = { id: 'destruction', label: '毁伤' } as const
-
-/**
- * 招式类型清单与蕴含关系见 utils/skillTypes.ts。
- */
-export type SkillTypeId =
-  | 'basic'
-  | 'dodge'
-  | 'dash'
-  | 'dodgeCounter'
-  | 'assist'
-  | 'special'
-  | 'specialBasic'
-  | 'specialEnhanced'
-  | 'chain'
-  | 'ultimate'
-  | 'followUp'
-  | typeof DESTRUCTION_SKILL_TYPE_OPTION.id
 
 export const SKILL_CATEGORY_OPTIONS: { id: SkillCategoryId; label: string }[] = [
   { id: 'basic', label: '普通攻击' },
@@ -454,14 +438,6 @@ export interface BuffEffectConvert {
   /** 上限每级增量；仅 ratioLevelSource 有值且 cap 非空时生效 */
   capPerLevel?: number
 }
-
-/**
- * 招式条件目标（Spec §2.1）。新写入只用下面两种形态；
- * 多个目标取并集，由 `skillTargets` 数组承载。
- */
-export type BuffSkillTarget =
-  | { kind: 'skillType'; skillType: SkillTypeId }
-  | { kind: 'skill'; skillId: string }
 
 export interface BuffEffect {
   id: string
