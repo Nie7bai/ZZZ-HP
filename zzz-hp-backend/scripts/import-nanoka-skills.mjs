@@ -7,7 +7,7 @@
  *   (10770 + 980 * 11) / 100 = 215.5
  *
  * 策略 B（现行）：匹配则只更新倍率相关（multSource / damagePercentage / growth / L12 baseMult）；
- * 保留已有 skillTypes / element / buffAnchorId / note 等。缺失则新建（含 types/element/anchor）。
+ * 保留已有 skillTypes / element / note 等。缺失则新建（含 types/element）。
  * 只导入「伤害倍率」段（跳过失衡）。同名段去重（保留首条）。
  *
  * Usage:
@@ -32,7 +32,6 @@ import {
   resolveNanokaCharacterBuildTag,
 } from '../src/services/nanoka/nanokaCharacterClient.js'
 import { listSkills, upsertSkill } from '../src/services/skillLibraryService.js'
-import { listSkillSubcategories } from '../src/services/skillSubcategoryService.js'
 import {
   extractDamageSegments as extractDamageSegmentsFromMapper,
   planAgentSkillImport,
@@ -146,7 +145,6 @@ function buildCliReport(plan) {
         damageType: doc.damageType,
         baseMult: doc.baseMult,
         skillTypes: doc.skillTypes,
-        buffAnchorId: doc.buffAnchorId,
         element: doc.element,
       })),
       overwrite: plan.overwrite.map((item) => ({
@@ -156,7 +154,6 @@ function buildCliReport(plan) {
         to: item.to,
         skillTypes: item.doc?.skillTypes,
         element: item.doc?.element,
-        buffAnchorId: item.doc?.buffAnchorId ?? null,
         changed: item.changed,
       })),
       skipSame: plan.skipSame,
@@ -172,8 +169,8 @@ function buildCliReport(plan) {
 }
 
 /** 与服务端共用的纯计划；CLI 不提供人工确认，pending 只留在预检结果里，绝不写入。 */
-export function planAgentImport({ agent, detail, existingSkills, subcategories, level }) {
-  return buildCliReport(planAgentSkillImport({ agent, detail, existingSkills, subcategories, level }))
+export function planAgentImport({ agent, detail, existingSkills, level }) {
+  return buildCliReport(planAgentSkillImport({ agent, detail, existingSkills, level }))
 }
 
 export { planAgentSkillImport, sameSkillTypes, sameOptionalNumber }
@@ -190,13 +187,13 @@ function printDetailReport(report, { verbose }) {
     '新建',
     report.create,
     (r) =>
-      `  + ${r.name}  damageType=${r.damageType || 'direct'}  baseMult=${r.baseMult}  types=${(r.skillTypes || []).join('+')}  el=${r.element || '-'}  anchor=${r.buffAnchorId || '-'}  id=${r.id}`,
+      `  + ${r.name}  damageType=${r.damageType || 'direct'}  baseMult=${r.baseMult}  types=${(r.skillTypes || []).join('+')}  el=${r.element || '-'}  id=${r.id}`,
   )
   printRows(
     '覆盖',
     report.overwrite,
     (r) =>
-      `  ~ ${r.name}  ${r.from} → ${r.to}  types=${(r.skillTypes || []).join('+')}  el=${r.element || '-'}  anchor=${r.buffAnchorId || '-'}  changed=${Object.entries(r.changed || {})
+      `  ~ ${r.name}  ${r.from} → ${r.to}  types=${(r.skillTypes || []).join('+')}  el=${r.element || '-'}  changed=${Object.entries(r.changed || {})
         .filter(([, v]) => v)
         .map(([k]) => k)
         .join(',') || 'none'}  id=${r.id}`,
@@ -260,10 +257,7 @@ async function main() {
     process.exit(1)
   }
 
-  const [existingSkills, subcategories] = await Promise.all([
-    listSkills(),
-    listSkillSubcategories(),
-  ])
+  const existingSkills = await listSkills()
 
   if (doWrite && allAgents) {
     const backupPath = await backupCalculatorBuffsJson()
@@ -294,7 +288,7 @@ async function main() {
     const detail = await fetchCharacterDetail(buildTag, resolved.nanokaId, 'zh')
     const segments = extractDamageSegments(detail, { level })
     const agentElement = String(agent.element ?? '').trim()
-    const { report, planned } = planAgentImport({ agent, detail, existingSkills, subcategories, level })
+    const { report, planned } = planAgentImport({ agent, detail, existingSkills, level })
 
     totals.agents += 1
     totals.segments += segments.length

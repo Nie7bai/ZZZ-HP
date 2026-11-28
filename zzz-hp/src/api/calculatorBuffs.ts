@@ -5,10 +5,8 @@ import type {
   CalculatorBuffImportSummary,
   DamageEventMode,
   DriveDiscBuffDoc,
-  FollowUpSkillRule,
   Skill,
   SkillGroup,
-  SkillSubcategory,
   WengineBuffDoc,
 } from '@/types/calculator'
 import { handleAdminSessionExpired, withAdminAuthHeaders } from '@/utils/adminAuth'
@@ -129,7 +127,11 @@ export function isAdminAuthError(err: unknown): boolean {
 }
 
 export async function fetchCalculatorBuffs(): Promise<CalculatorBuffData> {
-  return requestJson<CalculatorBuffData>('/api/calculator-buffs')
+  const data = await requestJson<CalculatorBuffData>('/api/calculator-buffs')
+  if ('skillSubcategories' in data || 'followUpSkillRules' in data) {
+    throw new Error('计算器数据仍为旧版格式，请完成招式目标迁移并使用新版后端。')
+  }
+  return data
 }
 
 /** 保存角色时的请求体：`baseUpdatedAt` = 加载该行时拿到的 `updatedAt`（乐观锁基准） */
@@ -141,27 +143,6 @@ export async function saveAgentBuff(doc: AgentBuffSavePayload): Promise<AgentBuf
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(doc),
   })
-}
-
-export async function fetchSkillSubcategories(): Promise<SkillSubcategory[]> {
-  return requestJson<SkillSubcategory[]>('/api/calculator-buffs/skill-subcategories')
-}
-
-export async function saveSkillSubcategory(
-  doc: SkillSubcategory,
-): Promise<SkillSubcategory> {
-  return requestJson<SkillSubcategory>('/api/calculator-buffs/skill-subcategories', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(doc),
-  })
-}
-
-export async function deleteSkillSubcategory(id: string): Promise<void> {
-  await requestJson<{ id: string }>(
-    `/api/calculator-buffs/skill-subcategories/${encodeURIComponent(id)}`,
-    { method: 'DELETE' },
-  )
 }
 
 export async function fetchPresetSkills(): Promise<Skill[]> {
@@ -197,23 +178,6 @@ export async function savePresetSkillGroup(doc: SkillGroup): Promise<SkillGroup>
 export async function deletePresetSkillGroup(id: string): Promise<void> {
   await requestJson<{ id: string }>(
     `/api/calculator-buffs/skill-groups/${encodeURIComponent(id)}`,
-    { method: 'DELETE' },
-  )
-}
-
-export async function saveFollowUpSkillRule(
-  doc: FollowUpSkillRule,
-): Promise<FollowUpSkillRule> {
-  return requestJson<FollowUpSkillRule>('/api/calculator-buffs/follow-up-rules', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(doc),
-  })
-}
-
-export async function deleteFollowUpSkillRule(id: string): Promise<void> {
-  await requestJson<{ id: string }>(
-    `/api/calculator-buffs/follow-up-rules/${encodeURIComponent(id)}`,
     { method: 'DELETE' },
   )
 }

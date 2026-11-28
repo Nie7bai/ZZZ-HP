@@ -134,8 +134,6 @@ function targetSignature(effect: BuffEffect): string {
     teamProfessionMinCount: effect.teamProfessionMinCount ?? null,
     elementFilter: effect.elementFilter ?? 'all',
     skillTargets: effect.skillTargets ?? [],
-    skillCategory: effect.skillCategory ?? null,
-    skillSubcategoryId: effect.skillSubcategoryId ?? null,
     enabledDefault: effect.enabledDefault !== false,
   })
 }

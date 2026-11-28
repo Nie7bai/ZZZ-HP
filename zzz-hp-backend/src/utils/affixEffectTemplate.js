@@ -24,16 +24,12 @@ function conditionsFromEntry(entry) {
   // 作用域**数组口径**（读时兼容单值字符串；含 general 只留 general）
   const topTargets = Array.isArray(entry.skillTargets) ? entry.skillTargets : undefined
   const topPending = entry.skillTargetsPendingReview === true
-  const targets = topPending
-    ? []
-    : normalizeBuffSkillTargets(topTargets) ??
-      normalizeBuffSkillTargets(entry.skillCategory
-        ? [{ category: entry.skillCategory, subcategoryId: entry.skillSubcategoryId }]
-        : [])
+  // 只认 §2.1 新目标；旧小类条件在保存边界被拒绝，这里不生成任何旧形状目标。
+  const targets = topPending ? [] : normalizeBuffSkillTargets(topTargets) ?? []
   if (entry.scope !== undefined) {
     conditions.scope = normalizeScopeForSkillTargets(entry.scope, targets, topPending)
   }
-  if (topTargets !== undefined || topPending || entry.skillCategory) {
+  if (topTargets !== undefined || topPending) {
     conditions.skillTargets = targets
   }
   if (topPending) {

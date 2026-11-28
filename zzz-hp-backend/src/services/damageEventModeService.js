@@ -44,10 +44,6 @@ function normalizeEvent(raw, index = 0) {
     id,
     kind: safeKind,
     categoryId: String(entry.categoryId ?? 'basic'),
-    skillSubcategoryId:
-      entry.skillSubcategoryId == null || entry.skillSubcategoryId === ''
-        ? null
-        : String(entry.skillSubcategoryId),
     count: Math.max(0, Number(entry.count) || 1),
     staggerPhase: safeStagger,
     critMode: safeCrit,

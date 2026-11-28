@@ -93,8 +93,6 @@ export function buildSkillFlowPageSignature(input: {
   staggerPhase?: string
   damageKind?: string
   anomalySubKind?: string
-  skillCategoryId?: string
-  skillSubcategoryId?: string | null
   triggerAnomalyAgentId?: string | null
   /** 基础伤害来源（页级唯一一份，2026-09-11 起收到页级） */
   baseDamageSource?: string
@@ -109,8 +107,7 @@ export function buildSkillFlowPageSignature(input: {
     bangbooRefine: input.bangbooRefine, driveDiscMainStats: null,
     baseDamageSource: input.baseDamageSource ?? '', damageKind: input.damageKind ?? null,
     staggerPhase: input.staggerPhase, triggerAnomalyAgentId: input.triggerAnomalyAgentId,
-    anomalySubKind: input.anomalySubKind, skillCategoryId: input.skillCategoryId,
-    skillSubcategoryId: input.skillSubcategoryId,
+    anomalySubKind: input.anomalySubKind,
   }) + serializeSignatureFields({ sources: input.slotPanels ?? null, hits: input.hits?.map(buildHitEvalFingerprint) ?? [] })
 }
 
@@ -160,8 +157,6 @@ export interface SkillFlowHitContextInput {
   calcMode?: string | null
   triggerAnomalyAgentId?: string | null
   anomalySubKind?: string | null
-  skillCategoryId?: string | null
-  skillSubcategoryId?: string | null
   /** 主槽本次实际使用的局外面板（候选面板会替换它） */
   mainExternalPanel?: unknown
   /** 各槽位已解析的局外面板（未编辑槽位才有） */
@@ -212,7 +207,6 @@ export function buildSkillFlowHitContextSignature(input: SkillFlowHitContextInpu
     mode: input.calcMode ?? null,
     trig: input.triggerAnomalyAgentId ?? null,
     sub: input.anomalySubKind ?? null,
-    cat: [input.skillCategoryId ?? null, input.skillSubcategoryId ?? null],
     mainExt: input.mainExternalPanel ?? null,
     slotExt: input.slotExternalPanels ?? null,
     affix: input.affixCounts ?? null,

@@ -4,7 +4,7 @@ import type { DamageCalcResult } from '@/utils/damageCalc'
 import { multFactorPercentToRatio } from '@/utils/multFactorPercent'
 import { pickEventCritMultiplier, pickEventDamage } from '@/utils/damageEvent'
 import { customZoneResults, zoneLabel } from '@/zones/display'
-import type { SkillMultiplierSource } from '@/utils/skillSubcategoryMult'
+import type { SkillMultiplierSource } from '@/utils/skillIntrinsicMultipliers'
 
 export interface DirectFormulaTerm {
   label: string

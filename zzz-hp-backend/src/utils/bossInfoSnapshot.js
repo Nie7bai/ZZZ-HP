@@ -1,3 +1,4 @@
+import { assertCurrentSkillTargetDocument } from './calculatorSkillConditionValidation.js'
 /**
  * boss_info 怪物基础库快照导出 / 导入
  */
@@ -130,6 +131,7 @@ export async function exportBossInfoSnapshot() {
  * @param {{ replace?: boolean }} [options]
  */
 export async function importBossInfoSnapshot(payload, options = {}) {
+  assertCurrentSkillTargetDocument(payload, '怪物快照')
   await ensureBossStaggerSchema()
   await ensureBossResistanceSchema()
   await ensureBossAnomalySchema()

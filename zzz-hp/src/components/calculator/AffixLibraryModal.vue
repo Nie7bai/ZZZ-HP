@@ -5,8 +5,7 @@ import { ensureAffixPresetLoaded, loadAffixPresetScheme } from '@/utils/affixPre
 import type {
   BuffApplySituation,
   BuffScope,
-  BuffSkillTargetId,
-  StoredBuffSkillTarget,
+  BuffSkillTarget,
 } from '@/types/calculator'
 import AffixLibraryEntryFields from '@/components/calculator/AffixLibraryEntryFields.vue'
 import { affixTargetPickerSummary } from '@/utils/affixTargetBranches'
@@ -662,9 +661,7 @@ type EntryFormDraft = {
   group: string
   applySituation: BuffApplySituation
   scope?: BuffScope[]
-  skillCategory?: BuffSkillTargetId
-  skillSubcategoryId?: string | null
-  skillTargets?: StoredBuffSkillTarget[]
+  skillTargets?: BuffSkillTarget[]
   skillTargetsPendingReview?: true
   skillTargetsTouched?: boolean
   effectTemplate?: AffixEffectTemplate
@@ -697,8 +694,6 @@ function conditionFieldsFromForm(row: EntryFormDraft): Partial<AffixLibraryEntry
       scope: undefined,
       skillTargets: undefined,
       skillTargetsPendingReview: undefined,
-      skillCategory: undefined,
-      skillSubcategoryId: undefined,
       effectTemplate: buildAffixEffectTemplate({ target: row.target }) ?? undefined,
     }
   }
@@ -711,8 +706,6 @@ function conditionFieldsFromForm(row: EntryFormDraft): Partial<AffixLibraryEntry
   }
   return {
     ...conditions,
-    skillCategory: undefined,
-    skillSubcategoryId: undefined,
     effectTemplate: buildAffixEffectTemplate({ target: row.target, ...conditions }) ?? undefined,
   }
 }
@@ -744,8 +737,6 @@ async function toggleEdit(entry: AffixLibraryEntry) {
     scope: normalizeBuffScopes(entry.scope),
     skillTargets: entry.skillTargets ? [...entry.skillTargets] : undefined,
     skillTargetsPendingReview: entry.skillTargetsPendingReview,
-    skillCategory: entry.skillCategory,
-    skillSubcategoryId: entry.skillSubcategoryId,
     effectTemplate: entry.effectTemplate,
   }
   await nextTick()

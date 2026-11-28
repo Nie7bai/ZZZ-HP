@@ -1,6 +1,6 @@
 /**
  * 从本地 MySQL 导出计算器数据到仓库 JSON 快照
- * （含招式小类、追击规则、伤害事件模式、乘区定义/方案、计算链路）。
+ * （含伤害事件模式、乘区定义/方案、计算链路）。
  *
  * Usage:
  *   node scripts/export-calculator-buffs.mjs
@@ -59,8 +59,6 @@ try {
       wengines: data.wengines,
       bangboos: data.bangboos,
       driveDiscs: data.driveDiscs,
-      skillSubcategories: data.skillSubcategories ?? [],
-      followUpSkillRules: data.followUpSkillRules ?? [],
       damageEventModes,
       skills,
       skillGroups,
@@ -81,7 +79,7 @@ try {
       `音擎 ${out.wengines.length} · 邦布 ${out.bangboos.length} · 驱动盘 ${out.driveDiscs.length}`,
     )
     console.log(
-      `招式小类 ${out.skillSubcategories.length} · 追击规则 ${out.followUpSkillRules.length} · 伤害事件模式 ${out.damageEventModes.length} · 招式 ${out.skills?.length ?? 0} · 技能组 ${out.skillGroups?.length ?? 0}`,
+      `伤害事件模式 ${out.damageEventModes.length} · 招式 ${out.skills?.length ?? 0} · 技能组 ${out.skillGroups?.length ?? 0}`,
     )
     console.log(
       `乘区定义 ${out.zoneDefinitions.length} · 乘区方案 ${out.zoneSchemes.length} · 计算链路 ${out.damageChains.length}`,

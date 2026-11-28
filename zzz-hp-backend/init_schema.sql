@@ -201,14 +201,6 @@ CREATE TABLE IF NOT EXISTS `W-Engine` (
   PRIMARY KEY (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='音擎增益表';
 
-CREATE TABLE IF NOT EXISTS calculator_skill_subcategories (
-  id VARCHAR(64) NOT NULL PRIMARY KEY,
-  category_id VARCHAR(32) NOT NULL,
-  name VARCHAR(128) NOT NULL,
-  sort_order INT NOT NULL DEFAULT 0,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='计算器招式小类';
-
 -- 乘区定义：`zone_key` + 展示元数据 + 求值原语（白名单）+ 原语参数 + 可吃增益键
 CREATE TABLE IF NOT EXISTS calculator_zone_definitions (
   id INT AUTO_INCREMENT PRIMARY KEY,

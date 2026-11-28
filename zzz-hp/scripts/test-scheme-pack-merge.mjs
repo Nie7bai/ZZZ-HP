@@ -58,7 +58,6 @@ function skill(id, extra = {}) {
     source: 'custom',
     damageType: extra.damageType ?? 'direct',
     skillTypes: extra.skillTypes ?? ['basic'],
-    buffAnchorId: extra.buffAnchorId ?? null,
     baseMult: extra.baseMult ?? 100,
     note: extra.note ?? '',
   }
@@ -441,9 +440,9 @@ reset()
   const target = { kind: 'skill', skillId: sameId }
   const panelState = { extraGains: [{ id: 'gain-a', effects: [{ id: 'effect-a', skillTargets: [target] }] }] }
   importDamageCalcHistory(pack({ customSkills: [original], schemes: { 's:/原件': scheme('原件', { panelState }) } }))
-  const { createDefaultSkillSubcategoryMults } = await import('../src/utils/skillSubcategoryMult.ts')
+  const { createDefaultIntrinsicMultipliers } = await import('../src/utils/skillIntrinsicMultipliers.ts')
   const incoming = pack({
-    customSkills: [{ ...original, intrinsicMultipliers: createDefaultSkillSubcategoryMults() }],
+    customSkills: [{ ...original, intrinsicMultipliers: createDefaultIntrinsicMultipliers() }],
     schemes: { 's:/另一个': scheme('另一个', { panelState, prepared: [{ id: 'r9', skillId: sameId, skillSource: 'custom' }] }) },
   })
   check('同 ID 仅存在性不同也应换号', importDamageCalcHistory(incoming, { mode: 'merge' }).remappedSkills, 1)

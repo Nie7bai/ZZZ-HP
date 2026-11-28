@@ -108,7 +108,7 @@ test('采集待确认段按预览候选和旧值写入，选中的采集段不�
     // ensureSkillLibrarySchema 首次调用会播种公共异常招式；这里只跟踪本测试目录内的写入。
     if (statement.startsWith('INSERT INTO calculator_skills') && catalog.has(args[0])) {
       writes.push(args)
-      catalog.get(args[0]).base_mult = args[6]
+      catalog.get(args[0]).base_mult = args[5]
     }
     return [[]]
   }
@@ -136,8 +136,8 @@ test('采集待确认段按预览候选和旧值写入，选中的采集段不�
     catalog.get(selectedId).base_mult = 100
     const applied = await applyNanokaSkills({ ...payload, selection: [selection] })
     assert.deepEqual(applied.details.map(({ id, to, ok }) => [id, to, ok]), [[selectedId, 310, true]])
-    assert.deepEqual(writes.map((args) => [args[0], args[6]]), [[selectedId, 310]])
-    assert.equal(JSON.parse(writes[0][16]).directDmgMultFactor, 70)
+    assert.deepEqual(writes.map((args) => [args[0], args[5]]), [[selectedId, 310]])
+    assert.equal(JSON.parse(writes[0][15]).directDmgMultFactor, 70)
   } finally {
     pool.query = query
   }

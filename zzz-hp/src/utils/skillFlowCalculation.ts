@@ -72,14 +72,7 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
     ? Object.fromEntries(source.teamSlots.flatMap((slot, slotIndex) => slot.agentId
       ? [[slotIndex, resolveSlotExternalPanel({ ...source, slotIndex })]] : []))
     : undefined
-  const subcategories = new Map((source.skillSubcategories ?? []).map(item => [item.id, snapshotCalculationInput(item)]))
-  for (const id of new Set([...(source.skillSubcategories ?? []).map(item => item.id),
-    ...(source.hits ?? []).flatMap(hit => hit.skill.buffAnchorId ? [hit.skill.buffAnchorId] : [])])) {
-    const resolved = source.resolveSubcategory?.(id)
-    if (resolved) subcategories.set(id, snapshotCalculationInput(resolved))
-  }
   const base = buildOptimalEvalContext({ ...source, slotExternalPanels,
-    resolveSubcategory: id => id ? subcategories.get(id) ?? null : null,
     skillContext: buildGenericPanelSkillContext({ damageKind: input.globalDamageKind, staggerPhase: input.staggerPhase ?? 'stagger' }),
   })
   const context = withAffixLibraryExtraGains(base, snapshotCalculationInput([...input.sourceExtraGains]))

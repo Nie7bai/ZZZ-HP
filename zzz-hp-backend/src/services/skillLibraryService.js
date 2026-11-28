@@ -26,7 +26,6 @@ export async function ensureSkillLibrarySchema() {
       name VARCHAR(128) NOT NULL,
       damage_type VARCHAR(32) NOT NULL DEFAULT 'direct',
       skill_types TEXT NULL,
-      buff_anchor_id VARCHAR(64) NULL,
       base_mult DOUBLE NOT NULL DEFAULT 0,
       base_mult_factor DOUBLE NOT NULL DEFAULT 100,
       settlement_mult DOUBLE NOT NULL DEFAULT 0,
@@ -99,15 +98,14 @@ async function ensurePublicAnomalySkills() {
   for (const skill of PUBLIC_ANOMALY_SKILLS) {
     await pool.query(
       `INSERT INTO calculator_skills
-        (id, agent_id, name, damage_type, skill_types, buff_anchor_id,
+        (id, agent_id, name, damage_type, skill_types,
          base_mult, base_mult_factor, settlement_mult, sort_order, element)
-       VALUES (?, '', ?, 'attributeAnomaly', '[]', NULL, ?, 100, 0, ?, ?)
+       VALUES (?, '', ?, 'attributeAnomaly', '[]', ?, 100, 0, ?, ?)
        ON DUPLICATE KEY UPDATE
          agent_id = '',
          name = VALUES(name),
          damage_type = 'attributeAnomaly',
          skill_types = '[]',
-         buff_anchor_id = NULL,
          base_mult = VALUES(base_mult),
          element = VALUES(element),
          sort_order = VALUES(sort_order)`,
@@ -221,10 +219,6 @@ function rowToDoc(row) {
     source: 'preset',
     damageType: String(row.damage_type ?? 'direct'),
     skillTypes: parseSkillTypes(row.skill_types),
-    buffAnchorId:
-      row.buff_anchor_id == null || row.buff_anchor_id === ''
-        ? null
-        : String(row.buff_anchor_id),
     baseMult: readNumber(row.base_mult, 0),
     baseMultFactor: readNumber(row.base_mult_factor, 100),
     settlementMult: readNumber(row.settlement_mult, 0),
@@ -273,8 +267,6 @@ export async function upsertSkill(doc) {
   const name = String(doc.name ?? '').trim()
   const damageType = String(doc.damageType ?? 'direct').trim()
   const skillTypes = Array.isArray(doc.skillTypes) ? doc.skillTypes.map((i) => String(i)) : []
-  const buffAnchorId =
-    doc.buffAnchorId == null || doc.buffAnchorId === '' ? null : String(doc.buffAnchorId).trim()
   const baseMult = readNumber(doc.baseMult, 0)
   const baseMultFactor = readNumber(doc.baseMultFactor, 100)
   const settlementMult = readNumber(doc.settlementMult, 0)
@@ -313,17 +305,16 @@ export async function upsertSkill(doc) {
 
   await pool.query(
     `INSERT INTO calculator_skills
-      (id, agent_id, name, damage_type, skill_types, buff_anchor_id,
+      (id, agent_id, name, damage_type, skill_types,
        base_mult, base_mult_factor, settlement_mult, sort_order, element, owner_group_id, note,
        mult_source, damage_percentage, damage_percentage_growth, radiance_talent_key,
        intrinsic_multipliers)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
        agent_id = VALUES(agent_id),
        name = VALUES(name),
        damage_type = VALUES(damage_type),
        skill_types = VALUES(skill_types),
-       buff_anchor_id = VALUES(buff_anchor_id),
        base_mult = VALUES(base_mult),
        base_mult_factor = VALUES(base_mult_factor),
        settlement_mult = VALUES(settlement_mult),
@@ -341,7 +332,6 @@ export async function upsertSkill(doc) {
       name,
       damageType,
       JSON.stringify(skillTypes),
-      buffAnchorId,
       baseMult,
       baseMultFactor,
       settlementMult,

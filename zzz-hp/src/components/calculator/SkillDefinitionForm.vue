@@ -13,7 +13,7 @@ import {
   resolveInherentSkillMultPercent,
   skillMultNeedsAnomalyPowerProvider,
   unsetSkillMult,
-} from '@/utils/skillSubcategoryMult'
+} from '@/utils/skillIntrinsicMultipliers'
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 
 const draft = defineModel<{

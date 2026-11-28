@@ -1,3 +1,4 @@
+import { assertCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import pool from '../config/db.js'
 import { listBossInfoByNames, upsertBossInfo } from './bossInfoService.js'
 import { createBoss, createBuff } from './dataService.js'
@@ -494,6 +495,7 @@ function buffImportPayload(row) {
 
 export async function importSeasonSnapshot(raw) {
   const snapshot = coerceSeasonSnapshot(raw)
+  assertCurrentSkillTargetDocument(snapshot, '期数快照')
   const summary = {
     scheme: snapshot.scheme,
     bosses: emptyTypeResult(),

@@ -403,7 +403,7 @@ check('挽昼二影两条增益按自身与仅队友分别结算，换位后仍�
   const shape = ({ id, applyTarget, skillTargets, value }) => [id, applyTarget, skillTargets ?? [], value]
   assert.deepEqual(entries.map(({ applyTarget }) => applyTarget), ['self', 'teammates'])
   assert.equal(entries[0].skillTargets, undefined)
-  assert.deepEqual(entries[1].skillTargets, [{ category: 'destruction', subcategoryId: null }])
+  assert.deepEqual(entries[1].skillTargets, [{ kind: 'skillType', skillType: 'destruction' }])
   const old = { ...entries[1], id: entries[0].id, applyTarget: 'team', skillTargetsOnlyForTeammates: true }
   assert.deepEqual(normalizeBuffEffects([old]).map(shape), [
     shape(entries[0]),

@@ -3,7 +3,6 @@ import { buildEventZoneDisplay } from '@/utils/eventDamageSourceTips'
 import { skillCalcZoneGroup } from '@/utils/skillCalcZones'
 import InfoTip from '@/components/common/InfoTip.vue'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { storeToRefs } from 'pinia'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type {
   AgentBuffDoc,
@@ -76,7 +75,7 @@ import {
   resolveInherentSkillMultPercent,
   skillMultNeedsAnomalyPowerProvider,
   unsetSkillMult,
-} from '@/utils/skillSubcategoryMult'
+} from '@/utils/skillIntrinsicMultipliers'
 import { skillTypeLabelsForDisplay } from '@/utils/skillTypes'
 import {
   resolveEffectiveBaseMult,
@@ -509,7 +508,6 @@ function writeSlots(next: SchemeSlot[]) {
 }
 
 const buffStore = useCalculatorBuffStore()
-const { skillSubcategories } = storeToRefs(buffStore)
 
 const libraryQuery = ref('')
 /** 可选筛选，全不点 = 当前角色可见的全部招式（含本元素公共异常） */
@@ -2552,7 +2550,6 @@ function saveDetailSkill() {
     name,
     damageType: detailDraft.damageType,
     skillTypes: anomaly ? [] : [...detailDraft.skillTypes],
-    buffAnchorId: intrinsicMultipliers || skill.intrinsicMultipliers ? null : skill.buffAnchorId,
     intrinsicMultipliers,
     baseMult: Number(detailDraft.baseMult) || 0,
     settlementMult:
@@ -3629,7 +3626,6 @@ const showcaseTitle = computed(() => {
               :convert-resolve-inputs="convertResolveInputs"
               :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
               :team-slots="teamSlots"
-              :skill-subcategories="skillSubcategories"
               :inherited-disabled-count="buffOverrideInheritedDisabledCount"
             />
 

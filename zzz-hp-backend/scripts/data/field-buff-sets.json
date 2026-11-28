@@ -35,7 +35,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -60,7 +59,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -82,7 +80,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -104,7 +101,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -126,7 +122,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -148,7 +143,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -185,7 +179,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -210,7 +203,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -232,7 +224,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -254,7 +245,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -276,7 +266,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -298,7 +287,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -340,7 +328,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -377,7 +364,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -419,7 +405,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -441,7 +426,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -463,7 +447,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -485,7 +468,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -507,7 +489,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -544,7 +525,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -566,7 +546,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -588,7 +567,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -610,7 +588,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -632,7 +609,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -674,7 +650,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -696,7 +671,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -718,7 +692,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -740,7 +713,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -762,7 +734,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -799,7 +770,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -821,7 +791,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -843,7 +812,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -865,7 +833,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -887,7 +854,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -927,8 +893,7 @@
                   "valuePerStack": 8,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 },
                 {
                   "id": "136--p6--turbulenceDmgBonus--40",
@@ -946,8 +911,7 @@
                   "valuePerStack": 8,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 },
                 {
                   "id": "136--p6--radianceDmgBonus--40",
@@ -965,8 +929,7 @@
                   "valuePerStack": 8,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 },
                 {
                   "id": "136--p6--anomalyReleaseDmgBonus--40",
@@ -984,8 +947,7 @@
                   "valuePerStack": 8,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 },
                 {
                   "id": "eff-msh5gf1y-yakx7p",
@@ -1003,8 +965,7 @@
                   "valuePerStack": 0,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 }
               ],
               "enabledDefault": true
@@ -1037,8 +998,7 @@
               "valuePerStack": 8,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             },
             {
               "id": "136--p6--turbulenceDmgBonus--40",
@@ -1056,8 +1016,7 @@
               "valuePerStack": 8,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             },
             {
               "id": "136--p6--radianceDmgBonus--40",
@@ -1075,8 +1034,7 @@
               "valuePerStack": 8,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             },
             {
               "id": "136--p6--anomalyReleaseDmgBonus--40",
@@ -1094,8 +1052,7 @@
               "valuePerStack": 8,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             },
             {
               "id": "eff-msh5gf1y-yakx7p",
@@ -1113,8 +1070,7 @@
               "valuePerStack": 0,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             }
           ],
           "enabledDefault": true
@@ -1154,7 +1110,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -1176,7 +1131,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": "强攻",
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -1198,7 +1152,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": "强攻",
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -1223,7 +1176,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": "强攻",
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -1245,7 +1197,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -1267,7 +1218,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -1304,7 +1254,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -1326,7 +1275,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": "强攻",
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -1348,7 +1296,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": "强攻",
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -1373,7 +1320,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": "强攻",
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -1395,7 +1341,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -1417,7 +1362,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -1459,7 +1403,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -1481,7 +1424,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -1503,7 +1445,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -1525,7 +1466,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -1547,7 +1487,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -1584,7 +1523,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -1606,7 +1544,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -1628,7 +1565,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -1650,7 +1586,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -1672,7 +1607,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -1714,7 +1648,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -1736,7 +1669,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -1773,7 +1705,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -1795,7 +1726,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -1835,8 +1765,7 @@
                   "valuePerStack": 0,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 },
                 {
                   "id": "137--p6--turbulenceDmgBonus--40",
@@ -1854,8 +1783,7 @@
                   "valuePerStack": 0,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 },
                 {
                   "id": "137--p6--radianceDmgBonus--40",
@@ -1873,8 +1801,7 @@
                   "valuePerStack": 0,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 },
                 {
                   "id": "137--p6--anomalyReleaseDmgBonus--40",
@@ -1892,8 +1819,7 @@
                   "valuePerStack": 0,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 },
                 {
                   "id": "eff-mshabuma-1fn7p3",
@@ -1911,8 +1837,7 @@
                   "valuePerStack": 0,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 },
                 {
                   "id": "eff-mshac3x4-u6u4kn",
@@ -1930,8 +1855,7 @@
                   "valuePerStack": 0,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 }
               ],
               "enabledDefault": true
@@ -1964,8 +1888,7 @@
               "valuePerStack": 0,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             },
             {
               "id": "137--p6--turbulenceDmgBonus--40",
@@ -1983,8 +1906,7 @@
               "valuePerStack": 0,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             },
             {
               "id": "137--p6--radianceDmgBonus--40",
@@ -2002,8 +1924,7 @@
               "valuePerStack": 0,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             },
             {
               "id": "137--p6--anomalyReleaseDmgBonus--40",
@@ -2021,8 +1942,7 @@
               "valuePerStack": 0,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             },
             {
               "id": "eff-mshabuma-1fn7p3",
@@ -2040,8 +1960,7 @@
               "valuePerStack": 0,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             },
             {
               "id": "eff-mshac3x4-u6u4kn",
@@ -2059,8 +1978,7 @@
               "valuePerStack": 0,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             }
           ],
           "enabledDefault": true
@@ -2100,7 +2018,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -2122,7 +2039,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -2159,7 +2075,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -2181,7 +2096,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -2223,7 +2137,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -2260,7 +2173,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -2305,7 +2217,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -2345,7 +2256,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -2387,7 +2297,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -2409,7 +2318,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -2431,7 +2339,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -2453,7 +2360,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -2475,7 +2381,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -2512,7 +2417,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -2534,7 +2438,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -2556,7 +2459,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -2578,7 +2480,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -2600,7 +2501,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -2642,7 +2542,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -2664,7 +2563,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -2686,7 +2584,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -2708,7 +2605,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -2730,7 +2626,6 @@
                   "enabledDefault": false,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -2767,7 +2662,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -2789,7 +2683,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -2811,7 +2704,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -2833,7 +2725,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -2855,7 +2746,6 @@
               "enabledDefault": false,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -2897,7 +2787,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -2934,7 +2823,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -2974,8 +2862,7 @@
                   "valuePerStack": -25,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 },
                 {
                   "id": "eff-mshae4bq-u0fpxs",
@@ -2993,8 +2880,7 @@
                   "valuePerStack": 10,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 }
               ],
               "enabledDefault": true
@@ -3027,8 +2913,7 @@
               "valuePerStack": -25,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             },
             {
               "id": "eff-mshae4bq-u0fpxs",
@@ -3046,8 +2931,7 @@
               "valuePerStack": 10,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             }
           ],
           "enabledDefault": true
@@ -3087,7 +2971,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -3109,7 +2992,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -3146,7 +3028,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3168,7 +3049,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -3210,7 +3090,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -3232,7 +3111,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -3269,7 +3147,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3291,7 +3168,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -3333,7 +3209,6 @@
                   "enabledDefault": false,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -3355,7 +3230,6 @@
                   "enabledDefault": false,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -3377,7 +3251,6 @@
                   "enabledDefault": false,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -3399,7 +3272,6 @@
                   "enabledDefault": false,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -3421,7 +3293,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -3443,7 +3314,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -3465,7 +3335,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -3487,7 +3356,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -3509,7 +3377,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -3546,7 +3413,6 @@
               "enabledDefault": false,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3568,7 +3434,6 @@
               "enabledDefault": false,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3590,7 +3455,6 @@
               "enabledDefault": false,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3612,7 +3476,6 @@
               "enabledDefault": false,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3634,7 +3497,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3656,7 +3518,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3678,7 +3539,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3700,7 +3560,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3722,7 +3581,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -3764,7 +3622,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -3801,7 +3658,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -3841,8 +3697,7 @@
                   "valuePerStack": 8,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 },
                 {
                   "id": "10--p6--turbulenceDmgBonus--0",
@@ -3860,8 +3715,7 @@
                   "valuePerStack": 8,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 },
                 {
                   "id": "10--p6--radianceDmgBonus--0",
@@ -3879,8 +3733,7 @@
                   "valuePerStack": 8,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 },
                 {
                   "id": "10--p6--anomalyReleaseDmgBonus--0",
@@ -3898,8 +3751,7 @@
                   "valuePerStack": 8,
                   "applySituation": "global",
                   "enabledDefault": true,
-                  "applyProfession": null,
-                  "skillSubcategoryId": null
+                  "applyProfession": null
                 }
               ],
               "enabledDefault": true
@@ -3932,8 +3784,7 @@
               "valuePerStack": 8,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             },
             {
               "id": "10--p6--turbulenceDmgBonus--0",
@@ -3951,8 +3802,7 @@
               "valuePerStack": 8,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             },
             {
               "id": "10--p6--radianceDmgBonus--0",
@@ -3970,8 +3820,7 @@
               "valuePerStack": 8,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             },
             {
               "id": "10--p6--anomalyReleaseDmgBonus--0",
@@ -3989,8 +3838,7 @@
               "valuePerStack": 8,
               "applySituation": "global",
               "enabledDefault": true,
-              "applyProfession": null,
-              "skillSubcategoryId": null
+              "applyProfession": null
             }
           ],
           "enabledDefault": true
@@ -4025,23 +3873,49 @@
                   "applyTarget": "team",
                   "skillTargets": [
                     {
-                      "category": "chain",
-                      "subcategoryId": null
+                      "kind": "skillType",
+                      "skillType": "chain"
                     },
                     {
-                      "category": "ultimate",
-                      "subcategoryId": null
+                      "kind": "skill",
+                      "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
+                    },
+                    {
+                      "kind": "skillType",
+                      "skillType": "ultimate"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-pheony-nk-1641019-异放倍率"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-remiel-radiance-mtsw3ov1"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-yanagi-disorder-mv0l80ea"
                     }
                   ],
                   "defaultStacks": 6,
                   "elementFilter": "all",
-                  "skillCategory": "chain",
                   "valuePerStack": 10,
                   "applySituation": "stagger",
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -4073,23 +3947,49 @@
               "applyTarget": "team",
               "skillTargets": [
                 {
-                  "category": "chain",
-                  "subcategoryId": null
+                  "kind": "skillType",
+                  "skillType": "chain"
                 },
                 {
-                  "category": "ultimate",
-                  "subcategoryId": null
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
                 }
               ],
               "defaultStacks": 6,
               "elementFilter": "all",
-              "skillCategory": "chain",
               "valuePerStack": 10,
               "applySituation": "stagger",
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -4131,7 +4031,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -4168,7 +4067,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -4210,7 +4108,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -4232,7 +4129,6 @@
                   "enabledDefault": false,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -4271,7 +4167,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 },
@@ -4293,7 +4188,6 @@
                   "enabledDefault": true,
                   "teamProfession": null,
                   "applyProfession": null,
-                  "skillSubcategoryId": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null
                 }
@@ -4330,7 +4224,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -4352,7 +4245,6 @@
               "enabledDefault": false,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }

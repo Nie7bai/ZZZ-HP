@@ -1,5 +1,9 @@
 import pool from '../config/db.js'
 import { normalizeBuffScopes, normalizeBuffSkillTargets } from './calculatorBuffService.js'
+import {
+  assertEffectSkillConditions,
+  isLegacyBuffSkillTarget,
+} from '../utils/calculatorSkillConditionValidation.js'
 
 /** 作用域（**数组口径**）：顶栏优先；兼容单值字符串 / 数组；两边都没有 → `undefined` */
 function readPresetScopes(...values) {
@@ -167,8 +171,8 @@ async function migrateToEffectJsonColumn() {
       target: row.target,
       applySituation: raw.applySituation,
       scope: normalizeBuffScopes(raw.scope),
-      skillCategory: raw.skillCategory,
-      skillSubcategoryId: raw.skillSubcategoryId,
+      skillTargets: raw.skillTargets,
+      skillTargetsPendingReview: raw.skillTargetsPendingReview,
     })
     if (!template) continue
     await pool.query(`UPDATE ${ENTRY_TABLE} SET effect_json = ? WHERE scheme = ? AND id = ?`, [
@@ -251,8 +255,38 @@ function hasExplicitSkillTargetState(doc) {
   )
 }
 
-function hasNewSkillTargets(targets) {
-  return Array.isArray(targets) && targets.some((item) => item?.kind === 'skillType' || item?.kind === 'skill')
+/** 旧小类条件（旧字段或旧形状目标）只在读档时用于阻断，不转换为新目标。 */
+function hasLegacySkillCondition(doc) {
+  if (!doc || typeof doc !== 'object') return false
+  if (doc.skillCategory != null && doc.skillCategory !== '') return true
+  if (doc.skillSubcategoryId != null && doc.skillSubcategoryId !== '') return true
+  return Array.isArray(doc.skillTargets) && doc.skillTargets.some(isLegacyBuffSkillTarget)
+}
+
+/**
+ * 词条招式条件读回（Spec §2.2/§2.4）：顶层新目标或待补优先，其次模板同形条件。
+ * 旧小类条件不映射成具体目标，只置待补阻断，避免旧限制被当成不限招式。
+ */
+function resolveAffixEntrySkillTargetState(raw, specConditions) {
+  const topRaw = Array.isArray(raw?.skillTargets) ? raw.skillTargets : undefined
+  const specRaw = Array.isArray(specConditions?.skillTargets) ? specConditions.skillTargets : undefined
+  const topTargets = normalizeBuffSkillTargets(topRaw) ?? []
+  const specTargets = normalizeBuffSkillTargets(specRaw) ?? []
+  const topPending = raw?.skillTargetsPendingReview === true
+  const specPending = specConditions?.skillTargetsPendingReview === true
+  const legacyState = hasLegacySkillCondition(raw) || hasLegacySkillCondition(specConditions)
+  const invalidTop = topRaw !== undefined && topRaw.length > 0 && topTargets.length === 0
+  const invalidSpec = specRaw !== undefined && specRaw.length > 0 && specTargets.length === 0
+  const skillTargets = topTargets.length ? topTargets : specTargets
+  const pending =
+    topPending ||
+    (!topTargets.length && specPending) ||
+    (!skillTargets.length && (legacyState || invalidTop || invalidSpec))
+  return {
+    skillTargets,
+    pending,
+    hasStoredTargetState: topRaw !== undefined || specRaw !== undefined || pending,
+  }
 }
 
 function effectJsonForDoc(doc) {
@@ -279,23 +313,7 @@ function rowToEntry(row) {
     parseAffixEffectTemplate(raw?.effectJson) ??
     parseAffixEffectTemplate(raw?.effectTemplate)
   const specCond = effectJson?.allocation === 'effect' ? effectJson.spec?.conditions ?? {} : {}
-  const topTargets = normalizeBuffSkillTargets(raw?.skillTargets)
-  const specTargets = normalizeBuffSkillTargets(specCond.skillTargets)
-  const topPending = raw?.skillTargetsPendingReview === true
-  const specPending = specCond.skillTargetsPendingReview === true
-  const effectiveTargets = topPending
-    ? topTargets ?? []
-    : hasNewSkillTargets(topTargets)
-      ? topTargets
-      : specPending
-        ? specTargets ?? []
-        : hasNewSkillTargets(specTargets)
-          ? specTargets
-          : topTargets?.length
-            ? topTargets
-            : specTargets ?? topTargets
-  const effectivePending = topPending || (!hasNewSkillTargets(topTargets) && specPending)
-  const skillFromSpec = Array.isArray(specCond.skillTargets) ? specCond.skillTargets[0] : undefined
+  const targetState = resolveAffixEntrySkillTargetState(raw, specCond)
   return {
     id: String(row.id),
     label: String(row.label ?? ''),
@@ -310,20 +328,10 @@ function rowToEntry(row) {
       typeof raw?.applySituation === 'string' ? raw.applySituation : specCond.applySituation,
     // 作用域**数组口径**（读时兼容单值字符串；两边都认，顶栏优先）
     scope: readPresetScopes(raw?.scope, specCond.scope),
-    ...(effectiveTargets !== undefined ? { skillTargets: effectiveTargets } : {}),
-    ...(effectivePending ? { skillTargetsPendingReview: true } : {}),
-    skillCategory:
-      typeof raw?.skillCategory === 'string'
-        ? raw.skillCategory
-        : typeof skillFromSpec?.category === 'string'
-          ? skillFromSpec.category
-          : undefined,
-    skillSubcategoryId:
-      raw?.skillSubcategoryId === null || typeof raw?.skillSubcategoryId === 'string'
-        ? raw.skillSubcategoryId
-        : skillFromSpec && 'subcategoryId' in skillFromSpec
-          ? skillFromSpec.subcategoryId
-          : undefined,
+    ...(targetState.hasStoredTargetState
+      ? { skillTargets: targetState.pending ? [] : targetState.skillTargets }
+      : {}),
+    ...(targetState.pending ? { skillTargetsPendingReview: true } : {}),
     effectJson: effectJson ?? null,
     raw: raw && typeof raw === 'object' ? raw : null,
   }
@@ -416,6 +424,13 @@ export async function replaceAffixPreset({ scheme, entries, groups }) {
   // 不经过控制器的调用方（脚本直接调 service）同样挡得住。
   assertUniqueSortValues(entryList, '条目', '条')
   assertUniqueSortValues(groupList, '分组', '个分组')
+  for (const [index, doc] of entryList.entries()) {
+    const label = '第 ' + (index + 1) + ' 条词条'
+    assertEffectSkillConditions(doc, label)
+    assertEffectSkillConditions(doc?.raw, label)
+    assertEffectSkillConditions(doc?.effectJson?.spec?.conditions, label)
+    assertEffectSkillConditions(doc?.raw?.effectJson?.spec?.conditions, label)
+  }
 
   await ensureTables()
   const schemeName = await resolveSchemeName(scheme)
@@ -439,11 +454,15 @@ export async function replaceAffixPreset({ scheme, entries, groups }) {
     await conn.query(`DELETE FROM ${ENTRY_TABLE} WHERE scheme = ?`, [schemeName])
     await conn.query(`DELETE FROM ${GROUP_TABLE} WHERE scheme = ?`, [schemeName])
     for (const [index, doc] of entryList.entries()) {
+      const label = `第 ${index + 1} 条词条`
       const effectJson = effectJsonForDoc(doc)
       if (!effectJson) {
         throw new Error(
           `第 ${index + 1} 条缺少效果模板且无法从目标编出（id=${String(doc.id ?? '').trim() || '空'}）`,
         )
+      }
+      if (effectJson.allocation === 'effect') {
+        assertEffectSkillConditions(effectJson.spec?.conditions, `${label}的效果模板`)
       }
       const target = derivedTargetForDoc(doc, effectJson)
       const raw =

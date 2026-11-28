@@ -1,7 +1,7 @@
 import type { PanelStats } from '@/types/calculatorPanel'
 import { multFactorPercentToRatio } from '@/utils/multFactorPercent'
 import { computeRadianceMultZone, computeSpecialMultZone } from '@/utils/remielUtils'
-import type { ResolvedSkillMults } from '@/utils/skillSubcategoryMult'
+import type { ResolvedSkillMults } from '@/utils/skillIntrinsicMultipliers'
 
 /**
  * 异常类乘区原语（Phase 1d）。

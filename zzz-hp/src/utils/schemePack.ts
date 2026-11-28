@@ -17,7 +17,7 @@ import type {
   SchemeFolderMeta,
   SchemeStore,
 } from '@/types/damageCalcHistory'
-import { normalizeIntrinsicMultipliers } from '@/utils/skillSubcategoryMult'
+import { normalizeIntrinsicMultipliers } from '@/utils/skillIntrinsicMultipliers'
 import { createCustomSkillGroupId, normalizeSkillGroup } from '@/utils/skillGroup'
 
 const SCHEME_KEY_PREFIX = 's:'

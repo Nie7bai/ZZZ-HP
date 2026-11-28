@@ -30,7 +30,6 @@ function toPublicAnomalySkill(def: (typeof PUBLIC_ANOMALY_SKILLS)[number]): Skil
     source: 'preset',
     damageType: 'attributeAnomaly',
     skillTypes: [],
-    buffAnchorId: null,
     baseMult: def.baseMult,
     baseMultFactor: 100,
     settlementMult: 0,

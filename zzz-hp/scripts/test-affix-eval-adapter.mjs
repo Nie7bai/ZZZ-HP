@@ -43,7 +43,7 @@ function skillCtx(categoryId) {
     damageKind: 'direct',
     categoryId,
     subcategoryId: null,
-    coords: [{ category: categoryId, subcategoryId: null }],
+    skillTypes: [categoryId],
     element: '电',
     staggerPhase: 'stagger',
     isFollowUp: false,
@@ -200,14 +200,14 @@ console.log('\n[5] 普攻 +15% 增伤：只改普攻，终结技不变')
   const entry = {
     ...affixEntry('basic-dmg', 'gain:dmgBonus', 15),
     scope: 'skill',
-    skillCategory: 'basic',
+    skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
   }
   const input = entryRollsToEvalInput([entry], { 'basic-dmg': 1 })
   const gain = extraGainFromLibraryEntry(entry, 1)
   const gainEffect = gain?.effects[0]
   check(
     '条件写进 extraGain',
-    gainEffect?.skillTargets?.[0]?.category === 'basic' && !gainEffect?.conditions,
+    gainEffect?.skillTargets?.[0]?.skillType === 'basic' && !gainEffect?.conditions,
   )
   check('适配器带招式条件', sameEvalInput(input, entryRollsToEffectEvalInput([entry], { 'basic-dmg': 1 })))
 
@@ -294,7 +294,7 @@ console.log('\n[7] 流程明细必须并入 gain: 局内防御，不能只叠局
     critMode: 'expected',
     damageKind: 'direct',
     anomalySubKind: null,
-    coords: [{ category: 'basic', subcategoryId: null }],
+    skillTypes: ['basic'],
     isFollowUp: false,
     multOverrides: { directDmgMult: 300 },
     panelMods: null,

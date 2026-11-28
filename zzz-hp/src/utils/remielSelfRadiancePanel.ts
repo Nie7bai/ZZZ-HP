@@ -193,9 +193,6 @@ export function resolveRemielSelfRadianceCalcInput(options: {
   const baseSkillCtx = options.panelCtx.skillContext
   const mutationSkillContext = {
     damageKind: 'anomaly' as const,
-    categoryId: baseSkillCtx?.categoryId ?? 'basic',
-    subcategoryId: baseSkillCtx?.subcategoryId ?? null,
-    coords: baseSkillCtx?.coords ?? [],
     element: baseSkillCtx?.element,
     staggerPhase: baseSkillCtx?.staggerPhase,
     isFollowUp: baseSkillCtx?.isFollowUp ?? false,

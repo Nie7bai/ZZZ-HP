@@ -11,12 +11,12 @@
  *   (10770 + 980 * 11) / 100 = 215.5
  *
  * 策略 B（现行）：匹配则只更新倍率相关（multSource / damagePercentage / growth / L12 baseMult）；
- * 保留已有 skillTypes / element / buffAnchorId / note / settlementMult / baseMultFactor 等。
- * 缺失则新建（含 types / element / anchor）。只取「伤害倍率」段（跳过失衡）。同名段去重（保留首条）。
+ * 保留已有 skillTypes / element / note / settlementMult / baseMultFactor 等。
+ * 缺失则新建（含 types / element）。只取「伤害倍率」段（跳过失衡）。同名段去重（保留首条）。
  *
  * 与 CLI 的差别（有意为之，见任务口径）：
  *   - 不搬 CLI 里那张硬编码 `AGENT_NANOKA_LOOKUP`（只钉了 claret）；`nanokaId` 由调用方传入；
- *   - 不创建招式小类（小类由人工按需建）；`resolveBuffAnchorId` 只在既有小类里找锚点。
+ *   - 不读取旧小类目录，也不再按名称回落到旧锚点；只用 stable ID 与归一化名称匹配。
  */
 
 const NANOKA_CATEGORY_TO_SKILL_TYPES = {
@@ -368,26 +368,6 @@ export function stripAgentNameNoise(name) {
     .trim()
 }
 
-/**
- * 段 → 既有招式小类 id（锚点）。
- * 优先短参名（如「毁伤伤害倍率」→「毁伤」），再回落到技能标题核心；找不到返回 null。
- * **只匹配既有小类**，不新建小类。
- */
-export function resolveBuffAnchorId(subcategories, agentId, segment) {
-  const forAgent = (Array.isArray(subcategories) ? subcategories : []).filter(
-    (s) => String(s.agentId ?? '') === String(agentId ?? ''),
-  )
-  const shortParam = shortParamLabel(segment?.paramName)
-  const names = segment?.skillTypes?.includes('destruction')
-    ? [shortParam, segment.displayName]
-    : [shortParam, segment?.titleCore, stripSkillTitlePrefix(segment?.displayName), segment?.skillName, segment?.displayName]
-  const candidates = names.map(normalizeSkillName).filter(Boolean)
-  for (const sub of forAgent) {
-    const n = normalizeSkillName(sub.name)
-    if (candidates.includes(n)) return sub.id
-  }
-  return null
-}
 
 export function sameSkillTypes(a, b) {
   const left = [...(a ?? [])].map(String).sort()
@@ -446,8 +426,8 @@ function buildPendingKey(segment, usedKeys) {
  * 匹配顺序（同一角色、同一伤害类型内）：
  *   1. 本批唯一生成的 stableSkillId，且库内该 ID 的归属（角色 + 伤害类型）一致；
  *   2. 归一化名称恰好命中一条；
- *   3. 名称命中多条、只能靠旧小类命中、生成 ID 被其他归属占用 → 进入 `pending` 待人工确认；
- *   4. 其余零命中按原流程新建，且不再自动挂旧小类锚点。
+ *   3. 名称命中多条、生成 ID 被其他归属占用 → 进入 `pending` 待人工确认；
+ *   4. 其余零命中按原流程新建，不再读取旧小类目录或按名称回落到旧锚点。
  *
  * `resolutions` 是预览确认后回传的选择：`{ [pending.key]: targetSkillId }`。
  * 选定目标仍必须属于当前角色和伤害类型，随后走原来的覆盖审批与旧值校验。
@@ -456,22 +436,20 @@ function buildPendingKey(segment, usedKeys) {
  * @param {{ id: string, name?: string, element?: string }} params.agent 本地角色
  * @param {Record<string, any>} params.detail nanoka 角色详情原文
  * @param {Array<Record<string, any>>} [params.existingSkills] 本库全部招式（`listSkills()`）
- * @param {Array<Record<string, any>>} [params.subcategories] 本库招式小类（只用于识别旧小类命中）
  * @param {number} [params.level] 技能等级，默认 12
  * @param {Record<string, string>} [params.resolutions] 待确认段 → 人工选定的目标招式 ID
  * @returns {{ create: object[], overwrite: object[], skipSame: object[], existingManual: object[], unmatchedLocal: object[], pending: object[] }}
- *   - `create`：可直接交给 `upsertSkill` 的完整招式文档（不再写旧小类锚点）
+ *   - `create`：可直接交给 `upsertSkill` 的完整招式文档（不含旧锚点字段）
  *   - `overwrite`：只改倍率字段；`doc` 是「保留其余字段」的写库载荷（策略 B）
  *   - `skipSame`：倍率与来源都一致，无需动作
  *   - `existingManual`：命中人工建/手工调过的异常类招式（`multSource ≠ nanoka`）——只提示，不覆盖
  *   - `unmatchedLocal`：本库有、nanoka 没有的招式（只提示，不删）
- *   - `pending`：多候选 / 旧小类命中 / 生成 ID 归属冲突，列出候选和原采集段，等待人工选择
+ *   - `pending`：多候选 / 生成 ID 归属冲突，列出候选和原采集段，等待人工选择
  */
 export function planAgentSkillImport({
   agent,
   detail,
   existingSkills = [],
-  subcategories = [],
   level = 12,
   resolutions = {},
 } = {}) {
@@ -493,18 +471,11 @@ export function planAgentSkillImport({
 
   const skillsById = new Map(librarySkills.map((skill) => [String(skill.id), skill]))
   const agentSkillsByName = new Map()
-  const agentSkillsByAnchor = new Map()
   for (const skill of agentSkills) {
     const type = String(skill.damageType ?? 'direct')
     const nameKey = `${type}|${normalizeSkillName(skill.name)}`
     if (!agentSkillsByName.has(nameKey)) agentSkillsByName.set(nameKey, [])
     agentSkillsByName.get(nameKey).push(skill)
-    const anchor = String(skill.buffAnchorId ?? '')
-    if (anchor) {
-      const anchorKey = `${type}|${anchor}`
-      if (!agentSkillsByAnchor.has(anchorKey)) agentSkillsByAnchor.set(anchorKey, [])
-      agentSkillsByAnchor.get(anchorKey).push(skill)
-    }
   }
 
   const stableIdCounts = new Map()
@@ -527,10 +498,6 @@ export function planAgentSkillImport({
       String(stableSkill.agentId ?? '') === agentId &&
       String(stableSkill.damageType ?? 'direct') === type
     const nameMatches = agentSkillsByName.get(`${type}|${norm}`) ?? []
-    const resolvedAnchor = resolveBuffAnchorId(subcategories, agentId, seg)
-    const anchorMatches = resolvedAnchor
-      ? agentSkillsByAnchor.get(`${type}|${resolvedAnchor}`) ?? []
-      : []
     const pendingKey = buildPendingKey(seg, pendingKeys)
     let existing = null
     let pendingReason = ''
@@ -547,9 +514,6 @@ export function planAgentSkillImport({
     } else if (stableSkill && !stableOwned) {
       pendingReason = 'stableIdOccupied'
       candidates = agentSkills.filter((skill) => String(skill.damageType ?? 'direct') === type)
-    } else if (anchorMatches.length) {
-      pendingReason = 'legacySubcategory'
-      candidates = anchorMatches
     }
 
     if (selectedId) {
@@ -615,7 +579,8 @@ export function planAgentSkillImport({
             damagePercentageGrowth: !sameGrowth,
             multSource: !sameSource,
           },
-          // 策略 B：重导入只更新倍率相关，保留 element / skillTypes / buffAnchorId / note / settlementMult 等
+          // 策略 B：重导入只更新倍率相关，保留 element / skillTypes / note / settlementMult 等；
+          // 旧锚点字段不再写回。
           doc: { ...existing, ...multFields },
         })
       }
@@ -626,8 +591,6 @@ export function planAgentSkillImport({
         name: seg.displayName,
         damageType: type,
         skillTypes,
-        // 旧小类退役：新招不再自动挂锚点，仅保留既有招式的原锚点（覆盖时由 doc 原样带回）
-        buffAnchorId: null,
         baseMult: seg.baseMult,
         baseMultFactor: 100,
         settlementMult: 0,

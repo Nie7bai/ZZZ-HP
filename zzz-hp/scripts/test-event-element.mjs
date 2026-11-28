@@ -260,7 +260,7 @@ for (const mode of ['ordinary', 'extra-slot']) for (const disabledBy of ['parent
 }
 // Existing automatic defaults and duration branch use final E; filled panel/skill values stay intact.
 {
-  const { resolveInherentSkillMultPercent, unsetSkillMult, skillMultNeedsAnomalyPowerProvider } = await import('../src/utils/skillSubcategoryMult.ts')
+  const { resolveInherentSkillMultPercent, unsetSkillMult, skillMultNeedsAnomalyPowerProvider } = await import('../src/utils/skillIntrinsicMultipliers.ts')
   const { resolveEffectiveBaseMult } = await import('../src/utils/skillTalentLevels.ts')
   const { ref } = await import('vue')
   for (const [damageType, element, expected] of [['attributeAnomaly', '火', '50'], ['attributeAnomaly', '电', '125'], ['turbulence', '火', '900'], ['turbulence', '冰', '1300']]) {

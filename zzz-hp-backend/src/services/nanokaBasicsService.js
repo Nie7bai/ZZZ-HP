@@ -468,7 +468,6 @@ export async function collectNanokaSkills({ nanokaId, meta, detail, level = 12, 
     agent,
     detail,
     existingSkills: skills,
-    subcategories: buffs.skillSubcategories ?? [],
     level,
     resolutions,
   })
@@ -497,7 +496,7 @@ function collectPendingResolutions(selection) {
  * 写库只用既有 `upsertSkill`（不新造 SQL 写路径）：
  *   - `create` 整条新建；
  *   - `overwrite` 只写 `doc`（= `{...existing, ...倍率字段}`，策略 B），
- *     本库的 `element / skillTypes / buffAnchorId / note / settlementMult / baseMultFactor` 原样保留。
+ *     本库的 `element / skillTypes / note / settlementMult / baseMultFactor` 原样保留。
  *
  * `dryRun: true` 时只返回计划，不写库。
  */

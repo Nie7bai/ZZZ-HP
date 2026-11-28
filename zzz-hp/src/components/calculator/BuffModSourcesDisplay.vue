@@ -4,13 +4,11 @@ import BuffModsDisplay from '@/components/calculator/BuffModsDisplay.vue'
 import BuffRichText from '@/components/calculator/BuffRichText.vue'
 import { effectSummaryLabel } from '@/utils/buffEffect'
 import { hasNonZeroBuffMods } from '@/utils/calculatorUi'
-import type { SkillSubcategory } from '@/types/calculator'
 import { computed } from 'vue'
 import { buffStatDisplayLabel } from '@/utils/buffStatZones'
 
 const props = defineProps<{
   sources: BuffModSource[]
-  skillSubcategories?: SkillSubcategory[] | null
 }>()
 
 const visibleSources = computed(() =>
@@ -49,7 +47,7 @@ function statLabel(stat: string) {
       <ul v-if="source.effects?.length" class="buff-effect-list">
         <li v-for="effect in source.effects" :key="effect.id">
           <BuffRichText
-            :text="effectSummaryLabel(effect, (s) => statLabel(s), props.skillSubcategories)"
+            :text="effectSummaryLabel(effect, (s) => statLabel(s))"
           />
         </li>
       </ul>

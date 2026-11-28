@@ -16,7 +16,7 @@ import {
   validateEffectGroups,
 } from '../src/utils/buffEffectRows.ts'
 import { findBuffStatZoneById } from '../src/utils/buffStatZones.ts'
-import { normalizeSkillSubcategoryMultFields } from '../src/utils/skillSubcategoryMult.ts'
+import { normalizeIntrinsicMultipliers } from '../src/utils/skillIntrinsicMultipliers.ts'
 import { SKILL_CATEGORY_OPTIONS } from '../src/types/calculator.ts'
 
 let passed = 0
@@ -350,30 +350,29 @@ console.log('\n[12] 异常子类展开的身份保留（Spec §7.2 第 13 项）
 
 check(
   '「其他（无对应招式类型）」大类已登记',
-  SKILL_CATEGORY_OPTIONS.some((item) => item.id === 'other') &&
-    SKILL_CATEGORY_LABELS.other === '其他',
+  SKILL_CATEGORY_OPTIONS.some((item) => item.id === 'other'),
 )
 const otherAnchorEffect = normalizeBuffEffect({
   ...createEmptyBuffEffect({ id: 'other-anchor' }),
-  skillTargets: [{ category: 'other', subcategoryId: 'anchor-x' }],
+  skillTargets: [{ kind: 'skill', skillId: 'skill-x' }],
 })
 check(
-  '限定招式条件允许 other 大类（保存不掉）',
-  otherAnchorEffect?.skillTargets?.[0]?.category === 'other' &&
-    otherAnchorEffect?.skillTargets?.[0]?.subcategoryId === 'anchor-x',
+  '指定的招式 ID 保存不掉',
+  otherAnchorEffect?.skillTargets?.[0]?.kind === 'skill' &&
+    otherAnchorEffect?.skillTargets?.[0]?.skillId === 'skill-x',
   JSON.stringify(otherAnchorEffect?.skillTargets ?? null),
 )
 
-const subFactors = normalizeSkillSubcategoryMultFields({
+const subFactors = normalizeIntrinsicMultipliers({
   directDmgMultFactor: 1,
   anomalyReleaseMultFactor: 3,
   disorderMultFactor: 100,
 })
 check(
-  '招式小类倍率修正按百分比：1 → ×0.01、3 → ×0.03、100 → ×1',
-  subFactors.directDmgMultFactor === 0.01 &&
-    subFactors.anomalyReleaseMultFactor === 0.03 &&
-    subFactors.disorderMultFactor === 1,
+  '读取固有倍率时保留百分点 1 / 3 / 100',
+  subFactors.directDmgMultFactor === 1 &&
+    subFactors.anomalyReleaseMultFactor === 3 &&
+    subFactors.disorderMultFactor === 100,
   `${subFactors.directDmgMultFactor}/${subFactors.anomalyReleaseMultFactor}/${subFactors.disorderMultFactor}`,
 )
 

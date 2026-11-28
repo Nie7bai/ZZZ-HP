@@ -6,7 +6,7 @@ import { clearAdminAuthenticated } from '@/utils/adminAuth'
 import {
   type BuffApplySituation,
   type BuffScope,
-  type StoredBuffSkillTarget,
+  type BuffSkillTarget,
 } from '@/types/calculator'
 import { buildAffixEffectTemplate } from '@/utils/affixEffectTemplate'
 import AffixLibraryEntryFields from '@/components/calculator/AffixLibraryEntryFields.vue'
@@ -148,7 +148,7 @@ function isGainTargetText(target: string) {
 
 type EntryConditionDraft = Pick<AffixPresetEntryDoc,
   'target' | 'applySituation' | 'scope' | 'skillTargets' | 'skillTargetsPendingReview' |
-  'skillCategory' | 'skillSubcategoryId' | 'effectJson'> & { skillTargetsTouched?: boolean }
+  'effectJson'> & { skillTargetsTouched?: boolean }
 
 function conditionPatch(row: EntryConditionDraft) {
   if (!isGainTargetText(row.target)) return {}
@@ -174,8 +174,6 @@ function entryDoc(row: EntryRow): AffixPresetEntryDoc {
     rollCost: Number(row.rollCost),
     enabledByDefault: Boolean(row.enabledByDefault),
     sortOrder: Number(row.sortOrder ?? 0),
-    skillCategory: undefined,
-    skillSubcategoryId: undefined,
     ...conditionPatch(row),
   }
   const effectJson = isAffixLibraryEntryTarget(target)
@@ -987,7 +985,7 @@ function createDraft() {
     sortOrder: 0,
     applySituation: 'global' as BuffApplySituation,
     scope: ['general'] as BuffScope[],
-    skillTargets: [] as StoredBuffSkillTarget[],
+    skillTargets: [] as BuffSkillTarget[],
     skillTargetsPendingReview: undefined as true | undefined,
     skillTargetsTouched: false,
   }

@@ -1,3 +1,4 @@
+import { assertCurrentSkillTargetDocument } from './calculatorSkillConditionValidation.js'
 /**
  * buff 表整表 / 按 mode 快照导出导入（危局 / 防卫 / 临界环境 Buff）
  */
@@ -102,6 +103,7 @@ export async function exportBuffTableSnapshot(modeFilter = null) {
  * @param {{ replace?: boolean, mode?: string|null }} options
  */
 export async function importBuffTableSnapshot(payload, options = {}) {
+  assertCurrentSkillTargetDocument(payload, '环境 Buff 快照')
   await ensureEnvironmentBuffSchema()
   const replaceAll = Boolean(options.replace)
   const modeFilter = normalizeMode(options.mode ?? payload?.modeFilter)

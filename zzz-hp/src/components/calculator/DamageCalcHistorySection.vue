@@ -339,7 +339,6 @@ function useSharedScheme(preset: SharedSchemeDoc) {
   const result = importDamageCalcHistory(JSON.stringify(pack), {
     mode: 'merge',
     presetGroupIds: presetGroupIds(),
-    skillTargetMigrationIndex: buffStore.skillTargetMigrationIndex,
   })
   if (result.errors.length) {
     formMessage.value = result.errors.join('；')
@@ -920,7 +919,6 @@ function onFilePicked(event: Event) {
       const result = importDamageCalcHistory(json, {
         mode,
         presetGroupIds: presetGroupIds(),
-        skillTargetMigrationIndex: buffStore.skillTargetMigrationIndex,
       })
       formMessage.value = formatImportResult(result)
       if (result.errors.length) return

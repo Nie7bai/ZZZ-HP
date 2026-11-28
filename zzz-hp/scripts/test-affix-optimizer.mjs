@@ -1773,8 +1773,8 @@ console.log('\n[21] 词条分配：有条件 gain: 与局外词条同一套预�
     return makeHits(n).map((hit, index) => ({
       ...hit,
       id: `h_${category}_${index}`,
-      skill: { ...hit.skill, category, id: `s_${category}_${index}` },
-      coords: [{ category, subcategoryId: null }],
+      skill: { ...hit.skill, skillTypes: [category], id: `s_${category}_${index}` },
+      skillTypes: [category],
     }))
   }
 
@@ -1788,7 +1788,7 @@ console.log('\n[21] 词条分配：有条件 gain: 与局外词条同一套预�
     rollCost: 1,
     enabledByDefault: true,
     scope: 'skill',
-    skillCategory: 'basic',
+    skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
   }
   const atk = {
     id: 'stat-atk',
@@ -1803,7 +1803,7 @@ console.log('\n[21] 词条分配：有条件 gain: 与局外词条同一套预�
   const gain = extraGainFromLibraryEntry(scoped, 1)
   check(
     '库条目条件抄进 extraGain',
-    gain?.effects[0]?.skillTargets?.[0]?.category === 'basic',
+    gain?.effects[0]?.skillTargets?.[0]?.skillType === 'basic',
   )
   check('条件摘要含普通攻击', affixEntryConditionSummary(scoped).includes('普通攻击'))
 
@@ -1814,7 +1814,7 @@ console.log('\n[21] 词条分配：有条件 gain: 与局外词条同一套预�
   })
   check(
     '存档读回招式条件',
-    persisted.customEntries[0]?.skillCategory === 'basic' && sameScopes(persisted.customEntries[0]?.scope, ['skill']),
+    persisted.customEntries[0]?.skillTargets?.[0]?.skillType === 'basic' && sameScopes(persisted.customEntries[0]?.scope, ['skill']),
   )
 
   const basicCtx = makeCtx({ hits: makeCategoryHits('basic') })
@@ -1857,7 +1857,7 @@ console.log('\n[21] 词条分配：有条件 gain: 与局外词条同一套预�
     scopedInput.extraGains,
   )
   check(
-    '空 coords 的 hits 不吃招式限定（与通用面板同规则）',
+    '无招式类型的 hits 不吃招式限定（与通用面板同规则）',
     Math.abs(emptyPlus.grandTotal - emptyBase.grandTotal) < 1e-6,
   )
 

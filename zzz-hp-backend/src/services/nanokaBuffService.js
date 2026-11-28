@@ -1,3 +1,4 @@
+import { assertEffectSkillConditions } from '../utils/calculatorSkillConditionValidation.js'
 /**
  * nanoka 增益入库服务：**抽取（extract）/ 智能解析（parse）/ 写入（apply）**。
  *
@@ -180,6 +181,7 @@ export function resolveLocalWengine({ wengines, meta, detail, nanokaId } = {}) {
 
 /** 一条效果 → 写库用的完整字段（**只保留 schema 内的键**，界面上的展示字段丢掉） */
 export function sanitizeEffect(input, index = 0) {
+  assertEffectSkillConditions(input, '采集增益')
   const raw = isPlainObject(input) ? input : {}
   const stat = raw.stat
   if (!STAT_KEY_SET.has(stat) && !isCustomBuffStatKey(stat)) {
@@ -295,20 +297,14 @@ export function sanitizeEffect(input, index = 0) {
 /** 同块判重：先按正式写库规则归一化；不比较 id、来源文案及展示分组。 */
 function effectSignature(input) {
   const sanitized = sanitizeEffect(input)
-  // 现存记录仍可能使用旧单项。保留它的条件身份，避免与无招式限制的新效果误判为重复。
-  const stored = {
-    ...sanitized,
-    skillCategory: input?.skillCategory,
-    skillSubcategoryId: input?.skillSubcategoryId,
-  }
-  const effect = normalizeEffectList([stored])[0] ?? stored
+  const effect = normalizeEffectList([sanitized])[0] ?? sanitized
   const sorted = (values) => [...new Set(values ?? [])].sort()
   const targetKey = (target) =>
     target.kind === 'skill'
       ? `skill|${target.skillId}`
       : target.kind === 'skillType'
         ? `skillType|${target.skillType}`
-        : `legacy|${target.category}|${target.subcategoryId ?? null}`
+        : `invalid|${JSON.stringify(target)}`
   return JSON.stringify({
     stat: effect.stat, kind: effect.kind,
     applyTarget: effect.applyTarget, applySituation: effect.applySituation,
@@ -318,10 +314,7 @@ function effectSignature(input) {
     value: effect.value, valuePerStack: effect.valuePerStack,
     maxStacks: effect.maxStacks, defaultStacks: effect.defaultStacks, stackable: effect.stackable,
     elementFilter: Array.isArray(effect.elementFilter) ? sorted(effect.elementFilter) : effect.elementFilter,
-    skillTargets: sorted((effect.skillTargets?.length
-      ? effect.skillTargets
-      : effect.skillCategory ? [{ category: effect.skillCategory, subcategoryId: effect.skillSubcategoryId }] : []
-    ).map(targetKey)),
+    skillTargets: sorted((effect.skillTargets ?? []).map(targetKey)),
     skillTargetsPendingReview: effect.skillTargetsPendingReview === true,
     damageTypes: effect.conditions?.damageTypes ?? [],
     convert: effect.convert ?? null,
@@ -339,11 +332,7 @@ function validateBuffSkillTargets(row, skillIds) {
   }
   const targets = row?.effect?.skillTargets
   if (targets != null && !Array.isArray(targets)) return '招式目标格式无效，请重新确认'
-  if (!targets?.length) {
-    return row?.effect?.skillCategory || row?.effect?.skillSubcategoryId
-      ? '招式目标仍是旧小类格式，请重新确认'
-      : ''
-  }
+  if (!targets?.length) return ''
   const normalized = normalizeBuffSkillTargets(targets)
   if (normalized?.length !== targets.length || !normalized.every((target) => target.kind)) {
     return '招式目标格式无效，请重新确认'
@@ -1138,11 +1127,10 @@ export async function extractBuffItems({ kind, nanokaId, meta, detail, termNames
           detail,
           nanokaId,
           termNames,
-          anchors: buffs.skillSubcategories ?? [],
           agent: local,
           skills: await listAgentSkills(local.id),
         })
-      : extractWengineBuffItems({ detail, nanokaId, termNames, anchors: [] })
+      : extractWengineBuffItems({ detail, nanokaId, termNames })
 
   const items = extracted.items.map((item) => ({
     ...item,
@@ -1170,7 +1158,6 @@ export async function simplifyBuffTexts({ kind, nanokaId, items = [], corePassiv
   const list = Array.isArray(items) ? items : []
   const agentId = normalizedKind === 'agent' ? String(list[0]?.agentId ?? nanokaId ?? '') : ''
   const [buffs, skills] = await Promise.all([listCalculatorBuffs(), listAgentSkills(agentId)])
-  const anchors = normalizedKind === 'agent' ? buffs.skillSubcategories ?? [] : []
   const agent = (buffs.agents ?? []).find((candidate) => String(candidate.id) === agentId)
   const emberMarkContext = {
     corePassiveText: list.find((item) => item?.slot === 'core')?.rawText ?? corePassiveText,
@@ -1184,7 +1171,6 @@ export async function simplifyBuffTexts({ kind, nanokaId, items = [], corePassiv
         text: item?.rawText ?? '',
         origin: String(item?.origin ?? ''),
         selfNames: Array.isArray(item?.selfNames) ? item.selfNames : agent?.name ? [agent.name] : [],
-        anchors,
         agentId: String(item?.agentId ?? agentId ?? ''),
         skills,
         emberMarkContext,

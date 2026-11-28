@@ -15,8 +15,8 @@
  * v3 关键口径（与 v2 的差异都写在本文件里，规格文件另有一节）：
  *   1. **删掉「不解析（仅存原文）」开关**：原文无条件入库、关键字也入库，没有"选不选进"的开关。
  *   2. **招式限定 = 条件**（不是来源 / 落点）：文本限定某招式时，条件槽位记 `限定招式：X`，
- *      并复用技能库既有锚点机制（`skillSubcategoryId` / `skillTargets`）关联到该招式；
- *      **锚点关联不上 → 这条不录**（不新建挂载点、不动任何 schema）。
+ *      并复用技能库招式目标（`skillTargets`）关联到该招式；
+ *      **招式目标关联不上 → 这条不录**（不新建挂载点、不动任何 schema）。
  *   3. 招式文本抽出的效果与其他效果一样进**角色增益块**（槽位 0 / 影画 i），只是带「限定招式」条件；
  *      原文 + 关键字写进该技能的「描述」字段（技能库 = `calculator_skills.note`）。
  *   4. 槽位显示规则（`无` 默认隐藏 / `无法提取` 用 ⚠X + [补]）是**界面**的事，本文件只保证
@@ -1205,8 +1205,7 @@ function readEmberMarkAccumulation(text, rule, selfNames) {
   return { type: rule.type, names, value: Number(groups.percent), explicit: Boolean(groups.term) }
 }
 
-function resolveEmberMarkTargets({ names, otherSharpen, agentId, profession, skills, anchors }) {
-  void anchors
+function resolveEmberMarkTargets({ names, otherSharpen, agentId, profession, skills }) {
   const pending = (reason) => ({ ok: false, labels: names, skillTargets: [], pendingTargets: [], reason })
   if (!names.length) return pending('缺少核心被动的烬痕招式名单，需手工确认其余锐化招式')
 
@@ -1249,7 +1248,7 @@ function resolveEmberMarkTargets({ names, otherSharpen, agentId, profession, ski
   }
 }
 
-function extractEmberMarkKeywords({ text, unitIndex, index, origin, selfNames, anchors, agentId, emberMarkContext }) {
+function extractEmberMarkKeywords({ text, unitIndex, index, origin, selfNames, agentId, emberMarkContext }) {
   const [namedRule] = EMBER_MARK_ACCUMULATION_RULES
   for (const rule of EMBER_MARK_ACCUMULATION_RULES) {
     const accumulation = readEmberMarkAccumulation(text, rule, selfNames)
@@ -1274,7 +1273,7 @@ function extractEmberMarkKeywords({ text, unitIndex, index, origin, selfNames, a
           reason: '',
         }
       : resolveEmberMarkTargets({
-          names, otherSharpen, agentId, anchors,
+          names, otherSharpen, agentId,
           profession: emberMarkContext.profession,
           skills: emberMarkContext.skills ?? [],
         })
@@ -2206,8 +2205,7 @@ export function isMechanismText(text) {
  * @param {string} options.text 原文（nanoka 原文或界面里编辑过的文字）
  * @param {string} [options.origin] 来源标记（写进关键字 `origin`）
  * @param {string[]} [options.selfNames] 自身名（判「自身」指代 / 剔名字里的数字）
- * @param {Array<object>|null} [options.anchors] 技能库小类（锚点）；`null` = 没加载 → 招式限定条不录
- * @param {string} [options.agentId] 角色 id（锚点按角色过滤）
+ * @param {string} [options.agentId] 角色 id（招式按角色过滤）
  * @returns {{ effects:Array, waste:Array<{sentenceIndex:number, text:string, reason:string}>, sentences:Array }}
  *   `sentences` 是**按句配对**用的视图（用户 2026-10-16）：一句 → 该句抽出的关键字 + 该句的废原文，
  *   界面左侧只显示「产出过关键字」的句子（其余只在底部废原文区出现）；**入库口径不变**（见 `buildItem`）。
@@ -2216,7 +2214,6 @@ export function extractKeywordEffects({
   text,
   origin = '',
   selfNames = [],
-  anchors = null,
   agentId = '',
   skills = [],
   emberMarkContext = {},
@@ -2252,7 +2249,7 @@ export function extractKeywordEffects({
     prefix = ''
     pending = []
     const emberMark = extractEmberMarkKeywords({
-      text: unit.text, unitIndex, index: effects.length, origin, selfNames, anchors, agentId, emberMarkContext,
+      text: unit.text, unitIndex, index: effects.length, origin, selfNames, agentId, emberMarkContext,
     })
     if (emberMark.length) {
       effects.push(...emberMark)
@@ -2624,7 +2621,7 @@ export function extractKeywordEffects({
             reason: anchorInfo.reason,
           },
           recorded,
-          dropReason: recorded ? '' : anchorInfo.reason || '招式锚点关联不上 → 按 v3 规则这条不录',
+          dropReason: recorded ? '' : anchorInfo.reason || '招式目标关联不上 → 按 v3 规则这条不录',
         }
         // —— v3：可映射性预检（动作 + 属性 → 阶段2 词表反查）。查不到字段的**整条**进废原文，
         //    阶段1 就结束（不进阶段2）：「生命回复」「立即回复 N 点能量」都走这条。
@@ -3032,7 +3029,7 @@ export function mapKeywordsToEffect(keyword = {}) {
       stat: '',
       statLabel: '',
       effect: null,
-      reason: keyword.anchors.reason || '招式锚点关联不上 → 按 v3 规则这条不录',
+      reason: keyword.anchors.reason || '招式目标关联不上 → 按 v3 规则这条不录',
     }
   }
 
@@ -3366,14 +3363,13 @@ function decorateEffect(effect, rawText) {
  * 一段原文（阶段1 的公开入口）：原文 → 关键字效果（层B/C）+ 废原文。
  * `化简` 按钮、`buildItem`、单测都走这里，保证同源。
  */
-export function simplifyText({ text, termNames, origin = '', selfNames = [], anchors = null, agentId = '', skills = [], emberMarkContext } = {}) {
+export function simplifyText({ text, termNames, origin = '', selfNames = [], agentId = '', skills = [], emberMarkContext } = {}) {
   const rawText = cleanNanokaText(text, termNames)
   if (!rawText) return { rawText: '', effects: [], waste: [], sentences: [] }
   const { effects, waste, sentences } = extractKeywordEffects({
     text: rawText,
     origin,
     selfNames,
-    anchors,
     agentId,
     skills,
     emberMarkContext,
@@ -3407,13 +3403,12 @@ function buildItem({
   origin,
   selfNames,
   landing,
-  anchors,
   agentId,
   skills = [],
   emberMarkContext,
   skillDesc,
 }) {
-  const simplified = simplifyText({ text, termNames, origin, selfNames, anchors, agentId, skills, emberMarkContext })
+  const simplified = simplifyText({ text, termNames, origin, selfNames, agentId, skills, emberMarkContext })
   const rawText = simplified.rawText
   if (!rawText) return null
   const decorated = simplified.effects
@@ -3448,7 +3443,7 @@ function buildItem({
     verdictReason: recordable.length
       ? ''
       : decorated.length
-        ? decorated[0]?.dropReason || '招式锚点关联不上'
+        ? decorated[0]?.dropReason || '招式目标关联不上'
         : waste[0]?.reason ?? '没抓到可量的增益（机制句）',
   }
 }
@@ -3479,16 +3474,15 @@ const SKILL_SLOT_LABELS = {
  *   - 核心被动 / 额外能力 → `mindscapeBuffs[0]`（**复用该槽位已有的块**，不管块名）
  *   - 影画 1–6            → `mindscapeBuffs[i]`
  *   - 招式文本            → **角色增益块**（槽位 0，与核心被动同槽）+ **该技能的「描述」字段**；
- *     文本里限定的招式只进「条件」（锚点 `skillTargets` / `skillSubcategoryId`）。
+ *     文本里限定的招式只进「条件」（`skillTargets`）。
  *
  * @param {object} options
  * @param {object} options.detail nanoka 角色详情 JSON
  * @param {string|number} [options.nanokaId]
- * @param {Array<object>|null} [options.anchors] 技能库小类（锚点）
- * @param {object|null} [options.agent] 本地角色，提供锚点归属和职业
+ * @param {object|null} [options.agent] 本地角色，提供职业
  * @param {Array<object>} [options.skills] 本地招式库，用于核对烬痕适用招式
  */
-export function extractAgentBuffItems({ detail, nanokaId, termNames, anchors = null, agent = null, skills = [] } = {}) {
+export function extractAgentBuffItems({ detail, nanokaId, termNames, agent = null, skills = [] } = {}) {
   if (!isPlainObject(detail)) throw new Error('缺少角色详情 JSON')
   const id = nanokaId === null || nanokaId === undefined ? '' : String(nanokaId)
   const agentId = String(agent?.id || id)
@@ -3521,7 +3515,6 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, anchors = n
       termNames,
       origin: `nanoka:${id}:passive:core`,
       selfNames,
-      anchors,
       agentId,
       skills,
       emberMarkContext,
@@ -3538,7 +3531,6 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, anchors = n
       termNames,
       origin: `nanoka:${id}:passive:extra`,
       selfNames,
-      anchors,
       agentId,
       skills,
       emberMarkContext,
@@ -3566,7 +3558,6 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, anchors = n
       termNames,
       origin: `nanoka:${id}:talent:${rank}`,
       selfNames,
-      anchors,
       agentId,
       skills,
       emberMarkContext,
@@ -3599,7 +3590,6 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, anchors = n
         termNames,
         origin: `nanoka:${id}:skill:${key}.${index}`,
         selfNames,
-        anchors,
         agentId,
         skills,
         emberMarkContext,
@@ -3618,7 +3608,7 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, anchors = n
  *
  * 落点：基础效果（`talents[0]`）→ `fixedBuffs`；精炼 j（`j>=1`）→ `refinementBuffs[j-1]`。
  */
-export function extractWengineBuffItems({ detail, nanokaId, termNames, anchors = null } = {}) {
+export function extractWengineBuffItems({ detail, nanokaId, termNames } = {}) {
   if (!isPlainObject(detail)) throw new Error('缺少音擎详情 JSON')
   const id = nanokaId === null || nanokaId === undefined ? '' : String(nanokaId)
   const name = cleanNanokaText(detail.name)
@@ -3638,7 +3628,6 @@ export function extractWengineBuffItems({ detail, nanokaId, termNames, anchors =
     termNames,
     origin: `nanoka:${id}:fixed`,
     selfNames,
-    anchors,
     agentId: '',
     landing: { container: 'fixedBuffs', index: null, label: 'fixedBuffs（基础效果）' },
   })
@@ -3658,7 +3647,6 @@ export function extractWengineBuffItems({ detail, nanokaId, termNames, anchors =
       termNames,
       origin: `nanoka:${id}:refinement:${level}`,
       selfNames,
-      anchors,
       agentId: '',
       landing: {
         container: 'refinementBuffs',

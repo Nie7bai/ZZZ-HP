@@ -165,17 +165,13 @@ export type SkillCategoryId =
   | 'special'
   | 'chain'
   | 'ultimate'
-  /** 其他 / 无对应招式类型：仅用于挂增益锚点（招式小类），不参与招式类型勾选 */
+  /** 其他 / 无对应招式类型的事件模式 */
   | 'other'
 
 export const DESTRUCTION_SKILL_TYPE_OPTION = { id: 'destruction', label: '毁伤' } as const
 
-/** 增益招式目标：常规大类和可单独限定的招式类型。 */
-export type BuffSkillTargetId = SkillCategoryId | 'follow_up' | typeof DESTRUCTION_SKILL_TYPE_OPTION.id
-
 /**
- * 招式类型（多选）。取代旧「招式大类」，并把旧的 3 条公共招式小类提升为类型。
- * 清单、蕴含关系与「类型 → 旧坐标」映射见 `utils/skillTypes.ts`。
+ * 招式类型清单与蕴含关系见 utils/skillTypes.ts。
  */
 export type SkillTypeId =
   | 'basic'
@@ -199,13 +195,6 @@ export const SKILL_CATEGORY_OPTIONS: { id: SkillCategoryId; label: string }[] = 
   { id: 'chain', label: '连携技' },
   { id: 'ultimate', label: '终结技' },
   { id: 'other', label: '其他（无对应招式类型）' },
-]
-
-/** 增益编辑器用 */
-export const BUFF_SKILL_TARGET_OPTIONS: { id: BuffSkillTargetId; label: string }[] = [
-  ...SKILL_CATEGORY_OPTIONS,
-  { id: 'follow_up', label: '追加攻击' },
-  DESTRUCTION_SKILL_TYPE_OPTION,
 ]
 
 /** 转模来源属性（配合 panelSource；自行设置时仅作展示标签） */
@@ -474,22 +463,6 @@ export type BuffSkillTarget =
   | { kind: 'skillType'; skillType: SkillTypeId }
   | { kind: 'skill'; skillId: string }
 
-/**
- * 旧档招式目标形状，仅供兼容读取。
- * P2 在招式与旧小类资料齐备后转换为 `BuffSkillTarget`；新写入不得使用。
- */
-export interface LegacyBuffSkillTarget {
-  category: BuffSkillTargetId
-  /** 空 = 整大类（或全部追加） */
-  subcategoryId?: string | null
-}
-
-/**
- * 当前存储槽可读到的目标：新契约目标，或尚未转换的旧档目标。
- * 新格式目标优先于残留的旧单项别名。
- */
-export type StoredBuffSkillTarget = BuffSkillTarget | LegacyBuffSkillTarget
-
 export interface BuffEffect {
   id: string
   /** @deprecated 已改用效果块名称展示，仅兼容旧数据 */
@@ -535,21 +508,13 @@ export interface BuffEffect {
   /**
    * 招式条件目标（Spec §2.1，可多选，按顺序展示）。
    * 匹配时任一目标命中即生效；新写入只用 BuffSkillTarget 两种形态。
-   * P1/P2 兼容期读回的旧档目标仍是 LegacyBuffSkillTarget。
    */
-  skillTargets?: StoredBuffSkillTarget[]
+  skillTargets?: BuffSkillTarget[]
   /**
    * 招式目标待补（Spec §2.2）：优先于残留目标，命中一律为否，
    * 直到保存有效目标或明确保存「不限招式」。
    */
   skillTargetsPendingReview?: true
-  /**
-   * @deprecated 兼容旧数据；优先用 skillTargets。
-   * 招式：小类空 = 整大类生效；follow_up = 追加攻击伪大类
-   */
-  skillCategory?: BuffSkillTargetId
-  /** @deprecated 兼容旧数据；优先用 skillTargets */
-  skillSubcategoryId?: string | null
   /** 属性限定（属性增伤/属性异常增伤/抗性穿透等）；可多选 */
   elementFilter?: 'all' | string[]
   kind: BuffEffectKind
@@ -582,40 +547,6 @@ export interface BuffEffectBlock {
   enabledDefault?: boolean
 }
 
-export interface SkillSubcategory {
-  id: string
-  /** 所属角色；空表示通用（全部角色） */
-  agentId: string
-  categoryId: SkillCategoryId
-  name: string
-  /** 该小类视为追加攻击 */
-  countsAsFollowUp?: boolean
-  /** 直伤倍率%（默认 100 = ×1） */
-  directDmgMult: number
-  /** 决算倍率%（默认 0；直伤大类下的独立伤害分量） */
-  settlementDmgMult: number
-  /** 异放倍率%（0 = 未设置，回落面板） */
-  anomalyReleaseMult: number
-  /** 紊乱倍率%（0 = 未设置，回落面板；有贡献时称极性紊乱） */
-  disorderMult: number
-  /** 直伤倍率乘算修正（默认 1） */
-  directDmgMultFactor: number
-  /** 异放倍率乘算修正（默认 1） */
-  anomalyReleaseMultFactor: number
-  /** 紊乱倍率乘算修正（默认 1） */
-  disorderMultFactor: number
-}
-
-/** 整大类（或指定小类）视为追加攻击的规则 */
-export interface FollowUpSkillRule {
-  id: string
-  /** 空 = 全部角色 */
-  agentId: string
-  categoryId: SkillCategoryId
-  /** null = 整大类 */
-  subcategoryId: string | null
-}
-
 /** 伤害事件暴击模式 */
 export type DamageEventCritMode = 'expected' | 'noCrit' | 'fullCrit'
 
@@ -633,7 +564,6 @@ export interface DamageEvent {
   id: string
   kind: DamageEventKind
   categoryId: SkillCategoryId
-  skillSubcategoryId: string | null
   count: number
   staggerPhase: StaggerPhase
   critMode: DamageEventCritMode
@@ -734,19 +664,14 @@ export interface Skill {
   damageType: SkillDamageType
   /** 招式类型，多选。异常类留空 → 仅靠类型的招式限定 Buff 不命中 */
   skillTypes: SkillTypeId[]
-  /**
-   * 增益锚点：旧「招式小类」id，至多一个，可不选。
-   * 让「专门加强某一招」的 Buff 认出这条招式；异常类也可选，用于吃招式限定增益。
-   */
-  buffAnchorId?: string | null
-  /** 基础倍率%（0 = 未设置，回落面板值，与旧招式小类语义一致） */
+  /** 基础倍率%（0 = 未设置，回落面板值） */
   baseMult: number
   /** 基础倍率乘算修正%（默认 100 = ×1） */
   baseMultFactor?: number
   /** 决算倍率%，仅直伤可选 */
   settlementMult?: number
   /**
-   * 固有倍率（Spec §2.3）。不存在即沿用旧行为（按旧小类或面板回落）；
+   * 固有倍率（Spec §2.3）。不存在即按面板取值；
    * 读到 null 等同省略。存在时为七字段全百分点对象。
    */
   intrinsicMultipliers?: SkillIntrinsicMultipliers
@@ -761,7 +686,7 @@ export interface Skill {
   damagePercentageGrowth?: number
   /**
    * 耀变等特殊伤害跟随的五大类技能等级键（蕾米耀变用：倍率随普通攻击/支援攻击/终结等级变化）。
-   * 不给 skillTypes 填对应类型：那会经 buildSkillMatchCoords 生成「普通攻击」等 buff 匹配坐标，
+   * 不要因此添加招式类型，
    * 让耀变错误吃到招式限定增益。缺省时仍按 skillTypes 推断。
    */
   radianceTalentKey?:
@@ -814,24 +739,8 @@ export interface DamageEventMode {
   events: DamageEvent[]
 }
 
-/**
- * 招式在 Buff 限定体系里的一个坐标。
- * 新架构一条招式可有多个招式类型 + 一个增益锚点，故需要多坐标。
- */
-export type SkillMatchCoord =
-  | { category: SkillCategoryId; subcategoryId: string | null }
-  | { category: typeof DESTRUCTION_SKILL_TYPE_OPTION.id; subcategoryId: null }
-
 export interface SkillCalcContext {
   damageKind: DamageCalcKind
-  categoryId: SkillCategoryId
-  subcategoryId: string | null
-  /**
-   * 多坐标匹配，Buff 命中任意一个坐标即生效。
-   * - 不提供：回落 categoryId + subcategoryId 单坐标（旧行为）
-   * - 提供空数组：该招式无任何招式类型（异常类），招式限定 Buff 一律不命中
-   */
-  coords?: SkillMatchCoord[]
   element?: string
   staggerPhase?: StaggerPhase
   /** 当前招式是否视为追加攻击 */
@@ -993,12 +902,10 @@ export interface CalculatorBuffData {
   wengines: WengineBuffDoc[]
   bangboos: BangbooBuffDoc[]
   driveDiscs: DriveDiscBuffDoc[]
-  skillSubcategories?: SkillSubcategory[]
-  followUpSkillRules?: FollowUpSkillRule[]
   damageEventModes?: DamageEventMode[]
   skills?: Skill[]
   skillGroups?: SkillGroup[]
-  /** 官方预设词条库（第 10 类；导入时整份替换同名方案，不是按 id 增量） */
+  /** 官方预设词条库（导入时整份替换同名方案，不是按 id 增量） */
   affixPresets?: CalculatorBuffAffixPresets
   exportedAt?: string
 }
@@ -1015,8 +922,6 @@ export interface CalculatorBuffImportSummary {
   wengines: CalculatorBuffImportTypeSummary
   bangboos: CalculatorBuffImportTypeSummary
   driveDiscs: CalculatorBuffImportTypeSummary
-  skillSubcategories: CalculatorBuffImportTypeSummary
-  followUpSkillRules: CalculatorBuffImportTypeSummary
   damageEventModes: CalculatorBuffImportTypeSummary
   skills: CalculatorBuffImportTypeSummary
   skillGroups: CalculatorBuffImportTypeSummary

@@ -320,7 +320,6 @@ export interface NanokaSkillPlanCreate {
   name: string
   damageType: string
   skillTypes: string[]
-  buffAnchorId: string | null
   baseMult: number
   baseMultFactor: number
   settlementMult: number

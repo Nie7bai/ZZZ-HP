@@ -232,14 +232,14 @@ console.log('\n[7] 同 id 卡片逐字段改动：缓存与清缓存结果一致
     {
       label: '招式限定→普攻',
       card: { applySlot: 'team', sourceSlot: 1 },
-      effect: { stat: 'dmgBonus', skillTargets: [{ category: 'basic', subcategoryId: null }] },
+      effect: { stat: 'dmgBonus', skillTargets: [{ kind: 'skillType', skillType: 'basic' }] },
     },
     {
       label: '人数档→2人',
       card: { applySlot: 'team', sourceSlot: 1 },
       effect: {
         stat: 'dmgBonus',
-        skillTargets: [{ category: 'basic', subcategoryId: null }],
+        skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
         teamProfession: '强攻',
         teamProfessionValues: [null, 0, null],
       },
@@ -253,7 +253,7 @@ console.log('\n[7] 同 id 卡片逐字段改动：缓存与清缓存结果一致
         valuePerStack: 5,
         maxStacks: 5,
         defaultStacks: 2.5,
-        skillTargets: [{ category: 'basic', subcategoryId: null }],
+        skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
         teamProfession: '强攻',
         teamProfessionValues: [null, 0, null],
       },
@@ -509,7 +509,7 @@ console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻
   // 11. 伤害类型
   {
     const types = mk('p11', { conditions: { damageTypes: ['normal', 'anomalyRelease'] } })
-    const anomalyCtx = (sub) => ({ skillContext: { damageKind: 'anomaly', anomalySubKind: sub, categoryId: 'basic', subcategoryId: null, coords: [{ category: 'basic', subcategoryId: null }], element: '电', staggerPhase: 'stagger', isFollowUp: false } })
+    const anomalyCtx = (sub) => ({ skillContext: { damageKind: 'anomaly', anomalySubKind: sub, categoryId: 'basic', subcategoryId: null, skillTypes: ['basic'], element: '电', staggerPhase: 'stagger', isFollowUp: false } })
     check('#11 普通直伤 50', near(atkOf(0, [types]), 50))
     check('#11 异放 50', near(atkOf(0, [types], anomalyCtx('anomalyRelease')), 50))
     check('#11 乱流 0', near(atkOf(0, [types], anomalyCtx('turbulence')), 0))
@@ -523,21 +523,21 @@ console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻
     const twoTargets = mk('p12', {
       stat: 'skillDmgBonus',
       value: 30,
-      skillTargets: [{ category: 'basic', subcategoryId: null }, { category: 'ultimate', subcategoryId: null }],
+      skillTargets: [{ kind: 'skillType', skillType: 'basic' }, { kind: 'skillType', skillType: 'ultimate' }],
     })
-    const catCtx = (category) => ({ skillContext: { damageKind: 'direct', categoryId: category, subcategoryId: null, coords: [{ category, subcategoryId: null }], element: '电', staggerPhase: 'stagger', isFollowUp: false } })
+    const catCtx = (category) => ({ skillContext: { damageKind: 'direct', categoryId: category, subcategoryId: null, skillTypes: [category], element: '电', staggerPhase: 'stagger', isFollowUp: false } })
     const skillOf = (extra, ctx) => collectPanelBuffMods(ctxFor(0, [twoTargets], { ...ctx, ...extra })).skillDmgBonus ?? 0
     check('#12 普攻 30', near(skillOf({}, catCtx('basic')), 30))
     check('#12 终结技 30', near(skillOf({}, catCtx('ultimate')), 30))
     check('#12 特殊技 0', near(skillOf({}, catCtx('special')), 0))
-    const oneTarget = mk('p12b', { stat: 'skillDmgBonus', value: 30, skillTargets: [{ category: 'basic', subcategoryId: null }] })
+    const oneTarget = mk('p12b', { stat: 'skillDmgBonus', value: 30, skillTargets: [{ kind: 'skillType', skillType: 'basic' }] })
     check('#12 删除第二项后终结技 0', near(collectPanelBuffMods(ctxFor(0, [oneTarget], { skillContext: catCtx('ultimate').skillContext })).skillDmgBonus ?? 0, 0))
-    const anomalyWithBasic = { skillContext: { damageKind: 'anomaly', anomalySubKind: 'attributeAnomaly', categoryId: 'basic', subcategoryId: null, coords: [{ category: 'basic', subcategoryId: null }], element: '电', staggerPhase: 'stagger', isFollowUp: false } }
+    const anomalyWithBasic = { skillContext: { damageKind: 'anomaly', anomalySubKind: 'attributeAnomaly', categoryId: 'basic', subcategoryId: null, skillTypes: ['basic'], element: '电', staggerPhase: 'stagger', isFollowUp: false } }
     check('#12 异常坐标直接生效（不再需要异常开关）→ 30', near(collectPanelBuffMods(ctxFor(0, [oneTarget], anomalyWithBasic)).skillDmgBonus ?? 0, 30))
     // 2026-10-30 删除 appliesToAnomaly：旧数据残留该字段一律忽略
-    const legacyFlag = mk('p12c', { stat: 'skillDmgBonus', value: 30, skillTargets: [{ category: 'basic', subcategoryId: null }], appliesToAnomaly: false })
+    const legacyFlag = mk('p12c', { stat: 'skillDmgBonus', value: 30, skillTargets: [{ kind: 'skillType', skillType: 'basic' }], appliesToAnomaly: false })
     check('#12 旧数据残留 appliesToAnomaly=false 被忽略 → 30', near(collectPanelBuffMods(ctxFor(0, [legacyFlag], anomalyWithBasic)).skillDmgBonus ?? 0, 30))
-    const anomSpecial = { skillContext: { damageKind: 'anomaly', anomalySubKind: 'attributeAnomaly', categoryId: 'special', subcategoryId: null, coords: [{ category: 'special', subcategoryId: null }], element: '电', staggerPhase: 'stagger', isFollowUp: false } }
+    const anomSpecial = { skillContext: { damageKind: 'anomaly', anomalySubKind: 'attributeAnomaly', categoryId: 'special', subcategoryId: null, skillTypes: ['special'], element: '电', staggerPhase: 'stagger', isFollowUp: false } }
     check('#12 特殊技坐标仍 0（招式锚点不匹配）', near(collectPanelBuffMods(ctxFor(0, [legacyFlag], anomSpecial)).skillDmgBonus ?? 0, 0))
   }
 
@@ -789,19 +789,19 @@ console.log('\n[11] §7.2 第 19 项：未规范化输入的允许变化与必�
     check('#19 异常子类 stat/值/身份保持', got?.stat === 'attributeAnomalyDmgBonus' && got?.value === 75 && got?.id === 'unnorm-anomaly-e')
   }
 
-  // 招式多选：兼容字段与 skillTargets 一并保留
+  // 招式多选：保存并读回完整目标
   {
     const effect = createEmptyBuffEffect({ id: 'unnorm-skill-e', stat: 'skillDmgBonus', value: 30 })
     setEffectSkillTargets(effect, [
-      { category: 'basic', subcategoryId: null },
-      { category: 'ultimate', subcategoryId: null },
+      { kind: 'skillType', skillType: 'basic' },
+      { kind: 'skillType', skillType: 'ultimate' },
     ])
     const restored = api.normalizeExtraGains(JSON.parse(JSON.stringify(api.serializeExtraGains([card([effect], 'unnorm-skill')]))))
     const got = restored.gains[0]?.effects[0]
     check('#19 两项招式目标保留', got?.skillTargets?.length === 2, JSON.stringify(got?.skillTargets))
     check(
       '#19 共享生成的兼容字段一并保留',
-      got?.skillCategory === effect.skillCategory && got?.skillSubcategoryId === effect.skillSubcategoryId,
+      JSON.stringify(got?.skillTargets) === JSON.stringify(effect.skillTargets),
       JSON.stringify({ cat: got?.skillCategory, sub: got?.skillSubcategoryId }),
     )
   }

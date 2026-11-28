@@ -20,7 +20,7 @@ import { skillNeedsDualAgents } from '@/utils/resolvedHit'
 import {
   normalizeIntrinsicMultipliers,
   skillMultNeedsAnomalyPowerProvider,
-} from '@/utils/skillSubcategoryMult'
+} from '@/utils/skillIntrinsicMultipliers'
 import { isCustomSkillGroup, sortSkillGroupMembers } from '@/utils/skillGroup'
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 
@@ -425,7 +425,6 @@ async function saveItem() {
       damageType: form.value.damageType,
       skillTypes: anomaly ? [] : [...form.value.skillTypes],
       // 未完成兼容读取的旧定义保留旧引用；已转为固有倍率的定义可明确取消。
-      buffAnchorId: intrinsicMultipliers || original?.intrinsicMultipliers ? null : original?.buffAnchorId,
       intrinsicMultipliers,
       baseMult: Number(form.value.baseMult) || 0,
       baseMultFactor: Number(form.value.baseMultFactor) || 100,

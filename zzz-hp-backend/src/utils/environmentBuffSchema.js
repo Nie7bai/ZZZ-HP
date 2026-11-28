@@ -1,3 +1,4 @@
+import { assertEffectListSkillConditions } from './calculatorSkillConditionValidation.js'
 import pool from '../config/db.js'
 
 let schemaEnsured = false
@@ -222,38 +223,12 @@ export function parseEffectBlocksJson(value) {
 }
 
 export function serializeEffectBlocks(value) {
-  if (value == null) return null
-  if (typeof value === 'string') {
-    const trimmed = value.trim()
-    if (!trimmed) return null
-    try {
-      const parsed = JSON.parse(trimmed)
-      if (Array.isArray(parsed)) {
-        return parsed.length ? JSON.stringify(parsed) : null
-      }
-      if (parsed && typeof parsed === 'object') {
-        return JSON.stringify([parsed])
-      }
-      return null
-    } catch {
-      return null
-    }
+  const blocks = parseEffectBlocksJson(value)
+  if (!blocks) return null
+  for (const block of blocks) assertEffectListSkillConditions(block?.effects, '环境 Buff')
+  try {
+    return JSON.stringify(blocks)
+  } catch {
+    return null
   }
-  if (Array.isArray(value)) {
-    if (!value.length) return null
-    try {
-      // 去掉 undefined / 不可序列化字段，避免写入 JSON 列失败
-      return JSON.stringify(JSON.parse(JSON.stringify(value)))
-    } catch {
-      return null
-    }
-  }
-  if (typeof value === 'object') {
-    try {
-      return JSON.stringify([JSON.parse(JSON.stringify(value))])
-    } catch {
-      return null
-    }
-  }
-  return null
 }

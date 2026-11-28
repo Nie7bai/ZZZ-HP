@@ -74,7 +74,7 @@ const emit = defineEmits<{
 }>()
 
 const calculatorBuffStore = useCalculatorBuffStore()
-const { skills, skillSubcategories } = storeToRefs(calculatorBuffStore)
+const { skills } = storeToRefs(calculatorBuffStore)
 
 const first = computed(() => props.row.effects[0]!)
 /** 额外 Buff 卡片模式：一卡一行，卡片级操作在卡片头部，不在这里 */
@@ -513,11 +513,11 @@ const situationText = computed(() => formatApplySituationLabel(first.value))
 const skillText = computed(() => {
   if (skillTargetsPendingReview.value) return ''
   return skillTargetsOf.value.map((target) => {
-    if ('kind' in target && target.kind === 'skill') {
+    if (target.kind === 'skill') {
       const skill = skills.value.find((item) => item.id === target.skillId)
       return skill ? `[${skill.name}]` : `[${target.skillId}]`
     }
-    return formatSkillTargetBracket(target, skillSubcategories.value)
+    return formatSkillTargetBracket(target)
   }).join('')
 })
 const teamGateText = computed(() => formatTeamProfessionGateLabel(first.value))

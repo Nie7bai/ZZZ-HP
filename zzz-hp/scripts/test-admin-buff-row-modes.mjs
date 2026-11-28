@@ -180,7 +180,7 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
     const { buildEffectRows } = await import('../src/utils/buffEffectRows.ts')
     const { createEmptyBuffEffect, normalizeBuffEffect } = await import('../src/utils/buffEffect.ts')
     const { createExtraBuffGain, normalizeExtraGains } = await import('../src/utils/extraBuffCalc.ts')
-    const { normalizeIntrinsicMultipliers } = await import('../src/utils/skillSubcategoryMult.ts')
+    const { normalizeIntrinsicMultipliers } = await import('../src/utils/skillIntrinsicMultipliers.ts')
     const document = dom.window.document
     const { createApp } = createRenderer({
       ...nodeOps, patchProp,
@@ -228,13 +228,13 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
       let data
       if (key.endsWith('/skills')) data = [a, { ...a, id: 'r8-skill-b' }]
       else if (key.endsWith('/skill-groups') || key.endsWith('/damage-event-modes')) data = []
-      else if (key === '/api/calculator-buffs') data = { agents: [], skillSubcategories: [] }
+      else if (key === '/api/calculator-buffs') data = { agents: [] }
       else throw new Error(`未提供测试请求 ${key}`)
       return new Response(JSON.stringify({ code: 200, data }), { status: 200 })
     }
     try {
       await store.loadAll()
-      check('实际读档完成后招式目录就绪', store.skillTargetMigrationIndex != null)
+      check('实际读档完成后招式目录就绪', store.skillTargetCatalogReady === true)
     } finally {
       globalThis.fetch = fetchBefore
     }

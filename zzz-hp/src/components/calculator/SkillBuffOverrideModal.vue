@@ -18,7 +18,7 @@ import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import BuffRichText from '@/components/calculator/BuffRichText.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
 import { useMaskClose } from '@/composables/useMaskClose'
-import type { BuffEffect, SkillSubcategory } from '@/types/calculator'
+import type { BuffEffect } from '@/types/calculator'
 import type { CollectedEffect, ConvertResolveInputs } from '@/utils/panelBuffCalc'
 import {
   availableBuffGroupTabs,
@@ -59,7 +59,6 @@ const props = defineProps<{
   /** 队伍槽位（技能等级转模按效果所属槽位取角色） */
   teamSlots?: Array<{ agentId?: string | null }>
   /** 招式目标括号用（与局内增益选择器同一份） */
-  skillSubcategories?: SkillSubcategory[]
   /**
    * 整组当前关着几条（组成员编辑时用）：合并语义下这一段**同样不吃**，
    * 也从这里开不回来 —— 不说明的话用户只会看到"列表里少了几条"。
@@ -278,7 +277,6 @@ function effectResultText(item: CollectedEffect): string {
   const amountText = amount == null ? '—' : formatCalcSigned(amount)
   return formatBuffEffectResultText(effect, amountText, {
     statLabelFn: statLabel,
-    skillSubcategories: props.skillSubcategories,
     applySituation: true,
   })
 }

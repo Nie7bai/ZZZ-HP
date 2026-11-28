@@ -8,8 +8,6 @@ import type {
   SkillCalcContext,
   SkillGroup,
   SkillGroupMember,
-  SkillMatchCoord,
-  SkillSubcategory,
   StaggerPhase,
 } from '@/types/calculator'
 import type {
@@ -42,7 +40,7 @@ import {
   skillGroupMemberKey,
   sortSkillGroupMembers,
 } from '@/utils/skillGroup'
-import { buildSkillMatchCoords, firstSkillCategoryCoord, skillTypesIncludeFollowUp } from '@/utils/skillTypes'
+import { skillTypesIncludeFollowUp } from '@/utils/skillTypes'
 import { mergeFlowBuffOverride } from '@/utils/flowBuffTable'
 import { AGENT_ELEMENTS, type AgentElement } from '@/utils/calculatorUi'
 import {
@@ -144,7 +142,6 @@ export interface ResolvedHit {
   /** 直伤第二级：普通直伤 / 命破 / 锋御（异常类固定 normal，不参与匹配） */
   directSubKind: 'normal' | 'pierce' | 'sharpen'
   /** 招式类型翻译成的旧 Buff 坐标，命中任意一个即生效；空数组 = 不吃招式限定 Buff */
-  coords: SkillMatchCoord[]
   isFollowUp: boolean
   /** 招式倍率 + 准备阶段增量，已并入旧的覆写结构 */
   multOverrides: DamageEventMultOverrides | null
@@ -240,7 +237,6 @@ export interface ResolveFlowOptions {
   teamSlots: Array<{ agentId: string; rank?: number }>
   findSkill: (skillId: string) => Skill | null
   findSkillGroup?: (groupId: string) => SkillGroup | null
-  skillSubcategories?: SkillSubcategory[] | null
   /** 每人五大类技能等级；缺省按 L12，并按该槽影画上下限钳制 */
   skillTalentLevelsByAgent?: Record<string, SkillTalentLevels | Partial<SkillTalentLevels> | null>
   /** 招式持有者职业（判定直伤第二级：命破 / 锋御） */
@@ -281,17 +277,6 @@ function resolveOne(
   },
 ): ResolvedHit {
   const { damageKind, anomalySubKind } = mapEventKindToCalc(skill.damageType)
-  const anchorId = skill.buffAnchorId?.trim() || null
-  const anchorCategory = anchorId
-    ? (options.skillSubcategories?.find((item) => item.id === anchorId)?.categoryId ?? null)
-    : null
-
-  const coords = buildSkillMatchCoords({
-    skillTypes: skill.skillTypes,
-    buffAnchorId: anchorId,
-    buffAnchorCategory: anchorCategory,
-  })
-
   const defaults = defaultAnomalyAgents(skill.damageType, ownerAgentId)
   const stagger = overrides?.staggerPhase ?? entry.staggerPhase
   const count =
@@ -334,7 +319,6 @@ function resolveOne(
     damageKind,
     anomalySubKind,
     directSubKind,
-    coords,
     isFollowUp: skillTypesIncludeFollowUp(skill.skillTypes),
     multOverrides: buildMultOverrides(skill, prepared.extraMods, effectiveBaseMult),
     panelMods: hasPanelMods(prepared.extraMods) ? (prepared.extraMods ?? null) : null,
@@ -562,9 +546,6 @@ export function buildGenericPanelSkillContext(options?: {
 }): SkillCalcContext {
   return {
     damageKind: options?.damageKind ?? 'direct',
-    categoryId: 'basic',
-    subcategoryId: null,
-    coords: [],
     element: options?.element,
     staggerPhase: options?.staggerPhase,
     isFollowUp: false,
@@ -578,13 +559,8 @@ export function buildSkillContextFromHit(
   hit: ResolvedHit,
   element: string | undefined,
 ): SkillCalcContext {
-  const categoryCoord = firstSkillCategoryCoord(hit.coords)
   return {
     damageKind: hit.damageKind,
-    // categoryId / subcategoryId 仅为兼容旧签名，实际匹配一律走 coords
-    categoryId: categoryCoord?.category ?? 'basic',
-    subcategoryId: categoryCoord?.subcategoryId ?? null,
-    coords: hit.coords,
     element,
     skillId: hit.skill.id,
     skillTypes: hit.skill.skillTypes,

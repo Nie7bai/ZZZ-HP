@@ -2,12 +2,12 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
-import type { BuffSkillTarget, Skill, SkillTypeId, StoredBuffSkillTarget } from '@/types/calculator'
+import type { BuffSkillTarget, Skill, SkillTypeId } from '@/types/calculator'
 import { formatSkillTargetBracket } from '@/utils/buffEffect'
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 
 const props = defineProps<{
-  targets: StoredBuffSkillTarget[]
+  targets: BuffSkillTarget[]
   agentId?: string
   pendingReview?: boolean
   disabled?: boolean
@@ -18,7 +18,7 @@ const emit = defineEmits<{
   clear: []
 }>()
 
-const { agents, skills, skillTargetMigrationIndex, skillSubcategories } = storeToRefs(useCalculatorBuffStore())
+const { agents, skills, skillTargetCatalogReady } = storeToRefs(useCalculatorBuffStore())
 const mode = ref<'skillType' | 'skill'>('skillType')
 const menuOpen = ref(false)
 const skillType = ref<SkillTypeId>('basic')
@@ -44,17 +44,17 @@ function skillLabel(skill: Skill) {
   return agent ? `${skill.name}（${agent}）` : skill.name
 }
 
-function targetLabel(target: StoredBuffSkillTarget) {
-  if ('kind' in target && target.kind === 'skill') {
+function targetLabel(target: BuffSkillTarget) {
+  if (target.kind === 'skill') {
     const skill = skillsById.value.get(target.skillId)
     return skill ? skillLabel(skill) : target.skillId
   }
-  return formatSkillTargetBracket(target, skillSubcategories.value).slice(1, -1)
+  return formatSkillTargetBracket(target).slice(1, -1)
 }
 
-function invalidTarget(target: StoredBuffSkillTarget) {
-  return skillTargetMigrationIndex.value != null &&
-    'kind' in target && target.kind === 'skill' && !skillsById.value.has(target.skillId)
+function invalidTarget(target: BuffSkillTarget) {
+  return skillTargetCatalogReady.value &&
+    target.kind === 'skill' && !skillsById.value.has(target.skillId)
 }
 
 const nextTarget = computed<BuffSkillTarget | null>(() => {
@@ -69,7 +69,6 @@ const canAdd = computed(() => {
   const next = nextTarget.value
   if (!next) return false
   return props.pendingReview || !props.targets.some((target) => {
-    if (!('kind' in target)) return false
     return next.kind === 'skill'
       ? target.kind === 'skill' && target.skillId === next.skillId
       : target.kind === 'skillType' && target.skillType === next.skillType
@@ -128,7 +127,7 @@ watch(menuOpen, (open, _, onCleanup) => {
       :key="index"
       class="skill-chip"
       :class="{ 'is-invalid': invalidTarget(target) }"
-      :title="'kind' in target && target.kind === 'skill' ? target.skillId : undefined"
+      :title="target.kind === 'skill' ? target.skillId : undefined"
     >
       {{ targetLabel(target) }}<span v-if="invalidTarget(target)">（无效）</span>
       <button

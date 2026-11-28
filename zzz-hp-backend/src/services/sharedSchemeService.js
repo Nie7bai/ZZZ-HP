@@ -1,3 +1,4 @@
+import { assertCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import crypto from 'node:crypto'
 import pool from '../config/db.js'
 import { migrateAttributeAnomalyNamingDeep } from '../utils/attributeAnomalyMigration.js'
@@ -123,6 +124,11 @@ function buildDependencies(pack, entry) {
  * 抛错信息直接给管理端展示；不做数据库访问，便于单测。
  */
 export function buildSharedSchemeRows(rawPack) {
+  try {
+    assertCurrentSkillTargetDocument(rawPack, '共享方案')
+  } catch (error) {
+    throw invalid(error.message)
+  }
   // 旧个人方案包（属性异常字段旧名 / 旧子类类型值 / 旧生成行属性槽位）在入库前转换，
   // 统一库只存新名（Spec §4.4.3 服务端共用方案一行；同映射见 utils/attributeAnomalyMigration.js）。
   const pack = migrateAttributeAnomalyNamingDeep(rawPack)

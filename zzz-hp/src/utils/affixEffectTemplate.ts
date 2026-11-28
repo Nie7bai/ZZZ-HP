@@ -1,8 +1,6 @@
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import type {
-  BuffSkillTargetId,
   BuffStatKey,
-  LegacyBuffSkillTarget,
 } from '@/types/calculator'
 import {
   EFFECT_SPEC_VERSION,
@@ -34,8 +32,6 @@ type AffixConditionFields = Pick<
   | 'scope'
   | 'skillTargets'
   | 'skillTargetsPendingReview'
-  | 'skillCategory'
-  | 'skillSubcategoryId'
 >
 
 export type AffixEffectTemplate =
@@ -75,20 +71,12 @@ function conditionsToEntry(spec: EffectSpec): AffixConditionFields {
   const storedTargets = Array.isArray(spec.conditions.skillTargets)
     ? spec.conditions.skillTargets
     : undefined
-  const legacySkill = storedTargets?.find(
-    (target): target is LegacyBuffSkillTarget =>
-      Boolean(target) && typeof target === 'object' && 'category' in target,
-  )
   return {
     ...(spec.conditions.applySituation ? { applySituation: spec.conditions.applySituation } : {}),
     ...(spec.conditions.scope ? { scope: spec.conditions.scope } : {}),
     ...(storedTargets ? { skillTargets: storedTargets } : {}),
     ...(spec.conditions.skillTargetsPendingReview === true
       ? { skillTargetsPendingReview: true as const }
-      : {}),
-    ...(legacySkill?.category ? { skillCategory: legacySkill.category as BuffSkillTargetId } : {}),
-    ...(legacySkill && legacySkill.subcategoryId !== undefined
-      ? { skillSubcategoryId: legacySkill.subcategoryId }
       : {}),
   }
 }
@@ -195,11 +183,6 @@ export function mergeAffixEntryFromTemplate(
     ...(targets.skillTargetsPendingReview
       ? { skillTargetsPendingReview: true as const }
       : {}),
-    skillCategory: entry.skillCategory ?? fromSpec.skillCategory,
-    skillSubcategoryId:
-      entry.skillSubcategoryId !== undefined
-        ? entry.skillSubcategoryId
-        : fromSpec.skillSubcategoryId,
   }
 }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SkillIntrinsicMultipliers } from '@/types/calculator'
-import { createDefaultSkillSubcategoryMults } from '@/utils/skillSubcategoryMult'
+import { createDefaultIntrinsicMultipliers } from '@/utils/skillIntrinsicMultipliers'
 
 const values = defineModel<SkillIntrinsicMultipliers | undefined>()
 defineProps<{ readonly?: boolean }>()
@@ -17,7 +17,7 @@ const fields: ReadonlyArray<{ key: keyof SkillIntrinsicMultipliers; label: strin
 
 function toggleIntrinsic(event: Event) {
   values.value = (event.target as HTMLInputElement).checked
-    ? createDefaultSkillSubcategoryMults()
+    ? createDefaultIntrinsicMultipliers()
     : undefined
 }
 </script>

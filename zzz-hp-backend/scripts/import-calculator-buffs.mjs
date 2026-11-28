@@ -26,10 +26,7 @@ import {
   normalizeTwoPieceMods,
   normalizeWengineAdvancedStats,
 } from '../src/utils/calculatorBuffFields.js'
-import {
-  upsertFollowUpSkillRule,
-  upsertSkillSubcategory,
-} from '../src/services/skillSubcategoryService.js'
+import { assertSnapshotHasNoLegacySkillConditions } from '../src/utils/calculatorSkillConditionValidation.js'
 import { upsertDamageEventMode } from '../src/services/damageEventModeService.js'
 import { upsertSkill } from '../src/services/skillLibraryService.js'
 import { upsertSkillGroup } from '../src/services/skillGroupService.js'
@@ -183,8 +180,6 @@ const CALCULATOR_REPLACE_TABLES = [
   '`bangboo`',
   '`drive_disc`',
   '`W-Engine`',
-  '`calculator_skill_subcategories`',
-  '`calculator_follow_up_rules`',
   '`calculator_damage_event_modes`',
   '`calculator_skills`',
   '`calculator_skill_groups`',
@@ -228,12 +223,11 @@ async function main() {
   }
 
   const data = JSON.parse(fs.readFileSync(filePath, 'utf8'))
+  assertSnapshotHasNoLegacySkillConditions(data)
   const agents = (data.agents ?? []).map(normalizeAgent).filter((x) => x.id)
   const bangboos = (data.bangboos ?? []).map(normalizeBangboo).filter((x) => x.id)
   const driveDiscs = (data.driveDiscs ?? []).map(normalizeDriveDisc).filter((x) => x.id)
   const wengines = (data.wengines ?? []).map(normalizeWengine).filter((x) => x.id)
-  const skillSubcategories = Array.isArray(data.skillSubcategories) ? data.skillSubcategories : []
-  const followUpSkillRules = Array.isArray(data.followUpSkillRules) ? data.followUpSkillRules : []
   const damageEventModes = Array.isArray(data.damageEventModes) ? data.damageEventModes : []
   const skills = Array.isArray(data.skills) ? data.skills : []
   const skillGroups = Array.isArray(data.skillGroups) ? data.skillGroups : []
@@ -244,6 +238,19 @@ async function main() {
     throw new Error(
       `--replace 拒绝执行：JSON 角色数过少（${agents.length}），避免把库清空。`,
     )
+  }
+
+  const sections = ['agents', 'bangboos', 'driveDiscs', 'wengines', 'damageEventModes', 'skills', 'skillGroups']
+  for (const key of sections) {
+    if (!Object.hasOwn(data, key) && !replaceAll) continue
+    if (!Array.isArray(data[key])) throw new Error('计算器快照分区需要数组 ' + key)
+    const ids = data[key].map((doc) => String(doc?.id ?? '').trim())
+    if (ids.some((id) => !id) || new Set(ids).size !== ids.length) throw new Error('计算器快照缺少 ID 或存在重复 ID ' + key)
+  }
+  if (process.argv.includes('--dry-run')) {
+    console.log(JSON.stringify({ sourceFile: filePath, dryRun: true,
+      counts: Object.fromEntries(sections.map((key) => [key, data[key]?.length ?? 0])) }))
+    return
   }
 
   const conn = await mysql.createConnection({
@@ -389,16 +396,6 @@ async function main() {
 
     await conn.commit()
 
-    let skillSubCount = 0
-    for (const doc of skillSubcategories) {
-      await upsertSkillSubcategory(doc)
-      skillSubCount += 1
-    }
-    let followUpCount = 0
-    for (const doc of followUpSkillRules) {
-      await upsertFollowUpSkillRule(doc)
-      followUpCount += 1
-    }
     let modeCount = 0
     for (const doc of damageEventModes) {
       await upsertDamageEventMode(doc)
@@ -436,7 +433,6 @@ async function main() {
     const [[c2]] = await conn.query('SELECT COUNT(*) AS c FROM `bangboo`')
     const [[c3]] = await conn.query('SELECT COUNT(*) AS c FROM `drive_disc`')
     const [[c4]] = await conn.query('SELECT COUNT(*) AS c FROM `W-Engine`')
-    const [[c5]] = await conn.query('SELECT COUNT(*) AS c FROM `calculator_skill_subcategories`')
     const [[c6]] = await conn.query('SELECT COUNT(*) AS c FROM `calculator_damage_event_modes`')
     const [[c7]] = await conn.query('SELECT COUNT(*) AS c FROM `calculator_skills`')
     let skillGroupTableCount = 0
@@ -476,8 +472,6 @@ async function main() {
             bangboo: bangbooCount,
             drive_disc: discCount,
             'W-Engine': wengineCount,
-            skillSubcategories: skillSubCount,
-            followUpSkillRules: followUpCount,
             damageEventModes: modeCount,
             skills: skillCount,
             skillGroups: skillGroupCount,
@@ -490,7 +484,6 @@ async function main() {
             bangboo: c2.c,
             drive_disc: c3.c,
             'W-Engine': c4.c,
-            skillSubcategories: c5.c,
             damageEventModes: c6.c,
             skills: c7.c,
             skillGroups: skillGroupTableCount,

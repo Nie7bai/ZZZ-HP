@@ -5,7 +5,6 @@ import type {
   DamageEventCritMode,
   SkillDamageType,
   SkillIntrinsicMultipliers,
-  SkillSubcategory,
 } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
 import { effectiveAnomalyDuration, type AgentElement } from '@/utils/calculatorUi'
@@ -21,7 +20,7 @@ import {
   computeRemielSelfRadianceStandardLevelZone,
   type RemielSelfRadianceCalcInput,
 } from '@/utils/remielUtils'
-import { resolveSkillMults, type SkillMultiplierSources } from '@/utils/skillSubcategoryMult'
+import { resolveSkillMults, type SkillMultiplierSources } from '@/utils/skillIntrinsicMultipliers'
 import {
   composeDefensePanel,
   pickResPenPanel,
@@ -179,10 +178,8 @@ export interface DamageCalcInput {
    * 仅历史调用兼容；异常基础不再因此改用贯穿力或把防御区固定为 1。
    */
   triggerIsMb?: boolean
-  /** 当前招式小类（旧输入兼容路径；存在固有倍率时不再采用） */
-  readonly skillSubcategory?: SkillSubcategory | null
   /**
-   * 招式固有倍率（储存百分点）。存在时优先于旧小类；
+   * 招式固有倍率（储存百分点）。存在时承载招式配置的基础值和修正；
    * 百分数 → 比率只在 resolveSkillMults 内换算一次。
    */
   intrinsicMultipliers?: SkillIntrinsicMultipliers | null
@@ -720,9 +717,8 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   const bonusPanel = pickZonePanel(zonePanels, 'anomalyTypeBonus', routingKind)
 
   const skillMultPanel = usesProducerMultPanel ? triggerPanel : bonusPanel
-  const skillMults = input.intrinsicMultipliers || input.skillSubcategory
-    ? resolveSkillMults(skillMultPanel, input.skillSubcategory, {
-        intrinsicMultipliers: input.intrinsicMultipliers,
+  const skillMults = input.intrinsicMultipliers
+    ? resolveSkillMults(skillMultPanel, input.intrinsicMultipliers, {
         includeSources: Boolean(reportUse),
       })
     : null

@@ -6,6 +6,7 @@ import {
   renameAffixPresetScheme,
   replaceAffixPreset,
 } from '../services/affixPresetService.js'
+import { assertEffectSkillConditions } from '../utils/calculatorSkillConditionValidation.js'
 import { buildAffixEffectTemplate, parseAffixEffectTemplate } from '../utils/affixEffectTemplate.js'
 import { fail, failInternal, success } from '../utils/response.js'
 
@@ -58,19 +59,30 @@ export function normalizeEntryPayload(body = {}) {
   }
 
   const applySituation = readOptionalString(body.applySituation)
-  const scope = readOptionalString(body.scope)
-  const skillCategory = readOptionalString(body.skillCategory)
-  const skillSubcategoryId =
-    body.skillSubcategoryId === null ? null : readOptionalString(body.skillSubcategoryId)
-  const effectJson =
-    parsedTemplate ??
-    buildAffixEffectTemplate({
-      target,
-      applySituation,
-      scope,
-      skillCategory,
-      skillSubcategoryId,
-    })
+  const scope = Array.isArray(body.scope) ? body.scope : readOptionalString(body.scope)
+  const skillTargets = Array.isArray(body.skillTargets) ? body.skillTargets : undefined
+  const skillTargetsPendingReview = body.skillTargetsPendingReview === true
+  try {
+    // 保存边界：旧小类字段 / 旧形状目标一律拒绝，不能当作不限招式落库。
+    assertEffectSkillConditions(body, `条目 ${id}`)
+    assertEffectSkillConditions(body?.effectJson?.spec?.conditions, `条目 ${id}的效果模板`)
+    if (parsedTemplate?.allocation === 'effect') {
+      assertEffectSkillConditions(parsedTemplate.spec?.conditions, `条目 ${id}的效果模板`)
+    }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : '招式条件不合法' }
+  }
+  const hasExplicitSkillTargetState = skillTargets !== undefined || skillTargetsPendingReview
+  const effectJson = hasExplicitSkillTargetState
+    ? buildAffixEffectTemplate({
+        target,
+        applySituation,
+        scope,
+        skillTargets,
+        skillTargetsPendingReview,
+      })
+    : parsedTemplate ??
+      buildAffixEffectTemplate({ target, applySituation, scope })
   if (!effectJson) return { error: '无法编出效果模板' }
 
   return {
@@ -85,12 +97,11 @@ export function normalizeEntryPayload(body = {}) {
     sortOrder: Number.isFinite(sortOrder) ? Math.trunc(sortOrder) : 0,
     ...(applySituation ? { applySituation } : {}),
     ...(scope ? { scope } : {}),
-    ...(skillCategory ? { skillCategory } : {}),
-    ...(skillSubcategoryId !== undefined ? { skillSubcategoryId } : {}),
+    ...(skillTargets !== undefined ? { skillTargets } : {}),
+    ...(skillTargetsPendingReview ? { skillTargetsPendingReview: true } : {}),
     effectJson,
   }
 }
-
 function normalizeGroupPayload(body = {}) {
   const name = typeof body.name === 'string' ? body.name.trim() : ''
   const cap = Number(body.cap ?? 0)

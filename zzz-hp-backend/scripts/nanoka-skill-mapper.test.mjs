@@ -151,7 +151,7 @@ test('共用 Nanoka 毁伤倍率的招式可分别录入并重跑，不使用发
   const subcategories = titles.map((name, index) => ({ id: `a-${index}`, agentId: agent.id, categoryId: 'basic', name }))
   const plan = planAgentSkillImport({ agent, detail, subcategories })
   assert.equal(new Set(plan.create.map(({ id }) => id)).size, 2)
-  assert.deepEqual(plan.create.map(({ buffAnchorId }) => buffAnchorId), [null, null])
+  assert.ok(plan.create.every((row) => !Object.hasOwn(row, 'buffAnchorId')))
 
   const partial = planAgentSkillImport({ agent, detail, existingSkills: [plan.create[1]], subcategories })
   assert.equal(partial.create[0].id, plan.create[0].id)
@@ -313,13 +313,11 @@ test('planAgentSkillImport：异常段不覆盖人工行；缺失时按类型新
       },
     },
   }
-  const subcategories = [{ id: 'sub-basic', agentId: 'pheony', name: '普通攻击：焚罪' }]
   const manual = {
     id: 'manual-rel',
     agentId: 'pheony',
-    name: '普通攻击：焚罪·异放',
+    name: '普通攻击：焚罪',
     damageType: 'anomalyRelease',
-    buffAnchorId: 'sub-basic',
     baseMult: 205,
     multSource: null,
   }
@@ -327,34 +325,24 @@ test('planAgentSkillImport：异常段不覆盖人工行；缺失时按类型新
     agent: { id: 'pheony', element: '火' },
     detail,
     existingSkills: [manual],
-    subcategories,
   })
   assert.equal(withManual.create.length, 0)
   assert.equal(withManual.overwrite.length, 0)
-  assert.equal(withManual.existingManual.length, 0)
-  const pending = withManual.pending[0]
-  assert.equal(pending.reason, 'legacySubcategory')
-  assert.deepEqual(pending.candidates.map(({ id }) => id), [manual.id])
-  const confirmed = planAgentSkillImport({
-    agent: { id: 'pheony', element: '火' }, detail, existingSkills: [manual], subcategories,
-    resolutions: { [pending.key]: manual.id },
-  })
-  assert.equal(confirmed.overwrite.length, 0)
-  assert.equal(confirmed.existingManual[0].id, 'manual-rel')
-  assert.equal(confirmed.existingManual[0].importedBaseMult, 445)
+  assert.equal(withManual.pending.length, 0)
+  assert.equal(withManual.existingManual[0].id, 'manual-rel')
+  assert.equal(withManual.existingManual[0].importedBaseMult, 445)
 
   const created = planAgentSkillImport({
     agent: { id: 'pheony', element: '火' },
     detail,
     existingSkills: [],
-    subcategories,
   })
   assert.equal(created.create.length, 1)
   const doc = created.create[0]
   assert.equal(doc.damageType, 'anomalyRelease')
   assert.equal(doc.name, '普通攻击：焚罪')
   assert.equal(doc.baseMult, 445)
-  assert.equal(doc.buffAnchorId, null)
+  assert.ok(!Object.hasOwn(doc, 'buffAnchorId'))
   assert.equal(doc.radianceTalentKey, 'basic')
 })
 
@@ -461,7 +449,7 @@ test('planAgentSkillImport：本地 0 条的 severian → 全新建、不覆盖'
   assert.equal(doc.name, '普通攻击：疾锋·一段')
   assert.equal(doc.damageType, 'direct')
   assert.deepEqual(doc.skillTypes, ['basic'])
-  assert.equal(doc.buffAnchorId, null) // 没有小类 → 不新建小类，锚点为空
+  assert.ok(!Object.hasOwn(doc, 'buffAnchorId'))
   assert.equal(doc.baseMult, 131.4)
   assert.equal(doc.baseMultFactor, 100)
   assert.equal(doc.settlementMult, 0)
@@ -487,7 +475,7 @@ test('planAgentSkillImport：覆盖只改倍率，overwrite 项不带 element（
     name: '普通攻击：热身火花·一段',
     damageType: 'direct',
     skillTypes: ['basic', 'manualTag'],
-    buffAnchorId: 'sub-manual-anchor',
+    intrinsicMultipliers: { directDmgMultFactor: 70 },
     baseMult: 1,
     baseMultFactor: 55,
     settlementMult: 7,
@@ -527,7 +515,7 @@ test('planAgentSkillImport：覆盖只改倍率，overwrite 项不带 element（
   const doc = item.doc
   assert.equal(doc.element, '电', '手工修正的 element 必须保留')
   assert.deepEqual(doc.skillTypes, ['basic', 'manualTag'])
-  assert.equal(doc.buffAnchorId, 'sub-manual-anchor')
+  assert.deepEqual(doc.intrinsicMultipliers, { directDmgMultFactor: 70 })
   assert.equal(doc.note, '人工备注')
   assert.equal(doc.settlementMult, 7)
   assert.equal(doc.baseMultFactor, 55)
@@ -583,17 +571,13 @@ test('planAgentSkillImport：新增招式不再自动挂载已有小类', { skip
     agent: { id: 'pheony', name: '菲欧妮', element: '火' },
     detail,
     existingSkills: [],
-    subcategories: [
-      { id: 'sub-other-agent', agentId: 'claret', name: '坠阳' },
-      { id: 'sub-pheony-zhu', agentId: 'pheony', name: '坠阳' },
-    ],
   })
   const hit = plan.create.find((doc) => doc.name === '强化特殊技：坠阳')
   assert.ok(hit, '应包含「强化特殊技：坠阳」')
-  assert.equal(hit.buffAnchorId, null)
+  assert.ok(!Object.hasOwn(hit, 'buffAnchorId'))
   // 别的角色的小类不会被借用
   for (const doc of plan.create) {
-    if (doc.name === '强化特殊技：眩焰') assert.equal(doc.buffAnchorId, null)
+    if (doc.name === '强化特殊技：眩焰') assert.ok(!Object.hasOwn(doc, 'buffAnchorId'))
   }
 })
 

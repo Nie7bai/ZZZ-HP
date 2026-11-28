@@ -6,8 +6,6 @@ import {
   BUFF_SCOPE_OPTIONS,
   type BuffScope,
   type BuffSkillTarget,
-  type BuffSkillTargetId,
-  type StoredBuffSkillTarget,
 } from '@/types/calculator'
 import AdminBuffSkillTargets from '@/components/admin/calculator/AdminBuffSkillTargets.vue'
 import AffixTargetBranchSelect from '@/components/calculator/AffixTargetBranchSelect.vue'
@@ -22,9 +20,7 @@ export interface AffixLibraryEntryFormFields {
   group: string
   applySituation?: string
   scope?: string | BuffScope[]
-  skillCategory?: BuffSkillTargetId
-  skillSubcategoryId?: string | null
-  skillTargets?: StoredBuffSkillTarget[]
+  skillTargets?: BuffSkillTarget[]
   skillTargetsPendingReview?: true
   skillTargetsTouched?: boolean
   effectJson?: unknown
@@ -85,11 +81,9 @@ const targets = computed(() => resolveAffixEntrySkillTargets(
   props.entry.skillTargetsTouched ? null : props.entry.effectJson ?? props.entry.effectTemplate,
 ))
 
-function writeTargets(next: StoredBuffSkillTarget[], pending?: true) {
+function writeTargets(next: BuffSkillTarget[], pending?: true) {
   const entry = props.entry
   entry.skillTargetsTouched = true
-  entry.skillCategory = undefined
-  entry.skillSubcategoryId = undefined
   entry.skillTargets = next
   entry.skillTargetsPendingReview = pending
   entry.scope = normalizeAffixScopeForSkillTargets(entry.scope, next, Boolean(pending))
@@ -109,8 +103,6 @@ function applyPickedTarget(target: string) {
   if (!isGainTarget(target)) {
     props.entry.applySituation = undefined
     props.entry.scope = undefined
-    props.entry.skillCategory = undefined
-    props.entry.skillSubcategoryId = undefined
     props.entry.skillTargets = undefined
     props.entry.skillTargetsPendingReview = undefined
     props.entry.skillTargetsTouched = true

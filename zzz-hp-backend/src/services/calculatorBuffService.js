@@ -21,7 +21,14 @@ import {
   normalizeGroupId,
   normalizeTeammateProfessions,
 } from '../utils/buffEffectConditions.js'
-import { listFollowUpSkillRules, listSkillSubcategories } from './skillSubcategoryService.js'
+import {
+  isSupportedBuffSkillTarget,
+  assertEffectSkillConditions,
+  assertBangbooSkillConditions,
+  assertCurrentSkillTargetDocument,
+  assertDriveDiscSkillConditions,
+  assertWengineSkillConditions,
+} from '../utils/calculatorSkillConditionValidation.js'
 
 const WENGINE_TABLE = '`W-Engine`'
 
@@ -233,73 +240,14 @@ function normalizeConvert(value) {
   }
 }
 
-/** 与 `zzz-hp/src/types/calculator.ts` 的 SkillTypeId 同步（Spec §2.1） */
-const BUFF_SKILL_TYPE_IDS = new Set([
-  'basic',
-  'dodge',
-  'dash',
-  'dodgeCounter',
-  'assist',
-  'special',
-  'specialBasic',
-  'specialEnhanced',
-  'chain',
-  'ultimate',
-  'followUp',
-  'destruction',
-])
+// SkillTypeId 白名单统一维护在 utils/calculatorSkillConditionValidation.js（Spec §2.1）
 
 /** 旧档招式目标大类（与前端 BuffSkillTargetId 同步，仅兼容读取） */
-const BUFF_SKILL_TARGET_CATEGORY_IDS = new Set([
-  'basic',
-  'dodge',
-  'assist',
-  'special',
-  'chain',
-  'ultimate',
-  'other',
-  'follow_up',
-  'destruction',
-])
-
-function isNewBuffSkillTarget(target) {
-  return target?.kind === 'skillType' || target?.kind === 'skill'
-}
-
-/**
- * 招式条件目标归一化（Spec §2.1）：
- * - 新格式按 kind 校验：skillType 白名单、skillId 非空（不查库，允许暂缺定义）；
- * - 新格式存在时忽略残留旧项；否则保留旧档 { category, subcategoryId } 供 P2 转换。
- */
 export function normalizeBuffSkillTargets(value) {
   if (!Array.isArray(value)) return undefined
-  if (value.length === 0) return []
-  const newTargets = []
-  const legacyTargets = []
-  for (const item of value) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
-    if (item.kind === 'skillType') {
-      if (BUFF_SKILL_TYPE_IDS.has(item.skillType)) {
-        newTargets.push({ kind: 'skillType', skillType: item.skillType })
-      }
-      continue
-    }
-    if (item.kind === 'skill') {
-      const skillId = typeof item.skillId === 'string' ? item.skillId.trim() : ''
-      if (skillId) newTargets.push({ kind: 'skill', skillId })
-      continue
-    }
-    if (!BUFF_SKILL_TARGET_CATEGORY_IDS.has(item.category)) continue
-    legacyTargets.push({
-      category: item.category,
-      subcategoryId:
-        item.subcategoryId == null || item.subcategoryId === ''
-          ? null
-          : String(item.subcategoryId),
-    })
-  }
-  const result = newTargets.length ? newTargets : legacyTargets
-  return result.length ? result : undefined
+  return value.filter(isSupportedBuffSkillTarget).map((target) => target.kind === 'skill'
+    ? { kind: 'skill', skillId: target.skillId.trim() }
+    : { kind: 'skillType', skillType: target.skillType })
 }
 
 export function normalizeEffectList(rawValue, hasProvider = true) {
@@ -348,8 +296,8 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
         item.applyProfession == null || String(item.applyProfession).trim() === ''
           ? null
           : String(item.applyProfession).trim()
+      assertEffectSkillConditions(item)
       const skillTargets = normalizeBuffSkillTargets(item.skillTargets)
-      const hasNewSkillTarget = Boolean(skillTargets?.some(isNewBuffSkillTarget))
       const skillTargetsPendingReview = item.skillTargetsPendingReview === true
 
       // 乘区定义登记的自定义键原样保留；`custom:` 前缀但格式非法 → 整条丢弃（不静默回落 dmgBonus）
@@ -373,8 +321,6 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
         teamProfession,
         teamProfessionValues,
         teamProfessionMinCount,
-        skillCategory: hasNewSkillTarget ? undefined : item.skillCategory || undefined,
-        skillSubcategoryId: hasNewSkillTarget ? null : item.skillSubcategoryId ?? null,
         skillTargets:
           skillTargets ?? (skillTargetsPendingReview ? [] : undefined),
         ...(skillTargetsPendingReview ? { skillTargetsPendingReview: true } : {}),
@@ -433,11 +379,11 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
       }
       // 待补效果不参与「仅对队友」拆分，避免自身副本被清成通用增益（Spec §2.2）。
       if (!hasProvider || skillTargetsPendingReview || item.skillTargetsOnlyForTeammates !== true ||
-          effect.applyTarget !== 'team' || !(skillTargets?.length || effect.skillCategory)) {
+          effect.applyTarget !== 'team' || !skillTargets?.length) {
         return [effect]
       }
       return [
-        { ...effect, applyTarget: 'self', skillTargets: undefined, skillCategory: undefined, skillSubcategoryId: null },
+        { ...effect, applyTarget: 'self', skillTargets: undefined },
         {
           ...effect, id: `${effect.id}:teammates`, applyTarget: 'teammates',
           ...(effect.groupId ? { groupId: `${effect.groupId}:teammates` } : {}),
@@ -869,16 +815,11 @@ export async function listCalculatorBuffs() {
   const [wengines] = await pool.query(
     `SELECT * FROM ${WENGINE_TABLE} ORDER BY name ASC, id ASC`,
   )
-  const skillSubcategories = await listSkillSubcategories()
-  const followUpSkillRules = await listFollowUpSkillRules()
-
   return {
     agents: agents.map(rowToAgent),
     bangboos: bangboos.map(rowToBangboo),
     driveDiscs: driveDiscs.map(rowToDriveDisc),
     wengines: wengines.map(rowToWengine),
-    skillSubcategories,
-    followUpSkillRules,
   }
 }
 
@@ -888,6 +829,7 @@ export async function upsertAgent(doc) {
   if (!id || !name) {
     throw new Error('角色 ID 与名称为必填项')
   }
+  assertCurrentSkillTargetDocument(doc, '角色增益保存')
 
   // 乐观锁：客户端带了「加载时拿到的 updated_at」就先校验，库里的行已经变了就直接抛 STALE_WRITE，
   // 一个字节都不写（管理端整份 mindscapeBuffs 覆盖就是这样悄悄吃掉别人改动的）。
@@ -962,6 +904,7 @@ export async function deleteAgent(id) {
 }
 
 export async function upsertBangboo(doc) {
+  assertBangbooSkillConditions(doc, '邦布增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
   if (!id || !name) {
@@ -1057,6 +1000,7 @@ export async function upsertDriveDisc(doc) {
   if (!id || !name) {
     throw new Error('驱动盘 ID 与名称为必填项')
   }
+  assertDriveDiscSkillConditions(doc, '驱动盘增益保存')
 
   const fourPieceBuffs = normalizeSelfTeamBuffs(doc.fourPieceBuffs ?? {})
   const twoPieceEffectBlocks = normalizeEffectBlocks(doc.twoPieceEffectBlocks)
@@ -1136,6 +1080,7 @@ export async function upsertWengine(doc) {
   if (!id || !name) {
     throw new Error('音擎 ID 与名称为必填项')
   }
+  assertWengineSkillConditions(doc, '音擎增益保存')
 
   const avatar_image = await resolveAvatarImageForUpsert(
     WENGINE_TABLE,

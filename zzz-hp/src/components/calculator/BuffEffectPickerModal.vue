@@ -4,7 +4,7 @@ import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import BuffRichText from '@/components/calculator/BuffRichText.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
 import { useMaskClose } from '@/composables/useMaskClose'
-import type { CharacterAttrKey, SkillSubcategory } from '@/types/calculator'
+import type { CharacterAttrKey } from '@/types/calculator'
 import type {
   CollectedEffect,
   MultiSlotBuffSelection,
@@ -26,7 +26,6 @@ const props = defineProps<{
   panelSourceValues?: PanelSourceValues
   /** 按队伍槽位的局外/局内转模取值（队友转模来源） */
   panelSourceValuesBySlot?: Record<number, PanelSourceValues>
-  skillSubcategories?: SkillSubcategory[]
   /** 可选角色槽位（Buff 勾选视角） */
   slotOptions?: { index: number; label: string }[]
   /** 强制显示的分组（如场地，即使当前无效果） */
@@ -218,7 +217,6 @@ function effectResultText(item: CollectedEffect) {
   const amountText = formatSigned(props.configurationParameters?.[item.effect.id]?.amount)
   return formatBuffEffectResultText(item.effect, amountText, {
     statLabelFn: (stat) => statLabel(stat),
-    skillSubcategories: props.skillSubcategories,
     applySituation: true,
   })
 }
