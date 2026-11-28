@@ -1,5 +1,5 @@
 import pool from '../config/db.js'
-import { normalizeBuffScopes } from './calculatorBuffService.js'
+import { normalizeBuffScopes, normalizeBuffSkillTargets } from './calculatorBuffService.js'
 
 /** 作用域（**数组口径**）：顶栏优先；兼容单值字符串 / 数组；两边都没有 → `undefined` */
 function readPresetScopes(...values) {
@@ -244,7 +244,22 @@ function parseRawJson(raw) {
   }
 }
 
+function hasExplicitSkillTargetState(doc) {
+  return (
+    Object.prototype.hasOwnProperty.call(doc ?? {}, 'skillTargets') ||
+    doc?.skillTargetsPendingReview === true
+  )
+}
+
+function hasNewSkillTargets(targets) {
+  return Array.isArray(targets) && targets.some((item) => item?.kind === 'skillType' || item?.kind === 'skill')
+}
+
 function effectJsonForDoc(doc) {
+  if (hasExplicitSkillTargetState(doc)) {
+    const rebuilt = buildAffixEffectTemplate(doc)
+    if (rebuilt) return rebuilt
+  }
   const parsed = parseAffixEffectTemplate(doc?.effectJson ?? doc?.effectTemplate)
   if (parsed) return parsed
   return buildAffixEffectTemplate(doc)
@@ -264,6 +279,22 @@ function rowToEntry(row) {
     parseAffixEffectTemplate(raw?.effectJson) ??
     parseAffixEffectTemplate(raw?.effectTemplate)
   const specCond = effectJson?.allocation === 'effect' ? effectJson.spec?.conditions ?? {} : {}
+  const topTargets = normalizeBuffSkillTargets(raw?.skillTargets)
+  const specTargets = normalizeBuffSkillTargets(specCond.skillTargets)
+  const topPending = raw?.skillTargetsPendingReview === true
+  const specPending = specCond.skillTargetsPendingReview === true
+  const effectiveTargets = topPending
+    ? topTargets ?? []
+    : hasNewSkillTargets(topTargets)
+      ? topTargets
+      : specPending
+        ? specTargets ?? []
+        : hasNewSkillTargets(specTargets)
+          ? specTargets
+          : topTargets?.length
+            ? topTargets
+            : specTargets ?? topTargets
+  const effectivePending = topPending || (!hasNewSkillTargets(topTargets) && specPending)
   const skillFromSpec = Array.isArray(specCond.skillTargets) ? specCond.skillTargets[0] : undefined
   return {
     id: String(row.id),
@@ -279,6 +310,8 @@ function rowToEntry(row) {
       typeof raw?.applySituation === 'string' ? raw.applySituation : specCond.applySituation,
     // 作用域**数组口径**（读时兼容单值字符串；两边都认，顶栏优先）
     scope: readPresetScopes(raw?.scope, specCond.scope),
+    ...(effectiveTargets !== undefined ? { skillTargets: effectiveTargets } : {}),
+    ...(effectivePending ? { skillTargetsPendingReview: true } : {}),
     skillCategory:
       typeof raw?.skillCategory === 'string'
         ? raw.skillCategory

@@ -49,6 +49,7 @@ import {
 } from '@/utils/extraBuffCalc'
 
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
+import { migrateExtraGainsSkillTargets } from '@/utils/skillTargetMigration'
 
 const MB_PROFESSION = '命破'
 const FENGYU_PROFESSION = '锋御'
@@ -216,7 +217,14 @@ const mainAgent = computed(() =>
   props.agents.find((item) => item.id === mainSlot.value.agentId),
 )
 
-const { skillSubcategories, followUpSkillRules } = storeToRefs(useCalculatorBuffStore())
+const { skillSubcategories, followUpSkillRules, skillTargetMigrationIndex } = storeToRefs(useCalculatorBuffStore())
+
+// 方案和草稿可能早于招式库读回。资料齐备后沿用同一迁移入口，保留卡片 ID 与原丢弃计数。
+watch([extraGains, skillTargetMigrationIndex], ([gains, index]) => {
+  if (!index || !Array.isArray(gains)) return
+  const migrated = migrateExtraGainsSkillTargets(index, gains)
+  if (migrated.some((gain, i) => gain !== gains[i])) extraGains.value = migrated
+}, { immediate: true, flush: 'sync' })
 
 /**
  * 每个角色**激活那份**局外面板 —— 计算链路唯一的取面板入口。

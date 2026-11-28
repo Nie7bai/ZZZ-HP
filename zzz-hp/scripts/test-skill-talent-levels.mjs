@@ -145,22 +145,12 @@ const existing = {
   multSource: null,
 }
 const { report, planned } = planAgentImport({
-  agentId: 'agent-a',
-  agentElement: '冰',
-  segments: [
-    {
-      displayName: '普攻伤害倍率',
-      baseMult: 40,
-      damagePercentage: 3000,
-      damagePercentageGrowth: 100,
-      skillTypes: ['special'],
-      nanokaSkillId: 'n1',
-      paramName: '伤害倍率',
-      category: 'basic',
-      skillName: '普攻',
-      titleCore: '普攻',
-    },
-  ],
+  agent: { id: 'agent-a', element: '冰' },
+  level: 11,
+  detail: { skill: { special: { description: [{
+    name: '普攻伤害倍率',
+    param: [{ name: '伤害倍率', param: { n1: { main: 3000, growth: 100 } } }],
+  }] } } },
   existingSkills: [existing],
   subcategories: [],
 })

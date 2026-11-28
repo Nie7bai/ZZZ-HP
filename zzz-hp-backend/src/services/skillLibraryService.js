@@ -84,6 +84,13 @@ export async function ensureSkillLibrarySchema() {
   } catch {
     // column may already exist
   }
+  try {
+    await pool.query(
+      `ALTER TABLE calculator_skills ADD COLUMN intrinsic_multipliers TEXT NULL AFTER radiance_talent_key`,
+    )
+  } catch {
+    // column may already exist
+  }
   await ensurePublicAnomalySkills()
   ensured = true
 }
@@ -117,6 +124,62 @@ function readNumber(value, fallback) {
   return Number.isFinite(num) ? num : fallback
 }
 
+const INTRINSIC_MULTIPLIER_DEFAULTS = Object.freeze({
+  directDmgMult: 100,
+  settlementDmgMult: 0,
+  anomalyReleaseMult: 0,
+  disorderMult: 0,
+  directDmgMultFactor: 100,
+  anomalyReleaseMultFactor: 100,
+  disorderMultFactor: 100,
+})
+
+function readIntrinsicFactorPercent(value) {
+  const num = Number(value)
+  return Number.isFinite(num) && num > 0 ? num : 100
+}
+
+/**
+ * 规范化 Skill.intrinsicMultipliers（Spec §2.3）。非对象等同省略。
+ * 基础：directDmgMult 缺失 100、null 0；其余三项缺失 / null 0。
+ * 修正：缺失 / 0 / 非有限值回落 100（×1）。
+ */
+function normalizeIntrinsicMultipliers(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const readBase = (key, fallback) => {
+    const num = Number(value[key])
+    return Number.isFinite(num) ? num : fallback
+  }
+  return {
+    directDmgMult: readBase('directDmgMult', INTRINSIC_MULTIPLIER_DEFAULTS.directDmgMult),
+    settlementDmgMult: readBase(
+      'settlementDmgMult',
+      INTRINSIC_MULTIPLIER_DEFAULTS.settlementDmgMult,
+    ),
+    anomalyReleaseMult: readBase(
+      'anomalyReleaseMult',
+      INTRINSIC_MULTIPLIER_DEFAULTS.anomalyReleaseMult,
+    ),
+    disorderMult: readBase('disorderMult', INTRINSIC_MULTIPLIER_DEFAULTS.disorderMult),
+    directDmgMultFactor: readIntrinsicFactorPercent(value.directDmgMultFactor),
+    anomalyReleaseMultFactor: readIntrinsicFactorPercent(value.anomalyReleaseMultFactor),
+    disorderMultFactor: readIntrinsicFactorPercent(value.disorderMultFactor),
+  }
+}
+
+function parseIntrinsicMultipliers(raw) {
+  if (raw == null || raw === '') return undefined
+  let value = raw
+  if (typeof raw === 'string') {
+    try {
+      value = JSON.parse(raw)
+    } catch {
+      return undefined
+    }
+  }
+  return normalizeIntrinsicMultipliers(value)
+}
+
 function parseSkillTypes(raw) {
   if (!raw) return []
   try {
@@ -142,6 +205,7 @@ function parseRadianceTalentKey(raw) {
 
 function rowToDoc(row) {
   const multSource = String(row.mult_source ?? '').trim() === 'nanoka' ? 'nanoka' : null
+  const intrinsicMultipliers = parseIntrinsicMultipliers(row.intrinsic_multipliers)
   const damagePercentage =
     row.damage_percentage == null || row.damage_percentage === ''
       ? undefined
@@ -164,6 +228,7 @@ function rowToDoc(row) {
     baseMult: readNumber(row.base_mult, 0),
     baseMultFactor: readNumber(row.base_mult_factor, 100),
     settlementMult: readNumber(row.settlement_mult, 0),
+    ...(intrinsicMultipliers ? { intrinsicMultipliers } : {}),
     multSource,
     ...(Number.isFinite(damagePercentage) ? { damagePercentage } : {}),
     ...(Number.isFinite(damagePercentageGrowth) ? { damagePercentageGrowth } : {}),
@@ -233,6 +298,10 @@ export async function upsertSkill(doc) {
     ? damagePercentageGrowth
     : null
   const radianceTalentKey = parseRadianceTalentKey(doc.radianceTalentKey)
+  const intrinsicMultipliers = normalizeIntrinsicMultipliers(doc.intrinsicMultipliers)
+  const intrinsicMultipliersValue = intrinsicMultipliers
+    ? JSON.stringify(intrinsicMultipliers)
+    : null
 
   if (!name) throw new Error('招式名称为必填项')
   if (!damageType) throw new Error('伤害类型为必填项')
@@ -246,8 +315,9 @@ export async function upsertSkill(doc) {
     `INSERT INTO calculator_skills
       (id, agent_id, name, damage_type, skill_types, buff_anchor_id,
        base_mult, base_mult_factor, settlement_mult, sort_order, element, owner_group_id, note,
-       mult_source, damage_percentage, damage_percentage_growth, radiance_talent_key)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
+       mult_source, damage_percentage, damage_percentage_growth, radiance_talent_key,
+       intrinsic_multipliers)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE
        agent_id = VALUES(agent_id),
        name = VALUES(name),
@@ -263,7 +333,8 @@ export async function upsertSkill(doc) {
        mult_source = VALUES(mult_source),
        damage_percentage = VALUES(damage_percentage),
        damage_percentage_growth = VALUES(damage_percentage_growth),
-       radiance_talent_key = VALUES(radiance_talent_key)`,
+       radiance_talent_key = VALUES(radiance_talent_key),
+       intrinsic_multipliers = VALUES(intrinsic_multipliers)`,
     [
       id,
       agentId,
@@ -281,6 +352,7 @@ export async function upsertSkill(doc) {
       damagePercentageValue,
       damagePercentageGrowthValue,
       radianceTalentKey,
+      intrinsicMultipliersValue,
     ],
   )
 

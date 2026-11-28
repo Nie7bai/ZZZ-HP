@@ -356,6 +356,7 @@ export interface NanokaSkillPlanSame {
   id: string
   name: string
   baseMult: number
+  segmentKey?: string
 }
 
 /** 计划里「本库有、nanoka 没有」的残留（只提示，不删） */
@@ -363,6 +364,47 @@ export interface NanokaSkillPlanUnmatched {
   id: string
   name: string
   baseMult: number
+}
+
+/** 待确认原因：同名多候选 / 生成稳定 ID 被其他归属占用 / 只能靠旧小类命中 */
+export type NanokaSkillPendingReason = 'ambiguousName' | 'stableIdOccupied' | 'legacySubcategory'
+
+export interface NanokaSkillPendingCandidate {
+  id: string
+  agentId: string
+  name: string
+  damageType: string
+  baseMult: number | null
+  expect: NanokaSkillPlanOverwrite['expect']
+}
+
+/** 预览保留的原采集段（页面据此说明这条倍率从哪来） */
+export interface NanokaSkillPendingSegment {
+  nanokaSkillId: string
+  paramName: string
+  displayName: string
+  damageType: string
+  baseMult: number
+  damagePercentage: number
+  damagePercentageGrowth: number
+  skillTypes: string[]
+  talentKey?: string | null
+}
+
+/**
+ * 不能自动写入、等待人工确认的一段倍率。
+ * 选择具体目标时，把 `key` 回传到 apply 的 selection[].segmentKey，
+ * 并把 `id` 填成选中的目标招式 ID；后端会按同一目标重算覆盖计划并核对旧值。
+ */
+export interface NanokaSkillPending {
+  key: string
+  reason: NanokaSkillPendingReason
+  /** 本段按采集结果生成的 stableSkillId（仅作参考；冲突时不可直接使用） */
+  id: string
+  name: string
+  damageType: string
+  candidates: NanokaSkillPendingCandidate[]
+  segment: NanokaSkillPendingSegment
 }
 
 /** 计划里「人工建/手调的异常类招式」：不覆盖，只提示 */
@@ -380,6 +422,8 @@ export interface NanokaSkillPlan {
   skipSame: NanokaSkillPlanSame[]
   existingManual: NanokaSkillPlanManual[]
   unmatchedLocal: NanokaSkillPlanUnmatched[]
+  /** 多候选 / 旧小类命中 / 生成 ID 归属冲突：只预览，不自动写，确认后走 selection */
+  pending: NanokaSkillPending[]
 }
 
 /** `POST /api/admin/nanoka/collect-skills` 的结果（只算不写） */
@@ -432,6 +476,11 @@ export interface NanokaSkillPayload {
 export interface NanokaSkillSelection {
   id: string
   action: 'create' | 'overwrite'
+  /**
+   * 待确认段的 `plan.pending[].key`：只在该段来自 pending、且 `id` 是人工选定的
+   * 同角色同伤害类型目标招式 ID 时填写。后端据此把该段重算为覆盖项。
+   */
+  segmentKey?: string
   expect?: Record<string, number | string | null>
 }
 

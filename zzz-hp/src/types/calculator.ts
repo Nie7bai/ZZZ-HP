@@ -33,7 +33,6 @@ export type AdminCalculatorPanel =
   | 'wengine'
   | 'bangboo'
   | 'drive-disc'
-  | 'skill-subcategory'
   | 'skill-library'
   | 'affix-preset'
   | 'shared-schemes'
@@ -467,12 +466,29 @@ export interface BuffEffectConvert {
   capPerLevel?: number
 }
 
-/** 招式作用目标（可多选） */
-export interface BuffSkillTarget {
+/**
+ * 招式条件目标（Spec §2.1）。新写入只用下面两种形态；
+ * 多个目标取并集，由 `skillTargets` 数组承载。
+ */
+export type BuffSkillTarget =
+  | { kind: 'skillType'; skillType: SkillTypeId }
+  | { kind: 'skill'; skillId: string }
+
+/**
+ * 旧档招式目标形状，仅供兼容读取。
+ * P2 在招式与旧小类资料齐备后转换为 `BuffSkillTarget`；新写入不得使用。
+ */
+export interface LegacyBuffSkillTarget {
   category: BuffSkillTargetId
   /** 空 = 整大类（或全部追加） */
   subcategoryId?: string | null
 }
+
+/**
+ * 当前存储槽可读到的目标：新契约目标，或尚未转换的旧档目标。
+ * 新格式目标优先于残留的旧单项别名。
+ */
+export type StoredBuffSkillTarget = BuffSkillTarget | LegacyBuffSkillTarget
 
 export interface BuffEffect {
   id: string
@@ -517,10 +533,16 @@ export interface BuffEffect {
    */
   teamProfessionMinCount?: number | null
   /**
-   * 招式作用目标列表（可多选，按顺序展示）。
-   * 匹配时任一目标命中即生效。
+   * 招式条件目标（Spec §2.1，可多选，按顺序展示）。
+   * 匹配时任一目标命中即生效；新写入只用 BuffSkillTarget 两种形态。
+   * P1/P2 兼容期读回的旧档目标仍是 LegacyBuffSkillTarget。
    */
-  skillTargets?: BuffSkillTarget[]
+  skillTargets?: StoredBuffSkillTarget[]
+  /**
+   * 招式目标待补（Spec §2.2）：优先于残留目标，命中一律为否，
+   * 直到保存有效目标或明确保存「不限招式」。
+   */
+  skillTargetsPendingReview?: true
   /**
    * @deprecated 兼容旧数据；优先用 skillTargets。
    * 招式：小类空 = 整大类生效；follow_up = 追加攻击伪大类
@@ -666,6 +688,29 @@ export type SkillDamageType = DamageEventKind
 export type SkillSource = 'preset' | 'custom'
 
 /**
+ * 招式固有倍率（Spec §2.3）。
+ *
+ * 基础倍率与乘算修正都按**百分点**存储：directDmgMult: 250 表示基础倍率 ×2.5，
+ * disorderMultFactor: 15 表示修正 ×0.15。修正的百分数 → 比率只在求值时转换一次。
+ */
+export interface SkillIntrinsicMultipliers {
+  /** 直伤基础倍率%，缺失 / null 分别回落 100 / 0 */
+  directDmgMult: number
+  /** 决算基础倍率%，缺失 / null 回落 0 */
+  settlementDmgMult: number
+  /** 异放基础倍率%，缺失 / null 回落 0 */
+  anomalyReleaseMult: number
+  /** 紊乱基础倍率%（未含持续时间补偿），缺失 / null 回落 0 */
+  disorderMult: number
+  /** 直伤倍率乘算修正%，缺失 / 0 回落 100（×1） */
+  directDmgMultFactor: number
+  /** 异放倍率乘算修正%，缺失 / 0 回落 100（×1） */
+  anomalyReleaseMultFactor: number
+  /** 紊乱倍率乘算修正%，缺失 / 0 回落 100（×1） */
+  disorderMultFactor: number
+}
+
+/**
  * 招式：伤害定义。存在全局招式库里（预设在后端，自定义在浏览器）。
  *
  * 与准备阶段/流程的关系：准备阶段按 `id` 绑定本条，不复制定义；
@@ -700,6 +745,11 @@ export interface Skill {
   baseMultFactor?: number
   /** 决算倍率%，仅直伤可选 */
   settlementMult?: number
+  /**
+   * 固有倍率（Spec §2.3）。不存在即沿用旧行为（按旧小类或面板回落）；
+   * 读到 null 等同省略。存在时为七字段全百分点对象。
+   */
+  intrinsicMultipliers?: SkillIntrinsicMultipliers
   /**
    * 倍率来源。仅 nanoka 导入写 `'nanoka'`；管理端手建不设。
    * 为 nanoka 时结算可按面板五大类技能等级重算 baseMult。
@@ -786,6 +836,10 @@ export interface SkillCalcContext {
   staggerPhase?: StaggerPhase
   /** 当前招式是否视为追加攻击 */
   isFollowUp?: boolean
+  /** 实际事件招式的库 ID（Spec §2.1 指定招式条件；由 resolveFlow 提供） */
+  skillId?: string | null
+  /** 实际事件招式的类型（Spec §2.1 类型条件；由 resolveFlow 提供） */
+  skillTypes?: SkillTypeId[] | null
   /** 异常伤害子类（异常/紊乱/乱流/异放）；直伤时可省略 */
   anomalySubKind?: AnomalyDamageSubKind
   /**

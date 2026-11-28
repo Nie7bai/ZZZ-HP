@@ -16,10 +16,13 @@ import type {
   ConvertFromKey,
   CustomBuffStatKey,
   FollowUpSkillRule,
+  LegacyBuffSkillTarget,
   SkillCalcContext,
   SkillMatchCoord,
   SkillCategoryId,
   SkillSubcategory,
+  SkillTypeId,
+  StoredBuffSkillTarget,
 } from '@/types/calculator'
 import { BUFF_APPLY_TARGET_LABELS, BUFF_SKILL_TARGET_OPTIONS, CONVERT_FROM_OPTIONS } from '@/types/calculator'
 import {
@@ -43,6 +46,7 @@ import {
 } from '@/utils/skillTalentLevels'
 import { formatCalcDecimal, roundCalc } from '@/utils/calcNumberFormat'
 import { normalizeBuffMultFactorDelta } from '@/utils/multFactorPercent'
+import { expandSkillTypes, SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 // 只作类型导入：记录类型定义在 panelBuffCalc.ts，运行时不得反向依赖（Spec §2.2 第 2 项）
 import type {
   BuffEffectApplyStatus,
@@ -250,7 +254,8 @@ export function createEmptyBuffEffect(
     overrides.skillCategory,
     overrides.skillSubcategoryId,
   )
-  const primary = skillTargets[0]
+  const primaryNewTarget = skillTargets.find(isBuffSkillTarget)
+  const primaryLegacyTarget = skillTargets.find(isLegacyBuffSkillTarget)
   const stat = overrides.stat ?? 'dmgBonus'
   const effect: BuffEffect = {
     id: overrides.id ?? newEffectId(),
@@ -281,9 +286,18 @@ export function createEmptyBuffEffect(
               3,
               Math.max(1, Math.round(Number(overrides.teamProfessionMinCount) || 1)),
             ),
-    skillTargets: skillTargets.length ? skillTargets : undefined,
-    skillCategory: primary?.category ?? overrides.skillCategory,
-    skillSubcategoryId: primary?.subcategoryId ?? overrides.skillSubcategoryId ?? null,
+    skillTargets:
+      skillTargets.length || overrides.skillTargets?.length === 0 || overrides.skillTargetsPendingReview === true
+        ? skillTargets
+        : undefined,
+    skillTargetsPendingReview:
+      overrides.skillTargetsPendingReview === true ? true : undefined,
+    skillCategory: primaryNewTarget
+      ? undefined
+      : primaryLegacyTarget?.category ?? normalizeSkillCategory(overrides.skillCategory),
+    skillSubcategoryId: primaryNewTarget
+      ? null
+      : primaryLegacyTarget?.subcategoryId ?? overrides.skillSubcategoryId ?? null,
     elementFilter: overrides.elementFilter ?? 'all',
     kind: overrides.kind ?? 'fixed',
     stat,
@@ -304,8 +318,8 @@ export function createEmptyBuffEffect(
   return effect
 }
 
-/** 读取效果的招式目标列表（兼容旧单字段） */
-export function getEffectSkillTargets(effect: BuffEffect): BuffSkillTarget[] {
+/** 读取效果的招式目标列表（新格式优先；兼容旧数组与旧单字段） */
+export function getEffectSkillTargets(effect: BuffEffect): StoredBuffSkillTarget[] {
   return normalizeSkillTargets(
     effect.skillTargets,
     effect.skillCategory,
@@ -313,31 +327,94 @@ export function getEffectSkillTargets(effect: BuffEffect): BuffSkillTarget[] {
   )
 }
 
-/** 写入招式目标列表，并同步旧字段为首项 */
-export function setEffectSkillTargets(effect: BuffEffect, targets: BuffSkillTarget[]) {
+/**
+ * 写入招式条件目标（Spec §2.1）。
+ * 新格式目标或空数组（不限招式）会清除旧单项别名并解除待补；
+ * 兼容读回的旧档目标仍同步旧别名，且不解除待补（转换由 P2 负责）。
+ */
+export function setEffectSkillTargets(
+  effect: BuffEffect,
+  targets: StoredBuffSkillTarget[],
+) {
   const normalized = normalizeSkillTargets(targets)
-  effect.skillTargets = normalized.length ? normalized : undefined
-  effect.skillCategory = normalized[0]?.category
-  effect.skillSubcategoryId = normalized[0]?.subcategoryId ?? null
+  if (targets.length > 0 && normalized.length === 0) return
+  effect.skillTargets = normalized
+  const primaryNewTarget = normalized.find(isBuffSkillTarget)
+  const primaryLegacyTarget = normalized.find(isLegacyBuffSkillTarget)
+  if (primaryNewTarget || normalized.length === 0) {
+    effect.skillCategory = undefined
+    effect.skillSubcategoryId = null
+    effect.skillTargetsPendingReview = undefined
+    return
+  }
+  effect.skillCategory = primaryLegacyTarget?.category
+  effect.skillSubcategoryId = primaryLegacyTarget?.subcategoryId ?? null
 }
 
+function isBuffSkillTarget(target: StoredBuffSkillTarget): target is BuffSkillTarget {
+  return 'kind' in target && (target.kind === 'skillType' || target.kind === 'skill')
+}
+
+function isLegacyBuffSkillTarget(
+  target: StoredBuffSkillTarget,
+): target is LegacyBuffSkillTarget {
+  return !isBuffSkillTarget(target)
+}
+
+export function normalizeNewBuffSkillTarget(value: unknown): BuffSkillTarget | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const entry = value as Record<string, unknown>
+  if (entry.kind === 'skillType') {
+    return isSkillTypeId(entry.skillType)
+      ? { kind: 'skillType', skillType: entry.skillType }
+      : null
+  }
+  if (entry.kind === 'skill') {
+    const skillId = typeof entry.skillId === 'string' ? entry.skillId.trim() : ''
+    return skillId ? { kind: 'skill', skillId } : null
+  }
+  return null
+}
+
+export function normalizeLegacyBuffSkillTarget(value: unknown): LegacyBuffSkillTarget | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const entry = value as Record<string, unknown>
+  const category = normalizeSkillCategory(entry.category)
+  if (!category) return null
+  return {
+    category,
+    subcategoryId:
+      entry.subcategoryId == null || entry.subcategoryId === ''
+        ? null
+        : String(entry.subcategoryId),
+  }
+}
+
+/**
+ * 读回目标（Spec §2.1）：
+ * 1. 数组里先取合法的新格式目标；有新目标时忽略残留旧项。
+ * 2. 没有新目标时取数组里的旧档目标。
+ * 3. 数组为空/缺省时，才回落到旧 `skillCategory` + `skillSubcategoryId`。
+ * 合法的非空 skillId 即使查不到定义也保留。
+ */
 function normalizeSkillTargets(
-  targets?: BuffSkillTarget[] | null,
+  targets?: StoredBuffSkillTarget[] | null,
   legacyCategory?: BuffSkillTargetId | null,
   legacySubId?: string | null,
-): BuffSkillTarget[] {
+): StoredBuffSkillTarget[] {
   if (Array.isArray(targets) && targets.length) {
-    const result: BuffSkillTarget[] = []
+    const newTargets: BuffSkillTarget[] = []
+    const legacyTargets: LegacyBuffSkillTarget[] = []
     for (const item of targets) {
-      const category = normalizeSkillCategory(item?.category)
-      if (!category) continue
-      const subcategoryId =
-        item.subcategoryId == null || item.subcategoryId === ''
-          ? null
-          : String(item.subcategoryId)
-      result.push({ category, subcategoryId })
+      const newTarget = normalizeNewBuffSkillTarget(item)
+      if (newTarget) {
+        newTargets.push(newTarget)
+        continue
+      }
+      const legacyTarget = normalizeLegacyBuffSkillTarget(item)
+      if (legacyTarget) legacyTargets.push(legacyTarget)
     }
-    return result
+    return newTargets.length ? newTargets : legacyTargets
   }
   const category = normalizeSkillCategory(legacyCategory)
   if (!category) return []
@@ -434,7 +511,8 @@ export function effectsToFlatMods(
   let total = emptyMods()
   for (const effect of effects) {
     if (applyTarget && effect.applyTarget !== applyTarget) continue
-    // 旧口径：只有「通用」效果进扁平增量表；带伤害类型 / 招式条件的不进。
+    // 旧口径：只有「通用」效果进扁平增量表；带伤害类型 / 招式条件 / 待补的不进。
+    if (effect.skillTargetsPendingReview === true) continue
     if (!effectHasGenericConditions(effect)) continue
     const amount = resolveEffectBaseValue(effect, effect.defaultStacks ?? 1)
     if (isBuffMultFactorKey(effect.stat)) {
@@ -675,9 +753,11 @@ function damageTypeMatches(
   return false
 }
 
-/** 是否有招式条件（有 skillTargets / 旧 skillCategory 即限定招式） */
+/** 是否有招式条件（新/旧目标或待补标记；待补即使无目标也算已限定招式） */
 function hasSkillCondition(effect: BuffEffect): boolean {
-  return getEffectSkillTargets(effect).length > 0
+  return (
+    effect.skillTargetsPendingReview === true || getEffectSkillTargets(effect).length > 0
+  )
 }
 
 /**
@@ -695,6 +775,8 @@ export function effectMatchesContext(
   const types = damageTypesOf(effect)
   const skillCondition = hasSkillCondition(effect)
   if (!ctx) return types.length === 0 && !skillCondition
+  // 全局面板没有具体招式：类型/指定招式/待补条件一律不生效（Spec §2.1、§2.2）。
+  if (ctx.generic && skillCondition) return false
 
   const situation = effect.applySituation ?? 'global'
   if (situation !== 'global') {
@@ -734,6 +816,10 @@ export function effectTargetsSkill(
   ctx: SkillCalcContext | null | undefined,
 ): boolean {
   if (!ctx) return false
+  // 待补优先：即使残留目标仍在，也按零命中处理（Spec §2.2）。
+  if (effect.skillTargetsPendingReview === true) return false
+  // 通用面板没有真实事件身份，新目标一律不命中。
+  if (ctx.generic) return false
   const targets = getEffectSkillTargets(effect)
   if (!targets.length) return false
   return targets.some((target) => skillTargetMatchesContext(target, ctx))
@@ -750,9 +836,18 @@ export function resolveSkillMatchCoords(ctx: SkillCalcContext): SkillMatchCoord[
 }
 
 function skillTargetMatchesContext(
-  target: BuffSkillTarget,
+  target: StoredBuffSkillTarget,
   ctx: SkillCalcContext,
 ): boolean {
+  if ('kind' in target) {
+    if (target.kind === 'skillType') {
+      // 只认事件自己的招式类型；缺少真实身份时不回落到旧坐标。
+      if (!ctx.skillTypes?.length) return false
+      return expandSkillTypes(ctx.skillTypes).includes(target.skillType)
+    }
+    if (!ctx.skillId) return false
+    return ctx.skillId === target.skillId
+  }
   const coords = resolveSkillMatchCoords(ctx)
   if (target.category === 'follow_up') {
     if (!ctx.isFollowUp) return false
@@ -1122,6 +1217,12 @@ function normalizeSkillCategory(value: unknown): BuffSkillTargetId | undefined {
   return BUFF_SKILL_TARGET_OPTIONS.find(({ id }) => id === value)?.id
 }
 
+const SKILL_TYPE_ID_SET = new Set<SkillTypeId>(SKILL_TYPE_OPTIONS.map((option) => option.id))
+
+function isSkillTypeId(value: unknown): value is SkillTypeId {
+  return typeof value === 'string' && SKILL_TYPE_ID_SET.has(value as SkillTypeId)
+}
+
 function normalizeConvert(value: unknown): BuffEffect['convert'] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
   const entry = value as Record<string, unknown>
@@ -1244,8 +1345,9 @@ export function normalizeBuffEffect(value: unknown): BuffEffect | null {
           ? null
           : Math.min(3, Math.max(1, Math.round(readNumber(entry.teamProfessionMinCount) || 1))),
     skillTargets: Array.isArray(entry.skillTargets)
-      ? (entry.skillTargets as BuffSkillTarget[])
+      ? (entry.skillTargets as StoredBuffSkillTarget[])
       : undefined,
+    skillTargetsPendingReview: entry.skillTargetsPendingReview === true ? true : undefined,
     skillCategory: normalizeSkillCategory(entry.skillCategory),
     skillSubcategoryId:
       entry.skillSubcategoryId == null || entry.skillSubcategoryId === ''
@@ -1302,13 +1404,9 @@ export function normalizeBuffEffect(value: unknown): BuffEffect | null {
     effect.maxStacks = 1
     effect.stackable = false
   }
-  if (hasSkillCondition(effect)) {
+  if (!effect.skillTargetsPendingReview && hasSkillCondition(effect)) {
     const targets = getEffectSkillTargets(effect)
-    if (!targets.length) {
-      setEffectSkillTargets(effect, [{ category: 'basic', subcategoryId: null }])
-    } else {
-      setEffectSkillTargets(effect, targets)
-    }
+    if (targets.length) setEffectSkillTargets(effect, targets)
   }
   // 倍率修正增量为 0 的脏条目不保留。
   // 转模（convert）的数值由来源属性在运行时折算，value 字段本就为 0，
@@ -1333,8 +1431,10 @@ export function normalizeBuffEffects(value: unknown, hasProvider = true): BuffEf
     const effect = normalizeBuffEffect(item)
     if (!effect) return []
     const legacy = item as Record<string, unknown>
-    if (!hasProvider || legacy.skillTargetsOnlyForTeammates !== true ||
-        effect.applyTarget !== 'team' || !hasSkillCondition(effect)) {
+    // 待补效果不参与「仅对队友」拆分，避免自身副本被清成通用增益。
+    if (!hasProvider || effect.skillTargetsPendingReview === true ||
+        legacy.skillTargetsOnlyForTeammates !== true ||
+        effect.applyTarget !== 'team' || getEffectSkillTargets(effect).length === 0) {
       return [effect]
     }
     const self: BuffEffect = { ...effect, applyTarget: 'self' }
@@ -1519,11 +1619,19 @@ export function convertSummaryLabel(convert: BuffEffectConvert | null | undefine
   return `${convertSourceAttrLabel(convert)}转模${formatCalcDecimal(convert.ratioPercent ?? 0)}%${initial}`
 }
 
-/** 招式目标展示：有小类名则只显示小类 `[斩妄开天]`；否则显示大类 `[终结技]`（不露内部 id） */
+/**
+ * 招式目标展示：旧档有小类名则只显示小类 `[斩妄开天]`，否则显示大类 `[终结技]`；
+ * 新格式显示类型名或 `[指定招式]`（具体招式名由页面层按招式库补）。
+ */
 export function formatSkillTargetBracket(
-  target: BuffSkillTarget,
+  target: StoredBuffSkillTarget,
   skillSubcategories?: SkillSubcategory[] | null,
 ): string {
+  if ('kind' in target) {
+    if (target.kind === 'skill') return '[指定招式]'
+    const typeLabel = SKILL_TYPE_OPTIONS.find((item) => item.id === target.skillType)?.label
+    return `[${typeLabel ?? '招式类型'}]`
+  }
   const catLabel = SKILL_CATEGORY_LABELS[target.category] ?? '招式'
   if (!target.subcategoryId) {
     return `[${catLabel}]`

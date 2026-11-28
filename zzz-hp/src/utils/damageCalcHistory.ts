@@ -23,12 +23,19 @@ import {
   buildExportedSkillGroups,
   collectExportWarnings,
   countMissingCustomRefs,
+  dedupeIncomingCustomSkills,
   groupsForCustomStore,
   mergeCustomGroups,
   mergeCustomSkills,
   mergeSchemeStores,
   parseSkillGroupList,
 } from '@/utils/schemePack'
+import { applyIntrinsicMultipliersFromLegacySubcategories } from '@/utils/skillLibrary'
+import {
+  buildSkillTargetMigrationIndex,
+  migrateExtraGainsSkillTargets,
+  type SkillTargetMigrationIndex,
+} from '@/utils/skillTargetMigration'
 import { SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
 import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
 import {
@@ -1149,19 +1156,24 @@ function commitReplacedStore(
   groupRaw: unknown,
   hasGroups: boolean,
   presetGroupIds: Set<string>,
+  catalog?: SkillTargetMigrationIndex | null,
 ): DamageCalcHistoryImportResult {
-  const skills = parseCustomSkillList(customRaw)
-  if (skills == null) {
-    return emptyImportResult(['自建招式数据格式错误，未改动本机数据'])
-  }
+  const incoming = readImportedSkills(customRaw, catalog)
+  if ('error' in incoming) return emptyImportResult([incoming.error])
+  const { skills } = incoming
   let groups: SkillGroup[] = loadCustomSkillGroups()
   if (hasGroups) {
     const parsedGroups = parseSkillGroupList(groupRaw)
     if (parsedGroups == null) {
       return emptyImportResult(['技能组数据格式错误，未改动本机数据'])
     }
-    groups = replaceCustomSkillGroups(groupsForCustomStore(parsedGroups, presetGroupIds))
+    groups = groupsForCustomStore(parsedGroups, presetGroupIds)
   }
+  const migrationIndex = importSkillTargetIndex(catalog, skills, false)
+  for (const [key, entry] of Object.entries(store.schemes)) {
+    store.schemes[key] = migrateImportedSchemeSkillTargets(entry, migrationIndex)
+  }
+  if (hasGroups) replaceCustomSkillGroups(groups)
   ensureOrders(store)
   store.version = SCHEME_STORE_VERSION
   writeStore(store)
@@ -1181,6 +1193,7 @@ function commitReplacedStore(
       remappedGroups: 0,
       missingSkillCount: 0,
       missingGroupCount: 0,
+      pendingSkillTargetCount: countPendingSchemeSkillTargets(store.schemes) || undefined,
       mode: 'replace',
       legacyPack,
       loadedId,
@@ -1255,6 +1268,70 @@ export function exportDamageCalcHistory(
 export interface ImportDamageCalcHistoryOptions {
   mode?: SchemePackImportMode
   presetGroupIds?: Iterable<string>
+  skillTargetMigrationIndex?: SkillTargetMigrationIndex | null
+}
+
+function normalizeImportedSkillMultipliers(
+  skills: ReturnType<typeof loadCustomSkills>,
+  catalog: SkillTargetMigrationIndex | null | undefined,
+) {
+  return catalog
+    ? applyIntrinsicMultipliersFromLegacySubcategories(skills, [...catalog.subcategoryById.values()])
+    : skills
+}
+
+function readImportedSkills(
+  raw: unknown,
+  catalog?: SkillTargetMigrationIndex | null,
+): { skills: ReturnType<typeof loadCustomSkills> } | { error: string } {
+  const parsed = parseCustomSkillList(raw)
+  if (parsed == null) return { error: '自建招式数据格式错误，未改动本机数据' }
+  const { skills, conflictIds } = dedupeIncomingCustomSkills(normalizeImportedSkillMultipliers(parsed, catalog))
+  if (conflictIds.length) {
+    return { error: `自建招式 ID 冲突（${conflictIds.join('、')}），未改动本机数据` }
+  }
+  return { skills }
+}
+
+function importSkillTargetIndex(
+  catalog: SkillTargetMigrationIndex | null | undefined,
+  incoming: ReturnType<typeof loadCustomSkills>,
+  keepLocalSkills: boolean,
+) {
+  if (!catalog) return null
+  const skillsById = new Map(
+    catalog.skills
+      .filter((skill) => keepLocalSkills || skill.source !== 'custom')
+      .map((skill) => [skill.id, skill]),
+  )
+  for (const skill of incoming) skillsById.set(skill.id, skill)
+  return buildSkillTargetMigrationIndex({
+    skills: [...skillsById.values()],
+    skillSubcategories: [...catalog.subcategoryById.values()],
+  })
+}
+
+function migrateImportedSchemeSkillTargets(
+  entry: DamageCalcHistoryEntry,
+  catalog: SkillTargetMigrationIndex | null,
+): DamageCalcHistoryEntry {
+  const panelState = entry.panelState
+  if (!catalog || !Array.isArray(panelState?.extraGains)) return entry
+  const extraGains = migrateExtraGainsSkillTargets(catalog, panelState.extraGains)
+  return { ...entry, panelState: { ...panelState, extraGains } }
+}
+
+function countPendingSchemeSkillTargets(schemes: Record<string, DamageCalcHistoryEntry>): number {
+  let count = 0
+  for (const entry of Object.values(schemes)) {
+    const gains = entry?.panelState?.extraGains
+    for (const gain of Array.isArray(gains) ? gains : []) {
+      for (const effect of Array.isArray(gain?.effects) ? gain.effects : []) {
+        if (effect?.skillTargetsPendingReview) count++
+      }
+    }
+  }
+  return count
 }
 
 function mergeIncomingPack(
@@ -1262,16 +1339,18 @@ function mergeIncomingPack(
   incomingSchemes: Record<string, DamageCalcHistoryEntry>,
   incomingDirs: Record<string, SchemeFolderMeta>,
   presetGroupIds: Set<string>,
+  catalog?: SkillTargetMigrationIndex | null,
 ): DamageCalcHistoryImportResult {
-  const incomingSkills = parseCustomSkillList(data.customSkills)
-  if (incomingSkills == null) {
-    return emptyImportResult(['自建招式数据格式错误，未改动本机数据'], 'merge')
-  }
+  const incoming = readImportedSkills(data.customSkills, catalog)
+  if ('error' in incoming) return emptyImportResult([incoming.error], 'merge')
+  const { skills: incomingSkills } = incoming
+  const migrationIndex = importSkillTargetIndex(catalog, incomingSkills, true)
   const incomingGroups = parseSkillGroupList(data.skillGroups)
   if (incomingGroups == null) {
     return emptyImportResult(['技能组数据格式错误，未改动本机数据'], 'merge')
   }
-  const skillMerge = mergeCustomSkills(loadCustomSkills(), incomingSkills)
+  const localSkills = normalizeImportedSkillMultipliers(loadCustomSkills(), catalog)
+  const skillMerge = mergeCustomSkills(localSkills, incomingSkills)
   const groupMerge = mergeCustomGroups({
     local: loadCustomSkillGroups(),
     incoming: incomingGroups,
@@ -1285,7 +1364,7 @@ function mergeIncomingPack(
       cleanedSchemes[key] = entry
       continue
     }
-    cleanedSchemes[key] = sanitizeSchemeEntry(entry)
+    cleanedSchemes[key] = migrateImportedSchemeSkillTargets(sanitizeSchemeEntry(entry), migrationIndex)
   }
   const merged = mergeSchemeStores({
     local: readStore(),
@@ -1312,6 +1391,7 @@ function mergeIncomingPack(
       remappedGroups: groupMerge.remapped,
       missingSkillCount: 0,
       missingGroupCount: 0,
+      pendingSkillTargetCount: countPendingSchemeSkillTargets(cleanedSchemes) || undefined,
       mode: 'merge',
       legacyPack: false,
       loadedId,
@@ -1326,6 +1406,7 @@ export function importDamageCalcHistory(
   json: string,
   options: ImportDamageCalcHistoryOptions = {},
 ): DamageCalcHistoryImportResult {
+  const catalog = options.skillTargetMigrationIndex
   const mode: SchemePackImportMode = options.mode === 'merge' ? 'merge' : 'replace'
   const presetGroupIds = new Set(
     [...(options.presetGroupIds ?? [])].map((id) => String(id).trim()).filter(Boolean),
@@ -1340,12 +1421,12 @@ export function importDamageCalcHistory(
   if (Array.isArray(parsed)) {
     const migrated = migrateFromLegacyArray(parsed)
     if (mode === 'merge') {
-      return mergeIncomingPack({}, migrated.schemes, migrated.dirs, presetGroupIds)
+      return mergeIncomingPack({}, migrated.schemes, migrated.dirs, presetGroupIds, catalog)
     }
     const next = createEmptyStore()
     const ingested = ingestSchemes(next, migrated.schemes)
     for (const d of Object.keys(migrated.dirs)) next.dirs[d] = migrated.dirs[d]!
-    const result = commitReplacedStore(next, [], true, null, undefined, false, presetGroupIds)
+    const result = commitReplacedStore(next, [], true, null, undefined, false, presetGroupIds, catalog)
     if (!result.errors.length) {
       result.added = ingested.added
       result.skipped = ingested.skipped
@@ -1353,6 +1434,9 @@ export function importDamageCalcHistory(
     return result
   }
 
+  if (!parsed || typeof parsed !== 'object') {
+    return emptyImportResult(['文件类型错误：不是 zzz-hp-schemes 方案库文件'], mode)
+  }
   const data = parsed as Partial<DamageCalcHistoryExport> & { entries?: unknown[] }
   if (data.type !== 'zzz-hp-schemes' && !Array.isArray(data.entries) && !data.schemes) {
     return emptyImportResult(['文件类型错误：不是 zzz-hp-schemes 方案库文件'], mode)
@@ -1369,7 +1453,7 @@ export function importDamageCalcHistory(
   }
 
   if (mode === 'merge') {
-    return mergeIncomingPack(data, incomingSchemes, incomingDirs, presetGroupIds)
+    return mergeIncomingPack(data, incomingSchemes, incomingDirs, presetGroupIds, catalog)
   }
 
   const next = createEmptyStore()
@@ -1385,6 +1469,7 @@ export function importDamageCalcHistory(
     data.skillGroups,
     hasGroups,
     presetGroupIds,
+    catalog,
   )
   if (!result.errors.length) {
     result.added = ingested.added

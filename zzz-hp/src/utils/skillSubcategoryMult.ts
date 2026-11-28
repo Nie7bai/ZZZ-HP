@@ -2,6 +2,7 @@ import type {
   AgentBuffDoc,
   BuffEffect,
   SkillDamageType,
+  SkillIntrinsicMultipliers,
   SkillSubcategory,
 } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
@@ -13,6 +14,21 @@ import {
 } from '@/utils/calculatorUi'
 import { multFactorPercentToRatio } from '@/utils/multFactorPercent'
 
+export interface SkillMultiplierSource {
+  basePercent: number
+  skillFactor: number
+  panelFactor: number
+  usesPanelBase: boolean
+  zone: number
+}
+
+export interface SkillMultiplierSources {
+  direct: SkillMultiplierSource
+  settlement: SkillMultiplierSource
+  anomalyRelease: SkillMultiplierSource
+  disorderFromPanel: boolean
+}
+
 export interface ResolvedSkillMults {
   directDmgMultZone: number
   /** 决算倍率区（直伤大类下的独立伤害分量） */
@@ -23,6 +39,7 @@ export interface ResolvedSkillMults {
   /** 紊乱倍率修正（小类修正 × 面板修正），直接乘在紊乱倍率区上 */
   disorderMultFactor: number
   hasPolarDisorder: boolean
+  sources?: SkillMultiplierSources
 }
 
 function readFactor(value: number | undefined | null, fallback = 1): number {
@@ -146,6 +163,7 @@ export function resolveAnchorSkillBoundMultPercent(options: {
       if (unsetSkillMult(value)) continue
       const targets = getEffectSkillTargets(effect)
       const hit = targets.some((target) => {
+        if ('kind' in target) return false
         if (target.subcategoryId) return target.subcategoryId === anchorId
         // 整大类限定：锚点所属大类一致才算挂上
         return Boolean(anchorCategory) && target.category === anchorCategory
@@ -270,6 +288,62 @@ export function normalizeSkillSubcategoryMultFields(
   }
 }
 
+/** 固有倍率修正的储存单位是百分点，0 / 非有限值按 ×1（100）处理。 */
+function readIntrinsicFactorPercent(value: unknown): number {
+  const num = Number(value)
+  return Number.isFinite(num) && num > 0 ? num : 100
+}
+
+/**
+ * 规范化 Skill.intrinsicMultipliers（Spec §2.3）。
+ *
+ * 基础倍率保持百分点：directDmgMult 缺失回落 100，其余三项回落 0；
+ * null 走旧小类读法转为 0。三个修正缺失 / 0 回落 100。
+ * 非对象（含 null / undefined）返回 undefined，读写两端都据此保持省略。
+ */
+export function normalizeIntrinsicMultipliers(
+  value: unknown,
+): SkillIntrinsicMultipliers | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const raw = value as Record<string, unknown>
+  const readBase = (key: keyof SkillIntrinsicMultipliers, fallback: number) => {
+    const num = Number(raw[key])
+    return Number.isFinite(num) ? num : fallback
+  }
+  return {
+    directDmgMult: readBase('directDmgMult', 100),
+    settlementDmgMult: readBase('settlementDmgMult', 0),
+    anomalyReleaseMult: readBase('anomalyReleaseMult', 0),
+    disorderMult: readBase('disorderMult', 0),
+    directDmgMultFactor: readIntrinsicFactorPercent(raw.directDmgMultFactor),
+    anomalyReleaseMultFactor: readIntrinsicFactorPercent(raw.anomalyReleaseMultFactor),
+    disorderMultFactor: readIntrinsicFactorPercent(raw.disorderMultFactor),
+  }
+}
+
+/**
+ * 已归一化的旧小类（基础 = 百分点，修正 = 比率）→ 固有倍率储存对象（全百分点）。
+ *
+ * P2C 在旧锚点资料齐备、且招式尚无新值时调用；P3 求值只读 Skill.intrinsicMultipliers。
+ * 不变更入参；无入参返回 undefined。复用 `readRuntimeSkillSubcategoryMults` 的旧四值读法。
+ */
+export function intrinsicMultipliersFromNormalizedSkillSubcategory(
+  value: Partial<SkillSubcategory> | null | undefined,
+): SkillIntrinsicMultipliers | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const normalized = readRuntimeSkillSubcategoryMults(value)
+  const ratioToPercent = (ratio: number) => ratio * 100
+  return {
+    directDmgMult: normalized.directDmgMult,
+    settlementDmgMult: normalized.settlementDmgMult,
+    anomalyReleaseMult: normalized.anomalyReleaseMult,
+    disorderMult: normalized.disorderMult,
+    directDmgMultFactor: ratioToPercent(normalized.directDmgMultFactor),
+    anomalyReleaseMultFactor: ratioToPercent(normalized.anomalyReleaseMultFactor),
+    disorderMultFactor: ratioToPercent(normalized.disorderMultFactor),
+  }
+}
+
 /**
  * 招式倍率覆写并入小类：只合并「倍率%」数值，不合并倍率修正。
  * 招式 baseMultFactor 只应写到面板一侧；若同时写入小类，resolveSkillMults
@@ -297,39 +371,69 @@ export function mergeSkillSubcategoryMultOverrides(
 }
 
 /**
- * 解析招式小类倍率：小类倍率（百分点）× 小类修正 × 面板倍率区 × 面板修正。
- * 直伤 / 异放 / 紊乱倍率为 0 表示未设置，回落对应面板字段。
- * 增益锚点小类经常把 directDmgMult 留空，不回落的话直伤区会变成 0、主行不出伤害。
+ * 事件级倍率覆写并入固有倍率：非零基础值覆写对应固有基础分量。
+ * 修正仍只由固有对象与面板承载，避免同一修正重复相乘。
  */
+export function mergeIntrinsicMultipliersOverrides(
+  intrinsic: SkillIntrinsicMultipliers,
+  overrides: {
+    directDmgMult?: number | null
+    settlementDmgMult?: number | null
+    anomalyReleaseMult?: number | null
+    disorderBaseMult?: number | null
+  } | null | undefined,
+): SkillIntrinsicMultipliers {
+  const normalized = normalizeIntrinsicMultipliers(intrinsic)
+  if (!normalized) return normalized ?? intrinsic
+  if (!overrides) return normalized
+  return {
+    ...normalized,
+    directDmgMult: overrides.directDmgMult ?? normalized.directDmgMult,
+    settlementDmgMult: overrides.settlementDmgMult ?? normalized.settlementDmgMult,
+    anomalyReleaseMult: overrides.anomalyReleaseMult ?? normalized.anomalyReleaseMult,
+    disorderMult: overrides.disorderBaseMult ?? normalized.disorderMult,
+  }
+}
+
+/** 以实际采用的基础百分数与修正计算倍率；仅详情需要来源输入。 */
 export function resolveSkillMults(
   panel: PanelStats,
   subcategory?: SkillSubcategory | null,
+  options?: {
+    intrinsicMultipliers?: SkillIntrinsicMultipliers | null
+    includeSources?: boolean
+  },
 ): ResolvedSkillMults {
-  // 小类对象已是运行时形态（修正 = 比率），不能再走「百分点 → 比率」的归一化
-  const sub = readRuntimeSkillSubcategoryMults(subcategory)
+  const intrinsic = normalizeIntrinsicMultipliers(options?.intrinsicMultipliers)
+  // 旧小类传入已归一化的比率，新的固有倍率保留百分点至本次求值。
+  const sub = intrinsic
+    ? {
+        ...intrinsic,
+        directDmgMultFactor: intrinsic.directDmgMultFactor / 100,
+        anomalyReleaseMultFactor: intrinsic.anomalyReleaseMultFactor / 100,
+        disorderMultFactor: intrinsic.disorderMultFactor / 100,
+      }
+    : readRuntimeSkillSubcategoryMults(subcategory)
 
   const panelDirectFactor = readFactor(panel.directDmgMultFactor)
-  const directMult = unsetSkillMult(sub.directDmgMult)
-    ? panel.directDmgMult
-    : sub.directDmgMult
+  const directFromPanel = unsetSkillMult(sub.directDmgMult)
+  const directMult = directFromPanel ? panel.directDmgMult : sub.directDmgMult
   const directDmgMultZone =
     Math.max(0, directMult / 100) * sub.directDmgMultFactor * panelDirectFactor
   const settlementDmgMultZone =
     Math.max(0, sub.settlementDmgMult / 100) * sub.directDmgMultFactor * panelDirectFactor
 
   const panelReleaseFactor = readFactor(panel.anomalyReleaseMultFactor)
-  const anomalyReleaseMultZone = unsetSkillMult(sub.anomalyReleaseMult)
-    ? Math.max(0, panel.anomalyReleaseMult / 100) *
-        sub.anomalyReleaseMultFactor *
-        panelReleaseFactor
-    : Math.max(0, sub.anomalyReleaseMult / 100) *
-        sub.anomalyReleaseMultFactor *
-        panelReleaseFactor
+  const releaseFromPanel = unsetSkillMult(sub.anomalyReleaseMult)
+  const releaseMult = releaseFromPanel ? panel.anomalyReleaseMult : sub.anomalyReleaseMult
+  const anomalyReleaseMultZone =
+    Math.max(0, releaseMult / 100) * sub.anomalyReleaseMultFactor * panelReleaseFactor
 
   const panelDisorderFactor = readFactor(panel.disorderBaseMultFactor)
+  const disorderFromPanel = unsetSkillMult(sub.disorderMult)
   const disorderBaseMultRatio = Math.max(
     0,
-    (unsetSkillMult(sub.disorderMult) ? panel.disorderBaseMult : sub.disorderMult) / 100,
+    (disorderFromPanel ? panel.disorderBaseMult : sub.disorderMult) / 100,
   )
   const disorderMultFactor = sub.disorderMultFactor * panelDisorderFactor
 
@@ -343,5 +447,31 @@ export function resolveSkillMults(
     disorderBaseMultRatio,
     disorderMultFactor,
     hasPolarDisorder,
+    ...(options?.includeSources ? {
+      sources: {
+        direct: {
+          basePercent: directMult,
+          skillFactor: sub.directDmgMultFactor,
+          panelFactor: panelDirectFactor,
+          usesPanelBase: directFromPanel,
+          zone: directDmgMultZone,
+        },
+        settlement: {
+          basePercent: sub.settlementDmgMult,
+          skillFactor: sub.directDmgMultFactor,
+          panelFactor: panelDirectFactor,
+          usesPanelBase: false,
+          zone: settlementDmgMultZone,
+        },
+        anomalyRelease: {
+          basePercent: releaseMult,
+          skillFactor: sub.anomalyReleaseMultFactor,
+          panelFactor: panelReleaseFactor,
+          usesPanelBase: releaseFromPanel,
+          zone: anomalyReleaseMultZone,
+        },
+        disorderFromPanel,
+      },
+    } : {}),
   }
 }

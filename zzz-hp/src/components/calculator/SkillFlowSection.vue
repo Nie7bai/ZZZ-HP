@@ -72,6 +72,7 @@ import {
   sumHitDamagesForEntry,
 } from '@/utils/skillGroup'
 import {
+  normalizeIntrinsicMultipliers,
   resolveInherentSkillMultPercent,
   skillMultNeedsAnomalyPowerProvider,
   unsetSkillMult,
@@ -978,15 +979,14 @@ function skillMultText(skill: Skill, calcKey?: string | null) {
   }
   const filled = libraryEffectiveBaseMult(skill)
   if (!unsetSkillMult(filled)) return String(filled)
-  const anchorId = skill.buffAnchorId?.trim()
-  const sub = anchorId
-    ? skillSubcategories.value.find((item) => item.id === anchorId)
-    : null
+  const values = skill.intrinsicMultipliers
+  const base = skill.damageType === 'direct' ? values?.directDmgMult
+    : skill.damageType === 'anomalyRelease' ? values?.anomalyReleaseMult
+    : skill.damageType === 'disorder' ? values?.disorderMult : undefined
+  if (!unsetSkillMult(base)) return String(base)
   const agent = props.agents.find((item) => item.id === skill.agentId) ?? null
   const fromInherent = resolveInherentSkillMultPercent({
     damageType: skill.damageType,
-    buffAnchorId: anchorId,
-    subcategory: sub,
     agent,
     element: calcKey ? resolveEventElement(props.hits?.find(hit => hit.id === calcKey) ?? { skill, ownerAgentId: currentAgentId.value, anomalyPowerAgentId: null, elementOverride: null }, props.agents) : skill.element || agent?.element,
   })
@@ -1161,7 +1161,7 @@ function openCustomForm(ownerGroupId?: string | null) {
   customDraft.name = ''
   customDraft.damageType = 'direct'
   customDraft.skillTypes = []
-  customDraft.buffAnchorId = ''
+  customDraft.intrinsicMultipliers = undefined
   customDraft.baseMult = 0
   customDraft.settlementMult = 0
   customDraft.note = ''
@@ -2363,7 +2363,7 @@ const customDraft = reactive({
   name: '',
   damageType: 'direct' as SkillDamageType,
   skillTypes: [] as SkillTypeId[],
-  buffAnchorId: '' as string,
+  intrinsicMultipliers: undefined as Skill['intrinsicMultipliers'],
   baseMult: 0,
   settlementMult: 0,
   note: '',
@@ -2373,7 +2373,7 @@ const detailDraft = reactive({
   name: '',
   damageType: 'direct' as SkillDamageType,
   skillTypes: [] as SkillTypeId[],
-  buffAnchorId: '' as string,
+  intrinsicMultipliers: undefined as Skill['intrinsicMultipliers'],
   baseMult: 0,
   settlementMult: 0,
   note: '',
@@ -2395,16 +2395,12 @@ watch(
     detailDraft.name = skill.name
     detailDraft.damageType = skill.damageType
     detailDraft.skillTypes = [...skill.skillTypes]
-    detailDraft.buffAnchorId = skill.buffAnchorId ?? ''
+    detailDraft.intrinsicMultipliers = normalizeIntrinsicMultipliers(skill.intrinsicMultipliers)
     detailDraft.baseMult = skill.baseMult
     detailDraft.settlementMult = skill.settlementMult ?? 0
     detailDraft.note = resolveSkillNote(skill.id, skill.note)
     detailDraft.alias = detailPrepared.value?.alias ?? ''
   },
-)
-
-const anchorOptions = computed(() =>
-  skillSubcategories.value.filter((item) => item.agentId === currentAgentId.value),
 )
 
 function saveCustomSkill() {
@@ -2423,7 +2419,7 @@ function saveCustomSkill() {
     source: 'custom',
     damageType: customDraft.damageType,
     skillTypes: anomaly ? [] : [...customDraft.skillTypes],
-    buffAnchorId: customDraft.buffAnchorId || null,
+    intrinsicMultipliers: normalizeIntrinsicMultipliers(customDraft.intrinsicMultipliers),
     baseMult: Number(customDraft.baseMult) || 0,
     element: '',
     settlementMult:
@@ -2457,7 +2453,7 @@ function saveCustomSkill() {
   customDraft.baseMult = 0
   customDraft.settlementMult = 0
   customDraft.skillTypes = []
-  customDraft.buffAnchorId = ''
+  customDraft.intrinsicMultipliers = undefined
   customDraft.note = ''
   showCustomForm.value = false
   customFormOwnerGroupId.value = null
@@ -2550,12 +2546,14 @@ function saveDetailSkill() {
     return
   }
   const anomaly = skillNeedsDualAgents(detailDraft.damageType)
+  const intrinsicMultipliers = normalizeIntrinsicMultipliers(detailDraft.intrinsicMultipliers)
   buffStore.upsertCustomSkillDoc({
     ...skill,
     name,
     damageType: detailDraft.damageType,
     skillTypes: anomaly ? [] : [...detailDraft.skillTypes],
-    buffAnchorId: detailDraft.buffAnchorId || null,
+    buffAnchorId: intrinsicMultipliers || skill.intrinsicMultipliers ? null : skill.buffAnchorId,
+    intrinsicMultipliers,
     baseMult: Number(detailDraft.baseMult) || 0,
     settlementMult:
       !anomaly && Number(detailDraft.settlementMult)
@@ -2565,6 +2563,7 @@ function saveDetailSkill() {
   })
   clearSkillNoteOverride(skill.id)
   syncPreparedAgentsForSkill(skill.id, detailDraft.damageType)
+  detailDraft.intrinsicMultipliers = intrinsicMultipliers
   detailSaveHint.value = '已保存'
 }
 
@@ -4195,7 +4194,6 @@ const showcaseTitle = computed(() => {
                 v-model="detailDraft"
                 :readonly="!detailCanEditDefinition"
                 note-editable
-                :anchors="anchorOptions"
                 :agent="currentAgent"
                 :resolved-mult-display="detailResolvedMultDisplay"
               />
@@ -4460,7 +4458,6 @@ const showcaseTitle = computed(() => {
             <div class="skill-detail-body">
               <SkillDefinitionForm
                 v-model="customDraft"
-                :anchors="anchorOptions"
                 :agent="currentAgent"
               />
             </div>

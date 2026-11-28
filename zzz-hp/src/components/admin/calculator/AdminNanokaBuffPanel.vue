@@ -26,6 +26,7 @@ import {
   type NanokaLayerCEffect,
   type NanokaParseConflict,
   type NanokaParseResultRow,
+  type NanokaPendingSkillTarget,
   type NanokaRulesTable,
 } from '@/api/nanokaBuffs'
 import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
@@ -50,7 +51,11 @@ import { createNanokaBuffDraft, nanokaDraftApplyRows, refreshNanokaBuffDraft, re
 
 const router = useRouter()
 const store = useCalculatorBuffStore()
-const { agents, wengines, skillSubcategories } = storeToRefs(store)
+const { agents, wengines, skills } = storeToRefs(store)
+const skillNames = computed(() => new Map(skills.value.map((skill) => [skill.id, skill.name])))
+const manualSkillIds = computed(() => skills.value
+  .filter((skill) => kind.value !== 'agent' || skill.agentId === selectedId.value)
+  .map((skill) => skill.id))
 /** nanoka 静态站：响应带 `Access-Control-Allow-Origin: *`，浏览器可直接 fetch */
 const NANOKA_STATIC = 'https://static.nanoka.cc'
 const INDEX_TIMEOUT_MS = 25000
@@ -83,6 +88,7 @@ interface KeywordRow {
   stackMax: number | null
   durationSeconds: number | null
   anchors: NanokaKeywordAnchors
+  pendingSkillChoices: string[]
   /** 指代来源提示（界面用）：`依赖上一句 · 增伤`，没有则 null */
   inherited: { from: string; fields: string[]; label: string } | null
   /** 同义反复被忽略的条件原文（界面标淡色提示，不入库） */
@@ -374,7 +380,7 @@ function slotEditValue(entry: SlotEntry): string {
  */
 function slotLockReason(row: KeywordRow, slotId: string): string {
   if (!row.recorded) {
-    return `锁定：这条不录（${row.dropReason || '招式锚点关联不上'}），改这里也不会入库`
+    return `锁定：${row.dropReason || '请先确认招式目标'}`
   }
   if (row.blocked && !isHardUnable(slotId)) {
     return '锁定：这条被阻断（属性 / 动作 / 数值待补），先补硬槽位'
@@ -763,6 +769,7 @@ function toRow(effect: NanokaKeywordEffect, item: NanokaBuffItem, index: number)
     stackMax: effect.stackMax,
     durationSeconds: effect.durationSeconds,
     anchors: effect.anchors,
+    pendingSkillChoices: [],
     inherited: effect.inherited ?? null,
     tautologyDropped: Array.isArray(effect.tautologyDropped) ? [...effect.tautologyDropped] : [],
     collection: effect.collection ? { ...effect.collection } : undefined,
@@ -1155,24 +1162,51 @@ function markKeywordDirty(row: KeywordRow) {
   scheduleAutoParse()
 }
 
-function keywordSkillTargetLabels(row: KeywordRow) {
-  return row.anchors.skillTargets.map(({ category, subcategoryId }) =>
-    subcategoryId ? undefined : row.anchors.pendingCreates?.find((item) => item.categoryId === category)?.name,
+function pendingKeywordSkillTargets(row: KeywordRow): NanokaPendingSkillTarget[] {
+  if (row.anchors.ok) return []
+  if (row.anchors.pendingTargets?.length) return row.anchors.pendingTargets
+  return [{ name: row.anchors.labels.join('、') || '原文限定的招式', candidateSkillIds: [] }]
+}
+
+function candidateSkillIds(target: NanokaPendingSkillTarget): string[] {
+  return target.candidateSkillIds.length ? target.candidateSkillIds : manualSkillIds.value
+}
+
+function canConfirmKeywordSkillTargets(row: KeywordRow): boolean {
+  const pending = pendingKeywordSkillTargets(row)
+  return pending.length > 0 && pending.every((target, index) =>
+    candidateSkillIds(target).includes(row.pendingSkillChoices[index] ?? ''),
   )
 }
 
-function setKeywordSkillTargets(row: KeywordRow, targets: BuffSkillTarget[], selectedTarget?: BuffSkillTarget) {
-  replaceNanokaKeywordSkillTargets(row, targets, skillSubcategories.value, selectedTarget)
+function setKeywordSkillTargets(row: KeywordRow, targets: BuffSkillTarget[], confirmPending = false) {
+  replaceNanokaKeywordSkillTargets(row, targets, skillNames.value, confirmPending)
   row.dropReason = ''
   markKeywordDirty(row)
+}
+
+function confirmKeywordSkillTargets(row: KeywordRow) {
+  if (!canConfirmKeywordSkillTargets(row)) return
+  const targets = [...row.anchors.skillTargets]
+  const ids = new Set(targets.flatMap((target) => target.kind === 'skill' ? [target.skillId] : []))
+  for (const [index] of pendingKeywordSkillTargets(row).entries()) {
+    const skillId = row.pendingSkillChoices[index]!
+    if (ids.has(skillId)) continue
+    ids.add(skillId)
+    targets.push({ kind: 'skill', skillId })
+  }
+  row.pendingSkillChoices = []
+  setKeywordSkillTargets(row, targets, true)
 }
 
 function addKeywordSkillTarget(row: KeywordRow, target: BuffSkillTarget) {
   const current = row.anchors.skillTargets
   const alreadySelected = current.some(
-    (item) => item.category === target.category && item.subcategoryId === target.subcategoryId,
+    (item) => target.kind === 'skill'
+      ? item.kind === 'skill' && item.skillId === target.skillId
+      : item.kind === 'skillType' && item.skillType === target.skillType,
   )
-  setKeywordSkillTargets(row, alreadySelected ? current : [...current, target], target)
+  if (!alreadySelected) setKeywordSkillTargets(row, [...current, target])
 }
 
 function setSlot(row: KeywordRow, slotId: string, value: unknown) {
@@ -1695,7 +1729,7 @@ const wasteCount = computed(() =>
               v-for="(row, rowIndex) in rowsForSentence(item.slot, sentence.sentenceIndex)"
               :key="row.key"
               class="nbf-kw-row"
-              :class="{ 'nbf-kw-row-off': !row.recorded }"
+              :class="{ 'nbf-kw-row-off': !row.recorded && row.anchors.ok }"
             >
                 <header class="nbf-kw-head">
                   <span class="nbf-kw-index">B{{ rowIndex + 1 }}</span>
@@ -1714,7 +1748,10 @@ const wasteCount = computed(() =>
                   <span v-if="row.inherited" class="nbf-badge nbf-badge-inherit">
                     {{ row.inherited.label }}
                   </span>
-                  <span v-if="!row.recorded" class="nbf-badge nbf-badge-drop">
+                  <span v-if="!row.anchors.ok" class="nbf-badge nbf-badge-warn">
+                    招式目标待确认
+                  </span>
+                  <span v-else-if="!row.recorded" class="nbf-badge nbf-badge-drop">
                     这条不录 · {{ row.dropReason }}
                   </span>
                   <span v-if="row.keywordDirty" class="nbf-badge nbf-badge-warn">已改，正在按新关键字重算…</span>
@@ -1844,22 +1881,44 @@ const wasteCount = computed(() =>
                   :class="{ 'nbf-slot-empty': isEmptyKeywordSkillSlot(row) }"
                 >
                   <span class="nbf-slot-label">限定招式</span>
-                  <span v-if="isEmptyKeywordSkillSlot(row)" class="nbf-sub">不限</span>
+                  <div v-if="!row.anchors.ok" class="nbf-skill-confirm">
+                    <p v-if="row.anchors.reason" class="nbf-sub">{{ row.anchors.reason }}</p>
+                    <AdminBuffSkillTargets v-if="row.anchors.skillTargets.length" :targets="row.anchors.skillTargets" disabled />
+                    <label
+                      v-for="(target, targetIndex) in pendingKeywordSkillTargets(row)"
+                      :key="targetIndex"
+                      class="nbf-skill-candidate"
+                    >
+                      <span>{{ target.name }}</span>
+                      <select
+                        v-if="candidateSkillIds(target).length"
+                        v-model="row.pendingSkillChoices[targetIndex]"
+                        class="nbf-slot-input"
+                        :disabled="busy"
+                      >
+                        <option value="">请选择招式</option>
+                        <option v-for="id in candidateSkillIds(target)" :key="id" :value="id">
+                          {{ skillNames.has(id) ? skillNames.get(id) + ' · ' : '' }}{{ id }}
+                        </option>
+                      </select>
+                      <span v-else class="nbf-sub">当前无可选招式</span>
+                    </label>
+                    <button
+                      type="button"
+                      class="nbf-mini-btn"
+                      :disabled="busy || !canConfirmKeywordSkillTargets(row)"
+                      @click="confirmKeywordSkillTargets(row)"
+                    >确认招式目标</button>
+                  </div>
                   <AdminBuffSkillTargets
+                    v-else
                     :targets="row.anchors.skillTargets"
-                    :target-labels="keywordSkillTargetLabels(row)"
                     :agent-id="kind === 'agent' ? selectedId : undefined"
                     :disabled="busy"
                     @add="addKeywordSkillTarget(row, $event)"
                     @remove="setKeywordSkillTargets(row, row.anchors.skillTargets.filter((_, index) => index !== $event))"
+                    @clear="setKeywordSkillTargets(row, [])"
                   />
-                  <button
-                    v-if="row.anchors.skillTargets.length"
-                    type="button"
-                    class="nbf-mini-btn"
-                    :disabled="busy"
-                    @click="setKeywordSkillTargets(row, [])"
-                  >清除招式限定</button>
                 </div>
                 <p v-if="!isEmptySlotValue(row.slots.duration) && row.slots.duration !== UNABLE" class="nbf-sub">
                   增益备注记录时长 {{ row.slots.duration }}
@@ -2137,15 +2196,10 @@ const wasteCount = computed(() =>
             <span class="nbf-sub">新增 {{ detail.added }} / 重复跳过 {{ detail.duplicates }}</span>
             <span v-if="detail.reason" class="nbf-waste-reason">{{ detail.reason }}</span>
           </li>
-          <li v-for="(anchor, index) in writePlan.anchors" :key="`an-${index}`">
-            <span class="nbf-chip">招式锚点</span>
-            <span>{{ anchor.categoryId }} · {{ anchor.name }}：{{ anchor.action === 'create' ? '新建小类并关联' : anchor.action === 'exists' ? '已有关联' : anchor.action === 'create-pending' ? '将新建（未写入）' : '建失败' }}</span>
-            <span v-if="anchor.reason" class="nbf-waste-reason">{{ anchor.reason }}</span>
-          </li>
-          <li v-for="(anchor, index) in writePlan.unresolvedAnchors" :key="`ua-${index}`">
-            <span class="nbf-chip">锚点不录</span>
-            <span>{{ anchor.name }}</span>
-            <span class="nbf-waste-reason">{{ anchor.reason }}</span>
+          <li v-for="(item, index) in writePlan.invalid" :key="`invalid-${index}`">
+            <span class="nbf-chip">未写入</span>
+            <span>{{ item.key }}</span>
+            <span class="nbf-waste-reason">{{ item.reason }}</span>
           </li>
           <li v-for="(skill, index) in writePlan.skillDescs" :key="`sd-${index}`">
             <span class="nbf-chip">技能描述</span>
@@ -3021,6 +3075,31 @@ const wasteCount = computed(() =>
 
 .nbf-skill-slot {
   flex-wrap: wrap;
+}
+
+.nbf-skill-confirm {
+  display: grid;
+  flex: 1 1 100%;
+  gap: 0.45rem;
+  min-width: 0;
+  padding-block: 0.25rem;
+  justify-items: start;
+}
+
+.nbf-skill-confirm p {
+  margin: 0;
+}
+
+.nbf-skill-candidate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+}
+
+.nbf-skill-candidate select {
+  max-width: 100%;
 }
 
 .nbf-slot-label {

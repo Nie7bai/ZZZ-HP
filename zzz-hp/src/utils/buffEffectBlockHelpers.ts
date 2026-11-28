@@ -2,12 +2,6 @@ import type { BuffEffect, BuffEffectBlock } from '@/types/calculator'
 import { getEffectSkillTargets } from '@/utils/buffEffect'
 import { damageTypesOf, sameDamageTypes } from '@/utils/buffDamageTypes'
 
-function skillTargetsKey(effect: BuffEffect) {
-  return getEffectSkillTargets(effect)
-    .map((item) => `${item.category}:${item.subcategoryId ?? ''}`)
-    .join('|')
-}
-
 /**
  * 效果块身份匹配（跨精炼同步同身份效果用）
  */
@@ -17,7 +11,8 @@ export function sameBuffEffectIdentity(a: BuffEffect, b: BuffEffect) {
     a.kind === b.kind &&
     sameDamageTypes(damageTypesOf(a), damageTypesOf(b)) &&
     a.applyTarget === b.applyTarget &&
-    skillTargetsKey(a) === skillTargetsKey(b)
+    a.skillTargetsPendingReview === b.skillTargetsPendingReview &&
+    JSON.stringify(getEffectSkillTargets(a)) === JSON.stringify(getEffectSkillTargets(b))
   )
 }
 

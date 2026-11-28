@@ -1,10 +1,12 @@
+const reviewKey = ({ id, segmentKey }) => JSON.stringify([String(id), segmentKey ?? ''])
+
 /** 将重新计算的招式计划限制为用户在预览中明确勾选的项。 */
 export function selectReviewedNanokaSkills(plan, selection) {
   if (selection == null) return plan // 兼容已有调用方。
   if (!Array.isArray(selection)) throw new Error('招式勾选项必须是数组')
   const creates = new Map(plan.create.map((item) => [String(item.id), item]))
-  const overwrites = new Map(plan.overwrite.map((item) => [String(item.id), item]))
-  const alreadySame = new Set(plan.skipSame.map((item) => String(item.id)))
+  const overwrites = new Map(plan.overwrite.map((item) => [reviewKey(item), item]))
+  const alreadySame = new Set(plan.skipSame.map(reviewKey))
   const selectedCreate = []
   const selectedOverwrite = []
   const seen = new Set()
@@ -14,8 +16,9 @@ export function selectReviewedNanokaSkills(plan, selection) {
       throw new Error('招式勾选项无效或重复，请重新预览')
     }
     seen.add(id)
-    if (alreadySame.has(id)) continue
-    const current = item.action === 'create' ? creates.get(id) : overwrites.get(id)
+    const key = reviewKey(item)
+    if (alreadySame.has(key)) continue
+    const current = item.action === 'create' ? creates.get(id) : overwrites.get(key)
     if (!current) throw new Error(`招式 ${id} 的状态已变化，请重新采集预览`)
     if (item.action === 'create') {
       selectedCreate.push(current)

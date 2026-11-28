@@ -61,6 +61,7 @@ const imports = {
   '@/utils/multFactorPercent': await import('../src/utils/multFactorPercent.ts'),
   '@/utils/anomalyFormulaDisplay': await import('../src/utils/anomalyFormulaDisplay.ts'),
   '@/utils/skillSubcategoryMult': await import('../src/utils/skillSubcategoryMult.ts'),
+  '@/utils/skillTargetMigration': await import('../src/utils/skillTargetMigration.ts'),
   '@/utils/damageZoneSourcePolicy': await import('../src/utils/damageZoneSourcePolicy.ts'),
   '@/utils/panelViewPolicy': await import('../src/utils/panelViewPolicy.ts'),
   '@/utils/remielSelfRadiancePanel': await import('../src/utils/remielSelfRadiancePanel.ts'),

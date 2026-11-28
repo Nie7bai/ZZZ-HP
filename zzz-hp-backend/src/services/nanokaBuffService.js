@@ -47,9 +47,14 @@ import {
   unableSlotsOf,
 } from './nanoka/nanokaBuffExtractor.js'
 import { normalizeSkillName } from './nanoka/nanokaSkillMapper.js'
-import { listCalculatorBuffs, normalizeEffectList, upsertAgent, upsertWengine } from './calculatorBuffService.js'
+import {
+  listCalculatorBuffs,
+  normalizeBuffSkillTargets,
+  normalizeEffectList,
+  upsertAgent,
+  upsertWengine,
+} from './calculatorBuffService.js'
 import { listAgentSkills, listSkills, upsertSkill } from './skillLibraryService.js'
-import { upsertSkillSubcategory } from './skillSubcategoryService.js'
 
 const KIND_LABELS = { agent: '角色', wengine: '音擎' }
 
@@ -210,22 +215,8 @@ export function sanitizeEffect(input, index = 0) {
       raw.teamProfessionMinCount == null || raw.teamProfessionMinCount === ''
         ? null
         : Math.min(3, Math.max(1, Math.round(toNumber(raw.teamProfessionMinCount, 1) || 1))),
-    skillCategory: raw.skillCategory ? String(raw.skillCategory) : undefined,
-    skillSubcategoryId:
-      raw.skillSubcategoryId == null || raw.skillSubcategoryId === ''
-        ? null
-        : String(raw.skillSubcategoryId),
-    skillTargets: Array.isArray(raw.skillTargets)
-      ? raw.skillTargets
-          .filter((item) => isPlainObject(item))
-          .map((item) => ({
-            category: String(item.category ?? 'basic'),
-            subcategoryId:
-              item.subcategoryId == null || item.subcategoryId === ''
-                ? null
-                : String(item.subcategoryId),
-          }))
-      : undefined,
+    skillTargets: normalizeBuffSkillTargets(raw.skillTargets),
+    ...(raw.skillTargetsPendingReview === true ? { skillTargetsPendingReview: true } : {}),
     elementFilter:
       raw.elementFilter === 'all' || raw.elementFilter == null
         ? 'all'
@@ -304,14 +295,20 @@ export function sanitizeEffect(input, index = 0) {
 /** 同块判重：先按正式写库规则归一化；不比较 id、来源文案及展示分组。 */
 function effectSignature(input) {
   const sanitized = sanitizeEffect(input)
-  // 回读会清空无职业限制的人数档，比较时必须与写库规则一致，否则每次重试都会追加。
-  const effect = normalizeEffectList([sanitized])[0] ?? sanitized
+  // 现存记录仍可能使用旧单项。保留它的条件身份，避免与无招式限制的新效果误判为重复。
+  const stored = {
+    ...sanitized,
+    skillCategory: input?.skillCategory,
+    skillSubcategoryId: input?.skillSubcategoryId,
+  }
+  const effect = normalizeEffectList([stored])[0] ?? stored
   const sorted = (values) => [...new Set(values ?? [])].sort()
-  const skillTargets = effect.skillTargets?.length
-    ? effect.skillTargets
-    : effect.skillCategory
-      ? [{ category: effect.skillCategory, subcategoryId: effect.skillSubcategoryId ?? null }]
-      : []
+  const targetKey = (target) =>
+    target.kind === 'skill'
+      ? `skill|${target.skillId}`
+      : target.kind === 'skillType'
+        ? `skillType|${target.skillType}`
+        : `legacy|${target.category}|${target.subcategoryId ?? null}`
   return JSON.stringify({
     stat: effect.stat, kind: effect.kind,
     applyTarget: effect.applyTarget, applySituation: effect.applySituation,
@@ -321,7 +318,11 @@ function effectSignature(input) {
     value: effect.value, valuePerStack: effect.valuePerStack,
     maxStacks: effect.maxStacks, defaultStacks: effect.defaultStacks, stackable: effect.stackable,
     elementFilter: Array.isArray(effect.elementFilter) ? sorted(effect.elementFilter) : effect.elementFilter,
-    skillTargets: sorted(skillTargets.map((target) => JSON.stringify([target.category, target.subcategoryId ?? null]))),
+    skillTargets: sorted((effect.skillTargets?.length
+      ? effect.skillTargets
+      : effect.skillCategory ? [{ category: effect.skillCategory, subcategoryId: effect.skillSubcategoryId }] : []
+    ).map(targetKey)),
+    skillTargetsPendingReview: effect.skillTargetsPendingReview === true,
     damageTypes: effect.conditions?.damageTypes ?? [],
     convert: effect.convert ?? null,
     enabledDefault: effect.enabledDefault,
@@ -330,6 +331,25 @@ function effectSignature(input) {
 
 function sameEffect(a, b) {
   return effectSignature(a) === effectSignature(b)
+}
+
+function validateBuffSkillTargets(row, skillIds) {
+  if (row?.anchors?.ok === false || row?.anchors?.pendingTargets?.length || row?.effect?.skillTargetsPendingReview === true) {
+    return '请先确认招式目标'
+  }
+  const targets = row?.effect?.skillTargets
+  if (targets != null && !Array.isArray(targets)) return '招式目标格式无效，请重新确认'
+  if (!targets?.length) {
+    return row?.effect?.skillCategory || row?.effect?.skillSubcategoryId
+      ? '招式目标仍是旧小类格式，请重新确认'
+      : ''
+  }
+  const normalized = normalizeBuffSkillTargets(targets)
+  if (normalized?.length !== targets.length || !normalized.every((target) => target.kind)) {
+    return '招式目标格式无效，请重新确认'
+  }
+  const unavailable = normalized.find((target) => target.kind === 'skill' && !skillIds.has(target.skillId))
+  return unavailable ? `选定的招式 ${unavailable.skillId} 不存在，请重新确认` : ''
 }
 
 /** 容器里所有 effect 的 id 去重（同一容器内不许重 id） */
@@ -610,8 +630,7 @@ export const MERGE_FIELD_LIST = [
   { id: 'elementFilter', label: '元素过滤' },
   { id: 'conditions', label: '伤害类型条件' },
   { id: 'skillTargets', label: '招式目标' },
-  { id: 'skillCategory', label: '招式大类' },
-  { id: 'skillSubcategoryId', label: '招式小类' },
+  { id: 'skillTargetsPendingReview', label: '招式目标待补' },
   { id: 'convert', label: '转模' },
   { id: 'enabledDefault', label: '默认启用' },
 ]
@@ -832,109 +851,6 @@ export function resolveRowConflicts({ row, choices = {} } = {}) {
 
 // ================================================================== 写入计划（纯函数）
 
-/**
- * 招式锚点：把「关键字里限定、但技能库里没有同名小类」的招式**建出来**再关联
- * （用户 2026-10-16：匹配不上就按该技能名建立锚点；**建不出锚点 → 这条不录**）。
- *
- * 纯函数：只比对 + 产出计划；真正建小类在 `applyBuffItems` 里（走既有 `upsertSkillSubcategory`）。
- *
- * @returns {{ creations:Array<{agentId:string, categoryId:string, name:string, exists:boolean, id:string|null}>,
- *   unresolved:Array<{name:string, reason:string}> }}
- */
-export function planAnchorCreations({ rows = [], subcategories = [] } = {}) {
-  const list = Array.isArray(subcategories) ? subcategories : []
-  const creations = []
-  const unresolved = []
-  for (const row of Array.isArray(rows) ? rows : []) {
-    const anchors = row?.anchors
-    const pending = Array.isArray(anchors?.pendingCreates) ? anchors.pendingCreates : []
-    for (const item of pending) {
-      const agentId = String(item?.agentId ?? anchors?.agentId ?? '')
-      const name = String(item?.name ?? '').trim()
-      const categoryId = String(item?.categoryId ?? '').trim()
-      if (!name || !categoryId) {
-        unresolved.push({ name, reason: '招式名或大类读不出 → 锚点建不出来，这条不录' })
-        continue
-      }
-      const existing = list.find(
-        (sub) =>
-          String(sub?.categoryId ?? '') === categoryId &&
-          (!String(sub?.agentId ?? '') || !agentId || String(sub.agentId) === agentId) &&
-          normalizeSkillName(sub?.name) === normalizeSkillName(name),
-      )
-      if (existing) {
-        creations.push({
-          agentId: String(existing.agentId ?? agentId),
-          categoryId,
-          name,
-          exists: true,
-          id: String(existing.id),
-        })
-        continue
-      }
-      creations.push({ agentId, categoryId, name, exists: false, id: null })
-    }
-  }
-  // 去重（同一招式名只建一次）
-  const seen = new Set()
-  return {
-    creations: creations.filter((item) => {
-      const key = `${item.agentId}|${item.categoryId}|${normalizeSkillName(item.name)}`
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    }),
-    unresolved,
-  }
-}
-
-/**
- * 把「建好 / 已存在」的锚点 id 回填进 rows（把 `subcategoryId: null` 的整大类目标换成具体小类）。
- * 纯函数。
- */
-export function applyAnchorPlanToRows({ rows = [], creations = [] } = {}) {
-  const byKey = new Map()
-  for (const item of creations) {
-    if (!item?.id) continue
-    byKey.set(
-      `${item.categoryId}|${normalizeSkillName(item.name)}`,
-      String(item.id),
-    )
-  }
-  return (Array.isArray(rows) ? rows : []).map((row) => {
-    const pending = Array.isArray(row?.anchors?.pendingCreates) ? row.anchors.pendingCreates : []
-    if (!pending.length) return row
-    const resolvedIds = new Map()
-    for (const item of pending) {
-      const id = byKey.get(`${item.categoryId}|${normalizeSkillName(item.name)}`)
-      if (id) resolvedIds.set(String(item.categoryId), id)
-    }
-    if (!resolvedIds.size) return row
-    const patchTargets = (targets) =>
-      Array.isArray(targets)
-        ? targets.map((target) => {
-            if (target?.subcategoryId) return target
-            const id = resolvedIds.get(String(target?.category ?? ''))
-            return id ? { ...target, subcategoryId: id } : target
-          })
-        : targets
-    return {
-      ...row,
-      anchors: {
-        ...row.anchors,
-        skillTargets: patchTargets(row.anchors?.skillTargets),
-        pendingCreates: [],
-      },
-      effect: isPlainObject(row.effect)
-        ? { ...row.effect, skillTargets: patchTargets(row.effect.skillTargets) }
-        : row.effect,
-      keywordSlots: isPlainObject(row.keywordSlots)
-        ? { ...row.keywordSlots }
-        : row.keywordSlots,
-    }
-  })
-}
-
 /** 技能库里匹配「该技能的描述」落点（**只匹配既有招式，不新建**） */export function matchSkillDescTargets(skills = [], { agentId, skillName } = {}) {
   const want = normalizeSkillName(skillName)
   if (!want) return []
@@ -957,11 +873,12 @@ export function applyAnchorPlanToRows({ rows = [], creations = [] } = {}) {
  * @param {Array} [params.skills] `listSkills()`（招式文本要写「描述」时用）
  * @returns {{ groups:Array, skills:Array, updated:number, skipped:number, failed:number, invalid:Array }}
  */
-export function planBuffApply({ kind, local, rows = [], skills = [], subcategories = [] } = {}) {
+export function planBuffApply({ kind, local, rows = [], skills = [] } = {}) {
   const list = Array.isArray(rows) ? rows : []
   const groups = new Map()
   const invalid = []
   const validRows = []
+  const skillIds = new Set(skills.map((skill) => String(skill.id)))
   let failed = 0
 
   const slotKeyOf = (row) => {
@@ -978,6 +895,8 @@ export function planBuffApply({ kind, local, rows = [], skills = [], subcategori
   for (const [index, row] of list.entries()) {
     let effect = null
     try {
+      const reason = validateBuffSkillTargets(row, skillIds)
+      if (reason) throw new Error(reason)
       effect = sanitizeEffect(row?.effect, index)
     } catch (err) {
       failed += 1
@@ -1157,8 +1076,6 @@ export function planBuffApply({ kind, local, rows = [], skills = [], subcategori
   return {
     groups: outGroups,
     skills: [...skillPlan.values()],
-    anchors: planAnchorCreations({ rows: list, subcategories }).creations,
-    unresolvedAnchors: planAnchorCreations({ rows: list, subcategories }).unresolved,
     updated,
     skipped,
     failed,
@@ -1269,6 +1186,7 @@ export async function simplifyBuffTexts({ kind, nanokaId, items = [], corePassiv
         selfNames: Array.isArray(item?.selfNames) ? item.selfNames : agent?.name ? [agent.name] : [],
         anchors,
         agentId: String(item?.agentId ?? agentId ?? ''),
+        skills,
         emberMarkContext,
       })
       const byId = new Map(simplified.effects.map((effect) => [effect.id, effect]))
@@ -1320,49 +1238,11 @@ export async function applyBuffItems({ kind, id, rows = [], dryRun = false } = {
     throw new Error(`本地${KIND_LABELS[normalizedKind]}表里没有 id=${localId} 的记录`)
   }
 
-  const skills = normalizedKind === 'agent' ? await listSkills() : []
-  const subcategories = Array.isArray(buffs.skillSubcategories) ? buffs.skillSubcategories : []
-
-  // —— 招式锚点：匹配不上就按技能名建小类，再关联（建不出 → 这条不录）
-  const anchorPlan = planAnchorCreations({ rows, subcategories })
-  const createdAnchors = []
-  let effectiveRows = rows
-  if (normalizedKind === 'agent') {
-    for (const item of anchorPlan.creations) {
-      if (item.exists) {
-        createdAnchors.push({ ...item, action: 'exists' })
-        continue
-      }
-      if (dryRun) {
-        createdAnchors.push({ ...item, action: 'create-pending' })
-        continue
-      }
-      try {
-        const created = await upsertSkillSubcategory({
-          agentId: item.agentId,
-          categoryId: item.categoryId,
-          name: item.name,
-        })
-        createdAnchors.push({ ...item, id: String(created.id), action: 'create' })
-        item.id = String(created.id)
-      } catch (err) {
-        createdAnchors.push({
-          ...item,
-          action: 'create-failed',
-          reason: err instanceof Error ? err.message : String(err),
-        })
-      }
-    }
-    effectiveRows = applyAnchorPlanToRows({ rows, creations: anchorPlan.creations })
-  }
-
-  const plan = planBuffApply({
-    kind: normalizedKind,
-    local,
-    rows: effectiveRows,
-    skills,
-    subcategories,
-  })
+  const needsSkills = normalizedKind === 'agent' || (Array.isArray(rows) && rows.some((row) =>
+    Array.isArray(row?.effect?.skillTargets) &&
+    row.effect.skillTargets.some((target) => target?.kind === 'skill')))
+  const skills = needsSkills ? await listSkills() : []
+  const plan = planBuffApply({ kind: normalizedKind, local, rows, skills })
 
   const result = {
     kind: normalizedKind,
@@ -1387,14 +1267,12 @@ export async function applyBuffItems({ kind, id, rows = [], dryRun = false } = {
       reason: group.reason ?? '',
     })),
     skillDescs: plan.skills,
-    anchors: createdAnchors,
-    unresolvedAnchors: plan.unresolvedAnchors,
     invalid: plan.invalid,
     wouldWrite: !dryRun,
     writeError: '',
   }
 
-  if (dryRun) return result
+  if (dryRun || (!plan.groups.some((group) => group.ok) && !plan.skills.some((skill) => skill.appended))) return result
 
   try {
     if (normalizedKind === 'agent') {

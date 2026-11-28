@@ -3,8 +3,11 @@
  * 运行：npx vite-node scripts/test-mult-factor-zone.mjs
  */
 import { computeDamageResult } from '../src/utils/damageCalc.ts'
-import { normalizeSkillSubcategoryMultFields, resolveSkillMults } from '../src/utils/skillSubcategoryMult.ts'
+import { mergeIntrinsicMultipliersOverrides, normalizeSkillSubcategoryMultFields, resolveSkillMults } from '../src/utils/skillSubcategoryMult.ts'
 import { makePanel } from './_effectPipelineHarness.mjs'
+import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
+import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
+import { buildEventValueTips } from '../src/utils/eventDamageSourceTips.ts'
 
 let passed = 0
 let failed = 0
@@ -191,6 +194,84 @@ section('6. 乱流招式手填最终倍率区：修正同样乘在倍率区上')
   check('乱流修正 = 招式 1.5 × 面板 1', r.turbulenceMultFactor, 1.5)
   check('乱流倍率区 = 填写值 8 × 1.5', r.turbulenceZone, 8 * 1.5)
   check('乱流基础分量 = 填写值 − 时间 × 补偿', r.turbulenceBaseMultRatio, 8 - 9 * 0.075)
+}
+
+section('7. 固有倍率：默认、回落、事件覆写与极性')
+{
+  const defaultIntrinsic = {
+    directDmgMult: 100,
+    settlementDmgMult: 0,
+    anomalyReleaseMult: 0,
+    disorderMult: 0,
+    directDmgMultFactor: 100,
+    anomalyReleaseMultFactor: 100,
+    disorderMultFactor: 100,
+  }
+  const directPanel = basePanel({
+    directDmgMult: 500,
+    settlementDmgMult: 300,
+    directDmgMultFactor: 100,
+  })
+  const withIntrinsic = (intrinsic, panel = directPanel, extra = {}) =>
+    runAnomalyZone('attributeAnomaly', panel, { intrinsicMultipliers: intrinsic, ...extra })
+
+  const defaults = withIntrinsic(defaultIntrinsic)
+  check('固有默认直伤区 1', defaults.directDmgMultZone, 1)
+  check('固有默认决算区 0', defaults.settlementDmgMultZone, 0)
+
+  const zeroDirect = withIntrinsic({ ...defaultIntrinsic, directDmgMult: 0 })
+  check('固有直伤 0 回落面板 5', zeroDirect.directDmgMultZone, 5)
+  check('固有决算 0 保持 0', zeroDirect.settlementDmgMultZone, 0)
+
+  const eventOverrides = mergeIntrinsicMultipliersOverrides(defaultIntrinsic, {
+    directDmgMult: 250,
+    settlementDmgMult: 40,
+  })
+  const overridden = withIntrinsic(eventOverrides, basePanel({
+    directDmgMult: 250,
+    settlementDmgMult: 40,
+    directDmgMultFactor: 80,
+  }))
+  check('事件 baseMult 覆写固有基础：2', overridden.directDmgMultZone, 2)
+  check('事件 settlementMult + baseMultFactor：0.32', overridden.settlementDmgMultZone, 0.32)
+
+  const intrinsicFactor = withIntrinsic({ ...defaultIntrinsic, directDmgMultFactor: 15 })
+  check('固有直伤修正 15% 只乘一次', intrinsicFactor.directDmgMultZone, 0.15)
+
+  const releasePanel = basePanel({ anomalyReleaseMult: 50, anomalyReleaseMultFactor: 100 })
+  const release = withIntrinsic(defaultIntrinsic, releasePanel)
+  check('固有异放 0 回落面板倍率', release.anomalyReleaseMultZone, 0.5)
+
+  const polar = withIntrinsic({ ...defaultIntrinsic, disorderMultFactor: 3 }, basePanel(base))
+  check('固有紊乱修正 3% 判为极性', polar.hasPolarDisorder, true)
+  check('固有紊乱修正 3% 求值为 ×0.03', polar.disorderMultFactor, 0.03)
+  check('固有紊乱基础 0 回落面板基础', polar.disorderBaseMultRatio, 4.5)
+  const notPolar = withIntrinsic(defaultIntrinsic, basePanel({ ...base, disorderBaseMultFactor: 80 }))
+  check('固有修正 100 且面板 80 不判极性', notPolar.hasPolarDisorder, false)
+}
+
+section('8. 详情使用实际求值的基础与极小修正')
+{
+  const values = { directDmgMult: 250, settlementDmgMult: 40, anomalyReleaseMult: 340, disorderMult: 0,
+    directDmgMultFactor: 0.001, anomalyReleaseMultFactor: 0.001, disorderMultFactor: 100 }
+  for (const [damageType, bases] of [
+    ['direct', [['directDmgMultZone', 250], ['settlementDmgMultZone', 40]]],
+    ['anomalyRelease', [['anomalyReleaseMultZone', 340]]],
+  ]) {
+    const f = eventFixture({ damageType, effects: [] })
+    const hit = { ...f.hits[0], skill: { ...f.hits[0].skill, intrinsicMultipliers: values } }
+    const runtime = createBuffCalculationRuntime(eventRuntimeInput(f, { contextInput: { hits: [hit] } }))
+    const detail = runtime.getHitDetail(hit)
+    const numbers = runtime.getHitNumbers(hit)
+    const tips = buildEventValueTips(detail)
+    check(`${damageType} 流程与详情同一实际伤害`, numbers.perHit, detail.evaluation.perHit)
+    for (const [zone, base] of bases) {
+      const lines = tips[zone].flatMap(group => group.items).join('\n')
+      check(`${zone} 数值显示按原精度舍入`, detail.evaluation.result[zone], 0)
+      check(`${zone} 保留真实基础 ${base}%`, lines.includes(`max(0, ${base}%)`), true)
+      check(`${zone} 使用换算后的修正`, lines.includes('× 招式修正 0.00001'), true)
+    }
+  }
 }
 
 console.log(`\n${failed === 0 ? 'all passed' : `${failed} failed`}：passed=${passed} failed=${failed}`)

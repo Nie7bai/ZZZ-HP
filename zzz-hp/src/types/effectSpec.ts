@@ -6,8 +6,8 @@ import type {
   BuffEffectConvert,
   BuffEffectKind,
   BuffScope,
-  BuffSkillTarget,
   BuffStatKey,
+  StoredBuffSkillTarget,
   CustomBuffStatKey,
 } from '@/types/calculator'
 import type { AffixLibraryEntryTarget } from '@/utils/affixLibrary'
@@ -36,7 +36,10 @@ export interface EffectConditions {
   damageTypes?: BuffDamageType[]
   /** @deprecated 词条库仍用 general/skill；BuffEffect 不再写 scope */
   scope?: BuffScope[]
-  skillTargets?: BuffSkillTarget[]
+  /** 招式条件目标（Spec §2.4）：与 BuffEffect 顶层同形，兼容期可含旧档目标 */
+  skillTargets?: StoredBuffSkillTarget[]
+  /** 招式目标待补（Spec §2.2）：优先于残留目标 */
+  skillTargetsPendingReview?: true
   elementFilter?: 'all' | string[]
   applyProfession?: string | null
   teammateProfessions?: string[]

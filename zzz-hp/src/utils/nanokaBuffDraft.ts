@@ -1,5 +1,5 @@
 import type { NanokaApplyRow, NanokaBuffKind, NanokaKeywordAnchors, NanokaKeywordConvert, NanokaKeywordSlots } from '@/api/nanokaBuffs'
-import type { BuffEffect, BuffEffectBlock, BuffSkillTarget, SkillSubcategory } from '@/types/calculator'
+import type { BuffEffect, BuffEffectBlock, BuffSkillTarget } from '@/types/calculator'
 import { formatSkillTargetBracket, normalizeBuffEffect } from '@/utils/buffEffect'
 
 /** 关键字负责来源与解析，效果草稿沿用正式库的 BuffEffect / BuffEffectBlock。 */
@@ -28,32 +28,18 @@ export type NanokaDraftSlots = Record<string, BuffEffectBlock[]>
 export function replaceNanokaKeywordSkillTargets(
   row: NanokaDraftKeyword,
   targets: BuffSkillTarget[],
-  subcategories: SkillSubcategory[],
-  selectedTarget?: BuffSkillTarget,
+  skillNames: ReadonlyMap<string, string>,
+  confirmPending = false,
 ) {
-  const pendingCreates = (row.anchors.pendingCreates ?? []).filter(({ categoryId }) => {
-    // 原先的空小类可能是自动建锚点的占位，手选整类才明确取消该类别的建锚点计划。
-    if (selectedTarget?.category === categoryId && !selectedTarget.subcategoryId) return false
-    return targets.some((target) => target.category === categoryId && !target.subcategoryId)
-  })
-  const resolved = targets.map((target) => {
-    const pending = !target.subcategoryId && pendingCreates.find((item) => item.categoryId === target.category)
-    return {
-      ...target,
-      subcategoryId: target.subcategoryId ?? null,
-      name: pending ? pending.name : formatSkillTargetBracket(target, subcategories).slice(1, -1),
-      level: target.subcategoryId ? 'subcategory' : 'category',
-    }
-  })
-  const singleTarget = targets.length === 1 ? targets[0] : undefined
+  if (!row.anchors.ok && (!confirmPending || !targets.some((target) => target.kind === 'skill'))) return
+  const nextTargets = targets.map((target) => ({ ...target }))
   row.anchors = {
     ok: true,
-    labels: resolved.map(({ name }) => name),
-    resolved,
-    skillTargets: targets.map((target) => ({ ...target })),
-    skillCategory: singleTarget?.category ?? '',
-    skillSubcategoryId: singleTarget?.subcategoryId ?? null,
-    pendingCreates,
+    labels: nextTargets.map((target) => target.kind === 'skill'
+      ? skillNames.get(target.skillId) ?? target.skillId
+      : formatSkillTargetBracket(target).slice(1, -1)),
+    skillTargets: nextTargets,
+    pendingTargets: [],
     reason: '',
   }
   row.recorded = true
@@ -66,7 +52,7 @@ export function nanokaDraftSlot(kind: NanokaBuffKind, row: Pick<NanokaDraftKeywo
 export function createNanokaBuffDraft(kind: NanokaBuffKind, rows: NanokaDraftKeyword[]): NanokaDraftSlots {
   const slots: NanokaDraftSlots = {}
   for (const row of rows) {
-    if (!row.recorded || row.blocked || !row.included || !row.gain) continue
+    if (!row.recorded || !row.anchors.ok || row.anchors.pendingTargets?.length || row.blocked || !row.included || !row.gain) continue
     const blocks = (slots[nanokaDraftSlot(kind, row)] ??= [])
     const blockId = `nanoka-${row.itemSlot}`
     let block = blocks.find((item) => item.id === blockId)
@@ -138,7 +124,7 @@ export function nanokaDraftApplyRows(kind: NanokaBuffKind, slots: NanokaDraftSlo
   const byKey = new Map(rows.map((row) => [row.key, row]))
   return Object.entries(slots).flatMap(([slot, blocks]) => blocks.flatMap((block) => block.effects.flatMap((effect) => {
     const row = byKey.get(effect.origin ?? '')
-    if (row?.blocked || row && !row.recorded) return []
+    if (row && (row.blocked || !row.recorded || !row.anchors.ok || row.anchors.pendingTargets?.length)) return []
     return [{
       key: effect.id,
       slot: row?.itemSlot ?? `manual-${slot}`,
@@ -150,7 +136,7 @@ export function nanokaDraftApplyRows(kind: NanokaBuffKind, slots: NanokaDraftSlo
       convert: row?.convert ?? null,
       effect: { ...clone(effect), origin: row?.origin ?? '' },
       block: { id: block.id, name: block.name, note: block.note ?? '', enabledDefault: block.enabledDefault !== false },
-      // 只为仍由解析负责的招式条件创建锚点，避免手改目标后被旧计划重新替换。
+      // 权威目标来自最终效果，保留解析信息用于写入前检查。
       anchors: row && !row.dirty.skillTargets ? row.anchors : null,
       skillDesc: row?.skillDesc,
     }]

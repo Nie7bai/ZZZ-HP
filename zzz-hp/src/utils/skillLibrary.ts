@@ -13,6 +13,10 @@ import { DAMAGE_EVENT_KIND_OPTIONS, mapEventKindToCalc } from '@/utils/damageEve
 import { loadCustomModes } from '@/utils/customDamageEventModes'
 import { resolveIsFollowUp } from '@/utils/buffEffect'
 import {
+  intrinsicMultipliersFromNormalizedSkillSubcategory,
+  normalizeIntrinsicMultipliers,
+} from '@/utils/skillSubcategoryMult'
+import {
   skillTypeFromLegacyCategory,
   skillTypeFromLegacyPublicSubcategory,
 } from '@/utils/skillTypes'
@@ -34,6 +38,7 @@ function normalizeSkill(raw: Record<string, unknown>): Skill | null {
   const anchor = raw.buffAnchorId
   const ownerGroupId =
     raw.ownerGroupId == null || raw.ownerGroupId === '' ? null : String(raw.ownerGroupId)
+  const intrinsicMultipliers = normalizeIntrinsicMultipliers(raw.intrinsicMultipliers)
   return {
     id,
     name: String(raw.name ?? '').trim() || '未命名招式',
@@ -43,17 +48,18 @@ function normalizeSkill(raw: Record<string, unknown>): Skill | null {
     skillTypes: isAnomaly ? [] : skillTypes,
     buffAnchorId: anchor == null || anchor === '' ? null : String(anchor),
     baseMult: Number(raw.baseMult) || 0,
-    baseMultFactor: Number.isFinite(Number(raw.baseMultFactor))
+    baseMultFactor: raw.baseMultFactor != null && Number.isFinite(Number(raw.baseMultFactor))
       ? Number(raw.baseMultFactor)
       : undefined,
-    settlementMult: Number.isFinite(Number(raw.settlementMult))
+    settlementMult: raw.settlementMult != null && Number.isFinite(Number(raw.settlementMult))
       ? Number(raw.settlementMult)
       : undefined,
+    ...(intrinsicMultipliers ? { intrinsicMultipliers } : {}),
     multSource: raw.multSource === 'nanoka' ? 'nanoka' : null,
-    damagePercentage: Number.isFinite(Number(raw.damagePercentage))
+    damagePercentage: raw.damagePercentage != null && Number.isFinite(Number(raw.damagePercentage))
       ? Number(raw.damagePercentage)
       : undefined,
-    damagePercentageGrowth: Number.isFinite(Number(raw.damagePercentageGrowth))
+    damagePercentageGrowth: raw.damagePercentageGrowth != null && Number.isFinite(Number(raw.damagePercentageGrowth))
       ? Number(raw.damagePercentageGrowth)
       : undefined,
     radianceTalentKey:
@@ -232,6 +238,31 @@ function dedupeKey(skill: Skill): string {
   ].join('|')
 }
 
+/**
+ * 资料载入期兼容（Spec §1.5、§3.2）：把已知旧小类的倍率归回招式固有倍率。
+ *
+ * 旧小类对象已由 `normalizeSkillSubcategoryMultFields` 归一化为运行时读法
+ * （基础 = 百分点，修正 = 比率）；`intrinsicMultipliersFromNormalizedSkillSubcategory`
+ * 再转成储存态（全部百分点）。招式已有 `intrinsicMultipliers` 时优先保留，不覆盖。
+ * 纯函数：无变化时保留原招式引用。
+ */
+export function applyIntrinsicMultipliersFromLegacySubcategories(
+  skills: readonly Skill[],
+  subcategories: readonly SkillSubcategory[],
+): Skill[] {
+  const subcategoryById = new Map(
+    subcategories.map((subcategory) => [String(subcategory.id), subcategory]),
+  )
+  return skills.map((skill) => {
+    if (skill.intrinsicMultipliers) return skill
+    const anchorId = skill.buffAnchorId?.trim()
+    if (!anchorId) return skill
+    const subcategory = subcategoryById.get(anchorId)
+    if (!subcategory) return skill
+    const intrinsicMultipliers = intrinsicMultipliersFromNormalizedSkillSubcategory(subcategory)
+    return intrinsicMultipliers ? { ...skill, intrinsicMultipliers } : skill
+  })
+}
 export function isLegacyModeMigrationDone(): boolean {
   if (typeof localStorage === 'undefined') return true
   return localStorage.getItem(MODES_MIGRATED_KEY) === '1'

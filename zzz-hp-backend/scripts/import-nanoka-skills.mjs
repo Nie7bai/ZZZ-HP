@@ -35,10 +35,7 @@ import { listSkills, upsertSkill } from '../src/services/skillLibraryService.js'
 import { listSkillSubcategories } from '../src/services/skillSubcategoryService.js'
 import {
   extractDamageSegments as extractDamageSegmentsFromMapper,
-  normalizeSkillName,
-  reserveNanokaSkillId,
-  resolveBuffAnchorId,
-  stableSkillId,
+  planAgentSkillImport,
 } from '../src/services/nanoka/nanokaSkillMapper.js'
 
 dotenv.config()
@@ -140,146 +137,46 @@ function resolveNanokaId(agent, index) {
   return null
 }
 
-function planAgentImport({
-  agentId,
-  agentElement,
-  segments,
-  existingSkills,
-  subcategories,
-}) {
-  const agentSkills = existingSkills.filter((s) => String(s.agentId ?? '') === agentId)
-  const usedIds = new Set(existingSkills.map((skill) => String(skill.id)))
-
-  const report = {
-    create: [],
-    overwrite: [],
-    skipSame: [],
-    existingManual: [],
-    unmatchedLocal: [],
+function buildCliReport(plan) {
+  return {
+    report: {
+      create: plan.create.map((doc) => ({
+        id: doc.id,
+        name: doc.name,
+        damageType: doc.damageType,
+        baseMult: doc.baseMult,
+        skillTypes: doc.skillTypes,
+        buffAnchorId: doc.buffAnchorId,
+        element: doc.element,
+      })),
+      overwrite: plan.overwrite.map((item) => ({
+        id: item.id,
+        name: item.name,
+        from: item.from,
+        to: item.to,
+        skillTypes: item.doc?.skillTypes,
+        element: item.doc?.element,
+        buffAnchorId: item.doc?.buffAnchorId ?? null,
+        changed: item.changed,
+      })),
+      skipSame: plan.skipSame,
+      existingManual: plan.existingManual,
+      unmatchedLocal: plan.unmatchedLocal,
+      pending: plan.pending,
+    },
+    planned: [
+      ...plan.create.map((doc) => ({ action: 'create', doc })),
+      ...plan.overwrite.map((item) => ({ action: 'overwrite', doc: item.doc })),
+    ],
   }
-  const planned = []
-  const matchedIds = new Set()
-
-  const byTypeAndName = new Map()
-  const byTypeAndAnchor = new Map()
-  for (const skill of agentSkills) {
-    const type = String(skill.damageType ?? 'direct')
-    const nameKey = `${type}|${normalizeSkillName(skill.name)}`
-    if (!byTypeAndName.has(nameKey)) byTypeAndName.set(nameKey, skill)
-    const anchor = String(skill.buffAnchorId ?? '')
-    if (anchor) {
-      const anchorKey = `${type}|${anchor}`
-      if (!byTypeAndAnchor.has(anchorKey)) byTypeAndAnchor.set(anchorKey, skill)
-    }
-  }
-
-  for (const seg of segments) {
-    const type = seg.damageType ?? 'direct'
-    const norm = normalizeSkillName(seg.displayName)
-    const resolvedAnchor = resolveBuffAnchorId(subcategories, agentId, seg)
-    let existing = byTypeAndName.get(`${type}|${norm}`)
-    if (!existing && type !== 'direct' && resolvedAnchor) {
-      existing = byTypeAndAnchor.get(`${type}|${resolvedAnchor}`)
-    }
-    const buffAnchorId = resolvedAnchor ?? existing?.buffAnchorId ?? null
-    const id = existing?.id ?? reserveNanokaSkillId(stableSkillId(agentId, seg.nanokaSkillId, seg.paramName), usedIds)
-    if (existing) matchedIds.add(existing.id)
-    const skillTypes = seg.skillTypes
-    const element = agentElement
-    const multFields = {
-      multSource: 'nanoka',
-      damagePercentage: seg.damagePercentage,
-      damagePercentageGrowth: seg.damagePercentageGrowth,
-      baseMult: seg.baseMult,
-    }
-
-    if (existing) {
-      // 人工建/手工调过的异常类招式不覆盖（固定值 + 等级转模那类手工建模）
-      if (type !== 'direct' && String(existing.multSource ?? '') !== 'nanoka') {
-        report.existingManual.push({
-          id,
-          name: existing.name,
-          damageType: type,
-          localBaseMult: existing.baseMult,
-          importedBaseMult: seg.baseMult,
-        })
-        continue
-      }
-      const sameMult = sameOptionalNumber(existing.baseMult, seg.baseMult)
-      const samePercentage = sameOptionalNumber(existing.damagePercentage, seg.damagePercentage)
-      const sameGrowth = sameOptionalNumber(
-        existing.damagePercentageGrowth,
-        seg.damagePercentageGrowth,
-      )
-      const sameSource = String(existing.multSource ?? '') === 'nanoka'
-      if (sameMult && samePercentage && sameGrowth && sameSource) {
-        report.skipSame.push({ id, name: existing.name, baseMult: existing.baseMult })
-      } else {
-        report.overwrite.push({
-          id,
-          name: existing.name,
-          from: existing.baseMult,
-          to: seg.baseMult,
-          skillTypes: existing.skillTypes,
-          element: existing.element,
-          buffAnchorId: existing.buffAnchorId,
-          changed: {
-            baseMult: !sameMult,
-            damagePercentage: !samePercentage,
-            damagePercentageGrowth: !sameGrowth,
-            multSource: !sameSource,
-          },
-        })
-        // 重导入只更新倍率相关，保留 types/element/anchor/note/settlement 等
-        planned.push({
-          action: 'overwrite',
-          doc: {
-            ...existing,
-            ...multFields,
-          },
-        })
-      }
-    } else {
-      const doc = {
-        id,
-        agentId,
-        name: seg.displayName,
-        damageType: type,
-        skillTypes,
-        buffAnchorId,
-        ...multFields,
-        baseMultFactor: 100,
-        settlementMult: 0,
-        element,
-      }
-      if (seg.talentKey) doc.radianceTalentKey = seg.talentKey
-      report.create.push({
-        id,
-        name: seg.displayName,
-        damageType: type,
-        baseMult: seg.baseMult,
-        skillTypes,
-        buffAnchorId,
-        element,
-      })
-      planned.push({ action: 'create', doc })
-    }
-  }
-
-  for (const skill of agentSkills) {
-    if (!matchedIds.has(skill.id)) {
-      report.unmatchedLocal.push({
-        id: skill.id,
-        name: skill.name,
-        baseMult: skill.baseMult,
-      })
-    }
-  }
-
-  return { report, planned }
 }
 
-export { planAgentImport, sameSkillTypes, sameOptionalNumber }
+/** 与服务端共用的纯计划；CLI 不提供人工确认，pending 只留在预检结果里，绝不写入。 */
+export function planAgentImport({ agent, detail, existingSkills, subcategories, level }) {
+  return buildCliReport(planAgentSkillImport({ agent, detail, existingSkills, subcategories, level }))
+}
+
+export { planAgentSkillImport, sameSkillTypes, sameOptionalNumber }
 
 function printDetailReport(report, { verbose }) {
   const printRows = (title, rows, fmt) => {
@@ -310,6 +207,12 @@ function printDetailReport(report, { verbose }) {
     report.existingManual,
     (r) =>
       `  = ${r.name}  damageType=${r.damageType}  本库=${r.localBaseMult}  nanoka=${r.importedBaseMult}  id=${r.id}`,
+  )
+  printRows(
+    '待人工确认(未写入)',
+    report.pending,
+    (r) =>
+      `  ? ${r.name}  damageType=${r.damageType}  reason=${r.reason}  candidates=${(r.candidates || []).map((c) => c.id).join(',') || '-'}  id=${r.id}`,
   )
   printRows(
     '本库未匹配残留(不删)',
@@ -374,6 +277,7 @@ async function main() {
     overwrite: 0,
     skipSame: 0,
     unmatchedLocal: 0,
+    pending: 0,
     segments: 0,
     written: 0,
   }
@@ -390,13 +294,7 @@ async function main() {
     const detail = await fetchCharacterDetail(buildTag, resolved.nanokaId, 'zh')
     const segments = extractDamageSegments(detail, { level })
     const agentElement = String(agent.element ?? '').trim()
-    const { report, planned } = planAgentImport({
-      agentId: agent.id,
-      agentElement,
-      segments,
-      existingSkills,
-      subcategories,
-    })
+    const { report, planned } = planAgentImport({ agent, detail, existingSkills, subcategories, level })
 
     totals.agents += 1
     totals.segments += segments.length
@@ -404,16 +302,17 @@ async function main() {
     totals.overwrite += report.overwrite.length
     totals.skipSame += report.skipSame.length
     totals.unmatchedLocal += report.unmatchedLocal.length
+    totals.pending += report.pending.length
     allPlanned.push(...planned)
 
-    const line = `## ${agent.name} (${agent.id})  nanoka=${resolved.nanokaId}/${detail?.code_name || '?'}  segs=${segments.length}  +${report.create.length} ~${report.overwrite.length} =${report.skipSame.length} !${report.unmatchedLocal.length}  el=${agentElement || '-'}`
+    const line = `## ${agent.name} (${agent.id})  nanoka=${resolved.nanokaId}/${detail?.code_name || '?'}  segs=${segments.length}  +${report.create.length} ~${report.overwrite.length} =${report.skipSame.length} !${report.unmatchedLocal.length} ?${report.pending.length}  el=${agentElement || '-'}`
     console.log(`\n${line}`)
     if (verbose) printDetailReport(report, { verbose: true })
   }
 
   console.log('\n========== 汇总 ==========')
   console.log(
-    `角色 ${totals.agents}/${agents.length} · 段 ${totals.segments} · 新建 ${totals.create} · 覆盖 ${totals.overwrite} · 跳过 ${totals.skipSame} · 残留 ${totals.unmatchedLocal}`,
+    `角色 ${totals.agents}/${agents.length} · 段 ${totals.segments} · 新建 ${totals.create} · 覆盖 ${totals.overwrite} · 跳过 ${totals.skipSame} · 残留 ${totals.unmatchedLocal} · 待确认 ${totals.pending}`,
   )
   if (totals.unresolved.length) {
     console.log('未匹配 nanoka：')

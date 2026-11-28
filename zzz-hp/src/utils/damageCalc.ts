@@ -4,6 +4,7 @@ import type {
   CharacterAttrKey,
   DamageEventCritMode,
   SkillDamageType,
+  SkillIntrinsicMultipliers,
   SkillSubcategory,
 } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
@@ -20,7 +21,7 @@ import {
   computeRemielSelfRadianceStandardLevelZone,
   type RemielSelfRadianceCalcInput,
 } from '@/utils/remielUtils'
-import { resolveSkillMults } from '@/utils/skillSubcategoryMult'
+import { resolveSkillMults, type SkillMultiplierSources } from '@/utils/skillSubcategoryMult'
 import {
   composeDefensePanel,
   pickResPenPanel,
@@ -178,8 +179,13 @@ export interface DamageCalcInput {
    * 仅历史调用兼容；异常基础不再因此改用贯穿力或把防御区固定为 1。
    */
   triggerIsMb?: boolean
-  /** 当前招式小类（有则优先采用小类倍率） */
-  skillSubcategory?: SkillSubcategory | null
+  /** 当前招式小类（旧输入兼容路径；存在固有倍率时不再采用） */
+  readonly skillSubcategory?: SkillSubcategory | null
+  /**
+   * 招式固有倍率（储存百分点）。存在时优先于旧小类；
+   * 百分数 → 比率只在 resolveSkillMults 内换算一次。
+   */
+  intrinsicMultipliers?: SkillIntrinsicMultipliers | null
   /** @deprecated 直伤等级区请传 ownerAgentLevel */
   mainAgentLevel?: number
   /** 招式持有者等级（直伤等级区） */
@@ -296,6 +302,7 @@ export interface DamageCalcResult {
    */
   generalMultiplier: number
   directDmgMultZone: number
+  skillMultiplierSources?: SkillMultiplierSources
   /** 决算倍率区（直伤大类下的独立伤害分量） */
   settlementDmgMultZone: number
   /** 直伤倍率分量期望伤害 */
@@ -712,11 +719,12 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
    */
   const bonusPanel = pickZonePanel(zonePanels, 'anomalyTypeBonus', routingKind)
 
-  const skillMults = input.skillSubcategory
-    ? resolveSkillMults(
-        usesProducerMultPanel ? triggerPanel : bonusPanel,
-        input.skillSubcategory,
-      )
+  const skillMultPanel = usesProducerMultPanel ? triggerPanel : bonusPanel
+  const skillMults = input.intrinsicMultipliers || input.skillSubcategory
+    ? resolveSkillMults(skillMultPanel, input.skillSubcategory, {
+        intrinsicMultipliers: input.intrinsicMultipliers,
+        includeSources: Boolean(reportUse),
+      })
     : null
   const hasPolarDisorder = skillMults?.hasPolarDisorder ?? false
 
@@ -1089,8 +1097,8 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
       }
       markCombat('combatImbueDmgBonus', 'imbueDmgBonus', 'imbueDmgMultiplier')
       markCombat('combatFinalDmgBonus', 'finalDmgBonus', 'finalDmgMultiplier')
-      if (!input.skillSubcategory?.directDmgMult) markUse(panel, 'directDmgMult', 'directDmgMultZone', ['anomalyTypeBonus'])
-      if (!input.skillSubcategory && !useSharpenFormula) markUse(panel, 'settlementDmgMult', 'settlementDmgMultZone', ['anomalyTypeBonus'])
+      if ((!skillMults || skillMults.sources?.direct.usesPanelBase)) markUse(panel, 'directDmgMult', 'directDmgMultZone', ['anomalyTypeBonus'])
+      if (!skillMults && !useSharpenFormula) markUse(panel, 'settlementDmgMult', 'settlementDmgMultZone', ['anomalyTypeBonus'])
       markUse(panel, 'directDmgMultFactor', 'directDmgMultZone', ['anomalyTypeBonus'])
     } else {
       // 五个子类各报自己的增伤字段：属性异常只报 attributeAnomalyDmgBonus，
@@ -1105,12 +1113,12 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
         markUse(bonusPanel, 'attributeAnomalyMult', 'attributeAnomalyMultZone', ['anomalyTypeBonus'])
         markUse(bonusPanel, 'attributeAnomalyMultFactor', 'attributeAnomalyMultZone', ['anomalyTypeBonus'])
       } else if (eventKind === 'anomalyRelease') {
-        if (!input.skillSubcategory?.anomalyReleaseMult) markUse(bonusPanel, 'anomalyReleaseMult', 'anomalyReleaseMultZone', ['anomalyTypeBonus'])
+        if ((!skillMults || skillMults.sources?.anomalyRelease.usesPanelBase)) markUse(bonusPanel, 'anomalyReleaseMult', 'anomalyReleaseMultZone', ['anomalyTypeBonus'])
         markUse(bonusPanel, 'anomalyReleaseMultFactor', 'anomalyReleaseMultZone', ['anomalyTypeBonus'])
       } else if (eventKind === 'disorder' || eventKind === 'turbulence') {
         const overridden = eventKind === 'disorder' ? input.disorderZoneMultOverride != null : input.turbulenceZoneMultOverride != null
         if (!overridden) {
-          if (eventKind !== 'disorder' || !input.skillSubcategory?.disorderMult) {
+          if (eventKind !== 'disorder' || !skillMults || skillMults.sources?.disorderFromPanel) {
             markUse(multPanel, `${prefix}BaseMult` as keyof PanelStats, `${prefix}BaseMultRatio` as keyof DamageCalcResult, ['anomalyTypeBonus'])
           }
           markUse(multPanel, `${prefix}CompMult` as keyof PanelStats, `${prefix}CompMultRatio` as keyof DamageCalcResult, ['anomalyTypeBonus'])
@@ -1199,6 +1207,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
       2,
     ),
     directDmgMultZone: round(directDmgMultZone, 4),
+    ...(skillMults?.sources ? { skillMultiplierSources: skillMults.sources } : {}),
     settlementDmgMultZone: round(useSharpenFormula ? 0 : settlementDmgMultZone, 4),
     masteryZone: round(triggerParts.masteryZone, 4),
     levelZone: round(triggerParts.levelZone, 4),

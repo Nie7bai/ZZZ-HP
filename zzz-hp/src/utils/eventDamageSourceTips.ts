@@ -10,7 +10,7 @@ import { buildAtkPanelProcessItems, buildDefPanelProcessItems, buildEnemyCombatP
 import { buildDefenseZoneFormulaItems, buildDefenseZoneSourceGroups, buildMutationZoneTipGroups, buildPierceDmgZoneProcessItems, buildRemielSelfAtkTipGroups, buildRemielSelfMasteryTipGroups, buildRemielSpecialLevelZoneGroups, buildRemielStandardLevelZoneGroups, buildResistanceZoneProcessItems, buildSharpenDmgZoneProcessItems } from '@/utils/zoneSourceTips'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import { resolveAnomalyBaseWithMutation } from '@/utils/anomalyFormulaDisplay'
-import { buildDirectDamageExpectedProcessItems, buildSharpenCritZoneLines, formatDirectDmgMultZoneFormula, formatSettlementDmgMultZoneFormula } from '@/utils/directDamageDisplay'
+import { buildDirectDamageExpectedProcessItems, buildSharpenCritZoneLines, formatEvaluatedSkillMultiplier, formatDirectDmgMultZoneFormula, formatSettlementDmgMultZoneFormula } from '@/utils/directDamageDisplay'
 import { normalizeDamageEnemyInput, resolveEnemyResistanceForElement } from '@/utils/enemyResistance'
 import { buffStatLabelOf } from '@/utils/buffStatZones'
 
@@ -169,6 +169,7 @@ export function buildEventValueTips(calculation: SkillFlowCalculationDetail): Re
     remielIsMb: d.remielIsMb, skillMultLevelNote: buildSkillBaseMultNote(d.hit.skill,d.hit.skillTalentLevel),
   }
   const p = d.result
+  const skillMultipliers = p.skillMultiplierSources
   const staggerZoneName = zoneLabel(p, 'staggerMultiplier')
   const customZones = customZoneResults(p)
   const customZoneItems = customZones.map((zone) => zone.label + ' ' + formatFormulaNumber(zone.value))
@@ -794,7 +795,7 @@ const disorderFormulaParts = (() => {
     ),
     directDmgMultZone: withTotal(
       buildStatSourceGroups({
-        keys: ['directDmgMult', 'directDmgMultFactor'],
+        keys: skillMultipliers?.direct.usesPanelBase === false ? ['directDmgMultFactor'] : ['directDmgMult', 'directDmgMultFactor'],
         externalPanel: external,
         sources,
         finalValues: {
@@ -802,11 +803,11 @@ const disorderFormulaParts = (() => {
           directDmgMultFactor: panel.directDmgMultFactor,
         },
       }),
-      formatDirectDmgMultZoneFormula(panel, p.directDmgMultZone),
+      formatDirectDmgMultZoneFormula(panel, p.directDmgMultZone, skillMultipliers?.direct),
     ),
     settlementDmgMultZone: withTotal(
       buildStatSourceGroups({
-        keys: ['settlementDmgMult', 'directDmgMultFactor'],
+        keys: skillMultipliers ? ['directDmgMultFactor'] : ['settlementDmgMult', 'directDmgMultFactor'],
         externalPanel: external,
         sources,
         finalValues: {
@@ -814,7 +815,7 @@ const disorderFormulaParts = (() => {
           directDmgMultFactor: panel.directDmgMultFactor,
         },
       }),
-      formatSettlementDmgMultZoneFormula(panel, p.settlementDmgMultZone),
+      formatSettlementDmgMultZoneFormula(panel, p.settlementDmgMultZone, skillMultipliers?.settlement),
     ),
     penRateRatio: withTotal(
       buildStatSourceGroups({
@@ -977,18 +978,23 @@ const disorderFormulaParts = (() => {
       buildStatSourceGroups({
         keys: ['anomalyReleaseMult', 'anomalyReleaseMultFactor'],
         externalPanel: bonusExternal,
+        externalKeyMap: skillMultipliers?.anomalyRelease.usesPanelBase === false ? { anomalyReleaseMult: null } : undefined,
         sources: bonusSources,
         finalValues: {
           anomalyReleaseMult: bonusPanel.anomalyReleaseMult,
           anomalyReleaseMultFactor: bonusPanel.anomalyReleaseMultFactor,
         },
       }),
-      `异放倍率区 max(0, ${formatFormulaNumber(bonusPanel.anomalyReleaseMult, 2)}%) × 修正 ${formatFormulaNumber(bonusPanel.anomalyReleaseMultFactor ?? 100, 2)}% = ${formatFormulaNumber(p.anomalyReleaseMultZone)}`,
-      [
-        `加算 ${formatFormulaNumber(bonusPanel.anomalyReleaseMult, 2)}% → ${formatFormulaNumber(Math.max(0, bonusPanel.anomalyReleaseMult / 100))}`,
-        `倍率修正 ${formatFormulaNumber(bonusPanel.anomalyReleaseMultFactor ?? 100, 2)}% → ×${formatFormulaNumber((bonusPanel.anomalyReleaseMultFactor ?? 100) / 100)}`,
-        `= ${formatFormulaNumber(p.anomalyReleaseMultZone)}`,
-      ],
+      skillMultipliers
+        ? formatEvaluatedSkillMultiplier('异放倍率区', skillMultipliers.anomalyRelease, p.anomalyReleaseMultZone)
+        : `异放倍率区 max(0, ${formatFormulaNumber(bonusPanel.anomalyReleaseMult, 2)}%) × 修正 ${formatFormulaNumber(bonusPanel.anomalyReleaseMultFactor ?? 100, 2)}% = ${formatFormulaNumber(p.anomalyReleaseMultZone)}`,
+      skillMultipliers
+        ? undefined
+        : [
+            `加算 ${formatFormulaNumber(bonusPanel.anomalyReleaseMult, 2)}% → ${formatFormulaNumber(Math.max(0, bonusPanel.anomalyReleaseMult / 100))}`,
+            `倍率修正 ${formatFormulaNumber(bonusPanel.anomalyReleaseMultFactor ?? 100, 2)}% → ×${formatFormulaNumber((bonusPanel.anomalyReleaseMultFactor ?? 100) / 100)}`,
+            `= ${formatFormulaNumber(p.anomalyReleaseMultZone)}`,
+          ],
     ),
     // 「异常综合暴击区」已删除（用户 2026-10-16：暴击按子类拆开，异放只吃自己的暴击字段）
     anomalyReleaseCritZone: withTotal(
@@ -1112,11 +1118,14 @@ const disorderFormulaParts = (() => {
         ...buildStatSourceGroups({
           keys: ['disorderBaseMult'],
           externalPanel: multExternal,
+          externalKeyMap: skillMultipliers?.disorderFromPanel === false ? { disorderBaseMult: null } : undefined,
           sources: multSources,
           finalValues: { disorderBaseMult: multPanel.disorderBaseMult },
         }),
       ],
-      `紊乱基础倍率 ${formatFormulaNumber(multPanel.disorderBaseMult, 2)}% = ${formatFormulaNumber(p.disorderBaseMultRatio)}`,
+      skillMultipliers
+        ? `紊乱基础倍率 ${formatFormulaNumber(p.disorderBaseMultRatio * 100, 2)}% = ${formatFormulaNumber(p.disorderBaseMultRatio)}`
+        : `紊乱基础倍率 ${formatFormulaNumber(multPanel.disorderBaseMult, 2)}% = ${formatFormulaNumber(p.disorderBaseMultRatio)}`,
     ),
     anomalyDuration: withTotal(
       [

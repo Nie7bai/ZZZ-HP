@@ -586,6 +586,8 @@ export function buildSkillContextFromHit(
     subcategoryId: categoryCoord?.subcategoryId ?? null,
     coords: hit.coords,
     element,
+    skillId: hit.skill.id,
+    skillTypes: hit.skill.skillTypes,
     staggerPhase: hit.staggerPhase,
     isFollowUp: hit.isFollowUp,
     anomalySubKind: hit.anomalySubKind,

@@ -1,13 +1,10 @@
-import type { DamageEventCritMode, SkillSubcategory } from '@/types/calculator'
+import type { DamageEventCritMode } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { multFactorPercentToRatio } from '@/utils/multFactorPercent'
 import { pickEventCritMultiplier, pickEventDamage } from '@/utils/damageEvent'
 import { customZoneResults, zoneLabel } from '@/zones/display'
-import {
-  readRuntimeSkillSubcategoryMults,
-  unsetSkillMult,
-} from '@/utils/skillSubcategoryMult'
+import type { SkillMultiplierSource } from '@/utils/skillSubcategoryMult'
 
 export interface DirectFormulaTerm {
   label: string
@@ -189,35 +186,32 @@ function readPanelFactor(value: number | undefined | null): number {
   return multFactorPercentToRatio(value) || 1
 }
 
+/** 展示正式求值采用的基础和修正，保留小倍率的舍入边界。 */
+export function formatEvaluatedSkillMultiplier(
+  label: string,
+  source: SkillMultiplierSource,
+  zone: number,
+): string {
+  const relation = source.zone === zone ? '=' : '≈'
+  return `${label} max(0, ${source.basePercent}%) × 招式修正 ${source.skillFactor} × 面板修正 ${source.panelFactor} ${relation} ${zone}`
+}
+
 export function formatDirectDmgMultZoneFormula(
   panel: PanelStats,
   zone: number,
-  skillSubcategory?: SkillSubcategory | null,
+  source?: SkillMultiplierSource,
 ): string {
-  const panelFactor = readPanelFactor(panel.directDmgMultFactor)
-  if (skillSubcategory) {
-    const sub = readRuntimeSkillSubcategoryMults(skillSubcategory)
-    const subFactor = readPanelFactor(sub.directDmgMultFactor)
-    const directMult = unsetSkillMult(sub.directDmgMult)
-      ? panel.directDmgMult
-      : sub.directDmgMult
-    return `直伤倍率区 max(0, ${directMult}%) × 小类修正 ${subFactor} × 直伤倍率修正 ${panelFactor} = ${zone}`
-  }
-  return `直伤倍率区 max(0, ${panel.directDmgMult}%) × 直伤倍率修正 ${panelFactor} = ${zone}`
+  if (source) return formatEvaluatedSkillMultiplier('直伤倍率区', source, zone)
+  return `直伤倍率区 max(0, ${panel.directDmgMult}%) × 直伤倍率修正 ${readPanelFactor(panel.directDmgMultFactor)} = ${zone}`
 }
 
 export function formatSettlementDmgMultZoneFormula(
   panel: PanelStats,
   zone: number,
-  skillSubcategory?: SkillSubcategory | null,
+  source?: SkillMultiplierSource,
 ): string {
-  const panelFactor = readPanelFactor(panel.directDmgMultFactor)
-  if (skillSubcategory) {
-    const sub = readRuntimeSkillSubcategoryMults(skillSubcategory)
-    const subFactor = readPanelFactor(sub.directDmgMultFactor)
-    return `决算倍率区 max(0, ${sub.settlementDmgMult}%) × 小类修正 ${subFactor} × 直伤倍率修正 ${panelFactor} = ${zone}`
-  }
-  return `决算倍率区 max(0, ${panel.settlementDmgMult}%) × 直伤倍率修正 ${panelFactor} = ${zone}`
+  if (source) return formatEvaluatedSkillMultiplier('决算倍率区', source, zone)
+  return `决算倍率区 max(0, ${panel.settlementDmgMult}%) × 直伤倍率修正 ${readPanelFactor(panel.directDmgMultFactor)} = ${zone}`
 }
 
 export function buildDirectDamageExpectedProcessItems(

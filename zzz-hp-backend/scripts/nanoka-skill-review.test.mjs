@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { selectReviewedNanokaSkills } from '../src/utils/nanokaSkillReview.js'
+import pool from '../src/config/db.js'
+import { applyNanokaSkills, collectNanokaSkills } from '../src/services/nanokaBasicsService.js'
+import { stableSkillId } from '../src/services/nanoka/nanokaSkillMapper.js'
 
 function fixture() {
   return {
@@ -63,4 +66,79 @@ test('拒绝重复、未知、无旧值和格式错误的勾选项', () => {
     [{ id: 'new-1', action: 'create' }, { id: 'new-1', action: 'create' }],
     [{ id: 'unknown', action: 'create' }], [{ id: 'old-1', action: 'overwrite' }],
   ]) assert.throws(() => selectReviewedNanokaSkills(fixture(), selection))
+})
+
+test('采集待确认段按预览候选和旧值写入，选中的采集段不会被同 ID 的自动匹配替换', async () => {
+  const agent = { id: 'r7-agent', name: '采集夹具', element: '电' }
+  const payload = {
+    nanokaId: 'r7',
+    meta: { zh: agent.name },
+    detail: { skill: { basic: { description: [
+      { name: '普通攻击：专项', param: [
+        { name: '伤害倍率', param: { 'r7-pending': { main: 31000 } } },
+      ] },
+      { name: '普通攻击：已改名', param: [
+        { name: '伤害倍率', param: { 'r7-auto': { main: 99000 } } },
+      ] },
+    ] } } },
+  }
+  const selectedId = stableSkillId(agent.id, 'r7-auto', '伤害倍率')
+  const row = {
+    agent_id: agent.id, name: '普通攻击：专项', damage_type: 'direct', skill_types: '["basic"]',
+    base_mult: 100, base_mult_factor: 100, mult_source: 'nanoka',
+    damage_percentage: 10000, damage_percentage_growth: 0,
+    intrinsic_multipliers: '{"directDmgMultFactor":70}',
+  }
+  const catalog = new Map([
+    [selectedId, { ...row, id: selectedId }],
+    ['other-candidate', { ...row, id: 'other-candidate' }],
+    ['unrelated', { ...row, id: 'unrelated', name: '普通攻击：无关招式' }],
+  ])
+  const writes = []
+  const query = pool.query
+  pool.query = async (sql, args = []) => {
+    const statement = String(sql).trim()
+    if (statement.startsWith('SELECT')) {
+      if (statement.includes('FROM `character`')) return [[agent]]
+      if (statement.includes('calculator_skills')) {
+        const rows = statement.includes('WHERE id = ?') ? [catalog.get(args[0])].filter(Boolean) : [...catalog.values()]
+        return [rows]
+      }
+    }
+    // ensureSkillLibrarySchema 首次调用会播种公共异常招式；这里只跟踪本测试目录内的写入。
+    if (statement.startsWith('INSERT INTO calculator_skills') && catalog.has(args[0])) {
+      writes.push(args)
+      catalog.get(args[0]).base_mult = args[6]
+    }
+    return [[]]
+  }
+  try {
+    const preview = await collectNanokaSkills(payload)
+    const [pending] = preview.plan.pending
+    assert.deepEqual(new Set(pending.candidates.map(({ id }) => id)), new Set([selectedId, 'other-candidate']))
+    assert.equal(preview.plan.overwrite[0].id, selectedId)
+    assert.equal(preview.plan.overwrite[0].to, 990)
+    const chosen = pending.candidates.find(({ id }) => id === selectedId)
+    const selection = { id: selectedId, action: 'overwrite', segmentKey: pending.key, expect: chosen.expect }
+    await applyNanokaSkills({ ...payload, selection: [] })
+    assert.equal(writes.length, 0)
+    await assert.rejects(applyNanokaSkills({
+      ...payload,
+      selection: [{ ...selection, id: 'unrelated', expect: preview.plan.overwrite[0].expect }],
+    }), /候选|重新预览/)
+    assert.equal(writes.length, 0)
+    assert.deepEqual(chosen.expect, {
+      baseMult: 100, damagePercentage: 10000, damagePercentageGrowth: 0, multSource: 'nanoka',
+    })
+    catalog.get(selectedId).base_mult = 101
+    await assert.rejects(applyNanokaSkills({ ...payload, selection: [selection] }), /库值已变化/)
+    assert.equal(writes.length, 0)
+    catalog.get(selectedId).base_mult = 100
+    const applied = await applyNanokaSkills({ ...payload, selection: [selection] })
+    assert.deepEqual(applied.details.map(({ id, to, ok }) => [id, to, ok]), [[selectedId, 310, true]])
+    assert.deepEqual(writes.map((args) => [args[0], args[6]]), [[selectedId, 310]])
+    assert.equal(JSON.parse(writes[0][16]).directDmgMultFactor, 70)
+  } finally {
+    pool.query = query
+  }
 })

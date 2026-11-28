@@ -1,10 +1,13 @@
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import type { AffixCounts, PanelStats } from '@/types/calculatorPanel'
 import type {
   BuffApplySituation,
   BuffScope,
   BuffSkillTargetId,
+  BuffSkillTarget,
   BuffStatKey,
+  LegacyBuffSkillTarget,
+  StoredBuffSkillTarget,
 } from '@/types/calculator'
 import {
   BUFF_SKILL_TARGET_OPTIONS,
@@ -13,7 +16,11 @@ import { AFFIX_VALUE_PER_COUNT } from '@/utils/affixPanelCalc'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
 import type { ExtraBuffGain } from '@/types/extraBuff'
-import { createEmptyBuffEffect } from '@/utils/buffEffect'
+import { createEmptyBuffEffect, normalizeLegacyBuffSkillTarget, normalizeNewBuffSkillTarget } from '@/utils/buffEffect'
+import {
+  migrateLegacySkillTargets,
+  type SkillTargetMigrationIndex,
+} from '@/utils/skillTargetMigration'
 import type { AffixEffectTemplate } from '@/utils/affixEffectTemplate'
 import { buffScopeLabel, normalizeBuffScopes } from '@/utils/buffScope'
 
@@ -331,6 +338,178 @@ const AFFIX_BUFF_SCOPES: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * 词条招式目标的共用读入口（Spec §2.4）。
+ *
+ * 目录（招式库 + 旧小类）就绪前只保留旧限制，不把「暂时查不到」写成永久待补；
+ * 目录就绪后由 P2 的 `migrateLegacySkillTargets` 给出完整新目标数组与待补标记。
+ */
+const affixSkillTargetMigrationIndex = shallowRef<SkillTargetMigrationIndex | null>(null)
+
+/** 目录状态入口：招式与旧小类资料齐备后写入索引；传 null 表示资料仍缺。 */
+export function setAffixSkillTargetMigrationIndex(
+  index: SkillTargetMigrationIndex | null,
+): void {
+  affixSkillTargetMigrationIndex.value = index
+}
+
+/** 目录是否已就绪（P7 判断「暂缺」与「确认缺失」时复用）。 */
+export function hasAffixSkillTargetMigrationIndex(): boolean {
+  return affixSkillTargetMigrationIndex.value != null
+}
+
+export interface AffixSkillTargetResolution {
+  /** 完整目标数组；目录暂缺时可以是旧形状，供后续再次转换。 */
+  skillTargets: StoredBuffSkillTarget[]
+  skillTargetsPendingReview: boolean
+  /** 是否已经过 §3.1 转换（false = 目录暂缺，旧限制原样保留）。 */
+  catalogAvailable: boolean
+  /** 条目或模板里是否显式写过任何招式目标来源（含空数组）。 */
+  hasStoredTargetState: boolean
+}
+
+type AffixSkillConditionFields = Pick<
+  AffixLibraryEntry,
+  'skillTargets' | 'skillTargetsPendingReview' | 'skillCategory' | 'skillSubcategoryId'
+>
+
+function affixNewSkillTargets(raw: unknown): BuffSkillTarget[] {
+  return Array.isArray(raw)
+    ? raw.map(normalizeNewBuffSkillTarget).filter((target) => target !== null)
+    : []
+}
+
+function affixLegacySkillTargets(raw: unknown): LegacyBuffSkillTarget[] {
+  return Array.isArray(raw)
+    ? raw.map(normalizeLegacyBuffSkillTarget).filter((target) => target !== null)
+    : []
+}
+
+function affixTemplateConditions(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const spec = (raw as { spec?: unknown }).spec
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return {}
+  const conditions = (spec as { conditions?: unknown }).conditions
+  return conditions && typeof conditions === 'object' && !Array.isArray(conditions)
+    ? (conditions as Record<string, unknown>)
+    : {}
+}
+
+function resolveAffixSkillTargetSources(input: {
+  topTargets?: unknown
+  topPending?: unknown
+  template?: unknown
+  legacyCategory?: unknown
+  legacySubcategoryId?: unknown
+}): AffixSkillTargetResolution {
+  const topIsArray = Array.isArray(input.topTargets)
+  const templateConditions = affixTemplateConditions(input.template)
+  const templateIsArray = Array.isArray(templateConditions.skillTargets)
+  const topNewTargets = affixNewSkillTargets(input.topTargets)
+  const templateNewTargets = affixNewSkillTargets(templateConditions.skillTargets)
+  const topPending = input.topPending === true
+  const templatePending = templateConditions.skillTargetsPendingReview === true
+  const hasStoredTargetState =
+    topIsArray ||
+    topPending ||
+    templateIsArray ||
+    templatePending ||
+    (typeof input.legacyCategory === 'string' && input.legacyCategory.trim() !== '')
+
+  if (topPending || (!topNewTargets.length && templatePending)) {
+    const residual = topPending ? input.topTargets : templateConditions.skillTargets
+    return {
+      skillTargets: [...affixNewSkillTargets(residual), ...affixLegacySkillTargets(residual)],
+      skillTargetsPendingReview: true,
+      catalogAvailable: affixSkillTargetMigrationIndex.value != null,
+      hasStoredTargetState,
+    }
+  }
+  if (topNewTargets.length) {
+    return {
+      skillTargets: topNewTargets,
+      skillTargetsPendingReview: false,
+      catalogAvailable: affixSkillTargetMigrationIndex.value != null,
+      hasStoredTargetState,
+    }
+  }
+  if (templateNewTargets.length) {
+    return {
+      skillTargets: templateNewTargets,
+      skillTargetsPendingReview: false,
+      catalogAvailable: affixSkillTargetMigrationIndex.value != null,
+      hasStoredTargetState,
+    }
+  }
+
+  const topLegacy = affixLegacySkillTargets(input.topTargets)
+  const templateLegacy = affixLegacySkillTargets(templateConditions.skillTargets)
+  const aliasLegacy = affixLegacySkillTargets([
+    {
+      category: input.legacyCategory,
+      subcategoryId: input.legacySubcategoryId,
+    },
+  ])
+  const legacyTargets = topLegacy.length
+    ? topLegacy
+    : templateLegacy.length
+      ? templateLegacy
+      : aliasLegacy
+  if (!legacyTargets.length) {
+    return {
+      skillTargets: [],
+      skillTargetsPendingReview: false,
+      catalogAvailable: affixSkillTargetMigrationIndex.value != null,
+      hasStoredTargetState,
+    }
+  }
+  const index = affixSkillTargetMigrationIndex.value
+  if (!index) {
+    return {
+      skillTargets: legacyTargets,
+      skillTargetsPendingReview: false,
+      catalogAvailable: false,
+      hasStoredTargetState,
+    }
+  }
+  const migration = migrateLegacySkillTargets(index, legacyTargets)
+  return {
+    skillTargets: migration.skillTargets,
+    skillTargetsPendingReview: migration.skillTargetsPendingReview,
+    catalogAvailable: true,
+    hasStoredTargetState,
+  }
+}
+
+/**
+ * 统一读取词条条件：顶层新目标/待补优先，其次模板同类字段；
+ * 都没有时才转旧顶层数组、模板旧数组和旧单项别名。
+ */
+export function resolveAffixEntrySkillTargets(
+  entry: AffixSkillConditionFields & { effectTemplate?: unknown },
+  templateRaw: unknown = entry.effectTemplate,
+): AffixSkillTargetResolution {
+  return resolveAffixSkillTargetSources({
+    topTargets: entry.skillTargets,
+    topPending: entry.skillTargetsPendingReview,
+    template: templateRaw,
+    legacyCategory: entry.skillCategory,
+    legacySubcategoryId: entry.skillSubcategoryId,
+  })
+}
+
+/** 显式不限招式时清掉旧表单标记，保留其他作用域；空值归为 general。 */
+export function normalizeAffixScopeForSkillTargets(
+  scope: unknown,
+  skillTargets: readonly StoredBuffSkillTarget[],
+  pendingReview: boolean,
+): BuffScope[] {
+  const normalized = normalizeBuffScopes(scope)
+  if (pendingReview || skillTargets.length > 0) return normalized
+  const withoutSkillMarker = normalized.filter((item) => item !== 'skill')
+  return normalizeBuffScopes(withoutSkillMarker.length ? withoutSkillMarker : ['general'])
+}
+
+/**
  * 把一条 `gain:` 条目折成给主 C 的额外 Buff 卡片（Spec §5.3 第 1 项）。
  *
  * 一条条目 → 一张卡片 + 一条固定值效果；`applySlot` 在评估入口按 `mainSlotIndex` 覆盖，这里只填默认 0。
@@ -343,11 +522,12 @@ export function extraGainFromLibraryEntry(
   if (!isGainTarget(entry.target) || rolls <= 0) return null
   const field = gainFieldOfTarget(entry.target)
   if (!field) return null
-  const scopeList = normalizeBuffScopes(entry.scope)
-  const scoped = Boolean(entry.skillCategory) || scopeList.includes('skill')
-  const skillTargets = entry.skillCategory
-    ? [{ category: entry.skillCategory, subcategoryId: entry.skillSubcategoryId ?? null }]
-    : undefined
+  const targets = resolveAffixEntrySkillTargets(entry)
+  const scopeList = normalizeAffixScopeForSkillTargets(
+    entry.scope,
+    targets.skillTargets,
+    targets.skillTargetsPendingReview,
+  )
   return {
     id: `affix-gain:${entry.id}`,
     name: entry.label,
@@ -362,10 +542,9 @@ export function extraGainFromLibraryEntry(
         value: rolls * entry.perRoll,
         applySituation: entry.applySituation ?? 'global',
         applyTarget: 'self',
-        scope: scoped && scopeList.length === 1 && scopeList[0] === 'general'
-          ? normalizeBuffScopes('skill')
-          : scopeList,
-        skillTargets,
+        scope: scopeList,
+        skillTargets: targets.hasStoredTargetState ? targets.skillTargets : undefined,
+        skillTargetsPendingReview: targets.skillTargetsPendingReview ? true : undefined,
         enabledDefault: true,
       }),
     ],
@@ -457,7 +636,13 @@ export interface AffixLibraryEntry {
    * **显式改动** → 写成该单元素数组。避免"单选表单静默压扁多值"导致的数据丢失。
    */
   scopeTouched?: boolean
+  /** 招式条件目标（Spec §2.4，完整数组）；`[]` 表示显式不限招式。 */
+  skillTargets?: StoredBuffSkillTarget[]
+  /** 招式目标待补（Spec §2.2）；优先于同条目的残留目标。 */
+  skillTargetsPendingReview?: true
+  /** @deprecated 旧单项别名；新写入只用 `skillTargets`，仅兼容读取。 */
   skillCategory?: BuffSkillTargetId
+  /** @deprecated 旧单项别名；见 `skillCategory`。 */
   skillSubcategoryId?: string | null
   /**
    * 版本化效果模板（官方预设 `effect_json`）。缺省时由 `target` + 条件字段现编。
@@ -768,16 +953,19 @@ function readPresetConditionScopes(...values: unknown[]): BuffScope[] | undefine
  */
 function hoistPresetConditionFields(item: Record<string, unknown>): Partial<AffixLibraryEntry> {
   const templateRaw = item.effectTemplate ?? item.effectJson
-  const spec =
-    templateRaw && typeof templateRaw === 'object' && !Array.isArray(templateRaw)
-      ? (templateRaw as { spec?: { conditions?: Record<string, unknown> } }).spec
-      : undefined
-  const specCond = spec?.conditions && typeof spec.conditions === 'object' ? spec.conditions : {}
+  const specCond = affixTemplateConditions(templateRaw)
   const skillFromSpec = Array.isArray(specCond.skillTargets) ? specCond.skillTargets[0] : undefined
   const applySituation =
     readPresetConditionString(item.applySituation, AFFIX_APPLY_SITUATIONS) ??
     readPresetConditionString(specCond.applySituation, AFFIX_APPLY_SITUATIONS)
   const scope = readPresetConditionScopes(item.scope, specCond.scope)
+  const skillTargets = resolveAffixSkillTargetSources({
+    topTargets: item.skillTargets,
+    topPending: item.skillTargetsPendingReview,
+    template: templateRaw,
+    legacyCategory: item.skillCategory,
+    legacySubcategoryId: item.skillSubcategoryId,
+  })
   const skillCategory =
     (typeof item.skillCategory === 'string' && item.skillCategory
       ? (item.skillCategory as BuffSkillTargetId)
@@ -800,6 +988,8 @@ function hoistPresetConditionFields(item: Record<string, unknown>): Partial<Affi
   return {
     ...(applySituation ? { applySituation: applySituation as BuffApplySituation } : {}),
     ...(scope ? { scope } : {}),
+    ...(skillTargets.hasStoredTargetState ? { skillTargets: skillTargets.skillTargets } : {}),
+    ...(skillTargets.skillTargetsPendingReview ? { skillTargetsPendingReview: true as const } : {}),
     ...(skillCategory ? { skillCategory } : {}),
     ...(skillSubcategoryId !== undefined ? { skillSubcategoryId } : {}),
     ...(effectTemplate ? { effectTemplate } : {}),
@@ -1006,6 +1196,9 @@ export interface AffixLibraryState {
         | 'target'
         | 'applySituation'
         | 'scope'
+        | 'skillTargets'
+        | 'skillTargetsPendingReview'
+        | 'effectTemplate'
         | 'skillCategory'
         | 'skillSubcategoryId'
       >
@@ -1151,11 +1344,26 @@ function migrateCustomEntry(raw: unknown): AffixLibraryEntry | null {
   const perRoll = Number(item.perRoll)
   if (!label.trim() || !Number.isFinite(perRoll)) return null
 
-  const applySituation =
-    typeof item.applySituation === 'string' && AFFIX_APPLY_SITUATIONS.has(item.applySituation)
-      ? (item.applySituation as BuffApplySituation)
+  const templateRaw =
+    item.effectTemplate && typeof item.effectTemplate === 'object' && !Array.isArray(item.effectTemplate)
+      ? item.effectTemplate
       : undefined
-  const scope = readPresetConditionScopes(item.scope)
+  const specCond = affixTemplateConditions(templateRaw)
+  const applySituation =
+    (typeof item.applySituation === 'string' && AFFIX_APPLY_SITUATIONS.has(item.applySituation)
+      ? (item.applySituation as BuffApplySituation)
+      : undefined) ??
+    (typeof specCond.applySituation === 'string' && AFFIX_APPLY_SITUATIONS.has(specCond.applySituation)
+      ? (specCond.applySituation as BuffApplySituation)
+      : undefined)
+  const scope = readPresetConditionScopes(item.scope, specCond.scope)
+  const targets = resolveAffixSkillTargetSources({
+    topTargets: item.skillTargets,
+    topPending: item.skillTargetsPendingReview,
+    template: templateRaw,
+    legacyCategory: item.skillCategory,
+    legacySubcategoryId: item.skillSubcategoryId,
+  })
   const skillCategory =
     typeof item.skillCategory === 'string' && item.skillCategory
       ? (item.skillCategory as BuffSkillTargetId)
@@ -1178,6 +1386,9 @@ function migrateCustomEntry(raw: unknown): AffixLibraryEntry | null {
     enabledByDefault: item.enabledByDefault !== false,
     ...(applySituation ? { applySituation } : {}),
     ...(scope ? { scope } : {}),
+    ...(targets.hasStoredTargetState ? { skillTargets: targets.skillTargets } : {}),
+    ...(targets.skillTargetsPendingReview ? { skillTargetsPendingReview: true as const } : {}),
+    ...(templateRaw ? { effectTemplate: templateRaw as AffixEffectTemplate } : {}),
     ...(skillCategory ? { skillCategory } : {}),
     ...(skillSubcategoryId !== undefined ? { skillSubcategoryId } : {}),
   }
@@ -1714,6 +1925,9 @@ export function updateAffixLibraryEntry(
       | 'target'
       | 'applySituation'
       | 'scope'
+      | 'skillTargets'
+      | 'skillTargetsPendingReview'
+      | 'effectTemplate'
       | 'skillCategory'
       | 'skillSubcategoryId'
     >

@@ -453,7 +453,7 @@ function assertSkillDetail({ detail, nanokaId }) {
  * 算某个角色的招式录入计划（**不联网、不写库**）。
  * `detail` 是浏览器抓来的 `zh/character/<nanokaId>.json` 原文，`meta` 是 character.json 索引项。
  */
-export async function collectNanokaSkills({ nanokaId, meta, detail, level = 12 } = {}) {
+export async function collectNanokaSkills({ nanokaId, meta, detail, level = 12, resolutions = {} } = {}) {
   assertSkillDetail({ detail, nanokaId })
   const [buffs, skills] = await Promise.all([listCalculatorBuffs(), listSkills()])
   const agent = resolveLocalAgentForNanoka({ agents: buffs.agents, meta, detail })
@@ -470,8 +470,25 @@ export async function collectNanokaSkills({ nanokaId, meta, detail, level = 12 }
     existingSkills: skills,
     subcategories: buffs.skillSubcategories ?? [],
     level,
+    resolutions,
   })
   return { agentId: String(agent.id), agentName: String(agent.name ?? ''), nanokaId: nanokaId == null ? null : String(nanokaId), supportsSelection: true, plan }
+}
+
+/** 待确认段的人工选择：selection 里的 `segmentKey` 回传为计划 `resolutions`。 */
+function collectPendingResolutions(selection) {
+  if (!Array.isArray(selection)) return {}
+  const resolutions = Object.create(null)
+  for (const item of selection) {
+    if (item?.segmentKey == null) continue
+    const key = String(item.segmentKey)
+    const targetId = String(item.id ?? '').trim()
+    if (!key || !targetId || item.action !== 'overwrite' || Object.hasOwn(resolutions, key)) {
+      throw new Error('待确认的招式勾选项无效或重复，请重新预览')
+    }
+    resolutions[key] = targetId
+  }
+  return resolutions
 }
 
 /**
@@ -485,7 +502,13 @@ export async function collectNanokaSkills({ nanokaId, meta, detail, level = 12 }
  * `dryRun: true` 时只返回计划，不写库。
  */
 export async function applyNanokaSkills({ nanokaId, meta, detail, level = 12, dryRun = false, selection } = {}) {
-  const collected = await collectNanokaSkills({ nanokaId, meta, detail, level })
+  const collected = await collectNanokaSkills({
+    nanokaId,
+    meta,
+    detail,
+    level,
+    resolutions: collectPendingResolutions(selection),
+  })
   const { agentId, agentName } = collected
   const plan = selectReviewedNanokaSkills(collected.plan, selection)
   const details = []

@@ -75,7 +75,7 @@ import {
   REMIEL_SELF_RADIANCE_VIEW_POLICY,
   resolvePanelViewPolicyForRadiance,
 } from '@/utils/panelViewPolicy'
-import { mergeSkillSubcategoryMultOverrides } from '@/utils/skillSubcategoryMult'
+import { mergeIntrinsicMultipliersOverrides, mergeSkillSubcategoryMultOverrides, normalizeIntrinsicMultipliers } from '@/utils/skillSubcategoryMult'
 import { isEffectEnabled, resolveAdditionalDamageRatio } from '@/utils/buffEffect'
 import { damageTypesOf } from '@/utils/buffDamageTypes'
 import {
@@ -1626,6 +1626,11 @@ export function evaluateOptimalEventDetail(
   // 倍率修正只写面板，避免与 resolveSkillMults 双重相乘
   let effectiveSub =
     sub && panelOverrides ? mergeSkillSubcategoryMultOverrides(sub, panelOverrides) : sub
+  // 固有倍率（储存百分点）优先于旧小类；事件基础覆写只并入基础分量。
+  const intrinsic = normalizeIntrinsicMultipliers(hit.skill.intrinsicMultipliers)
+  let effectiveIntrinsic = intrinsic
+    ? mergeIntrinsicMultipliersOverrides(intrinsic, panelOverrides)
+    : null
 
   const luminousMods = resolveLuminousTeamModifiersForOptimal(
     ctx,
@@ -1734,7 +1739,13 @@ export function evaluateOptimalEventDetail(
       const rowConvertMult = needReleaseMult
         ? 0
         : (releaseEvaluation.convertMods.anomalyReleaseMult ?? 0)
-      if (rowConvertMult && effectiveSub) {
+      if (rowConvertMult && effectiveIntrinsic) {
+        effectiveIntrinsic = {
+          ...effectiveIntrinsic,
+          anomalyReleaseMult: effectiveIntrinsic.anomalyReleaseMult + rowConvertMult,
+        }
+        releaseView?.usage({ inputKey: 'anomalyTriggerPanel', field: 'anomalyReleaseMult', resultKey: 'anomalyReleaseMultZone', usedZones: ['anomalyTypeBonus'] })
+      } else if (rowConvertMult && effectiveSub) {
         effectiveSub = {
           ...effectiveSub,
           anomalyReleaseMult: effectiveSub.anomalyReleaseMult + rowConvertMult,
@@ -1897,7 +1908,8 @@ export function evaluateOptimalEventDetail(
     triggerPiercePower: evtTriggerPierce,
     triggerBaseDamageSource: evtTriggerBaseDamageSource,
     triggerIsMb: evtTriggerIsMb,
-    skillSubcategory: effectiveSub,
+    skillSubcategory: effectiveIntrinsic ? null : effectiveSub,
+    intrinsicMultipliers: effectiveIntrinsic,
     mainAgentLevel: resolveProducerAgentLevel(ctx, ownerAgentId),
     ownerAgentLevel: resolveProducerAgentLevel(ctx, ownerAgentId),
     triggerAgentLevel: evtPowerAgentId

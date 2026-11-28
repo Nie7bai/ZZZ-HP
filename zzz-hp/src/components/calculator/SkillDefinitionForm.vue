@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed } from 'vue'
+import SkillIntrinsicMultipliersFields from '@/components/calculator/SkillIntrinsicMultipliersFields.vue'
 import type {
   AgentBuffDoc,
   SkillDamageType,
-  SkillSubcategory,
+  SkillIntrinsicMultipliers,
   SkillTypeId,
 } from '@/types/calculator'
 import { DAMAGE_EVENT_KIND_OPTIONS } from '@/utils/damageEvent'
@@ -19,7 +20,7 @@ const draft = defineModel<{
   name: string
   damageType: SkillDamageType
   skillTypes: SkillTypeId[]
-  buffAnchorId: string
+  intrinsicMultipliers?: SkillIntrinsicMultipliers
   baseMult: number
   settlementMult: number
   note: string
@@ -30,8 +31,6 @@ const props = withDefaults(
     readonly?: boolean
     /** 定义只读时仍可改备注（本机覆盖管理端） */
     noteEditable?: boolean
-    anchors: SkillSubcategory[]
-    /** 用于读取「限定该锚点」的角色 Buff 固有倍率（如蕾米埃尔耀变） */
     agent?: AgentBuffDoc | null
     /**
      * 已结算的最终倍率区展示（如异放倍率区 0.7120）。
@@ -49,93 +48,20 @@ const props = withDefaults(
 
 const noteFieldReadonly = computed(() => Boolean(props.readonly) && !props.noteEditable)
 
-watch(
-  () => draft.value.damageType,
-  (type) => {
-    if (props.readonly || !skillNeedsDualAgents(type)) return
-    // 异常类仍不设招式类型；增益锚点可保留
-    draft.value.skillTypes = []
-  },
-)
-
 const damageTypeLabel = computed(
   () =>
     DAMAGE_EVENT_KIND_OPTIONS.find((item) => item.id === draft.value.damageType)?.label ??
     draft.value.damageType,
 )
 
-const selectedAnchor = computed(() => {
-  const id = draft.value.buffAnchorId?.trim()
-  if (!id) return null
-  return props.anchors.find((item) => item.id === id) ?? null
-})
-
-const anchorLabel = computed(() => selectedAnchor.value?.name ?? '无')
-
-function resolveAnchorBaseMult(): number | null {
-  // 紊乱/乱流：不预填基础倍率，有结算时用最终倍率区展示在「倍率%」
-  if (draft.value.damageType === 'disorder' || draft.value.damageType === 'turbulence') {
-    return null
-  }
-  return resolveInherentSkillMultPercent({
-    damageType: draft.value.damageType,
-    buffAnchorId: draft.value.buffAnchorId,
-    subcategory: selectedAnchor.value,
-    agent: props.agent,
-    element: props.agent?.element,
-  })
-}
-
-function resolveAnchorSettlement(): number | null {
-  if (draft.value.damageType !== 'direct' || !selectedAnchor.value) return null
-  const value = Number(selectedAnchor.value.settlementDmgMult)
-  return unsetSkillMult(value) ? null : value
-}
-
-/** 选锚点 / 改伤害类型时写入字段；数据就绪时仅在基础倍率为空时回填固有值 */
-function applyAnchorMults(force: boolean) {
-  if (props.readonly) return
-  const mult = resolveAnchorBaseMult()
-  if (mult != null && (force || unsetSkillMult(draft.value.baseMult))) {
-    draft.value.baseMult = mult
-  } else if (force && mult == null) {
-    // 新类型无固有（如异放）时清掉旧类型残留，避免异常↔紊乱↔异放串值
-    draft.value.baseMult = 0
-  }
-  const settlement = resolveAnchorSettlement()
-  if (settlement != null && (force || unsetSkillMult(draft.value.settlementMult))) {
-    draft.value.settlementMult = settlement
-  } else if (force && settlement == null) {
-    draft.value.settlementMult = 0
-  }
-}
-
-/** 用户改伤害类型：先写入新类型，再按新类型重填固有倍率 */
 function onDamageTypeUserChange(event: Event) {
   if (props.readonly) return
   const next = (event.target as HTMLSelectElement).value as SkillDamageType
   draft.value.damageType = next
   if (skillNeedsDualAgents(next)) draft.value.skillTypes = []
-  applyAnchorMults(true)
+  draft.value.baseMult = 0
+  draft.value.settlementMult = 0
 }
-
-/** 用户改锚点：按当前伤害类型重填固有倍率 */
-function onAnchorUserChange() {
-  applyAnchorMults(true)
-}
-
-watch(
-  () =>
-    [
-      draft.value.buffAnchorId,
-      draft.value.damageType,
-      selectedAnchor.value?.id ?? '',
-      props.agent?.id ?? '',
-      props.agent?.element ?? '',
-    ] as const,
-  () => applyAnchorMults(false),
-  { immediate: true },
-)
 
 const baseMultPlaceholder = computed(() => {
   if (props.resolvedMultDisplay) return props.resolvedMultDisplay
@@ -145,25 +71,8 @@ const baseMultPlaceholder = computed(() => {
   return '可不填'
 })
 
-/**
- * 基础倍率由结算/公式决定的类型（紊乱/乱流=最终倍率区；耀变=随技能等级公式）：
- * 优先显示已结算的有效倍率，而不是招式定义里的固定 baseMult。
- */
-function isSettledMultType(type: string): boolean {
-  return type === 'disorder' || type === 'turbulence' || type === 'radiance'
-}
-
-/** 未填时输入框留空，不默认显 0；有结算最终倍率时优先显示（紊乱/乱流/耀变不挡在已填基础倍率前） */
 const baseMultInput = computed({
-  get: () => {
-    const type = draft.value.damageType
-    if (isSettledMultType(type) && props.resolvedMultDisplay) {
-      return props.resolvedMultDisplay
-    }
-    if (!unsetSkillMult(draft.value.baseMult)) return draft.value.baseMult
-    if (props.resolvedMultDisplay) return props.resolvedMultDisplay
-    return ''
-  },
+  get: () => unsetSkillMult(draft.value.baseMult) ? '' : draft.value.baseMult,
   set: (value: string | number) => {
     if (value === '' || value == null) {
       draft.value.baseMult = 0
@@ -186,40 +95,23 @@ const settlementMultInput = computed({
   },
 })
 
-/** 只读：紊乱/乱流/耀变优先最终倍率区 → 填写值 → 固有 → 等待提示 */
 const readonlyBaseMultDisplay = computed(() => {
-  const type = draft.value.damageType
-  if (isSettledMultType(type) && props.resolvedMultDisplay) {
-    return props.resolvedMultDisplay
-  }
-  const filled = Number(draft.value.baseMult)
-  if (!unsetSkillMult(filled)) return String(filled)
-  if (props.resolvedMultDisplay) return props.resolvedMultDisplay
-  const fromAnchor = resolveAnchorBaseMult()
-  if (fromAnchor != null) return String(fromAnchor)
-  if (skillMultNeedsAnomalyPowerProvider(type)) {
-    return '等待选择异常强度提供者'
-  }
-  // 紊乱/乱流未结算时回落属性默认基础倍率，仅作占位
-  if (type === 'disorder' || type === 'turbulence') {
-    const inherent = resolveInherentSkillMultPercent({
-      damageType: type,
-      buffAnchorId: draft.value.buffAnchorId,
-      subcategory: selectedAnchor.value,
-      agent: props.agent,
-      element: props.agent?.element,
-    })
-    if (inherent != null) return String(inherent)
-  }
-  return ''
+  if (props.resolvedMultDisplay != null) return props.resolvedMultDisplay
+  const { damageType, intrinsicMultipliers, baseMult } = draft.value
+  if (!unsetSkillMult(baseMult)) return String(baseMult)
+  const intrinsicBase = damageType === 'direct' ? intrinsicMultipliers?.directDmgMult
+    : damageType === 'anomalyRelease' ? intrinsicMultipliers?.anomalyReleaseMult
+    : damageType === 'disorder' ? intrinsicMultipliers?.disorderMult : undefined
+  if (!unsetSkillMult(intrinsicBase)) return String(intrinsicBase)
+  if (skillMultNeedsAnomalyPowerProvider(damageType)) return '等待选择异常强度提供者'
+  const fallback = resolveInherentSkillMultPercent({ damageType, agent: props.agent })
+  return fallback == null ? '' : String(fallback)
 })
 
 const readonlySettlementDisplay = computed(() => {
-  const filled = Number(draft.value.settlementMult)
-  if (!unsetSkillMult(filled)) return String(filled)
-  const fromAnchor = resolveAnchorSettlement()
-  if (fromAnchor != null) return String(fromAnchor)
-  return ''
+  const value = draft.value.settlementMult
+  if (!unsetSkillMult(value)) return String(value)
+  return draft.value.intrinsicMultipliers?.settlementDmgMult ?? ''
 })
 
 const multFieldLabel = computed(() => {
@@ -280,19 +172,6 @@ function toggleSkillType(id: SkillTypeId) {
         </button>
       </div>
     </div>
-    <p v-else class="empty-hint">
-      异常类不设招式类型；可选增益锚点以吃「限定某一招」的 Buff。此处的「异常」特指属性异常等伤害事件。
-    </p>
-    <label>
-      <span>增益锚点（仅本角色）</span>
-      <input v-if="readonly" :value="anchorLabel" type="text" readonly tabindex="-1" />
-      <select v-else v-model="draft.buffAnchorId" @change="onAnchorUserChange">
-        <option value="">无</option>
-        <option v-for="item in anchors" :key="item.id" :value="item.id">
-          {{ item.name }}
-        </option>
-      </select>
-    </label>
     <label>
       <span>{{ multFieldLabel }}</span>
       <input
@@ -327,6 +206,7 @@ function toggleSkillType(id: SkillTypeId) {
         placeholder="可不填"
       />
     </label>
+    <SkillIntrinsicMultipliersFields v-model="draft.intrinsicMultipliers" :readonly="readonly" />
     <label>
       <span>备注</span>
       <input

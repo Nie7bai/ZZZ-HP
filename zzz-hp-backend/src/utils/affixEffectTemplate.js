@@ -7,19 +7,37 @@
 
 export const AFFIX_EFFECT_TEMPLATE_VERSION = 1
 
-import { normalizeBuffScopes } from '../services/calculatorBuffService.js'
+import { normalizeBuffScopes, normalizeBuffSkillTargets } from '../services/calculatorBuffService.js'
 
 const PERCENT_OF_BASE_FIELDS = new Set(['anomalyControl', 'energyRegen'])
+
+function normalizeScopeForSkillTargets(scope, targets, pendingReview) {
+  const normalized = normalizeBuffScopes(scope)
+  if (pendingReview || targets.length > 0) return normalized
+  const withoutSkillMarker = normalized.filter((item) => item !== 'skill')
+  return normalizeBuffScopes(withoutSkillMarker.length ? withoutSkillMarker : ['general'])
+}
 
 function conditionsFromEntry(entry) {
   const conditions = {}
   if (entry.applySituation) conditions.applySituation = entry.applySituation
   // 作用域**数组口径**（读时兼容单值字符串；含 general 只留 general）
-  if (entry.scope) conditions.scope = normalizeBuffScopes(entry.scope)
-  if (entry.skillCategory) {
-    conditions.skillTargets = [
-      { category: entry.skillCategory, subcategoryId: entry.skillSubcategoryId ?? null },
-    ]
+  const topTargets = Array.isArray(entry.skillTargets) ? entry.skillTargets : undefined
+  const topPending = entry.skillTargetsPendingReview === true
+  const targets = topPending
+    ? []
+    : normalizeBuffSkillTargets(topTargets) ??
+      normalizeBuffSkillTargets(entry.skillCategory
+        ? [{ category: entry.skillCategory, subcategoryId: entry.skillSubcategoryId }]
+        : [])
+  if (entry.scope !== undefined) {
+    conditions.scope = normalizeScopeForSkillTargets(entry.scope, targets, topPending)
+  }
+  if (topTargets !== undefined || topPending || entry.skillCategory) {
+    conditions.skillTargets = targets
+  }
+  if (topPending) {
+    conditions.skillTargetsPendingReview = true
   }
   return conditions
 }

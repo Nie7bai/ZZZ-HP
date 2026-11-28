@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
+import SkillIntrinsicMultipliersFields from '@/components/calculator/SkillIntrinsicMultipliersFields.vue'
 import SkillDefinitionForm from '@/components/calculator/SkillDefinitionForm.vue'
 import AgentFuzzySelect from '@/components/admin/calculator/AgentFuzzySelect.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
@@ -10,21 +11,21 @@ import type {
   SkillDamageType,
   SkillGroup,
   SkillGroupMember,
+  SkillIntrinsicMultipliers,
   SkillTypeId,
 } from '@/types/calculator'
 import { DAMAGE_EVENT_KIND_OPTIONS } from '@/utils/damageEvent'
 import { PUBLIC_ANOMALY_ELEMENTS } from '@/utils/publicAnomalySkills'
 import { skillNeedsDualAgents } from '@/utils/resolvedHit'
 import {
-  resolveInherentSkillMultPercent,
+  normalizeIntrinsicMultipliers,
   skillMultNeedsAnomalyPowerProvider,
-  unsetSkillMult,
 } from '@/utils/skillSubcategoryMult'
 import { isCustomSkillGroup, sortSkillGroupMembers } from '@/utils/skillGroup'
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 
 const store = useCalculatorBuffStore()
-const { agents, presetSkills, skillSubcategories } = storeToRefs(store)
+const { agents, presetSkills } = storeToRefs(store)
 const presetSkillGroups = computed(() =>
   store.skillGroups.filter((item) => !isCustomSkillGroup(item)),
 )
@@ -44,7 +45,7 @@ const form = ref({
   name: '',
   damageType: 'direct' as SkillDamageType,
   skillTypes: [] as SkillTypeId[],
-  buffAnchorId: '' as string,
+  intrinsicMultipliers: undefined as SkillIntrinsicMultipliers | undefined,
   baseMult: 0,
   baseMultFactor: 100,
   settlementMult: 0,
@@ -72,7 +73,7 @@ const privateSkillDraft = ref({
   name: '',
   damageType: 'direct' as SkillDamageType,
   skillTypes: ['basic'] as SkillTypeId[],
-  buffAnchorId: '',
+  intrinsicMultipliers: undefined as SkillIntrinsicMultipliers | undefined,
   baseMult: 0,
   settlementMult: 0,
   note: '',
@@ -140,23 +141,6 @@ const sortedGroups = computed(() => {
     )
 })
 
-const anchorOptions = computed(() =>
-  skillSubcategories.value.filter(
-    (item) => Boolean(item.agentId) && (!form.value.agentId || item.agentId === form.value.agentId),
-  ),
-)
-
-const selectedAnchor = computed(
-  () =>
-    anchorOptions.value.find((item) => item.id === form.value.buffAnchorId) ??
-    skillSubcategories.value.find((item) => item.id === form.value.buffAnchorId) ??
-    null,
-)
-
-const formAgent = computed(
-  () => agents.value.find((item) => item.id === form.value.agentId) ?? null,
-)
-
 const groupMemberSkillIds = computed(
   () => new Set(groupForm.value.members.map((m) => m.skillId)),
 )
@@ -190,57 +174,13 @@ const memberSkillNote = (skillId: string) => {
   return note
 }
 
-function applyAnchorMults(force: boolean) {
-  const skipPrefill =
-    form.value.damageType === 'disorder' || form.value.damageType === 'turbulence'
-  const mult = skipPrefill
-    ? null
-    : resolveInherentSkillMultPercent({
-        damageType: form.value.damageType,
-        buffAnchorId: form.value.buffAnchorId,
-        subcategory: selectedAnchor.value,
-        agent: formAgent.value,
-        element: form.value.element || formAgent.value?.element,
-      })
-  if (mult != null && (force || unsetSkillMult(form.value.baseMult))) {
-    form.value.baseMult = mult
-  } else if (force && mult == null) {
-    form.value.baseMult = 0
-  }
-  if (form.value.damageType === 'direct' && selectedAnchor.value) {
-    const settlement = Number(selectedAnchor.value.settlementDmgMult)
-    if (!unsetSkillMult(settlement) && (force || unsetSkillMult(form.value.settlementMult))) {
-      form.value.settlementMult = settlement
-    }
-  } else if (force && form.value.damageType !== 'direct') {
-    form.value.settlementMult = 0
-  }
-}
-
 function onDamageTypeUserChange(event: Event) {
   const next = (event.target as HTMLSelectElement).value as SkillDamageType
   form.value.damageType = next
   if (skillNeedsDualAgents(next)) form.value.skillTypes = []
-  applyAnchorMults(true)
+  form.value.baseMult = 0
+  form.value.settlementMult = 0
 }
-
-function onAnchorUserChange() {
-  applyAnchorMults(true)
-}
-
-watch(
-  () =>
-    [
-      form.value.buffAnchorId,
-      form.value.damageType,
-      selectedAnchor.value?.id ?? '',
-      form.value.agentId,
-      form.value.element,
-      formAgent.value?.element ?? '',
-    ] as const,
-  () => applyAnchorMults(false),
-  { immediate: true },
-)
 
 const baseMultPlaceholder = computed(() =>
   skillMultNeedsAnomalyPowerProvider(form.value.damageType)
@@ -264,7 +204,7 @@ function resetForm() {
     name: '',
     damageType: 'direct',
     skillTypes: [],
-    buffAnchorId: '',
+    intrinsicMultipliers: undefined,
     baseMult: 0,
     baseMultFactor: 100,
     settlementMult: 0,
@@ -304,7 +244,7 @@ function selectItem(item: Skill) {
     name: item.name,
     damageType: item.damageType,
     skillTypes: [...item.skillTypes],
-    buffAnchorId: item.buffAnchorId ?? '',
+    intrinsicMultipliers: normalizeIntrinsicMultipliers(item.intrinsicMultipliers),
     baseMult: item.baseMult,
     baseMultFactor: item.baseMultFactor ?? 100,
     settlementMult: item.settlementMult ?? 0,
@@ -392,7 +332,7 @@ async function createPrivateSkillInGroup() {
     name: '',
     damageType: 'direct',
     skillTypes: ['basic'],
-    buffAnchorId: '',
+    intrinsicMultipliers: undefined,
     baseMult: 0,
     settlementMult: 0,
     note: '',
@@ -416,7 +356,7 @@ async function savePrivateSkillInGroup() {
       source: 'preset',
       damageType: privateSkillDraft.value.damageType,
       skillTypes: anomaly ? [] : [...privateSkillDraft.value.skillTypes],
-      buffAnchorId: privateSkillDraft.value.buffAnchorId || null,
+      intrinsicMultipliers: normalizeIntrinsicMultipliers(privateSkillDraft.value.intrinsicMultipliers),
       baseMult: Number(privateSkillDraft.value.baseMult) || 0,
       baseMultFactor: 100,
       settlementMult: Number(privateSkillDraft.value.settlementMult) || 0,
@@ -460,10 +400,6 @@ function memberIsPrivate(skillId: string) {
   return Boolean(skill?.ownerGroupId && skill.ownerGroupId === selectedId.value)
 }
 
-const privateSkillAnchors = computed(() =>
-  skillSubcategories.value.filter((item) => item.agentId === groupForm.value.agentId),
-)
-
 const privateSkillAgent = computed(
   () => agents.value.find((item) => item.id === groupForm.value.agentId) ?? null,
 )
@@ -479,6 +415,8 @@ async function saveItem() {
   saving.value = true
   try {
     const anomaly = skillNeedsDualAgents(form.value.damageType)
+    const original = presetSkills.value.find((item) => item.id === selectedId.value)
+    const intrinsicMultipliers = normalizeIntrinsicMultipliers(form.value.intrinsicMultipliers)
     const saved = await store.upsertPresetSkillDoc({
       id: selectedId.value || '',
       agentId: form.value.agentId,
@@ -486,13 +424,16 @@ async function saveItem() {
       source: 'preset',
       damageType: form.value.damageType,
       skillTypes: anomaly ? [] : [...form.value.skillTypes],
-      buffAnchorId: form.value.buffAnchorId || null,
+      // 未完成兼容读取的旧定义保留旧引用；已转为固有倍率的定义可明确取消。
+      buffAnchorId: intrinsicMultipliers || original?.intrinsicMultipliers ? null : original?.buffAnchorId,
+      intrinsicMultipliers,
       baseMult: Number(form.value.baseMult) || 0,
       baseMultFactor: Number(form.value.baseMultFactor) || 100,
       settlementMult: Number(form.value.settlementMult) || 0,
       element: form.value.element,
       ownerGroupId: form.value.ownerGroupId || null,
       note: form.value.note.trim() || undefined,
+      radianceTalentKey: original?.radianceTalentKey,
       multSource: form.value.multSource === 'nanoka' ? 'nanoka' : null,
       ...(form.value.damagePercentage != null
         ? { damagePercentage: form.value.damagePercentage }
@@ -503,6 +444,7 @@ async function saveItem() {
     })
     selectedId.value = saved.id
     form.value.id = saved.id
+    form.value.intrinsicMultipliers = normalizeIntrinsicMultipliers(saved.intrinsicMultipliers)
     message.value = '已保存招式'
   } catch (err) {
     error.value = err instanceof Error ? err.message : '保存失败'
@@ -751,20 +693,6 @@ defineExpose({
               {{ opt.label }}
             </label>
           </div>
-          <p v-else class="field-hint">异常类不设招式类型；可选增益锚点以命中招式限定 Buff。</p>
-          <label class="field">
-            <span class="field-label">增益锚点（仅本角色）</span>
-            <select
-              v-model="form.buffAnchorId"
-              class="field-input"
-              @change="onAnchorUserChange"
-            >
-              <option value="">无</option>
-              <option v-for="item in anchorOptions" :key="item.id" :value="item.id">
-                {{ item.name }}
-              </option>
-            </select>
-          </label>
           <div class="field-row">
             <label class="field">
               <span class="field-label">倍率%</span>
@@ -796,6 +724,7 @@ defineExpose({
               />
             </label>
           </div>
+          <SkillIntrinsicMultipliersFields v-model="form.intrinsicMultipliers" />
         </section>
 
         <p v-if="message" class="form-ok">{{ message }}</p>
@@ -1050,7 +979,6 @@ defineExpose({
           <SkillDefinitionForm
             v-model="privateSkillDraft"
             appearance="light"
-            :anchors="privateSkillAnchors"
             :agent="privateSkillAgent"
           />
         </div>

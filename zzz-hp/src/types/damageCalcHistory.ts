@@ -373,6 +373,7 @@ export interface DamageCalcHistoryImportResult {
   remappedGroups: number
   missingSkillCount: number
   missingGroupCount: number
+  pendingSkillTargetCount?: number
   mode: SchemePackImportMode
   /** 旧导出包没有自建招式字段，覆盖后流程可能变成「招式已删除」 */
   legacyPack: boolean

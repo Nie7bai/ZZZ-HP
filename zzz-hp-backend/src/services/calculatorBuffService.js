@@ -112,7 +112,8 @@ export function effectsToFlatMods(effects, applyTarget) {
   const result = createEmptyBuffStatModifiers()
   for (const effect of effects || []) {
     if (applyTarget && effect.applyTarget !== applyTarget) continue
-    // 旧口径：只有「通用」效果进扁平增量表。带伤害类型 / 招式条件的不进。
+    // 旧口径：只有「通用」效果进扁平增量表。带伤害类型 / 招式条件 / 待补的不进。
+    if (effect.skillTargetsPendingReview === true) continue
     if (!effectHasGenericConditions(effect)) continue
     let amount = readNumber(effect.value ?? effect.valuePerStack)
     // 自定义乘区键写 `custom[key]`（百分点加总），内置键仍写强类型字段
@@ -232,6 +233,75 @@ function normalizeConvert(value) {
   }
 }
 
+/** 与 `zzz-hp/src/types/calculator.ts` 的 SkillTypeId 同步（Spec §2.1） */
+const BUFF_SKILL_TYPE_IDS = new Set([
+  'basic',
+  'dodge',
+  'dash',
+  'dodgeCounter',
+  'assist',
+  'special',
+  'specialBasic',
+  'specialEnhanced',
+  'chain',
+  'ultimate',
+  'followUp',
+  'destruction',
+])
+
+/** 旧档招式目标大类（与前端 BuffSkillTargetId 同步，仅兼容读取） */
+const BUFF_SKILL_TARGET_CATEGORY_IDS = new Set([
+  'basic',
+  'dodge',
+  'assist',
+  'special',
+  'chain',
+  'ultimate',
+  'other',
+  'follow_up',
+  'destruction',
+])
+
+function isNewBuffSkillTarget(target) {
+  return target?.kind === 'skillType' || target?.kind === 'skill'
+}
+
+/**
+ * 招式条件目标归一化（Spec §2.1）：
+ * - 新格式按 kind 校验：skillType 白名单、skillId 非空（不查库，允许暂缺定义）；
+ * - 新格式存在时忽略残留旧项；否则保留旧档 { category, subcategoryId } 供 P2 转换。
+ */
+export function normalizeBuffSkillTargets(value) {
+  if (!Array.isArray(value)) return undefined
+  if (value.length === 0) return []
+  const newTargets = []
+  const legacyTargets = []
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    if (item.kind === 'skillType') {
+      if (BUFF_SKILL_TYPE_IDS.has(item.skillType)) {
+        newTargets.push({ kind: 'skillType', skillType: item.skillType })
+      }
+      continue
+    }
+    if (item.kind === 'skill') {
+      const skillId = typeof item.skillId === 'string' ? item.skillId.trim() : ''
+      if (skillId) newTargets.push({ kind: 'skill', skillId })
+      continue
+    }
+    if (!BUFF_SKILL_TARGET_CATEGORY_IDS.has(item.category)) continue
+    legacyTargets.push({
+      category: item.category,
+      subcategoryId:
+        item.subcategoryId == null || item.subcategoryId === ''
+          ? null
+          : String(item.subcategoryId),
+    })
+  }
+  const result = newTargets.length ? newTargets : legacyTargets
+  return result.length ? result : undefined
+}
+
 export function normalizeEffectList(rawValue, hasProvider = true) {
   // 旧个人/旧备份效果（属性异常字段旧名、旧子类类型值）在白名单校验前转换（Spec §4.4.3，幂等）。
   const value = Array.isArray(rawValue) ? migrateAttributeAnomalyNamingDeep(rawValue) : rawValue
@@ -278,6 +348,9 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
         item.applyProfession == null || String(item.applyProfession).trim() === ''
           ? null
           : String(item.applyProfession).trim()
+      const skillTargets = normalizeBuffSkillTargets(item.skillTargets)
+      const hasNewSkillTarget = Boolean(skillTargets?.some(isNewBuffSkillTarget))
+      const skillTargetsPendingReview = item.skillTargetsPendingReview === true
 
       // 乘区定义登记的自定义键原样保留；`custom:` 前缀但格式非法 → 整条丢弃（不静默回落 dmgBonus）
       let stat
@@ -300,16 +373,11 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
         teamProfession,
         teamProfessionValues,
         teamProfessionMinCount,
-        skillCategory: item.skillCategory || undefined,
-        skillSubcategoryId: item.skillSubcategoryId ?? null,
-        skillTargets: Array.isArray(item.skillTargets)
-          ? item.skillTargets
-              .filter((t) => t && typeof t === 'object')
-              .map((t) => ({
-                category: t.category || 'basic',
-                subcategoryId: t.subcategoryId ?? null,
-              }))
-          : undefined,
+        skillCategory: hasNewSkillTarget ? undefined : item.skillCategory || undefined,
+        skillSubcategoryId: hasNewSkillTarget ? null : item.skillSubcategoryId ?? null,
+        skillTargets:
+          skillTargets ?? (skillTargetsPendingReview ? [] : undefined),
+        ...(skillTargetsPendingReview ? { skillTargetsPendingReview: true } : {}),
         elementFilter: item.elementFilter ?? 'all',
         kind:
           item.kind === 'stacked' || item.kind === 'convert' || item.kind === 'additionalDamage'
@@ -363,8 +431,9 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
           return []
         }
       }
-      if (!hasProvider || item.skillTargetsOnlyForTeammates !== true || effect.applyTarget !== 'team' ||
-          !(effect.skillTargets?.length || effect.skillCategory)) {
+      // 待补效果不参与「仅对队友」拆分，避免自身副本被清成通用增益（Spec §2.2）。
+      if (!hasProvider || skillTargetsPendingReview || item.skillTargetsOnlyForTeammates !== true ||
+          effect.applyTarget !== 'team' || !(skillTargets?.length || effect.skillCategory)) {
         return [effect]
       }
       return [

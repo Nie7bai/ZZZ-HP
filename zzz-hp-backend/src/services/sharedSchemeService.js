@@ -82,6 +82,16 @@ function collectSchemeRefs(entry) {
       }
     }
   }
+  const extraGains = entry?.panelState?.extraGains
+  for (const gain of Array.isArray(extraGains) ? extraGains : []) {
+    for (const effect of Array.isArray(gain?.effects) ? gain.effects : []) {
+      for (const target of Array.isArray(effect?.skillTargets) ? effect.skillTargets : []) {
+        if (target?.kind !== 'skill') continue
+        const skillId = readString(target.skillId)
+        if (skillId) skillIds.add(skillId)
+      }
+    }
+  }
   return { skillIds, groupIds }
 }
 

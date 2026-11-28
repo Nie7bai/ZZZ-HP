@@ -331,9 +331,17 @@ test('planAgentSkillImport：异常段不覆盖人工行；缺失时按类型新
   })
   assert.equal(withManual.create.length, 0)
   assert.equal(withManual.overwrite.length, 0)
-  assert.equal(withManual.existingManual.length, 1)
-  assert.equal(withManual.existingManual[0].id, 'manual-rel')
-  assert.equal(withManual.existingManual[0].importedBaseMult, 445)
+  assert.equal(withManual.existingManual.length, 0)
+  const pending = withManual.pending[0]
+  assert.equal(pending.reason, 'legacySubcategory')
+  assert.deepEqual(pending.candidates.map(({ id }) => id), [manual.id])
+  const confirmed = planAgentSkillImport({
+    agent: { id: 'pheony', element: '火' }, detail, existingSkills: [manual], subcategories,
+    resolutions: { [pending.key]: manual.id },
+  })
+  assert.equal(confirmed.overwrite.length, 0)
+  assert.equal(confirmed.existingManual[0].id, 'manual-rel')
+  assert.equal(confirmed.existingManual[0].importedBaseMult, 445)
 
   const created = planAgentSkillImport({
     agent: { id: 'pheony', element: '火' },
@@ -346,7 +354,7 @@ test('planAgentSkillImport：异常段不覆盖人工行；缺失时按类型新
   assert.equal(doc.damageType, 'anomalyRelease')
   assert.equal(doc.name, '普通攻击：焚罪')
   assert.equal(doc.baseMult, 445)
-  assert.equal(doc.buffAnchorId, 'sub-basic')
+  assert.equal(doc.buffAnchorId, null)
   assert.equal(doc.radianceTalentKey, 'basic')
 })
 
@@ -569,7 +577,7 @@ test('planAgentSkillImport：倍率与来源都一致 → skipSame；本库残�
   ])
 })
 
-test('planAgentSkillImport：既有小类命中时 create 带 buffAnchorId，但不新建小类', { skip: SKIP }, () => {
+test('planAgentSkillImport：新增招式不再自动挂载已有小类', { skip: SKIP }, () => {
   const detail = readFixture('char', '1641')
   const plan = planAgentSkillImport({
     agent: { id: 'pheony', name: '菲欧妮', element: '火' },
@@ -582,7 +590,7 @@ test('planAgentSkillImport：既有小类命中时 create 带 buffAnchorId，但
   })
   const hit = plan.create.find((doc) => doc.name === '强化特殊技：坠阳')
   assert.ok(hit, '应包含「强化特殊技：坠阳」')
-  assert.equal(hit.buffAnchorId, 'sub-pheony-zhu')
+  assert.equal(hit.buffAnchorId, null)
   // 别的角色的小类不会被借用
   for (const doc of plan.create) {
     if (doc.name === '强化特殊技：眩焰') assert.equal(doc.buffAnchorId, null)
