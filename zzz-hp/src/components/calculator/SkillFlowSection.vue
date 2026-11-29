@@ -296,7 +296,7 @@ const buffOverrideRowLabel = computed(() => {
   if (!entry) return ''
   const member = buffOverrideMember.value
   const name = member
-    ? (buffStore.findSkill(member.skillId)?.name ?? member.skillId)
+    ? (buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId)
     : flowSkillName(entry)
   if (!name) return entry.id
   const count = member
@@ -1350,7 +1350,11 @@ const detailTitle = computed(() => {
   if (detail.value?.kind === 'libraryGroup' || (detail.value?.kind === 'prepared' && detailGroup.value)) {
     return detailGroup.value?.name || '技能组详情'
   }
-  return detailSkill.value?.name || '招式详情'
+  const current = detail.value
+  const skillId = current && 'skillId' in current ? current.skillId : detailPrepared.value?.skillId
+  return detailSkill.value?.name
+    || (skillId && buffStore.findSkillRecord(skillId)?.name)
+    || '招式详情'
 })
 
 const detailCanEditDefinition = computed(
@@ -1382,7 +1386,7 @@ const groupDetailAddCandidates = computed(() => {
   const group = detailGroup.value
   if (!group || !detailGroupEditable.value) return [] as Skill[]
   const element = (currentAgent.value?.element ?? '').trim()
-  let list = buffStore.skills.filter((item) => {
+  let list = buffStore.availableSkills.filter((item) => {
     // 计算页组只引用本角色可见招式；组私有仅本组；新建只进浏览器缓存
     if (item.agentId && item.agentId !== currentAgentId.value) return false
     if (item.ownerGroupId && item.ownerGroupId !== group.id) return false
@@ -1442,7 +1446,7 @@ const detailSkipReason = computed(() => {
   if (current.kind === 'flowMember') {
     // 行级覆盖优先（准备与流程解耦后，警告必须按本行生效值判）
     const skill = detailSkill.value
-    if (!skill) return null
+    if (!skill) return missingCloneSourceMessage(current.skillId)
     return dualAgentHintForAgents(skill, detailAgentPowerId.value, detailAgentTriggerId.value)
   }
   if (current.kind === 'flow') {
@@ -1453,14 +1457,15 @@ const detailSkipReason = computed(() => {
     const prepared = detailPrepared.value
     const skill = detailSkill.value
     const member = detailMemberForAgents.value
-    if (!prepared || !skill || !member) return null
+    if (!skill) return missingCloneSourceMessage(current.skillId)
+    if (!prepared || !member) return null
     const agents = memberAgentsFor(prepared, member)
     return dualAgentHintForAgents(skill, agents?.anomalyPowerAgentId, agents?.triggerAgentId)
   }
   const prepared = detailPrepared.value
   const skill = detailSkill.value
   if (prepared && skill) return dualAgentHint(prepared, skill)
-  return null
+  return missingCloneSourceMessage(prepared?.skillId)
 })
 
 /** 详情当前生效的强度提供者：行级覆盖 > 准备条目（组内成员取成员配置） */
@@ -1974,9 +1979,9 @@ function detailMemberAgents(member: import('@/types/calculator').SkillGroupMembe
 function detailMemberSkipReason(
   member: import('@/types/calculator').SkillGroupMember,
 ): string | null {
-  if (!detailPrepared.value) return null
   const skill = buffStore.findSkill(member.skillId)
-  if (!skill) return null
+  if (!skill) return missingCloneSourceMessage(member.skillId)
+  if (!detailPrepared.value) return null
   const agents = detailMemberAgents(member)
   return dualAgentHintForAgents(skill, agents.anomalyPowerAgentId, agents.triggerAgentId)
 }
@@ -2018,6 +2023,20 @@ function preparedSkill(prepared: PreparedSkill): Skill | null {
   return buffStore.findSkill(skillId)
 }
 
+function missingCloneSourceMessage(skillId: string | null | undefined): string | null {
+  if (!skillId || buffStore.skillRelationState(skillId) !== 'missing') return null
+  return buffStore.findSkillRecord(skillId)?.cloneRelationMode === 'follow'
+    ? '源招式缺失，暂不可用'
+    : null
+}
+
+function groupMissingSourceWarning(group: SkillGroup | null): string | null {
+  const missing = group?.members.find(member => missingCloneSourceMessage(member.skillId) !== null)
+  if (!missing) return null
+  const name = buffStore.findSkillRecord(missing.skillId)?.name ?? missing.skillId
+  return '「' + name + '」源招式缺失，暂不可用'
+}
+
 function preparedGroup(prepared: PreparedSkill): SkillGroup | null {
   const groupId = prepared.skillGroupId?.trim()
   if (!groupId) return null
@@ -2030,7 +2049,7 @@ function preparedDisplayName(prepared: PreparedSkill): string {
   const group = preparedGroup(prepared)
   if (group) return group.name
   if (prepared.skillGroupId) return '技能组已删除'
-  const skill = preparedSkill(prepared)
+  const skill = prepared.skillId ? buffStore.findSkillRecord(prepared.skillId) : null
   if (skill) return skill.name
   if (prepared.skillId) return '招式已删除'
   return '未知'
@@ -2046,7 +2065,7 @@ function slotLabel(slot: TeamSlot, index: number) {
 
 function addPrepared(skill: Skill) {
   const ownerId = currentAgentId.value
-  if (!ownerId) return
+  if (!ownerId || !buffStore.findSkill(skill.id)) return
   const slotIndex = activeSlotIndex.value
   const agents = defaultAnomalyAgents(skill.damageType, ownerId)
   const next = ensureSchemeSlots(slots.value, Math.max(3, props.teamSlots.length))
@@ -2330,7 +2349,7 @@ function flowSkipReason(entry: FlowEntry): string | null {
   }
   const hit = props.hits?.find((item) => item.id === entry.id)
   if (!hit) {
-    if (!preparedSkill(prepared)) return '招式已从库中删除'
+    if (!preparedSkill(prepared)) return missingCloneSourceMessage(prepared.skillId) ?? '招式已从库中删除'
     return null
   }
   return getHitSkipReason(hit, { teamSlots: props.teamSlots, agents: props.agents })
@@ -3330,6 +3349,7 @@ const showcaseTitle = computed(() => {
                     pop-mult-label="总倍率"
                     dtype="技能组"
                     dtype-kind="direct"
+                    :warn="groupMissingSourceWarning(preparedGroup(prepared))"
                     :skip="Boolean(groupDualAgentHint(prepared))"
                     :skip-reason="groupDualAgentHint(prepared)"
                     :row-draggable="modalTab === 'prep' && prepDragEnabled"
@@ -3423,8 +3443,9 @@ const showcaseTitle = computed(() => {
                   </SkillFlowCard>
                   <SkillFlowCard
                     v-else
-                    name="招式已删除"
+                    :name="missingCloneSourceMessage(prepared.skillId) ? preparedDisplayName(prepared) : '招式已删除'"
                     skip
+                    :skip-reason="missingCloneSourceMessage(prepared.skillId)"
                     :row-draggable="modalTab === 'prep' && prepDragEnabled"
                     :dragging="prepDraggingId === prepared.id"
                     @dragstart="onPrepDragStart(prepared.id, $event)"
@@ -3513,7 +3534,7 @@ const showcaseTitle = computed(() => {
                     :pop-mult-label="flowIsGroup(entry) ? '总倍率' : '倍率'"
                     :warn="
                       flowIsGroup(entry)
-                        ? null
+                        ? groupMissingSourceWarning(flowGroup(entry))
                         : flowSkill(entry)
                           ? cardTriggerWarn(flowSkill(entry)!, entry.id)
                           : null
@@ -3695,7 +3716,7 @@ const showcaseTitle = computed(() => {
                 v-for="(member, memberIndex) in sortSkillGroupMembers(tuningGroup.members)"
                 :key="skillGroupMemberKey(member)"
                 :index="memberIndex + 1"
-                :name="buffStore.findSkill(member.skillId)?.name ?? member.skillId"
+                :name="buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId"
                 :note="displaySkillNote(buffStore.findSkill(member.skillId))"
                 :mult="
                   buffStore.findSkill(member.skillId)
@@ -3709,7 +3730,7 @@ const showcaseTitle = computed(() => {
                 "
                 :warn="
                   !buffStore.findSkill(member.skillId)
-                    ? '已删除'
+                    ? missingCloneSourceMessage(member.skillId) ?? '已删除'
                     : tuningFlowEntry && flowPrepared(tuningFlowEntry)
                       ? cardTriggerWarnForMember(
                           buffStore.findSkill(member.skillId)!,
@@ -3920,11 +3941,14 @@ const showcaseTitle = computed(() => {
                       <div class="calc-member-main">
                         <strong
                           class="calc-member-name"
-                          :title="buffStore.findSkill(member.skillId)?.name ?? member.skillId"
+                          :title="buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId"
                         >
                           {{ memberIndex + 1 }}.
-                          {{ buffStore.findSkill(member.skillId)?.name ?? member.skillId }}
+                          {{ buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId }}
                         </strong>
+                        <span v-if="missingCloneSourceMessage(member.skillId)" class="warn-hint">
+                          {{ missingCloneSourceMessage(member.skillId) }}
+                        </span>
                         <label class="calc-member-count">
                           次数
                           <input
@@ -3998,7 +4022,7 @@ const showcaseTitle = computed(() => {
                   v-for="(member, memberIndex) in sortSkillGroupMembers(detailGroup.members)"
                   :key="skillGroupMemberKey(member)"
                   :index="memberIndex + 1"
-                  :name="buffStore.findSkill(member.skillId)?.name ?? member.skillId"
+                  :name="buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId"
                   :note="displaySkillNote(buffStore.findSkill(member.skillId))"
                   :mult="
                     buffStore.findSkill(member.skillId)
@@ -4020,7 +4044,7 @@ const showcaseTitle = computed(() => {
                             detailFlowEntry(),
                           )
                         : libraryMultWarn(buffStore.findSkill(member.skillId)!)
-                      : '已删除'
+                      : missingCloneSourceMessage(member.skillId) ?? '已删除'
                   "
                   :count="
                     detailGroupMultOptions.entry
@@ -4433,7 +4457,7 @@ const showcaseTitle = computed(() => {
               v-else-if="!detailSkill && !detailGroup"
               class="empty-hint skill-detail-missing"
             >
-              招式已从库中删除。
+              {{ detailSkipReason ?? '招式已从库中删除。' }}
             </p>
           </div>
         </div>

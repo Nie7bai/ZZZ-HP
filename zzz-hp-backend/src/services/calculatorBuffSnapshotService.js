@@ -1,7 +1,7 @@
 import pool from '../config/db.js'
 import { listCalculatorBuffs, upsertAgent, upsertBangboo, upsertDriveDisc, upsertWengine } from './calculatorBuffService.js'
 import { listDamageEventModes, upsertDamageEventMode } from './damageEventModeService.js'
-import { listSkills, upsertSkill } from './skillLibraryService.js'
+import { importSkillSnapshotBatch, listSkills } from './skillLibraryService.js'
 import { listSkillGroups, upsertSkillGroup } from './skillGroupService.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import {
@@ -17,10 +17,9 @@ const SNAPSHOT_SECTIONS = {
   bangboos: ['bangboo', upsertBangboo],
   driveDiscs: ['drive_disc', upsertDriveDisc],
   damageEventModes: ['calculator_damage_event_modes', upsertDamageEventMode],
-  skills: ['calculator_skills', upsertSkill],
   skillGroups: ['calculator_skill_groups', upsertSkillGroup],
 }
-const SNAPSHOT_KEYS = Object.keys(SNAPSHOT_SECTIONS)
+const SNAPSHOT_KEYS = [...Object.keys(SNAPSHOT_SECTIONS), 'skills']
 
 /**
  * 词条库快照键（第 10 类）。
@@ -264,6 +263,9 @@ export async function importCalculatorBuffSnapshot(raw) {
     skills: emptyTypeResult(),
     skillGroups: emptyTypeResult(),
     affixPresets: emptyTypeResult(),
+  }
+  if (Array.isArray(snapshot.skills)) {
+    summary.skills = await importSkillSnapshotBatch(snapshot.skills)
   }
 
   for (const [key, [table, upsert]] of Object.entries(SNAPSHOT_SECTIONS)) {

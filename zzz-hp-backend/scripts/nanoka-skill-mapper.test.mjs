@@ -483,6 +483,7 @@ test('planAgentSkillImport：覆盖只改倍率，overwrite 项不带 element（
     ownerGroupId: 'group-manual',
     note: '人工备注',
     multSource: null,
+    creationSource: 'nanoka',
   }
 
   const plan = planAgentSkillImport({
@@ -508,7 +509,8 @@ test('planAgentSkillImport：覆盖只改倍率，overwrite 项不带 element（
     baseMult: true,
     damagePercentage: true,
     damagePercentageGrowth: true,
-    multSource: true,
+    multiplierMode: true,
+    multiplierTalentLevelKey: true,
   })
 
   // 写库载荷（策略 B）保留本库字段：element / skillTypes / buffAnchorId / note / settlement / factor
@@ -521,10 +523,12 @@ test('planAgentSkillImport：覆盖只改倍率，overwrite 项不带 element（
   assert.equal(doc.baseMultFactor, 55)
   assert.equal(doc.ownerGroupId, 'group-manual')
   assert.equal(doc.name, existing.name)
-  assert.equal(doc.multSource, 'nanoka')
+  assert.equal(doc.multSource, null, '旧来源字段不随倍率覆写变更')
   assert.equal(doc.baseMult, 69.6)
   assert.equal(doc.damagePercentage, 3440)
   assert.equal(doc.damagePercentageGrowth, 320)
+  assert.equal(doc.multiplierMode, 'growth')
+  assert.equal(doc.multiplierTalentLevelKey, 'basic')
 })
 
 test('planAgentSkillImport：倍率与来源都一致 → skipSame；本库残留进 unmatchedLocal', { skip: SKIP }, () => {
@@ -534,10 +538,14 @@ test('planAgentSkillImport：倍率与来源都一致 → skipSame；本库残�
     id: stableSkillId('soldier11', seg.nanokaSkillId, seg.paramName),
     agentId: 'soldier11',
     name: seg.displayName,
+    damageType: seg.damageType,
     baseMult: seg.baseMult,
     damagePercentage: seg.damagePercentage,
     damagePercentageGrowth: seg.damagePercentageGrowth,
     multSource: 'nanoka',
+    creationSource: 'nanoka',
+    skillTypes: seg.skillTypes,
+    radianceTalentKey: seg.talentKey,
     element: '火',
   }))
   existingSkills.push({

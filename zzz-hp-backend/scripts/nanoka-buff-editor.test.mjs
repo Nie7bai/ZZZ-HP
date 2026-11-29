@@ -110,7 +110,7 @@ test('转模基础值、初始值、上限不同不能误判为重复', () => {
 
 test('同一招式多条关键字累积到一个描述计划，避免最后一条覆盖前面的追加', () => {
   const slots = { stat: '增伤', elements: ['无'], action: '提升', value: 20, unit: '%', target: '自身', conditions: ['无'], scope: '无', stacks: '无', duration: '无', object: '无' }
-  const skills = [{ id: 'skill', agentId: 'agent', name: '普通攻击', note: '已有说明' }]
+  const skills = [{ id: 'skill', agentId: 'agent', name: '普通攻击', note: '已有说明', creationSource: 'nanoka' }]
   const rows = [20, 30].map((value) => row(String(value), { rawText: '同一段原文', keywordSlots: { ...slots, value }, skillDesc: { agentId: 'agent', skillName: '普通攻击', category: 'basic' } }))
   const result = planBuffApply({ kind: 'agent', local: {}, rows, skills })
   assert.equal(result.skills.length, 1)

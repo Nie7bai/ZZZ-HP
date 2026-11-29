@@ -17,7 +17,11 @@ const critModeLabel = computed(() =>
   DAMAGE_EVENT_CRIT_MODE_OPTIONS.find((mode) => mode.id === detail.value.hit.critMode)?.label,
 )
 const skillMultLevelNote = computed(() =>
-  buildSkillBaseMultNote(detail.value.hit.skill, detail.value.hit.skillTalentLevel),
+  buildSkillBaseMultNote(
+    detail.value.hit.skill,
+    detail.value.hit.skillTalentLevel,
+    detail.value.hit.effectiveBaseMult,
+  ),
 )
 /** 计算合计：与招式流程详情同一套「期望 × 次数 = 合计」 */
 const isAnomalyLine = computed(

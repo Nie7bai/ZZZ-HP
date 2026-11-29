@@ -616,6 +616,23 @@ export interface SkillIntrinsicMultipliers {
   disorderMultFactor: number
 }
 
+/** 创建来源（Spec §2.2）。null 表示「待选择」，旧文档缺省时按导入规则补录。 */
+export type SkillCreationSource = 'nanoka' | 'manual' | 'clone'
+
+/** 倍率模式（Spec §2.3）。与创建来源独立。 */
+export type SkillMultiplierMode = 'fixed' | 'growth'
+
+/** 五大类技能等级键，与 `skillTalentLevels.ts` 的 `SkillTalentLevelKey` 同值。 */
+export type SkillMultiplierTalentLevelKey =
+  | 'basic'
+  | 'dodge'
+  | 'assist'
+  | 'special'
+  | 'chainUltimate'
+
+/** 克隆关系模式（Spec §2.4）。非克隆条目固定为 none。 */
+export type SkillCloneRelationMode = 'none' | 'follow' | 'snapshot'
+
 /**
  * 招式：伤害定义。存在全局招式库里（预设在后端，自定义在浏览器）。
  *
@@ -674,6 +691,26 @@ export interface Skill {
     | null
   /** 备注：计算页招式库/准备行展示 */
   note?: string
+  /**
+   * 创建来源（Spec §2.2）。`null` 表示「待选择」；旧文档可缺省。
+   * 克隆入口新建的副本为 `clone`。
+   */
+  creationSource?: SkillCreationSource | null
+  /** 来源为 `clone` 时记录此次选中的源招式 ID；其余来源为 `null`。 */
+  clonedFromSkillId?: string | null
+  /**
+   * 倍率模式（Spec §2.3）。缺省时按旧格式的 `multSource`、伤害类型、
+   * 等级键与一级倍率推断；缺省推断不读取 `creationSource`。
+   */
+  multiplierMode?: SkillMultiplierMode
+  /** 成长模式的五大类等级键；固定模式为 `null`。显式成长模式必须为有效类别。 */
+  multiplierTalentLevelKey?: SkillMultiplierTalentLevelKey | null
+  /** 克隆关系模式（Spec §2.4）；旧文档缺省按 `none` 读取。 */
+  cloneRelationMode?: SkillCloneRelationMode
+  /** 预设招式有效定义的版本标识，由后端提供；旧文档可缺省。 */
+  definitionRevision?: string
+  /** 一次克隆保存时记录的草稿源版本；持续跟随与无关联为 `null`。 */
+  cloneSourceRevision?: string | null
 }
 
 /** 技能组成员（引用招式库 skillId） */

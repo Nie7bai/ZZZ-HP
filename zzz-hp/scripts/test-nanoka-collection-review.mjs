@@ -29,10 +29,10 @@ const preview = {
   name: '普通攻击：同名',
   damageType: 'direct',
   candidates: [
-    { id: 'candidate-a', agentId: 'agent-a', damageType: 'direct', expect },
-    { id: 'candidate-b', agentId: 'agent-a', damageType: 'direct', expect: { ...expect, baseMult: 92 } },
-    { id: 'other-agent', agentId: 'agent-b', damageType: 'direct', expect },
-    { id: 'wrong-type', agentId: 'agent-a', damageType: 'anomalyRelease', expect },
+    { id: 'candidate-a', agentId: 'agent-a', damageType: 'direct', creationSource: 'nanoka', expect },
+    { id: 'candidate-b', agentId: 'agent-a', damageType: 'direct', creationSource: 'nanoka', expect: { ...expect, baseMult: 92 } },
+    { id: 'other-agent', agentId: 'agent-b', damageType: 'direct', creationSource: 'nanoka', expect },
+    { id: 'wrong-type', agentId: 'agent-a', damageType: 'anomalyRelease', creationSource: 'nanoka', expect },
   ],
 }
 const pending = createNanokaPendingSkillReview({ ...plan, pending: [preview] })
@@ -54,8 +54,16 @@ assert.deepEqual(selectedPendingNanokaSkills(pending, 'agent-a'), [])
 const manual = createNanokaPendingSkillReview({ ...plan, pending: [{
   ...preview,
   damageType: 'anomalyRelease',
-  candidates: [{ id: 'manual-release', agentId: 'agent-a', damageType: 'anomalyRelease', expect: { ...expect, multSource: null } }],
+  candidates: [
+    { id: 'manual-release', agentId: 'agent-a', damageType: 'anomalyRelease', creationSource: 'manual', expect },
+    { id: 'tagged-release', agentId: 'agent-a', damageType: 'anomalyRelease', creationSource: 'nanoka',
+      expect: { ...expect, multSource: null } },
+  ],
 }] })
 Object.assign(manual[0], { selectedId: 'manual-release', checked: true })
-assert.deepEqual(selectedPendingNanokaSkills(manual, 'agent-a'), [], '保留人工异常招式的原覆写保护')
+assert.deepEqual(selectedPendingNanokaSkills(manual, 'agent-a'), [], '自建来源仍受保护')
+manual[0].selectedId = 'tagged-release'
+assert.deepEqual(selectedPendingNanokaSkills(manual, 'agent-a'), [{
+  id: 'tagged-release', action: 'overwrite', segmentKey: preview.key, expect: { ...expect, multSource: null },
+}], '已补标 Nanoka 后，即使没有旧倍率来源标记也能参加覆写')
 console.log('nanoka 采集审核：新增默认、覆盖确认、旧值快照、已处理排除和撤销勾选通过')

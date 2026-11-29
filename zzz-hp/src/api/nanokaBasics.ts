@@ -327,8 +327,11 @@ export interface NanokaSkillPlanCreate {
   element: string
   ownerGroupId: string | null
   note: string
-  damagePercentage: number
-  damagePercentageGrowth: number
+  damagePercentage: number | null
+  damagePercentageGrowth: number | null
+  creationSource: 'nanoka'
+  multiplierMode: 'fixed' | 'growth'
+  multiplierTalentLevelKey: import('@/types/calculator').SkillMultiplierTalentLevelKey | null
   /** 异放/耀变等按技能等级缩放时的大类键 */
   radianceTalentKey?: string | null
 }
@@ -340,11 +343,14 @@ export interface NanokaSkillPlanOverwrite {
   from: number | null
   to: number
   expect: Record<string, number | string | null>
+  previousMultiplierMode: NanokaSkillPlanCreate['multiplierMode']
+  previousMultiplierTalentLevelKey: NanokaSkillPlanCreate['multiplierTalentLevelKey']
   changed: {
     baseMult: boolean
     damagePercentage: boolean
     damagePercentageGrowth: boolean
-    multSource: boolean
+    multiplierMode: boolean
+    multiplierTalentLevelKey: boolean
   }
   /** 写库载荷（`{...库中现值, ...倍率字段}`）：非倍率字段一律保留 */
   doc: Record<string, unknown>
@@ -373,8 +379,13 @@ export interface NanokaSkillPendingCandidate {
   agentId: string
   name: string
   damageType: string
+  creationSource: import('@/types/calculator').SkillCreationSource | null
   baseMult: number | null
   expect: NanokaSkillPlanOverwrite['expect']
+  previousMultiplierMode: NanokaSkillPlanCreate['multiplierMode']
+  previousMultiplierTalentLevelKey: NanokaSkillPlanCreate['multiplierTalentLevelKey']
+  incoming: Pick<NanokaSkillPlanCreate,
+    'baseMult' | 'damagePercentage' | 'damagePercentageGrowth' | 'multiplierMode' | 'multiplierTalentLevelKey'>
 }
 
 /** 预览保留的原采集段（页面据此说明这条倍率从哪来） */
@@ -406,13 +417,15 @@ export interface NanokaSkillPending {
   segment: NanokaSkillPendingSegment
 }
 
-/** 计划里「人工建/手调的异常类招式」：不覆盖，只提示 */
+/** 受创建来源保护的既有招式。 */
 export interface NanokaSkillPlanManual {
   id: string
   name: string
   damageType: string
   localBaseMult: number
   importedBaseMult: number
+  creationSource: import('@/types/calculator').SkillCreationSource | null
+  reason: string
 }
 
 export interface NanokaSkillPlan {

@@ -31,7 +31,7 @@ export function isSelectableNanokaSkillCandidate(
   return candidate.agentId === agentId &&
     candidate.damageType === entry.damageType &&
     !!candidate.expect &&
-    (entry.damageType === 'direct' || candidate.expect.multSource === 'nanoka')
+    candidate.creationSource === 'nanoka'
 }
 
 /** 与面板字段一致：新增默认勾选，覆盖必须由用户明确勾选。 */

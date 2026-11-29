@@ -6,6 +6,7 @@ import type {
 } from '@/types/calculator'
 import { mapEventKindToCalc } from '@/utils/damageEvent'
 import { normalizeIntrinsicMultipliers } from '@/utils/skillIntrinsicMultipliers'
+import { SKILL_TALENT_LEVEL_KEYS } from '@shared/skillDefinition.js'
 
 const CUSTOM_KEY = 'zzz-hp-skill-library-custom'
 
@@ -22,6 +23,12 @@ function normalizeSkill(raw: Record<string, unknown>): Skill | null {
   const ownerGroupId =
     raw.ownerGroupId == null || raw.ownerGroupId === '' ? null : String(raw.ownerGroupId)
   const intrinsicMultipliers = normalizeIntrinsicMultipliers(raw.intrinsicMultipliers)
+  const multiplierMode = raw.multiplierMode === 'fixed' || raw.multiplierMode === 'growth'
+    ? raw.multiplierMode
+    : undefined
+  const multiplierTalentLevelKey = multiplierMode === 'growth'
+    ? SKILL_TALENT_LEVEL_KEYS.find(key => key === raw.multiplierTalentLevelKey) ?? null
+    : null
   return {
     id,
     name: String(raw.name ?? '').trim() || '未命名招式',
@@ -44,6 +51,7 @@ function normalizeSkill(raw: Record<string, unknown>): Skill | null {
     damagePercentageGrowth: raw.damagePercentageGrowth != null && Number.isFinite(Number(raw.damagePercentageGrowth))
       ? Number(raw.damagePercentageGrowth)
       : undefined,
+    ...(multiplierMode ? { multiplierMode, multiplierTalentLevelKey } : {}),
     radianceTalentKey:
       raw.radianceTalentKey === 'basic' ||
       raw.radianceTalentKey === 'dodge' ||

@@ -20,6 +20,13 @@
  */
 
 import { assertCurrentSkillTargetDocument } from '../../utils/calculatorSkillConditionValidation.js'
+import {
+  computeSkillGrowthBaseMultPercent,
+  resolveSkillMultiplierSettings,
+  resolveSkillTalentLevelKey,
+  supportsSkillGrowth,
+} from '../../shared/skillDefinition.js'
+import { isNanokaSkill, nanokaSkillProtectionReason, snapshotSkillMultipliers } from '../../utils/nanokaSkillReview.js'
 
 const NANOKA_CATEGORY_TO_SKILL_TYPES = {
   basic: ['basic'],
@@ -256,13 +263,7 @@ export function parseDescDamageDivisor(desc) {
  * 技能等级 L 时的伤害倍率%（本库 baseMult）。
  * nanoka 存万分比整数：3120 → 31.20% at L1；每级 +growth。
  */
-export function computeBaseMultPercent(damagePercentage, growth, level = 12) {
-  const base = Number(damagePercentage) || 0
-  const g = Number(growth) || 0
-  const lv = Math.max(1, Number(level) || 12)
-  const raw = (base + g * (lv - 1)) / 100
-  return Math.round(raw * 1000) / 1000
-}
+export const computeBaseMultPercent = computeSkillGrowthBaseMultPercent
 
 /**
  * 从角色详情拆出倍率候选段（同名同类型去重，保留首条）。
@@ -387,24 +388,40 @@ export function sameOptionalNumber(a, b, eps = 1e-6) {
   return Math.abs(left - right) < eps
 }
 
-function snapshotSkillMultipliers(skill) {
+function collectedMultiplierSettings(segment, existing) {
+  let key
+  if (existing?.multiplierMode != null) {
+    key = resolveSkillMultiplierSettings(existing).multiplierTalentLevelKey
+  } else if (existing) {
+    key = existing.radianceTalentKey ?? resolveSkillTalentLevelKey(existing.skillTypes)
+  } else {
+    key = segment.talentKey ?? CATEGORY_TO_TALENT_KEY[segment.category] ?? resolveSkillTalentLevelKey(segment.skillTypes)
+  }
+  const growth = supportsSkillGrowth(segment.damageType) && key
+    && Number.isFinite(segment.damagePercentage) && Number.isFinite(segment.damagePercentageGrowth)
   return {
-    baseMult: skill.baseMult ?? null,
-    damagePercentage: skill.damagePercentage ?? null,
-    damagePercentageGrowth: skill.damagePercentageGrowth ?? null,
-    multSource: skill.multSource ?? null,
+    baseMult: segment.baseMult,
+    damagePercentage: growth ? segment.damagePercentage : null,
+    damagePercentageGrowth: growth ? segment.damagePercentageGrowth : null,
+    multiplierMode: growth ? 'growth' : 'fixed',
+    multiplierTalentLevelKey: growth ? key : null,
   }
 }
 
 /** 把候选招式压成预览需要的身份信息（不含完整 doc，避免把人工字段带到待确认区）。 */
-function summarizeSkillCandidate(skill) {
+function summarizeSkillCandidate(skill, segment) {
+  const prior = resolveSkillMultiplierSettings(skill)
   return {
     id: String(skill?.id ?? ''),
     agentId: String(skill?.agentId ?? ''),
     name: String(skill?.name ?? ''),
     damageType: String(skill?.damageType ?? 'direct'),
+    creationSource: skill?.creationSource ?? null,
     baseMult: skill?.baseMult ?? null,
     expect: snapshotSkillMultipliers(skill),
+    previousMultiplierMode: prior.multiplierMode,
+    previousMultiplierTalentLevelKey: prior.multiplierTalentLevelKey,
+    incoming: collectedMultiplierSettings(segment, skill),
   }
 }
 
@@ -501,22 +518,38 @@ export function planAgentSkillImport({
       String(stableSkill.agentId ?? '') === agentId &&
       String(stableSkill.damageType ?? 'direct') === type
     const nameMatches = agentSkillsByName.get(`${type}|${norm}`) ?? []
+    const eligibleNames = nameMatches.filter(isNanokaSkill)
+    const protectedMatches = [
+      ...(stableInBatch && stableOwned && !isNanokaSkill(stableSkill) ? [stableSkill] : []),
+      ...nameMatches.filter(skill => !isNanokaSkill(skill)),
+    ]
     const pendingKey = buildPendingKey(seg, pendingKeys)
     let existing = null
     let pendingReason = ''
     let candidates = []
 
     const selectedId = String(resolutionMap[pendingKey] ?? '').trim()
-    if (stableInBatch && stableOwned) {
+    if (stableInBatch && stableOwned && isNanokaSkill(stableSkill)) {
       existing = stableSkill
-    } else if (nameMatches.length === 1) {
-      existing = nameMatches[0]
-    } else if (nameMatches.length > 1) {
+    } else if (eligibleNames.length === 1) {
+      existing = eligibleNames[0]
+    } else if (eligibleNames.length > 1) {
       pendingReason = 'ambiguousName'
-      candidates = nameMatches
+      candidates = eligibleNames
+    } else if (protectedMatches.length) {
+      for (const skill of new Map(protectedMatches.map(item => [item.id, item])).values()) {
+        matchedIds.add(skill.id)
+        existingManual.push({
+          id: skill.id, name: skill.name, damageType: type,
+          localBaseMult: skill.baseMult, importedBaseMult: seg.baseMult,
+          creationSource: skill.creationSource ?? null,
+          reason: nanokaSkillProtectionReason(skill),
+        })
+      }
+      continue
     } else if (stableSkill && !stableOwned) {
       pendingReason = 'stableIdOccupied'
-      candidates = agentSkills.filter((skill) => String(skill.damageType ?? 'direct') === type)
+      candidates = agentSkills.filter((skill) => String(skill.damageType ?? 'direct') === type && isNanokaSkill(skill))
     }
 
     if (selectedId) {
@@ -530,7 +563,7 @@ export function planAgentSkillImport({
         id: stableId,
         name: seg.displayName,
         damageType: type,
-        candidates: candidates.map(summarizeSkillCandidate),
+        candidates: candidates.map(candidate => summarizeSkillCandidate(candidate, seg)),
         segment: { ...seg },
       })
       continue
@@ -540,33 +573,19 @@ export function planAgentSkillImport({
     const resolvedSegment = selectedId ? { segmentKey: pendingKey } : {}
     if (existing) matchedIds.add(existing.id)
     const skillTypes = seg.skillTypes
-    const multFields = {
-      multSource: 'nanoka',
-      damagePercentage: seg.damagePercentage,
-      damagePercentageGrowth: seg.damagePercentageGrowth,
-      baseMult: seg.baseMult,
-    }
+    const multFields = collectedMultiplierSettings(seg, existing)
 
     if (existing) {
-      // 人工建/手工调过的异常类招式不覆盖（如菲欧妮「·异放」的固定值 + 等级转模组合）
-      if (type !== 'direct' && String(existing.multSource ?? '') !== 'nanoka') {
-        existingManual.push({
-          id: existing.id,
-          name: existing.name,
-          damageType: type,
-          localBaseMult: existing.baseMult,
-          importedBaseMult: seg.baseMult,
-        })
-        continue
-      }
-      const sameMult = sameOptionalNumber(existing.baseMult, seg.baseMult)
-      const samePercentage = sameOptionalNumber(existing.damagePercentage, seg.damagePercentage)
+      const sameMult = sameOptionalNumber(existing.baseMult, multFields.baseMult)
+      const samePercentage = sameOptionalNumber(existing.damagePercentage, multFields.damagePercentage)
       const sameGrowth = sameOptionalNumber(
         existing.damagePercentageGrowth,
-        seg.damagePercentageGrowth,
+        multFields.damagePercentageGrowth,
       )
-      const sameSource = String(existing.multSource ?? '') === 'nanoka'
-      if (sameMult && samePercentage && sameGrowth && sameSource) {
+      const prior = resolveSkillMultiplierSettings(existing)
+      const sameMode = prior.multiplierMode === multFields.multiplierMode
+      const sameKey = prior.multiplierTalentLevelKey === multFields.multiplierTalentLevelKey
+      if (sameMult && samePercentage && sameGrowth && sameMode && sameKey) {
         skipSame.push({ id: existing.id, name: existing.name, baseMult: existing.baseMult, ...resolvedSegment })
       } else {
         overwrite.push({
@@ -575,12 +594,15 @@ export function planAgentSkillImport({
           from: existing.baseMult,
           to: seg.baseMult,
           expect: snapshotSkillMultipliers(existing),
+          previousMultiplierMode: prior.multiplierMode,
+          previousMultiplierTalentLevelKey: prior.multiplierTalentLevelKey,
           ...resolvedSegment,
           changed: {
             baseMult: !sameMult,
             damagePercentage: !samePercentage,
             damagePercentageGrowth: !sameGrowth,
-            multSource: !sameSource,
+            multiplierMode: !sameMode,
+            multiplierTalentLevelKey: !sameKey,
           },
           // 策略 B：重导入只更新倍率相关，保留 element / skillTypes / note / settlementMult 等。
           doc: { ...existing, ...multFields },
@@ -593,15 +615,14 @@ export function planAgentSkillImport({
         name: seg.displayName,
         damageType: type,
         skillTypes,
-        baseMult: seg.baseMult,
+        ...multFields,
         baseMultFactor: 100,
         settlementMult: 0,
         multSource: 'nanoka',
+        creationSource: 'nanoka',
         element: agentElement,
         ownerGroupId: null,
         note: '',
-        damagePercentage: seg.damagePercentage,
-        damagePercentageGrowth: seg.damagePercentageGrowth,
       }
       if (seg.talentKey) doc.radianceTalentKey = seg.talentKey
       create.push(doc)

@@ -99,6 +99,8 @@ export function skillFingerprint(
     | 'damagePercentage'
     | 'damagePercentageGrowth'
     | 'radianceTalentKey'
+    | 'multiplierMode'
+    | 'multiplierTalentLevelKey'
   >,
 ): string {
   const types = [...new Set((skill.skillTypes ?? []).map(String))].sort()
@@ -117,6 +119,8 @@ export function skillFingerprint(
     damagePercentage: normalizedOptionalNumber(skill.damagePercentage),
     damagePercentageGrowth: normalizedOptionalNumber(skill.damagePercentageGrowth),
     radianceTalentKey: skill.radianceTalentKey ?? null,
+    multiplierMode: skill.multiplierMode ?? null,
+    multiplierTalentLevelKey: skill.multiplierMode === 'growth' ? skill.multiplierTalentLevelKey ?? null : null,
   })
 }
 

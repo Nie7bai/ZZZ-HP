@@ -142,6 +142,7 @@ const existing = {
   baseMultFactor: 100,
   settlementMult: 0,
   multSource: null,
+  creationSource: 'nanoka',
 }
 const importInput = {
   agent: { id: 'agent-a', element: '冰' },
@@ -162,10 +163,17 @@ const doc = planned[0]?.doc
 check('保留 skillTypes', doc?.skillTypes, ['basic'])
 check('保留 element', doc?.element, '火')
 check('保留 note', doc?.note, '手改备注')
-check('写入 multSource', doc?.multSource, 'nanoka')
+check('保留创建来源和旧倍率来源标记', [doc?.creationSource, doc?.multSource], ['nanoka', null])
+check('覆写成长时延用旧招式的技能等级类别', [doc?.multiplierMode, doc?.multiplierTalentLevelKey], ['growth', 'basic'])
 check('写入 damagePercentage', doc?.damagePercentage, 3000)
 check('写入 growth', doc?.damagePercentageGrowth, 100)
 check('写入 baseMult', doc?.baseMult, 40)
+const protectedPlan = planAgentImport({
+  ...importInput,
+  existingSkills: [{ ...existing, creationSource: 'manual', multSource: 'nanoka' }],
+})
+check('已有旧倍率标记的自建招式仍受保护', protectedPlan.planned.length, 0)
+check('受保护命中原招式 ID', protectedPlan.report.existingManual.map(item => item.id), ['sk-a'])
 
 if (failed) {
   console.error(`\n${failed} 项失败`)

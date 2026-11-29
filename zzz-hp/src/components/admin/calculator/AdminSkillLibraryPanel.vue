@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import SkillIntrinsicMultipliersFields from '@/components/calculator/SkillIntrinsicMultipliersFields.vue'
 import SkillDefinitionForm from '@/components/calculator/SkillDefinitionForm.vue'
@@ -8,10 +8,14 @@ import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useMaskClose } from '@/composables/useMaskClose'
 import type {
   Skill,
+  SkillCloneRelationMode,
+  SkillCreationSource,
   SkillDamageType,
   SkillGroup,
   SkillGroupMember,
   SkillIntrinsicMultipliers,
+  SkillMultiplierMode,
+  SkillMultiplierTalentLevelKey,
   SkillTypeId,
 } from '@/types/calculator'
 import { DAMAGE_EVENT_KIND_OPTIONS } from '@/utils/damageEvent'
@@ -23,6 +27,14 @@ import {
 } from '@/utils/skillIntrinsicMultipliers'
 import { isCustomSkillGroup, sortSkillGroupMembers } from '@/utils/skillGroup'
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
+import { SKILL_TALENT_LEVEL_KEYS, SKILL_TALENT_LEVEL_LABELS } from '@/utils/skillTalentLevels'
+import {
+  computeSkillGrowthBaseMultPercent,
+  isSkillCloneSource,
+  resolveSkillMultiplierSettings,
+  resolveSkillTalentLevelKey,
+  supportsSkillGrowth,
+} from '@shared/skillDefinition.js'
 
 const store = useCalculatorBuffStore()
 const { agents, presetSkills } = storeToRefs(store)
@@ -39,23 +51,128 @@ const listQuery = ref('')
 /** 招式库内子区：普通招式 / 技能组 */
 const libraryTab = ref<'skills' | 'groups'>('skills')
 
-const form = ref({
-  id: '',
-  agentId: '',
-  name: '',
-  damageType: 'direct' as SkillDamageType,
-  skillTypes: [] as SkillTypeId[],
-  intrinsicMultipliers: undefined as SkillIntrinsicMultipliers | undefined,
-  baseMult: 0,
-  baseMultFactor: 100,
-  settlementMult: 0,
-  element: '',
-  ownerGroupId: '' as string,
-  note: '',
-  /** 仅回传 nanoka 导入字段；管理端 UI 不编辑 */
-  multSource: null as 'nanoka' | null,
-  damagePercentage: null as number | null,
-  damagePercentageGrowth: null as number | null,
+const creationSourceLabels: Record<SkillCreationSource, string> = {
+  nanoka: '取自 Nanoka',
+  manual: '自建',
+  clone: '克隆于招式',
+}
+const relationModeLabels: Record<SkillCloneRelationMode, string> = {
+  none: '无',
+  follow: '持续跟随',
+  snapshot: '一次克隆',
+}
+const multiplierModeLabels: Record<SkillMultiplierMode, string> = {
+  fixed: '固定倍率',
+  growth: '按技能等级成长',
+}
+
+function createSkillForm(agentId = '') {
+  return {
+    id: '',
+    agentId,
+    name: '',
+    damageType: 'direct' as SkillDamageType,
+    skillTypes: [] as SkillTypeId[],
+    intrinsicMultipliers: undefined as SkillIntrinsicMultipliers | undefined,
+    baseMult: 0,
+    baseMultFactor: 100,
+    settlementMult: 0,
+    element: '',
+    ownerGroupId: '',
+    note: '',
+    multiplierMode: 'fixed' as SkillMultiplierMode,
+    multiplierTalentLevelKey: '' as SkillMultiplierTalentLevelKey | '',
+    firstLevelPercent: '' as number | '',
+    levelGrowthPercent: '' as number | '',
+    storedDamagePercentage: undefined as number | undefined,
+    storedDamagePercentageGrowth: undefined as number | undefined,
+  }
+}
+
+const form = ref(createSkillForm())
+const chosenCreationSource = ref<'manual' | 'nanoka' | ''>('')
+const cloneDraftSource = ref<Skill | null>(null)
+const draftRelationMode = ref<'' | 'follow' | 'snapshot'>('')
+const selectedSkill = computed(() => presetSkills.value.find(item => item.id === selectedId.value))
+const sourceId = computed(() => cloneDraftSource.value?.id ?? selectedSkill.value?.clonedFromSkillId)
+const sourceSkill = computed(() => sourceId.value ? store.findSkill(sourceId.value) : null)
+const relationMode = computed(() => cloneDraftSource.value
+  ? draftRelationMode.value
+  : selectedSkill.value?.cloneRelationMode ?? 'none')
+const isFollowing = computed(() => relationMode.value === 'follow')
+const followingDefinition = computed(() => {
+  if (!isFollowing.value) return null
+  return cloneDraftSource.value ? sourceSkill.value : store.findSkill(selectedId.value)
+})
+const canCloneSelected = computed(() => Boolean(selectedSkill.value?.definitionRevision)
+  && isSkillCloneSource(selectedSkill.value))
+const growthSupported = computed(() => supportsSkillGrowth(form.value.damageType))
+function toStoredGrowthValue(percent: number | '', stored: number | undefined): number {
+  if (stored != null && stored / 100 === percent) return stored
+  return Number(percent) * 100
+}
+const growthParameters = computed(() => ({
+  damagePercentage: toStoredGrowthValue(form.value.firstLevelPercent, form.value.storedDamagePercentage),
+  damagePercentageGrowth: toStoredGrowthValue(form.value.levelGrowthPercent, form.value.storedDamagePercentageGrowth),
+}))
+const growthInputsValid = computed(() => Number.isFinite(form.value.firstLevelPercent)
+  && Number.isFinite(form.value.levelGrowthPercent)
+  && Number.isFinite(growthParameters.value.damagePercentage)
+  && Number.isFinite(growthParameters.value.damagePercentageGrowth)
+  && Boolean(form.value.multiplierTalentLevelKey))
+const growthPreview = computed(() => {
+  if (form.value.multiplierMode !== 'growth' || !growthInputsValid.value
+    || (isFollowing.value && !followingDefinition.value)) return []
+  const { damagePercentage, damagePercentageGrowth } = growthParameters.value
+  return Array.from({ length: 16 }, (_, index) => {
+    const level = index + 1
+    const percent = computeSkillGrowthBaseMultPercent(damagePercentage, damagePercentageGrowth, level)
+    return { level, percent }
+  })
+})
+
+function creationSourceLabel(skill?: Skill) {
+  return skill?.creationSource ? creationSourceLabels[skill.creationSource] : '待选择'
+}
+
+function relationStateLabel(skill: Skill) {
+  const labels = {
+    none: '无',
+    following: '持续跟随',
+    current: '来源未变化',
+    changed: '已断开',
+    missing: '源招式缺失',
+  }
+  return labels[store.skillRelationState(skill.id)]
+}
+
+function fillDefinition(item: Skill) {
+  const settings = resolveSkillMultiplierSettings(item)
+  Object.assign(form.value, {
+    agentId: item.agentId,
+    damageType: item.damageType,
+    skillTypes: [...item.skillTypes],
+    intrinsicMultipliers: normalizeIntrinsicMultipliers(item.intrinsicMultipliers),
+    baseMult: item.baseMult,
+    baseMultFactor: item.baseMultFactor ?? 100,
+    settlementMult: item.settlementMult ?? 0,
+    element: item.element ?? '',
+    ownerGroupId: item.ownerGroupId ?? '',
+    note: item.note ?? '',
+    multiplierMode: settings.multiplierMode,
+    multiplierTalentLevelKey: settings.multiplierTalentLevelKey ?? '',
+    storedDamagePercentage: item.damagePercentage,
+    storedDamagePercentageGrowth: item.damagePercentageGrowth,
+    firstLevelPercent: Number.isFinite(item.damagePercentage) ? Number(item.damagePercentage) / 100 : '',
+    levelGrowthPercent: Number.isFinite(item.damagePercentageGrowth)
+      ? Number(item.damagePercentageGrowth) / 100
+      : settings.multiplierMode === 'growth' ? 0 : '',
+  })
+}
+
+watch(followingDefinition, (definition, previous) => {
+  if (definition) fillDefinition(definition)
+  else if (previous && cloneDraftSource.value && !isFollowing.value) fillDefinition(cloneDraftSource.value)
 })
 
 const groupForm = ref({
@@ -163,23 +280,30 @@ const groupSelectableSkills = computed(() => {
 })
 
 const memberSkillName = (skillId: string) => {
-  const fromPreset = presetSkills.value.find((item) => item.id === skillId)
-  if (fromPreset) return fromPreset.name
-  return store.findSkill(skillId)?.name ?? skillId
+  return store.findSkillRecord(skillId)?.name ?? skillId
 }
 
 const memberSkillNote = (skillId: string) => {
-  const fromPreset = presetSkills.value.find((item) => item.id === skillId)
-  const note = (fromPreset?.note ?? store.findSkill(skillId)?.note ?? '').trim()
-  return note
+  const record = store.findSkillRecord(skillId)
+  if (record?.cloneRelationMode === 'follow' && store.skillRelationState(skillId) === 'missing') {
+    return '源招式缺失，暂不可用'
+  }
+  return record?.note?.trim() ?? ''
 }
 
 function onDamageTypeUserChange(event: Event) {
   const next = (event.target as HTMLSelectElement).value as SkillDamageType
   form.value.damageType = next
   if (skillNeedsDualAgents(next)) form.value.skillTypes = []
+  if (!supportsSkillGrowth(next)) form.value.multiplierMode = 'fixed'
   form.value.baseMult = 0
   form.value.settlementMult = 0
+}
+
+function onMultiplierModeChange() {
+  if (form.value.multiplierMode === 'growth' && !form.value.multiplierTalentLevelKey) {
+    form.value.multiplierTalentLevelKey = resolveSkillTalentLevelKey(form.value.skillTypes) ?? ''
+  }
 }
 
 const baseMultPlaceholder = computed(() =>
@@ -198,23 +322,10 @@ function damageTypeLabel(id: string) {
 }
 
 function resetForm() {
-  form.value = {
-    id: '',
-    agentId: filterAgentId.value === '__common__' ? '' : filterAgentId.value,
-    name: '',
-    damageType: 'direct',
-    skillTypes: [],
-    intrinsicMultipliers: undefined,
-    baseMult: 0,
-    baseMultFactor: 100,
-    settlementMult: 0,
-    element: '',
-    ownerGroupId: '',
-    note: '',
-    multSource: null,
-    damagePercentage: null,
-    damagePercentageGrowth: null,
-  }
+  form.value = createSkillForm(filterAgentId.value === '__common__' ? '' : filterAgentId.value)
+  cloneDraftSource.value = null
+  chosenCreationSource.value = ''
+  draftRelationMode.value = ''
   selectedId.value = ''
   message.value = ''
   error.value = ''
@@ -236,32 +347,31 @@ function resetGroupForm() {
 }
 
 function selectItem(item: Skill) {
+  resetForm()
   libraryTab.value = 'skills'
   selectedId.value = item.id
-  form.value = {
-    id: item.id,
-    agentId: item.agentId,
-    name: item.name,
-    damageType: item.damageType,
-    skillTypes: [...item.skillTypes],
-    intrinsicMultipliers: normalizeIntrinsicMultipliers(item.intrinsicMultipliers),
-    baseMult: item.baseMult,
-    baseMultFactor: item.baseMultFactor ?? 100,
-    settlementMult: item.settlementMult ?? 0,
-    element: item.element ?? '',
-    ownerGroupId: item.ownerGroupId ?? '',
-    note: item.note ?? '',
-    multSource: item.multSource === 'nanoka' ? 'nanoka' : null,
-    damagePercentage:
-      item.damagePercentage == null || !Number.isFinite(Number(item.damagePercentage))
-        ? null
-        : Number(item.damagePercentage),
-    damagePercentageGrowth:
-      item.damagePercentageGrowth == null ||
-      !Number.isFinite(Number(item.damagePercentageGrowth))
-        ? null
-        : Number(item.damagePercentageGrowth),
+  form.value.id = item.id
+  form.value.name = item.name
+  fillDefinition(store.findSkill(item.id) ?? item)
+}
+
+function beginClone() {
+  const source = selectedSkill.value
+  if (!source || !canCloneSelected.value) return
+  resetForm()
+  cloneDraftSource.value = {
+    ...source,
+    skillTypes: [...source.skillTypes],
+    intrinsicMultipliers: normalizeIntrinsicMultipliers(source.intrinsicMultipliers),
   }
+  form.value.name = source.name + '（副本）'
+  fillDefinition(source)
+}
+
+function cancelClone() {
+  const original = sourceSkill.value
+  if (original) selectItem(original)
+  else resetForm()
 }
 
 function selectGroup(item: SkillGroup) {
@@ -307,6 +417,7 @@ function removeMember(index: number) {
 }
 
 function addMemberSkill(skill: Skill) {
+  if (!store.findSkill(skill.id)) return
   // 同一招式可多次加入；顺序决定结算展开顺序
   groupForm.value.members = [
     ...groupForm.value.members,
@@ -412,11 +523,21 @@ async function saveItem() {
     error.value = '名称为必填项'
     return
   }
+  const draft = cloneDraftSource.value
+  const mode = draftRelationMode.value
+  if (draft && !mode) {
+    error.value = '请选择持续跟随或一次克隆'
+    return
+  }
+  const growth = form.value.multiplierMode === 'growth'
+  if (!isFollowing.value && growth && (!growthSupported.value || !growthInputsValid.value)) {
+    error.value = '请核对伤害类型、技能等级类别、一级倍率和每级增量'
+    return
+  }
   saving.value = true
   try {
     const anomaly = skillNeedsDualAgents(form.value.damageType)
-    const original = presetSkills.value.find((item) => item.id === selectedId.value)
-    const intrinsicMultipliers = normalizeIntrinsicMultipliers(form.value.intrinsicMultipliers)
+    const original = selectedSkill.value
     const saved = await store.upsertPresetSkillDoc({
       id: selectedId.value || '',
       agentId: form.value.agentId,
@@ -424,27 +545,30 @@ async function saveItem() {
       source: 'preset',
       damageType: form.value.damageType,
       skillTypes: anomaly ? [] : [...form.value.skillTypes],
-      // 未完成兼容读取的旧定义保留旧引用；已转为固有倍率的定义可明确取消。
-      intrinsicMultipliers,
+      intrinsicMultipliers: form.value.intrinsicMultipliers,
       baseMult: Number(form.value.baseMult) || 0,
       baseMultFactor: Number(form.value.baseMultFactor) || 100,
       settlementMult: Number(form.value.settlementMult) || 0,
       element: form.value.element,
       ownerGroupId: form.value.ownerGroupId || null,
-      note: form.value.note.trim() || undefined,
-      radianceTalentKey: original?.radianceTalentKey,
-      multSource: form.value.multSource === 'nanoka' ? 'nanoka' : null,
-      ...(form.value.damagePercentage != null
-        ? { damagePercentage: form.value.damagePercentage }
+      note: form.value.note.trim(),
+      ...(isFollowing.value ? {} : {
+        multiplierMode: form.value.multiplierMode,
+        multiplierTalentLevelKey: growth ? form.value.multiplierTalentLevelKey || null : null,
+        ...(growth ? growthParameters.value : {}),
+      }),
+      ...(original?.creationSource == null && chosenCreationSource.value
+        ? { creationSource: chosenCreationSource.value }
         : {}),
-      ...(form.value.damagePercentageGrowth != null
-        ? { damagePercentageGrowth: form.value.damagePercentageGrowth }
-        : {}),
+      ...(draft && mode ? {
+        creationSource: 'clone',
+        cloneRelationMode: mode,
+        clonedFromSkillId: draft.id,
+        cloneSourceRevision: mode === 'snapshot' ? draft.definitionRevision : null,
+      } : {}),
     })
-    selectedId.value = saved.id
-    form.value.id = saved.id
-    form.value.intrinsicMultipliers = normalizeIntrinsicMultipliers(saved.intrinsicMultipliers)
-    message.value = '已保存招式'
+    selectItem(saved)
+    message.value = draft ? '已创建克隆招式' : '已保存招式'
   } catch (err) {
     error.value = err instanceof Error ? err.message : '保存失败'
   } finally {
@@ -507,7 +631,13 @@ async function removeItem() {
     }
     return
   }
-  if (!window.confirm(`确认删除招式「${form.value.name || selectedId.value}」？`)) return
+  const dependents = presetSkills.value.filter(item => item.clonedFromSkillId === selectedId.value)
+  const consequences = dependents.map(item => {
+    const outcome = item.cloneRelationMode === 'follow' ? '暂不可用' : '可继续使用'
+    return `${relationModeLabels[item.cloneRelationMode ?? 'none']}「${item.name}」将提示源招式缺失，${outcome}。`
+  })
+  const confirmation = [`确认删除招式「${form.value.name || selectedId.value}」？`, ...consequences].join('\n')
+  if (!window.confirm(confirmation)) return
   try {
     await store.removePresetSkillDoc(selectedId.value)
     resetForm()
@@ -600,6 +730,12 @@ defineExpose({
                 }}{{ item.element ? ` · ${item.element}` : ''
                 }}{{ item.note?.trim() ? ` · ${item.note.trim()}` : '' }}
               </span>
+              <span class="skill-list-provenance">
+                {{ creationSourceLabel(item) }} · {{ multiplierModeLabels[resolveSkillMultiplierSettings(store.findSkill(item.id) ?? item).multiplierMode] }}
+                <span :class="{ 'skill-relation-warning': relationStateLabel(item) === '源招式缺失' }">
+                  · {{ relationStateLabel(item) }}
+                </span>
+              </span>
             </button>
             <p v-if="!sortedList.length" class="list-empty-hint">没有匹配的招式。</p>
           </template>
@@ -631,108 +767,203 @@ defineExpose({
         @submit.prevent="saveItem"
       >
         <section class="mindscape-section">
-          <header class="mindscape-header">
-            <h3>{{ selectedId ? '编辑招式' : '新建招式' }}</h3>
+          <header class="mindscape-header skill-editor-header">
+            <h3>{{ cloneDraftSource ? '克隆招式' : selectedId ? '编辑招式' : '新建招式' }}</h3>
+            <button v-if="canCloneSelected" type="button" class="secondary-btn" :disabled="saving" @click="beginClone">
+              克隆为新招式
+            </button>
           </header>
-          <div class="field-row">
-            <label class="field">
-              <span class="field-label">角色</span>
-              <AgentFuzzySelect v-model="form.agentId" :agents="agents" empty-label="公共招式" />
-            </label>
-            <label class="field">
-              <span class="field-label">伤害类型 *</span>
-              <select
-                :value="form.damageType"
-                class="field-input"
-                @change="onDamageTypeUserChange"
-              >
-                <option v-for="opt in DAMAGE_EVENT_KIND_OPTIONS" :key="opt.id" :value="opt.id">
-                  {{ opt.label }}
-                </option>
+          <div class="skill-provenance">
+            <label v-if="selectedSkill && selectedSkill.creationSource == null" class="field">
+              <span class="field-label">创建来源</span>
+              <select v-model="chosenCreationSource" class="field-input" aria-label="创建来源">
+                <option value="">待选择</option>
+                <option value="nanoka">取自 Nanoka</option>
+                <option value="manual">自建</option>
               </select>
             </label>
+            <div v-else class="skill-info">
+              <span class="field-label">创建来源</span>
+              <strong>{{ cloneDraftSource ? '克隆于招式' : selectedSkill ? creationSourceLabel(selectedSkill) : '自建' }}</strong>
+            </div>
+            <div v-if="!cloneDraftSource" class="skill-info">
+              <span class="field-label">关联关系</span>
+              <strong>{{ relationModeLabels[selectedSkill?.cloneRelationMode ?? 'none'] }}</strong>
+            </div>
+            <div v-if="sourceId" class="skill-info skill-source-info">
+              <span class="field-label">源招式</span>
+              <strong v-if="sourceSkill || cloneDraftSource">{{ sourceSkill?.name ?? cloneDraftSource?.name }}</strong>
+              <code>{{ sourceId }}</code>
+            </div>
           </div>
-          <div class="field-row">
+          <p v-if="selectedSkill?.clonedFromSkillId && (!sourceSkill || !isFollowing)" class="skill-relation-status" :class="{ 'skill-relation-warning': !sourceSkill }" role="status">
+            {{ isFollowing && !sourceSkill ? '源招式缺失，暂不可用' : relationStateLabel(selectedSkill) }}
+          </p>
+          <fieldset v-if="cloneDraftSource" class="clone-mode">
+            <legend class="field-label">关联关系</legend>
+            <label class="clone-mode-option" :class="{ 'clone-mode-selected': draftRelationMode === 'follow' }">
+              <input v-model="draftRelationMode" type="radio" name="clone-relation" value="follow" />
+              <span><strong>持续跟随</strong><small>继承源招式当前的属性，只编辑副本名称。</small></span>
+            </label>
+            <label class="clone-mode-option" :class="{ 'clone-mode-selected': draftRelationMode === 'snapshot' }">
+              <input v-model="draftRelationMode" type="radio" name="clone-relation" value="snapshot" />
+              <span><strong>一次克隆</strong><small>复制当前属性，保存后的副本可独立编辑。</small></span>
+            </label>
+          </fieldset>
+          <div class="field-row skill-name-row">
             <label class="field">
               <span class="field-label">招式名称 *</span>
               <input v-model="form.name" class="field-input" placeholder="显示名称" />
             </label>
-            <label class="field">
-              <span class="field-label">备注</span>
-              <input
-                v-model="form.note"
-                class="field-input"
-                type="text"
-                maxlength="80"
-                placeholder="计算页行上悬停可见"
-              />
-            </label>
-            <label class="field">
-              <span class="field-label">元素</span>
-              <select v-model="form.element" class="field-input">
-                <option value="">不限定</option>
-                <option v-for="el in PUBLIC_ANOMALY_ELEMENTS" :key="el" :value="el">
-                  {{ el }}
-                </option>
-              </select>
+            <label v-if="form.id" class="field">
+              <span class="field-label">ID（自动）</span>
+              <input :value="form.id" class="field-input" readonly />
             </label>
           </div>
-          <label v-if="form.id" class="field">
-            <span class="field-label">ID（自动）</span>
-            <input :value="form.id" class="field-input" readonly />
-          </label>
-          <div v-if="!skillNeedsDualAgents(form.damageType)" class="type-checks">
-            <span class="field-label">招式类型（可多选，可空）</span>
-            <label v-for="opt in SKILL_TYPE_OPTIONS" :key="opt.id" class="check">
-              <input
-                type="checkbox"
-                :checked="form.skillTypes.includes(opt.id)"
-                @change="toggleSkillType(opt.id)"
-              />
-              {{ opt.label }}
-            </label>
-          </div>
-          <div class="field-row">
-            <label class="field">
-              <span class="field-label">倍率%</span>
-              <input
-                v-model.number="form.baseMult"
-                class="field-input"
-                type="number"
-                step="any"
-                :placeholder="baseMultPlaceholder"
-              />
-            </label>
-            <label class="field">
-              <span class="field-label">倍率修正%</span>
-              <input
-                v-model.number="form.baseMultFactor"
-                class="field-input"
-                type="number"
-                step="any"
-              />
-            </label>
-            <label v-if="form.damageType === 'direct'" class="field">
-              <span class="field-label">决算倍率%</span>
-              <input
-                v-model.number="form.settlementMult"
-                class="field-input"
-                type="number"
-                step="any"
-                placeholder="可不填"
-              />
-            </label>
-          </div>
-          <SkillIntrinsicMultipliersFields v-model="form.intrinsicMultipliers" />
+          <fieldset v-if="!isFollowing || followingDefinition" class="skill-definition-fields" :disabled="isFollowing">
+            <div class="field-row">
+              <label class="field">
+                <span class="field-label">角色</span>
+                <AgentFuzzySelect v-model="form.agentId" :agents="agents" empty-label="公共招式" />
+              </label>
+              <label class="field">
+                <span class="field-label">伤害类型 *</span>
+                <select
+                  :value="form.damageType"
+                  class="field-input"
+                  @change="onDamageTypeUserChange"
+                >
+                  <option v-for="opt in DAMAGE_EVENT_KIND_OPTIONS" :key="opt.id" :value="opt.id">
+                    {{ opt.label }}
+                  </option>
+                </select>
+              </label>
+            </div>
+            <div class="field-row">
+              <label class="field">
+                <span class="field-label">备注</span>
+                <input
+                  v-model="form.note"
+                  class="field-input"
+                  type="text"
+                  maxlength="80"
+                  placeholder="计算页行上悬停可见"
+                />
+              </label>
+              <label class="field">
+                <span class="field-label">元素</span>
+                <select v-model="form.element" class="field-input">
+                  <option value="">不限定</option>
+                  <option v-for="el in PUBLIC_ANOMALY_ELEMENTS" :key="el" :value="el">
+                    {{ el }}
+                  </option>
+                </select>
+              </label>
+            </div>
+            <div v-if="!skillNeedsDualAgents(form.damageType)" class="type-checks">
+              <span class="field-label">招式类型（可多选，可空）</span>
+              <label v-for="opt in SKILL_TYPE_OPTIONS" :key="opt.id" class="check">
+                <input
+                  type="checkbox"
+                  :checked="form.skillTypes.includes(opt.id)"
+                  @change="toggleSkillType(opt.id)"
+                />
+                {{ opt.label }}
+              </label>
+            </div>
+            <div class="field-row skill-multiplier-settings">
+              <label class="field">
+                <span class="field-label">倍率模式</span>
+                <select v-model="form.multiplierMode" class="field-input" @change="onMultiplierModeChange">
+                  <option value="fixed">固定倍率</option>
+                  <option v-if="growthSupported" value="growth">按技能等级成长</option>
+                </select>
+              </label>
+              <label v-if="form.multiplierMode === 'fixed'" class="field">
+                <span class="field-label">基础倍率%</span>
+                <input
+                  v-model.number="form.baseMult"
+                  class="field-input"
+                  type="number"
+                  step="any"
+                  :placeholder="baseMultPlaceholder"
+                />
+              </label>
+              <label v-else class="field">
+                <span class="field-label">技能等级类别</span>
+                <select v-model="form.multiplierTalentLevelKey" class="field-input">
+                  <option value="">请选择</option>
+                  <option v-for="key in SKILL_TALENT_LEVEL_KEYS" :key="key" :value="key">
+                    {{ SKILL_TALENT_LEVEL_LABELS[key] }}
+                  </option>
+                </select>
+              </label>
+            </div>
+            <div v-if="form.multiplierMode === 'growth'" class="field-row">
+              <label class="field">
+                <span class="field-label">一级倍率%</span>
+                <input v-model.number="form.firstLevelPercent" type="number" step="any" class="field-input" />
+              </label>
+              <label class="field">
+                <span class="field-label">每级增量（百分点）</span>
+                <input v-model.number="form.levelGrowthPercent" type="number" step="any" class="field-input" />
+              </label>
+            </div>
+            <section v-if="growthPreview.length" class="skill-growth-preview" aria-label="各等级基础倍率">
+              <header>
+                <h4>各等级基础倍率</h4>
+                <span>Lv.12 · {{ form.firstLevelPercent }}% + {{ form.levelGrowthPercent }} 个百分点 × (12 − 1) = {{ growthPreview[11]?.percent }}%</span>
+              </header>
+              <ol class="skill-growth-levels">
+                <li
+                  v-for="{ level, percent } in growthPreview"
+                  :key="level"
+                  :class="{ 'growth-reference-level': level === 12 }"
+                  :title="form.firstLevelPercent + '% + ' + form.levelGrowthPercent + ' 个百分点 × (' + level + ' − 1) = ' + percent + '%'"
+                >
+                  <span>Lv.{{ level }}</span>
+                  <strong>{{ percent }}%</strong>
+                </li>
+              </ol>
+              <p v-if="growthPreview.some(item => item.percent === 0)" class="skill-growth-fallback">
+                0% 是招式的定义值。事件实际倍率按伤害类型和面板的回落规则确定。
+              </p>
+            </section>
+            <div class="field-row">
+              <label class="field">
+                <span class="field-label">倍率修正%</span>
+                <input
+                  v-model.number="form.baseMultFactor"
+                  class="field-input"
+                  type="number"
+                  step="any"
+                />
+              </label>
+              <label v-if="form.damageType === 'direct'" class="field">
+                <span class="field-label">决算倍率%</span>
+                <input
+                  v-model.number="form.settlementMult"
+                  class="field-input"
+                  type="number"
+                  step="any"
+                  placeholder="可不填"
+                />
+              </label>
+            </div>
+            <SkillIntrinsicMultipliersFields v-model="form.intrinsicMultipliers" />
+</fieldset>
         </section>
 
         <p v-if="message" class="form-ok">{{ message }}</p>
-        <p v-if="error" class="form-error">{{ error }}</p>
+        <p v-if="error" class="form-error" role="alert">{{ error }}</p>
         <div class="form-actions">
-          <button type="submit" class="primary-btn" :disabled="saving">
-            {{ saving ? '保存中…' : selectedId ? '保存修改' : '创建招式' }}
+          <button type="submit" class="primary-btn" :disabled="saving || Boolean(cloneDraftSource && !draftRelationMode)">
+            {{ saving ? '保存中…' : cloneDraftSource ? '创建副本' : selectedId ? '保存修改' : '创建招式' }}
           </button>
-          <button type="button" class="secondary-btn" :disabled="saving" @click="resetForm">
+          <button v-if="cloneDraftSource" type="button" class="secondary-btn" :disabled="saving" @click="cancelClone">
+            取消克隆
+          </button>
+          <button v-else type="button" class="secondary-btn" :disabled="saving" @click="resetForm">
             清空表单
           </button>
           <button
@@ -1005,6 +1236,141 @@ defineExpose({
   gap: 0.25rem;
   font-size: 0.82rem;
 }
+.skill-editor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+.skill-list-provenance {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+  font-size: 0.76rem;
+}
+.skill-provenance {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.1rem;
+  margin: 0.75rem 0;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-background);
+}
+.skill-provenance .field {
+  margin: 0;
+}
+.skill-info {
+  display: grid;
+  gap: 0.16rem;
+  min-width: 0;
+  font-size: 0.88rem;
+}
+.skill-info code {
+  color: var(--color-text);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.skill-relation-status {
+  margin: 0.05rem 0 0.75rem;
+  color: var(--color-text);
+  font-size: 0.86rem;
+}
+.skill-relation-warning {
+  color: #a35c19;
+}
+.skill-definition-fields,
+.clone-mode {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.clone-mode {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.45rem;
+  margin-bottom: 0.8rem;
+}
+.clone-mode-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.clone-mode-option input {
+  accent-color: #008661;
+}
+.clone-mode-option small {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--color-text);
+  font-size: 0.78rem;
+}
+.clone-mode-selected {
+  border-color: color-mix(in srgb, #00a474 60%, var(--color-border));
+  background: color-mix(in srgb, #00a474 9%, var(--color-background));
+}
+.skill-definition-fields .field-row,
+.skill-name-row {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.skill-growth-preview {
+  margin: 0.75rem 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-background);
+}
+.skill-growth-preview header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.6rem;
+}
+.skill-growth-preview h4,
+.skill-growth-fallback {
+  margin: 0;
+  font-size: 0.86rem;
+}
+.skill-growth-preview header span,
+.skill-growth-fallback {
+  color: var(--color-text);
+  font-size: 0.8rem;
+}
+.skill-growth-levels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.1rem, 1fr));
+  gap: 0.3rem;
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+.skill-growth-levels li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+  padding: 0.28rem 0.43rem;
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  background: var(--color-background-soft);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.skill-growth-levels .growth-reference-level {
+  border-color: color-mix(in srgb, #00a474 35%, var(--color-border));
+  background: color-mix(in srgb, #00a474 10%, var(--color-background-soft));
+}
 .field-hint {
   margin: 0.35rem 0 0.6rem;
   font-size: 0.8rem;
@@ -1052,6 +1418,22 @@ defineExpose({
 .admin-skill-filter,
 .admin-skill-search {
   margin: 0;
+}
+@media (max-width: 620px) {
+  .admin-skill-toolbar,
+  .skill-definition-fields .field-row,
+  .skill-name-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .editor-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .item-list {
+    min-height: 0;
+  }
+  .list-scroll {
+    max-height: 12rem;
+  }
 }
 .list-empty-hint {
   margin: 0.55rem 0.2rem;

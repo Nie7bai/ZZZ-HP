@@ -42,6 +42,7 @@ import {
   upsertCustomSkill,
 } from '@/utils/skillLibrary'
 import { mergePublicAnomalyPresets } from '@/utils/publicAnomalySkills'
+import { inheritSkillDefinition, isSkillCloneSource } from '@shared/skillDefinition.js'
 import { normalizeSkillGroup, loadCustomSkillGroups, upsertCustomSkillGroup, removeCustomSkillGroup } from '@/utils/skillGroup'
 import {
   AGENT_MINDSCAPE_RANKS,
@@ -499,7 +500,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
           damageEventModes.value = []
         }
         try {
-          presetSkills.value = mergePublicAnomalyPresets(await fetchPresetSkills())
+          presetSkills.value = mergePublicAnomalyPresets(await fetchPresetSkills(), false)
           skillTargetCatalogReady.value = true
         } catch {
           presetSkills.value = mergePublicAnomalyPresets([])
@@ -591,10 +592,53 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  const skills = computed<Skill[]>(() => [...presetSkills.value, ...customSkills.value])
+  const skillDirectory = computed(() => {
+    const presetById = new Map(presetSkills.value.map(skill => [skill.id, skill]))
+    const records = new Map<string, Skill>()
+    const available = new Map<string, Skill>()
+    const relation = new Map<string, 'none' | 'following' | 'current' | 'changed' | 'missing'>()
+    for (const item of [...presetSkills.value, ...customSkills.value]) {
+      if (records.has(item.id)) continue
+      if (!item.clonedFromSkillId || item.cloneRelationMode === 'none') {
+        records.set(item.id, item)
+        available.set(item.id, item)
+        continue
+      }
+      const source = presetById.get(item.clonedFromSkillId)
+      const eligible = source && isSkillCloneSource(source) ? source : null
+      if (item.cloneRelationMode === 'follow') {
+        if (!eligible) {
+          relation.set(item.id, 'missing')
+          records.set(item.id, item)
+          continue
+        }
+        const effective = inheritSkillDefinition(eligible, item) as Skill
+        relation.set(item.id, 'following')
+        records.set(item.id, effective)
+        available.set(item.id, effective)
+      } else {
+        relation.set(item.id, !eligible
+          ? 'missing'
+          : eligible.definitionRevision === item.cloneSourceRevision ? 'current' : 'changed')
+        records.set(item.id, item)
+        available.set(item.id, item)
+      }
+    }
+    return { records, available, relation }
+  })
+  const skills = computed<Skill[]>(() => [...skillDirectory.value.records.values()])
+  const availableSkills = computed<Skill[]>(() => [...skillDirectory.value.available.values()])
 
   function findSkill(id: string): Skill | null {
-    return skills.value.find((item) => item.id === id) ?? null
+    return skillDirectory.value.available.get(id) ?? null
+  }
+
+  function findSkillRecord(id: string): Skill | null {
+    return skillDirectory.value.records.get(id) ?? null
+  }
+
+  function skillRelationState(id: string) {
+    return skillDirectory.value.relation.get(id) ?? 'none'
   }
 
   /** 招式库对某角色可见的部分：该角色专属 + 公共（有 element 的只给同属性；属性未知时不藏）。排除组私有招式。 */
@@ -604,7 +648,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
       agents.value.find((item) => item.id === agentId)?.element ||
       ''
     ).trim()
-    return skills.value.filter((item) => {
+    return availableSkills.value.filter((item) => {
       if (item.ownerGroupId) return false
       if (item.agentId) return item.agentId === agentId
       const skillEl = String(item.element ?? '').trim()
@@ -637,7 +681,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
    */
   function skillsSelectableForGroup(agentId: string, groupId: string): Skill[] {
     const element = (agents.value.find((item) => item.id === agentId)?.element || '').trim()
-    return presetSkills.value.filter((item) => {
+    return availableSkills.value.filter((item) => {
       if (item.source === 'custom') return false
       if (item.agentId && item.agentId !== agentId) return false
       if (item.ownerGroupId && item.ownerGroupId !== groupId) return false
@@ -651,9 +695,28 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
 
   async function upsertPresetSkillDoc(doc: Skill) {
     const saved = await savePresetSkill(doc)
+    const oldFollowers = presetSkills.value.filter(item =>
+      item.clonedFromSkillId === saved.id && item.cloneRelationMode === 'follow')
     const index = presetSkills.value.findIndex((item) => item.id === saved.id)
     if (index >= 0) presetSkills.value[index] = saved
     else presetSkills.value.push(saved)
+    if (oldFollowers.length) {
+      try {
+        const updatedById = new Map((await fetchPresetSkills()).map(item => [item.id, item]))
+        const originalById = new Map(oldFollowers.map(item => [item.id, item]))
+        // 从同一读取补回后端写入的副本版本，避免覆盖刷新期间已保存的其他条目。
+        if (presetSkills.value.find(item => item.id === saved.id)?.definitionRevision === saved.definitionRevision) {
+          presetSkills.value = presetSkills.value.map(item => {
+            const updated = updatedById.get(item.id)
+            if (originalById.get(item.id) !== item || !updated) return item
+            return updated
+          })
+        }
+      } catch (err) {
+        // 源已保存，当前目录仍可从新源求值。后续目录读取会更新版本。
+        console.warn('读取持续跟随副本的版本失败', err)
+      }
+    }
     return saved
   }
 
@@ -747,7 +810,10 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     skillGroups,
     customSkills,
     skills,
+    availableSkills,
     findSkill,
+    findSkillRecord,
+    skillRelationState,
     findSkillGroup,
     skillsForAgent,
     librarySkillsForAgent,

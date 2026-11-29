@@ -166,7 +166,7 @@ export function buildEventValueTips(calculation: SkillFlowCalculationDetail): Re
     mutationFinalPanel: mutation.panel, mutationSources: mutation.sources,
     remielSelfAtkSourceItems: self.sources.filter(source => source.mods.atk).map(source => source.label+' 攻击力 '+source.mods.atk),
     remielSelfMasterySourceItems: self.sources.filter(source => source.mods.mastery).map(source => source.label+' 精通 '+source.mods.mastery),
-    remielIsMb: d.remielIsMb, skillMultLevelNote: buildSkillBaseMultNote(d.hit.skill,d.hit.skillTalentLevel),
+    remielIsMb: d.remielIsMb, skillMultLevelNote: buildSkillBaseMultNote(d.hit.skill, d.hit.skillTalentLevel, d.hit.effectiveBaseMult),
   }
   const p = d.result
   const skillMultipliers = p.skillMultiplierSources

@@ -31,8 +31,9 @@ import {
   findCharacterIndexEntry,
   resolveNanokaCharacterBuildTag,
 } from '../src/services/nanoka/nanokaCharacterClient.js'
-import { listSkills, upsertSkill } from '../src/services/skillLibraryService.js'
+import { listSkills, writeReviewedNanokaSkill } from '../src/services/skillLibraryService.js'
 import {
+  computeBaseMultPercent,
   extractDamageSegments as extractDamageSegmentsFromMapper,
   planAgentSkillImport,
 } from '../src/services/nanoka/nanokaSkillMapper.js'
@@ -56,17 +57,7 @@ function readArg(name) {
   return process.argv[index + 1] ?? null
 }
 
-/**
- * 技能等级 L 时的伤害倍率%（本库 baseMult）。
- * nanoka 存万分比整数：3120 → 31.20% at L1；每级 +growth。
- */
-export function computeBaseMultPercent(damagePercentage, growth, level = 12) {
-  const base = Number(damagePercentage) || 0
-  const g = Number(growth) || 0
-  const lv = Math.max(1, Number(level) || 12)
-  const raw = (base + g * (lv - 1)) / 100
-  return Math.round(raw * 1000) / 1000
-}
+export { computeBaseMultPercent }
 
 /**
  * 从角色详情拆出倍率候选段（含异常类：异放 / 耀变 / 紊乱 / 乱流）。
@@ -163,7 +154,7 @@ function buildCliReport(plan) {
     },
     planned: [
       ...plan.create.map((doc) => ({ action: 'create', doc })),
-      ...plan.overwrite.map((item) => ({ action: 'overwrite', doc: item.doc })),
+      ...plan.overwrite.map((item) => ({ action: 'overwrite', doc: item.doc, expect: item.expect })),
     ],
   }
 }
@@ -200,10 +191,10 @@ function printDetailReport(report, { verbose }) {
   )
   printRows('跳过(同值)', report.skipSame, (r) => `  = ${r.name}  ${r.baseMult}`)
   printRows(
-    '跳过(人工异常招式，未覆盖)',
+    '受保护招式',
     report.existingManual,
     (r) =>
-      `  = ${r.name}  damageType=${r.damageType}  本库=${r.localBaseMult}  nanoka=${r.importedBaseMult}  id=${r.id}`,
+      `  = ${r.name}  本库=${r.localBaseMult}  nanoka=${r.importedBaseMult}  id=${r.id}  ${r.reason}`,
   )
   printRows(
     '待人工确认(未写入)',
@@ -319,7 +310,7 @@ async function main() {
   }
 
   for (const item of allPlanned) {
-    await upsertSkill(item.doc)
+    await writeReviewedNanokaSkill(item)
     totals.written += 1
   }
   console.log(

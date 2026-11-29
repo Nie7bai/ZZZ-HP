@@ -1,5 +1,32 @@
 const reviewKey = ({ id, segmentKey }) => JSON.stringify([String(id), segmentKey ?? ''])
 
+export function isNanokaSkill(skill) {
+  return skill?.creationSource === 'nanoka'
+}
+
+export function nanokaSkillProtectionReason(skill) {
+  if (skill?.creationSource === 'clone') return '克隆于招式，Nanoka 不更新'
+  if (skill?.creationSource === 'manual') return '自建招式，Nanoka 不更新'
+  return '创建来源待选择，Nanoka 不更新'
+}
+
+const multiplierFields = [
+  'baseMult', 'damagePercentage', 'damagePercentageGrowth', 'multSource',
+  'multiplierMode', 'multiplierTalentLevelKey',
+]
+
+export function snapshotSkillMultipliers(skill) {
+  return Object.fromEntries(multiplierFields.map(field => [field, skill?.[field] ?? null]))
+}
+
+export function assertReviewedSkillMultipliers(expected, current, name) {
+  for (const field of multiplierFields) {
+    if ((expected?.[field] ?? null) !== (current?.[field] ?? null)) {
+      throw new Error(`招式「${name}」的库值已变化，请重新采集预览`)
+    }
+  }
+}
+
 /** 将重新计算的招式计划限制为用户在预览中明确勾选的项。 */
 export function selectReviewedNanokaSkills(plan, selection) {
   if (selection == null) return plan // 兼容已有调用方。
@@ -25,11 +52,7 @@ export function selectReviewedNanokaSkills(plan, selection) {
       continue
     }
     if (!item.expect || typeof item.expect !== 'object') throw new Error('覆盖招式缺少预览旧值，请重新预览')
-    for (const field of ['baseMult', 'damagePercentage', 'damagePercentageGrowth', 'multSource']) {
-      if ((item.expect[field] ?? null) !== (current.expect?.[field] ?? null)) {
-        throw new Error(`招式「${current.name}」的库值已变化，请重新采集预览`)
-      }
-    }
+    assertReviewedSkillMultipliers(item.expect, current.expect, current.name)
     selectedOverwrite.push(current)
   }
   return { ...plan, create: selectedCreate, overwrite: selectedOverwrite }

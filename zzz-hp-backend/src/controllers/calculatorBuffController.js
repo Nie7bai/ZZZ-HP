@@ -46,7 +46,7 @@ export async function getSkills(_req, res) {
 
 export async function saveSkill(req, res) {
   try {
-    const data = await upsertSkill(req.body)
+    const data = await upsertSkill(req.body, { trustedManagementWrite: true })
     return success(res, data, '招式保存成功')
   } catch (err) {
     return fail(res, err.message || '招式保存失败', 400, { error: err.message })

@@ -151,10 +151,14 @@ export async function fetchPresetSkills(): Promise<Skill[]> {
 }
 
 export async function savePresetSkill(doc: Skill): Promise<Skill> {
+  // 表单已移除固有倍率时显式清除，省略字段的调用仍保留库内原值。
+  const payload = Object.hasOwn(doc, 'intrinsicMultipliers')
+    ? { ...doc, intrinsicMultipliers: doc.intrinsicMultipliers ?? null }
+    : doc
   return requestJson<Skill>('/api/calculator-buffs/skills', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(doc),
+    body: JSON.stringify(payload),
   })
 }
 

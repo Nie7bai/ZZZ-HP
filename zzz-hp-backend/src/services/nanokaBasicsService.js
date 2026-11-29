@@ -24,7 +24,7 @@
  *   前端统一先预览，再按勾选录入。倍率口径见 nanoka/nanokaSkillMapper.js。
  */
 import { listCalculatorBuffs, upsertAgent, upsertWengine } from './calculatorBuffService.js'
-import { listSkills, upsertSkill } from './skillLibraryService.js'
+import { listSkills, writeReviewedNanokaSkill } from './skillLibraryService.js'
 import {
   collectAgentUnsupported,
   collectWengineUnsupported,
@@ -34,7 +34,7 @@ import {
   normalizeName,
 } from './nanoka/nanokaBasicsMapper.js'
 import { planAgentSkillImport } from './nanoka/nanokaSkillMapper.js'
-import { selectReviewedNanokaSkills } from '../utils/nanokaSkillReview.js'
+import { isNanokaSkill, selectReviewedNanokaSkills } from '../utils/nanokaSkillReview.js'
 
 const AGENT_LABELS = {
   hp: '生命值',
@@ -370,17 +370,6 @@ export function collectNanokaEntry({ kind, nanokaId, meta, detail } = {}) {
 // ---------------------------------------------------------------- 招式（技能倍率）一键录入
 
 /**
- * 一条招式算不算「nanoka 来源」。
- * 口径与统计现有 1129 条时一致：`multSource === 'nanoka'` 或 id 里带稳定 id 段 `-nk-`
- * （老数据可能只有 id 没有 multSource）。
- */
-function isNanokaSkill(skill) {
-  const id = String(skill?.id ?? '')
-  if (id.includes('-nk-')) return true
-  return String(skill?.multSource ?? '').trim() === 'nanoka'
-}
-
-/**
  * 缺 nanoka 招式的角色清单（**纯本地查询，不联网、不写库**）。
  *
  * 用 `listCalculatorBuffs()` 拿角色，用 `listSkills()` 数每个角色现有招式；
@@ -501,6 +490,7 @@ function collectPendingResolutions(selection) {
  * `dryRun: true` 时只返回计划，不写库。
  */
 export async function applyNanokaSkills({ nanokaId, meta, detail, level = 12, dryRun = false, selection } = {}) {
+  if (!dryRun && !Array.isArray(selection)) throw new Error('请先预览并勾选要写入的招式')
   const collected = await collectNanokaSkills({
     nanokaId,
     meta,
@@ -518,7 +508,7 @@ export async function applyNanokaSkills({ nanokaId, meta, detail, level = 12, dr
   if (!dryRun) {
     for (const doc of plan.create) {
       try {
-        await upsertSkill(doc)
+        await writeReviewedNanokaSkill({ action: 'create', doc })
         created += 1
         details.push({
           action: 'create',
@@ -535,7 +525,7 @@ export async function applyNanokaSkills({ nanokaId, meta, detail, level = 12, dr
     }
     for (const item of plan.overwrite) {
       try {
-        await upsertSkill(item.doc)
+        await writeReviewedNanokaSkill({ action: 'overwrite', doc: item.doc, expect: item.expect })
         updated += 1
         details.push({
           action: 'overwrite',

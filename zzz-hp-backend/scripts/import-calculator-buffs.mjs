@@ -28,7 +28,7 @@ import {
 } from '../src/utils/calculatorBuffFields.js'
 import { prepareCurrentSkillTargetDocument } from '../src/utils/calculatorSkillConditionValidation.js'
 import { upsertDamageEventMode } from '../src/services/damageEventModeService.js'
-import { upsertSkill } from '../src/services/skillLibraryService.js'
+import { ensureSkillLibrarySchema, importSkillSnapshotBatch } from '../src/services/skillLibraryService.js'
 import { upsertSkillGroup } from '../src/services/skillGroupService.js'
 import { upsertZoneDefinition, upsertZoneScheme } from '../src/services/calculatorZoneService.js'
 import { upsertDamageChain } from '../src/services/calculatorChainService.js'
@@ -181,7 +181,6 @@ const CALCULATOR_REPLACE_TABLES = [
   '`drive_disc`',
   '`W-Engine`',
   '`calculator_damage_event_modes`',
-  '`calculator_skills`',
   '`calculator_skill_groups`',
 ]
 
@@ -266,8 +265,11 @@ async function main() {
 
   try {
     await conn.query(CREATE_SQL)
+    if (skills.length || replaceAll) await ensureSkillLibrarySchema({ seedPublic: false })
 
     await conn.beginTransaction()
+    const importedSkills = await importSkillSnapshotBatch(skills, { connection: conn, replace: replaceAll })
+    const skillCount = importedSkills.created + importedSkills.updated
 
     if (replaceAll) {
       await emptyCalculatorTables(conn)
@@ -402,11 +404,6 @@ async function main() {
     for (const doc of damageEventModes) {
       await upsertDamageEventMode(doc)
       modeCount += 1
-    }
-    let skillCount = 0
-    for (const doc of skills) {
-      await upsertSkill(doc)
-      skillCount += 1
     }
     let skillGroupCount = 0
     for (const doc of skillGroups) {

@@ -2075,7 +2075,7 @@ test('planBuffApply：音擎写 refinementBuffs[j-1] / fixedBuffs；原文追加
 
 test('planBuffApply：招式文本的「描述」只写既有招式行；没有这条招式 → 不改描述（不新建挂载点）', () => {
   const local = fakeAgentLocal()
-  const skills = [{ id: 'sk-1', agentId: 'test-agent', name: '强化特殊技：测试', note: '' }]
+  const skills = [{ id: 'sk-1', agentId: 'test-agent', name: '强化特殊技：测试', note: '', creationSource: 'nanoka' }]
   const plan = planBuffApply({
     kind: 'agent',
     local,

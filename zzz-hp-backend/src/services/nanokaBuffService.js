@@ -55,7 +55,8 @@ import {
   upsertAgent,
   upsertWengine,
 } from './calculatorBuffService.js'
-import { listAgentSkills, listSkills, upsertSkill } from './skillLibraryService.js'
+import { appendNanokaSkillNote, listAgentSkills, listSkills } from './skillLibraryService.js'
+import { isNanokaSkill, nanokaSkillProtectionReason } from '../utils/nanokaSkillReview.js'
 
 const KIND_LABELS = { agent: '角色', wengine: '音擎' }
 
@@ -844,15 +845,18 @@ export function resolveRowConflicts({ row, choices = {} } = {}) {
 
 // ================================================================== 写入计划（纯函数）
 
-/** 技能库里匹配「该技能的描述」落点（**只匹配既有招式，不新建**） */export function matchSkillDescTargets(skills = [], { agentId, skillName } = {}) {
+/** 优先匹配可写招式，库中仅有受保护匹配时保留身份供预览说明。 */
+export function matchSkillDescTargets(skills = [], { agentId, skillName } = {}) {
   const want = normalizeSkillName(skillName)
   if (!want) return []
   const forAgent = (Array.isArray(skills) ? skills : []).filter(
     (skill) => String(skill?.agentId ?? '') === String(agentId ?? ''),
   )
   const exact = forAgent.filter((skill) => normalizeSkillName(skill?.name) === want)
-  if (exact.length) return exact
-  return forAgent.filter((skill) => normalizeSkillName(skill?.name).startsWith(`${want}·`))
+  const segments = forAgent.filter((skill) => normalizeSkillName(skill?.name).startsWith(`${want}·`))
+  if (exact.some(isNanokaSkill)) return exact
+  if (segments.some(isNanokaSkill)) return [...exact, ...segments]
+  return exact.length ? exact : segments
 }
 
 /**
@@ -1053,6 +1057,13 @@ export function planBuffApply({ kind, local, rows = [], skills = [] } = {}) {
       continue
     }
     for (const skill of targets) {
+      if (!isNanokaSkill(skill)) {
+        skillPlan.set(String(skill.id), {
+          skillId: String(skill.id), skillName: String(skill.name ?? ''),
+          appended: false, duplicate: false, reason: nanokaSkillProtectionReason(skill),
+        })
+        continue
+      }
       const previous = skillPlan.get(String(skill.id))
       const next = appendSourceText(previous?.note ?? skill.note, sourceText)
       skillPlan.set(String(skill.id), {
@@ -1061,6 +1072,7 @@ export function planBuffApply({ kind, local, rows = [], skills = [] } = {}) {
         appended: Boolean(previous?.appended || next.appended),
         duplicate: Boolean(previous?.duplicate || next.duplicate),
         note: next.note,
+        sourceTexts: [...(previous?.sourceTexts ?? []), sourceText],
         reason: '',
       })
     }
@@ -1256,7 +1268,7 @@ export async function applyBuffItems({ kind, id, rows = [], dryRun = false } = {
       note: group.note ?? null,
       reason: group.reason ?? '',
     })),
-    skillDescs: plan.skills,
+    skillDescs: plan.skills.map(({ sourceTexts: _sourceTexts, ...skill }) => skill),
     invalid: plan.invalid,
     wouldWrite: !dryRun,
     writeError: '',
@@ -1289,9 +1301,18 @@ export async function applyBuffItems({ kind, id, rows = [], dryRun = false } = {
 
     for (const skill of plan.skills) {
       if (!skill.skillId || skill.appended !== true) continue
-      const target = skills.find((item) => String(item.id) === String(skill.skillId))
-      if (!target) continue
-      await upsertSkill({ ...target, note: skill.note })
+      const stored = await appendNanokaSkillNote(skill.skillId, (current) => {
+        const result = { note: current, appended: false, duplicate: false }
+        for (const sourceText of skill.sourceTexts) {
+          const next = appendSourceText(result.note, sourceText)
+          result.note = next.note
+          result.appended ||= next.appended
+          result.duplicate ||= next.duplicate
+        }
+        return result
+      })
+      const output = result.skillDescs.find(item => item.skillId === skill.skillId)
+      Object.assign(output, stored)
     }
   } catch (err) {
     result.writeError = err instanceof Error ? err.message : String(err)
