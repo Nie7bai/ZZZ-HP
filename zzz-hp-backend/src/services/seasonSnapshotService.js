@@ -1,4 +1,4 @@
-import { assertCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
+import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import pool from '../config/db.js'
 import { listBossInfoByNames, upsertBossInfo } from './bossInfoService.js'
 import { createBoss, createBuff } from './dataService.js'
@@ -494,8 +494,7 @@ function buffImportPayload(row) {
 }
 
 export async function importSeasonSnapshot(raw) {
-  const snapshot = coerceSeasonSnapshot(raw)
-  assertCurrentSkillTargetDocument(snapshot, '期数快照')
+  const snapshot = coerceSeasonSnapshot(prepareCurrentSkillTargetDocument(raw, '期数快照'))
   const summary = {
     scheme: snapshot.scheme,
     bosses: emptyTypeResult(),
@@ -584,7 +583,7 @@ export async function importSeasonSnapshot(raw) {
       const storyText = item.story_text ?? null
       const storyOptionsJson = item.story_options_json ?? null
       const layersJson = item.layers_json ?? null
-      const buffsJson = item.buffs_json ?? null
+      const buffsJson = item.buffs_json == null ? null : JSON.stringify(item.buffs_json)
       const sortOrder = Number(item.sort_order) || 0
       const periodName = item.period_name ?? ''
       if (existing.length) {

@@ -4,6 +4,7 @@ import { resolveAffixSkillTargetState } from '../shared/skillTargets.js'
 import {
   assertCurrentSkillTargetDocument,
   assertEffectSkillConditions,
+  prepareCurrentSkillTargetDocument,
 } from '../utils/calculatorSkillConditionValidation.js'
 
 /** 作用域（**数组口径**）：顶栏优先；兼容单值字符串 / 数组；两边都没有 → `undefined` */
@@ -390,16 +391,15 @@ export async function listAffixPreset(schemeName) {
  * 中途失败留下半份数据会让前端拿到残缺预设，比整体失败更难排查。
  */
 export async function replaceAffixPreset({ scheme, entries, groups }) {
-  const entryList = Array.isArray(entries) ? entries : []
+  const entryList = Array.isArray(entries)
+    ? entries.map((doc, index) => prepareCurrentSkillTargetDocument(doc, `第 ${index + 1} 条词条`))
+    : []
   const groupList = Array.isArray(groups) ? groups : []
 
   // 排序值唯一性（用户 2026-09-13「不允许重复保存」）：闸门放在写库之前，
   // 不经过控制器的调用方（脚本直接调 service）同样挡得住。
   assertUniqueSortValues(entryList, '条目', '条')
   assertUniqueSortValues(groupList, '分组', '个分组')
-  for (const [index, doc] of entryList.entries()) {
-    assertCurrentSkillTargetDocument(doc, `第 ${index + 1} 条词条`)
-  }
 
   await ensureTables()
   const schemeName = await resolveSchemeName(scheme)

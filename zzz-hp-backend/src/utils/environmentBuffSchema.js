@@ -1,4 +1,4 @@
-import { assertCurrentSkillTargetDocument } from './calculatorSkillConditionValidation.js'
+import { prepareCurrentSkillTargetDocument } from './calculatorSkillConditionValidation.js'
 import pool from '../config/db.js'
 
 let schemaEnsured = false
@@ -67,9 +67,9 @@ export function parseFieldBuffSetsJson(value) {
 }
 
 export function serializeFieldBuffSets(value) {
-  const sets = parseFieldBuffSetsJson(value)
+  const prepared = prepareCurrentSkillTargetDocument({ fieldBuffSets: value }, '场地 Buff')
+  const sets = parseFieldBuffSetsJson(prepared.fieldBuffSets)
   if (!sets.length) return null
-  assertCurrentSkillTargetDocument(sets, '场地 Buff')
   try {
     return JSON.stringify(JSON.parse(JSON.stringify(sets)))
   } catch {
@@ -194,7 +194,7 @@ export async function ensureEnvironmentBuffSchema() {
       if (!set) continue
       try {
         await pool.execute(`UPDATE boss_info SET field_buff_sets = ? WHERE id = ?`, [
-          JSON.stringify([set]),
+          serializeFieldBuffSets([set]),
           row.id,
         ])
       } catch (err) {
@@ -224,9 +224,9 @@ export function parseEffectBlocksJson(value) {
 }
 
 export function serializeEffectBlocks(value) {
-  const blocks = parseEffectBlocksJson(value)
+  const prepared = prepareCurrentSkillTargetDocument({ effectBlocks: value }, '环境 Buff')
+  const blocks = parseEffectBlocksJson(prepared.effectBlocks)
   if (!blocks) return null
-  assertCurrentSkillTargetDocument(blocks, '环境 Buff')
   try {
     return JSON.stringify(blocks)
   } catch {

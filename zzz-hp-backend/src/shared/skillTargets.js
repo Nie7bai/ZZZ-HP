@@ -27,6 +27,24 @@ function isSkillTypeId(value) {
   return typeof value === 'string' && Object.hasOwn(SKILL_TYPE_LABELS, value)
 }
 
+/** @type {Partial<Record<SkillTypeId, SkillTypeId[]>>} */
+const SKILL_TYPE_IMPLIES = {
+  dash: ['dodge'],
+  dodgeCounter: ['dodge'],
+  specialBasic: ['special'],
+  specialEnhanced: ['special'],
+}
+
+/** @param {SkillTypeId} type @returns {readonly SkillTypeId[]} */
+export function impliedSkillTypes(type) {
+  return Object.hasOwn(SKILL_TYPE_IMPLIES, type) ? SKILL_TYPE_IMPLIES[type] ?? [] : []
+}
+
+/** @param {SkillTypeId[] | null | undefined} types @param {SkillTypeId} wanted */
+export function skillTypesSatisfy(types, wanted) {
+  return Array.isArray(types) && types.some((type) => type === wanted || impliedSkillTypes(type).includes(wanted))
+}
+
 /** @param {unknown} value @returns {BuffSkillTarget | null} */
 export function normalizeNewBuffSkillTarget(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
@@ -73,7 +91,7 @@ export function resolveAffixSkillTargetState(topTargets, topPending, templateTar
 }
 
 const RETIRED_SKILL_FIELDS = [
-  'skillSubcategories', 'followUpSkillRules', 'buffAnchorId',
+  'skillSubcategories', 'followUpSkillRules', 'buffAnchorId', 'buff_anchor_id',
   'skillCategory', 'skillSubcategoryId', 'subcategoryId',
 ]
 

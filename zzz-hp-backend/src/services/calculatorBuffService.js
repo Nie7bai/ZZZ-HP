@@ -22,7 +22,7 @@ import {
   normalizeTeammateProfessions,
 } from '../utils/buffEffectConditions.js'
 import { normalizeSkillTargets } from '../shared/skillTargets.js'
-import { assertEffectSkillConditions, assertCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
+import { assertEffectSkillConditions, prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 
 const WENGINE_TABLE = '`W-Engine`'
 
@@ -811,13 +811,13 @@ export async function listCalculatorBuffs() {
   }
 }
 
-export async function upsertAgent(doc) {
+export async function upsertAgent(input) {
+  const doc = prepareCurrentSkillTargetDocument(input, '角色增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
   if (!id || !name) {
     throw new Error('角色 ID 与名称为必填项')
   }
-  assertCurrentSkillTargetDocument(doc, '角色增益保存')
 
   // 乐观锁：客户端带了「加载时拿到的 updated_at」就先校验，库里的行已经变了就直接抛 STALE_WRITE，
   // 一个字节都不写（管理端整份 mindscapeBuffs 覆盖就是这样悄悄吃掉别人改动的）。
@@ -891,8 +891,8 @@ export async function deleteAgent(id) {
   return { id }
 }
 
-export async function upsertBangboo(doc) {
-  assertCurrentSkillTargetDocument(doc, '邦布增益保存')
+export async function upsertBangboo(input) {
+  const doc = prepareCurrentSkillTargetDocument(input, '邦布增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
   if (!id || !name) {
@@ -982,13 +982,13 @@ export async function deleteBangboo(id) {
   return { id }
 }
 
-export async function upsertDriveDisc(doc) {
+export async function upsertDriveDisc(input) {
+  const doc = prepareCurrentSkillTargetDocument(input, '驱动盘增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
   if (!id || !name) {
     throw new Error('驱动盘 ID 与名称为必填项')
   }
-  assertCurrentSkillTargetDocument(doc, '驱动盘增益保存')
 
   const fourPieceBuffs = normalizeSelfTeamBuffs(doc.fourPieceBuffs ?? {})
   const twoPieceEffectBlocks = normalizeEffectBlocks(doc.twoPieceEffectBlocks)
@@ -1062,13 +1062,13 @@ export async function deleteDriveDisc(id) {
   return { id }
 }
 
-export async function upsertWengine(doc) {
+export async function upsertWengine(input) {
+  const doc = prepareCurrentSkillTargetDocument(input, '音擎增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
   if (!id || !name) {
     throw new Error('音擎 ID 与名称为必填项')
   }
-  assertCurrentSkillTargetDocument(doc, '音擎增益保存')
 
   const avatar_image = await resolveAvatarImageForUpsert(
     WENGINE_TABLE,

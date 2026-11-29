@@ -16,7 +16,7 @@ import type {
   CustomBuffStatKey,
   SkillCalcContext,
 } from '@/types/calculator'
-import { findRetiredSkillField, normalizeSkillTargets } from '@shared/skillTargets.js'
+import { findRetiredSkillField, normalizeSkillTargets, skillTypesSatisfy } from '@shared/skillTargets.js'
 import { BUFF_APPLY_TARGET_LABELS, CONVERT_FROM_OPTIONS } from '@/types/calculator'
 import {
   ATTRIBUTE_ANOMALY_FIELD_RENAMES,
@@ -39,7 +39,7 @@ import {
 } from '@/utils/skillTalentLevels'
 import { formatCalcDecimal, roundCalc } from '@/utils/calcNumberFormat'
 import { normalizeBuffMultFactorDelta } from '@/utils/multFactorPercent'
-import { expandSkillTypes, SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
+import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 // 只作类型导入：记录类型定义在 panelBuffCalc.ts，运行时不得反向依赖（Spec §2.2 第 2 项）
 import type {
   BuffEffectApplyStatus,
@@ -708,7 +708,7 @@ export function effectTargetsSkill(
 
 function skillTargetMatchesContext(target: BuffSkillTarget, ctx: SkillCalcContext): boolean {
   if (target.kind === 'skill') return ctx.skillId === target.skillId
-  return expandSkillTypes(ctx.skillTypes).includes(target.skillType)
+  return skillTypesSatisfy(ctx.skillTypes, target.skillType)
 }
 
 export function effectMatchesElement(effect: BuffEffect, element?: string): boolean {

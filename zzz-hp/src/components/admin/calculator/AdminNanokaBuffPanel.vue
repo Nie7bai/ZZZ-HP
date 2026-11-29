@@ -374,7 +374,7 @@ function slotEditValue(entry: SlotEntry): string {
 
 /**
  * 该槽位是不是**锁定**（用户 2026-10-21）：
- * - 整条不录（招式锚点关联不上）→ 全部槽位锁；
+ * - 招式目标待确认时锁定全部槽位；
  * - 该条被阻断（属性 / 动作 / 数值标了 `无法提取`）→ 软槽位先锁，硬槽位仍可改（补完自动解锁）。
  * 锁定态显示**当前值 + 禁用**，而不是一个空的「请选择…」。
  */
@@ -1508,7 +1508,7 @@ async function runApply(dryRun: boolean) {
   }
   if (!buildApplyRows().length) {
     messageKind.value = 'err'
-    message.value = '没有可写入的增益行（招式锚点关联不上的条目不录；被阻断的条目先补关键字）'
+    message.value = '没有可写入的增益行，请确认招式目标或补齐关键字。'
     return
   }
   writing.value = true

@@ -1,4 +1,5 @@
 import pool from '../config/db.js'
+import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import { getCrisisBaseHpByName } from '../utils/crisisHpCoeff.js'
 import { resolveAnomalyBarCoefficient } from '../utils/anomalyBarCoefficient.js'
 import {
@@ -329,7 +330,8 @@ export async function listBossInfoRecords({
   }
 }
 
-export async function updateBossInfoById(id, payload) {
+export async function updateBossInfoById(id, input) {
+  const payload = prepareCurrentSkillTargetDocument(input, '怪物场地 Buff')
   await ensureBossStaggerSchema()
   await ensureBossAnomalySchema()
   await ensureBossResistanceSchema()
@@ -436,7 +438,8 @@ export async function updateBossInfoById(id, payload) {
   }
 }
 
-export async function upsertBossInfo(payload) {
+export async function upsertBossInfo(input) {
+  const payload = prepareCurrentSkillTargetDocument(input, '怪物场地 Buff')
   await ensureBossStaggerSchema()
   await ensureBossAnomalySchema()
   await ensureBossResistanceSchema()

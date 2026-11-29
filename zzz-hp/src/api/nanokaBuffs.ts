@@ -1,5 +1,5 @@
 import { handleAdminSessionExpired, withAdminAuthHeaders } from '@/utils/adminAuth'
-import type { BuffApplyTarget, BuffEffect, BuffScope, BuffSkillTarget } from '@/types/calculator'
+import type { BuffApplyTarget, BuffEffect, BuffScope, BuffSkillTarget, SkillTypeId } from '@/types/calculator'
 
 /**
  * nanoka 增益（关键字 → 增益块）管理端接口。
@@ -114,7 +114,7 @@ export interface NanokaKeywordEffect {
   durationSeconds: number | null
   perStack: boolean
   /** 招式限定（`[普通攻击]` 这类），不是来源 / 落点 */
-  skillLimits: { name: string; category: string }[]
+  skillLimits: { name: string; skillType: SkillTypeId; title?: string }[]
   /**
    * **指代来源提示**（界面用，不入库）：这条靠前文语义（「该效果」指代 / 主语省略）才成立时标出来，
    * 例 `{ from: '上一句', fields: ['属性'], label: '依赖上一句 · 增伤' }`
@@ -130,7 +130,7 @@ export interface NanokaKeywordEffect {
    */
   collection?: { id: string; title: string; note: string; targetStat: string }
   anchors: NanokaKeywordAnchors
-  /** 锚点关联不上 → false（这条不录） */
+  /** 招式目标待确认时为 false。 */
   recorded: boolean
   dropReason: string
   unableSlots: string[]

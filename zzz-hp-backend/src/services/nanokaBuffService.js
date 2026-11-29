@@ -1,4 +1,4 @@
-import { assertEffectSkillConditions } from '../utils/calculatorSkillConditionValidation.js'
+import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 /**
  * nanoka 增益入库服务：**抽取（extract）/ 智能解析（parse）/ 写入（apply）**。
  *
@@ -181,8 +181,8 @@ export function resolveLocalWengine({ wengines, meta, detail, nanokaId } = {}) {
 
 /** 一条效果 → 写库用的完整字段（**只保留 schema 内的键**，界面上的展示字段丢掉） */
 export function sanitizeEffect(input, index = 0) {
-  assertEffectSkillConditions(input, '采集增益')
-  const raw = isPlainObject(input) ? input : {}
+  const prepared = prepareCurrentSkillTargetDocument(input, '采集增益')
+  const raw = isPlainObject(prepared) ? prepared : {}
   const stat = raw.stat
   if (!STAT_KEY_SET.has(stat) && !isCustomBuffStatKey(stat)) {
     throw new Error(`第 ${index + 1} 条效果的「属性」不是合法增益字段：${stat ?? ''}`)
@@ -327,6 +327,10 @@ function sameEffect(a, b) {
 }
 
 function validateBuffSkillTargets(row, skillIds) {
+  if (row?.anchors != null) {
+    if (!isPlainObject(row.anchors)) return '采集预览的招式目标格式无效'
+    prepareCurrentSkillTargetDocument(row.anchors, '采集预览的招式目标')
+  }
   if (row?.anchors?.ok === false || row?.anchors?.pendingTargets?.length || row?.effect?.skillTargetsPendingReview === true) {
     return '请先确认招式目标'
   }
@@ -548,7 +552,7 @@ export function appendMindscapeNote(notes, index, text) {
 // ================================================================== 抽取结果统计
 
 /**
- * 抽取结果统计（供接口消息用）：原文项 / 关键字 / 废原文 / 待补 / 招式锚点。
+ * 抽取结果统计（供接口消息用）：原文项 / 关键字 / 废原文 / 待补 / 招式目标。
  */
 export function summarizeItems(items = []) {
   const counts = {
@@ -1109,7 +1113,7 @@ export function buildLocalDoc({ kind, local, groups = [] } = {}) {
 
 /**
  * 抽取（**不写库**）：浏览器抓来的 nanoka 详情 → 原文项 + 关键字效果（层B/C）。
- * 读取角色和已有招式锚点，供按实际招式核对烬痕范围。
+ * 读取角色及招式，供按实际招式核对烬痕范围。
  */
 export async function extractBuffItems({ kind, nanokaId, meta, detail, termNames } = {}) {
   const normalizedKind = kind === 'wengine' ? 'wengine' : kind === 'agent' ? 'agent' : ''

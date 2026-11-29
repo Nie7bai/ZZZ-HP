@@ -23,7 +23,7 @@
 
 属性、条件、叠层、转模、分组及计算规则必须统一。任何其他差异必须事先取得用户明确确认，不能由实现者自行增加，也不能把当前缺陷写成额外 Buff 的专属规则。
 
-招式目标的类型目录、目标格式和词条目标优先级由前后端共用 [`skillTargets.js`](../../zzz-hp-backend/src/shared/skillTargets.js)。管理侧网页增益快照、命令行增益快照和环境 Buff 导入在写入前共用 [`assertCurrentSkillTargetDocument`](../../zzz-hp-backend/src/utils/calculatorSkillConditionValidation.js)，结构化环境效果中的 JSON 字符串同样接受校验。旧小类和旧锚点只供离线迁移，导入仍带旧字段的文档会报错。
+招式类型目录、父子类型匹配、目标格式和词条目标优先级由前后端共用 [`skillTargets.js`](../../zzz-hp-backend/src/shared/skillTargets.js)。网页、命令行、环境及期数 Buff 导入和 Nanoka 采集写入共用 [`prepareCurrentSkillTargetDocument`](../../zzz-hp-backend/src/utils/calculatorSkillConditionValidation.js)。写入使用解码并校验后的效果数据，仍带旧字段的文档会报错。旧小类和旧锚点只供离线迁移。
 
 ## F2. 全局设置不是“所有事件都无条件生效”
 

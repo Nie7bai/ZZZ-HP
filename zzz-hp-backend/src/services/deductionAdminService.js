@@ -5,6 +5,7 @@
  * 推演不用危局 ID 编码：节点自增 id，期数用 version + phase 定位。
  */
 import pool from '../config/db.js'
+import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import { ensureDeductionStoryOptionsColumn } from './deductionSchemaService.js'
 import { createBuff } from './dataService.js'
 import { ensureEnvironmentBuffSchema } from '../utils/environmentBuffSchema.js'
@@ -473,13 +474,14 @@ async function enrichBuffsWithSameNameEffects(buffs) {
   const sanitized = sanitizeBuffsForSave(buffs)
   if (!sanitized.length) return sanitized
   const map = await loadGlobalBuffEffectMap()
-  return sanitized.map((buff) => {
+  const enriched = sanitized.map((buff) => {
     const blocks = resolveEffectBlocksForName(buff.effect_blocks, buff.title, map)
     return {
       ...buff,
       effect_blocks: blocks?.length ? blocks : null,
     }
   })
+  return prepareCurrentSkillTargetDocument(enriched, '临界节点增益')
 }
 
 async function syncDeductionBuffsToTable(version, phase, buffs) {
@@ -661,7 +663,8 @@ export async function listDeductionNodes(version) {
   return nodes
 }
 
-export async function createDeductionNode(version, payload) {
+export async function createDeductionNode(version, input) {
+  const payload = prepareCurrentSkillTargetDocument(input, '临界节点')
   await ensureTable()
   const versionValue = String(version ?? '').trim()
   const phaseValue = normalizePhase(payload.phase)
@@ -714,7 +717,8 @@ export async function createDeductionNode(version, payload) {
   return { id: Number(res.insertId), nodeId, sortOrder }
 }
 
-export async function updateDeductionNode(id, payload) {
+export async function updateDeductionNode(id, input) {
+  const payload = prepareCurrentSkillTargetDocument(input, '临界节点')
   await ensureTable()
   const nodeId = Number(id)
   if (!Number.isInteger(nodeId) || nodeId <= 0) throw new Error('无效的节点 ID')

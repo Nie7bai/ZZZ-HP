@@ -25,6 +25,7 @@
  * 四类来源（都扫）：核心被动 / 额外能力 / 影画 1–6 / 招式文本 / 音擎精炼 1–5。
  */
 import { isCustomBuffStatKey } from '../../utils/calculatorBuffFields.js'
+import { normalizeNewBuffSkillTarget, skillTypesSatisfy } from '../../shared/skillTargets.js'
 import { normalizeTeammateProfessions } from '../../utils/buffEffectConditions.js'
 import { PROFESSION_ID_LABELS } from './nanokaBasicsMapper.js'
 import { normalizeSkillName } from './nanokaSkillMapper.js'
@@ -88,7 +89,7 @@ export const SLOT_LABELS = {
 }
 
 /**
- * 伤害类型槽位沿用 `scope` 字段，`无` 表示不限类型。招式限定由锚点单独传递。
+ * 伤害类型槽位沿用 `scope` 字段，`无` 表示不限类型。招式限定独立传递。
  */
 export const SCOPE_OPTIONS = [NONE, '锐化', '属性异常', '紊乱', '乱流', '异放', '耀变', '异化系数']
 
@@ -765,26 +766,26 @@ export function formatSourceBlock({ rawText, effects } = {}) {
   return lines.join('\n')
 }
 
-// ================================================================== 招式锚点（v3 变更 5 / 6）
+// ================================================================== 招式目标
 
 /**
  * 招式名 → 招式大类（复用仓库 `SkillCategoryId` 口径）。
  * **顺序即优先级**：越具体的越靠前（`强化特殊技` 必须先于 `特殊技`）。
  */
 export const SKILL_LIMIT_RULES = [
-  { name: '强化特殊技', category: 'special', skillType: 'specialEnhanced' },
-  { name: '特殊技', category: 'special', skillType: 'special' },
-  { name: '普通攻击', category: 'basic', skillType: 'basic' },
-  { name: '冲刺攻击', category: 'dodge', skillType: 'dash' },
-  { name: '闪避反击', category: 'dodge', skillType: 'dodgeCounter' },
-  { name: '闪避', category: 'dodge', skillType: 'dodge' },
-  { name: '招架支援', category: 'assist', skillType: 'assist' },
-  { name: '快速支援', category: 'assist', skillType: 'assist' },
-  { name: '支援突击', category: 'assist', skillType: 'assist' },
-  { name: '支援技', category: 'assist', skillType: 'assist' },
-  { name: '连携技', category: 'chain', skillType: 'chain' },
-  { name: '终结技', category: 'ultimate', skillType: 'ultimate' },
-  { name: '追加攻击', category: 'follow_up', skillType: 'followUp' },
+  { name: '强化特殊技', skillType: 'specialEnhanced' },
+  { name: '特殊技', skillType: 'special' },
+  { name: '普通攻击', skillType: 'basic' },
+  { name: '冲刺攻击', skillType: 'dash' },
+  { name: '闪避反击', skillType: 'dodgeCounter' },
+  { name: '闪避', skillType: 'dodge' },
+  { name: '招架支援', skillType: 'assist' },
+  { name: '快速支援', skillType: 'assist' },
+  { name: '支援突击', skillType: 'assist' },
+  { name: '支援技', skillType: 'assist' },
+  { name: '连携技', skillType: 'chain' },
+  { name: '终结技', skillType: 'ultimate' },
+  { name: '追加攻击', skillType: 'followUp' },
 ]
 
 /** 招式限定句里容易出现、但不是招式名的词（防误判） */
@@ -859,20 +860,6 @@ function detectBenefitingSkills(effectText, effectPremises) {
   return referenced.length === 1 ? referenced[0] : []
 }
 
-/** 旧大类 → 新招式类型（仅用于兼容阶段一手选整类） */
-function skillTypeFromCategory(category) {
-  return SKILL_LIMIT_RULES.find((rule) => rule.category === category)?.skillType ?? null
-}
-
-/** 类型蕴含：父类型条件也命中子类型招式。 */
-function skillTypesSatisfy(types, wanted) {
-  const list = Array.isArray(types) ? types : []
-  if (list.includes(wanted)) return true
-  if (wanted === 'special') return list.includes('specialBasic') || list.includes('specialEnhanced')
-  if (wanted === 'dodge') return list.includes('dash') || list.includes('dodgeCounter')
-  return false
-}
-
 /**
  * 招式限定 → 现行 BuffSkillTarget。
  *
@@ -902,8 +889,8 @@ export function resolveSkillAnchors({ limits = [], agentId = '', skills = [], da
   for (const limit of list) {
     const title = String(limit?.title ?? '').trim()
     if (!title) {
-      const skillType = limit?.skillType ?? skillTypeFromCategory(limit?.category)
-      if (skillType) pushTarget({ kind: 'skillType', skillType })
+      const target = normalizeNewBuffSkillTarget({ kind: 'skillType', skillType: limit?.skillType })
+      if (target) pushTarget(target)
       else pendingTargets.push({ name: String(limit?.name ?? ''), candidateSkillIds: [] })
       continue
     }
@@ -1177,7 +1164,7 @@ const EMBER_MARK_ACCUMULATION_RULES = [
   {
     type: 'named',
     pattern: /^(?<actor>[^，。；\s]+?)发动(?<names>\[[^\]]+\](?:、\[[^\]]+\])*)命中敌人造成伤害时，(?:均)?可使目标积攒(?:\[烬痕\])?，\[烬痕\]量等同于招式造成的实际伤害的(?<percent>\d+(?:\.\d+)?)%$/,
-    description: '自身，按原文明列的招式锚点匹配',
+    description: '自身，按原文列出的招式匹配',
   },
   {
     type: 'destruction',
@@ -1187,7 +1174,7 @@ const EMBER_MARK_ACCUMULATION_RULES = [
   {
     type: 'otherSharpen',
     pattern: /^(?<actor>[^，。；\s]+?)发动(?:其他|其余)招式命中敌人造成锐化伤害时，(?:也)?可使目标积攒(?<term>\[烬痕\])?，积攒量等同于(?:该次)?实际伤害的(?<percent>\d+(?:\.\d+)?)%$/,
-    description: '自身，排除核心被动已列招式和毁伤段，其余锐化招式按锚点匹配',
+    description: '自身，排除核心被动已列招式和毁伤段，匹配其余锐化招式',
   },
   {
     type: 'amountIncrease',
@@ -1696,7 +1683,7 @@ export function buildRulesTable() {
         ...SCOPE_RULES.map((rule) =>
           items(reText(rule.re), rule.id, SCOPE_SLOT_TO_ID[rule.id] ?? '', ''),
         ),
-        items('该句明确限定某招式（锚点匹配 / 建锚点）', '限定招式', 'skillTargets', '可手选整类或已有小类，可与伤害类型同时限制。'),
+        items('原文限定招式类型或点名招式', '限定招式', 'skillTargets', '可选择招式类型或具体招式，与伤害类型同时限制。点名招式无法唯一匹配时待人工确认。'),
         items('（没认出来）', NONE, 'general（不写 scope）', ''),
       ],
     },
@@ -1839,7 +1826,7 @@ const STRUCTURAL_CONDITION_RE = /刷新|单独结算|独立结算|重复触发|�
  *   - 失衡 / 非失衡 → `applySituation`
  *   - 队伍 / 职业条件 → `applyProfession` / `teamProfession*`
  *   - 默认启用和队友职业分别由各自槽位映射
- * （元素限定走 `元素` 槽位、招式限定走 `作用域` + 锚点、层数走 `层数` 槽位，都不算「条件」）
+ * （元素限定走 `元素` 槽位、招式限定单独用招式目标、层数走 `层数` 槽位）
  *
  * 判据本体在文件上方（`CONDITION_OPTIONS` 反向过滤要用它，所以定义提前了）。
  */
@@ -3017,7 +3004,7 @@ export function mapKeywordsToEffect(keyword = {}) {
     return value
   }
 
-  // v3 招式锚点：关联不上 → 这条不录（不新建挂载点、不动 schema）
+  // 无法唯一匹配的招式由管理员确认后才能写入。
   if (keyword.anchors?.ok === false || keyword.anchors?.pendingTargets?.length) {
     return {
       ok: false,
@@ -3029,7 +3016,7 @@ export function mapKeywordsToEffect(keyword = {}) {
       stat: '',
       statLabel: '',
       effect: null,
-      reason: keyword.anchors.reason || '招式目标关联不上 → 按 v3 规则这条不录',
+      reason: keyword.anchors.reason || '请先确认招式目标',
     }
   }
 

@@ -26,7 +26,7 @@ import {
   normalizeTwoPieceMods,
   normalizeWengineAdvancedStats,
 } from '../src/utils/calculatorBuffFields.js'
-import { assertCurrentSkillTargetDocument } from '../src/utils/calculatorSkillConditionValidation.js'
+import { prepareCurrentSkillTargetDocument } from '../src/utils/calculatorSkillConditionValidation.js'
 import { upsertDamageEventMode } from '../src/services/damageEventModeService.js'
 import { upsertSkill } from '../src/services/skillLibraryService.js'
 import { upsertSkillGroup } from '../src/services/skillGroupService.js'
@@ -222,8 +222,10 @@ async function main() {
     throw new Error(`Cache file not found: ${filePath}`)
   }
 
-  const data = JSON.parse(fs.readFileSync(filePath, 'utf8'))
-  assertCurrentSkillTargetDocument(data)
+  const data = prepareCurrentSkillTargetDocument(JSON.parse(fs.readFileSync(filePath, 'utf8')))
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('增益快照须为 JSON 对象')
+  }
   const agents = (data.agents ?? []).map(normalizeAgent).filter((x) => x.id)
   const bangboos = (data.bangboos ?? []).map(normalizeBangboo).filter((x) => x.id)
   const driveDiscs = (data.driveDiscs ?? []).map(normalizeDriveDisc).filter((x) => x.id)

@@ -1,4 +1,4 @@
-import { assertCurrentSkillTargetDocument } from './calculatorSkillConditionValidation.js'
+import { prepareCurrentSkillTargetDocument } from './calculatorSkillConditionValidation.js'
 /**
  * buff 表整表 / 按 mode 快照导出导入（危局 / 防卫 / 临界环境 Buff）
  */
@@ -24,7 +24,6 @@ function parseEffectBlocks(value) {
 
 function asJsonColumn(value) {
   if (value == null) return null
-  if (typeof value === 'string') return value
   return JSON.stringify(value)
 }
 
@@ -98,30 +97,49 @@ export async function exportBuffTableSnapshot(modeFilter = null) {
   }
 }
 
-/**
- * @param {object} payload
- * @param {{ replace?: boolean, mode?: string|null }} options
- */
-export async function importBuffTableSnapshot(payload, options = {}) {
-  assertCurrentSkillTargetDocument(payload, '环境 Buff 快照')
-  await ensureEnvironmentBuffSchema()
+/** 整表和 CLI 预检使用同一个写入计划。 */
+export function prepareBuffTableImport(input, options = {}) {
+  const payload = prepareCurrentSkillTargetDocument(input, '环境 Buff 快照')
   const replaceAll = Boolean(options.replace)
-  const modeFilter = normalizeMode(options.mode ?? payload?.modeFilter)
+  const requestedMode = options.mode ?? payload?.modeFilter
+  const modeFilter = normalizeMode(requestedMode)
+  if (requestedMode != null && !modeFilter) throw new Error('mode 须为 crisis / defense / deduction')
 
-  let items = Array.isArray(payload?.rows)
-    ? payload.rows
-    : Array.isArray(payload)
-      ? payload
-      : []
-  if (modeFilter) {
-    items = items.filter((item) => (normalizeMode(item.mode) || 'crisis') === modeFilter)
+  const source = Array.isArray(payload) ? payload : payload?.rows
+  if (!Array.isArray(source)) throw new Error('环境 Buff 快照缺少 rows 数组')
+  const items = []
+  const ids = new Set()
+  let skipped = 0
+  for (const row of source) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) throw new Error('环境 Buff 条目须为对象')
+    if (row.mode != null && !normalizeMode(row.mode)) {
+      throw new Error('环境 Buff 条目的 mode 须为 crisis / defense / deduction')
+    }
+    const item = normalizeRow(row)
+    if (modeFilter && item.mode !== modeFilter) continue
+    if (!item.buffName || !item.version || !item.phase) {
+      skipped += 1
+      continue
+    }
+    if (item.id != null) {
+      if (ids.has(item.id)) throw new Error('环境 Buff 快照有重复 ID ' + item.id)
+      ids.add(item.id)
+    }
+    items.push(item)
   }
+  if (replaceAll && !items.length) throw new Error('环境 Buff 覆盖至少需要一条有效记录')
+  return { items, skipped, replaceAll, modeFilter }
+}
+
+export async function importBuffTableSnapshot(payload, options = {}) {
+  const { items, skipped, replaceAll, modeFilter } = prepareBuffTableImport(payload, options)
+  await ensureEnvironmentBuffSchema()
 
   const summary = {
-    total: items.length,
+    total: items.length + skipped,
     inserted: 0,
     updated: 0,
-    skipped: 0,
+    skipped,
     replaced: replaceAll,
     modeFilter,
   }
@@ -138,13 +156,7 @@ export async function importBuffTableSnapshot(payload, options = {}) {
       }
     }
 
-    for (const rawItem of items) {
-      const item = normalizeRow(rawItem)
-      if (!item.buffName || !item.version || !item.phase) {
-        summary.skipped += 1
-        continue
-      }
-
+    for (const item of items) {
       const effectJson = asJsonColumn(item.effectBlocks)
       const paramsBase = [
         item.version,
