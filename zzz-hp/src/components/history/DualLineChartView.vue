@@ -150,6 +150,7 @@ const useConverted953 = ref(false)
 /** 各折线图显示开关；缺省视为显示 */
 const visibleSections = ref<Record<string, boolean>>({})
 const isDragging = ref(false)
+const dragPointerId = ref<number | null>(null)
 const dragMoved = ref(false)
 const dragStartX = ref(0)
 const dragScrollLeft = ref(0)
@@ -164,6 +165,8 @@ const tooltipPosition = ref({ left: '0px', top: '0px', transform: 'translate(-50
 const showSeriesTooltip = ref(false)
 const showRoomBuffTooltip = ref(false)
 
+/** 超过该位移才算拖动，避免手抖把点击吃掉 */
+const DRAG_THRESHOLD = 4
 const pointSpacingBase = 168
 const minChartWidthBase = 960
 const pointSpacingMobile = 118
@@ -1583,20 +1586,27 @@ function onPointerDown(event: PointerEvent) {
   dragMoved.value = false
   dragStartX.value = event.clientX
   dragScrollLeft.value = scrollRef.value.scrollLeft
-  scrollRef.value.setPointerCapture(event.pointerId)
+  dragPointerId.value = event.pointerId
 }
 
 function onPointerMove(event: PointerEvent) {
   if (!canDragScroll.value || !isDragging.value || !scrollRef.value) return
   const deltaX = event.clientX - dragStartX.value
-  if (Math.abs(deltaX) > 4) dragMoved.value = true
-  scrollRef.value.scrollLeft = dragScrollLeft.value - deltaX
+  if (!dragMoved.value && Math.abs(deltaX) > DRAG_THRESHOLD) {
+    dragMoved.value = true
+    // 真正开始拖动才捕获指针：否则普通的点击会被改派到容器，期数弹窗就点不出来了
+    if (dragPointerId.value !== null) {
+      scrollRef.value.setPointerCapture(dragPointerId.value)
+    }
+  }
+  if (dragMoved.value) scrollRef.value.scrollLeft = dragScrollLeft.value - deltaX
 }
 
 function onPointerUp(event: PointerEvent) {
   if (!scrollRef.value) return
   const wasDragging = isDragging.value
   isDragging.value = false
+  dragPointerId.value = null
   if (scrollRef.value.hasPointerCapture(event.pointerId)) {
     scrollRef.value.releasePointerCapture(event.pointerId)
   }
@@ -1612,7 +1622,7 @@ function onPointerUp(event: PointerEvent) {
 }
 
 function onWheel(event: WheelEvent) {
-  if (!isDetailMode.value || !scrollRef.value) return
+  if (!canDragScroll.value || !scrollRef.value) return
   // 仅在明确横向意图时接管滚轮，避免挡住整页纵向滚动
   const horizontalIntent =
     event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)
