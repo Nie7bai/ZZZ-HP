@@ -14,6 +14,8 @@ export interface BannerDetailRosterItem {
   role?: string
   rarity?: 'S' | 'A'
   source: 'limited' | 'standard'
+  /** 首次可获得日期 */
+  debut: string
 }
 
 export interface BannerDetail {
@@ -182,7 +184,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
               :key="`${item.source}-${item.name}`"
               class="banner-detail__grid-item"
               :class="`is-${item.rarity ?? 'S'}`"
-              :title="`${item.name}${item.element ? ` · ${item.element}` : ''}${item.role ? ` · ${item.role}` : ''}${item.source === 'standard' ? ' · 常驻' : ''}`"
+              :title="`${item.name}${item.element ? ` · ${item.element}` : ''}${item.role ? ` · ${item.role}` : ''}${item.source === 'standard' ? ' · 常驻' : ' · 限定'} · ${item.debut}`"
             >
               <img v-if="item.image" :src="item.image" :alt="item.name" />
               <span v-else class="banner-detail__grid-empty" />

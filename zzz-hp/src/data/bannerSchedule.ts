@@ -12,6 +12,8 @@ export interface BannerUpAgent {
   element?: string
   role?: string
   rarity?: 'S' | 'A'
+  /** 常驻角色的登场日期（YYYY-MM-DD）；限定角色用卡池开工日 */
+  availableFrom?: string
 }
 
 /** limited：独家频段；rerun-pick：独家重映（多角色同池复刻） */
@@ -86,6 +88,12 @@ const AGENT_META: Record<string, readonly [string, string, string]> = {
   '本': ['/character/benbigger.webp', '火', '防护'],
   '安东': ['/character/anton.webp', '电', '强攻'],
   '苍角': ['/character/soukaku.webp', '冰', '支援'],
+  '赛斯': ['/character/seth.webp', '电', '防护'],
+  '派派': ['/character/piper.webp', '物理', '异常'],
+  '露西': ['/character/lucy.webp', '火', '支援'],
+  '波可娜': ['/character/pulchra.webp', '物理', '击破'],
+  '潘引壶': ['/character/panyinhu.webp', '物理', '防护'],
+  '狛野真斗': ['/character/manato.webp', '火', '命破'],
 }
 
 function up(name: string, extra: { isNew?: boolean; rerun?: number } = {}): BannerUpAgent {
@@ -99,24 +107,31 @@ function up(name: string, extra: { isNew?: boolean; rerun?: number } = {}): Bann
   }
 }
 
-/** 开服即有的常驻角色（不通过 UP 获得） */
+/** 常驻角色（不通过 UP 获得），按登场日期排序 */
 export const STANDARD_AGENTS: BannerUpAgent[] = [
-  ['猫又', 'S'],
-  ['丽娜', 'S'],
-  ['珂蕾妲', 'S'],
-  ['莱卡恩', 'S'],
-  ['格莉丝', 'S'],
-  ['十一号', 'S'],
-  ['安比', 'A'],
-  ['妮可', 'A'],
-  ['比利', 'A'],
-  ['可琳', 'A'],
-  ['本', 'A'],
-  ['安东', 'A'],
-  ['苍角', 'A'],
-].map(([name, rarity]) => ({
+  ['猫又', 'S', '2024-07-04'],
+  ['丽娜', 'S', '2024-07-04'],
+  ['珂蕾妲', 'S', '2024-07-04'],
+  ['莱卡恩', 'S', '2024-07-04'],
+  ['格莉丝', 'S', '2024-07-04'],
+  ['十一号', 'S', '2024-07-04'],
+  ['安比', 'A', '2024-07-04'],
+  ['妮可', 'A', '2024-07-04'],
+  ['比利', 'A', '2024-07-04'],
+  ['可琳', 'A', '2024-07-04'],
+  ['本', 'A', '2024-07-04'],
+  ['安东', 'A', '2024-07-04'],
+  ['苍角', 'A', '2024-07-04'],
+  ['赛斯', 'A', '2024-08-14'],
+  ['派派', 'A', '2024-09-25'],
+  ['露西', 'A', '2024-09-25'],
+  ['波可娜', 'A', '2025-03-12'],
+  ['潘引壶', 'A', '2025-06-06'],
+  ['狛野真斗', 'A', '2025-10-15'],
+].map(([name, rarity, availableFrom]) => ({
   ...up(name as string),
   rarity: rarity as 'S' | 'A',
+  availableFrom: availableFrom as string,
 }))
 
 export const BANNER_PHASES: BannerPhaseRecord[] = [
@@ -540,6 +555,69 @@ export function resolveBannerSpans(
   }
 
   return spans
+}
+
+export interface BannerRosterItem {
+  name: string
+  image?: string
+  element?: string
+  role?: string
+  rarity?: 'S' | 'A'
+  /** limited：限定 UP 实装；standard：常驻 */
+  source: 'limited' | 'standard'
+  /** 首次可获得日期 */
+  debut: string
+}
+
+/**
+ * 截至某个卡池开池日已登场的角色：
+ * 常驻按登场日期收录（开服 13 名 + 后续追加的 A 级），限定按卡池先后累计去重。
+ */
+export function collectBannerRoster(
+  records: BannerPhaseRecord[],
+  startDate: string,
+): BannerRosterItem[] {
+  const roster: BannerRosterItem[] = []
+  const seen = new Set<string>()
+
+  const standards = STANDARD_AGENTS.filter(
+    (agent) => (agent.availableFrom ?? '0000-00-00') <= startDate,
+  ).sort((a, b) =>
+    (a.availableFrom ?? '').localeCompare(b.availableFrom ?? '') || a.name.localeCompare(b.name),
+  )
+  for (const agent of standards) {
+    seen.add(agent.name)
+    roster.push({
+      name: agent.name,
+      image: agent.image,
+      element: agent.element,
+      role: agent.role,
+      rarity: agent.rarity,
+      source: 'standard',
+      debut: agent.availableFrom ?? '',
+    })
+  }
+
+  const ordered = [...records]
+    .filter((record) => record.start <= startDate)
+    .sort((a, b) => a.start.localeCompare(b.start))
+  for (const record of ordered) {
+    for (const agent of record.agents) {
+      if (!agent.isNew || seen.has(agent.name)) continue
+      seen.add(agent.name)
+      roster.push({
+        name: agent.name,
+        image: agent.image,
+        element: agent.element,
+        role: agent.role,
+        rarity: 'S',
+        source: 'limited',
+        debut: record.start,
+      })
+    }
+  }
+
+  return roster
 }
 
 /** 供图例 / tooltip 使用的短标签：新角色标 (新)，复刻标 ①② */

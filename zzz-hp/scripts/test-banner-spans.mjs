@@ -7,6 +7,8 @@ import {
   BANNER_PHASES,
   formatBannerAgentLabel,
   normalizeBannerDate,
+  collectBannerRoster,
+  collectBannerRoster,
   resolveBannerSpans,
   STANDARD_AGENTS,
 } from '../src/data/bannerSchedule.ts'
@@ -114,6 +116,51 @@ check(
     2,
   ).map((span) => span.lane),
   [0, 1],
+)
+
+console.log('\n=== 常驻角色 ===')
+check('常驻共 19 名', STANDARD_AGENTS.length, 19)
+check(
+  '常驻分 S/A、都有头像和登场日期',
+  STANDARD_AGENTS.every(
+    (agent) =>
+      (agent.rarity === 'S' || agent.rarity === 'A') &&
+      Boolean(agent.image) &&
+      Boolean(agent.availableFrom),
+  ),
+  true,
+)
+
+console.log('\n=== 角色池按登场日期收录 ===')
+check(
+  '开服当天只有 13 名常驻',
+  collectBannerRoster(BANNER_PHASES, '2024-07-04').filter((item) => item.source === 'standard')
+    .length,
+  13,
+)
+check(
+  '1.1 当天收录赛斯',
+  collectBannerRoster(BANNER_PHASES, '2024-08-14').some((item) => item.name === '赛斯'),
+  true,
+)
+check(
+  '1.0 不含后续常驻 A 级',
+  ['派派', '露西', '波可娜', '潘引壶', '狛野真斗'].every(
+    (name) => !collectBannerRoster(BANNER_PHASES, '2024-07-04').some((item) => item.name === name),
+  ),
+  true,
+)
+check(
+  '3.3 上半：常驻 19 名且名单不重复',
+  (() => {
+    const roster = collectBannerRoster(BANNER_PHASES, '2026-10-21')
+    const names = roster.map((item) => item.name)
+    return [
+      roster.filter((item) => item.source === 'standard').length,
+      new Set(names).size === names.length,
+    ]
+  })(),
+  [19, true],
 )
 
 console.log('\n=== 标签 ===')
