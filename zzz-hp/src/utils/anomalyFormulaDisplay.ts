@@ -1,7 +1,7 @@
 import type { AnomalyDamageSubKind, DamageEventCritMode } from '@/types/calculator'
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { pickEventCritMultiplier, pickEventDamage } from '@/utils/damageEvent'
-import { customZoneResults, zoneLabel } from '@/zones/display'
+import { customZoneLabel, customZoneResults, zoneLabel } from '@/zones/display'
 
 export interface AnomalyFormulaAgentLabels {
   /**
@@ -292,7 +292,7 @@ export function buildAlignedAnomalyFormulaGroups(
     radiance: radianceChain,
   }[sub]
   damageGroup.terms.push(...customZoneResults(p).map((zone) => ({
-    label: zone.label,
+    label: customZoneLabel(zone),
     value: formatFormulaNumber(zone.value),
     tipsKey: zone.key,
   })))

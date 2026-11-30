@@ -1,5 +1,5 @@
 import { buildSkillCalcZoneRows, formatSkillMultZoneAsPercent, pickSkillMultPercentRatio, type SkillCalcZoneRow } from '@/utils/skillCalcZones'
-import { customZoneResults, formatCustomZoneFormula, zoneLabel } from '@/zones/display'
+import { customZoneLabel, customZoneResults, formatCustomZoneFormula, zoneLabel } from '@/zones/display'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import type { EventDamageInputUsage, BuffModSource } from '@/utils/panelBuffCalc'
 import { createEmptyBuffStatModifiers, BUFF_STAT_FIELDS } from '@/utils/calculatorUi'
@@ -211,7 +211,7 @@ export function buildEventValueTips(calculation: SkillFlowCalculationDetail): Re
   const skillCorrectionText = skillCorrection === 100 ? '' : ` × 招式修正 ${formatFormulaNumber(skillCorrection)}%`
   const staggerZoneName = zoneLabel(p, 'staggerMultiplier')
   const customZones = customZoneResults(p)
-  const customZoneItems = customZones.map((zone) => zone.label + ' ' + formatFormulaNumber(zone.value))
+  const customZoneItems = customZones.map((zone) => customZoneLabel(zone) + ' ' + formatFormulaNumber(zone.value))
   /** 最终伤害区：全局最后一道乘区，只有非 1 时才占位（避免默认噪声） */
   const finalDmgActive = Math.abs(p.finalDmgMultiplier - 1) > 1e-9
   const finalDmgZoneLine = `最终伤害区 ${formatFormulaNumber(p.finalDmgMultiplier)}（所有伤害最后乘一次）`

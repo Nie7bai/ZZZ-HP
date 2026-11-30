@@ -1,5 +1,5 @@
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
-import { ZONE_DEFINITION_BY_KEY } from './catalog'
+import { ZONE_DEFINITION_BY_KEY, ZONE_DEFINITIONS } from './catalog'
 import type { ZoneResult } from './types'
 
 /**
@@ -38,6 +38,17 @@ export function sortZonesByCatalog<T extends { order: number }>(zones: readonly 
 /** 已进入本次结算的自定义乘区，按配置顺序展示各自的倍率。 */
 export function customZoneResults(result: ZoneLabelSource | null | undefined): ZoneResult[] {
   return sortZonesByCatalog(Object.values(result?.zones ?? {}).filter((zone) => zone.group === 'custom'))
+}
+
+/** 内置乘区名：自定义乘区与它同名时（如方案里的「最终伤害区」）展示上要区分 */
+const BUILTIN_ZONE_LABELS = new Set(ZONE_DEFINITIONS.map((zone) => zone.label))
+
+/**
+ * 自定义乘区的展示名：与内置乘区同名时追加「（自定义乘区）」，
+ * 避免计算过程里并排出现两行同名乘区；不同名时保持登记名（烬痕区 / 一布之力区…）。
+ */
+export function customZoneLabel(zone: { label: string }): string {
+  return BUILTIN_ZONE_LABELS.has(zone.label) ? `${zone.label}（自定义乘区）` : zone.label
 }
 
 export function formatCustomZoneFormula(zone: ZoneResult | undefined): string | undefined {
@@ -104,7 +115,7 @@ export function buildPipelineStageRows(
   const customRows = customZoneResults(result).map((zone) => ({
     id: zone.key,
     kind: 'multiplier' as const,
-    label: zone.label,
+    label: customZoneLabel(zone),
     valueText: formatCustomZoneFormula(zone) ?? formatStageValue(zone.value, false),
   }))
   const resultIndex = rows.findIndex((row) => row.kind === 'final')

@@ -23,7 +23,7 @@ import { BUFF_STAT_ZONES, buffStatZoneOf } from '../src/utils/buffStatZones.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { testAgent, testSlot, makePanel, mindscapeWithEffects } from './_effectPipelineHarness.mjs'
-import { buildPipelineStageRows } from '../src/zones/display.ts'
+import { buildPipelineStageRows, customZoneLabel } from '../src/zones/display.ts'
 import { mapKeywordsToEffect, STAT_OPTIONS } from '../../zzz-hp-backend/src/services/nanoka/nanokaBuffExtractor.js'
 import { adaptZoneSchemes } from '../src/zones/schemeAdapter.ts'
 import {
@@ -356,7 +356,7 @@ for (const { damageType, emberFactor, fixture, hit, baseline } of paths) {
     const factors = [emberFactor, 1.2, 1.1]
     for (const [index, [key, , , , detailLabel]] of officialZones.entries()) {
       assert.equal(current.result.zones?.[key]?.value, factors[index])
-      assert.equal(rows.filter((row) => row.zoneKey === key && row.label === detailLabel).length, 1)
+      assert.equal(rows.filter((row) => row.zoneKey === key && row.label === customZoneLabel({ label: detailLabel })).length, 1)
     }
     closeTo(current.perHit, baseline.perHit * emberFactor * 1.2 * 1.1, damageType)
     closeTo(detail.evaluation.perHit, current.perHit, damageType)

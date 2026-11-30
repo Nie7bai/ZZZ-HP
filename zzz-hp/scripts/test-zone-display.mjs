@@ -273,6 +273,44 @@ check('异常基础：乘区组成含易伤区 / 精通区 / 等级区 / 特殊�
   near(itemValue(items, '特殊乘区'), p.specialMultiplier)
 })
 
+console.log('[8] 自定义乘区与内置同名时加标识（不出现两行同名乘区）')
+
+check('自定义「最终伤害区」显示为「最终伤害区（自定义乘区）」，内置那行保持原样', () => {
+  const result = {
+    finalDmgMultiplier: 2,
+    zones: {
+      'custom:finalDamage': {
+        key: 'custom:finalDamage',
+        label: '最终伤害区',
+        group: 'custom',
+        order: 201,
+        value: 1.2,
+      },
+      'custom:emberMark': {
+        key: 'custom:emberMark',
+        label: '烬痕区',
+        group: 'custom',
+        order: 200,
+        value: 1.6,
+      },
+      finalDmgMultiplier: {
+        key: 'finalDmgMultiplier',
+        label: '最终伤害区',
+        group: 'direct',
+        order: 108,
+        value: 2,
+      },
+    },
+  }
+  const labels = buildSkillCalcZoneRows(result, 'direct').map((row) => row.label)
+  assert.ok(labels.includes('最终伤害区（自定义乘区）'), labels.join(' | '))
+  // 同名乘区只剩内置那一行不带后缀
+  assert.equal(labels.filter((label) => label === '最终伤害区').length, 1, labels.join(' | '))
+  // 不与内置撞名的自定义乘区保持登记名
+  assert.ok(labels.includes('烬痕区'), labels.join(' | '))
+  assert.ok(!labels.includes('烬痕区（自定义乘区）'), labels.join(' | '))
+})
+
 console.log(`
 ${failed === 0 ? '✅ all passed' : '❌ failed'}（${passed} passed / ${failed} failed）`)
 if (failed) process.exit(1)

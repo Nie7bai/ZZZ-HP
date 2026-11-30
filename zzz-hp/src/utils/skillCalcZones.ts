@@ -1,7 +1,7 @@
 import type { SkillDamageType } from '@/types/calculator'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import type { DamageCalcResult } from '@/utils/damageCalc'
-import { customZoneResults, zoneLabel, type ZoneLabelSource } from '@/zones/display'
+import { customZoneLabel, customZoneResults, zoneLabel, type ZoneLabelSource } from '@/zones/display'
 
 export interface SkillCalcZoneRow {
   zoneKey?: string
@@ -203,7 +203,7 @@ export function buildSkillCalcZoneRows(
 ): SkillCalcZoneRow[] {
   const rows: SkillCalcZoneRow[] = customZoneResults(result).map((zone) => ({
     zoneKey: zone.key,
-    label: zone.label,
+    label: customZoneLabel(zone),
     value: formatZoneValue(zone.value),
     // 自定义乘区也带上数值：占比条与「隐藏乘区为 1」都按 zoneValue 判断
     zoneValue: zone.value,

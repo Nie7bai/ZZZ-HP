@@ -3,7 +3,7 @@ import type { PanelStats } from '@/types/calculatorPanel'
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { multFactorPercentToRatio } from '@/utils/multFactorPercent'
 import { pickEventCritMultiplier, pickEventDamage } from '@/utils/damageEvent'
-import { customZoneResults, zoneLabel } from '@/zones/display'
+import { customZoneLabel, customZoneResults, zoneLabel } from '@/zones/display'
 import type { SkillMultiplierSource } from '@/utils/skillIntrinsicMultipliers'
 
 export interface DirectFormulaTerm {
@@ -144,7 +144,7 @@ export function buildAlignedDirectFormulaGroup(
   })
 
   baseTerms.push(...customZoneResults(p).map((zone) => ({
-    label: zone.label,
+    label: customZoneLabel(zone),
     value: formatFormulaNumber(zone.value),
     tipsKey: zone.key,
   })))
