@@ -424,7 +424,7 @@ export type DisorderSectionKey =
   | 'generalMixed'
   | 'generalTrigger'
   | 'tail'
-  /** 公式尾段的独立乘区：内置「最终伤害区」、方案自定义乘区（烬痕区 / 一布之力区…） */
+  /** 公式尾段的独立乘区：内置「最终伤害区」、自定义乘区（烬痕区 / 一布之力区…） */
   | 'tailExtra'
 
 export const DISORDER_SECTION_META: ReadonlyArray<{
