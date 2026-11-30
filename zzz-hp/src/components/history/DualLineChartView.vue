@@ -185,6 +185,17 @@ function syncNarrowViewport() {
 
 const isDetailMode = computed(() => viewMode.value === 'detail')
 const isOverviewMode = computed(() => viewMode.value === 'overview')
+
+/** 总览缩放倍率：1 表示整版铺满，>1 时按像素宽度横向滚动 */
+const OVERVIEW_ZOOM_OPTIONS = [1, 1.5, 2, 3]
+const overviewZoom = ref(1)
+const isOverviewZoomed = computed(() => isOverviewMode.value && overviewZoom.value > 1)
+const chartSvgWidthStyle = computed(() =>
+  isOverviewZoomed.value ? `${chartWidth.value}px` : isOverviewMode.value ? '100%' : undefined,
+)
+const chartSvgMinWidth = computed(() =>
+  isDetailMode.value || isOverviewZoomed.value ? `${chartWidth.value}px` : undefined,
+)
 const showDates = computed(() => isDetailMode.value || !hideDatesInOverview.value)
 const isChartEmpty = computed(() => points.value.length === 0)
 const shouldRenderChart = computed(() => !isChartEmpty.value || props.showWhenEmpty)
@@ -256,7 +267,7 @@ const chartWidth = computed(() => {
   const pad = chartPadding.value
 
   if (isOverviewMode.value) {
-    return Math.max(minChartWidth.value, viewportWidth.value)
+    return Math.max(minChartWidth.value, viewportWidth.value) * overviewZoom.value
   }
 
   if (count <= 1) return minChartWidth.value
@@ -639,8 +650,10 @@ const hoveredChartPoint = computed(() =>
 const BANNER_LANE_HEIGHT = 36
 const BANNER_TRACK_PADDING = 8
 const BANNER_AVATAR_SIZE = 18
+const BANNER_AVATAR_MIN_SIZE = 12
 const BANNER_AVATAR_GAP = 3
 const BANNER_LABEL_FONT_SIZE = 11
+const BANNER_TIMEZONE_OFFSET = '+08:00'
 
 const bannerColumns = computed<BannerChartColumn[]>(() =>
   points.value.map((item) => {
@@ -665,6 +678,7 @@ interface BannerTrackAvatar {
   name: string
   href: string
   x: number
+  size: number
 }
 
 interface BannerTrackItem {
@@ -673,24 +687,36 @@ interface BannerTrackItem {
   x2: number
   y: number
   dashed: boolean
+  live: boolean
   title: string
   avatars: BannerTrackAvatar[]
   label: { text: string; x: number; anchor: 'middle' | 'start' } | null
+  frame: { x: number; y: number; width: number; height: number } | null
 }
 
 /** 文本宽度估算：中日韩字符按字号，空格 3px，其余 ASCII 按 0.5 字号 */
 function estimateBannerTextWidth(text: string) {
   let width = 0
   for (const char of text) {
+    const codePoint = char.codePointAt(0) ?? 0
     if (char === ' ') width += 3
-    else width += /[\x20-\x7F]/.test(char) ? BANNER_LABEL_FONT_SIZE * 0.5 : BANNER_LABEL_FONT_SIZE
+    else width += codePoint <= 0x7f ? BANNER_LABEL_FONT_SIZE * 0.5 : BANNER_LABEL_FONT_SIZE
   }
   return width
 }
 
+/** 卡池起止按国服时区判断是否仍在进行（今天落在区间内即「当期 UP」） */
+function isBannerLive(start: string, end: string) {
+  const nowMs = Date.now()
+  const startMs = Date.parse(`${start}T00:00:00${BANNER_TIMEZONE_OFFSET}`)
+  const endMs = Date.parse(`${end}T23:59:59${BANNER_TIMEZONE_OFFSET}`)
+  return !Number.isNaN(startMs) && !Number.isNaN(endMs) && nowMs >= startMs && nowMs <= endMs
+}
+
 /**
- * 卡池轨道的几何：每段卡池落在它覆盖的第一期左边缘到最后一期右边缘之间，
- * 头像贴在线段上方居左，放得下时在线段中间补名字；放不下就只留头像，再放不下就只留线。
+ * 卡池轨道的几何：每段卡池落在它覆盖的第一期左边缘到最后一期右边缘之间。
+ * 头像优先显示并按可用宽度缩到 12px；仍放不下时只保留第一个（新）角色。
+ * 名字只在头像之后还有余量时补上；当期 UP 额外描一圈框线。
  */
 const bannerTrackSpans = computed<BannerTrackItem[]>(() => {
   const zones = columnZones.value
@@ -705,40 +731,45 @@ const bannerTrackSpans = computed<BannerTrackItem[]>(() => {
     const x1 = first.x1 + 4
     const x2 = last.x2 - 4
     const width = x2 - x1
-    if (width < 12) continue
+    if (width < 6) continue
 
     const y = trackHeight - BANNER_TRACK_PADDING / 2 - span.lane * BANNER_LANE_HEIGHT
+    const live = isBannerLive(span.start, span.end)
     const text = span.agents.map(formatBannerAgentLabel).join(' / ')
-    const avatars = span.agents.flatMap((agent, index) =>
+    const images = span.agents.flatMap((agent, index) =>
       agent.image
         ? [{ key: `${span.key}-${index}`, name: agent.name, href: resolveAssetUrl(agent.image) ?? '' }]
         : [],
     )
-    const avatarWidth = avatars.length
-      ? avatars.length * BANNER_AVATAR_SIZE + (avatars.length - 1) * BANNER_AVATAR_GAP
-      : 0
+
+    const available = width - 6
+    let size = BANNER_AVATAR_SIZE
+    let groupWidth = images.length * size + Math.max(0, images.length - 1) * BANNER_AVATAR_GAP
+    while (groupWidth > available && size > BANNER_AVATAR_MIN_SIZE) {
+      size -= 2
+      groupWidth = images.length * size + Math.max(0, images.length - 1) * BANNER_AVATAR_GAP
+    }
+    let shown = images
+    if (images.length > 1 && groupWidth > available) {
+      shown = images.slice(0, 1)
+      size = Math.max(8, Math.min(size, available))
+      groupWidth = size
+    }
+    const avatarWidth = shown.length ? groupWidth : 0
     const textWidth = estimateBannerTextWidth(text)
-    const available = width - 8
-    const showAvatars = avatars.length > 0 && avatarWidth <= available
-    const showLabel =
-      textWidth <= available &&
-      (!showAvatars || avatarWidth + 6 + textWidth <= available)
-    const contentWidth =
-      (showAvatars ? avatarWidth : 0) +
-      (showAvatars && showLabel ? 6 : 0) +
-      (showLabel ? textWidth : 0)
-    const startX = x1 + (width - contentWidth) / 2
-    const placedAvatars = showAvatars
-      ? avatars.map((avatar, index) => ({
-          ...avatar,
-          x: startX + index * (BANNER_AVATAR_SIZE + BANNER_AVATAR_GAP),
-        }))
-      : []
+    const showLabel = text.length > 0 && avatarWidth + 6 + textWidth <= available
+    const contentWidth = avatarWidth + (showLabel ? 6 + textWidth : 0)
+    const startX = x1 + Math.max(0, (width - contentWidth) / 2)
+    const placedAvatars = shown.map((avatar, index) => ({
+      ...avatar,
+      size,
+      x: startX + index * (size + BANNER_AVATAR_GAP),
+    }))
     const label = showLabel
       ? {
           text,
-          x: showAvatars ? startX + avatarWidth + 6 : x1 + width / 2,
-          anchor: (showAvatars ? 'start' : 'middle') as 'start' | 'middle',
+          x: startX + avatarWidth + 6,
+          anchor: 'start' as const,
         }
       : null
 
@@ -748,12 +779,32 @@ const bannerTrackSpans = computed<BannerTrackItem[]>(() => {
       x2,
       y,
       dashed: span.kind === 'rerun-pick',
-      title: `${span.title}：${text}`,
+      live,
+      title: `${span.title}${live ? '（当期 UP）' : ''}：${text}`,
       avatars: placedAvatars,
       label,
+      frame:
+        live && avatarWidth
+          ? {
+              x: startX - 3,
+              y: y - size - 8,
+              width: avatarWidth + 6,
+              height: size + 6,
+            }
+          : null,
     })
   }
   return items
+})
+
+/** 期数分隔虚线：从卡池轨道一路贯穿到折线图底部，便于把卡池区间对到期数 */
+const phaseGuideXs = computed(() => {
+  const zones = columnZones.value
+  if (!zones.length || !bannerSpans.value.length) return []
+  const xs = zones.map((zone) => zone.x1)
+  const lastZone = zones[zones.length - 1]
+  if (lastZone) xs.push(lastZone.x2)
+  return xs
 })
 
 const bannerTrackAriaLabel = computed(() =>
@@ -1712,6 +1763,23 @@ watch(phaseSearchQuery, () => {
             总览
           </button>
         </div>
+        <div
+          v-if="isOverviewMode && !isChartEmpty"
+          class="mode-toggle"
+          role="group"
+          aria-label="总览缩放"
+        >
+          <button
+            v-for="zoom in OVERVIEW_ZOOM_OPTIONS"
+            :key="zoom"
+            type="button"
+            class="mode-btn mode-btn--compact"
+            :class="{ active: overviewZoom === zoom }"
+            @click="overviewZoom = zoom"
+          >
+            {{ zoom }}×
+          </button>
+        </div>
         <form v-if="!isChartEmpty" class="phase-search" @submit.prevent="onPhaseSearch">
           <input
             v-model="phaseSearchQuery"
@@ -1806,6 +1874,7 @@ watch(phaseSearchQuery, () => {
       :class="{
         'is-dragging': isDragging,
         'charts-scroll--overview': isOverviewMode,
+        'charts-scroll--zoom': isOverviewZoomed,
         'charts-scroll--page': pageScroll,
       }"
       @pointerdown="onPointerDown"
@@ -1817,7 +1886,11 @@ watch(phaseSearchQuery, () => {
     >
       <div
         class="charts-stack"
-        :class="{ 'charts-stack--overview': isOverviewMode, 'charts-stack--page': pageScroll }"
+        :class="{
+          'charts-stack--overview': isOverviewMode,
+          'charts-stack--zoom': isOverviewZoomed,
+          'charts-stack--page': pageScroll,
+        }"
       >
         <section v-if="bannerTrackSpans.length && isSectionVisible('hp')" class="chart-section chart-section--banner">
           <div class="y-axis-title banner-track-axis" aria-hidden="true">卡池</div>
@@ -1827,17 +1900,29 @@ watch(phaseSearchQuery, () => {
               :viewBox="`0 0 ${chartWidth} ${bannerTrackHeight}`"
               :style="{
                 height: `${bannerTrackHeight}px`,
-                width: isOverviewMode ? '100%' : undefined,
-                minWidth: isDetailMode ? `${chartWidth}px` : undefined,
+                width: chartSvgWidthStyle,
+                minWidth: chartSvgMinWidth,
               }"
               role="img"
               :aria-label="bannerTrackAriaLabel"
             >
+              <line
+                v-for="(x, index) in phaseGuideXs"
+                :key="`track-guide-${index}`"
+                class="phase-guide"
+                :x1="x"
+                y1="0"
+                :x2="x"
+                :y2="bannerTrackHeight"
+              />
               <g v-for="item in bannerTrackSpans" :key="item.key">
                 <title>{{ item.title }}</title>
                 <line
                   class="banner-track__line"
-                  :class="{ 'banner-track__line--dashed': item.dashed }"
+                  :class="{
+                    'banner-track__line--dashed': item.dashed,
+                    'banner-track__line--live': item.live,
+                  }"
                   :x1="item.x1"
                   :y1="item.y"
                   :x2="item.x2"
@@ -1857,15 +1942,24 @@ watch(phaseSearchQuery, () => {
                   :x2="item.x2"
                   :y2="item.y - 7"
                 />
+                <rect
+                  v-if="item.frame"
+                  class="banner-track__frame"
+                  :x="item.frame.x"
+                  :y="item.frame.y"
+                  :width="item.frame.width"
+                  :height="item.frame.height"
+                  rx="5"
+                />
                 <image
                   v-for="avatar in item.avatars"
                   :key="avatar.key"
                   class="banner-track__avatar"
                   :href="avatar.href"
                   :x="avatar.x"
-                  :y="item.y - 24"
-                  :width="18"
-                  :height="18"
+                  :y="item.y - avatar.size - 6"
+                  :width="avatar.size"
+                  :height="avatar.size"
                   preserveAspectRatio="xMidYMid meet"
                 >
                   <title>{{ avatar.name }}</title>
@@ -1897,8 +1991,8 @@ watch(phaseSearchQuery, () => {
               :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
               :style="{
                 height: `${chartHeight}px`,
-                width: isOverviewMode ? '100%' : undefined,
-                minWidth: isDetailMode ? `${chartWidth}px` : undefined,
+                width: chartSvgWidthStyle,
+                minWidth: chartSvgMinWidth,
               }"
               role="img"
               :aria-label="displayHpAriaLabel"
@@ -1916,6 +2010,16 @@ watch(phaseSearchQuery, () => {
                 :x2="chartPadding.left"
                 :y2="chartPadding.top + plotHeight"
                 class="axis-line"
+              />
+
+              <line
+                v-for="(x, index) in phaseGuideXs"
+                :key="`hp-guide-${index}`"
+                class="phase-guide"
+                :x1="x"
+                y1="0"
+                :x2="x"
+                :y2="chartPadding.top + plotHeight"
               />
 
               <g v-for="tick in hpYTicks" :key="`hp-${tick}`">
@@ -2112,8 +2216,8 @@ watch(phaseSearchQuery, () => {
               :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
               :style="{
                 height: `${chartHeight}px`,
-                width: isOverviewMode ? '100%' : undefined,
-                minWidth: isDetailMode ? `${chartWidth}px` : undefined,
+                width: chartSvgWidthStyle,
+                minWidth: chartSvgMinWidth,
               }"
               role="img"
               :aria-label="displayExpansionAriaLabel"
@@ -2323,8 +2427,8 @@ watch(phaseSearchQuery, () => {
               :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
               :style="{
                 height: `${chartHeight}px`,
-                width: isOverviewMode ? '100%' : undefined,
-                minWidth: isDetailMode ? `${chartWidth}px` : undefined,
+                width: chartSvgWidthStyle,
+                minWidth: chartSvgMinWidth,
               }"
               role="img"
               :aria-label="`${series.marker.label}相对膨胀折线图`"
@@ -2487,8 +2591,8 @@ watch(phaseSearchQuery, () => {
               :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
               :style="{
                 height: `${chartHeight}px`,
-                width: isOverviewMode ? '100%' : undefined,
-                minWidth: isDetailMode ? `${chartWidth}px` : undefined,
+                width: chartSvgWidthStyle,
+                minWidth: chartSvgMinWidth,
               }"
               role="img"
               :aria-label="COEFF_CHART_TITLE"
@@ -2672,8 +2776,8 @@ watch(phaseSearchQuery, () => {
                 :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
                 :style="{
                   height: `${chartHeight}px`,
-                  width: isOverviewMode ? '100%' : undefined,
-                  minWidth: isDetailMode ? `${chartWidth}px` : undefined,
+                  width: chartSvgWidthStyle,
+                  minWidth: chartSvgMinWidth,
                 }"
                 role="img"
                 :aria-label="COEFF_EXPANSION_CHART_TITLE"
@@ -3295,6 +3399,11 @@ html[data-theme='dark'] .y-axis-title-hp {
 
 .chart-section--banner {
   align-items: flex-end;
+  /* 折线图最高刻度会画到图框上沿之外；轨道用面板底色盖住这一段，避免看起来属于卡池 */
+  position: relative;
+  z-index: 2;
+  background: var(--color-background-soft);
+  margin-bottom: 8px;
 }
 
 .banner-track-axis {
@@ -3308,6 +3417,15 @@ html[data-theme='dark'] .y-axis-title-hp {
   overflow: visible;
 }
 
+/* 期数分隔虚线：卡池轨道与折线图共用同一 x，贯穿后便于对齐 */
+.phase-guide {
+  stroke: var(--color-border);
+  stroke-width: 1;
+  stroke-dasharray: 4 5;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
 .banner-track__line {
   stroke: #b08320;
   stroke-width: 1.5;
@@ -3318,6 +3436,11 @@ html[data-theme='dark'] .y-axis-title-hp {
   stroke-dasharray: 6 4;
 }
 
+.banner-track__line--live {
+  stroke: #e8b53c;
+  stroke-width: 2.5;
+}
+
 .banner-track__cap {
   stroke: #b08320;
   stroke-width: 1.5;
@@ -3325,11 +3448,26 @@ html[data-theme='dark'] .y-axis-title-hp {
   opacity: 0.75;
 }
 
+.banner-track__frame {
+  fill: none;
+  stroke: #e8b53c;
+  stroke-width: 1.5;
+}
+
 .banner-track__label {
   fill: var(--color-heading);
   font-size: 11px;
   opacity: 0.82;
   pointer-events: none;
+}
+
+.charts-scroll--overview.charts-scroll--zoom {
+  overflow-x: auto;
+  cursor: grab;
+}
+
+.charts-stack--overview.charts-stack--zoom {
+  width: max-content;
 }
 
 .hover-guide {

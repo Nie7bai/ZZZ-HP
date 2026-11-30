@@ -369,6 +369,9 @@ export interface BannerSpan {
   lane: number
   kind: BannerKind
   title: string
+  /** 卡池起止（含当天），供「当期 UP」判断使用 */
+  start: string
+  end: string
   agents: BannerUpAgent[]
 }
 
@@ -451,6 +454,8 @@ export function resolveBannerSpans(
       lane,
       kind: candidate.record.kind ?? 'limited',
       title: bannerTitle(candidate.record),
+      start: candidate.record.start,
+      end: candidate.record.end,
       agents: candidate.record.agents,
     })
   }
