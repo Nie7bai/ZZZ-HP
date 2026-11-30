@@ -1519,11 +1519,24 @@ const zoneTipKeys: Record<string, ValueTipsKey> = {
   局内攻击力:'remielSelfInCombatAtk',局内精通区:'remielSelfInCombatMasteryZone',特殊等级区:'remielSelfSpecialLevelZone',
 }
 
+/**
+ * 独立乘区（自定义乘区）恒等于 1 时在「计算过程」里没有信息量，直接不显示。
+ * 常规链路的乘区（攻击力 / 倍率 / 防御 / 抗性 / 增伤 / 易伤 / 暴击 / 结果行）即使为 1 也保留。
+ */
+function isTrivialZoneRow(row: {
+  zoneKey?: string
+  zoneValue?: number
+  isDamage?: boolean
+}): boolean {
+  if (row.isDamage || !row.zoneKey) return false
+  return typeof row.zoneValue === 'number' && Math.abs(row.zoneValue - 1) < 1e-6
+}
+
 /** 招式详情格子只适配布局和格式，来源及公式复用正式详情投影。 */
 export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): EventZoneDisplayRow[] {
   const d=calculation.evaluation, tips=buildEventValueTips(calculation)
   const usages=d.damageInputUsages!.filter(usage=>usage.usedView!=='convertSourcePanel')
-  return buildSkillCalcZoneRows(d.result,d.hit.skill.damageType).filter(row=>row.zoneKey || row.label!=='通用乘区').map(row=>{
+  return buildSkillCalcZoneRows(d.result,d.hit.skill.damageType).filter(row=>(row.zoneKey || row.label!=='通用乘区')&&!isTrivialZoneRow(row)).map(row=>{
     if (row.zoneKey) {
       const formula = formatCustomZoneFormula(d.result.zones?.[row.zoneKey])
       return {

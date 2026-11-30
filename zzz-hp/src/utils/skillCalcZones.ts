@@ -191,6 +191,7 @@ export function buildSkillCalcZoneRows(
     zoneKey: zone.key,
     label: zone.label,
     value: formatZoneValue(zone.value),
+    zoneValue: zone.value,
   }))
 
   if (damageType === 'radiance' && result.remielSelfRadianceActive) {
