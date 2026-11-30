@@ -190,6 +190,8 @@ const isOverviewMode = computed(() => viewMode.value === 'overview')
 const OVERVIEW_ZOOM_OPTIONS = [1, 1.5, 2, 3]
 const overviewZoom = ref(1)
 const isOverviewZoomed = computed(() => isOverviewMode.value && overviewZoom.value > 1)
+/** 详细模式，或总览放大到需要横向滚动时，都允许拖拽平移 */
+const canDragScroll = computed(() => isDetailMode.value || isOverviewZoomed.value)
 const chartSvgWidthStyle = computed(() =>
   isOverviewZoomed.value ? `${chartWidth.value}px` : isOverviewMode.value ? '100%' : undefined,
 )
@@ -647,10 +649,9 @@ const hoveredChartPoint = computed(() =>
   hoverIndex.value === null ? null : points.value[hoverIndex.value] ?? null,
 )
 
-const BANNER_LANE_HEIGHT = 36
+const BANNER_LANE_HEIGHT = 40
 const BANNER_TRACK_PADDING = 8
 const BANNER_AVATAR_SIZE = 18
-const BANNER_AVATAR_MIN_SIZE = 12
 const BANNER_AVATAR_GAP = 3
 const BANNER_LABEL_FONT_SIZE = 11
 const BANNER_TIMEZONE_OFFSET = '+08:00'
@@ -678,7 +679,21 @@ interface BannerTrackAvatar {
   name: string
   href: string
   x: number
-  size: number
+  y: number
+  /** 初次 UP 的角色，头像外描一圈 */
+  ring: boolean
+}
+
+interface BannerTrackTipAgent {
+  name: string
+  label: string
+}
+
+interface BannerTrackTip {
+  heading: string
+  range: string
+  duration: string
+  agents: BannerTrackTipAgent[]
 }
 
 interface BannerTrackItem {
@@ -689,9 +704,9 @@ interface BannerTrackItem {
   dashed: boolean
   live: boolean
   title: string
+  tip: BannerTrackTip
   avatars: BannerTrackAvatar[]
   label: { text: string; x: number; anchor: 'middle' | 'start' } | null
-  frame: { x: number; y: number; width: number; height: number } | null
 }
 
 /** 文本宽度估算：中日韩字符按字号，空格 3px，其余 ASCII 按 0.5 字号 */
@@ -713,10 +728,18 @@ function isBannerLive(start: string, end: string) {
   return !Number.isNaN(startMs) && !Number.isNaN(endMs) && nowMs >= startMs && nowMs <= endMs
 }
 
+function formatBannerDuration(start: string, end: string) {
+  const startMs = Date.parse(`${start}T00:00:00${BANNER_TIMEZONE_OFFSET}`)
+  const endMs = Date.parse(`${end}T00:00:00${BANNER_TIMEZONE_OFFSET}`)
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return ''
+  const days = Math.round((endMs - startMs) / 86_400_000) + 1
+  return `${days} 天`
+}
+
 /**
  * 卡池轨道的几何：每段卡池落在它覆盖的第一期左边缘到最后一期右边缘之间。
- * 头像优先显示并按可用宽度缩到 12px；仍放不下时只保留第一个（新）角色。
- * 名字只在头像之后还有余量时补上；当期 UP 额外描一圈框线。
+ * 头像固定 18px 不缩小；超出段宽时整体上抬一行并允许压到相邻段，
+ * 名字只在头像之后还有余量时补上；初次 UP 的头像描边，当期 UP 的线加粗。
  */
 const bannerTrackSpans = computed<BannerTrackItem[]>(() => {
   const zones = columnZones.value
@@ -738,40 +761,48 @@ const bannerTrackSpans = computed<BannerTrackItem[]>(() => {
     const text = span.agents.map(formatBannerAgentLabel).join(' / ')
     const images = span.agents.flatMap((agent, index) =>
       agent.image
-        ? [{ key: `${span.key}-${index}`, name: agent.name, href: resolveAssetUrl(agent.image) ?? '' }]
+        ? [
+            {
+              key: `${span.key}-${index}`,
+              name: agent.name,
+              href: resolveAssetUrl(agent.image) ?? '',
+              ring: Boolean(agent.isNew),
+            },
+          ]
         : [],
     )
 
     const available = width - 6
-    let size = BANNER_AVATAR_SIZE
-    let groupWidth = images.length * size + Math.max(0, images.length - 1) * BANNER_AVATAR_GAP
-    while (groupWidth > available && size > BANNER_AVATAR_MIN_SIZE) {
-      size -= 2
-      groupWidth = images.length * size + Math.max(0, images.length - 1) * BANNER_AVATAR_GAP
-    }
-    let shown = images
-    if (images.length > 1 && groupWidth > available) {
-      shown = images.slice(0, 1)
-      size = Math.max(8, Math.min(size, available))
-      groupWidth = size
-    }
-    const avatarWidth = shown.length ? groupWidth : 0
+    const avatarWidth = images.length
+      ? images.length * BANNER_AVATAR_SIZE + (images.length - 1) * BANNER_AVATAR_GAP
+      : 0
     const textWidth = estimateBannerTextWidth(text)
     const showLabel = text.length > 0 && avatarWidth + 6 + textWidth <= available
     const contentWidth = avatarWidth + (showLabel ? 6 + textWidth : 0)
-    const startX = x1 + Math.max(0, (width - contentWidth) / 2)
-    const placedAvatars = shown.map((avatar, index) => ({
+    const startX = x1 + (width - contentWidth) / 2
+    // 头像比段宽时上抬一行，给相邻段的线让位
+    const avatarTop = y - (avatarWidth > available ? 34 : 26)
+    const placedAvatars = images.map((avatar, index) => ({
       ...avatar,
-      size,
-      x: startX + index * (size + BANNER_AVATAR_GAP),
+      y: avatarTop,
+      x: startX + index * (BANNER_AVATAR_SIZE + BANNER_AVATAR_GAP),
     }))
     const label = showLabel
-      ? {
-          text,
-          x: startX + avatarWidth + 6,
-          anchor: 'start' as const,
-        }
+      ? { text, x: startX + avatarWidth + 6, anchor: 'start' as const }
       : null
+    const tip: BannerTrackTip = {
+      heading: `${span.title}${live ? '（进行中）' : ''}`,
+      range: `${span.start} → ${span.end}`,
+      duration: formatBannerDuration(span.start, span.end),
+      agents: span.agents.map((agent) => ({
+        name: agent.name,
+        label: agent.isNew
+          ? '初次 UP'
+          : agent.rerun
+            ? `第 ${agent.rerun} 次复刻`
+            : 'UP',
+      })),
+    }
 
     items.push({
       key: span.key,
@@ -780,22 +811,32 @@ const bannerTrackSpans = computed<BannerTrackItem[]>(() => {
       y,
       dashed: span.kind === 'rerun-pick',
       live,
-      title: `${span.title}${live ? '（当期 UP）' : ''}：${text}`,
+      title: `${tip.heading}｜${tip.range}（${tip.duration}）｜${text}`,
+      tip,
       avatars: placedAvatars,
       label,
-      frame:
-        live && avatarWidth
-          ? {
-              x: startX - 3,
-              y: y - size - 8,
-              width: avatarWidth + 6,
-              height: size + 6,
-            }
-          : null,
     })
   }
   return items
 })
+
+/** 卡池悬停小窗：跟随指针显示 UP / 复刻 与持续时间 */
+const bannerTip = ref<{ key: string; left: number; top: number; tip: BannerTrackTip } | null>(null)
+
+function showBannerTip(event: PointerEvent, item: BannerTrackItem) {
+  const rect = containerRef.value?.getBoundingClientRect()
+  if (!rect) return
+  bannerTip.value = {
+    key: item.key,
+    left: event.clientX - rect.left,
+    top: event.clientY - rect.top,
+    tip: item.tip,
+  }
+}
+
+function hideBannerTip() {
+  bannerTip.value = null
+}
 
 /** 期数分隔虚线：从卡池轨道一路贯穿到折线图底部，便于把卡池区间对到期数 */
 const phaseGuideXs = computed(() => {
@@ -1537,7 +1578,7 @@ onUnmounted(() => {
 })
 
 function onPointerDown(event: PointerEvent) {
-  if (!isDetailMode.value || !scrollRef.value || event.button !== 0) return
+  if (!canDragScroll.value || !scrollRef.value || event.button !== 0) return
   isDragging.value = true
   dragMoved.value = false
   dragStartX.value = event.clientX
@@ -1546,7 +1587,7 @@ function onPointerDown(event: PointerEvent) {
 }
 
 function onPointerMove(event: PointerEvent) {
-  if (!isDetailMode.value || !isDragging.value || !scrollRef.value) return
+  if (!canDragScroll.value || !isDragging.value || !scrollRef.value) return
   const deltaX = event.clientX - dragStartX.value
   if (Math.abs(deltaX) > 4) dragMoved.value = true
   scrollRef.value.scrollLeft = dragScrollLeft.value - deltaX
@@ -1868,6 +1909,20 @@ watch(phaseSearchQuery, () => {
       </span>
     </div>
 
+    <div v-if="bannerTip" class="banner-tip" :style="{ left: `${bannerTip.left}px`, top: `${bannerTip.top}px` }">
+      <div class="banner-tip__head">
+        <span>{{ bannerTip.tip.heading }}</span>
+        <span class="banner-tip__live" v-if="bannerTip.tip.heading.includes('进行中')">进行中</span>
+      </div>
+      <div class="banner-tip__range">{{ bannerTip.tip.range }}（{{ bannerTip.tip.duration }}）</div>
+      <ul class="banner-tip__agents">
+        <li v-for="agent in bannerTip.tip.agents" :key="agent.name">
+          <span>{{ agent.name }}</span>
+          <em>{{ agent.label }}</em>
+        </li>
+      </ul>
+    </div>
+
     <div
       ref="scrollRef"
       class="charts-scroll"
@@ -1915,8 +1970,19 @@ watch(phaseSearchQuery, () => {
                 :x2="x"
                 :y2="bannerTrackHeight"
               />
-              <g v-for="item in bannerTrackSpans" :key="item.key">
-                <title>{{ item.title }}</title>
+              <g
+                v-for="item in bannerTrackSpans"
+                :key="item.key"
+                @pointerenter="showBannerTip($event, item)"
+                @pointerleave="hideBannerTip"
+              >
+                <rect
+                  class="banner-track__hit"
+                  :x="item.x1"
+                  :y="item.y - 36"
+                  :width="item.x2 - item.x1"
+                  height="40"
+                />
                 <line
                   class="banner-track__line"
                   :class="{
@@ -1942,33 +2008,31 @@ watch(phaseSearchQuery, () => {
                   :x2="item.x2"
                   :y2="item.y - 7"
                 />
-                <rect
-                  v-if="item.frame"
-                  class="banner-track__frame"
-                  :x="item.frame.x"
-                  :y="item.frame.y"
-                  :width="item.frame.width"
-                  :height="item.frame.height"
-                  rx="5"
-                />
-                <image
-                  v-for="avatar in item.avatars"
-                  :key="avatar.key"
-                  class="banner-track__avatar"
-                  :href="avatar.href"
-                  :x="avatar.x"
-                  :y="item.y - avatar.size - 6"
-                  :width="avatar.size"
-                  :height="avatar.size"
-                  preserveAspectRatio="xMidYMid meet"
-                >
-                  <title>{{ avatar.name }}</title>
-                </image>
+                <g v-for="avatar in item.avatars" :key="avatar.key">
+                  <rect
+                    v-if="avatar.ring"
+                    class="banner-track__ring"
+                    :x="avatar.x - 2"
+                    :y="avatar.y - 2"
+                    :width="22"
+                    :height="22"
+                    rx="7"
+                  />
+                  <image
+                    class="banner-track__avatar"
+                    :href="avatar.href"
+                    :x="avatar.x"
+                    :y="avatar.y"
+                    width="18"
+                    height="18"
+                    preserveAspectRatio="xMidYMid meet"
+                  />
+                </g>
                 <text
                   v-if="item.label"
                   class="banner-track__label"
                   :x="item.label.x"
-                  :y="item.y - 10"
+                  :y="item.y - 16"
                   :text-anchor="item.label.anchor"
                 >
                   {{ item.label.text }}
@@ -3426,6 +3490,11 @@ html[data-theme='dark'] .y-axis-title-hp {
   pointer-events: none;
 }
 
+.banner-track__hit {
+  fill: transparent;
+  pointer-events: all;
+}
+
 .banner-track__line {
   stroke: #b08320;
   stroke-width: 1.5;
@@ -3448,10 +3517,66 @@ html[data-theme='dark'] .y-axis-title-hp {
   opacity: 0.75;
 }
 
-.banner-track__frame {
+.banner-track__ring {
   fill: none;
   stroke: #e8b53c;
   stroke-width: 1.5;
+}
+
+.banner-tip {
+  position: absolute;
+  z-index: 30;
+  transform: translate(-50%, calc(-100% - 10px));
+  min-width: 190px;
+  max-width: 280px;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--color-border-hover);
+  border-radius: 8px;
+  background: var(--color-background-soft);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  font-size: 12px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.banner-tip__head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 700;
+  color: var(--color-heading);
+}
+
+.banner-tip__live {
+  padding: 0 0.3rem;
+  border-radius: 4px;
+  background: #e8b53c;
+  color: #1c1a14;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.banner-tip__range {
+  color: var(--color-text);
+  opacity: 0.85;
+}
+
+.banner-tip__agents {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.banner-tip__agents li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  color: var(--color-heading);
+}
+
+.banner-tip__agents em {
+  color: #e8b53c;
+  font-style: normal;
 }
 
 .banner-track__label {
