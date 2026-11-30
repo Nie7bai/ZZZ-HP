@@ -652,7 +652,8 @@ const hoveredChartPoint = computed(() =>
   hoverIndex.value === null ? null : points.value[hoverIndex.value] ?? null,
 )
 
-const BANNER_LANE_HEIGHT = 40
+/** 一行放两组头像：正常行 + 上抬行，避免相邻段头像挤在一起 */
+const BANNER_LANE_HEIGHT = 56
 const BANNER_TRACK_PADDING = 8
 const BANNER_AVATAR_SIZE = 18
 const BANNER_AVATAR_GAP = 3
@@ -709,7 +710,7 @@ interface BannerTrackItem {
   title: string
   tip: BannerTrackTip
   avatars: BannerTrackAvatar[]
-  label: { text: string; x: number; anchor: 'middle' | 'start' } | null
+  label: { text: string; x: number; y: number; anchor: 'middle' | 'start' } | null
 }
 
 /** 文本宽度估算：中日韩字符按字号，空格 3px，其余 ASCII 按 0.5 字号 */
@@ -749,15 +750,17 @@ const bannerTrackSpans = computed<BannerTrackItem[]>(() => {
   if (!zones.length || !bannerSpans.value.length) return []
 
   const trackHeight = bannerTrackHeight.value
+  const rowOccupancy = new Map<string, number>()
   const items: BannerTrackItem[] = []
   for (const span of bannerSpans.value) {
     const first = zones[span.firstIndex]
     const last = zones[span.lastIndex]
     if (!first || !last) continue
-    const x1 = first.x1 + 4
-    const x2 = last.x2 - 4
+    // 按期数列内的日期比例定位端点：只压到某期几天就只占那几天对应的宽度
+    const x1 = first.x1 + first.width * span.startRatio
+    const x2 = last.x1 + last.width * span.endRatio
     const width = x2 - x1
-    if (width < 6) continue
+    if (width < 3) continue
 
     const y = trackHeight - BANNER_TRACK_PADDING / 2 - span.lane * BANNER_LANE_HEIGHT
     const live = isBannerLive(span.start, span.end)
@@ -783,15 +786,22 @@ const bannerTrackSpans = computed<BannerTrackItem[]>(() => {
     const showLabel = text.length > 0 && avatarWidth + 6 + textWidth <= available
     const contentWidth = avatarWidth + (showLabel ? 6 + textWidth : 0)
     const startX = x1 + (width - contentWidth) / 2
-    // 头像比段宽时上抬一行，给相邻段的线让位
-    const avatarTop = y - (avatarWidth > available ? 34 : 26)
+    // 与同一行上一段头像横向相撞时抬到上面一行，宁可错位也不叠在一起
+    const rowKey = (row: number) => `${span.lane}-${row}`
+    const collides = (row: number) => (rowOccupancy.get(rowKey(row)) ?? -Infinity) > startX - 2
+    const avatarRow = collides(0) ? 1 : 0
+    rowOccupancy.set(
+      rowKey(avatarRow),
+      Math.max(rowOccupancy.get(rowKey(avatarRow)) ?? -Infinity, startX + avatarWidth + 2),
+    )
+    const avatarTop = y - (avatarRow === 1 ? 48 : 26)
     const placedAvatars = images.map((avatar, index) => ({
       ...avatar,
       y: avatarTop,
       x: startX + index * (BANNER_AVATAR_SIZE + BANNER_AVATAR_GAP),
     }))
     const label = showLabel
-      ? { text, x: startX + avatarWidth + 6, anchor: 'start' as const }
+      ? { text, x: startX + avatarWidth + 6, y: avatarTop + 14, anchor: 'start' as const }
       : null
     const tip: BannerTrackTip = {
       heading: `${span.title}${live ? '（进行中）' : ''}`,
@@ -1988,10 +1998,10 @@ watch(phaseSearchQuery, () => {
               >
                 <rect
                   class="banner-track__hit"
-                  :x="item.x1"
-                  :y="item.y - 36"
-                  :width="item.x2 - item.x1"
-                  height="40"
+                  :x="Math.min(item.x1, item.x1 - 2)"
+                  :y="item.y - 52"
+                  :width="Math.max(item.x2 - item.x1, 8)"
+                  height="56"
                 />
                 <line
                   class="banner-track__line"
@@ -2019,14 +2029,12 @@ watch(phaseSearchQuery, () => {
                   :y2="item.y - 7"
                 />
                 <g v-for="avatar in item.avatars" :key="avatar.key">
-                  <rect
+                  <circle
                     v-if="avatar.ring"
                     class="banner-track__ring"
-                    :x="avatar.x - 2"
-                    :y="avatar.y - 2"
-                    :width="22"
-                    :height="22"
-                    rx="7"
+                    :cx="avatar.x + 9"
+                    :cy="avatar.y + 9"
+                    r="10.5"
                   />
                   <image
                     class="banner-track__avatar"
@@ -2042,7 +2050,7 @@ watch(phaseSearchQuery, () => {
                   v-if="item.label"
                   class="banner-track__label"
                   :x="item.label.x"
-                  :y="item.y - 16"
+                  :y="item.label.y"
                   :text-anchor="item.label.anchor"
                 >
                   {{ item.label.text }}

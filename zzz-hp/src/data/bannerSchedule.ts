@@ -365,6 +365,10 @@ export interface BannerSpan {
   key: string
   firstIndex: number
   lastIndex: number
+  /** 在首列内的起始比例 0~1（卡池比该期晚开始时 > 0） */
+  startRatio: number
+  /** 在末列内的结束比例 0~1（卡池提前结束时 < 1） */
+  endRatio: number
   /** 轨道行号，0 最靠近折线图 */
   lane: number
   kind: BannerKind
@@ -393,8 +397,9 @@ function bannerTitle(record: BannerPhaseRecord): string {
 }
 
 /**
- * 把卡池映射到折线图的期数列上：一期（一列）的中点落在卡池区间内即视为被覆盖，
- * 区间首尾直接落在期数列边缘，不做日期插值。
+ * 把卡池映射到折线图的期数列上：按期数列与卡池区间的**日期重叠天数**计算覆盖比例。
+ * 首列从卡池开始日对应的位置起画，末列到卡池结束日为止——只压到某期几天也按比例占位，
+ * 不会因为中点落在相邻期就整列丢掉。
  * 同一行（lane）内不允许重叠，同时进行的卡池分行绘制；超出行数上限的卡池被丢弃。
  */
 export function resolveBannerSpans(
@@ -407,50 +412,81 @@ export function resolveBannerSpans(
     const end = normalizeBannerDate(column.end)
     const startMs = start ? Date.parse(`${start}T00:00:00Z`) : Number.NaN
     const endMs = end ? Date.parse(`${end}T00:00:00Z`) : Number.NaN
+    const span = endMs - startMs
     return {
-      midMs: Number.isNaN(startMs) || Number.isNaN(endMs) ? null : (startMs + endMs) / 2,
+      startMs,
+      endMs,
+      span: Number.isFinite(span) && span > 0 ? span : null,
     }
   })
 
-  const candidates: Array<{ record: BannerPhaseRecord; firstIndex: number; lastIndex: number }> = []
+  const candidates: Array<{
+    record: BannerPhaseRecord
+    firstIndex: number
+    lastIndex: number
+    startRatio: number
+    endRatio: number
+  }> = []
+
   for (const record of records) {
+    // 区间取左闭右开：卡池结束日当天 12:00 换池，这一天归下一个卡池
     const bannerStartMs = Date.parse(`${record.start}T00:00:00Z`)
-    const bannerEndMs = Date.parse(`${record.end}T00:00:00Z`) + DAY_MS - 1
+    const bannerEndMs = Date.parse(`${record.end}T00:00:00Z`)
+    if (Number.isNaN(bannerStartMs) || Number.isNaN(bannerEndMs)) continue
+
     let firstIndex = -1
     let lastIndex = -1
+    let startRatio = 0
+    let endRatio = 1
     normalized.forEach((column, index) => {
-      if (column.midMs === null) return
-      if (column.midMs < bannerStartMs || column.midMs > bannerEndMs) return
-      if (firstIndex < 0) firstIndex = index
+      if (!column.span) return
+      // 只要有一天重叠就算被这期覆盖
+      if (column.endMs < bannerStartMs || column.startMs > bannerEndMs) return
+      const overlapStart = Math.max(column.startMs, bannerStartMs)
+      const overlapEnd = Math.min(column.endMs, bannerEndMs)
+      if (overlapEnd <= overlapStart) return
+      if (firstIndex < 0) {
+        firstIndex = index
+        startRatio = (overlapStart - column.startMs) / column.span
+      }
       lastIndex = index
+      endRatio = (overlapEnd - column.startMs) / column.span
     })
-    if (firstIndex < 0) continue
-    candidates.push({ record, firstIndex, lastIndex })
+
+    if (firstIndex < 0 || lastIndex < 0) continue
+    candidates.push({
+      record,
+      firstIndex,
+      lastIndex,
+      startRatio: Math.min(1, Math.max(0, startRatio)),
+      endRatio: Math.min(1, Math.max(0, endRatio)),
+    })
   }
 
   candidates.sort(
-    (a, b) => a.firstIndex - b.firstIndex || b.lastIndex - b.firstIndex - (a.lastIndex - a.firstIndex),
+    (a, b) =>
+      a.firstIndex - b.firstIndex ||
+      b.lastIndex - a.lastIndex ||
+      a.startRatio - b.startRatio,
   )
 
-  const lanes: Array<Array<{ firstIndex: number; lastIndex: number }>> = []
+  const lanes: Array<Array<{ from: number; to: number }>> = []
   const spans: BannerSpan[] = []
   for (const candidate of candidates) {
+    const from = candidate.firstIndex + candidate.startRatio
+    const to = candidate.lastIndex + candidate.endRatio
     let lane = 0
-    while (
-      lane < maxLanes &&
-      lanes[lane]?.some(
-        (placed) =>
-          candidate.firstIndex <= placed.lastIndex && candidate.lastIndex >= placed.firstIndex,
-      )
-    ) {
+    while (lane < maxLanes && lanes[lane]?.some((placed) => from < placed.to && to > placed.from)) {
       lane += 1
     }
     if (lane >= maxLanes) continue
-    ;(lanes[lane] ??= []).push({ firstIndex: candidate.firstIndex, lastIndex: candidate.lastIndex })
+    ;(lanes[lane] ??= []).push({ from, to })
     spans.push({
       key: `${candidate.record.version}-${candidate.record.phase}-${candidate.record.start}-${lane}`,
       firstIndex: candidate.firstIndex,
       lastIndex: candidate.lastIndex,
+      startRatio: candidate.startRatio,
+      endRatio: candidate.endRatio,
       lane,
       kind: candidate.record.kind ?? 'limited',
       title: bannerTitle(candidate.record),

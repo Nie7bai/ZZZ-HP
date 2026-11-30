@@ -1,5 +1,5 @@
 /**
- * 卡池轨道：日期归一 + 期数覆盖与分道
+ * 卡池轨道：日期归一 + 期数覆盖比例与分道
  *
  * 运行：npx vite-node scripts/test-banner-spans.mjs
  */
@@ -23,7 +23,7 @@ check('已是标准格式', normalizeBannerDate('2026-06-26'), '2026-06-26')
 check('待更新占位', normalizeBannerDate('日期待更新'), null)
 check('空值', normalizeBannerDate(''), null)
 
-console.log('\n=== 覆盖判定（期数中点落在卡池区间内）===')
+console.log('\n=== 覆盖判定（按日期重叠天数）===')
 const oneColumn = [{ start: '2026.10.21', end: '2026.11.04' }]
 check(
   '3.3 上半覆盖单期',
@@ -38,20 +38,45 @@ const twoColumns = [
 check(
   '2.5 上半跨两期',
   resolveBannerSpans(twoColumns, BANNER_PHASES).map((span) => [span.title, span.firstIndex, span.lastIndex]),
-  [['2.5 上半', 0, 1]],
+  [
+    ['2.5 上半', 0, 1],
+    ['2.5 独家重映', 1, 1],
+  ],
 )
 
-console.log('\n=== 相邻卡池不串期 ===')
+console.log('\n=== 只压到相邻期几天也按天数占比 ===')
+const partialColumns = [
+  { start: '2026.06.19', end: '2026.07.03' },
+  { start: '2026.07.03', end: '2026.07.17' },
+]
+check(
+  '3.0 上半在第二期只占 5/14',
+  resolveBannerSpans(partialColumns, BANNER_PHASES)
+    .filter((span) => span.title === '3.0 上半')
+    .map((span) => [span.firstIndex, span.lastIndex, Number(span.endRatio.toFixed(4))]),
+  [[0, 1, 0.3571]],
+)
+
+console.log('\n=== 相邻卡池首尾相接，同一期按天分界 ===')
 const boundaryColumns = [
   { start: '2026.10.21', end: '2026.11.04' },
   { start: '2026.11.07', end: '2026.11.19' },
 ]
 check(
-  '3.3 上下半各占一期',
-  resolveBannerSpans(boundaryColumns, BANNER_PHASES).map((span) => [span.title, span.firstIndex, span.lastIndex]),
+  '3.3 上下半共享第二期但互不重叠',
+  resolveBannerSpans(boundaryColumns, BANNER_PHASES)
+    .filter((span) => span.title.startsWith('3.3'))
+    .map((span) => [
+      span.title,
+      span.firstIndex,
+      span.lastIndex,
+      Number(span.startRatio.toFixed(4)),
+      Number(span.endRatio.toFixed(4)),
+      span.lane,
+    ]),
   [
-    ['3.3 上半', 0, 0],
-    ['3.3 下半', 1, 1],
+    ['3.3 上半', 0, 1, 0, 0.3333, 0],
+    ['3.3 下半', 1, 1, 0.3333, 1, 0],
   ],
 )
 
