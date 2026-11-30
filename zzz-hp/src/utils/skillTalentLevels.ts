@@ -130,6 +130,10 @@ export function resolveEffectiveBaseMult(
   rank: number | null | undefined = 0,
 ): { baseMult: number; talentLevel: number | null; talentKey: SkillTalentLevelKey | null } {
   const { multiplierMode, multiplierTalentLevelKey: talentKey } = resolveSkillMultiplierSettings(skill)
+  // 事件模式的倍率由本次事件决定：这里只返回 0 与空等级（Spec §3.1 第 1 项）。
+  if (multiplierMode === 'event') {
+    return { baseMult: 0, talentLevel: null, talentKey: null }
+  }
   if (multiplierMode === 'growth' && talentKey && Number.isFinite(Number(skill.damagePercentage))) {
     const talentLevel = fillSkillTalentLevels(levels, rank)[talentKey]
     return {

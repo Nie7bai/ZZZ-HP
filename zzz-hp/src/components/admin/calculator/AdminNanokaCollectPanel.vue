@@ -38,6 +38,7 @@ import {
 import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
 import { clearAdminAuthenticated } from '@/utils/adminAuth'
 import { SKILL_TALENT_LEVEL_LABELS } from '@/utils/skillTalentLevels'
+import { SKILL_MULTIPLIER_MODE_LABELS } from '@/utils/skillMultiplierDisplay'
 import type { SkillMultiplierTalentLevelKey } from '@/types/calculator'
 import '@/components/admin/calculator/adminCalculatorPanel.css'
 
@@ -300,12 +301,12 @@ const skillReviewRows = computed(() =>
 )
 
 function previewMultiplierInfo(mode: unknown, key: unknown, first: unknown, growth: unknown): string {
-  if (mode !== 'growth') return '固定倍率'
+  if (mode !== 'growth') return SKILL_MULTIPLIER_MODE_LABELS[mode === 'event' ? 'event' : 'fixed']
   const label = typeof key === 'string'
     ? SKILL_TALENT_LEVEL_LABELS[key as SkillMultiplierTalentLevelKey] ?? ''
     : ''
   return [
-    '按技能等级成长',
+    SKILL_MULTIPLIER_MODE_LABELS.growth,
     label,
     typeof first === 'number' ? '一级 ' + first / 100 + '%' : '',
     typeof growth === 'number' ? '每级 ' + growth / 100 + ' 个百分点' : '',

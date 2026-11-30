@@ -151,10 +151,14 @@ export async function fetchPresetSkills(): Promise<Skill[]> {
 }
 
 export async function savePresetSkill(doc: Skill): Promise<Skill> {
-  // 表单已移除固有倍率时显式清除，省略字段的调用仍保留库内原值。
-  const payload = Object.hasOwn(doc, 'intrinsicMultipliers')
-    ? { ...doc, intrinsicMultipliers: doc.intrinsicMultipliers ?? null }
-    : doc
+  // 表单已移除固有倍率 / 清空修正时显式传 null；省略字段的调用仍保留库内原值。
+  const payload: Record<string, unknown> = { ...doc }
+  if (Object.hasOwn(doc, 'intrinsicMultipliers')) {
+    payload.intrinsicMultipliers = doc.intrinsicMultipliers ?? null
+  }
+  if (Object.hasOwn(doc, 'multiplierCorrectionPercent') && doc.multiplierCorrectionPercent === undefined) {
+    payload.multiplierCorrectionPercent = null
+  }
   return requestJson<Skill>('/api/calculator-buffs/skills', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
@@ -268,3 +272,5 @@ export async function importCalculatorBuffSnapshotFile(
     body: form,
   })
 }
+
+

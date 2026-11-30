@@ -594,33 +594,18 @@ export type SkillDamageType = DamageEventKind
 export type SkillSource = 'preset' | 'custom'
 
 /**
- * 招式固有倍率（Spec §2.3）。
- *
- * 基础倍率与乘算修正都按**百分点**存储：directDmgMult: 250 表示基础倍率 ×2.5，
- * disorderMultFactor: 15 表示修正 ×0.15。修正的百分数 → 比率只在求值时转换一次。
+ * 招式固有倍率（Spec §2.2）。只保留决算启用状态；`settlementDmgMult`
+ * 为决算倍率%，默认 0。开启时对象存在，关闭时规范文档省略对象。
  */
 export interface SkillIntrinsicMultipliers {
-  /** 直伤基础倍率%，缺失 / null 分别回落 100 / 0 */
-  directDmgMult: number
-  /** 决算基础倍率%，缺失 / null 回落 0 */
   settlementDmgMult: number
-  /** 异放基础倍率%，缺失 / null 回落 0 */
-  anomalyReleaseMult: number
-  /** 紊乱基础倍率%（未含持续时间补偿），缺失 / null 回落 0 */
-  disorderMult: number
-  /** 直伤倍率乘算修正%，缺失 / 0 回落 100（×1） */
-  directDmgMultFactor: number
-  /** 异放倍率乘算修正%，缺失 / 0 回落 100（×1） */
-  anomalyReleaseMultFactor: number
-  /** 紊乱倍率乘算修正%，缺失 / 0 回落 100（×1） */
-  disorderMultFactor: number
 }
 
 /** 创建来源（Spec §2.2）。null 表示「待选择」，旧文档缺省时按导入规则补录。 */
 export type SkillCreationSource = 'nanoka' | 'manual' | 'clone'
 
-/** 倍率模式（Spec §2.3）。与创建来源独立。 */
-export type SkillMultiplierMode = 'fixed' | 'growth'
+/** 倍率模式（Spec §2.2）。与创建来源独立。 */
+export type SkillMultiplierMode = 'fixed' | 'growth' | 'event'
 
 /** 五大类技能等级键，与 `skillTalentLevels.ts` 的 `SkillTalentLevelKey` 同值。 */
 export type SkillMultiplierTalentLevelKey =
@@ -657,15 +642,18 @@ export interface Skill {
   damageType: SkillDamageType
   /** 招式类型，多选。异常类留空 → 仅靠类型的招式限定 Buff 不命中 */
   skillTypes: SkillTypeId[]
-  /** 基础倍率%（0 = 未设置，回落面板值） */
+  /** 基础倍率%：固定模式为有限非零值；成长模式为参考值；事件模式恒为 0 */
   baseMult: number
-  /** 基础倍率乘算修正%（默认 100 = ×1） */
+  /**
+   * @deprecated Spec §2.2：旧基础倍率乘算修正%仅作 §5 迁移输入，
+   * 新格式改用 `multiplierCorrectionPercent`。
+   */
   baseMultFactor?: number
   /** 决算倍率%，仅直伤可选 */
   settlementMult?: number
   /**
-   * 固有倍率（Spec §2.3）。不存在即按面板取值；
-   * 读到 null 等同省略。存在时为七字段全百分点对象。
+   * 决算启用状态（Spec §2.2）。不存在即关闭并省略对象；
+   * 读到 null 等同省略。存在时只含 `settlementDmgMult`。
    */
   intrinsicMultipliers?: SkillIntrinsicMultipliers
   /**
@@ -699,12 +687,22 @@ export interface Skill {
   /** 来源为 `clone` 时记录此次选中的源招式 ID；其余来源为 `null`。 */
   clonedFromSkillId?: string | null
   /**
-   * 倍率模式（Spec §2.3）。缺省时按旧格式的 `multSource`、伤害类型、
+   * 倍率模式（Spec §2.2）。缺省时按旧格式的 `multSource`、伤害类型、
    * 等级键与一级倍率推断；缺省推断不读取 `creationSource`。
    */
   multiplierMode?: SkillMultiplierMode
-  /** 成长模式的五大类等级键；固定模式为 `null`。显式成长模式必须为有效类别。 */
+  /**
+   * 成长模式的五大类等级键；固定与事件模式写回和导出为 `null`。
+   * 显式成长模式必须为有效类别。
+   */
   multiplierTalentLevelKey?: SkillMultiplierTalentLevelKey | null
+  /**
+   * 「倍率修正%」（Spec §2.2），有限正数，缺省 100。
+   * 1 / 3 / 15 / 25 分别表示 ×0.01 / ×0.03 / ×0.15 / ×0.25。
+   */
+  multiplierCorrectionPercent?: number
+  /** 极性紊乱（Spec §2.2），缺省 false；仅 damageType 为 `disorder` 时可为 true。 */
+  isPolarDisorder?: boolean
   /** 克隆关系模式（Spec §2.4）；旧文档缺省按 `none` 读取。 */
   cloneRelationMode?: SkillCloneRelationMode
   /** 预设招式有效定义的版本标识，由后端提供；旧文档可缺省。 */

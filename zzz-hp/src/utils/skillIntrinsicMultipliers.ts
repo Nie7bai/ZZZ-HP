@@ -10,7 +10,12 @@ import {
   defaultTurbulenceStats,
 } from '@/utils/calculatorUi'
 import { multFactorPercentToRatio } from '@/utils/multFactorPercent'
+import { normalizeSkillIntrinsicMultipliers } from '@shared/skillDefinition.js'
 
+/**
+ * 单个倍率区的实际来源（Spec §3.3、P3a 第 2 项）：实际基础%、招式修正倍率、
+ * 面板修正倍率与最终乘区。`usesPanelBase` 表示基础取自事件面板。
+ */
 export interface SkillMultiplierSource {
   basePercent: number
   skillFactor: number
@@ -19,23 +24,22 @@ export interface SkillMultiplierSource {
   zone: number
 }
 
+/** 直伤、决算、异放三个倍率区的实际来源。 */
 export interface SkillMultiplierSources {
   direct: SkillMultiplierSource
   settlement: SkillMultiplierSource
   anomalyRelease: SkillMultiplierSource
+  /** 紊乱基础倍率是否取自事件面板（新格式恒为 true，保留原消费者字段） */
   disorderFromPanel: boolean
 }
 
 export interface ResolvedSkillMults {
-  directDmgMultZone: number
-  /** 决算倍率区（直伤大类下的独立伤害分量） */
+  /** 决算基础%：固有决算对象存在时取其 settlementDmgMult，否则取事件面板 */
+  settlementBasePercent: number
+  /** 决算倍率区：基础 × 面板直伤倍率修正 × 招式倍率修正 */
   settlementDmgMultZone: number
-  anomalyReleaseMultZone: number
-  /** 紊乱基础倍率分量（不含倍率修正、不含持续时间补偿） */
-  disorderBaseMultRatio: number
-  /** 紊乱倍率修正（固有修正 × 面板修正），直接乘在紊乱倍率区上 */
-  disorderMultFactor: number
-  hasPolarDisorder: boolean
+  /** 招式倍率修正倍率（multiplierCorrectionPercent / 100，缺省 1） */
+  correctionFactor: number
   sources?: SkillMultiplierSources
 }
 
@@ -43,10 +47,21 @@ function readFactor(value: number | undefined | null, fallback = 1): number {
   return multFactorPercentToRatio(value) || fallback
 }
 
+/**
+ * 招式倍率修正%（Spec §2.2、§3.2 第 1 项）：缺省 100，直接 ÷100，
+ * 绕过旧小数乘数兼容。非有限或非正输入按 100 处理（写入侧已校验）。
+ */
+export function resolveSkillMultiplierCorrectionFactor(
+  value: number | undefined | null,
+): number {
+  const percent = Number(value)
+  if (value == null || !Number.isFinite(percent) || percent <= 0) return 1
+  return percent / 100
+}
+
 export function unsetSkillMult(value: number | undefined | null): boolean {
   return !Number.isFinite(Number(value)) || Number(value) === 0
 }
-
 /** 属性异常、紊乱和乱流的默认基础倍率。 */
 export function resolveInherentSkillMultPercent(options: {
   damageType: SkillDamageType
@@ -83,146 +98,103 @@ export function skillMultNeedsAnomalyPowerProvider(damageType: SkillDamageType):
   return damageType === 'anomalyRelease'
 }
 
+/** 决算启用状态对象：只承载 settlementDmgMult，缺省 0（Spec §2.2）。 */
 export function createDefaultIntrinsicMultipliers(): SkillIntrinsicMultipliers {
-  return {
-    directDmgMult: 100,
-    settlementDmgMult: 0,
-    anomalyReleaseMult: 0,
-    disorderMult: 0,
-    directDmgMultFactor: 100,
-    anomalyReleaseMultFactor: 100,
-    disorderMultFactor: 100,
-  }
-}
-
-/** 固有倍率修正的储存单位是百分点，0 / 非有限值按 ×1（100）处理。 */
-function readIntrinsicFactorPercent(value: unknown): number {
-  const num = Number(value)
-  return Number.isFinite(num) && num > 0 ? num : 100
+  return { settlementDmgMult: 0 }
 }
 
 /**
- * 规范化 Skill.intrinsicMultipliers（Spec §2.3）。
- *
- * 基础倍率保持百分点：directDmgMult 缺失回落 100，其余三项回落 0；
- * null 的基础值转为 0。三个修正缺失 / 0 回落 100。
- * 非对象（含 null / undefined）返回 undefined，读写两端都据此保持省略。
+ * 规范化 Skill.intrinsicMultipliers（Spec §2.2）：只承载决算启用状态。
+ * 缺失或非有限的基础值回落 0，null 转为 0；非对象（含 null / undefined）
+ * 返回 undefined，读写两端都据此保持省略。
  */
 export function normalizeIntrinsicMultipliers(
   value: unknown,
 ): SkillIntrinsicMultipliers | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
-  const raw = value as Record<string, unknown>
-  const readBase = (key: keyof SkillIntrinsicMultipliers, fallback: number) => {
-    const num = Number(raw[key])
-    return Number.isFinite(num) ? num : fallback
-  }
-  return {
-    directDmgMult: readBase('directDmgMult', 100),
-    settlementDmgMult: readBase('settlementDmgMult', 0),
-    anomalyReleaseMult: readBase('anomalyReleaseMult', 0),
-    disorderMult: readBase('disorderMult', 0),
-    directDmgMultFactor: readIntrinsicFactorPercent(raw.directDmgMultFactor),
-    anomalyReleaseMultFactor: readIntrinsicFactorPercent(raw.anomalyReleaseMultFactor),
-    disorderMultFactor: readIntrinsicFactorPercent(raw.disorderMultFactor),
-  }
+  return normalizeSkillIntrinsicMultipliers(value) as SkillIntrinsicMultipliers | undefined
 }
 
 /**
- * 事件级倍率覆写并入固有倍率：非零基础值覆写对应固有基础分量。
- * 修正仍只由固有对象与面板承载，避免同一修正重复相乘。
+ * 事件级决算倍率覆写并入固有决算：非空值覆写基础值。
+ * 直伤 / 异放 / 紊乱的旧固有基础与修正已退役（Spec §2.2、§3.1），不再合并。
  */
 export function mergeIntrinsicMultipliersOverrides(
   intrinsic: SkillIntrinsicMultipliers,
-  overrides: {
-    directDmgMult?: number | null
-    settlementDmgMult?: number | null
-    anomalyReleaseMult?: number | null
-    disorderBaseMult?: number | null
-  } | null | undefined,
+  overrides: { settlementDmgMult?: number | null } | null | undefined,
 ): SkillIntrinsicMultipliers {
-  const normalized = normalizeIntrinsicMultipliers(intrinsic)
-  if (!normalized) return normalized ?? intrinsic
+  const normalized = normalizeIntrinsicMultipliers(intrinsic) ?? createDefaultIntrinsicMultipliers()
   if (!overrides) return normalized
   return {
     ...normalized,
-    directDmgMult: overrides.directDmgMult ?? normalized.directDmgMult,
     settlementDmgMult: overrides.settlementDmgMult ?? normalized.settlementDmgMult,
-    anomalyReleaseMult: overrides.anomalyReleaseMult ?? normalized.anomalyReleaseMult,
-    disorderMult: overrides.disorderBaseMult ?? normalized.disorderMult,
   }
 }
+/**
+ * 本事件的决算倍率区与三类倍率来源。
+ *
+ * - 决算基础：`intrinsicMultipliers` 存在时取 settlementDmgMult（含明确的 0，
+ *   压住面板回退）；缺省时取事件面板的 settlementDmgMult（Spec §3.3 第 1 项）。
+ * - 直伤 / 异放基础取各自实际面板（直伤用招式持有者、异放用异常类触发者），
+ *   面板修正与招式倍率修正各乘一次（Spec §3.2）。百分数 → 比率只在此处换算一次。
+ */
+export function resolveSkillMults(options: {
+  /** 直伤与决算倍率区所用的面板（招式持有者） */
+  directPanel: Pick<PanelStats, 'directDmgMult' | 'directDmgMultFactor' | 'settlementDmgMult'>
+  /** 异放倍率区所用的面板（异常类触发者） */
+  anomalyReleasePanel: Pick<PanelStats, 'anomalyReleaseMult' | 'anomalyReleaseMultFactor'>
+  intrinsicMultipliers?: SkillIntrinsicMultipliers | null
+  correctionPercent?: number | null
+  includeSources?: boolean
+}): ResolvedSkillMults {
+  const correctionFactor = resolveSkillMultiplierCorrectionFactor(options.correctionPercent)
+  const intrinsic = normalizeIntrinsicMultipliers(options.intrinsicMultipliers)
+  const directPanel = options.directPanel
+  const releasePanel = options.anomalyReleasePanel
 
-/** 以实际采用的基础百分数与修正计算倍率；仅详情需要来源输入。 */
-export function resolveSkillMults(
-  panel: PanelStats,
-  intrinsicMultipliers: SkillIntrinsicMultipliers,
-  options?: { includeSources?: boolean },
-): ResolvedSkillMults {
-  const intrinsic = normalizeIntrinsicMultipliers(intrinsicMultipliers) ?? createDefaultIntrinsicMultipliers()
-  const skillMults = {
-    ...intrinsic,
-    directDmgMultFactor: intrinsic.directDmgMultFactor / 100,
-    anomalyReleaseMultFactor: intrinsic.anomalyReleaseMultFactor / 100,
-    disorderMultFactor: intrinsic.disorderMultFactor / 100,
-  }
-
-  const panelDirectFactor = readFactor(panel.directDmgMultFactor)
-  const directFromPanel = unsetSkillMult(skillMults.directDmgMult)
-  const directMult = directFromPanel ? panel.directDmgMult : skillMults.directDmgMult
+  const directPanelFactor = readFactor(directPanel.directDmgMultFactor)
+  const directBasePercent = directPanel.directDmgMult
   const directDmgMultZone =
-    Math.max(0, directMult / 100) * skillMults.directDmgMultFactor * panelDirectFactor
+    Math.max(0, directBasePercent / 100) * directPanelFactor * correctionFactor
+
+  const settlementBasePercent = intrinsic
+    ? intrinsic.settlementDmgMult
+    : directPanel.settlementDmgMult
   const settlementDmgMultZone =
-    Math.max(0, skillMults.settlementDmgMult / 100) * skillMults.directDmgMultFactor * panelDirectFactor
+    Math.max(0, settlementBasePercent / 100) * directPanelFactor * correctionFactor
 
-  const panelReleaseFactor = readFactor(panel.anomalyReleaseMultFactor)
-  const releaseFromPanel = unsetSkillMult(skillMults.anomalyReleaseMult)
-  const releaseMult = releaseFromPanel ? panel.anomalyReleaseMult : skillMults.anomalyReleaseMult
+  const releasePanelFactor = readFactor(releasePanel.anomalyReleaseMultFactor)
+  const releaseBasePercent = releasePanel.anomalyReleaseMult
   const anomalyReleaseMultZone =
-    Math.max(0, releaseMult / 100) * skillMults.anomalyReleaseMultFactor * panelReleaseFactor
-
-  const panelDisorderFactor = readFactor(panel.disorderBaseMultFactor)
-  const disorderFromPanel = unsetSkillMult(skillMults.disorderMult)
-  const disorderBaseMultRatio = Math.max(
-    0,
-    (disorderFromPanel ? panel.disorderBaseMult : skillMults.disorderMult) / 100,
-  )
-  const disorderMultFactor = skillMults.disorderMultFactor * panelDisorderFactor
-
-  const hasPolarDisorder =
-    !unsetSkillMult(skillMults.disorderMult) || Math.abs(skillMults.disorderMultFactor - 1) > 1e-9
+    Math.max(0, releaseBasePercent / 100) * releasePanelFactor * correctionFactor
 
   return {
-    directDmgMultZone,
+    settlementBasePercent,
     settlementDmgMultZone,
-    anomalyReleaseMultZone,
-    disorderBaseMultRatio,
-    disorderMultFactor,
-    hasPolarDisorder,
-    ...(options?.includeSources ? {
+    correctionFactor,
+    ...(options.includeSources ? {
       sources: {
         direct: {
-          basePercent: directMult,
-          skillFactor: skillMults.directDmgMultFactor,
-          panelFactor: panelDirectFactor,
-          usesPanelBase: directFromPanel,
+          basePercent: directBasePercent,
+          skillFactor: correctionFactor,
+          panelFactor: directPanelFactor,
+          usesPanelBase: true,
           zone: directDmgMultZone,
         },
         settlement: {
-          basePercent: skillMults.settlementDmgMult,
-          skillFactor: skillMults.directDmgMultFactor,
-          panelFactor: panelDirectFactor,
-          usesPanelBase: false,
+          basePercent: settlementBasePercent,
+          skillFactor: correctionFactor,
+          panelFactor: directPanelFactor,
+          usesPanelBase: intrinsic == null,
           zone: settlementDmgMultZone,
         },
         anomalyRelease: {
-          basePercent: releaseMult,
-          skillFactor: skillMults.anomalyReleaseMultFactor,
-          panelFactor: panelReleaseFactor,
-          usesPanelBase: releaseFromPanel,
+          basePercent: releaseBasePercent,
+          skillFactor: correctionFactor,
+          panelFactor: releasePanelFactor,
+          usesPanelBase: true,
           zone: anomalyReleaseMultZone,
         },
-        disorderFromPanel,
+        disorderFromPanel: true,
       },
     } : {}),
   }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { buildEventZoneDisplay } from '@/utils/eventDamageSourceTips'
+import { buildEventZoneDisplay, describeEventSkillMultiplier } from '@/utils/eventDamageSourceTips'
 import { skillCalcZoneGroup } from '@/utils/skillCalcZones'
 import InfoTip from '@/components/common/InfoTip.vue'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
@@ -71,15 +71,14 @@ import {
   sumHitDamagesForEntry,
 } from '@/utils/skillGroup'
 import {
-  normalizeIntrinsicMultipliers,
-  resolveInherentSkillMultPercent,
-  skillMultNeedsAnomalyPowerProvider,
-  unsetSkillMult,
-} from '@/utils/skillIntrinsicMultipliers'
+  normalizeSkillIntrinsicMultipliers as normalizeIntrinsicMultipliers,
+  normalizeSkillMultiplierDefinition,
+  resolveSkillMultiplierSettings,
+} from '@shared/skillDefinition.js'
 import { skillTypeLabelsForDisplay } from '@/utils/skillTypes'
+import { skillEventMultiplierSource } from '@/utils/skillMultiplierDisplay'
 import {
   resolveEffectiveBaseMult,
-  SKILL_TALENT_LEVEL_LABELS,
   type SkillTalentLevels,
 } from '@/utils/skillTalentLevels'
 
@@ -119,7 +118,7 @@ const props = defineProps<{
   hitDamages?: Record<string, number>
   hitCalcResults?: Record<string, DamageCalcResult>
   resolveCalculationDetail?: (hitId: string) => SkillFlowCalculationDetail | null
-  /** 每人五大类技能等级；展示 nanoka 有效倍率用 */
+  /** 每人五大类技能等级，用于未结算招式的成长倍率定义 */
   skillTalentLevelsByAgent?: Record<string, SkillTalentLevels | Partial<SkillTalentLevels>>
   /** 当前加载的方案名；未归档为空 */
   schemeName?: string
@@ -959,14 +958,14 @@ function cardTriggerWarnForMember(
   return anomalyTriggerMultHint(skill, triggerId)
 }
 
-/** 库内/未结算时的有效基础倍率（nanoka 按当前槽位技能等级） */
+/** 未结算时，按槽位技能等级读取定义倍率。 */
 function libraryEffectiveBaseMult(skill: Skill): number {
   const ownerId = currentAgentId.value || skill.agentId
   const rank = props.teamSlots.find((slot) => slot.agentId === ownerId)?.rank ?? 0
   return resolveEffectiveBaseMult(skill, props.skillTalentLevelsByAgent?.[ownerId], rank).baseMult
 }
 
-/** 有结算结果时显示最终倍率区对应的百分点；否则回落招式固有/填写值 */
+/** 结算后读取倍率区。结算前只取可用的固定或成长定义。 */
 function skillMultText(skill: Skill, calcKey?: string | null) {
   if (calcKey) {
     const result = props.hitCalcResults?.[calcKey]
@@ -975,22 +974,21 @@ function skillMultText(skill: Skill, calcKey?: string | null) {
       if (ratio != null) return formatSkillMultZoneAsPercent(ratio)
     }
   }
-  const filled = libraryEffectiveBaseMult(skill)
-  if (!unsetSkillMult(filled)) return String(filled)
-  const values = skill.intrinsicMultipliers
-  const base = skill.damageType === 'direct' ? values?.directDmgMult
-    : skill.damageType === 'anomalyRelease' ? values?.anomalyReleaseMult
-    : skill.damageType === 'disorder' ? values?.disorderMult : undefined
-  if (!unsetSkillMult(base)) return String(base)
-  const agent = props.agents.find((item) => item.id === skill.agentId) ?? null
-  const fromInherent = resolveInherentSkillMultPercent({
-    damageType: skill.damageType,
-    agent,
-    element: calcKey ? resolveEventElement(props.hits?.find(hit => hit.id === calcKey) ?? { skill, ownerAgentId: currentAgentId.value, anomalyPowerAgentId: null, elementOverride: null }, props.agents) : skill.element || agent?.element,
-  })
-  if (fromInherent != null) return String(fromInherent)
-  if (skillMultNeedsAnomalyPowerProvider(skill.damageType)) return '待选择'
-  return ''
+  return resolveSkillMultiplierSettings(skill).multiplierMode === 'event'
+    ? ''
+    : String(libraryEffectiveBaseMult(skill))
+}
+
+function skillMultLabel(calcKey?: string | null) {
+  return calcKey && props.hitCalcResults?.[calcKey] ? '实际倍率' : '定义倍率'
+}
+
+function skillMultSourceText(skill: Skill, calcKey?: string | null) {
+  if (calcKey && props.hitCalcResults?.[calcKey]) return undefined
+  if (resolveSkillMultiplierSettings(skill).multiplierMode === 'event') {
+    return `按事件计算 · ${skillEventMultiplierSource(skill.damageType)}`
+  }
+  return undefined
 }
 
 function findPreparedForMultContext(
@@ -1015,21 +1013,16 @@ function cardTriggerWarn(skill: Skill | null, calcKey?: string | null): string |
   return anomalyTriggerMultHint(skill, prepared.triggerAgentId)
 }
 
-function libraryMultText(skill: Skill) {
-  // 直伤等不依赖双代理人：库内可直接展示固有/填写倍率
-  if (!skillNeedsDualAgents(skill.damageType)) {
-    return skillMultText(skill, skill.id)
-  }
+function libraryMultKey(skill: Skill): string | null {
+  if (!skillNeedsDualAgents(skill.damageType)) return skill.id
   const prepared = currentSlot.value.prepared.find((item) => item.skillId === skill.id)
-  // 异放/乱流/耀变等：等准备阶段选好强度提供者与触发者后再显示
-  if (!prepared?.anomalyPowerAgentId || !prepared?.triggerAgentId) {
-    return '待选择'
-  }
-  // 乱流非风触发 / 耀变非蕾米：不展示倍率
-  if (anomalyTriggerMultHint(skill, prepared.triggerAgentId)) {
-    return '—'
-  }
-  return skillMultText(skill, prepared.id)
+  if (!prepared?.anomalyPowerAgentId || !prepared.triggerAgentId) return null
+  if (anomalyTriggerMultHint(skill, prepared.triggerAgentId)) return null
+  return prepared.id
+}
+
+function libraryMultText(skill: Skill) {
+  return skillMultText(skill, libraryMultKey(skill))
 }
 
 function libraryMultWarn(skill: Skill): string | null {
@@ -1161,6 +1154,9 @@ function openCustomForm(ownerGroupId?: string | null) {
   customDraft.skillTypes = []
   customDraft.intrinsicMultipliers = undefined
   customDraft.baseMult = 0
+  customDraft.multiplierMode = 'event'
+  customDraft.multiplierCorrectionPercent = 100
+  customDraft.isPolarDisorder = false
   customDraft.settlementMult = 0
   customDraft.note = ''
   showCustomForm.value = true
@@ -1593,6 +1589,12 @@ const detailZoneCalc = computed(() => {
   return props.resolveCalculationDetail?.(key) ?? null
 })
 
+const detailMultiplier = computed(() => {
+  if (detail.value?.kind !== 'flow' && detail.value?.kind !== 'flowMember') return null
+  const calculation = detailZoneCalc.value
+  return calculation ? describeEventSkillMultiplier(calculation) : null
+})
+
 /** 多次结算：在计算过程末尾列出「期望 × 次数 = 合计」。
  *  只读已结算的 hit 结果（与结算同一口径），缺结果时不显示，避免为合计触发完整来源解析 */
 const detailDamageSummary = computed(() => {
@@ -1666,8 +1668,7 @@ function cancelZoneTipHide() {
   clearZoneTipHideTimer()
 }
 
-/** 详情「倍率%」：最终倍率区换算为百分点；触发者不合规则不展示倍率。
- *  未结算时回落「按当前槽位技能等级的有效基础倍率」（nanoka/耀变随等级），并标注等级来源 */
+/** 详情实际倍率只读取本次结算；无结算结果时仅展示招式定义。 */
 const detailResolvedMultDisplay = computed(() => {
   const skill = detailSkill.value
   const key = detailCalcKey.value
@@ -1682,21 +1683,6 @@ const detailResolvedMultDisplay = computed(() => {
   if (result) {
     const ratio = pickSkillMultPercentRatio(result, skill.damageType)
     if (ratio != null) return formatSkillMultZoneAsPercent(ratio)
-  }
-  // 未结算：按当前槽位技能等级重算（resolveEffectiveBaseMult 返回百分比数值，如 360 = 360%）
-  const ownerId = currentAgentId.value || skill.agentId
-  const rank = props.teamSlots.find((slot) => slot.agentId === ownerId)?.rank ?? 0
-  const resolved = resolveEffectiveBaseMult(
-    skill,
-    props.skillTalentLevelsByAgent?.[ownerId],
-    rank,
-  )
-  if (!unsetSkillMult(resolved.baseMult)) {
-    const levelSuffix =
-      resolved.talentKey != null && resolved.talentLevel != null
-        ? `（${SKILL_TALENT_LEVEL_LABELS[resolved.talentKey]} Lv.${resolved.talentLevel}）`
-        : ''
-    return `${String(resolved.baseMult)}${levelSuffix}`
   }
   return null
 })
@@ -2382,6 +2368,9 @@ const customDraft = reactive({
   skillTypes: [] as SkillTypeId[],
   intrinsicMultipliers: undefined as Skill['intrinsicMultipliers'],
   baseMult: 0,
+  multiplierMode: 'event' as Skill['multiplierMode'],
+  multiplierCorrectionPercent: 100 as number | '',
+  isPolarDisorder: false,
   settlementMult: 0,
   note: '',
 })
@@ -2392,6 +2381,9 @@ const detailDraft = reactive({
   skillTypes: [] as SkillTypeId[],
   intrinsicMultipliers: undefined as Skill['intrinsicMultipliers'],
   baseMult: 0,
+  multiplierMode: 'event' as Skill['multiplierMode'],
+  multiplierCorrectionPercent: 100 as number | '',
+  isPolarDisorder: false,
   settlementMult: 0,
   note: '',
   /** 本方案显示名（仅准备/流程条目） */
@@ -2414,11 +2406,32 @@ watch(
     detailDraft.skillTypes = [...skill.skillTypes]
     detailDraft.intrinsicMultipliers = normalizeIntrinsicMultipliers(skill.intrinsicMultipliers)
     detailDraft.baseMult = skill.baseMult
+    detailDraft.multiplierMode = resolveSkillMultiplierSettings(skill).multiplierMode
+    detailDraft.multiplierCorrectionPercent = skill.multiplierCorrectionPercent ?? 100
+    detailDraft.isPolarDisorder = skill.isPolarDisorder === true
     detailDraft.settlementMult = skill.settlementMult ?? 0
     detailDraft.note = resolveSkillNote(skill.id, skill.note)
     detailDraft.alias = detailPrepared.value?.alias ?? ''
   },
 )
+
+function validatedCustomMultiplier(draft: typeof customDraft, source?: Skill) {
+  const multiplierMode = draft.multiplierMode === 'growth'
+    ? 'growth'
+    : draft.baseMult === 0 ? 'event' : 'fixed'
+  return normalizeSkillMultiplierDefinition({
+    damageType: draft.damageType,
+    baseMult: draft.baseMult,
+    multiplierMode,
+    multiplierCorrectionPercent: draft.multiplierCorrectionPercent === '' ? undefined : draft.multiplierCorrectionPercent,
+    isPolarDisorder: draft.isPolarDisorder,
+    ...(multiplierMode === 'growth' && source ? {
+      multiplierTalentLevelKey: source.multiplierTalentLevelKey,
+      damagePercentage: source.damagePercentage,
+      damagePercentageGrowth: source.damagePercentageGrowth,
+    } : {}),
+  })
+}
 
 function saveCustomSkill() {
   const name = customDraft.name.trim()
@@ -2429,6 +2442,13 @@ function saveCustomSkill() {
   customSaveHint.value = ''
   const anomaly = skillNeedsDualAgents(customDraft.damageType)
   const ownerGroupId = customFormOwnerGroupId.value
+  let multiplier: ReturnType<typeof validatedCustomMultiplier>
+  try {
+    multiplier = validatedCustomMultiplier(customDraft)
+  } catch (error) {
+    customSaveHint.value = error instanceof Error ? error.message : '倍率设置无效'
+    return
+  }
   const skill: Skill = {
     id: createCustomSkillId(),
     name,
@@ -2437,7 +2457,7 @@ function saveCustomSkill() {
     damageType: customDraft.damageType,
     skillTypes: anomaly ? [] : [...customDraft.skillTypes],
     intrinsicMultipliers: normalizeIntrinsicMultipliers(customDraft.intrinsicMultipliers),
-    baseMult: Number(customDraft.baseMult) || 0,
+    ...multiplier,
     element: '',
     settlementMult:
       !anomaly && Number(customDraft.settlementMult)
@@ -2446,7 +2466,12 @@ function saveCustomSkill() {
     ownerGroupId: ownerGroupId || null,
     note: customDraft.note.trim() || undefined,
   }
-  buffStore.upsertCustomSkillDoc(skill)
+  try {
+    buffStore.upsertCustomSkillDoc(skill)
+  } catch (error) {
+    customSaveHint.value = error instanceof Error ? error.message : '保存招式失败'
+    return
+  }
   if (ownerGroupId) {
     const group = buffStore.findSkillGroup(ownerGroupId)
     if (group && isCustomSkillGroup(group)) {
@@ -2468,6 +2493,9 @@ function saveCustomSkill() {
   }
   customDraft.name = ''
   customDraft.baseMult = 0
+  customDraft.multiplierMode = 'event'
+  customDraft.multiplierCorrectionPercent = 100
+  customDraft.isPolarDisorder = false
   customDraft.settlementMult = 0
   customDraft.skillTypes = []
   customDraft.intrinsicMultipliers = undefined
@@ -2539,10 +2567,15 @@ function saveDetailNote() {
 function saveDetailPage() {
   const prepared = detailPrepared.value
   const alias = detailDraft.alias.trim()
+  try {
+    saveDetailNote()
+  } catch (error) {
+    detailSaveHint.value = error instanceof Error ? error.message : '保存备注失败'
+    return
+  }
   if (prepared && (prepared.alias ?? '') !== (alias || null)) {
     updatePrepared(prepared.id, { alias: alias || null })
   }
-  saveDetailNote()
   detailSaveHint.value = '已保存本页内容'
 }
 
@@ -2564,19 +2597,24 @@ function saveDetailSkill() {
   }
   const anomaly = skillNeedsDualAgents(detailDraft.damageType)
   const intrinsicMultipliers = normalizeIntrinsicMultipliers(detailDraft.intrinsicMultipliers)
-  buffStore.upsertCustomSkillDoc({
-    ...skill,
-    name,
-    damageType: detailDraft.damageType,
-    skillTypes: anomaly ? [] : [...detailDraft.skillTypes],
-    intrinsicMultipliers,
-    baseMult: Number(detailDraft.baseMult) || 0,
-    settlementMult:
-      !anomaly && Number(detailDraft.settlementMult)
-        ? Number(detailDraft.settlementMult)
-        : undefined,
-    note: detailDraft.note.trim() || undefined,
-  })
+  try {
+    buffStore.upsertCustomSkillDoc({
+      ...skill,
+      name,
+      damageType: detailDraft.damageType,
+      skillTypes: anomaly ? [] : [...detailDraft.skillTypes],
+      intrinsicMultipliers,
+      ...validatedCustomMultiplier(detailDraft, skill),
+      settlementMult:
+        !anomaly && Number(detailDraft.settlementMult)
+          ? Number(detailDraft.settlementMult)
+          : undefined,
+      note: detailDraft.note.trim() || undefined,
+    })
+  } catch (error) {
+    detailSaveHint.value = error instanceof Error ? error.message : '保存招式失败'
+    return
+  }
   clearSkillNoteOverride(skill.id)
   syncPreparedAgentsForSkill(skill.id, detailDraft.damageType)
   detailDraft.intrinsicMultipliers = intrinsicMultipliers
@@ -3258,6 +3296,8 @@ const showcaseTitle = computed(() => {
                   :name="skill.name"
                   :note="displaySkillNote(skill)"
                   :pop-mult="libraryMultText(skill)"
+                  :pop-mult-label="skillMultLabel(libraryMultKey(skill))"
+                  :pop-mult-source="skillMultSourceText(skill, libraryMultKey(skill))"
                   :warn="libraryMultWarn(skill)"
                   :dtype="damageTypeLabel(skill.damageType)"
                   :dtype-kind="dtypeKind(skill.damageType)"
@@ -3389,11 +3429,9 @@ const showcaseTitle = computed(() => {
                     v-else-if="preparedSkill(prepared)"
                     :name="preparedDisplayName(prepared)"
                     :note="displaySkillNote(preparedSkill(prepared)!)"
-                    :pop-mult="
-                      dualAgentHint(prepared, preparedSkill(prepared)!)
-                        ? '—'
-                        : skillMultText(preparedSkill(prepared)!, prepared.id)
-                    "
+                    :pop-mult="skillMultText(preparedSkill(prepared)!, prepared.id)"
+                    :pop-mult-label="skillMultLabel(prepared.id)"
+                    :pop-mult-source="skillMultSourceText(preparedSkill(prepared)!, prepared.id)"
                     :warn="cardTriggerWarn(preparedSkill(prepared)!, prepared.id)"
                     :dtype="damageTypeLabel(preparedSkill(prepared)!.damageType)"
                     :dtype-kind="dtypeKind(preparedSkill(prepared)!.damageType)"
@@ -3531,7 +3569,8 @@ const showcaseTitle = computed(() => {
                           ? skillMultText(flowSkill(entry)!, entry.id)
                           : ''
                     "
-                    :pop-mult-label="flowIsGroup(entry) ? '总倍率' : '倍率'"
+                    :pop-mult-label="flowIsGroup(entry) ? '总倍率' : skillMultLabel(entry.id)"
+                    :pop-mult-source="!flowIsGroup(entry) && flowSkill(entry) ? skillMultSourceText(flowSkill(entry)!, entry.id) : undefined"
                     :warn="
                       flowIsGroup(entry)
                         ? groupMissingSourceWarning(flowGroup(entry))
@@ -4214,11 +4253,13 @@ const showcaseTitle = computed(() => {
                 v-model="detailDraft"
                 :readonly="!detailCanEditDefinition"
                 note-editable
-                :agent="currentAgent"
                 :resolved-mult-display="detailResolvedMultDisplay"
               />
 
               <p class="detail-section-title">计算过程</p>
+              <p v-if="detailMultiplier" class="detail-note">
+                {{ detailMultiplier.source }} · 招式倍率修正 {{ detailMultiplier.correctionPercent }}
+              </p>
               <template v-if="detailActorSections.length">
                 <section
                   v-for="section in detailActorSections"
@@ -4476,10 +4517,7 @@ const showcaseTitle = computed(() => {
               <button type="button" class="close-btn" aria-label="关闭" @click="closeCustomForm">×</button>
             </header>
             <div class="skill-detail-body">
-              <SkillDefinitionForm
-                v-model="customDraft"
-                :agent="currentAgent"
-              />
+              <SkillDefinitionForm v-model="customDraft" />
             </div>
             <div class="skill-detail-foot">
               <button type="button" class="primary-btn save-action" @click="saveCustomSkill">

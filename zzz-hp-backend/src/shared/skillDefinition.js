@@ -8,7 +8,7 @@
 
 /** @typedef {'basic' | 'dodge' | 'assist' | 'special' | 'chainUltimate'} SkillTalentLevelKey */
 /** @typedef {'nanoka' | 'manual' | 'clone'} SkillCreationSource */
-/** @typedef {'fixed' | 'growth'} SkillMultiplierMode */
+/** @typedef {'fixed' | 'growth' | 'event'} SkillMultiplierMode */
 /** @typedef {'none' | 'follow' | 'snapshot'} SkillCloneRelationMode */
 
 /**
@@ -36,6 +36,8 @@
  * @property {string | null} [clonedFromSkillId]
  * @property {SkillMultiplierMode} [multiplierMode]
  * @property {SkillTalentLevelKey | null} [multiplierTalentLevelKey]
+ * @property {number} [multiplierCorrectionPercent]
+ * @property {boolean} [isPolarDisorder]
  * @property {SkillCloneRelationMode} [cloneRelationMode]
  * @property {string} [definitionRevision]
  * @property {string | null} [cloneSourceRevision]
@@ -47,6 +49,19 @@
  * @typedef {object} SkillMultiplierSettings
  * @property {SkillMultiplierMode} multiplierMode
  * @property {SkillTalentLevelKey | null} multiplierTalentLevelKey
+ */
+
+/**
+ * 现行倍率定义（Spec §2.2）。固定与事件模式省略成长参数。
+ *
+ * @typedef {object} SkillMultiplierDefinition
+ * @property {SkillMultiplierMode} multiplierMode
+ * @property {SkillTalentLevelKey | null} multiplierTalentLevelKey
+ * @property {number} baseMult
+ * @property {number} [damagePercentage]
+ * @property {number} [damagePercentageGrowth]
+ * @property {number} multiplierCorrectionPercent
+ * @property {boolean} isPolarDisorder
  */
 
 /** @type {ReadonlyArray<SkillTalentLevelKey>} */
@@ -91,12 +106,82 @@ const GROWTH_DAMAGE_TYPES = new Set([
 
 /** 与前端 `DEFAULT_SKILL_TALENT_LEVEL` 一致。 */
 const DEFAULT_SKILL_TALENT_LEVEL = 12
+
+/** 现行倍率模式（Spec §2.2）。 */
+export const SKILL_MULTIPLIER_MODES = Object.freeze(['fixed', 'growth', 'event'])
+
+/** 「倍率修正%」缺省值（Spec §2.2）。 */
+export const DEFAULT_SKILL_MULTIPLIER_CORRECTION_PERCENT = 100
+
+/** 旧格式非决算倍率字段，仅作 §5 迁移输入。 */
+const RETIRED_NON_SETTLEMENT_MULTIPLIER_FIELDS = Object.freeze([
+  'directDmgMult',
+  'anomalyReleaseMult',
+  'disorderMult',
+  'directDmgMultFactor',
+  'anomalyReleaseMultFactor',
+  'disorderMultFactor',
+])
+
+/**
+ * 现行倍率定义校验错误。`field` 只供调用方定位出错字段，不写入存储或协议。
+ */
+export class SkillMultiplierValidationError extends Error {
+  /**
+   * @param {string} message
+   * @param {string} field
+   */
+  constructor(message, field) {
+    super(message)
+    this.name = 'SkillMultiplierValidationError'
+    this.field = field
+  }
+}
+
 /**
  * @param {unknown} value
  * @returns {value is SkillTalentLevelKey}
  */
 function isSkillTalentLevelKey(value) {
   return typeof value === 'string' && SKILL_TALENT_LEVEL_KEYS.includes(value)
+}
+
+/**
+ * 读取有限数值；接受数字或去空白后非空的数字字符串。
+ * 布尔值、数组与对象不作为数值。
+ *
+ * @param {unknown} value
+ * @returns {number | null}
+ */
+function readFiniteNumber(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return null
+}
+
+/**
+ * 对象是否显式拥有该字段（`undefined` 视为未提供）。
+ *
+ * @param {Record<string, unknown>} object
+ * @param {string} key
+ * @returns {boolean}
+ */
+function hasDefinedOwn(object, key) {
+  return Object.hasOwn(object, key) && object[key] !== undefined
+}
+
+/**
+ * 旧字段是否带有实际值；null / undefined 视为未提供。
+ *
+ * @param {Record<string, unknown>} object
+ * @param {string} key
+ * @returns {boolean}
+ */
+function hasLegacyValue(object, key) {
+  return Object.hasOwn(object, key) && object[key] != null
 }
 
 /**
@@ -194,7 +279,8 @@ function resolveLegacySkillMultiplierSettings(skill) {
 /**
  * 解析招式应使用的倍率模式与等级类别（Spec §2.3）。
  *
- * - 有明确 `multiplierMode` 时只按新设置读取；固定模式等级键为 null。
+ * - 有明确 `multiplierMode` 时只按现行设置读取；固定与事件模式等级键为 null。
+ * - 成长模式要求伤害类型可成长且等级键有效；否则按固定模式读取。
  * - 缺少新设置的旧记录按 `multSource`、伤害类型、等级键和一级倍率推断；
  *   `radianceTalentKey` 优先于 `skillTypes`，缺省回落固定模式。
  *
@@ -205,21 +291,400 @@ export function resolveSkillMultiplierSettings(skill) {
   if (!isPlainRecord(skill)) {
     return { multiplierMode: 'fixed', multiplierTalentLevelKey: null }
   }
+  if (skill.multiplierMode === 'event') {
+    return { multiplierMode: 'event', multiplierTalentLevelKey: null }
+  }
   if (skill.multiplierMode === 'fixed') {
     return { multiplierMode: 'fixed', multiplierTalentLevelKey: null }
   }
   if (skill.multiplierMode === 'growth') {
-    if (!supportsSkillGrowth(skill.damageType)) {
+    if (
+      !supportsSkillGrowth(skill.damageType) ||
+      !isSkillTalentLevelKey(skill.multiplierTalentLevelKey)
+    ) {
       return { multiplierMode: 'fixed', multiplierTalentLevelKey: null }
     }
     return {
       multiplierMode: 'growth',
-      multiplierTalentLevelKey: isSkillTalentLevelKey(skill.multiplierTalentLevelKey)
-        ? skill.multiplierTalentLevelKey
-        : null,
+      multiplierTalentLevelKey: skill.multiplierTalentLevelKey,
     }
   }
   return resolveLegacySkillMultiplierSettings(skill)
+}
+
+/**
+ * 读取已存值的现行倍率定义（Spec §2.2）。
+ *
+ * 缺省修正为 100，缺省极性为 false；事件模式恒为 0 倍率且无等级键。
+ * 缺少新模式的旧记录继续按 `resolveLegacySkillMultiplierSettings` 解释，
+ * 供 §5 迁移前读取。非法已存修正回落 100，非法极性按 false 处理。
+ *
+ * @param {SkillDefinitionDocument | null | undefined} skill
+ * @returns {SkillMultiplierDefinition}
+ */
+export function resolveSkillMultiplierDefinition(skill) {
+  const record = isPlainRecord(skill) ? skill : {}
+  const settings = resolveSkillMultiplierSettings(record)
+  const correction = readFiniteNumber(record.multiplierCorrectionPercent)
+  const baseMult = readFiniteNumber(record.baseMult)
+  /** @type {SkillMultiplierDefinition} */
+  const definition = {
+    multiplierMode: settings.multiplierMode,
+    multiplierTalentLevelKey: settings.multiplierTalentLevelKey,
+    baseMult: settings.multiplierMode === 'event' ? 0 : (baseMult ?? 0),
+    multiplierCorrectionPercent:
+      correction != null && correction > 0
+        ? correction
+        : DEFAULT_SKILL_MULTIPLIER_CORRECTION_PERCENT,
+    isPolarDisorder: record.isPolarDisorder === true && record.damageType === 'disorder',
+  }
+  if (settings.multiplierMode === 'growth') {
+    definition.damagePercentage = readFiniteNumber(record.damagePercentage) ?? 0
+    definition.damagePercentageGrowth =
+      readFiniteNumber(record.damagePercentageGrowth) ?? 0
+  }
+  return definition
+}
+
+/**
+ * 规范化决算启用对象（Spec §2.2）。启用时只保留 `settlementDmgMult`，
+ * 默认 0；关闭（null / 非对象）返回 undefined，规范文档省略该对象。
+ *
+ * @param {unknown} value
+ * @returns {{ settlementDmgMult: number } | undefined}
+ */
+export function normalizeSkillIntrinsicMultipliers(value) {
+  if (!isPlainRecord(value)) return undefined
+  return {
+    settlementDmgMult: readFiniteNumber(value.settlementDmgMult) ?? 0,
+  }
+}
+
+/**
+ * 找出直接写入请求中的退役非决算倍率字段（Spec §2.2）。
+ *
+ * 生产写入只接受经 P4 离线转换后的现行格式；`baseMultFactor` 与旧固有
+ * 对象中的任一退役字段都只有迁移输入用途，出现即拒绝。`settlementDmgMult`
+ * 属现行决算字段，不在此列。
+ *
+ * @param {SkillDefinitionDocument | null | undefined} skill
+ * @returns {string[]}
+ */
+export function findIncompatibleSkillMultiplierFields(skill) {
+  if (!isPlainRecord(skill)) return []
+  const incompatible = []
+  if (hasLegacyValue(skill, 'baseMultFactor')) incompatible.push('baseMultFactor')
+  const intrinsic = isPlainRecord(skill.intrinsicMultipliers)
+    ? skill.intrinsicMultipliers
+    : null
+  if (intrinsic) {
+    for (const field of RETIRED_NON_SETTLEMENT_MULTIPLIER_FIELDS) {
+      if (hasLegacyValue(intrinsic, field)) {
+        incompatible.push(`intrinsicMultipliers.${field}`)
+      }
+    }
+  }
+  return incompatible
+}
+
+/**
+ * 写入前拒绝新旧非决算字段混用的文档（Spec §2.2）。
+ *
+ * @param {SkillDefinitionDocument | null | undefined} skill
+ * @returns {void}
+ */
+export function assertSkillMultiplierFieldsCompatibleForWrite(skill) {
+  const fields = findIncompatibleSkillMultiplierFields(skill)
+  if (fields.length > 0) {
+    throw new SkillMultiplierValidationError(
+      `新旧倍率字段不兼容：${fields.join('、')}`,
+      fields[0],
+    )
+  }
+}
+
+/**
+ * @param {Record<string, any>} request
+ * @param {SkillMultiplierDefinition | null} previous
+ * @param {boolean} isPatch
+ * @returns {SkillMultiplierMode}
+ */
+function readRequestedMultiplierMode(request, previous, isPatch) {
+  if (hasDefinedOwn(request, 'multiplierMode')) {
+    const explicit = request.multiplierMode
+    if (
+      typeof explicit !== 'string' ||
+      !SKILL_MULTIPLIER_MODES.includes(explicit)
+    ) {
+      throw new SkillMultiplierValidationError('倍率模式无效', 'multiplierMode')
+    }
+    return explicit
+  }
+  if (isPatch && previous) return previous.multiplierMode
+  throw new SkillMultiplierValidationError(
+    '新招式需要有效的倍率模式',
+    'multiplierMode',
+  )
+}
+
+/**
+ * @param {Record<string, any>} request
+ * @param {SkillMultiplierDefinition | null} previous
+ * @param {boolean} isPatch
+ * @returns {number}
+ */
+function resolveFixedBaseMult(request, previous, isPatch) {
+  const explicit = hasDefinedOwn(request, 'baseMult') ? request.baseMult : undefined
+  const raw = explicit !== undefined
+    ? explicit
+    : (isPatch && previous ? previous.baseMult : undefined)
+  if (
+    raw == null ||
+    (typeof raw === 'string' && raw.trim() === '')
+  ) {
+    throw new SkillMultiplierValidationError(
+      '固定倍率需要有限的非零数值',
+      'baseMult',
+    )
+  }
+  const numeric = readFiniteNumber(raw)
+  if (numeric == null) {
+    throw new SkillMultiplierValidationError(
+      '固定倍率需要有限的非零数值',
+      'baseMult',
+    )
+  }
+  if (numeric === 0) {
+    throw new SkillMultiplierValidationError(
+      '固定模式倍率为 0，请改用「按事件计算」',
+      'baseMult',
+    )
+  }
+  return numeric
+}
+
+/**
+ * @param {Record<string, any>} request
+ * @param {SkillMultiplierDefinition | null} previous
+ * @param {'damagePercentage' | 'damagePercentageGrowth'} field
+ * @param {string} message
+ * @returns {number}
+ */
+function resolveGrowthNumber(request, previous, field, message) {
+  const explicit = hasDefinedOwn(request, field) ? request[field] : undefined
+  const raw = explicit !== undefined ? explicit : previous?.[field]
+  const numeric = readFiniteNumber(raw)
+  if (numeric == null) {
+    throw new SkillMultiplierValidationError(message, field)
+  }
+  return numeric
+}
+
+/**
+ * @param {Record<string, any>} request
+ * @param {SkillMultiplierDefinition | null} previous
+ * @param {boolean} isPatch
+ * @returns {number}
+ */
+function resolveCorrectionPercent(request, previous, isPatch) {
+  const explicit = hasDefinedOwn(request, 'multiplierCorrectionPercent')
+    ? request.multiplierCorrectionPercent
+    : undefined
+  if (explicit === undefined) {
+    return isPatch && previous
+      ? previous.multiplierCorrectionPercent
+      : DEFAULT_SKILL_MULTIPLIER_CORRECTION_PERCENT
+  }
+  if (
+    explicit === null ||
+    (typeof explicit === 'string' && explicit.trim() === '')
+  ) {
+    return DEFAULT_SKILL_MULTIPLIER_CORRECTION_PERCENT
+  }
+  const numeric = readFiniteNumber(explicit)
+  if (numeric == null || numeric <= 0) {
+    throw new SkillMultiplierValidationError(
+      '倍率修正%必须为有限正数',
+      'multiplierCorrectionPercent',
+    )
+  }
+  return numeric
+}
+
+/**
+ * @param {Record<string, any>} request
+ * @param {SkillMultiplierDefinition | null} previous
+ * @param {boolean} isPatch
+ * @param {string} damageType
+ * @returns {boolean}
+ */
+function resolvePolarDisorder(request, previous, isPatch, damageType) {
+  const explicit = hasDefinedOwn(request, 'isPolarDisorder')
+    ? request.isPolarDisorder
+    : undefined
+  let value
+  if (explicit === undefined) {
+    value = isPatch && previous ? previous.isPolarDisorder === true : false
+  } else if (typeof explicit !== 'boolean') {
+    throw new SkillMultiplierValidationError(
+      '极性紊乱必须为布尔值',
+      'isPolarDisorder',
+    )
+  } else {
+    value = explicit
+  }
+  if (value && damageType !== 'disorder') {
+    throw new SkillMultiplierValidationError(
+      '仅紊乱伤害可标记极性紊乱',
+      'isPolarDisorder',
+    )
+  }
+  return value && damageType === 'disorder'
+}
+
+/**
+ * @param {Record<string, any>} request
+ * @param {Record<string, any> | null} previousDocument
+ * @param {Record<string, any>} options
+ * @returns {string}
+ */
+function resolveDefinitionDamageType(request, previousDocument, options) {
+  if (options.damageType !== undefined) return String(options.damageType ?? '')
+  if (request.damageType !== undefined) return String(request.damageType ?? '')
+  if (previousDocument?.damageType !== undefined) {
+    return String(previousDocument.damageType ?? '')
+  }
+  return ''
+}
+
+/**
+ * 规范化并校验现行倍率定义（Spec §2.2）。
+ *
+ * 传入 `options.previous` 表示局部保存（patch）：请求未提供的字段沿用已存
+ * 生效定义。省略 `options.previous` 表示完整定义（full）：新定义必须显式
+ * 提供有效模式。`options.damageType` 提供本次生效的伤害类型，供成长与极性
+ * 校验；未提供时依次读取请求与 `previous` 的 `damageType`。
+ *
+ * 非法值抛出 `SkillMultiplierValidationError`，由调用方拒绝写入并定位字段。
+ *
+ * @param {SkillDefinitionDocument} request
+ * @param {{ previous?: SkillDefinitionDocument | null, damageType?: unknown }} [options]
+ * @returns {SkillMultiplierDefinition}
+ */
+export function normalizeSkillMultiplierDefinition(request, options = {}) {
+  if (!isPlainRecord(request)) {
+    throw new SkillMultiplierValidationError('倍率设置无效', 'multiplierMode')
+  }
+  const previousDocument = isPlainRecord(options.previous) ? options.previous : null
+  const isPatch = previousDocument !== null
+  const damageType = resolveDefinitionDamageType(
+    request,
+    previousDocument,
+    options,
+  )
+  const previous = isPatch
+    ? resolveSkillMultiplierDefinition({ ...previousDocument, damageType })
+    : null
+  assertSkillMultiplierFieldsCompatibleForWrite(request)
+  const multiplierMode = readRequestedMultiplierMode(request, previous, isPatch)
+  const multiplierCorrectionPercent = resolveCorrectionPercent(
+    request,
+    previous,
+    isPatch,
+  )
+  const isPolarDisorder = resolvePolarDisorder(
+    request,
+    previous,
+    isPatch,
+    damageType,
+  )
+
+  if (multiplierMode === 'event') {
+    const explicitBaseMult = hasDefinedOwn(request, 'baseMult')
+      ? request.baseMult
+      : undefined
+    if (explicitBaseMult !== undefined) {
+      const numeric = readFiniteNumber(explicitBaseMult)
+      if (numeric == null || numeric !== 0) {
+        throw new SkillMultiplierValidationError(
+          '事件模式倍率必须为 0',
+          'baseMult',
+        )
+      }
+    }
+    return {
+      multiplierMode,
+      multiplierTalentLevelKey: null,
+      baseMult: 0,
+      multiplierCorrectionPercent,
+      isPolarDisorder,
+    }
+  }
+
+  if (multiplierMode === 'fixed') {
+    return {
+      multiplierMode,
+      multiplierTalentLevelKey: null,
+      baseMult: resolveFixedBaseMult(request, previous, isPatch),
+      multiplierCorrectionPercent,
+      isPolarDisorder,
+    }
+  }
+
+  if (!supportsSkillGrowth(damageType)) {
+    throw new SkillMultiplierValidationError(
+      '该伤害类型不支持按技能等级成长',
+      'multiplierMode',
+    )
+  }
+  const explicitTalentKey = hasDefinedOwn(request, 'multiplierTalentLevelKey')
+    ? request.multiplierTalentLevelKey
+    : undefined
+  const talentKey = explicitTalentKey !== undefined
+    ? explicitTalentKey
+    : previous?.multiplierTalentLevelKey
+  if (!isSkillTalentLevelKey(talentKey)) {
+    throw new SkillMultiplierValidationError(
+      '成长模式需要有效的技能等级类别',
+      'multiplierTalentLevelKey',
+    )
+  }
+  const damagePercentage = resolveGrowthNumber(
+    request,
+    previous,
+    'damagePercentage',
+    '成长模式需要有效的一级倍率',
+  )
+  const damagePercentageGrowth = resolveGrowthNumber(
+    request,
+    previous,
+    'damagePercentageGrowth',
+    '成长模式需要有效的每级成长',
+  )
+  const explicitBaseMult = hasDefinedOwn(request, 'baseMult')
+    ? request.baseMult
+    : undefined
+  let baseMult = isPatch && previous ? previous.baseMult : 0
+  if (explicitBaseMult !== undefined && explicitBaseMult !== null && explicitBaseMult !== '') {
+    const numeric = readFiniteNumber(explicitBaseMult)
+    if (numeric == null) {
+      throw new SkillMultiplierValidationError(
+        '成长模式倍率参考值必须为有限数值',
+        'baseMult',
+      )
+    }
+    baseMult = numeric
+  }
+
+  return {
+    multiplierMode,
+    multiplierTalentLevelKey: talentKey,
+    baseMult,
+    damagePercentage,
+    damagePercentageGrowth,
+    multiplierCorrectionPercent,
+    isPolarDisorder,
+  }
 }
 /**
  * 导入与一次性候选生成时补录创建来源（Spec §2.2）。
@@ -286,11 +751,12 @@ function assignInheritedSkillField(target, source, field) {
 }
 
 /**
- * 合成持续跟随副本的有效定义（Spec §2.4）。
+ * 合成持续跟随副本的有效定义（Spec §2.3）。
  *
  * 只从源读取继承字段；副本自身 `id`、`name`、`source`、创建来源与克隆关系
- * 字段保持不变。倍率设置按共享的旧格式等效读法写入；固有倍率不存在时保持
- * 省略，存在时深拷贝，数组同样复制，下游修改不会串回源数据。
+ * 字段保持不变。倍率模式、倍率、修正与极性按现行定义写入，成长参数只在
+ * 成长模式保留；决算启用状态只保留 `settlementDmgMult`。旧格式非决算字段
+ * 不进入持续跟随的有效定义。
  *
  * @param {SkillDefinitionDocument | null | undefined} source
  * @param {SkillDefinitionDocument | null | undefined} clone
@@ -308,35 +774,30 @@ export function inheritSkillDefinition(source, clone) {
     ? source.skillTypes.map((type) => String(type))
     : []
   assignInheritedSkillField(result, source, 'element')
-  assignInheritedSkillField(result, source, 'baseMult')
-  assignInheritedSkillField(result, source, 'baseMultFactor')
   assignInheritedSkillField(result, source, 'settlementMult')
   assignInheritedSkillField(result, source, 'note')
 
-  if (isPlainRecord(source.intrinsicMultipliers)) {
-    result.intrinsicMultipliers = cloneStructuredValue(source.intrinsicMultipliers)
-  } else {
-    delete result.intrinsicMultipliers
-  }
-
-  const settings = resolveSkillMultiplierSettings(source)
-  result.multiplierMode = settings.multiplierMode
-  result.multiplierTalentLevelKey = settings.multiplierTalentLevelKey
-  if (settings.multiplierMode === 'growth') {
-    if (Number.isFinite(Number(source.damagePercentage))) {
-      result.damagePercentage = Number(source.damagePercentage)
-    } else {
-      delete result.damagePercentage
-    }
-    result.damagePercentageGrowth = Number.isFinite(Number(source.damagePercentageGrowth))
-      ? Number(source.damagePercentageGrowth)
-      : 0
+  const definition = resolveSkillMultiplierDefinition(source)
+  result.multiplierMode = definition.multiplierMode
+  result.multiplierTalentLevelKey = definition.multiplierTalentLevelKey
+  result.baseMult = definition.baseMult
+  result.multiplierCorrectionPercent = definition.multiplierCorrectionPercent
+  result.isPolarDisorder = definition.isPolarDisorder
+  if (definition.multiplierMode === 'growth') {
+    result.damagePercentage = definition.damagePercentage
+    result.damagePercentageGrowth = definition.damagePercentageGrowth
   } else {
     delete result.damagePercentage
     delete result.damagePercentageGrowth
   }
 
+  const intrinsic = normalizeSkillIntrinsicMultipliers(source.intrinsicMultipliers)
+  if (intrinsic) {
+    result.intrinsicMultipliers = intrinsic
+  } else {
+    delete result.intrinsicMultipliers
+  }
 
-
+  delete result.baseMultFactor
   return result
 }

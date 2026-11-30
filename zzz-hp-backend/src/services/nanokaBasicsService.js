@@ -485,7 +485,7 @@ function collectPendingResolutions(selection) {
  * 写库只用既有 `upsertSkill`（不新造 SQL 写路径）：
  *   - `create` 整条新建；
  *   - `overwrite` 只写 `doc`（= `{...existing, ...倍率字段}`，策略 B），
- *     本库的 `element / skillTypes / note / settlementMult / baseMultFactor` 原样保留。
+ *     本库的 `element / skillTypes / note / settlementMult / 倍率修正 / 极性` 原样保留。
  *
  * `dryRun: true` 时只返回计划，不写库。
  */

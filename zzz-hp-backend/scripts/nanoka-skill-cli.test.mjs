@@ -18,7 +18,8 @@ const stored = [
   { id: idFor('fixture-protect'), name: descriptions[1].name, creation_source: 'manual', note: '受保护内容' },
 ].map(row => ({
   agent_id: agent.id, damage_type: 'direct', skill_types: '["basic"]',
-  base_mult: 100, base_mult_factor: 100, settlement_mult: 0, mult_source: 'nanoka',
+  base_mult: 100, multiplier_correction_percent: 73, is_polar_disorder: 0,
+  settlement_mult: 0, intrinsic_multipliers: '{"settlementDmgMult":0}', mult_source: 'nanoka',
   damage_percentage: 10000, damage_percentage_growth: 0,
   multiplier_mode: 'growth', multiplier_talent_level_key: 'basic', definition_revision: 'cli-before',
   ...row,
@@ -113,9 +114,14 @@ test('K6 CLI 从真实 --write 入口只更新 Nanoka 并新增，保留同名�
   const eligible = result.writes.find(entry => entry.id === idFor('fixture-a'))
   assert.equal(eligible.row.base_mult, 310)
   assert.equal(eligible.row.note, '独立维护备注')
+  assert.equal(eligible.row.multiplier_correction_percent, 73)
+  assert.equal(eligible.row.is_polar_disorder, 0)
+  assert.deepEqual(JSON.parse(eligible.row.intrinsic_multipliers), { settlementDmgMult: 0 })
   assert.ok(!eligible.columns.includes('note'), '倍率覆写只更新允许的列')
   const added = result.writes.find(entry => entry.id === idFor('fixture-new')).row
   assert.equal(added.base_mult, 610)
   assert.equal(added.creation_source, 'nanoka')
   assert.equal(added.multiplier_talent_level_key, 'basic')
+  assert.equal(added.multiplier_correction_percent, 100)
+  assert.equal(added.is_polar_disorder, 0)
 })

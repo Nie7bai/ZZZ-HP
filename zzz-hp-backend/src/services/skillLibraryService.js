@@ -8,9 +8,11 @@ import {
   inferSkillCreationSourceForImport,
   inheritSkillDefinition,
   isSkillCloneSource,
+  normalizeSkillIntrinsicMultipliers,
+  normalizeSkillMultiplierDefinition,
+  resolveSkillMultiplierDefinition,
   resolveSkillMultiplierSettings,
-  resolveSkillTalentLevelKey,
-  supportsSkillGrowth,
+  SkillMultiplierValidationError,
 } from '../shared/skillDefinition.js'
 
 const TABLE = '`calculator_skills`'
@@ -32,7 +34,7 @@ const CREATION_SOURCES = new Set(['nanoka', 'manual', 'clone'])
 /** 存储层的显式「待选择」哨兵；旧记录保持 SQL NULL，与显式待选择可区分。 */
 const PENDING_CREATION_SOURCE = 'pending'
 const CLONE_RELATION_MODES = new Set(['none', 'follow', 'snapshot'])
-const MULTIPLIER_MODES = new Set(['fixed', 'growth'])
+const MULTIPLIER_MODES = new Set(['fixed', 'growth', 'event'])
 const TALENT_LEVEL_KEYS = new Set(SKILL_TALENT_LEVEL_KEYS)
 
 let ensured = false
@@ -82,7 +84,9 @@ async function ensureSkillLibraryColumns() {
   await addColumn(`ALTER TABLE calculator_skills ADD COLUMN cloned_from_skill_id VARCHAR(64) NULL AFTER creation_source`)
   await addColumn(`ALTER TABLE calculator_skills ADD COLUMN multiplier_mode VARCHAR(16) NULL AFTER cloned_from_skill_id`)
   await addColumn(`ALTER TABLE calculator_skills ADD COLUMN multiplier_talent_level_key VARCHAR(32) NULL AFTER multiplier_mode`)
-  await addColumn(`ALTER TABLE calculator_skills ADD COLUMN clone_relation_mode VARCHAR(16) NOT NULL DEFAULT 'none' AFTER multiplier_talent_level_key`)
+  await addColumn(`ALTER TABLE calculator_skills ADD COLUMN multiplier_correction_percent DOUBLE NULL AFTER multiplier_talent_level_key`)
+  await addColumn(`ALTER TABLE calculator_skills ADD COLUMN is_polar_disorder TINYINT(1) NULL AFTER multiplier_correction_percent`)
+  await addColumn(`ALTER TABLE calculator_skills ADD COLUMN clone_relation_mode VARCHAR(16) NOT NULL DEFAULT 'none' AFTER is_polar_disorder`)
   await addColumn(`ALTER TABLE calculator_skills ADD COLUMN definition_revision VARCHAR(64) NULL AFTER clone_relation_mode`)
   await addColumn(`ALTER TABLE calculator_skills ADD COLUMN clone_source_revision VARCHAR(64) NULL AFTER definition_revision`)
   ensured = true
@@ -104,8 +108,9 @@ async function ensurePublicAnomalySkills() {
     await pool.query(
       `INSERT INTO calculator_skills
         (id, agent_id, name, damage_type, skill_types,
-         base_mult, base_mult_factor, settlement_mult, sort_order, element, creation_source)
-       VALUES (?, '', ?, 'attributeAnomaly', '[]', ?, 100, 0, ?, ?, 'manual')
+         base_mult, settlement_mult, sort_order, element, creation_source,
+         multiplier_mode, multiplier_correction_percent, is_polar_disorder)
+       VALUES (?, '', ?, 'attributeAnomaly', '[]', ?, 0, ?, ?, 'manual', 'fixed', 100, 0)
        ON DUPLICATE KEY UPDATE id = id`,
       [skill.id, skill.name, skill.baseMult, skill.sortOrder, skill.element],
     )
@@ -119,50 +124,9 @@ function readNumber(value, fallback) {
   const num = Number(value)
   return Number.isFinite(num) ? num : fallback
 }
-const INTRINSIC_MULTIPLIER_DEFAULTS = Object.freeze({
-  directDmgMult: 100,
-  settlementDmgMult: 0,
-  anomalyReleaseMult: 0,
-  disorderMult: 0,
-  directDmgMultFactor: 100,
-  anomalyReleaseMultFactor: 100,
-  disorderMultFactor: 100,
-})
 
-function readIntrinsicFactorPercent(value) {
-  const num = Number(value)
-  return Number.isFinite(num) && num > 0 ? num : 100
-}
-
-/**
- * 规范化 Skill.intrinsicMultipliers（Spec §2.3）。非对象等同省略。
- * 基础：directDmgMult 缺失 100、null 0；其余三项缺失 / null 0。
- * 修正：缺失 / 0 / 非有限值回落 100（×1）。
- */
-function normalizeIntrinsicMultipliers(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
-  const readBase = (key, fallback) => {
-    const num = Number(value[key])
-    return Number.isFinite(num) ? num : fallback
-  }
-  return {
-    directDmgMult: readBase('directDmgMult', INTRINSIC_MULTIPLIER_DEFAULTS.directDmgMult),
-    settlementDmgMult: readBase(
-      'settlementDmgMult',
-      INTRINSIC_MULTIPLIER_DEFAULTS.settlementDmgMult,
-    ),
-    anomalyReleaseMult: readBase(
-      'anomalyReleaseMult',
-      INTRINSIC_MULTIPLIER_DEFAULTS.anomalyReleaseMult,
-    ),
-    disorderMult: readBase('disorderMult', INTRINSIC_MULTIPLIER_DEFAULTS.disorderMult),
-    directDmgMultFactor: readIntrinsicFactorPercent(value.directDmgMultFactor),
-    anomalyReleaseMultFactor: readIntrinsicFactorPercent(value.anomalyReleaseMultFactor),
-    disorderMultFactor: readIntrinsicFactorPercent(value.disorderMultFactor),
-  }
-}
-
-function parseIntrinsicMultipliers(raw) {
+/** 读取库内原始固有倍率对象。旧七字段原样保留，未显式覆盖的写入不回写迁移。 */
+function readStoredIntrinsicMultipliers(raw) {
   if (raw == null || raw === '') return undefined
   let value = raw
   if (typeof raw === 'string') {
@@ -172,7 +136,8 @@ function parseIntrinsicMultipliers(raw) {
       return undefined
     }
   }
-  return normalizeIntrinsicMultipliers(value)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  return value
 }
 
 function parseSkillTypes(raw) {
@@ -225,11 +190,8 @@ function readOptionalNumber(value) {
   return Number.isFinite(num) ? num : null
 }
 
-function isFiniteNumber(value) {
-  return value != null && Number.isFinite(Number(value))
-}
 function rowToStoredDoc(row) {
-  const intrinsicMultipliers = parseIntrinsicMultipliers(row.intrinsic_multipliers)
+  const intrinsicMultipliers = readStoredIntrinsicMultipliers(row.intrinsic_multipliers)
   const damagePercentage = readOptionalNumber(row.damage_percentage)
   const damagePercentageGrowth = readOptionalNumber(row.damage_percentage_growth)
   return {
@@ -240,7 +202,6 @@ function rowToStoredDoc(row) {
     damageType: String(row.damage_type ?? 'direct'),
     skillTypes: parseSkillTypes(row.skill_types),
     baseMult: readNumber(row.base_mult, 0),
-    baseMultFactor: readNumber(row.base_mult_factor, 100),
     settlementMult: readNumber(row.settlement_mult, 0),
     ...(intrinsicMultipliers ? { intrinsicMultipliers } : {}),
     multSource: String(row.mult_source ?? '').trim() === 'nanoka' ? 'nanoka' : null,
@@ -263,6 +224,11 @@ function rowToStoredDoc(row) {
         : String(row.cloned_from_skill_id),
     multiplierMode: parseMultiplierMode(row.multiplier_mode),
     multiplierTalentLevelKey: parseTalentLevelKey(row.multiplier_talent_level_key),
+    multiplierCorrectionPercent: readOptionalNumber(row.multiplier_correction_percent),
+    isPolarDisorder:
+      row.is_polar_disorder == null
+        ? null
+        : Number(row.is_polar_disorder) === 1 || row.is_polar_disorder === true,
     cloneRelationMode: parseRelationMode(row.clone_relation_mode),
     explicitDefinitionRevision:
       row.definition_revision == null || String(row.definition_revision).trim() === ''
@@ -276,26 +242,28 @@ function rowToStoredDoc(row) {
 }
 
 /** 有效定义字段（含自身名称，不含创建来源/关系身份字段，Spec §2.4）。 */
+/** 有效定义字段（含自身名称，不含创建来源/关系身份字段，Spec §2.4）。 */
 function skillDefinitionFingerprintInput(skill) {
-  const settings = resolveSkillMultiplierSettings(skill)
-  const intrinsic = normalizeIntrinsicMultipliers(skill.intrinsicMultipliers)
+  const definition = resolveSkillMultiplierDefinition(skill)
+  const intrinsic = normalizeSkillIntrinsicMultipliers(skill.intrinsicMultipliers)
   return {
     name: String(skill.name ?? ''),
     agentId: String(skill.agentId ?? ''),
     damageType: String(skill.damageType ?? 'direct'),
     skillTypes: Array.isArray(skill.skillTypes) ? skill.skillTypes.map(String) : [],
     element: String(skill.element ?? ''),
-    baseMult: Number(skill.baseMult),
-    baseMultFactor: Number(skill.baseMultFactor),
+    baseMult: definition.baseMult,
     settlementMult: Number(skill.settlementMult),
     intrinsicMultipliers: intrinsic ?? null,
     note: String(skill.note ?? ''),
-    multiplierMode: settings.multiplierMode,
-    multiplierTalentLevelKey: settings.multiplierTalentLevelKey,
+    multiplierMode: definition.multiplierMode,
+    multiplierTalentLevelKey: definition.multiplierTalentLevelKey,
+    multiplierCorrectionPercent: definition.multiplierCorrectionPercent,
+    isPolarDisorder: definition.isPolarDisorder,
     damagePercentage:
-      settings.multiplierMode === 'growth' ? Number(skill.damagePercentage) : null,
+      definition.multiplierMode === 'growth' ? definition.damagePercentage : null,
     damagePercentageGrowth:
-      settings.multiplierMode === 'growth' ? Number(skill.damagePercentageGrowth ?? 0) : null,
+      definition.multiplierMode === 'growth' ? definition.damagePercentageGrowth : null,
   }
 }
 
@@ -337,6 +305,8 @@ function resolveEffectiveDocs(storedDocs) {
 }
 
 function rowToDocFromStored(stored) {
+  const definition = resolveSkillMultiplierDefinition(stored)
+  const intrinsic = normalizeSkillIntrinsicMultipliers(stored.intrinsicMultipliers)
   return {
     id: stored.id,
     agentId: stored.agentId,
@@ -344,18 +314,15 @@ function rowToDocFromStored(stored) {
     source: 'preset',
     damageType: stored.damageType,
     skillTypes: stored.skillTypes,
-    baseMult: stored.baseMult,
-    baseMultFactor: stored.baseMultFactor,
+    baseMult: definition.baseMult,
     settlementMult: stored.settlementMult,
-    ...(stored.intrinsicMultipliers
-      ? { intrinsicMultipliers: stored.intrinsicMultipliers }
-      : {}),
+    ...(intrinsic ? { intrinsicMultipliers: intrinsic } : {}),
     multSource: stored.multSource,
-    ...(stored.damagePercentage != null
-      ? { damagePercentage: stored.damagePercentage }
-      : {}),
-    ...(stored.damagePercentageGrowth != null
-      ? { damagePercentageGrowth: stored.damagePercentageGrowth }
+    ...(definition.multiplierMode === 'growth'
+      ? {
+          damagePercentage: definition.damagePercentage,
+          damagePercentageGrowth: definition.damagePercentageGrowth,
+        }
       : {}),
     ...(stored.radianceTalentKey ? { radianceTalentKey: stored.radianceTalentKey } : {}),
     element: stored.element,
@@ -365,9 +332,10 @@ function rowToDocFromStored(stored) {
       ? { creationSource: stored.creationSource }
       : {}),
     clonedFromSkillId: stored.clonedFromSkillId,
-    ...(stored.multiplierMode
-      ? { multiplierMode: stored.multiplierMode, multiplierTalentLevelKey: stored.multiplierTalentLevelKey }
-      : {}),
+    multiplierMode: definition.multiplierMode,
+    multiplierTalentLevelKey: definition.multiplierTalentLevelKey,
+    multiplierCorrectionPercent: definition.multiplierCorrectionPercent,
+    isPolarDisorder: definition.isPolarDisorder,
     cloneRelationMode: stored.cloneRelationMode,
     definitionRevision: storedDefinitionRevision(stored),
     cloneSourceRevision: stored.cloneSourceRevision,
@@ -446,75 +414,62 @@ async function runInWriteScope(options, work) {
   }
 }
 
-function assertGrowthSettings(skill) {
-  if (!supportsSkillGrowth(skill.damageType)) {
-    throw new Error('该伤害类型不支持按技能等级成长')
-  }
-  if (!TALENT_LEVEL_KEYS.has(skill.multiplierTalentLevelKey)) {
-    throw new Error('成长模式需要有效的技能等级类别')
-  }
-  if (!isFiniteNumber(skill.damagePercentage)) {
-    throw new Error('成长模式需要有效的一级倍率')
-  }
-  if (!isFiniteNumber(skill.damagePercentageGrowth)) {
-    throw new Error('成长模式需要有效的每级成长')
+/** 请求中会触发现行定义规范化的字段；缺少它们时旧记录保持原存储列。 */
+const CURRENT_MULTIPLIER_INPUT_FIELDS = Object.freeze([
+  'multiplierMode',
+  'baseMult',
+  'damageType',
+  'multiplierTalentLevelKey',
+  'damagePercentage',
+  'damagePercentageGrowth',
+  'multiplierCorrectionPercent',
+  'isPolarDisorder',
+])
+
+/**
+ * 读取已存记录的原始倍率列。普通改名且未涉及现行倍率字段时沿用原值，
+ * 让旧七字段/旧设置只由 P4 的离线迁移处理（Spec §5）。
+ */
+function readStoredMultiplierColumns(stored) {
+  return {
+    multiplierMode: stored?.multiplierMode ?? null,
+    multiplierTalentLevelKey: stored?.multiplierTalentLevelKey ?? null,
+    multiplierCorrectionPercent: stored?.multiplierCorrectionPercent ?? null,
+    isPolarDisorder: stored?.isPolarDisorder ?? null,
+    damagePercentage: stored?.damagePercentage ?? null,
+    damagePercentageGrowth: stored?.damagePercentageGrowth ?? null,
   }
 }
 
-function normalizeMultiplierSettings(doc, stored, options) {
-  const explicitMode = hasOwn(doc, 'multiplierMode')
-    ? doc.multiplierMode
-    : undefined
-  let mode = null
-  if (explicitMode === 'fixed' || explicitMode === 'growth') {
-    mode = explicitMode
-  } else if (explicitMode === null || explicitMode === '') {
-    mode = null
-  } else if (explicitMode !== undefined) {
-    throw new Error('倍率模式无效')
-  } else if (stored?.multiplierMode) {
-    mode = stored.multiplierMode
-  }
+function touchesCurrentMultiplierDefinition(doc) {
+  return CURRENT_MULTIPLIER_INPUT_FIELDS.some((field) => hasOwn(doc, field))
+}
 
-  const damagePercentage = hasOwn(doc, 'damagePercentage')
-    ? readOptionalNumber(doc.damagePercentage)
-    : (stored?.damagePercentage ?? null)
-  const damagePercentageGrowth = hasOwn(doc, 'damagePercentageGrowth')
-    ? readOptionalNumber(doc.damagePercentageGrowth)
-    : (stored?.damagePercentageGrowth ?? null)
-  let talentKey = hasOwn(doc, 'multiplierTalentLevelKey')
-    ? parseTalentLevelKey(doc.multiplierTalentLevelKey)
-    : (stored?.multiplierTalentLevelKey ?? null)
-
-  if (mode === 'growth') {
-    if (talentKey == null) talentKey = null
-    assertGrowthSettings({
-      damageType: String(doc.damageType ?? stored?.damageType ?? 'direct'),
-      multiplierTalentLevelKey: talentKey,
-      damagePercentage,
-      damagePercentageGrowth,
-    })
-    return {
-      multiplierMode: 'growth',
-      multiplierTalentLevelKey: talentKey,
-      damagePercentage,
-      damagePercentageGrowth,
-    }
+/**
+ * 规范化写入使用的现行倍率定义（Spec §2.2）。
+ *
+ * 已有记录按 patch 沿用省略字段，新记录按 full 要求明确模式；显式 null 与
+ * 空串仍按共享规则重置修正。请求未涉及现行字段时保留已存原始列，避免
+ * 普通读写把旧记录自动迁移。持续跟随新副本直接继承源定义。
+ * 完整快照（`fullDefinition`）按 full 规范化，省略的修正/极性取新定义缺省。
+ */
+function normalizeMultiplierSettings(doc, stored, options = {}) {
+  if (
+    !options.fullDefinition &&
+    stored &&
+    !options.previousDefinition &&
+    !touchesCurrentMultiplierDefinition(doc)
+  ) {
+    return readStoredMultiplierColumns(stored)
   }
-  if (mode === 'fixed') {
-    return {
-      multiplierMode: 'fixed',
-      multiplierTalentLevelKey: null,
-      damagePercentage: null,
-      damagePercentageGrowth: null,
-    }
+  const previous = options.fullDefinition
+    ? null
+    : (options.previousDefinition ?? (stored ? rowToDocFromStored(stored) : null))
+  const damageType = String(doc.damageType ?? stored?.damageType ?? 'direct') || 'direct'
+  if (previous) {
+    return normalizeSkillMultiplierDefinition(doc, { previous, damageType })
   }
-  return {
-    multiplierMode: null,
-    multiplierTalentLevelKey: null,
-    damagePercentage,
-    damagePercentageGrowth,
-  }
+  return normalizeSkillMultiplierDefinition(doc, { damageType })
 }
 /** 已存成长招式与本次显式设置使用同一组一级倍率／每级成长参数。 */
 function hasSameGrowthParameters(stored, settings) {
@@ -617,8 +572,9 @@ function buildBaseSkillFields(doc, stored, fallback = {}) {
     return defaultValue
   }
   const intrinsic = hasOwn(doc, 'intrinsicMultipliers')
-    ? normalizeIntrinsicMultipliers(doc.intrinsicMultipliers)
-    : (stored?.intrinsicMultipliers ?? normalizeIntrinsicMultipliers(fallback.intrinsicMultipliers))
+    ? normalizeSkillIntrinsicMultipliers(doc.intrinsicMultipliers)
+    : (stored?.intrinsicMultipliers
+        ?? readStoredIntrinsicMultipliers(fallback.intrinsicMultipliers))
   return {
     agentId: readString(value('agentId', '')),
     name: readString(value('name', '')),
@@ -629,7 +585,6 @@ function buildBaseSkillFields(doc, stored, fallback = {}) {
     element: readString(value('element', '')),
     ownerGroupId: readOwnerGroupId(value('ownerGroupId', null)),
     baseMult: readNumber(value('baseMult', 0), 0),
-    baseMultFactor: readNumber(value('baseMultFactor', 100), 100),
     settlementMult: readNumber(value('settlementMult', 0), 0),
     note: readString(value('note', '')),
     multSource: String(value('multSource', '') ?? '').trim() === 'nanoka' ? 'nanoka' : null,
@@ -729,12 +684,17 @@ async function saveSkillCore(doc, options, connection) {
   } else {
     base = buildBaseSkillFields(doc, stored, sourceDoc ?? {})
   }
+  if (snapshot && !newFollowClone && !hasOwn(doc, 'intrinsicMultipliers')) {
+    delete base.intrinsicMultipliers
+  }
   if (identity.creationSource === 'clone') base.ownerGroupId = null
   if (!base.name) throw new Error('招式名称为必填项')
 
   const settingsInput = newFollowClone && sourceDoc ? {} : doc
-  const settingsFallback = stored ?? (sourceDoc ? { ...base, ...sourceDoc } : base)
-  const settings = normalizeMultiplierSettings(settingsInput, settingsFallback, options)
+  const settings = normalizeMultiplierSettings(settingsInput, stored, {
+    previousDefinition: newFollowClone && sourceDoc ? sourceDoc : undefined,
+    fullDefinition: snapshot && !(newFollowClone && sourceDoc),
+  })
   const effective = { ...base, ...settings }
   effective.id = id
   if (
@@ -768,22 +728,26 @@ async function saveSkillCore(doc, options, connection) {
 
   const creationSourceValue =
     identity.creationSource ?? (identity.pendingCreationSource ? PENDING_CREATION_SOURCE : null)
+  const intrinsicValue = effective.intrinsicMultipliers
+    ? JSON.stringify(effective.intrinsicMultipliers)
+    : null
+  const polarValue =
+    settings.isPolarDisorder == null ? null : (settings.isPolarDisorder ? 1 : 0)
   await connection.query(
     `INSERT INTO calculator_skills
-      (id, agent_id, name, damage_type, skill_types, base_mult, base_mult_factor,
+      (id, agent_id, name, damage_type, skill_types, base_mult,
        settlement_mult, sort_order, element, owner_group_id, note, mult_source,
        damage_percentage, damage_percentage_growth, radiance_talent_key,
        intrinsic_multipliers, creation_source, cloned_from_skill_id, multiplier_mode,
-       multiplier_talent_level_key, clone_relation_mode, definition_revision,
-       clone_source_revision)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       multiplier_talent_level_key, multiplier_correction_percent, is_polar_disorder,
+       clone_relation_mode, definition_revision, clone_source_revision)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ${options.insertOnly ? '' : `ON DUPLICATE KEY UPDATE
        agent_id = VALUES(agent_id),
        name = VALUES(name),
        damage_type = VALUES(damage_type),
        skill_types = VALUES(skill_types),
        base_mult = VALUES(base_mult),
-       base_mult_factor = VALUES(base_mult_factor),
        settlement_mult = VALUES(settlement_mult),
        element = VALUES(element),
        owner_group_id = VALUES(owner_group_id),
@@ -797,6 +761,8 @@ async function saveSkillCore(doc, options, connection) {
        cloned_from_skill_id = VALUES(cloned_from_skill_id),
        multiplier_mode = VALUES(multiplier_mode),
        multiplier_talent_level_key = VALUES(multiplier_talent_level_key),
+       multiplier_correction_percent = VALUES(multiplier_correction_percent),
+       is_polar_disorder = VALUES(is_polar_disorder),
        clone_relation_mode = VALUES(clone_relation_mode),
        definition_revision = VALUES(definition_revision),
        clone_source_revision = VALUES(clone_source_revision)`}`,
@@ -807,7 +773,6 @@ async function saveSkillCore(doc, options, connection) {
       effective.damageType,
       JSON.stringify(effective.skillTypes),
       effective.baseMult,
-      effective.baseMultFactor,
       effective.settlementMult,
       effective.element,
       effective.ownerGroupId,
@@ -816,11 +781,13 @@ async function saveSkillCore(doc, options, connection) {
       settings.damagePercentage,
       settings.damagePercentageGrowth,
       effective.radianceTalentKey ?? null,
-      effective.intrinsicMultipliers ? JSON.stringify(effective.intrinsicMultipliers) : null,
+      intrinsicValue,
       creationSourceValue,
       identity.clonedFromSkillId,
       settings.multiplierMode,
       settings.multiplierTalentLevelKey,
+      settings.multiplierCorrectionPercent,
+      polarValue,
       identity.cloneRelationMode,
       definitionRevision,
       identity.cloneSourceRevision,
@@ -896,9 +863,33 @@ function snapshotIdentity(doc, stored) {
     cloneSourceRevision: sourceRevision, ownerGroupId }
 }
 
+/**
+ * 快照入口共用的现行招式校验（Spec §2.2）。
+ *
+ * 网页与 CLI 在任何业务写入前调用同一函数；非法定义抛出
+ * `SkillMultiplierValidationError`，`field` 指向具体字段。快照文档是完整的
+ * 现行定义，因此一律按 full 校验模式、倍率、修正和极性。
+ *
+ * @param {unknown} docs
+ * @returns {void}
+ */
+export function assertValidSkillSnapshotDocuments(docs) {
+  if (!Array.isArray(docs)) throw new Error('快照招式分区须为数组')
+  const seen = new Set()
+  for (const doc of docs) {
+    const id = typeof doc?.id === 'string' ? doc.id.trim() : ''
+    if (!id || seen.has(id)) throw new Error('计算器快照招式缺少 ID 或存在重复 ID')
+    if (doc.id !== id) throw new Error('计算器快照招式 ID 不能有前后空白 ' + doc.id)
+    seen.add(id)
+    assertCurrentSkillTargetDocument(doc, '计算器快照招式')
+    const damageType = String(doc.damageType ?? 'direct') || 'direct'
+    normalizeSkillMultiplierDefinition(doc, { damageType })
+  }
+}
+
 /** 完整目录校验与招式分区写入在同一个连接事务。 */
 export async function importSkillSnapshotBatch(docs, options = {}) {
-  if (!Array.isArray(docs)) throw new Error('快照招式分区须为数组')
+  assertValidSkillSnapshotDocuments(docs)
   if (!docs.length && !options.replace) return { created: 0, updated: 0, skipped: 0, errors: [] }
   // 传入连接时，调用方已在开始事务前完成 schema DDL。
   if (!options.connection) await ensureSkillLibrarySchema({ seedPublic: false })
@@ -907,10 +898,7 @@ export async function importSkillSnapshotBatch(docs, options = {}) {
     const stored = new Map(rows.map(row => [String(row.id), rowToStoredDoc(row)]))
     const prepared = new Map()
     for (const doc of docs) {
-      const id = typeof doc?.id === 'string' ? doc.id.trim() : ''
-      if (!id || prepared.has(id)) throw new Error('计算器快照招式缺少 ID 或存在重复 ID')
-      if (doc.id !== id) throw new Error('计算器快照招式 ID 不能有前后空白 ' + doc.id)
-      prepared.set(id, snapshotIdentity(doc, stored.get(id)))
+      prepared.set(doc.id, snapshotIdentity(doc, stored.get(doc.id)))
     }
     const directory = new Map([...stored].map(([id, row]) => [id, rowToDocFromStored(row)]))
     for (const record of prepared.values()) directory.set(record.id, record)
@@ -986,7 +974,16 @@ export async function writeReviewedNanokaSkill({ action, doc, expect }) {
     const current = rowToDocFromStored(stored)
     assertReviewedSkillMultipliers(expect, current, current.name)
     const settings = normalizeMultiplierSettings(doc, stored, {})
-    const next = { ...current, ...settings, baseMult: readNumber(doc.baseMult, current.baseMult) }
+    const baseMult = settings.baseMult !== undefined
+      ? settings.baseMult
+      : readNumber(doc.baseMult, current.baseMult)
+    const next = {
+      ...current,
+      ...settings,
+      baseMult,
+      multiplierCorrectionPercent: current.multiplierCorrectionPercent,
+      isPolarDisorder: current.isPolarDisorder,
+    }
     const revision = revisionAfterDefinitionChange(current, next)
     await connection.query(
       `UPDATE ${TABLE}

@@ -6,8 +6,8 @@
  * 例：克拉蕾「锻星·一段」L12：
  *   (10770 + 980 * 11) / 100 = 215.5
  *
- * 策略 B（现行）：匹配则只更新倍率相关（multSource / damagePercentage / growth / L12 baseMult）；
- * 保留已有 skillTypes / element / note 等。缺失则新建（含 types/element）。
+ * 策略 B（现行）：匹配则只更新倍率相关（multSource / damagePercentage / growth / L12 baseMult / 模式）；
+ * 保留已有 skillTypes / element / note / 倍率修正 / 极性 / 决算等。缺失则新建（含 types/element）。
  * 只导入「伤害倍率」段（跳过失衡）。同名段去重（保留首条）。
  *
  * Usage:
@@ -135,6 +135,8 @@ function buildCliReport(plan) {
         name: doc.name,
         damageType: doc.damageType,
         baseMult: doc.baseMult,
+        multiplierMode: doc.multiplierMode,
+        multiplierTalentLevelKey: doc.multiplierTalentLevelKey,
         skillTypes: doc.skillTypes,
         element: doc.element,
       })),
@@ -143,6 +145,9 @@ function buildCliReport(plan) {
         name: item.name,
         from: item.from,
         to: item.to,
+        previousMultiplierMode: item.previousMultiplierMode,
+        multiplierMode: item.doc?.multiplierMode,
+        multiplierTalentLevelKey: item.doc?.multiplierTalentLevelKey,
         skillTypes: item.doc?.skillTypes,
         element: item.doc?.element,
         changed: item.changed,

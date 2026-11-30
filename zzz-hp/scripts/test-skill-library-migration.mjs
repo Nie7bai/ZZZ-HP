@@ -10,15 +10,16 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   removeItem: (key) => stored.delete(key),
 } })
 const custom = { id: 'custom', name: '追击', agentId: 'owner', damageType: 'direct',
-  skillTypes: ['basic', 'followUp'], baseMult: 0,
-  intrinsicMultipliers: { directDmgMult: 145, directDmgMultFactor: 15 },
+  skillTypes: ['basic', 'followUp'], baseMult: 145, multiplierMode: 'fixed',
+  multiplierCorrectionPercent: 15, intrinsicMultipliers: { settlementDmgMult: 0 },
 }
 replaceCustomSkills([custom])
 const before = new Map(stored)
 const [loaded] = loadCustomSkills()
 assert.deepEqual(stored, before, '读取招式库不运行历史数据转换')
 assert.deepEqual(loaded.skillTypes, ['basic', 'followUp'])
-assert.equal(loaded.intrinsicMultipliers.directDmgMultFactor, 15)
+assert.equal(loaded.multiplierCorrectionPercent, 15)
+assert.deepEqual(loaded.intrinsicMultipliers, { settlementDmgMult: 0 })
 const hits = resolveSkillPreviews({
   slots: [{ prepared: [{ id: 'prepared', skillId: loaded.id }], flow: [] }],
   teamSlots: [{ agentId: 'owner', rank: 0 }],

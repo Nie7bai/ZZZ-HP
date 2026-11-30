@@ -180,7 +180,7 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
     const { buildEffectRows } = await import('../src/utils/buffEffectRows.ts')
     const { createEmptyBuffEffect, normalizeBuffEffect } = await import('../src/utils/buffEffect.ts')
     const { createExtraBuffGain, normalizeExtraGains } = await import('../src/utils/extraBuffCalc.ts')
-    const { normalizeIntrinsicMultipliers } = await import('../src/utils/skillIntrinsicMultipliers.ts')
+    const { normalizeSkillIntrinsicMultipliers } = await import('../../zzz-hp-backend/src/shared/skillDefinition.js')
     const document = dom.window.document
     const { createApp } = createRenderer({
       ...nodeOps, patchProp,
@@ -219,7 +219,8 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
       '@/components/common/NumberStepper.vue': await compile('common/NumberStepper'),
     })
     const IntrinsicFields = await compile('calculator/SkillIntrinsicMultipliersFields')
-    const a = { id: 'r8-skill-a', name: '同名招式', agentId: 'owner', source: 'preset', damageType: 'direct', skillTypes: ['basic'], baseMult: 100 }
+    const a = { id: 'r8-skill-a', name: '同名招式', agentId: 'owner', source: 'preset', damageType: 'direct', skillTypes: ['basic'], baseMult: 100,
+      multiplierMode: 'fixed', multiplierTalentLevelKey: null, multiplierCorrectionPercent: 100, isPolarDisorder: false }
     const pinia = createPinia()
     const store = useCalculatorBuffStore(pinia)
     const fetchBefore = globalThis.fetch
@@ -311,12 +312,16 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
     toggle.click()
     await nextTick()
     const numeric = [...fieldsRoot.querySelectorAll('input[type="number"]')]
-    check('启用后可编辑七个固有字段', numeric.length === 7 && values.value.directDmgMult === 100)
-    numeric[2].value = '0'
-    numeric[2].dispatchEvent(new dom.window.Event('input'))
+    check('启用后只编辑决算倍率，初始为 0', numeric.length === 1 && values.value.settlementDmgMult === 0)
+    numeric[0].value = '40'
+    numeric[0].dispatchEvent(new dom.window.Event('input'))
     await nextTick()
-    check('修正填 0 后通过原保存归一返回 100',
-      values.value.directDmgMultFactor === 0 && normalizeIntrinsicMultipliers(values.value).directDmgMultFactor === 100)
+    check('决算倍率可填写并保留 40%', normalizeSkillIntrinsicMultipliers(values.value).settlementDmgMult === 40)
+    numeric[0].value = '0'
+    numeric[0].dispatchEvent(new dom.window.Event('input'))
+    await nextTick()
+    check('决算明确填 0 时保留已启用的 0', values.value.settlementDmgMult === 0 &&
+      normalizeSkillIntrinsicMultipliers(values.value).settlementDmgMult === 0)
     toggle.click()
     await nextTick()
     check('显式取消后再次省略固有倍率', values.value === undefined && !fieldsRoot.querySelector('input[type="number"]'))

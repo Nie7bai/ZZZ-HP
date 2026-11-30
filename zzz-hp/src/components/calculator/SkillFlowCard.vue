@@ -9,6 +9,7 @@ const props = withDefaults(
     /** 仅悬停弹层展示的倍率，不占行上倍率格 */
     popMult?: string
     popMultLabel?: string
+    popMultSource?: string
     count?: number | null
     /** 仅展示次数，不可改（技能组详情只读列表） */
     countReadonly?: boolean
@@ -118,6 +119,7 @@ function emitCount(event: Event) {
           <span class="sf-name-pop-title">{{ name }}</span>
           <span v-if="skipReason" class="sf-name-pop-skip">未计入伤害：{{ skipReason }}</span>
           <span v-if="note" class="sf-name-pop-note">{{ note }}</span>
+          <span v-if="popMultSource" class="sf-name-pop-note">{{ popMultSource }}</span>
           <span v-if="popMultText" class="sf-name-pop-mult">
             <span class="sf-name-pop-mult-label">{{ popMultLabelText }}</span>
             <span class="sf-name-pop-mult-val">{{ popMultText }}</span>

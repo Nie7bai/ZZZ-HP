@@ -1,7 +1,6 @@
 import type { PanelStats } from '@/types/calculatorPanel'
 import { multFactorPercentToRatio } from '@/utils/multFactorPercent'
 import { computeRadianceMultZone, computeSpecialMultZone } from '@/utils/remielUtils'
-import type { ResolvedSkillMults } from '@/utils/skillIntrinsicMultipliers'
 
 /**
  * 异常类乘区原语（Phase 1d）。
@@ -91,13 +90,16 @@ export interface AttributeAnomalyZones extends AnomalyCritZones, AnomalyExpected
 /** 属性异常：增伤区、倍率区、暴击区与三段期望伤害 */
 export function computeAttributeAnomalyZones(options: {
   panel: AttributeAnomalyPanel
+  /** 招式倍率修正倍率（Spec §3.2）；在本倍率区乘一次 */
+  correctionFactor: number
   anomalyBaseExpected: number
 }): AttributeAnomalyZones {
   const panel = options.panel
   const dmgBonusZone = 1 + panel.attributeAnomalyDmgBonus / 100
   const multZone =
     Math.max(0, panel.attributeAnomalyMult / 100) *
-    readFactor(panel.attributeAnomalyMultFactor)
+    readFactor(panel.attributeAnomalyMultFactor) *
+    options.correctionFactor
   const crit = computeAnomalyCritZones(panel.attributeAnomalyCritRate, panel.attributeAnomalyCritDmg)
   const preCrit = options.anomalyBaseExpected * dmgBonusZone * multZone
   return {
@@ -125,16 +127,16 @@ export interface AnomalyReleaseZones extends AnomalyCritZones, AnomalyExpectedZo
 /** 异放：增伤区只吃异放自身字段，倍率可走招式小类，暴击只吃异放字段 */
 export function computeAnomalyReleaseZones(options: {
   panel: AnomalyReleasePanel
-  /** 招式小类倍率（有则优先采用 `anomalyReleaseMultZone`） */
-  skillMults: Pick<ResolvedSkillMults, 'anomalyReleaseMultZone'> | null
+  /** 招式倍率修正倍率（Spec §3.2）；异放转模增量已在事件面板合入 */
+  correctionFactor: number
   anomalyBaseExpected: number
 }): AnomalyReleaseZones {
   const panel = options.panel
   const dmgBonusZone = 1 + panel.anomalyReleaseDmgBonus / 100
-  const multZone = options.skillMults
-    ? options.skillMults.anomalyReleaseMultZone
-    : Math.max(0, panel.anomalyReleaseMult / 100) *
-      readFactor(panel.anomalyReleaseMultFactor)
+  const multZone =
+    Math.max(0, panel.anomalyReleaseMult / 100) *
+    readFactor(panel.anomalyReleaseMultFactor) *
+    options.correctionFactor
   const crit = computeAnomalyCritZones(panel.anomalyReleaseCritRate, panel.anomalyReleaseCritDmg)
   const preCrit = options.anomalyBaseExpected * dmgBonusZone * multZone
   return {
@@ -173,7 +175,8 @@ export function computeDisorderZones(options: {
   panel: DisorderBonusPanel
   /** 倍率与补偿字段来源（紊乱/乱流取异常强度提供者） */
   multPanel: DisorderMultPanel
-  skillMults: Pick<ResolvedSkillMults, 'disorderBaseMultRatio' | 'disorderMultFactor'> | null
+  /** 招式倍率修正倍率（Spec §3.2）；乘在基础值与时间补偿之和上 */
+  correctionFactor: number
   effectiveDuration: number
   /** 招式手填「最终倍率区%」：填写值已含有效持续时间 × 补偿倍率 */
   zoneMultOverride?: number | null
@@ -187,7 +190,6 @@ export function computeDisorderZones(options: {
 }): DisorderZones {
   const panel = options.panel
   const multPanel = options.multPanel
-  const skillMults = options.skillMults
   const effectiveDuration = options.effectiveDuration
 
   const dmgBonusZone = 1 + panel.disorderDmgBonus / 100
@@ -199,14 +201,12 @@ export function computeDisorderZones(options: {
   let zone: number
   if (options.zoneMultOverride != null) {
     const providedZoneRatio = Math.max(0, options.zoneMultOverride / 100)
-    multFactor = readFactor(options.zoneMultFactorOverride) * panelFactor
+    multFactor = readFactor(options.zoneMultFactorOverride) * panelFactor * options.correctionFactor
     zone = Math.max(0, providedZoneRatio * multFactor)
     baseMultRatio = Math.max(0, providedZoneRatio - effectiveDuration * compMultRatio)
   } else {
-    baseMultRatio = skillMults
-      ? skillMults.disorderBaseMultRatio
-      : Math.max(0, multPanel.disorderBaseMult / 100)
-    multFactor = skillMults ? skillMults.disorderMultFactor : panelFactor
+    baseMultRatio = Math.max(0, multPanel.disorderBaseMult / 100)
+    multFactor = panelFactor * options.correctionFactor
     zone = Math.max(0, (baseMultRatio + effectiveDuration * compMultRatio) * multFactor)
   }
 
@@ -246,6 +246,8 @@ export interface TurbulenceZones extends AnomalyCritZones, AnomalyExpectedZones 
 export function computeTurbulenceZones(options: {
   panel: TurbulenceBonusPanel
   multPanel: TurbulenceMultPanel
+  /** 招式倍率修正倍率（Spec §3.2）；乘在基础值与时间补偿之和上 */
+  correctionFactor: number
   effectiveDuration: number
   zoneMultOverride?: number | null
   zoneMultFactorOverride?: number | null
@@ -264,12 +266,12 @@ export function computeTurbulenceZones(options: {
   let zone: number
   if (options.zoneMultOverride != null) {
     const providedZoneRatio = Math.max(0, options.zoneMultOverride / 100)
-    multFactor = readFactor(options.zoneMultFactorOverride) * panelFactor
+    multFactor = readFactor(options.zoneMultFactorOverride) * panelFactor * options.correctionFactor
     zone = Math.max(0, providedZoneRatio * multFactor)
     baseMultRatio = Math.max(0, providedZoneRatio - effectiveDuration * compMultRatio)
   } else {
     baseMultRatio = Math.max(0, multPanel.turbulenceBaseMult / 100)
-    multFactor = panelFactor
+    multFactor = panelFactor * options.correctionFactor
     zone = Math.max(0, (baseMultRatio + effectiveDuration * compMultRatio) * multFactor)
   }
 
@@ -318,13 +320,15 @@ export interface RadianceZones extends AnomalyCritZones, AnomalyExpectedZones {
 /** 耀变：增伤区只吃耀变自身字段；倍率区与小类特殊倍率取异常类触发者面板 */
 export function computeRadianceZones(options: {
   panel: RadiancePanel
+  /** 招式倍率修正倍率（Spec §3.2）；在耀变倍率区乘一次 */
+  correctionFactor: number
   anomalyBaseExpected: number
   /** 本人耀变链；缺省走普通耀变链（基础 × 增伤 × 倍率） */
   selfRadianceChain?: SelfRadianceChain | null
 }): RadianceZones {
   const panel = options.panel
   const dmgBonusZone = 1 + panel.radianceDmgBonus / 100
-  const multZone = computeRadianceMultZone(panel)
+  const multZone = computeRadianceMultZone(panel) * options.correctionFactor
   const specialMultZone = computeSpecialMultZone(panel)
   const crit = computeAnomalyCritZones(panel.radianceCritRate, panel.radianceCritDmg)
 

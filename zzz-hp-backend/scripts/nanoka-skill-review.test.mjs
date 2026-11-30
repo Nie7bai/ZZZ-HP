@@ -85,9 +85,10 @@ test('采集待确认段按预览候选和旧值写入，选中的采集段不�
   const selectedId = stableSkillId(agent.id, 'r7-auto', '伤害倍率')
   const baseRow = {
     agent_id: agent.id, name: '普通攻击：专项', damage_type: 'direct', skill_types: '["basic"]',
-    base_mult: 100, base_mult_factor: 100, mult_source: 'nanoka',
+    base_mult: 100, multiplier_correction_percent: 70, is_polar_disorder: 0, mult_source: 'nanoka',
     damage_percentage: 10000, damage_percentage_growth: 0,
-    intrinsic_multipliers: '{"directDmgMultFactor":70}',
+    intrinsic_multipliers: '{"settlementDmgMult":0}',
+    multiplier_mode: 'growth', multiplier_talent_level_key: 'basic',
     creation_source: 'nanoka', clone_relation_mode: 'none',
   }
   const catalog = new Map([
@@ -150,7 +151,7 @@ test('采集待确认段按预览候选和旧值写入，选中的采集段不�
   assert.equal(mutations.length, 0)
   assert.deepEqual(chosen.expect, {
     baseMult: 100, damagePercentage: 10000, damagePercentageGrowth: 0, multSource: 'nanoka',
-    multiplierMode: null, multiplierTalentLevelKey: null,
+    multiplierMode: 'growth', multiplierTalentLevelKey: 'basic',
   })
   catalog.get(selectedId).base_mult = 101
   await assert.rejects(applyNanokaSkills({ ...payload, selection: [selection] }), /库值已变化/)
@@ -168,5 +169,7 @@ test('采集待确认段按预览候选和旧值写入，选中的采集段不�
   assert.equal(mutations[1].kind, 'update')
   assert.match(mutations[1].sql, /cloned_from_skill_id/)
   assert.deepEqual(mutations[1].params, [selectedId])
-  assert.equal(JSON.parse(catalog.get(selectedId).intrinsic_multipliers).directDmgMultFactor, 70)
+  assert.equal(catalog.get(selectedId).multiplier_correction_percent, 70)
+  assert.equal(catalog.get(selectedId).is_polar_disorder, 0)
+  assert.deepEqual(JSON.parse(catalog.get(selectedId).intrinsic_multipliers), { settlementDmgMult: 0 })
 })

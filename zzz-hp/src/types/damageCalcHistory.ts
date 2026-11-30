@@ -80,7 +80,7 @@ export interface DamageCalcPanelSnapshot {
   externalPanel: PanelStats
   /**
    * 每人一份五大类技能等级（面板导入配置；缺省全 12）。
-   * 仅影响 nanoka 导入直伤招式的有效倍率。
+   * 用于按技能等级成长的招式倍率和读取技能等级的增益。
    */
   skillTalentLevelsByAgent?: Record<
     string,
@@ -114,9 +114,9 @@ export type DamageCalcSchemePanelSnapshot = Omit<DamageCalcPanelSnapshot, 'baseD
  * 语义为加算并入对应乘区；与 Buff 同区相加。留空 = 用招式库原值。
  */
 export interface PreparedSkillExtraMods {
-  /** 覆盖基础倍率% */
+  /** 加到招式基础倍率的百分点。 */
   baseMult?: number | null
-  /** 覆盖决算倍率% */
+  /** 加到招式决算倍率的百分点。 */
   settlementMult?: number | null
   /** 增伤加算% */
   dmgBonus?: number | null

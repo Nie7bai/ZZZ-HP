@@ -451,7 +451,9 @@ test('planAgentSkillImport：本地 0 条的 severian → 全新建、不覆盖'
   assert.deepEqual(doc.skillTypes, ['basic'])
   assert.ok(!Object.hasOwn(doc, 'buffAnchorId'))
   assert.equal(doc.baseMult, 131.4)
-  assert.equal(doc.baseMultFactor, 100)
+  assert.ok(!Object.hasOwn(doc, 'baseMultFactor'))
+  assert.equal(doc.multiplierCorrectionPercent, 100)
+  assert.equal(doc.isPolarDisorder, false)
   assert.equal(doc.settlementMult, 0)
   assert.equal(doc.multSource, 'nanoka')
   assert.equal(doc.element, '风')
@@ -475,9 +477,14 @@ test('planAgentSkillImport：覆盖只改倍率，overwrite 项不带 element（
     name: '普通攻击：热身火花·一段',
     damageType: 'direct',
     skillTypes: ['basic', 'manualTag'],
-    intrinsicMultipliers: { directDmgMultFactor: 70 },
+    intrinsicMultipliers: { settlementDmgMult: 0 },
     baseMult: 1,
-    baseMultFactor: 55,
+    multiplierMode: 'growth',
+    multiplierTalentLevelKey: 'basic',
+    damagePercentage: 100,
+    damagePercentageGrowth: 0,
+    multiplierCorrectionPercent: 55,
+    isPolarDisorder: false,
     settlementMult: 7,
     element: '电',
     ownerGroupId: 'group-manual',
@@ -509,18 +516,18 @@ test('planAgentSkillImport：覆盖只改倍率，overwrite 项不带 element（
     baseMult: true,
     damagePercentage: true,
     damagePercentageGrowth: true,
-    multiplierMode: true,
-    multiplierTalentLevelKey: true,
+    multiplierMode: false,
+    multiplierTalentLevelKey: false,
   })
 
-  // 写库载荷（策略 B）保留本库字段：element / skillTypes / buffAnchorId / note / settlement / factor
+  // 写库载荷（策略 B）保留本库的元素、招式类型、备注、决算和修正。
   const doc = item.doc
   assert.equal(doc.element, '电', '手工修正的 element 必须保留')
   assert.deepEqual(doc.skillTypes, ['basic', 'manualTag'])
-  assert.deepEqual(doc.intrinsicMultipliers, { directDmgMultFactor: 70 })
+  assert.deepEqual(doc.intrinsicMultipliers, { settlementDmgMult: 0 })
   assert.equal(doc.note, '人工备注')
   assert.equal(doc.settlementMult, 7)
-  assert.equal(doc.baseMultFactor, 55)
+  assert.equal(doc.multiplierCorrectionPercent, 55)
   assert.equal(doc.ownerGroupId, 'group-manual')
   assert.equal(doc.name, existing.name)
   assert.equal(doc.multSource, null, '旧来源字段不随倍率覆写变更')

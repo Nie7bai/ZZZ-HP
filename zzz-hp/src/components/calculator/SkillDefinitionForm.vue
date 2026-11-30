@@ -2,18 +2,15 @@
 import { computed } from 'vue'
 import SkillIntrinsicMultipliersFields from '@/components/calculator/SkillIntrinsicMultipliersFields.vue'
 import type {
-  AgentBuffDoc,
   SkillDamageType,
   SkillIntrinsicMultipliers,
+  SkillMultiplierMode,
   SkillTypeId,
 } from '@/types/calculator'
 import { DAMAGE_EVENT_KIND_OPTIONS } from '@/utils/damageEvent'
 import { skillNeedsDualAgents } from '@/utils/resolvedHit'
-import {
-  resolveInherentSkillMultPercent,
-  skillMultNeedsAnomalyPowerProvider,
-  unsetSkillMult,
-} from '@/utils/skillIntrinsicMultipliers'
+import { unsetSkillMult } from '@/utils/skillIntrinsicMultipliers'
+import { SKILL_MULTIPLIER_MODE_LABELS, skillEventMultiplierSource } from '@/utils/skillMultiplierDisplay'
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 
 const draft = defineModel<{
@@ -22,6 +19,9 @@ const draft = defineModel<{
   skillTypes: SkillTypeId[]
   intrinsicMultipliers?: SkillIntrinsicMultipliers
   baseMult: number
+  multiplierMode?: SkillMultiplierMode
+  multiplierCorrectionPercent: number | ''
+  isPolarDisorder: boolean
   settlementMult: number
   note: string
 }>({ required: true })
@@ -31,7 +31,6 @@ const props = withDefaults(
     readonly?: boolean
     /** 定义只读时仍可改备注（本机覆盖管理端） */
     noteEditable?: boolean
-    agent?: AgentBuffDoc | null
     /**
      * 已结算的最终倍率区展示（如异放倍率区 0.7120）。
      * 选完异常强度提供者后由外部传入，优先于「等待选择」提示。
@@ -60,16 +59,28 @@ function onDamageTypeUserChange(event: Event) {
   draft.value.damageType = next
   if (skillNeedsDualAgents(next)) draft.value.skillTypes = []
   draft.value.baseMult = 0
+  draft.value.multiplierMode = 'event'
+  if (next !== 'disorder') draft.value.isPolarDisorder = false
   draft.value.settlementMult = 0
 }
 
-const baseMultPlaceholder = computed(() => {
-  if (props.resolvedMultDisplay) return props.resolvedMultDisplay
-  if (skillMultNeedsAnomalyPowerProvider(draft.value.damageType)) {
-    return '等待选择异常强度提供者'
-  }
-  return '可不填'
-})
+const multiplierMode = computed(() =>
+  draft.value.multiplierMode ?? (unsetSkillMult(draft.value.baseMult) ? 'event' : 'fixed'),
+)
+const multiplierModeLabel = computed(() => SKILL_MULTIPLIER_MODE_LABELS[multiplierMode.value])
+
+const multiplierSource = computed(() => skillEventMultiplierSource(draft.value.damageType))
+
+function onMultiplierModeChange(event: Event) {
+  const next = (event.target as HTMLSelectElement).value
+  if (next !== 'fixed' && next !== 'event') return
+  draft.value.multiplierMode = next
+  if (next === 'event') draft.value.baseMult = 0
+}
+
+function restoreEventModeIfEmpty() {
+  if (unsetSkillMult(draft.value.baseMult)) draft.value.multiplierMode = 'event'
+}
 
 const baseMultInput = computed({
   get: () => unsetSkillMult(draft.value.baseMult) ? '' : draft.value.baseMult,
@@ -95,18 +106,6 @@ const settlementMultInput = computed({
   },
 })
 
-const readonlyBaseMultDisplay = computed(() => {
-  if (props.resolvedMultDisplay != null) return props.resolvedMultDisplay
-  const { damageType, intrinsicMultipliers, baseMult } = draft.value
-  if (!unsetSkillMult(baseMult)) return String(baseMult)
-  const intrinsicBase = damageType === 'direct' ? intrinsicMultipliers?.directDmgMult
-    : damageType === 'anomalyRelease' ? intrinsicMultipliers?.anomalyReleaseMult
-    : damageType === 'disorder' ? intrinsicMultipliers?.disorderMult : undefined
-  if (!unsetSkillMult(intrinsicBase)) return String(intrinsicBase)
-  if (skillMultNeedsAnomalyPowerProvider(damageType)) return '等待选择异常强度提供者'
-  const fallback = resolveInherentSkillMultPercent({ damageType, agent: props.agent })
-  return fallback == null ? '' : String(fallback)
-})
 
 const readonlySettlementDisplay = computed(() => {
   const value = draft.value.settlementMult
@@ -173,21 +172,34 @@ function toggleSkillType(id: SkillTypeId) {
       </div>
     </div>
     <label>
+      <span>倍率模式</span>
+      <output v-if="readonly || multiplierMode === 'growth'" class="multiplier-readout">{{ multiplierModeLabel }}</output>
+      <select v-else :value="multiplierMode" @change="onMultiplierModeChange">
+        <option value="event">{{ SKILL_MULTIPLIER_MODE_LABELS.event }}</option>
+        <option value="fixed">{{ SKILL_MULTIPLIER_MODE_LABELS.fixed }}</option>
+      </select>
+    </label>
+    <label v-if="!readonly && multiplierMode === 'fixed'">
       <span>{{ multFieldLabel }}</span>
-      <input
-        v-if="readonly"
-        :value="readonlyBaseMultDisplay"
-        type="text"
-        readonly
-        tabindex="-1"
-      />
-      <input
-        v-else
-        v-model="baseMultInput"
-        type="number"
-        step="any"
-        :placeholder="baseMultPlaceholder"
-      />
+      <input v-model="baseMultInput" type="number" step="any" placeholder="留空时按事件计算" @blur="restoreEventModeIfEmpty" />
+    </label>
+    <label v-else-if="multiplierMode !== 'event'">
+      <span>定义倍率%</span>
+      <output class="multiplier-readout">{{ draft.baseMult }}</output>
+    </label>
+    <p v-if="multiplierMode === 'event'" class="multiplier-source">{{ multiplierSource }}</p>
+    <label v-if="resolvedMultDisplay">
+      <span>实际倍率%</span>
+      <output class="multiplier-readout">{{ resolvedMultDisplay }}</output>
+    </label>
+    <label>
+      <span>倍率修正%</span>
+      <output v-if="readonly" class="multiplier-readout">{{ draft.multiplierCorrectionPercent }}</output>
+      <input v-else v-model.number="draft.multiplierCorrectionPercent" type="number" step="any" placeholder="100" />
+    </label>
+    <label v-if="draft.damageType === 'disorder'" class="polar-disorder-field">
+      <input v-if="!readonly" v-model="draft.isPolarDisorder" type="checkbox" />
+      <span>{{ readonly ? (draft.isPolarDisorder ? '极性紊乱' : '普通紊乱') : '极性紊乱' }}</span>
     </label>
     <label v-if="draft.damageType === 'direct'">
       <span>决算倍率%</span>
@@ -232,6 +244,27 @@ function toggleSkillType(id: SkillTypeId) {
 </template>
 
 <style scoped>
+.multiplier-readout {
+  display: block;
+  padding: 0.3rem 0.45rem;
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  line-height: 1.35;
+}
+.multiplier-source {
+  margin: 0;
+  color: var(--color-text-muted, var(--color-text));
+  font-size: 0.8rem;
+}
+.custom-form label.polar-disorder-field {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.custom-form .polar-disorder-field input {
+  width: auto;
+}
 .custom-form {
   display: flex;
   flex-direction: column;

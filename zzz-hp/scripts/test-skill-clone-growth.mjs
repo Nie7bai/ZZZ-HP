@@ -15,7 +15,6 @@ import {
   computeNanokaBaseMultPercent,
   resolveEffectiveBaseMult,
 } from '../src/utils/skillTalentLevels.ts'
-import { normalizeIntrinsicMultipliers } from '../src/utils/skillIntrinsicMultipliers.ts'
 import { PUBLIC_ANOMALY_SKILLS, mergePublicAnomalyPresets } from '../src/utils/publicAnomalySkills.ts'
 import { buildOptimalEvalContext } from '../src/utils/optimalAffixAlloc.ts'
 import { collectAllBuffEffects, invalidateBuffCatalogCache } from '../src/utils/panelBuffCalc.ts'
@@ -46,8 +45,8 @@ function sourceSkill(overrides = {}) {
   return {
     id: 'p3-a', name: '源 A', agentId: owner, source: 'preset', damageType: 'direct',
     skillTypes: ['basic'], baseMult: 250, cloneRelationMode: 'none', creationSource: 'manual',
-    multiplierMode: 'fixed', definitionRevision: 'a1',
-    intrinsicMultipliers: normalizeIntrinsicMultipliers({ directDmgMult: 0, directDmgMultFactor: 100 }),
+    multiplierMode: 'fixed', multiplierCorrectionPercent: 100, definitionRevision: 'a1',
+    intrinsicMultipliers: { settlementDmgMult: 0 },
     ...overrides,
   }
 }
@@ -200,13 +199,13 @@ check('目录：持续跟随继承源、快照独立、缺源状态与候选', (
   assert.equal(store.skillRelationState(a.id), 'none')
 
   const updatedSource = sourceSkill({
-    baseMult: 310, definitionRevision: 'a2',
-    intrinsicMultipliers: normalizeIntrinsicMultipliers({ directDmgMult: 0, directDmgMultFactor: 80 }),
+    baseMult: 310, definitionRevision: 'a2', multiplierCorrectionPercent: 80,
   })
   store.presetSkills = [updatedSource, b, c]
   const effectiveB = store.findSkill(b.id)
   assert.equal(effectiveB?.baseMult, 310)
-  assert.equal(effectiveB?.intrinsicMultipliers?.directDmgMultFactor, 80)
+  assert.equal(effectiveB?.multiplierCorrectionPercent, 80)
+  assert.equal(store.findSkill(c.id)?.multiplierCorrectionPercent, 100)
   assert.equal(effectiveB?.name, b.name)
   assert.equal(effectiveB?.id, b.id)
   assert.equal(store.findSkill(c.id)?.baseMult, 250)
@@ -240,7 +239,8 @@ check('目录：presetSkills 可直接赋值，preset 优先于同 ID custom', (
 check('publicAnomaly：成功读库保留来源/定义/版本，兜底不冒用版本', () => {
   const saved = {
     id: 'sk-public-anomaly-wind', name: '风属性异常（库内）', agentId: '', source: 'preset',
-    damageType: 'attributeAnomaly', skillTypes: [], baseMult: 1300, baseMultFactor: 100,
+    damageType: 'attributeAnomaly', skillTypes: [], baseMult: 1300,
+    multiplierMode: 'fixed', multiplierCorrectionPercent: 100,
     settlementMult: 0, element: '风', creationSource: 'nanoka', definitionRevision: 'rev-wind',
   }
   const kept = mergePublicAnomalyPresets([saved, { id: 'sk-public-anomaly-frost' }], false)
@@ -347,8 +347,7 @@ check('热缓存：源写入后同一 store 重新取得事件，副本 ID/详�
   assert.ok(hitEvalCacheDebugStats().hits > statsBefore.hits, '重复读取应命中热缓存')
 
   const updatedSource = sourceSkill({
-    baseMult: 310, definitionRevision: 'a2',
-    intrinsicMultipliers: normalizeIntrinsicMultipliers({ directDmgMult: 0, directDmgMultFactor: 80 }),
+    baseMult: 310, definitionRevision: 'a2', multiplierCorrectionPercent: 80,
   })
   store.presetSkills = [updatedSource, followSkill(updatedSource, { definitionRevision: 'b2' })]
   const afterHits = calculate().hits
@@ -358,13 +357,15 @@ check('热缓存：源写入后同一 store 重新取得事件，副本 ID/详�
   assert.equal(refreshedHitB.skill.id, b.id)
   assert.equal(refreshedHitB.skill.name, b.name)
   assert.equal(refreshedHitB.effectiveBaseMult, 310)
-  assert.equal(refreshedHitB.skill.intrinsicMultipliers.directDmgMultFactor, 80)
+  assert.equal(refreshedHitB.skill.multiplierCorrectionPercent, 80)
 
   const statsUpdated = hitEvalCacheDebugStats()
   const detailAfter = runtime.getHitDetail(refreshedHitB)
   assert.equal(detailAfter.evaluation.hit.effectiveBaseMult, 310)
   assert.equal(detailAfter.evaluation.hit.skill.id, b.id)
   assert.equal(detailAfter.evaluation.hit.skill.baseMult, 310)
+  assert.equal(detailAfter.evaluation.result.skillMultiplierSources.direct.skillFactor, 0.8)
+  assert.equal(detailAfter.evaluation.result.skillMultiplierSources.direct.panelFactor, 1)
   const numbersAfter = runtime.getHitNumbers(refreshedHitB)
   assert.ok(numbersAfter)
   assert.equal(numbersAfter.perHit, detailAfter.evaluation.perHit)

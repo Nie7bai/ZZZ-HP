@@ -321,7 +321,6 @@ export interface NanokaSkillPlanCreate {
   damageType: string
   skillTypes: string[]
   baseMult: number
-  baseMultFactor: number
   settlementMult: number
   multSource: string
   element: string
@@ -330,8 +329,10 @@ export interface NanokaSkillPlanCreate {
   damagePercentage: number | null
   damagePercentageGrowth: number | null
   creationSource: 'nanoka'
-  multiplierMode: 'fixed' | 'growth'
+  multiplierMode: 'fixed' | 'growth' | 'event'
   multiplierTalentLevelKey: import('@/types/calculator').SkillMultiplierTalentLevelKey | null
+  multiplierCorrectionPercent: number
+  isPolarDisorder: boolean
   /** 异放/耀变等按技能等级缩放时的大类键 */
   radianceTalentKey?: string | null
 }

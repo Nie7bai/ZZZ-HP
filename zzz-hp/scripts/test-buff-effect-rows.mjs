@@ -16,7 +16,7 @@ import {
   validateEffectGroups,
 } from '../src/utils/buffEffectRows.ts'
 import { findBuffStatZoneById } from '../src/utils/buffStatZones.ts'
-import { normalizeIntrinsicMultipliers } from '../src/utils/skillIntrinsicMultipliers.ts'
+import { normalizeSkillMultiplierDefinition } from '@shared/skillDefinition.js'
 import { SKILL_CATEGORY_OPTIONS } from '../src/types/calculator.ts'
 
 let passed = 0
@@ -363,18 +363,13 @@ check(
   JSON.stringify(otherAnchorEffect?.skillTargets ?? null),
 )
 
-const subFactors = normalizeIntrinsicMultipliers({
-  directDmgMultFactor: 1,
-  anomalyReleaseMultFactor: 3,
-  disorderMultFactor: 100,
-})
-check(
-  '读取固有倍率时保留百分点 1 / 3 / 100',
-  subFactors.directDmgMultFactor === 1 &&
-    subFactors.anomalyReleaseMultFactor === 3 &&
-    subFactors.disorderMultFactor === 100,
-  `${subFactors.directDmgMultFactor}/${subFactors.anomalyReleaseMultFactor}/${subFactors.disorderMultFactor}`,
-)
+for (const [damageType, correction] of [['direct', 1], ['anomalyRelease', 3], ['disorder', 100]]) {
+  const definition = normalizeSkillMultiplierDefinition({
+    damageType, multiplierMode: 'event', baseMult: 0, multiplierCorrectionPercent: correction,
+  })
+  check(`读取倍率修正时保留 ${damageType} 的 ${correction}%`,
+    definition.multiplierCorrectionPercent === correction, definition.multiplierCorrectionPercent)
+}
 
 console.log(`
 结果：${passed} passed, ${failed} failed`)

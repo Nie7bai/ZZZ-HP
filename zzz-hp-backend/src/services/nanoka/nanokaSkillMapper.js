@@ -11,7 +11,7 @@
  *   (10770 + 980 * 11) / 100 = 215.5
  *
  * 策略 B（现行）：匹配则只更新倍率相关（multSource / damagePercentage / growth / L12 baseMult）；
- * 保留已有 skillTypes / element / note / settlementMult / baseMultFactor 等。
+ * 保留已有 skillTypes / element / note / settlementMult / 倍率修正 / 极性等。
  * 缺失则新建（含 types / element）。只取「伤害倍率」段（跳过失衡）。同名段去重（保留首条）。
  *
  * 与 CLI 的差别（有意为之，见任务口径）：
@@ -22,6 +22,7 @@
 import { assertCurrentSkillTargetDocument } from '../../utils/calculatorSkillConditionValidation.js'
 import {
   computeSkillGrowthBaseMultPercent,
+  resolveSkillMultiplierDefinition,
   resolveSkillMultiplierSettings,
   resolveSkillTalentLevelKey,
   supportsSkillGrowth,
@@ -397,14 +398,23 @@ function collectedMultiplierSettings(segment, existing) {
   } else {
     key = segment.talentKey ?? CATEGORY_TO_TALENT_KEY[segment.category] ?? resolveSkillTalentLevelKey(segment.skillTypes)
   }
-  const growth = supportsSkillGrowth(segment.damageType) && key
-    && Number.isFinite(segment.damagePercentage) && Number.isFinite(segment.damagePercentageGrowth)
+  const percentage = Number(segment.damagePercentage)
+  const percentageGrowth = Number(segment.damagePercentageGrowth)
+  // 显式 0 且没有任何成长参数（一级 0、每级 0）按非成长采集处理。
+  const hasGrowthDefinition = Number.isFinite(percentage) && Number.isFinite(percentageGrowth)
+    && !(percentage === 0 && percentageGrowth === 0)
+  const growth = supportsSkillGrowth(segment.damageType) && Boolean(key) && hasGrowthDefinition
+  const baseMult = Number(segment.baseMult)
+  const multiplierMode = growth ? 'growth' : (Number.isFinite(baseMult) && baseMult === 0 ? 'event' : 'fixed')
+  const prior = existing ? resolveSkillMultiplierDefinition(existing) : null
   return {
-    baseMult: segment.baseMult,
+    baseMult: multiplierMode === 'event' ? 0 : segment.baseMult,
     damagePercentage: growth ? segment.damagePercentage : null,
     damagePercentageGrowth: growth ? segment.damagePercentageGrowth : null,
-    multiplierMode: growth ? 'growth' : 'fixed',
+    multiplierMode,
     multiplierTalentLevelKey: growth ? key : null,
+    multiplierCorrectionPercent: prior?.multiplierCorrectionPercent ?? 100,
+    isPolarDisorder: prior?.isPolarDisorder ?? false,
   }
 }
 
@@ -616,7 +626,6 @@ export function planAgentSkillImport({
         damageType: type,
         skillTypes,
         ...multFields,
-        baseMultFactor: 100,
         settlementMult: 0,
         multSource: 'nanoka',
         creationSource: 'nanoka',

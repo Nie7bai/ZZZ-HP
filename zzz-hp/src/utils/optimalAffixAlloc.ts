@@ -61,6 +61,7 @@ import {
   getHitSkipReason,
   skillNeedsDualAgents,
   applyHitPanelMods,
+  resolveHitSkillMultiplierSource,
   type ResolvedHit,
 } from '@/utils/resolvedHit'
 import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
@@ -1515,7 +1516,7 @@ export function evaluateOptimalEventDetail(
     ownerExternal,
     evtPanelCtx,
     zoneSchemeNeedsProviderTracking(zoneScheme, zoneProviders) || damageType === 'disorder'
-      ? { ...evtPanelOptionsBase, customProviderTrack: true }
+      ? { ...evtPanelOptionsBase, customProviderTrack: true, collectMatchedSources: damageType === 'disorder' }
       : evtPanelOptionsBase,
   )
   const zoneMultResolved = splitSkillZoneMultOverrides(damageType, hit.multOverrides)
@@ -1620,7 +1621,7 @@ export function evaluateOptimalEventDetail(
 
   // 事件基础覆写只并入固有基础分量。倍率修正单独由面板和固有值提供。
   const intrinsic = normalizeIntrinsicMultipliers(hit.skill.intrinsicMultipliers)
-  let effectiveIntrinsic = intrinsic
+  const effectiveIntrinsic = intrinsic
     ? mergeIntrinsicMultipliersOverrides(intrinsic, panelOverrides)
     : null
 
@@ -1730,11 +1731,8 @@ export function evaluateOptimalEventDetail(
       const rowConvertMult = needReleaseMult
         ? 0
         : (releaseEvaluation.convertMods.anomalyReleaseMult ?? 0)
-      if (rowConvertMult && effectiveIntrinsic) {
-        effectiveIntrinsic = {
-          ...effectiveIntrinsic,
-          anomalyReleaseMult: effectiveIntrinsic.anomalyReleaseMult + rowConvertMult,
-        }
+      // 固有量只承载决算；转模增量直接合入已择事件面板，招式修正由倍率区乘入（Spec §3.2）。
+      if (rowConvertMult) {
         releaseView?.usage({ inputKey: 'anomalyTriggerPanel', field: 'anomalyReleaseMult', resultKey: 'anomalyReleaseMultZone', usedZones: ['anomalyTypeBonus'] })
       }
       anomalyTriggerPanel = {
@@ -1894,6 +1892,9 @@ export function evaluateOptimalEventDetail(
     triggerBaseDamageSource: evtTriggerBaseDamageSource,
     triggerIsMb: evtTriggerIsMb,
     intrinsicMultipliers: effectiveIntrinsic,
+    skillMultiplierCorrectionPercent: hit.skill.multiplierCorrectionPercent,
+    isPolarDisorder: hit.skill.isPolarDisorder === true,
+    skillMultiplierSource: resolveHitSkillMultiplierSource(hit),
     mainAgentLevel: resolveProducerAgentLevel(ctx, ownerAgentId),
     ownerAgentLevel: resolveProducerAgentLevel(ctx, ownerAgentId),
     triggerAgentLevel: evtPowerAgentId

@@ -117,3 +117,34 @@ test('K12 CLI --replace 的无效关系在写入或清空招式表前拒绝', (t
   assert.deepEqual(result.writes, [])
   assert.match(result.stderr, /招式|克隆/)
 })
+
+test('K7 CLI 实际写入事件模式、百分数修正、极性并保留启用的零决算', (t) => {
+  const event = {
+    ...source,
+    id: 'fixture-mode-event',
+    damageType: 'disorder',
+    skillTypes: [],
+    multiplierMode: 'event',
+    baseMult: 0,
+    multiplierCorrectionPercent: 3,
+    isPolarDisorder: true,
+    intrinsicMultipliers: { settlementDmgMult: 0 },
+  }
+  const result = runCli(t, { skills: [event] })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.writes.length, 1)
+  const { row } = result.writes[0]
+  assert.equal(row.multiplier_mode, 'event')
+  assert.equal(row.base_mult, 0)
+  assert.equal(row.multiplier_correction_percent, 3)
+  assert.equal(row.is_polar_disorder, 1)
+  assert.deepEqual(JSON.parse(row.intrinsic_multipliers), { settlementDmgMult: 0 })
+})
+
+test('K7 CLI 第二条事件倍率非法时整批未写入', (t) => {
+  const second = { ...source, id: 'fixture-mode-invalid', multiplierMode: 'event' }
+  const result = runCli(t, { skills: [source, second] })
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stderr, /事件模式倍率必须为 0/)
+  assert.deepEqual(result.writes, [])
+})

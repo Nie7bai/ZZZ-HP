@@ -39,6 +39,7 @@ function cloneEffect(effect: BuffEffect): BuffEffect {
     skillTargets: effect.skillTargets?.map((item) => ({ ...item })),
     elementFilter: Array.isArray(effect.elementFilter) ? [...effect.elementFilter] : effect.elementFilter,
     convert: effect.convert ? { ...effect.convert } : undefined,
+    additionalDamage: effect.additionalDamage ? { ...effect.additionalDamage } : undefined,
     conditions: effect.conditions?.damageTypes
       ? { damageTypes: [...effect.conditions.damageTypes] }
       : undefined,

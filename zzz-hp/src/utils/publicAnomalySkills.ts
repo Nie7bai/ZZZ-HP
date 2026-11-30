@@ -31,8 +31,11 @@ function toPublicAnomalySkill(def: (typeof PUBLIC_ANOMALY_SKILLS)[number]): Skil
     damageType: 'attributeAnomaly',
     skillTypes: [],
     baseMult: def.baseMult,
-    baseMultFactor: 100,
     settlementMult: 0,
+    multiplierMode: 'fixed',
+    multiplierTalentLevelKey: null,
+    multiplierCorrectionPercent: 100,
+    isPolarDisorder: false,
     element: def.element,
   }
 }
@@ -46,3 +49,4 @@ export function mergePublicAnomalyPresets(existing: Skill[], includeFallback = t
   )
   return [...PUBLIC_ANOMALY_SKILLS.map(toPublicAnomalySkill), ...others]
 }
+

@@ -1,44 +1,31 @@
 <script setup lang="ts">
 import type { SkillIntrinsicMultipliers } from '@/types/calculator'
-import { createDefaultIntrinsicMultipliers } from '@/utils/skillIntrinsicMultipliers'
 
 const values = defineModel<SkillIntrinsicMultipliers | undefined>()
 defineProps<{ readonly?: boolean }>()
 
-const fields: ReadonlyArray<{ key: keyof SkillIntrinsicMultipliers; label: string }> = [
-  { key: 'directDmgMult', label: '直伤倍率' },
-  { key: 'settlementDmgMult', label: '决算倍率' },
-  { key: 'directDmgMultFactor', label: '直伤与决算修正' },
-  { key: 'anomalyReleaseMult', label: '异放倍率' },
-  { key: 'anomalyReleaseMultFactor', label: '异放倍率修正' },
-  { key: 'disorderMult', label: '紊乱基础倍率' },
-  { key: 'disorderMultFactor', label: '紊乱倍率修正' },
-]
-
 function toggleIntrinsic(event: Event) {
   values.value = (event.target as HTMLInputElement).checked
-    ? createDefaultIntrinsicMultipliers()
+    ? { settlementDmgMult: 0 }
     : undefined
 }
 </script>
 
 <template>
   <fieldset class="intrinsic-multipliers">
-    <legend>招式固有倍率</legend>
+    <legend>决算设置</legend>
     <label v-if="!readonly" class="intrinsic-toggle">
       <input :checked="Boolean(values)" type="checkbox" @change="toggleIntrinsic" />
       <span>使用固有倍率</span>
     </label>
     <span v-else-if="!values" class="intrinsic-unset">沿用面板</span>
-    <div v-if="values" class="intrinsic-fields">
-      <label v-for="field in fields" :key="field.key" class="intrinsic-field">
-        <span>{{ field.label }}</span>
-        <span class="intrinsic-input">
-          <input v-model.number="values[field.key]" type="number" step="any" :readonly="readonly" />
-          <span aria-hidden="true">%</span>
-        </span>
-      </label>
-    </div>
+    <label v-if="values" class="intrinsic-field">
+      <span>决算倍率</span>
+      <span class="intrinsic-input">
+        <input v-model.number="values.settlementDmgMult" type="number" step="any" :readonly="readonly" />
+        <span aria-hidden="true">%</span>
+      </span>
+    </label>
   </fieldset>
 </template>
 
@@ -62,12 +49,6 @@ function toggleIntrinsic(event: Event) {
   font-weight: 600;
 }
 
-.intrinsic-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-  gap: 0.5rem;
-}
-
 .intrinsic-toggle,
 .intrinsic-input {
   display: flex;
@@ -79,6 +60,7 @@ function toggleIntrinsic(event: Event) {
   display: grid;
   gap: 0.2rem;
   min-width: 0;
+  max-width: 12rem;
 }
 
 .intrinsic-input input {

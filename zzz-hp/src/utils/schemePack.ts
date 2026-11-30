@@ -17,7 +17,7 @@ import type {
   SchemeFolderMeta,
   SchemeStore,
 } from '@/types/damageCalcHistory'
-import { normalizeIntrinsicMultipliers } from '@/utils/skillIntrinsicMultipliers'
+import { normalizeSkillIntrinsicMultipliers } from '@shared/skillDefinition.js'
 import { createCustomSkillGroupId, normalizeSkillGroup } from '@/utils/skillGroup'
 
 const SCHEME_KEY_PREFIX = 's:'
@@ -73,8 +73,13 @@ function normalizedOptionalNumber(value: unknown): number | null {
   return Number.isFinite(num) ? num : null
 }
 
+function normalizedPositiveNumber(value: unknown): number | null {
+  const num = normalizedOptionalNumber(value)
+  return num != null && num > 0 ? num : null
+}
+
 function intrinsicMultipliersFingerprint(value: Skill['intrinsicMultipliers']): unknown {
-  const normalized = normalizeIntrinsicMultipliers(value)
+  const normalized = normalizeSkillIntrinsicMultipliers(value)
   return normalized ?? null
 }
 
@@ -101,6 +106,8 @@ export function skillFingerprint(
     | 'radianceTalentKey'
     | 'multiplierMode'
     | 'multiplierTalentLevelKey'
+    | 'multiplierCorrectionPercent'
+    | 'isPolarDisorder'
   >,
 ): string {
   const types = [...new Set((skill.skillTypes ?? []).map(String))].sort()
@@ -121,6 +128,8 @@ export function skillFingerprint(
     radianceTalentKey: skill.radianceTalentKey ?? null,
     multiplierMode: skill.multiplierMode ?? null,
     multiplierTalentLevelKey: skill.multiplierMode === 'growth' ? skill.multiplierTalentLevelKey ?? null : null,
+    multiplierCorrectionPercent: normalizedPositiveNumber(skill.multiplierCorrectionPercent) ?? 100,
+    isPolarDisorder: skill.isPolarDisorder === true,
   })
 }
 
@@ -678,3 +687,5 @@ export function countMissingCustomRefs(input: {
   }
   return { missingSkillCount, missingGroupCount }
 }
+
+

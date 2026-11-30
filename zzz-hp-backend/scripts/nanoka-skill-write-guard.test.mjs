@@ -10,7 +10,7 @@ const name = '普通攻击：原招式'
 const skillId = stableSkillId(agent.id, 'nk-lock-probe', '伤害倍率')
 const row = {
   id: skillId, agent_id: agent.id, name, damage_type: 'direct', skill_types: '["basic"]',
-  base_mult: 100, base_mult_factor: 100, settlement_mult: 0, mult_source: 'nanoka',
+  base_mult: 100, multiplier_correction_percent: 100, is_polar_disorder: 0, settlement_mult: 0, mult_source: 'nanoka',
   damage_percentage: 10000, damage_percentage_growth: 0,
   creation_source: 'nanoka', clone_relation_mode: 'none',
   multiplier_mode: 'growth', multiplier_talent_level_key: 'basic', definition_revision: 'guard-v1',

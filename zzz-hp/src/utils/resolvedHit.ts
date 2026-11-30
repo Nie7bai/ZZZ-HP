@@ -47,6 +47,7 @@ import {
   resolveEffectiveBaseMult,
   type SkillTalentLevels,
 } from '@/utils/skillTalentLevels'
+import { resolveSkillMultiplierSettings } from '@shared/skillDefinition.js'
 
 export function newLocalId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -213,15 +214,40 @@ function buildMultOverrides(
   const total = base + extraBase
   if (total !== 0) overrides[fields.mult] = total
 
-  const factor = Number(skill.baseMultFactor)
-  if (Number.isFinite(factor) && factor !== 100) overrides[fields.factor] = factor
-
   if (skill.damageType === 'direct') {
     const settlement = (Number(skill.settlementMult) || 0) + (Number(extraMods?.settlementMult) || 0)
     if (settlement !== 0) overrides.settlementDmgMult = settlement
   }
 
   return Object.keys(overrides).length > 0 ? overrides : null
+}
+
+/** 本事件实际采用的倍率来源（Spec §3.1、§4.3；P3b 事件接线）。 */
+export type EventSkillMultiplierSource = 'fixed' | 'growth' | 'event' | 'prepared'
+
+/** 本次事件写进倍率覆写的合计%：紊乱/乱流为最终倍率，其余为该类型倍率。 */
+function readHitAppliedMultPercent(hit: Pick<ResolvedHit, 'skill' | 'multOverrides'>): number {
+  const overrides = hit.multOverrides
+  if (!overrides) return 0
+  if (hit.skill.damageType === 'disorder') {
+    return Number(overrides.disorderZoneMult ?? overrides.disorderBaseMult ?? 0)
+  }
+  if (hit.skill.damageType === 'turbulence') {
+    return Number(overrides.turbulenceZoneMult ?? overrides.turbulenceBaseMult ?? 0)
+  }
+  return Number(overrides[MULT_FIELDS[hit.skill.damageType].mult] ?? 0)
+}
+
+/**
+ * 本次事件实际采用的倍率来源：合计为 0（含成长算到 0、准备项抵消）取事件；
+ * 定义自身非零取 fixed / growth；定义自身为 0 而由准备项补成非零取 prepared。
+ */
+export function resolveHitSkillMultiplierSource(hit: ResolvedHit): EventSkillMultiplierSource {
+  if (readHitAppliedMultPercent(hit) === 0) return 'event'
+  if ((Number(hit.effectiveBaseMult) || 0) !== 0) {
+    return resolveSkillMultiplierSettings(hit.skill).multiplierMode === 'growth' ? 'growth' : 'fixed'
+  }
+  return 'prepared'
 }
 
 function hasPanelMods(extraMods: PreparedSkillExtraMods | null | undefined): boolean {

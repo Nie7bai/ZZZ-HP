@@ -69,6 +69,8 @@ const nanokaSkill = {
   damageType: 'direct',
   skillTypes: ['special'],
   multSource: 'nanoka',
+  multiplierMode: 'growth',
+  multiplierTalentLevelKey: 'special',
   damagePercentage: pct,
   damagePercentageGrowth: growth,
 }
@@ -80,12 +82,16 @@ check(
 )
 check('nanoka 缺省 L12', resolveEffectiveBaseMult(nanokaSkill, null).baseMult, nanokaSkill.baseMult)
 check(
-  '手建不缩放',
+  '固定倍率用定义值',
   resolveEffectiveBaseMult(
-    { ...nanokaSkill, multSource: null, baseMult: 88 },
+    { ...nanokaSkill, multSource: null, multiplierMode: 'fixed', baseMult: 88 },
     levels,
   ).baseMult,
   88,
+)
+check('自建成长也按本次等级计算',
+  resolveEffectiveBaseMult({ ...nanokaSkill, multSource: null }, levels).baseMult,
+  computeNanokaBaseMultPercent(pct, growth, 7),
 )
 check(
   '异常不缩放',
@@ -103,6 +109,7 @@ check(
       damageType: 'anomalyRelease',
       skillTypes: [],
       radianceTalentKey: 'basic',
+      multiplierTalentLevelKey: 'basic',
       damagePercentage: 22500,
       damagePercentageGrowth: 2000,
       baseMult: 445,
@@ -115,7 +122,7 @@ check(
 check(
   '仅 followUp 不缩放',
   resolveEffectiveBaseMult(
-    { ...nanokaSkill, skillTypes: ['followUp'], baseMult: 40 },
+    { ...nanokaSkill, skillTypes: ['followUp'], multiplierMode: 'fixed', baseMult: 40 },
     levels,
   ).baseMult,
   40,
@@ -123,7 +130,7 @@ check(
 check(
   'chain+ultimate 共用 chainUltimate',
   resolveEffectiveBaseMult(
-    { ...nanokaSkill, skillTypes: ['ultimate'] },
+    { ...nanokaSkill, skillTypes: ['ultimate'], multiplierTalentLevelKey: 'chainUltimate' },
     { ...levels, chainUltimate: 5 },
   ).baseMult,
   computeNanokaBaseMultPercent(pct, growth, 5),
@@ -139,7 +146,12 @@ const existing = {
   element: '火',
   note: '手改备注',
   baseMult: 10,
-  baseMultFactor: 100,
+  multiplierCorrectionPercent: 100,
+  isPolarDisorder: false,
+  multiplierMode: 'growth',
+  multiplierTalentLevelKey: 'basic',
+  damagePercentage: 1000,
+  damagePercentageGrowth: 0,
   settlementMult: 0,
   multSource: null,
   creationSource: 'nanoka',

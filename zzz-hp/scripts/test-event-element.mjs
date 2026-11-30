@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { evaluateSkillFlowHit, resolveSkillFlowCalculationDetail } from '../src/utils/skillFlowCalculation.ts'
 import { resolveAnomalyReleaseSkillConvertMods } from '../src/utils/panelBuffCalc.ts'
-import { r3Fixture, r5Fixture } from './_eventElementHarness.mjs'
-import { eventFixture } from './_eventElementHarness.mjs'
+import { eventFixture, r3Fixture, r5Fixture, eventResultValues } from './_eventElementHarness.mjs'
 import { createEmptyBuffEffect, effectMatchesElement } from '../src/utils/buffEffect.ts'
 import { resolveEventElement, resolveFlow, resolveSkillPreviews, buildGenericPanelSkillContext, normalizeFlowEventElements } from '../src/utils/resolvedHit.ts'
 import { resolveEventBuffPreviewInputs, buildEventPanelContext, withAffixLibraryExtraGains } from '../src/utils/optimalAffixAlloc.ts'
@@ -26,6 +25,7 @@ function check(label, actual, expected) {
   catch { failed++; console.error(`FAIL ${label}: actual=${JSON.stringify(actual)} expected=${JSON.stringify(expected)}`) }
 }
 
+// 面板来源记录只在详情保留，其余结果字段在两条入口逐一相同。
 // Each calculation starts from resolveFlow's hit and its own real panel machinery.
 // UI output is never injected into the event calculation.
 for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
@@ -62,7 +62,7 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
     const eid = f.items.find(item => item.effect.id.endsWith('release')).effect.id
     check(`E4 ${mode} ${manual} preview`, preview.effectAmounts[eid], contribution)
     check(`E4 ${mode} ${manual} total`, detail?.defenseTriggerFinalPanel?.anomalyReleaseMult, total)
-    check(`E4 ${mode} ${manual} numeric/detail`, evaluateSkillFlowHit(f.context, null, hit)?.result, detail?.result)
+    check(`E4 ${mode} ${manual} numeric/detail`, eventResultValues(evaluateSkillFlowHit(f.context, null, hit)?.result), eventResultValues(detail?.result))
   }
   for (const source of ['allocation', 'sweep']) {
     clearAffixEvalCache()
@@ -77,7 +77,7 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
       const numeric = evaluateSkillFlowHit(f.context, selected.mainExternal, event)
       const detail = resolveSkillFlowCalculationDetail(f.context, selected.mainExternal, event).evaluation
       check(`E9 R3 ${mode}/${source}/${elementOverride} release`, numeric.defenseTriggerFinalPanel.anomalyReleaseMult, elementOverride ? 50 : 51.2)
-      check(`E9 R3 ${mode}/${source}/${elementOverride} detail`, detail.result, numeric.result)
+      check(`E9 R3 ${mode}/${source}/${elementOverride} detail`, eventResultValues(detail.result), eventResultValues(numeric.result))
     }
   }
 }
@@ -138,7 +138,7 @@ for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['direct
       check(`E9 ${mode} ${damageType} ${source} ${hit.id} source`, buildEventPanelContext(context, resolved.mainExternal, hit, 0).panelSourceValues.external.atk, atk)
       check(`E9 ${mode} ${damageType} ${source} ${hit.id} preview`, preview.effectAmounts[convert.effect.id], expected)
       check(`E9 ${mode} ${damageType} ${source} ${hit.id} total`, damageType === 'direct' ? detailed?.finalPanel.dmgBonus : detailed?.defenseTriggerFinalPanel.anomalyReleaseMult, expected + (damageType === 'direct' ? 0 : 50))
-      check(`E9 ${mode} ${damageType} ${source} ${hit.id} numeric/detail`, numeric?.result, detailed?.result)
+      check(`E9 ${mode} ${damageType} ${source} ${hit.id} numeric/detail`, eventResultValues(numeric?.result), eventResultValues(detailed?.result))
     }
   }
 }

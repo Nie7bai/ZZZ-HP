@@ -197,56 +197,50 @@ for(const mode of ['ordinary','extra-slot','extra-team','environment']){
 }
 for (const result of cases) assert.deepEqual(result, { detail: [30, 0, 0, 30, 0], trial: [30, 0, 0, 30, 0] })
 
-console.log('=== 15. 固有倍率真实事件与热缓存 ===')
+console.log('=== 15. 招式倍率真实事件与热缓存 ===')
 {
   const { makePanel } = await import('./_effectPipelineHarness.mjs')
   const { buildEventValueTips } = await import('../src/utils/eventDamageSourceTips.ts')
-  const intrinsicBase = {
-    directDmgMult: 100,
-    settlementDmgMult: 0,
-    anomalyReleaseMult: 0,
-    disorderMult: 0,
-    directDmgMultFactor: 100,
-    anomalyReleaseMultFactor: 100,
-    disorderMultFactor: 100,
-  }
-  const directFixture = eventFixture({
+  const directFixture = baseMult => eventFixture({
     damageType: 'direct',
     effects: [],
+    skillDefinition: { multiplierMode: 'fixed', baseMult, intrinsicMultipliers: { settlementDmgMult: 0 } },
     panels: {
       owner: makePanel({ atk: 1000, directDmgMult: 500, settlementDmgMult: 300, directDmgMultFactor: 100 }),
       power: makePanel({ atk: 2000 }),
     },
   })
-  directFixture.skill.intrinsicMultipliers = { ...intrinsicBase }
-  const runtime = createBuffCalculationRuntime(eventRuntimeInput(directFixture))
-  const hit = directFixture.hits[0]
+  const firstFixture = directFixture(100)
+  const runtime = createBuffCalculationRuntime(eventRuntimeInput(firstFixture))
+  const hit = firstFixture.hits[0]
   const first = runtime.getHitNumbers(hit)
   const firstDetail = runtime.getHitDetail(hit)
-  check('固有真实入口直伤区 1', first?.result.directDmgMultZone, 1)
-  check('固有真实入口决算区 0', first?.result.settlementDmgMultZone, 0)
-  check('固有真实入口数字与详情一致', first?.perHit, firstDetail?.evaluation.perHit)
-  directFixture.skill.intrinsicMultipliers = { ...intrinsicBase, directDmgMult: 200 }
-  const second = runtime.getHitNumbers(hit)
-  const secondDetail = runtime.getHitDetail(hit)
+  check('真实入口直伤区 1', first?.result.directDmgMultZone, 1)
+  check('显式决算 0 保持生效', first?.result.settlementDmgMultZone, 0)
+  check('真实入口数字与详情一致', first?.perHit, firstDetail?.evaluation.perHit)
+  const secondFixture = directFixture(200)
+  const updatedHit = secondFixture.hits[0]
+  check('重新解析后仍是同一个流程事件', updatedHit.id, hit.id)
+  const second = runtime.getHitNumbers(updatedHit)
+  const secondDetail = runtime.getHitDetail(updatedHit)
   check('热缓存后修改同一招式直伤区立即为 2', second?.result.directDmgMultZone, 2)
   check('热缓存后详情同步使用新倍率', second?.perHit, secondDetail?.evaluation.perHit)
-  check('热缓存后试算使用新倍率', second?.perHit, evaluateSkillFlowHit(directFixture.context, null, hit, true)?.perHit)
+  check('热缓存后试算使用新倍率', second?.perHit, evaluateSkillFlowHit(secondFixture.context, null, updatedHit, true)?.perHit)
   const directTipsTotal = buildEventValueTips(secondDetail).directDmgMultZone.find(group => group.label === '合计')?.items?.[0] ?? ''
-  check('固有覆盖时提示使用实际基础 200%', directTipsTotal.includes('200%'), true)
+  check('详情提示使用实际基础 200%', directTipsTotal.includes('200%'), true)
 
   const releaseFixture = eventFixture({
     damageType: 'anomalyRelease',
     effects: [],
+    skillDefinition: { multiplierMode: 'event', baseMult: 0 },
     panels: {
       owner: makePanel({ atk: 1000, anomalyReleaseMult: 50 }),
       power: makePanel({ atk: 2000, anomalyReleaseMult: 50 }),
     },
   })
-  releaseFixture.skill.intrinsicMultipliers = { ...intrinsicBase }
   const releaseRuntime = createBuffCalculationRuntime(eventRuntimeInput(releaseFixture))
   check(
-    '固有异放 0 回落真实面板倍率',
+    '事件模式异放读取真实面板倍率',
     releaseRuntime.getHitNumbers(releaseFixture.hits[0])?.result.anomalyReleaseMultZone,
     0.5,
   )

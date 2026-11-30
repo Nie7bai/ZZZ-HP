@@ -21,16 +21,16 @@ import type {
 import { DAMAGE_EVENT_KIND_OPTIONS } from '@/utils/damageEvent'
 import { PUBLIC_ANOMALY_ELEMENTS } from '@/utils/publicAnomalySkills'
 import { skillNeedsDualAgents } from '@/utils/resolvedHit'
-import {
-  normalizeIntrinsicMultipliers,
-  skillMultNeedsAnomalyPowerProvider,
-} from '@/utils/skillIntrinsicMultipliers'
+
 import { isCustomSkillGroup, sortSkillGroupMembers } from '@/utils/skillGroup'
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
+import { SKILL_MULTIPLIER_MODE_LABELS, skillEventMultiplierSource } from '@/utils/skillMultiplierDisplay'
 import { SKILL_TALENT_LEVEL_KEYS, SKILL_TALENT_LEVEL_LABELS } from '@/utils/skillTalentLevels'
 import {
   computeSkillGrowthBaseMultPercent,
   isSkillCloneSource,
+  normalizeSkillIntrinsicMultipliers as normalizeIntrinsicMultipliers,
+  normalizeSkillMultiplierDefinition,
   resolveSkillMultiplierSettings,
   resolveSkillTalentLevelKey,
   supportsSkillGrowth,
@@ -61,11 +61,6 @@ const relationModeLabels: Record<SkillCloneRelationMode, string> = {
   follow: '持续跟随',
   snapshot: '一次克隆',
 }
-const multiplierModeLabels: Record<SkillMultiplierMode, string> = {
-  fixed: '固定倍率',
-  growth: '按技能等级成长',
-}
-
 function createSkillForm(agentId = '') {
   return {
     id: '',
@@ -75,12 +70,13 @@ function createSkillForm(agentId = '') {
     skillTypes: [] as SkillTypeId[],
     intrinsicMultipliers: undefined as SkillIntrinsicMultipliers | undefined,
     baseMult: 0,
-    baseMultFactor: 100,
+    multiplierCorrectionPercent: 100 as number | '',
+    isPolarDisorder: false,
     settlementMult: 0,
     element: '',
     ownerGroupId: '',
     note: '',
-    multiplierMode: 'fixed' as SkillMultiplierMode,
+    multiplierMode: 'event' as SkillMultiplierMode,
     multiplierTalentLevelKey: '' as SkillMultiplierTalentLevelKey | '',
     firstLevelPercent: '' as number | '',
     levelGrowthPercent: '' as number | '',
@@ -154,7 +150,8 @@ function fillDefinition(item: Skill) {
     skillTypes: [...item.skillTypes],
     intrinsicMultipliers: normalizeIntrinsicMultipliers(item.intrinsicMultipliers),
     baseMult: item.baseMult,
-    baseMultFactor: item.baseMultFactor ?? 100,
+    multiplierCorrectionPercent: item.multiplierCorrectionPercent ?? 100,
+    isPolarDisorder: item.isPolarDisorder === true,
     settlementMult: item.settlementMult ?? 0,
     element: item.element ?? '',
     ownerGroupId: item.ownerGroupId ?? '',
@@ -192,6 +189,9 @@ const privateSkillDraft = ref({
   skillTypes: ['basic'] as SkillTypeId[],
   intrinsicMultipliers: undefined as SkillIntrinsicMultipliers | undefined,
   baseMult: 0,
+  multiplierMode: 'event' as SkillMultiplierMode,
+  multiplierCorrectionPercent: 100 as number | '',
+  isPolarDisorder: false,
   settlementMult: 0,
   note: '',
 })
@@ -295,21 +295,23 @@ function onDamageTypeUserChange(event: Event) {
   const next = (event.target as HTMLSelectElement).value as SkillDamageType
   form.value.damageType = next
   if (skillNeedsDualAgents(next)) form.value.skillTypes = []
-  if (!supportsSkillGrowth(next)) form.value.multiplierMode = 'fixed'
+  if (!supportsSkillGrowth(next) && form.value.multiplierMode === 'growth') {
+    form.value.multiplierMode = 'event'
+  }
+  if (next !== 'disorder') form.value.isPolarDisorder = false
   form.value.baseMult = 0
   form.value.settlementMult = 0
 }
 
 function onMultiplierModeChange() {
+  if (form.value.multiplierMode === 'event') form.value.baseMult = 0
   if (form.value.multiplierMode === 'growth' && !form.value.multiplierTalentLevelKey) {
     form.value.multiplierTalentLevelKey = resolveSkillTalentLevelKey(form.value.skillTypes) ?? ''
   }
 }
 
-const baseMultPlaceholder = computed(() =>
-  skillMultNeedsAnomalyPowerProvider(form.value.damageType)
-    ? '等待选择异常强度提供者'
-    : '可不填',
+const finalMultiplierInput = computed(() =>
+  form.value.damageType === 'disorder' || form.value.damageType === 'turbulence',
 )
 
 function agentName(id: string) {
@@ -445,6 +447,9 @@ async function createPrivateSkillInGroup() {
     skillTypes: ['basic'],
     intrinsicMultipliers: undefined,
     baseMult: 0,
+    multiplierMode: 'event',
+    multiplierCorrectionPercent: 100,
+    isPolarDisorder: false,
     settlementMult: 0,
     note: '',
   }
@@ -459,7 +464,15 @@ async function savePrivateSkillInGroup() {
   }
   if (!groupForm.value.agentId || !selectedId.value) return
   try {
-    const anomaly = skillNeedsDualAgents(privateSkillDraft.value.damageType)
+    const draft = privateSkillDraft.value
+    const anomaly = skillNeedsDualAgents(draft.damageType)
+    const settings = normalizeSkillMultiplierDefinition({
+      damageType: draft.damageType,
+      baseMult: draft.baseMult,
+      multiplierMode: draft.baseMult === 0 ? 'event' : 'fixed',
+      multiplierCorrectionPercent: draft.multiplierCorrectionPercent === '' ? undefined : draft.multiplierCorrectionPercent,
+      isPolarDisorder: draft.isPolarDisorder,
+    })
     const saved = await store.upsertPresetSkillDoc({
       id: '',
       agentId: groupForm.value.agentId,
@@ -468,8 +481,8 @@ async function savePrivateSkillInGroup() {
       damageType: privateSkillDraft.value.damageType,
       skillTypes: anomaly ? [] : [...privateSkillDraft.value.skillTypes],
       intrinsicMultipliers: normalizeIntrinsicMultipliers(privateSkillDraft.value.intrinsicMultipliers),
-      baseMult: Number(privateSkillDraft.value.baseMult) || 0,
-      baseMultFactor: 100,
+      ...settings,
+      multiplierCorrectionPercent: draft.multiplierCorrectionPercent === '' ? undefined : settings.multiplierCorrectionPercent,
       settlementMult: Number(privateSkillDraft.value.settlementMult) || 0,
       element: agents.value.find((a) => a.id === groupForm.value.agentId)?.element ?? '',
       ownerGroupId: selectedId.value,
@@ -511,10 +524,6 @@ function memberIsPrivate(skillId: string) {
   return Boolean(skill?.ownerGroupId && skill.ownerGroupId === selectedId.value)
 }
 
-const privateSkillAgent = computed(
-  () => agents.value.find((item) => item.id === groupForm.value.agentId) ?? null,
-)
-
 async function saveItem() {
   message.value = ''
   error.value = ''
@@ -538,6 +547,17 @@ async function saveItem() {
   try {
     const anomaly = skillNeedsDualAgents(form.value.damageType)
     const original = selectedSkill.value
+    const { multiplierMode, multiplierCorrectionPercent, isPolarDisorder } = form.value
+    const baseMult = multiplierMode === 'event' ? 0 : Number(form.value.baseMult)
+    const settings = isFollowing.value ? null : normalizeSkillMultiplierDefinition({
+      damageType: form.value.damageType,
+      baseMult,
+      multiplierMode,
+      multiplierTalentLevelKey: growth ? form.value.multiplierTalentLevelKey || null : null,
+      multiplierCorrectionPercent: multiplierCorrectionPercent === '' ? undefined : multiplierCorrectionPercent,
+      isPolarDisorder,
+      ...(growth ? growthParameters.value : {}),
+    })
     const saved = await store.upsertPresetSkillDoc({
       id: selectedId.value || '',
       agentId: form.value.agentId,
@@ -546,17 +566,15 @@ async function saveItem() {
       damageType: form.value.damageType,
       skillTypes: anomaly ? [] : [...form.value.skillTypes],
       intrinsicMultipliers: form.value.intrinsicMultipliers,
-      baseMult: Number(form.value.baseMult) || 0,
-      baseMultFactor: Number(form.value.baseMultFactor) || 100,
+      baseMult,
       settlementMult: Number(form.value.settlementMult) || 0,
       element: form.value.element,
       ownerGroupId: form.value.ownerGroupId || null,
       note: form.value.note.trim(),
-      ...(isFollowing.value ? {} : {
-        multiplierMode: form.value.multiplierMode,
-        multiplierTalentLevelKey: growth ? form.value.multiplierTalentLevelKey || null : null,
-        ...(growth ? growthParameters.value : {}),
-      }),
+      ...(settings ? {
+        ...settings,
+        multiplierCorrectionPercent: multiplierCorrectionPercent === '' ? undefined : settings.multiplierCorrectionPercent,
+      } : {}),
       ...(original?.creationSource == null && chosenCreationSource.value
         ? { creationSource: chosenCreationSource.value }
         : {}),
@@ -731,7 +749,7 @@ defineExpose({
                 }}{{ item.note?.trim() ? ` · ${item.note.trim()}` : '' }}
               </span>
               <span class="skill-list-provenance">
-                {{ creationSourceLabel(item) }} · {{ multiplierModeLabels[resolveSkillMultiplierSettings(store.findSkill(item.id) ?? item).multiplierMode] }}
+                {{ creationSourceLabel(item) }} · {{ SKILL_MULTIPLIER_MODE_LABELS[resolveSkillMultiplierSettings(store.findSkill(item.id) ?? item).multiplierMode] }}
                 <span :class="{ 'skill-relation-warning': relationStateLabel(item) === '源招式缺失' }">
                   · {{ relationStateLabel(item) }}
                 </span>
@@ -875,21 +893,16 @@ defineExpose({
               <label class="field">
                 <span class="field-label">倍率模式</span>
                 <select v-model="form.multiplierMode" class="field-input" @change="onMultiplierModeChange">
-                  <option value="fixed">固定倍率</option>
-                  <option v-if="growthSupported" value="growth">按技能等级成长</option>
+                  <option value="fixed">{{ SKILL_MULTIPLIER_MODE_LABELS.fixed }}</option>
+                  <option v-if="growthSupported" value="growth">{{ SKILL_MULTIPLIER_MODE_LABELS.growth }}</option>
+                  <option value="event">{{ SKILL_MULTIPLIER_MODE_LABELS.event }}</option>
                 </select>
               </label>
               <label v-if="form.multiplierMode === 'fixed'" class="field">
-                <span class="field-label">基础倍率%</span>
-                <input
-                  v-model.number="form.baseMult"
-                  class="field-input"
-                  type="number"
-                  step="any"
-                  :placeholder="baseMultPlaceholder"
-                />
+                <span class="field-label">{{ finalMultiplierInput ? '最终倍率%' : '基础倍率%' }}</span>
+                <input v-model.number="form.baseMult" class="field-input" type="number" step="any" />
               </label>
-              <label v-else class="field">
+              <label v-else-if="form.multiplierMode === 'growth'" class="field">
                 <span class="field-label">技能等级类别</span>
                 <select v-model="form.multiplierTalentLevelKey" class="field-input">
                   <option value="">请选择</option>
@@ -898,6 +911,10 @@ defineExpose({
                   </option>
                 </select>
               </label>
+              <div v-else class="field">
+                <span class="field-label">基础倍率</span>
+                <output class="skill-event-source" aria-label="基础倍率取值">{{ skillEventMultiplierSource(form.damageType) }}</output>
+              </div>
             </div>
             <div v-if="form.multiplierMode === 'growth'" class="field-row">
               <label class="field">
@@ -933,11 +950,16 @@ defineExpose({
               <label class="field">
                 <span class="field-label">倍率修正%</span>
                 <input
-                  v-model.number="form.baseMultFactor"
+                  v-model.number="form.multiplierCorrectionPercent"
                   class="field-input"
                   type="number"
                   step="any"
+                  placeholder="100"
                 />
+              </label>
+              <label v-if="form.damageType === 'disorder'" class="skill-polar-field">
+                <input v-model="form.isPolarDisorder" type="checkbox" />
+                <span class="field-label">极性紊乱</span>
               </label>
               <label v-if="form.damageType === 'direct'" class="field">
                 <span class="field-label">决算倍率%</span>
@@ -1209,7 +1231,6 @@ defineExpose({
           <SkillDefinitionForm
             v-model="privateSkillDraft"
             appearance="light"
-            :agent="privateSkillAgent"
           />
         </div>
         <div class="private-skill-foot">
@@ -1224,6 +1245,27 @@ defineExpose({
 
 <style scoped src="./adminCalculatorPanel.css"></style>
 <style scoped>
+.skill-event-source {
+  display: grid;
+  align-items: center;
+  min-height: 2.4rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-background-soft);
+  color: var(--color-text);
+  line-height: 1.4;
+}
+.skill-polar-field {
+  display: flex;
+  align-items: center;
+  align-self: end;
+  gap: 0.4rem;
+  min-height: 2.4rem;
+}
+.skill-polar-field input {
+  margin: 0;
+}
 .type-checks {
   display: flex;
   flex-wrap: wrap;

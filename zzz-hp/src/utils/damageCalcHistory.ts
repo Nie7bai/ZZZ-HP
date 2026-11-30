@@ -1,6 +1,13 @@
 import { normalizeFlowEventElements } from '@/utils/resolvedHit'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
-import { loadCustomSkills, parseCustomSkillList, replaceCustomSkills } from '@/utils/skillLibrary'
+import {
+  CustomSkillValidationError,
+  formatCustomSkillValidationIssues,
+  loadCustomSkills,
+  parseCustomSkillList,
+  normalizeCustomSkillBatchForWrite,
+  replaceCustomSkills,
+} from '@/utils/skillLibrary'
 import {
   loadCustomSkillGroups,
   replaceCustomSkillGroups,
@@ -1154,7 +1161,18 @@ function commitReplacedStore(
 ): DamageCalcHistoryImportResult {
   const incoming = readImportedSkills(customRaw)
   if ('error' in incoming) return emptyImportResult([incoming.error])
-  const { skills } = incoming
+  // 先校验完整自建招式批次，任何写入（方案、组、草稿、招式）都在校验通过之后。
+  let skills: ReturnType<typeof loadCustomSkills>
+  try {
+    skills = normalizeCustomSkillBatchForWrite(incoming.skills)
+  } catch (error) {
+    if (error instanceof CustomSkillValidationError) {
+      return emptyImportResult([
+        `自建招式数据无法写入（${formatCustomSkillValidationIssues(error.issues)}），未改动本机数据`,
+      ])
+    }
+    throw error
+  }
   let groups: SkillGroup[] = loadCustomSkillGroups()
   if (hasGroups) {
     const parsedGroups = parseSkillGroupList(groupRaw)
@@ -1263,7 +1281,17 @@ export interface ImportDamageCalcHistoryOptions {
 function readImportedSkills(
   raw: unknown,
 ): { skills: ReturnType<typeof loadCustomSkills> } | { error: string } {
-  const parsed = parseCustomSkillList(raw)
+  let parsed: ReturnType<typeof parseCustomSkillList>
+  try {
+    parsed = parseCustomSkillList(raw)
+  } catch (error) {
+    if (error instanceof CustomSkillValidationError) {
+      return {
+        error: `自建招式数据无效（${formatCustomSkillValidationIssues(error.issues)}），未改动本机数据`,
+      }
+    }
+    throw error
+  }
   if (parsed == null) return { error: '自建招式数据格式错误，未改动本机数据' }
   const { skills, conflictIds } = dedupeIncomingCustomSkills(parsed)
   if (conflictIds.length) {
@@ -1306,7 +1334,20 @@ function mergeIncomingPack(
     skillIdMap: skillMerge.idMap,
     presetIds: presetGroupIds,
   })
-  const skills = applyOwnerGroupMap(skillMerge.skills, groupMerge.idMap, skillMerge.writtenIds)
+  const mergedSkills = applyOwnerGroupMap(skillMerge.skills, groupMerge.idMap, skillMerge.writtenIds)
+  // 写入前校验合并后的完整自建招式批次与本机输入；非法批次不写方案、组或招式。
+  let skills: ReturnType<typeof loadCustomSkills>
+  try {
+    skills = normalizeCustomSkillBatchForWrite(mergedSkills)
+  } catch (error) {
+    if (error instanceof CustomSkillValidationError) {
+      return emptyImportResult(
+        [`自建招式数据无法写入（${formatCustomSkillValidationIssues(error.issues)}），未改动本机数据`],
+        'merge',
+      )
+    }
+    throw error
+  }
   const cleanedSchemes: Record<string, DamageCalcHistoryEntry> = {}
   for (const [key, entry] of Object.entries(incomingSchemes)) {
     if (!entry || typeof entry !== 'object') {
@@ -1426,3 +1467,4 @@ export function importDamageCalcHistory(
   }
   return result
 }
+

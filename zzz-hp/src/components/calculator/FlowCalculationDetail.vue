@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { buildEventValueTips } from '@/utils/eventDamageSourceTips'
+import { buildEventValueTips, describeEventSkillMultiplier } from '@/utils/eventDamageSourceTips'
 import { computed } from 'vue'
 import DamageResultDetail from '@/components/calculator/DamageResultDetail.vue'
 import FlowZoneCalculation from '@/components/calculator/FlowZoneCalculation.vue'
@@ -12,6 +12,7 @@ import { getDamageChainLabel } from '@/zones/chainSource'
 
 const props = defineProps<{ calculation: SkillFlowCalculationDetail }>()
 const sourceTips = computed(() => buildEventValueTips(props.calculation))
+const multiplier = computed(() => describeEventSkillMultiplier(props.calculation))
 const detail = computed(() => props.calculation.evaluation)
 const critModeLabel = computed(() =>
   DAMAGE_EVENT_CRIT_MODE_OPTIONS.find((mode) => mode.id === detail.value.hit.critMode)?.label,
@@ -47,6 +48,11 @@ const pipelineChainLabel = computed(
       · {{ critModeLabel }}
       · 事件元素 {{ detail.eventElement ?? '待选择' }}
     </p>
+    <dl v-if="multiplier" class="calculation-multiplier">
+      <div><dt>倍率来源</dt><dd>{{ multiplier.source }}</dd></div>
+      <div><dt>实际倍率</dt><dd>{{ multiplier.effectivePercent }}</dd></div>
+      <div><dt>招式倍率修正</dt><dd>{{ multiplier.correctionPercent }}</dd></div>
+    </dl>
     <FlowZoneCalculation
       :calculation="calculation"
       :summary="damageSummary"
@@ -157,6 +163,16 @@ const pipelineChainLabel = computed(
   font-size: 0.9rem;
   font-variant-numeric: tabular-nums;
 }
+.calculation-multiplier {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1.2rem;
+  margin: 0 0 0.75rem;
+  font-size: 0.82rem;
+}
+.calculation-multiplier div { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.calculation-multiplier dt { color: var(--calc-muted); }
+.calculation-multiplier dd { margin: 0; font-variant-numeric: tabular-nums; }
 .calculation-more {
   margin-top: 0.6rem;
   border-top: 1px dashed color-mix(in srgb, var(--color-border) 60%, transparent);

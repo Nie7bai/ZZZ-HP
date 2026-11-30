@@ -1253,6 +1253,10 @@ export interface ComputeFinalPanelOptions {
    */
   customProviderTrack?: boolean
   /**
+   * 数值快路径也保留匹配来源（紊乱附加伤害从同一批输入读取，不依赖详情开关）。
+   */
+  collectMatchedSources?: boolean
+  /**
    * 按需追踪（Spec §2.2 第 2 项）。设置后本次求值会在正式运算处回调逐效果贡献；
    * 不设置时不分配任何记录（数值快路径零开销）。
    */
@@ -3371,7 +3375,7 @@ export function computePanelStages(
   // providers：数值路径不保留完整来源，仅在需要归属时额外收一遍来源；伤害数值仍走原路径
   const providerSources = includeDetails
     ? totalSources
-    : options?.customProviderTrack === true
+    : options?.customProviderTrack === true || options?.collectMatchedSources === true
       ? collectPanelBuffModSources(fullCtx)
       : null
   const finalPanel = applyBuffModsToPanel(externalPanel, totalMods, {
@@ -3391,7 +3395,9 @@ export function computePanelStages(
         ...finalPanel,
         sharpenCritDmgBonus: combatMods.sharpenCritDmgBonus,
       },
-      sources: includeDetails ? totalSources : [],
+      sources: includeDetails
+        ? totalSources
+        : options?.collectMatchedSources === true ? providerSources ?? [] : [],
       customProviderMods: providerSources ? summariseCustomProviderMods(providerSources) : undefined,
     },
   }

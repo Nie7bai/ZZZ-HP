@@ -11,12 +11,15 @@ import { getSkills, importCalculatorBuffs, saveSkill } from '../src/controllers/
 
 const base = {
   agentId: 'p1b-agent', source: 'preset', name: '源招式', damageType: 'direct',
-  skillTypes: ['basic'], baseMult: 250, baseMultFactor: 100, settlementMult: 0,
+  skillTypes: ['basic'], baseMult: 250, settlementMult: 0,
+  multiplierMode: 'fixed', multiplierCorrectionPercent: 100, isPolarDisorder: false,
   element: '物理', ownerGroupId: null, note: '',
 }
 
 function memoryPool(t, records = []) {
-  const rows = new Map(records.map((row) => [row.id, { ...row }]))
+  const rows = new Map(records.map((row) => [row.id, {
+    multiplier_mode: 'fixed', multiplier_correction_percent: 100, is_polar_disorder: 0, ...row,
+  }]))
   let generatedRevision = 0
   const query = async (sql, params = []) => {
     const stmt = String(sql).trim().replace(/\s+/g, ' ')
@@ -77,7 +80,7 @@ function memoryPool(t, records = []) {
 test('同值保存保持稳定初始版本，有效字段变化才分配新版本', async (t) => {
   const rows = memoryPool(t, [{
     id: 'sk-a', agent_id: base.agentId, name: base.name, damage_type: 'direct',
-    skill_types: '["basic"]', base_mult: 250, base_mult_factor: 100, settlement_mult: 0,
+    skill_types: '["basic"]', base_mult: 250, settlement_mult: 0,
     element: '物理', owner_group_id: null, note: '', creation_source: 'manual',
     clone_relation_mode: 'none',
   }])
@@ -173,12 +176,13 @@ test('快照入口保留新导入显式版本并接收已校验的缺源副本',
   assert.equal(saved.cloneSourceRevision, 'gone-rev')
   assert.equal(rows.get('sk-imported-copy').creation_source, 'clone')
 })
-test('旧成长记录在无关字段更新时保留倍率口径与原参考值', async (t) => {
+test('已迁移的成长记录在无关字段更新时保留倍率口径与原参考值', async (t) => {
   const rows = memoryPool(t, [{
     id: 'sk-legacy', agent_id: base.agentId, name: '旧成长', damage_type: 'direct',
-    skill_types: '["basic"]', base_mult: 310, base_mult_factor: 100, settlement_mult: 0,
+    skill_types: '["basic"]', base_mult: 310, settlement_mult: 0,
     element: '物理', owner_group_id: null, note: '', mult_source: 'nanoka',
     damage_percentage: 20000, damage_percentage_growth: 1000,
+    multiplier_mode: 'growth', multiplier_talent_level_key: 'basic',
     creation_source: 'nanoka', clone_relation_mode: 'none', definition_revision: 'legacy-rev',
   }])
   const saved = await upsertSkill({ id: 'sk-legacy', name: '旧成长改名' })
@@ -186,9 +190,10 @@ test('旧成长记录在无关字段更新时保留倍率口径与原参考值',
   assert.equal(saved.baseMult, 310)
   assert.equal(saved.damagePercentage, 20000)
   assert.equal(saved.damagePercentageGrowth, 1000)
-  assert.equal(saved.multiplierMode, undefined)
+  assert.equal(saved.multiplierMode, 'growth')
+  assert.equal(saved.multiplierTalentLevelKey, 'basic')
   assert.notEqual(saved.definitionRevision, 'legacy-rev')
-  assert.equal(rows.get('sk-legacy').multiplier_mode, null)
+  assert.equal(rows.get('sk-legacy').multiplier_mode, 'growth')
   assert.equal(rows.get('sk-legacy').damage_percentage_growth, 1000)
 })
 test('删除只移除指定行，源缺失的副本仍可读回身份与关系', async (t) => {
@@ -266,7 +271,7 @@ test('普通管理新建始终是自建来源，已有招式不存在时不能�
 test('显式成长模式同值保存保留 Nanoka 已导入的参考倍率和版本', async (t) => {
   memoryPool(t, [{
     id: 'imported-growth', agent_id: base.agentId, name: base.name, damage_type: 'direct',
-    skill_types: '["basic"]', base_mult: 350, base_mult_factor: 100, settlement_mult: 0,
+    skill_types: '["basic"]', base_mult: 350, settlement_mult: 0,
     element: '物理', owner_group_id: null, note: '', mult_source: 'nanoka',
     damage_percentage: 20000, damage_percentage_growth: 1000, creation_source: 'nanoka',
     multiplier_mode: 'growth', multiplier_talent_level_key: 'basic', definition_revision: 'imported-rev',
@@ -292,7 +297,7 @@ test('快照恢复缺源的跟随条目仍保留可追溯身份和包内定义',
   assert.equal(saved.definitionRevision, 'ex-b')
 })
 
-test('K12 网页恢复先出现的副本与缺源副本，且旧格式更新保留已建立的关系', async (t) => {
+test('K12 网页恢复先出现的副本与缺源副本，且省略来源的现行快照更新保留已建立的关系', async (t) => {
   memoryPool(t)
   const source = { ...base, id: 'a', creationSource: 'nanoka', cloneRelationMode: 'none',
     definitionRevision: 'bundle-a', multiplierMode: 'fixed', multiplierTalentLevelKey: null }
@@ -316,10 +321,10 @@ test('K12 网页恢复先出现的副本与缺源副本，且旧格式更新保�
     assert.equal(actual.cloneSourceRevision, expected.cloneSourceRevision ?? null)
   }
   assert.equal(docs.get('a').multiplierTalentLevelKey, null)
-  const legacyUpdate = await upload([{ ...base, id: 'c', name: '旧格式更新', baseMult: 275 }])
-  assert.equal(legacyUpdate.status, 200, legacyUpdate.body.message)
+  const update = await upload([{ ...base, id: 'c', name: '只更新定义', baseMult: 275 }])
+  assert.equal(update.status, 200, update.body.message)
   const restored = (await listSkills()).find(skill => skill.id === 'c')
-  assert.equal(restored.name, '旧格式更新')
+  assert.equal(restored.name, '只更新定义')
   assert.equal(restored.baseMult, 275)
   assert.equal(restored.clonedFromSkillId, 'a')
   assert.equal(restored.cloneRelationMode, 'snapshot')

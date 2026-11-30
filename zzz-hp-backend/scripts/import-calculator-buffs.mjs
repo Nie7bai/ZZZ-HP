@@ -28,7 +28,11 @@ import {
 } from '../src/utils/calculatorBuffFields.js'
 import { prepareCurrentSkillTargetDocument } from '../src/utils/calculatorSkillConditionValidation.js'
 import { upsertDamageEventMode } from '../src/services/damageEventModeService.js'
-import { ensureSkillLibrarySchema, importSkillSnapshotBatch } from '../src/services/skillLibraryService.js'
+import {
+  assertValidSkillSnapshotDocuments,
+  ensureSkillLibrarySchema,
+  importSkillSnapshotBatch,
+} from '../src/services/skillLibraryService.js'
 import { upsertSkillGroup } from '../src/services/skillGroupService.js'
 import { upsertZoneDefinition, upsertZoneScheme } from '../src/services/calculatorZoneService.js'
 import { upsertDamageChain } from '../src/services/calculatorChainService.js'
@@ -248,6 +252,9 @@ async function main() {
     const ids = data[key].map((doc) => String(doc?.id ?? '').trim())
     if (ids.some((id) => !id) || new Set(ids).size !== ids.length) throw new Error('计算器快照缺少 ID 或存在重复 ID ' + key)
   }
+  // 网页与 CLI 共用同一份现行招式校验；在连接数据库和任何写入前拒绝非法定义。
+  if (skills.length) assertValidSkillSnapshotDocuments(skills)
+
   if (process.argv.includes('--dry-run')) {
     console.log(JSON.stringify({ sourceFile: filePath, dryRun: true,
       counts: Object.fromEntries(sections.map((key) => [key, data[key]?.length ?? 0])) }))
