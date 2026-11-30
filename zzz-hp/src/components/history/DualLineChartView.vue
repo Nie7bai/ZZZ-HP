@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, toRefs, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import BannerDetailModal, { type BannerDetail } from '@/components/history/BannerDetailModal.vue'
 import ChartPointRoomBuffTooltip from '@/components/history/ChartPointRoomBuffTooltip.vue'
 import ChartPointSeriesTooltip, {
   type ChartSeriesTooltipRow,
@@ -691,12 +692,15 @@ interface BannerTrackAvatar {
 interface BannerTrackTipAgent {
   name: string
   label: string
+  image?: string
 }
 
 interface BannerTrackTip {
   heading: string
   range: string
   duration: string
+  live: boolean
+  start: string
   agents: BannerTrackTipAgent[]
 }
 
@@ -804,9 +808,11 @@ const bannerTrackSpans = computed<BannerTrackItem[]>(() => {
       ? { text, x: startX + avatarWidth + 6, y: avatarTop + 14, anchor: 'start' as const }
       : null
     const tip: BannerTrackTip = {
-      heading: `${span.title}${live ? '（进行中）' : ''}`,
+      heading: span.title,
       range: `${span.start} → ${span.end}`,
       duration: formatBannerDuration(span.start, span.end),
+      live,
+      start: span.start,
       agents: span.agents.map((agent) => ({
         name: agent.name,
         label: agent.isNew
@@ -814,6 +820,7 @@ const bannerTrackSpans = computed<BannerTrackItem[]>(() => {
           : agent.rerun
             ? `第 ${agent.rerun} 次复刻`
             : 'UP',
+        image: agent.image ? resolveAssetUrl(agent.image) : undefined,
       })),
     }
 
@@ -833,22 +840,62 @@ const bannerTrackSpans = computed<BannerTrackItem[]>(() => {
   return items
 })
 
-/** 卡池悬停小窗：跟随指针显示 UP / 复刻 与持续时间 */
+/** 卡池悬停小窗：固定在该段头像上方，不跟随指针 */
+const bannerTrackRef = ref<SVGSVGElement | null>(null)
 const bannerTip = ref<{ key: string; left: number; top: number; tip: BannerTrackTip } | null>(null)
+const bannerDetail = ref<BannerDetail | null>(null)
 
-function showBannerTip(event: PointerEvent, item: BannerTrackItem) {
-  const rect = containerRef.value?.getBoundingClientRect()
-  if (!rect) return
+function showBannerTip(item: BannerTrackItem) {
+  const svgRect = bannerTrackRef.value?.getBoundingClientRect()
+  if (!svgRect) return
+  const scaleX = chartWidth.value ? svgRect.width / chartWidth.value : 1
+  const scaleY = bannerTrackHeight.value ? svgRect.height / bannerTrackHeight.value : 1
+  const firstAvatar = item.avatars[0]
+  const lastAvatar = item.avatars[item.avatars.length - 1]
+  const anchorModelX =
+    firstAvatar && lastAvatar
+      ? (firstAvatar.x + lastAvatar.x + BANNER_AVATAR_SIZE) / 2
+      : (item.x1 + item.x2) / 2
+  const centerX = svgRect.left + anchorModelX * scaleX
+  const avatarTop = svgRect.top + (item.y - 46) * scaleY
+  const halfWidth = Math.min(150, Math.max(90, window.innerWidth / 2 - 12))
   bannerTip.value = {
     key: item.key,
-    left: event.clientX - rect.left,
-    top: event.clientY - rect.top,
+    left: Math.min(Math.max(centerX, halfWidth), window.innerWidth - halfWidth),
+    top: Math.max(avatarTop, 40),
     tip: item.tip,
   }
 }
 
 function hideBannerTip() {
   bannerTip.value = null
+}
+
+/** 截至该卡池开池日已登场的限定 S 级（按版本先后，去重） */
+function buildBannerRoster(start: string) {
+  const seen = new Set<string>()
+  const roster: Array<{ name: string; image?: string }> = []
+  for (const record of props.banners) {
+    if (record.start > start) continue
+    for (const agent of record.agents) {
+      if (!agent.isNew || seen.has(agent.name)) continue
+      seen.add(agent.name)
+      roster.push({ name: agent.name, image: agent.image ? resolveAssetUrl(agent.image) : undefined })
+    }
+  }
+  return roster
+}
+
+function openBannerDetail(item: BannerTrackItem) {
+  bannerDetail.value = {
+    heading: item.tip.heading,
+    range: item.tip.range,
+    duration: item.tip.duration,
+    live: item.tip.live,
+    agents: item.tip.agents,
+    roster: buildBannerRoster(item.tip.start),
+  }
+  hideBannerTip()
 }
 
 /** 期数分隔虚线：从卡池轨道一路贯穿到折线图底部，便于把卡池区间对到期数 */
@@ -1937,10 +1984,13 @@ watch(phaseSearchQuery, () => {
       <div class="banner-tip__range">{{ bannerTip.tip.range }}（{{ bannerTip.tip.duration }}）</div>
       <ul class="banner-tip__agents">
         <li v-for="agent in bannerTip.tip.agents" :key="agent.name">
-          <span>{{ agent.name }}</span>
+          <img v-if="agent.image" class="banner-tip__avatar" :src="agent.image" :alt="agent.name" />
+          <span v-else class="banner-tip__avatar banner-tip__avatar--empty" />
+          <span class="banner-tip__name">{{ agent.name }}</span>
           <em>{{ agent.label }}</em>
         </li>
       </ul>
+      <p class="banner-tip__hint">点击查看卡池详情</p>
     </div>
 
     <div
@@ -1958,6 +2008,7 @@ watch(phaseSearchQuery, () => {
       @pointercancel="onPointerUp"
       @pointerleave="clearHover"
       @wheel="onWheel"
+      @scroll="hideBannerTip"
     >
       <div
         class="charts-stack"
@@ -1971,6 +2022,7 @@ watch(phaseSearchQuery, () => {
           <div class="y-axis-title banner-track-axis" aria-hidden="true">卡池</div>
           <div class="chart-wrap">
             <svg
+              ref="bannerTrackRef"
               class="banner-track"
               :viewBox="`0 0 ${chartWidth} ${bannerTrackHeight}`"
               :style="{
@@ -1993,8 +2045,9 @@ watch(phaseSearchQuery, () => {
               <g
                 v-for="item in bannerTrackSpans"
                 :key="item.key"
-                @pointerenter="showBannerTip($event, item)"
+                @pointerenter="showBannerTip(item)"
                 @pointerleave="hideBannerTip"
+                @click="openBannerDetail(item)"
               >
                 <rect
                   class="banner-track__hit"
@@ -3028,6 +3081,12 @@ watch(phaseSearchQuery, () => {
       <span class="hint-mobile">点选数据点预览详情<template v-if="isOverviewMode">；可隐藏日期</template></span>
     </p>
 
+    <BannerDetailModal
+      :visible="Boolean(bannerDetail)"
+      :banner="bannerDetail"
+      @close="bannerDetail = null"
+    />
+
     <ChartPointRoomBuffTooltip
       :visible="showRoomBuffTooltip && isRoomBuffPreviewEnabled"
       :phase-label="hoveredChartPoint?.label ?? ''"
@@ -3542,8 +3601,8 @@ html[data-theme='dark'] .y-axis-title-hp {
 }
 
 .banner-tip {
-  position: absolute;
-  z-index: 30;
+  position: fixed;
+  z-index: 40;
   transform: translate(-50%, calc(-100% - 10px));
   min-width: 190px;
   max-width: 280px;
@@ -3587,9 +3646,32 @@ html[data-theme='dark'] .y-axis-title-hp {
 
 .banner-tip__agents li {
   display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
+  align-items: center;
+  gap: 0.4rem;
   color: var(--color-heading);
+}
+
+.banner-tip__avatar {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.banner-tip__avatar--empty {
+  background: var(--color-background-mute);
+}
+
+.banner-tip__name {
+  flex: 1;
+}
+
+.banner-tip__hint {
+  margin: 0.35rem 0 0;
+  font-size: 11px;
+  color: var(--color-text);
+  opacity: 0.6;
 }
 
 .banner-tip__agents em {
