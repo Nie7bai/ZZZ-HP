@@ -12,7 +12,10 @@
  */
 import assert from 'node:assert/strict'
 
-import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
+import {
+  createBuffCalculationRuntime,
+  resolveSkillFlowCalculationDetail,
+} from '../src/utils/skillFlowCalculation.ts'
 import { clearHitEvalCache } from '../src/utils/hitEvalCache.ts'
 import { buildEventValueTips, buildEventZoneDisplay } from '../src/utils/eventDamageSourceTips.ts'
 import {
@@ -23,7 +26,7 @@ import {
 } from '../src/utils/skillCalcZones.ts'
 import { ZONE_DEFINITIONS } from '../src/zones/catalog.ts'
 import { sortZonesByCatalog, zoneLabel } from '../src/zones/display.ts'
-import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
+import { eventFixture, eventRuntimeInput, r5Fixture } from './_eventElementHarness.mjs'
 import { testAgent, makePanel } from './_effectPipelineHarness.mjs'
 
 const CURTAIN_SKILL = '普通攻击：明心境·斩流光 极'
@@ -220,6 +223,54 @@ check('真实结算：自定义乘区行带 zoneValue，过滤后结果行仍在
   for (const row of rows.filter((item) => item.zoneKey === 'unityZone')) {
     assert.equal(isUnitZoneRow(row), true)
   }
+})
+
+console.log('[7] 「乘区组成」每行取各自的乘区值（下标错位回归）')
+
+function compositionItems(detail, key) {
+  return (buildEventValueTips(detail)[key] ?? [])
+    .filter((group) => group.label.startsWith('乘区组成'))
+    .flatMap((group) => group.items)
+}
+
+/** 取「标签 值」行的数值部分 */
+function itemValue(items, label) {
+  const item = items.find((text) => text.startsWith(`${label} `))
+  assert.ok(item, `缺少「${label}」行：${items.join(' | ')}`)
+  return Number(item.slice(label.length + 1).split(' ')[0].replace(/,/g, ''))
+}
+
+function near(actual, expected) {
+  assert.ok(Math.abs(actual - expected) < 5e-4, `${actual} ≠ ${expected}`)
+}
+
+check('直伤：乘区组成含易伤区，锐爆区 / 特殊乘区各取自己的值', () => {
+  const detail = detailOf({ rank: 4, staggerMultiplier: 2.5 })
+  const p = detail.evaluation.result
+  const items = compositionItems(detail, 'directDamageExpected')
+  near(itemValue(items, '通用乘区'), p.generalMultiplier)
+  near(itemValue(items, '易伤区'), p.directVulnerableMultiplier)
+  near(itemValue(items, p.useSharpenFormula ? '锐爆区' : '暴击区'), p.critMultiplier)
+  near(itemValue(items, '特殊乘区'), p.specialMultiplier)
+  near(itemValue(items, '浸染增伤区'), p.imbueDmgMultiplier)
+  near(itemValue(items, '最终伤害区'), p.finalDmgMultiplier)
+  near(itemValue(items, '直伤倍率区'), p.directDmgMultZone)
+})
+
+check('异常基础：乘区组成含易伤区 / 精通区 / 等级区 / 特殊乘区且取值正确', () => {
+  const anomalyFixture = r5Fixture('ordinary', 'anomalyRelease')
+  const anomalyDetail = resolveSkillFlowCalculationDetail(
+    anomalyFixture.context,
+    null,
+    anomalyFixture.hits[0],
+  )
+  const p = anomalyDetail.evaluation.result
+  const items = compositionItems(anomalyDetail, 'anomalyBaseExpected')
+  near(itemValue(items, '通用乘区'), p.generalMultiplier)
+  near(itemValue(items, '易伤区'), p.anomalyVulnerableMultiplier)
+  near(itemValue(items, '精通区'), p.masteryZone)
+  near(itemValue(items, '等级区'), p.levelZone)
+  near(itemValue(items, '特殊乘区'), p.specialMultiplier)
 })
 
 console.log(`

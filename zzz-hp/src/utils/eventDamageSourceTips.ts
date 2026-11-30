@@ -246,23 +246,6 @@ const generalFormulaParts = (() => {
 })()
 
 
-const directFormulaParts = (() => {
-  const p = props.calcParts
-  const parts = [
-    formatFormulaNumber(p.generalMultiplier, 2),
-    formatFormulaNumber(p.directVulnerableMultiplier),
-    formatFormulaNumber(p.critMultiplier),
-    formatFormulaNumber(p.specialMultiplier),
-    formatFormulaNumber(p.imbueDmgMultiplier),
-  ]
-  if (p.baseDamageSource === 'pierce') {
-    parts.push(formatFormulaNumber(p.pierceDmgMultiplier))
-  }
-  parts.push(formatFormulaNumber(p.finalDmgMultiplier))
-  parts.push(formatFormulaNumber(p.directDmgMultZone))
-  return parts
-})()
-
 const anomalyFormulaParts = (() => {
   const p = props.calcParts
   if (p.remielSelfRadianceActive) {
@@ -927,9 +910,11 @@ const disorderFormulaParts = (() => {
         label: '乘区组成',
         items: [
           ...customZoneItems,
-          `通用乘区 ${directFormulaParts[0]}`,
-          `${p.useSharpenFormula ? '锐爆区' : '暴击区'} ${directFormulaParts[1]}`,
-          `特殊乘区 ${directFormulaParts[2]}`,
+          // 逐行取各自的乘区值（不再按数组下标取值：下标与列项错位会漏掉易伤区并让后面整排错一格）
+          `通用乘区 ${formatFormulaNumber(p.generalMultiplier, 2)}`,
+          `易伤区 ${formatFormulaNumber(p.directVulnerableMultiplier)}`,
+          `${p.useSharpenFormula ? '锐爆区' : '暴击区'} ${formatFormulaNumber(p.critMultiplier)}`,
+          `特殊乘区 ${formatFormulaNumber(p.specialMultiplier)}`,
           `浸染增伤区 ${formatFormulaNumber(p.imbueDmgMultiplier)}`,
           ...(p.useSharpenFormula
             ? [`锐化伤害提升区 ${formatFormulaNumber(p.sharpenDmgMultiplier)}`]
@@ -1095,12 +1080,15 @@ const disorderFormulaParts = (() => {
           {
             label: p.mutationZone > 1 ? '乘区组成（含异化系数；不含子类增伤/倍率/暴击）' : '乘区组成（不含子类增伤/倍率/暴击）',
             items: [
-              `通用乘区 ${anomalyFormulaParts[0]}`,
-              `精通区 ${anomalyFormulaParts[1]}`,
-              `等级区 ${anomalyFormulaParts[2]}`,
+              // 逐行取各自的乘区值；「易伤区」「特殊乘区」也必须在列项里，缺行会让整排错位
+              `通用乘区 ${formatFormulaNumber(p.generalMultiplier, 2)}`,
+              `易伤区 ${formatFormulaNumber(p.anomalyVulnerableMultiplier)}`,
+              `精通区 ${formatFormulaNumber(p.masteryZone)}`,
+              `等级区 ${formatFormulaNumber(p.levelZone)}`,
               ...(p.mutationZone > 1
                 ? [`异化系数区 ${formatFormulaNumber(p.mutationZone)}`]
                 : []),
+              `特殊乘区 ${formatFormulaNumber(p.specialMultiplier)}`,
               `合计 ${formatNumber(anomalyBaseWithMutation)}`,
             ],
           },
