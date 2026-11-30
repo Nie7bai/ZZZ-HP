@@ -47,6 +47,7 @@ import { AGENT_ELEMENTS } from '@/utils/calculatorUi'
 import { isLuminousAgent } from '@/utils/remielUtils'
 import {
   formatSkillMultZoneAsPercent,
+  filterUnitZoneRows,
   pickSkillMultPercentRatio,
   DISORDER_SECTION_META,
   disorderSectionOf,
@@ -1508,9 +1509,28 @@ const detailZoneDisplay = computed(() => {
   const calculation=detailZoneCalc.value
   return calculation ? buildEventZoneDisplay(calculation) : []
 })
-const detailZoneRows = computed(() => detailZoneDisplay.value)
+/** 「隐藏乘区为 1」：纯展示开关，只藏等于 1 的乘区格，结算与合计不受影响 */
+const HIDE_UNIT_ZONES_KEY = 'zzz-hp-skill-flow-hide-unit-zones'
+function loadHideUnitZones(): boolean {
+  try {
+    return localStorage.getItem(HIDE_UNIT_ZONES_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+const hideUnitZones = ref(loadHideUnitZones())
+watch(hideUnitZones, (on) => {
+  try {
+    localStorage.setItem(HIDE_UNIT_ZONES_KEY, on ? '1' : '0')
+  } catch {
+    /* 存不了就只在本次会话生效 */
+  }
+})
+const detailZoneRows = computed(() =>
+  hideUnitZones.value ? filterUnitZoneRows(detailZoneDisplay.value) : detailZoneDisplay.value,
+)
 const detailZoneSplit = computed(() => {
-  const rows=detailZoneDisplay.value
+  const rows=detailZoneRows.value
   const singles=[...new Set(rows.filter(row=>row.sourceSlots.length===1 && row.sourceLabel!=='最终伤害').map(row=>row.sourceLabel))]
   if(singles.length<2)return null
   return {producerName:singles[0]!,triggerName:singles[1]!,
@@ -4256,7 +4276,16 @@ const showcaseTitle = computed(() => {
                 :resolved-mult-display="detailResolvedMultDisplay"
               />
 
-              <p class="detail-section-title">计算过程</p>
+              <div class="detail-section-head">
+                <p class="detail-section-title">计算过程</p>
+                <label
+                  class="detail-unit-toggle"
+                  title="勾选后把数值等于 1 的乘区格藏起来；只影响显示，结算与合计不变"
+                >
+                  <input v-model="hideUnitZones" type="checkbox" />
+                  <span>隐藏乘区为 1</span>
+                </label>
+              </div>
               <p v-if="detailMultiplier" class="detail-note">
                 {{ detailMultiplier.source }} · 招式倍率修正 {{ detailMultiplier.correctionPercent }}
               </p>
@@ -4413,6 +4442,9 @@ const showcaseTitle = computed(() => {
 
                 </div>
               </div>
+              <p v-else-if="hideUnitZones && detailZoneDisplay.length" class="empty-hint">
+                该段乘区全部等于 1，已按「隐藏乘区为 1」隐去；取消勾选可展开。
+              </p>
               <p v-else class="empty-hint">
                 {{
                   detail.kind === 'flow' || detail.kind === 'flowMember'
@@ -5445,6 +5477,26 @@ const showcaseTitle = computed(() => {
 }
 .detail-section-title {
   font-weight: 700;
+}
+/* 「计算过程」标题行：右边放「隐藏乘区为 1」开关 */
+.detail-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.detail-unit-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  color: #9aa3b0;
+  cursor: pointer;
+  user-select: none;
+}
+.detail-unit-toggle input {
+  margin: 0;
+  cursor: pointer;
 }
 .zone-display-grid {
   display: grid;

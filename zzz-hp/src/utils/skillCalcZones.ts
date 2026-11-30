@@ -36,6 +36,20 @@ function isActiveZone(value: number) {
 }
 
 /**
+ * 该行是不是「等于 1 的乘区」：只判断纯乘区行，伤害行（面板攻击力 / 期望伤害等）不算。
+ * 供「隐藏乘区为 1」开关使用，判断口径与本文件的 `isActiveZone` 一致。
+ */
+export function isUnitZoneRow(row: SkillCalcZoneRow): boolean {
+  if (row.isDamage) return false
+  return row.zoneValue != null && Number.isFinite(row.zoneValue) && Math.abs(row.zoneValue - 1) <= 1e-6
+}
+
+/** 「隐藏乘区为 1」：只滤掉等于 1 的乘区行，不重排、不改值、不影响合计。 */
+export function filterUnitZoneRows<T extends SkillCalcZoneRow>(rows: readonly T[]): T[] {
+  return rows.filter((row) => !isUnitZoneRow(row))
+}
+
+/**
  * 流程「计算过程」最终格（仅异常类）：
  * - 有暴击区 → 同时展示暴击伤害 / 期望伤害 / 不暴击伤害（**展示层对照**，不参与汇总）
  * - 无暴击区 → 只展示期望伤害
@@ -191,6 +205,8 @@ export function buildSkillCalcZoneRows(
     zoneKey: zone.key,
     label: zone.label,
     value: formatZoneValue(zone.value),
+    // 自定义乘区也带上数值：占比条与「隐藏乘区为 1」都按 zoneValue 判断
+    zoneValue: zone.value,
   }))
 
   if (damageType === 'radiance' && result.remielSelfRadianceActive) {
