@@ -8,6 +8,7 @@ import {
   formatBannerAgentLabel,
   normalizeBannerDate,
   resolveBannerSpans,
+  STANDARD_AGENTS,
 } from '../src/data/bannerSchedule.ts'
 
 let failed = 0

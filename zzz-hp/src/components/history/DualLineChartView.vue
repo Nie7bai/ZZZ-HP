@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, toRefs, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import BannerDetailModal, { type BannerDetail } from '@/components/history/BannerDetailModal.vue'
+import BannerDetailModal, {
+  type BannerDetail,
+  type BannerDetailRosterItem,
+} from '@/components/history/BannerDetailModal.vue'
 import ChartPointRoomBuffTooltip from '@/components/history/ChartPointRoomBuffTooltip.vue'
 import ChartPointSeriesTooltip, {
   type ChartSeriesTooltipRow,
@@ -14,6 +17,7 @@ import {
 import {
   formatBannerAgentLabel,
   resolveBannerSpans,
+  STANDARD_AGENTS,
   type BannerChartColumn,
   type BannerPhaseRecord,
 } from '@/data/bannerSchedule'
@@ -871,16 +875,36 @@ function hideBannerTip() {
   bannerTip.value = null
 }
 
-/** 截至该卡池开池日已登场的限定 S 级（按版本先后，去重） */
-function buildBannerRoster(start: string) {
+/** 截至该卡池开池日已登场的角色：开服常驻 + 此前实装的限定 S 级（按版本先后去重） */
+function buildBannerRoster(start: string): BannerDetailRosterItem[] {
   const seen = new Set<string>()
-  const roster: Array<{ name: string; image?: string }> = []
+  const roster: BannerDetailRosterItem[] = []
+
+  for (const agent of STANDARD_AGENTS) {
+    seen.add(agent.name)
+    roster.push({
+      name: agent.name,
+      image: agent.image ? resolveAssetUrl(agent.image) : undefined,
+      element: agent.element,
+      role: agent.role,
+      rarity: agent.rarity ?? 'A',
+      source: 'standard',
+    })
+  }
+
   for (const record of props.banners) {
     if (record.start > start) continue
     for (const agent of record.agents) {
       if (!agent.isNew || seen.has(agent.name)) continue
       seen.add(agent.name)
-      roster.push({ name: agent.name, image: agent.image ? resolveAssetUrl(agent.image) : undefined })
+      roster.push({
+        name: agent.name,
+        image: agent.image ? resolveAssetUrl(agent.image) : undefined,
+        element: agent.element,
+        role: agent.role,
+        rarity: 'S',
+        source: 'limited',
+      })
     }
   }
   return roster

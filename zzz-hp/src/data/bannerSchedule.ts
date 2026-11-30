@@ -9,6 +9,9 @@ export interface BannerUpAgent {
   rerun?: number
   /** /character 下的头像文件名；缺省时轨道只画文字 */
   image?: string
+  element?: string
+  role?: string
+  rarity?: 'S' | 'A'
 }
 
 /** limited：独家频段；rerun-pick：独家重映（多角色同池复刻） */
@@ -24,57 +27,97 @@ export interface BannerPhaseRecord {
   agents: BannerUpAgent[]
 }
 
-const AGENT_IMAGES: Record<string, string> = {
-  艾莲: '/character/ellen.webp',
-  朱鸢: '/character/zhuyuan.webp',
-  青衣: '/character/qingyi.webp',
-  简: '/character/jane.webp',
-  凯撒: '/character/caesar.webp',
-  柏妮思: '/character/burnice.webp',
-  月城柳: '/character/yanagi.webp',
-  莱特: '/character/lighter.webp',
-  星见雅: '/character/miyabi.webp',
-  浅羽悠真: '/character/harumasa.webp',
-  耀嘉音: '/character/astrayao.webp',
-  伊芙琳: '/character/evelyn.webp',
-  '零号·安比': '/character/s0anby.webp',
-  扳机: '/character/trigger.webp',
-  薇薇安: '/character/vivian.webp',
-  雨果: '/character/hugo.webp',
-  仪玄: '/character/yixuan.webp',
-  橘福福: '/character/jufufu.webp',
-  浮波柚叶: '/character/yuzuha.webp',
-  爱丽丝: '/character/alice.webp',
-  席德: '/character/seed.webp',
-  '奥菲丝&鬼火': '/character/orphie_magus.webp',
-  卢西娅: '/character/lucia.webp',
-  伊德海莉: '/character/yidhari.webp',
-  琉音: '/character/dialyn.webp',
-  般岳: '/character/banyue.webp',
-  叶瞬光: '/character/yeshunguang.webp',
-  照: '/character/zhao.webp',
-  千夏: '/character/sunna.webp',
-  爱芮: '/character/aria.webp',
-  南宫羽: '/character/nangongyu.webp',
-  希希芙: '/character/cissia.webp',
-  普罗米娅: '/character/promeia.webp',
-  '星徽·比利': '/character/sbilly.webp',
-  维琳娜: '/character/velina.webp',
-  诺姆: '/character/norma.webp',
-  克拉蕾: '/character/claret.webp',
-  洛克茜: '/character/Roxy.webp',
-  菲欧妮: '/character/pheony.webp',
-  赛维里安: '/character/severian.webp',
-  希格莉德: '/character/xigelide.webp',
-  蕾米埃尔: '/character/remiel.webp',
-  挽昼: '/character/sunbringer.webp',
-  知更鸟: '/character/avatar_female_size02_robin_en.webp',
-  卡芙卡: '/character/avatar_female_size03_kafka_en.webp',
+const AGENT_META: Record<string, readonly [string, string, string]> = {
+  '艾莲': ['/character/ellen.webp', '冰', '强攻'],
+  '朱鸢': ['/character/zhuyuan.webp', '以太', '强攻'],
+  '青衣': ['/character/qingyi.webp', '电', '击破'],
+  '简': ['/character/jane.webp', '物理', '异常'],
+  '凯撒': ['/character/caesar.webp', '物理', '防护'],
+  '柏妮思': ['/character/burnice.webp', '火', '异常'],
+  '月城柳': ['/character/yanagi.webp', '电', '异常'],
+  '莱特': ['/character/lighter.webp', '火', '击破'],
+  '星见雅': ['/character/miyabi.webp', '冰', '异常'],
+  '浅羽悠真': ['/character/harumasa.webp', '电', '强攻'],
+  '耀嘉音': ['/character/astrayao.webp', '以太', '支援'],
+  '伊芙琳': ['/character/evelyn.webp', '火', '强攻'],
+  '零号·安比': ['/character/s0anby.webp', '电', '强攻'],
+  '扳机': ['/character/trigger.webp', '电', '击破'],
+  '薇薇安': ['/character/vivian.webp', '以太', '异常'],
+  '雨果': ['/character/hugo.webp', '冰', '强攻'],
+  '仪玄': ['/character/yixuan.webp', '以太', '命破'],
+  '橘福福': ['/character/jufufu.webp', '火', '击破'],
+  '浮波柚叶': ['/character/yuzuha.webp', '物理', '支援'],
+  '爱丽丝': ['/character/alice.webp', '物理', '异常'],
+  '席德': ['/character/seed.webp', '电', '强攻'],
+  '奥菲丝&鬼火': ['/character/orphie_magus.webp', '火', '强攻'],
+  '卢西娅': ['/character/lucia.webp', '以太', '支援'],
+  '伊德海莉': ['/character/yidhari.webp', '冰', '命破'],
+  '琉音': ['/character/dialyn.webp', '物理', '击破'],
+  '般岳': ['/character/banyue.webp', '火', '命破'],
+  '叶瞬光': ['/character/yeshunguang.webp', '物理', '强攻'],
+  '照': ['/character/zhao.webp', '冰', '防护'],
+  '千夏': ['/character/sunna.webp', '物理', '支援'],
+  '爱芮': ['/character/aria.webp', '以太', '异常'],
+  '南宫羽': ['/character/nangongyu.webp', '以太', '击破'],
+  '希希芙': ['/character/cissia.webp', '电', '强攻'],
+  '普罗米娅': ['/character/promeia.webp', '冰', '异常'],
+  '星徽·比利': ['/character/sbilly.webp', '物理', '命破'],
+  '维琳娜': ['/character/velina.webp', '风', '异常'],
+  '诺姆': ['/character/norma.webp', '火', '击破'],
+  '克拉蕾': ['/character/claret.webp', '电', '锋御'],
+  '洛克茜': ['/character/Roxy.webp', '风', '击破'],
+  '菲欧妮': ['/character/pheony.webp', '火', '异常'],
+  '赛维里安': ['/character/severian.webp', '风', '强攻'],
+  '蕾米埃尔': ['/character/remiel.webp', '流明', '异常'],
+  '挽昼': ['/character/sunbringer.webp', '火', '锋御'],
+  '知更鸟': ['/character/avatar_female_size02_robin_en.webp', '以太', '防护'],
+  '卡芙卡': ['/character/avatar_female_size03_kafka_en.webp', '电', '异常'],
+  '希格莉德': ['/character/xigelide.webp', '冰', '强攻'],
+  '猫又': ['/character/nekomata.webp', '物理', '强攻'],
+  '丽娜': ['/character/alexandrina.webp', '电', '支援'],
+  '珂蕾妲': ['/character/koleda.webp', '火', '击破'],
+  '莱卡恩': ['/character/lycaon.webp', '冰', '击破'],
+  '格莉丝': ['/character/grace.webp', '电', '异常'],
+  '十一号': ['/character/soldier11.webp', '火', '强攻'],
+  '安比': ['/character/anby.webp', '电', '击破'],
+  '妮可': ['/character/nicole.webp', '以太', '支援'],
+  '比利': ['/character/billy.webp', '物理', '强攻'],
+  '可琳': ['/character/corin.webp', '物理', '强攻'],
+  '本': ['/character/benbigger.webp', '火', '防护'],
+  '安东': ['/character/anton.webp', '电', '强攻'],
+  '苍角': ['/character/soukaku.webp', '冰', '支援'],
 }
 
 function up(name: string, extra: { isNew?: boolean; rerun?: number } = {}): BannerUpAgent {
-  return { name, image: AGENT_IMAGES[name], ...extra }
+  const meta = AGENT_META[name]
+  return {
+    name,
+    image: meta?.[0],
+    element: meta?.[1],
+    role: meta?.[2],
+    ...extra,
+  }
 }
+
+/** 开服即有的常驻角色（不通过 UP 获得） */
+export const STANDARD_AGENTS: BannerUpAgent[] = [
+  ['猫又', 'S'],
+  ['丽娜', 'S'],
+  ['珂蕾妲', 'S'],
+  ['莱卡恩', 'S'],
+  ['格莉丝', 'S'],
+  ['十一号', 'S'],
+  ['安比', 'A'],
+  ['妮可', 'A'],
+  ['比利', 'A'],
+  ['可琳', 'A'],
+  ['本', 'A'],
+  ['安东', 'A'],
+  ['苍角', 'A'],
+].map(([name, rarity]) => ({
+  ...up(name as string),
+  rarity: rarity as 'S' | 'A',
+}))
 
 export const BANNER_PHASES: BannerPhaseRecord[] = [
   { version: '1.0', phase: '1', start: '2024-07-04', end: '2024-07-24', agents: [up('艾莲', { isNew: true })] },

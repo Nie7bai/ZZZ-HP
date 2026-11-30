@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 export interface BannerDetailAgent {
   name: string
@@ -10,6 +10,10 @@ export interface BannerDetailAgent {
 export interface BannerDetailRosterItem {
   name: string
   image?: string
+  element?: string
+  role?: string
+  rarity?: 'S' | 'A'
+  source: 'limited' | 'standard'
 }
 
 export interface BannerDetail {
@@ -19,7 +23,7 @@ export interface BannerDetail {
   live: boolean
   /** 本期 UP */
   agents: BannerDetailAgent[]
-  /** 截至本期已登场的限定 S 级（含本期） */
+  /** 截至本期已登场角色（限定 + 开服常驻） */
   roster: BannerDetailRosterItem[]
 }
 
@@ -29,6 +33,43 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ close: [] }>()
+
+const sourceFilter = ref<'all' | 'limited' | 'standard'>('all')
+const rarityFilter = ref<'all' | 'S' | 'A'>('all')
+const elementFilter = ref('all')
+const keyword = ref('')
+
+function resetFilters() {
+  sourceFilter.value = 'all'
+  rarityFilter.value = 'all'
+  elementFilter.value = 'all'
+  keyword.value = ''
+}
+
+watch(
+  () => props.banner?.heading,
+  () => resetFilters(),
+)
+
+const elements = computed(() => {
+  const seen = new Set<string>()
+  for (const item of props.banner?.roster ?? []) {
+    if (item.element) seen.add(item.element)
+  }
+  return [...seen]
+})
+
+const filteredRoster = computed(() => {
+  const roster = props.banner?.roster ?? []
+  const text = keyword.value.trim()
+  return roster.filter((item) => {
+    if (sourceFilter.value !== 'all' && item.source !== sourceFilter.value) return false
+    if (rarityFilter.value !== 'all' && item.rarity !== rarityFilter.value) return false
+    if (elementFilter.value !== 'all' && item.element !== elementFilter.value) return false
+    if (text && !item.name.includes(text)) return false
+    return true
+  })
+})
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && props.visible) emit('close')
@@ -52,27 +93,103 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           </h2>
           <p>{{ banner.range }}（{{ banner.duration }}）</p>
         </header>
-        <ul class="banner-detail__agents">
-          <li v-for="agent in banner.agents" :key="agent.name" class="banner-detail__agent">
-            <img
-              v-if="agent.image"
-              class="banner-detail__avatar"
-              :src="agent.image"
-              :alt="agent.name"
-            />
-            <span v-else class="banner-detail__avatar banner-detail__avatar--empty" />
-            <span class="banner-detail__name">{{ agent.name }}</span>
-            <span class="banner-detail__tag">{{ agent.label }}</span>
-          </li>
-        </ul>
-        <section v-if="banner.roster.length" class="banner-detail__roster">
-          <h3>截至本期已登场限定 S 级 · {{ banner.roster.length }}</h3>
+
+        <section class="banner-detail__ups">
+          <h3>本期 UP</h3>
           <ul>
-            <li v-for="item in banner.roster" :key="item.name" :title="item.name">
-              <img v-if="item.image" :src="item.image" :alt="item.name" />
-              <span v-else class="banner-detail__roster-empty" />
+            <li v-for="agent in banner.agents" :key="agent.name" class="banner-detail__ups-item">
+              <img
+                v-if="agent.image"
+                class="banner-detail__avatar"
+                :src="agent.image"
+                :alt="agent.name"
+              />
+              <span v-else class="banner-detail__avatar banner-detail__avatar--empty" />
+              <span class="banner-detail__name">{{ agent.name }}</span>
+              <span class="banner-detail__tag">{{ agent.label }}</span>
             </li>
           </ul>
+        </section>
+
+        <section v-if="banner.roster.length" class="banner-detail__roster">
+          <h3>
+            已登场角色 · 共 {{ banner.roster.length }} 名
+            <span v-if="filteredRoster.length !== banner.roster.length" class="banner-detail__filtered">
+              （筛选出 {{ filteredRoster.length }}）
+            </span>
+          </h3>
+
+          <div class="banner-detail__filters">
+            <div class="banner-detail__filter-group" role="group" aria-label="获取方式">
+              <button
+                v-for="option in [
+                  { value: 'all', label: '全部' },
+                  { value: 'limited', label: '限定' },
+                  { value: 'standard', label: '常驻' },
+                ]"
+                :key="option.value"
+                type="button"
+                class="banner-detail__chip"
+                :class="{ 'is-active': sourceFilter === option.value }"
+                @click="sourceFilter = option.value as typeof sourceFilter"
+              >
+                {{ option.label }}
+              </button>
+            </div>
+            <div class="banner-detail__filter-group" role="group" aria-label="稀有度">
+              <button
+                v-for="option in [
+                  { value: 'all', label: '全部' },
+                  { value: 'S', label: 'S 级' },
+                  { value: 'A', label: 'A 级' },
+                ]"
+                :key="option.value"
+                type="button"
+                class="banner-detail__chip"
+                :class="{ 'is-active': rarityFilter === option.value }"
+                @click="rarityFilter = option.value as typeof rarityFilter"
+              >
+                {{ option.label }}
+              </button>
+            </div>
+            <input v-model="keyword" class="banner-detail__search" type="search" placeholder="搜索角色" />
+          </div>
+
+          <div class="banner-detail__filters" role="group" aria-label="属性">
+            <button
+              type="button"
+              class="banner-detail__chip"
+              :class="{ 'is-active': elementFilter === 'all' }"
+              @click="elementFilter = 'all'"
+            >
+              全部属性
+            </button>
+            <button
+              v-for="element in elements"
+              :key="element"
+              type="button"
+              class="banner-detail__chip"
+              :class="{ 'is-active': elementFilter === element }"
+              @click="elementFilter = element"
+            >
+              {{ element }}
+            </button>
+          </div>
+
+          <ul v-if="filteredRoster.length" class="banner-detail__grid">
+            <li
+              v-for="item in filteredRoster"
+              :key="`${item.source}-${item.name}`"
+              class="banner-detail__grid-item"
+              :class="`is-${item.rarity ?? 'S'}`"
+              :title="`${item.name}${item.element ? ` · ${item.element}` : ''}${item.role ? ` · ${item.role}` : ''}${item.source === 'standard' ? ' · 常驻' : ''}`"
+            >
+              <img v-if="item.image" :src="item.image" :alt="item.name" />
+              <span v-else class="banner-detail__grid-empty" />
+              <span class="banner-detail__grid-name">{{ item.name }}</span>
+            </li>
+          </ul>
+          <p v-else class="banner-detail__empty">没有符合条件的角色</p>
         </section>
       </div>
     </div>
@@ -87,16 +204,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1.5rem;
+  padding: 1.25rem;
   background: rgb(0 0 0 / 55%);
 }
 
 .banner-detail__card {
   position: relative;
-  width: min(420px, 100%);
-  max-height: 80vh;
+  width: min(860px, 96vw);
+  max-height: 88vh;
   overflow-y: auto;
-  padding: 1rem 1.1rem 1.15rem;
+  padding: 1.1rem 1.25rem 1.25rem;
   border: 1px solid var(--color-border-hover);
   border-radius: 12px;
   background: var(--color-background-soft);
@@ -106,11 +223,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .banner-detail__close {
   position: absolute;
   top: 0.5rem;
-  right: 0.6rem;
+  right: 0.7rem;
   border: none;
   background: transparent;
   color: var(--color-text);
-  font-size: 1.15rem;
+  font-size: 1.2rem;
   line-height: 1;
   cursor: pointer;
 }
@@ -120,7 +237,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  font-size: 1rem;
+  font-size: 1.05rem;
   color: var(--color-heading);
 }
 
@@ -140,16 +257,28 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   font-weight: 700;
 }
 
-.banner-detail__agents {
-  margin: 0.85rem 0 0;
+.banner-detail__ups {
+  margin-top: 0.9rem;
+}
+
+.banner-detail__ups h3,
+.banner-detail__roster h3 {
+  margin: 0 0 0.5rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.banner-detail__ups ul {
+  margin: 0;
   padding: 0;
   list-style: none;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 0.5rem;
 }
 
-.banner-detail__agent {
+.banner-detail__ups-item {
   display: flex;
   align-items: center;
   gap: 0.6rem;
@@ -176,44 +305,114 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   font-size: 0.9rem;
 }
 
+.banner-detail__tag {
+  color: #e8b53c;
+  font-size: 0.78rem;
+}
+
 .banner-detail__roster {
-  margin-top: 0.9rem;
+  margin-top: 1rem;
   border-top: 1px solid var(--color-border);
-  padding-top: 0.7rem;
+  padding-top: 0.8rem;
 }
 
-.banner-detail__roster h3 {
-  margin: 0 0 0.5rem;
-  font-size: 0.8rem;
-  font-weight: 700;
+.banner-detail__filtered {
+  font-weight: 400;
   color: var(--color-text);
+  opacity: 0.75;
 }
 
-.banner-detail__roster ul {
+.banner-detail__filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.3rem;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+}
+
+.banner-detail__filter-group {
+  display: flex;
+  gap: 0.2rem;
+  padding-right: 0.45rem;
+  margin-right: 0.15rem;
+  border-right: 1px solid var(--color-border);
+}
+
+.banner-detail__chip {
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.banner-detail__chip.is-active {
+  border-color: #e8b53c;
+  background: color-mix(in srgb, #e8b53c 22%, transparent);
+  color: var(--color-heading);
+}
+
+.banner-detail__search {
+  margin-left: auto;
+  min-width: 120px;
+  padding: 0.18rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-heading);
+  font-size: 0.78rem;
+}
+
+.banner-detail__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 0.45rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.banner-detail__roster img,
-.banner-detail__roster-empty {
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
+.banner-detail__grid-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.3rem 0.2rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.banner-detail__grid-item.is-S {
+  border-color: color-mix(in srgb, #e8b53c 55%, transparent);
+}
+
+.banner-detail__grid-item img,
+.banner-detail__grid-empty {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
   object-fit: cover;
   display: block;
 }
 
-.banner-detail__roster-empty {
+.banner-detail__grid-empty {
   background: var(--color-background-mute);
 }
 
-.banner-detail__tag {
-  color: #e8b53c;
-  font-size: 0.78rem;
+.banner-detail__grid-name {
+  font-size: 0.72rem;
+  color: var(--color-heading);
+  text-align: center;
+  line-height: 1.2;
+}
+
+.banner-detail__empty {
+  margin: 0.6rem 0 0;
+  font-size: 0.8rem;
+  color: var(--color-text);
+  opacity: 0.7;
 }
 
 .banner-detail-enter-active,
