@@ -1552,7 +1552,7 @@ const detailActorSections = computed(() => {
       label: meta.label,
       className: meta.className,
       rows: detailZoneRows.value
-        .filter((row) => disorderSectionOf(row.label) === meta.key)
+        .filter((row) => disorderSectionOf(row.label, row.zoneKey) === meta.key)
         .sort((a, b) => disorderTermOrder(a.label) - disorderTermOrder(b.label)),
     })).filter((section) => section.rows.length)
   }

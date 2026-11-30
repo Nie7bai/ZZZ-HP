@@ -424,6 +424,8 @@ export type DisorderSectionKey =
   | 'generalMixed'
   | 'generalTrigger'
   | 'tail'
+  /** 公式尾段的独立乘区：内置「最终伤害区」、方案自定义乘区（烬痕区 / 一布之力区…） */
+  | 'tailExtra'
 
 export const DISORDER_SECTION_META: ReadonlyArray<{
   key: DisorderSectionKey
@@ -452,6 +454,11 @@ export const DISORDER_SECTION_META: ReadonlyArray<{
     label: '× 紊乱增伤区 × 紊乱暴击区',
     className: 'zone-box--trigger',
   },
+  {
+    key: 'tailExtra',
+    label: '× 最终伤害 / 独立乘区（最后逐项相乘）',
+    className: 'zone-box--mixed',
+  },
 ]
 
 const DISORDER_SECTION_LABELS: Record<DisorderSectionKey, Set<string>> = {
@@ -471,6 +478,7 @@ const DISORDER_SECTION_LABELS: Record<DisorderSectionKey, Set<string>> = {
   generalMixed: new Set(['防御区']),
   generalTrigger: new Set(['抗性区', '失衡易伤区', '易伤区', '特殊乘区', '通用乘区']),
   tail: new Set(['紊乱增伤区', '紊乱暴击区']),
+  tailExtra: new Set(['最终伤害区']),
 }
 
 const DISORDER_TERM_ORDER = [
@@ -492,14 +500,22 @@ export function disorderTermOrder(label: string): number {
   return index >= 0 ? index : 50
 }
 
-export function disorderSectionOf(label: string): DisorderSectionKey | null {
+/**
+ * 紊乱按公式分块：结果行返回 null（单独成行），其余乘区一定有归属。
+ * - 白名单命中的进对应块；
+ * - 自定义乘区（带 zoneKey）与内置「最终伤害区」进尾段的独立乘区块；
+ * - **兜底也进 tailExtra**：白名单没登记的新乘区不再被静默丢掉（2026-11-30 审计）。
+ */
+export function disorderSectionOf(label: string, zoneKey?: string): DisorderSectionKey | null {
+  if (RESULT_ZONE_LABELS.has(label)) return null
+  if (zoneKey) return 'tailExtra'
   if (label.startsWith('附加伤害')) return 'termTrigger'
   for (const [key, labels] of Object.entries(DISORDER_SECTION_LABELS) as Array<
     [DisorderSectionKey, Set<string>]
   >) {
     if (labels.has(label)) return key
   }
-  return null
+  return 'tailExtra'
 }
 
 export function skillCalcZoneGroup(label: string, zoneKey?: string): SkillCalcZoneGroup {
