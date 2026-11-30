@@ -10,9 +10,15 @@ import {
   type CrisisHpChartMode,
   type HpChartPoint,
 } from '@/api/crisisAssault'
+import {
+  formatBannerAgentLabel,
+  resolveBannerSpans,
+  type BannerChartColumn,
+  type BannerPhaseRecord,
+} from '@/data/bannerSchedule'
 import { getScoreMarkers, scaleHpByRatio, type CrisisScoreMarker } from '@/data/crisisScoreHpTable'
 import { useChartViewSyncStore, type ChartViewMode } from '@/stores/chartViewSync'
-import { formatExpansion, formatHp, formatHpDelta } from '@/utils/gameData'
+import { formatExpansion, formatHp, formatHpDelta, resolveAssetUrl } from '@/utils/gameData'
 
 /** ratio：相对倍率；delta：数值差（本期 − 上期） */
 type ExpansionMode = 'ratio' | 'delta'
@@ -61,6 +67,11 @@ const props = withDefaults(
      */
     markedGroups?: Array<{ labels: string[]; tone?: 'weakness' | 'scoring' | 'field-buff' }>
     /**
+     * 卡池排期：按期数中点是否落在卡池区间内，在折线图上方画覆盖区间分割线与 UP 头像。
+     * 不传时完全不渲染该轨道。
+     */
+    banners?: BannerPhaseRecord[]
+    /**
      * 整页滚动形态：纵向滚轮交给页面，面板内只保留横向拖拽视口，图表高度改以窗口高度为基准。
      * 默认 false 保持「面板内小视口滚动」的既有形态。
      */
@@ -87,6 +98,7 @@ const props = withDefaults(
     borderless: false,
     markedLabels: () => [],
     markedGroups: () => [],
+    banners: () => [],
     pageScroll: false,
   },
 )
@@ -622,6 +634,130 @@ const markedColumnZones = computed(() => {
 
 const hoveredChartPoint = computed(() =>
   hoverIndex.value === null ? null : points.value[hoverIndex.value] ?? null,
+)
+
+const BANNER_LANE_HEIGHT = 36
+const BANNER_TRACK_PADDING = 8
+const BANNER_AVATAR_SIZE = 18
+const BANNER_AVATAR_GAP = 3
+const BANNER_LABEL_FONT_SIZE = 11
+
+const bannerColumns = computed<BannerChartColumn[]>(() =>
+  points.value.map((item) => {
+    const { start, end } = splitDateRange(item.dateRange)
+    return { start, end }
+  }),
+)
+
+const bannerSpans = computed(() =>
+  props.banners.length && points.value.length
+    ? resolveBannerSpans(bannerColumns.value, props.banners)
+    : [],
+)
+
+const bannerTrackHeight = computed(() => {
+  const lanes = bannerSpans.value.reduce((max, span) => Math.max(max, span.lane + 1), 0)
+  return lanes ? lanes * BANNER_LANE_HEIGHT + BANNER_TRACK_PADDING : 0
+})
+
+interface BannerTrackAvatar {
+  key: string
+  name: string
+  href: string
+  x: number
+}
+
+interface BannerTrackItem {
+  key: string
+  x1: number
+  x2: number
+  y: number
+  dashed: boolean
+  title: string
+  avatars: BannerTrackAvatar[]
+  label: { text: string; x: number; anchor: 'middle' | 'start' } | null
+}
+
+/** 文本宽度估算：中日韩字符按字号，空格 3px，其余 ASCII 按 0.5 字号 */
+function estimateBannerTextWidth(text: string) {
+  let width = 0
+  for (const char of text) {
+    if (char === ' ') width += 3
+    else width += /[\x20-\x7F]/.test(char) ? BANNER_LABEL_FONT_SIZE * 0.5 : BANNER_LABEL_FONT_SIZE
+  }
+  return width
+}
+
+/**
+ * 卡池轨道的几何：每段卡池落在它覆盖的第一期左边缘到最后一期右边缘之间，
+ * 头像贴在线段上方居左，放得下时在线段中间补名字；放不下就只留头像，再放不下就只留线。
+ */
+const bannerTrackSpans = computed<BannerTrackItem[]>(() => {
+  const zones = columnZones.value
+  if (!zones.length || !bannerSpans.value.length) return []
+
+  const trackHeight = bannerTrackHeight.value
+  const items: BannerTrackItem[] = []
+  for (const span of bannerSpans.value) {
+    const first = zones[span.firstIndex]
+    const last = zones[span.lastIndex]
+    if (!first || !last) continue
+    const x1 = first.x1 + 4
+    const x2 = last.x2 - 4
+    const width = x2 - x1
+    if (width < 12) continue
+
+    const y = trackHeight - BANNER_TRACK_PADDING / 2 - span.lane * BANNER_LANE_HEIGHT
+    const text = span.agents.map(formatBannerAgentLabel).join(' / ')
+    const avatars = span.agents.flatMap((agent, index) =>
+      agent.image
+        ? [{ key: `${span.key}-${index}`, name: agent.name, href: resolveAssetUrl(agent.image) ?? '' }]
+        : [],
+    )
+    const avatarWidth = avatars.length
+      ? avatars.length * BANNER_AVATAR_SIZE + (avatars.length - 1) * BANNER_AVATAR_GAP
+      : 0
+    const textWidth = estimateBannerTextWidth(text)
+    const available = width - 8
+    const showAvatars = avatars.length > 0 && avatarWidth <= available
+    const showLabel =
+      textWidth <= available &&
+      (!showAvatars || avatarWidth + 6 + textWidth <= available)
+    const contentWidth =
+      (showAvatars ? avatarWidth : 0) +
+      (showAvatars && showLabel ? 6 : 0) +
+      (showLabel ? textWidth : 0)
+    const startX = x1 + (width - contentWidth) / 2
+    const placedAvatars = showAvatars
+      ? avatars.map((avatar, index) => ({
+          ...avatar,
+          x: startX + index * (BANNER_AVATAR_SIZE + BANNER_AVATAR_GAP),
+        }))
+      : []
+    const label = showLabel
+      ? {
+          text,
+          x: showAvatars ? startX + avatarWidth + 6 : x1 + width / 2,
+          anchor: (showAvatars ? 'start' : 'middle') as 'start' | 'middle',
+        }
+      : null
+
+    items.push({
+      key: span.key,
+      x1,
+      x2,
+      y,
+      dashed: span.kind === 'rerun-pick',
+      title: `${span.title}：${text}`,
+      avatars: placedAvatars,
+      label,
+    })
+  }
+  return items
+})
+
+const bannerTrackAriaLabel = computed(() =>
+  bannerSpans.value.length ? `卡池覆盖期数，共 ${bannerSpans.value.length} 段` : '',
 )
 
 const isRoomBuffPreviewEnabled = computed(
@@ -1683,6 +1819,70 @@ watch(phaseSearchQuery, () => {
         class="charts-stack"
         :class="{ 'charts-stack--overview': isOverviewMode, 'charts-stack--page': pageScroll }"
       >
+        <section v-if="bannerTrackSpans.length && isSectionVisible('hp')" class="chart-section chart-section--banner">
+          <div class="y-axis-title banner-track-axis" aria-hidden="true">卡池</div>
+          <div class="chart-wrap">
+            <svg
+              class="banner-track"
+              :viewBox="`0 0 ${chartWidth} ${bannerTrackHeight}`"
+              :style="{
+                height: `${bannerTrackHeight}px`,
+                width: isOverviewMode ? '100%' : undefined,
+                minWidth: isDetailMode ? `${chartWidth}px` : undefined,
+              }"
+              role="img"
+              :aria-label="bannerTrackAriaLabel"
+            >
+              <g v-for="item in bannerTrackSpans" :key="item.key">
+                <title>{{ item.title }}</title>
+                <line
+                  class="banner-track__line"
+                  :class="{ 'banner-track__line--dashed': item.dashed }"
+                  :x1="item.x1"
+                  :y1="item.y"
+                  :x2="item.x2"
+                  :y2="item.y"
+                />
+                <line
+                  class="banner-track__cap"
+                  :x1="item.x1"
+                  :y1="item.y"
+                  :x2="item.x1"
+                  :y2="item.y - 7"
+                />
+                <line
+                  class="banner-track__cap"
+                  :x1="item.x2"
+                  :y1="item.y"
+                  :x2="item.x2"
+                  :y2="item.y - 7"
+                />
+                <image
+                  v-for="avatar in item.avatars"
+                  :key="avatar.key"
+                  class="banner-track__avatar"
+                  :href="avatar.href"
+                  :x="avatar.x"
+                  :y="item.y - 24"
+                  :width="18"
+                  :height="18"
+                  preserveAspectRatio="xMidYMid meet"
+                >
+                  <title>{{ avatar.name }}</title>
+                </image>
+                <text
+                  v-if="item.label"
+                  class="banner-track__label"
+                  :x="item.label.x"
+                  :y="item.y - 10"
+                  :text-anchor="item.label.anchor"
+                >
+                  {{ item.label.text }}
+                </text>
+              </g>
+            </svg>
+          </div>
+        </section>
         <section
           v-if="isSectionVisible('hp')"
           class="chart-section"
@@ -3091,6 +3291,45 @@ html[data-theme='dark'] .y-axis-title-hp {
 
 .column-hit--clickable {
   cursor: pointer;
+}
+
+.chart-section--banner {
+  align-items: flex-end;
+}
+
+.banner-track-axis {
+  font-size: 0.78rem;
+  color: var(--color-text);
+  border-right-color: transparent;
+}
+
+.banner-track {
+  display: block;
+  overflow: visible;
+}
+
+.banner-track__line {
+  stroke: #b08320;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.banner-track__line--dashed {
+  stroke-dasharray: 6 4;
+}
+
+.banner-track__cap {
+  stroke: #b08320;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.75;
+}
+
+.banner-track__label {
+  fill: var(--color-heading);
+  font-size: 11px;
+  opacity: 0.82;
+  pointer-events: none;
 }
 
 .hover-guide {

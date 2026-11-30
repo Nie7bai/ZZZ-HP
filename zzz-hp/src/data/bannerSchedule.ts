@@ -1,0 +1,466 @@
+/** 独家频段（限定卡池）排期：版本相位、起止日期与 UP 代理人 */
+/* 数据来源：官方版本公告与巴哈姆特「限定卡池一覽」整理（http://forum.gamer.com.tw/C.php?bsn=74860&snA=2214） */
+
+export interface BannerUpAgent {
+  name: string
+  /** 首次实装 */
+  isNew?: boolean
+  /** 复刻轮次：1 = 第一次复刻，2 = 第二次复刻 */
+  rerun?: number
+  /** /character 下的头像文件名；缺省时轨道只画文字 */
+  image?: string
+}
+
+/** limited：独家频段；rerun-pick：独家重映（多角色同池复刻） */
+export type BannerKind = 'limited' | 'rerun-pick'
+
+export interface BannerPhaseRecord {
+  version: string
+  phase: '1' | '2'
+  /** YYYY-MM-DD，含当天 */
+  start: string
+  end: string
+  kind?: BannerKind
+  agents: BannerUpAgent[]
+}
+
+const AGENT_IMAGES: Record<string, string> = {
+  艾莲: '/character/ellen.webp',
+  朱鸢: '/character/zhuyuan.webp',
+  青衣: '/character/qingyi.webp',
+  简: '/character/jane.webp',
+  凯撒: '/character/caesar.webp',
+  柏妮思: '/character/burnice.webp',
+  月城柳: '/character/yanagi.webp',
+  莱特: '/character/lighter.webp',
+  星见雅: '/character/miyabi.webp',
+  浅羽悠真: '/character/harumasa.webp',
+  耀嘉音: '/character/astrayao.webp',
+  伊芙琳: '/character/evelyn.webp',
+  '零号·安比': '/character/s0anby.webp',
+  扳机: '/character/trigger.webp',
+  薇薇安: '/character/vivian.webp',
+  雨果: '/character/hugo.webp',
+  仪玄: '/character/yixuan.webp',
+  橘福福: '/character/jufufu.webp',
+  浮波柚叶: '/character/yuzuha.webp',
+  爱丽丝: '/character/alice.webp',
+  席德: '/character/seed.webp',
+  '奥菲丝&鬼火': '/character/orphie_magus.webp',
+  卢西娅: '/character/lucia.webp',
+  伊德海莉: '/character/yidhari.webp',
+  琉音: '/character/dialyn.webp',
+  般岳: '/character/banyue.webp',
+  叶瞬光: '/character/yeshunguang.webp',
+  照: '/character/zhao.webp',
+  千夏: '/character/sunna.webp',
+  爱芮: '/character/aria.webp',
+  南宫羽: '/character/nangongyu.webp',
+  希希芙: '/character/cissia.webp',
+  普罗米娅: '/character/promeia.webp',
+  '星徽·比利': '/character/sbilly.webp',
+  维琳娜: '/character/velina.webp',
+  诺姆: '/character/norma.webp',
+  克拉蕾: '/character/claret.webp',
+  洛克茜: '/character/Roxy.webp',
+  菲欧妮: '/character/pheony.webp',
+  赛维里安: '/character/severian.webp',
+  希格莉德: '/character/xigelide.webp',
+  蕾米埃尔: '/character/remiel.webp',
+  挽昼: '/character/sunbringer.webp',
+  知更鸟: '/character/avatar_female_size02_robin_en.webp',
+  卡芙卡: '/character/avatar_female_size03_kafka_en.webp',
+}
+
+function up(name: string, extra: { isNew?: boolean; rerun?: number } = {}): BannerUpAgent {
+  return { name, image: AGENT_IMAGES[name], ...extra }
+}
+
+export const BANNER_PHASES: BannerPhaseRecord[] = [
+  { version: '1.0', phase: '1', start: '2024-07-04', end: '2024-07-24', agents: [up('艾莲', { isNew: true })] },
+  { version: '1.0', phase: '2', start: '2024-07-24', end: '2024-08-13', agents: [up('朱鸢', { isNew: true })] },
+  { version: '1.1', phase: '1', start: '2024-08-14', end: '2024-09-04', agents: [up('青衣', { isNew: true })] },
+  { version: '1.1', phase: '2', start: '2024-09-04', end: '2024-09-24', agents: [up('简', { isNew: true })] },
+  { version: '1.2', phase: '1', start: '2024-09-25', end: '2024-10-16', agents: [up('凯撒', { isNew: true })] },
+  { version: '1.2', phase: '2', start: '2024-10-16', end: '2024-11-05', agents: [up('柏妮思', { isNew: true })] },
+  { version: '1.3', phase: '1', start: '2024-11-06', end: '2024-11-27', agents: [up('月城柳', { isNew: true })] },
+  { version: '1.3', phase: '2', start: '2024-11-27', end: '2024-12-17', agents: [up('莱特', { isNew: true })] },
+  {
+    version: '1.4',
+    phase: '1',
+    start: '2024-12-18',
+    end: '2025-01-21',
+    agents: [up('星见雅', { isNew: true }), up('浅羽悠真', { isNew: true })],
+  },
+  {
+    version: '1.5',
+    phase: '1',
+    start: '2025-01-22',
+    end: '2025-02-12',
+    agents: [up('耀嘉音', { isNew: true }), up('艾莲', { rerun: 1 })],
+  },
+  {
+    version: '1.5',
+    phase: '2',
+    start: '2025-02-12',
+    end: '2025-03-11',
+    agents: [up('伊芙琳', { isNew: true }), up('青衣', { rerun: 1 })],
+  },
+  {
+    version: '1.6',
+    phase: '1',
+    start: '2025-03-12',
+    end: '2025-04-02',
+    agents: [up('零号·安比', { isNew: true }), up('柏妮思', { rerun: 1 })],
+  },
+  {
+    version: '1.6',
+    phase: '2',
+    start: '2025-04-02',
+    end: '2025-04-21',
+    agents: [up('扳机', { isNew: true }), up('朱鸢', { rerun: 1 })],
+  },
+  {
+    version: '1.7',
+    phase: '1',
+    start: '2025-04-22',
+    end: '2025-05-14',
+    agents: [up('薇薇安', { isNew: true }), up('简', { rerun: 1 })],
+  },
+  {
+    version: '1.7',
+    phase: '2',
+    start: '2025-05-14',
+    end: '2025-06-05',
+    agents: [up('雨果', { isNew: true }), up('莱特', { rerun: 1 })],
+  },
+  {
+    version: '2.0',
+    phase: '1',
+    start: '2025-06-06',
+    end: '2025-06-25',
+    agents: [up('仪玄', { isNew: true }), up('耀嘉音', { rerun: 1 })],
+  },
+  {
+    version: '2.0',
+    phase: '2',
+    start: '2025-06-25',
+    end: '2025-07-15',
+    agents: [up('橘福福', { isNew: true }), up('凯撒', { rerun: 1 })],
+  },
+  {
+    version: '2.1',
+    phase: '1',
+    start: '2025-07-16',
+    end: '2025-08-06',
+    agents: [up('浮波柚叶', { isNew: true }), up('星见雅', { rerun: 1 })],
+  },
+  {
+    version: '2.1',
+    phase: '2',
+    start: '2025-08-06',
+    end: '2025-09-03',
+    agents: [up('爱丽丝', { isNew: true }), up('月城柳', { rerun: 1 })],
+  },
+  {
+    version: '2.2',
+    phase: '1',
+    start: '2025-09-04',
+    end: '2025-09-24',
+    agents: [up('席德', { isNew: true }), up('扳机', { rerun: 1 })],
+  },
+  {
+    version: '2.2',
+    phase: '2',
+    start: '2025-09-24',
+    end: '2025-10-14',
+    agents: [up('奥菲丝&鬼火', { isNew: true }), up('伊芙琳', { rerun: 1 })],
+  },
+  {
+    version: '2.3',
+    phase: '1',
+    start: '2025-10-15',
+    end: '2025-11-05',
+    agents: [up('卢西娅', { isNew: true }), up('薇薇安', { rerun: 1 })],
+  },
+  {
+    version: '2.3',
+    phase: '2',
+    start: '2025-11-05',
+    end: '2025-11-25',
+    agents: [up('伊德海莉', { isNew: true }), up('橘福福', { rerun: 1 })],
+  },
+  {
+    version: '2.4',
+    phase: '1',
+    start: '2025-11-26',
+    end: '2025-12-17',
+    agents: [up('琉音', { isNew: true }), up('雨果', { rerun: 1 })],
+  },
+  {
+    version: '2.4',
+    phase: '2',
+    start: '2025-12-17',
+    end: '2025-12-29',
+    agents: [up('般岳', { isNew: true }), up('艾莲', { rerun: 2 })],
+  },
+  {
+    version: '2.5',
+    phase: '1',
+    start: '2025-12-30',
+    end: '2026-02-05',
+    agents: [up('叶瞬光', { isNew: true }), up('照', { isNew: true })],
+  },
+  {
+    version: '2.5',
+    phase: '2',
+    start: '2026-01-21',
+    end: '2026-02-05',
+    kind: 'rerun-pick',
+    agents: [up('爱丽丝', { rerun: 1 }), up('零号·安比', { rerun: 1 }), up('耀嘉音', { rerun: 2 })],
+  },
+  {
+    version: '2.6',
+    phase: '1',
+    start: '2026-02-06',
+    end: '2026-03-04',
+    agents: [up('千夏', { isNew: true }), up('仪玄', { rerun: 1 })],
+  },
+  {
+    version: '2.6',
+    phase: '2',
+    start: '2026-03-04',
+    end: '2026-03-23',
+    agents: [up('爱芮', { isNew: true }), up('浮波柚叶', { rerun: 1 })],
+  },
+  {
+    version: '2.7',
+    phase: '1',
+    start: '2026-03-24',
+    end: '2026-04-15',
+    agents: [up('南宫羽', { isNew: true }), up('伊德海莉', { rerun: 1 })],
+  },
+  {
+    version: '2.7',
+    phase: '2',
+    start: '2026-04-15',
+    end: '2026-05-05',
+    agents: [up('希希芙', { isNew: true }), up('席德', { rerun: 1 })],
+  },
+  {
+    version: '2.8',
+    phase: '1',
+    start: '2026-05-06',
+    end: '2026-05-27',
+    agents: [up('普罗米娅', { isNew: true }), up('卢西娅', { rerun: 1 })],
+  },
+  {
+    version: '2.8',
+    phase: '2',
+    start: '2026-05-27',
+    end: '2026-06-16',
+    agents: [up('星徽·比利', { isNew: true }), up('奥菲丝&鬼火', { rerun: 1 })],
+  },
+  {
+    version: '3.0',
+    phase: '1',
+    start: '2026-06-17',
+    end: '2026-07-08',
+    agents: [up('维琳娜', { isNew: true }), up('叶瞬光', { rerun: 1 })],
+  },
+  {
+    version: '3.0',
+    phase: '2',
+    start: '2026-07-08',
+    end: '2026-07-28',
+    agents: [up('诺姆', { isNew: true }), up('千夏', { rerun: 1 })],
+  },
+  {
+    version: '3.1',
+    phase: '1',
+    start: '2026-07-29',
+    end: '2026-09-08',
+    agents: [up('蕾米埃尔', { isNew: true })],
+  },
+  {
+    version: '3.1',
+    phase: '1',
+    start: '2026-07-29',
+    end: '2026-08-19',
+    agents: [up('爱芮', { rerun: 1 })],
+  },
+  {
+    version: '3.1',
+    phase: '2',
+    start: '2026-08-19',
+    end: '2026-09-08',
+    agents: [up('希格莉德', { isNew: true })],
+  },
+  {
+    version: '3.1',
+    phase: '2',
+    start: '2026-07-29',
+    end: '2026-09-08',
+    kind: 'rerun-pick',
+    agents: [up('浮波柚叶', { rerun: 2 }), up('琉音', { rerun: 1 }), up('浅羽悠真', { rerun: 1 })],
+  },
+  {
+    version: '3.2',
+    phase: '1',
+    start: '2026-09-09',
+    end: '2026-09-30',
+    agents: [up('克拉蕾', { isNew: true }), up('南宫羽', { rerun: 1 })],
+  },
+  {
+    version: '3.2',
+    phase: '2',
+    start: '2026-09-30',
+    end: '2026-10-20',
+    agents: [up('洛克茜', { isNew: true }), up('普罗米娅', { rerun: 1 })],
+  },
+  {
+    version: '3.3',
+    phase: '1',
+    start: '2026-10-21',
+    end: '2026-11-11',
+    agents: [up('菲欧妮', { isNew: true }), up('维琳娜', { rerun: 1 })],
+  },
+  {
+    version: '3.3',
+    phase: '2',
+    start: '2026-11-11',
+    end: '2026-12-01',
+    agents: [up('赛维里安', { isNew: true }), up('诺姆', { rerun: 1 })],
+  },
+  {
+    version: '3.4',
+    phase: '1',
+    start: '2026-12-02',
+    end: '2027-01-12',
+    agents: [up('挽昼', { isNew: true }), up('知更鸟', { isNew: true })],
+  },
+  {
+    version: '3.4',
+    phase: '2',
+    start: '2027-01-01',
+    end: '2027-01-12',
+    agents: [up('爱丽丝', { rerun: 2 })],
+  },
+  {
+    version: '3.4',
+    phase: '2',
+    start: '2027-01-01',
+    end: '2027-01-21',
+    agents: [up('卡芙卡', { isNew: true })],
+  },
+]
+
+/** 折线图一列（一期）的日期区间，格式可为 2026.6.26 或 2026-06-26 */
+export interface BannerChartColumn {
+  start: string
+  end: string
+}
+
+export interface BannerSpan {
+  key: string
+  firstIndex: number
+  lastIndex: number
+  /** 轨道行号，0 最靠近折线图 */
+  lane: number
+  kind: BannerKind
+  title: string
+  agents: BannerUpAgent[]
+}
+
+const BANNER_DATE_PATTERN = /^(\d{4})[-.](\d{1,2})[-.](\d{1,2})$/
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** 归一到 YYYY-MM-DD；无法识别时返回 null */
+export function normalizeBannerDate(value?: string | null): string | null {
+  if (!value) return null
+  const matched = BANNER_DATE_PATTERN.exec(value.trim())
+  if (!matched) return null
+  const [, year, month, day] = matched
+  return `${year}-${month!.padStart(2, '0')}-${day!.padStart(2, '0')}`
+}
+
+function bannerTitle(record: BannerPhaseRecord): string {
+  if (record.kind === 'rerun-pick') return `${record.version} 独家重映`
+  return `${record.version} ${record.phase === '1' ? '上半' : '下半'}`
+}
+
+/**
+ * 把卡池映射到折线图的期数列上：一期（一列）的中点落在卡池区间内即视为被覆盖，
+ * 区间首尾直接落在期数列边缘，不做日期插值。
+ * 同一行（lane）内不允许重叠，同时进行的卡池分行绘制；超出行数上限的卡池被丢弃。
+ */
+export function resolveBannerSpans(
+  columns: BannerChartColumn[],
+  records: BannerPhaseRecord[] = BANNER_PHASES,
+  maxLanes = 4,
+): BannerSpan[] {
+  const normalized = columns.map((column) => {
+    const start = normalizeBannerDate(column.start)
+    const end = normalizeBannerDate(column.end)
+    const startMs = start ? Date.parse(`${start}T00:00:00Z`) : Number.NaN
+    const endMs = end ? Date.parse(`${end}T00:00:00Z`) : Number.NaN
+    return {
+      midMs: Number.isNaN(startMs) || Number.isNaN(endMs) ? null : (startMs + endMs) / 2,
+    }
+  })
+
+  const candidates: Array<{ record: BannerPhaseRecord; firstIndex: number; lastIndex: number }> = []
+  for (const record of records) {
+    const bannerStartMs = Date.parse(`${record.start}T00:00:00Z`)
+    const bannerEndMs = Date.parse(`${record.end}T00:00:00Z`) + DAY_MS - 1
+    let firstIndex = -1
+    let lastIndex = -1
+    normalized.forEach((column, index) => {
+      if (column.midMs === null) return
+      if (column.midMs < bannerStartMs || column.midMs > bannerEndMs) return
+      if (firstIndex < 0) firstIndex = index
+      lastIndex = index
+    })
+    if (firstIndex < 0) continue
+    candidates.push({ record, firstIndex, lastIndex })
+  }
+
+  candidates.sort(
+    (a, b) => a.firstIndex - b.firstIndex || b.lastIndex - b.firstIndex - (a.lastIndex - a.firstIndex),
+  )
+
+  const lanes: Array<Array<{ firstIndex: number; lastIndex: number }>> = []
+  const spans: BannerSpan[] = []
+  for (const candidate of candidates) {
+    let lane = 0
+    while (
+      lane < maxLanes &&
+      lanes[lane]?.some(
+        (placed) =>
+          candidate.firstIndex <= placed.lastIndex && candidate.lastIndex >= placed.firstIndex,
+      )
+    ) {
+      lane += 1
+    }
+    if (lane >= maxLanes) continue
+    ;(lanes[lane] ??= []).push({ firstIndex: candidate.firstIndex, lastIndex: candidate.lastIndex })
+    spans.push({
+      key: `${candidate.record.version}-${candidate.record.phase}-${candidate.record.start}-${lane}`,
+      firstIndex: candidate.firstIndex,
+      lastIndex: candidate.lastIndex,
+      lane,
+      kind: candidate.record.kind ?? 'limited',
+      title: bannerTitle(candidate.record),
+      agents: candidate.record.agents,
+    })
+  }
+
+  return spans
+}
+
+/** 供图例 / tooltip 使用的短标签：新角色标 (新)，复刻标 ①② */
+export function formatBannerAgentLabel(agent: BannerUpAgent): string {
+  if (agent.isNew) return `${agent.name}(新)`
+  if (agent.rerun) return `${agent.name}${'①②③④'[agent.rerun - 1] ?? `复刻${agent.rerun}`}`
+  return agent.name
+}
