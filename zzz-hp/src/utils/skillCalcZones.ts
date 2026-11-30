@@ -224,7 +224,11 @@ export function buildSkillCalcZoneRows(
       push(rows, '暴击区', result.critMultiplier)
     }
     push(rows, '增伤', result.dmgMultiplier)
-    if (!result.useSharpenFormula && result.baseDamageSource === 'pierce') {
+    // 链上「路径增伤」二选一：锐化走锐化伤害提升区，命破/贯穿走贯穿增伤区。
+    // 两行都必须在格子里出现，否则格子连乘对不上期望伤害（2026-11-30 审计）。
+    if (result.useSharpenFormula) {
+      push(rows, '锐化伤害提升区', result.sharpenDmgMultiplier)
+    } else if (result.baseDamageSource === 'pierce') {
       push(rows, '贯穿增伤区', result.pierceDmgMultiplier)
     }
     if (isActiveZone(result.imbueDmgMultiplier)) {
@@ -533,6 +537,7 @@ const ZONE_HINTS: Record<string, string> = {
   暴击区: '1 + 暴击率 × 暴击伤害（期望暴击）。',
   锐爆区: '锐化路径的暴击区：1 + 锐爆率 × 锐爆伤害。',
   贯穿增伤区: '贯穿伤害路径的独立增伤乘区。',
+  锐化伤害提升区: '锐化路径的独立增伤乘区：1 + 锐化伤害提升% / 100；只作用于锐化伤害，命破 / 贯穿走「贯穿增伤区」。',
   浸染增伤区: '直伤体系的独立增伤乘区：1 + 浸染增伤% / 100，普通直伤 / 命破 / 锋御都生效，异常链不受影响。',
   最终伤害区: '直伤链最后一道独立乘区：1 + 最终伤害% / 100，普通直伤 / 命破 / 锋御都生效，异常链不受影响。',
   技能倍率区: '招式倍率对应的乘区。',

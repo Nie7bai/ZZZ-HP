@@ -1558,6 +1558,7 @@ const zoneTipKeys: Record<string, ValueTipsKey> = {
   易伤区:'vulnerableMultiplier',
   失衡易伤区:'staggerMultiplier',特殊乘区:'specialMultiplier',特殊倍率乘区:'specialMultZone',
   暴击区:'critMultiplier',锐爆区:'critMultiplier',贯穿增伤区:'pierceDmgMultiplier',
+  锐化伤害提升区:'sharpenDmgMultiplier',
   浸染增伤区:'imbueDmgMultiplier',
   最终伤害区:'finalDmgMultiplier',
   附加伤害:'additionalDamageFlat',
