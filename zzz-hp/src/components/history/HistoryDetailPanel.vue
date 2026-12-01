@@ -19,6 +19,7 @@ import {
 import { CAPTURE_HIDE_CLASS } from '@/utils/panelImageExport'
 import { createRequestEpoch } from '@/utils/requestEpoch'
 import { DEFAULT_ENEMY_STAGGER_MULTIPLIER } from '@/utils/enemyResistance'
+import { HP_CONVERTED_LABEL, HP_CONVERTED_TAG, REFERENCE_DEFENSE_953 } from '@/utils/defenseHpConvert'
 import {
   buildQueryWithValues,
   findIndexBySelectionKey,
@@ -129,7 +130,7 @@ const showConvertedTotalHp = computed(() => {
   if (!phase || props.mode !== 'crisis-assault') return false
   if (
     phase.enemies.some(
-      (enemy) => !enemy.isHardRoom && enemy.defense != null && enemy.defense !== 953,
+      (enemy) => !enemy.isHardRoom && enemy.defense != null && enemy.defense !== REFERENCE_DEFENSE_953,
     )
   ) {
     return true
@@ -155,7 +156,7 @@ const showConvertedHardTotalHp = computed(() => {
   if (!phase || !showHardTotalHp.value) return false
   if (
     phase.enemies.some(
-      (enemy) => enemy.isHardRoom && enemy.defense != null && enemy.defense !== 953,
+      (enemy) => enemy.isHardRoom && enemy.defense != null && enemy.defense !== REFERENCE_DEFENSE_953,
     )
   ) {
     return true
@@ -220,7 +221,7 @@ function shouldShowConvertedEnemyHp(enemy: PhaseData['enemies'][number]) {
   return (
     props.mode === 'crisis-assault' &&
     enemy.defense != null &&
-    enemy.defense !== 953 &&
+    enemy.defense !== REFERENCE_DEFENSE_953 &&
     Boolean(enemy.hpConverted953)
   )
 }
@@ -691,7 +692,7 @@ function closePhasePicker() {
                   class="hp-metric-row"
                   :class="CAPTURE_HIDE_CLASS"
                 >
-                  <span class="hp-tag hp-tag--converted">953</span>
+                  <span class="hp-tag hp-tag--converted">{{ HP_CONVERTED_TAG }}</span>
                   <span class="hp-number">{{ currentPhase.rawHpConverted953 }}</span>
                 </div>
                 <div
@@ -708,7 +709,7 @@ function closePhasePicker() {
                   class="hp-metric-row hp-metric-row--score"
                   :class="CAPTURE_HIDE_CLASS"
                 >
-                  <span class="hp-tag hp-tag--converted">953</span>
+                  <span class="hp-tag hp-tag--converted">{{ HP_CONVERTED_TAG }}</span>
                   <span class="hp-number">{{ formatHp(phaseFsHp.converted) }}</span>
                   <span class="hp-score-hint">FS-HP</span>
                 </div>
@@ -734,7 +735,7 @@ function closePhasePicker() {
                   class="hp-metric-row"
                   :class="CAPTURE_HIDE_CLASS"
                 >
-                  <span class="hp-tag hp-tag--converted">953</span>
+                  <span class="hp-tag hp-tag--converted">{{ HP_CONVERTED_TAG }}</span>
                   <span class="hp-number">{{ currentPhase.rawHardHpConverted953 }}</span>
                 </div>
                 <div
@@ -753,7 +754,7 @@ function closePhasePicker() {
                     class="hp-metric-row hp-metric-row--score"
                     :class="CAPTURE_HIDE_CLASS"
                   >
-                    <span class="hp-tag hp-tag--converted">953</span>
+                    <span class="hp-tag hp-tag--converted">{{ HP_CONVERTED_TAG }}</span>
                     <span class="hp-number">{{ formatHp(item.converted ?? 0) }}</span>
                     <span class="hp-score-hint">{{ item.shortLabel }}</span>
                   </div>
@@ -904,7 +905,7 @@ function closePhasePicker() {
                       v-if="shouldShowConvertedEnemyHp(enemy)"
                       class="enemy-hp-row enemy-hp-row--meta enemy-hp-row--converted"
                     >
-                      <span class="enemy-hp-prefix">953防御换算：</span>
+                      <span class="enemy-hp-prefix">{{ HP_CONVERTED_LABEL }}：</span>
                       <span class="enemy-hp-number">{{ enemy.hpConverted953 }}</span>
                     </p>
                     <p v-if="enemy.crisisBaseHp != null" class="enemy-hp-row enemy-hp-row--meta" :class="CAPTURE_HIDE_CLASS">
@@ -1082,7 +1083,7 @@ function closePhasePicker() {
                       v-if="shouldShowConvertedEnemyHp(enemy)"
                       class="enemy-hp-row enemy-hp-row--meta enemy-hp-row--converted"
                     >
-                      <span class="enemy-hp-prefix">953防御换算：</span>
+                      <span class="enemy-hp-prefix">{{ HP_CONVERTED_LABEL }}：</span>
                       <span class="enemy-hp-number">{{ enemy.hpConverted953 }}</span>
                     </p>
                     <p v-if="enemy.crisisBaseHp != null" class="enemy-hp-row enemy-hp-row--meta" :class="CAPTURE_HIDE_CLASS">

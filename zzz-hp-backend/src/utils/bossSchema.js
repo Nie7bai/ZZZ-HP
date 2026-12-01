@@ -89,6 +89,44 @@ export async function ensureBossAnomalySchema() {
   anomalySchemaEnsured = true
 }
 
+let defenseSchemaEnsured = false
+
+/**
+ * boss / boss_info：防御改为一位小数。
+ *
+ * 2026-12-01 需求方口径：敌方防御的精确值是 476.2 / 952.8，`INT UNSIGNED` 会把它们截回 476 / 953。
+ * 老库启动时自动升级；已经是 DECIMAL 的库不动。
+ */
+export async function ensureBossDefenseSchema() {
+  if (defenseSchemaEnsured) return
+
+  for (const table of ['boss', 'boss_info']) {
+    if (!(await columnExists(table, 'defense'))) continue
+    const [rows] = await pool.query(
+      `SELECT DATA_TYPE AS dataType
+       FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'defense'`,
+      [table],
+    )
+    const dataType = String(rows[0]?.dataType ?? '').toLowerCase()
+    if (dataType === 'decimal') continue
+    await pool.query(
+      `ALTER TABLE \`${table}\`
+       MODIFY COLUMN defense DECIMAL(8,1) NOT NULL DEFAULT 0
+       COMMENT '防御力（一位小数：476.2 / 952.8 / 1588）'`,
+    )
+  }
+
+  defenseSchemaEnsured = true
+}
+
+/** 防御保留一位小数（与库字段精度一致） */
+export function normalizeDefense(value) {
+  const num = Number(value)
+  if (!Number.isFinite(num) || num < 0) return 0
+  return Math.round(num * 10) / 10
+}
+
 export const DEFAULT_BOSS_STAGGER_MULTIPLIER = 1.5
 
 export function normalizeStaggerMultiplier(value, fallback = DEFAULT_BOSS_STAGGER_MULTIPLIER) {

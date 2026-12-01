@@ -165,7 +165,7 @@ function parseBattleRoomMonsters({
     battleRoomKey,
     boss_name: monster.name,
     hp: Math.round(Number(monster.stats?.hp ?? 0)),
-    defense: Math.round(Number(monster.stats?.defence ?? monster.stats?.def ?? 0)),
+    defense: Math.round(Number(monster.stats?.defence ?? monster.stats?.def ?? 0) * 10) / 10,
     level,
     weakness: formatWeakness(battleRoom.monster_weakness, monster.element),
     resistance: formatResistance(monster.element),
