@@ -181,6 +181,12 @@ try {
   assert.match(panel.textContent, /取自 Nanoka/)
   assert.deepEqual([levels().length, levels()[0], levels()[11], levels()[13], levels()[15]], [16, '200%', '310%', '330%', '350%'])
   assert.match(panel.textContent, /200%\s*\+\s*10 个百分点 × \(12 − 1\) = 310%/)
+  const firstLevelInput = [...panel.querySelectorAll('label.field')]
+    .find(label => label.textContent.includes('一级倍率')).querySelector('input')
+  await setInput(firstLevelInput, '0')
+  assert.equal(levels()[0], '0%')
+  assert.match(panel.textContent, /该等级的基础倍率是 0%/)
+  await setInput(firstLevelInput, '200')
   await click(actualButton)
   assert.match(panel.textContent, /持续跟随/)
   assert.match(panel.textContent, /一次克隆/)

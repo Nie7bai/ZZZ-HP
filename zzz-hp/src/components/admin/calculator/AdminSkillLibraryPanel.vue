@@ -944,8 +944,8 @@ defineExpose({
                   <strong>{{ percent }}%</strong>
                 </li>
               </ol>
-              <p v-if="growthPreview.some(item => item.percent === 0)" class="skill-growth-fallback">
-                0% 是招式的定义值。事件实际倍率按伤害类型和面板的回落规则确定。
+              <p v-if="growthPreview.some(item => item.percent === 0)" class="skill-growth-zero-note">
+                该等级的基础倍率是 0%，结算仍应用准备项的倍率加值和招式的倍率修正。
               </p>
             </section>
             <div class="field-row">
@@ -1381,12 +1381,12 @@ defineExpose({
   gap: 0.3rem 0.6rem;
 }
 .skill-growth-preview h4,
-.skill-growth-fallback {
+.skill-growth-zero-note {
   margin: 0;
   font-size: 0.86rem;
 }
 .skill-growth-preview header span,
-.skill-growth-fallback {
+.skill-growth-zero-note {
   color: var(--color-text);
   font-size: 0.8rem;
 }
