@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const props = withDefaults(
   defineProps<{
@@ -31,11 +31,16 @@ const props = withDefaults(
     rowDraggable?: boolean
     dragging?: boolean
     agentsClickable?: boolean
+    nameTooltipEnabled?: boolean
+    associationAvailable?: boolean
+    associationHighlighted?: boolean
+    associationPinned?: boolean
   }>(),
   {
     agentsClickable: true,
     countReadonly: false,
     compact: false,
+    nameTooltipEnabled: true,
   },
 )
 
@@ -43,6 +48,8 @@ const emit = defineEmits<{
   'select-agents': []
   'update:count': [value: number]
   'update:stagger': [value: boolean]
+  'association-hover': [hovered: boolean]
+  'toggle-association': []
 }>()
 
 const nameWrapRef = ref<HTMLElement | null>(null)
@@ -55,7 +62,7 @@ const popMultLabelText = computed(() => props.popMultLabel?.trim() || '倍率')
 
 function showNamePop() {
   const el = nameWrapRef.value
-  if (!el) return
+  if (!props.nameTooltipEnabled || !el) return
   const rect = el.getBoundingClientRect()
   const width = rect.width
   let left = rect.left
@@ -81,6 +88,29 @@ function hideNamePop(event?: MouseEvent | FocusEvent) {
   namePopVisible.value = false
 }
 
+watch(
+  () => props.nameTooltipEnabled,
+  (enabled) => {
+    if (!enabled) hideNamePop()
+  },
+)
+
+function onAssociationPointerEnter(event: PointerEvent) {
+  if (props.associationAvailable && event.pointerType !== 'touch') emit('association-hover', true)
+}
+
+function onCardClick(event: MouseEvent) {
+  if (!props.associationAvailable || !(event.target instanceof Element)) return
+  if (event.target.closest('button, input, label, select, textarea, a')) return
+  emit('toggle-association')
+}
+
+function onNameKeydown(event: KeyboardEvent) {
+  if (!props.associationAvailable) return
+  event.preventDefault()
+  if (!event.repeat) emit('toggle-association')
+}
+
 function emitCount(event: Event) {
   const n = Math.floor(Number((event.target as HTMLInputElement).value))
   if (!Number.isFinite(n)) return
@@ -97,21 +127,33 @@ function emitCount(event: Event) {
       'sf-card--dragging': dragging,
       'sf-card--compact': compact,
       'sf-card--parameters': Boolean($slots.parameters),
+      'sf-card--association-highlighted': associationHighlighted,
     }"
     :draggable="rowDraggable"
     @mouseenter="showNamePop"
     @mouseleave="hideNamePop"
     @focusin="showNamePop"
     @focusout="hideNamePop"
+    @pointerenter="onAssociationPointerEnter"
+    @pointerleave="emit('association-hover', false)"
+    @click="onCardClick"
   >
     <div class="sf-lead">
       <span v-if="index != null" class="sf-index">{{ index }}</span>
       <span ref="nameWrapRef" class="sf-name-wrap">
-        <strong class="sf-name" tabindex="0">{{ name }}</strong>
+        <strong
+          class="sf-name"
+          tabindex="0"
+          :role="associationAvailable ? 'button' : undefined"
+          :aria-pressed="associationAvailable ? associationPinned : undefined"
+          @keydown.enter.space="onNameKeydown"
+        >
+          {{ name }}
+        </strong>
       </span>
       <Teleport to="body">
         <div
-          v-if="namePopVisible"
+          v-if="nameTooltipEnabled && namePopVisible"
           class="sf-name-pop"
           role="tooltip"
           :style="namePopStyle"
@@ -209,6 +251,16 @@ function emitCount(event: Event) {
 }
 .sf-card--draggable {
   cursor: grab;
+}
+.sf-card--association-highlighted {
+  outline: 2px solid #c9a55c;
+  outline-offset: -2px;
+}
+:global([data-theme='light']) .sf-card--association-highlighted {
+  outline-color: #9d762f;
+}
+.sf-card:not(.sf-card--draggable) .sf-name[role='button'] {
+  cursor: pointer;
 }
 .sf-card--parameters {
   height: auto;

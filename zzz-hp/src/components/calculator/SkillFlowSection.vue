@@ -2,7 +2,7 @@
 import { buildEventZoneDisplay, describeEventSkillMultiplier } from '@/utils/eventDamageSourceTips'
 import { skillCalcZoneGroup } from '@/utils/skillCalcZones'
 import InfoTip from '@/components/common/InfoTip.vue'
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch, watchEffect } from 'vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type {
   AgentBuffDoc,
@@ -564,6 +564,11 @@ const showCustomForm = ref(false)
 const expanded = ref(true)
 // 用户 2026-10-26：刷新后默认落在「流程」，准备阶段要点一下才进
 const modalTab = ref<'prep' | 'flow'>('flow')
+const flowNameTooltipEnabled = ref(true)
+const flowAssociationEnabled = ref(true)
+type FlowCardLink = { preparedId: string; flowEntryId?: string }
+const hoveredFlowCardLink = ref<FlowCardLink | null>(null)
+const pinnedFlowCardLink = ref<FlowCardLink | null>(null)
 const flowDragEnabled = ref(false)
 const flowDraggingId = ref<string | null>(null)
 /** n 条招式对应 n+1 条插入缝，拖放只认缝不认行的上/下沿。 */
@@ -776,6 +781,66 @@ const preparedSkillIds = computed(() => {
 const flowPreparedIds = computed(
   () => new Set(currentSlot.value.flow.map((item) => item.preparedId)),
 )
+const preparedEntryIds = computed(() => new Set(currentSlot.value.prepared.map((item) => item.id)))
+const flowAssociationActive = computed(
+  () => expanded.value && modalTab.value === 'flow' && flowAssociationEnabled.value,
+)
+const activeFlowCardLink = computed(() => {
+  if (!flowAssociationActive.value || flowDraggingId.value) return null
+  return hoveredFlowCardLink.value ?? pinnedFlowCardLink.value
+})
+
+function flowCardLinkExists({ preparedId, flowEntryId }: FlowCardLink) {
+  if (!preparedEntryIds.value.has(preparedId)) return false
+  if (flowEntryId == null) return flowPreparedIds.value.has(preparedId)
+  return currentSlot.value.flow.some(
+    (entry) => entry.id === flowEntryId && entry.preparedId === preparedId,
+  )
+}
+
+watch([flowAssociationActive, activeSlotIndex, currentAgentId], () => {
+  hoveredFlowCardLink.value = null
+  pinnedFlowCardLink.value = null
+})
+
+watchEffect(() => {
+  if (hoveredFlowCardLink.value && !flowCardLinkExists(hoveredFlowCardLink.value)) {
+    hoveredFlowCardLink.value = null
+  }
+  if (pinnedFlowCardLink.value && !flowCardLinkExists(pinnedFlowCardLink.value)) {
+    pinnedFlowCardLink.value = null
+  }
+})
+
+function flowCardBindings(preparedId: string, flowEntryId?: string) {
+  const hasCounterpart = flowEntryId == null
+    ? flowPreparedIds.value.has(preparedId)
+    : preparedEntryIds.value.has(preparedId)
+  const associationAvailable = flowAssociationActive.value && hasCounterpart
+  const activeLink = activeFlowCardLink.value
+  const isSource = (link: FlowCardLink | null) =>
+    link?.preparedId === preparedId && link.flowEntryId === flowEntryId
+
+  return {
+    nameTooltipEnabled: modalTab.value !== 'flow' || flowNameTooltipEnabled.value,
+    associationAvailable,
+    associationHighlighted:
+      activeLink?.preparedId === preparedId &&
+      (activeLink.flowEntryId == null) !== (flowEntryId == null),
+    associationPinned: associationAvailable && isSource(pinnedFlowCardLink.value),
+    onAssociationHover(hovered: boolean) {
+      if (hovered && associationAvailable && !flowDraggingId.value) {
+        hoveredFlowCardLink.value = { preparedId, flowEntryId }
+      } else if (!hovered && isSource(hoveredFlowCardLink.value)) {
+        hoveredFlowCardLink.value = null
+      }
+    },
+    onToggleAssociation() {
+      if (!associationAvailable || flowDraggingId.value) return
+      pinnedFlowCardLink.value = isSource(pinnedFlowCardLink.value) ? null : { preparedId, flowEntryId }
+    },
+  }
+}
 
 const visibleLibrarySkills = computed(() => {
   if (!currentAgentId.value) return [] as Skill[]
@@ -2258,6 +2323,7 @@ function onFlowDragStart(entryId: string, event: DragEvent) {
   }
   event.dataTransfer?.setData('text/plain', entryId)
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+  hoveredFlowCardLink.value = null
   flowDraggingId.value = entryId
 }
 
@@ -3397,6 +3463,7 @@ const showcaseTitle = computed(() => {
                   />
                   <SkillFlowCard
                     v-if="isPreparedGroup(prepared)"
+                    v-bind="flowCardBindings(prepared.id)"
                     :name="preparedDisplayName(prepared)"
                     :note="preparedGroup(prepared)?.note?.trim() || ''"
                     :pop-mult="
@@ -3445,6 +3512,7 @@ const showcaseTitle = computed(() => {
                   </SkillFlowCard>
                   <SkillFlowCard
                     v-else-if="preparedSkill(prepared)"
+                    v-bind="flowCardBindings(prepared.id)"
                     :name="preparedDisplayName(prepared)"
                     :note="displaySkillNote(preparedSkill(prepared)!)"
                     :pop-mult="skillMultText(preparedSkill(prepared)!, prepared.id)"
@@ -3499,6 +3567,7 @@ const showcaseTitle = computed(() => {
                   </SkillFlowCard>
                   <SkillFlowCard
                     v-else
+                    v-bind="flowCardBindings(prepared.id)"
                     :name="missingCloneSourceMessage(prepared.skillId) ? preparedDisplayName(prepared) : '招式已删除'"
                     skip
                     :skip-reason="missingCloneSourceMessage(prepared.skillId)"
@@ -3537,17 +3606,25 @@ const showcaseTitle = computed(() => {
 
             <div v-if="modalTab === 'flow'" class="flow-col">
               <div class="col-head">
-                <div class="col-title-row">
+                <div class="col-title-row col-title-row--flow">
                   <h3>流程</h3>
-                  <!-- 增益表入口紧随「流程」标题（2026-10-01 用户要求）：拖动排序移到行尾 -->
                   <button type="button" class="mini-btn" @click="flowBuffTableOpen = true">
                     流程增益表
                   </button>
-                  <span class="col-title-spacer" />
-                  <label class="drag-toggle">
-                    <input v-model="flowDragEnabled" type="checkbox" />
-                    拖动排序
-                  </label>
+                  <div class="col-title-actions col-title-actions--flow">
+                    <label class="drag-toggle">
+                      <input v-model="flowNameTooltipEnabled" type="checkbox" />
+                      名称提示
+                    </label>
+                    <label class="drag-toggle">
+                      <input v-model="flowAssociationEnabled" type="checkbox" />
+                      关联高亮
+                    </label>
+                    <label class="drag-toggle">
+                      <input v-model="flowDragEnabled" type="checkbox" />
+                      拖动排序
+                    </label>
+                  </div>
                 </div>
                 <p class="col-desc">
                   {{
@@ -3570,6 +3647,7 @@ const showcaseTitle = computed(() => {
                     aria-hidden="true"
                   />
                   <SkillFlowCard
+                    v-bind="flowCardBindings(entry.preparedId, entry.id)"
                     :index="index + 1"
                     :name="flowSkillName(entry)"
                     compact
@@ -5108,15 +5186,22 @@ const showcaseTitle = computed(() => {
   min-width: 0;
 }
 
-/* 「流程」标题行：增益表入口紧跟标题，拖动排序推到行尾（2026-10-01） */
-.col-title-spacer {
-  flex: 1 1 auto;
+.col-title-row--flow {
+  flex-wrap: wrap;
+  justify-content: flex-start;
 }
 .col-title-actions {
   display: flex;
   align-items: center;
   gap: 0.45rem;
   flex: 0 0 auto;
+}
+.col-title-actions--flow {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+  min-width: 0;
 }
 .col-head--library .col-title-row {
   gap: 0.55rem;
