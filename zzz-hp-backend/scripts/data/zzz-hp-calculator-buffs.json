@@ -315892,7 +315892,8 @@
             "raw": {
               "cap": 1,
               "name": "4号位",
-              "sortOrder": 0
+              "sortOrder": 0,
+              "excludedFromTotalRolls": true
             }
           },
           {
@@ -315902,7 +315903,8 @@
             "raw": {
               "cap": 1,
               "name": "5号位",
-              "sortOrder": 1
+              "sortOrder": 1,
+              "excludedFromTotalRolls": true
             }
           },
           {
@@ -315912,7 +315914,8 @@
             "raw": {
               "cap": 1,
               "name": "6号位",
-              "sortOrder": 2
+              "sortOrder": 2,
+              "excludedFromTotalRolls": true
             }
           },
           {
@@ -315922,7 +315925,8 @@
             "raw": {
               "cap": 1,
               "name": "2件套",
-              "sortOrder": 3
+              "sortOrder": 3,
+              "excludedFromTotalRolls": true
             }
           },
           {
