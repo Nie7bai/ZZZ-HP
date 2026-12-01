@@ -38,7 +38,7 @@ import {
   mergeSchemeStores,
   parseSkillGroupList,
 } from '@/utils/schemePack'
-import { containsRetiredSkillData, RETIRED_SKILL_DATA_MESSAGE } from '@/utils/retiredSkillFormat'
+import { containsRetiredSkillData, RETIRED_SKILL_DATA_MESSAGE, stripInertRetiredSkillFields } from '@/utils/retiredSkillFormat'
 import { SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
 import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
 import {
@@ -1271,7 +1271,9 @@ export function exportDamageCalcHistory(
     skillGroups,
     warnings,
   }
-  return JSON.stringify(payload, null, 2)
+  // 导出与导入必须同口径：不承载招式条件的退役字段（如旧扁平 extraGains 里的
+  // skillCategory）在这里剥掉，否则导出一次就再也导不回来。
+  return JSON.stringify(stripInertRetiredSkillFields(payload), null, 2)
 }
 
 export interface ImportDamageCalcHistoryOptions {

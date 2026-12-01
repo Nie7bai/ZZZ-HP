@@ -466,6 +466,64 @@ reset()
   }
 }
 
+// ---------- 导出与导入同口径：旧扁平额外 Buff 里的退役字段 ----------
+// 2026-12-01 用户实际遇到：方案库里某条旧扁平 extraGains 带着 skillCategory，
+// 导出时原样带出，导入侧 containsRetiredSkillData 命中一处就整包拒绝 ——
+// 导出一次就再也导不回来。这类记录读取时本来就被丢弃（缺 effects），所以导出应剥掉。
+reset()
+{
+  const schemaPanelState = {
+    extraGains: [
+      {
+        id: 'extra-legacy-flat',
+        name: '自定义增益',
+        stat: 'inCombatDefPercent',
+        value: 15,
+        applySituation: 'global',
+        scope: 'skill',
+        applySlot: 0,
+        applyTarget: 'self',
+        skillCategory: 'special',
+        skillSubcategoryId: null,
+      },
+    ],
+  }
+  importDamageCalcHistory(
+    pack({
+      schemes: { 's:/旧扁平': scheme('旧扁平', { panelState: schemaPanelState }) },
+    }),
+  )
+  const packOut = JSON.parse(exportDamageCalcHistory([]))
+  const flat = packOut.schemes['s:/旧扁平'].panelState.extraGains[0]
+  check('导出剥掉不承载条件的退役字段', [
+    Object.hasOwn(flat, 'skillCategory'), Object.hasOwn(flat, 'skillSubcategoryId'),
+  ], [false, false])
+  check('导出仍保留该条增益的其它字段', [flat.id, flat.stat, flat.value], ['extra-legacy-flat', 'inCombatDefPercent', 15])
+  // 往返：导出的包能导回去
+  check('导出的包可原样导回', importDamageCalcHistory(JSON.stringify(packOut), { mode: 'merge' }).errors, [])
+
+  // 真正承载招式条件的退役字段仍然必须拦住
+  const liveEffect = {
+    id: 'extra-live',
+    name: '自定义增益',
+    applySlot: 0,
+    sourceSlot: 0,
+    effects: [{ id: 'eff-live', kind: 'fixed', stat: 'dmgBonus', value: 10, skillCategory: 'special' }],
+  }
+  const blocked = importDamageCalcHistory(
+    pack({ schemes: { 's:/真旧数据': scheme('真旧数据', { panelState: { extraGains: [liveEffect] } }) } }),
+  )
+  check('效果对象上的退役字段仍整包拒绝', blocked.errors.length > 0, true)
+
+  // 词条条目上的退役字段同样必须拦住
+  const entryBlocked = importDamageCalcHistory(
+    pack({ schemes: { 's:/词条': scheme('词条', {
+      panelState: { affixPresets: [{ id: 'a1', target: 'gain:dmgBonus', perRoll: 15, skillCategory: 'basic' }] },
+    }) } }),
+  )
+  check('词条条目上的退役字段仍整包拒绝', entryBlocked.errors.length > 0, true)
+}
+
 reset()
 if (failed) {
   console.error(`\n${failed} failed`)
