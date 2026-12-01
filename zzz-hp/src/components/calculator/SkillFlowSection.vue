@@ -2387,8 +2387,8 @@ const customDraft = reactive({
   damageType: 'direct' as SkillDamageType,
   skillTypes: [] as SkillTypeId[],
   intrinsicMultipliers: undefined as Skill['intrinsicMultipliers'],
-  baseMult: 0,
-  multiplierMode: 'event' as Skill['multiplierMode'],
+  baseMult: 0 as number | '',
+  multiplierMode: 'event' as NonNullable<Skill['multiplierMode']>,
   multiplierCorrectionPercent: 100 as number | '',
   isPolarDisorder: false,
   settlementMult: 0,
@@ -2400,8 +2400,8 @@ const detailDraft = reactive({
   damageType: 'direct' as SkillDamageType,
   skillTypes: [] as SkillTypeId[],
   intrinsicMultipliers: undefined as Skill['intrinsicMultipliers'],
-  baseMult: 0,
-  multiplierMode: 'event' as Skill['multiplierMode'],
+  baseMult: 0 as number | '',
+  multiplierMode: 'event' as NonNullable<Skill['multiplierMode']>,
   multiplierCorrectionPercent: 100 as number | '',
   isPolarDisorder: false,
   settlementMult: 0,
@@ -2436,12 +2436,10 @@ watch(
 )
 
 function validatedCustomMultiplier(draft: typeof customDraft, source?: Skill) {
-  const multiplierMode = draft.multiplierMode === 'growth'
-    ? 'growth'
-    : draft.baseMult === 0 ? 'event' : 'fixed'
+  const { multiplierMode } = draft
   return normalizeSkillMultiplierDefinition({
     damageType: draft.damageType,
-    baseMult: draft.baseMult,
+    baseMult: draft.baseMult === '' ? undefined : draft.baseMult,
     multiplierMode,
     multiplierCorrectionPercent: draft.multiplierCorrectionPercent === '' ? undefined : draft.multiplierCorrectionPercent,
     isPolarDisorder: draft.isPolarDisorder,

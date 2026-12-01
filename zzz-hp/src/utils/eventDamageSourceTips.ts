@@ -116,7 +116,7 @@ export function describeEventSkillMultiplier(calculation: SkillFlowCalculationDe
   const source = values.source === 'event'
     ? skillEventMultiplierSource(damageType)
     : values.source === 'prepared'
-      ? hit.effectiveBaseMult ? '招式倍率与准备项合计' : '准备项倍率'
+      ? '招式倍率与准备项合计'
       : values.source === 'growth'
         ? `技能等级 Lv.${hit.skillTalentLevel}`
         : values.fixedFinalPercent != null ? '固定最终倍率' : '固定倍率'

@@ -642,7 +642,7 @@ export interface Skill {
   damageType: SkillDamageType
   /** 招式类型，多选。异常类留空 → 仅靠类型的招式限定 Buff 不命中 */
   skillTypes: SkillTypeId[]
-  /** 基础倍率%：固定模式为有限非零值；成长模式为参考值；事件模式恒为 0 */
+  /** 基础倍率%：固定模式为有限值（含 0）；成长模式为参考值；事件模式存储为 0 */
   baseMult: number
   /** 决算倍率%，仅直伤可选 */
   settlementMult?: number

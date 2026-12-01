@@ -186,18 +186,15 @@ export function resolveEventElement(
   return normalizeEventElement(agents.find(agent => agent.id === agentId)?.element)
 }
 
-/** 每种伤害类型的倍率写到哪两个覆写字段 */
-const MULT_FIELDS: Record<
-  Skill['damageType'],
-  { mult: keyof DamageEventMultOverrides; factor: keyof DamageEventMultOverrides }
-> = {
-  direct: { mult: 'directDmgMult', factor: 'directDmgMultFactor' },
-  sharpen: { mult: 'directDmgMult', factor: 'directDmgMultFactor' },
-  attributeAnomaly: { mult: 'attributeAnomalyMult', factor: 'attributeAnomalyMultFactor' },
-  anomalyRelease: { mult: 'anomalyReleaseMult', factor: 'anomalyReleaseMultFactor' },
-  disorder: { mult: 'disorderZoneMult', factor: 'disorderBaseMultFactor' },
-  turbulence: { mult: 'turbulenceZoneMult', factor: 'turbulenceBaseMultFactor' },
-  radiance: { mult: 'radianceMult', factor: 'radianceMultFactor' },
+/** 各伤害类型的显式招式倍率写入对应的事件覆写字段。 */
+const SKILL_MULTIPLIER_FIELDS: Record<Skill['damageType'], keyof DamageEventMultOverrides> = {
+  direct: 'directDmgMult',
+  sharpen: 'directDmgMult',
+  attributeAnomaly: 'attributeAnomalyMult',
+  anomalyRelease: 'anomalyReleaseMult',
+  disorder: 'disorderZoneMult',
+  turbulence: 'turbulenceZoneMult',
+  radiance: 'radianceMult',
 }
 
 function buildMultOverrides(
@@ -205,14 +202,13 @@ function buildMultOverrides(
   extraMods: PreparedSkillExtraMods | null | undefined,
   effectiveBaseMult: number,
 ): DamageEventMultOverrides | null {
-  const fields = MULT_FIELDS[skill.damageType]
   const overrides: DamageEventMultOverrides = {}
 
-  // 倍率 0 沿用旧语义：未设置，回落面板 / 本事件已有对应面板来源
-  const base = Number(effectiveBaseMult) || 0
-  const extraBase = Number(extraMods?.baseMult) || 0
-  const total = base + extraBase
-  if (total !== 0) overrides[fields.mult] = total
+  // 固定与成长的 0 是实际输入，事件模式则采用自身的取值来源。
+  if (resolveSkillMultiplierSettings(skill).multiplierMode !== 'event') {
+    const extraBase = Number(extraMods?.baseMult) || 0
+    overrides[SKILL_MULTIPLIER_FIELDS[skill.damageType]] = effectiveBaseMult + extraBase
+  }
 
   if (skill.damageType === 'direct') {
     const settlement = (Number(skill.settlementMult) || 0) + (Number(extraMods?.settlementMult) || 0)
@@ -235,21 +231,18 @@ function readHitAppliedMultPercent(hit: Pick<ResolvedHit, 'skill' | 'multOverrid
   if (hit.skill.damageType === 'turbulence') {
     return Number(overrides.turbulenceZoneMult ?? overrides.turbulenceBaseMult ?? 0)
   }
-  return Number(overrides[MULT_FIELDS[hit.skill.damageType].mult] ?? 0)
+  return Number(overrides[SKILL_MULTIPLIER_FIELDS[hit.skill.damageType]] ?? 0)
 }
 
 /**
- * 本次事件实际采用的倍率来源：合计为 0（含成长算到 0、准备项抵消）取事件；
- * 定义自身为 0 而由准备项补成非零取 prepared；定义自身非零但准备项使实际
- * 合计不同于定义值时同样取 prepared（只有实际源不同才标注，始终无效的准备项
- * 不改变结果）；否则按定义模式取 fixed / growth。
+ * 以有效招式模式确定倍率来源。固定或成长的实际合计受准备项改变时记作 prepared，
+ * 包括准备项将倍率抵消为 0 的情况。
  */
 export function resolveHitSkillMultiplierSource(hit: ResolvedHit): EventSkillMultiplierSource {
-  const appliedPercent = readHitAppliedMultPercent(hit)
-  if (appliedPercent === 0) return 'event'
-  const definedPercent = Number(hit.effectiveBaseMult) || 0
-  if (definedPercent === 0 || appliedPercent !== definedPercent) return 'prepared'
-  return resolveSkillMultiplierSettings(hit.skill).multiplierMode === 'growth' ? 'growth' : 'fixed'
+  const { multiplierMode } = resolveSkillMultiplierSettings(hit.skill)
+  if (multiplierMode === 'event') return 'event'
+  if (readHitAppliedMultPercent(hit) !== hit.effectiveBaseMult) return 'prepared'
+  return multiplierMode
 }
 
 function hasPanelMods(extraMods: PreparedSkillExtraMods | null | undefined): boolean {

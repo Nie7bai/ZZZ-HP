@@ -27,7 +27,7 @@ function assertInvalidMultiplierDefinition(run, field, pattern) {
   })
 }
 
-test('P1 固定模式规范化为有限非零倍率并忽略等级键', () => {
+test('P1 固定模式规范化为有限倍率并忽略等级键', () => {
   const definition = normalizeSkillMultiplierDefinition({
     damageType: 'direct',
     multiplierMode: 'fixed',
@@ -153,19 +153,19 @@ test('P1 显式非法模式、成长参数、修正与极性拒绝写入', () =>
     /倍率模式无效/,
   )
   assertInvalidMultiplierDefinition(
-    () => normalizeSkillMultiplierDefinition({ multiplierMode: 'fixed', baseMult: 0 }),
+    () => normalizeSkillMultiplierDefinition({ multiplierMode: 'fixed', baseMult: '' }),
     'baseMult',
-    /按事件计算/,
+    /固定倍率/,
   )
   assertInvalidMultiplierDefinition(
     () => normalizeSkillMultiplierDefinition({ multiplierMode: 'fixed' }),
     'baseMult',
-    /非零/,
+    /固定倍率/,
   )
   assertInvalidMultiplierDefinition(
     () => normalizeSkillMultiplierDefinition({ multiplierMode: 'fixed', baseMult: Number.NaN }),
     'baseMult',
-    /非零/,
+    /固定倍率/,
   )
   assertInvalidMultiplierDefinition(
     () => normalizeSkillMultiplierDefinition({
@@ -350,7 +350,7 @@ test('P1 局部保存沿用已存值并按 null 或空串重置修正', () => {
       { previous: eventPrevious, damageType: 'disorder' },
     ),
     'baseMult',
-    /按事件计算/,
+    /固定倍率/,
   )
 })
 
@@ -602,7 +602,7 @@ test('P1 持续跟随随源切换成长与事件模式并清除失效字段', ()
   const disabled = inheritSkillDefinition(sourceWithoutIntrinsic, clone)
   assert.equal(Object.hasOwn(disabled, 'intrinsicMultipliers'), false)
 })
-test('K7 管理侧已有固定招式填零时报告错误且不写入', async (t) => {
+test('K7 管理侧保存固定零倍率，快照只接收可区分新旧的记录', async (t) => {
   const row = {
     id: 'sk-multiplier-consolidation',
     agent_id: 'hugo',
@@ -618,31 +618,7 @@ test('K7 管理侧已有固定招式填零时报告错误且不写入', async (t
     creation_source: 'manual',
     clone_relation_mode: 'none',
   }
-  const writes = []
-  const query = async (sql, params = []) => {
-    const statement = String(sql).replaceAll(String.fromCharCode(96), '').trim().replace(/\s+/g, ' ')
-    if (/^(?:CREATE|ALTER) TABLE /i.test(statement)) return [{ affectedRows: 0 }]
-    if (/^SELECT .* FROM calculator_skills WHERE id IN /i.test(statement)) {
-      return [params.map(id => ({ id }))]
-    }
-    if (/^DELETE FROM calculator_skills WHERE id IN/i.test(statement)) return [{ affectedRows: 0 }]
-    if (/^SELECT .* FROM calculator_skills WHERE id = \?/i.test(statement)) {
-      assert.equal(params[0], row.id)
-      return [[row]]
-    }
-    if (/^INSERT INTO calculator_skills /i.test(statement)) {
-      writes.push(params)
-      return [{ affectedRows: 1 }]
-    }
-    if (/^UPDATE calculator_skills SET definition_revision = /i.test(statement)) return [{ affectedRows: 0 }]
-    throw new Error('隔离招式夹具意外 SQL ' + statement)
-  }
-  t.mock.method(pool, 'query', query)
-  t.mock.method(pool, 'execute', query)
-  t.mock.method(pool, 'getConnection', async () => ({
-    query, execute: query, beginTransaction: async () => {}, commit: async () => {},
-    rollback: async () => {}, release() {},
-  }))
+  const { rows } = memorySkillPool(t, [row])
   const requests = [
     { id: row.id, name: '草稿试填倍率', multiplierMode: 'fixed', baseMult: 0 },
     { id: row.id, name: '草稿试填倍率', baseMult: 0 },
@@ -655,10 +631,23 @@ test('K7 管理侧已有固定招式填零时报告错误且不写入', async (t
       json(payload) { this.body = payload; return this },
     }
     await saveSkill({ body }, params)
-    assert.equal(params.statusCode, 400, JSON.stringify(params.body))
-    assert.match(params.body.message, /按事件计算/)
+    assert.equal(params.statusCode, 200, JSON.stringify(params.body))
+    assert.equal(params.body.data.multiplierMode, 'fixed')
+    assert.equal(params.body.data.baseMult, 0)
+    assert.equal(rows.get(row.id).multiplier_mode, 'fixed')
+    assert.equal(rows.get(row.id).base_mult, 0)
   }
-  assert.equal(writes.length, 0)
+  const document = {
+    id: 'k7-snapshot-fixed-zero', name: '导入固定零', damageType: 'direct', multiplierMode: 'fixed', baseMult: 0,
+  }
+  await assert.rejects(importCalculatorBuffSnapshot({ skills: [document] }), /一次性迁移/)
+  assert.equal(rows.has(document.id), false)
+  await importCalculatorBuffSnapshot({
+    skills: [{ ...document, multiplierCorrectionPercent: 100, isPolarDisorder: false }],
+  })
+  const reopened = (await listSkills()).find(skill => skill.id === document.id)
+  assert.equal(reopened.multiplierMode, 'fixed')
+  assert.equal(reopened.baseMult, 0)
 })
 function memorySkillPool(t, records = [], options = {}) {
   const rows = new Map(records.map((row) => [row.id, { ...row }]))
@@ -746,7 +735,7 @@ test('K7 保存与网页快照对同批非法倍率字段给出同一拒绝口�
   }
   const cases = [
     [{ multiplierMode: 'other' }, 'multiplierMode', /倍率模式/],
-    [{ baseMult: 0 }, 'baseMult', /按事件计算/],
+    [{ baseMult: '' }, 'baseMult', /固定倍率/],
     [{ multiplierMode: 'event' }, 'baseMult', /事件模式/],
     [{ multiplierMode: 'growth', damagePercentage: 20000, damagePercentageGrowth: 1000 },
       'multiplierTalentLevelKey', /等级类别/],

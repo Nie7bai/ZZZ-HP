@@ -69,7 +69,7 @@ function createSkillForm(agentId = '') {
     damageType: 'direct' as SkillDamageType,
     skillTypes: [] as SkillTypeId[],
     intrinsicMultipliers: undefined as SkillIntrinsicMultipliers | undefined,
-    baseMult: 0,
+    baseMult: 0 as number | '',
     multiplierCorrectionPercent: 100 as number | '',
     isPolarDisorder: false,
     settlementMult: 0,
@@ -188,7 +188,7 @@ const privateSkillDraft = ref({
   damageType: 'direct' as SkillDamageType,
   skillTypes: ['basic'] as SkillTypeId[],
   intrinsicMultipliers: undefined as SkillIntrinsicMultipliers | undefined,
-  baseMult: 0,
+  baseMult: 0 as number | '',
   multiplierMode: 'event' as SkillMultiplierMode,
   multiplierCorrectionPercent: 100 as number | '',
   isPolarDisorder: false,
@@ -468,8 +468,8 @@ async function savePrivateSkillInGroup() {
     const anomaly = skillNeedsDualAgents(draft.damageType)
     const settings = normalizeSkillMultiplierDefinition({
       damageType: draft.damageType,
-      baseMult: draft.baseMult,
-      multiplierMode: draft.baseMult === 0 ? 'event' : 'fixed',
+      baseMult: draft.baseMult === '' ? undefined : draft.baseMult,
+      multiplierMode: draft.multiplierMode,
       multiplierCorrectionPercent: draft.multiplierCorrectionPercent === '' ? undefined : draft.multiplierCorrectionPercent,
       isPolarDisorder: draft.isPolarDisorder,
     })
@@ -548,7 +548,9 @@ async function saveItem() {
     const anomaly = skillNeedsDualAgents(form.value.damageType)
     const original = selectedSkill.value
     const { multiplierMode, multiplierCorrectionPercent, isPolarDisorder } = form.value
-    const baseMult = multiplierMode === 'event' ? 0 : Number(form.value.baseMult)
+    const baseMult = multiplierMode === 'event'
+      ? 0
+      : form.value.baseMult === '' ? undefined : form.value.baseMult
     const settings = isFollowing.value ? null : normalizeSkillMultiplierDefinition({
       damageType: form.value.damageType,
       baseMult,
@@ -566,7 +568,7 @@ async function saveItem() {
       damageType: form.value.damageType,
       skillTypes: anomaly ? [] : [...form.value.skillTypes],
       intrinsicMultipliers: form.value.intrinsicMultipliers,
-      baseMult,
+      baseMult: baseMult ?? 0,
       settlementMult: Number(form.value.settlementMult) || 0,
       element: form.value.element,
       ownerGroupId: form.value.ownerGroupId || null,

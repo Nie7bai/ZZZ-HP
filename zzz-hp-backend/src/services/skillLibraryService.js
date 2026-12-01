@@ -8,6 +8,7 @@ import {
   computeSkillGrowthBaseMultPercent,
   inferSkillCreationSourceForImport,
   inheritSkillDefinition,
+  isLegacyFixedZeroSkillDefinition,
   isSkillCloneSource,
   normalizeSkillIntrinsicMultipliers,
   normalizeSkillMultiplierDefinition,
@@ -952,6 +953,9 @@ export function assertValidSkillSnapshotDocuments(docs) {
     if (doc.id !== id) throw new Error('计算器快照招式 ID 不能有前后空白 ' + doc.id)
     seen.add(id)
     assertCurrentSkillTargetDocument(doc, '计算器快照招式')
+    if (isLegacyFixedZeroSkillDefinition(doc)) {
+      throw new SkillMultiplierValidationError('旧格式零倍率需要一次性迁移后导入', 'baseMult')
+    }
     const damageType = String(doc.damageType ?? 'direct') || 'direct'
     normalizeSkillMultiplierDefinition(doc, { damageType })
   }

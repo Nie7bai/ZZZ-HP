@@ -13,11 +13,13 @@ Object.defineProperty(globalThis, 'localStorage', {
 const {
   CustomSkillMigrationRequiredError,
   loadCustomSkills,
+  parseCustomSkillList,
   removeCustomSkill,
   saveCustomSkills,
   upsertCustomSkill,
 } = await import('../src/utils/skillLibrary.ts')
 const { skillFingerprint } = await import('../src/utils/schemePack.ts')
+const { findPresetSkillDefinitionProblems } = await import('../src/api/calculatorBuffs.ts')
 
 const CUSTOM_KEY = 'zzz-hp-skill-library-custom'
 const currentSkill = {
@@ -56,6 +58,12 @@ assert.equal(loadCustomSkills().length, 1)
 saveCustomSkills([{ ...currentSkill, name: '改名后' }])
 assert.equal(JSON.parse(stored.get(CUSTOM_KEY))[0].name, '改名后')
 assert.equal(upsertCustomSkill({ ...currentSkill, baseMult: 300 })[0].baseMult, 300)
+const zero = { ...currentSkill, baseMult: 0 }
+assert.deepEqual(findPresetSkillDefinitionProblems(zero), [])
+assert.equal(parseCustomSkillList([zero])[0].multiplierMode, 'fixed')
+assert.equal(upsertCustomSkill(zero)[0].baseMult, 0)
+assert.equal(loadCustomSkills()[0].multiplierMode, 'fixed')
+assert.equal(loadCustomSkills()[0].baseMult, 0)
 assert.deepEqual(removeCustomSkill('skill-current-1'), [])
 assert.equal(JSON.parse(stored.get(CUSTOM_KEY)).length, 0)
 
@@ -82,6 +90,14 @@ assert.equal(stored.get(CUSTOM_KEY), legacyBytes)
 const nullRetired = { ...currentSkill, id: 'skill-null-retired', intrinsicMultipliers: { directDmgMult: null } }
 resetStore([nullRetired])
 assert.throws(() => loadCustomSkills(), CustomSkillMigrationRequiredError)
+
+const oldFixedZero = { ...currentSkill, baseMult: 0 }
+delete oldFixedZero.multiplierCorrectionPercent
+delete oldFixedZero.isPolarDisorder
+resetStore([oldFixedZero])
+assert.throws(() => loadCustomSkills(), CustomSkillMigrationRequiredError)
+assert.throws(() => parseCustomSkillList([oldFixedZero]), /一次性迁移/)
+assert.equal(stored.get(CUSTOM_KEY), JSON.stringify([oldFixedZero]))
 
 // 5) 现行指纹不再含退役 baseMultFactor
 const fingerprint = skillFingerprint({

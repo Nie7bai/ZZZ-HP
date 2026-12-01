@@ -18,8 +18,8 @@ const draft = defineModel<{
   damageType: SkillDamageType
   skillTypes: SkillTypeId[]
   intrinsicMultipliers?: SkillIntrinsicMultipliers
-  baseMult: number
-  multiplierMode?: SkillMultiplierMode
+  baseMult: number | ''
+  multiplierMode: SkillMultiplierMode
   multiplierCorrectionPercent: number | ''
   isPolarDisorder: boolean
   settlementMult: number
@@ -64,9 +64,7 @@ function onDamageTypeUserChange(event: Event) {
   draft.value.settlementMult = 0
 }
 
-const multiplierMode = computed(() =>
-  draft.value.multiplierMode ?? (unsetSkillMult(draft.value.baseMult) ? 'event' : 'fixed'),
-)
+const multiplierMode = computed(() => draft.value.multiplierMode)
 const multiplierModeLabel = computed(() => SKILL_MULTIPLIER_MODE_LABELS[multiplierMode.value])
 
 const multiplierSource = computed(() => skillEventMultiplierSource(draft.value.damageType))
@@ -77,22 +75,6 @@ function onMultiplierModeChange(event: Event) {
   draft.value.multiplierMode = next
   if (next === 'event') draft.value.baseMult = 0
 }
-
-function restoreEventModeIfEmpty() {
-  if (unsetSkillMult(draft.value.baseMult)) draft.value.multiplierMode = 'event'
-}
-
-const baseMultInput = computed({
-  get: () => unsetSkillMult(draft.value.baseMult) ? '' : draft.value.baseMult,
-  set: (value: string | number) => {
-    if (value === '' || value == null) {
-      draft.value.baseMult = 0
-      return
-    }
-    const next = Number(value)
-    draft.value.baseMult = Number.isFinite(next) ? next : 0
-  },
-})
 
 const settlementMultInput = computed({
   get: () => (unsetSkillMult(draft.value.settlementMult) ? '' : draft.value.settlementMult),
@@ -181,7 +163,7 @@ function toggleSkillType(id: SkillTypeId) {
     </label>
     <label v-if="!readonly && multiplierMode === 'fixed'">
       <span>{{ multFieldLabel }}</span>
-      <input v-model="baseMultInput" type="number" step="any" placeholder="留空时按事件计算" @blur="restoreEventModeIfEmpty" />
+      <input v-model.number="draft.baseMult" type="number" step="any" />
     </label>
     <label v-else-if="multiplierMode !== 'event'">
       <span>定义倍率%</span>

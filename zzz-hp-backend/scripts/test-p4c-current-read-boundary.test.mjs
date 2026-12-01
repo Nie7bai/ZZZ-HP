@@ -121,11 +121,13 @@ test('P4c 旧个人存储显式 fixed 且 baseMult 为 0 按事件回落', () =>
   assert.equal(converted.skill.multiplierTalentLevelKey, null)
 })
 
-test('P4c 现行格式固定 0 仍拒绝写入', () => {
-  assert.throws(() => normalizeSkillMultiplierDefinition({
+test('P4c 现行固定 0 仍是固定模式，离线转换保留实值', () => {
+  const normalized = normalizeSkillMultiplierDefinition({
     multiplierMode: 'fixed',
     baseMult: 0,
-  }), /按事件计算/)
+  })
+  assert.equal(normalized.multiplierMode, 'fixed')
+  assert.equal(normalized.baseMult, 0)
   const current = {
     id: 'sk-current-zero',
     damageType: 'direct',
@@ -135,8 +137,9 @@ test('P4c 现行格式固定 0 仍拒绝写入', () => {
     isPolarDisorder: false,
   }
   const converted = resolveSkillConversion(current)
-  assert.equal(converted.status, 'rejected')
-  assert.equal(converted.reasons[0].field, 'baseMult')
+  assert.equal(converted.status, 'accepted')
+  assert.equal(converted.skill.multiplierMode, 'fixed')
+  assert.equal(converted.skill.baseMult, 0)
 })
 
 test('P4c 修正或极性仍为 SQL NULL 的现行模式行待迁移，合法 100/0 不误伤', async (t) => {

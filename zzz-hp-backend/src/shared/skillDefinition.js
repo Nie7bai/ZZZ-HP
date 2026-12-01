@@ -365,6 +365,15 @@ export function findIncompatibleSkillMultiplierFields(skill) {
   return incompatible
 }
 
+/** 旧存储曾以无现行标记的 fixed/0 表示按事件取值。 */
+export function isLegacyFixedZeroSkillDefinition(skill) {
+  return isPlainRecord(skill) &&
+    skill.multiplierMode === 'fixed' &&
+    readFiniteNumber(skill.baseMult) === 0 &&
+    !hasDefinedOwn(skill, 'multiplierCorrectionPercent') &&
+    !hasDefinedOwn(skill, 'isPolarDisorder')
+}
+
 /**
  * 写入前拒绝新旧非决算字段混用的文档（Spec §2.2）。
  *
@@ -415,26 +424,11 @@ function resolveFixedBaseMult(request, previous, isPatch) {
   const explicit = hasDefinedOwn(request, 'baseMult') ? request.baseMult : undefined
   const raw = explicit !== undefined
     ? explicit
-    : (isPatch && previous ? previous.baseMult : undefined)
-  if (
-    raw == null ||
-    (typeof raw === 'string' && raw.trim() === '')
-  ) {
-    throw new SkillMultiplierValidationError(
-      '固定倍率需要有限的非零数值',
-      'baseMult',
-    )
-  }
+    : (isPatch && previous && previous.multiplierMode !== 'event' ? previous.baseMult : undefined)
   const numeric = readFiniteNumber(raw)
   if (numeric == null) {
     throw new SkillMultiplierValidationError(
-      '固定倍率需要有限的非零数值',
-      'baseMult',
-    )
-  }
-  if (numeric === 0) {
-    throw new SkillMultiplierValidationError(
-      '固定模式倍率为 0，请改用「按事件计算」',
+      '请输入有效的固定倍率',
       'baseMult',
     )
   }

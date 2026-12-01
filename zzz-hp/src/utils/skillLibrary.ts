@@ -7,6 +7,7 @@ import type {
 import { mapEventKindToCalc } from '@/utils/damageEvent'
 import {
   findIncompatibleSkillMultiplierFields,
+  isLegacyFixedZeroSkillDefinition,
   normalizeSkillIntrinsicMultipliers,
   normalizeSkillMultiplierDefinition,
   resolveSkillMultiplierDefinition,
@@ -133,6 +134,7 @@ function readStoredMultiplierMode(raw: Record<string, unknown>): Skill['multipli
 function findLegacyStoredFields(raw: Record<string, unknown>): string[] {
   const legacy: string[] = []
   if (readStoredMultiplierMode(raw) == null) legacy.push('multiplierMode')
+  if (isLegacyFixedZeroSkillDefinition(raw)) legacy.push('baseMult')
   legacy.push(...findIncompatibleSkillMultiplierFields(raw))
   return legacy
 }
@@ -344,6 +346,13 @@ export function normalizeCustomSkillBatchForWrite(records: unknown[]): Skill[] {
   records.forEach((raw, index) => {
     if (!isPlainSkillRecord(raw)) {
       issues.push({ index, id: '', field: 'skill', message: '招式记录必须是对象' })
+      return
+    }
+    if (isLegacyFixedZeroSkillDefinition(raw)) {
+      issues.push({
+        index, id: String(raw.id ?? '').trim(), field: 'baseMult',
+        message: '旧格式零倍率需要一次性迁移后导入',
+      })
       return
     }
     try {

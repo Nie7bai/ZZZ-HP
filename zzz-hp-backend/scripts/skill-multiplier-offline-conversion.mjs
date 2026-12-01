@@ -1,5 +1,5 @@
 /**
- * 招式倍率一次性存量转换与方案预检（Spec v0.3 §5、§5.2、K8–K9）。
+ * 招式倍率一次性存量转换与方案预检（Spec §5、K8–K9）。
  *
  * 纯离线模块：把旧 baseMult、baseMultFactor 和 intrinsicMultipliers 中的非决算
  * 字段转换为现行 multiplierMode、单一 multiplierCorrectionPercent、
@@ -24,6 +24,7 @@ import {
   SKILL_TALENT_LEVEL_KEYS,
   computeSkillGrowthBaseMultPercent,
   findIncompatibleSkillMultiplierFields,
+  isLegacyFixedZeroSkillDefinition,
   normalizeSkillIntrinsicMultipliers,
   normalizeSkillMultiplierDefinition,
   resolveSkillTalentLevelKey,
@@ -192,7 +193,7 @@ export function resolveLegacySkillMultiplierMode(skill) {
  * 否则按旧规则回落固定。
  *
  * @param {Record<string, any>} skill
- * @returns {{ multiplierMode: 'fixed' | 'growth', multiplierTalentLevelKey: string | null }}
+ * @returns {{ multiplierMode: 'fixed' | 'growth' | 'event', multiplierTalentLevelKey: string | null }}
  */
 export function resolveExplicitLegacySkillMultiplierMode(skill) {
   if (skill.multiplierMode === 'growth') {
@@ -202,7 +203,6 @@ export function resolveExplicitLegacySkillMultiplierMode(skill) {
     if (supportsSkillGrowth(skill.damageType) && talentLevelKey != null) {
       return { multiplierMode: 'growth', multiplierTalentLevelKey: talentLevelKey }
     }
-    return { multiplierMode: 'fixed', multiplierTalentLevelKey: null }
   }
   // 显式 fixed 但旧基准倍率为 0：旧入口按事件取值回落（§5.1 第 1 项）。
   if ((readFiniteNumber(skill.baseMult) ?? 0) === 0) {
@@ -246,13 +246,8 @@ export function classifySkillDefinitionFormat(skill) {
   }
   const hasAnyCurrentField =
     currentOnlyMarkers.length > 0 || hasDefinedField(skill, 'multiplierMode')
-  // 冻结旧 skillLibrary.ts 会写出 multiplierMode:'fixed' 且 baseMult 0 的记录：
-  // 旧入口按事件取值回落；带现行专属字段的固定 0 仍按现行格式拒绝。
-  if (
-    skill.multiplierMode === 'fixed' &&
-    (readFiniteNumber(skill.baseMult) ?? 0) === 0 &&
-    currentOnlyMarkers.length === 0
-  ) {
+  // 旧存储用无现行标记的 fixed/0 表示按事件取值，现行固定 0 则使用实值。
+  if (isLegacyFixedZeroSkillDefinition(skill)) {
     return { kind: 'legacy-explicit', retiredFields, currentOnlyMarkers }
   }
   if (hasAnyCurrentField) {
@@ -494,7 +489,22 @@ function resolveLegacySkillConversion(skill, options = {}) {
         oldValue: intrinsic[baseField],
         triggerSamples: describeTriggerSamples(zeroTotalSamples),
       })
+    } else if (multiplierMode !== 'event') {
+      reasons.push({
+        field: 'baseMult',
+        reason: '旧版合计为 0 时采用事件倍率，现行固定与成长按 0 结算，无法自动等价',
+        oldValue: skill.baseMult,
+        triggerSamples: describeTriggerSamples(zeroTotalSamples),
+      })
     }
+  }
+  if (multiplierMode === 'event' && hasNonzeroTotalSample) {
+    reasons.push({
+      field: 'extraMods.baseMult',
+      reason: '旧事件倍率曾由准备项覆写，现行事件模式按事件取值，无法自动等价',
+      oldValue: nonzeroTotalSamples[0].extraBaseMult,
+      triggerSamples: describeTriggerSamples(nonzeroTotalSamples),
+    })
   }
   if (
     skill.damageType === 'disorder' &&

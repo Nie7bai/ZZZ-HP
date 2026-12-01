@@ -137,6 +137,7 @@ const { computeDamageResult } = await import('../src/utils/damageCalc.ts')
 const { disorderLabelFromResult } = await import('../src/utils/damageEvent.ts')
 const { buildEventValueTips, buildEventZoneDisplay, describeEventSkillMultiplier } = await import('../src/utils/eventDamageSourceTips.ts')
 const { dummyBangboo, makePanel, makePanelCtx, mindscapeWithEffects, testAgent, testSlot } = await import('./_effectPipelineHarness.mjs')
+const { eventFixture, eventRuntimeInput } = await import('./_eventElementHarness.mjs')
 
 function evaluate(skill, options = {}) {
   invalidateBuffCatalogCache()
@@ -254,19 +255,77 @@ function withCurrentMultiplier(skill, fields) {
   return { ...rest, multiplierCorrectionPercent: 100, isPolarDisorder: false, ...fields }
 }
 
-await check('K1 同一事件入口区分固定、等级成长、事件倍率和成长零值回落', () => {
+await check('K1 同一事件入口区分固定、等级成长与事件倍率', () => {
   const fixed = withCurrentMultiplier(hugo, { multiplierMode: 'fixed', baseMult: 250 })
   const growth = withCurrentMultiplier(hugo, {
     multiplierMode: 'growth', multiplierTalentLevelKey: 'special',
     damagePercentage: 20000, damagePercentageGrowth: 1000,
   })
   const event = withCurrentMultiplier(hugo, { multiplierMode: 'event', baseMult: 0 })
-  const growthZero = { ...growth, damagePercentage: -11000 }
   assert.equal(evaluate(fixed).directDmgMultZone, 2.5)
   assert.equal(evaluate(growth).directDmgMultZone, 3.1)
   assert.equal(evaluate(event, { ownerPanel: { directDmgMult: 125 } }).directDmgMultZone, 1.25)
   assert.equal(evaluate(event, { ownerPanel: { directDmgMult: 160 } }).directDmgMultZone, 1.6)
-  assert.equal(evaluate(growthZero, { ownerPanel: { directDmgMult: 125 } }).directDmgMultZone, 1.25)
+})
+
+await check('K1 固定为零、成长为零和准备项抵消都保留倍率来源', () => {
+  const fixedZero = withCurrentMultiplier(hugo, { multiplierMode: 'fixed', baseMult: 0 })
+  const growthZero = withCurrentMultiplier(hugo, {
+    multiplierMode: 'growth', multiplierTalentLevelKey: 'special',
+    damagePercentage: -11000, damagePercentageGrowth: 1000,
+  })
+  for (const [skill, preparedBase, source] of [
+    [fixedZero, undefined, '固定倍率'],
+    [growthZero, undefined, '技能等级 Lv.12'],
+    [{ ...fixedZero, baseMult: 250 }, -250, '招式倍率与准备项合计'],
+  ]) {
+    assert.equal(evaluate(skill, {
+      preparedBase, ownerPanel: { directDmgMult: 125 }, compareAffix: true, compareMultiplierSource: true,
+      checkDetail(calculation) {
+        assert.equal(calculation.evaluation.result.directDmgMultZone, 0)
+        assert.equal(calculation.evaluation.perHit, 0)
+        assert.deepEqual(describeEventSkillMultiplier(calculation), {
+          source, effectivePercent: '0%', correctionPercent: '100%',
+        })
+      },
+    }).directDmgMultZone, 0)
+  }
+})
+
+await check('K1 事件模式按事件取值，旧准备项加值不改变来源', () => {
+  const skill = withCurrentMultiplier(hugo, { multiplierMode: 'event', baseMult: 0 })
+  assert.equal(evaluate(skill, {
+    preparedBase: 250, ownerPanel: { directDmgMult: 125 }, compareAffix: true, compareMultiplierSource: true,
+    checkDetail(calculation) {
+      assert.equal(calculation.evaluation.result.skillMultiplierEvaluation.source, 'event')
+      assert.equal(describeEventSkillMultiplier(calculation)?.effectivePercent, '125%')
+    },
+  }).directDmgMultZone, 1.25)
+})
+
+await check('K1 固定零倍率通过七种实际伤害事件的求值与详情', () => {
+  const panel = makePanel({
+    directDmgMult: 125, attributeAnomalyMult: 125, anomalyReleaseMult: 125, radianceMult: 125,
+    disorderBaseMult: 450, turbulenceBaseMult: 450, anomalyDuration: 4,
+  })
+  const power = testAgent('power', { element: '电' })
+  for (const damageType of ['direct', 'sharpen', 'attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance']) {
+    const radiance = damageType === 'radiance'
+    const owner = testAgent('owner', radiance ? { name: '蕾米埃尔', element: '流明' } : { element: '风' })
+    const fixture = eventFixture({
+      damageType, effects: [], agents: [owner, power], panels: { owner: panel, power: panel },
+      skillDefinition: { multiplierMode: 'fixed', baseMult: 0 },
+      prepared: [{ id: 'prepared', skillId: 'event-skill', anomalyPowerAgentId: radiance ? 'owner' : 'power',
+        triggerAgentId: 'owner' }],
+    })
+    const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture))
+    const numbers = runtime.getHitNumbers(fixture.hits[0])
+    const detail = runtime.getHitDetail(fixture.hits[0])
+    assert.ok(numbers && detail, damageType)
+    assert.equal(numbers.perHit, detail.evaluation.perHit, damageType)
+    assert.equal(numbers.result.skillMultiplierEvaluation.source, 'fixed', damageType)
+    assert.equal(describeEventSkillMultiplier(detail)?.effectivePercent, '0%', damageType)
+  }
 })
 
 await check('K4 同一事件的极性和数值修正分别生效', () => {
@@ -336,15 +395,19 @@ await check('K11 固定紊乱最终倍率乘入有效修正且不再受时间补
   assert.equal(evaluate(skill, { panelCorrection: 120, seconds: 8 }).disorderZone, 2.4)
   assert.equal(evaluate(skill, { panelCorrection: 120, seconds: 4, preparedBase: -800,
     checkDetail(calculation) {
-      assert.equal(describeEventSkillMultiplier(calculation)?.source, '异常强度提供者的基础倍率与时间补偿')
+      assert.deepEqual(describeEventSkillMultiplier(calculation), {
+        source: '招式倍率与准备项合计', effectivePercent: '0%', correctionPercent: '25%',
+      })
+      assert.equal(calculation.evaluation.result.skillMultiplierEvaluation.fixedFinalPercent, 0)
+      assert.ok(!buildEventZoneDisplay(calculation).some(row => row.label === '异常持续时间'))
     },
-  }).disorderZone, 2.85)
+  }).disorderZone, 0)
   const byEvent = { ...skill, baseMult: 0, multiplierMode: 'event' }
   assert.equal(evaluate(byEvent, { panelCorrection: 120, seconds: 4, preparedBase: 800,
     checkDetail(calculation) {
-      assert.equal(describeEventSkillMultiplier(calculation)?.source, '准备项倍率')
+      assert.equal(describeEventSkillMultiplier(calculation)?.source, '异常强度提供者的基础倍率与时间补偿')
     },
-  }).disorderZone, 2.4)
+  }).disorderZone, 2.85)
 })
 
 await check('P3 已有倍率再加准备项时，数值和详情记录实际合计来源', () => {
@@ -491,7 +554,7 @@ await check('P2B 无法合法写入时保存前拒绝且存储不变', async () 
   const before = storageSnapshot()
   assert.throws(
     () => upsertCustomSkill({
-      id: 'p2b-bad', name: '固定零值', damageType: 'direct', multiplierMode: 'fixed', baseMult: 0,
+      id: 'p2b-bad', name: '固定倍率留空', damageType: 'direct', multiplierMode: 'fixed',
     }),
     error => error instanceof CustomSkillValidationError && error.issues[0].field === 'baseMult',
   )

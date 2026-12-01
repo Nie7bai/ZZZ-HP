@@ -265,6 +265,33 @@ test('K9 第三份：一条可等价招式 + 实际引用 -> 1+0，引用与方�
   assert.equal(report.inputs[0].references[0].skillId, 'sk-miyabi-direct-muz2i0us')
 })
 
+test('K9 旧零值回落与事件准备项覆写都须先证明等价', () => {
+  for (const [baseMult, extra, field] of [
+    [1500, -1500, 'baseMult'],
+    [0, 17, 'extraMods.baseMult'],
+  ]) {
+    const skill = { ...MIYABI_DIRECT, baseMult }
+    const pack = schemePack(skill.id)
+    pack.schemes['k9/third'].slots[0].prepared[0].extraMods = { baseMult: extra }
+    const before = JSON.stringify(pack)
+    const report = precheckSchemeConversion({ catalogue: { skills: [skill] }, schemes: pack })
+    assert.equal(report.status, 'rejected')
+    assert.equal(report.writeCount, 0)
+    assert.equal(report.schemeDocument, null)
+    const reason = report.triggers[0].reasons.find(item => item.field === field)
+    assert.ok(reason.triggerSamples.some(sample => sample.position?.preparedId === 'prep-1'))
+    assert.equal(JSON.stringify(pack), before)
+  }
+
+  const growth = resolveSkillConversion({
+    ...ALEXANDRINA_GROWTH, damagePercentage: -11000, damagePercentageGrowth: 1000,
+  })
+  assert.equal(growth.status, 'rejected')
+  assert.ok(growth.reasons.some(item =>
+    item.field === 'baseMult' && item.triggerSamples.some(sample => sample.level === 12),
+  ))
+})
+
 test('方案引用的招式缺少切换前定义 -> 整批拒绝并定位引用', () => {
   const catalogue = { skills: [{ ...MIYABI_DIRECT }] }
   const pack = schemePack('sk-missing-definition')

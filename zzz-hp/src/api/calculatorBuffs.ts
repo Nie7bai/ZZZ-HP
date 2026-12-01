@@ -189,7 +189,7 @@ export function findPresetSkillDefinitionProblems(skill: unknown): string[] {
   }
   const baseMult = record.baseMult
   if (mode === 'event' && baseMult !== 0) problems.push('baseMult')
-  if (mode === 'fixed' && (typeof baseMult !== 'number' || !Number.isFinite(baseMult) || baseMult === 0)) {
+  if (mode === 'fixed' && (typeof baseMult !== 'number' || !Number.isFinite(baseMult))) {
     problems.push('baseMult')
   }
   problems.push(...findIncompatibleSkillMultiplierFields(record))
