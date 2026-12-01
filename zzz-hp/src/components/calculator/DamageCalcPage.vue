@@ -1042,7 +1042,7 @@ const flowInvolvedSlotIndexes = computed(() => {
 /**
  * 流程增益表 / 行级例外弹窗的输入 = 「所有人的 team 增益 + 参与角色的 self 增益」并集 + 额外 Buff。
  *
- * 定稿口径（dev-docs/skill-buff-per-row.md 第十一轮）：**受益者维度** —— 不参与的角色，
+ * 定稿口径（dev-docs/calculator/buffs/skill-buff-per-row.md 第十一轮）：**受益者维度** —— 不参与的角色，
  * 其个人增益列**不出现**。所以对每个参与角色各收集一次、按 `effect.id` 去重合并。
  * 额外 Buff 单独收集、不进勾选器，但它也要能在表里按行关。
  */
@@ -1537,7 +1537,7 @@ const activeFinalPanelPreview = computed(() => {
 })
 
 /**
- * 「确定导入」——**唯一**的面板写盘入口（`dev-docs/affix-calc-manual.md` §1.4）。
+ * 「确定导入」——**唯一**的面板写盘入口（`dev-docs/calculator/affixes/affix-calc-manual.md` §1.4）。
  *
  * 写哪一份由弹窗里点确定时所在的子页决定：面板页写「面板导入」那份，词条页写「词条导入」那份。另一份原样保留。
  *
@@ -1592,7 +1592,7 @@ function applyUnifiedImport(payload: UnifiedPresetConfirmPayload) {
 
 /**
  * 手动切换某角色当前生效的那份面板：只改 `active`，两份面板本身原样不动。
- * 切换后全页面按新面板重算（口径见 `dev-docs/affix-calc-manual.md` §1.5）。
+ * 切换后全页面按新面板重算（口径见 `dev-docs/calculator/affixes/affix-calc-manual.md` §1.5）。
  */
 function setSlotPanelActiveSource(agentId: string, kind: AgentPanelSourceKind) {
   if (!agentId) return

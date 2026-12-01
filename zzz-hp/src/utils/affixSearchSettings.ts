@@ -13,7 +13,7 @@ import {
  * 词条「求最优分配」搜索设置（本机独立存盘）。
  *
  * 存的是四项搜索参数（预设 + 自定义值）与高级区展开状态。
- * **不混入**词条库、方案包或游戏规则那套 `localStorage` 键，见 `dev-docs/词条最优分配.md`。
+ * **不混入**词条库、方案包或游戏规则那套 `localStorage` 键，见 `dev-docs/calculator/affixes/词条最优分配.md`。
  */
 export const AFFIX_SEARCH_SETTINGS_STORAGE_KEY = 'zzz-hp-affix-search-settings-v1'
 

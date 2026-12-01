@@ -1,7 +1,7 @@
 /**
  * 伤害计算页状态存储：工作草稿的三态落盘 + 恢复兜底（源码守卫）
  *
- * 背景（见 dev-docs/damage-calc-state-storage.md）：
+ * 背景（见 dev-docs/storage/damage-calc-state-storage.md）：
  * 「敌方与环境」（enemyInput）与「额外 Buff」（extraGains）**只存在于 panelState**，
  * 而草稿落盘曾会在「取不到子组件快照」时写 `null` → 恢复端静默跳过 → 两块被默认值永久覆盖，
  * 只有从方案库手动重载才能救回。

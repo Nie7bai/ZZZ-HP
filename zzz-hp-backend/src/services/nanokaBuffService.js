@@ -2,7 +2,7 @@ import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillCondi
 /**
  * nanoka 增益入库服务：**抽取（extract）/ 智能解析（parse）/ 写入（apply）**。
  *
- * 规格：`dev-docs/nanoka-buff-extract-spec-v2-2026-10-16.md`（v2 + 文末「v3 变更」）。
+ * 规格：`dev-docs/data/nanoka/nanoka-buff-extract-spec-v2-2026-10-16.md`（v2 + 文末「v3 变更」）。
  *
  * 三条硬边界（用户口径）：
  *   1. **服务端不联网**：nanoka 详情一律由浏览器抓，经 `/extract` 传进来。

@@ -120,7 +120,7 @@ const emit = defineEmits<{
   'update:slotPanels': [patch: Record<string, AgentPanelSources>]
   /**
    * 当前组件内已无 emit 点（换人自动刷新转模面板已删除——面板只有「确定导入」能写，
-   * 见 dev-docs/affix-calc-manual.md §1.2；旧数据经页级接线读回），保留声明以对齐页级接线。
+   * 见 dev-docs/calculator/affixes/affix-calc-manual.md §1.2；旧数据经页级接线读回），保留声明以对齐页级接线。
    */
   'update:convertSlotPanels': [value: ConvertSlotPanels]
   'update:hitDamages': [value: Record<string, number>]
@@ -451,7 +451,7 @@ watch(
  * 面板计算链路用的统一评估上下文（`计算方式 = 面板导入 / 词条导入`）。
  *
  * 招式伤害只认「上下文 + 当前编辑角色的局外面板」，「面板从哪来」由 `skillFlowMainExternal` 决定 ——
- * 这条链路与最优词条分配链路共用同一段招式计算，见 `dev-docs/affix-calc-manual.md` §4（计算链路统一·步骤①~④）。
+ * 这条链路与最优词条分配链路共用同一段招式计算，见 `dev-docs/calculator/affixes/affix-calc-manual.md` §4（计算链路统一·步骤①~④）。
  */
 const calculationContextInput = computed(() => ({
     isMb: isMbMainAgent.value,

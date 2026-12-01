@@ -2048,7 +2048,7 @@ function stopAllocTimer(keepElapsed = true) {
 /**
  * 词条搜索设置（本机独立存盘）：预设 + 五项搜索参数 + 高级区展开状态。
  *
- * 参数各有白话解释，见 `dev-docs/词条最优分配.md`「改造：自适应 Beam」：
+ * 参数各有白话解释，见 `dev-docs/calculator/affixes/词条最优分配.md`「改造：自适应 Beam」：
  * - 初始候选门槛：单档收益只跟**本组最高**比，差太远的直接出局、后面不再回头捡；
  * - 候选兜底：每组按单档收益排前 N 名的一定保留；
  * - 路线保留比例：同一档数下只留接近最好的那批分法；
@@ -2517,7 +2517,7 @@ async function runAffixAllocation() {
         maxRetainedRoutes: affixSearchParams.value.maxRetainedRoutes,
         groupCaps: affixGroupCaps(affixLibraryState.value),
         // 组规则「不消耗总词条数」：普通库今天还没有这个开关（字段未落盘、无 UI），所以这里通常是空数组；
-        // 先按同一套口径接上，等词条库弹窗加上开关就能直接用（见 dev-docs/词条分配规则.md §3.5）。
+        // 先按同一套口径接上，等词条库弹窗加上开关就能直接用（见 dev-docs/calculator/affixes/词条分配规则.md §3.5）。
         freeRollGroups: affixLibraryState.value.groups
           .filter((group) => group.excludedFromTotalRolls)
           .map((group) => group.name),

@@ -5,16 +5,16 @@ alwaysApply: true
 
 # Git 与协作约定
 
-- 本机手册：`dev-docs/github-guide.md`。仓库政策：`ZZZ-HP/docs/policies/git-workflow.md`。
+- 本机手册：`dev-docs/workflow/github-guide.md`。仓库政策：`ZZZ-HP/docs/policies/git-workflow.md`。
 - **「拉最新 / 覆盖本地」**：GitHub 各分支 Updated 哪个最新拉哪个，不要猜版本号、不要默认 `main`。
 - 短命分支 `feature/*` / `fix/*` / `chore/*` / `release/x.y.z`，PR 合入 `main`。不要在 `3.1.x` 版本分支上 commit / push，不要直推日常改动到 `main`。
 - 提交用 Conventional Commits；一件事一个提交。版本三段 SemVer。
 - 勿提交 `.env`、证书、用户上传、`data/*`、`node_modules`；管理员密码永不入库。
-- **本地改动改完即 commit**：不必等指示、不必逐次汇报；一件事一个提交，保持每个提交可独立回滚。手册 `dev-docs/github-guide.md`。
+- **本地改动改完即 commit**：不必等指示、不必逐次汇报；一件事一个提交，保持每个提交可独立回滚。手册 `dev-docs/workflow/github-guide.md`。
 - **push 分级**（用户 2026-09-12 定的标准）：
   - **备份远端**（本机 `origin` = Gitee `qzl2077/ZZZ-HP`）：由 Agent 自行判断，必要时可推，作为异地保险；不必每次提交都推。
   - **权威仓库**（`https://github.com/Nie7bai/ZZZ-HP`，本机 `upstream`）：**仅在用户明确要求时推送**，不主动推。
-- **服务启停只有用户能做**：不自行启动 dev server、不 kill 进程、不改启动脚本 —— 除非当次明确要求。见 `dev-docs/dev-server-ops.md`。
+- **服务启停只有用户能做**：不自行启动 dev server、不 kill 进程、不改启动脚本 —— 除非当次明确要求。见 `dev-docs/operations/dev-server-ops.md`。
 
 ## PR 与分支的操作边界（用户 2026-10-31 定的硬规矩）
 
@@ -23,4 +23,4 @@ alwaysApply: true
 - **分支同样受控**：不私自新建 / 推送 / 删除分支（含远程分支）；需要时先说明用途并等确认。
 - **合并顺序**：用户没有明确指定顺序时，按 PR 的先后（编号/创建时间从早到晚）依次合并；跨多个 PR 时不得跳序。
 - **先告知未合并项**：准备合并前若发现仍有未合并的旧 PR（哪怕与本次无关），先告知用户，由用户判断顺序与去留。
-- 越权操作（擅自开 PR、合并、推分支）一律视为事故，事后要在 `dev-docs/github-guide.md` 记一笔。
+- 越权操作（擅自开 PR、合并、推分支）一律视为事故，事后要在 `dev-docs/workflow/github-guide.md` 记一笔。
