@@ -967,12 +967,12 @@ test('K8 发布招式逐条经现行快照写入口读回倍率、决算与关�
   const { readFile } = await import('node:fs/promises')
   const snapshotFile = new URL('./data/zzz-hp-calculator-buffs.json', import.meta.url)
   const { skills } = JSON.parse(await readFile(snapshotFile, 'utf8'))
-  assert.equal(skills.length, 1331)
+  assert.equal(skills.length, 1333)
   memorySkillPool(t)
   const imported = await importCalculatorBuffSnapshot({ skills })
   assert.deepEqual(imported.skills, { created: skills.length, updated: 0, skipped: 0, errors: [] })
   const readback = new Map((await listSkills()).map(skill => [skill.id, skill]))
-  assert.equal(readback.size, 1331)
+  assert.equal(readback.size, 1333)
   const sameProperties = [
     'baseMult', 'multiplierMode', 'multiplierTalentLevelKey', 'multiplierCorrectionPercent', 'isPolarDisorder',
     'settlementMult', 'intrinsicMultipliers', 'definitionRevision', 'clonedFromSkillId', 'cloneSourceRevision',
@@ -989,5 +989,5 @@ test('K8 发布招式逐条经现行快照写入口读回倍率、决算与关�
     }
     if (Object.hasOwn(actual, 'intrinsicMultipliers')) openDecision += 1
   }
-  assert.equal(openDecision, 165)
+  assert.equal(openDecision, 167)
 })
