@@ -161,7 +161,7 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
   const { JSDOM } = await import('jsdom')
   const dom = new JSDOM('<main id="app"></main>')
   const globals = new Map()
-  for (const key of ['window', 'document', 'Element', 'SVGElement']) {
+  for (const key of ['window', 'document', 'Element', 'SVGElement', 'Document', 'ShadowRoot', 'Node', 'HTMLElement']) {
     globals.set(key, Object.getOwnPropertyDescriptor(globalThis, key))
     Object.defineProperty(globalThis, key, {
       configurable: true,
@@ -227,7 +227,12 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
     globalThis.fetch = async (url) => {
       const key = String(url)
       let data
-      if (key.endsWith('/skills')) data = [a, { ...a, id: 'r8-skill-b' }]
+      if (key.endsWith('/skills')) data = [
+        a,
+        { ...a, id: 'r8-skill-b' },
+        { ...a, id: 'r9-skill-c', name: '队友招式', agentId: 'teammate' },
+        { ...a, id: 'r0-public-x', name: '公共招式', agentId: '' },
+      ]
       else if (key.endsWith('/skill-groups') || key.endsWith('/damage-event-modes')) data = []
       else if (key === '/api/calculator-buffs') data = { agents: [] }
       else throw new Error(`未提供测试请求 ${key}`)
@@ -245,11 +250,25 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
       matches[0].click()
       await nextTick()
     }
-    const mount = (mode, effect) => {
+    /** 招式选择器是固定遮罩上的弹窗：查找要落在弹窗里，而不是行内的按钮区。 */
+    const dialog = (root) => {
+      const found = root.querySelector('.buff-picker-modal')
+      if (!found) throw new Error('招式选择器弹窗没有打开')
+      return found
+    }
+    const tabLabels = (root) => [...dialog(root).querySelectorAll('.picker-tab')].map((button) => button.textContent.trim())
+    const searchInDialog = async (root, query) => {
+      const input = dialog(root).querySelector('input[aria-label="搜索招式"]')
+      input.value = query
+      input.dispatchEvent(new dom.window.Event('input'))
+      await nextTick()
+      return [...dialog(root).querySelectorAll('.skill-option')]
+    }
+    const mount = (mode, effect, agentId) => {
       const row = ref(buildEffectRows([effect])[0])
       const root = dom.window.document.createElement('div')
       dom.window.document.querySelector('#app').append(root)
-      const app = createApp({ setup: () => () => h(EffectRow, { row: row.value, contextMode: mode }) })
+      const app = createApp({ setup: () => () => h(EffectRow, { row: row.value, contextMode: mode, agentId }) })
       app.use(pinia)
       app.mount(root)
       return { root, effect: row.value.effects[0], close: () => { app.unmount(); root.remove() } }
@@ -266,18 +285,17 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
       initial.note = '只改备注'
       const repairing = mount(mode, save(initial))
       check(`${mode} 保存备注后仍显示待补`, repairing.root.querySelector('.target-warning')?.textContent === '招式目标待补')
+      check(`${mode} 弹窗未打开时行内不留选择器`,
+        repairing.root.querySelector('.buff-picker-modal') === null && repairing.root.querySelector('.skill-option') === null)
       await clickButton(repairing.root, '＋ 添加')
-      await clickButton(repairing.root, '指定招式')
-      const search = repairing.root.querySelector('input[aria-label="搜索招式"]')
-      search.value = a.id
-      search.dispatchEvent(new dom.window.Event('input'))
-      await nextTick()
-      const candidates = [...repairing.root.querySelectorAll('.skill-option')]
+      await clickButton(dialog(repairing.root), '指定招式')
+      const candidates = await searchInDialog(repairing.root, a.id)
       check(`${mode} 搜 ID 区分同名招式`, candidates.length === 1 && candidates[0].textContent.includes(a.id))
-      check(`${mode} 未勾选时不能提交`, repairing.root.querySelector('.confirm-target')?.disabled === true)
+      check(`${mode} 未勾选时不能提交`, dialog(repairing.root).querySelector('.primary')?.disabled === true)
       candidates[0].querySelector('input[type="checkbox"]').click()
       await nextTick()
-      await clickButton(repairing.root, '添加条件')
+      await clickButton(dialog(repairing.root), '添加条件')
+      check(`${mode} 提交后关闭弹窗`, dom.window.document.querySelector('.buff-picker-modal') === null)
       const saved = save(repairing.effect)
       repairing.close()
       const reopened = mount(mode, saved)
@@ -300,31 +318,45 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
       const multi = mount(mode, save(createEmptyBuffEffect({
         id: 'r8-multi', stat: 'dmgBonus', value: 20, skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
       })))
-      const pickCandidates = async (query) => {
-        const input = multi.root.querySelector('input[aria-label="搜索招式"]')
-        input.value = query
-        input.dispatchEvent(new dom.window.Event('input'))
-        await nextTick()
-        return [...multi.root.querySelectorAll('.skill-option')]
-      }
       await clickButton(multi.root, '＋ 添加')
-      await clickButton(multi.root, '指定招式')
-      const multiOptions = await pickCandidates('r8-skill')
+      await clickButton(dialog(multi.root), '指定招式')
+      check(`${mode} 无归属角色时只有三个分页`, tabLabels(multi.root).join(',') === '招式类型,指定招式,公共招式')
+      const multiOptions = await searchInDialog(multi.root, 'r8-skill')
       check(`${mode} 多个候选一次列出`, multiOptions.length === 2)
       for (const option of multiOptions) option.querySelector('input[type="checkbox"]').click()
       await nextTick()
-      await clickButton(multi.root, '添加 2 条条件')
+      await clickButton(dialog(multi.root), '添加 2 条条件')
       const multiSkillIds = (multi.effect.skillTargets ?? [])
         .filter((item) => item.kind === 'skill').map((item) => item.skillId).sort().join(',')
       check(`${mode} 多选一次加入两条指定招式`,
         multi.effect.skillTargets?.length === 3 && multiSkillIds === 'r8-skill-a,r8-skill-b')
       await clickButton(multi.root, '＋ 添加')
-      await clickButton(multi.root, '指定招式')
-      const addedOptions = await pickCandidates('r8-skill')
+      await clickButton(dialog(multi.root), '指定招式')
+      const addedOptions = await searchInDialog(multi.root, 'r8-skill')
       check(`${mode} 已添加的招式标为已添加且不可重复勾选`,
         addedOptions.length === 2 && addedOptions.every((option) =>
           option.classList.contains('is-added') && option.querySelector('input[type="checkbox"]').disabled))
       multi.close()
+
+      const scoped = mount(mode, save(createEmptyBuffEffect({
+        id: 'r9-scoped', stat: 'dmgBonus', value: 20, skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
+      })), 'owner')
+      await clickButton(scoped.root, '＋ 添加')
+      check(`${mode} 有归属角色时多出「指定其他人招式」`,
+        tabLabels(scoped.root).join(',') === '招式类型,指定招式,指定其他人招式,公共招式')
+      await clickButton(dialog(scoped.root), '指定招式')
+      check(`${mode} 「指定招式」不列其他角色的招式`, (await searchInDialog(scoped.root, 'r9-skill')).length === 0)
+      check(`${mode} 「指定招式」不列公共招式`, (await searchInDialog(scoped.root, 'r0-public')).length === 0)
+      await clickButton(dialog(scoped.root), '指定其他人招式')
+      const otherOptions = await searchInDialog(scoped.root, 'r9-skill')
+      check(`${mode} 「指定其他人招式」只列其他角色的招式`,
+        otherOptions.length === 1 && otherOptions[0].textContent.includes('r9-skill-c'))
+      await clickButton(dialog(scoped.root), '公共招式')
+      const publicOptions = await searchInDialog(scoped.root, 'r0-public')
+      check(`${mode} 「公共招式」只列无归属角色的招式`,
+        publicOptions.length === 1 && publicOptions[0].textContent.includes('r0-public-x'))
+      check(`${mode} 「公共招式」不列有名角色招式`, (await searchInDialog(scoped.root, 'r8-skill')).length === 0)
+      scoped.close()
     }
 
     const values = ref()
