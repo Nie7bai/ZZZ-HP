@@ -13,7 +13,7 @@ const props = defineProps<{
   disabled?: boolean
 }>()
 const emit = defineEmits<{
-  add: [target: BuffSkillTarget]
+  add: [targets: BuffSkillTarget[]]
   remove: [index: number]
   clear: []
 }>()
@@ -23,7 +23,7 @@ const mode = ref<'skillType' | 'skill'>('skillType')
 const menuOpen = ref(false)
 const skillType = ref<SkillTypeId>('basic')
 const search = ref('')
-const skillId = ref('')
+const pickedSkillIds = ref<string[]>([])
 const toggleButton = ref<HTMLButtonElement | null>(null)
 const searchInput = ref<HTMLInputElement | null>(null)
 
@@ -57,23 +57,49 @@ function invalidTarget(target: BuffSkillTarget) {
     target.kind === 'skill' && !skillsById.value.has(target.skillId)
 }
 
-const nextTarget = computed<BuffSkillTarget | null>(() => {
-  if (mode.value === 'skillType') return { kind: 'skillType', skillType: skillType.value }
-  if (availableSkills.value.some((skill) => skill.id === skillId.value)) {
-    return { kind: 'skill', skillId: skillId.value }
-  }
-  return null
-})
+function targetKey(target: BuffSkillTarget) {
+  return target.kind === 'skill' ? `skill:${target.skillId}` : `type:${target.skillType}`
+}
+
+function hasTarget(target: BuffSkillTarget) {
+  const key = targetKey(target)
+  return props.targets.some((item) => targetKey(item) === key)
+}
+
+/** 已选且仍在招式库里的 ID，按选择先后排列。 */
+const pickedValidIds = computed(() => pickedSkillIds.value.filter((id) => skillsById.value.has(id)))
+
+/** 待提交的指定招式：待补时按全选提交，否则跳过已添加的条目。 */
+const pendingSkillIds = computed(() => props.pendingReview
+  ? pickedValidIds.value
+  : pickedValidIds.value.filter((id) => !hasTarget({ kind: 'skill', skillId: id })))
 
 const canAdd = computed(() => {
-  const next = nextTarget.value
-  if (!next) return false
-  return props.pendingReview || !props.targets.some((target) => {
-    return next.kind === 'skill'
-      ? target.kind === 'skill' && target.skillId === next.skillId
-      : target.kind === 'skillType' && target.skillType === next.skillType
-  })
+  if (props.disabled) return false
+  if (mode.value === 'skillType') {
+    return props.pendingReview || !hasTarget({ kind: 'skillType', skillType: skillType.value })
+  }
+  return pendingSkillIds.value.length > 0
 })
+
+const addLabel = computed(() => {
+  const count = mode.value === 'skillType' ? 1 : pendingSkillIds.value.length
+  return count > 1 ? `添加 ${count} 条条件` : '添加条件'
+})
+
+function isPicked(skillId: string) {
+  return pickedSkillIds.value.includes(skillId)
+}
+
+function isAdded(skillId: string) {
+  return !props.pendingReview && hasTarget({ kind: 'skill', skillId })
+}
+
+function togglePicked(skillId: string) {
+  const index = pickedSkillIds.value.indexOf(skillId)
+  if (index >= 0) pickedSkillIds.value.splice(index, 1)
+  else pickedSkillIds.value.push(skillId)
+}
 
 function changeMode(next: 'skillType' | 'skill') {
   mode.value = next
@@ -82,6 +108,7 @@ function changeMode(next: 'skillType' | 'skill') {
 
 function closeMenu(restoreFocus = false) {
   menuOpen.value = false
+  pickedSkillIds.value = []
   if (restoreFocus) void nextTick(() => toggleButton.value?.focus())
 }
 
@@ -100,9 +127,11 @@ function toggleMenu() {
   if (mode.value === 'skill') void nextTick(() => searchInput.value?.focus())
 }
 
-function addTarget() {
-  if (!canAdd.value || !nextTarget.value || props.disabled) return
-  emit('add', nextTarget.value)
+function addTargets() {
+  if (!canAdd.value) return
+  emit('add', mode.value === 'skillType'
+    ? [{ kind: 'skillType', skillType: skillType.value }]
+    : pendingSkillIds.value.map((skillId): BuffSkillTarget => ({ kind: 'skill', skillId })))
   closeMenu(true)
 }
 
@@ -176,15 +205,30 @@ watch(menuOpen, (open, _, onCleanup) => {
       </select>
       <template v-else>
         <input ref="searchInput" v-model="search" type="search" aria-label="搜索招式" placeholder="搜索招式、角色或 ID" />
-        <select v-model="skillId" aria-label="指定招式" :size="Math.min(6, availableSkills.length || 1)">
-          <option v-if="!availableSkills.length" value="" disabled>未找到招式</option>
-          <option v-else-if="availableSkills.length === 1" value="" disabled>请选择招式</option>
-          <option v-for="skill in availableSkills" :key="skill.id" :value="skill.id">
-            {{ skillLabel(skill) }} · {{ skill.id }}
-          </option>
-        </select>
+        <span class="skill-list" role="group" aria-label="指定招式">
+          <span v-if="!availableSkills.length" class="skill-list-empty">未找到招式</span>
+          <label
+            v-for="skill in availableSkills"
+            :key="skill.id"
+            class="skill-option"
+            :class="{ 'is-picked': isPicked(skill.id), 'is-added': isAdded(skill.id) }"
+            :title="isAdded(skill.id) ? '已添加' : skill.id"
+          >
+            <input
+              type="checkbox"
+              :checked="isPicked(skill.id)"
+              :disabled="isAdded(skill.id)"
+              @change="togglePicked(skill.id)"
+            />
+            <span class="skill-option-label">{{ skillLabel(skill) }} · {{ skill.id }}</span>
+            <span v-if="isAdded(skill.id)" class="skill-option-flag">已添加</span>
+          </label>
+        </span>
+        <span class="skill-list-foot">可多选，已选 {{ pendingSkillIds.length }} 条</span>
       </template>
-      <button type="button" class="target-button confirm-target" :disabled="!canAdd" @click="addTarget">添加条件</button>
+      <button type="button" class="target-button confirm-target" :disabled="!canAdd" @click="addTargets">
+        {{ addLabel }}
+      </button>
     </span>
   </span>
 </template>
@@ -275,5 +319,69 @@ select {
 
 .confirm-target {
   justify-self: end;
+}
+
+.skill-list {
+  display: grid;
+  gap: 0.1rem;
+  max-height: 12rem;
+  overflow-y: auto;
+  padding: 0.15rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-background);
+}
+
+.skill-list-empty {
+  padding: 0.2rem 0.3rem;
+  opacity: 0.75;
+}
+
+.skill-option {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.3rem;
+  border-radius: 5px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.skill-option:hover {
+  background: var(--color-background-mute, var(--color-background));
+}
+
+.skill-option.is-picked {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.skill-option.is-added {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.skill-option input[type='checkbox'] {
+  flex: 0 0 auto;
+  width: 0.95rem;
+  height: 0.95rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--color-heading, currentColor);
+}
+
+.skill-option-label {
+  min-width: 0;
+}
+
+.skill-option-flag {
+  white-space: nowrap;
+  opacity: 0.8;
+}
+
+.skill-list-foot {
+  opacity: 0.75;
 }
 </style>

@@ -272,12 +272,10 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
       search.value = a.id
       search.dispatchEvent(new dom.window.Event('input'))
       await nextTick()
-      const select = repairing.root.querySelector('select[aria-label="指定招式"]')
-      const selectable = [...select.options].filter((option) => !option.disabled)
-      check(`${mode} 搜 ID 区分同名招式`, selectable.length === 1 && selectable[0].value === a.id)
-      check(`${mode} 单个候选仍提示明确选择`, select.selectedOptions[0]?.textContent === '请选择招式')
-      select.value = a.id
-      select.dispatchEvent(new dom.window.Event('change'))
+      const candidates = [...repairing.root.querySelectorAll('.skill-option')]
+      check(`${mode} 搜 ID 区分同名招式`, candidates.length === 1 && candidates[0].textContent.includes(a.id))
+      check(`${mode} 未勾选时不能提交`, repairing.root.querySelector('.confirm-target')?.disabled === true)
+      candidates[0].querySelector('input[type="checkbox"]').click()
       await nextTick()
       await clickButton(repairing.root, '添加条件')
       const saved = save(repairing.effect)
@@ -298,6 +296,35 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
         missing.effect.skillTargets[0].skillId === 'unavailable-skill' &&
         missing.root.querySelector('.skill-chip.is-invalid')?.textContent.includes('无效'))
       missing.close()
+
+      const multi = mount(mode, save(createEmptyBuffEffect({
+        id: 'r8-multi', stat: 'dmgBonus', value: 20, skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
+      })))
+      const pickCandidates = async (query) => {
+        const input = multi.root.querySelector('input[aria-label="搜索招式"]')
+        input.value = query
+        input.dispatchEvent(new dom.window.Event('input'))
+        await nextTick()
+        return [...multi.root.querySelectorAll('.skill-option')]
+      }
+      await clickButton(multi.root, '＋ 添加')
+      await clickButton(multi.root, '指定招式')
+      const multiOptions = await pickCandidates('r8-skill')
+      check(`${mode} 多个候选一次列出`, multiOptions.length === 2)
+      for (const option of multiOptions) option.querySelector('input[type="checkbox"]').click()
+      await nextTick()
+      await clickButton(multi.root, '添加 2 条条件')
+      const multiSkillIds = (multi.effect.skillTargets ?? [])
+        .filter((item) => item.kind === 'skill').map((item) => item.skillId).sort().join(',')
+      check(`${mode} 多选一次加入两条指定招式`,
+        multi.effect.skillTargets?.length === 3 && multiSkillIds === 'r8-skill-a,r8-skill-b')
+      await clickButton(multi.root, '＋ 添加')
+      await clickButton(multi.root, '指定招式')
+      const addedOptions = await pickCandidates('r8-skill')
+      check(`${mode} 已添加的招式标为已添加且不可重复勾选`,
+        addedOptions.length === 2 && addedOptions.every((option) =>
+          option.classList.contains('is-added') && option.querySelector('input[type="checkbox"]').disabled))
+      multi.close()
     }
 
     const values = ref()

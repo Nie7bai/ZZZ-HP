@@ -1199,14 +1199,17 @@ function confirmKeywordSkillTargets(row: KeywordRow) {
   setKeywordSkillTargets(row, targets, true)
 }
 
-function addKeywordSkillTarget(row: KeywordRow, target: BuffSkillTarget) {
-  const current = row.anchors.skillTargets
-  const alreadySelected = current.some(
-    (item) => target.kind === 'skill'
-      ? item.kind === 'skill' && item.skillId === target.skillId
-      : item.kind === 'skillType' && item.skillType === target.skillType,
-  )
-  if (!alreadySelected) setKeywordSkillTargets(row, [...current, target])
+function addKeywordSkillTargets(row: KeywordRow, targets: BuffSkillTarget[]) {
+  const next = [...row.anchors.skillTargets]
+  for (const target of targets) {
+    const alreadySelected = next.some(
+      (item) => target.kind === 'skill'
+        ? item.kind === 'skill' && item.skillId === target.skillId
+        : item.kind === 'skillType' && item.skillType === target.skillType,
+    )
+    if (!alreadySelected) next.push(target)
+  }
+  if (next.length !== row.anchors.skillTargets.length) setKeywordSkillTargets(row, next)
 }
 
 function setSlot(row: KeywordRow, slotId: string, value: unknown) {
@@ -1915,7 +1918,7 @@ const wasteCount = computed(() =>
                     :targets="row.anchors.skillTargets"
                     :agent-id="kind === 'agent' ? selectedId : undefined"
                     :disabled="busy"
-                    @add="addKeywordSkillTarget(row, $event)"
+                    @add="addKeywordSkillTargets(row, $event)"
                     @remove="setKeywordSkillTargets(row, row.anchors.skillTargets.filter((_, index) => index !== $event))"
                     @clear="setKeywordSkillTargets(row, [])"
                   />

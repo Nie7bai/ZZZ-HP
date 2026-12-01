@@ -89,8 +89,8 @@ function writeTargets(next: BuffSkillTarget[], pending?: true) {
   entry.scope = normalizeAffixScopeForSkillTargets(entry.scope, next, Boolean(pending))
 }
 
-function addTarget(target: BuffSkillTarget) {
-  writeTargets([...(targets.value.skillTargetsPendingReview ? [] : targets.value.skillTargets), target])
+function addTargets(list: BuffSkillTarget[]) {
+  writeTargets([...(targets.value.skillTargetsPendingReview ? [] : targets.value.skillTargets), ...list])
 }
 
 function removeTarget(index: number) {
@@ -180,7 +180,7 @@ function applyPickedTarget(target: string) {
           :targets="targets.skillTargets"
           :pending-review="targets.skillTargetsPendingReview"
           :disabled="disabled"
-          @add="addTarget"
+          @add="addTargets"
           @remove="removeTarget"
           @clear="writeTargets([])"
         />

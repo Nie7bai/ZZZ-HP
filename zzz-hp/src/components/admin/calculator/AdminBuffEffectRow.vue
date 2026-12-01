@@ -236,10 +236,10 @@ const skillTargetsPendingReview = computed(() =>
 )
 const skillLimited = computed(() => skillTargetsPendingReview.value || skillTargetsOf.value.length > 0)
 
-function addSkillTarget(target: BuffSkillTarget) {
+function addSkillTargets(targets: BuffSkillTarget[]) {
   patchAll((effect) => {
     const previous = effect.skillTargetsPendingReview ? [] : getEffectSkillTargets(effect)
-    setEffectSkillTargets(effect, [...previous, target])
+    setEffectSkillTargets(effect, [...previous, ...targets])
   })
 }
 
@@ -852,7 +852,7 @@ onBeforeUnmount(() => {
               :targets="skillTargetsOf"
               :agent-id="agentId"
               :pending-review="skillTargetsPendingReview"
-              @add="addSkillTarget"
+              @add="addSkillTargets"
               @remove="removeSkillTarget"
               @clear="resetCondition('skill')"
             />
