@@ -825,8 +825,9 @@ function flowCardBindings(preparedId: string, flowEntryId?: string) {
     nameTooltipEnabled: modalTab.value !== 'flow' || flowNameTooltipEnabled.value,
     associationAvailable,
     associationHighlighted:
-      activeLink?.preparedId === preparedId &&
-      (activeLink.flowEntryId == null) !== (flowEntryId == null),
+      isSource(activeLink) ||
+      (activeLink?.preparedId === preparedId &&
+        (activeLink.flowEntryId == null) !== (flowEntryId == null)),
     associationPinned: associationAvailable && isSource(pinnedFlowCardLink.value),
     onAssociationHover(hovered: boolean) {
       if (hovered && associationAvailable && !flowDraggingId.value) {
