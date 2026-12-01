@@ -208,7 +208,7 @@ function buildMultOverrides(
   const fields = MULT_FIELDS[skill.damageType]
   const overrides: DamageEventMultOverrides = {}
 
-  // 倍率 0 沿用旧语义：未设置，回落面板 / 招式小类默认值
+  // 倍率 0 沿用旧语义：未设置，回落面板 / 本事件已有对应面板来源
   const base = Number(effectiveBaseMult) || 0
   const extraBase = Number(extraMods?.baseMult) || 0
   const total = base + extraBase
@@ -240,14 +240,16 @@ function readHitAppliedMultPercent(hit: Pick<ResolvedHit, 'skill' | 'multOverrid
 
 /**
  * 本次事件实际采用的倍率来源：合计为 0（含成长算到 0、准备项抵消）取事件；
- * 定义自身非零取 fixed / growth；定义自身为 0 而由准备项补成非零取 prepared。
+ * 定义自身为 0 而由准备项补成非零取 prepared；定义自身非零但准备项使实际
+ * 合计不同于定义值时同样取 prepared（只有实际源不同才标注，始终无效的准备项
+ * 不改变结果）；否则按定义模式取 fixed / growth。
  */
 export function resolveHitSkillMultiplierSource(hit: ResolvedHit): EventSkillMultiplierSource {
-  if (readHitAppliedMultPercent(hit) === 0) return 'event'
-  if ((Number(hit.effectiveBaseMult) || 0) !== 0) {
-    return resolveSkillMultiplierSettings(hit.skill).multiplierMode === 'growth' ? 'growth' : 'fixed'
-  }
-  return 'prepared'
+  const appliedPercent = readHitAppliedMultPercent(hit)
+  if (appliedPercent === 0) return 'event'
+  const definedPercent = Number(hit.effectiveBaseMult) || 0
+  if (definedPercent === 0 || appliedPercent !== definedPercent) return 'prepared'
+  return resolveSkillMultiplierSettings(hit.skill).multiplierMode === 'growth' ? 'growth' : 'fixed'
 }
 
 function hasPanelMods(extraMods: PreparedSkillExtraMods | null | undefined): boolean {

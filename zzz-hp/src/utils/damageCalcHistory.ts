@@ -3,6 +3,7 @@ import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigra
 import {
   CustomSkillValidationError,
   formatCustomSkillValidationIssues,
+  isCustomSkillMigrationRequiredError,
   loadCustomSkills,
   parseCustomSkillList,
   normalizeCustomSkillBatchForWrite,
@@ -1326,7 +1327,19 @@ function mergeIncomingPack(
   if (incomingGroups == null) {
     return emptyImportResult(['技能组数据格式错误，未改动本机数据'], 'merge')
   }
-  const localSkills = loadCustomSkills()
+  let localSkills: ReturnType<typeof loadCustomSkills>
+  try {
+    localSkills = loadCustomSkills()
+  } catch (error) {
+    if (isCustomSkillMigrationRequiredError(error)) {
+      // 合并导入要读本机现有招式；本机仍是迁移前旧格式时在返回结构内说明原因，原字节不动。
+      return emptyImportResult(
+        [`本机个人招式存储仍是迁移前旧格式（${error.ids.join('、')}），需要一次性迁移后才能合并导入；本机数据未改动`],
+        'merge',
+      )
+    }
+    throw error
+  }
   const skillMerge = mergeCustomSkills(localSkills, incomingSkills)
   const groupMerge = mergeCustomGroups({
     local: loadCustomSkillGroups(),
@@ -1467,4 +1480,3 @@ export function importDamageCalcHistory(
   }
   return result
 }
-

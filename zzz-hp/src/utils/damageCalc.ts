@@ -201,7 +201,7 @@ export interface DamageCalcInput {
   isPolarDisorder?: boolean
   /**
    * 本事件实际采用的倍率来源（Spec §3.1，P3b 事件接线）。
-   * 只随详情汇出 `skillMultiplierEvaluation`，不参与伤害数值计算。
+   * 数值与详情两个结果入口都汇出同一 `skillMultiplierEvaluation`，不参与伤害数值计算。
    */
   skillMultiplierSource?: SkillMultiplierEvaluationSource
   /** @deprecated 直伤等级区请传 ownerAgentLevel */
@@ -475,12 +475,6 @@ export interface DamageCalcResult {
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max)
-}
-
-import { multFactorPercentToRatio } from '@/utils/multFactorPercent'
-
-function readFactor(value: number | undefined | null, fallback = 1): number {
-  return multFactorPercentToRatio(value) || fallback
 }
 
 function round(value: number, precision = 2) {
@@ -775,6 +769,15 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     input.skillMultiplierCorrectionPercent,
   )
   /**
+   * 本事件实际伤害类型（Spec §3.1、§3.2 第 2 项）：招式因子只进入它的倍率区。
+   * 缺省按既有路由推断：异常类取子类，其余按直伤。
+   */
+  const eventKind: SkillDamageType = input.eventDamageType ?? (useTriggerBase ? subKind : 'direct')
+  /** 并行求值的非活动类型不乘招式因子。 */
+  const zoneSkillFactor = (kind: SkillDamageType): number =>
+    eventKind === kind ? correctionFactor : 1
+
+  /**
    * 决算倍率区与三类倍率来源（Spec §3.3）：直伤/决算用招式持有者面板，
    * 异放用异常类触发者面板。固有决算对象存在时（含 settlementDmgMult: 0）
    * 压住面板回退。
@@ -784,7 +787,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     anomalyReleasePanel: bonusPanel,
     intrinsicMultipliers: input.intrinsicMultipliers,
     correctionPercent: input.skillMultiplierCorrectionPercent,
-    includeSources: Boolean(reportUse),
+    activeDamageType: eventKind,
   })
   /** 极性紊乱只属于紊乱事件，其他子类忽略该输入（Spec §3.2 第 3 项）。 */
   const hasPolarDisorder = subKind === 'disorder' && input.isPolarDisorder === true
@@ -870,11 +873,8 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   // 有强度提供者时，展示用基础伤害/通用乘区跟异常基础；直伤仍用 mainParts
   const baseParts = useTriggerBase ? triggerParts : mainParts
 
-  const directDmgMultZone =
-    Math.max(0, panel.directDmgMult / 100) *
-    readFactor(panel.directDmgMultFactor) *
-    correctionFactor
-  /** 决算与直伤共用招式修正和面板直伤倍率修正（Spec §3.2 第 2 项）。 */
+  /** 直伤与决算倍率区沿用同一份实际倍率区记录（Spec §3.2 第 2 项）。 */
+  const directDmgMultZone = skillMults.sources.direct.zone
   const settlementDmgMultZone = skillMults.settlementDmgMultZone
 
   /** 直伤/命破/锐化终链增伤区（含弱伤）；异常 general 仍用未扣弱伤的 dmgMultiplier */
@@ -1002,7 +1002,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   // 异常类乘区原语在 `src/zones/anomalyZones.ts`；这里只负责选面板、定顺序与取整。
   const attributeAnomaly = computeAttributeAnomalyZones({
     panel: bonusPanel,
-    correctionFactor,
+    correctionFactor: zoneSkillFactor('attributeAnomaly'),
     anomalyBaseExpected,
   })
 
@@ -1010,7 +1010,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   // 暴击只吃异放暴击字段
   const anomalyRelease = computeAnomalyReleaseZones({
     panel: bonusPanel,
-    correctionFactor,
+    multZone: skillMults.sources.anomalyRelease.zone,
     anomalyBaseExpected,
   })
 
@@ -1045,7 +1045,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   const disorder = computeDisorderZones({
     panel: bonusPanel,
     multPanel,
-    correctionFactor,
+    correctionFactor: zoneSkillFactor('disorder'),
     effectiveDuration,
     zoneMultOverride: input.disorderZoneMultOverride,
     zoneMultFactorOverride: input.disorderZoneMultFactorOverride,
@@ -1057,7 +1057,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   const turbulence = computeTurbulenceZones({
     panel: bonusPanel,
     multPanel,
-    correctionFactor,
+    correctionFactor: zoneSkillFactor('turbulence'),
     effectiveDuration,
     zoneMultOverride: input.turbulenceZoneMultOverride,
     zoneMultFactorOverride: input.turbulenceZoneMultFactorOverride,
@@ -1077,7 +1077,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     : null
   const radiance = computeRadianceZones({
     panel: bonusPanel,
-    correctionFactor,
+    correctionFactor: zoneSkillFactor('radiance'),
     anomalyBaseExpected,
     selfRadianceChain,
   })
@@ -1090,7 +1090,6 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     })
 
   if (reportUse) {
-    const eventKind = input.eventDamageType ?? (useTriggerBase ? subKind : 'direct')
     const anomalyEvent = eventKind !== 'direct' && eventKind !== 'sharpen'
     const selfEvent = eventKind === 'radiance' && remielSelf != null
     const critMode = input.eventCritMode ?? 'expected'
@@ -1271,10 +1270,10 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
       2,
     ),
     directDmgMultZone: round(directDmgMultZone, 4),
-    ...(skillMults.sources ? { skillMultiplierSources: skillMults.sources } : {}),
-    ...(reportUse ? {
+    ...(reportUse ? { skillMultiplierSources: skillMults.sources } : {}),
+    ...(input.skillMultiplierSource ? {
       skillMultiplierEvaluation: {
-        source: input.skillMultiplierSource ?? 'event',
+        source: input.skillMultiplierSource,
         ...(input.disorderZoneMultOverride != null
           ? { fixedFinalPercent: input.disorderZoneMultOverride }
           : input.turbulenceZoneMultOverride != null
@@ -1286,7 +1285,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
       input.skillMultiplierCorrectionPercent ?? 100,
       4,
     ),
-    skillMultiplierCorrectionRatio: round(correctionFactor, 4),
+    skillMultiplierCorrectionRatio: correctionFactor,
     settlementDmgMultZone: round(useSharpenFormula ? 0 : settlementDmgMultZone, 4),
     masteryZone: round(triggerParts.masteryZone, 4),
     levelZone: round(triggerParts.levelZone, 4),

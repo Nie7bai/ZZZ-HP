@@ -354,7 +354,7 @@ test('P1 局部保存沿用已存值并按 null 或空串重置修正', () => {
   )
 })
 
-test('P1 已存值读取应用默认值并保持旧格式解释', () => {
+test('P1 倍率读值应用现行默认，Nanoka 标签不推断成长', () => {
   assert.deepEqual(
     resolveSkillMultiplierDefinition({
       multiplierMode: 'fixed',
@@ -383,13 +383,11 @@ test('P1 已存值读取应用默认值并保持旧格式解释', () => {
       damagePercentageGrowth: 1000,
     }),
     {
-      multiplierMode: 'growth',
-      multiplierTalentLevelKey: 'basic',
+      multiplierMode: 'fixed',
+      multiplierTalentLevelKey: null,
       baseMult: 310,
       multiplierCorrectionPercent: 100,
       isPolarDisorder: false,
-      damagePercentage: 20000,
-      damagePercentageGrowth: 1000,
     },
   )
   const invalidStored = resolveSkillMultiplierDefinition({
@@ -615,6 +613,8 @@ test('K7 管理侧已有固定招式填零时报告错误且不写入', async (t
     base_mult_factor: 100,
     settlement_mult: 0,
     multiplier_mode: 'fixed',
+    multiplier_correction_percent: 100,
+    is_polar_disorder: 0,
     creation_source: 'manual',
     clone_relation_mode: 'none',
   }
@@ -732,6 +732,51 @@ function memorySkillPool(t, records = [], options = {}) {
   t.mock.method(pool, 'getConnection', async () => connection)
   return { rows, connection }
 }
+
+test('K7 保存与网页快照对同批非法倍率字段给出同一拒绝口径', async (t) => {
+  const stored = {
+    id: 'k7-invalid-request', name: '已保存直伤', damage_type: 'direct',
+    base_mult: 250, multiplier_mode: 'fixed', multiplier_correction_percent: 100,
+    is_polar_disorder: 0, clone_relation_mode: 'none',
+  }
+  const { rows } = memorySkillPool(t, [stored])
+  const current = {
+    id: stored.id, name: stored.name, damageType: 'direct', baseMult: 250,
+    multiplierMode: 'fixed', multiplierCorrectionPercent: 100, isPolarDisorder: false,
+  }
+  const cases = [
+    [{ multiplierMode: 'other' }, 'multiplierMode', /倍率模式/],
+    [{ baseMult: 0 }, 'baseMult', /按事件计算/],
+    [{ multiplierMode: 'event' }, 'baseMult', /事件模式/],
+    [{ multiplierMode: 'growth', damagePercentage: 20000, damagePercentageGrowth: 1000 },
+      'multiplierTalentLevelKey', /等级类别/],
+    [{ multiplierCorrectionPercent: 0 }, 'multiplierCorrectionPercent', /有限正数/],
+    [{ multiplierCorrectionPercent: -1 }, 'multiplierCorrectionPercent', /有限正数/],
+    [JSON.parse('{"multiplierCorrectionPercent":1e999}'), 'multiplierCorrectionPercent', /有限正数/],
+    [{ isPolarDisorder: true }, 'isPolarDisorder', /紊乱/],
+    [{ isPolarDisorder: 'true' }, 'isPolarDisorder', /布尔值/],
+    [{ baseMultFactor: 100 }, 'baseMultFactor', /baseMultFactor/],
+  ]
+  for (const [changes, field, message] of cases) {
+    const body = { ...current, ...changes }
+    const response = {
+      statusCode: 200,
+      body: null,
+      status(code) { this.statusCode = code; return this },
+      json(payload) { this.body = payload; return this },
+    }
+    await saveSkill({ body }, response)
+    assert.equal(response.statusCode, 400, field)
+    assert.match(response.body.message, message, field)
+    await assert.rejects(
+      importCalculatorBuffSnapshot({ skills: [{ ...current, id: 'k7-valid-first' }, body] }),
+      error => error instanceof SkillMultiplierValidationError
+        && error.field === field && message.test(error.message),
+      field,
+    )
+    assert.deepEqual([...rows], [[stored.id, stored]], field)
+  }
+})
 
 test('K7 完整快照覆盖已有普通招式时省略修正与决算取新定义缺省', async (t) => {
   const row = {

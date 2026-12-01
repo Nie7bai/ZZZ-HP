@@ -174,14 +174,14 @@ function hasDefinedOwn(object, key) {
 }
 
 /**
- * 旧字段是否带有实际值；null / undefined 视为未提供。
+ * 旧字段是否出现；显式 null 也属于该键存在，不能当作新输入。undefined 与未提供等价。
  *
  * @param {Record<string, unknown>} object
  * @param {string} key
  * @returns {boolean}
  */
 function hasLegacyValue(object, key) {
-  return Object.hasOwn(object, key) && object[key] != null
+  return Object.hasOwn(object, key) && object[key] !== undefined
 }
 
 /**
@@ -253,36 +253,13 @@ export function computeSkillGrowthBaseMultPercent(percentage, growth, level) {
 }
 
 /**
- * 旧格式记录的等效倍率设置。判定顺序与 `resolveEffectiveBaseMult` 一致：
- * `multSource === 'nanoka'`、可成长伤害类型、可推断等级键、一级倍率有限。
- * `creationSource` 不参与判定。
- *
- * @param {SkillDefinitionDocument} skill
- * @returns {SkillMultiplierSettings}
- */
-function resolveLegacySkillMultiplierSettings(skill) {
-  const talentKey = isSkillTalentLevelKey(skill.radianceTalentKey)
-    ? skill.radianceTalentKey
-    : resolveSkillTalentLevelKey(skill.skillTypes)
-  const canGrow =
-    skill.multSource === 'nanoka' &&
-    supportsSkillGrowth(skill.damageType) &&
-    talentKey != null &&
-    Number.isFinite(Number(skill.damagePercentage))
-
-  if (canGrow) {
-    return { multiplierMode: 'growth', multiplierTalentLevelKey: talentKey }
-  }
-  return { multiplierMode: 'fixed', multiplierTalentLevelKey: null }
-}
-
-/**
  * 解析招式应使用的倍率模式与等级类别（Spec §2.3）。
  *
  * - 有明确 `multiplierMode` 时只按现行设置读取；固定与事件模式等级键为 null。
  * - 成长模式要求伤害类型可成长且等级键有效；否则按固定模式读取。
- * - 缺少新设置的旧记录按 `multSource`、伤害类型、等级键和一级倍率推断；
- *   `radianceTalentKey` 优先于 `skillTypes`，缺省回落固定模式。
+ * - 未写入 `multiplierMode` 的文档不做旧字段推断（不按 `multSource` 判成长）：
+ *   存储与导入负责拒绝未切换的旧记录。此处返回固定模式默认对象，仅供面板预览
+ *   或无持久定义的默认对象组装。
  *
  * @param {SkillDefinitionDocument | null | undefined} skill
  * @returns {SkillMultiplierSettings}
@@ -309,15 +286,16 @@ export function resolveSkillMultiplierSettings(skill) {
       multiplierTalentLevelKey: skill.multiplierTalentLevelKey,
     }
   }
-  return resolveLegacySkillMultiplierSettings(skill)
+  // 不推断旧 multSource / 创建来源；存储层须先拒绝未切换的旧行。
+  return { multiplierMode: 'fixed', multiplierTalentLevelKey: null }
 }
 
 /**
  * 读取已存值的现行倍率定义（Spec §2.2）。
  *
  * 缺省修正为 100，缺省极性为 false；事件模式恒为 0 倍率且无等级键。
- * 缺少新模式的旧记录继续按 `resolveLegacySkillMultiplierSettings` 解释，
- * 供 §5 迁移前读取。非法已存修正回落 100，非法极性按 false 处理。
+ * 缺少新模式的文档不做旧字段推断；读取方须先拒绝未切换的旧存储。
+ * 非法已存修正回落 100，非法极性按 false 处理。
  *
  * @param {SkillDefinitionDocument | null | undefined} skill
  * @returns {SkillMultiplierDefinition}

@@ -40,7 +40,8 @@ export interface ResolvedSkillMults {
   settlementDmgMultZone: number
   /** 招式倍率修正倍率（multiplierCorrectionPercent / 100，缺省 1） */
   correctionFactor: number
-  sources?: SkillMultiplierSources
+  /** 本事件实际倍率区与取值记录：只生成一次，数值与详情共用 */
+  sources: SkillMultiplierSources
 }
 
 function readFactor(value: number | undefined | null, fallback = 1): number {
@@ -136,6 +137,10 @@ export function mergeIntrinsicMultipliersOverrides(
  *   压住面板回退）；缺省时取事件面板的 settlementDmgMult（Spec §3.3 第 1 项）。
  * - 直伤 / 异放基础取各自实际面板（直伤用招式持有者、异放用异常类触发者），
  *   面板修正与招式倍率修正各乘一次（Spec §3.2）。百分数 → 比率只在此处换算一次。
+ * - 招式因子只进入本事件实际伤害类型的倍率区：直伤与决算共用直伤修正，
+ *   异放只在其为实际类型时乘入；并行求值的其他类型不乘（Spec §3.2 第 2 项）。
+ * - 直伤 / 决算 / 异放三个倍率区只在这里生成一次，调用方按 `sources` 取值，
+ *   不再重复计算同一数值。
  */
 export function resolveSkillMults(options: {
   /** 直伤与决算倍率区所用的面板（招式持有者） */
@@ -144,58 +149,61 @@ export function resolveSkillMults(options: {
   anomalyReleasePanel: Pick<PanelStats, 'anomalyReleaseMult' | 'anomalyReleaseMultFactor'>
   intrinsicMultipliers?: SkillIntrinsicMultipliers | null
   correctionPercent?: number | null
-  includeSources?: boolean
+  /** 本事件实际伤害类型：招式因子只进入它（以及直伤共用的决算）倍率区 */
+  activeDamageType?: SkillDamageType
 }): ResolvedSkillMults {
   const correctionFactor = resolveSkillMultiplierCorrectionFactor(options.correctionPercent)
   const intrinsic = normalizeIntrinsicMultipliers(options.intrinsicMultipliers)
   const directPanel = options.directPanel
   const releasePanel = options.anomalyReleasePanel
+  const activeDamageType = options.activeDamageType
+  const directSkillFactor =
+    activeDamageType === 'direct' || activeDamageType === 'sharpen' ? correctionFactor : 1
+  const releaseSkillFactor = activeDamageType === 'anomalyRelease' ? correctionFactor : 1
 
   const directPanelFactor = readFactor(directPanel.directDmgMultFactor)
   const directBasePercent = directPanel.directDmgMult
   const directDmgMultZone =
-    Math.max(0, directBasePercent / 100) * directPanelFactor * correctionFactor
+    Math.max(0, directBasePercent / 100) * directPanelFactor * directSkillFactor
 
   const settlementBasePercent = intrinsic
     ? intrinsic.settlementDmgMult
     : directPanel.settlementDmgMult
   const settlementDmgMultZone =
-    Math.max(0, settlementBasePercent / 100) * directPanelFactor * correctionFactor
+    Math.max(0, settlementBasePercent / 100) * directPanelFactor * directSkillFactor
 
   const releasePanelFactor = readFactor(releasePanel.anomalyReleaseMultFactor)
   const releaseBasePercent = releasePanel.anomalyReleaseMult
   const anomalyReleaseMultZone =
-    Math.max(0, releaseBasePercent / 100) * releasePanelFactor * correctionFactor
+    Math.max(0, releaseBasePercent / 100) * releasePanelFactor * releaseSkillFactor
 
   return {
     settlementBasePercent,
     settlementDmgMultZone,
     correctionFactor,
-    ...(options.includeSources ? {
-      sources: {
-        direct: {
-          basePercent: directBasePercent,
-          skillFactor: correctionFactor,
-          panelFactor: directPanelFactor,
-          usesPanelBase: true,
-          zone: directDmgMultZone,
-        },
-        settlement: {
-          basePercent: settlementBasePercent,
-          skillFactor: correctionFactor,
-          panelFactor: directPanelFactor,
-          usesPanelBase: intrinsic == null,
-          zone: settlementDmgMultZone,
-        },
-        anomalyRelease: {
-          basePercent: releaseBasePercent,
-          skillFactor: correctionFactor,
-          panelFactor: releasePanelFactor,
-          usesPanelBase: true,
-          zone: anomalyReleaseMultZone,
-        },
-        disorderFromPanel: true,
+    sources: {
+      direct: {
+        basePercent: directBasePercent,
+        skillFactor: directSkillFactor,
+        panelFactor: directPanelFactor,
+        usesPanelBase: true,
+        zone: directDmgMultZone,
       },
-    } : {}),
+      settlement: {
+        basePercent: settlementBasePercent,
+        skillFactor: directSkillFactor,
+        panelFactor: directPanelFactor,
+        usesPanelBase: intrinsic == null,
+        zone: settlementDmgMultZone,
+      },
+      anomalyRelease: {
+        basePercent: releaseBasePercent,
+        skillFactor: releaseSkillFactor,
+        panelFactor: releasePanelFactor,
+        usesPanelBase: true,
+        zone: anomalyReleaseMultZone,
+      },
+      disorderFromPanel: true,
+    },
   }
 }

@@ -49,4 +49,3 @@ export function mergePublicAnomalyPresets(existing: Skill[], includeFallback = t
   )
   return [...PUBLIC_ANOMALY_SKILLS.map(toPublicAnomalySkill), ...others]
 }
-

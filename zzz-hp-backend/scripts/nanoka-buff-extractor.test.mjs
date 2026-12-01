@@ -1214,6 +1214,7 @@ test('采集多候选经手选后用同一个 Skill.id 重解析、预览和写�
   const rawText = `[${name}]造成的伤害提升12%`
   const candidateRows = ['candidate-a', 'candidate-b'].map((id) => ({
     id, agent_id: local.id, name, damage_type: 'direct', skill_types: '["basic"]',
+    base_mult: 100, multiplier_mode: 'fixed', multiplier_correction_percent: 100, is_polar_disorder: 0,
   }))
   const writes = []
   const originalQuery = pool.query

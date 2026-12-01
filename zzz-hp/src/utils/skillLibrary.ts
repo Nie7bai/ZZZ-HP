@@ -6,6 +6,7 @@ import type {
 } from '@/types/calculator'
 import { mapEventKindToCalc } from '@/utils/damageEvent'
 import {
+  findIncompatibleSkillMultiplierFields,
   normalizeSkillIntrinsicMultipliers,
   normalizeSkillMultiplierDefinition,
   resolveSkillMultiplierDefinition,
@@ -14,6 +15,33 @@ import {
 } from '@shared/skillDefinition.js'
 
 const CUSTOM_KEY = 'zzz-hp-skill-library-custom'
+
+/**
+ * 个人招式存储仍是迁移前旧格式。原字节保持不变，读取方须提示一次性迁移，
+ * 不能把旧记录当作可正常计算的数据。
+ */
+export class CustomSkillMigrationRequiredError extends Error {
+  ids: string[]
+
+  constructor(ids: string[]) {
+    super(
+      ids.length
+        ? `个人招式存储有 ${ids.length} 条未切换的旧记录（${ids.join('、')}），需要一次性迁移后才能读取或计算`
+        : '个人招式存储仍是迁移前旧格式，需要一次性迁移后才能读取或计算',
+    )
+    this.name = 'CustomSkillMigrationRequiredError'
+    this.ids = ids
+  }
+}
+
+export function isCustomSkillMigrationRequiredError(
+  value: unknown,
+): value is CustomSkillMigrationRequiredError {
+  return (
+    value instanceof CustomSkillMigrationRequiredError ||
+    (value instanceof Error && value.name === 'CustomSkillMigrationRequiredError')
+  )
+}
 
 /** 单条个人招式校验问题：序号、可定位 ID、出错字段与原因（Spec §2.2）。 */
 export interface CustomSkillValidationIssue {
@@ -98,19 +126,30 @@ function readStoredMultiplierMode(raw: Record<string, unknown>): Skill['multipli
     : null
 }
 
-/** 读取既有个人招式（含未切换的旧存储）：只解析有效定义，不回写、不清除原字节。 */
+/**
+ * 列出一条记录里出现的旧字段；未写入 multiplierMode 也视为旧记录。
+ * 退役非决算字段复用共享校验，本机与库层不再各抄一份旧清单。
+ */
+function findLegacyStoredFields(raw: Record<string, unknown>): string[] {
+  const legacy: string[] = []
+  if (readStoredMultiplierMode(raw) == null) legacy.push('multiplierMode')
+  legacy.push(...findIncompatibleSkillMultiplierFields(raw))
+  return legacy
+}
+
+/** 读取既有个人招式（现行定义）：只解析有效定义，旧记录抛迁移错误且不回写、不清除原字节。 */
 function normalizeStoredSkill(raw: Record<string, unknown>): Skill | null {
   const base = readSkillBaseFields(raw)
   if (!base) return null
+  if (findLegacyStoredFields(raw).length > 0) {
+    throw new CustomSkillMigrationRequiredError([base.id])
+  }
   const definition = resolveSkillMultiplierDefinition(raw)
   const intrinsicMultipliers = normalizeSkillIntrinsicMultipliers(raw.intrinsicMultipliers)
-  const explicitMode = readStoredMultiplierMode(raw)
-  const legacyBaseMultFactor = readOptionalFinite(raw.baseMultFactor)
   return {
     ...base,
     source: 'custom',
     baseMult: definition.baseMult,
-    ...(legacyBaseMultFactor !== undefined ? { baseMultFactor: legacyBaseMultFactor } : {}),
     ...(readOptionalFinite(raw.settlementMult) !== undefined
       ? { settlementMult: readOptionalFinite(raw.settlementMult) }
       : {}),
@@ -121,12 +160,8 @@ function normalizeStoredSkill(raw: Record<string, unknown>): Skill | null {
           damagePercentageGrowth: definition.damagePercentageGrowth ?? 0,
         }
       : {}),
-    ...(explicitMode
-      ? {
-          multiplierMode: definition.multiplierMode,
-          multiplierTalentLevelKey: definition.multiplierTalentLevelKey,
-        }
-      : {}),
+    multiplierMode: definition.multiplierMode,
+    multiplierTalentLevelKey: definition.multiplierTalentLevelKey,
     multiplierCorrectionPercent: definition.multiplierCorrectionPercent,
     isPolarDisorder: definition.isPolarDisorder,
     ...readOptionalCloneFields(raw),
@@ -276,9 +311,21 @@ function writeCustomSkillRecords(list: unknown[]): void {
   }
 }
 
+/** 任一批次只要含未切换的旧记录即拒绝，避免先写盘再抛错或把旧记录当有效数据。 */
+function assertCurrentStoredRecords(records: unknown[]): void {
+  const legacyIds: string[] = []
+  for (const raw of records) {
+    if (!isPlainSkillRecord(raw)) continue
+    if (findLegacyStoredFields(raw).length === 0) continue
+    legacyIds.push(String(raw.id ?? '').trim() || '未命名招式')
+  }
+  if (legacyIds.length > 0) throw new CustomSkillMigrationRequiredError(legacyIds)
+}
+
 export function loadCustomSkills(): Skill[] {
   const records = readStoredCustomList()
   if (!records) return []
+  assertCurrentStoredRecords(records)
   return records.map(normalizeStoredSkill).filter((item): item is Skill => item !== null)
 }
 
@@ -339,6 +386,7 @@ export function createCustomSkillId(): string {
 
 export function upsertCustomSkill(skill: Skill): Skill[] {
   const records = readRawCustomRecords()
+  if (records) assertCurrentStoredRecords(records)
   if (!records) {
     throw new CustomSkillValidationError([
       { index: 0, id: skill.id, field: 'storage', message: '个人招式存储不是有效数组，未写入' },
@@ -363,6 +411,7 @@ export function upsertCustomSkill(skill: Skill): Skill[] {
 
 export function removeCustomSkill(id: string): Skill[] {
   const records = readRawCustomRecords()
+  if (records) assertCurrentStoredRecords(records)
   // 删除只改引用集合；未切换的旧记录保持原字段，不借机迁移。
   if (records) {
     const next = records.filter(

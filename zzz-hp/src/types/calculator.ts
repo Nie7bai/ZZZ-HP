@@ -644,11 +644,6 @@ export interface Skill {
   skillTypes: SkillTypeId[]
   /** 基础倍率%：固定模式为有限非零值；成长模式为参考值；事件模式恒为 0 */
   baseMult: number
-  /**
-   * @deprecated Spec §2.2：旧基础倍率乘算修正%仅作 §5 迁移输入，
-   * 新格式改用 `multiplierCorrectionPercent`。
-   */
-  baseMultFactor?: number
   /** 决算倍率%，仅直伤可选 */
   settlementMult?: number
   /**
@@ -657,13 +652,13 @@ export interface Skill {
    */
   intrinsicMultipliers?: SkillIntrinsicMultipliers
   /**
-   * 倍率来源。仅 nanoka 导入写 `'nanoka'`；管理端手建不设。
-   * 为 nanoka 时结算可按面板五大类技能等级重算 baseMult。
+   * 采集来源记录（Spec §2.2）：仅 nanoka 采集写 `'nanoka'`；管理端手建不设。
+   * 它不再决定倍率模式或重算 baseMult；模式只看 `multiplierMode`。
    */
   multSource?: 'nanoka' | null
-  /** nanoka L1 伤害倍率万分比整数（如 3120 → L1=31.20%） */
+  /** 成长模式一级倍率，万分比整数（如 3120 → L1=31.20%）；固定与事件模式省略 */
   damagePercentage?: number
-  /** nanoka 每级增长（万分比整数） */
+  /** 成长模式每级增量，万分比整数；固定与事件模式省略 */
   damagePercentageGrowth?: number
   /**
    * 耀变等特殊伤害跟随的五大类技能等级键（蕾米耀变用：倍率随普通攻击/支援攻击/终结等级变化）。
@@ -687,8 +682,8 @@ export interface Skill {
   /** 来源为 `clone` 时记录此次选中的源招式 ID；其余来源为 `null`。 */
   clonedFromSkillId?: string | null
   /**
-   * 倍率模式（Spec §2.2）。缺省时按旧格式的 `multSource`、伤害类型、
-   * 等级键与一级倍率推断；缺省推断不读取 `creationSource`。
+   * 倍率模式（Spec §2.2）。日常读取、求值、保存与导出只看本字段，
+   * 缺省不再按旧 `multSource` / 伤害类型推断；未切换的旧存储须先迁移。
    */
   multiplierMode?: SkillMultiplierMode
   /**

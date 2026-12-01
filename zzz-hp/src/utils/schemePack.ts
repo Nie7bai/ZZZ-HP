@@ -97,7 +97,6 @@ export function skillFingerprint(
     | 'skillTypes'
     | 'note'
     | 'baseMult'
-    | 'baseMultFactor'
     | 'settlementMult'
     | 'intrinsicMultipliers'
     | 'multSource'
@@ -119,7 +118,6 @@ export function skillFingerprint(
     skillTypes: types,
     note: migrateAttributeAnomalyNoteText(String(skill.note ?? '').trim()),
     baseMult: Number(skill.baseMult) || 0,
-    baseMultFactor: normalizedOptionalNumber(skill.baseMultFactor),
     settlementMult: normalizedOptionalNumber(skill.settlementMult),
     intrinsicMultipliers: intrinsicMultipliersFingerprint(skill.intrinsicMultipliers),
     multSource: skill.multSource ?? null,
@@ -687,5 +685,3 @@ export function countMissingCustomRefs(input: {
   }
   return { missingSkillCount, missingGroupCount }
 }
-
-

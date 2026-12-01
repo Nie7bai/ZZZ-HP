@@ -286,7 +286,6 @@ export function createEmptyBuffEffect(
     valuePerStack: overrides.valuePerStack ?? 0,
     defaultStacks: overrides.defaultStacks ?? 1,
     convert: overrides.convert,
-    additionalDamage: overrides.additionalDamage ? { ...overrides.additionalDamage } : undefined,
     enabledDefault: overrides.enabledDefault ?? true,
     note: overrides.note ?? '',
     extraGain: overrides.extraGain,

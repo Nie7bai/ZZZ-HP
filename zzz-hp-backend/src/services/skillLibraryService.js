@@ -4,6 +4,7 @@ import { assertCurrentSkillTargetDocument } from '../utils/calculatorSkillCondit
 import { assertReviewedSkillMultipliers, isNanokaSkill } from '../utils/nanokaSkillReview.js'
 import {
   SKILL_TALENT_LEVEL_KEYS,
+  findIncompatibleSkillMultiplierFields,
   computeSkillGrowthBaseMultPercent,
   inferSkillCreationSourceForImport,
   inheritSkillDefinition,
@@ -36,6 +37,71 @@ const PENDING_CREATION_SOURCE = 'pending'
 const CLONE_RELATION_MODES = new Set(['none', 'follow', 'snapshot'])
 const MULTIPLIER_MODES = new Set(['fixed', 'growth', 'event'])
 const TALENT_LEVEL_KEYS = new Set(SKILL_TALENT_LEVEL_KEYS)
+/** 招式库读取遇到未切换旧行：稳定错误，调用方据此提示一次性迁移而不是当空目录。 */
+export class SkillLibraryMigrationRequiredError extends Error {
+  constructor(ids) {
+    super(
+      ids.length
+        ? `招式库有 ${ids.length} 条未切换的旧记录（${ids.slice(0, 5).join('、')}${ids.length > 5 ? ' 等' : ''}），需要执行一次性迁移后才能读取`
+        : '招式库仍是迁移前旧格式，需要执行一次性迁移后才能读取',
+    )
+    this.name = 'SkillLibraryMigrationRequiredError'
+    this.code = 'SKILL_MIGRATION_REQUIRED'
+    this.ids = ids
+  }
+}
+
+function parseRawIntrinsicMultipliers(value) {
+  if (value == null || value === '') return null
+  if (typeof value === 'object' && !Array.isArray(value)) return value
+  try {
+    const parsed = JSON.parse(String(value))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 列出物理行的旧格式标记：
+ *
+ * - 持久列映射检查：模式未写、修正或极性仍为 SQL NULL 即待迁移（合法 100/0 不误伤）；
+ * - 退役字段复用共享 `findIncompatibleSkillMultiplierFields`，只映射 `base_mult_factor`
+ *   的非默认值与已解析的决算字段对象，避免再解析一次 `intrinsic_multipliers`。
+ *
+ * @param {Record<string, any>} row
+ * @param {Record<string, any>} doc 已由 `rowToStoredDoc` 解出的存储文档
+ * @returns {string[]}
+ */
+function findPhysicalLegacySkillFields(row, doc) {
+  const fields = []
+  if (parseMultiplierMode(row.multiplier_mode) == null) fields.push('multiplier_mode')
+  if (row.multiplier_correction_percent == null) fields.push('multiplier_correction_percent')
+  if (row.is_polar_disorder == null) fields.push('is_polar_disorder')
+  const retirementDocument = {}
+  if (row.base_mult_factor != null && Number(row.base_mult_factor) !== 100) {
+    retirementDocument.baseMultFactor = row.base_mult_factor
+  }
+  if (doc.intrinsicMultipliers) retirementDocument.intrinsicMultipliers = doc.intrinsicMultipliers
+  for (const field of findIncompatibleSkillMultiplierFields(retirementDocument)) fields.push(field)
+  return fields
+}
+
+/**
+ * 任一行仍为旧格式即整批拒绝，避免产生未保真的有效文档。
+ *
+ * @param {Array<Record<string, any>>} rows
+ * @param {Array<Record<string, any>>} [docs] 与 rows 对应的存储文档，复用同一份解析结果
+ * @returns {void}
+ */
+function assertRowsUseCurrentSkillDefinition(rows, docs) {
+  const resolvedDocs = docs ?? rows.map((row) => rowToStoredDoc(row))
+  const legacyIds = rows
+    .filter((row, index) => findPhysicalLegacySkillFields(row, resolvedDocs[index]).length > 0)
+    .map((row) => String(row.id ?? ''))
+  if (legacyIds.length > 0) throw new SkillLibraryMigrationRequiredError(legacyIds)
+}
+
 
 let ensured = false
 let publicSkillsEnsured = false
@@ -58,7 +124,6 @@ async function ensureSkillLibraryColumns() {
       damage_type VARCHAR(32) NOT NULL DEFAULT 'direct',
       skill_types TEXT NULL,
       base_mult DOUBLE NOT NULL DEFAULT 0,
-      base_mult_factor DOUBLE NOT NULL DEFAULT 100,
       settlement_mult DOUBLE NOT NULL DEFAULT 0,
       sort_order INT NOT NULL DEFAULT 0,
       element VARCHAR(16) NOT NULL DEFAULT '',
@@ -343,7 +408,9 @@ function rowToDocFromStored(stored) {
 }
 
 function docsToResponse(rows) {
-  return resolveEffectiveDocs(rows.map(rowToStoredDoc))
+  const docs = rows.map(rowToStoredDoc)
+  assertRowsUseCurrentSkillDefinition(rows, docs)
+  return resolveEffectiveDocs(docs)
 }
 
 export async function listSkills() {
@@ -372,7 +439,10 @@ async function loadStoredById(executor, id, lock) {
     `SELECT * FROM ${TABLE} WHERE id = ? LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
     [id],
   )
-  return rows?.[0] ? rowToStoredDoc(rows[0]) : null
+  if (!rows?.[0]) return null
+  const doc = rowToStoredDoc(rows[0])
+  assertRowsUseCurrentSkillDefinition(rows, [doc])
+  return doc
 }
 
 function readString(value, fallback = '') {
@@ -895,7 +965,10 @@ export async function importSkillSnapshotBatch(docs, options = {}) {
   if (!options.connection) await ensureSkillLibrarySchema({ seedPublic: false })
   return runInWriteScope(options, async (connection) => {
     const [rows] = options.replace ? [[]] : await connection.query(`SELECT * FROM ${TABLE} FOR UPDATE`)
-    const stored = new Map(rows.map(row => [String(row.id), rowToStoredDoc(row)]))
+    const storedDocs = rows.map((row) => rowToStoredDoc(row))
+    // 普通导入读出旧行后、任何写入之前先做预检；显式覆盖导入不依赖旧行。
+    if (!options.replace) assertRowsUseCurrentSkillDefinition(rows, storedDocs)
+    const stored = new Map(rows.map((row, index) => [String(row.id), storedDocs[index]]))
     const prepared = new Map()
     for (const doc of docs) {
       prepared.set(doc.id, snapshotIdentity(doc, stored.get(doc.id)))

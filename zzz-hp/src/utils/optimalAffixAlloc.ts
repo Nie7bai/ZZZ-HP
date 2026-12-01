@@ -1516,7 +1516,7 @@ export function evaluateOptimalEventDetail(
     ownerExternal,
     evtPanelCtx,
     zoneSchemeNeedsProviderTracking(zoneScheme, zoneProviders) || damageType === 'disorder'
-      ? { ...evtPanelOptionsBase, customProviderTrack: true, collectMatchedSources: damageType === 'disorder' }
+      ? { ...evtPanelOptionsBase, customProviderTrack: true }
       : evtPanelOptionsBase,
   )
   const zoneMultResolved = splitSkillZoneMultOverrides(damageType, hit.multOverrides)

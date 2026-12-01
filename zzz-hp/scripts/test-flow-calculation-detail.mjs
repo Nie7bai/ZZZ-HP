@@ -214,7 +214,8 @@ check('行级禁用额外增益时，数字与完整来源同步排除', () => {
   const disabled = resolveSkillFlowCalculationDetail(contextWithGain, panel, row).evaluation
   const baseline = evaluateSkillFlowHit(context(), panel, hits[0])
   assert.equal(disabled.perHit, baseline.perHit)
-  assert.deepEqual(disabled.result, evaluateSkillFlowHit(contextWithGain, panel, row).result)
+  assert.deepEqual(eventResultValues(disabled.result),
+    eventResultValues(evaluateSkillFlowHit(contextWithGain, panel, row).result))
 })
 check('缺招式持有者面板：数字与详情都不出伤', () => {
   const ctx = context({ activeSlotPanels: { a: panel } })

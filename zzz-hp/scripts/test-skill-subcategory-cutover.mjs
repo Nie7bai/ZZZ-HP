@@ -51,7 +51,9 @@ try {
   assert.equal(Object.hasOwn(store, 'skillSubcategories'), false)
   assert.equal(Object.hasOwn(store, 'followUpSkillRules'), false)
   const skill = store.findSkill('sk-yanagi-disorder-mv0l7pqa')
-  assert.equal(skill?.intrinsicMultipliers?.disorderMultFactor, 15)
+  assert.equal(skill?.multiplierMode, 'event')
+  assert.equal(skill?.multiplierCorrectionPercent, 15)
+  assert.equal(skill?.isPolarDisorder, true)
   nextError = true
   setActivePinia(createPinia())
   const failedStore = useCalculatorBuffStore()

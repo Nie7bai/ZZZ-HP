@@ -204,6 +204,10 @@ export function resolveExplicitLegacySkillMultiplierMode(skill) {
     }
     return { multiplierMode: 'fixed', multiplierTalentLevelKey: null }
   }
+  // 显式 fixed 但旧基准倍率为 0：旧入口按事件取值回落（§5.1 第 1 项）。
+  if ((readFiniteNumber(skill.baseMult) ?? 0) === 0) {
+    return { multiplierMode: 'event', multiplierTalentLevelKey: null }
+  }
   return { multiplierMode: 'fixed', multiplierTalentLevelKey: null }
 }
 
@@ -242,6 +246,15 @@ export function classifySkillDefinitionFormat(skill) {
   }
   const hasAnyCurrentField =
     currentOnlyMarkers.length > 0 || hasDefinedField(skill, 'multiplierMode')
+  // 冻结旧 skillLibrary.ts 会写出 multiplierMode:'fixed' 且 baseMult 0 的记录：
+  // 旧入口按事件取值回落；带现行专属字段的固定 0 仍按现行格式拒绝。
+  if (
+    skill.multiplierMode === 'fixed' &&
+    (readFiniteNumber(skill.baseMult) ?? 0) === 0 &&
+    currentOnlyMarkers.length === 0
+  ) {
+    return { kind: 'legacy-explicit', retiredFields, currentOnlyMarkers }
+  }
   if (hasAnyCurrentField) {
     return { kind: 'current', retiredFields, currentOnlyMarkers }
   }

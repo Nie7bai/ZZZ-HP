@@ -295,7 +295,9 @@ check('倍率：显式固定忽略成长痕迹，显式成长支持 0/0/负数',
     baseMult: 310, damageType: 'direct', skillTypes: ['special'], multSource: 'nanoka',
     damagePercentage: 20000, damagePercentageGrowth: 1000,
   }
-  assert.equal(resolveEffectiveBaseMult(legacy, { special: 12 }, 0).baseMult, 310)
+  const noInferredGrowth = resolveEffectiveBaseMult(legacy, { special: 7 }, 0)
+  assert.equal(noInferredGrowth.baseMult, 310)
+  assert.equal(noInferredGrowth.talentLevel, null)
   assert.equal(computeNanokaBaseMultPercent(20000, 1000, 12), 310)
 })
 

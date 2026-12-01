@@ -40,6 +40,13 @@ export async function getSkills(_req, res) {
     const data = await listSkills()
     return success(res, data)
   } catch (err) {
+    if (err?.code === 'SKILL_MIGRATION_REQUIRED') {
+      // 统一稳定错误码：data.code 供新版前端读取，data.error 保留旧响应形状。
+      return fail(res, err.message, 503, {
+        error: 'SKILL_MIGRATION_REQUIRED',
+        code: 'SKILL_MIGRATION_REQUIRED',
+      })
+    }
     return failInternal(res, err, '获取招式库失败')
   }
 }

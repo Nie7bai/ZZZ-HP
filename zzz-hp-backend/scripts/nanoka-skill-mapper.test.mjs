@@ -37,6 +37,7 @@ import {
   stripSkillTitlePrefix,
 } from '../src/services/nanoka/nanokaSkillMapper.js'
 import { resolveLocalAgentForNanoka } from '../src/services/nanokaBasicsService.js'
+import { resolveSkillTalentLevelKey } from '../src/shared/skillDefinition.js'
 import nanokaBasicsRoutes from '../src/routes/nanokaBasicsRoutes.js'
 import { requireAdmin } from '../src/middleware/requireAdmin.js'
 
@@ -551,6 +552,10 @@ test('planAgentSkillImport：倍率与来源都一致 → skipSame；本库残�
     damagePercentageGrowth: seg.damagePercentageGrowth,
     multSource: 'nanoka',
     creationSource: 'nanoka',
+    multiplierMode: 'growth',
+    multiplierTalentLevelKey: seg.talentKey ?? resolveSkillTalentLevelKey(seg.skillTypes),
+    multiplierCorrectionPercent: 100,
+    isPolarDisorder: false,
     skillTypes: seg.skillTypes,
     radianceTalentKey: seg.talentKey,
     element: '火',

@@ -11,6 +11,7 @@ import {
   fetchCalculatorBuffs,
   fetchDamageEventModes,
   fetchPresetSkills,
+  isSkillLibraryMigrationRequiredError,
   fetchPresetSkillGroups,
   savePresetSkill,
   savePresetSkillGroup,
@@ -37,6 +38,7 @@ import type {
   WengineBuffDoc,
 } from '@/types/calculator'
 import {
+  isCustomSkillMigrationRequiredError,
   loadCustomSkills,
   removeCustomSkill,
   upsertCustomSkill,
@@ -502,7 +504,9 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
         try {
           presetSkills.value = mergePublicAnomalyPresets(await fetchPresetSkills(), false)
           skillTargetCatalogReady.value = true
-        } catch {
+        } catch (err) {
+          // 未切换的旧招式库是待迁移状态，不能当空目录继续计算；其它网络异常仍走公共回退。
+          if (isSkillLibraryMigrationRequiredError(err)) throw err
           presetSkills.value = mergePublicAnomalyPresets([])
         }
         try {
@@ -521,6 +525,14 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
         error.value = ''
       } catch (err) {
         error.value = err instanceof Error ? err.message : '加载计算器数据失败'
+        if (
+          isSkillLibraryMigrationRequiredError(err) ||
+          isCustomSkillMigrationRequiredError(err)
+        ) {
+          // 待迁移状态不能被当成已切换目录：刷新失败后同样拒绝继续使用旧目录。
+          loaded.value = false
+          skillTargetCatalogReady.value = false
+        }
         throw err
       } finally {
         loading.value = false

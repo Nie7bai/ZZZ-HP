@@ -124,19 +124,19 @@ export interface AnomalyReleaseZones extends AnomalyCritZones, AnomalyExpectedZo
   multZone: number
 }
 
-/** 异放：增伤区只吃异放自身字段，倍率可走招式小类，暴击只吃异放字段 */
+/** 异放：增伤区只吃异放自身字段，倍率区取本事件已有对应面板来源，暴击只吃异放字段 */
 export function computeAnomalyReleaseZones(options: {
   panel: AnomalyReleasePanel
-  /** 招式倍率修正倍率（Spec §3.2）；异放转模增量已在事件面板合入 */
-  correctionFactor: number
+  /**
+   * 异放倍率区（Spec §3.2）：由调用方按本事件实际面板来源与是否活动类型求真，
+   * 与本事件的倍率来源记录共用同一取值，不再在此重复计算。
+   */
+  multZone: number
   anomalyBaseExpected: number
 }): AnomalyReleaseZones {
   const panel = options.panel
   const dmgBonusZone = 1 + panel.anomalyReleaseDmgBonus / 100
-  const multZone =
-    Math.max(0, panel.anomalyReleaseMult / 100) *
-    readFactor(panel.anomalyReleaseMultFactor) *
-    options.correctionFactor
+  const multZone = options.multZone
   const crit = computeAnomalyCritZones(panel.anomalyReleaseCritRate, panel.anomalyReleaseCritDmg)
   const preCrit = options.anomalyBaseExpected * dmgBonusZone * multZone
   return {

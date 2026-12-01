@@ -12,6 +12,7 @@ import {
   upsertCustomSkill,
 } from '../src/utils/skillLibrary.ts'
 import { exportDamageCalcHistory, findDamageCalcHistory, importDamageCalcHistory } from '../src/utils/damageCalcHistory.ts'
+import { schemeStorageKey } from '../src/utils/schemePack.ts'
 
 const data = JSON.parse(readFileSync(new URL(
   '../../zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json',
@@ -24,11 +25,7 @@ const settlement = data.agents.flatMap(agent => agent.mindscapeBuffs ?? [])
   .flatMap(rank => rank.effectBlocks ?? [])
   .flatMap(block => block.effects ?? [])
   .find(effect => effect.id === 'eff-ms4hn7kg-sa5uie')
-const yanagiAdditionalDamage = data.agents.flatMap(agent => agent.mindscapeBuffs ?? [])
-  .flatMap(rank => rank.effectBlocks ?? [])
-  .flatMap(block => block.effects ?? [])
-  .find(effect => effect.id === 'eff-mwx3ztmo-p8s8b9')
-assert.ok(yanagi && kafka && hugo && settlement && yanagiAdditionalDamage, '发布快照应包含回归使用的真实招式和增益')
+assert.ok(yanagi && kafka && hugo && settlement, '发布快照应包含回归使用的真实招式和增益')
 
 let failures = 0
 let ran = 0
@@ -134,8 +131,10 @@ const { createBuffCalculationRuntime } = await import('../src/utils/skillFlowCal
 const { buildOptimalEvalContext, evaluateAffixCountsForSweep } = await import('../src/utils/optimalAffixAlloc.ts')
 const { createDefaultAffixDriveDiscMainStats, createEmptyAffixCounts } = await import('../src/types/calculatorPanel.ts')
 const { collectAllBuffEffects, invalidateBuffCatalogCache } = await import('../src/utils/panelBuffCalc.ts')
-const { createEmptyBuffEffect, normalizeBuffEffect } = await import('../src/utils/buffEffect.ts')
-const { createExtraBuffGain, normalizeExtraGain } = await import('../src/utils/extraBuffCalc.ts')
+const { createEmptyBuffEffect } = await import('../src/utils/buffEffect.ts')
+const { createExtraBuffGain } = await import('../src/utils/extraBuffCalc.ts')
+const { computeDamageResult } = await import('../src/utils/damageCalc.ts')
+const { disorderLabelFromResult } = await import('../src/utils/damageEvent.ts')
 const { buildEventValueTips, buildEventZoneDisplay, describeEventSkillMultiplier } = await import('../src/utils/eventDamageSourceTips.ts')
 const { dummyBangboo, makePanel, makePanelCtx, mindscapeWithEffects, testAgent, testSlot } = await import('./_effectPipelineHarness.mjs')
 
@@ -270,30 +269,29 @@ await check('K1 同一事件入口区分固定、等级成长、事件倍率和�
   assert.equal(evaluate(growthZero, { ownerPanel: { directDmgMult: 125 } }).directDmgMultZone, 1.25)
 })
 
-await check('K4 极性和数值修正独立，并控制真实的仅极性附加项', () => {
-  const polarOnly = {
-    ...yanagiAdditionalDamage,
-    additionalDamage: { ...yanagiAdditionalDamage.additionalDamage, onlyPolarDisorder: true },
-  }
+await check('K4 同一事件的极性和数值修正分别生效', () => {
   const ordinary = withCurrentMultiplier(yanagi, {
     multiplierMode: 'event', baseMult: 0, multiplierCorrectionPercent: 15,
   })
   const polar = { ...ordinary, multiplierCorrectionPercent: 100, isPolarDisorder: true }
-  const extra = createExtraBuffGain({ id: 'p3-polar-extra', sourceSlot: 0, applySlot: 0, effects: [polarOnly] })
-  for (const [label, source] of [
-    ['普通增益读回', { effects: [normalizeBuffEffect(polarOnly)] }],
-    ['额外 Buff 保存重开', { extraGains: [normalizeExtraGain(JSON.parse(JSON.stringify(extra)))] }],
-  ]) {
-    const options = { ...source, ownerPanel: { mastery: 400 } }
-    const ordinaryResult = evaluate(ordinary, options)
-    const polarResult = evaluate(polar, options)
-    assert.equal(ordinaryResult.hasPolarDisorder, false)
-    assert.equal(ordinaryResult.disorderMultFactor, 0.15)
-    assert.equal(ordinaryResult.additionalDamageFlat, 0, `${label}的仅极性附加伤害不应进入普通紊乱`)
-    assert.equal(polarResult.hasPolarDisorder, true)
-    assert.equal(polarResult.disorderMultFactor, 1)
-    assert.equal(polarResult.additionalDamageFlat, 12800, `${label}的仅极性附加伤害应进入极性紊乱`)
+  const ordinaryResult = evaluate(ordinary)
+  const polarResult = evaluate(polar)
+  assert.equal(disorderLabelFromResult(ordinaryResult), '紊乱伤害')
+  assert.equal(ordinaryResult.disorderMultFactor, 0.15)
+  assert.equal(disorderLabelFromResult(polarResult), '极性紊乱')
+  assert.equal(polarResult.disorderMultFactor, 1)
+
+  const input = {
+    chainId: 'disorder', eventDamageType: 'disorder', anomalySubKind: 'disorder',
+    finalPanel: makePanel({ mastery: 400 }), piercePower: 0, baseDamageSource: 'atk',
+    isMbMainAgent: false,
+    enemyInput: { level: 60, defense: 953, resistanceType: 'normal', vulnerableMultiplier: 1,
+      staggerMultiplier: 2, specialMultiplier: 1 },
+    combatVulnerable: 0, combatStaggerVulnerable: 0, combatSpecial: 0, staggerPhase: 'normal',
+    combatAdditionalDamage: [{ stat: 'mastery', ratioPercent: 100, onlyPolarDisorder: true }],
   }
+  assert.equal(computeDamageResult({ ...input, isPolarDisorder: ordinary.isPolarDisorder }).additionalDamageFlat, 0)
+  assert.equal(computeDamageResult({ ...input, isPolarDisorder: polar.isPolarDisorder }).additionalDamageFlat, 400)
 })
 
 await check('K6 普通增益与额外 Buff 的真实事件修正相同，禁用只影响该行', () => {
@@ -459,7 +457,7 @@ await check('P2B 局部保存省略决算沿用原值，显式 null 关闭', asy
   assert.equal('intrinsicMultipliers' in closed, false, '显式 null 关闭并清除决算对象')
 })
 
-await check('P2B 单条更新与删除不改写未切换的旧记录', async () => {
+await check('P2B 未切换的本机批次拒绝读、改单条或删除并保留原字节', async () => {
   useTestStorage()
   const legacy = {
     id: 'old-local', name: '旧本机招式', source: 'custom', damageType: 'direct',
@@ -469,24 +467,27 @@ await check('P2B 单条更新与删除不改写未切换的旧记录', async () 
     id: 'p2b-keep', name: '现行招式', damageType: 'direct', multiplierMode: 'fixed',
     baseMult: 250, multiplierCorrectionPercent: 100, isPolarDisorder: false,
   }
-  localStorage.setItem(STORAGE_CUSTOM_KEY, JSON.stringify([legacy, current]))
-  const previous = loadCustomSkills().find(skill => skill.id === 'p2b-keep')
-  upsertCustomSkill({ ...previous, name: '现行改名' })
-  const raw = JSON.parse(localStorage.getItem(STORAGE_CUSTOM_KEY))
-  assert.deepEqual(raw[0], legacy, '未切换的旧记录保持原字段')
-  assert.equal(raw[1].name, '现行改名')
+  const original = JSON.stringify([legacy, current], null, 2)
+  localStorage.setItem(STORAGE_CUSTOM_KEY, original)
+  assert.throws(() => loadCustomSkills(), /old-local.*迁移/)
+  assert.throws(() => upsertCustomSkill({ ...current, name: '现行改名' }), /old-local.*迁移/)
+  assert.throws(() => removeCustomSkill('p2b-keep'), /old-local.*迁移/)
+  assert.equal(localStorage.getItem(STORAGE_CUSTOM_KEY), original)
+
+  replaceCustomSkills([current])
+  upsertCustomSkill({ ...current, name: '现行改名' })
+  assert.equal(loadCustomSkills()[0].name, '现行改名')
   removeCustomSkill('p2b-keep')
-  assert.deepEqual(JSON.parse(localStorage.getItem(STORAGE_CUSTOM_KEY)), [legacy])
-  assert.equal(loadCustomSkills().length, 1)
+  assert.deepEqual(loadCustomSkills(), [])
 })
 
 await check('P2B 无法合法写入时保存前拒绝且存储不变', async () => {
   useTestStorage()
-  const legacy = {
-    id: 'old-local', name: '旧本机招式', source: 'custom', damageType: 'direct',
-    baseMult: 250, baseMultFactor: 80,
+  const valid = {
+    id: 'p2b-valid-before', name: '现行招式', source: 'custom', damageType: 'direct',
+    baseMult: 250, multiplierMode: 'fixed', multiplierCorrectionPercent: 100, isPolarDisorder: false,
   }
-  localStorage.setItem(STORAGE_CUSTOM_KEY, JSON.stringify([legacy]))
+  replaceCustomSkills([valid])
   const before = storageSnapshot()
   assert.throws(
     () => upsertCustomSkill({
@@ -596,6 +597,27 @@ await check('P2B 合并失败不部分写入任何存储键', async () => {
   assert.equal(localStorage.getItem(STORAGE_SCHEME_KEY), null)
 })
 
+await check('P4c 本机旧招式存储合并导入在返回结构内报迁移且不改字节', async () => {
+  const storage = useTestStorage()
+  const legacy = {
+    id: 'p4c-local-legacy', name: '本机旧招式', agentId: 'p4c-agent', source: 'custom',
+    damageType: 'direct', skillTypes: ['basic'], baseMult: 250, baseMultFactor: 100,
+  }
+  storage.setItem(STORAGE_CUSTOM_KEY, JSON.stringify([legacy]))
+  const before = storageSnapshot()
+  const incoming = {
+    id: 'p4c-incoming-current', name: '导入现行招式', agentId: 'p4c-agent', source: 'custom',
+    damageType: 'direct', skillTypes: ['basic'], baseMult: 250, multiplierMode: 'fixed',
+    multiplierTalentLevelKey: null, multiplierCorrectionPercent: 100, isPolarDisorder: false,
+  }
+  const result = importDamageCalcHistory(JSON.stringify({
+    type: 'zzz-hp-schemes', schemes: {}, customSkills: [incoming],
+  }), { mode: 'merge' })
+  assert.equal(result.added, 0)
+  assert.match(result.errors.join(' '), /一次性迁移/)
+  assert.match(result.errors.join(' '), /p4c-local-legacy/)
+  assert.equal(storageSnapshot(), before)
+})
 await check('K9 离线转换后的个人方案经正常导入、重开和导出仍指向同一招式', async () => {
   const { existsSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } = await import('node:fs')
   const { spawnSync } = await import('node:child_process')
@@ -603,7 +625,8 @@ await check('K9 离线转换后的个人方案经正常导入、重开和导出�
   const { join } = await import('node:path')
   const { loadCustomSkillGroups } = await import('../src/utils/skillGroup.ts')
   const storage = useTestStorage()
-  const id = 'k9-reopened'
+  const name = '转换后的个人方案'
+  const id = schemeStorageKey('', name)
   const skill = {
     id: 'k9-local', name: '旧自建招式', agentId: 'k9-owner', source: 'custom',
     damageType: 'direct', skillTypes: ['basic'], baseMult: 250, baseMultFactor: 100,
@@ -614,7 +637,7 @@ await check('K9 离线转换后的个人方案经正常导入、重开和导出�
   }
   const prepared = { id: 'k9-prepare', skillGroupId: group.id, skillSource: 'custom' }
   const scheme = {
-    id, name: '转换后的个人方案', folder: '', savedAt: 1, order: 0,
+    id, name, folder: '', savedAt: 1, order: 0,
     teamSlots: [testSlot(skill.agentId)], panelState: {},
     slots: [{ prepared: [prepared], flow: [{ id: 'k9-flow', preparedId: prepared.id, count: 1 }] }],
   }
@@ -645,7 +668,8 @@ await check('K9 离线转换后的个人方案经正常导入、重开和导出�
     assert.equal(readFileSync(schemes, 'utf8'), oldFile)
     assert.equal(readFileSync(catalogue, 'utf8'), '{"skills":[]}')
 
-    const imported = importDamageCalcHistory(readFileSync(output, 'utf8'), { mode: 'merge' })
+    const candidate = readFileSync(output, 'utf8')
+    const imported = importDamageCalcHistory(candidate, { mode: 'merge' })
     assert.deepEqual(imported.errors, [])
     assert.equal(imported.added, 1)
     assert.equal(imported.remappedSkills, 0)
@@ -670,6 +694,14 @@ await check('K9 离线转换后的个人方案经正常导入、重开和导出�
     assert.equal(exported.skillGroups[0].members[0].skillId, skill.id)
     assert.equal(exported.customSkills[0].multiplierMode, 'fixed')
     assert.equal(Object.hasOwn(exported.customSkills[0], 'baseMultFactor'), false)
+
+    storage.setItem(STORAGE_CUSTOM_KEY, JSON.stringify([skill]))
+    assert.throws(() => loadCustomSkills(), /迁移/)
+    const replacement = importDamageCalcHistory(candidate, { mode: 'replace' })
+    assert.deepEqual(replacement.errors, [])
+    assert.equal(replacement.added, 1)
+    assert.equal(loadCustomSkills()[0].id, skill.id)
+    assert.ok(findDamageCalcHistory(id))
   } finally {
     for (const file of [catalogue, schemes, output]) if (existsSync(file)) unlinkSync(file)
     rmdirSync(directory)

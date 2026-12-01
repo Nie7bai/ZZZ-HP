@@ -258,19 +258,36 @@ for (const mode of ['ordinary', 'extra-slot']) for (const disabledBy of ['parent
     check(`E5 ${mode} ${disabledBy} member${index} preview`, resolveEventBuffPreviewInputs(f.context, null, hit, 0).effectAmounts[eid], expected - 50)
   }
 }
-// Existing automatic defaults and duration branch use final E; filled panel/skill values stay intact.
+// Event cells use the evaluated result; before evaluation the event-only text is empty.
 {
-  const { resolveInherentSkillMultPercent, unsetSkillMult, skillMultNeedsAnomalyPowerProvider } = await import('../src/utils/skillIntrinsicMultipliers.ts')
+  const { resolveSkillMultiplierSettings } = await import('@shared/skillDefinition.js')
+  const { pickSkillMultPercentRatio, formatSkillMultZoneAsPercent } = await import('../src/utils/skillCalcZones.ts')
   const { resolveEffectiveBaseMult } = await import('../src/utils/skillTalentLevels.ts')
   const { ref } = await import('vue')
-  for (const [damageType, element, expected] of [['attributeAnomaly', '火', '50'], ['attributeAnomaly', '电', '125'], ['turbulence', '火', '900'], ['turbulence', '冰', '1300']]) {
-    const f = eventFixture({ damageType, effects: [], agents: [testAgent('owner', { element: '风' }), testAgent('power')], panels: { owner: makePanel(), power: makePanel() } })
-    f.hits[0].elementOverride = element
+  for (const [damageType, element, field, expected] of [
+    ['attributeAnomaly', '火', 'attributeAnomalyMult', 50],
+    ['attributeAnomaly', '电', 'attributeAnomalyMult', 125],
+    ['turbulence', '火', 'turbulenceBaseMult', 900],
+    ['turbulence', '冰', 'turbulenceBaseMult', 1300],
+  ]) {
+    const eventPanel = makePanel({ [field]: expected })
+    const f = eventFixture({ damageType, effects: [], skillDefinition: { multiplierMode: 'event' },
+      agents: [testAgent('owner', { element: '风' }), testAgent('power')],
+      panels: { owner: eventPanel, power: eventPanel } })
+    const hit = f.hits[0]
+    hit.elementOverride = element
+    const props = { teamSlots: f.teamSlots, hitCalcResults: {} }
     const ui = bindVueFunctions(new URL('../src/components/calculator/SkillFlowSection.vue', import.meta.url), ['skillMultText', 'libraryEffectiveBaseMult'], {
-      props: { hits: f.hits, agents: f.agents, teamSlots: f.teamSlots }, currentAgentId: ref('owner'), skillSubcategories: ref([]),
-      resolveEventElement, resolveInherentSkillMultPercent, unsetSkillMult, skillMultNeedsAnomalyPowerProvider, resolveEffectiveBaseMult,
+      props, currentAgentId: ref('owner'), resolveEffectiveBaseMult,
+      resolveSkillMultiplierSettings, pickSkillMultPercentRatio, formatSkillMultZoneAsPercent,
     })
-    check(`E6 existing UI automatic default ${damageType}/${element}`, ui.skillMultText(f.skill, f.hits[0].id), expected)
+    check(`E6 ${damageType}/${element} unresolved event displays no multiplier`, ui.skillMultText(f.skill, hit.id), '')
+    const evaluation = evaluateSkillFlowHit(f.context, null, hit)
+    check(`E6 ${damageType}/${element} retains event element`, evaluation?.eventElement, element)
+    check(`E6 ${damageType}/${element} uses configured event multiplier`,
+      pickSkillMultPercentRatio(evaluation.result, damageType), expected / 100)
+    props.hitCalcResults[hit.id] = evaluation.result
+    check(`E6 ${damageType}/${element} displays actual multiplier`, ui.skillMultText(f.skill, hit.id), String(expected))
   }
 }
 {
