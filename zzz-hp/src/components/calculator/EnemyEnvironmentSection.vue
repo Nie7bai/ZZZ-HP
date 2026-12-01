@@ -188,6 +188,7 @@ function switchMode(mode: EnemyInputMode) {
         <EnemyPresetCombo
           :model-value="model.defense"
           :presets="ENEMY_DEFENSE_PRESETS"
+          step="0.1"
           aria-label="敌方防御预设"
           @update:model-value="patchEnemyInput({ defense: $event })"
         />

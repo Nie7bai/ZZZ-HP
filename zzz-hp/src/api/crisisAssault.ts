@@ -7,6 +7,7 @@ import {
   supportsCrisisHardRoom,
 } from '@/utils/crisisRoom'
 import { isCrisisBossId, isCrisisBuffId } from '@/utils/defenseId'
+import { REFERENCE_DEFENSE_953 } from '@/utils/defenseHpConvert'
 import { getAdminToken, isAdminAuthenticated } from '@/utils/adminAuth'
 import { formatDateRange, formatHp, parseWeaknessElements, resolveAssetUrl, splitBuffLines } from '@/utils/gameData'
 
@@ -142,7 +143,7 @@ function mapBossToEnemy(boss: ApiBoss): EnemySlot {
   const hard = isCrisisHardRoom(boss.room)
   const converted =
     boss.hp_converted_953 ??
-    Math.round((boss.hp * (794 + Number(boss.defense || 0))) / (794 + 953))
+    Math.round((boss.hp * (794 + Number(boss.defense || 0))) / (794 + REFERENCE_DEFENSE_953))
 
   return {
     label: hard
@@ -426,8 +427,8 @@ export async function fetchCrisisAssaultHpChart(
         .map((boss) => {
           const converted =
             boss.hp_converted_953 ??
-            Math.round((boss.hp * (794 + Number(boss.defense || 0))) / (794 + 953))
-          const showConverted = Number(boss.defense) !== 953 && converted !== boss.hp
+            Math.round((boss.hp * (794 + Number(boss.defense || 0))) / (794 + REFERENCE_DEFENSE_953))
+          const showConverted = Number(boss.defense) !== REFERENCE_DEFENSE_953 && converted !== boss.hp
           return {
             room: formatCrisisRoomLabel(boss.room),
             bossName: boss.boss_name,

@@ -5,9 +5,11 @@ import { resolveAnomalyBarCoefficient } from '../utils/anomalyBarCoefficient.js'
 import {
   DEFAULT_BOSS_STAGGER_MULTIPLIER,
   ensureBossAnomalySchema,
+  ensureBossDefenseSchema,
   ensureBossResistanceSchema,
   ensureBossStaggerSchema,
   normalizeAnomalyBarCoefficient,
+  normalizeDefense,
   normalizeStaggerMultiplier,
   normalizeStaggerTime,
 } from '../utils/bossSchema.js'
@@ -86,7 +88,7 @@ function normalizeBossInfo(payload) {
 
   return {
     boss_name: String(payload.boss_name ?? '').trim(),
-    defense: Number(payload.defense ?? 0),
+    defense: normalizeDefense(payload.defense),
     level: Number(payload.level ?? 1),
     weakness: weaknessSets.length ? mirroredWeakness.weakness : asText(payload.weakness),
     resistance: weaknessSets.length ? mirroredWeakness.resistance : asText(payload.resistance),
@@ -160,6 +162,8 @@ function mapBossInfoRow(row, { resolveAnomalyBarDefault = true } = {}) {
   const mirrored = mirrorFieldBuffLegacyColumns(sets)
   return {
     ...row,
+    // DECIMAL 列经 mysql2 返回字符串（"952.8"），统一归一化成数字，别把字符串漏给前端
+    defense: normalizeDefense(row.defense),
     stagger_multiplier: normalizeStaggerMultiplier(row.stagger_multiplier),
     stagger_time: normalizeStaggerTime(row.stagger_time),
     anomaly_bar_coefficient: resolveAnomalyBarDefault
@@ -210,6 +214,7 @@ function mapBossInfoWriteResult(info) {
  * @param {{ resolveAnomalyBarDefault?: boolean }} [options] 写路径回读原值用 false（见 mapBossInfoRow）
  */
 export async function findBossInfoByName(bossName, { resolveAnomalyBarDefault = true } = {}) {
+  await ensureBossDefenseSchema()
   await ensureBossStaggerSchema()
   await ensureBossAnomalySchema()
   await ensureBossResistanceSchema()
@@ -229,6 +234,7 @@ export async function findBossInfoByName(bossName, { resolveAnomalyBarDefault = 
 }
 
 export async function listBossInfoByNames(names) {
+  await ensureBossDefenseSchema()
   await ensureBossStaggerSchema()
   await ensureBossAnomalySchema()
   await ensureBossResistanceSchema()
@@ -252,6 +258,7 @@ export async function listBossInfoByNames(names) {
 }
 
 export async function searchBossInfoNames(keyword, limit = 20) {
+  await ensureBossDefenseSchema()
   await ensureBossStaggerSchema()
   await ensureBossAnomalySchema()
   await ensureBossResistanceSchema()
@@ -278,6 +285,7 @@ export async function listBossInfoRecords({
   offset = 0,
   catalog = 'all',
 } = {}) {
+  await ensureBossDefenseSchema()
   await ensureBossStaggerSchema()
   await ensureBossAnomalySchema()
   await ensureBossResistanceSchema()
@@ -332,6 +340,7 @@ export async function listBossInfoRecords({
 
 export async function updateBossInfoById(id, input) {
   const payload = prepareCurrentSkillTargetDocument(input, '怪物场地 Buff')
+  await ensureBossDefenseSchema()
   await ensureBossStaggerSchema()
   await ensureBossAnomalySchema()
   await ensureBossResistanceSchema()
@@ -440,6 +449,7 @@ export async function updateBossInfoById(id, input) {
 
 export async function upsertBossInfo(input) {
   const payload = prepareCurrentSkillTargetDocument(input, '怪物场地 Buff')
+  await ensureBossDefenseSchema()
   await ensureBossStaggerSchema()
   await ensureBossAnomalySchema()
   await ensureBossResistanceSchema()
@@ -576,6 +586,7 @@ export async function upsertBossInfo(input) {
 }
 
 export async function deleteBossInfoById(id) {
+  await ensureBossDefenseSchema()
   await ensureBossStaggerSchema()
   await ensureBossAnomalySchema()
   await ensureBossResistanceSchema()
@@ -619,6 +630,7 @@ export async function deleteBossInfoById(id) {
  * @param {{ mode?: string|null }} [options]
  */
 export async function syncBossInfoFromBoss({ mode = null } = {}) {
+  await ensureBossDefenseSchema()
   await ensureBossStaggerSchema()
   await ensureBossAnomalySchema()
   await ensureBossResistanceSchema()

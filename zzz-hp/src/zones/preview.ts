@@ -56,7 +56,8 @@ export function getDamageChainSampleHit(sampleId: string | null | undefined): Da
 
 function sampleEnemy() {
   return {
-    defense: 953,
+    // 高防档位精确值（2026-12-01 需求方口径：952.8，原 953）
+    defense: 952.8,
     resistanceType: 'normal' as const,
     vulnerableMultiplier: 1,
     staggerMultiplier: 1.5,
