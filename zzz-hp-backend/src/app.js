@@ -99,11 +99,24 @@ app.use(
 
 app.use(express.json({ limit: '1mb' }))
 
+// IIS 反代可能把带端口的地址塞进 X-Forwarded-For，req.ip 会变成 "1.2.3.4:5678"，
+// express-rate-limit 的内置校验会直接抛 ERR_ERL_INVALID_IP_ADDRESS。
+// 这里既关掉该内置校验，也在取 key 时剥掉端口。
+const rateLimitValidate = { ip: false, xForwardedForHeader: false }
+
+function clientIpKey(req) {
+  const raw = String(req.ip ?? '')
+  const withoutPort = raw.replace(/^::ffff:/, '').replace(/:\d+$/, '')
+  return withoutPort || 'unknown'
+}
+
 const generalApiLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: Number(process.env.RATE_LIMIT_MAX) || 300,
   standardHeaders: true,
   legacyHeaders: false,
+  validate: rateLimitValidate,
+  keyGenerator: clientIpKey,
   message: { code: 429, message: '请求过于频繁，请稍后再试', data: null },
 })
 
@@ -112,6 +125,8 @@ const authWriteLimiter = rateLimit({
   max: Number(process.env.AUTH_RATE_LIMIT_MAX) || 40,
   standardHeaders: true,
   legacyHeaders: false,
+  validate: rateLimitValidate,
+  keyGenerator: clientIpKey,
   message: { code: 429, message: '登录尝试过于频繁，请稍后再试', data: null },
 })
 
