@@ -295927,7 +295927,8 @@
       "damageType": "direct",
       "skillTypes": [
         "special",
-        "specialEnhanced"
+        "specialEnhanced",
+        "followUp"
       ],
       "baseMult": 562.5,
       "settlementMult": 0,
@@ -295955,7 +295956,8 @@
       "damageType": "direct",
       "skillTypes": [
         "special",
-        "specialEnhanced"
+        "specialEnhanced",
+        "followUp"
       ],
       "baseMult": 1357.1,
       "settlementMult": 0,
@@ -295983,7 +295985,8 @@
       "damageType": "direct",
       "skillTypes": [
         "special",
-        "specialEnhanced"
+        "specialEnhanced",
+        "followUp"
       ],
       "baseMult": 519.2,
       "settlementMult": 0,
@@ -296011,7 +296014,8 @@
       "damageType": "direct",
       "skillTypes": [
         "special",
-        "specialEnhanced"
+        "specialEnhanced",
+        "followUp"
       ],
       "baseMult": 778.8,
       "settlementMult": 0,
@@ -296258,7 +296262,8 @@
       "damageType": "direct",
       "skillTypes": [
         "special",
-        "specialBasic"
+        "specialBasic",
+        "followUp"
       ],
       "baseMult": 79.1,
       "settlementMult": 0,
@@ -296286,7 +296291,8 @@
       "damageType": "direct",
       "skillTypes": [
         "special",
-        "specialBasic"
+        "specialBasic",
+        "followUp"
       ],
       "baseMult": 990,
       "settlementMult": 0,
@@ -296316,7 +296322,8 @@
       "source": "preset",
       "damageType": "direct",
       "skillTypes": [
-        "ultimate"
+        "ultimate",
+        "followUp"
       ],
       "baseMult": 1398.3,
       "settlementMult": 0,
@@ -296343,7 +296350,8 @@
       "source": "preset",
       "damageType": "direct",
       "skillTypes": [
-        "ultimate"
+        "ultimate",
+        "followUp"
       ],
       "baseMult": 932.2,
       "settlementMult": 0,
@@ -296370,7 +296378,8 @@
       "source": "preset",
       "damageType": "direct",
       "skillTypes": [
-        "chain"
+        "chain",
+        "followUp"
       ],
       "baseMult": 1253.3,
       "settlementMult": 0,
@@ -301524,7 +301533,8 @@
       "source": "preset",
       "damageType": "direct",
       "skillTypes": [
-        "ultimate"
+        "ultimate",
+        "followUp"
       ],
       "baseMult": 3470.7,
       "settlementMult": 0,
@@ -301551,7 +301561,8 @@
       "source": "preset",
       "damageType": "direct",
       "skillTypes": [
-        "chain"
+        "chain",
+        "followUp"
       ],
       "baseMult": 1128.1,
       "settlementMult": 0,
