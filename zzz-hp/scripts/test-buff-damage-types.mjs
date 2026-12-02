@@ -148,7 +148,7 @@ console.log('\n[7] 显示：第二级 + 招式')
     stat: 'atk',
     value: 30,
     conditions: { damageTypes: ['pierce'] },
-    skillTargets: [{ category: 'basic', subcategoryId: null }],
+    skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
   })
   const label = effectSummaryLabel(fx, (stat) => stat)
   check('含命破', label.includes('命破'), label)

@@ -22,15 +22,24 @@ import {
   type NanokaScanMissingAgent,
   type NanokaScanMissingWengine,
   type NanokaScanResult,
+  type NanokaSkillPendingReason,
   type NanokaSkillPayload,
+  type NanokaSkillPlanManual,
 } from '@/api/nanokaBasics'
 import {
+  createNanokaPendingSkillReview,
   createNanokaSkillReview,
+  isSelectableNanokaSkillCandidate,
   selectedNanokaSkills,
+  selectedPendingNanokaSkills,
+  type NanokaPendingSkillReviewEntry,
   type NanokaSkillReviewEntry,
 } from '@/utils/nanokaCollectionReview'
 import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
 import { clearAdminAuthenticated } from '@/utils/adminAuth'
+import { SKILL_TALENT_LEVEL_LABELS } from '@/utils/skillTalentLevels'
+import { SKILL_MULTIPLIER_MODE_LABELS } from '@/utils/skillMultiplierDisplay'
+import type { SkillMultiplierTalentLevelKey } from '@/types/calculator'
 import '@/components/admin/calculator/adminCalculatorPanel.css'
 
 /**
@@ -97,7 +106,14 @@ interface SkillGapRow {
   updated: number
   skipped: number
   payload: NanokaSkillPayload | null
-  reviewEntries: NanokaSkillReviewEntry[]
+  reviewEntries: Array<NanokaSkillReviewEntry & { multiplierInfo: string }>
+  pendingEntries: NanokaPendingSkillReviewEntry[]
+  protectedEntries: NanokaSkillPlanManual[]
+}
+
+const SKILL_PENDING_REASON_LABELS: Record<NanokaSkillPendingReason, string> = {
+  ambiguousName: '有多个同名招式',
+  stableIdOccupied: '采集 ID 已被其他招式占用',
 }
 
 const STATUS_ORDER: readonly NanokaFieldStatus[] = [
@@ -280,11 +296,39 @@ const hiddenSelectedCount = computed(
 )
 const activeScanning = computed(() => scanning.value || listingSkillGaps.value)
 const skillReviewRows = computed(() =>
-  skillRows.value.filter((row) => row.payload && row.reviewEntries.length),
+  skillRows.value.filter((row) => row.payload
+    && (row.reviewEntries.length || row.pendingEntries.length || row.protectedEntries.length)),
 )
-const selectedSkillEntries = computed(() =>
-  skillRows.value.flatMap((row) => selectedNanokaSkills(row.reviewEntries)),
-)
+
+function previewMultiplierInfo(mode: unknown, key: unknown, first: unknown, growth: unknown): string {
+  if (mode !== 'growth') return SKILL_MULTIPLIER_MODE_LABELS[mode === 'event' ? 'event' : 'fixed']
+  const label = typeof key === 'string'
+    ? SKILL_TALENT_LEVEL_LABELS[key as SkillMultiplierTalentLevelKey] ?? ''
+    : ''
+  return [
+    SKILL_MULTIPLIER_MODE_LABELS.growth,
+    label,
+    typeof first === 'number' ? '一级 ' + first / 100 + '%' : '',
+    typeof growth === 'number' ? '每级 ' + growth / 100 + ' 个百分点' : '',
+  ].filter(Boolean).join(' · ')
+}
+
+function pendingMultiplierInfo(entry: NanokaPendingSkillReviewEntry): string {
+  const selected = entry.candidates.find(candidate => candidate.id === entry.selectedId)
+  if (!selected) return ''
+  const { incoming, expect } = selected
+  const before = previewMultiplierInfo(selected.previousMultiplierMode, selected.previousMultiplierTalentLevelKey,
+    expect.damagePercentage, expect.damagePercentageGrowth)
+  return before + ' → ' + previewMultiplierInfo(incoming.multiplierMode, incoming.multiplierTalentLevelKey,
+    incoming.damagePercentage, incoming.damagePercentageGrowth)
+}
+function skillSelection(row: SkillGapRow) {
+  return [
+    ...selectedNanokaSkills(row.reviewEntries),
+    ...selectedPendingNanokaSkills(row.pendingEntries, row.agentId),
+  ]
+}
+const selectedSkillEntries = computed(() => skillRows.value.flatMap(skillSelection))
 const selectedWriteCount = computed(() =>
   collectionContent.value === 'panels'
     ? selectedEntryCount.value
@@ -627,6 +671,17 @@ function askApply() {
     messageKind.value = 'err'
     message.value = '请先勾选要录入的条目 / 字段'
     return
+  }
+  if (collectionContent.value === 'skills') {
+    const duplicate = skillRows.value.find((row) => {
+      const selection = skillSelection(row)
+      return new Set(selection.map((entry) => entry.id)).size !== selection.length
+    })
+    if (duplicate) {
+      messageKind.value = 'err'
+      message.value = `${duplicate.name}有多条采集结果指向同一招式，请只勾选其中一条。`
+      return
+    }
   }
   confirmVisible.value = true
 }
@@ -1025,8 +1080,10 @@ function toggleSkillRow(row: SkillGapRow) {
 
 function skillStatusText(row: SkillGapRow) {
   if (row.status === 'fetching') return '抓取中…'
-  if (row.status === 'done')
+  if (row.status === 'done') {
+    if (row.pendingEntries.some((entry) => !entry.written)) return '待确认'
     return row.reviewEntries.some((entry) => !entry.written) ? '已预览 ✓' : '已处理 ✓'
+  }
   if (row.status === 'cancelled') return '已取消'
   if (row.status === 'failed') return '失败'
   return '待采'
@@ -1081,6 +1138,8 @@ async function runListSkillGaps() {
       skipped: 0,
       payload: null,
       reviewEntries: [],
+      pendingEntries: [],
+      protectedEntries: [],
     }))
     skillGapsLoaded.value = true
     messageKind.value = 'ok'
@@ -1126,6 +1185,8 @@ async function collectSkillRow(row: SkillGapRow, signal: AbortSignal) {
   row.skipped = 0
   row.payload = null
   row.reviewEntries = []
+  row.pendingEntries = []
+  row.protectedEntries = []
   updateSkillNote(row)
   try {
     if (!skillIndexReady.value) await ensureSkillIndex(signal)
@@ -1144,8 +1205,23 @@ async function collectSkillRow(row: SkillGapRow, signal: AbortSignal) {
     if (!result.supportsSelection)
       throw new Error('当前后端尚不支持勾选录入，请更新后端后重新采集。')
     row.payload = payload
-    row.reviewEntries = createNanokaSkillReview(result.plan)
-    row.result = `新增 ${result.plan.create.length} / 倍率变化 ${result.plan.overwrite.length} / 已一致 ${result.plan.skipSame.length} / 人工异常招式保留 ${result.plan.existingManual.length}`
+    const creates = new Map(result.plan.create.map(item => [item.id, item]))
+    const overwrites = new Map(result.plan.overwrite.map(item => [item.id, item]))
+    row.reviewEntries = createNanokaSkillReview(result.plan).map(entry => {
+      const overwrite = overwrites.get(entry.id)
+      const incoming = overwrite?.doc ?? creates.get(entry.id)
+      if (!incoming) return { ...entry, multiplierInfo: '' }
+      const after = previewMultiplierInfo(incoming.multiplierMode, incoming.multiplierTalentLevelKey,
+        incoming.damagePercentage, incoming.damagePercentageGrowth)
+      if (!overwrite) return { ...entry, multiplierInfo: after }
+      const before = previewMultiplierInfo(overwrite.previousMultiplierMode, overwrite.previousMultiplierTalentLevelKey,
+        overwrite.expect.damagePercentage, overwrite.expect.damagePercentageGrowth)
+      return { ...entry, multiplierInfo: before + ' → ' + after }
+    })
+    row.pendingEntries = createNanokaPendingSkillReview(result.plan)
+    row.protectedEntries = result.plan.existingManual
+    row.result = `新增 ${result.plan.create.length} / 倍率变化 ${result.plan.overwrite.length} / 已一致 ${result.plan.skipSame.length} / 受保护 ${row.protectedEntries.length}`
+    if (row.pendingEntries.length) row.result += ` / 待确认 ${row.pendingEntries.length}`
     row.status = 'done'
   } catch (err) {
     if (isNanokaBasicsAuthError(err)) {
@@ -1190,6 +1266,8 @@ async function startSkillCollect() {
     row.skipped = 0
     row.payload = null
     row.reviewEntries = []
+    row.pendingEntries = []
+    row.protectedEntries = []
   }
   collectingSkills.value = true
   skillCancelled.value = false
@@ -1218,12 +1296,14 @@ function selectSkillDefaults() {
   for (const row of skillRows.value) {
     for (const entry of row.reviewEntries)
       entry.checked = entry.action === 'create' && !entry.written
+    for (const entry of row.pendingEntries) entry.checked = false
   }
 }
 
 function clearSkillChecks() {
   for (const row of skillRows.value) {
     for (const entry of row.reviewEntries) entry.checked = false
+    for (const entry of row.pendingEntries) entry.checked = false
   }
 }
 
@@ -1234,7 +1314,7 @@ async function confirmSkillApply() {
   let failed = 0
   try {
     for (const row of skillRows.value) {
-      const selection = selectedNanokaSkills(row.reviewEntries)
+      const selection = skillSelection(row)
       if (!row.payload || !selection.length) continue
       try {
         const { result } = await applyNanokaSkills({ ...row.payload, selection })
@@ -1244,11 +1324,20 @@ async function confirmSkillApply() {
         failed += failures.length
         row.result = `已新增 ${result.created} / 更新 ${result.updated} / 跳过 ${result.skipped}`
         row.error = failures.map((item) => `${item.name}：${item.reason ?? '写入失败'}`).join('；')
+        const writtenIds = new Set(result.details.filter((item) => item.ok).map((item) => item.id))
+        const wasProcessed = (selected: typeof selection[number]) =>
+          !failures.some((item) => item.id === selected.id) &&
+          (writtenIds.has(selected.id) || result.plan.skipSame.some(
+            (item) => item.id === selected.id && item.segmentKey === selected.segmentKey,
+          ))
         for (const entry of row.reviewEntries) {
-          if (
-            selection.some((selected) => selected.id === entry.id) &&
-            !failures.some((item) => item.id === entry.id)
-          ) {
+          if (selection.some((selected) => !selected.segmentKey && selected.id === entry.id && wasProcessed(selected))) {
+            entry.written = true
+            entry.checked = false
+          }
+        }
+        for (const entry of row.pendingEntries) {
+          if (selection.some((selected) => selected.segmentKey === entry.key && wasProcessed(selected))) {
             entry.written = true
             entry.checked = false
           }
@@ -1648,7 +1737,7 @@ async function retrySkillRow(row: SkillGapRow) {
     </section>
 
     <section v-if="collectionContent === 'skills' && skillReviewRows.length" class="io-card">
-      <h3>核对招式倍率 <span class="entry-tag">未录入项</span></h3>
+      <h3>核对招式倍率</h3>
       <div class="picker-toolbar">
         <button
           type="button"
@@ -1697,6 +1786,49 @@ async function retrySkillRow(row: SkillGapRow) {
               >{{ entry.current === null ? '空' : entry.current + '%' }} →
               {{ entry.incoming }}%</span
             >
+            <span v-if="entry.multiplierInfo" class="skill-review-definition">{{ entry.multiplierInfo }}</span>
+          </li>
+        </ul>
+        <ul v-if="row.pendingEntries.length" class="skill-review-list">
+          <li
+            v-for="entry in row.pendingEntries"
+            :key="entry.key"
+            class="skill-pending-row"
+            :class="{ 'review-written': entry.written }"
+          >
+            <div class="skill-pending-summary">
+              <strong>{{ entry.name }}</strong>
+              <span class="field-status status-conflict">{{ entry.written ? '已处理' : '待确认' }}</span>
+              <span class="current-note">{{ SKILL_PENDING_REASON_LABELS[entry.reason] }} · 采集值 {{ entry.segment.baseMult }}%</span>
+            </div>
+            <div class="skill-pending-controls">
+              <label v-if="entry.candidates.length">
+                目标招式
+                <select v-model="entry.selectedId" :disabled="busy || entry.written" @change="entry.checked = false">
+                  <option value="">请选择招式</option>
+                  <option
+                    v-for="candidate in entry.candidates"
+                    :key="candidate.id"
+                    :value="candidate.id"
+                    :disabled="!isSelectableNanokaSkillCandidate(entry, candidate, row.agentId)"
+                  >
+                    {{ candidate.name }} · {{ candidate.id }}{{ candidate.baseMult === null ? '' : ' · ' + candidate.baseMult + '%' }}{{ isSelectableNanokaSkillCandidate(entry, candidate, row.agentId) ? '' : ' · 无法覆写' }}
+                  </option>
+                </select>
+              </label>
+              <span v-else class="current-note">当前角色没有可选目标</span>
+              <label v-if="entry.candidates.length" class="skill-pending-approval">
+                <input v-model="entry.checked" type="checkbox" :disabled="busy || entry.written || !entry.selectedId" />
+                勾选覆写
+              </label>
+            </div>
+            <span v-if="entry.selectedId" class="skill-review-definition">{{ pendingMultiplierInfo(entry) }}</span>
+          </li>
+        </ul>
+        <ul v-if="row.protectedEntries.length" class="skill-review-list">
+          <li v-for="item in row.protectedEntries" :key="item.id + ':' + item.importedBaseMult" class="skill-protected-row">
+            <strong>{{ item.name }}</strong>
+            <span>{{ item.reason }}</span>
           </li>
         </ul>
       </div>
@@ -2006,6 +2138,55 @@ section.io-card {
 .skill-multiplier {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+.skill-review-definition {
+  grid-column: 1 / -1;
+  color: var(--color-text);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+.skill-protected-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.7rem;
+  padding: 0.55rem;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text);
+  font-size: 0.83rem;
+}
+.skill-pending-row {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.75rem 0.55rem;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.83rem;
+}
+.skill-pending-summary,
+.skill-pending-controls,
+.skill-pending-controls label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.skill-pending-controls > label:first-child {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+.skill-pending-controls select {
+  flex: 1 1 14rem;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.34rem 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-background);
+  color: var(--color-heading);
+  font: inherit;
+}
+.skill-pending-approval {
+  white-space: nowrap;
 }
 .review-written {
   opacity: 0.5;

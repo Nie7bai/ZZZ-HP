@@ -160,9 +160,6 @@ export interface FlowBuffEffectTextOptions {
    */
   convertInputFor?: (effect: CollectedEffect['effect']) => number | undefined
   skillTalentLevelsByAgent?: Record<string, EffectParameterInputs['skillTalentLevels']>
-  skillSubcategories?: NonNullable<
-    Parameters<typeof formatBuffEffectResultText>[2]
-  >['skillSubcategories']
 }
 
 /** 属性名（与单元格其它位置同一套标签，避免两处叫法不同） */
@@ -261,7 +258,6 @@ export function buildFlowBuffEffectText(
       const field = BUFF_STAT_FIELDS.find((entry) => entry.key === stat)
       return field ? buffStatFieldLabel(field) : buffStatLabelOf(stat)
     },
-    skillSubcategories: options.skillSubcategories,
     // 与弹窗一致：非全局作用期加 [失衡期] / [非失衡期] 前缀（全局不加，避免噪音）
     applySituation: true,
   })

@@ -1,8 +1,11 @@
 import { fileURLToPath, URL } from 'node:url'
 
-import { defineConfig } from 'vite'
+import { defineConfig, searchForWorkspaceRoot } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
+
+const frontendRoot = fileURLToPath(new URL('.', import.meta.url))
+const sharedSource = fileURLToPath(new URL('../zzz-hp-backend/src/shared', import.meta.url))
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -13,9 +16,13 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+      '@shared': sharedSource,
     },
   },
   server: {
+    fs: {
+      allow: [searchForWorkspaceRoot(frontendRoot), sharedSource],
+    },
     proxy: {
       '/api': {
         target: 'http://localhost:3010',

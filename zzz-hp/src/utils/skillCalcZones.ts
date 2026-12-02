@@ -1,7 +1,7 @@
 import type { SkillDamageType } from '@/types/calculator'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import type { DamageCalcResult } from '@/utils/damageCalc'
-import { customZoneResults, zoneLabel, type ZoneLabelSource } from '@/zones/display'
+import { customZoneLabel, customZoneResults, zoneLabel, type ZoneLabelSource } from '@/zones/display'
 
 export interface SkillCalcZoneRow {
   zoneKey?: string
@@ -33,6 +33,20 @@ function push(
 /** 乘区是否实质参与（非恒等于 1） */
 function isActiveZone(value: number) {
   return Number.isFinite(value) && Math.abs(value - 1) > 1e-6
+}
+
+/**
+ * 该行是不是「等于 1 的乘区」：只判断纯乘区行，伤害行（面板攻击力 / 期望伤害等）不算。
+ * 供「隐藏乘区为 1」开关使用，判断口径与本文件的 `isActiveZone` 一致。
+ */
+export function isUnitZoneRow(row: SkillCalcZoneRow): boolean {
+  if (row.isDamage) return false
+  return row.zoneValue != null && Number.isFinite(row.zoneValue) && Math.abs(row.zoneValue - 1) <= 1e-6
+}
+
+/** 「隐藏乘区为 1」：只滤掉等于 1 的乘区行，不重排、不改值、不影响合计。 */
+export function filterUnitZoneRows<T extends SkillCalcZoneRow>(rows: readonly T[]): T[] {
+  return rows.filter((row) => !isUnitZoneRow(row))
 }
 
 /**
@@ -189,8 +203,10 @@ export function buildSkillCalcZoneRows(
 ): SkillCalcZoneRow[] {
   const rows: SkillCalcZoneRow[] = customZoneResults(result).map((zone) => ({
     zoneKey: zone.key,
-    label: zone.label,
+    label: customZoneLabel(zone),
     value: formatZoneValue(zone.value),
+    // 自定义乘区也带上数值：占比条与「隐藏乘区为 1」都按 zoneValue 判断
+    zoneValue: zone.value,
   }))
 
   if (damageType === 'radiance' && result.remielSelfRadianceActive) {
@@ -208,7 +224,11 @@ export function buildSkillCalcZoneRows(
       push(rows, '暴击区', result.critMultiplier)
     }
     push(rows, '增伤', result.dmgMultiplier)
-    if (!result.useSharpenFormula && result.baseDamageSource === 'pierce') {
+    // 链上「路径增伤」二选一：锐化走锐化伤害提升区，命破/贯穿走贯穿增伤区。
+    // 两行都必须在格子里出现，否则格子连乘对不上期望伤害（2026-11-30 审计）。
+    if (result.useSharpenFormula) {
+      push(rows, '锐化伤害提升区', result.sharpenDmgMultiplier)
+    } else if (result.baseDamageSource === 'pierce') {
       push(rows, '贯穿增伤区', result.pierceDmgMultiplier)
     }
     if (isActiveZone(result.imbueDmgMultiplier)) {
@@ -404,6 +424,8 @@ export type DisorderSectionKey =
   | 'generalMixed'
   | 'generalTrigger'
   | 'tail'
+  /** 公式尾段的独立乘区：内置「最终伤害区」、自定义乘区（烬痕区 / 一布之力区…） */
+  | 'tailExtra'
 
 export const DISORDER_SECTION_META: ReadonlyArray<{
   key: DisorderSectionKey
@@ -432,6 +454,11 @@ export const DISORDER_SECTION_META: ReadonlyArray<{
     label: '× 紊乱增伤区 × 紊乱暴击区',
     className: 'zone-box--trigger',
   },
+  {
+    key: 'tailExtra',
+    label: '× 最终伤害 / 独立乘区（最后逐项相乘）',
+    className: 'zone-box--mixed',
+  },
 ]
 
 const DISORDER_SECTION_LABELS: Record<DisorderSectionKey, Set<string>> = {
@@ -451,6 +478,7 @@ const DISORDER_SECTION_LABELS: Record<DisorderSectionKey, Set<string>> = {
   generalMixed: new Set(['防御区']),
   generalTrigger: new Set(['抗性区', '失衡易伤区', '易伤区', '特殊乘区', '通用乘区']),
   tail: new Set(['紊乱增伤区', '紊乱暴击区']),
+  tailExtra: new Set(['最终伤害区']),
 }
 
 const DISORDER_TERM_ORDER = [
@@ -472,14 +500,22 @@ export function disorderTermOrder(label: string): number {
   return index >= 0 ? index : 50
 }
 
-export function disorderSectionOf(label: string): DisorderSectionKey | null {
+/**
+ * 紊乱按公式分块：结果行返回 null（单独成行），其余乘区一定有归属。
+ * - 白名单命中的进对应块；
+ * - 自定义乘区（带 zoneKey）与内置「最终伤害区」进尾段的独立乘区块；
+ * - **兜底也进 tailExtra**：白名单没登记的新乘区不再被静默丢掉（2026-11-30 审计）。
+ */
+export function disorderSectionOf(label: string, zoneKey?: string): DisorderSectionKey | null {
+  if (RESULT_ZONE_LABELS.has(label)) return null
+  if (zoneKey) return 'tailExtra'
   if (label.startsWith('附加伤害')) return 'termTrigger'
   for (const [key, labels] of Object.entries(DISORDER_SECTION_LABELS) as Array<
     [DisorderSectionKey, Set<string>]
   >) {
     if (labels.has(label)) return key
   }
-  return null
+  return 'tailExtra'
 }
 
 export function skillCalcZoneGroup(label: string, zoneKey?: string): SkillCalcZoneGroup {
@@ -517,6 +553,7 @@ const ZONE_HINTS: Record<string, string> = {
   暴击区: '1 + 暴击率 × 暴击伤害（期望暴击）。',
   锐爆区: '锐化路径的暴击区：1 + 锐爆率 × 锐爆伤害。',
   贯穿增伤区: '贯穿伤害路径的独立增伤乘区。',
+  锐化伤害提升区: '锐化路径的独立增伤乘区：1 + 锐化伤害提升% / 100；只作用于锐化伤害，命破 / 贯穿走「贯穿增伤区」。',
   浸染增伤区: '直伤体系的独立增伤乘区：1 + 浸染增伤% / 100，普通直伤 / 命破 / 锋御都生效，异常链不受影响。',
   最终伤害区: '直伤链最后一道独立乘区：1 + 最终伤害% / 100，普通直伤 / 命破 / 锋御都生效，异常链不受影响。',
   技能倍率区: '招式倍率对应的乘区。',

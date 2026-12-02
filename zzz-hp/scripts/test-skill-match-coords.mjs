@@ -1,37 +1,15 @@
-/**
- * 运行时验证：招式类型多坐标匹配
- *
- * 1. 硬编码的 3 个旧公共招式小类 id 必须真实存在
- * 2. 未提供 coords 时行为与旧逻辑完全一致（向后兼容）
- * 3. 限定公共「强化特殊技」的 Buff 能命中带该类型的角色招式（旧逻辑命不中）
- *
- * 运行：node --import tsx scripts/test-skill-match-coords.mjs
- */
+import { collectAllBuffEffects, createEmptyMultiSlotBuffSelection, setBuffEffectEnabled } from '../src/utils/panelBuffCalc.ts'
+import assert from 'node:assert/strict'
+import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { readFileSync } from 'node:fs'
-import { effectMatchesContext, normalizeBuffEffect } from '../src/utils/buffEffect.ts'
-import { buildSkillContextFromHit, resolveSkillPreviews } from '../src/utils/resolvedHit.ts'
-import { parseCustomSkillList } from '../src/utils/skillLibrary.ts'
-import {
-  buildSkillMatchCoords,
-  LEGACY_PUBLIC_SUBCATEGORY_ID,
-  skillTypeLabelsForDisplay,
-} from '../src/utils/skillTypes.ts'
-
-const DATA = '../../zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json'
-const json = JSON.parse(readFileSync(new URL(DATA, import.meta.url), 'utf8'))
-const subs = json.skillSubcategories ?? []
+import { createEmptyBuffEffect, effectMatchesContext, normalizeBuffEffect, setEffectSkillTargets } from '../src/utils/buffEffect.ts'
+import { normalizeEffectList } from '../../zzz-hp-backend/src/services/calculatorBuffService.js'
 
 let failed = 0
 const check = (name, actual, expected) => {
   const ok = actual === expected
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${ok ? '' : `  期望 ${expected} 实际 ${actual}`}`)
-}
-
-console.log('=== 1. 公共小类 id 存在性 ===')
-for (const [type, id] of Object.entries(LEGACY_PUBLIC_SUBCATEGORY_ID)) {
-  const sub = subs.find((item) => String(item.id) === id)
-  check(`${type} -> ${id}（${sub?.name ?? '未找到'}）`, Boolean(sub) && !sub.agentId, true)
 }
 
 const skillEffect = (targets) => ({
@@ -43,164 +21,231 @@ const skillEffect = (targets) => ({
   skillTargets: targets,
 })
 
-console.log('')
-console.log('=== 2. 向后兼容：不传 coords 时同旧逻辑 ===')
-const legacyCtx = { damageKind: 'direct', categoryId: 'special', subcategoryId: 'yixuan-sub-1' }
-check(
-  '限定 special 整类命中',
-  effectMatchesContext(skillEffect([{ category: 'special', subcategoryId: null }]), legacyCtx),
-  true,
-)
-check(
-  '限定同一小类命中',
-  effectMatchesContext(
-    skillEffect([{ category: 'special', subcategoryId: 'yixuan-sub-1' }]),
-    legacyCtx,
-  ),
-  true,
-)
-check(
-  '限定别的小类不命中',
-  effectMatchesContext(
-    skillEffect([{ category: 'special', subcategoryId: 'yixuan-sub-2' }]),
-    legacyCtx,
-  ),
-  false,
-)
-check(
-  '限定别的大类不命中',
-  effectMatchesContext(skillEffect([{ category: 'basic', subcategoryId: null }]), legacyCtx),
-  false,
-)
-
-console.log('')
-console.log('=== 3. 新架构：强化特殊技类型命中公共锚点 Buff ===')
-const coords = buildSkillMatchCoords({
-  skillTypes: ['specialEnhanced'],
-  buffAnchorId: 'yixuan-sub-1',
-  buffAnchorCategory: 'special',
-})
-console.log('  凝云术坐标:', JSON.stringify(coords))
-const newCtx = { ...legacyCtx, coords }
-
-check(
-  '限定公共「强化特殊技」命中（旧逻辑命不中）',
-  effectMatchesContext(
-    skillEffect([
-      { category: 'special', subcategoryId: LEGACY_PUBLIC_SUBCATEGORY_ID.specialEnhanced },
-    ]),
-    newCtx,
-  ),
-  true,
-)
-check(
-  '限定 special 整类仍命中（蕴含 specialEnhanced ⊃ special）',
-  effectMatchesContext(skillEffect([{ category: 'special', subcategoryId: null }]), newCtx),
-  true,
-)
-check(
-  '限定自身锚点仍命中',
-  effectMatchesContext(
-    skillEffect([{ category: 'special', subcategoryId: 'yixuan-sub-1' }]),
-    newCtx,
-  ),
-  true,
-)
-check(
-  '限定别人的锚点不命中',
-  effectMatchesContext(
-    skillEffect([{ category: 'special', subcategoryId: 'yixuan-sub-2' }]),
-    newCtx,
-  ),
-  false,
-)
-check(
-  '限定 basic 不命中',
-  effectMatchesContext(skillEffect([{ category: 'basic', subcategoryId: null }]), newCtx),
-  false,
-)
-
-console.log('')
-console.log('=== 4. 冲刺攻击蕴含闪避 ===')
-const dashCtx = {
+console.log('=== 7. 新目标：指定招式 ID / 类型条件 / 并集 ===')
+const ctxA = {
   damageKind: 'direct',
-  categoryId: 'dodge',
-  subcategoryId: null,
-  coords: buildSkillMatchCoords({ skillTypes: ['dash'] }),
+  skillId: 'skill-a',
+  skillTypes: ['basic'],
 }
-check(
-  '限定公共「冲刺攻击」命中',
-  effectMatchesContext(
-    skillEffect([{ category: 'dodge', subcategoryId: LEGACY_PUBLIC_SUBCATEGORY_ID.dash }]),
-    dashCtx,
-  ),
-  true,
-)
-check(
-  '限定 dodge 整类命中',
-  effectMatchesContext(skillEffect([{ category: 'dodge', subcategoryId: null }]), dashCtx),
-  true,
-)
-check(
-  '限定公共「闪避反击」不命中',
-  effectMatchesContext(
-    skillEffect([{ category: 'dodge', subcategoryId: LEGACY_PUBLIC_SUBCATEGORY_ID.dodgeCounter }]),
-    dashCtx,
-  ),
-  false,
-)
-
-console.log('')
-console.log('=== 5. 异常类招式（类型与锚点均留空）不吃招式限定 Buff ===')
-const anomalyCtx = {
-  damageKind: 'anomaly',
-  anomalySubKind: 'disorder',
-  categoryId: 'basic',
-  subcategoryId: null,
-  coords: buildSkillMatchCoords({ skillTypes: [], buffAnchorId: null }),
+const ctxB = { ...ctxA, skillId: 'skill-b' }
+const coordBasicCtx = {
+  damageKind: 'direct',
 }
-check(
-  '限定 basic 整类不再误命中（旧逻辑会命中）',
-  effectMatchesContext(
-    { ...skillEffect([{ category: 'basic', subcategoryId: null }]), appliesToAnomaly: true },
-    anomalyCtx,
-  ),
-  false,
+const genericCtx = {
+  damageKind: 'direct',
+  generic: true,
+}
+const byIdA = normalizeBuffEffect(skillEffect([{ kind: 'skill', skillId: 'skill-a' }]))
+check('指定招式 A 命中 A', effectMatchesContext(byIdA, ctxA), true)
+check('指定招式 A 不命中同型同名 B', effectMatchesContext(byIdA, ctxB), false)
+check('指定招式 A 在缺少 skillId 时不命中', effectMatchesContext(byIdA, coordBasicCtx), false)
+check('指定招式 A 在通用面板不命中', effectMatchesContext(byIdA, genericCtx), false)
+
+const byTypeBasic = normalizeBuffEffect(skillEffect([{ kind: 'skillType', skillType: 'basic' }]))
+check('类型 basic 命中 A', effectMatchesContext(byTypeBasic, ctxA), true)
+check('类型 basic 命中 B', effectMatchesContext(byTypeBasic, ctxB), true)
+check('类型 basic 在缺少 skillTypes 时不命中', effectMatchesContext(byTypeBasic, coordBasicCtx), false)
+check('类型 basic 在通用面板不命中', effectMatchesContext(byTypeBasic, genericCtx), false)
+
+const specialCtx = {
+  ...ctxA,
+  skillId: 'skill-c',
+  skillTypes: ['specialEnhanced'],
+}
+const byParentSpecial = normalizeBuffEffect(skillEffect([{ kind: 'skillType', skillType: 'special' }]))
+check('父类型 special 命中 specialEnhanced', effectMatchesContext(byParentSpecial, specialCtx), true)
+const byChildSpecialBasic = normalizeBuffEffect(skillEffect([{ kind: 'skillType', skillType: 'specialBasic' }]))
+check('子类型 specialBasic 不命中 specialEnhanced', effectMatchesContext(byChildSpecialBasic, specialCtx), false)
+const byChildSpecialEnhanced = normalizeBuffEffect(skillEffect([{ kind: 'skillType', skillType: 'specialEnhanced' }]))
+check('子类型 specialEnhanced 命中 specialEnhanced', effectMatchesContext(byChildSpecialEnhanced, specialCtx), true)
+
+const unionEffect = normalizeBuffEffect(
+  skillEffect([
+    { kind: 'skill', skillId: 'skill-a' },
+    { kind: 'skillType', skillType: 'specialEnhanced' },
+  ]),
 )
+check('并集：A 按 ID 命中', effectMatchesContext(unionEffect, ctxA), true)
+check('并集：特殊技按类型命中', effectMatchesContext(unionEffect, specialCtx), true)
+check('并集：B 不命中', effectMatchesContext(unionEffect, ctxB), false)
 
 console.log('')
-console.log('=== 6. 毁伤可与其他招式类型并存 ===')
-const sharpenSkill = { id: 'normal', name: '普通段', agentId: 'sunbringer', damageType: 'sharpen', skillTypes: ['specialEnhanced'] }
-const skills = parseCustomSkillList([
-  sharpenSkill,
-  { ...sharpenSkill, id: 'tagged', name: '毁伤段', skillTypes: ['destruction', 'specialEnhanced'] },
-])
-const [normalHit, taggedHit] = resolveSkillPreviews({
-  slots: [{ prepared: skills.map((skill) => ({ id: skill.id, skillId: skill.id })), flow: [] }],
-  teamSlots: [{ agentId: 'sunbringer' }],
-  findSkill: (id) => skills.find((skill) => skill.id === id) ?? null,
-  resolveAgentProfession: () => '锋御',
+console.log('=== 8. 待补标记优先 ===')
+const pendingEffect = normalizeBuffEffect({
+  ...skillEffect([]),
+  skillTargetsPendingReview: true,
 })
-const normalContext = buildSkillContextFromHit(normalHit, '火')
-const taggedContext = buildSkillContextFromHit(taggedHit, '火')
-const destructionBuff = normalizeBuffEffect({
-  ...skillEffect([{ category: 'destruction', subcategoryId: null }]),
-  stat: 'custom:emberMarkRatio',
-  value: 40,
+check('待补标记读回', pendingEffect?.skillTargetsPendingReview, true)
+check('待补空目标读回为 []', JSON.stringify(pendingEffect?.skillTargets), '[]')
+check('待补效果在事件上不命中', effectMatchesContext(pendingEffect, ctxA), false)
+check('待补效果在通用面板不命中', effectMatchesContext(pendingEffect, genericCtx), false)
+const pendingWithResidual = normalizeBuffEffect({
+  ...skillEffect([{ kind: 'skill', skillId: 'skill-a' }]),
+  skillTargetsPendingReview: true,
 })
-check('锐化自建招式读回后保留两个标签', skillTypeLabelsForDisplay(taggedHit.skill.skillTypes).join('、'), '强化特殊技、毁伤')
-check('毁伤段沿用锐化分支', taggedContext.directSubKind, 'sharpen')
-check('毁伤没有占用原有招式大类', taggedContext.categoryId, 'special')
-check('毁伤限定命中毁伤段', effectMatchesContext(destructionBuff, taggedContext), true)
-check('毁伤限定不命中同类普通段', effectMatchesContext(destructionBuff, normalContext), false)
-check(
-  '毁伤段仍命中强化特殊技限定',
-  effectMatchesContext(skillEffect([
-    { category: 'special', subcategoryId: LEGACY_PUBLIC_SUBCATEGORY_ID.specialEnhanced },
-  ]), taggedContext),
-  true,
-)
+check('待补优先于残留新目标（事件）', effectMatchesContext(pendingWithResidual, ctxA), false)
+check('待补优先于残留新目标（通用）', effectMatchesContext(pendingWithResidual, genericCtx), false)
+check('待补同时保留残留目标供复核', JSON.stringify(pendingWithResidual?.skillTargets), JSON.stringify([{ kind: 'skill', skillId: 'skill-a' }]))
 
 console.log('')
+console.log('=== 9. 读回优先级与旧目标兼容 ===')
+const unknownIdTargets = [
+  { kind: 'skillType', skillType: 'specialEnhanced' },
+  { kind: 'skill', skillId: 'sk-not-in-library' },
+]
+const newRoundTrip = normalizeBuffEffect(skillEffect(unknownIdTargets))
+check('合法新目标逐项往返', JSON.stringify(newRoundTrip?.skillTargets), JSON.stringify(unknownIdTargets))
+const pendingRoundTrip = normalizeBuffEffect({
+  ...skillEffect(unknownIdTargets),
+  skillTargetsPendingReview: true,
+})
+check(
+  '新目标与待补同时往返',
+  `${JSON.stringify(pendingRoundTrip?.skillTargets)}|${pendingRoundTrip?.skillTargetsPendingReview}`,
+  `${JSON.stringify(unknownIdTargets)}|true`,
+)
+
+const unsupported = skillEffect([{ category: 'basic', subcategoryId: null }])
+const blocked = normalizeBuffEffect(unsupported)
+check('旧条件读回不扩大到所有招式', effectMatchesContext(blocked, ctxA), false)
+check('旧条件读回不进入全局面板', effectMatchesContext(blocked, genericCtx), false)
+check('待补状态保留', blocked?.skillTargetsPendingReview, true)
+setEffectSkillTargets(blocked, [{ kind: 'skill', skillId: 'skill-a' }])
+check('设置有效目标后只生效于指定 ID', effectMatchesContext(blocked, ctxA) && !effectMatchesContext(blocked, ctxB), true)
+check('后端只输出新版目标', JSON.stringify(normalizeEffectList([skillEffect(unknownIdTargets)])[0]?.skillTargets), JSON.stringify(unknownIdTargets))
+
+const release = JSON.parse(readFileSync(new URL('../../zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json', import.meta.url), 'utf8'))
+const bySkill = (id) => ({ damageKind: 'direct', skillId: id, skillTypes: release.skills.find((skill) => skill.id === id)?.skillTypes ?? [] })
+const effects = release.agents.flatMap((agent) => agent.mindscapeBuffs)
+  .flatMap((pack) => pack.effectBlocks?.flatMap((block) => block.effects) ?? [])
+const burnice = 'sk-burnice-anomalyRelease-mv0mcu8o'
+const kafka = 'sk-avatar_female_size03_kafka_en-disorder-mwxaoeri'
+const convertedType = effects.find((effect) => effect.skillTargets?.some((target) => target.skillType === 'special') && effect.skillTargets.some((target) => target.skillId === burnice))
+check('发布快照经具体 ID 保持柏妮思异放命中', effectMatchesContext(normalizeBuffEffect(convertedType), bySkill(burnice)), true)
+check('新建纯类型条件只看招式已保存类型', effectMatchesContext(byParentSpecial, bySkill(burnice)), false)
+const retryKafka = release.agents.find((agent) => agent.id === 'avatar_female_size03_kafka_en').mindscapeBuffs[6]
+const kafkaEffect = retryKafka.effectBlocks.flatMap((block) => block.effects).find((effect) => effect.id === 'talent-6#1')
+check('发布快照保留卡芙卡已确认的目标', JSON.stringify(kafkaEffect.skillTargets), JSON.stringify([{ kind: 'skill', skillId: kafka }]))
+check('卡芙卡的目标命中只认原招式 ID', effectMatchesContext(normalizeBuffEffect(kafkaEffect), bySkill(kafka)), true)
+check('导出不带旧锚点字段', release.skills.some((skill) => Object.hasOwn(skill, 'buffAnchorId')), false)
+
+console.log('=== 12. 待补效果与实际面板、事件求值 ===')
+const { eventFixture, eventRuntimeInput } = await import('./_eventElementHarness.mjs')
+const { createBuffCalculationRuntime, evaluateSkillFlowHit } = await import('../src/utils/skillFlowCalculation.ts')
+const pendingRuntimeEffect = normalizeBuffEffect({
+  id: 'unresolved-runtime-target', stat: 'dmgBonus', kind: 'fixed', value: 20,
+  applyTarget: 'team', enabledDefault: true, skillTargets: [], skillTargetsPendingReview: true,
+})
+for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
+  const fixture = eventFixture({ mode, damageType: 'direct', effects: [pendingRuntimeEffect] })
+  const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture))
+  check(`${mode} 待补状态不会增加面板增伤`, runtime.getGlobalPanelStages(0).finalBreakdown.finalPanel.dmgBonus, 0)
+  check(`${mode} 待补状态不会增加事件增伤`, runtime.getHitDetail(fixture.hits[0])?.evaluation.finalPanel.dmgBonus, 0)
+}
+
+console.log('')
+console.log('=== 同名招式、技能组和行级禁用走真实事件入口 ===')
+const source = { id:'a', name:'同名招式', agentId:'owner', source:'custom', damageType:'direct',
+  skillTypes:['basic'], multiplierMode:'event', baseMult:0 }
+const row = (id,preparedId, buffOverrides) => ({id,preparedId, ownerAgentId:'owner',count:1,staggerPhase:'stagger',critMode:'expected',buffOverrides})
+function hits(fixture, skills, prepared, flow, group) {
+  const byId=new Map(skills.map(skill=>[skill.id,skill]))
+  const result = resolveFlow({
+    teamSlots:fixture.teamSlots, slots:[{prepared,flow}],
+    findSkill:id=>byId.get(id),findSkillGroup:id=>group?.id===id?group:null,
+  })
+  assert.deepEqual(result.missingSkillIds,[])
+  return result.hits
+}
+function runtime(fixture, resolved) {
+  return createBuffCalculationRuntime(eventRuntimeInput(fixture,{contextInput:{ hits:resolved }}))
+}
+const cases=[]
+for(const mode of ['ordinary','extra-slot','extra-team','environment']){
+  const effect=createEmptyBuffEffect({id:'test-by-id',kind:'fixed',stat:'dmgBonus',value:30,applyTarget:'team',enabledDefault:true,
+    skillTargets:[{kind:'skill',skillId:source.id}]})
+  const environment = mode === 'environment'
+  const f = eventFixture({ mode: environment ? 'ordinary' : mode, damageType: 'direct', effects: environment ? [] : [effect] })
+  if (environment) {
+    f.context.panelContext.environmentBuffs = [{ kind: 'crisis', id: 'test-env', sourceKey: 'crisis-buff-test-env',
+      name: '环境增益夹具', effectBlocks: [{ id: 'environment-block', name: '环境增益夹具', effects: [effect] }],
+    }]
+  }
+  const item = collectAllBuffEffects(f.context.panelContext).find((entry) => entry.effect.id.endsWith(effect.id))
+  assert.ok(item)
+  if (environment) {
+    const selection = createEmptyMultiSlotBuffSelection()
+    setBuffEffectEnabled(selection, 0, item.effect.id, item.effect.applyTarget, true)
+    f.context.slotBuffSelections = selection
+    f.context.panelContext.slotBuffSelections = selection
+  }
+  const a=source,b={...source,id:'b'}
+  const group={id:'group',name:'双段',agentId:'owner',members:[a,b].map((skill,order)=>({skillId:skill.id,order,count:1,includeInFlow:true}))}
+  const prepared=[{id:'pa',skillId:a.id},{id:'pb',skillId:b.id},{id:'pg',skillGroupId:group.id}]
+  const flow=[row('a1','pa'),row('b1','pb'),row('a2','pa',{disabledEffectIds:[item.effect.id]}),row('g1','pg')]
+  const resolved=hits(f,[a,b],prepared,flow,group)
+  assert.equal(resolved.length,5)
+  const r=runtime(f,resolved)
+  const detail=resolved.map(hit=>r.getHitDetail(hit)?.evaluation.finalPanel.dmgBonus)
+  const trial=resolved.map(hit=>evaluateSkillFlowHit(f.context,null,hit,true)?.finalPanel.dmgBonus)
+  for(const hit of resolved) {
+    assert.ok(r.getHitNumbers(hit)?.perHit > 0)
+    assert.equal(r.getHitNumbers(hit)?.perHit,r.getHitDetail(hit)?.evaluation.perHit)
+  }
+  assert.equal(r.getGlobalPanelStages(0).finalBreakdown.finalPanel.dmgBonus,0)
+  console.log(JSON.stringify({mode,detail,trial}))
+  cases.push({detail,trial})
+}
+for (const result of cases) assert.deepEqual(result, { detail: [30, 0, 0, 30, 0], trial: [30, 0, 0, 30, 0] })
+
+console.log('=== 15. 招式倍率真实事件与热缓存 ===')
+{
+  const { makePanel } = await import('./_effectPipelineHarness.mjs')
+  const { buildEventValueTips } = await import('../src/utils/eventDamageSourceTips.ts')
+  const directFixture = baseMult => eventFixture({
+    damageType: 'direct',
+    effects: [],
+    skillDefinition: { multiplierMode: 'fixed', baseMult, intrinsicMultipliers: { settlementDmgMult: 0 } },
+    panels: {
+      owner: makePanel({ atk: 1000, directDmgMult: 500, settlementDmgMult: 300, directDmgMultFactor: 100 }),
+      power: makePanel({ atk: 2000 }),
+    },
+  })
+  const firstFixture = directFixture(100)
+  const runtime = createBuffCalculationRuntime(eventRuntimeInput(firstFixture))
+  const hit = firstFixture.hits[0]
+  const first = runtime.getHitNumbers(hit)
+  const firstDetail = runtime.getHitDetail(hit)
+  check('真实入口直伤区 1', first?.result.directDmgMultZone, 1)
+  check('显式决算 0 保持生效', first?.result.settlementDmgMultZone, 0)
+  check('真实入口数字与详情一致', first?.perHit, firstDetail?.evaluation.perHit)
+  const secondFixture = directFixture(200)
+  const updatedHit = secondFixture.hits[0]
+  check('重新解析后仍是同一个流程事件', updatedHit.id, hit.id)
+  const second = runtime.getHitNumbers(updatedHit)
+  const secondDetail = runtime.getHitDetail(updatedHit)
+  check('热缓存后修改同一招式直伤区立即为 2', second?.result.directDmgMultZone, 2)
+  check('热缓存后详情同步使用新倍率', second?.perHit, secondDetail?.evaluation.perHit)
+  check('热缓存后试算使用新倍率', second?.perHit, evaluateSkillFlowHit(secondFixture.context, null, updatedHit, true)?.perHit)
+  const directTipsTotal = buildEventValueTips(secondDetail).directDmgMultZone.find(group => group.label === '合计')?.items?.[0] ?? ''
+  check('详情提示使用实际基础 200%', directTipsTotal.includes('200%'), true)
+
+  const releaseFixture = eventFixture({
+    damageType: 'anomalyRelease',
+    effects: [],
+    skillDefinition: { multiplierMode: 'event', baseMult: 0 },
+    panels: {
+      owner: makePanel({ atk: 1000, anomalyReleaseMult: 50 }),
+      power: makePanel({ atk: 2000, anomalyReleaseMult: 50 }),
+    },
+  })
+  const releaseRuntime = createBuffCalculationRuntime(eventRuntimeInput(releaseFixture))
+  check(
+    '事件模式异放读取真实面板倍率',
+    releaseRuntime.getHitNumbers(releaseFixture.hits[0])?.result.anomalyReleaseMultZone,
+    0.5,
+  )
+}
+
 console.log(failed === 0 ? '全部通过' : `${failed} 项失败`)
 process.exit(failed === 0 ? 0 : 1)

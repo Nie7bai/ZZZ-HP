@@ -1,10 +1,8 @@
 <script setup lang="ts">
-import type { BuffEffect, BuffEffectBlock, SkillSubcategory } from '@/types/calculator'
+import type { BuffEffect, BuffEffectBlock } from '@/types/calculator'
 import BuffRichText from '@/components/calculator/BuffRichText.vue'
 import { effectSummaryLabel } from '@/utils/buffEffect'
-import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
-import { storeToRefs } from 'pinia'
-import { computed, onMounted } from 'vue'
+import { computed } from 'vue'
 import { buffStatDisplayLabel } from '@/utils/buffStatZones'
 
 const props = defineProps<{
@@ -15,27 +13,11 @@ const props = defineProps<{
   emptyText?: string
   /** 增益提供者（角色/音擎等），有则按参考站顺序展示 */
   provider?: string
-  skillSubcategories?: SkillSubcategory[] | null
   /** 往期详情等：无套卡、紧凑单行效果 */
   compact?: boolean
   /** 只展示效果块注释，不展示结构化增益条目 */
   notesOnly?: boolean
 }>()
-
-const buffStore = useCalculatorBuffStore()
-const { skillSubcategories: storeSkillSubcategories } = storeToRefs(buffStore)
-
-/** 优先用父组件传入；否则用计算器缓存，便于解析招式小类名 */
-const resolvedSkillSubcategories = computed(
-  () => props.skillSubcategories ?? storeSkillSubcategories.value,
-)
-
-onMounted(() => {
-  if (props.skillSubcategories?.length) return
-  void buffStore.ensureLoaded().catch(() => {
-    /* 无缓存时仍按大类展示 */
-  })
-})
 
 const displayBlocks = computed(() => {
   if (props.blocks?.length) {
@@ -118,7 +100,7 @@ function showBlockHead(block: BuffEffectBlock) {
           <strong class="effect-summary">
             <BuffRichText
               :text="
-                effectSummaryLabel(effect, (s) => statLabel(s), resolvedSkillSubcategories)
+                effectSummaryLabel(effect, (s) => statLabel(s))
               "
             />
           </strong>

@@ -54,7 +54,6 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "convert",
               "stat": "mutationCoeff",
@@ -85,7 +84,6 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "convert",
               "stat": "radianceMultFactor",
@@ -128,7 +126,6 @@
                 0
               ],
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "mutationCoeff",
@@ -163,7 +160,6 @@
                 0
               ],
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "convert",
               "stat": "atk",
@@ -198,7 +194,6 @@
                 null
               ],
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "convert",
               "stat": "atk",
@@ -233,7 +228,6 @@
                 null
               ],
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "convert",
               "stat": "atk",
@@ -272,12 +266,14 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillCategory": "basic",
-              "skillSubcategoryId": "remiel-basic-ms8egxov",
               "skillTargets": [
                 {
-                  "category": "basic",
-                  "subcategoryId": "remiel-basic-ms8egxov"
+                  "kind": "skill",
+                  "skillId": "sk-remiel-nk-1581007-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
                 }
               ],
               "elementFilter": "all",
@@ -302,16 +298,22 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillCategory": "basic",
-              "skillSubcategoryId": "remiel-basic-ms8ehm4k",
               "skillTargets": [
                 {
-                  "category": "basic",
-                  "subcategoryId": "remiel-basic-ms8ehm4k"
+                  "kind": "skill",
+                  "skillId": "sk-remiel-nk-1581008-main"
                 },
                 {
-                  "category": "assist",
-                  "subcategoryId": "remiel-assist-ms8eijmj"
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-nk-1581015-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw2paj"
                 }
               ],
               "elementFilter": "all",
@@ -336,12 +338,14 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillCategory": "ultimate",
-              "skillSubcategoryId": "remiel-ultimate-mswz1sen",
               "skillTargets": [
                 {
-                  "category": "ultimate",
-                  "subcategoryId": "remiel-ultimate-mswz1sen"
+                  "kind": "skill",
+                  "skillId": "sk-remiel-nk-1581016-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
                 }
               ],
               "elementFilter": "all",
@@ -374,7 +378,6 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "dmgBonus",
@@ -402,7 +405,6 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "convert",
           "stat": "mutationCoeff",
@@ -433,7 +435,6 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "convert",
           "stat": "radianceMultFactor",
@@ -468,7 +469,6 @@
             0
           ],
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "fixed",
           "stat": "mutationCoeff",
@@ -495,7 +495,6 @@
             0
           ],
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "convert",
           "stat": "atk",
@@ -530,7 +529,6 @@
             null
           ],
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "convert",
           "stat": "atk",
@@ -565,7 +563,6 @@
             null
           ],
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "convert",
           "stat": "atk",
@@ -596,12 +593,14 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillCategory": "basic",
-          "skillSubcategoryId": "remiel-basic-ms8egxov",
           "skillTargets": [
             {
-              "category": "basic",
-              "subcategoryId": "remiel-basic-ms8egxov"
+              "kind": "skill",
+              "skillId": "sk-remiel-nk-1581007-main"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw4o0y"
             }
           ],
           "elementFilter": "all",
@@ -626,16 +625,22 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillCategory": "basic",
-          "skillSubcategoryId": "remiel-basic-ms8ehm4k",
           "skillTargets": [
             {
-              "category": "basic",
-              "subcategoryId": "remiel-basic-ms8ehm4k"
+              "kind": "skill",
+              "skillId": "sk-remiel-nk-1581008-main"
             },
             {
-              "category": "assist",
-              "subcategoryId": "remiel-assist-ms8eijmj"
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw4ckz"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-nk-1581015-main"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw2paj"
             }
           ],
           "elementFilter": "all",
@@ -660,12 +665,14 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillCategory": "ultimate",
-          "skillSubcategoryId": "remiel-ultimate-mswz1sen",
           "skillTargets": [
             {
-              "category": "ultimate",
-              "subcategoryId": "remiel-ultimate-mswz1sen"
+              "kind": "skill",
+              "skillId": "sk-remiel-nk-1581016-main"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw3ov1"
             }
           ],
           "elementFilter": "all",
@@ -690,7 +697,6 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "fixed",
           "stat": "dmgBonus",
@@ -844,7 +850,6 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "radianceResPen",
@@ -867,7 +872,6 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "anomalyDmgBonus",
@@ -890,7 +894,6 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "anomalyDmgBonus",
@@ -918,7 +921,6 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "fixed",
           "stat": "radianceResPen",
@@ -941,7 +943,6 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "fixed",
           "stat": "anomalyDmgBonus",
@@ -964,7 +965,6 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "fixed",
           "stat": "anomalyDmgBonus",
@@ -1118,7 +1118,6 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "mutationCoeff",
@@ -1141,7 +1140,6 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "reduceDefense",
@@ -1169,7 +1167,6 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "fixed",
           "stat": "mutationCoeff",
@@ -1192,7 +1189,6 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "fixed",
           "stat": "reduceDefense",
@@ -1346,12 +1342,14 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillCategory": "basic",
-              "skillSubcategoryId": "remiel-basic-ms8egxov",
               "skillTargets": [
                 {
-                  "category": "basic",
-                  "subcategoryId": "remiel-basic-ms8egxov"
+                  "kind": "skill",
+                  "skillId": "sk-remiel-nk-1581007-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
                 }
               ],
               "elementFilter": "all",
@@ -1376,16 +1374,22 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillCategory": "basic",
-              "skillSubcategoryId": "remiel-basic-ms8ehm4k",
               "skillTargets": [
                 {
-                  "category": "basic",
-                  "subcategoryId": "remiel-basic-ms8ehm4k"
+                  "kind": "skill",
+                  "skillId": "sk-remiel-nk-1581008-main"
                 },
                 {
-                  "category": "assist",
-                  "subcategoryId": "remiel-assist-ms8eijmj"
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-nk-1581015-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw2paj"
                 }
               ],
               "elementFilter": "all",
@@ -1410,12 +1414,14 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillCategory": "ultimate",
-              "skillSubcategoryId": "remiel-ultimate-mswz1sen",
               "skillTargets": [
                 {
-                  "category": "ultimate",
-                  "subcategoryId": "remiel-ultimate-mswz1sen"
+                  "kind": "skill",
+                  "skillId": "sk-remiel-nk-1581016-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
                 }
               ],
               "elementFilter": "all",
@@ -1440,7 +1446,6 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "dmgBonus",
@@ -1468,12 +1473,14 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillCategory": "basic",
-          "skillSubcategoryId": "remiel-basic-ms8egxov",
           "skillTargets": [
             {
-              "category": "basic",
-              "subcategoryId": "remiel-basic-ms8egxov"
+              "kind": "skill",
+              "skillId": "sk-remiel-nk-1581007-main"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw4o0y"
             }
           ],
           "elementFilter": "all",
@@ -1498,16 +1505,22 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillCategory": "basic",
-          "skillSubcategoryId": "remiel-basic-ms8ehm4k",
           "skillTargets": [
             {
-              "category": "basic",
-              "subcategoryId": "remiel-basic-ms8ehm4k"
+              "kind": "skill",
+              "skillId": "sk-remiel-nk-1581008-main"
             },
             {
-              "category": "assist",
-              "subcategoryId": "remiel-assist-ms8eijmj"
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw4ckz"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-nk-1581015-main"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw2paj"
             }
           ],
           "elementFilter": "all",
@@ -1532,12 +1545,14 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillCategory": "ultimate",
-          "skillSubcategoryId": "remiel-ultimate-mswz1sen",
           "skillTargets": [
             {
-              "category": "ultimate",
-              "subcategoryId": "remiel-ultimate-mswz1sen"
+              "kind": "skill",
+              "skillId": "sk-remiel-nk-1581016-main"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw3ov1"
             }
           ],
           "elementFilter": "all",
@@ -1562,7 +1577,6 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "fixed",
           "stat": "dmgBonus",
@@ -1716,12 +1730,38 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillCategory": "basic",
-              "skillSubcategoryId": null,
               "skillTargets": [
                 {
-                  "category": "basic",
-                  "subcategoryId": null
+                  "kind": "skillType",
+                  "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "elementFilter": "all",
@@ -1751,12 +1791,38 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillCategory": "basic",
-          "skillSubcategoryId": null,
           "skillTargets": [
             {
-              "category": "basic",
-              "subcategoryId": null
+              "kind": "skillType",
+              "skillType": "basic"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-nangongyu-disorder-muz0ske2"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-pheony-nk-1641005-异放倍率"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw4ckz"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw4o0y"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
             }
           ],
           "elementFilter": "all",
@@ -1912,12 +1978,14 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillCategory": "basic",
-              "skillSubcategoryId": "remiel-basic-ms8egxov",
               "skillTargets": [
                 {
-                  "category": "basic",
-                  "subcategoryId": "remiel-basic-ms8egxov"
+                  "kind": "skill",
+                  "skillId": "sk-remiel-nk-1581007-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
                 }
               ],
               "elementFilter": "all",
@@ -1942,16 +2010,22 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillCategory": "basic",
-              "skillSubcategoryId": "remiel-basic-ms8ehm4k",
               "skillTargets": [
                 {
-                  "category": "basic",
-                  "subcategoryId": "remiel-basic-ms8ehm4k"
+                  "kind": "skill",
+                  "skillId": "sk-remiel-nk-1581008-main"
                 },
                 {
-                  "category": "assist",
-                  "subcategoryId": "remiel-assist-ms8eijmj"
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-nk-1581015-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw2paj"
                 }
               ],
               "elementFilter": "all",
@@ -1976,12 +2050,14 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillCategory": "ultimate",
-              "skillSubcategoryId": "remiel-ultimate-mswz1sen",
               "skillTargets": [
                 {
-                  "category": "ultimate",
-                  "subcategoryId": "remiel-ultimate-mswz1sen"
+                  "kind": "skill",
+                  "skillId": "sk-remiel-nk-1581016-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
                 }
               ],
               "elementFilter": "all",
@@ -2006,7 +2082,6 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillSubcategoryId": null,
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "dmgBonus",
@@ -2034,12 +2109,14 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillCategory": "basic",
-          "skillSubcategoryId": "remiel-basic-ms8egxov",
           "skillTargets": [
             {
-              "category": "basic",
-              "subcategoryId": "remiel-basic-ms8egxov"
+              "kind": "skill",
+              "skillId": "sk-remiel-nk-1581007-main"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw4o0y"
             }
           ],
           "elementFilter": "all",
@@ -2064,16 +2141,22 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillCategory": "basic",
-          "skillSubcategoryId": "remiel-basic-ms8ehm4k",
           "skillTargets": [
             {
-              "category": "basic",
-              "subcategoryId": "remiel-basic-ms8ehm4k"
+              "kind": "skill",
+              "skillId": "sk-remiel-nk-1581008-main"
             },
             {
-              "category": "assist",
-              "subcategoryId": "remiel-assist-ms8eijmj"
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw4ckz"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-nk-1581015-main"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw2paj"
             }
           ],
           "elementFilter": "all",
@@ -2098,12 +2181,14 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillCategory": "ultimate",
-          "skillSubcategoryId": "remiel-ultimate-mswz1sen",
           "skillTargets": [
             {
-              "category": "ultimate",
-              "subcategoryId": "remiel-ultimate-mswz1sen"
+              "kind": "skill",
+              "skillId": "sk-remiel-nk-1581016-main"
+            },
+            {
+              "kind": "skill",
+              "skillId": "sk-remiel-radiance-mtsw3ov1"
             }
           ],
           "elementFilter": "all",
@@ -2128,7 +2213,6 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillSubcategoryId": null,
           "elementFilter": "all",
           "kind": "fixed",
           "stat": "dmgBonus",
@@ -2282,14 +2366,7 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillCategory": "basic",
-              "skillSubcategoryId": "remiel-basic-ms95pjew",
-              "skillTargets": [
-                {
-                  "category": "basic",
-                  "subcategoryId": "remiel-basic-ms95pjew"
-                }
-              ],
+              "skillTargets": [],
               "elementFilter": [
                 "流明"
               ],
@@ -2302,7 +2379,8 @@
               "defaultStacks": 1,
               "appliesToAnomaly": true,
               "enabledDefault": true,
-              "note": ""
+              "note": "",
+              "skillTargetsPendingReview": true
             },
             {
               "id": "eff-ms95qlik-s85i8l",
@@ -2314,14 +2392,7 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillCategory": "basic",
-              "skillSubcategoryId": "remiel-basic-ms95pjew",
-              "skillTargets": [
-                {
-                  "category": "basic",
-                  "subcategoryId": "remiel-basic-ms95pjew"
-                }
-              ],
+              "skillTargets": [],
               "elementFilter": [
                 "流明"
               ],
@@ -2334,7 +2405,8 @@
               "defaultStacks": 1,
               "appliesToAnomaly": true,
               "enabledDefault": true,
-              "note": ""
+              "note": "",
+              "skillTargetsPendingReview": true
             }
           ],
           "enabledDefault": true
@@ -2351,14 +2423,7 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillCategory": "basic",
-          "skillSubcategoryId": "remiel-basic-ms95pjew",
-          "skillTargets": [
-            {
-              "category": "basic",
-              "subcategoryId": "remiel-basic-ms95pjew"
-            }
-          ],
+          "skillTargets": [],
           "elementFilter": [
             "流明"
           ],
@@ -2371,7 +2436,8 @@
           "defaultStacks": 1,
           "appliesToAnomaly": true,
           "enabledDefault": true,
-          "note": ""
+          "note": "",
+          "skillTargetsPendingReview": true
         },
         {
           "id": "eff-ms95qlik-s85i8l",
@@ -2383,14 +2449,7 @@
           "teamProfession": null,
           "teamProfessionValues": null,
           "teamProfessionMinCount": null,
-          "skillCategory": "basic",
-          "skillSubcategoryId": "remiel-basic-ms95pjew",
-          "skillTargets": [
-            {
-              "category": "basic",
-              "subcategoryId": "remiel-basic-ms95pjew"
-            }
-          ],
+          "skillTargets": [],
           "elementFilter": [
             "流明"
           ],
@@ -2403,7 +2462,8 @@
           "defaultStacks": 1,
           "appliesToAnomaly": true,
           "enabledDefault": true,
-          "note": ""
+          "note": "",
+          "skillTargetsPendingReview": true
         }
       ],
       "selfMods": {

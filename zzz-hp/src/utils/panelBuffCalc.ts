@@ -16,7 +16,6 @@ import type {
   DamageCalcKind,
   DriveDiscBuffDoc,
   SkillCalcContext,
-  SkillCategoryId,
   WengineBuffDoc,
 } from '@/types/calculator'
 import type { FlowBuffOverride } from '@/types/damageCalcHistory'
@@ -1324,9 +1323,6 @@ function defaultSkillContext(
 ): SkillCalcContext {
   return {
     damageKind,
-    categoryId: 'basic',
-    subcategoryId: null,
-    coords: [],
     element,
     isFollowUp: false,
     directSubKind: 'normal',
@@ -3453,5 +3449,3 @@ export function buildDefaultBuffSelection(
   void attrValues
   return { enabledIds, stacksByEffectId, convertInputs }
 }
-
-export type { SkillCategoryId }

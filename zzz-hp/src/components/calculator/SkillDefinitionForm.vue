@@ -1,26 +1,27 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed } from 'vue'
+import SkillIntrinsicMultipliersFields from '@/components/calculator/SkillIntrinsicMultipliersFields.vue'
 import type {
-  AgentBuffDoc,
   SkillDamageType,
-  SkillSubcategory,
+  SkillIntrinsicMultipliers,
+  SkillMultiplierMode,
   SkillTypeId,
 } from '@/types/calculator'
 import { DAMAGE_EVENT_KIND_OPTIONS } from '@/utils/damageEvent'
 import { skillNeedsDualAgents } from '@/utils/resolvedHit'
-import {
-  resolveInherentSkillMultPercent,
-  skillMultNeedsAnomalyPowerProvider,
-  unsetSkillMult,
-} from '@/utils/skillSubcategoryMult'
+import { unsetSkillMult } from '@/utils/skillIntrinsicMultipliers'
+import { SKILL_MULTIPLIER_MODE_LABELS, skillEventMultiplierSource } from '@/utils/skillMultiplierDisplay'
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 
 const draft = defineModel<{
   name: string
   damageType: SkillDamageType
   skillTypes: SkillTypeId[]
-  buffAnchorId: string
-  baseMult: number
+  intrinsicMultipliers?: SkillIntrinsicMultipliers
+  baseMult: number | ''
+  multiplierMode: SkillMultiplierMode
+  multiplierCorrectionPercent: number | ''
+  isPolarDisorder: boolean
   settlementMult: number
   note: string
 }>({ required: true })
@@ -30,9 +31,6 @@ const props = withDefaults(
     readonly?: boolean
     /** 定义只读时仍可改备注（本机覆盖管理端） */
     noteEditable?: boolean
-    anchors: SkillSubcategory[]
-    /** 用于读取「限定该锚点」的角色 Buff 固有倍率（如蕾米埃尔耀变） */
-    agent?: AgentBuffDoc | null
     /**
      * 已结算的最终倍率区展示（如异放倍率区 0.7120）。
      * 选完异常强度提供者后由外部传入，优先于「等待选择」提示。
@@ -49,130 +47,34 @@ const props = withDefaults(
 
 const noteFieldReadonly = computed(() => Boolean(props.readonly) && !props.noteEditable)
 
-watch(
-  () => draft.value.damageType,
-  (type) => {
-    if (props.readonly || !skillNeedsDualAgents(type)) return
-    // 异常类仍不设招式类型；增益锚点可保留
-    draft.value.skillTypes = []
-  },
-)
-
 const damageTypeLabel = computed(
   () =>
     DAMAGE_EVENT_KIND_OPTIONS.find((item) => item.id === draft.value.damageType)?.label ??
     draft.value.damageType,
 )
 
-const selectedAnchor = computed(() => {
-  const id = draft.value.buffAnchorId?.trim()
-  if (!id) return null
-  return props.anchors.find((item) => item.id === id) ?? null
-})
-
-const anchorLabel = computed(() => selectedAnchor.value?.name ?? '无')
-
-function resolveAnchorBaseMult(): number | null {
-  // 紊乱/乱流：不预填基础倍率，有结算时用最终倍率区展示在「倍率%」
-  if (draft.value.damageType === 'disorder' || draft.value.damageType === 'turbulence') {
-    return null
-  }
-  return resolveInherentSkillMultPercent({
-    damageType: draft.value.damageType,
-    buffAnchorId: draft.value.buffAnchorId,
-    subcategory: selectedAnchor.value,
-    agent: props.agent,
-    element: props.agent?.element,
-  })
-}
-
-function resolveAnchorSettlement(): number | null {
-  if (draft.value.damageType !== 'direct' || !selectedAnchor.value) return null
-  const value = Number(selectedAnchor.value.settlementDmgMult)
-  return unsetSkillMult(value) ? null : value
-}
-
-/** 选锚点 / 改伤害类型时写入字段；数据就绪时仅在基础倍率为空时回填固有值 */
-function applyAnchorMults(force: boolean) {
-  if (props.readonly) return
-  const mult = resolveAnchorBaseMult()
-  if (mult != null && (force || unsetSkillMult(draft.value.baseMult))) {
-    draft.value.baseMult = mult
-  } else if (force && mult == null) {
-    // 新类型无固有（如异放）时清掉旧类型残留，避免异常↔紊乱↔异放串值
-    draft.value.baseMult = 0
-  }
-  const settlement = resolveAnchorSettlement()
-  if (settlement != null && (force || unsetSkillMult(draft.value.settlementMult))) {
-    draft.value.settlementMult = settlement
-  } else if (force && settlement == null) {
-    draft.value.settlementMult = 0
-  }
-}
-
-/** 用户改伤害类型：先写入新类型，再按新类型重填固有倍率 */
 function onDamageTypeUserChange(event: Event) {
   if (props.readonly) return
   const next = (event.target as HTMLSelectElement).value as SkillDamageType
   draft.value.damageType = next
   if (skillNeedsDualAgents(next)) draft.value.skillTypes = []
-  applyAnchorMults(true)
+  draft.value.baseMult = 0
+  draft.value.multiplierMode = 'event'
+  if (next !== 'disorder') draft.value.isPolarDisorder = false
+  draft.value.settlementMult = 0
 }
 
-/** 用户改锚点：按当前伤害类型重填固有倍率 */
-function onAnchorUserChange() {
-  applyAnchorMults(true)
+const multiplierMode = computed(() => draft.value.multiplierMode)
+const multiplierModeLabel = computed(() => SKILL_MULTIPLIER_MODE_LABELS[multiplierMode.value])
+
+const multiplierSource = computed(() => skillEventMultiplierSource(draft.value.damageType))
+
+function onMultiplierModeChange(event: Event) {
+  const next = (event.target as HTMLSelectElement).value
+  if (next !== 'fixed' && next !== 'event') return
+  draft.value.multiplierMode = next
+  if (next === 'event') draft.value.baseMult = 0
 }
-
-watch(
-  () =>
-    [
-      draft.value.buffAnchorId,
-      draft.value.damageType,
-      selectedAnchor.value?.id ?? '',
-      props.agent?.id ?? '',
-      props.agent?.element ?? '',
-    ] as const,
-  () => applyAnchorMults(false),
-  { immediate: true },
-)
-
-const baseMultPlaceholder = computed(() => {
-  if (props.resolvedMultDisplay) return props.resolvedMultDisplay
-  if (skillMultNeedsAnomalyPowerProvider(draft.value.damageType)) {
-    return '等待选择异常强度提供者'
-  }
-  return '可不填'
-})
-
-/**
- * 基础倍率由结算/公式决定的类型（紊乱/乱流=最终倍率区；耀变=随技能等级公式）：
- * 优先显示已结算的有效倍率，而不是招式定义里的固定 baseMult。
- */
-function isSettledMultType(type: string): boolean {
-  return type === 'disorder' || type === 'turbulence' || type === 'radiance'
-}
-
-/** 未填时输入框留空，不默认显 0；有结算最终倍率时优先显示（紊乱/乱流/耀变不挡在已填基础倍率前） */
-const baseMultInput = computed({
-  get: () => {
-    const type = draft.value.damageType
-    if (isSettledMultType(type) && props.resolvedMultDisplay) {
-      return props.resolvedMultDisplay
-    }
-    if (!unsetSkillMult(draft.value.baseMult)) return draft.value.baseMult
-    if (props.resolvedMultDisplay) return props.resolvedMultDisplay
-    return ''
-  },
-  set: (value: string | number) => {
-    if (value === '' || value == null) {
-      draft.value.baseMult = 0
-      return
-    }
-    const next = Number(value)
-    draft.value.baseMult = Number.isFinite(next) ? next : 0
-  },
-})
 
 const settlementMultInput = computed({
   get: () => (unsetSkillMult(draft.value.settlementMult) ? '' : draft.value.settlementMult),
@@ -186,40 +88,11 @@ const settlementMultInput = computed({
   },
 })
 
-/** 只读：紊乱/乱流/耀变优先最终倍率区 → 填写值 → 固有 → 等待提示 */
-const readonlyBaseMultDisplay = computed(() => {
-  const type = draft.value.damageType
-  if (isSettledMultType(type) && props.resolvedMultDisplay) {
-    return props.resolvedMultDisplay
-  }
-  const filled = Number(draft.value.baseMult)
-  if (!unsetSkillMult(filled)) return String(filled)
-  if (props.resolvedMultDisplay) return props.resolvedMultDisplay
-  const fromAnchor = resolveAnchorBaseMult()
-  if (fromAnchor != null) return String(fromAnchor)
-  if (skillMultNeedsAnomalyPowerProvider(type)) {
-    return '等待选择异常强度提供者'
-  }
-  // 紊乱/乱流未结算时回落属性默认基础倍率，仅作占位
-  if (type === 'disorder' || type === 'turbulence') {
-    const inherent = resolveInherentSkillMultPercent({
-      damageType: type,
-      buffAnchorId: draft.value.buffAnchorId,
-      subcategory: selectedAnchor.value,
-      agent: props.agent,
-      element: props.agent?.element,
-    })
-    if (inherent != null) return String(inherent)
-  }
-  return ''
-})
 
 const readonlySettlementDisplay = computed(() => {
-  const filled = Number(draft.value.settlementMult)
-  if (!unsetSkillMult(filled)) return String(filled)
-  const fromAnchor = resolveAnchorSettlement()
-  if (fromAnchor != null) return String(fromAnchor)
-  return ''
+  const value = draft.value.settlementMult
+  if (!unsetSkillMult(value)) return String(value)
+  return draft.value.intrinsicMultipliers?.settlementDmgMult ?? ''
 })
 
 const multFieldLabel = computed(() => {
@@ -280,35 +153,35 @@ function toggleSkillType(id: SkillTypeId) {
         </button>
       </div>
     </div>
-    <p v-else class="empty-hint">
-      异常类不设招式类型；可选增益锚点以吃「限定某一招」的 Buff。此处的「异常」特指属性异常等伤害事件。
-    </p>
     <label>
-      <span>增益锚点（仅本角色）</span>
-      <input v-if="readonly" :value="anchorLabel" type="text" readonly tabindex="-1" />
-      <select v-else v-model="draft.buffAnchorId" @change="onAnchorUserChange">
-        <option value="">无</option>
-        <option v-for="item in anchors" :key="item.id" :value="item.id">
-          {{ item.name }}
-        </option>
+      <span>倍率模式</span>
+      <output v-if="readonly || multiplierMode === 'growth'" class="multiplier-readout">{{ multiplierModeLabel }}</output>
+      <select v-else :value="multiplierMode" @change="onMultiplierModeChange">
+        <option value="event">{{ SKILL_MULTIPLIER_MODE_LABELS.event }}</option>
+        <option value="fixed">{{ SKILL_MULTIPLIER_MODE_LABELS.fixed }}</option>
       </select>
     </label>
-    <label>
+    <label v-if="!readonly && multiplierMode === 'fixed'">
       <span>{{ multFieldLabel }}</span>
-      <input
-        v-if="readonly"
-        :value="readonlyBaseMultDisplay"
-        type="text"
-        readonly
-        tabindex="-1"
-      />
-      <input
-        v-else
-        v-model="baseMultInput"
-        type="number"
-        step="any"
-        :placeholder="baseMultPlaceholder"
-      />
+      <input v-model.number="draft.baseMult" type="number" step="any" />
+    </label>
+    <label v-else-if="multiplierMode !== 'event'">
+      <span>定义倍率%</span>
+      <output class="multiplier-readout">{{ draft.baseMult }}</output>
+    </label>
+    <p v-if="multiplierMode === 'event'" class="multiplier-source">{{ multiplierSource }}</p>
+    <label v-if="resolvedMultDisplay">
+      <span>实际倍率%</span>
+      <output class="multiplier-readout">{{ resolvedMultDisplay }}</output>
+    </label>
+    <label>
+      <span>倍率修正%</span>
+      <output v-if="readonly" class="multiplier-readout">{{ draft.multiplierCorrectionPercent }}</output>
+      <input v-else v-model.number="draft.multiplierCorrectionPercent" type="number" step="any" placeholder="100" />
+    </label>
+    <label v-if="draft.damageType === 'disorder'" class="polar-disorder-field">
+      <input v-if="!readonly" v-model="draft.isPolarDisorder" type="checkbox" />
+      <span>{{ readonly ? (draft.isPolarDisorder ? '极性紊乱' : '普通紊乱') : '极性紊乱' }}</span>
     </label>
     <label v-if="draft.damageType === 'direct'">
       <span>决算倍率%</span>
@@ -327,6 +200,7 @@ function toggleSkillType(id: SkillTypeId) {
         placeholder="可不填"
       />
     </label>
+    <SkillIntrinsicMultipliersFields v-model="draft.intrinsicMultipliers" :readonly="readonly" />
     <label>
       <span>备注</span>
       <input
@@ -352,6 +226,27 @@ function toggleSkillType(id: SkillTypeId) {
 </template>
 
 <style scoped>
+.multiplier-readout {
+  display: block;
+  padding: 0.3rem 0.45rem;
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  line-height: 1.35;
+}
+.multiplier-source {
+  margin: 0;
+  color: var(--color-text-muted, var(--color-text));
+  font-size: 0.8rem;
+}
+.custom-form label.polar-disorder-field {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.custom-form .polar-disorder-field input {
+  width: auto;
+}
 .custom-form {
   display: flex;
   flex-direction: column;

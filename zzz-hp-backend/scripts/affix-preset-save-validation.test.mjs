@@ -187,14 +187,12 @@ test('normalizeEntryPayload 保留 gain 条件与 effectJson', () => {
     cap: 1,
     applySituation: 'global',
     scope: 'skill',
-    skillCategory: 'basic',
-    skillSubcategoryId: null,
+    skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
     effectJson: { version: 1, allocation: 'effect', legacyTarget: 'gain:dmgBonus' },
   })
   assert.equal(payload.error, undefined)
   assert.equal(payload.scope, 'skill')
-  assert.equal(payload.skillCategory, 'basic')
-  assert.equal(payload.skillSubcategoryId, null)
+  assert.deepEqual(payload.skillTargets, [{ kind: 'skillType', skillType: 'basic' }])
   assert.equal(payload.effectJson.allocation, 'effect')
   assert.equal(payload.target, 'gain:dmgBonus')
 })
@@ -261,9 +259,9 @@ test('buildAffixEffectTemplate：十格形态 panel 是 count，其余 panel/gai
   const gain = buildAffixEffectTemplate({
     target: 'gain:dmgBonus',
     scope: 'skill',
-    skillCategory: 'basic',
+    skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
   })
   assert.equal(gain.allocation, 'effect')
   assert.equal(gain.spec.stage, 'combatPreConvert')
-  assert.equal(gain.spec.conditions.skillTargets[0].category, 'basic')
+  assert.equal(gain.spec.conditions.skillTargets[0].skillType, 'basic')
 })

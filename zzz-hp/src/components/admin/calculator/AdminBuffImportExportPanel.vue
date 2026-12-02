@@ -26,8 +26,6 @@ const {
   wengines,
   bangboos,
   driveDiscs,
-  skillSubcategories,
-  followUpSkillRules,
   damageEventModes,
   presetSkills,
   skillGroups,
@@ -44,8 +42,6 @@ type SnapshotKey = keyof Pick<
   | 'wengines'
   | 'bangboos'
   | 'driveDiscs'
-  | 'skillSubcategories'
-  | 'followUpSkillRules'
   | 'damageEventModes'
   | 'skills'
   | 'skillGroups'
@@ -64,8 +60,6 @@ const TYPE_LABELS: Record<SnapshotKey, string> = {
   wengines: '音擎',
   bangboos: '邦布',
   driveDiscs: '驱动盘',
-  skillSubcategories: '招式小类',
-  followUpSkillRules: '追击规则',
   damageEventModes: '伤害事件模式',
   skills: '招式库',
   skillGroups: '技能组',
@@ -75,7 +69,7 @@ const TYPE_LABELS: Record<SnapshotKey, string> = {
 const SNAPSHOT_KEYS = Object.keys(TYPE_LABELS) as SnapshotKey[]
 
 /**
- * 词条库这一类与前 9 类的两处不同，凡涉及它的分支都从此处取键，别散写字面量：
+ * 词条库这一类与前 7 类的两处不同，凡涉及它的分支都从此处取键，别散写字面量：
  * 1. 值不是数组，是 `{ kind, schemes }` 层级结构；
  * 2. 写入是**整份替换同名方案**，不是按 id 增量。
  *
@@ -96,8 +90,6 @@ const selectedIds = ref<Record<SnapshotKey, string[]>>({
   wengines: [],
   bangboos: [],
   driveDiscs: [],
-  skillSubcategories: [],
-  followUpSkillRules: [],
   damageEventModes: [],
   skills: [],
   skillGroups: [],
@@ -158,16 +150,6 @@ const pickLists = computed<Record<SnapshotKey, PickRow[]>>(() => ({
     id: item.id,
     title: item.name,
     hint: item.id,
-  })),
-  skillSubcategories: skillSubcategories.value.map((item) => ({
-    id: item.id,
-    title: item.name,
-    hint: `${agentHint(item.agentId)} · ${item.categoryId}`,
-  })),
-  followUpSkillRules: followUpSkillRules.value.map((item) => ({
-    id: item.id,
-    title: item.id,
-    hint: `${agentHint(item.agentId)} · ${item.categoryId}${item.subcategoryId ? ` · ${item.subcategoryId}` : ' · 整大类'}`,
   })),
   damageEventModes: damageEventModes.value.map((item) => ({
     id: item.id,
@@ -265,8 +247,6 @@ function emptySnapshot(exportedAt?: string): CalculatorBuffData {
     wengines: [],
     bangboos: [],
     driveDiscs: [],
-    skillSubcategories: [],
-    followUpSkillRules: [],
     damageEventModes: [],
     skills: [],
     skillGroups: [],
@@ -542,8 +522,6 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
             <option value="wengines">全部音擎</option>
             <option value="bangboos">全部邦布</option>
             <option value="driveDiscs">全部驱动盘</option>
-            <option value="skillSubcategories">全部招式小类</option>
-            <option value="followUpSkillRules">全部追击规则</option>
             <option value="damageEventModes">全部伤害事件模式</option>
             <option value="skills">全部招式库</option>
             <option value="affixPresets">全部词条库</option>

@@ -15,8 +15,8 @@
  * v3 关键口径（与 v2 的差异都写在本文件里，规格文件另有一节）：
  *   1. **删掉「不解析（仅存原文）」开关**：原文无条件入库、关键字也入库，没有"选不选进"的开关。
  *   2. **招式限定 = 条件**（不是来源 / 落点）：文本限定某招式时，条件槽位记 `限定招式：X`，
- *      并复用技能库既有锚点机制（`skillSubcategoryId` / `skillTargets`）关联到该招式；
- *      **锚点关联不上 → 这条不录**（不新建挂载点、不动任何 schema）。
+ *      并复用技能库招式目标（`skillTargets`）关联到该招式；
+ *      **招式目标关联不上 → 这条不录**（不新建挂载点、不动任何 schema）。
  *   3. 招式文本抽出的效果与其他效果一样进**角色增益块**（槽位 0 / 影画 i），只是带「限定招式」条件；
  *      原文 + 关键字写进该技能的「描述」字段（技能库 = `calculator_skills.note`）。
  *   4. 槽位显示规则（`无` 默认隐藏 / `无法提取` 用 ⚠X + [补]）是**界面**的事，本文件只保证
@@ -25,9 +25,10 @@
  * 四类来源（都扫）：核心被动 / 额外能力 / 影画 1–6 / 招式文本 / 音擎精炼 1–5。
  */
 import { isCustomBuffStatKey } from '../../utils/calculatorBuffFields.js'
+import { normalizeNewBuffSkillTarget, skillTypesSatisfy } from '../../shared/skillTargets.js'
 import { normalizeTeammateProfessions } from '../../utils/buffEffectConditions.js'
 import { PROFESSION_ID_LABELS } from './nanokaBasicsMapper.js'
-import { normalizeSkillName, stripSkillTitlePrefix } from './nanokaSkillMapper.js'
+import { normalizeSkillName } from './nanokaSkillMapper.js'
 
 // ================================================================== 槽位定义
 
@@ -88,7 +89,7 @@ export const SLOT_LABELS = {
 }
 
 /**
- * 伤害类型槽位沿用 `scope` 字段，`无` 表示不限类型。招式限定由锚点单独传递。
+ * 伤害类型槽位沿用 `scope` 字段，`无` 表示不限类型。招式限定独立传递。
  */
 export const SCOPE_OPTIONS = [NONE, '锐化', '属性异常', '紊乱', '乱流', '异放', '耀变', '异化系数']
 
@@ -765,26 +766,26 @@ export function formatSourceBlock({ rawText, effects } = {}) {
   return lines.join('\n')
 }
 
-// ================================================================== 招式锚点（v3 变更 5 / 6）
+// ================================================================== 招式目标
 
 /**
  * 招式名 → 招式大类（复用仓库 `SkillCategoryId` 口径）。
  * **顺序即优先级**：越具体的越靠前（`强化特殊技` 必须先于 `特殊技`）。
  */
 export const SKILL_LIMIT_RULES = [
-  { name: '强化特殊技', category: 'special' },
-  { name: '特殊技', category: 'special' },
-  { name: '普通攻击', category: 'basic' },
-  { name: '冲刺攻击', category: 'dodge' },
-  { name: '闪避反击', category: 'dodge' },
-  { name: '闪避', category: 'dodge' },
-  { name: '招架支援', category: 'assist' },
-  { name: '快速支援', category: 'assist' },
-  { name: '支援突击', category: 'assist' },
-  { name: '支援技', category: 'assist' },
-  { name: '连携技', category: 'chain' },
-  { name: '终结技', category: 'ultimate' },
-  { name: '追加攻击', category: 'follow_up' },
+  { name: '强化特殊技', skillType: 'specialEnhanced' },
+  { name: '特殊技', skillType: 'special' },
+  { name: '普通攻击', skillType: 'basic' },
+  { name: '冲刺攻击', skillType: 'dash' },
+  { name: '闪避反击', skillType: 'dodgeCounter' },
+  { name: '闪避', skillType: 'dodge' },
+  { name: '招架支援', skillType: 'assist' },
+  { name: '快速支援', skillType: 'assist' },
+  { name: '支援突击', skillType: 'assist' },
+  { name: '支援技', skillType: 'assist' },
+  { name: '连携技', skillType: 'chain' },
+  { name: '终结技', skillType: 'ultimate' },
+  { name: '追加攻击', skillType: 'followUp' },
 ]
 
 /** 招式限定句里容易出现、但不是招式名的词（防误判） */
@@ -799,11 +800,15 @@ export function detectSkillLimits(text) {
   const source = String(text ?? '')
   if (!source) return []
   const found = []
+  const typeText = source.replace(BRACKETED_SKILL_TITLE_RE, '')
   for (const rule of SKILL_LIMIT_RULES) {
-    if (!source.includes(rule.name)) continue
     if (SKILL_LIMIT_STOPWORDS.includes(rule.name)) continue
-    if (found.some((item) => item.name === rule.name)) continue
-    found.push({ name: rule.name, category: rule.category })
+    const namedPattern = new RegExp(String.raw`\[${rule.name}[：:]([^\]]+)\]`, 'g')
+    for (const match of source.matchAll(namedPattern)) {
+      const title = `${rule.name}：${match[1]}`
+      if (!found.some((item) => item.title === title)) found.push({ ...rule, title })
+    }
+    if (typeText.includes(rule.name)) found.push({ ...rule })
   }
   // 更具体的招式名命中时，吃掉被它包含的泛称（同一个招式，不该算两条限定）
   const suppress = [
@@ -816,7 +821,7 @@ export function detectSkillLimits(text) {
   let out = found
   for (const [specific, generic] of suppress) {
     if (out.some((item) => item.name === specific)) {
-      out = out.filter((item) => item.name !== generic)
+      out = out.filter((item) => item.name !== generic || item.title || typeText.includes(`[${generic}]`))
     }
   }
   return out
@@ -855,118 +860,63 @@ function detectBenefitingSkills(effectText, effectPremises) {
   return referenced.length === 1 ? referenced[0] : []
 }
 
-/** 锚点候选名（小类名 / 去标题前缀 / 去「技」尾） */
-function anchorNameCandidates(name) {
-  const raw = String(name ?? '').replace(/[[\]]/g, '').trim()
-  const out = new Set()
-  const push = (value) => {
-    const norm = normalizeSkillName(value)
-    if (norm) out.add(norm)
-  }
-  push(raw)
-  push(stripSkillTitlePrefix(raw))
-  if (raw.endsWith('技')) push(raw.slice(0, -1))
-  else push(`${raw}技`)
-  return [...out]
-}
-
 /**
- * 招式限定 → 既有锚点（**只认技能库已有小类 / 大类，不新建挂载点**）。
+ * 招式限定 → 现行 BuffSkillTarget。
  *
- * @param {object} params
- * @param {Array<{name:string, category:string}>} params.limits `detectSkillLimits` 的结果
- * @param {Array<object>|null} params.anchors 技能库小类（`listCalculatorBuffs().skillSubcategories`）；
- *   `null` = 调用方没给（**不猜** → 判为关联不上）
- * @param {string} params.agentId 角色 id（小类按角色过滤，空 = 只看通用小类）
- * @returns {{ ok:boolean, resolved:Array, skillTargets:Array, skillCategory:string,
- *   skillSubcategoryId:string|null, reason:string, labels:string[] }}
+ * - 只写招式类型：直接输出受支持的 skillType；
+ * - 明确点名（[普通攻击：专项]）：按同角色、明确类型和 normalizeSkillName 在现有 Skill 中找 ID；
+ *   只有所有目标都唯一才自动采用，零/多候选保留原文与候选 ID 供人工确认。
  */
-export function resolveSkillAnchors({ limits = [], anchors = null, agentId = '' } = {}) {
+export function resolveSkillAnchors({ limits = [], agentId = '', skills = [], damageType = '' } = {}) {
   const list = Array.isArray(limits) ? limits : []
-  const labels = list.map((item) => item.name)
+  const labels = list.map((item) => String(item?.title ?? item?.name ?? ''))
   if (!list.length) {
-    return {
-      ok: true,
-      resolved: [],
-      skillTargets: [],
-      skillCategory: '',
-      skillSubcategoryId: null,
-      reason: '',
-      labels,
-    }
+    return { ok: true, labels, skillTargets: [], pendingTargets: [], reason: '' }
   }
-  if (!Array.isArray(anchors)) {
-    return {
-      ok: false,
-      resolved: [],
-      skillTargets: [],
-      skillCategory: '',
-      skillSubcategoryId: null,
-      reason: '技能库小类未加载，锚点关联不上 → 按 v3 规则这条不录',
-      labels,
-    }
-  }
-
   const id = String(agentId ?? '')
-  const forAgent = anchors.filter((sub) => {
-    const subAgent = String(sub?.agentId ?? '')
-    return !subAgent || !id || subAgent === id
-  })
-
-  const resolved = []
-  const pendingCreates = []
+  const localSkills = (Array.isArray(skills) ? skills : []).filter(
+    (skill) => id && String(skill?.agentId ?? '') === id,
+  )
+  const skillTargets = []
+  const pendingTargets = []
+  const seen = new Set()
+  const pushTarget = (target) => {
+    const key = target.kind === 'skill' ? `skill|${target.skillId}` : `skillType|${target.skillType}`
+    if (seen.has(key)) return
+    seen.add(key)
+    skillTargets.push(target)
+  }
   for (const limit of list) {
-    const candidates = anchorNameCandidates(limit.name)
-    const hit = forAgent.find((sub) => candidates.includes(normalizeSkillName(sub?.name)))
-    if (hit) {
-      resolved.push({
-        name: limit.name,
-        category: String(hit.categoryId ?? limit.category),
-        subcategoryId: String(hit.id ?? '') || null,
-        level: 'subcategory',
-        needsCreate: false,
-      })
+    const title = String(limit?.title ?? '').trim()
+    if (!title) {
+      const target = normalizeNewBuffSkillTarget({ kind: 'skillType', skillType: limit?.skillType })
+      if (target) pushTarget(target)
+      else pendingTargets.push({ name: String(limit?.name ?? ''), candidateSkillIds: [] })
       continue
     }
-    // 用户 2026-10-16：关键字里的招式名不一定和技能名完全一致 →
-    // **匹配不上就按该技能名建立锚点**再关联（建不出锚点才不录）。
-    resolved.push({
-      name: limit.name,
-      category: limit.category,
-      subcategoryId: null,
-      level: 'category',
-      needsCreate: true,
+    const wanted = normalizeSkillName(title)
+    const matches = localSkills.filter((skill) => {
+      if (skill?.id == null || String(skill.id).trim() === '') return false
+      if (normalizeSkillName(skill?.name) !== wanted) return false
+      if (damageType) return skill.damageType === damageType
+      return !limit?.skillType || skillTypesSatisfy(skill?.skillTypes, limit.skillType)
     })
-    pendingCreates.push({
-      name: limit.name,
-      categoryId: limit.category,
-      agentId: id,
+    if (matches.length === 1) {
+      pushTarget({ kind: 'skill', skillId: String(matches[0].id) })
+      continue
+    }
+    pendingTargets.push({
+      name: title,
+      candidateSkillIds: matches.map((skill) => String(skill.id)),
     })
   }
-
-  const skillTargets = []
-  for (const item of resolved) {
-    const key = `${item.category}|${item.subcategoryId ?? ''}`
-    if (skillTargets.some((t) => `${t.category}|${t.subcategoryId ?? ''}` === key)) continue
-    skillTargets.push({ category: item.category, subcategoryId: item.subcategoryId })
-  }
-  // 同一大类里既有「整大类」又有具体小类时，丢掉整大类那条（小类更精确，且已被覆盖）
-  const scoped = skillTargets.filter(
-    (t) =>
-      t.subcategoryId != null ||
-      !skillTargets.some((other) => other.category === t.category && other.subcategoryId != null),
-  )
-  const first = scoped[0] ?? null
-  const allSameCategory = scoped.length === 1
+  const ok = pendingTargets.length === 0
   return {
-    ok: true,
-    resolved,
-    skillTargets: scoped,
-    skillCategory: allSameCategory ? String(first?.category ?? '') : '',
-    skillSubcategoryId: allSameCategory ? (first?.subcategoryId ?? null) : null,
-    pendingCreates,
-    reason: '',
+    ok,
     labels,
+    skillTargets,
+    pendingTargets,
+    reason: ok ? '' : '招式目标需要人工确认',
   }
 }
 
@@ -1214,7 +1164,7 @@ const EMBER_MARK_ACCUMULATION_RULES = [
   {
     type: 'named',
     pattern: /^(?<actor>[^，。；\s]+?)发动(?<names>\[[^\]]+\](?:、\[[^\]]+\])*)命中敌人造成伤害时，(?:均)?可使目标积攒(?:\[烬痕\])?，\[烬痕\]量等同于招式造成的实际伤害的(?<percent>\d+(?:\.\d+)?)%$/,
-    description: '自身，按原文明列的招式锚点匹配',
+    description: '自身，按原文列出的招式匹配',
   },
   {
     type: 'destruction',
@@ -1224,7 +1174,7 @@ const EMBER_MARK_ACCUMULATION_RULES = [
   {
     type: 'otherSharpen',
     pattern: /^(?<actor>[^，。；\s]+?)发动(?:其他|其余)招式命中敌人造成锐化伤害时，(?:也)?可使目标积攒(?<term>\[烬痕\])?，积攒量等同于(?:该次)?实际伤害的(?<percent>\d+(?:\.\d+)?)%$/,
-    description: '自身，排除核心被动已列招式和毁伤段，其余锐化招式按锚点匹配',
+    description: '自身，排除核心被动已列招式和毁伤段，匹配其余锐化招式',
   },
   {
     type: 'amountIncrease',
@@ -1242,8 +1192,8 @@ function readEmberMarkAccumulation(text, rule, selfNames) {
   return { type: rule.type, names, value: Number(groups.percent), explicit: Boolean(groups.term) }
 }
 
-function resolveEmberMarkTargets({ names, otherSharpen, agentId, profession, skills, anchors }) {
-  const pending = (reason) => ({ ok: false, labels: names, resolved: [], skillTargets: [], reason })
+function resolveEmberMarkTargets({ names, otherSharpen, agentId, profession, skills }) {
+  const pending = (reason) => ({ ok: false, labels: names, skillTargets: [], pendingTargets: [], reason })
   if (!names.length) return pending('缺少核心被动的烬痕招式名单，需手工确认其余锐化招式')
 
   const localSkills = skills.filter((skill) => String(skill.agentId) === agentId)
@@ -1251,14 +1201,21 @@ function resolveEmberMarkTargets({ names, otherSharpen, agentId, profession, ski
     ['direct', 'sharpen'].includes(skill.damageType) && !skill.skillTypes?.includes('destruction'),
   )
   const namedSkills = new Set()
+  const missing = []
   for (const name of names) {
     const normalized = normalizeSkillName(name)
     const matches = ordinaryDirectSkills.filter((skill) => {
       const skillName = normalizeSkillName(skill.name)
       return skillName === normalized || skillName.startsWith(`${normalized}·`)
     })
-    if (!matches.length) return pending(`缺少招式「${name}」，请先采集招式或手工补范围`)
+    if (!matches.length) {
+      missing.push({ name, candidateSkillIds: [] })
+      continue
+    }
     for (const skill of matches) namedSkills.add(skill)
+  }
+  if (missing.length) {
+    return { ok: false, labels: names, skillTargets: [], pendingTargets: missing, reason: `缺少招式「${missing[0].name}」，请先采集招式或手工补范围` }
   }
   const selected = otherSharpen
     ? ordinaryDirectSkills.filter((skill) =>
@@ -1268,35 +1225,17 @@ function resolveEmberMarkTargets({ names, otherSharpen, agentId, profession, ski
     : [...namedSkills]
   if (!selected.length) return pending('没有可绑定的其余锐化招式，需手工确认范围')
 
-  const anchorsById = new Map((anchors ?? [])
-    .filter((anchor) => String(anchor.agentId) === agentId)
-    .map((anchor) => [String(anchor.id), anchor]))
-  const selectedAnchors = new Map()
-  for (const skill of selected) {
-    const anchor = anchorsById.get(String(skill.buffAnchorId ?? ''))
-    if (!anchor?.categoryId) return pending(`「${skill.name}」缺少本角色的增益锚点，请绑定后重试`)
-    selectedAnchors.set(String(anchor.id), anchor)
-  }
-  const selectedSkills = new Set(selected)
-  const shared = localSkills.find((skill) => !selectedSkills.has(skill) && selectedAnchors.has(String(skill.buffAnchorId ?? '')))
-  if (shared) return pending(`「${shared.name}」与适用招式共用锚点，需先拆分锚点`)
-
-  const resolved = [...selectedAnchors.values()].map((anchor) => ({
-    name: anchor.name,
-    category: anchor.categoryId,
-    subcategoryId: String(anchor.id),
-    level: 'subcategory',
-  }))
+  const skillTargets = selected.map((skill) => ({ kind: 'skill', skillId: String(skill.id) }))
   return {
     ok: true,
-    labels: resolved.map((anchor) => anchor.name),
-    resolved,
-    skillTargets: resolved.map(({ category, subcategoryId }) => ({ category, subcategoryId })),
+    labels: selected.map((skill) => skill.name),
+    skillTargets,
+    pendingTargets: [],
     reason: '',
   }
 }
 
-function extractEmberMarkKeywords({ text, unitIndex, index, origin, selfNames, anchors, agentId, emberMarkContext }) {
+function extractEmberMarkKeywords({ text, unitIndex, index, origin, selfNames, agentId, emberMarkContext }) {
   const [namedRule] = EMBER_MARK_ACCUMULATION_RULES
   for (const rule of EMBER_MARK_ACCUMULATION_RULES) {
     const accumulation = readEmberMarkAccumulation(text, rule, selfNames)
@@ -1316,18 +1255,18 @@ function extractEmberMarkKeywords({ text, unitIndex, index, origin, selfNames, a
       ? {
           ok: true,
           labels: ['毁伤'],
-          resolved: [],
-          skillTargets: [{ category: 'destruction', subcategoryId: null }],
+          skillTargets: [{ kind: 'skillType', skillType: 'destruction' }],
+          pendingTargets: [],
           reason: '',
         }
       : resolveEmberMarkTargets({
-          names, otherSharpen, agentId, anchors,
+          names, otherSharpen, agentId,
           profession: emberMarkContext.profession,
           skills: emberMarkContext.skills ?? [],
         })
     const rows = amountIncrease
       ? [
-          { target: '自身', limits: { ok: true, labels: [], resolved: [], skillTargets: [], reason: '' } },
+          { target: '自身', limits: { ok: true, labels: [], skillTargets: [], pendingTargets: [], reason: '' } },
           { target: '仅队友', limits: anchorInfo },
         ]
       : [{ target: team ? '全队' : '自身', limits: anchorInfo }]
@@ -1352,7 +1291,7 @@ function extractEmberMarkKeywords({ text, unitIndex, index, origin, selfNames, a
         convert: null,
         stackMax: null,
         durationSeconds: null,
-        anchors: { ...limits, skillCategory: single?.category ?? '', skillSubcategoryId: single?.subcategoryId ?? null },
+        anchors: { ...limits },
         recorded: limits.ok,
         dropReason: limits.reason,
       }
@@ -1744,7 +1683,7 @@ export function buildRulesTable() {
         ...SCOPE_RULES.map((rule) =>
           items(reText(rule.re), rule.id, SCOPE_SLOT_TO_ID[rule.id] ?? '', ''),
         ),
-        items('该句明确限定某招式（锚点匹配 / 建锚点）', '限定招式', 'skillTargets', '可手选整类或已有小类，可与伤害类型同时限制。'),
+        items('原文限定招式类型或点名招式', '限定招式', 'skillTargets', '可选择招式类型或具体招式，与伤害类型同时限制。点名招式无法唯一匹配时待人工确认。'),
         items('（没认出来）', NONE, 'general（不写 scope）', ''),
       ],
     },
@@ -1887,7 +1826,7 @@ const STRUCTURAL_CONDITION_RE = /刷新|单独结算|独立结算|重复触发|�
  *   - 失衡 / 非失衡 → `applySituation`
  *   - 队伍 / 职业条件 → `applyProfession` / `teamProfession*`
  *   - 默认启用和队友职业分别由各自槽位映射
- * （元素限定走 `元素` 槽位、招式限定走 `作用域` + 锚点、层数走 `层数` 槽位，都不算「条件」）
+ * （元素限定走 `元素` 槽位、招式限定单独用招式目标、层数走 `层数` 槽位）
  *
  * 判据本体在文件上方（`CONDITION_OPTIONS` 反向过滤要用它，所以定义提前了）。
  */
@@ -2253,8 +2192,7 @@ export function isMechanismText(text) {
  * @param {string} options.text 原文（nanoka 原文或界面里编辑过的文字）
  * @param {string} [options.origin] 来源标记（写进关键字 `origin`）
  * @param {string[]} [options.selfNames] 自身名（判「自身」指代 / 剔名字里的数字）
- * @param {Array<object>|null} [options.anchors] 技能库小类（锚点）；`null` = 没加载 → 招式限定条不录
- * @param {string} [options.agentId] 角色 id（锚点按角色过滤）
+ * @param {string} [options.agentId] 角色 id（招式按角色过滤）
  * @returns {{ effects:Array, waste:Array<{sentenceIndex:number, text:string, reason:string}>, sentences:Array }}
  *   `sentences` 是**按句配对**用的视图（用户 2026-10-16）：一句 → 该句抽出的关键字 + 该句的废原文，
  *   界面左侧只显示「产出过关键字」的句子（其余只在底部废原文区出现）；**入库口径不变**（见 `buildItem`）。
@@ -2263,8 +2201,8 @@ export function extractKeywordEffects({
   text,
   origin = '',
   selfNames = [],
-  anchors = null,
   agentId = '',
+  skills = [],
   emberMarkContext = {},
 } = {}) {
   const units = splitUnits(text)
@@ -2298,7 +2236,7 @@ export function extractKeywordEffects({
     prefix = ''
     pending = []
     const emberMark = extractEmberMarkKeywords({
-      text: unit.text, unitIndex, index: effects.length, origin, selfNames, anchors, agentId, emberMarkContext,
+      text: unit.text, unitIndex, index: effects.length, origin, selfNames, agentId, emberMarkContext,
     })
     if (emberMark.length) {
       effects.push(...emberMark)
@@ -2455,8 +2393,12 @@ export function extractKeywordEffects({
 
       for (const group of groups) {
         const skillLimits = detectBenefitingSkills(group, pending)
-        const anchorInfo = resolveSkillAnchors({ limits: skillLimits, anchors, agentId })
         const contextText = [prefix, ...pending, group].join('，')
+        const damageName = group.replace(BRACKETED_SKILL_TITLE_RE, '')
+          .match(/(异放|耀变|紊乱|乱流|锐化)\]?(?:伤害|效果|倍率)/)?.[1]
+        const anchorInfo = resolveSkillAnchors({
+          limits: skillLimits, agentId, skills, damageType: SCOPE_SLOT_TO_ID[damageName],
+        })
         const groupIsConvert = isConvertClause(group) || isConvert
         const convertParts = groupIsConvert ? readConvertParts(contextText) : null
         const rawStatKeyword = groupIsConvert
@@ -2660,16 +2602,13 @@ export function extractKeywordEffects({
           anchors: {
             ok: anchorInfo.ok,
             labels: anchorInfo.labels,
-            resolved: anchorInfo.resolved,
             skillTargets: anchorInfo.skillTargets,
-            skillCategory: anchorInfo.skillCategory,
-            skillSubcategoryId: anchorInfo.skillSubcategoryId,
-            /** 需要在技能库里**建立**的小类锚点（`{ name, categoryId, agentId }`） */
-            pendingCreates: anchorInfo.pendingCreates ?? [],
+            /** 零/多候选的原文与候选 Skill.id，等人工在同一行确认 */
+            pendingTargets: anchorInfo.pendingTargets ?? [],
             reason: anchorInfo.reason,
           },
           recorded,
-          dropReason: recorded ? '' : anchorInfo.reason || '招式锚点关联不上 → 按 v3 规则这条不录',
+          dropReason: recorded ? '' : anchorInfo.reason || '招式目标关联不上 → 按 v3 规则这条不录',
         }
         // —— v3：可映射性预检（动作 + 属性 → 阶段2 词表反查）。查不到字段的**整条**进废原文，
         //    阶段1 就结束（不进阶段2）：「生命回复」「立即回复 N 点能量」都走这条。
@@ -3065,8 +3004,8 @@ export function mapKeywordsToEffect(keyword = {}) {
     return value
   }
 
-  // v3 招式锚点：关联不上 → 这条不录（不新建挂载点、不动 schema）
-  if (keyword.anchors && keyword.anchors.ok === false) {
+  // 无法唯一匹配的招式由管理员确认后才能写入。
+  if (keyword.anchors?.ok === false || keyword.anchors?.pendingTargets?.length) {
     return {
       ok: false,
       blocked: true,
@@ -3077,7 +3016,7 @@ export function mapKeywordsToEffect(keyword = {}) {
       stat: '',
       statLabel: '',
       effect: null,
-      reason: keyword.anchors.reason || '招式锚点关联不上 → 按 v3 规则这条不录',
+      reason: keyword.anchors.reason || '请先确认招式目标',
     }
   }
 
@@ -3339,9 +3278,7 @@ export function mapKeywordsToEffect(keyword = {}) {
         defaultStacks: 1,
         enabledDefault,
         note,
-        // 招式限定 = 条件（锚点关联到既有招式小类 / 大类）
-        skillCategory: anchors?.skillCategory || undefined,
-        skillSubcategoryId: anchors?.skillSubcategoryId ?? (skillTargets.length === 1 ? null : undefined),
+        // 招式限定 = 条件（与预览、解析、应用共用同一组新目标）
         skillTargets: skillTargets.length ? skillTargets.map((item) => ({ ...item })) : undefined,
         // 转模（动作=转化）：字段对齐 `normalizeConvert`
         convert: isConvert
@@ -3413,15 +3350,15 @@ function decorateEffect(effect, rawText) {
  * 一段原文（阶段1 的公开入口）：原文 → 关键字效果（层B/C）+ 废原文。
  * `化简` 按钮、`buildItem`、单测都走这里，保证同源。
  */
-export function simplifyText({ text, termNames, origin = '', selfNames = [], anchors = null, agentId = '', emberMarkContext } = {}) {
+export function simplifyText({ text, termNames, origin = '', selfNames = [], agentId = '', skills = [], emberMarkContext } = {}) {
   const rawText = cleanNanokaText(text, termNames)
   if (!rawText) return { rawText: '', effects: [], waste: [], sentences: [] }
   const { effects, waste, sentences } = extractKeywordEffects({
     text: rawText,
     origin,
     selfNames,
-    anchors,
     agentId,
+    skills,
     emberMarkContext,
   })
   return {
@@ -3453,12 +3390,12 @@ function buildItem({
   origin,
   selfNames,
   landing,
-  anchors,
   agentId,
+  skills = [],
   emberMarkContext,
   skillDesc,
 }) {
-  const simplified = simplifyText({ text, termNames, origin, selfNames, anchors, agentId, emberMarkContext })
+  const simplified = simplifyText({ text, termNames, origin, selfNames, agentId, skills, emberMarkContext })
   const rawText = simplified.rawText
   if (!rawText) return null
   const decorated = simplified.effects
@@ -3493,7 +3430,7 @@ function buildItem({
     verdictReason: recordable.length
       ? ''
       : decorated.length
-        ? decorated[0]?.dropReason || '招式锚点关联不上'
+        ? decorated[0]?.dropReason || '招式目标关联不上'
         : waste[0]?.reason ?? '没抓到可量的增益（机制句）',
   }
 }
@@ -3524,16 +3461,15 @@ const SKILL_SLOT_LABELS = {
  *   - 核心被动 / 额外能力 → `mindscapeBuffs[0]`（**复用该槽位已有的块**，不管块名）
  *   - 影画 1–6            → `mindscapeBuffs[i]`
  *   - 招式文本            → **角色增益块**（槽位 0，与核心被动同槽）+ **该技能的「描述」字段**；
- *     文本里限定的招式只进「条件」（锚点 `skillTargets` / `skillSubcategoryId`）。
+ *     文本里限定的招式只进「条件」（`skillTargets`）。
  *
  * @param {object} options
  * @param {object} options.detail nanoka 角色详情 JSON
  * @param {string|number} [options.nanokaId]
- * @param {Array<object>|null} [options.anchors] 技能库小类（锚点）
- * @param {object|null} [options.agent] 本地角色，提供锚点归属和职业
+ * @param {object|null} [options.agent] 本地角色，提供职业
  * @param {Array<object>} [options.skills] 本地招式库，用于核对烬痕适用招式
  */
-export function extractAgentBuffItems({ detail, nanokaId, termNames, anchors = null, agent = null, skills = [] } = {}) {
+export function extractAgentBuffItems({ detail, nanokaId, termNames, agent = null, skills = [] } = {}) {
   if (!isPlainObject(detail)) throw new Error('缺少角色详情 JSON')
   const id = nanokaId === null || nanokaId === undefined ? '' : String(nanokaId)
   const agentId = String(agent?.id || id)
@@ -3566,8 +3502,8 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, anchors = n
       termNames,
       origin: `nanoka:${id}:passive:core`,
       selfNames,
-      anchors,
       agentId,
+      skills,
       emberMarkContext,
       landing: { ...slot0Landing, blockHint: '核心被动' },
     })
@@ -3582,8 +3518,8 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, anchors = n
       termNames,
       origin: `nanoka:${id}:passive:extra`,
       selfNames,
-      anchors,
       agentId,
+      skills,
       emberMarkContext,
       landing: { ...slot0Landing, blockHint: '额外能力' },
     })
@@ -3609,8 +3545,8 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, anchors = n
       termNames,
       origin: `nanoka:${id}:talent:${rank}`,
       selfNames,
-      anchors,
       agentId,
+      skills,
       emberMarkContext,
       landing: {
         container: 'mindscapeBuffs',
@@ -3641,8 +3577,8 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, anchors = n
         termNames,
         origin: `nanoka:${id}:skill:${key}.${index}`,
         selfNames,
-        anchors,
         agentId,
+        skills,
         emberMarkContext,
         landing: { ...slot0Landing, blockHint: '核心被动' },
         skillDesc: { agentId, skillName, category: key },
@@ -3659,7 +3595,7 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, anchors = n
  *
  * 落点：基础效果（`talents[0]`）→ `fixedBuffs`；精炼 j（`j>=1`）→ `refinementBuffs[j-1]`。
  */
-export function extractWengineBuffItems({ detail, nanokaId, termNames, anchors = null } = {}) {
+export function extractWengineBuffItems({ detail, nanokaId, termNames } = {}) {
   if (!isPlainObject(detail)) throw new Error('缺少音擎详情 JSON')
   const id = nanokaId === null || nanokaId === undefined ? '' : String(nanokaId)
   const name = cleanNanokaText(detail.name)
@@ -3679,7 +3615,6 @@ export function extractWengineBuffItems({ detail, nanokaId, termNames, anchors =
     termNames,
     origin: `nanoka:${id}:fixed`,
     selfNames,
-    anchors,
     agentId: '',
     landing: { container: 'fixedBuffs', index: null, label: 'fixedBuffs（基础效果）' },
   })
@@ -3699,7 +3634,6 @@ export function extractWengineBuffItems({ detail, nanokaId, termNames, anchors =
       termNames,
       origin: `nanoka:${id}:refinement:${level}`,
       selfNames,
-      anchors,
       agentId: '',
       landing: {
         container: 'refinementBuffs',

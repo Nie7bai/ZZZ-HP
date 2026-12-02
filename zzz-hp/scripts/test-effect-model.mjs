@@ -40,12 +40,12 @@ console.log('\n[2] BuffEffect 适配')
 {
   const fx = fixedEffect('a', 'dmgBonus', 12, {
     scope: ['skill'],
-    skillTargets: [{ category: 'basic', subcategoryId: null }],
+    skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
   })
   const spec = adaptBuffEffect(fx)
   check('固定效果 stage=combatPreConvert', spec.stage === 'combatPreConvert')
   check('stat 保留 dmgBonus', spec.stat === 'dmgBonus')
-  check('招式条件带上', spec.conditions.skillTargets?.[0]?.category === 'basic')
+  check('招式条件带上', spec.conditions.skillTargets?.[0]?.skillType === 'basic')
   // scope 废弃（2026-10-20）：招式只由 skillTargets 表达，不产伤害类型条件
   check(
     'scope=skill 不再产 damageTypes',
@@ -82,12 +82,12 @@ console.log('\n[3] 词条适配带命名空间')
       gain.instance.stage === 'combatPreConvert',
   )
   const scoped = adaptAffixLibraryEntry(
-    { ...affixEntry('sc', 'gain:dmgBonus', 15), scope: 'skill', skillCategory: 'basic' },
+    { ...affixEntry('sc', 'gain:dmgBonus', 15), scope: 'skill', skillTargets: [{ kind: 'skillType', skillType: 'basic' }] },
     1,
   )
   check(
     'gain: 招式条件进适配器',
-    scoped?.type === 'effect' && scoped.instance.conditions.skillTargets?.[0]?.category === 'basic',
+    scoped?.type === 'effect' && scoped.instance.conditions.skillTargets?.[0]?.skillType === 'basic',
   )
   const stat = adaptAffixLibraryEntry(affixEntry('s', 'panel:atkPercent', 3), 2)
   check('panel:atkPercent 仍走计数桶', stat?.type === 'count' && stat.statKey === 'atkPercent')

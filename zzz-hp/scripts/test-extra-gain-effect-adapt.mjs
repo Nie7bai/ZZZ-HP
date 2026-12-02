@@ -40,7 +40,7 @@ function skillCtx(categoryId, extra = {}) {
     damageKind: 'direct',
     categoryId,
     subcategoryId: null,
-    coords: [{ category: categoryId, subcategoryId: null }],
+    skillTypes: [categoryId],
     element: '电',
     staggerPhase: 'stagger',
     isFollowUp: false,
@@ -99,7 +99,7 @@ console.log('\n[1] 额外 Buff 进统一产物与筛选')
 
   const skillOnly = gain('c-basic', {
     value: 15,
-    skillTargets: [{ category: 'basic', subcategoryId: null }],
+    skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
   })
   const skillEffect = extraGainToEffects(skillOnly)[0]
   check('普攻限定只吃普攻', effectMatchesContext(skillEffect, skillCtx('basic')) === true)
@@ -116,11 +116,11 @@ console.log('\n[1] 额外 Buff 进统一产物与筛选')
 
 console.log('\n[2] 适配器与 collectAllBuffEffects')
 {
-  const card = gain('eg1', { value: 15, skillTargets: [{ category: 'basic', subcategoryId: null }] })
+  const card = gain('eg1', { value: 15, skillTargets: [{ kind: 'skillType', skillType: 'basic' }] })
   const fx = extraGainToEffects(card)[0]
   const spec = adaptBuffEffect(fx)
   check('stage=combatPreConvert', spec.stage === 'combatPreConvert')
-  check('招式条件进 spec', spec.conditions.skillTargets?.[0]?.category === 'basic')
+  check('招式条件进 spec', spec.conditions.skillTargets?.[0]?.skillType === 'basic')
   check('enabledDefault 为 true', fx.enabledDefault === true)
 
   const ctx = makePanelCtx({
@@ -145,7 +145,7 @@ console.log('\n[2] 适配器与 collectAllBuffEffects')
         operation: 'add',
         stage: 'combatPreConvert',
         beneficiary: 'self',
-        conditions: { skillTargets: [{ category: 'basic', subcategoryId: null }] },
+        conditions: { skillTargets: [{ kind: 'skillType', skillType: 'basic' }] },
         instanceId: 'affix:basic-gain',
         sourceKey: 'affix:basic-gain',
         sourceFamily: 'affix-gain',
@@ -160,7 +160,7 @@ console.log('\n[2] 适配器与 collectAllBuffEffects')
   check('词条 gain 产出新结构卡片', Array.isArray(affixCard?.effects) && affixCard.effects.length === 1)
   check(
     '词条 gain 的招式条件完整进 effects',
-    affixCard?.effects[0]?.skillTargets?.[0]?.category === 'basic',
+    affixCard?.effects[0]?.skillTargets?.[0]?.skillType === 'basic',
     JSON.stringify(affixCard?.effects[0]?.skillTargets),
   )
 }

@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import { nextTick } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
-import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
+import { eventFixture, eventRuntimeInput, eventResultValues } from './_eventElementHarness.mjs'
 import { testAgent } from './_effectPipelineHarness.mjs'
 import { mountVueSetup } from './_vueSetupHarness.mjs'
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
@@ -371,7 +371,7 @@ for (const mode of ['ordinary', 'extra-team']) await check(`${mode}: real optima
     assert.equal(first.evaluation.external.atk, 3000)
     assert.equal(first.evaluation.finalPanel.dmgBonus, 35)
     assert.equal(mounted.vm.skillFlowHitMapState.map[id], first.evaluation.total)
-    assert.deepEqual(mounted.vm.skillFlowHitMapState.results[id], first.evaluation.result)
+    assert.deepEqual(eventResultValues(mounted.vm.skillFlowHitMapState.results[id]), eventResultValues(first.evaluation.result))
     assert.equal(mounted.vm.resolveFlowCalculationDetail(id).evaluation, first.evaluation)
     mounted.props.skillFlowMainExternalOverride = { ...f.panels.owner, atk: 4000 }
     mounted.props.skillFlowSourceExtraGains = []
@@ -383,7 +383,7 @@ for (const mode of ['ordinary', 'extra-team']) await check(`${mode}: real optima
     assert.equal(changed.evaluation.external.atk, 4000)
     assert.equal(changed.evaluation.finalPanel.dmgBonus, 25)
     assert.equal(mounted.vm.skillFlowHitMapState.map[id], changed.evaluation.total)
-    assert.deepEqual(mounted.vm.skillFlowHitMapState.results[id], changed.evaluation.result)
+    assert.deepEqual(eventResultValues(mounted.vm.skillFlowHitMapState.results[id]), eventResultValues(changed.evaluation.result))
   } finally { mounted.unmount(); clearHitEvalCache() }
 })
 

@@ -1,3 +1,4 @@
+import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import crypto from 'node:crypto'
 import pool from '../config/db.js'
 import { migrateAttributeAnomalyNamingDeep } from '../utils/attributeAnomalyMigration.js'
@@ -82,6 +83,16 @@ function collectSchemeRefs(entry) {
       }
     }
   }
+  const extraGains = entry?.panelState?.extraGains
+  for (const gain of Array.isArray(extraGains) ? extraGains : []) {
+    for (const effect of Array.isArray(gain?.effects) ? gain.effects : []) {
+      for (const target of Array.isArray(effect?.skillTargets) ? effect.skillTargets : []) {
+        if (target?.kind !== 'skill') continue
+        const skillId = readString(target.skillId)
+        if (skillId) skillIds.add(skillId)
+      }
+    }
+  }
   return { skillIds, groupIds }
 }
 
@@ -113,9 +124,15 @@ function buildDependencies(pack, entry) {
  * 抛错信息直接给管理端展示；不做数据库访问，便于单测。
  */
 export function buildSharedSchemeRows(rawPack) {
+  let prepared
+  try {
+    prepared = prepareCurrentSkillTargetDocument(rawPack, '共享方案')
+  } catch (error) {
+    throw invalid(error.message)
+  }
   // 旧个人方案包（属性异常字段旧名 / 旧子类类型值 / 旧生成行属性槽位）在入库前转换，
   // 统一库只存新名（Spec §4.4.3 服务端共用方案一行；同映射见 utils/attributeAnomalyMigration.js）。
-  const pack = migrateAttributeAnomalyNamingDeep(rawPack)
+  const pack = migrateAttributeAnomalyNamingDeep(prepared)
   if (!isPlainObject(pack)) throw invalid('文件不是 JSON 对象')
   if (pack.type !== 'zzz-hp-schemes' || !isPlainObject(pack.schemes)) {
     throw invalid('文件类型错误：不是 zzz-hp-schemes 方案库导出')

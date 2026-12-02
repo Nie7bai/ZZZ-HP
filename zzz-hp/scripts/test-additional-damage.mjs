@@ -199,7 +199,7 @@ check(
 check(
   '紊乱按公式顺序分块，每块单一归属',
   DISORDER_SECTION_META.map((item) => item.key).join(',') ===
-    'termProvider,termTrigger,generalProvider,generalMixed,generalTrigger,tail' &&
+    'termProvider,termTrigger,generalProvider,generalMixed,generalTrigger,tail,tailExtra' &&
     disorderSectionOf('面板攻击力') === 'termProvider' &&
     disorderSectionOf('紊乱倍率区') === 'termProvider' &&
     disorderSectionOf('附加伤害（基础加法项）') === 'termTrigger' &&
@@ -210,6 +210,17 @@ check(
     disorderSectionOf('易伤区') === 'generalTrigger' &&
     disorderSectionOf('紊乱增伤区') === 'tail' &&
     disorderSectionOf('紊乱暴击区') === 'tail',
+)
+check(
+  '紊乱末段：最终伤害区与自定义乘区（烬痕区等）都有归属，结果行不进入分块',
+  disorderSectionOf('最终伤害区') === 'tailExtra' &&
+    disorderSectionOf('烬痕区', 'scarZone') === 'tailExtra' &&
+    disorderSectionOf('一布之力区', 'unityZone') === 'tailExtra' &&
+    // 白名单没登记的新乘区走兜底，不再被静默过滤
+    disorderSectionOf('以后新增的某个乘区') === 'tailExtra' &&
+    disorderSectionOf('期望伤害') === null &&
+    disorderSectionOf('暴击伤害') === null &&
+    disorderSectionOf('不暴击伤害') === null,
 )
 check(
   '每块边框归属：提供者蓝 / 触发者金 / 共用灰',

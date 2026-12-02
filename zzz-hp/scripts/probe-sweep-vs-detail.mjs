@@ -66,7 +66,6 @@ for (const scheme of schemes) {
     slots: scheme.slots,
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId })),
     findSkill: (id) => skillById.get(id) ?? null,
-    skillSubcategories: buffs.skillSubcategories,
   })
 
   const ctx = buildOptimalEvalContext({
@@ -107,9 +106,6 @@ for (const scheme of schemes) {
     activeSlotPanels: schemeActivePanels(scheme),
     convertSlotPanels: scheme.convertSlotPanels ?? undefined,
     hits: flow.hits,
-    resolveSubcategory: (id) => buffs.skillSubcategories.find((x) => x.id === id) ?? null,
-    skillSubcategories: buffs.skillSubcategories,
-    followUpSkillRules: buffs.followUpSkillRules,
   })
 
   const caps = getAffixRollCaps(ctx.driveDiscMainStats)

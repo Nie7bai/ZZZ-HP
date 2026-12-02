@@ -146,3 +146,19 @@ test('共用方案（2026-10-30）：已转换的包再入库不变（幂等）'
   const second = buildSharedSchemeRows({ ...pack, schemes: { '/新/方案': first.payload } }).rows[0]
   assert.deepEqual(second.payload, first.payload)
 })
+test('共用方案保留仅经额外 Buff 引用的完整自建招式依赖', () => {
+  const id = 'custom-a'
+  const customSkill = { id, name: '仅被 Buff 限定', intrinsicMultipliers: {
+    directDmgMult: 100, settlementDmgMult: 0, directDmgMultFactor: 100,
+    anomalyReleaseMult: 0, anomalyReleaseMultFactor: 100, disorderMult: 0, disorderMultFactor: 3,
+  } }
+  const pack = packWith({
+    '/仅 Buff': { id: '/仅 Buff', name: '仅 Buff', slots: [], panelState: { extraGains: [{
+      id: 'card', effects: [{ id: 'effect', skillTargets: [{ kind: 'skill', skillId: id },
+        { kind: 'skill', skillId: 'unavailable-id' }, { kind: 'skillType', skillType: 'basic' }] }],
+    }] } },
+  }, { customSkills: [customSkill, { id: 'custom-unused', name: '未使用的招式' }] })
+  const [row] = buildSharedSchemeRows(pack).rows
+  assert.deepEqual(row.dependencies.customSkills, [customSkill])
+  assert.match(JSON.stringify(row), /unavailable-id/)
+})

@@ -4,10 +4,13 @@
 import { computed } from 'vue'
 import {
   BUFF_SCOPE_OPTIONS,
-  BUFF_SKILL_TARGET_OPTIONS,
+  type BuffScope,
+  type BuffSkillTarget,
 } from '@/types/calculator'
+import AdminBuffSkillTargets from '@/components/admin/calculator/AdminBuffSkillTargets.vue'
 import AffixTargetBranchSelect from '@/components/calculator/AffixTargetBranchSelect.vue'
-import { affixPerRollUnit, isGainTarget } from '@/utils/affixLibrary'
+import { affixPerRollUnit, isGainTarget, normalizeAffixScopeForSkillTargets, resolveAffixEntrySkillTargets } from '@/utils/affixLibrary'
+import { normalizeBuffScopes } from '@/utils/buffScope'
 
 export interface AffixLibraryEntryFormFields {
   label: string
@@ -16,9 +19,12 @@ export interface AffixLibraryEntryFormFields {
   cap: number
   group: string
   applySituation?: string
-  scope?: string
-  skillCategory?: string
-  skillSubcategoryId?: string | null
+  scope?: string | BuffScope[]
+  skillTargets?: BuffSkillTarget[]
+  skillTargetsPendingReview?: true
+  skillTargetsTouched?: boolean
+  effectJson?: unknown
+  effectTemplate?: unknown
   sortOrder?: number
   enabledByDefault?: boolean
   id?: string
@@ -66,18 +72,43 @@ const perRollUnit = computed(() =>
     ? '%'
     : '',
 )
+const selectedScope = computed({
+  get: () => normalizeBuffScopes(props.entry.scope).find((scope) => scope !== 'skill') ?? 'general',
+  set: (scope: BuffScope) => { props.entry.scope = [scope] },
+})
+const targets = computed(() => resolveAffixEntrySkillTargets(
+  props.entry,
+  props.entry.skillTargetsTouched ? null : props.entry.effectJson ?? props.entry.effectTemplate,
+))
+
+function writeTargets(next: BuffSkillTarget[], pending?: true) {
+  const entry = props.entry
+  entry.skillTargetsTouched = true
+  entry.skillTargets = next
+  entry.skillTargetsPendingReview = pending
+  entry.scope = normalizeAffixScopeForSkillTargets(entry.scope, next, Boolean(pending))
+}
+
+function addTargets(list: BuffSkillTarget[]) {
+  writeTargets([...(targets.value.skillTargetsPendingReview ? [] : targets.value.skillTargets), ...list])
+}
+
+function removeTarget(index: number) {
+  writeTargets(targets.value.skillTargets.filter((_, candidate) => index !== candidate),
+    targets.value.skillTargetsPendingReview ? true : undefined)
+}
 
 function applyPickedTarget(target: string) {
   props.entry.target = target
   if (!isGainTarget(target)) {
     props.entry.applySituation = undefined
     props.entry.scope = undefined
-    props.entry.skillCategory = undefined
-    props.entry.skillSubcategoryId = undefined
+    props.entry.skillTargets = undefined
+    props.entry.skillTargetsPendingReview = undefined
+    props.entry.skillTargetsTouched = true
   } else if (!props.entry.scope) {
     props.entry.applySituation = 'global'
-    props.entry.scope = 'general'
-    props.entry.skillCategory = 'basic'
+    props.entry.scope = ['general']
   }
 }
 </script>
@@ -137,20 +168,23 @@ function applyPickedTarget(target: string) {
       </label>
       <label>
         <span>作用域</span>
-        <select v-model="entry.scope" :disabled="disabled">
-          <option v-for="opt in BUFF_SCOPE_OPTIONS" :key="opt.id" :value="opt.id">
+        <select v-model="selectedScope" :disabled="disabled">
+          <option v-for="opt in BUFF_SCOPE_OPTIONS.filter(({ id }) => id !== 'skill')" :key="opt.id" :value="opt.id">
             {{ opt.label }}
           </option>
         </select>
       </label>
-      <label v-if="entry.scope === 'skill'">
-        <span>招式大类</span>
-        <select v-model="entry.skillCategory" :disabled="disabled">
-          <option v-for="opt in BUFF_SKILL_TARGET_OPTIONS" :key="opt.id" :value="opt.id">
-            {{ opt.label }}
-          </option>
-        </select>
-      </label>
+      <div class="entry-fields--target entry-skill-targets">
+        <span>招式</span>
+        <AdminBuffSkillTargets
+          :targets="targets.skillTargets"
+          :pending-review="targets.skillTargetsPendingReview"
+          :disabled="disabled"
+          @add="addTargets"
+          @remove="removeTarget"
+          @clear="writeTargets([])"
+        />
+      </div>
     </template>
     <label>
       <span>每档</span>
@@ -203,7 +237,8 @@ function applyPickedTarget(target: string) {
   align-items: end;
 }
 
-.entry-fields label {
+.entry-fields label,
+.entry-skill-targets {
   display: flex;
   flex-direction: column;
   gap: 0.2rem;

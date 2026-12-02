@@ -47,7 +47,7 @@ console.log('\n[2] 招式限定 / 失衡限定 / 槽位')
 {
   const basicOnly = fixedEffect('sk-basic', 'dmgBonus', 15, {
     scope: 'skill',
-    skillTargets: [{ category: 'basic', subcategoryId: null }],
+    skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
   })
   const agent = testAgent('a', { mindscapeBuffs: mindscapeWithEffects([basicOnly]) })
   const base = makePanel({ dmgBonus: 10 })
@@ -57,7 +57,7 @@ console.log('\n[2] 招式限定 / 失衡限定 / 槽位')
       damageKind: 'direct',
       categoryId: 'basic',
       subcategoryId: null,
-      coords: [{ category: 'basic', subcategoryId: null }],
+      skillTypes: ['basic'],
       element: '电',
       staggerPhase: 'stagger',
     },
@@ -67,7 +67,7 @@ console.log('\n[2] 招式限定 / 失衡限定 / 槽位')
     skillContext: {
       ...ctxBasic.skillContext,
       categoryId: 'ultimate',
-      coords: [{ category: 'ultimate', subcategoryId: null }],
+      skillTypes: ['ultimate'],
     },
   }
   const hitBasic = computeFinalPanel(base, ctxBasic)

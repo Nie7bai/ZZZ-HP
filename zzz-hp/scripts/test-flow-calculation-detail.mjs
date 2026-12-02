@@ -12,6 +12,7 @@ import { skillCalcZoneGroup } from '../src/utils/skillCalcZones.ts'
 import { createDefaultAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
 import { invalidateBuffCatalogCache } from '../src/utils/panelBuffCalc.ts'
 import { makePanel, dummyBangboo, testAgent, testSlot, extraCard } from './_effectPipelineHarness.mjs'
+import { eventResultValues } from './_eventElementHarness.mjs'
 
 let passed = 0
 function check(name, action) {
@@ -90,7 +91,7 @@ for (const source of ['config', 'allocation', 'sweep']) {
       const numeric = evaluateSkillFlowHit(ctx, external, hit)
       const full = resolveSkillFlowCalculationDetail(ctx, external, hit)
       assert.ok(numeric && full)
-      assert.deepEqual(full.evaluation.result, numeric.result)
+      assert.deepEqual(eventResultValues(full.evaluation.result), eventResultValues(numeric.result))
       assert.equal(full.evaluation.perHit, numeric.perHit)
       assert.equal(full.evaluation.total, numeric.perHit * hit.count)
       assert.equal(full.evaluation.eventId, hit.id)
@@ -213,7 +214,8 @@ check('行级禁用额外增益时，数字与完整来源同步排除', () => {
   const disabled = resolveSkillFlowCalculationDetail(contextWithGain, panel, row).evaluation
   const baseline = evaluateSkillFlowHit(context(), panel, hits[0])
   assert.equal(disabled.perHit, baseline.perHit)
-  assert.deepEqual(disabled.result, evaluateSkillFlowHit(contextWithGain, panel, row).result)
+  assert.deepEqual(eventResultValues(disabled.result),
+    eventResultValues(evaluateSkillFlowHit(contextWithGain, panel, row).result))
 })
 check('缺招式持有者面板：数字与详情都不出伤', () => {
   const ctx = context({ activeSlotPanels: { a: panel } })
@@ -235,7 +237,7 @@ check('敌方变化后，详情不复用旧数字', () => {
   ctx.enemyInput = { ...ctx.enemyInput, defense: 2400 }
   const after = resolveSkillFlowCalculationDetail(ctx, null, hits[0]).evaluation
   assert.ok(after.perHit < before.perHit)
-  assert.deepEqual(after.result, evaluateSkillFlowHit(ctx, null, hits[0]).result)
+  assert.deepEqual(eventResultValues(after.result), eventResultValues(evaluateSkillFlowHit(ctx, null, hits[0]).result))
 })
 for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
   const { r3Fixture, r5Fixture } = await import('./_eventElementHarness.mjs')
@@ -244,7 +246,7 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
     const result = resolveSkillFlowCalculationDetail(f.context, null, f.hits[0]).evaluation
     assert.equal(result.defenseTriggerFinalPanel.anomalyReleaseMult, 51.2)
     assert.equal(result.eventElement, '电')
-    assert.deepEqual(result.result, evaluateSkillFlowHit(f.context, null, f.hits[0]).result)
+    assert.deepEqual(eventResultValues(result.result), eventResultValues(evaluateSkillFlowHit(f.context, null, f.hits[0]).result))
   })
   const r5 = r5Fixture(mode)
   check(`R5 ${mode} real release detail`, () => assert.equal(resolveSkillFlowCalculationDetail(r5.context, null, r5.hits[0]).evaluation.defenseTriggerFinalPanel.anomalyReleaseMult, 150))

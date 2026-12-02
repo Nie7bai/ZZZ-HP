@@ -6,6 +6,7 @@ import {
   renameAffixPresetScheme,
   replaceAffixPreset,
 } from '../services/affixPresetService.js'
+import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import { buildAffixEffectTemplate, parseAffixEffectTemplate } from '../utils/affixEffectTemplate.js'
 import { fail, failInternal, success } from '../utils/response.js'
 
@@ -29,8 +30,14 @@ function readOptionalString(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : undefined
 }
 
-export function normalizeEntryPayload(body = {}) {
-  const id = typeof body.id === 'string' ? body.id.trim() : ''
+export function normalizeEntryPayload(input = {}) {
+  const id = typeof input?.id === 'string' ? input.id.trim() : ''
+  let body
+  try {
+    body = prepareCurrentSkillTargetDocument(input, '条目 ' + id) ?? {}
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : '招式条件不合法' }
+  }
   const label = typeof body.label === 'string' ? body.label.trim() : ''
   const perRoll = Number(body.perRoll)
   const cap = Number(body.cap ?? 0)
@@ -58,19 +65,20 @@ export function normalizeEntryPayload(body = {}) {
   }
 
   const applySituation = readOptionalString(body.applySituation)
-  const scope = readOptionalString(body.scope)
-  const skillCategory = readOptionalString(body.skillCategory)
-  const skillSubcategoryId =
-    body.skillSubcategoryId === null ? null : readOptionalString(body.skillSubcategoryId)
-  const effectJson =
-    parsedTemplate ??
-    buildAffixEffectTemplate({
-      target,
-      applySituation,
-      scope,
-      skillCategory,
-      skillSubcategoryId,
-    })
+  const scope = Array.isArray(body.scope) ? body.scope : readOptionalString(body.scope)
+  const skillTargets = Array.isArray(body.skillTargets) ? body.skillTargets : undefined
+  const skillTargetsPendingReview = body.skillTargetsPendingReview === true
+  const hasExplicitSkillTargetState = skillTargets !== undefined || skillTargetsPendingReview
+  const effectJson = hasExplicitSkillTargetState
+    ? buildAffixEffectTemplate({
+        target,
+        applySituation,
+        scope,
+        skillTargets,
+        skillTargetsPendingReview,
+      })
+    : parsedTemplate ??
+      buildAffixEffectTemplate({ target, applySituation, scope })
   if (!effectJson) return { error: '无法编出效果模板' }
 
   return {
@@ -85,12 +93,11 @@ export function normalizeEntryPayload(body = {}) {
     sortOrder: Number.isFinite(sortOrder) ? Math.trunc(sortOrder) : 0,
     ...(applySituation ? { applySituation } : {}),
     ...(scope ? { scope } : {}),
-    ...(skillCategory ? { skillCategory } : {}),
-    ...(skillSubcategoryId !== undefined ? { skillSubcategoryId } : {}),
+    ...(skillTargets !== undefined ? { skillTargets } : {}),
+    ...(skillTargetsPendingReview ? { skillTargetsPendingReview: true } : {}),
     effectJson,
   }
 }
-
 function normalizeGroupPayload(body = {}) {
   const name = typeof body.name === 'string' ? body.name.trim() : ''
   const cap = Number(body.cap ?? 0)

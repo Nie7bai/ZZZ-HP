@@ -1,4 +1,7 @@
 import type { AffixPresetEntryDoc, AffixPresetGroupDoc } from '@/api/affixPreset'
+import type { BuffSkillTarget, SkillTypeId } from '@shared/skillTargets.js'
+
+export type { BuffSkillTarget, SkillTypeId } from '@shared/skillTargets.js'
 
 /**
  * 词条库快照里的一套方案。
@@ -33,7 +36,6 @@ export type AdminCalculatorPanel =
   | 'wengine'
   | 'bangboo'
   | 'drive-disc'
-  | 'skill-subcategory'
   | 'skill-library'
   | 'affix-preset'
   | 'shared-schemes'
@@ -166,31 +168,8 @@ export type SkillCategoryId =
   | 'special'
   | 'chain'
   | 'ultimate'
-  /** 其他 / 无对应招式类型：仅用于挂增益锚点（招式小类），不参与招式类型勾选 */
+  /** 其他 / 无对应招式类型的事件模式 */
   | 'other'
-
-export const DESTRUCTION_SKILL_TYPE_OPTION = { id: 'destruction', label: '毁伤' } as const
-
-/** 增益招式目标：常规大类和可单独限定的招式类型。 */
-export type BuffSkillTargetId = SkillCategoryId | 'follow_up' | typeof DESTRUCTION_SKILL_TYPE_OPTION.id
-
-/**
- * 招式类型（多选）。取代旧「招式大类」，并把旧的 3 条公共招式小类提升为类型。
- * 清单、蕴含关系与「类型 → 旧坐标」映射见 `utils/skillTypes.ts`。
- */
-export type SkillTypeId =
-  | 'basic'
-  | 'dodge'
-  | 'dash'
-  | 'dodgeCounter'
-  | 'assist'
-  | 'special'
-  | 'specialBasic'
-  | 'specialEnhanced'
-  | 'chain'
-  | 'ultimate'
-  | 'followUp'
-  | typeof DESTRUCTION_SKILL_TYPE_OPTION.id
 
 export const SKILL_CATEGORY_OPTIONS: { id: SkillCategoryId; label: string }[] = [
   { id: 'basic', label: '普通攻击' },
@@ -200,13 +179,6 @@ export const SKILL_CATEGORY_OPTIONS: { id: SkillCategoryId; label: string }[] = 
   { id: 'chain', label: '连携技' },
   { id: 'ultimate', label: '终结技' },
   { id: 'other', label: '其他（无对应招式类型）' },
-]
-
-/** 增益编辑器用 */
-export const BUFF_SKILL_TARGET_OPTIONS: { id: BuffSkillTargetId; label: string }[] = [
-  ...SKILL_CATEGORY_OPTIONS,
-  { id: 'follow_up', label: '追加攻击' },
-  DESTRUCTION_SKILL_TYPE_OPTION,
 ]
 
 /** 转模来源属性（配合 panelSource；自行设置时仅作展示标签） */
@@ -467,13 +439,6 @@ export interface BuffEffectConvert {
   capPerLevel?: number
 }
 
-/** 招式作用目标（可多选） */
-export interface BuffSkillTarget {
-  category: BuffSkillTargetId
-  /** 空 = 整大类（或全部追加） */
-  subcategoryId?: string | null
-}
-
 export interface BuffEffect {
   id: string
   /** @deprecated 已改用效果块名称展示，仅兼容旧数据 */
@@ -517,17 +482,15 @@ export interface BuffEffect {
    */
   teamProfessionMinCount?: number | null
   /**
-   * 招式作用目标列表（可多选，按顺序展示）。
-   * 匹配时任一目标命中即生效。
+   * 招式条件目标（Spec §2.1，可多选，按顺序展示）。
+   * 匹配时任一目标命中即生效；新写入只用 BuffSkillTarget 两种形态。
    */
   skillTargets?: BuffSkillTarget[]
   /**
-   * @deprecated 兼容旧数据；优先用 skillTargets。
-   * 招式：小类空 = 整大类生效；follow_up = 追加攻击伪大类
+   * 招式目标待补（Spec §2.2）：优先于残留目标，命中一律为否，
+   * 直到保存有效目标或明确保存「不限招式」。
    */
-  skillCategory?: BuffSkillTargetId
-  /** @deprecated 兼容旧数据；优先用 skillTargets */
-  skillSubcategoryId?: string | null
+  skillTargetsPendingReview?: true
   /** 属性限定（属性增伤/属性异常增伤/抗性穿透等）；可多选 */
   elementFilter?: 'all' | string[]
   kind: BuffEffectKind
@@ -560,40 +523,6 @@ export interface BuffEffectBlock {
   enabledDefault?: boolean
 }
 
-export interface SkillSubcategory {
-  id: string
-  /** 所属角色；空表示通用（全部角色） */
-  agentId: string
-  categoryId: SkillCategoryId
-  name: string
-  /** 该小类视为追加攻击 */
-  countsAsFollowUp?: boolean
-  /** 直伤倍率%（默认 100 = ×1） */
-  directDmgMult: number
-  /** 决算倍率%（默认 0；直伤大类下的独立伤害分量） */
-  settlementDmgMult: number
-  /** 异放倍率%（0 = 未设置，回落面板） */
-  anomalyReleaseMult: number
-  /** 紊乱倍率%（0 = 未设置，回落面板；有贡献时称极性紊乱） */
-  disorderMult: number
-  /** 直伤倍率乘算修正（默认 1） */
-  directDmgMultFactor: number
-  /** 异放倍率乘算修正（默认 1） */
-  anomalyReleaseMultFactor: number
-  /** 紊乱倍率乘算修正（默认 1） */
-  disorderMultFactor: number
-}
-
-/** 整大类（或指定小类）视为追加攻击的规则 */
-export interface FollowUpSkillRule {
-  id: string
-  /** 空 = 全部角色 */
-  agentId: string
-  categoryId: SkillCategoryId
-  /** null = 整大类 */
-  subcategoryId: string | null
-}
-
 /** 伤害事件暴击模式 */
 export type DamageEventCritMode = 'expected' | 'noCrit' | 'fullCrit'
 
@@ -611,7 +540,6 @@ export interface DamageEvent {
   id: string
   kind: DamageEventKind
   categoryId: SkillCategoryId
-  skillSubcategoryId: string | null
   count: number
   staggerPhase: StaggerPhase
   critMode: DamageEventCritMode
@@ -666,6 +594,31 @@ export type SkillDamageType = DamageEventKind
 export type SkillSource = 'preset' | 'custom'
 
 /**
+ * 招式固有倍率（Spec §2.2）。只保留决算启用状态；`settlementDmgMult`
+ * 为决算倍率%，默认 0。开启时对象存在，关闭时规范文档省略对象。
+ */
+export interface SkillIntrinsicMultipliers {
+  settlementDmgMult: number
+}
+
+/** 创建来源（Spec §2.2）。null 表示「待选择」，旧文档缺省时按导入规则补录。 */
+export type SkillCreationSource = 'nanoka' | 'manual' | 'clone'
+
+/** 倍率模式（Spec §2.2）。与创建来源独立。 */
+export type SkillMultiplierMode = 'fixed' | 'growth' | 'event'
+
+/** 五大类技能等级键，与 `skillTalentLevels.ts` 的 `SkillTalentLevelKey` 同值。 */
+export type SkillMultiplierTalentLevelKey =
+  | 'basic'
+  | 'dodge'
+  | 'assist'
+  | 'special'
+  | 'chainUltimate'
+
+/** 克隆关系模式（Spec §2.4）。非克隆条目固定为 none。 */
+export type SkillCloneRelationMode = 'none' | 'follow' | 'snapshot'
+
+/**
  * 招式：伤害定义。存在全局招式库里（预设在后端，自定义在浏览器）。
  *
  * 与准备阶段/流程的关系：准备阶段按 `id` 绑定本条，不复制定义；
@@ -689,29 +642,27 @@ export interface Skill {
   damageType: SkillDamageType
   /** 招式类型，多选。异常类留空 → 仅靠类型的招式限定 Buff 不命中 */
   skillTypes: SkillTypeId[]
-  /**
-   * 增益锚点：旧「招式小类」id，至多一个，可不选。
-   * 让「专门加强某一招」的 Buff 认出这条招式；异常类也可选，用于吃招式限定增益。
-   */
-  buffAnchorId?: string | null
-  /** 基础倍率%（0 = 未设置，回落面板值，与旧招式小类语义一致） */
+  /** 基础倍率%：固定模式为有限值（含 0）；成长模式为参考值；事件模式存储为 0 */
   baseMult: number
-  /** 基础倍率乘算修正%（默认 100 = ×1） */
-  baseMultFactor?: number
   /** 决算倍率%，仅直伤可选 */
   settlementMult?: number
   /**
-   * 倍率来源。仅 nanoka 导入写 `'nanoka'`；管理端手建不设。
-   * 为 nanoka 时结算可按面板五大类技能等级重算 baseMult。
+   * 决算启用状态（Spec §2.2）。不存在即关闭并省略对象；
+   * 读到 null 等同省略。存在时只含 `settlementDmgMult`。
+   */
+  intrinsicMultipliers?: SkillIntrinsicMultipliers
+  /**
+   * 采集来源记录（Spec §2.2）：仅 nanoka 采集写 `'nanoka'`；管理端手建不设。
+   * 它不再决定倍率模式或重算 baseMult；模式只看 `multiplierMode`。
    */
   multSource?: 'nanoka' | null
-  /** nanoka L1 伤害倍率万分比整数（如 3120 → L1=31.20%） */
+  /** 成长模式一级倍率，万分比整数（如 3120 → L1=31.20%）；固定与事件模式省略 */
   damagePercentage?: number
-  /** nanoka 每级增长（万分比整数） */
+  /** 成长模式每级增量，万分比整数；固定与事件模式省略 */
   damagePercentageGrowth?: number
   /**
    * 耀变等特殊伤害跟随的五大类技能等级键（蕾米耀变用：倍率随普通攻击/支援攻击/终结等级变化）。
-   * 不给 skillTypes 填对应类型：那会经 buildSkillMatchCoords 生成「普通攻击」等 buff 匹配坐标，
+   * 不要因此添加招式类型，
    * 让耀变错误吃到招式限定增益。缺省时仍按 skillTypes 推断。
    */
   radianceTalentKey?:
@@ -723,6 +674,36 @@ export interface Skill {
     | null
   /** 备注：计算页招式库/准备行展示 */
   note?: string
+  /**
+   * 创建来源（Spec §2.2）。`null` 表示「待选择」；旧文档可缺省。
+   * 克隆入口新建的副本为 `clone`。
+   */
+  creationSource?: SkillCreationSource | null
+  /** 来源为 `clone` 时记录此次选中的源招式 ID；其余来源为 `null`。 */
+  clonedFromSkillId?: string | null
+  /**
+   * 倍率模式（Spec §2.2）。日常读取、求值、保存与导出只看本字段，
+   * 缺省不再按旧 `multSource` / 伤害类型推断；未切换的旧存储须先迁移。
+   */
+  multiplierMode?: SkillMultiplierMode
+  /**
+   * 成长模式的五大类等级键；固定与事件模式写回和导出为 `null`。
+   * 显式成长模式必须为有效类别。
+   */
+  multiplierTalentLevelKey?: SkillMultiplierTalentLevelKey | null
+  /**
+   * 「倍率修正%」（Spec §2.2），有限正数，缺省 100。
+   * 1 / 3 / 15 / 25 分别表示 ×0.01 / ×0.03 / ×0.15 / ×0.25。
+   */
+  multiplierCorrectionPercent?: number
+  /** 极性紊乱（Spec §2.2），缺省 false；仅 damageType 为 `disorder` 时可为 true。 */
+  isPolarDisorder?: boolean
+  /** 克隆关系模式（Spec §2.4）；旧文档缺省按 `none` 读取。 */
+  cloneRelationMode?: SkillCloneRelationMode
+  /** 预设招式有效定义的版本标识，由后端提供；旧文档可缺省。 */
+  definitionRevision?: string
+  /** 一次克隆保存时记录的草稿源版本；持续跟随与无关联为 `null`。 */
+  cloneSourceRevision?: string | null
 }
 
 /** 技能组成员（引用招式库 skillId） */
@@ -764,28 +745,16 @@ export interface DamageEventMode {
   events: DamageEvent[]
 }
 
-/**
- * 招式在 Buff 限定体系里的一个坐标。
- * 新架构一条招式可有多个招式类型 + 一个增益锚点，故需要多坐标。
- */
-export type SkillMatchCoord =
-  | { category: SkillCategoryId; subcategoryId: string | null }
-  | { category: typeof DESTRUCTION_SKILL_TYPE_OPTION.id; subcategoryId: null }
-
 export interface SkillCalcContext {
   damageKind: DamageCalcKind
-  categoryId: SkillCategoryId
-  subcategoryId: string | null
-  /**
-   * 多坐标匹配，Buff 命中任意一个坐标即生效。
-   * - 不提供：回落 categoryId + subcategoryId 单坐标（旧行为）
-   * - 提供空数组：该招式无任何招式类型（异常类），招式限定 Buff 一律不命中
-   */
-  coords?: SkillMatchCoord[]
   element?: string
   staggerPhase?: StaggerPhase
   /** 当前招式是否视为追加攻击 */
   isFollowUp?: boolean
+  /** 实际事件招式的库 ID（Spec §2.1 指定招式条件；由 resolveFlow 提供） */
+  skillId?: string | null
+  /** 实际事件招式的类型（Spec §2.1 类型条件；由 resolveFlow 提供） */
+  skillTypes?: SkillTypeId[] | null
   /** 异常伤害子类（异常/紊乱/乱流/异放）；直伤时可省略 */
   anomalySubKind?: AnomalyDamageSubKind
   /**
@@ -939,12 +908,10 @@ export interface CalculatorBuffData {
   wengines: WengineBuffDoc[]
   bangboos: BangbooBuffDoc[]
   driveDiscs: DriveDiscBuffDoc[]
-  skillSubcategories?: SkillSubcategory[]
-  followUpSkillRules?: FollowUpSkillRule[]
   damageEventModes?: DamageEventMode[]
   skills?: Skill[]
   skillGroups?: SkillGroup[]
-  /** 官方预设词条库（第 10 类；导入时整份替换同名方案，不是按 id 增量） */
+  /** 官方预设词条库（导入时整份替换同名方案，不是按 id 增量） */
   affixPresets?: CalculatorBuffAffixPresets
   exportedAt?: string
 }
@@ -961,8 +928,6 @@ export interface CalculatorBuffImportSummary {
   wengines: CalculatorBuffImportTypeSummary
   bangboos: CalculatorBuffImportTypeSummary
   driveDiscs: CalculatorBuffImportTypeSummary
-  skillSubcategories: CalculatorBuffImportTypeSummary
-  followUpSkillRules: CalculatorBuffImportTypeSummary
   damageEventModes: CalculatorBuffImportTypeSummary
   skills: CalculatorBuffImportTypeSummary
   skillGroups: CalculatorBuffImportTypeSummary

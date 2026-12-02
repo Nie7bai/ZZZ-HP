@@ -5,14 +5,13 @@ import {
   deleteBangbooBuff,
   deleteDriveDiscBuff,
   deleteDamageEventMode,
-  deleteFollowUpSkillRule,
   deletePresetSkill,
-  deleteSkillSubcategory,
   deletePresetSkillGroup,
   deleteWengineBuff,
   fetchCalculatorBuffs,
   fetchDamageEventModes,
   fetchPresetSkills,
+  isSkillLibraryMigrationRequiredError,
   fetchPresetSkillGroups,
   savePresetSkill,
   savePresetSkillGroup,
@@ -20,8 +19,6 @@ import {
   saveBangbooBuff,
   saveDamageEventMode,
   saveDriveDiscBuff,
-  saveFollowUpSkillRule,
-  saveSkillSubcategory,
   saveWengineBuff,
 } from '@/api/calculatorBuffs'
 import type { AgentBuffSavePayload } from '@/api/calculatorBuffs'
@@ -30,28 +27,24 @@ import type {
   AgentBuffDoc,
   AgentMindscapeRankBuffs,
   BangbooBuffDoc,
+  BuffEffect,
   DamageEvent,
   DamageEventMode,
   DriveDiscBuffDoc,
-  FollowUpSkillRule,
   Skill,
   SkillGroup,
   SkillCategoryId,
-  SkillSubcategory,
   SupportStatNeed,
   WengineBuffDoc,
 } from '@/types/calculator'
 import {
-  normalizeSkillSubcategoryMultFields,
-} from '@/utils/skillSubcategoryMult'
-import {
-  bakeFollowUpSkillTypesOnce,
+  isCustomSkillMigrationRequiredError,
   loadCustomSkills,
-  migrateLegacyModesToSkills,
   removeCustomSkill,
   upsertCustomSkill,
 } from '@/utils/skillLibrary'
 import { mergePublicAnomalyPresets } from '@/utils/publicAnomalySkills'
+import { inheritSkillDefinition, isSkillCloneSource } from '@shared/skillDefinition.js'
 import { normalizeSkillGroup, loadCustomSkillGroups, upsertCustomSkillGroup, removeCustomSkillGroup } from '@/utils/skillGroup'
 import {
   AGENT_MINDSCAPE_RANKS,
@@ -372,18 +365,6 @@ function normalizeDriveDisc(item: Record<string, unknown>): DriveDiscBuffDoc {
   }
 }
 
-function normalizeSkillSubcategory(item: Record<string, unknown>): SkillSubcategory {
-  const mults = normalizeSkillSubcategoryMultFields(item as Partial<SkillSubcategory>)
-  return {
-    id: String(item.id ?? ''),
-    agentId: String(item.agentId ?? ''),
-    categoryId: (item.categoryId as SkillSubcategory['categoryId']) || 'basic',
-    name: String(item.name ?? ''),
-    countsAsFollowUp: Boolean(item.countsAsFollowUp),
-    ...mults,
-  }
-}
-
 function normalizeDamageEventMode(item: Record<string, unknown>): DamageEventMode {
   const events = Array.isArray(item.events) ? item.events : []
   const rawModeType = String(item.modeType ?? '')
@@ -400,10 +381,6 @@ function normalizeDamageEventMode(item: Record<string, unknown>): DamageEventMod
         id: String(entry.id ?? `evt-${index}`),
         kind: (entry.kind as DamageEventMode['events'][number]['kind']) ?? 'direct',
         categoryId: (entry.categoryId as SkillCategoryId) || 'basic',
-        skillSubcategoryId:
-          entry.skillSubcategoryId == null || entry.skillSubcategoryId === ''
-            ? null
-            : String(entry.skillSubcategoryId),
         count: Math.max(0, Number(entry.count) || 1),
         staggerPhase: entry.staggerPhase === 'normal' ? 'normal' : 'stagger',
         critMode:
@@ -425,31 +402,18 @@ function normalizeDamageEventMode(item: Record<string, unknown>): DamageEventMod
   }
 }
 
-function normalizeFollowUpSkillRule(item: Record<string, unknown>): FollowUpSkillRule {
-  return {
-    id: String(item.id ?? ''),
-    agentId: String(item.agentId ?? ''),
-    categoryId: (item.categoryId as SkillCategoryId) || 'basic',
-    subcategoryId:
-      item.subcategoryId == null || item.subcategoryId === ''
-        ? null
-        : String(item.subcategoryId),
-  }
-}
-
 export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   const agents = ref<AgentBuffDoc[]>([])
   const wengines = ref<WengineBuffDoc[]>([])
   const bangboos = ref<BangbooBuffDoc[]>([])
   const driveDiscs = ref<DriveDiscBuffDoc[]>([])
-  const skillSubcategories = ref<SkillSubcategory[]>([])
-  const followUpSkillRules = ref<FollowUpSkillRule[]>([])
   const damageEventModes = ref<DamageEventMode[]>([])
   /** 招式库：预设来自后端，自定义来自浏览器，对外合成一份 */
   const presetSkills = ref<Skill[]>([])
   const presetSkillGroups = ref<SkillGroup[]>([])
   const customSkillGroups = ref<SkillGroup[]>(loadCustomSkillGroups())
   const customSkills = ref<Skill[]>([])
+  const skillTargetCatalogReady = ref(false)
   const skillGroups = computed(() => [...presetSkillGroups.value, ...customSkillGroups.value])
   const loading = ref(true)
   const loaded = ref(false)
@@ -514,6 +478,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     loadPromise = (async () => {
       try {
         const data = await fetchCalculatorBuffs()
+        skillTargetCatalogReady.value = false
         agents.value = mergeMissingDefaultAgents(
           (data.agents ?? []).map((item) =>
             normalizeAgent(item as unknown as Record<string, unknown>),
@@ -528,12 +493,6 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
         driveDiscs.value = (data.driveDiscs ?? []).map((item) =>
           normalizeDriveDisc(item as unknown as Record<string, unknown>),
         )
-        skillSubcategories.value = (data.skillSubcategories ?? []).map((item) =>
-          normalizeSkillSubcategory(item as unknown as Record<string, unknown>),
-        )
-        followUpSkillRules.value = (data.followUpSkillRules ?? []).map((item) =>
-          normalizeFollowUpSkillRule(item as unknown as Record<string, unknown>),
-        )
         try {
           const modes = await fetchDamageEventModes()
           damageEventModes.value = modes.map((item) =>
@@ -543,8 +502,11 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
           damageEventModes.value = []
         }
         try {
-          presetSkills.value = mergePublicAnomalyPresets(await fetchPresetSkills())
-        } catch {
+          presetSkills.value = mergePublicAnomalyPresets(await fetchPresetSkills(), false)
+          skillTargetCatalogReady.value = true
+        } catch (err) {
+          // 未切换的旧招式库是待迁移状态，不能当空目录继续计算；其它网络异常仍走公共回退。
+          if (isSkillLibraryMigrationRequiredError(err)) throw err
           presetSkills.value = mergePublicAnomalyPresets([])
         }
         try {
@@ -557,20 +519,20 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
           presetSkillGroups.value = []
         }
         customSkillGroups.value = loadCustomSkillGroups()
-        // 小类名要用来给迁移出的招式起名，故排在小类加载之后
-        migrateLegacyModesToSkills({
-          subcategories: skillSubcategories.value,
-          followUpSkillRules: followUpSkillRules.value,
-        })
-        customSkills.value = bakeFollowUpSkillTypesOnce(
-          skillSubcategories.value,
-          followUpSkillRules.value,
-        )
+        customSkills.value = loadCustomSkills()
         invalidateBuffCatalogCache()
         loaded.value = true
         error.value = ''
       } catch (err) {
         error.value = err instanceof Error ? err.message : '加载计算器数据失败'
+        if (
+          isSkillLibraryMigrationRequiredError(err) ||
+          isCustomSkillMigrationRequiredError(err)
+        ) {
+          // 待迁移状态不能被当成已切换目录：刷新失败后同样拒绝继续使用旧目录。
+          loaded.value = false
+          skillTargetCatalogReady.value = false
+        }
         throw err
       } finally {
         loading.value = false
@@ -642,33 +604,53 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  async function upsertSkillSubcategoryDoc(doc: SkillSubcategory) {
-    const saved = await saveSkillSubcategory(doc)
-    const normalized = normalizeSkillSubcategory(saved as unknown as Record<string, unknown>)
-    const index = skillSubcategories.value.findIndex((item) => item.id === normalized.id)
-    if (index >= 0) skillSubcategories.value[index] = normalized
-    else skillSubcategories.value.push(normalized)
-    skillSubcategories.value.sort(
-      (a, b) =>
-        a.agentId.localeCompare(b.agentId) ||
-        a.categoryId.localeCompare(b.categoryId) ||
-        a.name.localeCompare(b.name),
-    )
-    return normalized
-  }
-
-  async function removeSkillSubcategoryDoc(id: string) {
-    await deleteSkillSubcategory(id)
-    skillSubcategories.value = skillSubcategories.value.filter((item) => item.id !== id)
-  }
-
-  // ===================== 招式库 =====================
-
-  /** 预设在前、自定义在后；同一 id 不会跨来源重复 */
-  const skills = computed<Skill[]>(() => [...presetSkills.value, ...customSkills.value])
+  const skillDirectory = computed(() => {
+    const presetById = new Map(presetSkills.value.map(skill => [skill.id, skill]))
+    const records = new Map<string, Skill>()
+    const available = new Map<string, Skill>()
+    const relation = new Map<string, 'none' | 'following' | 'current' | 'changed' | 'missing'>()
+    for (const item of [...presetSkills.value, ...customSkills.value]) {
+      if (records.has(item.id)) continue
+      if (!item.clonedFromSkillId || item.cloneRelationMode === 'none') {
+        records.set(item.id, item)
+        available.set(item.id, item)
+        continue
+      }
+      const source = presetById.get(item.clonedFromSkillId)
+      const eligible = source && isSkillCloneSource(source) ? source : null
+      if (item.cloneRelationMode === 'follow') {
+        if (!eligible) {
+          relation.set(item.id, 'missing')
+          records.set(item.id, item)
+          continue
+        }
+        const effective = inheritSkillDefinition(eligible, item) as Skill
+        relation.set(item.id, 'following')
+        records.set(item.id, effective)
+        available.set(item.id, effective)
+      } else {
+        relation.set(item.id, !eligible
+          ? 'missing'
+          : eligible.definitionRevision === item.cloneSourceRevision ? 'current' : 'changed')
+        records.set(item.id, item)
+        available.set(item.id, item)
+      }
+    }
+    return { records, available, relation }
+  })
+  const skills = computed<Skill[]>(() => [...skillDirectory.value.records.values()])
+  const availableSkills = computed<Skill[]>(() => [...skillDirectory.value.available.values()])
 
   function findSkill(id: string): Skill | null {
-    return skills.value.find((item) => item.id === id) ?? null
+    return skillDirectory.value.available.get(id) ?? null
+  }
+
+  function findSkillRecord(id: string): Skill | null {
+    return skillDirectory.value.records.get(id) ?? null
+  }
+
+  function skillRelationState(id: string) {
+    return skillDirectory.value.relation.get(id) ?? 'none'
   }
 
   /** 招式库对某角色可见的部分：该角色专属 + 公共（有 element 的只给同属性；属性未知时不藏）。排除组私有招式。 */
@@ -678,7 +660,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
       agents.value.find((item) => item.id === agentId)?.element ||
       ''
     ).trim()
-    return skills.value.filter((item) => {
+    return availableSkills.value.filter((item) => {
       if (item.ownerGroupId) return false
       if (item.agentId) return item.agentId === agentId
       const skillEl = String(item.element ?? '').trim()
@@ -711,7 +693,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
    */
   function skillsSelectableForGroup(agentId: string, groupId: string): Skill[] {
     const element = (agents.value.find((item) => item.id === agentId)?.element || '').trim()
-    return presetSkills.value.filter((item) => {
+    return availableSkills.value.filter((item) => {
       if (item.source === 'custom') return false
       if (item.agentId && item.agentId !== agentId) return false
       if (item.ownerGroupId && item.ownerGroupId !== groupId) return false
@@ -725,9 +707,28 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
 
   async function upsertPresetSkillDoc(doc: Skill) {
     const saved = await savePresetSkill(doc)
+    const oldFollowers = presetSkills.value.filter(item =>
+      item.clonedFromSkillId === saved.id && item.cloneRelationMode === 'follow')
     const index = presetSkills.value.findIndex((item) => item.id === saved.id)
     if (index >= 0) presetSkills.value[index] = saved
     else presetSkills.value.push(saved)
+    if (oldFollowers.length) {
+      try {
+        const updatedById = new Map((await fetchPresetSkills()).map(item => [item.id, item]))
+        const originalById = new Map(oldFollowers.map(item => [item.id, item]))
+        // 从同一读取补回后端写入的副本版本，避免覆盖刷新期间已保存的其他条目。
+        if (presetSkills.value.find(item => item.id === saved.id)?.definitionRevision === saved.definitionRevision) {
+          presetSkills.value = presetSkills.value.map(item => {
+            const updated = updatedById.get(item.id)
+            if (originalById.get(item.id) !== item || !updated) return item
+            return updated
+          })
+        }
+      } catch (err) {
+        // 源已保存，当前目录仍可从新源求值。后续目录读取会更新版本。
+        console.warn('读取持续跟随副本的版本失败', err)
+      }
+    }
     return saved
   }
 
@@ -772,41 +773,25 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
       .filter((item) => item.ownerGroupId === id)
       .map((item) => item.id)
     for (const skillId of orphanIds) removeCustomSkill(skillId)
-    customSkills.value = loadCustomSkills()
+    replaceLoadedCustomSkills(loadCustomSkills())
+  }
+
+  function replaceLoadedCustomSkills(skills: Skill[]) {
+    customSkills.value = skills
   }
 
   function upsertCustomSkillDoc(doc: Skill) {
-    customSkills.value = upsertCustomSkill(doc)
+    replaceLoadedCustomSkills(upsertCustomSkill(doc))
     return doc
   }
 
   function removeCustomSkillDoc(id: string) {
-    customSkills.value = removeCustomSkill(id)
+    replaceLoadedCustomSkills(removeCustomSkill(id))
   }
 
   function reloadCustomSkillsFromStorage() {
-    customSkills.value = loadCustomSkills()
+    replaceLoadedCustomSkills(loadCustomSkills())
     customSkillGroups.value = loadCustomSkillGroups()
-  }
-
-  async function upsertFollowUpSkillRuleDoc(doc: FollowUpSkillRule) {
-    const saved = await saveFollowUpSkillRule(doc)
-    const normalized = normalizeFollowUpSkillRule(saved as unknown as Record<string, unknown>)
-    const index = followUpSkillRules.value.findIndex((item) => item.id === normalized.id)
-    if (index >= 0) followUpSkillRules.value[index] = normalized
-    else followUpSkillRules.value.push(normalized)
-    followUpSkillRules.value.sort(
-      (a, b) =>
-        a.agentId.localeCompare(b.agentId) ||
-        a.categoryId.localeCompare(b.categoryId) ||
-        a.id.localeCompare(b.id),
-    )
-    return normalized
-  }
-
-  async function removeFollowUpSkillRuleDoc(id: string) {
-    await deleteFollowUpSkillRule(id)
-    followUpSkillRules.value = followUpSkillRules.value.filter((item) => item.id !== id)
   }
 
   async function upsertDamageEventModeDoc(doc: DamageEventMode) {
@@ -831,14 +816,16 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     wengines,
     bangboos,
     driveDiscs,
-    skillSubcategories,
-    followUpSkillRules,
     damageEventModes,
     presetSkills,
+    skillTargetCatalogReady,
     skillGroups,
     customSkills,
     skills,
+    availableSkills,
     findSkill,
+    findSkillRecord,
+    skillRelationState,
     findSkillGroup,
     skillsForAgent,
     librarySkillsForAgent,
@@ -866,10 +853,6 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     deleteBangboo,
     upsertDriveDisc,
     deleteDriveDisc,
-    upsertSkillSubcategoryDoc,
-    removeSkillSubcategoryDoc,
-    upsertFollowUpSkillRuleDoc,
-    removeFollowUpSkillRuleDoc,
     upsertDamageEventModeDoc,
     removeDamageEventModeDoc,
   }

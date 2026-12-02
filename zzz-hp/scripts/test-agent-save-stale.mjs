@@ -108,8 +108,6 @@ function makeFakeBackend() {
           bangboos: [],
           driveDiscs: [],
           wengines: [],
-          skillSubcategories: [],
-          followUpSkillRules: [],
         },
       })
     }

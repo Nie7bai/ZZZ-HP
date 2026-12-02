@@ -6,7 +6,7 @@ import { clearAdminAuthenticated } from '@/utils/adminAuth'
 import {
   type BuffApplySituation,
   type BuffScope,
-  type BuffSkillTargetId,
+  type BuffSkillTarget,
 } from '@/types/calculator'
 import { buildAffixEffectTemplate } from '@/utils/affixEffectTemplate'
 import AffixLibraryEntryFields from '@/components/calculator/AffixLibraryEntryFields.vue'
@@ -26,6 +26,8 @@ import {
   affixPerRollUnit,
   affixTargetLabel,
   isAffixLibraryEntryTarget,
+  normalizeAffixScopeForSkillTargets,
+  resolveAffixEntrySkillTargets,
 } from '@/utils/affixLibrary'
 import { AFFIX_KNOWN_TARGET_IDS, affixTargetPickerSummary } from '@/utils/affixTargetBranches'
 // 批量上限入口的纯计算：与用户侧共用同一份解析（`<input type="number">` 会给出 number，不是字符串）
@@ -107,6 +109,7 @@ interface EntryRow extends AffixPresetEntryDoc {
   _key: string
   /** 读进来时的 id；与 `id` 不同 = 改过 ID */
   _prevId: string
+  skillTargetsTouched?: boolean
 }
 
 interface GroupRow extends AffixPresetGroupDoc {
@@ -128,7 +131,6 @@ function toEntryRows(list: AffixPresetEntryDoc[]): EntryRow[] {
       ? {
           applySituation: entry.applySituation || 'global',
           scope: entry.scope || 'general',
-          skillCategory: entry.skillCategory || 'basic',
         }
       : {}),
     _key: nextKey(),
@@ -144,24 +146,18 @@ function isGainTargetText(target: string) {
   return target.trim().startsWith('gain:')
 }
 
-function conditionPatch(row: {
-  target: string
-  applySituation?: string
-  scope?: string
-  skillCategory?: string
-  skillSubcategoryId?: string | null
-}) {
+type EntryConditionDraft = Pick<AffixPresetEntryDoc,
+  'target' | 'applySituation' | 'scope' | 'skillTargets' | 'skillTargetsPendingReview' |
+  'effectJson'> & { skillTargetsTouched?: boolean }
+
+function conditionPatch(row: EntryConditionDraft) {
   if (!isGainTargetText(row.target)) return {}
-  const scope = (row.scope as BuffScope | undefined) || 'general'
+  const targets = resolveAffixEntrySkillTargets(row, row.skillTargetsTouched ? null : row.effectJson)
   return {
     applySituation: (row.applySituation as BuffApplySituation | undefined) || 'global',
-    scope,
-    ...(scope === 'skill'
-      ? {
-          skillCategory: (row.skillCategory as BuffSkillTargetId | undefined) || 'basic',
-          skillSubcategoryId: row.skillSubcategoryId ?? null,
-        }
-      : {}),
+    scope: normalizeAffixScopeForSkillTargets(row.scope, targets.skillTargets, targets.skillTargetsPendingReview),
+    skillTargets: targets.skillTargetsPendingReview ? [] : targets.skillTargets,
+    skillTargetsPendingReview: targets.skillTargetsPendingReview ? true as const : undefined,
   }
 }
 
@@ -216,10 +212,7 @@ function entrySignature(row: AffixPresetEntryDoc): string {
     Number(row.rollCost),
     Boolean(row.enabledByDefault),
     Number(row.sortOrder ?? 0),
-    row.applySituation ?? '',
-    row.scope ?? '',
-    row.skillCategory ?? '',
-    row.skillSubcategoryId ?? '',
+    conditionPatch(row),
   ])
 }
 
@@ -991,9 +984,10 @@ function createDraft() {
     enabledByDefault: false,
     sortOrder: 0,
     applySituation: 'global' as BuffApplySituation,
-    scope: 'general' as BuffScope,
-    skillCategory: 'basic' as BuffSkillTargetId,
-    skillSubcategoryId: null as string | null,
+    scope: ['general'] as BuffScope[],
+    skillTargets: [] as BuffSkillTarget[],
+    skillTargetsPendingReview: undefined as true | undefined,
+    skillTargetsTouched: false,
   }
 }
 
@@ -1128,19 +1122,11 @@ function submitForm() {
   submitDraft()
 }
 
-function effectRuleHint(
-  target: string,
-  row?: {
-    applySituation?: string
-    scope?: string
-    skillCategory?: string
-    skillSubcategoryId?: string | null
-  },
-) {
+function effectRuleHint(target: string, row: EntryConditionDraft) {
   if (!isAffixLibraryEntryTarget(target)) return ''
   const template = buildAffixEffectTemplate({
     target,
-    ...conditionPatch({ target, ...(row ?? {}) }),
+    ...conditionPatch(row),
   })
   if (!template) return ''
   if (template.allocation === 'count') return '局外效果 · 加算'

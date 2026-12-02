@@ -58,8 +58,8 @@ function skill(id, extra = {}) {
     source: 'custom',
     damageType: extra.damageType ?? 'direct',
     skillTypes: extra.skillTypes ?? ['basic'],
-    buffAnchorId: extra.buffAnchorId ?? null,
     baseMult: extra.baseMult ?? 100,
+    multiplierMode: extra.baseMult === 0 ? 'event' : 'fixed',
     note: extra.note ?? '',
   }
 }
@@ -299,10 +299,9 @@ const reused = importDamageCalcHistory(
   }),
   { mode: 'merge' },
 )
-check('同内容不同 id 的招式复用本机', loadCustomSkills().map((item) => item.id), ['skill-local'])
-check('复用后准备行改成本机 id', preparedSkillIds().includes('skill-local'), true)
-check('复用后不保留外来 id', preparedSkillIds().includes('skill-incoming'), false)
-check('同内容招式不新增', reused.customSkillCount, 0)
+check('同内容不同 id 继续分别保存', loadCustomSkills().map((item) => item.id), ['skill-local', 'skill-incoming'])
+check('准备行保留传入的招式 id', preparedSkillIds(), ['skill-incoming'])
+check('独立招式新增一条', reused.customSkillCount, 1)
 
 reset()
 importDamageCalcHistory(
@@ -432,6 +431,39 @@ check('本机原招式仍在', loadCustomSkills().some((item) => item.id === 'sk
   check('E7 imported invalid field absent', Object.hasOwn(restored.slots[0].flow[1], 'elementOverride'), false)
   const rewritten = rewriteScheme(restored, { old: 'new' }, {})
   check('E7 rewrite keeps element and remaps member', [rewritten.slots[0].flow[0].memberOverrides[0].skillId, rewritten.slots[0].flow[0].memberOverrides[0].elementOverride], ['new', '冰'])
+}
+
+// ---------- R9：方案明确指定的 Buff 目标跟随换号，重复导入不新增 ----------
+reset()
+{
+  const sameId = 'skill-r9-id'
+  const original = skill(sameId, { baseMult: 100 })
+  const target = { kind: 'skill', skillId: sameId }
+  const panelState = { extraGains: [{ id: 'gain-a', effects: [{ id: 'effect-a', skillTargets: [target] }] }] }
+  importDamageCalcHistory(pack({ customSkills: [original], schemes: { 's:/原件': scheme('原件', { panelState }) } }))
+  const incoming = pack({
+    customSkills: [{ ...original, intrinsicMultipliers: { settlementDmgMult: 0 } }],
+    schemes: { 's:/另一个': scheme('另一个', { panelState, prepared: [{ id: 'r9', skillId: sameId, skillSource: 'custom' }] }) },
+  })
+  check('同 ID 仅存在性不同也应换号', importDamageCalcHistory(incoming, { mode: 'merge' }).remappedSkills, 1)
+  const scenario = listAllDamageCalcHistory().find(item => item.name === '另一个')
+  const id = scenario.slots[0].prepared[0].skillId
+  check('额外 Buff 和准备项跟随同一换号', [scenario.panelState.extraGains[0].effects[0].id, scenario.panelState.extraGains[0].effects[0].skillTargets[0].skillId], ['effect-a', id])
+  check('本机方案额外 Buff 仍指旧 ID', listAllDamageCalcHistory().find(item => item.name === '原件').panelState.extraGains[0].effects[0].skillTargets[0].skillId, sameId)
+  check('重导不增加招式和方案', [
+    importDamageCalcHistory(incoming, { mode: 'merge' }).added, loadCustomSkills().length, listAllDamageCalcHistory().length,
+  ], [0, 2, 2])
+  for (const mode of ['merge', 'replace']) {
+    const before = JSON.stringify([...storage])
+    const conflict = pack({
+      customSkills: [original, { ...original, ownerGroupId: 'different-owner' }],
+      schemes: { 's:/不写入': scheme('不写入') },
+    })
+    const result = importDamageCalcHistory(conflict, { mode })
+    check(`${mode} 同包冲突报告原 ID，存档保持一致`, [
+      result.errors.some(error => error.includes(sameId)), JSON.stringify([...storage]) === before,
+    ], [true, true])
+  }
 }
 
 reset()

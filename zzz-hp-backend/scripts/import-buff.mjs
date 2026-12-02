@@ -5,6 +5,7 @@
  *   node scripts/import-buff.mjs
  *   node scripts/import-buff.mjs --file path/to/buff.json
  *   node scripts/import-buff.mjs --mode crisis
+ *   node scripts/import-buff.mjs --mode crisis --dry-run
  *   node scripts/import-buff.mjs --replace
  */
 import dotenv from 'dotenv'
@@ -12,7 +13,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import pool from '../src/config/db.js'
-import { importBuffTableSnapshot } from '../src/utils/buffTableSnapshot.js'
+import { importBuffTableSnapshot, prepareBuffTableImport } from '../src/utils/buffTableSnapshot.js'
 
 dotenv.config()
 
@@ -34,15 +35,25 @@ if (!fs.existsSync(filePath)) {
 }
 
 const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'))
-const summary = await importBuffTableSnapshot(raw, {
-  replace: replaceAll,
-  mode: modeFilter,
-})
-
-console.log(
-  `导入完成: 写入源 ${summary.total} 条 → 新增 ${summary.inserted} · 更新 ${summary.updated} · 跳过 ${summary.skipped}` +
-    (summary.replaced ? '（--replace）' : '') +
-    (summary.modeFilter ? ` · mode=${summary.modeFilter}` : ''),
-)
-await pool.end()
-process.exit(0)
+const options = { replace: replaceAll, mode: modeFilter }
+if (process.argv.includes('--dry-run')) {
+  const plan = prepareBuffTableImport(raw, options)
+  console.log(JSON.stringify({
+    dryRun: true,
+    eligible: plan.items.length,
+    skipped: plan.skipped,
+    replace: plan.replaceAll,
+    mode: plan.modeFilter,
+  }))
+} else {
+  try {
+    const summary = await importBuffTableSnapshot(raw, options)
+    console.log(
+      `导入完成: 写入源 ${summary.total} 条 → 新增 ${summary.inserted} · 更新 ${summary.updated} · 跳过 ${summary.skipped}` +
+        (summary.replaced ? '（--replace）' : '') +
+        (summary.modeFilter ? ` · mode=${summary.modeFilter}` : ''),
+    )
+  } finally {
+    await pool.end()
+  }
+}

@@ -38,10 +38,10 @@ test('scope=skill 只保留 skillTargets，不产伤害类型条件', () => {
     id: 'a',
     stat: 'skillDmgBonus',
     scope: ['skill'],
-    skillTargets: [{ category: 'basic', subcategoryId: null }],
+    skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
   })
   assert.equal(effect.conditions, undefined)
-  assert.deepEqual(effect.skillTargets, [{ category: 'basic', subcategoryId: null }])
+  assert.deepEqual(effect.skillTargets, [{ kind: 'skillType', skillType: 'basic' }])
   assert.equal('scope' in effect, false)
 })
 

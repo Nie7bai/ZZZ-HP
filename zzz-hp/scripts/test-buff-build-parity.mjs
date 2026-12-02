@@ -69,7 +69,6 @@ function buildContext(scheme, pack) {
     slots: scheme.slots,
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),
     findSkill: (id) => skillById.get(id) ?? null,
-    skillSubcategories: buffs.skillSubcategories,
   })
   const mainSlotIndex = Number(scheme.activeSlot ?? 0)
   const mainAgent = buffs.agents.find((a) => a.id === scheme.teamSlots[mainSlotIndex]?.agentId)
@@ -112,8 +111,6 @@ function buildContext(scheme, pack) {
     activeSlotPanels: schemeActivePanels(scheme),
     convertSlotPanels: scheme.convertSlotPanels ?? undefined,
     hits: flowResult.hits,
-    resolveSubcategory: (id) => buffs.skillSubcategories.find((x) => x.id === id) ?? null,
-    skillSubcategories: buffs.skillSubcategories,
     followUpSkillRules: buffs.followUpSkillRules,
   })
   return { ctx, hits: flowResult.hits }

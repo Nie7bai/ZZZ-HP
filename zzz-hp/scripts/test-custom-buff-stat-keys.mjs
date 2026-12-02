@@ -101,11 +101,11 @@ console.log('[3] 自定义乘区注册')
 
 const builtinZoneCount = BUFF_STAT_ZONES.length
 
-check('注册后 BUFF_STAT_ZONES 包含自定义 zone', () => {
+check('注册后 BUFF_STAT_ZONES 包含自定义乘区', () => {
   registerCustomBuffStatZones([{ key: 'eliteDmgBonus', label: '对精英增伤' }])
   assert.equal(BUFF_STAT_ZONES.length, builtinZoneCount + 1)
   const zone = findBuffStatZoneById('zone:custom:eliteDmgBonus')
-  assert.ok(zone, '未找到自定义 zone')
+  assert.ok(zone, '未找到自定义乘区')
   assert.deepEqual(
     { label: zone.label, tier: zone.tier, stat: zone.stat },
     { label: '对精英增伤', tier: 3, stat: 'custom:eliteDmgBonus' },

@@ -368,9 +368,9 @@ function useSharedScheme(preset: SharedSchemeDoc) {
   emit('changed')
   emit('imported', picked.id)
   libraryTab.value = 'mine'
-  formMessage.value = addedPick
+  formMessage.value = (addedPick
     ? `已把预设「${preset.name}」复制到我的方案并加载`
-    : `预设「${preset.name}」已在本机方案中，已直接加载`
+    : `预设「${preset.name}」已在本机方案中，已直接加载`) + pendingImportHint(result)
 }
 
 function closeModal() {
@@ -782,18 +782,23 @@ function presetGroupIds(): string[] {
   return buffStore.skillGroups.filter((item) => !isCustomSkillGroup(item)).map((item) => item.id)
 }
 
+function pendingImportHint(result: DamageCalcHistoryImportResult): string {
+  return result.pendingSkillTargetCount ? `。${result.pendingSkillTargetCount} 条增益的招式目标待补` : ''
+}
+
 function formatImportResult(result: DamageCalcHistoryImportResult): string {
   if (result.errors.length) return result.errors.join('；')
+  const pendingHint = pendingImportHint(result)
   if (result.mode === 'merge') {
     const renameHint = result.renamed ? `（其中改名 ${result.renamed}）` : ''
-    return `已合并 ${result.added} 个方案${renameHint}；自建招式 +${result.customSkillCount}，技能组 +${result.customGroupCount}，招式换号 ${result.remappedSkills}`
+    return `已合并 ${result.added} 个方案${renameHint}；自建招式 +${result.customSkillCount}，技能组 +${result.customGroupCount}，招式换号 ${result.remappedSkills}${pendingHint}`
   }
   const legacyHint = result.legacyPack ? '（旧文件不含自建招式，流程可能显示招式已删除）' : ''
   const miss: string[] = []
   if (result.missingSkillCount) miss.push(`${result.missingSkillCount} 条招式已删除`)
   if (result.missingGroupCount) miss.push(`${result.missingGroupCount} 个技能组已删除`)
   const missHint = miss.length ? `；${miss.join(' / ')}` : ''
-  return `已覆盖导入 ${result.added} 个方案、${result.customSkillCount} 条自建招式、${result.customGroupCount} 个技能组${legacyHint}${missHint}`
+  return `已覆盖导入 ${result.added} 个方案、${result.customSkillCount} 条自建招式、${result.customGroupCount} 个技能组${legacyHint}${missHint}${pendingHint}`
 }
 
 function downloadJsonFile(json: string, fileName: string) {

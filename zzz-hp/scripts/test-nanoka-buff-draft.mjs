@@ -7,7 +7,7 @@ import { createNanokaBuffDraft, nanokaDraftApplyRows, refreshNanokaBuffDraft, re
 const keyword = (patch = {}) => ({
   key: 'core#0', itemSlot: 'core', itemSlotLabel: '核心被动', source: 'passive.core', containerIndex: 0,
   title: '核心被动：测试', rawText: '原文说明', origin: '原始来源', slots: {}, convert: null,
-  anchors: { ok: true, pendingCreates: [] }, skillDesc: null,
+  anchors: { ok: true, labels: [], skillTargets: [], pendingTargets: [], reason: '' }, skillDesc: null,
   gain: normalizeBuffEffect({ id: 'source', stat: 'dmgBonus', kind: 'fixed', value: 20, applyTarget: 'self', scope: ['attributeAnomaly', 'disorder'], groupId: 'group' }),
   recorded: true, included: true, blocked: false, dirty: {}, ...patch,
 })
@@ -60,35 +60,37 @@ const zoneBlock = zones['0'][0]
 zoneBlock.effects = toggleRowDamageType(zoneBlock.effects, buildEffectRows(zoneBlock.effects)[0], 'disorder', true)
 assert.equal(nanokaDraftApplyRows('agent', zones, zoneRows).length, zoneBlock.effects.length)
 
-const basic = { category: 'basic', subcategoryId: null }
-const special = { category: 'special', subcategoryId: null }
-const named = { category: 'special', subcategoryId: 'named' }
-const subcategories = [{ id: 'named', categoryId: 'special', name: '具体强化特殊技' }]
+const basic = { kind: 'skillType', skillType: 'basic' }
+const named = { kind: 'skill', skillId: 'named-b' }
+const skillNames = new Map([['named-a', '具体强化特殊技'], ['named-b', '具体强化特殊技']])
 const unresolved = keyword({
   recorded: false,
-  gain: null,
   anchors: {
-    ok: false, skillTargets: [basic, special], reason: '未找到锚点',
-    pendingCreates: [
-      { name: '普通攻击', categoryId: 'basic', agentId: 'test' },
-      { name: '强化特殊技', categoryId: 'special', agentId: 'test' },
-    ],
+    ok: false, skillTargets: [basic], reason: '招式目标待确认',
+    pendingTargets: [{ name: '强化特殊技：具体强化特殊技', candidateSkillIds: ['named-a', 'named-b'] }],
   },
   slots: { scope: '锐化' },
 })
-replaceNanokaKeywordSkillTargets(unresolved, [basic, special], subcategories, basic)
+assert.deepEqual(createNanokaBuffDraft('agent', [unresolved]), {}, '未确认目标不能进入待写草稿')
+replaceNanokaKeywordSkillTargets(unresolved, [basic, named], skillNames)
+assert.equal(unresolved.recorded, false)
+assert.equal(unresolved.anchors.pendingTargets.length, 1)
+replaceNanokaKeywordSkillTargets(unresolved, [basic], skillNames, true)
+assert.equal(unresolved.recorded, false, '点名目标需要明确的招式 ID')
+replaceNanokaKeywordSkillTargets(unresolved, [basic, named], skillNames, true)
 assert.equal(unresolved.recorded, true)
 assert.equal(unresolved.anchors.reason, '')
-assert.deepEqual(unresolved.anchors.pendingCreates.map((item) => item.categoryId), ['special'])
-replaceNanokaKeywordSkillTargets(unresolved, [basic, named], subcategories, named)
 assert.deepEqual(unresolved.anchors.skillTargets, [basic, named])
 assert.deepEqual(unresolved.anchors.labels, ['普通攻击', '具体强化特殊技'])
-assert.deepEqual(unresolved.anchors.pendingCreates, [], '被替换的自动计划不能覆盖手选目标')
+assert.deepEqual(unresolved.anchors.pendingTargets, [])
 assert.equal(unresolved.slots.scope, '锐化')
-replaceNanokaKeywordSkillTargets(unresolved, [], subcategories)
+unresolved.gain = normalizeBuffEffect({ ...unresolved.gain, skillTargets: unresolved.anchors.skillTargets })
+const confirmedDraft = createNanokaBuffDraft('agent', [unresolved])
+const [confirmedPayload] = nanokaDraftApplyRows('agent', confirmedDraft, [unresolved])
+assert.deepEqual(confirmedPayload.effect.skillTargets, [basic, named])
+assert.deepEqual(confirmedPayload.anchors.skillTargets, [basic, named])
+replaceNanokaKeywordSkillTargets(unresolved, [], skillNames)
 assert.deepEqual(unresolved.anchors.skillTargets, [])
-assert.equal(unresolved.anchors.skillCategory, '')
-assert.equal(unresolved.anchors.skillSubcategoryId, null)
 assert.equal(unresolved.slots.scope, '锐化')
 
 console.log('nanoka 采集编辑草稿回归通过')

@@ -13,7 +13,6 @@ import type {
   DamageEventMultOverrides,
   DriveDiscBuffDoc,
   SkillCalcContext,
-  SkillSubcategory,
   WengineBuffDoc,
 } from '@/types/calculator'
 import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
@@ -62,6 +61,7 @@ import {
   getHitSkipReason,
   skillNeedsDualAgents,
   applyHitPanelMods,
+  resolveHitSkillMultiplierSource,
   type ResolvedHit,
 } from '@/utils/resolvedHit'
 import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
@@ -75,7 +75,7 @@ import {
   REMIEL_SELF_RADIANCE_VIEW_POLICY,
   resolvePanelViewPolicyForRadiance,
 } from '@/utils/panelViewPolicy'
-import { mergeSkillSubcategoryMultOverrides } from '@/utils/skillSubcategoryMult'
+import { mergeIntrinsicMultipliersOverrides, normalizeIntrinsicMultipliers } from '@/utils/skillIntrinsicMultipliers'
 import { isEffectEnabled, resolveAdditionalDamageRatio } from '@/utils/buffEffect'
 import { damageTypesOf } from '@/utils/buffDamageTypes'
 import {
@@ -404,9 +404,6 @@ export interface OptimalEvalContext {
   /** 页级异常强度提供者 id（命名含 trigger，实为 power）；有 hits 时优先逐击字段 */
   triggerAnomalyAgentId?: string | null
   slotBuffSelections?: MultiSlotBuffSelection | null
-  resolveSubcategory?: (id: string | null) => SkillSubcategory | null
-  skillSubcategories?: SkillSubcategory[]
-  followUpSkillRules?: import('@/types/calculator').FollowUpSkillRule[]
 }
 
 export interface DirectSweepPoint {
@@ -1397,7 +1394,7 @@ function resolveLuminousTeamModifiersForOptimal(
     : {
         ...buildPanelContextForSlot(ctx, tSlotIndex, producerExternal, mainExternal),
         skillContext: {
-          damageKind: 'anomaly', categoryId: 'basic', subcategoryId: null,
+          damageKind: 'anomaly',
           element: found.element, staggerPhase: 'stagger', isFollowUp: false,
           anomalySubKind: 'radiance',
         },
@@ -1622,10 +1619,11 @@ export function evaluateOptimalEventDetail(
     }
   }
 
-  const sub = ctx.resolveSubcategory?.(hit.skill.buffAnchorId ?? null) ?? null
-  // 倍率修正只写面板，避免与 resolveSkillMults 双重相乘
-  let effectiveSub =
-    sub && panelOverrides ? mergeSkillSubcategoryMultOverrides(sub, panelOverrides) : sub
+  // 事件基础覆写只并入固有基础分量。倍率修正单独由面板和固有值提供。
+  const intrinsic = normalizeIntrinsicMultipliers(hit.skill.intrinsicMultipliers)
+  const effectiveIntrinsic = intrinsic
+    ? mergeIntrinsicMultipliersOverrides(intrinsic, panelOverrides)
+    : null
 
   const luminousMods = resolveLuminousTeamModifiersForOptimal(
     ctx,
@@ -1729,16 +1727,12 @@ export function evaluateOptimalEventDetail(
         releaseView?.options.trace?.bindInput?.(inputKey, 'anomalyReleaseMultFactor', releaseView.viewKey)
       }
       // 行级覆盖来自招式基础倍率：固定值与基础倍率重复，只把「技能等级转模」增量补上去。
-      // 行级异放倍率也会被写进招式小类（小类非 0 时优先于面板），所以增量要同时补到
-      // 小类与面板：倍率区按小类算，结果明细的提示按面板显示。
+      // 行级异放倍率同步到实际采用的固有量与面板提示。
       const rowConvertMult = needReleaseMult
         ? 0
         : (releaseEvaluation.convertMods.anomalyReleaseMult ?? 0)
-      if (rowConvertMult && effectiveSub) {
-        effectiveSub = {
-          ...effectiveSub,
-          anomalyReleaseMult: effectiveSub.anomalyReleaseMult + rowConvertMult,
-        }
+      // 固有量只承载决算；转模增量直接合入已择事件面板，招式修正由倍率区乘入（Spec §3.2）。
+      if (rowConvertMult) {
         releaseView?.usage({ inputKey: 'anomalyTriggerPanel', field: 'anomalyReleaseMult', resultKey: 'anomalyReleaseMultZone', usedZones: ['anomalyTypeBonus'] })
       }
       anomalyTriggerPanel = {
@@ -1905,7 +1899,10 @@ export function evaluateOptimalEventDetail(
     triggerPiercePower: evtTriggerPierce,
     triggerBaseDamageSource: evtTriggerBaseDamageSource,
     triggerIsMb: evtTriggerIsMb,
-    skillSubcategory: effectiveSub,
+    intrinsicMultipliers: effectiveIntrinsic,
+    skillMultiplierCorrectionPercent: hit.skill.multiplierCorrectionPercent,
+    isPolarDisorder: hit.skill.isPolarDisorder === true,
+    skillMultiplierSource: resolveHitSkillMultiplierSource(hit),
     mainAgentLevel: resolveProducerAgentLevel(ctx, ownerAgentId),
     ownerAgentLevel: resolveProducerAgentLevel(ctx, ownerAgentId),
     triggerAgentLevel: evtPowerAgentId
@@ -3721,9 +3718,6 @@ export function buildOptimalEvalContext(input: {
   hits?: ResolvedHit[]
   /** 页级异常强度提供者 id（命名含 trigger，实为 power） */
   triggerAnomalyAgentId?: string | null
-  resolveSubcategory?: (id: string | null) => SkillSubcategory | null
-  skillSubcategories?: SkillSubcategory[]
-  followUpSkillRules?: import('@/types/calculator').FollowUpSkillRule[]
   environmentBuffs?: import('@/utils/environmentBuffCalc').EnvironmentBuffEntry[]
   /**
    * 词条「每档值」表（词条库条目的 `perRoll`）。省略 = 按 `AFFIX_VALUE_PER_COUNT`，
@@ -3845,8 +3839,5 @@ export function buildOptimalEvalContext(input: {
     extraGains: input.extraGains,
     triggerAnomalyAgentId: input.triggerAnomalyAgentId,
     slotBuffSelections: input.slotBuffSelections,
-    resolveSubcategory: input.resolveSubcategory,
-    skillSubcategories: input.skillSubcategories,
-    followUpSkillRules: input.followUpSkillRules,
   }
 }

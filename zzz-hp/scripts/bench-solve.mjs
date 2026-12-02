@@ -28,7 +28,6 @@ const flowResult = resolveFlow({
   slots: scheme.slots,
   teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),
   findSkill: (id) => skillById.get(id) ?? null,
-  skillSubcategories: buffs.skillSubcategories,
 })
 const mainSlotIndex = Number(scheme.activeSlot ?? 0)
 const mainSlot = scheme.teamSlots[mainSlotIndex]
@@ -62,9 +61,6 @@ function makeCtx() {
     activeSlotPanels: schemeActivePanels(scheme),
     convertSlotPanels: scheme.convertSlotPanels ?? undefined,
     hits: flowResult.hits,
-    resolveSubcategory: (id) => buffs.skillSubcategories.find((x) => x.id === id) ?? null,
-    skillSubcategories: buffs.skillSubcategories,
-    followUpSkillRules: buffs.followUpSkillRules,
   })
 }
 

@@ -1,12 +1,16 @@
-import type { Skill, SkillConvertFromKey, SkillTypeId } from '@/types/calculator'
+import type { Skill, SkillConvertFromKey, SkillMultiplierTalentLevelKey } from '@/types/calculator'
+import {
+  computeSkillGrowthBaseMultPercent,
+  resolveSkillMultiplierSettings,
+  resolveSkillTalentLevelKey,
+  SKILL_TALENT_LEVEL_KEYS,
+} from '@shared/skillDefinition.js'
 
 /** 面板导入配置的五大类技能等级（连携/终结共用一档） */
-export type SkillTalentLevelKey =
-  | 'basic'
-  | 'dodge'
-  | 'assist'
-  | 'special'
-  | 'chainUltimate'
+export type SkillTalentLevelKey = SkillMultiplierTalentLevelKey
+
+export { resolveSkillTalentLevelKey, SKILL_TALENT_LEVEL_KEYS }
+export const computeNanokaBaseMultPercent = computeSkillGrowthBaseMultPercent
 
 export type SkillTalentLevels = Record<SkillTalentLevelKey, number>
 
@@ -25,14 +29,6 @@ export const SKILL_CONVERT_FROM_TO_TALENT_KEY: Record<
 export function isSkillConvertFromKey(value: string): value is SkillConvertFromKey {
   return value in SKILL_CONVERT_FROM_TO_TALENT_KEY
 }
-
-export const SKILL_TALENT_LEVEL_KEYS: SkillTalentLevelKey[] = [
-  'basic',
-  'dodge',
-  'assist',
-  'special',
-  'chainUltimate',
-]
 
 export const SKILL_TALENT_LEVEL_LABELS: Record<SkillTalentLevelKey, string> = {
   basic: '普通攻击',
@@ -96,116 +92,52 @@ export function fillSkillTalentLevels(
   return base
 }
 
-const TYPE_TO_TALENT_KEY: Record<SkillTypeId, SkillTalentLevelKey | null> = {
-  basic: 'basic',
-  dodge: 'dodge',
-  dash: 'dodge',
-  dodgeCounter: 'dodge',
-  assist: 'assist',
-  special: 'special',
-  specialBasic: 'special',
-  specialEnhanced: 'special',
-  chain: 'chainUltimate',
-  ultimate: 'chainUltimate',
-  followUp: null,
-  destruction: null,
-}
+type SkillMultiplierDefinition = Pick<
+  Skill,
+  | 'baseMult'
+  | 'damageType'
+  | 'skillTypes'
+  | 'multSource'
+  | 'damagePercentage'
+  | 'damagePercentageGrowth'
+  | 'radianceTalentKey'
+  | 'multiplierMode'
+  | 'multiplierTalentLevelKey'
+>
 
-/** 按 skillTypes 顺序取第一个可映射大类；仅 followUp 等 → null（不按等级缩放） */
-export function resolveSkillTalentLevelKey(
-  skillTypes: SkillTypeId[] | null | undefined,
-): SkillTalentLevelKey | null {
-  for (const type of skillTypes ?? []) {
-    const key = TYPE_TO_TALENT_KEY[type]
-    if (key) return key
-  }
-  return null
-}
-
-/**
- * nanoka A2：baseMult(L) = (percentage + growth × (L − 1)) / 100，保留 3 位小数。
- * 与 import-nanoka-skills `computeBaseMultPercent` 一致。
- */
-export function computeNanokaBaseMultPercent(
-  damagePercentage: number,
-  growth: number,
-  level: number,
-): number {
-  const base = Number(damagePercentage) || 0
-  const g = Number(growth) || 0
-  const lv = Math.max(1, Number(level) || DEFAULT_SKILL_TALENT_LEVEL)
-  const raw = (base + g * (lv - 1)) / 100
-  return Math.round(raw * 1000) / 1000
-}
-
-/**
- * 招式倍率来源标注（等级公式）：如「普通攻击 Lv.16：200% + 10% × 16 = 360%」。
- * nanoka 参数缺失（非等级公式招式）或等级为空时返回 null（调用方不展示该组）。
- * 数据侧 damagePercentage 为万分比且按 L1 = base + growth 折算，因此 base = dp/100 − growth。
- */
+/** 已结算事件的成长标注。使用事件自己的等级与实际定义值。 */
 export function buildSkillBaseMultNote(
-  skill: Pick<
-    Skill,
-    'damagePercentage' | 'damagePercentageGrowth' | 'radianceTalentKey' | 'skillTypes'
-  >,
+  skill: SkillMultiplierDefinition,
   talentLevel: number | null | undefined,
+  effectiveBaseMult?: number,
 ): string | null {
-  if (talentLevel == null || !Number.isFinite(Number(talentLevel))) return null
-  const key = skill.radianceTalentKey ?? resolveSkillTalentLevelKey(skill.skillTypes)
-  if (!key) return null
-  const dp = Number(skill.damagePercentage)
-  if (!Number.isFinite(dp) || dp === 0) return null
-  // dp / growth 均为万分比（3120 = 31.20%），换算成百分数展示
-  const growthPercent = (Number(skill.damagePercentageGrowth) || 0) / 100
-  const basePercent = Math.round((dp / 100 - growthPercent) * 1000) / 1000
-  const level = Math.max(1, Math.round(Number(talentLevel)))
-  const total = Math.round((basePercent + growthPercent * level) * 1000) / 1000
-  const label = SKILL_TALENT_LEVEL_LABELS[key]
-  const growthText = growthPercent > 0 ? ` + ${growthPercent}% × ${level}` : ''
-  return `招式倍率：${label} Lv.${level} → ${basePercent}%${growthText} = ${total}%`
+  const { multiplierMode, multiplierTalentLevelKey } = resolveSkillMultiplierSettings(skill)
+  if (multiplierMode !== 'growth' || !multiplierTalentLevelKey || talentLevel == null
+    || !Number.isFinite(talentLevel)) return null
+  const percentage = Number(skill.damagePercentage)
+  if (!Number.isFinite(percentage)) return null
+  const growth = Number(skill.damagePercentageGrowth) || 0
+  const total = effectiveBaseMult ?? computeSkillGrowthBaseMultPercent(percentage, growth, talentLevel)
+  const label = SKILL_TALENT_LEVEL_LABELS[multiplierTalentLevelKey]
+  const fallback = total === 0 ? '（定义值，实际倍率按事件的回落规则）' : ''
+  return `招式倍率：${label} Lv.${talentLevel} · ${percentage / 100}% + ${growth / 100} 个百分点 × (${talentLevel} − 1) = ${total}%${fallback}`
 }
 
-/**
- * 结算/展示用有效基础倍率%。
- * 仅 nanoka 直伤（含锐爆）/ 耀变且能映射到五大类时按等级重算；否则用库内 baseMult。
- * 耀变招式用 `radianceTalentKey` 显式指定等级类别（不依赖 skillTypes，避免 buff 匹配副作用）。
- */
+/** 结算与展示读取同一个倍率设置，技能等级沿用角色槽位档位。 */
 export function resolveEffectiveBaseMult(
-  skill: Pick<
-    Skill,
-    | 'baseMult'
-    | 'damageType'
-    | 'skillTypes'
-    | 'multSource'
-    | 'damagePercentage'
-    | 'damagePercentageGrowth'
-    | 'radianceTalentKey'
-  >,
+  skill: SkillMultiplierDefinition,
   levels?: Partial<SkillTalentLevels> | null,
   rank: number | null | undefined = 0,
 ): { baseMult: number; talentLevel: number | null; talentKey: SkillTalentLevelKey | null } {
-  const talentKey =
-    skill.radianceTalentKey ?? resolveSkillTalentLevelKey(skill.skillTypes)
-  const talentLevel = talentKey ? fillSkillTalentLevels(levels, rank)[talentKey] : null
-  const canScale =
-    skill.multSource === 'nanoka' &&
-    (skill.damageType === 'direct' ||
-      skill.damageType === 'sharpen' ||
-      skill.damageType === 'radiance' ||
-      // 异放 / 紊乱 / 乱流：nanoka 的 CAL 模板按技能等级给倍率（属性异常仍不缩放）
-      skill.damageType === 'anomalyRelease' ||
-      skill.damageType === 'disorder' ||
-      skill.damageType === 'turbulence') &&
-    talentKey != null &&
-    Number.isFinite(Number(skill.damagePercentage))
-
-  if (canScale) {
+  const { multiplierMode, multiplierTalentLevelKey: talentKey } = resolveSkillMultiplierSettings(skill)
+  // 事件模式的倍率由本次事件决定：这里只返回 0 与空等级（Spec §3.1 第 1 项）。
+  if (multiplierMode === 'event') {
+    return { baseMult: 0, talentLevel: null, talentKey: null }
+  }
+  if (multiplierMode === 'growth' && talentKey && Number.isFinite(Number(skill.damagePercentage))) {
+    const talentLevel = fillSkillTalentLevels(levels, rank)[talentKey]
     return {
-      baseMult: computeNanokaBaseMultPercent(
-        Number(skill.damagePercentage),
-        Number(skill.damagePercentageGrowth) || 0,
-        talentLevel ?? defaultSkillTalentLevelForRank(rank),
-      ),
+      baseMult: computeSkillGrowthBaseMultPercent(skill.damagePercentage, skill.damagePercentageGrowth, talentLevel),
       talentLevel,
       talentKey,
     }
@@ -213,7 +145,7 @@ export function resolveEffectiveBaseMult(
 
   return {
     baseMult: Number(skill.baseMult) || 0,
-    talentLevel,
-    talentKey,
+    talentLevel: null,
+    talentKey: null,
   }
 }

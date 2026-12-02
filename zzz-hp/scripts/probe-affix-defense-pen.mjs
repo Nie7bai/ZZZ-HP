@@ -85,7 +85,6 @@ for (const scheme of schemes) {
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId })),
     findSkill: (id) => skillById.get(id) ?? null,
     findSkillGroup: (id) => groupById.get(id) ?? null,
-    skillSubcategories: buffs.skillSubcategories,
   })
   log(`[流程] hits=${flow.hits.length} 缺失=${flow.missingSkillIds.join(',') || '无'}`)
   for (const hit of flow.hits) {
@@ -140,10 +139,6 @@ for (const scheme of schemes) {
       activeSlotPanels: schemeActivePanels(scheme),
       convertSlotPanels: scheme.convertSlotPanels ?? undefined,
       hits,
-      resolveSubcategory: (id) =>
-        (buffs.skillSubcategories ?? []).find((x) => x.id === id) ?? null,
-      skillSubcategories: buffs.skillSubcategories,
-      followUpSkillRules: buffs.followUpSkillRules,
     })
 
   const library = resolveAffixLibraryAll(createDefaultAffixLibraryState())

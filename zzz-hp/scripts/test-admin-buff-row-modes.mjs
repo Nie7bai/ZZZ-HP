@@ -70,7 +70,6 @@ console.log('\n[1] 缺省模式（增益库）不受影响')
     ['class="member-line"', '!isExtraMode'],
     ['badge badge-group', '!isExtraMode'],
     ['v-if="!isExtraMode && showEnabledDefault"', '!isExtraMode'],
-    ['@create="openCreateSubcat"', ':allow-create="!isExtraMode"'],
   ]
   for (const [needle, gate] of catalogOnly) {
     const block = linesAround(needle)
@@ -155,6 +154,245 @@ console.log('\n[3] 只有额外 Buff 编辑器用 extra 模式')
       .filter((item) => !extraCallers.includes(item))
       .every((item) => !/context-mode=/.test(item.text)),
   )
+}
+
+console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
+{
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<main id="app"></main>')
+  const globals = new Map()
+  for (const key of ['window', 'document', 'Element', 'SVGElement', 'Document', 'ShadowRoot', 'Node', 'HTMLElement']) {
+    globals.set(key, Object.getOwnPropertyDescriptor(globalThis, key))
+    Object.defineProperty(globalThis, key, {
+      configurable: true,
+      value: key === 'window' ? dom.window : dom.window[key],
+    })
+  }
+  try {
+    const vue = await import('vue')
+    const { createRenderer, h, nextTick, ref } = vue
+    const { nodeOps, patchProp } = await import('@vue/runtime-dom')
+    const { createPinia } = await import('pinia')
+    const { parse, compileScript } = await import('@vue/compiler-sfc')
+    const { default: ts } = await import('typescript')
+    const { loadVueSetupImports } = await import('./_vueSetupHarness.mjs')
+    const { useCalculatorBuffStore } = await import('../src/stores/calculatorBuffs.ts')
+    const { buildEffectRows } = await import('../src/utils/buffEffectRows.ts')
+    const { createEmptyBuffEffect, normalizeBuffEffect } = await import('../src/utils/buffEffect.ts')
+    const { createExtraBuffGain, normalizeExtraGains } = await import('../src/utils/extraBuffCalc.ts')
+    const { normalizeSkillIntrinsicMultipliers } = await import('../../zzz-hp-backend/src/shared/skillDefinition.js')
+    const document = dom.window.document
+    const { createApp } = createRenderer({
+      ...nodeOps, patchProp,
+      createElement: (tag) => document.createElement(tag),
+      createText: (value) => document.createTextNode(value),
+      createComment: (value) => document.createComment(value),
+      insertStaticContent(value, parent, anchor) {
+        const template = document.createElement('template')
+        template.innerHTML = value
+        const fragment = template.content
+        const first = fragment.firstChild
+        const last = fragment.lastChild
+        parent.insertBefore(fragment, anchor)
+        return [first, last]
+      },
+    })
+    async function compile(filename, components = {}) {
+      const url = new URL(`../src/components/${filename}.vue`, import.meta.url)
+      const imports = await loadVueSetupImports(url)
+      const { descriptor } = parse(readFileSync(url, 'utf8'), { filename: fileURLToPath(url) })
+      const script = compileScript(descriptor, { id: filename, inlineTemplate: true })
+      const code = ts.transpileModule(script.content, {
+        compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+      }).outputText
+      const module = { exports: {} }
+      new Function('require', 'module', 'exports', code)((name) => {
+        if (name === 'vue') return vue
+        if (name in imports) return imports[name]
+        if (name in components) return { __esModule: true, default: components[name] }
+        throw new Error(`未提供组件依赖 ${name}`)
+      }, module, module.exports)
+      return module.exports.default
+    }
+    const EffectRow = await compile('admin/calculator/AdminBuffEffectRow', {
+      '@/components/admin/calculator/AdminBuffSkillTargets.vue': await compile('admin/calculator/AdminBuffSkillTargets'),
+      '@/components/common/NumberStepper.vue': await compile('common/NumberStepper'),
+    })
+    const IntrinsicFields = await compile('calculator/SkillIntrinsicMultipliersFields')
+    const a = { id: 'r8-skill-a', name: '同名招式', agentId: 'owner', source: 'preset', damageType: 'direct', skillTypes: ['basic'], baseMult: 100,
+      multiplierMode: 'fixed', multiplierTalentLevelKey: null, multiplierCorrectionPercent: 100, isPolarDisorder: false }
+    const pinia = createPinia()
+    const store = useCalculatorBuffStore(pinia)
+    const fetchBefore = globalThis.fetch
+    globalThis.fetch = async (url) => {
+      const key = String(url)
+      let data
+      if (key.endsWith('/skills')) data = [
+        a,
+        { ...a, id: 'r8-skill-b' },
+        { ...a, id: 'r9-skill-c', name: '队友招式', agentId: 'teammate' },
+        { ...a, id: 'r0-public-x', name: '公共招式', agentId: '' },
+      ]
+      else if (key.endsWith('/skill-groups') || key.endsWith('/damage-event-modes')) data = []
+      else if (key === '/api/calculator-buffs') data = { agents: [] }
+      else throw new Error(`未提供测试请求 ${key}`)
+      return new Response(JSON.stringify({ code: 200, data }), { status: 200 })
+    }
+    try {
+      await store.loadAll()
+      check('实际读档完成后招式目录就绪', store.skillTargetCatalogReady === true)
+    } finally {
+      globalThis.fetch = fetchBefore
+    }
+    const clickButton = async (root, label) => {
+      const matches = [...root.querySelectorAll('button')].filter(button => button.textContent.trim() === label)
+      if (matches.length !== 1) throw new Error(`预期一个「${label}」按钮，实际 ${matches.length} 个`)
+      matches[0].click()
+      await nextTick()
+    }
+    /** 招式选择器是固定遮罩上的弹窗：查找要落在弹窗里，而不是行内的按钮区。 */
+    const dialog = (root) => {
+      const found = root.querySelector('.buff-picker-modal')
+      if (!found) throw new Error('招式选择器弹窗没有打开')
+      return found
+    }
+    const tabLabels = (root) => [...dialog(root).querySelectorAll('.picker-tab')].map((button) => button.textContent.trim())
+    const searchInDialog = async (root, query) => {
+      const input = dialog(root).querySelector('input[aria-label="搜索招式"]')
+      input.value = query
+      input.dispatchEvent(new dom.window.Event('input'))
+      await nextTick()
+      return [...dialog(root).querySelectorAll('.skill-option')]
+    }
+    const mount = (mode, effect, agentId) => {
+      const row = ref(buildEffectRows([effect])[0])
+      const root = dom.window.document.createElement('div')
+      dom.window.document.querySelector('#app').append(root)
+      const app = createApp({ setup: () => () => h(EffectRow, { row: row.value, contextMode: mode, agentId }) })
+      app.use(pinia)
+      app.mount(root)
+      return { root, effect: row.value.effects[0], close: () => { app.unmount(); root.remove() } }
+    }
+    for (const mode of ['catalog', 'extra']) {
+      const initial = createEmptyBuffEffect({ id: 'from-old-pending', stat: 'dmgBonus', value: 20,
+        skillTargets: [], skillTargetsPendingReview: true })
+      const save = (effect) => {
+        if (mode === 'catalog') return normalizeBuffEffect(JSON.parse(JSON.stringify(effect)))
+        const input = [createExtraBuffGain({ id: 'r8-card', applySlot: 'team', effects: [effect] })]
+        return normalizeExtraGains(JSON.parse(JSON.stringify(input))).gains[0].effects[0]
+      }
+
+      initial.note = '只改备注'
+      const repairing = mount(mode, save(initial))
+      check(`${mode} 保存备注后仍显示待补`, repairing.root.querySelector('.target-warning')?.textContent === '招式目标待补')
+      check(`${mode} 弹窗未打开时行内不留选择器`,
+        repairing.root.querySelector('.buff-picker-modal') === null && repairing.root.querySelector('.skill-option') === null)
+      await clickButton(repairing.root, '＋ 添加')
+      await clickButton(dialog(repairing.root), '指定招式')
+      const candidates = await searchInDialog(repairing.root, a.id)
+      check(`${mode} 搜 ID 区分同名招式`, candidates.length === 1 && candidates[0].textContent.includes(a.id))
+      check(`${mode} 未勾选时不能提交`, dialog(repairing.root).querySelector('.primary')?.disabled === true)
+      candidates[0].querySelector('input[type="checkbox"]').click()
+      await nextTick()
+      await clickButton(dialog(repairing.root), '添加条件')
+      check(`${mode} 提交后关闭弹窗`, dom.window.document.querySelector('.buff-picker-modal') === null)
+      const saved = save(repairing.effect)
+      repairing.close()
+      const reopened = mount(mode, saved)
+      check(`${mode} 保存重开后只限制指定 ID`,
+        !reopened.effect.skillTargetsPendingReview && reopened.effect.skillTargets?.[0]?.skillId === a.id &&
+        reopened.root.querySelector('.skill-chip')?.getAttribute('title') === a.id)
+      await clickButton(reopened.root, '不限招式')
+      const cleared = save(reopened.effect)
+      check(`${mode} 不限招式往返保留数值和空数组`,
+        cleared.value === 20 && !cleared.skillTargetsPendingReview && cleared.skillTargets?.length === 0)
+      reopened.close()
+      const unknown = save(createEmptyBuffEffect({ id: 'missing-skill', stat: 'dmgBonus', value: 20,
+        skillTargets: [{ kind: 'skill', skillId: 'unavailable-skill' }] }))
+      const missing = mount(mode, unknown)
+      check(`${mode} 未载入的指定 ID 仍保存并显示无效`,
+        missing.effect.skillTargets[0].skillId === 'unavailable-skill' &&
+        missing.root.querySelector('.skill-chip.is-invalid')?.textContent.includes('无效'))
+      missing.close()
+
+      const multi = mount(mode, save(createEmptyBuffEffect({
+        id: 'r8-multi', stat: 'dmgBonus', value: 20, skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
+      })))
+      await clickButton(multi.root, '＋ 添加')
+      await clickButton(dialog(multi.root), '指定招式')
+      check(`${mode} 无归属角色时只有三个分页`, tabLabels(multi.root).join(',') === '招式类型,指定招式,公共招式')
+      const multiOptions = await searchInDialog(multi.root, 'r8-skill')
+      check(`${mode} 多个候选一次列出`, multiOptions.length === 2)
+      for (const option of multiOptions) option.querySelector('input[type="checkbox"]').click()
+      await nextTick()
+      await clickButton(dialog(multi.root), '添加 2 条条件')
+      const multiSkillIds = (multi.effect.skillTargets ?? [])
+        .filter((item) => item.kind === 'skill').map((item) => item.skillId).sort().join(',')
+      check(`${mode} 多选一次加入两条指定招式`,
+        multi.effect.skillTargets?.length === 3 && multiSkillIds === 'r8-skill-a,r8-skill-b')
+      await clickButton(multi.root, '＋ 添加')
+      await clickButton(dialog(multi.root), '指定招式')
+      const addedOptions = await searchInDialog(multi.root, 'r8-skill')
+      check(`${mode} 已添加的招式标为已添加且不可重复勾选`,
+        addedOptions.length === 2 && addedOptions.every((option) =>
+          option.classList.contains('is-added') && option.querySelector('input[type="checkbox"]').disabled))
+      multi.close()
+
+      const scoped = mount(mode, save(createEmptyBuffEffect({
+        id: 'r9-scoped', stat: 'dmgBonus', value: 20, skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
+      })), 'owner')
+      await clickButton(scoped.root, '＋ 添加')
+      check(`${mode} 有归属角色时多出「指定其他人招式」`,
+        tabLabels(scoped.root).join(',') === '招式类型,指定招式,指定其他人招式,公共招式')
+      await clickButton(dialog(scoped.root), '指定招式')
+      check(`${mode} 「指定招式」不列其他角色的招式`, (await searchInDialog(scoped.root, 'r9-skill')).length === 0)
+      check(`${mode} 「指定招式」不列公共招式`, (await searchInDialog(scoped.root, 'r0-public')).length === 0)
+      await clickButton(dialog(scoped.root), '指定其他人招式')
+      const otherOptions = await searchInDialog(scoped.root, 'r9-skill')
+      check(`${mode} 「指定其他人招式」只列其他角色的招式`,
+        otherOptions.length === 1 && otherOptions[0].textContent.includes('r9-skill-c'))
+      await clickButton(dialog(scoped.root), '公共招式')
+      const publicOptions = await searchInDialog(scoped.root, 'r0-public')
+      check(`${mode} 「公共招式」只列无归属角色的招式`,
+        publicOptions.length === 1 && publicOptions[0].textContent.includes('r0-public-x'))
+      check(`${mode} 「公共招式」不列有名角色招式`, (await searchInDialog(scoped.root, 'r8-skill')).length === 0)
+      scoped.close()
+    }
+
+    const values = ref()
+    const fieldsRoot = document.createElement('div')
+    document.querySelector('#app').append(fieldsRoot)
+    const form = createApp({ render: () => h(IntrinsicFields, {
+      modelValue: values.value, 'onUpdate:modelValue': (next) => { values.value = next },
+    }) })
+    form.mount(fieldsRoot)
+    const toggle = fieldsRoot.querySelector('input[type="checkbox"]')
+    check('未启用固有倍率时保持省略', values.value === undefined && !fieldsRoot.querySelector('input[type="number"]'))
+    toggle.click()
+    await nextTick()
+    const numeric = [...fieldsRoot.querySelectorAll('input[type="number"]')]
+    check('启用后只编辑决算倍率，初始为 0', numeric.length === 1 && values.value.settlementDmgMult === 0)
+    numeric[0].value = '40'
+    numeric[0].dispatchEvent(new dom.window.Event('input'))
+    await nextTick()
+    check('决算倍率可填写并保留 40%', normalizeSkillIntrinsicMultipliers(values.value).settlementDmgMult === 40)
+    numeric[0].value = '0'
+    numeric[0].dispatchEvent(new dom.window.Event('input'))
+    await nextTick()
+    check('决算明确填 0 时保留已启用的 0', values.value.settlementDmgMult === 0 &&
+      normalizeSkillIntrinsicMultipliers(values.value).settlementDmgMult === 0)
+    toggle.click()
+    await nextTick()
+    check('显式取消后再次省略固有倍率', values.value === undefined && !fieldsRoot.querySelector('input[type="number"]'))
+    form.unmount()
+    fieldsRoot.remove()
+  } finally {
+    dom.window.close()
+    for (const [key, descriptor] of globals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else delete globalThis[key]
+    }
+  }
 }
 
 console.log(`\n结果：${passed} passed, ${failed} failed`)

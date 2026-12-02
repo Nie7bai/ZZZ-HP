@@ -9,24 +9,19 @@ import type {
   BuffSkillTarget,
   BuffStatKey,
   CustomBuffStatKey,
-  SkillCategoryId,
 } from '@/types/calculator'
 import {
   BUFF_APPLY_TARGET_LABELS,
   CONVERT_FROM_OPTIONS,
   CONVERT_PANEL_SOURCE_OPTIONS,
-  SKILL_CATEGORY_OPTIONS,
   SKILL_LEVEL_CONVERT_OPTIONS,
 } from '@/types/calculator'
 import { AGENT_ELEMENTS, AGENT_ROLES } from '@/utils/calculatorUi'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import {
-  createDefaultSkillSubcategoryMults,
-} from '@/utils/skillSubcategoryMult'
-import {
   convertSummaryLabel,
   formatApplySituationLabel,
-  formatSkillTargetsPrefix,
+  formatSkillTargetBracket,
   formatTeamProfessionGateLabel,
   getEffectSkillTargets,
   normalizeTeamProfessionValues,
@@ -57,7 +52,7 @@ const props = defineProps<{
   selected?: boolean
   /**
    * `catalog`（缺省）= 增益库编辑器；`extra` = 额外 Buff 卡片（一卡一行、目标按槽位）。
-   * extra 模式下隐藏块级操作（合并/拆开/对齐/默认启用/新建小类/行内删除），
+   * extra 模式下隐藏块级操作（合并/拆开/对齐/默认启用/行内删除），
    * 目标控件换成「作用对象」，转模多一个「来源槽位」。
    */
   contextMode?: 'catalog' | 'extra'
@@ -79,7 +74,7 @@ const emit = defineEmits<{
 }>()
 
 const calculatorBuffStore = useCalculatorBuffStore()
-const { agents, skillSubcategories } = storeToRefs(calculatorBuffStore)
+const { skills } = storeToRefs(calculatorBuffStore)
 
 const first = computed(() => props.row.effects[0]!)
 /** 额外 Buff 卡片模式：一卡一行，卡片级操作在卡片头部，不在这里 */
@@ -235,87 +230,25 @@ function toggleElement(element: string) {
   patchField('elementFilter', current.length ? current : 'all')
 }
 
-const skillLimited = computed(() => getEffectSkillTargets(first.value).length > 0)
-function setSkillLimited(checked: boolean) {
-  if (checked) {
-    patchAll((effect) => {
-      const targets = getEffectSkillTargets(effect)
-      if (!targets.length) {
-        setEffectSkillTargets(effect, [{ category: 'basic', subcategoryId: null }])
-      }
-      if (
-        !props.row.zone?.statsByType &&
-        effect.stat !== 'skillDmgBonus' &&
-        effect.stat !== 'skillMultiplierBonus'
-      ) {
-        effect.stat = 'skillDmgBonus'
-      }
-    })
-    return
-  }
-  patchAll((effect) => setEffectSkillTargets(effect, []))
-}
-
 const skillTargetsOf = computed(() => getEffectSkillTargets(first.value))
-function addSkillTarget(target: BuffSkillTarget) {
+const skillTargetsPendingReview = computed(() =>
+  props.row.effects.some((effect) => effect.skillTargetsPendingReview),
+)
+const skillLimited = computed(() => skillTargetsPendingReview.value || skillTargetsOf.value.length > 0)
+
+function addSkillTargets(targets: BuffSkillTarget[]) {
   patchAll((effect) => {
-    setEffectSkillTargets(effect, [...getEffectSkillTargets(effect), target])
+    const previous = effect.skillTargetsPendingReview ? [] : getEffectSkillTargets(effect)
+    setEffectSkillTargets(effect, [...previous, ...targets])
   })
 }
+
 function removeSkillTarget(index: number) {
   patchAll((effect) => {
-    const next = getEffectSkillTargets(effect).filter((_, i) => i !== index)
-    setEffectSkillTargets(effect, next.length ? next : [])
+    const pending = effect.skillTargetsPendingReview
+    setEffectSkillTargets(effect, getEffectSkillTargets(effect).filter((_, i) => i !== index))
+    if (pending) effect.skillTargetsPendingReview = true
   })
-}
-
-const creatingSubcat = ref(false)
-const subcatError = ref('')
-const subcatMessage = ref('')
-const newSubcat = ref({
-  agentId: '',
-  name: '',
-  categoryId: 'basic' as SkillCategoryId,
-  countsAsFollowUp: false,
-})
-function openCreateSubcat() {
-  creatingSubcat.value = true
-  subcatError.value = ''
-  subcatMessage.value = ''
-  const category = SKILL_CATEGORY_OPTIONS.find(({ id }) => id === first.value.skillCategory)
-  newSubcat.value = {
-    agentId: props.agentId || '',
-    name: '',
-    categoryId: category?.id ?? 'basic',
-    countsAsFollowUp: false,
-  }
-}
-async function createSubcategory() {
-  const name = newSubcat.value.name.trim()
-  if (!name) {
-    subcatError.value = '小类名称为必填'
-    return
-  }
-  try {
-    const saved = await calculatorBuffStore.upsertSkillSubcategoryDoc({
-      id: '',
-      agentId: props.agentId || newSubcat.value.agentId,
-      categoryId: newSubcat.value.categoryId,
-      name,
-      countsAsFollowUp: newSubcat.value.countsAsFollowUp,
-      ...createDefaultSkillSubcategoryMults(),
-    })
-    patchAll((effect) => {
-      setEffectSkillTargets(effect, [
-        ...getEffectSkillTargets(effect),
-        { category: saved.categoryId, subcategoryId: saved.id },
-      ])
-    })
-    creatingSubcat.value = false
-    subcatMessage.value = `已添加小类「${saved.name}」`
-  } catch (err) {
-    subcatError.value = err instanceof Error ? err.message : '添加失败'
-  }
 }
 
 function ensureConvert(effect: BuffEffect) {
@@ -372,7 +305,7 @@ const statZoneOptions = computed(() => {
 
 /** 作用范围 = 招式范围（全局/当前招式）× 是否仅极性紊乱，合并成一个下拉避免重复勾选 */
 const additionalDamageScope = computed<AdditionalScope>(() => {
-  const skill = getEffectSkillTargets(first.value).length > 0
+  const skill = skillLimited.value
   const polar = first.value?.additionalDamage?.onlyPolarDisorder === true
   if (skill) return polar ? 'skill-polar' : 'skill'
   return polar ? 'polar' : 'global'
@@ -387,14 +320,12 @@ function onAdditionalDamageScopeChange(next: string) {
       ...(effect.additionalDamage ?? {}),
       onlyPolarDisorder: polar,
     }
+    if (effect.skillTargetsPendingReview) return
     if (!limitSkill) {
       setEffectSkillTargets(effect, [])
-      return
+    } else if (!getEffectSkillTargets(effect).length) {
+      setEffectSkillTargets(effect, [{ kind: 'skillType', skillType: 'basic' }])
     }
-    const category = effect.skillCategory ?? 'basic'
-    setEffectSkillTargets(effect, [
-      { category, subcategoryId: effect.skillSubcategoryId ?? null },
-    ])
   })
 }
 
@@ -580,8 +511,14 @@ const elementNames = computed(() => {
 const targetText = computed(() => BUFF_APPLY_TARGET_LABELS[applyTarget.value])
 const situationText = computed(() => formatApplySituationLabel(first.value))
 const skillText = computed(() => {
-  const prefix = formatSkillTargetsPrefix(first.value, skillSubcategories.value)
-  return prefix ? `招式${prefix}` : ''
+  if (skillTargetsPendingReview.value) return ''
+  return skillTargetsOf.value.map((target) => {
+    if (target.kind === 'skill') {
+      const skill = skills.value.find((item) => item.id === target.skillId)
+      return skill ? `[${skill.name}]` : `[${target.skillId}]`
+    }
+    return formatSkillTargetBracket(target)
+  }).join('')
 })
 const teamGateText = computed(() => formatTeamProfessionGateLabel(first.value))
 
@@ -673,7 +610,7 @@ function resetCondition(key: RevealKey) {
   if (key === 'situation') applySituation.value = 'global'
   else if (key === 'profession') applyProfession.value = ''
   else if (key === 'element') setAllElements()
-  else if (key === 'skill') setSkillLimited(false)
+  else if (key === 'skill') patchAll((effect) => setEffectSkillTargets(effect, []))
   else if (key === 'damageType') clearDamageTypes()
   else if (key === 'teamProfession') setTeamProfession('')
   else if (key === 'teammateProfessions') patchField('teammateProfessions', undefined)
@@ -914,19 +851,11 @@ onBeforeUnmount(() => {
             <AdminBuffSkillTargets
               :targets="skillTargetsOf"
               :agent-id="agentId"
-              :allow-create="!isExtraMode"
-              @add="addSkillTarget"
+              :pending-review="skillTargetsPendingReview"
+              @add="addSkillTargets"
               @remove="removeSkillTarget"
-              @create="openCreateSubcat"
+              @clear="resetCondition('skill')"
             />
-            <button
-              type="button"
-              class="reset-x"
-              title="恢复默认（不限招式）"
-              @click="resetCondition('skill')"
-            >
-              ✕
-            </button>
           </span>
         </div>
 
@@ -1244,47 +1173,6 @@ onBeforeUnmount(() => {
       </aside>
     </div>
 
-    <div v-if="creatingSubcat" class="subcat-create">
-      <header class="subcat-create-head">
-        <p class="hint">新建招式小类（仅当前行）</p>
-        <button type="button" class="close-subcat" aria-label="关闭" @click="creatingSubcat = false">
-          ×
-        </button>
-      </header>
-      <div class="grid">
-        <label v-if="!agentId" class="field">
-          <span>角色</span>
-          <select v-model="newSubcat.agentId">
-            <option value="">全部角色</option>
-            <option v-for="agent in agents" :key="agent.id" :value="agent.id">
-              {{ agent.name }}
-            </option>
-          </select>
-        </label>
-        <label class="field">
-          <span>招式大类</span>
-          <select v-model="newSubcat.categoryId">
-            <option v-for="opt in SKILL_CATEGORY_OPTIONS" :key="opt.id" :value="opt.id">
-              {{ opt.label }}
-            </option>
-          </select>
-        </label>
-        <label class="field">
-          <span>小类名称</span>
-          <input v-model="newSubcat.name" type="text" placeholder="显示名称" />
-        </label>
-        <label class="field checkbox">
-          <input v-model="newSubcat.countsAsFollowUp" type="checkbox" />
-          <span>视为追加攻击</span>
-        </label>
-      </div>
-      <div class="subcat-create-actions">
-        <button type="button" class="ghost-btn" @click="createSubcategory">保存小类</button>
-        <button type="button" class="ghost-btn" @click="creatingSubcat = false">取消</button>
-      </div>
-      <p v-if="subcatError" class="err">{{ subcatError }}</p>
-      <p v-if="subcatMessage" class="ok">{{ subcatMessage }}</p>
-    </div>
   </article>
 </template>
 <style scoped>
@@ -1749,34 +1637,6 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--color-border) 25%, transparent);
   font-size: var(--buff-editor-meta-size);
   line-height: 1.5;
-}
-
-.subcat-create {
-  border: 1px dashed var(--color-border);
-  border-radius: 8px;
-  padding: 0.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.subcat-create-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.subcat-create-actions {
-  display: flex;
-  gap: 0.4rem;
-}
-
-.close-subcat {
-  border: none;
-  background: transparent;
-  color: var(--color-text);
-  font-size: 1.15rem;
-  cursor: pointer;
 }
 
 .grid {

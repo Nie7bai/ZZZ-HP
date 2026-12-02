@@ -33,7 +33,6 @@ export const ADMIN_CALCULATOR_PANELS: readonly AdminCalculatorPanel[] = [
   'wengine',
   'bangboo',
   'drive-disc',
-  'skill-subcategory',
   'skill-library',
   'affix-preset',
   'shared-schemes',

@@ -5,13 +5,16 @@ import type {
   CalculatorBuffImportSummary,
   DamageEventMode,
   DriveDiscBuffDoc,
-  FollowUpSkillRule,
   Skill,
   SkillGroup,
-  SkillSubcategory,
   WengineBuffDoc,
 } from '@/types/calculator'
 import { handleAdminSessionExpired, withAdminAuthHeaders } from '@/utils/adminAuth'
+import { findRetiredSkillField } from '@shared/skillTargets.js'
+import {
+  findIncompatibleSkillMultiplierFields,
+  SKILL_TALENT_LEVEL_KEYS,
+} from '@shared/skillDefinition.js'
 
 interface ApiResponse<T> {
   code: number
@@ -63,10 +66,17 @@ export function isStaleWriteError(err: unknown): err is StaleWriteError {
   )
 }
 
+/** 稳定机器码形如 `SKILL_MIGRATION_REQUIRED`；普通中文错误文案不会匹配。 */
+const MACHINE_API_CODE_PATTERN = /^[A-Z][A-Z0-9_]*$/
+
 function readApiCode(data: unknown): string {
-  if (!data || typeof data !== 'object' || !('code' in data)) return ''
-  const code = (data as { code?: unknown }).code
-  return typeof code === 'string' ? code : ''
+  if (!data || typeof data !== 'object') return ''
+  const record = data as { code?: unknown; error?: unknown }
+  if (typeof record.code === 'string' && record.code) return record.code
+  // 旧版后端把稳定错误码放在 `data.error`（如 503 的 SKILL_MIGRATION_REQUIRED）。
+  return typeof record.error === 'string' && MACHINE_API_CODE_PATTERN.test(record.error)
+    ? record.error
+    : ''
 }
 
 function readStaleMarker(json: ApiResponse<unknown>): string {
@@ -129,7 +139,11 @@ export function isAdminAuthError(err: unknown): boolean {
 }
 
 export async function fetchCalculatorBuffs(): Promise<CalculatorBuffData> {
-  return requestJson<CalculatorBuffData>('/api/calculator-buffs')
+  const data = await requestJson<CalculatorBuffData>('/api/calculator-buffs')
+  if (findRetiredSkillField(data)) {
+    throw new Error('计算器数据仍为旧版格式，请完成招式目标迁移并使用新版后端。')
+  }
+  return data
 }
 
 /** 保存角色时的请求体：`baseUpdatedAt` = 加载该行时拿到的 `updatedAt`（乐观锁基准） */
@@ -143,36 +157,76 @@ export async function saveAgentBuff(doc: AgentBuffSavePayload): Promise<AgentBuf
   })
 }
 
-export async function fetchSkillSubcategories(): Promise<SkillSubcategory[]> {
-  return requestJson<SkillSubcategory[]>('/api/calculator-buffs/skill-subcategories')
+export const SKILL_LIBRARY_MIGRATION_REQUIRED_CODE = 'SKILL_MIGRATION_REQUIRED'
+
+/** 后端招式库仍有未切换旧行：把该特定错误抛给 store，避免用空目录掩盖待切换状态。 */
+export function isSkillLibraryMigrationRequiredError(err: unknown): boolean {
+  return (err instanceof CalculatorBuffApiError && err.apiCode === SKILL_LIBRARY_MIGRATION_REQUIRED_CODE)
 }
 
-export async function saveSkillSubcategory(
-  doc: SkillSubcategory,
-): Promise<SkillSubcategory> {
-  return requestJson<SkillSubcategory>('/api/calculator-buffs/skill-subcategories', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(doc),
-  })
-}
-
-export async function deleteSkillSubcategory(id: string): Promise<void> {
-  await requestJson<{ id: string }>(
-    `/api/calculator-buffs/skill-subcategories/${encodeURIComponent(id)}`,
-    { method: 'DELETE' },
-  )
+/**
+ * 现行招式定义（Spec §2.2）的读取问题列表：模式、修正、极性须显式且合法，
+ * 且不得带退役非决算字段。空数组表示已切换。
+ */
+export function findPresetSkillDefinitionProblems(skill: unknown): string[] {
+  if (!skill || typeof skill !== 'object' || Array.isArray(skill)) return ['skill']
+  const record = skill as Record<string, unknown>
+  const problems: string[] = []
+  const mode = record.multiplierMode
+  if (mode !== 'fixed' && mode !== 'growth' && mode !== 'event') problems.push('multiplierMode')
+  const correction = record.multiplierCorrectionPercent
+  if (typeof correction !== 'number' || !Number.isFinite(correction) || correction <= 0) {
+    problems.push('multiplierCorrectionPercent')
+  }
+  if (typeof record.isPolarDisorder !== 'boolean') problems.push('isPolarDisorder')
+  const talentKey = record.multiplierTalentLevelKey
+  if (mode === 'growth') {
+    if (typeof talentKey !== 'string' || !(SKILL_TALENT_LEVEL_KEYS as readonly string[]).includes(talentKey)) {
+      problems.push('multiplierTalentLevelKey')
+    }
+  } else if (talentKey != null) {
+    problems.push('multiplierTalentLevelKey')
+  }
+  const baseMult = record.baseMult
+  if (mode === 'event' && baseMult !== 0) problems.push('baseMult')
+  if (mode === 'fixed' && (typeof baseMult !== 'number' || !Number.isFinite(baseMult))) {
+    problems.push('baseMult')
+  }
+  problems.push(...findIncompatibleSkillMultiplierFields(record))
+  return problems
 }
 
 export async function fetchPresetSkills(): Promise<Skill[]> {
-  return requestJson<Skill[]>('/api/calculator-buffs/skills')
+  const skills = await requestJson<Skill[]>('/api/calculator-buffs/skills')
+  if (!Array.isArray(skills)) {
+    throw new CalculatorBuffApiError('招式库返回格式错误', 502)
+  }
+  // 较旧后端可能仍用 HTTP 200 返回旧定义；此时不能当已切换目录使用。
+  const unswitched = skills.filter((skill) => findPresetSkillDefinitionProblems(skill).length > 0)
+  if (unswitched.length > 0) {
+    const ids = unswitched.map((skill) => String(skill?.id ?? '未知')).slice(0, 5).join('、')
+    throw new CalculatorBuffApiError(
+      `招式库仍是迁移前旧格式（${ids}），需要执行一次性迁移后才能读取`,
+      503,
+      SKILL_LIBRARY_MIGRATION_REQUIRED_CODE,
+    )
+  }
+  return skills
 }
 
 export async function savePresetSkill(doc: Skill): Promise<Skill> {
+  // 表单已移除固有倍率 / 清空修正时显式传 null；省略字段的调用仍保留库内原值。
+  const payload: Record<string, unknown> = { ...doc }
+  if (Object.hasOwn(doc, 'intrinsicMultipliers')) {
+    payload.intrinsicMultipliers = doc.intrinsicMultipliers ?? null
+  }
+  if (Object.hasOwn(doc, 'multiplierCorrectionPercent') && doc.multiplierCorrectionPercent === undefined) {
+    payload.multiplierCorrectionPercent = null
+  }
   return requestJson<Skill>('/api/calculator-buffs/skills', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(doc),
+    body: JSON.stringify(payload),
   })
 }
 
@@ -197,23 +251,6 @@ export async function savePresetSkillGroup(doc: SkillGroup): Promise<SkillGroup>
 export async function deletePresetSkillGroup(id: string): Promise<void> {
   await requestJson<{ id: string }>(
     `/api/calculator-buffs/skill-groups/${encodeURIComponent(id)}`,
-    { method: 'DELETE' },
-  )
-}
-
-export async function saveFollowUpSkillRule(
-  doc: FollowUpSkillRule,
-): Promise<FollowUpSkillRule> {
-  return requestJson<FollowUpSkillRule>('/api/calculator-buffs/follow-up-rules', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(doc),
-  })
-}
-
-export async function deleteFollowUpSkillRule(id: string): Promise<void> {
-  await requestJson<{ id: string }>(
-    `/api/calculator-buffs/follow-up-rules/${encodeURIComponent(id)}`,
     { method: 'DELETE' },
   )
 }

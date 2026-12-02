@@ -142,7 +142,6 @@ import {
 } from '@/utils/resolvedHit'
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { createBuffCalculationRuntime, type SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
-import { firstSkillCategoryCoord } from '@/utils/skillTypes'
 
 export interface TeamSlot {
   agentId: string
@@ -159,8 +158,6 @@ const {
   wengines,
   bangboos,
   driveDiscs,
-  skillSubcategories,
-  followUpSkillRules,
 } = storeToRefs(calculatorBuffStore)
 
 const teamSlots = reactive<TeamSlot[]>([
@@ -250,7 +247,6 @@ const resolvedFlow = computed(() =>
     teamSlots,
     findSkill: (id) => calculatorBuffStore.findSkill(id),
     findSkillGroup: (id) => calculatorBuffStore.findSkillGroup(id),
-    skillSubcategories: skillSubcategories.value,
     skillTalentLevelsByAgent,
     resolveAgentProfession: (id) =>
       agents.value.find((agent) => agent.id === id)?.profession,
@@ -279,7 +275,6 @@ const previewHits = computed(() =>
     teamSlots,
     findSkill: (id) => calculatorBuffStore.findSkill(id),
     findSkillGroup: (id) => calculatorBuffStore.findSkillGroup(id),
-    skillSubcategories: skillSubcategories.value,
     skillTalentLevelsByAgent,
     resolveAgentProfession: (id) =>
       agents.value.find((agent) => agent.id === id)?.profession,
@@ -293,9 +288,6 @@ const anomalySubKind = computed<AnomalyDamageSubKind>(
 /** 页级回落：第一击的异常强度提供者（非触发者）；逐 hit 请用 hit 字段 */
 const triggerAnomalyAgentId = computed(() => firstHit.value?.anomalyPowerAgentId ?? null)
 const damageKind = computed<DamageCalcKind>(() => firstHit.value?.damageKind ?? 'direct')
-const skillCategoryCoord = computed(() => firstSkillCategoryCoord(firstHit.value?.coords))
-const skillCategoryId = computed(() => skillCategoryCoord.value?.category ?? 'basic')
-const skillSubcategoryId = computed(() => skillCategoryCoord.value?.subcategoryId ?? null)
 
 const buffPickerOpen = ref(false)
 const extraBuffModalOpen = ref(false)
@@ -522,8 +514,6 @@ const skillFlowPageSignature = computed(() =>
     staggerPhase: staggerPhase.value,
     damageKind: damageKind.value,
     anomalySubKind: anomalySubKind.value,
-    skillCategoryId: skillCategoryId.value,
-    skillSubcategoryId: skillSubcategoryId.value,
     triggerAnomalyAgentId: triggerAnomalyAgentId.value,
     baseDamageSource: baseDamageSource.value,
     skillTalentLevelsByAgent,
@@ -944,8 +934,6 @@ const calculationContextInput = computed(() => ({
   buffSelection: resolveBuffSelectionForSlot(multiSlotBuffSelection, mainSlotIndex.value),
   activeSlotPanels: activeSlotPanels.value, convertSlotPanels, skillTalentLevelsByAgent,
   hits: hits.value, triggerAnomalyAgentId: triggerAnomalyAgentId.value,
-  resolveSubcategory: ((items) => (id: string | null) => items.find(item => item.id === id) ?? null)(skillSubcategories.value),
-  skillSubcategories: skillSubcategories.value, followUpSkillRules: followUpSkillRules.value,
   environmentBuffs: activeEnvironmentBuffs.value,
 }))
 const configurationCalculationRuntime = computed(() => createBuffCalculationRuntime({
@@ -1092,7 +1080,6 @@ const collectedEffectsForFlowTable = computed(() => {
  */
 const flowBuffTextOptions = computed<FlowBuffEffectTextOptions>(() => ({
   selection: multiSlotBuffSelection, slotIndex: activeSlot.value,
-  skillSubcategories: skillSubcategories.value,
   ...configurationCalculationRuntime.value.getConfigurationInputs(activeSlot.value, 'global'),
 }))
 
@@ -2431,7 +2418,6 @@ defineExpose({ scrollToSection })
         undefined
       "
       :buff-skill-talent-levels-by-agent="skillTalentLevelsByAgent"
-      :buff-skill-subcategories="skillSubcategories"
       @confirm="applyUnifiedImport"
       @update:active-panel-source="setSlotPanelActiveSource"
     />
@@ -2511,7 +2497,6 @@ defineExpose({ scrollToSection })
         </ul>
         <BuffModSourcesDisplay
           :sources="combatBuffBreakdown.sources"
-          :skill-subcategories="skillSubcategories"
         />
       </details>
     </section>
@@ -2519,7 +2504,6 @@ defineExpose({ scrollToSection })
     <ExtraBuffGainModal
       v-model:open="extraBuffModalOpen"
       v-model:gains="extraGains"
-      :skill-subcategories="skillSubcategories"
       :team-slots="teamSlots"
       :agents="agents"
     />
@@ -2538,7 +2522,6 @@ defineExpose({ scrollToSection })
       :panel-source-values="panelCalcSectionRef?.getPanelSourceValuesForSlot?.(buffPickerViewSlotIndex) ?? panelCalcSectionRef?.convertPanelSourceValues ?? undefined"
       :panel-source-values-by-slot="panelCalcSectionRef?.panelSourceValuesBySlot ?? undefined"
       :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
-      :skill-subcategories="skillSubcategories"
     >
       <template #environment-filter>
         <EnvironmentBuffFilterBar
@@ -2586,8 +2569,6 @@ defineExpose({ scrollToSection })
       :slot-panels="slotPanels"
       :convert-slot-panels="convertSlotPanels"
       :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
-      :skill-category-id="skillCategoryId"
-      :skill-subcategory-id="skillSubcategoryId"
       :slot-buff-selections="multiSlotBuffSelection"
       :stagger-phase="staggerPhase"
       :hits="hits"
@@ -2630,8 +2611,6 @@ defineExpose({ scrollToSection })
         :trigger-anomaly-agent-id="triggerAnomalyAgentId"
         :active-slot-panels="activeSlotPanels"
         :slot-panels="slotPanels"
-        :skill-category-id="skillCategoryId"
-        :skill-subcategory-id="skillSubcategoryId"
         :buff-selection="mainSlotBuffSelection"
         :slot-buff-selections="multiSlotBuffSelection"
         :stagger-phase="staggerPhase"

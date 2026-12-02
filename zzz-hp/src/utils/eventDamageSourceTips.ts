@@ -1,5 +1,5 @@
-import { buildSkillCalcZoneRows, type SkillCalcZoneRow } from '@/utils/skillCalcZones'
-import { customZoneResults, formatCustomZoneFormula, zoneLabel } from '@/zones/display'
+import { buildSkillCalcZoneRows, formatSkillMultZoneAsPercent, pickSkillMultPercentRatio, type SkillCalcZoneRow } from '@/utils/skillCalcZones'
+import { customZoneLabel, customZoneResults, formatCustomZoneFormula, zoneLabel } from '@/zones/display'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import type { EventDamageInputUsage, BuffModSource } from '@/utils/panelBuffCalc'
 import { createEmptyBuffStatModifiers, BUFF_STAT_FIELDS } from '@/utils/calculatorUi'
@@ -10,9 +10,10 @@ import { buildAtkPanelProcessItems, buildDefPanelProcessItems, buildEnemyCombatP
 import { buildDefenseZoneFormulaItems, buildDefenseZoneSourceGroups, buildMutationZoneTipGroups, buildPierceDmgZoneProcessItems, buildRemielSelfAtkTipGroups, buildRemielSelfMasteryTipGroups, buildRemielSpecialLevelZoneGroups, buildRemielStandardLevelZoneGroups, buildResistanceZoneProcessItems, buildSharpenDmgZoneProcessItems } from '@/utils/zoneSourceTips'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import { resolveAnomalyBaseWithMutation } from '@/utils/anomalyFormulaDisplay'
-import { buildDirectDamageExpectedProcessItems, buildSharpenCritZoneLines, formatDirectDmgMultZoneFormula, formatSettlementDmgMultZoneFormula } from '@/utils/directDamageDisplay'
+import { buildDirectDamageExpectedProcessItems, buildSharpenCritZoneLines, formatEvaluatedSkillMultiplier, formatDirectDmgMultZoneFormula, formatSettlementDmgMultZoneFormula } from '@/utils/directDamageDisplay'
 import { normalizeDamageEnemyInput, resolveEnemyResistanceForElement } from '@/utils/enemyResistance'
 import { buffStatLabelOf } from '@/utils/buffStatZones'
+import { skillEventMultiplierSource } from '@/utils/skillMultiplierDisplay'
 
 export type ValueTipsKey =
   | 'baseDamage'
@@ -106,6 +107,41 @@ function withTotal(groups: StatSourceGroup[], totalText: string, processItems?: 
   return [...result, { label: '合计', items: [totalText], fullWidth: true }]
 }
 
+export function describeEventSkillMultiplier(calculation: SkillFlowCalculationDetail) {
+  const { hit, result } = calculation.evaluation
+  const values = result.skillMultiplierEvaluation
+  const damageType = hit.skill.damageType
+  const zone = pickSkillMultPercentRatio(result, damageType)
+  if (!values || zone == null) return null
+  const source = values.source === 'event'
+    ? skillEventMultiplierSource(damageType)
+    : values.source === 'prepared'
+      ? '招式倍率与准备项合计'
+      : values.source === 'growth'
+        ? `技能等级 Lv.${hit.skillTalentLevel}`
+        : values.fixedFinalPercent != null ? '固定最终倍率' : '固定倍率'
+  return {
+    source,
+    effectivePercent: formatSkillMultZoneAsPercent(zone) + '%',
+    correctionPercent: formatFormulaNumber(result.skillMultiplierCorrectionPercent) + '%',
+  }
+}
+
+function fixedFinalMultiplierTips(
+  inputPercent: number,
+  correction: number,
+  zone: number,
+): StatSourceGroup[] {
+  return [{
+    label: '最终倍率计算',
+    items: [
+      `本次输入 ${formatFormulaNumber(inputPercent)}%`,
+      `合计倍率修正 ${formatFormulaNumber(correction * 100)}%`,
+      `倍率区 ${formatFormulaNumber(zone)}`,
+    ],
+  }]
+}
+
 /** 只投影本次正式采用、视图快照和逐效果增量；不重算或重新匹配 Buff。 */
 export function buildEventValueTips(calculation: SkillFlowCalculationDetail): Record<ValueTipsKey, StatSourceGroup[]> {
   const d = calculation.evaluation
@@ -166,12 +202,16 @@ export function buildEventValueTips(calculation: SkillFlowCalculationDetail): Re
     mutationFinalPanel: mutation.panel, mutationSources: mutation.sources,
     remielSelfAtkSourceItems: self.sources.filter(source => source.mods.atk).map(source => source.label+' 攻击力 '+source.mods.atk),
     remielSelfMasterySourceItems: self.sources.filter(source => source.mods.mastery).map(source => source.label+' 精通 '+source.mods.mastery),
-    remielIsMb: d.remielIsMb, skillMultLevelNote: buildSkillBaseMultNote(d.hit.skill,d.hit.skillTalentLevel),
+    remielIsMb: d.remielIsMb, skillMultLevelNote: buildSkillBaseMultNote(d.hit.skill, d.hit.skillTalentLevel, d.hit.effectiveBaseMult),
   }
   const p = d.result
+  const skillMultipliers = p.skillMultiplierSources
+  const fixedFinalPercent = p.skillMultiplierEvaluation?.fixedFinalPercent
+  const skillCorrection = p.skillMultiplierCorrectionPercent ?? 100
+  const skillCorrectionText = skillCorrection === 100 ? '' : ` × 招式修正 ${formatFormulaNumber(skillCorrection)}%`
   const staggerZoneName = zoneLabel(p, 'staggerMultiplier')
   const customZones = customZoneResults(p)
-  const customZoneItems = customZones.map((zone) => zone.label + ' ' + formatFormulaNumber(zone.value))
+  const customZoneItems = customZones.map((zone) => customZoneLabel(zone) + ' ' + formatFormulaNumber(zone.value))
   /** 最终伤害区：全局最后一道乘区，只有非 1 时才占位（避免默认噪声） */
   const finalDmgActive = Math.abs(p.finalDmgMultiplier - 1) > 1e-9
   const finalDmgZoneLine = `最终伤害区 ${formatFormulaNumber(p.finalDmgMultiplier)}（所有伤害最后乘一次）`
@@ -205,23 +245,6 @@ const generalFormulaParts = (() => {
   ]
 })()
 
-
-const directFormulaParts = (() => {
-  const p = props.calcParts
-  const parts = [
-    formatFormulaNumber(p.generalMultiplier, 2),
-    formatFormulaNumber(p.directVulnerableMultiplier),
-    formatFormulaNumber(p.critMultiplier),
-    formatFormulaNumber(p.specialMultiplier),
-    formatFormulaNumber(p.imbueDmgMultiplier),
-  ]
-  if (p.baseDamageSource === 'pierce') {
-    parts.push(formatFormulaNumber(p.pierceDmgMultiplier))
-  }
-  parts.push(formatFormulaNumber(p.finalDmgMultiplier))
-  parts.push(formatFormulaNumber(p.directDmgMultZone))
-  return parts
-})()
 
 const anomalyFormulaParts = (() => {
   const p = props.calcParts
@@ -794,7 +817,7 @@ const disorderFormulaParts = (() => {
     ),
     directDmgMultZone: withTotal(
       buildStatSourceGroups({
-        keys: ['directDmgMult', 'directDmgMultFactor'],
+        keys: skillMultipliers?.direct.usesPanelBase === false ? ['directDmgMultFactor'] : ['directDmgMult', 'directDmgMultFactor'],
         externalPanel: external,
         sources,
         finalValues: {
@@ -802,11 +825,11 @@ const disorderFormulaParts = (() => {
           directDmgMultFactor: panel.directDmgMultFactor,
         },
       }),
-      formatDirectDmgMultZoneFormula(panel, p.directDmgMultZone),
+      formatDirectDmgMultZoneFormula(panel, p.directDmgMultZone, skillMultipliers?.direct),
     ),
     settlementDmgMultZone: withTotal(
       buildStatSourceGroups({
-        keys: ['settlementDmgMult', 'directDmgMultFactor'],
+        keys: skillMultipliers ? ['directDmgMultFactor'] : ['settlementDmgMult', 'directDmgMultFactor'],
         externalPanel: external,
         sources,
         finalValues: {
@@ -814,7 +837,7 @@ const disorderFormulaParts = (() => {
           directDmgMultFactor: panel.directDmgMultFactor,
         },
       }),
-      formatSettlementDmgMultZoneFormula(panel, p.settlementDmgMultZone),
+      formatSettlementDmgMultZoneFormula(panel, p.settlementDmgMultZone, skillMultipliers?.settlement),
     ),
     penRateRatio: withTotal(
       buildStatSourceGroups({
@@ -887,9 +910,11 @@ const disorderFormulaParts = (() => {
         label: '乘区组成',
         items: [
           ...customZoneItems,
-          `通用乘区 ${directFormulaParts[0]}`,
-          `${p.useSharpenFormula ? '锐爆区' : '暴击区'} ${directFormulaParts[1]}`,
-          `特殊乘区 ${directFormulaParts[2]}`,
+          // 逐行取各自的乘区值（不再按数组下标取值：下标与列项错位会漏掉易伤区并让后面整排错一格）
+          `通用乘区 ${formatFormulaNumber(p.generalMultiplier, 2)}`,
+          `易伤区 ${formatFormulaNumber(p.directVulnerableMultiplier)}`,
+          `${p.useSharpenFormula ? '锐爆区' : '暴击区'} ${formatFormulaNumber(p.critMultiplier)}`,
+          `特殊乘区 ${formatFormulaNumber(p.specialMultiplier)}`,
           `浸染增伤区 ${formatFormulaNumber(p.imbueDmgMultiplier)}`,
           ...(p.useSharpenFormula
             ? [`锐化伤害提升区 ${formatFormulaNumber(p.sharpenDmgMultiplier)}`]
@@ -950,10 +975,11 @@ const disorderFormulaParts = (() => {
           attributeAnomalyMultFactor: bonusPanel.attributeAnomalyMultFactor,
         },
       }),
-      `属性异常倍率区 max(0, ${formatFormulaNumber(bonusPanel.attributeAnomalyMult, 2)}%) × 修正 ${formatFormulaNumber(bonusPanel.attributeAnomalyMultFactor ?? 100, 2)}% = ${formatFormulaNumber(p.attributeAnomalyMultZone)}`,
+      `属性异常倍率区 max(0, ${formatFormulaNumber(bonusPanel.attributeAnomalyMult, 2)}%) × 面板修正 ${formatFormulaNumber(bonusPanel.attributeAnomalyMultFactor ?? 100, 2)}%${skillCorrectionText} = ${formatFormulaNumber(p.attributeAnomalyMultZone)}`,
       [
         `加算 ${formatFormulaNumber(bonusPanel.attributeAnomalyMult, 2)}% → ${formatFormulaNumber(Math.max(0, bonusPanel.attributeAnomalyMult / 100))}`,
         `倍率修正 ${formatFormulaNumber(bonusPanel.attributeAnomalyMultFactor ?? 100, 2)}% → ×${formatFormulaNumber((bonusPanel.attributeAnomalyMultFactor ?? 100) / 100)}`,
+        ...(skillCorrectionText ? [`招式修正 ${formatFormulaNumber(skillCorrection)}%`] : []),
         `= ${formatFormulaNumber(p.attributeAnomalyMultZone)}`,
       ],
     ),
@@ -977,18 +1003,23 @@ const disorderFormulaParts = (() => {
       buildStatSourceGroups({
         keys: ['anomalyReleaseMult', 'anomalyReleaseMultFactor'],
         externalPanel: bonusExternal,
+        externalKeyMap: skillMultipliers?.anomalyRelease.usesPanelBase === false ? { anomalyReleaseMult: null } : undefined,
         sources: bonusSources,
         finalValues: {
           anomalyReleaseMult: bonusPanel.anomalyReleaseMult,
           anomalyReleaseMultFactor: bonusPanel.anomalyReleaseMultFactor,
         },
       }),
-      `异放倍率区 max(0, ${formatFormulaNumber(bonusPanel.anomalyReleaseMult, 2)}%) × 修正 ${formatFormulaNumber(bonusPanel.anomalyReleaseMultFactor ?? 100, 2)}% = ${formatFormulaNumber(p.anomalyReleaseMultZone)}`,
-      [
-        `加算 ${formatFormulaNumber(bonusPanel.anomalyReleaseMult, 2)}% → ${formatFormulaNumber(Math.max(0, bonusPanel.anomalyReleaseMult / 100))}`,
-        `倍率修正 ${formatFormulaNumber(bonusPanel.anomalyReleaseMultFactor ?? 100, 2)}% → ×${formatFormulaNumber((bonusPanel.anomalyReleaseMultFactor ?? 100) / 100)}`,
-        `= ${formatFormulaNumber(p.anomalyReleaseMultZone)}`,
-      ],
+      skillMultipliers
+        ? formatEvaluatedSkillMultiplier('异放倍率区', skillMultipliers.anomalyRelease, p.anomalyReleaseMultZone)
+        : `异放倍率区 max(0, ${formatFormulaNumber(bonusPanel.anomalyReleaseMult, 2)}%) × 修正 ${formatFormulaNumber(bonusPanel.anomalyReleaseMultFactor ?? 100, 2)}% = ${formatFormulaNumber(p.anomalyReleaseMultZone)}`,
+      skillMultipliers
+        ? undefined
+        : [
+            `加算 ${formatFormulaNumber(bonusPanel.anomalyReleaseMult, 2)}% → ${formatFormulaNumber(Math.max(0, bonusPanel.anomalyReleaseMult / 100))}`,
+            `倍率修正 ${formatFormulaNumber(bonusPanel.anomalyReleaseMultFactor ?? 100, 2)}% → ×${formatFormulaNumber((bonusPanel.anomalyReleaseMultFactor ?? 100) / 100)}`,
+            `= ${formatFormulaNumber(p.anomalyReleaseMultZone)}`,
+          ],
     ),
     // 「异常综合暴击区」已删除（用户 2026-10-16：暴击按子类拆开，异放只吃自己的暴击字段）
     anomalyReleaseCritZone: withTotal(
@@ -1049,12 +1080,15 @@ const disorderFormulaParts = (() => {
           {
             label: p.mutationZone > 1 ? '乘区组成（含异化系数；不含子类增伤/倍率/暴击）' : '乘区组成（不含子类增伤/倍率/暴击）',
             items: [
-              `通用乘区 ${anomalyFormulaParts[0]}`,
-              `精通区 ${anomalyFormulaParts[1]}`,
-              `等级区 ${anomalyFormulaParts[2]}`,
+              // 逐行取各自的乘区值；「易伤区」「特殊乘区」也必须在列项里，缺行会让整排错位
+              `通用乘区 ${formatFormulaNumber(p.generalMultiplier, 2)}`,
+              `易伤区 ${formatFormulaNumber(p.anomalyVulnerableMultiplier)}`,
+              `精通区 ${formatFormulaNumber(p.masteryZone)}`,
+              `等级区 ${formatFormulaNumber(p.levelZone)}`,
               ...(p.mutationZone > 1
                 ? [`异化系数区 ${formatFormulaNumber(p.mutationZone)}`]
                 : []),
+              `特殊乘区 ${formatFormulaNumber(p.specialMultiplier)}`,
               `合计 ${formatNumber(anomalyBaseWithMutation)}`,
             ],
           },
@@ -1112,11 +1146,14 @@ const disorderFormulaParts = (() => {
         ...buildStatSourceGroups({
           keys: ['disorderBaseMult'],
           externalPanel: multExternal,
+          externalKeyMap: skillMultipliers?.disorderFromPanel === false ? { disorderBaseMult: null } : undefined,
           sources: multSources,
           finalValues: { disorderBaseMult: multPanel.disorderBaseMult },
         }),
       ],
-      `紊乱基础倍率 ${formatFormulaNumber(multPanel.disorderBaseMult, 2)}% = ${formatFormulaNumber(p.disorderBaseMultRatio)}`,
+      skillMultipliers
+        ? `紊乱基础倍率 ${formatFormulaNumber(p.disorderBaseMultRatio * 100, 2)}% = ${formatFormulaNumber(p.disorderBaseMultRatio)}`
+        : `紊乱基础倍率 ${formatFormulaNumber(multPanel.disorderBaseMult, 2)}% = ${formatFormulaNumber(p.disorderBaseMultRatio)}`,
     ),
     anomalyDuration: withTotal(
       [
@@ -1157,7 +1194,9 @@ const disorderFormulaParts = (() => {
       }),
       `紊乱增伤区 1 + ${formatFormulaNumber(bonusPanel.disorderDmgBonus, 2)}% = ${formatFormulaNumber(p.disorderDmgBonusZone)}`,
     ),
-    disorderZone: [
+    disorderZone: sub === 'disorder' && fixedFinalPercent != null
+      ? fixedFinalMultiplierTips(fixedFinalPercent, p.disorderMultFactor, p.disorderZone)
+      : [
       ...(producerExtraGroup.length ? producerExtraGroup : []),
       {
         label: '乘区组成',
@@ -1257,7 +1296,9 @@ const disorderFormulaParts = (() => {
       }),
       `乱流增伤区 1 + ${formatFormulaNumber(bonusPanel.turbulenceDmgBonus, 2)}% = ${formatFormulaNumber(p.turbulenceDmgBonusZone)}`,
     ),
-    turbulenceZone: [
+    turbulenceZone: sub === 'turbulence' && fixedFinalPercent != null
+      ? fixedFinalMultiplierTips(fixedFinalPercent, p.turbulenceMultFactor, p.turbulenceZone)
+      : [
       ...(producerExtraGroup.length ? producerExtraGroup : []),
       {
         label: '乘区组成',
@@ -1397,10 +1438,11 @@ const disorderFormulaParts = (() => {
           },
         }),
       ],
-      `耀变倍率区 max(0, ${formatFormulaNumber(bonusPanel.radianceMult, 2)}%) × 修正 ${formatFormulaNumber(bonusPanel.radianceMultFactor ?? 100, 2)}% = ${formatFormulaNumber(p.radianceMultZone)}`,
+      `耀变倍率区 max(0, ${formatFormulaNumber(bonusPanel.radianceMult, 2)}%) × 面板修正 ${formatFormulaNumber(bonusPanel.radianceMultFactor ?? 100, 2)}%${skillCorrectionText} = ${formatFormulaNumber(p.radianceMultZone)}`,
       [
         `加算 ${formatFormulaNumber(bonusPanel.radianceMult, 2)}% → ${formatFormulaNumber(Math.max(0, bonusPanel.radianceMult / 100))}`,
         `倍率修正 ${formatFormulaNumber(bonusPanel.radianceMultFactor ?? 100, 2)}% → ×${formatFormulaNumber((bonusPanel.radianceMultFactor ?? 100) / 100)}`,
+        ...(skillCorrectionText ? [`招式修正 ${formatFormulaNumber(skillCorrection)}%`] : []),
         `= ${formatFormulaNumber(p.radianceMultZone)}`,
       ],
     ),
@@ -1504,6 +1546,7 @@ const zoneTipKeys: Record<string, ValueTipsKey> = {
   易伤区:'vulnerableMultiplier',
   失衡易伤区:'staggerMultiplier',特殊乘区:'specialMultiplier',特殊倍率乘区:'specialMultZone',
   暴击区:'critMultiplier',锐爆区:'critMultiplier',贯穿增伤区:'pierceDmgMultiplier',
+  锐化伤害提升区:'sharpenDmgMultiplier',
   浸染增伤区:'imbueDmgMultiplier',
   最终伤害区:'finalDmgMultiplier',
   附加伤害:'additionalDamageFlat',
@@ -1519,11 +1562,19 @@ const zoneTipKeys: Record<string, ValueTipsKey> = {
   局内攻击力:'remielSelfInCombatAtk',局内精通区:'remielSelfInCombatMasteryZone',特殊等级区:'remielSelfSpecialLevelZone',
 }
 
+const dynamicAnomalyMultiplierRows = new Set([
+  '异常持续时间', '紊乱基础倍率', '紊乱补偿倍率', '乱流基础倍率', '乱流补偿倍率',
+])
+
 /** 招式详情格子只适配布局和格式，来源及公式复用正式详情投影。 */
 export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): EventZoneDisplayRow[] {
   const d=calculation.evaluation, tips=buildEventValueTips(calculation)
   const usages=d.damageInputUsages!.filter(usage=>usage.usedView!=='convertSourcePanel')
-  return buildSkillCalcZoneRows(d.result,d.hit.skill.damageType).filter(row=>row.zoneKey || row.label!=='通用乘区').map(row=>{
+  const usesFinalMultiplier = d.result.skillMultiplierEvaluation?.fixedFinalPercent != null
+  return buildSkillCalcZoneRows(d.result,d.hit.skill.damageType)
+    .filter(row => row.zoneKey || (row.label !== '通用乘区' &&
+      (!usesFinalMultiplier || !dynamicAnomalyMultiplierRows.has(row.label))))
+    .map(row=>{
     if (row.zoneKey) {
       const formula = formatCustomZoneFormula(d.result.zones?.[row.zoneKey])
       return {

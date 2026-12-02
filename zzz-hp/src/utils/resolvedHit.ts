@@ -8,8 +8,6 @@ import type {
   SkillCalcContext,
   SkillGroup,
   SkillGroupMember,
-  SkillMatchCoord,
-  SkillSubcategory,
   StaggerPhase,
 } from '@/types/calculator'
 import type {
@@ -42,13 +40,14 @@ import {
   skillGroupMemberKey,
   sortSkillGroupMembers,
 } from '@/utils/skillGroup'
-import { buildSkillMatchCoords, firstSkillCategoryCoord, skillTypesIncludeFollowUp } from '@/utils/skillTypes'
+import { skillTypesIncludeFollowUp } from '@/utils/skillTypes'
 import { mergeFlowBuffOverride } from '@/utils/flowBuffTable'
 import { AGENT_ELEMENTS, type AgentElement } from '@/utils/calculatorUi'
 import {
   resolveEffectiveBaseMult,
   type SkillTalentLevels,
 } from '@/utils/skillTalentLevels'
+import { resolveSkillMultiplierSettings } from '@shared/skillDefinition.js'
 
 export function newLocalId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -144,7 +143,6 @@ export interface ResolvedHit {
   /** 直伤第二级：普通直伤 / 命破 / 锋御（异常类固定 normal，不参与匹配） */
   directSubKind: 'normal' | 'pierce' | 'sharpen'
   /** 招式类型翻译成的旧 Buff 坐标，命中任意一个即生效；空数组 = 不吃招式限定 Buff */
-  coords: SkillMatchCoord[]
   isFollowUp: boolean
   /** 招式倍率 + 准备阶段增量，已并入旧的覆写结构 */
   multOverrides: DamageEventMultOverrides | null
@@ -188,18 +186,15 @@ export function resolveEventElement(
   return normalizeEventElement(agents.find(agent => agent.id === agentId)?.element)
 }
 
-/** 每种伤害类型的倍率写到哪两个覆写字段 */
-const MULT_FIELDS: Record<
-  Skill['damageType'],
-  { mult: keyof DamageEventMultOverrides; factor: keyof DamageEventMultOverrides }
-> = {
-  direct: { mult: 'directDmgMult', factor: 'directDmgMultFactor' },
-  sharpen: { mult: 'directDmgMult', factor: 'directDmgMultFactor' },
-  attributeAnomaly: { mult: 'attributeAnomalyMult', factor: 'attributeAnomalyMultFactor' },
-  anomalyRelease: { mult: 'anomalyReleaseMult', factor: 'anomalyReleaseMultFactor' },
-  disorder: { mult: 'disorderZoneMult', factor: 'disorderBaseMultFactor' },
-  turbulence: { mult: 'turbulenceZoneMult', factor: 'turbulenceBaseMultFactor' },
-  radiance: { mult: 'radianceMult', factor: 'radianceMultFactor' },
+/** 各伤害类型的显式招式倍率写入对应的事件覆写字段。 */
+const SKILL_MULTIPLIER_FIELDS: Record<Skill['damageType'], keyof DamageEventMultOverrides> = {
+  direct: 'directDmgMult',
+  sharpen: 'directDmgMult',
+  attributeAnomaly: 'attributeAnomalyMult',
+  anomalyRelease: 'anomalyReleaseMult',
+  disorder: 'disorderZoneMult',
+  turbulence: 'turbulenceZoneMult',
+  radiance: 'radianceMult',
 }
 
 function buildMultOverrides(
@@ -207,17 +202,13 @@ function buildMultOverrides(
   extraMods: PreparedSkillExtraMods | null | undefined,
   effectiveBaseMult: number,
 ): DamageEventMultOverrides | null {
-  const fields = MULT_FIELDS[skill.damageType]
   const overrides: DamageEventMultOverrides = {}
 
-  // 倍率 0 沿用旧语义：未设置，回落面板 / 招式小类默认值
-  const base = Number(effectiveBaseMult) || 0
-  const extraBase = Number(extraMods?.baseMult) || 0
-  const total = base + extraBase
-  if (total !== 0) overrides[fields.mult] = total
-
-  const factor = Number(skill.baseMultFactor)
-  if (Number.isFinite(factor) && factor !== 100) overrides[fields.factor] = factor
+  // 固定与成长的 0 是实际输入，事件模式则采用自身的取值来源。
+  if (resolveSkillMultiplierSettings(skill).multiplierMode !== 'event') {
+    const extraBase = Number(extraMods?.baseMult) || 0
+    overrides[SKILL_MULTIPLIER_FIELDS[skill.damageType]] = effectiveBaseMult + extraBase
+  }
 
   if (skill.damageType === 'direct') {
     const settlement = (Number(skill.settlementMult) || 0) + (Number(extraMods?.settlementMult) || 0)
@@ -225,6 +216,33 @@ function buildMultOverrides(
   }
 
   return Object.keys(overrides).length > 0 ? overrides : null
+}
+
+/** 本事件实际采用的倍率来源（Spec §3.1、§4.3；P3b 事件接线）。 */
+export type EventSkillMultiplierSource = 'fixed' | 'growth' | 'event' | 'prepared'
+
+/** 本次事件写进倍率覆写的合计%：紊乱/乱流为最终倍率，其余为该类型倍率。 */
+function readHitAppliedMultPercent(hit: Pick<ResolvedHit, 'skill' | 'multOverrides'>): number {
+  const overrides = hit.multOverrides
+  if (!overrides) return 0
+  if (hit.skill.damageType === 'disorder') {
+    return Number(overrides.disorderZoneMult ?? overrides.disorderBaseMult ?? 0)
+  }
+  if (hit.skill.damageType === 'turbulence') {
+    return Number(overrides.turbulenceZoneMult ?? overrides.turbulenceBaseMult ?? 0)
+  }
+  return Number(overrides[SKILL_MULTIPLIER_FIELDS[hit.skill.damageType]] ?? 0)
+}
+
+/**
+ * 以有效招式模式确定倍率来源。固定或成长的实际合计受准备项改变时记作 prepared，
+ * 包括准备项将倍率抵消为 0 的情况。
+ */
+export function resolveHitSkillMultiplierSource(hit: ResolvedHit): EventSkillMultiplierSource {
+  const { multiplierMode } = resolveSkillMultiplierSettings(hit.skill)
+  if (multiplierMode === 'event') return 'event'
+  if (readHitAppliedMultPercent(hit) !== hit.effectiveBaseMult) return 'prepared'
+  return multiplierMode
 }
 
 function hasPanelMods(extraMods: PreparedSkillExtraMods | null | undefined): boolean {
@@ -240,7 +258,6 @@ export interface ResolveFlowOptions {
   teamSlots: Array<{ agentId: string; rank?: number }>
   findSkill: (skillId: string) => Skill | null
   findSkillGroup?: (groupId: string) => SkillGroup | null
-  skillSubcategories?: SkillSubcategory[] | null
   /** 每人五大类技能等级；缺省按 L12，并按该槽影画上下限钳制 */
   skillTalentLevelsByAgent?: Record<string, SkillTalentLevels | Partial<SkillTalentLevels> | null>
   /** 招式持有者职业（判定直伤第二级：命破 / 锋御） */
@@ -281,17 +298,6 @@ function resolveOne(
   },
 ): ResolvedHit {
   const { damageKind, anomalySubKind } = mapEventKindToCalc(skill.damageType)
-  const anchorId = skill.buffAnchorId?.trim() || null
-  const anchorCategory = anchorId
-    ? (options.skillSubcategories?.find((item) => item.id === anchorId)?.categoryId ?? null)
-    : null
-
-  const coords = buildSkillMatchCoords({
-    skillTypes: skill.skillTypes,
-    buffAnchorId: anchorId,
-    buffAnchorCategory: anchorCategory,
-  })
-
   const defaults = defaultAnomalyAgents(skill.damageType, ownerAgentId)
   const stagger = overrides?.staggerPhase ?? entry.staggerPhase
   const count =
@@ -334,7 +340,6 @@ function resolveOne(
     damageKind,
     anomalySubKind,
     directSubKind,
-    coords,
     isFollowUp: skillTypesIncludeFollowUp(skill.skillTypes),
     multOverrides: buildMultOverrides(skill, prepared.extraMods, effectiveBaseMult),
     panelMods: hasPanelMods(prepared.extraMods) ? (prepared.extraMods ?? null) : null,
@@ -562,9 +567,6 @@ export function buildGenericPanelSkillContext(options?: {
 }): SkillCalcContext {
   return {
     damageKind: options?.damageKind ?? 'direct',
-    categoryId: 'basic',
-    subcategoryId: null,
-    coords: [],
     element: options?.element,
     staggerPhase: options?.staggerPhase,
     isFollowUp: false,
@@ -578,14 +580,11 @@ export function buildSkillContextFromHit(
   hit: ResolvedHit,
   element: string | undefined,
 ): SkillCalcContext {
-  const categoryCoord = firstSkillCategoryCoord(hit.coords)
   return {
     damageKind: hit.damageKind,
-    // categoryId / subcategoryId 仅为兼容旧签名，实际匹配一律走 coords
-    categoryId: categoryCoord?.category ?? 'basic',
-    subcategoryId: categoryCoord?.subcategoryId ?? null,
-    coords: hit.coords,
     element,
+    skillId: hit.skill.id,
+    skillTypes: hit.skill.skillTypes,
     staggerPhase: hit.staggerPhase,
     isFollowUp: hit.isFollowUp,
     anomalySubKind: hit.anomalySubKind,

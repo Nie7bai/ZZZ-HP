@@ -68,7 +68,7 @@ function ctxWith(skillExtra = {}, ctxExtra = {}) {
       damageKind: 'direct',
       categoryId: 'basic',
       subcategoryId: null,
-      coords: [{ category: 'basic', subcategoryId: null }],
+      skillTypes: ['basic'],
       element: '电',
       staggerPhase: 'stagger',
       isFollowUp: false,
@@ -82,7 +82,7 @@ console.log('\n[1] 往返不读 legacyBuffEffect')
 {
   const fx = fixedEffect('keep', 'dmgBonus', 12, {
     scope: 'skill',
-    skillTargets: [{ category: 'basic', subcategoryId: null }],
+    skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
   })
   const inst = instantiateBuffEffect(fx, { sourceKey: 'agent-0-0' })
   fx.value = 999
@@ -90,9 +90,9 @@ console.log('\n[1] 往返不读 legacyBuffEffect')
   check('往返仍是 12', back.value === 12, `${back.value}`)
   check('id 保留', back.id === 'keep')
   check('scope 不再写', back.scope === undefined)
-  check('招式大类普通攻击', back.skillTargets?.[0]?.category === 'basic')
-  const spec = adaptBuffEffect(fixedEffect('s', 'dmgBonus', 1, { scope: 'skill', skillTargets: [{ category: 'basic', subcategoryId: null }] }))
-  check('adapt 抄上 skillTargets', spec.conditions.skillTargets?.[0]?.category === 'basic')
+  check('招式大类普通攻击', back.skillTargets?.[0]?.skillType === 'basic')
+  const spec = adaptBuffEffect(fixedEffect('s', 'dmgBonus', 1, { scope: 'skill', skillTargets: [{ kind: 'skillType', skillType: 'basic' }] }))
+  check('adapt 抄上 skillTargets', spec.conditions.skillTargets?.[0]?.skillType === 'basic')
   check('scope=skill 不产 damageTypes', spec.conditions.damageTypes?.length === 0)
 }
 
@@ -104,13 +104,13 @@ console.log('\n[2] 通用 / 招式 / 失衡 / 默认关')
 
   const scoped = [fixedEffect('sc', 'dmgBonus', 15, {
     scope: 'skill',
-    skillTargets: [{ category: 'basic', subcategoryId: null }],
+    skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
   })]
   dual('普攻限定只吃普攻', scoped, basicCtx)
   const ult = dual(
     '普攻限定不吃终结技',
     scoped,
-    ctxWith({ categoryId: 'ultimate', coords: [{ category: 'ultimate', subcategoryId: null }] }),
+    ctxWith({ categoryId: 'ultimate', skillTypes: ['ultimate'] }),
   )
   check('终结技增伤为 0', (ult.via.dmgBonus ?? 0) === 0)
 
