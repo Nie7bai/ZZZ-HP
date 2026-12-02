@@ -42,7 +42,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/soldier11.webp",
       "supportNeeds": [],
@@ -1526,7 +1526,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "支援",
       "avatar_image": "/character/alexandrina.webp",
       "supportNeeds": [
@@ -3240,7 +3240,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "命破",
       "avatar_image": "/character/yixuan.webp",
       "supportNeeds": [],
@@ -4880,7 +4880,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "命破",
       "avatar_image": "/character/yidhari.webp",
       "supportNeeds": [],
@@ -6508,7 +6508,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/evelyn.webp",
       "supportNeeds": [],
@@ -8022,7 +8022,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/pyrois.webp",
       "supportNeeds": [],
@@ -9488,7 +9488,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "锋御",
       "avatar_image": "/character/claret.webp",
       "supportNeeds": [],
@@ -11090,7 +11090,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "防护",
       "avatar_image": "/character/caesar.webp",
       "supportNeeds": [],
@@ -12676,7 +12676,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "支援",
       "avatar_image": "/character/sunna.webp",
       "supportNeeds": [],
@@ -14272,7 +14272,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "击破",
       "avatar_image": "/character/nangongyu.webp",
       "supportNeeds": [],
@@ -16010,6 +16010,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/avatar_female_size03_kafka_en.webp",
       "supportNeeds": [],
@@ -17913,8 +17914,7 @@
         "",
         "",
         ""
-      ],
-      "updatedAt": "2026-11-28T04:16:52.000Z"
+      ]
     },
     {
       "id": "lucia",
@@ -17958,7 +17958,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "支援",
       "avatar_image": "/character/lucia.webp",
       "supportNeeds": [
@@ -19798,7 +19798,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/corin.webp",
       "supportNeeds": [],
@@ -21264,7 +21264,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/yeshunguang.webp",
       "supportNeeds": [],
@@ -22798,7 +22798,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/orphie_magus.webp",
       "supportNeeds": [],
@@ -24542,7 +24542,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "支援",
       "avatar_image": "/character/nicole.webp",
       "supportNeeds": [],
@@ -25934,7 +25934,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/anton.webp",
       "supportNeeds": [],
@@ -27394,7 +27394,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "击破",
       "avatar_image": "/character/anby.webp",
       "supportNeeds": [],
@@ -28704,7 +28704,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/cissia.webp",
       "supportNeeds": [],
@@ -30512,7 +30512,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/xigelide.webp",
       "supportNeeds": [],
@@ -32232,7 +32232,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/seed.webp",
       "supportNeeds": [],
@@ -34008,7 +34008,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "击破",
       "avatar_image": "/character/trigger.webp",
       "supportNeeds": [],
@@ -35496,6 +35496,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "锋御",
       "avatar_image": "/character/sunbringer.webp",
       "supportNeeds": [],
@@ -37736,8 +37737,7 @@
         "原文：挽昼造成的伤害提升10%；进入战场时，挽昼立即获得1000点喧响值，在勘域模式中此效果180秒内最多触发一次；挽昼首次发动[普通攻击：执旌·聚锋]后，下次发动[强化特殊技：燃灯·永昼之炬]或[终结技：「此愿，重塑万象」]使目标积攒[烬痕]时，该招式的[烬痕]积攒量额外提升65%，在勘域模式中此效果改为此后每180秒可触发一次。\n[关键字 1] 属性=增伤 元素=无 动作=提升 数值=10 单位=% 目标=自身 条件=无 队友职业（满足任一）=无 作用域=无 层数=无 默认启用=无 时长=无 对象=无\n[关键字 2] 属性=烬痕积攒量提升 元素=无 动作=提升 数值=65 单位=% 目标=自身 条件=无法提取 队友职业（满足任一）=无 作用域=无 层数=无 默认启用=无 时长=无 对象=当前招式",
         "",
         "原文：挽昼发动招式造成的伤害无视目标15%的防御力；进入战场时，挽昼获得1次额外的[整备]效果，在勘域模式中此效果改为每180秒可触发一次；挽昼发动[终结技：「此愿，重塑万象」]触发[烬灭]后，将快速衔接发动一次特殊的[强化特殊技：燃灯·永昼之炬]，无需消耗[旗令]；该次[强化特殊技：燃灯·永昼之炬]不造成实际伤害，但会直接为目标附加[烬痕]，附加量等同于此次[终结技：「此愿，重塑万象」]为目标积攒的[烬痕]量的80%，随后消除目标所有[烬痕]，触发一次[烬灭]。\n[关键字] 属性=减防 元素=无 动作=无视 数值=15 单位=% 目标=自身 条件=无 队友职业（满足任一）=无 作用域=无 层数=无 默认启用=无 时长=无 对象=敌人"
-      ],
-      "updatedAt": "2026-12-01T05:58:41.000Z"
+      ]
     },
     {
       "id": "sbilly",
@@ -37781,7 +37781,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "命破",
       "avatar_image": "/character/sbilly.webp",
       "supportNeeds": [],
@@ -39457,7 +39457,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/miyabi.webp",
       "supportNeeds": [],
@@ -41135,7 +41135,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/promeia.webp",
       "supportNeeds": [],
@@ -43073,7 +43073,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "防护",
       "avatar_image": "/character/benbigger.webp",
       "supportNeeds": [],
@@ -44363,7 +44363,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/zhuyuan.webp",
       "supportNeeds": [],
@@ -45865,7 +45865,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/burnice.webp",
       "supportNeeds": [],
@@ -47875,7 +47875,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "支援",
       "avatar_image": "/character/yuzuha.webp",
       "supportNeeds": [],
@@ -50025,7 +50025,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/yanagi.webp",
       "supportNeeds": [],
@@ -51803,7 +51803,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/grace.webp",
       "supportNeeds": [],
@@ -53357,7 +53357,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "击破",
       "avatar_image": "/character/jufufu.webp",
       "supportNeeds": [],
@@ -55321,7 +55321,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/billy.webp",
       "supportNeeds": [],
@@ -56811,7 +56811,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "击破",
       "avatar_image": "/character/pulchra.webp",
       "supportNeeds": [],
@@ -58313,7 +58313,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "击破",
       "avatar_image": "/character/Roxy.webp",
       "supportNeeds": [],
@@ -60109,7 +60109,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/piper.webp",
       "supportNeeds": [],
@@ -61493,7 +61493,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/harumasa.webp",
       "supportNeeds": [],
@@ -63157,7 +63157,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "防护",
       "avatar_image": "/character/panyinhu.webp",
       "supportNeeds": [
@@ -64567,7 +64567,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "防护",
       "avatar_image": "/character/zhao.webp",
       "supportNeeds": [
@@ -66281,7 +66281,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/alice.webp",
       "supportNeeds": [],
@@ -67885,7 +67885,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/aria.webp",
       "supportNeeds": [],
@@ -69975,7 +69975,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/nekomata.webp",
       "supportNeeds": [],
@@ -71557,7 +71557,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "击破",
       "avatar_image": "/character/koleda.webp",
       "supportNeeds": [],
@@ -73129,7 +73129,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "击破",
       "avatar_image": "/character/dialyn.webp",
       "supportNeeds": [],
@@ -74647,7 +74647,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "命破",
       "avatar_image": "/character/manato.webp",
       "supportNeeds": [],
@@ -76235,7 +76235,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "防护",
       "avatar_image": "/character/avatar_female_size02_robin_en.webp",
       "supportNeeds": [],
@@ -78015,7 +78015,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/jane.webp",
       "supportNeeds": [],
@@ -80597,7 +80597,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/velina.webp",
       "supportNeeds": [],
@@ -82659,7 +82659,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "支援",
       "avatar_image": "/character/astrayao.webp",
       "supportNeeds": [
@@ -84279,7 +84279,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "命破",
       "avatar_image": "/character/banyue.webp",
       "supportNeeds": [],
@@ -86079,7 +86079,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/ellen.webp",
       "supportNeeds": [],
@@ -87789,7 +87789,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "支援",
       "avatar_image": "/character/soukaku.webp",
       "supportNeeds": [],
@@ -89241,7 +89241,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "击破",
       "avatar_image": "/character/lycaon.webp",
       "supportNeeds": [],
@@ -90623,7 +90623,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "击破",
       "avatar_image": "/character/lighter.webp",
       "supportNeeds": [],
@@ -92337,7 +92337,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/pheony.webp",
       "supportNeeds": [],
@@ -94713,7 +94713,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/remiel.webp",
       "supportNeeds": [],
@@ -96993,6 +96993,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "异常",
       "avatar_image": "/character/vivian.webp",
       "supportNeeds": [],
@@ -99372,8 +99373,7 @@
         "",
         "",
         ""
-      ],
-      "updatedAt": "2026-11-28T04:13:21.000Z"
+      ]
     },
     {
       "id": "norma",
@@ -99417,7 +99417,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "击破",
       "avatar_image": "/character/norma.webp",
       "supportNeeds": [],
@@ -101095,7 +101095,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "防护",
       "avatar_image": "/character/seth.webp",
       "supportNeeds": [],
@@ -102513,7 +102513,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/severian.webp",
       "supportNeeds": [],
@@ -104039,7 +104039,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/hugo.webp",
       "supportNeeds": [],
@@ -106131,7 +106131,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "强攻",
       "avatar_image": "/character/s0anby.webp",
       "supportNeeds": [],
@@ -107811,7 +107811,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-27T07:46:38.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "支援",
       "avatar_image": "/character/lucy.webp",
       "supportNeeds": [
@@ -109147,7 +109147,7 @@
         "specialMult": 100,
         "mutationCoeff": 0
       },
-      "updatedAt": "2026-11-30T02:24:07.000Z",
+      "updatedAt": "2026-12-02T16:50:56.000Z",
       "profession": "击破",
       "avatar_image": "/character/qingyi.webp",
       "supportNeeds": [],
@@ -276217,98 +276217,6 @@
   ],
   "skills": [
     {
-      "id": "sk-public-anomaly-wind",
-      "agentId": "",
-      "name": "风属性异常",
-      "source": "preset",
-      "damageType": "attributeAnomaly",
-      "skillTypes": [],
-      "baseMult": 1250,
-      "settlementMult": 0,
-      "multSource": null,
-      "element": "风",
-      "ownerGroupId": null,
-      "note": "",
-      "creationSource": "manual",
-      "clonedFromSkillId": null,
-      "multiplierMode": "fixed",
-      "multiplierTalentLevelKey": null,
-      "multiplierCorrectionPercent": 100,
-      "isPolarDisorder": false,
-      "cloneRelationMode": "none",
-      "definitionRevision": "skdef-7c1d9dde717d9240564e9f7e",
-      "cloneSourceRevision": null
-    },
-    {
-      "id": "sk-public-anomaly-fire",
-      "agentId": "",
-      "name": "火属性异常",
-      "source": "preset",
-      "damageType": "attributeAnomaly",
-      "skillTypes": [],
-      "baseMult": 50,
-      "settlementMult": 0,
-      "multSource": null,
-      "element": "火",
-      "ownerGroupId": null,
-      "note": "",
-      "creationSource": "manual",
-      "clonedFromSkillId": null,
-      "multiplierMode": "fixed",
-      "multiplierTalentLevelKey": null,
-      "multiplierCorrectionPercent": 100,
-      "isPolarDisorder": false,
-      "cloneRelationMode": "none",
-      "definitionRevision": "skdef-7fc680c8baaf80b7c6782134",
-      "cloneSourceRevision": null
-    },
-    {
-      "id": "sk-public-anomaly-electric",
-      "agentId": "",
-      "name": "电属性异常",
-      "source": "preset",
-      "damageType": "attributeAnomaly",
-      "skillTypes": [],
-      "baseMult": 125,
-      "settlementMult": 0,
-      "multSource": null,
-      "element": "电",
-      "ownerGroupId": null,
-      "note": "",
-      "creationSource": "manual",
-      "clonedFromSkillId": null,
-      "multiplierMode": "fixed",
-      "multiplierTalentLevelKey": null,
-      "multiplierCorrectionPercent": 100,
-      "isPolarDisorder": false,
-      "cloneRelationMode": "none",
-      "definitionRevision": "skdef-eeffad47e2691c621cae9e5f",
-      "cloneSourceRevision": null
-    },
-    {
-      "id": "sk-public-anomaly-physical",
-      "agentId": "",
-      "name": "物理属性异常",
-      "source": "preset",
-      "damageType": "attributeAnomaly",
-      "skillTypes": [],
-      "baseMult": 713,
-      "settlementMult": 0,
-      "multSource": null,
-      "element": "物理",
-      "ownerGroupId": null,
-      "note": "",
-      "creationSource": "manual",
-      "clonedFromSkillId": null,
-      "multiplierMode": "fixed",
-      "multiplierTalentLevelKey": null,
-      "multiplierCorrectionPercent": 100,
-      "isPolarDisorder": false,
-      "cloneRelationMode": "none",
-      "definitionRevision": "skdef-4991f718bb379632e5866071",
-      "cloneSourceRevision": null
-    },
-    {
       "id": "sk-public-anomaly-ether",
       "agentId": "",
       "name": "以太属性异常",
@@ -276352,6 +276260,98 @@
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
       "definitionRevision": "skdef-ff397bb2f3f6fc69378a6f07",
+      "cloneSourceRevision": null
+    },
+    {
+      "id": "sk-public-anomaly-fire",
+      "agentId": "",
+      "name": "火属性异常",
+      "source": "preset",
+      "damageType": "attributeAnomaly",
+      "skillTypes": [],
+      "baseMult": 50,
+      "settlementMult": 0,
+      "multSource": null,
+      "element": "火",
+      "ownerGroupId": null,
+      "note": "",
+      "creationSource": "manual",
+      "clonedFromSkillId": null,
+      "multiplierMode": "fixed",
+      "multiplierTalentLevelKey": null,
+      "multiplierCorrectionPercent": 100,
+      "isPolarDisorder": false,
+      "cloneRelationMode": "none",
+      "definitionRevision": "skdef-7fc680c8baaf80b7c6782134",
+      "cloneSourceRevision": null
+    },
+    {
+      "id": "sk-public-anomaly-physical",
+      "agentId": "",
+      "name": "物理属性异常",
+      "source": "preset",
+      "damageType": "attributeAnomaly",
+      "skillTypes": [],
+      "baseMult": 713,
+      "settlementMult": 0,
+      "multSource": null,
+      "element": "物理",
+      "ownerGroupId": null,
+      "note": "",
+      "creationSource": "manual",
+      "clonedFromSkillId": null,
+      "multiplierMode": "fixed",
+      "multiplierTalentLevelKey": null,
+      "multiplierCorrectionPercent": 100,
+      "isPolarDisorder": false,
+      "cloneRelationMode": "none",
+      "definitionRevision": "skdef-4991f718bb379632e5866071",
+      "cloneSourceRevision": null
+    },
+    {
+      "id": "sk-public-anomaly-electric",
+      "agentId": "",
+      "name": "电属性异常",
+      "source": "preset",
+      "damageType": "attributeAnomaly",
+      "skillTypes": [],
+      "baseMult": 125,
+      "settlementMult": 0,
+      "multSource": null,
+      "element": "电",
+      "ownerGroupId": null,
+      "note": "",
+      "creationSource": "manual",
+      "clonedFromSkillId": null,
+      "multiplierMode": "fixed",
+      "multiplierTalentLevelKey": null,
+      "multiplierCorrectionPercent": 100,
+      "isPolarDisorder": false,
+      "cloneRelationMode": "none",
+      "definitionRevision": "skdef-eeffad47e2691c621cae9e5f",
+      "cloneSourceRevision": null
+    },
+    {
+      "id": "sk-public-anomaly-wind",
+      "agentId": "",
+      "name": "风属性异常",
+      "source": "preset",
+      "damageType": "attributeAnomaly",
+      "skillTypes": [],
+      "baseMult": 1250,
+      "settlementMult": 0,
+      "multSource": null,
+      "element": "风",
+      "ownerGroupId": null,
+      "note": "",
+      "creationSource": "manual",
+      "clonedFromSkillId": null,
+      "multiplierMode": "fixed",
+      "multiplierTalentLevelKey": null,
+      "multiplierCorrectionPercent": 100,
+      "isPolarDisorder": false,
+      "cloneRelationMode": "none",
+      "definitionRevision": "skdef-7c1d9dde717d9240564e9f7e",
       "cloneSourceRevision": null
     },
     {
