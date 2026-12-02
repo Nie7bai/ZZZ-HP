@@ -37,11 +37,23 @@ export const CATEGORY_MAP = Object.freeze({
 })
 
 const TARGET_TABLES = {
+  // 计算器实体：角色影画 / 音擎精炼 / 驱动盘四件套 / 邦布改装
+  character: ['mindscape_buffs', 'raw_json'],
+  'W-Engine': ['fixed_buffs', 'refinement_buffs', 'raw_json'],
+  drive_disc: ['two_piece_mods', 'four_piece_buffs', 'raw_json'],
+  bangboo: ['fixed_mods', 'refinement_mods', 'raw_json'],
+  // 词条预设与其它增益容器
+  affix_preset_entry: ['raw_json', 'effect_json'],
+  affix_preset_group: ['raw_json'],
   buff: ['effect_blocks'],
   boss_info: ['field_buff_sets', 'field_buff_effect_blocks'],
   deduction_node: ['buffs_json'],
-  calculator_shared_scheme: ['dependencies'],
+  calculator_shared_scheme: ['payload', 'dependencies'],
+  calculator_damage_event_modes: ['events_json'],
 }
+
+/** 各表主键列（affix_preset_group 用名字做主键） */
+const PRIMARY_KEY = { affix_preset_group: 'name' }
 
 /** all-special-xxxx / all-dodge-xxxx → 对应招式类型；非公共小类返回 null */
 export function categoryFromSubcategory(sub) {
@@ -149,7 +161,7 @@ async function main() {
       }
       if (!Object.keys(patch).length) continue
       touched += 1
-      updates.push({ table, id: row.id, patch })
+      updates.push({ table, id: row[PRIMARY_KEY[table] ?? 'id'], patch })
     }
     console.log(`${table}: ${rows.length} 行，待更新 ${touched} 行`)
   }
@@ -176,7 +188,8 @@ async function main() {
     const columns = Object.keys(item.patch)
     const sets = columns.map((column) => `\`${column}\` = ?`).join(', ')
     const values = columns.map((column) => JSON.stringify(item.patch[column]))
-    await pool.query(`UPDATE \`${item.table}\` SET ${sets} WHERE \`id\` = ?`, [...values, item.id])
+    const keyColumn = PRIMARY_KEY[item.table] ?? 'id'
+    await pool.query(`UPDATE \`${item.table}\` SET ${sets} WHERE \`${keyColumn}\` = ?`, [...values, item.id])
   }
   console.log(`已更新 ${updates.length} 行`)
   await pool.end()
