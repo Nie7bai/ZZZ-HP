@@ -280,9 +280,10 @@ $serverSteps = if ($FullPack) {
     '6. node scripts/seed_changelog.mjs',
     '7. node scripts/import-calculator-buffs.mjs',
     '8. node scripts/import-affix-preset.mjs (词条预设已是新 schema；少跑会 500：词条仍含旧招式字段)',
-    '9. (optional) node scripts/check-remiel.mjs',
-    '10. Restart backend: npm start (dist already in zip — skip frontend build)',
-    '11. Hard refresh browser; admin login; spot-check calculator + OCR'
+    '9. node scripts/migrate-legacy-skill-fields.mjs (环境 Buff/怪物图鉴/推演节点残留旧招式字段；少跑导入导出会 500)',
+    '10. (optional) node scripts/check-remiel.mjs',
+    '11. Restart backend: npm start (dist already in zip — skip frontend build)',
+    '12. Hard refresh browser; admin login; spot-check calculator + OCR'
   )
 }
 else {
@@ -295,9 +296,10 @@ else {
     '6. node scripts/seed_changelog.mjs',
     '7. node scripts/import-calculator-buffs.mjs',
     '8. node scripts/import-affix-preset.mjs (词条预设已是新 schema；少跑会 500：词条仍含旧招式字段)',
-    '9. cd ../zzz-hp && npm install && npm run build',
-    '10. cd ../zzz-hp-backend && npm start',
-    '11. Hard refresh browser; admin login'
+    '9. node scripts/migrate-legacy-skill-fields.mjs (环境 Buff/怪物图鉴/推演节点残留旧招式字段；少跑导入导出会 500)',
+    '10. cd ../zzz-hp && npm install && npm run build',
+    '11. cd ../zzz-hp-backend && npm start',
+    '12. Hard refresh browser; admin login'
   )
 }
 
