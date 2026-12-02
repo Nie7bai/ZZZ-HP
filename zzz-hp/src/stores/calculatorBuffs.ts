@@ -40,6 +40,7 @@ import type {
 import {
   isCustomSkillMigrationRequiredError,
   loadCustomSkills,
+  migrateLegacyCustomSkills,
   removeCustomSkill,
   upsertCustomSkill,
 } from '@/utils/skillLibrary'
@@ -519,6 +520,18 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
           presetSkillGroups.value = []
         }
         customSkillGroups.value = loadCustomSkillGroups()
+        // 个人招式存储若是迁移前格式，先做一次性迁移（原始字节已备份），再读目录
+        const customSkillMigration = migrateLegacyCustomSkills()
+        if (customSkillMigration.migrated > 0) {
+          console.info(
+            `[计算器] 已迁移 ${customSkillMigration.migrated} 条旧个人招式，原始数据备份在 ${customSkillMigration.backupKey}`,
+          )
+        } else if (customSkillMigration.blocked.length > 0) {
+          console.warn(
+            '[计算器] 个人招式存在无法自动迁移的旧记录：',
+            customSkillMigration.blocked,
+          )
+        }
         customSkills.value = loadCustomSkills()
         invalidateBuffCatalogCache()
         loaded.value = true
