@@ -279,9 +279,10 @@ $serverSteps = if ($FullPack) {
     '5. node scripts/set-admin-password.mjs (rotates password and revokes all admin sessions)',
     '6. node scripts/seed_changelog.mjs',
     '7. node scripts/import-calculator-buffs.mjs',
-    '8. (optional) node scripts/check-remiel.mjs',
-    '9. Restart backend: npm start (dist already in zip — skip frontend build)',
-    '10. Hard refresh browser; admin login; spot-check calculator + OCR'
+    '8. node scripts/import-affix-preset.mjs (词条预设已是新 schema；少跑会 500：词条仍含旧招式字段)',
+    '9. (optional) node scripts/check-remiel.mjs',
+    '10. Restart backend: npm start (dist already in zip — skip frontend build)',
+    '11. Hard refresh browser; admin login; spot-check calculator + OCR'
   )
 }
 else {
@@ -293,9 +294,10 @@ else {
     '5. node scripts/set-admin-password.mjs (rotates password and revokes all admin sessions)',
     '6. node scripts/seed_changelog.mjs',
     '7. node scripts/import-calculator-buffs.mjs',
-    '8. cd ../zzz-hp && npm install && npm run build',
-    '9. cd ../zzz-hp-backend && npm start',
-    '10. Hard refresh browser; admin login'
+    '8. node scripts/import-affix-preset.mjs (词条预设已是新 schema；少跑会 500：词条仍含旧招式字段)',
+    '9. cd ../zzz-hp && npm install && npm run build',
+    '10. cd ../zzz-hp-backend && npm start',
+    '11. Hard refresh browser; admin login'
   )
 }
 
