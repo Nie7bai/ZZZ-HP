@@ -326,12 +326,16 @@ function recordFilteredTeam(rec: SkillFlowDamageRecord): number {
   }, 0)
 }
 
-function teamDeltaBase(index: number): SkillFlowDamageRecord | undefined {
+function teamDeltaBaseIndex(index: number): number {
   const rec = records.value[index]
-  if (!rec) return undefined
-  if (recordRefId.value === RECORD_REF_PREV) return records.value[index - 1]
-  if (recordRefId.value === rec.id) return undefined
-  return records.value.find((item) => item.id === recordRefId.value)
+  if (!rec) return -1
+  if (recordRefId.value === RECORD_REF_PREV) return index - 1
+  if (recordRefId.value === rec.id) return -1
+  return records.value.findIndex((item) => item.id === recordRefId.value)
+}
+
+function teamDeltaBase(index: number): SkillFlowDamageRecord | undefined {
+  return records.value[teamDeltaBaseIndex(index)]
 }
 
 /** 全队较参考记录的方向（用于颜色），'—' 表示没有可比的参考 */
@@ -527,10 +531,11 @@ function clearRecords() {
 // ============ 导出 / 导入 ============
 const recordImportInput = ref<HTMLInputElement | null>(null)
 const recordIoNotice = ref<{ kind: 'ok' | 'error'; text: string } | null>(null)
+const exportingWorkbook = ref(false)
+const canExportWorkbook = computed(() => records.value.length > 0 || analysis.value.lines.length > 0)
 
-function downloadTextFile(filename: string, text: string) {
+function downloadFile(filename: string, blob: Blob) {
   if (typeof document === 'undefined') return
-  const blob = new Blob([text], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -538,7 +543,7 @@ function downloadTextFile(filename: string, text: string) {
   document.body.append(link)
   link.click()
   link.remove()
-  URL.revokeObjectURL(url)
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function recordExportStamp(date: Date) {
@@ -549,10 +554,36 @@ function recordExportStamp(date: Date) {
 function exportRecords() {
   if (!records.value.length) return
   recordIoNotice.value = null
-  downloadTextFile(
+  downloadFile(
     `zzz-hp-damage-stats-${recordExportStamp(new Date())}.json`,
-    exportSkillFlowDamageRecords(records.value),
+    new Blob([exportSkillFlowDamageRecords(records.value)], { type: 'application/json' }),
   )
+}
+
+async function exportWorkbook() {
+  if (exportingWorkbook.value || !canExportWorkbook.value) return
+  exportingWorkbook.value = true
+  recordIoNotice.value = null
+  try {
+    const { createSkillFlowDamageWorkbook } = await import('@/utils/skillFlowDamageWorkbook')
+    const exportTime = new Date()
+    const entries = [
+      { record: { ...currentRecordForComparison.value, savedAt: exportTime.getTime() } },
+      ...records.value.map((record, index) => {
+        const referenceIndex = teamDeltaBaseIndex(index)
+        return { record, referenceNumber: referenceIndex >= 0 ? referenceIndex + 1 : undefined }
+      }),
+    ]
+    const workbook = await createSkillFlowDamageWorkbook(entries)
+    downloadFile(`zzz-hp-damage-stats-${recordExportStamp(exportTime)}.xlsx`, workbook)
+  } catch (error) {
+    recordIoNotice.value = {
+      kind: 'error',
+      text: error instanceof RangeError ? error.message : 'Excel 导出失败，请重试。',
+    }
+  } finally {
+    exportingWorkbook.value = false
+  }
 }
 
 function triggerRecordImport() {
@@ -733,12 +764,20 @@ watch(records, (list) => {
           <button
             type="button"
             class="mini-btn"
+            :disabled="!canExportWorkbook || exportingWorkbook"
+            @click="exportWorkbook"
+          >
+            {{ exportingWorkbook ? '正在导出…' : '导出 Excel' }}
+          </button>
+          <button
+            type="button"
+            class="mini-btn"
             :disabled="!records.length"
             @click="exportRecords"
           >
-            导出
+            备份 JSON
           </button>
-          <button type="button" class="mini-btn" @click="triggerRecordImport">导入</button>
+          <button type="button" class="mini-btn" @click="triggerRecordImport">导入 JSON</button>
           <button
             type="button"
             class="mini-btn danger"
@@ -758,7 +797,7 @@ watch(records, (list) => {
         </div>
       </div>
       <p>
-        第 0 条固定是「当前流程」，随编辑实时更新，不能改名、删除或排序；点「记录」把它此刻的完整流程伤害另存为第 1 条起的历史记录，条数不限，只存在本浏览器、不写进方案库。点任意一行，可在下方切换「流程伤害」与「记录对比」查看该条当时的全队构成、类型分布与招式明细。换浏览器或清缓存前，可用「导出」存成 JSON 文件，「导入」会整份追加到现有记录后面。
+        第 0 条随流程实时更新。点「记录」可把当时的伤害存入本浏览器，选中记录即可查看明细或对比。「导出 Excel」按列表顺序导出全队数据，包含当前流程和历史记录。换浏览器时用「备份 JSON」和「导入 JSON」迁移历史记录。
       </p>
     </header>
 
