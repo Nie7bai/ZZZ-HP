@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useMaskClose } from '@/composables/useMaskClose'
 
 export interface BannerDetailAgent {
   name: string
@@ -35,6 +36,9 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ close: [] }>()
+
+// 遮罩点击关闭：只有「按下 + 松开都在遮罩上」才关，拖选文字出界松手不误关
+const { onMaskPointerDown, onMaskClick } = useMaskClose(() => emit('close'))
 
 const sourceFilter = ref<'all' | 'limited' | 'standard'>('all')
 const rarityFilter = ref<'all' | 'S' | 'A'>('all')
@@ -83,7 +87,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 <template>
   <Transition name="banner-detail">
-    <div v-if="visible && banner" class="banner-detail" @click.self="emit('close')">
+    <div
+      v-if="visible && banner"
+      class="banner-detail"
+      role="presentation"
+      @pointerdown="onMaskPointerDown"
+      @click="onMaskClick"
+    >
       <div class="banner-detail__card" role="dialog" aria-modal="true" :aria-label="banner.heading">
         <button type="button" class="banner-detail__close" aria-label="关闭" @click="emit('close')">
           ×
