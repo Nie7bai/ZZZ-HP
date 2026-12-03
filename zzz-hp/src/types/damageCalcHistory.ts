@@ -58,6 +58,15 @@ export interface AgentPanelSources {
   affixDriveDiscMainStats?: AffixDriveDiscMainStats
   /** 当前生效的那份 */
   active: AgentPanelSourceKind
+  /**
+   * 「面板导入」那份数字里**已经含着**的转模折算（按属性；正数 = 面板里已多算这么多）。
+   *
+   * 游戏角色面板已经把「初始属性 → 初始属性」这类被动折算进显示值，而计算器按
+   * 「面板是折算前的初始面板」建模。取面板给计算时先扣掉这里记录的量，再由转模效果加回：
+   * 局内最终面板回到用户填的数字，词条边际收益（如一条爆伤 ≈ 0.7 条暴击）仍然成立。
+   * 见 `utils/panelImportConvertBaked.ts`。缺失 = 老数据，载入时补算。
+   */
+  importedConvertBaked?: Partial<Record<CharacterAttrKey, number>>
   /** 来历与时间，仅展示与排查用；计算链路不得读取 */
   provenance?: AgentPanelProvenance
 }

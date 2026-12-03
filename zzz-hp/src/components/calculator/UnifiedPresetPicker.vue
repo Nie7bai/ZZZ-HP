@@ -37,15 +37,21 @@ import {
   AGENT_ELEMENTS,
   AGENT_ROLES,
   WENGINE_RARITIES,
-  createEmptyBuffStatModifiers,
-  createEmptyRefinementMods,
   isWengineProfessionMatch,
 } from '@/utils/calculatorUi'
 import {
   collectConvertSourceMarksForSlot,
   type ConvertSourceMark,
+  type PanelCalcContext,
 } from '@/utils/panelBuffCalc'
-import type { BangbooBuffDoc } from '@/types/calculator'
+import {
+  EMPTY_BANGBOO_DOC,
+  applyImportedConvertBaked,
+  collectImportedConvertBaked,
+  sumImportedConvertBaked,
+} from '@/utils/panelImportConvertBaked'
+import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+import { CHARACTER_ATTR_OPTIONS } from '@/types/calculator'
 import {
   createDefaultSkillTalentLevels,
   fillSkillTalentLevels,
@@ -62,16 +68,6 @@ import {
   type PanelSourceValues,
 } from '@/utils/panelBuffCalc'
 
-const EMPTY_BANGBOO: BangbooBuffDoc = {
-  id: 'none',
-  name: '未选择',
-  avatar_image: null,
-  effects: [],
-  refinementEffects: createEmptyRefinementMods().map(() => []),
-  fixedMods: createEmptyBuffStatModifiers(),
-  refinementMods: createEmptyRefinementMods(),
-}
-
 export type UnifiedPresetConfirmPayload = {
   agentId: string
   rank: number
@@ -87,6 +83,8 @@ export type UnifiedPresetConfirmPayload = {
   panelSource: AgentPanelSourceKind
   /** 面板导入那份的来历：截图识别还是手打（仅元数据） */
   panelSourceDetail: 'screenshot' | 'manual'
+  /** 面板导入那份数字里已含的转模折算（见 `utils/panelImportConvertBaked.ts`） */
+  importedConvertBaked?: Partial<Record<CharacterAttrKey, number>>
 }
 
 const props = defineProps<{
@@ -197,6 +195,7 @@ const liveFinalPanel = computed(() => {
   void selected.value.twoPieceId
   void selected.value.fourPieceId
   if (!props.resolveFinalPanel) return props.finalPanelPreview ?? null
+  // 面板页：扣掉游戏面板里已含的转模折算再算，局内数字才和导入后落库口径一致
   const external =
     entryMode.value === 'affix'
       ? computeExternalPanelFromTeamSlot({
@@ -212,39 +211,84 @@ const liveFinalPanel = computed(() => {
           wengines: props.wengines,
           driveDiscs: props.driveDiscs,
         })
-      : committedDraftPanel.value
+      : draftPanelForCalc.value
   // 面板页没填齐 → 不预览：拿半份草稿算出来的局内数字只会误导
   if (!external) return null
   return props.resolveFinalPanel(external) ?? props.finalPanelPreview ?? null
 })
 
+/** 草稿装备下的编队（只替换当前编辑槽位） */
+const draftTeamSlots = computed(() => {
+  const draft = selected.value
+  return props.teamSlots.map((slot, index) =>
+    index !== props.activeSlot
+      ? { ...slot }
+      : {
+          ...slot,
+          agentId: draft.agentId,
+          rank: draft.rank,
+          wengineId: draft.wengineId,
+          wengineRefine: draft.wengineRefine,
+          twoPieceDriveDiscId: draft.twoPieceId,
+          fourPieceDriveDiscId: draft.fourPieceId,
+        },
+  )
+})
+
+/** 草稿级结算上下文（转模来源标记、面板折算都按这套装备/影画算） */
+const draftCalcContext = computed((): PanelCalcContext => ({
+  teamSlots: draftTeamSlots.value,
+  agents: props.agents,
+  wengines: props.wengines,
+  driveDiscs: props.driveDiscs,
+  mainSlotIndex: props.activeSlot,
+  bangboo: EMPTY_BANGBOO_DOC,
+  bangbooRefine: 1,
+}))
+
 /** 按导入草稿装备，标出该槽位局外/局内转模会读哪些属性（不依赖 Buff 是否已勾选） */
 const draftConvertSourceMarks = computed((): ConvertSourceMark[] => {
   if (!selected.value.agentId) return []
-  const slots = props.teamSlots.map((slot, index) => {
-    if (index !== props.activeSlot) return { ...slot }
-    return {
-      ...slot,
-      agentId: selected.value.agentId,
-      rank: selected.value.rank,
-      wengineId: selected.value.wengineId,
-      wengineRefine: selected.value.wengineRefine,
-      twoPieceDriveDiscId: selected.value.twoPieceId,
-      fourPieceDriveDiscId: selected.value.fourPieceId,
-    }
+  return collectConvertSourceMarksForSlot(draftCalcContext.value, props.activeSlot, {
+    requireEnabled: false,
   })
-  return collectConvertSourceMarksForSlot(
-    {
-      teamSlots: slots,
-      agents: props.agents,
-      wengines: props.wengines,
-      driveDiscs: props.driveDiscs,
-      mainSlotIndex: props.activeSlot,
-      bangboo: EMPTY_BANGBOO,
-      bangbooRefine: 1,
-    },
-    props.activeSlot,
-    { requireEnabled: false },
+})
+
+/**
+ * 草稿面板里**已经含着**的转模折算（见 `utils/panelImportConvertBaked.ts`）。
+ * 仅「面板导入」这条路：词条导入推导出来的面板不含折算。
+ */
+const draftImportedConvertEntries = computed(() => {
+  if (entryMode.value !== 'panel') return []
+  const panel = committedDraftPanel.value
+  if (!panel) return []
+  return collectImportedConvertBaked(draftCalcContext.value, props.activeSlot, panel, {
+    skillTalentLevels: draftSkillTalentLevels,
+  })
+})
+const draftImportedConvertBaked = computed(() =>
+  entryMode.value === 'panel'
+    ? sumImportedConvertBaked(draftImportedConvertEntries.value)
+    : undefined,
+)
+
+/** 喂给局内预览的草稿面板：扣掉已含折算，再由转模加回（与导入后落库口径一致） */
+const draftPanelForCalc = computed(() => {
+  const panel = committedDraftPanel.value
+  if (!panel) return null
+  return applyImportedConvertBaked(panel, draftImportedConvertBaked.value)
+})
+
+/** 「面板导入」表单里的折算说明：让用户知道面板数字会被怎么处理 */
+const draftImportedConvertNotes = computed(() => {
+  const labelOf = (attr: CharacterAttrKey) =>
+    CHARACTER_ATTR_OPTIONS.find((option) => option.id === attr)?.label ?? attr
+  return draftImportedConvertEntries.value.map(
+    (entry) =>
+      `${entry.blockName}：${labelOf(entry.stat)}已含 ${labelOf(entry.from)} × ${formatCalcDecimal(
+        entry.ratioPercent,
+        2,
+      )}%（${formatCalcDecimal(entry.amount, 2)}），计算时自动加回`,
   )
 })
 
@@ -526,35 +570,14 @@ watch(
  * 按**弹窗里的草稿**收集自身增益：用户可能正在把音擎换成另一把，
  * 拿槽位当前（还没导入）的配装去收集，列表会显示成旧音擎的增益。
  */
-const draftSelfBuffEffects = computed((): CollectedEffect[] => {
-  const slotIndex = props.activeSlot
-  const draft = selected.value
-  const draftSlots = props.teamSlots.map((slot, index) =>
-    index === slotIndex
-      ? {
-          ...slot,
-          agentId: draft.agentId,
-          rank: draft.rank,
-          wengineId: draft.wengineId,
-          wengineRefine: draft.wengineRefine,
-          twoPieceDriveDiscId: draft.twoPieceId,
-          fourPieceDriveDiscId: draft.fourPieceId,
-        }
-      : slot,
-  )
-  return collectAllBuffEffects({
-    teamSlots: draftSlots,
-    agents: props.agents,
-    wengines: props.wengines,
-    driveDiscs: props.driveDiscs,
+const draftSelfBuffEffects = computed((): CollectedEffect[] =>
+  collectAllBuffEffects({
+    ...draftCalcContext.value,
     // 高级设置只调本页对自身的增益：邦布 / 场地 / 额外 Buff 都不在这份列表里
-    bangboo: EMPTY_BANGBOO,
-    bangbooRefine: 1,
     environmentBuffs: [],
     extraGains: [],
-    mainSlotIndex: slotIndex,
-  })
-})
+  }),
+)
 
 /** 转模基数：宿主给了就用宿主的（与局内 Buff 选择器同一口径），否则退回该角色的初始面板 */
 const advancedAttrDefaults = computed(
@@ -700,6 +723,8 @@ function confirm() {
     skillTalentLevels: fillSkillTalentLevels(draftSkillTalentLevels, selected.value.rank),
     panelSource,
     panelSourceDetail: draftFromRecognition ? 'screenshot' : 'manual',
+    // 面板导入：把这份数字里已含的转模折算一并记下（取面板计算时扣掉，再由转模加回）
+    importedConvertBaked: panelSource === 'imported' ? draftImportedConvertBaked.value : undefined,
   })
   open.value = false
 }
@@ -1039,6 +1064,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                 :four-piece-id="selected.fourPieceId"
                 :final-panel="liveFinalPanel"
                 :convert-source-marks="draftConvertSourceMarks"
+                :baked-convert-notes="draftImportedConvertNotes"
               />
             </div>
           </div>
