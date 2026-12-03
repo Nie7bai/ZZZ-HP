@@ -137,6 +137,40 @@ export function applyImportedConvertBaked(
   return next ?? panel
 }
 
+/**
+ * 展示用：把「面板导入时已折算掉」的那部分按**当前面板**重算后加回去。
+ *
+ * 计算取数是折算前基准（见 `applyImportedConvertBaked`），但界面上的「局外面板」
+ * 要和角色配置卡片一致、显示游戏里那份。按存储面板推出比例（折算量 ÷ 来源属性），
+ * 再用当前面板的来源属性重算，因此扫掠改了爆伤时也能拿到正确的转换后暴击率。
+ * 只对**面板导入**那份生效：词条导入面板本来不含折算。
+ */
+export function restoreImportedConvertForDisplay(
+  panel: PanelStats,
+  sources: AgentPanelSources | undefined,
+  kind: AgentPanelSources['active'],
+): PanelStats {
+  if (kind !== 'imported') return panel
+  const baked = sources?.importedConvertBaked
+  const stored = sources?.importedPanel
+  if (!baked || !stored) return panel
+  let next: PanelStats | null = null
+  for (const rule of IMPORTED_CONVERT_BAKED_RULES) {
+    const amount = baked[rule.stat]
+    const storedFrom = stored[rule.from as keyof PanelStats]
+    if (typeof amount !== 'number' || !Number.isFinite(amount) || !amount) continue
+    if (typeof storedFrom !== 'number' || !Number.isFinite(storedFrom) || storedFrom <= 0) continue
+    const ratio = amount / storedFrom
+    const currentFrom = panel[rule.from as keyof PanelStats]
+    const currentStat = panel[rule.stat as keyof PanelStats]
+    if (typeof currentFrom !== 'number' || !Number.isFinite(currentFrom)) continue
+    if (typeof currentStat !== 'number' || !Number.isFinite(currentStat)) continue
+    next ??= { ...panel }
+    next[rule.stat as keyof PanelStats] = roundCalc(currentStat + ratio * currentFrom)
+  }
+  return next ?? panel
+}
+
 export interface ImportedConvertBakedBackfillInput {
   slotPanels: Record<string, AgentPanelSources>
   teamSlots: PanelCalcContext['teamSlots']

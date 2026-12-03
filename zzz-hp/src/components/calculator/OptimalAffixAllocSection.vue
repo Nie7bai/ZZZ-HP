@@ -26,6 +26,8 @@ import AffixSearchAdvancedModal from '@/components/calculator/AffixSearchAdvance
 import GameAffixRulesModal from '@/components/calculator/GameAffixRulesModal.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
+import { resolveActivePanelSourceKind } from '@/utils/agentPanelSources'
+import { restoreImportedConvertForDisplay } from '@/utils/panelImportConvertBaked'
 import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
@@ -1187,6 +1189,22 @@ const displayEval = computed(() => {
   if (!displayCounts.value) return null
   const panelOnlyCtx = { ...evalCtx.value, hits: undefined }
   return evaluateAffixCounts(panelOnlyCtx, displayCounts.value)
+})
+
+/**
+ * 柱图「查看面板」的**局外面板**：与角色配置卡片一致，显示游戏里那份
+ * （面板导入已含的爆伤转模按当前候选面板重算加回，而不是折算前的计算基准）。
+ */
+const showcaseExternalPanel = computed(() => {
+  const external = displayEval.value?.external
+  if (!external) return null
+  const agentId = mainAgent.value?.id
+  const sources = agentId ? props.slotPanels?.[agentId] : undefined
+  return restoreImportedConvertForDisplay(
+    external,
+    sources,
+    resolveActivePanelSourceKind(sources) ?? 'imported',
+  )
 })
 
 /**
@@ -4192,7 +4210,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
         {{ barPanelShowcaseOpen ? '收起面板' : '查看面板' }}
       </button>
       <div v-if="barPanelShowcaseOpen" class="bar-panel-showcase-body">
-        <template v-if="displayEval">
+        <template v-if="displayEval && showcaseExternalPanel">
           <p class="bar-panel-showcase-sub">局外面板</p>
           <dl class="bar-panel-showcase-grid">
             <div
@@ -4201,7 +4219,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
               class="bar-panel-showcase-item"
             >
               <dt>{{ field.label }}</dt>
-              <dd>{{ formatPanelShowcaseStat(field.key, displayEval.external[field.key]) }}</dd>
+              <dd>{{ formatPanelShowcaseStat(field.key, showcaseExternalPanel[field.key]) }}</dd>
             </div>
           </dl>
           <template v-if="displayEval.finalPanel">

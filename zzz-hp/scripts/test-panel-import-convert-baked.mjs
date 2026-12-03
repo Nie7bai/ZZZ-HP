@@ -24,6 +24,7 @@ import {
   EMPTY_BANGBOO_DOC,
   applyImportedConvertBaked,
   backfillImportedConvertBaked,
+  restoreImportedConvertForDisplay,
   collectImportedConvertBaked,
   sumImportedConvertBaked,
 } from '../src/utils/panelImportConvertBaked.ts'
@@ -128,6 +129,37 @@ const noBaked = { ...createAgentPanelSources(), importedPanel: gamePanel(), acti
 check(
   '没有折算记录时原样返回（老数据）',
   near(resolveActivePanel(noBaked).critRate, 80),
+)
+
+// 展示还原：界面上的「局外面板」要回到游戏里那份（含爆伤转模）
+const displayRecord = { ...record }
+check(
+  '展示还原：折算前基准 + 已含折算 = 游戏面板',
+  near(restoreImportedConvertForDisplay(forCalculation, displayRecord, 'imported').critRate, 80),
+)
+check(
+  '展示还原：按当前面板的爆伤重算（扫掠爆伤后也对）',
+  near(
+    restoreImportedConvertForDisplay({ ...forCalculation, critDmg: 154.8 }, displayRecord, 'imported')
+      .critRate,
+    81.68,
+    1e-6,
+  ),
+)
+check(
+  '展示还原：词条导入那份原样（不含折算）',
+  near(restoreImportedConvertForDisplay(forCalculation, displayRecord, 'affixDerived').critRate, 27.5),
+)
+check(
+  '展示还原：没有折算记录时原样',
+  near(
+    restoreImportedConvertForDisplay(
+      forCalculation,
+      { ...createAgentPanelSources(), importedPanel: gamePanel(), active: 'imported' },
+      'imported',
+    ).critRate,
+    27.5,
+  ),
 )
 
 // ===================== 3. 端到端：局内面板回到导入数字 =====================
