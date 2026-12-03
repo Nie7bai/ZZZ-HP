@@ -1,4 +1,4 @@
-import { buildSkillCalcZoneRows, formatSkillMultZoneAsPercent, pickSkillMultPercentRatio, EMBER_MARK_ZONE_KEY, type SkillCalcZoneRow } from '@/utils/skillCalcZones'
+import { buildSkillCalcZoneRows, formatSkillMultZoneAsPercent, pickSkillMultPercentRatio, EMBER_MARK_ZONE_AGENT_ID, EMBER_MARK_ZONE_KEY, type SkillCalcZoneRow } from '@/utils/skillCalcZones'
 import { customZoneLabel, customZoneResults, formatCustomZoneFormula, zoneLabel } from '@/zones/display'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import type { EventDamageInputUsage, BuffModSource } from '@/utils/panelBuffCalc'
@@ -1606,6 +1606,18 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
   const d=calculation.evaluation, tips=buildEventValueTips(calculation)
   const usages=d.damageInputUsages!.filter(usage=>usage.usedView!=='convertSourcePanel')
   const usesFinalMultiplier = d.result.skillMultiplierEvaluation?.fixedFinalPercent != null
+  /**
+   * 烬痕区折算：格子只在队伍有挽昼且倍率非 1 时出现（与 `buildSkillCalcZoneRows` 同口径）。
+   * 出现时「期望伤害」要把折算关系写成备注：期望伤害 = 烬痕区 × 实际期望伤害。
+   */
+  const emberZoneValue = d.result.zones?.[EMBER_MARK_ZONE_KEY]?.value
+  const emberFactor =
+    typeof emberZoneValue === 'number' &&
+    Number.isFinite(emberZoneValue) &&
+    Math.abs(emberZoneValue - 1) > 1e-6 &&
+    calculation.teamAgentIds.includes(EMBER_MARK_ZONE_AGENT_ID)
+      ? emberZoneValue
+      : null
   return buildSkillCalcZoneRows(d.result,d.hit.skill.damageType,{
     teamAgentIds: calculation.teamAgentIds,
   })
@@ -1619,13 +1631,12 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
         groups: formula ? [{ label: '计算公式', items: [formula] }] : [],
       }
     }
-    // 实际期望伤害 = 期望伤害 ÷ 烬痕区：结果行本身已乘过烬痕区，这里给出不含它的那份
+    // 实际期望伤害 = 期望伤害 ÷ 烬痕区：结果行本身已乘过烬痕区，这里给出游戏内真实的那份
     if (row.label === '实际期望伤害') {
-      const factor = d.result.zones?.[EMBER_MARK_ZONE_KEY]?.value
       const expected = pickExpectedDamageOf(d)
       const items = [
-        `期望伤害 ${Math.round(expected).toLocaleString('en-US')} ÷ 烬痕区 ${formatFormulaNumber(factor ?? 1)} = ${Math.round(row.zoneValue ?? 0).toLocaleString('en-US')}`,
-        '期望伤害本身已含烬痕区倍率；实际期望伤害为不含烬痕区的期望，便于和理论值对照。',
+        `实际期望伤害 ${Math.round(row.zoneValue ?? 0).toLocaleString('en-US')} × 烬痕区 ${formatFormulaNumber(emberFactor ?? 1)} = 期望伤害 ${Math.round(expected).toLocaleString('en-US')}`,
+        '实际期望伤害对应游戏内该招式的真实期望伤害；「期望伤害」把存储的烬痕伤害折算进原招式（见期望伤害的备注）。',
       ]
       return { ...row, sourceSlots: [], sourceLabel: '最终伤害', groups: [{ label: '计算公式', items }] }
     }
@@ -1668,6 +1679,17 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
       : selected
     const sourceSlots=[...new Set(levelSelected.map(usage=>d.viewSnapshots![usage.viewKey]!.slotIndex))]
     const names=[...new Set(levelSelected.map(usage=>d.viewSnapshots![usage.viewKey]!.agentName))]
-    return {...row,sourceSlots,sourceLabel:finalResult?'最终伤害':names.length?'正式采用 · '+names.join('、'):'事件参数',groups:tips[key]}
+    // 有烬痕区时「期望伤害」加折算备注：期望伤害 = 烬痕区 × 实际期望伤害（存储的烬痕伤害已折进本招式）
+    const emberGroups =
+      emberFactor != null && row.label === '期望伤害'
+        ? [{
+            label: '烬痕折算',
+            items: [
+              `实际期望伤害 ${Math.round(pickExpectedDamageOf(d) / emberFactor).toLocaleString('en-US')} × 烬痕区 ${formatFormulaNumber(emberFactor)} = 期望伤害 ${Math.round(row.zoneValue ?? 0).toLocaleString('en-US')}`,
+              '本招式已把存储的烬痕伤害折算进原招式（方便按招式合计）；游戏内真实伤害请看「实际期望伤害」。',
+            ],
+          }]
+        : []
+    return {...row,sourceSlots,sourceLabel:finalResult?'最终伤害':names.length?'正式采用 · '+names.join('、'):'事件参数',groups:[...emberGroups,...tips[key]]}
   })
 }
