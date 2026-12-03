@@ -354,9 +354,16 @@ for (const { damageType, emberFactor, fixture, hit, baseline } of paths) {
     if (damageType === 'radiance') assert.equal(current.result.remielSelfRadianceActive, true)
     const rows = buildEventZoneDisplay(detail)
     const factors = [emberFactor, 1.2, 1.1]
+    // 烬痕区只在队伍有挽昼时出现在格子列表里（本夹具队伍没有挽昼，倍率仍照常参与结算）
+    const hasEmberProvider = fixture.teamSlots.some((slot) => slot.agentId === 'sunbringer')
     for (const [index, [key, , , , detailLabel]] of officialZones.entries()) {
       assert.equal(current.result.zones?.[key]?.value, factors[index])
-      assert.equal(rows.filter((row) => row.zoneKey === key && row.label === customZoneLabel({ label: detailLabel })).length, 1)
+      const expectedRows = key === 'custom:emberMark' && !hasEmberProvider ? 0 : 1
+      assert.equal(
+        rows.filter((row) => row.zoneKey === key && row.label === customZoneLabel({ label: detailLabel })).length,
+        expectedRows,
+        `${damageType} ${detailLabel}`,
+      )
     }
     closeTo(current.perHit, baseline.perHit * emberFactor * 1.2 * 1.1, damageType)
     closeTo(detail.evaluation.perHit, current.perHit, damageType)

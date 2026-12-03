@@ -153,6 +153,8 @@ export interface SkillFlowCalculationDetail {
   evaluation: OptimalEventEvalDetail
   enemyInput: DamageEnemyInput
   isMb: boolean
+  /** 队伍里的角色 id（展示层按它决定烬痕区等专属乘区要不要出现） */
+  teamAgentIds: string[]
 }
 
 /** 流程数字与完整来源共用同一入口；需要该条详情时才生成来源。 */
@@ -205,5 +207,8 @@ function toDetail(
     evaluation,
     enemyInput: context.enemyInput,
     isMb: evaluation.kind === 'direct' && evaluation.result.baseDamageSource === 'pierce',
+    teamAgentIds: context.panelContext.teamSlots
+      .map((slot) => slot.agentId)
+      .filter((agentId): agentId is string => Boolean(agentId)),
   }
 }

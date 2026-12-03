@@ -1,4 +1,4 @@
-import { buildSkillCalcZoneRows, formatSkillMultZoneAsPercent, pickSkillMultPercentRatio, type SkillCalcZoneRow } from '@/utils/skillCalcZones'
+import { buildSkillCalcZoneRows, formatSkillMultZoneAsPercent, pickSkillMultPercentRatio, EMBER_MARK_ZONE_KEY, type SkillCalcZoneRow } from '@/utils/skillCalcZones'
 import { customZoneLabel, customZoneResults, formatCustomZoneFormula, zoneLabel } from '@/zones/display'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import type { EventDamageInputUsage, BuffModSource } from '@/utils/panelBuffCalc'
@@ -1579,12 +1579,36 @@ const dynamicAnomalyMultiplierRows = new Set([
   '异常持续时间', '紊乱基础倍率', '紊乱补偿倍率', '乱流基础倍率', '乱流补偿倍率',
 ])
 
+/** 当前命中口径的期望伤害（结果值，已含烬痕区等独立乘区） */
+function pickExpectedDamageOf(
+  evaluation: SkillFlowCalculationDetail['evaluation'],
+): number {
+  const result = evaluation.result
+  if (evaluation.kind === 'direct' || evaluation.kind === 'sharpen') {
+    return result.directDamageExpected
+  }
+  switch (evaluation.anomalySubKind) {
+    case 'attributeAnomaly':
+      return result.attributeAnomalyExpected
+    case 'anomalyRelease':
+      return result.anomalyReleaseExpected
+    case 'disorder':
+      return result.disorderExpected
+    case 'turbulence':
+      return result.turbulenceExpected
+    default:
+      return result.radianceExpected
+  }
+}
+
 /** 招式详情格子只适配布局和格式，来源及公式复用正式详情投影。 */
 export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): EventZoneDisplayRow[] {
   const d=calculation.evaluation, tips=buildEventValueTips(calculation)
   const usages=d.damageInputUsages!.filter(usage=>usage.usedView!=='convertSourcePanel')
   const usesFinalMultiplier = d.result.skillMultiplierEvaluation?.fixedFinalPercent != null
-  return buildSkillCalcZoneRows(d.result,d.hit.skill.damageType)
+  return buildSkillCalcZoneRows(d.result,d.hit.skill.damageType,{
+    teamAgentIds: calculation.teamAgentIds,
+  })
     .filter(row => (row.zoneKey || (row.label !== '通用乘区' &&
       (!usesFinalMultiplier || !dynamicAnomalyMultiplierRows.has(row.label)))) && !isTrivialZoneRow(row))
     .map(row=>{
@@ -1594,6 +1618,16 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
         ...row, sourceSlots: [], sourceLabel: '独立乘区',
         groups: formula ? [{ label: '计算公式', items: [formula] }] : [],
       }
+    }
+    // 实际期望伤害 = 期望伤害 ÷ 烬痕区：结果行本身已乘过烬痕区，这里给出不含它的那份
+    if (row.label === '实际期望伤害') {
+      const factor = d.result.zones?.[EMBER_MARK_ZONE_KEY]?.value
+      const expected = pickExpectedDamageOf(d)
+      const items = [
+        `期望伤害 ${Math.round(expected).toLocaleString('en-US')} ÷ 烬痕区 ${formatFormulaNumber(factor ?? 1)} = ${Math.round(row.zoneValue ?? 0).toLocaleString('en-US')}`,
+        '期望伤害本身已含烬痕区倍率；实际期望伤害为不含烬痕区的期望，便于和理论值对照。',
+      ]
+      return { ...row, sourceSlots: [], sourceLabel: '最终伤害', groups: [{ label: '计算公式', items }] }
     }
     const finalResult=['期望伤害','暴击伤害','不暴击伤害'].includes(row.label)
     let key=zoneTipKeys[row.label]
