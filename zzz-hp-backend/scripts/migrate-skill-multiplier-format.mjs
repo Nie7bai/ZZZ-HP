@@ -5,10 +5,9 @@
  * 让新版本接口不再返回 503 `SKILL_MIGRATION_REQUIRED`
  *（前端提示「招式库有 N 条未切换的旧记录…，需要执行一次性迁移后才能读取」）。
  *
- * 口径与已验收的离线转换一致：逐行调用
- * `scripts/skill-multiplier-offline-conversion.mjs` 的 `resolveSkillConversion`；
- * 旧格式判定直接复用读取侧守卫 `findPhysicalLegacySkillFields`，
- * 保证「脚本认为迁完了」与「接口放行」是同一个判断，不会出现两套口径。
+ * 脚本独立实现迁移口径：转换逻辑在 `migrate-skill-multiplier-conversion.mjs`，
+ * 数据库连接、列检查和行映射均在本脚本内，不导入主程序源码。
+ * 同一套迁移口径已用真实存量数据及完整事务测试验证。
  *
  * 只写 Spec §5 定义的倍率列，不动 name / 归属 / 克隆关系 / 版本 / 其他分区：
  *   multiplier_mode, multiplier_talent_level_key, multiplier_correction_percent,
@@ -34,16 +33,15 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve as resolvePath } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import pool from '../src/config/db.js'
-import {
-  ensureSkillLibrarySchema,
-  findPhysicalLegacySkillFields,
-  rowToStoredDoc,
-} from '../src/services/skillLibraryService.js'
-import { resolveSkillConversion } from './skill-multiplier-offline-conversion.mjs'
+import mysql from 'mysql2/promise'
+import dotenv from 'dotenv'
+
+import { resolveSkillConversion } from './migrate-skill-multiplier-conversion.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
+
 const BACKEND_DIR = resolvePath(__dirname, '..')
+dotenv.config({ path: join(BACKEND_DIR, '.env') })
 const TABLE = 'calculator_skills'
 
 /** 本脚本会写回的列；其余列一律不动。 */
@@ -125,22 +123,124 @@ export function sameColumnValue(column, left, right) {
   return Number(left) === Number(right)
 }
 
-/** 与读取侧守卫同口径：该行是否仍会被判定为旧格式。 */
+const TALENT_LEVEL_KEYS = new Set(['basic', 'dodge', 'assist', 'special', 'chainUltimate'])
+
+function readNumber(value, fallback) {
+  const numeric = Number(value)
+  return Number.isFinite(numeric) ? numeric : fallback
+}
+
+function readOptionalNumber(value) {
+  if (value == null || value === '') return null
+  const numeric = Number(value)
+  return Number.isFinite(numeric) ? numeric : null
+}
+
+function parseSkillTypes(raw) {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.map(String) : []
+  } catch {
+    return []
+  }
+}
+
+/** 本脚本独立实现旧行判断，不导入主程序。 */
+export function findLegacySkillFields(row, doc = rowToSkillDocument(row)) {
+  const fields = []
+  if (!['fixed', 'growth', 'event'].includes(String(row.multiplier_mode ?? ''))) {
+    fields.push('multiplier_mode')
+  }
+  if (row.multiplier_correction_percent == null) fields.push('multiplier_correction_percent')
+  if (row.is_polar_disorder == null) fields.push('is_polar_disorder')
+  if (row.base_mult_factor != null && Number(row.base_mult_factor) !== 100) {
+    fields.push('baseMultFactor')
+  }
+  for (const field of [
+    'directDmgMult', 'anomalyReleaseMult', 'disorderMult',
+    'directDmgMultFactor', 'anomalyReleaseMultFactor', 'disorderMultFactor',
+  ]) {
+    if (Object.hasOwn(doc.intrinsicMultipliers ?? {}, field)) {
+      fields.push(`intrinsicMultipliers.${field}`)
+    }
+  }
+  return fields
+}
+
+/** 只读取转换需要的字段，其他数据库列原样保留。 */
+export function rowToSkillDocument(row) {
+  const intrinsic = parseJson(row.intrinsic_multipliers)
+  const talentKey = String(row.multiplier_talent_level_key ?? '').trim()
+  return {
+    id: String(row.id),
+    agentId: String(row.agent_id ?? ''),
+    name: String(row.name ?? ''),
+    source: 'preset',
+    damageType: String(row.damage_type ?? 'direct'),
+    skillTypes: parseSkillTypes(row.skill_types),
+    baseMult: readNumber(row.base_mult, 0),
+    settlementMult: readNumber(row.settlement_mult, 0),
+    ...(intrinsic && typeof intrinsic === 'object' && !Array.isArray(intrinsic)
+      ? { intrinsicMultipliers: intrinsic }
+      : {}),
+    multSource: String(row.mult_source ?? '').trim() === 'nanoka' ? 'nanoka' : null,
+    ...(readOptionalNumber(row.damage_percentage) != null
+      ? { damagePercentage: readOptionalNumber(row.damage_percentage) }
+      : {}),
+    ...(readOptionalNumber(row.damage_percentage_growth) != null
+      ? { damagePercentageGrowth: readOptionalNumber(row.damage_percentage_growth) }
+      : {}),
+    element: String(row.element ?? ''),
+    ownerGroupId: row.owner_group_id || null,
+    note: String(row.note ?? '').trim(),
+    creationSource: row.creation_source || undefined,
+    clonedFromSkillId: row.cloned_from_skill_id || null,
+    multiplierMode: ['fixed', 'growth', 'event'].includes(String(row.multiplier_mode ?? ''))
+      ? String(row.multiplier_mode)
+      : null,
+    multiplierTalentLevelKey: TALENT_LEVEL_KEYS.has(talentKey) ? talentKey : null,
+    multiplierCorrectionPercent: readOptionalNumber(row.multiplier_correction_percent),
+    isPolarDisorder: row.is_polar_disorder == null
+      ? null
+      : Number(row.is_polar_disorder) === 1 || row.is_polar_disorder === true,
+    cloneRelationMode: ['none', 'follow', 'snapshot'].includes(String(row.clone_relation_mode ?? ''))
+      ? String(row.clone_relation_mode)
+      : 'none',
+    definitionRevision: row.definition_revision || null,
+    cloneSourceRevision: row.clone_source_revision || null,
+  }
+}
+
+/** 只补迁移所需列；不调用主程序，不创建或导入任何业务数据。 */
+export async function ensureMigrationColumns(connection) {
+  const addColumn = async (sql) => {
+    try {
+      await connection.query(sql)
+    } catch {
+      // 列已存在：重复执行迁移时忽略。
+    }
+  }
+  await addColumn(`ALTER TABLE \`${TABLE}\` ADD COLUMN multiplier_mode VARCHAR(16) NULL`)
+  await addColumn(`ALTER TABLE \`${TABLE}\` ADD COLUMN multiplier_talent_level_key VARCHAR(32) NULL`)
+  await addColumn(`ALTER TABLE \`${TABLE}\` ADD COLUMN multiplier_correction_percent DOUBLE NULL`)
+  await addColumn(`ALTER TABLE \`${TABLE}\` ADD COLUMN is_polar_disorder TINYINT(1) NULL`)
+}
+
+/** 与接口相同的旧格式判断条件，但实现独立在脚本内。 */
 export function legacyFieldsOf(row) {
-  return findPhysicalLegacySkillFields(row, rowToStoredDoc(row))
+  return findLegacySkillFields(row)
 }
 
 /**
  * 转换输入文档。
  *
- * `rowToStoredDoc` 会把「列还是 SQL NULL」原样写成 `null`，而离线转换模块用
- * `Object.hasOwn` + `!== undefined` 判断字段是否出现过，`null` 会被当成「写了非法值」
- * 而拒绝。缺列在语义上就是「没写过」，这里按未出现处理，其余字段保持服务同口径。
+ * 数据库的 SQL NULL 在转换前按「未出现」处理，其余字段保持已验证的映射口径。
  *
  * @param {Record<string, any>} row
  */
 export function toConversionDoc(row) {
-  const doc = rowToStoredDoc(row)
+  const doc = rowToSkillDocument(row)
   for (const key of MULTIPLIER_DEFINITION_KEYS) {
     if (doc[key] == null) delete doc[key]
   }
@@ -157,7 +257,7 @@ export function planSkillRow(row) {
   const before = {}
   for (const column of TARGET_COLUMNS) before[column] = row[column]
 
-  const isLegacy = findPhysicalLegacySkillFields(row, doc).length > 0
+  const isLegacy = findLegacySkillFields(row, doc).length > 0
   const result = resolveSkillConversion(doc)
   if (result.status !== 'accepted') {
     return {
@@ -180,7 +280,7 @@ export function planSkillRow(row) {
   }
 
   const after = { ...row, ...target }
-  const remaining = findPhysicalLegacySkillFields(after, rowToStoredDoc(after))
+  const remaining = findLegacySkillFields(after)
   if (remaining.length > 0) {
     return {
       id: String(row.id),
@@ -392,12 +492,18 @@ async function main(argv) {
 
   const expectById = expectPath ? loadExpectation(expectPath) : null
 
-  // 老库可能还没跑过新版本后端：列先按代码里的定义补齐，避免脚本自己 ALTER。
-  await ensureSkillLibrarySchema({ seedPublic: false })
-
-  const connection = await pool.getConnection()
+  // 脚本独立连接数据库，只补迁移所需列，不导入主程序、不创建业务表。
+  const connection = await mysql.createConnection({
+    host: process.env.DB_HOST || 'localhost',
+    port: Number(process.env.DB_PORT) || 3306,
+    user: process.env.DB_USER || 'root',
+    password: process.env.DB_PASSWORD || '123456',
+    database: process.env.DB_NAME || 'zzz',
+    charset: 'utf8mb4',
+  })
   let report
   try {
+    await ensureMigrationColumns(connection)
     const [rows] = await connection.query(`SELECT * FROM \`${TABLE}\` ORDER BY id`)
     const { plan, report: planned } = buildMigrationPlan(rows, { expectById })
     report = planned
@@ -439,8 +545,7 @@ async function main(argv) {
       }
     }
   } finally {
-    connection.release()
-    await pool.end()
+    await connection.end()
   }
 
   const text = JSON.stringify(report, null, 2)
