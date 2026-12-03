@@ -1,7 +1,7 @@
 import type { SkillDamageType } from '@/types/calculator'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import type { DamageCalcResult } from '@/utils/damageCalc'
-import { customZoneLabel, customZoneResults, zoneLabel, type ZoneLabelSource } from '@/zones/display'
+import { EMBER_MARK_ZONE_AGENT_ID, EMBER_MARK_ZONE_KEY, customZoneLabel, customZoneResults, zoneLabel, type ZoneLabelSource } from '@/zones/display'
 
 export interface SkillCalcZoneRow {
   zoneKey?: string
@@ -13,10 +13,6 @@ export interface SkillCalcZoneRow {
   isDamage?: boolean
 }
 
-/** 烬痕区的方案键（挽昼核心被动提供的独立乘区） */
-export const EMBER_MARK_ZONE_KEY = 'custom:emberMark'
-/** 烬痕区的唯一提供者：队伍里有她时该乘区才有意义 */
-export const EMBER_MARK_ZONE_AGENT_ID = 'sunbringer'
 
 function formatZoneValue(value: number, asDamage = false) {
   if (!Number.isFinite(value)) return '—'

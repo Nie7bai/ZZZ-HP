@@ -1,5 +1,5 @@
-import { buildSkillCalcZoneRows, formatSkillMultZoneAsPercent, pickSkillMultPercentRatio, EMBER_MARK_ZONE_AGENT_ID, EMBER_MARK_ZONE_KEY, type SkillCalcZoneRow } from '@/utils/skillCalcZones'
-import { customZoneLabel, customZoneResults, formatCustomZoneFormula, zoneLabel } from '@/zones/display'
+import { buildSkillCalcZoneRows, formatSkillMultZoneAsPercent, pickSkillMultPercentRatio, type SkillCalcZoneRow } from '@/utils/skillCalcZones'
+import { EMBER_MARK_ZONE_AGENT_ID, EMBER_MARK_ZONE_KEY, customZoneLabel, customZoneResults, formatCustomZoneFormula, orderCustomZonesForDisplay, zoneLabel } from '@/zones/display'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import type { EventDamageInputUsage, BuffModSource } from '@/utils/panelBuffCalc'
 import { createEmptyBuffStatModifiers, BUFF_STAT_FIELDS } from '@/utils/calculatorUi'
@@ -210,7 +210,8 @@ export function buildEventValueTips(calculation: SkillFlowCalculationDetail): Re
   const skillCorrection = p.skillMultiplierCorrectionPercent ?? 100
   const skillCorrectionText = skillCorrection === 100 ? '' : ` × 招式修正 ${formatFormulaNumber(skillCorrection)}%`
   const staggerZoneName = zoneLabel(p, 'staggerMultiplier')
-  const customZones = customZoneResults(p)
+  // 自定义乘区顺序与计算过程格子一致：其余按登记顺序，烬痕放最后
+  const customZones = orderCustomZonesForDisplay(customZoneResults(p))
   const customZoneItems = customZones.map((zone) => customZoneLabel(zone) + ' ' + formatFormulaNumber(zone.value))
   /** 最终伤害区：全局最后一道乘区，只有非 1 时才占位（避免默认噪声） */
   const finalDmgActive = Math.abs(p.finalDmgMultiplier - 1) > 1e-9
@@ -909,7 +910,6 @@ const disorderFormulaParts = (() => {
       {
         label: '乘区组成',
         items: [
-          ...customZoneItems,
           // 逐行取各自的乘区值（不再按数组下标取值：下标与列项错位会漏掉易伤区并让后面整排错一格）
           `通用乘区 ${formatFormulaNumber(p.generalMultiplier, 2)}`,
           `易伤区 ${formatFormulaNumber(p.directVulnerableMultiplier)}`,
@@ -928,6 +928,8 @@ const disorderFormulaParts = (() => {
                 `决算倍率区 ${formatFormulaNumber(p.settlementDmgMultZone)} → 决算分量 ${formatNumber(p.settlementDamageExpected)}`,
               ]
             : []),
+          // 自定义乘区（烬痕最后）排在结果之前，与格子行序一致
+          ...customZoneItems,
           `合计 ${formatNumber(p.directDamageExpected)}`,
         ],
       },
@@ -1130,13 +1132,13 @@ const disorderFormulaParts = (() => {
       {
         label: '乘区组成（含属性异常增伤/倍率/暴击）',
         items: [
-          ...customZoneItems,
           `异常基础期望 ${anomalyExpectedFormulaParts[0]}`,
           `属性异常增伤区 ${anomalyExpectedFormulaParts[1]}`,
           `属性异常倍率区 ${anomalyExpectedFormulaParts[2]}`,
           `属性异常暴击区（暴击率=0）1 → ${formatNumber(p.attributeAnomalyExpectedNoCrit)}`,
           `属性异常暴击区（暴击率=1）${formatFormulaNumber(p.attributeAnomalyFullCritZone)} → ${formatNumber(p.attributeAnomalyExpectedFullCrit)}`,
           ...(finalDmgActive ? [finalDmgZoneLine] : []),
+          ...customZoneItems,
         ],
       },
     ],
@@ -1239,7 +1241,6 @@ const disorderFormulaParts = (() => {
       {
         label: '乘区组成',
         items: [
-          ...customZoneItems,
           `异常基础期望 ${formatNumber(anomalyBaseWithMutation)}`,
           `紊乱倍率区 ${formatFormulaNumber(p.disorderZone)}`,
           `紊乱增伤区 ${formatFormulaNumber(p.disorderDmgBonusZone)}`,
@@ -1247,6 +1248,7 @@ const disorderFormulaParts = (() => {
           `紊乱暴击区（暴击率=0）1 → ${formatNumber(p.disorderExpectedNoCrit)}`,
           `紊乱暴击区（暴击率=1）${formatFormulaNumber(p.disorderFullCritZone)} → ${formatNumber(p.disorderExpectedFullCrit)}`,
           ...(finalDmgActive ? [finalDmgZoneLine] : []),
+          ...customZoneItems,
           `合计 ${formatNumber(p.disorderExpected)}`,
         ],
       },
@@ -1341,13 +1343,13 @@ const disorderFormulaParts = (() => {
       {
         label: '乘区组成',
         items: [
-          ...customZoneItems,
           `异常基础期望 ${formatNumber(anomalyBaseWithMutation)}`,
           `乱流倍率区 ${formatFormulaNumber(p.turbulenceZone)}`,
           `乱流增伤区 ${formatFormulaNumber(p.turbulenceDmgBonusZone)}`,
           `乱流暴击区（暴击率=0）1 → ${formatNumber(p.turbulenceExpectedNoCrit)}`,
           `乱流暴击区（暴击率=1）${formatFormulaNumber(p.turbulenceFullCritZone)} → ${formatNumber(p.turbulenceExpectedFullCrit)}`,
           ...(finalDmgActive ? [finalDmgZoneLine] : []),
+          ...customZoneItems,
         ],
       },
     ],
@@ -1355,7 +1357,6 @@ const disorderFormulaParts = (() => {
       {
         label: '乘区组成',
         items: [
-          ...customZoneItems,
           `异常基础期望 ${formatNumber(anomalyBaseWithMutation)}`,
           `异放增伤区 ${formatFormulaNumber(p.anomalyReleaseDmgBonusZone)}`,
           `异放倍率区 ${formatFormulaNumber(p.anomalyReleaseMultZone)}`,
@@ -1364,6 +1365,7 @@ const disorderFormulaParts = (() => {
           `暴击率=0 → ${formatNumber(p.anomalyReleaseExpectedNoCrit)}`,
           `暴击率=1（区 ${formatFormulaNumber(p.anomalyReleaseFullCritZone)}）→ ${formatNumber(p.anomalyReleaseExpectedFullCrit)}`,
           ...(finalDmgActive ? [finalDmgZoneLine] : []),
+          ...customZoneItems,
         ],
       },
     ],
@@ -1371,7 +1373,6 @@ const disorderFormulaParts = (() => {
       {
         label: '乘区组成',
         items: [
-          ...customZoneItems,
           ...(props.calcParts.remielSelfRadianceActive
             ? [
                 `蕾米埃尔异常基础 ${formatNumber(anomalyBaseWithMutation)}`,
@@ -1392,6 +1393,7 @@ const disorderFormulaParts = (() => {
           // 耀变触发者无论是蕾米还是其他人都允许暴击（游戏规则）；两条链路同乘一个暴击区
           `耀变暴击区（暴击率=0）1 → ${formatNumber(p.radianceExpectedNoCrit)}`,
           `耀变暴击区（暴击率=1）${formatFormulaNumber(p.radianceFullCritZone)} → ${formatNumber(p.radianceExpectedFullCrit)}`,
+          ...customZoneItems,
         ],
       },
     ],

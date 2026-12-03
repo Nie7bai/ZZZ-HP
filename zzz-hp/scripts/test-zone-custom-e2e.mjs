@@ -14,7 +14,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 import { createBuffCalculationRuntime, resolveSkillFlowCalculationDetail } from '../src/utils/skillFlowCalculation.ts'
-import { buildEventZoneDisplay } from '../src/utils/eventDamageSourceTips.ts'
+import { buildEventValueTips, buildEventZoneDisplay } from '../src/utils/eventDamageSourceTips.ts'
 import { clearHitEvalCache } from '../src/utils/hitEvalCache.ts'
 import { clearAffixEvalCache, evaluateAffixCounts, evaluateAffixCountsForSweep } from '../src/utils/optimalAffixAlloc.ts'
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
@@ -367,6 +367,25 @@ for (const { damageType, emberFactor, fixture, hit, baseline } of paths) {
     }
     closeTo(current.perHit, baseline.perHit * emberFactor * 1.2 * 1.1, damageType)
     closeTo(detail.evaluation.perHit, current.perHit, damageType)
+
+    // 乘区组成的行序与格子一致：自定义乘区排尾段（一布之力区 → 烬痕区），不再排开头
+    const tips = buildEventValueTips(detail)
+    const tipKey =
+      damageType === 'direct'
+        ? 'directDamageExpected'
+        : damageType === 'attributeAnomaly'
+          ? 'attributeAnomalyExpected'
+          : 'radianceExpected'
+    const composition = tips[tipKey].find((group) => group.label.startsWith('乘区组成'))
+    assert.ok(composition, `${damageType} 缺少乘区组成`)
+    const booIndex = composition.items.findIndex((item) => item.startsWith('一布之力区'))
+    const emberIndex = composition.items.findIndex((item) => item.startsWith('烬痕区'))
+    assert.ok(booIndex > 0, `${damageType} 一布之力区不在尾段：${composition.items.join(' | ')}`)
+    assert.ok(emberIndex > booIndex, `${damageType} 烬痕区应在自定义乘区最后：${composition.items.join(' | ')}`)
+    if (damageType === 'direct') {
+      const totalIndex = composition.items.findIndex((item) => item.startsWith('合计'))
+      assert.ok(totalIndex > emberIndex, `${damageType} 合计应在最后：${composition.items.join(' | ')}`)
+    }
   })
 }
 

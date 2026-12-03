@@ -35,6 +35,18 @@ export function sortZonesByCatalog<T extends { order: number }>(zones: readonly 
   return [...zones].sort((a, b) => a.order - b.order)
 }
 
+/** 烬痕区的方案键（挽昼核心被动提供的独立乘区） */
+export const EMBER_MARK_ZONE_KEY = 'custom:emberMark'
+/** 烬痕区的唯一提供者：队伍里有她时该乘区才有意义 */
+export const EMBER_MARK_ZONE_AGENT_ID = 'sunbringer'
+
+/** 自定义乘区在展示里的顺序：其余保持登记顺序，烬痕固定最后（与计算过程格子同口径） */
+export function orderCustomZonesForDisplay(zones: readonly ZoneResult[]): ZoneResult[] {
+  const others = zones.filter((zone) => zone.key !== EMBER_MARK_ZONE_KEY)
+  const ember = zones.find((zone) => zone.key === EMBER_MARK_ZONE_KEY)
+  return ember ? [...others, ember] : [...others]
+}
+
 /** 已进入本次结算的自定义乘区，按配置顺序展示各自的倍率。 */
 export function customZoneResults(result: ZoneLabelSource | null | undefined): ZoneResult[] {
   return sortZonesByCatalog(Object.values(result?.zones ?? {}).filter((zone) => zone.group === 'custom'))
