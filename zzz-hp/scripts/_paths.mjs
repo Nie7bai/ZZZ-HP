@@ -1,7 +1,7 @@
 /**
  * zzz-hp/scripts 共享路径解析 —— 脚本内禁止写死机器绝对路径。
  *
- * 规范见 dev-docs/scripts-conventions.md。要点：
+ * 规范见 dev-docs/workflow/scripts-conventions.md。要点：
  * - 仓库内文件：由脚本自身位置推导（不依赖 cwd、不依赖机器）
  * - 仓库外 fixture（方案库导出 JSON）与产物目录（artifacts/）：CLI 参数 > 环境变量 > 默认值
  * - 找不到文件时给出可执行的修复提示，而不是让 readFileSync 抛 ENOENT

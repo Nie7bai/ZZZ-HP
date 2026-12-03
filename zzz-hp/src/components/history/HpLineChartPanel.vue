@@ -9,6 +9,7 @@ import {
   type HpChartPoint,
 } from '@/api/crisisAssault'
 import { fetchDeductionPeriodHpChart } from '@/api/deduction'
+import { BANNER_PHASES } from '@/data/bannerSchedule'
 import { usePhaseDetailModal } from '@/composables/usePhaseDetailModal'
 import { modeTitles, type ModeKey } from '@/types/history'
 import {
@@ -145,6 +146,7 @@ onMounted(loadChartData)
       :expansion-aria-label="`${pageTitle}${isHardMode ? '绝境' : ''}血量相对膨胀折线图`"
       :enable-hp-converted953-toggle="props.mode === 'crisis-assault' || props.mode === 'deduction'"
       :enable-point-click="props.mode !== 'deduction'"
+      :banners="props.mode === 'crisis-assault' ? BANNER_PHASES : []"
       :page-scroll="true"
       @point-click="openPhaseDetail"
     />

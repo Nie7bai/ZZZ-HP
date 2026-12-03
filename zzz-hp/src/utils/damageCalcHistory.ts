@@ -366,7 +366,7 @@ function sanitizeSchemeSlotPanels(
 }
 
 /**
- * 老结构 → 双面板（`dev-docs/affix-calc-manual.md` §1.1、§1.7）。
+ * 老结构 → 双面板（`dev-docs/calculator/affixes/affix-calc-manual.md` §1.1、§1.7）。
  *
  * 老方案只有一份面板，归位规则**只读** `panelCalcMode`：
  * `affix` → 词条导入那份；其他 → 面板导入那份。不扫描、不校验、不标注「旧数据」。

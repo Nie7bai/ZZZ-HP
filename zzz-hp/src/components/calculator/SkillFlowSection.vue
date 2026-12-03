@@ -448,7 +448,7 @@ function toggleFlowBuffCell(rowKey: string, columnKey: string) {
   })
   // 命中求值缓存里存的是「某个生效集」的结果，行级例外改了必须不复用旧条目。
   // ⚠️ 2026-09-21 两次实测（含硬刷新 + 确认加载新模块）：加 clearHitEvalCache() **都没修好**
-  // "改完要刷新才更新"，故不留；真正卡点在"最优分配那条路的求值输入"，见 dev-docs/skill-buff-per-row.md。
+  // "改完要刷新才更新"，故不留；真正卡点在"最优分配那条路的求值输入"，见 dev-docs/calculator/buffs/skill-buff-per-row.md。
 }
 
 /**

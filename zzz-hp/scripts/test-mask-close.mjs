@@ -190,8 +190,8 @@ check(
   offenders.length ? `仍在用：${offenders.map((f) => path.relative('.', f)).join('、')}` : '',
 )
 check(
-  '遮罩 pointerdown 与 click 成对（各 29 处）',
-  pointerDownSites === 29 && clickSites === 29,
+  '遮罩 pointerdown 与 click 成对（各 30 处）',
+  pointerDownSites === 30 && clickSites === 30,
   `pointerdown=${pointerDownSites}，click=${clickSites}`,
 )
 

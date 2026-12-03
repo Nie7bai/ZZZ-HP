@@ -116,7 +116,7 @@ import { resolveSlotAttrValues } from '@/utils/panelSourceResolution'
 import { formatAnomalyFormulaAgentLabel } from '@/utils/anomalyFormulaDisplay'
 import { buildHitEvalFingerprintReused, resetHitEvalFingerprintReuseState } from '@/utils/hitEvalCache'
 import { buildZoneResolvedContext, evaluateZoneCondition, resolveCurtainCap, resolveZoneScheme } from '@/zones/scheme'
-import { evaluateCustomZoneFactors, zoneSchemeNeedsProviderTracking } from '@/zones/customZones'
+import { customZoneStageEntries, evaluateCustomZoneFactors, zoneSchemeNeedsProviderTracking } from '@/zones/customZones'
 import { getMergedZoneSchemes, getRuntimeZoneDefinitions } from '@/zones/schemeSource'
 import { resolveCurrentDamageChain } from '@/zones/chainSource'
 
@@ -1809,6 +1809,14 @@ export function evaluateOptimalEventDetail(
       matchesCondition: (when) => evaluateZoneCondition(when, hit, ctx.panelContext, zoneContext),
     },
   })
+  // 自定义乘区与链路统一：providers='all' 的百分比乘区编译成链路阶段（与阶段一起连乘），
+  // 仍按 owner/team 取模的留在 `customZoneFactors` 里，结算末尾相乘。
+  const customSchemeStages = customZoneStageEntries(zoneScheme, zoneProviders)
+  const convertedZoneKeys = new Set(customSchemeStages.map((stage) => stage.id))
+  const chainStages =
+    customSchemeStages.length
+      ? [...damageChain.stages, ...customSchemeStages]
+      : damageChain.stages
   const schemeAdditionalTerms =
     damageType === 'disorder'
       ? Object.values(zoneScheme.entries)
@@ -1908,9 +1916,9 @@ export function evaluateOptimalEventDetail(
     turbulenceZoneMultOverride: zoneMultResolved.turbulenceZoneMult,
     turbulenceZoneMultFactorOverride: zoneMultResolved.turbulenceZoneMultFactor,
     curtainVulnerabilityCap: resolveCurtainCap(zoneScheme),
-    customZoneFactors,
+    customZoneFactors: customZoneFactors.filter((factor) => !convertedZoneKeys.has(factor.key)),
     chainId: damageChain.chainId,
-    chainStages: damageChain.stages,
+    chainStages,
     chainDisabledStageIds: damageChain.disabledStageIds,
     chainStageAdjustments: damageChain.stageAdjustments,
   })
@@ -3701,7 +3709,7 @@ export function buildOptimalEvalContext(input: {
    * 为什么需要：默认解析是「激活面板，取不到则按配置推导」（本文件下方 `Object.fromEntries`），
    * 而面板计算链路取不到时会回落到「转模部分面板 → 默认面板」。两条链路的回落不同，
    * 合并时由调用方把自己那份解析结果传进来，保证逐位一致
-   * （见 `dev-docs/affix-calc-manual.md` §4；实施见提交「计算链路统一·步骤①」）。
+   * （见 `dev-docs/calculator/affixes/affix-calc-manual.md` §4；实施见提交「计算链路统一·步骤①」）。
    * 省略 = 保持原有解析。
    */
   slotExternalPanels?: Record<number, PanelStats>
