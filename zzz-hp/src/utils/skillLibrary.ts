@@ -6,13 +6,16 @@ import type {
 } from '@/types/calculator'
 import { mapEventKindToCalc } from '@/utils/damageEvent'
 import {
+  DEFAULT_SKILL_MULTIPLIER_CORRECTION_PERCENT,
   findIncompatibleSkillMultiplierFields,
   isLegacyFixedZeroSkillDefinition,
   normalizeSkillIntrinsicMultipliers,
   normalizeSkillMultiplierDefinition,
   resolveSkillMultiplierDefinition,
+  resolveSkillTalentLevelKey,
   SKILL_TALENT_LEVEL_KEYS,
   SkillMultiplierValidationError,
+  supportsSkillGrowth,
 } from '@shared/skillDefinition.js'
 
 const CUSTOM_KEY = 'zzz-hp-skill-library-custom'
@@ -322,6 +325,170 @@ function assertCurrentStoredRecords(records: unknown[]): void {
     legacyIds.push(String(raw.id ?? '').trim() || '未命名招式')
   }
   if (legacyIds.length > 0) throw new CustomSkillMigrationRequiredError(legacyIds)
+}
+
+/** 迁移前备份键前缀：原始字节先落到这里，再从活键改写。 */
+const CUSTOM_BACKUP_PREFIX = 'zzz-hp-skill-library-custom.backup-'
+
+export interface CustomSkillMigrationResult {
+  /** 存储里的对象记录总数 */
+  total: number
+  /** 已迁移的旧记录数（0 表示无需迁移） */
+  migrated: number
+  /** 无法等价转换的记录；非空时不写盘，活键保持原字节 */
+  blocked: Array<{ id: string; reason: string }>
+  /** 备份键；未写盘时为 null */
+  backupKey: string | null
+}
+
+interface LegacySkillConversion {
+  status: 'current' | 'converted' | 'blocked'
+  skill?: Record<string, unknown>
+  reason?: string
+}
+
+function readTalentLevelKey(raw: Record<string, unknown>): string | null {
+  const explicit = String(raw.radianceTalentKey ?? '')
+  if ((SKILL_TALENT_LEVEL_KEYS as readonly string[]).includes(explicit)) return explicit
+  const inferred = resolveSkillTalentLevelKey(
+    Array.isArray(raw.skillTypes) ? (raw.skillTypes as SkillTypeId[]) : [],
+  )
+  return inferred ?? null
+}
+
+/**
+ * 旧记录的倍率模式推断，逐条对齐后端 offline-conversion v2：
+ * - 旧克隆已带显式 fixed/growth：成长需可成长类型 + 有效等级键，否则基准倍率为 0 按事件；
+ * - 无显式模式：multSource=nanoka、可成长类型、可推断等级键、一级倍率有限四者齐备才成长；
+ *   其余按基准倍率是否非零区分固定与事件。
+ */
+function inferLegacyMultiplierMode(
+  raw: Record<string, unknown>,
+): { multiplierMode: 'fixed' | 'growth' | 'event'; multiplierTalentLevelKey: string | null } {
+  const damageType = String(raw.damageType ?? 'direct') as SkillDamageType
+  const baseMult = readOptionalFinite(raw.baseMult) ?? 0
+  const explicitMode = raw.multiplierMode
+  if (explicitMode === 'growth') {
+    const explicitKey = String(raw.multiplierTalentLevelKey ?? '')
+    const key = (SKILL_TALENT_LEVEL_KEYS as readonly string[]).includes(explicitKey)
+      ? explicitKey
+      : null
+    if (key && supportsSkillGrowth(damageType)) {
+      return { multiplierMode: 'growth', multiplierTalentLevelKey: key }
+    }
+  }
+  if (explicitMode === 'fixed' || explicitMode === 'growth') {
+    return baseMult !== 0
+      ? { multiplierMode: 'fixed', multiplierTalentLevelKey: null }
+      : { multiplierMode: 'event', multiplierTalentLevelKey: null }
+  }
+  const talentLevelKey = readTalentLevelKey(raw)
+  const canGrow =
+    raw.multSource === 'nanoka' &&
+    supportsSkillGrowth(damageType) &&
+    talentLevelKey != null &&
+    Number.isFinite(Number(raw.damagePercentage))
+  if (canGrow) return { multiplierMode: 'growth', multiplierTalentLevelKey: talentLevelKey }
+  return baseMult !== 0
+    ? { multiplierMode: 'fixed', multiplierTalentLevelKey: null }
+    : { multiplierMode: 'event', multiplierTalentLevelKey: null }
+}
+
+/** 单条旧记录 → 现行定义；退役字段无法等价折算时判定 blocked。 */
+function convertLegacyStoredSkill(raw: Record<string, unknown>): LegacySkillConversion {
+  if (findLegacyStoredFields(raw).length === 0) return { status: 'current' }
+  const incompatible = findIncompatibleSkillMultiplierFields(raw)
+  if (incompatible.length > 0) {
+    return {
+      status: 'blocked',
+      reason: `退役字段无法等价折算：${incompatible.join('、')}`,
+    }
+  }
+  const base = readSkillBaseFields(raw)
+  if (!base) return { status: 'blocked', reason: '缺少招式 ID' }
+  const { multiplierMode, multiplierTalentLevelKey } = inferLegacyMultiplierMode(raw)
+  const baseMult = readOptionalFinite(raw.baseMult) ?? 0
+  const converted: Record<string, unknown> = {
+    id: base.id,
+    name: base.name,
+    agentId: base.agentId,
+    source: 'custom',
+    damageType: base.damageType,
+    skillTypes: base.skillTypes,
+    baseMult: multiplierMode === 'event' ? 0 : baseMult,
+    multSource: base.multSource,
+    element: base.element,
+    ownerGroupId: base.ownerGroupId,
+    note: base.note,
+    multiplierMode,
+    multiplierCorrectionPercent: DEFAULT_SKILL_MULTIPLIER_CORRECTION_PERCENT,
+    isPolarDisorder: raw.isPolarDisorder === true && base.damageType === 'disorder',
+  }
+  if (multiplierMode === 'growth') {
+    converted.multiplierTalentLevelKey = multiplierTalentLevelKey
+    converted.damagePercentage = readOptionalFinite(raw.damagePercentage) ?? 0
+    converted.damagePercentageGrowth = readOptionalFinite(raw.damagePercentageGrowth) ?? 0
+  }
+  const settlement = normalizeSkillIntrinsicMultipliers(raw.intrinsicMultipliers)
+  if (settlement) converted.intrinsicMultipliers = settlement
+  for (const field of [
+    'creationSource',
+    'clonedFromSkillId',
+    'cloneRelationMode',
+    'definitionRevision',
+    'cloneSourceRevision',
+  ] as const) {
+    if (raw[field] !== undefined) converted[field] = raw[field]
+  }
+  return { status: 'converted', skill: converted }
+}
+
+/**
+ * 一次性迁移个人招式存储里的旧记录（未写 multiplierMode / old fixed-zero / 退役字段）。
+ * 先把原始字节备份到 `<key>.backup-<时间戳>`，全部可折算才写盘；任一条 blocked 则原字节不动。
+ */
+export function migrateLegacyCustomSkills(): CustomSkillMigrationResult {
+  const records = readRawCustomRecords()
+  if (!records) return { total: 0, migrated: 0, blocked: [], backupKey: null }
+  const blocked: Array<{ id: string; reason: string }> = []
+  let migrated = 0
+  const next = records.map((raw) => {
+    if (!isPlainSkillRecord(raw)) return raw
+    const conversion = convertLegacyStoredSkill(raw)
+    if (conversion.status === 'blocked') {
+      blocked.push({
+        id: String(raw.id ?? '').trim() || '未命名招式',
+        reason: conversion.reason ?? '无法折算',
+      })
+      return raw
+    }
+    if (conversion.status === 'converted') {
+      migrated += 1
+      return conversion.skill ?? raw
+    }
+    return raw
+  })
+  const total = records.length
+  if (!migrated) {
+    return { total, migrated: 0, blocked, backupKey: null }
+  }
+  if (blocked.length > 0) {
+    // 整批拒绝：迁移到一半的库既读不出也不用，保留原字节并回报阻塞项。
+    return { total, migrated: 0, blocked, backupKey: null }
+  }
+  const backupKey = `${CUSTOM_BACKUP_PREFIX}${new Date().toISOString()}`
+  try {
+    localStorage.setItem(backupKey, JSON.stringify(records))
+  } catch {
+    return {
+      total,
+      migrated: 0,
+      blocked: [{ id: '*', reason: '备份写入失败（localStorage 配额不足），未改写' }],
+      backupKey: null,
+    }
+  }
+  writeCustomSkillRecords(next)
+  return { total, migrated, blocked: [], backupKey }
 }
 
 export function loadCustomSkills(): Skill[] {
