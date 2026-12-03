@@ -12,13 +12,21 @@
  */
 import assert from 'node:assert/strict'
 
-import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
+import {
+  createBuffCalculationRuntime,
+  resolveSkillFlowCalculationDetail,
+} from '../src/utils/skillFlowCalculation.ts'
 import { clearHitEvalCache } from '../src/utils/hitEvalCache.ts'
 import { buildEventValueTips, buildEventZoneDisplay } from '../src/utils/eventDamageSourceTips.ts'
-import { buildSkillCalcZoneRows, staggerZoneLabel } from '../src/utils/skillCalcZones.ts'
+import {
+  buildSkillCalcZoneRows,
+  filterUnitZoneRows,
+  isUnitZoneRow,
+  staggerZoneLabel,
+} from '../src/utils/skillCalcZones.ts'
 import { ZONE_DEFINITIONS } from '../src/zones/catalog.ts'
 import { sortZonesByCatalog, zoneLabel } from '../src/zones/display.ts'
-import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
+import { eventFixture, eventRuntimeInput, r5Fixture } from './_eventElementHarness.mjs'
 import { testAgent, makePanel } from './_effectPipelineHarness.mjs'
 
 const CURTAIN_SKILL = '普通攻击：明心境·斩流光 极'
@@ -172,6 +180,135 @@ check('普通命中：计算过程行仍可映射到 staggerMultiplier 来源', 
   const row = buildEventZoneDisplay(detail).find((item) => item.label === label)
   assert.ok(row, '普通命中应包含失衡易伤区行')
   assert.ok(row.groups.length > 0, '普通命中的来源分组不应为空')
+})
+
+console.log('[6] 「隐藏乘区为 1」：只滤掉等于 1 的乘区行')
+
+check('合成行：等于 1 的乘区被滤掉，伤害行与非 1 乘区保留', () => {
+  const rows = [
+    { label: '烬痕区', value: '1.6', zoneValue: 1.6 },
+    { label: '最终伤害区', value: '1', zoneValue: 1 },
+    { label: '面板攻击力', value: '3,046', zoneValue: 3046, isDamage: true },
+    { label: '期望伤害', value: '1,667,381', zoneValue: 1667381, isDamage: true },
+    { label: '附加伤害（基础加法项）', value: '120' },
+  ]
+  assert.equal(isUnitZoneRow(rows[1]), true, '等于 1 的乘区行应判为可隐藏')
+  assert.equal(isUnitZoneRow(rows[2]), false, '伤害行不按乘区判定')
+  assert.deepEqual(
+    filterUnitZoneRows(rows).map((row) => row.label),
+    ['烬痕区', '面板攻击力', '期望伤害', '附加伤害（基础加法项）'],
+  )
+})
+
+check('真实结算：自定义乘区行带 zoneValue，过滤后结果行仍在', () => {
+  const rows = buildSkillCalcZoneRows(
+    {
+      zones: {
+        scarZone: { key: 'scarZone', label: '烬痕区', group: 'custom', order: 10, value: 1.6 },
+        unityZone: { key: 'unityZone', label: '一布之力区', group: 'custom', order: 20, value: 1 },
+      },
+    },
+    'direct',
+  )
+  const scar = rows.find((row) => row.zoneKey === 'scarZone')
+  assert.ok(scar, `自定义乘区行缺失：${rows.map((row) => row.label).join(' | ')}`)
+  assert.equal(scar.zoneValue, 1.6, '自定义乘区行必须带上数值')
+  assert.ok(
+    rows.some((row) => row.label.startsWith('期望伤害')),
+    '结果行不参与隐藏',
+  )
+  const kept = filterUnitZoneRows(rows)
+  assert.ok(kept.some((row) => row.zoneKey === 'scarZone'), '非 1 的自定义乘区应保留')
+  assert.ok(!kept.some((row) => row.zoneKey === 'unityZone'), '等于 1 的自定义乘区应隐藏')
+  for (const row of rows.filter((item) => item.zoneKey === 'unityZone')) {
+    assert.equal(isUnitZoneRow(row), true)
+  }
+})
+
+console.log('[7] 「乘区组成」每行取各自的乘区值（下标错位回归）')
+
+function compositionItems(detail, key) {
+  return (buildEventValueTips(detail)[key] ?? [])
+    .filter((group) => group.label.startsWith('乘区组成'))
+    .flatMap((group) => group.items)
+}
+
+/** 取「标签 值」行的数值部分 */
+function itemValue(items, label) {
+  const item = items.find((text) => text.startsWith(`${label} `))
+  assert.ok(item, `缺少「${label}」行：${items.join(' | ')}`)
+  return Number(item.slice(label.length + 1).split(' ')[0].replace(/,/g, ''))
+}
+
+function near(actual, expected) {
+  assert.ok(Math.abs(actual - expected) < 5e-4, `${actual} ≠ ${expected}`)
+}
+
+check('直伤：乘区组成含易伤区，锐爆区 / 特殊乘区各取自己的值', () => {
+  const detail = detailOf({ rank: 4, staggerMultiplier: 2.5 })
+  const p = detail.evaluation.result
+  const items = compositionItems(detail, 'directDamageExpected')
+  near(itemValue(items, '通用乘区'), p.generalMultiplier)
+  near(itemValue(items, '易伤区'), p.directVulnerableMultiplier)
+  near(itemValue(items, p.useSharpenFormula ? '锐爆区' : '暴击区'), p.critMultiplier)
+  near(itemValue(items, '特殊乘区'), p.specialMultiplier)
+  near(itemValue(items, '浸染增伤区'), p.imbueDmgMultiplier)
+  near(itemValue(items, '最终伤害区'), p.finalDmgMultiplier)
+  near(itemValue(items, '直伤倍率区'), p.directDmgMultZone)
+})
+
+check('异常基础：乘区组成含易伤区 / 精通区 / 等级区 / 特殊乘区且取值正确', () => {
+  const anomalyFixture = r5Fixture('ordinary', 'anomalyRelease')
+  const anomalyDetail = resolveSkillFlowCalculationDetail(
+    anomalyFixture.context,
+    null,
+    anomalyFixture.hits[0],
+  )
+  const p = anomalyDetail.evaluation.result
+  const items = compositionItems(anomalyDetail, 'anomalyBaseExpected')
+  near(itemValue(items, '通用乘区'), p.generalMultiplier)
+  near(itemValue(items, '易伤区'), p.anomalyVulnerableMultiplier)
+  near(itemValue(items, '精通区'), p.masteryZone)
+  near(itemValue(items, '等级区'), p.levelZone)
+  near(itemValue(items, '特殊乘区'), p.specialMultiplier)
+})
+
+console.log('[8] 自定义乘区与内置同名时加标识（不出现两行同名乘区）')
+
+check('自定义「最终伤害区」显示为「最终伤害区（自定义乘区）」，内置那行保持原样', () => {
+  const result = {
+    finalDmgMultiplier: 2,
+    zones: {
+      'custom:finalDamage': {
+        key: 'custom:finalDamage',
+        label: '最终伤害区',
+        group: 'custom',
+        order: 201,
+        value: 1.2,
+      },
+      'custom:emberMark': {
+        key: 'custom:emberMark',
+        label: '烬痕区',
+        group: 'custom',
+        order: 200,
+        value: 1.6,
+      },
+      finalDmgMultiplier: {
+        key: 'finalDmgMultiplier',
+        label: '最终伤害区',
+        group: 'direct',
+        order: 108,
+        value: 2,
+      },
+    },
+  }
+  const labels = buildSkillCalcZoneRows(result, 'direct').map((row) => row.label)
+  assert.ok(labels.includes('最终伤害区（自定义乘区）'), labels.join(' | '))
+  // 同名乘区只剩内置那一行不带后缀
+  assert.equal(labels.filter((label) => label === '最终伤害区').length, 1, labels.join(' | '))
+  // 不与内置撞名的自定义乘区保持登记名
+  assert.ok(labels.includes('烬痕区'), labels.join(' | '))
+  assert.ok(!labels.includes('烬痕区（自定义乘区）'), labels.join(' | '))
 })
 
 console.log(`

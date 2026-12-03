@@ -1,4 +1,4 @@
-import type { NanokaSkillPlan, NanokaSkillSelection } from '@/api/nanokaBasics'
+import type { NanokaSkillPending, NanokaSkillPlan, NanokaSkillSelection } from '@/api/nanokaBasics'
 
 export interface NanokaSkillReviewEntry extends NanokaSkillSelection {
   name: string
@@ -6,6 +6,32 @@ export interface NanokaSkillReviewEntry extends NanokaSkillSelection {
   incoming: number
   checked: boolean
   written: boolean
+}
+
+export interface NanokaPendingSkillReviewEntry extends NanokaSkillPending {
+  selectedId: string
+  checked: boolean
+  written: boolean
+}
+
+export function createNanokaPendingSkillReview(plan: NanokaSkillPlan): NanokaPendingSkillReviewEntry[] {
+  return (plan.pending ?? []).map((item) => ({
+    ...item,
+    selectedId: '',
+    checked: false,
+    written: false,
+  }))
+}
+
+export function isSelectableNanokaSkillCandidate(
+  entry: NanokaSkillPending,
+  candidate: NanokaSkillPending['candidates'][number],
+  agentId: string,
+): boolean {
+  return candidate.agentId === agentId &&
+    candidate.damageType === entry.damageType &&
+    !!candidate.expect &&
+    candidate.creationSource === 'nanoka'
 }
 
 /** 与面板字段一致：新增默认勾选，覆盖必须由用户明确勾选。 */
@@ -41,4 +67,23 @@ export function selectedNanokaSkills(entries: NanokaSkillReviewEntry[]): NanokaS
       action,
       ...(action === 'overwrite' ? { expect } : {}),
     }))
+}
+
+export function selectedPendingNanokaSkills(
+  entries: NanokaPendingSkillReviewEntry[],
+  agentId: string,
+): NanokaSkillSelection[] {
+  const selection: NanokaSkillSelection[] = []
+  for (const entry of entries) {
+    if (!entry.checked || entry.written) continue
+    const candidate = entry.candidates.find((item) => item.id === entry.selectedId)
+    if (!candidate || !isSelectableNanokaSkillCandidate(entry, candidate, agentId)) continue
+    selection.push({
+      id: candidate.id,
+      action: 'overwrite',
+      segmentKey: entry.key,
+      expect: candidate.expect,
+    })
+  }
+  return selection
 }

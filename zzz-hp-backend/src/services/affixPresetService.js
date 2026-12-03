@@ -1,5 +1,11 @@
 import pool from '../config/db.js'
 import { normalizeBuffScopes } from './calculatorBuffService.js'
+import { resolveAffixSkillTargetState } from '../shared/skillTargets.js'
+import {
+  assertCurrentSkillTargetDocument,
+  assertEffectSkillConditions,
+  prepareCurrentSkillTargetDocument,
+} from '../utils/calculatorSkillConditionValidation.js'
 
 /** 作用域（**数组口径**）：顶栏优先；兼容单值字符串 / 数组；两边都没有 → `undefined` */
 function readPresetScopes(...values) {
@@ -167,8 +173,8 @@ async function migrateToEffectJsonColumn() {
       target: row.target,
       applySituation: raw.applySituation,
       scope: normalizeBuffScopes(raw.scope),
-      skillCategory: raw.skillCategory,
-      skillSubcategoryId: raw.skillSubcategoryId,
+      skillTargets: raw.skillTargets,
+      skillTargetsPendingReview: raw.skillTargetsPendingReview,
     })
     if (!template) continue
     await pool.query(`UPDATE ${ENTRY_TABLE} SET effect_json = ? WHERE scheme = ? AND id = ?`, [
@@ -244,7 +250,18 @@ function parseRawJson(raw) {
   }
 }
 
+function hasExplicitSkillTargetState(doc) {
+  return (
+    Object.prototype.hasOwnProperty.call(doc ?? {}, 'skillTargets') ||
+    doc?.skillTargetsPendingReview === true
+  )
+}
+
 function effectJsonForDoc(doc) {
+  if (hasExplicitSkillTargetState(doc)) {
+    const rebuilt = buildAffixEffectTemplate(doc)
+    if (rebuilt) return rebuilt
+  }
   const parsed = parseAffixEffectTemplate(doc?.effectJson ?? doc?.effectTemplate)
   if (parsed) return parsed
   return buildAffixEffectTemplate(doc)
@@ -259,12 +276,18 @@ function derivedTargetForDoc(doc, effectJson) {
 
 function rowToEntry(row) {
   const raw = parseRawJson(row.raw_json)
+  const storedTemplate = parseRawJson(row.effect_json)
+  const label = `词条 ${row.id}`
+  assertCurrentSkillTargetDocument(raw, label)
+  assertCurrentSkillTargetDocument(storedTemplate, label)
   const effectJson =
-    parseAffixEffectTemplate(parseRawJson(row.effect_json)) ??
+    parseAffixEffectTemplate(storedTemplate) ??
     parseAffixEffectTemplate(raw?.effectJson) ??
     parseAffixEffectTemplate(raw?.effectTemplate)
   const specCond = effectJson?.allocation === 'effect' ? effectJson.spec?.conditions ?? {} : {}
-  const skillFromSpec = Array.isArray(specCond.skillTargets) ? specCond.skillTargets[0] : undefined
+  const targetState = resolveAffixSkillTargetState(
+    raw?.skillTargets, raw?.skillTargetsPendingReview, specCond.skillTargets, specCond.skillTargetsPendingReview,
+  )
   return {
     id: String(row.id),
     label: String(row.label ?? ''),
@@ -279,18 +302,10 @@ function rowToEntry(row) {
       typeof raw?.applySituation === 'string' ? raw.applySituation : specCond.applySituation,
     // 作用域**数组口径**（读时兼容单值字符串；两边都认，顶栏优先）
     scope: readPresetScopes(raw?.scope, specCond.scope),
-    skillCategory:
-      typeof raw?.skillCategory === 'string'
-        ? raw.skillCategory
-        : typeof skillFromSpec?.category === 'string'
-          ? skillFromSpec.category
-          : undefined,
-    skillSubcategoryId:
-      raw?.skillSubcategoryId === null || typeof raw?.skillSubcategoryId === 'string'
-        ? raw.skillSubcategoryId
-        : skillFromSpec && 'subcategoryId' in skillFromSpec
-          ? skillFromSpec.subcategoryId
-          : undefined,
+    ...(targetState.hasStoredTargetState
+      ? { skillTargets: targetState.skillTargetsPendingReview ? [] : targetState.skillTargets }
+      : {}),
+    ...(targetState.skillTargetsPendingReview ? { skillTargetsPendingReview: true } : {}),
     effectJson: effectJson ?? null,
     raw: raw && typeof raw === 'object' ? raw : null,
   }
@@ -376,7 +391,9 @@ export async function listAffixPreset(schemeName) {
  * 中途失败留下半份数据会让前端拿到残缺预设，比整体失败更难排查。
  */
 export async function replaceAffixPreset({ scheme, entries, groups }) {
-  const entryList = Array.isArray(entries) ? entries : []
+  const entryList = Array.isArray(entries)
+    ? entries.map((doc, index) => prepareCurrentSkillTargetDocument(doc, `第 ${index + 1} 条词条`))
+    : []
   const groupList = Array.isArray(groups) ? groups : []
 
   // 排序值唯一性（用户 2026-09-13「不允许重复保存」）：闸门放在写库之前，
@@ -406,11 +423,15 @@ export async function replaceAffixPreset({ scheme, entries, groups }) {
     await conn.query(`DELETE FROM ${ENTRY_TABLE} WHERE scheme = ?`, [schemeName])
     await conn.query(`DELETE FROM ${GROUP_TABLE} WHERE scheme = ?`, [schemeName])
     for (const [index, doc] of entryList.entries()) {
+      const label = `第 ${index + 1} 条词条`
       const effectJson = effectJsonForDoc(doc)
       if (!effectJson) {
         throw new Error(
           `第 ${index + 1} 条缺少效果模板且无法从目标编出（id=${String(doc.id ?? '').trim() || '空'}）`,
         )
+      }
+      if (effectJson.allocation === 'effect') {
+        assertEffectSkillConditions(effectJson.spec?.conditions, `${label}的效果模板`)
       }
       const target = derivedTargetForDoc(doc, effectJson)
       const raw =

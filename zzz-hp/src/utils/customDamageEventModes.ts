@@ -32,10 +32,6 @@ function normalizeMode(item: Record<string, unknown>): DamageEventMode {
         id: String(entry.id ?? `evt-${index}`),
         kind: (entry.kind as DamageEvent['kind']) ?? (modeType === 'anomaly' ? 'attributeAnomaly' : 'direct'),
         categoryId: (entry.categoryId as DamageEvent['categoryId']) || 'basic',
-        skillSubcategoryId:
-          entry.skillSubcategoryId == null || entry.skillSubcategoryId === ''
-            ? null
-            : String(entry.skillSubcategoryId),
         count: Math.max(0, Number(entry.count) || 1),
         staggerPhase: entry.staggerPhase === 'normal' ? 'normal' : 'stagger',
         critMode:

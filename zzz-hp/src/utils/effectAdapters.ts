@@ -10,9 +10,15 @@ import {
   EFFECT_SPEC_VERSION,
 } from '@/types/effectSpec'
 import { operationForStat } from '@/utils/effectStatRegistry'
-import { damageTypesOf, normalizeDamageTypes } from '@/utils/buffDamageTypes'
+import {
+  damageTypesOf,
+  legacyScopeToDamageTypes,
+  normalizeDamageTypes,
+} from '@/utils/buffDamageTypes'
 import {
   affixRollsToEquivalentRolls,
+  normalizeAffixScopeForSkillTargets,
+  resolveAffixEntrySkillTargets,
   statKeyOfTarget,
   type AffixLibraryEntry,
 } from '@/utils/affixLibrary'
@@ -43,6 +49,7 @@ export function adaptBuffEffect(effect: BuffEffect): EffectSpec {
       applySituation: effect.applySituation,
       damageTypes: damageTypesOf(effect),
       skillTargets: getEffectSkillTargets(effect),
+      skillTargetsPendingReview: effect.skillTargetsPendingReview,
       elementFilter: effect.elementFilter,
       applyProfession: effect.applyProfession,
       teammateProfessions: effect.teammateProfessions,
@@ -95,7 +102,8 @@ export function effectInstanceToBuffEffect(instance: EffectInstance): BuffEffect
     teamProfession: instance.conditions.teamProfession,
     teamProfessionValues: instance.conditions.teamProfessionValues,
     teamProfessionMinCount: instance.conditions.teamProfessionMinCount,
-    skillTargets: skillTargets?.length ? skillTargets : undefined,
+    skillTargets,
+    skillTargetsPendingReview: instance.conditions.skillTargetsPendingReview,
     elementFilter: instance.conditions.elementFilter ?? 'all',
     kind: instance.buffKind ?? (instance.operation === 'convert' ? 'convert' : 'fixed'),
     stat: instance.stat,
@@ -147,10 +155,40 @@ export function adaptAffixLibraryEntry(
     }
   }
 
+  const templateConditions = template.spec.conditions
+  const targets = resolveAffixEntrySkillTargets(entry, template)
+  const scope =
+    entry.scope === undefined
+      ? templateConditions.scope
+      : normalizeAffixScopeForSkillTargets(
+          entry.scope,
+          targets.skillTargets,
+          targets.skillTargetsPendingReview,
+        )
+  const damageTypes = scope
+    ? legacyScopeToDamageTypes(scope)
+    : normalizeDamageTypes(templateConditions.damageTypes)
+  // 条目自带 scope 时以它为唯一伤害类型来源，模板里的旧 `damageTypes` 不得泄漏。
+  const scopedDamageTypes = entry.scope === undefined ? undefined : legacyScopeToDamageTypes(scope)
+
   return {
     type: 'effect',
     instance: {
       ...template.spec,
+      conditions: {
+        ...templateConditions,
+        applySituation: entry.applySituation ?? templateConditions.applySituation,
+        ...(scope ? { scope } : {}),
+        ...(scopedDamageTypes !== undefined
+          ? { damageTypes: scopedDamageTypes }
+          : damageTypes.length
+            ? { damageTypes }
+            : {}),
+        ...(targets.hasStoredTargetState
+          ? { skillTargets: targets.skillTargetsPendingReview ? [] : targets.skillTargets }
+          : {}),
+        skillTargetsPendingReview: targets.skillTargetsPendingReview ? true : undefined,
+      },
       instanceId: `affix:${entry.id}`,
       sourceKey: `affix:${entry.id}`,
       sourceFamily: affixTemplateSourceFamily(template),

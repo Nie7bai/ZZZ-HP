@@ -287,7 +287,7 @@ async function runMeasurements(rounds, warmup) {
   const scheme = Object.values(pack.schemes)[0]
   const skills = new Map([...(buffs.skills ?? []), ...(pack.customSkills ?? [])].map(skill => [skill.id, skill]))
   const flow = loading.modules.resolvedHit.resolveFlow({ slots: scheme.slots, teamSlots: scheme.teamSlots,
-    findSkill: id => skills.get(id) ?? null, skillSubcategories: buffs.skillSubcategories })
+    findSkill: id => skills.get(id) ?? null })
   const mainSlotIndex = Number(scheme.activeSlot ?? 0)
   const mainId = scheme.teamSlots[mainSlotIndex]?.agentId
   const agent = buffs.agents.find(item => item.id === mainId)
@@ -302,8 +302,7 @@ async function runMeasurements(rounds, warmup) {
     baseDamageSource: agent?.profession === '命破' ? 'pierce' : agent?.profession === '锋御' ? 'def' : 'atk',
     buffSelection: null, slotBuffSelections: scheme.multiSlotBuffSelection ?? null,
     activeSlotPanels: loading.modules.agentPanelSources.schemeActivePanels(scheme), convertSlotPanels: scheme.convertSlotPanels,
-    hits: flow.hits, resolveSubcategory: id => buffs.skillSubcategories.find(sub => sub.id === id) ?? null,
-    skillSubcategories: buffs.skillSubcategories, followUpSkillRules: buffs.followUpSkillRules,
+    hits: flow.hits,
   })
   const entries = loading.modules.affixLibrary.createDefaultAffixLibrary()
   const budget = Number(flag('rolls', '30'))

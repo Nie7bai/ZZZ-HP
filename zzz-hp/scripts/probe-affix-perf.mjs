@@ -46,7 +46,6 @@ const flowResult = resolveFlow({
   slots: scheme.slots,
   teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),
   findSkill: (id) => skillById.get(id) ?? null,
-  skillSubcategories: buffs.skillSubcategories,
 })
 const hits = flowResult.hits
 
@@ -88,9 +87,6 @@ const ctx = buildOptimalEvalContext({
   activeSlotPanels: schemeActivePanels(scheme),
   convertSlotPanels: scheme.convertSlotPanels ?? undefined,
   hits,
-  resolveSubcategory: (id) => buffs.skillSubcategories.find((x) => x.id === id) ?? null,
-  skillSubcategories: buffs.skillSubcategories,
-  followUpSkillRules: buffs.followUpSkillRules,
 })
 
 console.log(`  主 C: ${ctx.mainAgentId}（${ctx.mainAgentName}）`)

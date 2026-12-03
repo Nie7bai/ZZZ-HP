@@ -29,6 +29,13 @@ const ADDITIVE_RESULT_KEYS = new Set([
   'imbueDmgMultiplier',
   'finalDmgMultiplier',
   'additionalDamageFlat',
+  // 招式倍率来源与固定/动态提示为新增字段，数值与路径由倍率专项测试覆盖。
+  'skillMultiplierSources',
+  'skillMultiplierEvaluation',
+  'skillMultiplierCorrectionPercent',
+  'skillMultiplierCorrectionRatio',
+  'disorderUsesFinalMultiplierZone',
+  'turbulenceUsesFinalMultiplierZone',
 ])
 
 function stripAdditive(result) {

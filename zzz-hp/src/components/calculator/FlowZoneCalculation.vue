@@ -42,7 +42,7 @@ const actorSections = computed<ActorSection[]>(() => {
       label: meta.label,
       className: meta.className,
       rows: rows.value
-        .filter((row) => disorderSectionOf(row.label) === meta.key)
+        .filter((row) => disorderSectionOf(row.label, row.zoneKey) === meta.key)
         .sort((a, b) => disorderTermOrder(a.label) - disorderTermOrder(b.label)),
     })).filter((section) => section.rows.length)
   }

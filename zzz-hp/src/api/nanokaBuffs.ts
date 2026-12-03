@@ -1,5 +1,5 @@
 import { handleAdminSessionExpired, withAdminAuthHeaders } from '@/utils/adminAuth'
-import type { BuffApplyTarget, BuffEffect, BuffScope, BuffSkillTarget } from '@/types/calculator'
+import type { BuffApplyTarget, BuffEffect, BuffScope, BuffSkillTarget, SkillTypeId } from '@/types/calculator'
 
 /**
  * nanoka 增益（关键字 → 增益块）管理端接口。
@@ -77,16 +77,18 @@ export interface NanokaKeywordConvert {
   convertCap: number | null
 }
 
-/** 招式限定 → 既有锚点（`skillSubcategoryId` / `skillTargets`） */
+/** 待人工确认的招式原文与候选 Skill.id（与预览行同一组目标） */
+export interface NanokaPendingSkillTarget {
+  name: string
+  candidateSkillIds: string[]
+}
+
+/** 招式限定 → 现行 BuffSkillTarget；零/多候选收在 pendingTargets 等人工确认 */
 export interface NanokaKeywordAnchors {
   ok: boolean
   labels: string[]
-  resolved: { name: string; category: string; subcategoryId: string | null; level: string }[]
   skillTargets: BuffSkillTarget[]
-  skillCategory: string
-  skillSubcategoryId: string | null
-  /** 技能库里没有同名小类时，按技能名**建立**锚点的计划（`{ name, categoryId, agentId }`） */
-  pendingCreates?: { name: string; categoryId: string; agentId: string }[]
+  pendingTargets?: NanokaPendingSkillTarget[]
   reason: string
 }
 
@@ -112,7 +114,7 @@ export interface NanokaKeywordEffect {
   durationSeconds: number | null
   perStack: boolean
   /** 招式限定（`[普通攻击]` 这类），不是来源 / 落点 */
-  skillLimits: { name: string; category: string }[]
+  skillLimits: { name: string; skillType: SkillTypeId; title?: string }[]
   /**
    * **指代来源提示**（界面用，不入库）：这条靠前文语义（「该效果」指代 / 主语省略）才成立时标出来，
    * 例 `{ from: '上一句', fields: ['属性'], label: '依赖上一句 · 增伤' }`
@@ -128,7 +130,7 @@ export interface NanokaKeywordEffect {
    */
   collection?: { id: string; title: string; note: string; targetStat: string }
   anchors: NanokaKeywordAnchors
-  /** 锚点关联不上 → false（这条不录） */
+  /** 招式目标待确认时为 false。 */
   recorded: boolean
   dropReason: string
   unableSlots: string[]
@@ -308,7 +310,7 @@ export interface NanokaApplyRow {
   effect: Partial<NanokaLayerCEffect>
   /** 共享编辑器确认后的效果块；未传时兼容旧版追加到首块的调用。 */
   block?: { id: string; name: string; note: string; enabledDefault: boolean }
-  /** 招式锚点（含 `pendingCreates`：库里没有同名小类时要建） */
+  /** 与预览/解析一致的现行招式目标（含 pendingTargets） */
   anchors?: NanokaKeywordAnchors | null
   skillDesc?: { agentId: string; skillName: string; category: string } | null
 }
@@ -350,16 +352,6 @@ export interface NanokaApplySkillDetail {
   note?: string
 }
 
-export interface NanokaApplyAnchorDetail {
-  agentId: string
-  categoryId: string
-  name: string
-  exists: boolean
-  id: string | null
-  action: string
-  reason?: string
-}
-
 export interface NanokaApplyResult {
   kind: NanokaBuffKind
   id: string
@@ -370,10 +362,6 @@ export interface NanokaApplyResult {
   failed: number
   details: NanokaApplySlotDetail[]
   skillDescs: NanokaApplySkillDetail[]
-  /** 招式锚点：建出来的 / 已存在的 / 建失败的 */
-  anchors: NanokaApplyAnchorDetail[]
-  /** 锚点建不出来的（这些条目不录） */
-  unresolvedAnchors: { name: string; reason: string }[]
   invalid: { key: string; reason: string }[]
   wouldWrite: boolean
   writeError: string

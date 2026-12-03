@@ -339,9 +339,11 @@ const formulaValueTips = computed(() => {
 
         <template v-else-if="anomalySubKind === 'disorder'">
         <h4 class="result-subsection-title">紊乱期望伤害</h4>
-        <p>紊乱基础倍率：<StatValueWithSources :value="formatCalcPlain(calcParts.disorderBaseMultRatio)" :groups="valueTips.disorderBaseMult" /></p>
-        <p>异常持续时间(有效)：<StatValueWithSources :value="formatCalcPlain(calcParts.effectiveAnomalyDuration)" :groups="valueTips.anomalyDuration" /></p>
-        <p>紊乱补偿倍率：<StatValueWithSources :value="formatCalcPlain(calcParts.disorderCompMultRatio)" :groups="valueTips.disorderCompMult" /></p>
+        <template v-if="calcParts.skillMultiplierEvaluation?.fixedFinalPercent == null">
+          <p>紊乱基础倍率：<StatValueWithSources :value="formatCalcPlain(calcParts.disorderBaseMultRatio)" :groups="valueTips.disorderBaseMult" /></p>
+          <p>异常持续时间(有效)：<StatValueWithSources :value="formatCalcPlain(calcParts.effectiveAnomalyDuration)" :groups="valueTips.anomalyDuration" /></p>
+          <p>紊乱补偿倍率：<StatValueWithSources :value="formatCalcPlain(calcParts.disorderCompMultRatio)" :groups="valueTips.disorderCompMult" /></p>
+        </template>
         <p>紊乱倍率区：<StatValueWithSources :value="formatCalcPlain(calcParts.disorderZone)" :groups="valueTips.disorderZone" /></p>
         <p>紊乱增伤区：<StatValueWithSources :value="formatCalcPlain(calcParts.disorderDmgBonusZone)" :groups="valueTips.disorderDmgBonusZone" /></p>
         <p>紊乱暴击区（暴击率=0）：1</p>
@@ -353,9 +355,11 @@ const formulaValueTips = computed(() => {
 
         <template v-else-if="anomalySubKind === 'turbulence'">
         <h4 class="result-subsection-title">乱流伤害</h4>
-        <p>乱流基础倍率：<StatValueWithSources :value="formatCalcPlain(calcParts.turbulenceBaseMultRatio)" :groups="valueTips.turbulenceBaseMult" /></p>
-        <p>异常持续时间(有效)：<StatValueWithSources :value="formatCalcPlain(calcParts.effectiveAnomalyDuration)" :groups="valueTips.anomalyDuration" /></p>
-        <p>乱流补偿倍率：<StatValueWithSources :value="formatCalcPlain(calcParts.turbulenceCompMultRatio)" :groups="valueTips.turbulenceCompMult" /></p>
+        <template v-if="calcParts.skillMultiplierEvaluation?.fixedFinalPercent == null">
+          <p>乱流基础倍率：<StatValueWithSources :value="formatCalcPlain(calcParts.turbulenceBaseMultRatio)" :groups="valueTips.turbulenceBaseMult" /></p>
+          <p>异常持续时间(有效)：<StatValueWithSources :value="formatCalcPlain(calcParts.effectiveAnomalyDuration)" :groups="valueTips.anomalyDuration" /></p>
+          <p>乱流补偿倍率：<StatValueWithSources :value="formatCalcPlain(calcParts.turbulenceCompMultRatio)" :groups="valueTips.turbulenceCompMult" /></p>
+        </template>
         <p>乱流倍率区：<StatValueWithSources :value="formatCalcPlain(calcParts.turbulenceZone)" :groups="valueTips.turbulenceZone" /></p>
         <p>
           乱流增伤区：<StatValueWithSources

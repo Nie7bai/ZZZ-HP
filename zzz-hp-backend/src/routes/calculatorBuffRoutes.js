@@ -3,8 +3,6 @@ import multer from 'multer'
 import {
   exportCalculatorBuffs,
   getCalculatorBuffs,
-  getFollowUpSkillRules,
-  getSkillSubcategories,
   getSkills,
   getSkillGroups,
   getDamageEventModes,
@@ -12,8 +10,6 @@ import {
   removeAgent,
   removeBangboo,
   removeDriveDisc,
-  removeFollowUpSkillRule,
-  removeSkillSubcategory,
   removeSkill,
   removeSkillGroup,
   removeDamageEventMode,
@@ -21,8 +17,6 @@ import {
   saveAgent,
   saveBangboo,
   saveDriveDisc,
-  saveFollowUpSkillRule,
-  saveSkillSubcategory,
   saveSkill,
   saveSkillGroup,
   saveDamageEventMode,
@@ -58,14 +52,6 @@ const router = Router()
 router.get('/', getCalculatorBuffs)
 router.get('/export', requireAdmin, exportCalculatorBuffs)
 router.post('/import', requireAdmin, handleImportUpload, importCalculatorBuffs)
-
-router.get('/skill-subcategories', getSkillSubcategories)
-router.put('/skill-subcategories', requireAdmin, saveSkillSubcategory)
-router.delete('/skill-subcategories/:id', requireAdmin, removeSkillSubcategory)
-
-router.get('/follow-up-rules', getFollowUpSkillRules)
-router.put('/follow-up-rules', requireAdmin, saveFollowUpSkillRule)
-router.delete('/follow-up-rules/:id', requireAdmin, removeFollowUpSkillRule)
 
 router.get('/skills', getSkills)
 router.put('/skills', requireAdmin, saveSkill)

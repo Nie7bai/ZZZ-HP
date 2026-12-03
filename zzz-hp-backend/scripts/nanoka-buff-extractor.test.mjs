@@ -51,6 +51,7 @@ import {
   readDurationInfo,
   readStackInfo,
   refineStatKeyword,
+  resolveSkillAnchors,
   resolveStatField,
   simplifyText,
   slotView,
@@ -60,13 +61,11 @@ import {
 import {
   MERGE_FIELD_LIST,
   appendSourceText,
-  applyAnchorPlanToRows,
   applyBuffItems,
   countTargetEffects,
   extractBuffItems,
   listEmptyBuffTargets,
   matchSkillDescTargets,
-  planAnchorCreations,
   planBuffApply,
   planMindscapeNoteAppends,
   resolveRowConflicts,
@@ -75,6 +74,7 @@ import {
   smartMergeParse,
   summarizeItems,
 } from '../src/services/nanokaBuffService.js'
+import pool from '../src/config/db.js'
 import { normalizeBuffScopes, normalizeEffectList } from '../src/services/calculatorBuffService.js'
 import { buildAffixEffectTemplate } from '../src/utils/affixEffectTemplate.js'
 import nanokaBuffRoutes from '../src/routes/nanokaBuffRoutes.js'
@@ -496,7 +496,7 @@ test('锐爆伤害是通用属性，效果子句真正限定的招式仍然保�
   assert.equal(keyword.layerC.applyProfession, null)
   assert.equal(keyword.layerC.enabledDefault, true)
   assert.deepEqual(keyword.layerC.conditions.damageTypes, ['sharpen'])
-  assert.deepEqual(keyword.layerC.skillTargets, [{ category: 'special', subcategoryId: null }])
+  assert.deepEqual(keyword.layerC.skillTargets, [{ kind: 'skillType', skillType: 'specialEnhanced' }])
 })
 
 test('获得状态的触发招式和失衡条件留在原文，效果里的限定单独解析', () => {
@@ -520,7 +520,7 @@ test('获得状态的触发招式和失衡条件留在原文，效果里的限�
     text: prefix + '强化特殊技的锐爆伤害提升25%',
     anchors: [],
   }).effects
-  assert.deepEqual(conditionOnly.anchors.skillTargets, [{ category: 'special', subcategoryId: null }])
+  assert.deepEqual(conditionOnly.anchors.skillTargets, [{ kind: 'skillType', skillType: 'specialEnhanced' }])
   assert.equal(conditionOnly.layerC.applySituation, 'global')
 
   const [explicit] = simplifyText({
@@ -540,7 +540,7 @@ test('状态按原文关联唯一前项，歧义和名称不一致的引用由�
   })
   const [linked, independent] = result.effects
   assert.equal(linked.layerC.applyProfession, '锋御')
-  assert.deepEqual(linked.anchors.skillTargets, [{ category: 'basic', subcategoryId: null }])
+  assert.deepEqual(linked.anchors.skillTargets, [{ kind: 'skillType', skillType: 'basic' }])
   assert.deepEqual(result.sentences[1].stateReferences[0].grant, { sentenceIndex: 0, clauseIndex: 0 })
   assert.deepEqual(independent.slots.conditions, [NONE])
   assert.equal(independent.layerC.enabledDefault, true)
@@ -573,17 +573,17 @@ test('普通触发条件只在效果明确指向该招式时生成受益锚点',
     text: '发动强化特殊技时，该招式的锐爆伤害提升25%',
     anchors: [],
   }).effects
-  assert.deepEqual(current.anchors.skillTargets, [{ category: 'special', subcategoryId: null }])
+  assert.deepEqual(current.anchors.skillTargets, [{ kind: 'skillType', skillType: 'specialEnhanced' }])
 
   const explicitSkillCases = [
-    ['[普通攻击]、[强化特殊技]将无视目标20%冰属性伤害抗性', ['special', 'basic']],
+    ['[普通攻击]、[强化特殊技]将无视目标20%冰属性伤害抗性', ['specialEnhanced', 'basic']],
     ['发动[连携技]后，下次发动[终结技]时，招式造成的伤害提升50%', ['ultimate']],
-    ['[普通攻击]或[冲刺攻击]命中敌人时，使当前招式造成的伤害提升45%', ['basic', 'dodge']],
-    ['[强化特殊技]或[闪避反击]命中时造成的伤害提升35%', ['special', 'dodge']],
+    ['[普通攻击]或[冲刺攻击]命中敌人时，使当前招式造成的伤害提升45%', ['basic', 'dash']],
+    ['[强化特殊技]或[闪避反击]命中时造成的伤害提升35%', ['specialEnhanced', 'dodgeCounter']],
   ]
   for (const [text, expected] of explicitSkillCases) {
     const [effect] = simplifyText({ text, anchors: [] }).effects
-    assert.deepEqual(effect.anchors.skillTargets.map(({ category }) => category), expected, text)
+    assert.deepEqual(effect.anchors.skillTargets.map(({ skillType }) => skillType), expected, text)
   }
 })
 
@@ -596,7 +596,7 @@ test('明写状态的未括起名称也能按原文关联', () => {
   assert.deepEqual(grant.names, ['赤焰'])
   assert.equal(grant.trigger, '进入战斗时')
   assert.equal(reference.resolution, 'linked')
-  assert.deepEqual(effect.anchors.skillTargets, [{ category: 'basic', subcategoryId: null }])
+  assert.deepEqual(effect.anchors.skillTargets, [{ kind: 'skillType', skillType: 'basic' }])
 })
 
 test('二影烬痕积攒量提升拆为自身与仅队友两条，解析、保存和回读一致', () => {
@@ -604,8 +604,9 @@ test('二影烬痕积攒量提升拆为自身与仅队友两条，解析、保�
   const names = ['普通攻击：先声', '终结技：「微光，共鸣」', '特殊技：追响']
   const categories = ['basic', 'ultimate', 'special']
   const anchors = names.map((name, index) => ({ id: `anchor-${index}`, name, categoryId: categories[index], agentId: agent.id }))
-  const skills = names.map((name, index) => ({ name, agentId: agent.id, damageType: 'direct', buffAnchorId: anchors[index].id }))
-  skills.push({ name: '毁伤段', agentId: agent.id, damageType: 'direct', skillTypes: ['destruction'], buffAnchorId: null })
+  const skillTypesByCategory = { basic: ['basic'], ultimate: ['ultimate'], special: ['special'] }
+  const skills = names.map((name, index) => ({ id: 'skill-' + index, name, agentId: agent.id, damageType: 'direct', skillTypes: skillTypesByCategory[categories[index]], buffAnchorId: anchors[index].id }))
+  skills.push({ id: 'skill-destruction', name: '毁伤段', agentId: agent.id, damageType: 'direct', skillTypes: ['destruction'], buffAnchorId: null })
   const core = '测试者发动[普通攻击：先声]、[终结技：「微光，共鸣」]命中敌人造成伤害时，均可使目标积攒<Term:1000061></Term>，[烬痕]量等同于招式造成的实际伤害的60%；全队代理人造成的[毁伤]也可使目标积攒等同于该次实际伤害40%的[烬痕]。'
   const secondMindscape = '测试者发动其他招式命中敌人造成锐化伤害时，也可使目标积攒<Term:1000061></Term>，积攒量等同于该次实际伤害的30%；全队触发<Term:3000039></Term>和测试者使敌人积攒[烬痕]时，最终结算的[烬痕]量提升35%。'
   const fourthMindscape = '[烬痕]积攒量提升效果额外提升65%，每180秒内最多触发一次；测试者造成的伤害提升10%。'
@@ -622,13 +623,13 @@ test('二影烬痕积攒量提升拆为自身与仅队友两条，解析、保�
   const [other, selfIncrease, teammateIncrease] = secondItem.effects
   const accumulationEffects = [selfIncrease, teammateIncrease]
   assert.deepEqual(named.anchors.skillTargets, [
-    { category: 'basic', subcategoryId: 'anchor-0' },
-    { category: 'ultimate', subcategoryId: 'anchor-1' },
+    { kind: 'skill', skillId: 'skill-0' },
+    { kind: 'skill', skillId: 'skill-1' },
   ])
-  assert.deepEqual(destruction.anchors.skillTargets, [{ category: 'destruction', subcategoryId: null }])
-  assert.deepEqual(other.anchors.skillTargets, [{ category: 'special', subcategoryId: 'anchor-2' }])
+  assert.deepEqual(destruction.anchors.skillTargets, [{ kind: 'skillType', skillType: 'destruction' }])
+  assert.deepEqual(other.anchors.skillTargets, [{ kind: 'skill', skillId: 'skill-2' }])
   assert.deepEqual(other.layerC.conditions.damageTypes, ['sharpen'])
-  const destructionTargets = [{ category: 'destruction', subcategoryId: null }]
+  const destructionTargets = [{ kind: 'skillType', skillType: 'destruction' }]
   assert.deepEqual(accumulationEffects.map(({ slots }) => slots.target), ['自身', '仅队友'])
   assert.notEqual(selfIncrease.id, teammateIncrease.id)
   assert.deepEqual(accumulationEffects.map(({ layerC }) => layerC.applyTarget), ['self', 'teammates'])
@@ -667,7 +668,7 @@ test('二影烬痕积攒量提升拆为自身与仅队友两条，解析、保�
     effect: keyword.layerC,
     anchors: keyword.anchors,
   }))
-  const plan = planBuffApply({ kind: 'agent', local: agent, rows })
+  const plan = planBuffApply({ kind: 'agent', local: agent, rows, skills })
   assert.equal(plan.updated, 5)
   const effects = plan.groups.flatMap((group) => group.blocks.flatMap((block) => block.effects))
   assert.deepEqual(effects.map(({ stat, value, applyTarget }) => [stat, value, applyTarget]), [
@@ -702,9 +703,8 @@ test('二影烬痕积攒量提升拆为自身与仅队友两条，解析、保�
 
   const sharedAnchorSkills = skills.map((skill) => skill.name === '毁伤段' ? { ...skill, buffAnchorId: 'anchor-2' } : skill)
   const sharedAnchor = extractAgentBuffItems({ detail, nanokaId: 'test', agent, anchors, skills: sharedAnchorSkills })
-  const blocked = sharedAnchor.items.find((item) => item.slot === 'talent-2').effects[0]
-  assert.equal(blocked.layerC, null)
-  assert.match(blocked.mapping.reason, /共用锚点/)
+  const scoped = sharedAnchor.items.find((item) => item.slot === 'talent-2').effects[0]
+  assert.deepEqual(scoped.layerC.skillTargets, [{ kind: 'skill', skillId: 'skill-2' }])
 })
 
 test('预检**不丢** `无法提取`：动作 / 属性读不出的条目留在阶段2（标 blocked 待补）', () => {
@@ -1041,18 +1041,23 @@ const ANCHORS = [
   { id: 'a-dash', agentId: '1041', categoryId: 'dodge', name: '冲刺攻击' },
   { id: 'a-enh', agentId: '1041', categoryId: 'special', name: '强化特殊技' },
 ]
+const SKILLS = [
+  { id: 'a-basic', agentId: '1041', name: '普通攻击', skillTypes: ['basic'] },
+  { id: 'a-dash', agentId: '1041', name: '冲刺攻击', skillTypes: ['dash'] },
+  { id: 'a-enh', agentId: '1041', name: '强化特殊技', skillTypes: ['specialEnhanced'] },
+]
 
-test('阶段一手选整类和小类可与伤害类型独立写入，清除招式后保留伤害类型', () => {
+test('阶段一手选类型与具体招式可独立于伤害类型保存', () => {
   assert.ok(!SLOT_OPTIONS.scope.includes('招式'))
   const skillTargets = [
-    { category: 'destruction', subcategoryId: null },
-    { category: 'special', subcategoryId: 'a-enh' },
+    { kind: 'skillType', skillType: 'destruction' },
+    { kind: 'skill', skillId: 'a-enh' },
   ]
   const slots = { stat: '增伤', action: '提升', value: 10, unit: '%', scope: '锐化' }
   const anchors = { ok: true, labels: ['毁伤', '强化特殊技'], skillTargets }
   const { rows: [parsed] } = smartMergeParse({ keywords: [{ key: 'manual-skill-targets', slots, anchors }] })
   const saved = planBuffApply({
-    kind: 'agent', local: {},
+    kind: 'agent', local: {}, skills: SKILLS,
     rows: [{ key: parsed.key, source: 'passive.core', containerIndex: 0, effect: parsed.effect }],
   }).groups[0].blocks[0].effects[0]
   assert.deepEqual(saved.skillTargets, skillTargets)
@@ -1074,16 +1079,20 @@ test('阶段一手选整类和小类可与伤害类型独立写入，清除招�
 })
 
 test('自动识别可同时保留招式和伤害类型，招式标题里的词不产生伤害类型', () => {
-  const context = { anchors: ANCHORS, agentId: '1041' }
+  const context = { anchors: ANCHORS, agentId: '1041', skills: SKILLS }
   const { effects: [both] } = simplifyText({ ...context, text: '[普通攻击]造成的异放伤害提升10%' })
   assert.equal(both.layerC.stat, 'anomalyReleaseDmgBonus')
-  assert.deepEqual(both.layerC.skillTargets, [{ category: 'basic', subcategoryId: 'a-basic' }])
-  const { effects: [named] } = simplifyText({ ...context, text: '[普通攻击：乱流前奏]的暴击率提升3%' })
+  assert.deepEqual(both.layerC.skillTargets, [{ kind: 'skillType', skillType: 'basic' }])
+  const { effects: [named] } = simplifyText({
+    ...context,
+    text: '[普通攻击：乱流前奏]的暴击率提升3%',
+    skills: [{ ...SKILLS[0], name: '普通攻击：乱流前奏' }],
+  })
   assert.equal(named.slots.scope, NONE)
-  assert.deepEqual(named.layerC.skillTargets, [{ category: 'basic', subcategoryId: 'a-basic' }])
+  assert.deepEqual(named.layerC.skillTargets, [{ kind: 'skill', skillId: 'a-basic' }])
 })
 
-test('招式限定：锚点关联上 → 条件 + skillTargets；关联不上 → 这条不录', () => {
+test('不点名的招式条件直接保存类型，点名且缺资料时保留待确认', () => {
   assert.deepEqual(
     detectSkillLimits('[普通攻击]、[冲刺攻击]造成的伤害提升3%').map((item) => item.name),
     ['普通攻击', '冲刺攻击'],
@@ -1092,7 +1101,7 @@ test('招式限定：锚点关联上 → 条件 + skillTargets；关联不上 �
   assert.deepEqual(detectSkillLimits('招式造成的伤害提升10%'), [])
 
   const text = '[普通攻击]、[冲刺攻击]造成的伤害提升3%'
-  const { effect } = firstEffect(text, { anchors: ANCHORS, agentId: '1041' })
+  const { effect } = firstEffect(text, { anchors: ANCHORS, agentId: '1041', skills: SKILLS })
   assert.equal(effect.recorded, true)
   assert.equal(effect.slots.scope, NONE)
   assert.ok(
@@ -1108,8 +1117,8 @@ test('招式限定：锚点关联上 → 条件 + skillTargets；关联不上 �
   assert.equal(mapped.ok, true)
   assert.deepEqual(mapped.effect.scope, ['skill']) /* scope 数组口径 */
   assert.deepEqual(mapped.effect.skillTargets, [
-    { category: 'basic', subcategoryId: 'a-basic' },
-    { category: 'dodge', subcategoryId: 'a-dash' },
+    { kind: 'skillType', skillType: 'basic' },
+    { kind: 'skillType', skillType: 'dash' },
   ])
   assert.match(mapped.steps.join(' '), /skillTargets/)
 
@@ -1117,19 +1126,21 @@ test('招式限定：锚点关联上 → 条件 + skillTargets；关联不上 �
   const categoryOnly = firstEffect('强化特殊技造成的伤害提升3%', { anchors: [], agentId: '1041' })
   assert.equal(categoryOnly.effect.recorded, true)
   assert.deepEqual(categoryOnly.effect.anchors.skillTargets, [
-    { category: 'special', subcategoryId: null },
+    { kind: 'skillType', skillType: 'specialEnhanced' },
   ])
 
   // 技能库没加载（anchors=null）→ 不猜 → 这条不录（不新建挂载点、不动 schema）
-  const noAnchors = extractKeywordEffects({ text, origin: 'test', anchors: null, agentId: '1041' })
+  const noAnchors = extractKeywordEffects({
+    text: '[普通攻击：确切名称]造成的伤害提升3%', origin: 'test', agentId: '1041',
+  })
   assert.equal(noAnchors.effects[0].recorded, false)
-  assert.match(noAnchors.effects[0].dropReason, /锚点关联不上/)
+  assert.match(noAnchors.effects[0].dropReason, /人工确认|锚点关联不上/)
   const blocked = mapKeywordsToEffect({
     slots: noAnchors.effects[0].slots,
     anchors: noAnchors.effects[0].anchors,
   })
   assert.equal(blocked.ok, false)
-  assert.match(blocked.reason, /不录/)
+  assert.match(blocked.reason, /人工确认|不录/)
 })
 
 test('招式文本的效果进角色增益块（槽位 0），并带技能「描述」落点', () => {
@@ -1160,60 +1171,99 @@ test('招式文本的效果进角色增益块（槽位 0），并带技能「描
   const effect = item.effects.find((entry) => entry.recorded)
   assert.ok(effect)
   assert.equal(effect.slots.scope, NONE)
-  assert.deepEqual(effect.layerC.skillTargets.map(({ category }) => category), ['special'])
+  assert.deepEqual(effect.layerC.skillTargets.map(({ skillType }) => skillType), ['specialEnhanced'])
   assert.ok(effect.slots.conditions.every((entry) => !/限定招式/.test(entry)))
 })
 
-test('招式锚点：库里没有同名小类 → **按该技能名建立锚点**（建不出才不录）', () => {
-  // 库里只有「普通攻击」，词表里的「冲刺攻击」没有同名小类 → 计划建锚点
-  const anchorsOnlyBasic = [{ id: 'a-basic', agentId: '1041', categoryId: 'basic', name: '普通攻击' }]
+test('同类型的多个点名目标逐个匹配，缺失目标保留原文等人工确认', () => {
+  const skillsOnlyBasic = [{ id: 'a-basic', agentId: '1041', name: '普通攻击：已录入', skillTypes: ['basic'] }]
   const { effects, waste } = extractKeywordEffects({
-    text: '[普通攻击]、[冲刺攻击]造成的伤害提升3%',
+    text: '[普通攻击：已录入]、[普通攻击：未录入]造成的伤害提升3%',
     origin: 'test',
-    anchors: anchorsOnlyBasic,
+    skills: skillsOnlyBasic,
     agentId: '1041',
   })
   assert.equal(waste.length, 0)
   const effect = effects[0]
-  assert.equal(effect.recorded, true, '建得出锚点 → 这条要录')
-  assert.deepEqual(effect.anchors.pendingCreates, [
-    { name: '冲刺攻击', categoryId: 'dodge', agentId: '1041' },
-  ])
+  assert.deepEqual(effect.anchors.skillTargets, [{ kind: 'skill', skillId: 'a-basic' }])
+  assert.deepEqual(effect.anchors.pendingTargets, [{ name: '普通攻击：未录入', candidateSkillIds: [] }])
+  assert.equal(effect.anchors.ok, false)
+  assert.equal(effect.recorded, false)
+  assert.match(effect.dropReason, /人工确认/)
 
-  const plan = planAnchorCreations({
-    rows: [{ anchors: effect.anchors }],
-    subcategories: anchorsOnlyBasic,
-  })
-  assert.equal(plan.creations.length, 1)
-  assert.equal(plan.creations[0].exists, false)
-  assert.equal(plan.creations[0].categoryId, 'dodge')
-  assert.equal(plan.unresolved.length, 0)
+  const blocked = mapKeywordsToEffect({ slots: effect.slots, anchors: effect.anchors })
+  assert.equal(blocked.ok, false)
+  assert.match(blocked.reason, /人工确认/)
+})
 
-  // 建好后回填：整大类目标 → 具体小类 id
-  const patched = applyAnchorPlanToRows({
-    rows: [{ anchors: effect.anchors, effect: { skillTargets: effect.anchors.skillTargets } }],
-    creations: [{ ...plan.creations[0], id: 'new-dash-id' }],
+test('明确点名且限制异放时按伤害类型挑选同名事件', () => {
+  const name = '普通攻击：同名事件'
+  const skills = [
+    { id: 'direct', agentId: '1041', name, damageType: 'direct', skillTypes: ['basic'] },
+    { id: 'release', agentId: '1041', name, damageType: 'anomalyRelease', skillTypes: [] },
+    { id: 'other', agentId: 'another', name, damageType: 'anomalyRelease', skillTypes: [] },
+  ]
+  const { effects: [effect] } = simplifyText({
+    text: `[${name}]造成的异放伤害提升3%`, agentId: '1041', skills,
   })
-  assert.deepEqual(patched[0].effect.skillTargets, [
-    { category: 'basic', subcategoryId: 'a-basic' },
-    { category: 'dodge', subcategoryId: 'new-dash-id' },
-  ])
+  assert.deepEqual(effect.layerC.skillTargets, [{ kind: 'skill', skillId: 'release' }])
+})
 
-  // 库里已有同名小类 → 不重复建
-  const existsPlan = planAnchorCreations({
-    rows: [{ anchors: effect.anchors }],
-    subcategories: [...anchorsOnlyBasic, { id: 'a-dash', agentId: '1041', categoryId: 'dodge', name: '冲刺攻击' }],
-  })
-  assert.equal(existsPlan.creations[0].exists, true)
-  assert.equal(existsPlan.creations[0].id, 'a-dash')
-
-  // 招式名 / 大类读不出 → 锚点建不出来 → 记进 unresolved（这条不录）
-  const broken = planAnchorCreations({
-    rows: [{ anchors: { pendingCreates: [{ name: '', categoryId: '' }] } }],
-    subcategories: [],
-  })
-  assert.equal(broken.unresolved.length, 1)
-  assert.match(broken.unresolved[0].reason, /不录/)
+test('采集多候选经手选后用同一个 Skill.id 重解析、预览和写入', async () => {
+  const local = { id: 'r7-buff', name: '写入夹具' }
+  const name = '普通攻击：指定招式'
+  const rawText = `[${name}]造成的伤害提升12%`
+  const candidateRows = ['candidate-a', 'candidate-b'].map((id) => ({
+    id, agent_id: local.id, name, damage_type: 'direct', skill_types: '["basic"]',
+    base_mult: 100, multiplier_mode: 'fixed', multiplier_correction_percent: 100, is_polar_disorder: 0,
+  }))
+  const writes = []
+  const originalQuery = pool.query
+  const originalExecute = pool.execute
+  pool.query = async (sql) => {
+    const statement = String(sql)
+    if (statement.includes('FROM `character`')) return [[local]]
+    if (statement.includes('FROM `calculator_skills`')) return [candidateRows]
+    return [[]]
+  }
+  pool.execute = async (sql, args) => {
+    assert.match(String(sql), /INSERT INTO `character`/)
+    writes.push(JSON.parse(args[9]))
+    local.mindscape_buffs = args[9]
+    return [{ affectedRows: 1 }]
+  }
+  try {
+    const extracted = await extractBuffItems({
+      kind: 'agent', nanokaId: 'r7', meta: { zh: local.name },
+      detail: { name: local.name, talent: [{ desc: rawText }] },
+    })
+    const initial = extracted.items.find((item) => item.slot === 'talent-1').effects[0]
+    assert.equal(initial.recorded, false)
+    assert.deepEqual(initial.anchors.pendingTargets, [{ name, candidateSkillIds: ['candidate-a', 'candidate-b'] }])
+    const approvedTargets = [{ kind: 'skill', skillId: 'candidate-b' }]
+    const { rows: [parsed] } = smartMergeParse({ keywords: [{
+      ...initial, anchors: { ...initial.anchors, ok: true, skillTargets: approvedTargets, pendingTargets: [] },
+    }] })
+    assert.deepEqual(parsed.effect.skillTargets, approvedTargets)
+    const row = { key: initial.id, source: 'talent', containerIndex: 1, rawText, effect: parsed.effect }
+    const unconfirmed = await applyBuffItems({ kind: 'agent', id: local.id, rows: [{ ...row, anchors: initial.anchors }] })
+    assert.equal(unconfirmed.failed, 1)
+    const malformed = await applyBuffItems({ kind: 'agent', id: local.id, rows: [
+      { ...row, effect: { ...row.effect, skillTargets: [{ kind: 'skill', skillId: '' }] } },
+    ] })
+    assert.equal(malformed.failed, 1)
+    assert.equal(writes.length, 0)
+    const preview = await applyBuffItems({ kind: 'agent', id: local.id, rows: [row], dryRun: true })
+    assert.deepEqual(preview.details[0].effects[0].skillTargets, approvedTargets)
+    assert.equal(writes.length, 0)
+    const applied = await applyBuffItems({ kind: 'agent', id: local.id, rows: [row] })
+    assert.equal(applied.updated, 1)
+    assert.equal(applied.writeError, '')
+    assert.deepEqual(writes[0][1].effectBlocks[0].effects[0].skillTargets, approvedTargets)
+  } finally {
+    pool.query = originalQuery
+    pool.execute = originalExecute
+  }
 })
 
 // ================================================================== 6. 入库文本 / 显示规则
@@ -1312,8 +1362,8 @@ test('1041「11号」：关键字 → 增益（招式限定 / 叠层 / 无视抗
   assert.ok(!/触发|火力镇压/.test(core.layerC.note), '不许把条件原文写进 note 冒充条件')
   assert.deepEqual(core.layerC.scope, ['skill'])
   assert.deepEqual(core.layerC.skillTargets, [
-    { category: 'basic', subcategoryId: null },
-    { category: 'dodge', subcategoryId: null },
+    { kind: 'skillType', skillType: 'basic' },
+    { kind: 'skillType', skillType: 'dash' },
   ])
   // 人补上条件后重解析：条件生效（失衡 → applySituation=stagger）
   const coreFixed = mapKeywordsToEffect({
@@ -1326,8 +1376,8 @@ test('1041「11号」：关键字 → 增益（招式限定 / 叠层 / 无视抗
   assert.equal(coreFixed.effect.applySituation, 'stagger', '补上的条件要生效')
   assert.deepEqual(coreFixed.effect.scope, ['skill'])
   assert.deepEqual(coreFixed.effect.skillTargets, [
-    { category: 'basic', subcategoryId: null },
-    { category: 'dodge', subcategoryId: null },
+    { kind: 'skillType', skillType: 'basic' },
+    { kind: 'skillType', skillType: 'dash' },
   ])
 
   // 影画 1：能量回复（动作不在表 + 词表无字段）→ 整条废原文
@@ -2066,7 +2116,7 @@ test('planMindscapeNoteAppends：纯文字阶（没有效果块）仍写进影�
 
 test('planBuffApply：招式文本的「描述」只写既有招式行；没有这条招式 → 不改描述（不新建挂载点）', () => {
   const local = fakeAgentLocal()
-  const skills = [{ id: 'sk-1', agentId: 'test-agent', name: '强化特殊技：测试', note: '' }]
+  const skills = [{ id: 'sk-1', agentId: 'test-agent', name: '强化特殊技：测试', note: '', creationSource: 'nanoka' }]
   const plan = planBuffApply({
     kind: 'agent',
     local,

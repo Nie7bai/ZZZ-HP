@@ -214,11 +214,11 @@ export function normalizeTeammateProfessions(value: unknown): string[] | undefin
  * 用于派生 selfMods / teamMods（兼容旧扁平结构），与旧 `scope=['general']` 等价。
  */
 export function effectHasGenericConditions(
-  effect: Pick<BuffEffect, 'conditions' | 'scope' | 'skillTargets' | 'skillCategory' | 'teammateProfessions'>,
+  effect: Pick<BuffEffect, 'conditions' | 'scope' | 'skillTargets' | 'skillTargetsPendingReview' | 'teammateProfessions'>,
 ): boolean {
   if (effect.teammateProfessions?.length) return false
   if (damageTypesOf(effect).length) return false
   if (Array.isArray(effect.skillTargets) && effect.skillTargets.length) return false
-  if (effect.skillCategory) return false
+  if (effect.skillTargetsPendingReview === true) return false
   return true
 }

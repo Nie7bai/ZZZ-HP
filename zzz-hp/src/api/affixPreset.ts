@@ -1,4 +1,5 @@
 import { handleAdminSessionExpired, withAdminAuthHeaders } from '@/utils/adminAuth'
+import type { BuffScope, BuffSkillTarget } from '@/types/calculator'
 
 /**
  * 官方预设词条库（服务端）
@@ -26,9 +27,9 @@ export interface AffixPresetEntryDoc {
   enabledByDefault: boolean
   sortOrder?: number
   applySituation?: string
-  scope?: string
-  skillCategory?: string
-  skillSubcategoryId?: string | null
+  scope?: string | BuffScope[]
+  skillTargets?: BuffSkillTarget[]
+  skillTargetsPendingReview?: true
   /** 版本化效果模板；缺省时服务端按 target 回填 */
   effectJson?: Record<string, unknown> | null
   raw?: Record<string, unknown> | null

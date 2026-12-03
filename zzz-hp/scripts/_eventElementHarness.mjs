@@ -6,7 +6,7 @@ import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { createDefaultAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
 import { testAgent, testSlot, makePanel, makePanelCtx, mindscapeWithEffects, dummyBangboo } from './_effectPipelineHarness.mjs'
 
-export function eventFixture({ mode = 'ordinary', damageType = 'anomalyRelease', effects, agents, sourceSlot = 0, flow, prepared, group, enemyInput, panels } = {}) {
+export function eventFixture({ mode = 'ordinary', damageType = 'anomalyRelease', effects, agents, sourceSlot = 0, flow, prepared, group, enemyInput, panels, skillDefinition } = {}) {
   agents ??= [testAgent('owner'), testAgent('power')]
   panels ??= { owner: makePanel({ atk: 1000, anomalyReleaseMult: 50 }), power: makePanel({ atk: 2000 }) }
   if (mode === 'ordinary') {
@@ -20,7 +20,8 @@ export function eventFixture({ mode = 'ordinary', damageType = 'anomalyRelease',
   const panelContext = makePanelCtx({ teamSlots, agents, mainSlotIndex: 0, extraGains, activeSlotPanels: panels,
     mainExternalPanel: panels.owner, skillTalentLevelsByAgent: { power: { basic: 12 } } })
   const items = collectAllBuffEffects(panelContext)
-  const skill = { id: 'event-skill', name: 'event', agentId: 'owner', source: 'custom', damageType, skillTypes: ['basic'], baseMult: 0 }
+  const skill = { id: 'event-skill', name: 'event', agentId: 'owner', source: 'custom', damageType, skillTypes: ['basic'],
+    multiplierMode: 'event', baseMult: 0, ...skillDefinition }
   const resolvedFlow = resolveFlow({ teamSlots, slots: [{ prepared: prepared ?? [{ id: 'prepared', skillId: skill.id, skillSource: 'custom',
     anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }],
     flow: flow ?? ['A', 'B'].map(id => ({ id, ownerAgentId: 'owner', preparedId: 'prepared', count: 1, staggerPhase: 'stagger', critMode: 'expected',
@@ -62,4 +63,11 @@ export function eventRuntimeInput(f, changes = {}) {
   }, externalPanelPolicy: changes.externalPanelPolicy ?? 'configured', mainExternal: changes.mainExternal ?? null,
     sourceExtraGains: changes.sourceExtraGains ?? [], staggerPhase: changes.staggerPhase,
     globalDamageKind: changes.globalDamageKind }
+}
+
+/** 详情额外附带倍率取值轨迹，其他结果字段均参与对拍。 */
+export function eventResultValues(result) {
+  if (!result) return result
+  const { skillMultiplierSources: _sources, ...values } = result
+  return values
 }

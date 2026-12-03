@@ -1,3 +1,4 @@
+import { prepareCurrentSkillTargetDocument } from './calculatorSkillConditionValidation.js'
 /**
  * boss_info 怪物基础库快照导出 / 导入
  */
@@ -50,11 +51,7 @@ function normalizeRow(item) {
       : Number.isFinite(Number(idRaw))
         ? Number(idRaw)
         : null
-  const sets = Array.isArray(item.fieldBuffSets)
-    ? item.fieldBuffSets
-    : Array.isArray(item.field_buff_sets)
-      ? item.field_buff_sets
-      : parseFieldBuffSetsJson(item.field_buff_sets)
+  const sets = parseFieldBuffSetsJson(item.fieldBuffSets ?? item.field_buff_sets)
   const legacy = mirrorFieldBuffLegacyColumns(sets)
   const weaknessSetsRaw = parseWeaknessSetsJson(item.weaknessSets ?? item.weakness_sets)
   const weaknessSets = weaknessSetsRaw.length
@@ -158,7 +155,8 @@ function exportedScoringNoteSets(row) {
  * @param {object} payload
  * @param {{ replace?: boolean }} [options]
  */
-export async function importBossInfoSnapshot(payload, options = {}) {
+export async function importBossInfoSnapshot(input, options = {}) {
+  const payload = prepareCurrentSkillTargetDocument(input, '怪物快照')
   await ensureBossStaggerSchema()
   await ensureBossResistanceSchema()
   await ensureBossAnomalySchema()

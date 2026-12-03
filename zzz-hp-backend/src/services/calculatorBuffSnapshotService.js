@@ -1,8 +1,9 @@
+import pool from '../config/db.js'
 import { listCalculatorBuffs, upsertAgent, upsertBangboo, upsertDriveDisc, upsertWengine } from './calculatorBuffService.js'
 import { listDamageEventModes, upsertDamageEventMode } from './damageEventModeService.js'
-import { listSkills, upsertSkill } from './skillLibraryService.js'
+import { importSkillSnapshotBatch, listSkills } from './skillLibraryService.js'
 import { listSkillGroups, upsertSkillGroup } from './skillGroupService.js'
-import { listFollowUpSkillRules, listSkillSubcategories, upsertFollowUpSkillRule, upsertSkillSubcategory } from './skillSubcategoryService.js'
+import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import {
   DEFAULT_AFFIX_PRESET_SCHEME,
   listAffixPreset,
@@ -10,17 +11,15 @@ import {
   replaceAffixPreset,
 } from './affixPresetService.js'
 
-const SNAPSHOT_KEYS = [
-  'agents',
-  'wengines',
-  'bangboos',
-  'driveDiscs',
-  'skillSubcategories',
-  'followUpSkillRules',
-  'damageEventModes',
-  'skills',
-  'skillGroups',
-]
+const SNAPSHOT_SECTIONS = {
+  agents: ['character', upsertAgent],
+  wengines: ['W-Engine', upsertWengine],
+  bangboos: ['bangboo', upsertBangboo],
+  driveDiscs: ['drive_disc', upsertDriveDisc],
+  damageEventModes: ['calculator_damage_event_modes', upsertDamageEventMode],
+  skillGroups: ['calculator_skill_groups', upsertSkillGroup],
+}
+const SNAPSHOT_KEYS = [...Object.keys(SNAPSHOT_SECTIONS), 'skills']
 
 /**
  * 词条库快照键（第 10 类）。
@@ -87,8 +86,6 @@ export async function exportCalculatorBuffSnapshot() {
     wengines: data.wengines,
     bangboos: data.bangboos,
     driveDiscs: data.driveDiscs,
-    skillSubcategories: data.skillSubcategories ?? [],
-    followUpSkillRules: data.followUpSkillRules ?? [],
     damageEventModes,
     skills,
     skillGroups,
@@ -141,7 +138,8 @@ function coerceAffixPresetOnlyDoc(doc) {
   return null
 }
 
-export function coerceCalculatorBuffSnapshot(raw) {
+export function coerceCalculatorBuffSnapshot(input) {
+  const raw = prepareCurrentSkillTargetDocument(input)
   if (raw == null) throw new Error('文件内容为空')
   if (Array.isArray(raw)) {
     throw new Error('请使用对象格式的增益快照，而不是数组')
@@ -161,7 +159,9 @@ export function coerceCalculatorBuffSnapshot(raw) {
     )
   }
 
-  if (Array.isArray(doc.mindscapeBuffs) || doc.basePanel) return { agents: [doc] }
+  if (Array.isArray(doc.mindscapeBuffs) || doc.basePanel) {
+    return { agents: [doc] }
+  }
   if (doc.twoPieceMods || doc.fourPieceBuffs || doc.twoPieceNote != null || doc.fourPieceNote != null) {
     return { driveDiscs: [doc] }
   }
@@ -170,13 +170,19 @@ export function coerceCalculatorBuffSnapshot(raw) {
   }
   if (doc.fixedMods || doc.refinementMods) return { bangboos: [doc] }
   if (doc.categoryId && doc.name && doc.agentId != null && doc.countsAsFollowUp != null) {
-    return { skillSubcategories: [doc] }
+    throw new Error('招式小类已下线：文件仍含旧的招式小类，请先执行离线迁移后再导入。')
   }
   if (Array.isArray(doc.events) || doc.modeType) return { damageEventModes: [doc] }
-  if (doc.damageType != null && (doc.baseMult != null || doc.skillTypes)) return { skills: [doc] }
+  if (doc.damageType != null && (doc.baseMult != null || doc.skillTypes)) {
+    return { skills: [doc] }
+  }
   if (Array.isArray(doc.members) && doc.name && doc.agentId != null) return { skillGroups: [doc] }
-  if (doc.agentId && doc.categoryId) return { followUpSkillRules: [doc] }
-  if (doc.profession || doc.element) return { agents: [doc] }
+  if (doc.agentId && doc.categoryId) {
+    throw new Error('追加攻击规则已下线：文件仍含旧的追加攻击规则，请先执行离线迁移后再导入。')
+  }
+  if (doc.profession || doc.element) {
+    return { agents: [doc] }
+  }
 
   throw new Error('无法识别的单条增益 JSON，请改用完整快照文件。')
 }
@@ -247,73 +253,38 @@ async function importAffixPresets(affixPresets, existingSchemeNames) {
 
 export async function importCalculatorBuffSnapshot(raw) {
   const snapshot = coerceCalculatorBuffSnapshot(raw)
-  const current = await exportCalculatorBuffSnapshot()
-  const idSet = (list) => new Set(asArray(list).map(itemId).filter(Boolean))
 
   const summary = {
     agents: emptyTypeResult(),
     wengines: emptyTypeResult(),
     bangboos: emptyTypeResult(),
     driveDiscs: emptyTypeResult(),
-    skillSubcategories: emptyTypeResult(),
-    followUpSkillRules: emptyTypeResult(),
     damageEventModes: emptyTypeResult(),
     skills: emptyTypeResult(),
     skillGroups: emptyTypeResult(),
     affixPresets: emptyTypeResult(),
   }
-
-  if (Array.isArray(snapshot.agents)) {
-    summary.agents = await importDocs(snapshot.agents, idSet(current.agents), upsertAgent)
-  }
-  if (Array.isArray(snapshot.wengines)) {
-    summary.wengines = await importDocs(snapshot.wengines, idSet(current.wengines), upsertWengine)
-  }
-  if (Array.isArray(snapshot.bangboos)) {
-    summary.bangboos = await importDocs(snapshot.bangboos, idSet(current.bangboos), upsertBangboo)
-  }
-  if (Array.isArray(snapshot.driveDiscs)) {
-    summary.driveDiscs = await importDocs(
-      snapshot.driveDiscs,
-      idSet(current.driveDiscs),
-      upsertDriveDisc,
-    )
-  }
-  if (Array.isArray(snapshot.skillSubcategories)) {
-    summary.skillSubcategories = await importDocs(
-      snapshot.skillSubcategories,
-      idSet(current.skillSubcategories),
-      upsertSkillSubcategory,
-    )
-  }
-  if (Array.isArray(snapshot.followUpSkillRules)) {
-    summary.followUpSkillRules = await importDocs(
-      snapshot.followUpSkillRules,
-      idSet(current.followUpSkillRules),
-      upsertFollowUpSkillRule,
-    )
-  }
-  if (Array.isArray(snapshot.damageEventModes)) {
-    summary.damageEventModes = await importDocs(
-      snapshot.damageEventModes,
-      idSet(current.damageEventModes),
-      upsertDamageEventMode,
-    )
-  }
   if (Array.isArray(snapshot.skills)) {
-    summary.skills = await importDocs(snapshot.skills, idSet(current.skills), upsertSkill)
+    summary.skills = await importSkillSnapshotBatch(snapshot.skills)
   }
-  if (Array.isArray(snapshot.skillGroups)) {
-    summary.skillGroups = await importDocs(
-      snapshot.skillGroups,
-      idSet(current.skillGroups),
-      upsertSkillGroup,
-    )
+
+  for (const [key, [table, upsert]] of Object.entries(SNAPSHOT_SECTIONS)) {
+    if (!Array.isArray(snapshot[key]) || !snapshot[key].length) continue
+    // 仅查 ID，此处也用于覆盖带旧字段、无法正常加载的记录。
+    let rows = []
+    try {
+      const [existing] = await pool.query('SELECT id FROM `' + table + '`')
+      rows = existing
+    } catch (error) {
+      // 招式、组与事件模式由各自的写入服务按需初始化。
+      if (error?.code !== 'ER_NO_SUCH_TABLE' && error?.errno !== 1146) throw error
+    }
+    summary[key] = await importDocs(snapshot[key], new Set(rows.map(itemId)), upsert)
   }
 
   if (Array.isArray(snapshot[AFFIX_PRESET_KEY]?.schemes)) {
     const existingSchemeNames = new Set(
-      asArray(current[AFFIX_PRESET_KEY]?.schemes).map((item) => String(item?.name ?? '').trim()),
+      (await listAffixSchemes()).map((item) => String(item?.name ?? '').trim()),
     )
     summary.affixPresets = await importAffixPresets(snapshot[AFFIX_PRESET_KEY], existingSchemeNames)
   }

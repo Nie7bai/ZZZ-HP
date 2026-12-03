@@ -279,9 +279,13 @@ $serverSteps = if ($FullPack) {
     '5. node scripts/set-admin-password.mjs (rotates password and revokes all admin sessions)',
     '6. node scripts/seed_changelog.mjs',
     '7. node scripts/import-calculator-buffs.mjs',
-    '8. (optional) node scripts/check-remiel.mjs',
-    '9. Restart backend: npm start (dist already in zip — skip frontend build)',
-    '10. Hard refresh browser; admin login; spot-check calculator + OCR'
+    '8. node scripts/import-affix-preset.mjs (词条预设已是新 schema；少跑会 500：词条仍含旧招式字段)',
+    '9. node scripts/migrate-legacy-skill-fields.mjs (环境 Buff/怪物图鉴/推演节点残留旧招式字段；少跑导入导出会 500)',
+    '10. node scripts/migrate-legacy-skill-rows.mjs (招式库残留旧倍率行；少跑计算器报「招式库有 N 条未切换的旧记录」)',
+    '11. node scripts/audit-legacy-skill-fields.mjs (只读验收：应输出「全库 JSON 列无退役字段」)',
+    '12. (optional) node scripts/check-remiel.mjs',
+    '12. Restart backend: npm start (dist already in zip — skip frontend build)',
+    '13. Hard refresh browser; admin login; spot-check calculator + OCR'
   )
 }
 else {
@@ -293,9 +297,13 @@ else {
     '5. node scripts/set-admin-password.mjs (rotates password and revokes all admin sessions)',
     '6. node scripts/seed_changelog.mjs',
     '7. node scripts/import-calculator-buffs.mjs',
-    '8. cd ../zzz-hp && npm install && npm run build',
-    '9. cd ../zzz-hp-backend && npm start',
-    '10. Hard refresh browser; admin login'
+    '8. node scripts/import-affix-preset.mjs (词条预设已是新 schema；少跑会 500：词条仍含旧招式字段)',
+    '9. node scripts/migrate-legacy-skill-fields.mjs (环境 Buff/怪物图鉴/推演节点残留旧招式字段；少跑导入导出会 500)',
+    '10. node scripts/migrate-legacy-skill-rows.mjs (招式库残留旧倍率行；少跑计算器报「招式库有 N 条未切换的旧记录」)',
+    '11. node scripts/audit-legacy-skill-fields.mjs (只读验收：应输出「全库 JSON 列无退役字段」)',
+    '12. cd ../zzz-hp && npm install && npm run build',
+    '13. cd ../zzz-hp-backend && npm start',
+    '14. Hard refresh browser; admin login'
   )
 }
 

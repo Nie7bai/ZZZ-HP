@@ -94,3 +94,6 @@ dev-docs/
 
 # 横幅制作过程产物（与已忽略的 tmp-banner-*.json 同批）
 banner-2560x640.png
+
+# Agent flow 流程进度产物（工作流运行状态，不是项目源码，不进项目仓库）
+.agent-flow/

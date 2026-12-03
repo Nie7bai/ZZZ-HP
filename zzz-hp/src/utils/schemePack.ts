@@ -8,7 +8,7 @@ import {
  * 方案包：收集引用、招式/组指纹、合并改写。
  * 不读写 localStorage；IO 在 damageCalcHistory.ts。
  */
-import type { Skill, SkillGroup, SkillGroupMember } from '@/types/calculator'
+import type { BuffEffect, Skill, SkillGroup, SkillGroupMember } from '@/types/calculator'
 import type {
   DamageCalcHistoryEntry,
   FlowEntry,
@@ -17,7 +17,7 @@ import type {
   SchemeFolderMeta,
   SchemeStore,
 } from '@/types/damageCalcHistory'
-import { createCustomSkillId } from '@/utils/skillLibrary'
+import { normalizeSkillIntrinsicMultipliers } from '@shared/skillDefinition.js'
 import { createCustomSkillGroupId, normalizeSkillGroup } from '@/utils/skillGroup'
 
 const SCHEME_KEY_PREFIX = 's:'
@@ -62,24 +62,95 @@ function stableJson(value: unknown): string {
   if (value == null || typeof value !== 'object') return JSON.stringify(value ?? null)
   if (Array.isArray(value)) return `[${value.map((item) => stableJson(item)).join(',')}]`
   const record = value as Record<string, unknown>
-  const keys = Object.keys(record).sort()
+  // 显式 undefined 与 JSON 落盘后的缺失键等价：否则同一份方案重读后指纹会变，重导被当成新方案。
+  const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort()
   return `{${keys.map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(',')}}`
 }
 
-export function skillFingerprint(skill: Pick<Skill, 'name' | 'agentId' | 'element' | 'damageType' | 'skillTypes' | 'buffAnchorId' | 'baseMult' | 'settlementMult' | 'note' | 'baseMultFactor'>): string {
-  const types = [...(skill.skillTypes ?? [])].map(String).sort()
+function normalizedOptionalNumber(value: unknown): number | null {
+  if (value == null) return null
+  const num = Number(value)
+  return Number.isFinite(num) ? num : null
+}
+
+function normalizedPositiveNumber(value: unknown): number | null {
+  const num = normalizedOptionalNumber(value)
+  return num != null && num > 0 ? num : null
+}
+
+function intrinsicMultipliersFingerprint(value: Skill['intrinsicMultipliers']): unknown {
+  const normalized = normalizeSkillIntrinsicMultipliers(value)
+  return normalized ?? null
+}
+
+/**
+ * 招式定义身份（Spec v0.10 §3.4.1）：不含 `id`、来源、归属组与旧锚点。
+ * 同定义不同 ID 仍是不同招式；全默认 `intrinsicMultipliers` 与省略不同。
+ */
+export function skillFingerprint(
+  skill: Pick<
+    Skill,
+    | 'name'
+    | 'agentId'
+    | 'element'
+    | 'damageType'
+    | 'skillTypes'
+    | 'note'
+    | 'baseMult'
+    | 'settlementMult'
+    | 'intrinsicMultipliers'
+    | 'multSource'
+    | 'damagePercentage'
+    | 'damagePercentageGrowth'
+    | 'radianceTalentKey'
+    | 'multiplierMode'
+    | 'multiplierTalentLevelKey'
+    | 'multiplierCorrectionPercent'
+    | 'isPolarDisorder'
+  >,
+): string {
+  const types = [...new Set((skill.skillTypes ?? []).map(String))].sort()
   return stableJson({
     name: String(skill.name ?? '').trim(),
     agentId: String(skill.agentId ?? ''),
     element: String(skill.element ?? ''),
     damageType: String(migrateAttributeAnomalyTypeValue(skill.damageType ?? 'direct')),
     skillTypes: types,
-    buffAnchorId: skill.buffAnchorId ?? null,
-    baseMult: Number(skill.baseMult) || 0,
-    baseMultFactor: Number.isFinite(Number(skill.baseMultFactor)) ? Number(skill.baseMultFactor) : null,
-    settlementMult: Number.isFinite(Number(skill.settlementMult)) ? Number(skill.settlementMult) : null,
     note: migrateAttributeAnomalyNoteText(String(skill.note ?? '').trim()),
+    baseMult: Number(skill.baseMult) || 0,
+    settlementMult: normalizedOptionalNumber(skill.settlementMult),
+    intrinsicMultipliers: intrinsicMultipliersFingerprint(skill.intrinsicMultipliers),
+    multSource: skill.multSource ?? null,
+    damagePercentage: normalizedOptionalNumber(skill.damagePercentage),
+    damagePercentageGrowth: normalizedOptionalNumber(skill.damagePercentageGrowth),
+    radianceTalentKey: skill.radianceTalentKey ?? null,
+    multiplierMode: skill.multiplierMode ?? null,
+    multiplierTalentLevelKey: skill.multiplierMode === 'growth' ? skill.multiplierTalentLevelKey ?? null : null,
+    multiplierCorrectionPercent: normalizedPositiveNumber(skill.multiplierCorrectionPercent) ?? 100,
+    isPolarDisorder: skill.isPolarDisorder === true,
   })
+}
+
+function fnv1a32(text: string): number {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return hash >>> 0
+}
+
+/** 从传入原 ID 与定义确定性派生换号候选；同一输入重开后仍是同一序列。 */
+function remapCandidateSkillId(incomingId: string, fingerprint: string, attempt: number): string {
+  const seed = `${incomingId}\n${fingerprint}`
+  const first = fnv1a32(seed).toString(36)
+  const second = fnv1a32(`${seed}\n${attempt}`).toString(36)
+  return `skill-${first}-${second}`
+}
+
+function normalizedOwnerGroupId(value: unknown): string | null {
+  const text = value == null ? '' : String(value).trim()
+  return text ? text : null
 }
 
 export function groupFingerprint(group: SkillGroup): string {
@@ -146,6 +217,17 @@ export function collectSchemeRefs(schemes: Record<string, DamageCalcHistoryEntry
         }
       }
     }
+    const extraGains = entry.panelState?.extraGains
+    for (const gain of Array.isArray(extraGains) ? extraGains : []) {
+      for (const effect of Array.isArray(gain?.effects) ? gain.effects : []) {
+        for (const target of Array.isArray(effect?.skillTargets) ? effect.skillTargets : []) {
+          const record = target as { kind?: unknown; skillId?: unknown }
+          if (record?.kind !== 'skill') continue
+          const skillId = String(record.skillId ?? '').trim()
+          if (skillId) skillIds.add(skillId)
+        }
+      }
+    }
   }
   return { skillIds, groupIds }
 }
@@ -199,13 +281,6 @@ export function buildExportedSkillGroups(input: {
   return [...byId.values()]
 }
 
-function mintSkillId(used: Set<string>): string {
-  let id = createCustomSkillId()
-  while (used.has(id)) id = createCustomSkillId()
-  used.add(id)
-  return id
-}
-
 function mintGroupId(agentId: string, used: Set<string>): string {
   let id = createCustomSkillGroupId(agentId || 'all')
   let n = 0
@@ -214,6 +289,52 @@ function mintGroupId(agentId: string, used: Set<string>): string {
   }
   used.add(id)
   return id
+}
+
+/** 同包重复 ID 预校验（Spec §3.4.4）：定义及 ownerGroupId 一致才折叠。 */
+export function dedupeIncomingCustomSkills(incoming: Skill[]): {
+  skills: Skill[]
+  conflictIds: string[]
+} {
+  const byId = new Map<string, Skill>()
+  const skills: Skill[] = []
+  const conflictIds: string[] = []
+  for (const skill of incoming) {
+    const id = String(skill.id ?? '').trim()
+    if (!id) continue
+    const existing = byId.get(id)
+    if (!existing) {
+      byId.set(id, skill)
+      skills.push(skill)
+      continue
+    }
+    const sameDefinition = skillFingerprint(existing) === skillFingerprint(skill)
+    const sameOwner =
+      normalizedOwnerGroupId(existing.ownerGroupId) === normalizedOwnerGroupId(skill.ownerGroupId)
+    if (!sameDefinition || !sameOwner) conflictIds.push(id)
+  }
+  return { skills, conflictIds: [...new Set(conflictIds)] }
+}
+
+function selectRemappedSkillId(
+  incomingId: string,
+  fingerprint: string,
+  reservedIds: Set<string>,
+  selectedIds: Set<string>,
+  byId: Map<string, Skill>,
+): string {
+  for (let attempt = 0; attempt < 10000; attempt++) {
+    const candidate = remapCandidateSkillId(incomingId, fingerprint, attempt)
+    if (reservedIds.has(candidate) || selectedIds.has(candidate)) continue
+    const occupant = byId.get(candidate)
+    if (occupant) {
+      // 上次换号写下的同一原 ID 定义：重导时继续复用该候选。
+      if (skillFingerprint(occupant) === fingerprint) return candidate
+      continue
+    }
+    return candidate
+  }
+  throw new Error(`无法为招式 ${incomingId} 生成不冲突的候选 ID`)
 }
 
 export function mergeCustomSkills(
@@ -226,11 +347,10 @@ export function mergeCustomSkills(
   remapped: number
   writtenIds: string[]
 } {
-  const idMap: Record<string, string> = {}
-  const used = new Set(local.map((item) => item.id))
-  const byFp = new Map<string, string>()
+  const idMap: Record<string, string> = Object.create(null) as Record<string, string>
   const byId = new Map(local.map((item) => [item.id, item]))
-  for (const skill of local) byFp.set(skillFingerprint(skill), skill.id)
+  const reservedIds = new Set(incoming.map((skill) => skill.id.trim()))
+  const selectedIds = new Set<string>()
   const next = [...local]
   const writtenIds: string[] = []
   let added = 0
@@ -238,30 +358,28 @@ export function mergeCustomSkills(
   for (const skill of incoming) {
     const incomingId = String(skill.id ?? '').trim()
     if (!incomingId) continue
-    const fp = skillFingerprint(skill)
-    const existingFpId = byFp.get(fp)
-    if (existingFpId) {
-      idMap[incomingId] = existingFpId
-      continue
-    }
+    const fingerprint = skillFingerprint(skill)
     const occupant = byId.get(incomingId)
     if (occupant) {
-      const newId = mintSkillId(used)
+      if (skillFingerprint(occupant) === fingerprint) {
+        idMap[incomingId] = incomingId
+        continue
+      }
+      const newId = selectRemappedSkillId(incomingId, fingerprint, reservedIds, selectedIds, byId)
+      selectedIds.add(newId)
+      idMap[incomingId] = newId
+      remapped++
+      if (byId.has(newId)) continue
       const written = { ...skill, id: newId, source: 'custom' as const }
       next.push(written)
       byId.set(newId, written)
-      byFp.set(fp, newId)
-      idMap[incomingId] = newId
       writtenIds.push(newId)
       added++
-      remapped++
       continue
     }
-    const written = { ...skill, source: 'custom' as const }
+    const written = { ...skill, id: incomingId, source: 'custom' as const }
     next.push(written)
-    used.add(incomingId)
     byId.set(incomingId, written)
-    byFp.set(fp, incomingId)
     idMap[incomingId] = incomingId
     writtenIds.push(incomingId)
     added++
@@ -379,6 +497,48 @@ function rewriteFlow(flow: FlowEntry, skillIdMap: Record<string, string>): FlowE
       : flow.memberOverrides,
   }
 }
+function rewriteEffectSkillTargets(
+  effect: BuffEffect,
+  skillIdMap: Record<string, string>,
+): BuffEffect {
+  const targets = effect?.skillTargets
+  if (!Array.isArray(targets)) return effect
+  let changed = false
+  const next = targets.map((target) => {
+    const record = target as { kind?: unknown; skillId?: unknown }
+    if (record?.kind !== 'skill') return target
+    const oldId = String(record.skillId ?? '')
+    const newId = mapId(skillIdMap, oldId)
+    if (newId === oldId) return target
+    changed = true
+    return { ...record, skillId: newId }
+  })
+  return changed ? { ...effect, skillTargets: next as BuffEffect['skillTargets'] } : effect
+}
+
+/** 换号同步方案额外 Buff 的指定招式目标；效果 ID、顺序、类型项与待补标记保持原值。 */
+function rewritePanelExtraGains(
+  panelState: DamageCalcHistoryEntry['panelState'],
+  skillIdMap: Record<string, string>,
+): DamageCalcHistoryEntry['panelState'] {
+  const gains = panelState?.extraGains
+  if (!Array.isArray(gains)) return panelState
+  let changed = false
+  const nextGains = gains.map((gain) => {
+    if (!gain || !Array.isArray(gain.effects)) return gain
+    let gainChanged = false
+    const effects = gain.effects.map((effect) => {
+      const rewritten = rewriteEffectSkillTargets(effect, skillIdMap)
+      if (rewritten !== effect) gainChanged = true
+      return rewritten
+    })
+    if (!gainChanged) return gain
+    changed = true
+    return { ...gain, effects }
+  })
+  return changed ? { ...panelState, extraGains: nextGains } : panelState
+}
+
 
 export function rewriteScheme(
   entry: DamageCalcHistoryEntry,
@@ -389,7 +549,7 @@ export function rewriteScheme(
     prepared: (slot.prepared ?? []).map((item) => rewritePrepared(item, skillIdMap, groupIdMap)),
     flow: (slot.flow ?? []).map((item) => rewriteFlow(item, skillIdMap)),
   }))
-  return { ...entry, slots }
+  return { ...entry, panelState: rewritePanelExtraGains(entry.panelState, skillIdMap), slots }
 }
 
 export function uniqueSchemeName(existing: Set<string>, desired: string): string {

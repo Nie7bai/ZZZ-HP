@@ -1,6 +1,6 @@
 /**
  * 为每个角色补一条「紊乱」招式（除蕾米埃尔）。
- * 形态参考库内星见雅那条：name = 紊乱 · damageType = disorder · baseMult 0 · baseMultFactor 100。
+ * 形态参考库内星见雅那条：name = 紊乱 · damageType = disorder · 事件模式 · 倍率 0 · 修正 100 · 极性关闭。
  *
  * Usage:
  *   node scripts/add-disorder-skills.mjs --dry-run
@@ -62,7 +62,9 @@ for (const agentId of targets) {
     damageType: 'disorder',
     skillTypes: [],
     baseMult: 0,
-    baseMultFactor: 100,
+    multiplierMode: 'event',
+    multiplierCorrectionPercent: 100,
+    isPolarDisorder: false,
     settlementMult: 0,
     element: '',
   })

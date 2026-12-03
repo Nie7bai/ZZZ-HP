@@ -13,6 +13,7 @@ import { parseSimulPeriod } from './nanoka/nanokaSimulParser.js'
 import { ensureDeductionStoryOptionsColumn } from './deductionSchemaService.js'
 import { resolveLayerIsBoss } from '../utils/deductionLayerFallback.js'
 import { parseEffectBlocksJson, serializeEffectBlocks } from '../utils/environmentBuffSchema.js'
+import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 
 function normalizeSimulIds(simulIds, simulIndex) {
   if (simulIds == null || simulIds === 'all') {
@@ -173,7 +174,7 @@ async function importParsedPeriod(item, conn) {
             monsters: l.monsters ?? [],
           })),
         ),
-        JSON.stringify(nodeBuffs),
+        JSON.stringify(prepareCurrentSkillTargetDocument(nodeBuffs, 'Nanoka 临界节点增益')),
         index,
         preservedPeriodName,
       ],

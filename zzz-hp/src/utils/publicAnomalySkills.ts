@@ -30,16 +30,19 @@ function toPublicAnomalySkill(def: (typeof PUBLIC_ANOMALY_SKILLS)[number]): Skil
     source: 'preset',
     damageType: 'attributeAnomaly',
     skillTypes: [],
-    buffAnchorId: null,
     baseMult: def.baseMult,
-    baseMultFactor: 100,
     settlementMult: 0,
+    multiplierMode: 'fixed',
+    multiplierTalentLevelKey: null,
+    multiplierCorrectionPercent: 100,
+    isPolarDisorder: false,
     element: def.element,
   }
 }
 
-/** 保证公共属性异常一定在库里；已有同 id 的用这份倍率/元素覆盖。 */
-export function mergePublicAnomalyPresets(existing: Skill[]): Skill[] {
+/** 读取失败时提供公共属性异常，成功读库时保留库内实际定义与删除状态。 */
+export function mergePublicAnomalyPresets(existing: Skill[], includeFallback = true): Skill[] {
+  if (!includeFallback) return existing.filter(item => !RETIRED_PUBLIC_ANOMALY_IDS.has(item.id))
   const canonicalIds = new Set<string>(PUBLIC_ANOMALY_SKILLS.map((item) => item.id))
   const others = existing.filter(
     (item) => !canonicalIds.has(item.id) && !RETIRED_PUBLIC_ANOMALY_IDS.has(item.id),

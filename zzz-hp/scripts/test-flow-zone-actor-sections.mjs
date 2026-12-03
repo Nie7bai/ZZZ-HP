@@ -113,6 +113,44 @@ check('直伤不分组：没有「共用 · 敌方与环境」这一块', () => 
   assert.ok(!texts.includes('共用 · 敌方与环境'), texts.join(' / '))
 })
 
+/* ---------- 紊乱：末段独立乘区不能被分块白名单丢掉 ---------- */
+
+const disorderFixture = r5Fixture('ordinary', 'disorder')
+const disorderCalc = resolveSkillFlowCalculationDetail(
+  disorderFixture.context,
+  null,
+  disorderFixture.hits[0],
+)
+disorderCalc.evaluation.result.zones = {
+  ...(disorderCalc.evaluation.result.zones ?? {}),
+  scarZone: { key: 'scarZone', label: '烬痕区', group: 'custom', order: 10, value: 1.6 },
+}
+const disorderView = await mountCalculatorComponent('FlowZoneCalculation', {
+  calculation: disorderCalc,
+  summary: summaryOf(disorderCalc),
+  groupByActor: true,
+})
+const disorderBlocks = disorderView.all('.zone-box')
+const disorderHeaders = disorderBlocks.map((section) =>
+  section.querySelector('.zone-box-name')?.textContent.trim(),
+)
+
+check('紊乱按公式顺序分块，自定义乘区进末段独立乘区块', () => {
+  assert.ok(disorderHeaders.includes('× 最终伤害 / 独立乘区（最后逐项相乘）'), disorderHeaders.join(' / '))
+  const tail = disorderBlocks[disorderBlocks.length - 1]
+  assert.ok(labelsIn(tail).includes('烬痕区'), labelsIn(tail).join(' / '))
+})
+
+check('紊乱：自定义乘区不会在任何块里出现两次，也不会漏掉', () => {
+  const occurrences = disorderBlocks.reduce(
+    (total, section) => total + labelsIn(section).filter((label) => label === '烬痕区').length,
+    0,
+  )
+  assert.equal(occurrences, 1, disorderBlocks.map((s) => labelsIn(s).join('|')).join(' // '))
+})
+
+disorderView.unmount()
+
 /** 防御区来源弹层的读法：穿透率与穿透值同组，组标题写明是谁的局外面板 */
 const anomalyTips = buildEventValueTips(anomalyCalc)
 const defenseGroups = anomalyTips.defenseMultiplier

@@ -7,7 +7,6 @@ import AdminAgentBuffPanel from '@/components/admin/calculator/AdminAgentBuffPan
 import AdminWengineBuffPanel from '@/components/admin/calculator/AdminWengineBuffPanel.vue'
 import AdminBangbooBuffPanel from '@/components/admin/calculator/AdminBangbooBuffPanel.vue'
 import AdminDriveDiscBuffPanel from '@/components/admin/calculator/AdminDriveDiscBuffPanel.vue'
-import AdminSkillSubcategoryPanel from '@/components/admin/calculator/AdminSkillSubcategoryPanel.vue'
 import AdminSkillLibraryPanel from '@/components/admin/calculator/AdminSkillLibraryPanel.vue'
 import AdminAffixPresetPanel from '@/components/admin/calculator/AdminAffixPresetPanel.vue'
 import AdminSharedSchemePanel from '@/components/admin/calculator/AdminSharedSchemePanel.vue'
@@ -195,7 +194,6 @@ async function handleSkillLibraryAction(actionId: 'save' | 'delete') {
         <AdminWengineBuffPanel v-show="activePanel === 'wengine'" ref="wenginePanelRef" />
         <AdminBangbooBuffPanel v-show="activePanel === 'bangboo'" ref="bangbooPanelRef" />
         <AdminDriveDiscBuffPanel v-show="activePanel === 'drive-disc'" ref="driveDiscPanelRef" />
-        <AdminSkillSubcategoryPanel v-show="activePanel === 'skill-subcategory'" />
         <AdminSkillLibraryPanel v-show="activePanel === 'skill-library'" ref="skillLibraryPanelRef" />
         <AdminAffixPresetPanel v-show="activePanel === 'affix-preset'" />
         <AdminSharedSchemePanel v-if="activePanel === 'shared-schemes'" />

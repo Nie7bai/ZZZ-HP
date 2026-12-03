@@ -30,11 +30,11 @@ const router = useRouter()
 const calculatorBuffStore = useCalculatorBuffStore()
 const themeStore = useThemeStore()
 const { mode: themeMode } = storeToRefs(themeStore)
-const { agents, wengines: wengineDocs, bangboos: bangbooDocs, driveDiscs: driveDiscDocs, skillSubcategories, loading, loaded, error } =
+const { agents, wengines: wengineDocs, bangboos: bangbooDocs, driveDiscs: driveDiscDocs, loading, loaded, error } =
   storeToRefs(calculatorBuffStore)
 
 onMounted(() => {
-  void calculatorBuffStore.ensureLoaded()
+  void calculatorBuffStore.ensureLoaded().catch(() => undefined)
   // 官方预设词条库走服务端（异步，不阻塞首屏；失败静默回落代码兜底）
   void ensureAffixPresetLoaded()
 })
@@ -338,8 +338,8 @@ const filteredDriveDiscDocs = computed(() =>
       class="content"
       :class="{ 'content--flush-top': activePage === 'damage' && loaded && !error }"
     >
-      <p v-if="loading || !loaded" class="load-hint">正在从数据库加载计算器数据...</p>
-      <p v-else-if="error" class="load-error">{{ error }}</p>
+      <p v-if="error" class="load-error">{{ error }}</p>
+      <p v-else-if="loading || !loaded" class="load-hint">正在从数据库加载计算器数据...</p>
       <template v-else>
       <DamageCalcPage
         v-show="activePage === 'damage'"
@@ -453,7 +453,7 @@ const filteredDriveDiscDocs = computed(() =>
           </p>
 
           <p>{{ selectedMindscapeRank }} 影 · 增益效果块（{{ mindscapeBuffScopeLabel }}）</p>
-          <BuffEffectBlocksDisplay :skill-subcategories="skillSubcategories" :blocks="selectedMindscapeBuffs.effectBlocks" />
+          <BuffEffectBlocksDisplay :blocks="selectedMindscapeBuffs.effectBlocks" />
         </div>
       </article>
 
@@ -540,7 +540,7 @@ const filteredDriveDiscDocs = computed(() =>
             暂无额外高级属性
           </p>
           <h4 class="doc-subtitle">固定增益</h4>
-          <BuffEffectBlocksDisplay :skill-subcategories="skillSubcategories" :blocks="selectedWengineDoc.fixedBuffs.effectBlocks" />
+          <BuffEffectBlocksDisplay :blocks="selectedWengineDoc.fixedBuffs.effectBlocks" />
           <h4 class="doc-subtitle">精炼增益</h4>
           <div class="mindscape-tabs">
             <button
@@ -555,7 +555,7 @@ const filteredDriveDiscDocs = computed(() =>
             </button>
           </div>
           <p>精{{ selectedWengineRefinementRank }}</p>
-          <BuffEffectBlocksDisplay :skill-subcategories="skillSubcategories" :blocks="selectedWengineRefinementBuffs.effectBlocks" />
+          <BuffEffectBlocksDisplay :blocks="selectedWengineRefinementBuffs.effectBlocks" />
         </div>
       </article>
 
@@ -584,7 +584,6 @@ const filteredDriveDiscDocs = computed(() =>
           <h3>{{ selectedBangbooDoc.name }}</h3>
           <h4 class="doc-subtitle">固定增益</h4>
           <BuffEffectBlocksDisplay
-            :skill-subcategories="skillSubcategories"
             :blocks="selectedBangbooDoc.effectBlocks"
             :effects="selectedBangbooDoc.effects"
             title="固定增益"
@@ -604,7 +603,6 @@ const filteredDriveDiscDocs = computed(() =>
           </div>
           <p>精{{ selectedBangbooRefinementRank }}</p>
           <BuffEffectBlocksDisplay
-            :skill-subcategories="skillSubcategories"
             :blocks="
               selectedBangbooDoc.refinementEffectBlocks?.[selectedBangbooRefinementRank - 1]
             "
@@ -646,13 +644,12 @@ const filteredDriveDiscDocs = computed(() =>
           </p>
           <p>2 件套效果</p>
           <BuffEffectBlocksDisplay
-            :skill-subcategories="skillSubcategories"
             :blocks="selectedDriveDiscDoc.twoPieceEffectBlocks"
             :effects="selectedDriveDiscDoc.twoPieceEffects"
             title="2 件套"
           />
           <p>4 件套效果</p>
-          <BuffEffectBlocksDisplay :skill-subcategories="skillSubcategories" :blocks="selectedDriveDiscDoc.fourPieceBuffs.effectBlocks" />
+          <BuffEffectBlocksDisplay :blocks="selectedDriveDiscDoc.fourPieceBuffs.effectBlocks" />
         </div>
       </article>
       </template>

@@ -21,7 +21,8 @@ import {
   normalizeGroupId,
   normalizeTeammateProfessions,
 } from '../utils/buffEffectConditions.js'
-import { listFollowUpSkillRules, listSkillSubcategories } from './skillSubcategoryService.js'
+import { normalizeSkillTargets } from '../shared/skillTargets.js'
+import { assertEffectSkillConditions, prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 
 const WENGINE_TABLE = '`W-Engine`'
 
@@ -112,7 +113,8 @@ export function effectsToFlatMods(effects, applyTarget) {
   const result = createEmptyBuffStatModifiers()
   for (const effect of effects || []) {
     if (applyTarget && effect.applyTarget !== applyTarget) continue
-    // 旧口径：只有「通用」效果进扁平增量表。带伤害类型 / 招式条件的不进。
+    // 旧口径：只有「通用」效果进扁平增量表。带伤害类型 / 招式条件 / 待补的不进。
+    if (effect.skillTargetsPendingReview === true) continue
     if (!effectHasGenericConditions(effect)) continue
     let amount = readNumber(effect.value ?? effect.valuePerStack)
     // 自定义乘区键写 `custom[key]`（百分点加总），内置键仍写强类型字段
@@ -232,6 +234,10 @@ function normalizeConvert(value) {
   }
 }
 
+export function normalizeBuffSkillTargets(value) {
+  return Array.isArray(value) ? normalizeSkillTargets(value) : undefined
+}
+
 export function normalizeEffectList(rawValue, hasProvider = true) {
   // 旧个人/旧备份效果（属性异常字段旧名、旧子类类型值）在白名单校验前转换（Spec §4.4.3，幂等）。
   const value = Array.isArray(rawValue) ? migrateAttributeAnomalyNamingDeep(rawValue) : rawValue
@@ -278,6 +284,9 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
         item.applyProfession == null || String(item.applyProfession).trim() === ''
           ? null
           : String(item.applyProfession).trim()
+      assertEffectSkillConditions(item)
+      const skillTargets = normalizeBuffSkillTargets(item.skillTargets)
+      const skillTargetsPendingReview = item.skillTargetsPendingReview === true
 
       // 乘区定义登记的自定义键原样保留；`custom:` 前缀但格式非法 → 整条丢弃（不静默回落 dmgBonus）
       let stat
@@ -300,16 +309,9 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
         teamProfession,
         teamProfessionValues,
         teamProfessionMinCount,
-        skillCategory: item.skillCategory || undefined,
-        skillSubcategoryId: item.skillSubcategoryId ?? null,
-        skillTargets: Array.isArray(item.skillTargets)
-          ? item.skillTargets
-              .filter((t) => t && typeof t === 'object')
-              .map((t) => ({
-                category: t.category || 'basic',
-                subcategoryId: t.subcategoryId ?? null,
-              }))
-          : undefined,
+        skillTargets:
+          skillTargets ?? (skillTargetsPendingReview ? [] : undefined),
+        ...(skillTargetsPendingReview ? { skillTargetsPendingReview: true } : {}),
         elementFilter: item.elementFilter ?? 'all',
         kind:
           item.kind === 'stacked' || item.kind === 'convert' || item.kind === 'additionalDamage'
@@ -363,12 +365,13 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
           return []
         }
       }
-      if (!hasProvider || item.skillTargetsOnlyForTeammates !== true || effect.applyTarget !== 'team' ||
-          !(effect.skillTargets?.length || effect.skillCategory)) {
+      // 待补效果不参与「仅对队友」拆分，避免自身副本被清成通用增益（Spec §2.2）。
+      if (!hasProvider || skillTargetsPendingReview || item.skillTargetsOnlyForTeammates !== true ||
+          effect.applyTarget !== 'team' || !skillTargets?.length) {
         return [effect]
       }
       return [
-        { ...effect, applyTarget: 'self', skillTargets: undefined, skillCategory: undefined, skillSubcategoryId: null },
+        { ...effect, applyTarget: 'self', skillTargets: undefined },
         {
           ...effect, id: `${effect.id}:teammates`, applyTarget: 'teammates',
           ...(effect.groupId ? { groupId: `${effect.groupId}:teammates` } : {}),
@@ -800,20 +803,16 @@ export async function listCalculatorBuffs() {
   const [wengines] = await pool.query(
     `SELECT * FROM ${WENGINE_TABLE} ORDER BY name ASC, id ASC`,
   )
-  const skillSubcategories = await listSkillSubcategories()
-  const followUpSkillRules = await listFollowUpSkillRules()
-
   return {
     agents: agents.map(rowToAgent),
     bangboos: bangboos.map(rowToBangboo),
     driveDiscs: driveDiscs.map(rowToDriveDisc),
     wengines: wengines.map(rowToWengine),
-    skillSubcategories,
-    followUpSkillRules,
   }
 }
 
-export async function upsertAgent(doc) {
+export async function upsertAgent(input) {
+  const doc = prepareCurrentSkillTargetDocument(input, '角色增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
   if (!id || !name) {
@@ -892,7 +891,8 @@ export async function deleteAgent(id) {
   return { id }
 }
 
-export async function upsertBangboo(doc) {
+export async function upsertBangboo(input) {
+  const doc = prepareCurrentSkillTargetDocument(input, '邦布增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
   if (!id || !name) {
@@ -982,7 +982,8 @@ export async function deleteBangboo(id) {
   return { id }
 }
 
-export async function upsertDriveDisc(doc) {
+export async function upsertDriveDisc(input) {
+  const doc = prepareCurrentSkillTargetDocument(input, '驱动盘增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
   if (!id || !name) {
@@ -1061,7 +1062,8 @@ export async function deleteDriveDisc(id) {
   return { id }
 }
 
-export async function upsertWengine(doc) {
+export async function upsertWengine(input) {
+  const doc = prepareCurrentSkillTargetDocument(input, '音擎增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
   if (!id || !name) {

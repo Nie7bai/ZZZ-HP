@@ -9,7 +9,6 @@ import type {
   AgentBuffDoc,
   CharacterAttrKey,
   DriveDiscBuffDoc,
-  SkillSubcategory,
   WengineBuffDoc,
 } from '@/types/calculator'
 import type { PanelScreenshotRecognition } from '@/types/panelScreenshot'
@@ -109,7 +108,6 @@ const props = defineProps<{
   buffAttrDefaults?: Partial<Record<CharacterAttrKey, number>>
   buffPanelSourceValues?: PanelSourceValues
   buffSkillTalentLevelsByAgent?: Record<string, Partial<SkillTalentLevels> | null>
-  buffSkillSubcategories?: SkillSubcategory[]
   hideTrigger?: boolean
 }>()
 
@@ -1080,7 +1078,6 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
           :attr-defaults="advancedAttrDefaults"
           :panel-source-values="buffPanelSourceValues"
           :skill-talent-levels-by-agent="buffSkillTalentLevelsByAgent"
-          :skill-subcategories="buffSkillSubcategories"
         />
       </div>
     </div>

@@ -158,6 +158,6 @@ export function effectHasGenericConditions(effect) {
   const types = normalizeDamageTypes(effect?.conditions?.damageTypes)
   if (types.length) return false
   if (Array.isArray(effect?.skillTargets) && effect.skillTargets.length) return false
-  if (effect?.skillCategory) return false
+  if (effect?.skillTargetsPendingReview === true) return false
   return true
 }

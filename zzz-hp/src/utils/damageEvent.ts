@@ -6,7 +6,6 @@ import type {
   DamageEventKind,
   DamageEventMultOverrides,
   SkillCategoryId,
-  SkillSubcategory,
 } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
 import { SKILL_CATEGORY_OPTIONS, TRIGGER_AGENT_AT_CALC } from '@/types/calculator'
@@ -166,7 +165,6 @@ export interface DamageEventLine {
 /** 伤害事件展示名（不含直伤/异常等种类前缀；不暴露内部 id） */
 export function formatDamageEventDisplayName(
   event: DamageEvent,
-  resolveSubcategory?: (id: string | null) => SkillSubcategory | null,
   ownerName?: string,
 ): string {
   let core: string
@@ -178,10 +176,7 @@ export function formatDamageEventDisplayName(
     const cat =
       SKILL_CATEGORY_OPTIONS.find((item) => item.id === event.categoryId)?.label ??
       (event.categoryId as SkillCategoryId)
-    const sub = event.skillSubcategoryId
-      ? resolveSubcategory?.(event.skillSubcategoryId)?.name
-      : null
-    core = sub ? `${cat} · ${sub}` : `${cat} · 整大类`
+    core = cat
   }
   const prefix = ownerName ? formatEventOwnerPrefix(ownerName) : ''
   return prefix ? `${prefix}${core}` : core

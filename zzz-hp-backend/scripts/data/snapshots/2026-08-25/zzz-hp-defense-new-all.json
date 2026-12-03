@@ -3294,7 +3294,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3316,7 +3315,6 @@
               "enabledDefault": true,
               "teamProfession": "异常",
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": [
                 null,
                 0,
@@ -3342,7 +3340,6 @@
               "enabledDefault": true,
               "teamProfession": "异常",
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": [
                 null,
                 null,
@@ -3389,7 +3386,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3411,7 +3407,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3433,7 +3428,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -3469,21 +3463,47 @@
               "applyTarget": "team",
               "skillTargets": [
                 {
-                  "category": "basic",
-                  "subcategoryId": null
+                  "kind": "skillType",
+                  "skillType": "basic"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-nangongyu-disorder-muz0ske2"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641005-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4ckz"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw4o0y"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-vivian-anomalyRelease-mv0m7t20"
                 }
               ],
               "defaultStacks": 1,
               "elementFilter": [
                 "冰"
               ],
-              "skillCategory": "basic",
               "valuePerStack": 0,
               "applySituation": "global",
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": "强攻",
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3507,7 +3527,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": "强攻",
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3529,7 +3548,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": "强攻",
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -3571,7 +3589,6 @@
               "teamProfession": "异常",
               "applyProfession": null,
               "appliesToAnomaly": true,
-              "skillSubcategoryId": null,
               "teamProfessionValues": [
                 null,
                 0,
@@ -3598,7 +3615,6 @@
               "teamProfession": "异常",
               "applyProfession": null,
               "appliesToAnomaly": true,
-              "skillSubcategoryId": null,
               "teamProfessionValues": [
                 null,
                 null,
@@ -3638,23 +3654,49 @@
               "applyTarget": "team",
               "skillTargets": [
                 {
-                  "category": "ultimate",
-                  "subcategoryId": null
+                  "kind": "skillType",
+                  "skillType": "ultimate"
                 },
                 {
-                  "category": "chain",
-                  "subcategoryId": null
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "chain"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
                 }
               ],
               "defaultStacks": 1,
               "elementFilter": "all",
-              "skillCategory": "ultimate",
               "valuePerStack": 0,
               "applySituation": "global",
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3677,7 +3719,6 @@
               "teamProfession": null,
               "applyProfession": null,
               "appliesToAnomaly": true,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -3721,7 +3762,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3743,7 +3783,6 @@
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": "强攻",
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -3779,23 +3818,49 @@
               "applyTarget": "team",
               "skillTargets": [
                 {
-                  "category": "ultimate",
-                  "subcategoryId": null
+                  "kind": "skillType",
+                  "skillType": "ultimate"
                 },
                 {
-                  "category": "chain",
-                  "subcategoryId": null
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "chain"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
                 }
               ],
               "defaultStacks": 1,
               "elementFilter": "all",
-              "skillCategory": "ultimate",
               "valuePerStack": 0,
               "applySituation": "global",
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3818,7 +3883,6 @@
               "teamProfession": null,
               "applyProfession": null,
               "appliesToAnomaly": true,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }
@@ -3884,23 +3948,49 @@
               "applyTarget": "team",
               "skillTargets": [
                 {
-                  "category": "ultimate",
-                  "subcategoryId": null
+                  "kind": "skillType",
+                  "skillType": "ultimate"
                 },
                 {
-                  "category": "chain",
-                  "subcategoryId": null
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-pheony-nk-1641019-异放倍率"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m5aaa"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-remiel-radiance-mtsw3ov1"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-velina-anomalyRelease-mv0ltpc8"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l80ea"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "chain"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-promeia-anomalyRelease-mv0m4y64"
                 }
               ],
               "defaultStacks": 1,
               "elementFilter": "all",
-              "skillCategory": "ultimate",
               "valuePerStack": 0,
               "applySituation": "global",
               "enabledDefault": true,
               "teamProfession": null,
               "applyProfession": null,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             },
@@ -3923,7 +4013,6 @@
               "teamProfession": null,
               "applyProfession": null,
               "appliesToAnomaly": true,
-              "skillSubcategoryId": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null
             }

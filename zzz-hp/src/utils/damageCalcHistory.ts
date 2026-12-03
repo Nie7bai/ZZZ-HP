@@ -1,6 +1,14 @@
 import { normalizeFlowEventElements } from '@/utils/resolvedHit'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
-import { loadCustomSkills, parseCustomSkillList, replaceCustomSkills } from '@/utils/skillLibrary'
+import {
+  CustomSkillValidationError,
+  formatCustomSkillValidationIssues,
+  isCustomSkillMigrationRequiredError,
+  loadCustomSkills,
+  parseCustomSkillList,
+  normalizeCustomSkillBatchForWrite,
+  replaceCustomSkills,
+} from '@/utils/skillLibrary'
 import {
   loadCustomSkillGroups,
   replaceCustomSkillGroups,
@@ -23,12 +31,14 @@ import {
   buildExportedSkillGroups,
   collectExportWarnings,
   countMissingCustomRefs,
+  dedupeIncomingCustomSkills,
   groupsForCustomStore,
   mergeCustomGroups,
   mergeCustomSkills,
   mergeSchemeStores,
   parseSkillGroupList,
 } from '@/utils/schemePack'
+import { containsRetiredSkillData, RETIRED_SKILL_DATA_MESSAGE } from '@/utils/retiredSkillFormat'
 import { SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
 import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
 import {
@@ -256,7 +266,7 @@ function createEmptyStore(): SchemeStore {
  * 全局事件复制迁移（migrateLegacyGlobalEvents）一并废弃：前者直接清除，后者已删除。
  *
  * 旧的全局自定义事件模式库不在这里处理——它转成**全局自定义招式库**，
- * 与方案无关，见 `migrateLegacyModesToSkills`。
+ * 与方案无关。
  *
  * 局外面板的双来源归位不在这里：它逐条走 `sanitizeSchemeEntry`（读盘与导入都经过），
  * 因为归位要用到该条方案自己的 `teamSlots` 与 `panelCalcMode`。
@@ -1150,9 +1160,19 @@ function commitReplacedStore(
   hasGroups: boolean,
   presetGroupIds: Set<string>,
 ): DamageCalcHistoryImportResult {
-  const skills = parseCustomSkillList(customRaw)
-  if (skills == null) {
-    return emptyImportResult(['自建招式数据格式错误，未改动本机数据'])
+  const incoming = readImportedSkills(customRaw)
+  if ('error' in incoming) return emptyImportResult([incoming.error])
+  // 先校验完整自建招式批次，任何写入（方案、组、草稿、招式）都在校验通过之后。
+  let skills: ReturnType<typeof loadCustomSkills>
+  try {
+    skills = normalizeCustomSkillBatchForWrite(incoming.skills)
+  } catch (error) {
+    if (error instanceof CustomSkillValidationError) {
+      return emptyImportResult([
+        `自建招式数据无法写入（${formatCustomSkillValidationIssues(error.issues)}），未改动本机数据`,
+      ])
+    }
+    throw error
   }
   let groups: SkillGroup[] = loadCustomSkillGroups()
   if (hasGroups) {
@@ -1160,8 +1180,9 @@ function commitReplacedStore(
     if (parsedGroups == null) {
       return emptyImportResult(['技能组数据格式错误，未改动本机数据'])
     }
-    groups = replaceCustomSkillGroups(groupsForCustomStore(parsedGroups, presetGroupIds))
+    groups = groupsForCustomStore(parsedGroups, presetGroupIds)
   }
+  if (hasGroups) replaceCustomSkillGroups(groups)
   ensureOrders(store)
   store.version = SCHEME_STORE_VERSION
   writeStore(store)
@@ -1181,6 +1202,7 @@ function commitReplacedStore(
       remappedGroups: 0,
       missingSkillCount: 0,
       missingGroupCount: 0,
+      pendingSkillTargetCount: countPendingSchemeSkillTargets(store.schemes) || undefined,
       mode: 'replace',
       legacyPack,
       loadedId,
@@ -1257,28 +1279,88 @@ export interface ImportDamageCalcHistoryOptions {
   presetGroupIds?: Iterable<string>
 }
 
+function readImportedSkills(
+  raw: unknown,
+): { skills: ReturnType<typeof loadCustomSkills> } | { error: string } {
+  let parsed: ReturnType<typeof parseCustomSkillList>
+  try {
+    parsed = parseCustomSkillList(raw)
+  } catch (error) {
+    if (error instanceof CustomSkillValidationError) {
+      return {
+        error: `自建招式数据无效（${formatCustomSkillValidationIssues(error.issues)}），未改动本机数据`,
+      }
+    }
+    throw error
+  }
+  if (parsed == null) return { error: '自建招式数据格式错误，未改动本机数据' }
+  const { skills, conflictIds } = dedupeIncomingCustomSkills(parsed)
+  if (conflictIds.length) {
+    return { error: `自建招式 ID 冲突（${conflictIds.join('、')}），未改动本机数据` }
+  }
+  return { skills }
+}
+
+function countPendingSchemeSkillTargets(schemes: Record<string, DamageCalcHistoryEntry>): number {
+  let count = 0
+  for (const entry of Object.values(schemes)) {
+    const gains = entry?.panelState?.extraGains
+    for (const gain of Array.isArray(gains) ? gains : []) {
+      for (const effect of Array.isArray(gain?.effects) ? gain.effects : []) {
+        if (effect?.skillTargetsPendingReview) count++
+      }
+    }
+  }
+  return count
+}
+
 function mergeIncomingPack(
   data: Partial<DamageCalcHistoryExport>,
   incomingSchemes: Record<string, DamageCalcHistoryEntry>,
   incomingDirs: Record<string, SchemeFolderMeta>,
   presetGroupIds: Set<string>,
 ): DamageCalcHistoryImportResult {
-  const incomingSkills = parseCustomSkillList(data.customSkills)
-  if (incomingSkills == null) {
-    return emptyImportResult(['自建招式数据格式错误，未改动本机数据'], 'merge')
-  }
+  const incoming = readImportedSkills(data.customSkills)
+  if ('error' in incoming) return emptyImportResult([incoming.error], 'merge')
+  const { skills: incomingSkills } = incoming
   const incomingGroups = parseSkillGroupList(data.skillGroups)
   if (incomingGroups == null) {
     return emptyImportResult(['技能组数据格式错误，未改动本机数据'], 'merge')
   }
-  const skillMerge = mergeCustomSkills(loadCustomSkills(), incomingSkills)
+  let localSkills: ReturnType<typeof loadCustomSkills>
+  try {
+    localSkills = loadCustomSkills()
+  } catch (error) {
+    if (isCustomSkillMigrationRequiredError(error)) {
+      // 合并导入要读本机现有招式；本机仍是迁移前旧格式时在返回结构内说明原因，原字节不动。
+      return emptyImportResult(
+        [`本机个人招式存储仍是迁移前旧格式（${error.ids.join('、')}），需要一次性迁移后才能合并导入；本机数据未改动`],
+        'merge',
+      )
+    }
+    throw error
+  }
+  const skillMerge = mergeCustomSkills(localSkills, incomingSkills)
   const groupMerge = mergeCustomGroups({
     local: loadCustomSkillGroups(),
     incoming: incomingGroups,
     skillIdMap: skillMerge.idMap,
     presetIds: presetGroupIds,
   })
-  const skills = applyOwnerGroupMap(skillMerge.skills, groupMerge.idMap, skillMerge.writtenIds)
+  const mergedSkills = applyOwnerGroupMap(skillMerge.skills, groupMerge.idMap, skillMerge.writtenIds)
+  // 写入前校验合并后的完整自建招式批次与本机输入；非法批次不写方案、组或招式。
+  let skills: ReturnType<typeof loadCustomSkills>
+  try {
+    skills = normalizeCustomSkillBatchForWrite(mergedSkills)
+  } catch (error) {
+    if (error instanceof CustomSkillValidationError) {
+      return emptyImportResult(
+        [`自建招式数据无法写入（${formatCustomSkillValidationIssues(error.issues)}），未改动本机数据`],
+        'merge',
+      )
+    }
+    throw error
+  }
   const cleanedSchemes: Record<string, DamageCalcHistoryEntry> = {}
   for (const [key, entry] of Object.entries(incomingSchemes)) {
     if (!entry || typeof entry !== 'object') {
@@ -1312,6 +1394,7 @@ function mergeIncomingPack(
       remappedGroups: groupMerge.remapped,
       missingSkillCount: 0,
       missingGroupCount: 0,
+      pendingSkillTargetCount: countPendingSchemeSkillTargets(cleanedSchemes) || undefined,
       mode: 'merge',
       legacyPack: false,
       loadedId,
@@ -1337,6 +1420,8 @@ export function importDamageCalcHistory(
     return emptyImportResult(['JSON 解析失败，请检查文件格式'], mode)
   }
 
+  if (containsRetiredSkillData(parsed)) return emptyImportResult([RETIRED_SKILL_DATA_MESSAGE], mode)
+
   if (Array.isArray(parsed)) {
     const migrated = migrateFromLegacyArray(parsed)
     if (mode === 'merge') {
@@ -1353,6 +1438,9 @@ export function importDamageCalcHistory(
     return result
   }
 
+  if (!parsed || typeof parsed !== 'object') {
+    return emptyImportResult(['文件类型错误：不是 zzz-hp-schemes 方案库文件'], mode)
+  }
   const data = parsed as Partial<DamageCalcHistoryExport> & { entries?: unknown[] }
   if (data.type !== 'zzz-hp-schemes' && !Array.isArray(data.entries) && !data.schemes) {
     return emptyImportResult(['文件类型错误：不是 zzz-hp-schemes 方案库文件'], mode)

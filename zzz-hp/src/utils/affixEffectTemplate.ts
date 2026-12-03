@@ -1,6 +1,5 @@
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import type {
-  BuffSkillTargetId,
   BuffStatKey,
 } from '@/types/calculator'
 import {
@@ -18,6 +17,8 @@ import {
   isGainTarget,
   isPanelTarget,
   panelFieldOfTarget,
+  normalizeAffixScopeForSkillTargets,
+  resolveAffixEntrySkillTargets,
   statKeyOfTarget,
   type AffixLibraryEntry,
   type AffixLibraryEntryTarget,
@@ -27,7 +28,10 @@ export const AFFIX_EFFECT_TEMPLATE_VERSION = 1 as const
 
 type AffixConditionFields = Pick<
   AffixLibraryEntry,
-  'applySituation' | 'scope' | 'skillCategory' | 'skillSubcategoryId'
+  | 'applySituation'
+  | 'scope'
+  | 'skillTargets'
+  | 'skillTargetsPendingReview'
 >
 
 export type AffixEffectTemplate =
@@ -44,23 +48,35 @@ export type AffixEffectTemplate =
     }
 
 function conditionsFromEntry(entry: AffixConditionFields): EffectSpec['conditions'] {
+  const targets = resolveAffixEntrySkillTargets(entry)
+  const scope =
+    entry.scope === undefined
+      ? undefined
+      : normalizeAffixScopeForSkillTargets(
+          entry.scope,
+          targets.skillTargets,
+          targets.skillTargetsPendingReview,
+        )
   return {
     applySituation: entry.applySituation,
-    scope: entry.scope,
-    skillTargets: entry.skillCategory
-      ? [{ category: entry.skillCategory, subcategoryId: entry.skillSubcategoryId ?? null }]
-      : undefined,
+    ...(scope ? { scope } : {}),
+    ...(targets.hasStoredTargetState
+      ? { skillTargets: targets.skillTargetsPendingReview ? [] : targets.skillTargets }
+      : {}),
+    ...(targets.skillTargetsPendingReview ? { skillTargetsPendingReview: true } : {}),
   }
 }
 
 function conditionsToEntry(spec: EffectSpec): AffixConditionFields {
-  const skill = spec.conditions.skillTargets?.[0]
+  const storedTargets = Array.isArray(spec.conditions.skillTargets)
+    ? spec.conditions.skillTargets
+    : undefined
   return {
     ...(spec.conditions.applySituation ? { applySituation: spec.conditions.applySituation } : {}),
     ...(spec.conditions.scope ? { scope: spec.conditions.scope } : {}),
-    ...(skill?.category ? { skillCategory: skill.category as BuffSkillTargetId } : {}),
-    ...(skill && skill.subcategoryId !== undefined
-      ? { skillSubcategoryId: skill.subcategoryId }
+    ...(storedTargets ? { skillTargets: storedTargets } : {}),
+    ...(spec.conditions.skillTargetsPendingReview === true
+      ? { skillTargetsPendingReview: true as const }
       : {}),
   }
 }
@@ -157,16 +173,16 @@ export function mergeAffixEntryFromTemplate(
     return { ...entry, effectTemplate: template }
   }
   const fromSpec = conditionsToEntry(template.spec)
+  const targets = resolveAffixEntrySkillTargets(entry, template)
   return {
     ...entry,
     effectTemplate: template,
     applySituation: entry.applySituation ?? fromSpec.applySituation,
     scope: entry.scope ?? fromSpec.scope,
-    skillCategory: entry.skillCategory ?? fromSpec.skillCategory,
-    skillSubcategoryId:
-      entry.skillSubcategoryId !== undefined
-        ? entry.skillSubcategoryId
-        : fromSpec.skillSubcategoryId,
+    ...(targets.hasStoredTargetState ? { skillTargets: targets.skillTargets } : {}),
+    ...(targets.skillTargetsPendingReview
+      ? { skillTargetsPendingReview: true as const }
+      : {}),
   }
 }
 

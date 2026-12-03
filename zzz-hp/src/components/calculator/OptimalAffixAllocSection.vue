@@ -9,7 +9,6 @@ import {
   ref,
   watch,
 } from 'vue'
-import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import {
   PANEL_QUERY_KEYS,
@@ -61,7 +60,6 @@ import { type DamageEnemyInput } from '@/utils/enemyResistance'
 import { ANOMALY_CONSTRAINTS, BENEFIT_CURVE_MAX_ADDED, DIRECT_CONSTRAINTS, buildOptimalEvalContext, canReuseDirectSweepStructure, computeBenefitCurves, computeDiffAnalysis, computeEventAffixImpact, evaluateAffixCounts, evaluateAffixCountsForSweep, clearAffixEvalCache, buildDirectAffixCounts, buildAnomalyAffixCounts, flatStatLabel, outPercentLabel, outPercentFromAffixCounts, sweepAnomalyDamageAsync, sweepDirectDamageAsync, validateAnomalyAlloc, validateDirectAlloc, type AnomalyAllocState, type AnomalySweepPoint, type DirectAllocState, type DirectSweepPoint, type OptimalDamageKind, type OptimalEventAffixImpact, type OptimalEventDamageLine, yieldToMain } from '@/utils/optimalAffixAlloc'
 import { remapImportedPanelViaEffects } from '@/utils/panelPipeline'
 import EquipPickerModal from '@/components/calculator/EquipPickerModal.vue'
-import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { type ConvertSlotPanels } from '@/utils/panelBuffCalc'
 
 
@@ -159,8 +157,6 @@ const props = defineProps<{
   /** 原始来源记录：只为读「词条导入」那一路的 4/5/6 主属性（柱体上限规则） */
   slotPanels?: Record<string, AgentPanelSources>
   convertSlotPanels?: ConvertSlotPanels
-  skillCategoryId?: import('@/types/calculator').SkillCategoryId
-  skillSubcategoryId?: string | null
   buffSelection?: import('@/utils/panelBuffCalc').BuffSelectionState | null
   slotBuffSelections?: import('@/utils/panelBuffCalc').MultiSlotBuffSelection | null
   staggerPhase?: import('@/types/calculator').StaggerPhase
@@ -440,7 +436,6 @@ const mainAffixCounts = computed<AffixCounts>(() => ({
 
 const mainAgent = computed(() => props.agents.find((item) => item.id === mainSlot.value.agentId))
 
-const { skillSubcategories, followUpSkillRules } = storeToRefs(useCalculatorBuffStore())
 
 const selectedBangboo = computed(
   () =>
@@ -549,9 +544,6 @@ const analysisContextInput = computed(() => ({
     convertSlotPanels: evalConvertSlotPanels.value,
     triggerAnomalyAgentId: props.triggerAnomalyAgentId,
     hits: props.hits,
-    resolveSubcategory: ((items) => (id: string | null) => items.find(item => item.id === id) ?? null)(skillSubcategories.value),
-    skillSubcategories: skillSubcategories.value,
-    followUpSkillRules: followUpSkillRules.value,
     environmentBuffs: props.environmentBuffs,
     // 技能等级转模来源（角色增益按等级转模用）
     skillTalentLevelsByAgent: props.skillTalentLevelsByAgent,
@@ -1430,8 +1422,6 @@ const panelSourceSignature = computed(() =>
     staggerPhase: props.staggerPhase,
     damageKind: props.damageKind,
     anomalySubKind: props.anomalySubKind,
-    skillCategoryId: props.skillCategoryId,
-    skillSubcategoryId: props.skillSubcategoryId,
     triggerAnomalyAgentId: props.triggerAnomalyAgentId,
     baseDamageSource: baseDamageSource.value,
     skillTalentLevelsByAgent: props.skillTalentLevelsByAgent,

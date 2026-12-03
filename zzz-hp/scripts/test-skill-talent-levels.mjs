@@ -69,6 +69,8 @@ const nanokaSkill = {
   damageType: 'direct',
   skillTypes: ['special'],
   multSource: 'nanoka',
+  multiplierMode: 'growth',
+  multiplierTalentLevelKey: 'special',
   damagePercentage: pct,
   damagePercentageGrowth: growth,
 }
@@ -80,12 +82,16 @@ check(
 )
 check('nanoka 缺省 L12', resolveEffectiveBaseMult(nanokaSkill, null).baseMult, nanokaSkill.baseMult)
 check(
-  '手建不缩放',
+  '固定倍率用定义值',
   resolveEffectiveBaseMult(
-    { ...nanokaSkill, multSource: null, baseMult: 88 },
+    { ...nanokaSkill, multSource: null, multiplierMode: 'fixed', baseMult: 88 },
     levels,
   ).baseMult,
   88,
+)
+check('自建成长也按本次等级计算',
+  resolveEffectiveBaseMult({ ...nanokaSkill, multSource: null }, levels).baseMult,
+  computeNanokaBaseMultPercent(pct, growth, 7),
 )
 check(
   '异常不缩放',
@@ -103,6 +109,7 @@ check(
       damageType: 'anomalyRelease',
       skillTypes: [],
       radianceTalentKey: 'basic',
+      multiplierTalentLevelKey: 'basic',
       damagePercentage: 22500,
       damagePercentageGrowth: 2000,
       baseMult: 445,
@@ -115,7 +122,7 @@ check(
 check(
   '仅 followUp 不缩放',
   resolveEffectiveBaseMult(
-    { ...nanokaSkill, skillTypes: ['followUp'], baseMult: 40 },
+    { ...nanokaSkill, skillTypes: ['followUp'], multiplierMode: 'fixed', baseMult: 40 },
     levels,
   ).baseMult,
   40,
@@ -123,7 +130,7 @@ check(
 check(
   'chain+ultimate 共用 chainUltimate',
   resolveEffectiveBaseMult(
-    { ...nanokaSkill, skillTypes: ['ultimate'] },
+    { ...nanokaSkill, skillTypes: ['ultimate'], multiplierTalentLevelKey: 'chainUltimate' },
     { ...levels, chainUltimate: 5 },
   ).baseMult,
   computeNanokaBaseMultPercent(pct, growth, 5),
@@ -136,44 +143,49 @@ const existing = {
   name: '普攻伤害倍率',
   damageType: 'direct',
   skillTypes: ['basic'],
-  buffAnchorId: 'anchor-manual',
   element: '火',
   note: '手改备注',
   baseMult: 10,
-  baseMultFactor: 100,
+  multiplierCorrectionPercent: 100,
+  isPolarDisorder: false,
+  multiplierMode: 'growth',
+  multiplierTalentLevelKey: 'basic',
+  damagePercentage: 1000,
+  damagePercentageGrowth: 0,
   settlementMult: 0,
   multSource: null,
+  creationSource: 'nanoka',
 }
-const { report, planned } = planAgentImport({
-  agentId: 'agent-a',
-  agentElement: '冰',
-  segments: [
-    {
-      displayName: '普攻伤害倍率',
-      baseMult: 40,
-      damagePercentage: 3000,
-      damagePercentageGrowth: 100,
-      skillTypes: ['special'],
-      nanokaSkillId: 'n1',
-      paramName: '伤害倍率',
-      category: 'basic',
-      skillName: '普攻',
-      titleCore: '普攻',
-    },
-  ],
+const importInput = {
+  agent: { id: 'agent-a', element: '冰' },
+  level: 11,
+  detail: { skill: { special: { description: [{
+    name: '普攻伤害倍率',
+    param: [{ name: '伤害倍率', param: { n1: { main: 3000, growth: 100 } } }],
+  }] } } },
   existingSkills: [existing],
-  subcategories: [],
-})
+}
+assert.throws(() => planAgentImport({
+  ...importInput,
+  existingSkills: [{ ...existing, buffAnchorId: 'anchor-manual' }],
+}), { code: 'LEGACY_SKILL_CONDITION' })
+const { report, planned } = planAgentImport(importInput)
 check('overwrite 条数', report.overwrite.length, 1)
 const doc = planned[0]?.doc
 check('保留 skillTypes', doc?.skillTypes, ['basic'])
 check('保留 element', doc?.element, '火')
-check('保留 buffAnchorId', doc?.buffAnchorId, 'anchor-manual')
 check('保留 note', doc?.note, '手改备注')
-check('写入 multSource', doc?.multSource, 'nanoka')
+check('保留创建来源和旧倍率来源标记', [doc?.creationSource, doc?.multSource], ['nanoka', null])
+check('覆写成长时延用旧招式的技能等级类别', [doc?.multiplierMode, doc?.multiplierTalentLevelKey], ['growth', 'basic'])
 check('写入 damagePercentage', doc?.damagePercentage, 3000)
 check('写入 growth', doc?.damagePercentageGrowth, 100)
 check('写入 baseMult', doc?.baseMult, 40)
+const protectedPlan = planAgentImport({
+  ...importInput,
+  existingSkills: [{ ...existing, creationSource: 'manual', multSource: 'nanoka' }],
+})
+check('已有旧倍率标记的自建招式仍受保护', protectedPlan.planned.length, 0)
+check('受保护命中原招式 ID', protectedPlan.report.existingManual.map(item => item.id), ['sk-a'])
 
 if (failed) {
   console.error(`\n${failed} 项失败`)

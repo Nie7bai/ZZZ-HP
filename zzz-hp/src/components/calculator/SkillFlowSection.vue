@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { buildEventZoneDisplay } from '@/utils/eventDamageSourceTips'
+import { buildEventZoneDisplay, describeEventSkillMultiplier } from '@/utils/eventDamageSourceTips'
 import { skillCalcZoneGroup } from '@/utils/skillCalcZones'
 import InfoTip from '@/components/common/InfoTip.vue'
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
-import { storeToRefs } from 'pinia'
+import { computed, onMounted, onUnmounted, reactive, ref, watch, watchEffect } from 'vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type {
   AgentBuffDoc,
@@ -48,6 +47,7 @@ import { AGENT_ELEMENTS } from '@/utils/calculatorUi'
 import { isLuminousAgent } from '@/utils/remielUtils'
 import {
   formatSkillMultZoneAsPercent,
+  filterUnitZoneRows,
   pickSkillMultPercentRatio,
   DISORDER_SECTION_META,
   disorderSectionOf,
@@ -72,14 +72,14 @@ import {
   sumHitDamagesForEntry,
 } from '@/utils/skillGroup'
 import {
-  resolveInherentSkillMultPercent,
-  skillMultNeedsAnomalyPowerProvider,
-  unsetSkillMult,
-} from '@/utils/skillSubcategoryMult'
+  normalizeSkillIntrinsicMultipliers as normalizeIntrinsicMultipliers,
+  normalizeSkillMultiplierDefinition,
+  resolveSkillMultiplierSettings,
+} from '@shared/skillDefinition.js'
 import { skillTypeLabelsForDisplay } from '@/utils/skillTypes'
+import { skillEventMultiplierSource } from '@/utils/skillMultiplierDisplay'
 import {
   resolveEffectiveBaseMult,
-  SKILL_TALENT_LEVEL_LABELS,
   type SkillTalentLevels,
 } from '@/utils/skillTalentLevels'
 
@@ -119,7 +119,7 @@ const props = defineProps<{
   hitDamages?: Record<string, number>
   hitCalcResults?: Record<string, DamageCalcResult>
   resolveCalculationDetail?: (hitId: string) => SkillFlowCalculationDetail | null
-  /** 每人五大类技能等级；展示 nanoka 有效倍率用 */
+  /** 每人五大类技能等级，用于未结算招式的成长倍率定义 */
   skillTalentLevelsByAgent?: Record<string, SkillTalentLevels | Partial<SkillTalentLevels>>
   /** 当前加载的方案名；未归档为空 */
   schemeName?: string
@@ -296,7 +296,7 @@ const buffOverrideRowLabel = computed(() => {
   if (!entry) return ''
   const member = buffOverrideMember.value
   const name = member
-    ? (buffStore.findSkill(member.skillId)?.name ?? member.skillId)
+    ? (buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId)
     : flowSkillName(entry)
   if (!name) return entry.id
   const count = member
@@ -508,7 +508,6 @@ function writeSlots(next: SchemeSlot[]) {
 }
 
 const buffStore = useCalculatorBuffStore()
-const { skillSubcategories } = storeToRefs(buffStore)
 
 const libraryQuery = ref('')
 /** 可选筛选，全不点 = 当前角色可见的全部招式（含本元素公共异常） */
@@ -565,6 +564,11 @@ const showCustomForm = ref(false)
 const expanded = ref(true)
 // 用户 2026-10-26：刷新后默认落在「流程」，准备阶段要点一下才进
 const modalTab = ref<'prep' | 'flow'>('flow')
+const flowNameTooltipEnabled = ref(true)
+const flowAssociationEnabled = ref(true)
+type FlowCardLink = { preparedId: string; flowEntryId?: string }
+const hoveredFlowCardLink = ref<FlowCardLink | null>(null)
+const pinnedFlowCardLink = ref<FlowCardLink | null>(null)
 const flowDragEnabled = ref(false)
 const flowDraggingId = ref<string | null>(null)
 /** n 条招式对应 n+1 条插入缝，拖放只认缝不认行的上/下沿。 */
@@ -777,6 +781,67 @@ const preparedSkillIds = computed(() => {
 const flowPreparedIds = computed(
   () => new Set(currentSlot.value.flow.map((item) => item.preparedId)),
 )
+const preparedEntryIds = computed(() => new Set(currentSlot.value.prepared.map((item) => item.id)))
+const flowAssociationActive = computed(
+  () => expanded.value && modalTab.value === 'flow' && flowAssociationEnabled.value,
+)
+const activeFlowCardLink = computed(() => {
+  if (!flowAssociationActive.value || flowDraggingId.value) return null
+  return hoveredFlowCardLink.value ?? pinnedFlowCardLink.value
+})
+
+function flowCardLinkExists({ preparedId, flowEntryId }: FlowCardLink) {
+  if (!preparedEntryIds.value.has(preparedId)) return false
+  if (flowEntryId == null) return flowPreparedIds.value.has(preparedId)
+  return currentSlot.value.flow.some(
+    (entry) => entry.id === flowEntryId && entry.preparedId === preparedId,
+  )
+}
+
+watch([flowAssociationActive, activeSlotIndex, currentAgentId], () => {
+  hoveredFlowCardLink.value = null
+  pinnedFlowCardLink.value = null
+})
+
+watchEffect(() => {
+  if (hoveredFlowCardLink.value && !flowCardLinkExists(hoveredFlowCardLink.value)) {
+    hoveredFlowCardLink.value = null
+  }
+  if (pinnedFlowCardLink.value && !flowCardLinkExists(pinnedFlowCardLink.value)) {
+    pinnedFlowCardLink.value = null
+  }
+})
+
+function flowCardBindings(preparedId: string, flowEntryId?: string) {
+  const hasCounterpart = flowEntryId == null
+    ? flowPreparedIds.value.has(preparedId)
+    : preparedEntryIds.value.has(preparedId)
+  const associationAvailable = flowAssociationActive.value && hasCounterpart
+  const activeLink = activeFlowCardLink.value
+  const isSource = (link: FlowCardLink | null) =>
+    link?.preparedId === preparedId && link.flowEntryId === flowEntryId
+
+  return {
+    nameTooltipEnabled: modalTab.value !== 'flow' || flowNameTooltipEnabled.value,
+    associationAvailable,
+    associationHighlighted:
+      isSource(activeLink) ||
+      (activeLink?.preparedId === preparedId &&
+        (activeLink.flowEntryId == null) !== (flowEntryId == null)),
+    associationPinned: associationAvailable && isSource(pinnedFlowCardLink.value),
+    onAssociationHover(hovered: boolean) {
+      if (hovered && associationAvailable && !flowDraggingId.value) {
+        hoveredFlowCardLink.value = { preparedId, flowEntryId }
+      } else if (!hovered && isSource(hoveredFlowCardLink.value)) {
+        hoveredFlowCardLink.value = null
+      }
+    },
+    onToggleAssociation() {
+      if (!associationAvailable || flowDraggingId.value) return
+      pinnedFlowCardLink.value = isSource(pinnedFlowCardLink.value) ? null : { preparedId, flowEntryId }
+    },
+  }
+}
 
 const visibleLibrarySkills = computed(() => {
   if (!currentAgentId.value) return [] as Skill[]
@@ -960,14 +1025,14 @@ function cardTriggerWarnForMember(
   return anomalyTriggerMultHint(skill, triggerId)
 }
 
-/** 库内/未结算时的有效基础倍率（nanoka 按当前槽位技能等级） */
+/** 未结算时，按槽位技能等级读取定义倍率。 */
 function libraryEffectiveBaseMult(skill: Skill): number {
   const ownerId = currentAgentId.value || skill.agentId
   const rank = props.teamSlots.find((slot) => slot.agentId === ownerId)?.rank ?? 0
   return resolveEffectiveBaseMult(skill, props.skillTalentLevelsByAgent?.[ownerId], rank).baseMult
 }
 
-/** 有结算结果时显示最终倍率区对应的百分点；否则回落招式固有/填写值 */
+/** 结算后读取倍率区。结算前只取可用的固定或成长定义。 */
 function skillMultText(skill: Skill, calcKey?: string | null) {
   if (calcKey) {
     const result = props.hitCalcResults?.[calcKey]
@@ -976,23 +1041,21 @@ function skillMultText(skill: Skill, calcKey?: string | null) {
       if (ratio != null) return formatSkillMultZoneAsPercent(ratio)
     }
   }
-  const filled = libraryEffectiveBaseMult(skill)
-  if (!unsetSkillMult(filled)) return String(filled)
-  const anchorId = skill.buffAnchorId?.trim()
-  const sub = anchorId
-    ? skillSubcategories.value.find((item) => item.id === anchorId)
-    : null
-  const agent = props.agents.find((item) => item.id === skill.agentId) ?? null
-  const fromInherent = resolveInherentSkillMultPercent({
-    damageType: skill.damageType,
-    buffAnchorId: anchorId,
-    subcategory: sub,
-    agent,
-    element: calcKey ? resolveEventElement(props.hits?.find(hit => hit.id === calcKey) ?? { skill, ownerAgentId: currentAgentId.value, anomalyPowerAgentId: null, elementOverride: null }, props.agents) : skill.element || agent?.element,
-  })
-  if (fromInherent != null) return String(fromInherent)
-  if (skillMultNeedsAnomalyPowerProvider(skill.damageType)) return '待选择'
-  return ''
+  return resolveSkillMultiplierSettings(skill).multiplierMode === 'event'
+    ? ''
+    : String(libraryEffectiveBaseMult(skill))
+}
+
+function skillMultLabel(calcKey?: string | null) {
+  return calcKey && props.hitCalcResults?.[calcKey] ? '实际倍率' : '定义倍率'
+}
+
+function skillMultSourceText(skill: Skill, calcKey?: string | null) {
+  if (calcKey && props.hitCalcResults?.[calcKey]) return undefined
+  if (resolveSkillMultiplierSettings(skill).multiplierMode === 'event') {
+    return `按事件计算 · ${skillEventMultiplierSource(skill.damageType)}`
+  }
+  return undefined
 }
 
 function findPreparedForMultContext(
@@ -1017,21 +1080,16 @@ function cardTriggerWarn(skill: Skill | null, calcKey?: string | null): string |
   return anomalyTriggerMultHint(skill, prepared.triggerAgentId)
 }
 
-function libraryMultText(skill: Skill) {
-  // 直伤等不依赖双代理人：库内可直接展示固有/填写倍率
-  if (!skillNeedsDualAgents(skill.damageType)) {
-    return skillMultText(skill, skill.id)
-  }
+function libraryMultKey(skill: Skill): string | null {
+  if (!skillNeedsDualAgents(skill.damageType)) return skill.id
   const prepared = currentSlot.value.prepared.find((item) => item.skillId === skill.id)
-  // 异放/乱流/耀变等：等准备阶段选好强度提供者与触发者后再显示
-  if (!prepared?.anomalyPowerAgentId || !prepared?.triggerAgentId) {
-    return '待选择'
-  }
-  // 乱流非风触发 / 耀变非蕾米：不展示倍率
-  if (anomalyTriggerMultHint(skill, prepared.triggerAgentId)) {
-    return '—'
-  }
-  return skillMultText(skill, prepared.id)
+  if (!prepared?.anomalyPowerAgentId || !prepared.triggerAgentId) return null
+  if (anomalyTriggerMultHint(skill, prepared.triggerAgentId)) return null
+  return prepared.id
+}
+
+function libraryMultText(skill: Skill) {
+  return skillMultText(skill, libraryMultKey(skill))
 }
 
 function libraryMultWarn(skill: Skill): string | null {
@@ -1161,8 +1219,11 @@ function openCustomForm(ownerGroupId?: string | null) {
   customDraft.name = ''
   customDraft.damageType = 'direct'
   customDraft.skillTypes = []
-  customDraft.buffAnchorId = ''
+  customDraft.intrinsicMultipliers = undefined
   customDraft.baseMult = 0
+  customDraft.multiplierMode = 'event'
+  customDraft.multiplierCorrectionPercent = 100
+  customDraft.isPolarDisorder = false
   customDraft.settlementMult = 0
   customDraft.note = ''
   showCustomForm.value = true
@@ -1352,7 +1413,11 @@ const detailTitle = computed(() => {
   if (detail.value?.kind === 'libraryGroup' || (detail.value?.kind === 'prepared' && detailGroup.value)) {
     return detailGroup.value?.name || '技能组详情'
   }
-  return detailSkill.value?.name || '招式详情'
+  const current = detail.value
+  const skillId = current && 'skillId' in current ? current.skillId : detailPrepared.value?.skillId
+  return detailSkill.value?.name
+    || (skillId && buffStore.findSkillRecord(skillId)?.name)
+    || '招式详情'
 })
 
 const detailCanEditDefinition = computed(
@@ -1384,7 +1449,7 @@ const groupDetailAddCandidates = computed(() => {
   const group = detailGroup.value
   if (!group || !detailGroupEditable.value) return [] as Skill[]
   const element = (currentAgent.value?.element ?? '').trim()
-  let list = buffStore.skills.filter((item) => {
+  let list = buffStore.availableSkills.filter((item) => {
     // 计算页组只引用本角色可见招式；组私有仅本组；新建只进浏览器缓存
     if (item.agentId && item.agentId !== currentAgentId.value) return false
     if (item.ownerGroupId && item.ownerGroupId !== group.id) return false
@@ -1444,7 +1509,7 @@ const detailSkipReason = computed(() => {
   if (current.kind === 'flowMember') {
     // 行级覆盖优先（准备与流程解耦后，警告必须按本行生效值判）
     const skill = detailSkill.value
-    if (!skill) return null
+    if (!skill) return missingCloneSourceMessage(current.skillId)
     return dualAgentHintForAgents(skill, detailAgentPowerId.value, detailAgentTriggerId.value)
   }
   if (current.kind === 'flow') {
@@ -1455,14 +1520,15 @@ const detailSkipReason = computed(() => {
     const prepared = detailPrepared.value
     const skill = detailSkill.value
     const member = detailMemberForAgents.value
-    if (!prepared || !skill || !member) return null
+    if (!skill) return missingCloneSourceMessage(current.skillId)
+    if (!prepared || !member) return null
     const agents = memberAgentsFor(prepared, member)
     return dualAgentHintForAgents(skill, agents?.anomalyPowerAgentId, agents?.triggerAgentId)
   }
   const prepared = detailPrepared.value
   const skill = detailSkill.value
   if (prepared && skill) return dualAgentHint(prepared, skill)
-  return null
+  return missingCloneSourceMessage(prepared?.skillId)
 })
 
 /** 详情当前生效的强度提供者：行级覆盖 > 准备条目（组内成员取成员配置） */
@@ -1509,9 +1575,28 @@ const detailZoneDisplay = computed(() => {
   const calculation=detailZoneCalc.value
   return calculation ? buildEventZoneDisplay(calculation) : []
 })
-const detailZoneRows = computed(() => detailZoneDisplay.value)
+/** 「隐藏乘区为 1」：纯展示开关，只藏等于 1 的乘区格，结算与合计不受影响 */
+const HIDE_UNIT_ZONES_KEY = 'zzz-hp-skill-flow-hide-unit-zones'
+function loadHideUnitZones(): boolean {
+  try {
+    return localStorage.getItem(HIDE_UNIT_ZONES_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+const hideUnitZones = ref(loadHideUnitZones())
+watch(hideUnitZones, (on) => {
+  try {
+    localStorage.setItem(HIDE_UNIT_ZONES_KEY, on ? '1' : '0')
+  } catch {
+    /* 存不了就只在本次会话生效 */
+  }
+})
+const detailZoneRows = computed(() =>
+  hideUnitZones.value ? filterUnitZoneRows(detailZoneDisplay.value) : detailZoneDisplay.value,
+)
 const detailZoneSplit = computed(() => {
-  const rows=detailZoneDisplay.value
+  const rows=detailZoneRows.value
   const singles=[...new Set(rows.filter(row=>row.sourceSlots.length===1 && row.sourceLabel!=='最终伤害').map(row=>row.sourceLabel))]
   if(singles.length<2)return null
   return {producerName:singles[0]!,triggerName:singles[1]!,
@@ -1533,7 +1618,7 @@ const detailActorSections = computed(() => {
       label: meta.label,
       className: meta.className,
       rows: detailZoneRows.value
-        .filter((row) => disorderSectionOf(row.label) === meta.key)
+        .filter((row) => disorderSectionOf(row.label, row.zoneKey) === meta.key)
         .sort((a, b) => disorderTermOrder(a.label) - disorderTermOrder(b.label)),
     })).filter((section) => section.rows.length)
   }
@@ -1588,6 +1673,12 @@ const detailZoneCalc = computed(() => {
   const key = detailCalcKey.value
   if (!key) return null
   return props.resolveCalculationDetail?.(key) ?? null
+})
+
+const detailMultiplier = computed(() => {
+  if (detail.value?.kind !== 'flow' && detail.value?.kind !== 'flowMember') return null
+  const calculation = detailZoneCalc.value
+  return calculation ? describeEventSkillMultiplier(calculation) : null
 })
 
 /** 多次结算：在计算过程末尾列出「期望 × 次数 = 合计」。
@@ -1663,8 +1754,7 @@ function cancelZoneTipHide() {
   clearZoneTipHideTimer()
 }
 
-/** 详情「倍率%」：最终倍率区换算为百分点；触发者不合规则不展示倍率。
- *  未结算时回落「按当前槽位技能等级的有效基础倍率」（nanoka/耀变随等级），并标注等级来源 */
+/** 详情实际倍率只读取本次结算；无结算结果时仅展示招式定义。 */
 const detailResolvedMultDisplay = computed(() => {
   const skill = detailSkill.value
   const key = detailCalcKey.value
@@ -1679,21 +1769,6 @@ const detailResolvedMultDisplay = computed(() => {
   if (result) {
     const ratio = pickSkillMultPercentRatio(result, skill.damageType)
     if (ratio != null) return formatSkillMultZoneAsPercent(ratio)
-  }
-  // 未结算：按当前槽位技能等级重算（resolveEffectiveBaseMult 返回百分比数值，如 360 = 360%）
-  const ownerId = currentAgentId.value || skill.agentId
-  const rank = props.teamSlots.find((slot) => slot.agentId === ownerId)?.rank ?? 0
-  const resolved = resolveEffectiveBaseMult(
-    skill,
-    props.skillTalentLevelsByAgent?.[ownerId],
-    rank,
-  )
-  if (!unsetSkillMult(resolved.baseMult)) {
-    const levelSuffix =
-      resolved.talentKey != null && resolved.talentLevel != null
-        ? `（${SKILL_TALENT_LEVEL_LABELS[resolved.talentKey]} Lv.${resolved.talentLevel}）`
-        : ''
-    return `${String(resolved.baseMult)}${levelSuffix}`
   }
   return null
 })
@@ -1976,9 +2051,9 @@ function detailMemberAgents(member: import('@/types/calculator').SkillGroupMembe
 function detailMemberSkipReason(
   member: import('@/types/calculator').SkillGroupMember,
 ): string | null {
-  if (!detailPrepared.value) return null
   const skill = buffStore.findSkill(member.skillId)
-  if (!skill) return null
+  if (!skill) return missingCloneSourceMessage(member.skillId)
+  if (!detailPrepared.value) return null
   const agents = detailMemberAgents(member)
   return dualAgentHintForAgents(skill, agents.anomalyPowerAgentId, agents.triggerAgentId)
 }
@@ -2020,6 +2095,20 @@ function preparedSkill(prepared: PreparedSkill): Skill | null {
   return buffStore.findSkill(skillId)
 }
 
+function missingCloneSourceMessage(skillId: string | null | undefined): string | null {
+  if (!skillId || buffStore.skillRelationState(skillId) !== 'missing') return null
+  return buffStore.findSkillRecord(skillId)?.cloneRelationMode === 'follow'
+    ? '源招式缺失，暂不可用'
+    : null
+}
+
+function groupMissingSourceWarning(group: SkillGroup | null): string | null {
+  const missing = group?.members.find(member => missingCloneSourceMessage(member.skillId) !== null)
+  if (!missing) return null
+  const name = buffStore.findSkillRecord(missing.skillId)?.name ?? missing.skillId
+  return '「' + name + '」源招式缺失，暂不可用'
+}
+
 function preparedGroup(prepared: PreparedSkill): SkillGroup | null {
   const groupId = prepared.skillGroupId?.trim()
   if (!groupId) return null
@@ -2032,7 +2121,7 @@ function preparedDisplayName(prepared: PreparedSkill): string {
   const group = preparedGroup(prepared)
   if (group) return group.name
   if (prepared.skillGroupId) return '技能组已删除'
-  const skill = preparedSkill(prepared)
+  const skill = prepared.skillId ? buffStore.findSkillRecord(prepared.skillId) : null
   if (skill) return skill.name
   if (prepared.skillId) return '招式已删除'
   return '未知'
@@ -2048,7 +2137,7 @@ function slotLabel(slot: TeamSlot, index: number) {
 
 function addPrepared(skill: Skill) {
   const ownerId = currentAgentId.value
-  if (!ownerId) return
+  if (!ownerId || !buffStore.findSkill(skill.id)) return
   const slotIndex = activeSlotIndex.value
   const agents = defaultAnomalyAgents(skill.damageType, ownerId)
   const next = ensureSchemeSlots(slots.value, Math.max(3, props.teamSlots.length))
@@ -2235,6 +2324,7 @@ function onFlowDragStart(entryId: string, event: DragEvent) {
   }
   event.dataTransfer?.setData('text/plain', entryId)
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+  hoveredFlowCardLink.value = null
   flowDraggingId.value = entryId
 }
 
@@ -2332,7 +2422,7 @@ function flowSkipReason(entry: FlowEntry): string | null {
   }
   const hit = props.hits?.find((item) => item.id === entry.id)
   if (!hit) {
-    if (!preparedSkill(prepared)) return '招式已从库中删除'
+    if (!preparedSkill(prepared)) return missingCloneSourceMessage(prepared.skillId) ?? '招式已从库中删除'
     return null
   }
   return getHitSkipReason(hit, { teamSlots: props.teamSlots, agents: props.agents })
@@ -2363,8 +2453,11 @@ const customDraft = reactive({
   name: '',
   damageType: 'direct' as SkillDamageType,
   skillTypes: [] as SkillTypeId[],
-  buffAnchorId: '' as string,
-  baseMult: 0,
+  intrinsicMultipliers: undefined as Skill['intrinsicMultipliers'],
+  baseMult: 0 as number | '',
+  multiplierMode: 'event' as NonNullable<Skill['multiplierMode']>,
+  multiplierCorrectionPercent: 100 as number | '',
+  isPolarDisorder: false,
   settlementMult: 0,
   note: '',
 })
@@ -2373,8 +2466,11 @@ const detailDraft = reactive({
   name: '',
   damageType: 'direct' as SkillDamageType,
   skillTypes: [] as SkillTypeId[],
-  buffAnchorId: '' as string,
-  baseMult: 0,
+  intrinsicMultipliers: undefined as Skill['intrinsicMultipliers'],
+  baseMult: 0 as number | '',
+  multiplierMode: 'event' as NonNullable<Skill['multiplierMode']>,
+  multiplierCorrectionPercent: 100 as number | '',
+  isPolarDisorder: false,
   settlementMult: 0,
   note: '',
   /** 本方案显示名（仅准备/流程条目） */
@@ -2395,17 +2491,32 @@ watch(
     detailDraft.name = skill.name
     detailDraft.damageType = skill.damageType
     detailDraft.skillTypes = [...skill.skillTypes]
-    detailDraft.buffAnchorId = skill.buffAnchorId ?? ''
+    detailDraft.intrinsicMultipliers = normalizeIntrinsicMultipliers(skill.intrinsicMultipliers)
     detailDraft.baseMult = skill.baseMult
+    detailDraft.multiplierMode = resolveSkillMultiplierSettings(skill).multiplierMode
+    detailDraft.multiplierCorrectionPercent = skill.multiplierCorrectionPercent ?? 100
+    detailDraft.isPolarDisorder = skill.isPolarDisorder === true
     detailDraft.settlementMult = skill.settlementMult ?? 0
     detailDraft.note = resolveSkillNote(skill.id, skill.note)
     detailDraft.alias = detailPrepared.value?.alias ?? ''
   },
 )
 
-const anchorOptions = computed(() =>
-  skillSubcategories.value.filter((item) => item.agentId === currentAgentId.value),
-)
+function validatedCustomMultiplier(draft: typeof customDraft, source?: Skill) {
+  const { multiplierMode } = draft
+  return normalizeSkillMultiplierDefinition({
+    damageType: draft.damageType,
+    baseMult: draft.baseMult === '' ? undefined : draft.baseMult,
+    multiplierMode,
+    multiplierCorrectionPercent: draft.multiplierCorrectionPercent === '' ? undefined : draft.multiplierCorrectionPercent,
+    isPolarDisorder: draft.isPolarDisorder,
+    ...(multiplierMode === 'growth' && source ? {
+      multiplierTalentLevelKey: source.multiplierTalentLevelKey,
+      damagePercentage: source.damagePercentage,
+      damagePercentageGrowth: source.damagePercentageGrowth,
+    } : {}),
+  })
+}
 
 function saveCustomSkill() {
   const name = customDraft.name.trim()
@@ -2416,6 +2527,13 @@ function saveCustomSkill() {
   customSaveHint.value = ''
   const anomaly = skillNeedsDualAgents(customDraft.damageType)
   const ownerGroupId = customFormOwnerGroupId.value
+  let multiplier: ReturnType<typeof validatedCustomMultiplier>
+  try {
+    multiplier = validatedCustomMultiplier(customDraft)
+  } catch (error) {
+    customSaveHint.value = error instanceof Error ? error.message : '倍率设置无效'
+    return
+  }
   const skill: Skill = {
     id: createCustomSkillId(),
     name,
@@ -2423,8 +2541,8 @@ function saveCustomSkill() {
     source: 'custom',
     damageType: customDraft.damageType,
     skillTypes: anomaly ? [] : [...customDraft.skillTypes],
-    buffAnchorId: customDraft.buffAnchorId || null,
-    baseMult: Number(customDraft.baseMult) || 0,
+    intrinsicMultipliers: normalizeIntrinsicMultipliers(customDraft.intrinsicMultipliers),
+    ...multiplier,
     element: '',
     settlementMult:
       !anomaly && Number(customDraft.settlementMult)
@@ -2433,7 +2551,12 @@ function saveCustomSkill() {
     ownerGroupId: ownerGroupId || null,
     note: customDraft.note.trim() || undefined,
   }
-  buffStore.upsertCustomSkillDoc(skill)
+  try {
+    buffStore.upsertCustomSkillDoc(skill)
+  } catch (error) {
+    customSaveHint.value = error instanceof Error ? error.message : '保存招式失败'
+    return
+  }
   if (ownerGroupId) {
     const group = buffStore.findSkillGroup(ownerGroupId)
     if (group && isCustomSkillGroup(group)) {
@@ -2455,9 +2578,12 @@ function saveCustomSkill() {
   }
   customDraft.name = ''
   customDraft.baseMult = 0
+  customDraft.multiplierMode = 'event'
+  customDraft.multiplierCorrectionPercent = 100
+  customDraft.isPolarDisorder = false
   customDraft.settlementMult = 0
   customDraft.skillTypes = []
-  customDraft.buffAnchorId = ''
+  customDraft.intrinsicMultipliers = undefined
   customDraft.note = ''
   showCustomForm.value = false
   customFormOwnerGroupId.value = null
@@ -2526,10 +2652,15 @@ function saveDetailNote() {
 function saveDetailPage() {
   const prepared = detailPrepared.value
   const alias = detailDraft.alias.trim()
+  try {
+    saveDetailNote()
+  } catch (error) {
+    detailSaveHint.value = error instanceof Error ? error.message : '保存备注失败'
+    return
+  }
   if (prepared && (prepared.alias ?? '') !== (alias || null)) {
     updatePrepared(prepared.id, { alias: alias || null })
   }
-  saveDetailNote()
   detailSaveHint.value = '已保存本页内容'
 }
 
@@ -2550,21 +2681,28 @@ function saveDetailSkill() {
     return
   }
   const anomaly = skillNeedsDualAgents(detailDraft.damageType)
-  buffStore.upsertCustomSkillDoc({
-    ...skill,
-    name,
-    damageType: detailDraft.damageType,
-    skillTypes: anomaly ? [] : [...detailDraft.skillTypes],
-    buffAnchorId: detailDraft.buffAnchorId || null,
-    baseMult: Number(detailDraft.baseMult) || 0,
-    settlementMult:
-      !anomaly && Number(detailDraft.settlementMult)
-        ? Number(detailDraft.settlementMult)
-        : undefined,
-    note: detailDraft.note.trim() || undefined,
-  })
+  const intrinsicMultipliers = normalizeIntrinsicMultipliers(detailDraft.intrinsicMultipliers)
+  try {
+    buffStore.upsertCustomSkillDoc({
+      ...skill,
+      name,
+      damageType: detailDraft.damageType,
+      skillTypes: anomaly ? [] : [...detailDraft.skillTypes],
+      intrinsicMultipliers,
+      ...validatedCustomMultiplier(detailDraft, skill),
+      settlementMult:
+        !anomaly && Number(detailDraft.settlementMult)
+          ? Number(detailDraft.settlementMult)
+          : undefined,
+      note: detailDraft.note.trim() || undefined,
+    })
+  } catch (error) {
+    detailSaveHint.value = error instanceof Error ? error.message : '保存招式失败'
+    return
+  }
   clearSkillNoteOverride(skill.id)
   syncPreparedAgentsForSkill(skill.id, detailDraft.damageType)
+  detailDraft.intrinsicMultipliers = intrinsicMultipliers
   detailSaveHint.value = '已保存'
 }
 
@@ -3243,6 +3381,8 @@ const showcaseTitle = computed(() => {
                   :name="skill.name"
                   :note="displaySkillNote(skill)"
                   :pop-mult="libraryMultText(skill)"
+                  :pop-mult-label="skillMultLabel(libraryMultKey(skill))"
+                  :pop-mult-source="skillMultSourceText(skill, libraryMultKey(skill))"
                   :warn="libraryMultWarn(skill)"
                   :dtype="damageTypeLabel(skill.damageType)"
                   :dtype-kind="dtypeKind(skill.damageType)"
@@ -3324,6 +3464,7 @@ const showcaseTitle = computed(() => {
                   />
                   <SkillFlowCard
                     v-if="isPreparedGroup(prepared)"
+                    v-bind="flowCardBindings(prepared.id)"
                     :name="preparedDisplayName(prepared)"
                     :note="preparedGroup(prepared)?.note?.trim() || ''"
                     :pop-mult="
@@ -3334,6 +3475,7 @@ const showcaseTitle = computed(() => {
                     pop-mult-label="总倍率"
                     dtype="技能组"
                     dtype-kind="direct"
+                    :warn="groupMissingSourceWarning(preparedGroup(prepared))"
                     :skip="Boolean(groupDualAgentHint(prepared))"
                     :skip-reason="groupDualAgentHint(prepared)"
                     :row-draggable="modalTab === 'prep' && prepDragEnabled"
@@ -3371,13 +3513,12 @@ const showcaseTitle = computed(() => {
                   </SkillFlowCard>
                   <SkillFlowCard
                     v-else-if="preparedSkill(prepared)"
+                    v-bind="flowCardBindings(prepared.id)"
                     :name="preparedDisplayName(prepared)"
                     :note="displaySkillNote(preparedSkill(prepared)!)"
-                    :pop-mult="
-                      dualAgentHint(prepared, preparedSkill(prepared)!)
-                        ? '—'
-                        : skillMultText(preparedSkill(prepared)!, prepared.id)
-                    "
+                    :pop-mult="skillMultText(preparedSkill(prepared)!, prepared.id)"
+                    :pop-mult-label="skillMultLabel(prepared.id)"
+                    :pop-mult-source="skillMultSourceText(preparedSkill(prepared)!, prepared.id)"
                     :warn="cardTriggerWarn(preparedSkill(prepared)!, prepared.id)"
                     :dtype="damageTypeLabel(preparedSkill(prepared)!.damageType)"
                     :dtype-kind="dtypeKind(preparedSkill(prepared)!.damageType)"
@@ -3427,8 +3568,10 @@ const showcaseTitle = computed(() => {
                   </SkillFlowCard>
                   <SkillFlowCard
                     v-else
-                    name="招式已删除"
+                    v-bind="flowCardBindings(prepared.id)"
+                    :name="missingCloneSourceMessage(prepared.skillId) ? preparedDisplayName(prepared) : '招式已删除'"
                     skip
+                    :skip-reason="missingCloneSourceMessage(prepared.skillId)"
                     :row-draggable="modalTab === 'prep' && prepDragEnabled"
                     :dragging="prepDraggingId === prepared.id"
                     @dragstart="onPrepDragStart(prepared.id, $event)"
@@ -3464,17 +3607,25 @@ const showcaseTitle = computed(() => {
 
             <div v-if="modalTab === 'flow'" class="flow-col">
               <div class="col-head">
-                <div class="col-title-row">
+                <div class="col-title-row col-title-row--flow">
                   <h3>流程</h3>
-                  <!-- 增益表入口紧随「流程」标题（2026-10-01 用户要求）：拖动排序移到行尾 -->
                   <button type="button" class="mini-btn" @click="flowBuffTableOpen = true">
                     流程增益表
                   </button>
-                  <span class="col-title-spacer" />
-                  <label class="drag-toggle">
-                    <input v-model="flowDragEnabled" type="checkbox" />
-                    拖动排序
-                  </label>
+                  <div class="col-title-actions col-title-actions--flow">
+                    <label class="drag-toggle">
+                      <input v-model="flowNameTooltipEnabled" type="checkbox" />
+                      名称提示
+                    </label>
+                    <label class="drag-toggle">
+                      <input v-model="flowAssociationEnabled" type="checkbox" />
+                      关联高亮
+                    </label>
+                    <label class="drag-toggle">
+                      <input v-model="flowDragEnabled" type="checkbox" />
+                      拖动排序
+                    </label>
+                  </div>
                 </div>
                 <p class="col-desc">
                   {{
@@ -3497,6 +3648,7 @@ const showcaseTitle = computed(() => {
                     aria-hidden="true"
                   />
                   <SkillFlowCard
+                    v-bind="flowCardBindings(entry.preparedId, entry.id)"
                     :index="index + 1"
                     :name="flowSkillName(entry)"
                     compact
@@ -3514,10 +3666,11 @@ const showcaseTitle = computed(() => {
                           ? skillMultText(flowSkill(entry)!, entry.id)
                           : ''
                     "
-                    :pop-mult-label="flowIsGroup(entry) ? '总倍率' : '倍率'"
+                    :pop-mult-label="flowIsGroup(entry) ? '总倍率' : skillMultLabel(entry.id)"
+                    :pop-mult-source="!flowIsGroup(entry) && flowSkill(entry) ? skillMultSourceText(flowSkill(entry)!, entry.id) : undefined"
                     :warn="
                       flowIsGroup(entry)
-                        ? null
+                        ? groupMissingSourceWarning(flowGroup(entry))
                         : flowSkill(entry)
                           ? cardTriggerWarn(flowSkill(entry)!, entry.id)
                           : null
@@ -3630,7 +3783,6 @@ const showcaseTitle = computed(() => {
               :convert-resolve-inputs="convertResolveInputs"
               :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
               :team-slots="teamSlots"
-              :skill-subcategories="skillSubcategories"
               :inherited-disabled-count="buffOverrideInheritedDisabledCount"
             />
 
@@ -3700,7 +3852,7 @@ const showcaseTitle = computed(() => {
                 v-for="(member, memberIndex) in sortSkillGroupMembers(tuningGroup.members)"
                 :key="skillGroupMemberKey(member)"
                 :index="memberIndex + 1"
-                :name="buffStore.findSkill(member.skillId)?.name ?? member.skillId"
+                :name="buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId"
                 :note="displaySkillNote(buffStore.findSkill(member.skillId))"
                 :mult="
                   buffStore.findSkill(member.skillId)
@@ -3714,7 +3866,7 @@ const showcaseTitle = computed(() => {
                 "
                 :warn="
                   !buffStore.findSkill(member.skillId)
-                    ? '已删除'
+                    ? missingCloneSourceMessage(member.skillId) ?? '已删除'
                     : tuningFlowEntry && flowPrepared(tuningFlowEntry)
                       ? cardTriggerWarnForMember(
                           buffStore.findSkill(member.skillId)!,
@@ -3925,11 +4077,14 @@ const showcaseTitle = computed(() => {
                       <div class="calc-member-main">
                         <strong
                           class="calc-member-name"
-                          :title="buffStore.findSkill(member.skillId)?.name ?? member.skillId"
+                          :title="buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId"
                         >
                           {{ memberIndex + 1 }}.
-                          {{ buffStore.findSkill(member.skillId)?.name ?? member.skillId }}
+                          {{ buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId }}
                         </strong>
+                        <span v-if="missingCloneSourceMessage(member.skillId)" class="warn-hint">
+                          {{ missingCloneSourceMessage(member.skillId) }}
+                        </span>
                         <label class="calc-member-count">
                           次数
                           <input
@@ -4003,7 +4158,7 @@ const showcaseTitle = computed(() => {
                   v-for="(member, memberIndex) in sortSkillGroupMembers(detailGroup.members)"
                   :key="skillGroupMemberKey(member)"
                   :index="memberIndex + 1"
-                  :name="buffStore.findSkill(member.skillId)?.name ?? member.skillId"
+                  :name="buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId"
                   :note="displaySkillNote(buffStore.findSkill(member.skillId))"
                   :mult="
                     buffStore.findSkill(member.skillId)
@@ -4025,7 +4180,7 @@ const showcaseTitle = computed(() => {
                             detailFlowEntry(),
                           )
                         : libraryMultWarn(buffStore.findSkill(member.skillId)!)
-                      : '已删除'
+                      : missingCloneSourceMessage(member.skillId) ?? '已删除'
                   "
                   :count="
                     detailGroupMultOptions.entry
@@ -4195,12 +4350,22 @@ const showcaseTitle = computed(() => {
                 v-model="detailDraft"
                 :readonly="!detailCanEditDefinition"
                 note-editable
-                :anchors="anchorOptions"
-                :agent="currentAgent"
                 :resolved-mult-display="detailResolvedMultDisplay"
               />
 
-              <p class="detail-section-title">计算过程</p>
+              <div class="detail-section-head">
+                <p class="detail-section-title">计算过程</p>
+                <label
+                  class="detail-unit-toggle"
+                  title="勾选后把数值等于 1 的乘区格藏起来；只影响显示，结算与合计不变"
+                >
+                  <input v-model="hideUnitZones" type="checkbox" />
+                  <span>隐藏乘区为 1</span>
+                </label>
+              </div>
+              <p v-if="detailMultiplier" class="detail-note">
+                {{ detailMultiplier.source }} · 招式倍率修正 {{ detailMultiplier.correctionPercent }}
+              </p>
               <template v-if="detailActorSections.length">
                 <section
                   v-for="section in detailActorSections"
@@ -4354,6 +4519,9 @@ const showcaseTitle = computed(() => {
 
                 </div>
               </div>
+              <p v-else-if="hideUnitZones && detailZoneDisplay.length" class="empty-hint">
+                该段乘区全部等于 1，已按「隐藏乘区为 1」隐去；取消勾选可展开。
+              </p>
               <p v-else class="empty-hint">
                 {{
                   detail.kind === 'flow' || detail.kind === 'flowMember'
@@ -4439,7 +4607,7 @@ const showcaseTitle = computed(() => {
               v-else-if="!detailSkill && !detailGroup"
               class="empty-hint skill-detail-missing"
             >
-              招式已从库中删除。
+              {{ detailSkipReason ?? '招式已从库中删除。' }}
             </p>
           </div>
         </div>
@@ -4458,11 +4626,7 @@ const showcaseTitle = computed(() => {
               <button type="button" class="close-btn" aria-label="关闭" @click="closeCustomForm">×</button>
             </header>
             <div class="skill-detail-body">
-              <SkillDefinitionForm
-                v-model="customDraft"
-                :anchors="anchorOptions"
-                :agent="currentAgent"
-              />
+              <SkillDefinitionForm v-model="customDraft" />
             </div>
             <div class="skill-detail-foot">
               <button type="button" class="primary-btn save-action" @click="saveCustomSkill">
@@ -5023,15 +5187,22 @@ const showcaseTitle = computed(() => {
   min-width: 0;
 }
 
-/* 「流程」标题行：增益表入口紧跟标题，拖动排序推到行尾（2026-10-01） */
-.col-title-spacer {
-  flex: 1 1 auto;
+.col-title-row--flow {
+  flex-wrap: wrap;
+  justify-content: flex-start;
 }
 .col-title-actions {
   display: flex;
   align-items: center;
   gap: 0.45rem;
   flex: 0 0 auto;
+}
+.col-title-actions--flow {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+  min-width: 0;
 }
 .col-head--library .col-title-row {
   gap: 0.55rem;
@@ -5390,6 +5561,26 @@ const showcaseTitle = computed(() => {
 }
 .detail-section-title {
   font-weight: 700;
+}
+/* 「计算过程」标题行：右边放「隐藏乘区为 1」开关 */
+.detail-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.detail-unit-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 0.74rem;
+  color: #9aa3b0;
+  cursor: pointer;
+  user-select: none;
+}
+.detail-unit-toggle input {
+  margin: 0;
+  cursor: pointer;
 }
 .zone-display-grid {
   display: grid;

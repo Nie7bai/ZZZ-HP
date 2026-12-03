@@ -34,7 +34,6 @@ const flowResult = resolveFlow({
   slots: scheme.slots,
   teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),
   findSkill: (id) => skillById.get(id) ?? null,
-  skillSubcategories: buffs.skillSubcategories,
 })
 const hits = flowResult.hits
 
@@ -70,9 +69,6 @@ const ctx = buildOptimalEvalContext({
   activeSlotPanels: schemeActivePanels(scheme),
   convertSlotPanels: scheme.convertSlotPanels ?? undefined,
   hits,
-  resolveSubcategory: (id) => buffs.skillSubcategories.find((x) => x.id === id) ?? null,
-  skillSubcategories: buffs.skillSubcategories,
-  followUpSkillRules: buffs.followUpSkillRules,
 })
 
 /** 真实存在的效果块键（与端到端脚本同款），保证走的是真实过滤分支 */

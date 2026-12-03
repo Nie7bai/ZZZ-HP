@@ -163,8 +163,7 @@ const rowFixed = {
   kind: 'fixed',
   stat: 'anomalyReleaseMult',
   value: 205,
-  skillCategory: 'basic',
-  skillSubcategoryId: basicSub,
+  skillTargets: [{ kind: 'skill', skillId: basicSub }],
   appliesToAnomaly: true,
 }
 const rowBasicConvert = {
@@ -174,8 +173,7 @@ const rowBasicConvert = {
   kind: 'convert',
   stat: 'anomalyReleaseMult',
   value: 0,
-  skillCategory: 'basic',
-  skillSubcategoryId: basicSub,
+  skillTargets: [{ kind: 'skill', skillId: basicSub }],
   appliesToAnomaly: true,
   convert: {
     from: 'skillLevelBasic',
@@ -189,8 +187,7 @@ const rowBasicConvert = {
 const rowUltConvert = {
   ...rowBasicConvert,
   id: 'row-ult-convert',
-  skillCategory: 'ultimate',
-  skillSubcategoryId: ultSub,
+  skillTargets: [{ kind: 'skill', skillId: ultSub }],
   convert: {
     from: 'skillLevelChainUltimate',
     panelSource: 'external',
@@ -221,13 +218,13 @@ const basicCoords = {
   element: '以太',
   categoryId: 'basic',
   subcategoryId: basicSub,
-  coords: [{ category: 'basic', subcategoryId: basicSub }],
+  skillId: basicSub,
 }
 const ultCoords = {
   ...basicCoords,
   categoryId: 'ultimate',
   subcategoryId: ultSub,
-  coords: [{ category: 'ultimate', subcategoryId: ultSub }],
+  skillId: ultSub,
 }
 const basicOnly = resolveAnomalyReleaseSkillConvertMods(
   { ...rowCtx, skillContext: basicCoords },

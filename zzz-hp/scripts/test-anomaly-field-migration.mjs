@@ -228,13 +228,13 @@ console.log('\n[C6-4] 旧方案包覆盖导入 / 合并导入')
           enemyInput: { level: 60, defense: 953, resistanceType: 'normal', vulnerableMultiplier: 1, staggerMultiplier: 1, specialMultiplier: 1 },
         },
         customSkills: [
-          { id: 'sk-1', name: '属性异常招式', agentId: 'a', source: 'custom', damageType: 'anomaly', skillTypes: [], baseMult: 100 },
+          { id: 'sk-1', name: '属性异常招式', agentId: 'a', source: 'custom', damageType: 'anomaly', skillTypes: [], baseMult: 100, multiplierMode: 'fixed' },
         ],
         skillGroups: [],
       },
     },
     customSkills: [
-      { id: 'sk-1', name: '属性异常招式', agentId: 'a', source: 'custom', damageType: 'anomaly', skillTypes: [], baseMult: 100 },
+      { id: 'sk-1', name: '属性异常招式', agentId: 'a', source: 'custom', damageType: 'anomaly', skillTypes: [], baseMult: 100, multiplierMode: 'fixed' },
     ],
     skillGroups: [],
   }
@@ -259,7 +259,7 @@ console.log('\n[C6-4] 旧方案包覆盖导入 / 合并导入')
   check('重复覆盖导入结果稳定', again.errors.length === 0 && JSON.stringify(JSON.parse(memory.get('zzz-hp-skill-library-custom') ?? '[]').map((item) => item.damageType)) === '["attributeAnomaly"]')
 
   // 指纹：同名招式只是旧/新类型拼写不同 → 指纹相同
-  const oldSkill = { name: '属性异常招式', agentId: 'a', element: '', damageType: 'anomaly', skillTypes: [], buffAnchorId: null, baseMult: 100, settlementMult: null, note: '', baseMultFactor: 100 }
+  const oldSkill = { name: '属性异常招式', agentId: 'a', element: '', damageType: 'anomaly', skillTypes: [], buffAnchorId: null, baseMult: 100, settlementMult: null, note: '', multiplierMode: 'fixed', multiplierCorrectionPercent: 100 }
   const newSkill = { ...oldSkill, damageType: 'attributeAnomaly' }
   check('旧/新类型拼写不改变招式指纹', skillFingerprint(oldSkill) === skillFingerprint(newSkill))
 }
@@ -267,7 +267,7 @@ console.log('\n[C6-4] 旧方案包覆盖导入 / 合并导入')
 console.log('\n[C6-5] 自建招式 / 旧事件模式 / 流程伤害记录')
 {
   const skills = parseCustomSkillList([
-    { id: 'sk-a', name: '属性异常招式', agentId: 'a', source: 'custom', damageType: 'anomaly', skillTypes: [], baseMult: 100 },
+    { id: 'sk-a', name: '属性异常招式', agentId: 'a', source: 'custom', damageType: 'anomaly', skillTypes: [], baseMult: 100, multiplierMode: 'fixed' },
   ])
   check('parseCustomSkillList 转换 damageType', skills?.[0]?.damageType === 'attributeAnomaly', skills?.[0]?.damageType)
 

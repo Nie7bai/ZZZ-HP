@@ -3,19 +3,12 @@ import { computed } from 'vue'
 import ExtraBuffGainEditor from '@/components/calculator/ExtraBuffGainEditor.vue'
 import type { ExtraBuffGain } from '@/types/extraBuff'
 import { useMaskClose } from '@/composables/useMaskClose'
-import type { SkillCategoryId } from '@/types/calculator'
 import type { AgentBuffDoc } from '@/types/calculator'
 
 const open = defineModel<boolean>('open', { default: false })
 const gains = defineModel<ExtraBuffGain[]>('gains', { required: true })
 
 defineProps<{
-  skillSubcategories?: Array<{
-    id: string
-    agentId: string
-    categoryId: SkillCategoryId
-    name: string
-  }>
   teamSlots?: Array<{ agentId?: string | null }>
   agents?: AgentBuffDoc[]
 }>()
@@ -60,7 +53,6 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
         <div class="extra-buff-modal-body">
           <ExtraBuffGainEditor
             v-model="gains"
-            :skill-subcategories="skillSubcategories"
             :team-slots="teamSlots"
             :agents="agents"
           />

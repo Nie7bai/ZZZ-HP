@@ -64,7 +64,7 @@ export async function extractNanokaBuffsHandler(req, res) {
     const { counts } = data
     const message =
       `${data.localName || data.localId}：抓到 ${counts.items} 段原文（有增益 ${counts.buffItems} / 废原文 ${counts.wasteItems}）；` +
-      `关键字 ${counts.keywords} 条（可录 ${counts.recordable} · 待补槽位 ${counts.unableSlots} · 招式锚点不录 ${counts.dropped} 条）`
+      `关键字 ${counts.keywords} 条（可录 ${counts.recordable} · 待补槽位 ${counts.unableSlots} · 招式目标待确认 ${counts.dropped} 条）`
     return success(res, data, message)
   } catch (err) {
     return fail(res, err.message || '增益抽取失败', 400, { error: err.message })

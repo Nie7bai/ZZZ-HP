@@ -11,7 +11,7 @@ import {
 const effect = (patch = {}) => ({ id: 'effect', stat: 'dmgBonus', kind: 'fixed', value: 20, applyTarget: 'self', ...patch })
 const block = (id, name) => ({ id, name, note: `${name}备注`, enabledDefault: true })
 const row = (key, patch = {}) => ({ key, source: 'passive.core', slot: 'core', slotLabel: '核心', containerIndex: 0, rawText: '原文', effect: effect({ id: key }), ...patch })
-const plan = (rows, local = {}) => planBuffApply({ kind: 'agent', local, rows })
+const plan = (rows, local = {}) => planBuffApply({ kind: 'agent', local, rows, skills: ['落雷', 'a', 'b'].map((id) => ({ id })) })
 
 test('安比同型漏判：无职业限制的空人数档与回读 null 等价，反复录入不再增长', () => {
   for (const tierRepresentation of [undefined, null, [], [null, null, null], ['', '', '']]) {
@@ -38,11 +38,11 @@ test('同批重复与写库回读后的再录入均幂等；只替换 id、备�
   assert.equal(repeated.skipped, 2)
 })
 
-test('旧招式字段与新列表、元素/招式顺序及重复成员不影响判重', () => {
+test('新招式目标的顺序、重复成员和元素顺序不影响判重', () => {
   const cases = [
-    [{ skillCategory: 'basic', skillSubcategoryId: '落雷' }, { skillTargets: [{ category: 'basic', subcategoryId: '落雷' }] }],
+    [{ skillTargets: [{ kind: 'skill', skillId: '落雷' }] }, { skillTargets: [{ kind: 'skill', skillId: '落雷' }] }],
     [{ elementFilter: ['火', '冰'] }, { elementFilter: ['冰', '火', '冰'] }],
-    [{ skillTargets: [{ category: 'basic', subcategoryId: 'a' }, { category: 'special', subcategoryId: 'b' }] }, { skillTargets: [{ category: 'special', subcategoryId: 'b' }, { category: 'basic', subcategoryId: 'a' }, { category: 'basic', subcategoryId: 'a' }] }],
+    [{ skillTargets: [{ kind: 'skill', skillId: 'a' }, { kind: 'skill', skillId: 'b' }] }, { skillTargets: [{ kind: 'skill', skillId: 'b' }, { kind: 'skill', skillId: 'a' }, { kind: 'skill', skillId: 'a' }] }],
     [{ scope: ['anomaly'] }, { conditions: { damageTypes: ['anomaly'] } }],
   ]
   for (const [first, second] of cases) {
@@ -59,7 +59,7 @@ test('生效目标、条件、数值和启用状态不同不能误判重复', ()
     ['受益职业', { applyProfession: '强攻' }],
     ['队内职业', { teamProfession: '异常', teamProfessionValues: [0, null, null] }],
     ['元素', { elementFilter: ['火'] }],
-    ['招式', { skillTargets: [{ category: 'basic', subcategoryId: '落雷' }] }],
+    ['招式', { skillTargets: [{ kind: 'skill', skillId: '落雷' }] }],
     ['伤害类型', { conditions: { damageTypes: ['normal'] } }],
     ['数值', { value: 30 }],
     ['默认启用', { enabledDefault: false }],
@@ -110,7 +110,7 @@ test('转模基础值、初始值、上限不同不能误判为重复', () => {
 
 test('同一招式多条关键字累积到一个描述计划，避免最后一条覆盖前面的追加', () => {
   const slots = { stat: '增伤', elements: ['无'], action: '提升', value: 20, unit: '%', target: '自身', conditions: ['无'], scope: '无', stacks: '无', duration: '无', object: '无' }
-  const skills = [{ id: 'skill', agentId: 'agent', name: '普通攻击', note: '已有说明' }]
+  const skills = [{ id: 'skill', agentId: 'agent', name: '普通攻击', note: '已有说明', creationSource: 'nanoka' }]
   const rows = [20, 30].map((value) => row(String(value), { rawText: '同一段原文', keywordSlots: { ...slots, value }, skillDesc: { agentId: 'agent', skillName: '普通攻击', category: 'basic' } }))
   const result = planBuffApply({ kind: 'agent', local: {}, rows, skills })
   assert.equal(result.skills.length, 1)

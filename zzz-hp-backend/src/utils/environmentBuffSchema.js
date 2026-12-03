@@ -1,3 +1,4 @@
+import { prepareCurrentSkillTargetDocument } from './calculatorSkillConditionValidation.js'
 import pool from '../config/db.js'
 
 let schemaEnsured = false
@@ -66,7 +67,8 @@ export function parseFieldBuffSetsJson(value) {
 }
 
 export function serializeFieldBuffSets(value) {
-  const sets = parseFieldBuffSetsJson(value)
+  const prepared = prepareCurrentSkillTargetDocument({ fieldBuffSets: value }, '场地 Buff')
+  const sets = parseFieldBuffSetsJson(prepared.fieldBuffSets)
   if (!sets.length) return null
   try {
     return JSON.stringify(JSON.parse(JSON.stringify(sets)))
@@ -205,7 +207,7 @@ export async function ensureEnvironmentBuffSchema() {
       if (!set) continue
       try {
         await pool.execute(`UPDATE boss_info SET field_buff_sets = ? WHERE id = ?`, [
-          JSON.stringify([set]),
+          serializeFieldBuffSets([set]),
           row.id,
         ])
       } catch (err) {
@@ -235,38 +237,12 @@ export function parseEffectBlocksJson(value) {
 }
 
 export function serializeEffectBlocks(value) {
-  if (value == null) return null
-  if (typeof value === 'string') {
-    const trimmed = value.trim()
-    if (!trimmed) return null
-    try {
-      const parsed = JSON.parse(trimmed)
-      if (Array.isArray(parsed)) {
-        return parsed.length ? JSON.stringify(parsed) : null
-      }
-      if (parsed && typeof parsed === 'object') {
-        return JSON.stringify([parsed])
-      }
-      return null
-    } catch {
-      return null
-    }
+  const prepared = prepareCurrentSkillTargetDocument({ effectBlocks: value }, '环境 Buff')
+  const blocks = parseEffectBlocksJson(prepared.effectBlocks)
+  if (!blocks) return null
+  try {
+    return JSON.stringify(blocks)
+  } catch {
+    return null
   }
-  if (Array.isArray(value)) {
-    if (!value.length) return null
-    try {
-      // 去掉 undefined / 不可序列化字段，避免写入 JSON 列失败
-      return JSON.stringify(JSON.parse(JSON.stringify(value)))
-    } catch {
-      return null
-    }
-  }
-  if (typeof value === 'object') {
-    try {
-      return JSON.stringify([JSON.parse(JSON.stringify(value))])
-    } catch {
-      return null
-    }
-  }
-  return null
 }
