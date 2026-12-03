@@ -478,8 +478,37 @@ check('挽昼二影两条增益按自身与仅队友分别结算，换位后仍�
   const formula = '1 + 60% × (1 + 35%) = 1.81'
   const rows = buildPipelineStageRows(namedDetail.evaluation.result).filter(({ id }) => id === emberZone)
   assert.deepEqual(rows.map(({ label, valueText }) => [label, valueText]), [['烬痕区', formula]])
-  assert.deepEqual(buildEventZoneDisplay(namedDetail).find((item) => item.zoneKey === emberZone)?.groups,
-    [{ label: '计算公式', items: [formula] }])
+  const zoneRows = buildEventZoneDisplay(namedDetail)
+  const emberRow = zoneRows.find((item) => item.zoneKey === emberZone)
+  assert.deepEqual(emberRow?.groups?.[0], { label: '计算公式', items: [formula] })
+  // 烬痕区的来源要写清：挽昼核心被动（烬痕比例）+ 挽昼 2 影（烬痕积攒量提升）
+  const emberSources = emberRow?.groups?.slice(1) ?? []
+  assert.ok(
+    emberSources.some((group) => group.label === '挽昼 · 核心被动' && group.items.includes('烬痕比例 +60%')),
+    JSON.stringify(emberSources),
+  )
+  assert.ok(
+    emberSources.some((group) => group.label === '挽昼 · 2影' && group.items.includes('烬痕积攒量提升 +35%')),
+    JSON.stringify(emberSources),
+  )
+
+  // 实际期望伤害承载完整乘式（去掉烬痕），期望伤害的乘区组成只留 实际 × 烬痕 两步
+  const actualRow = zoneRows.find((row) => row.label === '实际期望伤害')
+  const expectedRow = zoneRows.find((row) => row.label === '期望伤害')
+  assert.ok(actualRow && expectedRow, '缺少实际期望伤害 / 期望伤害')
+  const actualComposition = actualRow.groups?.find((group) => group.label.startsWith('乘区组成'))
+  assert.ok(actualComposition, '实际期望伤害缺少乘区组成')
+  assert.ok(actualComposition.items.some((item) => item.startsWith('合计 ')), actualComposition.items.join(' | '))
+  assert.ok(!actualComposition.items.some((item) => item.startsWith('烬痕区 ')), '实际期望伤害的乘区组成不应再含烬痕区')
+  assert.ok(actualRow.groups?.some((group) => group.label === '加减过程'), '实际期望伤害缺少加减过程')
+  assert.deepEqual(
+    expectedRow.groups?.find((group) => group.label === '乘区组成')?.items,
+    [`实际期望伤害 ${actualRow.value}`, '烬痕区 1.81'],
+  )
+  assert.deepEqual(
+    expectedRow.groups?.find((group) => group.label === '加减过程')?.items,
+    [`${actualRow.value} × 1.81 = 期望伤害 ${expectedRow.value}`],
+  )
   assert.equal(noRatioDetail.evaluation.result.zones[emberZone].scaledPercentInputs.scalingPercent, 35)
   // 期望伤害（链路最后一段）必须已经乘过自定义乘区
   const finalStage = namedDetail.evaluation.result.pipeline.stages.find((stage) => stage.kind === 'final')
