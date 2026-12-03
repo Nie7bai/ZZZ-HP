@@ -1192,19 +1192,25 @@ const displayEval = computed(() => {
 })
 
 /**
- * 柱图「查看面板」的**局外面板**：与角色配置卡片一致，显示游戏里那份
- * （面板导入已含的爆伤转模按当前候选面板重算加回，而不是折算前的计算基准）。
+ * 展示用局外面板：与角色配置卡片一致，显示游戏里那份。
+ * 面板导入已含的爆伤转模按当前候选面板重算加回，而不是折算前的计算基准。
  */
-const showcaseExternalPanel = computed(() => {
-  const external = displayEval.value?.external
-  if (!external) return null
+function displayPanelOf(panel: PanelStats): PanelStats {
+  // 「初始面板」口径下主 C 基准是配置推导出来的，不读导入面板，也就没有可还原的折算
+  if (sectionMode.value === 'sweep' && sweepPanelSource.value === 'initial') return panel
   const agentId = mainAgent.value?.id
   const sources = agentId ? props.slotPanels?.[agentId] : undefined
   return restoreImportedConvertForDisplay(
-    external,
+    panel,
     sources,
     resolveActivePanelSourceKind(sources) ?? 'imported',
   )
+}
+
+/** 柱图「查看面板」的局外面板（展示还原后） */
+const showcaseExternalPanel = computed(() => {
+  const external = displayEval.value?.external
+  return external ? displayPanelOf(external) : null
 })
 
 /**
@@ -1514,7 +1520,8 @@ function buildDisplayPanelSourceOption(
   if (mode === 'allocation' ? affixAllocResultStale.value : sweepNeedsCommit.value || !sweepResultSignature.value) return null
   return {
     mode,
-    mainExternal: evalResult.external,
+    // 展示通道（招式流程「查看面板」②③）用游戏面板；计算通道走 buildPanelSourceOption，仍是折算前基准
+    mainExternal: displayPanelOf(evalResult.external),
     finalPanel: evalResult.finalPanel,
     label: mode === 'allocation' ? `最优分配（${summary}）` : `当前柱（${summary}）`,
     signature: mode === 'allocation' ? allocationResultSignature.value : sweepResultSignature.value,
