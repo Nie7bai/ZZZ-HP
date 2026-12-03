@@ -368,6 +368,15 @@ for (const { damageType, emberFactor, fixture, hit, baseline } of paths) {
     closeTo(current.perHit, baseline.perHit * emberFactor * 1.2 * 1.1, damageType)
     closeTo(detail.evaluation.perHit, current.perHit, damageType)
 
+    // 自定义乘区的来源：一布之力比例 +10% 要能从弹层看到（来源弹层不只烬痕有）
+    const booRow = rows.find((row) => row.zoneKey === 'custom:bangbooMight')
+    assert.ok(
+      (booRow?.groups ?? []).some((group) =>
+        group.items.some((item) => item.includes('一布之力比例') && item.includes('+10%')),
+      ),
+      `一布之力缺少来源：${JSON.stringify(booRow?.groups)}`,
+    )
+
     // 乘区组成的行序与格子一致：自定义乘区排尾段（一布之力区 → 烬痕区），不再排开头
     const tips = buildEventValueTips(detail)
     const tipKey =

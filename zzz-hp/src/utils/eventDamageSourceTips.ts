@@ -1,5 +1,6 @@
 import { buildSkillCalcZoneRows, formatSkillMultZoneAsPercent, pickSkillMultPercentRatio, type SkillCalcZoneRow } from '@/utils/skillCalcZones'
 import { EMBER_MARK_ZONE_AGENT_ID, EMBER_MARK_ZONE_KEY, customZoneLabel, customZoneResults, formatCustomZoneFormula, orderCustomZonesForDisplay, zoneLabel } from '@/zones/display'
+import { getMergedZoneSchemes, getRuntimeZoneDefinitions } from '@/zones/schemeSource'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import type { EventDamageInputUsage, BuffModSource } from '@/utils/panelBuffCalc'
 import { createEmptyBuffStatModifiers, BUFF_STAT_FIELDS } from '@/utils/calculatorUi'
@@ -1622,14 +1623,8 @@ function expectedDamageTipsKey(
   }
 }
 
-/** 烬痕区（custom:emberMark）定义里的两个属性键 */
-const EMBER_ZONE_STATS = new Set<string>([
-  'custom:emberMarkRatio',
-  'custom:emberMarkAccumulationBonus',
-])
-
-/** 「挽昼 · 2影」这类来源标签：影画块标档位，核心被动单独标 */
-function emberSourceLabel(record: { sourceKey: string; blockId: string; providerName?: string }): string {
+/** 「挽昼 · 2影」这类来源标签：影画块标档位，核心被动单独标，其余用提供者名 */
+function customZoneSourceLabel(record: { sourceKey: string; blockId: string; providerName?: string }): string {
   const provider = record.providerName?.trim() || '来源'
   const talent = /talent-(\d+)/.exec(record.blockId)?.[1]
   if (talent) return `${provider} · ${talent}影`
@@ -1638,20 +1633,59 @@ function emberSourceLabel(record: { sourceKey: string; blockId: string; provider
   return rank != null ? `${provider} · ${rank}影` : provider
 }
 
-/** 烬痕区的来源：哪条增益喂了比例 / 积攒量提升（挽昼核心被动、2影…） */
-function buildEmberZoneSourceGroups(
+/**
+ * 某自定义乘区在定义 / 方案里登记的属性键。
+ *
+ * 定义表 `stats` 是权威来源；方案条目的 `statKeys` / `scalingStatKeys` 作为补充
+ * （定义未加载或测试只注入方案时也能列出）。
+ */
+function customZoneSourceStatKeys(zoneKey: string): string[] {
+  const keys = new Set<string>()
+  // 定义 / 方案里的键是裸键（emberMarkRatio），增益上用的是 custom: 前缀，统一补齐
+  const add = (raw: unknown) => {
+    if (typeof raw !== 'string') return
+    const key = raw.trim()
+    if (!key) return
+    keys.add(key.startsWith('custom:') ? key : `custom:${key}`)
+  }
+  for (const definition of getRuntimeZoneDefinitions()) {
+    if (definition?.zoneKey !== zoneKey) continue
+    const stats = definition.stats
+    if (!Array.isArray(stats)) continue
+    for (const stat of stats) {
+      if (!stat || typeof stat !== 'object') continue
+      add((stat as { key?: unknown }).key)
+    }
+  }
+  for (const scheme of getMergedZoneSchemes()) {
+    for (const entry of scheme.entries) {
+      if (entry.key !== zoneKey) continue
+      const params = (entry.params ?? {}) as Record<string, unknown>
+      for (const field of ['statKeys', 'scalingStatKeys']) {
+        const list = params[field]
+        if (!Array.isArray(list)) continue
+        for (const item of list) add(item)
+      }
+    }
+  }
+  return [...keys]
+}
+
+/** 自定义乘区的来源：哪些已生效增益喂了它的属性（挽昼核心被动 / 2影、邦布…） */
+function buildCustomZoneSourceGroups(
   evaluation: SkillFlowCalculationDetail['evaluation'],
+  statKeys: readonly string[],
 ): StatSourceGroup[] {
+  if (!statKeys.length) return []
+  const allowed = new Set(statKeys)
   const byProvider = new Map<string, string[]>()
   for (const record of evaluation.effectRecords ?? []) {
-    if (!EMBER_ZONE_STATS.has(String(record.stat))) continue
+    if (!allowed.has(String(record.stat))) continue
     if (record.status !== 'applied') continue
     const amount = Number(record.amount)
     if (!Number.isFinite(amount) || Math.abs(amount) < 1e-9) continue
-    const statLabel =
-      record.stat === 'custom:emberMarkAccumulationBonus' ? '烬痕积攒量提升' : '烬痕比例'
-    const line = `${statLabel} +${formatFormulaNumber(amount)}%`
-    const label = emberSourceLabel(record)
+    const line = `${buffStatLabelOf(String(record.stat))} +${formatFormulaNumber(amount)}%`
+    const label = customZoneSourceLabel(record)
     const items = byProvider.get(label) ?? []
     if (!items.includes(line)) items.push(line)
     byProvider.set(label, items)
@@ -1755,8 +1789,8 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
     if (row.zoneKey) {
       const formula = formatCustomZoneFormula(d.result.zones?.[row.zoneKey])
       const groups: StatSourceGroup[] = formula ? [{ label: '计算公式', items: [formula] }] : []
-      // 烬痕区额外列出来源：哪条增益喂了比例 / 积攒量提升（挽昼核心被动、2影…）
-      if (row.zoneKey === EMBER_MARK_ZONE_KEY) groups.push(...buildEmberZoneSourceGroups(d))
+      // 每个自定义乘区都列出来源：哪些已生效增益喂了它的属性（烬痕比例、一布之力比例…）
+      groups.push(...buildCustomZoneSourceGroups(d, customZoneSourceStatKeys(row.zoneKey)))
       return { ...row, sourceSlots: [], sourceLabel: '独立乘区', groups }
     }
     // 实际期望伤害：承载完整乘式（去掉烬痕那一乘），对应游戏内真实伤害
