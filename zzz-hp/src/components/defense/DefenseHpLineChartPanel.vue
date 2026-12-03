@@ -10,6 +10,7 @@ import {
   getDefenseHpChartOptions,
 } from '@/api/defense'
 import type { HpChartPoint } from '@/api/crisisAssault'
+import { BANNER_PHASES } from '@/data/bannerSchedule'
 import type { DefenseSeason, DefenseVariant } from '@/types/defense'
 import { usePhaseDetailModal } from '@/composables/usePhaseDetailModal'
 import { getDefenseHpOptionKey } from '@/utils/defenseHp'
@@ -145,6 +146,7 @@ watch(selectedOptionKey, loadChartData)
         :expansion-chart-title="`${selectedOptionLabel} 血量相对膨胀折线图`"
         :hp-aria-label="`${selectedOptionLabel} 总血量折线图`"
         :expansion-aria-label="`${selectedOptionLabel} 血量相对膨胀折线图`"
+        :banners="BANNER_PHASES"
         boss-preview-mode="embedded"
         :page-scroll="true"
         @point-click="openPhaseDetail"

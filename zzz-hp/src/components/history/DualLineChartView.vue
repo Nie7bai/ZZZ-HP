@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, toRefs, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import BannerDetailModal, {
+  type BannerDetail,
+  type BannerDetailRosterItem,
+} from '@/components/history/BannerDetailModal.vue'
 import ChartPointRoomBuffTooltip from '@/components/history/ChartPointRoomBuffTooltip.vue'
 import ChartPointSeriesTooltip, {
   type ChartSeriesTooltipRow,
@@ -10,9 +14,16 @@ import {
   type CrisisHpChartMode,
   type HpChartPoint,
 } from '@/api/crisisAssault'
+import {
+  collectBannerRoster,
+  formatBannerAgentLabel,
+  resolveBannerSpans,
+  type BannerChartColumn,
+  type BannerPhaseRecord,
+} from '@/data/bannerSchedule'
 import { getScoreMarkers, scaleHpByRatio, type CrisisScoreMarker } from '@/data/crisisScoreHpTable'
 import { useChartViewSyncStore, type ChartViewMode } from '@/stores/chartViewSync'
-import { formatExpansion, formatHp, formatHpDelta } from '@/utils/gameData'
+import { formatExpansion, formatHp, formatHpDelta, resolveAssetUrl } from '@/utils/gameData'
 
 /** ratio：相对倍率；delta：数值差（本期 − 上期） */
 type ExpansionMode = 'ratio' | 'delta'
@@ -61,6 +72,11 @@ const props = withDefaults(
      */
     markedGroups?: Array<{ labels: string[]; tone?: 'weakness' | 'scoring' | 'field-buff' }>
     /**
+     * 卡池排期：按期数中点是否落在卡池区间内，在折线图上方画覆盖区间分割线与 UP 头像。
+     * 不传时完全不渲染该轨道。
+     */
+    banners?: BannerPhaseRecord[]
+    /**
      * 整页滚动形态：纵向滚轮交给页面，面板内只保留横向拖拽视口，图表高度改以窗口高度为基准。
      * 默认 false 保持「面板内小视口滚动」的既有形态。
      */
@@ -87,6 +103,7 @@ const props = withDefaults(
     borderless: false,
     markedLabels: () => [],
     markedGroups: () => [],
+    banners: () => [],
     pageScroll: false,
   },
 )
@@ -138,6 +155,7 @@ const useConverted953 = ref(false)
 /** 各折线图显示开关；缺省视为显示 */
 const visibleSections = ref<Record<string, boolean>>({})
 const isDragging = ref(false)
+const dragPointerId = ref<number | null>(null)
 const dragMoved = ref(false)
 const dragStartX = ref(0)
 const dragScrollLeft = ref(0)
@@ -152,6 +170,8 @@ const tooltipPosition = ref({ left: '0px', top: '0px', transform: 'translate(-50
 const showSeriesTooltip = ref(false)
 const showRoomBuffTooltip = ref(false)
 
+/** 超过该位移才算拖动，避免手抖把点击吃掉 */
+const DRAG_THRESHOLD = 4
 const pointSpacingBase = 168
 const minChartWidthBase = 960
 const pointSpacingMobile = 118
@@ -173,6 +193,19 @@ function syncNarrowViewport() {
 
 const isDetailMode = computed(() => viewMode.value === 'detail')
 const isOverviewMode = computed(() => viewMode.value === 'overview')
+
+/** 总览缩放倍率：1 表示整版铺满，>1 时按像素宽度横向滚动 */
+const OVERVIEW_ZOOM_OPTIONS = [1, 1.5, 2, 3]
+const overviewZoom = ref(1)
+const isOverviewZoomed = computed(() => isOverviewMode.value && overviewZoom.value > 1)
+/** 详细模式，或总览放大到需要横向滚动时，都允许拖拽平移 */
+const canDragScroll = computed(() => isDetailMode.value || isOverviewZoomed.value)
+const chartSvgWidthStyle = computed(() =>
+  isOverviewZoomed.value ? `${chartWidth.value}px` : isOverviewMode.value ? '100%' : undefined,
+)
+const chartSvgMinWidth = computed(() =>
+  isDetailMode.value || isOverviewZoomed.value ? `${chartWidth.value}px` : undefined,
+)
 const showDates = computed(() => isDetailMode.value || !hideDatesInOverview.value)
 const isChartEmpty = computed(() => points.value.length === 0)
 const shouldRenderChart = computed(() => !isChartEmpty.value || props.showWhenEmpty)
@@ -244,7 +277,7 @@ const chartWidth = computed(() => {
   const pad = chartPadding.value
 
   if (isOverviewMode.value) {
-    return Math.max(minChartWidth.value, viewportWidth.value)
+    return Math.max(minChartWidth.value, viewportWidth.value) * overviewZoom.value
   }
 
   if (count <= 1) return minChartWidth.value
@@ -622,6 +655,257 @@ const markedColumnZones = computed(() => {
 
 const hoveredChartPoint = computed(() =>
   hoverIndex.value === null ? null : points.value[hoverIndex.value] ?? null,
+)
+
+/** 一行放两组头像：正常行 + 上抬行，避免相邻段头像挤在一起 */
+const BANNER_LANE_HEIGHT = 56
+const BANNER_TRACK_PADDING = 8
+const BANNER_AVATAR_SIZE = 18
+const BANNER_AVATAR_GAP = 3
+const BANNER_LABEL_FONT_SIZE = 11
+const BANNER_TIMEZONE_OFFSET = '+08:00'
+
+const bannerColumns = computed<BannerChartColumn[]>(() =>
+  points.value.map((item) => {
+    const { start, end } = splitDateRange(item.dateRange)
+    return { start, end }
+  }),
+)
+
+const bannerSpans = computed(() =>
+  props.banners.length && points.value.length
+    ? resolveBannerSpans(bannerColumns.value, props.banners)
+    : [],
+)
+
+const bannerTrackHeight = computed(() => {
+  const lanes = bannerSpans.value.reduce((max, span) => Math.max(max, span.lane + 1), 0)
+  return lanes ? lanes * BANNER_LANE_HEIGHT + BANNER_TRACK_PADDING : 0
+})
+
+interface BannerTrackAvatar {
+  key: string
+  name: string
+  href: string
+  x: number
+  y: number
+  /** 初次 UP 的角色，头像外描一圈 */
+  ring: boolean
+}
+
+interface BannerTrackTipAgent {
+  name: string
+  label: string
+  image?: string
+}
+
+interface BannerTrackTip {
+  heading: string
+  range: string
+  duration: string
+  live: boolean
+  start: string
+  agents: BannerTrackTipAgent[]
+}
+
+interface BannerTrackItem {
+  key: string
+  x1: number
+  x2: number
+  y: number
+  dashed: boolean
+  live: boolean
+  title: string
+  tip: BannerTrackTip
+  avatars: BannerTrackAvatar[]
+  label: { text: string; x: number; y: number; anchor: 'middle' | 'start' } | null
+}
+
+/** 文本宽度估算：中日韩字符按字号，空格 3px，其余 ASCII 按 0.5 字号 */
+function estimateBannerTextWidth(text: string) {
+  let width = 0
+  for (const char of text) {
+    const codePoint = char.codePointAt(0) ?? 0
+    if (char === ' ') width += 3
+    else width += codePoint <= 0x7f ? BANNER_LABEL_FONT_SIZE * 0.5 : BANNER_LABEL_FONT_SIZE
+  }
+  return width
+}
+
+/** 卡池起止按国服时区判断是否仍在进行（今天落在区间内即「当期 UP」） */
+function isBannerLive(start: string, end: string) {
+  const nowMs = Date.now()
+  const startMs = Date.parse(`${start}T00:00:00${BANNER_TIMEZONE_OFFSET}`)
+  const endMs = Date.parse(`${end}T23:59:59${BANNER_TIMEZONE_OFFSET}`)
+  return !Number.isNaN(startMs) && !Number.isNaN(endMs) && nowMs >= startMs && nowMs <= endMs
+}
+
+function formatBannerDuration(start: string, end: string) {
+  const startMs = Date.parse(`${start}T00:00:00${BANNER_TIMEZONE_OFFSET}`)
+  const endMs = Date.parse(`${end}T00:00:00${BANNER_TIMEZONE_OFFSET}`)
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return ''
+  const days = Math.round((endMs - startMs) / 86_400_000) + 1
+  return `${days} 天`
+}
+
+/**
+ * 卡池轨道的几何：每段卡池落在它覆盖的第一期左边缘到最后一期右边缘之间。
+ * 头像固定 18px 不缩小；超出段宽时整体上抬一行并允许压到相邻段，
+ * 名字只在头像之后还有余量时补上；初次 UP 的头像描边，当期 UP 的线加粗。
+ */
+const bannerTrackSpans = computed<BannerTrackItem[]>(() => {
+  const zones = columnZones.value
+  if (!zones.length || !bannerSpans.value.length) return []
+
+  const trackHeight = bannerTrackHeight.value
+  const rowOccupancy = new Map<string, number>()
+  const items: BannerTrackItem[] = []
+  for (const span of bannerSpans.value) {
+    const first = zones[span.firstIndex]
+    const last = zones[span.lastIndex]
+    if (!first || !last) continue
+    // 按期数列内的日期比例定位端点：只压到某期几天就只占那几天对应的宽度
+    const x1 = first.x1 + first.width * span.startRatio
+    const x2 = last.x1 + last.width * span.endRatio
+    const width = x2 - x1
+    if (width < 3) continue
+
+    const y = trackHeight - BANNER_TRACK_PADDING / 2 - span.lane * BANNER_LANE_HEIGHT
+    const live = isBannerLive(span.start, span.end)
+    const text = span.agents.map(formatBannerAgentLabel).join(' / ')
+    const images = span.agents.flatMap((agent, index) =>
+      agent.image
+        ? [
+            {
+              key: `${span.key}-${index}`,
+              name: agent.name,
+              href: resolveAssetUrl(agent.image) ?? '',
+              ring: Boolean(agent.isNew),
+            },
+          ]
+        : [],
+    )
+
+    const available = width - 6
+    const avatarWidth = images.length
+      ? images.length * BANNER_AVATAR_SIZE + (images.length - 1) * BANNER_AVATAR_GAP
+      : 0
+    const textWidth = estimateBannerTextWidth(text)
+    const showLabel = text.length > 0 && avatarWidth + 6 + textWidth <= available
+    const contentWidth = avatarWidth + (showLabel ? 6 + textWidth : 0)
+    const startX = x1 + (width - contentWidth) / 2
+    // 与同一行上一段头像横向相撞时抬到上面一行，宁可错位也不叠在一起
+    const rowKey = (row: number) => `${span.lane}-${row}`
+    const collides = (row: number) => (rowOccupancy.get(rowKey(row)) ?? -Infinity) > startX - 2
+    const avatarRow = collides(0) ? 1 : 0
+    rowOccupancy.set(
+      rowKey(avatarRow),
+      Math.max(rowOccupancy.get(rowKey(avatarRow)) ?? -Infinity, startX + avatarWidth + 2),
+    )
+    const avatarTop = y - (avatarRow === 1 ? 48 : 26)
+    const placedAvatars = images.map((avatar, index) => ({
+      ...avatar,
+      y: avatarTop,
+      x: startX + index * (BANNER_AVATAR_SIZE + BANNER_AVATAR_GAP),
+    }))
+    const label = showLabel
+      ? { text, x: startX + avatarWidth + 6, y: avatarTop + 14, anchor: 'start' as const }
+      : null
+    const tip: BannerTrackTip = {
+      heading: span.title,
+      range: `${span.start} → ${span.end}`,
+      duration: formatBannerDuration(span.start, span.end),
+      live,
+      start: span.start,
+      agents: span.agents.map((agent) => ({
+        name: agent.name,
+        label: agent.isNew
+          ? '初次 UP'
+          : agent.rerun
+            ? `第 ${agent.rerun} 次复刻`
+            : 'UP',
+        image: agent.image ? resolveAssetUrl(agent.image) : undefined,
+      })),
+    }
+
+    items.push({
+      key: span.key,
+      x1,
+      x2,
+      y,
+      dashed: span.kind === 'rerun-pick',
+      live,
+      title: `${tip.heading}｜${tip.range}（${tip.duration}）｜${text}`,
+      tip,
+      avatars: placedAvatars,
+      label,
+    })
+  }
+  return items
+})
+
+/** 卡池悬停小窗：固定在该段头像上方，不跟随指针 */
+const bannerTrackRef = ref<SVGSVGElement | null>(null)
+const bannerTip = ref<{ key: string; left: number; top: number; tip: BannerTrackTip } | null>(null)
+const bannerDetail = ref<BannerDetail | null>(null)
+
+function showBannerTip(item: BannerTrackItem) {
+  const svgRect = bannerTrackRef.value?.getBoundingClientRect()
+  if (!svgRect) return
+  const scaleX = chartWidth.value ? svgRect.width / chartWidth.value : 1
+  const scaleY = bannerTrackHeight.value ? svgRect.height / bannerTrackHeight.value : 1
+  const firstAvatar = item.avatars[0]
+  const lastAvatar = item.avatars[item.avatars.length - 1]
+  const anchorModelX =
+    firstAvatar && lastAvatar
+      ? (firstAvatar.x + lastAvatar.x + BANNER_AVATAR_SIZE) / 2
+      : (item.x1 + item.x2) / 2
+  const centerX = svgRect.left + anchorModelX * scaleX
+  const avatarTop = svgRect.top + (item.y - 46) * scaleY
+  const halfWidth = Math.min(150, Math.max(90, window.innerWidth / 2 - 12))
+  bannerTip.value = {
+    key: item.key,
+    left: Math.min(Math.max(centerX, halfWidth), window.innerWidth - halfWidth),
+    top: Math.max(avatarTop, 40),
+    tip: item.tip,
+  }
+}
+
+function hideBannerTip() {
+  bannerTip.value = null
+}
+
+function buildBannerRoster(start: string): BannerDetailRosterItem[] {
+  return collectBannerRoster(props.banners, start).map((item) => ({
+    ...item,
+    image: item.image ? resolveAssetUrl(item.image) : undefined,
+  }))
+}
+
+function openBannerDetail(item: BannerTrackItem) {
+  bannerDetail.value = {
+    heading: item.tip.heading,
+    range: item.tip.range,
+    duration: item.tip.duration,
+    live: item.tip.live,
+    agents: item.tip.agents,
+    roster: buildBannerRoster(item.tip.start),
+  }
+  hideBannerTip()
+}
+
+/** 期数分隔虚线：从卡池轨道一路贯穿到折线图底部，便于把卡池区间对到期数 */
+const phaseGuideXs = computed(() => {
+  const zones = columnZones.value
+  if (!zones.length || !bannerSpans.value.length) return []
+  const xs = zones.map((zone) => zone.x1)
+  const lastZone = zones[zones.length - 1]
+  if (lastZone) xs.push(lastZone.x2)
+  return xs
+})
+
+const bannerTrackAriaLabel = computed(() =>
+  bannerSpans.value.length ? `卡池覆盖期数，共 ${bannerSpans.value.length} 段` : '',
 )
 
 const isRoomBuffPreviewEnabled = computed(
@@ -1350,25 +1634,32 @@ onUnmounted(() => {
 })
 
 function onPointerDown(event: PointerEvent) {
-  if (!isDetailMode.value || !scrollRef.value || event.button !== 0) return
+  if (!canDragScroll.value || !scrollRef.value || event.button !== 0) return
   isDragging.value = true
   dragMoved.value = false
   dragStartX.value = event.clientX
   dragScrollLeft.value = scrollRef.value.scrollLeft
-  scrollRef.value.setPointerCapture(event.pointerId)
+  dragPointerId.value = event.pointerId
 }
 
 function onPointerMove(event: PointerEvent) {
-  if (!isDetailMode.value || !isDragging.value || !scrollRef.value) return
+  if (!canDragScroll.value || !isDragging.value || !scrollRef.value) return
   const deltaX = event.clientX - dragStartX.value
-  if (Math.abs(deltaX) > 4) dragMoved.value = true
-  scrollRef.value.scrollLeft = dragScrollLeft.value - deltaX
+  if (!dragMoved.value && Math.abs(deltaX) > DRAG_THRESHOLD) {
+    dragMoved.value = true
+    // 真正开始拖动才捕获指针：否则普通的点击会被改派到容器，期数弹窗就点不出来了
+    if (dragPointerId.value !== null) {
+      scrollRef.value.setPointerCapture(dragPointerId.value)
+    }
+  }
+  if (dragMoved.value) scrollRef.value.scrollLeft = dragScrollLeft.value - deltaX
 }
 
 function onPointerUp(event: PointerEvent) {
   if (!scrollRef.value) return
   const wasDragging = isDragging.value
   isDragging.value = false
+  dragPointerId.value = null
   if (scrollRef.value.hasPointerCapture(event.pointerId)) {
     scrollRef.value.releasePointerCapture(event.pointerId)
   }
@@ -1384,7 +1675,7 @@ function onPointerUp(event: PointerEvent) {
 }
 
 function onWheel(event: WheelEvent) {
-  if (!isDetailMode.value || !scrollRef.value) return
+  if (!canDragScroll.value || !scrollRef.value) return
   // 仅在明确横向意图时接管滚轮，避免挡住整页纵向滚动
   const horizontalIntent =
     event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)
@@ -1576,6 +1867,23 @@ watch(phaseSearchQuery, () => {
             总览
           </button>
         </div>
+        <div
+          v-if="isOverviewMode && !isChartEmpty"
+          class="mode-toggle"
+          role="group"
+          aria-label="总览缩放"
+        >
+          <button
+            v-for="zoom in OVERVIEW_ZOOM_OPTIONS"
+            :key="zoom"
+            type="button"
+            class="mode-btn mode-btn--compact"
+            :class="{ active: overviewZoom === zoom }"
+            @click="overviewZoom = zoom"
+          >
+            {{ zoom }}×
+          </button>
+        </div>
         <form v-if="!isChartEmpty" class="phase-search" @submit.prevent="onPhaseSearch">
           <input
             v-model="phaseSearchQuery"
@@ -1664,12 +1972,30 @@ watch(phaseSearchQuery, () => {
       </span>
     </div>
 
+    <div v-if="bannerTip" class="banner-tip" :style="{ left: `${bannerTip.left}px`, top: `${bannerTip.top}px` }">
+      <div class="banner-tip__head">
+        <span>{{ bannerTip.tip.heading }}</span>
+        <span class="banner-tip__live" v-if="bannerTip.tip.heading.includes('进行中')">进行中</span>
+      </div>
+      <div class="banner-tip__range">{{ bannerTip.tip.range }}（{{ bannerTip.tip.duration }}）</div>
+      <ul class="banner-tip__agents">
+        <li v-for="agent in bannerTip.tip.agents" :key="agent.name">
+          <img v-if="agent.image" class="banner-tip__avatar" :src="agent.image" :alt="agent.name" />
+          <span v-else class="banner-tip__avatar banner-tip__avatar--empty" />
+          <span class="banner-tip__name">{{ agent.name }}</span>
+          <em>{{ agent.label }}</em>
+        </li>
+      </ul>
+      <p class="banner-tip__hint">点击查看卡池详情</p>
+    </div>
+
     <div
       ref="scrollRef"
       class="charts-scroll"
       :class="{
         'is-dragging': isDragging,
         'charts-scroll--overview': isOverviewMode,
+        'charts-scroll--zoom': isOverviewZoomed,
         'charts-scroll--page': pageScroll,
       }"
       @pointerdown="onPointerDown"
@@ -1678,11 +2004,110 @@ watch(phaseSearchQuery, () => {
       @pointercancel="onPointerUp"
       @pointerleave="clearHover"
       @wheel="onWheel"
+      @scroll="hideBannerTip"
     >
       <div
         class="charts-stack"
-        :class="{ 'charts-stack--overview': isOverviewMode, 'charts-stack--page': pageScroll }"
+        :class="{
+          'charts-stack--overview': isOverviewMode,
+          'charts-stack--zoom': isOverviewZoomed,
+          'charts-stack--page': pageScroll,
+        }"
       >
+        <section v-if="bannerTrackSpans.length && isSectionVisible('hp')" class="chart-section chart-section--banner">
+          <div class="y-axis-title banner-track-axis" aria-hidden="true">卡池</div>
+          <div class="chart-wrap">
+            <svg
+              ref="bannerTrackRef"
+              class="banner-track"
+              :viewBox="`0 0 ${chartWidth} ${bannerTrackHeight}`"
+              :style="{
+                height: `${bannerTrackHeight}px`,
+                width: chartSvgWidthStyle,
+                minWidth: chartSvgMinWidth,
+              }"
+              role="img"
+              :aria-label="bannerTrackAriaLabel"
+            >
+              <line
+                v-for="(x, index) in phaseGuideXs"
+                :key="`track-guide-${index}`"
+                class="phase-guide"
+                :x1="x"
+                y1="0"
+                :x2="x"
+                :y2="bannerTrackHeight"
+              />
+              <g
+                v-for="item in bannerTrackSpans"
+                :key="item.key"
+                @pointerenter="showBannerTip(item)"
+                @pointerleave="hideBannerTip"
+                @click="openBannerDetail(item)"
+              >
+                <rect
+                  class="banner-track__hit"
+                  :x="Math.min(item.x1, item.x1 - 2)"
+                  :y="item.y - 52"
+                  :width="Math.max(item.x2 - item.x1, 8)"
+                  height="56"
+                />
+                <line
+                  class="banner-track__line"
+                  :class="{
+                    'banner-track__line--dashed': item.dashed,
+                    'banner-track__line--live': item.live,
+                  }"
+                  :x1="item.x1"
+                  :y1="item.y"
+                  :x2="item.x2"
+                  :y2="item.y"
+                />
+                <line
+                  class="banner-track__cap"
+                  :x1="item.x1"
+                  :y1="item.y"
+                  :x2="item.x1"
+                  :y2="item.y - 7"
+                />
+                <line
+                  class="banner-track__cap"
+                  :x1="item.x2"
+                  :y1="item.y"
+                  :x2="item.x2"
+                  :y2="item.y - 7"
+                />
+                <g v-for="avatar in item.avatars" :key="avatar.key">
+                  <circle
+                    v-if="avatar.ring"
+                    class="banner-track__ring"
+                    :cx="avatar.x + 9"
+                    :cy="avatar.y + 9"
+                    r="10.5"
+                  />
+                  <image
+                    class="banner-track__avatar"
+                    :href="avatar.href"
+                    :x="avatar.x"
+                    :y="avatar.y"
+                    width="18"
+                    height="18"
+                    preserveAspectRatio="xMidYMid meet"
+                  />
+                </g>
+                <text
+                  v-if="item.label"
+                  class="banner-track__label"
+                  :x="item.label.x"
+                  :y="item.label.y"
+                  :text-anchor="item.label.anchor"
+                >
+                  {{ item.label.text }}
+                </text>
+              </g>
+            </svg>
+          </div>
+        </section>
         <section
           v-if="isSectionVisible('hp')"
           class="chart-section"
@@ -1697,8 +2122,8 @@ watch(phaseSearchQuery, () => {
               :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
               :style="{
                 height: `${chartHeight}px`,
-                width: isOverviewMode ? '100%' : undefined,
-                minWidth: isDetailMode ? `${chartWidth}px` : undefined,
+                width: chartSvgWidthStyle,
+                minWidth: chartSvgMinWidth,
               }"
               role="img"
               :aria-label="displayHpAriaLabel"
@@ -1716,6 +2141,16 @@ watch(phaseSearchQuery, () => {
                 :x2="chartPadding.left"
                 :y2="chartPadding.top + plotHeight"
                 class="axis-line"
+              />
+
+              <line
+                v-for="(x, index) in phaseGuideXs"
+                :key="`hp-guide-${index}`"
+                class="phase-guide"
+                :x1="x"
+                y1="0"
+                :x2="x"
+                :y2="chartPadding.top + plotHeight"
               />
 
               <g v-for="tick in hpYTicks" :key="`hp-${tick}`">
@@ -1912,8 +2347,8 @@ watch(phaseSearchQuery, () => {
               :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
               :style="{
                 height: `${chartHeight}px`,
-                width: isOverviewMode ? '100%' : undefined,
-                minWidth: isDetailMode ? `${chartWidth}px` : undefined,
+                width: chartSvgWidthStyle,
+                minWidth: chartSvgMinWidth,
               }"
               role="img"
               :aria-label="displayExpansionAriaLabel"
@@ -2123,8 +2558,8 @@ watch(phaseSearchQuery, () => {
               :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
               :style="{
                 height: `${chartHeight}px`,
-                width: isOverviewMode ? '100%' : undefined,
-                minWidth: isDetailMode ? `${chartWidth}px` : undefined,
+                width: chartSvgWidthStyle,
+                minWidth: chartSvgMinWidth,
               }"
               role="img"
               :aria-label="`${series.marker.label}相对膨胀折线图`"
@@ -2287,8 +2722,8 @@ watch(phaseSearchQuery, () => {
               :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
               :style="{
                 height: `${chartHeight}px`,
-                width: isOverviewMode ? '100%' : undefined,
-                minWidth: isDetailMode ? `${chartWidth}px` : undefined,
+                width: chartSvgWidthStyle,
+                minWidth: chartSvgMinWidth,
               }"
               role="img"
               :aria-label="COEFF_CHART_TITLE"
@@ -2472,8 +2907,8 @@ watch(phaseSearchQuery, () => {
                 :viewBox="`0 0 ${chartWidth} ${chartHeight}`"
                 :style="{
                   height: `${chartHeight}px`,
-                  width: isOverviewMode ? '100%' : undefined,
-                  minWidth: isDetailMode ? `${chartWidth}px` : undefined,
+                  width: chartSvgWidthStyle,
+                  minWidth: chartSvgMinWidth,
                 }"
                 role="img"
                 :aria-label="COEFF_EXPANSION_CHART_TITLE"
@@ -2641,6 +3076,12 @@ watch(phaseSearchQuery, () => {
       >
       <span class="hint-mobile">点选数据点预览详情<template v-if="isOverviewMode">；可隐藏日期</template></span>
     </p>
+
+    <BannerDetailModal
+      :visible="Boolean(bannerDetail)"
+      :banner="bannerDetail"
+      @close="bannerDetail = null"
+    />
 
     <ChartPointRoomBuffTooltip
       :visible="showRoomBuffTooltip && isRoomBuffPreviewEnabled"
@@ -3091,6 +3532,163 @@ html[data-theme='dark'] .y-axis-title-hp {
 
 .column-hit--clickable {
   cursor: pointer;
+}
+
+.chart-section--banner {
+  align-items: flex-end;
+  /* 折线图最高刻度会画到图框上沿之外；轨道用面板底色盖住这一段，避免看起来属于卡池 */
+  position: relative;
+  z-index: 2;
+  background: var(--color-background-soft);
+  margin-bottom: 8px;
+}
+
+.banner-track-axis {
+  font-size: 0.78rem;
+  color: var(--color-text);
+  border-right-color: transparent;
+}
+
+.banner-track {
+  display: block;
+  overflow: visible;
+}
+
+/* 期数分隔虚线：卡池轨道与折线图共用同一 x，贯穿后便于对齐 */
+.phase-guide {
+  stroke: var(--color-border);
+  stroke-width: 1;
+  stroke-dasharray: 4 5;
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.banner-track__hit {
+  fill: transparent;
+  pointer-events: all;
+}
+
+.banner-track__line {
+  stroke: #b08320;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.banner-track__line--dashed {
+  stroke-dasharray: 6 4;
+}
+
+.banner-track__line--live {
+  stroke: #e8b53c;
+  stroke-width: 2.5;
+}
+
+.banner-track__cap {
+  stroke: #b08320;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.75;
+}
+
+.banner-track__ring {
+  fill: none;
+  stroke: #e8b53c;
+  stroke-width: 1.5;
+}
+
+.banner-tip {
+  position: fixed;
+  z-index: 40;
+  transform: translate(-50%, calc(-100% - 10px));
+  min-width: 190px;
+  max-width: 280px;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--color-border-hover);
+  border-radius: 8px;
+  background: var(--color-background-soft);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
+  font-size: 12px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.banner-tip__head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 700;
+  color: var(--color-heading);
+}
+
+.banner-tip__live {
+  padding: 0 0.3rem;
+  border-radius: 4px;
+  background: #e8b53c;
+  color: #1c1a14;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.banner-tip__range {
+  color: var(--color-text);
+  opacity: 0.85;
+}
+
+.banner-tip__agents {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.banner-tip__agents li {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--color-heading);
+}
+
+.banner-tip__avatar {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.banner-tip__avatar--empty {
+  background: var(--color-background-mute);
+}
+
+.banner-tip__name {
+  flex: 1;
+}
+
+.banner-tip__hint {
+  margin: 0.35rem 0 0;
+  font-size: 11px;
+  color: var(--color-text);
+  opacity: 0.6;
+}
+
+.banner-tip__agents em {
+  color: #e8b53c;
+  font-style: normal;
+}
+
+.banner-track__label {
+  fill: var(--color-heading);
+  font-size: 11px;
+  opacity: 0.82;
+  pointer-events: none;
+}
+
+.charts-scroll--overview.charts-scroll--zoom {
+  overflow-x: auto;
+  cursor: grab;
+}
+
+.charts-stack--overview.charts-stack--zoom {
+  width: max-content;
 }
 
 .hover-guide {
