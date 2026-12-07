@@ -50,6 +50,7 @@ import {
 import { normalizeSkillName } from './nanoka/nanokaSkillMapper.js'
 import {
   listCalculatorBuffs,
+  normalizeBuffEffectKind,
   normalizeBuffSkillTargets,
   normalizeEffectList,
   upsertAgent,
@@ -67,7 +68,6 @@ const REFINEMENT_COUNT = 5
 const MINDSCAPE_NOTES_LENGTH = 7
 
 const APPLY_SITUATION_VALUES = new Set(['global', 'stagger', 'non_stagger'])
-const EFFECT_KINDS = new Set(['fixed', 'stacked', 'convert', 'additionalDamage'])
 /** 与 `calculatorBuffService.normalizeConvert` 的 ATTRS 同源 */
 const CONVERT_FROM_VALUES = new Set([
   'hp',
@@ -188,7 +188,10 @@ export function sanitizeEffect(input, index = 0) {
   if (!STAT_KEY_SET.has(stat) && !isCustomBuffStatKey(stat)) {
     throw new Error(`第 ${index + 1} 条效果的「属性」不是合法增益字段：${stat ?? ''}`)
   }
-  const kind = EFFECT_KINDS.has(raw.kind) ? raw.kind : 'fixed'
+  const kind = normalizeBuffEffectKind(raw.kind)
+  if (kind === null) {
+    throw new Error(`第 ${index + 1} 条效果的「类型」不合法：${String(raw.kind ?? '')}`)
+  }
   const value = toNumber(raw.value)
   const maxStacks = Math.max(1, Math.round(toNumber(raw.maxStacks, 1) || 1))
   const valuePerStack = toNumber(raw.valuePerStack)
@@ -228,7 +231,7 @@ export function sanitizeEffect(input, index = 0) {
           : [String(raw.elementFilter)],
     kind,
     stat,
-    value: (kind === 'fixed' || kind === 'additionalDamage') && !raw.stackable ? value : 0,
+    value: kind === 'fixed' && !raw.stackable ? value : 0,
     stackable: Boolean(raw.stackable),
     maxStacks,
     valuePerStack: kind === 'stacked' ? valuePerStack || value : valuePerStack,
@@ -239,20 +242,6 @@ export function sanitizeEffect(input, index = 0) {
     })(),
     enabledDefault: raw.enabledDefault === false ? false : true,
     note: typeof raw.note === 'string' ? raw.note : '',
-  }
-  if (kind === 'additionalDamage') {
-    effect.additionalDamage = isPlainObject(raw.additionalDamage)
-      ? {
-          onlyPolarDisorder: raw.additionalDamage.onlyPolarDisorder === true,
-          ...(['skillLevelBasic','skillLevelDodge','skillLevelAssist','skillLevelSpecial','skillLevelChainUltimate'].includes(String(raw.additionalDamage.ratioLevelSource ?? ''))
-            ? { ratioLevelSource: String(raw.additionalDamage.ratioLevelSource) }
-            : {}),
-          ...(Number.isFinite(Number(raw.additionalDamage.ratioPercentPerLevel)) &&
-          Number(raw.additionalDamage.ratioPercentPerLevel) !== 0
-            ? { ratioPercentPerLevel: Number(raw.additionalDamage.ratioPercentPerLevel) }
-            : {}),
-        }
-      : {}
   }
   if (kind === 'convert') {
     const convert = isPlainObject(raw.convert) ? raw.convert : {}

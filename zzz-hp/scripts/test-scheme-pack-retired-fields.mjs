@@ -1,9 +1,8 @@
 /**
- * 校验：桌面那份真实方案包（含旧扁平 extraGains 的退役字段）现在能否导入，
+ * 校验含旧字段的隔离方案包如何读入，
  * 以及真正承载招式条件的旧数据是否仍被拒。运行：npx vite-node scripts/test-scheme-pack-retired-fields.mjs
  */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 
 const storage = new Map()
 Object.defineProperty(globalThis, 'localStorage', {
@@ -22,6 +21,7 @@ const { importDamageCalcHistory, exportDamageCalcHistory } = await import(
   '../src/utils/damageCalcHistory.ts'
 )
 const { containsRetiredSkillData } = await import('../src/utils/retiredSkillFormat.ts')
+const { normalizeExtraGains } = await import('../src/utils/extraBuffCalc.ts')
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -100,14 +100,65 @@ const affix = {
 check('词条条目上的退役字段仍判为旧数据', containsRetiredSkillData(affix), true)
 check('含该字段的词条包仍被拒绝', importDamageCalcHistory(JSON.stringify(affix)).errors.length > 0, true)
 
-// 5) 真实桌面文件（若存在）：只读确认判定结果
-try {
-  const real = readFileSync('C:/Users/17601/Desktop/方案库/zzz-hp-schemes-2026-12-01原始.json', 'utf8')
-  const parsed = JSON.parse(real)
-  check('真实桌面包不再被判为旧招式数据', containsRetiredSkillData(parsed) === false)
-} catch {
-  console.log('SKIP  桌面真实包不存在，跳过只读核对')
+// 5) 附加伤害旧方案按原流程读入，新类型按现行招式定义往返。
+const mainSkillId = 'sk-yanagi-disorder-mv0l7pqa'
+const newSkill = {
+  id: 't38-fixed-zero', agentId: 'yanagi', name: 'T38 附加测试', source: 'custom',
+  damageType: 'additionalDamage', skillTypes: [], baseMult: 0,
+  multiplierMode: 'fixed', multiplierCorrectionPercent: 80,
 }
+const groupId = 't38-kept-group'
+const schemeId = 's:/T38 隔离方案'
+const prepared = [
+  { id: 't38-main', skillId: mainSkillId, skillSource: 'preset' },
+  { id: 't38-group', skillGroupId: groupId, skillSource: 'custom' },
+]
+const flow = prepared.map(({ id }, index) => ({
+  id: 't38-flow-' + index, preparedId: id, ownerAgentId: 'yanagi',
+  count: index + 1, staggerPhase: 'normal', critMode: 'expected',
+}))
+const oldPack = {
+  ...flatPack,
+  customSkills: [newSkill],
+  skillGroups: [{
+    id: groupId, agentId: 'yanagi', name: 'T38 旧组', source: 'custom',
+    members: [{ skillId: mainSkillId, order: 0, count: 1, includeInFlow: true }],
+  }],
+  schemes: {
+    [schemeId]: {
+      id: schemeId, name: 'T38 隔离方案', folder: '', savedAt: 1,
+      teamSlots: [{ agentId: 'yanagi' }], activeSlot: 0, slots: [{ prepared, flow }],
+      panelState: {
+        extraGains: [{
+          id: 't38-extra', name: 'T38 含旧效果', applySlot: 'team', sourceSlot: 0,
+          effects: [
+            { id: 't38-legacy', kind: 'additionalDamage', stat: 'mastery', value: 3200 },
+            { id: 't38-legal', kind: 'fixed', stat: 'atk', value: 99 },
+          ],
+        }],
+      },
+    },
+  },
+}
+const t38Import = importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'replace' })
+check('T38 隔离方案正常导入', t38Import.errors.length === 0, JSON.stringify(t38Import.errors))
+const t38Export = JSON.parse(exportDamageCalcHistory([]))
+const t38Restored = t38Export.schemes[schemeId]
+// 与 PanelCalcSection.loadSnapshot 一致，打开方案时沿现有入口归一化。
+const restoredEffects = normalizeExtraGains(t38Restored?.panelState?.extraGains).gains[0]?.effects ?? []
+check('T38 仅保留同卡的合法固定效果', restoredEffects.length === 1 &&
+  restoredEffects[0].id === 't38-legal' && restoredEffects[0].value === 99)
+check('T38 旧流程仍按保存的次数与准备项', t38Restored?.slots?.[0]?.flow?.length === 2 &&
+  t38Restored.slots[0].flow.every((row, index) => row.count === flow[index].count && row.preparedId === flow[index].preparedId))
+check('T38 原招式和组在准备项与成员中按 ID 保留',
+  t38Restored?.slots?.[0]?.prepared?.[0]?.skillId === mainSkillId &&
+  t38Restored.slots[0].prepared[1]?.skillGroupId === groupId &&
+  t38Export.skillGroups.find(({ id }) => id === groupId)?.members?.[0]?.skillId === mainSkillId)
+const restoredSkill = t38Export.customSkills.find(({ id }) => id === newSkill.id)
+check('T38 新类型的固定 0 与独立修正读回一致', restoredSkill?.damageType === 'additionalDamage' &&
+  restoredSkill.multiplierMode === 'fixed' && restoredSkill.baseMult === 0 && restoredSkill.multiplierCorrectionPercent === 80)
+check('T38 导出方案可以再次导入', importDamageCalcHistory(JSON.stringify(t38Export), { mode: 'replace' }).errors.length === 0)
+
 
 if (failed) {
   console.error(`\n${failed} failed`)

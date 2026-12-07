@@ -129,6 +129,7 @@ type AlignedFormulaResultKey =
   | 'attributeAnomalyExpected'
   | 'anomalyReleaseExpected'
   | 'disorderExpected'
+  | 'additionalDamageExpected'
   | 'turbulenceExpected'
   | 'radianceExpected'
 
@@ -460,6 +461,52 @@ const formulaValueTips = computed(() => {
           <StatValueWithSources
             :value="formatNumber(calcParts.radianceExpected)"
             :groups="valueTips.radianceExpected"
+          />
+        </p>
+        </template>
+        <template v-else-if="anomalySubKind === 'additionalDamage'">
+        <h4 class="result-subsection-title">附加伤害</h4>
+        <p>
+          附加伤害基值：
+          <StatValueWithSources
+            :value="formatNumber(calcParts.additionalDamageBase ?? 0)"
+            :groups="valueTips.additionalDamageBase"
+          />
+        </p>
+        <p>
+          紊乱增伤区：
+          <StatValueWithSources
+            :value="formatCalcPlain(calcParts.disorderDmgBonusZone)"
+            :groups="valueTips.disorderDmgBonusZone"
+          />
+        </p>
+        <p>紊乱暴击区（暴击率=0）：1</p>
+        <p>
+          紊乱暴击区（暴击率=1）：
+          <StatValueWithSources
+            :value="formatCalcPlain(calcParts.disorderFullCritZone)"
+            :groups="valueTips.disorderCritZone"
+          />
+        </p>
+        <p class="result-total">
+          附加伤害（暴击率=0）：
+          <StatValueWithSources
+            :value="formatNumber(calcParts.additionalDamageExpectedNoCrit ?? 0)"
+            :groups="valueTips.additionalDamageExpected"
+          />
+        </p>
+        <p class="result-total">
+          附加伤害（暴击率=1）：
+          <StatValueWithSources
+            :value="formatNumber(calcParts.additionalDamageExpectedFullCrit ?? 0)"
+            :groups="valueTips.additionalDamageExpected"
+          />
+        </p>
+        <p class="result-total">
+          附加伤害期望伤害：
+          <StatValueWithSources
+            :value="formatNumber(calcParts.additionalDamageExpected ?? 0)"
+            :groups="valueTips.additionalDamageExpected"
           />
         </p>
         </template>

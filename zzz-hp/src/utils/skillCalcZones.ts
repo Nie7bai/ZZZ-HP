@@ -209,6 +209,35 @@ export function buildSkillCalcZoneRows(
     zoneValue: zone.value,
   }))
 
+  if (damageType === 'additionalDamage') {
+    // 附加伤害段（Spec §3.2）：基值已含本招固定倍率与修正，只乘异常公共乘区与紊乱增伤/暴击，不重复乘主段倍率。
+    push(rows, '附加伤害基值', result.additionalDamageBase ?? 0, true)
+    push(rows, '防御区', result.defenseMultiplier)
+    push(rows, '抗性区', result.resistanceMultiplier)
+    push(rows, staggerZoneLabel(result), result.staggerMultiplier)
+    push(rows, '易伤区', result.anomalyVulnerableMultiplier)
+    push(rows, '精通区', result.masteryZone)
+    push(rows, '等级区', result.levelZone)
+    if (isActiveZone(result.mutationZone)) {
+      push(rows, '异化系数', result.mutationZone)
+    }
+    push(rows, '特殊乘区', result.specialMultiplier)
+    push(rows, '增伤区', result.dmgMultiplier)
+    const hasCritZone = isActiveZone(result.disorderFullCritZone)
+    push(rows, '紊乱增伤区', result.disorderDmgBonusZone)
+    if (hasCritZone) {
+      push(rows, '紊乱暴击区', result.disorderFullCritZone)
+    }
+    pushAnomalyFinalDamages(rows, {
+      hasCritZone,
+      finalDmgMultiplier: result.finalDmgMultiplier,
+      critDamage: result.additionalDamageExpectedFullCrit ?? 0,
+      expectedDamage: result.additionalDamageExpected ?? 0,
+      noCritDamage: result.additionalDamageExpectedNoCrit ?? 0,
+    })
+    return rows
+  }
+
   if (damageType === 'radiance' && result.remielSelfRadianceActive) {
     pushRemielSelfRadianceRows(rows, result)
     return rows
@@ -283,13 +312,6 @@ export function buildSkillCalcZoneRows(
       push(rows, '紊乱倍率修正', result.disorderMultFactor)
     }
     push(rows, '紊乱倍率区', result.disorderZone)
-    const additionalFlat = result.additionalDamageFlat ?? 0
-    if (additionalFlat > 0) {
-      rows.push({
-        label: '附加伤害（基础加法项）',
-        value: additionalFlat.toLocaleString('en-US'),
-      })
-    }
     push(rows, '紊乱增伤区', result.disorderDmgBonusZone)
     if (hasCritZone) {
       push(rows, '紊乱暴击区', result.disorderFullCritZone)
@@ -495,7 +517,6 @@ const DISORDER_TERM_ORDER = [
 
 /** 提供者块内部的展示顺序：补偿倍率在持续时间之前 */
 export function disorderTermOrder(label: string): number {
-  if (label.startsWith('附加伤害')) return 100
   const index = DISORDER_TERM_ORDER.indexOf(label)
   return index >= 0 ? index : 50
 }
@@ -509,7 +530,6 @@ export function disorderTermOrder(label: string): number {
 export function disorderSectionOf(label: string, zoneKey?: string): DisorderSectionKey | null {
   if (RESULT_ZONE_LABELS.has(label)) return null
   if (zoneKey) return 'tailExtra'
-  if (label.startsWith('附加伤害')) return 'termTrigger'
   for (const [key, labels] of Object.entries(DISORDER_SECTION_LABELS) as Array<
     [DisorderSectionKey, Set<string>]
   >) {

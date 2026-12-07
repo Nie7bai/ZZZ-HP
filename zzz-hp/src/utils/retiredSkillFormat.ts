@@ -12,7 +12,7 @@ export const RETIRED_SKILL_DATA_MESSAGE = '文件包含已退役的招式小类�
  * 让整包导入被一票否决。导出侧因此改为**剥掉**而不是原样带出。
  */
 function carriesSkillConditions(value: Record<string, unknown>): boolean {
-  // 现行 BuffEffect 一定带 kind（fixed/stacked/convert/additionalDamage）；旧扁平额外
+  // 现行 BuffEffect 一定带 kind（fixed/stacked/convert）；旧扁平额外
   // 增益只有 stat + value、没有 kind，那种记录读取时按「缺 effects」整张丢弃。
   if (typeof value.kind === 'string' && typeof value.stat === 'string') return true
   return typeof value.target === 'string' &&

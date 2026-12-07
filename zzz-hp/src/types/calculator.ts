@@ -62,6 +62,7 @@ export type BuffScope =
   | 'turbulence'
   | 'anomalyRelease'
   | 'radiance'
+  | 'additionalDamage'
   | 'mutation'
 
 export const BUFF_SCOPE_OPTIONS: { id: BuffScope; label: string }[] = [
@@ -94,6 +95,8 @@ export type BuffDamageType =
   | 'disorder'
   | 'radiance'
   | 'anomalyRelease'
+  /** 附加伤害（T38）：异常类独立招式可作为增益类型条件 */
+  | 'additionalDamage'
 
 export interface BuffDamageTypeOption {
   id: BuffDamageType
@@ -106,7 +109,7 @@ export interface BuffDamageTypeGroup {
   types: BuffDamageTypeOption[]
 }
 
-/** 界面顺序：直伤 3 + 异常 5（异常内按 属性异常 / 乱流 / 紊乱 / 耀变 / 异放） */
+/** 界面顺序：直伤 3 + 异常 6（异常内按 属性异常 / 乱流 / 紊乱 / 耀变 / 异放 / 附加伤害） */
 export const BUFF_DAMAGE_TYPE_GROUPS: BuffDamageTypeGroup[] = [
   {
     id: 'direct',
@@ -126,6 +129,7 @@ export const BUFF_DAMAGE_TYPE_GROUPS: BuffDamageTypeGroup[] = [
       { id: 'disorder', label: '紊乱' },
       { id: 'radiance', label: '耀变' },
       { id: 'anomalyRelease', label: '异放' },
+      { id: 'additionalDamage', label: '附加伤害' },
     ],
   },
 ]
@@ -143,20 +147,17 @@ export const BUFF_APPLY_TARGET_LABELS = { self: '自身', team: '全队', teamma
 export type BuffApplyTarget = keyof typeof BUFF_APPLY_TARGET_LABELS
 /** 增益作用情况：全局 / 仅失衡期 / 仅非失衡期 */
 export type BuffApplySituation = 'global' | 'stagger' | 'non_stagger'
-/**
- * 效果类型。
- * `additionalDamage`：附加伤害项——来源属性 × 比例% 的固定伤害，
- * 逐项 round 后求和，只在适用伤害类型（目前为紊乱/极性紊乱）里作为基础加法项参与。
- */
-export type BuffEffectKind = 'fixed' | 'stacked' | 'convert' | 'additionalDamage'
+/** 效果类型。旧存档里的已退役种类（如 `additionalDamage`）按显式无效种类拒收。 */
+export type BuffEffectKind = 'fixed' | 'stacked' | 'convert'
 export type DamageCalcKind = 'direct' | 'anomaly'
-/** 异常伤害子类：属性异常 / 紊乱 / 乱流 / 异放 / 耀变 */
+/** 异常伤害子类：属性异常 / 紊乱 / 乱流 / 异放 / 耀变 / 附加伤害 */
 export type AnomalyDamageSubKind =
   | 'attributeAnomaly'
   | 'disorder'
   | 'turbulence'
   | 'anomalyRelease'
   | 'radiance'
+  | 'additionalDamage'
 export type StaggerPhase = 'normal' | 'stagger'
 /** 转模读取局外/局内面板，或自行设置基础值 */
 export type ConvertPanelSource = 'external' | 'final' | 'manual'
@@ -407,16 +408,6 @@ export type BuffStatKey = Exclude<keyof BuffStatModifiers, 'custom'>
  */
 export type CustomBuffStatKey = `custom:${string}`
 
-/** 附加伤害：来源属性 × 比例% 的固定伤害，逐项 round 后求和 */
-export interface BuffEffectAdditionalDamage {
-  /** 仅极性紊乱（招式存在极性紊乱配置时才计入） */
-  onlyPolarDisorder?: boolean
-  /** 倍率随技能等级：来源大类（缺省 = 固定倍率） */
-  ratioLevelSource?: SkillConvertFromKey
-  /** 每级倍率增量（百分点）；L1 用效果的 value */
-  ratioPercentPerLevel?: number
-}
-
 export interface BuffEffectConvert {
   from: ConvertFromKey
   /** external/final 读面板；manual 自行设置基础值（不看面板） */
@@ -502,8 +493,6 @@ export interface BuffEffect {
   valuePerStack?: number
   defaultStacks?: number
   convert?: BuffEffectConvert
-  /** 附加伤害配置；kind='additionalDamage' 时有效（stat=来源属性，value=比例%） */
-  additionalDamage?: BuffEffectAdditionalDamage
   /**
    * 用户侧「额外增益」的效果（2026-09-24 阶段 3 起并入统一收集）。
    * 它没有勾选状态 —— **加入即已勾选**：`isEffectEnabled` 见到这个标志直接返回 true。
@@ -535,6 +524,11 @@ export type DamageEventKind =
   | 'anomalyRelease'
   | 'turbulence'
   | 'radiance'
+  /**
+   * 附加伤害（T38）：异常类独立招式。固定倍率计入本段基值，
+   * 按异常类触发者精通与事件链路结算三档结果。
+   */
+  | 'additionalDamage'
 
 export interface DamageEvent {
   id: string
@@ -584,6 +578,11 @@ export interface DamageEventMultOverrides {
   radianceMultFactor?: number | null
   specialMult?: number | null
   specialMultFactor?: number | null
+  /**
+   * 附加伤害固定倍率%（含准备项增量；事件模式不写）。
+   * 该段基值已内含倍率，结算阶段不再乘主段倍率。
+   */
+  additionalDamageMult?: number | null
 }
 
 // ===================== 招式库（新架构） =====================

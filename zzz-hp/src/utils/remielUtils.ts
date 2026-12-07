@@ -15,9 +15,9 @@ export function isLuminousAgent(
   return isLuminousElement(agent?.element ?? null)
 }
 
-/** 旧四类异常事件（非耀变） */
+/** 非耀变异常事件（旧四类 + 附加伤害） */
 export function isLegacyAnomalyEventKind(kind: DamageEventKind): boolean {
-  return kind === 'attributeAnomaly' || kind === 'disorder' || kind === 'turbulence' || kind === 'anomalyRelease'
+  return kind === 'attributeAnomaly' || kind === 'disorder' || kind === 'turbulence' || kind === 'anomalyRelease' || kind === 'additionalDamage'
 }
 
 /**

@@ -295,7 +295,9 @@ function onDamageTypeUserChange(event: Event) {
   const next = (event.target as HTMLSelectElement).value as SkillDamageType
   form.value.damageType = next
   if (skillNeedsDualAgents(next)) form.value.skillTypes = []
-  if (!supportsSkillGrowth(next) && form.value.multiplierMode === 'growth') {
+  if (next === 'additionalDamage') {
+    form.value.multiplierMode = 'fixed'
+  } else if (!supportsSkillGrowth(next) && form.value.multiplierMode === 'growth') {
     form.value.multiplierMode = 'event'
   }
   if (next !== 'disorder') form.value.isPolarDisorder = false
@@ -894,7 +896,8 @@ defineExpose({
             <div class="field-row skill-multiplier-settings">
               <label class="field">
                 <span class="field-label">倍率模式</span>
-                <select v-model="form.multiplierMode" class="field-input" @change="onMultiplierModeChange">
+                <output v-if="form.damageType === 'additionalDamage'" class="field-input">{{ SKILL_MULTIPLIER_MODE_LABELS.fixed }}</output>
+                <select v-else v-model="form.multiplierMode" class="field-input" @change="onMultiplierModeChange">
                   <option value="fixed">{{ SKILL_MULTIPLIER_MODE_LABELS.fixed }}</option>
                   <option v-if="growthSupported" value="growth">{{ SKILL_MULTIPLIER_MODE_LABELS.growth }}</option>
                   <option value="event">{{ SKILL_MULTIPLIER_MODE_LABELS.event }}</option>

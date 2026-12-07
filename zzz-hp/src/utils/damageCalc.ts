@@ -1,7 +1,6 @@
 import type {
   AnomalyDamageSubKind,
   BaseDamageSource,
-  CharacterAttrKey,
   DamageEventCritMode,
   SkillDamageType,
   SkillIntrinsicMultipliers,
@@ -41,6 +40,7 @@ import { buildStageTrace, resolveDamageChainId, type StageDefinition, type Stage
 import { evaluateStageValue } from '@/zones/stageEval'
 import {
   applyMutationZone,
+  computeAdditionalDamageZones,
   computeAnomalyReleaseZones,
   computeAttributeAnomalyZones,
   computeDisorderZones,
@@ -104,15 +104,11 @@ export interface DamageCalcInput {
   /** 最终伤害%（独立乘区，直伤链最后一道：普通直伤 / 命破 / 锋御） */
   combatFinalDmgBonus?: number
   /**
-   * 附加伤害项（目前只用于紊乱/极性紊乱）：
-   * 每项 = round(来源属性 × 比例% / 100)，逐项 round 后求和；
-   * 来源属性取**异常类触发者**最终面板；参与后续全部乘区，但不乘紊乱倍率区。
+   * 「附加伤害」段的独立固定倍率%（本事件自己的招式倍率）：
+   * 每击基值 = round(异常类触发者局内精通 × 本值 / 100 × 倍率修正 / 100)。
+   * 缺省表示本事件没有附加段；固定倍率 0 按实值结算。
    */
-  combatAdditionalDamage?: ReadonlyArray<{
-    stat: CharacterAttrKey
-    ratioPercent: number
-    onlyPolarDisorder?: boolean
-  }>
+  additionalDamageMultOverride?: number | null
   /** 锐化伤害提升%（独立乘区，仅锐化路径生效；锋御专属） */
   combatSharpenDmgBonus?: number
   /** 锐爆伤害加成%（仅锐化路径） */
@@ -375,15 +371,14 @@ export interface DamageCalcResult {
   turbulenceFullCritZone: number
   /** 异常基础期望（不含子类增伤/倍率/暴击区；本人耀变时为蕾米埃尔异常基础） */
   anomalyBaseExpected: number
-  /** 附加伤害合计（已逐项 round；仅紊乱/极性紊乱有值，其余为 0） */
-  additionalDamageFlat?: number
-  /** 附加伤害明细（来源属性值 × 倍率% → 逐项 round 后的固定伤害） */
-  additionalDamageBreakdown?: Array<{
-    stat: CharacterAttrKey
-    statValue: number
-    ratioPercent: number
-    amount: number
-  }>
+  /** 「附加伤害」段每击基值 = round(触发者精通 × 固定倍率% / 100 × 修正% / 100) */
+  additionalDamageBase?: number
+  /** 「附加伤害」段期望伤害（已乘异化、最终伤害、自定义乘区与链上调整，并按击取整） */
+  additionalDamageExpected?: number
+  /** 「附加伤害」段不暴击伤害（同上口径，按击取整） */
+  additionalDamageExpectedNoCrit?: number
+  /** 「附加伤害」段必暴击伤害（同上口径，按击取整） */
+  additionalDamageExpectedFullCrit?: number
   /** 是否走蕾米埃尔本人耀变专用公式 */
   remielSelfRadianceActive?: boolean
   remielSelfAnomalyBase?: number
@@ -663,6 +658,19 @@ function computeGeneralAndAnomalyBase(options: {
     masteryZone *
     levelZone *
     Math.max(0, specialMultiplier)
+  /**
+   * 异常公共乘区（不含基础攻击项）：增伤 × 防御 × 抗性 × 失衡 × 易伤 × 精通区 × 等级区 × 特殊。
+   * 附加段以自身取整基值乘这一整份乘数（Spec §3.2），不能由异常基础反推。
+   */
+  const anomalyCommonFactor =
+    dmgMultiplier *
+    defenseMultiplier *
+    resistanceMultiplier *
+    Math.max(0, staggerMultiplier) *
+    Math.max(0, anomalyVulnerableMultiplier) *
+    masteryZone *
+    levelZone *
+    Math.max(0, specialMultiplier)
 
   return {
     baseDamage,
@@ -692,6 +700,7 @@ function computeGeneralAndAnomalyBase(options: {
     masteryZone,
     levelZone,
     anomalyBaseExpected,
+    anomalyCommonFactor,
   }
 }
 
@@ -700,12 +709,18 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   const staggerPhase = input.staggerPhase ?? 'stagger'
   const useSharpenFormula = Boolean(input.useSharpenFormula) && !input.isMbMainAgent
   const subKind = input.anomalySubKind ?? 'attributeAnomaly'
+  /**
+   * 附加伤害是独立的异常类事件（Spec §3.1）。子类 id 由类型层登记；
+   * 这里按字符串判定，登记前后都能识别。
+   */
+  const isAdditionalDamageEvent = String(subKind) === 'additionalDamage'
   const useTriggerBase =
     (subKind === 'attributeAnomaly' ||
       subKind === 'turbulence' ||
       subKind === 'anomalyRelease' ||
       subKind === 'disorder' ||
-      subKind === 'radiance') &&
+      subKind === 'radiance' ||
+      isAdditionalDamageEvent) &&
     Boolean(input.triggerFinalPanel)
 
   const triggerPanel = input.triggerFinalPanel ?? panel
@@ -723,6 +738,11 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     anomalyTrigger: triggerAgentPanel,
   }
   const routingKind = useTriggerBase ? subKind : 'direct'
+  /**
+   * 乘区归属的路由种类：附加伤害沿用异常类身份面板（与紊乱一致）。
+   * 策略表登记该子类前用 anomaly 走同一张表，避免误读招式持有者。
+   */
+  const zoneRoutingKind = isAdditionalDamageEvent ? 'anomaly' : routingKind
   /**
    * 实际采用观察器（计算链路收敛 Spec §2.5 第 2 项）：只在**这里**（正式选面板/取字段的地方）
    * 报告，不重算公式。角色由面板对象identity判定，角色归属仍完全由既有政策决定。
@@ -762,7 +782,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
    * 直伤不启用双代理人，取招式持有者（finalPanel）。
    * 注：招式持有者仅标记「这个伤害事件属于谁」，不参与异常类伤害的乘区归属。
    */
-  const bonusPanel = pickZonePanel(zonePanels, 'anomalyTypeBonus', routingKind)
+  const bonusPanel = pickZonePanel(zonePanels, 'anomalyTypeBonus', zoneRoutingKind)
 
   /** 招式倍率修正（Spec §3.2 第 1 项）：缺省 100，直接 ÷100 作为招式因子。 */
   const correctionFactor = resolveSkillMultiplierCorrectionFactor(
@@ -797,7 +817,9 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
    * （卡芙卡：非失衡期 +40%、失衡期不足 140% 视为 140%）。
    */
   const disorderStaggerFloorRatio =
-    subKind === 'disorder' ? Math.max(0, (input.combatDisorderStaggerFloor ?? 0) / 100) : 0
+    subKind === 'disorder' || isAdditionalDamageEvent
+      ? Math.max(0, (input.combatDisorderStaggerFloor ?? 0) / 100)
+      : 0
   const disorderStaggerFloor =
     disorderStaggerFloorRatio > 0 ? disorderStaggerFloorRatio : null
 
@@ -830,7 +852,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   })
 
   // 异常基础一律攻击力：面板取强度提供者（无则招式持有者）；不跟命破/锋御直伤规则
-  const anomalyBasePanel = pickZonePanel(zonePanels, 'baseAtk', routingKind)
+  const anomalyBasePanel = pickZonePanel(zonePanels, 'baseAtk', zoneRoutingKind)
   const anomalyBaseLevel = useTriggerBase ? triggerAgentLevel : ownerAgentLevel
   const anomalyBaseResistanceElement = input.eventElement && input.eventElement !== '流明'
     ? input.eventElement : useTriggerBase
@@ -862,10 +884,10 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     agentLevel: anomalyBaseLevel,
     resistanceElement: anomalyBaseResistanceElement,
     // 异常基础防御区：穿透取强度提供者（或持有者），减防/无视取异常类触发者
-    defensePanel: composeDefensePanel(zonePanels, routingKind),
+    defensePanel: composeDefensePanel(zonePanels, zoneRoutingKind),
     resPenSource: pickResPenPanel(
       zonePanels,
-      routingKind,
+      zoneRoutingKind,
       input.anomalyTriggerPanel != null,
     ),
     extraResPen: subKind === 'radiance' ? (input.remielRadianceResPen ?? 0) : 0,
@@ -1019,29 +1041,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     durationElement,
   )
 
-  // 只有紊乱/乱流才真正采用这组倍率面板（同一份 multPanel 读数在其它子类里只是顺带算出）
-  const activeAdditionalTerms = (input.combatAdditionalDamage ?? []).filter(
-    (term) => !term.onlyPolarDisorder || hasPolarDisorder,
-  )
-  const additionalDamageBreakdown = activeAdditionalTerms.map((term) => {
-    const statValue =
-      (triggerAgentPanel[term.stat as keyof PanelStats] as number | undefined) ?? 0
-    return {
-      stat: term.stat,
-      statValue,
-      ratioPercent: term.ratioPercent,
-      amount: Math.round(statValue * (term.ratioPercent / 100)),
-    }
-  })
-  const additionalDamageFlat = additionalDamageBreakdown.reduce(
-    (sum, term) => sum + term.amount,
-    0,
-  )
-  // 附加项补乘「除基础攻击外的全部基础乘区」（异常基础 / 基础攻击），再进子类增伤与暴击
-  const additionZoneFactor =
-    triggerParts.baseDamage > 0
-      ? triggerParts.anomalyBaseExpected / triggerParts.baseDamage
-      : 0
+  // 普通紊乱只做原乘法：附加段改为独立事件，不再在此做基础加法项
   const disorder = computeDisorderZones({
     panel: bonusPanel,
     multPanel,
@@ -1050,7 +1050,6 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     zoneMultOverride: input.disorderZoneMultOverride,
     zoneMultFactorOverride: input.disorderZoneMultFactorOverride,
     anomalyBaseExpected: triggerParts.anomalyBaseExpected,
-    additionalAfterZone: additionalDamageFlat * additionZoneFactor,
   })
 
   // 乱流增伤只吃乱流增伤自身字段（不再叠加属性异常增伤）；**只吃自己的**暴击（不再蹭异常暴击）
@@ -1082,6 +1081,27 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     selfRadianceChain,
   })
 
+  /**
+   * 附加伤害段（Spec §3.1—§3.2）：基值取本事件异常类触发者的局内精通，
+   * 乘整份异常公共乘区（精通区来自异常强度提供者），再按紊乱增伤与紊乱暴击出三档。
+   */
+  const additionalDamageSegment = (() => {
+    if (!isAdditionalDamageEvent) return null
+    const fixedPercent = input.additionalDamageMultOverride
+    if (fixedPercent == null || !Number.isFinite(Number(fixedPercent))) return null
+    const additionalDamageBase = Math.round(
+      triggerAgentPanel.mastery * (Math.max(0, Number(fixedPercent)) / 100) * correctionFactor,
+    )
+    return {
+      base: additionalDamageBase,
+      ...computeAdditionalDamageZones({
+        panel: bonusPanel,
+        baseDamage: additionalDamageBase,
+        anomalyCommonFactor: triggerParts.anomalyCommonFactor,
+      }),
+    }
+  })()
+
   const mutationMult = resolveMutationMultiplier(input.mutationZone)
   const applyMutation = (value: number) =>
     applyMutationZone(value, {
@@ -1108,7 +1128,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
         markCombat('combatPierceDmgBonus', 'pierceDmgBonus', 'pierceDmgMultiplier')
       } else markUse(panel, mainParts.usedBaseSource, 'baseDamage', ['baseAtk'])
       markUse(basePanel, 'dmgBonus', 'dmgMultiplier', ['dmgBonus'])
-      const defenseKind = anomalyEvent ? routingKind : 'direct'
+      const defenseKind = anomalyEvent ? zoneRoutingKind : 'direct'
       if (anomalyEvent || !input.isMbMainAgent) {
         const penPanel = pickZonePanel(zonePanels, 'penRate', defenseKind)
         markUse(penPanel, 'penRate', 'defenseFactor', ['penRate'])
@@ -1116,7 +1136,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
         markUse(zonePanels.anomalyTrigger, 'ignoreDefense', 'defenseFactor', ['reduceDefense'])
         markUse(zonePanels.anomalyTrigger, 'reduceDefense', 'defenseFactor', ['reduceDefense'])
       }
-      markUse(anomalyEvent ? pickResPenPanel(zonePanels, routingKind, input.anomalyTriggerPanel != null) : panel,
+      markUse(anomalyEvent ? pickResPenPanel(zonePanels, zoneRoutingKind, input.anomalyTriggerPanel != null) : panel,
         'resPen', 'resistanceMultiplier', ['resPen'])
     } else {
       for (const field of ['inCombatAtk', 'inCombatMastery', 'mutationZone', 'penRate', 'pen', 'resPen', 'radianceResPen'] as const) {
@@ -1166,12 +1186,20 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     } else {
       // 五个子类各报自己的增伤字段：属性异常只报 attributeAnomalyDmgBonus，
       // 异放/乱流/耀变不得把属性异常增伤报成本事件采用的字段
-      const prefix = eventKind === 'attributeAnomaly' ? 'attributeAnomaly' : eventKind
+      const prefix =
+        eventKind === 'attributeAnomaly'
+          ? 'attributeAnomaly'
+          : isAdditionalDamageEvent
+            ? 'disorder'
+            : eventKind
       const bonusResult = `${prefix}DmgBonusZone` as keyof DamageCalcResult
       const critResult = `${prefix}CritZone` as keyof DamageCalcResult
       markUse(bonusPanel, `${prefix}DmgBonus` as keyof PanelStats, bonusResult, ['anomalyTypeBonus'])
       if (critMode === 'expected') markUse(bonusPanel, `${prefix}CritRate` as keyof PanelStats, critResult, ['anomalyCrit'])
       if (critMode !== 'noCrit') markUse(bonusPanel, `${prefix}CritDmg` as keyof PanelStats, critResult, ['anomalyCrit'])
+      if (isAdditionalDamageEvent) {
+        markUse(triggerAgentPanel, 'mastery', 'additionalDamageBase', ['mastery'])
+      }
       if (eventKind === 'attributeAnomaly') {
         markUse(bonusPanel, 'attributeAnomalyMult', 'attributeAnomalyMultZone', ['anomalyTypeBonus'])
         markUse(bonusPanel, 'attributeAnomalyMultFactor', 'attributeAnomalyMultZone', ['anomalyTypeBonus'])
@@ -1226,9 +1254,30 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   for (const key of damageKeys) {
     damageValues[key] = round(damageValues[key] * customZoneProduct, 0)
   }
+  /**
+   * 附加伤害段与主段分开取整：不参与主段倍率区（Spec §3.2）。
+   * 异化、最终伤害与自定义乘区在此收口，链上开关与额外乘区在下面统一结算；
+   * 三档都先保留未取整值，等全部适用因素乘完再按击舍入一次。
+   */
+  const additionalDamageValues = additionalDamageSegment
+    ? {
+        additionalDamageExpected:
+          withFinalDmg(applyMutation(additionalDamageSegment.expected)) * customZoneProduct,
+        additionalDamageExpectedNoCrit:
+          withFinalDmg(applyMutation(additionalDamageSegment.expectedNoCrit)) * customZoneProduct,
+        additionalDamageExpectedFullCrit:
+          withFinalDmg(applyMutation(additionalDamageSegment.expectedFullCrit)) * customZoneProduct,
+      }
+    : {}
+  const additionalDamageKeys = [
+    'additionalDamageExpected',
+    'additionalDamageExpectedNoCrit',
+    'additionalDamageExpectedFullCrit',
+  ] as const
 
   const result: DamageCalcResult = {
     ...damageValues,
+    ...additionalDamageValues,
     baseDamage: round(baseParts.baseDamage, 2),
     baseDamageSource: baseParts.usedBaseSource,
     dmgMultiplier: round(reportedDmgMultiplier, 4),
@@ -1334,8 +1383,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     disorderBaseMultRatio: round(disorder.baseMultRatio, 4),
     disorderCompMultRatio: round(disorder.compMultRatio, 4),
     disorderMultFactor: round(disorder.multFactor, 4),
-    additionalDamageFlat,
-    ...(additionalDamageBreakdown.length ? { additionalDamageBreakdown } : {}),
+    ...(additionalDamageSegment ? { additionalDamageBase: additionalDamageSegment.base } : {}),
     disorderZone: round(disorder.zone, 4),
     disorderUsesFinalMultiplierZone: input.disorderZoneMultOverride != null,
     disorderDmgBonusZone: round(disorder.dmgBonusZone, 4),
@@ -1410,6 +1458,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
       final: result.radianceExpected,
     })
   } else {
+    // 附加伤害段复用紊乱的增伤与暴击口径；mult 固定为 1——固定倍率已计入本段基值，不能再乘一次
     const subtypeZones = subKind === 'attributeAnomaly'
       ? { bonus: result.attributeAnomalyDmgBonusZone, mult: result.attributeAnomalyMultZone, crit: result.attributeAnomalyCritZone, final: result.attributeAnomalyExpected }
       : subKind === 'anomalyRelease'
@@ -1418,9 +1467,11 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
           ? { bonus: result.disorderDmgBonusZone, mult: result.disorderZone, crit: result.disorderCritZone, final: result.disorderExpected }
           : subKind === 'turbulence'
             ? { bonus: result.turbulenceDmgBonusZone, mult: result.turbulenceZone, crit: result.turbulenceCritZone, final: result.turbulenceExpected }
-            : { bonus: result.radianceDmgBonusZone, mult: result.radianceMultZone, crit: result.radianceCritZone, final: result.radianceExpected }
+            : isAdditionalDamageEvent
+              ? { bonus: result.disorderDmgBonusZone, mult: 1, crit: result.disorderCritZone, final: result.additionalDamageExpected }
+              : { bonus: result.radianceDmgBonusZone, mult: result.radianceMultZone, crit: result.radianceCritZone, final: result.radianceExpected }
     Object.assign(stageValues, {
-      base: triggerParts.baseDamage,
+      base: isAdditionalDamageEvent ? result.additionalDamageBase : triggerParts.baseDamage,
       dmg: triggerParts.dmgMultiplier,
       defense: triggerParts.defenseMultiplier,
       resistance: triggerParts.resistanceMultiplier,
@@ -1507,7 +1558,19 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     else if (subKind === 'anomalyRelease') stageValues.final = result.anomalyReleaseExpected
     else if (subKind === 'disorder') stageValues.final = result.disorderExpected
     else if (subKind === 'turbulence') stageValues.final = result.turbulenceExpected
+    else if (isAdditionalDamageEvent) stageValues.final = result.additionalDamageExpected
     else stageValues.final = result.radianceExpected
+  }
+  /**
+   * 附加段同样吃链路开关、链路调整与额外乘区（含仅经 extraStageFactor 生效的自定义乘区），
+   * 在所有适用因素之后按击舍入一次；主段保持既有取整写法，不并入本段。
+   */
+  for (const key of additionalDamageKeys) {
+    const value = result[key]
+    if (typeof value === 'number') result[key] = round(value * stageAdjustment, 0)
+  }
+  if (additionalDamageSegment && typeof result.additionalDamageExpected === 'number') {
+    stageValues.final = result.additionalDamageExpected
   }
   const stageTrace = buildStageTrace(chainId, stageValues, input.chainStages)
   const pipeline =

@@ -104,6 +104,9 @@ const GROWTH_DAMAGE_TYPES = new Set([
   'turbulence',
 ])
 
+/** 仅支持固定倍率的伤害类型（Spec §3.1：附加伤害首版采用固定倍率）。 */
+const FIXED_ONLY_DAMAGE_TYPES = new Set(['additionalDamage'])
+
 /** 与前端 `DEFAULT_SKILL_TALENT_LEVEL` 一致。 */
 const DEFAULT_SKILL_TALENT_LEVEL = 12
 
@@ -219,6 +222,16 @@ export function supportsSkillGrowth(damageType) {
 }
 
 /**
+ * 伤害类型是否只支持固定倍率（Spec §3.1）。
+ *
+ * @param {unknown} damageType
+ * @returns {boolean}
+ */
+function isFixedOnlyDamageType(damageType) {
+  return typeof damageType === 'string' && FIXED_ONLY_DAMAGE_TYPES.has(damageType)
+}
+
+/**
  * 按 `skillTypes` 顺序推断五大类等级键；仅 followUp / destruction 等不可映射类型时返回 null。
  *
  * @param {unknown} skillTypes
@@ -269,6 +282,9 @@ export function resolveSkillMultiplierSettings(skill) {
     return { multiplierMode: 'fixed', multiplierTalentLevelKey: null }
   }
   if (skill.multiplierMode === 'event') {
+    if (isFixedOnlyDamageType(skill.damageType)) {
+      return { multiplierMode: 'fixed', multiplierTalentLevelKey: null }
+    }
     return { multiplierMode: 'event', multiplierTalentLevelKey: null }
   }
   if (skill.multiplierMode === 'fixed') {
@@ -559,6 +575,12 @@ export function normalizeSkillMultiplierDefinition(request, options = {}) {
     : null
   assertSkillMultiplierFieldsCompatibleForWrite(request)
   const multiplierMode = readRequestedMultiplierMode(request, previous, isPatch)
+  if (multiplierMode !== 'fixed' && isFixedOnlyDamageType(damageType)) {
+    throw new SkillMultiplierValidationError(
+      '附加伤害招式只支持固定倍率',
+      'multiplierMode',
+    )
+  }
   const multiplierCorrectionPercent = resolveCorrectionPercent(
     request,
     previous,

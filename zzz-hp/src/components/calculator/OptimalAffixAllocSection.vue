@@ -206,7 +206,7 @@ const emptyBangboo: BangbooBuffDoc = {
 }
 
 type DetailTab = 'diff' | 'process' | 'curve'
-type AnomalyMetric = 'attributeAnomaly' | 'disorder' | 'turbulence' | 'anomalyRelease' | 'radiance'
+type AnomalyMetric = 'attributeAnomaly' | 'disorder' | 'turbulence' | 'anomalyRelease' | 'radiance' | 'additionalDamage'
 type CurveMode = 'cumulative' | 'marginal'
 
 /** 本模块需手动选择直伤/异常；未选时只展示模式入口。默认跟随招式流程的首个伤害类型 */
@@ -1094,6 +1094,18 @@ const anomalyChartList = computed(() => {
         },
       ],
     },
+    {
+      key: 'additionalDamage' as AnomalyMetric,
+      title: '附加伤害期望伤害',
+      series: [
+        {
+          key: 'additionalDamage',
+          label: '附加伤害期望',
+          color: '#c08457',
+          values: anomalyPoints.value.map((p) => p.additionalDamageExpected),
+        },
+      ],
+    },
   ]
   const sub = anomalySubKind.value
   return all.filter((item) => item.key === sub)
@@ -1646,6 +1658,7 @@ function metricOf(result: DamageCalcResult, grandTotal?: number) {
   if (anomalyChartMetric.value === 'turbulence') return result.turbulenceExpected
   if (anomalyChartMetric.value === 'anomalyRelease') return result.anomalyReleaseExpected
   if (anomalyChartMetric.value === 'radiance') return result.radianceExpected
+  if (anomalyChartMetric.value === 'additionalDamage') return result.additionalDamageExpected ?? 0
   return result.attributeAnomalyExpected
 }
 
@@ -4350,7 +4363,9 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
                 ? '异放伤害'
                 : anomalySubKind === 'radiance'
                   ? '耀变伤害'
-                  : '异常伤害'
+                  : anomalySubKind === 'additionalDamage'
+                    ? '附加伤害'
+                    : '异常伤害'
         }}
       </p>
 

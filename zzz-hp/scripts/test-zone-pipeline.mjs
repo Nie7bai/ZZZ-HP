@@ -28,10 +28,10 @@ function check(name, run) {
 
 console.log('[1] 内置链路')
 
-check('九条链路：直伤三条 + 异常通用 + 四子类 + 蕾米本人耀变', () => {
+check('内置链路包含原有链路和独立附加伤害', () => {
   assert.deepEqual(
     BUILT_IN_DAMAGE_CHAINS.map((chain) => chain.id),
-    ['direct', 'sharpen', 'pierce', 'anomaly', 'attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance', 'radiance-self'],
+    ['direct', 'sharpen', 'pierce', 'anomaly', 'attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance', 'additionalDamage', 'radiance-self'],
   )
 })
 

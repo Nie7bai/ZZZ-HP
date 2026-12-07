@@ -432,27 +432,10 @@ export function resolveEffectBaseValue(effect: BuffEffect, stacks: number): numb
     const used = Math.min(max, Math.max(0, stacks))
     return per * used
   }
-  if (effect.kind === 'convert' || effect.kind === 'additionalDamage') {
+  if (effect.kind === 'convert') {
     return 0
   }
   return effect.value ?? 0
-}
-
-/**
- * 附加伤害倍率（已按技能等级换算）：
- * `value + ratioPercentPerLevel × (等级 − 1)`；缺省等级来源 = 固定。
- */
-export function resolveAdditionalDamageRatio(
-  effect: BuffEffect,
-  skillTalentLevels?: Partial<SkillTalentLevels> | null,
-): number {
-  const base = Number(effect.value) || 0
-  const source = effect.additionalDamage?.ratioLevelSource
-  if (!source) return base
-  const talentKey = SKILL_CONVERT_FROM_TO_TALENT_KEY[source]
-  const raw = Number(skillTalentLevels?.[talentKey])
-  const level = Number.isFinite(raw) && raw > 0 ? raw : 1
-  return base + (effect.additionalDamage?.ratioPercentPerLevel ?? 0) * (level - 1)
 }
 
 export function resolveConvertValue(
@@ -1019,9 +1002,19 @@ function normalizeApplySituation(value: unknown): BuffApplySituation {
   return 'global'
 }
 
-function normalizeKind(value: unknown): BuffEffectKind {
-  if (value === 'stacked' || value === 'convert' || value === 'additionalDamage') return value
-  return 'fixed'
+/** 读入可接受的现行效果种类。 */
+const STORED_BUFF_EFFECT_KINDS: readonly BuffEffectKind[] = ['fixed', 'stacked', 'convert']
+
+/**
+ * 效果种类的读入归一：缺省（null / undefined / 空串）沿用既有默认 `fixed`；
+ * 显式无效种类返回 null，由调用方只过滤该条效果，不把旧倍率解释成固定增益。
+ */
+function normalizeKind(value: unknown): BuffEffectKind | null {
+  if (value == null || value === '') return 'fixed'
+  if (typeof value !== 'string') return null
+  return (STORED_BUFF_EFFECT_KINDS as readonly string[]).includes(value)
+    ? (value as BuffEffectKind)
+    : null
 }
 
 function normalizeStat(value: unknown): BuffStatKey | CustomBuffStatKey {
@@ -1121,6 +1114,9 @@ export function normalizeBuffEffect(value: unknown): BuffEffect | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
   const entry = value as Record<string, unknown>
   if (findRetiredSkillField(entry)) return null
+  // 显式无效种类（含旧存档里的已退役种类）只拒收该条效果，由上层保留其余合法项与 ID。
+  const kind = normalizeKind(entry.kind)
+  if (kind == null) return null
   // 属性异常子类和作用域字段先统一到现行命名。
   const legacyMigrated = migrateAttributeAnomalyNamingDeep({
     scope: entry.scope,
@@ -1162,7 +1158,7 @@ export function normalizeBuffEffect(value: unknown): BuffEffect | null {
       : undefined,
     skillTargetsPendingReview: entry.skillTargetsPendingReview === true ? true : undefined,
     elementFilter: normalizeElementFilter(entry.elementFilter),
-    kind: normalizeKind(entry.kind),
+    kind,
     stat: normalizeStat(entry.stat),
     value: readNumber(entry.value),
     stackable: Boolean(entry.stackable),
@@ -1175,23 +1171,6 @@ export function normalizeBuffEffect(value: unknown): BuffEffect | null {
       return Math.max(0, n)
     })(),
     convert: normalizeConvert(entry.convert),
-    additionalDamage:
-      entry.additionalDamage && typeof entry.additionalDamage === 'object'
-        ? (() => {
-            const raw = entry.additionalDamage as Record<string, unknown>
-            const levelRaw = raw.ratioLevelSource
-            const perLevel = Number(raw.ratioPercentPerLevel)
-            return {
-              onlyPolarDisorder: raw.onlyPolarDisorder === true,
-              ...(typeof levelRaw === 'string' && isSkillConvertFromKey(levelRaw)
-                ? { ratioLevelSource: levelRaw }
-                : {}),
-              ...(Number.isFinite(perLevel) && perLevel !== 0
-                ? { ratioPercentPerLevel: perLevel }
-                : {}),
-            }
-          })()
-        : undefined,
     enabledDefault: entry.enabledDefault === false ? false : true,
     note: typeof entry.note === 'string' ? entry.note : '',
   })
@@ -1205,12 +1184,6 @@ export function normalizeBuffEffect(value: unknown): BuffEffect | null {
   // 叠层结算只用 valuePerStack×层数；转模只用 convert.*。value 为历史冗余，统一清零以免脏数据回写。
   if (effect.kind === 'stacked' || effect.stackable || effect.kind === 'convert') {
     effect.value = 0
-  }
-  // 附加伤害不产生面板修饰；value 是比例%，必须保留
-  if (effect.kind === 'additionalDamage') {
-    effect.valuePerStack = 0
-    effect.maxStacks = 1
-    effect.stackable = false
   }
   if (!effect.skillTargetsPendingReview && hasSkillCondition(effect)) {
     const targets = getEffectSkillTargets(effect)
@@ -1444,17 +1417,13 @@ export function effectSummaryLabel(
   const applyProf = formatApplyProfessionLabel(effect)
   const elementLabel = formatElementFilterLabel(effect)
   const gate = formatTeamProfessionGateLabel(effect)
-  const rawStatText = statLabelFn?.(effect.stat) ?? effect.stat
-  const statText =
-    effect.kind === 'additionalDamage' ? statLabelWithoutUnit(rawStatText) : rawStatText
+  const statText = statLabelFn?.(effect.stat) ?? effect.stat
   const amount =
     effect.kind === 'stacked'
       ? `${effect.valuePerStack ?? 0}×叠层`
       : effect.kind === 'convert'
         ? convertSummaryLabel(effect.convert)
-        : effect.kind === 'additionalDamage'
-          ? formatAdditionalDamageRatioText(effect)
-          : `${effect.value ?? 0}`
+        : `${effect.value ?? 0}`
   const parts: string[] = [target]
   if (skillPrefix) parts.push(`招式·${skillPrefix}`)
   if (typeText) parts.push(typeText)
@@ -1481,32 +1450,6 @@ export function formatApplySituationLabel(
  * `applySituation` 打开后标出作用情况（`[强攻][失衡期] [电] +40 增伤`）——
  * 局内 Buff 选择器与本行增益例外弹窗共用这一份实现，两处文案不会各写一遍。
  */
-/**
- * 附加伤害行的倍率文本：`×3200%`，倍率随技能等级时补 `（每级 +10%）`。
- *
- * 附加伤害不是加算数值（`resolveEffectBaseValue` 对它恒为 0），所以卡片行不能沿用
- * 「属性 + 数值」的模板，否则会显示 `精通（数值） 0`。
- */
-export function formatAdditionalDamageRatioText(effect: BuffEffect): string {
-  const base = Number(effect.value) || 0
-  const perLevel = effect.additionalDamage?.ratioPercentPerLevel ?? 0
-  const scale =
-    effect.additionalDamage?.ratioLevelSource && perLevel
-      ? `（每级 ${perLevel > 0 ? '+' : ''}${trimNumber(perLevel)}%）`
-      : ''
-  const polar = effect.additionalDamage?.onlyPolarDisorder === true ? '（仅极性紊乱）' : ''
-  return `×${trimNumber(base)}%${scale}${polar}`
-}
-
-/** 属性名去掉单位后缀：`精通（数值）` → `精通`、`攻击力%` → `攻击力` */
-function statLabelWithoutUnit(label: string): string {
-  return label.replace(/（数值）$/, '').replace(/%$/, '')
-}
-
-function trimNumber(value: number): string {
-  const rounded = Math.round(value * 10000) / 10000
-  return String(Object.is(rounded, -0) ? 0 : rounded)
-}
 
 export function formatBuffEffectResultText(
   effect: BuffEffect,
@@ -1519,12 +1462,8 @@ export function formatBuffEffectResultText(
   },
 ): string {
   const skillPrefix = formatSkillTargetsPrefix(effect)
-  const rawLabel = options?.statLabelFn?.(effect.stat) ?? effect.stat
-  const isAdditionalDamage = effect.kind === 'additionalDamage'
-  const label = isAdditionalDamage ? statLabelWithoutUnit(rawLabel) : rawLabel
-  const valueText = isAdditionalDamage
-    ? formatAdditionalDamageRatioText(effect)
-    : amountText
+  const label = options?.statLabelFn?.(effect.stat) ?? effect.stat
+  const valueText = amountText
   const applyProf = formatApplyProfessionLabel(effect)
   const elementLabel = formatElementFilterLabel(effect)
   const gate = formatTeamProfessionGateLabel(effect)

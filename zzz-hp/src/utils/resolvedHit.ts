@@ -187,7 +187,7 @@ export function resolveEventElement(
 }
 
 /** 各伤害类型的显式招式倍率写入对应的事件覆写字段。 */
-const SKILL_MULTIPLIER_FIELDS: Record<Skill['damageType'], keyof DamageEventMultOverrides> = {
+const SKILL_MULTIPLIER_FIELDS: Partial<Record<Skill['damageType'], keyof DamageEventMultOverrides>> = {
   direct: 'directDmgMult',
   sharpen: 'directDmgMult',
   attributeAnomaly: 'attributeAnomalyMult',
@@ -195,6 +195,7 @@ const SKILL_MULTIPLIER_FIELDS: Record<Skill['damageType'], keyof DamageEventMult
   disorder: 'disorderZoneMult',
   turbulence: 'turbulenceZoneMult',
   radiance: 'radianceMult',
+  additionalDamage: 'additionalDamageMult',
 }
 
 function buildMultOverrides(
@@ -205,9 +206,10 @@ function buildMultOverrides(
   const overrides: DamageEventMultOverrides = {}
 
   // 固定与成长的 0 是实际输入，事件模式则采用自身的取值来源。
-  if (resolveSkillMultiplierSettings(skill).multiplierMode !== 'event') {
+  const multiplierField = SKILL_MULTIPLIER_FIELDS[skill.damageType]
+  if (multiplierField && resolveSkillMultiplierSettings(skill).multiplierMode !== 'event') {
     const extraBase = Number(extraMods?.baseMult) || 0
-    overrides[SKILL_MULTIPLIER_FIELDS[skill.damageType]] = effectiveBaseMult + extraBase
+    overrides[multiplierField] = effectiveBaseMult + extraBase
   }
 
   if (skill.damageType === 'direct') {
@@ -231,7 +233,8 @@ function readHitAppliedMultPercent(hit: Pick<ResolvedHit, 'skill' | 'multOverrid
   if (hit.skill.damageType === 'turbulence') {
     return Number(overrides.turbulenceZoneMult ?? overrides.turbulenceBaseMult ?? 0)
   }
-  return Number(overrides[SKILL_MULTIPLIER_FIELDS[hit.skill.damageType]] ?? 0)
+  const field = SKILL_MULTIPLIER_FIELDS[hit.skill.damageType]
+  return field ? Number(overrides[field] ?? 0) : 0
 }
 
 /**
