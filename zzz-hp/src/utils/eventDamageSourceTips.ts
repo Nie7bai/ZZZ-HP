@@ -1,5 +1,6 @@
 import { buildSkillCalcZoneRows, formatSkillMultZoneAsPercent, pickSkillMultPercentRatio, type SkillCalcZoneRow } from '@/utils/skillCalcZones'
-import { customZoneLabel, customZoneResults, formatCustomZoneFormula, zoneLabel } from '@/zones/display'
+import { EMBER_MARK_ZONE_AGENT_ID, EMBER_MARK_ZONE_KEY, customZoneLabel, customZoneResults, formatCustomZoneFormula, orderCustomZonesForDisplay, zoneLabel } from '@/zones/display'
+import { getMergedZoneSchemes, getRuntimeZoneDefinitions } from '@/zones/schemeSource'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import type { EventDamageInputUsage, BuffModSource } from '@/utils/panelBuffCalc'
 import { createEmptyBuffStatModifiers, BUFF_STAT_FIELDS } from '@/utils/calculatorUi'
@@ -10,7 +11,7 @@ import { buildAtkPanelProcessItems, buildDefPanelProcessItems, buildEnemyCombatP
 import { buildDefenseZoneFormulaItems, buildDefenseZoneSourceGroups, buildMutationZoneTipGroups, buildPierceDmgZoneProcessItems, buildRemielSelfAtkTipGroups, buildRemielSelfMasteryTipGroups, buildRemielSpecialLevelZoneGroups, buildRemielStandardLevelZoneGroups, buildResistanceZoneProcessItems, buildSharpenDmgZoneProcessItems } from '@/utils/zoneSourceTips'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import { resolveAnomalyBaseWithMutation } from '@/utils/anomalyFormulaDisplay'
-import { buildDirectDamageExpectedProcessItems, buildSharpenCritZoneLines, formatEvaluatedSkillMultiplier, formatDirectDmgMultZoneFormula, formatSettlementDmgMultZoneFormula } from '@/utils/directDamageDisplay'
+import { buildDirectBaseChainFactorLabels, buildDirectDamageExpectedProcessItems, buildSharpenCritZoneLines, computeDirectBaseChain, formatEvaluatedSkillMultiplier, formatDirectDmgMultZoneFormula, formatSettlementDmgMultZoneFormula } from '@/utils/directDamageDisplay'
 import { normalizeDamageEnemyInput, resolveEnemyResistanceForElement } from '@/utils/enemyResistance'
 import { buffStatLabelOf } from '@/utils/buffStatZones'
 import { skillEventMultiplierSource } from '@/utils/skillMultiplierDisplay'
@@ -210,7 +211,8 @@ export function buildEventValueTips(calculation: SkillFlowCalculationDetail): Re
   const skillCorrection = p.skillMultiplierCorrectionPercent ?? 100
   const skillCorrectionText = skillCorrection === 100 ? '' : ` × 招式修正 ${formatFormulaNumber(skillCorrection)}%`
   const staggerZoneName = zoneLabel(p, 'staggerMultiplier')
-  const customZones = customZoneResults(p)
+  // 自定义乘区顺序与计算过程格子一致：其余按登记顺序，烬痕放最后
+  const customZones = orderCustomZonesForDisplay(customZoneResults(p))
   const customZoneItems = customZones.map((zone) => customZoneLabel(zone) + ' ' + formatFormulaNumber(zone.value))
   /** 最终伤害区：全局最后一道乘区，只有非 1 时才占位（避免默认噪声） */
   const finalDmgActive = Math.abs(p.finalDmgMultiplier - 1) > 1e-9
@@ -909,7 +911,6 @@ const disorderFormulaParts = (() => {
       {
         label: '乘区组成',
         items: [
-          ...customZoneItems,
           // 逐行取各自的乘区值（不再按数组下标取值：下标与列项错位会漏掉易伤区并让后面整排错一格）
           `通用乘区 ${formatFormulaNumber(p.generalMultiplier, 2)}`,
           `易伤区 ${formatFormulaNumber(p.directVulnerableMultiplier)}`,
@@ -928,6 +929,8 @@ const disorderFormulaParts = (() => {
                 `决算倍率区 ${formatFormulaNumber(p.settlementDmgMultZone)} → 决算分量 ${formatNumber(p.settlementDamageExpected)}`,
               ]
             : []),
+          // 自定义乘区（烬痕最后）排在结果之前，与格子行序一致
+          ...customZoneItems,
           `合计 ${formatNumber(p.directDamageExpected)}`,
         ],
       },
@@ -1130,13 +1133,13 @@ const disorderFormulaParts = (() => {
       {
         label: '乘区组成（含属性异常增伤/倍率/暴击）',
         items: [
-          ...customZoneItems,
           `异常基础期望 ${anomalyExpectedFormulaParts[0]}`,
           `属性异常增伤区 ${anomalyExpectedFormulaParts[1]}`,
           `属性异常倍率区 ${anomalyExpectedFormulaParts[2]}`,
           `属性异常暴击区（暴击率=0）1 → ${formatNumber(p.attributeAnomalyExpectedNoCrit)}`,
           `属性异常暴击区（暴击率=1）${formatFormulaNumber(p.attributeAnomalyFullCritZone)} → ${formatNumber(p.attributeAnomalyExpectedFullCrit)}`,
           ...(finalDmgActive ? [finalDmgZoneLine] : []),
+          ...customZoneItems,
         ],
       },
     ],
@@ -1239,7 +1242,6 @@ const disorderFormulaParts = (() => {
       {
         label: '乘区组成',
         items: [
-          ...customZoneItems,
           `异常基础期望 ${formatNumber(anomalyBaseWithMutation)}`,
           `紊乱倍率区 ${formatFormulaNumber(p.disorderZone)}`,
           `紊乱增伤区 ${formatFormulaNumber(p.disorderDmgBonusZone)}`,
@@ -1247,6 +1249,7 @@ const disorderFormulaParts = (() => {
           `紊乱暴击区（暴击率=0）1 → ${formatNumber(p.disorderExpectedNoCrit)}`,
           `紊乱暴击区（暴击率=1）${formatFormulaNumber(p.disorderFullCritZone)} → ${formatNumber(p.disorderExpectedFullCrit)}`,
           ...(finalDmgActive ? [finalDmgZoneLine] : []),
+          ...customZoneItems,
           `合计 ${formatNumber(p.disorderExpected)}`,
         ],
       },
@@ -1341,13 +1344,13 @@ const disorderFormulaParts = (() => {
       {
         label: '乘区组成',
         items: [
-          ...customZoneItems,
           `异常基础期望 ${formatNumber(anomalyBaseWithMutation)}`,
           `乱流倍率区 ${formatFormulaNumber(p.turbulenceZone)}`,
           `乱流增伤区 ${formatFormulaNumber(p.turbulenceDmgBonusZone)}`,
           `乱流暴击区（暴击率=0）1 → ${formatNumber(p.turbulenceExpectedNoCrit)}`,
           `乱流暴击区（暴击率=1）${formatFormulaNumber(p.turbulenceFullCritZone)} → ${formatNumber(p.turbulenceExpectedFullCrit)}`,
           ...(finalDmgActive ? [finalDmgZoneLine] : []),
+          ...customZoneItems,
         ],
       },
     ],
@@ -1355,7 +1358,6 @@ const disorderFormulaParts = (() => {
       {
         label: '乘区组成',
         items: [
-          ...customZoneItems,
           `异常基础期望 ${formatNumber(anomalyBaseWithMutation)}`,
           `异放增伤区 ${formatFormulaNumber(p.anomalyReleaseDmgBonusZone)}`,
           `异放倍率区 ${formatFormulaNumber(p.anomalyReleaseMultZone)}`,
@@ -1364,6 +1366,7 @@ const disorderFormulaParts = (() => {
           `暴击率=0 → ${formatNumber(p.anomalyReleaseExpectedNoCrit)}`,
           `暴击率=1（区 ${formatFormulaNumber(p.anomalyReleaseFullCritZone)}）→ ${formatNumber(p.anomalyReleaseExpectedFullCrit)}`,
           ...(finalDmgActive ? [finalDmgZoneLine] : []),
+          ...customZoneItems,
         ],
       },
     ],
@@ -1371,7 +1374,6 @@ const disorderFormulaParts = (() => {
       {
         label: '乘区组成',
         items: [
-          ...customZoneItems,
           ...(props.calcParts.remielSelfRadianceActive
             ? [
                 `蕾米埃尔异常基础 ${formatNumber(anomalyBaseWithMutation)}`,
@@ -1392,6 +1394,7 @@ const disorderFormulaParts = (() => {
           // 耀变触发者无论是蕾米还是其他人都允许暴击（游戏规则）；两条链路同乘一个暴击区
           `耀变暴击区（暴击率=0）1 → ${formatNumber(p.radianceExpectedNoCrit)}`,
           `耀变暴击区（暴击率=1）${formatFormulaNumber(p.radianceFullCritZone)} → ${formatNumber(p.radianceExpectedFullCrit)}`,
+          ...customZoneItems,
         ],
       },
     ],
@@ -1579,21 +1582,220 @@ const dynamicAnomalyMultiplierRows = new Set([
   '异常持续时间', '紊乱基础倍率', '紊乱补偿倍率', '乱流基础倍率', '乱流补偿倍率',
 ])
 
+/** 当前命中口径的期望伤害（结果值，已含烬痕区等独立乘区） */
+function pickExpectedDamageOf(
+  evaluation: SkillFlowCalculationDetail['evaluation'],
+): number {
+  const result = evaluation.result
+  if (evaluation.kind === 'direct' || evaluation.kind === 'sharpen') {
+    return result.directDamageExpected
+  }
+  switch (evaluation.anomalySubKind) {
+    case 'attributeAnomaly':
+      return result.attributeAnomalyExpected
+    case 'anomalyRelease':
+      return result.anomalyReleaseExpected
+    case 'disorder':
+      return result.disorderExpected
+    case 'turbulence':
+      return result.turbulenceExpected
+    default:
+      return result.radianceExpected
+  }
+}
+
+/** 当前伤害类型的「期望伤害」来源键（结果行的乘区组成来自它） */
+function expectedDamageTipsKey(
+  evaluation: SkillFlowCalculationDetail['evaluation'],
+): ValueTipsKey {
+  if (evaluation.kind === 'direct' || evaluation.kind === 'sharpen') return 'directDamageExpected'
+  switch (evaluation.anomalySubKind) {
+    case 'attributeAnomaly':
+      return 'attributeAnomalyExpected'
+    case 'anomalyRelease':
+      return 'anomalyReleaseExpected'
+    case 'disorder':
+      return 'disorderExpected'
+    case 'turbulence':
+      return 'turbulenceExpected'
+    default:
+      return 'radianceExpected'
+  }
+}
+
+/** 「挽昼 · 2影」这类来源标签：影画块标档位，核心被动单独标，其余用提供者名 */
+function customZoneSourceLabel(record: { sourceKey: string; blockId: string; providerName?: string }): string {
+  const provider = record.providerName?.trim() || '来源'
+  const talent = /talent-(\d+)/.exec(record.blockId)?.[1]
+  if (talent) return `${provider} · ${talent}影`
+  if (record.blockId.includes('core')) return `${provider} · 核心被动`
+  const rank = /^agent-\d+-(\d+)$/.exec(record.sourceKey)?.[1]
+  return rank != null ? `${provider} · ${rank}影` : provider
+}
+
+/**
+ * 某自定义乘区在定义 / 方案里登记的属性键。
+ *
+ * 定义表 `stats` 是权威来源；方案条目的 `statKeys` / `scalingStatKeys` 作为补充
+ * （定义未加载或测试只注入方案时也能列出）。
+ */
+function customZoneSourceStatKeys(zoneKey: string): string[] {
+  const keys = new Set<string>()
+  // 定义 / 方案里的键是裸键（emberMarkRatio），增益上用的是 custom: 前缀，统一补齐
+  const add = (raw: unknown) => {
+    if (typeof raw !== 'string') return
+    const key = raw.trim()
+    if (!key) return
+    keys.add(key.startsWith('custom:') ? key : `custom:${key}`)
+  }
+  for (const definition of getRuntimeZoneDefinitions()) {
+    if (definition?.zoneKey !== zoneKey) continue
+    const stats = definition.stats
+    if (!Array.isArray(stats)) continue
+    for (const stat of stats) {
+      if (!stat || typeof stat !== 'object') continue
+      add((stat as { key?: unknown }).key)
+    }
+  }
+  for (const scheme of getMergedZoneSchemes()) {
+    for (const entry of scheme.entries) {
+      if (entry.key !== zoneKey) continue
+      const params = (entry.params ?? {}) as Record<string, unknown>
+      for (const field of ['statKeys', 'scalingStatKeys']) {
+        const list = params[field]
+        if (!Array.isArray(list)) continue
+        for (const item of list) add(item)
+      }
+    }
+  }
+  return [...keys]
+}
+
+/** 自定义乘区的来源：哪些已生效增益喂了它的属性（挽昼核心被动 / 2影、邦布…） */
+function buildCustomZoneSourceGroups(
+  evaluation: SkillFlowCalculationDetail['evaluation'],
+  statKeys: readonly string[],
+): StatSourceGroup[] {
+  if (!statKeys.length) return []
+  const allowed = new Set(statKeys)
+  const byProvider = new Map<string, string[]>()
+  for (const record of evaluation.effectRecords ?? []) {
+    if (!allowed.has(String(record.stat))) continue
+    if (record.status !== 'applied') continue
+    const amount = Number(record.amount)
+    if (!Number.isFinite(amount) || Math.abs(amount) < 1e-9) continue
+    const line = `${buffStatLabelOf(String(record.stat))} +${formatFormulaNumber(amount)}%`
+    const label = customZoneSourceLabel(record)
+    const items = byProvider.get(label) ?? []
+    if (!items.includes(line)) items.push(line)
+    byProvider.set(label, items)
+  }
+  return [...byProvider].map(([label, items]) => ({ label, items }))
+}
+
 /** 招式详情格子只适配布局和格式，来源及公式复用正式详情投影。 */
 export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): EventZoneDisplayRow[] {
   const d=calculation.evaluation, tips=buildEventValueTips(calculation)
   const usages=d.damageInputUsages!.filter(usage=>usage.usedView!=='convertSourcePanel')
   const usesFinalMultiplier = d.result.skillMultiplierEvaluation?.fixedFinalPercent != null
-  return buildSkillCalcZoneRows(d.result,d.hit.skill.damageType)
+  /**
+   * 烬痕区折算：格子只在队伍有挽昼且倍率非 1 时出现（与 `buildSkillCalcZoneRows` 同口径）。
+   * 出现时完整的乘式落在「实际期望伤害」，「期望伤害」只保留 实际 × 烬痕区 两步。
+   */
+  const emberZone = d.result.zones?.[EMBER_MARK_ZONE_KEY]
+  const emberFactor =
+    emberZone &&
+    Number.isFinite(emberZone.value) &&
+    Math.abs(emberZone.value - 1) > 1e-6 &&
+    calculation.teamAgentIds.includes(EMBER_MARK_ZONE_AGENT_ID)
+      ? emberZone.value
+      : null
+  const directLike = d.kind === 'direct' || d.kind === 'sharpen'
+  const expectedTipsKey = expectedDamageTipsKey(d)
+  const expectedDamage = pickExpectedDamageOf(d)
+  const actualDamage = emberFactor ? expectedDamage / emberFactor : expectedDamage
+
+  /** 实际期望伤害的弹层：完整乘区组成 + 加减过程（去掉烬痕那一乘），合计 = 游戏内真实伤害 */
+  function buildActualDamageGroups(): StatSourceGroup[] {
+    if (emberFactor == null) return []
+    const note =
+      '实际期望伤害对应游戏内该招式的真实期望伤害；「期望伤害」把存储的烬痕伤害折算进原招式，方便按招式合计。'
+    if (!directLike) {
+      return [
+        {
+          label: '计算公式',
+          items: [
+            `期望伤害 ${formatNumber(expectedDamage)} ÷ 烬痕区 ${formatFormulaNumber(emberFactor)} = 实际期望伤害 ${formatNumber(actualDamage)}`,
+            note,
+          ],
+        },
+      ]
+    }
+    const p = d.result
+    const groups: StatSourceGroup[] = []
+    const composition = tips[expectedTipsKey].find((group) => group.label.startsWith('乘区组成'))
+    if (composition) {
+      const emberLabel = customZoneLabel(emberZone!)
+      const items = composition.items
+        .filter((item) => !item.startsWith(`${emberLabel} `))
+        .map((item) => {
+          if (item.startsWith('合计 ')) return `合计 ${formatNumber(actualDamage)}`
+          if (item.startsWith('直伤倍率区 ')) {
+            return `直伤倍率区 ${formatFormulaNumber(p.directDmgMultZone)} → 直伤分量 ${formatNumber(p.directDamageFromDirectMult / emberFactor)}`
+          }
+          if (item.startsWith('决算倍率区 ')) {
+            return `决算倍率区 ${formatFormulaNumber(p.settlementDmgMultZone)} → 决算分量 ${formatNumber(p.settlementDamageExpected / emberFactor)}`
+          }
+          return item
+        })
+      if (!items.some((item) => item.startsWith('合计 '))) items.push(`合计 ${formatNumber(actualDamage)}`)
+      groups.push({ ...composition, items })
+    }
+    if (p.settlementDmgMultZone > 0) {
+      const base = computeDirectBaseChain(p) / emberFactor
+      const direct = p.directDamageFromDirectMult / emberFactor
+      const settlement = p.settlementDamageExpected / emberFactor
+      groups.push({
+        label: '加减过程',
+        fullWidth: true,
+        items: [
+          `基础链 ${formatFormulaNumber(base, 2)}`,
+          `${formatFormulaNumber(base, 2)} × ${formatFormulaNumber(p.directDmgMultZone)} = ${formatNumber(direct)}`,
+          `${formatFormulaNumber(base, 2)} × ${formatFormulaNumber(p.settlementDmgMultZone)} = ${formatNumber(settlement)}`,
+          `${formatNumber(direct)} + ${formatNumber(settlement)} = ${formatNumber(actualDamage)}`,
+        ],
+      })
+    } else {
+      // 自定义乘区里烬痕固定最后一道，去掉它即得实际期望
+      const factors = buildDirectBaseChainFactorLabels(p).slice(0, -1)
+      factors.push(String(p.directDmgMultZone))
+      groups.push({
+        label: '加减过程',
+        fullWidth: true,
+        items: [
+          `${factors.map((value) => formatFormulaNumber(Number(value))).join(' × ')} = ${formatNumber(actualDamage)}`,
+        ],
+      })
+    }
+    groups.push({ label: '口径', items: [note] })
+    return groups
+  }
+  return buildSkillCalcZoneRows(d.result,d.hit.skill.damageType,{
+    teamAgentIds: calculation.teamAgentIds,
+  })
     .filter(row => (row.zoneKey || (row.label !== '通用乘区' &&
       (!usesFinalMultiplier || !dynamicAnomalyMultiplierRows.has(row.label)))) && !isTrivialZoneRow(row))
     .map(row=>{
     if (row.zoneKey) {
       const formula = formatCustomZoneFormula(d.result.zones?.[row.zoneKey])
-      return {
-        ...row, sourceSlots: [], sourceLabel: '独立乘区',
-        groups: formula ? [{ label: '计算公式', items: [formula] }] : [],
-      }
+      const groups: StatSourceGroup[] = formula ? [{ label: '计算公式', items: [formula] }] : []
+      // 每个自定义乘区都列出来源：哪些已生效增益喂了它的属性（烬痕比例、一布之力比例…）
+      groups.push(...buildCustomZoneSourceGroups(d, customZoneSourceStatKeys(row.zoneKey)))
+      return { ...row, sourceSlots: [], sourceLabel: '独立乘区', groups }
+    }
+    // 实际期望伤害：承载完整乘式（去掉烬痕那一乘），对应游戏内真实伤害
+    if (row.label === '实际期望伤害') {
+      return { ...row, sourceSlots: [], sourceLabel: '最终伤害', groups: buildActualDamageGroups() }
     }
     const finalResult=['期望伤害','暴击伤害','不暴击伤害'].includes(row.label)
     let key=zoneTipKeys[row.label]
@@ -1601,9 +1803,7 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
     if(!key&&row.label===zoneLabel(d.result,'staggerMultiplier'))key='staggerMultiplier'
     if(!key&&row.label.startsWith('帷幕易伤区'))key='staggerMultiplier'
     if(!key&&row.label.startsWith('附加伤害'))key='additionalDamageFlat'
-    if(finalResult) key=d.kind==='direct'||d.kind==='sharpen'?'directDamageExpected'
-      :d.anomalySubKind==='attributeAnomaly'?'attributeAnomalyExpected':d.anomalySubKind==='anomalyRelease'?'anomalyReleaseExpected'
-        :d.anomalySubKind==='disorder'?'disorderExpected':d.anomalySubKind==='turbulence'?'turbulenceExpected':'radianceExpected'
+    if(finalResult) key=expectedTipsKey
     if(d.result.remielSelfRadianceActive){
       if(row.label==='防御区')key='remielSelfDefenseMultiplier'
       if(row.label==='抗性区')key='remielSelfResistanceMultiplier'
@@ -1634,6 +1834,26 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
       : selected
     const sourceSlots=[...new Set(levelSelected.map(usage=>d.viewSnapshots![usage.viewKey]!.slotIndex))]
     const names=[...new Set(levelSelected.map(usage=>d.viewSnapshots![usage.viewKey]!.agentName))]
-    return {...row,sourceSlots,sourceLabel:finalResult?'最终伤害':names.length?'正式采用 · '+names.join('、'):'事件参数',groups:tips[key]}
+    // 有烬痕区时「期望伤害」的乘区组成只留 实际期望伤害 × 烬痕区 两步（完整乘式在实际期望伤害里）
+    const emberGroups =
+      directLike && emberFactor != null && row.label === '期望伤害'
+        ? [
+            {
+              label: '乘区组成',
+              items: [
+                `实际期望伤害 ${formatNumber(actualDamage)}`,
+                `${customZoneLabel(emberZone!)} ${formatFormulaNumber(emberFactor)}`,
+              ],
+            },
+            {
+              label: '加减过程',
+              fullWidth: true,
+              items: [
+                `${formatNumber(actualDamage)} × ${formatFormulaNumber(emberFactor)} = 期望伤害 ${formatNumber(expectedDamage)}`,
+              ],
+            },
+          ]
+        : []
+    return {...row,sourceSlots,sourceLabel:finalResult?'最终伤害':names.length?'正式采用 · '+names.join('、'):'事件参数',groups:emberGroups.length?emberGroups:[...tips[key]]}
   })
 }

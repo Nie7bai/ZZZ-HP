@@ -14,7 +14,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 import { createBuffCalculationRuntime, resolveSkillFlowCalculationDetail } from '../src/utils/skillFlowCalculation.ts'
-import { buildEventZoneDisplay } from '../src/utils/eventDamageSourceTips.ts'
+import { buildEventValueTips, buildEventZoneDisplay } from '../src/utils/eventDamageSourceTips.ts'
 import { clearHitEvalCache } from '../src/utils/hitEvalCache.ts'
 import { clearAffixEvalCache, evaluateAffixCounts, evaluateAffixCountsForSweep } from '../src/utils/optimalAffixAlloc.ts'
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
@@ -354,12 +354,47 @@ for (const { damageType, emberFactor, fixture, hit, baseline } of paths) {
     if (damageType === 'radiance') assert.equal(current.result.remielSelfRadianceActive, true)
     const rows = buildEventZoneDisplay(detail)
     const factors = [emberFactor, 1.2, 1.1]
+    // 烬痕区只在队伍有挽昼时出现在格子列表里（本夹具队伍没有挽昼，倍率仍照常参与结算）
+    const hasEmberProvider = fixture.teamSlots.some((slot) => slot.agentId === 'sunbringer')
     for (const [index, [key, , , , detailLabel]] of officialZones.entries()) {
       assert.equal(current.result.zones?.[key]?.value, factors[index])
-      assert.equal(rows.filter((row) => row.zoneKey === key && row.label === customZoneLabel({ label: detailLabel })).length, 1)
+      const expectedRows = key === 'custom:emberMark' && !hasEmberProvider ? 0 : 1
+      assert.equal(
+        rows.filter((row) => row.zoneKey === key && row.label === customZoneLabel({ label: detailLabel })).length,
+        expectedRows,
+        `${damageType} ${detailLabel}`,
+      )
     }
     closeTo(current.perHit, baseline.perHit * emberFactor * 1.2 * 1.1, damageType)
     closeTo(detail.evaluation.perHit, current.perHit, damageType)
+
+    // 自定义乘区的来源：一布之力比例 +10% 要能从弹层看到（来源弹层不只烬痕有）
+    const booRow = rows.find((row) => row.zoneKey === 'custom:bangbooMight')
+    assert.ok(
+      (booRow?.groups ?? []).some((group) =>
+        group.items.some((item) => item.includes('一布之力比例') && item.includes('+10%')),
+      ),
+      `一布之力缺少来源：${JSON.stringify(booRow?.groups)}`,
+    )
+
+    // 乘区组成的行序与格子一致：自定义乘区排尾段（一布之力区 → 烬痕区），不再排开头
+    const tips = buildEventValueTips(detail)
+    const tipKey =
+      damageType === 'direct'
+        ? 'directDamageExpected'
+        : damageType === 'attributeAnomaly'
+          ? 'attributeAnomalyExpected'
+          : 'radianceExpected'
+    const composition = tips[tipKey].find((group) => group.label.startsWith('乘区组成'))
+    assert.ok(composition, `${damageType} 缺少乘区组成`)
+    const booIndex = composition.items.findIndex((item) => item.startsWith('一布之力区'))
+    const emberIndex = composition.items.findIndex((item) => item.startsWith('烬痕区'))
+    assert.ok(booIndex > 0, `${damageType} 一布之力区不在尾段：${composition.items.join(' | ')}`)
+    assert.ok(emberIndex > booIndex, `${damageType} 烬痕区应在自定义乘区最后：${composition.items.join(' | ')}`)
+    if (damageType === 'direct') {
+      const totalIndex = composition.items.findIndex((item) => item.startsWith('合计'))
+      assert.ok(totalIndex > emberIndex, `${damageType} 合计应在最后：${composition.items.join(' | ')}`)
+    }
   })
 }
 
@@ -452,8 +487,37 @@ check('挽昼二影两条增益按自身与仅队友分别结算，换位后仍�
   const formula = '1 + 60% × (1 + 35%) = 1.81'
   const rows = buildPipelineStageRows(namedDetail.evaluation.result).filter(({ id }) => id === emberZone)
   assert.deepEqual(rows.map(({ label, valueText }) => [label, valueText]), [['烬痕区', formula]])
-  assert.deepEqual(buildEventZoneDisplay(namedDetail).find((item) => item.zoneKey === emberZone)?.groups,
-    [{ label: '计算公式', items: [formula] }])
+  const zoneRows = buildEventZoneDisplay(namedDetail)
+  const emberRow = zoneRows.find((item) => item.zoneKey === emberZone)
+  assert.deepEqual(emberRow?.groups?.[0], { label: '计算公式', items: [formula] })
+  // 烬痕区的来源要写清：挽昼核心被动（烬痕比例）+ 挽昼 2 影（烬痕积攒量提升）
+  const emberSources = emberRow?.groups?.slice(1) ?? []
+  assert.ok(
+    emberSources.some((group) => group.label === '挽昼 · 核心被动' && group.items.includes('烬痕比例 +60%')),
+    JSON.stringify(emberSources),
+  )
+  assert.ok(
+    emberSources.some((group) => group.label === '挽昼 · 2影' && group.items.includes('烬痕积攒量提升 +35%')),
+    JSON.stringify(emberSources),
+  )
+
+  // 实际期望伤害承载完整乘式（去掉烬痕），期望伤害的乘区组成只留 实际 × 烬痕 两步
+  const actualRow = zoneRows.find((row) => row.label === '实际期望伤害')
+  const expectedRow = zoneRows.find((row) => row.label === '期望伤害')
+  assert.ok(actualRow && expectedRow, '缺少实际期望伤害 / 期望伤害')
+  const actualComposition = actualRow.groups?.find((group) => group.label.startsWith('乘区组成'))
+  assert.ok(actualComposition, '实际期望伤害缺少乘区组成')
+  assert.ok(actualComposition.items.some((item) => item.startsWith('合计 ')), actualComposition.items.join(' | '))
+  assert.ok(!actualComposition.items.some((item) => item.startsWith('烬痕区 ')), '实际期望伤害的乘区组成不应再含烬痕区')
+  assert.ok(actualRow.groups?.some((group) => group.label === '加减过程'), '实际期望伤害缺少加减过程')
+  assert.deepEqual(
+    expectedRow.groups?.find((group) => group.label === '乘区组成')?.items,
+    [`实际期望伤害 ${actualRow.value}`, '烬痕区 1.81'],
+  )
+  assert.deepEqual(
+    expectedRow.groups?.find((group) => group.label === '加减过程')?.items,
+    [`${actualRow.value} × 1.81 = 期望伤害 ${expectedRow.value}`],
+  )
   assert.equal(noRatioDetail.evaluation.result.zones[emberZone].scaledPercentInputs.scalingPercent, 35)
   // 期望伤害（链路最后一段）必须已经乘过自定义乘区
   const finalStage = namedDetail.evaluation.result.pipeline.stages.find((stage) => stage.kind === 'final')

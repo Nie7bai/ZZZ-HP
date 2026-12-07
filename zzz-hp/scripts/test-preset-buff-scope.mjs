@@ -107,8 +107,14 @@ console.log('\n[4] 组件接线')
   })
   check('列表按当前页签过滤', () =>
     assert.match(picker, /filterPresetBuffEffects\(draftSelfBuffEffects\.value, activeTab\.value\)/))
-  check('按弹窗草稿（未导入）收集，而不是手上的旧配装', () =>
-    assert.match(picker, /const draftSlots = props\.teamSlots\.map\(\(slot, index\) =>[\s\S]{0,400}?wengineId: draft\.wengineId/))
+  check('按弹窗草稿（未导入）收集，而不是手上的旧配装', () => {
+    assert.match(
+      picker,
+      /const draftTeamSlots = computed\(\(\) => \{[\s\S]{0,400}?wengineId: draft\.wengineId/,
+    )
+    assert.match(picker, /const draftCalcContext = computed[\s\S]{0,200}?teamSlots: draftTeamSlots\.value/)
+    assert.match(picker, /collectAllBuffEffects\(\{\s*\.\.\.draftCalcContext\.value/)
+  })
   check('复用「选择 Buff」界面，只喂筛过的效果', () => {
     const modal = picker.match(/<BuffEffectPickerModal[\s\S]*?\/>/)
     assert.ok(modal, '没有挂载 BuffEffectPickerModal')

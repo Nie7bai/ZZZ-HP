@@ -3,7 +3,7 @@ import type { PanelStats } from '@/types/calculatorPanel'
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { multFactorPercentToRatio } from '@/utils/multFactorPercent'
 import { pickEventCritMultiplier, pickEventDamage } from '@/utils/damageEvent'
-import { customZoneLabel, customZoneResults, zoneLabel } from '@/zones/display'
+import { customZoneLabel, customZoneResults, orderCustomZonesForDisplay, zoneLabel } from '@/zones/display'
 import type { SkillMultiplierSource } from '@/utils/skillIntrinsicMultipliers'
 
 export interface DirectFormulaTerm {
@@ -84,7 +84,8 @@ export function buildDirectBaseChainFactorLabels(p: DamageCalcResult): string[] 
     parts.push(String(p.pierceDmgMultiplier))
   }
   parts.push(String(p.finalDmgMultiplier))
-  parts.push(...customZoneResults(p).map((zone) => String(zone.value)))
+  // 自定义乘区排在最后、烬痕最后一道（与计算过程格子行序一致）
+  parts.push(...orderCustomZonesForDisplay(customZoneResults(p)).map((zone) => String(zone.value)))
   return parts
 }
 

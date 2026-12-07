@@ -52,6 +52,7 @@ import {
   DISORDER_SECTION_META,
   disorderSectionOf,
   disorderTermOrder,
+  splitZoneTailRows,
   type SkillCalcZoneRow,
 } from '@/utils/skillCalcZones'
 import type { StatSourceGroup } from '@/utils/statSourceTips'
@@ -1595,6 +1596,8 @@ watch(hideUnitZones, (on) => {
 const detailZoneRows = computed(() =>
   hideUnitZones.value ? filterUnitZoneRows(detailZoneDisplay.value) : detailZoneDisplay.value,
 )
+/** 尾行拆分：烬痕区与期望伤害另起一行（用户口径 2026-12-03） */
+const detailZoneTailSplit = computed(() => splitZoneTailRows(detailZoneRows.value))
 const detailZoneSplit = computed(() => {
   const rows=detailZoneRows.value
   const singles=[...new Set(rows.filter(row=>row.sourceSlots.length===1 && row.sourceLabel!=='最终伤害').map(row=>row.sourceLabel))]
@@ -4502,23 +4505,44 @@ const showcaseTitle = computed(() => {
                   </div>
                 </div>
               </template>
-              <div v-else-if="detailZoneRows.length" class="zone-display-grid">
-                <div
-                  v-for="row in detailZoneRows"
-                  :key="row.zoneKey ?? row.label"
-                  class="zone-display-item zone-display-item--clickable"
-                  role="button"
-                  tabindex="0"
-                  @pointerenter="showZoneTip(row, $event)"
-                  @pointerleave="scheduleZoneTipHide"
-                  @focus="showZoneTip(row, $event)"
-                  @blur="scheduleZoneTipHide"
-                >
-                  <span class="zone-display-label">{{ row.label }}</span>
-                  <span class="zone-display-val">{{ row.value }}</span>
-
+              <template v-else-if="detailZoneRows.length">
+                <div class="zone-display-grid">
+                  <div
+                    v-for="row in detailZoneTailSplit.main"
+                    :key="row.zoneKey ?? row.label"
+                    class="zone-display-item zone-display-item--clickable"
+                    role="button"
+                    tabindex="0"
+                    @pointerenter="showZoneTip(row, $event)"
+                    @pointerleave="scheduleZoneTipHide"
+                    @focus="showZoneTip(row, $event)"
+                    @blur="scheduleZoneTipHide"
+                  >
+                    <span class="zone-display-label">{{ row.label }}</span>
+                    <span class="zone-display-val">{{ row.value }}</span>
+                  </div>
                 </div>
-              </div>
+                <!-- 烬痕区起另起一行：末行只放烬痕区与期望伤害（用户口径 2026-12-03） -->
+                <div
+                  v-if="detailZoneTailSplit.tail.length"
+                  class="zone-display-grid zone-result-grid"
+                >
+                  <div
+                    v-for="row in detailZoneTailSplit.tail"
+                    :key="`tail-${row.zoneKey ?? row.label}`"
+                    class="zone-display-item zone-display-item--clickable"
+                    role="button"
+                    tabindex="0"
+                    @pointerenter="showZoneTip(row, $event)"
+                    @pointerleave="scheduleZoneTipHide"
+                    @focus="showZoneTip(row, $event)"
+                    @blur="scheduleZoneTipHide"
+                  >
+                    <span class="zone-display-label">{{ row.label }}</span>
+                    <span class="zone-display-val">{{ row.value }}</span>
+                  </div>
+                </div>
+              </template>
               <p v-else-if="hideUnitZones && detailZoneDisplay.length" class="empty-hint">
                 该段乘区全部等于 1，已按「隐藏乘区为 1」隐去；取消勾选可展开。
               </p>

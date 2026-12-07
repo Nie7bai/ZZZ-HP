@@ -54,6 +54,11 @@ const props = defineProps<{
   finalPanel?: PanelStats | null
   /** 该角色作为转模来源时的属性标记（局外/局内） */
   convertSourceMarks?: ConvertSourceMark[]
+  /**
+   * 面板导入数字里**已经含着**的转模折算说明（游戏面板已把折算算进显示值）。
+   * 只做提示：计算取数时会先扣掉这部分、再由转模效果加回。
+   */
+  bakedConvertNotes?: string[]
   /** 未选代理人时禁用录入 */
   disabled?: boolean
 }>()
@@ -347,6 +352,13 @@ function formatValue(key: keyof PanelStats, value: number) {
         <p v-if="offPanelConvertHints.length" class="convert-source-hint">
           下列转模来源未在本表展示：{{ offPanelConvertHints.join('、') }}
         </p>
+        <p
+          v-for="note in bakedConvertNotes ?? []"
+          :key="note"
+          class="convert-baked-hint"
+        >
+          {{ note }}
+        </p>
       </header>
       <div class="grid four">
         <label
@@ -450,7 +462,8 @@ function formatValue(key: keyof PanelStats, value: number) {
 .panel-block-header p,
 .hint,
 .field-hint,
-.convert-source-hint {
+.convert-source-hint,
+.convert-baked-hint {
   margin: 0.25rem 0 0.55rem;
   font-size: 0.74rem;
   color: #8f96a3;
@@ -459,6 +472,10 @@ function formatValue(key: keyof PanelStats, value: number) {
 
 .convert-source-hint {
   color: #b7c98a;
+}
+
+.convert-baked-hint {
+  color: #ffd479;
 }
 
 /* 录入项后面的填写示例：与灰色 label 区分开的强调色（白天主题另有一档） */

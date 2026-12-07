@@ -1,7 +1,7 @@
 import type { SkillDamageType } from '@/types/calculator'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import type { DamageCalcResult } from '@/utils/damageCalc'
-import { customZoneLabel, customZoneResults, zoneLabel, type ZoneLabelSource } from '@/zones/display'
+import { EMBER_MARK_ZONE_AGENT_ID, EMBER_MARK_ZONE_KEY, customZoneLabel, customZoneResults, zoneLabel, type ZoneLabelSource } from '@/zones/display'
 
 export interface SkillCalcZoneRow {
   zoneKey?: string
@@ -12,6 +12,7 @@ export interface SkillCalcZoneRow {
   /** true = 伤害行（期望伤害 / 暴击伤害等），填充条不适用 */
   isDamage?: boolean
 }
+
 
 function formatZoneValue(value: number, asDamage = false) {
   if (!Number.isFinite(value)) return '—'
@@ -50,6 +51,18 @@ export function filterUnitZoneRows<T extends SkillCalcZoneRow>(rows: readonly T[
 }
 
 /**
+ * 「计算过程」尾行拆分（用户口径 2026-12-03）：烬痕区起另起一行，
+ * 末行只放烬痕区与期望伤害等结果格。没有烬痕区时原样一行。
+ */
+export function splitZoneTailRows<T extends { zoneKey?: string }>(
+  rows: readonly T[],
+): { main: T[]; tail: T[] } {
+  const index = rows.findIndex((row) => row.zoneKey === EMBER_MARK_ZONE_KEY)
+  if (index < 0) return { main: [...rows], tail: [] }
+  return { main: rows.slice(0, index), tail: rows.slice(index) }
+}
+
+/**
  * 流程「计算过程」最终格（仅异常类）：
  * - 有暴击区 → 同时展示暴击伤害 / 期望伤害 / 不暴击伤害（**展示层对照**，不参与汇总）
  * - 无暴击区 → 只展示期望伤害
@@ -65,11 +78,14 @@ function pushAnomalyFinalDamages(
     noCritDamage?: number
     /** 最终伤害区（全局最后一道）；缺省或 1 时不占位 */
     finalDmgMultiplier?: number
+    /** 公式尾段的自定义乘区（含烬痕区） */
+    tail: CustomZoneTail
   },
 ) {
   if (isActiveZone(options.finalDmgMultiplier ?? 1)) {
     push(rows, '最终伤害区', options.finalDmgMultiplier ?? 1)
   }
+  pushCustomZoneTail(rows, options.tail, options.expectedDamage)
   if (options.hasCritZone) {
     push(rows, '暴击伤害', options.critDamage, true)
     push(rows, '期望伤害', options.expectedDamage, true)
@@ -165,8 +181,79 @@ function pushCommon(rows: SkillCalcZoneRow[], result: DamageCalcResult) {
   push(rows, '特殊乘区', result.specialMultiplier)
 }
 
+/** 「计算过程」的行序选项 */
+export interface SkillCalcZoneRowOptions {
+  /**
+   * 队伍里的角色 id。用来判断烬痕区（挽昼）在不在场：
+   * 缺省（旧调用 / 纯数值测试）时按「在场」处理，保持既有展示。
+   */
+  teamAgentIds?: readonly string[]
+}
+
+interface CustomZoneTail {
+  /** 烬痕以外的自定义乘区（一布之力区 / 自定义最终伤害区…） */
+  others: SkillCalcZoneRow[]
+  /** 烬痕区：队伍有挽昼、且倍率不是 1 时才有 */
+  ember?: SkillCalcZoneRow
+}
+
+/**
+ * 自定义乘区挪到公式尾段（用户口径 2026-12-03）：
+ * 不再排在开头，而是放在「技能倍率 / 最终伤害」之后、期望伤害之前。
+ */
+function buildCustomZoneTail(
+  result: DamageCalcResult,
+  options?: SkillCalcZoneRowOptions,
+): CustomZoneTail {
+  const teamAgentIds = options?.teamAgentIds
+  const emberInTeam =
+    teamAgentIds == null || teamAgentIds.includes(EMBER_MARK_ZONE_AGENT_ID)
+  const rows: SkillCalcZoneRow[] = customZoneResults(result).map((zone) => ({
+    zoneKey: zone.key,
+    label: customZoneLabel(zone),
+    value: formatZoneValue(zone.value),
+    // 自定义乘区也带上数值：占比条与「隐藏乘区为 1」都按 zoneValue 判断
+    zoneValue: zone.value,
+  }))
+  const ember = emberInTeam ? rows.find((row) => row.zoneKey === EMBER_MARK_ZONE_KEY) : undefined
+  const emberActive = ember != null && typeof ember.zoneValue === 'number' && isActiveZone(ember.zoneValue)
+  return {
+    others: rows.filter((row) => row.zoneKey !== EMBER_MARK_ZONE_KEY),
+    ember: emberActive ? ember : undefined,
+  }
+}
+
+/**
+ * 公式尾段：自定义乘区 → 实际期望伤害 → 烬痕区，随后才是期望伤害等结果行。
+ *
+ * 「实际期望伤害」= 期望伤害 ÷ 烬痕区倍率：结果行里的期望伤害**已经乘过**烬痕区，
+ * 这一格给的是不含烬痕区的那份，便于和理论值对照。没有烬痕区时整格不出现。
+ */
+function pushCustomZoneTail(
+  rows: SkillCalcZoneRow[],
+  tail: CustomZoneTail,
+  expectedDamage: number,
+) {
+  rows.push(...tail.others)
+  if (!tail.ember) return
+  const factor = tail.ember.zoneValue
+  if (typeof factor === 'number' && Number.isFinite(factor) && factor > 0) {
+    rows.push({
+      label: '实际期望伤害',
+      value: formatZoneValue(expectedDamage / factor, true),
+      zoneValue: expectedDamage / factor,
+      isDamage: true,
+    })
+  }
+  rows.push(tail.ember)
+}
+
 /** 蕾米本人耀变：与面板公式分解同一套乘区，不用普通异常的通用/精通链 */
-function pushRemielSelfRadianceRows(rows: SkillCalcZoneRow[], result: DamageCalcResult) {
+function pushRemielSelfRadianceRows(
+  rows: SkillCalcZoneRow[],
+  result: DamageCalcResult,
+  tail: CustomZoneTail,
+) {
   push(rows, '局内攻击力', result.remielSelfInCombatAtk ?? 0)
   push(rows, '局内精通区', result.remielSelfInCombatMasteryZone ?? 0)
   push(rows, '特殊等级区', result.remielSelfSpecialLevelZone ?? 1)
@@ -193,6 +280,7 @@ function pushRemielSelfRadianceRows(rows: SkillCalcZoneRow[], result: DamageCalc
     critDamage: result.radianceExpectedFullCrit,
     expectedDamage: result.radianceExpected,
     noCritDamage: result.radianceExpectedNoCrit,
+    tail,
   })
 }
 
@@ -200,17 +288,13 @@ function pushRemielSelfRadianceRows(rows: SkillCalcZoneRow[], result: DamageCalc
 export function buildSkillCalcZoneRows(
   result: DamageCalcResult,
   damageType: SkillDamageType,
+  options?: SkillCalcZoneRowOptions,
 ): SkillCalcZoneRow[] {
-  const rows: SkillCalcZoneRow[] = customZoneResults(result).map((zone) => ({
-    zoneKey: zone.key,
-    label: customZoneLabel(zone),
-    value: formatZoneValue(zone.value),
-    // 自定义乘区也带上数值：占比条与「隐藏乘区为 1」都按 zoneValue 判断
-    zoneValue: zone.value,
-  }))
+  const rows: SkillCalcZoneRow[] = []
+  const tail = buildCustomZoneTail(result, options)
 
   if (damageType === 'radiance' && result.remielSelfRadianceActive) {
-    pushRemielSelfRadianceRows(rows, result)
+    pushRemielSelfRadianceRows(rows, result, tail)
     return rows
   }
 
@@ -241,6 +325,7 @@ export function buildSkillCalcZoneRows(
     if (isActiveZone(result.finalDmgMultiplier)) {
       push(rows, '最终伤害区', result.finalDmgMultiplier)
     }
+    pushCustomZoneTail(rows, tail, result.directDamageExpected)
     push(rows, '期望伤害', result.directDamageExpected, true)
     return rows
   }
@@ -267,6 +352,7 @@ export function buildSkillCalcZoneRows(
       critDamage: result.attributeAnomalyExpectedFullCrit,
       expectedDamage: result.attributeAnomalyExpected,
       noCritDamage: result.attributeAnomalyExpectedNoCrit,
+      tail,
     })
     return rows
   }
@@ -300,6 +386,7 @@ export function buildSkillCalcZoneRows(
       critDamage: result.disorderExpectedFullCrit,
       expectedDamage: result.disorderExpected,
       noCritDamage: result.disorderExpectedNoCrit,
+      tail,
     })
     return rows
   }
@@ -326,6 +413,7 @@ export function buildSkillCalcZoneRows(
       critDamage: result.turbulenceExpectedFullCrit,
       expectedDamage: result.turbulenceExpected,
       noCritDamage: result.turbulenceExpectedNoCrit,
+      tail,
     })
     return rows
   }
@@ -346,6 +434,7 @@ export function buildSkillCalcZoneRows(
       critDamage: result.anomalyReleaseExpectedFullCrit,
       expectedDamage: result.anomalyReleaseExpected,
       noCritDamage: result.anomalyReleaseExpectedNoCrit,
+      tail,
     })
     return rows
   }
@@ -367,6 +456,7 @@ export function buildSkillCalcZoneRows(
       critDamage: result.radianceExpectedFullCrit,
       expectedDamage: result.radianceExpected,
       noCritDamage: result.radianceExpectedNoCrit,
+      tail,
     })
   }
 
@@ -407,7 +497,7 @@ const PRODUCER_ZONE_LABELS = new Set([
 
 const MIXED_ZONE_LABELS = new Set(['通用乘区', '防御区'])
 
-const RESULT_ZONE_LABELS = new Set(['暴击伤害', '期望伤害', '不暴击伤害'])
+const RESULT_ZONE_LABELS = new Set(['暴击伤害', '期望伤害', '实际期望伤害', '不暴击伤害'])
 
 /**
  * 易伤区 / 直伤易伤区 / 非直伤易伤区是**同一个乘区**，只是按伤害类型取其中一档，

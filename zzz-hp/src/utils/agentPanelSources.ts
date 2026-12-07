@@ -3,8 +3,10 @@ import type {
   AgentPanelSources,
   AgentPanelSourceKind,
 } from '@/types/damageCalcHistory'
+import type { CharacterAttrKey } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
 import { fillPanelStatsDefaults, isPlaceholderExternalPanel } from '@/types/calculatorPanel'
+import { applyImportedConvertBaked } from '@/utils/panelImportConvertBaked'
 
 /**
  * 局外面板的**来源**：同一份面板有两个录入入口，各自存一份、互不覆盖。
@@ -58,9 +60,27 @@ export function panelSourceKindsWithData(
 export function resolveActivePanel(sources: AgentPanelSources | undefined): PanelStats | undefined {
   if (!sources) return undefined
   const preferred = panelOfSource(sources, sources.active)
-  if (preferred) return preferred
-  for (const kind of panelSourceKindsWithData(sources)) return panelOfSource(sources, kind)
+  if (preferred) return panelForCalculation(sources, sources.active, preferred)
+  for (const kind of panelSourceKindsWithData(sources)) {
+    const panel = panelOfSource(sources, kind)
+    if (panel) return panelForCalculation(sources, kind, panel)
+  }
   return undefined
+}
+
+/**
+ * 喂给计算的那份面板：面板导入那份先扣掉「游戏面板里已经含着的转模折算」。
+ *
+ * 扣减放在这里而不是写入时，是因为表单回显、方案存盘都要原样保留用户填的数字；
+ * 只有计算取数需要折算前的初始面板。词条导入那份本身不含折算，原样返回。
+ */
+function panelForCalculation(
+  sources: AgentPanelSources,
+  kind: AgentPanelSourceKind,
+  panel: PanelStats,
+): PanelStats {
+  if (kind !== 'imported') return panel
+  return applyImportedConvertBaked(panel, sources.importedConvertBaked)
 }
 
 /** 激活那份（不带回落）：界面显示「当前使用哪一份」用这个，避免把回落说成用户选的 */
@@ -143,7 +163,12 @@ export function writePanelSource(
   sources: AgentPanelSources | undefined,
   kind: AgentPanelSourceKind,
   panel: PanelStats,
-  meta?: { importedAt?: number; source?: AgentPanelProvenance['source'] },
+  meta?: {
+    importedAt?: number
+    source?: AgentPanelProvenance['source']
+    /** 面板导入那份里已含的转模折算；缺省 = 这份数字不含折算 */
+    importedConvertBaked?: Partial<Record<CharacterAttrKey, number>>
+  },
 ): AgentPanelSources {
   const base = sources ?? createAgentPanelSources()
   const provenance = { ...(base.provenance ?? {}) }
@@ -153,12 +178,18 @@ export function writePanelSource(
     else provenance.affixDerivedAt = meta.importedAt
   }
   if (meta?.source) provenance.source = meta.source
-  return {
+  const next: AgentPanelSources = {
     ...base,
     [kind === 'imported' ? 'importedPanel' : 'affixDerivedPanel']: fillPanelStatsDefaults(panel),
     active: kind,
     provenance,
   }
+  // 折算只属于「面板导入」那一份：重导时按本次值覆盖，免得留着上一次的旧账
+  if (kind === 'imported') {
+    if (meta?.importedConvertBaked) next.importedConvertBaked = meta.importedConvertBaked
+    else delete next.importedConvertBaked
+  }
+  return next
 }
 
 /** 只切激活，不动两份面板本身（§4.3 手动切换） */

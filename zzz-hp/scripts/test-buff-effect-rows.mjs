@@ -2,7 +2,13 @@
  * 管理侧行聚合 / 联动重建（纯函数）。
  * 运行：npx vite-node scripts/test-buff-effect-rows.mjs
  */
-import { createEmptyBuffEffect, normalizeBuffEffect, SKILL_CATEGORY_LABELS } from '../src/utils/buffEffect.ts'
+import {
+  createEmptyBuffEffect,
+  formatSkillTargetBracket,
+  normalizeBuffEffect,
+  registerSkillNameLookup,
+  SKILL_CATEGORY_LABELS,
+} from '../src/utils/buffEffect.ts'
 import {
   alignRow,
   buildEffectRows,
@@ -370,6 +376,14 @@ for (const [damageType, correction] of [['direct', 1], ['anomalyRelease', 3], ['
   check(`读取倍率修正时保留 ${damageType} 的 ${correction}%`,
     definition.multiplierCorrectionPercent === correction, definition.multiplierCorrectionPercent)
 }
+
+console.log('\n[指定招式标签]')
+registerSkillNameLookup((id) => (id === 'sk-a' ? '普通攻击：血华磐·锻星' : undefined))
+check('指定招式解析成招式名', formatSkillTargetBracket({ kind: 'skill', skillId: 'sk-a' }) === '[普通攻击：血华磐·锻星]')
+check('未登记的招式回落「指定招式」', formatSkillTargetBracket({ kind: 'skill', skillId: 'sk-unknown' }) === '[指定招式]')
+check('招式类型标签不受影响', formatSkillTargetBracket({ kind: 'skillType', skillType: 'basic' }) === '[普通攻击]')
+registerSkillNameLookup(null)
+check('注销后回到「指定招式」', formatSkillTargetBracket({ kind: 'skill', skillId: 'sk-a' }) === '[指定招式]')
 
 console.log(`
 结果：${passed} passed, ${failed} failed`)
