@@ -27,7 +27,7 @@
 
 招式类型目录、父子类型匹配、目标格式和词条目标优先级由前后端共用 [`skillTargets.js`](../../zzz-hp-backend/src/shared/skillTargets.js)。网页、命令行、环境及期数 Buff 导入和 Nanoka 采集写入共用 [`prepareCurrentSkillTargetDocument`](../../zzz-hp-backend/src/utils/calculatorSkillConditionValidation.js)。写入使用解码并校验后的效果数据，仍带旧字段的文档会报错。旧小类和旧锚点只供离线迁移。
 
-附加伤害使用事件自身的伤害类型和招式 ID 匹配增益。两段都需要的限定效果可分别列出对应的类型或招式目标。读入时，显式无效的效果种类按无效配置处理，缺省种类沿用固定增益。
+精通附加伤害使用事件自身的伤害类型和招式 ID 匹配增益。两段都需要的限定效果可分别列出对应的类型或招式目标。读入时，显式无效的效果种类按无效配置处理，缺省种类沿用固定增益。
 
 ## F2. 全局设置不是“所有事件都无条件生效”
 

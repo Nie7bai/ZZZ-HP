@@ -2,6 +2,7 @@ import type { AnomalyDamageSubKind, DamageEventCritMode } from '@/types/calculat
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { pickEventCritMultiplier, pickEventDamage } from '@/utils/damageEvent'
 import { customZoneLabel, customZoneResults, zoneLabel } from '@/zones/display'
+import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 
 export interface AnomalyFormulaAgentLabels {
   /**
@@ -162,11 +163,11 @@ export function buildAlignedAnomalyFormulaGroups(
   }
   const additionalDamage: AlignedAnomalyFormulaGroup = {
     key: 'additionalDamageExpected',
-    title: '附加伤害',
+    title: ADDITIONAL_DAMAGE_LABEL,
     agentLabel: labels?.bonusAgent,
     terms: [
       {
-        label: '附加伤害基值（含倍率）',
+        label: `${ADDITIONAL_DAMAGE_LABEL}基值（含倍率）`,
         value: formatFormulaNumber(p.additionalDamageBase ?? 0),
         tipsKey: 'additionalDamageBase',
       },

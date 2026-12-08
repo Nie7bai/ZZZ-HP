@@ -1,4 +1,5 @@
 import type { AffixPresetEntryDoc, AffixPresetGroupDoc } from '@/api/affixPreset'
+import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 import type { BuffSkillTarget, SkillTypeId } from '@shared/skillTargets.js'
 
 export type { BuffSkillTarget, SkillTypeId } from '@shared/skillTargets.js'
@@ -129,7 +130,7 @@ export const BUFF_DAMAGE_TYPE_GROUPS: BuffDamageTypeGroup[] = [
       { id: 'disorder', label: '紊乱' },
       { id: 'radiance', label: '耀变' },
       { id: 'anomalyRelease', label: '异放' },
-      { id: 'additionalDamage', label: '附加伤害' },
+      { id: 'additionalDamage', label: ADDITIONAL_DAMAGE_LABEL },
     ],
   },
 ]

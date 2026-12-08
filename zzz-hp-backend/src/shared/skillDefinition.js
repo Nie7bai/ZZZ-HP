@@ -104,7 +104,9 @@ const GROWTH_DAMAGE_TYPES = new Set([
   'turbulence',
 ])
 
-/** 仅支持固定倍率的伤害类型（Spec §3.1：附加伤害首版采用固定倍率）。 */
+export const ADDITIONAL_DAMAGE_LABEL = '精通附加伤害'
+
+/** 仅支持固定倍率的伤害类型（Spec §3.1：精通附加伤害采用固定倍率）。 */
 const FIXED_ONLY_DAMAGE_TYPES = new Set(['additionalDamage'])
 
 /** 与前端 `DEFAULT_SKILL_TALENT_LEVEL` 一致。 */
@@ -577,7 +579,7 @@ export function normalizeSkillMultiplierDefinition(request, options = {}) {
   const multiplierMode = readRequestedMultiplierMode(request, previous, isPatch)
   if (multiplierMode !== 'fixed' && isFixedOnlyDamageType(damageType)) {
     throw new SkillMultiplierValidationError(
-      '附加伤害招式只支持固定倍率',
+      `${ADDITIONAL_DAMAGE_LABEL}招式只支持固定倍率`,
       'multiplierMode',
     )
   }

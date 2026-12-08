@@ -40,6 +40,7 @@ import {
   STAGGER_FLOOR_EFFECT_ID,
   buildAdditionalDamageSkillDefinition,
   buildAdditionalDamageSkillId,
+  buildPreviouslyNamedAdditionalDamageSkillDefinition,
   canonicalize,
   convertCharacterMindscapeBuffs,
   inspectAdditionalDamageEffects,
@@ -179,7 +180,12 @@ function expectedSkillRow(definition) {
 function buildExpectedSkills() {
   return ADDITIONAL_DAMAGE_SKILL_MAPPINGS.map((mapping) => {
     const definition = buildAdditionalDamageSkillDefinition(mapping)
-    return { mapping, definition, row: expectedSkillRow(definition) }
+    return {
+      mapping,
+      definition,
+      row: expectedSkillRow(definition),
+      previouslyNamedRow: expectedSkillRow(buildPreviouslyNamedAdditionalDamageSkillDefinition(mapping)),
+    }
   })
 }
 
@@ -196,7 +202,8 @@ function sameColumnValue(column, left, right) {
 }
 
 /** 返回首个不匹配的列；完全一致返回 null。只比较本脚本定义的列。 */
-function findSkillColumnMismatch(row, expected) {
+function findSkillColumnMismatch(row, item) {
+  const expected = row.name === item.previouslyNamedRow.name ? item.previouslyNamedRow : item.row
   for (const column of SKILL_WRITE_COLUMNS) {
     if (!sameColumnValue(column, row?.[column], expected[column])) return column
   }
@@ -270,7 +277,7 @@ export function buildAdditionalDamageDatabasePlan(input) {
       })
       continue
     }
-    const mismatchColumn = findSkillColumnMismatch(row, item.row)
+    const mismatchColumn = findSkillColumnMismatch(row, item)
     if (mismatchColumn) {
       addConflict(conflicts, `新招式 ID 已存在但定义不一致：${id} 列 ${mismatchColumn}`)
       skillChecks.push({
@@ -748,7 +755,7 @@ async function rollbackDatabaseMigration(connection, { database, backupPath }) {
       const id = item.definition.id
       const row = targetById.get(id)
       if (row) {
-        const mismatch = findSkillColumnMismatch(row, item.row)
+        const mismatch = findSkillColumnMismatch(row, item)
         if (mismatch) {
           addConflict(conflicts, `回退目标定义不一致，拒绝删除：${id} 列 ${mismatch}`)
           continue

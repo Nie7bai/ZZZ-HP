@@ -312432,7 +312432,7 @@
     {
       "id": "sk-yanagi-disorder-mv0l7pqa-additional",
       "agentId": "yanagi",
-      "name": "强化特殊技-极性紊乱·附加伤害",
+      "name": "强化特殊技-极性紊乱·精通附加伤害",
       "source": "preset",
       "damageType": "additionalDamage",
       "skillTypes": [],
@@ -312449,13 +312449,13 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-080e64b9310c92cec4bca21b",
+      "definitionRevision": "skdef-88f853b5d1fcdd245d6633e9",
       "cloneSourceRevision": null
     },
     {
       "id": "sk-yanagi-disorder-mv0l80ea-additional",
       "agentId": "yanagi",
-      "name": "终结技-极性紊乱·附加伤害",
+      "name": "终结技-极性紊乱·精通附加伤害",
       "source": "preset",
       "damageType": "additionalDamage",
       "skillTypes": [],
@@ -312472,13 +312472,13 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-99bcf1e95baa7b37b6876cdb",
+      "definitionRevision": "skdef-359ecfc898a9758e850ddf76",
       "cloneSourceRevision": null
     },
     {
       "id": "sk-avatar_female_size03_kafka_en-disorder-mwx8u61p-additional",
       "agentId": "avatar_female_size03_kafka_en",
-      "name": "掣电·附加伤害",
+      "name": "掣电·精通附加伤害",
       "source": "preset",
       "damageType": "additionalDamage",
       "skillTypes": [],
@@ -312495,13 +312495,13 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-a311da150070e19649dd5db0",
+      "definitionRevision": "skdef-a15f3c1ba18c501b1d1079b6",
       "cloneSourceRevision": null
     },
     {
       "id": "sk-avatar_female_size03_kafka_en-disorder-mwxao3w5-additional",
       "agentId": "avatar_female_size03_kafka_en",
-      "name": "普通攻击：折磨·掣电·附加伤害",
+      "name": "普通攻击：折磨·掣电·精通附加伤害",
       "source": "preset",
       "damageType": "additionalDamage",
       "skillTypes": [],
@@ -312518,13 +312518,13 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-0ee52bb0e4e25a5d53867abd",
+      "definitionRevision": "skdef-47712a7ac5bbb7df72f34fa7",
       "cloneSourceRevision": null
     },
     {
       "id": "sk-avatar_female_size03_kafka_en-disorder-mwxant3i-additional",
       "agentId": "avatar_female_size03_kafka_en",
-      "name": "普通攻击：失序回响·掣电·附加伤害",
+      "name": "普通攻击：失序回响·掣电·精通附加伤害",
       "source": "preset",
       "damageType": "additionalDamage",
       "skillTypes": [],
@@ -312541,13 +312541,13 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-332828463fcc8b2e4e6f8ba3",
+      "definitionRevision": "skdef-be668fa05e4a783ee32e56cb",
       "cloneSourceRevision": null
     },
     {
       "id": "sk-avatar_female_size03_kafka_en-disorder-mwxaoeri-additional",
       "agentId": "avatar_female_size03_kafka_en",
-      "name": "强化特殊技：暮夜猎曲·宣叙·掣电·附加伤害",
+      "name": "强化特殊技：暮夜猎曲·宣叙·掣电·精通附加伤害",
       "source": "preset",
       "damageType": "additionalDamage",
       "skillTypes": [],
@@ -312564,13 +312564,13 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-b286170f8e2c3df5e980cdd7",
+      "definitionRevision": "skdef-56ce808d2603bfecce98d8ae",
       "cloneSourceRevision": null
     },
     {
       "id": "sk-avatar_female_size03_kafka_en-disorder-mwxaoqh9-additional",
       "agentId": "avatar_female_size03_kafka_en",
-      "name": "终结技：致昨日的挽歌·极性紊乱·附加伤害",
+      "name": "终结技：致昨日的挽歌·极性紊乱·精通附加伤害",
       "source": "preset",
       "damageType": "additionalDamage",
       "skillTypes": [],
@@ -312587,7 +312587,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-6ab565911c68a832085aaa44",
+      "definitionRevision": "skdef-63085c92e0b35e97db9f4c43",
       "cloneSourceRevision": null
     }
   ],

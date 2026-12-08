@@ -20,6 +20,7 @@ import { customZoneResults, formatCustomZoneFormula, zoneLabel } from '@/zones/d
 
 import type { DamageEventCritMode } from '@/types/calculator'
 import { DAMAGE_EVENT_CRIT_MODE_OPTIONS } from '@/utils/damageEvent'
+import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 
 const props = defineProps<{
   sourceTips: Record<ValueTipsKey, StatSourceGroup[]>
@@ -465,9 +466,9 @@ const formulaValueTips = computed(() => {
         </p>
         </template>
         <template v-else-if="anomalySubKind === 'additionalDamage'">
-        <h4 class="result-subsection-title">附加伤害</h4>
+        <h4 class="result-subsection-title">{{ ADDITIONAL_DAMAGE_LABEL }}</h4>
         <p>
-          附加伤害基值：
+          {{ ADDITIONAL_DAMAGE_LABEL }}基值：
           <StatValueWithSources
             :value="formatNumber(calcParts.additionalDamageBase ?? 0)"
             :groups="valueTips.additionalDamageBase"
@@ -489,21 +490,21 @@ const formulaValueTips = computed(() => {
           />
         </p>
         <p class="result-total">
-          附加伤害（暴击率=0）：
+          {{ ADDITIONAL_DAMAGE_LABEL }}（暴击率=0）：
           <StatValueWithSources
             :value="formatNumber(calcParts.additionalDamageExpectedNoCrit ?? 0)"
             :groups="valueTips.additionalDamageExpected"
           />
         </p>
         <p class="result-total">
-          附加伤害（暴击率=1）：
+          {{ ADDITIONAL_DAMAGE_LABEL }}（暴击率=1）：
           <StatValueWithSources
             :value="formatNumber(calcParts.additionalDamageExpectedFullCrit ?? 0)"
             :groups="valueTips.additionalDamageExpected"
           />
         </p>
         <p class="result-total">
-          附加伤害期望伤害：
+          {{ ADDITIONAL_DAMAGE_LABEL }}期望伤害：
           <StatValueWithSources
             :value="formatNumber(calcParts.additionalDamageExpected ?? 0)"
             :groups="valueTips.additionalDamageExpected"

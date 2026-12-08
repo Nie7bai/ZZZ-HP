@@ -9,6 +9,7 @@ import type {
 } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
 import { SKILL_CATEGORY_OPTIONS, TRIGGER_AGENT_AT_CALC } from '@/types/calculator'
+import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 import { type DamageCalcResult } from '@/utils/damageCalc'
 import {
   canAgentBeAnomalyProducerForKind,
@@ -30,7 +31,7 @@ export const DAMAGE_EVENT_KIND_OPTIONS: { id: DamageEventKind; label: string }[]
   { id: 'anomalyRelease', label: '异放' },
   { id: 'turbulence', label: '乱流' },
   { id: 'radiance', label: '耀变' },
-  { id: 'additionalDamage', label: '附加伤害' },
+  { id: 'additionalDamage', label: ADDITIONAL_DAMAGE_LABEL },
 ]
 
 export const DAMAGE_EVENT_CRIT_MODE_OPTIONS: { id: DamageEventCritMode; label: string }[] = [

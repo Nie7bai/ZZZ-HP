@@ -253,7 +253,7 @@ function displayRows(fixture) {
 }
 const mainDisplay = displayRows(main400)
 check('主段详情可渲染（不抛 Unmapped event zone）', mainDisplay.error === '', mainDisplay.error)
-check('旧附加格已退役：主段详情无「附加伤害」加法行', !mainDisplay.rows.some((row) => row.label.startsWith('附加伤害')),
+check('旧附加格已退役：主段详情无附加伤害加法行', !mainDisplay.rows.some((row) => /^(精通)?附加伤害/.test(row.label)),
   mainDisplay.rows.map((row) => row.label).join(' | '))
 const extraDisplay = displayRows(extraCrit)
 check('附加段详情可渲染（不抛 Unmapped event zone）', extraDisplay.error === '', extraDisplay.error)

@@ -2,7 +2,7 @@
  * 附加伤害独立招式（T38 P4a）发布快照一次性迁移。
  *
  * 依据 Spec v0.4 §4、§5 与 Plan v0.1 的 P4：
- * - 按固定 ID 映射给 7 个主招补出 `<原招式ID>-additional`（名称 `原招式名·附加伤害`）
+ * - 按固定 ID 映射给 7 个主招补出 `<原招式ID>-additional`（名称 `原招式名·精通附加伤害`）
  *   的独立预设施加伤害招式；原主招定义、预设组、方案与词条引用保持原样；
  * - 删除 7 个旧附加伤害效果的正本（`mindscapeBuffs[*].effectBlocks[*].effects`）
  *   与镜像（`mindscapeBuffs[*].effects`），含知更鸟 52% 旧项直接退役；
@@ -38,6 +38,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ADDITIONAL_DAMAGE_LABEL } from '../src/shared/skillDefinition.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DEFAULT_SNAPSHOT = path.join(__dirname, 'data', 'zzz-hp-calculator-buffs.json')
@@ -47,7 +48,6 @@ export const BASELINE_SKILL_COUNT = 1333
 export const EXPECTED_SKILL_COUNT = 1340
 
 const ADDITIONAL_DAMAGE_TYPE = 'additionalDamage'
-const ADDITIONAL_DAMAGE_SKILL_NAME_SUFFIX = '·附加伤害'
 const ADDITIONAL_DAMAGE_SKILL_ID_SUFFIX = '-additional'
 
 /** Spec §5 的 7 个主招 → 新独立段映射；柳的两条主招共用同一个旧效果。 */
@@ -228,7 +228,7 @@ export function buildAdditionalDamageSkillId(sourceSkillId, suffix = ADDITIONAL_
 }
 
 export function buildAdditionalDamageSkillName(sourceSkillName) {
-  return `${sourceSkillName}${ADDITIONAL_DAMAGE_SKILL_NAME_SUFFIX}`
+  return `${sourceSkillName}·${ADDITIONAL_DAMAGE_LABEL}`
 }
 
 /**
@@ -282,6 +282,14 @@ export function buildAdditionalDamageSkillDefinition(mapping, sourceSkill = null
     definitionRevision: '',
     cloneSourceRevision: null,
   }
+  definition.definitionRevision = computeAdditionalDamageDefinitionRevision(definition)
+  return definition
+}
+
+/** T38 本机首次切换时使用的定义，用于核对旧名称和对应的修订号。 */
+export function buildPreviouslyNamedAdditionalDamageSkillDefinition(mapping) {
+  const definition = buildAdditionalDamageSkillDefinition(mapping)
+  definition.name = `${mapping.sourceSkillName}·附加伤害`
   definition.definitionRevision = computeAdditionalDamageDefinitionRevision(definition)
   return definition
 }
@@ -632,17 +640,15 @@ export function migrateAdditionalDamageSnapshot(snapshot) {
     )
   }
 
-  const expectedDefinitions = ADDITIONAL_DAMAGE_SKILL_MAPPINGS.map((mapping) => {
+  const addedSkills = []
+  const existingSkills = []
+  const renamedSkills = new Map()
+  for (const mapping of ADDITIONAL_DAMAGE_SKILL_MAPPINGS) {
     const sourceSkill = skills.find((skill) => skill?.id === mapping.sourceSkillId)
     if (!sourceSkill) {
       throw new AdditionalDamageSnapshotError(`缺少源招式：${mapping.sourceSkillId}`, 'SOURCE_SKILL_MISSING')
     }
-    return buildAdditionalDamageSkillDefinition(mapping, sourceSkill)
-  })
-
-  const addedSkills = []
-  const existingSkills = []
-  for (const definition of expectedDefinitions) {
+    const definition = buildAdditionalDamageSkillDefinition(mapping, sourceSkill)
     if (definition.id.length > 64) {
       throw new AdditionalDamageSnapshotError(`新招式 ID 超过 64 字符：${definition.id}`, 'TARGET_ID_TAKEN')
     }
@@ -651,10 +657,15 @@ export function migrateAdditionalDamageSnapshot(snapshot) {
       addedSkills.push(definition)
       continue
     }
-    if (canonicalize(existing) !== canonicalize(definition)) {
+    const existingDefinition = canonicalize(existing)
+    if (existingDefinition === canonicalize(definition)) {
+      existingSkills.push(definition.id)
+      continue
+    }
+    if (existingDefinition !== canonicalize(buildPreviouslyNamedAdditionalDamageSkillDefinition(mapping))) {
       throw new AdditionalDamageSnapshotError(`新招式 ID 已被占用：${definition.id}`, 'TARGET_ID_TAKEN')
     }
-    existingSkills.push(definition.id)
+    renamedSkills.set(definition.id, definition)
   }
   const referenceHits = collectIdReferences(
     snapshot,
@@ -679,14 +690,21 @@ export function migrateAdditionalDamageSnapshot(snapshot) {
     return { ...agent, mindscapeBuffs: converted.mindscapeBuffs }
   })
 
-  const nextSkills = addedSkills.length > 0 ? [...skills, ...addedSkills] : skills
+  const nextSkills = [...skills.map((skill) => renamedSkills.get(skill?.id) ?? skill), ...addedSkills]
   const nextSnapshot = { ...snapshot, skills: nextSkills, agents: nextAgents }
-  const report = buildMigrationReport({ snapshot: nextSnapshot, skillsBefore, addedSkills, existingSkills, effects })
+  const report = buildMigrationReport({
+    snapshot: nextSnapshot,
+    skillsBefore,
+    addedSkills,
+    existingSkills,
+    renamedSkills,
+    effects,
+  })
   return { snapshot: nextSnapshot, report }
 }
 
 /** 迁移后复核并生成报告（旧效果已清除、新定义存在、镜像一致、条数为 1340）。 */
-function buildMigrationReport({ snapshot, skillsBefore, addedSkills, existingSkills, effects }) {
+function buildMigrationReport({ snapshot, skillsBefore, addedSkills, existingSkills, renamedSkills, effects }) {
   const skills = snapshot.skills
   const skillIds = skills.map((skill) => String(skill?.id ?? ''))
   if (new Set(skillIds).size !== skillIds.length) {
@@ -726,7 +744,7 @@ function buildMigrationReport({ snapshot, skillsBefore, addedSkills, existingSki
     })
   }
   return {
-    changed: addedSkills.length > 0 || effects.retiredEffects.length > 0,
+    changed: addedSkills.length > 0 || renamedSkills.size > 0 || effects.retiredEffects.length > 0,
     skills: {
       before: skillsBefore,
       after: skills.length,
@@ -741,6 +759,7 @@ function buildMigrationReport({ snapshot, skillsBefore, addedSkills, existingSki
         isPolarDisorder: definition.isPolarDisorder,
         definitionRevision: definition.definitionRevision,
       })),
+      renamed: [...renamedSkills.keys()],
       alreadyPresent: existingSkills,
     },
     legacyEffectsRemoved: effects.retiredEffects,

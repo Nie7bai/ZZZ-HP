@@ -13,6 +13,7 @@ import { resolveAnomalyBaseWithMutation } from '@/utils/anomalyFormulaDisplay'
 import { buildDirectDamageExpectedProcessItems, buildSharpenCritZoneLines, formatEvaluatedSkillMultiplier, formatDirectDmgMultZoneFormula, formatSettlementDmgMultZoneFormula } from '@/utils/directDamageDisplay'
 import { normalizeDamageEnemyInput, resolveEnemyResistanceForElement } from '@/utils/enemyResistance'
 import { skillEventMultiplierSource } from '@/utils/skillMultiplierDisplay'
+import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 
 export type ValueTipsKey =
   | 'baseDamage'
@@ -780,7 +781,7 @@ const disorderFormulaParts = (() => {
         {
           label: '口径',
           items: [
-            '附加伤害基值 = round(本次异常类触发者局内精通 × 本招固定倍率% / 100 × 本段修正% / 100)',
+            `${ADDITIONAL_DAMAGE_LABEL}基值 = round(本次异常类触发者局内精通 × 本招固定倍率% / 100 × 本段修正% / 100)`,
             '基值已含本招固定倍率与修正，后续只乘异常公共乘区、紊乱增伤区与紊乱暴击区，不再乘主段倍率。',
           ],
         },
@@ -791,7 +792,7 @@ const disorderFormulaParts = (() => {
           finalValues: { mastery: additionalTrigger.panel.mastery },
         }),
       ],
-      `附加伤害基值 round(${formatFormulaNumber(additionalTrigger.panel.mastery)} × ${formatFormulaNumber(additionalFixedPercent)}% / 100 × 修正 ${formatFormulaNumber(skillCorrection)}% / 100) = ${formatFormulaNumber(p.additionalDamageBase ?? 0)}`,
+      `${ADDITIONAL_DAMAGE_LABEL}基值 round(${formatFormulaNumber(additionalTrigger.panel.mastery)} × ${formatFormulaNumber(additionalFixedPercent)}% / 100 × 修正 ${formatFormulaNumber(skillCorrection)}% / 100) = ${formatFormulaNumber(p.additionalDamageBase ?? 0)}`,
       [
         `倍率来源：${additionalMultiplierSource}`,
         `局内精通 ${formatFormulaNumber(additionalTrigger.panel.mastery)} × 固定倍率 ${formatFormulaNumber(additionalFixedPercent)}% / 100 = ${formatFormulaNumber(additionalTrigger.panel.mastery * additionalFixedPercent / 100)}`,
@@ -804,7 +805,7 @@ const disorderFormulaParts = (() => {
         label: '乘区组成',
         items: [
           ...customZoneItems,
-          `附加伤害基值 ${formatNumber(p.additionalDamageBase ?? 0)}`,
+          `${ADDITIONAL_DAMAGE_LABEL}基值 ${formatNumber(p.additionalDamageBase ?? 0)}`,
           `增伤区 ${formatFormulaNumber(p.dmgMultiplier)}`,
           `防御区 ${formatFormulaNumber(p.defenseMultiplier)}`,
           `抗性区 ${formatFormulaNumber(p.resistanceMultiplier)}`,
@@ -1601,7 +1602,7 @@ const zoneTipKeys: Record<string, ValueTipsKey> = {
   锐化伤害提升区:'sharpenDmgMultiplier',
   浸染增伤区:'imbueDmgMultiplier',
   最终伤害区:'finalDmgMultiplier',
-  附加伤害基值:'additionalDamageBase',
+  [`${ADDITIONAL_DAMAGE_LABEL}基值`]: 'additionalDamageBase',
   技能倍率区:'directDmgMultZone',直伤倍率区:'directDmgMultZone',决算倍率区:'settlementDmgMultZone',
   精通区:'masteryZone',等级区:'levelZone',异化系数:'mutationZone',异化系数区:'mutationZone',
   属性异常增伤区:'attributeAnomalyDmgBonusZone',属性异常倍率区:'attributeAnomalyMultZone',属性异常暴击区:'attributeAnomalyCritZone',

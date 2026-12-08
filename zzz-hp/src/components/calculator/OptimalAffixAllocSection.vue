@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 import { createBuffCalculationRuntime, type BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
 import {
   computed,
@@ -1096,11 +1097,11 @@ const anomalyChartList = computed(() => {
     },
     {
       key: 'additionalDamage' as AnomalyMetric,
-      title: '附加伤害期望伤害',
+      title: `${ADDITIONAL_DAMAGE_LABEL}期望伤害`,
       series: [
         {
           key: 'additionalDamage',
-          label: '附加伤害期望',
+          label: `${ADDITIONAL_DAMAGE_LABEL}期望`,
           color: '#c08457',
           values: anomalyPoints.value.map((p) => p.additionalDamageExpected),
         },
@@ -4364,7 +4365,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
                 : anomalySubKind === 'radiance'
                   ? '耀变伤害'
                   : anomalySubKind === 'additionalDamage'
-                    ? '附加伤害'
+                    ? ADDITIONAL_DAMAGE_LABEL
                     : '异常伤害'
         }}
       </p>

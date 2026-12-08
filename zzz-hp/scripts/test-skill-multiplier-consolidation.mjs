@@ -110,7 +110,10 @@ async function readAdminMultiplierMode(skill, switchToAdditionalDamage = false) 
     if (switchToAdditionalDamage) {
       const type = [...editor.querySelectorAll('select')].find((select) =>
         [...select.options].some((option) => option.value === 'additionalDamage'))
-      assert.ok(type, '管理端应提供附加伤害类型')
+      assert.equal(
+        type?.querySelector('option[value="additionalDamage"]')?.textContent?.trim(),
+        '精通附加伤害',
+      )
       type.value = 'additionalDamage'
       type.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
       await vue.nextTick()

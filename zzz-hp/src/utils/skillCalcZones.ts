@@ -2,6 +2,7 @@ import type { SkillDamageType } from '@/types/calculator'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { customZoneLabel, customZoneResults, zoneLabel, type ZoneLabelSource } from '@/zones/display'
+import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 
 export interface SkillCalcZoneRow {
   zoneKey?: string
@@ -211,7 +212,7 @@ export function buildSkillCalcZoneRows(
 
   if (damageType === 'additionalDamage') {
     // 附加伤害段（Spec §3.2）：基值已含本招固定倍率与修正，只乘异常公共乘区与紊乱增伤/暴击，不重复乘主段倍率。
-    push(rows, '附加伤害基值', result.additionalDamageBase ?? 0, true)
+    push(rows, `${ADDITIONAL_DAMAGE_LABEL}基值`, result.additionalDamageBase ?? 0, true)
     push(rows, '防御区', result.defenseMultiplier)
     push(rows, '抗性区', result.resistanceMultiplier)
     push(rows, staggerZoneLabel(result), result.staggerMultiplier)
