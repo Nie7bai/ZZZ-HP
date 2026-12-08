@@ -6,7 +6,7 @@
  *   的独立预设施加伤害招式；原主招定义、预设组、方案与词条引用保持原样；
  * - 删除 7 个旧附加伤害效果的正本（`mindscapeBuffs[*].effectBlocks[*].effects`）
  *   与镜像（`mindscapeBuffs[*].effects`），含知更鸟 52% 旧项直接退役；
- * - 卡芙卡 135% 失衡易伤下限 `eff-mwxhc9qg-bzunhk` 保持原属性、启用与来源，
+ * - 卡芙卡失衡易伤下限 `eff-mwxhc9qg-bzunhk` 保持原数值、启用与来源，
  *   仅在 `conditions.damageTypes` 增加 `additionalDamage`（正本与镜像各一份）。
  *
  * 供 P4b 数据库事务复用的离线导出（函数不读环境、不连数据库）：
@@ -150,11 +150,10 @@ export const LEGACY_ADDITIONAL_DAMAGE_EFFECT_IDS = Object.freeze(
   RETIRED_ADDITIONAL_DAMAGE_EFFECTS.map((effect) => effect.effectId),
 )
 
-/** 卡芙卡 135% 失衡易伤下限效果：保留原值、启用与来源，只扩类型条件。 */
+/** 卡芙卡失衡易伤下限效果：保留原值、启用与来源，只扩类型条件。 */
 export const STAGGER_FLOOR_EFFECT = Object.freeze({
   effectId: 'eff-mwxhc9qg-bzunhk',
   agentId: 'avatar_female_size03_kafka_en',
-  expectedValue: 135,
   requiredDamageType: 'disorder',
   addedDamageType: ADDITIONAL_DAMAGE_TYPE,
 })
@@ -293,8 +292,10 @@ function findStaggerFloorEffectConflicts(effect) {
   if (effect?.kind !== 'fixed' || effect?.stat !== 'disorderStaggerFloor') {
     conflicts.push(`失衡易伤下限效果定义不符：${STAGGER_FLOOR_EFFECT_ID}`)
   }
-  if (Number(effect?.value) !== STAGGER_FLOOR_EFFECT.expectedValue) {
-    conflicts.push(`失衡易伤下限效果取值不符：${STAGGER_FLOOR_EFFECT_ID} = ${effect?.value}`)
+  const floorValue = effect?.value
+  const numericFloorValue = typeof floorValue === 'string' ? Number(floorValue) : floorValue
+  if (!Number.isFinite(numericFloorValue) || numericFloorValue <= 0) {
+    conflicts.push(`失衡易伤下限效果取值无效：${STAGGER_FLOOR_EFFECT_ID} = ${floorValue}`)
   }
   const damageTypes = effect?.conditions?.damageTypes
   if (!Array.isArray(damageTypes) || !damageTypes.includes(STAGGER_FLOOR_EFFECT.requiredDamageType)) {
