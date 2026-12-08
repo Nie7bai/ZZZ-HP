@@ -1389,8 +1389,26 @@ export function convertSummaryLabel(convert: BuffEffectConvert | null | undefine
   return `${convertSourceAttrLabel(convert)}转模${formatCalcDecimal(convert.ratioPercent ?? 0)}%${initial}`
 }
 
+/**
+ * 招式名查询：角色增益行里的「指定招式」标签用它显示真实招式名。
+ * 由招式库加载后注入（见 `registerSkillNameLookup`）；未注入时保持旧标签。
+ */
+let skillNameLookup: ((skillId: string) => string | undefined) | null = null
+
+export function registerSkillNameLookup(
+  lookup: ((skillId: string) => string | undefined) | null,
+): void {
+  skillNameLookup = lookup
+}
+
+export function skillNameOf(skillId: string | null | undefined): string | undefined {
+  if (!skillId) return undefined
+  const name = skillNameLookup?.(skillId)?.trim()
+  return name || undefined
+}
+
 export function formatSkillTargetBracket(target: BuffSkillTarget): string {
-  if (target.kind === 'skill') return '[指定招式]'
+  if (target.kind === 'skill') return `[${skillNameOf(target.skillId) ?? '指定招式'}]`
   const typeLabel = SKILL_TYPE_OPTIONS.find((item) => item.id === target.skillType)?.label
   return `[${typeLabel ?? '招式类型'}]`
 }

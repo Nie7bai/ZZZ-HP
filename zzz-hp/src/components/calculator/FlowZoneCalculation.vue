@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { buildEventZoneDisplay, type EventZoneDisplayRow } from '@/utils/eventDamageSourceTips'
-import { DISORDER_SECTION_META, disorderSectionOf, disorderTermOrder, skillCalcZoneGroup } from '@/utils/skillCalcZones'
+import { DISORDER_SECTION_META, disorderSectionOf, disorderTermOrder, skillCalcZoneGroup, splitZoneTailRows } from '@/utils/skillCalcZones'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import type { StatSourceGroup } from '@/utils/statSourceTips'
 
@@ -24,6 +24,8 @@ const props = defineProps<{
 }>()
 
 const rows = computed(() => (props.calculation ? buildEventZoneDisplay(props.calculation) : []))
+/** 尾行拆分：烬痕区与期望伤害另起一行（与招式详情同一口径） */
+const tailSplit = computed(() => splitZoneTailRows(rows.value))
 
 interface ActorSection {
   key: string
@@ -306,22 +308,40 @@ function formatDamageNumber(value: number) {
       </div>
     </template>
 
-    <div v-else-if="rows.length" class="zone-display-grid">
-      <div
-        v-for="row in rows"
-        :key="row.zoneKey ?? row.label"
-        class="zone-display-item zone-display-item--clickable"
-        role="button"
-        tabindex="0"
-        @pointerenter="showZoneTip(row, $event)"
-        @pointerleave="scheduleZoneTipHide"
-        @focus="showZoneTip(row, $event)"
-        @blur="scheduleZoneTipHide"
-      >
-        <span class="zone-display-label">{{ row.label }}</span>
-        <span class="zone-display-val">{{ row.value }}</span>
+    <template v-else-if="rows.length">
+      <div class="zone-display-grid">
+        <div
+          v-for="row in tailSplit.main"
+          :key="row.zoneKey ?? row.label"
+          class="zone-display-item zone-display-item--clickable"
+          role="button"
+          tabindex="0"
+          @pointerenter="showZoneTip(row, $event)"
+          @pointerleave="scheduleZoneTipHide"
+          @focus="showZoneTip(row, $event)"
+          @blur="scheduleZoneTipHide"
+        >
+          <span class="zone-display-label">{{ row.label }}</span>
+          <span class="zone-display-val">{{ row.value }}</span>
+        </div>
       </div>
-    </div>
+      <div v-if="tailSplit.tail.length" class="zone-display-grid zone-result-grid">
+        <div
+          v-for="row in tailSplit.tail"
+          :key="`tail-${row.zoneKey ?? row.label}`"
+          class="zone-display-item zone-display-item--clickable"
+          role="button"
+          tabindex="0"
+          @pointerenter="showZoneTip(row, $event)"
+          @pointerleave="scheduleZoneTipHide"
+          @focus="showZoneTip(row, $event)"
+          @blur="scheduleZoneTipHide"
+        >
+          <span class="zone-display-label">{{ row.label }}</span>
+          <span class="zone-display-val">{{ row.value }}</span>
+        </div>
+      </div>
+    </template>
 
     <p v-else-if="emptyHint" class="zone-empty">{{ emptyHint }}</p>
 

@@ -115,6 +115,7 @@ import {
   writeAffixInputsIntoSource,
   writePanelSource,
 } from '@/utils/agentPanelSources'
+import { backfillImportedConvertBaked } from '@/utils/panelImportConvertBaked'
 import {
   listCrisisEnvironmentBuffs,
   listDefenseEnvironmentBuffs,
@@ -1465,6 +1466,9 @@ const stickySlotPanelPreviews = computed(() => {
    * 它是「**激活那份面板** + 当前增益」算出的局外 / 局内，
    * 随 Buff 实时重算；`PanelCalcSection` 在最优模式下仍以 `v-show` 挂载，预览随时可读。
    *
+   * 局外取**用户填的原值**（面板导入 = 游戏面板数字；计算基准另扣一份已含转模折算，
+   * 见 `utils/panelImportConvertBaked.ts`），局内是计算后的最终面板。
+   *
    * 最优模式也走这里（原先跳过），于是卡片的内容与「角色配置」严格一致 ——
    * 卡片是**录入区**的呈现，展示的就是配置里那份面板，与最优分析的候选结果无关；
    * 分析结果改由招式流程区「查看面板」展示（局外 + 局内，见 skillFlowPanelSource.ts）。
@@ -1570,6 +1574,8 @@ function applyUnifiedImport(payload: UnifiedPresetConfirmPayload) {
     const written = writePanelSource(existing, 'imported', payload.externalPanel, {
       importedAt,
       source: payload.panelSourceDetail ?? 'manual',
+      // 游戏面板里已含的转模折算：取面板计算时扣掉，再由转模效果加回（见 panelImportConvertBaked）
+      importedConvertBaked: payload.importedConvertBaked,
     })
     // 4/5/6 主属性是**面板上的事实**（截图识别也会给出），面板导入这一路同样要落盘 ——
     // 此前只写了词条导入那份，导致「面板导入（含截图识别到的主属性）」点确定后主属性被丢掉。
@@ -1750,13 +1756,23 @@ function applyWorkingState(entry: {
   // 计算方式恒为「最优词条分配」（2026-09-13 起常驻）：方案加载不再改动它。
 
   // 新结构直接用；老草稿（单份面板 + 槽位级词条数）按 panelCalcMode 归位
-  applySlotPanels(
+  const restoredSlotPanels =
     entry.slotPanels ??
-      migrateLegacyPanelsToSources({
-        legacyPanels: entry.anomalySlotPanels,
-        panelCalcMode: entry.panelCalcMode,
-        teamSlots: entry.teamSlots,
-      }),
+    migrateLegacyPanelsToSources({
+      legacyPanels: entry.anomalySlotPanels,
+      panelCalcMode: entry.panelCalcMode,
+      teamSlots: entry.teamSlots,
+    })
+  // 老数据的「面板导入」没记过折算：按当前角色文档补算一次，避免旧方案继续二次转模
+  applySlotPanels(
+    backfillImportedConvertBaked({
+      slotPanels: restoredSlotPanels,
+      teamSlots: entry.teamSlots,
+      agents: agents.value,
+      wengines: wengines.value,
+      driveDiscs: driveDiscs.value,
+      skillTalentLevelsByAgent: entry.panelState?.skillTalentLevelsByAgent,
+    }),
   )
   applyConvertSlotPanels(entry.convertSlotPanels)
   schemeSlots.value = ensureSchemeSlots(pickSlotsToRestore(entry), 3)

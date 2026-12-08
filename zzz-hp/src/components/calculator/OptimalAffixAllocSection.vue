@@ -27,6 +27,8 @@ import AffixSearchAdvancedModal from '@/components/calculator/AffixSearchAdvance
 import GameAffixRulesModal from '@/components/calculator/GameAffixRulesModal.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
+import { resolveActivePanelSourceKind } from '@/utils/agentPanelSources'
+import { restoreImportedConvertForDisplay } from '@/utils/panelImportConvertBaked'
 import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
@@ -1203,6 +1205,28 @@ const displayEval = computed(() => {
 })
 
 /**
+ * 展示用局外面板：与角色配置卡片一致，显示游戏里那份。
+ * 面板导入已含的爆伤转模按当前候选面板重算加回，而不是折算前的计算基准。
+ */
+function displayPanelOf(panel: PanelStats): PanelStats {
+  // 「初始面板」口径下主 C 基准是配置推导出来的，不读导入面板，也就没有可还原的折算
+  if (sectionMode.value === 'sweep' && sweepPanelSource.value === 'initial') return panel
+  const agentId = mainAgent.value?.id
+  const sources = agentId ? props.slotPanels?.[agentId] : undefined
+  return restoreImportedConvertForDisplay(
+    panel,
+    sources,
+    resolveActivePanelSourceKind(sources) ?? 'imported',
+  )
+}
+
+/** 柱图「查看面板」的局外面板（展示还原后） */
+const showcaseExternalPanel = computed(() => {
+  const external = displayEval.value?.external
+  return external ? displayPanelOf(external) : null
+})
+
+/**
  * 直伤模式「当前输入」的词条数（不受扫掠结果影响）。
  *
  * 为什么单独一份：`displayCounts` / `displayEval` 会优先复用**扫掠柱或选中柱的快照**，
@@ -1509,7 +1533,8 @@ function buildDisplayPanelSourceOption(
   if (mode === 'allocation' ? affixAllocResultStale.value : sweepNeedsCommit.value || !sweepResultSignature.value) return null
   return {
     mode,
-    mainExternal: evalResult.external,
+    // 展示通道（招式流程「查看面板」②③）用游戏面板；计算通道走 buildPanelSourceOption，仍是折算前基准
+    mainExternal: displayPanelOf(evalResult.external),
     finalPanel: evalResult.finalPanel,
     label: mode === 'allocation' ? `最优分配（${summary}）` : `当前柱（${summary}）`,
     signature: mode === 'allocation' ? allocationResultSignature.value : sweepResultSignature.value,
@@ -4206,7 +4231,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
         {{ barPanelShowcaseOpen ? '收起面板' : '查看面板' }}
       </button>
       <div v-if="barPanelShowcaseOpen" class="bar-panel-showcase-body">
-        <template v-if="displayEval">
+        <template v-if="displayEval && showcaseExternalPanel">
           <p class="bar-panel-showcase-sub">局外面板</p>
           <dl class="bar-panel-showcase-grid">
             <div
@@ -4215,7 +4240,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
               class="bar-panel-showcase-item"
             >
               <dt>{{ field.label }}</dt>
-              <dd>{{ formatPanelShowcaseStat(field.key, displayEval.external[field.key]) }}</dd>
+              <dd>{{ formatPanelShowcaseStat(field.key, showcaseExternalPanel[field.key]) }}</dd>
             </div>
           </dl>
           <template v-if="displayEval.finalPanel">

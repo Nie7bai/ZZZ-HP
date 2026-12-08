@@ -20,6 +20,7 @@ import { applyAgentBaseToPanelStats, createDefaultExternalPanel, createEmptyAffi
 import {
   panelOfSource,
   resolveActivePanel,
+  resolveActivePanelSourceKind,
 } from '@/utils/agentPanelSources'
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import {
@@ -290,6 +291,20 @@ const slotExternalPanelsMap = computed<Record<number, PanelStats>>(() => {
   })
   return map
 })
+
+/**
+ * 展示用的局外面板：**用户填的那份原值**（面板导入 = 游戏面板上的数字）。
+ *
+ * 与计算用的解析结果差一份「游戏面板里已含的转模折算」（见 `panelImportConvertBaked`）：
+ * 扣减只服务计算，卡片 / 查看面板要显示用户认得的那份数字。
+ */
+function displayExternalPanelForSlot(slotIndex: number): PanelStats {
+  const agentId = props.teamSlots[slotIndex]?.agentId
+  const sources = agentId ? props.slotPanels?.[agentId] : undefined
+  const kind = resolveActivePanelSourceKind(sources)
+  const stored = kind ? panelOfSource(sources, kind) : undefined
+  return stored ?? resolveExternalPanelForSlotIndex(slotIndex)
+}
 
 /**
  * 全局选择器要的待选配置参数（Spec §2.3 第 6 项 / §5.1 第 1 项）：
@@ -730,10 +745,11 @@ defineExpose({
     void props.environmentBuffs
     return props.teamSlots.map((slot, index) => {
       if (!slot.agentId) return null
-      const external = resolveExternalPanelForSlotIndex(index)
+      // 展示用户填的那份（游戏面板原值）；计算基准是扣掉已含折算后的面板
+      const external = displayExternalPanelForSlot(index)
       try {
         const stages = globalCalculationRuntime.value.getGlobalPanelStages(index)
-        return { external: stages.externalPanel, final: stages.finalBreakdown.finalPanel }
+        return { external, final: stages.finalBreakdown.finalPanel }
       } catch {
         return { external, final: null }
       }

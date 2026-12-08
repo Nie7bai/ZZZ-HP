@@ -13,7 +13,7 @@ import {
   loadCustomSkillGroups,
   replaceCustomSkillGroups,
 } from '@/utils/skillGroup'
-import type { SkillGroup } from '@/types/calculator'
+import type { CharacterAttrKey, SkillGroup } from '@/types/calculator'
 import type {
   AgentPanelProvenance,
   AgentPanelSources,
@@ -350,6 +350,14 @@ function sanitizeAgentPanelSources(value: unknown): AgentPanelSources | null {
   }
   const provenance = raw.provenance as AgentPanelProvenance | undefined
   if (provenance && typeof provenance === 'object') next.provenance = { ...provenance }
+  const baked = raw.importedConvertBaked
+  if (baked && typeof baked === 'object') {
+    const kept: Partial<Record<CharacterAttrKey, number>> = {}
+    for (const [key, value] of Object.entries(baked)) {
+      if (typeof value === 'number' && Number.isFinite(value)) kept[key as CharacterAttrKey] = value
+    }
+    next.importedConvertBaked = kept
+  }
   return next
 }
 

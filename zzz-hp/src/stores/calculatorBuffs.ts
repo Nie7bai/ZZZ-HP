@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   deleteAgentBuff,
   deleteBangbooBuff,
@@ -72,6 +72,7 @@ import {
   normalizeBuffEffects,
   packFromBlocks,
   packFromEffects,
+  registerSkillNameLookup,
 } from '@/utils/buffEffect'
 import { invalidateBuffCatalogCache } from '@/utils/panelBuffCalc'
 
@@ -652,6 +653,17 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     return { records, available, relation }
   })
   const skills = computed<Skill[]>(() => [...skillDirectory.value.records.values()])
+  /**
+   * 角色增益行里的「指定招式」标签用：招式库加载/变化时注入 id → 名称查询。
+   * 显示层不直接依赖 store（`buffEffect` 是纯工具），停在这里注册最省事。
+   */
+  watch(
+    skillDirectory,
+    (directory) => {
+      registerSkillNameLookup((skillId) => directory.records.get(skillId)?.name)
+    },
+    { immediate: true },
+  )
   const availableSkills = computed<Skill[]>(() => [...skillDirectory.value.available.values()])
 
   function findSkill(id: string): Skill | null {

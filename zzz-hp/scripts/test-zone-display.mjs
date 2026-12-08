@@ -22,6 +22,7 @@ import {
   buildSkillCalcZoneRows,
   filterUnitZoneRows,
   isUnitZoneRow,
+  splitZoneTailRows,
   staggerZoneLabel,
 } from '../src/utils/skillCalcZones.ts'
 import { ZONE_DEFINITIONS } from '../src/zones/catalog.ts'
@@ -309,6 +310,92 @@ check('自定义「最终伤害区」显示为「最终伤害区（自定义乘�
   // 不与内置撞名的自定义乘区保持登记名
   assert.ok(labels.includes('烬痕区'), labels.join(' | '))
   assert.ok(!labels.includes('烬痕区（自定义乘区）'), labels.join(' | '))
+})
+
+console.log('[9] 自定义乘区挪到公式尾段 / 烬痕区只在挽昼在场时出现')
+
+const tailFixture = {
+  baseDamage: 1000,
+  baseDamageSource: 'atk',
+  defenseMultiplier: 1,
+  resistanceMultiplier: 1,
+  staggerMultiplier: 1,
+  generalMultiplier: 1,
+  specialMultiplier: 1,
+  directVulnerableMultiplier: 1,
+  critMultiplier: 1,
+  dmgMultiplier: 1,
+  directDmgMultZone: 2,
+  settlementDmgMultZone: 0,
+  finalDmgMultiplier: 1,
+  directDamageExpected: 1000,
+  useSharpenFormula: false,
+  zones: {
+    'custom:bangbooMight': {
+      key: 'custom:bangbooMight',
+      label: '一布之力区',
+      group: 'custom',
+      order: 202,
+      value: 1.1,
+    },
+    'custom:emberMark': {
+      key: 'custom:emberMark',
+      label: '烬痕区',
+      group: 'custom',
+      order: 200,
+      value: 2,
+    },
+  },
+}
+
+check('自定义乘区不再排开头：一布之力区在直伤倍率区之后、期望伤害之前', () => {
+  const labels = buildSkillCalcZoneRows(tailFixture, 'direct', {
+    teamAgentIds: ['sunbringer'],
+  }).map((row) => row.label)
+  const boo = labels.indexOf('一布之力区')
+  assert.ok(boo > labels.indexOf('直伤倍率区'), labels.join(' | '))
+  assert.ok(boo < labels.indexOf('期望伤害'), labels.join(' | '))
+})
+
+check('烬痕区排在所有乘区最后，仅期望伤害在其后', () => {
+  const labels = buildSkillCalcZoneRows(tailFixture, 'direct', {
+    teamAgentIds: ['sunbringer'],
+  }).map((row) => row.label)
+  assert.deepEqual(labels.slice(-2), ['烬痕区', '期望伤害'], labels.join(' | '))
+})
+
+check('烬痕区在场时给出「实际期望伤害」= 期望 ÷ 烬痕区，位于烬痕区之前', () => {
+  const rows = buildSkillCalcZoneRows(tailFixture, 'direct', { teamAgentIds: ['sunbringer'] })
+  const labels = rows.map((row) => row.label)
+  const actual = rows.find((row) => row.label === '实际期望伤害')
+  assert.ok(actual, labels.join(' | '))
+  assert.equal(actual.value, '500')
+  assert.equal(actual.isDamage, true)
+  assert.ok(labels.indexOf('实际期望伤害') < labels.indexOf('烬痕区'))
+  assert.ok(labels.indexOf('一布之力区') < labels.indexOf('实际期望伤害'))
+})
+
+check('队伍里没有挽昼：烬痕区与「实际期望伤害」都不出现', () => {
+  const labels = buildSkillCalcZoneRows(tailFixture, 'direct', { teamAgentIds: ['a'] }).map(
+    (row) => row.label,
+  )
+  assert.ok(!labels.includes('烬痕区'), labels.join(' | '))
+  assert.ok(!labels.includes('实际期望伤害'), labels.join(' | '))
+  assert.ok(labels.includes('一布之力区'), labels.join(' | '))
+})
+
+check('尾行拆分：烬痕区起另起一行，主行不含结果格', () => {
+  const rows = buildSkillCalcZoneRows(tailFixture, 'direct', { teamAgentIds: ['sunbringer'] })
+  const { main, tail } = splitZoneTailRows(rows)
+  assert.deepEqual(tail.map((row) => row.label), ['烬痕区', '期望伤害'])
+  assert.ok(!main.some((row) => row.label === '期望伤害'))
+})
+
+check('没有烬痕区时不拆行', () => {
+  const rows = buildSkillCalcZoneRows(tailFixture, 'direct', { teamAgentIds: ['a'] })
+  const { main, tail } = splitZoneTailRows(rows)
+  assert.equal(tail.length, 0)
+  assert.equal(main.length, rows.length)
 })
 
 console.log(`
