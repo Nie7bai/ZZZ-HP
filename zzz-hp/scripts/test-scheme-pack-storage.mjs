@@ -229,6 +229,30 @@ console.log('[2b] 覆盖空包：当前方案写 null，报告 loadedId 为空�
   check('覆盖返回本次提交的草稿版本', result.committedDraftRevision === snapshot.draftRevision)
 }
 
+console.log('[2c] 非空损坏包或缺少方案列表不得清空 IndexedDB')
+{
+  const files = [
+    ['全部损坏的方案条目', pack({ schemes: { 's:/坏条目': null } })],
+    ['全部损坏的旧格式条目', JSON.stringify([null])],
+    ['缺少方案列表', JSON.stringify({ type: 'zzz-hp-schemes', version: 4, customSkills: [], skillGroups: [] })],
+    ['方案列表不是对象', JSON.stringify({ type: 'zzz-hp-schemes', version: 4, schemes: 5, customSkills: [], skillGroups: [] })],
+  ]
+  for (const [name, file] of files) {
+    const storage = makeStorage()
+    await seed(storage, {
+      schemes: { 's:/原方案': scheme('原方案') },
+      loadedSchemeId: 's:/原方案',
+      draft: draft({ loadedSchemeId: 's:/原方案' }),
+      customSkills: [skill('original-skill')],
+      customGroups: [group('original-group', { memberSkillId: 'original-skill' })],
+    })
+    const before = JSON.stringify(await storage.readFullSnapshot())
+    const result = await importDamageCalcHistoryIntoStorage(file, { mode: 'replace', storage })
+    check(name + '明确报告未写入', result.errors.length > 0)
+    check(name + '保留方案、当前项、草稿、依赖和版本', (JSON.stringify(await storage.readFullSnapshot())) === before)
+  }
+}
+
 console.log('[3] 合并导入：保留草稿/未选数据，换号重映射且重复合并不复制')
 {
   const storage = makeStorage()

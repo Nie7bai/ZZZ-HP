@@ -1925,6 +1925,8 @@ interface ParsedImportPack {
   legacyPack: boolean
   hasGroups: boolean
   currentId: string | null | undefined
+  /** 原文件提交的条目数；null 表示没有有效的方案列表声明。 */
+  sourceSchemeCount: number | null
 }
 
 /** 方案包文本的纯解析：校验、退役字段拦截与旧数组迁移，不读写存储 */
@@ -1952,6 +1954,7 @@ function parseImportPackJson(
       legacyPack: true,
       hasGroups: false,
       currentId: null,
+      sourceSchemeCount: parsed.length,
     }
   }
 
@@ -1980,6 +1983,11 @@ function parseImportPackJson(
     legacyPack: !Object.prototype.hasOwnProperty.call(data, 'customSkills'),
     hasGroups: Object.prototype.hasOwnProperty.call(data, 'skillGroups'),
     currentId: data.currentId,
+    sourceSchemeCount: Array.isArray(data.entries)
+      ? data.entries.length
+      : data.schemes && typeof data.schemes === 'object' && !Array.isArray(data.schemes)
+        ? Object.keys(data.schemes).length
+        : null,
   }
 }
 
@@ -2135,6 +2143,9 @@ export async function importDamageCalcHistoryIntoStorage(
   if ('error' in parsed) {
     return parsed.error
   }
+  if (mode === 'replace' && parsed.sourceSchemeCount === null) {
+    return emptyImportResult(['文件缺少有效的方案列表，未改动本机数据'], mode)
+  }
 
   const storage = options.storage ?? getDefaultCalculatorStorage()
   const snapshot = await storage.readFullSnapshot()
@@ -2166,6 +2177,10 @@ export async function importDamageCalcHistoryIntoStorage(
   const next = createEmptyStore()
   for (const d of Object.keys(parsed.dirs)) next.dirs[d] = parsed.dirs[d]!
   const ingested = ingestSchemes(next, parsed.schemes)
+  // 非空文件全部被跳过时，绝不能把失败误当作用户主动导入空库。
+  if ((parsed.sourceSchemeCount ?? 0) > 0 && ingested.added === 0) {
+    return emptyImportResult(['文件中没有可用方案，未改动本机数据'], mode)
+  }
   const prepared = prepareReplacedStore({
     store: next,
     customRaw: parsed.legacyPack ? [] : parsed.data.customSkills,
