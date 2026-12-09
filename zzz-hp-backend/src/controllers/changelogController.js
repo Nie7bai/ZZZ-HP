@@ -7,19 +7,32 @@ import {
 } from '../services/changelogService.js'
 import { fail, success, failInternal } from '../utils/response.js'
 
+function isValidPublishedAt(value) {
+  if (Number.isNaN(Date.parse(value))) return false
+
+  // Date.parse normalizes dates such as February 30 instead of rejecting them.
+  const calendarDate = /^\d{4}-\d{2}-\d{2}(?=$|[T ])/.exec(value)?.[0]
+  if (!calendarDate) return true
+  const date = new Date(calendarDate)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === calendarDate
+}
+
 function normalizePayload(body = {}) {
   const version = typeof body.version === 'string' ? body.version.trim() : ''
   const title = typeof body.title === 'string' ? body.title.trim() : ''
   const content = typeof body.content === 'string' ? body.content.trim() : ''
-  const publishedAt =
-    typeof body.publishedAt === 'string' && body.publishedAt.trim()
-      ? body.publishedAt.trim()
-      : null
+  const inputDate = body.publishedAt
+  const publishedAt = typeof inputDate === 'string' ? inputDate.trim() || null : null
 
   if (!version) return { error: '版本号为必填项' }
   if (!title) return { error: '标题为必填项' }
   if (!content) return { error: '更新内容为必填项' }
-
+  if (
+    (inputDate != null && typeof inputDate !== 'string') ||
+    (publishedAt && !isValidPublishedAt(publishedAt))
+  ) {
+    return { error: '发布日期无效' }
+  }
   return { version, title, content, publishedAt }
 }
 
