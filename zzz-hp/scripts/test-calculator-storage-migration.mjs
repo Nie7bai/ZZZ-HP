@@ -4,7 +4,7 @@
  * 使用 fake-indexeddb 与内存 Storage getter，不触碰真实浏览器存储、不启服务。
  * 运行：npx vite-node scripts/test-calculator-storage-migration.mjs
  */
-import { IDBFactory } from 'fake-indexeddb'
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 
 const { createCalculatorStorage, StorageOpenError } = await import(
   '../src/utils/calculatorStorage.ts'
@@ -530,5 +530,52 @@ console.log('[12] 迁移后草稿 slots 缺省与显式空值仍可区分')
   )
 }
 console.log('')
+console.log('[13] 首次迁移的旧库只坏 B：正常项与隔离记录一起提交')
+{
+  const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'legacy-mixed-quarantine' })
+  const a = schemeFixture({ id: 's:/A', name: 'A' })
+  const b = { ...schemeFixture({ id: 's:/B', name: 'B' }), teamSlots: null,
+    slots: [{ prepared: [{ skillId: 'dev-6_2010' }], flow: [] }] }
+  const c = schemeFixture({ id: 's:/C', name: 'C' })
+  const memory = createLegacyMemory({
+    [historyKey]: historyRaw({ 's:/A': a, 's:/B': b, 's:/C': c }),
+    [loadedKey]: 's:/A',
+    [draftKey]: JSON.stringify(draftFixture({ loadedSchemeId: 's:/A' })),
+    [skillsKey]: JSON.stringify([legacySkillFixture()]),
+  })
+  const original = memory.snapshotJson()
+  const add = IDBObjectStore.prototype.add
+  let failedAsExpected = false
+  try {
+    IDBObjectStore.prototype.add = function (...args) {
+      if (this.name === 'schemeQuarantineList') throw new Error('模拟迁移隔离写入失败')
+      return add.apply(this, args)
+    }
+    await confirmCalculatorStorageMigration({ storage, getLegacyItem: memory.getLegacyItem })
+  } catch (error) {
+    failedAsExpected = error.message === '模拟迁移隔离写入失败'
+  } finally {
+    IDBObjectStore.prototype.add = add
+  }
+  const rolledBack = await storage.readFullSnapshot()
+  check('首次迁移的隔离写入失败时不留半份库，也不登记迁移完成',
+    failedAsExpected && !rolledBack.migrationCompleted && Object.keys(rolledBack.store.schemes).length === 0
+    && (await storage.readCatalogSnapshot()).quarantinedSchemes.length === 0 && memory.snapshotJson() === original)
+
+  const result = await confirmCalculatorStorageMigration({ storage, getLegacyItem: memory.getLegacyItem })
+  const catalog = await storage.readCatalogSnapshot()
+  const isolated = catalog.quarantinedSchemes[0]
+  const recovery = isolated && await storage.readQuarantineRecord(isolated.id)
+  check('A、C 可读取，当前项及草稿仍是 A',
+    result.migrated && (await storage.readScheme('s:/A'))?.entry.name === 'A'
+    && (await storage.readScheme('s:/C'))?.entry.name === 'C'
+    && catalog.currentSchemeId === 's:/A' && (await storage.readWorkingDraft()).draft?.loadedSchemeId === 's:/A')
+  check('B 只读留存原值与依赖，旧存档完全不写',
+    isolated?.sourceKey === 's:/B' && await storage.readScheme('s:/B') === null
+    && JSON.stringify(recovery?.raw) === JSON.stringify(b)
+    && recovery?.dependencies.referencedSkillIds.includes('dev-6_2010')
+    && recovery?.dependencies.customSkills.length === 1 && memory.snapshotJson() === original)
+}
+
 console.log(`结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exitCode = 1

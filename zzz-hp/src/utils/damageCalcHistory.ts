@@ -537,6 +537,56 @@ export function decodeLegacySchemeStore(
   return decodeSchemeStoreCore(raw, loadedId, 'strict')
 }
 
+/**
+ * 首次迁移只把能定位到单条的损坏留进隔离区。
+ * 整份 JSON、目录/方案容器仍走原严格校验；不把未知结构误作空库。
+ */
+export function decodeLegacySchemesForMigration(
+  raw: string | null,
+  loadedId: string | null,
+  customSkills: unknown,
+  skillGroups: unknown,
+): DecodedLegacySchemeStore & { quarantine: SchemeQuarantineRecord[]; damagedIds: Set<string> } {
+  const quarantine: SchemeQuarantineRecord[] = []
+  const damagedIds = new Set<string>()
+  if (raw === null || raw === '') {
+    return { ...decodeLegacySchemeStore(raw, loadedId), quarantine, damagedIds }
+  }
+  const parsed = parseLegacyStorageJson(raw, 'schemes')
+  const object = isSchemeRecord(parsed) ? parsed : null
+  const list = Array.isArray(parsed) ? parsed : null
+  if (!list && (!object || !isSchemeRecord(object.schemes))) {
+    return { ...decodeLegacySchemeStore(raw, loadedId), quarantine, damagedIds }
+  }
+  const entries: [string, unknown][] = list
+    ? list.map((entry, index) => [`旧方案 #${index + 1}`, entry])
+    : Object.entries(object?.schemes ?? {})
+  const healthy: [string, unknown][] = []
+  for (const [sourceKey, entry] of entries) {
+    let reason = schemeQuarantineReason(entry)
+    if (!reason) {
+      try {
+        sanitizeSchemeEntry(migrateAttributeAnomalyNamingDeep(entry) as DamageCalcHistoryEntry)
+      } catch {
+        reason = 'invalid-record'
+      }
+    }
+    if (reason) {
+      damagedIds.add(sourceKey)
+      if (isSchemeRecord(entry) && typeof entry.id === 'string') damagedIds.add(entry.id)
+      quarantine.push(makeQuarantineRecord({
+        id: `legacy:${quarantine.length}:${sourceKey}`, sourceKey, source: 'storage', reason,
+        raw: entry, customSkills, skillGroups,
+      }))
+    } else {
+      healthy.push([sourceKey, entry])
+    }
+  }
+  const filtered = list ? healthy.map(([, entry]) => entry) : { ...object, schemes: Object.fromEntries(healthy) }
+  const decoded = decodeLegacySchemeStore(quarantine.length ? JSON.stringify(filtered) : raw, loadedId)
+  return { ...decoded, quarantine, damagedIds }
+}
+
 /** 旧方案数组记录的定位信息：能取到字符串 id 时一并带上 */
 function legacyArrayRecordIssue(item: unknown, index: number): LegacyStorageDecodeIssue {
   const record = item && typeof item === 'object' ? (item as Record<string, unknown>) : null

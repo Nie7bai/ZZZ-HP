@@ -17,7 +17,7 @@ import type { Skill, SkillGroup } from '@/types/calculator'
 import type { DamageCalcWorkingDraft } from '@/types/damageCalcHistory'
 import { getDefaultCalculatorStorage } from './calculatorStorage'
 import type { CalculatorStorage, CalculatorStorageMigrationData } from './calculatorStorage'
-import { decodeLegacySchemeStore, decodeLegacyWorkingDraft } from './damageCalcHistory'
+import { decodeLegacySchemesForMigration, decodeLegacyWorkingDraft } from './damageCalcHistory'
 import { decodeLegacyCustomSkills } from './skillLibrary'
 import { decodeLegacyCustomSkillGroups } from './skillGroup'
 
@@ -141,10 +141,6 @@ function legacyKeysWithValues(snapshot: LegacySnapshot): CalculatorLegacyStorage
 }
 
 function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrationData {
-  const schemes = decodeLegacySchemeStore(
-    snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.schemeStore],
-    snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.loadedSchemeId],
-  )
   const draft: DamageCalcWorkingDraft | null = decodeLegacyWorkingDraft(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.workingDraft],
   )
@@ -154,11 +150,22 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
   const customGroups: SkillGroup[] = decodeLegacyCustomSkillGroups(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkillGroups],
   )
+  const schemes = decodeLegacySchemesForMigration(
+    snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.schemeStore],
+    snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.loadedSchemeId],
+    customSkills,
+    customGroups,
+  )
   return {
     store: schemes.store,
-    draft,
+    quarantine: schemes.quarantine,
+    draft: draft?.loadedSchemeId && schemes.damagedIds.has(draft.loadedSchemeId)
+      && !Object.hasOwn(schemes.store.schemes, draft.loadedSchemeId)
+      ? { ...draft, loadedSchemeId: '' }
+      : draft,
     // 当前方案 ID 与草稿内的 loadedSchemeId 各自保留原语义；空串按「未选中」写入 null
-    loadedSchemeId: schemes.loadedId || null,
+    loadedSchemeId: schemes.loadedId && Object.hasOwn(schemes.store.schemes, schemes.loadedId)
+      ? schemes.loadedId : null,
     customSkills,
     customGroups,
   }

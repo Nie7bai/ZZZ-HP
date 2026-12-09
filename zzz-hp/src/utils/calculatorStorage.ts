@@ -325,6 +325,7 @@ export interface CommitChangesResult {
 /** P3 迁移输入：沿用旧版解码产出的 `SchemeStore`，外加其余四类数据 */
 export interface CalculatorStorageMigrationData {
   store: SchemeStore
+  quarantine?: SchemeQuarantineRecord[]
   draft?: DamageCalcWorkingDraft | null
   loadedSchemeId?: string | null
   customSkills?: Skill[]
@@ -1313,6 +1314,7 @@ export class CalculatorStorage {
           } satisfies CalculatorStorageDirectoryRecord)
         }
       }
+      for (const record of input.data.quarantine ?? []) putQuarantine(tx, record)
       if (input.data.draft) writeDraftRecords(tx, input.data.draft, 'full', 1)
       tx.objectStore('meta').put({
         key: META_CURRENT_SCHEME_ID,
