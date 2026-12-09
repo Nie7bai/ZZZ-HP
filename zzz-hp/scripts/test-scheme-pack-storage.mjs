@@ -16,6 +16,7 @@ const {
 const {
   importDamageCalcHistoryIntoStorage,
   exportDamageCalcHistoryFromStorage,
+  exportQuarantinedScheme,
   useSharedSchemeIntoStorage,
 } = await import('../src/utils/damageCalcHistory.ts')
 
@@ -246,11 +247,103 @@ console.log('[2c] 非空损坏包或缺少方案列表不得清空 IndexedDB')
       customSkills: [skill('original-skill')],
       customGroups: [group('original-group', { memberSkillId: 'original-skill' })],
     })
-    const before = JSON.stringify(await storage.readFullSnapshot())
+    const before = await storage.readFullSnapshot()
     const result = await importDamageCalcHistoryIntoStorage(file, { mode: 'replace', storage })
-    check(name + '明确报告未写入', result.errors.length > 0)
-    check(name + '保留方案、当前项、草稿、依赖和版本', (JSON.stringify(await storage.readFullSnapshot())) === before)
+    const after = await storage.readFullSnapshot()
+    const isolated = name.startsWith('全部损坏') ? 1 : 0
+    check(name + '明确报告正常区域未写入', result.errors.length > 0)
+    check(name + '只隔离可识别的坏记录', (result.quarantinedCount ?? 0) === isolated
+      && (await storage.readCatalogSnapshot()).quarantinedSchemes.length === isolated)
+    check(name + '保留方案、当前项、草稿和依赖',
+      JSON.stringify({ ...after, storeRevision: before.storeRevision }) === JSON.stringify(before)
+      && after.storeRevision === before.storeRevision + isolated)
   }
+}
+
+console.log('[2d] A/B/C 混合导入：原始坏记录和正常区一起原子提交')
+for (const mode of ['replace', 'merge']) {
+  const storage = makeStorage()
+  await seed(storage, {
+    schemes: { 's:/旧': scheme('旧') },
+    loadedSchemeId: 's:/旧',
+    draft: draft({ loadedSchemeId: 's:/旧' }),
+  })
+  const broken = { ...scheme('B'), slots: [null, { prepared: [{ skillId: 'forensic-skill', skillGroupId: 'forensic-group' }] }] }
+  const file = pack({
+    schemes: {
+      's:/A': { ...scheme('A'), teamSlots: [teamSlot('alpha')] },
+      's:/B': broken,
+      's:/C': { ...scheme('C'), teamSlots: [teamSlot('charlie')] },
+    },
+    currentId: 's:/B',
+    customSkills: [skill('forensic-skill')],
+    skillGroups: [group('forensic-group', { memberSkillId: 'forensic-skill' })],
+  })
+  const before = await storage.readFullSnapshot()
+  const original = IDBObjectStore.prototype.add
+  const originalPut = IDBObjectStore.prototype.put
+  const queued = []
+  let threw = false
+  try {
+    IDBObjectStore.prototype.put = function (...args) {
+      queued.push([this.name, args[0]])
+      return originalPut.apply(this, args)
+    }
+    IDBObjectStore.prototype.add = function (...args) {
+      if (this.name === 'schemeQuarantineList') throw new Error('simulated quarantine write failure')
+      return original.apply(this, args)
+    }
+    await importDamageCalcHistoryIntoStorage(file, { mode, storage })
+  } catch (err) {
+    threw = err.message === 'simulated quarantine write failure'
+  } finally {
+    IDBObjectStore.prototype.put = originalPut
+    IDBObjectStore.prototype.add = original
+  }
+  const afterAbort = await storage.readFullSnapshot()
+  check(mode + '：正常方案已排队后隔离失败，整次回滚', threw
+    && queued.some(([name, value]) => name === 'schemes' && value.entry?.name === 'C')
+    && JSON.stringify(afterAbort) === JSON.stringify(before)
+    && (await storage.readCatalogSnapshot()).quarantinedSchemes.length === 0)
+  const result = await importDamageCalcHistoryIntoStorage(file, { mode, storage })
+  const snapshot = await storage.readFullSnapshot()
+  const isolated = (await storage.readCatalogSnapshot()).quarantinedSchemes[0]
+  check(mode + '：A/C 保留正常功能，B 只有隔离摘要',
+    result.added === 2 && !result.errors.length && result.quarantinedCount === 1
+    && !!snapshot.store.schemes['s:/A'] && !!snapshot.store.schemes['s:/C']
+    && !snapshot.store.schemes['s:/B'] && snapshot.currentSchemeId !== 's:/B'
+    && isolated?.sourceKey === 's:/B'
+    && Boolean(snapshot.store.schemes['s:/旧']) === (mode === 'merge')
+    && Boolean(snapshot.draft) === (mode === 'merge'))
+  const exportText = isolated ? await exportQuarantinedScheme(isolated.id, storage) : null
+  const recovery = exportText ? JSON.parse(exportText) : null
+  check(mode + '：追溯导出原样保留 B 与已知依赖', recovery?.type === 'zzz-hp-scheme-recovery'
+    && JSON.stringify(recovery.entries[0].raw) === JSON.stringify(broken)
+    && recovery.entries[0].dependencies.customSkills[0]?.id === 'forensic-skill'
+    && recovery.entries[0].dependencies.skillGroups[0]?.id === 'forensic-group')
+  check(mode + '：追溯文件不能直接导入且普通导出不含 B',
+    !!exportText && (await importDamageCalcHistoryIntoStorage(exportText, { mode, storage })).errors.length > 0
+    && !Object.hasOwn(JSON.parse(await exportDamageCalcHistoryFromStorage([], { storage })).schemes, 's:/B'))
+  await importDamageCalcHistoryIntoStorage(pack(), { mode: 'replace', storage })
+  check(mode + '：后续覆盖导入不清除原隔离记录', !!isolated && !!await storage.readQuarantineRecord(isolated.id))
+}
+
+console.log('[2e] 条目内的退役条件仅隔离对应方案，共享依赖仍按包级校验')
+{
+  const storage = makeStorage()
+  const bad = { ...scheme('B'), panelState: { extraGains: [{ effects: [{ kind: 'fixed', stat: 'atk', skillCategory: 'old' }] }] } }
+  const result = await importDamageCalcHistoryIntoStorage(pack({
+    schemes: { 's:/A': scheme('A'), 's:/B': bad, 's:/C': scheme('C') },
+  }), { storage })
+  check('单条旧条件不阻断其他方案', result.errors.length === 0 && result.added === 2
+    && (await storage.readCatalogSnapshot()).quarantinedSchemes[0]?.reason === 'retired-skill-data')
+  const before = await storage.readFullSnapshot()
+  const badDependency = await importDamageCalcHistoryIntoStorage(pack({
+    schemes: { 's:/其他': scheme('其他') },
+    customSkills: [{ ...skill('bad'), extra: { kind: 'fixed', stat: 'atk', skillCategory: 'old' } }],
+  }), { storage })
+  check('共享依赖包含退役条件时不提交', badDependency.errors.length > 0
+    && JSON.stringify(await storage.readFullSnapshot()) === JSON.stringify(before))
 }
 
 console.log('[3] 合并导入：保留草稿/未选数据，换号重映射且重复合并不复制')

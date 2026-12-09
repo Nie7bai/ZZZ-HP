@@ -55,6 +55,13 @@ import {
   type CalculatorStorageSnapshot,
   type ExpectedStorageVersions,
 } from '@/utils/calculatorStorage'
+import {
+  isSchemeRecord,
+  makeQuarantineRecord,
+  schemeQuarantineReason,
+  type SchemeQuarantineReason,
+  type SchemeQuarantineRecord,
+} from '@/utils/schemeQuarantine'
 import { buildSharedSchemePack, type SharedSchemePackInput } from '@/utils/sharedSchemePack'
 import { SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
 import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
@@ -1941,6 +1948,13 @@ function parseImportPackJson(
     return { error: emptyImportResult(['JSON 解析失败，请检查文件格式'], mode) }
   }
 
+  return parseImportPackData(parsed, mode)
+}
+
+function parseImportPackData(
+  parsed: unknown,
+  mode: SchemePackImportMode,
+): ParsedImportPack | { error: DamageCalcHistoryImportResult } {
   if (containsRetiredSkillData(parsed)) {
     return { error: emptyImportResult([RETIRED_SKILL_DATA_MESSAGE], mode) }
   }
@@ -2088,6 +2102,7 @@ function buildMergedStorageChanges(
 
 function storageChangesHaveMutations(changes: CalculatorStorageChanges): boolean {
   return Boolean(
+    (changes.quarantine?.length ?? 0) > 0 ||
     (changes.schemes?.put?.length ?? 0) > 0 ||
       (changes.schemes?.delete?.length ?? 0) > 0 ||
       (changes.directories?.put?.length ?? 0) > 0 ||
@@ -2130,7 +2145,116 @@ export interface DamageCalcHistoryIndexedDbImportResult extends DamageCalcHistor
   committedDraftRevision?: number
 }
 
-/** IndexedDB 合并/覆盖导入入口：快照准备一次提交，事务失败原样抛给 UI */
+interface RejectedImportScheme {
+  sourceKey: string
+  raw: unknown
+  reason: SchemeQuarantineReason
+}
+
+/** 包级错误不写入；可识别的坏正文原样留存，不把整包清洗后的数据当作原始记录。 */
+function parseIndexedDbImportPack(
+  json: string,
+  mode: SchemePackImportMode,
+): (ParsedImportPack & { rejected: RejectedImportScheme[]; original: Record<string, unknown> }) |
+  { error: DamageCalcHistoryImportResult } {
+  let root: unknown
+  try {
+    root = JSON.parse(json)
+  } catch {
+    return { error: emptyImportResult(['JSON 解析失败，请检查文件格式'], mode) }
+  }
+  const original = isSchemeRecord(root) ? root : {}
+  const legacy = Array.isArray(root) ? root : Array.isArray(original.entries) ? original.entries : null
+  const modern = legacy === null && isSchemeRecord(original.schemes) ? original.schemes : null
+  if (original.type === 'zzz-hp-scheme-recovery') {
+    return { error: emptyImportResult(['追溯文件不能作为方案库导入'], mode) }
+  }
+  if (!legacy && !modern) {
+    return { error: emptyImportResult(['文件缺少有效的方案列表，未改动本机数据'], mode) }
+  }
+  if (original.dirs != null && (!isSchemeRecord(original.dirs) || !Object.values(original.dirs).every(isSchemeRecord))) {
+    return { error: emptyImportResult(['文件目录结构损坏，未改动本机数据'], mode) }
+  }
+  const rejected: RejectedImportScheme[] = []
+  const modernEntries: [string, DamageCalcHistoryEntry][] = []
+  const legacyEntries: DamageCalcHistoryEntry[] = []
+  const packagePaths = new Set<string>()
+  const entries: [string, unknown][] = legacy
+    ? legacy.map((raw, i) => [`旧方案 #${i + 1}`, raw])
+    : Object.entries(modern ?? {}).sort(([a], [b]) => Number(b.startsWith('s:/')) - Number(a.startsWith('s:/')))
+  for (const [sourceKey, raw] of entries) {
+    const reason = schemeQuarantineReason(raw)
+    if (reason) {
+      rejected.push({ sourceKey, raw, reason })
+      continue
+    }
+    try {
+      const entry = migrateAttributeAnomalyNamingDeep(raw) as DamageCalcHistoryEntry
+      if (legacy) {
+        if (!Object.keys(migrateFromLegacyArray([entry]).schemes).length) {
+          rejected.push({ sourceKey, raw, reason: 'invalid-record' })
+        } else {
+          legacyEntries.push(entry)
+        }
+      } else {
+        const path = schemeKeyToPath(sourceKey)
+        const folder = normFolder(entry.folder || parentFolder(path))
+        const name = entry.name || baseName(path)
+        const key = schemeKey(folder, name)
+        if (mode === 'replace' && packagePaths.has(key)) {
+          rejected.push({ sourceKey, raw, reason: 'duplicate-path' })
+          continue
+        }
+        // 验证旧字段归位；兼容字段的容错仍由原有清洗方法决定。
+        sanitizeSchemeEntry(entry)
+        packagePaths.add(key)
+        modernEntries.push([sourceKey, entry])
+      }
+    } catch {
+      rejected.push({ sourceKey, raw, reason: 'invalid-record' })
+    }
+  }
+  const filtered = Array.isArray(root) ? legacyEntries : {
+    ...original,
+    ...(legacy ? { entries: legacyEntries, schemes: undefined } : { schemes: Object.fromEntries(modernEntries) }),
+  }
+  const parsed = parseImportPackData(migrateAttributeAnomalyNamingDeep(filtered), mode)
+  if ('error' in parsed) return parsed
+  return { ...parsed, sourceSchemeCount: entries.length, rejected, original }
+}
+
+function quarantineRecordsForImport(
+  parsed: { rejected: RejectedImportScheme[]; original: Record<string, unknown> },
+  snapshot: CalculatorStorageSnapshot,
+): SchemeQuarantineRecord[] {
+  const withLocalFallback = (incoming: unknown, local: unknown[]) => {
+    const records = Array.isArray(incoming) ? incoming.filter(isSchemeRecord) : []
+    const ids = new Set(records.map((record) => record.id))
+    return [...records, ...local.filter((record) => isSchemeRecord(record) && !ids.has(record.id))]
+  }
+  const customSkills = withLocalFallback(parsed.original.customSkills, snapshot.customSkills)
+  const skillGroups = withLocalFallback(parsed.original.skillGroups, snapshot.customGroups)
+  const batch = createHistoryEntryId()
+  return parsed.rejected.map(({ sourceKey, raw, reason }, i) => makeQuarantineRecord({
+    id: `import:${batch}:${i}`, sourceKey, source: 'import', raw, reason, customSkills, skillGroups,
+  }))
+}
+
+export async function exportQuarantinedScheme(
+  id: string,
+  storage: CalculatorStorage = getDefaultCalculatorStorage(),
+): Promise<string | null> {
+  const record = await storage.readQuarantineRecord(id)
+  if (!record) return null
+  return JSON.stringify({
+    type: 'zzz-hp-scheme-recovery',
+    version: 1,
+    exportedAt: Date.now(),
+    entries: [record],
+  }, null, 2)
+}
+
+/** IndexedDB 合并/覆盖导入入口：隔离记录和正常变更一起提交，事务失败原样抛给 UI */
 export async function importDamageCalcHistoryIntoStorage(
   json: string,
   options: DamageCalcHistoryStorageImportOptions = {},
@@ -2139,16 +2263,25 @@ export async function importDamageCalcHistoryIntoStorage(
   const presetGroupIds = new Set(
     [...(options.presetGroupIds ?? [])].map((id) => String(id).trim()).filter(Boolean),
   )
-  const parsed = parseImportPackJson(json, mode)
-  if ('error' in parsed) {
-    return parsed.error
-  }
-  if (mode === 'replace' && parsed.sourceSchemeCount === null) {
-    return emptyImportResult(['文件缺少有效的方案列表，未改动本机数据'], mode)
-  }
+  const parsed = parseIndexedDbImportPack(json, mode)
+  if ('error' in parsed) return parsed.error
 
   const storage = options.storage ?? getDefaultCalculatorStorage()
   const snapshot = await storage.readFullSnapshot()
+  const quarantine = quarantineRecordsForImport(parsed, snapshot)
+  const quarantinedCount = quarantine.length || undefined
+  if (quarantine.length && Object.keys(parsed.schemes).length === 0) {
+    await storage.commitChanges({
+      changes: { quarantine },
+      expected: packExpectedVersions(snapshot, options.expected, mode),
+    })
+    const detail = parsed.rejected.every(({ reason }) => reason === 'retired-skill-data')
+      ? `；${RETIRED_SKILL_DATA_MESSAGE}` : ''
+    return {
+      ...emptyImportResult([`文件中没有可用方案，原方案库和草稿未改动${detail}`], mode),
+      quarantinedCount,
+    }
+  }
 
   if (mode === 'merge') {
     const prepared = prepareMergedPack({
@@ -2164,14 +2297,14 @@ export async function importDamageCalcHistoryIntoStorage(
     if ('error' in prepared) {
       return prepared.error
     }
-    const changes = buildMergedStorageChanges(prepared, snapshot)
+    const changes = { ...buildMergedStorageChanges(prepared, snapshot), quarantine }
     if (storageChangesHaveMutations(changes)) {
       await storage.commitChanges({
         changes,
         expected: packExpectedVersions(snapshot, options.expected, 'merge'),
       })
     }
-    return prepared.report
+    return { ...prepared.report, quarantinedCount }
   }
 
   const next = createEmptyStore()
@@ -2198,9 +2331,10 @@ export async function importDamageCalcHistoryIntoStorage(
     ...prepared.report,
     added: ingested.added,
     skipped: ingested.skipped,
+    quarantinedCount,
   }
   const committed = await storage.commitChanges({
-    changes: buildReplacedStorageChanges(prepared, snapshot),
+    changes: { ...buildReplacedStorageChanges(prepared, snapshot), quarantine },
     expected: packExpectedVersions(snapshot, options.expected, 'replace'),
   })
   return { ...report, committedDraftRevision: committed.draftRevision }

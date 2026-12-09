@@ -2408,7 +2408,13 @@ async function loadHistoryEntry(id: string): Promise<SchemeSaveOutcome> {
     const record = await readCatalogScheme(id)
     if (generation !== schemeLoadGeneration) return { ok: false, message: '已取消加载' }
     if (!record) {
-      const message = '加载失败：方案不存在或已被删除'
+      await refreshCatalogSnapshot()
+      const isolated = catalogSnapshot.value?.quarantinedSchemes.some(
+        (item) => item.source === 'storage' && item.sourceKey === id,
+      )
+      const message = isolated
+        ? '此方案已隔离（损坏），可在方案库中导出追溯文件'
+        : '加载失败：方案不存在或已被删除'
       historyMessage.value = message
       return { ok: false, message }
     }
@@ -2464,6 +2470,18 @@ async function overwriteHistoryEntry(id: string): Promise<SchemeSaveOutcome> {
     return { ok: false, message }
   }
   try {
+    // 正文只用于判断损坏，不能用它的版本替代卡片看到的版本。
+    const stored = await readCatalogScheme(id)
+    if (!stored) {
+      await refreshCatalogSnapshot()
+      if (catalogSnapshot.value?.quarantinedSchemes.some(
+        (item) => item.source === 'storage' && item.sourceKey === id,
+      )) {
+        const message = '此方案已隔离（损坏），不能覆盖。可在方案库导出追溯文件。'
+        historyMessage.value = message
+        return { ok: false, message }
+      }
+    }
     // 覆盖与重试明确 makeCurrent: true，以提交的当前 ID 应用。
     const result = await saveCatalogScheme({
       entry: candidate,
@@ -2708,6 +2726,7 @@ async function executeSchemePackAction(
         expected,
       })
       if (report.errors.length) {
+        if (report.quarantinedCount) await refreshCatalogSnapshot()
         clearSchemePackState()
         resumeDraftWrites()
         return { ok: false, report, kind: 'import', message: report.errors.join('；') }

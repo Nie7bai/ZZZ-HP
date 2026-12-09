@@ -10,6 +10,7 @@ import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 
 const {
   createCalculatorStorage,
+  CALCULATOR_STORAGE_SCHEMA,
   StorageVersionConflictError,
   StorageOpenError,
   StorageConnectionClosedError,
@@ -435,7 +436,7 @@ console.log('[15] versionchange 释放连接')
   const { factory, databaseName } = makeStorage()
   const storage = createCalculatorStorage({ factory, databaseName })
   await storage.readVersion()
-  const upgrade = factory.open(databaseName, 2)
+  const upgrade = factory.open(databaseName, CALCULATOR_STORAGE_SCHEMA.version + 1)
   upgrade.onupgradeneeded = () => {}
   await new Promise((resolve, reject) => {
     upgrade.onsuccess = () => resolve()
@@ -449,6 +450,90 @@ console.log('[15] versionchange 释放连接')
     closedError = error
   }
   check('versionchange 后连接关闭', closedError instanceof StorageConnectionClosedError)
+}
+
+console.log('[15b] v1 升级被占用时不读作空库；升级后只隔离损坏的 B')
+{
+  const factory = new IDBFactory()
+  const databaseName = 'scheme-isolation-v1'
+  const open = factory.open(databaseName, 1)
+  open.onupgradeneeded = () => {
+    const db = open.result
+    for (const [name, definition] of Object.entries(CALCULATOR_STORAGE_SCHEMA.stores)) {
+      if (!name.startsWith('schemeQuarantine')) db.createObjectStore(name, definition)
+    }
+    const tx = open.transaction
+    const a = scheme({ id: 'A', name: 'A' })
+    const b = scheme({ id: 'B', name: 'B', teamSlots: null, slots: [{ prepared: [{ skillId: 'keep' }] }] })
+    const c = scheme({ id: 'C', name: 'C' })
+    for (const entry of [a, b, c]) {
+      tx.objectStore('schemes').put({ id: entry.id, revision: 4, entry })
+      tx.objectStore('schemeList').put({ id: entry.id, revision: 4, name: entry.name })
+    }
+    tx.objectStore('meta').put({ key: 'storeRevision', value: 4 })
+    tx.objectStore('meta').put({ key: 'currentSchemeId', value: 'A' })
+    tx.objectStore('meta').put({ key: 'migration', completed: true, completedAt: 12 })
+    tx.objectStore('draft').put({ part: 'body', body: draft({ loadedSchemeId: 'A' }) })
+    tx.objectStore('draft').put({ part: 'meta', savedAt: 22, revision: 3 })
+    tx.objectStore('customSkills').put({ id: 'keep', name: 'B 的依赖' })
+  }
+  const oldDb = await new Promise((resolve, reject) => {
+    open.onsuccess = () => resolve(open.result)
+    open.onerror = () => reject(open.error)
+  })
+  const storage = createCalculatorStorage({ factory, databaseName })
+  let blocked = false
+  try {
+    await storage.readCatalogSnapshot()
+  } catch (error) {
+    blocked = error instanceof StorageOpenError && error.message.includes('其他连接')
+  }
+  check('旧标签占用时提示阻塞，不返回空库', blocked)
+  oldDb.close()
+  const catalog = await storage.readCatalogSnapshot()
+  const summary = catalog.quarantinedSchemes[0]
+  const quarantine = summary && await storage.readQuarantineRecord(summary.id)
+  const after = await storage.readFullSnapshot()
+  check('v1 原子升级后 A/C、A 的草稿、迁移标记均完整',
+    catalog.schemeList.map((record) => record.id).join(',') === 'A,C'
+    && catalog.currentSchemeId === 'A' && after.draft?.loadedSchemeId === 'A'
+    && after.draftRevision === 3 && after.migrationCompleted)
+  check('B 重开后依旧可追溯，方案读取不可用',
+    summary?.sourceKey === 'B' && quarantine?.raw?.entry.teamSlots === null
+    && quarantine?.dependencies.customSkills[0]?.id === 'keep'
+    && await storage.readScheme('B') === null)
+}
+
+console.log('[15c] 打开或恢复时发现新增损坏，仅隔离目标')
+{
+  const { factory, databaseName, storage } = makeStorage()
+  for (const id of ['A', 'B', 'C']) await storage.saveScheme({ entry: scheme({ id, name: id }) })
+  await storage.commitChanges({ changes: { currentSchemeId: 'A', draft: { draft: draft({ loadedSchemeId: 'A' }) } } })
+  const open = factory.open(databaseName)
+  const raw = await new Promise((resolve, reject) => {
+    open.onsuccess = () => resolve(open.result)
+    open.onerror = () => reject(open.error)
+  })
+  const corrupt = async (id) => {
+    const tx = raw.transaction(['schemes'], 'readwrite')
+    tx.objectStore('schemes').put({ id, revision: 1, entry: { id, name: id, slots: null } })
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve
+      tx.onerror = () => reject(tx.error)
+    })
+  }
+  await corrupt('B')
+  const before = await storage.readWorkingDraft()
+  check('读取损坏的 B 不影响 A 的当前选中及草稿',
+    await storage.readScheme('B') === null && !!await storage.readScheme('C')
+    && await storage.readCurrentSchemeId() === 'A'
+    && JSON.stringify(await storage.readWorkingDraft()) === JSON.stringify(before))
+  await corrupt('A')
+  const restored = await storage.readRestoreSnapshot()
+  check('已载入项损坏时解除引用，草稿正文保留，不恢复损坏方案',
+    restored.currentSchemeId === null && restored.scheme === null && restored.draft?.loadedSchemeId === ''
+    && restored.draft.teamSlots[0]?.agentId === 'a' && restored.draftRevision === before.revision + 1)
+  raw.close()
 }
 
 console.log('[16] 打开失败与 blocked 可结束并重试')

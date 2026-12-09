@@ -374,6 +374,7 @@ export type SchemePackImportMode = 'replace' | 'merge'
 export interface DamageCalcHistoryImportResult {
   added: number
   skipped: number
+  quarantinedCount?: number
   errors: string[]
   customSkillCount: number
   customGroupCount: number

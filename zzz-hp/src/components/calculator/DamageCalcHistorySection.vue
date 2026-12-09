@@ -30,11 +30,14 @@ import { useMaskClose } from '@/composables/useMaskClose'
 import {
   baseName,
   exportDamageCalcHistoryFromStorage,
+  exportQuarantinedScheme,
   formatDamageCalcHistoryTime,
   normFolder,
   parentFolder,
   schemePath,
 } from '@/utils/damageCalcHistory'
+
+import { schemeQuarantineReasonLabel } from '@/utils/schemeQuarantine'
 
 /** 方案包导入 / 共用方案结果：成功时带数据层报告，冲突时保留所选内容等待再次提交 */
 interface SchemePackOutcome {
@@ -997,8 +1000,11 @@ function pendingImportHint(result: DamageCalcHistoryImportResult): string {
 }
 
 function formatImportResult(result: DamageCalcHistoryImportResult): string {
-  if (result.errors.length) return result.errors.join('；')
-  const pendingHint = pendingImportHint(result)
+  const isolatedHint = result.quarantinedCount
+    ? `；已隔离 ${result.quarantinedCount} 条，可在「我的方案」导出追溯`
+    : ''
+  if (result.errors.length) return result.errors.join('；') + isolatedHint
+  const pendingHint = pendingImportHint(result) + isolatedHint
   if (result.mode === 'merge') {
     const renameHint = result.renamed ? `（其中改名 ${result.renamed}）` : ''
     return `已合并 ${result.added} 个方案${renameHint}；自建招式 +${result.customSkillCount}，技能组 +${result.customGroupCount}，招式换号 ${result.remappedSkills}${pendingHint}`
@@ -1013,6 +1019,20 @@ function formatImportResult(result: DamageCalcHistoryImportResult): string {
 
 function describePackFailure(error: unknown): string {
   return error instanceof Error && error.message ? error.message : String(error ?? '未知错误')
+}
+
+async function downloadQuarantinedScheme(id: string) {
+  try {
+    const json = await exportQuarantinedScheme(id)
+    if (!json) {
+      formMessage.value = '隔离记录不存在，暂时无法导出'
+      return
+    }
+    downloadJsonFile(json, `zzz-hp-方案追溯-${Date.now()}.json`)
+    formMessage.value = '已导出追溯文件，不是可直接导入的方案包'
+  } catch {
+    formMessage.value = '追溯文件导出失败，原记录仍保留'
+  }
 }
 
 function downloadJsonFile(json: string, fileName: string) {
@@ -1284,6 +1304,9 @@ defineExpose({
             </template>
             <template v-else>共 {{ schemeCountTotal }} 个方案</template>
           </span>
+          <span v-if="catalogSnapshot?.quarantinedSchemes.length" class="history-summary-status">
+            已隔离 {{ catalogSnapshot.quarantinedSchemes.length }} 条损坏方案
+          </span>
           <span v-if="message" class="history-summary-status">{{ message }}</span>
         </div>
         <button
@@ -1370,6 +1393,19 @@ defineExpose({
         </div>
 
         <div v-show="libraryTab === 'mine'">
+        <details v-if="catalogSnapshot?.quarantinedSchemes.length" class="scheme-quarantine">
+          <summary>已隔离（损坏） · {{ catalogSnapshot.quarantinedSchemes.length }} 条</summary>
+          <p>隔离方案只读，不影响其他方案。可导出原始记录和已知依赖，用于离线追溯。</p>
+          <ul>
+            <li v-for="item in catalogSnapshot.quarantinedSchemes" :key="item.id">
+              <span>
+                {{ item.name }} · {{ schemeQuarantineReasonLabel(item.reason) }}
+                （{{ item.source === 'import' ? '文件导入' : '本机存档' }}：{{ item.sourceKey }}）
+              </span>
+              <button type="button" @click="downloadQuarantinedScheme(item.id)">导出追溯</button>
+            </li>
+          </ul>
+        </details>
         <!-- 保存当前配置 -->
         <div class="scheme-save-row">
           <label class="field field-grow">

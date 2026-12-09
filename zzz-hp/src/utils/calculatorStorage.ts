@@ -26,14 +26,20 @@ import type {
 } from '@/types/damageCalcHistory'
 import { SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
 import { schemeStats } from './schemeListStats'
+import {
+  makeQuarantineRecord, schemeQuarantineReason, summarizeQuarantine,
+  type SchemeQuarantineRecord, type SchemeQuarantineSummary,
+} from './schemeQuarantine'
 
 /** 可读的数据库结构：对象仓库与主键。命名属于 Spec 的可裁量区。 */
 export const CALCULATOR_STORAGE_SCHEMA = {
   databaseName: 'zzz-hp-calculator-storage',
-  version: 1,
+  version: 2,
   stores: {
     /** 方案正文，按业务 ID 存整条 `DamageCalcHistoryEntry` */
     schemes: { keyPath: 'id' },
+    schemeQuarantine: { keyPath: 'id' },
+    schemeQuarantineList: { keyPath: 'id' },
     /** 方案列表投影：只含列表、统计和队伍概要，不含正文 */
     schemeList: { keyPath: 'id' },
     /** 目录节点（含根目录空串记录，用于目录版本） */
@@ -230,6 +236,7 @@ export interface SchemeSkillReference {
 /** 轻量目录快照：列表投影、目录、当前方案与版本都在同一只读事务内读出，不含方案正文 */
 export interface CalculatorCatalogSnapshot {
   schemeList: SchemeListEntry[]
+  quarantinedSchemes: SchemeQuarantineSummary[]
   directories: Record<string, SchemeFolderMeta>
   currentSchemeId: string | null
   storeRevision: number
@@ -296,6 +303,7 @@ export interface CalculatorStorageDirectoryWrite {
 
 /** P4C 用的多记录变更：同一事务提交多个方案 / 目录 / 草稿 / 自建招式与组 */
 export interface CalculatorStorageChanges {
+  quarantine?: SchemeQuarantineRecord[]
   schemes?: { put?: DamageCalcHistoryEntry[]; delete?: string[] }
   directories?: { put?: CalculatorStorageDirectoryWrite[]; delete?: string[] }
   draft?: { draft: DamageCalcWorkingDraft | null; writeMode?: DraftWriteMode }
@@ -578,7 +586,62 @@ function clearDraftRecords(tx: IDBTransaction, revision: number): void {
   store.delete(DRAFT_SLOTS_PART)
   store.put({ part: DRAFT_META_PART, savedAt: Date.now(), revision } satisfies DraftMetaRecord)
 }
-/** 首次建立库结构（仅在 version=0 → 1 时补种子记录） */
+function putQuarantine(tx: IDBTransaction, record: SchemeQuarantineRecord): void {
+  tx.objectStore('schemeQuarantine').add(record)
+  tx.objectStore('schemeQuarantineList').add(summarizeQuarantine(record))
+}
+
+function storedSchemeReason(record: StoredSchemeRecord) {
+  const reason = schemeQuarantineReason(record.entry)
+  if (reason) return reason
+  if (record.entry.id !== record.id || typeof record.entry.folder !== 'string'
+    || !Number.isFinite(record.entry.order) || !Number.isFinite(record.revision)) return 'invalid-record'
+  return null
+}
+
+/** 原样保留正文与可追溯依赖，再原子移出正常库；仅解除草稿引用，不删除草稿。 */
+async function isolateDamagedStoredSchemes(tx: IDBTransaction, records: StoredSchemeRecord[]): Promise<Set<string>> {
+  const damaged = records.flatMap((record) => {
+    const reason = storedSchemeReason(record)
+    return reason ? [{ record, reason }] : []
+  })
+  const ids = new Set(damaged.map(({ record }) => record.id))
+  if (!ids.size) return ids
+  const [storeRevision, currentSchemeId, draft, customSkills, skillGroups] = await Promise.all([
+    readStoreRevision(tx), readCurrentSchemeId(tx), readDraftRecords(tx),
+    requestToPromise(tx.objectStore('customSkills').getAll()),
+    requestToPromise(tx.objectStore('customGroups').getAll()),
+  ])
+  const listStore = tx.objectStore('schemeList')
+  const damagedProjections = await Promise.all([...ids].map((id) =>
+    requestToPromise(listStore.get(id)) as Promise<SchemeListEntry | undefined>,
+  ))
+  const affectedFolders = new Set(damagedProjections.flatMap((record) =>
+    typeof record?.folder === 'string' ? [record.folder] : [],
+  ))
+  for (const path of affectedFolders) {
+    const directory = await readDirectoryRecord(tx, path)
+    if (directory) tx.objectStore('directories').put({ ...directory, revision: storeRevision + 1 })
+  }
+  for (const { record, reason } of damaged) {
+    putQuarantine(tx, makeQuarantineRecord({
+      id: `storage:${storeRevision + 1}:${record.id}`, sourceKey: record.id,
+      source: 'storage', reason, raw: record, entry: record.entry, customSkills, skillGroups,
+    }))
+    tx.objectStore('schemes').delete(record.id)
+    listStore.delete(record.id)
+  }
+  if (currentSchemeId && ids.has(currentSchemeId)) {
+    tx.objectStore('meta').put({ key: META_CURRENT_SCHEME_ID, value: null })
+  }
+  if (draft.draft?.loadedSchemeId && ids.has(draft.draft.loadedSchemeId)) {
+    writeDraftRecords(tx, { ...draft.draft, loadedSchemeId: '' }, 'body-only', draft.revision + 1, draft.draft)
+  }
+  tx.objectStore('meta').put({ key: META_STORE_REVISION, value: storeRevision + 1 })
+  return ids
+}
+
+/** 升级只新增隔离区，首次建库才写入种子。 */
 function upgradeCalculatorStorageSchema(
   request: IDBOpenDBRequest,
   oldVersion: number,
@@ -591,7 +654,16 @@ function upgradeCalculatorStorageSchema(
       db.createObjectStore(storeName, { keyPath: definition.keyPath })
     }
   }
-  if (oldVersion !== 0) return
+  if (oldVersion !== 0) {
+    if (oldVersion < 2) {
+      void requestToPromise(tx.objectStore('schemes').getAll())
+        .then((records) => isolateDamagedStoredSchemes(tx, records as StoredSchemeRecord[]))
+        .catch(() => {
+          try { tx.abort() } catch { /* 失败可能已中止事务 */ }
+        })
+    }
+    return
+  }
   tx.objectStore('directories').put({ path: '', createdAt: 0, order: 0, revision: 0 })
   tx.objectStore('meta').put({ key: META_STORE_REVISION, value: 0 } satisfies StoreRevisionRecord)
   tx.objectStore('meta').put({
@@ -792,14 +864,15 @@ export class CalculatorStorage {
     })
   }
 
-  /** 单份方案查询：只读该正文记录 */
+  /** 只读指定正文；发现损坏时，在写事务重新核对并隔离。 */
   async readScheme(id: string): Promise<SchemeReadResult | null> {
-    return this.runTransaction(['schemes'], 'readonly', async (tx) => {
-      const record = (await requestToPromise(tx.objectStore('schemes').get(id))) as
-        | StoredSchemeRecord
-        | undefined
-      return record ? { id: record.id, entry: record.entry, revision: record.revision } : null
-    })
+    return (await this.readSchemes([id]))[0] ?? null
+  }
+
+  async readQuarantineRecord(id: string): Promise<SchemeQuarantineRecord | null> {
+    return this.runTransaction(['schemeQuarantine'], 'readonly', async (tx) =>
+      (await requestToPromise(tx.objectStore('schemeQuarantine').get(id)) as SchemeQuarantineRecord | undefined) ?? null,
+    )
   }
 
   /** 读目录元数据（不含根目录记录） */
@@ -822,7 +895,7 @@ export class CalculatorStorage {
    */
   async readCatalogSnapshot(): Promise<CalculatorCatalogSnapshot> {
     return this.runTransaction(
-      ['schemeList', 'directories', 'meta'],
+      ['schemeList', 'directories', 'meta', 'schemeQuarantineList'],
       'readonly',
       async (tx) => {
         const [listRecords, directoryRecords] = await Promise.all([
@@ -831,9 +904,10 @@ export class CalculatorStorage {
             CalculatorStorageDirectoryRecord[]
           >,
         ])
-        const [currentSchemeId, storeRevision] = await Promise.all([
+        const [currentSchemeId, storeRevision, quarantinedSchemes] = await Promise.all([
           readCurrentSchemeId(tx),
           readStoreRevision(tx),
+          requestToPromise(tx.objectStore('schemeQuarantineList').getAll()) as Promise<SchemeQuarantineSummary[]>,
         ])
         const directories: Record<string, SchemeFolderMeta> = {}
         const folderRevisions: Record<string, number> = {}
@@ -846,6 +920,7 @@ export class CalculatorStorage {
         for (const record of listRecords) schemeRevisions[record.id] = record.revision
         return {
           schemeList: listRecords,
+          quarantinedSchemes,
           directories,
           currentSchemeId,
           storeRevision,
@@ -859,15 +934,18 @@ export class CalculatorStorage {
   /** 按 ID 批量读取正文（同一只读事务，只取请求的记录） */
   async readSchemes(ids: string[]): Promise<SchemeReadResult[]> {
     if (ids.length === 0) return []
-    return this.runTransaction(['schemes'], 'readonly', async (tx) => {
-      const results: SchemeReadResult[] = []
-      for (const id of ids) {
-        const record = (await requestToPromise(tx.objectStore('schemes').get(id))) as
-          | StoredSchemeRecord
-          | undefined
-        if (record) results.push({ id: record.id, entry: record.entry, revision: record.revision })
-      }
-      return results
+    const read = async (tx: IDBTransaction) => {
+      const records = await Promise.all([...new Set(ids)].map((id) =>
+        requestToPromise(tx.objectStore('schemes').get(id)) as Promise<StoredSchemeRecord | undefined>,
+      ))
+      return records.filter((record) => record !== undefined)
+    }
+    const records = await this.runTransaction(['schemes'], 'readonly', read)
+    if (!records.some(storedSchemeReason)) return records
+    return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', async (tx) => {
+      const current = await read(tx)
+      const isolated = await isolateDamagedStoredSchemes(tx, current)
+      return current.filter((record) => !isolated.has(record.id))
     })
   }
 
@@ -877,12 +955,15 @@ export class CalculatorStorage {
    */
   async listSchemeSkillReferences(skillId: string): Promise<SchemeSkillReference[]> {
     if (!skillId) return []
-    return this.runTransaction(['schemes'], 'readonly', async (tx) => {
+    return this.readWithQuarantine(['schemes'], async (tx, isolate) => {
       const records = (await requestToPromise(
         tx.objectStore('schemes').getAll(),
       )) as StoredSchemeRecord[]
+      if (!isolate && records.some(storedSchemeReason)) return null
+      const isolated = isolate ? await isolateDamagedStoredSchemes(tx, records) : new Set<string>()
       const references: SchemeSkillReference[] = []
       for (const record of records) {
+        if (isolated.has(record.id)) continue
         const preparedIds = collectPreparedSkillInstanceIds(record.entry, skillId)
         if (preparedIds.length === 0) continue
         references.push({
@@ -905,9 +986,9 @@ export class CalculatorStorage {
 
   /** 恢复草稿：草稿、当前方案与草稿/当前 ID 引用方案在同一只读事务内读出 */
   async readRestoreSnapshot(): Promise<RestoreSnapshot> {
-    return this.runTransaction(['draft', 'meta', 'schemes'], 'readonly', async (tx) => {
-      const draftRead = await readDraftRecords(tx)
-      const currentSchemeId = await readCurrentSchemeId(tx)
+    const read = async (tx: IDBTransaction, isolate: boolean): Promise<RestoreSnapshot | null> => {
+      let draftRead = await readDraftRecords(tx)
+      let currentSchemeId = await readCurrentSchemeId(tx)
       const referencedSchemeId = draftRead.draft?.loadedSchemeId || currentSchemeId || ''
       let scheme: DamageCalcHistoryEntry | null = null
       let schemeRevision: number | null = null
@@ -915,7 +996,12 @@ export class CalculatorStorage {
         const record = (await requestToPromise(
           tx.objectStore('schemes').get(referencedSchemeId),
         )) as StoredSchemeRecord | undefined
-        if (record) {
+        if (record && storedSchemeReason(record)) {
+          if (!isolate) return null
+          await isolateDamagedStoredSchemes(tx, [record])
+          draftRead = await readDraftRecords(tx)
+          currentSchemeId = await readCurrentSchemeId(tx)
+        } else if (record) {
           scheme = record.entry
           schemeRevision = record.revision
         }
@@ -928,12 +1014,24 @@ export class CalculatorStorage {
         scheme,
         schemeRevision,
       }
-    })
+    }
+    return this.readWithQuarantine(['draft', 'meta', 'schemes'], read)
+  }
+
+  private async readWithQuarantine<T>(
+    stores: StorageStoreName[],
+    read: (tx: IDBTransaction, isolate: boolean) => Promise<T | null>,
+  ): Promise<T> {
+    const snapshot = await this.runTransaction(stores, 'readonly', (tx) => read(tx, false))
+    if (snapshot !== null) return snapshot
+    const repaired = await this.runTransaction(ALL_STORAGE_STORES, 'readwrite', (tx) => read(tx, true))
+    if (repaired === null) throw new StorageTransactionError('隔离损坏方案后无法读取存档')
+    return repaired
   }
 
   /** 一致的全量快照：导入、导出与人工恢复共用同一只读事务 */
   async readFullSnapshot(): Promise<CalculatorStorageSnapshot> {
-    return this.runTransaction(ALL_STORAGE_STORES, 'readonly', async (tx) => {
+    return this.readWithQuarantine(ALL_STORAGE_STORES, async (tx, isolate) => {
       const [schemeRecords, listRecords, directoryRecords, skillRecords, groupRecords] =
         await Promise.all([
           requestToPromise(tx.objectStore('schemes').getAll()) as Promise<StoredSchemeRecord[]>,
@@ -944,6 +1042,8 @@ export class CalculatorStorage {
           requestToPromise(tx.objectStore('customSkills').getAll()) as Promise<Skill[]>,
           requestToPromise(tx.objectStore('customGroups').getAll()) as Promise<SkillGroup[]>,
         ])
+      if (!isolate && schemeRecords.some(storedSchemeReason)) return null
+      const isolated = isolate ? await isolateDamagedStoredSchemes(tx, schemeRecords) : new Set<string>()
       const [storeRevision, currentSchemeId, migrationRecord, draftRead] = await Promise.all([
         readStoreRevision(tx),
         readCurrentSchemeId(tx),
@@ -956,10 +1056,12 @@ export class CalculatorStorage {
         dirs[record.path] = { createdAt: record.createdAt, order: record.order }
       }
       const schemes: Record<string, DamageCalcHistoryEntry> = {}
-      for (const record of schemeRecords) schemes[record.id] = record.entry
+      for (const record of schemeRecords) {
+        if (!isolated.has(record.id)) schemes[record.id] = record.entry
+      }
       return {
         store: { version: SCHEME_STORE_VERSION, dirs, schemes },
-        schemeList: listRecords,
+        schemeList: listRecords.filter((record) => !isolated.has(record.id)),
         directories: dirs,
         currentSchemeId,
         draft: draftRead.draft,
@@ -1023,6 +1125,7 @@ export class CalculatorStorage {
         const existing = (await requestToPromise(schemeStore.get(entry.id))) as
           | StoredSchemeRecord
           | undefined
+        if (existing && storedSchemeReason(existing)) throw new StorageTransactionError('方案已损坏，不能覆盖')
         const revision = storeRevision + 1
         schemeStore.put({ id: entry.id, revision, entry } satisfies StoredSchemeRecord)
         tx.objectStore('schemeList').put(buildSchemeListEntry(entry, revision))
@@ -1097,6 +1200,7 @@ export class CalculatorStorage {
         const existing = (await requestToPromise(schemeStore.get(id))) as
           | StoredSchemeRecord
           | undefined
+        if (existing && storedSchemeReason(existing)) throw new StorageTransactionError('方案已损坏，不能删除')
         schemeStore.delete(id)
         listStore.delete(id)
         if (existing) await bump(existing.entry.folder, existing.entry.savedAt)
@@ -1105,6 +1209,7 @@ export class CalculatorStorage {
         const existing = (await requestToPromise(schemeStore.get(entry.id))) as
           | StoredSchemeRecord
           | undefined
+        if (existing && storedSchemeReason(existing)) throw new StorageTransactionError('方案已损坏，不能覆盖')
         const revision = nextStoreRevision
         schemeStore.put({ id: entry.id, revision, entry } satisfies StoredSchemeRecord)
         listStore.put(buildSchemeListEntry(entry, revision))
@@ -1144,6 +1249,7 @@ export class CalculatorStorage {
         for (const group of changes.customGroups.put ?? []) groupStore.put(group)
         for (const id of changes.customGroups.delete ?? []) groupStore.delete(id)
       }
+      for (const record of changes.quarantine ?? []) putQuarantine(tx, record)
       if (nextCustomCatalogRevision != null) {
         tx.objectStore('meta').put({
           key: META_CUSTOM_CATALOG_REVISION,

@@ -21,11 +21,21 @@ function carriesSkillConditions(value: Record<string, unknown>): boolean {
 
 /** 仅在显式导入时识别旧格式，避免旧限定被当作不限招式。 */
 export function containsRetiredSkillData(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(containsRetiredSkillData)
-  if (!value || typeof value !== 'object') return false
-  const record = value as Record<string, unknown>
-  if (carriesSkillConditions(record) && findRetiredSkillField(record) != null) return true
-  return Object.values(record).some(containsRetiredSkillData)
+  const pending = [value]
+  const seen = new WeakSet<object>()
+  while (pending.length) {
+    const node = pending.pop()
+    if (!node || typeof node !== 'object' || seen.has(node)) continue
+    seen.add(node)
+    if (Array.isArray(node)) {
+      for (const item of node) pending.push(item)
+    } else {
+      const record = node as Record<string, unknown>
+      if (carriesSkillConditions(record) && findRetiredSkillField(record) != null) return true
+      for (const item of Object.values(record)) pending.push(item)
+    }
+  }
+  return false
 }
 
 /**
