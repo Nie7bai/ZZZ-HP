@@ -242,6 +242,53 @@ console.log('[3] 坏草稿保留原值并定位到来源，修复后可重试')
   check('重试后草稿可读', (await storage.readWorkingDraft()).draft?.loadedSchemeId === '/方案A')
 }
 
+console.log('[3a] 方案容器不可被静默视为空库')
+for (const [label, raw] of [
+  ['缺失 schemes', '{"version":4,"dirs":{}}'],
+  ['schemes 为 null', '{"version":4,"dirs":{},"schemes":null}'],
+]) {
+  const { storage } = makeStorage()
+  const memory = createLegacyMemory({
+    [historyKey]: raw,
+    [draftKey]: JSON.stringify(draftFixture()),
+    [skillsKey]: JSON.stringify([legacySkillFixture()]),
+  })
+  const before = await fullSnapshotJson(storage)
+  const oldKeys = memory.snapshotJson()
+  const options = { storage, getLegacyItem: memory.getLegacyItem }
+  check(`${label}：检查仍要求确认`, (await checkCalculatorStorage(options)).status === 'needs-confirmation')
+  let decodeError = null
+  try {
+    await confirmCalculatorStorageMigration(options)
+  } catch (error) {
+    decodeError = error
+  }
+  check(
+    `${label}：报错定位到旧方案键和 schemes 容器`,
+    decodeError instanceof LegacyStorageDecodeError &&
+      decodeError.sourceKey === historyKey &&
+      decodeError.issues.some((issue) => issue.message === 'schemes'),
+  )
+  check(`${label}：不登记完成、不迁入其他键`,
+    !(await storage.readMigrationCompleted()) && (await fullSnapshotJson(storage)) === before)
+  check(`${label}：旧键原样保留`, memory.snapshotJson() === oldKeys && memory.metrics.writes === 0)
+}
+
+for (const [label, raw] of [
+  ['显式空方案容器', historyRaw({})],
+  ['旧版空方案数组', '[]'],
+  ['旧版非空方案数组', JSON.stringify([schemeFixture()])],
+]) {
+  const { storage } = makeStorage()
+  const memory = createLegacyMemory({ [historyKey]: raw })
+  const options = { storage, getLegacyItem: memory.getLegacyItem }
+  const result = await confirmCalculatorStorageMigration(options)
+  check(`${label}：仍可迁移且保留旧值`,
+    result.migrated && (await storage.readMigrationCompleted()) &&
+      (await storage.readSchemeList()).length === (label === '旧版非空方案数组' ? 1 : 0) &&
+      memory.raw(historyKey) === raw && memory.metrics.writes === 0)
+}
+
 console.log('[4] 检查时缺失的键在确认前新增也会被读取')
 {
   const { storage } = makeStorage()

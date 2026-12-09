@@ -641,6 +641,10 @@ function decodeSchemeStoreCore(
   if (o.dirs != null && (typeof o.dirs !== 'object' || Array.isArray(o.dirs))) {
     throw new LegacyStorageDecodeError('schemes', '目录容器不是对象', [{ message: 'dirs' }])
   }
+  // 迁移不能把损坏的对象当成用户明确保存的空库；旧读取入口仍按原口径兜底。
+  if (strict && (!Object.hasOwn(o, 'schemes') || o.schemes == null)) {
+    throw new LegacyStorageDecodeError('schemes', '缺少有效的方案容器', [{ message: 'schemes' }])
+  }
   if (o.schemes != null && (typeof o.schemes !== 'object' || Array.isArray(o.schemes))) {
     throw new LegacyStorageDecodeError('schemes', '方案容器不是对象', [{ message: 'schemes' }])
   }
