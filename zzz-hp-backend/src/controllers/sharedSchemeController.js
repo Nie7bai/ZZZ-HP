@@ -1,6 +1,8 @@
 import {
   deleteSharedScheme,
   importSharedSchemes,
+  listAdminSharedSchemes,
+  readSharedSchemeRecovery,
   listSharedSchemes,
   updateSharedScheme,
 } from '../services/sharedSchemeService.js'
@@ -19,10 +21,20 @@ export async function getSharedSchemes(_req, res) {
 /** 管理端：返回全部（含停用），列表不带 payload，避免把整包塞进管理页 */
 export async function getAdminSharedSchemes(_req, res) {
   try {
-    const schemes = await listSharedSchemes({ enabledOnly: false, includePayload: false })
-    return success(res, { schemes })
+    return success(res, await listAdminSharedSchemes())
   } catch (err) {
     return failInternal(res, err, '获取共用方案失败')
+  }
+}
+
+export async function getSharedSchemeRecovery(req, res) {
+  try {
+    const recovery = await readSharedSchemeRecovery(req.params.id)
+    if (!recovery) return fail(res, '找不到只读追溯记录', 404)
+    res.set('Cache-Control', 'no-store')
+    return success(res, recovery)
+  } catch (err) {
+    return failInternal(res, err, '导出共用方案追溯记录失败')
   }
 }
 
@@ -61,6 +73,7 @@ export async function removeSharedSchemeHandler(req, res) {
     if (!removed) return fail(res, '共用方案不存在', 404)
     return success(res, { id: req.params.id }, '共用方案已删除')
   } catch (err) {
+    if (err?.code === 'INVALID_SHARED_SCHEME') return fail(res, err.message, 400)
     return failInternal(res, err, '删除共用方案失败')
   }
 }
