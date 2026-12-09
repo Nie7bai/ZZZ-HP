@@ -23,7 +23,7 @@ import SkillFlowStatsPanel from '@/components/calculator/SkillFlowStatsPanel.vue
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import SkillDefinitionForm from '@/components/calculator/SkillDefinitionForm.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
-import { listAllDamageCalcHistory } from '@/utils/damageCalcHistory'
+import { findSchemeSkillReferences } from '@/utils/damageCalcCatalog'
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import {
   DAMAGE_EVENT_KIND_OPTIONS,
@@ -605,6 +605,8 @@ const showCustomGroupForm = ref(false)
 const customGroupName = ref('')
 const customGroupHint = ref('')
 const customSaveHint = ref('')
+/** 招式库列表面向写盘失败的提示 */
+const libraryWriteHint = ref('')
 /** 组详情里添加已有招式 */
 const groupAddSkillId = ref('')
 const calcMemberLibraryQuery = ref('')
@@ -1242,7 +1244,7 @@ function closeCustomGroupForm() {
   customGroupHint.value = ''
 }
 
-function saveCustomGroup() {
+async function saveCustomGroup() {
   const name = customGroupName.value.trim()
   if (!name) {
     customGroupHint.value = '请填写技能组名称'
@@ -1258,14 +1260,20 @@ function saveCustomGroup() {
     return
   }
   const id = createCustomSkillGroupId(currentAgentId.value)
-  buffStore.upsertCustomSkillGroupDoc({
-    id,
-    agentId: currentAgentId.value,
-    name,
-    note: '',
-    source: 'custom',
-    members: [],
-  })
+  customGroupHint.value = ''
+  try {
+    await buffStore.upsertCustomSkillGroupDoc({
+      id,
+      agentId: currentAgentId.value,
+      name,
+      note: '',
+      source: 'custom',
+      members: [],
+    })
+  } catch (error) {
+    customGroupHint.value = error instanceof Error ? error.message : '保存技能组失败'
+    return
+  }
   customGroupName.value = ''
   showCustomGroupForm.value = false
   openLibraryGroupDetail(id)
@@ -1880,7 +1888,7 @@ function detailFlowEntry(): FlowEntry | null {
   return currentSlot.value.flow.find((item) => item.id === current.entryId) ?? null
 }
 
-function addSkillToCustomGroup(skillId: string) {
+async function addSkillToCustomGroup(skillId: string) {
   const group = detailGroup.value
   if (!group || !detailGroupEditable.value) return
   const skill = buffStore.findSkill(skillId)
@@ -1894,23 +1902,34 @@ function addSkillToCustomGroup(skillId: string) {
       includeInFlow: true,
     },
   ]
-  buffStore.upsertCustomSkillGroupDoc({
-    ...group,
-    members: members.map((item, index) => ({ ...item, order: index })),
-  })
+  detailSaveHint.value = ''
+  try {
+    await buffStore.upsertCustomSkillGroupDoc({
+      ...group,
+      members: members.map((item, index) => ({ ...item, order: index })),
+    })
+  } catch (error) {
+    detailSaveHint.value = error instanceof Error ? error.message : '更新技能组失败'
+    return
+  }
   groupAddSkillId.value = ''
 }
 
-function removeMemberFromCustomGroup(index: number) {
+async function removeMemberFromCustomGroup(index: number) {
   const group = detailGroup.value
   if (!group || !detailGroupEditable.value) return
   const members = group.members
     .filter((_, i) => i !== index)
     .map((item, i) => ({ ...item, order: i }))
-  buffStore.upsertCustomSkillGroupDoc({ ...group, members })
+  detailSaveHint.value = ''
+  try {
+    await buffStore.upsertCustomSkillGroupDoc({ ...group, members })
+  } catch (error) {
+    detailSaveHint.value = error instanceof Error ? error.message : '更新技能组失败'
+  }
 }
 
-function moveCustomGroupMember(index: number, delta: number) {
+async function moveCustomGroupMember(index: number, delta: number) {
   const group = detailGroup.value
   if (!group || !detailGroupEditable.value) return
   const next = index + delta
@@ -1921,13 +1940,18 @@ function moveCustomGroupMember(index: number, delta: number) {
   if (!row) return
   copy.splice(index, 1)
   copy.splice(next, 0, row)
-  buffStore.upsertCustomSkillGroupDoc({
-    ...group,
-    members: copy.map((item, i) => ({ ...item, order: i })),
-  })
+  detailSaveHint.value = ''
+  try {
+    await buffStore.upsertCustomSkillGroupDoc({
+      ...group,
+      members: copy.map((item, i) => ({ ...item, order: i })),
+    })
+  } catch (error) {
+    detailSaveHint.value = error instanceof Error ? error.message : '更新技能组失败'
+  }
 }
 
-function patchCustomGroupMember(index: number, patch: Partial<{ count: number }>) {
+async function patchCustomGroupMember(index: number, patch: Partial<{ count: number }>) {
   const group = detailGroup.value
   if (!group || !detailGroupEditable.value) return
   const members = sortSkillGroupMembers(group.members).map((item, i) =>
@@ -1935,12 +1959,18 @@ function patchCustomGroupMember(index: number, patch: Partial<{ count: number }>
       ? { ...item, ...patch, includeInFlow: true, order: i }
       : { ...item, includeInFlow: true, order: i },
   )
-  buffStore.upsertCustomSkillGroupDoc({ ...group, members })
+  detailSaveHint.value = ''
+  try {
+    await buffStore.upsertCustomSkillGroupDoc({ ...group, members })
+  } catch (error) {
+    detailSaveHint.value = error instanceof Error ? error.message : '更新技能组失败'
+  }
 }
 
 function deleteGroupPrivateSkill(skillId: string) {
   const skill = buffStore.findSkill(skillId)
-  if (!skill || skill.source !== 'custom') return
+  const group = detailGroup.value
+  if (!skill || skill.source !== 'custom' || !group || !detailGroupEditable.value) return
   openConfirm(
     {
       title: '删除组内招式',
@@ -1948,15 +1978,14 @@ function deleteGroupPrivateSkill(skillId: string) {
       confirmText: '删除',
       danger: true,
     },
-    () => {
-      const group = detailGroup.value
-      if (group && detailGroupEditable.value) {
-        const members = group.members
-          .filter((item) => item.skillId !== skillId)
-          .map((item, i) => ({ ...item, order: i }))
-        buffStore.upsertCustomSkillGroupDoc({ ...group, members })
+    async () => {
+      detailSaveHint.value = ''
+      try {
+        await buffStore.removeCustomSkillWithGroupMembership(skillId, group.id)
+      } catch (error) {
+        detailSaveHint.value = error instanceof Error ? error.message : '删除招式失败'
+        return
       }
-      buffStore.removeCustomSkillDoc(skillId)
       if (detail.value?.kind === 'library' && detail.value.skillId === skillId) {
         closeDetail()
       }
@@ -1973,7 +2002,17 @@ function deleteCustomGroup(group: SkillGroup) {
       confirmText: '删除',
       danger: true,
     },
-    () => {
+    async () => {
+      libraryWriteHint.value = ''
+      detailSaveHint.value = ''
+      try {
+        await buffStore.removeCustomSkillGroupDoc(group.id)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '删除技能组失败'
+        libraryWriteHint.value = message
+        detailSaveHint.value = message
+        return
+      }
       writeSlots(
         slots.value.map((slot) => {
           const removedPreparedIds = new Set<string>()
@@ -1991,7 +2030,6 @@ function deleteCustomGroup(group: SkillGroup) {
           }
         }),
       )
-      buffStore.removeCustomSkillGroupDoc(group.id)
       detailReturnStack.value = []
       detail.value = null
     },
@@ -2521,7 +2559,7 @@ function validatedCustomMultiplier(draft: typeof customDraft, source?: Skill) {
   })
 }
 
-function saveCustomSkill() {
+async function saveCustomSkill() {
   const name = customDraft.name.trim()
   if (!name) {
     customSaveHint.value = '请填写招式名称'
@@ -2555,30 +2593,16 @@ function saveCustomSkill() {
     note: customDraft.note.trim() || undefined,
   }
   try {
-    buffStore.upsertCustomSkillDoc(skill)
+    if (ownerGroupId) {
+      await buffStore.upsertCustomSkillWithGroupMembership(skill, ownerGroupId)
+    } else {
+      await buffStore.upsertCustomSkillDoc(skill)
+    }
   } catch (error) {
     customSaveHint.value = error instanceof Error ? error.message : '保存招式失败'
     return
   }
-  if (ownerGroupId) {
-    const group = buffStore.findSkillGroup(ownerGroupId)
-    if (group && isCustomSkillGroup(group)) {
-      buffStore.upsertCustomSkillGroupDoc({
-        ...group,
-        members: [
-          ...group.members,
-          {
-            skillId: skill.id,
-            order: group.members.length,
-            count: 1,
-            includeInFlow: true,
-          },
-        ],
-      })
-    }
-  } else {
-    addPrepared(skill)
-  }
+  if (!ownerGroupId) addPrepared(skill)
   customDraft.name = ''
   customDraft.baseMult = 0
   customDraft.multiplierMode = 'event'
@@ -2628,39 +2652,40 @@ function displaySkillNote(skill: Skill | null | undefined): string {
   return resolveSkillNote(skill.id, skill.note)
 }
 
-function saveDetailNote() {
+async function saveDetailNote(): Promise<boolean> {
   const skill = detailSkill.value
-  if (!skill) return
+  if (!skill) return false
   const note = detailDraft.note.trim()
   const base = (skill.note ?? '').trim()
   if (skill.source === 'custom' && detailCanEditDefinition.value) {
-    buffStore.upsertCustomSkillDoc({
-      ...skill,
-      note: note || undefined,
-    })
+    try {
+      await buffStore.upsertCustomSkillDoc({
+        ...skill,
+        note: note || undefined,
+      })
+    } catch (error) {
+      detailSaveHint.value = error instanceof Error ? error.message : '保存备注失败'
+      return false
+    }
     clearSkillNoteOverride(skill.id)
     detailSaveHint.value = '备注已保存'
-    return
+    return true
   }
   if (note === base) {
     clearSkillNoteOverride(skill.id)
     detailSaveHint.value = note ? '已与管理端备注一致' : '已清除本机备注'
-    return
+    return true
   }
   setSkillNoteOverride(skill.id, note)
   detailSaveHint.value = '备注已保存到本机'
+  return true
 }
 
 /** 保存本页可编辑内容：本方案显示名 + 备注（招式定义仍只读） */
-function saveDetailPage() {
+async function saveDetailPage() {
   const prepared = detailPrepared.value
   const alias = detailDraft.alias.trim()
-  try {
-    saveDetailNote()
-  } catch (error) {
-    detailSaveHint.value = error instanceof Error ? error.message : '保存备注失败'
-    return
-  }
+  if (!(await saveDetailNote())) return
   if (prepared && (prepared.alias ?? '') !== (alias || null)) {
     updatePrepared(prepared.id, { alias: alias || null })
   }
@@ -2675,7 +2700,7 @@ function resetDetailNote() {
   detailSaveHint.value = '已恢复管理端备注'
 }
 
-function saveDetailSkill() {
+async function saveDetailSkill() {
   const skill = detailSkill.value
   if (!skill || skill.source !== 'custom' || detail.value?.kind !== 'library') return
   const name = detailDraft.name.trim()
@@ -2686,7 +2711,7 @@ function saveDetailSkill() {
   const anomaly = skillNeedsDualAgents(detailDraft.damageType)
   const intrinsicMultipliers = normalizeIntrinsicMultipliers(detailDraft.intrinsicMultipliers)
   try {
-    buffStore.upsertCustomSkillDoc({
+    await buffStore.upsertCustomSkillDoc({
       ...skill,
       name,
       damageType: detailDraft.damageType,
@@ -2709,19 +2734,26 @@ function saveDetailSkill() {
   detailSaveHint.value = '已保存'
 }
 
-function skillRefPlaces(skillId: string): { inCurrent: boolean; inSaved: boolean } {
+/** 已保存方案的引用只读查询（IDB 侧按 slots[].prepared[].skillId），等读完再提示 */
+async function skillRefPlaces(skillId: string): Promise<{ inCurrent: boolean; inSaved: boolean }> {
   const inCurrent = slots.value.some((slot) =>
     slot.prepared.some((item) => item.skillId === skillId),
   )
-  const inSaved = listAllDamageCalcHistory().some((entry) =>
-    (entry.slots ?? []).some((slot) => slot.prepared.some((item) => item.skillId === skillId)),
-  )
-  return { inCurrent, inSaved }
+  const references = await findSchemeSkillReferences(skillId)
+  return { inCurrent, inSaved: references.length > 0 }
 }
 
-function deleteCustomSkill(skill: Skill) {
+async function deleteCustomSkill(skill: Skill) {
   if (skill.source !== 'custom') return
-  const { inCurrent, inSaved } = skillRefPlaces(skill.id)
+  let places: { inCurrent: boolean; inSaved: boolean }
+  try {
+    places = await skillRefPlaces(skill.id)
+  } catch (error) {
+    // 读取失败保留招式数据，不改动引用；只报错
+    libraryWriteHint.value = `读取方案引用失败：${error instanceof Error ? error.message : String(error)}`
+    return
+  }
+  const { inCurrent, inSaved } = places
   let message = `删除自定义招式「${skill.name}」？`
   if (inCurrent && inSaved) {
     message = `「${skill.name}」还在当前编辑的流程里，也有已保存的方案在用。删除后那些条目会显示招式已删除且不出伤。确定删除？`
@@ -2737,9 +2769,15 @@ function deleteCustomSkill(skill: Skill) {
       confirmText: '删除',
       danger: true,
     },
-    () => {
+    async () => {
+      libraryWriteHint.value = ''
+      try {
+        await buffStore.removeCustomSkillDoc(skill.id)
+      } catch (error) {
+        libraryWriteHint.value = error instanceof Error ? error.message : '删除招式失败'
+        return
+      }
       clearSkillNoteOverride(skill.id)
-      buffStore.removeCustomSkillDoc(skill.id)
     },
   )
 }
@@ -3326,6 +3364,9 @@ const showcaseTitle = computed(() => {
                   </div>
                 </div>
               </div>
+              <p v-if="libraryWriteHint" class="warn-hint library-write-hint" role="alert">
+                {{ libraryWriteHint }}
+              </p>
               <ul class="sf-list">
                 <li v-if="libraryGroups.length" class="list-section-label">技能组</li>
                 <SkillFlowCard
@@ -4014,6 +4055,9 @@ const showcaseTitle = computed(() => {
                 组内招式与普通招式相同。点「详情」查看/配置；关闭招式详情会回到本组。自建组新建招式只缓存在本机。
               </p>
               <p v-if="detailGroupDualHint" class="warn-hint">{{ detailGroupDualHint }}</p>
+              <p v-if="detailSaveHint" class="warn-hint foot-hint" role="alert">
+                {{ detailSaveHint }}
+              </p>
 
               <div v-if="detailGroupEditable" class="calc-member-picker">
                 <section class="calc-member-col">

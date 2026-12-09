@@ -1,0 +1,559 @@
+/**
+ * 方案包 IndexedDB 数据入口回归（P4C1 / P4C2-A）
+ *
+ * 覆盖：覆盖/合并导入的整库提交、旧包保留自建组、冲突与显式版本重试、
+ * 事务中途异常回滚、合并重复与引用重映射、导出同口径、共用方案标记与选择。
+ *
+ * 运行：npx vite-node scripts/test-scheme-pack-storage.mjs
+ */
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
+import { reactive } from 'vue'
+
+const {
+  createCalculatorStorage,
+  StorageVersionConflictError,
+} = await import('../src/utils/calculatorStorage.ts')
+const {
+  importDamageCalcHistoryIntoStorage,
+  exportDamageCalcHistoryFromStorage,
+  useSharedSchemeIntoStorage,
+} = await import('../src/utils/damageCalcHistory.ts')
+
+let passed = 0
+let failed = 0
+function check(name, ok, detail) {
+  if (ok) {
+    passed += 1
+    console.log(`  PASS  ${name}`)
+  } else {
+    failed += 1
+    console.log(`  FAIL  ${name}${detail === undefined ? '' : ` — ${detail}`}`)
+  }
+}
+
+let dbSeq = 0
+function makeStorage() {
+  return createCalculatorStorage({
+    factory: new IDBFactory(),
+    databaseName: `zzz-hp-pack-test-${++dbSeq}`,
+  })
+}
+
+const teamSlot = (agentId) => ({
+  agentId,
+  rank: 0,
+  wengineId: '',
+  wengineRefine: 1,
+  twoPieceDriveDiscId: '',
+  fourPieceDriveDiscId: '',
+})
+
+function skill(id, extra = {}) {
+  return {
+    id,
+    name: extra.name ?? '重击',
+    agentId: extra.agentId ?? 'alice',
+    source: 'custom',
+    damageType: 'direct',
+    skillTypes: ['basic'],
+    baseMult: extra.baseMult ?? 100,
+    multiplierMode: 'fixed',
+    note: '',
+  }
+}
+
+function group(id, extra = {}) {
+  return {
+    id,
+    agentId: 'alice',
+    name: extra.name ?? '连段',
+    note: '',
+    source: 'custom',
+    members: [
+      {
+        skillId: extra.memberSkillId ?? 'skill-a',
+        order: 0,
+        count: 1,
+        includeInFlow: true,
+      },
+    ],
+  }
+}
+
+function scheme(name, extra = {}) {
+  const folder = extra.folder ?? ''
+  return {
+    id: extra.id ?? (folder ? `${folder}/${name}` : `/${name}`),
+    name,
+    savedAt: extra.savedAt ?? 1,
+    teamSlots: [teamSlot('alice')],
+    activeSlot: 0,
+    selectedBangbooId: 'none',
+    bangbooRefine: 1,
+    panelCalcMode: 'panel',
+    panelState: extra.panelState ?? {},
+    folder,
+    order: extra.order ?? 0,
+    slots: extra.slots ?? [{ prepared: [], flow: [] }],
+    ...(extra.origin ? { origin: extra.origin } : {}),
+    ...(extra.sharedPresetId ? { sharedPresetId: extra.sharedPresetId } : {}),
+  }
+}
+
+const draft = (over = {}) => ({
+  savedAt: 2000,
+  loadedSchemeId: '/旧',
+  teamSlots: [teamSlot('alice')],
+  activeSlot: 0,
+  selectedBangbooId: 'none',
+  bangbooRefine: 1,
+  panelCalcMode: 'panel',
+  slots: [{ prepared: [], flow: [{ id: 'draft-flow' }] }],
+  ...over,
+})
+
+function pack(extra = {}) {
+  const body = {
+    type: 'zzz-hp-schemes',
+    version: 4,
+    exportedAt: 1,
+    dirs: extra.dirs ?? {},
+    schemes: extra.schemes ?? {},
+    currentId: extra.currentId ?? null,
+    customSkills: extra.customSkills ?? [],
+  }
+  if (!extra.omitGroups) body.skillGroups = extra.skillGroups ?? []
+  return JSON.stringify(body)
+}
+
+async function seed(storage, over = {}) {
+  for (const [key, entry] of Object.entries(over.schemes ?? {})) {
+    if (key.startsWith("s:") && entry && typeof entry === "object") entry.id = key
+  }
+  await storage.initializeMigration({
+    data: {
+      store: {
+        version: 4,
+        dirs: over.dirs ?? {},
+        schemes: over.schemes ?? {},
+      },
+      draft: over.draft ?? null,
+      loadedSchemeId: over.loadedSchemeId ?? null,
+      customSkills: over.customSkills ?? [],
+      customGroups: over.customGroups ?? [],
+    },
+  })
+}
+
+console.log('[1] 覆盖导入：整库替换、清空草稿与当前方案')
+{
+  const storage = makeStorage()
+  await seed(storage, {
+    dirs: { '/旧目录': { createdAt: 1, order: 1 } },
+    schemes: {
+      's:/旧': scheme('旧', { folder: '' }),
+      's:/旧目录/旧子': scheme('旧子', { folder: '/旧目录' }),
+    },
+    draft: draft(),
+    loadedSchemeId: 's:/旧',
+    customSkills: [skill('old-skill')],
+    customGroups: [group('old-group')],
+  })
+  const newPack = pack({
+    dirs: { '/新': { createdAt: 2, order: 2 } },
+    schemes: {
+      's:/新/包方案': scheme('包方案', {
+        folder: '/新',
+        slots: [{ prepared: [{ id: 'p1', skillId: 'in-skill', skillSource: 'custom' }], flow: [] }],
+      }),
+    },
+    currentId: 's:/新/包方案',
+    customSkills: [skill('in-skill')],
+    skillGroups: [group('in-group')],
+  })
+  const result = await importDamageCalcHistoryIntoStorage(newPack, { mode: 'replace', storage })
+  check('覆盖导入无错误', result.errors.length === 0, JSON.stringify(result.errors))
+  check('added/skipped 与包内容一致', result.added === 1 && result.skipped === 0)
+  const snapshot = await storage.readFullSnapshot()
+  check('旧方案全部删除', Object.keys(snapshot.store.schemes).join(',') === 's:/新/包方案')
+  check('目录只保留包内目录', Object.keys(snapshot.directories).join(',') === '/新')
+  check('自建招式被替换', snapshot.customSkills.map((item) => item.id).join(',') === 'in-skill')
+  check('自建组被替换', snapshot.customGroups.map((item) => item.id).join(',') === 'in-group')
+  check('草稿已清空', snapshot.draft === null)
+  check('当前方案切到包内方案', snapshot.currentSchemeId === 's:/新/包方案')
+  check('报告 loadedId 同步', result.loadedId === 's:/新/包方案')
+}
+
+console.log('[2] 旧包缺少 skillGroups：覆盖不碰本机自建组')
+{
+  const storage = makeStorage()
+  await seed(storage, {
+    customSkills: [skill('keep-skill')],
+    customGroups: [group('keep-group')],
+  })
+  const oldPack = JSON.stringify({
+    type: 'zzz-hp-schemes',
+    version: 4,
+    exportedAt: 1,
+    dirs: {},
+    schemes: { 's:/旧包方案': scheme('旧包方案') },
+  })
+  const result = await importDamageCalcHistoryIntoStorage(oldPack, { mode: 'replace', storage })
+  check('旧包覆盖无错误', result.errors.length === 0, JSON.stringify(result.errors))
+  check('标记 legacyPack', result.legacyPack === true)
+  const snapshot = await storage.readFullSnapshot()
+  check('旧包没有自建招式，本机招式被清空', snapshot.customSkills.length === 0, String(snapshot.customSkills.length))
+  check('本机自建组保留', snapshot.customGroups.map((item) => item.id).join(',') === 'keep-group')
+  check('方案已写入', Boolean(snapshot.store.schemes['s:/旧包方案']))
+}
+
+console.log('[2b] 覆盖空包：当前方案写 null，报告 loadedId 为空串')
+{
+  const storage = makeStorage()
+  await seed(storage, {
+    schemes: { 's:/旧': scheme('旧') },
+    draft: draft(),
+    loadedSchemeId: 's:/旧',
+    customSkills: [skill('old-skill')],
+  })
+  const result = await importDamageCalcHistoryIntoStorage(pack({ schemes: {}, currentId: null }), {
+    mode: 'replace',
+    storage,
+  })
+  check('空包覆盖无错误', result.errors.length === 0, JSON.stringify(result.errors))
+  check('空包报告 loadedId 为空串', result.loadedId === '', JSON.stringify(result.loadedId))
+  const snapshot = await storage.readFullSnapshot()
+  check('空包方案库为空', Object.keys(snapshot.store.schemes).length === 0)
+  check('空包当前方案为 null', snapshot.currentSchemeId === null, String(snapshot.currentSchemeId))
+  check('空包清空草稿', snapshot.draft === null)
+  check('覆盖返回本次提交的草稿版本', result.committedDraftRevision === snapshot.draftRevision)
+}
+
+console.log('[3] 合并导入：保留草稿/未选数据，换号重映射且重复合并不复制')
+{
+  const storage = makeStorage()
+  await seed(storage, {
+    schemes: { 's:/本机': scheme('本机') },
+    draft: draft({ loadedSchemeId: 's:/本机' }),
+    loadedSchemeId: 's:/本机',
+    customSkills: [skill('dup', { baseMult: 100 })],
+    customGroups: [group('g-dup', { name: '本机组', memberSkillId: 'dup' })],
+  })
+  const incoming = pack({
+    schemes: {
+      's:/外来': scheme('外来', {
+        slots: [
+          {
+            prepared: [
+              { id: 'p-skill', skillId: 'dup', skillSource: 'custom' },
+              { id: 'p-group', skillGroupId: 'g-dup', skillSource: 'custom' },
+            ],
+            flow: [],
+          },
+        ],
+      }),
+    },
+    customSkills: [skill('dup', { baseMult: 200 })],
+    skillGroups: [group('g-dup', { name: '外来组', memberSkillId: 'dup' })],
+  })
+  const first = await importDamageCalcHistoryIntoStorage(incoming, { mode: 'merge', storage })
+  check('首次合并无错误', first.errors.length === 0, JSON.stringify(first.errors))
+  check('首次合并新增 1 条方案', first.added === 1, String(first.added))
+  check('招式与组各换号一次', first.remappedSkills === 1 && first.remappedGroups === 1, `${first.remappedSkills}/${first.remappedGroups}`)
+  const afterFirst = await storage.readFullSnapshot()
+  const remappedSkillId = afterFirst.customSkills.find((item) => item.id !== 'dup')?.id
+  const remappedGroupId = afterFirst.customGroups.find((item) => item.id !== 'g-dup')?.id
+  check('同 ID 不同内容招式换号', Boolean(remappedSkillId), JSON.stringify(afterFirst.customSkills.map((i) => i.id)))
+  check('同 ID 不同内容组换号', Boolean(remappedGroupId))
+  const mergedEntry = afterFirst.store.schemes['s:/外来']
+  check(
+    '准备行与组引用跟随换号',
+    mergedEntry?.slots?.[0]?.prepared?.[0]?.skillId === remappedSkillId &&
+      mergedEntry?.slots?.[0]?.prepared?.[1]?.skillGroupId === remappedGroupId,
+    JSON.stringify(mergedEntry?.slots?.[0]?.prepared),
+  )
+  check('本机草稿保留', afterFirst.draft?.slots?.[0]?.flow?.[0]?.id === 'draft-flow')
+  check('本机原方案保留', Boolean(afterFirst.store.schemes['s:/本机']))
+  check('本机原招式保留', afterFirst.customSkills.some((item) => item.id === 'dup'))
+  check('本机组仍引用本机招式', afterFirst.customGroups.find((item) => item.id === 'g-dup')?.members?.[0]?.skillId === 'dup')
+
+  const second = await importDamageCalcHistoryIntoStorage(incoming, { mode: 'merge', storage })
+  check('再次合并不新增方案', second.added === 0, String(second.added))
+  check('再次合并记为已存在', second.skipped === 1, String(second.skipped))
+  const afterSecond = await storage.readFullSnapshot()
+  check('招式数量不增长', afterSecond.customSkills.length === 2, String(afterSecond.customSkills.length))
+  check('组数量不增长', afterSecond.customGroups.length === 2, String(afterSecond.customGroups.length))
+  check('方案数量不增长', Object.keys(afterSecond.store.schemes).length === 2)
+}
+
+console.log('[4] 整库写冲突：按显式版本拒绝并保留原状，按现场版本重试成功')
+{
+  const storage = makeStorage()
+  await seed(storage, { schemes: { 's:/本机': scheme('本机') }, draft: draft() })
+  const snapshot = await storage.readFullSnapshot()
+  await storage.commitChanges({ changes: { directories: { put: [{ path: '/外部', order: 0 }] } } })
+  let conflict = null
+  try {
+    await importDamageCalcHistoryIntoStorage(
+      pack({ schemes: { 's:/加入': scheme('加入', { slots: [{ prepared: [], flow: [{ id: 'add-flow' }] }] }) }, customSkills: [] }),
+      { mode: 'merge', storage, expected: { storeRevision: snapshot.storeRevision } },
+    )
+  } catch (error) {
+    conflict = error
+  }
+  check(
+    '陈旧整库版本触发冲突',
+    conflict instanceof StorageVersionConflictError && conflict.conflicts[0].scope === 'store',
+    conflict?.message,
+  )
+  const afterConflict = await storage.readFullSnapshot()
+  check('冲突后未写入外来方案', !afterConflict.store.schemes['s:/加入'])
+  const retry = await importDamageCalcHistoryIntoStorage(
+    pack({ schemes: { 's:/加入': scheme('加入', { slots: [{ prepared: [], flow: [{ id: 'add-flow' }] }] }) }, customSkills: [] }),
+    { mode: 'merge', storage },
+  )
+  check('按现场版本重试成功', retry.errors.length === 0 && retry.added === 1)
+  check('重试后方案写入', Boolean((await storage.readFullSnapshot()).store.schemes['s:/加入']))
+}
+
+console.log('[5] 覆盖导入核对草稿版本')
+{
+  const storage = makeStorage()
+  await seed(storage, { schemes: { 's:/旧': scheme('旧') }, draft: draft() })
+  const snapshot = await storage.readFullSnapshot()
+  const saved = await storage.saveWorkingDraft({ draft: draft({ savedAt: 3000 }) })
+  let conflict = null
+  try {
+    await importDamageCalcHistoryIntoStorage(
+      pack({ schemes: { 's:/新': scheme('新') }, customSkills: [] }),
+      { mode: 'replace', storage, expected: { draftRevision: snapshot.draftRevision } },
+    )
+  } catch (error) {
+    conflict = error
+  }
+  check(
+    '陈旧草稿版本触发覆盖冲突',
+    conflict instanceof StorageVersionConflictError &&
+      conflict.conflicts.some((item) => item.scope === 'draft'),
+    conflict?.message,
+  )
+  const afterConflict = await storage.readFullSnapshot()
+  check('冲突后方案库仍是旧数据', Object.keys(afterConflict.store.schemes).join(',') === 's:/旧')
+  check('冲突后草稿仍是新版本', afterConflict.draftRevision === saved.draftRevision)
+  const retry = await importDamageCalcHistoryIntoStorage(
+    pack({ schemes: { 's:/新': scheme('新') }, customSkills: [] }),
+    { mode: 'replace', storage, expected: { draftRevision: saved.draftRevision } },
+  )
+  check('按现场草稿版本重试成功', retry.errors.length === 0)
+  const afterRetry = await storage.readFullSnapshot()
+  check('重试后覆盖成功并清空草稿', Object.keys(afterRetry.store.schemes).join(',') === 's:/新' && afterRetry.draft === null)
+}
+
+console.log('[6] 事务中途异常：整次回滚，重试后一次成功')
+{
+  const storage = makeStorage()
+  await seed(storage, { schemes: { 's:/旧': scheme('旧') }, draft: draft(), customSkills: [skill('old')] })
+  const before = JSON.stringify(await storage.readFullSnapshot())
+  const replacement = pack({
+    schemes: { 's:/新': scheme('新') },
+    customSkills: [skill('new')],
+  })
+  const originalPut = IDBObjectStore.prototype.put
+  let calls = 0
+  let failed409 = null
+  IDBObjectStore.prototype.put = function patchedPut(...args) {
+    calls += 1
+    if (calls === 3) throw new Error('注入写入故障')
+    return originalPut.apply(this, args)
+  }
+  try {
+    await importDamageCalcHistoryIntoStorage(replacement, { mode: 'replace', storage })
+  } catch (error) {
+    failed409 = error
+  } finally {
+    IDBObjectStore.prototype.put = originalPut
+  }
+  check('中途异常传播给调用方', failed409 != null, String(failed409))
+  const afterFailure = JSON.stringify(await storage.readFullSnapshot())
+  check('失败后 IndexedDB 与失败前完全一致', afterFailure === before)
+  const retry = await importDamageCalcHistoryIntoStorage(replacement, { mode: 'replace', storage })
+  check('解除故障后重试成功', retry.errors.length === 0)
+  const afterRetry = await storage.readFullSnapshot()
+  check('重试后只剩新包内容', Object.keys(afterRetry.store.schemes).join(',') === 's:/新' && afterRetry.customSkills.length === 1)
+  check('重试后草稿清空', afterRetry.draft === null)
+}
+
+console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整字段比较）')
+{
+  const source = makeStorage()
+  // 夹具先经 IndexedDB 导入（与页面同一归一化路径）落库，
+  // 之后导回比较的是现行保存机制归一化后的完整业务字段，而不是手写的理想结构。
+  const fixture = pack({
+    dirs: { '/甲': { createdAt: 1, order: 1 }, '/乙': { createdAt: 2, order: 2 } },
+    schemes: {
+      's:/甲/甲方案': scheme('甲方案', {
+        folder: '/甲',
+        savedAt: 10,
+        order: 1,
+        panelState: {
+          externalPanel: { atk: 3000, critRate: 0.5, critDamage: 1.2 },
+          extraGains: [{ id: 'gain-1', name: '测试增益', effects: [{ id: 'eff-1', stat: 'atkFlat', value: 120 }] }],
+          enemyInput: { level: 60, defense: 900, resistance: 0.1 },
+        },
+        slots: [
+          {
+            prepared: [
+              { id: 'pa', skillId: 'custom-a', skillSource: 'custom', skillGroupId: 'group-a', extraMods: { dmgBonus: 12 } },
+            ],
+            flow: [
+              {
+                id: 'ev-1',
+                ownerAgentId: 'alice',
+                preparedId: 'pa',
+                count: 2,
+                staggerPhase: 'normal',
+                critMode: 'expected',
+                elementOverride: 'physical',
+              },
+            ],
+          },
+        ],
+      }),
+      's:/乙/乙方案': scheme('乙方案', { folder: '/乙', savedAt: 20, order: 2 }),
+    },
+    currentId: 's:/乙/乙方案',
+    customSkills: [
+      {
+        id: 'custom-a',
+        name: '自建招式',
+        agentId: 'alice',
+        source: 'custom',
+        damageType: 'direct',
+        skillTypes: ['basic', 'dodge'],
+        baseMult: 123.4,
+        multiplierMode: 'fixed',
+        note: '夹具备注',
+      },
+    ],
+    skillGroups: [
+      {
+        id: 'group-a',
+        agentId: 'alice',
+        name: '自建组',
+        note: '组备注',
+        source: 'custom',
+        members: [{ skillId: 'custom-a', order: 0, count: 2, includeInFlow: true }],
+      },
+    ],
+  })
+  const seeded = await importDamageCalcHistoryIntoStorage(fixture, { mode: 'replace', storage: source })
+  check('夹具按现行导入归一化落库', seeded.errors.length === 0, JSON.stringify(seeded.errors))
+
+  const full = JSON.parse(await exportDamageCalcHistoryFromStorage([], { storage: source }))
+  check('导出类型与版本', full.type === 'zzz-hp-schemes' && full.version === 4)
+  check('导出含全部方案', Object.keys(full.schemes).sort().join(',') === 's:/乙/乙方案,s:/甲/甲方案')
+  check('导出含自建招式与组', full.customSkills.length === 1 && full.skillGroups.length === 1)
+  check('导出当前方案', full.currentId === 's:/乙/乙方案')
+  const subset = JSON.parse(
+    await exportDamageCalcHistoryFromStorage([], { storage: source, schemeIds: ['s:/甲/甲方案'] }),
+  )
+  check('只导出所选方案', Object.keys(subset.schemes).join(',') === 's:/甲/甲方案')
+  check('目录按所选方案裁剪', Object.keys(subset.dirs).join(',') === '/甲')
+  check('未选中的当前方案不写入 currentId', subset.currentId === null)
+
+  const fresh = makeStorage()
+  const roundtrip = await importDamageCalcHistoryIntoStorage(JSON.stringify(full), {
+    mode: 'replace',
+    storage: fresh,
+  })
+  check('导出的包可整包导回', roundtrip.errors.length === 0, JSON.stringify(roundtrip.errors))
+  const restored = await fresh.readFullSnapshot()
+  const baseline = await source.readFullSnapshot()
+  const clone = (value) => JSON.parse(JSON.stringify(value ?? null))
+  const sameJson = (a, b) => JSON.stringify(clone(a)) === JSON.stringify(clone(b))
+  check(
+    '导回后方案集合一致',
+    Object.keys(restored.store.schemes).sort().join(',') === Object.keys(baseline.store.schemes).sort().join(','),
+  )
+  const schemeDiffs = Object.keys(baseline.store.schemes).filter(
+    (id) => !sameJson(restored.store.schemes[id], baseline.store.schemes[id]),
+  )
+  check('导回后方案正文逐字段相等', schemeDiffs.length === 0, schemeDiffs.join(','))
+  check('导回后目录元数据相等', sameJson(restored.store.dirs, baseline.store.dirs))
+  check('导回后当前方案相等', restored.currentSchemeId === baseline.currentSchemeId)
+  check('导回后自建招式逐字段相等', sameJson(restored.customSkills, baseline.customSkills))
+  check('导回后自建组逐字段相等', sameJson(restored.customGroups, baseline.customGroups))
+
+  const restoredEntry = restored.store.schemes['s:/甲/甲方案']
+  const preparedRows = restoredEntry?.slots?.[0]?.prepared ?? []
+  const restoredFlow = restoredEntry?.slots?.[0]?.flow ?? []
+  const restoredSkillIds = new Set(restored.customSkills.map((item) => item.id))
+  const restoredGroupIds = new Set(restored.customGroups.map((item) => item.id))
+  check(
+    '导回后准备行引用本机自建招式与组',
+    preparedRows.some((row) => row.skillId && restoredSkillIds.has(row.skillId)) &&
+      preparedRows.some((row) => row.skillGroupId && restoredGroupIds.has(row.skillGroupId)),
+    JSON.stringify(preparedRows),
+  )
+  check(
+    '导回后流程行仍指向本方案准备行',
+    restoredFlow.length > 0 &&
+      restoredFlow.every((row) => preparedRows.some((preparedRow) => preparedRow.id === row.preparedId)),
+    JSON.stringify(restoredFlow),
+  )
+}
+
+console.log('[8] 共用方案：标记与选中随正文同次提交，重复使用不复制')
+{
+  const storage = makeStorage()
+  await seed(storage, { schemes: { 's:/本机': scheme('本机') } })
+  const preset = {
+    id: 'preset-1',
+    name: '共享方案',
+    folder: '/共享',
+    payload: scheme('共享方案', {
+      folder: '/共享',
+      slots: [
+        {
+          prepared: [{ id: 'pp', skillId: 'dep-skill', skillSource: 'custom', skillGroupId: 'dep-group' }],
+          flow: [],
+        },
+      ],
+    }),
+    dependencies: {
+      customSkills: [skill('dep-skill')],
+      skillGroups: [group('dep-group', { memberSkillId: 'dep-skill' })],
+    },
+  }
+  const first = await useSharedSchemeIntoStorage(reactive(preset), { storage })
+  check('共用方案无错误', first.errors.length === 0, JSON.stringify(first.errors))
+  check('返回选择结果', Boolean(first.loadedId) && first.reusedExisting === false, JSON.stringify({ loadedId: first.loadedId }))
+  check('返回选中方案 loadedId', Boolean(first.loadedId), JSON.stringify({ loadedId: first.loadedId }))
+  const afterFirst = await storage.readFullSnapshot()
+  const chosen = afterFirst.store.schemes[first.loadedId]
+  check('新增记录带两个标记', chosen?.origin === 'preset' && chosen?.sharedPresetId === 'preset-1')
+  check('选中项与正文同次提交', afterFirst.currentSchemeId === first.loadedId)
+  check('共用复制返回本次提交的草稿版本', first.committedDraftRevision === afterFirst.draftRevision)
+  check('依赖同次提交', afterFirst.customSkills.some((item) => item.id === 'dep-skill') && afterFirst.customGroups.some((item) => item.id === 'dep-group'))
+
+  const second = await useSharedSchemeIntoStorage(preset, { storage })
+  check('重复使用无错误', second.errors.length === 0, JSON.stringify(second.errors))
+  check('重复使用复用本机方案', second.reusedExisting === true && second.loadedId === first.loadedId)
+  const afterSecond = await storage.readFullSnapshot()
+  check('方案未重复复制', Object.keys(afterSecond.store.schemes).length === 2, String(Object.keys(afterSecond.store.schemes).length))
+  check('招式与组未重复', afterSecond.customSkills.length === 1 && afterSecond.customGroups.length === 1)
+  const differentlyNamedPreset = {
+    ...preset,
+    id: 'preset-same-content-different-name',
+    name: '不同名称的同内容预设',
+    payload: { ...chosen, id: 's:/不同名称的同内容预设', name: '不同名称的同内容预设' },
+  }
+  const beforeNoTarget = await storage.readFullSnapshot()
+  const noTarget = await useSharedSchemeIntoStorage(reactive(differentlyNamedPreset), { storage })
+  check('找不到可加载副本时不报成功', noTarget.errors.length > 0 && noTarget.loadedId === '')
+  check('找不到副本时不把旧选中项标成新预设', JSON.stringify(await storage.readFullSnapshot()) === JSON.stringify(beforeNoTarget))
+}
+
+console.log('')
+console.log(`结果：${passed} 通过 / ${failed} 失败`)
+if (failed > 0) process.exitCode = 1

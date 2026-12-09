@@ -1,12 +1,20 @@
 # 方案库技术说明：方案包、导入与损坏恢复
 
 > **范围**：计算页本地方案库及管理员共用方案导入。两处存储和权限独立，遵守同一套损坏条目规则。不改结算、不改进度里的词条库或主题。
-> **代码**：`zzz-hp/src/utils/schemePack.ts`（指纹、收集引用、改写、并入），`zzz-hp/src/utils/damageCalcHistory.ts`（localStorage IO），页面按钮在 `DamageCalcHistorySection.vue`。
+> **代码**：`zzz-hp/src/utils/schemePack.ts`（指纹、收集引用、改写、并入），`zzz-hp/src/utils/damageCalcHistory.ts`（方案包入口）、`zzz-hp/src/utils/calculatorStorage.ts`（IndexedDB 事务），页面按钮在 `DamageCalcHistorySection.vue`。
 > **测试**：`zzz-hp/scripts/test-scheme-pack-merge.mjs`（挂在 `npm test`）。
 
 ## 要做什么
 
 方案 JSON 必须能把用到的自建招式和技能组带走；覆盖导入要连自建组库一起换成文件里的；另提供合并导入，合并不丢任何一方多出来的东西。
+
+## 浏览器存档与迁移
+
+计算页的草稿、命名方案、目录、自建招式和自建技能组使用同站点的 IndexedDB；词条库、主题和独立流程伤害记录不在本次迁移范围。不向服务器上传这些本机存档。
+
+切换时先关闭或刷新其他仍运行旧版的计算页，再在新版确认迁移。旧键保留用于核对和回退，迁移完成后新版正常写入只走 IndexedDB。旧键不包含迁移完成后在新版的修改，回到旧版前请先在新版导出备份。
+
+合并导入不重置当前草稿；覆盖导入和使用共用方案先等待已有草稿写入，存档事务成功后才刷新目录和页面。后续自动保存只使用本次事务返回的草稿版本；其他标签之后写入的草稿不会被悄悄覆盖。
 
 ## 怎么做
 

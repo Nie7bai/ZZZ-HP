@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import SkillIntrinsicMultipliersFields from '@/components/calculator/SkillIntrinsicMultipliersFields.vue'
 import SkillDefinitionForm from '@/components/calculator/SkillDefinitionForm.vue'
@@ -37,10 +37,19 @@ import {
 } from '@shared/skillDefinition.js'
 
 const store = useCalculatorBuffStore()
-const { agents, presetSkills } = storeToRefs(store)
+const { agents, presetSkills, localArchiveStatus, localArchiveError } = storeToRefs(store)
 const presetSkillGroups = computed(() =>
   store.skillGroups.filter((item) => !isCustomSkillGroup(item)),
 )
+
+onMounted(() => {
+  // 管理端独立于计算页启动；自建目录尚未 ready 时接 P4A1 的统一初始化入口。
+  if (store.localArchiveStatus === 'waiting') void store.initializeLocalArchive()
+})
+
+async function retryLocalArchive() {
+  await store.retryLocalArchive()
+}
 
 const message = ref('')
 const error = ref('')
@@ -642,7 +651,7 @@ async function removeItem() {
       // 管理端只维护预设；若误选到自建组，改走本机删除
       const existing = store.findSkillGroup(selectedId.value)
       if (existing && isCustomSkillGroup(existing)) {
-        store.removeCustomSkillGroupDoc(selectedId.value)
+        await store.removeCustomSkillGroupDoc(selectedId.value)
       } else {
         await store.removePresetSkillGroupDoc(selectedId.value)
       }
@@ -722,6 +731,17 @@ defineExpose({
         </label>
       </div>
     </header>
+
+    <p v-if="localArchiveStatus === 'needs-confirmation'" class="form-error" role="alert">
+      本机还有旧版招式 / 技能组存档，需先到
+      <RouterLink to="/character-calculator">计算页</RouterLink>
+      确认迁移后才能在这里管理自建数据。
+    </p>
+    <p v-else-if="localArchiveStatus === 'failed'" class="form-error" role="alert">
+      本机招式 / 技能组存档读取失败：{{ localArchiveError }}
+      <button type="button" class="secondary-btn" @click="retryLocalArchive">重试</button>
+    </p>
+    <p v-else-if="localArchiveStatus === 'checking'" class="field-hint">正在读取本机招式存档…</p>
 
     <div class="editor-layout">
       <aside class="item-list">
