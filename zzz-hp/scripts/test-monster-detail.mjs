@@ -4,6 +4,8 @@
  * 运行：npx vite-node scripts/test-monster-detail.mjs
  */
 import { readFileSync } from 'node:fs'
+import { deepStrictEqual } from 'node:assert'
+import { splitNoteLines } from '../src/utils/historyNoteText.ts'
 import { RESISTANCE_VALUE_MAP } from '../src/utils/enemyResistance.ts'
 import { formatTraitTextWithPercent, parseElementIcons, weakTraitPercent } from '../src/utils/elementIcons.ts'
 import {
@@ -28,6 +30,11 @@ function check(name, ok, detail) {
     console.log(`  FAIL  ${name}${detail ? ` — ${detail}` : ''}`)
   }
 }
+
+// 仅含装饰项目符号的行不会盖住空状态，也不显示空列表项。
+deepStrictEqual(splitNoteLines('·\n• ▪\n\n'), [])
+deepStrictEqual(splitNoteLines('· 第一条\n• ▪\n◦ 第二条\\n● 第三条'), ['第一条', '第二条', '第三条'])
+deepStrictEqual(splitNoteLines('正文包含 · 项目符号'), ['正文包含 · 项目符号'])
 
 function makeEnemy(overrides) {
   return { label: '房间 1', hp: '100', elements: [], ...overrides }
