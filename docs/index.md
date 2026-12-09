@@ -88,6 +88,7 @@
 
 - [文档落点决策表](../../../ZZZ-HP/dev-docs/workflow/document-placement.md)（本机双仓库主检出入口，DEV 仓库内路径为 `dev-docs/workflow/document-placement.md`）。
 - [未来规划](../future-roadmap.md)：尚未落地的功能方向和后续设计。
+- [Doro 待办：可选云存储与技能分享](./doro-cloud-storage-sharing-todo.md)：成熟案例、推荐路线和待评审的产品决策。
 - [维护清单](../TODO-FOR-OWNER.md)：需要所有者确认的事项、遗留验证和长期结构债。
 
 ## 参考资料
