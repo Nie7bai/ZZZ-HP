@@ -41,6 +41,8 @@ const {
   localArchiveStatus,
   localArchiveReady,
   localArchiveError,
+  localArchiveRenames,
+  localArchiveNeedsSchemeSelection,
 } = storeToRefs(calculatorBuffStore)
 
 onMounted(() => {
@@ -387,6 +389,17 @@ const filteredDriveDiscDocs = computed(() =>
           <button type="button" class="archive-action" @click="requestLocalArchiveRetry">重试</button>
         </template>
       </section>
+      <p v-if="localArchiveReady && localArchiveNeedsSchemeSelection" class="load-hint" role="status">
+        有旧引用无法确认对应哪条方案，已保留草稿内容；需要时可在方案库重新选择。
+      </p>
+      <details v-if="localArchiveReady && localArchiveRenames.length" class="local-archive-status">
+        <summary>已保留重名方案：{{ localArchiveRenames.length }} 条自动加了序号</summary>
+        <ul>
+          <li v-for="item in localArchiveRenames" :key="item.newPath">
+            {{ item.oldPath }} → {{ item.newPath }}
+          </li>
+        </ul>
+      </details>
       <p v-if="error" class="load-error">{{ error }}</p>
       <p v-else-if="loading || !loaded" class="load-hint">正在从数据库加载计算器数据...</p>
       <template v-else>

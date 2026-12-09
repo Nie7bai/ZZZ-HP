@@ -537,6 +537,62 @@ export function decodeLegacySchemeStore(
   return decodeSchemeStoreCore(raw, loadedId, 'strict')
 }
 
+function normalizedLegacySchemeLocation(key: string, entry: DamageCalcHistoryEntry) {
+  const path = schemeKeyToPath(key)
+  const folderContaminated = /^\/?s:($|\/)/.test(entry.folder || '')
+  const folder = normFolder(folderContaminated ? parentFolder(path) : entry.folder || parentFolder(path))
+  const name = entry.name || baseName(path)
+  return { folder, name, key: schemeKey(folder, name) }
+}
+
+function preserveLegacyObjectSchemes(entries: [string, unknown][]) {
+  const candidates = entries.map(([sourceKey, value]) => {
+    const entry = value as DamageCalcHistoryEntry // 调用方已剔除不可读取的记录
+    return { sourceKey, entry, ...normalizedLegacySchemeLocation(sourceKey, entry) }
+  })
+  const candidatesBySource = new Map(candidates.map(({ sourceKey, key }) => [sourceKey, key]))
+  const reserved = new Set(candidates.map(({ key }) => key))
+  const occupied = new Set<string>()
+  const counts = new Map<string, number>()
+  for (const { key } of candidates) counts.set(key, (counts.get(key) ?? 0) + 1)
+  const collisionKeys = new Set([...counts].filter(([, count]) => count > 1).map(([key]) => key))
+  const exact = new Map<string, string>()
+  const aliases = new Map<string, string>()
+  const ambiguous = new Set<string>()
+  const collisionAliases = new Set<string>()
+  const renamedSchemes: { oldPath: string; newPath: string }[] = []
+  // 原有的标准路径优先保留；其余按旧档的顺序分配，且不抢占别的方案原有名称。
+  const ordered = candidates.filter(({ sourceKey, key }) => sourceKey === key)
+    .concat(candidates.filter(({ sourceKey, key }) => sourceKey !== key))
+  for (const { sourceKey, entry, folder, name, key } of ordered) {
+    let newName = name
+    let newKey = key
+    for (let seq = 2; occupied.has(newKey) || (newKey !== key && reserved.has(newKey)); seq++) {
+      newName = `${name.trim()} (${seq})`
+      newKey = schemeKey(folder, newName)
+    }
+    occupied.add(newKey)
+    exact.set(sourceKey, newKey)
+    if (aliases.has(entry.id)) ambiguous.add(entry.id)
+    aliases.set(entry.id, newKey)
+    if (collisionKeys.has(key)) collisionAliases.add(entry.id)
+    if (newKey !== key) renamedSchemes.push({ oldPath: schemePath(folder, name), newPath: schemePath(folder, newName) })
+    Object.assign(entry, { id: newKey, folder, name: newName })
+  }
+  return {
+    schemes: Object.fromEntries(candidates.map(({ entry }) => [entry.id, entry])),
+    renamedSchemes,
+    resolveCollisionReference(id: string) {
+      if (exact.has(id)) {
+        return collisionKeys.has(candidatesBySource.get(id)!) ? exact.get(id) : undefined
+      }
+      if (collisionAliases.has(id)) return ambiguous.has(id) ? '' : aliases.get(id)
+      const path = schemeKeyToPath(id)
+      return collisionKeys.has(schemeKey(parentFolder(path), baseName(path))) ? '' : undefined
+    },
+  }
+}
+
 /**
  * 首次迁移只把能定位到单条的损坏留进隔离区。
  * 整份 JSON、目录/方案容器仍走原严格校验；不把未知结构误作空库。
@@ -546,17 +602,24 @@ export function decodeLegacySchemesForMigration(
   loadedId: string | null,
   customSkills: unknown,
   skillGroups: unknown,
-): DecodedLegacySchemeStore & { quarantine: SchemeQuarantineRecord[]; damagedIds: Set<string> } {
+): DecodedLegacySchemeStore & {
+  quarantine: SchemeQuarantineRecord[]
+  damagedIds: Set<string>
+  renamedSchemes: { oldPath: string; newPath: string }[]
+  resolveCollisionReference: (id: string) => string | undefined
+} {
   const quarantine: SchemeQuarantineRecord[] = []
   const damagedIds = new Set<string>()
+  const damagedSourceKeys = new Set<string>()
+  const noCollisions = { renamedSchemes: [], resolveCollisionReference: () => undefined }
   if (raw === null || raw === '') {
-    return { ...decodeLegacySchemeStore(raw, loadedId), quarantine, damagedIds }
+    return { ...decodeLegacySchemeStore(raw, loadedId), quarantine, damagedIds, ...noCollisions }
   }
   const parsed = parseLegacyStorageJson(raw, 'schemes')
   const object = isSchemeRecord(parsed) ? parsed : null
   const list = Array.isArray(parsed) ? parsed : null
   if (!list && (!object || !isSchemeRecord(object.schemes))) {
-    return { ...decodeLegacySchemeStore(raw, loadedId), quarantine, damagedIds }
+    return { ...decodeLegacySchemeStore(raw, loadedId), quarantine, damagedIds, ...noCollisions }
   }
   const entries: [string, unknown][] = list
     ? list.map((entry, index) => [`旧方案 #${index + 1}`, entry])
@@ -572,6 +635,7 @@ export function decodeLegacySchemesForMigration(
       }
     }
     if (reason) {
+      damagedSourceKeys.add(sourceKey)
       damagedIds.add(sourceKey)
       if (isSchemeRecord(entry) && typeof entry.id === 'string') damagedIds.add(entry.id)
       quarantine.push(makeQuarantineRecord({
@@ -582,9 +646,21 @@ export function decodeLegacySchemesForMigration(
       healthy.push([sourceKey, entry])
     }
   }
-  const filtered = list ? healthy.map(([, entry]) => entry) : { ...object, schemes: Object.fromEntries(healthy) }
-  const decoded = decodeLegacySchemeStore(quarantine.length ? JSON.stringify(filtered) : raw, loadedId)
-  return { ...decoded, quarantine, damagedIds }
+  if (list) {
+    const filtered = healthy.map(([, entry]) => entry)
+    const decoded = decodeLegacySchemeStore(quarantine.length ? JSON.stringify(filtered) : raw, loadedId)
+    return { ...decoded, quarantine, damagedIds, ...noCollisions }
+  }
+  const { schemes, renamedSchemes, resolveCollisionReference } = preserveLegacyObjectSchemes(healthy)
+  const resolveReference = (id: string) => {
+    if (damagedSourceKeys.has(id)) return ''
+    const remapped = resolveCollisionReference(id)
+    if (remapped !== undefined && damagedIds.has(id) && !Object.hasOwn(object?.schemes ?? {}, id)) return ''
+    return remapped
+  }
+  const remapped = loadedId ? resolveReference(loadedId) : undefined
+  const decoded = decodeSchemeStoreCore(JSON.stringify({ ...object, schemes }), remapped ?? loadedId, 'strict', true)
+  return { ...decoded, quarantine, damagedIds, renamedSchemes, resolveCollisionReference: resolveReference }
 }
 
 /** 旧方案数组记录的定位信息：能取到字符串 id 时一并带上 */
@@ -606,6 +682,7 @@ function decodeSchemeStoreCore(
   raw: string | null,
   loadedId: string | null,
   mode: LegacyDecodeMode,
+  keysAlreadyNormalized = false,
 ): DecodedLegacySchemeStore {
   const strict = mode === 'strict'
   if (raw == null) {
@@ -680,14 +757,11 @@ function decodeSchemeStoreCore(
   // 2) 修复历史上把 s: 前缀误当目录路径导致的 folder=「/s:/...」脏数据
   for (const key of Object.keys(store.schemes)) {
     const entry = store.schemes[key]!
-    // 还原路径（schemeKeyToPath 内部已处理多层 s: 前缀污染）
-    const realPath = schemeKeyToPath(key)
-    const folderContaminated = /^\/?s:($|\/)/.test(entry.folder || '')
-    const folder = normFolder(
-      folderContaminated ? parentFolder(realPath) : entry.folder || parentFolder(realPath),
-    )
-    const name = entry.name || baseName(realPath)
-    const correctKey = schemeKey(folder, name)
+    if (keysAlreadyNormalized) {
+      store.schemes[key] = sanitizeSchemeEntry(entry)
+      continue
+    }
+    const { folder, name, key: correctKey } = normalizedLegacySchemeLocation(key, entry)
     if (correctKey !== key) {
       if (!store.schemes[correctKey]) {
         entry.folder = folder

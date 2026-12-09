@@ -624,5 +624,62 @@ console.log('[13] 首次迁移的旧库只坏 B：正常项与隔离记录一起
     && recovery?.dependencies.customSkills.length === 1 && memory.snapshotJson() === original)
 }
 
+console.log('[14] 首次迁移区分同目录冲突和不同目录重名')
+for (const standardFirst of [false, true]) {
+  const { storage, factory, databaseName } = makeStorage()
+  const original = ['s:/队伍/测试', schemeFixture({ id: 's:/队伍/测试', name: '测试', folder: '/队伍', savedAt: 11 })]
+  const legacy = ['/队伍/测试', schemeFixture({ id: 's:/队伍/测试', name: '测试', folder: '/队伍', savedAt: 22 })]
+  const memory = createLegacyMemory({
+    [historyKey]: historyRaw({
+      ...Object.fromEntries(standardFirst ? [original, legacy] : [legacy, original]),
+      's:/队伍/测试 (2)': schemeFixture({ id: 's:/队伍/测试 (2)', name: '测试 (2)', folder: '/队伍', savedAt: 33 }),
+      's:/另一队/测试': schemeFixture({ id: 's:/另一队/测试', name: '测试', folder: '/另一队', savedAt: 44 }),
+    }),
+    [loadedKey]: original[0],
+    [draftKey]: JSON.stringify(draftFixture({ loadedSchemeId: legacy[0] })),
+    [skillsKey]: '[]',
+    [groupsKey]: '[]',
+  })
+  const oldKeys = memory.snapshotJson()
+  const result = await confirmCalculatorStorageMigration({ storage, getLegacyItem: memory.getLegacyItem })
+  storage.close()
+  const reopened = createCalculatorStorage({ factory, databaseName })
+  const snapshot = await reopened.readFullSnapshot()
+  const catalog = await reopened.readCatalogSnapshot()
+  check('标准编号保留，冲突副本绕过已有后缀，不同目录重名不改',
+    result.migrated && Object.keys(snapshot.store.schemes).length === 4
+    && snapshot.store.schemes['s:/队伍/测试']?.savedAt === 11
+    && snapshot.store.schemes['s:/队伍/测试 (2)']?.savedAt === 33
+    && snapshot.store.schemes['s:/队伍/测试 (3)']?.savedAt === 22
+    && snapshot.store.schemes['s:/队伍/测试 (3)']?.folder === '/队伍'
+    && snapshot.store.schemes['s:/另一队/测试']?.savedAt === 44
+    && catalog.quarantinedSchemes.length === 0)
+  check('当前方案和草稿各自跟回自己的方案，五个旧键不写',
+    snapshot.currentSchemeId === 's:/队伍/测试' && snapshot.draft?.loadedSchemeId === 's:/队伍/测试 (3)'
+    && memory.snapshotJson() === oldKeys && memory.metrics.writes === 0)
+  check('给出改名清单，重新确认不重复改名',
+    !result.needsSchemeSelection && JSON.stringify(result.renamedSchemes) === JSON.stringify([{ oldPath:'/队伍/测试', newPath:'/队伍/测试 (3)' }])
+    && (await confirmCalculatorStorageMigration({ storage: reopened, getLegacyItem: memory.getLegacyItem })).renamedSchemes.length === 0)
+  reopened.close()
+}
+
+{
+  const { storage } = makeStorage()
+  const record = schemeFixture({ id:'old-shared-id', name:'重复', folder:'/队伍' })
+  const memory = createLegacyMemory({
+    [historyKey]: historyRaw({
+      '/队伍/重复': record,
+      's:s:/队伍/重复': { ...record, savedAt: 2000 },
+    }),
+    [loadedKey]: 's:/队伍/重复',
+    [draftKey]: JSON.stringify(draftFixture({ loadedSchemeId: 'old-shared-id' })),
+  })
+  const result = await confirmCalculatorStorageMigration({ storage, getLegacyItem: memory.getLegacyItem })
+  const snapshot = await storage.readFullSnapshot()
+  check('找不到唯一旧引用时保留草稿正文、不随意绑定',
+    result.needsSchemeSelection && Object.keys(snapshot.store.schemes).length === 2 && snapshot.currentSchemeId === null
+    && snapshot.draft?.loadedSchemeId === '' && snapshot.draft?.savedAt === 2000)
+}
+
 console.log(`结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exitCode = 1

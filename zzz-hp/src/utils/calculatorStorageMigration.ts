@@ -82,6 +82,8 @@ export interface CalculatorStorageMigrationConfirmResult {
   /** 本次确认是否实际写入并登记完成标记；另一标签已先完成时为 false */
   migrated: boolean
   alreadyCompleted: boolean
+  renamedSchemes: { oldPath: string; newPath: string }[]
+  needsSchemeSelection: boolean
 }
 
 export interface CalculatorStorageMigrationOptions {
@@ -140,7 +142,10 @@ function legacyKeysWithValues(snapshot: LegacySnapshot): CalculatorLegacyStorage
   return LEGACY_STORAGE_KEY_ORDER.filter((key) => snapshot[key] !== null)
 }
 
-function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrationData {
+function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrationData & {
+  renamedSchemes: CalculatorStorageMigrationConfirmResult['renamedSchemes']
+  needsSchemeSelection: boolean
+} {
   const draft: DamageCalcWorkingDraft | null = decodeLegacyWorkingDraft(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.workingDraft],
   )
@@ -150,19 +155,26 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
   const customGroups: SkillGroup[] = decodeLegacyCustomSkillGroups(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkillGroups],
   )
+  const loadedId = snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.loadedSchemeId]
   const schemes = decodeLegacySchemesForMigration(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.schemeStore],
-    snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.loadedSchemeId],
+    loadedId,
     customSkills,
     customGroups,
   )
+  const draftId = draft?.loadedSchemeId
+  const remappedDraftId = draftId ? schemes.resolveCollisionReference(draftId) : undefined
   return {
     store: schemes.store,
+    renamedSchemes: schemes.renamedSchemes,
+    needsSchemeSelection: schemes.renamedSchemes.length > 0 &&
+      (remappedDraftId === '' || (loadedId != null && schemes.resolveCollisionReference(loadedId) === '')),
     quarantine: schemes.quarantine,
-    draft: draft?.loadedSchemeId && schemes.damagedIds.has(draft.loadedSchemeId)
-      && !Object.hasOwn(schemes.store.schemes, draft.loadedSchemeId)
-      ? { ...draft, loadedSchemeId: '' }
-      : draft,
+    draft: draft && remappedDraftId !== undefined
+      ? { ...draft, loadedSchemeId: remappedDraftId }
+      : draft && draftId && schemes.damagedIds.has(draftId) && !Object.hasOwn(schemes.store.schemes, draftId)
+        ? { ...draft, loadedSchemeId: '' }
+        : draft,
     // 当前方案 ID 与草稿内的 loadedSchemeId 各自保留原语义；空串按「未选中」写入 null
     loadedSchemeId: schemes.loadedId && Object.hasOwn(schemes.store.schemes, schemes.loadedId)
       ? schemes.loadedId : null,
@@ -215,7 +227,7 @@ export async function confirmCalculatorStorageMigration(
   const storage = options.storage ?? getDefaultCalculatorStorage()
   const getLegacyItem = options.getLegacyItem ?? defaultLegacyItemGetter
   if (await storage.readMigrationCompleted()) {
-    return { status: 'ready', migrated: false, alreadyCompleted: true }
+    return { status: 'ready', migrated: false, alreadyCompleted: true, renamedSchemes: [], needsSchemeSelection: false }
   }
   const snapshot = readLegacySnapshot(getLegacyItem)
   const data = decodeLegacySnapshot(snapshot)
@@ -227,5 +239,7 @@ export async function confirmCalculatorStorageMigration(
     status: 'ready',
     migrated: result.initialized,
     alreadyCompleted: result.alreadyCompleted,
+    renamedSchemes: result.initialized ? data.renamedSchemes : [],
+    needsSchemeSelection: result.initialized && data.needsSchemeSelection,
   }
 }

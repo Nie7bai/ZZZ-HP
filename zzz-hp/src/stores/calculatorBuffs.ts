@@ -431,6 +431,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   const error = ref('')
   const localArchiveStatus = ref<CalculatorLocalArchiveStatus>('waiting')
   const localArchiveError = ref('')
+  const localArchiveRenames = ref<{ oldPath: string; newPath: string }[]>([])
+  const localArchiveNeedsSchemeSelection = ref(false)
   const localArchiveLegacyKeys = ref<CalculatorLegacyStorageKey[]>([])
   const localArchiveReady = computed(() => localArchiveStatus.value === 'ready')
 
@@ -557,12 +559,14 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     localArchiveError.value = ''
     const task = (async () => {
       try {
-        await confirmCalculatorStorageMigration()
+        const result = await confirmCalculatorStorageMigration()
         if (generation !== localArchiveGeneration) return
         const catalog = await readCustomCatalogFromIndexedDb()
         if (generation !== localArchiveGeneration) return
         applyCustomCatalog(catalog)
         localArchiveLegacyKeys.value = []
+        localArchiveRenames.value = result.renamedSchemes
+        localArchiveNeedsSchemeSelection.value = result.needsSchemeSelection
         localArchiveStatus.value = 'ready'
       } catch (err) {
         if (generation !== localArchiveGeneration) return
@@ -1105,6 +1109,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     localArchiveStatus,
     localArchiveReady,
     localArchiveError,
+    localArchiveRenames,
+    localArchiveNeedsSchemeSelection,
     localArchiveLegacyKeys,
     initializeLocalArchive,
     retryLocalArchive,
