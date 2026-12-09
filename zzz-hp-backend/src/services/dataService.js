@@ -988,19 +988,19 @@ export async function deleteBuff(id) {
   return { id: buffId, buff_name: buffName, mode, cleanedNodes }
 }
 
-export async function deleteDefenseSeasonData(version, phase) {
+export async function deleteDefenseSeasonData(version, phase, executor = pool) {
   const versionStr = String(version).trim()
   const phaseStr = String(phase).trim()
   if (!versionStr || !phaseStr) {
     throw new Error('version 与 phase 为必填项')
   }
 
-  const [bossResult] = await pool.execute(
+  const [bossResult] = await executor.execute(
     `DELETE FROM boss
      WHERE version = ? AND phase = ? AND mode = 'defense'`,
     [versionStr, phaseStr],
   )
-  const [buffResult] = await pool.execute(
+  const [buffResult] = await executor.execute(
     `DELETE FROM buff
      WHERE version = ? AND phase = ? AND mode = 'defense'`,
     [versionStr, phaseStr],
@@ -1016,19 +1016,19 @@ export async function deleteDefenseSeasonData(version, phase) {
 }
 
 /** 危局：同 version/phase，仅删除危局 mode（不含防卫/临界） */
-export async function deleteCrisisSeasonData(version, phase) {
+export async function deleteCrisisSeasonData(version, phase, executor = pool) {
   const versionStr = String(version).trim()
   const phaseStr = String(phase).trim()
   if (!versionStr || !phaseStr) {
     throw new Error('version 与 phase 为必填项')
   }
 
-  const [bossResult] = await pool.execute(
+  const [bossResult] = await executor.execute(
     `DELETE FROM boss
      WHERE version = ? AND phase = ? AND ${bossModeSql('crisis')}`,
     [versionStr, phaseStr],
   )
-  const [buffResult] = await pool.execute(
+  const [buffResult] = await executor.execute(
     `DELETE FROM buff
      WHERE version = ? AND phase = ? AND ${buffModeSql('crisis')}`,
     [versionStr, phaseStr],
@@ -1173,32 +1173,53 @@ export async function cleanupSeasonContent(scheme, version, phase, options = {})
   const versionStr = String(version).trim()
   const phaseStr = String(phase).trim().replace(/\D/g, '') || String(phase).trim()
 
-  const content =
-    mode === 'defense'
-      ? await deleteDefenseSeasonData(versionStr, phaseStr)
-      : await deleteCrisisSeasonData(versionStr, phaseStr)
+  if (!versionStr || !phaseStr) throw new Error('version 与 phase 为必填项')
 
-  let datesDeleted = 0
-  if (alsoDeleteDates) {
-    const [dateResult] = await pool.execute(
+  const { ensureSeasonContentTrashTable, removeSeasonContentTrashEntry } =
+    await import('./seasonContentTrashService.js')
+  // MySQL DDL 会隐式提交；建表检查必须在清理事务外完成。
+  await ensureSeasonContentTrashTable()
+
+  const conn = await pool.getConnection()
+  let started = false
+  let discard = false
+  try {
+    await conn.beginTransaction()
+    started = true
+    const content =
       mode === 'defense'
-        ? `DELETE FROM \`date\` WHERE mode = 'defense' AND version = ? AND phase = ?`
-        : `DELETE FROM \`date\`
-           WHERE version = ? AND phase = ?
-             AND (mode = 'crisis' OR mode IS NULL OR mode = '')`,
-      [content.version, content.phase],
-    )
-    datesDeleted = dateResult.affectedRows
-  }
+        ? await deleteDefenseSeasonData(versionStr, phaseStr, conn)
+        : await deleteCrisisSeasonData(versionStr, phaseStr, conn)
 
-  const { removeSeasonContentTrashEntry } = await import('./seasonContentTrashService.js')
-  await removeSeasonContentTrashEntry(mode, content.version, content.phase)
+    let datesDeleted = 0
+    if (alsoDeleteDates) {
+      const [dateResult] = await conn.execute(
+        mode === 'defense'
+          ? `DELETE FROM \`date\` WHERE mode = 'defense' AND version = ? AND phase = ?`
+          : `DELETE FROM \`date\`
+             WHERE version = ? AND phase = ?
+               AND (mode = 'crisis' OR mode IS NULL OR mode = '')`,
+        [content.version, content.phase],
+      )
+      datesDeleted = dateResult.affectedRows
+    }
 
-  return {
-    ...content,
-    datesDeleted,
-    alsoDeleteDates,
-    action: 'cleaned',
+    await removeSeasonContentTrashEntry(mode, content.version, content.phase, conn)
+    await conn.commit()
+    return { ...content, datesDeleted, alsoDeleteDates, action: 'cleaned' }
+  } catch (err) {
+    if (started) {
+      try {
+        await conn.rollback()
+      } catch (rollbackError) {
+        discard = true
+        throw new AggregateError([err, rollbackError], '赛季清理失败且无法确认回滚')
+      }
+    }
+    throw err
+  } finally {
+    if (discard) conn.destroy()
+    else conn.release()
   }
 }
 

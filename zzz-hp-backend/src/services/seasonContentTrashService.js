@@ -126,9 +126,10 @@ export async function softDeleteSeasonContent(scheme, version, phase, snapshot =
   return getSeasonContentTrashEntry(mode, versionStr, phaseStr)
 }
 
-export async function removeSeasonContentTrashEntry(scheme, version, phase) {
-  await ensureSeasonContentTrashTable()
-  const [result] = await pool.execute(
+export async function removeSeasonContentTrashEntry(scheme, version, phase, executor = pool) {
+  // 传入事务连接的调用方已在开启事务前完成建表准备。
+  if (executor === pool) await ensureSeasonContentTrashTable()
+  const [result] = await executor.execute(
     `DELETE FROM season_content_trash
      WHERE scheme = ? AND version = ? AND phase = ?`,
     [normalizeScheme(scheme), String(version).trim(), normalizePhase(phase)],
