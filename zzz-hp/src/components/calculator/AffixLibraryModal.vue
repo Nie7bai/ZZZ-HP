@@ -178,6 +178,7 @@ watch(advancedEditing, (on) => {
 const storage = inject(affixLibrarySessionKey, createAffixLibrarySession, true)
 const { error: storageError, busy: storageBusy } = storage
 const store = computed(() => storage.snapshot.value.store)
+const canExportOriginal = computed(() => !storage.snapshot.value.writable && storage.snapshot.value.raw !== null)
 
 /** 弹窗打开时重新读盘：外部（内容编辑）可能已改过激活库的内容 */
 watch(
@@ -429,6 +430,17 @@ function exportCurrent() {
   a.click()
   URL.revokeObjectURL(url)
   setMessage.value = `已导出「${activeSet.value.name}」`
+}
+
+function exportOriginalArchive() {
+  const raw = storage.snapshot.value.raw
+  if (raw === null) return
+  const url = URL.createObjectURL(new Blob([raw], { type: 'text/plain;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'zzz-hp-affix-library-original.txt'
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 /**
@@ -919,6 +931,10 @@ async function submitForm() {
             />
 
             <p v-if="importError" class="err">{{ importError }}</p>
+            <p v-if="canExportOriginal" class="err" role="status">
+              存档有无法识别的内容，可查看已读取的词条，但不能覆盖原档。
+              <button type="button" class="mini-btn" @click="exportOriginalArchive">导出原始存档</button>
+            </p>
             <p v-if="storageError" class="err" role="alert">
               {{ storageError }}
               <button type="button" class="mini-btn" :disabled="storageBusy" @click="reloadLibrary">

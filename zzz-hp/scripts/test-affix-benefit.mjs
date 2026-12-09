@@ -663,6 +663,49 @@ console.log('\n[7] 词条库导出 / 导入')
     check('重读仍保留有效编辑，单次重试可以切回甲', retry.status === 'saved'
       && readAffixLibraryStorageSnapshot().store.activeId === firstId
       && readAffixLibraryStorageSnapshot().store.sets.find((set) => set.id === secondId).state.enabledOverride['substat:critRate'] === false)
+
+    for (const bad of [
+      (clean) => ({ ...clean, sets: [...clean.sets, '不可识别的词条库'] }),
+      (clean) => ({ ...clean, sets: clean.sets.map((set, i) => i !== 0 ? set : ({
+        ...set, state: { ...set.state, customEntries: [{ id: 'bad', label: '旧原文', target: 'unsupported' }] },
+      })) }),
+      (clean) => ({ ...clean, sets: [...clean.sets, structuredClone(clean.sets[0])] }),
+      ...[{ overrides: { orphan: null } }, { overrides: { orphan: { group: 2 } } },
+        { enabledOverride: { orphan: 'false' } }].map((damage) => (clean) => ({
+        ...clean, sets: clean.sets.map((set, i) => i !== 0 ? set : ({
+          ...set, state: { ...set.state, ...damage },
+        })),
+      })),
+    ]) {
+      raw = JSON.stringify(bad(both))
+      const originalRaw = raw
+      const partial = readAffixLibraryStorageSnapshot()
+      const blocked = await commitAffixLibraryStore(partial, (base) => ({
+        store: createAffixLibrarySet(base, '正常的新库'),
+      }))
+      check('部分坏档可以展示但不能覆盖，原始备份逐字相同',
+        partial.readable && !partial.writable && partial.raw === originalRaw
+        && blocked.status === 'failed' && raw === originalRaw)
+    }
+
+    for (const document of [
+      { type: 'unrelated-backup', state: { customEntries: [] } },
+      { state: { unrelatedCounter: 1 } },
+      { state: { customEntries: [null] } },
+      { type: 'zzz-hp-affix-library', version: 999, state: { origin: 'empty', customEntries: [] } },
+      { kind: 'zzz-hp-affix-library', version: 999, state: { origin: 'empty', customEntries: [] } },
+      { state: null, customEntries: [] },
+      { state: { origin: 'empty', overrides: { orphan: null } } },
+    ]) {
+      const rejected = prepareAffixLibraryImport(both, JSON.stringify(document), 'new')
+      check('错误类型、未知版本和损坏条目不生成默认库',
+        Boolean(rejected.error) && rejected.store === both)
+    }
+    const validEmpty = prepareAffixLibraryImport(both, JSON.stringify({
+      type: 'zzz-hp-affix-library', version: 1, state: { origin: 'empty', customEntries: [] },
+    }), 'new')
+    check('格式正确且明确为空的词条库仍可导入', !validEmpty.error
+      && activeAffixLibrarySet(validEmpty.store).state.origin === 'empty')
   } finally {
     if (locks) Object.defineProperty(globalThis.navigator, 'locks', locks)
     else delete globalThis.navigator.locks

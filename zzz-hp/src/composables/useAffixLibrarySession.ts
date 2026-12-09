@@ -13,11 +13,11 @@ export function createAffixLibrarySession() {
   function reload(): boolean {
     if (busy.value) return false
     const fresh = readAffixLibraryStorageSnapshot()
+    snapshot.value = fresh
     if (!fresh.readable) {
       error.value = '词条库存档无法读取，原始存档未覆盖。'
       return false
     }
-    snapshot.value = fresh
     error.value = ''
     return true
   }

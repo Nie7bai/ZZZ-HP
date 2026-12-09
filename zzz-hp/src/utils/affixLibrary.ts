@@ -1454,7 +1454,9 @@ export function coerceAffixLibraryStore(raw: unknown): AffixLibraryStore | null 
  * 返回写回后的存档；没有可冻的（或官方那份没到）返回 `null`，调用方可据此跳过通知。
  */
 export function freezePendingAffixLibrarySets(): AffixLibraryStore | null {
-  const store = loadAffixLibraryStore()
+  const snapshot = readAffixLibraryStorageSnapshot()
+  if (!snapshot.writable) return null
+  const { store } = snapshot
   const next = freezeFollowAffixLibraries(store)
   return next === store || !writeAffixLibraryStore(next) ? null : next
 }
@@ -1542,6 +1544,68 @@ export interface AffixLibraryStorageSnapshot {
   raw: string | null
   store: AffixLibraryStore
   readable: boolean
+  writable: boolean
+}
+
+function affixStorageRecord(value: unknown): value is Record<string, unknown> {
+  return value != null && typeof value === 'object' && !Array.isArray(value)
+}
+
+const AFFIX_STATE_KEYS = [
+  'origin', 'includePreset', 'customEntries', 'enabledOverride', 'overrides',
+  'removedEntryIds', 'groups', 'removedGroupNames',
+]
+
+function isAffixStateShape(value: unknown): value is Record<string, unknown> {
+  return affixStorageRecord(value) && AFFIX_STATE_KEYS.some((key) => Object.hasOwn(value, key))
+}
+
+/** 兼容迁移仍可展示，但会丢掉条目或分组的存档不能拿展示结果覆盖。 */
+function affixStateCanBeRewritten(value: unknown): boolean {
+  if (!isAffixStateShape(value)) return false
+  // 早期词条包的 custom 仍由原转换规则处理（历史数据只使用 includePreset 决定是否跟随）。
+  if (Object.hasOwn(value, 'origin') && !['copy', 'empty', 'follow', 'custom'].includes(String(value.origin))) return false
+  if (Object.hasOwn(value, 'includePreset') && typeof value.includePreset !== 'boolean') return false
+  for (const key of ['customEntries', 'groups', 'removedEntryIds', 'removedGroupNames']) {
+    if (Object.hasOwn(value, key) && !Array.isArray(value[key])) return false
+  }
+  if (Object.hasOwn(value, 'enabledOverride')
+    && (!affixStorageRecord(value.enabledOverride)
+      || Object.values(value.enabledOverride).some((enabled) => typeof enabled !== 'boolean'))) return false
+  if (Object.hasOwn(value, 'overrides')
+    && (!affixStorageRecord(value.overrides)
+      || Object.values(value.overrides).some((patch) => !affixStorageRecord(patch)
+        || (Object.hasOwn(patch, 'group') && typeof patch.group !== 'string')))) return false
+  for (const key of ['removedEntryIds', 'removedGroupNames']) {
+    if (Array.isArray(value[key]) && value[key].some((item) => typeof item !== 'string')) return false
+  }
+  if (Array.isArray(value.customEntries)) {
+    const ids = new Set<string>()
+    for (const raw of value.customEntries) {
+      const entry = migrateCustomEntry(raw)
+      if (!entry || ids.has(entry.id)) return false
+      ids.add(entry.id)
+    }
+  }
+  if (Array.isArray(value.groups) && coerceAffixLibraryGroups(value.groups).length !== value.groups.length) {
+    return false
+  }
+  return true
+}
+
+function affixStoreCanBeRewritten(value: unknown): boolean {
+  if (!affixStorageRecord(value)) return false
+  if (!Object.hasOwn(value, 'sets')) return affixStateCanBeRewritten(value)
+  if (!Array.isArray(value.sets) || !value.sets.length) return false
+  if (Object.hasOwn(value, 'version') && value.version !== 1 && value.version !== AFFIX_LIBRARY_STORE_VERSION) return false
+  const ids = new Set<string>()
+  return value.sets.every((set, index) => {
+    if (!affixStorageRecord(set) || !affixStateCanBeRewritten(set.state)) return false
+    const id = typeof set.id === 'string' && set.id.trim() ? set.id.trim() : `set:${index + 1}`
+    if (ids.has(id)) return false
+    ids.add(id)
+    return true
+  })
 }
 
 /** 读取不得写盘；展示清理结果不能覆盖其他标签刚提交的版本。 */
@@ -1549,11 +1613,15 @@ export function readAffixLibraryStorageSnapshot(): AffixLibraryStorageSnapshot {
   let raw: string | null = null
   try {
     raw = localStorage.getItem(AFFIX_LIBRARY_STORAGE_KEY)
-    if (raw === null) return { raw, store: createDefaultAffixLibraryStore(), readable: true }
-    const store = coerceAffixLibraryStore(migrateAttributeAnomalyNamingDeep(JSON.parse(raw)))
-    if (store) return { raw, store: stripRetiredHiddenPanelAffixFromDefaultCopy(store), readable: true }
+    if (raw === null) return { raw, store: createDefaultAffixLibraryStore(), readable: true, writable: true }
+    const value = migrateAttributeAnomalyNamingDeep(JSON.parse(raw))
+    const store = coerceAffixLibraryStore(value)
+    if (store) return {
+      raw, store: stripRetiredHiddenPanelAffixFromDefaultCopy(store),
+      readable: true, writable: affixStoreCanBeRewritten(value),
+    }
   } catch { /* 继续供计算使用默认值，但禁止覆盖原始存档 */ }
-  return { raw, store: createDefaultAffixLibraryStore(), readable: false }
+  return { raw, store: createDefaultAffixLibraryStore(), readable: false, writable: false }
 }
 
 export function loadAffixLibraryStore(): AffixLibraryStore {
@@ -1574,19 +1642,19 @@ async function commitAffixLibraryMutation(
   try {
     return await lock.request(AFFIX_LIBRARY_STORAGE_KEY, (): AffixLibraryStorageResult => {
       const current = readAffixLibraryStorageSnapshot()
-      if (!current.readable || (expected && !expected.readable)) {
-        return { status: 'failed', error: '词条库存档无法读取，原始存档未覆盖。' }
-      }
       // 整库原始值包含激活库 ID 和各套内容；切库、同库修改和库列表变化都不可被旧页写回。
       if (expected && expected.raw !== current.raw) {
         return { status: 'conflict', error: '词条库已在其他页面更新，本次没有写入。请重读后在正确的库里重试。' }
+      }
+      if (!current.writable || (expected && !expected.writable)) {
+        return { status: 'failed', error: '词条库存档含无法安全写回的内容，已保留原始存档。' }
       }
       const next = mutate(current.store)
       if (next.error) return { status: 'failed', error: next.error }
       if (next.store === current.store) return { status: 'saved', snapshot: current }
       const raw = JSON.stringify(next.store)
       localStorage.setItem(AFFIX_LIBRARY_STORAGE_KEY, raw)
-      return { status: 'saved', snapshot: { raw, store: next.store, readable: true } }
+      return { status: 'saved', snapshot: { raw, store: next.store, readable: true, writable: true } }
     })
   } catch {
     return { status: 'failed', error: '词条库存储写入失败，本次未保存。请检查浏览器存储空间或权限后重试。' }
@@ -2341,17 +2409,28 @@ export function prepareAffixLibraryImport(
   }
 
   const obj = parsed as Record<string, unknown>
+  if ((Object.hasOwn(obj, 'type') && obj.type !== AFFIX_LIBRARY_EXPORT_TYPE)
+    || (Object.hasOwn(obj, 'kind') && obj.kind !== AFFIX_LIBRARY_EXPORT_TYPE)) {
+    return { store, name: '', error: '文件类型不是词条库' }
+  }
+  if ((obj.type === AFFIX_LIBRARY_EXPORT_TYPE || obj.kind === AFFIX_LIBRARY_EXPORT_TYPE)
+    && Object.hasOwn(obj, 'version')
+    && obj.version !== AFFIX_LIBRARY_EXPORT_VERSION) {
+    return { store, name: '', error: '不支持这个词条库文件版本' }
+  }
   let rawState: unknown = null
   let rawName = ''
-  if (obj.state && typeof obj.state === 'object' && !Array.isArray(obj.state)
-    && Object.keys(obj.state).length > 0) {
+  if (isAffixStateShape(obj.state)) {
     rawState = obj.state
     rawName = typeof obj.name === 'string' ? obj.name : ''
-  } else if (Array.isArray(obj.customEntries)) {
+  } else if (!Object.hasOwn(obj, 'state') && Array.isArray(obj.customEntries)) {
     rawState = obj
   }
   if (!rawState) {
     return { store, name: '', error: '文件里没有词条库内容' }
+  }
+  if (!affixStateCanBeRewritten(rawState)) {
+    return { store, name: '', error: '文件中包含无法安全导入的词条或分组，未修改词条库' }
   }
 
   const state = coerceAffixLibraryState(rawState)
@@ -2377,6 +2456,9 @@ export function importAffixLibrarySet(
   store: AffixLibraryStore, json: string, mode: 'replace' | 'new',
 ): AffixLibraryImportResult {
   const result = prepareAffixLibraryImport(store, json, mode)
+  if (!result.error && !readAffixLibraryStorageSnapshot().writable) {
+    return { store, name: '', error: '词条库存档含无法安全写回的内容，已保留原始存档。' }
+  }
   if (!result.error && !writeAffixLibraryStore(result.store)) {
     return { store, name: '', error: '词条库存储写入失败，未导入。请检查浏览器存储空间或权限后重试。' }
   }
