@@ -1,4 +1,5 @@
 import { withAdminAuthHeaders } from '@/utils/adminAuth'
+import { readHomeApiResponse } from './homeApiResponse'
 
 export type SiteInfoPanelId = 'about' | 'features' | 'credits' | 'legal'
 
@@ -14,22 +15,12 @@ export interface SiteInfoSectionPayload {
   content: string
 }
 
-interface ApiResponse<T> {
-  code: number
-  message: string
-  data: T
-}
-
 async function requestJson<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
   const method = (init?.method || 'GET').toUpperCase()
   const needsAdmin = method !== 'GET' && method !== 'HEAD'
   const headers = needsAdmin ? withAdminAuthHeaders(init?.headers) : init?.headers
   const response = await fetch(input, { ...init, headers })
-  const json = (await response.json()) as ApiResponse<T>
-  if (!response.ok || json.code !== 200) {
-    throw new Error(json.message || `请求失败: ${response.status}`)
-  }
-  return json.data
+  return readHomeApiResponse<T>(response)
 }
 
 export async function fetchSiteInfoSections(): Promise<SiteInfoSection[]> {
