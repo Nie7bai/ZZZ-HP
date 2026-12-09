@@ -2064,6 +2064,20 @@ interface ParsedImportPack {
   sourceSchemeCount: number | null
 }
 
+function schemePackFormatError(data: Record<string, unknown>): string | undefined {
+  if (data.type === 'zzz-hp-scheme-recovery') return '追溯文件不能作为方案库导入'
+  if (Object.hasOwn(data, 'type') && data.type !== 'zzz-hp-schemes') {
+    return '文件类型错误：不是 zzz-hp-schemes 方案库文件'
+  }
+  if (Object.hasOwn(data, 'version')) {
+    const version = data.version
+    if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > SCHEME_STORE_VERSION) {
+      return '不支持这个方案库文件版本，未改动本机数据'
+    }
+  }
+  return undefined
+}
+
 /** 方案包文本的纯解析：校验、退役字段拦截与旧数组迁移，不读写存储 */
 function parseImportPackJson(
   json: string,
@@ -2103,6 +2117,8 @@ function parseImportPackData(
   if (!parsed || typeof parsed !== 'object') {
     return { error: emptyImportResult(['文件类型错误：不是 zzz-hp-schemes 方案库文件'], mode) }
   }
+  const formatError = schemePackFormatError(parsed as Record<string, unknown>)
+  if (formatError) return { error: emptyImportResult([formatError], mode) }
   const data = parsed as Partial<DamageCalcHistoryExport> & { entries?: unknown[] }
   if (data.type !== 'zzz-hp-schemes' && !Array.isArray(data.entries) && !data.schemes) {
     return { error: emptyImportResult(['文件类型错误：不是 zzz-hp-schemes 方案库文件'], mode) }
@@ -2294,9 +2310,8 @@ function parseIndexedDbImportPack(
   const original = isSchemeRecord(root) ? root : {}
   const legacy = Array.isArray(root) ? root : Array.isArray(original.entries) ? original.entries : null
   const modern = legacy === null && isSchemeRecord(original.schemes) ? original.schemes : null
-  if (original.type === 'zzz-hp-scheme-recovery') {
-    return { error: emptyImportResult(['追溯文件不能作为方案库导入'], mode) }
-  }
+  const formatError = schemePackFormatError(original)
+  if (formatError) return { error: emptyImportResult([formatError], mode) }
   if (!legacy && !modern) {
     return { error: emptyImportResult(['文件缺少有效的方案列表，未改动本机数据'], mode) }
   }

@@ -260,6 +260,36 @@ console.log('[2c] 非空损坏包或缺少方案列表不得清空 IndexedDB')
   }
 }
 
+console.log('[2c-2] 显式错误类型和未知未来版本不得改写方案库')
+for (const mode of ['replace', 'merge']) {
+  const storage = makeStorage()
+  await seed(storage, {
+    schemes: { 's:/原方案': scheme('原方案') },
+    loadedSchemeId: 's:/原方案',
+    draft: draft({ loadedSchemeId: 's:/原方案' }),
+    customSkills: [skill('original-skill')],
+    customGroups: [group('original-group', { memberSkillId: 'original-skill' })],
+  })
+  const before = await storage.readFullSnapshot()
+  const formats = [
+    ['明确不是方案包', JSON.stringify({ ...JSON.parse(pack({ schemes: { 's:/外来': scheme('外来') } })), type: 'other-backup' })],
+    ['未来版本的空包', JSON.stringify({ ...JSON.parse(pack({ schemes: {} })), version: 999 })],
+  ]
+  for (const [title, json] of formats) {
+    const result = await importDamageCalcHistoryIntoStorage(json, { mode, storage })
+    check(`${mode} ${title} 不读作兼容格式，也不写库`,
+      result.errors.length > 0 && JSON.stringify(await storage.readFullSnapshot()) === JSON.stringify(before)
+      && (await storage.readCatalogSnapshot()).quarantinedSchemes.length === 0)
+  }
+  const valid = JSON.parse(pack({ schemes: { 's:/兼容': { ...scheme('兼容'), teamSlots: [teamSlot('legacy-compatible')] } } }))
+  delete valid.type
+  delete valid.version
+  const unmarkedLegacy = await importDamageCalcHistoryIntoStorage(JSON.stringify(valid), { mode, storage })
+  check(`${mode} 无类型或版本字段的旧格式仍可导入`,
+    unmarkedLegacy.errors.length === 0 && (await storage.readScheme('s:/兼容'))?.entry.name === '兼容')
+  storage.close()
+}
+
 console.log('[2d] A/B/C 混合导入：原始坏记录和正常区一起原子提交')
 for (const mode of ['replace', 'merge']) {
   const storage = makeStorage()
