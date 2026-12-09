@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import InfoTip from '@/components/common/InfoTip.vue'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, inject, nextTick, ref, watch } from 'vue'
+import { affixLibrarySessionKey, createAffixLibrarySession } from '@/composables/useAffixLibrarySession'
 import { ensureAffixPresetLoaded, loadAffixPresetScheme } from '@/utils/affixPresetLoader'
 import type {
   BuffApplySituation,
@@ -16,6 +17,8 @@ import {
   DEFAULT_AFFIX_GROUP_CAP,
   activateAffixLibrarySet,
   activeAffixLibrarySet,
+  addAffixLibraryGroup,
+  addCustomAffixLibraryEntry,
   affixEntryConditionSummary,
   affixPerRollUnit,
   createAffixLibraryStateForOrigin,
@@ -24,10 +27,19 @@ import {
   defaultAffixPresetSchemeName,
   deleteAffixLibrarySet,
   exportAffixLibrarySet,
-  importAffixLibrarySet,
+  prepareAffixLibraryImport,
   isGainTarget,
   isUsingServerAffixPreset,
-  loadAffixLibraryStore,
+  removeAffixLibraryEntry,
+  removeAffixLibraryGroup,
+  renameAffixLibraryGroup,
+  replaceActiveAffixLibraryState,
+  restoreAffixLibraryDefaults,
+  setAffixLibraryEntryEnabled,
+  setAffixLibraryGroupCap,
+  setAffixLibraryGroupEntryCaps,
+  setAffixLibraryGroupExcluded,
+  updateAffixLibraryEntry,
   normalizeAffixScopeForSkillTargets,
   panelTarget,
   presetAffixSchemesBase,
@@ -35,7 +47,7 @@ import {
   resolveAffixLibrary,
   resolveAffixLibraryAll,
   resolveAffixEntrySkillTargets,
-  saveAffixLibraryStore,
+
   type AffixLibraryEntry,
   type AffixLibraryEntryTarget,
   type AffixLibraryGroup,
@@ -51,11 +63,7 @@ import { buildAffixEffectTemplate, type AffixEffectTemplate } from '@/utils/affi
  * 为什么做成弹窗：词条库内联在页面上会把布局撑很长，且「换一套配装」需要
  * 逐条改回来。多套库分开存、随时切换，编辑区收进弹窗。
  *
- * 职责划分：
- * - **库级操作**（新建 / 重命名 / 删除 / 切换 / 导入导出）由本组件自己做并落盘，
- *   完成后 emit `switched`，由页面重新载入激活库并重算；
- * - **条目级编辑与分组编辑**（启用 / 增 / 改 / 删 / 分组额度 / 恢复默认）走 emit 交给页面，
- *   沿用既有的「改了就重算」链路，不在这里另建一套状态。
+ * 词条库弹窗与计算结果共用同一会话快照；提交通过存储层检查原始版本。
  */
 
 const props = withDefaults(
@@ -71,30 +79,7 @@ const props = withDefaults(
   {},
 )
 
-const emit = defineEmits<{
-  close: []
-  toggleEntry: [entryId: string, enabled: boolean]
-  /** 一次改多条（组页的「全选 / 全部取消」）——一次落盘，不要按条 emit */
-  toggleEntries: [entryIds: string[], enabled: boolean]
-  addEntry: [entry: Omit<AffixLibraryEntry, 'id'>]
-  updateEntry: [entryId: string, patch: Partial<AffixLibraryEntry>]
-  removeEntry: [entryId: string]
-  restoreDefaults: []
-  /** 新建分组（额度默认 1 档） */
-  addGroup: [name: string, cap: number]
-  /** 改组额度 */
-  setGroupCap: [name: string, cap: number]
-  /** 开关某组的「不消耗总词条数」规则（见 `AffixLibraryGroup.excludedFromTotalRolls`） */
-  setGroupExcluded: [name: string, excluded: boolean]
-  /** 批量设定某组所有条目的单词条上限（`name = ''` 表示未分组） */
-  setGroupEntryCaps: [name: string, cap: number]
-  /** 改组名（页面负责同步条目引用） */
-  renameGroup: [from: string, to: string]
-  /** 只删分组，组内条目变回自由条目 */
-  removeGroup: [name: string]
-  /** 库级变更（切换/新建/重命名/删除/导入）已完成并落盘，页面应重新载入 */
-  switched: []
-}>()
+const emit = defineEmits<{ close: [] }>()
 
 let maskDownSelf = false
 function onMaskMouseDown(e: MouseEvent) {
@@ -190,14 +175,16 @@ watch(advancedEditing, (on) => {
 
 // ---------- 库列表 ----------
 
-const store = ref<AffixLibraryStore>(loadAffixLibraryStore())
+const storage = inject(affixLibrarySessionKey, createAffixLibrarySession, true)
+const { error: storageError, busy: storageBusy } = storage
+const store = computed(() => storage.snapshot.value.store)
 
 /** 弹窗打开时重新读盘：外部（内容编辑）可能已改过激活库的内容 */
 watch(
   () => props.open,
   (open) => {
     if (!open) return
-    store.value = loadAffixLibraryStore()
+    storage.reload()
     editingSetId.value = ''
     editingEntryId.value = ''
     resetDraft()
@@ -226,49 +213,34 @@ const setDraftName = ref('')
 const setMessage = ref('')
 const renameInputRef = ref<HTMLInputElement | HTMLInputElement[] | null>(null)
 
-function commitStore(next: AffixLibraryStore) {
-  store.value = next
-  saveAffixLibraryStore(next)
-  emit('switched')
-}
-
-/**
- * 用盘上激活库的内容，替换内存快照里的那一份。
- *
- * 条目级编辑（启用/增/改/删）是 emit 给页面落盘的，弹窗手里的 `store` 还停在打开那一刻。
- * 库级操作前先合并盘上内容，否则「改几条 → 再切库」会把刚改的内容原样写回去。
- * 激活库对不上（例如别处刚切过库）就整份作废，避免拿旧结构覆盖新存档。
- */
-function withLatestActiveState(base: AffixLibraryStore): AffixLibraryStore {
-  const disk = loadAffixLibraryStore()
-  if (disk.activeId !== base.activeId) return base
-  const latest = activeAffixLibrarySet(disk)
-  return {
-    ...base,
-    sets: base.sets.map((set) => (set.id === base.activeId ? { ...set, state: latest.state } : set)),
-  }
-}
-
-/** 库级操作统一入口：先跟盘上内容对齐，再落盘并把变更告知页面 */
-function commitStoreChange(apply: (base: AffixLibraryStore) => AffixLibraryStore) {
-  commitStore(apply(withLatestActiveState(store.value)))
-}
-
-/**
- * 条目级编辑统一入口：转给页面落盘后立刻重新读盘。
- *
- * 不重读的话，弹窗里的库快照会停在打开那一刻：左侧「参与/总条数」计数不会变，
- * 之后做库级操作也会基于旧内容。
- */
-function forwardEntryEdit(action: () => void) {
-  action()
-  store.value = loadAffixLibraryStore()
-}
-
-function switchSet(id: string) {
-  if (id === store.value.activeId) return
-  commitStoreChange((base) => activateAffixLibrarySet(base, id))
+function commitStoreChange(change: (base: AffixLibraryStore) => AffixLibraryStore) {
   setMessage.value = ''
+  return storage.save((base) => ({ store: change(base) }))
+}
+
+function saveContent(change: (state: AffixLibraryState) => AffixLibraryState) {
+  return commitStoreChange((base) =>
+    replaceActiveAffixLibraryState(base, change(activeAffixLibrarySet(base).state)),
+  )
+}
+
+function reloadLibrary() {
+  if (!storage.reload()) return
+  editingSetId.value = ''
+  pendingDeleteId.value = ''
+  cancelNewSet()
+  cancelEdit()
+  activeTab.value = 'manage'
+  newGroupDraftName.value = ''
+  setDraftName.value = ''
+  groupError.value = null
+  setMessage.value = '已重读词条库'
+  importError.value = ''
+}
+
+async function switchSet(id: string) {
+  if (id === store.value.activeId) return
+  if (await commitStoreChange((base) => activateAffixLibrarySet(base, id))) cancelEdit()
 }
 
 function startRename(id: string) {
@@ -291,13 +263,12 @@ function focusRenameInput() {
   input?.focus()
 }
 
-function commitRename() {
+async function commitRename() {
   const id = editingSetId.value
-  if (!id) return
   const name = setDraftName.value.trim()
+  if (!id || !name) return
+  if (!await commitStoreChange((base) => renameAffixLibrarySet(base, id, name))) return
   editingSetId.value = ''
-  if (!name) return
-  commitStoreChange((base) => renameAffixLibrarySet(base, id, name))
   setMessage.value = `已重命名为「${name}」`
 }
 
@@ -370,6 +341,8 @@ function startNewSet() {
  * 其他方案现拉一份（`loadAffixPresetScheme`，不污染全局快照 —— 那份是计算页在用的）。
  */
 async function commitNewSet() {
+  if (newSetBusy.value || storageBusy.value) return
+  const expected = storage.snapshot.value
   const name = newSetName.value.trim() || '新建词条库'
   const source = newSetSource.value
   let presetState: AffixLibraryState | null = null
@@ -397,16 +370,18 @@ async function commitNewSet() {
     }
   }
 
-  newSetMode.value = false
-  newSetName.value = ''
-  commitStoreChange((base) =>
+  if (expected !== storage.snapshot.value) return
+  if (!await commitStoreChange((base) =>
     createAffixLibrarySet(
       base,
       name,
       presetState ??
         createAffixLibraryStateForOrigin(source === EMPTY_SET_SOURCE ? 'empty' : 'copy'),
     ),
-  )
+  )) return
+  newSetMode.value = false
+  newSetName.value = ''
+  cancelEdit()
   setMessage.value =
     source === EMPTY_SET_SOURCE
       ? `已新建空配置库「${name}」并切了过去`
@@ -429,16 +404,13 @@ function cancelDeleteSet() {
   pendingDeleteId.value = ''
 }
 
-function confirmDeleteSet() {
+async function confirmDeleteSet() {
   const id = pendingDeleteId.value
+  if (!id || store.value.sets.length <= 1) return
+  if (!await commitStoreChange((base) => deleteAffixLibrarySet(base, id))) return
   pendingDeleteId.value = ''
-  if (!id) return
-  const base = withLatestActiveState(store.value)
-  const next = deleteAffixLibrarySet(base, id)
-  // 最后一套不给删：条数没变就当没这回事，不落盘也不通知页面
-  if (next.sets.length === base.sets.length) return
-  commitStore(next)
-  setMessage.value = `已删除，当前使用「${activeAffixLibrarySet(next).name}」`
+  cancelEdit()
+  setMessage.value = `已删除，当前使用「${activeSet.value.name}」`
 }
 
 // ---------- 导出 / 导入 ----------
@@ -476,6 +448,7 @@ async function onFilePicked(event: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
+  const expected = storage.snapshot.value
   let text = ''
   try {
     text = await file.text()
@@ -483,34 +456,38 @@ async function onFilePicked(event: Event) {
     importError.value = '读取文件失败'
     return
   }
-  applyImport(text)
-}
-
-function applyImport(json: string) {
-  // 先跟盘上内容对齐再解析，理由同 `withLatestActiveState`
-  const result = importAffixLibrarySet(withLatestActiveState(store.value), json, 'new')
-  if (result.error) {
-    importError.value = result.error
+  if (expected !== storage.snapshot.value) {
+    importError.value = '词条库已切换，请重新选择导入文件。'
     return
   }
-  importError.value = ''
-  commitStore(result.store)
-  setMessage.value = `已导入为新库「${result.name}」`
+  await applyImport(text)
 }
 
-// ---------- 条目编辑（转发给页面，落盘后刷新本地快照） ----------
+async function applyImport(json: string) {
+  setMessage.value = ''
+  importError.value = ''
+  if (!await storage.save((base) => prepareAffixLibraryImport(base, json, 'new'))) return
+  cancelEdit()
+  setMessage.value = `已导入为新库「${activeSet.value.name}」`
+}
 
-function onToggleEntry(entryId: string, enabled: boolean) {
-  forwardEntryEdit(() => emit('toggleEntry', entryId, enabled))
+// ---------- 条目编辑（提交成功后由共享快照驱动重算） ----------
+
+async function onToggleEntry(entryId: string, event: Event) {
+  const input = event.target as HTMLInputElement
+  const enabled = input.checked
+  if (!await saveContent((state) => setAffixLibraryEntryEnabled(state, entryId, enabled))) {
+    input.checked = enabledSet.value.has(entryId)
+  }
 }
 
 function onUpdateEntry(entryId: string, patch: Partial<AffixLibraryEntry>) {
-  forwardEntryEdit(() => emit('updateEntry', entryId, patch))
+  return saveContent((state) => updateAffixLibraryEntry(state, entryId, patch))
 }
 
-function onRemoveEntry(entryId: string) {
-  if (editingEntryId.value === entryId) cancelEdit()
-  forwardEntryEdit(() => emit('removeEntry', entryId))
+async function onRemoveEntry(entryId: string) {
+  if (await saveContent((state) => removeAffixLibraryEntry(state, entryId))
+    && editingEntryId.value === entryId) cancelEdit()
 }
 
 /**
@@ -524,7 +501,7 @@ function toggleAllVisible() {
   const ids = visibleEntries.value.map((entry) => entry.id)
   if (!ids.length) return
   const next = !allVisibleEnabled.value
-  forwardEntryEdit(() => emit('toggleEntries', ids, next))
+  void saveContent((state) => ids.reduce((value, id) => setAffixLibraryEntryEnabled(value, id, next), state))
 }
 
 /**
@@ -532,6 +509,7 @@ function toggleAllVisible() {
  * 拿不到就不动手（免得把代码兜底冻成「官方」），并如实说明。
  */
 async function onRestoreDefaults() {
+  const expected = storage.snapshot.value
   if (activeSet.value.state.origin === 'copy' && !isUsingServerAffixPreset()) {
     await ensureAffixPresetLoaded()
     if (!isUsingServerAffixPreset()) {
@@ -539,7 +517,9 @@ async function onRestoreDefaults() {
       return
     }
   }
-  forwardEntryEdit(() => emit('restoreDefaults'))
+  if (expected === storage.snapshot.value) {
+    await saveContent((state) => restoreAffixLibraryDefaults(state.origin))
+  }
 }
 
 // ---------- 分组（组名 + 组额度） ----------
@@ -561,16 +541,20 @@ function onPickGroup(target: string, value: string) {
     draft.value.group = value
     return
   }
-  forwardEntryEdit(() => emit('updateEntry', target, { group: value }))
+  void onUpdateEntry(target, { group: value })
 }
 
 function onSetGroupCap(name: string, value: number) {
-  forwardEntryEdit(() => emit('setGroupCap', name, value))
+  void saveContent((state) => setAffixLibraryGroupCap(state, name, value))
 }
 
 /** 开关某组的「不消耗总词条数」（组管理页里的勾选框） */
-function onSetGroupExcluded(name: string, excluded: boolean) {
-  forwardEntryEdit(() => emit('setGroupExcluded', name, excluded))
+async function onSetGroupExcluded(name: string, event: Event) {
+  const input = event.target as HTMLInputElement
+  const excluded = input.checked
+  if (!await saveContent((state) => setAffixLibraryGroupExcluded(state, name, excluded))) {
+    input.checked = props.groups.find((group) => group.name === name)?.excludedFromTotalRolls === true
+  }
 }
 
 /**
@@ -600,16 +584,16 @@ const batchEntryCapValue = computed<number | null>(() => parseBatchEntryCapInput
  */
 const entryCapSummary = computed(() => summarizeEntryCaps(visibleEntries.value.map((entry) => entry.cap)))
 
-function applyGroupEntryCaps() {
+async function applyGroupEntryCaps() {
   const cap = batchEntryCapValue.value
   if (!visibleEntries.value.length || cap == null) return
   // 应用后清空：这个框是「一次性动作」的入参，不是状态显示
-  batchEntryCapInput.value = ''
-  forwardEntryEdit(() => emit('setGroupEntryCaps', activeGroupName.value, cap))
+  const name = activeGroupName.value
+  if (await saveContent((state) => setAffixLibraryGroupEntryCaps(state, name, cap))) batchEntryCapInput.value = ''
 }
 
 /** 改组名：空名 / 重名一律拒绝，并把输入框还原成原值（否则界面与实际不符） */
-function onRenameGroup(from: string, event: Event) {
+async function onRenameGroup(from: string, event: Event) {
   const input = event.target as HTMLInputElement
   const to = input.value.trim()
   if (!to || to === from) {
@@ -622,20 +606,20 @@ function onRenameGroup(from: string, event: Event) {
     return
   }
   groupError.value = null
-  forwardEntryEdit(() => emit('renameGroup', from, to))
+  if (!await saveContent((state) => renameAffixLibraryGroup(state, from, to))) input.value = from
 }
 
 /** 删组：只删组，组内条目变回自由条目（页面负责清引用） */
 function onRemoveGroup(name: string) {
   groupError.value = null
-  forwardEntryEdit(() => emit('removeGroup', name))
+  void saveContent((state) => removeAffixLibraryGroup(state, name))
 }
 
 /** 分组页的新建表单（与条目行共用建组逻辑） */
 const newGroupDraftName = ref('')
 const newGroupDraftCap = ref(DEFAULT_AFFIX_GROUP_CAP)
 
-function submitNewGroup() {
+async function submitNewGroup() {
   const name = newGroupDraftName.value.trim()
   if (!name) {
     groupError.value = '请填写组名'
@@ -646,7 +630,8 @@ function submitNewGroup() {
     return
   }
   groupError.value = null
-  forwardEntryEdit(() => emit('addGroup', name, newGroupDraftCap.value))
+  const cap = newGroupDraftCap.value
+  if (!await saveContent((state) => addAffixLibraryGroup(state, name, cap))) return
   newGroupDraftName.value = ''
   newGroupDraftCap.value = DEFAULT_AFFIX_GROUP_CAP
 }
@@ -743,7 +728,7 @@ async function toggleEdit(entry: AffixLibraryEntry) {
   document.querySelector('.affix-library-modal .add-entry')?.scrollIntoView({ block: 'nearest' })
 }
 
-function submitForm() {
+async function submitForm() {
   const label = draft.value.label.trim()
   if (!label) {
     draftError.value = '请填写词条名称'
@@ -756,7 +741,7 @@ function submitForm() {
   draftError.value = null
   const editingId = editingEntryId.value
   if (editingId) {
-    onUpdateEntry(editingId, {
+    const saved = await onUpdateEntry(editingId, {
       label,
       target: draft.value.target,
       perRoll: draft.value.perRoll,
@@ -764,11 +749,10 @@ function submitForm() {
       group: draft.value.group.trim(),
       ...conditionFieldsFromForm(draft.value),
     })
-    cancelEdit()
+    if (saved) cancelEdit()
     return
   }
-  forwardEntryEdit(() =>
-    emit('addEntry', {
+  const entry = {
       label,
       target: draft.value.target,
       perRoll: draft.value.perRoll,
@@ -777,9 +761,8 @@ function submitForm() {
       rollCost: 1,
       enabledByDefault: true,
       ...conditionFieldsFromForm(draft.value),
-    }),
-  )
-  resetDraft()
+  }
+  if (await saveContent((state) => addCustomAffixLibraryEntry(state, entry))) resetDraft()
 }
 </script>
 
@@ -936,6 +919,12 @@ function submitForm() {
             />
 
             <p v-if="importError" class="err">{{ importError }}</p>
+            <p v-if="storageError" class="err" role="alert">
+              {{ storageError }}
+              <button type="button" class="mini-btn" :disabled="storageBusy" @click="reloadLibrary">
+                重读词条库（放弃本页未保存修改）
+              </button>
+            </p>
             <p v-if="setMessage" class="ok-msg">{{ setMessage }}</p>
           </aside>
 
@@ -1088,7 +1077,7 @@ function submitForm() {
                         type="checkbox"
                         :checked="enabledSet.has(entry.id)"
                         @change="
-                          onToggleEntry(entry.id, ($event.target as HTMLInputElement).checked)
+                          onToggleEntry(entry.id, $event)
                         "
                       />
                     </td>
@@ -1263,7 +1252,7 @@ function submitForm() {
                             @change="
                               onSetGroupExcluded(
                                 group.name,
-                                ($event.target as HTMLInputElement).checked,
+                                $event,
                               )
                             "
                           />

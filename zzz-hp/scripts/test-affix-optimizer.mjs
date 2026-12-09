@@ -2148,26 +2148,27 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     )
     check('词条库弹窗有「本组单词条上限」入口，且不锁在高级编辑里',
       modalSource.includes('本组单词条上限') &&
-        modalSource.includes("emit('setGroupEntryCaps'") &&
+        modalSource.includes('saveContent((state) => setAffixLibraryGroupEntryCaps(state, name, cap))') &&
         modalSource.includes('@click="applyGroupEntryCaps"') &&
         !/v-if="advancedEditing"[^>]*group-cap-row/.test(modalSource),
-      '入口 + 事件 + 无条件渲染')
+      '入口 + 受保护的保存 + 无条件渲染')
     check('输入框不预填（用户口径：预填值表意不清），没填时按钮禁用',
       modalSource.includes('batchEntryCapValue == null') &&
         !/batchEntryCap\.value =/.test(modalSource) &&
         !/v-model\.lazy\.number="batchEntryCap/.test(modalSource),
       '空值 → 禁用；没有预填逻辑')
-    check('弹窗→收益表：中间层转发了 setGroupEntryCaps（漏了就点了没反应）',
-      benefitSource.includes('setGroupEntryCaps: [name: string, cap: number]') &&
-        benefitSource.includes("(name, cap) => emit('setGroupEntryCaps', name, cap)"),
-      'AffixBenefitTable 声明 + 转发')
+    check('收益表挂载词条库；编辑由弹窗与页面共用的存储会话负责',
+      benefitSource.includes('<AffixLibraryModal') &&
+        modalSource.includes('inject(affixLibrarySessionKey, createAffixLibrarySession, true)') &&
+        sectionSource.includes('provide(affixLibrarySessionKey, affixLibrarySession)'),
+      '入口还在，且不再经过另一份可能过时的页面状态')
     check('「本组当前」按用户口径显示（一致时写全部 X，不一致时写「上限不一致」）',
       modalSource.includes('上限不一致') && modalSource.includes('全部不限（'),
       '两种口径都在模板/计算里')
-    check('页面接了 @set-group-entry-caps 并落盘',
-      sectionSource.includes('@set-group-entry-caps="setAffixLibraryGroupEntryCapsHandler"') &&
-        sectionSource.includes('persistAffixLibrary(setAffixLibraryGroupEntryCaps('),
-      '事件 → 库函数 → 落盘')
+    check('批量上限按当前库会话落盘，计算页从同一快照读取',
+      modalSource.includes('replaceActiveAffixLibraryState(base, change(activeAffixLibrarySet(base).state))') &&
+        sectionSource.includes('activeAffixLibrarySet(affixLibrarySession.snapshot.value.store).state'),
+      '按钮 → 当前库写入 → 同一快照重算')
   }
 
   clearAffixEvalCache()

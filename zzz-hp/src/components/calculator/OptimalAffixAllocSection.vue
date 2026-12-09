@@ -6,11 +6,13 @@ import {
   onActivated,
   onBeforeUnmount,
   onDeactivated,
+  provide,
   reactive,
   ref,
   watch,
 } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { affixLibrarySessionKey, createAffixLibrarySession } from '@/composables/useAffixLibrarySession'
 import {
   PANEL_QUERY_KEYS,
   readSingleQueryValue,
@@ -85,29 +87,28 @@ import {
   type AffixBenefitTable as AffixBenefitTableData,
 } from '@/utils/affixBenefitAnalysis'
 import {
-  addAffixLibraryGroup,
-  addCustomAffixLibraryEntry,
+  activeAffixLibrarySet,
   affixExcludedGroupBaseRollsUsed,
   affixGroupCaps,
   affixValuePerCountFromEntries,
-  createDefaultAffixLibraryState,
+
   isAffixLibraryEntryEnabled,
-  isUsingServerAffixPreset,
-  loadAffixLibraryState,
-  removeAffixLibraryEntry,
-  removeAffixLibraryGroup,
-  renameAffixLibraryGroup,
+
+
+
+
+
   resolveAffixLibrary,
   resolveAffixLibraryAll,
-  restoreAffixLibraryDefaults,
-  saveAffixLibraryState,
-  setAffixLibraryEntryEnabled,
-  setAffixLibraryGroupCap,
-  setAffixLibraryGroupEntryCaps,
-  setAffixLibraryGroupExcluded,
-  updateAffixLibraryEntry,
+
+
+
+
+
+
+
   type AffixLibraryEntry,
-  type AffixLibraryState,
+
 } from '@/utils/affixLibrary'
 import {
   formatAffixRollsSummary,
@@ -298,8 +299,6 @@ const mainSlot = computed(() => props.teamSlots[mainSlotIndex.value]!)
  * 定义在 `driveDiscMainStats` 之前：`activeDriveDiscMainStats` / `evalCtx` 依赖它，
  * 而它们在 setup 中靠后声明（computed 惰性求值，定义顺序必须先于引用）。
  */
-const sectionMode = ref<'allocation' | 'sweep'>(readSectionModeFromQuery())
-
 /**
  * 模式与 URL `?mode=sweep` 双向同步（2026-10-05 用户要求：刷新/分享不丢状态）。
  * 约定沿用 mode-panel-url-state.md：缺省不写进 URL（allocation 时不带 mode），
@@ -310,9 +309,9 @@ const route = useRoute()
 const router = useRouter()
 
 const SWEEP_MODE_VALUE = 'sweep'
+const sectionMode = ref<'allocation' | 'sweep'>(readSectionModeFromQuery())
 
 function readSectionModeFromQuery(): 'allocation' | 'sweep' {
-  const route = useRoute()
   return readSingleQueryValue(route.query, PANEL_QUERY_KEYS.mode) === SWEEP_MODE_VALUE
     ? 'sweep'
     : 'allocation'
@@ -498,7 +497,9 @@ const sweepEffectiveSlotPanels = computed<Record<string, PanelStats>>(() => {
  * 声明位置在 `evalCtx` 之前：评估上下文要带词条库的「每档值」，而 computed 首次求值时
  * 若还没走到声明处会触发 TDZ，所以库状态统一放在这里。
  */
-const affixLibraryState = ref<AffixLibraryState>(createDefaultAffixLibraryState())
+const affixLibrarySession = createAffixLibrarySession()
+provide(affixLibrarySessionKey, affixLibrarySession)
+const affixLibraryState = computed(() => activeAffixLibrarySet(affixLibrarySession.snapshot.value.store).state)
 const affixLibraryEntries = computed<AffixLibraryEntry[]>(() =>
   resolveAffixLibrary(affixLibraryState.value),
 )
@@ -2347,88 +2348,11 @@ watch(
   { immediate: true },
 )
 
-affixLibraryState.value = loadAffixLibraryState()
-
-function persistAffixLibrary(next: AffixLibraryState) {
-  affixLibraryState.value = next
-  saveAffixLibraryState(next)
+watch(affixLibraryState, () => {
   affixAllocResult.value = null
   affixAllocResultStale.value = false
   runAffixBenefitOnly()
-}
-
-function toggleAffixLibraryEntry(entryId: string, enabled: boolean) {
-  persistAffixLibrary(setAffixLibraryEntryEnabled(affixLibraryState.value, entryId, enabled))
-}
-
-/**
- * 一次改多条启用状态（组页的「全选 / 全部取消」）。
- *
- * 只落一次盘：逐条走 `persistAffixLibrary` 会让求解重跑 N 次，几十条的组会明显卡。
- */
-function toggleAffixLibraryEntries(entryIds: string[], enabled: boolean) {
-  if (!entryIds.length) return
-  let next = affixLibraryState.value
-  for (const entryId of entryIds) next = setAffixLibraryEntryEnabled(next, entryId, enabled)
-  persistAffixLibrary(next)
-}
-
-function addAffixLibraryEntry(entry: Omit<AffixLibraryEntry, 'id'>) {
-  persistAffixLibrary(addCustomAffixLibraryEntry(affixLibraryState.value, entry))
-}
-
-function updateAffixLibraryEntryPatch(entryId: string, patch: Partial<AffixLibraryEntry>) {
-  persistAffixLibrary(updateAffixLibraryEntry(affixLibraryState.value, entryId, patch))
-}
-
-function removeAffixLibraryEntryById(entryId: string) {
-  persistAffixLibrary(removeAffixLibraryEntry(affixLibraryState.value, entryId))
-}
-
-function restoreAffixLibraryDefaultsHandler() {
-  // 保留起点：空配置的库点「恢复默认」仍是空配置；独立库按当前官方预设重新复制一份。
-  // 「独立库要复制官方那份」这一条由弹窗先行把官方数据取到（见 AffixLibraryModal.onRestoreDefaults），
-  // 这里再兜一道：万一没取到就不动手，避免把代码兜底当成官方冻进用户的库。
-  const origin = affixLibraryState.value.origin
-  if (origin === 'copy' && !isUsingServerAffixPreset()) return
-  persistAffixLibrary(restoreAffixLibraryDefaults(origin))
-}
-
-function addAffixLibraryGroupHandler(name: string, cap: number) {
-  persistAffixLibrary(addAffixLibraryGroup(affixLibraryState.value, name, cap))
-}
-
-function setAffixLibraryGroupCapHandler(name: string, cap: number) {
-  persistAffixLibrary(setAffixLibraryGroupCap(affixLibraryState.value, name, cap))
-}
-
-/** 组管理里开关「不消耗总词条数」：写盘后重算（`persistAffixLibrary` 会清结果并重跑收益表） */
-function setAffixLibraryGroupExcludedHandler(name: string, excluded: boolean) {
-  persistAffixLibrary(setAffixLibraryGroupExcluded(affixLibraryState.value, name, excluded))
-}
-
-/** 批量把某组每条的单词条上限设成同一个值（`name = ''` = 未分组） */
-function setAffixLibraryGroupEntryCapsHandler(name: string, cap: number) {
-  persistAffixLibrary(setAffixLibraryGroupEntryCaps(affixLibraryState.value, name, cap))
-}
-
-function renameAffixLibraryGroupHandler(from: string, to: string) {
-  persistAffixLibrary(renameAffixLibraryGroup(affixLibraryState.value, from, to))
-}
-
-function removeAffixLibraryGroupHandler(name: string) {
-  persistAffixLibrary(removeAffixLibraryGroup(affixLibraryState.value, name))
-}
-
-/**
- * 词条库弹窗做了库级变更（切换 / 新建 / 删除 / 导入）。
- *
- * 这些操作在弹窗里已经落盘，这里只需把激活那套重新读进来并重算：
- * `persistAffixLibrary` 会顺带清空旧的分配结果并重跑收益表。
- */
-function onAffixLibrarySwitched() {
-  persistAffixLibrary(loadAffixLibraryState())
-}
+})
 
 /** 词条分配模式：收益表自动跟随上下文计算，最优分配点按钮才求解 */
 function runAffixBenefitOnly() {
@@ -2440,7 +2364,7 @@ function runAffixBenefitOnly() {
     return
   }
   affixBenefitLoading.value = true
-  window.setTimeout(() => {
+  setTimeout(() => {
     try {
       // 只算「基线 + 逐条目 +1 档」：曲线占评估量约 85%，而折线图要等求解完成
       // 才渲染（见模板 v-if="affixAllocResult"），首屏用不到 → 需要时再补算
@@ -3442,19 +3366,6 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
           :groups="affixLibraryState.groups"
           :rolls-per-step="affixBenefitStep"
           :loading="affixBenefitLoading"
-          @toggle-entry="toggleAffixLibraryEntry"
-          @toggle-entries="toggleAffixLibraryEntries"
-          @add-entry="addAffixLibraryEntry"
-          @update-entry="updateAffixLibraryEntryPatch"
-          @remove-entry="removeAffixLibraryEntryById"
-          @restore-defaults="restoreAffixLibraryDefaultsHandler"
-          @add-group="addAffixLibraryGroupHandler"
-          @set-group-cap="setAffixLibraryGroupCapHandler"
-        @set-group-excluded="setAffixLibraryGroupExcludedHandler"
-          @set-group-entry-caps="setAffixLibraryGroupEntryCapsHandler"
-          @rename-group="renameAffixLibraryGroupHandler"
-          @remove-group="removeAffixLibraryGroupHandler"
-          @library-switched="onAffixLibrarySwitched"
         />
 
         <h3 class="block-title">主属性组合试算</h3>

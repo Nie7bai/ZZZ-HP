@@ -21,6 +21,7 @@ import {
   affixValuePerCountFromEntries,
   coerceAffixLibraryState,
   coerceAffixLibraryStore,
+  commitAffixLibraryStore,
   createAffixLibrarySet,
   createDefaultAffixLibrary,
   createDefaultAffixLibraryState,
@@ -34,6 +35,10 @@ import {
   exportAffixLibrarySet,
   importAffixLibrarySet,
   panelFieldOfTarget,
+  prepareAffixLibraryImport,
+  readAffixLibraryStorageSnapshot,
+  replaceActiveAffixLibraryState,
+  saveAffixLibraryStore,
   renameAffixLibrarySet,
   resolveAffixLibraryAll,
   resolveAffixLibrary,
@@ -533,6 +538,18 @@ console.log('\n[6] 多套词条库')
 // ---------- 7. 导出 / 导入 ----------
 console.log('\n[7] 词条库导出 / 导入')
 {
+  const originalLocalStorage = globalThis.localStorage
+  let disk = null
+  let refuseWrite = false
+  let writes = 0
+  globalThis.localStorage = {
+    getItem: () => disk,
+    setItem: (_, value) => {
+      if (refuseWrite) throw new DOMException('模拟配额耗尽', 'QuotaExceededError')
+      disk = value
+      writes++
+    },
+  }
   let store = createDefaultAffixLibraryStore()
   store = createAffixLibrarySet(store, '导出源', {
     ...createDefaultAffixLibraryState(),
@@ -569,6 +586,89 @@ console.log('\n[7] 词条库导出 / 导入')
     String(importAffixLibrarySet(base, JSON.stringify(bare), 'new').error))
   check('裸状态内容能解析出条目',
     resolveAffixLibraryAll(coerceAffixLibraryState(bare)).length > 0)
+
+  const saved = disk
+  const beforeFailure = writes
+  for (const mode of ['new', 'replace']) {
+    const empty = importAffixLibrarySet(base, '{"type":"zzz-hp-affix-library","state":{}}', mode)
+    check(`${mode}：包装内空对象不当作词条库，不写盘`,
+      Boolean(empty.error) && empty.store === base && disk === saved && writes === beforeFailure)
+  }
+  refuseWrite = true
+  for (const mode of ['new', 'replace']) {
+    const result = importAffixLibrarySet(base, json, mode)
+    check(`${mode}：写盘失败不报告成功，也不替换调用方快照`,
+      result.error?.includes('存储写入失败') && result.store === base && disk === saved)
+  }
+  refuseWrite = false
+  const successful = importAffixLibrarySet(base, json, 'new')
+  check('恢复写入后重试，只写一次并生效',
+    successful.error === null && writes === beforeFailure + 1 && JSON.parse(disk).sets.length === 2)
+  globalThis.localStorage = originalLocalStorage
+}
+
+// ---------- 多标签页：切库与条目写入共享一个排他锁，拒绝过期版本 ----------
+{
+  const local = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const locks = Object.getOwnPropertyDescriptor(globalThis.navigator, 'locks')
+  let raw = null
+  let refuseWrite = false
+  let tail = Promise.resolve()
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: () => raw,
+    setItem: (_, value) => {
+      if (refuseWrite) throw new DOMException('模拟配额不足', 'QuotaExceededError')
+      raw = value
+    },
+  } })
+  Object.defineProperty(globalThis.navigator, 'locks', { configurable: true, value: {
+    request(_name, callback) {
+      const result = tail.then(callback)
+      tail = result.then(() => undefined, () => undefined)
+      return result
+    },
+  } })
+  try {
+    const original = createDefaultAffixLibraryStore()
+    const firstId = original.activeId
+    const both = createAffixLibrarySet(original, '乙库')
+    const secondId = both.activeId
+    saveAffixLibraryStore(activateAffixLibrarySet(both, firstId))
+    const tabA = readAffixLibraryStorageSnapshot()
+    const tabB = readAffixLibraryStorageSnapshot()
+    const edit = (base) => ({ store: replaceActiveAffixLibraryState(base,
+      setAffixLibraryEntryEnabled(activeAffixLibrarySet(base).state, 'substat:critRate', false)) })
+    const [switched, stale] = await Promise.all([
+      commitAffixLibraryStore(tabB, (base) => ({ store: activateAffixLibrarySet(base, secondId) })),
+      commitAffixLibraryStore(tabA, edit),
+    ])
+    const after = readAffixLibraryStorageSnapshot()
+    check('同一基线同时提交，先切到乙，甲的旧页面不能写进乙',
+      switched.status === 'saved' && stale.status === 'conflict' && after.store.activeId === secondId
+      && after.raw === switched.snapshot.raw
+      && after.store.sets.find((set) => set.id === secondId).state.enabledOverride['substat:critRate'] === undefined)
+    const winner = await commitAffixLibraryStore(after, edit)
+    const secondStale = await commitAffixLibraryStore(after, (base) => ({ store: deleteAffixLibrarySet(base, firstId) }))
+    check('同一库被更新后，陈旧整库操作不能删库或写回旧内容',
+      winner.status === 'saved' && secondStale.status === 'conflict'
+      && readAffixLibraryStorageSnapshot().store.sets.length === 2)
+    const disk = readAffixLibraryStorageSnapshot()
+    const malformed = await commitAffixLibraryStore(disk, (base) => prepareAffixLibraryImport(base, '{"state":{}}', 'new'))
+    refuseWrite = true
+    const blocked = await commitAffixLibraryStore(disk, (base) => ({ store: activateAffixLibrarySet(base, firstId) }))
+    check('无效词条包和配额故障均不报成功、不改盘',
+      malformed.status === 'failed' && blocked.status === 'failed' && raw === disk.raw)
+    refuseWrite = false
+    const retry = await commitAffixLibraryStore(disk, (base) => ({ store: activateAffixLibrarySet(base, firstId) }))
+    check('重读仍保留有效编辑，单次重试可以切回甲', retry.status === 'saved'
+      && readAffixLibraryStorageSnapshot().store.activeId === firstId
+      && readAffixLibraryStorageSnapshot().store.sets.find((set) => set.id === secondId).state.enabledOverride['substat:critRate'] === false)
+  } finally {
+    if (locks) Object.defineProperty(globalThis.navigator, 'locks', locks)
+    else delete globalThis.navigator.locks
+    if (local) Object.defineProperty(globalThis, 'localStorage', local)
+    else delete globalThis.localStorage
+  }
 }
 
 // ---------- 收益表筛选状态的持久化（步骤 40） ----------
