@@ -13,11 +13,11 @@ import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import { buildSkillFlowDamageAnalysis } from '@/utils/skillFlowDamageAnalysis'
 import {
   exportSkillFlowDamageRecords,
-  loadSkillFlowDamageRecords,
+  readSkillFlowDamageRecordSnapshot,
   appendSkillFlowDamageRecords,
   parseSkillFlowDamageRecordExport,
   normalizeSkillFlowDamageRecordName,
-  saveSkillFlowDamageRecords,
+  commitSkillFlowDamageRecords,
   skillFlowDamageRecordLabel,
   type SkillFlowDamageRecord,
   type SkillFlowDamageRecordSlotMeta,
@@ -41,8 +41,31 @@ const UNSAVED_SCHEME_LABEL = '未保存'
 /** 记录列表里的「记录 0」：当前流程，不可改名/删除/拖动 */
 const CURRENT_RECORD_ID = '__current__'
 
-const records = ref<SkillFlowDamageRecord[]>(loadSkillFlowDamageRecords())
-const recordSaveError = ref(false)
+let seenRecords = readSkillFlowDamageRecordSnapshot()
+const records = ref<SkillFlowDamageRecord[]>(seenRecords.records)
+const recordSaveError = ref(seenRecords.readable ? '' : '伤害记录存档有不可读取的内容，已保留原始存档，不会覆盖。')
+let pendingRecordSave = Promise.resolve()
+let reloadingRecords = false
+let recordsConflict = false
+
+async function reloadDamageRecords() {
+  reloadingRecords = true
+  try {
+    await pendingRecordSave
+    const latest = readSkillFlowDamageRecordSnapshot()
+    if (!latest.readable) {
+      recordSaveError.value = '伤害记录存档有不可读取的内容，未覆盖原始存档或本页记录。'
+      return
+    }
+    seenRecords = latest
+    recordsConflict = false
+    records.value = latest.records
+    recordSaveError.value = ''
+    await nextTick()
+  } finally {
+    reloadingRecords = false
+  }
+}
 /** 正在改名的记录 id；与记录列表同源，改名后由 watch(records) 自动落库 */
 const renamingRecordId = ref('')
 const renamingRecordValue = ref('')
@@ -50,7 +73,31 @@ const renamingRecordValue = ref('')
 watch(
   records,
   (list) => {
-    recordSaveError.value = !saveSkillFlowDamageRecords(list)
+    if (reloadingRecords || recordsConflict) return
+    const raw = JSON.stringify(list)
+    pendingRecordSave = pendingRecordSave.then(async () => {
+      if (recordsConflict) return
+      const result = await commitSkillFlowDamageRecords(raw, seenRecords)
+      switch (result.status) {
+        case 'saved':
+          seenRecords = { ...seenRecords, raw: result.raw }
+          recordSaveError.value = ''
+          return
+        case 'conflict':
+          recordsConflict = true
+          recordSaveError.value = '另一标签页已更新伤害记录，本页改动没有覆盖它。请先备份本页 JSON，再读取最新存档。'
+          break
+        case 'unreadable':
+          recordSaveError.value = '原有伤害记录包含不可读取的内容，未覆盖原始存档。'
+          break
+        case 'unavailable':
+          recordSaveError.value = '当前浏览器无法安全协调跨标签页写入，改动仅留在本页；请备份 JSON。'
+          break
+        default:
+          recordSaveError.value = '浏览器未能保存伤害记录，当前页仍可查看；刷新前请备份 JSON。'
+      }
+      recordIoNotice.value = null
+    })
   },
   { deep: true },
 )
@@ -602,6 +649,9 @@ async function onRecordImportChange(event: Event) {
     return
   }
   records.value = appendSkillFlowDamageRecords(records.value, parsed.records)
+  await nextTick()
+  await pendingRecordSave
+  if (recordSaveError.value) return
   const parts = [`导入 ${parsed.records.length} 条，现共 ${records.value.length} 条`]
   if (parsed.dropped) parts.push(`损坏丢弃 ${parsed.dropped} 条`)
   recordIoNotice.value = { kind: 'ok', text: parts.join('，') }
@@ -811,7 +861,10 @@ watch(records, (list) => {
         {{ recordIoNotice.text }}
       </p>
       <p v-if="recordSaveError" class="sf-analysis-notice" role="alert">
-        浏览器未能保存伤害记录，当前页仍可查看；刷新前请检查浏览器存储空间或隐私设置。
+        {{ recordSaveError }}
+        <button v-if="recordsConflict" type="button" class="mini-btn" @click="reloadDamageRecords">
+          重新读取（放弃本页未保存改动）
+        </button>
       </p>
       <div class="sf-rec-scroll" tabindex="0" aria-label="伤害记录列表，可横向滚动">
         <div class="sf-rec-chart-wrap">
