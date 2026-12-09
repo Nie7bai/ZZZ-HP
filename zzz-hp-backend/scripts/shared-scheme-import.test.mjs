@@ -176,6 +176,12 @@ function spyOnImportTransaction(t, { failOnInsert = 0 } = {}) {
         calls.push('lock old schemes')
         return [[{ id: 'old', name: 'old', payload_json: '{"name":"old","slots":[]}' }]]
       }
+      if (/FROM calculator_shared_scheme WHERE id IN \(\?, \?\) FOR UPDATE/.test(sql)) {
+        assert.deepEqual(params, [...params].sort())
+        assert.equal(new Set(params).size, 2)
+        calls.push('lock merge targets')
+        return [[]]
+      }
       if (/^DELETE FROM calculator_shared_scheme$/.test(sql.trim())) {
         calls.push('delete old schemes')
         return [{ affectedRows: 1 }]
@@ -225,5 +231,5 @@ test('共用方案：合并导入不清空旧库，全部写完再提交并释�
 
   assert.equal(summary.imported, 2)
   assert.equal(summary.mode, 'merge')
-  assert.deepEqual(calls, ['acquire', 'begin', 'insert 甲', 'insert 乙', 'commit', 'release'])
+  assert.deepEqual(calls, ['acquire', 'begin', 'lock merge targets', 'insert 甲', 'insert 乙', 'commit', 'release'])
 })

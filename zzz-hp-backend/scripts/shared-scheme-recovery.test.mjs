@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import pool from '../src/config/db.js'
 import {
   buildSharedSchemeRows, importSharedSchemes, listSharedSchemes, listAdminSharedSchemes,
-  readSharedSchemeRecovery, updateSharedScheme,
+  readSharedSchemeRecovery, updateSharedScheme, sharedSchemeId,
 } from '../src/services/sharedSchemeService.js'
 
 const good = (name) => ({ id: 's:/' + name, name, teamSlots: [], slots: [], panelState: {} })
@@ -28,12 +28,17 @@ test('逐条校验：A、C 发布，结构坏及有退役条件的单条留原�
   assert.match(quarantined[1].reason, /迁移/)
 })
 
-function fakeDb(t, { failArchive = false, legacyBad = true } = {}) {
+function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = false, failRollback = false } = {}) {
+  const damagedId = namedCollision ? sharedSchemeId('', 'B') : 'old-bad'
   let live = new Map([
     ['old-good',{ id: 'old-good', name: '旧正常', payload: good('旧正常'), dependencies: {}, enabled: 1 }],
-    ['old-bad',{ id: 'old-bad', name: '旧损坏', payload: false, dependencies: {}, enabled: 1 }],
+    [damagedId,{ id: damagedId, name: '旧损坏', payload: namedCollision ? bad : false,
+      dependencies: namedCollision ? recoveredDeps : {}, enabled: 1 }],
   ])
-  if (!legacyBad) live.delete('old-bad')
+  if (!legacyBad) live.delete(damagedId)
+  if (namedCollision) live.set('unrelated-bad', {
+    id: 'unrelated-bad', name: '未写入的旧损坏', payload: false, dependencies: {}, enabled: 1,
+  })
   let archive = new Map()
   let pending, pendingArchive
   const trace = []
@@ -42,7 +47,8 @@ function fakeDb(t, { failArchive = false, legacyBad = true } = {}) {
     if (/CREATE TABLE/.test(sql)) { assert.equal(pending, undefined); return [[]] }
     if (/FROM calculator_shared_scheme_recovery/.test(sql)) return [lookup(archive, params[0])]
     if (/FROM calculator_shared_scheme\b/.test(sql)) {
-      return [lookup(live, params[0]).map((r) => ({ ...r, payload_json: JSON.stringify(r.payload) }))]
+      return [lookup(live, params[0]).map((r) => ({ ...r, payload_json: JSON.stringify(r.payload),
+        dependencies_json: JSON.stringify(r.dependencies) }))]
     }
     assert.fail('Unexpected pool query: ' + sql)
   })
@@ -51,22 +57,35 @@ function fakeDb(t, { failArchive = false, legacyBad = true } = {}) {
     async query(sql, args) {
       if (/FOR UPDATE/.test(sql)) {
         assert.ok(pending)
-        return [[...pending.values()].map((r) => ({
+        const merge = /WHERE id IN/.test(sql)
+        if (merge) {
+          assert.ok(args.length)
+          trace.push('lock targets')
+        }
+        return [[...pending.values()].filter((r) => !merge || args.includes(r.id)).map((r) => ({
           ...r, payload_json: JSON.stringify(r.payload), dependencies_json: JSON.stringify(r.dependencies),
         }))]
       }
       if (/DELETE FROM calculator_shared_scheme/.test(sql)) { pending.clear(); trace.push('replace'); return [[]] }
       if (/INSERT INTO calculator_shared_scheme_recovery/.test(sql)) {
         if (failArchive) throw new Error('模拟留档写入失败')
+        if (namedCollision) trace.push('archive old')
         const [id, source_key, name, reason, raw_record_json, dependencies_json] = args
         pendingArchive.set(id, { id, source_key, name, reason, raw_record_json, dependencies_json })
         return [[]]
       }
       const [id, name, folder, description, raw, deps, sort_order] = args
+      if (namedCollision) trace.push('upsert')
       pending.set(id, { id, name, folder, description, payload: JSON.parse(raw), dependencies: JSON.parse(deps), sort_order, enabled: 1 })
       return [[]]
     },
-    async rollback() { pending = undefined; pendingArchive = undefined; trace.push('rollback') },
+    async rollback() {
+      trace.push('rollback')
+      if (failRollback) throw new Error('模拟回滚失败')
+      pending = undefined
+      pendingArchive = undefined
+    },
+    destroy() { trace.push('destroy') },
     async commit() { live = pending; archive = pendingArchive; pending = undefined; pendingArchive = undefined; trace.push('commit') },
     release() { trace.push('release') },
   }))
@@ -115,6 +134,42 @@ test('隔离留档失败则整批回滚，不能清掉旧库', async (t) => {
   await assert.rejects(importSharedSchemes(pack({ a: good('A'), b: bad }), { mode: 'replace' }), /留档写入失败/)
   assert.deepEqual(db.trace, ['begin', 'replace', 'rollback', 'release'])
   assert.deepEqual((await listSharedSchemes()).map((x) => x.id), ['old-good'])
+})
+
+test('合并同名健康项前先留档已有坏行，导出保留原文和依赖', async (t) => {
+  const { trace } = fakeDb(t, { namedCollision: true })
+  const id = sharedSchemeId('', 'B')
+  const result = await importSharedSchemes(pack({ b: good('B') }), { mode: 'merge' })
+  assert.deepEqual(result.ids, [id])
+  assert.deepEqual(trace, ['begin', 'lock targets', 'archive old', 'upsert', 'commit', 'release'])
+  assert.deepEqual((await listSharedSchemes()).find((item) => item.id === id).payload, good('B'))
+  const { quarantined } = await listAdminSharedSchemes()
+  assert.deepEqual(quarantined.map((item) => item.sourceKey).sort(), [id, 'unrelated-bad'].sort())
+  assert.equal(quarantined.find((item) => item.sourceKey === 'unrelated-bad').id, 'existing:unrelated-bad')
+  const exported = (await readSharedSchemeRecovery(quarantined.find((item) => item.sourceKey === id).id)).entries[0]
+  assert.deepEqual(exported.raw, bad)
+  assert.deepEqual(exported.dependencies, recoveredDeps)
+})
+
+test('合并旧坏行留档失败时回滚，原行仍可追溯', async (t) => {
+  const { trace } = fakeDb(t, { namedCollision: true, failArchive: true })
+  const id = sharedSchemeId('', 'B')
+  await assert.rejects(importSharedSchemes(pack({ b: good('B') }), { mode: 'merge' }), /留档写入失败/)
+  assert.deepEqual(trace, ['begin', 'lock targets', 'rollback', 'release'])
+  const exported = (await readSharedSchemeRecovery('existing:' + id)).entries[0]
+  assert.deepEqual(exported.raw, bad)
+  assert.deepEqual(exported.dependencies, recoveredDeps)
+})
+
+test('回滚报错时保留两个错误并丢弃连接，不归还连接池', async (t) => {
+  const { trace } = fakeDb(t, { namedCollision: true, failArchive: true, failRollback: true })
+  await assert.rejects(importSharedSchemes(pack({ b: good('B') }), { mode: 'merge' }), (error) => {
+    assert.ok(error instanceof AggregateError)
+    assert.match(error.errors[0].message, /留档写入失败/)
+    assert.match(error.errors[1].message, /回滚失败/)
+    return true
+  })
+  assert.deepEqual(trace, ['begin', 'lock targets', 'rollback', 'destroy'])
 })
 
 test('只有管理员访问追溯数据，公开路由不挂该处理器', async () => {

@@ -300,18 +300,23 @@ export async function importSharedSchemes(pack, options = {}) {
   const mode = options.mode === 'replace' ? 'replace' : 'merge'
   const { rows, skipped, quarantined } = buildSharedSchemeRows(pack)
   await ensureTable()
-  if (quarantined.length || (mode === 'replace' && rows.length)) await ensureRecoveryTable()
+  if (quarantined.length || rows.length) await ensureRecoveryTable()
 
   const conn = await pool.getConnection()
+  let started = false
+  let discard = false
   try {
     await conn.beginTransaction()
-    if (mode === 'replace' && rows.length) {
-      // 旧库已经损坏的条目也必须留档，不能因替换而丢失。
+    started = true
+    if (rows.length) {
+      // 合并只锁定本次会覆盖的旧行，替换则检查整库；旧坏行须先留档。
+      const ids = rows.map((row) => row.id).sort()
+      const where = mode === 'merge' ? ` WHERE id IN (${ids.map(() => '?').join(', ')})` : ''
       const [existing] = await conn.query(`
         SELECT id, name, CAST(payload AS CHAR CHARACTER SET utf8mb4) AS payload_json,
                CAST(dependencies AS CHAR CHARACTER SET utf8mb4) AS dependencies_json
-        FROM ${TABLE} FOR UPDATE
-      `)
+        FROM ${TABLE}${where} FOR UPDATE
+      `, mode === 'merge' ? ids : [])
       for (const row of existing) {
         const raw = parseJson(row.payload_json, row.payload_json)
         const issue = getSchemeIssue(raw)
@@ -319,7 +324,7 @@ export async function importSharedSchemes(pack, options = {}) {
         const entry = archivedScheme(row.id, raw, parseJson(row.dependencies_json, null), issue)
         await writeRecoveryRow(conn, { ...entry, name: row.name || entry.name })
       }
-      await conn.query(`DELETE FROM ${TABLE}`)
+      if (mode === 'replace') await conn.query(`DELETE FROM ${TABLE}`)
     }
     for (const row of rows) {
       await conn.query(
@@ -347,10 +352,18 @@ export async function importSharedSchemes(pack, options = {}) {
     for (const item of quarantined) await writeRecoveryRow(conn, item)
     await conn.commit()
   } catch (err) {
-    await conn.rollback()
+    if (started) {
+      try {
+        await conn.rollback()
+      } catch (rollbackError) {
+        discard = true
+        throw new AggregateError([err, rollbackError], '共用方案导入失败，无法确认回滚')
+      }
+    }
     throw err
   } finally {
-    conn.release()
+    if (discard) conn.destroy()
+    else conn.release()
   }
 
   return {
