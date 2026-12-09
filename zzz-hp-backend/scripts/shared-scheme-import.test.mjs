@@ -172,6 +172,10 @@ function spyOnImportTransaction(t, { failOnInsert = 0 } = {}) {
   const conn = {
     async beginTransaction() { calls.push('begin') },
     async query(sql, params) {
+      if (/\bFROM calculator_shared_scheme FOR UPDATE\s*$/.test(sql)) {
+        calls.push('lock old schemes')
+        return [[{ id: 'old', name: 'old', payload_json: '{"name":"old","slots":[]}' }]]
+      }
       if (/^DELETE FROM calculator_shared_scheme$/.test(sql.trim())) {
         calls.push('delete old schemes')
         return [{ affectedRows: 1 }]
@@ -211,7 +215,7 @@ test('共用方案：整份替换第二条写入失败时，在同一连接回�
 
   await assert.rejects(importSharedSchemes(twoSchemes(), { mode: 'replace' }), (err) => err === problem)
 
-  assert.deepEqual(calls, ['acquire', 'begin', 'delete old schemes', 'insert 甲', 'insert 乙', 'rollback', 'release'])
+  assert.deepEqual(calls, ['acquire', 'begin', 'lock old schemes', 'delete old schemes', 'insert 甲', 'insert 乙', 'rollback', 'release'])
 })
 
 test('共用方案：合并导入不清空旧库，全部写完再提交并释放连接', async (t) => {
