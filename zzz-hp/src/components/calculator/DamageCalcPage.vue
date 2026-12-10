@@ -3106,6 +3106,8 @@ defineExpose({ scrollToSection })
       ref="historySectionRef"
       :catalog-snapshot="catalogSnapshot"
       :agents="agents"
+      :wengines="wengines"
+      :drive-discs="driveDiscs"
       :active-entry-id="activeHistoryId"
       :message="historyMessage"
       :save-scheme="saveHistoryEntry"

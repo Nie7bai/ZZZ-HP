@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import InfoTip from '@/components/common/InfoTip.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import type { AgentBuffDoc } from '@/types/calculator'
+import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
+import { summarizeSchemeTeam } from '@/utils/schemeTeamSummary'
 import type { DamageCalcHistoryImportResult } from '@/types/damageCalcHistory'
 import { fetchSharedSchemes, type SharedSchemeDoc } from '@/api/sharedSchemes'
 import {
@@ -59,6 +60,8 @@ const props = defineProps<{
   /** 父组件在前序读盘就绪后取得的 IDB 目录快照（列表投影 + 目录 + 当前项 + 版本） */
   catalogSnapshot: CatalogSnapshot | null
   agents: AgentBuffDoc[]
+  wengines: WengineBuffDoc[]
+  driveDiscs: DriveDiscBuffDoc[]
   activeEntryId?: string
   message?: string
   /** 保存当前配置；等 IndexedDB 事务成功后才返回 ok */
@@ -1202,9 +1205,19 @@ function onFilePicked(event: Event) {
 }
 
 // ============ 过滤 / 排序 / 显示 ============
-function statsOf(entry: SchemeListEntry) {
-  // 统计用列表投影字段，不读方案正文。
-  return `角色 ${entry.stats.charN} · 事件 ${entry.stats.skillN}`
+const schemeTeamById = computed(() => {
+  const nameMap = (items: { id: string; name: string }[]) => new Map(items.map(({ id, name }) => [id, name]))
+  const names = {
+    agents: nameMap(props.agents),
+    wengines: nameMap(props.wengines),
+    driveDiscs: nameMap(props.driveDiscs),
+  }
+  return new Map(currentEntries.value.map((entry) => [entry.id, summarizeSchemeTeam(entry.teamSlots, names)]))
+})
+
+function schemeDetailItems(entry: SchemeListEntry) {
+  const members = schemeTeamById.value.get(entry.id) ?? []
+  return members.length ? members.map((member) => member.detail) : ['未配置角色']
 }
 
 function dirStats(path: string) {
@@ -1614,9 +1627,22 @@ defineExpose({
                         @blur="commitRenameScheme"
                       />
                       <span v-else class="scheme-name" :title="entry.name">{{ entry.name }}</span>
+                      <span class="scheme-card-details" @click.stop>
+                        <InfoTip
+                          label="查看方案详情"
+                          :title="entry.name"
+                          :text="formatDamageCalcHistoryTime(entry.savedAt) + ' · 事件 ' + entry.stats.skillN"
+                          :items="schemeDetailItems(entry)"
+                        />
+                      </span>
                     </div>
-                    <span class="scheme-time">{{ formatDamageCalcHistoryTime(entry.savedAt) }}</span>
-                    <span class="scheme-stats">{{ statsOf(entry) }}</span>
+                    <ul v-if="schemeTeamById.get(entry.id)?.length" class="scheme-team" aria-label="队伍与音擎">
+                      <li v-for="member in schemeTeamById.get(entry.id)" :key="member.index" class="scheme-team-member">
+                        <span class="scheme-team-agent">{{ member.label }}</span>
+                        <span v-if="member.wengine" class="scheme-team-engine" :title="member.wengine">{{ member.wengine }}</span>
+                      </li>
+                    </ul>
+                    <span v-else class="scheme-stats">未配置角色</span>
                   </div>
                 </div>
                 <div v-if="manageMode" class="order-ctrls">
@@ -2275,6 +2301,48 @@ defineExpose({
     order: 1;
     width: 100%;
   }
+}
+
+.scheme-card-details {
+  flex: 0 0 auto;
+  margin-left: auto;
+  align-self: flex-start;
+}
+
+.scheme-team {
+  display: grid;
+  gap: 0.2rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scheme-team-member {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  min-width: 0;
+  font-size: 0.79rem;
+}
+
+.scheme-team-agent {
+  flex: 0 0 auto;
+  color: #efd9a8;
+}
+
+.scheme-team-engine {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #aeb9c8;
+}
+
+:global([data-theme='light']) .scheme-team-agent {
+  color: #725413;
+}
+
+:global([data-theme='light']) .scheme-team-engine {
+  color: #566a81;
 }
 
 .scheme-mine-panel {
