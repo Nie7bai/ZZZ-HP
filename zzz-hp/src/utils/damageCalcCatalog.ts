@@ -485,6 +485,21 @@ export function catalogNameConflictType(
   return nameConflictTypeInStore(navigationStore(snapshot), folder, name, type)
 }
 
+/** 新建占用当前目录内同类型的第一个空闲名称；沿用存储层的同名规则。 */
+export function nextCatalogCreationName(
+  snapshot: CatalogSnapshot,
+  folder: string,
+  type: 'dir' | 'scheme',
+): string {
+  const base = type === 'dir' ? '新建文件夹' : '新建方案'
+  const store = navigationStore(snapshot)
+  let name = base
+  for (let suffix = 2; nameConflictTypeInStore(store, folder, name, type); suffix++) {
+    name = base + '(' + suffix + ')'
+  }
+  return name
+}
+
 export interface CatalogPasteInput extends CatalogMutationOptions {
   op: 'copy' | 'cut'
   paths: string[]

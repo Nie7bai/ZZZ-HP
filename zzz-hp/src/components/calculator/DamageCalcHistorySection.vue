@@ -7,6 +7,7 @@ import { fetchSharedSchemes, type SharedSchemeDoc } from '@/api/sharedSchemes'
 import {
   catalogExpectedFromSnapshot,
   catalogNameConflictType,
+  nextCatalogCreationName,
   catalogPathType,
   copyCatalogScheme,
   createCatalogFolder,
@@ -169,7 +170,6 @@ function runConfirm() {
 }
 
 // ============ 状态 ============
-const draftName = ref('')
 const searchQuery = ref('')
 // 搜索框：对齐 zzz-dev 的原生 oninput 做法——每次按键立即更新并强制刷新列表，
 // 避免 Vue computed 对 searchQuery 的依赖偶发未被稳定收集导致"输 1 字符不搜、要 2 字符才搜"的错位。
@@ -268,9 +268,10 @@ const manageMode = ref(false)
 const selectedIds = ref<string[]>([])
 const clipboard = ref<{ op: 'copy' | 'cut'; ids: string[] } | null>(null)
 
-// 新建目录内联输入
-const newFolderMode = ref(false)
-const newFolderName = ref('')
+// 同一弹窗一次只提交一项新建；写入成功后再选中真实卡片的名字。
+const creatingItem = ref(false)
+const saveNewSchemeButton = ref<HTMLButtonElement | null>(null)
+const toolbarMenu = ref<HTMLDetailsElement | null>(null)
 
 // 内联重命名
 const renamingSchemePath = ref('')
@@ -541,40 +542,51 @@ async function handleRetryPackConflict() {
 
 function closeModal() {
   modalOpen.value = false
-  draftName.value = ''
   searchQuery.value = ''
   formMessage.value = ''
   openedForEventSave.value = false
   manageMode.value = false
   selectedIds.value = []
   clipboard.value = null
-  newFolderMode.value = false
-  newFolderName.value = ''
   renamingSchemePath.value = ''
   renamingFolder.value = ''
 }
 
 // ============ 保存（新建） ============
 async function saveCurrent() {
-  const name = draftName.value.trim()
-  if (!name) {
-    formMessage.value = '请先输入方案命名'
-    return
-  }
+  const snapshot = props.catalogSnapshot
+  if (creatingItem.value || !snapshot) return
+  const folder = currentFolder.value
+  const name = nextCatalogCreationName(snapshot, folder, 'scheme')
   const fromEventSave = openedForEventSave.value
+  creatingItem.value = true
   formMessage.value = '正在保存…'
-  const result = await props.saveScheme({ name, folder: currentFolder.value })
-  if (!result.ok) {
-    // 保存失败保留名字与编辑，不关窗
-    formMessage.value = result.message || '保存失败'
-    return
+  try {
+    const result = await props.saveScheme({ name, folder })
+    formMessage.value = result.message || (result.ok ? '已保存' : '保存失败')
+    if (!result.ok) return
+    if (fromEventSave && openedForEventSave.value) {
+      // 事件编辑的引导入口保持原行为：保存后回到事件弹窗。
+      closeModal()
+      return
+    }
+    await nextTick()
+    if (!canRevealCreatedItem(folder)) return
+    const entry = props.catalogSnapshot?.schemeList.find(
+      (item) => item.folder === folder && item.name === name,
+    )
+    if (entry) startRenameScheme(entry)
+  } catch (error) {
+    formMessage.value = describeCatalogFailure(error)
+  } finally {
+    creatingItem.value = false
   }
-  formMessage.value = result.message || '已保存'
-  draftName.value = ''
-  if (fromEventSave) {
-    // 从事件弹窗引导新建：只有实际保存成功才关掉方案库，让出事件窗继续编辑
-    closeModal()
-  }
+}
+
+function canRevealCreatedItem(folder: string) {
+  if (!modalOpen.value || libraryTab.value !== 'mine' || currentFolder.value !== folder) return false
+  searchQuery.value = ''
+  return true
 }
 
 // ============ 加载 / 覆盖 ============
@@ -664,7 +676,8 @@ function startRenameScheme(entry: SchemeListEntry) {
   renamingSchemeValue.value = entry.name
   nextTick(() => {
     const el = document.querySelector<HTMLInputElement>('.scheme-rename-input')
-    el?.focus()
+    el?.focus({ preventScroll: true })
+    el?.scrollIntoView({ block: 'nearest' })
     el?.select()
   })
 }
@@ -745,43 +758,22 @@ function onSchemeMetaClick(entry: SchemeListEntry) {
   if (manageMode.value) toggleSelect(entry.id)
 }
 
-function startNewFolder() {
-  newFolderMode.value = true
-  newFolderName.value = ''
-  nextTick(() => {
-    document.querySelector<HTMLInputElement>('.dir-new-input')?.focus()
-  })
-}
-
-function cancelNewFolder() {
-  newFolderMode.value = false
-  newFolderName.value = ''
-}
-
-function commitNewFolder() {
-  const name = newFolderName.value.trim()
-  if (!name) {
-    cancelNewFolder()
-    return
-  }
-  if (name.includes('/')) {
-    formMessage.value = '目录名不能包含 "/"'
-    return
-  }
-  // 同名保护：目录仅与目录冲突拦截（与方案可同名）
-  const conflict = catalogNameConflictType(props.catalogSnapshot, currentFolder.value, name, 'dir')
-  if (conflict === 'dir') {
-    formMessage.value = `目录「${name}」已存在，不能重名`
-    return
-  }
-  const path = schemePath(currentFolder.value, name)
-  void (async () => {
+async function startNewFolder() {
+  const snapshot = props.catalogSnapshot
+  if (creatingItem.value || !snapshot) return
+  const folder = currentFolder.value
+  const name = nextCatalogCreationName(snapshot, folder, 'dir')
+  const path = schemePath(folder, name)
+  creatingItem.value = true
+  try {
     const result = await runCatalogMutation(
       () => createCatalogFolder({ path, expected: displayedCatalogExpected() }),
-      () => `已新建目录「${name}」`,
+      () => '已新建目录「' + name + '」',
     )
-    if (result?.changed) cancelNewFolder()
-  })()
+    if (result?.changed && canRevealCreatedItem(folder)) startRenameFolder(path)
+  } finally {
+    creatingItem.value = false
+  }
 }
 
 function deleteFolderByName(path: string) {
@@ -818,8 +810,10 @@ function startRenameFolder(path: string) {
   renamingFolder.value = path
   renamingFolderValue.value = baseName(path)
   nextTick(() => {
-    document.querySelector<HTMLInputElement>('.folder-rename-input')?.focus()
-    document.querySelector<HTMLInputElement>('.folder-rename-input')?.select()
+    const el = document.querySelector<HTMLInputElement>('.folder-rename-input')
+    el?.focus({ preventScroll: true })
+    el?.scrollIntoView({ block: 'nearest' })
+    el?.select()
   })
 }
 
@@ -1269,7 +1263,7 @@ defineExpose({
     libraryTab.value = 'mine'
     void loadSharedSchemes()
     void nextTick(() => {
-      const el = document.querySelector<HTMLInputElement>('.scheme-save-row .field-input')
+      const el = saveNewSchemeButton.value
       el?.focus()
       el?.scrollIntoView({ block: 'nearest' })
     })
@@ -1342,40 +1336,39 @@ defineExpose({
               方案库
               <InfoTip label="方案库说明" text="保存当前队伍与面板配置为方案，支持目录分组、搜索、整理、导出 / 导入全部。导入会清空本机方案和自建招式。存储使用浏览器站点存储（IndexedDB）。" />
             </h2>
+            <p v-if="storageUsageText" class="history-modal-desc">{{ storageUsageText }}</p>
             <p v-show="storageWarn" class="history-warn">浏览器站点存储接近额度，建议清理无用方案或「导出全部」备份于本地</p>
+          </div>
+          <div class="scheme-lib-tabs" role="tablist" aria-label="方案来源">
+            <button
+              type="button"
+              class="scheme-lib-tab"
+              :class="{ active: libraryTab === 'mine' }"
+              role="tab"
+              :aria-selected="libraryTab === 'mine'"
+              @click="libraryTab = 'mine'"
+            >
+              我的方案
+            </button>
+            <button
+              type="button"
+              class="scheme-lib-tab"
+              :class="{ active: libraryTab === 'presets' }"
+              role="tab"
+              :aria-selected="libraryTab === 'presets'"
+              @click="openPresetTab"
+            >
+              预设方案
+              <span v-if="sharedSchemes.length" class="tab-count">{{ sharedSchemes.length }}</span>
+            </button>
           </div>
           <button type="button" class="history-modal-close" aria-label="关闭" @click="closeModal">
             ×
           </button>
         </header>
-        <p v-if="storageUsageText" class="history-modal-desc">{{ storageUsageText }}</p>
 
-        <div class="scheme-lib-tabs" role="tablist" aria-label="方案来源">
-          <button
-            type="button"
-            class="scheme-lib-tab"
-            :class="{ active: libraryTab === 'mine' }"
-            role="tab"
-            :aria-selected="libraryTab === 'mine'"
-            @click="libraryTab = 'mine'"
-          >
-            我的方案
-          </button>
-          <button
-            type="button"
-            class="scheme-lib-tab"
-            :class="{ active: libraryTab === 'presets' }"
-            role="tab"
-            :aria-selected="libraryTab === 'presets'"
-            @click="openPresetTab"
-          >
-            预设方案
-            <span v-if="sharedSchemes.length" class="tab-count">{{ sharedSchemes.length }}</span>
-          </button>
-        </div>
-
-        <!-- 顶部提示条：固定占位，消息出现/消失不抖动，始终可见 -->
-        <div class="history-message-slot">
+        <!-- 有消息才占用空间，冲突与失败提示仍可见。 -->
+        <div v-if="formMessage || message || packConflict || saveConflict" class="history-message-slot">
           <p v-show="formMessage || message" class="history-message">
             {{ formMessage || message }}
           </p>
@@ -1392,7 +1385,7 @@ defineExpose({
           </div>
         </div>
 
-        <div v-show="libraryTab === 'mine'">
+        <div v-show="libraryTab === 'mine'" class="scheme-mine-panel">
         <details v-if="catalogSnapshot?.quarantinedSchemes.length" class="scheme-quarantine">
           <summary>已隔离（损坏） · {{ catalogSnapshot.quarantinedSchemes.length }} 条</summary>
           <p>隔离方案只读，不影响其他方案。可导出原始记录和已知依赖，用于离线追溯。</p>
@@ -1406,29 +1399,6 @@ defineExpose({
             </li>
           </ul>
         </details>
-        <!-- 保存当前配置 -->
-        <div class="scheme-save-row">
-          <label class="field field-grow">
-            <input
-              v-model="draftName"
-              type="text"
-              class="field-input"
-              placeholder="方案命名（如：朱鸢队满配测试）"
-              @keyup.enter="saveCurrent"
-            />
-          </label>
-          <button type="button" class="save-btn" @click="saveCurrent">保存当前配置</button>
-          <label
-            class="scheme-lock"
-            :class="{ on: confirmEnabled }"
-            :title="confirmEnabled ? '已开启：删除 / 加载 / 覆盖 / 导入 / 导出 等动作会二次确认。点此关闭则可直接执行' : '已关闭：删除 / 加载 / 覆盖 / 导入 / 导出 等动作将直接执行，无二次确认。点此开启更安全'"
-          >
-            <input type="checkbox" :checked="confirmEnabled" @change="toggleConfirmLock" />
-            <span class="lock-track" aria-hidden="true"><span class="lock-knob"></span></span>
-            <span class="lock-text">{{ confirmEnabled ? '二次确认·开' : '二次确认·关' }}</span>
-          </label>
-        </div>
-
         <!-- 工具栏 -->
         <div class="scheme-toolbar">
           <input
@@ -1438,41 +1408,40 @@ defineExpose({
             placeholder="搜索方案名 / 目录名…"
             @input="onSearchInput"
           />
-          <button type="button" class="save-btn scheme-export" :disabled="packBusy" @click="exportAll">导出全部</button>
-          <button type="button" class="save-btn scheme-import" :disabled="packBusy" @click="triggerImport">导入全部</button>
-          <button type="button" class="save-btn scheme-merge" :disabled="packBusy" @click="triggerMergeImport">合并导入</button>
           <button
             type="button"
-            class="save-btn scheme-manage"
-            :class="{ active: manageMode }"
-            @click="toggleManage"
-          >
-            整理模式
-          </button>
-          <button type="button" class="save-btn scheme-mkdir" @click="startNewFolder">
-            + 新建目录
-          </button>
+            class="save-btn scheme-mkdir"
+            :disabled="creatingItem || !catalogSnapshot"
+            @click="startNewFolder"
+          >新建目录</button>
           <button
+            ref="saveNewSchemeButton"
             type="button"
-            class="save-btn scheme-refresh"
-            title="重新读取方案库；其他标签页有改动、或操作被版本冲突拦下时用它拿到最新版本"
-            @click="refreshCatalogFromDisplay"
-          >
-            刷新目录
-          </button>
-          <span v-if="newFolderMode" class="dir-new-wrap">
-            <input
-              v-model="newFolderName"
-              type="text"
-              class="field-input dir-new-input"
-              maxlength="40"
-              placeholder="新目录名…"
-              @keyup.enter="commitNewFolder"
-              @keyup.esc="cancelNewFolder"
-            />
-            <button type="button" class="save-btn dir-new-ok" @click="commitNewFolder">确定</button>
-            <button type="button" class="save-btn dir-new-cancel" @click="cancelNewFolder">取消</button>
-          </span>
+            class="save-btn scheme-save-new"
+            :disabled="creatingItem || !catalogSnapshot"
+            @click="saveCurrent"
+          >保存为新方案</button>
+          <details ref="toolbarMenu" class="scheme-toolbar-menu">
+            <summary class="save-btn">更多</summary>
+            <div class="scheme-toolbar-menu-panel">
+              <button type="button" class="save-btn scheme-export" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); exportAll()">导出全部</button>
+              <button type="button" class="save-btn scheme-import" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); triggerImport()">导入全部</button>
+              <button type="button" class="save-btn scheme-merge" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); triggerMergeImport()">合并导入</button>
+              <button type="button" class="save-btn scheme-manage" :class="{ active: manageMode }" @click="toolbarMenu?.removeAttribute('open'); toggleManage()">
+                {{ manageMode ? '退出整理模式' : '整理模式' }}
+              </button>
+              <button type="button" class="save-btn scheme-refresh" @click="toolbarMenu?.removeAttribute('open'); refreshCatalogFromDisplay()">刷新目录</button>
+              <label
+                class="scheme-lock"
+                :class="{ on: confirmEnabled }"
+                :title="confirmEnabled ? '已开启：删除 / 加载 / 覆盖 / 导入 / 导出 等动作会二次确认。点此关闭则可直接执行' : '已关闭：删除 / 加载 / 覆盖 / 导入 / 导出 等动作将直接执行，无二次确认。点此开启更安全'"
+              >
+                <input type="checkbox" :checked="confirmEnabled" @change="toggleConfirmLock" />
+                <span class="lock-track" aria-hidden="true"><span class="lock-knob"></span></span>
+                <span class="lock-text">{{ confirmEnabled ? '二次确认·开' : '二次确认·关' }}</span>
+              </label>
+            </div>
+          </details>
           <input
             ref="fileInputRef"
             type="file"
@@ -1507,6 +1476,7 @@ defineExpose({
           </button>
         </div>
 
+        <div class="scheme-context-row">
         <!-- 路径面包屑 -->
         <nav class="scheme-breadcrumb" aria-label="方案库目录路径">
           <button
@@ -1547,10 +1517,12 @@ defineExpose({
             </button>
         </div>
 
+        </div>
+
         <!-- 卡片网格 -->
         <div class="scheme-grid-wrap">
           <div v-if="subFolders.length === 0 && currentEntries.length === 0" class="history-empty">
-            {{ schemeCountTotal ? '此目录暂无方案。' : '暂无方案，填写命名后保存当前配置。' }}
+            {{ schemeCountTotal ? '此目录暂无方案。' : '暂无方案，点击「保存为新方案」开始。' }}
           </div>
 
           <ul v-else class="scheme-list" role="list">
@@ -1578,6 +1550,7 @@ defineExpose({
                       v-model="renamingFolderValue"
                       type="text"
                       class="field-input folder-rename-input"
+                      aria-label="目录名称"
                       maxlength="40"
                       @keyup.enter="commitRenameFolder"
                       @keyup.esc="renamingFolder = ''"
@@ -1634,6 +1607,7 @@ defineExpose({
                         v-model="renamingSchemeValue"
                         type="text"
                         class="field-input scheme-rename-input"
+                        aria-label="方案名称"
                         maxlength="40"
                         @keyup.enter="commitRenameScheme"
                         @keyup.esc="renamingSchemePath = ''"
@@ -1650,7 +1624,7 @@ defineExpose({
                   <button type="button" class="order-btn" title="后移" @click="moveOrder(entry.id, 1)">▼</button>
                 </div>
                 <div v-else class="scheme-actions">
-                  <button type="button" class="card-btn card-save" title="用当前配置覆盖此方案" @click="overwriteEntry(entry.id)">保存</button>
+                  <button type="button" class="card-btn card-save" title="用当前配置覆盖此方案" @click="overwriteEntry(entry.id)">覆盖此方案</button>
                   <button type="button" class="card-btn card-load" @click="loadEntry(entry.id)">加载</button>
                   <button type="button" class="card-btn card-copy" @click="copyEntry(entry.id)">复制</button>
                   <button type="button" class="card-btn card-rename" @click="startRenameScheme(entry)">改名</button>
@@ -1914,10 +1888,9 @@ defineExpose({
 }
 
 
-/* 顶页固定：头部 / 保存行 / 工具栏 / 当前方案 / 批量栏 / 面包屑
+/* 顶页固定：头部 / 工具栏 / 当前方案 / 批量栏 / 面包屑
    一律不收缩，始终占自然高度，避免内容增减时互相挤压导致弹窗抖动 */
 .history-modal-header,
-.scheme-save-row,
 .scheme-toolbar,
 .scheme-batch,
 .scheme-breadcrumb,
@@ -1960,29 +1933,6 @@ defineExpose({
 
 .history-modal-close:hover {
   border-color: #c9a55c;
-}
-
-.scheme-save-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  align-items: flex-end;
-}
-
-.field {
-  display: flex;
-  flex: 1 1 200px;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.field-grow {
-  flex: 1 1 260px;
-}
-
-.field-label {
-  font-size: 0.76rem;
-  color: #aab2bf;
 }
 
 .field-input {
@@ -2070,12 +2020,13 @@ defineExpose({
   color: #8fe0a8;
 }
 
-/* 顶部提示条：固定占位，无论有无消息都占同一高度，避免抖动 */
+/* 顶部提示条：只在有信息时出现，不挤占列表。 */
 .history-message-slot {
   flex: 0 0 auto;
-  min-height: 1.8rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 0.35rem;
 }
 
 .scheme-conflict-banner {
@@ -2300,6 +2251,93 @@ defineExpose({
 .loaded-clear:hover {
   border-color: #c9a55c;
   color: #f0d7a2;
+}
+
+.scheme-modal .history-modal-header {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.scheme-modal .history-title-area {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  column-gap: 0.65rem;
+  row-gap: 0.25rem;
+}
+
+.scheme-modal .scheme-lib-tabs {
+  margin: 0;
+  border-bottom: 0;
+}
+
+@media (max-width: 640px) {
+  .scheme-modal .scheme-lib-tabs {
+    order: 1;
+    width: 100%;
+  }
+}
+
+.scheme-mine-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.scheme-context-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.85rem;
+  flex: 0 0 auto;
+  margin-top: 0.4rem;
+}
+
+.scheme-context-row .scheme-breadcrumb,
+.scheme-context-row .scheme-loaded-indicator {
+  margin: 0;
+}
+
+.scheme-context-row .scheme-loaded-indicator {
+  flex: 1 1 20rem;
+  justify-content: flex-end;
+}
+
+.scheme-context-row .scheme-loaded-main {
+  text-align: right;
+}
+
+.scheme-toolbar-menu {
+  position: relative;
+}
+
+.scheme-toolbar-menu > summary {
+  display: list-item;
+}
+
+.scheme-toolbar-menu-panel {
+  position: absolute;
+  z-index: 3;
+  inset-inline-end: 0;
+  margin-top: 0.25rem;
+  min-width: max-content;
+  padding: 0.4rem;
+  border: 1px solid #3a4a31;
+  border-radius: 8px;
+  background: var(--scheme-menu-bg, #171a1f);
+  box-shadow: 0 6px 20px #0005;
+  display: grid;
+  gap: 0.3rem;
+}
+
+:global([data-theme='light']) .scheme-toolbar-menu-panel {
+  --scheme-menu-bg: #fff;
+  border-color: #cad7bd;
+}
+
+.scheme-toolbar .save-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .scheme-grid-wrap {
@@ -2576,22 +2614,6 @@ defineExpose({
   min-width: 0;
   font-size: 0.84rem;
   padding: 0.25rem 0.45rem;
-}
-
-.dir-new-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.dir-new-input {
-  width: 10rem;
-}
-
-.dir-new-ok,
-.dir-new-cancel {
-  padding: 0.4rem 0.7rem;
-  font-size: 0.8rem;
 }
 
 @media (max-width: 720px) {

@@ -2328,9 +2328,9 @@ async function saveHistoryEntry(payload: {
   const folder = payload.folder?.trim() || ''
   const name = payload.name.trim()
   if (!name) return { ok: false, message: '请先输入方案命名' }
-  // 同名保护：「保存当前配置」只新建；覆盖走方案卡片上的「保存」。
+  // 同名保护：「保存为新方案」只新建；覆盖走方案卡片上的「覆盖此方案」。
   if (schemeList.value.some((item) => item.folder === folder && item.name === name)) {
-    const message = `已存在同名方案「${name}」；覆盖请点击该方案上的「保存」按钮`
+    const message = `已存在同名方案「${name}」；覆盖请点击该方案上的「覆盖此方案」按钮`
     historyMessage.value = message
     return { ok: false, message }
   }
@@ -2357,7 +2357,7 @@ async function saveHistoryEntry(payload: {
       error instanceof StorageVersionConflictError &&
       error.conflicts.some((conflict) => conflict.scope === 'scheme' && conflict.key === canonicalId)
     ) {
-      const message = `已保存同名方案「${name}」（可能来自其他标签页）；请刷新方案库后改用「保存」覆盖`
+      const message = `已保存同名方案「${name}」（可能来自其他标签页）；请刷新方案库后重新新建；如需覆盖，使用卡片上的「覆盖此方案」`
       historyMessage.value = message
       return { ok: false, message }
     }

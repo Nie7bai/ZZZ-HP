@@ -46,6 +46,8 @@ const {
   listCatalogSchemes,
   listCatalogFolders,
   catalogExpectedFromSnapshot,
+  nextCatalogCreationName,
+  createCatalogFolder,
   saveCatalogScheme,
   copyCatalogScheme,
   moveCatalogScheme,
@@ -473,7 +475,27 @@ console.log('[12] 新建核对 revision=0 与同 ID 设当前项的显式预期'
   check('版本一致时同 ID 设当前项不写入', sameId.changed === false)
 }
 
-console.log('[9] 数据层不触碰旧 localStorage')
+console.log('[9] 方案库默认命名按当前目录和类型避让')
+{
+  const { storage } = await makeMigratedStorage()
+  const folder = '/组A'
+  const read = () => readCatalogSnapshot(storage)
+  check('首次默认文件夹名称', nextCatalogCreationName(await read(), folder, 'dir') === '新建文件夹')
+  check('首次默认方案名称', nextCatalogCreationName(await read(), folder, 'scheme') === '新建方案')
+  await createCatalogFolder({ storage, path: folder + '/新建文件夹' })
+  await createCatalogFolder({ storage, path: folder + '/新建文件夹(2)' })
+  await createCatalogFolder({ storage, path: folder + '/新建方案' })
+  const id = 's:' + folder + '/新建方案'
+  await saveCatalogScheme({ storage, entry: scheme(id, folder, 2) })
+  const snapshot = await read()
+  check('同目录两个同名目录时继续编号', nextCatalogCreationName(snapshot, folder, 'dir') === '新建文件夹(3)')
+  check('同目录同名方案时追加编号', nextCatalogCreationName(snapshot, folder, 'scheme') === '新建方案(2)')
+  check('不同目录不占用名称', nextCatalogCreationName(snapshot, '/组B', 'dir') === '新建文件夹' && nextCatalogCreationName(snapshot, '/组B', 'scheme') === '新建方案')
+  await renameCatalogScheme({ storage, path: id, name: '手动命名' })
+  check('方案改名后默认名可复用且不受同名目录影响', nextCatalogCreationName(await read(), folder, 'scheme') === '新建方案')
+}
+
+console.log('[10] 数据层不触碰旧 localStorage')
 check('旧存储无读写', legacyAccess.reads === 0 && legacyAccess.writes === 0)
 
 console.log(`\n结果：${passed} 通过，${failed} 失败`)
