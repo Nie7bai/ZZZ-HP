@@ -18,11 +18,11 @@ export function summarizeSchemeTeam(slots: DamageCalcHistoryEntry['teamSlots'], 
     const agent = catalog.agents.get(slot.agentId) ?? { name: '未知角色' }
     const rank = Number.isInteger(slot.rank) && slot.rank >= 0 && slot.rank <= 6 ? slot.rank : null
     const agentInitial = Array.from(agent.name.trim())[0] || '?'
-    const badge = (rank ?? '–') + agentInitial
     const equipped = !!slot.wengineId && slot.wengineId !== 'none'
     const engine = equipped ? catalog.wengines.get(slot.wengineId) : undefined
     const refine = equipped && Number.isInteger(slot.wengineRefine) && slot.wengineRefine >= 1 && slot.wengineRefine <= 5
       ? slot.wengineRefine : null
+    const badge = `${rank ?? '–'}${refine ?? ''}${agentInitial}`
     const four = catalog.driveDiscs.get(slot.fourPieceDriveDiscId)
     const two = catalog.driveDiscs.get(slot.twoPieceDriveDiscId)
     const sets = four && two && slot.fourPieceDriveDiscId !== slot.twoPieceDriveDiscId ? { four, two } : null

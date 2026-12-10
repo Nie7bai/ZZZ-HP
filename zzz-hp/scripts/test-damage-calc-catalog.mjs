@@ -509,11 +509,11 @@ console.log('[10] 方案卡片角色与装备摘要只使用目录投影')
     { ...selected, rank: 6, wengineRefine: 5, twoPieceDriveDiscId: 'four' },
     { ...teamSlot('b'), rank: 1, wengineId: 'none', fourPieceDriveDiscId: 'four', twoPieceDriveDiscId: 'missing' },
   ], catalog)
-  check('卡片使用简写和 1～5 的精炼数字', equipped.badge === '0维' && equipped.refine === 1 && sameSet.badge === '6维' && sameSet.refine === 5)
+  check('卡片依次显示影画、精炼、角色简称', equipped.badge === '01维' && equipped.refine === 1 && sameSet.badge === '65维' && sameSet.refine === 5)
   check('详情保留完整名称、现有图片和有效的 4+2', equipped.agent.name === '维琳娜' && equipped.agent.avatar_image === '/agents/a.webp' && equipped.engine?.avatar_image === '/engines/a.webp' && equipped.sets?.four.name === '四件套装' && equipped.sets?.two.name === '两件套装')
   check('同一套的两项不显示为 4+2', sameSet.sets === null)
   check('没有音擎不显示数字，找不到一套驱动盘时不显示 4+2', missing.badge === '1蕾' && missing.refine === null && !missing.equipped && missing.sets === null)
-  check('空槽不造角色，非法精炼数字不显示', summarizeSchemeTeam([teamSlot(''), teamSlot('none')], catalog).length === 0 && summarizeSchemeTeam([{ ...selected, wengineRefine: 9 }], catalog)[0].refine === null)
+  check('空槽不造角色，非法精炼数字不显示', summarizeSchemeTeam([teamSlot(''), teamSlot('none')], catalog).length === 0 && summarizeSchemeTeam([{ ...selected, wengineRefine: 9 }], catalog)[0].badge === '0维')
 }
 
 console.log('[11] 数据层不触碰旧 localStorage')

@@ -16,23 +16,23 @@ defineProps<{ members: SchemeTeamMember[] }>()
       <div class="scheme-detail-gear">
         <span class="scheme-detail-equipment">
           <CalculatorAvatar v-if="member.engine" :avatar-image="member.engine.avatar_image" :name="member.engine.name" aria-hidden="true" />
-          <span>音擎：{{ member.engine?.name ?? (member.equipped ? '资料缺失' : '未装备') }}</span>
+          <span>音擎：<strong v-if="member.engine">{{ member.engine.name }}</strong><template v-else>{{ member.equipped ? '资料缺失' : '未装备' }}</template></span>
           <span v-if="member.refine !== null" class="scheme-detail-count">精{{ member.refine }}</span>
         </span>
         <div v-if="member.sets" class="scheme-detail-sets" aria-label="驱动盘 4+2">
           <span class="scheme-detail-equipment">
             <CalculatorAvatar :avatar-image="member.sets.four.avatar_image" :name="member.sets.four.name" aria-hidden="true" />
-            <span class="scheme-detail-count">4件套</span><span>{{ member.sets.four.name }}</span>
+            <span class="scheme-detail-count">4件套</span><strong>{{ member.sets.four.name }}</strong>
           </span>
           <span class="scheme-detail-equipment">
             <CalculatorAvatar :avatar-image="member.sets.two.avatar_image" :name="member.sets.two.name" aria-hidden="true" />
-            <span class="scheme-detail-count">2件套</span><span>{{ member.sets.two.name }}</span>
+            <span class="scheme-detail-count">2件套</span><strong>{{ member.sets.two.name }}</strong>
           </span>
         </div>
       </div>
     </li>
   </ul>
-  <p v-else class="info-tip-text">未配置角色</p>
+  <p v-else class="info-tip-text scheme-detail-team-empty">未配置角色</p>
 </template>
 
 <style scoped>
@@ -86,6 +86,10 @@ defineProps<{ members: SchemeTeamMember[] }>()
   width: 18px;
   height: 18px;
   border-radius: 4px;
+}
+
+.scheme-detail-member strong {
+  font-weight: 700;
 }
 
 .scheme-detail-count {

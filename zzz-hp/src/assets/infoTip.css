@@ -107,6 +107,19 @@
   border-bottom-color: #c9a55c;
 }
 
+[data-theme='light'] .info-tip:has(> :is(.scheme-detail-team, .scheme-detail-team-empty)) {
+  border-color: #a8b8c8;
+}
+
+[data-theme='light'] .info-tip:has(> :is(.scheme-detail-team, .scheme-detail-team-empty))::after {
+  border-top-color: #a8b8c8;
+}
+
+[data-theme='light'] .info-tip--below:has(> :is(.scheme-detail-team, .scheme-detail-team-empty))::after {
+  border-top-color: transparent;
+  border-bottom-color: #a8b8c8;
+}
+
 [data-theme='light'] .info-tip .info-tip-title {
   color: #16324a;
 }

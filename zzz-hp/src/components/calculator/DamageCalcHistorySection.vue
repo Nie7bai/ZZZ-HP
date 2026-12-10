@@ -1346,6 +1346,9 @@ defineExpose({
               <InfoTip label="方案库说明" text="保存当前队伍与面板配置为方案，支持目录分组、搜索、整理、导出 / 导入全部。导入会清空本机方案和自建招式。存储使用浏览器站点存储（IndexedDB）。" />
             </h2>
             <p v-if="storageUsageText" class="history-modal-desc">{{ storageUsageText }}</p>
+            <p v-if="formMessage || message" class="history-message scheme-header-message" role="status">
+              {{ formMessage || message }}
+            </p>
             <p v-show="storageWarn" class="history-warn">浏览器站点存储接近额度，建议清理无用方案或「导出全部」备份于本地</p>
           </div>
           <div class="scheme-lib-tabs" role="tablist" aria-label="方案来源">
@@ -1376,11 +1379,8 @@ defineExpose({
           </button>
         </header>
 
-        <!-- 有消息才占用空间，冲突与失败提示仍可见。 -->
-        <div v-if="formMessage || message || packConflict || saveConflict" class="history-message-slot">
-          <p v-show="formMessage || message" class="history-message">
-            {{ formMessage || message }}
-          </p>
+        <!-- 需要后续操作的冲突仍保留独立的重试入口。 -->
+        <div v-if="packConflict || saveConflict" class="history-message-slot">
           <div v-if="packConflict" class="scheme-conflict-banner">
             <p>{{ packConflict.message }}</p>
             <button type="button" class="save-btn" :disabled="packBusy" @click="handleRetryPackConflict">
@@ -1430,16 +1430,16 @@ defineExpose({
             :disabled="creatingItem || !catalogSnapshot"
             @click="saveCurrent"
           >保存为新方案</button>
+          <button type="button" class="save-btn scheme-manage" :class="{ active: manageMode }" @click="toolbarMenu?.removeAttribute('open'); toggleManage()">
+            {{ manageMode ? '退出整理模式' : '整理模式' }}
+          </button>
+          <button type="button" class="save-btn scheme-refresh" @click="toolbarMenu?.removeAttribute('open'); refreshCatalogFromDisplay()">刷新目录</button>
           <details ref="toolbarMenu" class="scheme-toolbar-menu">
             <summary class="save-btn">更多</summary>
             <div class="scheme-toolbar-menu-panel">
               <button type="button" class="save-btn scheme-export" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); exportAll()">导出全部</button>
               <button type="button" class="save-btn scheme-import" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); triggerImport()">导入全部</button>
               <button type="button" class="save-btn scheme-merge" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); triggerMergeImport()">合并导入</button>
-              <button type="button" class="save-btn scheme-manage" :class="{ active: manageMode }" @click="toolbarMenu?.removeAttribute('open'); toggleManage()">
-                {{ manageMode ? '退出整理模式' : '整理模式' }}
-              </button>
-              <button type="button" class="save-btn scheme-refresh" @click="toolbarMenu?.removeAttribute('open'); refreshCatalogFromDisplay()">刷新目录</button>
               <label
                 class="scheme-lock"
                 :class="{ on: confirmEnabled }"
@@ -1634,8 +1634,7 @@ defineExpose({
                     </div>
                     <ul v-if="schemeTeamById.get(entry.id)?.length" class="scheme-team" aria-label="队伍与音擎">
                       <li v-for="member in schemeTeamById.get(entry.id)" :key="member.index" class="scheme-team-member">
-                        <span>{{ member.badge }}</span>
-                        <span v-if="member.refine !== null" class="scheme-team-refine">{{ member.refine }}</span>
+                        {{ member.badge }}
                       </li>
                     </ul>
                   </div>
@@ -2113,6 +2112,13 @@ defineExpose({
   flex: 1 1 200px;
 }
 
+.scheme-toolbar .scheme-search {
+  box-sizing: border-box;
+  flex: 0 1 18rem;
+  min-width: min(12rem, 100%);
+  max-width: 100%;
+}
+
 .scheme-export,
 .scheme-import,
 .scheme-merge,
@@ -2286,6 +2292,12 @@ defineExpose({
   row-gap: 0.25rem;
 }
 
+.scheme-header-message {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .scheme-modal .scheme-lib-tabs {
   margin: 0;
   border-bottom: 0;
@@ -2317,24 +2329,20 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   padding: 0.04rem 0.26rem;
-  border: 1px solid #a38954;
+  border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
   border-radius: 4px;
-  color: #efd9a8;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: inherit;
   font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
   line-height: 1.2;
   white-space: nowrap;
 }
 
-.scheme-team-refine {
-  margin-inline-start: 0.22rem;
-  padding-inline-start: 0.22rem;
-  border-inline-start: 1px solid #a38954a6;
-  font-variant-numeric: tabular-nums;
-}
-
-:global([data-theme='light']) .scheme-team-member {
-  border-color: #c7b88f;
-  color: #8a6829;
+.scheme-card-details :deep(.info-tip-dot:is(:hover, :focus-visible, [aria-expanded='true'])) {
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
 }
 
 .scheme-mine-panel {
@@ -2359,12 +2367,17 @@ defineExpose({
 }
 
 .scheme-context-row .scheme-loaded-indicator {
-  flex: 1 1 20rem;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.65rem;
+  margin-inline-start: auto;
+  min-width: 0;
   justify-content: flex-end;
 }
 
 .scheme-context-row .scheme-loaded-main {
-  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .scheme-toolbar-menu {
@@ -2461,12 +2474,11 @@ defineExpose({
   background: rgba(201, 165, 92, 0.12);
 }
 
-.scheme-card:hover,
-.scheme-dir-card:hover {
-  border-color: #c9a55c;
+.scheme-card:hover {
+  border-color: #657489;
 }
 
-/* 目录卡 hover 用蓝色调，而非方案卡的金色，保持类型可辨 */
+/* 保留目录和已加载方案各自的状态样式 */
 .scheme-dir-card:hover {
   border-color: #6b8fd4;
 }
