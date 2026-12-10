@@ -1,6 +1,6 @@
 import type { Skill, SkillGroup } from '@/types/calculator'
 import type { DamageCalcHistoryEntry, DamageCalcHistoryExport } from '@/types/damageCalcHistory'
-import { SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
+import { MULTI_FLOW_SCHEME_PACK_VERSION, SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
 
 /** 服务端共用方案的最小形状（与 api/sharedSchemes.ts 的 SharedSchemeDoc 对齐） */
 export interface SharedSchemePackInput {
@@ -26,7 +26,7 @@ export function buildSharedSchemePack(preset: SharedSchemePackInput): DamageCalc
   const key = payload.id || `${folder}/${name}`
   return {
     type: 'zzz-hp-schemes',
-    version: SCHEME_STORE_VERSION,
+    version: payload.flowVariants !== undefined ? MULTI_FLOW_SCHEME_PACK_VERSION : SCHEME_STORE_VERSION,
     exportedAt: Date.now(),
     dirs: {},
     schemes: {

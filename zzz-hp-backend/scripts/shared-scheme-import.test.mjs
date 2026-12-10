@@ -233,3 +233,21 @@ test('共用方案：合并导入不清空旧库，全部写完再提交并释�
   assert.equal(summary.mode, 'merge')
   assert.deepEqual(calls, ['acquire', 'begin', 'lock merge targets', 'insert 甲', 'insert 乙', 'commit', 'release'])
 })
+
+test('共用多流程方案：非当前套的依赖一同收集，隔离原文不被改写', () => {
+  const rawJson = '{"anomalyMult":8,"flow":[null]}'
+  const flowVariants = {
+    activeId: 'a',
+    variants: [
+      { id: 'a', name: '主方案', kind: 'editable', slots: [{ prepared: [], flow: [] }] },
+      { id: 'b', name: '试验', kind: 'editable', slots: [{ prepared: [{ skillId: 'custom-b', skillSource: 'custom' }], flow: [] }] },
+      { id: 'c', name: '损坏', kind: 'isolated', reason: '无效', rawJson },
+    ],
+  }
+  const { rows, skipped } = buildSharedSchemeRows(packWith({
+    '/测试': { name: '测试', teamSlots: [], flowVariants },
+  }, { version: 5 }))
+  assert.equal(skipped, 0)
+  assert.deepEqual(rows[0].payload.flowVariants, flowVariants)
+  assert.deepEqual(rows[0].dependencies.customSkills.map(skill => skill.id), ['custom-b'])
+})

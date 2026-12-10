@@ -18,6 +18,12 @@ import BuffEffectPickerModal from '@/components/calculator/BuffEffectPickerModal
 import EnvironmentBuffFilterBar from '@/components/calculator/EnvironmentBuffFilterBar.vue'
 import DamageCalcHistorySection from '@/components/calculator/DamageCalcHistorySection.vue'
 import SkillFlowSection from '@/components/calculator/SkillFlowSection.vue'
+import SkillFlowVariantControls from '@/components/calculator/SkillFlowVariantControls.vue'
+import {
+  activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile, isEditableFlow,
+  normalizeFlowVariantArchive, uniqueFlowName, type IsolatedSkillFlowVariant,
+} from '@/utils/skillFlowVariants'
+import type { SkillFlowVariantArchive, SchemeFlowStorage } from '@/types/damageCalcHistory'
 import {
   buildSkillFlowPageSignature,
   resolveSkillFlowPanelSource,
@@ -156,6 +162,7 @@ import {
   resolveSkillPreviews,
   buildGenericPanelSkillContext,
   schemeSlotsHaveContent,
+  newLocalId,
 } from '@/utils/resolvedHit'
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { createBuffCalculationRuntime, type SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
@@ -277,7 +284,111 @@ const activeSlotPanels = computed<Record<string, PanelStats>>(() => {
 const convertSlotPanels = reactive<ConvertSlotPanels>({})
 const skillTalentLevelsByAgent = reactive<Record<string, SkillTalentLevels>>({})
 const extraGains = ref<ExtraBuffGain[]>([])
-const schemeSlots = ref<SchemeSlot[]>(ensureSchemeSlots([], 3))
+function initialFlowArchive(slots?: SchemeSlot[]): SkillFlowVariantArchive {
+  return {
+    activeId: 'initial',
+    variants: [{ id: 'initial', name: '流程 1', kind: 'editable', slots: ensureSchemeSlots(slots, 3) }],
+  }
+}
+
+const flowArchive = ref<SkillFlowVariantArchive>(initialFlowArchive())
+const currentFlow = computed(() => activeFlowVariant(flowArchive.value))
+const allFlowSlots = computed(() => flowArchive.value.variants.filter(isEditableFlow).flatMap(row => row.slots))
+const emptyFlowSlots = ensureSchemeSlots([], 3)
+const schemeSlots = computed({
+  get: () => currentFlow.value?.slots ?? emptyFlowSlots,
+  set: (slots: SchemeSlot[]) => { if (currentFlow.value) currentFlow.value.slots = slots },
+})
+const flowGeneration = ref(0)
+const flowSwitching = ref(false)
+const flowSwitchDialog = ref<HTMLDialogElement | null>(null)
+const flowSwitchNotice = ref('')
+let waitingForFlowResult = false
+let flowSwitchTimeout: ReturnType<typeof setTimeout> | undefined
+let flowSwitchGeneration = 0
+
+function finishFlowSwitch() {
+  waitingForFlowResult = false
+  flowSwitching.value = false
+  clearTimeout(flowSwitchTimeout)
+  if (flowSwitchDialog.value?.open) flowSwitchDialog.value.close()
+}
+
+function updateFlowResults(results: Record<string, DamageCalcResult>) {
+  hitCalcResults.value = results
+  if (waitingForFlowResult) finishFlowSwitch()
+}
+
+function allowFlowLoadingPaint(): Promise<void> {
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, 120)
+    requestAnimationFrame(() => setTimeout(() => {
+      clearTimeout(timer)
+      resolve()
+    }, 0))
+  })
+}
+
+async function switchFlow(nextId: string, change?: () => void) {
+  if (flowSwitching.value || restoringWorkingState || (!draftHydrated && !draftReadFailed.value)) return
+  if (!change && (nextId === flowArchive.value.activeId ||
+    !flowArchive.value.variants.some(row => isEditableFlow(row) && row.id === nextId))) return
+  flowSwitchNotice.value = ''
+  flowSwitching.value = true
+  const generation = ++flowSwitchGeneration
+  if (flowSwitchDialog.value && !flowSwitchDialog.value.open) flowSwitchDialog.value.showModal()
+  await allowFlowLoadingPaint()
+  if (generation !== flowSwitchGeneration) return
+  change?.()
+  flowArchive.value.activeId = nextId
+  flowGeneration.value++
+  hitDamages.value = {}
+  hitCalcResults.value = {}
+  waitingForFlowResult = true
+  // 结算挂起/抛错时不能锁死用户；已选中的流程仍能打开编辑。
+  flowSwitchTimeout = setTimeout(() => {
+    flowSwitchNotice.value = '流程已切换，暂未取得伤害结果。仍可检查和编辑这套流程。'
+    finishFlowSwitch()
+  }, 2500)
+}
+
+function createFlow(copy: boolean) {
+  const current = currentFlow.value
+  if (copy && !current) return
+  const id = newLocalId('flow')
+  const name = uniqueFlowName(flowArchive.value.variants, copy && current ? `${current.name} 副本` : '新流程')
+  const slots = copy && current ? duplicateFlowSlots(current.slots) : ensureSchemeSlots([], 3)
+  void switchFlow(id, () => { flowArchive.value.variants.push({ id, name, kind: 'editable', slots }) })
+}
+
+function renameFlow(name: string) {
+  const current = currentFlow.value
+  if (flowSwitching.value || restoringWorkingState || (!draftHydrated && !draftReadFailed.value) || !current || !name.trim() ||
+    flowArchive.value.variants.some(row => row.id !== current.id && row.name === name.trim())) return
+  current.name = name.trim()
+}
+
+function removeFlow() {
+  const id = flowArchive.value.activeId
+  const next = flowArchive.value.variants.find(row => isEditableFlow(row) && row.id !== id)
+  if (id && next) void switchFlow(next.id, () => {
+    flowArchive.value.variants = flowArchive.value.variants.filter(row => row.id !== id)
+  })
+}
+
+function exportFlowRecovery(variant: IsolatedSkillFlowVariant) {
+  const url = URL.createObjectURL(new Blob([flowVariantRecoveryFile(variant)], { type: 'application/json' }))
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `zzz-hp-流程追溯-${Date.now()}.json`
+  anchor.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+onBeforeUnmount(() => {
+  flowSwitchGeneration++
+  finishFlowSwitch()
+})
 const hitDamages = ref<Record<string, number>>({})
 const hitCalcResults = ref<Record<string, DamageCalcResult>>({})
 /**
@@ -597,6 +708,7 @@ const skillFlowPageSignature = computed(() =>
     skillTalentLevelsByAgent,
     agentElements: agents.value.map(agent => [agent.id, agent.element]),
     hits: hits.value,
+    flowGeneration: flowGeneration.value,
   }),
 )
 
@@ -1804,6 +1916,7 @@ function applyWorkingState(entry: {
   anomalySlotPanels?: Record<string, PanelStats>
   convertSlotPanels?: ConvertSlotPanels
   slots?: SchemeSlot[]
+  flowVariants?: SkillFlowVariantArchive
   loadedSchemeId?: string
   staggerPhase?: StaggerPhase
   multiSlotBuffSelection?: MultiSlotBuffSelection
@@ -1851,7 +1964,22 @@ function applyWorkingState(entry: {
     }),
   )
   applyConvertSlotPanels(entry.convertSlotPanels)
-  schemeSlots.value = ensureSchemeSlots(pickSlotsToRestore(entry, entry.fallbackSlots), 3)
+  flowSwitchGeneration++
+  finishFlowSwitch()
+  flowSwitchNotice.value = ''
+  flowGeneration.value++
+  hitDamages.value = {}
+  hitCalcResults.value = {}
+  if (entry.flowVariants !== undefined) {
+    const archive = normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
+    flowArchive.value = {
+      ...archive,
+      variants: archive.variants.map(row => isEditableFlow(row)
+        ? { ...row, slots: ensureSchemeSlots(row.slots, 3) } : row),
+    }
+  } else {
+    flowArchive.value = initialFlowArchive(pickSlotsToRestore(entry, entry.fallbackSlots))
+  }
   staggerPhase.value = entry.staggerPhase ?? 'stagger'
   if (entry.envBuffMode != null) envBuffMode.value = entry.envBuffMode
   if (entry.envBuffVersion != null) envBuffVersion.value = entry.envBuffVersion
@@ -1981,7 +2109,7 @@ function captureWorkingDraft(): DamageCalcWorkingDraft | null {
       : {}),
     slotPanels: captureSchemeSlotPanels(),
     convertSlotPanels: cloneConvertSlotPanels(),
-    slots: schemeSlots.value,
+    flowVariants: flowArchive.value,
     staggerPhase: staggerPhase.value,
     multiSlotBuffSelection,
     envBuffMode: envBuffMode.value,
@@ -2145,7 +2273,11 @@ function fillDraftFromScheme(
 ): DamageCalcWorkingDraft {
   if (!scheme) return draft
   const merged: Record<string, unknown> = { ...draft }
-  if (merged.slots === undefined && scheme.slots !== undefined) merged.slots = scheme.slots
+  const storedFlows: SchemeFlowStorage = draft
+  if (storedFlows.slots === undefined && storedFlows.flowVariants === undefined) {
+    if (scheme.flowVariants !== undefined) merged.flowVariants = scheme.flowVariants
+    else if (scheme.slots !== undefined) merged.slots = scheme.slots
+  }
   if ((merged.panelState === undefined || merged.panelState === null) && scheme.panelState != null) {
     merged.panelState = scheme.panelState
   }
@@ -2299,7 +2431,7 @@ function captureSchemeEntry(fields: {
     panelState,
     slotPanels: captureSchemeSlotPanels(),
     convertSlotPanels: cloneConvertSlotPanels(),
-    slots: JSON.parse(JSON.stringify(schemeSlots.value)),
+    flowVariants: flowArchive.value,
     staggerPhase: staggerPhase.value,
     multiSlotBuffSelection: JSON.parse(JSON.stringify(multiSlotBuffSelection)),
     ...captureSchemeEnvironmentState(),
@@ -2824,7 +2956,7 @@ function retrySchemePack(): Promise<SchemePackOutcome> {
 watch(
   [
     teamSlots,
-    schemeSlots,
+    flowArchive,
     activeSlot,
     selectedBangbooId,
     bangbooRefine,
@@ -3013,6 +3145,9 @@ defineExpose({ scrollToSection })
 
 <template>
   <div ref="pageRootRef" class="damage-page">
+    <dialog ref="flowSwitchDialog" class="flow-switch-dialog" @cancel.prevent>
+      <p role="status">正在切换流程…</p>
+    </dialog>
     <div v-if="draftSaveWarning" class="draft-save-warning" role="alert">
       <span>{{ draftSaveWarning }}</span>
       <template v-if="draftSaveConflict">
@@ -3271,7 +3406,7 @@ defineExpose({ scrollToSection })
       @update:slot-panels="applySlotPanelPatch"
       @update:convert-slot-panels="Object.assign(convertSlotPanels, $event)"
       @update:hit-damages="hitDamages = $event"
-      @update:hit-calc-results="hitCalcResults = $event"
+      @update:hit-calc-results="updateFlowResults"
     >
       <!-- 锚点常驻，招式流程经 Teleport 插入，避免双实例销毁重建 -->
       <template #after-setup>
@@ -3287,6 +3422,7 @@ defineExpose({ scrollToSection })
         class="damage-anchor"
         :flow-calculation-runtime="flowCalculationRuntime"
         :active="panelCalcMode === 'optimal'"
+        :flow-generation="flowGeneration"
         :team-slots="teamSlots"
         :agents="agents"
         :wengines="wengines"
@@ -3314,7 +3450,7 @@ defineExpose({ scrollToSection })
         v-model:extra-gains="extraGains"
         :convert-slot-panels="convertSlotPanels"
         @update:hit-damages="hitDamages = $event"
-        @update:hit-calc-results="hitCalcResults = $event"
+        @update:hit-calc-results="updateFlowResults"
         @update:panel-source-options="skillFlowPanelOptions = $event"
         @update:display-panel-sources="displayPanelSources = $event"
       />
@@ -3352,12 +3488,38 @@ defineExpose({ scrollToSection })
         @update:panel-source-mode="skillFlowPanelSource = $event"
         v-model:slots="schemeSlots"
         v-model:edited-slot-index="activeSlot"
-      />
+        :flow-generation="flowGeneration"
+        :flow-editable="!!currentFlow"
+        :all-flow-slots="allFlowSlots"
+      >
+        <template #flow-variants>
+          <SkillFlowVariantControls
+            :archive="flowArchive"
+            :busy="flowSwitching"
+            @select="switchFlow($event)"
+            @create="createFlow"
+            @rename="renameFlow"
+            @remove="removeFlow"
+            @recover="exportFlowRecovery"
+          />
+          <p v-if="flowSwitchNotice" role="status" class="flow-switch-notice">{{ flowSwitchNotice }}</p>
+        </template>
+      </SkillFlowSection>
     </Teleport>
   </div>
 </template>
 
 <style scoped>
+.flow-switch-dialog {
+  padding: 0.8rem 1.25rem;
+  border: 1px solid #69788c;
+  border-radius: 8px;
+  background: #222d3b;
+  color: #fff;
+}
+.flow-switch-dialog::backdrop { background: rgb(0 0 0 / 0.32); }
+.flow-switch-dialog p, .flow-switch-notice { margin: 0.35rem; }
+
 .damage-page {
   display: flex;
   flex-direction: column;

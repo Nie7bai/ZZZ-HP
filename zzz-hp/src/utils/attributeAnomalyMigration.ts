@@ -14,6 +14,7 @@
  *   游戏原文、条目名、招式名、用户自由备注一律不动。
  */
 import type { BuffDamageType } from '@/types/calculator'
+import { normalizeFlowVariantArchive } from './skillFlowVariants'
 
 /** 属性异常子类字段旧名 → 新名 */
 export const ATTRIBUTE_ANOMALY_FIELD_RENAMES: Readonly<Record<string, string>> = {
@@ -137,7 +138,7 @@ function migrateNode(value: unknown, parentKey: string | null): unknown {
       const renamedKey = OLD_FIELD_NAMES.has(key)
         ? ATTRIBUTE_ANOMALY_FIELD_RENAMES[key]!
         : key
-      const migrated = migrateNode(item, key)
+      const migrated = migrateNode(key === 'flowVariants' ? normalizeFlowVariantArchive(item) : item, key)
       if (renamedKey !== key) changed = true
       if (migrated !== item) changed = true
       if (renamedKey !== key && hasOwn(source, renamedKey)) {

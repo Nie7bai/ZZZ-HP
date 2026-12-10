@@ -1,3 +1,4 @@
+import { mapEditableFlowSlots } from './skillFlowVariants'
 import { normalizeFlowEventElements } from '@/utils/resolvedHit'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import {
@@ -63,7 +64,7 @@ import {
   type SchemeQuarantineRecord,
 } from '@/utils/schemeQuarantine'
 import { buildSharedSchemePack, type SharedSchemePackInput } from '@/utils/sharedSchemePack'
-import { SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
+import { MULTI_FLOW_SCHEME_PACK_VERSION, SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
 import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
 import {
   createDefaultAffixDriveDiscMainStats,
@@ -461,9 +462,14 @@ function migrateEntryToDualPanel(entry: DamageCalcHistoryEntry): void {
 function sanitizeSchemeEntry(entry: DamageCalcHistoryEntry): DamageCalcHistoryEntry {
   const next: DamageCalcHistoryEntry = {
     ...entry,
-    slots: entry.slots?.map(slot => ({ ...slot, flow: (slot.flow ?? []).map(normalizeFlowEventElements) })),
+    ...(entry.flowVariants === undefined
+      ? { slots: entry.slots?.map(slot => ({ ...slot, flow: (slot.flow ?? []).map(normalizeFlowEventElements) })) }
+      : { flowVariants: mapEditableFlowSlots(entry.flowVariants, slots => slots.map(slot => ({
+          ...slot, flow: slot.flow.map(normalizeFlowEventElements),
+        }))) }),
     panelState: sanitizeSchemePanelState(entry.panelState) ?? entry.panelState,
   }
+  if (next.flowVariants !== undefined) delete next.slots
   // 老结构的归位与清洗都在这里做：方案库读盘、导出包导入都经过本函数
   migrateEntryToDualPanel(next)
   return next
@@ -1834,7 +1840,8 @@ export function buildDamageCalcHistoryPack(input: {
   const loadedId = input.currentSchemeId ?? ''
   return {
     type: 'zzz-hp-schemes',
-    version: SCHEME_STORE_VERSION,
+    version: Object.values(schemes).some(entry => entry.flowVariants !== undefined)
+      ? MULTI_FLOW_SCHEME_PACK_VERSION : SCHEME_STORE_VERSION,
     exportedAt: Date.now(),
     dirs,
     schemes,
@@ -2065,13 +2072,13 @@ interface ParsedImportPack {
 }
 
 function schemePackFormatError(data: Record<string, unknown>): string | undefined {
-  if (data.type === 'zzz-hp-scheme-recovery') return '追溯文件不能作为方案库导入'
+  if (data.type === 'zzz-hp-scheme-recovery' || data.type === 'zzz-hp-skill-flow-recovery') return '追溯文件不能作为方案库导入'
   if (Object.hasOwn(data, 'type') && data.type !== 'zzz-hp-schemes') {
     return '文件类型错误：不是 zzz-hp-schemes 方案库文件'
   }
   if (Object.hasOwn(data, 'version')) {
     const version = data.version
-    if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > SCHEME_STORE_VERSION) {
+    if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > MULTI_FLOW_SCHEME_PACK_VERSION) {
       return '不支持这个方案库文件版本，未改动本机数据'
     }
   }

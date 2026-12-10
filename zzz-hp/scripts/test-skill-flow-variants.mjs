@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict'
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
+import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import {
+  exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage, schemeStats,
+} from '../src/utils/damageCalcHistory.ts'
+import { resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
+import { resolveFlow } from '../src/utils/resolvedHit.ts'
+import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
+import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
+import { collectSchemeRefs, rewriteScheme } from '../src/utils/schemePack.ts'
+import {
+  activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile, normalizeFlowVariantArchive,
+} from '../src/utils/skillFlowVariants.ts'
+
+const teamSlots = [{ agentId: 'alice', rank: 0, wengineId: '', wengineRefine: 1 }]
+const base = {
+  id: 's:/测试', name: '测试', savedAt: 1, teamSlots, activeSlot: 0,
+  selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel', panelState: {},
+  folder: '', order: 0,
+}
+const flow = (id, skillId, count = 1) => ({
+  id, name: id, kind: 'editable', slots: [{
+    prepared: [{ id: 'prep', skillSource: 'custom', skillId }],
+    flow: [{ id: 'hit', preparedId: 'prep', ownerAgentId: 'alice', count, critMode: 'expected',
+      staggerPhase: 'normal', buffOverrides: { disabledEffectIds: ['a'] } }],
+  }],
+})
+const a = flow('A', 'one')
+const c = flow('C', 'three', 3)
+const malformed = { ...flow('B', 'two'), slots: [{ prepared: [], flow: [null] }], anomalyMult: 9 }
+const archive = normalizeFlowVariantArchive({ activeId: 'C', variants: [a, malformed, c] })
+const recovered = JSON.parse(flowVariantRecoveryFile(archive.variants[1]))
+assert.deepEqual(recovered.raw, malformed)
+assert.equal(archive.activeId, 'C')
+assert.deepEqual(archive.variants.map(v => v.kind), ['editable', 'isolated', 'editable'])
+assert.deepEqual(normalizeFlowVariantArchive(archive), archive)
+assert.equal(normalizeFlowVariantArchive({ activeId: 'B', variants: archive.variants }).activeId, 'A')
+assert.equal(normalizeFlowVariantArchive({ activeId: 'B', variants: [malformed] }).activeId, null)
+
+const copy = duplicateFlowSlots(a.slots)
+copy[0].flow[0].buffOverrides.disabledEffectIds.push('only-copy')
+copy[0].prepared[0].id = 'copy-prep'
+assert.equal(a.slots[0].prepared[0].id, 'prep')
+assert.deepEqual(a.slots[0].flow[0].buffOverrides.disabledEffectIds, ['a'])
+
+const scheme = { ...base, flowVariants: archive }
+assert.equal(schemeStats(scheme).skillN, 1)
+assert.deepEqual([...collectSchemeRefs({ a: scheme }).skillIds], ['one', 'three'])
+const rewritten = rewriteScheme(scheme, { three: 'new-three', two: 'should-not-rewrite' }, {})
+assert.equal(activeFlowVariant(rewritten.flowVariants).slots[0].prepared[0].skillId, 'new-three')
+assert.equal(rewritten.flowVariants.variants[1].rawJson, archive.variants[1].rawJson)
+assert.equal(Object.hasOwn(rewritten, 'slots'), false)
+
+const missing = normalizeFlowVariantArchive({ activeId: 'B', variants: [flow('B', 'missing')] })
+assert.equal(missing.activeId, 'B')
+const resolve = slots => resolveFlow({
+  teamSlots, slots,
+  findSkill: id => id === 'missing' ? null : { id, name: id, baseMult: 100, multiplierMode: 'fixed', damageType: 'direct', skillTypes: ['basic'] },
+})
+assert.deepEqual(resolve(activeFlowVariant(missing).slots).missingSkillIds, ['missing'])
+for (const count of [2, 10, 30]) {
+  const pool = normalizeFlowVariantArchive({
+    activeId: 'C',
+    variants: [a, c, ...Array.from({ length: count - 2 }, (_, i) => flow(`rest-${i}`, 'missing'))],
+  })
+  const result = resolve(activeFlowVariant(pool).slots)
+  assert.equal(result.hits.length, 1)
+  assert.deepEqual(result.missingSkillIds, [])
+  assert.equal(result.hits[0].count, 3)
+}
+
+const hitFixture = eventFixture({ mode: 'ordinary', damageType: 'direct', effects: [] })
+const aDamageFlow = flow('first', hitFixture.skill.id, 1)
+const bDamageFlow = flow('second', hitFixture.skill.id, 2)
+const damageFor = (activeId) => {
+  const selected = activeFlowVariant(normalizeFlowVariantArchive({ activeId, variants: [aDamageFlow, bDamageFlow] }))
+  const status = resolveFlow({ slots: selected.slots, teamSlots: hitFixture.teamSlots, findSkill: () => hitFixture.skill })
+  const runtime = createBuffCalculationRuntime(eventRuntimeInput(hitFixture, { contextInput: { hits: status.hits } }))
+  return status.hits.reduce((sum, hit) => sum + runtime.getHitNumbers(hit).total, 0)
+}
+const aDamage = damageFor('first')
+assert.ok(aDamage > 0)
+assert.equal(damageFor('second'), aDamage * 2)
+assert.equal(damageFor('first'), aDamage)
+
+const factory = new IDBFactory()
+const storage = createCalculatorStorage({ factory, databaseName: 'skill-flow-variants' })
+const { id: _id, folder: _folder, name: _name, order: _order, ...draftBody } = base
+const draft = { ...draftBody, loadedSchemeId: base.id, flowVariants: archive }
+await storage.saveWorkingDraft({ draft, expected: {} })
+const switched = { ...draft, savedAt: 2, flowVariants: { ...archive, activeId: 'A' } }
+assert.equal(resolveDraftWriteMode(switched, draft), 'slots-only')
+await storage.saveWorkingDraft({ draft: switched, expected: {}, writeMode: 'slots-only' })
+const reopened = createCalculatorStorage({ factory, databaseName: 'skill-flow-variants' })
+assert.deepEqual((await reopened.readWorkingDraft()).draft.flowVariants, switched.flowVariants)
+const body = { ...switched, savedAt: 3, bangbooRefine: 5 }
+assert.equal(resolveDraftWriteMode(body, switched), 'body-only')
+await reopened.saveWorkingDraft({ draft: body, expected: {}, writeMode: 'body-only' })
+assert.deepEqual((await reopened.readWorkingDraft()).draft.flowVariants, switched.flowVariants)
+await storage.saveScheme({ entry: scheme, expected: {} })
+const exported = await exportDamageCalcHistoryFromStorage([], { storage })
+assert.equal(JSON.parse(exported).version, 5)
+const dest = createCalculatorStorage({ factory, databaseName: 'skill-flow-pack-round-trip' })
+const imported = await importDamageCalcHistoryIntoStorage(exported, { storage: dest, mode: 'replace' })
+assert.equal(imported.added, 1)
+const roundTrip = Object.values((await dest.readFullSnapshot()).store.schemes)[0]
+assert.deepEqual(roundTrip.flowVariants, archive)
+const mixed = JSON.stringify({ ...JSON.parse(exported), schemes: {
+  [base.id]: { ...base, flowVariants: { activeId: 'C', variants: [a, malformed, c] } },
+} })
+assert.equal((await importDamageCalcHistoryIntoStorage(mixed, { storage: dest, mode: 'replace' })).added, 1)
+assert.deepEqual(Object.values((await dest.readFullSnapshot()).store.schemes)[0].flowVariants, archive)
+assert.match((await importDamageCalcHistoryIntoStorage(JSON.stringify(recovered), { storage: dest })).errors[0], /追溯/)
+const factoryV2 = new IDBFactory()
+const dbName = 'skill-flow-v2'
+let v2Closed = false
+const oldDb = await new Promise((resolve, reject) => {
+  const request = factoryV2.open(dbName, 2)
+  request.onupgradeneeded = () => {
+    for (const [name, opts] of Object.entries(CALCULATOR_STORAGE_SCHEMA.stores)) request.result.createObjectStore(name, opts)
+    request.transaction.objectStore('draft').put({ part: 'body', body: draftBody })
+    request.transaction.objectStore('draft').put({ part: 'slots', present: true, slots: a.slots })
+  }
+  request.onsuccess = () => resolve(request.result)
+  request.onerror = () => reject(request.error)
+})
+oldDb.onversionchange = () => { v2Closed = true; oldDb.close() }
+const upgraded = createCalculatorStorage({ factory: factoryV2, databaseName: dbName })
+const oldDraft = await upgraded.readWorkingDraft()
+assert.equal(v2Closed, true)
+assert.deepEqual(oldDraft.draft.slots, a.slots)
+const firstWrite = await upgraded.saveWorkingDraft({ draft, expected: {} })
+await assert.rejects(
+  upgraded.saveWorkingDraft({ draft: switched, expected: { draftRevision: firstWrite.draftRevision - 1 } }),
+  /版本冲突/,
+)
+const put = IDBObjectStore.prototype.put
+try {
+  IDBObjectStore.prototype.put = function (record, ...args) {
+    if (this.name === 'draft' && record.part === 'meta') throw new DOMException('模拟写入失败', 'QuotaExceededError')
+    return put.call(this, record, ...args)
+  }
+  await assert.rejects(upgraded.saveWorkingDraft({ draft: switched, expected: {}, writeMode: 'slots-only' }))
+} finally {
+  IDBObjectStore.prototype.put = put
+}
+assert.deepEqual((await upgraded.readWorkingDraft()).draft.flowVariants, draft.flowVariants)
+upgraded.close()
+const reopenedAfterFailure = createCalculatorStorage({ factory: factoryV2, databaseName: dbName })
+assert.deepEqual((await reopenedAfterFailure.readWorkingDraft()).draft.flowVariants, draft.flowVariants)
+await reopenedAfterFailure.saveWorkingDraft({ draft: switched, expected: {}, writeMode: 'slots-only' })
+assert.deepEqual((await reopenedAfterFailure.readWorkingDraft()).draft.flowVariants, switched.flowVariants)
+console.log('多流程：隔离原文、复制、活动套计算、草稿分区、方案包往返通过')

@@ -7,12 +7,12 @@ import type { DraftWriteMode } from '@/utils/calculatorStorage'
  * `savedAt` 每次采集都会变：必须排除，否则「没有改动」也会被当成主体变更而白白写盘。
  */
 export function draftBodyForDiff(draft: DamageCalcWorkingDraft): string {
-  const { slots: _slots, savedAt: _savedAt, ...body } = draft
+  const { slots: _slots, flowVariants: _flowVariants, savedAt: _savedAt, ...body } = draft
   return JSON.stringify(body)
 }
 
 export function draftSlotsForDiff(draft: DamageCalcWorkingDraft): string {
-  return JSON.stringify(draft.slots ?? null)
+  return JSON.stringify(draft.flowVariants ?? draft.slots ?? null)
 }
 
 /**

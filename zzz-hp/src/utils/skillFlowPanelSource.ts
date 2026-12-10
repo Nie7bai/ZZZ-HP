@@ -79,6 +79,7 @@ export function buildSkillFlowPageSignature(input: {
   skillTalentLevelsByAgent?: SkillFlowHitContextInput['skillTalentLevelsByAgent']
   agentElements?: SkillFlowHitContextInput['agentElements']
   hits?: readonly ResolvedHit[]
+  flowGeneration?: number
   teamSlots: TeamSlot[]
   slotPanels?: Record<string, AgentPanelSources>
   activeSlotPanels: Record<string, PanelStats>
@@ -108,7 +109,7 @@ export function buildSkillFlowPageSignature(input: {
     baseDamageSource: input.baseDamageSource ?? '', damageKind: input.damageKind ?? null,
     staggerPhase: input.staggerPhase, triggerAnomalyAgentId: input.triggerAnomalyAgentId,
     anomalySubKind: input.anomalySubKind,
-  }) + serializeSignatureFields({ sources: input.slotPanels ?? null, hits: input.hits?.map(buildHitEvalFingerprint) ?? [] })
+  }) + serializeSignatureFields({ flowGeneration: input.flowGeneration ?? 0, sources: input.slotPanels ?? null, hits: input.hits?.map(buildHitEvalFingerprint) ?? [] })
 }
 
 /**

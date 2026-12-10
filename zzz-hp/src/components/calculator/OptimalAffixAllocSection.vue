@@ -152,6 +152,7 @@ const props = defineProps<{
   /** 计算页正在编辑的编队槽位；局外面板 / 最优分配跟这个人走 */
   editedSlotIndex?: number
   active?: boolean
+  flowGeneration?: number
   damageKind?: import('@/utils/optimalAffixAlloc').OptimalDamageKind
   anomalySubKind?: AnomalyDamageSubKind
   /** 页级异常强度提供者（第一击 power）；与逐 hit 字段并存时优先 hit */
@@ -571,7 +572,7 @@ const anomalyError = computed(() =>
 const sweepConfigFingerprint = computed(() => createBuffCalculationRuntime({
   contextInput: analysisContextInput.value, externalPanelPolicy: 'analysis', mainExternal: null, sourceExtraGains: [],
   staggerPhase: props.staggerPhase, globalDamageKind: sweepDamageKind.value ?? 'direct',
-}).signature + JSON.stringify((props.hits ?? []).map(buildHitEvalFingerprint)))
+}).signature + JSON.stringify({ flowGeneration: props.flowGeneration, hits: (props.hits ?? []).map(buildHitEvalFingerprint) }))
 
 const DIFF_DEBOUNCE_MS = 450
 const DIFF_EVENT_DEBOUNCE_MS = 900
@@ -1465,6 +1466,7 @@ const panelSourceSignature = computed(() =>
     skillTalentLevelsByAgent: props.skillTalentLevelsByAgent,
     agentElements: props.agents.map(agent => [agent.id, agent.element]),
     hits: props.hits,
+    flowGeneration: props.flowGeneration,
   }),
 )
 
@@ -1613,6 +1615,7 @@ const skillFlowHitFingerprint = computed(() => {
   if (!isSectionActive.value) return 'inactive'
   return JSON.stringify({
     context: skillFlowContextFingerprint.value,
+    flowGeneration: props.flowGeneration,
     hits: (props.hits ?? []).map(buildHitEvalFingerprint),
     previews: (props.previewHits ?? []).map(buildHitEvalFingerprint),
   })

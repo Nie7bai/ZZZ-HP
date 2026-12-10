@@ -1,3 +1,4 @@
+import { normalizeFlowVariantArchive } from './skillFlowVariants'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
 import { containsRetiredSkillData } from './retiredSkillFormat'
 
@@ -29,7 +30,16 @@ function invalidObjects(value: unknown): boolean {
   return value != null && (!Array.isArray(value) || value.some((item) => !isSchemeRecord(item)))
 }
 
-/** 仅校验使用方依赖的结构，不把空位、未解析引用或可选字段视为损坏。 */
+function usableLegacyFlowSlots(value: unknown): boolean {
+  return !invalidObjects(value) && (!Array.isArray(value) || value.every(slot =>
+    !invalidObjects(slot.prepared) && !invalidObjects(slot.flow)
+    && (!Array.isArray(slot.prepared) || slot.prepared.every((item: Record<string, unknown>) =>
+      !invalidObjects(item.memberAgents)))
+    && (!Array.isArray(slot.flow) || slot.flow.every((item: Record<string, unknown>) =>
+      !invalidObjects(item.memberOverrides)))))
+}
+
+/** 只校验方案层；多流程档案由自己的逐条隔离逻辑处理。 */
 export function isUsableScheme(value: unknown): value is DamageCalcHistoryEntry {
   return isSchemeRecord(value)
     && typeof value.id === 'string'
@@ -39,18 +49,14 @@ export function isUsableScheme(value: unknown): value is DamageCalcHistoryEntry 
     && Array.isArray(value.teamSlots)
     && !invalidObjects(value.teamSlots)
     && isSchemeRecord(value.panelState)
-    && !invalidObjects(value.slots)
-    && (!Array.isArray(value.slots) || value.slots.every((slot) =>
-      !invalidObjects(slot.prepared) && !invalidObjects(slot.flow)
-      && (!Array.isArray(slot.prepared) || slot.prepared.every((item: Record<string, unknown>) =>
-        !invalidObjects(item.memberAgents)))
-      && (!Array.isArray(slot.flow) || slot.flow.every((item: Record<string, unknown>) =>
-        !invalidObjects(item.memberOverrides)))))
+    && (value.flowVariants !== undefined || usableLegacyFlowSlots(value.slots))
 }
 
 export function schemeQuarantineReason(value: unknown): SchemeQuarantineReason | null {
   if (!isUsableScheme(value)) return 'invalid-record'
-  return containsRetiredSkillData(value) ? 'retired-skill-data' : null
+  const { slots: _slots, flowVariants, ...scheme } = value
+  const live = flowVariants === undefined ? value : { ...scheme, flowVariants: normalizeFlowVariantArchive(flowVariants) }
+  return containsRetiredSkillData(live) ? 'retired-skill-data' : null
 }
 
 export function summarizeQuarantine(record: SchemeQuarantineRecord): SchemeQuarantineSummary {

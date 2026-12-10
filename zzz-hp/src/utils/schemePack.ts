@@ -1,3 +1,4 @@
+import { allEditableSchemeSlots, mapEditableFlowSlots } from './skillFlowVariants'
 import { normalizeFlowEventElements } from '@/utils/resolvedHit'
 import {
   migrateAttributeAnomalyNamingDeep,
@@ -12,6 +13,7 @@ import type { BuffEffect, Skill, SkillGroup, SkillGroupMember } from '@/types/ca
 import type {
   DamageCalcHistoryEntry,
   FlowEntry,
+  SchemeSlot,
   FlowGroupMemberOverride,
   PreparedSkill,
   SchemeFolderMeta,
@@ -198,8 +200,7 @@ export function collectSchemeRefs(schemes: Record<string, DamageCalcHistoryEntry
   const skillIds = new Set<string>()
   const groupIds = new Set<string>()
   for (const entry of Object.values(schemes)) {
-    if (!entry?.slots) continue
-    for (const slot of entry.slots) {
+    for (const slot of allEditableSchemeSlots(entry)) {
       for (const prepared of slot.prepared ?? []) {
         const skillId = String(prepared.skillId ?? '').trim()
         const groupId = String(prepared.skillGroupId ?? '').trim()
@@ -243,7 +244,7 @@ export function collectExportWarnings(input: {
   const warnings: string[] = []
   for (const [path, entry] of Object.entries(input.schemes)) {
     const label = entry?.name || path
-    for (const slot of entry?.slots ?? []) {
+    for (const slot of allEditableSchemeSlots(entry)) {
       for (const prepared of slot.prepared ?? []) {
         const skillId = String(prepared.skillId ?? '').trim()
         const groupId = String(prepared.skillGroupId ?? '').trim()
@@ -545,11 +546,15 @@ export function rewriteScheme(
   skillIdMap: Record<string, string>,
   groupIdMap: Record<string, string>,
 ): DamageCalcHistoryEntry {
-  const slots = (entry.slots ?? []).map((slot) => ({
+  const rewriteSlots = (slots: SchemeSlot[]) => slots.map((slot) => ({
     prepared: (slot.prepared ?? []).map((item) => rewritePrepared(item, skillIdMap, groupIdMap)),
     flow: (slot.flow ?? []).map((item) => rewriteFlow(item, skillIdMap)),
   }))
-  return { ...entry, panelState: rewritePanelExtraGains(entry.panelState, skillIdMap), slots }
+  const { slots, flowVariants, ...scheme } = entry
+  return {
+    ...scheme, panelState: rewritePanelExtraGains(entry.panelState, skillIdMap),
+    ...(flowVariants !== undefined ? { flowVariants: mapEditableFlowSlots(flowVariants, rewriteSlots) } : { slots: rewriteSlots(slots ?? []) }),
+  }
 }
 
 export function uniqueSchemeName(existing: Set<string>, desired: string): string {
@@ -674,7 +679,7 @@ export function countMissingCustomRefs(input: {
   let missingSkillCount = 0
   let missingGroupCount = 0
   for (const entry of Object.values(input.schemes)) {
-    for (const slot of entry.slots ?? []) {
+    for (const slot of allEditableSchemeSlots(entry)) {
       for (const prepared of slot.prepared ?? []) {
         const skillId = String(prepared.skillId ?? '').trim()
         const groupId = String(prepared.skillGroupId ?? '').trim()

@@ -1,0 +1,146 @@
+import type {
+  SchemeFlowStorage,
+  SchemeSlot,
+  SkillFlowVariant,
+  SkillFlowVariantArchive,
+} from '@/types/damageCalcHistory'
+import { containsRetiredSkillData } from './retiredSkillFormat'
+
+export type EditableSkillFlowVariant = Extract<SkillFlowVariant, { kind: 'editable' }>
+export type IsolatedSkillFlowVariant = Extract<SkillFlowVariant, { kind: 'isolated' }>
+
+const record = (value: unknown): value is Record<string, unknown> =>
+  value != null && typeof value === 'object' && !Array.isArray(value)
+const stringFields = (value: Record<string, unknown>, fields: string[]) =>
+  fields.every(key => value[key] == null || typeof value[key] === 'string')
+const list = (value: unknown, check: (item: Record<string, unknown>) => boolean) =>
+  value == null || (Array.isArray(value) && value.every(item => record(item) && check(item)))
+
+function usableBuffOverride(value: unknown): boolean {
+  if (value == null) return true
+  if (!record(value)) return false
+  return ['disabledBlockIds', 'disabledEffectIds'].every(key =>
+    value[key] == null || (Array.isArray(value[key]) && (value[key] as unknown[]).every(id => typeof id === 'string')),
+  ) && ['stacksByEffectId', 'convertInputsByEffectId'].every(key =>
+    value[key] == null || (record(value[key]) && Object.values(value[key]).every(n => typeof n === 'number' && Number.isFinite(n))),
+  )
+}
+
+const agentKeys = ['anomalyPowerAgentId', 'triggerAgentId']
+const validMember = (row: Record<string, unknown>) =>
+  stringFields(row, ['memberKey', 'skillId', ...agentKeys])
+
+/** 校验编辑器会直接使用的结构，缺失的招式引用仍是可以在编辑器里处理的。 */
+function usableSlots(value: unknown): value is SchemeSlot[] {
+  return Array.isArray(value) && value.length <= 3 && value.every(slot =>
+    record(slot) &&
+    Array.isArray(slot.prepared) &&
+    Array.isArray(slot.flow) &&
+    list(slot.prepared, row =>
+      typeof row.id === 'string' && stringFields(row, ['skillId', 'skillGroupId', 'alias', 'skillSource', ...agentKeys])
+      && (row.extraMods == null || record(row.extraMods)) && list(row.memberAgents, validMember),
+    ) &&
+    list(slot.flow, row =>
+      typeof row.id === 'string' && typeof row.preparedId === 'string' &&
+      stringFields(row, ['ownerAgentId', 'staggerPhase', 'critMode', 'elementOverride', ...agentKeys])
+      && usableBuffOverride(row.buffOverrides)
+      && list(row.memberOverrides, member => validMember(member) && usableBuffOverride(member.buffOverrides)),
+    ) &&
+    new Set(slot.prepared.map(row => row.id)).size === slot.prepared.length &&
+    new Set(slot.flow.map(row => row.id)).size === slot.flow.length,
+  ) && new Set(value.flatMap(slot => slot.flow.map((row: { id: string }) => row.id))).size
+    === value.reduce((count, slot) => count + slot.flow.length, 0)
+}
+
+function isolated(raw: unknown, id: string, name: string, reason: string): IsolatedSkillFlowVariant {
+  return { id, name, kind: 'isolated', reason, rawJson: JSON.stringify(raw) ?? 'null' }
+}
+
+/** 每条独立解析，隔离项的 JSON 字符串不受旧字段转换、导出清洗、合并映射影响。 */
+export function normalizeFlowVariantArchive(value: unknown): SkillFlowVariantArchive {
+  if (!record(value) || !Array.isArray(value.variants) || value.variants.length === 0) {
+    return { activeId: null, variants: [isolated(value, 'isolated-1', '损坏的流程存档', '流程列表结构无效')] }
+  }
+  const ids = new Set<string>()
+  const reserved = new Set(value.variants.flatMap(item => record(item) && typeof item.id === 'string' ? [item.id] : []))
+  const variants = value.variants.map((raw, index): SkillFlowVariant => {
+    const item = record(raw) ? raw : null
+    const preferredId = typeof item?.id === 'string' && item.id.trim() ? item.id : null
+    const name = typeof item?.name === 'string' && item.name.trim() ? item.name : `流程 ${index + 1}`
+    let id = preferredId
+    if (!id || ids.has(id)) {
+      let suffix = index + 1
+      while (reserved.has(`isolated-${suffix}`) || ids.has(`isolated-${suffix}`)) suffix++
+      id = `isolated-${suffix}`
+      ids.add(id)
+      return isolated(raw, id, name, preferredId ? '流程编号重复' : '缺少流程编号')
+    }
+    ids.add(id)
+    if (item?.kind === 'isolated' && typeof item.rawJson === 'string' && typeof item.reason === 'string') {
+      return { id, name, kind: 'isolated', rawJson: item.rawJson, reason: item.reason }
+    }
+    if (item?.kind !== 'editable' || !usableSlots(item.slots)) {
+      return isolated(raw, id, name, '准备阶段或流程结构无效')
+    }
+    if (containsRetiredSkillData(item.slots)) return isolated(raw, id, name, '使用已退役的招式数据')
+    return { id, name, kind: 'editable', slots: item.slots }
+  })
+  const editable = variants.filter(row => row.kind === 'editable')
+  return { activeId: editable.find(row => row.id === value.activeId)?.id ?? editable[0]?.id ?? null, variants }
+}
+
+export function isEditableFlow(variant: SkillFlowVariant): variant is EditableSkillFlowVariant {
+  return variant.kind === 'editable'
+}
+
+export function activeFlowVariant(archive: SkillFlowVariantArchive): EditableSkillFlowVariant | undefined {
+  return archive.variants.find((row): row is EditableSkillFlowVariant => isEditableFlow(row) && row.id === archive.activeId)
+}
+
+export function activeSchemeSlots(value: SchemeFlowStorage): SchemeSlot[] | undefined {
+  return value.flowVariants !== undefined ? activeFlowVariant(normalizeFlowVariantArchive(value.flowVariants))?.slots ?? [] : value.slots
+}
+
+/** 列表摘要只数当前套，依赖收集则遍历所有健康套。 */
+export function allEditableSchemeSlots(value: SchemeFlowStorage | null | undefined): SchemeSlot[] {
+  if (!value) return []
+  return value.flowVariants !== undefined
+    ? normalizeFlowVariantArchive(value.flowVariants).variants.filter(isEditableFlow).flatMap(row => row.slots)
+    : value.slots ?? []
+}
+
+export function mapEditableFlowSlots(
+  archive: SkillFlowVariantArchive,
+  mapSlots: (slots: SchemeSlot[]) => SchemeSlot[],
+): SkillFlowVariantArchive {
+  const normalized = normalizeFlowVariantArchive(archive)
+  return { ...normalized, variants: normalized.variants.map(row => isEditableFlow(row) ? { ...row, slots: mapSlots(row.slots) } : row) }
+}
+
+export function flowVariantRecoveryFile(variant: IsolatedSkillFlowVariant): string {
+  let raw: unknown = variant.rawJson
+  try {
+    raw = JSON.parse(variant.rawJson)
+  } catch {
+    // 即使隔离信封里的原文不是 JSON，也把原始字符留给用户追溯。
+  }
+  return JSON.stringify({
+    type: 'zzz-hp-skill-flow-recovery',
+    version: 1,
+    name: variant.name,
+    reason: variant.reason,
+    raw,
+  }, null, 2)
+}
+
+export function uniqueFlowName(variants: SkillFlowVariant[], base: string): string {
+  const names = new Set(variants.map(row => row.name))
+  if (!names.has(base)) return base
+  let n = 2
+  while (names.has(`${base} (${n})`)) n++
+  return `${base} (${n})`
+}
+
+export function duplicateFlowSlots(slots: SchemeSlot[]): SchemeSlot[] {
+  return JSON.parse(JSON.stringify(slots)) as SchemeSlot[]
+}

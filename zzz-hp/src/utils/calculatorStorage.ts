@@ -1,3 +1,4 @@
+import { allEditableSchemeSlots } from './skillFlowVariants'
 /**
  * 计算页共享 IndexedDB 存档模块（P2）
  *
@@ -34,7 +35,7 @@ import {
 /** 可读的数据库结构：对象仓库与主键。命名属于 Spec 的可裁量区。 */
 export const CALCULATOR_STORAGE_SCHEMA = {
   databaseName: 'zzz-hp-calculator-storage',
-  version: 2,
+  version: 3,
   stores: {
     /** 方案正文，按业务 ID 存整条 `DamageCalcHistoryEntry` */
     schemes: { keyPath: 'id' },
@@ -155,7 +156,7 @@ export interface StoredSchemeRecord {
 }
 
 /** 草稿正文（`slots` 与 `savedAt` 分开落盘） */
-type WorkingDraftBody = Omit<DamageCalcWorkingDraft, 'slots' | 'savedAt'>
+type WorkingDraftBody = Omit<DamageCalcWorkingDraft, 'slots' | 'flowVariants' | 'savedAt'>
 
 interface DraftBodyRecord {
   part: typeof DRAFT_BODY_PART
@@ -165,7 +166,8 @@ interface DraftBodyRecord {
 interface DraftSlotsRecord {
   part: typeof DRAFT_SLOTS_PART
   present: true
-  slots: SchemeSlot[]
+  slots?: SchemeSlot[]
+  flowVariants?: DamageCalcWorkingDraft['flowVariants']
 }
 
 interface DraftMetaRecord {
@@ -399,7 +401,7 @@ function buildSchemeListEntry(entry: DamageCalcHistoryEntry, revision: number): 
 /** 按 `slots[].prepared[].skillId` 收集引用指定普通招式的准备条目实例 ID */
 function collectPreparedSkillInstanceIds(entry: DamageCalcHistoryEntry, skillId: string): string[] {
   const instanceIds: string[] = []
-  for (const slot of entry.slots ?? []) {
+  for (const slot of allEditableSchemeSlots(entry)) {
     for (const prepared of slot?.prepared ?? []) {
       if (prepared?.skillId === skillId) instanceIds.push(prepared.id)
     }
@@ -411,18 +413,19 @@ interface SplitDraftResult {
   body: WorkingDraftBody
   savedAt: number
   slotsPresent: boolean
-  slots: SchemeSlot[]
+  slots?: SchemeSlot[]
+  flowVariants?: DamageCalcWorkingDraft['flowVariants']
 }
 
 function splitDraft(draft: DamageCalcWorkingDraft): SplitDraftResult {
   const savedAt = typeof draft.savedAt === 'number' ? draft.savedAt : Date.now()
-  const { slots: _slots, savedAt: _savedAt, ...body } = draft
+  const { slots: _slots, flowVariants, savedAt: _savedAt, ...body } = draft
   return {
     body: body as WorkingDraftBody,
     savedAt,
     // 只有明确的数组才算「有 slots」：缺省（含 undefined 自有属性）保持缺省，交给恢复端从命名方案补齐。
-    slotsPresent: Array.isArray(draft.slots),
-    slots: Array.isArray(draft.slots) ? draft.slots : [],
+    slotsPresent: flowVariants !== undefined || Array.isArray(draft.slots),
+    ...(flowVariants !== undefined ? { flowVariants } : { slots: Array.isArray(draft.slots) ? draft.slots : [] }),
   }
 }
 
@@ -435,7 +438,10 @@ function assembleDraft(
   // 版本号保留在元数据里继续递增，避免陈旧标签以旧版本覆写。
   if (!bodyRecord && !slotsRecord) return null
   const draft = { ...(bodyRecord?.body ?? {}), savedAt: metaRecord?.savedAt ?? 0 } as DamageCalcWorkingDraft
-  if (slotsRecord?.present) draft.slots = slotsRecord.slots
+  if (slotsRecord?.present) {
+    if (slotsRecord.flowVariants !== undefined) draft.flowVariants = slotsRecord.flowVariants
+    else draft.slots = slotsRecord.slots
+  }
   return draft
 }
 
@@ -564,14 +570,14 @@ function writeDraftRecords(
   const snapshot = draft.panelState == null && previousDraft?.panelState != null
     ? { ...draft, panelState: previousDraft.panelState }
     : draft
-  const { body, savedAt, slotsPresent, slots } = splitDraft(snapshot)
+  const { body, savedAt, slotsPresent, slots, flowVariants } = splitDraft(snapshot)
   const store = tx.objectStore('draft')
   if (writeMode !== 'slots-only') {
     store.put({ part: DRAFT_BODY_PART, body } satisfies DraftBodyRecord)
   }
   if (writeMode !== 'body-only') {
     if (slotsPresent) {
-      store.put({ part: DRAFT_SLOTS_PART, present: true, slots } satisfies DraftSlotsRecord)
+      store.put({ part: DRAFT_SLOTS_PART, present: true, ...(flowVariants !== undefined ? { flowVariants } : { slots }) } satisfies DraftSlotsRecord)
     } else {
       store.delete(DRAFT_SLOTS_PART)
     }
@@ -642,7 +648,7 @@ async function isolateDamagedStoredSchemes(tx: IDBTransaction, records: StoredSc
   return ids
 }
 
-/** 升级只新增隔离区，首次建库才写入种子。 */
+/** v3 防止不认识多流程的旧版继续写盘，不重写旧正文；首次建库才写入种子。 */
 function upgradeCalculatorStorageSchema(
   request: IDBOpenDBRequest,
   oldVersion: number,

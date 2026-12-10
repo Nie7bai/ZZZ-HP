@@ -114,6 +114,9 @@ import {
 } from '@/utils/flowBuffTable'
 
 const props = defineProps<{
+  flowGeneration?: number
+  flowEditable?: boolean
+  allFlowSlots?: SchemeSlot[]
   teamSlots: TeamSlot[]
   agents: AgentBuffDoc[]
   hits?: ResolvedHit[]
@@ -599,6 +602,17 @@ const detail = ref<
 const detailReturnStack = ref<NonNullable<typeof detail.value>[]>([])
 
 const flowGroupTuneId = ref<string | null>(null)
+
+watch(() => props.flowGeneration, () => {
+  detail.value = null
+  detailReturnStack.value = []
+  flowGroupTuneId.value = null
+  buffOverrideEntryId.value = null
+  flowDraggingId.value = null
+  prepDraggingId.value = null
+  pinnedFlowCardLink.value = null
+  hoveredFlowCardLink.value = null
+})
 /** 组内新建：绑定到当前编辑中的技能组 id */
 const customFormOwnerGroupId = ref<string | null>(null)
 const showCustomGroupForm = ref(false)
@@ -2683,9 +2697,10 @@ async function saveDetailNote(): Promise<boolean> {
 
 /** 保存本页可编辑内容：本方案显示名 + 备注（招式定义仍只读） */
 async function saveDetailPage() {
+  const flowGeneration = props.flowGeneration
   const prepared = detailPrepared.value
   const alias = detailDraft.alias.trim()
-  if (!(await saveDetailNote())) return
+  if (!(await saveDetailNote()) || flowGeneration !== props.flowGeneration) return
   if (prepared && (prepared.alias ?? '') !== (alias || null)) {
     updatePrepared(prepared.id, { alias: alias || null })
   }
@@ -2701,6 +2716,7 @@ function resetDetailNote() {
 }
 
 async function saveDetailSkill() {
+  const flowGeneration = props.flowGeneration
   const skill = detailSkill.value
   if (!skill || skill.source !== 'custom' || detail.value?.kind !== 'library') return
   const name = detailDraft.name.trim()
@@ -2729,6 +2745,7 @@ async function saveDetailSkill() {
     return
   }
   clearSkillNoteOverride(skill.id)
+  if (flowGeneration !== props.flowGeneration) return
   syncPreparedAgentsForSkill(skill.id, detailDraft.damageType)
   detailDraft.intrinsicMultipliers = intrinsicMultipliers
   detailSaveHint.value = '已保存'
@@ -2736,7 +2753,7 @@ async function saveDetailSkill() {
 
 /** 已保存方案的引用只读查询（IDB 侧按 slots[].prepared[].skillId），等读完再提示 */
 async function skillRefPlaces(skillId: string): Promise<{ inCurrent: boolean; inSaved: boolean }> {
-  const inCurrent = slots.value.some((slot) =>
+  const inCurrent = (props.allFlowSlots ?? slots.value).some((slot) =>
     slot.prepared.some((item) => item.skillId === skillId),
   )
   const references = await findSchemeSkillReferences(skillId)
@@ -2756,9 +2773,9 @@ async function deleteCustomSkill(skill: Skill) {
   const { inCurrent, inSaved } = places
   let message = `删除自定义招式「${skill.name}」？`
   if (inCurrent && inSaved) {
-    message = `「${skill.name}」还在当前编辑的流程里，也有已保存的方案在用。删除后那些条目会显示招式已删除且不出伤。确定删除？`
+    message = `「${skill.name}」还在当前方案的流程里，也有已保存的方案在用。删除后那些条目会显示招式已删除且不出伤。确定删除？`
   } else if (inCurrent) {
-    message = `「${skill.name}」还在当前编辑的流程里。删除后那些条目会显示招式已删除且不出伤。确定删除？`
+    message = `「${skill.name}」还在当前方案的流程里。删除后那些条目会显示招式已删除且不出伤。确定删除？`
   } else if (inSaved) {
     message = `「${skill.name}」仍被已保存的方案使用。删除后那些条目会显示招式已删除且不出伤。确定删除？`
   }
@@ -3298,8 +3315,10 @@ const showcaseTitle = computed(() => {
           </button>
         </div>
 
+        <slot name="flow-variants" />
         <div class="modal-body">
-          <p v-if="!currentAgentId" class="empty-hint modal-empty">请先在编队里选择角色。</p>
+          <p v-if="flowEditable === false" class="empty-hint modal-empty">没有可编辑的流程。可以新建空流程，或导出损坏流程的原始数据尝试恢复。</p>
+          <p v-else-if="!currentAgentId" class="empty-hint modal-empty">请先在编队里选择角色。</p>
 
           <div v-else class="flow-grid" :class="`tab-${modalTab}`">
             <div v-if="modalTab === 'prep'" class="flow-col">

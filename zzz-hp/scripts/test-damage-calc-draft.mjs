@@ -535,8 +535,8 @@ console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不�
     ) && (page.match(/restoreApplied = applyWorkingState\(/g) ?? []).length === 2,
   )
   check(
-    '源码：恢复只从命名方案补 slots 与 panelState',
-    /merged\.slots === undefined && scheme\.slots !== undefined/.test(page) &&
+    '源码：恢复只从命名方案补流程与 panelState',
+    /storedFlows\.slots === undefined && storedFlows\.flowVariants === undefined/.test(page) &&
       /merged\.panelState === undefined \|\| merged\.panelState === null/.test(page),
   )
   check(
@@ -581,7 +581,7 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
     extraGains: panel.extraGains,
     enemyInput: { ...panel.enemyInput },
   })
-  const schemeSlots = { value: [{ prepared: [], flow: [{ id: 'f1' }] }, { prepared: [], flow: [] }, { prepared: [], flow: [] }] }
+  const flowArchive = { value: { activeId: 'initial', variants: [{ id: 'initial', name: '流程 1', kind: 'editable', slots: [{ prepared: [], flow: [{ id: 'f1' }] }, { prepared: [], flow: [] }, { prepared: [], flow: [] }] }] } }
   const { captureWorkingDraft } = bindVueFunctions(
     new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
     ['captureWorkingDraft', 'cloneDraftAsPlainJson', 'cloneTeamSlots', 'captureSchemeSlotPanels', 'cloneConvertSlotPanels'],
@@ -593,7 +593,7 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
       selectedBangbooId: { value: 'none' },
       bangbooRefine: { value: 1 },
       panelCalcMode: { value: 'optimal' },
-      schemeSlots,
+      flowArchive,
       staggerPhase: { value: 'stagger' },
       multiSlotBuffSelection: reactive({ team: [], bySlot: {} }),
       envBuffMode: { value: 'none' },
@@ -648,7 +648,7 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
   )
 
   // 单行流程改动：只改 slots → slots-only，实际只发「草稿 slots」与「草稿 meta」两条写请求
-  schemeSlots.value[0].flow = [{ id: 'f2' }]
+  flowArchive.value.variants[0].slots[0].flow = [{ id: 'f2' }]
   const secondDraft = captureWorkingDraft()
   check('单行流程改动解析为 slots-only', resolveDraftWriteMode(secondDraft, firstDraft) === 'slots-only')
   const putParts = []
@@ -674,7 +674,7 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
   )
   check('第二次写入只推进草稿版本', secondSave.draftRevision === 2)
   const afterSlotsOnly = await storage.readRestoreSnapshot()
-  check('slots-only 后流程更新生效', afterSlotsOnly.draft?.slots?.[0]?.flow?.[0]?.id === 'f2')
+  check('slots-only 后流程更新生效', afterSlotsOnly.draft?.flowVariants?.variants?.[0]?.slots?.[0]?.flow?.[0]?.id === 'f2')
 }
 
 console.log(`\n结果：${passed} passed, ${failed} failed`)

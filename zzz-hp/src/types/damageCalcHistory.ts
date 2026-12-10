@@ -245,8 +245,24 @@ export interface SchemeSlot {
   flow: FlowEntry[]
 }
 
+/** 健康流程的编排；损坏条目的原始 JSON 不参与编辑、计算或引用改写。 */
+export type SkillFlowVariant =
+  | { id: string; name: string; kind: 'editable'; slots: SchemeSlot[] }
+  | { id: string; name: string; kind: 'isolated'; reason: string; rawJson: string }
+
+export interface SkillFlowVariantArchive {
+  activeId: string | null
+  variants: SkillFlowVariant[]
+}
+
+export interface SchemeFlowStorage {
+  /** 仅老存档使用；新存档以 flowVariants 为唯一来源。 */
+  slots?: SchemeSlot[]
+  flowVariants?: SkillFlowVariantArchive
+}
+
 /** 计算页当前工作草稿（刷新后恢复；不是方案库里的命名方案） */
-export interface DamageCalcWorkingDraft {
+export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
   savedAt: number
   loadedSchemeId: string
   teamSlots: DamageCalcTeamSlotSnapshot[]
@@ -265,7 +281,6 @@ export interface DamageCalcWorkingDraft {
   /** 每个角色的两份局外面板（面板导入 / 词条导入）与当前激活那份 */
   slotPanels?: Record<string, AgentPanelSources>
   convertSlotPanels?: DamageCalcConvertSlotPanels
-  slots?: SchemeSlot[]
   staggerPhase?: StaggerPhase
   multiSlotBuffSelection?: MultiSlotBuffSelection
   /** 危局/防卫/临界场地 Buff 筛选（跟草稿走，避免返回页面后重置并反写怪物） */
@@ -276,7 +291,7 @@ export interface DamageCalcWorkingDraft {
   envBuffNodeId?: string
 }
 
-export interface DamageCalcHistoryEntry {
+export interface DamageCalcHistoryEntry extends SchemeFlowStorage {
   /** 路径式 ID，等于 `${folder}/${name}`（根目录下为 `/name`） */
   id: string
   name: string
@@ -293,8 +308,6 @@ export interface DamageCalcHistoryEntry {
   slotPanels?: Record<string, AgentPanelSources>
   /** 转模增益角色局外面板（按 agentId） */
   convertSlotPanels?: DamageCalcConvertSlotPanels
-  /** 准备阶段 + 流程，按下标对齐 teamSlots */
-  slots?: SchemeSlot[]
   /** @deprecated 3.1.6.4 未上线遗留；v3 迁移时清除 */
   directEvents?: DamageEvent[]
   /** @deprecated 3.1.6.4 未上线遗留；v3 迁移时清除 */
@@ -345,6 +358,7 @@ export interface SchemeFolderMeta {
 
 /** 方案库存储结构（对齐 zzz-dev 路径树） */
 export const SCHEME_STORE_VERSION = 4
+export const MULTI_FLOW_SCHEME_PACK_VERSION = 5
 
 export interface SchemeStore {
   version: number

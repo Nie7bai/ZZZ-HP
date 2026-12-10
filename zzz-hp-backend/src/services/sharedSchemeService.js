@@ -65,7 +65,12 @@ export function sharedSchemeId(folder, name) {
 function collectSchemeRefs(entry) {
   const skillIds = new Set()
   const groupIds = new Set()
-  for (const slot of Array.isArray(entry?.slots) ? entry.slots : []) {
+  const slots = entry?.flowVariants === undefined
+    ? (Array.isArray(entry?.slots) ? entry.slots : [])
+    : (Array.isArray(entry.flowVariants?.variants) ? entry.flowVariants.variants : [])
+      .filter((variant) => variant?.kind === 'editable' && Array.isArray(variant.slots))
+      .flatMap((variant) => variant.slots)
+  for (const slot of slots) {
     for (const prepared of Array.isArray(slot?.prepared) ? slot.prepared : []) {
       if (prepared?.skillSource === 'custom') {
         const skillId = readString(prepared.skillId)
@@ -133,11 +138,11 @@ function getSchemeIssue(entry) {
   if (entry.folder != null && typeof entry.folder !== 'string') return '方案目录格式无效'
   if (!recordList(entry.teamSlots, true)) return '队伍槽位格式无效'
   if (entry.panelState != null && !isPlainObject(entry.panelState)) return '面板配置格式无效'
-  if (!recordList(entry.slots) || entry.slots?.some((slot) =>
+  if (entry.flowVariants === undefined && (!recordList(entry.slots) || entry.slots?.some((slot) =>
     !recordList(slot.prepared) || !recordList(slot.flow) ||
     slot.prepared?.some((row) => !recordList(row.memberAgents)) ||
     slot.flow?.some((row) => !recordList(row.memberOverrides)),
-  )) return '招式流程格式无效'
+  ))) return '招式流程格式无效'
   if (!Array.isArray(entry.teamSlots) && !Array.isArray(entry.slots)) return '缺少队伍及招式流程'
   return ''
 }
@@ -210,7 +215,10 @@ export function buildSharedSchemeRows(rawPack) {
     }
     let entry, dependencies
     try {
-      entry = migrateAttributeAnomalyNamingDeep(prepareCurrentSkillTargetDocument(original, '共用方案'))
+      const { flowVariants, ...config } = original
+      entry = migrateAttributeAnomalyNamingDeep(prepareCurrentSkillTargetDocument(config, '共用方案'))
+      // 多流程的读取端逐套校验并隔离，服务端不重写任何损坏套的现场。
+      if (flowVariants !== undefined) entry.flowVariants = flowVariants
       dependencies = migrateAttributeAnomalyNamingDeep(
         prepareCurrentSkillTargetDocument(rawDependencies, '共用方案依赖'),
       )
