@@ -40,6 +40,7 @@ const ANOMALY_KINDS = new Set<string>([
   'turbulence',
   'anomalyRelease',
   'radiance',
+  'additionalDamage',
 ])
 
 export function isAnomalyCalcKind(

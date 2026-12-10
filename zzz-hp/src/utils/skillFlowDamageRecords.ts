@@ -134,13 +134,47 @@ export function normalizeSkillFlowDamageRecords(value: unknown): SkillFlowDamage
   return value.map(normalizeRecord).filter((item): item is SkillFlowDamageRecord => item != null)
 }
 
-export function loadSkillFlowDamageRecords(): SkillFlowDamageRecord[] {
+export interface SkillFlowDamageRecordSnapshot {
+  records: SkillFlowDamageRecord[]
+  raw: string | null
+  readable: boolean
+}
+
+export function readSkillFlowDamageRecordSnapshot(): SkillFlowDamageRecordSnapshot {
   try {
-    if (typeof localStorage === 'undefined') return []
-    const parsed = JSON.parse(localStorage.getItem(SKILL_FLOW_DAMAGE_RECORD_KEY) ?? '[]')
-    return normalizeSkillFlowDamageRecords(parsed)
+    const raw = localStorage.getItem(SKILL_FLOW_DAMAGE_RECORD_KEY)
+    const parsed: unknown = JSON.parse(raw ?? '[]')
+    const records = normalizeSkillFlowDamageRecords(parsed)
+    return { records, raw, readable: Array.isArray(parsed) && parsed.length === records.length }
   } catch {
-    return []
+    return { records: [], raw: null, readable: false }
+  }
+}
+
+export function loadSkillFlowDamageRecords(): SkillFlowDamageRecord[] {
+  return readSkillFlowDamageRecordSnapshot().records
+}
+
+export type SkillFlowDamageRecordCommit =
+  | { status: 'saved'; raw: string }
+  | { status: 'conflict' | 'unreadable' | 'unavailable' | 'failed' }
+
+/** 比对和写入必须在同一个同源 Web Lock 内，两个标签页不能同时通过检查。 */
+export async function commitSkillFlowDamageRecords(
+  raw: string,
+  expected: Pick<SkillFlowDamageRecordSnapshot, 'raw' | 'readable'>,
+): Promise<SkillFlowDamageRecordCommit> {
+  if (!expected.readable) return { status: 'unreadable' }
+  const locks = globalThis.navigator?.locks
+  if (!locks) return { status: 'unavailable' }
+  try {
+    return await locks.request(SKILL_FLOW_DAMAGE_RECORD_KEY, () => {
+      if (localStorage.getItem(SKILL_FLOW_DAMAGE_RECORD_KEY) !== expected.raw) return { status: 'conflict' }
+      localStorage.setItem(SKILL_FLOW_DAMAGE_RECORD_KEY, raw)
+      return { status: 'saved', raw }
+    })
+  } catch {
+    return { status: 'failed' }
   }
 }
 

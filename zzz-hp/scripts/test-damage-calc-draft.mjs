@@ -1,7 +1,7 @@
 /**
  * 伤害计算页状态存储：工作草稿的三态落盘 + 恢复兜底（源码守卫）
  *
- * 背景（见 dev-docs/damage-calc-state-storage.md）：
+ * 背景（见 dev-docs/storage/damage-calc-state-storage.md）：
  * 「敌方与环境」（enemyInput）与「额外 Buff」（extraGains）**只存在于 panelState**，
  * 而草稿落盘曾会在「取不到子组件快照」时写 `null` → 恢复端静默跳过 → 两块被默认值永久覆盖，
  * 只有从方案库手动重载才能救回。
@@ -101,14 +101,16 @@ const page = readFileSync(
   'utf8',
 )
 check(
-  '草稿捕获不再把 panelState 写成 null',
-  page.includes('...(withTalent ? { panelState: withTalent } : {})'),
+  '草稿捕获不再把 panelState 写成 null（取不到快照时不带该键）',
+  /\.\.\.\(panelState\s*\n\s*\? \{\s*\n\s*panelState: \{/.test(page) &&
+    page.includes('return cloneDraftAsPlainJson(raw)'),
 )
 check('草稿捕获不再无条件写 panelState: withTalent', !page.includes('panelState: withTalent,'))
 check(
-  '恢复时草稿缺快照 → 回退当前高亮方案',
-  page.includes('const fallbackPanelState = draft.panelState') &&
-    page.includes('panelState: draft.panelState ?? fallbackPanelState'),
+  '恢复时用同一事务快照回填缺字段草稿（不再读旧键）',
+  page.includes('readRestoreSnapshot()') &&
+    page.includes('fillDraftFromScheme(draft, snapshot.scheme)') &&
+    page.includes('fallbackSlots: snapshot.scheme?.slots'),
 )
 check(
   '环境筛选：目录为空时不清 id（且有恢复守卫）',
@@ -139,7 +141,7 @@ check(
 )
 check(
   '源码：载入方案时先登记 id 再灌状态（回退读到的才是当前方案）',
-  /function loadHistoryEntry\(entry: DamageCalcHistoryEntry\) \{[\s\S]{0,300}activeHistoryId\.value = entry\.id[\s\S]{0,160}applyWorkingState\(/.test(
+  /async function loadHistoryEntry\(id: string\)[\s\S]{0,1200}activeHistoryId\.value = id[\s\S]{0,160}applyWorkingState\(/.test(
     page,
   ),
 )
@@ -251,22 +253,26 @@ check(
   '源码：草稿写失败/被抢先都有可见提示',
   page.includes('draftSaveWarning') && page.includes('draft-save-warning'),
 )
+const saveSchemeSource = /async function saveHistoryEntry\([\s\S]*?\n}\r?\n/.exec(page)?.[0] ?? ''
+const overwriteSchemeSource = /async function overwriteHistoryEntry\([\s\S]*?\n}\r?\n/.exec(page)?.[0] ?? ''
 check(
-  '源码：方案保存/覆盖/方案库改动后都检查写盘结果',
-  (page.match(/takeSchemeStoreWriteFailed\(\)/g) ?? []).length >= 3,
+  '源码：方案保存/覆盖等事务成功才提示成功，失败保留编辑并报错',
+  /await saveCatalogScheme\([\s\S]*?\n\s*} catch[\s\S]*?保存失败[\s\S]*?已保存/.test(saveSchemeSource) &&
+    /await saveCatalogScheme\([\s\S]*?\n\s*} catch[\s\S]*?applySchemeConflict\([\s\S]*?已用当前配置覆盖/.test(overwriteSchemeSource),
+)
+const historyPage = readFileSync(
+  new URL('../src/components/calculator/DamageCalcHistorySection.vue', import.meta.url),
+  'utf8',
 )
 check(
-  '源码：用量统计算的是整个源的占用（不只方案库那个 key）',
-  readFileSync(
-    new URL('../src/components/calculator/DamageCalcHistorySection.vue', import.meta.url),
-    'utf8',
-  ).includes('localStorageUsageBytes()'),
+  '源码：用量与额度采用浏览器站点估算',
+  /await navigator\.storage\?\.estimate\?\.\(\)/.test(historyPage) &&
+    historyPage.includes('estimate?.usage') && historyPage.includes('estimate?.quota'),
 )
+const searchSource = /function onSearchInput\([\s\S]*?\n}\r?\n/.exec(historyPage)?.[0] ?? ''
 check(
-  '源码：用量全量扫描带缓存（搜索每敲一个字都重算会很浪费）',
-  readFileSync(new URL('../src/utils/damageCalcHistory.ts', import.meta.url), 'utf8').includes(
-    'usageCache',
-  ),
+  '源码：方案检索不会重新估算站点容量',
+  searchSource.includes('searchQuery.value') && !searchSource.includes('refreshStorageEstimate'),
 )
 
 console.log('[6] 读盘不再回写（省 IO，且不会用陈旧视图覆盖别的标签页）')
@@ -484,6 +490,191 @@ console.log('\n[七类修复 R7] 真实 loadSnapshot 的加载/重放/关闭生�
   const scheme = listAllDamageCalcHistory().find(item => item.name === '事件元素')
   check('E7 actual scheme save/read preserves own fields', !!saved && scheme.slots[0].flow[0].memberOverrides[0].elementOverride === '冰')
   check('E7 scheme invalid event remains automatic', scheme.slots[0].flow.length === 3 && !Object.hasOwn(scheme.slots[0].flow[2], 'elementOverride'))
+}
+
+console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不写盘')
+
+{
+  const { resolveDraftWriteMode } = await import('../src/utils/draftWriteMode.ts')
+  const baseline = draftBase({
+    savedAt: 100,
+    slots: [{ prepared: [], flow: [{ id: 'a' }] }],
+  })
+  check(
+    '只有 savedAt 变化（采集时间）→ 不写盘',
+    resolveDraftWriteMode({ ...baseline, savedAt: 200 }, baseline) === null,
+  )
+  check(
+    '单行流程改动 → slots-only',
+    resolveDraftWriteMode(
+      { ...baseline, savedAt: 300, slots: [{ prepared: [], flow: [{ id: 'b' }] }] },
+      baseline,
+    ) === 'slots-only',
+  )
+  check(
+    '无变化重复触发 → null（同一轮合并）',
+    resolveDraftWriteMode({ ...baseline, savedAt: 400 }, baseline) === null &&
+      resolveDraftWriteMode({ ...baseline, savedAt: 500 }, baseline) === null,
+  )
+  check(
+    '只改主体 → body-only',
+    resolveDraftWriteMode({ ...baseline, savedAt: 600, activeSlot: 2 }, baseline) === 'body-only',
+  )
+  check(
+    '主体与流程同时改 → full',
+    resolveDraftWriteMode(
+      { ...baseline, savedAt: 700, activeSlot: 2, slots: [{ prepared: [], flow: [{ id: 'c' }] }] },
+      baseline,
+    ) === 'full',
+  )
+  check('没有本地基准 → full', resolveDraftWriteMode(baseline, null) === 'full')
+  check(
+    '源码：等待 applyWorkingState 恢复完成后才取比较基准（不再与恢复同一拍）',
+    /await restoreApplied\s*\n[\s\S]{0,600}await nextTick\(\)[\s\S]{0,800}lastPersistedDraft = captureWorkingDraft\(\)/.test(
+      page,
+    ) && (page.match(/restoreApplied = applyWorkingState\(/g) ?? []).length === 2,
+  )
+  check(
+    '源码：恢复只从命名方案补 slots 与 panelState',
+    /merged\.slots === undefined && scheme\.slots !== undefined/.test(page) &&
+      /merged\.panelState === undefined \|\| merged\.panelState === null/.test(page),
+  )
+  check(
+    '源码：读取失败不置 draftHydrated（暂停写入、保留编辑）',
+    /if \(!snapshot\) \{[\s\S]{0,400}draftHydrated = false[\s\S]{0,800}return/.test(page),
+  )
+  check(
+    '源码：冲突后普通 autosave 不刷新重试基准',
+    page.includes('if (!draftSaveConflict.value) draftSaveConflict.value = error.conflicts'),
+  )
+}
+
+console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷贝成 plain JSON 再落盘')
+
+{
+  const { IDBFactory, IDBObjectStore } = await import('fake-indexeddb')
+  const { reactive, isReactive } = await import('vue')
+  const { createCalculatorStorage } = await import('../src/utils/calculatorStorage.ts')
+  const { resetSchemeExcludedPanelFields } = await import('../src/types/calculatorPanel.ts')
+  const { bindVueFunctions } = await import('./_vueSetupHarness.mjs')
+  const { resolveDraftWriteMode } = await import('../src/utils/draftWriteMode.ts')
+
+  // 真实页面：面板快照里的敌人各元素抗性与额外 Buff 都是 Vue 响应式对象
+  const panel = reactive({
+    baseDamageSource: 'atk',
+    externalPanel: { atk: 3000, critRate: 0.5 },
+    extraGains: [
+      {
+        id: 'g1',
+        name: '测试',
+        applySlot: 0,
+        sourceSlot: 0,
+        effects: [{ id: 'e1', stat: 'atk', value: 10, conditions: { damageTypes: ['normal'] } }],
+      },
+    ],
+    enemyInput: { level: 60, elementResistance: { 物理: 0.2, 火: 0.1 } },
+  })
+  // 与 PanelCalcSection.getSnapshot() 一致：浅拷贝，内层仍是响应式代理
+  const getSnapshot = () => ({
+    baseDamageSource: panel.baseDamageSource,
+    externalPanel: { ...panel.externalPanel },
+    extraGains: panel.extraGains,
+    enemyInput: { ...panel.enemyInput },
+  })
+  const schemeSlots = { value: [{ prepared: [], flow: [{ id: 'f1' }] }, { prepared: [], flow: [] }, { prepared: [], flow: [] }] }
+  const { captureWorkingDraft } = bindVueFunctions(
+    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
+    ['captureWorkingDraft', 'cloneDraftAsPlainJson', 'cloneTeamSlots', 'captureSchemeSlotPanels', 'cloneConvertSlotPanels'],
+    {
+      panelCalcSectionRef: { value: { getSnapshot } },
+      skillTalentLevelsByAgent: reactive({}),
+      activeHistoryId: { value: '' },
+      activeSlot: { value: 0 },
+      selectedBangbooId: { value: 'none' },
+      bangbooRefine: { value: 1 },
+      panelCalcMode: { value: 'optimal' },
+      schemeSlots,
+      staggerPhase: { value: 'stagger' },
+      multiSlotBuffSelection: reactive({ team: [], bySlot: {} }),
+      envBuffMode: { value: 'none' },
+      envBuffVersion: { value: '' },
+      envBuffPhaseId: { value: '' },
+      envBuffFrontierId: { value: '' },
+      envBuffNodeId: { value: '' },
+      teamSlots: reactive([
+        { agentId: 'a', rank: 0, wengineId: 'w', wengineRefine: 1, twoPieceDriveDiscId: 'none', fourPieceDriveDiscId: 'none' },
+      ]),
+      slotPanels: reactive({}),
+      convertSlotPanels: reactive({}),
+      resetSchemeExcludedPanelFields,
+    },
+  )
+  check('（复现前提）原生结构化克隆拒绝响应式面板快照', (() => {
+    try {
+      structuredClone({ panelState: getSnapshot() })
+      return false
+    } catch (error) {
+      return error?.name === 'DataCloneError'
+    }
+  })())
+
+  const firstDraft = captureWorkingDraft()
+  check(
+    'captureWorkingDraft 输出 plain JSON（面板内层不再是响应式代理）',
+    !!firstDraft &&
+      !isReactive(firstDraft) &&
+      !isReactive(firstDraft.panelState?.enemyInput?.elementResistance) &&
+      !isReactive(firstDraft.panelState?.extraGains?.[0]?.effects?.[0]?.conditions?.damageTypes),
+  )
+  let cloneError = null
+  try {
+    structuredClone(firstDraft)
+  } catch (error) {
+    cloneError = error
+  }
+  check('captureWorkingDraft 产物可被原生结构化克隆', cloneError === null, cloneError ? String(cloneError) : '')
+
+  const storage = createCalculatorStorage({
+    factory: new IDBFactory(),
+    databaseName: 'zzz-hp-draft-reactive-' + Date.now(),
+  })
+  const firstSave = await storage.saveWorkingDraft({ draft: firstDraft, writeMode: 'full', expected: { draftRevision: 0 } })
+  check('首次真实写入成功（不再 DataCloneError）', firstSave.draftRevision === 1, 'draftRevision=' + firstSave.draftRevision)
+  const restoredSnapshot = await storage.readRestoreSnapshot()
+  check('落盘后敌人各元素抗性完整', restoredSnapshot.draft?.panelState?.enemyInput?.elementResistance?.['火'] === 0.1)
+  check(
+    '落盘后额外 Buff 卡片结构完整',
+    restoredSnapshot.draft?.panelState?.extraGains?.[0]?.effects?.[0]?.conditions?.damageTypes?.[0] === 'normal',
+  )
+
+  // 单行流程改动：只改 slots → slots-only，实际只发「草稿 slots」与「草稿 meta」两条写请求
+  schemeSlots.value[0].flow = [{ id: 'f2' }]
+  const secondDraft = captureWorkingDraft()
+  check('单行流程改动解析为 slots-only', resolveDraftWriteMode(secondDraft, firstDraft) === 'slots-only')
+  const putParts = []
+  const originalPut = IDBObjectStore.prototype.put
+  IDBObjectStore.prototype.put = function (value, key) {
+    putParts.push(value?.part)
+    return originalPut.call(this, value, key)
+  }
+  let secondSave
+  try {
+    secondSave = await storage.saveWorkingDraft({
+      draft: secondDraft,
+      writeMode: 'slots-only',
+      expected: { draftRevision: firstSave.draftRevision },
+    })
+  } finally {
+    IDBObjectStore.prototype.put = originalPut
+  }
+  check(
+    '单行次数更改只写草稿 slots、草稿 meta 两条请求',
+    putParts.length === 2 && putParts.includes('slots') && putParts.includes('meta'),
+    'parts=' + putParts.join(','),
+  )
+  check('第二次写入只推进草稿版本', secondSave.draftRevision === 2)
+  const afterSlotsOnly = await storage.readRestoreSnapshot()
+  check('slots-only 后流程更新生效', afterSlotsOnly.draft?.slots?.[0]?.flow?.[0]?.id === 'f2')
 }
 
 console.log(`\n结果：${passed} passed, ${failed} failed`)

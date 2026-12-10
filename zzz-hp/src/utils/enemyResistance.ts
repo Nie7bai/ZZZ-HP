@@ -58,8 +58,12 @@ export function createDefaultElementResistance(): Record<
   }
 }
 
-/** 未选怪物时的默认敌方防御 */
-export const DEFAULT_ENEMY_DEFENSE = 953
+/**
+ * 未选怪物时的默认敌方防御。
+ *
+ * 2026-12-01 需求方改为与预设一致的精确值 952.8（原 953）；预设档位见 `enemyInputPresets.ts`。
+ */
+export const DEFAULT_ENEMY_DEFENSE = 952.8
 
 export function normalizeDamageEnemyInput(
   input: Partial<DamageEnemyInput> | null | undefined,

@@ -71,6 +71,7 @@ const isClient = typeof window !== 'undefined'
       >
         <p v-if="props.title" class="info-tip-title">{{ props.title }}</p>
         <p v-if="props.text" class="info-tip-text">{{ props.text }}</p>
+        <slot />
         <ul v-if="props.items.length" class="info-tip-list">
           <li v-for="item in props.items" :key="item">{{ item }}</li>
         </ul>

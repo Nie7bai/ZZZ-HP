@@ -12,11 +12,22 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { spawnSync } from 'node:child_process'
+import pool from '../src/config/db.js'
+import { runAffixPresetRestore } from './restore-affix-preset.mjs'
+import { prepareAffixPresetImport } from './import-affix-preset.mjs'
 import {
   normalizeEntryPayload,
   replaceAffixPresetHandler,
 } from '../src/controllers/affixPresetController.js'
-import { findDuplicateSortValue, replaceAffixPreset } from '../src/services/affixPresetService.js'
+import {
+  findDuplicateSortValue, replaceAffixPreset, createAffixPresetScheme,
+  renameAffixPresetScheme, deleteAffixPresetScheme,
+} from '../src/services/affixPresetService.js'
 
 /** 假 res：只用得上 status().json() 链（与 utils/response.js 的用法一致） */
 function createRes() {
@@ -264,4 +275,170 @@ test('buildAffixEffectTemplate：十格形态 panel 是 count，其余 panel/gai
   assert.equal(gain.allocation, 'effect')
   assert.equal(gain.spec.stage, 'combatPreConvert')
   assert.equal(gain.spec.conditions.skillTargets[0].skillType, 'basic')
+})
+const emptyScheme = { name: '第一套', entries: [], groups: [] }
+const silence = () => {}
+
+test('恢复预检拒绝整份备份中的坏方案，正式和 dry 均不调用写入', async () => {
+  for (const [scheme, reason] of [
+    [{ entries: [], groups: [] }, /名称须为非空字符串/],
+    [{ ...emptyScheme, name: '　 ' }, /名称须为非空字符串/],
+    [{ ...emptyScheme, name: 42 }, /名称须为非空字符串/],
+    [{ ...emptyScheme, name: '  第一套 ' }, /方案名称重复/],
+    [{ ...emptyScheme, name: '第二套', entries: undefined }, /entries 须明确提供数组/],
+    [{ ...emptyScheme, name: '第二套', groups: {} }, /groups 须明确提供数组/],
+    [{ ...emptyScheme, name: '第二套', groups: [null] }, /分组不是对象/],
+    [{ ...emptyScheme, name: '第二套', entries: [entry('a', 1, { target: '' })] }, /缺少效果模板/],
+    [{ ...emptyScheme, name: '第二套', entries: [entry('a', 1), entry('a', 2)] }, /条目 id 重复/],
+    [{ ...emptyScheme, name: '第二套', groups: [{ name: 'g', sortOrder: 1 }, { name: 'g', sortOrder: 2 }] }, /分组 name 重复/],
+  ]) {
+    for (const dryRun of [false, true]) {
+      const replace = () => assert.fail('只要后一套错误，前一套也不能写')
+      await assert.rejects(runAffixPresetRestore({ schemes: [emptyScheme, scheme] }, { dryRun, replace, log: silence }), reason)
+    }
+  }
+})
+
+test('恢复预检与正式入口使用相同的归一名称，明确的空数组可以恢复', async () => {
+  const payload = { affixPresets: { schemes: [{ ...emptyScheme, name: ' 第一套 ' }] } }
+  const calls = []
+  const replace = async (value) => { calls.push(value); return value }
+  await runAffixPresetRestore(payload, { dryRun: true, replace, log: silence })
+  assert.deepEqual(calls, [])
+  await runAffixPresetRestore(payload, { replace, log: silence })
+  assert.deepEqual(calls, [{ scheme: '第一套', entries: [], groups: [] }])
+})
+
+test('真实恢复 CLI 在两种模式均拒绝空名，合法 dry 完成且不连接数据库', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'affix-restore-test-'))
+  const file = join(dir, 'backup.json')
+  const restore = fileURLToPath(new URL('./restore-affix-preset.mjs', import.meta.url))
+  const env = { ...process.env, DB_HOST: '127.0.0.1', DB_PORT: '1', DB_USER: 'mock', DB_PASSWORD: 'mock', DB_NAME: 'mock' }
+  try {
+    await writeFile(file, JSON.stringify({ schemes: [emptyScheme, { ...emptyScheme, name: '' }] }))
+    for (const flags of [[], ['--dry']]) {
+      const result = spawnSync(process.execPath, [restore, file, ...flags], { env, encoding: 'utf8' })
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, /第 2 套方案名称须为非空字符串/)
+      assert.doesNotMatch(result.stderr, /ECONNREFUSED/)
+    }
+    await writeFile(file, JSON.stringify({ schemes: [emptyScheme] }))
+    const result = spawnSync(process.execPath, [restore, file, '--dry'], { env, encoding: 'utf8' })
+    assert.equal(result.status, 0)
+    assert.match(result.stdout, /--dry：未写库/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('官方预设替换：写失败正常回滚，回滚失败时销毁而不归还连接', async (t) => {
+  const writeError = new Error('write error')
+  const rollbackError = new Error('rollback error')
+  t.mock.method(pool, 'query', async (sql) => {
+    if (/information_schema.COLUMNS/.test(sql)) return [[{ n: 1 }]]
+    if (/is_default = 1/.test(sql)) return [[{ name: '默认' }]]
+    return [[]]
+  })
+  for (const failRollback of [false, true]) {
+    const calls = []
+    const mock = t.mock.method(pool, 'getConnection', async () => ({
+      beginTransaction() { calls.push('begin') },
+      async query(sql) {
+        if (sql.includes('SELECT')) return [[{ name: emptyScheme.name }]]
+        calls.push('write')
+        throw writeError
+      },
+      rollback() { calls.push('rollback'); if (failRollback) throw rollbackError },
+      commit() { assert.fail('失败后不得提交') },
+      release() { calls.push('release') },
+      destroy() { calls.push('destroy') },
+    }))
+    await assert.rejects(replaceAffixPreset({ ...emptyScheme, scheme: emptyScheme.name }), (error) => {
+      if (!failRollback) return error === writeError
+      assert.ok(error instanceof AggregateError)
+      assert.deepEqual(error.errors, [writeError, rollbackError])
+      return true
+    })
+    assert.deepEqual(calls, ['begin', 'write', 'rollback', failRollback ? 'destroy' : 'release'])
+    mock.mock.restore()
+  }
+})
+
+test('官方导入：显式的旧平铺格式仍写字面默认方案，缺失列表不猜作空数组', () => {
+  assert.deepEqual(prepareAffixPresetImport({ entries: [], groups: [] }), [
+    { scheme: '默认', entries: [], groups: [], isDefault: undefined },
+  ])
+  assert.throws(() => prepareAffixPresetImport({ entries: [] }), /groups 须明确提供数组/)
+  assert.throws(() => prepareAffixPresetImport({ entries: false, groups: [] }), /entries 须明确提供数组/)
+  assert.throws(() => prepareAffixPresetImport({ entries: [], groups: [], affixPresets: { schemes: null } }), /没有可恢复/)
+  assert.throws(() => prepareAffixPresetImport({
+    entries: [entry('a', 0, { group: '未定义' })], groups: [],
+  }), /不在 groups 列表/)
+})
+
+test('真实官方导入同时拒绝坏名单套和多套备份，不触碰数据库与备份目录', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'affix-import-test-'))
+  const file = join(dir, 'input.json')
+  const script = fileURLToPath(new URL('./import-affix-preset.mjs', import.meta.url))
+  const env = { ...process.env, DB_HOST: '127.0.0.1', DB_PORT: '1', DB_USER: 'mock', DB_PASSWORD: 'mock', DB_NAME: 'mock' }
+  try {
+    for (const [payload, expected] of [
+      [{ affixPresets: { schemes: [emptyScheme, { ...emptyScheme, name: ' ' }] } }, /第 2 套方案名称须为非空字符串/],
+      [{ schemes: [emptyScheme, { ...emptyScheme, name: '第二套', entries: 4 }] }, /entries 须明确提供数组/],
+      [{ entries: [] }, /groups 须明确提供数组/],
+    ]) {
+      await writeFile(file, JSON.stringify(payload))
+      for (const flags of [[], ['--dry']]) {
+        const result = spawnSync(process.execPath, [script, file, ...flags], { cwd: dir, env, encoding: 'utf8' })
+        assert.equal(result.status, 1)
+        assert.match(result.stderr, expected)
+        assert.doesNotMatch(result.stderr, /ECONNREFUSED/)
+      }
+    }
+    await writeFile(file, JSON.stringify({ entries: [], groups: [] }))
+    const valid = spawnSync(process.execPath, [script, file, '--dry'], { cwd: dir, env, encoding: 'utf8' })
+    assert.equal(valid.status, 0)
+    assert.match(valid.stdout, /方案「默认」：待写入 0 条 \/ 0 组/)
+    assert.deepEqual(await import('node:fs/promises').then((fs) => fs.readdir(dir)), ['input.json'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('官方预设新建、复制、重命名及删除复用失败连接销毁规则', async (t) => {
+  const writeError = new Error('write error')
+  const rollbackError = new Error('rollback error')
+  t.mock.method(pool, 'query', async (sql, params) => {
+    if (/information_schema.COLUMNS/.test(sql)) return [[{ n: 1 }]]
+    if (/is_default = 1/.test(sql)) return [[{ name: '默认' }]]
+    if (params?.[0] === '原方案') return [[{ name: '原方案', is_default: 0 }]]
+    return [[]]
+  })
+  for (const mutation of [
+    () => createAffixPresetScheme({ name: '新方案' }),
+    () => createAffixPresetScheme({ name: '新方案', copyFrom: '原方案' }),
+    () => renameAffixPresetScheme('原方案', '新方案'),
+    () => deleteAffixPresetScheme('原方案'),
+  ]) {
+    const calls = []
+    const mock = t.mock.method(pool, 'getConnection', async () => ({
+      beginTransaction() { calls.push('begin') },
+      async query(sql) {
+        if (sql.startsWith('SELECT')) return [[{ next_order: 1 }]]
+        calls.push('write')
+        throw writeError
+      },
+      rollback() { calls.push('rollback'); throw rollbackError },
+      commit() { assert.fail('失败后不得提交') },
+      release() { calls.push('release') },
+      destroy() { calls.push('destroy') },
+    }))
+    await assert.rejects(mutation(), (error) => {
+      assert.ok(error instanceof AggregateError)
+      assert.deepEqual(error.errors, [writeError, rollbackError])
+      return true
+    })
+    assert.deepEqual(calls, ['begin', 'write', 'rollback', 'destroy'])
+    mock.mock.restore()
+  }
 })

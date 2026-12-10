@@ -11,7 +11,7 @@
  * 3. 真实方案 fixture：改影画 / 改精炼 → 签名必变（本次 bug 的回归点）；
  * 4. 组件确实走这份单点字段表（防止有人再写回内联 JSON）。
  *
- * 链路依据见 dev-docs/affix-calc-manual.md §11.6。
+ * 链路依据见 dev-docs/calculator/affixes/affix-calc-manual.md §11.6。
  * 运行：npx vite-node scripts/test-skill-flow-hit-context.mjs
  */
 import fs from 'node:fs'

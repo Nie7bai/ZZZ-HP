@@ -34,9 +34,7 @@ import {
   allowedDamageTypesOf,
   buffStatLabelOf,
   buffStatUnitOf,
-  isPanelStatKey,
   isZoneTypeLocked,
-  statForZoneType,
   statRowsForZone,
 } from '@/utils/buffStatZones'
 import { damageTypeLabel, damageTypesLabel, BUFF_DAMAGE_TYPE_IDS } from '@/utils/buffDamageTypes'
@@ -282,53 +280,6 @@ function patchConvert<K extends keyof NonNullable<BuffEffect['convert']>>(
   })
 }
 
-type AdditionalScope = 'global' | 'polar' | 'skill' | 'skill-polar'
-
-/**
- * 「属性」下拉的候选：附加伤害只列**面板字段**（读触发者局内面板），
- * 其余增益乘区键选了也恒为 0，直接不列；已配成非面板属性的旧数据仍保留当前项，避免显示空。
- */
-const statZoneOptions = computed(() => {
-  if (kind.value !== 'additionalDamage') return BUFF_STAT_ZONES
-  const pickedType = props.row.damageTypes[0]
-  const usable = BUFF_STAT_ZONES.filter((item) => {
-    const stat = item.statsByType ? statForZoneType(item, pickedType) : item.stat
-    return isPanelStatKey(stat)
-  })
-  const currentId = zone.value?.id
-  if (currentId && !usable.some((item) => item.id === currentId)) {
-    const current = BUFF_STAT_ZONES.find((item) => item.id === currentId)
-    if (current) return [current, ...usable]
-  }
-  return usable
-})
-
-/** 作用范围 = 招式范围（全局/当前招式）× 是否仅极性紊乱，合并成一个下拉避免重复勾选 */
-const additionalDamageScope = computed<AdditionalScope>(() => {
-  const skill = skillLimited.value
-  const polar = first.value?.additionalDamage?.onlyPolarDisorder === true
-  if (skill) return polar ? 'skill-polar' : 'skill'
-  return polar ? 'polar' : 'global'
-})
-
-function onAdditionalDamageScopeChange(next: string) {
-  const scope = (next as AdditionalScope) ?? 'global'
-  const polar = scope === 'polar' || scope === 'skill-polar'
-  const limitSkill = scope === 'skill' || scope === 'skill-polar'
-  patchAll((effect) => {
-    effect.additionalDamage = {
-      ...(effect.additionalDamage ?? {}),
-      onlyPolarDisorder: polar,
-    }
-    if (effect.skillTargetsPendingReview) return
-    if (!limitSkill) {
-      setEffectSkillTargets(effect, [])
-    } else if (!getEffectSkillTargets(effect).length) {
-      setEffectSkillTargets(effect, [{ kind: 'skillType', skillType: 'basic' }])
-    }
-  })
-}
-
 function convertPreviewText() {
   const cv = convert.value
   const attrLabel =
@@ -563,14 +514,6 @@ const amountText = computed(() => {
     return `${formatCalcDecimal(valuePerStack.value)}${unitSuffix.value}×${maxStacks.value}层`
   }
   if (kind.value === 'convert') return convertSummaryLabel(first.value?.convert)
-  if (kind.value === 'additionalDamage') {
-    const perLevel = first.value?.additionalDamage?.ratioPercentPerLevel
-    const levelHint =
-      first.value?.additionalDamage?.ratioLevelSource && perLevel
-        ? ` + ${formatCalcDecimal(perLevel)}%/级`
-        : ''
-    return `${formatCalcDecimal(value.value)}%${levelHint}（×${formatCalcDecimal((value.value ?? 0) / 100)}） × ${statLabel(first.value.stat)}`
-  }
   return `${formatCalcDecimal(value.value)}${unitSuffix.value}`
 })
 
@@ -927,7 +870,7 @@ onBeforeUnmount(() => {
             <span>属性</span>
             <select :value="zone?.id ?? ''" @change="onZoneChange">
               <option v-if="!zone" value="" disabled>未找到当前属性</option>
-              <option v-for="item in statZoneOptions" :key="item.id" :value="item.id">
+              <option v-for="item in BUFF_STAT_ZONES" :key="item.id" :value="item.id">
                 {{ item.label }}
               </option>
             </select>
@@ -938,76 +881,11 @@ onBeforeUnmount(() => {
               <option value="fixed">固定</option>
               <option value="stacked">叠层</option>
               <option value="convert">转模</option>
-              <option value="additionalDamage">附加伤害</option>
-            </select>
+                </select>
           </label>
         </div>
 
-        <div v-if="kind === 'additionalDamage'" class="additional-block">
-          <div class="value-row">
-            <label class="inline-field">
-              <span>作用范围</span>
-              <select
-                :value="additionalDamageScope"
-                @change="onAdditionalDamageScopeChange(($event.target as HTMLSelectElement).value)"
-              >
-                <option value="global">全局</option>
-                <option value="skill">仅当前招式</option>
-              </select>
-            </label>
-            <label class="inline-field">
-              <span>倍率等级</span>
-              <select
-                :value="first?.additionalDamage?.ratioLevelSource ?? ''"
-                @change="
-                  patchAll((effect) => {
-                    const value = ($event.target as HTMLSelectElement).value
-                    effect.additionalDamage = {
-                      ...(effect.additionalDamage ?? {}),
-                      ratioLevelSource: (value || undefined) as never,
-                    }
-                  })
-                "
-              >
-                <option value="">固定倍率</option>
-                <option v-for="opt in SKILL_LEVEL_CONVERT_OPTIONS" :key="opt.id" :value="opt.id">
-                  {{ opt.label }}
-                </option>
-              </select>
-            </label>
-            <label
-              v-if="first?.additionalDamage?.ratioLevelSource"
-              class="inline-field convert-number-field"
-            >
-              <span>每级倍率+</span>
-              <NumberStepper
-                :model-value="first?.additionalDamage?.ratioPercentPerLevel ?? 0"
-                :min="-9999"
-                :max="9999"
-                :step="0.0001"
-                @update:model-value="
-                  patchAll((effect) => {
-                    effect.additionalDamage = {
-                      ...(effect.additionalDamage ?? {}),
-                      ratioPercentPerLevel: $event,
-                    }
-                  })
-                "
-              />
-            </label>
-          </div>
-          <div class="value-row">
-            <span class="line-sub">1级倍率</span>
-            <NumberStepper
-              v-model="value"
-              :min="-999999"
-              :max="999999"
-              :step="0.0001"
-            />
-            <span class="unit">%</span>
-          </div>
-        </div>
-        <div v-if="kind !== 'additionalDamage'" class="value-row">
+        <div class="value-row">
           <span class="line-sub">{{ kind === 'stacked' ? '每层' : '数值' }}</span>
           <NumberStepper
             v-if="kind === 'stacked'"
@@ -1550,29 +1428,6 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 0.4rem;
-  min-width: 0;
-}
-
-.additional-block {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.additional-block .value-row {
-  flex-wrap: wrap;
-  row-gap: 0.25rem;
-}
-
-.value-col .additional-block :deep(.num-stepper) {
-  flex: 0 0 14rem;
-  width: 14rem;
-  min-width: 14rem;
-  max-width: 14rem;
-}
-
-.additional-block .line-sub {
-  flex: 0 0 auto;
   min-width: 0;
 }
 

@@ -35,7 +35,7 @@ import type { BuffEffectBlock } from '@/types/calculator'
 import { applyReusedMonsterLevel } from '@/utils/adminMonsterReuse'
 import { normalizeBuffEffectBlocks, packFromBlocks } from '@/utils/buffEffect'
 import { formatHp, resolveAssetUrl, splitBuffLines } from '@/utils/gameData'
-import { convertHpToDefense953, roundConvertedHp, REFERENCE_DEFENSE_953 } from '@/utils/defenseHpConvert'
+import { convertHpToDefense953, roundConvertedHp, HP_CONVERTED_LABEL, REFERENCE_DEFENSE_953 } from '@/utils/defenseHpConvert'
 import {
   buildQueryWithValues,
   PANEL_QUERY_KEYS,
@@ -1547,7 +1547,7 @@ onMounted(() => {
                           <span
                             v-if="isDeductionBossLayer(layer) && monsterHpConverted953Text(monster)"
                             class="dd-stat dd-stat--converted"
-                            title="953防御换算"
+                            :title="HP_CONVERTED_LABEL"
                           >
                             953 {{ monsterHpConverted953Text(monster) }}
                           </span>

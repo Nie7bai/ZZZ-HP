@@ -1,7 +1,7 @@
 /**
  * nanoka「增益」抽取 —— **v3「关键字槽位」模型（纯函数：不联网、不读库、不写库）**。
  *
- * 规格：`dev-docs/nanoka-buff-extract-spec-v2-2026-10-16.md`（v2 仍然有效的部分 + 文末「v3 变更」）。
+ * 规格：`dev-docs/data/nanoka/nanoka-buff-extract-spec-v2-2026-10-16.md`（v2 仍然有效的部分 + 文末「v3 变更」）。
  *
  * 两阶段、三层：
  * ```

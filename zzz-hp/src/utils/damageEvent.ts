@@ -9,6 +9,7 @@ import type {
 } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
 import { SKILL_CATEGORY_OPTIONS, TRIGGER_AGENT_AT_CALC } from '@/types/calculator'
+import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 import { type DamageCalcResult } from '@/utils/damageCalc'
 import {
   canAgentBeAnomalyProducerForKind,
@@ -30,6 +31,7 @@ export const DAMAGE_EVENT_KIND_OPTIONS: { id: DamageEventKind; label: string }[]
   { id: 'anomalyRelease', label: '异放' },
   { id: 'turbulence', label: '乱流' },
   { id: 'radiance', label: '耀变' },
+  { id: 'additionalDamage', label: ADDITIONAL_DAMAGE_LABEL },
 ]
 
 export const DAMAGE_EVENT_CRIT_MODE_OPTIONS: { id: DamageEventCritMode; label: string }[] = [
@@ -56,6 +58,9 @@ export function mapEventKindToCalc(
   if (kind === 'radiance') {
     return { damageKind: 'anomaly', anomalySubKind: 'radiance' }
   }
+  if (kind === 'additionalDamage') {
+    return { damageKind: 'anomaly', anomalySubKind: 'additionalDamage' }
+  }
   return { damageKind: 'anomaly', anomalySubKind: 'turbulence' }
 }
 
@@ -74,6 +79,11 @@ export function pickEventCritMultiplier(
     if (critMode === 'noCrit') return 1
     if (critMode === 'fullCrit') return 1 + result.critDmgRatio
     return result.critMultiplier
+  }
+  if (kind === 'additionalDamage') {
+    // 附加伤害段与紊乱共用异常暴击区（P2a 以紊乱增伤/暴击口径结算）；不暴击恒为 1。
+    if (critMode === 'noCrit') return 1
+    return critMode === 'fullCrit' ? result.disorderFullCritZone : result.disorderCritZone
   }
   if (critMode === 'noCrit') return 1
   const zones = {
@@ -118,6 +128,11 @@ export function pickEventDamage(
     if (critMode === 'noCrit') return result.disorderExpectedNoCrit
     if (critMode === 'fullCrit') return result.disorderExpectedFullCrit
     return result.disorderExpected
+  }
+  if (kind === 'additionalDamage') {
+    if (critMode === 'noCrit') return result.additionalDamageExpectedNoCrit ?? 0
+    if (critMode === 'fullCrit') return result.additionalDamageExpectedFullCrit ?? 0
+    return result.additionalDamageExpected ?? 0
   }
   if (kind === 'anomalyRelease') {
     if (critMode === 'noCrit') return result.anomalyReleaseExpectedNoCrit
@@ -187,7 +202,8 @@ export function eventNeedsAnomalyProducer(kind: DamageEventKind): boolean {
     kind === 'disorder' ||
     kind === 'turbulence' ||
     kind === 'anomalyRelease' ||
-    kind === 'radiance'
+    kind === 'radiance' ||
+    kind === 'additionalDamage'
   )
 }
 

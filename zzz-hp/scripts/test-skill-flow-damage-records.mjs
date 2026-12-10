@@ -20,6 +20,8 @@ import {
 } from '../src/utils/skillFlowDamageAnalysis.ts'
 import {
   exportSkillFlowDamageRecords,
+  commitSkillFlowDamageRecords,
+  readSkillFlowDamageRecordSnapshot,
   loadSkillFlowDamageRecords,
   appendSkillFlowDamageRecords,
   parseSkillFlowDamageRecordExport,
@@ -56,6 +58,29 @@ function record(id, source = analysis) {
 }
 const before = record('before')
 const after = record('after', changed)
+
+{
+  testStorage().clear()
+  saveSkillFlowDamageRecords([before])
+  const tabA = readSkillFlowDamageRecordSnapshot()
+  const tabB = readSkillFlowDamageRecordSnapshot()
+  const [a, b] = await Promise.all([
+    commitSkillFlowDamageRecords(JSON.stringify([before, after]), tabA),
+    commitSkillFlowDamageRecords(JSON.stringify([record('stale')]), tabB),
+  ])
+  check('两个标签同一基线交错提交：B 冲突，不覆盖 A 的有效记录', () => {
+    assert.equal(a.status, 'saved')
+    assert.equal(b.status, 'conflict')
+    assert.deepEqual(loadSkillFlowDamageRecords().map(({ id }) => id), ['before', 'after'])
+  })
+  const recovery = readSkillFlowDamageRecordSnapshot()
+  const retried = await commitSkillFlowDamageRecords(JSON.stringify([...recovery.records, record('retry')]), recovery)
+  check('重新读取后允许重试，旧记录和新记录均可重开读回', () => {
+    assert.equal(retried.status, 'saved')
+    assert.deepEqual(loadSkillFlowDamageRecords().map(({ id }) => id), ['before', 'after', 'retry'])
+  })
+  testStorage().clear()
+}
 const cancelled = record(
   'cancelled',
   buildSkillFlowDamageAnalysis({

@@ -42,7 +42,7 @@ async function check(label, action) {
   }
 }
 
-async function readAdminMultiplierMode(skill) {
+async function readAdminMultiplierMode(skill, switchToAdditionalDamage = false) {
   const dom = new JSDOM('<main id="test-app"></main>', { url: 'http://localhost/' })
   const globals = new Map()
   for (const key of ['window', 'document', 'Document', 'ShadowRoot', 'Element', 'SVGElement', 'HTMLElement', 'Node', 'localStorage', 'sessionStorage']) {
@@ -105,9 +105,29 @@ async function readAdminMultiplierMode(skill) {
     assert.ok(row, '真实的招式列表应渲染柳的原始条目')
     row.click()
     await vue.nextTick()
-    const mode = document.querySelector('form.editor-form .skill-multiplier-settings select')
-    assert.ok(mode?.selectedOptions.length, '真实编辑器应出现选中的倍率模式')
-    return { select: mode.selectedOptions[0].textContent.trim(), row: row.textContent.trim() }
+    const editor = document.querySelector('form.editor-form')
+    assert.ok(editor, '真实编辑器应已打开')
+    if (switchToAdditionalDamage) {
+      const type = [...editor.querySelectorAll('select')].find((select) =>
+        [...select.options].some((option) => option.value === 'additionalDamage'))
+      assert.equal(
+        type?.querySelector('option[value="additionalDamage"]')?.textContent?.trim(),
+        '精通附加伤害',
+      )
+      type.value = 'additionalDamage'
+      type.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
+      await vue.nextTick()
+    }
+    const settings = editor.querySelector('.skill-multiplier-settings')
+    const mode = settings.querySelector('select')
+    const label = mode?.selectedOptions[0]?.textContent ?? settings.querySelector('output')?.textContent
+    assert.ok(label?.trim(), '真实编辑器应出现当前倍率模式')
+    return {
+      select: label.trim(),
+      row: row.textContent.trim(),
+      canChangeMode: Boolean(mode),
+      baseMult: settings.querySelector('input[type="number"]')?.value,
+    }
   } finally {
     app?.unmount()
     globalThis.fetch = originalFetch
@@ -126,6 +146,19 @@ await check('K2 实际招式库的柳条目和编辑器都显示按事件计算'
   assert.match(mode.row, /按事件计算/)
 })
 
+await check('T38 管理端附加伤害拥有独立固定倍率输入', async () => {
+  const skill = data.skills.find(({ id }) => id === yanagi.id + '-additional')
+  assert.ok(skill)
+  const existing = await readAdminMultiplierMode(skill)
+  assert.match(existing.select, /固定/)
+  assert.equal(existing.canChangeMode, false)
+  assert.equal(existing.baseMult, '3200')
+  const switched = await readAdminMultiplierMode(yanagi, true)
+  assert.match(switched.select, /固定/)
+  assert.equal(switched.canChangeMode, false)
+  assert.equal(switched.baseMult, '0')
+})
+
 const { resolveFlow } = await import('../src/utils/resolvedHit.ts')
 const { createBuffCalculationRuntime } = await import('../src/utils/skillFlowCalculation.ts')
 const { buildOptimalEvalContext, evaluateAffixCountsForSweep } = await import('../src/utils/optimalAffixAlloc.ts')
@@ -133,7 +166,6 @@ const { createDefaultAffixDriveDiscMainStats, createEmptyAffixCounts } = await i
 const { collectAllBuffEffects, invalidateBuffCatalogCache } = await import('../src/utils/panelBuffCalc.ts')
 const { createEmptyBuffEffect } = await import('../src/utils/buffEffect.ts')
 const { createExtraBuffGain } = await import('../src/utils/extraBuffCalc.ts')
-const { computeDamageResult } = await import('../src/utils/damageCalc.ts')
 const { disorderLabelFromResult } = await import('../src/utils/damageEvent.ts')
 const { buildEventValueTips, buildEventZoneDisplay, describeEventSkillMultiplier } = await import('../src/utils/eventDamageSourceTips.ts')
 const { dummyBangboo, makePanel, makePanelCtx, mindscapeWithEffects, testAgent, testSlot } = await import('./_effectPipelineHarness.mjs')
@@ -340,17 +372,9 @@ await check('K4 同一事件的极性和数值修正分别生效', () => {
   assert.equal(disorderLabelFromResult(polarResult), '极性紊乱')
   assert.equal(polarResult.disorderMultFactor, 1)
 
-  const input = {
-    chainId: 'disorder', eventDamageType: 'disorder', anomalySubKind: 'disorder',
-    finalPanel: makePanel({ mastery: 400 }), piercePower: 0, baseDamageSource: 'atk',
-    isMbMainAgent: false,
-    enemyInput: { level: 60, defense: 953, resistanceType: 'normal', vulnerableMultiplier: 1,
-      staggerMultiplier: 2, specialMultiplier: 1 },
-    combatVulnerable: 0, combatStaggerVulnerable: 0, combatSpecial: 0, staggerPhase: 'normal',
-    combatAdditionalDamage: [{ stat: 'mastery', ratioPercent: 100, onlyPolarDisorder: true }],
-  }
-  assert.equal(computeDamageResult({ ...input, isPolarDisorder: ordinary.isPolarDisorder }).additionalDamageFlat, 0)
-  assert.equal(computeDamageResult({ ...input, isPolarDisorder: polar.isPolarDisorder }).additionalDamageFlat, 400)
+  const sameMultiplierPolar = evaluate({ ...ordinary, isPolarDisorder: true })
+  assert.equal(disorderLabelFromResult(sameMultiplierPolar), '极性紊乱')
+  assert.equal(sameMultiplierPolar.disorderExpected, ordinaryResult.disorderExpected)
 })
 
 await check('K6 普通增益与额外 Buff 的真实事件修正相同，禁用只影响该行', () => {

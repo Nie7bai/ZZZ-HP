@@ -7,7 +7,7 @@
     {
       "id": 143,
       "bossName": "「亵渎者」",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/「亵渎者」.png",
       "weakness": "电 物理",
@@ -264,7 +264,7 @@
     {
       "id": 168,
       "bossName": "「征服者」",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/「征服者」.webp",
       "weakness": "电 风",
@@ -304,7 +304,7 @@
     {
       "id": 145,
       "bossName": "「护戍盾卫」",
-      "defense": 953,
+      "defense": 952.8,
       "level": 65,
       "bossImage": "/boss_image/Monster_HeavyStrikerBoss.webp",
       "weakness": "物理、火属性",
@@ -364,7 +364,7 @@
     {
       "id": 62,
       "bossName": "「提丰·挑战者型」",
-      "defense": 953,
+      "defense": 952.8,
       "level": 65,
       "bossImage": "/boss_image/Monster_MetalGorilla.webp",
       "weakness": "火属性",
@@ -384,7 +384,7 @@
     {
       "id": 115,
       "bossName": "「提丰·重击者型」",
-      "defense": 953,
+      "defense": 952.8,
       "level": 65,
       "bossImage": "/UI/Sprite/A1DynamicLoad/BossCard/UnPacker/BossCardLv03/Monster_MetalGorillaPro.png",
       "weakness": "电属性、电",
@@ -404,7 +404,7 @@
     {
       "id": 124,
       "bossName": "「空域戒戍者」",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/「空域戒戍者」.webp",
       "weakness": "冰属性、风属性、冰、风",
@@ -492,7 +492,7 @@
     {
       "id": 170,
       "bossName": "以太异体·特里薇亚",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/以太异体·特里薇亚.webp",
       "weakness": "火",
@@ -711,7 +711,7 @@
     {
       "id": 5,
       "bossName": "初生·死路屠夫",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/初生·死路屠夫.png",
       "weakness": "冰 以太",
@@ -800,7 +800,7 @@
     {
       "id": 146,
       "bossName": "初生杜拉罕",
-      "defense": 953,
+      "defense": 952.8,
       "level": 60,
       "bossImage": "/boss_image/Monster_Durahan.webp",
       "weakness": "冰属性、以太",
@@ -840,7 +840,7 @@
     {
       "id": 135,
       "bossName": "叛律孤歌·薇斯珀",
-      "defense": 477,
+      "defense": 476.2,
       "level": 70,
       "bossImage": "/boss_image/叛律孤歌·薇斯珀.png",
       "weakness": "以太 风",
@@ -1163,7 +1163,7 @@
     {
       "id": 18,
       "bossName": "基塔布鲁",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/基塔布鲁.png",
       "weakness": "风",
@@ -1364,7 +1364,7 @@
     {
       "id": 136,
       "bossName": "基塔布鲁·滞变畸兽",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/1785567245188-bvv4r2.webp",
       "weakness": null,
@@ -1555,7 +1555,7 @@
     {
       "id": 138,
       "bossName": "复写体·猎血清道夫",
-      "defense": 477,
+      "defense": 476.2,
       "level": 70,
       "bossImage": "/boss_image/复写体·猎血清道夫.webp",
       "weakness": "冰",
@@ -2090,7 +2090,7 @@
     {
       "id": 122,
       "bossName": "多佩冈亚·星徽·比利",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/多佩冈亚·星徽·比利.webp",
       "weakness": "火、电",
@@ -2118,7 +2118,7 @@
     {
       "id": 89,
       "bossName": "多佩冈亚·暗渊惩戒者",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/多佩冈亚·暗渊惩戒者.webp",
       "weakness": "火、物理",
@@ -2158,7 +2158,7 @@
     {
       "id": 148,
       "bossName": "多佩冈亚·狛野真斗",
-      "defense": 953,
+      "defense": 952.8,
       "level": 65,
       "bossImage": "/boss_image/Monster_NoranoEgo_Slime.webp",
       "weakness": "冰属性",
@@ -2198,7 +2198,7 @@
     {
       "id": 149,
       "bossName": "太初梦魇·「始主」",
-      "defense": 477,
+      "defense": 476.2,
       "level": 70,
       "bossImage": "/boss_image/太初梦魇·「始主」.png",
       "weakness": "物理",
@@ -2369,7 +2369,7 @@
     {
       "id": 150,
       "bossName": "帕里库斯",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/Monster_Hecate.webp",
       "weakness": "冰属性、以太",
@@ -2389,7 +2389,7 @@
     {
       "id": 49,
       "bossName": "幻矢单元",
-      "defense": 953,
+      "defense": 952.8,
       "level": 1,
       "bossImage": "/boss_image/幻矢单元.webp",
       "weakness": "物理、以太",
@@ -2409,7 +2409,7 @@
     {
       "id": 164,
       "bossName": "库萨里库",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/库萨里库.webp",
       "weakness": "火 电",
@@ -2560,7 +2560,7 @@
     {
       "id": 137,
       "bossName": "异构·基塔布鲁",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/异构·基塔布鲁.png",
       "weakness": null,
@@ -2883,7 +2883,7 @@
     {
       "id": 169,
       "bossName": "异构·基塔布鲁·滞变畸兽",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/异构·基塔布鲁·滞变畸兽.webp",
       "weakness": "火",
@@ -3074,7 +3074,7 @@
     {
       "id": 165,
       "bossName": "异构·焚昼余火",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/异构·焚昼余火.webp",
       "weakness": "电",
@@ -3342,7 +3342,7 @@
     {
       "id": 3,
       "bossName": "恶名·冥宁芙",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/恶名·冥宁芙.png",
       "weakness": "冰 以太",
@@ -3437,7 +3437,7 @@
     {
       "id": 8,
       "bossName": "恶名·庞培",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/恶名·庞培.png",
       "weakness": "火",
@@ -3588,7 +3588,7 @@
     {
       "id": 151,
       "bossName": "恶名·杜拉罕",
-      "defense": 953,
+      "defense": 952.8,
       "level": 65,
       "bossImage": "/boss_image/恶名·杜拉罕.webp",
       "weakness": "冰属性、以太",
@@ -3608,7 +3608,7 @@
     {
       "id": 6,
       "bossName": "恶名·死路屠夫",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/恶名·死路屠夫.png",
       "weakness": "冰 以太",
@@ -4079,7 +4079,7 @@
     {
       "id": 154,
       "bossName": "星期五",
-      "defense": 953,
+      "defense": 952.8,
       "level": 65,
       "bossImage": "/boss_image/Monster_PileDriver.webp",
       "weakness": "电属性",
@@ -4119,7 +4119,7 @@
     {
       "id": 7,
       "bossName": "未知复合侵蚀体",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/未知复合侵蚀体.png",
       "weakness": "电 以太",
@@ -4248,7 +4248,7 @@
     {
       "id": 97,
       "bossName": "格莱特",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/格莱特.webp",
       "weakness": "电",
@@ -4268,7 +4268,7 @@
     {
       "id": 155,
       "bossName": "格莱特·蓄能型",
-      "defense": 953,
+      "defense": 952.8,
       "level": 60,
       "bossImage": "/boss_image/格莱特·蓄能型.webp",
       "weakness": "火属性",
@@ -4288,7 +4288,7 @@
     {
       "id": 105,
       "bossName": "汉斯·超频型",
-      "defense": 953,
+      "defense": 952.8,
       "level": 63,
       "bossImage": "/boss_image/Monster_HansOverclocked.webp",
       "weakness": "以太",
@@ -4388,7 +4388,7 @@
     {
       "id": 17,
       "bossName": "焚昼余火·法厄同",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/焚昼余火·法厄同.png",
       "weakness": "冰 风",
@@ -4553,7 +4553,7 @@
     {
       "id": 166,
       "bossName": "熔狱行赭",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/熔狱行赭.webp",
       "weakness": "冰、风",
@@ -4704,7 +4704,7 @@
     {
       "id": 43,
       "bossName": "牲鬼·凶魁愚者",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/牲鬼·凶魁愚者.webp",
       "weakness": "电、物理",
@@ -4724,7 +4724,7 @@
     {
       "id": 65,
       "bossName": "牲鬼·卫律使者",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/牲鬼·卫律使者.webp",
       "weakness": "火、物理",
@@ -4744,7 +4744,7 @@
     {
       "id": 1,
       "bossName": "牲鬼·布林格",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/牲鬼·布林格.png",
       "weakness": "冰",
@@ -4875,7 +4875,7 @@
     {
       "id": 96,
       "bossName": "特佩什",
-      "defense": 953,
+      "defense": 952.8,
       "level": 1,
       "bossImage": "/boss_image/特佩什.webp",
       "weakness": "冰属性、以太、冰",
@@ -4923,7 +4923,7 @@
     {
       "id": 158,
       "bossName": "特战强袭轰击者",
-      "defense": 953,
+      "defense": 952.8,
       "level": 63,
       "bossImage": "/boss_image/Monster_TacticalAssaultGunner.webp",
       "weakness": "电属性",
@@ -4963,7 +4963,7 @@
     {
       "id": 16,
       "bossName": "猎血清道夫",
-      "defense": 477,
+      "defense": 476.2,
       "level": 70,
       "bossImage": "/boss_image/猎血清道夫.png",
       "weakness": "电 以太",
@@ -5362,7 +5362,7 @@
     {
       "id": 71,
       "bossName": "祸首·通缉打手",
-      "defense": 953,
+      "defense": 952.8,
       "level": 60,
       "bossImage": "/boss_image/Monster_ThugBulkyEnforcerBoss.webp",
       "weakness": "物理、火属性",
@@ -5558,7 +5558,7 @@
     {
       "id": 9,
       "bossName": "秽息司祭",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/秽息司祭.jpg",
       "weakness": "以太",
@@ -5647,7 +5647,7 @@
     {
       "id": 10,
       "bossName": "秽息妖鬼·名可名",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/秽息妖鬼·名可名.png",
       "weakness": "以太 物理",
@@ -5910,7 +5910,7 @@
     {
       "id": 82,
       "bossName": "秽息蚀者·阿瓦鲁斯",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/秽息蚀者·阿瓦鲁斯.webp",
       "weakness": "火、以太",
@@ -5950,7 +5950,7 @@
     {
       "id": 73,
       "bossName": "秽息行者·蝎骸",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/秽息行者·蝎骸.webp",
       "weakness": "以太、物理",
@@ -6010,7 +6010,7 @@
     {
       "id": 74,
       "bossName": "秽蚀·「骇鸟」",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/秽蚀·「骇鸟」.webp",
       "weakness": "火、电",
@@ -6030,7 +6030,7 @@
     {
       "id": 85,
       "bossName": "秽蚀·多佩冈亚·「变节者」",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/秽蚀·多佩冈亚·「变节者」.webp",
       "weakness": "火、物理",
@@ -6050,7 +6050,7 @@
     {
       "id": 45,
       "bossName": "秽蚀·暗渊惩戒者",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/秽蚀·暗渊惩戒者.webp",
       "weakness": "物理、风",
@@ -6118,7 +6118,7 @@
     {
       "id": 51,
       "bossName": "秽蚀·狛野真斗",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/秽蚀·狛野真斗.webp",
       "weakness": "冰",
@@ -6158,7 +6158,7 @@
     {
       "id": 87,
       "bossName": "秽蚀·简",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/秽蚀·简.webp",
       "weakness": "物理、风",
@@ -6178,7 +6178,7 @@
     {
       "id": 76,
       "bossName": "秽蚀·色雷斯人",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/秽蚀·色雷斯人.webp",
       "weakness": "以太、风",
@@ -6198,7 +6198,7 @@
     {
       "id": 107,
       "bossName": "秽蚀·蛮横力士",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/秽蚀·蛮横力士.webp",
       "weakness": "以太、风",
@@ -6306,7 +6306,7 @@
     {
       "id": 106,
       "bossName": "缄枢",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/缄枢.webp",
       "weakness": "物理、电",
@@ -6326,7 +6326,7 @@
     {
       "id": 159,
       "bossName": "自律强袭单位·「提丰·破坏者型」",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/自律强袭单位·「提丰·破坏者型」.png",
       "weakness": "电 风",
@@ -6491,7 +6491,7 @@
     {
       "id": 142,
       "bossName": "色雷斯人",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/色雷斯人.webp",
       "weakness": "冰、以太",
@@ -6531,7 +6531,7 @@
     {
       "id": 98,
       "bossName": "蛮横力士",
-      "defense": 953,
+      "defense": 952.8,
       "level": 60,
       "bossImage": "/boss_image/蛮横力士.webp",
       "weakness": "物理、火属性",
@@ -6571,7 +6571,7 @@
     {
       "id": 41,
       "bossName": "蜕生·蝎骸",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/蜕生·蝎骸.webp",
       "weakness": "电属性、风属性、电、风",
@@ -6591,7 +6591,7 @@
     {
       "id": 120,
       "bossName": "蜕生·阿瓦鲁斯",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/蜕生·阿瓦鲁斯.webp",
       "weakness": "物理、风属性、风",
@@ -6819,7 +6819,7 @@
     {
       "id": 167,
       "bossName": "遴命者·「骇鸟」",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/遴命者·「骇鸟」.webp",
       "weakness": "冰 物理",
@@ -6979,7 +6979,7 @@
     {
       "id": 2,
       "bossName": "霸主侵蚀体·庞培",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/霸主侵蚀体·庞培.png",
       "weakness": "火",
@@ -7088,7 +7088,7 @@
     {
       "id": 114,
       "bossName": "骇鸟",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/骇鸟.webp",
       "weakness": "电属性",
@@ -7148,7 +7148,7 @@
     {
       "id": 13,
       "bossName": "魇缚者·叶释渊",
-      "defense": 953,
+      "defense": 952.8,
       "level": 70,
       "bossImage": "/boss_image/魇缚者·叶释渊.png",
       "weakness": "冰 物理 风",

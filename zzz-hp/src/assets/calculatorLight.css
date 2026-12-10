@@ -1551,10 +1551,6 @@ body:has(.calculator-page.theme-light) .history-summary-bar .loaded-clear:hover 
 
 [data-theme='light'] .scheme-loaded-indicator {
   color: #2e7d4f !important;
-  border: 1px solid #d5dae3 !important;
-  border-radius: 10px !important;
-  background: #ffffff !important;
-  padding: 0.55rem 0.75rem !important;
 }
 
 [data-theme='light'] .scheme-loaded-indicator .loaded-clear {
@@ -1636,7 +1632,7 @@ body:has(.calculator-page.theme-light) .history-summary-bar .loaded-clear,
 }
 
 [data-theme='light'] .scheme-card:hover {
-  border-color: #c9a55c !important;
+  border-color: #899baf !important;
 }
 
 [data-theme='light'] .scheme-card.scheme-loaded {

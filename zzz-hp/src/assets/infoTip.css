@@ -65,6 +65,7 @@
 
 .info-tip .info-tip-title {
   margin: 0;
+  overflow-wrap: anywhere;
   color: #e8d4a8;
   font-size: 14px;
   font-weight: 700;
@@ -104,6 +105,19 @@
 [data-theme='light'] .info-tip--below::after {
   border-top-color: transparent;
   border-bottom-color: #c9a55c;
+}
+
+[data-theme='light'] .info-tip:has(> :is(.scheme-detail-team, .scheme-detail-team-empty)) {
+  border-color: #a8b8c8;
+}
+
+[data-theme='light'] .info-tip:has(> :is(.scheme-detail-team, .scheme-detail-team-empty))::after {
+  border-top-color: #a8b8c8;
+}
+
+[data-theme='light'] .info-tip--below:has(> :is(.scheme-detail-team, .scheme-detail-team-empty))::after {
+  border-top-color: transparent;
+  border-bottom-color: #a8b8c8;
 }
 
 [data-theme='light'] .info-tip .info-tip-title {

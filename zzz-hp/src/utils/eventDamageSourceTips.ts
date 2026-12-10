@@ -3,8 +3,9 @@ import { EMBER_MARK_ZONE_AGENT_ID, EMBER_MARK_ZONE_KEY, customZoneLabel, customZ
 import { getMergedZoneSchemes, getRuntimeZoneDefinitions } from '@/zones/schemeSource'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import type { EventDamageInputUsage, BuffModSource } from '@/utils/panelBuffCalc'
-import { createEmptyBuffStatModifiers, BUFF_STAT_FIELDS } from '@/utils/calculatorUi'
+import { createEmptyBuffStatModifiers } from '@/utils/calculatorUi'
 import { addStat } from '@/utils/buffEffect'
+import { buffStatLabelOf } from '@/utils/buffStatZones'
 import { createEmptyExternalPanel, type PanelStats } from '@/types/calculatorPanel'
 import { buildSkillBaseMultNote } from '@/utils/skillTalentLevels'
 import { buildAtkPanelProcessItems, buildDefPanelProcessItems, buildEnemyCombatProcessItems, buildStatSourceGroups, type StatSourceGroup } from '@/utils/statSourceTips'
@@ -13,8 +14,8 @@ import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import { resolveAnomalyBaseWithMutation } from '@/utils/anomalyFormulaDisplay'
 import { buildDirectBaseChainFactorLabels, buildDirectDamageExpectedProcessItems, buildSharpenCritZoneLines, computeDirectBaseChain, formatEvaluatedSkillMultiplier, formatDirectDmgMultZoneFormula, formatSettlementDmgMultZoneFormula } from '@/utils/directDamageDisplay'
 import { normalizeDamageEnemyInput, resolveEnemyResistanceForElement } from '@/utils/enemyResistance'
-import { buffStatLabelOf } from '@/utils/buffStatZones'
 import { skillEventMultiplierSource } from '@/utils/skillMultiplierDisplay'
+import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 
 export type ValueTipsKey =
   | 'baseDamage'
@@ -54,6 +55,7 @@ export type ValueTipsKey =
   // 紊乱只吃自己的暴击字段（紊乱暴击率/爆伤），与乱流同构
   | 'disorderCritZone'
   | 'disorderExpected'
+  | 'additionalDamageExpected'
   | 'turbulenceBaseMult'
   | 'turbulenceCompMult'
   | 'turbulenceDmgBonusZone'
@@ -74,7 +76,7 @@ export type ValueTipsKey =
   | 'pierceDmgMultiplier'
   | 'imbueDmgMultiplier'
   | 'finalDmgMultiplier'
-  | 'additionalDamageFlat'
+  | 'additionalDamageBase'
   | 'sharpenDmgMultiplier'
   | 'remielSelfInCombatAtk'
   | 'remielSelfInCombatMasteryZone'
@@ -195,6 +197,8 @@ export function buildEventValueTips(calculation: SkillFlowCalculationDetail): Re
   const resistance = project(usages.filter(u => u.field === 'resPen' && u.resultKey === 'resistanceMultiplier'))
   const self = project(usages.filter(u => u.inputKey === 'remielSelfRadianceCalc'))
   const mutation = project(usages.filter(u => u.inputKey === 'mutationZone'))
+  /** 附加伤害段：基值取本次异常类触发者的局内精通（事件记录里 resultKey=additionalDamageBase） */
+  const additionalTrigger = project(usages.filter(u => u.resultKey === 'additionalDamageBase'))
   const props = {
     calcParts: d.result, enemyInput: calculation.enemyInput, isMb: calculation.isMb,
     show: d.kind === 'direct' || d.kind === 'sharpen' ? 'direct' : 'anomaly',
@@ -210,6 +214,12 @@ export function buildEventValueTips(calculation: SkillFlowCalculationDetail): Re
   const fixedFinalPercent = p.skillMultiplierEvaluation?.fixedFinalPercent
   const skillCorrection = p.skillMultiplierCorrectionPercent ?? 100
   const skillCorrectionText = skillCorrection === 100 ? '' : ` × 招式修正 ${formatFormulaNumber(skillCorrection)}%`
+  /** 本段固定倍率来自命中覆写；事件模式下基值随精通事件计算，不另设固定倍率 */
+  const additionalFixedPercent = Number(d.hit.multOverrides?.additionalDamageMult ?? 0)
+  const additionalMultiplierSource =
+    p.skillMultiplierEvaluation?.source === 'event'
+      ? skillEventMultiplierSource('additionalDamage')
+      : '本招固定倍率'
   const staggerZoneName = zoneLabel(p, 'staggerMultiplier')
   // 自定义乘区顺序与计算过程格子一致：其余按登记顺序，烬痕放最后
   const customZones = orderCustomZonesForDisplay(customZoneResults(p))
@@ -769,32 +779,76 @@ const disorderFormulaParts = (() => {
       ],
       `最终伤害区 ${formatFormulaNumber(p.finalDmgMultiplier)}`,
     ),
-    additionalDamageFlat: withTotal(
+    additionalDamageBase: withTotal(
       [
         {
           label: '口径',
           items: [
-            '附加伤害 = round(异常类触发者面板[来源属性] × 倍率% / 100)，逐项 round 后求和',
-            '加在「异常基础 × 紊乱倍率区」之后，补乘其余全部乘区（含精通/等级/防御/抗性），不乘紊乱倍率区',
-            ...((p.additionalDamageBreakdown ?? []).map((term) => {
-              const label =
-                BUFF_STAT_FIELDS.find((field) => field.key === term.stat)?.label ??
-                buffStatLabelOf(term.stat)
-              return `${label} ${formatFormulaNumber(term.statValue)} × ${term.ratioPercent}% = ${formatFormulaNumber(term.amount)}`
-            })),
-            `口径：( 基础攻击力 × 紊乱倍率 + 附加伤害 ) × 通用乘区 × 紊乱增伤区 × 紊乱暴击区`,
-            `展开：( ${formatFormulaNumber(p.baseDamage)} × ${formatFormulaNumber(p.disorderZone)} + ${formatFormulaNumber(p.additionalDamageFlat ?? 0)} ) × ${formatFormulaNumber(p.baseDamage > 0 ? p.anomalyBaseExpected / p.baseDamage : 0)} × ${formatFormulaNumber(p.disorderDmgBonusZone)} × ${formatFormulaNumber(p.disorderCritZone)}`,
-            `附加部分期望贡献 = ${formatFormulaNumber(
-              (p.additionalDamageFlat ?? 0) *
-                (p.baseDamage > 0 ? p.anomalyBaseExpected / p.baseDamage : 0) *
-                p.disorderDmgBonusZone *
-                p.disorderCritZone,
-            )}`,
+            `${ADDITIONAL_DAMAGE_LABEL}基值 = round(本次异常类触发者局内精通 × 本招固定倍率% / 100 × 本段修正% / 100)`,
+            '基值已含本招固定倍率与修正，后续只乘异常公共乘区、紊乱增伤区与紊乱暴击区，不再乘主段倍率。',
           ],
         },
+        ...buildStatSourceGroups({
+          keys: ['mastery'],
+          externalPanel: additionalTrigger.external,
+          sources: additionalTrigger.sources,
+          finalValues: { mastery: additionalTrigger.panel.mastery },
+        }),
       ],
-      `附加伤害 ${formatFormulaNumber(p.additionalDamageFlat ?? 0)}`,
+      `${ADDITIONAL_DAMAGE_LABEL}基值 round(${formatFormulaNumber(additionalTrigger.panel.mastery)} × ${formatFormulaNumber(additionalFixedPercent)}% / 100 × 修正 ${formatFormulaNumber(skillCorrection)}% / 100) = ${formatFormulaNumber(p.additionalDamageBase ?? 0)}`,
+      [
+        `倍率来源：${additionalMultiplierSource}`,
+        `局内精通 ${formatFormulaNumber(additionalTrigger.panel.mastery)} × 固定倍率 ${formatFormulaNumber(additionalFixedPercent)}% / 100 = ${formatFormulaNumber(additionalTrigger.panel.mastery * additionalFixedPercent / 100)}`,
+        ...(skillCorrection !== 100 ? [`× 修正 ${formatFormulaNumber(skillCorrection)}% / 100`] : []),
+        `= ${formatFormulaNumber(p.additionalDamageBase ?? 0)}`,
+      ],
     ),
+    additionalDamageExpected: [
+      {
+        label: '乘区组成',
+        items: [
+          ...customZoneItems,
+          `${ADDITIONAL_DAMAGE_LABEL}基值 ${formatNumber(p.additionalDamageBase ?? 0)}`,
+          `增伤区 ${formatFormulaNumber(p.dmgMultiplier)}`,
+          `防御区 ${formatFormulaNumber(p.defenseMultiplier)}`,
+          `抗性区 ${formatFormulaNumber(p.resistanceMultiplier)}`,
+          `${staggerZoneName} ${formatFormulaNumber(p.staggerMultiplier)}`,
+          `易伤区 ${formatFormulaNumber(p.anomalyVulnerableMultiplier)}`,
+          `精通区 ${formatFormulaNumber(p.masteryZone)}`,
+          `等级区 ${formatFormulaNumber(p.levelZone)}`,
+          `特殊乘区 ${formatFormulaNumber(p.specialMultiplier)}`,
+          ...(Math.abs(p.mutationZone - 1) > 1e-6 ? [`异化系数 ${formatFormulaNumber(p.mutationZone)}`] : []),
+          `紊乱增伤区 ${formatFormulaNumber(p.disorderDmgBonusZone)}`,
+          `紊乱暴击区（暴击率=0）1 → ${formatNumber(p.additionalDamageExpectedNoCrit ?? 0)}`,
+          `紊乱暴击区（暴击率=1）${formatFormulaNumber(p.disorderFullCritZone)} → ${formatNumber(p.additionalDamageExpectedFullCrit ?? 0)}`,
+          ...(finalDmgActive ? [finalDmgZoneLine] : []),
+          `合计 ${formatNumber(p.additionalDamageExpected ?? 0)}`,
+        ],
+      },
+      {
+        label: '加减过程',
+        fullWidth: true,
+        items: [
+          `${[
+            formatNumber(p.additionalDamageBase ?? 0),
+            formatFormulaNumber(p.dmgMultiplier),
+            formatFormulaNumber(p.defenseMultiplier),
+            formatFormulaNumber(p.resistanceMultiplier),
+            formatFormulaNumber(p.staggerMultiplier),
+            formatFormulaNumber(p.anomalyVulnerableMultiplier),
+            formatFormulaNumber(p.masteryZone),
+            formatFormulaNumber(p.levelZone),
+            formatFormulaNumber(p.specialMultiplier),
+            ...(Math.abs(p.mutationZone - 1) > 1e-6 ? [formatFormulaNumber(p.mutationZone)] : []),
+            formatFormulaNumber(p.disorderDmgBonusZone),
+            formatFormulaNumber(p.disorderCritZone),
+            ...customZones.map((zone) => formatFormulaNumber(zone.value)),
+            ...(finalDmgActive ? [formatFormulaNumber(p.finalDmgMultiplier)] : []),
+          ].join(' × ')}`,
+          `= ${formatNumber(p.additionalDamageExpected ?? 0)}`,
+        ],
+      },
+    ],
     sharpenDmgMultiplier: withTotal(
       [
         {
@@ -1552,7 +1606,7 @@ const zoneTipKeys: Record<string, ValueTipsKey> = {
   锐化伤害提升区:'sharpenDmgMultiplier',
   浸染增伤区:'imbueDmgMultiplier',
   最终伤害区:'finalDmgMultiplier',
-  附加伤害:'additionalDamageFlat',
+  [`${ADDITIONAL_DAMAGE_LABEL}基值`]: 'additionalDamageBase',
   技能倍率区:'directDmgMultZone',直伤倍率区:'directDmgMultZone',决算倍率区:'settlementDmgMultZone',
   精通区:'masteryZone',等级区:'levelZone',异化系数:'mutationZone',异化系数区:'mutationZone',
   属性异常增伤区:'attributeAnomalyDmgBonusZone',属性异常倍率区:'attributeAnomalyMultZone',属性异常暴击区:'attributeAnomalyCritZone',
@@ -1618,6 +1672,8 @@ function expectedDamageTipsKey(
       return 'disorderExpected'
     case 'turbulence':
       return 'turbulenceExpected'
+    case 'additionalDamage':
+      return 'additionalDamageExpected'
     default:
       return 'radianceExpected'
   }
@@ -1802,7 +1858,6 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
     // 帷幕易伤是失衡易伤区的替换口径：标签取结果里的乘区名（带上限），来源仍按 staggerMultiplier 取
     if(!key&&row.label===zoneLabel(d.result,'staggerMultiplier'))key='staggerMultiplier'
     if(!key&&row.label.startsWith('帷幕易伤区'))key='staggerMultiplier'
-    if(!key&&row.label.startsWith('附加伤害'))key='additionalDamageFlat'
     if(finalResult) key=expectedTipsKey
     if(d.result.remielSelfRadianceActive){
       if(row.label==='防御区')key='remielSelfDefenseMultiplier'

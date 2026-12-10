@@ -30,8 +30,20 @@ const router = useRouter()
 const calculatorBuffStore = useCalculatorBuffStore()
 const themeStore = useThemeStore()
 const { mode: themeMode } = storeToRefs(themeStore)
-const { agents, wengines: wengineDocs, bangboos: bangbooDocs, driveDiscs: driveDiscDocs, loading, loaded, error } =
-  storeToRefs(calculatorBuffStore)
+const {
+  agents,
+  wengines: wengineDocs,
+  bangboos: bangbooDocs,
+  driveDiscs: driveDiscDocs,
+  loading,
+  loaded,
+  error,
+  localArchiveStatus,
+  localArchiveReady,
+  localArchiveError,
+  localArchiveRenames,
+  localArchiveNeedsSchemeSelection,
+} = storeToRefs(calculatorBuffStore)
 
 onMounted(() => {
   void calculatorBuffStore.ensureLoaded().catch(() => undefined)
@@ -91,6 +103,23 @@ const mobileSubtitle = computed(() => pageTitleMap[activePage.value])
 watch(activePage, () => {
   mobileNavOpen.value = false
 })
+
+// 首次进入损伤页时由可见父层触发个人存档检查，不把迁移提示藏进等待挂载的子组件。
+watch(
+  activePage,
+  (page) => {
+    if (page === 'damage') void calculatorBuffStore.initializeLocalArchive()
+  },
+  { immediate: true },
+)
+
+function requestLocalArchiveMigration() {
+  void calculatorBuffStore.confirmLocalArchiveMigration()
+}
+
+function requestLocalArchiveRetry() {
+  void calculatorBuffStore.retryLocalArchive()
+}
 
 watch(mobileNavOpen, (open) => {
   if (typeof document === 'undefined') return
@@ -336,12 +365,46 @@ const filteredDriveDiscDocs = computed(() =>
 
     <section
       class="content"
-      :class="{ 'content--flush-top': activePage === 'damage' && loaded && !error }"
+      :class="{ 'content--flush-top': activePage === 'damage' && loaded && !error && localArchiveReady }"
     >
+      <section
+        v-if="localArchiveStatus !== 'ready' && localArchiveStatus !== 'waiting'"
+        class="local-archive-status"
+        aria-live="polite"
+      >
+        <p v-if="localArchiveStatus === 'checking'" class="load-hint">
+          正在检查本地计算器存档...
+        </p>
+        <template v-else-if="localArchiveStatus === 'needs-confirmation'">
+          <p class="load-hint">
+            检测到旧版计算器存档，请关闭或刷新同站点的其他旧版计算页，然后点击「迁移存档」。
+          </p>
+          <p v-if="localArchiveError" class="load-error">{{ localArchiveError }}</p>
+          <button type="button" class="archive-action" @click="requestLocalArchiveMigration">
+            {{ localArchiveError ? '重新确认迁移' : '迁移存档' }}
+          </button>
+        </template>
+        <template v-else-if="localArchiveStatus === 'failed'">
+          <p class="load-error">本地计算器存档准备失败：{{ localArchiveError || '未知错误' }}</p>
+          <button type="button" class="archive-action" @click="requestLocalArchiveRetry">重试</button>
+        </template>
+      </section>
+      <p v-if="localArchiveReady && localArchiveNeedsSchemeSelection" class="load-hint" role="status">
+        有旧引用无法确认对应哪条方案，已保留草稿内容；需要时可在方案库重新选择。
+      </p>
+      <details v-if="localArchiveReady && localArchiveRenames.length" class="local-archive-status">
+        <summary>已保留重名方案：{{ localArchiveRenames.length }} 条自动加了序号</summary>
+        <ul>
+          <li v-for="item in localArchiveRenames" :key="item.newPath">
+            {{ item.oldPath }} → {{ item.newPath }}
+          </li>
+        </ul>
+      </details>
       <p v-if="error" class="load-error">{{ error }}</p>
       <p v-else-if="loading || !loaded" class="load-hint">正在从数据库加载计算器数据...</p>
       <template v-else>
       <DamageCalcPage
+        v-if="localArchiveReady"
         v-show="activePage === 'damage'"
         ref="damageCalcPageRef"
       />
@@ -962,6 +1025,45 @@ const filteredDriveDiscDocs = computed(() =>
   border: 1px solid #5a2f2f;
   background: #241515;
   color: #ffb4b4;
+}
+
+.local-archive-status {
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.local-archive-status .load-hint,
+.local-archive-status .load-error {
+  margin: 0;
+}
+
+.archive-action {
+  justify-self: start;
+  min-height: 2.25rem;
+  padding: 0.45rem 1rem;
+  border: 1px solid #8a6d2e;
+  border-radius: 8px;
+  background: #2b2417;
+  color: #f0d9a6;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.archive-action:hover {
+  border-color: #c9a55c;
+  background: #3a301c;
+}
+
+.calculator-page.theme-light .archive-action {
+  border-color: #c9a55c;
+  background: #fff8eb;
+  color: #5c4818;
+}
+
+.calculator-page.theme-light .archive-action:hover {
+  background: #f7ecd4;
 }
 
 .card {
