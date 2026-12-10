@@ -498,22 +498,22 @@ console.log('[9] 方案库默认命名按当前目录和类型避让')
 console.log('[10] 方案卡片角色与装备摘要只使用目录投影')
 {
   const { summarizeSchemeTeam } = await import('../src/utils/schemeTeamSummary.ts')
-  const names = {
-    agents: new Map([['a', '维琳娜'], ['b', '蕾米埃尔']]),
-    wengines: new Map([['w-a', '测试音擎']]),
-    driveDiscs: new Map([['four', '四件套装'], ['two', '两件套装']]),
+  const catalog = {
+    agents: new Map([['a', { name: '维琳娜', avatar_image: '/agents/a.webp' }], ['b', { name: '蕾米埃尔' }]]),
+    wengines: new Map([['w-a', { name: '测试音擎', avatar_image: '/engines/a.webp' }]]),
+    driveDiscs: new Map([['four', { name: '四件套装' }], ['two', { name: '两件套装' }]]),
   }
   const selected = { ...teamSlot('a'), fourPieceDriveDiscId: 'four', twoPieceDriveDiscId: 'two' }
   const [equipped, sameSet, missing] = summarizeSchemeTeam([
     selected,
-    { ...selected, rank: 6, twoPieceDriveDiscId: 'four' },
+    { ...selected, rank: 6, wengineRefine: 5, twoPieceDriveDiscId: 'four' },
     { ...teamSlot('b'), rank: 1, wengineId: 'none', fourPieceDriveDiscId: 'four', twoPieceDriveDiscId: 'missing' },
-  ], names)
-  check('卡片显示完整角色名、0 影和音擎', equipped.label === '维琳娜 · 0影' && equipped.wengine === '测试音擎')
-  check('详情显示精炼和有效 4+2 两套套装', equipped.detail.includes('音擎：测试音擎 · 精1') && equipped.detail.includes('4件套 四件套装 + 2件套 两件套装'))
-  check('同一套的两项不显示为 4+2', sameSet.label === '维琳娜 · 6影' && !sameSet.detail.includes('件套'))
-  check('未选或找不到套装时不显示 4+2', missing.label === '蕾米埃尔 · 1影' && missing.wengine === undefined && !missing.detail.includes('件套'))
-  check('空槽不造角色', summarizeSchemeTeam([teamSlot(''), teamSlot('none')], names).length === 0)
+  ], catalog)
+  check('卡片使用简写和 1～5 的精炼数字', equipped.badge === '0维' && equipped.refine === 1 && sameSet.badge === '6维' && sameSet.refine === 5)
+  check('详情保留完整名称、现有图片和有效的 4+2', equipped.agent.name === '维琳娜' && equipped.agent.avatar_image === '/agents/a.webp' && equipped.engine?.avatar_image === '/engines/a.webp' && equipped.sets?.four.name === '四件套装' && equipped.sets?.two.name === '两件套装')
+  check('同一套的两项不显示为 4+2', sameSet.sets === null)
+  check('没有音擎不显示数字，找不到一套驱动盘时不显示 4+2', missing.badge === '1蕾' && missing.refine === null && !missing.equipped && missing.sets === null)
+  check('空槽不造角色，非法精炼数字不显示', summarizeSchemeTeam([teamSlot(''), teamSlot('none')], catalog).length === 0 && summarizeSchemeTeam([{ ...selected, wengineRefine: 9 }], catalog)[0].refine === null)
 }
 
 console.log('[11] 数据层不触碰旧 localStorage')

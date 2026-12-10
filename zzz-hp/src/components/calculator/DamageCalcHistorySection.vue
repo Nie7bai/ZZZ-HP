@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import InfoTip from '@/components/common/InfoTip.vue'
+import SchemeTeamDetails from '@/components/calculator/SchemeTeamDetails.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
 import { summarizeSchemeTeam } from '@/utils/schemeTeamSummary'
@@ -1206,19 +1207,14 @@ function onFilePicked(event: Event) {
 
 // ============ 过滤 / 排序 / 显示 ============
 const schemeTeamById = computed(() => {
-  const nameMap = (items: { id: string; name: string }[]) => new Map(items.map(({ id, name }) => [id, name]))
+  const lookup = <T extends { id: string }>(items: T[]) => new Map(items.map((item) => [item.id, item]))
   const names = {
-    agents: nameMap(props.agents),
-    wengines: nameMap(props.wengines),
-    driveDiscs: nameMap(props.driveDiscs),
+    agents: lookup(props.agents),
+    wengines: lookup(props.wengines),
+    driveDiscs: lookup(props.driveDiscs),
   }
   return new Map(currentEntries.value.map((entry) => [entry.id, summarizeSchemeTeam(entry.teamSlots, names)]))
 })
-
-function schemeDetailItems(entry: SchemeListEntry) {
-  const members = schemeTeamById.value.get(entry.id) ?? []
-  return members.length ? members.map((member) => member.detail) : ['未配置角色']
-}
 
 function dirStats(path: string) {
   const snapshot = props.catalogSnapshot
@@ -1574,7 +1570,6 @@ defineExpose({
                       <span class="scheme-name" :title="baseName(dir)">{{ baseName(dir) }}</span>
                     </div>
                   </div>
-                  <div class="scheme-time placeholder-line">&nbsp;</div>
                   <span class="scheme-stats">{{ dirStats(dir) }}</span>
                 </div>
               </div>
@@ -1632,17 +1627,17 @@ defineExpose({
                           label="查看方案详情"
                           :title="entry.name"
                           :text="formatDamageCalcHistoryTime(entry.savedAt) + ' · 事件 ' + entry.stats.skillN"
-                          :items="schemeDetailItems(entry)"
-                        />
+                        >
+                          <SchemeTeamDetails :members="schemeTeamById.get(entry.id) ?? []" />
+                        </InfoTip>
                       </span>
                     </div>
                     <ul v-if="schemeTeamById.get(entry.id)?.length" class="scheme-team" aria-label="队伍与音擎">
                       <li v-for="member in schemeTeamById.get(entry.id)" :key="member.index" class="scheme-team-member">
-                        <span class="scheme-team-agent">{{ member.label }}</span>
-                        <span v-if="member.wengine" class="scheme-team-engine" :title="member.wengine">{{ member.wengine }}</span>
+                        <span>{{ member.badge }}</span>
+                        <span v-if="member.refine !== null" class="scheme-team-refine">{{ member.refine }}</span>
                       </li>
                     </ul>
-                    <span v-else class="scheme-stats">未配置角色</span>
                   </div>
                 </div>
                 <div v-if="manageMode" class="order-ctrls">
@@ -2310,39 +2305,36 @@ defineExpose({
 }
 
 .scheme-team {
-  display: grid;
-  gap: 0.2rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.18rem 0.35rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .scheme-team-member {
-  display: flex;
-  align-items: baseline;
-  gap: 0.45rem;
-  min-width: 0;
-  font-size: 0.79rem;
-}
-
-.scheme-team-agent {
-  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.04rem 0.26rem;
+  border: 1px solid #a38954;
+  border-radius: 4px;
   color: #efd9a8;
-}
-
-.scheme-team-engine {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 0.72rem;
+  line-height: 1.2;
   white-space: nowrap;
-  color: #aeb9c8;
 }
 
-:global([data-theme='light']) .scheme-team-agent {
-  color: #725413;
+.scheme-team-refine {
+  margin-inline-start: 0.22rem;
+  padding-inline-start: 0.22rem;
+  border-inline-start: 1px solid #a38954a6;
+  font-variant-numeric: tabular-nums;
 }
 
-:global([data-theme='light']) .scheme-team-engine {
-  color: #566a81;
+:global([data-theme='light']) .scheme-team-member {
+  border-color: #c7b88f;
+  color: #8a6829;
 }
 
 .scheme-mine-panel {
@@ -2451,8 +2443,16 @@ defineExpose({
   border-radius: 10px;
   background: #0f1217;
   padding: 0.55rem 0.65rem;
-  /* 不写 min-height：卡片按内容自然撑高，等高交给网格 align-items:stretch 自动处理；
-     目录卡与方案卡结构一致（placeholder-line 对齐行数），无需分两套格式，缩放也不溢出 */
+  /* 卡片随内容撑高，不用占位行强行对齐；同一行由网格对齐。 */
+}
+
+.scheme-mine-panel :is(.scheme-card, .scheme-dir-card):not(.manage) {
+  gap: 0.26rem;
+  padding-block: 0.36rem;
+}
+
+.scheme-mine-panel .card-btn {
+  padding-block: 0.2rem;
 }
 
 /* 目录卡：淡黄四边边框 + 淡黄底色，与方案卡一眼区分且不突兀 */
