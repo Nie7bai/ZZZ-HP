@@ -10,7 +10,8 @@ import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { collectSchemeRefs, rewriteScheme } from '../src/utils/schemePack.ts'
 import {
-  activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile, normalizeFlowVariantArchive,
+  activeFlowVariant, duplicateFlowSlots, flowArchiveForStorage, flowVariantRecoveryFile,
+  normalizeFlowVariantArchive, slotsWithSharedPreparation, splitSharedPreparation,
 } from '../src/utils/skillFlowVariants.ts'
 
 const teamSlots = [{ agentId: 'alice', rank: 0, wengineId: '', wengineRefine: 1 }]
@@ -44,6 +45,38 @@ copy[0].prepared[0].id = 'copy-prep'
 assert.equal(a.slots[0].prepared[0].id, 'prep')
 assert.deepEqual(a.slots[0].flow[0].buffOverrides.disabledEffectIds, ['a'])
 
+
+const duplicate = flow('copy-of-a', 'one', 7)
+const dangling = { ...flow('unresolved', 'one'), slots: [{
+  prepared: [{ id: 'prep~2', skillId: 'other', skillSource: 'custom' }],
+  flow: [flow('dummy', 'one').slots[0].flow[0]],
+}] }
+const legacy = normalizeFlowVariantArchive({
+  activeId: 'C', variants: [a, malformed, c, duplicate, dangling],
+})
+const shared = splitSharedPreparation(legacy)
+const prep0 = shared.prepared[0]
+assert.deepEqual(prep0.map(row => [row.id, row.skillId]), [
+  ['prep', 'one'], ['prep~3', 'three'], ['prep~2', 'other'],
+])
+assert.equal(shared.archive.activeId, 'C')
+assert.equal(shared.archive.variants[1].rawJson, legacy.variants[1].rawJson)
+const live = id => slotsWithSharedPreparation(shared.archive.variants.find(row => row.id === id).slots, shared.prepared)
+assert.equal(live('A')[0].prepared, live('C')[0].prepared)
+assert.equal(live('C')[0].flow[0].preparedId, 'prep~3')
+assert.equal(live('C')[0].flow[0].count, 3)
+assert.equal(live('copy-of-a')[0].flow[0].preparedId, 'prep')
+assert.equal(live('copy-of-a')[0].flow[0].count, 7)
+assert.ok(!prep0.some(row => row.id === live('unresolved')[0].flow[0].preparedId))
+assert.equal(legacy.variants[2].slots[0].flow[0].preparedId, 'prep')
+prep0[0].alias = '全方案共用的新名字'
+assert.equal(live('C')[0].prepared[0].alias, '全方案共用的新名字')
+const savedShared = JSON.parse(JSON.stringify(flowArchiveForStorage(shared.archive, shared.prepared)))
+assert.deepEqual(splitSharedPreparation(normalizeFlowVariantArchive(savedShared)), shared)
+assert.deepEqual([...collectSchemeRefs({ shared: { ...base, flowVariants: savedShared } }).skillIds],
+  ['one', 'three', 'other'])
+assert.equal(savedShared.variants[1].rawJson, legacy.variants[1].rawJson)
+
 const scheme = { ...base, flowVariants: archive }
 assert.equal(schemeStats(scheme).skillN, 1)
 assert.deepEqual([...collectSchemeRefs({ a: scheme }).skillIds], ['one', 'three'])
@@ -59,6 +92,12 @@ const resolve = slots => resolveFlow({
   findSkill: id => id === 'missing' ? null : { id, name: id, baseMult: 100, multiplierMode: 'fixed', damageType: 'direct', skillTypes: ['basic'] },
 })
 assert.deepEqual(resolve(activeFlowVariant(missing).slots).missingSkillIds, ['missing'])
+for (const id of ['A', 'C', 'copy-of-a']) {
+  const before = legacy.variants.find(row => row.id === id).slots
+  const shape = slots => resolve(slots).hits.map(hit => [hit.skillId, hit.count])
+  assert.deepEqual(shape(live(id)), shape(before))
+}
+assert.equal(resolve(live('unresolved')).hits.length, 0)
 for (const count of [2, 10, 30]) {
   const pool = normalizeFlowVariantArchive({
     activeId: 'C',

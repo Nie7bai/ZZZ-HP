@@ -118,6 +118,7 @@ const props = defineProps<{
   flowSwitching?: boolean
   flowEditable?: boolean
   allFlowSlots?: SchemeSlot[]
+  usedPreparedIds?: ReadonlySet<string>[]
   teamSlots: TeamSlot[]
   agents: AgentBuffDoc[]
   hits?: ResolvedHit[]
@@ -1183,20 +1184,36 @@ function openConfirm(opts: Omit<PendingConfirm, 'onConfirm'>, action: () => void
   pendingConfirm.value = { ...opts, onConfirm: action }
 }
 
+const preparationNotice = ref('')
+const preparedIsUsed = (id: string) => props.usedPreparedIds?.[activeSlotIndex.value]?.has(id) === true
+
+watch([activeSlotIndex, () => props.flowGeneration], () => { preparationNotice.value = '' })
+
 function clearPrepared() {
   if (!currentSlot.value.prepared.length) return
+  if (currentSlot.value.prepared.some(item => preparedIsUsed(item.id))) {
+    preparationNotice.value = '仍有流程在用这些准备招式，请先移除引用再清空。'
+    return
+  }
+  preparationNotice.value = ''
+  const slotIndex = activeSlotIndex.value
+  const generation = props.flowGeneration
   openConfirm(
     {
       title: '清空准备招式',
-      message: '清空当前角色的全部准备招式？流程里对应条目也会去掉。',
+      message: '清空当前角色的共用准备招式？',
       confirmText: '清空',
       danger: true,
     },
     () => {
       const next = ensureSchemeSlots(slots.value)
-      const slot = next[activeSlotIndex.value]!
+      if (slotIndex !== activeSlotIndex.value || generation !== props.flowGeneration) return
+      const slot = next[slotIndex]!
+      if (slot.prepared.some(item => preparedIsUsed(item.id))) {
+        preparationNotice.value = '仍有流程在用这些准备招式，请先移除引用再清空。'
+        return
+      }
       slot.prepared = []
-      slot.flow = []
       slots.value = next
       detail.value = null
     },
@@ -2257,10 +2274,14 @@ function addFilteredToPrepared() {
 }
 
 function removePrepared(preparedId: string) {
+  if (preparedIsUsed(preparedId)) {
+    preparationNotice.value = '这条准备招式仍被流程引用，请先从编排中移除。'
+    return
+  }
+  preparationNotice.value = ''
   const next = ensureSchemeSlots(slots.value)
   const slot = next[activeSlotIndex.value]!
   slot.prepared = slot.prepared.filter((item) => item.id !== preparedId)
-  slot.flow = slot.flow.filter((item) => item.preparedId !== preparedId)
   slots.value = next
 }
 
@@ -3477,10 +3498,11 @@ const showcaseTitle = computed(() => {
 
             <div class="flow-col">
               <div class="col-head col-head--prepared">
+                <p v-if="preparationNotice && modalTab === 'prep'" class="empty-hint" role="status">{{ preparationNotice }}</p>
                 <div class="col-title-row">
                   <h3 class="flow-col-title">
                     准备招式
-                    <InfoTip label="准备招式说明" :text="preparedColHint" />
+                    <InfoTip label="准备招式说明" :text="'同一方案的所有流程共用。' + preparedColHint" />
                   </h3>
                   <div class="col-title-actions">
                     <label v-if="modalTab === 'prep'" class="drag-toggle">
@@ -6220,12 +6242,24 @@ const showcaseTitle = computed(() => {
 /* 按展开区实际宽度叠列，不要只看窗口：侧栏会让内容区比 viewport 窄一截 */
 @container skill-flow (max-width: 48rem) {
   .flow-grid {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+  .flow-col {
+    display: flex;
+    flex-direction: column;
   }
 }
 @media (max-width: 800px) {
   .flow-grid {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+  .flow-col {
+    display: flex;
+    flex-direction: column;
   }
 }
 </style>

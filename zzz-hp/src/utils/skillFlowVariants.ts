@@ -144,3 +144,81 @@ export function uniqueFlowName(variants: SkillFlowVariant[], base: string): stri
 export function duplicateFlowSlots(slots: SchemeSlot[]): SchemeSlot[] {
   return JSON.parse(JSON.stringify(slots)) as SchemeSlot[]
 }
+
+// 编辑态只持有一份准备招式。存储仍输出兼容 v5 的快照，旧版读取也不会丢依赖。
+export type SharedPreparation = SchemeSlot['prepared'][]
+
+export function splitSharedPreparation(archive: SkillFlowVariantArchive): {
+  archive: SkillFlowVariantArchive
+  prepared: SharedPreparation
+} {
+  const prepared: SharedPreparation = [[], [], []]
+  const editable = archive.variants.filter(isEditableFlow)
+
+  // 保留正常 ID；改号只能使用未被其他条目或尚未解析的引用占用的 ID。
+  const taken = prepared.map((_, index) => new Set(editable.flatMap(row => {
+    const slot = row.slots[index]
+    return slot ? [...slot.prepared.map(item => item.id), ...slot.flow.map(item => item.preparedId)] : []
+  })))
+  const canonical = prepared.map(() => new Map<string, Map<string, string>>())
+  const nextId = (index: number, origin: string) => {
+    const ids = taken[index]!
+    let serial = 2
+    while (ids.has(origin + '~' + serial)) serial++
+    const generated = origin + '~' + serial
+    ids.add(generated)
+    return generated
+  }
+  const mappings = new Map(editable.map(row => [row.id, row.slots.map((slot, index) => {
+    const remap = new Map<string, string>()
+    for (const item of slot.prepared) {
+      let matching = canonical[index]!.get(item.id)
+      if (!matching) {
+        matching = new Map()
+        canonical[index]!.set(item.id, matching)
+      }
+      const key = JSON.stringify(item, (_, value: unknown) => record(value)
+        ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
+      let id = matching.get(key)
+      if (id === undefined) {
+        id = matching.size ? nextId(index, item.id) : item.id
+        matching.set(key, id)
+        prepared[index]!.push({ ...item, id })
+      }
+      remap.set(item.id, id)
+    }
+    return remap
+  })]))
+
+  const missing = prepared.map(() => new Map<string, string>())
+  const variants = archive.variants.map(row => isEditableFlow(row)
+    ? { ...row, slots: prepared.map((_, index): SchemeSlot => {
+        const remap = mappings.get(row.id)?.[index]
+        const flow = (row.slots[index]?.flow ?? []).map(item => {
+          let preparedId = remap?.get(item.preparedId)
+          if (preparedId === undefined && canonical[index]!.has(item.preparedId)) {
+            // 原本就缺失：不能因为另一个流程有同 ID 招式，就悄悄算成别的招式。
+            preparedId = missing[index]!.get(item.preparedId) ?? nextId(index, item.preparedId)
+            missing[index]!.set(item.preparedId, preparedId)
+          }
+          return preparedId === undefined || item.preparedId === preparedId ? item : { ...item, preparedId }
+        })
+        return { prepared: [], flow }
+      }) }
+    : row)
+  return { archive: { ...archive, variants }, prepared }
+}
+
+export function slotsWithSharedPreparation(slots: SchemeSlot[], prepared: SharedPreparation): SchemeSlot[] {
+  return prepared.map((items, index) => ({ prepared: items, flow: slots[index]?.flow ?? [] }))
+}
+
+export function flowArchiveForStorage(
+  archive: SkillFlowVariantArchive, prepared: SharedPreparation,
+): SkillFlowVariantArchive {
+  return {
+    ...archive,
+    variants: archive.variants.map(row => isEditableFlow(row)
+      ? { ...row, slots: slotsWithSharedPreparation(row.slots, prepared) } : row),
+  }
+}

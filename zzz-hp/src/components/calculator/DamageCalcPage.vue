@@ -20,7 +20,8 @@ import SkillFlowSection from '@/components/calculator/SkillFlowSection.vue'
 import SkillFlowVariantControls from '@/components/calculator/SkillFlowVariantControls.vue'
 import {
   activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile, isEditableFlow,
-  normalizeFlowVariantArchive, uniqueFlowName, type IsolatedSkillFlowVariant,
+  flowArchiveForStorage, normalizeFlowVariantArchive, slotsWithSharedPreparation, splitSharedPreparation,
+  uniqueFlowName, type IsolatedSkillFlowVariant, type SharedPreparation,
 } from '@/utils/skillFlowVariants'
 import type { SkillFlowVariantArchive, SchemeFlowStorage } from '@/types/damageCalcHistory'
 import {
@@ -302,12 +303,22 @@ function initialFlowArchive(slots?: SchemeSlot[]): SkillFlowVariantArchive {
 }
 
 const flowArchive = ref<SkillFlowVariantArchive>(initialFlowArchive())
+const flowPreparation = ref<SharedPreparation>([[], [], []])
 const currentFlow = computed(() => activeFlowVariant(flowArchive.value))
-const allFlowSlots = computed(() => flowArchive.value.variants.filter(isEditableFlow).flatMap(row => row.slots))
-const emptyFlowSlots = ensureSchemeSlots([], 3)
+const allFlowSlots = computed(() => flowArchive.value.variants.filter(isEditableFlow)
+  .flatMap(row => slotsWithSharedPreparation(row.slots, flowPreparation.value)))
+const usedPreparedIds = computed(() => flowPreparation.value.map((_, index) =>
+  new Set(flowArchive.value.variants.filter(isEditableFlow)
+    .flatMap(row => row.slots[index]?.flow.map(item => item.preparedId) ?? [])),
+))
 const schemeSlots = computed({
-  get: () => currentFlow.value?.slots ?? emptyFlowSlots,
-  set: (slots: SchemeSlot[]) => { if (currentFlow.value) currentFlow.value.slots = slots },
+  get: () => slotsWithSharedPreparation(currentFlow.value?.slots ?? [], flowPreparation.value),
+  set: (slots: SchemeSlot[]) => {
+    if (!currentFlow.value) return
+    const next = ensureSchemeSlots(slots)
+    flowPreparation.value = next.map(slot => slot.prepared)
+    currentFlow.value.slots = next.map(slot => ({ prepared: [], flow: slot.flow }))
+  },
 })
 const flowGeneration = ref(0)
 const flowSwitching = ref(false)
@@ -1984,16 +1995,12 @@ function applyWorkingState(entry: {
   flowGeneration.value++
   hitDamages.value = {}
   hitCalcResults.value = {}
-  if (entry.flowVariants !== undefined) {
-    const archive = normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
-    flowArchive.value = {
-      ...archive,
-      variants: archive.variants.map(row => isEditableFlow(row)
-        ? { ...row, slots: ensureSchemeSlots(row.slots, 3) } : row),
-    }
-  } else {
-    flowArchive.value = initialFlowArchive(pickSlotsToRestore(entry, entry.fallbackSlots))
-  }
+  const archive = entry.flowVariants !== undefined
+    ? normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
+    : initialFlowArchive(pickSlotsToRestore(entry, entry.fallbackSlots))
+  const restored = splitSharedPreparation(archive)
+  flowPreparation.value = restored.prepared
+  flowArchive.value = restored.archive
   staggerPhase.value = entry.staggerPhase ?? 'stagger'
   if (entry.envBuffMode != null) envBuffMode.value = entry.envBuffMode
   if (entry.envBuffVersion != null) envBuffVersion.value = entry.envBuffVersion
@@ -2123,7 +2130,7 @@ function captureWorkingDraft(): DamageCalcWorkingDraft | null {
       : {}),
     slotPanels: captureSchemeSlotPanels(),
     convertSlotPanels: cloneConvertSlotPanels(),
-    flowVariants: flowArchive.value,
+    flowVariants: flowArchiveForStorage(flowArchive.value, flowPreparation.value),
     staggerPhase: staggerPhase.value,
     multiSlotBuffSelection,
     envBuffMode: envBuffMode.value,
@@ -2446,7 +2453,7 @@ function captureSchemeEntry(fields: {
     panelState,
     slotPanels: captureSchemeSlotPanels(),
     convertSlotPanels: cloneConvertSlotPanels(),
-    flowVariants: flowArchive.value,
+    flowVariants: flowArchiveForStorage(flowArchive.value, flowPreparation.value),
     staggerPhase: staggerPhase.value,
     multiSlotBuffSelection: JSON.parse(JSON.stringify(multiSlotBuffSelection)),
     ...captureSchemeEnvironmentState(),
@@ -2982,6 +2989,7 @@ watch(
   [
     teamSlots,
     flowArchive,
+    flowPreparation,
     activeSlot,
     selectedBangbooId,
     bangbooRefine,
@@ -3438,6 +3446,7 @@ defineExpose({ scrollToSection })
       :flow-editable="!!currentFlow"
       :flow-switching="flowSwitching"
       :all-flow-slots="allFlowSlots"
+      :used-prepared-ids="usedPreparedIds"
     >
       <template #flow-variants="{ viewing, openFlow }">
         <SkillFlowVariantControls
