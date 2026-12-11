@@ -50,21 +50,23 @@ check(
 )
 check(
   '冲突按提示版本重试',
-  /packConflictExpected\(error\)/.test(page) && /describePackConflict\(error, action\)/.test(page),
+  /packConflictExpected\(expected, error\)/.test(page) && /describePackConflict\(error, action\)/.test(page),
 )
-check(
-  '覆盖成功后刷新目录与自建库',
-  /await refreshPackCatalogAndCustom\(\)[\s\S]{0,80}await applyPackTargetScheme\(report\.loadedId\)/.test(
-    page,
-  ),
+const recovery = page.slice(
+  page.indexOf('async function restoreCommittedSchemePack('),
+  page.indexOf('async function executeSchemePackAction('),
 )
-check(
-  '覆盖和使用共用方案只接收本次事务的草稿版本，不采纳提交后的其他页版本',
-  /savedDraftRevision = report\.committedDraftRevision/.test(page) &&
-    /savedDraftRevision = shared\.committedDraftRevision/.test(page) &&
-    !/savedDraftRevision = \(await getDefaultCalculatorStorage\(\)\.readVersion\(\)\)\.draftRevision/.test(page),
-)
-check('失败释放挂起', /} catch \(error\) \{\s+resumeDraftWrites\(\)/.test(page))
+check('成功提交和恢复共用唯一读回入口', /return restoreCommittedSchemePack\(\)/.test(page))
+check('恢复用严格目录读取而不是吞错', /catalogSnapshot\.value = await readCatalogSnapshot\(\)/.test(page))
+check('恢复目标丢失不会应用空白', /if \(!record\) throw new Error\('已提交的目标方案无法读取'\)/.test(page))
+check('已提交后恢复失败不再提交且暂停旧草稿', /committedSchemePack\.value\) return/.test(page)
+  && !/importDamageCalcHistoryIntoStorage\(|useSharedSchemeIntoStorage\(/.test(recovery)
+  && /schemePackConflict\.value = \{ message, readOnly: true \}/.test(recovery))
+check('再次提交与重试读取分开', /if \(committedSchemePack\.value\) return restoreCommittedSchemePack\(true\)/.test(page)
+  && /packConflict\.readOnly \? '重试读取' : '再次提交'/.test(section))
+check('常规成功只采用事务返回版本；恢复读取新草稿时采用同一快照版本', /live\?\.draftRevision \?\? report\.committedDraftRevision/.test(recovery)
+  && /await getDefaultCalculatorStorage\(\)\.readRestoreSnapshot\(\)/.test(recovery))
+check('提交前失败释放挂起', /} catch \(error\) \{\s+resumeDraftWrites\(\)/.test(page))
 check(
   '共用方案不重复提交选中项',
   !/setCatalogCurrentSchemeId\(\{ currentSchemeId: shared\.loadedId/.test(page),

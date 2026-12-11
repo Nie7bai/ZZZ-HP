@@ -7,6 +7,7 @@
  * 运行：npx vite-node scripts/test-scheme-pack-storage.mjs
  */
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
+import { packConflictExpected } from '../src/utils/schemePackRetry.ts'
 import { reactive } from 'vue'
 
 const {
@@ -463,6 +464,43 @@ console.log('[4] 整库写冲突：按显式版本拒绝并保留原状，按现
   check('重试后方案写入', Boolean((await storage.readFullSnapshot()).store.schemes['s:/加入']))
 }
 
+
+console.log('[4B] 覆盖重试跨目录和草稿版本：不认可未出现在提示中的修改')
+for (const firstScope of ['store', 'draft']) {
+  const secondScope = firstScope === 'store' ? 'draft' : 'store'
+  const storage = makeStorage()
+  await seed(storage, { schemes: { 's:/旧': scheme('旧') }, draft: draft() })
+  const before = await storage.readFullSnapshot()
+  let expected = { storeRevision: before.storeRevision, draftRevision: before.draftRevision }
+  let lastDraftChange = before.draftRevision
+  const candidate = pack({ schemes: { 's:/新': scheme('新') } })
+  let index = 0
+  for (const scope of [firstScope, secondScope, firstScope]) {
+    index += 1
+    if (scope === 'store') {
+      await storage.commitChanges({ changes: { directories: { put: [{ path: '/B-' + index, order: 0 }] } } })
+    } else {
+      lastDraftChange = (await storage.saveWorkingDraft({ draft: draft({ savedAt: 4000 + index }) })).draftRevision
+    }
+    const frozen = await storage.readFullSnapshot()
+    let conflict = null
+    try {
+      await importDamageCalcHistoryIntoStorage(candidate, { mode: 'replace', storage, expected })
+    } catch (error) { conflict = error }
+    check(firstScope + ' 先改：第 ' + index + ' 次只提示未确认的 ' + scope,
+      conflict instanceof StorageVersionConflictError && conflict.conflicts.length === 1 && conflict.conflicts[0].scope === scope)
+    const after = await storage.readFullSnapshot()
+    check(firstScope + ' 先改：冲突后库和草稿未被覆盖', JSON.stringify(after) === JSON.stringify(frozen) && after.draftRevision === lastDraftChange)
+    if (!(conflict instanceof StorageVersionConflictError)) break
+    expected = packConflictExpected(expected, conflict)
+    if (index === 3) {
+      const final = await importDamageCalcHistoryIntoStorage(candidate, { mode: 'replace', storage, expected })
+      const latest = await storage.readFullSnapshot()
+      check(firstScope + ' 先改：三次确认后可完成合法覆盖', !final.errors.length && latest.draft === null && !!latest.store.schemes['s:/新'])
+    }
+  }
+}
+
 console.log('[5] 覆盖导入核对草稿版本')
 {
   const storage = makeStorage()
@@ -699,6 +737,66 @@ console.log('[8] 共用方案：标记与选中随正文同次提交，重复使
   const noTarget = await useSharedSchemeIntoStorage(reactive(differentlyNamedPreset), { storage })
   check('找不到可加载副本时不报成功', noTarget.errors.length > 0 && noTarget.loadedId === '')
   check('找不到副本时不把旧选中项标成新预设', JSON.stringify(await storage.readFullSnapshot()) === JSON.stringify(beforeNoTarget))
+}
+
+console.log('[9] 同名预设：由重映射后的实际匹配决定选中项')
+{
+  const storage = makeStorage()
+  const localId = 's:/本机同名'
+  const slots = (count, skillId = 'same-skill', skillGroupId = 'same-group') => [{
+    prepared: [
+      { id: 'shared-prepared', skillId, skillSource: 'custom' },
+      { id: 'shared-group-prepared', skillGroupId, skillSource: 'custom' },
+    ],
+    flow: [{ id: 'shared-flow', preparedId: 'shared-prepared', count }],
+  }]
+  await seed(storage, {
+    schemes: { [localId]: scheme('本机同名', { slots: slots(7) }) },
+    loadedSchemeId: localId,
+    draft: draft({ loadedSchemeId: localId }),
+    customSkills: [skill('same-skill', { baseMult: 100 })],
+    customGroups: [group('same-group', { name: '本机组', memberSkillId: 'same-skill' })],
+  })
+  const preset = {
+    id: 'preset-same-name',
+    name: '本机同名',
+    folder: '',
+    payload: scheme('本机同名', { slots: slots(1) }),
+    dependencies: {
+      customSkills: [skill('same-skill', { baseMult: 200 })],
+      skillGroups: [group('same-group', { name: '预设组', memberSkillId: 'same-skill' })],
+    },
+  }
+  const first = await useSharedSchemeIntoStorage(preset, { storage })
+  const afterFirst = await storage.readFullSnapshot()
+  const copy = afterFirst.store.schemes[first.loadedId]
+  const remappedSkill = afterFirst.customSkills.find(item => item.id !== 'same-skill')
+  const remappedGroup = afterFirst.customGroups.find(item => item.id !== 'same-group')
+  check('同名首次复制且依赖各换号一次', first.errors.length === 0 && first.loadedId !== localId &&
+    first.remappedSkills === 1 && first.remappedGroups === 1 &&
+    copy?.slots?.[0]?.prepared?.[0]?.skillId === remappedSkill?.id &&
+    copy?.slots?.[0]?.prepared?.[1]?.skillGroupId === remappedGroup?.id)
+  const second = await useSharedSchemeIntoStorage(preset, { storage })
+  const afterSecond = await storage.readFullSnapshot()
+  check('同名第二次仍选中正确副本且不重复复制', second.errors.length === 0 && second.reusedExisting &&
+    second.loadedId === first.loadedId && afterSecond.currentSchemeId === first.loadedId &&
+    Object.keys(afterSecond.store.schemes).length === 2)
+  check('本机原件和预设副本的次数仍分别为 7 和 1',
+    afterSecond.store.schemes[localId]?.slots?.[0]?.flow?.[0]?.count === 7 &&
+    afterSecond.store.schemes[first.loadedId]?.slots?.[0]?.flow?.[0]?.count === 1)
+  check('重复使用不改变现有草稿', JSON.stringify(afterSecond.draft) === JSON.stringify(afterFirst.draft))
+  if (copy && remappedSkill && remappedGroup) {
+    await storage.commitChanges({ changes: { schemes: { put: [
+      { ...copy, slots: slots(9, remappedSkill.id, remappedGroup.id) },
+    ] } } })
+    const reloaded = await useSharedSchemeIntoStorage(preset, { storage })
+    const afterEdit = await storage.readFullSnapshot()
+    check('副本已改时不凭预设标记误复用', reloaded.errors.length === 0 && !reloaded.reusedExisting &&
+      reloaded.loadedId !== first.loadedId && reloaded.loadedId !== localId &&
+      afterEdit.currentSchemeId === reloaded.loadedId &&
+      afterEdit.store.schemes[first.loadedId]?.slots?.[0]?.flow?.[0]?.count === 9 &&
+      afterEdit.store.schemes[reloaded.loadedId]?.slots?.[0]?.flow?.[0]?.count === 1)
+  }
 }
 
 console.log('')

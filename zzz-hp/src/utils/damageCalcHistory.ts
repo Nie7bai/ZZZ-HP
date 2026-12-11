@@ -921,6 +921,8 @@ export function listFolders(folder = ''): string[] {
 export interface CatalogTransformOutcome {
   changed: boolean
   currentSchemeId?: string | null
+  /** 实际移动的方案 ID；独立于当前选中项。 */
+  schemeIdRemap?: Record<string, string>
 }
 
 export interface SchemeCatalogDirectoryWrite {
@@ -1052,6 +1054,7 @@ export function applyRenameScheme(
   return {
     changed: true,
     ...(currentSchemeId === path ? { currentSchemeId: newKey } : {}),
+    ...(path !== newKey ? { schemeIdRemap: { [path]: newKey } } : {}),
   }
 }
 
@@ -1075,6 +1078,7 @@ export function applyMoveScheme(
   return {
     changed: true,
     ...(currentSchemeId === path ? { currentSchemeId: newKey } : {}),
+    ...(path !== newKey ? { schemeIdRemap: { [path]: newKey } } : {}),
   }
 }
 
@@ -1281,6 +1285,7 @@ export function applyMoveFolderTree(
   }
   return {
     changed: true,
+    schemeIdRemap: idMapping,
     ...(currentSchemeId && idMapping[currentSchemeId]
       ? { currentSchemeId: idMapping[currentSchemeId] }
       : {}),
@@ -1326,6 +1331,7 @@ export function applyRenameFolder(
   }
   return {
     changed: true,
+    schemeIdRemap: idMapping,
     ...(currentSchemeId && idMapping[currentSchemeId]
       ? { currentSchemeId: idMapping[currentSchemeId] }
       : {}),
@@ -1946,6 +1952,7 @@ interface MergedPackPreparationInput {
 }
 
 interface MergedPackPreparation {
+  matchesByIncomingKey: ReturnType<typeof mergeSchemeStores>['matchesByIncomingKey']
   store: SchemeStore
   skills: CustomSkillList
   groups: SkillGroup[]
@@ -2021,7 +2028,7 @@ function prepareMergedPack(
     loadedId: input.currentSchemeId ?? '',
   }
   attachMissingCounts(report, merged.store.schemes, { customSkills: skills, customGroups: groupMerge.groups }, input.presetGroupIds)
-  return { store: merged.store, skills, groups: groupMerge.groups, report }
+  return { store: merged.store, skills, groups: groupMerge.groups, report, matchesByIncomingKey: merged.matchesByIncomingKey }
 }
 
 function mergeIncomingPack(
@@ -2501,14 +2508,9 @@ export interface DamageCalcHistorySharedSchemeResult extends DamageCalcHistoryIn
   reusedExisting: boolean
 }
 
-function sortedSchemeValues(store: SchemeStore): DamageCalcHistoryEntry[] {
-  return Object.values(store.schemes).sort((a, b) => (a.order ?? a.savedAt) - (b.order ?? b.savedAt))
-}
-
 /**
- * 共用方案入本机：合并准备阶段按原「新增优先、其次同名同目录」的匹配逻辑选出方案，
- * 把 `origin:'preset'`、`sharedPresetId` 与选中项随依赖、正文一次提交并返回选择结果。
- * 标记只写进本次提交的记录，不参与内容指纹，重复使用同一预设不会重复复制。
+ * 公开预设只能加载合并阶段实际新增或内容匹配的记录。
+ * 重复使用时优先复用经引用重映射后内容仍相同的本预设副本；其次复用同名同内容方案。
  */
 export async function useSharedSchemeIntoStorage(
   preset: SharedSchemePackInput,
@@ -2535,15 +2537,16 @@ export async function useSharedSchemeIntoStorage(
     return { ...prepared.error, reusedExisting: false }
   }
 
-  const beforeIds = new Set(Object.keys(snapshot.store.schemes))
-  const added = sortedSchemeValues(prepared.store).filter((entry) => !beforeIds.has(entry.id))
-  const addedPick =
-    added.find((entry) => entry.name === preset.name) ??
-    added.find((entry) => entry.name.startsWith(preset.name)) ??
-    added[0]
-  const existingPick = sortedSchemeValues(prepared.store).find(
-    (entry) => entry.name === preset.name && (entry.folder || '') === (preset.folder || ''),
-  )
+  const incomingKey = Object.keys(pack.schemes)[0]
+  const match = incomingKey === undefined ? undefined : prepared.matchesByIncomingKey.get(incomingKey)
+  const addedId = match?.kind === 'added' ? match.id : undefined
+  const addedPick = addedId === undefined ? undefined : prepared.store.schemes[addedId]
+  const identical = match?.kind === 'identical'
+    ? match.ids.map(id => prepared.store.schemes[id]).filter((row): row is DamageCalcHistoryEntry => row != null)
+    : []
+  const expectedName = incomingKey === undefined ? '' : pack.schemes[incomingKey]?.name.trim()
+  const existingPick = identical.find(row => row.origin === 'preset' && row.sharedPresetId === preset.id)
+    ?? identical.find(row => row.name === expectedName)
   const picked = addedPick ?? existingPick
   if (!picked) {
     return { ...emptyImportResult(['未找到可加载的共用方案，未改动本机数据'], 'merge'), reusedExisting: false }

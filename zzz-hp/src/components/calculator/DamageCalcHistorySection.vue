@@ -26,7 +26,7 @@ import {
   type CatalogSnapshot,
 } from '@/utils/damageCalcCatalog'
 import { StorageVersionConflictError } from '@/utils/calculatorStorage'
-import type { ExpectedStorageVersions, SchemeListEntry } from '@/utils/calculatorStorage'
+import type { DraftSchemeReferenceChange, ExpectedStorageVersions, SchemeListEntry } from '@/utils/calculatorStorage'
 import type { SchemeSaveConflictView, SchemeSaveOutcome } from '@/types/schemeLibraryBridge'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useMaskClose } from '@/composables/useMaskClose'
@@ -55,6 +55,7 @@ interface SchemePackOutcome {
 
 interface SchemePackConflictView {
   message: string
+  readOnly?: boolean
 }
 
 const props = defineProps<{
@@ -91,8 +92,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'clear-loaded': []
-  /** 整理导致当前方案改 ID 或删除时，通知父组件跟随事务实际结果 */
-  'catalog-current-changed': [currentSchemeId: string | null]
+  /** 按事务实际发布的映射更新本页引用，不跟随另一页选中的方案。 */
+  'catalog-references-changed': [idMap: Record<string, string | null>, draftChange?: DraftSchemeReferenceChange]
 }>()
 
 const buffStore = useCalculatorBuffStore()
@@ -344,10 +345,10 @@ async function runCatalogMutation(
 ): Promise<CatalogMutationResult | null> {
   try {
     const result = await run()
-    if (result.changeSet?.currentSchemeId !== undefined) {
-      const committedCurrentId = result.changeSet.currentSchemeId ?? null
-      loadedId.value = committedCurrentId ?? ''
-      emit('catalog-current-changed', committedCurrentId)
+    const idMap = result.draftSchemeReferenceChanges
+    if (idMap && Object.keys(idMap).length) {
+      if (loadedId.value && Object.hasOwn(idMap, loadedId.value)) loadedId.value = idMap[loadedId.value] ?? ''
+      emit('catalog-references-changed', idMap, result.draftSchemeReferenceChange)
     }
     await props.refreshCatalog()
     await refreshStorageEstimate()
@@ -535,7 +536,7 @@ function applyPackOutcome(
 async function handleRetryPackConflict() {
   if (packBusy.value) return
   packBusy.value = true
-  formMessage.value = '正在再次提交…'
+  formMessage.value = props.packConflict?.readOnly ? '正在读取已提交的存档…' : '正在再次提交…'
   try {
     const outcome = await props.retrySchemePack()
     applyPackOutcome(outcome, outcome.kind ?? 'import')
@@ -1384,7 +1385,7 @@ defineExpose({
           <div v-if="packConflict" class="scheme-conflict-banner">
             <p>{{ packConflict.message }}</p>
             <button type="button" class="save-btn" :disabled="packBusy" @click="handleRetryPackConflict">
-              再次提交
+              {{ packConflict.readOnly ? '重试读取' : '再次提交' }}
             </button>
           </div>
           <div v-if="saveConflict" class="scheme-conflict-banner">

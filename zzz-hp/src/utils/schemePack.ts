@@ -570,13 +570,24 @@ export function uniqueSchemeName(existing: Set<string>, desired: string): string
   return candidate
 }
 
+export type SchemeMergeMatch =
+  | { kind: 'added'; id: string }
+  | { kind: 'identical'; ids: string[] }
+
 export function mergeSchemeStores(input: {
   local: SchemeStore
   incomingDirs: Record<string, SchemeFolderMeta>
   incomingSchemes: Record<string, DamageCalcHistoryEntry>
   skillIdMap: Record<string, string>
   groupIdMap: Record<string, string>
-}): { store: SchemeStore; added: number; renamed: number; skippedIdentical: number; skippedInvalid: number } {
+}): {
+  store: SchemeStore
+  added: number
+  renamed: number
+  skippedIdentical: number
+  skippedInvalid: number
+  matchesByIncomingKey: Map<string, SchemeMergeMatch>
+} {
   const store: SchemeStore = {
     version: input.local.version,
     dirs: { ...input.local.dirs },
@@ -604,6 +615,7 @@ export function mergeSchemeStores(input: {
   let renamed = 0
   let skippedIdentical = 0
   let skippedInvalid = 0
+  const matchesByIncomingKey = new Map<string, SchemeMergeMatch>()
   for (const [rawKey, raw] of Object.entries(input.incomingSchemes)) {
     if (!raw || typeof raw !== 'object') {
       skippedInvalid++
@@ -621,10 +633,11 @@ export function mergeSchemeStores(input: {
     let key = schemeStorageKey(folder, name)
     const occupant = store.schemes[key]
     const incomingFp = schemeContentFingerprint({ ...rewritten, folder })
-    const sameContent = Object.values(store.schemes).some(
-      (item) => (item.folder || '') === folder && schemeContentFingerprint(item) === incomingFp,
-    )
-    if (sameContent) {
+    const identicalIds = Object.values(store.schemes)
+      .filter((item) => (item.folder || '') === folder && schemeContentFingerprint(item) === incomingFp)
+      .map(item => item.id)
+    if (identicalIds.length) {
+      matchesByIncomingKey.set(rawKey, { kind: 'identical', ids: identicalIds })
       skippedIdentical++
       continue
     }
@@ -641,9 +654,10 @@ export function mergeSchemeStores(input: {
       order: typeof rewritten.order === 'number' ? rewritten.order : 0,
     }
     names.add(name)
+    matchesByIncomingKey.set(rawKey, { kind: 'added', id: key })
     added++
   }
-  return { store, added, renamed, skippedIdentical, skippedInvalid }
+  return { store, added, renamed, skippedIdentical, skippedInvalid, matchesByIncomingKey }
 }
 
 export function applyOwnerGroupMap(

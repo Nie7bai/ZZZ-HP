@@ -13,6 +13,7 @@ import {
   getDefaultCalculatorStorage,
   type CalculatorCatalogSnapshot,
   type CalculatorStorage,
+  type DraftSchemeReferenceChange,
   type ExpectedStorageVersions,
   type StorageVersionConflictDetail,
   StorageVersionConflictError,
@@ -61,6 +62,8 @@ export interface CatalogMutationResult {
   changed: boolean
   currentSchemeId: string | null
   storeRevision: number | null
+  draftSchemeReferenceChange?: DraftSchemeReferenceChange
+  draftSchemeReferenceChanges?: Record<string, string | null>
   /** 实际提交的变更集；没有实际变更时为 null */
   changeSet: SchemeCatalogChangeSet | null
 }
@@ -208,7 +211,14 @@ async function commitPlan(
     changes.currentSchemeId !== undefined
   if (!hasActualChanges) return unchanged
   const expected = expectedWithSnapshotStoreRevision(plan.snapshot, options.expected)
-  const result = await plan.storage.commitChanges({ changes, expected })
+  const draftSchemeReferenceChanges: Record<string, string | null> = Object.fromEntries(
+    changes.schemes.delete.map(id => [id, null]),
+  )
+  Object.assign(draftSchemeReferenceChanges, outcome.schemeIdRemap)
+  const result = await plan.storage.commitChanges({
+    changes: { ...changes, draftSchemeReferenceChanges },
+    expected,
+  })
   return {
     changed: true,
     currentSchemeId:
@@ -216,6 +226,8 @@ async function commitPlan(
         ? changes.currentSchemeId
         : plan.snapshot.currentSchemeId,
     storeRevision: result.storeRevision,
+    draftSchemeReferenceChange: result.draftSchemeReferenceChange,
+    draftSchemeReferenceChanges,
     changeSet: changes,
   }
 }
@@ -525,6 +537,7 @@ export async function pasteCatalogItems(
   for (const id of schemeIdsInFolder(plan.snapshot, input.targetFolder)) affectedIds.add(id)
   await loadSchemeBodies(plan, [...affectedIds])
   let currentSchemeId = plan.snapshot.currentSchemeId
+  const schemeIdRemap: Record<string, string> = {}
   let changed = false
   for (const path of input.paths) {
     const type = pathType(plan.store, path)
@@ -541,11 +554,24 @@ export async function pasteCatalogItems(
     if (!outcome.changed) continue
     changed = true
     if (outcome.currentSchemeId !== undefined) currentSchemeId = outcome.currentSchemeId
+    if (outcome.schemeIdRemap) {
+      // 剪切按顺序处理，同一方案在子树操作中多次换路径时，原 ID 应指向最终路径。
+      for (const [original, intermediate] of Object.entries(schemeIdRemap)) {
+        const next = outcome.schemeIdRemap[intermediate]
+        if (next !== undefined) schemeIdRemap[original] = next
+      }
+      for (const [from, to] of Object.entries(outcome.schemeIdRemap)) {
+        if (Object.hasOwn(plan.before.schemes, from) && !Object.hasOwn(schemeIdRemap, from)) {
+          schemeIdRemap[from] = to
+        }
+      }
+    }
   }
   return commitPlan(
     plan,
     {
       changed,
+      schemeIdRemap,
       ...(currentSchemeId !== plan.snapshot.currentSchemeId ? { currentSchemeId } : {}),
     },
     input,

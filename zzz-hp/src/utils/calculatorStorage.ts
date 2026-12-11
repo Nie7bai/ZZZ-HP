@@ -309,6 +309,8 @@ export interface CalculatorStorageChanges {
   schemes?: { put?: DamageCalcHistoryEntry[]; delete?: string[] }
   directories?: { put?: CalculatorStorageDirectoryWrite[]; delete?: string[] }
   draft?: { draft: DamageCalcWorkingDraft | null; writeMode?: DraftWriteMode }
+  /** 仅目录操作传入：旧方案 ID 改名、移动或解除引用（null）。 */
+  draftSchemeReferenceChanges?: Record<string, string | null>
   currentSchemeId?: string | null
   customSkills?: { put?: Skill[]; delete?: string[] }
   customGroups?: { put?: SkillGroup[]; delete?: string[] }
@@ -319,9 +321,17 @@ export interface CommitChangesInput {
   expected?: ExpectedStorageVersions
 }
 
+export interface DraftSchemeReferenceChange {
+  from: string
+  to: string | null
+  previousDraftRevision: number
+  draftRevision: number
+}
+
 export interface CommitChangesResult {
   storeRevision: number
   draftRevision: number
+  draftSchemeReferenceChange?: DraftSchemeReferenceChange
 }
 
 /** P3 迁移输入：沿用旧版解码产出的 `SchemeStore`，外加其余四类数据 */
@@ -996,7 +1006,7 @@ export class CalculatorStorage {
     const read = async (tx: IDBTransaction, isolate: boolean): Promise<RestoreSnapshot | null> => {
       let draftRead = await readDraftRecords(tx)
       let currentSchemeId = await readCurrentSchemeId(tx)
-      const referencedSchemeId = draftRead.draft?.loadedSchemeId || currentSchemeId || ''
+      const referencedSchemeId = draftRead.draft?.loadedSchemeId ?? currentSchemeId ?? ''
       let scheme: DamageCalcHistoryEntry | null = null
       let schemeRevision: number | null = null
       if (referencedSchemeId) {
@@ -1226,6 +1236,7 @@ export class CalculatorStorage {
         }
       }
       let draftRevision = draftRead.revision
+      let draftSchemeReferenceChange: DraftSchemeReferenceChange | undefined
       if (changes.draft) {
         draftRevision = nextRevision(draftRead.revision)
         if (changes.draft.draft === null) {
@@ -1238,6 +1249,29 @@ export class CalculatorStorage {
             draftRevision,
             draftRead.draft,
           )
+        }
+      }
+      const previousDraft = draftRead.draft
+      const previousSchemeId = previousDraft?.loadedSchemeId
+      const referenceChanges = changes.draftSchemeReferenceChanges
+      if (!changes.draft && previousDraft && previousSchemeId && referenceChanges
+        && Object.hasOwn(referenceChanges, previousSchemeId)) {
+        const nextSchemeId = referenceChanges[previousSchemeId]
+        if (nextSchemeId !== undefined && nextSchemeId !== previousSchemeId) {
+          draftRevision = nextRevision(draftRead.revision)
+          writeDraftRecords(
+            tx,
+            { ...previousDraft, loadedSchemeId: nextSchemeId ?? '' },
+            'body-only',
+            draftRevision,
+            previousDraft,
+          )
+          draftSchemeReferenceChange = {
+            from: previousSchemeId,
+            to: nextSchemeId,
+            previousDraftRevision: draftRead.revision,
+            draftRevision,
+          }
         }
       }
       if (changes.currentSchemeId !== undefined) {
@@ -1267,7 +1301,7 @@ export class CalculatorStorage {
         key: META_STORE_REVISION,
         value: nextStoreRevision,
       } satisfies StoreRevisionRecord)
-      return { storeRevision: nextStoreRevision, draftRevision }
+      return { storeRevision: nextStoreRevision, draftRevision, ...(draftSchemeReferenceChange ? { draftSchemeReferenceChange } : {}) }
     })
   }
 
