@@ -6,6 +6,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { bindVueFunctions } from './_vueSetupHarness.mjs'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const read = (rel) => fs.readFileSync(path.join(SCRIPT_DIR, '..', rel), 'utf8')
@@ -78,6 +79,53 @@ check(
   ),
 )
 check('页面不再读旧键方案', !/findDamageCalcHistory|setLoadedSchemeId/.test(page))
+
+async function playCommittedRecovery({ kind, retry, draftRevision, currentSchemeId }) {
+  const calls = []
+  const committedSchemePack = { value: { restoreTarget: true,
+    outcome: { ok: true, kind, report: { committedDraftRevision: 4, loadedId: 's:/预设' } },
+  } }
+  const activeHistoryId = { value: 's:/旧方案' }
+  const { restoreCommittedSchemePack } = bindVueFunctions(
+    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
+    ['restoreCommittedSchemePack'],
+    {
+      committedSchemePack, committedSchemePackBusy: { value: false }, activeHistoryId,
+      historyMessage: { value: '' }, schemePackConflict: { value: null },
+      savedDraftRevision: 0, savedDraftStoreRevision: null, lastPersistedDraft: null, lastSavedPanelState: null,
+      draftSaveConflict: { value: null }, draftSaveWarning: { value: '' },
+      refreshPackCatalogAndCustom: async () => {},
+      getDefaultCalculatorStorage: () => ({ readRestoreSnapshot: async () => ({
+        currentSchemeId, storeRevision: 3, draftRevision,
+        draft: { loadedSchemeId: 's:/另一页的方案', count: 13 },
+      }) }),
+      fillDraftFromScheme: (draft) => draft,
+      applyWorkingState: async (data) => calls.push(['draft', data.count]),
+      applyPackTargetScheme: async (id) => calls.push(['target', id]),
+      captureWorkingDraft: () => ({ loadedSchemeId: activeHistoryId.value }),
+      clearSchemePackState: () => {},
+      resumeDraftWrites: () => {},
+      persistWorkingDraftNow: async (...args) => {
+        await Promise.resolve()
+        calls.push(['persist', ...args])
+      },
+      describeStorageFailure: (error) => String(error),
+    },
+  )
+  const result = await restoreCommittedSchemePack(retry)
+  return { result, calls }
+}
+const restoredPreset = await playCommittedRecovery({ kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: 's:/预设' })
+check('已提交的预设重读成功后，等草稿按提交版本保存再返回',
+  restoredPreset.result.ok &&
+    JSON.stringify(restoredPreset.calls) === JSON.stringify([['target', 's:/预设'], ['persist', true, 4]]),
+  JSON.stringify(restoredPreset.calls))
+const restoredOtherTab = await playCommittedRecovery({ kind: 'shared', retry: true, draftRevision: 5, currentSchemeId: 's:/预设' })
+check('已有其他页新草稿，恢复同一快照的内容，不用新版号重存预设',
+  restoredOtherTab.result.ok && JSON.stringify(restoredOtherTab.calls) === JSON.stringify([['draft', 13]]))
+const restoredFile = await playCommittedRecovery({ kind: 'import', retry: true, draftRevision: 4, currentSchemeId: 's:/预设' })
+check('普通文件重读不产生第二次写入',
+  restoredFile.result.ok && JSON.stringify(restoredFile.calls) === JSON.stringify([['target', 's:/预设']]))
 
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

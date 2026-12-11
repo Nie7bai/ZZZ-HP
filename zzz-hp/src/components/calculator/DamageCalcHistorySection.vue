@@ -523,9 +523,9 @@ function applyPackOutcome(
   if ((outcome.kind ?? kind) === 'shared') {
     const name = outcome.sharedPresetName || presetName || ''
     formMessage.value =
-      (outcome.reusedExisting
+      (outcome.message || (outcome.reusedExisting
         ? `预设「${name}」已在本机方案中，已直接加载`
-        : `已把预设「${name}」复制到我的方案并加载`) + pendingImportHint(report)
+        : `已把预设「${name}」复制到我的方案并加载`)) + pendingImportHint(report)
     libraryTab.value = 'mine'
     return
   }

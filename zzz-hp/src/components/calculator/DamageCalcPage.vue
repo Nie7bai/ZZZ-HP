@@ -2179,7 +2179,7 @@ function resumeDraftWrites() {
   draftSavePaused = false
 }
 
-async function persistWorkingDraftNow(force = false): Promise<void> {
+async function persistWorkingDraftNow(force = false, expectedDraftRevision?: number): Promise<void> {
   // 已暂停（恢复 / 导入 / 读取失败）：任何触发（含 pagehide / 卸载）都不写盘，绝不用空白覆盖。
   if (draftSavePaused) return
   if (!force && (!draftHydrated || restoringWorkingState)) return
@@ -2200,7 +2200,7 @@ async function persistWorkingDraftNow(force = false): Promise<void> {
       const result = await getDefaultCalculatorStorage().saveWorkingDraft({
         draft,
         writeMode,
-        expected: { draftRevision: savedDraftRevision },
+        expected: { draftRevision: expectedDraftRevision ?? savedDraftRevision },
       })
       // 等事务完成才算成功
       savedDraftRevision = result.draftRevision
@@ -2868,13 +2868,17 @@ async function restoreCommittedSchemePack(retryRead = false): Promise<SchemePack
   committedSchemePackBusy.value = true
   const { outcome, restoreTarget } = committed
   const report = outcome.report
+  let draftRevisionToSave: number | undefined
+  let restoredOtherDraft = false
   try {
     await refreshPackCatalogAndCustom()
     if (restoreTarget) {
       const live = retryRead ? await getDefaultCalculatorStorage().readRestoreSnapshot() : null
       const newerDraft = live && live.draftRevision !== report.committedDraftRevision
       const target = live ? live.currentSchemeId ?? '' : report.loadedId
-      if (live?.draft && newerDraft) {
+      const targetChanged = outcome.kind === 'shared' && target !== report.loadedId
+      if (live?.draft && (newerDraft || targetChanged)) {
+        restoredOtherDraft = outcome.kind === 'shared'
         const restoredId = live.draft.loadedSchemeId ?? target
         const merged = fillDraftFromScheme(live.draft, live.scheme)
         activeHistoryId.value = restoredId
@@ -2889,15 +2893,27 @@ async function restoreCommittedSchemePack(retryRead = false): Promise<SchemePack
       }
       const revision = live?.draftRevision ?? report.committedDraftRevision
       if (revision !== undefined) savedDraftRevision = revision
-      lastPersistedDraft = outcome.kind === 'shared' && !retryRead ? null : captureWorkingDraft()
+      if (live) savedDraftStoreRevision = live.storeRevision
+      if (outcome.kind === 'shared' && !newerDraft && !targetChanged) {
+        // 重读成功不等于草稿已更新：沿用预设提交时的草稿版本，不能给旧预设借用别页的新版本。
+        draftRevisionToSave = report.committedDraftRevision
+        draftSaveConflict.value = null
+        draftSaveWarning.value = ''
+      }
+      lastPersistedDraft = draftRevisionToSave === undefined ? captureWorkingDraft() : null
       if (lastPersistedDraft?.panelState) lastSavedPanelState = lastPersistedDraft.panelState
     }
     committedSchemePack.value = null
     clearSchemePackState()
     resumeDraftWrites()
-    if (outcome.kind === 'shared' && !retryRead) void persistWorkingDraftNow(true)
-    historyMessage.value = restoreTarget ? '' : '已合并导入 ' + report.added + ' 个方案'
-    return outcome
+    if (draftRevisionToSave !== undefined) await persistWorkingDraftNow(true, draftRevisionToSave)
+    const notice = restoredOtherDraft
+      ? '预设已保存在方案库，当前页面恢复了另一标签页的较新草稿。'
+      : draftRevisionToSave !== undefined && draftSaveWarning.value
+        ? '预设已载入，但草稿未保存，请按页面提示处理。'
+        : ''
+    historyMessage.value = restoreTarget ? notice : '已合并导入 ' + report.added + ' 个方案'
+    return notice ? { ...outcome, message: notice } : outcome
   } catch (error) {
     const message = '存档已更新，页面恢复失败：' + describeStorageFailure(error) + '。自动保存已暂停，请重试读取，不需要再次导入。'
     schemePackConflict.value = { message, readOnly: true }
