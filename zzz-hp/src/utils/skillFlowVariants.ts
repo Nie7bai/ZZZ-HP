@@ -26,6 +26,7 @@ function usableBuffOverride(value: unknown): boolean {
   )
 }
 
+const finiteCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const agentKeys = ['anomalyPowerAgentId', 'triggerAgentId']
 const validMember = (row: Record<string, unknown>) =>
   stringFields(row, ['memberKey', 'skillId', ...agentKeys])
@@ -41,10 +42,11 @@ function usableSlots(value: unknown): value is SchemeSlot[] {
       && (row.extraMods == null || record(row.extraMods)) && list(row.memberAgents, validMember),
     ) &&
     list(slot.flow, row =>
-      typeof row.id === 'string' && typeof row.preparedId === 'string' &&
+      typeof row.id === 'string' && typeof row.preparedId === 'string' && finiteCount(row.count) &&
       stringFields(row, ['ownerAgentId', 'staggerPhase', 'critMode', 'elementOverride', ...agentKeys])
       && usableBuffOverride(row.buffOverrides)
-      && list(row.memberOverrides, member => validMember(member) && usableBuffOverride(member.buffOverrides)),
+      && list(row.memberOverrides, member => validMember(member)
+        && (member.count == null || finiteCount(member.count)) && usableBuffOverride(member.buffOverrides)),
     ) &&
     new Set(slot.prepared.map(row => row.id)).size === slot.prepared.length &&
     new Set(slot.flow.map(row => row.id)).size === slot.flow.length,

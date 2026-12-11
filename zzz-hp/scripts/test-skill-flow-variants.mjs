@@ -39,6 +39,47 @@ assert.deepEqual(normalizeFlowVariantArchive(archive), archive)
 assert.equal(normalizeFlowVariantArchive({ activeId: 'B', variants: archive.variants }).activeId, 'A')
 assert.equal(normalizeFlowVariantArchive({ activeId: 'B', variants: [malformed] }).activeId, null)
 
+function withRowCount(count, isGroup = false) {
+  const variant = flow('B', 'two')
+  const slot = variant.slots[0]
+  if (isGroup) slot.prepared = [{ id: 'prep', skillGroupId: 'group' }]
+  if (count === undefined) delete slot.flow[0].count
+  else slot.flow[0].count = count
+  return variant
+}
+
+for (const isGroup of [false, true]) {
+  for (const count of [undefined, null, '3', { toString: null }, Infinity, NaN]) {
+    const bad = withRowCount(count, isGroup)
+    const parsed = normalizeFlowVariantArchive({ activeId: 'B', variants: [a, bad, c] })
+    assert.equal(parsed.activeId, 'A')
+    assert.deepEqual(parsed.variants.map(v => v.kind), ['editable', 'isolated', 'editable'])
+    assert.deepEqual(JSON.parse(flowVariantRecoveryFile(parsed.variants[1])).raw, JSON.parse(JSON.stringify(bad)))
+  }
+  for (const count of [0, 3]) {
+    const parsed = normalizeFlowVariantArchive({ activeId: 'B', variants: [a, withRowCount(count, isGroup), c] })
+    assert.equal(activeFlowVariant(parsed).slots[0].flow[0].count, count)
+  }
+}
+
+const groupSkill = { id: 'two', name: 'two', baseMult: 100, multiplierMode: 'fixed', damageType: 'direct', skillTypes: ['basic'] }
+for (const count of [undefined, null, 0, 4, '3', { toString: null }, Infinity, NaN]) {
+  const groupFlow = withRowCount(2, true)
+  const slot = groupFlow.slots[0]
+  slot.prepared[0].memberAgents = [{ memberKey: '1:two', skillId: 'two' }]
+  slot.flow[0].memberOverrides = [{ memberKey: '1:two', skillId: 'two', ...(count === undefined ? {} : { count }) }]
+  const parsed = normalizeFlowVariantArchive({ activeId: 'B', variants: [a, groupFlow, c] })
+  if (count != null && !Number.isFinite(count)) {
+    assert.equal(parsed.variants[1].kind, 'isolated')
+    continue
+  }
+  const hits = resolveFlow({
+    slots: activeFlowVariant(parsed).slots, teamSlots, findSkill: () => groupSkill,
+    findSkillGroup: () => ({ id: 'group', name: 'group', members: [{ skillId: 'two', order: 1, count: 3 }] }),
+  }).hits
+  assert.equal(hits.reduce((sum, hit) => sum + hit.count, 0), 2 * (count ?? 3))
+}
+
 const copy = duplicateFlowSlots(a.slots)
 copy[0].flow[0].buffOverrides.disabledEffectIds.push('only-copy')
 copy[0].prepared[0].id = 'copy-prep'
@@ -151,6 +192,21 @@ const mixed = JSON.stringify({ ...JSON.parse(exported), schemes: {
 assert.equal((await importDamageCalcHistoryIntoStorage(mixed, { storage: dest, mode: 'replace' })).added, 1)
 assert.deepEqual(Object.values((await dest.readFullSnapshot()).store.schemes)[0].flowVariants, archive)
 assert.match((await importDamageCalcHistoryIntoStorage(JSON.stringify(recovered), { storage: dest })).errors[0], /追溯/)
+const badCount = withRowCount({ toString: null })
+for (const mode of ['merge', 'replace']) {
+  const countDest = createCalculatorStorage({ factory, databaseName: 'skill-flow-count-' + mode })
+  const raw = { activeId: mode === 'merge' ? 'B' : 'C', variants: [a, badCount, c] }
+  const pack = JSON.stringify({ ...JSON.parse(exported), schemes: {
+    [base.id]: { ...base, flowVariants: raw },
+  } })
+  assert.equal((await importDamageCalcHistoryIntoStorage(pack, { storage: countDest, mode })).added, 1)
+  countDest.close()
+  const opened = createCalculatorStorage({ factory, databaseName: 'skill-flow-count-' + mode })
+  const stored = Object.values((await opened.readFullSnapshot()).store.schemes)[0].flowVariants
+  assert.equal(stored.activeId, mode === 'merge' ? 'A' : 'C')
+  assert.deepEqual(stored.variants.map(v => v.kind), ['editable', 'isolated', 'editable'])
+  assert.deepEqual(JSON.parse(flowVariantRecoveryFile(stored.variants[1])).raw, badCount)
+}
 const factoryV2 = new IDBFactory()
 const dbName = 'skill-flow-v2'
 let v2Closed = false
