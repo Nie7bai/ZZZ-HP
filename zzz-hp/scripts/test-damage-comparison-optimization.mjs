@@ -6,6 +6,7 @@ import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
+import { calculateFixedDamageComparisonRowAsync } from '../src/utils/fixedDamageComparison.ts'
 import {
   buildFixedComparisonSearchRules, countFixedComparisonSolves, optimizeDamageComparisonRow,
   runFixedComparisonOptimizationTrial,
@@ -65,6 +66,29 @@ assert.ok(game.allocation.usedRolls <= 5)
 const zeroRemaining = await optimizeDamageComparisonRow(inputs, 0, row(), { ...af, budget: 3 }, { signal: new AbortController().signal })
 assert.equal(zeroRemaining.allocation.usedRolls, 0, 'paying exactly the required cost permits the base loadout only')
 assert.equal(JSON.stringify(inputs), original, 'trial leaves original config untouched')
+for (const [key, slot] of [['slot4MainStat', 4], ['slot5MainStat', 5], ['slot6MainStat', 6]]) {
+  const incompleteMains = { ...mains, [key]: '' }
+  const incomplete = { ...inputs, panelSources: {
+    owner: { ...inputs.panelSources.owner, affixDriveDiscMainStats: incompleteMains },
+  } }
+  for (const rules of [config, { ...config, startFrom: 'reallocate' }, af]) {
+    await assert.rejects(optimizeDamageComparisonRow(incomplete, 0, row(), rules, {
+      signal: new AbortController().signal,
+      onProgress: () => assert.fail('a missing main stat must be detected before starting the solver'),
+    }), new RegExp(slot + ' 号位'))
+  }
+}
+const noMains = { ...inputs, panelSources: {
+  owner: { ...inputs.panelSources.owner, affixDriveDiscMainStats: undefined },
+} }
+await assert.rejects(optimizeDamageComparisonRow(noMains, 0, row(), af, {
+  signal: new AbortController().signal,
+}), /4、5、6 号位/)
+const fixedWithUnknownMains = await calculateFixedDamageComparisonRowAsync(noMains, 0, row(), new AbortController().signal)
+assert.equal(fixedWithUnknownMains.analysis.total, (await calculateFixedDamageComparisonRowAsync(inputs, 0, row(), new AbortController().signal)).analysis.total,
+  'non-optimized comparison can still use an imported panel without inferring drive-disc mains')
+console.log('PASS incomplete mains are diagnosed by slot before starting the optimizer')
+
 const seven = Array.from({length:7}, (_, rank) => row(rank, rank === 6 ? 'b' : 'a'))
 assert.equal(countFixedComparisonSolves(seven), 7)
 const rowsResult = []

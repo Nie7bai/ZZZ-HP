@@ -107,8 +107,13 @@ export async function optimizeDamageComparisonRow(
   const slot = originalContext.teamSlots[testSlotIndex]!
   const agent = originalContext.agents.find(item => item.id === slot.agentId)!
   const mains = inputs.panelSources[slot.agentId]?.affixDriveDiscMainStats
-  if (!mains || (!mains.slot4MainStat && !mains.slot5MainStat && !mains.slot6MainStat)) {
-    throw new Error('缺少已装备的驱动盘主属性，请先在角色配置确认')
+  const missingMainSlots = [
+    ...(!mains?.slot4MainStat ? [4] : []),
+    ...(!mains?.slot5MainStat ? [5] : []),
+    ...(!mains?.slot6MainStat ? [6] : []),
+  ]
+  if (!mains || missingMainSlots.length) {
+    throw new Error(`缺少驱动盘 ${missingMainSlots.join('、')} 号位的主属性，请在角色配置补齐后重试`)
   }
   const search = buildFixedComparisonSearchRules(settings, mains)
   const isMb = agent.profession === '命破'
