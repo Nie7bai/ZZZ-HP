@@ -15,9 +15,10 @@ const emit = defineEmits<{
 const active = computed(() => activeFlowVariant(props.archive))
 const editable = computed(() => props.archive.variants.filter(isEditableFlow))
 const isolated = computed(() => props.archive.variants.filter(row => row.kind === 'isolated'))
-const menu = ref<{ id: string; left: number; top: number } | null>(null)
+const menu = ref<{ id: string; left: number; top: number; confirming?: boolean } | null>(null)
+const menuTarget = computed(() => editable.value.find(row => row.id === menu.value?.id))
 const menuEl = ref<HTMLElement | null>(null)
-const edit = ref<{ kind: 'rename' | 'remove'; id: string } | null>(null)
+const edit = ref<{ id: string } | null>(null)
 const editTarget = computed(() => editable.value.find(row => row.id === edit.value?.id))
 const name = ref('')
 const nameInput = ref<HTMLInputElement | null>(null)
@@ -58,17 +59,23 @@ function outsideMenu(event: PointerEvent) {
   closeMenu()
 }
 
-function dismissMenu() { closeMenu() }
+function dismissMenu(event: Event) {
+  if (event.target instanceof Node && menuEl.value?.contains(event.target)) return
+  closeMenu()
+}
 
 onMounted(() => {
   document.addEventListener('pointerdown', outsideMenu, true)
   window.addEventListener('resize', dismissMenu)
-  window.addEventListener('scroll', dismissMenu, true)
+  // 计算结果重排也会发出 scroll；只在用户主动滚动时收起。
+  window.addEventListener('wheel', dismissMenu, { capture: true, passive: true })
+  window.addEventListener('touchmove', dismissMenu, { capture: true, passive: true })
 })
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', outsideMenu, true)
   window.removeEventListener('resize', dismissMenu)
-  window.removeEventListener('scroll', dismissMenu, true)
+  window.removeEventListener('wheel', dismissMenu, true)
+  window.removeEventListener('touchmove', dismissMenu, true)
 })
 watch(() => props.archive.activeId, () => { closeMenu(); closeEdit() })
 watch([() => props.archive.activeId, () => props.viewing], () => {
@@ -82,6 +89,7 @@ watch([() => props.archive.activeId, () => props.viewing], () => {
 }, { flush: 'post' })
 watch(() => props.busy, busy => { if (busy) { closeMenu(); closeEdit() } })
 watch(editTarget, target => { if (!target) closeEdit() })
+watch(menuTarget, target => { if (!target) closeMenu() })
 
 async function openMenu(id: string, event: MouseEvent | KeyboardEvent, fromPointer = false) {
   if (props.busy || !editable.value.some(row => row.id === id)) return
@@ -97,14 +105,36 @@ async function openMenu(id: string, event: MouseEvent | KeyboardEvent, fromPoint
   await nextTick()
   const element = menuEl.value
   if (!element || menu.value?.id !== id) return
+  clampMenu()
+  element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+}
+
+function clampMenu() {
+  const element = menuEl.value
+  const point = menu.value
+  if (!element || !point) return
   const maxLeft = Math.max(8, window.innerWidth - element.offsetWidth - 8)
   const maxTop = Math.max(8, window.innerHeight - element.offsetHeight - 8)
-  menu.value = { id, left: Math.min(Math.max(8, x), maxLeft), top: Math.min(Math.max(8, y), maxTop) }
-  element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+  menu.value = {
+    ...point,
+    left: Math.min(Math.max(8, point.left), maxLeft),
+    top: Math.min(Math.max(8, point.top), maxTop),
+  }
 }
 
 function menuKeys(event: KeyboardEvent) {
   if (event.key === 'Escape') { event.preventDefault(); closeMenu(true); return }
+  if (menu.value?.confirming) {
+    if (event.key === 'Tab') {
+      const buttons = [...(menuEl.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
+      if (!buttons.length) return
+      const focused = buttons.indexOf(document.activeElement as HTMLButtonElement)
+      event.preventDefault()
+      const next = (focused + (event.shiftKey ? buttons.length - 1 : 1)) % buttons.length
+      buttons[next]?.focus({ preventScroll: true })
+    }
+    return
+  }
   if (event.key === 'Tab') { closeMenu(true); return }
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
   const buttons = [...(menuEl.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
@@ -116,16 +146,26 @@ function menuKeys(event: KeyboardEvent) {
   buttons[next]?.focus({ preventScroll: true })
 }
 
-function beginEdit(kind: 'rename' | 'remove') {
-  const row = editable.value.find(item => item.id === menu.value?.id)
-  if (!row || props.busy || (kind === 'remove' && editable.value.length <= 1)) return
+function beginRename() {
+  const row = menuTarget.value
+  if (!row || props.busy) return
   menu.value = null
   name.value = row.name
-  edit.value = { kind, id: row.id }
+  edit.value = { id: row.id }
   void nextTick(() => {
-    if (kind === 'rename') { nameInput.value?.focus(); nameInput.value?.select() }
-    else deleteCancel.value?.focus()
+    nameInput.value?.focus({ preventScroll: true })
+    nameInput.value?.select()
   })
+}
+
+async function beginRemove() {
+  const point = menu.value
+  if (!point || !menuTarget.value || props.busy || editable.value.length <= 1) return
+  menu.value = { ...point, confirming: true }
+  await nextTick()
+  if (!menu.value?.confirming || menu.value.id !== point.id) return
+  clampMenu()
+  deleteCancel.value?.focus({ preventScroll: true })
 }
 
 function copyFlow() {
@@ -142,9 +182,10 @@ function submitName() {
 }
 
 function submitRemove() {
-  if (!editTarget.value || props.busy || editable.value.length <= 1) return
-  emit('remove', editTarget.value.id)
-  closeEdit(true)
+  if (!menu.value?.confirming || !menuTarget.value || props.busy || editable.value.length <= 1) return
+  const id = menuTarget.value.id
+  closeMenu(true)
+  emit('remove', id)
 }
 </script>
 
@@ -195,32 +236,38 @@ function submitRemove() {
         v-if="menu"
         ref="menuEl"
         class="variant-menu"
-        role="menu"
-        aria-label="流程操作"
+        :class="{ 'variant-menu--confirm': menu.confirming }"
+        :role="menu.confirming ? 'dialog' : 'menu'"
+        :aria-label="menu.confirming ? '确认删除流程：' + (menuTarget?.name ?? '') : '流程操作'"
         :style="{ left: menu.left + 'px', top: menu.top + 'px' }"
         @keydown="menuKeys"
       >
-        <button type="button" role="menuitem" tabindex="-1" @click="copyFlow">复制流程</button>
-        <button type="button" role="menuitem" tabindex="-1" @click="beginEdit('rename')">重命名</button>
-        <button
-          type="button" role="menuitem" tabindex="-1" class="variant-danger"
-          :disabled="editable.length <= 1"
-          :title="editable.length <= 1 ? '至少保留一套流程' : undefined"
-          @click="beginEdit('remove')"
-        >删除流程</button>
+        <template v-if="menu.confirming">
+          <strong>删除「{{ menuTarget?.name }}」？</strong>
+          <p>只删除这套编排，共用准备招式和其他流程不受影响。</p>
+          <div class="variant-confirm-actions">
+            <button ref="deleteCancel" type="button" @click="closeMenu(true)">取消</button>
+            <button class="variant-danger" type="button" :disabled="busy || editable.length <= 1" @click="submitRemove">删除</button>
+          </div>
+        </template>
+        <template v-else>
+          <button type="button" role="menuitem" tabindex="-1" @click="copyFlow">复制流程</button>
+          <button type="button" role="menuitem" tabindex="-1" @click="beginRename">重命名</button>
+          <button
+            type="button" role="menuitem" tabindex="-1" class="variant-danger"
+            :disabled="editable.length <= 1"
+            :title="editable.length <= 1 ? '至少保留一套流程' : undefined"
+            @click="beginRemove"
+          >删除流程</button>
+        </template>
       </div>
     </Teleport>
-    <form v-if="edit?.kind === 'rename' && editTarget" class="variant-form" @submit.prevent="submitName" @keydown.esc.stop="closeEdit(true)">
+    <form v-if="edit && editTarget" class="variant-form" @submit.prevent="submitName" @keydown.esc.stop="closeEdit(true)">
       <label>流程名称 <input ref="nameInput" v-model="name" /></label>
       <button class="chip active" type="submit" :disabled="busy || !name.trim() || nameTaken">保存</button>
       <button class="chip" type="button" @click="closeEdit(true)">取消</button>
       <span v-if="nameTaken" role="status" class="variant-danger">已有同名流程</span>
     </form>
-    <div v-if="edit?.kind === 'remove' && editTarget" class="variant-form" role="group" aria-label="确认删除流程" @keydown.esc.stop="closeEdit(true)">
-      <span>删除「{{ editTarget.name }}」？</span>
-      <button class="chip variant-danger" type="button" :disabled="busy || editable.length <= 1" @click="submitRemove">确认删除</button>
-      <button ref="deleteCancel" class="chip" type="button" @click="closeEdit(true)">取消</button>
-    </div>
     <details v-if="isolated.length" class="variant-isolated">
       <summary>已隔离 {{ isolated.length }} 套损坏流程</summary>
       <ul>
@@ -286,6 +333,18 @@ function submitRemove() {
   border-radius: 8px;
   box-shadow: 0 6px 20px #0004;
 }
+.variant-menu--confirm {
+  box-sizing: border-box;
+  width: min(16rem, calc(100vw - 1rem));
+  max-height: calc(100dvh - 1rem);
+  overflow: auto;
+  padding: 0.65rem;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.variant-menu--confirm p { margin: 0; opacity: 0.8; }
+.variant-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.3rem; }
 .variant-menu button {
   padding: 0.45rem 0.65rem;
   text-align: left;
