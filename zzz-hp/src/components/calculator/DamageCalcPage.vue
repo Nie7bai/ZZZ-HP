@@ -312,45 +312,6 @@ const schemeSlots = computed({
 const flowGeneration = ref(0)
 const flowSwitching = ref(false)
 const flowSwitchNotice = ref('')
-const flowSwitchNoticeRef = ref<HTMLElement | null>(null)
-const flowViewportHeld = ref(false)
-let flowViewport: { align: () => void; dispose: () => void } | null = null
-let flowViewportReleaseTimer: ReturnType<typeof setTimeout> | undefined
-
-function releaseFlowViewport() {
-  clearTimeout(flowViewportReleaseTimer)
-  flowViewport?.dispose()
-  flowViewport = null
-  flowViewportHeld.value = false
-}
-
-function holdFlowViewport() {
-  releaseFlowViewport()
-  const toolbar = flowSwitchNoticeRef.value?.parentElement
-  const scroller = resolveScrollContainer()
-  if (!toolbar || !scroller) return
-
-  const targetTop = toolbar.getBoundingClientRect().top
-  const align = () => {
-    if (!toolbar.isConnected || !scroller.isConnected) return
-    // 词条配比等上方区块会随结算改变高度，旧 scrollTop 不再对应工具栏位置。
-    const delta = toolbar.getBoundingClientRect().top - targetTop
-    if (Math.abs(delta) >= 1) scroller.scrollTop += delta
-  }
-  const observer = new ResizeObserver(align)
-  const panel = pageRootRef.value?.querySelector('#damage-panel')
-  if (panel) observer.observe(panel)
-  if (pageRootRef.value) observer.observe(pageRootRef.value)
-  observer.observe(toolbar)
-  const input = new AbortController()
-  // 保护的是切换产生的位移，不拦用户主动滚动或点其他位置。
-  const options = { capture: true, passive: true, signal: input.signal }
-  for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'resize']) {
-    window.addEventListener(type, releaseFlowViewport, options)
-  }
-  flowViewportHeld.value = true
-  flowViewport = { align, dispose: () => { observer.disconnect(); input.abort() } }
-}
 let waitingForFlowResult = false
 let flowSwitchTimeout: ReturnType<typeof setTimeout> | undefined
 let flowSwitchGeneration = 0
@@ -359,12 +320,6 @@ function finishFlowSwitch() {
   waitingForFlowResult = false
   flowSwitching.value = false
   clearTimeout(flowSwitchTimeout)
-  const held = flowViewport
-  if (held) {
-    void nextTick(() => { if (flowViewport === held) held.align() })
-    // 结算子组件更新后再留出一小段布局收尾时间，期间仍然响应主动操作。
-    flowViewportReleaseTimer = setTimeout(releaseFlowViewport, 300)
-  }
 }
 
 function updateFlowResults(results: Record<string, DamageCalcResult>) {
@@ -389,15 +344,11 @@ async function switchFlow(nextId: string, change?: () => void) {
   flowSwitchNotice.value = ''
   flowSwitching.value = true
   const generation = ++flowSwitchGeneration
-  holdFlowViewport()
   await allowFlowLoadingPaint()
   if (generation !== flowSwitchGeneration) return
   change?.()
   flowArchive.value.activeId = nextId
   flowGeneration.value++
-  void nextTick(() => {
-    if (generation === flowSwitchGeneration) flowViewport?.align()
-  })
   hitDamages.value = {}
   hitCalcResults.value = {}
   waitingForFlowResult = true
@@ -454,7 +405,6 @@ function exportFlowRecovery(variant: IsolatedSkillFlowVariant) {
 
 onBeforeUnmount(() => {
   flowSwitchGeneration++
-  releaseFlowViewport()
   finishFlowSwitch()
 })
 const hitDamages = ref<Record<string, number>>({})
@@ -1117,10 +1067,6 @@ const emptyBangboo: BangbooBuffDoc = {
   fixedMods: createEmptyBuffStatModifiers(),
   refinementMods: createEmptyRefinementMods(),
 }
-
-const skillFlowTeleportTo = computed(() =>
-  panelCalcMode.value === 'optimal' ? '#skill-flow-anchor-optimal' : '#skill-flow-anchor-panel',
-)
 
 const panelCalcSectionRef = ref<InstanceType<typeof PanelCalcSection> | null>(null)
 const optimalAffixSectionRef = ref<InstanceType<typeof OptimalAffixAllocSection> | null>(null)
@@ -2033,7 +1979,6 @@ function applyWorkingState(entry: {
   )
   applyConvertSlotPanels(entry.convertSlotPanels)
   flowSwitchGeneration++
-  releaseFlowViewport()
   finishFlowSwitch()
   flowSwitchNotice.value = ''
   flowGeneration.value++
@@ -3084,7 +3029,6 @@ let topAreaObserver: ResizeObserver | null = null
  * - 目标已经整块露在可视区里就不动（连点同一项不会跳）。
  */
 async function scrollToSection(sectionId: DamageCalcSectionId) {
-  releaseFlowViewport()
   const token = ++navScrollToken
   await nextTick()
   // 「面板导入 / 词条导入」入口已永久删除（2026-09-12，见 damageCalcNav.ts）；
@@ -3237,7 +3181,7 @@ defineExpose({ scrollToSection })
 </script>
 
 <template>
-  <div ref="pageRootRef" class="damage-page" :data-flow-viewport-held="flowViewportHeld || undefined">
+  <div ref="pageRootRef" class="damage-page">
     <div v-if="draftSaveWarning" class="draft-save-warning" role="alert">
       <span>{{ draftSaveWarning }}</span>
       <template v-if="draftSaveConflict">
@@ -3465,6 +3409,52 @@ defineExpose({ scrollToSection })
       />
     </section>
 
+    <!-- 流程编辑在可变高度的计算结果之前；切换只更新下游，不移动上方操作区。 -->
+    <SkillFlowSection
+      ref="skillFlowSectionRef"
+      :team-slots="teamSlots"
+      :agents="agents"
+      :hits="hits"
+      :hit-damages="hitDamages"
+      :hit-calc-results="hitCalcResults"
+      :resolve-calculation-detail="resolveFlowCalculationDetail"
+      :buff-effects="collectedEffectsForFlowTable"
+      :buff-effect-texts="flowBuffEffectTexts"
+      :buff-effect-text-for="flowBuffEffectTextFor"
+      :buff-effect-note-for="flowBuffRecipientNoteFor"
+      :convert-resolve-inputs="buffConvertResolveInputsForSlot"
+      :multi-buff-selection="multiSlotBuffSelection"
+      :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
+      :scheme-name="currentSchemeName"
+      :slot-meta="recordSlotMeta"
+      :panel-source-mode="skillFlowPanelSource"
+      :panel-source-availability="skillFlowPanelAvailability"
+      :display-panel-sources="displayPanelSources"
+      :config-panel-preview="configPanelPreviewForSkillFlow"
+      @update:panel-source-mode="skillFlowPanelSource = $event"
+      v-model:slots="schemeSlots"
+      v-model:edited-slot-index="activeSlot"
+      :flow-generation="flowGeneration"
+      :flow-editable="!!currentFlow"
+      :flow-switching="flowSwitching"
+      :all-flow-slots="allFlowSlots"
+    >
+      <template #flow-variants="{ viewing, openFlow }">
+        <SkillFlowVariantControls
+          :archive="flowArchive"
+          :busy="flowSwitching"
+          :viewing="viewing" @select="openFlow(); switchFlow($event)"
+          @create="(sourceId) => { if (!sourceId) openFlow(); createFlow(sourceId) }"
+          @rename="renameFlow"
+          @remove="removeFlow"
+          @recover="exportFlowRecovery"
+        />
+        <span class="flow-switch-notice" :class="{ 'flow-switch-notice--busy': flowSwitching }" role="status">
+          {{ flowSwitching ? '正在切换流程…' : flowSwitchNotice }}
+        </span>
+      </template>
+    </SkillFlowSection>
+
     <PanelCalcSection
       v-show="panelCalcMode !== 'optimal'"
       ref="panelCalcSectionRef"
@@ -3501,12 +3491,7 @@ defineExpose({ scrollToSection })
       @update:convert-slot-panels="Object.assign(convertSlotPanels, $event)"
       @update:hit-damages="hitDamages = $event"
       @update:hit-calc-results="updateFlowResults"
-    >
-      <!-- 锚点常驻，招式流程经 Teleport 插入，避免双实例销毁重建 -->
-      <template #after-setup>
-        <div id="skill-flow-anchor-panel" class="skill-flow-anchor" />
-      </template>
-    </PanelCalcSection>
+    />
 
     <KeepAlive>
       <OptimalAffixAllocSection
@@ -3550,59 +3535,6 @@ defineExpose({ scrollToSection })
       />
     </KeepAlive>
 
-    <div
-      id="skill-flow-anchor-optimal"
-      v-show="panelCalcMode === 'optimal'"
-      class="skill-flow-anchor"
-    />
-
-    <!-- 单实例 Teleport：面板时插在录入后，最优时插在模块后 -->
-    <Teleport defer :to="skillFlowTeleportTo">
-      <SkillFlowSection
-        ref="skillFlowSectionRef"
-        :team-slots="teamSlots"
-        :agents="agents"
-        :hits="hits"
-        :hit-damages="hitDamages"
-        :hit-calc-results="hitCalcResults"
-        :resolve-calculation-detail="resolveFlowCalculationDetail"
-        :buff-effects="collectedEffectsForFlowTable"
-        :buff-effect-texts="flowBuffEffectTexts"
-        :buff-effect-text-for="flowBuffEffectTextFor"
-        :buff-effect-note-for="flowBuffRecipientNoteFor"
-        :convert-resolve-inputs="buffConvertResolveInputsForSlot"
-        :multi-buff-selection="multiSlotBuffSelection"
-        :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
-        :scheme-name="currentSchemeName"
-        :slot-meta="recordSlotMeta"
-        :panel-source-mode="skillFlowPanelSource"
-        :panel-source-availability="skillFlowPanelAvailability"
-        :display-panel-sources="displayPanelSources"
-        :config-panel-preview="configPanelPreviewForSkillFlow"
-        @update:panel-source-mode="skillFlowPanelSource = $event"
-        v-model:slots="schemeSlots"
-        v-model:edited-slot-index="activeSlot"
-        :flow-generation="flowGeneration"
-        :flow-editable="!!currentFlow"
-        :flow-switching="flowSwitching"
-        :all-flow-slots="allFlowSlots"
-      >
-        <template #flow-variants="{ viewing, openFlow }">
-          <SkillFlowVariantControls
-            :archive="flowArchive"
-            :busy="flowSwitching"
-            :viewing="viewing" @select="openFlow(); switchFlow($event)"
-            @create="(sourceId) => { if (!sourceId) openFlow(); createFlow(sourceId) }"
-            @rename="renameFlow"
-            @remove="removeFlow"
-            @recover="exportFlowRecovery"
-          />
-          <span ref="flowSwitchNoticeRef" class="flow-switch-notice" :class="{ 'flow-switch-notice--busy': flowSwitching }" role="status">
-            {{ flowSwitching ? '正在切换流程…' : flowSwitchNotice }}
-          </span>
-        </template>
-      </SkillFlowSection>
-    </Teleport>
   </div>
 </template>
 
@@ -3744,11 +3676,6 @@ defineExpose({ scrollToSection })
 
 .team-slot-sticky.is-folded .scheme-lib-actions {
   justify-content: flex-end;
-}
-
-.skill-flow-anchor {
-  /* Teleport 挂载点：保持块级容器，避免 display:contents 在部分浏览器下丢子树 */
-  min-height: 0;
 }
 
 .damage-page :deep(.damage-anchor) {

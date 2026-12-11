@@ -98,15 +98,16 @@
   color: inherit;
   font: inherit;
   font-size: 0.88rem;
+  font-weight: 600;
   line-height: 1.35;
   cursor: pointer;
   white-space: nowrap;
 }
-.flow-stage-tab:hover:not(:disabled) { border-bottom-color: #b5a279; }
+.flow-stage-tab:hover:not(:disabled):not([aria-disabled='true']) { border-bottom-color: #b5a279; }
 .flow-stage-tab.active {
   border-bottom-color: #c9a55c;
   color: #f0d7a2;
-  font-weight: 600;
 }
-.flow-stage-tab:disabled { opacity: 0.56; cursor: wait; }
+.flow-stage-tab:disabled,
+.flow-stage-tab[aria-disabled='true'] { opacity: 0.56; cursor: wait; }
 :where([data-theme='light']) .flow-stage-tab.active { color: #795a23; }

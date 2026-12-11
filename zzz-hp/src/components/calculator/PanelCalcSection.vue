@@ -833,9 +833,6 @@ defineExpose({
       </label>
     </div>
 
-    <!-- 父页可插入招式流程等：构图上落在面板区与伤害结果之间 -->
-    <slot name="after-setup" />
-
   </section>
 </template>
 

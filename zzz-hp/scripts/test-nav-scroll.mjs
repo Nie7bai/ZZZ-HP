@@ -6,6 +6,8 @@
  * 1. 远距离导航做成瞬移，短距离仍平滑；
  * 2. 落地要避开顶部 sticky 条（它还会收起/展开，高度是变量）。
  */
+import { readFileSync } from 'node:fs'
+import { DAMAGE_CALC_SECTIONS } from '../src/constants/damageCalcNav.ts'
 import { planNavScroll } from '../src/utils/navScrollPlan.ts'
 
 let passed = 0
@@ -104,6 +106,25 @@ console.log('\n[8] 顶栏高度（收起 vs 展开）直接影响落点')
   check('展开 120 → 880', expanded.top === 880, String(expanded.top))
   check('收起 46 → 954', folded.top === 954, String(folded.top))
   check('差 74px（就是顶栏高差）', folded.top - expanded.top === 74)
+}
+
+
+console.log('\n[9] 流程编辑与会随结果改变高度的区域分开')
+{
+  const source = readFileSync(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), 'utf8')
+  const switchStart = source.indexOf('async function switchFlow(')
+  const switchEnd = source.indexOf('function canEditFlowArchive(', switchStart)
+  const flow = source.indexOf('<SkillFlowSection')
+  const panel = source.indexOf('<PanelCalcSection')
+  const optimal = source.indexOf('<OptimalAffixAllocSection')
+  check('流程编辑常驻在两种计算面板之前', flow >= 0 && flow < panel && flow < optimal)
+  check('流程不随计算模式改挂载点', !source.includes('skillFlowTeleportTo'))
+  check('切换流程不读取或回写正文滚动位置',
+    switchStart >= 0 && switchEnd > switchStart &&
+    !/resolveScrollContainer|scrollTop|scrollTo\(|FlowViewport/.test(source.slice(switchStart, switchEnd)))
+  const ids = DAMAGE_CALC_SECTIONS.map(item => item.id)
+  check('侧栏顺序和正文一致', ids.indexOf('skill-flow') < ids.indexOf('flow-records') &&
+    ids.indexOf('flow-records') < ids.indexOf('damage-panel'))
 }
 
 console.log(`\n结果：${passed} passed / ${failed} failed`)
