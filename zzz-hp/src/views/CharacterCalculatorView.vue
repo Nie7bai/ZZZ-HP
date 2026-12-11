@@ -1005,7 +1005,7 @@ const filteredDriveDiscDocs = computed(() =>
   overscroll-behavior-y: contain;
 }
 
-.content:has(.damage-page[data-flow-switching]) {
+.content:has(.damage-page[data-flow-viewport-held]) {
   overflow-anchor: none;
 }
 

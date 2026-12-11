@@ -312,6 +312,45 @@ const schemeSlots = computed({
 const flowGeneration = ref(0)
 const flowSwitching = ref(false)
 const flowSwitchNotice = ref('')
+const flowSwitchNoticeRef = ref<HTMLElement | null>(null)
+const flowViewportHeld = ref(false)
+let flowViewport: { align: () => void; dispose: () => void } | null = null
+let flowViewportReleaseTimer: ReturnType<typeof setTimeout> | undefined
+
+function releaseFlowViewport() {
+  clearTimeout(flowViewportReleaseTimer)
+  flowViewport?.dispose()
+  flowViewport = null
+  flowViewportHeld.value = false
+}
+
+function holdFlowViewport() {
+  releaseFlowViewport()
+  const toolbar = flowSwitchNoticeRef.value?.parentElement
+  const scroller = resolveScrollContainer()
+  if (!toolbar || !scroller) return
+
+  const targetTop = toolbar.getBoundingClientRect().top
+  const align = () => {
+    if (!toolbar.isConnected || !scroller.isConnected) return
+    // 词条配比等上方区块会随结算改变高度，旧 scrollTop 不再对应工具栏位置。
+    const delta = toolbar.getBoundingClientRect().top - targetTop
+    if (Math.abs(delta) >= 1) scroller.scrollTop += delta
+  }
+  const observer = new ResizeObserver(align)
+  const panel = pageRootRef.value?.querySelector('#damage-panel')
+  if (panel) observer.observe(panel)
+  if (pageRootRef.value) observer.observe(pageRootRef.value)
+  observer.observe(toolbar)
+  const input = new AbortController()
+  // 保护的是切换产生的位移，不拦用户主动滚动或点其他位置。
+  const options = { capture: true, passive: true, signal: input.signal }
+  for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'resize']) {
+    window.addEventListener(type, releaseFlowViewport, options)
+  }
+  flowViewportHeld.value = true
+  flowViewport = { align, dispose: () => { observer.disconnect(); input.abort() } }
+}
 let waitingForFlowResult = false
 let flowSwitchTimeout: ReturnType<typeof setTimeout> | undefined
 let flowSwitchGeneration = 0
@@ -320,6 +359,12 @@ function finishFlowSwitch() {
   waitingForFlowResult = false
   flowSwitching.value = false
   clearTimeout(flowSwitchTimeout)
+  const held = flowViewport
+  if (held) {
+    void nextTick(() => { if (flowViewport === held) held.align() })
+    // 结算子组件更新后再留出一小段布局收尾时间，期间仍然响应主动操作。
+    flowViewportReleaseTimer = setTimeout(releaseFlowViewport, 300)
+  }
 }
 
 function updateFlowResults(results: Record<string, DamageCalcResult>) {
@@ -344,17 +389,14 @@ async function switchFlow(nextId: string, change?: () => void) {
   flowSwitchNotice.value = ''
   flowSwitching.value = true
   const generation = ++flowSwitchGeneration
-  const scrollContainer = resolveScrollContainer()
-  const scrollTop = scrollContainer?.scrollTop
+  holdFlowViewport()
   await allowFlowLoadingPaint()
   if (generation !== flowSwitchGeneration) return
   change?.()
   flowArchive.value.activeId = nextId
   flowGeneration.value++
   void nextTick(() => {
-    if (generation === flowSwitchGeneration && scrollContainer && scrollTop !== undefined) {
-      scrollContainer.scrollTop = scrollTop
-    }
+    if (generation === flowSwitchGeneration) flowViewport?.align()
   })
   hitDamages.value = {}
   hitCalcResults.value = {}
@@ -412,6 +454,7 @@ function exportFlowRecovery(variant: IsolatedSkillFlowVariant) {
 
 onBeforeUnmount(() => {
   flowSwitchGeneration++
+  releaseFlowViewport()
   finishFlowSwitch()
 })
 const hitDamages = ref<Record<string, number>>({})
@@ -1990,6 +2033,7 @@ function applyWorkingState(entry: {
   )
   applyConvertSlotPanels(entry.convertSlotPanels)
   flowSwitchGeneration++
+  releaseFlowViewport()
   finishFlowSwitch()
   flowSwitchNotice.value = ''
   flowGeneration.value++
@@ -3040,6 +3084,7 @@ let topAreaObserver: ResizeObserver | null = null
  * - 目标已经整块露在可视区里就不动（连点同一项不会跳）。
  */
 async function scrollToSection(sectionId: DamageCalcSectionId) {
+  releaseFlowViewport()
   const token = ++navScrollToken
   await nextTick()
   // 「面板导入 / 词条导入」入口已永久删除（2026-09-12，见 damageCalcNav.ts）；
@@ -3192,7 +3237,7 @@ defineExpose({ scrollToSection })
 </script>
 
 <template>
-  <div ref="pageRootRef" class="damage-page" :data-flow-switching="flowSwitching || undefined">
+  <div ref="pageRootRef" class="damage-page" :data-flow-viewport-held="flowViewportHeld || undefined">
     <div v-if="draftSaveWarning" class="draft-save-warning" role="alert">
       <span>{{ draftSaveWarning }}</span>
       <template v-if="draftSaveConflict">
@@ -3552,7 +3597,7 @@ defineExpose({ scrollToSection })
             @remove="removeFlow"
             @recover="exportFlowRecovery"
           />
-          <span class="flow-switch-notice" :class="{ 'flow-switch-notice--busy': flowSwitching }" role="status">
+          <span ref="flowSwitchNoticeRef" class="flow-switch-notice" :class="{ 'flow-switch-notice--busy': flowSwitching }" role="status">
             {{ flowSwitching ? '正在切换流程…' : flowSwitchNotice }}
           </span>
         </template>
