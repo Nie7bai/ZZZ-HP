@@ -1,4 +1,5 @@
 import type { AgentPanelSources, FlowBuffOverride, SchemeSlot } from '@/types/damageCalcHistory'
+import { getUnusableAffixDriveDiscMainSlots } from '@/utils/affixDriveDiscConfig'
 import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
 import { isWengineProfessionMatch } from '@/utils/calculatorUi'
 import { AGENT_PANEL_SOURCE_LABELS, resolveActivePanelSourceKind } from '@/utils/agentPanelSources'
@@ -101,12 +102,17 @@ export function prepareFixedDamageComparison(
     if (mode === 'fixed' && (mainExternal || sourceExtraGains.length) && context.mainSlotIndex === testSlotIndex) {
       throw new Error('现用词条结果不能按当前数据换音擎；请切回角色配置面板后重算')
     }
-    if (baseSourceKind !== 'affixDerived' || !source?.affixCounts || !source.affixDriveDiscMainStats?.slot4MainStat || !source.affixDriveDiscMainStats.slot5MainStat || !source.affixDriveDiscMainStats.slot6MainStat) {
+    if (baseSourceKind !== 'affixDerived' || !source?.affixCounts) {
       throw new Error('缺少当前生效的词条与主属性，无法换音擎；请在角色配置补全词条导入')
+    }
+    const mains = source.affixDriveDiscMainStats
+    const unusableMainSlots = getUnusableAffixDriveDiscMainSlots(mains)
+    if (!mains || unusableMainSlots.length) {
+      throw new Error(`驱动盘 ${unusableMainSlots.join('、')} 号位的主属性缺失或无效，无法换音擎；请在角色配置确认`)
     }
     const changedPanel = computeExternalPanelFromTeamSlot({
       slot, agents: context.agents, wengines: context.wengines, driveDiscs: context.driveDiscs,
-      overrideAffix: { affixCounts: source.affixCounts, affixDriveDiscMainStats: source.affixDriveDiscMainStats },
+      overrideAffix: { affixCounts: source.affixCounts, affixDriveDiscMainStats: mains },
     })
     context.activeSlotPanels = { ...context.activeSlotPanels, [originalId]: changedPanel }
   }

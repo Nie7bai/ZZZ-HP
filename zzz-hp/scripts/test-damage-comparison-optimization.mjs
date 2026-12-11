@@ -1,7 +1,10 @@
 import { createEmptySelfTeamBuffs, createEmptyWengineAdvancedStats } from '../src/utils/calculatorUi.ts'
 import { extraGainFromLibraryEntry } from '../src/utils/affixLibrary.ts'
 import assert from 'node:assert/strict'
-import { createDefaultAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
+import {
+  createDefaultAffixDriveDiscMainStats, createEmptyAffixDriveDiscMainStats, createEmptyAffixCounts,
+} from '../src/types/calculatorPanel.ts'
+import { bindVueFunctions } from './_vueSetupHarness.mjs'
 import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
@@ -89,6 +92,42 @@ assert.equal(fixedWithUnknownMains.analysis.total, (await calculateFixedDamageCo
   'non-optimized comparison can still use an imported panel without inferring drive-disc mains')
 console.log('PASS incomplete mains are diagnosed by slot before starting the optimizer')
 
+const restoredPanels = {}
+const { applySlotPanels } = bindVueFunctions(
+  new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['applySlotPanels'], {
+    slotPanels: restoredPanels, createDefaultAffixDriveDiscMainStats, createEmptyAffixDriveDiscMainStats, createEmptyAffixCounts,
+    fillPanelStatsDefaults: panel => panel, resetSchemeExcludedPanelFields: panel => panel,
+  },
+)
+const { slot4MainStat, slot5MainStat } = mains
+const legacyPanels = {
+  owner: { ...inputs.panelSources.owner, affixDriveDiscMainStats: { slot4MainStat, slot5MainStat } },
+  other: { ...inputs.panelSources.owner, affixDriveDiscMainStats: { ...mains } },
+}
+const originalLegacyPanels = JSON.stringify(legacyPanels)
+applySlotPanels(legacyPanels)
+assert.equal(restoredPanels.owner.affixDriveDiscMainStats.slot6MainStat, '', 'restore must not invent an equipped main')
+assert.deepEqual(JSON.parse(JSON.stringify(restoredPanels.other.affixDriveDiscMainStats)), mains)
+assert.equal(JSON.stringify(legacyPanels), originalLegacyPanels, 'restoring the scheme does not mutate its stored source')
+await assert.rejects(optimizeDamageComparisonRow({ ...inputs, panelSources: restoredPanels }, 0, row(), af, {
+  signal: new AbortController().signal,
+}), /6 号位/)
+for (const [key, value, slot] of [
+  ['slot4MainStat', 'energyRegen', 4], ['slot5MainStat', 'anomalyControl', 5], ['slot6MainStat', 'critRate', 6],
+  ['slot6MainStat', 'unknown-legacy-stat', 6],
+]) {
+  const invalid = { ...inputs, panelSources: { owner: {
+    ...inputs.panelSources.owner, affixDriveDiscMainStats: { ...mains, [key]: value },
+  } } }
+  for (const rules of [config, { ...config, startFrom: 'reallocate' }, af]) {
+    await assert.rejects(optimizeDamageComparisonRow(invalid, 0, row(), rules, {
+      signal: new AbortController().signal,
+      onProgress: () => assert.fail('a value from the wrong slot must be rejected before starting the solver'),
+    }), new RegExp(slot + ' 号位'))
+  }
+}
+console.log('PASS scheme restore preserves unknown mains, and wrong-slot mains never reach affix optimization')
+
 const seven = Array.from({length:7}, (_, rank) => row(rank, rank === 6 ? 'b' : 'a'))
 assert.equal(countFixedComparisonSolves(seven), 7)
 const rowsResult = []
@@ -122,6 +161,14 @@ const swapRow = { ...row(), wengineId: 'weapon-for-reallocation' }
 await assert.rejects(optimizeDamageComparisonRow(swapOnly, 0, swapRow, config, {
   signal: new AbortController().signal,
 }), /缺少当前生效的词条/)
+const rebuiltSource = { ...swapOnly, panelSources: { owner: {
+  ...inputs.panelSources.owner, active: 'affixDerived', affixDerivedPanel: f.panels.owner,
+  affixCounts: createEmptyAffixCounts(), affixDriveDiscMainStats: { ...mains, slot6MainStat: 'critRate' },
+} } }
+await assert.rejects(calculateFixedDamageComparisonRowAsync(rebuiltSource, 0, swapRow, new AbortController().signal), /6 号位.*无法换音擎/)
+rebuiltSource.panelSources.owner.affixDriveDiscMainStats.slot6MainStat = mains.slot6MainStat
+const correctedSwap = await calculateFixedDamageComparisonRowAsync(rebuiltSource, 0, swapRow, new AbortController().signal)
+assert.ok(correctedSwap.analysis.total > 0, 'correcting the main stat allows the old scheme to be used again')
 const upgraded = await optimizeDamageComparisonRow(swapOnly, 0, swapRow, { ...config, startFrom: 'reallocate' }, {
   signal: new AbortController().signal,
 })

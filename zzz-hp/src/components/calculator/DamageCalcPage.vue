@@ -57,6 +57,7 @@ import {
   createDefaultAffixDriveDiscMainStats,
   createDefaultExternalPanel,
   createEmptyAffixCounts,
+  createEmptyAffixDriveDiscMainStats,
   fillPanelStatsDefaults,
   resetSchemeExcludedPanelFields,
 } from '@/types/calculatorPanel'
@@ -1967,7 +1968,7 @@ function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
     }
     if (sources.affixDriveDiscMainStats) {
       sources.affixDriveDiscMainStats = {
-        ...createDefaultAffixDriveDiscMainStats(),
+        ...createEmptyAffixDriveDiscMainStats(),
         ...sources.affixDriveDiscMainStats,
       }
     }

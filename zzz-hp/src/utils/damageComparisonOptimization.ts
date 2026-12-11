@@ -4,6 +4,7 @@ import {
   solveOptimalAffixAllocationAsync, type AffixOptimizerAsyncOptions,
   type AffixOptimizerInput, type AffixOptimizerProgress, type AffixOptimizerResult,
 } from '@/utils/affixOptimizer'
+import { getUnusableAffixDriveDiscMainSlots } from '@/utils/affixDriveDiscConfig'
 import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
 import type { AffixLibraryEntry } from '@/utils/affixLibrary'
 import {
@@ -107,13 +108,9 @@ export async function optimizeDamageComparisonRow(
   const slot = originalContext.teamSlots[testSlotIndex]!
   const agent = originalContext.agents.find(item => item.id === slot.agentId)!
   const mains = inputs.panelSources[slot.agentId]?.affixDriveDiscMainStats
-  const missingMainSlots = [
-    ...(!mains?.slot4MainStat ? [4] : []),
-    ...(!mains?.slot5MainStat ? [5] : []),
-    ...(!mains?.slot6MainStat ? [6] : []),
-  ]
-  if (!mains || missingMainSlots.length) {
-    throw new Error(`缺少驱动盘 ${missingMainSlots.join('、')} 号位的主属性，请在角色配置补齐后重试`)
+  const unusableMainSlots = getUnusableAffixDriveDiscMainSlots(mains)
+  if (!mains || unusableMainSlots.length) {
+    throw new Error(`驱动盘 ${unusableMainSlots.join('、')} 号位的主属性缺失或无效，请在角色配置确认后重试`)
   }
   const search = buildFixedComparisonSearchRules(settings, mains)
   const isMb = agent.profession === '命破'
