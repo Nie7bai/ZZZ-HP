@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import EquipPickerModal from '@/components/calculator/EquipPickerModal.vue'
 import FlowCalculationDetail from '@/components/calculator/FlowCalculationDetail.vue'
+import { AGENT_ROLES, WENGINE_RARITIES } from '@/utils/calculatorUi'
 import {
   calculateFixedDamageComparisonRowAsync, damageComparisonDelta,
   type FixedDamageComparisonInputs, type FixedDamageComparisonResult, type FixedDamageComparisonRow,
@@ -22,8 +24,8 @@ const props = defineProps<{
   suspended: boolean
   activeSlot: number
   activeFlow: string
-  roles: { slot: number; id: string; name: string; rank: number; wengineId: string; refine: number }[]
-  wengines: { id: string; name: string; profession: string }[]
+  roles: { slot: number; id: string; name: string; rank: number; wengineId: string; refine: number; profession?: string }[]
+  wengines: { id: string; name: string; profession: string; rarity?: string; avatar_image?: string | null }[]
   flows: { id: string; name: string }[]
   capture: (flowIds: readonly string[], contextSlot: number) => FixedDamageComparisonInputs
   fingerprint: (flowIds: readonly string[], contextSlot: number) => string
@@ -32,6 +34,20 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 type Status = { kind: 'done'; result: ReportResult } | { kind: 'failed'; reason: string } | { kind: 'stopped' }
 const mode = ref<'rank' | 'wengine' | 'refine'>('rank')
+const weaponPickerOpen = ref(false)
+const weaponRoleFilter = ref('')
+const weaponRarityFilter = ref('')
+const weaponItems = computed(() => props.wengines.filter(weapon => weapon.id !== 'none'))
+const addedWeaponIds = computed(() => rows.value.map(row => row.wengineId))
+const weaponChipGroups = computed(() => [
+  { label: '特性', chips: AGENT_ROLES.map(profession => ({
+    id: 'role-' + profession, label: profession, active: weaponRoleFilter.value === profession,
+    highlight: testRole.value?.profession === profession,
+  })) },
+  { label: '稀有度', chips: WENGINE_RARITIES.map(rarity => ({
+    id: 'rarity-' + rarity, label: rarity, active: weaponRarityFilter.value === rarity,
+  })) },
+])
 const optimizationOpen = ref(false)
 const optRules = ref<'ordinary' | 'game'>('ordinary')
 const optStart = ref<'reallocate' | 'append'>('reallocate')
@@ -99,6 +115,7 @@ function changeRole(slot: number) {
 }
 
 function resetRows() {
+  weaponPickerOpen.value = false
   clearResults()
   const role = testRole.value
   if (!role) { rows.value = []; return }
@@ -139,6 +156,7 @@ function clearResults() {
 }
 
 function clearSession() {
+  weaponPickerOpen.value = false
   selectedSlot.value = null
   selectedAgent.value = ''
   mode.value = 'rank'
@@ -168,15 +186,42 @@ function setRank(rank: number, checked: boolean) {
   if (!baseline.value) baseline.value = rows.value[0]?.id ?? ''
 }
 
-function addWeapon(event: Event) {
-  const select = event.target as HTMLSelectElement
-  const weaponId = select.value
+function filterWeaponItem(item: Record<string, unknown>) {
+  return (!weaponRoleFilter.value || item.profession === weaponRoleFilter.value)
+    && (!weaponRarityFilter.value || item.rarity === weaponRarityFilter.value)
+}
+
+function onWeaponChip(id: string) {
+  const [kind, value] = id.split('-')
+  if (!value) return
+  const filter = kind === 'role' ? weaponRoleFilter : weaponRarityFilter
+  filter.value = filter.value === value ? '' : value
+}
+
+watch(weaponPickerOpen, open => {
+  if (!open) return
+  const profession = testRole.value?.profession
+  weaponRoleFilter.value = weaponItems.value.some(item => item.profession === profession) ? profession ?? '' : ''
+  weaponRarityFilter.value = ''
+})
+watch(() => [props.suspended, testRole.value?.id], ([suspended, id]) => {
+  if (suspended || !id) weaponPickerOpen.value = false
+})
+
+function addWeapons(ids: readonly string[]) {
   const role = testRole.value
-  if (role && weaponId && !rows.value.some(row => row.wengineId === weaponId)) {
-    rows.value = [...rows.value, newRow(role.rank, weaponId, weaponId === role.wengineId ? role.refine : 1)]
-    if (!baseline.value) baseline.value = rows.value[0]?.id ?? ''
+  if (mode.value !== 'wengine' || !props.open || !role || props.suspended || running.value) return
+  const known = new Set(weaponItems.value.map(item => item.id))
+  const taken = new Set(addedWeaponIds.value)
+  const additions: FixedDamageComparisonRow[] = []
+  for (const id of ids) {
+    if (taken.has(id) || (id !== 'none' && !known.has(id))) continue
+    taken.add(id)
+    additions.push(newRow(role.rank, id, id === role.wengineId && id !== 'none' ? role.refine : 1))
   }
-  select.value = ''
+  if (!additions.length) return
+  rows.value = [...rows.value, ...additions]
+  if (!baseline.value) baseline.value = rows.value[0]?.id ?? ''
 }
 
 function rowName(row: FixedDamageComparisonRow, captured = false) {
@@ -207,7 +252,7 @@ watch(currentFingerprint, key => {
 })
 watch(() => props.session, () => { clearSession(); if (props.open && !props.suspended) init() })
 watch(() => [props.open, props.suspended, props.roles.length, props.flows.length], async () => {
-  if (!props.open) { stop(); eventDetail.value = null; return }
+  if (!props.open) { weaponPickerOpen.value = false; stop(); eventDetail.value = null; return }
   if (props.suspended) return
   init()
 }, { immediate: true })
@@ -411,12 +456,23 @@ function skillSummary(rowId: string) {
         <button type="button" @click="Array.from({ length: 7 }, (_, rank) => setRank(rank, true))">全选</button>
         <button type="button" @click="rows = []; baseline = ''">清空选择</button>
       </div>
-      <label v-else-if="testRole && mode === 'wengine'">添加音擎
-        <select value="" @change="addWeapon">
-          <option value="" disabled>选择音擎</option>
-          <option v-for="weapon in wengines" :key="weapon.id" :value="weapon.id" :disabled="rows.some(row => row.wengineId === weapon.id)">{{ weapon.name }}</option>
-        </select>
-      </label>
+      <EquipPickerModal
+        v-else-if="testRole && mode === 'wengine'"
+        v-model:open="weaponPickerOpen"
+        title="添加音擎"
+        trigger-label="添加音擎"
+        search-placeholder="搜索音擎…"
+        empty-text="无匹配音擎"
+        :items="weaponItems"
+        :item-filter="filterWeaponItem"
+        :chip-groups="weaponChipGroups"
+        :disabled-ids="addedWeaponIds"
+        allow-none
+        none-label="无音擎"
+        multi-select
+        @chip-click="onWeaponChip"
+        @select-many="addWeapons"
+      />
       <div v-if="mode === 'refine'" class="comparison-row">
         <span v-if="equippedComparisonWeapon">{{ equippedComparisonWeapon.name }} · 精 1～5 · 使用角色配置面板</span>
         <span v-else class="notice">请先给对比角色装备可用音擎。</span>

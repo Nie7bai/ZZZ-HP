@@ -36,11 +36,15 @@ const inputs = {
   skills: { [f.skill.id]: f.skill }, skillGroups: {},
 }
 const original = JSON.stringify(inputs)
-const role = { slot: 0, id: 'owner', name: '示例角色', rank: 0, wengineId: weapon.id, refine: 3 }
+const role = { slot: 0, id: 'owner', name: '示例角色', rank: 0, wengineId: weapon.id, refine: 3, profession: '强攻' }
 const changes = []
 const view = await mountCalculatorComponent('FixedDamageComparison', {
   open: true, session: 1, suspended: false, activeSlot: 0, activeFlow: 'a',
-  roles: [role], wengines: [weapon], flows: inputs.flows.map(({ id, name }) => ({ id, name })),
+  roles: [role], wengines: [
+    { ...weapon, rarity: 'S' },
+    { id: 'beta', name: '测试乙', profession: '强攻', rarity: 'A', avatar_image: '/images/test-beta.webp' },
+    { id: 'gamma', name: '测试丙', profession: '支援', rarity: 'B' },
+  ], flows: inputs.flows.map(({ id, name }) => ({ id, name })),
   fingerprint: (flowIds) => JSON.stringify(flowIds),
   capture: (flowIds) => { changes.push([...flowIds]); return inputs },
   affixPreset: () => ({ rules: 'ordinary', entries: [], budget: 5 }),
@@ -101,6 +105,64 @@ try {
   await select(1, 'wengine')
   assert.match(view.text(), /添加音擎/)
   assert.equal(view.all('.comparison-row').length, 1)
+  const dialog = () => document.querySelector('[role="dialog"][aria-label="添加音擎"]')
+  const cell = name => [...dialog().querySelectorAll('.item-cell')].find(node => node.querySelector('.item-name').textContent === name)
+  const chip = name => [...dialog().querySelectorAll('.chip')].find(node => node.textContent.trim() === name)
+  const pickerClick = async node => { node.click(); await view.settle() }
+  const search = async value => {
+    const input = dialog().querySelector('input[type="search"]')
+    input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await view.settle()
+  }
+  await pickerClick(view.one('.picker-compact'))
+  assert.equal(document.activeElement, dialog().querySelector('input[type="search"]'))
+  assert.equal(chip('强攻').getAttribute('aria-pressed'), 'true')
+  assert.equal(cell('示例音擎').disabled, true)
+  assert.equal(cell('测试丙'), undefined)
+  assert.ok(cell('测试乙').querySelector('img'), 'catalog avatar appears on the card')
+  await pickerClick(chip('A'))
+  await pickerClick(cell('测试乙'))
+  assert.equal(cell('测试乙').getAttribute('aria-pressed'), 'true')
+  await pickerClick(chip('A'))
+  await pickerClick(chip('支援'))
+  await search('测试丙')
+  await pickerClick(cell('测试丙'))
+  assert.equal(view.all('.comparison-row').length, 1, 'draft selections do not directly mutate comparison rows')
+  assert.match(dialog().querySelector('footer').textContent, /已选 2 项/)
+  await pickerClick(dialog().querySelector('.picker-confirm'))
+  assert.equal(dialog(), null)
+  assert.equal(document.activeElement, view.one('.picker-compact'))
+  assert.deepEqual(view.all('.comparison-row strong').map(node => node.textContent), ['示例音擎 · 3 精', '测试乙 · 1 精', '测试丙 · 1 精'])
+
+  await pickerClick(view.one('.picker-compact'))
+  assert.equal(cell('测试乙').disabled, true)
+  assert.equal(dialog().querySelector('.picker-confirm').disabled, true)
+  await pickerClick(cell('无音擎'))
+  dialog().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await view.settle()
+  assert.equal(dialog(), null)
+  assert.equal(view.all('.comparison-row').length, 3, 'cancel does not add the pending candidate')
+  await pickerClick(view.one('.picker-compact'))
+  assert.equal(cell('无音擎').getAttribute('aria-pressed'), 'false')
+  await pickerClick(cell('无音擎'))
+  await pickerClick(dialog().querySelector('.picker-confirm'))
+  assert.equal(view.all('.comparison-row strong').at(-1).textContent, '无音擎')
+  const singleEvents = []
+  const single = await mountCalculatorComponent('EquipPickerModal', {
+    open: true, title: '原单选选择器', items: [{ id: 's', name: '单选项目' }],
+    onSelect: id => singleEvents.push(id), 'onUpdate:open': open => singleEvents.push(open),
+  })
+  try {
+    const singleDialog = document.querySelector('[aria-label="原单选选择器"]')
+    assert.equal(singleDialog.querySelector('footer'), null)
+    await pickerClick(singleDialog.querySelector('.item-cell'))
+    assert.deepEqual(singleEvents, ['s', false], 'existing single-select pickers still select and close in one click')
+  } finally {
+    single.unmount()
+  }
+  console.log('PASS weapon picker: avatar cards, filters, cross-filter multi-select, duplicates, cancel, non-equipped candidate, and original single-select')
+
   await select(1, 'rank')
   assert.equal(view.all('.rank-selector input').length, 7)
   console.log('PASS real comparison component: fixed weapon and flow, all 5 refinements vs refine 1, numeric parity, safe mode switches')

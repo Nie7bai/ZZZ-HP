@@ -1170,12 +1170,13 @@ const flowCalculationRuntime = computed(() => createBuffCalculationRuntime({
 
 const comparisonRoles = computed(() => teamSlots.flatMap((slot, index) => {
   const agent = agents.value.find(item => item.id === slot.agentId)
-  return agent ? [{ slot: index, id: agent.id, name: agent.name, rank: slot.rank,
+  return agent ? [{ slot: index, id: agent.id, name: agent.name, rank: slot.rank, profession: agent.profession,
     wengineId: slot.wengineId, refine: slot.wengineRefine }] : []
 }))
 const comparisonWeapons = computed(() => [
   { id: 'none', name: '无音擎', profession: '' },
-  ...wengines.value.filter(item => item.id && item.id !== 'none'),
+  ...wengines.value.filter(item => item.id && item.id !== 'none').map(({ id, name, profession, rarity, avatar_image }) =>
+    ({ id, name, profession, rarity, avatar_image })),
 ])
 const comparisonFlows = computed(() => flowArchive.value.variants.filter(isEditableFlow))
 function comparisonInput(flowIds: readonly string[], contextSlot: number): FixedDamageComparisonInputs {

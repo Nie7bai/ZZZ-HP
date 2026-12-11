@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import { useMaskClose } from '@/composables/useMaskClose'
 
@@ -30,6 +30,10 @@ const props = withDefaults(
     chipGroups?: EquipPickerChipGroup[]
     allowNone?: boolean
     noneLabel?: string
+    multiSelect?: boolean
+    disabledIds?: readonly string[]
+    itemFilter?: (item: Record<string, unknown>) => boolean
+    triggerLabel?: string
   }>(),
   {
     searchPlaceholder: '搜索…',
@@ -37,20 +41,34 @@ const props = withDefaults(
     items: () => [],
     allowNone: false,
     noneLabel: '不选择',
+    disabledIds: () => [],
   },
 )
 
 const emit = defineEmits<{
   select: [id: string]
+  selectMany: [ids: string[]]
   chipClick: [id: string]
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
 
 const search = ref('')
+const pendingIds = ref<string[]>([])
+const trigger = ref<HTMLButtonElement | null>(null)
+const searchInput = ref<HTMLInputElement | null>(null)
+const modal = ref<HTMLElement | null>(null)
 
-watch(open, (isOpen) => {
-  if (!isOpen) search.value = ''
+watch(open, async (isOpen) => {
+  if (!isOpen) {
+    search.value = ''
+    pendingIds.value = []
+  }
+  if (!props.multiSelect) return
+  await nextTick()
+  if (open.value !== isOpen) return
+  if (isOpen) searchInput.value?.focus({ preventScroll: true })
+  else trigger.value?.focus({ preventScroll: true })
 })
 
 const resolvedChipGroups = computed<EquipPickerChipGroup[]>(() => {
@@ -87,14 +105,57 @@ function matchesSearch(item: Record<string, unknown>, keyword: string) {
 
 const filteredItems = computed(() => {
   const keyword = search.value.trim().toLowerCase()
-  return props.items.filter((item) => matchesSearch(item, keyword))
+  return props.items.filter((item) => (props.itemFilter?.(item) ?? true) && matchesSearch(item, keyword))
 })
+
+const showNone = computed(() => props.allowNone && (!props.multiSelect
+  || props.noneLabel.toLowerCase().includes(search.value.trim().toLowerCase())))
+const selectableIds = computed(() => new Set([
+  ...props.items.map(getId).filter(Boolean),
+  ...(props.allowNone ? ['none'] : []),
+]))
+const selectedIds = computed(() => pendingIds.value.filter(id => selectableIds.value.has(id) && !props.disabledIds.includes(id)))
+
+function isSelected(id: string) {
+  return props.multiSelect ? selectedIds.value.includes(id) : props.selectedId === id || (id === 'none' && !props.selectedId)
+}
+
+function confirmSelection() {
+  if (!selectedIds.value.length) return
+  emit('selectMany', [...selectedIds.value])
+  close()
+}
+
+function handleModalKeydown(event: KeyboardEvent) {
+  if (!props.multiSelect) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    close()
+  } else if (event.key === 'Tab') {
+    const tabbable = modal.value?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)')
+    const first = tabbable?.[0]
+    const last = tabbable?.[tabbable.length - 1]
+    if (event.shiftKey && document.activeElement === first && last) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && document.activeElement === last && first) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+}
 
 function close() {
   open.value = false
 }
 
 function pick(id: string) {
+  if (props.disabledIds.includes(id)) return
+  if (props.multiSelect) {
+    pendingIds.value = pendingIds.value.includes(id) ? pendingIds.value.filter(item => item !== id) : [...pendingIds.value, id]
+    return
+  }
   emit('select', id)
   close()
 }
@@ -108,8 +169,9 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
 </script>
 
 <template>
-  <button type="button" class="picker-summary" @click="open = true">
-    <div v-if="selectedLabel" class="picker-selected">
+  <button ref="trigger" type="button" :class="triggerLabel ? 'picker-compact' : 'picker-summary'" @click="open = true">
+    <span v-if="triggerLabel">{{ triggerLabel }}</span>
+    <div v-else-if="selectedLabel" class="picker-selected">
       <CalculatorAvatar
         v-if="selectedAvatar !== undefined"
         class="picker-avatar"
@@ -119,7 +181,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
       <span class="picker-name">{{ selectedLabel }}</span>
     </div>
     <span v-else class="picker-placeholder">未选择</span>
-    <span class="picker-open-hint" aria-hidden="true">点击此处选择或切换</span>
+    <span v-if="!triggerLabel" class="picker-open-hint" aria-hidden="true">点击此处选择或切换</span>
   </button>
 
   <Teleport to="body">
@@ -130,7 +192,8 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
       @pointerdown="onMaskPointerDown"
       @click="onMaskClick"
     >
-      <div class="equip-picker-modal" role="dialog" aria-modal="true" :aria-label="title">
+      <div ref="modal" class="equip-picker-modal" :class="{ 'equip-picker-multi': multiSelect }"
+        role="dialog" aria-modal="true" :aria-label="title" @keydown="handleModalKeydown">
         <header class="equip-picker-header">
           <div>
             <h3>{{ title }}</h3>
@@ -141,8 +204,10 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
 
         <div class="toolbar">
           <input
+            ref="searchInput"
             v-model="search"
             type="search"
+            :aria-label="searchPlaceholder"
             class="search"
             :placeholder="searchPlaceholder"
           />
@@ -157,6 +222,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
               type="button"
               class="chip"
               :class="{ active: chip.active, highlight: chip.highlight }"
+              :aria-pressed="!!chip.active"
               @click="onChip(chip)"
             >
               {{ chip.label }}
@@ -164,37 +230,51 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
           </div>
         </div>
 
-        <div class="item-grid">
-          <button
-            v-if="allowNone"
-            type="button"
-            class="item-cell"
-            :class="{ active: !selectedId || selectedId === 'none' }"
-            @click="pick('none')"
-          >
-            <span class="item-placeholder">—</span>
-            <span class="item-name">{{ noneLabel }}</span>
-          </button>
-          <button
-            v-for="item in filteredItems"
-            :key="getId(item)"
-            type="button"
-            class="item-cell"
-            :class="{ active: selectedId === getId(item) }"
-            @click="pick(getId(item))"
-          >
-            <CalculatorAvatar
-              v-if="getAvatar(item)"
-              class="item-avatar"
-              :avatar-image="getAvatar(item)"
-              :name="getName(item)"
-            />
-            <span v-else class="item-placeholder">?</span>
-            <span class="item-name">{{ getName(item) }}</span>
-          </button>
+        <div class="picker-items">
+          <div class="item-grid">
+            <button
+              v-if="showNone"
+              type="button"
+              class="item-cell"
+              :class="{ active: isSelected('none') }"
+              :disabled="disabledIds.includes('none')"
+              :aria-pressed="multiSelect ? isSelected('none') : undefined"
+              @click="pick('none')"
+            >
+              <span class="item-placeholder">—</span>
+              <span class="item-name">{{ noneLabel }}</span>
+              <small v-if="disabledIds.includes('none')">已添加</small>
+              <span v-else-if="multiSelect && isSelected('none')" class="selection-mark" aria-hidden="true">✓</span>
+            </button>
+            <button
+              v-for="item in filteredItems"
+              :key="getId(item)"
+              type="button"
+              class="item-cell"
+              :class="{ active: isSelected(getId(item)) }"
+              :disabled="disabledIds.includes(getId(item))"
+              :aria-pressed="multiSelect ? isSelected(getId(item)) : undefined"
+              @click="pick(getId(item))"
+            >
+              <CalculatorAvatar
+                v-if="getAvatar(item)"
+                class="item-avatar"
+                :avatar-image="getAvatar(item)"
+                :name="getName(item)"
+              />
+              <span v-else class="item-placeholder">?</span>
+              <span class="item-name">{{ getName(item) }}</span>
+              <small v-if="disabledIds.includes(getId(item))">已添加</small>
+              <span v-else-if="multiSelect && isSelected(getId(item))" class="selection-mark" aria-hidden="true">✓</span>
+            </button>
+          </div>
+          <p v-if="!filteredItems.length && !showNone" class="empty-hint">{{ emptyText }}</p>
         </div>
-
-        <p v-if="!filteredItems.length && !allowNone" class="empty-hint">{{ emptyText }}</p>
+        <footer v-if="multiSelect" class="picker-footer">
+          <span aria-live="polite">已选 {{ selectedIds.length }} 项</span>
+          <button type="button" @click="close">取消</button>
+          <button type="button" class="picker-confirm" :disabled="!selectedIds.length" @click="confirmSelection">添加所选</button>
+        </footer>
       </div>
     </div>
   </Teleport>
@@ -415,4 +495,50 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
   color: #9aa3b0;
   text-align: center;
 }
+.picker-compact {
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 0.3rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0.25rem 0.5rem;
+  cursor: pointer;
+}
+.equip-picker-multi {
+  display: flex;
+  flex-direction: column;
+  width: min(920px, 100%);
+  color: #e4e8ef;
+  overflow: hidden;
+}
+.equip-picker-multi .picker-items { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.equip-picker-multi .item-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 94px), 1fr)); }
+.equip-picker-multi .item-cell { position: relative; min-height: 88px; }
+.equip-picker-multi .item-name { font-size: 0.8rem; overflow-wrap: anywhere; }
+.equip-picker-multi .item-cell:disabled { opacity: 0.57; cursor: default; }
+.selection-mark { position: absolute; top: 0.25rem; right: 0.4rem; color: #c9a55c; font-weight: 700; }
+.picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  margin-top: 0.7rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+.picker-footer > span { margin-inline-end: auto; font-size: 0.85rem; }
+.picker-footer button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-radius: 8px;
+  padding: 0.4rem 0.75rem;
+  cursor: pointer;
+}
+.picker-footer .picker-confirm { border-color: #9c7635; background: #9c7635; color: #fff; }
+.picker-footer .picker-confirm:disabled { opacity: 0.5; cursor: default; }
+:global([data-theme='light'] .equip-picker-multi) { color: #293341; }
+:global([data-theme='light'] .equip-picker-multi .selection-mark) { color: #795a23; }
 </style>
