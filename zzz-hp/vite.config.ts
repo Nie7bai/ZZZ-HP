@@ -13,6 +13,12 @@ export default defineConfig({
     vue(),
     vueDevTools(),
   ],
+  // Keep the app, RouterView, and Pinia on one Vue runtime during dev dependency discovery.
+  // Pre-bundling Vue in separate batches can leave RouterView without the app's rendering context.
+  optimizeDeps: {
+    exclude: ['vue'],
+    include: ['vue-router', 'pinia'],
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
