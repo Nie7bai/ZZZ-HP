@@ -513,6 +513,7 @@ let restoringWorkingState = false
 let draftSaveTimer: ReturnType<typeof setTimeout> | null = null
 /** 单事务恢复时记录的草稿版本；后续保存以它为预期版本 */
 let savedDraftRevision = 0
+let savedDraftStoreRevision: number | null = null
 /** 最近一次成功落盘的草稿内容，用于区分 full / slots-only / body-only */
 let lastPersistedDraft: DamageCalcWorkingDraft | null = null
 /** 最近一次成功保存的面板快照：下次取不到面板时复用它，避免把面板抹成默认 */
@@ -2203,6 +2204,7 @@ async function persistWorkingDraftNow(force = false): Promise<void> {
       })
       // 等事务完成才算成功
       savedDraftRevision = result.draftRevision
+      savedDraftStoreRevision = result.storeRevision
       // 比较基准单独一份：不与本次采集对象及后续复用共享引用。
       lastPersistedDraft = cloneDraftAsPlainJson(draft)
       if (draft.panelState) lastSavedPanelState = cloneDraftAsPlainJson(draft.panelState)
@@ -2250,8 +2252,15 @@ async function retryPersistWorkingDraft(): Promise<void> {
         draft,
         writeMode: 'full',
         expected: { draftRevision: conflict ? conflict.actual : savedDraftRevision },
+        ...(conflict ? { retryReference: { storeRevision: savedDraftStoreRevision } } : {}),
       })
       savedDraftRevision = result.draftRevision
+      savedDraftStoreRevision = result.storeRevision
+      if (result.draftSchemeUnlinked) {
+        if (activeHistoryId.value === draft.loadedSchemeId) activeHistoryId.value = ''
+        draft.loadedSchemeId = ''
+        historyMessage.value = '草稿已保存，但无法确认原方案关联，已解除关联。可从方案库重新选择或保存为新方案。'
+      }
       lastPersistedDraft = cloneDraftAsPlainJson(draft)
       if (draft.panelState) lastSavedPanelState = cloneDraftAsPlainJson(draft.panelState)
       draftSaveConflict.value = null
@@ -2348,6 +2357,7 @@ async function performRestoreWorkingState(generation: number): Promise<void> {
     lastPersistedDraft = null
     lastSavedPanelState = null
     savedDraftRevision = 0
+    savedDraftStoreRevision = null
     draftSaveConflict.value = null
     draftSaveWarning.value = `草稿读取失败：${describeStorageFailure(readFailure)}。已暂停自动保存，当前页面编辑仍保留；修复浏览器存储后请点「重试读取」。`
     return
@@ -2356,6 +2366,7 @@ async function performRestoreWorkingState(generation: number): Promise<void> {
   draftSaveConflict.value = null
   draftSaveWarning.value = ''
   savedDraftRevision = snapshot.draftRevision
+  savedDraftStoreRevision = snapshot.storeRevision
   lastPersistedDraft = null
   lastSavedPanelState = null
   // 恢复完成的信号：applyWorkingState 内部的面板快照与 Buff 重放真正结束后才 resolve

@@ -250,6 +250,7 @@ export interface CalculatorCatalogSnapshot {
 export interface RestoreSnapshot {
   draft: DamageCalcWorkingDraft | null
   draftRevision: number
+  storeRevision: number
   currentSchemeId: string | null
   referencedSchemeId: string
   scheme: DamageCalcHistoryEntry | null
@@ -277,12 +278,15 @@ export interface SaveWorkingDraftInput {
   draft: DamageCalcWorkingDraft
   writeMode?: DraftWriteMode
   expected?: ExpectedStorageVersions
+  /** 手动确认覆盖草稿，不等于确认把输入绑定到可能已改名、移动或被替换的方案。 */
+  retryReference?: { storeRevision: number | null }
 }
 
 export interface SaveWorkingDraftResult {
   savedAt: number
   draftRevision: number
   storeRevision: number
+  draftSchemeUnlinked?: true
 }
 
 export interface SaveSchemeInput {
@@ -1028,6 +1032,7 @@ export class CalculatorStorage {
         draftRevision: draftRead.revision,
         currentSchemeId,
         referencedSchemeId,
+        storeRevision: await readStoreRevision(tx),
         scheme,
         schemeRevision,
       }
@@ -1120,10 +1125,16 @@ export class CalculatorStorage {
           draftRevision: draftRead.revision,
         }),
       )
+      // 目录变过时，同一个路径也可能已经指向不同的方案；未确认身份就只存内容，不保留旧关联。
+      const unlink = !!(input.retryReference && input.draft.loadedSchemeId && (
+        input.retryReference.storeRevision !== storeRevision ||
+        input.draft.loadedSchemeId !== draftRead.draft?.loadedSchemeId
+      ))
+      const draft = unlink ? { ...input.draft, loadedSchemeId: '' } : input.draft
       const revision = nextRevision(draftRead.revision)
-      const { savedAt } = writeDraftRecords(tx, input.draft, writeMode, revision, draftRead.draft)
+      const { savedAt } = writeDraftRecords(tx, draft, unlink ? 'full' : writeMode, revision, draftRead.draft)
       // 草稿单独落盘只推进草稿版本：不写整库版本，避免另一个标签页改草稿就让方案列表版本过时。
-      return { savedAt, draftRevision: revision, storeRevision }
+      return { savedAt, draftRevision: revision, storeRevision, ...(unlink ? { draftSchemeUnlinked: true } : {}) }
     })
   }
 

@@ -725,6 +725,57 @@ console.log('[19] commitChanges 清空草稿保留递增版本并拒绝陈旧草
   check('冲突后草稿仍为空且版本未变', stillCleared.draft === null && stillCleared.revision === cleared.draftRevision)
 }
 
+console.log('[20] 跨页草稿重试独立校验方案关联')
+{
+  const { factory, databaseName, storage } = makeStorage()
+  const oldId = '/方案A'
+  const newId = '/方案A改名'
+  const original = scheme({ savedAt: 2100 })
+  const other = scheme({ savedAt: 3500, teamSlots: [teamSlot('other')] })
+  await storage.commitChanges({ changes: { schemes: { put: [original] }, currentSchemeId: oldId } })
+  const originalDraft = await storage.saveWorkingDraft({ draft: draft() })
+  const unchanged = await storage.saveWorkingDraft({
+    draft: draft({ savedAt: 2400 }),
+    expected: { draftRevision: originalDraft.draftRevision },
+    retryReference: { storeRevision: originalDraft.storeRevision },
+  })
+  check('目录及草稿关联未变，重试保留当前方案', !unchanged.draftSchemeUnlinked &&
+    (await storage.readWorkingDraft()).draft.loadedSchemeId === oldId)
+
+  await storage.commitChanges({ changes: {
+    schemes: { delete: [oldId], put: [{ ...original, id: newId, name: '方案A改名' }] },
+    currentSchemeId: newId,
+    draftSchemeReferenceChanges: { [oldId]: newId },
+  } })
+  await storage.commitChanges({ changes: { schemes: { put: [other] }, currentSchemeId: oldId } })
+  const foreign = await storage.saveWorkingDraft({ draft: draft({ loadedSchemeId: oldId, savedAt: 5000 }) })
+  const otherTab = createCalculatorStorage({ factory, databaseName })
+  let conflict
+  try {
+    await otherTab.saveWorkingDraft({
+      draft: draft({ slots: [], savedAt: 5500 }),
+      expected: { draftRevision: unchanged.draftRevision },
+      retryReference: { storeRevision: unchanged.storeRevision },
+    })
+  } catch (error) { conflict = error }
+  check('重试使用的草稿版本再变时不写入', conflict instanceof StorageVersionConflictError &&
+    (await storage.readWorkingDraft()).draft.savedAt === 5000)
+  const retried = await otherTab.saveWorkingDraft({
+    draft: draft({ slots: [], savedAt: 6000 }),
+    expected: { draftRevision: foreign.draftRevision },
+    retryReference: { storeRevision: unchanged.storeRevision },
+  })
+  const reopened = await storage.readRestoreSnapshot()
+  check('旧名复用且最新草稿 ID 相同，仍不将原输入错绑', retried.draftSchemeUnlinked === true &&
+    reopened.currentSchemeId === oldId && reopened.draft.loadedSchemeId === '' &&
+    reopened.referencedSchemeId === '' && reopened.draft.savedAt === 6000 &&
+    reopened.draft.slots.length === 0)
+  const [savedOther, savedOriginal] = await storage.readSchemes([oldId, newId])
+  check('重试不改写任何命名方案', savedOther.entry.savedAt === 3500 && savedOriginal.entry.savedAt === 2100)
+  storage.close()
+  otherTab.close()
+}
+
 console.log('')
 console.log(`结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exitCode = 1
