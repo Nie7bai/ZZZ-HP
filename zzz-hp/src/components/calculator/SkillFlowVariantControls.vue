@@ -77,7 +77,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('wheel', dismissMenu, true)
   window.removeEventListener('touchmove', dismissMenu, true)
 })
-watch(() => props.archive.activeId, () => { closeMenu(); closeEdit() })
+watch([() => props.archive, () => props.archive.activeId], () => { closeMenu(); closeEdit() })
 watch([() => props.archive.activeId, () => props.viewing], () => {
   const list = toolbar.value?.querySelector<HTMLElement>('.variant-list')
   const selected = list?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
