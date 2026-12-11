@@ -31,6 +31,7 @@ export interface FixedDamageComparisonFlow {
 
 export interface FixedDamageComparisonInputs {
   context: Omit<BuffCalculationRuntimeInput['contextInput'], 'hits'>
+  configuredBaseDamageSource?: BuffCalculationRuntimeInput['contextInput']['baseDamageSource']
   panelSources: Record<string, AgentPanelSources>
   flows: FixedDamageComparisonFlow[]
   staggerPhase: BuffCalculationRuntimeInput['staggerPhase']
@@ -39,7 +40,10 @@ export interface FixedDamageComparisonInputs {
   skillGroups: Record<string, NonNullable<ReturnType<NonNullable<Parameters<typeof resolveFlow>[0]['findSkillGroup']>>>>
 }
 
-export function prepareFixedDamageComparison(inputs: FixedDamageComparisonInputs, testSlotIndex: number, row: FixedDamageComparisonRow) {
+export function prepareFixedDamageComparison(
+  inputs: FixedDamageComparisonInputs, testSlotIndex: number, row: FixedDamageComparisonRow,
+  mode: 'fixed' | 'append' | 'reallocate' = 'fixed',
+) {
   const context = {
     ...inputs.context, teamSlots: snapshotCalculationInput(inputs.context.teamSlots),
     slotBuffSelections: snapshotCalculationInput(inputs.context.slotBuffSelections),
@@ -93,8 +97,8 @@ export function prepareFixedDamageComparison(inputs: FixedDamageComparisonInputs
   let panelNotice = flow.panelNotice || ''
   let mainExternal = flow.panelOverride?.mainExternal ?? null
   let sourceExtraGains = flow.panelOverride?.sourceExtraGains ?? []
-  if (weaponChanged) {
-    if ((mainExternal || sourceExtraGains.length) && context.mainSlotIndex === testSlotIndex) {
+  if (weaponChanged && mode !== 'reallocate') {
+    if (mode === 'fixed' && (mainExternal || sourceExtraGains.length) && context.mainSlotIndex === testSlotIndex) {
       throw new Error('现用词条结果不能按当前数据换音擎；请切回角色配置面板后重算')
     }
     if (baseSourceKind !== 'affixDerived' || !source?.affixCounts || !source.affixDriveDiscMainStats?.slot4MainStat || !source.affixDriveDiscMainStats.slot5MainStat || !source.affixDriveDiscMainStats.slot6MainStat) {
@@ -171,15 +175,14 @@ export function prepareFixedDamageComparison(inputs: FixedDamageComparisonInputs
     panelNotice = [panelNotice, '职业不匹配：只结算音擎基础与高级属性，不启用音擎增益'].filter(Boolean).join(' · ')
   }
   return {
-    context, flow, hits, runtime, panelNotice,
+    context, flow, hits, runtime, panelNotice, mainExternal, sourceExtraGains,
     sourceLabel: mainExternal && context.mainSlotIndex === testSlotIndex
       ? '当前词条结果'
       : baseSourceKind ? AGENT_PANEL_SOURCE_LABELS[baseSourceKind] : '角色配置',
   }
 }
 
-function* evaluateFixedDamageEvents(inputs: FixedDamageComparisonInputs, testSlotIndex: number, row: FixedDamageComparisonRow) {
-  const prepared = prepareFixedDamageComparison(inputs, testSlotIndex, row)
+function* evaluateFixedDamageEvents(prepared: ReturnType<typeof prepareFixedDamageComparison>) {
   const { context, flow, hits, runtime } = prepared
   const totals: Record<string, number> = Object.create(null)
   const perHits: Record<string, number> = Object.create(null)
@@ -206,7 +209,7 @@ function* evaluateFixedDamageEvents(inputs: FixedDamageComparisonInputs, testSlo
 }
 
 export function calculateFixedDamageComparisonRow(inputs: FixedDamageComparisonInputs, testSlotIndex: number, row: FixedDamageComparisonRow) {
-  const events = evaluateFixedDamageEvents(inputs, testSlotIndex, row)
+  const events = evaluateFixedDamageEvents(prepareFixedDamageComparison(inputs, testSlotIndex, row))
   for (;;) {
     const step = events.next()
     if (step.done) return step.value
@@ -218,7 +221,14 @@ export type FixedDamageComparisonResult = ReturnType<typeof calculateFixedDamage
 export async function calculateFixedDamageComparisonRowAsync(
   inputs: FixedDamageComparisonInputs, testSlotIndex: number, row: FixedDamageComparisonRow, signal: AbortSignal,
 ): Promise<FixedDamageComparisonResult | null> {
-  const events = evaluateFixedDamageEvents(inputs, testSlotIndex, row)
+  if (signal.aborted) return null
+  return calculatePreparedDamageComparisonAsync(prepareFixedDamageComparison(inputs, testSlotIndex, row), signal)
+}
+
+export async function calculatePreparedDamageComparisonAsync(
+  prepared: ReturnType<typeof prepareFixedDamageComparison>, signal: AbortSignal,
+): Promise<FixedDamageComparisonResult | null> {
+  const events = evaluateFixedDamageEvents(prepared)
   let slice = performance.now()
   try {
     while (!signal.aborted) {

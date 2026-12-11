@@ -3267,7 +3267,20 @@ watch(
   },
 )
 
+function captureComparisonAffixPreset(rules: 'ordinary' | 'game') {
+  const search = { searchPreset: affixSearchSettings.value.preset, ...affixSearchParams.value }
+  return rules === 'game' ? {
+    ...search, rules, entries: gameAffixLibraryEntries.value, enabledIds: gameAffixSettings.value.enabledIds,
+    extraCost: gameAffixSettings.value.extraCost, budget: affixAllocTotalRolls.value,
+  } : {
+    ...search, rules, entries: affixLibraryEntries.value, groupCaps: affixGroupCaps(affixLibraryState.value),
+    freeRollGroups: affixLibraryState.value.groups.filter(group => group.excludedFromTotalRolls).map(group => group.name),
+    budget: affixAllocTotalRolls.value,
+  }
+}
+
 defineExpose({
+  captureComparisonAffixPreset,
   resolveFlowCalculationDetail(hitId: string) {
     if (!isSectionActive.value) return null
     const hit = props.hits?.find(item => item.id === hitId)

@@ -1,0 +1,155 @@
+import { createEmptySelfTeamBuffs, createEmptyWengineAdvancedStats } from '../src/utils/calculatorUi.ts'
+import { extraGainFromLibraryEntry } from '../src/utils/affixLibrary.ts'
+import assert from 'node:assert/strict'
+import { createDefaultAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
+import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
+import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
+import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
+import { resolveFlow } from '../src/utils/resolvedHit.ts'
+import {
+  buildFixedComparisonSearchRules, countFixedComparisonSolves, optimizeDamageComparisonRow,
+  runFixedComparisonOptimizationTrial,
+} from '../src/utils/damageComparisonOptimization.ts'
+
+const mains = createDefaultAffixDriveDiscMainStats()
+const appendEntry = { id: 'test:attack', target: 'panel:atkFlat', label: '攻击', group: '副词条', perRoll: 10, rollCost: 1, cap: 0, enabledByDefault: true }
+const knownGame = createGameAffixLibraryEntries(20)
+const af = { rules: 'game', extraCost: 1, enabledIds: ['substat:atkPercent', 'substat:critDmg'], startFrom: 'reallocate', budget: 30, entries: knownGame }
+const plan = buildFixedComparisonSearchRules(af, mains)
+assert.equal(plan.fixedMainExtraCost, 3)
+assert.equal(plan.availableRolls, 27)
+assert.equal(plan.entries.find(entry => entry.id === 'substat:atkPercent').cap, 15)
+assert.equal(plan.entries.find(entry => entry.id === 'substat:critDmg').cap, 15)
+assert.throws(() => buildFixedComparisonSearchRules({ ...af, budget: 2 }, mains), /预算不足/)
+const fixed2Piece = knownGame.find(entry => entry.group === '2件套')
+assert.ok(fixed2Piece)
+assert.deepEqual(buildFixedComparisonSearchRules({
+  rules: 'ordinary', startFrom: 'append', entries: [appendEntry, fixed2Piece], budget: 2,
+}, mains).entries.map(entry => entry.id), [appendEntry.id])
+
+function fixture(rowCount) {
+  const prepared = [{ id: 'shared', skillId: 'event-skill', skillSource: 'custom' }]
+  const rows = count => Array.from({length: rowCount}, (_, i) => ({
+    id: `strike-${i}`, ownerAgentId: 'owner', preparedId: 'shared', count,
+    critMode: 'expected', staggerPhase: i % 2 === 0 ? 'stagger' : 'normal',
+  }))
+  const flowA = { id: 'a', name: '流程甲', slots: [{ prepared, flow: rows(1) }, { prepared: [], flow: [] }] }
+  const flowB = { id: 'b', name: '流程乙', slots: [{ prepared, flow: rows(2) }, { prepared: [], flow: [] }] }
+  const f = eventFixture({ damageType: 'direct', prepared, flow: rows(1), effects: [],
+    skillDefinition: { multiplierMode: 'fixed', baseMult: 100 },
+  })
+  const context = eventRuntimeInput(f).contextInput
+  const inputs = {
+    context, flows: [flowA, flowB], panelSources: {
+      owner: { active: 'imported', importedPanel: f.panels.owner, affixDriveDiscMainStats: mains },
+    },
+    skills: { [f.skill.id]: f.skill }, skillGroups: {},
+  }
+  return { inputs, f, flowA, flowB }
+}
+const config = { rules: 'ordinary', startFrom: 'append', entries: [appendEntry], budget: 2 }
+const row = (rank = 0, flowId = 'a') => ({ id: String(rank), rank, wengineId: 'none', refine: 1, flowId })
+const { inputs, f, flowA } = fixture(3)
+const original = JSON.stringify(inputs)
+const ordinary = await optimizeDamageComparisonRow(inputs, 0, row(), config, { signal: new AbortController().signal })
+assert.equal(ordinary.allocation.usedRolls, 2)
+const checkHits = resolveFlow({ slots: flowA.slots, teamSlots: f.teamSlots, findSkill: () => f.skill }).hits
+const knownPanel = { ...f.panels.owner, atk: f.panels.owner.atk + 20 }
+const runtime = createBuffCalculationRuntime(eventRuntimeInput(f, { contextInput: { hits: checkHits }, mainExternal: knownPanel }))
+assert.deepEqual(ordinary.analysis.lines.map(line => line.total), checkHits.map(hit => runtime.getHitNumbers(hit).total))
+const redo = await optimizeDamageComparisonRow(inputs, 0, row(), { ...config, startFrom: 'reallocate' }, { signal: new AbortController().signal })
+assert.ok(redo.analysis.total > ordinary.analysis.total, 'reallocation rebuilds from base and not from imported damage input')
+const game = await optimizeDamageComparisonRow(inputs, 0, row(), { ...af, budget: 8 }, { signal: new AbortController().signal })
+assert.equal(game.fixedMainExtraCost, 3)
+assert.ok(game.allocation.usedRolls <= 5)
+const zeroRemaining = await optimizeDamageComparisonRow(inputs, 0, row(), { ...af, budget: 3 }, { signal: new AbortController().signal })
+assert.equal(zeroRemaining.allocation.usedRolls, 0, 'paying exactly the required cost permits the base loadout only')
+assert.equal(JSON.stringify(inputs), original, 'trial leaves original config untouched')
+const seven = Array.from({length:7}, (_, rank) => row(rank, rank === 6 ? 'b' : 'a'))
+assert.equal(countFixedComparisonSolves(seven), 7)
+const rowsResult = []
+const cancelled = new AbortController()
+const actual = await runFixedComparisonOptimizationTrial(inputs, 0, seven, config, { signal: cancelled.signal,
+  onResult: (_row, result) => { rowsResult.push(result); cancelled.abort() },
+})
+assert.deepEqual(actual, { started: 1, completed: 1, stopped: true })
+assert.ok(!(rowsResult[0] instanceof Error))
+const interrupted = new AbortController()
+let inFlight = 0
+const wasInterrupted = await runFixedComparisonOptimizationTrial(fixture(18).inputs, 0, seven, { ...af, budget: 15 }, {
+  signal: interrupted.signal, onProgress: () => { inFlight++; interrupted.abort() },
+  onResult: () => { throw Error('aborted row must not be reported') },
+})
+assert.ok(inFlight > 0)
+assert.deepEqual(wasInterrupted, { started: 1, completed: 0, stopped: true })
+console.log('PASS fixed loadout optimizer: ordinary/append, reallocate, game fixed-main taxes, exact budget, independent per-event parity, cancellation')
+
+
+const deliberatelyCut = await optimizeDamageComparisonRow(inputs, 0, row(), { ...config, maxWorkUnits: 1 }, {
+  signal: new AbortController().signal,
+})
+assert.ok(deliberatelyCut.allocation.truncated)
+assert.match(deliberatelyCut.panelNotice, /搜索未完成/)
+const swapOnly = { ...inputs, context: { ...inputs.context, wengines: [{
+  id: 'weapon-for-reallocation', name: '试算音擎', profession: '强攻', baseAtk: 500,
+  advancedStats: createEmptyWengineAdvancedStats(), fixedBuffs: createEmptySelfTeamBuffs(), refinementBuffs: [],
+}] } }
+const swapRow = { ...row(), wengineId: 'weapon-for-reallocation' }
+await assert.rejects(optimizeDamageComparisonRow(swapOnly, 0, swapRow, config, {
+  signal: new AbortController().signal,
+}), /缺少当前生效的词条/)
+const upgraded = await optimizeDamageComparisonRow(swapOnly, 0, swapRow, { ...config, startFrom: 'reallocate' }, {
+  signal: new AbortController().signal,
+})
+assert.ok(upgraded.analysis.total > redo.analysis.total)
+console.log('PASS truncation is visible and reallocation can rebuild a swapped weapon without inventing imported stats')
+
+const sharedGainEntry = { ...appendEntry, id: 'collision', label: '独立攻击增益', target: 'gain:atk', perRoll: 100, cap: 1 }
+const stableGain = extraGainFromLibraryEntry(sharedGainEntry, 1)
+const teamInput = fixture(1)
+const otherSkill = { ...teamInput.f.skill, id: 'teammate-strike', agentId: 'power' }
+const teammatePanel = { ...teamInput.f.panels.power, atk: 3000 }
+const teamFlow = {
+  ...teamInput.flowA,
+  slots: [teamInput.flowA.slots[0], {
+    prepared: [{ id: 'mate', skillId: otherSkill.id, skillSource: 'custom' }],
+    flow: [{ id: 'mate-event', preparedId: 'mate', ownerAgentId: 'power', count: 1, staggerPhase: 'stagger', critMode: 'expected' }],
+  }],
+  panelOverride: { mainExternal: teammatePanel, sourceExtraGains: [stableGain] },
+}
+const both = { ...teamInput.inputs, flows: [teamFlow], context: { ...teamInput.inputs.context, mainSlotIndex: 1 },
+  skills: { ...teamInput.inputs.skills, [otherSkill.id]: otherSkill } }
+const collisionTest = await optimizeDamageComparisonRow(both, 0, row(), {
+  ...config, budget: 1, entries: [sharedGainEntry],
+}, { signal: new AbortController().signal })
+assert.deepEqual(collisionTest.allocation.rollsByEntryId, { collision: 1 })
+assert.ok(collisionTest.allocation.extraGains.every(gain => gain.id !== stableGain.id))
+const teamHits = resolveFlow({ slots: teamFlow.slots, teamSlots: teamInput.f.teamSlots, findSkill: id => both.skills[id] }).hits
+const independentTeam = createBuffCalculationRuntime(eventRuntimeInput(teamInput.f, {
+  contextInput: { hits: teamHits, activeSlotPanels: { ...teamInput.f.panels, power: teammatePanel },
+    extraGains: [{ ...stableGain, applySlot: 1 }] },
+  sourceExtraGains: [extraGainFromLibraryEntry({ ...sharedGainEntry, id: 'independent-check' }, 1)],
+}))
+assert.deepEqual(collisionTest.analysis.lines.map(line => line.total), teamHits.map(hit => independentTeam.getHitNumbers(hit).total))
+console.log('PASS retained teammate panel and gain remain independent when both use the same library entry')
+
+if (process.argv.includes('--measure')) {
+  const scenarios = [
+    ['ordinary', { ...config, entries: knownGame.filter(entry => entry.group === '副词条'), budget: 16 }],
+    ['game', { ...af, entries: knownGame, enabledIds: knownGame.map(entry => entry.id), budget: 16 }],
+  ]
+  for (const count of [3, 24]) for (const [name, settings] of scenarios) {
+    const trial = fixture(count)
+    const start = performance.now()
+    const measurements = []
+    let tick = start
+    const summary = await runFixedComparisonOptimizationTrial(trial.inputs, 0, seven, settings, {
+      signal: new AbortController().signal, onResult: (_row, result) => {
+        if (result instanceof Error) throw result
+        measurements.push({ ms: Math.round(performance.now() - tick), truncated: result.allocation.truncated, engineCalls: result.allocation.engineCalls })
+        tick = performance.now()
+      },
+    })
+    console.log(JSON.stringify({ events: count, rules: name, budget: 16, summary, totalMs: Math.round(performance.now() - start), measurements }))
+  }
+}

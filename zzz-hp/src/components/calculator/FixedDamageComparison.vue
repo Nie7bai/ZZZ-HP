@@ -7,6 +7,14 @@ import {
 } from '@/utils/fixedDamageComparison'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import { skillFlowDamageSlices, skillFlowSkillContributions } from '@/utils/skillFlowDamageAnalysis'
+import {
+  optimizeDamageComparisonRow,
+  type DamageComparisonOptimizationSettings, type OptimizedDamageComparisonResult,
+} from '@/utils/damageComparisonOptimization'
+import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
+
+type WithoutStartingPoint<T> = T extends { startFrom: unknown } ? Omit<T, 'startFrom'> : never
+type ReportResult = FixedDamageComparisonResult | OptimizedDamageComparisonResult
 
 const props = defineProps<{
   open: boolean
@@ -19,10 +27,19 @@ const props = defineProps<{
   flows: { id: string; name: string }[]
   capture: (flowIds: readonly string[], contextSlot: number) => FixedDamageComparisonInputs
   fingerprint: (flowIds: readonly string[], contextSlot: number) => string
+  affixPreset?: (rules: 'ordinary' | 'game') => WithoutStartingPoint<DamageComparisonOptimizationSettings>
 }>()
 const emit = defineEmits<{ close: [] }>()
-type Status = { kind: 'done'; result: FixedDamageComparisonResult } | { kind: 'failed'; reason: string } | { kind: 'stopped' }
+type Status = { kind: 'done'; result: ReportResult } | { kind: 'failed'; reason: string } | { kind: 'stopped' }
 const mode = ref<'rank' | 'wengine'>('rank')
+const optimizationOpen = ref(false)
+const optRules = ref<'ordinary' | 'game'>('ordinary')
+const optStart = ref<'reallocate' | 'append'>('reallocate')
+const optBudget = ref(30)
+const optimizationProgress = ref('')
+const optionPreset = computed(() => optimizationOpen.value ? props.affixPreset?.(optRules.value) : null)
+const savedOptimizationLabels = shallowRef(new Map<string, string>())
+const reportIsOptimized = ref(false)
 const selectedSlot = ref<number | null>(null)
 const selectedAgent = ref('')
 const rows = ref<FixedDamageComparisonRow[]>([])
@@ -94,6 +111,7 @@ function stop() {
   runToken++
   runController?.abort()
   runController = null
+  optimizationProgress.value = ''
   running.value = false
   currentRowId.value = ''
   statuses.value = Object.fromEntries(ranRows.value.map(row => [row.id, statuses.value[row.id] ?? { kind: 'stopped' }]))
@@ -117,6 +135,9 @@ function clearSession() {
   scope.value = []
   sortByDamage.value = false
   configOpen.value = true
+  optimizationOpen.value = false
+  optRules.value = 'ordinary'
+  optStart.value = 'reallocate'
   defaultFlow.value = ''
   rows.value = []
   baseline.value = ''
@@ -154,9 +175,12 @@ function rowName(row: FixedDamageComparisonRow, captured = false) {
   return row.wengineId === 'none' ? '无音擎' : `${name || row.wengineId} · ${row.refine} 精`
 }
 
-const inputKey = computed(() => JSON.stringify(rows.value))
+const inputKey = computed(() => JSON.stringify([rows.value, optimizationOpen.value, optRules.value, optStart.value, optBudget.value, optionPreset.value]))
 watch(inputKey, () => {
-  if (ranRows.value.length && !running.value) stale.value = true
+  if (ranRows.value.length) {
+    stop()
+    stale.value = true
+  }
 })
 const currentFingerprint = computed(() => !props.suspended && changeBasis.value
   ? props.fingerprint(changeBasis.value.flowIds, changeBasis.value.slot) : null)
@@ -183,6 +207,13 @@ function paint() {
 
 async function start() {
   if (!testRole.value || !rows.value.length || props.suspended || running.value) return
+  const preset = optionPreset.value
+  if (optimizationOpen.value && !preset) return
+  const settings: DamageComparisonOptimizationSettings | null = preset ? snapshotCalculationInput({
+    ...preset, startFrom: optStart.value, budget: optBudget.value,
+  }) : null
+  reportIsOptimized.value = !!settings
+  savedOptimizationLabels.value = new Map(settings?.entries.map(entry => [entry.id, entry.label]) ?? [])
   clearResults()
   const mine = ++runToken
   const controller = new AbortController()
@@ -217,10 +248,22 @@ async function start() {
   for (const row of pending) {
     if (mine !== runToken) return
     currentRowId.value = row.id
+    optimizationProgress.value = ''
     await paint()
     if (mine !== runToken) return
     try {
-      const result = await calculateFixedDamageComparisonRowAsync(captured, slot, row, controller.signal)
+      let lastProgressAt = 0
+      const result = settings
+        ? await optimizeDamageComparisonRow(captured, slot, row, settings, {
+          signal: controller.signal,
+          onProgress: progress => {
+            const now = performance.now()
+            if (mine !== runToken || now - lastProgressAt < 120) return
+            optimizationProgress.value = `已试算 ${progress.engineCalls} 次`
+            lastProgressAt = now
+          },
+        })
+        : await calculateFixedDamageComparisonRowAsync(captured, slot, row, controller.signal)
       if (!result) return
       initialStatus[row.id] = { kind: 'done', result }
     } catch (error) {
@@ -231,6 +274,7 @@ async function start() {
   }
   if (mine === runToken) {
     runController = null
+    optimizationProgress.value = ''
     currentRowId.value = ''
     running.value = false
   }
@@ -265,6 +309,15 @@ function includesSlot(slot: number) {
 }
 function toggleSlot(slot: number) {
   scope.value = scope.value.includes(slot) ? scope.value.filter(item => item !== slot) : [...scope.value, slot]
+}
+function allocationFor(id: string): OptimizedDamageComparisonResult | null {
+  const item = report(id)
+  return item && 'allocation' in item ? item as OptimizedDamageComparisonResult : null
+}
+function allocationNames(id: string) {
+  const result = allocationFor(id)
+  return result ? Object.entries(result.allocation.rollsByEntryId).filter(([, count]) => count > 0)
+    .map(([entry, count]) => `${savedOptimizationLabels.value.get(entry) ?? entry} × ${count}`).join('、') : ''
 }
 function toggleExpanded(id: string) {
   expanded.value = expanded.value.includes(id) ? expanded.value.filter(item => item !== id) : [...expanded.value, id]
@@ -356,10 +409,26 @@ function skillSummary(rowId: string) {
         </label>
         <button v-if="mode === 'wengine'" type="button" @click="removeRow(row.id)">移除</button>
       </div>
+      <div v-if="affixPreset" class="comparison-affix-options">
+        <label>
+          <input v-model="optimizationOpen" type="checkbox" @change="optimizationOpen && !ranRows.length && (optBudget = optionPreset?.budget ?? 30)">
+          逐项优化词条（试算）
+        </label>
+        <template v-if="optimizationOpen">
+          <label>规则
+            <select v-model="optRules"><option value="ordinary">当前词条库</option><option value="game">游戏专用</option></select>
+          </label>
+          <label>起点
+            <select v-model="optStart"><option value="reallocate">重新分配</option><option value="append">现有面板上追加</option></select>
+          </label>
+          <label>总词条数 <input v-model.number="optBudget" type="number" min="1" max="60" step="1"></label>
+          <span>共 {{ rows.length }} 项，驱动盘和主属性固定。仅在本报告使用结果。</span>
+        </template>
+      </div>
     </fieldset>
 
     <div class="comparison-actions">
-      <button v-if="!running" type="button" class="primary" :disabled="!rows.length || !testRole || suspended || !flows.length" @click="start">
+      <button v-if="!running" type="button" class="primary" :disabled="!rows.length || !testRole || suspended || !flows.length || (optimizationOpen && (!optionPreset || !Number.isInteger(optBudget) || optBudget < 1 || optBudget > 60))" @click="start">
         {{ ranRows.length ? '重新计算' : '开始计算' }}
       </button>
       <button v-else type="button" @click="stop">停止计算</button>
@@ -371,13 +440,13 @@ function skillSummary(rowId: string) {
       <label v-if="ranRows.length && mode === 'wengine'">排序
         <select v-model="sortByDamage"><option :value="false">加入顺序</option><option :value="true">伤害从高到低</option></select>
       </label>
-      <span v-if="running" role="status">正在结算 {{ completedCount + 1 }} / {{ ranRows.length }} 项</span>
+      <span v-if="running" role="status">正在结算 {{ completedCount + 1 }} / {{ ranRows.length }} 项{{ optimizationProgress ? ' · ' + optimizationProgress : '' }}</span>
       <span v-if="stale" class="notice" role="status">已过期 · 以下是上次计算结果</span>
     </div>
 
     <div v-if="ranRows.length" class="comparison-report" aria-label="伤害对比报告">
       <div v-if="reportContext" class="report-context">
-        <strong>{{ reportContext.enemy }}</strong>
+        <strong>{{ reportContext.enemy }}</strong><span v-if="reportIsOptimized"> · 各项独立求优（试算）</span>
         <ul>
           <li v-for="role in reportContext.roles" :key="role.name">
             {{ role.name }}{{ role.tested ? '（对比角色）' : '' }} · {{ role.tested && mode === 'rank' ? '影画按项' : `${role.rank} 影` }}
@@ -411,7 +480,14 @@ function skillSummary(rowId: string) {
           <span v-if="report(row.id)?.panelNotice" class="notice">{{ report(row.id)?.panelNotice }}</span>
           <button type="button" :aria-expanded="expanded.includes(row.id)" @click="toggleExpanded(row.id)">{{ expanded.includes(row.id) ? '收起' : '查看' }}事件详情</button>
           <template v-if="expanded.includes(row.id)">
-            <p>面板：{{ report(row.id)?.sourceLabel }} · 未求优</p>
+            <p>面板：{{ report(row.id)?.sourceLabel }}<template v-if="!allocationFor(row.id)"> · 未求优</template></p>
+            <details v-if="allocationFor(row.id)" class="report-breakdown">
+              <summary>词条分配</summary>
+              <p>已用 {{ (allocationFor(row.id)?.allocation.usedRolls ?? 0) + (allocationFor(row.id)?.fixedMainExtraCost ?? 0) }} / {{ allocationFor(row.id)?.totalBudget }} 条
+                <template v-if="allocationFor(row.id)?.fixedMainExtraCost"> · 主属性额外成本 {{ allocationFor(row.id)?.fixedMainExtraCost }} 条</template>
+              </p>
+              <p>{{ allocationNames(row.id) || '未追加词条' }}</p>
+            </details>
             <details class="report-breakdown">
               <summary>伤害构成</summary>
               <ul>
@@ -463,6 +539,8 @@ function skillSummary(rowId: string) {
 .comparison-controls { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 0.5rem; padding: 0.7rem; min-width: 0; margin: 0; }
 .comparison-controls label, .comparison-actions label { display: inline-flex; gap: 0.3rem; align-items: center; max-width: 100%; }
 .rank-selector, .comparison-row { width: 100%; }
+.comparison-affix-options { display: flex; align-items: center; flex-wrap: wrap; width: 100%; gap: 0.5em; padding-top: 0.5em; }
+.comparison-affix-options input[type='number'] { max-width: 5em; }
 .comparison-row strong { min-width: 3em; overflow-wrap: anywhere; }
 .fixed-comparison select, .fixed-comparison button { font: inherit; color: inherit; background: transparent; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 0.3rem; padding: 0.25rem 0.5rem; max-width: 100%; }
 .fixed-comparison select { color-scheme: light dark; }

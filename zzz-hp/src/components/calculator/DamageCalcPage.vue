@@ -1217,7 +1217,7 @@ function comparisonInput(flowIds: readonly string[], contextSlot: number): Fixed
         ? '该流程未使用当前词条结果，使用角色配置面板' : undefined,
     }
   })
-  return { context, panelSources: slotPanels, flows, staggerPhase: staggerPhase.value,
+  return { context, configuredBaseDamageSource: baseDamageSource.value, panelSources: slotPanels, flows, staggerPhase: staggerPhase.value,
     globalDamageKind: damageKind.value, skills, skillGroups }
 }
 function captureComparisonInputs(flowIds: readonly string[], contextSlot: number) {
@@ -3588,6 +3588,7 @@ defineExpose({ scrollToSection })
           :active-slot="activeSlot" :active-flow="flowArchive.activeId ?? ''"
           :roles="comparisonRoles" :wengines="comparisonWeapons" :flows="comparisonFlows"
           :capture="captureComparisonInputs" :fingerprint="fingerprintComparisonInputs"
+          :affix-preset="optimalAffixSectionRef?.captureComparisonAffixPreset"
           @close="close"
         />
       </template>
