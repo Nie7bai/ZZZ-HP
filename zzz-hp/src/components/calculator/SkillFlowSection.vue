@@ -1185,7 +1185,8 @@ function openConfirm(opts: Omit<PendingConfirm, 'onConfirm'>, action: () => void
 }
 
 const preparationNotice = ref('')
-const preparedIsUsed = (id: string) => props.usedPreparedIds?.[activeSlotIndex.value]?.has(id) === true
+const preparedIsUsed = (id: string, slotIndex = activeSlotIndex.value) =>
+  props.usedPreparedIds?.[slotIndex]?.has(id) === true
 
 watch([activeSlotIndex, () => props.flowGeneration], () => { preparationNotice.value = '' })
 
@@ -2027,6 +2028,19 @@ function deleteGroupPrivateSkill(skillId: string) {
 
 function deleteCustomGroup(group: SkillGroup) {
   if (!isCustomSkillGroup(group)) return
+  function blockIfUsed() {
+    const used = slots.value.some((slot, index) =>
+      slot.prepared.some(item => item.skillGroupId === group.id && preparedIsUsed(item.id, index)),
+    )
+    if (used) {
+      const message = '仍有流程在用这个技能组，请先移除编排引用再删除。'
+      libraryWriteHint.value = message
+      detailSaveHint.value = message
+    }
+    return used
+  }
+  if (blockIfUsed()) return
+  const generation = props.flowGeneration
   openConfirm(
     {
       title: '删除技能组',
@@ -2035,6 +2049,7 @@ function deleteCustomGroup(group: SkillGroup) {
       danger: true,
     },
     async () => {
+      if (generation !== props.flowGeneration || blockIfUsed()) return
       libraryWriteHint.value = ''
       detailSaveHint.value = ''
       try {
@@ -2045,23 +2060,11 @@ function deleteCustomGroup(group: SkillGroup) {
         detailSaveHint.value = message
         return
       }
-      writeSlots(
-        slots.value.map((slot) => {
-          const removedPreparedIds = new Set<string>()
-          const prepared = slot.prepared.filter((item) => {
-            if (item.skillGroupId === group.id) {
-              removedPreparedIds.add(item.id)
-              return false
-            }
-            return true
-          })
-          return {
-            ...slot,
-            prepared,
-            flow: slot.flow.filter((entry) => !removedPreparedIds.has(entry.preparedId)),
-          }
-        }),
-      )
+      if (generation !== props.flowGeneration) return
+      writeSlots(slots.value.map((slot, index) => ({
+        ...slot,
+        prepared: slot.prepared.filter(item => item.skillGroupId !== group.id || preparedIsUsed(item.id, index)),
+      })))
       detailReturnStack.value = []
       detail.value = null
     },
