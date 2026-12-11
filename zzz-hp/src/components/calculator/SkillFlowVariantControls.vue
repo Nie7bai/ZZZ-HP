@@ -156,7 +156,7 @@ function submitRemove() {
           v-for="row in editable"
           :key="row.id"
           type="button"
-          class="chip variant-tab"
+          class="flow-stage-tab variant-tab"
           :class="{ active: viewing && row.id === archive.activeId }"
           :aria-pressed="viewing && row.id === archive.activeId"
           aria-haspopup="menu"
@@ -171,7 +171,7 @@ function submitRemove() {
       </div>
       <button
         type="button"
-        class="chip variant-icon variant-add"
+        class="chip chip--control variant-icon variant-add"
         data-flow-add
         aria-label="新建空流程"
         title="新建空流程"
@@ -181,7 +181,7 @@ function submitRemove() {
       <button
         v-if="active"
         type="button"
-        class="chip variant-icon"
+        class="chip chip--control variant-icon"
         :aria-label="'管理流程：' + active.name"
         aria-haspopup="menu"
         :aria-expanded="menu?.id === active.id"
@@ -253,7 +253,7 @@ function submitRemove() {
   scrollbar-width: thin;
   padding: 2px;
 }
-.variant-tab, .variant-icon { min-height: 2rem; flex: 0 0 auto; }
+.variant-tab, .variant-icon { flex: 0 0 auto; }
 .variant-tab { max-width: min(13rem, 56vw); overflow: hidden; text-overflow: ellipsis; }
 .variant-icon { min-width: 2rem; padding: 0.3rem; font-size: 1rem; }
 .variant-add { color: #f1d29d; border-color: #a78850; }

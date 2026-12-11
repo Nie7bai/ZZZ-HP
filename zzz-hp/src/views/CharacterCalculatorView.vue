@@ -721,8 +721,14 @@ const filteredDriveDiscDocs = computed(() =>
 </template>
 
 <style scoped>
+:global(html:has(.calculator-page)),
+:global(body:has(.calculator-page)) {
+  overflow: hidden;
+}
+
 .calculator-page {
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   display: grid;
   grid-template-columns: 220px 1fr;
@@ -992,9 +998,15 @@ const filteredDriveDiscDocs = computed(() =>
 }
 
 .content {
+  min-width: 0;
   min-height: 0;
   padding: 1rem;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.content:has(.damage-page[data-flow-switching]) {
+  overflow-anchor: none;
 }
 
 .content--flush-top {

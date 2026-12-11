@@ -809,14 +809,14 @@ watch(records, (list) => {
         <div class="sf-stats-lift-actions" role="group" aria-label="伤害记录操作">
           <button
             type="button"
-            class="chip active"
+            class="chip chip--control active"
             @click="recordNow"
           >
             记录
           </button>
           <button
             type="button"
-            class="chip"
+            class="chip chip--control"
             :disabled="!canExportWorkbook || exportingWorkbook"
             @click="exportWorkbook"
           >
@@ -824,16 +824,16 @@ watch(records, (list) => {
           </button>
           <button
             type="button"
-            class="chip"
+            class="chip chip--control"
             :disabled="!records.length"
             @click="exportRecords"
           >
             备份 JSON
           </button>
-          <button type="button" class="chip" @click="triggerRecordImport">导入 JSON</button>
+          <button type="button" class="chip chip--control" @click="triggerRecordImport">导入 JSON</button>
           <button
             type="button"
-            class="chip danger"
+            class="chip chip--control danger"
             :disabled="!records.length"
             @click="clearRecords"
           >

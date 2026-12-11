@@ -115,6 +115,7 @@ import {
 
 const props = defineProps<{
   flowGeneration?: number
+  flowSwitching?: boolean
   flowEditable?: boolean
   allFlowSlots?: SchemeSlot[]
   teamSlots: TeamSlot[]
@@ -3176,7 +3177,7 @@ const showcaseTitle = computed(() => {
 </script>
 
 <template>
-  <section id="skill-flow" class="calc-mode-section damage-anchor">
+  <section id="skill-flow" class="calc-mode-section damage-anchor" :aria-busy="flowSwitching || undefined">
     <header class="calc-mode-header">
       <h2 class="calc-peer-title">
         招式流程
@@ -3220,7 +3221,7 @@ const showcaseTitle = computed(() => {
         :key="option.mode"
         type="button"
         role="radio"
-        class="chip"
+        class="chip chip--control"
         :class="{ active: (panelSourceMode ?? 'config') === option.mode }"
         :aria-checked="(panelSourceMode ?? 'config') === option.mode"
         :disabled="!option.enabled"
@@ -3295,30 +3296,19 @@ const showcaseTitle = computed(() => {
 
     <div v-show="expanded" class="skill-flow-modal skill-flow-editor">
         <div class="flow-editor-toolbar">
-        <div class="modal-tabs" role="group" aria-label="阶段">
           <button
             type="button"
-            class="modal-tab"
+            class="flow-stage-tab"
             :class="{ active: modalTab === 'prep' }"
             :aria-pressed="modalTab === 'prep'"
+            :disabled="flowSwitching"
             @click="modalTab = 'prep'"
           >
             准备阶段
           </button>
-          <button
-            type="button"
-            class="modal-tab"
-            :class="{ active: modalTab === 'flow' }"
-            :aria-pressed="modalTab === 'flow'"
-            @click="modalTab = 'flow'"
-          >
-            流程
-          </button>
+          <slot name="flow-variants" :viewing="modalTab === 'flow'" :open-flow="() => { modalTab = 'flow' }" />
         </div>
-
-        <slot name="flow-variants" :viewing="modalTab === 'flow'" :open-flow="() => { modalTab = 'flow' }" />
-        </div>
-        <div class="modal-body">
+        <div class="modal-body" :inert="flowSwitching || undefined">
           <p v-if="flowEditable === false" class="empty-hint modal-empty">没有可编辑的流程。可以新建空流程，或导出损坏流程的原始数据尝试恢复。</p>
           <p v-else-if="!currentAgentId" class="empty-hint modal-empty">请先在编队里选择角色。</p>
 
@@ -3673,7 +3663,7 @@ const showcaseTitle = computed(() => {
                     流程编排
                     <InfoTip label="流程编排说明" text="可改次数、失衡和事件元素。开启拖动排序后，可按住流程行调整顺序。" />
                   </h3>
-                  <button type="button" class="chip" @click="flowBuffTableOpen = true">
+                  <button type="button" class="chip chip--control" @click="flowBuffTableOpen = true">
                     流程增益表
                   </button>
                   <div class="col-title-actions col-title-actions--flow">
@@ -3856,6 +3846,7 @@ const showcaseTitle = computed(() => {
             />
           </div>
           <SkillFlowStatsPanel
+          :inert="flowSwitching || undefined"
             :team-slots="teamSlots"
             :agents="agents"
             :slots="slots"
@@ -4779,26 +4770,19 @@ const showcaseTitle = computed(() => {
 
 <style scoped>
 .flow-editor-toolbar {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: start;
-  gap: 0.35rem 0.65rem;
+  gap: 0.25rem 0.65rem;
   padding: 0.35rem 0.75rem;
-  border-bottom: 1px solid #39424e;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 17%, transparent);
 }
-.flow-editor-toolbar .modal-tabs {
-  flex: 0 0 auto;
-  padding: 0;
-  border-bottom: 0;
-  background: transparent;
-}
-.flow-editor-toolbar .modal-tab { padding: 0.5rem 0.65rem; }
 .flow-col-title {
   display: flex;
   align-items: center;
   gap: 0.35rem;
 }
-:global([data-theme='light']) .flow-editor-toolbar { border-color: #e1e5ec; }
 
 /* 详情里的事件元素：单行紧凑组合（标签 + 下拉 + 解析结果）。
    下拉不依赖 --calc-input-bg —— 该变量只在 .calculator-page.theme-light 下定义，
@@ -5127,8 +5111,7 @@ const showcaseTitle = computed(() => {
 }
 
 .skill-flow-modal-header,
-.modal-agent-row,
-.modal-tabs {
+.modal-agent-row {
   flex: 0 0 auto;
 }
 
@@ -5190,31 +5173,6 @@ const showcaseTitle = computed(() => {
   font-weight: 600;
 }
 
-.modal-tabs {
-  display: flex;
-  gap: 0;
-  padding: 0 1rem;
-  border-bottom: 1px solid #2a3038;
-  background: #14181f;
-}
-.modal-tab {
-  border: none;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: #9aa3b0;
-  padding: 0.6rem 1.1rem;
-  font-size: 0.92rem;
-  cursor: pointer;
-  margin-bottom: -1px;
-}
-.modal-tab:hover {
-  color: #dce4f0;
-}
-.modal-tab.active {
-  border-bottom-color: #c9a55c;
-  color: #f0d7a2;
-}
 
 .modal-body {
   min-width: 0;
@@ -6241,13 +6199,6 @@ const showcaseTitle = computed(() => {
   border-color: #cfd6e0;
   background: #fff;
   color: #3a4250;
-}
-:global([data-theme='light']) .modal-tab {
-  color: #5a6575;
-}
-:global([data-theme='light']) .modal-tab.active {
-  color: #2b3038;
-  border-bottom-color: #b8923f;
 }
 :global([data-theme='light']) .modal-agent-tab {
   border-color: #cfd6e0;

@@ -311,7 +311,6 @@ const schemeSlots = computed({
 })
 const flowGeneration = ref(0)
 const flowSwitching = ref(false)
-const flowSwitchDialog = ref<HTMLDialogElement | null>(null)
 const flowSwitchNotice = ref('')
 let waitingForFlowResult = false
 let flowSwitchTimeout: ReturnType<typeof setTimeout> | undefined
@@ -321,7 +320,6 @@ function finishFlowSwitch() {
   waitingForFlowResult = false
   flowSwitching.value = false
   clearTimeout(flowSwitchTimeout)
-  if (flowSwitchDialog.value?.open) flowSwitchDialog.value.close()
 }
 
 function updateFlowResults(results: Record<string, DamageCalcResult>) {
@@ -346,12 +344,18 @@ async function switchFlow(nextId: string, change?: () => void) {
   flowSwitchNotice.value = ''
   flowSwitching.value = true
   const generation = ++flowSwitchGeneration
-  if (flowSwitchDialog.value && !flowSwitchDialog.value.open) flowSwitchDialog.value.showModal()
+  const scrollContainer = resolveScrollContainer()
+  const scrollTop = scrollContainer?.scrollTop
   await allowFlowLoadingPaint()
   if (generation !== flowSwitchGeneration) return
   change?.()
   flowArchive.value.activeId = nextId
   flowGeneration.value++
+  void nextTick(() => {
+    if (generation === flowSwitchGeneration && scrollContainer && scrollTop !== undefined) {
+      scrollContainer.scrollTop = scrollTop
+    }
+  })
   hitDamages.value = {}
   hitCalcResults.value = {}
   waitingForFlowResult = true
@@ -3188,10 +3192,7 @@ defineExpose({ scrollToSection })
 </script>
 
 <template>
-  <div ref="pageRootRef" class="damage-page">
-    <dialog ref="flowSwitchDialog" class="flow-switch-dialog" @cancel.prevent>
-      <p role="status">正在切换流程…</p>
-    </dialog>
+  <div ref="pageRootRef" class="damage-page" :data-flow-switching="flowSwitching || undefined">
     <div v-if="draftSaveWarning" class="draft-save-warning" role="alert">
       <span>{{ draftSaveWarning }}</span>
       <template v-if="draftSaveConflict">
@@ -3538,6 +3539,7 @@ defineExpose({ scrollToSection })
         v-model:edited-slot-index="activeSlot"
         :flow-generation="flowGeneration"
         :flow-editable="!!currentFlow"
+        :flow-switching="flowSwitching"
         :all-flow-slots="allFlowSlots"
       >
         <template #flow-variants="{ viewing, openFlow }">
@@ -3550,7 +3552,9 @@ defineExpose({ scrollToSection })
             @remove="removeFlow"
             @recover="exportFlowRecovery"
           />
-          <p v-if="flowSwitchNotice" role="status" class="flow-switch-notice">{{ flowSwitchNotice }}</p>
+          <span class="flow-switch-notice" :class="{ 'flow-switch-notice--busy': flowSwitching }" role="status">
+            {{ flowSwitching ? '正在切换流程…' : flowSwitchNotice }}
+          </span>
         </template>
       </SkillFlowSection>
     </Teleport>
@@ -3568,15 +3572,24 @@ defineExpose({ scrollToSection })
   line-height: 1.4;
 }
 
-.flow-switch-dialog {
-  padding: 0.8rem 1.25rem;
-  border: 1px solid #69788c;
-  border-radius: 8px;
-  background: #222d3b;
-  color: #fff;
+.flow-switch-notice {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.82rem;
+  line-height: 2rem;
 }
-.flow-switch-dialog::backdrop { background: rgb(0 0 0 / 0.32); }
-.flow-switch-dialog p, .flow-switch-notice { margin: 0.35rem; }
+.flow-switch-notice:empty { display: none; }
+.flow-switch-notice--busy {
+  position: absolute;
+  inset-block-start: calc(100% + 0.35rem);
+  inset-inline-end: 0.65rem;
+  z-index: 2;
+  padding-inline: 0.55rem;
+  border-radius: 6px;
+  background: var(--color-background-mute, #222832);
+  color: var(--color-text, #e3e9f2);
+  pointer-events: none;
+}
 
 .damage-page {
   display: flex;
