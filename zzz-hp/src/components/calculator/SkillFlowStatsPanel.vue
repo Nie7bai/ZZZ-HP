@@ -802,18 +802,21 @@ watch(records, (list) => {
   <section id="flow-records" class="sf-stats" aria-label="伤害记录">
     <header class="sf-stats-head">
       <div class="sf-rec-head-row">
-        <h3>伤害统计列表</h3>
-        <div class="sf-stats-lift-actions">
+        <h3 class="sf-stats-title">
+          伤害统计
+          <InfoTip label="伤害统计说明" text="当前流程实时更新。点「记录」保存当前伤害；Excel 导出包含当前流程和历史记录。更换浏览器时，可用 JSON 备份和导入迁移历史记录。" />
+        </h3>
+        <div class="sf-stats-lift-actions" role="group" aria-label="伤害记录操作">
           <button
             type="button"
-            class="mini-btn"
+            class="chip active"
             @click="recordNow"
           >
             记录
           </button>
           <button
             type="button"
-            class="mini-btn"
+            class="chip"
             :disabled="!canExportWorkbook || exportingWorkbook"
             @click="exportWorkbook"
           >
@@ -821,16 +824,16 @@ watch(records, (list) => {
           </button>
           <button
             type="button"
-            class="mini-btn"
+            class="chip"
             :disabled="!records.length"
             @click="exportRecords"
           >
             备份 JSON
           </button>
-          <button type="button" class="mini-btn" @click="triggerRecordImport">导入 JSON</button>
+          <button type="button" class="chip" @click="triggerRecordImport">导入 JSON</button>
           <button
             type="button"
-            class="mini-btn danger"
+            class="chip danger"
             :disabled="!records.length"
             @click="clearRecords"
           >
@@ -846,9 +849,6 @@ watch(records, (list) => {
           />
         </div>
       </div>
-      <p>
-        第 0 条随流程实时更新。点「记录」可把当时的伤害存入本浏览器，选中记录即可查看明细或对比。「导出 Excel」按列表顺序导出全队数据，包含当前流程和历史记录。换浏览器时用「备份 JSON」和「导入 JSON」迁移历史记录。
-      </p>
     </header>
 
     <div class="sf-stats-lift">
@@ -1206,6 +1206,11 @@ watch(records, (list) => {
 </template>
 
 <style scoped>
+.sf-stats-title { display: flex; align-items: center; gap: 0.35rem; }
+.sf-stats-lift-actions { flex-wrap: wrap; }
+.sf-stats-lift-actions .danger { color: #de8282; }
+:global([data-theme='light']) .sf-stats-lift-actions .danger { color: #a63d3d; }
+
 .sf-stats {
   --sf-analysis-text: var(--calc-text, #e8edf5);
   --sf-analysis-muted: var(--calc-text-muted, #9aa3b0);

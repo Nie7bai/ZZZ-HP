@@ -3178,7 +3178,7 @@ const showcaseTitle = computed(() => {
 <template>
   <section id="skill-flow" class="calc-mode-section damage-anchor">
     <header class="calc-mode-header">
-      <h2>
+      <h2 class="calc-peer-title">
         招式流程
         <InfoTip
           label="招式流程说明"
@@ -3294,28 +3294,30 @@ const showcaseTitle = computed(() => {
     </div>
 
     <div v-show="expanded" class="skill-flow-modal skill-flow-editor">
-        <div class="modal-tabs" role="tablist" aria-label="阶段">
+        <div class="flow-editor-toolbar">
+        <div class="modal-tabs" role="group" aria-label="阶段">
           <button
             type="button"
-            role="tab"
             class="modal-tab"
             :class="{ active: modalTab === 'prep' }"
+            :aria-pressed="modalTab === 'prep'"
             @click="modalTab = 'prep'"
           >
             准备阶段
           </button>
           <button
             type="button"
-            role="tab"
             class="modal-tab"
             :class="{ active: modalTab === 'flow' }"
+            :aria-pressed="modalTab === 'flow'"
             @click="modalTab = 'flow'"
           >
             流程
           </button>
         </div>
 
-        <slot name="flow-variants" />
+        <slot name="flow-variants" :viewing="modalTab === 'flow'" :open-flow="() => { modalTab = 'flow' }" />
+        </div>
         <div class="modal-body">
           <p v-if="flowEditable === false" class="empty-hint modal-empty">没有可编辑的流程。可以新建空流程，或导出损坏流程的原始数据尝试恢复。</p>
           <p v-else-if="!currentAgentId" class="empty-hint modal-empty">请先在编队里选择角色。</p>
@@ -3486,7 +3488,10 @@ const showcaseTitle = computed(() => {
             <div class="flow-col">
               <div class="col-head col-head--prepared">
                 <div class="col-title-row">
-                  <h3>{{ modalTab === 'prep' ? '准备招式' : '准备招式（加入流程）' }}</h3>
+                  <h3 class="flow-col-title">
+                    准备招式
+                    <InfoTip label="准备招式说明" :text="preparedColHint" />
+                  </h3>
                   <div class="col-title-actions">
                     <label v-if="modalTab === 'prep'" class="drag-toggle">
                       <input v-model="prepDragEnabled" type="checkbox" />
@@ -3503,13 +3508,6 @@ const showcaseTitle = computed(() => {
                     </button>
                   </div>
                 </div>
-                <p class="col-desc col-desc--compact" :title="preparedColHint">
-                  {{
-                    modalTab === 'prep' && prepDragEnabled
-                      ? '打开拖动后，按住招式行可改顺序。详情与移除仍是点击。'
-                      : preparedColHint
-                  }}
-                </p>
               </div>
               <ul
                 ref="prepListEl"
@@ -3671,8 +3669,11 @@ const showcaseTitle = computed(() => {
             <div v-if="modalTab === 'flow'" class="flow-col">
               <div class="col-head">
                 <div class="col-title-row col-title-row--flow">
-                  <h3>流程</h3>
-                  <button type="button" class="mini-btn" @click="flowBuffTableOpen = true">
+                  <h3 class="flow-col-title">
+                    流程编排
+                    <InfoTip label="流程编排说明" text="可改次数、失衡和事件元素。开启拖动排序后，可按住流程行调整顺序。" />
+                  </h3>
+                  <button type="button" class="chip" @click="flowBuffTableOpen = true">
                     流程增益表
                   </button>
                   <div class="col-title-actions col-title-actions--flow">
@@ -3690,13 +3691,6 @@ const showcaseTitle = computed(() => {
                     </label>
                   </div>
                 </div>
-                <p class="col-desc">
-                  {{
-                    flowDragEnabled
-                      ? '打开拖动后，按住招式行可改顺序。详情、次数和失衡仍是点击。'
-                      : '可改次数、是否失衡和事件元素。需要换顺序时打开「拖动排序」。'
-                  }}
-                </p>
               </div>
               <ul
                 ref="flowListEl"
@@ -4784,6 +4778,28 @@ const showcaseTitle = computed(() => {
 </template>
 
 <style scoped>
+.flow-editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 0.35rem 0.65rem;
+  padding: 0.35rem 0.75rem;
+  border-bottom: 1px solid #39424e;
+}
+.flow-editor-toolbar .modal-tabs {
+  flex: 0 0 auto;
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+.flow-editor-toolbar .modal-tab { padding: 0.5rem 0.65rem; }
+.flow-col-title {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+:global([data-theme='light']) .flow-editor-toolbar { border-color: #e1e5ec; }
+
 /* 详情里的事件元素：单行紧凑组合（标签 + 下拉 + 解析结果）。
    下拉不依赖 --calc-input-bg —— 该变量只在 .calculator-page.theme-light 下定义，
    弹窗 Teleport 到 body 后取不到，暗夜模式会变成无底色。 */

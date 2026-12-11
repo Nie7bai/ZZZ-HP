@@ -352,28 +352,39 @@ async function switchFlow(nextId: string, change?: () => void) {
   }, 2500)
 }
 
-function createFlow(copy: boolean) {
-  const current = currentFlow.value
-  if (copy && !current) return
+function canEditFlowArchive(): boolean {
+  return !flowSwitching.value && !restoringWorkingState && (draftHydrated || draftReadFailed.value)
+}
+
+function createFlow(sourceId?: string) {
+  if (!canEditFlowArchive()) return
+  const source = flowArchive.value.variants.find(row => row.id === sourceId && isEditableFlow(row))
+  if (sourceId && (!source || !isEditableFlow(source))) return
   const id = newLocalId('flow')
-  const name = uniqueFlowName(flowArchive.value.variants, copy && current ? `${current.name} 副本` : '新流程')
-  const slots = copy && current ? duplicateFlowSlots(current.slots) : ensureSchemeSlots([], 3)
-  void switchFlow(id, () => { flowArchive.value.variants.push({ id, name, kind: 'editable', slots }) })
+  const name = uniqueFlowName(flowArchive.value.variants, source ? source.name + ' 副本' : '新流程')
+  const slots = source && isEditableFlow(source) ? duplicateFlowSlots(source.slots) : ensureSchemeSlots([], 3)
+  const add = () => { flowArchive.value.variants.push({ id, name, kind: 'editable', slots }) }
+  if (source && source.id !== flowArchive.value.activeId) add()
+  else void switchFlow(id, add)
 }
 
-function renameFlow(name: string) {
-  const current = currentFlow.value
-  if (flowSwitching.value || restoringWorkingState || (!draftHydrated && !draftReadFailed.value) || !current || !name.trim() ||
-    flowArchive.value.variants.some(row => row.id !== current.id && row.name === name.trim())) return
-  current.name = name.trim()
+function renameFlow(id: string, name: string) {
+  const target = flowArchive.value.variants.find(row => row.id === id && isEditableFlow(row))
+  const nextName = name.trim()
+  if (!canEditFlowArchive() || !target || !nextName ||
+    flowArchive.value.variants.some(row => row.id !== id && row.name === nextName)) return
+  target.name = nextName
 }
 
-function removeFlow() {
-  const id = flowArchive.value.activeId
+function removeFlow(id: string) {
+  if (!canEditFlowArchive() || !flowArchive.value.variants.some(row => row.id === id && isEditableFlow(row))) return
   const next = flowArchive.value.variants.find(row => isEditableFlow(row) && row.id !== id)
-  if (id && next) void switchFlow(next.id, () => {
+  if (!next) return
+  const remove = () => {
     flowArchive.value.variants = flowArchive.value.variants.filter(row => row.id !== id)
-  })
+  }
+  if (id === flowArchive.value.activeId) void switchFlow(next.id, remove)
+  else remove()
 }
 
 function exportFlowRecovery(variant: IsolatedSkillFlowVariant) {
@@ -3293,7 +3304,7 @@ defineExpose({ scrollToSection })
       class="calc-mode-section combat-buff-section damage-anchor"
     >
       <header class="calc-mode-header">
-        <h2>
+        <h2 class="calc-peer-title">
           局内 Buff 增益
           <InfoTip
             label="局内 Buff 说明"
@@ -3492,12 +3503,12 @@ defineExpose({ scrollToSection })
         :flow-editable="!!currentFlow"
         :all-flow-slots="allFlowSlots"
       >
-        <template #flow-variants>
+        <template #flow-variants="{ viewing, openFlow }">
           <SkillFlowVariantControls
             :archive="flowArchive"
             :busy="flowSwitching"
-            @select="switchFlow($event)"
-            @create="createFlow"
+            :viewing="viewing" @select="openFlow(); switchFlow($event)"
+            @create="(sourceId) => { if (!sourceId) openFlow(); createFlow(sourceId) }"
             @rename="renameFlow"
             @remove="removeFlow"
             @recover="exportFlowRecovery"
@@ -3510,6 +3521,16 @@ defineExpose({ scrollToSection })
 </template>
 
 <style scoped>
+.damage-page :deep(.calc-peer-title) {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
 .flow-switch-dialog {
   padding: 0.8rem 1.25rem;
   border: 1px solid #69788c;

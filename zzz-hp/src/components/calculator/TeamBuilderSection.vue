@@ -60,7 +60,7 @@ function updateSlotRefine(index: number, value: number) {
 <template>
   <section id="damage-team" class="section-card agent-section damage-anchor">
     <header class="section-header">
-      <h2>
+      <h2 class="calc-peer-title">
         代理人
         <InfoTip
           label="代理人选择说明"

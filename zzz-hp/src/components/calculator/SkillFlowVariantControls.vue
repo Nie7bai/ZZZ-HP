@@ -1,78 +1,232 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { SkillFlowVariantArchive } from '@/types/damageCalcHistory'
 import { activeFlowVariant, isEditableFlow, type IsolatedSkillFlowVariant } from '@/utils/skillFlowVariants'
 
-const props = defineProps<{ archive: SkillFlowVariantArchive; busy: boolean }>()
+const props = defineProps<{ archive: SkillFlowVariantArchive; busy: boolean; viewing: boolean }>()
 const emit = defineEmits<{
   select: [id: string]
-  create: [copy: boolean]
-  rename: [name: string]
-  remove: []
+  create: [sourceId?: string]
+  rename: [id: string, name: string]
+  remove: [id: string]
   recover: [variant: IsolatedSkillFlowVariant]
 }>()
+
 const active = computed(() => activeFlowVariant(props.archive))
 const editable = computed(() => props.archive.variants.filter(isEditableFlow))
 const isolated = computed(() => props.archive.variants.filter(row => row.kind === 'isolated'))
-const mode = ref<'rename' | 'remove' | null>(null)
+const menu = ref<{ id: string; left: number; top: number } | null>(null)
+const menuEl = ref<HTMLElement | null>(null)
+const edit = ref<{ kind: 'rename' | 'remove'; id: string } | null>(null)
+const editTarget = computed(() => editable.value.find(row => row.id === edit.value?.id))
 const name = ref('')
 const nameInput = ref<HTMLInputElement | null>(null)
-const nameTaken = computed(() => props.archive.variants.some(row =>
-  row.id !== props.archive.activeId && row.name === name.value.trim(),
-))
-watch(() => props.archive.activeId, () => { mode.value = null })
+const deleteCancel = ref<HTMLButtonElement | null>(null)
+const toolbar = ref<HTMLElement | null>(null)
+let returnFocus: HTMLElement | null = null
 
-function beginRename() {
-  if (!active.value) return
-  name.value = active.value.name
-  mode.value = 'rename'
-  void nextTick(() => { nameInput.value?.focus(); nameInput.value?.select() })
+const nameTaken = computed(() => props.archive.variants.some(row =>
+  row.id !== edit.value?.id && row.name === name.value.trim(),
+))
+
+function restoreFocus() {
+  const target = returnFocus
+  returnFocus = null
+  void nextTick(() => {
+    if (target?.isConnected && (!('disabled' in target) || !target.disabled)) target.focus({ preventScroll: true })
+    else toolbar.value?.querySelector<HTMLButtonElement>('[data-flow-add]')?.focus({ preventScroll: true })
+  })
+}
+
+function closeMenu(restore = false) {
+  if (!menu.value) return
+  menu.value = null
+  if (restore) restoreFocus()
+  else returnFocus = null
+}
+
+function closeEdit(restore = false) {
+  if (!edit.value) return
+  edit.value = null
+  if (restore) restoreFocus()
+  else returnFocus = null
+}
+
+function outsideMenu(event: PointerEvent) {
+  if (!(event.target instanceof Node)) return
+  if (menuEl.value?.contains(event.target) || returnFocus?.contains(event.target)) return
+  closeMenu()
+}
+
+function dismissMenu() { closeMenu() }
+
+onMounted(() => {
+  document.addEventListener('pointerdown', outsideMenu, true)
+  window.addEventListener('resize', dismissMenu)
+  window.addEventListener('scroll', dismissMenu, true)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', outsideMenu, true)
+  window.removeEventListener('resize', dismissMenu)
+  window.removeEventListener('scroll', dismissMenu, true)
+})
+watch(() => props.archive.activeId, () => { closeMenu(); closeEdit() })
+watch([() => props.archive.activeId, () => props.viewing], () => {
+  const list = toolbar.value?.querySelector<HTMLElement>('.variant-list')
+  const selected = list?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+  if (!list || !selected) return
+  const bounds = list.getBoundingClientRect()
+  const current = selected.getBoundingClientRect()
+  if (current.left < bounds.left) list.scrollLeft += current.left - bounds.left - 2
+  else if (current.right > bounds.right) list.scrollLeft += current.right - bounds.right + 2
+}, { flush: 'post' })
+watch(() => props.busy, busy => { if (busy) { closeMenu(); closeEdit() } })
+watch(editTarget, target => { if (!target) closeEdit() })
+
+async function openMenu(id: string, event: MouseEvent | KeyboardEvent, fromPointer = false) {
+  if (props.busy || !editable.value.some(row => row.id === id)) return
+  if (!fromPointer && menu.value?.id === id) { closeMenu(true); return }
+  closeEdit()
+  const trigger = event.currentTarget
+  if (!(trigger instanceof HTMLElement)) return
+  returnFocus = trigger
+  const rect = trigger.getBoundingClientRect()
+  const x = fromPointer && event instanceof MouseEvent ? event.clientX : rect.left
+  const y = fromPointer && event instanceof MouseEvent ? event.clientY : rect.bottom + 5
+  menu.value = { id, left: x, top: y }
+  await nextTick()
+  const element = menuEl.value
+  if (!element || menu.value?.id !== id) return
+  const maxLeft = Math.max(8, window.innerWidth - element.offsetWidth - 8)
+  const maxTop = Math.max(8, window.innerHeight - element.offsetHeight - 8)
+  menu.value = { id, left: Math.min(Math.max(8, x), maxLeft), top: Math.min(Math.max(8, y), maxTop) }
+  element.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
+}
+
+function menuKeys(event: KeyboardEvent) {
+  if (event.key === 'Escape') { event.preventDefault(); closeMenu(true); return }
+  if (event.key === 'Tab') { closeMenu(true); return }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  const buttons = [...(menuEl.value?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
+  if (!buttons.length) return
+  event.preventDefault()
+  const current = buttons.findIndex(button => button === document.activeElement)
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+    : (current + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length
+  buttons[next]?.focus({ preventScroll: true })
+}
+
+function beginEdit(kind: 'rename' | 'remove') {
+  const row = editable.value.find(item => item.id === menu.value?.id)
+  if (!row || props.busy || (kind === 'remove' && editable.value.length <= 1)) return
+  menu.value = null
+  name.value = row.name
+  edit.value = { kind, id: row.id }
+  void nextTick(() => {
+    if (kind === 'rename') { nameInput.value?.focus(); nameInput.value?.select() }
+    else deleteCancel.value?.focus()
+  })
+}
+
+function copyFlow() {
+  const id = menu.value?.id
+  if (!id || props.busy) return
+  closeMenu(true)
+  emit('create', id)
 }
 
 function submitName() {
-  if (!name.value.trim() || nameTaken.value || props.busy) return
-  emit('rename', name.value.trim())
-  mode.value = null
+  if (!editTarget.value || !name.value.trim() || nameTaken.value || props.busy) return
+  emit('rename', editTarget.value.id, name.value.trim())
+  closeEdit(true)
+}
+
+function submitRemove() {
+  if (!editTarget.value || props.busy || editable.value.length <= 1) return
+  emit('remove', editTarget.value.id)
+  closeEdit(true)
 }
 </script>
 
 <template>
-  <div class="flow-variant-controls">
-    <div class="flow-variant-actions">
-      <label>
-        <span>当前流程</span>
-        <select
-          data-testid="skill-flow-variant"
-          :value="archive.activeId ?? ''"
-          :disabled="busy || editable.length === 0"
-          @change="emit('select', ($event.target as HTMLSelectElement).value)"
-        >
-          <option v-if="!active" value="">没有可用流程</option>
-          <option v-for="row in editable" :key="row.id" :value="row.id">{{ row.name }}</option>
-        </select>
-      </label>
-      <button type="button" :disabled="busy" @click="emit('create', false)">新建空流程</button>
-      <button type="button" :disabled="busy || !active" @click="emit('create', true)">复制当前流程</button>
-      <button type="button" :disabled="busy || !active" @click="beginRename">重命名</button>
-      <button type="button" :disabled="busy || editable.length <= 1" @click="mode = 'remove'">删除当前流程</button>
+  <div ref="toolbar" class="variant-toolbar">
+    <div class="variant-bar">
+      <div class="variant-list" role="group" aria-label="流程列表">
+        <button
+          v-for="row in editable"
+          :key="row.id"
+          type="button"
+          class="chip variant-tab"
+          :class="{ active: viewing && row.id === archive.activeId }"
+          :aria-pressed="viewing && row.id === archive.activeId"
+          aria-haspopup="menu"
+          :title="row.name"
+          :disabled="busy"
+          @click="emit('select', row.id)"
+          @contextmenu.prevent="openMenu(row.id, $event, true)"
+          @keydown.shift.f10.prevent="openMenu(row.id, $event)"
+          @keydown.context-menu.prevent="openMenu(row.id, $event)"
+        >{{ row.name }}</button>
+        <span v-if="!editable.length" class="variant-subtle">暂无可用流程</span>
+      </div>
+      <button
+        type="button"
+        class="chip variant-icon variant-add"
+        data-flow-add
+        aria-label="新建空流程"
+        title="新建空流程"
+        :disabled="busy"
+        @click="emit('create')"
+      >+</button>
+      <button
+        v-if="active"
+        type="button"
+        class="chip variant-icon"
+        :aria-label="'管理流程：' + active.name"
+        aria-haspopup="menu"
+        :aria-expanded="menu?.id === active.id"
+        :disabled="busy"
+        title="复制、重命名或删除当前流程"
+        @click="openMenu(active.id, $event)"
+      >⋯</button>
     </div>
-    <form v-if="mode === 'rename'" class="flow-variant-actions" @submit.prevent="submitName">
+    <Teleport to="body">
+      <div
+        v-if="menu"
+        ref="menuEl"
+        class="variant-menu"
+        role="menu"
+        aria-label="流程操作"
+        :style="{ left: menu.left + 'px', top: menu.top + 'px' }"
+        @keydown="menuKeys"
+      >
+        <button type="button" role="menuitem" tabindex="-1" @click="copyFlow">复制流程</button>
+        <button type="button" role="menuitem" tabindex="-1" @click="beginEdit('rename')">重命名</button>
+        <button
+          type="button" role="menuitem" tabindex="-1" class="variant-danger"
+          :disabled="editable.length <= 1"
+          :title="editable.length <= 1 ? '至少保留一套流程' : undefined"
+          @click="beginEdit('remove')"
+        >删除流程</button>
+      </div>
+    </Teleport>
+    <form v-if="edit?.kind === 'rename' && editTarget" class="variant-form" @submit.prevent="submitName" @keydown.esc.stop="closeEdit(true)">
       <label>流程名称 <input ref="nameInput" v-model="name" /></label>
-      <button type="submit" :disabled="busy || !name.trim() || nameTaken">保存名称</button>
-      <button type="button" @click="mode = null">取消</button>
-      <span v-if="nameTaken" role="status">已有同名流程</span>
+      <button class="chip active" type="submit" :disabled="busy || !name.trim() || nameTaken">保存</button>
+      <button class="chip" type="button" @click="closeEdit(true)">取消</button>
+      <span v-if="nameTaken" role="status" class="variant-danger">已有同名流程</span>
     </form>
-    <div v-if="mode === 'remove' && active" class="flow-variant-actions" role="group" aria-label="确认删除流程">
-      <span>删除「{{ active.name }}」？其他流程不会改变。</span>
-      <button type="button" :disabled="busy" @click="mode = null; emit('remove')">确认删除</button>
-      <button type="button" @click="mode = null">取消</button>
+    <div v-if="edit?.kind === 'remove' && editTarget" class="variant-form" role="group" aria-label="确认删除流程" @keydown.esc.stop="closeEdit(true)">
+      <span>删除「{{ editTarget.name }}」？</span>
+      <button class="chip variant-danger" type="button" :disabled="busy || editable.length <= 1" @click="submitRemove">确认删除</button>
+      <button ref="deleteCancel" class="chip" type="button" @click="closeEdit(true)">取消</button>
     </div>
-    <details v-if="isolated.length" class="flow-variant-isolated">
+    <details v-if="isolated.length" class="variant-isolated">
       <summary>已隔离 {{ isolated.length }} 套损坏流程</summary>
       <ul>
         <li v-for="row in isolated" :key="row.id">
-          <span>{{ row.name }}：{{ row.reason }}，无法在编辑器中安全读取。</span>
-          <button type="button" @click="emit('recover', row)">导出原始数据</button>
+          <span>{{ row.name }}：{{ row.reason }}</span>
+          <button class="chip" type="button" @click="emit('recover', row)">导出原始数据</button>
         </li>
       </ul>
     </details>
@@ -80,44 +234,74 @@ function submitName() {
 </template>
 
 <style scoped>
-.flow-variant-controls {
+.variant-toolbar {
   min-width: 0;
-  padding: 0.45rem 0.65rem;
+  flex: 1 1 16rem;
   display: grid;
-  gap: 0.45rem;
-  font-size: 0.82rem;
+  gap: 0.4rem;
+  align-content: center;
 }
-
-.flow-variant-actions, .flow-variant-actions label, .flow-variant-isolated li {
+.variant-bar, .variant-list, .variant-form, .variant-isolated li {
   display: flex;
-  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
   gap: 0.35rem;
-  min-width: 0;
 }
-
-.flow-variant-actions select {
-  max-width: min(14rem, 65vw);
+.variant-list {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
+  padding: 2px;
 }
-
-.flow-variant-actions :is(button, select, input), .flow-variant-isolated button {
-  color: inherit;
+.variant-tab, .variant-icon { min-height: 2rem; flex: 0 0 auto; }
+.variant-tab { max-width: min(13rem, 56vw); overflow: hidden; text-overflow: ellipsis; }
+.variant-icon { min-width: 2rem; padding: 0.3rem; font-size: 1rem; }
+.variant-add { color: #f1d29d; border-color: #a78850; }
+.variant-form, .variant-isolated { font-size: 0.82rem; overflow-wrap: anywhere; }
+.variant-form, .variant-isolated li { flex-wrap: wrap; }
+.variant-form input {
+  max-width: 100%;
+  margin-inline: 0.25rem;
+  padding: 0.3rem 0.45rem;
+  border: 1px solid #58616d;
+  border-radius: 6px;
   background: transparent;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  padding: 0.2rem 0.35rem;
+  color: inherit;
+  font: inherit;
 }
-
-.flow-variant-actions button:disabled {
-  opacity: 0.45;
+.variant-isolated summary { cursor: pointer; }
+.variant-isolated ul { margin: 0.3rem 0; padding: 0; }
+.variant-subtle { font-size: 0.82rem; opacity: 0.75; }
+.variant-menu {
+  position: fixed;
+  z-index: 1500;
+  min-width: 8.5rem;
+  max-width: calc(100vw - 1rem);
+  padding: 0.25rem;
+  display: grid;
+  gap: 2px;
+  color: #e3e9f2;
+  background: #222832;
+  border: 1px solid #495364;
+  border-radius: 8px;
+  box-shadow: 0 6px 20px #0004;
 }
-
-.flow-variant-isolated summary {
+.variant-menu button {
+  padding: 0.45rem 0.65rem;
+  text-align: left;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
   cursor: pointer;
 }
-
-.flow-variant-isolated ul {
-  margin: 0.3rem 0 0;
-  padding: 0;
-}
+.variant-menu button:is(:hover, :focus-visible):not(:disabled) { background: #ffffff15; }
+.variant-menu button:disabled { opacity: 0.45; cursor: not-allowed; }
+.variant-danger, .variant-menu .variant-danger { color: #f2a5a5; }
+:global([data-theme='light']) .variant-menu { background: #fff; border-color: #d5dae3; color: #344054; }
+:global([data-theme='light']) .variant-menu button:is(:hover, :focus-visible):not(:disabled) { background: #f0f3f7; }
+:global([data-theme='light']) .variant-danger { color: #a63d3d; }
+:global([data-theme='light']) .variant-add { color: #795a23; }
 </style>
