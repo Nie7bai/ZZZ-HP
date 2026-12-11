@@ -248,5 +248,27 @@ console.log('[6] 本页可信目录变更同步引用版本，无草稿正文也
   storage.close()
 }
 
+console.log('[7] 冲突重试保留同一次确认里已核对的另一版本')
+{
+  const draftSaveConflict = { value: null }
+  const draftSaveWarning = { value: '' }
+  const { reportDraftWriteFailure } = bindVueFunctions(
+    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['reportDraftWriteFailure'],
+    { draftSaveConflict, draftSaveWarning, StorageVersionConflictError },
+  )
+  const store = { scope: 'store', key: '', expected: 1, actual: 3 }
+  const draft = { scope: 'draft', key: '', expected: 1, actual: 2 }
+  reportDraftWriteFailure(new StorageVersionConflictError([store, draft]))
+  reportDraftWriteFailure(new StorageVersionConflictError([{ ...draft, expected: 2, actual: 3 }]), true)
+  check('只有草稿再变时，下一次确认仍同时带上已核对的目录版本', draftSaveConflict.value.length === 2 &&
+    draftSaveConflict.value.find(item => item.scope === 'store').actual === 3 &&
+    draftSaveConflict.value.find(item => item.scope === 'draft').actual === 3 &&
+    draftSaveWarning.value.includes('再次变化'))
+  reportDraftWriteFailure(new StorageVersionConflictError([{ ...store, expected: 3, actual: 4 }]), true)
+  check('只有目录再变时不丢失用户刚看到的草稿版本', draftSaveConflict.value.length === 2 &&
+    draftSaveConflict.value.find(item => item.scope === 'store').actual === 4 &&
+    draftSaveConflict.value.find(item => item.scope === 'draft').actual === 3)
+}
+
 console.log(`\n结果：${passed} 通过，${failed} 失败`)
 if (failed > 0) process.exitCode = 1

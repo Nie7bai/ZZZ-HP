@@ -2211,7 +2211,12 @@ async function commitCapturedDraft(
 function reportDraftWriteFailure(error: unknown, wasConfirmation = false) {
   if (error instanceof StorageVersionConflictError) {
     // 普通自动保存不能悄悄替换用户尚未确认的版本；明确重试遇到新冲突则要再确认。
-    if (wasConfirmation) draftSaveConflict.value = error.conflicts
+    if (wasConfirmation) {
+      // 异常只报告本次改变的版本；其他已核对的版本仍是下一次确认的依据。
+      const versions = new Map(draftSaveConflict.value?.map((item) => [item.scope, item]))
+      for (const item of error.conflicts) versions.set(item.scope, item)
+      draftSaveConflict.value = [...versions.values()]
+    }
     if (!draftSaveConflict.value) draftSaveConflict.value = error.conflicts
     if (draftSaveConflict.value.some((item) => item.scope === 'store')) {
       const reason = wasConfirmation ? '存档版本再次变化' : '方案库已变化（可能来自另一个标签页）'
