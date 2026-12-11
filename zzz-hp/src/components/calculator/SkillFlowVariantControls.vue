@@ -244,7 +244,6 @@ function submitRemove() {
       >
         <template v-if="menu.confirming">
           <strong>删除「{{ menuTarget?.name }}」？</strong>
-          <p>只删除这套编排，共用准备招式和其他流程不受影响。</p>
           <div class="variant-confirm-actions">
             <button ref="deleteCancel" type="button" @click="closeMenu(true)">取消</button>
             <button class="variant-danger" type="button" :disabled="busy || editable.length <= 1" @click="submitRemove">删除</button>
@@ -343,7 +342,6 @@ function submitRemove() {
   font-size: 0.85rem;
   overflow-wrap: anywhere;
 }
-.variant-menu--confirm p { margin: 0; opacity: 0.8; }
 .variant-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.3rem; }
 .variant-menu button {
   padding: 0.45rem 0.65rem;
