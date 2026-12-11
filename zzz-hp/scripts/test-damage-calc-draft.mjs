@@ -559,6 +559,8 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
   const { bindVueFunctions } = await import('./_vueSetupHarness.mjs')
   const { resolveDraftWriteMode } = await import('../src/utils/draftWriteMode.ts')
 
+  const { flowArchiveForStorage, splitSharedPreparation } = await import('../src/utils/skillFlowVariants.ts')
+
   // 真实页面：面板快照里的敌人各元素抗性与额外 Buff 都是 Vue 响应式对象
   const panel = reactive({
     baseDamageSource: 'atk',
@@ -581,7 +583,18 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
     extraGains: panel.extraGains,
     enemyInput: { ...panel.enemyInput },
   })
-  const flowArchive = { value: { activeId: 'initial', variants: [{ id: 'initial', name: '流程 1', kind: 'editable', slots: [{ prepared: [], flow: [{ id: 'f1' }] }, { prepared: [], flow: [] }, { prepared: [], flow: [] }] }] } }
+  const shared = splitSharedPreparation({
+    activeId: 'initial',
+    variants: ['initial', 'alternate'].map((id, index) => ({
+      id, name: `流程 ${index + 1}`, kind: 'editable', slots: [{
+        prepared: [{ id: 'prep', skillId: 'skill' }],
+        flow: [{ id: `f${index + 1}`, preparedId: 'prep', ownerAgentId: 'a', count: index + 1,
+          staggerPhase: 'normal', critMode: 'expected' }],
+      }],
+    })),
+  })
+  const flowArchive = { value: shared.archive }
+  const flowPreparation = { value: shared.prepared }
   const { captureWorkingDraft } = bindVueFunctions(
     new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
     ['captureWorkingDraft', 'cloneDraftAsPlainJson', 'cloneTeamSlots', 'captureSchemeSlotPanels', 'cloneConvertSlotPanels'],
@@ -594,6 +607,8 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
       bangbooRefine: { value: 1 },
       panelCalcMode: { value: 'optimal' },
       flowArchive,
+      flowPreparation,
+      flowArchiveForStorage,
       staggerPhase: { value: 'stagger' },
       multiSlotBuffSelection: reactive({ team: [], bySlot: {} }),
       envBuffMode: { value: 'none' },
@@ -634,10 +649,8 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
   }
   check('captureWorkingDraft 产物可被原生结构化克隆', cloneError === null, cloneError ? String(cloneError) : '')
 
-  const storage = createCalculatorStorage({
-    factory: new IDBFactory(),
-    databaseName: 'zzz-hp-draft-reactive-' + Date.now(),
-  })
+  const options = { factory: new IDBFactory(), databaseName: 'zzz-hp-draft-reactive-' + Date.now() }
+  const storage = createCalculatorStorage(options)
   const firstSave = await storage.saveWorkingDraft({ draft: firstDraft, writeMode: 'full', expected: { draftRevision: 0 } })
   check('首次真实写入成功（不再 DataCloneError）', firstSave.draftRevision === 1, 'draftRevision=' + firstSave.draftRevision)
   const restoredSnapshot = await storage.readRestoreSnapshot()
@@ -647,8 +660,12 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
     restoredSnapshot.draft?.panelState?.extraGains?.[0]?.effects?.[0]?.conditions?.damageTypes?.[0] === 'normal',
   )
 
+  check('两套流程都能从读回的快照解析共用准备项', restoredSnapshot.draft?.flowVariants?.variants?.length === 2 &&
+    restoredSnapshot.draft.flowVariants.variants.every(({ slots }) =>
+      slots[0].prepared.some(row => row.skillId === 'skill' && row.id === slots[0].flow[0].preparedId)))
+
   // 单行流程改动：只改 slots → slots-only，实际只发「草稿 slots」与「草稿 meta」两条写请求
-  flowArchive.value.variants[0].slots[0].flow = [{ id: 'f2' }]
+  flowArchive.value.variants[0].slots[0].flow[0].count = 3
   const secondDraft = captureWorkingDraft()
   check('单行流程改动解析为 slots-only', resolveDraftWriteMode(secondDraft, firstDraft) === 'slots-only')
   const putParts = []
@@ -673,8 +690,17 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
     'parts=' + putParts.join(','),
   )
   check('第二次写入只推进草稿版本', secondSave.draftRevision === 2)
-  const afterSlotsOnly = await storage.readRestoreSnapshot()
-  check('slots-only 后流程更新生效', afterSlotsOnly.draft?.flowVariants?.variants?.[0]?.slots?.[0]?.flow?.[0]?.id === 'f2')
+  storage.close()
+  const reopened = createCalculatorStorage(options)
+  const afterSlotsOnly = await reopened.readRestoreSnapshot()
+  reopened.close()
+  const storedArchive = afterSlotsOnly.draft?.flowVariants
+  check('slots-only 后仅更新 A 的次数，保留行 ID、B 的次数和选中项',
+    storedArchive?.activeId === 'initial' &&
+    storedArchive.variants[0]?.slots?.[0]?.flow?.[0]?.id === 'f1' &&
+    storedArchive.variants[0]?.slots?.[0]?.flow?.[0]?.count === 3 &&
+    storedArchive.variants[1]?.slots?.[0]?.flow?.[0]?.id === 'f2' &&
+    storedArchive.variants[1]?.slots?.[0]?.flow?.[0]?.count === 2)
 }
 
 console.log(`\n结果：${passed} passed, ${failed} failed`)
