@@ -93,7 +93,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'clear-loaded': []
   /** 按事务实际发布的映射更新本页引用，不跟随另一页选中的方案。 */
-  'catalog-references-changed': [idMap: Record<string, string | null>, draftChange?: DraftSchemeReferenceChange]
+  'catalog-references-changed': [idMap: Record<string, string | null>, previousStoreRevision: number, storeRevision: number, draftChange?: DraftSchemeReferenceChange]
 }>()
 
 const buffStore = useCalculatorBuffStore()
@@ -345,10 +345,10 @@ async function runCatalogMutation(
 ): Promise<CatalogMutationResult | null> {
   try {
     const result = await run()
-    const idMap = result.draftSchemeReferenceChanges
-    if (idMap && Object.keys(idMap).length) {
-      if (loadedId.value && Object.hasOwn(idMap, loadedId.value)) loadedId.value = idMap[loadedId.value] ?? ''
-      emit('catalog-references-changed', idMap, result.draftSchemeReferenceChange)
+    if (result.changed && result.previousStoreRevision != null && result.storeRevision != null) {
+      // 是否跟随 ID 由父组件使用本页确认的版本判断；不要先改子组件的已载入项。
+      emit('catalog-references-changed', result.draftSchemeReferenceChanges ?? {},
+        result.previousStoreRevision, result.storeRevision, result.draftSchemeReferenceChange)
     }
     await props.refreshCatalog()
     await refreshStorageEstimate()

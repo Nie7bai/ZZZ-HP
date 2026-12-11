@@ -7,6 +7,7 @@
  * 运行：node node_modules/vite-node/vite-node scripts/test-damage-calc-catalog-stale-tab.mjs
  */
 import { IDBFactory } from 'fake-indexeddb'
+import { bindVueFunctions } from './_vueSetupHarness.mjs'
 
 globalThis.indexedDB = new IDBFactory()
 
@@ -22,6 +23,7 @@ const {
   deleteCatalogItems,
   deleteCatalogFolder,
   pasteCatalogItems,
+  renameCatalogScheme,
 } = await import('../src/utils/damageCalcCatalog.ts')
 
 let passed = 0
@@ -209,6 +211,41 @@ console.log('[5] 不带 expected 的旧计划仍直接写入（保护只来自�
     '不带 expected 时删除直接生效',
     result.changed && (await readCatalogScheme(schemeId, storage)) === null,
   )
+}
+
+console.log('[6] 本页可信目录变更同步引用版本，无草稿正文也能跟随')
+{
+  const { storage } = await makeMigratedStorage()
+  const before = await readCatalogSnapshot(storage)
+  const oldId = 's:/组A/方案一'
+  const newId = 's:/组A/已改名'
+  const activeHistoryId = { value: oldId }
+  const staleHistoryId = { value: oldId }
+  const draft = await storage.readWorkingDraft()
+  let scheduled = 0
+  const bind = (activeHistoryId, savedDraftStoreRevision) => bindVueFunctions(
+    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['onSchemeLibraryReferencesChanged'],
+    {
+      activeHistoryId, savedDraftStoreRevision, savedDraftRevision: draft.revision,
+      lastPersistedDraft: { loadedSchemeId: oldId },
+      cancelPendingDraftSaves: () => {}, clearDraftSaveTimer: () => {},
+      schedulePersistWorkingDraft: () => { scheduled++ },
+    },
+  ).onSchemeLibraryReferencesChanged
+  const own = bind(activeHistoryId, before.storeRevision)
+  const stale = bind(staleHistoryId, before.storeRevision - 1)
+  const renamed = await renameCatalogScheme({ storage, path: oldId, name: '已改名' })
+  check('目录事务返回可信的前、后版本', renamed.previousStoreRevision === before.storeRevision &&
+    renamed.storeRevision === before.storeRevision + 1)
+  const report = (handle, result) => handle(result.draftSchemeReferenceChanges, result.previousStoreRevision,
+    result.storeRevision, result.draftSchemeReferenceChange)
+  report(own, renamed)
+  report(stale, renamed)
+  check('仅本页确认的是同一次目录变更时跟随改名', activeHistoryId.value === newId && staleHistoryId.value === oldId)
+  const next = await renameCatalogScheme({ storage, path: newId, name: '再次改名' })
+  report(own, next)
+  check('已跟随的页面可继续按实际事务版本接收下一次改名', activeHistoryId.value === 's:/组A/再次改名' && scheduled === 2)
+  storage.close()
 }
 
 console.log(`\n结果：${passed} 通过，${failed} 失败`)

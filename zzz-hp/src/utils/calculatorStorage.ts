@@ -278,8 +278,8 @@ export interface SaveWorkingDraftInput {
   draft: DamageCalcWorkingDraft
   writeMode?: DraftWriteMode
   expected?: ExpectedStorageVersions
-  /** 手动确认覆盖草稿，不等于确认把输入绑定到可能已改名、移动或被替换的方案。 */
-  retryReference?: { storeRevision: number | null }
+  /** 对应草稿中方案 ID 的已确认目录版本；确认重试只允许保存内容，不授权猜测方案身份。 */
+  schemeReference?: { storeRevision: number | null; confirmed?: boolean }
 }
 
 export interface SaveWorkingDraftResult {
@@ -1119,17 +1119,19 @@ export class CalculatorStorage {
     return this.runTransaction(['draft', 'meta'], 'readwrite', async (tx) => {
       const storeRevision = await readStoreRevision(tx)
       const draftRead = await readDraftRecords(tx)
+      const reference = input.draft.loadedSchemeId ? input.schemeReference : undefined
+      const reviewedStoreRevision = reference?.confirmed ? input.expected?.storeRevision : undefined
+      const expected = reference
+        ? { ...input.expected, storeRevision: reviewedStoreRevision ?? reference.storeRevision ?? -1 }
+        : input.expected
       throwIfConflicts(
-        await collectVersionConflicts(tx, input.expected, {
+        await collectVersionConflicts(tx, expected, {
           storeRevision,
           draftRevision: draftRead.revision,
         }),
       )
-      // 目录变过时，同一个路径也可能已经指向不同的方案；未确认身份就只存内容，不保留旧关联。
-      const unlink = !!(input.retryReference && input.draft.loadedSchemeId && (
-        input.retryReference.storeRevision !== storeRevision ||
-        input.draft.loadedSchemeId !== draftRead.draft?.loadedSchemeId
-      ))
+      // 目录变过时路径可能被复用；明确确认后仅保存编辑内容，不保留无法证实的关联。
+      const unlink = reference != null && reference.storeRevision !== storeRevision
       const draft = unlink ? { ...input.draft, loadedSchemeId: '' } : input.draft
       const revision = nextRevision(draftRead.revision)
       const { savedAt } = writeDraftRecords(tx, draft, unlink ? 'full' : writeMode, revision, draftRead.draft)

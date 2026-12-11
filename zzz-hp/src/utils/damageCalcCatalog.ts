@@ -62,6 +62,7 @@ export interface CatalogMutationResult {
   changed: boolean
   currentSchemeId: string | null
   storeRevision: number | null
+  previousStoreRevision?: number
   draftSchemeReferenceChange?: DraftSchemeReferenceChange
   draftSchemeReferenceChanges?: Record<string, string | null>
   /** 实际提交的变更集；没有实际变更时为 null */
@@ -226,6 +227,7 @@ async function commitPlan(
         ? changes.currentSchemeId
         : plan.snapshot.currentSchemeId,
     storeRevision: result.storeRevision,
+    previousStoreRevision: plan.snapshot.storeRevision,
     draftSchemeReferenceChange: result.draftSchemeReferenceChange,
     draftSchemeReferenceChanges,
     changeSet: changes,

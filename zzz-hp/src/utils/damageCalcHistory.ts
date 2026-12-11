@@ -2301,6 +2301,11 @@ export interface DamageCalcHistoryStorageImportOptions extends ImportDamageCalcH
 export interface DamageCalcHistoryIndexedDbImportResult extends DamageCalcHistoryImportResult {
   /** 事务提交时的草稿版本，不把提交之后其他标签的写入当作本页已知版本。 */
   committedDraftRevision?: number
+  /** 目录版本来自事务本身，而不是随后重读得到的新版本。 */
+  committedStoreRevision?: number
+  previousStoreRevision?: number
+  /** 共用预设目标正文的版本，避免重读时把同一路径下的新记录当成原件。 */
+  committedTargetSchemeRevision?: number
 }
 
 interface RejectedImportScheme {
@@ -2455,13 +2460,14 @@ export async function importDamageCalcHistoryIntoStorage(
       return prepared.error
     }
     const changes = { ...buildMergedStorageChanges(prepared, snapshot), quarantine }
-    if (storageChangesHaveMutations(changes)) {
-      await storage.commitChanges({
+    const previousStoreRevision = snapshot.storeRevision
+    const committedStoreRevision = storageChangesHaveMutations(changes)
+      ? (await storage.commitChanges({
         changes,
         expected: packExpectedVersions(snapshot, options.expected, 'merge'),
-      })
-    }
-    return { ...prepared.report, quarantinedCount }
+      })).storeRevision
+      : previousStoreRevision
+    return { ...prepared.report, quarantinedCount, previousStoreRevision, committedStoreRevision }
   }
 
   const next = createEmptyStore()
@@ -2494,7 +2500,7 @@ export async function importDamageCalcHistoryIntoStorage(
     changes: { ...buildReplacedStorageChanges(prepared, snapshot), quarantine },
     expected: packExpectedVersions(snapshot, options.expected, 'replace'),
   })
-  return { ...report, committedDraftRevision: committed.draftRevision }
+  return { ...report, committedDraftRevision: committed.draftRevision, committedStoreRevision: committed.storeRevision }
 }
 export interface DamageCalcHistorySharedSchemeOptions {
   storage?: CalculatorStorage
@@ -2559,13 +2565,17 @@ export async function useSharedSchemeIntoStorage(
       sharedPresetId: preset.id,
     }
   }
+  const changes = buildMergedStorageChanges(prepared, snapshot, { currentSchemeId: picked.id })
   const committed = await storage.commitChanges({
-    changes: buildMergedStorageChanges(prepared, snapshot, { currentSchemeId: picked.id }),
+    changes,
     expected: packExpectedVersions(snapshot, options.expected, 'merge'),
   })
   return {
     ...prepared.report,
     committedDraftRevision: committed.draftRevision,
+    committedStoreRevision: committed.storeRevision,
+    committedTargetSchemeRevision: changes.schemes?.put?.some((entry) => entry.id === picked.id)
+      ? committed.storeRevision : snapshot.schemeList.find((entry) => entry.id === picked.id)?.revision,
     loadedId: picked.id,
     reusedExisting: !addedPick,
   }

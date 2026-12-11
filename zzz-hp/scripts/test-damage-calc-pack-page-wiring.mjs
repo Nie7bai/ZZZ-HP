@@ -59,7 +59,7 @@ const recovery = page.slice(
 )
 check('成功提交和恢复共用唯一读回入口', /return restoreCommittedSchemePack\(\)/.test(page))
 check('恢复用严格目录读取而不是吞错', /catalogSnapshot\.value = await readCatalogSnapshot\(\)/.test(page))
-check('恢复目标丢失不会应用空白', /if \(!record\) throw new Error\('已提交的目标方案无法读取'\)/.test(page))
+check('恢复目标丢失不会应用空白', /throw new Error\('已提交的目标方案无法读取或已变化'\)/.test(page))
 check('已提交后恢复失败不再提交且暂停旧草稿', /committedSchemePack\.value\) return/.test(page)
   && !/importDamageCalcHistoryIntoStorage\(|useSharedSchemeIntoStorage\(/.test(recovery)
   && /schemePackConflict\.value = \{ message, readOnly: true \}/.test(recovery))
@@ -80,10 +80,10 @@ check(
 )
 check('页面不再读旧键方案', !/findDamageCalcHistory|setLoadedSchemeId/.test(page))
 
-async function playCommittedRecovery({ kind, retry, draftRevision, currentSchemeId }) {
+async function playCommittedRecovery({ kind, retry, draftRevision, currentSchemeId, storeRevision = 3, count = 13, hasDraft = true, targetRevision = storeRevision }) {
   const calls = []
   const committedSchemePack = { value: { restoreTarget: true,
-    outcome: { ok: true, kind, report: { committedDraftRevision: 4, loadedId: 's:/预设' } },
+    outcome: { ok: true, kind, report: { committedDraftRevision: 4, committedStoreRevision: 3, committedTargetSchemeRevision: 3, loadedId: 's:/预设' } },
   } }
   const activeHistoryId = { value: 's:/旧方案' }
   const { restoreCommittedSchemePack } = bindVueFunctions(
@@ -96,9 +96,10 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
       draftSaveConflict: { value: null }, draftSaveWarning: { value: '' },
       refreshPackCatalogAndCustom: async () => {},
       getDefaultCalculatorStorage: () => ({ readRestoreSnapshot: async () => ({
-        currentSchemeId, storeRevision: 3, draftRevision,
-        draft: { loadedSchemeId: 's:/另一页的方案', count: 13 },
+        currentSchemeId, storeRevision, draftRevision,
+        draft: hasDraft ? { loadedSchemeId: 's:/另一页的方案', count } : null,
       }) }),
+      readCatalogScheme: async () => ({ revision: targetRevision }),
       fillDraftFromScheme: (draft) => draft,
       applyWorkingState: async (data) => calls.push(['draft', data.count]),
       applyPackTargetScheme: async (id) => calls.push(['target', id]),
@@ -122,7 +123,38 @@ check('已提交的预设重读成功后，等草稿按提交版本保存再返�
   JSON.stringify(restoredPreset.calls))
 const restoredOtherTab = await playCommittedRecovery({ kind: 'shared', retry: true, draftRevision: 5, currentSchemeId: 's:/预设' })
 check('已有其他页新草稿，恢复同一快照的内容，不用新版号重存预设',
-  restoredOtherTab.result.ok && JSON.stringify(restoredOtherTab.calls) === JSON.stringify([['draft', 13]]))
+  restoredOtherTab.result.ok && JSON.stringify(restoredOtherTab.calls) === JSON.stringify([['draft', 13]])
+    && restoredOtherTab.result.message.includes('较新草稿'))
+const changed = await playCommittedRecovery({
+  kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: 's:/改名后', storeRevision: 4, count: 9,
+})
+check('预设目标变了而草稿版本没变，明确说明恢复已有草稿',
+  changed.result.ok && JSON.stringify(changed.calls) === JSON.stringify([['draft', 9]]) &&
+    changed.result.message.includes('恢复了已有草稿') && !changed.result.message.includes('较新草稿'))
+const reusedPath = await playCommittedRecovery({
+  kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: 's:/预设', storeRevision: 5, count: 9,
+})
+check('重读时同 ID 不能替更早的预设目标证明身份',
+  reusedPath.result.ok && JSON.stringify(reusedPath.calls) === JSON.stringify([['draft', 9]]))
+const unrelatedDirectoryChange = await playCommittedRecovery({
+  kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: 's:/预设', storeRevision: 5, targetRevision: 3,
+})
+check('目录变化但仍能确认原预设，按提交草稿版本补存',
+  unrelatedDirectoryChange.result.ok &&
+    JSON.stringify(unrelatedDirectoryChange.calls) === JSON.stringify([['target', 's:/预设'], ['persist', true, 4]]))
+const changedWithNewDraft = await playCommittedRecovery({
+  kind: 'shared', retry: true, draftRevision: 5, currentSchemeId: null, storeRevision: 4,
+})
+check('目标与草稿同时变化，描述两个事实且不重复补存',
+  changedWithNewDraft.result.ok && JSON.stringify(changedWithNewDraft.calls) === JSON.stringify([['draft', 13]]) &&
+    changedWithNewDraft.result.message.includes('目标已变化') && changedWithNewDraft.result.message.includes('较新草稿') &&
+    !changedWithNewDraft.result.message.includes('已保存在方案库'))
+const noDraft = await playCommittedRecovery({
+  kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: null, storeRevision: 4, hasDraft: false,
+})
+check('预设消失且没有草稿，提示没有可恢复的草稿，不重建预设',
+  noDraft.result.ok && JSON.stringify(noDraft.calls) === JSON.stringify([['target', '']]) &&
+    noDraft.result.message.includes('没有可恢复的草稿'))
 const restoredFile = await playCommittedRecovery({ kind: 'import', retry: true, draftRevision: 4, currentSchemeId: 's:/预设' })
 check('普通文件重读不产生第二次写入',
   restoredFile.result.ok && JSON.stringify(restoredFile.calls) === JSON.stringify([['target', 's:/预设']]))
