@@ -80,17 +80,18 @@ check(
 )
 check('页面不再读旧键方案', !/findDamageCalcHistory|setLoadedSchemeId/.test(page))
 
-async function playCommittedRecovery({ kind, retry, draftRevision, currentSchemeId, storeRevision = 3, count = 13, hasDraft = true, targetRevision = storeRevision }) {
+async function playCommittedRecovery({ kind, retry, draftRevision, currentSchemeId, storeRevision = 3, count = 13, hasDraft = true, targetRevision = storeRevision, previousSchemeId = 's:/旧方案' }) {
   const calls = []
   const committedSchemePack = { value: { restoreTarget: true,
     outcome: { ok: true, kind, report: { committedDraftRevision: 4, committedStoreRevision: 3, committedTargetSchemeRevision: 3, loadedId: 's:/预设' } },
   } }
-  const activeHistoryId = { value: 's:/旧方案' }
+  const activeHistoryId = { value: previousSchemeId }
+  const comparisonSession = { value: 0 }
   const { restoreCommittedSchemePack } = bindVueFunctions(
     new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
     ['restoreCommittedSchemePack'],
     {
-      committedSchemePack, committedSchemePackBusy: { value: false }, activeHistoryId,
+      committedSchemePack, committedSchemePackBusy: { value: false }, activeHistoryId, comparisonSession,
       historyMessage: { value: '' }, schemePackConflict: { value: null },
       savedDraftRevision: 0, savedDraftStoreRevision: null, lastPersistedDraft: null, lastSavedPanelState: null,
       draftSaveConflict: { value: null }, draftSaveWarning: { value: '' },
@@ -114,7 +115,7 @@ async function playCommittedRecovery({ kind, retry, draftRevision, currentScheme
     },
   )
   const result = await restoreCommittedSchemePack(retry)
-  return { result, calls }
+  return { result, calls, comparisonSession: comparisonSession.value }
 }
 const restoredPreset = await playCommittedRecovery({ kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: 's:/预设' })
 check('已提交的预设重读成功后，等草稿按提交版本保存再返回',
@@ -125,6 +126,13 @@ const restoredOtherTab = await playCommittedRecovery({ kind: 'shared', retry: tr
 check('已有其他页新草稿，恢复同一快照的内容，不用新版号重存预设',
   restoredOtherTab.result.ok && JSON.stringify(restoredOtherTab.calls) === JSON.stringify([['draft', 13]])
     && restoredOtherTab.result.message.includes('较新草稿'))
+check('恢复另一份实际打开的草稿时清除原方案对比',
+  restoredOtherTab.result.ok && restoredOtherTab.comparisonSession === 1)
+const restoredSame = await playCommittedRecovery({
+  kind: 'shared', retry: true, draftRevision: 5, currentSchemeId: 's:/预设', previousSchemeId: 's:/另一页的方案',
+})
+check('恢复同一方案正文时保留对比配置，留待有效输入检查',
+  restoredSame.result.ok && restoredSame.comparisonSession === 0)
 const changed = await playCommittedRecovery({
   kind: 'shared', retry: true, draftRevision: 4, currentSchemeId: 's:/改名后', storeRevision: 4, count: 9,
 })

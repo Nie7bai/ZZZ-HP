@@ -3897,7 +3897,11 @@ const showcaseTitle = computed(() => {
             :resolve-calculation-detail="resolveCalculationDetail"
             :scheme-name="schemeName"
             :slot-meta="slotMeta"
-          />
+          >
+            <template v-if="$slots['damage-comparison']" #damage-comparison="comparison">
+              <slot name="damage-comparison" v-bind="comparison" />
+            </template>
+          </SkillFlowStatsPanel>
         </div>
     </div>
 

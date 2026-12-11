@@ -169,6 +169,10 @@ import {
 } from '@/utils/resolvedHit'
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { createBuffCalculationRuntime, type SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
+import FixedDamageComparison from '@/components/calculator/FixedDamageComparison.vue'
+import type { FixedDamageComparisonInputs } from '@/utils/fixedDamageComparison'
+import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
+import { buffMasterDataVersion } from '@/utils/panelBuffCalc'
 
 export interface TeamSlot {
   agentId: string
@@ -507,6 +511,8 @@ let syncingEnemyFromEnv = false
 let draftHydrated = false
 /** 恢复草稿/方案期间跳过 Buff 默认同步与场地 Buff 反写怪物 */
 let restoringWorkingState = false
+const comparisonSession = ref(0)
+const comparisonRestoring = ref(false)
 let draftSaveTimer: ReturnType<typeof setTimeout> | null = null
 /** 单事务恢复时记录的草稿版本；后续保存以它为预期版本 */
 let savedDraftRevision = 0
@@ -1160,6 +1166,76 @@ const flowCalculationRuntime = computed(() => createBuffCalculationRuntime({
   sourceExtraGains: skillFlowPanelResolved.value.extraGains ?? [],
   staggerPhase: staggerPhase.value, globalDamageKind: damageKind.value,
 }))
+
+const comparisonRoles = computed(() => teamSlots.flatMap((slot, index) => {
+  const agent = agents.value.find(item => item.id === slot.agentId)
+  return agent ? [{ slot: index, id: agent.id, name: agent.name, rank: slot.rank,
+    wengineId: slot.wengineId, refine: slot.wengineRefine }] : []
+}))
+const comparisonWeapons = computed(() => [
+  { id: 'none', name: '无音擎', profession: '' },
+  ...wengines.value.filter(item => item.id && item.id !== 'none'),
+])
+const comparisonFlows = computed(() => flowArchive.value.variants.filter(isEditableFlow))
+function comparisonInput(flowIds: readonly string[], contextSlot: number): FixedDamageComparisonInputs {
+  const pageContext: Partial<typeof calculationContextInput.value> = { ...calculationContextInput.value }
+  delete pageContext.hits
+  const agentId = teamSlots[contextSlot]?.agentId ?? ''
+  const profession = agents.value.find(item => item.id === agentId)?.profession
+  const context = {
+    ...pageContext as Omit<typeof calculationContextInput.value, 'hits'>, mainSlotIndex: contextSlot, isMb: profession === '命破', isFengYu: profession === '锋御',
+    baseDamageSource: profession === '命破' ? 'pierce' as const : profession === '锋御' ? 'def' as const : baseDamageSource.value,
+    driveDiscMainStats: { ...createDefaultAffixDriveDiscMainStats(), ...slotPanels[agentId]?.affixDriveDiscMainStats },
+    buffSelection: resolveBuffSelectionForSlot(multiSlotBuffSelection, contextSlot),
+  }
+  const skills: FixedDamageComparisonInputs['skills'] = Object.create(null)
+  const skillGroups: FixedDamageComparisonInputs['skillGroups'] = Object.create(null)
+  function captureSkill(id: string | null | undefined) {
+    if (!id || Object.hasOwn(skills, id)) return
+    const skill = calculatorBuffStore.findSkill(id)
+    if (skill) skills[id] = skill
+  }
+  const flows: FixedDamageComparisonInputs['flows'] = comparisonFlows.value.filter(flow => flowIds.includes(flow.id)).map(flow => {
+    const flowSlots = slotsWithSharedPreparation(flow.slots, flowPreparation.value).map(slot => {
+      const referenced = new Set(slot.flow.map(entry => entry.preparedId))
+      return { ...slot, prepared: slot.prepared.filter(entry => referenced.has(entry.id)) }
+    })
+    for (const slot of flowSlots) for (const prepared of slot.prepared) {
+      captureSkill(prepared.skillId)
+      if (!prepared.skillGroupId) continue
+      const group = calculatorBuffStore.findSkillGroup(prepared.skillGroupId)
+      if (!group) continue
+      skillGroups[group.id] = group
+      for (const member of group.members) captureSkill(member.skillId)
+    }
+    const sameFlow = flow.id === flowArchive.value.activeId && contextSlot === activeSlot.value
+    const source = sameFlow ? skillFlowPanelResolved.value : null
+    return {
+      id: flow.id, name: flow.name, slots: flowSlots,
+      panelOverride: source?.active ? { mainExternal: source.mainExternal, sourceExtraGains: source.extraGains ?? [] } : undefined,
+      panelNotice: skillFlowPanelSource.value !== 'config' && !source?.active
+        ? '该流程未使用当前词条结果，使用角色配置面板' : undefined,
+    }
+  })
+  return { context, panelSources: slotPanels, flows, staggerPhase: staggerPhase.value,
+    globalDamageKind: damageKind.value, skills, skillGroups }
+}
+function captureComparisonInputs(flowIds: readonly string[], contextSlot: number) {
+  return snapshotCalculationInput(comparisonInput(flowIds, contextSlot))
+}
+function fingerprintComparisonInputs(flowIds: readonly string[], contextSlot: number) {
+  const input = comparisonInput(flowIds, contextSlot)
+  const { context } = input
+  const serializableContext = { ...context, agents: undefined, wengines: undefined, driveDiscs: undefined, bangboo: context.bangboo.id }
+  return JSON.stringify({
+    ...input, context: serializableContext,
+    flows: input.flows.map(flow => ({ id: flow.id, slots: flow.slots })).sort((a, b) => a.id.localeCompare(b.id)),
+    catalog: buffMasterDataVersion(input.context), runtime: getRuntimeConfigVersions(),
+    panelMode: skillFlowPanelSource.value,
+    panelOption: skillFlowPanelSource.value === 'config' ? null : skillFlowPanelOptions.value[skillFlowPanelSource.value],
+  }, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)
+}
 
 /** 队伍/音擎/驱动盘/邦布配置签名：变化时补默认 Buff，不整表清空勾选 */
 const teamBuffSignature = computed(() =>
@@ -1956,6 +2032,7 @@ function applyWorkingState(entry: {
   fallbackSlots?: SchemeSlot[]
 }): Promise<void> {
   restoringWorkingState = true
+  comparisonRestoring.value = true
   envSchemeNotice.value = ''
   panelCalcSectionRef.value?.beginRestore()
   const restoredBuff = entry.multiSlotBuffSelection
@@ -2068,6 +2145,7 @@ function applyWorkingState(entry: {
     // 首次恢复时 draftHydrated 仍为 false：等原有 Vue/子组件就绪、由 restoreWorkingState 开启自动保存。
     if (draftHydrated) void persistWorkingDraftNow(true)
     restoringWorkingState = false
+    comparisonRestoring.value = false
     panelCalcSectionRef.value?.endRestore()
   })()
 }
@@ -2589,6 +2667,7 @@ async function loadHistoryEntry(id: string): Promise<SchemeSaveOutcome> {
       expected: { schemeRevisions: [{ id, revision: record.revision }] },
     })
     if (generation !== schemeLoadGeneration) return { ok: false, message: '已取消加载' }
+    if (activeHistoryId.value !== id) comparisonSession.value++
     activeHistoryId.value = id
     savedDraftStoreRevision = selection.storeRevision
     await applyWorkingState({ ...record.entry, preserveBaseDamageSource: false })
@@ -2842,6 +2921,7 @@ async function resetPageSchemeConfig(): Promise<SchemeSaveOutcome> {
     resumeDraftWrites()
     return { ok: false, message }
   }
+  comparisonSession.value++
   await applyEmptySchemeState()
   activeHistoryId.value = ''
   await refreshCatalogSnapshot()
@@ -2852,6 +2932,7 @@ async function resetPageSchemeConfig(): Promise<SchemeSaveOutcome> {
 /** 覆盖 / 共用方案成功后按事务结果恢复目标方案；选中项与标记已由数据层原子写入 */
 async function applyPackTargetScheme(loadedId: string, expectedSchemeRevision?: number): Promise<void> {
   if (!loadedId) {
+    comparisonSession.value++
     activeHistoryId.value = ''
     await applyEmptySchemeState()
     return
@@ -2860,6 +2941,7 @@ async function applyPackTargetScheme(loadedId: string, expectedSchemeRevision?: 
   if (!record || (expectedSchemeRevision !== undefined && record.revision !== expectedSchemeRevision)) {
     throw new Error('已提交的目标方案无法读取或已变化')
   }
+  comparisonSession.value++
   activeHistoryId.value = loadedId
   await applyWorkingState({ ...record.entry, preserveBaseDamageSource: false })
 }
@@ -2895,6 +2977,7 @@ async function restoreCommittedSchemePack(retryRead = false): Promise<SchemePack
         }
         const restoredId = live.draft.loadedSchemeId ?? (targetChanged ? '' : target)
         const merged = fillDraftFromScheme(live.draft, live.scheme)
+        if (activeHistoryId.value !== restoredId) comparisonSession.value++
         activeHistoryId.value = restoredId
         await applyWorkingState({
           ...merged,
@@ -3499,6 +3582,15 @@ defineExpose({ scrollToSection })
       :all-flow-slots="allFlowSlots"
       :used-prepared-ids="usedPreparedIds"
     >
+      <template #damage-comparison="{ open, close }">
+        <FixedDamageComparison
+          :open="open" :session="comparisonSession" :suspended="comparisonRestoring || flowSwitching"
+          :active-slot="activeSlot" :active-flow="flowArchive.activeId ?? ''"
+          :roles="comparisonRoles" :wengines="comparisonWeapons" :flows="comparisonFlows"
+          :capture="captureComparisonInputs" :fingerprint="fingerprintComparisonInputs"
+          @close="close"
+        />
+      </template>
       <template #flow-variants="{ viewing, openFlow }">
         <SkillFlowVariantControls
           :archive="flowArchive"

@@ -37,6 +37,14 @@ const props = defineProps<{
   slotMeta?: SkillFlowDamageRecordSlotMeta[]
 }>()
 
+const comparisonSlots = defineSlots<{ 'damage-comparison'?: (props: { open: boolean; close: () => void }) => unknown }>()
+const comparisonOpen = ref(false)
+const comparisonTab = ref<HTMLButtonElement | null>(null)
+function closeComparison() {
+  comparisonOpen.value = false
+  void nextTick(() => comparisonTab.value?.focus({ preventScroll: true }))
+}
+
 const UNSAVED_SCHEME_LABEL = '未保存'
 /** 记录列表里的「记录 0」：当前流程，不可改名/删除/拖动 */
 const CURRENT_RECORD_ID = '__current__'
@@ -800,7 +808,7 @@ watch(records, (list) => {
 
 <template>
   <section id="flow-records" class="sf-stats" aria-label="伤害记录">
-    <header class="sf-stats-head">
+    <header v-show="!comparisonOpen" class="sf-stats-head">
       <div class="sf-rec-head-row">
         <h3 class="sf-stats-title">
           伤害统计
@@ -1073,7 +1081,7 @@ watch(records, (list) => {
       </div>
     </div>
 
-    <div class="sf-rec-view-switch" role="tablist" aria-label="伤害记录视图">
+    <div v-show="!comparisonOpen" class="sf-rec-view-switch" role="tablist" aria-label="伤害记录视图">
       <button
         type="button"
         role="tab"
@@ -1092,10 +1100,12 @@ watch(records, (list) => {
       >
         记录对比
       </button>
+      <button v-if="comparisonSlots['damage-comparison']" ref="comparisonTab" type="button" role="tab" :aria-selected="comparisonOpen" @click="comparisonOpen = true">伤害对比</button>
     </div>
+    <slot name="damage-comparison" :open="comparisonOpen" :close="closeComparison" />
 
     <section
-      v-show="recordView === 'flow'"
+      v-show="!comparisonOpen && recordView === 'flow'"
       id="flow-damage"
       class="sf-rec-panel"
       aria-label="流程伤害"
@@ -1146,7 +1156,7 @@ watch(records, (list) => {
       />
     </section>
 
-    <section v-show="recordView === 'compare'" class="sf-rec-panel" aria-label="记录对比">
+    <section v-show="!comparisonOpen && recordView === 'compare'" class="sf-rec-panel" aria-label="记录对比">
       <SkillFlowDamageRecordComparison
         :records="records"
         :current-record="currentRecordForComparison"
@@ -1156,7 +1166,7 @@ watch(records, (list) => {
 
     <Teleport to="body">
         <div
-          v-if="segmentTip"
+          v-if="segmentTip && !comparisonOpen"
           class="stat-value-tip sf-rec-tip"
           :style="{
             left: segmentTip.x,
