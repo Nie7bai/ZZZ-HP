@@ -75,21 +75,33 @@ const { createApp } = createRenderer({
   },
 })
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
-const componentDir = path.resolve(scriptDir, '../src/components/calculator')
+const sourceDir = path.resolve(scriptDir, '../src')
+const componentDir = path.join(sourceDir, 'components/calculator')
 const temporaryFiles = []
 const compiledTargets = new Map()
 const replacements = new Map()
 let StatsPanel
 
-async function compileComponent(name) {
-  const cached = compiledTargets.get(name)
+async function compileComponent(name, filename = path.join(componentDir, `${name}.vue`)) {
+  const cached = compiledTargets.get(filename)
   if (cached) return cached
-  const filename = path.join(componentDir, `${name}.vue`)
-  if (!existsSync(filename)) return
+  if (!existsSync(filename)) throw new Error(`找不到组件：${filename}`)
   const source = await fs.readFile(filename, 'utf8')
   const { descriptor } = parse(source, { filename })
   const compiled = compileScript(descriptor, { id: `test-${name}`, inlineTemplate: true })
+  const imports = Object.values(compiled.imports).filter(entry => !entry.isType && entry.source.endsWith('.vue'))
+  const componentImports = new Map()
+  for (const entry of imports) {
+    const dependency = entry.source.startsWith('@/')
+      ? path.resolve(sourceDir, entry.source.slice(2))
+      : path.resolve(path.dirname(filename), entry.source)
+    if (!componentImports.has(entry.source)) {
+      const target = await compileComponent(path.basename(dependency, '.vue'), dependency)
+      componentImports.set(entry.source, `./${path.basename(target)}`)
+    }
+  }
   let content = compiled.content
+  for (const [from, to] of componentImports) content = content.replaceAll(from, to)
   for (const [from, to] of replacements) content = content.replaceAll(from, to)
   const output = ts.transpileModule(content, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
@@ -98,7 +110,7 @@ async function compileComponent(name) {
   temporaryFiles.push(target)
   await fs.writeFile(target, output, 'utf8')
   replacements.set(`@/components/calculator/${name}.vue`, `./${path.basename(target)}`)
-  compiledTargets.set(name, target)
+  compiledTargets.set(filename, target)
   return target
 }
 
@@ -151,10 +163,10 @@ export async function mountStatsPanel(props) {
 }
 
 /** 单独挂载一个计算器子组件（如 FlowZoneCalculation），用于分块渲染的 DOM 断言 */
-export async function mountCalculatorComponent(name, props) {
+export async function mountCalculatorComponent(name, props, plugin, slots) {
   const filename = await compileComponent(name)
   const Component = (await import(filename)).default
-  const mounted = mountWith(Component, props)
+  const mounted = mountWith(Component, props, plugin, slots)
   await nextTick()
   return {
     ...mounted,
@@ -175,11 +187,12 @@ export async function mountCalculatorComponent(name, props) {
   }
 }
 
-function mountWith(Component, props) {
+function mountWith(Component, props, plugin, slots) {
   const host = dom.window.document.createElement('div')
   dom.window.document.body.append(host)
   const state = reactive({ ...props })
-  const app = createApp({ render: () => h(Component, state) })
+  const app = createApp({ render: () => h(Component, state, slots) })
+  if (plugin) app.use(plugin)
   app.mount(host)
   return { host, state, app }
 }

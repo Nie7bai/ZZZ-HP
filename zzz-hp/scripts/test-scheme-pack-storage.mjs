@@ -9,6 +9,9 @@
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { packConflictExpected } from '../src/utils/schemePackRetry.ts'
 import { reactive } from 'vue'
+import {
+  flowVariantRecoveryFile, normalizeFlowVariantArchive, normalizeLegacyFlowSlots, splitSharedPreparation,
+} from '../src/utils/skillFlowVariants.ts'
 
 const {
   createCalculatorStorage,
@@ -800,5 +803,50 @@ console.log('[9] 同名预设：由重映射后的实际匹配决定选中项')
 }
 
 console.log('')
+{
+  const prepared = [{ id: 'prep', skillId: 'built-in', skillSource: 'preset' }]
+  const flow = [{ id: 'f', preparedId: 'prep', count: 2 }]
+  const a = { id: 'A', name: '健康 A', kind: 'editable', slots: [{ prepared, flow }] }
+  const b = { id: 'B', name: '损坏 B', kind: 'editable', slots: [{
+    prepared: [{ ...prepared[0], extraMods: { baseMult: { toString: null } } }], flow,
+  }] }
+  const c = { ...a, id: 'C', name: '健康 C' }
+  const oldHealthy = scheme('旧健康', { slots: [{ prepared, flow }] })
+  const oldDamaged = scheme('旧损坏', { slots: [{ prepared, flow: [{ ...flow[0], count: { toString: null } }] }] })
+  const modern = { ...scheme('多流程'), flowVariants: { activeId: 'B', variants: [a, b, c] } }
+  delete modern.slots
+  for (const mode of ['merge', 'replace']) {
+    const storage = makeStorage()
+    await seed(storage)
+    for (const [version, schemes] of [[4, [oldHealthy, oldDamaged]], [5, [modern]]]) {
+      const body = JSON.parse(pack({ schemes: Object.fromEntries(schemes.map(s => [s.id, s])) }))
+      body.version = version
+      const outcome = await importDamageCalcHistoryIntoStorage(JSON.stringify(body), { mode, storage })
+      const reopen = await storage.readFullSnapshot()
+      const catalog = await storage.readCatalogSnapshot()
+      check(mode + '：合法方案仍导入，坏编排不隔离整份方案', outcome.added === schemes.length && !outcome.errors.length
+        && catalog.quarantinedSchemes.length === 0)
+      for (const expected of schemes) {
+        const actual = Object.values(reopen.store.schemes).find(row => row.name === expected.name)
+        const archive = actual.flowVariants === undefined
+          ? normalizeLegacyFlowSlots(actual.slots) : normalizeFlowVariantArchive(actual.flowVariants)
+        if (expected === oldHealthy) {
+          check(mode + '：v4 健康编排仍保留次数', archive.activeId === 'initial' && archive.variants[0].slots[0].flow[0].count === 2)
+        } else if (expected === oldDamaged) {
+          const raw = JSON.parse(flowVariantRecoveryFile(archive.variants[0])).raw
+          check(mode + '：v4 单套隔离仍保留原始次数', archive.activeId === null && raw.slots[0].flow[0].count.toString === null)
+        } else {
+          const { prepared: shared } = splitSharedPreparation(archive)
+          const raw = JSON.parse(flowVariantRecoveryFile(archive.variants[1])).raw
+          check(mode + '：v5 隔离 B 原文、A/C 健康且不共享坏招式',
+            archive.activeId === 'A' && archive.variants.map(f => f.kind).join() === 'editable,isolated,editable'
+            && shared[0].length === 1 && shared[0][0].extraMods == null && raw.slots[0].prepared[0].extraMods.baseMult.toString === null)
+        }
+      }
+    }
+    storage.close()
+  }
+}
+
 console.log(`结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exitCode = 1

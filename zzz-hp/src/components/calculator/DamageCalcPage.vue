@@ -20,7 +20,7 @@ import SkillFlowSection from '@/components/calculator/SkillFlowSection.vue'
 import SkillFlowVariantControls from '@/components/calculator/SkillFlowVariantControls.vue'
 import {
   activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile, isEditableFlow,
-  flowArchiveForStorage, normalizeFlowVariantArchive, slotsWithSharedPreparation, splitSharedPreparation,
+  flowArchiveForStorage, normalizeFlowVariantArchive, normalizeLegacyFlowSlots, slotsWithSharedPreparation, splitSharedPreparation,
   uniqueFlowName, type IsolatedSkillFlowVariant, type SharedPreparation,
 } from '@/utils/skillFlowVariants'
 import type { SkillFlowVariantArchive, SchemeFlowStorage } from '@/types/damageCalcHistory'
@@ -299,14 +299,7 @@ const activeSlotPanels = computed<Record<string, PanelStats>>(() => {
 const convertSlotPanels = reactive<ConvertSlotPanels>({})
 const skillTalentLevelsByAgent = reactive<Record<string, SkillTalentLevels>>({})
 const extraGains = ref<ExtraBuffGain[]>([])
-function initialFlowArchive(slots?: SchemeSlot[]): SkillFlowVariantArchive {
-  return {
-    activeId: 'initial',
-    variants: [{ id: 'initial', name: '流程 1', kind: 'editable', slots: ensureSchemeSlots(slots, 3) }],
-  }
-}
-
-const flowArchive = ref<SkillFlowVariantArchive>(initialFlowArchive())
+const flowArchive = ref<SkillFlowVariantArchive>(normalizeLegacyFlowSlots(undefined))
 const flowPreparation = ref<SharedPreparation>([[], [], []])
 const currentFlow = computed(() => activeFlowVariant(flowArchive.value))
 const allFlowSlots = computed(() => flowArchive.value.variants.filter(isEditableFlow)
@@ -1915,11 +1908,10 @@ function applyConvertSlotPanels(panels?: ConvertSlotPanels) {
 }
 
 function pickSlotsToRestore(entry: { slots?: SchemeSlot[] }, fallbackSlots?: SchemeSlot[]) {
-  if (schemeSlotsHaveContent(entry.slots)) return entry.slots
   // 只有「压根没有 slots 字段」的老草稿才回退命名方案（迁移用），且回退值来自恢复事务的快照，
   // 不再读旧本机存储。显式写下的空流程必须原样保留：用户清空准备/流程后刷新，不能被方案库「复活」。
   if (entry.slots != null) return entry.slots
-  if (schemeSlotsHaveContent(fallbackSlots)) return fallbackSlots
+  if (Array.isArray(fallbackSlots) && schemeSlotsHaveContent(fallbackSlots)) return fallbackSlots
   return entry.slots
 }
 
@@ -2003,7 +1995,7 @@ function applyWorkingState(entry: {
   hitCalcResults.value = {}
   const archive = entry.flowVariants !== undefined
     ? normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
-    : initialFlowArchive(pickSlotsToRestore(entry, entry.fallbackSlots))
+    : normalizeLegacyFlowSlots(pickSlotsToRestore(entry, entry.fallbackSlots))
   const restored = splitSharedPreparation(archive)
   flowPreparation.value = restored.prepared
   flowArchive.value = restored.archive
@@ -3496,6 +3488,7 @@ defineExpose({ scrollToSection })
       v-model:slots="schemeSlots"
       v-model:edited-slot-index="activeSlot"
       :flow-generation="flowGeneration"
+      :flow-archive="flowArchive"
       :flow-editable="!!currentFlow"
       :flow-switching="flowSwitching"
       :all-flow-slots="allFlowSlots"

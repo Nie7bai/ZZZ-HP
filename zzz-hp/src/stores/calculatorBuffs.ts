@@ -919,6 +919,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   async function commitCustomCatalog(
     changes: CalculatorStorageChanges,
     expectedCustomCatalogRevision: number,
+    committedDeletion?: { customSkills: Skill[]; customGroups: SkillGroup[] },
   ): Promise<void> {
     // 先让进行中的只读刷新失效，避免其旧结果覆盖本次已提交的数据。
     const generation = ++customCatalogReloadGeneration
@@ -927,7 +928,11 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
       expected: { customCatalogRevision: expectedCustomCatalogRevision },
     })
     // 提交后按数据库实际内容刷新同一目录；保留 generation 检查，防止中途发起的刷新竞态。
-    const catalog = await readCustomCatalogFromIndexedDb()
+    const catalog = await readCustomCatalogFromIndexedDb().catch((error: unknown) => {
+      // 版本核对及删除事务已提交；读取失败不等于删除失败，也不应再次删除。
+      if (committedDeletion) return committedDeletion
+      throw error
+    })
     if (generation !== customCatalogReloadGeneration) return
     applyCustomCatalog({
       customSkills: catalog.customSkills,
@@ -960,6 +965,10 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
         customGroups: { delete: [id] },
       },
       latest.customCatalogRevision,
+      {
+        customSkills: latest.customSkills.filter(item => item.ownerGroupId !== id),
+        customGroups: latest.customGroups.filter(item => item.id !== id),
+      },
     )
     return removedSkillIds
   }

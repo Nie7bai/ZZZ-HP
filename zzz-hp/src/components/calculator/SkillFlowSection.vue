@@ -115,6 +115,7 @@ import {
 
 const props = defineProps<{
   flowGeneration?: number
+  flowArchive?: object
   flowSwitching?: boolean
   flowEditable?: boolean
   allFlowSlots?: SchemeSlot[]
@@ -2026,8 +2027,10 @@ function deleteGroupPrivateSkill(skillId: string) {
   )
 }
 
+const deletingGroupIds = reactive(new Set<string>())
+
 function deleteCustomGroup(group: SkillGroup) {
-  if (!isCustomSkillGroup(group)) return
+  if (!isCustomSkillGroup(group) || deletingGroupIds.has(group.id)) return
   function blockIfUsed() {
     const used = slots.value.some((slot, index) =>
       slot.prepared.some(item => item.skillGroupId === group.id && preparedIsUsed(item.id, index)),
@@ -2040,6 +2043,7 @@ function deleteCustomGroup(group: SkillGroup) {
     return used
   }
   if (blockIfUsed()) return
+  const archive = props.flowArchive
   const generation = props.flowGeneration
   openConfirm(
     {
@@ -2049,24 +2053,30 @@ function deleteCustomGroup(group: SkillGroup) {
       danger: true,
     },
     async () => {
-      if (generation !== props.flowGeneration || blockIfUsed()) return
+      if (archive !== props.flowArchive || generation !== props.flowGeneration
+        || deletingGroupIds.has(group.id) || blockIfUsed()) return
+      deletingGroupIds.add(group.id)
       libraryWriteHint.value = ''
       detailSaveHint.value = ''
       try {
         await buffStore.removeCustomSkillGroupDoc(group.id)
+        if (archive !== props.flowArchive) return
+        writeSlots(slots.value.map((slot, index) => ({
+          ...slot,
+          prepared: slot.prepared.filter(item => item.skillGroupId !== group.id || preparedIsUsed(item.id, index)),
+        })))
+        if (detail.value?.kind === 'libraryGroup' && detail.value.groupId === group.id) {
+          detailReturnStack.value = []
+          detail.value = null
+        }
       } catch (error) {
+        if (archive !== props.flowArchive) return
         const message = error instanceof Error ? error.message : '删除技能组失败'
         libraryWriteHint.value = message
         detailSaveHint.value = message
-        return
+      } finally {
+        deletingGroupIds.delete(group.id)
       }
-      if (generation !== props.flowGeneration) return
-      writeSlots(slots.value.map((slot, index) => ({
-        ...slot,
-        prepared: slot.prepared.filter(item => item.skillGroupId !== group.id || preparedIsUsed(item.id, index)),
-      })))
-      detailReturnStack.value = []
-      detail.value = null
     },
   )
 }
@@ -2232,6 +2242,7 @@ function addPrepared(skill: Skill) {
 }
 
 function addPreparedGroup(group: SkillGroup) {
+  if (deletingGroupIds.has(group.id)) return
   const ownerId = currentAgentId.value
   if (!ownerId) return
   const next = ensureSchemeSlots(slots.value, Math.max(3, props.teamSlots.length))
@@ -2303,6 +2314,7 @@ function getActiveSlot(): SchemeSlot | undefined {
 }
 
 function addToFlow(prepared: PreparedSkill) {
+  if (prepared.skillGroupId && deletingGroupIds.has(prepared.skillGroupId)) return
   const ownerId = currentAgentId.value
   if (!ownerId) return
   const slot = getActiveSlot()
@@ -3425,6 +3437,7 @@ const showcaseTitle = computed(() => {
                     <button
                       type="button"
                       class="mini-btn add-prepared-btn"
+                      :disabled="deletingGroupIds.has(group.id)"
                       @click.stop="addPreparedGroup(group)"
                     >
                       加入
@@ -3433,6 +3446,7 @@ const showcaseTitle = computed(() => {
                       v-if="isCustomSkillGroup(group)"
                       type="button"
                       class="mini-btn danger"
+                      :disabled="deletingGroupIds.has(group.id)"
                       @click.stop="deleteCustomGroup(group)"
                     >
                       删除
@@ -3581,6 +3595,7 @@ const showcaseTitle = computed(() => {
                         v-else
                         type="button"
                         class="mini-btn"
+                        :disabled="!!prepared.skillGroupId && deletingGroupIds.has(prepared.skillGroupId)"
                         @click="addToFlow(prepared)"
                       >
                         {{ flowPreparedIds.has(prepared.id) ? '再加一条' : '加入流程' }}
@@ -3636,6 +3651,7 @@ const showcaseTitle = computed(() => {
                         v-else
                         type="button"
                         class="mini-btn"
+                        :disabled="!!prepared.skillGroupId && deletingGroupIds.has(prepared.skillGroupId)"
                         @click="addToFlow(prepared)"
                       >
                         {{ flowPreparedIds.has(prepared.id) ? '再加一条' : '加入流程' }}

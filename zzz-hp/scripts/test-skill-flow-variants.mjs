@@ -11,7 +11,7 @@ import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { collectSchemeRefs, rewriteScheme } from '../src/utils/schemePack.ts'
 import {
   activeFlowVariant, duplicateFlowSlots, flowArchiveForStorage, flowVariantRecoveryFile,
-  normalizeFlowVariantArchive, slotsWithSharedPreparation, splitSharedPreparation,
+  normalizeFlowVariantArchive, normalizeLegacyFlowSlots, slotsWithSharedPreparation, splitSharedPreparation,
 } from '../src/utils/skillFlowVariants.ts'
 
 const teamSlots = [{ agentId: 'alice', rank: 0, wengineId: '', wengineRefine: 1 }]
@@ -79,6 +79,41 @@ for (const count of [undefined, null, 0, 4, '3', { toString: null }, Infinity, N
   }).hits
   assert.equal(hits.reduce((sum, hit) => sum + hit.count, 0), 2 * (count ?? 3))
 }
+
+for (const key of ['baseMult', 'settlementMult', 'dmgBonus', 'critRate', 'critDmg']) {
+  for (const value of [{ toString: null }, '1', [], Infinity, NaN, undefined, null, 0, -0.25, 1.5]) {
+    for (const activeId of ['B', 'C']) {
+      const b = flow('B', 'two')
+      b.slots[0].prepared[0].extraMods = { [key]: value }
+      b.slots[0].flow = [] // 未引用的准备项一样不能污染健康流程
+      const parsed = normalizeFlowVariantArchive({ activeId, variants: [a, b, c] })
+      const invalid = value != null && !Number.isFinite(value)
+      assert.equal(parsed.activeId, invalid && activeId === 'B' ? 'A' : activeId)
+      const { archive: split, prepared } = splitSharedPreparation(parsed)
+      const reverted = flowArchiveForStorage(split, prepared)
+      assert.deepEqual(normalizeFlowVariantArchive(reverted), reverted)
+      if (invalid) {
+        assert.deepEqual(parsed.variants.map(v => v.kind), ['editable', 'isolated', 'editable'])
+        assert.deepEqual(JSON.parse(flowVariantRecoveryFile(parsed.variants[1])).raw, JSON.parse(JSON.stringify(b)))
+        assert.deepEqual(prepared[0].map(item => item.skillId), ['one', 'three'])
+      } else {
+        assert.equal(parsed.variants[1].slots[0].prepared[0].extraMods[key], value)
+      }
+    }
+  }
+}
+for (const count of [2, 0, { toString: null }, '2', null, undefined]) {
+  const legacySlots = withRowCount(count).slots
+  const parsed = normalizeLegacyFlowSlots(legacySlots)
+  if (typeof count === 'number') {
+    assert.equal(activeFlowVariant(parsed).slots[0].flow[0].count, count)
+  } else {
+    assert.equal(parsed.activeId, null)
+    assert.deepEqual(JSON.parse(flowVariantRecoveryFile(parsed.variants[0])).raw.slots, legacySlots)
+  }
+}
+assert.equal(activeFlowVariant(normalizeLegacyFlowSlots([])).slots.length, 0)
+assert.deepEqual(activeFlowVariant(normalizeLegacyFlowSlots([{ flow: [] }])).slots, [{ prepared: [], flow: [] }])
 
 const copy = duplicateFlowSlots(a.slots)
 copy[0].flow[0].buffOverrides.disabledEffectIds.push('only-copy')

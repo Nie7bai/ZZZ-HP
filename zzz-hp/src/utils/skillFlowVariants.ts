@@ -26,7 +26,14 @@ function usableBuffOverride(value: unknown): boolean {
   )
 }
 
-const finiteCount = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const finiteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+function usablePreparedExtraMods(value: unknown): boolean {
+  if (value == null) return true
+  if (!record(value)) return false
+  const fields = ['baseMult', 'settlementMult', 'dmgBonus', 'critRate', 'critDmg'] as const
+  return fields.every(key => value[key] == null || finiteNumber(value[key]))
+}
+
 const agentKeys = ['anomalyPowerAgentId', 'triggerAgentId']
 const validMember = (row: Record<string, unknown>) =>
   stringFields(row, ['memberKey', 'skillId', ...agentKeys])
@@ -39,14 +46,14 @@ function usableSlots(value: unknown): value is SchemeSlot[] {
     Array.isArray(slot.flow) &&
     list(slot.prepared, row =>
       typeof row.id === 'string' && stringFields(row, ['skillId', 'skillGroupId', 'alias', 'skillSource', ...agentKeys])
-      && (row.extraMods == null || record(row.extraMods)) && list(row.memberAgents, validMember),
+      && usablePreparedExtraMods(row.extraMods) && list(row.memberAgents, validMember),
     ) &&
     list(slot.flow, row =>
-      typeof row.id === 'string' && typeof row.preparedId === 'string' && finiteCount(row.count) &&
+      typeof row.id === 'string' && typeof row.preparedId === 'string' && finiteNumber(row.count) &&
       stringFields(row, ['ownerAgentId', 'staggerPhase', 'critMode', 'elementOverride', ...agentKeys])
       && usableBuffOverride(row.buffOverrides)
       && list(row.memberOverrides, member => validMember(member)
-        && (member.count == null || finiteCount(member.count)) && usableBuffOverride(member.buffOverrides)),
+        && (member.count == null || finiteNumber(member.count)) && usableBuffOverride(member.buffOverrides)),
     ) &&
     new Set(slot.prepared.map(row => row.id)).size === slot.prepared.length &&
     new Set(slot.flow.map(row => row.id)).size === slot.flow.length,
@@ -89,6 +96,21 @@ export function normalizeFlowVariantArchive(value: unknown): SkillFlowVariantArc
   })
   const editable = variants.filter(row => row.kind === 'editable')
   return { activeId: editable.find(row => row.id === value.activeId)?.id ?? editable[0]?.id ?? null, variants }
+}
+
+/** 老存档允许略去空数组，仍按同一套编排规则校验；损坏时保留补齐前的原文。 */
+export function normalizeLegacyFlowSlots(slots: unknown): SkillFlowVariantArchive {
+  const variant = { id: 'initial', name: '流程 1', kind: 'editable', slots }
+  const filled = slots == null ? [] : Array.isArray(slots)
+    ? slots.map(slot => record(slot) ? { ...slot, prepared: slot.prepared ?? [], flow: slot.flow ?? [] } : slot)
+    : slots
+  const normalized = normalizeFlowVariantArchive({
+    activeId: variant.id,
+    variants: [{ ...variant, slots: filled }],
+  })
+  const initial = normalized.variants[0]
+  if (initial?.kind === 'isolated') initial.rawJson = JSON.stringify(variant)
+  return normalized
 }
 
 export function isEditableFlow(variant: SkillFlowVariant): variant is EditableSkillFlowVariant {

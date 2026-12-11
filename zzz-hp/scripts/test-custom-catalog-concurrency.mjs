@@ -276,6 +276,32 @@ console.log('[6] 两实例同版本拒绝陈旧提交')
   storageB.close()
 }
 
+// 组删除已成功、仅提交后的重读失败：不能把错误当成删库失败。
+{
+  const groupId = 'post-commit-read-fault'
+  const memberId = 'post-commit-private'
+  await store.upsertCustomSkillGroupDoc(groupDoc({ id: groupId }))
+  await store.upsertCustomSkillDoc(skillDoc({ id: memberId, ownerGroupId: groupId }))
+  const previous = defaultStorage.readCustomSkillsAndGroups
+  let reads = 0
+  defaultStorage.readCustomSkillsAndGroups = async function () {
+    if (++reads === 2) throw new DOMException('synthetic post-commit failure', 'NotAllowedError')
+    return previous.call(this)
+  }
+  let removed
+  try {
+    removed = await store.removeCustomSkillGroupDoc(groupId)
+  } finally {
+    defaultStorage.readCustomSkillsAndGroups = previous
+  }
+  const reopened = await defaultStorage.readCustomSkillsAndGroups()
+  check('删除已提交、目录重读失败时仍可确认组与私有招式已删除',
+    reads === 2 && removed?.includes(memberId)
+    && !store.findSkillGroup(groupId) && !store.findSkill(memberId)
+    && !reopened.customGroups.some(g => g.id === groupId)
+    && !reopened.customSkills.some(s => s.id === memberId))
+}
+
 console.log('')
 console.log(`结果：${passed} 通过 / ${failed} 失败`)
 process.exitCode = failed > 0 ? 1 : 0
