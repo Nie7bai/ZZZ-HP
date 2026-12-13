@@ -182,11 +182,6 @@ export function computeDisorderZones(options: {
   zoneMultOverride?: number | null
   zoneMultFactorOverride?: number | null
   anomalyBaseExpected: number
-  /**
-   * 附加伤害（已含「异常基础 / 基础攻击」补乘后的固定值）：
-   * 加在 `异常基础 × 紊乱倍率区` 之后、子类增伤与暴击之前。
-   */
-  additionalAfterZone?: number
 }): DisorderZones {
   const panel = options.panel
   const multPanel = options.multPanel
@@ -211,14 +206,43 @@ export function computeDisorderZones(options: {
   }
 
   const crit = computeAnomalyCritZones(panel.disorderCritRate, panel.disorderCritDmg)
-  const preCrit =
-    (options.anomalyBaseExpected * zone + (options.additionalAfterZone ?? 0)) * dmgBonusZone
+  const preCrit = options.anomalyBaseExpected * zone * dmgBonusZone
   return {
     dmgBonusZone,
     baseMultRatio,
     compMultRatio,
     multFactor,
     zone,
+    ...crit,
+    ...splitCritExpectations(preCrit, crit),
+  }
+}
+
+export interface AdditionalDamageZones extends AnomalyCritZones, AnomalyExpectedZones {
+  dmgBonusZone: number
+}
+
+/**
+ * 附加伤害段（Spec §3.1—§3.2）：基值由调用方按触发者局内精通取整后传入，
+ * 乘整份异常公共乘区（增伤/防御/抗性/失衡/易伤/精通区/等级区/特殊，不含基础攻击项），
+ * 再按紊乱增伤与紊乱暴击结算三档。不乘紊乱倍率区。
+ */
+export function computeAdditionalDamageZones(options: {
+  /** 紊乱增伤与紊乱暴击字段来源（异常类触发者，与紊乱段同一份口径） */
+  panel: DisorderBonusPanel
+  /** 单次命中基值：round(触发者局内精通 × 固定倍率% / 100 × 修正% / 100) */
+  baseDamage: number
+  /** 异常公共乘区（不含基础攻击项，来自异常强度提供者面板与事件共用项） */
+  anomalyCommonFactor: number
+}): AdditionalDamageZones {
+  const dmgBonusZone = 1 + options.panel.disorderDmgBonus / 100
+  const crit = computeAnomalyCritZones(
+    options.panel.disorderCritRate,
+    options.panel.disorderCritDmg,
+  )
+  const preCrit = options.baseDamage * options.anomalyCommonFactor * dmgBonusZone
+  return {
+    dmgBonusZone,
     ...crit,
     ...splitCritExpectations(preCrit, crit),
   }

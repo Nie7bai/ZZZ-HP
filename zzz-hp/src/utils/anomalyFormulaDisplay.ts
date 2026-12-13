@@ -2,6 +2,7 @@ import type { AnomalyDamageSubKind, DamageEventCritMode } from '@/types/calculat
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { pickEventCritMultiplier, pickEventDamage } from '@/utils/damageEvent'
 import { customZoneLabel, customZoneResults, zoneLabel } from '@/zones/display'
+import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 
 export interface AnomalyFormulaAgentLabels {
   /**
@@ -49,6 +50,7 @@ export type AlignedAnomalyFormulaKey =
   | 'radianceMutation'
   | 'disorderExpected'
   | 'turbulenceExpected'
+  | 'additionalDamageExpected'
 
 export interface AlignedAnomalyFormulaGroup {
   key: AlignedAnomalyFormulaKey
@@ -158,6 +160,29 @@ export function buildAlignedAnomalyFormulaGroups(
       },
     ],
     result: formatNumber(pickEventDamage(p, 'disorder', critMode)),
+  }
+  const additionalDamage: AlignedAnomalyFormulaGroup = {
+    key: 'additionalDamageExpected',
+    title: ADDITIONAL_DAMAGE_LABEL,
+    agentLabel: labels?.bonusAgent,
+    terms: [
+      {
+        label: `${ADDITIONAL_DAMAGE_LABEL}基值（含倍率）`,
+        value: formatFormulaNumber(p.additionalDamageBase ?? 0),
+        tipsKey: 'additionalDamageBase',
+      },
+      {
+        label: '紊乱增伤区',
+        value: formatFormulaNumber(p.disorderDmgBonusZone),
+        tipsKey: 'disorderDmgBonusZone',
+      },
+      {
+        label: '紊乱暴击区',
+        value: formatFormulaNumber(pickEventCritMultiplier(p, 'additionalDamage', critMode)),
+        tipsKey: 'disorderCritZone',
+      },
+    ],
+    result: formatNumber(pickEventDamage(p, 'additionalDamage', critMode)),
   }
   const turbulence: AlignedAnomalyFormulaGroup = {
     key: 'turbulenceExpected',
@@ -290,6 +315,7 @@ export function buildAlignedAnomalyFormulaGroups(
     turbulence,
     anomalyRelease: release,
     radiance: radianceChain,
+    additionalDamage,
   }[sub]
   damageGroup.terms.push(...customZoneResults(p).map((zone) => ({
     label: customZoneLabel(zone),

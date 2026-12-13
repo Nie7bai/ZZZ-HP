@@ -1,0 +1,215 @@
+/**
+ * 陈旧标签整理写入的并发保护回归（P4B4）
+ *
+ * 覆盖：旧标签（界面展示版本陈旧）删除 / 目录树 / 粘贴时，必须带上界面展示的 expected，
+ * 被数据层以版本冲突拒绝，且被拒后整库与当前项完全不变；刷新目录后按最新展示版本可正常操作。
+ *
+ * 运行：node node_modules/vite-node/vite-node scripts/test-damage-calc-catalog-stale-tab.mjs
+ */
+import { IDBFactory } from 'fake-indexeddb'
+
+globalThis.indexedDB = new IDBFactory()
+
+const {
+  createCalculatorStorage,
+  StorageVersionConflictError,
+} = await import('../src/utils/calculatorStorage.ts')
+const {
+  readCatalogSnapshot,
+  readCatalogScheme,
+  catalogExpectedFromSnapshot,
+  saveCatalogScheme,
+  deleteCatalogItems,
+  deleteCatalogFolder,
+  pasteCatalogItems,
+} = await import('../src/utils/damageCalcCatalog.ts')
+
+let passed = 0
+let failed = 0
+function check(name, ok, detail = '') {
+  if (ok) {
+    passed += 1
+    console.log(`  PASS  ${name}${detail ? ` — ${detail}` : ''}`)
+  } else {
+    failed += 1
+    console.log(`  FAIL  ${name}${detail ? ` — ${detail}` : ''}`)
+  }
+}
+
+function teamSlot(agentId) {
+  return {
+    agentId,
+    rank: 0,
+    wengineId: `w-${agentId}`,
+    wengineRefine: 1,
+    twoPieceDriveDiscId: '',
+    fourPieceDriveDiscId: '',
+  }
+}
+function scheme(id, folder, order, over = {}) {
+  const name = id.slice(id.lastIndexOf('/') + 1)
+  return {
+    id,
+    name,
+    savedAt: 1000 + order,
+    teamSlots: [teamSlot('a'), teamSlot('b')],
+    activeSlot: 0,
+    selectedBangbooId: 'none',
+    bangbooRefine: 1,
+    panelCalcMode: 'optimal',
+    panelState: { externalPanel: {}, enemyInput: {} },
+    slots: [{ prepared: [{ id: 'p1', skillId: 'skill-a', skillSource: 'custom' }], flow: [{ id: 'f1' }] }],
+    folder,
+    order,
+    ...over,
+  }
+}
+
+const seedStore = {
+  version: 4,
+  dirs: {
+    '/组A': { createdAt: 10, order: 0 },
+    '/组B': { createdAt: 20, order: 1 },
+  },
+  schemes: {
+    's:/根方案': scheme('s:/根方案', '', 0),
+    's:/组A/方案一': scheme('s:/组A/方案一', '/组A', 0),
+    's:/组A/方案二': scheme('s:/组A/方案二', '/组A', 1),
+  },
+}
+
+let dbSeq = 0
+async function makeMigratedStorage() {
+  const factory = new IDBFactory()
+  const databaseName = `zzz-hp-catalog-stale-test-${++dbSeq}`
+  const storage = createCalculatorStorage({ factory, databaseName })
+  await storage.initializeMigration({
+    data: { store: seedStore, loadedSchemeId: 's:/组A/方案一' },
+  })
+  return { factory, databaseName, storage }
+}
+
+const snapshotJson = async (storage) => JSON.stringify(await storage.readFullSnapshot())
+console.log('[1] 旧标签删除已被其他标签页更新的方案')
+{
+  const { factory, databaseName, storage } = await makeMigratedStorage()
+  const otherTab = createCalculatorStorage({ factory, databaseName })
+  const schemeId = 's:/组A/方案一'
+  // 旧标签界面展示的版本（另一个标签页还没写入）
+  const staleSnapshot = await readCatalogSnapshot(storage)
+  await saveCatalogScheme({
+    storage: otherTab,
+    entry: scheme(schemeId, '/组A', 0, { selectedBangbooId: 'other-tab' }),
+  })
+  const before = await snapshotJson(storage)
+  let conflict = null
+  try {
+    await deleteCatalogItems({
+      storage,
+      paths: [schemeId],
+      expected: catalogExpectedFromSnapshot(staleSnapshot, { schemeIds: [schemeId] }),
+    })
+  } catch (caught) {
+    conflict = caught
+  }
+  check('旧标签删除被版本冲突拒绝', conflict instanceof StorageVersionConflictError)
+  const schemeConflict = conflict?.conflicts?.find(
+    (item) => item.scope === 'scheme' && item.key === schemeId,
+  )
+  check(
+    '冲突指向该方案的显示版本与实际版本',
+    !!schemeConflict && schemeConflict.actual > schemeConflict.expected,
+  )
+  check('被拒后整库与当前项无任何变化', (await snapshotJson(storage)) === before)
+  const body = await readCatalogScheme(schemeId, storage)
+  check('另一标签页刚改的正文仍在', body?.entry.selectedBangbooId === 'other-tab')
+}
+
+console.log('[2] 刷新目录后按最新展示版本重新删除')
+{
+  const { factory, databaseName, storage } = await makeMigratedStorage()
+  const otherTab = createCalculatorStorage({ factory, databaseName })
+  const schemeId = 's:/组A/方案一'
+  await saveCatalogScheme({
+    storage: otherTab,
+    entry: scheme(schemeId, '/组A', 0, { selectedBangbooId: 'other-tab' }),
+  })
+  // 点「刷新目录」后父组件拿到的最新快照
+  const refreshed = await readCatalogSnapshot(storage)
+  const result = await deleteCatalogItems({
+    storage,
+    paths: [schemeId],
+    expected: catalogExpectedFromSnapshot(refreshed, { schemeIds: [schemeId] }),
+  })
+  check('按最新展示版本删除成功', result.changed)
+  check('方案已删除', (await readCatalogScheme(schemeId, storage)) === null)
+}
+
+console.log('[3] 旧标签的整库版本让粘贴被拒')
+{
+  const { factory, databaseName, storage } = await makeMigratedStorage()
+  const otherTab = createCalculatorStorage({ factory, databaseName })
+  const staleSnapshot = await readCatalogSnapshot(storage)
+  await saveCatalogScheme({ storage: otherTab, entry: scheme('s:/组B/新方案', '/组B', 0) })
+  const before = await snapshotJson(storage)
+  let conflict = null
+  try {
+    await pasteCatalogItems({
+      storage,
+      op: 'copy',
+      paths: ['s:/组A/方案一'],
+      targetFolder: '/组B',
+      expected: catalogExpectedFromSnapshot(staleSnapshot, { includeStoreRevision: true }),
+    })
+  } catch (caught) {
+    conflict = caught
+  }
+  check(
+    '陈旧粘贴被整库版本冲突拒绝',
+    conflict instanceof StorageVersionConflictError &&
+      conflict.conflicts.some((item) => item.scope === 'store'),
+  )
+  check('被拒后数据无变化', (await snapshotJson(storage)) === before)
+}
+
+console.log('[4] 旧标签的整库版本让目录删除被拒')
+{
+  const { factory, databaseName, storage } = await makeMigratedStorage()
+  const otherTab = createCalculatorStorage({ factory, databaseName })
+  const staleSnapshot = await readCatalogSnapshot(storage)
+  await saveCatalogScheme({ storage: otherTab, entry: scheme('s:/组A/方案三', '/组A', 2) })
+  const before = await snapshotJson(storage)
+  let conflict = null
+  try {
+    await deleteCatalogFolder({
+      storage,
+      path: '/组A',
+      expected: catalogExpectedFromSnapshot(staleSnapshot, { includeStoreRevision: true }),
+    })
+  } catch (caught) {
+    conflict = caught
+  }
+  check('陈旧目录删除被整库版本冲突拒绝', conflict instanceof StorageVersionConflictError)
+  check('被拒后目录与方案均无变化', (await snapshotJson(storage)) === before)
+  const snapshot = await readCatalogSnapshot(storage)
+  check('目录与原方案仍在', !!snapshot.directories['/组A'] && snapshot.schemeList.length === 4)
+}
+
+console.log('[5] 不带 expected 的旧计划仍直接写入（保护只来自界面展示版本）')
+{
+  const { factory, databaseName, storage } = await makeMigratedStorage()
+  const otherTab = createCalculatorStorage({ factory, databaseName })
+  const schemeId = 's:/组A/方案一'
+  await saveCatalogScheme({
+    storage: otherTab,
+    entry: scheme(schemeId, '/组A', 0, { selectedBangbooId: 'other-tab' }),
+  })
+  const result = await deleteCatalogItems({ storage, paths: [schemeId] })
+  check(
+    '不带 expected 时删除直接生效',
+    result.changed && (await readCatalogScheme(schemeId, storage)) === null,
+  )
+}
+
+console.log(`\n结果：${passed} 通过，${failed} 失败`)
+if (failed > 0) process.exitCode = 1

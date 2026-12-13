@@ -8,7 +8,7 @@
  * - 属性 → 字段固定映射，conditions 只写条件、从不改写字段。
  */
 
-/** 第二级伤害类型（按界面顺序：直伤 3 + 异常 5） */
+/** 第二级伤害类型（按界面顺序：直伤 3 + 异常 5 + 附加伤害 1） */
 export const BUFF_DAMAGE_TYPES = [
   'normal',
   'pierce',
@@ -18,6 +18,7 @@ export const BUFF_DAMAGE_TYPES = [
   'disorder',
   'radiance',
   'anomalyRelease',
+  'additionalDamage',
 ]
 
 const DAMAGE_TYPE_SET = new Set(BUFF_DAMAGE_TYPES)

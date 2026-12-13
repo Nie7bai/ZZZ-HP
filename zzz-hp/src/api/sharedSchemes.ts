@@ -28,10 +28,20 @@ export interface SharedSchemeDoc {
   dependencies?: SharedSchemeDependencies
 }
 
+export interface SharedSchemeRecoverySummary {
+  id: string
+  sourceKey: string
+  name: string
+  reason: string
+  firstSeenAt?: string
+}
+
 export interface SharedSchemeImportSummary {
   mode: 'merge' | 'replace'
   imported: number
   skipped: number
+  quarantined?: number
+  replaced?: boolean
   ids: string[]
 }
 
@@ -69,13 +79,15 @@ export async function fetchSharedSchemes(): Promise<SharedSchemeDoc[]> {
   return data.schemes ?? []
 }
 
-export async function fetchAdminSharedSchemes(): Promise<SharedSchemeDoc[]> {
-  const data = await requestJson<{ schemes: SharedSchemeDoc[] }>(
-    '/api/shared-schemes/admin',
-    {},
-    { admin: true },
-  )
-  return data.schemes ?? []
+export async function fetchAdminSharedSchemes(): Promise<{
+  schemes: SharedSchemeDoc[]
+  quarantined?: SharedSchemeRecoverySummary[]
+}> {
+  return requestJson('/api/shared-schemes/admin', {}, { admin: true })
+}
+
+export function fetchSharedSchemeRecovery(id: string): Promise<unknown> {
+  return requestJson(`/api/shared-schemes/admin/recovery/${encodeURIComponent(id)}`, {}, { admin: true })
 }
 
 export async function importSharedSchemesFile(

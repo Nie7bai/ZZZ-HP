@@ -22,5 +22,7 @@ export function skillEventMultiplierSource(damageType: SkillDamageType): string 
       return '异常强度提供者的乱流基础倍率与时间补偿'
     case 'radiance':
       return '本次触发者的耀变倍率'
+    case 'additionalDamage':
+      return '本次异常类触发者的异常精通与本招固定倍率'
   }
 }

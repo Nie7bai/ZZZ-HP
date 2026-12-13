@@ -81,18 +81,20 @@ test('zone_key 格式：内置键或 custom:<slug>，其余拒绝', () => {
   assert.equal(isCustomZoneKey('dmgMultiplier'), false)
 })
 
-test('primitive 白名单包含两种自定义百分比算法与附加伤害，拒绝未知算法', () => {
+test('primitive 白名单包含两种自定义百分比算法，退役附加伤害与原未知算法被拒', () => {
   assert.deepEqual([...ZONE_PRIMITIVES], [
     'percentSum',
     'scaledPercentSum',
     'panel.percent',
     'stagger',
     'vulnerable',
-    'additionalDamage',
   ])
   for (const primitive of ZONE_PRIMITIVES) {
     assert.equal(validateZonePrimitive(primitive), primitive)
   }
+  // 附加伤害已改为独立招式类型，旧附加项 primitive 走既有无效校验路径
+  assert.equal(ZONE_PRIMITIVES.includes('additionalDamage'), false)
+  assert.throws(() => validateZonePrimitive('additionalDamage'), /primitive 不在白名单/)
   assert.throws(() => validateZonePrimitive('sumPercent'), /primitive 不在白名单/)
   assert.throws(() => validateZonePrimitive(''), /primitive 不能为空/)
 })

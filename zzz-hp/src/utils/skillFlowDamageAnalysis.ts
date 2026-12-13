@@ -18,6 +18,7 @@ const DAMAGE_TYPE_COLORS: Record<BuffDamageType, string> = {
   disorder: '#9b7ed9',
   radiance: '#d46a6a',
   anomalyRelease: '#5b8def',
+  additionalDamage: '#c08457',
 }
 
 export interface SkillFlowDamageSlice {

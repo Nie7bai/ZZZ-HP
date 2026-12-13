@@ -25,7 +25,7 @@ import { schemeActivePanels, schemeAffixInputs } from '../src/utils/agentPanelSo
 import { BUFFS_JSON, artifactPath, resolveSchemePath } from './_paths.mjs'
 
 const BUFFS = BUFFS_JSON
-/** 方案库参考配置：fixture 放开发目录 artifacts/profiles（见 dev-docs/scripts-conventions.md） */
+/** 方案库参考配置：fixture 放开发目录 artifacts/profiles（见 dev-docs/workflow/scripts-conventions.md） */
 const DEFAULT_SCHEME_FILE = 'zzz-hp-schemes-2026-09-10.json'
 
 const schemeFile = resolveSchemePath(process.argv[2], DEFAULT_SCHEME_FILE)

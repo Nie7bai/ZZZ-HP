@@ -1,3 +1,12 @@
+import {
+  formatLegacyDecodeIssues,
+  LegacyStorageDecodeError,
+  parseLegacyStorageJson,
+} from '@/utils/legacyStorageDecode'
+import type {
+  LegacyDecodeMode,
+  LegacyStorageDecodeIssue,
+} from '@/utils/legacyStorageDecode'
 import type { SkillGroup, SkillGroupMember, SkillSource } from '@/types/calculator'
 import type {
   FlowGroupMemberOverride,
@@ -96,16 +105,78 @@ export function replaceCustomSkillGroups(list: SkillGroup[]): SkillGroup[] {
   return next
 }
 
+/**
+ * 把 `zzz-hp-skill-groups-custom` 的原始值解码为自建技能组（纯函数，不读写存储）。
+ *
+ * 复用既有校验：`normalizeSkillGroup` 负责字段归一化与组成员排序。
+ *
+ * - `raw` 为 null 表示键缺失，返回空列表；已存在但为空串、损坏 JSON、非数组容器或
+ *   无效记录（非对象、缺 ID / 名称）抛 `LegacyStorageDecodeError`，带来源键与索引 / 组 ID；
+ * - 宽松模式只给旧公开入口使用，保留原有「坏记录跳过」的容错。
+ */
+export function decodeLegacyCustomSkillGroups(raw: string | null): SkillGroup[] {
+  return decodeCustomSkillGroupsCore(raw, 'strict')
+}
+
+function decodeCustomSkillGroupsCore(
+  raw: string | null,
+  mode: LegacyDecodeMode,
+): SkillGroup[] {
+  const strict = mode === 'strict'
+  if (raw == null) return []
+  if (raw === '') {
+    if (!strict) return []
+    throw new LegacyStorageDecodeError(
+      'customSkillGroups',
+      '已存在的值为空字符串，无法解释为自建技能组列表',
+    )
+  }
+  const parsed = parseLegacyStorageJson(raw, 'customSkillGroups')
+  if (!Array.isArray(parsed)) {
+    if (!strict) return []
+    throw new LegacyStorageDecodeError('customSkillGroups', '自建技能组存储不是数组')
+  }
+  const groups: SkillGroup[] = []
+  const issues: LegacyStorageDecodeIssue[] = []
+  parsed.forEach((item, index) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      if (strict) issues.push({ index, message: '自建技能组记录必须是对象' })
+      return
+    }
+    const record = item as Record<string, unknown>
+    const group = normalizeSkillGroup(record)
+    if (!group) {
+      if (strict) {
+        issues.push({
+          index,
+          id: String(record.id ?? '').trim() || undefined,
+          message: '自建技能组缺少 ID 或名称',
+        })
+      }
+      return
+    }
+    groups.push({ ...group, source: 'custom' as const })
+  })
+  if (issues.length) {
+    throw new LegacyStorageDecodeError(
+      'customSkillGroups',
+      formatLegacyDecodeIssues(issues),
+      issues,
+    )
+  }
+  return groups
+}
+
 export function loadCustomSkillGroups(): SkillGroup[] {
   if (typeof localStorage === 'undefined') return []
+  let raw: string | null = null
   try {
-    const parsed = JSON.parse(localStorage.getItem(CUSTOM_GROUPS_KEY) ?? '[]')
-    if (!Array.isArray(parsed)) return []
-    return parsed
-      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
-      .map(normalizeSkillGroup)
-      .filter((item): item is SkillGroup => item != null)
-      .map((item) => ({ ...item, source: 'custom' as const }))
+    raw = localStorage.getItem(CUSTOM_GROUPS_KEY)
+  } catch {
+    return []
+  }
+  try {
+    return decodeCustomSkillGroupsCore(raw, 'lenient')
   } catch {
     return []
   }

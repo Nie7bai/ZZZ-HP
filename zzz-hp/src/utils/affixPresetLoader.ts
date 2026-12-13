@@ -1,6 +1,6 @@
 import { fetchAffixPreset } from '@/api/affixPreset'
 import {
-  freezePendingAffixLibrarySets,
+  freezeAffixLibrariesWithLock,
   parseAffixPresetEntries,
   parseAffixPresetGroups,
   setServerAffixPreset,
@@ -34,9 +34,9 @@ let inflight: Promise<number> | null = null
 export function ensureAffixPresetLoaded(): Promise<number> {
   if (!inflight) {
     inflight = fetchAffixPreset()
-      .then((snapshot) => {
+      .then(async (snapshot) => {
         const skipped = setServerAffixPreset(snapshot)
-        freezePendingAffixLibrarySets()
+        await freezeAffixLibrariesWithLock()
         return skipped
       })
       .catch(() => {

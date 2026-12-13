@@ -19,6 +19,7 @@ import { useDefenseCompareStore } from '@/stores/defenseCompare'
 import type { DefenseVariant } from '@/types/defense'
 import { modeTitles, type ModeKey } from '@/types/history'
 import { createRequestEpoch } from '@/utils/requestEpoch'
+import { HP_CONVERTED_LABEL } from '@/utils/defenseHpConvert'
 
 type DefenseRemoveMode = 'direct' | 'menu'
 
@@ -92,14 +93,14 @@ const chartPoints = computed(() =>
 
 const panelDesc = computed(() => {
   if (props.mode === 'deduction') {
-    return '添加任意战斗节点，对比各节点总血量与相对膨胀；可勾选 953 防御换算（T）；输入期数号可一键添加该期全部节点'
+    return `添加任意战斗节点，对比各节点总血量与相对膨胀；可勾选 ${HP_CONVERTED_LABEL}（T）；输入期数号可一键添加该期全部节点`
   }
   if (isDefenseMode.value) {
     return '添加任意期数，对比最后一防线总血量与相对膨胀变化；点击图表数据点可移除期数'
   }
   return isHardMode.value
-    ? '添加任意期数，对比绝境模式总血量与相对膨胀变化；可勾选 953 防御换算（T）'
-    : '添加任意期数，对比总血量与相对膨胀变化；可勾选 953 防御换算（T）'
+    ? `添加任意期数，对比绝境模式总血量与相对膨胀变化；可勾选 ${HP_CONVERTED_LABEL}（T）`
+    : `添加任意期数，对比总血量与相对膨胀变化；可勾选 ${HP_CONVERTED_LABEL}（T）`
 })
 
 const panelHeading = computed(() => {

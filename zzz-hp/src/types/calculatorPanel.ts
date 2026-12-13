@@ -19,7 +19,7 @@ export interface PanelStats {
    * 它不进伤害乘区，是**转模来源属性**：青衣「额外能力：阳关三叠」读局内冲击力
    * `(冲击力 − 120) × 600% → 攻击`，莱特的额外能力 / 影画 2 / 影画 6 读自行设置的冲击力。
    * 改动前 `PanelStats` 没有这个字段，转模取值恒为 0（青衣那条实测就是 0）。
-   * 口径与缺口见 `dev-docs/affix-calc-manual.md` §1.9。
+   * 口径与缺口见 `dev-docs/calculator/affixes/affix-calc-manual.md` §1.9。
    */
   impact: number
   /** 异常掌控（不进伤害乘区） */

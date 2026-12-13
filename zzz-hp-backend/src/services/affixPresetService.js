@@ -383,14 +383,8 @@ export async function listAffixPreset(schemeName) {
   }
 }
 
-/**
- * 整份替换**一套方案**的内容（管理端「保存」用）。
- *
- * 语义是**覆盖**：这套方案现有的条目与分组全部清掉，换成传入的那份；
- * 其他方案不受影响。用事务保证「清空 + 写入」要么都成、要么都不成 ——
- * 中途失败留下半份数据会让前端拿到残缺预设，比整体失败更难排查。
- */
-export async function replaceAffixPreset({ scheme, entries, groups }) {
+// 预检与实际写入共用，备份恢复先校验所有方案，再触库。
+export function prepareAffixPresetReplacement({ entries, groups }) {
   const entryList = Array.isArray(entries)
     ? entries.map((doc, index) => prepareCurrentSkillTargetDocument(doc, `第 ${index + 1} 条词条`))
     : []
@@ -401,11 +395,66 @@ export async function replaceAffixPreset({ scheme, entries, groups }) {
   assertUniqueSortValues(entryList, '条目', '条')
   assertUniqueSortValues(groupList, '分组', '个分组')
 
-  await ensureTables()
-  const schemeName = await resolveSchemeName(scheme)
+  const preparedEntries = entryList.map((doc, index) => {
+    const label = `第 ${index + 1} 条词条`
+    const effectJson = effectJsonForDoc(doc)
+    if (!effectJson) {
+      throw new Error(
+        `第 ${index + 1} 条缺少效果模板且无法从目标编出（id=${String(doc.id ?? '').trim() || '空'}）`,
+      )
+    }
+    if (effectJson.allocation === 'effect') {
+      assertEffectSkillConditions(effectJson.spec?.conditions, `${label}的效果模板`)
+    }
+    const target = derivedTargetForDoc(doc, effectJson)
+    const raw =
+      doc.raw && typeof doc.raw === 'object'
+        ? { ...doc.raw, ...doc, target, effectJson }
+        : { ...doc, target, effectJson }
+    delete raw.raw
+    return { doc, target, raw, effectJson }
+  })
+  return { preparedEntries, groupList }
+}
+
+async function inAffixPresetTransaction(action, run) {
   const conn = await pool.getConnection()
+  let started = false
+  let discard = false
   try {
     await conn.beginTransaction()
+    started = true
+    await run(conn)
+    await conn.commit()
+  } catch (err) {
+    if (started) {
+      try {
+        await conn.rollback()
+      } catch (rollbackError) {
+        discard = true
+        throw new AggregateError([err, rollbackError], `官方词条预设${action}失败，无法确认回滚`)
+      }
+    }
+    throw err
+  } finally {
+    if (discard) conn.destroy()
+    else conn.release()
+  }
+}
+
+/**
+ * 整份替换**一套方案**的内容（管理端「保存」用）。
+ *
+ * 语义是**覆盖**：这套方案现有的条目与分组全部清掉，换成传入的那份；
+ * 其他方案不受影响。用事务保证「清空 + 写入」要么都成、要么都不成 ——
+ * 中途失败留下半份数据会让前端拿到残缺预设，比整体失败更难排查。
+ */
+export async function replaceAffixPreset({ scheme, entries, groups }) {
+  const { preparedEntries, groupList } = prepareAffixPresetReplacement({ entries, groups })
+
+  await ensureTables()
+  const schemeName = await resolveSchemeName(scheme)
+  await inAffixPresetTransaction('保存', async (conn) => {
     // 方案登记行兜底：调用方给的方案名若还没登记（例如脚本直接灌），这里补上
     const [registered] = await conn.query(
       `SELECT name FROM ${SCHEME_TABLE} WHERE name = ? LIMIT 1`,
@@ -422,23 +471,7 @@ export async function replaceAffixPreset({ scheme, entries, groups }) {
     }
     await conn.query(`DELETE FROM ${ENTRY_TABLE} WHERE scheme = ?`, [schemeName])
     await conn.query(`DELETE FROM ${GROUP_TABLE} WHERE scheme = ?`, [schemeName])
-    for (const [index, doc] of entryList.entries()) {
-      const label = `第 ${index + 1} 条词条`
-      const effectJson = effectJsonForDoc(doc)
-      if (!effectJson) {
-        throw new Error(
-          `第 ${index + 1} 条缺少效果模板且无法从目标编出（id=${String(doc.id ?? '').trim() || '空'}）`,
-        )
-      }
-      if (effectJson.allocation === 'effect') {
-        assertEffectSkillConditions(effectJson.spec?.conditions, `${label}的效果模板`)
-      }
-      const target = derivedTargetForDoc(doc, effectJson)
-      const raw =
-        doc.raw && typeof doc.raw === 'object'
-          ? { ...doc.raw, ...doc, target, effectJson }
-          : { ...doc, target, effectJson }
-      delete raw.raw
+    for (const [index, { doc, target, raw, effectJson }] of preparedEntries.entries()) {
       await conn.query(
         `INSERT INTO ${ENTRY_TABLE}
           (scheme, id, label, target, per_roll, cap, group_name, roll_cost, enabled_by_default, sort_order, raw_json, effect_json)
@@ -478,13 +511,7 @@ export async function replaceAffixPreset({ scheme, entries, groups }) {
         ],
       )
     }
-    await conn.commit()
-  } catch (err) {
-    await conn.rollback()
-    throw err
-  } finally {
-    conn.release()
-  }
+  })
   return listAffixPreset(schemeName)
 }
 
@@ -516,9 +543,7 @@ export async function createAffixPresetScheme({ name, copyFrom }) {
     if (!source.length) throw new Error(`要复制的方案「${sourceName}」不存在`)
   }
 
-  const conn = await pool.getConnection()
-  try {
-    await conn.beginTransaction()
+  await inAffixPresetTransaction('新建', async (conn) => {
     const [maxRow] = await conn.query(
       `SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order FROM ${SCHEME_TABLE}`,
     )
@@ -540,13 +565,7 @@ export async function createAffixPresetScheme({ name, copyFrom }) {
         [schemeName, sourceName],
       )
     }
-    await conn.commit()
-  } catch (err) {
-    await conn.rollback()
-    throw err
-  } finally {
-    conn.release()
-  }
+  })
 
   const [counts] = await pool.query(
     `SELECT
@@ -592,19 +611,11 @@ export async function renameAffixPresetScheme(name, newName) {
   )
   if (duplicated.length) throw new Error(`已有同名方案「${to}」`)
 
-  const conn = await pool.getConnection()
-  try {
-    await conn.beginTransaction()
+  await inAffixPresetTransaction('重命名', async (conn) => {
     await conn.query(`UPDATE ${SCHEME_TABLE} SET name = ? WHERE name = ?`, [to, from])
     await conn.query(`UPDATE ${ENTRY_TABLE} SET scheme = ? WHERE scheme = ?`, [to, from])
     await conn.query(`UPDATE ${GROUP_TABLE} SET scheme = ? WHERE scheme = ?`, [to, from])
-    await conn.commit()
-  } catch (err) {
-    await conn.rollback()
-    throw err
-  } finally {
-    conn.release()
-  }
+  })
   return {
     name: to,
     renamedFrom: from,
@@ -630,18 +641,10 @@ export async function deleteAffixPresetScheme(name) {
   if (!rows.length) throw new Error('方案不存在')
   if (Number(rows[0].is_default)) throw new Error('默认方案不能删除')
 
-  const conn = await pool.getConnection()
-  try {
-    await conn.beginTransaction()
+  await inAffixPresetTransaction('删除', async (conn) => {
     await conn.query(`DELETE FROM ${ENTRY_TABLE} WHERE scheme = ?`, [schemeName])
     await conn.query(`DELETE FROM ${GROUP_TABLE} WHERE scheme = ?`, [schemeName])
     await conn.query(`DELETE FROM ${SCHEME_TABLE} WHERE name = ?`, [schemeName])
-    await conn.commit()
-  } catch (err) {
-    await conn.rollback()
-    throw err
-  } finally {
-    conn.release()
-  }
+  })
   return { name: schemeName, deleted: true }
 }

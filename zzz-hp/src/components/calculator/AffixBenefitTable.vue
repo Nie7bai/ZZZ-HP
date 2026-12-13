@@ -37,26 +37,7 @@ const props = withDefaults(
   { rollsPerStep: 1, loading: false },
 )
 
-const emit = defineEmits<{
-  select: [entryId: string]
-  toggleEntry: [entryId: string, enabled: boolean]
-  /** 一次改多条（弹窗里组页的「全选 / 全部取消」） */
-  toggleEntries: [entryIds: string[], enabled: boolean]
-  addEntry: [entry: Omit<AffixLibraryEntry, 'id'>]
-  updateEntry: [entryId: string, patch: Partial<AffixLibraryEntry>]
-  removeEntry: [entryId: string]
-  restoreDefaults: []
-  addGroup: [name: string, cap: number]
-  setGroupCap: [name: string, cap: number]
-  /** 开关某组的「不消耗总词条数」（普通与游戏专用都吃这条规则） */
-  setGroupExcluded: [name: string, excluded: boolean]
-  /** 批量设定某组所有条目的单词条上限（`name = ''` = 未分组）—— 由弹窗转发 */
-  setGroupEntryCaps: [name: string, cap: number]
-  renameGroup: [from: string, to: string]
-  removeGroup: [name: string]
-  /** 弹窗里做了库级变更（切库/导入等），页面应重新载入激活库并重算 */
-  librarySwitched: []
-}>()
+const emit = defineEmits<{ select: [entryId: string] }>()
 
 const showLibraryModal = ref(false)
 
@@ -344,11 +325,6 @@ function formatWeight(value: number) {
   return value.toFixed(3)
 }
 
-/** 弹窗里做了库级变更：转告页面重新载入激活库并重算 */
-function onLibrarySwitched() {
-  emit('librarySwitched')
-}
-
 </script>
 
 <template>
@@ -407,19 +383,6 @@ function onLibrarySwitched() {
       :enabled-ids="enabledIds"
       :groups="groups"
       @close="showLibraryModal = false"
-      @toggle-entry="(id, enabled) => emit('toggleEntry', id, enabled)"
-      @toggle-entries="(ids, enabled) => emit('toggleEntries', ids, enabled)"
-      @add-entry="(entry) => emit('addEntry', entry)"
-      @update-entry="(id, patch) => emit('updateEntry', id, patch)"
-      @remove-entry="(id) => emit('removeEntry', id)"
-      @restore-defaults="emit('restoreDefaults')"
-      @add-group="(name, cap) => emit('addGroup', name, cap)"
-      @set-group-cap="(name, cap) => emit('setGroupCap', name, cap)"
-      @set-group-excluded="(name, excluded) => emit('setGroupExcluded', name, excluded)"
-      @set-group-entry-caps="(name, cap) => emit('setGroupEntryCaps', name, cap)"
-      @rename-group="(from, to) => emit('renameGroup', from, to)"
-      @remove-group="(name) => emit('removeGroup', name)"
-      @switched="onLibrarySwitched"
     />
 
     <p v-if="loading" class="hint">正在计算词条收益…</p>

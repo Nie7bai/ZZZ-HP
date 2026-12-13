@@ -14,7 +14,7 @@ import type { ExtraBuffGain } from '@/utils/extraBuffCalc'
  * ```
  *
  * 三个选项的差别全在「叠不叠、叠哪一组」，除此之外没有第二套算法
- * （见 `dev-docs/affix-calc-manual.md` §4；实施见提交「计算链路统一·步骤④」）。
+ * （见 `dev-docs/calculator/affixes/affix-calc-manual.md` §4；实施见提交「计算链路统一·步骤④」）。
  *
  * `gain:` 条目不进局外面板，随选项带 `extraGains`；流程重算必须并入。
  */

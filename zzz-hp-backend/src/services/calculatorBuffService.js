@@ -238,6 +238,21 @@ export function normalizeBuffSkillTargets(value) {
   return Array.isArray(value) ? normalizeSkillTargets(value) : undefined
 }
 
+/**
+ * 现行 Buff 效果类型：固定增益、叠层、转模。
+ *
+ * 缺省（未写 / null / 空串）沿用固定增益；其余显式值（含已退役的
+ * `additionalDamage`）视为无效，由调用方按无效效果处理，禁止把旧附加倍率
+ * 回落成面板数值。
+ *
+ * @param {unknown} value
+ * @returns {'fixed' | 'stacked' | 'convert' | null} 显式无效类型返回 null
+ */
+export function normalizeBuffEffectKind(value) {
+  if (value == null || value === '') return 'fixed'
+  return value === 'fixed' || value === 'stacked' || value === 'convert' ? value : null
+}
+
 export function normalizeEffectList(rawValue, hasProvider = true) {
   // 旧个人/旧备份效果（属性异常字段旧名、旧子类类型值）在白名单校验前转换（Spec §4.4.3，幂等）。
   const value = Array.isArray(rawValue) ? migrateAttributeAnomalyNamingDeep(rawValue) : rawValue
@@ -284,6 +299,10 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
         item.applyProfession == null || String(item.applyProfession).trim() === ''
           ? null
           : String(item.applyProfession).trim()
+      // 缺省类型沿用固定增益；显式无效/已退役类型按无效效果丢弃，同组其它项及其 ID 保留。
+      // 先过滤再校验其它条件，避免已退役效果因其它字段无效而整组报错。
+      const kind = normalizeBuffEffectKind(item.kind)
+      if (kind === null) return []
       assertEffectSkillConditions(item)
       const skillTargets = normalizeBuffSkillTargets(item.skillTargets)
       const skillTargetsPendingReview = item.skillTargetsPendingReview === true
@@ -313,10 +332,7 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
           skillTargets ?? (skillTargetsPendingReview ? [] : undefined),
         ...(skillTargetsPendingReview ? { skillTargetsPendingReview: true } : {}),
         elementFilter: item.elementFilter ?? 'all',
-        kind:
-          item.kind === 'stacked' || item.kind === 'convert' || item.kind === 'additionalDamage'
-            ? item.kind
-            : 'fixed',
+        kind,
         stat,
         value: readNumber(item.value),
         stackable: Boolean(item.stackable),
@@ -330,19 +346,6 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
         })(),
 
         convert: normalizeConvert(item.convert),
-        additionalDamage: (() => {
-          const raw = item.additionalDamage
-          if (!raw || typeof raw !== 'object') return undefined
-          const levelRaw = String(raw.ratioLevelSource ?? '')
-          const perLevel = Number(raw.ratioPercentPerLevel)
-          return {
-            onlyPolarDisorder: raw.onlyPolarDisorder === true,
-            ...(['skillLevelBasic', 'skillLevelDodge', 'skillLevelAssist', 'skillLevelSpecial', 'skillLevelChainUltimate'].includes(levelRaw) ? { ratioLevelSource: levelRaw } : {}),
-            ...(Number.isFinite(perLevel) && perLevel !== 0
-              ? { ratioPercentPerLevel: perLevel }
-              : {}),
-          }
-        })(),
         enabledDefault: item.enabledDefault === false ? false : true,
         note: typeof item.note === 'string' ? item.note : '',
       }

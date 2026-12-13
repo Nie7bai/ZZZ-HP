@@ -404,7 +404,9 @@ console.log('\n[C5] 中文名与不变项')
   check('伤害类型选项里属性异常标签 = 属性异常', DAMAGE_EVENT_KIND_OPTIONS.find((item) => item.id === 'attributeAnomaly')?.label === '属性异常')
   check('不再有 id=anomaly 的类型选项', !DAMAGE_EVENT_KIND_OPTIONS.some((item) => item.id === 'anomaly'))
   check('异常类分组 id = anomalyClass', BUFF_DAMAGE_TYPE_GROUPS.find((group) => group.label === '异常类')?.id === 'anomalyClass')
-  check('异常类分组顺序：直伤 3 + 异常 5', BUFF_DAMAGE_TYPE_GROUPS.length === 2 && BUFF_DAMAGE_TYPE_GROUPS[1].types.length === 5)
+  check('伤害类型分组包含 3 个直伤与 6 个异常类', BUFF_DAMAGE_TYPE_GROUPS.length === 2 &&
+    BUFF_DAMAGE_TYPE_GROUPS[0].types.length === 3 && BUFF_DAMAGE_TYPE_GROUPS[1].types.length === 6 &&
+    BUFF_DAMAGE_TYPE_GROUPS[1].types.some(({ id }) => id === 'additionalDamage'))
   check('词条目标分组「异放」', AFFIX_TARGET_BRANCH_GROUPS.some((group) => group.label === '异放') && !AFFIX_TARGET_BRANCH_GROUPS.some((group) => group.label === '异常放'))
 
   // §3.3 保留项

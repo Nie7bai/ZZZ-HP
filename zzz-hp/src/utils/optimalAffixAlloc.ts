@@ -7,8 +7,6 @@ import type {
   BangbooBuffDoc,
   BaseDamageSource,
   BuffStatModifiers,
-  BuffEffect,
-  CharacterAttrKey,
   DamageEventKind,
   DamageEventMultOverrides,
   DriveDiscBuffDoc,
@@ -76,8 +74,7 @@ import {
   resolvePanelViewPolicyForRadiance,
 } from '@/utils/panelViewPolicy'
 import { mergeIntrinsicMultipliersOverrides, normalizeIntrinsicMultipliers } from '@/utils/skillIntrinsicMultipliers'
-import { isEffectEnabled, resolveAdditionalDamageRatio } from '@/utils/buffEffect'
-import { damageTypesOf } from '@/utils/buffDamageTypes'
+import { isEffectEnabled } from '@/utils/buffEffect'
 import {
   collectAllBuffEffects,
   isTeamBuffApplyTarget,
@@ -95,7 +92,6 @@ import {
   buildPanelSourceValuesBySlotMap,
   collectEventCandidateEffects,
   resolveCollectedEffectParameters,
-  parseSourceKeySlotIndex,
   type BuffEffectContribution,
   type ComputeFinalPanelOptions,
   type CustomProviderMods,
@@ -161,7 +157,7 @@ function disorderStaggerFloorProviderLabels(
 
 export type OptimalDamageKind = 'direct' | 'anomaly'
 
-export type OptimalAnomalyMetric = 'attributeAnomaly' | 'disorder' | 'turbulence' | 'anomalyRelease' | 'radiance'
+export type OptimalAnomalyMetric = 'attributeAnomaly' | 'disorder' | 'turbulence' | 'anomalyRelease' | 'radiance' | 'additionalDamage'
 
 export type OptimalAffixKey =
   | 'atkFlat'
@@ -438,6 +434,7 @@ export interface AnomalySweepPoint {
   turbulenceExpected: number
   anomalyReleaseExpected: number
   radianceExpected: number
+  additionalDamageExpected: number
   eventLines: OptimalEventDamageLine[]
   grandTotal: number
 }
@@ -1546,7 +1543,10 @@ export function evaluateOptimalEventDetail(
   )
   const mainlyProducerDriven =
     usesNonMainProducer &&
-    (damageType === 'disorder' || damageType === 'turbulence' || damageType === 'attributeAnomaly')
+    (damageType === 'disorder' ||
+      damageType === 'turbulence' ||
+      damageType === 'attributeAnomaly' ||
+      damageType === 'additionalDamage')
 
   if (eventNeedsTrigger && evtPowerAgentId) {
     const tSlotIndex = ctx.panelContext.teamSlots.findIndex(
@@ -1758,7 +1758,8 @@ export function evaluateOptimalEventDetail(
     damageType === 'anomalyRelease' ||
     damageType === 'radiance' ||
     damageType === 'disorder' ||
-    damageType === 'turbulence'
+    damageType === 'turbulence' ||
+    damageType === 'additionalDamage'
   const bonusFinalPanel = usesTriggerBonus ? anomalyTriggerPanel : evtFinalPanel
   const bonusExternalForTips = usesTriggerBonus ? bonusExternalPanel : ownerExternal
   const bonusBreakdownForTips = usesTriggerBonus ? bonusBreakdown : evtBreakdown
@@ -1817,41 +1818,6 @@ export function evaluateOptimalEventDetail(
     customSchemeStages.length
       ? [...damageChain.stages, ...customSchemeStages]
       : damageChain.stages
-  const schemeAdditionalTerms =
-    damageType === 'disorder'
-      ? Object.values(zoneScheme.entries)
-          .filter((entry) => entry.module === 'additionalDamage')
-          .map((entry) => {
-            const params = (entry.params ?? {}) as Record<string, unknown>
-            return {
-              stat: String(params.stat ?? 'mastery') as CharacterAttrKey,
-              ratioPercent: Number(params.ratioPercent ?? 0),
-              onlyPolarDisorder: params.onlyPolarDisorder === true,
-            }
-          })
-      : []
-  const providerSkillLevels = (sourceKey: string) => {
-    const slot = parseSourceKeySlotIndex(sourceKey)
-    const agentId = slot != null ? ctx.panelContext.teamSlots[slot]?.agentId : ''
-    return agentId
-      ? (ctx.panelContext.skillTalentLevelsByAgent?.[agentId] ?? null)
-      : null
-  }
-  const additionalDamageTerms = damageType === 'disorder'
-    ? [...schemeAdditionalTerms, ...(evtBreakdown.sources ?? []).flatMap((source) =>
-        (source.effects ?? [])
-          .filter((effect: BuffEffect) => effect.kind === 'additionalDamage')
-          .filter((effect: BuffEffect) => {
-            const types = damageTypesOf(effect)
-            return !types.length || types.includes('disorder')
-          })
-          .map((effect: BuffEffect) => ({
-            stat: effect.stat as CharacterAttrKey,
-            ratioPercent: resolveAdditionalDamageRatio(effect, providerSkillLevels(source.key)),
-            onlyPolarDisorder: effect.additionalDamage?.onlyPolarDisorder === true,
-          })),
-      )]
-    : []
   const result = computeDamageResult({
     eventDamageType: damageType,
     eventCritMode: hit.critMode,
@@ -1879,7 +1845,7 @@ export function evaluateOptimalEventDetail(
 
     combatImbueDmgBonus: evtBreakdown.combatMods.imbueDmgBonus,
     combatFinalDmgBonus: evtBreakdown.combatMods.finalDmgBonus,
-    combatAdditionalDamage: additionalDamageTerms,
+    additionalDamageMultOverride: hit.multOverrides?.additionalDamageMult,
     combatSharpenDmgBonus: evtBreakdown.combatMods.sharpenDmgBonus,
     combatSharpenCritDmgBonus: evtBreakdown.combatMods.sharpenCritDmgBonus,
     combatDmgPenalty: evtBreakdown.combatMods.dmgPenalty,
@@ -3251,6 +3217,7 @@ export function sweepAnomalyDamage(
       turbulenceExpected: evaled.result.turbulenceExpected,
       anomalyReleaseExpected: evaled.result.anomalyReleaseExpected,
       radianceExpected: evaled.result.radianceExpected,
+      additionalDamageExpected: evaled.result.additionalDamageExpected ?? 0,
       eventLines: evaled.eventLines,
       grandTotal: evaled.grandTotal,
     })
@@ -3297,6 +3264,7 @@ export async function sweepAnomalyDamageAsync(
         turbulenceExpected: swept.grandTotal,
         anomalyReleaseExpected: swept.grandTotal,
         radianceExpected: swept.grandTotal,
+        additionalDamageExpected: swept.grandTotal,
         eventLines: swept.eventLines,
         grandTotal: swept.grandTotal,
       })
@@ -3313,6 +3281,7 @@ export async function sweepAnomalyDamageAsync(
         turbulenceExpected: evaled.result.turbulenceExpected,
         anomalyReleaseExpected: evaled.result.anomalyReleaseExpected,
         radianceExpected: evaled.result.radianceExpected,
+        additionalDamageExpected: evaled.result.additionalDamageExpected ?? 0,
         eventLines: evaled.eventLines,
         grandTotal: evaled.grandTotal,
       })
@@ -3338,6 +3307,7 @@ function damageMetric(
   if (anomalyMetric === 'turbulence') return result.turbulenceExpected
   if (anomalyMetric === 'anomalyRelease') return result.anomalyReleaseExpected
   if (anomalyMetric === 'radiance') return result.radianceExpected
+  if (anomalyMetric === 'additionalDamage') return result.additionalDamageExpected ?? 0
   return result.attributeAnomalyExpected
 }
 
@@ -3709,7 +3679,7 @@ export function buildOptimalEvalContext(input: {
    * 为什么需要：默认解析是「激活面板，取不到则按配置推导」（本文件下方 `Object.fromEntries`），
    * 而面板计算链路取不到时会回落到「转模部分面板 → 默认面板」。两条链路的回落不同，
    * 合并时由调用方把自己那份解析结果传进来，保证逐位一致
-   * （见 `dev-docs/affix-calc-manual.md` §4；实施见提交「计算链路统一·步骤①」）。
+   * （见 `dev-docs/calculator/affixes/affix-calc-manual.md` §4；实施见提交「计算链路统一·步骤①」）。
    * 省略 = 保持原有解析。
    */
   slotExternalPanels?: Record<number, PanelStats>

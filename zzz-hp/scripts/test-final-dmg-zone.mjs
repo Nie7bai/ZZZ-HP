@@ -196,13 +196,13 @@ const mods = createEmptyBuffStatModifiers()
 mods.finalDmgBonus = 25
 check('战斗修饰：最终伤害透传', extractCombatMods(mods).finalDmgBonus === 25)
 
-/** 管理端目录：不锁类型，8 个伤害类型都能选 */
+/** 管理端目录中的最终伤害可用于全部伤害类型。 */
 const zone = BUFF_STAT_ZONES.find((item) => item.id === 'zone:finalDmgBonus')
 check(
   '管理端乘区目录：最终伤害（全类型可选）',
   zone?.label === '最终伤害' &&
     !zone.lockedTypes &&
-    allowedDamageTypesOf(zone).length === 8,
+    allowedDamageTypesOf(zone).length === 9 && allowedDamageTypesOf(zone).includes('additionalDamage'),
   JSON.stringify(zone ?? null),
 )
 

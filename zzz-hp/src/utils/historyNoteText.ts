@@ -25,7 +25,7 @@ export function stripNoteBullet(line: string): string {
 /** 按行拆分并去掉行首符号与空行（兼容字面量 `\n`，与场地 Buff 原文同口径） */
 export function splitNoteLines(text: string | null | undefined): string[] {
   if (!text) return []
-  return splitBuffLines(text).map((line) => stripNoteBullet(line))
+  return splitBuffLines(text).map(stripNoteBullet).filter(Boolean)
 }
 
 /**

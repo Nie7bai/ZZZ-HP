@@ -19,6 +19,7 @@ import {
   readSingleQueryValue,
 } from '@/utils/panelUrlState'
 import { createRequestEpoch } from '@/utils/requestEpoch'
+import { HP_CONVERTED_LABEL } from '@/utils/defenseHpConvert'
 
 const props = defineProps<{
   mode: ModeKey
@@ -54,11 +55,11 @@ const panelTitle = computed(() =>
 
 const panelDesc = computed(() => {
   if (isDeductionMode.value) {
-    return '每期一点：当期全部节点总血量 ÷ 当期 Boss 数（含各 STAGE，不限终局）；可勾选 953 防御换算（T）'
+    return `每期一点：当期全部节点总血量 ÷ 当期 Boss 数（含各 STAGE，不限终局）；可勾选 ${HP_CONVERTED_LABEL}（T）`
   }
   return isHardMode.value
-    ? '上方为绝境模式血量与星级线，下方为相对膨胀；可勾选 953 防御换算（T）'
-    : '上方为血量与分数线，下方为相对膨胀；可勾选 953 防御换算（T）'
+    ? `上方为绝境模式血量与星级线，下方为相对膨胀；可勾选 ${HP_CONVERTED_LABEL}（T）`
+    : `上方为血量与分数线，下方为相对膨胀；可勾选 ${HP_CONVERTED_LABEL}（T）`
 })
 
 async function loadChartData() {

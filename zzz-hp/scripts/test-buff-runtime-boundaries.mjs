@@ -441,13 +441,17 @@ cases.set('K24',async()=>{
   let lastDisplay,lastSource
   const mounted=await mountSection('OptimalAffixAllocSection',f,{
     'onUpdate:displayPanelSources':value=>{lastDisplay=value},'onUpdate:panelSourceOptions':value=>{lastSource=value},
-  },['sectionMode','affixLibraryState','affixAllocTotalRolls','runAffixAllocation','affixAllocResultStale','affixAllocEval','panelSourceSignature',
+  },['sectionMode','affixLibrarySession','affixAllocTotalRolls','runAffixAllocation','affixAllocResultStale','affixAllocEval','panelSourceSignature',
     'sweepPanelSource','directAlloc','startCalculation','runSweepRecompute','sweepNeedsCommit','evalCtx','selectedEval','directPoints'])
   try{
     mounted.vm.sectionMode='allocation'
     const library=createAffixLibraryStateForOrigin('empty')
     library.customEntries=[{id:'zero-entry',label:'zero',target:'panel:critRate',perRoll:0,cap:1,group:'副词条',rollCost:1,enabledByDefault:true}]
-    mounted.vm.affixLibraryState=library;mounted.vm.affixAllocTotalRolls=1
+    const snapshot=mounted.vm.affixLibrarySession.snapshot
+    const current=snapshot.value
+    snapshot.value={...current,store:{...current.store,
+      sets:current.store.sets.map(set=>set.id===current.store.activeId?{...set,state:library}:set)}}
+    mounted.vm.affixAllocTotalRolls=1
     await nextTick();await mounted.vm.runAffixAllocation();await nextTick()
     ok(lastDisplay?.allocation,'real solve publishes its display source')
     equal(lastDisplay.allocation.finalPanel.dmgBonus,25)

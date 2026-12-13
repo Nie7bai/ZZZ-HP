@@ -72,14 +72,14 @@ export type AffixSearchPresetId = 'fast' | 'balanced' | 'fine' | 'custom'
 
 /**
  * 三个用户参数（取代旧的「候选宽度 + 最低收益比例」）。
- * 白话解释见 `dev-docs/词条最优分配.md`「改造：自适应 Beam」。
+ * 白话解释见 `dev-docs/calculator/affixes/词条最优分配.md`「改造：自适应 Beam」。
  */
 export interface AffixSearchParams {
   /**
    * 初始候选门槛（0..1）：**组内比例** —— 永久排除低于「本组最高单档收益 × 比例」的词条。
    *
    * 度量口径 = 单档收益（只加 1 档），标尺 = 同组最高；**越大筛得越狠**（0 = 只丢负收益）。
-   * 详见 `dev-docs/词条最优分配.md`「施工中：第二轮改造」。
+   * 详见 `dev-docs/calculator/affixes/词条最优分配.md`「施工中：第二轮改造」。
    */
   initialCandidateThreshold: number
   /** 路线保留比例（0..1）：同层保留「累计提升 ≥ 本层最佳 × 比例」的整条路线 */
@@ -137,7 +137,7 @@ export function clampAffixCandidateFloor(value: unknown, fallback = 0): number {
  * 所以宽度 = 「比例筛 → 不足 min 补足 → 超过 max 截顶」。
  *
  * 同时保留 `initialCandidateThreshold`（组内单档比例）与 `initialCandidateFloor`（候选兜底 5）：
- * 依据见 `dev-docs/词条最优分配.md`「实测口径」。
+ * 依据见 `dev-docs/calculator/affixes/词条最优分配.md`「实测口径」。
  */
 export const AFFIX_SEARCH_PRESETS: Record<Exclude<AffixSearchPresetId, 'custom'>, AffixSearchParams> = {
   fast: { initialCandidateThreshold: 0.8, initialCandidateFloor: 5, routeRetentionRatio: 0.95, minRetainedRoutes: 1, maxRetainedRoutes: 2 },

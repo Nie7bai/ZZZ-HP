@@ -151,12 +151,15 @@ export function normalizeExtraGain(raw: unknown): ExtraBuffGain | null {
   const rawEffects = entry.effects
   if (!Array.isArray(rawEffects) || !rawEffects.length) return null
 
+  // 只过滤无效效果（如已退役的 `additionalDamage` 种类），保留同卡片其余合法效果与原 ID；
+  // 一张卡片没有合法效果时整卡作废，由上层按张计数丢弃。
   const effects: BuffEffect[] = []
   for (const item of rawEffects) {
     const normalized = normalizeBuffEffect(item)
-    if (!normalized) return null
+    if (!normalized) continue
     effects.push({ ...normalized, applyTarget: applyTargetOf(applySlot) })
   }
+  if (!effects.length) return null
 
   const issue = validateCardEffects(id, effects)
   if (issue) return null

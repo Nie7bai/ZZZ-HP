@@ -59,7 +59,7 @@ function onDamageTypeUserChange(event: Event) {
   draft.value.damageType = next
   if (skillNeedsDualAgents(next)) draft.value.skillTypes = []
   draft.value.baseMult = 0
-  draft.value.multiplierMode = 'event'
+  draft.value.multiplierMode = next === 'additionalDamage' ? 'fixed' : 'event'
   if (next !== 'disorder') draft.value.isPolarDisorder = false
   draft.value.settlementMult = 0
 }
@@ -155,7 +155,7 @@ function toggleSkillType(id: SkillTypeId) {
     </div>
     <label>
       <span>倍率模式</span>
-      <output v-if="readonly || multiplierMode === 'growth'" class="multiplier-readout">{{ multiplierModeLabel }}</output>
+      <output v-if="readonly || multiplierMode === 'growth' || draft.damageType === 'additionalDamage'" class="multiplier-readout">{{ multiplierModeLabel }}</output>
       <select v-else :value="multiplierMode" @change="onMultiplierModeChange">
         <option value="event">{{ SKILL_MULTIPLIER_MODE_LABELS.event }}</option>
         <option value="fixed">{{ SKILL_MULTIPLIER_MODE_LABELS.fixed }}</option>

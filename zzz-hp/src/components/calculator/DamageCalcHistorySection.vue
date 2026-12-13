@@ -1,68 +1,104 @@
 <script setup lang="ts">
 import InfoTip from '@/components/common/InfoTip.vue'
+import SchemeTeamDetails from '@/components/calculator/SchemeTeamDetails.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import type { AgentBuffDoc } from '@/types/calculator'
-import type {
-  DamageCalcHistoryEntry,
-  DamageCalcHistoryImportResult,
-} from '@/types/damageCalcHistory'
+import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
+import { summarizeSchemeTeam } from '@/utils/schemeTeamSummary'
+import type { DamageCalcHistoryImportResult } from '@/types/damageCalcHistory'
 import { fetchSharedSchemes, type SharedSchemeDoc } from '@/api/sharedSchemes'
-import { buildSharedSchemePack } from '@/utils/sharedSchemePack'
+import {
+  catalogExpectedFromSnapshot,
+  catalogNameConflictType,
+  nextCatalogCreationName,
+  catalogPathType,
+  copyCatalogScheme,
+  createCatalogFolder,
+  deleteCatalogFolder,
+  deleteCatalogItems,
+  listCatalogFolders,
+  listCatalogSchemes,
+  pasteCatalogItems,
+  renameCatalogFolder,
+  renameCatalogScheme,
+  reorderCatalogFolder,
+  reorderCatalogScheme,
+  type CatalogMutationResult,
+  type CatalogSnapshot,
+} from '@/utils/damageCalcCatalog'
+import { StorageVersionConflictError } from '@/utils/calculatorStorage'
+import type { ExpectedStorageVersions, SchemeListEntry } from '@/utils/calculatorStorage'
+import type { SchemeSaveConflictView, SchemeSaveOutcome } from '@/types/schemeLibraryBridge'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useMaskClose } from '@/composables/useMaskClose'
-import { isCustomSkillGroup } from '@/utils/skillGroup'
 import {
-  batchDeleteSchemes,
   baseName,
-  copyFolderTree,
-  copyScheme,
-  countChildFolders,
-  countSchemesInFolder,
-  createFolder,
-  deleteFolder,
-  duplicateSchemeToFolder,
-  exportDamageCalcHistory,
+  exportDamageCalcHistoryFromStorage,
+  exportQuarantinedScheme,
   formatDamageCalcHistoryTime,
-  getLoadedSchemeId,
-  importDamageCalcHistory,
-  listAllDamageCalcHistory,
-  listDamageCalcHistory,
-  listFolders,
-  localStorageUsageBytes,
-  moveFolderTree,
-  moveScheme,
-  nameConflictType,
   normFolder,
   parentFolder,
-  pathType,
-  renameFolder,
-  renameScheme,
-  reorderFolder,
-  reorderScheme,
   schemePath,
-  schemeStats,
-  saveDamageCalcHistory,
-  setLoadedSchemeId,
 } from '@/utils/damageCalcHistory'
 
+import { schemeQuarantineReasonLabel } from '@/utils/schemeQuarantine'
+
+/** 方案包导入 / 共用方案结果：成功时带数据层报告，冲突时保留所选内容等待再次提交 */
+interface SchemePackOutcome {
+  ok: boolean
+  message?: string
+  report?: DamageCalcHistoryImportResult
+  reusedExisting?: boolean
+  sharedPresetName?: string
+  kind?: 'import' | 'shared'
+  conflict?: boolean
+}
+
+interface SchemePackConflictView {
+  message: string
+}
+
 const props = defineProps<{
-  entries: DamageCalcHistoryEntry[]
+  /** 父组件在前序读盘就绪后取得的 IDB 目录快照（列表投影 + 目录 + 当前项 + 版本） */
+  catalogSnapshot: CatalogSnapshot | null
   agents: AgentBuffDoc[]
+  wengines: WengineBuffDoc[]
+  driveDiscs: DriveDiscBuffDoc[]
   activeEntryId?: string
   message?: string
+  /** 保存当前配置；等 IndexedDB 事务成功后才返回 ok */
+  saveScheme: (payload: { name: string; folder: string }) => Promise<SchemeSaveOutcome>
+  /** 覆盖指定方案；核对这张卡片展示时的 revision */
+  overwriteScheme: (id: string) => Promise<SchemeSaveOutcome>
+  /** 按 ID 读取一份 IDB 正文并应用 */
+  loadScheme: (id: string) => Promise<SchemeSaveOutcome>
+  /** 覆盖版本冲突：保留同一次写入，提供重新读取与明确重试 */
+  saveConflict?: SchemeSaveConflictView | null
+  retrySaveConflict?: () => Promise<SchemeSaveOutcome>
+  reloadSaveConflict?: () => Promise<void>
+  /** 等父组件刷新一次 IDB 目录快照（整理 / 目录操作成功后调用） */
+  refreshCatalog: () => Promise<void>
+  /** 清空当前页面配置；等 IndexedDB 当前引用实际更新成功后才清空内存 */
+  clearLoaded: () => Promise<SchemeSaveOutcome>
+  /** 本机文件合并 / 覆盖：父页面统一协调草稿暂停、版本核对与目标方案恢复 */
+  importSchemePack: (request: { json: string; mode: 'replace' | 'merge' }) => Promise<SchemePackOutcome>
+  /** 使用共用方案：父页面统一协调，数据层一次提交选中项与标记 */
+  useSharedSchemePreset: (preset: SharedSchemeDoc) => Promise<SchemePackOutcome>
+  /** 导入 / 共用方案冲突后按提示版本明确再次提交 */
+  retrySchemePack: () => Promise<SchemePackOutcome>
+  /** 导入 / 共用方案版本冲突视图（保留所选文件或预设） */
+  packConflict?: SchemePackConflictView | null
 }>()
 
 const emit = defineEmits<{
-  save: [payload: { name: string; folder: string }]
-  overwrite: [path: string]
-  load: [entry: DamageCalcHistoryEntry]
   'clear-loaded': []
-  changed: []
-  imported: [loadedId: string]
+  /** 整理导致当前方案改 ID 或删除时，通知父组件跟随事务实际结果 */
+  'catalog-current-changed': [currentSchemeId: string | null]
 }>()
 
 const buffStore = useCalculatorBuffStore()
 const importMode = ref<'replace' | 'merge'>('replace')
+/** 导出 / 导入 / 共用方案同一时段只跑一个，按钮真的开始后才置忙并防重复 */
+const packBusy = ref(false)
 
 // ============ 2次确认锁 + 自定义弹窗（替代浏览器原生 confirm / prompt） ============
 const CONFIRM_KEY = 'zzz-hp-scheme-confirm'
@@ -138,7 +174,6 @@ function runConfirm() {
 }
 
 // ============ 状态 ============
-const draftName = ref('')
 const searchQuery = ref('')
 // 搜索框：对齐 zzz-dev 的原生 oninput 做法——每次按键立即更新并强制刷新列表，
 // 避免 Vue computed 对 searchQuery 的依赖偶发未被稳定收集导致"输 1 字符不搜、要 2 字符才搜"的错位。
@@ -168,32 +203,66 @@ const sharedLoading = ref(false)
 const sharedError = ref('')
 let sharedLoaded = false
 
-// ============ localStorage 占用提示（常驻显示，接近上限时弹窗顶部额外红字，不干涉保存）============
-const STORAGE_LIMIT_MB = 5
-const STORAGE_WARN_MB = 4
+// ============ 浏览器站点存储用量（navigator.storage.estimate；拿不到可靠值就整体隐藏）============
+interface StorageEstimateView {
+  usageBytes: number
+  quotaBytes: number
+}
 
-const storageUsage = computed(() => {
-  // 依赖 revision：增删改/导入后实时刷新占用
-  void revision.value
-  // 注意：5MB 是**整个源**的配额，不只方案库这一个 key —— 草稿、词条库、自建招式等都算在内。
-  // 所以统计全部 key，否则占用被低估、预警永远不触发（改前只算了方案库那一个 key）。
-  const bytes = localStorageUsageBytes()
-  const mb = bytes / (1024 * 1024)
-  return { bytes, mb, text: `${mb.toFixed(2)} / ${STORAGE_LIMIT_MB} MB` }
+const storageEstimate = ref<StorageEstimateView | null>(null)
+
+function formatStorageSizeMiB(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`
+}
+
+const storageUsageText = computed(() => {
+  const estimate = storageEstimate.value
+  if (!estimate) return ''
+  return `已用 ${formatStorageSizeMiB(estimate.usageBytes)} / 浏览器站点额度 ${formatStorageSizeMiB(
+    estimate.quotaBytes,
+  )}`
 })
-const storageWarn = computed(() => storageUsage.value.mb >= STORAGE_WARN_MB)
 
-// 数据版本计数器：每次对 localStorage 做增删改（子组件 emit('changed') → 父组件重读全部方案
-// → props.entries 引用变化）或 currentFolder / searchQuery 变化时，强制 subFolders / currentEntries
-// 重新从 localStorage 读取。否则 computed 只依赖 currentFolder，当前目录内增删目录时不会重算
-// （需刷新才显示），且子组件过去依赖 props.entries（父组件只传了根目录方案）会导致进子目录看不到方案。
+/** 站点存储接近额度时提示；没有可靠估算值时不提示 */
+const storageWarn = computed(() => {
+  const estimate = storageEstimate.value
+  if (!estimate || estimate.quotaBytes <= 0) return false
+  return estimate.usageBytes / estimate.quotaBytes >= 0.9
+})
+
+/** 读取浏览器站点存储估算；不可用、缺字段或失败时清空，两处占用信息同时隐藏 */
+async function refreshStorageEstimate(): Promise<void> {
+  try {
+    const estimate = await navigator.storage?.estimate?.()
+    // 可靠估算要求 usage 有限且 ≥0、quota 有限且 >0；缺字段、NaN/Infinity 或异常值都整体隐藏读数
+    const usage = estimate?.usage
+    const quota = estimate?.quota
+    if (
+      typeof usage !== 'number' ||
+      !Number.isFinite(usage) ||
+      usage < 0 ||
+      typeof quota !== 'number' ||
+      !Number.isFinite(quota) ||
+      quota <= 0
+    ) {
+      storageEstimate.value = null
+      return
+    }
+    storageEstimate.value = { usageBytes: usage, quotaBytes: quota }
+  } catch {
+    storageEstimate.value = null
+  }
+}
+
+// 数据版本计数器：父组件刷新 IDB 目录快照（props.catalogSnapshot 引用变化）或
+// currentFolder / searchQuery 变化时，强制 subFolders / currentEntries 重算。
 const revision = ref(0)
 
 watch(
-  () => props.entries,
+  () => props.catalogSnapshot,
   () => {
     revision.value++
-    // 以父组件当前方案为准，避免空状态时回落到上次 localStorage 高亮
+    // 以父组件当前方案为准，避免空状态时回落到旧高亮
     loadedId.value = props.activeEntryId || ''
   },
 )
@@ -203,9 +272,10 @@ const manageMode = ref(false)
 const selectedIds = ref<string[]>([])
 const clipboard = ref<{ op: 'copy' | 'cut'; ids: string[] } | null>(null)
 
-// 新建目录内联输入
-const newFolderMode = ref(false)
-const newFolderName = ref('')
+// 同一弹窗一次只提交一项新建；写入成功后再选中真实卡片的名字。
+const creatingItem = ref(false)
+const saveNewSchemeButton = ref<HTMLButtonElement | null>(null)
+const toolbarMenu = ref<HTMLDetailsElement | null>(null)
 
 // 内联重命名
 const renamingSchemePath = ref('')
@@ -226,6 +296,76 @@ function initLoaded() {
   loadedId.value = props.activeEntryId || ''
 }
 
+// ============ 目录 / 方案变更统一执行（await IndexedDB 提交，成功后刷新一次）============
+function describeCatalogFailure(error: unknown): string {
+  if (error instanceof StorageVersionConflictError) {
+    return '方案库已被其他标签页更新，已刷新当前目录，请确认最新内容后重新操作'
+  }
+  return error instanceof Error && error.message ? error.message : '方案库写入失败'
+}
+
+/**
+ * 整理写入的预期版本（都取自界面当前展示的那份快照）：
+ * - 单份方案操作传该方案在界面上的 revision；
+ * - 目录树、排序与批量操作传界面上的整库 storeRevision；
+ * 数据层仍以 `damageCalcCatalog.ts` 的事务计划为准，这里只声明「基于哪份展示快照」。
+ */
+function displayedSchemeExpected(id: string): ExpectedStorageVersions | undefined {
+  const snapshot = props.catalogSnapshot
+  if (!snapshot) return undefined
+  return catalogExpectedFromSnapshot(snapshot, { schemeIds: [id] })
+}
+
+function displayedCatalogExpected(): ExpectedStorageVersions | undefined {
+  const snapshot = props.catalogSnapshot
+  if (!snapshot) return undefined
+  return catalogExpectedFromSnapshot(snapshot, { includeStoreRevision: true })
+}
+
+/** 让父组件重新读取 IDB 目录快照；失败只回报布尔，不吞掉调用方的其它结果 */
+async function reloadCatalogSnapshot(): Promise<boolean> {
+  try {
+    await props.refreshCatalog()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 统一执行一次目录/方案变更：
+ * - await 对应 IndexedDB 调用，成功后刷新一次目录快照与站点存储估算；
+ * - 版本冲突时先重读目录快照，保留输入、选择、剪贴板与当前草稿，只提示重新操作；
+ * - 整理实际改到当前方案 ID 或删除当前方案时，把事务结果交给父组件跟随。
+ */
+async function runCatalogMutation(
+  run: () => Promise<CatalogMutationResult>,
+  describeSuccess: () => string,
+): Promise<CatalogMutationResult | null> {
+  try {
+    const result = await run()
+    if (result.changeSet?.currentSchemeId !== undefined) {
+      const committedCurrentId = result.changeSet.currentSchemeId ?? null
+      loadedId.value = committedCurrentId ?? ''
+      emit('catalog-current-changed', committedCurrentId)
+    }
+    await props.refreshCatalog()
+    await refreshStorageEstimate()
+    formMessage.value = result.changed
+      ? describeSuccess()
+      : '未发生变化（可能已被其他标签页更新）'
+    return result
+  } catch (error) {
+    if (error instanceof StorageVersionConflictError && !(await reloadCatalogSnapshot())) {
+      // 冲突后重读失败：明确要求手动刷新，避免继续用旧展示版本重试
+      formMessage.value = '操作失败：方案库已被其他标签页更新，请点「刷新目录」读取最新版本后重新操作'
+      return null
+    }
+    formMessage.value = `操作失败：${describeCatalogFailure(error)}`
+    return null
+  }
+}
+
 // ============ 打开 / 关闭 ============
 let maskDownSelf = false
 function onMaskMouseDown(e: MouseEvent) {
@@ -242,7 +382,22 @@ function openModal() {
   libraryTab.value = 'mine'
   sharedCurrentFolder.value = ''
   sharedSearch.value = ''
+  void refreshStorageEstimate()
   void loadSharedSchemes()
+  // 打开即重读目录快照：其他标签页的改动在这里生效，展示版本与数据库保持一致
+  void reloadCatalogSnapshot()
+}
+
+/** 「刷新目录」入口：重读 IDB 目录快照后按界面展示的最新版本重新操作 */
+async function refreshCatalogFromDisplay(): Promise<void> {
+  formMessage.value = '正在读取最新方案库…'
+  const reloaded = await reloadCatalogSnapshot()
+  if (!reloaded) {
+    formMessage.value = '刷新失败：未能重新读取方案库，请稍后重试'
+    return
+  }
+  void refreshStorageEstimate()
+  formMessage.value = '已读取最新方案库'
 }
 
 /** 预设区：首次打开时拉取；强制刷新按钮走 force */
@@ -329,85 +484,118 @@ function enterSharedFolder(path: string) {
  * 使用预设：把它复制进本机方案库（必要时合并自建招式 / 技能组），再交给父组件加载。
  * 服务端预设本身不改；本机这份之后可正常改名 / 覆盖 / 删除。
  */
-function useSharedScheme(preset: SharedSchemeDoc) {
+/** 使用预设：数据层一次提交复制与选中项，父页面随后按事务结果加载；失败保留页面。 */
+async function useSharedScheme(preset: SharedSchemeDoc) {
+  if (packBusy.value) return
   if (!preset.payload) {
     formMessage.value = '该预设缺少方案内容，无法使用'
     return
   }
-  const before = new Set(listAllDamageCalcHistory().map((entry) => entry.id))
-  const pack = buildSharedSchemePack(preset)
-  const result = importDamageCalcHistory(JSON.stringify(pack), {
-    mode: 'merge',
-    presetGroupIds: presetGroupIds(),
-  })
-  if (result.errors.length) {
-    formMessage.value = result.errors.join('；')
+  packBusy.value = true
+  formMessage.value = `正在使用预设「${preset.name}」…`
+  try {
+    const outcome = await props.useSharedSchemePreset(preset)
+    applyPackOutcome(outcome, 'shared', preset.name)
+  } finally {
+    packBusy.value = false
+  }
+}
+
+/** 导入 / 共用方案结果的统一展示；冲突时保留所选文件或预设，等待明确再次提交 */
+function applyPackOutcome(
+  outcome: SchemePackOutcome,
+  kind: 'import' | 'shared',
+  presetName?: string,
+) {
+  if (outcome.conflict) {
+    formMessage.value =
+      outcome.message || '本机存档已被其他标签页更新，所选内容仍保留，请确认后再次提交'
     return
   }
-  const added = listAllDamageCalcHistory().filter((entry) => !before.has(entry.id))
-  const addedPick =
-    added.find((entry) => entry.name === preset.name) ??
-    added.find((entry) => entry.name.startsWith(preset.name)) ??
-    added[0]
-  const existingPick = listAllDamageCalcHistory().find(
-    (entry) => entry.name === preset.name && (entry.folder || '') === (preset.folder || ''),
-  )
-  const picked = addedPick ?? existingPick
-  if (!picked) {
-    formMessage.value = '预设已导入，但没有找到新增的方案，请刷新后重试'
-    emit('changed')
+  const report = outcome.report
+  if (!outcome.ok || !report || report.errors.length) {
+    formMessage.value = report?.errors.length
+      ? formatImportResult(report)
+      : outcome.message || '操作失败'
     return
   }
-  if (addedPick) {
-    saveDamageCalcHistory({
-      ...picked,
-      origin: 'preset',
-      sharedPresetId: preset.id,
-    })
+  if ((outcome.kind ?? kind) === 'shared') {
+    const name = outcome.sharedPresetName || presetName || ''
+    formMessage.value =
+      (outcome.reusedExisting
+        ? `预设「${name}」已在本机方案中，已直接加载`
+        : `已把预设「${name}」复制到我的方案并加载`) + pendingImportHint(report)
+    libraryTab.value = 'mine'
+    return
   }
-  emit('changed')
-  emit('imported', picked.id)
-  libraryTab.value = 'mine'
-  formMessage.value = (addedPick
-    ? `已把预设「${preset.name}」复制到我的方案并加载`
-    : `预设「${preset.name}」已在本机方案中，已直接加载`) + pendingImportHint(result)
+  formMessage.value = formatImportResult(report)
+}
+
+/** 冲突后按提示里的实际版本再次提交；仍冲突则更新提示并继续保留所选内容 */
+async function handleRetryPackConflict() {
+  if (packBusy.value) return
+  packBusy.value = true
+  formMessage.value = '正在再次提交…'
+  try {
+    const outcome = await props.retrySchemePack()
+    applyPackOutcome(outcome, outcome.kind ?? 'import')
+  } finally {
+    packBusy.value = false
+  }
 }
 
 function closeModal() {
   modalOpen.value = false
-  draftName.value = ''
   searchQuery.value = ''
   formMessage.value = ''
   openedForEventSave.value = false
   manageMode.value = false
   selectedIds.value = []
   clipboard.value = null
-  newFolderMode.value = false
-  newFolderName.value = ''
   renamingSchemePath.value = ''
   renamingFolder.value = ''
 }
 
 // ============ 保存（新建） ============
-function saveCurrent() {
-  const name = draftName.value.trim()
-  if (!name) {
-    formMessage.value = '请先输入方案命名'
-    return
-  }
+async function saveCurrent() {
+  const snapshot = props.catalogSnapshot
+  if (creatingItem.value || !snapshot) return
+  const folder = currentFolder.value
+  const name = nextCatalogCreationName(snapshot, folder, 'scheme')
   const fromEventSave = openedForEventSave.value
-  formMessage.value = ''
-  emit('save', { name, folder: currentFolder.value })
-  draftName.value = ''
-  if (fromEventSave) {
-    // 从事件弹窗引导新建：保存后关掉方案库，让出事件窗继续编辑
-    closeModal()
+  creatingItem.value = true
+  formMessage.value = '正在保存…'
+  try {
+    const result = await props.saveScheme({ name, folder })
+    formMessage.value = result.message || (result.ok ? '已保存' : '保存失败')
+    if (!result.ok) return
+    if (fromEventSave && openedForEventSave.value) {
+      // 事件编辑的引导入口保持原行为：保存后回到事件弹窗。
+      closeModal()
+      return
+    }
+    await nextTick()
+    if (!canRevealCreatedItem(folder)) return
+    const entry = props.catalogSnapshot?.schemeList.find(
+      (item) => item.folder === folder && item.name === name,
+    )
+    if (entry) startRenameScheme(entry)
+  } catch (error) {
+    formMessage.value = describeCatalogFailure(error)
+  } finally {
+    creatingItem.value = false
   }
 }
 
+function canRevealCreatedItem(folder: string) {
+  if (!modalOpen.value || libraryTab.value !== 'mine' || currentFolder.value !== folder) return false
+  searchQuery.value = ''
+  return true
+}
+
 // ============ 加载 / 覆盖 ============
-function loadEntry(entry: DamageCalcHistoryEntry) {
-  const name = entry.name
+function loadEntry(id: string) {
+  const name = props.catalogSnapshot?.schemeList.find((e) => e.id === id)?.name || '该方案'
   confirmThen(
     {
       title: '加载方案',
@@ -415,15 +603,21 @@ function loadEntry(entry: DamageCalcHistoryEntry) {
       danger: true,
       highlight: name,
     },
-    () => {
-      emit('load', entry)
+    async () => {
+      formMessage.value = '正在加载…'
+      const result = await props.loadScheme(id)
+      if (!result.ok) {
+        formMessage.value = result.message || '加载失败'
+        return
+      }
+      formMessage.value = result.message || '已加载'
       closeModal()
     },
   )
 }
 
 function overwriteEntry(path: string) {
-  const entry = props.entries.find((e) => e.id === path)
+  const entry = props.catalogSnapshot?.schemeList.find((e) => e.id === path)
   const name = entry?.name || '该方案'
   confirmThen(
     {
@@ -432,13 +626,29 @@ function overwriteEntry(path: string) {
       danger: true,
       highlight: name,
     },
-    () => emit('overwrite', path),
+    async () => {
+      formMessage.value = '正在覆盖…'
+      const result = await props.overwriteScheme(path)
+      formMessage.value = result.message || (result.ok ? '已覆盖' : '覆盖失败')
+    },
   )
 }
 
+async function handleReloadConflict() {
+  formMessage.value = '正在重新读取…'
+  await props.reloadSaveConflict?.()
+  formMessage.value = '已重新读取，确认后点「重试保存」。'
+}
+
+async function handleRetryConflict() {
+  formMessage.value = '正在重试保存…'
+  const result = (await props.retrySaveConflict?.()) ?? { ok: false, message: '没有待重试的覆盖' }
+  formMessage.value = result.message || (result.ok ? '已覆盖' : '覆盖失败')
+}
+
 // ============ 方案操作 ============
-function deleteEntry(path: string) {
-  const name = baseName(path)
+function deleteEntry(id: string) {
+  const name = baseName(id)
   confirmThen(
     {
       title: '删除方案',
@@ -446,81 +656,94 @@ function deleteEntry(path: string) {
       danger: true,
       highlight: name,
     },
-    () => {
-      batchDeleteSchemes([path])
-      selectedIds.value = selectedIds.value.filter((x) => x !== path)
-      if (getLoadedSchemeId() === path) setLoadedSchemeId('')
-      loadedId.value = props.activeEntryId === path ? '' : props.activeEntryId || ''
-      emit('changed')
+    async () => {
+      formMessage.value = '正在删除…'
+      const result = await runCatalogMutation(
+        () => deleteCatalogItems({ paths: [id], expected: displayedSchemeExpected(id) }),
+        () => `已删除「${name}」`,
+      )
+      if (result) selectedIds.value = selectedIds.value.filter((x) => x !== id)
     },
   )
 }
 
-function copyEntry(path: string) {
-  copyScheme(path)
-  emit('changed')
+function copyEntry(id: string) {
+  const name = baseName(id)
+  void runCatalogMutation(
+    () => copyCatalogScheme({ path: id, expected: displayedSchemeExpected(id) }),
+    () => `已复制「${name}」`,
+  )
 }
 
-function startRenameScheme(entry: DamageCalcHistoryEntry) {
+function startRenameScheme(entry: SchemeListEntry) {
   renamingSchemePath.value = entry.id
   renamingSchemeValue.value = entry.name
   nextTick(() => {
     const el = document.querySelector<HTMLInputElement>('.scheme-rename-input')
-    el?.focus()
+    el?.focus({ preventScroll: true })
+    el?.scrollIntoView({ block: 'nearest' })
     el?.select()
   })
 }
 
 function commitRenameScheme() {
-  const path = renamingSchemePath.value
+  const id = renamingSchemePath.value
   const name = renamingSchemeValue.value.trim()
   renamingSchemePath.value = ''
   renamingSchemeValue.value = ''
-  if (!path || !name) {
-    emit('changed')
-    return
-  }
-  const oldName = baseName(path)
-  if (name === oldName) {
-    emit('changed')
-    return
-  }
-  const entry = props.entries.find((e) => e.id === path)
-  const conflict = nameConflictType(entry?.folder || parentFolder(path), name, 'scheme')
+  if (!id || !name) return
+  const entry = props.catalogSnapshot?.schemeList.find((item) => item.id === id)
+  if (name === (entry?.name || baseName(id))) return
+  const folder = entry?.folder || parentFolder(id)
+  const conflict = catalogNameConflictType(props.catalogSnapshot, folder, name, 'scheme')
   if (conflict) {
     formMessage.value = `当前目录下已存在同名方案「${name}」，请使用其他名称`
-    emit('changed')
     return
   }
-  const ok = renameScheme(path, name)
-  formMessage.value = ok ? `方案已改名为「${name}」` : '改名失败，请重试'
-  emit('changed')
+  void runCatalogMutation(
+    () => renameCatalogScheme({ path: id, name, expected: displayedSchemeExpected(id) }),
+    () => `方案已改名为「${name}」`,
+  ).then((result) => {
+    // 被拦后保留用户输入：恢复内联重命名，便于按刷新后的版本重新操作
+    if (!result) {
+      renamingSchemePath.value = id
+      renamingSchemeValue.value = name
+    }
+  })
 }
 
 function moveOrder(path: string, dir: -1 | 1) {
-  reorderScheme(path, dir)
-  emit('changed')
+  void runCatalogMutation(
+    () => reorderCatalogScheme({ path, direction: dir, expected: displayedCatalogExpected() }),
+    () => '已调整方案顺序',
+  )
 }
 
 // ============ 目录操作 ============
-// 子组件自己从 localStorage 读取目录与方案，避免依赖父组件 props.entries
-// （父组件曾只传根目录方案，导致进子目录看不到方案）；revision 变更时强制重算。
+// 列表与目录导航只读父组件给的 IDB 目录快照投影，不读旧键、不读方案正文。
 const subFolders = computed(() => {
   void revision.value
+  const snapshot = props.catalogSnapshot
+  if (!snapshot) return []
   const q = searchQuery.value.trim().toLowerCase()
-  return listFolders(currentFolder.value).filter((d) => !q || baseName(d).toLowerCase().includes(q))
+  return listCatalogFolders(snapshot, currentFolder.value).filter(
+    (d) => !q || baseName(d).toLowerCase().includes(q),
+  )
 })
 
-const currentEntries = computed(() => {
+const currentEntries = computed<SchemeListEntry[]>(() => {
   void revision.value
+  const snapshot = props.catalogSnapshot
+  if (!snapshot) return []
   const q = searchQuery.value.trim().toLowerCase()
-  return listDamageCalcHistory(currentFolder.value)
-    .filter((e) => {
-      if (!q) return true
-      return (e.name || '').toLowerCase().includes(q)
-    })
-    .sort((a, b) => (a.order ?? a.savedAt) - (b.order ?? b.savedAt))
+  return listCatalogSchemes(snapshot, currentFolder.value).filter((e) => {
+    if (!q) return true
+    return (e.name || '').toLowerCase().includes(q)
+  })
 })
+
+/** 快照里的方案总数（用于空状态文案） */
+const schemeCountTotal = computed(() => props.catalogSnapshot?.schemeList.length ?? 0)
 
 function enterFolder(path: string) {
   currentFolder.value = path
@@ -534,54 +757,34 @@ function onDirMetaClick(dir: string) {
 }
 
 // 整理模式下点击方案卡本体 → 勾选/取消（方案不可钻取）
-function onSchemeMetaClick(entry: DamageCalcHistoryEntry) {
+function onSchemeMetaClick(entry: SchemeListEntry) {
   if (renamingSchemePath.value === entry.id) return
   if (manageMode.value) toggleSelect(entry.id)
 }
 
-function startNewFolder() {
-  newFolderMode.value = true
-  newFolderName.value = ''
-  nextTick(() => {
-    document.querySelector<HTMLInputElement>('.dir-new-input')?.focus()
-  })
-}
-
-function cancelNewFolder() {
-  newFolderMode.value = false
-  newFolderName.value = ''
-}
-
-function commitNewFolder() {
-  const name = newFolderName.value.trim()
-  if (!name) {
-    cancelNewFolder()
-    return
+async function startNewFolder() {
+  const snapshot = props.catalogSnapshot
+  if (creatingItem.value || !snapshot) return
+  const folder = currentFolder.value
+  const name = nextCatalogCreationName(snapshot, folder, 'dir')
+  const path = schemePath(folder, name)
+  creatingItem.value = true
+  try {
+    const result = await runCatalogMutation(
+      () => createCatalogFolder({ path, expected: displayedCatalogExpected() }),
+      () => '已新建目录「' + name + '」',
+    )
+    if (result?.changed && canRevealCreatedItem(folder)) startRenameFolder(path)
+  } finally {
+    creatingItem.value = false
   }
-  if (name.includes('/')) {
-    formMessage.value = '目录名不能包含 "/"'
-    return
-  }
-  // 同名保护：目录仅与目录冲突拦截（与方案可同名）
-  const conflict = nameConflictType(currentFolder.value, name, 'dir')
-  if (conflict === 'dir') {
-    formMessage.value = `目录「${name}」已存在，不能重名`
-    return
-  }
-  const path = schemePath(currentFolder.value, name)
-  if (!createFolder(path)) {
-    formMessage.value = '目录创建失败（名称非法或与已有项重名）'
-    return
-  }
-  formMessage.value = ''
-  cancelNewFolder()
-  emit('changed')
 }
 
 function deleteFolderByName(path: string) {
   const name = baseName(path)
-  const schemeCount = countSchemesInFolder(path)
-  const dirCount = countChildFolders(path)
+  const snapshot = props.catalogSnapshot
+  const schemeCount = snapshot ? listCatalogSchemes(snapshot, path).length : 0
+  const dirCount = snapshot ? listCatalogFolders(snapshot, path).length : 0
   confirmThen(
     {
       title: '删除目录',
@@ -592,13 +795,17 @@ function deleteFolderByName(path: string) {
       danger: true,
       highlight: name,
     },
-    () => {
-      deleteFolder(path)
+    async () => {
+      formMessage.value = '正在删除…'
+      const result = await runCatalogMutation(
+        () => deleteCatalogFolder({ path, expected: displayedCatalogExpected() }),
+        () => `已删除目录「${name}」`,
+      )
+      if (!result) return
       if (currentFolder.value === path || currentFolder.value.indexOf(path + '/') === 0) {
         currentFolder.value = parentFolder(path)
       }
       selectedIds.value = selectedIds.value.filter((x) => x !== path)
-      emit('changed')
     },
   )
 }
@@ -607,8 +814,10 @@ function startRenameFolder(path: string) {
   renamingFolder.value = path
   renamingFolderValue.value = baseName(path)
   nextTick(() => {
-    document.querySelector<HTMLInputElement>('.folder-rename-input')?.focus()
-    document.querySelector<HTMLInputElement>('.folder-rename-input')?.select()
+    const el = document.querySelector<HTMLInputElement>('.folder-rename-input')
+    el?.focus({ preventScroll: true })
+    el?.scrollIntoView({ block: 'nearest' })
+    el?.select()
   })
 }
 
@@ -617,34 +826,32 @@ function commitRenameFolder() {
   const name = renamingFolderValue.value.trim()
   renamingFolder.value = ''
   renamingFolderValue.value = ''
-  if (!path || !name) {
-    emit('changed')
-    return
-  }
-  const oldName = baseName(path)
-  if (name === oldName) {
-    emit('changed')
-    return
-  }
-  const conflict = nameConflictType(parentFolder(path), name, 'dir')
+  if (!path || !name) return
+  if (name === baseName(path)) return
+  const conflict = catalogNameConflictType(props.catalogSnapshot, parentFolder(path), name, 'dir')
   if (conflict === 'dir') {
     formMessage.value = `当前目录下已存在同名目录「${name}」，请使用其他名称`
-    emit('changed')
     return
   }
-  const ok = renameFolder(path, name)
-  if (ok) {
-    // 若重命名了当前所在目录或其祖先，同步当前目录位置
-    const np = schemePath(parentFolder(path), name)
-    if (currentFolder.value === path) currentFolder.value = np
-    else if (currentFolder.value.indexOf(path + '/') === 0) {
-      currentFolder.value = np + currentFolder.value.slice(path.length)
+  void (async () => {
+    const result = await runCatalogMutation(
+      () => renameCatalogFolder({ path, name, expected: displayedCatalogExpected() }),
+      () => `目录已改名为「${name}」`,
+    )
+    if (!result) {
+      // 被拦后保留用户输入：恢复内联重命名，便于按刷新后的版本重新操作
+      renamingFolder.value = path
+      renamingFolderValue.value = name
+      return
     }
-    formMessage.value = `目录已改名为「${name}」`
-  } else {
-    formMessage.value = '目录改名失败，请重试'
-  }
-  emit('changed')
+    if (!result.changed) return
+    // 若重命名了当前所在目录或其祖先，同步当前目录位置
+    const renamed = schemePath(parentFolder(path), name)
+    if (currentFolder.value === path) currentFolder.value = renamed
+    else if (currentFolder.value.indexOf(path + '/') === 0) {
+      currentFolder.value = renamed + currentFolder.value.slice(path.length)
+    }
+  })()
 }
 
 // ============ 整理模式（批量管理） ============
@@ -683,20 +890,22 @@ function selectAllInFolder() {
 
 function batchDelete() {
   if (selectedIds.value.length === 0) return
+  const paths = selectedIds.value.slice()
   confirmThen(
     {
       title: '批量删除',
-      message: `确认删除选中的 ${selectedIds.value.length} 项（含其下方案/子目录）？本地未备份将无法找回。`,
+      message: `确认删除选中的 ${paths.length} 项（含其下方案/子目录）？本地未备份将无法找回。`,
       danger: true,
     },
-    () => {
-      batchDeleteSchemes(selectedIds.value)
-      const loaded = getLoadedSchemeId()
-      if (loaded && selectedIds.value.includes(loaded)) setLoadedSchemeId('')
+    async () => {
+      formMessage.value = '正在删除…'
+      const result = await runCatalogMutation(
+        () => deleteCatalogItems({ paths, expected: displayedCatalogExpected() }),
+        () => `已删除 ${paths.length} 项`,
+      )
+      if (!result) return
       selectedIds.value = []
       clipboard.value = null
-      loadedId.value = props.activeEntryId || ''
-      emit('changed')
     },
   )
 }
@@ -714,29 +923,36 @@ function batchCut() {
 }
 
 function paste() {
-  if (!clipboard.value) {
+  const pending = clipboard.value
+  if (!pending) {
     formMessage.value = '剪贴板为空：请先复制或剪切方案/目录'
     return
   }
-  const { op, ids } = clipboard.value
-  for (const id of ids) {
-    const type = pathType(id)
-    if (type === 'scheme') {
-      if (op === 'copy') duplicateSchemeToFolder(id, currentFolder.value)
-      else moveScheme(id, currentFolder.value)
-    } else if (type === 'dir') {
-      if (op === 'copy') copyFolderTree(id, currentFolder.value)
-      else moveFolderTree(id, currentFolder.value)
-    }
-  }
-  clipboard.value = null
-  selectedIds.value = []
-  emit('changed')
+  const op = pending.op
+  const paths = pending.ids.slice()
+  void (async () => {
+    formMessage.value = op === 'copy' ? '正在粘贴…' : '正在移动…'
+    const result = await runCatalogMutation(
+      () =>
+        pasteCatalogItems({
+          op,
+          paths,
+          targetFolder: currentFolder.value,
+          expected: displayedCatalogExpected(),
+        }),
+      () => (op === 'copy' ? `已复制 ${paths.length} 项` : `已移动 ${paths.length} 项`),
+    )
+    if (!result) return
+    clipboard.value = null
+    selectedIds.value = []
+  })()
 }
 
 function moveDirOrder(path: string, dir: -1 | 1) {
-  reorderFolder(path, dir)
-  emit('changed')
+  void runCatalogMutation(
+    () => reorderCatalogFolder({ path, direction: dir, expected: displayedCatalogExpected() }),
+    () => '已调整目录顺序',
+  )
 }
 
 // ============ 路径面包屑 ============
@@ -749,9 +965,9 @@ const breadcrumbSegments = computed(() => {
   })
 })
 
-function loadedEntry() {
+function loadedEntry(): SchemeListEntry | undefined {
   if (!loadedId.value) return undefined
-  return listAllDamageCalcHistory().find((e) => e.id === loadedId.value)
+  return props.catalogSnapshot?.schemeList.find((e) => e.id === loadedId.value)
 }
 
 function jumpToLoadedFolder() {
@@ -768,27 +984,25 @@ function clearLoadedScheme() {
         '确认清空当前页面的队伍、面板、额外 Buff、准备/流程和敌方配置？方案库里已保存的条目不会删除。',
       confirmText: '清空当前配置',
     },
-    () => {
-      loadedId.value = ''
-      setLoadedSchemeId('')
-      emit('clear-loaded')
-      formMessage.value = '已清空当前页面配置'
+    async () => {
+      formMessage.value = '正在清空…'
+      const result = await props.clearLoaded()
+      formMessage.value = result.message || (result.ok ? '已清空当前页面配置' : '清空失败')
     },
   )
 }
 
 // ============ 导出 / 导入 ============
-function presetGroupIds(): string[] {
-  return buffStore.skillGroups.filter((item) => !isCustomSkillGroup(item)).map((item) => item.id)
-}
-
 function pendingImportHint(result: DamageCalcHistoryImportResult): string {
   return result.pendingSkillTargetCount ? `。${result.pendingSkillTargetCount} 条增益的招式目标待补` : ''
 }
 
 function formatImportResult(result: DamageCalcHistoryImportResult): string {
-  if (result.errors.length) return result.errors.join('；')
-  const pendingHint = pendingImportHint(result)
+  const isolatedHint = result.quarantinedCount
+    ? `；已隔离 ${result.quarantinedCount} 条，可在「我的方案」导出追溯`
+    : ''
+  if (result.errors.length) return result.errors.join('；') + isolatedHint
+  const pendingHint = pendingImportHint(result) + isolatedHint
   if (result.mode === 'merge') {
     const renameHint = result.renamed ? `（其中改名 ${result.renamed}）` : ''
     return `已合并 ${result.added} 个方案${renameHint}；自建招式 +${result.customSkillCount}，技能组 +${result.customGroupCount}，招式换号 ${result.remappedSkills}${pendingHint}`
@@ -799,6 +1013,24 @@ function formatImportResult(result: DamageCalcHistoryImportResult): string {
   if (result.missingGroupCount) miss.push(`${result.missingGroupCount} 个技能组已删除`)
   const missHint = miss.length ? `；${miss.join(' / ')}` : ''
   return `已覆盖导入 ${result.added} 个方案、${result.customSkillCount} 条自建招式、${result.customGroupCount} 个技能组${legacyHint}${missHint}${pendingHint}`
+}
+
+function describePackFailure(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : String(error ?? '未知错误')
+}
+
+async function downloadQuarantinedScheme(id: string) {
+  try {
+    const json = await exportQuarantinedScheme(id)
+    if (!json) {
+      formMessage.value = '隔离记录不存在，暂时无法导出'
+      return
+    }
+    downloadJsonFile(json, `zzz-hp-方案追溯-${Date.now()}.json`)
+    formMessage.value = '已导出追溯文件，不是可直接导入的方案包'
+  } catch {
+    formMessage.value = '追溯文件导出失败，原记录仍保留'
+  }
 }
 
 function downloadJsonFile(json: string, fileName: string) {
@@ -818,27 +1050,35 @@ function exportFileName(prefix = 'schemes') {
 function exportAll() {
   confirmThen(
     { title: '导出全部方案', message: '确认将当前方案库、自建招式和技能组导出为 JSON 文件？' },
-    () => {
-      const json = exportDamageCalcHistory(buffStore.skillGroups)
-      downloadJsonFile(json, exportFileName())
-      const parsed = JSON.parse(json) as { warnings?: string[] }
-      const n = parsed.warnings?.length ?? 0
-      formMessage.value = n
-        ? `已导出全部方案、自建招式和技能组（有 ${n} 条引用缺口，见文件 warnings）`
-        : '已导出全部方案、自建招式和技能组'
+    async () => {
+      if (packBusy.value) return
+      packBusy.value = true
+      formMessage.value = '正在导出全部方案…'
+      try {
+        const json = await exportDamageCalcHistoryFromStorage(buffStore.skillGroups)
+        downloadJsonFile(json, exportFileName())
+        const parsed = JSON.parse(json) as { warnings?: string[] }
+        const n = parsed.warnings?.length ?? 0
+        formMessage.value = n
+          ? `已导出全部方案、自建招式和技能组（有 ${n} 条引用缺口，见文件 warnings）`
+          : '已导出全部方案、自建招式和技能组'
+      } catch (error) {
+        formMessage.value = `导出失败：${describePackFailure(error)}`
+      } finally {
+        packBusy.value = false
+      }
     },
   )
 }
-
 /** 选区 → 方案 id（选中目录时包含其下全部方案） */
 function selectedSchemeIds(): string[] {
   const ids = new Set<string>()
   for (const path of selectedIds.value) {
-    if (pathType(path) === 'scheme') {
+    if (catalogPathType(props.catalogSnapshot, path) === 'scheme') {
       ids.add(path)
       continue
     }
-    for (const entry of props.entries) {
+    for (const entry of props.catalogSnapshot?.schemeList ?? []) {
       if (entry.folder === path || entry.folder.startsWith(`${path}/`)) ids.add(entry.id)
     }
   }
@@ -856,18 +1096,28 @@ function exportSelected() {
       title: '导出所选方案',
       message: `确认导出选中的 ${ids.length} 个方案（连同其引用的自建招式 / 技能组）？`,
     },
-    () => {
-      const json = exportDamageCalcHistory(buffStore.skillGroups, { schemeIds: ids })
-      downloadJsonFile(json, exportFileName('schemes-selected'))
-      const parsed = JSON.parse(json) as { warnings?: string[] }
-      const n = parsed.warnings?.length ?? 0
-      formMessage.value = n
-        ? `已导出所选 ${ids.length} 个方案（有 ${n} 条引用缺口，见文件 warnings）`
-        : `已导出所选 ${ids.length} 个方案`
+    async () => {
+      if (packBusy.value) return
+      packBusy.value = true
+      formMessage.value = `正在导出所选 ${ids.length} 个方案…`
+      try {
+        const json = await exportDamageCalcHistoryFromStorage(buffStore.skillGroups, {
+          schemeIds: ids,
+        })
+        downloadJsonFile(json, exportFileName('schemes-selected'))
+        const parsed = JSON.parse(json) as { warnings?: string[] }
+        const n = parsed.warnings?.length ?? 0
+        formMessage.value = n
+          ? `已导出所选 ${ids.length} 个方案（有 ${n} 条引用缺口，见文件 warnings）`
+          : `已导出所选 ${ids.length} 个方案`
+      } catch (error) {
+        formMessage.value = `导出失败：${describePackFailure(error)}`
+      } finally {
+        packBusy.value = false
+      }
     },
   )
 }
-
 function triggerImport() {
   confirmAlways(
     {
@@ -915,15 +1165,17 @@ function onFilePicked(event: Event) {
   const reader = new FileReader()
   reader.onload = () => {
     const json = String(reader.result)
-    const run = () => {
-      const result = importDamageCalcHistory(json, {
-        mode,
-        presetGroupIds: presetGroupIds(),
-      })
-      formMessage.value = formatImportResult(result)
-      if (result.errors.length) return
-      emit('changed')
-      emit('imported', result.loadedId)
+    const run = async () => {
+      if (packBusy.value) return
+      packBusy.value = true
+      formMessage.value =
+        mode === 'merge' ? '正在合并导入…' : '正在覆盖导入…'
+      try {
+        const outcome = await props.importSchemePack({ json, mode })
+        applyPackOutcome(outcome, 'import')
+      } finally {
+        packBusy.value = false
+      }
     }
     if (mode === 'merge') {
       confirmAlways(
@@ -954,13 +1206,20 @@ function onFilePicked(event: Event) {
 }
 
 // ============ 过滤 / 排序 / 显示 ============
-function statsOf(entry: DamageCalcHistoryEntry) {
-  const s = schemeStats(entry)
-  return `角色 ${s.charN} · 事件 ${s.skillN}`
-}
+const schemeTeamById = computed(() => {
+  const lookup = <T extends { id: string }>(items: T[]) => new Map(items.map((item) => [item.id, item]))
+  const names = {
+    agents: lookup(props.agents),
+    wengines: lookup(props.wengines),
+    driveDiscs: lookup(props.driveDiscs),
+  }
+  return new Map(currentEntries.value.map((entry) => [entry.id, summarizeSchemeTeam(entry.teamSlots, names)]))
+})
 
 function dirStats(path: string) {
-  return `方案 ${countSchemesInFolder(path)} · 目录 ${countChildFolders(path)}`
+  const snapshot = props.catalogSnapshot
+  if (!snapshot) return ''
+  return `方案 ${listCatalogSchemes(snapshot, path).length} · 目录 ${listCatalogFolders(snapshot, path).length}`
 }
 
 // ============ 键盘 ============
@@ -993,6 +1252,7 @@ watch(pendingConfirm, (pending) => {
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
   initLoaded()
+  void refreshStorageEstimate()
 })
 
 onUnmounted(() => {
@@ -1012,7 +1272,7 @@ defineExpose({
     libraryTab.value = 'mine'
     void loadSharedSchemes()
     void nextTick(() => {
-      const el = document.querySelector<HTMLInputElement>('.scheme-save-row .field-input')
+      const el = saveNewSchemeButton.value
       el?.focus()
       el?.scrollIntoView({ block: 'nearest' })
     })
@@ -1033,9 +1293,9 @@ defineExpose({
         <div>
           <h2>
             方案库
-            <InfoTip label="方案库说明" text="保存当前队伍与面板配置为方案，支持目录分组、搜索、整理、导出 / 导入全部。导入会清空本机方案和自建招式。存储依赖浏览器 localStorage。" />
+            <InfoTip label="方案库说明" text="保存当前队伍与面板配置为方案，支持目录分组、搜索、整理、导出 / 导入全部。导入会清空本机方案和自建招式。存储使用浏览器站点存储（IndexedDB）。" />
           </h2>
-          <p class="history-desc">已用 {{ storageUsage.text }}</p>
+          <p v-if="storageUsageText" class="history-desc">{{ storageUsageText }}</p>
         </div>
         <span class="history-open-hint" aria-hidden="true">›</span>
       </header>
@@ -1045,7 +1305,10 @@ defineExpose({
             <template v-if="loadedEntry()">
               当前方案：{{ loadedEntry()?.name }} @ {{ loadedEntry()?.folder ? loadedEntry()?.folder : '根目录' }}
             </template>
-            <template v-else>共 {{ props.entries.length }} 个方案</template>
+            <template v-else>共 {{ schemeCountTotal }} 个方案</template>
+          </span>
+          <span v-if="catalogSnapshot?.quarantinedSchemes.length" class="history-summary-status">
+            已隔离 {{ catalogSnapshot.quarantinedSchemes.length }} 条损坏方案
           </span>
           <span v-if="message" class="history-summary-status">{{ message }}</span>
         </div>
@@ -1080,71 +1343,71 @@ defineExpose({
           <div class="history-title-area">
             <h2>
               方案库
-              <InfoTip label="方案库说明" text="保存当前队伍与面板配置为方案，支持目录分组、搜索、整理、导出 / 导入全部。导入会清空本机方案和自建招式。存储依赖浏览器 localStorage。" />
+              <InfoTip label="方案库说明" text="保存当前队伍与面板配置为方案，支持目录分组、搜索、整理、导出 / 导入全部。导入会清空本机方案和自建招式。存储使用浏览器站点存储（IndexedDB）。" />
             </h2>
-            <p v-show="storageWarn" class="history-warn">浏览器 localStorage 接近 5MB 上限，建议清理无用方案或「导出全部」备份于本地</p>
+            <p v-if="storageUsageText" class="history-modal-desc">{{ storageUsageText }}</p>
+            <p v-if="formMessage || message" class="history-message scheme-header-message" role="status">
+              {{ formMessage || message }}
+            </p>
+            <p v-show="storageWarn" class="history-warn">浏览器站点存储接近额度，建议清理无用方案或「导出全部」备份于本地</p>
+          </div>
+          <div class="scheme-lib-tabs" role="tablist" aria-label="方案来源">
+            <button
+              type="button"
+              class="scheme-lib-tab"
+              :class="{ active: libraryTab === 'mine' }"
+              role="tab"
+              :aria-selected="libraryTab === 'mine'"
+              @click="libraryTab = 'mine'"
+            >
+              我的方案
+            </button>
+            <button
+              type="button"
+              class="scheme-lib-tab"
+              :class="{ active: libraryTab === 'presets' }"
+              role="tab"
+              :aria-selected="libraryTab === 'presets'"
+              @click="openPresetTab"
+            >
+              预设方案
+              <span v-if="sharedSchemes.length" class="tab-count">{{ sharedSchemes.length }}</span>
+            </button>
           </div>
           <button type="button" class="history-modal-close" aria-label="关闭" @click="closeModal">
             ×
           </button>
         </header>
-        <p class="history-modal-desc">已用 {{ storageUsage.text }}</p>
 
-        <div class="scheme-lib-tabs" role="tablist" aria-label="方案来源">
-          <button
-            type="button"
-            class="scheme-lib-tab"
-            :class="{ active: libraryTab === 'mine' }"
-            role="tab"
-            :aria-selected="libraryTab === 'mine'"
-            @click="libraryTab = 'mine'"
-          >
-            我的方案
-          </button>
-          <button
-            type="button"
-            class="scheme-lib-tab"
-            :class="{ active: libraryTab === 'presets' }"
-            role="tab"
-            :aria-selected="libraryTab === 'presets'"
-            @click="openPresetTab"
-          >
-            预设方案
-            <span v-if="sharedSchemes.length" class="tab-count">{{ sharedSchemes.length }}</span>
-          </button>
+        <!-- 需要后续操作的冲突仍保留独立的重试入口。 -->
+        <div v-if="packConflict || saveConflict" class="history-message-slot">
+          <div v-if="packConflict" class="scheme-conflict-banner">
+            <p>{{ packConflict.message }}</p>
+            <button type="button" class="save-btn" :disabled="packBusy" @click="handleRetryPackConflict">
+              再次提交
+            </button>
+          </div>
+          <div v-if="saveConflict" class="scheme-conflict-banner">
+            <p>{{ saveConflict.message }}</p>
+            <button type="button" class="save-btn" @click="handleReloadConflict">重新读取</button>
+            <button type="button" class="save-btn" @click="handleRetryConflict">重试保存</button>
+          </div>
         </div>
 
-        <!-- 顶部提示条：固定占位，消息出现/消失不抖动，始终可见 -->
-        <div class="history-message-slot">
-          <p v-show="formMessage || message" class="history-message">
-            {{ formMessage || message }}
-          </p>
-        </div>
-
-        <div v-show="libraryTab === 'mine'">
-        <!-- 保存当前配置 -->
-        <div class="scheme-save-row">
-          <label class="field field-grow">
-            <input
-              v-model="draftName"
-              type="text"
-              class="field-input"
-              placeholder="方案命名（如：朱鸢队满配测试）"
-              @keyup.enter="saveCurrent"
-            />
-          </label>
-          <button type="button" class="save-btn" @click="saveCurrent">保存当前配置</button>
-          <label
-            class="scheme-lock"
-            :class="{ on: confirmEnabled }"
-            :title="confirmEnabled ? '已开启：删除 / 加载 / 覆盖 / 导入 / 导出 等动作会二次确认。点此关闭则可直接执行' : '已关闭：删除 / 加载 / 覆盖 / 导入 / 导出 等动作将直接执行，无二次确认。点此开启更安全'"
-          >
-            <input type="checkbox" :checked="confirmEnabled" @change="toggleConfirmLock" />
-            <span class="lock-track" aria-hidden="true"><span class="lock-knob"></span></span>
-            <span class="lock-text">{{ confirmEnabled ? '二次确认·开' : '二次确认·关' }}</span>
-          </label>
-        </div>
-
+        <div v-show="libraryTab === 'mine'" class="scheme-mine-panel">
+        <details v-if="catalogSnapshot?.quarantinedSchemes.length" class="scheme-quarantine">
+          <summary>已隔离（损坏） · {{ catalogSnapshot.quarantinedSchemes.length }} 条</summary>
+          <p>隔离方案只读，不影响其他方案。可导出原始记录和已知依赖，用于离线追溯。</p>
+          <ul>
+            <li v-for="item in catalogSnapshot.quarantinedSchemes" :key="item.id">
+              <span>
+                {{ item.name }} · {{ schemeQuarantineReasonLabel(item.reason) }}
+                （{{ item.source === 'import' ? '文件导入' : '本机存档' }}：{{ item.sourceKey }}）
+              </span>
+              <button type="button" @click="downloadQuarantinedScheme(item.id)">导出追溯</button>
+            </li>
+          </ul>
+        </details>
         <!-- 工具栏 -->
         <div class="scheme-toolbar">
           <input
@@ -1154,33 +1417,40 @@ defineExpose({
             placeholder="搜索方案名 / 目录名…"
             @input="onSearchInput"
           />
-          <button type="button" class="save-btn scheme-export" @click="exportAll">导出全部</button>
-          <button type="button" class="save-btn scheme-import" @click="triggerImport">导入全部</button>
-          <button type="button" class="save-btn scheme-merge" @click="triggerMergeImport">合并导入</button>
           <button
             type="button"
-            class="save-btn scheme-manage"
-            :class="{ active: manageMode }"
-            @click="toggleManage"
-          >
-            整理模式
+            class="save-btn scheme-mkdir"
+            :disabled="creatingItem || !catalogSnapshot"
+            @click="startNewFolder"
+          >新建目录</button>
+          <button
+            ref="saveNewSchemeButton"
+            type="button"
+            class="save-btn scheme-save-new"
+            :disabled="creatingItem || !catalogSnapshot"
+            @click="saveCurrent"
+          >保存为新方案</button>
+          <button type="button" class="save-btn scheme-manage" :class="{ active: manageMode }" @click="toolbarMenu?.removeAttribute('open'); toggleManage()">
+            {{ manageMode ? '退出整理模式' : '整理模式' }}
           </button>
-          <button type="button" class="save-btn scheme-mkdir" @click="startNewFolder">
-            + 新建目录
-          </button>
-          <span v-if="newFolderMode" class="dir-new-wrap">
-            <input
-              v-model="newFolderName"
-              type="text"
-              class="field-input dir-new-input"
-              maxlength="40"
-              placeholder="新目录名…"
-              @keyup.enter="commitNewFolder"
-              @keyup.esc="cancelNewFolder"
-            />
-            <button type="button" class="save-btn dir-new-ok" @click="commitNewFolder">确定</button>
-            <button type="button" class="save-btn dir-new-cancel" @click="cancelNewFolder">取消</button>
-          </span>
+          <button type="button" class="save-btn scheme-refresh" @click="toolbarMenu?.removeAttribute('open'); refreshCatalogFromDisplay()">刷新目录</button>
+          <details ref="toolbarMenu" class="scheme-toolbar-menu">
+            <summary class="save-btn">更多</summary>
+            <div class="scheme-toolbar-menu-panel">
+              <button type="button" class="save-btn scheme-export" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); exportAll()">导出全部</button>
+              <button type="button" class="save-btn scheme-import" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); triggerImport()">导入全部</button>
+              <button type="button" class="save-btn scheme-merge" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); triggerMergeImport()">合并导入</button>
+              <label
+                class="scheme-lock"
+                :class="{ on: confirmEnabled }"
+                :title="confirmEnabled ? '已开启：删除 / 加载 / 覆盖 / 导入 / 导出 等动作会二次确认。点此关闭则可直接执行' : '已关闭：删除 / 加载 / 覆盖 / 导入 / 导出 等动作将直接执行，无二次确认。点此开启更安全'"
+              >
+                <input type="checkbox" :checked="confirmEnabled" @change="toggleConfirmLock" />
+                <span class="lock-track" aria-hidden="true"><span class="lock-knob"></span></span>
+                <span class="lock-text">{{ confirmEnabled ? '二次确认·开' : '二次确认·关' }}</span>
+              </label>
+            </div>
+          </details>
           <input
             ref="fileInputRef"
             type="file"
@@ -1197,7 +1467,7 @@ defineExpose({
           <button
             type="button"
             class="batch-btn batch-bexport"
-            :disabled="!selectedIds.length"
+            :disabled="packBusy || !selectedIds.length"
             @click="exportSelected"
           >
             导出所选
@@ -1215,6 +1485,7 @@ defineExpose({
           </button>
         </div>
 
+        <div class="scheme-context-row">
         <!-- 路径面包屑 -->
         <nav class="scheme-breadcrumb" aria-label="方案库目录路径">
           <button
@@ -1255,10 +1526,12 @@ defineExpose({
             </button>
         </div>
 
+        </div>
+
         <!-- 卡片网格 -->
         <div class="scheme-grid-wrap">
           <div v-if="subFolders.length === 0 && currentEntries.length === 0" class="history-empty">
-            {{ props.entries.length ? '此目录暂无方案。' : '暂无方案，填写命名后保存当前配置。' }}
+            {{ schemeCountTotal ? '此目录暂无方案。' : '暂无方案，点击「保存为新方案」开始。' }}
           </div>
 
           <ul v-else class="scheme-list" role="list">
@@ -1286,6 +1559,7 @@ defineExpose({
                       v-model="renamingFolderValue"
                       type="text"
                       class="field-input folder-rename-input"
+                      aria-label="目录名称"
                       maxlength="40"
                       @keyup.enter="commitRenameFolder"
                       @keyup.esc="renamingFolder = ''"
@@ -1296,7 +1570,6 @@ defineExpose({
                       <span class="scheme-name" :title="baseName(dir)">{{ baseName(dir) }}</span>
                     </div>
                   </div>
-                  <div class="scheme-time placeholder-line">&nbsp;</div>
                   <span class="scheme-stats">{{ dirStats(dir) }}</span>
                 </div>
               </div>
@@ -1342,15 +1615,28 @@ defineExpose({
                         v-model="renamingSchemeValue"
                         type="text"
                         class="field-input scheme-rename-input"
+                        aria-label="方案名称"
                         maxlength="40"
                         @keyup.enter="commitRenameScheme"
                         @keyup.esc="renamingSchemePath = ''"
                         @blur="commitRenameScheme"
                       />
                       <span v-else class="scheme-name" :title="entry.name">{{ entry.name }}</span>
+                      <span class="scheme-card-details" @click.stop>
+                        <InfoTip
+                          label="查看方案详情"
+                          :title="entry.name"
+                          :text="formatDamageCalcHistoryTime(entry.savedAt) + ' · 事件 ' + entry.stats.skillN"
+                        >
+                          <SchemeTeamDetails :members="schemeTeamById.get(entry.id) ?? []" />
+                        </InfoTip>
+                      </span>
                     </div>
-                    <span class="scheme-time">{{ formatDamageCalcHistoryTime(entry.savedAt) }}</span>
-                    <span class="scheme-stats">{{ statsOf(entry) }}</span>
+                    <ul v-if="schemeTeamById.get(entry.id)?.length" class="scheme-team" aria-label="队伍与音擎">
+                      <li v-for="member in schemeTeamById.get(entry.id)" :key="member.index" class="scheme-team-member">
+                        {{ member.badge }}
+                      </li>
+                    </ul>
                   </div>
                 </div>
                 <div v-if="manageMode" class="order-ctrls">
@@ -1358,8 +1644,8 @@ defineExpose({
                   <button type="button" class="order-btn" title="后移" @click="moveOrder(entry.id, 1)">▼</button>
                 </div>
                 <div v-else class="scheme-actions">
-                  <button type="button" class="card-btn card-save" title="用当前配置覆盖此方案" @click="overwriteEntry(entry.id)">保存</button>
-                  <button type="button" class="card-btn card-load" @click="loadEntry(entry)">加载</button>
+                  <button type="button" class="card-btn card-save" title="用当前配置覆盖此方案" @click="overwriteEntry(entry.id)">覆盖此方案</button>
+                  <button type="button" class="card-btn card-load" @click="loadEntry(entry.id)">加载</button>
                   <button type="button" class="card-btn card-copy" @click="copyEntry(entry.id)">复制</button>
                   <button type="button" class="card-btn card-rename" @click="startRenameScheme(entry)">改名</button>
                   <button type="button" class="card-btn card-del" @click="deleteEntry(entry.id)">删除</button>
@@ -1464,7 +1750,7 @@ defineExpose({
                 </div>
               </div>
               <div class="scheme-actions">
-                <button type="button" class="card-btn card-load" @click="useSharedScheme(preset)">
+                <button type="button" class="card-btn card-load" :disabled="packBusy" @click="useSharedScheme(preset)">
                   使用
                 </button>
               </div>
@@ -1622,10 +1908,9 @@ defineExpose({
 }
 
 
-/* 顶页固定：头部 / 保存行 / 工具栏 / 当前方案 / 批量栏 / 面包屑
+/* 顶页固定：头部 / 工具栏 / 当前方案 / 批量栏 / 面包屑
    一律不收缩，始终占自然高度，避免内容增减时互相挤压导致弹窗抖动 */
 .history-modal-header,
-.scheme-save-row,
 .scheme-toolbar,
 .scheme-batch,
 .scheme-breadcrumb,
@@ -1668,29 +1953,6 @@ defineExpose({
 
 .history-modal-close:hover {
   border-color: #c9a55c;
-}
-
-.scheme-save-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.55rem;
-  align-items: flex-end;
-}
-
-.field {
-  display: flex;
-  flex: 1 1 200px;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.field-grow {
-  flex: 1 1 260px;
-}
-
-.field-label {
-  font-size: 0.76rem;
-  color: #aab2bf;
 }
 
 .field-input {
@@ -1778,12 +2040,32 @@ defineExpose({
   color: #8fe0a8;
 }
 
-/* 顶部提示条：固定占位，无论有无消息都占同一高度，避免抖动 */
+/* 顶部提示条：只在有信息时出现，不挤占列表。 */
 .history-message-slot {
   flex: 0 0 auto;
-  min-height: 1.8rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 0.35rem;
+}
+
+.scheme-conflict-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid #b4530a;
+  border-radius: 6px;
+  background: rgba(180, 83, 10, 0.12);
+  font-size: 0.78rem;
+  color: #f2c79b;
+}
+
+.scheme-conflict-banner p {
+  margin: 0;
+  flex: 1 1 100%;
 }
 
 .history-message {
@@ -1828,6 +2110,13 @@ defineExpose({
 
 .scheme-search {
   flex: 1 1 200px;
+}
+
+.scheme-toolbar .scheme-search {
+  box-sizing: border-box;
+  flex: 0 1 18rem;
+  min-width: min(12rem, 100%);
+  max-width: 100%;
 }
 
 .scheme-export,
@@ -1991,6 +2280,139 @@ defineExpose({
   color: #f0d7a2;
 }
 
+.scheme-modal .history-modal-header {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.scheme-modal .history-title-area {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  column-gap: 0.65rem;
+  row-gap: 0.25rem;
+}
+
+.scheme-header-message {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.scheme-modal .scheme-lib-tabs {
+  margin: 0;
+  border-bottom: 0;
+}
+
+@media (max-width: 640px) {
+  .scheme-modal .scheme-lib-tabs {
+    order: 1;
+    width: 100%;
+  }
+}
+
+.scheme-card-details {
+  flex: 0 0 auto;
+  margin-left: auto;
+  align-self: flex-start;
+}
+
+.scheme-team {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.18rem 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scheme-team-member {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.04rem 0.26rem;
+  border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: inherit;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.scheme-card-details :deep(.info-tip-dot:is(:hover, :focus-visible, [aria-expanded='true'])) {
+  border-color: currentColor;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+}
+
+.scheme-mine-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.scheme-context-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.85rem;
+  flex: 0 0 auto;
+  margin-top: 0.4rem;
+}
+
+.scheme-context-row .scheme-breadcrumb,
+.scheme-context-row .scheme-loaded-indicator {
+  margin: 0;
+}
+
+.scheme-context-row .scheme-loaded-indicator {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.65rem;
+  margin-inline-start: auto;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.scheme-context-row .scheme-loaded-main {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.scheme-toolbar-menu {
+  position: relative;
+}
+
+.scheme-toolbar-menu > summary {
+  display: list-item;
+}
+
+.scheme-toolbar-menu-panel {
+  position: absolute;
+  z-index: 3;
+  inset-inline-end: 0;
+  margin-top: 0.25rem;
+  min-width: max-content;
+  padding: 0.4rem;
+  border: 1px solid #3a4a31;
+  border-radius: 8px;
+  background: var(--scheme-menu-bg, #171a1f);
+  box-shadow: 0 6px 20px #0005;
+  display: grid;
+  gap: 0.3rem;
+}
+
+:global([data-theme='light']) .scheme-toolbar-menu-panel {
+  --scheme-menu-bg: #fff;
+  border-color: #cad7bd;
+}
+
+.scheme-toolbar .save-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .scheme-grid-wrap {
   display: flex;
   flex-direction: column;
@@ -2034,8 +2456,16 @@ defineExpose({
   border-radius: 10px;
   background: #0f1217;
   padding: 0.55rem 0.65rem;
-  /* 不写 min-height：卡片按内容自然撑高，等高交给网格 align-items:stretch 自动处理；
-     目录卡与方案卡结构一致（placeholder-line 对齐行数），无需分两套格式，缩放也不溢出 */
+  /* 卡片随内容撑高，不用占位行强行对齐；同一行由网格对齐。 */
+}
+
+.scheme-mine-panel :is(.scheme-card, .scheme-dir-card):not(.manage) {
+  gap: 0.26rem;
+  padding-block: 0.36rem;
+}
+
+.scheme-mine-panel .card-btn {
+  padding-block: 0.2rem;
 }
 
 /* 目录卡：淡黄四边边框 + 淡黄底色，与方案卡一眼区分且不突兀 */
@@ -2044,12 +2474,11 @@ defineExpose({
   background: rgba(201, 165, 92, 0.12);
 }
 
-.scheme-card:hover,
-.scheme-dir-card:hover {
-  border-color: #c9a55c;
+.scheme-card:hover {
+  border-color: #657489;
 }
 
-/* 目录卡 hover 用蓝色调，而非方案卡的金色，保持类型可辨 */
+/* 保留目录和已加载方案各自的状态样式 */
 .scheme-dir-card:hover {
   border-color: #6b8fd4;
 }
@@ -2265,22 +2694,6 @@ defineExpose({
   min-width: 0;
   font-size: 0.84rem;
   padding: 0.25rem 0.45rem;
-}
-
-.dir-new-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.dir-new-input {
-  width: 10rem;
-}
-
-.dir-new-ok,
-.dir-new-cancel {
-  padding: 0.4rem 0.7rem;
-  font-size: 0.8rem;
 }
 
 @media (max-width: 720px) {

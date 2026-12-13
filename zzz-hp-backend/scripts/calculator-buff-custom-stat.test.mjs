@@ -18,8 +18,20 @@ import {
 import {
   effectsToFlatMods,
   flatModsToEffects,
+  normalizeBuffEffectKind,
   normalizeEffectList,
 } from '../src/services/calculatorBuffService.js'
+import {
+  BUFF_DAMAGE_TYPES,
+  normalizeDamageTypes,
+  normalizeEffectConditionsForStat,
+} from '../src/utils/buffEffectConditions.js'
+import {
+  SkillMultiplierValidationError,
+  normalizeSkillMultiplierDefinition,
+  resolveSkillMultiplierDefinition,
+  resolveSkillMultiplierSettings,
+} from '../src/shared/skillDefinition.js'
 
 function effect(overrides = {}) {
   return {
@@ -123,4 +135,135 @@ test('normalizeBuffStatModifiers：合法 custom map 保留，非法键剔除', 
 test('normalizeBuffStatModifiers：无 custom 时不落 custom 键', () => {
   const mods = normalizeBuffStatModifiers({ dmgBonus: 10 })
   assert.equal('custom' in mods, false)
+})
+
+test('normalizeBuffEffectKind：additionalDamage 与未知种类显式无效，缺省沿用 fixed', () => {
+  for (const value of [undefined, null, '']) {
+    assert.equal(normalizeBuffEffectKind(value), 'fixed')
+  }
+  for (const kind of ['fixed', 'stacked', 'convert']) {
+    assert.equal(normalizeBuffEffectKind(kind), kind)
+  }
+  for (const kind of ['additionalDamage', 'mystery', 'Fixed']) {
+    assert.equal(normalizeBuffEffectKind(kind), null, `${kind} 应判为无效`)
+  }
+})
+
+test('normalizeEffectList：退役 additionalDamage 丢弃，同组合法效果与 ID 保留', () => {
+  const effects = normalizeEffectList([
+    effect({ id: 'eff-old-3200', kind: 'additionalDamage', value: 3200 }),
+    effect({ id: 'eff-keep-30', value: 30 }),
+    effect({ id: 'eff-unknown', kind: 'mystery', value: 5 }),
+    effect({ id: 'eff-default', kind: undefined, value: 0.5 }),
+  ])
+  assert.deepEqual(effects.map((item) => item.id), ['eff-keep-30', 'eff-default'])
+  assert.equal(effects.every((item) => item.kind === 'fixed'), true)
+  assert.equal(effectsToFlatMods(effects, 'self').custom.eliteDmgBonus, 30.5)
+  // 旧 3200% 附加倍率整条退役，不再贡献任何面板数值
+  const retiredMods = effectsToFlatMods(
+    normalizeEffectList([effect({ kind: 'additionalDamage', value: 3200 })]),
+    'self',
+  )
+  assert.equal(retiredMods.custom?.eliteDmgBonus, undefined)
+})
+
+test('normalizeEffectList：无效种类先过滤，不因其它条件非法整组报错', () => {
+  const effects = normalizeEffectList([
+    { id: 'eff-retired', kind: 'additionalDamage', stat: 'dmgBonus', value: 3200, skillTargets: 'not-an-array' },
+    { id: 'eff-keep', kind: 'fixed', stat: 'dmgBonus', value: 10 },
+  ])
+  assert.deepEqual(effects.map((item) => item.id), ['eff-keep'])
+  // 合法种类仍走既有校验
+  assert.throws(
+    () => normalizeEffectList([
+      { id: 'eff-bad', kind: 'fixed', stat: 'dmgBonus', value: 10, skillTargets: 'not-an-array' },
+    ]),
+    /skillTargets 必须是数组/,
+  )
+})
+
+test('附加伤害招式：固定倍率 0 与独立修正往返，事件/成长模式被拒', () => {
+  const definition = normalizeSkillMultiplierDefinition({
+    damageType: 'additionalDamage',
+    multiplierMode: 'fixed',
+    baseMult: 0,
+    multiplierCorrectionPercent: 80,
+  })
+  assert.deepEqual(definition, {
+    multiplierMode: 'fixed',
+    multiplierTalentLevelKey: null,
+    baseMult: 0,
+    multiplierCorrectionPercent: 80,
+    isPolarDisorder: false,
+  })
+  assert.deepEqual(
+    resolveSkillMultiplierDefinition({
+      damageType: 'additionalDamage',
+      multiplierMode: 'fixed',
+      baseMult: 0,
+      multiplierCorrectionPercent: 80,
+    }),
+    definition,
+  )
+  for (const request of [
+    { damageType: 'additionalDamage', multiplierMode: 'event', baseMult: 0 },
+    {
+      damageType: 'additionalDamage',
+      multiplierMode: 'growth',
+      multiplierTalentLevelKey: 'basic',
+      damagePercentage: 1000,
+      damagePercentageGrowth: 10,
+    },
+  ]) {
+    assert.throws(() => normalizeSkillMultiplierDefinition(request), (error) => {
+      assert.ok(error instanceof SkillMultiplierValidationError)
+      assert.equal(error.field, 'multiplierMode')
+      assert.match(error.message, /附加伤害招式只支持固定倍率/)
+      return true
+    })
+  }
+  // 读取事件模式残留时按固定模式处理，不把已存倍率归零
+  assert.deepEqual(
+    resolveSkillMultiplierSettings({
+      damageType: 'additionalDamage',
+      multiplierMode: 'event',
+      baseMult: 3200,
+    }),
+    { multiplierMode: 'fixed', multiplierTalentLevelKey: null },
+  )
+  assert.equal(
+    resolveSkillMultiplierDefinition({
+      damageType: 'additionalDamage',
+      multiplierMode: 'event',
+      baseMult: 3200,
+      multiplierCorrectionPercent: 80,
+    }).baseMult,
+    3200,
+  )
+  // 其它类型的原模式不变
+  assert.equal(
+    normalizeSkillMultiplierDefinition({
+      damageType: 'disorder',
+      multiplierMode: 'event',
+      baseMult: 0,
+    }).multiplierMode,
+    'event',
+  )
+})
+
+test('增益条件：additionalDamage 可作为伤害类型条件读写，原类型顺序不变', () => {
+  assert.equal(BUFF_DAMAGE_TYPES.includes('additionalDamage'), true)
+  assert.deepEqual(
+    normalizeDamageTypes(['additionalDamage', 'anomalyRelease', 'bogus']),
+    ['anomalyRelease', 'additionalDamage'],
+  )
+  assert.deepEqual(
+    normalizeEffectConditionsForStat({ damageTypes: ['additionalDamage'] }, undefined, 'dmgBonus'),
+    { damageTypes: ['additionalDamage'] },
+  )
+  const [normalized] = normalizeEffectList([
+    effect({ id: 'eff-condition', conditions: { damageTypes: ['additionalDamage'] } }),
+  ])
+  assert.equal(normalized.id, 'eff-condition')
+  assert.deepEqual(normalized.conditions, { damageTypes: ['additionalDamage'] })
 })

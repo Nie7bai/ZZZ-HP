@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import pool from '../src/config/db.js'
 import {
   buildSharedSchemeRows,
+  importSharedSchemes,
   sharedSchemeId,
 } from '../src/services/sharedSchemeService.js'
 
@@ -161,4 +163,73 @@ test('共用方案保留仅经额外 Buff 引用的完整自建招式依赖', ()
   const [row] = buildSharedSchemeRows(pack).rows
   assert.deepEqual(row.dependencies.customSkills, [customSkill])
   assert.match(JSON.stringify(row), /unavailable-id/)
+})
+
+function spyOnImportTransaction(t, { failOnInsert = 0 } = {}) {
+  const calls = []
+  let inserts = 0
+  const problem = new Error('模拟共用方案写入中途失败')
+  const conn = {
+    async beginTransaction() { calls.push('begin') },
+    async query(sql, params) {
+      if (/\bFROM calculator_shared_scheme FOR UPDATE\s*$/.test(sql)) {
+        calls.push('lock old schemes')
+        return [[{ id: 'old', name: 'old', payload_json: '{"name":"old","slots":[]}' }]]
+      }
+      if (/FROM calculator_shared_scheme WHERE id IN \(\?, \?\) FOR UPDATE/.test(sql)) {
+        assert.deepEqual(params, [...params].sort())
+        assert.equal(new Set(params).size, 2)
+        calls.push('lock merge targets')
+        return [[]]
+      }
+      if (/^DELETE FROM calculator_shared_scheme$/.test(sql.trim())) {
+        calls.push('delete old schemes')
+        return [{ affectedRows: 1 }]
+      }
+      assert.match(sql, /^INSERT INTO calculator_shared_scheme/)
+      const name = params[1]
+      calls.push(`insert ${name}`)
+      if (++inserts === failOnInsert) throw problem
+      return [{ affectedRows: 1 }]
+    },
+    async commit() { calls.push('commit') },
+    async rollback() { calls.push('rollback') },
+    release() { calls.push('release') },
+  }
+  t.mock.method(pool, 'query', async (sql) => {
+    assert.match(sql, /CREATE TABLE IF NOT EXISTS calculator_shared_scheme/,
+      '只有建表预检查可以使用连接池；写入必须使用同一事务连接')
+    return [[]]
+  })
+  t.mock.method(pool, 'execute', async () => {
+    assert.fail('方案导入的写入不能直接使用连接池')
+  })
+  t.mock.method(pool, 'getConnection', async () => {
+    calls.push('acquire')
+    return conn
+  })
+  return { calls, problem }
+}
+
+const twoSchemes = () => packWith({
+  's:/甲': { name: '甲', slots: [] },
+  's:/乙': { name: '乙', slots: [] },
+})
+
+test('共用方案：整份替换第二条写入失败时，在同一连接回滚后释放连接', async (t) => {
+  const { calls, problem } = spyOnImportTransaction(t, { failOnInsert: 2 })
+
+  await assert.rejects(importSharedSchemes(twoSchemes(), { mode: 'replace' }), (err) => err === problem)
+
+  assert.deepEqual(calls, ['acquire', 'begin', 'lock old schemes', 'delete old schemes', 'insert 甲', 'insert 乙', 'rollback', 'release'])
+})
+
+test('共用方案：合并导入不清空旧库，全部写完再提交并释放连接', async (t) => {
+  const { calls } = spyOnImportTransaction(t)
+
+  const summary = await importSharedSchemes(twoSchemes(), { mode: 'merge' })
+
+  assert.equal(summary.imported, 2)
+  assert.equal(summary.mode, 'merge')
+  assert.deepEqual(calls, ['acquire', 'begin', 'lock merge targets', 'insert 甲', 'insert 乙', 'commit', 'release'])
 })

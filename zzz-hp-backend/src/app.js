@@ -29,6 +29,7 @@ import affixPresetRoutes from './routes/affixPresetRoutes.js'
 import sharedSchemeRoutes from './routes/sharedSchemeRoutes.js'
 import pool from './config/db.js'
 import { ensureRuntimeSchema } from './bootstrap/ensureRuntimeSchema.js'
+import { createRuntimeReadiness } from './bootstrap/runtimeReadiness.js'
 import { fail, failInternal } from './utils/response.js'
 
 dotenv.config()
@@ -142,6 +143,12 @@ app.use('/wengine', express.static(path.join(__dirname, '../wengine')))
 app.use('/drive_disc', express.static(path.join(__dirname, '../drive_disc')))
 app.use('/bangboo', express.static(path.join(__dirname, '../bangboo')))
 
+const runtimeReadiness = createRuntimeReadiness({
+  initializeSchema: ensureRuntimeSchema,
+  probeDatabase: () => pool.query('SELECT 1'),
+})
+app.get('/ready', runtimeReadiness.handle)
+
 app.get('/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1')
@@ -193,7 +200,7 @@ app.use((err, _req, res, _next) => {
 
 app.listen(port, () => {
   console.log(`后端 API 服务已启动: http://localhost:${port}`)
-  ensureRuntimeSchema().catch((err) => {
+  runtimeReadiness.initialize().catch((err) => {
     console.warn('[schema] ensureRuntimeSchema failed:', err?.message || err)
   })
 })

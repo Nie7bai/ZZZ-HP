@@ -5,7 +5,7 @@ alwaysApply: true
 
 # 项目核心约定
 
-> 进度见 `dev-docs/current-status.md`。Git 协作见同目录 `git-workflow.mdc`。
+> 进度见 `dev-docs/index/current-status.md`。Git 协作见同目录 `git-workflow.mdc`。
 
 ## 项目边界
 
@@ -22,13 +22,13 @@ alwaysApply: true
 
 ## 文档分工
 
-- [文档落点](../../../../ZZZ-HP/dev-docs/document-placement.md#文档落点决策表)
-- [开工留痕](../../../../ZZZ-HP/dev-docs/document-placement.md#开工前)
+- [文档落点](../../../../ZZZ-HP/dev-docs/workflow/document-placement.md#文档落点决策表)
+- [开工留痕](../../../../ZZZ-HP/dev-docs/workflow/document-placement.md#开工前)
 
 ## 推 GitHub 红线
 
 - 仅用户明确要求后才推 GitHub。
-- 本机手册：`dev-docs/github-guide.md`。仓库政策：`ZZZ-HP/docs/policies/git-workflow.md`。
+- 本机手册：`dev-docs/workflow/github-guide.md`。仓库政策：`ZZZ-HP/docs/policies/git-workflow.md`。
 - 只推短命分支；不从 `3.1.x` 版本分支提交或推送；不把日常改动直推 `main`。
 - 本机 `origin` 是 Gitee 备份，GitHub 走 `upstream` 只 fetch；写 GitHub 用一次性 URL。
 
@@ -38,7 +38,7 @@ alwaysApply: true
 
 ## 开工与收工（务实）
 
-- **新任务**：先读 `dev-docs/current-status.md` **顶部「一、现状」**（底部「二、历史与流水」是低优先级，追溯时才看）；涉及伤害计算时，按 `dev-docs/TASK_ROUTER.md` 找文档再改代码。
+- **新任务**：先读 `dev-docs/index/current-status.md` **顶部「一、现状」**（底部「二、历史与流水」是低优先级，追溯时才看）；涉及伤害计算时，按 `dev-docs/index/TASK_ROUTER.md` 找文档再改代码。
 - **未读 current-status 前**，不直接：改 git remote、全量 DB seed、后台起停 dev 服务。
-- 现状确有变化时更新 `dev-docs/current-status.md` 顶部「一、现状」。
-- [验收留痕与改造归档](../../../../ZZZ-HP/dev-docs/document-placement.md#验收后)
+- 现状确有变化时更新 `dev-docs/index/current-status.md` 顶部「一、现状」。
+- [验收留痕与改造归档](../../../../ZZZ-HP/dev-docs/workflow/document-placement.md#验收后)

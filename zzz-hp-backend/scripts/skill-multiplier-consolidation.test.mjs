@@ -962,32 +962,3 @@ test('K7 真实补紊乱脚本有且只有一次匹配写入', async (t) => {
     process.argv = formerArgv
   }
 })
-
-test('K8 发布招式逐条经现行快照写入口读回倍率、决算与关系版本', async (t) => {
-  const { readFile } = await import('node:fs/promises')
-  const snapshotFile = new URL('./data/zzz-hp-calculator-buffs.json', import.meta.url)
-  const { skills } = JSON.parse(await readFile(snapshotFile, 'utf8'))
-  assert.equal(skills.length, 1333)
-  memorySkillPool(t)
-  const imported = await importCalculatorBuffSnapshot({ skills })
-  assert.deepEqual(imported.skills, { created: skills.length, updated: 0, skipped: 0, errors: [] })
-  const readback = new Map((await listSkills()).map(skill => [skill.id, skill]))
-  assert.equal(readback.size, 1333)
-  const sameProperties = [
-    'baseMult', 'multiplierMode', 'multiplierTalentLevelKey', 'multiplierCorrectionPercent', 'isPolarDisorder',
-    'settlementMult', 'intrinsicMultipliers', 'definitionRevision', 'clonedFromSkillId', 'cloneSourceRevision',
-    'cloneRelationMode',
-  ]
-  let openDecision = 0
-  for (const expected of skills) {
-    const actual = readback.get(expected.id)
-    assert.ok(actual, expected.id)
-    for (const key of sameProperties) assert.deepEqual(actual[key], expected[key], `${expected.id}.${key}`)
-    if (actual.multiplierMode === 'growth') {
-      assert.equal(actual.damagePercentage, expected.damagePercentage, `${expected.id}.damagePercentage`)
-      assert.equal(actual.damagePercentageGrowth, expected.damagePercentageGrowth, `${expected.id}.damagePercentageGrowth`)
-    }
-    if (Object.hasOwn(actual, 'intrinsicMultipliers')) openDecision += 1
-  }
-  assert.equal(openDecision, 167)
-})

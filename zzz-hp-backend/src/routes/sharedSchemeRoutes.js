@@ -3,6 +3,7 @@ import multer from 'multer'
 import {
   getAdminSharedSchemes,
   getSharedSchemes,
+  getSharedSchemeRecovery,
   importSharedSchemesHandler,
   removeSharedSchemeHandler,
   updateSharedSchemeHandler,
@@ -44,6 +45,7 @@ const router = Router()
 router.get('/', getSharedSchemes)
 
 router.get('/admin', requireAdmin, getAdminSharedSchemes)
+router.get('/admin/recovery/:id', requireAdmin, getSharedSchemeRecovery)
 router.post('/admin/import', requireAdmin, handleImportUpload, importSharedSchemesHandler)
 router.patch('/admin/:id', requireAdmin, updateSharedSchemeHandler)
 router.delete('/admin/:id', requireAdmin, removeSharedSchemeHandler)

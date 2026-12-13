@@ -12,6 +12,7 @@ import { migrateAttributeAnomalyNamingDeep } from '../utils/attributeAnomalyMigr
  */
 
 const TABLE = 'calculator_shared_scheme'
+const RECOVERY_TABLE = 'calculator_shared_scheme_recovery'
 const MAX_PACK_BYTES = 8 * 1024 * 1024
 const MAX_SCHEMES = 200
 const MAX_SCHEME_BYTES = 1024 * 1024
@@ -20,6 +21,7 @@ const MAX_FOLDER_LENGTH = 255
 const MAX_DESCRIPTION_LENGTH = 500
 
 let ensured = false
+let recoveryTableReady = false
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -119,49 +121,101 @@ function buildDependencies(pack, entry) {
   }
 }
 
-/**
- * 纯函数：把方案库导出包转成待入库的行。
- * 抛错信息直接给管理端展示；不做数据库访问，便于单测。
- */
-export function buildSharedSchemeRows(rawPack) {
-  let prepared
-  try {
-    prepared = prepareCurrentSkillTargetDocument(rawPack, '共享方案')
-  } catch (error) {
-    throw invalid(error.message)
+function recordList(value, allowEmptySlots = false) {
+  return value == null || (Array.isArray(value) && value.every(
+    (item) => (allowEmptySlots && item == null) || isPlainObject(item),
+  ))
+}
+
+function getSchemeIssue(entry) {
+  if (!isPlainObject(entry)) return '方案记录不是对象'
+  if (entry.name != null && typeof entry.name !== 'string') return '方案名称格式无效'
+  if (entry.folder != null && typeof entry.folder !== 'string') return '方案目录格式无效'
+  if (!recordList(entry.teamSlots, true)) return '队伍槽位格式无效'
+  if (entry.panelState != null && !isPlainObject(entry.panelState)) return '面板配置格式无效'
+  if (!recordList(entry.slots) || entry.slots?.some((slot) =>
+    !recordList(slot.prepared) || !recordList(slot.flow) ||
+    slot.prepared?.some((row) => !recordList(row.memberAgents)) ||
+    slot.flow?.some((row) => !recordList(row.memberOverrides)),
+  )) return '招式流程格式无效'
+  if (!Array.isArray(entry.teamSlots) && !Array.isArray(entry.slots)) return '缺少队伍及招式流程'
+  return ''
+}
+
+function collectRecoveryDependencies(pack, raw) {
+  const skillIds = new Set()
+  const groupIds = new Set()
+  const pending = [raw]
+  while (pending.length) {
+    const value = pending.pop()
+    if (Array.isArray(value)) {
+      for (const child of value) pending.push(child)
+    } else if (isPlainObject(value)) {
+      const skillId = readString(value.skillId)
+      const groupId = readString(value.skillGroupId)
+      if (skillId) skillIds.add(skillId)
+      if (groupId) groupIds.add(groupId)
+      for (const child of Object.values(value)) {
+        if (child && typeof child === 'object') pending.push(child)
+      }
+    }
   }
-  // 旧个人方案包（属性异常字段旧名 / 旧子类类型值 / 旧生成行属性槽位）在入库前转换，
-  // 统一库只存新名（Spec §4.4.3 服务端共用方案一行；同映射见 utils/attributeAnomalyMigration.js）。
-  const pack = migrateAttributeAnomalyNamingDeep(prepared)
-  if (!isPlainObject(pack)) throw invalid('文件不是 JSON 对象')
-  if (pack.type !== 'zzz-hp-schemes' || !isPlainObject(pack.schemes)) {
+  const skillGroups = (Array.isArray(pack.skillGroups) ? pack.skillGroups : [])
+    .filter((group) => groupIds.has(readString(group?.id)))
+  for (const group of skillGroups) {
+    for (const member of Array.isArray(group.members) ? group.members : []) {
+      const skillId = readString(member?.skillId)
+      if (skillId) skillIds.add(skillId)
+    }
+  }
+  const customSkills = (Array.isArray(pack.customSkills) ? pack.customSkills : [])
+    .filter((skill) => skillIds.has(readString(skill?.id)))
+  return { customSkills, skillGroups, referencedSkillIds: [...skillIds], referencedGroupIds: [...groupIds] }
+}
+
+function archivedScheme(sourceKey, raw, dependencies, reason) {
+  const name = readString(raw?.name, MAX_NAME_LENGTH) || readString(sourceKey.split('/').pop(), MAX_NAME_LENGTH) || '未命名'
+  const id = crypto.createHash('sha256').update(JSON.stringify([sourceKey, raw, dependencies])).digest('hex')
+  return { id, sourceKey, name, reason, raw, dependencies }
+}
+
+/** 只处理可解析的方案包；逐条校验，不把损坏条目交给发布路径。 */
+export function buildSharedSchemeRows(rawPack) {
+  if (!isPlainObject(rawPack)) throw invalid('文件不是 JSON 对象')
+  if (rawPack.type !== 'zzz-hp-schemes' || !isPlainObject(rawPack.schemes)) {
     throw invalid('文件类型错误：不是 zzz-hp-schemes 方案库导出')
   }
-  const entries = Object.entries(pack.schemes)
+  const entries = Object.entries(rawPack.schemes)
   if (!entries.length) throw invalid('方案包里没有方案')
   if (entries.length > MAX_SCHEMES) throw invalid(`方案数量过多（上限 ${MAX_SCHEMES}）`)
-
-  const packBytes = Buffer.byteLength(JSON.stringify(pack), 'utf8')
-  if (packBytes > MAX_PACK_BYTES) {
-    throw invalid(`方案包过大（${Math.round(packBytes / 1024 / 1024)}MB，上限 8MB）`)
+  if (Buffer.byteLength(JSON.stringify(rawPack), 'utf8') > MAX_PACK_BYTES) {
+    throw invalid('方案包过大（上限 8MB）')
   }
 
   const usedIds = new Set()
   const rows = []
-  let skipped = 0
-  entries.forEach(([key, entry], index) => {
-    if (!isPlainObject(entry)) {
-      skipped++
+  const quarantined = []
+  entries.forEach(([key, original], index) => {
+    const rawDependencies = buildDependencies(rawPack, original)
+    const preserve = (reason) => quarantined.push(
+      archivedScheme(key, original, collectRecoveryDependencies(rawPack, original), reason),
+    )
+    const issue = getSchemeIssue(original)
+    if (issue) { preserve(issue); return }
+    const name = readString(original.name || key.split('/').pop(), MAX_NAME_LENGTH)
+    if (!name) { preserve('方案名为空'); return }
+    if (Buffer.byteLength(JSON.stringify(original), 'utf8') > MAX_SCHEME_BYTES) {
+      preserve('单条方案超出发布大小上限')
       return
     }
-    const name = readString(entry.name || key.split('/').pop(), MAX_NAME_LENGTH)
-    if (!name) {
-      skipped++
-      return
-    }
-    const entryBytes = Buffer.byteLength(JSON.stringify(entry), 'utf8')
-    if (entryBytes > MAX_SCHEME_BYTES) {
-      skipped++
+    let entry, dependencies
+    try {
+      entry = migrateAttributeAnomalyNamingDeep(prepareCurrentSkillTargetDocument(original, '共用方案'))
+      dependencies = migrateAttributeAnomalyNamingDeep(
+        prepareCurrentSkillTargetDocument(rawDependencies, '共用方案依赖'),
+      )
+    } catch (error) {
+      preserve(readString(error.message, 500) || '方案或依赖校验失败')
       return
     }
     const folder = normalizeFolder(entry.folder)
@@ -173,17 +227,28 @@ export function buildSharedSchemeRows(rawPack) {
     }
     usedIds.add(id)
     rows.push({
-      id,
-      name,
-      folder,
-      description: readString(entry.description, MAX_DESCRIPTION_LENGTH),
-      payload: entry,
-      dependencies: buildDependencies(pack, entry),
+      id, name, folder, description: readString(entry.description, MAX_DESCRIPTION_LENGTH),
+      payload: entry, dependencies,
       sortOrder: Number.isFinite(Number(entry.order)) ? Number(entry.order) : index,
     })
   })
-  if (!rows.length) throw invalid('方案包里没有可用方案')
-  return { rows, skipped }
+  return { rows, skipped: quarantined.length, quarantined }
+}
+
+async function ensureRecoveryTable() {
+  if (recoveryTableReady) return
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ${RECOVERY_TABLE} (
+      id CHAR(64) NOT NULL PRIMARY KEY,
+      source_key TEXT NOT NULL,
+      name VARCHAR(120) NOT NULL,
+      reason VARCHAR(500) NOT NULL,
+      raw_record JSON NOT NULL,
+      dependencies JSON NOT NULL,
+      first_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `)
+  recoveryTableReady = true
 }
 
 async function ensureTable() {
@@ -223,16 +288,43 @@ function mapRow(row, includePayload) {
   return item
 }
 
+async function writeRecoveryRow(conn, item) {
+  await conn.query(
+    `INSERT INTO ${RECOVERY_TABLE} (id, source_key, name, reason, raw_record, dependencies)
+     VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = VALUES(id)`,
+    [item.id, item.sourceKey, item.name, item.reason, JSON.stringify(item.raw), JSON.stringify(item.dependencies)],
+  )
+}
+
 export async function importSharedSchemes(pack, options = {}) {
   const mode = options.mode === 'replace' ? 'replace' : 'merge'
-  const { rows, skipped } = buildSharedSchemeRows(pack)
+  const { rows, skipped, quarantined } = buildSharedSchemeRows(pack)
   await ensureTable()
+  if (quarantined.length || rows.length) await ensureRecoveryTable()
 
   const conn = await pool.getConnection()
+  let started = false
+  let discard = false
   try {
     await conn.beginTransaction()
-    if (mode === 'replace') {
-      await conn.query(`DELETE FROM ${TABLE}`)
+    started = true
+    if (rows.length) {
+      // 合并只锁定本次会覆盖的旧行，替换则检查整库；旧坏行须先留档。
+      const ids = rows.map((row) => row.id).sort()
+      const where = mode === 'merge' ? ` WHERE id IN (${ids.map(() => '?').join(', ')})` : ''
+      const [existing] = await conn.query(`
+        SELECT id, name, CAST(payload AS CHAR CHARACTER SET utf8mb4) AS payload_json,
+               CAST(dependencies AS CHAR CHARACTER SET utf8mb4) AS dependencies_json
+        FROM ${TABLE}${where} FOR UPDATE
+      `, mode === 'merge' ? ids : [])
+      for (const row of existing) {
+        const raw = parseJson(row.payload_json, row.payload_json)
+        const issue = getSchemeIssue(raw)
+        if (!issue) continue
+        const entry = archivedScheme(row.id, raw, parseJson(row.dependencies_json, null), issue)
+        await writeRecoveryRow(conn, { ...entry, name: row.name || entry.name })
+      }
+      if (mode === 'replace') await conn.query(`DELETE FROM ${TABLE}`)
     }
     for (const row of rows) {
       await conn.query(
@@ -257,30 +349,106 @@ export async function importSharedSchemes(pack, options = {}) {
         ],
       )
     }
+    for (const item of quarantined) await writeRecoveryRow(conn, item)
     await conn.commit()
   } catch (err) {
-    await conn.rollback()
+    if (started) {
+      try {
+        await conn.rollback()
+      } catch (rollbackError) {
+        discard = true
+        throw new AggregateError([err, rollbackError], '共用方案导入失败，无法确认回滚')
+      }
+    }
     throw err
   } finally {
-    conn.release()
+    if (discard) conn.destroy()
+    else conn.release()
   }
 
-  return { mode, imported: rows.length, skipped, ids: rows.map((row) => row.id) }
+  return {
+    mode, imported: rows.length, skipped, ids: rows.map((row) => row.id),
+    quarantined: quarantined.length,
+    replaced: mode === 'replace' && rows.length > 0,
+  }
 }
 
-export async function listSharedSchemes(options = {}) {
-  const enabledOnly = options.enabledOnly !== false
-  const includePayload = options.includePayload !== false
+async function readSharedRows(enabledOnly) {
   await ensureTable()
-  const columns = includePayload
-    ? 'id, name, folder, description, payload, dependencies, sort_order, enabled, updated_at'
-    : 'id, name, folder, description, sort_order, enabled, updated_at'
   const [rows] = await pool.query(
-    `SELECT ${columns} FROM ${TABLE}
+    `SELECT id, name, folder, description, payload, dependencies, sort_order, enabled, updated_at
+     FROM ${TABLE}
      ${enabledOnly ? 'WHERE enabled = 1' : ''}
      ORDER BY sort_order ASC, updated_at DESC, id ASC`,
   )
-  return rows.map((row) => mapRow(row, includePayload))
+  return rows
+}
+
+export async function listSharedSchemes(options = {}) {
+  const rows = await readSharedRows(options.enabledOnly !== false)
+  return rows
+    .filter((row) => !getSchemeIssue(parseJson(row.payload, null)))
+    .map((row) => mapRow(row, options.includePayload !== false))
+}
+
+function mapRecoverySummary(row) {
+  return { id: row.id, sourceKey: row.source_key, name: row.name, reason: row.reason, firstSeenAt: row.first_seen_at }
+}
+
+function publishedRecoverySummary(row) {
+  const reason = getSchemeIssue(parseJson(row.payload, null))
+  if (!reason) return null
+  return { id: 'existing:' + row.id, sourceKey: row.id, name: row.name, reason, firstSeenAt: row.updated_at }
+}
+
+export async function listAdminSharedSchemes() {
+  const rows = await readSharedRows(false)
+  await ensureRecoveryTable()
+  const [archived] = await pool.query(
+    `SELECT id, source_key, name, reason, first_seen_at FROM ${RECOVERY_TABLE}
+     ORDER BY first_seen_at DESC, id ASC`,
+  )
+  return {
+    schemes: rows.filter((row) => !publishedRecoverySummary(row)).map((row) => mapRow(row, false)),
+    quarantined: [...rows.map(publishedRecoverySummary).filter(Boolean), ...archived.map(mapRecoverySummary)],
+  }
+}
+
+export async function readSharedSchemeRecovery(id) {
+  const key = readString(id)
+  let entry
+  if (key.startsWith('existing:')) {
+    await ensureTable()
+    const [[row]] = await pool.query(
+      `SELECT id, name, payload, updated_at,
+              CAST(payload AS CHAR CHARACTER SET utf8mb4) AS payload_json,
+              CAST(dependencies AS CHAR CHARACTER SET utf8mb4) AS dependencies_json
+       FROM ${TABLE} WHERE id = ? LIMIT 1`, [key.slice('existing:'.length)],
+    )
+    if (!row) return null
+    const summary = publishedRecoverySummary(row)
+    if (!summary) return null
+    entry = { ...summary, raw: parseJson(row.payload_json, row.payload_json), dependencies: parseJson(row.dependencies_json, null) }
+  } else {
+    if (!/^[a-f0-9]{64}$/.test(key)) return null
+    await ensureRecoveryTable()
+    const [[row]] = await pool.query(
+      `SELECT id, source_key, name, reason, first_seen_at,
+              CAST(raw_record AS CHAR CHARACTER SET utf8mb4) AS raw_record_json,
+              CAST(dependencies AS CHAR CHARACTER SET utf8mb4) AS dependencies_json
+       FROM ${RECOVERY_TABLE} WHERE id = ? LIMIT 1`, [key],
+    )
+    if (!row) return null
+    entry = { ...mapRecoverySummary(row), raw: parseJson(row.raw_record_json, row.raw_record_json), dependencies: parseJson(row.dependencies_json, null) }
+  }
+  return { type: 'zzz-hp-scheme-recovery', version: 1, exportedAt: Date.now(), entries: [entry] }
+}
+
+async function assertWritableSharedScheme(key) {
+  const [[existing]] = await pool.query(`SELECT payload FROM ${TABLE} WHERE id = ? LIMIT 1`, [key])
+  if (!existing) return false
+  if (getSchemeIssue(parseJson(existing.payload, null))) throw invalid('损坏方案只读，请导出追溯文件')
+  return true
 }
 
 export async function updateSharedScheme(id, patch = {}) {
@@ -308,6 +476,7 @@ export async function updateSharedScheme(id, patch = {}) {
     params.push(Number(patch.sortOrder))
   }
   if (!fields.length) return null
+  if (!(await assertWritableSharedScheme(key))) return null
   params.push(key)
   const [result] = await pool.query(`UPDATE ${TABLE} SET ${fields.join(', ')} WHERE id = ?`, params)
   if (!result?.affectedRows) return null
@@ -322,7 +491,7 @@ export async function updateSharedScheme(id, patch = {}) {
 export async function deleteSharedScheme(id) {
   await ensureTable()
   const key = readString(id)
-  if (!key) return false
+  if (!key || !(await assertWritableSharedScheme(key))) return false
   const [result] = await pool.query(`DELETE FROM ${TABLE} WHERE id = ?`, [key])
   return Boolean(result?.affectedRows)
 }

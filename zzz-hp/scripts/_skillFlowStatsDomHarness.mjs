@@ -30,7 +30,24 @@ for (const name of [
     value: dom.window[name],
   })
 }
+// jsdom 没有 Web Locks；用串行队列模拟同源排他锁。
+let lockTail = Promise.resolve()
+Object.defineProperty(dom.window.navigator, 'locks', {
+  configurable: true,
+  value: {
+    request(_key, callback) {
+      const run = lockTail.then(callback)
+      lockTail = run.then(() => undefined, () => undefined)
+      return run
+    },
+  },
+})
 const { createRenderer, h, nextTick, reactive } = await import('vue')
+const settleStats = async () => {
+  await nextTick()
+  await new Promise((resolve) => setImmediate(resolve))
+  await nextTick()
+}
 const { nodeOps, patchProp } = await import('@vue/runtime-dom')
 // vite-node 的配置加载可能先导入 Vue；为渲染器显式注入内存 document，
 // 避免 runtime-dom 在模块初始化时捕获了 Node 环境的空 document。
@@ -109,7 +126,7 @@ export async function mountStatsPanel(props) {
       )
       if (!button) throw new Error(`找不到控件：${label}`)
       button.click()
-      await nextTick()
+      await settleStats()
     },
     async clickText(selector, text) {
       const button = [...mounted.host.querySelectorAll(selector)].find(
@@ -117,14 +134,14 @@ export async function mountStatsPanel(props) {
       )
       if (!button) throw new Error(`找不到按钮：${text}`)
       button.click()
-      await nextTick()
+      await settleStats()
     },
     async setProps(patch) {
       Object.assign(mounted.state, patch)
       await nextTick()
     },
     async settle() {
-      await nextTick()
+      await settleStats()
     },
     unmount() {
       mounted.app.unmount()
@@ -149,7 +166,7 @@ export async function mountCalculatorComponent(name, props) {
       await nextTick()
     },
     async settle() {
-      await nextTick()
+      await settleStats()
     },
     unmount() {
       mounted.app.unmount()

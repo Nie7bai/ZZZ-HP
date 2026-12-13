@@ -128,9 +128,13 @@ check('未提供 checks 时全零', noop.applied === 0 && noop.missing === 0 && 
 console.log('[8] 页面接线：保存写环境字段，加载按 checks 恢复')
 
 const page = readFileSync(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), 'utf8')
+const entryCapture = /function captureSchemeEntry\([\s\S]*?\n}\r?\n/.exec(page)?.[0]
+const saveEntry = /async function saveHistoryEntry\([\s\S]*?\n}\r?\n/.exec(page)?.[0]
+const overwriteEntry = /async function overwriteHistoryEntry\([\s\S]*?\n}\r?\n/.exec(page)?.[0]
 check(
   '保存 / 覆盖都带上环境筛选与勾选',
-  (page.match(/\.\.\.captureSchemeEnvironmentState\(\),/g) ?? []).length === 2,
+  entryCapture?.includes('...captureSchemeEnvironmentState(),') &&
+    saveEntry?.includes('captureSchemeEntry(') && overwriteEntry?.includes('captureSchemeEntry('),
 )
 check('加载时调用 applySchemeEnvironmentBuffChecks', page.includes('applySchemeEnvironmentBuffChecks(\n        multiSlotBuffSelection,'))
 check(

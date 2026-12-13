@@ -5,9 +5,11 @@ import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
 import {
   deleteSharedScheme,
   fetchAdminSharedSchemes,
+  fetchSharedSchemeRecovery,
   importSharedSchemesFile,
   updateSharedScheme,
   type SharedSchemeDoc,
+  type SharedSchemeRecoverySummary,
 } from '@/api/sharedSchemes'
 import { isAdminAuthError } from '@/api/calculatorBuffs'
 import { clearAdminAuthenticated } from '@/utils/adminAuth'
@@ -16,6 +18,7 @@ import '@/components/admin/calculator/adminCalculatorPanel.css'
 const router = useRouter()
 
 const schemes = ref<SharedSchemeDoc[]>([])
+const quarantined = ref<SharedSchemeRecoverySummary[]>([])
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')
@@ -111,7 +114,9 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    schemes.value = await fetchAdminSharedSchemes()
+    const data = await fetchAdminSharedSchemes()
+    schemes.value = data.schemes
+    quarantined.value = data.quarantined ?? []
   } catch (err) {
     if (!handleAuthError(err)) error.value = err instanceof Error ? err.message : '读取共用方案失败'
   } finally {
@@ -153,14 +158,32 @@ async function performUpload() {
   message.value = ''
   try {
     const summary = await importSharedSchemesFile(file, importMode.value)
-    message.value = `已导入 ${summary.imported} 个方案${summary.skipped ? `，跳过 ${summary.skipped} 个无效条目` : ''}`
+    const isolated = summary.quarantined ?? 0
+    await load()
+    const retained = summary.replaced === false && importMode.value === 'replace' ? '，无正常方案，原库未替换' : ''
+    const details = isolated ? `，已隔离 ${isolated} 条（见只读区）` : summary.skipped ? `，跳过 ${summary.skipped} 条` : ''
+    message.value = `已导入 ${summary.imported} 个方案${retained}${details}`
     pendingFile.value = null
     if (fileInputRef.value) fileInputRef.value.value = ''
-    await load()
   } catch (err) {
     if (!handleAuthError(err)) error.value = err instanceof Error ? err.message : '导入失败'
   } finally {
     busy.value = false
+  }
+}
+
+async function downloadRecovery(item: SharedSchemeRecoverySummary) {
+  error.value = ''
+  try {
+    const recovery = await fetchSharedSchemeRecovery(item.id)
+    const url = URL.createObjectURL(new Blob([JSON.stringify(recovery, null, 2)], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `zzz-hp-scheme-recovery-${new Date().toISOString().slice(0, 10)}.json`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 0)
+  } catch (err) {
+    if (!handleAuthError(err)) error.value = err instanceof Error ? err.message : '导出追溯文件失败'
   }
 }
 
@@ -238,6 +261,18 @@ onMounted(() => {
         上限 8MB / 200 条；「合并」按目录+名称更新，「替换」会清空现有预设。
       </span>
     </div>
+
+    <details v-if="quarantined.length" class="shared-recovery">
+      <summary>已隔离 {{ quarantined.length }} 条共用方案（损坏 · 只读）</summary>
+      <p class="panel-hint">这些方案不能编辑或发布。可导出原始记录，尝试在工具外修复。</p>
+      <ul>
+        <li v-for="item in quarantined" :key="item.id">
+          <strong>{{ item.name }}</strong>
+          <span> · {{ item.sourceKey }} · {{ item.reason }}</span>
+          <button type="button" class="secondary-btn" @click="downloadRecovery(item)">导出追溯 JSON</button>
+        </li>
+      </ul>
+    </details>
 
     <nav class="shared-breadcrumb" aria-label="共用方案目录路径">
       <button

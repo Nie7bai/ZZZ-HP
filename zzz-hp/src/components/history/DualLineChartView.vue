@@ -24,6 +24,7 @@ import {
 import { getScoreMarkers, scaleHpByRatio, type CrisisScoreMarker } from '@/data/crisisScoreHpTable'
 import { useChartViewSyncStore, type ChartViewMode } from '@/stores/chartViewSync'
 import { formatExpansion, formatHp, formatHpDelta, resolveAssetUrl } from '@/utils/gameData'
+import { HP_CONVERTED_LABEL, HP_CONVERTED_TAG } from '@/utils/defenseHpConvert'
 
 /** ratio：相对倍率；delta：数值差（本期 − 上期） */
 type ExpansionMode = 'ratio' | 'delta'
@@ -220,36 +221,36 @@ const chartSourcePoints = computed<HpChartPoint[]>(() => {
 
 const displayHpChartTitle = computed(() => {
   if (!props.enableHpConverted953Toggle || !useConverted953.value) return props.hpChartTitle
-  if (props.hpChartTitle.includes('953')) return props.hpChartTitle
+  if (props.hpChartTitle.includes(HP_CONVERTED_TAG)) return props.hpChartTitle
   if (props.hpChartTitle.includes('总血量')) {
-    return props.hpChartTitle.replace('总血量', '953防御换算总血量')
+    return props.hpChartTitle.replace('总血量', `${HP_CONVERTED_LABEL}总血量`)
   }
-  return props.hpChartTitle.replace('血量', '953防御换算血量')
+  return props.hpChartTitle.replace('血量', `${HP_CONVERTED_LABEL}血量`)
 })
 
 const displayExpansionChartTitle = computed(() => {
   if (!props.enableHpConverted953Toggle || !useConverted953.value) {
     return props.expansionChartTitle
   }
-  if (props.expansionChartTitle.includes('953')) return props.expansionChartTitle
-  return props.expansionChartTitle.replace('血量相对膨胀', '953防御换算血量相对膨胀')
+  if (props.expansionChartTitle.includes(HP_CONVERTED_TAG)) return props.expansionChartTitle
+  return props.expansionChartTitle.replace('血量相对膨胀', `${HP_CONVERTED_LABEL}血量相对膨胀`)
 })
 
 const displayHpAriaLabel = computed(() => {
   if (!props.enableHpConverted953Toggle || !useConverted953.value) return props.hpAriaLabel
-  if (props.hpAriaLabel.includes('953')) return props.hpAriaLabel
+  if (props.hpAriaLabel.includes(HP_CONVERTED_TAG)) return props.hpAriaLabel
   if (props.hpAriaLabel.includes('总血量')) {
-    return props.hpAriaLabel.replace('总血量', '953换算总血量')
+    return props.hpAriaLabel.replace('总血量', `${HP_CONVERTED_TAG}换算总血量`)
   }
-  return props.hpAriaLabel.replace('血量', '953换算血量')
+  return props.hpAriaLabel.replace('血量', `${HP_CONVERTED_TAG}换算血量`)
 })
 
 const displayExpansionAriaLabel = computed(() => {
   if (!props.enableHpConverted953Toggle || !useConverted953.value) {
     return props.expansionAriaLabel
   }
-  if (props.expansionAriaLabel.includes('953')) return props.expansionAriaLabel
-  return props.expansionAriaLabel.replace('血量相对膨胀', '953换算血量相对膨胀')
+  if (props.expansionAriaLabel.includes(HP_CONVERTED_TAG)) return props.expansionAriaLabel
+  return props.expansionAriaLabel.replace('血量相对膨胀', `${HP_CONVERTED_TAG}换算血量相对膨胀`)
 })
 
 const EMPTY_HP_RANGE = { min: 0, max: 1_000_000 }
@@ -1927,7 +1928,7 @@ watch(phaseSearchQuery, () => {
         </div>
         <label v-if="enableHpConverted953Toggle" class="date-toggle">
           <input v-model="useConverted953" type="checkbox" />
-          <span>953防御换算 <span class="shortcut-hint">(T)</span></span>
+          <span>{{ HP_CONVERTED_LABEL }} <span class="shortcut-hint">(T)</span></span>
         </label>
         <label v-if="canToggleHoverPreview" class="date-toggle">
           <input v-model="hideBossTooltip" type="checkbox" />

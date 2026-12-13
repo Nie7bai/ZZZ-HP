@@ -1,4 +1,10 @@
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
+import {
+  formatLegacyDecodeIssues,
+  LegacyStorageDecodeError,
+  parseLegacyStorageJson,
+} from '@/utils/legacyStorageDecode'
+import type { LegacyStorageDecodeIssue } from '@/utils/legacyStorageDecode'
 import type {
   Skill,
   SkillDamageType,
@@ -194,7 +200,7 @@ function readOptionalCloneFields(raw: Record<string, unknown>): Partial<Skill> {
 }
 
 /** 严格规范化一条现行格式个人招式；`previous` 存在时按局部保存沿用省略字段。 */
-function normalizeSkillForWrite(
+export function normalizeSkillForWrite(
   raw: Record<string, unknown>,
   previous: Skill | null,
   index: number,
@@ -489,6 +495,71 @@ export function migrateLegacyCustomSkills(): CustomSkillMigrationResult {
   }
   writeCustomSkillRecords(next)
   return { total, migrated, blocked: [], backupKey }
+}
+
+/**
+ * 把 `zzz-hp-skill-library-custom` 的原始值解码为现行格式个人招式（纯函数，不读写存储）。
+ *
+ * 复用既有的转换与校验：`convertLegacyStoredSkill` 折算可迁移旧记录（倍率模式、退役字段），
+ * `normalizeSkillForWrite` 校验现行记录；不重写任何规则。
+ *
+ * - `raw` 为 null 表示键缺失，返回空列表；已存在但为空串、损坏 JSON、非数组容器、
+ *   无效记录、无法折算的旧记录抛 `LegacyStorageDecodeError`（带来源键与可定位记录 ID），
+ *   调用方据此保留原始键值并报告。
+ */
+export function decodeLegacyCustomSkills(raw: string | null): Skill[] {
+  if (raw == null) return []
+  if (raw === '') {
+    throw new LegacyStorageDecodeError(
+      'customSkills',
+      '已存在的值为空字符串，无法解释为个人招式列表',
+    )
+  }
+  const parsed = migrateAttributeAnomalyNamingDeep(parseLegacyStorageJson(raw, 'customSkills'))
+  if (!Array.isArray(parsed)) {
+    throw new LegacyStorageDecodeError('customSkills', '个人招式存储不是数组')
+  }
+  const skills: Skill[] = []
+  const issues: LegacyStorageDecodeIssue[] = []
+  parsed.forEach((rawRecord, index) => {
+    if (!isPlainSkillRecord(rawRecord)) {
+      issues.push({ index, message: '招式记录必须是对象' })
+      return
+    }
+    const id = String(rawRecord.id ?? '').trim()
+    const conversion = convertLegacyStoredSkill(rawRecord)
+    if (conversion.status === 'blocked') {
+      issues.push({ index, id: id || undefined, message: conversion.reason ?? '无法折算' })
+      return
+    }
+    try {
+      skills.push(normalizeSkillForWrite(conversion.skill ?? rawRecord, null, index))
+    } catch (error) {
+      if (error instanceof CustomSkillValidationError) {
+        issues.push(
+          ...error.issues.map((issue) => ({
+            index: issue.index,
+            id: issue.id || undefined,
+            message: `字段 ${issue.field}：${issue.message}`,
+          })),
+        )
+        return
+      }
+      issues.push({
+        index,
+        id: id || undefined,
+        message: error instanceof Error ? error.message : '招式数据无效',
+      })
+    }
+  })
+  if (issues.length) {
+    throw new LegacyStorageDecodeError(
+      'customSkills',
+      formatLegacyDecodeIssues(issues),
+      issues,
+    )
+  }
+  return skills
 }
 
 export function loadCustomSkills(): Skill[] {

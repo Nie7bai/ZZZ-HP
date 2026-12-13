@@ -1,6 +1,6 @@
 # 统一效果计算架构（施工指针）
 
-权威施工手册在开发目录，不进 git：`D:\WB_agent_out\ZZZ-HP\dev-docs\unified-effect-pipeline.md`。方案正文同目录 `统一效果计算架构改造方案.md`。
+权威施工手册在开发目录，不进 git：`D:\WB_agent_out\ZZZ-HP\dev-docs\calculator\buffs\unified-effect-pipeline.md`。方案正文同目录 `统一效果计算架构改造方案.md`。
 
 仓库内本文只做入口。阶段 1–7 已按批准范围收口（运行期仍用 `panel:` / `gain:` 落点名；T10 / DROP `target` / 整页 EffectPlan 施加不在本次）。数值、提交号与库快照以开发目录手册为准，不在此复制。
 

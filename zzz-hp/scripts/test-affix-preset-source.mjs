@@ -212,6 +212,7 @@ console.log('\n[5] 新建即独立 + 过渡态冻结')
   setServerAffixPreset(null)
   let legacyStore = createDefaultAffixLibraryStore()
   legacyStore = createAffixLibrarySet(legacyStore, '老库', createDefaultAffixLibraryState())
+  saveAffixLibraryStore(legacyStore)
   check('老库起步是过渡态（还没法冻）',
     activeAffixLibrarySet(legacyStore).state.origin === 'follow')
   setServerAffixPreset({

@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:home-api-response": "npx vite-node scripts/test-home-api-response.mjs",
+    "test:damage-calc-pack-page-wiring": "npx vite-node scripts/test-damage-calc-pack-page-wiring.mjs",
     "dev": "vite",
     "dev:all": "powershell -ExecutionPolicy Bypass -File ./scripts/start-dev.ps1",
     "build": "run-p type-check \"build-only {@}\" --",
@@ -15,6 +17,13 @@
     "test:skill-coords": "npx vite-node scripts/test-skill-match-coords.mjs",
     "test:skill-migration": "npx vite-node scripts/test-skill-library-migration.mjs",
     "test:history-stats": "npx vite-node scripts/test-damage-calc-history-stats.mjs",
+    "test:legacy-storage-decode": "npx vite-node scripts/test-legacy-storage-decode.mjs",
+    "test:calculator-storage": "npx vite-node scripts/test-calculator-storage.mjs",
+    "test:calculator-storage-migration": "npx vite-node scripts/test-calculator-storage-migration.mjs",
+    "test:custom-catalog-concurrency": "npx vite-node scripts/test-custom-catalog-concurrency.mjs",
+    "test:damage-calc-catalog": "npx vite-node scripts/test-damage-calc-catalog.mjs",
+    "test:damage-calc-catalog-stale-tab": "npx vite-node scripts/test-damage-calc-catalog-stale-tab.mjs",
+    "test:damage-calc-draft": "npx vite-node scripts/test-damage-calc-draft.mjs",
     "test:crisis-hp-score": "npx vite-node scripts/test-crisis-hp-score-convert.mjs",
     "test:mode-routes": "npx vite-node scripts/test-mode-panel-routes.mjs",
     "test:affix-preagg": "npx vite-node scripts/test-affix-preagg.mjs",
@@ -30,7 +39,7 @@
     "test:skill-talent-levels": "npx vite-node scripts/test-skill-talent-levels.mjs",
     "test:skill-clone-growth": "npx vite-node scripts/test-skill-clone-growth.mjs",
     "test:skill-clone-growth-admin": "npx vite-node scripts/test-skill-clone-growth-admin.mjs",
-    "test": "run-s test:nanoka-buff-draft test:release-mult test:skill-coords test:skill-migration test:history-stats test:crisis-hp-score test:mode-routes test:affix-preagg test:affix-gain-target test:affix-benefit test:affix-cache-key test:affix-external-panel-base test:affix-optimizer test:game-affix-rules test:affix-sweep-caps test:affix-preset-source test:buff-catalog-cache test:buff-catalog-empty-convert test:buff-conversions test:env-buff-cache-key test:hit-eval-cache test:affix-event-fingerprint test:skill-flow-hit-context test:mult-factor-percent test:mult-factor-zone test:buff-stat-keys test:disorder-radiance-crit test:formula-align test:sharpen-crit test:defense-zone-clamp test:skill-talent-levels test:skill-clone-growth test:skill-clone-growth-admin test:external-panel-draft test:panel-dual-source test:panel-import-convert-baked test:panel-required-for-damage test:preset-picker-draft-reset test:remap-imported-panel-main-combo test:legacy-effect-contracts test:effect-model test:buff-damage-types test:buff-stat-zones test:buff-effect-rows test:buff-effect-selection test:number-stepper test:nav-scroll test:buff-group-equivalence test:panel-pipeline-dual-run test:damage-zone-routing test:affix-eval-adapter test:extra-gain-effect-adapt test:agent-buff-effect-adapt test:pack-buff-effect-adapt test:affix-effect-template test:scheme-pack-merge test:shared-scheme-pack test:boss-resistance-level test:monster-detail test:monster-compare test:defense-monster-detail test:mask-close test:monster-resistance-table test:agent-stale-write test:flow-calculation-detail test:flow-zone-actor-sections test:buff-display-note test:formula-number-format test:preset-picker-auto-filter test:preset-buff-scope test:skill-flow-damage-analysis test:skill-flow-damage-drilldown test:skill-flow-damage-records test:flow-convert-override test:extra-buff-contract test:row-override-extra-gain test:admin-buff-row-modes test:event-element test:event-buff-projection test:calc-chain-convergence-regressions test:panel-signature-interaction test:remiel-self-profession test:anomaly-field-scope test:anomaly-field-migration test:scheme-env-buff test:hit-eval-fingerprint test:flow-cache-invalidation test:yeshunguang-curtain test:boss-stagger-source test:zone-golden test:zone-display test:zone-formula-notes test:zone-scheme test:custom-zone-mods test:zone-custom-application test:zone-pipeline test:zone-scheme-source test:zone-chain-source test:zone-chain-adjustment test:custom-buff-stat-keys test:zone-custom-e2e test:zone-stage-eval test:imbue-dmg-zone test:convert-skill-level test:additional-damage test:disorder-stagger-floor test:final-dmg-zone test:entity-id-rule test:chain-display-scheme-stages && npm run test:buff-runtime-boundaries && npm run test:custom-skill-migration && npm run test:banner-spans",
+    "test": "run-s test:nanoka-buff-draft test:release-mult test:skill-coords test:skill-migration test:history-stats test:legacy-storage-decode test:calculator-storage test:calculator-storage-migration test:custom-catalog-concurrency test:damage-calc-catalog test:damage-calc-catalog-stale-tab test:damage-calc-draft test:crisis-hp-score test:mode-routes test:affix-preagg test:affix-gain-target test:affix-benefit test:affix-cache-key test:affix-external-panel-base test:affix-optimizer test:game-affix-rules test:affix-sweep-caps test:affix-preset-source test:buff-catalog-cache test:buff-catalog-empty-convert test:buff-conversions test:env-buff-cache-key test:hit-eval-cache test:affix-event-fingerprint test:skill-flow-hit-context test:mult-factor-percent test:mult-factor-zone test:buff-stat-keys test:disorder-radiance-crit test:formula-align test:sharpen-crit test:defense-zone-clamp test:skill-talent-levels test:skill-clone-growth test:skill-clone-growth-admin test:external-panel-draft test:panel-dual-source test:panel-import-convert-baked test:panel-required-for-damage test:preset-picker-draft-reset test:remap-imported-panel-main-combo test:legacy-effect-contracts test:effect-model test:buff-damage-types test:buff-stat-zones test:buff-effect-rows test:buff-effect-selection test:number-stepper test:nav-scroll test:buff-group-equivalence test:panel-pipeline-dual-run test:damage-zone-routing test:affix-eval-adapter test:extra-gain-effect-adapt test:agent-buff-effect-adapt test:pack-buff-effect-adapt test:affix-effect-template test:scheme-pack-merge test:scheme-pack-storage test:scheme-pack-retired-fields test:shared-scheme-pack test:boss-resistance-level test:monster-detail test:monster-compare test:defense-monster-detail test:mask-close test:monster-resistance-table test:agent-stale-write test:flow-calculation-detail test:flow-zone-actor-sections test:formula-number-format test:preset-picker-auto-filter test:preset-buff-scope test:skill-flow-damage-analysis test:skill-flow-damage-drilldown test:skill-flow-damage-records test:flow-convert-override test:extra-buff-contract test:row-override-extra-gain test:admin-buff-row-modes test:event-element test:event-buff-projection test:calc-chain-convergence-regressions test:panel-signature-interaction test:remiel-self-profession test:anomaly-field-scope test:anomaly-field-migration test:scheme-env-buff test:hit-eval-fingerprint test:flow-cache-invalidation test:yeshunguang-curtain test:boss-stagger-source test:zone-golden test:zone-display test:zone-formula-notes test:zone-scheme test:custom-zone-mods test:zone-custom-application test:zone-pipeline test:zone-scheme-source test:zone-chain-source test:zone-chain-adjustment test:custom-buff-stat-keys test:zone-custom-e2e test:zone-stage-eval test:imbue-dmg-zone test:convert-skill-level test:additional-damage test:disorder-stagger-floor test:final-dmg-zone test:entity-id-rule test:buff-display-note test:chain-display-scheme-stages && npm run test:buff-runtime-boundaries && npm run test:custom-skill-migration && npm run test:banner-spans && npm run test:home-api-response && npm run test:damage-calc-pack-page-wiring",
     "lint": "run-s \"lint:*\"",
     "lint:oxlint": "oxlint . --fix",
     "lint:eslint": "eslint . --fix --cache",
@@ -90,6 +99,8 @@
     "test:pack-buff-effect-adapt": "npx vite-node scripts/test-pack-buff-effect-adapt.mjs",
     "test:affix-effect-template": "npx vite-node scripts/test-affix-effect-template.mjs",
     "test:scheme-pack-merge": "npx vite-node scripts/test-scheme-pack-merge.mjs",
+    "test:scheme-pack-storage": "npx vite-node scripts/test-scheme-pack-storage.mjs",
+    "test:scheme-pack-retired-fields": "npx vite-node scripts/test-scheme-pack-retired-fields.mjs",
     "test:shared-scheme-pack": "npx vite-node scripts/test-shared-scheme-pack.mjs",
     "test:boss-resistance-level": "npx vite-node scripts/test-boss-resistance-level.mjs",
     "test:monster-detail": "npx vite-node scripts/test-monster-detail.mjs",
@@ -134,7 +145,8 @@
     "pinia": "^3.0.4",
     "tesseract.js": "^7.0.0",
     "vue": "^3.5.38",
-    "vue-router": "^5.1.0"
+    "vue-router": "^5.1.0",
+    "write-excel-file": "^4.1.1"
   },
   "devDependencies": {
     "@tsconfig/node24": "^24.0.4",
@@ -146,6 +158,7 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-oxlint": "~1.69.0",
     "eslint-plugin-vue": "~10.9.2",
+    "fake-indexeddb": "^6.2.9",
     "jiti": "^2.7.0",
     "jsdom": "^31.0.1",
     "npm-run-all2": "^9.0.2",
@@ -162,3 +175,4 @@
     "node": "^22.18.0 || >=24.12.0"
   }
 }
+

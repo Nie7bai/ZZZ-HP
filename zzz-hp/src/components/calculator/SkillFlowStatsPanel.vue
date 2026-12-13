@@ -13,11 +13,11 @@ import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import { buildSkillFlowDamageAnalysis } from '@/utils/skillFlowDamageAnalysis'
 import {
   exportSkillFlowDamageRecords,
-  loadSkillFlowDamageRecords,
+  readSkillFlowDamageRecordSnapshot,
   appendSkillFlowDamageRecords,
   parseSkillFlowDamageRecordExport,
   normalizeSkillFlowDamageRecordName,
-  saveSkillFlowDamageRecords,
+  commitSkillFlowDamageRecords,
   skillFlowDamageRecordLabel,
   type SkillFlowDamageRecord,
   type SkillFlowDamageRecordSlotMeta,
@@ -41,8 +41,31 @@ const UNSAVED_SCHEME_LABEL = '未保存'
 /** 记录列表里的「记录 0」：当前流程，不可改名/删除/拖动 */
 const CURRENT_RECORD_ID = '__current__'
 
-const records = ref<SkillFlowDamageRecord[]>(loadSkillFlowDamageRecords())
-const recordSaveError = ref(false)
+let seenRecords = readSkillFlowDamageRecordSnapshot()
+const records = ref<SkillFlowDamageRecord[]>(seenRecords.records)
+const recordSaveError = ref(seenRecords.readable ? '' : '伤害记录存档有不可读取的内容，已保留原始存档，不会覆盖。')
+let pendingRecordSave = Promise.resolve()
+let reloadingRecords = false
+let recordsConflict = false
+
+async function reloadDamageRecords() {
+  reloadingRecords = true
+  try {
+    await pendingRecordSave
+    const latest = readSkillFlowDamageRecordSnapshot()
+    if (!latest.readable) {
+      recordSaveError.value = '伤害记录存档有不可读取的内容，未覆盖原始存档或本页记录。'
+      return
+    }
+    seenRecords = latest
+    recordsConflict = false
+    records.value = latest.records
+    recordSaveError.value = ''
+    await nextTick()
+  } finally {
+    reloadingRecords = false
+  }
+}
 /** 正在改名的记录 id；与记录列表同源，改名后由 watch(records) 自动落库 */
 const renamingRecordId = ref('')
 const renamingRecordValue = ref('')
@@ -50,7 +73,31 @@ const renamingRecordValue = ref('')
 watch(
   records,
   (list) => {
-    recordSaveError.value = !saveSkillFlowDamageRecords(list)
+    if (reloadingRecords || recordsConflict) return
+    const raw = JSON.stringify(list)
+    pendingRecordSave = pendingRecordSave.then(async () => {
+      if (recordsConflict) return
+      const result = await commitSkillFlowDamageRecords(raw, seenRecords)
+      switch (result.status) {
+        case 'saved':
+          seenRecords = { ...seenRecords, raw: result.raw }
+          recordSaveError.value = ''
+          return
+        case 'conflict':
+          recordsConflict = true
+          recordSaveError.value = '另一标签页已更新伤害记录，本页改动没有覆盖它。请先备份本页 JSON，再读取最新存档。'
+          break
+        case 'unreadable':
+          recordSaveError.value = '原有伤害记录包含不可读取的内容，未覆盖原始存档。'
+          break
+        case 'unavailable':
+          recordSaveError.value = '当前浏览器无法安全协调跨标签页写入，改动仅留在本页；请备份 JSON。'
+          break
+        default:
+          recordSaveError.value = '浏览器未能保存伤害记录，当前页仍可查看；刷新前请备份 JSON。'
+      }
+      recordIoNotice.value = null
+    })
   },
   { deep: true },
 )
@@ -326,12 +373,16 @@ function recordFilteredTeam(rec: SkillFlowDamageRecord): number {
   }, 0)
 }
 
-function teamDeltaBase(index: number): SkillFlowDamageRecord | undefined {
+function teamDeltaBaseIndex(index: number): number {
   const rec = records.value[index]
-  if (!rec) return undefined
-  if (recordRefId.value === RECORD_REF_PREV) return records.value[index - 1]
-  if (recordRefId.value === rec.id) return undefined
-  return records.value.find((item) => item.id === recordRefId.value)
+  if (!rec) return -1
+  if (recordRefId.value === RECORD_REF_PREV) return index - 1
+  if (recordRefId.value === rec.id) return -1
+  return records.value.findIndex((item) => item.id === recordRefId.value)
+}
+
+function teamDeltaBase(index: number): SkillFlowDamageRecord | undefined {
+  return records.value[teamDeltaBaseIndex(index)]
 }
 
 /** 全队较参考记录的方向（用于颜色），'—' 表示没有可比的参考 */
@@ -527,10 +578,11 @@ function clearRecords() {
 // ============ 导出 / 导入 ============
 const recordImportInput = ref<HTMLInputElement | null>(null)
 const recordIoNotice = ref<{ kind: 'ok' | 'error'; text: string } | null>(null)
+const exportingWorkbook = ref(false)
+const canExportWorkbook = computed(() => records.value.length > 0 || analysis.value.lines.length > 0)
 
-function downloadTextFile(filename: string, text: string) {
+function downloadFile(filename: string, blob: Blob) {
   if (typeof document === 'undefined') return
-  const blob = new Blob([text], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -538,7 +590,7 @@ function downloadTextFile(filename: string, text: string) {
   document.body.append(link)
   link.click()
   link.remove()
-  URL.revokeObjectURL(url)
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function recordExportStamp(date: Date) {
@@ -549,10 +601,36 @@ function recordExportStamp(date: Date) {
 function exportRecords() {
   if (!records.value.length) return
   recordIoNotice.value = null
-  downloadTextFile(
+  downloadFile(
     `zzz-hp-damage-stats-${recordExportStamp(new Date())}.json`,
-    exportSkillFlowDamageRecords(records.value),
+    new Blob([exportSkillFlowDamageRecords(records.value)], { type: 'application/json' }),
   )
+}
+
+async function exportWorkbook() {
+  if (exportingWorkbook.value || !canExportWorkbook.value) return
+  exportingWorkbook.value = true
+  recordIoNotice.value = null
+  try {
+    const { createSkillFlowDamageWorkbook } = await import('@/utils/skillFlowDamageWorkbook')
+    const exportTime = new Date()
+    const entries = [
+      { record: { ...currentRecordForComparison.value, savedAt: exportTime.getTime() } },
+      ...records.value.map((record, index) => {
+        const referenceIndex = teamDeltaBaseIndex(index)
+        return { record, referenceNumber: referenceIndex >= 0 ? referenceIndex + 1 : undefined }
+      }),
+    ]
+    const workbook = await createSkillFlowDamageWorkbook(entries)
+    downloadFile(`zzz-hp-damage-stats-${recordExportStamp(exportTime)}.xlsx`, workbook)
+  } catch (error) {
+    recordIoNotice.value = {
+      kind: 'error',
+      text: error instanceof RangeError ? error.message : 'Excel 导出失败，请重试。',
+    }
+  } finally {
+    exportingWorkbook.value = false
+  }
 }
 
 function triggerRecordImport() {
@@ -571,6 +649,9 @@ async function onRecordImportChange(event: Event) {
     return
   }
   records.value = appendSkillFlowDamageRecords(records.value, parsed.records)
+  await nextTick()
+  await pendingRecordSave
+  if (recordSaveError.value) return
   const parts = [`导入 ${parsed.records.length} 条，现共 ${records.value.length} 条`]
   if (parsed.dropped) parts.push(`损坏丢弃 ${parsed.dropped} 条`)
   recordIoNotice.value = { kind: 'ok', text: parts.join('，') }
@@ -733,12 +814,20 @@ watch(records, (list) => {
           <button
             type="button"
             class="mini-btn"
+            :disabled="!canExportWorkbook || exportingWorkbook"
+            @click="exportWorkbook"
+          >
+            {{ exportingWorkbook ? '正在导出…' : '导出 Excel' }}
+          </button>
+          <button
+            type="button"
+            class="mini-btn"
             :disabled="!records.length"
             @click="exportRecords"
           >
-            导出
+            备份 JSON
           </button>
-          <button type="button" class="mini-btn" @click="triggerRecordImport">导入</button>
+          <button type="button" class="mini-btn" @click="triggerRecordImport">导入 JSON</button>
           <button
             type="button"
             class="mini-btn danger"
@@ -758,7 +847,7 @@ watch(records, (list) => {
         </div>
       </div>
       <p>
-        第 0 条固定是「当前流程」，随编辑实时更新，不能改名、删除或排序；点「记录」把它此刻的完整流程伤害另存为第 1 条起的历史记录，条数不限，只存在本浏览器、不写进方案库。点任意一行，可在下方切换「流程伤害」与「记录对比」查看该条当时的全队构成、类型分布与招式明细。换浏览器或清缓存前，可用「导出」存成 JSON 文件，「导入」会整份追加到现有记录后面。
+        第 0 条随流程实时更新。点「记录」可把当时的伤害存入本浏览器，选中记录即可查看明细或对比。「导出 Excel」按列表顺序导出全队数据，包含当前流程和历史记录。换浏览器时用「备份 JSON」和「导入 JSON」迁移历史记录。
       </p>
     </header>
 
@@ -772,7 +861,10 @@ watch(records, (list) => {
         {{ recordIoNotice.text }}
       </p>
       <p v-if="recordSaveError" class="sf-analysis-notice" role="alert">
-        浏览器未能保存伤害记录，当前页仍可查看；刷新前请检查浏览器存储空间或隐私设置。
+        {{ recordSaveError }}
+        <button v-if="recordsConflict" type="button" class="mini-btn" @click="reloadDamageRecords">
+          重新读取（放弃本页未保存改动）
+        </button>
       </p>
       <div class="sf-rec-scroll" tabindex="0" aria-label="伤害记录列表，可横向滚动">
         <div class="sf-rec-chart-wrap">

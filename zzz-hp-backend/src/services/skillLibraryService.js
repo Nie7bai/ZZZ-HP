@@ -74,7 +74,7 @@ function parseRawIntrinsicMultipliers(value) {
  * @param {Record<string, any>} doc 已由 `rowToStoredDoc` 解出的存储文档
  * @returns {string[]}
  */
-function findPhysicalLegacySkillFields(row, doc) {
+export function findPhysicalLegacySkillFields(row, doc) {
   const fields = []
   if (parseMultiplierMode(row.multiplier_mode) == null) fields.push('multiplier_mode')
   if (row.multiplier_correction_percent == null) fields.push('multiplier_correction_percent')
@@ -256,7 +256,7 @@ function readOptionalNumber(value) {
   return Number.isFinite(num) ? num : null
 }
 
-function rowToStoredDoc(row) {
+export function rowToStoredDoc(row) {
   const intrinsicMultipliers = readStoredIntrinsicMultipliers(row.intrinsic_multipliers)
   const damagePercentage = readOptionalNumber(row.damage_percentage)
   const damagePercentageGrowth = readOptionalNumber(row.damage_percentage_growth)
