@@ -32,7 +32,12 @@ import {
   CONVERT_SOURCE_ATTRS_OFF_PANEL,
   externalConvertFieldClass,
   type ConvertSourceMark,
+  type PanelCalcContext,
 } from '@/utils/panelBuffCalc'
+import {
+  EMPTY_BANGBOO_DOC,
+  restoreAffixDerivedConvertForDisplay,
+} from '@/utils/panelImportConvertBaked'
 import {
   SKILL_TALENT_LEVEL_KEYS,
   SKILL_TALENT_LEVEL_LABELS,
@@ -151,6 +156,39 @@ const derivedExternal = computed(() => {
     wengines: props.wengines,
     driveDiscs: props.driveDiscs,
   })
+})
+
+/** 词条导入展示折算用的最少上下文：只读自身效果，不参与结算 */
+const displayConvertContext = computed<PanelCalcContext>(() => ({
+  teamSlots: [{
+    agentId: props.agentId,
+    rank: props.agentRank ?? 0,
+    wengineId: props.wengineId,
+    wengineRefine: 1,
+    twoPieceDriveDiscId: props.twoPieceId,
+    fourPieceDriveDiscId: props.fourPieceId,
+  }],
+  agents: props.agents,
+  wengines: props.wengines,
+  driveDiscs: props.driveDiscs,
+  bangboo: EMPTY_BANGBOO_DOC,
+  bangbooRefine: 1,
+  mainSlotIndex: 0,
+}))
+
+/**
+ * 词条导入表单展示的局外面板：与游戏角色面板一致（含爆伤转模折算）。
+ * 计算基准仍是 `derivedExternal`（折算前），这里只改展示。
+ */
+const displayDerivedExternal = computed(() => {
+  const derived = derivedExternal.value
+  if (!derived || !isAffixMode.value || !props.agentId) return derived
+  return restoreAffixDerivedConvertForDisplay(
+    derived,
+    displayConvertContext.value,
+    0,
+    { skillTalentLevels: skillTalentLevels.value },
+  )
 })
 
 /** 录入项留空（清空输入框）= null，不是 0 —— 「没填」和「填了 0」是两回事 */
@@ -421,7 +459,7 @@ const visibleFinalFields = computed(() => {
           />
           <input
             v-else
-            :value="derivedExternal ? formatValue(field.key, derivedExternal[field.key]) : '—'"
+            :value="displayDerivedExternal ? formatValue(field.key, displayDerivedExternal[field.key]) : '—'"
             type="text"
             readonly
             :disabled="disabled"

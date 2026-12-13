@@ -42,6 +42,7 @@ const imports = {
   '@/utils/agentPanelSources': await import('../src/utils/agentPanelSources.ts'),
   '@/utils/calculatorUi': await import('../src/utils/calculatorUi.ts'),
   '@/utils/panelBuffCalc': await import('../src/utils/panelBuffCalc.ts'),
+  '@/utils/panelImportConvertBaked': await import('../src/utils/panelImportConvertBaked.ts'),
   '@/utils/panelSourceResolution': await import('../src/utils/panelSourceResolution.ts'),
   '@/utils/skillFlowPanelSource': await import('../src/utils/skillFlowPanelSource.ts'),
   '@/utils/optimalAffixAlloc': await import('../src/utils/optimalAffixAlloc.ts'),

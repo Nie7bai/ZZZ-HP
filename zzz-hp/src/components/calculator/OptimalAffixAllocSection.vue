@@ -66,7 +66,7 @@ import AffixSearchAdvancedModal from '@/components/calculator/AffixSearchAdvance
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import { resolveActivePanelSourceKind } from '@/utils/agentPanelSources'
-import { restoreImportedConvertForDisplay } from '@/utils/panelImportConvertBaked'
+import { restoreImportedConvertForDisplay, restoreAffixDerivedConvertForDisplay } from '@/utils/panelImportConvertBaked'
 import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
@@ -1271,11 +1271,17 @@ function displayPanelOf(panel: PanelStats, mode: 'allocation' | 'sweep'): PanelS
   if (mode === 'sweep' && sweepPanelSource.value === 'initial') return panel
   const agentId = mainAgent.value?.id
   const sources = agentId ? props.slotPanels?.[agentId] : undefined
-  return restoreImportedConvertForDisplay(
-    panel,
-    sources,
-    resolveActivePanelSourceKind(sources) ?? 'imported',
-  )
+  const kind = resolveActivePanelSourceKind(sources) ?? 'imported'
+  if (kind === 'affixDerived' && agentId) {
+    // 词条导入那份是折算前基准：按当前候选面板实时补上转模折算（只改展示）
+    return restoreAffixDerivedConvertForDisplay(
+      panel,
+      evalCtx.value.panelContext,
+      evalCtx.value.panelContext.mainSlotIndex,
+      { skillTalentLevels: props.skillTalentLevelsByAgent?.[agentId] ?? null },
+    )
+  }
+  return restoreImportedConvertForDisplay(panel, sources, kind)
 }
 
 /** 柱图「查看面板」的局外面板（展示还原后） */

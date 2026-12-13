@@ -8,6 +8,9 @@
  * - 局内最终面板回到用户填的数字；
  * - 加一条爆伤词条仍按 35% 折算（一条爆伤 ≈ 0.7 条暴击的边际收益）。
  *
+ * 词条导入推导出的是折算前面板，计算基准不变；展示时用
+ * `restoreAffixDerivedConvertForDisplay()` 按当前面板实时补上折算，与游戏角色面板一致。
+ *
  * 运行：npx vite-node scripts/test-panel-import-convert-baked.mjs
  */
 import assert from 'node:assert/strict'
@@ -24,6 +27,7 @@ import {
   EMPTY_BANGBOO_DOC,
   backfillImportedConvertBaked,
   restoreImportedConvertForDisplay,
+  restoreAffixDerivedConvertForDisplay,
   collectImportedConvertBaked,
   sumImportedConvertBaked,
 } from '../src/utils/panelImportConvertBaked.ts'
@@ -158,6 +162,57 @@ check(
       'imported',
     ).critRate,
     27.5,
+  ),
+)
+
+// ===================== 2b. 词条导入展示：实时补上折算 =====================
+const affixPanel = { ...createDefaultExternalPanel(), critRate: 33.8, critDmg: 80 }
+const affixDisplay = restoreAffixDerivedConvertForDisplay(affixPanel, makeCtx(), 0)
+check(
+  '词条导入展示：暴击率补上 80 × 35% = 28',
+  near(affixDisplay.critRate, 61.8),
+  String(affixDisplay.critRate),
+)
+check('词条导入展示：爆伤原样', near(affixDisplay.critDmg, 80))
+check('词条导入展示：不改写原面板', near(affixPanel.critRate, 33.8))
+check(
+  '词条导入展示：加一条爆伤后按新爆伤折算',
+  near(restoreAffixDerivedConvertForDisplay({ ...affixPanel, critDmg: 84.8 }, makeCtx(), 0).critRate, 63.48),
+  String(restoreAffixDerivedConvertForDisplay({ ...affixPanel, critDmg: 84.8 }, makeCtx(), 0).critRate),
+)
+check(
+  '词条导入展示：计算基准仍不含折算',
+  near(
+    resolveActivePanel({ ...createAgentPanelSources(), affixDerivedPanel: affixPanel, active: 'affixDerived' })
+      .critRate,
+    33.8,
+  ),
+)
+check(
+  '词条导入展示：无转模角色原样',
+  near(
+    restoreAffixDerivedConvertForDisplay(
+      affixPanel,
+      {
+        ...makeCtx(),
+        teamSlots: [{ ...TEAM_SLOTS[0], agentId: 'no-convert-agent' }],
+        agents: [
+          {
+            ...SUNBRINGER,
+            id: 'no-convert-agent',
+            mindscapeBuffs: Array.from({ length: 7 }, () => ({
+              effectBlocks: [],
+              effects: [],
+              selfMods: {},
+              teamMods: {},
+            })),
+          },
+        ],
+        mainSlotIndex: 0,
+      },
+      0,
+    ).critRate,
+    33.8,
   ),
 )
 

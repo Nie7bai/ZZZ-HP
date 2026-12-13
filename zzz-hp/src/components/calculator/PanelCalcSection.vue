@@ -27,6 +27,7 @@ import {
   createEmptyRefinementMods,
 } from '@/utils/calculatorUi'
 import type { MultiSlotBuffSelection, ResolvedEffectParameters } from '@/utils/panelBuffCalc'
+import { EMPTY_BANGBOO_DOC, restoreAffixDerivedConvertForDisplay } from '@/utils/panelImportConvertBaked'
 import { resolveSlotExternalPanel } from '@/utils/panelSourceResolution'
 
 import type { DamageCalcResult } from '@/utils/damageCalc'
@@ -272,7 +273,23 @@ function displayExternalPanelForSlot(slotIndex: number): PanelStats {
   const sources = agentId ? props.slotPanels?.[agentId] : undefined
   const kind = resolveActivePanelSourceKind(sources)
   const stored = kind ? panelOfSource(sources, kind) : undefined
-  return stored ?? resolveExternalPanelForSlotIndex(slotIndex)
+  const panel = stored ?? resolveExternalPanelForSlotIndex(slotIndex)
+  // 词条导入那份是折算前的初始面板；展示时按当前面板补上转模折算，和游戏角色面板一致
+  if (kind !== 'affixDerived' || !agentId) return panel
+  return restoreAffixDerivedConvertForDisplay(
+    panel,
+    {
+      teamSlots: props.teamSlots,
+      agents: props.agents,
+      wengines: props.wengines,
+      driveDiscs: props.driveDiscs,
+      bangboo: EMPTY_BANGBOO_DOC,
+      bangbooRefine: 1,
+      mainSlotIndex: slotIndex,
+    },
+    slotIndex,
+    { skillTalentLevels: props.skillTalentLevelsByAgent?.[agentId] ?? null },
+  )
 }
 
 /**
