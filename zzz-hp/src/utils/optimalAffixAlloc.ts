@@ -164,6 +164,7 @@ export const AFFIX_ROLL_CAP_PER_MAIN = 6
 export const BENEFIT_CURVE_MAX_ADDED = 10
 
 const MB_PROFESSION = '命破'
+const FENGYU_PROFESSION = '锋御'
 const AFFIX_IMPACT_EPS = 0.001
 
 export interface OptimalEventDamageLine {
@@ -737,14 +738,26 @@ export function buildGlobalPanelContext(
   const agentId = ctx.panelContext.teamSlots[slotIndex]?.agentId ?? ''
   const external = resolveExternalForAgent(ctx, agentId, slotIndex, mainPanel)
   const skill = ctx.panelContext.skillContext
+  const agent = ctx.panelContext.agents.find(item => item.id === agentId)
+  const isFengYu = agent?.profession === FENGYU_PROFESSION
   const base = buildPanelContextForSlot(ctx, slotIndex, external, mainPanel, {
     rowBuffOverride: null,
     deferSourceValues: true,
-    skillContext: buildGenericPanelSkillContext({
-      element: ctx.panelContext.agents.find(agent => agent.id === agentId)?.element,
-      damageKind: skill?.damageKind ?? 'direct',
-      staggerPhase: skill?.staggerPhase ?? 'stagger',
-    }),
+    skillContext: isFengYu
+      // 锋御的直伤固定是锐化：面板要汇总带 sharpen 类型条件的增益（锐暴/锐化），
+      // 招式限定效果仍因没有具体招式而不命中。
+      ? buildGenericPanelSkillContext({
+        element: agent?.element,
+        damageKind: 'direct',
+        staggerPhase: skill?.staggerPhase ?? 'stagger',
+        directSubKind: 'sharpen',
+        generic: false,
+      })
+      : buildGenericPanelSkillContext({
+        element: agent?.element,
+        damageKind: skill?.damageKind ?? 'direct',
+        staggerPhase: skill?.staggerPhase ?? 'stagger',
+      }),
   })
   return base
 }

@@ -409,19 +409,25 @@ export function applyHitPanelMods(
  * 局内通用面板：只吃通用 Buff。
  * `coords: []` 让招式限定（如普攻 +20% 增伤）不进面板；异常子类限定也不进。
  * 那些只在 `buildSkillContextFromHit` 结算对应招式时生效。
+ *
+ * 锋御例外：该职业的直伤固定是锐化，面板需要汇总带 `sharpen` 类型条件的增益
+ * （例如额外能力的锐暴伤害提升）。调用方传 `generic: false` + `directSubKind: 'sharpen'`
+ * 时，类型条件按锐化匹配，招式限定效果仍因没有具体招式而不命中。
  */
 export function buildGenericPanelSkillContext(options?: {
   element?: string
   staggerPhase?: StaggerPhase
   damageKind?: DamageCalcKind
+  directSubKind?: 'normal' | 'pierce' | 'sharpen'
+  generic?: boolean
 }): SkillCalcContext {
   return {
     damageKind: options?.damageKind ?? 'direct',
     element: options?.element,
     staggerPhase: options?.staggerPhase,
     isFollowUp: false,
-    directSubKind: 'normal',
-    generic: true,
+    directSubKind: options?.directSubKind ?? 'normal',
+    generic: options?.generic ?? true,
   }
 }
 
