@@ -481,15 +481,15 @@ console.log('\n[七类修复 R7] 真实 loadSnapshot 的加载/重放/关闭生�
 
 {
   clearWorkingDraft()
-  const flow = [{ id: 'A', elementOverride: '火', memberOverrides: [{ skillId: 's', memberKey: '0:s', elementOverride: '冰' }] }, { id: 'auto', elementOverride: null }, { id: 'bad', elementOverride: 'invalid' }]
+  const flow = [{ id: 'A', elementOverride: '火', memberOverrides: [{ skillId: 's', memberKey: '0:s', elementOverride: '冰' }] }, { id: 'auto', elementOverride: null }]
   check('E7 event element draft save', saveWorkingDraft(draftBase({ savedAt: Date.now(), slots: [{ prepared: [], flow }], panelState: snapshot([], {}) })) === 'ok')
   const restored = loadWorkingDraft().slots[0].flow
   check('E7 draft preserves own group/member element', restored[0].elementOverride === '火' && restored[0].memberOverrides[0].elementOverride === '冰')
-  check('E7 draft removes auto/invalid field without dropping events', restored.length === 3 && !Object.hasOwn(restored[1], 'elementOverride') && !Object.hasOwn(restored[2], 'elementOverride'))
+  check('E7 draft treats explicit null as automatic', restored.length === 2 && !Object.hasOwn(restored[1], 'elementOverride'))
   const saved = saveDamageCalcHistory({ name: '事件元素', teamSlots: [], slots: [{ prepared: [], flow }], panelState: snapshot([], {}) })
   const scheme = listAllDamageCalcHistory().find(item => item.name === '事件元素')
   check('E7 actual scheme save/read preserves own fields', !!saved && scheme.slots[0].flow[0].memberOverrides[0].elementOverride === '冰')
-  check('E7 scheme invalid event remains automatic', scheme.slots[0].flow.length === 3 && !Object.hasOwn(scheme.slots[0].flow[2], 'elementOverride'))
+  check('E7 scheme null remains automatic', scheme.slots[0].flow.length === 2 && !Object.hasOwn(scheme.slots[0].flow[1], 'elementOverride'))
 }
 
 console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不写盘')

@@ -14,7 +14,8 @@
  *   游戏原文、条目名、招式名、用户自由备注一律不动。
  */
 import type { BuffDamageType } from '@/types/calculator'
-import { normalizeFlowVariantArchive } from './skillFlowVariants'
+import { isolateInvalidLegacyFlowOptions, normalizeFlowVariantArchive } from './skillFlowVariants'
+import type { SchemeFlowStorage } from '@/types/damageCalcHistory'
 
 /** 属性异常子类字段旧名 → 新名 */
 export const ATTRIBUTE_ANOMALY_FIELD_RENAMES: Readonly<Record<string, string>> = {
@@ -131,8 +132,10 @@ function migrateNode(value: unknown, parentKey: string | null): unknown {
     return changed ? next : value
   }
   if (value && typeof value === 'object') {
-    let changed = false
-    const source = value as Record<string, unknown>
+    const candidate = value as Record<string, unknown> & SchemeFlowStorage
+    // 旧草稿与旧方案都带 teamSlots；先隔离坏流程，避免改名迁移改变恢复原文。
+    const source = Array.isArray(candidate.teamSlots) ? isolateInvalidLegacyFlowOptions(candidate) : candidate
+    let changed = source !== value
     const next: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(source)) {
       const renamedKey = OLD_FIELD_NAMES.has(key)

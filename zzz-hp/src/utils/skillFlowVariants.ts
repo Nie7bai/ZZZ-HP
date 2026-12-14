@@ -1,3 +1,5 @@
+import type { DamageEventCritMode, StaggerPhase } from '@/types/calculator'
+import { AGENT_ELEMENTS } from './calculatorUi'
 import type {
   SchemeFlowStorage,
   SchemeSlot,
@@ -34,6 +36,41 @@ function usablePreparedExtraMods(value: unknown): boolean {
   return fields.every(key => value[key] == null || finiteNumber(value[key]))
 }
 
+const flowRowOptions = [
+  ['staggerPhase', '失衡状态', ['normal', 'stagger'] satisfies StaggerPhase[]],
+  ['elementOverride', '元素指定', AGENT_ELEMENTS],
+  ['critMode', '暴击模式', ['expected', 'noCrit', 'fullCrit'] satisfies DamageEventCritMode[]],
+] as const
+
+function invalidFlowRowOption(row: unknown): string | undefined {
+  if (!record(row)) return undefined
+  for (const [key, title, allowed] of flowRowOptions) {
+    const value = row[key]
+    if (value != null && !(allowed as readonly unknown[]).includes(value)) return title
+  }
+  return undefined
+}
+
+/** 普通行和组内段使用同一合法值口径；不把非法值悄悄降级成继承。 */
+function invalidFlowOption(slots: unknown): string | undefined {
+  if (!Array.isArray(slots)) return undefined
+  for (const [slotIndex, slot] of slots.entries()) {
+    if (!record(slot) || !Array.isArray(slot.flow)) continue
+    for (const [rowIndex, row] of slot.flow.entries()) {
+      if (!record(row)) continue
+      const position = `槽位 ${slotIndex + 1} 第 ${rowIndex + 1} 行`
+      const option = invalidFlowRowOption(row)
+      if (option) return `${position}的${option}无效`
+      if (!Array.isArray(row.memberOverrides)) continue
+      for (const [memberIndex, member] of row.memberOverrides.entries()) {
+        const memberOption = invalidFlowRowOption(member)
+        if (memberOption) return `${position}技能组第 ${memberIndex + 1} 个成员设置的${memberOption}无效`
+      }
+    }
+  }
+  return undefined
+}
+
 const agentKeys = ['anomalyPowerAgentId', 'triggerAgentId']
 const validMember = (row: Record<string, unknown>) =>
   stringFields(row, ['memberKey', 'skillId', ...agentKeys])
@@ -50,7 +87,7 @@ function usableSlots(value: unknown): value is SchemeSlot[] {
     ) &&
     list(slot.flow, row =>
       typeof row.id === 'string' && typeof row.preparedId === 'string' && finiteNumber(row.count) &&
-      stringFields(row, ['ownerAgentId', 'staggerPhase', 'critMode', 'elementOverride', ...agentKeys])
+      stringFields(row, ['ownerAgentId', ...agentKeys])
       && usableBuffOverride(row.buffOverrides)
       && list(row.memberOverrides, member => validMember(member)
         && (member.count == null || finiteNumber(member.count)) && usableBuffOverride(member.buffOverrides)),
@@ -88,6 +125,8 @@ export function normalizeFlowVariantArchive(value: unknown): SkillFlowVariantArc
     if (item?.kind === 'isolated' && typeof item.rawJson === 'string' && typeof item.reason === 'string') {
       return { id, name, kind: 'isolated', rawJson: item.rawJson, reason: item.reason }
     }
+    const invalidOption = item?.kind === 'editable' ? invalidFlowOption(item.slots) : undefined
+    if (invalidOption) return isolated(raw, id, name, invalidOption)
     if (item?.kind !== 'editable' || !usableSlots(item.slots)) {
       return isolated(raw, id, name, '准备阶段或流程结构无效')
     }
@@ -111,6 +150,13 @@ export function normalizeLegacyFlowSlots(slots: unknown): SkillFlowVariantArchiv
   const initial = normalized.variants[0]
   if (initial?.kind === 'isolated') initial.rawJson = JSON.stringify(variant)
   return normalized
+}
+
+/** 旧单流程先保留原文再进入旧字段清洗；健康旧格式不改写。 */
+export function isolateInvalidLegacyFlowOptions<T extends SchemeFlowStorage>(value: T): T {
+  if (value.flowVariants !== undefined || !invalidFlowOption(value.slots)) return value
+  const { slots, ...rest } = value
+  return { ...rest, flowVariants: normalizeLegacyFlowSlots(slots) } as T
 }
 
 export function isEditableFlow(variant: SkillFlowVariant): variant is EditableSkillFlowVariant {

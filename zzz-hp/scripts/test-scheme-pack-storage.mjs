@@ -601,7 +601,7 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
                 count: 2,
                 staggerPhase: 'normal',
                 critMode: 'expected',
-                elementOverride: 'physical',
+                elementOverride: '物理',
               },
             ],
           },

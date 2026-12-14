@@ -1,4 +1,4 @@
-import { mapEditableFlowSlots } from './skillFlowVariants'
+import { isolateInvalidLegacyFlowOptions, mapEditableFlowSlots } from './skillFlowVariants'
 import { normalizeFlowEventElements } from '@/utils/resolvedHit'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import {
@@ -460,6 +460,7 @@ function migrateEntryToDualPanel(entry: DamageCalcHistoryEntry): void {
  * - 所有方案面板容器里的 mutationCoeff / mutationCoeffFactor（重置为 0 / 100，不 delete）
  */
 function sanitizeSchemeEntry(entry: DamageCalcHistoryEntry): DamageCalcHistoryEntry {
+  entry = isolateInvalidLegacyFlowOptions(entry)
   const next: DamageCalcHistoryEntry = {
     ...entry,
     ...(entry.flowVariants === undefined
@@ -1567,7 +1568,8 @@ export function saveWorkingDraft(draft: DamageCalcWorkingDraft): SaveWorkingDraf
   try {
     const stored = readStoredDraft()
     const otherTabWroteNewer = !!stored && stored.savedAt > lastSeenDraftSavedAt
-    const payload = draft.panelState ? draft : { ...draft, panelState: stored?.panelState ?? null }
+    const validated = isolateInvalidLegacyFlowOptions(draft)
+    const payload = validated.panelState ? validated : { ...validated, panelState: stored?.panelState ?? null }
     const normalizedPayload = { ...payload, slots: payload.slots?.map(slot => ({ ...slot, flow: (slot.flow ?? []).map(normalizeFlowEventElements) })) }
     localStorage.setItem(DRAFT_KEY, JSON.stringify(normalizedPayload))
     // 关键：无论是否 stale 都要把「已见时间戳」推进，否则下一次还会判 stale → 永久阻断
