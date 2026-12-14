@@ -10,7 +10,6 @@ import {
   catalogExpectedFromSnapshot,
   catalogNameConflictType,
   nextCatalogCreationName,
-  catalogPathType,
   copyCatalogScheme,
   createCatalogFolder,
   deleteCatalogFolder,
@@ -22,11 +21,12 @@ import {
   renameCatalogScheme,
   reorderCatalogFolder,
   reorderCatalogScheme,
+  type CatalogItemTarget,
   type CatalogMutationResult,
   type CatalogSnapshot,
 } from '@/utils/damageCalcCatalog'
 import { StorageVersionConflictError } from '@/utils/calculatorStorage'
-import type { DraftSchemeReferenceChange, ExpectedStorageVersions, SchemeListEntry } from '@/utils/calculatorStorage'
+import type { CatalogDraftUnlink, ExpectedStorageVersions, SchemeListEntry } from '@/utils/calculatorStorage'
 import type { SchemeSaveConflictView, SchemeSaveOutcome } from '@/types/schemeLibraryBridge'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useMaskClose } from '@/composables/useMaskClose'
@@ -67,7 +67,7 @@ const props = defineProps<{
   activeEntryId?: string
   message?: string
   /** 保存当前配置；等 IndexedDB 事务成功后才返回 ok */
-  saveScheme: (payload: { name: string; folder: string }) => Promise<SchemeSaveOutcome>
+  saveScheme: (payload: { name: string; folder: string; expectedFolderRevision: number }) => Promise<SchemeSaveOutcome>
   /** 覆盖指定方案；核对这张卡片展示时的 revision */
   overwriteScheme: (id: string, expectedSchemeRevision: number) => Promise<SchemeSaveOutcome>
   /** 按 ID 读取一份 IDB 正文并应用 */
@@ -93,7 +93,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'clear-loaded': []
   /** 按事务实际发布的映射更新本页引用，不跟随另一页选中的方案。 */
-  'catalog-references-changed': [idMap: Record<string, string | null>, previousStoreRevision: number, storeRevision: number, draftChange?: DraftSchemeReferenceChange]
+  'catalog-items-deleted': [ids: readonly string[], unlink?: CatalogDraftUnlink]
 }>()
 
 const buffStore = useCalculatorBuffStore()
@@ -188,7 +188,6 @@ watch(searchQuery, () => {
   revision.value++
 })
 const currentFolder = ref('')
-const loadedId = ref('')
 const modalOpen = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const formMessage = ref('')
@@ -263,15 +262,17 @@ watch(
   () => props.catalogSnapshot,
   () => {
     revision.value++
-    // 以父组件当前方案为准，避免空状态时回落到旧高亮
-    loadedId.value = props.activeEntryId || ''
   },
 )
 
 // 整理模式
 const manageMode = ref(false)
-const selectedIds = ref<string[]>([])
-const clipboard = ref<{ op: 'copy' | 'cut'; ids: string[] } | null>(null)
+const selectedItems = ref<CatalogItemTarget[]>([])
+const clipboard = ref<{
+  op: 'copy' | 'cut'
+  targets: CatalogItemTarget[]
+  expected?: ExpectedStorageVersions
+} | null>(null)
 
 // 同一弹窗一次只提交一项新建；写入成功后再选中真实卡片的名字。
 const creatingItem = ref(false)
@@ -283,19 +284,6 @@ const renamingSchemePath = ref('')
 const renamingSchemeValue = ref('')
 const renamingFolder = ref('')
 const renamingFolderValue = ref('')
-
-// 关键修复：父组件加载后更新 activeEntryId，子组件必须同步，否则高亮/状态条不刷新
-watch(
-  () => props.activeEntryId,
-  (id) => {
-    loadedId.value = id || ''
-  },
-  { immediate: true },
-)
-
-function initLoaded() {
-  loadedId.value = props.activeEntryId || ''
-}
 
 // ============ 目录 / 方案变更统一执行（await IndexedDB 提交，成功后刷新一次）============
 function describeCatalogFailure(error: unknown): string {
@@ -357,10 +345,8 @@ async function runCatalogMutation(
 ): Promise<CatalogMutationResult | null> {
   try {
     const result = await run()
-    if (result.changed && result.previousStoreRevision != null && result.storeRevision != null) {
-      // 是否跟随 ID 由父组件使用本页确认的版本判断；不要先改子组件的已载入项。
-      emit('catalog-references-changed', result.draftSchemeReferenceChanges ?? {},
-        result.previousStoreRevision, result.storeRevision, result.draftSchemeReferenceChange)
+    if (result.deletedSchemeIds?.length) {
+      emit('catalog-items-deleted', result.deletedSchemeIds, result.draftUnlink)
     }
     await props.refreshCatalog()
     await refreshStorageEstimate()
@@ -563,7 +549,7 @@ function closeModal() {
   formMessage.value = ''
   openedForEventSave.value = false
   manageMode.value = false
-  selectedIds.value = []
+  selectedItems.value = []
   clipboard.value = null
   renamingSchemePath.value = ''
   renamingFolder.value = ''
@@ -579,7 +565,7 @@ async function saveCurrent() {
   creatingItem.value = true
   formMessage.value = '正在保存…'
   try {
-    const result = await props.saveScheme({ name, folder })
+    const result = await props.saveScheme({ name, folder, expectedFolderRevision: snapshot.folderRevisions[folder] ?? 0 })
     formMessage.value = result.message || (result.ok ? '已保存' : '保存失败')
     if (!result.ok) return
     if (fromEventSave && openedForEventSave.value) {
@@ -664,6 +650,7 @@ async function handleRetryConflict() {
 // ============ 方案操作 ============
 function deleteEntry(id: string) {
   const name = entryDisplayName(id)
+  const expected = displayedSchemeExpected(id)
   confirmThen(
     {
       title: '删除方案',
@@ -674,10 +661,10 @@ function deleteEntry(id: string) {
     async () => {
       formMessage.value = '正在删除…'
       const result = await runCatalogMutation(
-        () => deleteCatalogItems({ paths: [id], expected: displayedSchemeExpected(id) }),
+        () => deleteCatalogItems({ targets: [{ kind: 'scheme', id }], expected }),
         () => `已删除「${name}」`,
       )
-      if (result) selectedIds.value = selectedIds.value.filter((x) => x !== id)
+      if (result) selectedItems.value = selectedItems.value.filter(item => item.kind !== 'scheme' || item.id !== id)
     },
   )
 }
@@ -774,7 +761,7 @@ function onDirMetaClick(dir: string) {
 // 整理模式下点击方案卡本体 → 勾选/取消（方案不可钻取）
 function onSchemeMetaClick(entry: SchemeListEntry) {
   if (renamingSchemePath.value === entry.id) return
-  if (manageMode.value) toggleSelect(entry.id)
+  if (manageMode.value) toggleSelect({ kind: 'scheme', id: entry.id })
 }
 
 async function startNewFolder() {
@@ -800,6 +787,7 @@ function deleteFolderByName(path: string) {
   const snapshot = props.catalogSnapshot
   const schemeCount = snapshot ? listCatalogSchemes(snapshot, path).length : 0
   const dirCount = snapshot ? listCatalogFolders(snapshot, path).length : 0
+  const expected = displayedCatalogExpected()
   confirmThen(
     {
       title: '删除目录',
@@ -813,14 +801,14 @@ function deleteFolderByName(path: string) {
     async () => {
       formMessage.value = '正在删除…'
       const result = await runCatalogMutation(
-        () => deleteCatalogFolder({ path, expected: displayedCatalogExpected() }),
+        () => deleteCatalogFolder({ path, expected }),
         () => `已删除目录「${name}」`,
       )
       if (!result) return
       if (currentFolder.value === path || currentFolder.value.indexOf(path + '/') === 0) {
         currentFolder.value = parentFolder(path)
       }
-      selectedIds.value = selectedIds.value.filter((x) => x !== path)
+      selectedItems.value = selectedItems.value.filter(item => item.kind !== 'folder' || item.path !== path)
     },
   )
 }
@@ -873,68 +861,70 @@ function commitRenameFolder() {
 function toggleManage() {
   manageMode.value = !manageMode.value
   if (!manageMode.value) {
-    selectedIds.value = []
+    selectedItems.value = []
     clipboard.value = null
   }
 }
 
-function isSelected(path: string) {
-  return selectedIds.value.includes(path)
+function targetKey(item: CatalogItemTarget): string {
+  return item.kind === 'scheme' ? `scheme:${item.id}` : `folder:${item.path}`
 }
 
-function toggleSelect(path: string) {
-  if (isSelected(path)) selectedIds.value = selectedIds.value.filter((x) => x !== path)
-  else selectedIds.value = [...selectedIds.value, path]
+function isSelected(target: CatalogItemTarget) {
+  return selectedItems.value.some(item => targetKey(item) === targetKey(target))
+}
+
+function toggleSelect(target: CatalogItemTarget) {
+  if (isSelected(target)) selectedItems.value = selectedItems.value.filter(item => targetKey(item) !== targetKey(target))
+  else selectedItems.value = [...selectedItems.value, target]
 }
 
 function selectAllInFolder() {
-  const here = [
-    ...subFolders.value,
-    ...currentEntries.value.map((e) => e.id),
+  const here: CatalogItemTarget[] = [
+    ...subFolders.value.map((path): CatalogItemTarget => ({ kind: 'folder', path })),
+    ...currentEntries.value.map((e): CatalogItemTarget => ({ kind: 'scheme', id: e.id })),
   ]
-  const allSelected = here.length > 0 && here.every((id) => isSelected(id))
-  if (allSelected) {
-    const hereSet = new Set(here)
-    selectedIds.value = selectedIds.value.filter((x) => !hereSet.has(x))
+  if (here.length > 0 && here.every(isSelected)) {
+    const hereKeys = new Set(here.map(targetKey))
+    selectedItems.value = selectedItems.value.filter(item => !hereKeys.has(targetKey(item)))
   } else {
-    const set = new Set(selectedIds.value)
-    here.forEach((id) => set.add(id))
-    selectedIds.value = Array.from(set)
+    selectedItems.value = [...selectedItems.value, ...here.filter(item => !isSelected(item))]
   }
 }
 
 function batchDelete() {
-  if (selectedIds.value.length === 0) return
-  const paths = selectedIds.value.slice()
+  if (selectedItems.value.length === 0) return
+  const targets = selectedItems.value.slice()
+  const expected = displayedCatalogExpected()
   confirmThen(
     {
       title: '批量删除',
-      message: `确认删除选中的 ${paths.length} 项（含其下方案/子目录）？本地未备份将无法找回。`,
+      message: `确认删除选中的 ${targets.length} 项（含其下方案/子目录）？本地未备份将无法找回。`,
       danger: true,
     },
     async () => {
       formMessage.value = '正在删除…'
       const result = await runCatalogMutation(
-        () => deleteCatalogItems({ paths, expected: displayedCatalogExpected() }),
-        () => `已删除 ${paths.length} 项`,
+        () => deleteCatalogItems({ targets, expected }),
+        () => `已删除 ${targets.length} 项`,
       )
       if (!result) return
-      selectedIds.value = []
+      selectedItems.value = []
       clipboard.value = null
     },
   )
 }
 
 function batchCopy() {
-  if (selectedIds.value.length === 0) return
-  clipboard.value = { op: 'copy', ids: selectedIds.value.slice() }
-  formMessage.value = `已复制 ${selectedIds.value.length} 项，切换到目标目录后点“粘贴”移动`
+  if (selectedItems.value.length === 0) return
+  clipboard.value = { op: 'copy', targets: selectedItems.value.slice(), expected: displayedCatalogExpected() }
+  formMessage.value = `已复制 ${selectedItems.value.length} 项，切换到目标目录后点“粘贴”移动`
 }
 
 function batchCut() {
-  if (selectedIds.value.length === 0) return
-  clipboard.value = { op: 'cut', ids: selectedIds.value.slice() }
-  formMessage.value = `已剪切 ${selectedIds.value.length} 项，切换到目标目录后点“粘贴”移动`
+  if (selectedItems.value.length === 0) return
+  clipboard.value = { op: 'cut', targets: selectedItems.value.slice(), expected: displayedCatalogExpected() }
+  formMessage.value = `已剪切 ${selectedItems.value.length} 项，切换到目标目录后点“粘贴”移动`
 }
 
 function paste() {
@@ -944,22 +934,33 @@ function paste() {
     return
   }
   const op = pending.op
-  const paths = pending.ids.slice()
+  const targets = pending.targets
+  const targetFolder = currentFolder.value
+  const current = displayedCatalogExpected()
+  const source = pending.expected
+  const expected = {
+    storeRevision: current?.storeRevision,
+    schemeRevisions: source?.schemeRevisions,
+    folderRevisions: [
+      ...(source?.folderRevisions ?? []).filter(item => item.path !== targetFolder),
+      ...(current?.folderRevisions ?? []).filter(item => item.path === targetFolder),
+    ],
+  }
   void (async () => {
     formMessage.value = op === 'copy' ? '正在粘贴…' : '正在移动…'
     const result = await runCatalogMutation(
       () =>
         pasteCatalogItems({
           op,
-          paths,
-          targetFolder: currentFolder.value,
-          expected: displayedCatalogExpected(),
+          targets,
+          targetFolder,
+          expected,
         }),
-      () => (op === 'copy' ? `已复制 ${paths.length} 项` : `已移动 ${paths.length} 项`),
+      () => (op === 'copy' ? `已复制 ${targets.length} 项` : `已移动 ${targets.length} 项`),
     )
     if (!result) return
     clipboard.value = null
-    selectedIds.value = []
+    selectedItems.value = []
   })()
 }
 
@@ -981,8 +982,8 @@ const breadcrumbSegments = computed(() => {
 })
 
 function loadedEntry(): SchemeListEntry | undefined {
-  if (!loadedId.value) return undefined
-  return props.catalogSnapshot?.schemeList.find((e) => e.id === loadedId.value)
+  if (!props.activeEntryId) return undefined
+  return props.catalogSnapshot?.schemeList.find((e) => e.id === props.activeEntryId)
 }
 
 function jumpToLoadedFolder() {
@@ -1088,11 +1089,12 @@ function exportAll() {
 /** 选区 → 方案 id（选中目录时包含其下全部方案） */
 function selectedSchemeIds(): string[] {
   const ids = new Set<string>()
-  for (const path of selectedIds.value) {
-    if (catalogPathType(props.catalogSnapshot, path) === 'scheme') {
-      ids.add(path)
+  for (const target of selectedItems.value) {
+    if (target.kind === 'scheme') {
+      ids.add(target.id)
       continue
     }
+    const path = target.path
     for (const entry of props.catalogSnapshot?.schemeList ?? []) {
       if (entry.folder === path || entry.folder.startsWith(`${path}/`)) ids.add(entry.id)
     }
@@ -1266,7 +1268,6 @@ watch(pendingConfirm, (pending) => {
 
 onMounted(() => {
   window.addEventListener('keydown', onKeydown)
-  initLoaded()
   void refreshStorageEstimate()
 })
 
@@ -1477,12 +1478,12 @@ defineExpose({
 
         <!-- 整理模式批量栏 -->
         <div v-if="manageMode" class="scheme-batch">
-          <span class="batch-count">已选 {{ selectedIds.length }} 项</span>
+          <span class="batch-count">已选 {{ selectedItems.length }} 项</span>
           <button type="button" class="batch-btn" @click="selectAllInFolder">全部选择</button>
           <button
             type="button"
             class="batch-btn batch-bexport"
-            :disabled="packBusy || !selectedIds.length"
+            :disabled="packBusy || !selectedItems.length"
             @click="exportSelected"
           >
             导出所选
@@ -1526,7 +1527,7 @@ defineExpose({
         </nav>
 
         <!-- 当前方案指示 -->
-        <div v-if="loadedId" class="scheme-loaded-indicator">
+        <div v-if="activeEntryId" class="scheme-loaded-indicator">
           <div class="scheme-loaded-main">
             当前方案：<b>{{ loadedEntry()?.name }}</b>
             <span class="loaded-folder">
@@ -1562,8 +1563,8 @@ defineExpose({
                   <input
                     type="checkbox"
                     class="scheme-check"
-                    :checked="isSelected(dir)"
-                    @change="toggleSelect(dir)"
+                    :checked="isSelected({ kind: 'folder', path: dir })"
+                    @change="toggleSelect({ kind: 'folder', path: dir })"
                   />
                 </label>
                 <div class="scheme-meta dir-meta" @click="onDirMetaClick(dir)">
@@ -1604,7 +1605,7 @@ defineExpose({
               :key="entry.id"
               class="scheme-card"
               :class="{
-                'scheme-loaded': entry.id === loadedId,
+                'scheme-loaded': entry.id === activeEntryId,
                 manage: manageMode,
               }"
             >
@@ -1613,13 +1614,13 @@ defineExpose({
                     <input
                       type="checkbox"
                       class="scheme-check"
-                      :checked="isSelected(entry.id)"
-                      @change="toggleSelect(entry.id)"
+                      :checked="isSelected({ kind: 'scheme', id: entry.id })"
+                      @change="toggleSelect({ kind: 'scheme', id: entry.id })"
                     />
                   </label>
                   <div class="scheme-meta" @click="onSchemeMetaClick(entry)">
                     <div class="scheme-name-row">
-                      <span v-if="entry.id === loadedId" class="scheme-cur-tag">当前</span>
+                      <span v-if="entry.id === activeEntryId" class="scheme-cur-tag">当前</span>
                       <span
                         v-if="entry.origin === 'preset'"
                         class="scheme-preset-tag"

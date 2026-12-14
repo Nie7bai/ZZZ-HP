@@ -787,7 +787,9 @@ console.log('[9] 同名预设：由重映射后的实际匹配决定选中项')
   check('本机原件和预设副本的次数仍分别为 7 和 1',
     afterSecond.store.schemes[localId]?.slots?.[0]?.flow?.[0]?.count === 7 &&
     afterSecond.store.schemes[first.loadedId]?.slots?.[0]?.flow?.[0]?.count === 1)
-  check('重复使用不改变现有草稿', JSON.stringify(afterSecond.draft) === JSON.stringify(afterFirst.draft))
+  check('重复使用一次事务恢复副本草稿内容',
+    afterSecond.draft.loadedSchemeId === first.loadedId && afterSecond.draftRevision === afterFirst.draftRevision + 1 &&
+    JSON.stringify({ ...afterSecond.draft, savedAt: 0 }) === JSON.stringify({ ...afterFirst.draft, savedAt: 0 }))
   if (copy && remappedSkill && remappedGroup) {
     await storage.commitChanges({ changes: { schemes: { put: [
       { ...copy, slots: slots(9, remappedSkill.id, remappedGroup.id) },

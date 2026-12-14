@@ -25,7 +25,7 @@ import type {
   SchemeSlot,
   SchemeStore,
 } from '@/types/damageCalcHistory'
-import { SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
+import { draftFromScheme, SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
 import { schemeStats } from './schemeListStats'
 import {
   makeQuarantineRecord, schemeQuarantineReason, summarizeQuarantine,
@@ -278,8 +278,6 @@ export interface SaveWorkingDraftInput {
   draft: DamageCalcWorkingDraft
   writeMode?: DraftWriteMode
   expected?: ExpectedStorageVersions
-  /** 对应草稿中方案 ID 的已确认目录版本；确认重试只允许保存内容，不授权猜测方案身份。 */
-  schemeReference?: { storeRevision: number | null; confirmed?: boolean }
 }
 
 export interface SaveWorkingDraftResult {
@@ -313,8 +311,6 @@ export interface CalculatorStorageChanges {
   schemes?: { put?: DamageCalcHistoryEntry[]; delete?: string[] }
   directories?: { put?: CalculatorStorageDirectoryWrite[]; delete?: string[] }
   draft?: { draft: DamageCalcWorkingDraft | null; writeMode?: DraftWriteMode }
-  /** 仅目录操作传入：旧方案 ID 改名、移动或解除引用（null）。 */
-  draftSchemeReferenceChanges?: Record<string, string | null>
   currentSchemeId?: string | null
   customSkills?: { put?: Skill[]; delete?: string[] }
   customGroups?: { put?: SkillGroup[]; delete?: string[] }
@@ -325,17 +321,9 @@ export interface CommitChangesInput {
   expected?: ExpectedStorageVersions
 }
 
-export interface DraftSchemeReferenceChange {
-  from: string
-  to: string | null
-  previousDraftRevision: number
-  draftRevision: number
-}
-
 export interface CommitChangesResult {
   storeRevision: number
   draftRevision: number
-  draftSchemeReferenceChange?: DraftSchemeReferenceChange
 }
 
 /** P3 迁移输入：沿用旧版解码产出的 `SchemeStore`，外加其余四类数据 */
@@ -684,7 +672,7 @@ async function isolateDamagedStoredSchemes(tx: IDBTransaction, records: StoredSc
     tx.objectStore('meta').put({ key: META_CURRENT_SCHEME_ID, value: null })
   }
   if (draft.draft?.loadedSchemeId && ids.has(draft.draft.loadedSchemeId)) {
-    writeDraftRecords(tx, { ...draft.draft, loadedSchemeId: '' }, 'body-only', draft.revision + 1, draft.draft)
+    writeDraftRecords(tx, withDraftSchemeBasis(draft.draft, ''), 'body-only', draft.revision + 1, draft.draft)
   }
   tx.objectStore('meta').put({ key: META_STORE_REVISION, value: storeRevision + 1 })
   return ids
@@ -804,6 +792,8 @@ export interface CalculatorV4CreateSchemeResult {
 }
 
 export interface CalculatorV4OverwriteSchemeInput {
+  /** 本页加载源方案的版本；目录刷新不能替代。 */
+  expectedEditingSourceRevision?: number
   /** 必须显式给出本机 UUID；旧路径键、导入 ID 一律拒绝 */
   schemeId: string
   entry: DamageCalcHistoryEntry
@@ -950,10 +940,10 @@ async function resolveV4DraftSource(
   const sourceId = typeof draft.loadedSchemeId === 'string' ? draft.loadedSchemeId : ''
   if (!sourceId) return { draft, loadedSchemeId: '', status: 'none' }
   if (!identity.isLocalSchemeIdentityId(sourceId)) {
-    return { draft: { ...draft, loadedSchemeId: '' }, loadedSchemeId: '', status: 'unlinked-invalid-id' }
+    return { draft: withDraftSchemeBasis(draft, ''), loadedSchemeId: '', status: 'unlinked-invalid-id' }
   }
   if (!(await readV4SchemeRecord(tx, sourceId))) {
-    return { draft: { ...draft, loadedSchemeId: '' }, loadedSchemeId: '', status: 'unlinked-missing' }
+    return { draft: withDraftSchemeBasis(draft, ''), loadedSchemeId: '', status: 'unlinked-missing' }
   }
   return { draft, loadedSchemeId: sourceId, status: 'kept' }
 }
@@ -1057,7 +1047,7 @@ function createSchemeInV4Transaction(
       }
       draftRevision = nextRevision(draftRead.revision)
       const draftToWrite: DamageCalcWorkingDraft = input.makeCurrent
-        ? { ...input.draft, loadedSchemeId: record.entry.id }
+        ? withDraftSchemeBasis(input.draft, record.entry.id, record.revision)
         : input.draft
       const { source } = await writeV4Draft(
         tx, identity, draftToWrite, input.draftWriteMode ?? 'full', draftRevision, draftRead.draft)
@@ -1077,6 +1067,17 @@ function createSchemeInV4Transaction(
     }
   })()
 }
+function withDraftSchemeBasis(
+  draft: DamageCalcWorkingDraft, schemeId: string, revision?: number | null,
+): DamageCalcWorkingDraft {
+  const { loadedSchemeRevision: _old, ...body } = draft
+  return {
+    ...body,
+    loadedSchemeId: schemeId,
+    ...(schemeId && revision != null ? { loadedSchemeRevision: revision } : {}),
+  }
+}
+
 function overwriteSchemeInV4Transaction(
   tx: IDBTransaction,
   identity: SchemeIdentityModule,
@@ -1088,6 +1089,9 @@ function overwriteSchemeInV4Transaction(
     if (!existing) {
       throw new CalculatorV4WriteRejectedError(
         'scheme-missing', `方案 ${input.schemeId} 已不存在，覆盖未写入且不重定向`)
+    }
+    if (input.expectedEditingSourceRevision != null && existing.revision !== input.expectedEditingSourceRevision) {
+      throwV4SchemeRevisionConflict(input.schemeId, input.expectedEditingSourceRevision, existing.revision)
     }
     if (existing.revision !== input.expectedSchemeRevision) {
       throwV4SchemeRevisionConflict(input.schemeId, input.expectedSchemeRevision, existing.revision)
@@ -1111,7 +1115,7 @@ function overwriteSchemeInV4Transaction(
       }
       draftRevision = nextRevision(draftRead.revision)
       const draftToWrite: DamageCalcWorkingDraft = input.makeCurrent
-        ? { ...input.draft, loadedSchemeId: input.schemeId }
+        ? withDraftSchemeBasis(input.draft, input.schemeId, nextRevision(existing.revision))
         : input.draft
       const { source } = await writeV4Draft(
         tx, identity, draftToWrite, input.draftWriteMode ?? 'full', draftRevision, draftRead.draft)
@@ -1180,10 +1184,7 @@ function selectSchemeInV4Transaction(
         }])
       }
       draftRevision = nextRevision(draftRead.revision)
-      const draftToWrite: DamageCalcWorkingDraft = {
-        ...input.draft,
-        loadedSchemeId: input.schemeId ?? '',
-      }
+      const draftToWrite = withDraftSchemeBasis(input.draft, input.schemeId ?? '', schemeRevision)
       const saved = await writeV4Draft(
         tx, identity, draftToWrite, input.draftWriteMode ?? 'full', draftRevision, draftRead.draft)
       savedAt = saved.savedAt
@@ -1350,6 +1351,8 @@ export interface CalculatorV4BatchCommitInput {
   currentSchemeId?: string | null
   /** 本次 createSchemes 中的 clientKey：事务内解析为该新记录的实际本机 UUID 后设为当前项 */
   currentSchemeClientKey?: string
+  /** 将本次选中的实际本机正文连同版本原子写为草稿（用于共用方案）。 */
+  draftFromCurrentScheme?: boolean
   customSkills?: { put?: Skill[]; delete?: string[] }
   customGroups?: { put?: SkillGroup[]; delete?: string[] }
   quarantine?: SchemeQuarantineRecord[]
@@ -1370,6 +1373,12 @@ export interface CalculatorV4BatchUpdatedScheme {
   schemeRevision: number
 }
 
+export interface CatalogDraftUnlink {
+  schemeId: string
+  previousDraftRevision: number
+  draftRevision: number
+}
+
 export interface CalculatorV4BatchCommitResult {
   storeRevision: number
   draftRevision: number
@@ -1379,7 +1388,7 @@ export interface CalculatorV4BatchCommitResult {
   folderRevisions: Record<string, number>
   currentSchemeId?: string | null
   draftSchemeUnlinked?: true
-  draftSchemeReferenceChange?: DraftSchemeReferenceChange
+  draftUnlink?: CatalogDraftUnlink
 }
 
 function commitV4IdentityBatchInTransaction(
@@ -1396,6 +1405,9 @@ function commitV4IdentityBatchInTransaction(
         draftRevision: draftRead.revision,
       }),
     )
+    if (input.draftFromCurrentScheme && (input.draft || input.expected?.draftRevision == null)) {
+      throw new CalculatorV4WriteRejectedError('draft-revision-required', '载入方案必须单独核对并一次提交草稿')
+    }
     const nextStoreRevision = storeRevision + 1
     const folderRevisions: Record<string, number> = {}
     const deletedFolderPaths = new Set<string>()
@@ -1593,7 +1605,7 @@ function commitV4IdentityBatchInTransaction(
     }
     let draftRevision = draftRead.revision
     let draftSchemeUnlinked = false
-    let draftSchemeReferenceChange: DraftSchemeReferenceChange | undefined
+    let draftUnlink: CatalogDraftUnlink | undefined
     if (input.draft) {
       draftRevision = nextRevision(draftRead.revision)
       if (input.draft.draft === null) {
@@ -1610,17 +1622,15 @@ function commitV4IdentityBatchInTransaction(
         draftSchemeUnlinked = source.status === 'unlinked-missing' || source.status === 'unlinked-invalid-id'
       }
     }
-    if (!input.draft && input.unlinkDeletedDraftSource && draftRead.draft) {
+    if (!input.draft && !input.draftFromCurrentScheme && input.unlinkDeletedDraftSource && draftRead.draft) {
       const draftSourceId = draftRead.draft.loadedSchemeId
       if (draftSourceId && deleted.includes(draftSourceId)) {
         // 删除当前条目时只解绑草稿来源，正文与 slots 原样保留。
         draftRevision = nextRevision(draftRead.revision)
         writeDraftRecords(
-          tx, { ...draftRead.draft, loadedSchemeId: '' }, 'body-only', draftRevision, draftRead.draft)
+          tx, withDraftSchemeBasis(draftRead.draft, ''), 'body-only', draftRevision, draftRead.draft)
         draftSchemeUnlinked = true
-        draftSchemeReferenceChange = {
-          from: draftSourceId, to: null, previousDraftRevision: draftRead.revision, draftRevision,
-        }
+        draftUnlink = { schemeId: draftSourceId, previousDraftRevision: draftRead.revision, draftRevision }
       }
     }
     let resolvedCurrentSchemeId: string | null | undefined
@@ -1642,12 +1652,20 @@ function commitV4IdentityBatchInTransaction(
       const currentId = await readCurrentSchemeId(tx)
       if (currentId && deleted.includes(currentId)) resolvedCurrentSchemeId = null
     }
+    if (input.draftFromCurrentScheme && !resolvedCurrentSchemeId) {
+      throw new CalculatorV4WriteRejectedError('scheme-missing', '无法为本次选择生成草稿，未写入')
+    }
     if (resolvedCurrentSchemeId !== undefined) {
       if (resolvedCurrentSchemeId !== null) {
         assertV4LocalSchemeId(identity, resolvedCurrentSchemeId, '设置当前方案')
-        if (!(await readV4SchemeRecord(tx, resolvedCurrentSchemeId))) {
+        const selected = await readV4SchemeRecord(tx, resolvedCurrentSchemeId)
+        if (!selected) {
           throw new CalculatorV4WriteRejectedError(
             'scheme-missing', `当前方案 ${resolvedCurrentSchemeId} 不存在，未写入`)
+        }
+        if (input.draftFromCurrentScheme) {
+          draftRevision = nextRevision(draftRead.revision)
+          writeDraftRecords(tx, draftFromScheme(selected.entry, selected.revision), 'full', draftRevision, draftRead.draft)
         }
       }
       tx.objectStore('meta').put({
@@ -1688,7 +1706,7 @@ function commitV4IdentityBatchInTransaction(
       folderRevisions,
       ...(resolvedCurrentSchemeId !== undefined ? { currentSchemeId: resolvedCurrentSchemeId } : {}),
       ...(draftSchemeUnlinked ? { draftSchemeUnlinked: true as const } : {}),
-      ...(draftSchemeReferenceChange ? { draftSchemeReferenceChange } : {}),
+      ...(draftUnlink ? { draftUnlink } : {}),
     }
   })()
 }
@@ -2152,24 +2170,12 @@ export class CalculatorStorage {
     return this.runTransaction(['draft', 'meta'], 'readwrite', async (tx) => {
       const storeRevision = await readStoreRevision(tx)
       const draftRead = await readDraftRecords(tx)
-      const reference = input.draft.loadedSchemeId ? input.schemeReference : undefined
-      const reviewedStoreRevision = reference?.confirmed ? input.expected?.storeRevision : undefined
-      const expected = reference
-        ? { ...input.expected, storeRevision: reviewedStoreRevision ?? reference.storeRevision ?? -1 }
-        : input.expected
       throwIfConflicts(
-        await collectVersionConflicts(tx, expected, {
-          storeRevision,
-          draftRevision: draftRead.revision,
-        }),
+        await collectVersionConflicts(tx, input.expected, { storeRevision, draftRevision: draftRead.revision }),
       )
-      // 目录变过时路径可能被复用；明确确认后仅保存编辑内容，不保留无法证实的关联。
-      const unlink = reference != null && reference.storeRevision !== storeRevision
-      const draft = unlink ? { ...input.draft, loadedSchemeId: '' } : input.draft
       const revision = nextRevision(draftRead.revision)
-      const { savedAt } = writeDraftRecords(tx, draft, unlink ? 'full' : writeMode, revision, draftRead.draft)
-      // 草稿单独落盘只推进草稿版本：不写整库版本，避免另一个标签页改草稿就让方案列表版本过时。
-      return { savedAt, draftRevision: revision, storeRevision, ...(unlink ? { draftSchemeUnlinked: true } : {}) }
+      const { savedAt } = writeDraftRecords(tx, input.draft, writeMode, revision, draftRead.draft)
+      return { savedAt, draftRevision: revision, storeRevision }
     })
   }
 
@@ -2284,7 +2290,6 @@ export class CalculatorStorage {
         }
       }
       let draftRevision = draftRead.revision
-      let draftSchemeReferenceChange: DraftSchemeReferenceChange | undefined
       if (changes.draft) {
         draftRevision = nextRevision(draftRead.revision)
         if (changes.draft.draft === null) {
@@ -2297,29 +2302,6 @@ export class CalculatorStorage {
             draftRevision,
             draftRead.draft,
           )
-        }
-      }
-      const previousDraft = draftRead.draft
-      const previousSchemeId = previousDraft?.loadedSchemeId
-      const referenceChanges = changes.draftSchemeReferenceChanges
-      if (!changes.draft && previousDraft && previousSchemeId && referenceChanges
-        && Object.hasOwn(referenceChanges, previousSchemeId)) {
-        const nextSchemeId = referenceChanges[previousSchemeId]
-        if (nextSchemeId !== undefined && nextSchemeId !== previousSchemeId) {
-          draftRevision = nextRevision(draftRead.revision)
-          writeDraftRecords(
-            tx,
-            { ...previousDraft, loadedSchemeId: nextSchemeId ?? '' },
-            'body-only',
-            draftRevision,
-            previousDraft,
-          )
-          draftSchemeReferenceChange = {
-            from: previousSchemeId,
-            to: nextSchemeId,
-            previousDraftRevision: draftRead.revision,
-            draftRevision,
-          }
         }
       }
       if (changes.currentSchemeId !== undefined) {
@@ -2349,7 +2331,7 @@ export class CalculatorStorage {
         key: META_STORE_REVISION,
         value: nextStoreRevision,
       } satisfies StoreRevisionRecord)
-      return { storeRevision: nextStoreRevision, draftRevision, ...(draftSchemeReferenceChange ? { draftSchemeReferenceChange } : {}) }
+      return { storeRevision: nextStoreRevision, draftRevision }
     })
   }
 

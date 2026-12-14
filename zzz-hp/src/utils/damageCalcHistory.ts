@@ -1,4 +1,5 @@
 import { mapEditableFlowSlots } from './skillFlowVariants'
+import { draftFromScheme } from '@/types/damageCalcHistory'
 import { projectLocalSchemesForExchange } from './calculatorSchemeExchangeProjection'
 import { normalizeFlowEventElements } from '@/utils/resolvedHit'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
@@ -929,7 +930,6 @@ export interface CatalogTransformOutcome {
   changed: boolean
   currentSchemeId?: string | null
   /** 实际移动的方案 ID；独立于当前选中项。 */
-  schemeIdRemap?: Record<string, string>
 }
 
 export interface SchemeCatalogDirectoryWrite {
@@ -1061,7 +1061,6 @@ export function applyRenameScheme(
   return {
     changed: true,
     ...(currentSchemeId === path ? { currentSchemeId: newKey } : {}),
-    ...(path !== newKey ? { schemeIdRemap: { [path]: newKey } } : {}),
   }
 }
 
@@ -1085,7 +1084,6 @@ export function applyMoveScheme(
   return {
     changed: true,
     ...(currentSchemeId === path ? { currentSchemeId: newKey } : {}),
-    ...(path !== newKey ? { schemeIdRemap: { [path]: newKey } } : {}),
   }
 }
 
@@ -1292,7 +1290,6 @@ export function applyMoveFolderTree(
   }
   return {
     changed: true,
-    schemeIdRemap: idMapping,
     ...(currentSchemeId && idMapping[currentSchemeId]
       ? { currentSchemeId: idMapping[currentSchemeId] }
       : {}),
@@ -1338,14 +1335,13 @@ export function applyRenameFolder(
   }
   return {
     changed: true,
-    schemeIdRemap: idMapping,
     ...(currentSchemeId && idMapping[currentSchemeId]
       ? { currentSchemeId: idMapping[currentSchemeId] }
       : {}),
   }
 }
 
-// ===================== 旧同步入口（尚未切换的 Vue / 测试用） =====================
+// ===================== 旧存档回归夹具使用的同步入口（页面不可调用） =====================
 
 function writeIfChanged(store: SchemeStore, outcome: CatalogTransformOutcome): void {
   if (outcome.changed) writeStore(store)
@@ -1356,94 +1352,6 @@ export function saveDamageCalcHistory(entry: DamageCalcHistoryEntry): DamageCalc
   const store = readStore()
   writeIfChanged(store, applySaveScheme(store, entry))
   return listAllDamageCalcHistory()
-}
-
-export function copyScheme(path: string): DamageCalcHistoryEntry[] {
-  const store = readStore()
-  writeIfChanged(store, applyCopyScheme(store, path))
-  return listAllDamageCalcHistory()
-}
-
-/** 把方案复制到 targetFolder（整理模式粘贴用） */
-export function duplicateSchemeToFolder(path: string, targetFolder: string): DamageCalcHistoryEntry[] {
-  const store = readStore()
-  writeIfChanged(store, applyCopyScheme(store, path, targetFolder))
-  return listAllDamageCalcHistory()
-}
-
-export function renameScheme(path: string, name: string, folder?: string): boolean {
-  const store = readStore()
-  const outcome = applyRenameScheme(store, path, name, folder)
-  writeIfChanged(store, outcome)
-  return outcome.changed
-}
-
-export function moveScheme(path: string, targetFolder: string): DamageCalcHistoryEntry[] {
-  const store = readStore()
-  writeIfChanged(store, applyMoveScheme(store, path, targetFolder))
-  return listAllDamageCalcHistory()
-}
-
-export function reorderScheme(path: string, dir: -1 | 1): DamageCalcHistoryEntry[] {
-  const store = readStore()
-  writeIfChanged(store, applyReorderScheme(store, path, dir))
-  return listAllDamageCalcHistory()
-}
-
-export function reorderFolder(path: string, dir: -1 | 1): DamageCalcHistoryEntry[] {
-  const store = readStore()
-  writeIfChanged(store, applyReorderFolder(store, path, dir))
-  return listAllDamageCalcHistory()
-}
-
-export function batchDeleteSchemes(paths: string[]): DamageCalcHistoryEntry[] {
-  const store = readStore()
-  writeIfChanged(store, applyBatchDelete(store, paths))
-  return listAllDamageCalcHistory()
-}
-
-export function createFolder(folderPath: string): boolean {
-  const store = readStore()
-  const outcome = applyCreateFolder(store, folderPath)
-  writeIfChanged(store, outcome)
-  return outcome.changed
-}
-
-export function deleteFolder(folderPath: string): void {
-  const store = readStore()
-  writeIfChanged(store, applyDeleteFolder(store, folderPath))
-}
-
-/** 递归复制目录子树到 targetFolder（目标目录内无冲突命名） */
-export function copyFolderTree(srcPath: string, targetFolder: string): DamageCalcHistoryEntry[] {
-  const store = readStore()
-  writeIfChanged(store, applyCopyFolderTree(store, srcPath, targetFolder))
-  return listAllDamageCalcHistory()
-}
-
-/** 递归移动目录子树到 targetFolder */
-export function moveFolderTree(srcPath: string, targetFolder: string): DamageCalcHistoryEntry[] {
-  const store = readStore()
-  writeIfChanged(store, applyMoveFolderTree(store, srcPath, targetFolder))
-  return listAllDamageCalcHistory()
-}
-
-export function renameFolder(oldPath: string, newName: string): boolean {
-  const store = readStore()
-  const outcome = applyRenameFolder(store, oldPath, newName)
-  writeIfChanged(store, outcome)
-  return outcome.changed
-}
-/** 目录下直接子方案数 */
-export function countSchemesInFolder(folderPath: string): number {
-  const f = normFolder(folderPath)
-  const store = readStore()
-  return Object.values(store.schemes).filter((s) => (s.folder || '') === f).length
-}
-
-/** 目录下直接子目录数 */
-export function countChildFolders(folderPath: string): number {
-  return childFolders(readStore(), normFolder(folderPath)).length
 }
 
 // ===================== 当前方案高亮 =====================
@@ -2517,8 +2425,6 @@ export interface DamageCalcHistoryIndexedDbImportResult extends DamageCalcHistor
   /** 目录版本来自事务本身，而不是随后重读得到的新版本。 */
   committedStoreRevision?: number
   previousStoreRevision?: number
-  /** 共用预设目标正文的版本，避免重读时把同一路径下的新记录当成原件。 */
-  committedTargetSchemeRevision?: number
 }
 
 interface RejectedImportScheme {
@@ -2836,7 +2742,8 @@ async function useSharedSchemeIntoStorageV4(input: {
   }
   const committed = await storage.commitSchemeIdentityBatchV4({
     ...changes,
-    expected: packExpectedVersions(snapshot, options.expected, 'merge'),
+    draftFromCurrentScheme: true,
+    expected: packExpectedVersions(snapshot, options.expected, 'replace'),
   })
   const created = addedCreate
     ? committed.created.find((item) => item.clientKey === addedCreate.clientKey)
@@ -2849,9 +2756,6 @@ async function useSharedSchemeIntoStorageV4(input: {
     ...prepared.report,
     committedDraftRevision: committed.draftRevision,
     committedStoreRevision: committed.storeRevision,
-    committedTargetSchemeRevision: created
-      ? created.schemeRevision
-      : snapshot.schemeList.find((entry) => entry.id === existingPick?.id)?.revision,
     loadedId: pickedId,
     reusedExisting: !addedCreate,
   }
@@ -2927,15 +2831,13 @@ export async function useSharedSchemeIntoStorage(
   }
   const changes = buildMergedStorageChanges(prepared, snapshot, { currentSchemeId: picked.id })
   const committed = await storage.commitChanges({
-    changes,
-    expected: packExpectedVersions(snapshot, options.expected, 'merge'),
+    changes: { ...changes, draft: { draft: draftFromScheme(picked) } },
+    expected: packExpectedVersions(snapshot, options.expected, 'replace'),
   })
   return {
     ...prepared.report,
     committedDraftRevision: committed.draftRevision,
     committedStoreRevision: committed.storeRevision,
-    committedTargetSchemeRevision: changes.schemes?.put?.some((entry) => entry.id === picked.id)
-      ? committed.storeRevision : snapshot.schemeList.find((entry) => entry.id === picked.id)?.revision,
     loadedId: picked.id,
     reusedExisting: !addedPick,
   }

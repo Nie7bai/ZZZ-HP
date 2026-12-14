@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { IDBFactory } from 'fake-indexeddb'
+import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { isLocalSchemeIdentityId } from '../src/utils/calculatorSchemeIdentityMigration.ts'
 import {
@@ -44,8 +44,40 @@ const preset = {
   payload: scheme('本机原件', seedId, 'different-content'),
   dependencies: { customSkills: [], skillGroups: [] },
 }
+const { id: _id, name: _name, folder: _folder, order: _order, ...oldBody } = local.entry
+await storage.selectSchemeV4({
+  schemeId: seedId, expectedSchemeRevision: local.schemeRevision,
+  draft: { ...oldBody, loadedSchemeId: seedId }, expectedDraftRevision: 0,
+})
+const beforePreset = await storage.readRestoreSnapshot()
 const shared1 = await useSharedSchemeIntoStorage(preset, { storage })
+storage.close()
+const afterFirstPreset = await storage.readRestoreSnapshot()
+assert.equal(afterFirstPreset.currentSchemeId, shared1.loadedId)
+assert.equal(afterFirstPreset.draft.loadedSchemeId, shared1.loadedId)
+assert.equal(afterFirstPreset.draft.loadedSchemeRevision, afterFirstPreset.schemeRevision)
+assert.equal(afterFirstPreset.draft.slots[0].flow[0].id, 'different-content')
+assert.deepEqual(afterFirstPreset.draft.teamSlots, afterFirstPreset.scheme.teamSlots)
+assert.deepEqual(afterFirstPreset.draft.panelState, afterFirstPreset.scheme.panelState)
+assert.equal(afterFirstPreset.draftRevision, beforePreset.draftRevision + 1)
 const shared2 = await useSharedSchemeIntoStorage(preset, { storage })
+assert.equal((await storage.readRestoreSnapshot()).draftRevision, afterFirstPreset.draftRevision + 1)
+const beforeFailure = await storage.readFullSnapshot()
+await assert.rejects(useSharedSchemeIntoStorage(preset, { storage, expected: { draftRevision: beforePreset.draftRevision } }))
+assert.deepEqual(await storage.readFullSnapshot(), beforeFailure)
+const oldPut = IDBObjectStore.prototype.put
+try {
+  IDBObjectStore.prototype.put = function (record, ...args) {
+    if (this.name === 'draft' && record.part === 'meta') throw new DOMException('fixture draft quota failure', 'QuotaExceededError')
+    return oldPut.call(this, record, ...args)
+  }
+  const differentPreset = { ...preset, id: 'another-preset', name: '异名', payload: scheme('异名', '', 'other-marker') }
+  await assert.rejects(useSharedSchemeIntoStorage(differentPreset, { storage }))
+} finally {
+  IDBObjectStore.prototype.put = oldPut
+}
+storage.close()
+assert.deepEqual(await storage.readFullSnapshot(), beforeFailure)
 assert.deepEqual(shared1.errors, [])
 assert.ok(isLocalSchemeIdentityId(shared1.loadedId) && shared1.loadedId !== seedId)
 assert.equal(shared2.loadedId, shared1.loadedId)

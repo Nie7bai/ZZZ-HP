@@ -16,7 +16,7 @@ import {
 } from '@/utils/calculatorStorage'
 import { normFolder, parentFolder } from '@/utils/damageCalcHistory'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
-import type { CatalogSnapshot, CatalogMutationResult } from '@/utils/damageCalcCatalog'
+import type { CatalogItemTarget, CatalogSnapshot, CatalogMutationResult } from '@/utils/damageCalcCatalog'
 
 function v4BaseName(path: string): string {
   const parts = String(path ?? '').split('/').filter(Boolean)
@@ -117,7 +117,6 @@ function v4Changed(
     changed: true,
     currentSchemeId: currentSchemeId === undefined ? snapshot.currentSchemeId : currentSchemeId,
     storeRevision,
-    previousStoreRevision: snapshot.storeRevision,
     changeSet: null,
   }
 }
@@ -221,21 +220,24 @@ export async function reorderCatalogSchemeV4(
 }
 export async function deleteCatalogItemsV4(
   storage: CalculatorStorage,
-  paths: string[],
+  targets: readonly CatalogItemTarget[],
   explicit: ExpectedStorageVersions | undefined,
 ): Promise<CatalogMutationResult> {
   const snapshot = await storage.readCatalogSnapshot()
   const schemeIds = new Set<string>()
   const folderPaths = new Set<string>()
-  for (const raw of paths) {
-    const scheme = snapshot.schemeList.find((entry) => entry.id === raw)
-    if (scheme) {
-      schemeIds.add(scheme.id)
+  for (const target of targets) {
+    if (target.kind === 'scheme') {
+      if (!snapshot.schemeList.some(entry => entry.id === target.id)) {
+        throw new CalculatorV4WriteRejectedError('scheme-missing', '所选方案已不存在，未删除任何内容')
+      }
+      schemeIds.add(target.id)
       continue
     }
-    const folder = normFolder(raw)
-    if (folder === '') continue
-    if (!snapshot.directories[folder]) continue
+    const folder = normFolder(target.path)
+    if (folder === '' || !snapshot.directories[folder]) {
+      throw new CalculatorV4WriteRejectedError('source-folder-missing', '所选目录已不存在，未删除任何内容')
+    }
     for (const dir of Object.keys(snapshot.directories)) {
       if (v4IsInside(dir, folder)) folderPaths.add(dir)
     }
@@ -264,8 +266,8 @@ export async function deleteCatalogItemsV4(
   return {
     ...v4Changed(snapshot, result.storeRevision),
     currentSchemeId,
-    draftSchemeReferenceChange: result.draftSchemeReferenceChange,
-    draftSchemeReferenceChanges: Object.fromEntries([...schemeIds].map((id) => [id, null])),
+    deletedSchemeIds: [...schemeIds],
+    draftUnlink: result.draftUnlink,
   }
 }
 
@@ -274,7 +276,7 @@ export async function deleteCatalogFolderV4(
   path: string,
   explicit: ExpectedStorageVersions | undefined,
 ): Promise<CatalogMutationResult> {
-  return deleteCatalogItemsV4(storage, [path], explicit)
+  return deleteCatalogItemsV4(storage, [{ kind: 'folder', path }], explicit)
 }
 export async function copyCatalogSchemeV4(
   storage: CalculatorStorage,
@@ -305,7 +307,7 @@ export async function copyCatalogSchemeV4(
       clientKey: 'copy',
       entry: { ...body.entry, id: '', folder, name: newName, savedAt: Date.now(), order: 0 },
     }],
-    expected: v4Expected(snapshot, explicit, [folder], []),
+    expected: v4Expected(snapshot, explicit, [folder, source.folder], [source.id]),
   })
   return v4Changed(snapshot, result.storeRevision)
 }
@@ -371,7 +373,9 @@ export async function copyCatalogFolderV4(
   const result = await storage.commitSchemeIdentityBatchV4({
     directories: { put: puts },
     createSchemes: creates,
-    expected: v4Expected(snapshot, explicit, [source, target], []),
+    expected: v4Expected(snapshot, explicit,
+      [source, target, ...Object.keys(snapshot.directories).filter(path => v4IsInside(path, source))],
+      sourceSchemes.map(entry => entry.id)),
   })
   return v4Changed(snapshot, result.storeRevision)
 }
@@ -415,7 +419,8 @@ async function v4RelocateFolderTree(
   const result = await storage.commitSchemeIdentityBatchV4({
     directories: { put: puts, delete: deletes },
     relocateSchemes: relocations,
-    expected: v4Expected(snapshot, explicit, guardedFolders, []),
+    expected: v4Expected(snapshot, explicit,
+      [...guardedFolders, ...deletes.map(item => item.path)], relocations.map(item => item.schemeId)),
   })
   return v4Changed(snapshot, result.storeRevision)
 }
@@ -466,7 +471,7 @@ export async function moveCatalogFolderV4(
 export async function pasteCatalogItemsV4(
   storage: CalculatorStorage,
   op: 'copy' | 'cut',
-  paths: string[],
+  targets: readonly CatalogItemTarget[],
   targetFolder: string,
   explicit: ExpectedStorageVersions | undefined,
 ): Promise<CatalogMutationResult> {
@@ -476,14 +481,18 @@ export async function pasteCatalogItemsV4(
   const schemeItems: CatalogSnapshot['schemeList'] = []
   const folderItems: string[] = []
   const seenFolders = new Set<string>()
-  for (const raw of paths) {
-    const scheme = snapshot.schemeList.find((entry) => entry.id === raw)
-    if (scheme) {
-      schemeItems.push(scheme)
+  for (const item of targets) {
+    if (item.kind === 'scheme') {
+      const scheme = snapshot.schemeList.find(entry => entry.id === item.id)
+      if (!scheme) throw new CalculatorV4WriteRejectedError('scheme-missing', '剪贴板中的方案已不存在，未粘贴任何内容')
+      if (!schemeItems.some(entry => entry.id === scheme.id)) schemeItems.push(scheme)
       continue
     }
-    const folder = normFolder(raw)
-    if (folder && snapshot.directories[folder] && !seenFolders.has(folder)) {
+    const folder = normFolder(item.path)
+    if (!folder || !snapshot.directories[folder]) {
+      throw new CalculatorV4WriteRejectedError('source-folder-missing', '剪贴板中的目录已不存在，未粘贴任何内容')
+    }
+    if (!seenFolders.has(folder)) {
       seenFolders.add(folder)
       folderItems.push(folder)
     }
@@ -551,11 +560,12 @@ async function v4PasteCopy(
       })
     }
   }
-  const guards = [target, ...folderItems]
+  const guards = [target, ...schemeItems.map(item => item.folder),
+    ...Object.keys(snapshot.directories).filter(path => folderItems.some(folder => v4IsInside(path, folder)))]
   const result = await storage.commitSchemeIdentityBatchV4({
     directories: puts.length ? { put: puts } : undefined,
     createSchemes: creates,
-    expected: v4Expected(snapshot, explicit, guards, []),
+    expected: v4Expected(snapshot, explicit, guards, schemeIds),
   })
   return v4Changed(snapshot, result.storeRevision)
 }
@@ -626,7 +636,8 @@ async function v4PasteCut(
     }
   }
   if (relocations.length === 0 && puts.length === 0) return v4Unchanged(snapshot)
-  const guards = [target, ...roots, ...roots.map((folder) => parentFolder(folder))]
+  const guards = [target, ...schemeItems.map(item => item.folder), ...roots,
+    ...roots.map(folder => parentFolder(folder)), ...deletes.map(item => item.path)]
   const result = await storage.commitSchemeIdentityBatchV4({
     directories: puts.length ? { put: puts, delete: deletes } : undefined,
     relocateSchemes: relocations,

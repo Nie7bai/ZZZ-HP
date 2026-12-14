@@ -143,12 +143,10 @@ const legacyLoadStart = page.indexOf('async function loadHistoryEntry(id: string
 const stableLoadStart = page.indexOf('async function loadHistoryEntryV4(')
 const overwriteStart = page.indexOf('async function overwriteHistoryEntry(')
 const stableLoad = page.slice(stableLoadStart, legacyLoadStart)
-const legacyLoad = page.slice(legacyLoadStart, overwriteStart)
 check(
-  '源码：两种载入路径均先登记方案 id 再应用对应正文',
+  '源码：唯一日常载入入口先登记方案 id 与来源版本，再应用对应正文',
   stableLoadStart >= 0 && legacyLoadStart > stableLoadStart && overwriteStart > legacyLoadStart
-    && [stableLoad, legacyLoad].every((body) =>
-      /activeHistoryId\.value = id[\s\S]*?await applyWorkingState\(\{ \.\.\.record\.entry/.test(body)),
+    && /activeHistoryId\.value = id[\s\S]*?setEditorBasis\(id, record\.revision\)[\s\S]*?await applyWorkingState\(\{ \.\.\.draftFromScheme\(record\.entry/.test(stableLoad),
 )
 check(
   '源码：v4 载入将同一个 id 和草稿交给同一选择事务',
@@ -266,8 +264,8 @@ const saveSchemeSource = /async function saveHistoryEntry\([\s\S]*?\n}\r?\n/.exe
 const overwriteSchemeSource = /async function overwriteHistoryEntry\([\s\S]*?\n}\r?\n/.exec(page)?.[0] ?? ''
 check(
   '源码：方案保存/覆盖等事务成功才提示成功，失败保留编辑并报错',
-  /await saveCatalogScheme\([\s\S]*?\n\s*} catch[\s\S]*?保存失败[\s\S]*?已保存/.test(saveSchemeSource) &&
-    /await saveCatalogScheme\([\s\S]*?\n\s*} catch[\s\S]*?applySchemeConflict\([\s\S]*?已用当前配置覆盖/.test(overwriteSchemeSource),
+  /await createCatalogSchemeV4\([\s\S]*?已保存[\s\S]*?} catch[\s\S]*?保存失败/.test(saveSchemeSource) &&
+    /await overwriteCatalogSchemeV4\([\s\S]*?已用当前配置覆盖[\s\S]*?} catch[\s\S]*?applySchemeConflict\(/.test(overwriteSchemeSource),
 )
 const historyPage = readFileSync(
   new URL('../src/components/calculator/DamageCalcHistorySection.vue', import.meta.url),
@@ -554,7 +552,7 @@ console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不�
   )
   check(
     '源码：冲突后普通 autosave 不刷新重试基准',
-    page.includes('if (!draftSaveConflict.value) draftSaveConflict.value = error.conflicts'),
+    page.includes('if (wasConfirmation || !draftSaveConflict.value) draftSaveConflict.value = error.conflicts'),
   )
 }
 
@@ -611,6 +609,7 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
       panelCalcSectionRef: { value: { getSnapshot } },
       skillTalentLevelsByAgent: reactive({}),
       activeHistoryId: { value: '' },
+      editorBasis: null,
       activeSlot: { value: 0 },
       selectedBangbooId: { value: 'none' },
       bangbooRefine: { value: 1 },

@@ -14,11 +14,8 @@ import {
   type CalculatorCatalogSnapshot,
   type CalculatorStorage,
   type CalculatorV4FolderRevisionExpectation,
-  type DraftSchemeReferenceChange,
   type DraftWriteMode,
   type ExpectedStorageVersions,
-  type StorageVersionConflictDetail,
-  StorageVersionConflictError,
   type SchemeListEntry,
   type SchemeReadResult,
   type SchemeSkillReference,
@@ -73,12 +70,12 @@ export interface CatalogMutationOptions {
 }
 
 export interface CatalogMutationResult {
+  /** v4 只通报删除的真实方案 ID，不再转发旧路径映射。 */
+  deletedSchemeIds?: string[]
+  draftUnlink?: import('./calculatorStorage').CatalogDraftUnlink
   changed: boolean
   currentSchemeId: string | null
   storeRevision: number | null
-  previousStoreRevision?: number
-  draftSchemeReferenceChange?: DraftSchemeReferenceChange
-  draftSchemeReferenceChanges?: Record<string, string | null>
   /** 实际提交的变更集；没有实际变更时为 null */
   changeSet: SchemeCatalogChangeSet | null
 }
@@ -226,14 +223,7 @@ async function commitPlan(
     changes.currentSchemeId !== undefined
   if (!hasActualChanges) return unchanged
   const expected = expectedWithSnapshotStoreRevision(plan.snapshot, options.expected)
-  const draftSchemeReferenceChanges: Record<string, string | null> = Object.fromEntries(
-    changes.schemes.delete.map(id => [id, null]),
-  )
-  Object.assign(draftSchemeReferenceChanges, outcome.schemeIdRemap)
-  const result = await plan.storage.commitChanges({
-    changes: { ...changes, draftSchemeReferenceChanges },
-    expected,
-  })
+  const result = await plan.storage.commitChanges({ changes, expected })
   return {
     changed: true,
     currentSchemeId:
@@ -241,9 +231,6 @@ async function commitPlan(
         ? changes.currentSchemeId
         : plan.snapshot.currentSchemeId,
     storeRevision: result.storeRevision,
-    previousStoreRevision: plan.snapshot.storeRevision,
-    draftSchemeReferenceChange: result.draftSchemeReferenceChange,
-    draftSchemeReferenceChanges,
     changeSet: changes,
   }
 }
@@ -421,8 +408,24 @@ function schemeIdsInFolder(snapshot: CatalogSnapshot, folder: string): string[] 
     .map((item) => item.id)
 }
 
-export interface CatalogDeleteItemsInput extends CatalogMutationOptions {
-  paths: string[]
+export type CatalogItemTarget =
+  | { kind: 'scheme'; id: string }
+  | { kind: 'folder'; path: string }
+
+type CatalogItemSelection =
+  | { targets: readonly CatalogItemTarget[]; paths?: never }
+  | { targets?: never; paths: string[] }
+
+export type CatalogDeleteItemsInput = CatalogMutationOptions & CatalogItemSelection
+
+function legacyCatalogTargets(paths: readonly string[]): CatalogItemTarget[] {
+  // v3 的旧调用方显式传 /目录 或 s:/方案；仅兼容参数形状，不通过当前记录猜类型。
+  return paths.map(path => path.startsWith('/') || path === ''
+    ? { kind: 'folder', path } : { kind: 'scheme', id: path })
+}
+
+function legacyCatalogPaths(selection: CatalogItemSelection): string[] {
+  return selection.paths ?? selection.targets.map(target => target.kind === 'scheme' ? target.id : target.path)
 }
 
 /** 批量删除方案与目录；删除当前方案时在同一次提交内清空当前选中 */
@@ -431,10 +434,10 @@ export async function deleteCatalogItems(
 ): Promise<CatalogMutationResult> {
   const storage = resolveStorage(input.storage)
   if (storage.usesSchemeIdentityV4) {
-    return deleteCatalogItemsV4(storage, input.paths, input.expected)
+    return deleteCatalogItemsV4(storage, input.targets ?? legacyCatalogTargets(input.paths), input.expected)
   }
   const plan = await readMutationPlan(storage)
-  const outcome = applyBatchDelete(plan.store, input.paths, plan.snapshot.currentSchemeId)
+  const outcome = applyBatchDelete(plan.store, legacyCatalogPaths(input), plan.snapshot.currentSchemeId)
   return commitPlan(plan, outcome, input)
 }
 
@@ -526,45 +529,6 @@ export async function moveCatalogFolder(
   return commitPlan(plan, outcome, input)
 }
 
-export interface CatalogSetCurrentInput extends CatalogMutationOptions {
-  currentSchemeId: string | null
-}
-
-/** 只更新当前选中方案；用整库版本做预期，避免陈旧标签覆盖 */
-export async function setCatalogCurrentSchemeId(
-  input: CatalogSetCurrentInput,
-): Promise<CatalogMutationResult> {
-  const storage = resolveStorage(input.storage)
-  const snapshot = await storage.readCatalogSnapshot()
-  const hasExplicitExpectation =
-    input.expected != null &&
-    Object.values(input.expected).some((value) => value !== undefined)
-  if (snapshot.currentSchemeId === input.currentSchemeId) {
-    // 同 ID 时也不能跳过显式预期校验（例如加载路径带来的「实际读到的方案版本」）。
-    if (hasExplicitExpectation) throwIfSnapshotConflicts(snapshot, input.expected!)
-    return {
-      changed: false,
-      currentSchemeId: snapshot.currentSchemeId,
-      storeRevision: snapshot.storeRevision,
-      changeSet: null,
-    }
-  }
-  const result = await storage.commitChanges({
-    changes: { currentSchemeId: input.currentSchemeId },
-    expected: expectedWithSnapshotStoreRevision(snapshot, input.expected),
-  })
-  return {
-    changed: true,
-    currentSchemeId: input.currentSchemeId,
-    storeRevision: result.storeRevision,
-    changeSet: {
-      schemes: { put: [], delete: [] },
-      directories: { put: [], delete: [] },
-      currentSchemeId: input.currentSchemeId,
-    },
-  }
-}
-
 /** 快照中的路径类型（只读投影，不读正文、不读旧键） */
 export function catalogPathType(
   snapshot: CatalogSnapshot | null,
@@ -600,9 +564,8 @@ export function nextCatalogCreationName(
   return name
 }
 
-export interface CatalogPasteInput extends CatalogMutationOptions {
+export type CatalogPasteInput = CatalogMutationOptions & CatalogItemSelection & {
   op: 'copy' | 'cut'
-  paths: string[]
   targetFolder: string
 }
 
@@ -615,11 +578,12 @@ export async function pasteCatalogItems(
 ): Promise<CatalogMutationResult> {
   const storage = resolveStorage(input.storage)
   if (storage.usesSchemeIdentityV4) {
-    return pasteCatalogItemsV4(storage, input.op, input.paths, input.targetFolder, input.expected)
+    return pasteCatalogItemsV4(storage, input.op, input.targets ?? legacyCatalogTargets(input.paths), input.targetFolder, input.expected)
   }
   const plan = await readMutationPlan(storage)
+  const paths = legacyCatalogPaths(input)
   const affectedIds = new Set<string>()
-  for (const path of input.paths) {
+  for (const path of paths) {
     const type = pathType(plan.store, path)
     if (type === 'scheme') affectedIds.add(path)
     else if (type === 'dir') {
@@ -629,9 +593,8 @@ export async function pasteCatalogItems(
   for (const id of schemeIdsInFolder(plan.snapshot, input.targetFolder)) affectedIds.add(id)
   await loadSchemeBodies(plan, [...affectedIds])
   let currentSchemeId = plan.snapshot.currentSchemeId
-  const schemeIdRemap: Record<string, string> = {}
   let changed = false
-  for (const path of input.paths) {
+  for (const path of paths) {
     const type = pathType(plan.store, path)
     const outcome =
       type === 'scheme'
@@ -646,57 +609,15 @@ export async function pasteCatalogItems(
     if (!outcome.changed) continue
     changed = true
     if (outcome.currentSchemeId !== undefined) currentSchemeId = outcome.currentSchemeId
-    if (outcome.schemeIdRemap) {
-      // 剪切按顺序处理，同一方案在子树操作中多次换路径时，原 ID 应指向最终路径。
-      for (const [original, intermediate] of Object.entries(schemeIdRemap)) {
-        const next = outcome.schemeIdRemap[intermediate]
-        if (next !== undefined) schemeIdRemap[original] = next
-      }
-      for (const [from, to] of Object.entries(outcome.schemeIdRemap)) {
-        if (Object.hasOwn(plan.before.schemes, from) && !Object.hasOwn(schemeIdRemap, from)) {
-          schemeIdRemap[from] = to
-        }
-      }
-    }
   }
   return commitPlan(
     plan,
     {
       changed,
-      schemeIdRemap,
       ...(currentSchemeId !== plan.snapshot.currentSchemeId ? { currentSchemeId } : {}),
     },
     input,
   )
-}
-
-/** 同 ID 且带显式预期时，用刚读到的快照核对预期版本（不写入、不推进版本） */
-function throwIfSnapshotConflicts(
-  snapshot: CatalogSnapshot,
-  expected: ExpectedStorageVersions,
-): void {
-  const conflicts: StorageVersionConflictDetail[] = []
-  if (expected.storeRevision != null && expected.storeRevision !== snapshot.storeRevision) {
-    conflicts.push({
-      scope: 'store',
-      key: '',
-      expected: expected.storeRevision,
-      actual: snapshot.storeRevision,
-    })
-  }
-  for (const item of expected.schemeRevisions ?? []) {
-    const actual = snapshot.schemeRevisions[item.id] ?? 0
-    if (actual !== item.revision) {
-      conflicts.push({ scope: 'scheme', key: item.id, expected: item.revision, actual })
-    }
-  }
-  for (const item of expected.folderRevisions ?? []) {
-    const actual = snapshot.folderRevisions[item.path] ?? 0
-    if (actual !== item.revision) {
-      conflicts.push({ scope: 'folder', key: item.path, expected: item.revision, actual })
-    }
-  }
-  if (conflicts.length > 0) throw new StorageVersionConflictError(conflicts)
 }
 
 export interface CatalogV4CreateInput extends CatalogMutationOptions {
@@ -718,6 +639,7 @@ export async function createCatalogSchemeV4(input: CatalogV4CreateInput) {
 
 export interface CatalogV4OverwriteInput extends CatalogMutationOptions {
   schemeId: string
+  expectedEditingSourceRevision?: number
   entry: DamageCalcHistoryEntry
   expectedSchemeRevision: number
   makeCurrent?: boolean

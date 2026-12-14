@@ -89,6 +89,25 @@ check('覆盖按冻结 ID 保持另一页移动后的位置', overwritten.entry.
 check('覆盖同事务更新当前项与草稿', restore2.currentSchemeId === idA
   && restore2.draft?.panelState?.enemyInput?.bossName === 'overwrite-body'
   && restore2.draft?.loadedSchemeId === idA && restore2.draftRevision === overwritten.draftRevision)
+const oldBasis = created.schemeRevision
+const refreshedRevision = (await a.readCatalogSnapshot()).schemeRevisions[idA]
+const scopedConflict = await rejection(overwriteCatalogSchemeV4({
+  storage: a, schemeId: idA, entry: entry('Moved', '/d', 'from-old-editor'),
+  expectedEditingSourceRevision: oldBasis,
+  expectedSchemeRevision: refreshedRevision,
+  draft: { ...draft(idA, 'from-old-editor'), loadedSchemeRevision: oldBasis },
+  expectedDraftRevision: restore2.draftRevision,
+  makeCurrent: true,
+}))
+check('仅刷新目录不授权以旧编辑依据覆盖新版正文', scopedConflict instanceof StorageVersionConflictError
+  && scopedConflict.conflicts[0].expected === oldBasis
+  && scopedConflict.conflicts[0].actual === refreshedRevision)
+a.close()
+const reopenedEditor = await a.readRestoreSnapshot()
+check('拒绝后重开，保留对方正文和事务内草稿的真实来源版本',
+  reopenedEditor.draftRevision === restore2.draftRevision
+  && reopenedEditor.scheme.panelState.enemyInput.bossName === 'overwrite-body'
+  && reopenedEditor.draft.loadedSchemeRevision === overwritten.schemeRevision)
 const staleOverwrite = await rejection(overwriteCatalogSchemeV4({ storage: a, schemeId: idA,
   entry: entry('Moved', '/d', 'stale'), expectedSchemeRevision: created.schemeRevision }))
 check('正文版本过期覆盖被拒绝且不写', staleOverwrite instanceof StorageVersionConflictError
@@ -124,7 +143,8 @@ check('页面新建走 v4 事务并采用返回 UUID 作为当前 ID',
   && /activeHistoryId\.value = result\.entry\.id/.test(pageSource))
 check('页面显式覆盖走冻结 ID/正文版本',
   /overwriteCatalogSchemeV4\(\{[\s\S]*?expectedSchemeRevision: revision/.test(pageSource)
-  && /expectedSchemeRevision \?\? catalogSnapshot\.value\?\.schemeRevisions\[id\]/.test(pageSource))
+  && /expectedSchemeRevision \?\? catalogSnapshot\.value\?\.schemeRevisions\[id\]/.test(pageSource)
+  && /expectedEditingSourceRevision: editorBasis.revision/.test(pageSource))
 check('覆盖卡片点击时冻结展示版本并传给父页面',
   /function overwriteEntry\(entry: SchemeListEntry\)[\s\S]*?const expectedSchemeRevision = props\.catalogSnapshot\?\.schemeRevisions\[id\] \?\? 0[\s\S]*?props\.overwriteScheme\(id, expectedSchemeRevision\)/.test(sectionSource))
 check('页面加载与清空走 v4 同事务选择',

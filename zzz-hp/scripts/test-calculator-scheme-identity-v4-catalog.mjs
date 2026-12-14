@@ -125,9 +125,9 @@ check('删除当前方案在同一事务清空默认项', deleted.changed && res
 check('删除当前方案只解绑草稿并保留正文', restoreAfterDelete.draft?.loadedSchemeId === ''
   && restoreAfterDelete.draft?.panelState?.enemyInput?.bossName === 'draft-body-kept'
   && restoreAfterDelete.draftRevision > savedDraft.draftRevision
-  && deleted.draftSchemeReferenceChange?.from === idA
-  && deleted.draftSchemeReferenceChange?.previousDraftRevision === savedDraft.draftRevision
-  && deleted.draftSchemeReferenceChange?.draftRevision === restoreAfterDelete.draftRevision)
+  && deleted.draftUnlink?.schemeId === idA
+  && deleted.draftUnlink?.previousDraftRevision === savedDraft.draftRevision
+  && deleted.draftUnlink?.draftRevision === restoreAfterDelete.draftRevision)
 
 const staleFolder = await rejection(renameCatalogFolder({
   storage, path: '/C', name: 'C2',
@@ -136,6 +136,62 @@ const staleFolder = await rejection(renameCatalogFolder({
 snapshot = await readCatalogSnapshot(storage)
 check('过期目录版本整次拒绝且保留原名', staleFolder instanceof StorageVersionConflictError
   && !!snapshot.directories['/C'] && !snapshot.directories['/C2'])
+
+
+const staleId = '12345678-1234-4234-8234-123456789abc'
+const uuidFolder = '/' + staleId
+await createCatalogFolder({ storage, path: uuidFolder })
+const stale = await createCatalogSchemeV4({ storage, entry: entry('被删除的方案', '/B'), generateId: () => staleId })
+const bystander = await createCatalogSchemeV4({ storage, entry: entry('同名目录中的无关方案', uuidFolder, 'must-survive') })
+const observed = await readCatalogSnapshot(storage)
+const oldVersions = {
+  schemeRevisions: [{ id: staleId, revision: stale.schemeRevision }],
+  folderRevisions: [{ path: '/B', revision: observed.folderRevisions['/B'] }],
+}
+const target = { kind: 'scheme', id: staleId }
+const otherTab = createCalculatorStorage({ factory, databaseName: name, schemaVersion: 4 })
+await deleteCatalogItems({ storage: otherTab, targets: [target] })
+const beforeStaleBatch = await otherTab.readFullSnapshot()
+for (const command of [
+  () => deleteCatalogItems({ storage, targets: [target, { kind: 'folder', path: '/C' }], expected: oldVersions }),
+  () => deleteCatalogItems({ storage, paths: [staleId], expected: oldVersions }),
+  () => pasteCatalogItems({ storage, op: 'copy', targets: [target], targetFolder: '/C', expected: oldVersions }),
+  () => pasteCatalogItems({ storage, op: 'cut', targets: [target], targetFolder: '/C', expected: oldVersions }),
+]) {
+  const err = await rejection(command())
+  check('过期方案命令明确拒绝，绝不解析为 UUID 同名目录', err?.reason === 'scheme-missing')
+}
+otherTab.close()
+const reopened = createCalculatorStorage({ factory, databaseName: name, schemaVersion: 4 })
+check('批处理异常后重开，目录、方案、正文、草稿和版本完全保持', JSON.stringify(await reopened.readFullSnapshot()) === JSON.stringify(beforeStaleBatch))
+check('显式选择 UUID 同名目录仍可删除', (await deleteCatalogItems({
+  storage: reopened, targets: [{ kind: 'folder', path: uuidFolder }],
+})).changed && await reopened.readScheme(bystander.entry.id) === null)
+
+for (const mode of ['remove', 'rename', 'recreate']) {
+  const path = '/stale-new-' + mode
+  await createCatalogFolder({ storage, path })
+  const observedRevision = (await readCatalogSnapshot(storage)).folderRevisions[path]
+  if (mode === 'rename') await renameCatalogFolder({ storage: reopened, path, name: 'renamed' })
+  else await deleteCatalogItems({ storage: reopened, targets: [{ kind: 'folder', path }] })
+  if (mode === 'recreate') await createCatalogFolder({ storage: reopened, path })
+  const before = await reopened.readFullSnapshot()
+  const err = await rejection(createCatalogSchemeV4({
+    storage, entry: entry('旧目录依据的新建', path), makeCurrent: true,
+    expectedFolderRevisions: [{ path, revision: observedRevision }],
+  }))
+  check('目标目录 ' + mode + ' 后禁止陈旧保存', err instanceof StorageVersionConflictError || err?.reason === 'target-folder-missing')
+  check('陈旧保存不改当前项、草稿、目录或方案', JSON.stringify(await reopened.readFullSnapshot()) === JSON.stringify(before))
+  if (mode === 'recreate') {
+    const latest = (await readCatalogSnapshot(storage)).folderRevisions[path]
+    const good = await createCatalogSchemeV4({
+      storage, entry: entry('明确刷新后的新建', path),
+      expectedFolderRevisions: [{ path, revision: latest }],
+    })
+    check('重新核对目录后只成功一次', !!(await reopened.readScheme(good.entry.id)))
+  }
+}
+reopened.close()
 
 console.log(`\n结果：${passed} 通过，${failed} 失败`)
 if (failed) process.exit(1)

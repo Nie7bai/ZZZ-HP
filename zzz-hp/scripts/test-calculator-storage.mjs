@@ -725,107 +725,54 @@ console.log('[19] commitChanges 清空草稿保留递增版本并拒绝陈旧草
   check('冲突后草稿仍为空且版本未变', stillCleared.draft === null && stillCleared.revision === cleared.draftRevision)
 }
 
-console.log('[20b] 无草稿时也要核对初次自动保存所见目录')
+
+console.log('[20] v4 跨页草稿首次写入、确认重试与来源身份')
 {
-  const { factory, databaseName, storage } = makeStorage()
-  const oldId = '/方案A'
-  const newId = '/方案A改名'
-  const original = scheme({ savedAt: 2100 })
-  const baseline = await storage.commitChanges({ changes: { schemes: { put: [original] }, currentSchemeId: oldId } })
-  const otherTab = createCalculatorStorage({ factory, databaseName })
-  const remapped = await otherTab.commitChanges({ changes: {
-    schemes: { delete: [oldId], put: [{ ...original, id: newId, name: '方案A改名' }] },
-    currentSchemeId: newId, draftSchemeReferenceChanges: { [oldId]: newId },
-  } })
-  const reused = await otherTab.commitChanges({ changes: { schemes: { put: [scheme({ savedAt: 3500 })] } } })
-  check('没有草稿时改名并复用旧名不增加草稿版本', baseline.draftRevision === reused.draftRevision)
-  const candidate = draft({ savedAt: 5000, slots: [] })
+  const { renameCatalogScheme, deleteCatalogItems } = await import('../src/utils/damageCalcCatalog.ts')
+  const factory = new IDBFactory()
+  const databaseName = 'storage-v4-editor-source'
+  const a = createCalculatorStorage({ factory, databaseName, schemaVersion: 4 })
+  const b = createCalculatorStorage({ factory, databaseName, schemaVersion: 4 })
+  const original = await a.createSchemeV4({ entry: scheme({ id: '', name: '原名', savedAt: 2100 }), makeCurrent: true })
+  const id = original.entry.id
+  const initial = await a.readRestoreSnapshot()
+  await renameCatalogScheme({ storage: b, path: id, name: '改名' })
+  const replacement = await b.createSchemeV4({ entry: scheme({ id: '', name: '原名', savedAt: 3500 }) })
+  check('没有草稿时改名并复用旧名不推进草稿版本', initial.draftRevision === (await b.readWorkingDraft()).revision)
+  const wrote = await a.saveWorkingDraftV4({
+    draft: draft({ loadedSchemeId: id, loadedSchemeRevision: original.schemeRevision, savedAt: 5000, slots: [] }),
+    expectedDraftRevision: initial.draftRevision,
+    writeMode: 'slots-only',
+  })
+  check('首次自动保存认原 UUID，不会错绑占用旧名的新方案', wrote.loadedSchemeId === id &&
+    (await a.readRestoreSnapshot()).scheme.name === '改名')
+  const otherDraft = await b.saveWorkingDraftV4({
+    draft: draft({ loadedSchemeId: replacement.entry.id, savedAt: 5200 }),
+    expectedDraftRevision: wrote.draftRevision,
+  })
+  const confirm = otherDraft.draftRevision
+  const again = await b.saveWorkingDraftV4({
+    draft: draft({ loadedSchemeId: replacement.entry.id, savedAt: 5300 }),
+    expectedDraftRevision: confirm,
+  })
   let conflict
   try {
-    await storage.saveWorkingDraft({
-      draft: candidate, writeMode: 'slots-only', expected: { draftRevision: baseline.draftRevision },
-      schemeReference: { storeRevision: baseline.storeRevision },
-    })
+    await a.saveWorkingDraftV4({ draft: draft({ loadedSchemeId: id, savedAt: 5500 }), expectedDraftRevision: confirm })
   } catch (error) { conflict = error }
-  check('首次自动写入原路径被版本检查拦截，未保存旧关联', conflict instanceof StorageVersionConflictError &&
-    conflict.conflicts.some(item => item.scope === 'store' && item.actual === reused.storeRevision) &&
-    (await storage.readWorkingDraft()).draft === null)
-  let staleConfirmation
-  try {
-    await storage.saveWorkingDraft({
-      draft: candidate, expected: { draftRevision: baseline.draftRevision, storeRevision: remapped.storeRevision },
-      schemeReference: { storeRevision: baseline.storeRevision, confirmed: true },
-    })
-  } catch (error) { staleConfirmation = error }
-  check('确认后若目录又变，不复用确认替旧快照写入', staleConfirmation instanceof StorageVersionConflictError)
-  const accepted = await storage.saveWorkingDraft({
-    draft: candidate, writeMode: 'slots-only',
-    expected: { draftRevision: baseline.draftRevision, storeRevision: reused.storeRevision },
-    schemeReference: { storeRevision: baseline.storeRevision, confirmed: true },
+  check('确认期间草稿再次变化则拒写', conflict instanceof StorageVersionConflictError &&
+    (await b.readWorkingDraft()).draft.savedAt === 5300)
+  await deleteCatalogItems({ storage: b, targets: [{ kind: 'scheme', id }] })
+  const retried = await a.saveWorkingDraftV4({
+    draft: draft({ loadedSchemeId: id, loadedSchemeRevision: original.schemeRevision, savedAt: 6000, slots: [] }),
+    expectedDraftRevision: again.draftRevision,
   })
-  const reopened = await otherTab.readRestoreSnapshot()
-  check('明确确认后保留草稿正文但按空关联落盘', accepted.draftSchemeUnlinked &&
-    reopened.draft?.loadedSchemeId === '' && reopened.draft?.savedAt === 5000 &&
-    reopened.currentSchemeId === newId && (await storage.readScheme(oldId)).entry.savedAt === 3500)
-  const chosen = await storage.saveWorkingDraft({
-    draft: { ...candidate, loadedSchemeId: newId },
-    expected: { draftRevision: reopened.draftRevision }, schemeReference: { storeRevision: reused.storeRevision },
-  })
-  check('明确加载另一份方案不因旧草稿的关联不同而被拦', !chosen.draftSchemeUnlinked &&
-    (await otherTab.readRestoreSnapshot()).draft?.loadedSchemeId === newId)
-  storage.close()
-  otherTab.close()
-}
-
-console.log('[20] 跨页草稿重试独立校验方案关联')
-{
-  const { factory, databaseName, storage } = makeStorage()
-  const oldId = '/方案A'
-  const newId = '/方案A改名'
-  const original = scheme({ savedAt: 2100 })
-  const other = scheme({ savedAt: 3500, teamSlots: [teamSlot('other')] })
-  await storage.commitChanges({ changes: { schemes: { put: [original] }, currentSchemeId: oldId } })
-  const originalDraft = await storage.saveWorkingDraft({ draft: draft() })
-  const unchanged = await storage.saveWorkingDraft({
-    draft: draft({ savedAt: 2400 }),
-    expected: { draftRevision: originalDraft.draftRevision },
-    schemeReference: { storeRevision: originalDraft.storeRevision },
-  })
-  check('目录及草稿关联未变，重试保留当前方案', !unchanged.draftSchemeUnlinked &&
-    (await storage.readWorkingDraft()).draft.loadedSchemeId === oldId)
-
-  await storage.commitChanges({ changes: {
-    schemes: { delete: [oldId], put: [{ ...original, id: newId, name: '方案A改名' }] },
-    currentSchemeId: newId,
-    draftSchemeReferenceChanges: { [oldId]: newId },
-  } })
-  await storage.commitChanges({ changes: { schemes: { put: [other] }, currentSchemeId: oldId } })
-  const foreign = await storage.saveWorkingDraft({ draft: draft({ loadedSchemeId: oldId, savedAt: 5000 }) })
-  const otherTab = createCalculatorStorage({ factory, databaseName })
-  let conflict
-  try {
-    await otherTab.saveWorkingDraft({
-      draft: draft({ slots: [], savedAt: 5500 }),
-      expected: { draftRevision: unchanged.draftRevision },
-      schemeReference: { storeRevision: unchanged.storeRevision },
-    })
-  } catch (error) { conflict = error }
-  check('重试使用的草稿版本再变时不写入', conflict instanceof StorageVersionConflictError &&
-    (await storage.readWorkingDraft()).draft.savedAt === 5000)
-  const retried = await otherTab.saveWorkingDraft({
-    draft: draft({ slots: [], savedAt: 6000 }),
-    expected: { draftRevision: foreign.draftRevision, storeRevision: foreign.storeRevision },
-    schemeReference: { storeRevision: unchanged.storeRevision, confirmed: true },
-  })
-  const reopened = await storage.readRestoreSnapshot()
-  check('旧名复用且最新草稿 ID 相同，仍不将原输入错绑', retried.draftSchemeUnlinked === true &&
-    reopened.currentSchemeId === oldId && reopened.draft.loadedSchemeId === '' &&
-    reopened.referencedSchemeId === '' && reopened.draft.savedAt === 6000 &&
-    reopened.draft.slots.length === 0)
-  const [savedOther, savedOriginal] = await storage.readSchemes([oldId, newId])
-  check('重试不改写任何命名方案', savedOther.entry.savedAt === 3500 && savedOriginal.entry.savedAt === 2100)
-  storage.close()
-  otherTab.close()
+  const reopened = await b.readRestoreSnapshot()
+  check('确认后如原 UUID 已删除，只解绑，保存本页编辑，不借旧名认新方案',
+    retried.draftSchemeUnlinked === true && reopened.draft.loadedSchemeId === '' &&
+    reopened.draft.loadedSchemeRevision === undefined && reopened.draft.savedAt === 6000)
+  check('另一方案仍保有原正文', (await b.readScheme(replacement.entry.id)).entry.savedAt === 3500)
+  a.close()
+  b.close()
 }
 
 console.log('')

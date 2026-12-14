@@ -58,7 +58,6 @@ const {
   renameCatalogFolder,
   moveCatalogFolder,
   deleteCatalogFolder,
-  setCatalogCurrentSchemeId,
   pasteCatalogItems,
 } = await import('../src/utils/damageCalcCatalog.ts')
 
@@ -235,7 +234,7 @@ console.log('[3] 保存、覆盖、复制与当前项联动')
 console.log('[4] 移动与当前选中项同事务联动')
 {
   const { storage } = await makeMigratedStorage()
-  await setCatalogCurrentSchemeId({ storage, currentSchemeId: 's:/组A/方案一' })
+  await storage.commitChanges({ changes: { currentSchemeId: 's:/组A/方案一' } })
   const moved = await moveCatalogScheme({
     storage,
     path: 's:/组A/方案一',
@@ -256,7 +255,7 @@ console.log('[4] 移动与当前选中项同事务联动')
 console.log('[5] 目录改名与排序')
 {
   const { storage } = await makeMigratedStorage()
-  await setCatalogCurrentSchemeId({ storage, currentSchemeId: 's:/组A/子/方案三' })
+  await storage.commitChanges({ changes: { currentSchemeId: 's:/组A/子/方案三' } })
   const renamed = await renameCatalogFolder({ storage, path: '/组A/子', name: '子改' })
   check('目录改名并联动当前方案 ID', renamed.changed && renamed.currentSchemeId === 's:/组A/子改/方案三')
   const snapshot = await readCatalogSnapshot(storage)
@@ -455,25 +454,29 @@ console.log('[12] 新建核对 revision=0 与同 ID 设当前项的显式预期'
   const body = await readCatalogScheme('s:/组A/方案一', storage)
   check('同名方案未被陈旧新建覆盖', body?.entry.selectedBangbooId !== 'stale-new-tab')
 
-  const snapshot = await readCatalogSnapshot(storage)
-  const currentId = snapshot.currentSchemeId
+  const identity = createCalculatorStorage({
+    factory: new IDBFactory(), databaseName: 'catalog-current-v4', schemaVersion: 4,
+  })
+  const created = await identity.createSchemeV4({ entry: scheme('', '', 0, { name: '当前' }), makeCurrent: true })
+  const id = created.entry.id
+  const oldDraft = await identity.readWorkingDraft()
   let sameIdConflict = null
   try {
-    await setCatalogCurrentSchemeId({
-      storage,
-      currentSchemeId: currentId,
-      expected: { schemeRevisions: [{ id: currentId, revision: 999 }] },
-    })
-  } catch (caught) {
-    sameIdConflict = caught
-  }
-  check('同 ID 设当前项也不跳过显式预期校验', sameIdConflict instanceof StorageVersionConflictError)
-  const sameId = await setCatalogCurrentSchemeId({
-    storage,
-    currentSchemeId: currentId,
-    expected: { schemeRevisions: [{ id: currentId, revision: snapshot.schemeRevisions[currentId] }] },
+    await identity.selectSchemeV4({ schemeId: id, expectedSchemeRevision: created.schemeRevision + 1 })
+  } catch (caught) { sameIdConflict = caught }
+  check('v4 同 ID 选择也不跳过正文版本校验', sameIdConflict instanceof StorageVersionConflictError)
+  const { folder: _folder, id: _id, name: _name, order: _order, ...selectionDraft } = created.entry
+  await identity.selectSchemeV4({
+    schemeId: id,
+    expectedSchemeRevision: created.schemeRevision,
+    draft: { ...selectionDraft, loadedSchemeId: id },
+    expectedDraftRevision: oldDraft.revision,
   })
-  check('版本一致时同 ID 设当前项不写入', sameId.changed === false)
+  const restored = await identity.readRestoreSnapshot()
+  check('v4 同 ID 正常载入将草稿与当前项一并写入',
+    restored.currentSchemeId === id && restored.draft.loadedSchemeId === id &&
+    restored.draft.loadedSchemeRevision === created.schemeRevision && restored.draftRevision === oldDraft.revision + 1)
+  identity.close()
 }
 
 console.log('[9] 方案库默认命名按当前目录和类型避让')
@@ -517,69 +520,73 @@ console.log('[10] 方案卡片角色与装备摘要只使用目录投影')
   check('空槽不造角色，非法精炼数字不显示', summarizeSchemeTeam([teamSlot(''), teamSlot('none')], catalog).length === 0 && summarizeSchemeTeam([{ ...selected, wengineRefine: 9 }], catalog)[0].badge === '0维')
 }
 
-console.log('[R4] 目录变更同事务联动草稿引用，保留未保存内容')
-{
-  for (const { label, from, to, active, run } of [
-    { label: '当前方案改名', from: 's:/组A/方案一', to: 's:/组A/改名', active: 's:/组A/改名', run: storage => renameCatalogScheme({ storage, path: 's:/组A/方案一', name: '改名' }) },
-    { label: '草稿指向非当前方案时移动', from: 's:/组A/方案二', to: 's:/组B/方案二', active: 's:/组A/方案一', run: storage => moveCatalogScheme({ storage, path: 's:/组A/方案二', targetFolder: '/组B' }) },
-    { label: '重命名父目录', from: 's:/组A/子/方案三', to: 's:/新组/子/方案三', active: 's:/新组/方案一', run: storage => renameCatalogFolder({ storage, path: '/组A', name: '新组' }) },
-    { label: '移动父目录', from: 's:/组A/子/方案三', to: 's:/组B/组A/子/方案三', active: 's:/组B/组A/方案一', run: storage => moveCatalogFolder({ storage, path: '/组A', targetFolder: '/组B' }) },
-    { label: '批量剪切', from: 's:/组A/子/方案三', to: 's:/组B/子/方案三', active: 's:/组B/方案一', run: storage => pasteCatalogItems({ storage, op: 'cut', paths: ['s:/组A/方案一', '/组A/子'], targetFolder: '/组B' }) },
-    { label: '删除草稿引用而保留其他当前方案', from: 's:/组A/方案二', to: null, active: 's:/组A/方案一', run: storage => deleteCatalogItems({ storage, paths: ['s:/组A/方案二'] }) },
-    { label: '删除当前目录而保留草稿', from: 's:/组A/子/方案三', to: null, active: null, run: storage => deleteCatalogFolder({ storage, path: '/组A' }) },
-  ]) {
-    const { factory, databaseName, storage } = await makeMigratedStorage()
-    const otherTab = createCalculatorStorage({ factory, databaseName })
-    const draft = { ...scheme(from, '/组A', 5), loadedSchemeId: from, savedAt: 12345,
-      flowVariants: { activeId: 'second', variants: [
-        { id: 'first', name: 'A', kind: 'editable', slots: [{ prepared: [], flow: [{ id: 'old-draft-row', count: 7 }] }] },
-        { id: 'second', name: 'B', kind: 'editable', slots: [{ prepared: [], flow: [{ id: 'new-draft-row', count: 84 }] }] },
-      ] },
-    }
-    delete draft.slots
-    const before = await otherTab.saveWorkingDraft({ draft })
-    const savedDraft = (await otherTab.readWorkingDraft()).draft
-    const result = await run(storage)
-    const restored = await otherTab.readRestoreSnapshot()
-    check(label + '：新标签立即读到正确选择、正文、版本', result.changed
-      && result.draftSchemeReferenceChange?.from === from
-      && result.draftSchemeReferenceChange?.to === to
-      && result.draftSchemeReferenceChange?.previousDraftRevision === before.draftRevision
-      && result.draftSchemeReferenceChange?.draftRevision === before.draftRevision + 1
-      && restored.draftRevision === before.draftRevision + 1
-      && restored.currentSchemeId === active && restored.referencedSchemeId === (to ?? '')
-      && (restored.scheme?.id ?? null) === to)
-    check(label + '：只改引用，保留整个多流程草稿与保存时间',
-      JSON.stringify({ ...restored.draft, loadedSchemeId: from }) === JSON.stringify((({ savedAt, slots: _slots, flowVariants, ...body }) => ({ ...body, savedAt, flowVariants }))(draft)))
-    let staleWrite
-    try { await otherTab.saveWorkingDraft({ draft, expected: { draftRevision: before.draftRevision } }) }
-    catch (e) { staleWrite = e }
-    check(label + '：旧版草稿不能回写', staleWrite instanceof StorageVersionConflictError)
-  }
 
-  const { storage } = await makeMigratedStorage()
-  const draft = { ...scheme('s:/根方案', '', 0), loadedSchemeId: 's:/根方案', savedAt: 54321 }
-  await storage.saveWorkingDraft({ draft })
-  const before = await storage.readWorkingDraft()
-  const unaffected = await renameCatalogScheme({ storage, path: 's:/组A/方案一', name: '当前改名' })
-  check('未命中的草稿和版本保持原样', !unaffected.draftSchemeReferenceChange
-    && JSON.stringify(await storage.readWorkingDraft()) === JSON.stringify(before))
-  const put = IDBObjectStore.prototype.put
+console.log('[R4] v4 目录操作保留 UUID；只在真实删除时原子解绑草稿')
+{
+  const factory = new IDBFactory()
+  const databaseName = 'catalog-v4-relocation-draft'
+  const storage = createCalculatorStorage({ factory, databaseName, schemaVersion: 4 })
+  const otherTab = createCalculatorStorage({ factory, databaseName, schemaVersion: 4 })
+  for (const path of ['/组A', '/组A/子', '/组B']) await createCatalogFolder({ storage, path })
+  const first = await storage.createSchemeV4({ entry: scheme('s:/组A/方案一', '/组A', 0), makeCurrent: true })
+  const source = await storage.createSchemeV4({ entry: scheme('s:/组A/子/方案三', '/组A/子', 0) })
+  const id = source.entry.id
+  const { id: _id, folder: _folder, name: _name, order: _order, ...body } = source.entry
+  const draft = { ...body, loadedSchemeId: id, loadedSchemeRevision: source.schemeRevision, savedAt: 12345,
+    flowVariants: { activeId: 'second', variants: [
+      { id: 'first', name: 'A', kind: 'editable', slots: [{ prepared: [], flow: [{ id: 'old-draft-row', preparedId: 'p', count: 7 }] }] },
+      { id: 'second', name: 'B', kind: 'editable', slots: [{ prepared: [], flow: [{ id: 'new-draft-row', preparedId: 'p', count: 84 }] }] },
+    ] },
+  }
+  delete draft.slots
+  const written = await otherTab.saveWorkingDraftV4({ draft, expectedDraftRevision: 0 })
+  const originalDraft = (await otherTab.readWorkingDraft()).draft
+  for (const { label, folder, name, run } of [
+    { label: '方案改名', folder: '/组A/子', name: '改名', run: () => renameCatalogScheme({ storage, path: id, name: '改名' }) },
+    { label: '重命名父目录', folder: '/新组/子', name: '改名', run: () => renameCatalogFolder({ storage, path: '/组A', name: '新组' }) },
+    { label: '移动父目录', folder: '/组B/新组/子', name: '改名', run: () => moveCatalogFolder({ storage, path: '/新组', targetFolder: '/组B' }) },
+    { label: '单份方案移动', folder: '/组B', name: '改名', run: () => moveCatalogScheme({ storage, path: id, targetFolder: '/组B' }) },
+    { label: '整理剪切', folder: '', name: '改名', run: () => pasteCatalogItems({ storage, op: 'cut', targets: [{ kind: 'scheme', id }], targetFolder: '' }) },
+  ]) {
+    const result = await run()
+    const restored = await otherTab.readRestoreSnapshot()
+    check(label + '：身份和正文版本不变，位置更新',
+      result.changed && restored.currentSchemeId === first.entry.id && restored.referencedSchemeId === id &&
+      restored.schemeRevision === source.schemeRevision && restored.scheme?.folder === folder && restored.scheme?.name === name)
+    check(label + '：完全未写草稿或推进草稿版本',
+      !result.draftUnlink && restored.draftRevision === written.draftRevision &&
+      JSON.stringify(restored.draft) === JSON.stringify(originalDraft))
+  }
+  const beforeRollback = await snapshotJson(storage)
+  const originalPut = IDBObjectStore.prototype.put
   let injected = false
   IDBObjectStore.prototype.put = function (value, ...args) {
     if (this.name === 'draft' && value.part === 'body') {
       injected = true
-      throw new Error('注入草稿引用写入失效')
+      throw new Error('注入草稿解绑写失败')
     }
-    return put.call(this, value, ...args)
+    return originalPut.call(this, value, ...args)
   }
-  const beforeRollback = await snapshotJson(storage)
   let rejected = false
-  try { await renameCatalogScheme({ storage, path: 's:/根方案', name: '不应保留' }) }
+  try { await deleteCatalogItems({ storage, targets: [{kind:'scheme',id}] }) }
   catch { rejected = true }
-  finally { IDBObjectStore.prototype.put = put }
-  check('故障注入触发后方案、草稿、目录、版本全部回滚', injected && rejected
-    && await snapshotJson(storage) === beforeRollback)
+  finally { IDBObjectStore.prototype.put = originalPut }
+  check('删除时草稿解绑失败，方案、草稿、目录与所有版本一起回滚',
+    injected && rejected && await snapshotJson(storage) === beforeRollback)
+  const deleted = await deleteCatalogItems({ storage, targets: [{kind:'scheme',id}] })
+  storage.close()
+  otherTab.close()
+  const reopened = createCalculatorStorage({ factory, databaseName, schemaVersion: 4 })
+  const removed = await reopened.readRestoreSnapshot()
+  check('删除来源后重开时仅解绑草稿，不影响原来的当前方案', deleted.draftUnlink?.schemeId === id &&
+    removed.currentSchemeId === first.entry.id && removed.draft.loadedSchemeId === '' &&
+    removed.draft.loadedSchemeRevision === undefined && removed.draftRevision === written.draftRevision + 1 &&
+    JSON.stringify(removed.draft.flowVariants) === JSON.stringify(originalDraft.flowVariants))
+  let staleWrite
+  try { await reopened.saveWorkingDraftV4({ draft, expectedDraftRevision: written.draftRevision }) }
+  catch (error) { staleWrite = error }
+  check('真实删除已推进草稿版本，旧草稿不能回写关联', staleWrite instanceof StorageVersionConflictError)
+  reopened.close()
 }
 
 console.log('[11] 数据层不触碰旧 localStorage')
