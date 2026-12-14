@@ -441,6 +441,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   let localArchiveConfirmTask: Promise<void> | null = null
   let localArchiveGeneration = 0
   let customCatalogReloadGeneration = 0
+  /** 当前页面目录对应的自建目录版本；旧读取不得覆盖更高版本 */
+  let appliedCustomCatalogRevision = -1
 
   function applyLocalAgent(doc: AgentBuffDoc) {
     const index = agents.value.findIndex((item) => item.id === doc.id)
@@ -498,7 +500,11 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   function applyCustomCatalog(catalog: {
     customSkills: Skill[]
     customGroups: SkillGroup[]
+    customCatalogRevision: number
   }) {
+    // 目录版本单调递增；延迟返回的旧读取不能推翻已应用的新版本。
+    if (catalog.customCatalogRevision < appliedCustomCatalogRevision) return
+    appliedCustomCatalogRevision = catalog.customCatalogRevision
     customSkills.value = catalog.customSkills
     customSkillGroups.value = catalog.customGroups
     invalidateBuffCatalogCache()
@@ -921,22 +927,27 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     expectedCustomCatalogRevision: number,
     committedDeletion?: { customSkills: Skill[]; customGroups: SkillGroup[] },
   ): Promise<void> {
-    // 先让进行中的只读刷新失效，避免其旧结果覆盖本次已提交的数据。
-    const generation = ++customCatalogReloadGeneration
     await getDefaultCalculatorStorage().commitChanges({
       changes,
       expected: { customCatalogRevision: expectedCustomCatalogRevision },
     })
-    // 提交后按数据库实际内容刷新同一目录；保留 generation 检查，防止中途发起的刷新竞态。
+    // 事务成功后才让进行中的只读刷新失效；失败的并发尝试不能使已提交删除的读回失效。
+    customCatalogReloadGeneration += 1
+    // 提交后按数据库实际内容刷新同一目录；版本比较保证旧回读不会覆盖新目录。
     const catalog = await readCustomCatalogFromIndexedDb().catch((error: unknown) => {
       // 版本核对及删除事务已提交；读取失败不等于删除失败，也不应再次删除。
-      if (committedDeletion) return committedDeletion
+      if (committedDeletion) {
+        return {
+          ...committedDeletion,
+          customCatalogRevision: expectedCustomCatalogRevision + 1,
+        }
+      }
       throw error
     })
-    if (generation !== customCatalogReloadGeneration) return
     applyCustomCatalog({
       customSkills: catalog.customSkills,
       customGroups: sortCustomGroups(catalog.customGroups),
+      customCatalogRevision: catalog.customCatalogRevision,
     })
   }
 

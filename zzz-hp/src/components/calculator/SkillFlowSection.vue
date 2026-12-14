@@ -2201,6 +2201,13 @@ function preparedGroup(prepared: PreparedSkill): SkillGroup | null {
   return buffStore.findSkillGroup(groupId)
 }
 
+/** 组已删除或正在删除时，旧准备项不能继续加入流程 */
+function preparedGroupUnavailable(prepared: PreparedSkill): boolean {
+  const groupId = prepared.skillGroupId?.trim()
+  if (!groupId) return false
+  return deletingGroupIds.has(groupId) || !buffStore.findSkillGroup(groupId)
+}
+
 function preparedDisplayName(prepared: PreparedSkill): string {
   const alias = prepared.alias?.trim()
   if (alias) return alias
@@ -2242,7 +2249,7 @@ function addPrepared(skill: Skill) {
 }
 
 function addPreparedGroup(group: SkillGroup) {
-  if (deletingGroupIds.has(group.id)) return
+  if (deletingGroupIds.has(group.id) || !buffStore.findSkillGroup(group.id)) return
   const ownerId = currentAgentId.value
   if (!ownerId) return
   const next = ensureSchemeSlots(slots.value, Math.max(3, props.teamSlots.length))
@@ -2314,7 +2321,7 @@ function getActiveSlot(): SchemeSlot | undefined {
 }
 
 function addToFlow(prepared: PreparedSkill) {
-  if (prepared.skillGroupId && deletingGroupIds.has(prepared.skillGroupId)) return
+  if (prepared.skillGroupId && preparedGroupUnavailable(prepared)) return
   const ownerId = currentAgentId.value
   if (!ownerId) return
   const slot = getActiveSlot()
@@ -3595,7 +3602,7 @@ const showcaseTitle = computed(() => {
                         v-else
                         type="button"
                         class="mini-btn"
-                        :disabled="!!prepared.skillGroupId && deletingGroupIds.has(prepared.skillGroupId)"
+                        :disabled="preparedGroupUnavailable(prepared)"
                         @click="addToFlow(prepared)"
                       >
                         {{ flowPreparedIds.has(prepared.id) ? '再加一条' : '加入流程' }}
@@ -3651,7 +3658,7 @@ const showcaseTitle = computed(() => {
                         v-else
                         type="button"
                         class="mini-btn"
-                        :disabled="!!prepared.skillGroupId && deletingGroupIds.has(prepared.skillGroupId)"
+                        :disabled="preparedGroupUnavailable(prepared)"
                         @click="addToFlow(prepared)"
                       >
                         {{ flowPreparedIds.has(prepared.id) ? '再加一条' : '加入流程' }}
