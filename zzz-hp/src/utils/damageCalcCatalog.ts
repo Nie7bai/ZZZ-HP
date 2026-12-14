@@ -13,7 +13,9 @@ import {
   getDefaultCalculatorStorage,
   type CalculatorCatalogSnapshot,
   type CalculatorStorage,
+  type CalculatorV4FolderRevisionExpectation,
   type DraftSchemeReferenceChange,
+  type DraftWriteMode,
   type ExpectedStorageVersions,
   type StorageVersionConflictDetail,
   StorageVersionConflictError,
@@ -43,7 +45,19 @@ import {
   type CatalogTransformOutcome,
   type SchemeCatalogChangeSet,
 } from '@/utils/damageCalcHistory'
-import type { DamageCalcHistoryEntry, SchemeStore } from '@/types/damageCalcHistory'
+import type { DamageCalcHistoryEntry, DamageCalcWorkingDraft, SchemeStore } from '@/types/damageCalcHistory'
+import {
+  copyCatalogFolderV4,
+  copyCatalogSchemeV4,
+  createCatalogFolderV4,
+  deleteCatalogFolderV4,
+  deleteCatalogItemsV4,
+  moveCatalogFolderV4,
+  pasteCatalogItemsV4,
+  renameCatalogFolderV4,
+  reorderCatalogFolderV4,
+  reorderCatalogSchemeV4,
+} from '@/utils/damageCalcCatalogIdentity'
 import { SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
 
 export type CatalogSnapshot = CalculatorCatalogSnapshot
@@ -264,7 +278,11 @@ export interface CatalogCopyInput extends CatalogMutationOptions {
 
 /** 复制方案（粘贴到同目录或指定目录），自动去重命名 */
 export async function copyCatalogScheme(input: CatalogCopyInput): Promise<CatalogMutationResult> {
-  const plan = await readMutationPlan(resolveStorage(input.storage))
+  const storage = resolveStorage(input.storage)
+  if (storage.usesSchemeIdentityV4) {
+    return copyCatalogSchemeV4(storage, input.path, input.targetFolder, input.expected)
+  }
+  const plan = await readMutationPlan(storage)
   const source = plan.snapshot.schemeList.find((item) => item.id === input.path)
   const targetFolder =
     input.targetFolder === undefined ? source?.folder ?? '' : normFolder(input.targetFolder)
@@ -282,7 +300,25 @@ export interface CatalogMoveInput extends CatalogMutationOptions {
 
 /** 剪切/移动方案到目标目录；当前选中项随 ID 在同一次提交内联动 */
 export async function moveCatalogScheme(input: CatalogMoveInput): Promise<CatalogMutationResult> {
-  const plan = await readMutationPlan(resolveStorage(input.storage))
+  const storage = resolveStorage(input.storage)
+  if (storage.usesSchemeIdentityV4) {
+    const snapshot = await storage.readCatalogSnapshot()
+    const item = snapshot.schemeList.find((entry) => entry.id === input.path)
+    if (!item) return { changed: false, currentSchemeId: snapshot.currentSchemeId, storeRevision: snapshot.storeRevision, changeSet: null }
+    const targetFolder = normFolder(input.targetFolder)
+    const result = await storage.relocateSchemeV4({
+      schemeId: item.id,
+      from: { folder: item.folder, name: item.name },
+      to: { folder: targetFolder, name: item.name },
+      expected: {
+        schemeRevision: snapshot.schemeRevisions[item.id] ?? 0,
+        sourceFolderRevision: snapshot.folderRevisions[item.folder] ?? 0,
+        targetFolderRevision: snapshot.folderRevisions[targetFolder] ?? 0,
+      },
+    })
+    return { changed: true, currentSchemeId: snapshot.currentSchemeId, storeRevision: result.storeRevision, changeSet: null }
+  }
+  const plan = await readMutationPlan(storage)
   const source = plan.snapshot.schemeList.find((item) => item.id === input.path)
   await loadSchemeBodies(plan, [
     ...new Set([
@@ -308,7 +344,25 @@ export interface CatalogRenameInput extends CatalogMutationOptions {
 
 /** 改名（可同时换目录）；当前选中项随 ID 在同一次提交内联动 */
 export async function renameCatalogScheme(input: CatalogRenameInput): Promise<CatalogMutationResult> {
-  const plan = await readMutationPlan(resolveStorage(input.storage))
+  const storage = resolveStorage(input.storage)
+  if (storage.usesSchemeIdentityV4) {
+    const snapshot = await storage.readCatalogSnapshot()
+    const item = snapshot.schemeList.find((entry) => entry.id === input.path)
+    if (!item) return { changed: false, currentSchemeId: snapshot.currentSchemeId, storeRevision: snapshot.storeRevision, changeSet: null }
+    const targetFolder = input.folder !== undefined ? normFolder(input.folder) : item.folder
+    const result = await storage.relocateSchemeV4({
+      schemeId: item.id,
+      from: { folder: item.folder, name: item.name },
+      to: { folder: targetFolder, name: input.name },
+      expected: {
+        schemeRevision: snapshot.schemeRevisions[item.id] ?? 0,
+        sourceFolderRevision: snapshot.folderRevisions[item.folder] ?? 0,
+        targetFolderRevision: snapshot.folderRevisions[targetFolder] ?? 0,
+      },
+    })
+    return { changed: true, currentSchemeId: snapshot.currentSchemeId, storeRevision: result.storeRevision, changeSet: null }
+  }
+  const plan = await readMutationPlan(storage)
   const source = plan.snapshot.schemeList.find((item) => item.id === input.path)
   const targetFolder =
     input.folder !== undefined ? normFolder(input.folder) : source?.folder ?? ''
@@ -337,7 +391,11 @@ export interface CatalogReorderInput extends CatalogMutationOptions {
 export async function reorderCatalogScheme(
   input: CatalogReorderInput,
 ): Promise<CatalogMutationResult> {
-  const plan = await readMutationPlan(resolveStorage(input.storage))
+  const storage = resolveStorage(input.storage)
+  if (storage.usesSchemeIdentityV4) {
+    return reorderCatalogSchemeV4(storage, input.path, input.direction, input.expected)
+  }
+  const plan = await readMutationPlan(storage)
   const item = plan.snapshot.schemeList.find((entry) => entry.id === input.path)
   if (item) await loadSchemeBodies(plan, schemeIdsInFolder(plan.snapshot, item.folder))
   const outcome = applyReorderScheme(plan.store, input.path, input.direction)
@@ -347,7 +405,11 @@ export async function reorderCatalogScheme(
 export async function reorderCatalogFolder(
   input: CatalogReorderInput,
 ): Promise<CatalogMutationResult> {
-  const plan = await readMutationPlan(resolveStorage(input.storage))
+  const storage = resolveStorage(input.storage)
+  if (storage.usesSchemeIdentityV4) {
+    return reorderCatalogFolderV4(storage, input.path, input.direction, input.expected)
+  }
+  const plan = await readMutationPlan(storage)
   const outcome = applyReorderFolder(plan.store, input.path, input.direction)
   return commitPlan(plan, outcome, input)
 }
@@ -367,7 +429,11 @@ export interface CatalogDeleteItemsInput extends CatalogMutationOptions {
 export async function deleteCatalogItems(
   input: CatalogDeleteItemsInput,
 ): Promise<CatalogMutationResult> {
-  const plan = await readMutationPlan(resolveStorage(input.storage))
+  const storage = resolveStorage(input.storage)
+  if (storage.usesSchemeIdentityV4) {
+    return deleteCatalogItemsV4(storage, input.paths, input.expected)
+  }
+  const plan = await readMutationPlan(storage)
   const outcome = applyBatchDelete(plan.store, input.paths, plan.snapshot.currentSchemeId)
   return commitPlan(plan, outcome, input)
 }
@@ -378,7 +444,11 @@ export interface CatalogFolderInput extends CatalogMutationOptions {
 
 /** 新建目录 */
 export async function createCatalogFolder(input: CatalogFolderInput): Promise<CatalogMutationResult> {
-  const plan = await readMutationPlan(resolveStorage(input.storage))
+  const storage = resolveStorage(input.storage)
+  if (storage.usesSchemeIdentityV4) {
+    return createCatalogFolderV4(storage, input.path, input.expected)
+  }
+  const plan = await readMutationPlan(storage)
   const outcome = applyCreateFolder(plan.store, input.path)
   return commitPlan(plan, outcome, input)
 }
@@ -392,7 +462,11 @@ export interface CatalogRenameFolderInput extends CatalogMutationOptions {
 export async function renameCatalogFolder(
   input: CatalogRenameFolderInput,
 ): Promise<CatalogMutationResult> {
-  const plan = await readMutationPlan(resolveStorage(input.storage))
+  const storage = resolveStorage(input.storage)
+  if (storage.usesSchemeIdentityV4) {
+    return renameCatalogFolderV4(storage, input.path, input.name, input.expected)
+  }
+  const plan = await readMutationPlan(storage)
   await loadSchemeBodies(plan, schemeIdsInFolder(plan.snapshot, input.path))
   const outcome = applyRenameFolder(
     plan.store,
@@ -405,7 +479,11 @@ export async function renameCatalogFolder(
 
 /** 删除目录及其全部子孙 */
 export async function deleteCatalogFolder(input: CatalogFolderInput): Promise<CatalogMutationResult> {
-  const plan = await readMutationPlan(resolveStorage(input.storage))
+  const storage = resolveStorage(input.storage)
+  if (storage.usesSchemeIdentityV4) {
+    return deleteCatalogFolderV4(storage, input.path, input.expected)
+  }
+  const plan = await readMutationPlan(storage)
   const outcome = applyDeleteFolder(plan.store, input.path, plan.snapshot.currentSchemeId)
   return commitPlan(plan, outcome, input)
 }
@@ -419,7 +497,11 @@ export interface CatalogFolderTransferInput extends CatalogMutationOptions {
 export async function copyCatalogFolder(
   input: CatalogFolderTransferInput,
 ): Promise<CatalogMutationResult> {
-  const plan = await readMutationPlan(resolveStorage(input.storage))
+  const storage = resolveStorage(input.storage)
+  if (storage.usesSchemeIdentityV4) {
+    return copyCatalogFolderV4(storage, input.path, input.targetFolder, input.expected)
+  }
+  const plan = await readMutationPlan(storage)
   await loadSchemeBodies(plan, schemeIdsInFolder(plan.snapshot, input.path))
   const outcome = applyCopyFolderTree(plan.store, input.path, input.targetFolder)
   return commitPlan(plan, outcome, input)
@@ -429,7 +511,11 @@ export async function copyCatalogFolder(
 export async function moveCatalogFolder(
   input: CatalogFolderTransferInput,
 ): Promise<CatalogMutationResult> {
-  const plan = await readMutationPlan(resolveStorage(input.storage))
+  const storage = resolveStorage(input.storage)
+  if (storage.usesSchemeIdentityV4) {
+    return moveCatalogFolderV4(storage, input.path, input.targetFolder, input.expected)
+  }
+  const plan = await readMutationPlan(storage)
   await loadSchemeBodies(plan, schemeIdsInFolder(plan.snapshot, input.path))
   const outcome = applyMoveFolderTree(
     plan.store,
@@ -527,7 +613,11 @@ export interface CatalogPasteInput extends CatalogMutationOptions {
 export async function pasteCatalogItems(
   input: CatalogPasteInput,
 ): Promise<CatalogMutationResult> {
-  const plan = await readMutationPlan(resolveStorage(input.storage))
+  const storage = resolveStorage(input.storage)
+  if (storage.usesSchemeIdentityV4) {
+    return pasteCatalogItemsV4(storage, input.op, input.paths, input.targetFolder, input.expected)
+  }
+  const plan = await readMutationPlan(storage)
   const affectedIds = new Set<string>()
   for (const path of input.paths) {
     const type = pathType(plan.store, path)
@@ -607,4 +697,73 @@ function throwIfSnapshotConflicts(
     }
   }
   if (conflicts.length > 0) throw new StorageVersionConflictError(conflicts)
+}
+
+export interface CatalogV4CreateInput extends CatalogMutationOptions {
+  entry: DamageCalcHistoryEntry
+  makeCurrent?: boolean
+  draft?: DamageCalcWorkingDraft
+  draftWriteMode?: DraftWriteMode
+  expectedDraftRevision?: number
+  expectedFolderRevisions?: CalculatorV4FolderRevisionExpectation[]
+  generateId?: () => string
+  maxIdAttempts?: number
+}
+
+/** v4 新建：返回事务实际分配的本机 ID；同名冲突只拒绝，不转成覆盖。 */
+export async function createCatalogSchemeV4(input: CatalogV4CreateInput) {
+  const { storage, ...rest } = input
+  return resolveStorage(storage).createSchemeV4(rest)
+}
+
+export interface CatalogV4OverwriteInput extends CatalogMutationOptions {
+  schemeId: string
+  entry: DamageCalcHistoryEntry
+  expectedSchemeRevision: number
+  makeCurrent?: boolean
+  draft?: DamageCalcWorkingDraft
+  draftWriteMode?: DraftWriteMode
+  expectedDraftRevision?: number
+  expectedFolderRevisions?: CalculatorV4FolderRevisionExpectation[]
+}
+
+/** v4 显式覆盖：目标 ID 与正文版本冻结，可在同一事务写草稿与当前项。 */
+export async function overwriteCatalogSchemeV4(input: CatalogV4OverwriteInput) {
+  const { storage, ...rest } = input
+  return resolveStorage(storage).overwriteSchemeV4(rest)
+}
+
+export interface CatalogV4SelectInput extends CatalogMutationOptions {
+  schemeId: string | null
+  expectedSchemeRevision?: number
+  draft?: DamageCalcWorkingDraft
+  draftWriteMode?: DraftWriteMode
+  expectedDraftRevision?: number
+}
+
+/** v4 明确选择/清空：当前项与完整草稿同一事务提交。 */
+export async function selectCatalogSchemeV4(input: CatalogV4SelectInput) {
+  const { storage, ...rest } = input
+  return resolveStorage(storage).selectSchemeV4(rest)
+}
+
+export async function saveCatalogDraftV4(input: {
+  storage?: CalculatorStorage
+  draft: DamageCalcWorkingDraft
+  expectedDraftRevision: number
+  writeMode?: DraftWriteMode
+}) {
+  const { storage, ...rest } = input
+  return resolveStorage(storage).saveWorkingDraftV4(rest)
+}
+
+export async function relocateCatalogSchemeV4(input: {
+  storage?: CalculatorStorage
+  schemeId: string
+  from: { folder: string; name: string }
+  to: { folder: string; name: string; order?: number }
+  expected: { schemeRevision: number; sourceFolderRevision: number; targetFolderRevision: number }
+}) {
+  const { storage, ...rest } = input
+  return resolveStorage(storage).relocateSchemeV4(rest)
 }

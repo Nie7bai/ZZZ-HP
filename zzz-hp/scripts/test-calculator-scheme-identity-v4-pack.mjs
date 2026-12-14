@@ -1,0 +1,69 @@
+import assert from 'node:assert/strict'
+import { IDBFactory } from 'fake-indexeddb'
+import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { isLocalSchemeIdentityId } from '../src/utils/calculatorSchemeIdentityMigration.ts'
+import {
+  exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage, useSharedSchemeIntoStorage,
+} from '../src/utils/damageCalcHistory.ts'
+
+const seedId = '12345678-1234-4234-8234-123456789abc'
+const storage = createCalculatorStorage({
+  factory: new IDBFactory(), databaseName: 'zzz-identity-v4-pack-check', schemaVersion: 4,
+})
+function scheme(name, id, marker = name) {
+  return {
+    id, name, folder: '', order: 0, savedAt: 10,
+    teamSlots: [{ agentId: 'alice', rank: 0, wengineId: '', wengineRefine: 1,
+      twoPieceDriveDiscId: '', fourPieceDriveDiscId: '' }],
+    activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel',
+    panelState: {}, slots: [{ prepared: [], flow: [{ id: marker }] }],
+  }
+}
+function pack(schemes, currentId = null) {
+  return JSON.stringify({
+    type: 'zzz-hp-schemes', version: 4, exportedAt: 1, dirs: {},
+    schemes, currentId, customSkills: [], skillGroups: [],
+  })
+}
+
+const local = await storage.createSchemeV4({ entry: scheme('本机原件', ''), generateId: () => seedId })
+const input = pack({ [seedId]: scheme('外来方案', seedId, 'remote') })
+let merged = await importDamageCalcHistoryIntoStorage(input, { storage, mode: 'merge' })
+assert.deepEqual(merged.errors, [])
+assert.equal(merged.added, 1)
+const first = await storage.readCatalogSnapshot()
+const imported = first.schemeList.find((row) => row.name === '外来方案')
+assert.ok(isLocalSchemeIdentityId(imported.id) && imported.id !== seedId)
+assert.equal((await storage.readScheme(seedId)).entry.name, local.entry.name)
+merged = await importDamageCalcHistoryIntoStorage(input, { storage, mode: 'merge' })
+assert.equal(merged.added, 0)
+assert.equal((await storage.readCatalogSnapshot()).schemeList.length, 2)
+
+const preset = {
+  id: 'preset-id', name: '本机原件', folder: '',
+  payload: scheme('本机原件', seedId, 'different-content'),
+  dependencies: { customSkills: [], skillGroups: [] },
+}
+const shared1 = await useSharedSchemeIntoStorage(preset, { storage })
+const shared2 = await useSharedSchemeIntoStorage(preset, { storage })
+assert.deepEqual(shared1.errors, [])
+assert.ok(isLocalSchemeIdentityId(shared1.loadedId) && shared1.loadedId !== seedId)
+assert.equal(shared2.loadedId, shared1.loadedId)
+assert.equal(shared2.reusedExisting, true)
+assert.equal((await storage.readScheme(seedId)).entry.name, '本机原件')
+
+const replaced = await importDamageCalcHistoryIntoStorage(
+  pack({ 's:/新库': scheme('新库', 's:/新库') }, 's:/新库'),
+  { storage, mode: 'replace' },
+)
+assert.deepEqual(replaced.errors, [])
+const result = await storage.readFullSnapshot()
+assert.equal(Object.keys(result.store.schemes).length, 1)
+assert.ok(isLocalSchemeIdentityId(result.currentSchemeId))
+assert.equal(result.currentSchemeId, replaced.loadedId)
+assert.equal(result.store.schemes[result.currentSchemeId].name, '新库')
+assert.equal(result.draft, null)
+const exported = JSON.parse(await exportDamageCalcHistoryFromStorage([], { storage }))
+assert.deepEqual(Object.keys(exported.schemes), ['s:/新库'])
+assert.equal(exported.currentId, 's:/新库')
+console.log('v4 exchange path: merge/UUID collision, repeat, preset, full replacement and export pass')

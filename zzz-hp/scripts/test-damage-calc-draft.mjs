@@ -139,11 +139,20 @@ check(
   '源码：显式写下的空 slots 不再回退方案库',
   page.includes('if (entry.slots != null) return entry.slots'),
 )
+const legacyLoadStart = page.indexOf('async function loadHistoryEntry(id: string)')
+const stableLoadStart = page.indexOf('async function loadHistoryEntryV4(')
+const overwriteStart = page.indexOf('async function overwriteHistoryEntry(')
+const stableLoad = page.slice(stableLoadStart, legacyLoadStart)
+const legacyLoad = page.slice(legacyLoadStart, overwriteStart)
 check(
-  '源码：载入方案时先登记 id 再灌状态（回退读到的才是当前方案）',
-  /async function loadHistoryEntry\(id: string\)[\s\S]{0,1200}activeHistoryId\.value = id[\s\S]{0,160}applyWorkingState\(/.test(
-    page,
-  ),
+  '源码：两种载入路径均先登记方案 id 再应用对应正文',
+  stableLoadStart >= 0 && legacyLoadStart > stableLoadStart && overwriteStart > legacyLoadStart
+    && [stableLoad, legacyLoad].every((body) =>
+      /activeHistoryId\.value = id[\s\S]*?await applyWorkingState\(\{ \.\.\.record\.entry/.test(body)),
+)
+check(
+  '源码：v4 载入将同一个 id 和草稿交给同一选择事务',
+  /draft\.loadedSchemeId = id[\s\S]*?storage\.selectSchemeV4\(\{\s*schemeId: id,[\s\S]*?draft,/.test(stableLoad),
 )
 
 console.log('[4] 绝不静默丢数据：写失败要报、别的标签页写过也照样保存、不留多余 key')

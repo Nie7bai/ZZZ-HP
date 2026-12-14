@@ -315,7 +315,8 @@ console.log('[7] 同页两笔删组：先提交 G，后失败的 H 不阻断 G �
   )
   const before = await defaultStorage.readCustomSkillsAndGroups()
   const originalRead = defaultStorage.readCustomSkillsAndGroups
-  const originalCommit = defaultStorage.commitChanges
+  const commitMethod = defaultStorage.usesSchemeIdentityV4 ? 'commitCustomCatalogV4' : 'commitChanges'
+  const originalCommit = defaultStorage[commitMethod]
   let releaseReads
   const readGate = new Promise((resolve) => { releaseReads = resolve })
   let initialReads = 0
@@ -338,8 +339,8 @@ console.log('[7] 同页两笔删组：先提交 G，后失败的 H 不阻断 G �
     }
     return snapshot
   }
-  defaultStorage.commitChanges = async function (input) {
-    const deletedId = input.changes.customGroups?.delete?.[0]
+  defaultStorage[commitMethod] = async function (input) {
+    const deletedId = (input.changes ?? input).customGroups?.delete?.[0]
     if (deletedId === groupG.id) {
       expectedByDelete.set(deletedId, input.expected.customCatalogRevision)
       gCommitStarted()
@@ -358,19 +359,26 @@ console.log('[7] 同页两笔删组：先提交 G，后失败的 H 不阻断 G �
   }
   let gRemoved
   let hError = null
+  let gateTimeout
   try {
     const gTask = store.removeCustomSkillGroupDoc(groupG.id)
     const hTask = store.removeCustomSkillGroupDoc(groupH.id).catch((error) => { hError = error })
-    await Promise.all([gCommitGateReached, hCommitGateReached])
+    await Promise.race([
+      Promise.all([gCommitGateReached, hCommitGateReached]),
+      new Promise((_, reject) => {
+        gateTimeout = setTimeout(() => reject(new Error('未进入两笔删除的事务闸门')), 5000)
+      }),
+    ])
     releaseGCommit()
     gRemoved = await gTask
     await hTask
   } finally {
+    clearTimeout(gateTimeout)
     releaseReads()
     releaseGCommit()
     gCommitted()
     defaultStorage.readCustomSkillsAndGroups = originalRead
-    defaultStorage.commitChanges = originalCommit
+    defaultStorage[commitMethod] = originalCommit
   }
   const after = await defaultStorage.readCustomSkillsAndGroups()
   check('两笔删除携带同一预期目录版本', expectedByDelete.get(groupG.id) === before.customCatalogRevision

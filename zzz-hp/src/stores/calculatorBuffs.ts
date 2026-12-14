@@ -431,6 +431,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   const error = ref('')
   const localArchiveStatus = ref<CalculatorLocalArchiveStatus>('waiting')
   const localArchiveError = ref('')
+  const localArchiveUpgradeBlocked = ref(false)
   const localArchiveRenames = ref<{ oldPath: string; newPath: string }[]>([])
   const localArchiveNeedsSchemeSelection = ref(false)
   const localArchiveLegacyKeys = ref<CalculatorLegacyStorageKey[]>([])
@@ -519,14 +520,15 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
    * 并发调用复用同一个任务；重试或确认会推进 generation，旧任务的结果不再落回状态。
    */
   async function initializeLocalArchive(force = false): Promise<void> {
-    if (!force) {
-      if (localArchiveTask) return localArchiveTask
-      if (localArchiveStatus.value !== 'waiting') return
-    }
+    if (localArchiveTask) return localArchiveTask
+    if (!force && localArchiveStatus.value !== 'waiting') return
     const generation = ++localArchiveGeneration
     localArchiveStatus.value = 'checking'
     localArchiveError.value = ''
     localArchiveLegacyKeys.value = []
+    const unsubscribe = getDefaultCalculatorStorage().subscribeUpgradeBlocked((blocked) => {
+      if (generation === localArchiveGeneration) localArchiveUpgradeBlocked.value = blocked
+    })
     const task = (async () => {
       try {
         const result = await checkCalculatorStorage()
@@ -550,6 +552,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     try {
       await task
     } finally {
+      unsubscribe()
       if (localArchiveTask === task) localArchiveTask = null
     }
   }
@@ -563,6 +566,9 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     const generation = ++localArchiveGeneration
     localArchiveStatus.value = 'checking'
     localArchiveError.value = ''
+    const unsubscribe = getDefaultCalculatorStorage().subscribeUpgradeBlocked((blocked) => {
+      if (generation === localArchiveGeneration) localArchiveUpgradeBlocked.value = blocked
+    })
     const task = (async () => {
       try {
         const result = await confirmCalculatorStorageMigration()
@@ -585,6 +591,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     try {
       await task
     } finally {
+      unsubscribe()
       if (localArchiveConfirmTask === task) localArchiveConfirmTask = null
     }
   }
@@ -923,14 +930,17 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   }
 
   async function commitCustomCatalog(
-    changes: CalculatorStorageChanges,
+    changes: Pick<CalculatorStorageChanges, 'customSkills' | 'customGroups' | 'quarantine'>,
     expectedCustomCatalogRevision: number,
     committedDeletion?: { customSkills: Skill[]; customGroups: SkillGroup[] },
   ): Promise<void> {
-    await getDefaultCalculatorStorage().commitChanges({
-      changes,
-      expected: { customCatalogRevision: expectedCustomCatalogRevision },
-    })
+    const storage = getDefaultCalculatorStorage()
+    const expected = { customCatalogRevision: expectedCustomCatalogRevision }
+    if (storage.usesSchemeIdentityV4) {
+      await storage.commitCustomCatalogV4({ ...changes, expected })
+    } else {
+      await storage.commitChanges({ changes, expected })
+    }
     // 事务成功后才让进行中的只读刷新失效；失败的并发尝试不能使已提交删除的读回失效。
     customCatalogReloadGeneration += 1
     // 提交后按数据库实际内容刷新同一目录；版本比较保证旧回读不会覆盖新目录。
@@ -1127,6 +1137,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     removeCustomSkillWithGroupMembership,
     reloadCustomSkillsFromStorage,
     localArchiveStatus,
+    localArchiveUpgradeBlocked,
     localArchiveReady,
     localArchiveError,
     localArchiveRenames,

@@ -69,7 +69,7 @@ const props = defineProps<{
   /** 保存当前配置；等 IndexedDB 事务成功后才返回 ok */
   saveScheme: (payload: { name: string; folder: string }) => Promise<SchemeSaveOutcome>
   /** 覆盖指定方案；核对这张卡片展示时的 revision */
-  overwriteScheme: (id: string) => Promise<SchemeSaveOutcome>
+  overwriteScheme: (id: string, expectedSchemeRevision: number) => Promise<SchemeSaveOutcome>
   /** 按 ID 读取一份 IDB 正文并应用 */
   loadScheme: (id: string) => Promise<SchemeSaveOutcome>
   /** 覆盖版本冲突：保留同一次写入，提供重新读取与明确重试 */
@@ -311,16 +311,28 @@ function describeCatalogFailure(error: unknown): string {
  * - 目录树、排序与批量操作传界面上的整库 storeRevision；
  * 数据层仍以 `damageCalcCatalog.ts` 的事务计划为准，这里只声明「基于哪份展示快照」。
  */
+function entryDisplayName(id: string): string {
+  return props.catalogSnapshot?.schemeList.find((entry) => entry.id === id)?.name || baseName(id)
+}
+
 function displayedSchemeExpected(id: string): ExpectedStorageVersions | undefined {
   const snapshot = props.catalogSnapshot
   if (!snapshot) return undefined
-  return catalogExpectedFromSnapshot(snapshot, { schemeIds: [id] })
+  const entry = snapshot.schemeList.find((item) => item.id === id)
+  return catalogExpectedFromSnapshot(snapshot, {
+    schemeIds: [id],
+    ...(entry ? { folderPaths: [entry.folder] } : {}),
+  })
 }
 
 function displayedCatalogExpected(): ExpectedStorageVersions | undefined {
   const snapshot = props.catalogSnapshot
   if (!snapshot) return undefined
-  return catalogExpectedFromSnapshot(snapshot, { includeStoreRevision: true })
+  return catalogExpectedFromSnapshot(snapshot, {
+    includeStoreRevision: true,
+    schemeIds: snapshot.schemeList.map((entry) => entry.id),
+    folderPaths: Object.keys(snapshot.directories),
+  })
 }
 
 /** 让父组件重新读取 IDB 目录快照；失败只回报布尔，不吞掉调用方的其它结果 */
@@ -617,9 +629,11 @@ function loadEntry(id: string) {
   )
 }
 
-function overwriteEntry(path: string) {
-  const entry = props.catalogSnapshot?.schemeList.find((e) => e.id === path)
-  const name = entry?.name || '该方案'
+function overwriteEntry(entry: SchemeListEntry) {
+  const id = entry.id
+  const name = entry.name || '该方案'
+  // 卡片点击时冻结目标 ID 与界面展示的正文版本；确认期间的位置/正文变化由事务核对。
+  const expectedSchemeRevision = props.catalogSnapshot?.schemeRevisions[id] ?? 0
   confirmThen(
     {
       title: '覆盖保存方案',
@@ -629,7 +643,7 @@ function overwriteEntry(path: string) {
     },
     async () => {
       formMessage.value = '正在覆盖…'
-      const result = await props.overwriteScheme(path)
+      const result = await props.overwriteScheme(id, expectedSchemeRevision)
       formMessage.value = result.message || (result.ok ? '已覆盖' : '覆盖失败')
     },
   )
@@ -649,7 +663,7 @@ async function handleRetryConflict() {
 
 // ============ 方案操作 ============
 function deleteEntry(id: string) {
-  const name = baseName(id)
+  const name = entryDisplayName(id)
   confirmThen(
     {
       title: '删除方案',
@@ -669,7 +683,7 @@ function deleteEntry(id: string) {
 }
 
 function copyEntry(id: string) {
-  const name = baseName(id)
+  const name = entryDisplayName(id)
   void runCatalogMutation(
     () => copyCatalogScheme({ path: id, expected: displayedSchemeExpected(id) }),
     () => `已复制「${name}」`,
@@ -1645,7 +1659,7 @@ defineExpose({
                   <button type="button" class="order-btn" title="后移" @click="moveOrder(entry.id, 1)">▼</button>
                 </div>
                 <div v-else class="scheme-actions">
-                  <button type="button" class="card-btn card-save" title="用当前配置覆盖此方案" @click="overwriteEntry(entry.id)">覆盖此方案</button>
+                  <button type="button" class="card-btn card-save" title="用当前配置覆盖此方案" @click="overwriteEntry(entry)">覆盖此方案</button>
                   <button type="button" class="card-btn card-load" @click="loadEntry(entry.id)">加载</button>
                   <button type="button" class="card-btn card-copy" @click="copyEntry(entry.id)">复制</button>
                   <button type="button" class="card-btn card-rename" @click="startRenameScheme(entry)">改名</button>

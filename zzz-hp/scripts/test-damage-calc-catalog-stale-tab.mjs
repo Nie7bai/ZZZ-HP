@@ -223,11 +223,12 @@ console.log('[6] 本页可信目录变更同步引用版本，无草稿正文也
   const staleHistoryId = { value: oldId }
   const draft = await storage.readWorkingDraft()
   let scheduled = 0
-  const bind = (activeHistoryId, savedDraftStoreRevision) => bindVueFunctions(
+  const bind = (activeHistoryId, savedDraftStoreRevision, activeStorage = storage) => bindVueFunctions(
     new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['onSchemeLibraryReferencesChanged'],
     {
       activeHistoryId, savedDraftStoreRevision, savedDraftRevision: draft.revision,
-      lastPersistedDraft: { loadedSchemeId: oldId },
+      getDefaultCalculatorStorage: () => activeStorage,
+      lastPersistedDraft: { loadedSchemeId: activeHistoryId.value },
       cancelPendingDraftSaves: () => {}, clearDraftSaveTimer: () => {},
       schedulePersistWorkingDraft: () => { scheduled++ },
     },
@@ -245,6 +246,15 @@ console.log('[6] 本页可信目录变更同步引用版本，无草稿正文也
   const next = await renameCatalogScheme({ storage, path: newId, name: '再次改名' })
   report(own, next)
   check('已跟随的页面可继续按实际事务版本接收下一次改名', activeHistoryId.value === 's:/组A/再次改名' && scheduled === 2)
+  const stableId = '11111111-1111-4111-8111-111111111111'
+  const stableActive = { value: stableId }
+  const v4 = bind(stableActive, -1, { usesSchemeIdentityV4: true })
+  v4({}, before.storeRevision, before.storeRevision + 1)
+  check('v4 不因无关目录版本变动打断自动保存', stableActive.value === stableId && scheduled === 2)
+  v4({ [stableId]: null }, before.storeRevision, before.storeRevision + 1, {
+    from: stableId, to: null, previousDraftRevision: draft.revision, draftRevision: draft.revision + 1,
+  })
+  check('v4 删除本页来源时不依赖旧整库版本解绑', stableActive.value === '' && scheduled === 3)
   storage.close()
 }
 

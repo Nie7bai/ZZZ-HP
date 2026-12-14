@@ -39,6 +39,7 @@ const {
   loaded,
   error,
   localArchiveStatus,
+  localArchiveUpgradeBlocked,
   localArchiveReady,
   localArchiveError,
   localArchiveRenames,
@@ -373,7 +374,9 @@ const filteredDriveDiscDocs = computed(() =>
         aria-live="polite"
       >
         <p v-if="localArchiveStatus === 'checking'" class="load-hint">
-          正在检查本地计算器存档...
+          {{ localArchiveUpgradeBlocked
+            ? '其他标签页仍在使用旧版存档，正在等待升级。请先保存这些页面的编辑，关闭旧页后会自动继续。'
+            : '正在检查本地计算器存档...' }}
         </p>
         <template v-else-if="localArchiveStatus === 'needs-confirmation'">
           <p class="load-hint">

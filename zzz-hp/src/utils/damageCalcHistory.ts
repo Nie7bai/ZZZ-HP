@@ -1,4 +1,5 @@
 import { mapEditableFlowSlots } from './skillFlowVariants'
+import { projectLocalSchemesForExchange } from './calculatorSchemeExchangeProjection'
 import { normalizeFlowEventElements } from '@/utils/resolvedHit'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import {
@@ -47,6 +48,9 @@ import {
   mergeCustomSkills,
   mergeSchemeStores,
   parseSkillGroupList,
+  rewriteScheme,
+  schemeContentFingerprint,
+  uniqueSchemeName,
 } from '@/utils/schemePack'
 import { containsRetiredSkillData, RETIRED_SKILL_DATA_MESSAGE, stripInertRetiredSkillFields } from '@/utils/retiredSkillFormat'
 import {
@@ -54,6 +58,8 @@ import {
   type CalculatorStorage,
   type CalculatorStorageChanges,
   type CalculatorStorageSnapshot,
+  type CalculatorV4BatchCommitInput,
+  type CalculatorV4BatchCreateSchemeInput,
   type ExpectedStorageVersions,
 } from '@/utils/calculatorStorage'
 import {
@@ -100,7 +106,7 @@ function schemePath(folder: string, name: string): string {
 }
 
 const SCHEME_KEY_PREFIX = 's:'
-/** 方案的存储 key：前缀 + 路径，与目录路径命名空间解耦，允许「目录与方案同名」 */
+/** 旧版存储及交换格式的路径键，不是 v4 的本机方案身份；保留目录与方案同名规则。 */
 export function schemeKey(folder: string, name: string): string {
   return SCHEME_KEY_PREFIX + schemePath(folder, name)
 }
@@ -190,7 +196,8 @@ export function nameConflictTypeInStore(
   if (!trimmed || trimmed.includes('/')) return null
   const sp = schemePath(normFolder(folder), trimmed)
   if (type !== 'scheme' && store.dirs[sp]) return 'dir'
-  if (type !== 'dir' && store.schemes[schemeKey(normFolder(folder), trimmed)]) return 'scheme'
+  if (type !== 'dir' && (store.schemes[schemeKey(normFolder(folder), trimmed)]
+    || Object.values(store.schemes).some((entry) => schemePath(entry.folder, entry.name) === sp))) return 'scheme'
   return null
 }
 
@@ -1828,10 +1835,11 @@ export function buildDamageCalcHistoryPack(input: {
   const selectedIds = new Set(
     (input.schemeIds ?? []).map((id) => String(id ?? '').trim()).filter(Boolean),
   )
-  const schemes =
+  const selected =
     selectedIds.size > 0
       ? Object.fromEntries(Object.entries(store.schemes).filter(([id]) => selectedIds.has(id)))
       : store.schemes
+  const { schemes, currentId, renamed } = projectLocalSchemesForExchange(selected, input.currentSchemeId, schemeKey)
   const dirs = selectedIds.size > 0 ? pruneDirsForSchemes(store.dirs, schemes) : store.dirs
   const skillGroups = buildExportedSkillGroups({
     customGroups: input.customGroups,
@@ -1843,7 +1851,9 @@ export function buildDamageCalcHistoryPack(input: {
     customSkills: input.customSkills,
     knownGroups: [...input.customGroups, ...knownGroups],
   })
-  const loadedId = input.currentSchemeId ?? ''
+  for (const { folder, name, exportedName } of renamed) {
+    warnings.push(`同一位置的同名方案「${name}」（${folder || '/'}）在导出文件中另存为「${exportedName}」；未改动本机方案。`)
+  }
   return {
     type: 'zzz-hp-schemes',
     version: Object.values(schemes).some(entry => entry.flowVariants !== undefined)
@@ -1851,7 +1861,7 @@ export function buildDamageCalcHistoryPack(input: {
     exportedAt: Date.now(),
     dirs,
     schemes,
-    currentId: loadedId && schemes[loadedId] ? loadedId : null,
+    currentId,
     customSkills: input.customSkills,
     skillGroups,
     warnings,
@@ -1959,13 +1969,22 @@ interface MergedPackPreparation {
   report: DamageCalcHistoryImportResult
 }
 
-/**
- * 合并导入的纯准备过程：冲突去重、引用重映射与待处理统计都在这里完成，不写存储。
- * 保留本机草稿与未选数据；旧同步入口与 IndexedDB 异步入口共用。
- */
-function prepareMergedPack(
+interface MergedCatalogPreparation {
+  skills: CustomSkillList
+  groups: SkillGroup[]
+  cleanedSchemes: Record<string, DamageCalcHistoryEntry>
+  skillAdded: number
+  groupAdded: number
+  skillIdMap: Record<string, string>
+  groupIdMap: Record<string, string>
+  remappedSkills: number
+  remappedGroups: number
+}
+
+/** 合并导入的自建招式/组与条目清洗：旧同步入口与 v3/v4 异步入口共用。 */
+function prepareMergedCatalog(
   input: MergedPackPreparationInput,
-): MergedPackPreparation | { error: DamageCalcHistoryImportResult } {
+): MergedCatalogPreparation | { error: DamageCalcHistoryImportResult } {
   const incoming = readImportedSkills(input.data.customSkills)
   if ('error' in incoming) return { error: emptyImportResult([incoming.error], 'merge') }
   const incomingGroups = parseSkillGroupList(input.data.skillGroups)
@@ -2002,12 +2021,34 @@ function prepareMergedPack(
     }
     cleanedSchemes[key] = sanitizeSchemeEntry(entry)
   }
+  return {
+    skills,
+    groups: groupMerge.groups,
+    cleanedSchemes,
+    skillAdded: skillMerge.added,
+    groupAdded: groupMerge.added,
+    skillIdMap: skillMerge.idMap,
+    groupIdMap: groupMerge.idMap,
+    remappedSkills: skillMerge.remapped,
+    remappedGroups: groupMerge.remapped,
+  }
+}
+
+/**
+ * 合并导入的纯准备过程：冲突去重、引用重映射与待处理统计都在这里完成，不写存储。
+ * 保留本机草稿与未选数据；旧同步入口与 IndexedDB 异步入口共用。
+ */
+function prepareMergedPack(
+  input: MergedPackPreparationInput,
+): MergedPackPreparation | { error: DamageCalcHistoryImportResult } {
+  const catalog = prepareMergedCatalog(input)
+  if ('error' in catalog) return catalog
   const merged = mergeSchemeStores({
     local: input.localStore,
     incomingDirs: input.incomingDirs,
-    incomingSchemes: cleanedSchemes,
-    skillIdMap: skillMerge.idMap,
-    groupIdMap: groupMerge.idMap,
+    incomingSchemes: catalog.cleanedSchemes,
+    skillIdMap: catalog.skillIdMap,
+    groupIdMap: catalog.groupIdMap,
   })
   ensureOrders(merged.store)
   merged.store.version = SCHEME_STORE_VERSION
@@ -2015,20 +2056,192 @@ function prepareMergedPack(
     added: merged.added,
     skipped: merged.skippedIdentical + merged.skippedInvalid,
     errors: [],
-    customSkillCount: skillMerge.added,
-    customGroupCount: groupMerge.added,
+    customSkillCount: catalog.skillAdded,
+    customGroupCount: catalog.groupAdded,
     renamed: merged.renamed,
-    remappedSkills: skillMerge.remapped,
-    remappedGroups: groupMerge.remapped,
+    remappedSkills: catalog.remappedSkills,
+    remappedGroups: catalog.remappedGroups,
     missingSkillCount: 0,
     missingGroupCount: 0,
-    pendingSkillTargetCount: countPendingSchemeSkillTargets(cleanedSchemes) || undefined,
+    pendingSkillTargetCount: countPendingSchemeSkillTargets(catalog.cleanedSchemes) || undefined,
     mode: 'merge',
     legacyPack: false,
     loadedId: input.currentSchemeId ?? '',
   }
-  attachMissingCounts(report, merged.store.schemes, { customSkills: skills, customGroups: groupMerge.groups }, input.presetGroupIds)
-  return { store: merged.store, skills, groups: groupMerge.groups, report, matchesByIncomingKey: merged.matchesByIncomingKey }
+  attachMissingCounts(report, merged.store.schemes, {
+    customSkills: catalog.skills, customGroups: catalog.groups,
+  }, input.presetGroupIds)
+  return {
+    store: merged.store,
+    skills: catalog.skills,
+    groups: catalog.groups,
+    report,
+    matchesByIncomingKey: merged.matchesByIncomingKey,
+  }
+}
+type SchemeMergeMatchV4 =
+  | { kind: 'added'; clientKey: string }
+  | { kind: 'identical'; ids: string[] }
+
+interface MergedPackPreparationV4 {
+  createdSchemes: CalculatorV4BatchCreateSchemeInput[]
+  directoryPuts: { path: string; createdAt: number; order: number }[]
+  skills: CustomSkillList
+  groups: SkillGroup[]
+  report: DamageCalcHistoryImportResult
+  matchesByIncomingKey: Map<string, SchemeMergeMatchV4>
+}
+
+/**
+ * v4 合并准备：外来条目只按目录/内容匹配本机现有方案，外来 ID 不参与主键或覆盖判断。
+ * 新条目仅生成待新增记录（id 由事务内随机分配），目录与依赖按既有重映射规则准备。
+ */
+function prepareMergedPackV4(
+  input: MergedPackPreparationInput,
+): MergedPackPreparationV4 | { error: DamageCalcHistoryImportResult } {
+  const catalog = prepareMergedCatalog(input)
+  if ('error' in catalog) return catalog
+  const directoryPuts: MergedPackPreparationV4['directoryPuts'] = []
+  const knownDirs = new Set(Object.keys(input.localStore.dirs).map((path) => normFolder(path)))
+  const ensureDirectory = (folder: string, fallbackCreatedAt: number, meta?: SchemeFolderMeta) => {
+    if (!folder || knownDirs.has(folder)) return
+    knownDirs.add(folder)
+    directoryPuts.push({
+      path: folder,
+      createdAt: meta?.createdAt ?? fallbackCreatedAt,
+      order: typeof meta?.order === 'number' ? meta.order : 0,
+    })
+  }
+  for (const [rawPath, meta] of Object.entries(input.incomingDirs)) {
+    const folder = normFolder(rawPath)
+    if (!folder) continue
+    ensureDirectory(folder, 0, meta)
+  }
+  const localSchemes = input.localStore.schemes
+  const namesByFolder = new Map<string, Set<string>>()
+  const namesIn = (folder: string): Set<string> => {
+    let set = namesByFolder.get(folder)
+    if (!set) {
+      set = new Set(
+        Object.values(localSchemes)
+          .filter((item) => normFolder(item.folder || '') === folder)
+          .map((item) => item.name),
+      )
+      namesByFolder.set(folder, set)
+    }
+    return set
+  }
+  let added = 0
+  let renamed = 0
+  let skippedIdentical = 0
+  let skippedInvalid = 0
+  const createdSchemes: CalculatorV4BatchCreateSchemeInput[] = []
+  const plannedSchemes: Record<string, DamageCalcHistoryEntry> = {}
+  const matchesByIncomingKey = new Map<string, SchemeMergeMatchV4>()
+  for (const [rawKey, raw] of Object.entries(catalog.cleanedSchemes)) {
+    if (!raw || typeof raw !== 'object') {
+      skippedInvalid++
+      continue
+    }
+    const rewritten = rewriteScheme(raw, catalog.skillIdMap, catalog.groupIdMap)
+    const path = schemeKeyToPath(rawKey)
+    const folder = normFolder(rewritten.folder || parentFolder(path))
+    let name = (rewritten.name || baseName(path)).trim()
+    if (!name) {
+      skippedInvalid++
+      continue
+    }
+    const incomingFp = schemeContentFingerprint({ ...rewritten, folder })
+    const identicalEntries = [...Object.values(localSchemes), ...Object.values(plannedSchemes)]
+      .filter((item) => normFolder(item.folder || '') === folder
+        && schemeContentFingerprint(item) === incomingFp)
+    if (identicalEntries.length) {
+      matchesByIncomingKey.set(rawKey, {
+        kind: 'identical',
+        ids: identicalEntries.map((item) => item.id).filter(Boolean),
+      })
+      skippedIdentical++
+      continue
+    }
+    const names = namesIn(folder)
+    if (names.has(name)) {
+      name = uniqueSchemeName(names, name)
+      renamed++
+    }
+    const clientKey = `incoming:${rawKey}`
+    const entry: DamageCalcHistoryEntry = {
+      ...rewritten,
+      id: '',
+      folder,
+      name,
+      order: typeof rewritten.order === 'number' ? rewritten.order : 0,
+    }
+    names.add(name)
+    ensureDirectory(folder, entry.savedAt)
+    createdSchemes.push({ clientKey, entry })
+    plannedSchemes[clientKey] = entry
+    matchesByIncomingKey.set(rawKey, { kind: 'added', clientKey })
+    added++
+  }
+  const report: DamageCalcHistoryImportResult = {
+    added,
+    skipped: skippedIdentical + skippedInvalid,
+    errors: [],
+    customSkillCount: catalog.skillAdded,
+    customGroupCount: catalog.groupAdded,
+    renamed,
+    remappedSkills: catalog.remappedSkills,
+    remappedGroups: catalog.remappedGroups,
+    missingSkillCount: 0,
+    missingGroupCount: 0,
+    pendingSkillTargetCount: countPendingSchemeSkillTargets(catalog.cleanedSchemes) || undefined,
+    mode: 'merge',
+    legacyPack: false,
+    loadedId: input.currentSchemeId ?? '',
+  }
+  attachMissingCounts(report, { ...localSchemes, ...plannedSchemes }, {
+    customSkills: catalog.skills, customGroups: catalog.groups,
+  }, input.presetGroupIds)
+  return {
+    createdSchemes,
+    directoryPuts,
+    skills: catalog.skills,
+    groups: catalog.groups,
+    report,
+    matchesByIncomingKey,
+  }
+}
+/** v4 合并的批量事务输入：只新增本机新记录，不按外来 ID 修改或覆盖本机方案。 */
+function buildMergedV4BatchInput(
+  prepared: MergedPackPreparationV4,
+  before: CalculatorStorageSnapshot,
+  quarantine: SchemeQuarantineRecord[],
+): CalculatorV4BatchCommitInput {
+  return {
+    createSchemes: prepared.createdSchemes,
+    directories: { put: prepared.directoryPuts },
+    customSkills: customCatalogChangeSet(before.customSkills, prepared.skills),
+    customGroups: customCatalogChangeSet(before.customGroups, prepared.groups),
+    quarantine,
+  }
+}
+
+function v4BatchHasMutations(changes: CalculatorV4BatchCommitInput): boolean {
+  return Boolean(
+    (changes.quarantine?.length ?? 0) > 0 ||
+    (changes.createSchemes?.length ?? 0) > 0 ||
+    (changes.updateSchemes?.length ?? 0) > 0 ||
+    (changes.deleteSchemes?.length ?? 0) > 0 ||
+    (changes.directories?.put?.length ?? 0) > 0 ||
+    (changes.directories?.delete?.length ?? 0) > 0 ||
+    changes.draft !== undefined ||
+    changes.currentSchemeId !== undefined ||
+    changes.currentSchemeClientKey !== undefined ||
+    (changes.customSkills?.put?.length ?? 0) > 0 ||
+    (changes.customSkills?.delete?.length ?? 0) > 0 ||
+    (changes.customGroups?.put?.length ?? 0) > 0 ||
+    (changes.customGroups?.delete?.length ?? 0) > 0,
+  )
 }
 
 function mergeIncomingPack(
@@ -2433,10 +2646,12 @@ export async function importDamageCalcHistoryIntoStorage(
   const quarantine = quarantineRecordsForImport(parsed, snapshot)
   const quarantinedCount = quarantine.length || undefined
   if (quarantine.length && Object.keys(parsed.schemes).length === 0) {
-    await storage.commitChanges({
-      changes: { quarantine },
-      expected: packExpectedVersions(snapshot, options.expected, mode),
-    })
+    const expected = packExpectedVersions(snapshot, options.expected, mode)
+    if (storage.usesSchemeIdentityV4) {
+      await storage.commitSchemeIdentityBatchV4({ quarantine, expected })
+    } else {
+      await storage.commitChanges({ changes: { quarantine }, expected })
+    }
     const detail = parsed.rejected.every(({ reason }) => reason === 'retired-skill-data')
       ? `；${RETIRED_SKILL_DATA_MESSAGE}` : ''
     return {
@@ -2446,6 +2661,28 @@ export async function importDamageCalcHistoryIntoStorage(
   }
 
   if (mode === 'merge') {
+    if (storage.usesSchemeIdentityV4) {
+      const prepared = prepareMergedPackV4({
+        localStore: snapshot.store,
+        currentSchemeId: snapshot.currentSchemeId,
+        data: parsed.data,
+        incomingSchemes: parsed.schemes,
+        incomingDirs: parsed.dirs,
+        presetGroupIds,
+        localSkills: snapshot.customSkills,
+        localGroups: snapshot.customGroups,
+      })
+      if ('error' in prepared) return prepared.error
+      const changes = buildMergedV4BatchInput(prepared, snapshot, quarantine)
+      const previousStoreRevision = snapshot.storeRevision
+      const committedStoreRevision = v4BatchHasMutations(changes)
+        ? (await storage.commitSchemeIdentityBatchV4({
+          ...changes,
+          expected: packExpectedVersions(snapshot, options.expected, 'merge'),
+        })).storeRevision
+        : previousStoreRevision
+      return { ...prepared.report, quarantinedCount, previousStoreRevision, committedStoreRevision }
+    }
     const prepared = prepareMergedPack({
       localStore: snapshot.store,
       currentSchemeId: snapshot.currentSchemeId,
@@ -2471,7 +2708,7 @@ export async function importDamageCalcHistoryIntoStorage(
   }
 
   const next = createEmptyStore()
-  for (const d of Object.keys(parsed.dirs)) next.dirs[d] = parsed.dirs[d]!
+  for (const d of Object.keys(parsed.dirs)) next.dirs[normFolder(d)] = parsed.dirs[d]!
   const ingested = ingestSchemes(next, parsed.schemes)
   // 非空文件全部被跳过时，绝不能把失败误当作用户主动导入空库。
   if ((parsed.sourceSchemeCount ?? 0) > 0 && ingested.added === 0) {
@@ -2490,6 +2727,52 @@ export async function importDamageCalcHistoryIntoStorage(
   if ('error' in prepared) {
     return prepared.error
   }
+  if (storage.usesSchemeIdentityV4) {
+    const desiredDirPaths = new Set(Object.keys(prepared.store.dirs).map((path) => normFolder(path)))
+    const changes: CalculatorV4BatchCommitInput = {
+      createSchemes: Object.values(prepared.store.schemes).map((entry) => ({
+        clientKey: entry.id,
+        entry,
+      })),
+      deleteSchemes: Object.keys(snapshot.store.schemes).map((schemeId) => ({ schemeId })),
+      directories: {
+        put: Object.entries(prepared.store.dirs).map(([path, meta]) => ({
+          path: normFolder(path),
+          createdAt: meta.createdAt,
+          order: meta.order,
+        })),
+        delete: Object.keys(snapshot.store.dirs)
+          .map((path) => normFolder(path))
+          .filter((path) => path !== '' && !desiredDirPaths.has(path))
+          .map((path) => ({ path })),
+      },
+      draft: { draft: null },
+      ...(prepared.loadedId
+        ? { currentSchemeClientKey: prepared.loadedId }
+        : { currentSchemeId: null }),
+      customSkills: customCatalogChangeSet(snapshot.customSkills, prepared.skills),
+      quarantine,
+    }
+    if (prepared.replaceGroups) {
+      changes.customGroups = customCatalogChangeSet(snapshot.customGroups, prepared.groups)
+    }
+    const committed = await storage.commitSchemeIdentityBatchV4({
+      ...changes,
+      expected: packExpectedVersions(snapshot, options.expected, 'replace'),
+    })
+    const report: DamageCalcHistoryImportResult = {
+      ...prepared.report,
+      added: ingested.added,
+      skipped: ingested.skipped,
+      quarantinedCount,
+      loadedId: committed.currentSchemeId ?? '',
+    }
+    return {
+      ...report,
+      committedDraftRevision: committed.draftRevision,
+      committedStoreRevision: committed.storeRevision,
+    }
+  }
   const report: DamageCalcHistoryImportResult = {
     ...prepared.report,
     added: ingested.added,
@@ -2502,6 +2785,78 @@ export async function importDamageCalcHistoryIntoStorage(
   })
   return { ...report, committedDraftRevision: committed.draftRevision, committedStoreRevision: committed.storeRevision }
 }
+
+async function useSharedSchemeIntoStorageV4(input: {
+  preset: SharedSchemePackInput
+  pack: ReturnType<typeof buildSharedSchemePack>
+  storage: CalculatorStorage
+  snapshot: CalculatorStorageSnapshot
+  presetGroupIds: Set<string>
+  options: DamageCalcHistorySharedSchemeOptions
+}): Promise<DamageCalcHistorySharedSchemeResult> {
+  const { preset, pack, storage, snapshot, presetGroupIds, options } = input
+  const prepared = prepareMergedPackV4({
+    localStore: snapshot.store,
+    currentSchemeId: snapshot.currentSchemeId,
+    data: pack as Partial<DamageCalcHistoryExport>,
+    incomingSchemes: pack.schemes,
+    incomingDirs: pack.dirs,
+    presetGroupIds,
+    localSkills: snapshot.customSkills,
+    localGroups: snapshot.customGroups,
+  })
+  if ('error' in prepared) {
+    return { ...prepared.error, reusedExisting: false }
+  }
+  const incomingKey = Object.keys(pack.schemes)[0]
+  const match = incomingKey === undefined ? undefined : prepared.matchesByIncomingKey.get(incomingKey)
+  const addedMatch = match?.kind === 'added' ? match : undefined
+  const identical = match?.kind === 'identical'
+    ? match.ids
+      .map((id) => snapshot.store.schemes[id])
+      .filter((row): row is DamageCalcHistoryEntry => row != null)
+    : []
+  const expectedName = incomingKey === undefined ? '' : pack.schemes[incomingKey]?.name.trim()
+  const existingPick = identical.find(row => row.origin === 'preset' && row.sharedPresetId === preset.id)
+    ?? identical.find(row => row.name === expectedName)
+  const addedCreate = addedMatch
+    ? prepared.createdSchemes.find((item) => item.clientKey === addedMatch.clientKey)
+    : undefined
+  if (!addedCreate && !existingPick) {
+    return { ...emptyImportResult(['未找到可加载的共用方案，未改动本机数据'], 'merge'), reusedExisting: false }
+  }
+  if (addedCreate) {
+    addedCreate.entry = { ...addedCreate.entry, origin: 'preset', sharedPresetId: preset.id }
+  }
+  const changes = buildMergedV4BatchInput(prepared, snapshot, [])
+  if (addedCreate) {
+    changes.currentSchemeClientKey = addedCreate.clientKey
+  } else if (existingPick) {
+    changes.currentSchemeId = existingPick.id
+  }
+  const committed = await storage.commitSchemeIdentityBatchV4({
+    ...changes,
+    expected: packExpectedVersions(snapshot, options.expected, 'merge'),
+  })
+  const created = addedCreate
+    ? committed.created.find((item) => item.clientKey === addedCreate.clientKey)
+    : undefined
+  const pickedId = created?.entry.id ?? existingPick?.id
+  if (!pickedId) {
+    return { ...emptyImportResult(['未找到可加载的共用方案，未改动本机数据'], 'merge'), reusedExisting: false }
+  }
+  return {
+    ...prepared.report,
+    committedDraftRevision: committed.draftRevision,
+    committedStoreRevision: committed.storeRevision,
+    committedTargetSchemeRevision: created
+      ? created.schemeRevision
+      : snapshot.schemeList.find((entry) => entry.id === existingPick?.id)?.revision,
+    loadedId: pickedId,
+    reusedExisting: !addedCreate,
+  }
+}
+
 export interface DamageCalcHistorySharedSchemeOptions {
   storage?: CalculatorStorage
   presetGroupIds?: Iterable<string>
@@ -2529,6 +2884,11 @@ export async function useSharedSchemeIntoStorage(
   const pack = JSON.parse(JSON.stringify(buildSharedSchemePack(preset))) as ReturnType<typeof buildSharedSchemePack>
   const storage = options.storage ?? getDefaultCalculatorStorage()
   const snapshot = await storage.readFullSnapshot()
+  if (storage.usesSchemeIdentityV4) {
+    return useSharedSchemeIntoStorageV4({
+      preset, pack, storage, snapshot, presetGroupIds, options,
+    })
+  }
   const prepared = prepareMergedPack({
     localStore: snapshot.store,
     currentSchemeId: snapshot.currentSchemeId,
