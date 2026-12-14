@@ -36,7 +36,7 @@ const { normalizeBuffEffect } = await import('../src/utils/buffEffect.ts')
 const { computeDamageResult } = await import('../src/utils/damageCalc.ts')
 const { parseAffixEffectTemplate } = await import('../src/utils/affixEffectTemplate.ts')
 const { importAffixLibrarySet, createDefaultAffixLibraryStore } = await import('../src/utils/affixLibrary.ts')
-const { importDamageCalcHistory } = await import('../src/utils/damageCalcHistory.ts')
+const { importDamageCalcHistoryIntoStorage } = await import('../src/utils/damageCalcHistory.ts')
 const { skillFingerprint } = await import('../src/utils/schemePack.ts')
 const { parseCustomSkillList } = await import('../src/utils/skillLibrary.ts')
 const { loadCustomModes } = await import('../src/utils/customDamageEventModes.ts')
@@ -194,6 +194,11 @@ console.log('\n[C6-3] 子类类型值 vs 类级值')
 
 console.log('\n[C6-4] 旧方案包覆盖导入 / 合并导入')
 {
+  const { IDBFactory } = await import('fake-indexeddb')
+  const { createCalculatorStorage } = await import('../src/utils/calculatorStorage.ts')
+  const importStorage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'anomaly-legacy-pack-v4', schemaVersion: 4 })
+  const importDamageCalcHistory = (json, { mode }) => importDamageCalcHistoryIntoStorage(json, { mode, storage: importStorage })
+
   const oldPack = {
     type: 'zzz-hp-schemes',
     dirs: {},
@@ -238,25 +243,25 @@ console.log('\n[C6-4] 旧方案包覆盖导入 / 合并导入')
     ],
     skillGroups: [],
   }
-  const replaced = importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'replace' })
+  const replaced = (await importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'replace' }))
   check('覆盖导入无错误', replaced.errors.length === 0, JSON.stringify(replaced.errors))
-  const replacedText = JSON.stringify(memory.get('zzz-hp-damage-calc-history') ?? '')
+  const replacedText = JSON.stringify((await importStorage.readFullSnapshot()).store)
   check('覆盖导入后存档不含旧字段名', !/"anomalyDmgBonus"/.test(replacedText) && !/"anomalyCritRate"/.test(replacedText), '')
   check('覆盖导入后存档用新字段名', replacedText.includes('attributeAnomalyDmgBonus'), replacedText.slice(0, 160))
-  const customText = memory.get('zzz-hp-skill-library-custom') ?? ''
+  const customText = JSON.stringify((await importStorage.readFullSnapshot()).customSkills)
   check('自建招式保存用新类型值', customText.includes('attributeAnomaly') && !customText.includes('"anomaly"'), customText.slice(0, 120))
 
-  const merged = importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'merge' })
+  const merged = (await importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'merge' }))
   check('合并导入无错误', merged.errors.length === 0, JSON.stringify(merged.errors))
-  const mergedStore = JSON.parse(memory.get('zzz-hp-damage-calc-history') ?? '{}')
-  const mergedSkills = JSON.parse(memory.get('zzz-hp-skill-library-custom') ?? '[]')
+  const mergedStore = (await importStorage.readFullSnapshot()).store
+  const mergedSkills = (await importStorage.readFullSnapshot()).customSkills
   check('合并导入不因类型拼写重复自建招式', mergedSkills.length === 1, JSON.stringify(mergedSkills.map((item) => [item.id, item.damageType])))
   check('合并导入后存档无旧字段名', !JSON.stringify(mergedStore).includes('"anomalyDmgBonus"'), '')
   check('合并导入后自建招式类型为新值', mergedSkills.every((item) => item.damageType === 'attributeAnomaly'), JSON.stringify(mergedSkills.map((item) => item.damageType)))
 
   // 已转换内容再导入一次 → 结果不变（幂等）
-  const again = importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'replace' })
-  check('重复覆盖导入结果稳定', again.errors.length === 0 && JSON.stringify(JSON.parse(memory.get('zzz-hp-skill-library-custom') ?? '[]').map((item) => item.damageType)) === '["attributeAnomaly"]')
+  const again = (await importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'replace' }))
+  check('重复覆盖导入结果稳定', again.errors.length === 0 && JSON.stringify((await importStorage.readFullSnapshot()).customSkills.map((item) => item.damageType)) === '["attributeAnomaly"]')
 
   // 指纹：同名招式只是旧/新类型拼写不同 → 指纹相同
   const oldSkill = { name: '属性异常招式', agentId: 'a', element: '', damageType: 'anomaly', skillTypes: [], buffAnchorId: null, baseMult: 100, settlementMult: null, note: '', multiplierMode: 'fixed', multiplierCorrectionPercent: 100 }

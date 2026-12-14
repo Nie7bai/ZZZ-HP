@@ -164,13 +164,7 @@ check(
 check('根目录方案 folder 为空串', fromLegacyArray.store.schemes['s:/方案B'].folder === '')
 
 const publicArrayList = listAllDamageCalcHistory()
-check(
-  '公开旧入口自动落盘为新结构',
-  (() => {
-    const stored = JSON.parse(memory.get(SCHEME_KEY))
-    return !Array.isArray(stored) && !!stored.schemes['s:/旧/角色A方案']
-  })(),
-)
+check('公开旧入口读取旧数组后不回写原文件', memory.get(SCHEME_KEY) === legacyArrayRaw)
 const publicArrayIds = publicArrayList.map((entry) => entry.id).sort()
 check('公开旧入口与纯转换方案集合一致', canon(publicArrayIds) === canon(arrayIds))
 
@@ -293,8 +287,7 @@ check('不存在的 ID 归不了位', decodeLegacySchemeStore(pollutedRaw, 's:/�
 memory.set(SCHEME_KEY, pollutedRaw)
 memory.set(LOADED_KEY, '/父/名')
 listAllDamageCalcHistory()
-check('公开旧入口把当前方案 ID 改写到新 key', getLoadedSchemeId() === 's:/父/名')
-check('公开旧入口确实写了存储', memory.get(LOADED_KEY) === 's:/父/名')
+check('公开旧入口不改写旧当前键', getLoadedSchemeId() === '/父/名' && memory.get(LOADED_KEY) === '/父/名')
 console.log('[4] 工作草稿：缺失、缺字段、显式空槽与坏结构')
 const draftBase = {
   savedAt: 10,

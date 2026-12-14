@@ -4,22 +4,13 @@
  */
 import assert from 'node:assert/strict'
 
-const storage = new Map()
-Object.defineProperty(globalThis, 'localStorage', {
-  configurable: true,
-  value: {
-    get length() { return storage.size },
-    clear: () => storage.clear(),
-    getItem: (key) => storage.get(String(key)) ?? null,
-    key: (index) => [...storage.keys()][index] ?? null,
-    removeItem: (key) => storage.delete(String(key)),
-    setItem: (key, value) => storage.set(String(key), String(value)),
-  },
-})
+import { IDBFactory } from 'fake-indexeddb'
+import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { importDamageCalcHistoryIntoStorage, exportDamageCalcHistoryFromStorage } from '../src/utils/damageCalcHistory.ts'
 
-const { importDamageCalcHistory, exportDamageCalcHistory } = await import(
-  '../src/utils/damageCalcHistory.ts'
-)
+const store = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'retired-fields-import-v4', schemaVersion: 4 })
+const importDamageCalcHistory = (text, options = {}) => importDamageCalcHistoryIntoStorage(text, { storage: store, mode: 'replace', ...options })
+const exportDamageCalcHistory = () => exportDamageCalcHistoryFromStorage([], { storage: store })
 const { containsRetiredSkillData } = await import('../src/utils/retiredSkillFormat.ts')
 const { normalizeExtraGains } = await import('../src/utils/extraBuffCalc.ts')
 
@@ -57,15 +48,15 @@ const flatPack = {
   skillGroups: [],
 }
 check('旧扁平额外增益的退役字段不再被当作旧招式数据', containsRetiredSkillData(flatPack) === false)
-const flatResult = importDamageCalcHistory(JSON.stringify(flatPack), { mode: 'replace' })
+const flatResult = (await importDamageCalcHistory(JSON.stringify(flatPack), { mode: 'replace' }))
 check('这样的包能正常导入', flatResult.errors.length === 0, JSON.stringify(flatResult.errors))
 check('方案确实进来了', flatResult.added, 1)
 
 // 2) 导出后不再带出该字段，可往返
-const out = JSON.parse(exportDamageCalcHistory([]))
+const out = JSON.parse((await exportDamageCalcHistory([])))
 const gain = out.schemes['s:/克拉蕾/克珂丽-模拟词条分析配置']?.panelState?.extraGains?.[0]
 check('导出剥掉 skillCategory', gain != null && !Object.hasOwn(gain, 'skillCategory'))
-check('导出的包能再导回去', importDamageCalcHistory(JSON.stringify(out), { mode: 'merge' }).errors, [])
+check('导出的包能再导回去', (await importDamageCalcHistory(JSON.stringify(out), { mode: 'merge' })).errors, [])
 
 // 3) 真正承载招式条件的旧数据仍必须拒绝
 const live = {
@@ -83,7 +74,7 @@ const live = {
   customSkills: [], skillGroups: [],
 }
 check('效果对象上的退役字段仍判为旧数据', containsRetiredSkillData(live), true)
-check('含该字段的包仍被拒绝', importDamageCalcHistory(JSON.stringify(live)).errors.length > 0, true)
+check('含该字段的包仍被拒绝', (await importDamageCalcHistory(JSON.stringify(live))).errors.length > 0, true)
 
 // 4) 词条条目上的退役字段仍必须拒绝
 const affix = {
@@ -98,7 +89,7 @@ const affix = {
   customSkills: [], skillGroups: [],
 }
 check('词条条目上的退役字段仍判为旧数据', containsRetiredSkillData(affix), true)
-check('含该字段的词条包仍被拒绝', importDamageCalcHistory(JSON.stringify(affix)).errors.length > 0, true)
+check('含该字段的词条包仍被拒绝', (await importDamageCalcHistory(JSON.stringify(affix))).errors.length > 0, true)
 
 // 5) 附加伤害旧方案按原流程读入，新类型按现行招式定义往返。
 const mainSkillId = 'sk-yanagi-disorder-mv0l7pqa'
@@ -140,9 +131,9 @@ const oldPack = {
     },
   },
 }
-const t38Import = importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'replace' })
+const t38Import = (await importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'replace' }))
 check('T38 隔离方案正常导入', t38Import.errors.length === 0, JSON.stringify(t38Import.errors))
-const t38Export = JSON.parse(exportDamageCalcHistory([]))
+const t38Export = JSON.parse((await exportDamageCalcHistory([])))
 const t38Restored = t38Export.schemes[schemeId]
 // 与 PanelCalcSection.loadSnapshot 一致，打开方案时沿现有入口归一化。
 const restoredEffects = normalizeExtraGains(t38Restored?.panelState?.extraGains).gains[0]?.effects ?? []
@@ -157,7 +148,7 @@ check('T38 原招式和组在准备项与成员中按 ID 保留',
 const restoredSkill = t38Export.customSkills.find(({ id }) => id === newSkill.id)
 check('T38 新类型的固定 0 与独立修正读回一致', restoredSkill?.damageType === 'additionalDamage' &&
   restoredSkill.multiplierMode === 'fixed' && restoredSkill.baseMult === 0 && restoredSkill.multiplierCorrectionPercent === 80)
-check('T38 导出方案可以再次导入', importDamageCalcHistory(JSON.stringify(t38Export), { mode: 'replace' }).errors.length === 0)
+check('T38 导出方案可以再次导入', (await importDamageCalcHistory(JSON.stringify(t38Export), { mode: 'replace' })).errors.length === 0)
 
 
 if (failed) {

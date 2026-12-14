@@ -15,17 +15,10 @@ import type {
 import {
   CustomSkillValidationError,
   formatCustomSkillValidationIssues,
-  isCustomSkillMigrationRequiredError,
-  loadCustomSkills,
   parseCustomSkillList,
   normalizeCustomSkillBatchForWrite,
-  replaceCustomSkills,
 } from '@/utils/skillLibrary'
-import {
-  loadCustomSkillGroups,
-  replaceCustomSkillGroups,
-} from '@/utils/skillGroup'
-import type { CharacterAttrKey, SkillGroup } from '@/types/calculator'
+import type { CharacterAttrKey, Skill, SkillGroup } from '@/types/calculator'
 import type {
   AgentPanelProvenance,
   AgentPanelSources,
@@ -66,6 +59,7 @@ import {
 import {
   isSchemeRecord,
   makeQuarantineRecord,
+  normalizeLegacyEmptyTeamSlots,
   schemeQuarantineReason,
   type SchemeQuarantineReason,
   type SchemeQuarantineRecord,
@@ -639,11 +633,14 @@ export function decodeLegacySchemesForMigration(
     ? list.map((entry, index) => [`旧方案 #${index + 1}`, entry])
     : Object.entries(object?.schemes ?? {})
   const healthy: [string, unknown][] = []
+  let normalizedSlots = false
   for (const [sourceKey, entry] of entries) {
-    let reason = schemeQuarantineReason(entry)
+    const normalized = normalizeLegacyEmptyTeamSlots(entry)
+    normalizedSlots ||= normalized !== entry
+    let reason = schemeQuarantineReason(normalized)
     if (!reason) {
       try {
-        sanitizeSchemeEntry(migrateAttributeAnomalyNamingDeep(entry) as DamageCalcHistoryEntry)
+        sanitizeSchemeEntry(migrateAttributeAnomalyNamingDeep(normalized) as DamageCalcHistoryEntry)
       } catch {
         reason = 'invalid-record'
       }
@@ -657,12 +654,12 @@ export function decodeLegacySchemesForMigration(
         raw: entry, customSkills, skillGroups,
       }))
     } else {
-      healthy.push([sourceKey, entry])
+      healthy.push([sourceKey, normalized])
     }
   }
   if (list) {
     const filtered = healthy.map(([, entry]) => entry)
-    const decoded = decodeLegacySchemeStore(quarantine.length ? JSON.stringify(filtered) : raw, loadedId)
+    const decoded = decodeLegacySchemeStore(quarantine.length || normalizedSlots ? JSON.stringify(filtered) : raw, loadedId)
     return { ...decoded, quarantine, damagedIds, ...noCollisions }
   }
   const { schemes, renamedSchemes, resolveCollisionReference } = preserveLegacyObjectSchemes(healthy)
@@ -807,13 +804,7 @@ function decodeSchemeStoreCore(
     const sanitized = sanitizeSchemePanelState(entry.panelState)
     if (sanitized) entry.panelState = sanitized
   }
-  // 这里**不再无条件回写**（原实现是每次读盘都 setItem 一次）：
-  // - 上面的 key 归一化 / ensureOrders / v3 迁移 / 快照清洗都是**幂等**的，读时在内存里做即可，
-  //   消费方拿到的结果完全一样（真正的写入操作 writeStore 会把这套结果落盘）；
-  // - 每次读都全量序列化 + 写一遍：既费 CPU 与同步 I/O，又会让「A 标签页的陈旧视图」
-  //   覆盖 B 标签页刚保存的方案 —— 静默丢数据；
-  // - 顺带：那次写入失败原本也不进 schemeStoreWriteFailed() 标记（漏报）。
-  // 只有真正改变存储形状的一次性迁移（旧数组 → 新结构）才写盘。
+  // 兼容解码仅在内存变换。旧键原样保留，落盘统一由 IndexedDB 迁移负责。
   return { store, loadedId: nextLoadedId, legacyArray: false }
 }
 
@@ -825,82 +816,10 @@ function readStore(): SchemeStore {
     return createEmptyStore()
   }
   try {
-    const storedLoadedId = getLoadedSchemeId()
-    const decoded = decodeSchemeStoreCore(raw, storedLoadedId, 'lenient')
-    if (decoded.loadedId && decoded.loadedId !== storedLoadedId) {
-      setLoadedSchemeId(decoded.loadedId)
-    }
-    if (decoded.legacyArray) {
-      // 旧数组是唯一会改变存储形状的一次性迁移，读时顺手落盘；其余归一化幂等、只留在内存。
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(decoded.store))
-      } catch {
-        /* ignore */
-      }
-    }
-    return decoded.store
+    return decodeSchemeStoreCore(raw, getLoadedSchemeId(), 'lenient').store
   } catch {
     return createEmptyStore()
   }
-}
-
-function writeStore(store: SchemeStore): void {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(store))
-    lastSchemeWriteFailed = false
-  } catch {
-    // 配额满 / 隐私模式：**不静默** —— 页面读 schemeStoreWriteFailed() 并明确提示，不报「已保存」
-    lastSchemeWriteFailed = true
-  }
-}
-
-/** 最近一次方案库写入是否失败（配额满 / 隐私模式）。调用方必须提示用户 */
-let lastSchemeWriteFailed = false
-
-/** 读一次就复位：避免「上一次失败、这一次早退」被当成失败报给用户 */
-export function takeSchemeStoreWriteFailed(): boolean {
-  const failed = lastSchemeWriteFailed
-  lastSchemeWriteFailed = false
-  return failed
-}
-
-/** 供内部使用：显式复位标记（每次公开写入操作开始前调） */
-function resetSchemeWriteFailed(): void {
-  lastSchemeWriteFailed = false
-}
-
-/** 本地存储总用量（**字节**；localStorage 按 UTF-16 计，每码元 2 字节）。给「接近上限」预警用 */
-export function localStorageUsageBytes(): number {
-  // 面板里搜索每敲一个字都会重算（依赖 revision），全量扫描太浪费 → 2 秒缓存
-  const now = Date.now()
-  if (usageCache && now - usageCache.at < 2000) return usageCache.bytes
-  let codeUnits = 0
-  try {
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const key = localStorage.key(i)
-      if (key == null) continue
-      codeUnits += key.length + (localStorage.getItem(key)?.length ?? 0)
-    }
-  } catch {
-    codeUnits = 0
-  }
-  const bytes = codeUnits * 2
-  usageCache = { at: now, bytes }
-  return bytes
-}
-
-let usageCache: { at: number; bytes: number } | null = null
-
-// ===================== 方案条目 =====================
-
-/** 当前目录下的方案列表（按 order 升序，与 dev 一致：order 小在前） */
-export function listDamageCalcHistory(folder = ''): DamageCalcHistoryEntry[] {
-  const f = normFolder(folder)
-  const store = readStore()
-  return Object.keys(store.schemes)
-    .filter((p) => (store.schemes[p]?.folder || '') === f)
-    .sort((a, b) => schemeOrder(store, a) - schemeOrder(store, b))
-    .map((p) => store.schemes[p]!)
 }
 
 /** 全部方案（给父组件总览用） */
@@ -908,17 +827,6 @@ export function listAllDamageCalcHistory(): DamageCalcHistoryEntry[] {
   const store = readStore()
   return Object.values(store.schemes).sort(
     (a, b) => (a.order ?? a.savedAt) - (b.order ?? b.savedAt),
-  )
-}
-
-// ===================== 目录树（支持嵌套） =====================
-
-/** 当前 folder 下的直接子目录路径列表（按 order 升序） */
-export function listFolders(folder = ''): string[] {
-  const f = normFolder(folder)
-  const store = readStore()
-  return childFolders(store, f).sort(
-    (a, b) => dirOrder(store, a) - dirOrder(store, b),
   )
 }
 // ===================== 方案与目录的纯变换 =====================
@@ -1341,19 +1249,6 @@ export function applyRenameFolder(
   }
 }
 
-// ===================== 旧存档回归夹具使用的同步入口（页面不可调用） =====================
-
-function writeIfChanged(store: SchemeStore, outcome: CatalogTransformOutcome): void {
-  if (outcome.changed) writeStore(store)
-}
-
-export function saveDamageCalcHistory(entry: DamageCalcHistoryEntry): DamageCalcHistoryEntry[] {
-  resetSchemeWriteFailed()
-  const store = readStore()
-  writeIfChanged(store, applySaveScheme(store, entry))
-  return listAllDamageCalcHistory()
-}
-
 // ===================== 当前方案高亮 =====================
 
 export function getLoadedSchemeId(): string {
@@ -1364,25 +1259,6 @@ export function getLoadedSchemeId(): string {
   }
 }
 
-export function setLoadedSchemeId(id: string): void {
-  try {
-    if (id) localStorage.setItem(LOADED_KEY, id)
-    else localStorage.removeItem(LOADED_KEY)
-  } catch {
-    /* ignore */
-  }
-}
-
-export function findDamageCalcHistory(id: string): DamageCalcHistoryEntry | null {
-  if (!id) return null
-  return listAllDamageCalcHistory().find((entry) => entry.id === id) ?? null
-}
-
-/** 本页已见过 / 已写入的最新草稿时间戳（多标签页判断用） */
-let lastSeenDraftSavedAt = 0
-
-/** 草稿写入结果。调用方必须按结果提示用户 —— **不能静默丢数据** */
-export type SaveWorkingDraftResult = 'ok' | 'failed' | 'stale'
 
 /**
  * 把 `zzz-hp-damage-calc-draft` 的原始值解码为工作草稿（纯函数，不读写存储）。
@@ -1399,7 +1275,7 @@ export function decodeLegacyWorkingDraft(raw: string | null): DamageCalcWorkingD
   if (raw === '') {
     throw new LegacyStorageDecodeError('draft', '已存在的值为空字符串，无法解释为工作草稿')
   }
-  const parsed = migrateAttributeAnomalyNamingDeep(parseLegacyStorageJson(raw, 'draft'))
+  const parsed = migrateAttributeAnomalyNamingDeep(normalizeLegacyEmptyTeamSlots(parseLegacyStorageJson(raw, 'draft')))
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new LegacyStorageDecodeError('draft', '草稿不是对象容器')
   }
@@ -1444,60 +1320,13 @@ export function decodeLegacyWorkingDraft(raw: string | null): DamageCalcWorkingD
   }
 }
 
-/**
- * 只读不标记：给写入前的比较用（标记了就看不出「别的标签页写过」）。
- * 旧公开入口保留原有容错：键缺失 / 空串视为没有草稿，坏值整体兜底为 null。
- */
-function readStoredDraft(): DamageCalcWorkingDraft | null {
-  let raw: string | null = null
-  try {
-    raw = localStorage.getItem(DRAFT_KEY)
-  } catch {
-    return null
-  }
-  if (raw == null || raw === '') return null
-  try {
-    return decodeLegacyWorkingDraft(raw)
-  } catch {
-    return null
-  }
-}
-
+/** 旧键容错只读入口，用于迁移前的回归核对。 */
 export function loadWorkingDraft(): DamageCalcWorkingDraft | null {
-  const parsed = readStoredDraft()
-  if (parsed) lastSeenDraftSavedAt = Math.max(lastSeenDraftSavedAt, parsed.savedAt || 0)
-  return parsed
-}
-
-/**
- * 写工作草稿。**绝不静默丢数据**：
- * - 取不到面板快照的那次落盘（子组件已拆）不能抹掉已存快照 → 没带 `panelState` 就沿用旧的那份；
- * - 配额满 / 隐私模式写入失败 → 返回 `'failed'`（调用方必须提示，不能假装已保存）；
- * - 发现别的标签页写过更新的草稿 → **照样写**（拒绝写会让本页从此永久停止保存 = 更大的坑，
- *   独立复核实测过这一支），但返回 `'stale'` 让调用方提示「对方的改动可能被覆盖」。
- *
- * 注：判断只用草稿自带的 `savedAt`（不再另存 meta key —— 那会多出一个 key 和一类「meta 在、草稿不在」的坏状态）。
- */
-export function saveWorkingDraft(draft: DamageCalcWorkingDraft): SaveWorkingDraftResult {
   try {
-    const stored = readStoredDraft()
-    const otherTabWroteNewer = !!stored && stored.savedAt > lastSeenDraftSavedAt
-    const payload = draft.panelState ? draft : { ...draft, panelState: stored?.panelState ?? null }
-    const normalizedPayload = { ...payload, slots: payload.slots?.map(slot => ({ ...slot, flow: (slot.flow ?? []).map(normalizeFlowEventElements) })) }
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(normalizedPayload))
-    // 关键：无论是否 stale 都要把「已见时间戳」推进，否则下一次还会判 stale → 永久阻断
-    lastSeenDraftSavedAt = Math.max(lastSeenDraftSavedAt, payload.savedAt || 0)
-    return otherTabWroteNewer ? 'stale' : 'ok'
+    const raw = localStorage.getItem(DRAFT_KEY)
+    return raw ? decodeLegacyWorkingDraft(raw) : null
   } catch {
-    return 'failed'
-  }
-}
-
-export function clearWorkingDraft(): void {
-  try {
-    localStorage.removeItem(DRAFT_KEY)
-  } catch {
-    /* ignore */
+    return null
   }
 }
 
@@ -1582,7 +1411,7 @@ function resolveImportedLoadedId(store: SchemeStore, requested?: string | null):
 function attachMissingCounts(
   result: DamageCalcHistoryImportResult,
   schemes: Record<string, DamageCalcHistoryEntry>,
-  snapshot: { customSkills: ReturnType<typeof loadCustomSkills>; customGroups: SkillGroup[] },
+  snapshot: { customSkills: Skill[]; customGroups: SkillGroup[] },
   presetGroupIds: Set<string>,
 ): DamageCalcHistoryImportResult {
   const missing = countMissingCustomRefs({
@@ -1596,7 +1425,7 @@ function attachMissingCounts(
   return result
 }
 
-type CustomSkillList = ReturnType<typeof loadCustomSkills>
+type CustomSkillList = Skill[]
 
 interface ReplacedStorePreparationInput {
   store: SchemeStore
@@ -1674,39 +1503,6 @@ function prepareReplacedStore(
   return { store, skills, groups, replaceGroups: input.hasGroups, loadedId: report.loadedId, report }
 }
 
-/** 旧 localStorage 入口：把纯准备结果落到旧键（待处理语义与原先一致） */
-function applyPreparedReplacedStore(prepared: ReplacedStorePreparation): void {
-  if (prepared.replaceGroups) replaceCustomSkillGroups(prepared.groups)
-  writeStore(prepared.store)
-  replaceCustomSkills(prepared.skills)
-  clearWorkingDraft()
-  setLoadedSchemeId(prepared.loadedId)
-}
-
-function commitReplacedStore(
-  store: SchemeStore,
-  customRaw: unknown,
-  legacyPack: boolean,
-  requestedId: string | null | undefined,
-  groupRaw: unknown,
-  hasGroups: boolean,
-  presetGroupIds: Set<string>,
-): DamageCalcHistoryImportResult {
-  const prepared = prepareReplacedStore({
-    store,
-    customRaw,
-    legacyPack,
-    requestedId,
-    groupRaw,
-    hasGroups,
-    presetGroupIds,
-    readLocalGroups: () => loadCustomSkillGroups(),
-  })
-  if ('error' in prepared) return prepared.error
-  applyPreparedReplacedStore(prepared)
-  return prepared.report
-}
-
 export interface ExportDamageCalcHistoryOptions {
   /** 只导出这些方案 id；为空/缺省时导出全部（目录会按所选方案裁剪） */
   schemeIds?: string[]
@@ -1776,23 +1572,6 @@ export function buildDamageCalcHistoryPack(input: {
   }
 }
 
-export function exportDamageCalcHistory(
-  knownGroups: SkillGroup[] = [],
-  options: ExportDamageCalcHistoryOptions = {},
-): string {
-  const payload = buildDamageCalcHistoryPack({
-    store: readStore(),
-    currentSchemeId: getLoadedSchemeId(),
-    customSkills: loadCustomSkills(),
-    customGroups: loadCustomSkillGroups(),
-    knownGroups,
-    schemeIds: options.schemeIds,
-  })
-  // 导出与导入必须同口径：不承载招式条件的退役字段（如旧扁平 extraGains 里的
-  // skillCategory）在这里剥掉，否则导出一次就再也导不回来。
-  return JSON.stringify(stripInertRetiredSkillFields(payload), null, 2)
-}
-
 export interface ExportDamageCalcHistoryStorageOptions extends ExportDamageCalcHistoryOptions {
   storage?: CalculatorStorage
 }
@@ -1825,7 +1604,7 @@ export interface ImportDamageCalcHistoryOptions {
 
 function readImportedSkills(
   raw: unknown,
-): { skills: ReturnType<typeof loadCustomSkills> } | { error: string } {
+): { skills: Skill[] } | { error: string } {
   let parsed: ReturnType<typeof parseCustomSkillList>
   try {
     parsed = parseCustomSkillList(raw)
@@ -1889,7 +1668,7 @@ interface MergedCatalogPreparation {
   remappedGroups: number
 }
 
-/** 合并导入的自建招式/组与条目清洗：旧同步入口与 v3/v4 异步入口共用。 */
+/** 合并导入的自建招式/组与条目清洗：统一 IndexedDB 导入准备。 */
 function prepareMergedCatalog(
   input: MergedPackPreparationInput,
 ): MergedCatalogPreparation | { error: DamageCalcHistoryImportResult } {
@@ -2011,8 +1790,11 @@ function prepareMergedPackV4(
   if ('error' in catalog) return catalog
   const directoryPuts: MergedPackPreparationV4['directoryPuts'] = []
   const knownDirs = new Set(Object.keys(input.localStore.dirs).map((path) => normFolder(path)))
+  const declaredDirs = new Map(Object.entries(input.incomingDirs).map(([path, meta]) => [normFolder(path), meta]))
   const ensureDirectory = (folder: string, fallbackCreatedAt: number, meta?: SchemeFolderMeta) => {
     if (!folder || knownDirs.has(folder)) return
+    const parent = parentFolder(folder)
+    ensureDirectory(parent, fallbackCreatedAt, declaredDirs.get(parent))
     knownDirs.add(folder)
     directoryPuts.push({
       path: folder,
@@ -2152,42 +1934,6 @@ function v4BatchHasMutations(changes: CalculatorV4BatchCommitInput): boolean {
   )
 }
 
-function mergeIncomingPack(
-  data: Partial<DamageCalcHistoryExport>,
-  incomingSchemes: Record<string, DamageCalcHistoryEntry>,
-  incomingDirs: Record<string, SchemeFolderMeta>,
-  presetGroupIds: Set<string>,
-): DamageCalcHistoryImportResult {
-  let localSkills: CustomSkillList
-  try {
-    localSkills = loadCustomSkills()
-  } catch (error) {
-    if (isCustomSkillMigrationRequiredError(error)) {
-      // 合并导入要读本机现有招式；本机仍是迁移前旧格式时在返回结构内说明原因，原字节不动。
-      return emptyImportResult(
-        [`本机个人招式存储仍是迁移前旧格式（${error.ids.join('、')}），需要一次性迁移后才能合并导入；本机数据未改动`],
-        'merge',
-      )
-    }
-    throw error
-  }
-  const prepared = prepareMergedPack({
-    localStore: readStore(),
-    currentSchemeId: getLoadedSchemeId(),
-    data,
-    incomingSchemes,
-    incomingDirs,
-    presetGroupIds,
-    localSkills,
-    localGroups: loadCustomSkillGroups(),
-  })
-  if ('error' in prepared) return prepared.error
-  writeStore(prepared.store)
-  replaceCustomSkills(prepared.skills)
-  replaceCustomSkillGroups(prepared.groups)
-  return prepared.report
-}
-
 interface ParsedImportPack {
   data: Partial<DamageCalcHistoryExport>
   schemes: Record<string, DamageCalcHistoryEntry>
@@ -2211,21 +1957,6 @@ function schemePackFormatError(data: Record<string, unknown>): string | undefine
     }
   }
   return undefined
-}
-
-/** 方案包文本的纯解析：校验、退役字段拦截与旧数组迁移，不读写存储 */
-function parseImportPackJson(
-  json: string,
-  mode: SchemePackImportMode,
-): ParsedImportPack | { error: DamageCalcHistoryImportResult } {
-  let parsed: unknown
-  try {
-    parsed = migrateAttributeAnomalyNamingDeep(JSON.parse(json))
-  } catch {
-    return { error: emptyImportResult(['JSON 解析失败，请检查文件格式'], mode) }
-  }
-
-  return parseImportPackData(parsed, mode)
 }
 
 function parseImportPackData(
@@ -2282,41 +2013,6 @@ function parseImportPackData(
         ? Object.keys(data.schemes).length
         : null,
   }
-}
-
-/** 覆盖导入清空本机方案库、自建招式、自建组（新包）和工作草稿。合并导入不删本机。 */
-export function importDamageCalcHistory(
-  json: string,
-  options: ImportDamageCalcHistoryOptions = {},
-): DamageCalcHistoryImportResult {
-  const mode: SchemePackImportMode = options.mode === 'merge' ? 'merge' : 'replace'
-  const presetGroupIds = new Set(
-    [...(options.presetGroupIds ?? [])].map((id) => String(id).trim()).filter(Boolean),
-  )
-  const parsed = parseImportPackJson(json, mode)
-  if ('error' in parsed) return parsed.error
-
-  if (mode === 'merge') {
-    return mergeIncomingPack(parsed.data, parsed.schemes, parsed.dirs, presetGroupIds)
-  }
-
-  const next = createEmptyStore()
-  for (const d of Object.keys(parsed.dirs)) next.dirs[d] = parsed.dirs[d]!
-  const ingested = ingestSchemes(next, parsed.schemes)
-  const result = commitReplacedStore(
-    next,
-    parsed.legacyPack ? [] : parsed.data.customSkills,
-    parsed.legacyPack,
-    parsed.currentId,
-    parsed.data.skillGroups,
-    parsed.hasGroups,
-    presetGroupIds,
-  )
-  if (!result.errors.length) {
-    result.added = ingested.added
-    result.skipped = ingested.skipped
-  }
-  return result
 }
 type CustomRecord = { id: string }
 
@@ -2464,13 +2160,15 @@ function parseIndexedDbImportPack(
     ? legacy.map((raw, i) => [`旧方案 #${i + 1}`, raw])
     : Object.entries(modern ?? {}).sort(([a], [b]) => Number(b.startsWith('s:/')) - Number(a.startsWith('s:/')))
   for (const [sourceKey, raw] of entries) {
-    const reason = schemeQuarantineReason(raw)
+    const oldFormat = legacy !== null || original.version == null || Number(original.version) < 4
+    const candidate = oldFormat ? normalizeLegacyEmptyTeamSlots(raw) : raw
+    const reason = schemeQuarantineReason(candidate)
     if (reason) {
       rejected.push({ sourceKey, raw, reason })
       continue
     }
     try {
-      const entry = migrateAttributeAnomalyNamingDeep(raw) as DamageCalcHistoryEntry
+      const entry = migrateAttributeAnomalyNamingDeep(candidate) as DamageCalcHistoryEntry
       if (legacy) {
         if (!Object.keys(migrateFromLegacyArray([entry]).schemes).length) {
           rejected.push({ sourceKey, raw, reason: 'invalid-record' })
@@ -2634,6 +2332,15 @@ export async function importDamageCalcHistoryIntoStorage(
     return prepared.error
   }
   if (storage.usesSchemeIdentityV4) {
+    // 老包可以只在方案路径中声明目录。事务仍要求目录真实存在，先补齐可推导的祖先。
+    const dirs = prepared.store.dirs
+    const addAncestors = (path: string, createdAt: number) => {
+      for (let directory = normFolder(path); directory; directory = parentFolder(directory)) {
+        if (!Object.hasOwn(dirs, directory)) dirs[directory] = { createdAt, order: 0 }
+      }
+    }
+    for (const [path, meta] of Object.entries(dirs)) addAncestors(path, meta.createdAt)
+    for (const entry of Object.values(prepared.store.schemes)) addAncestors(entry.folder, entry.savedAt)
     const desiredDirPaths = new Set(Object.keys(prepared.store.dirs).map((path) => normFolder(path)))
     const changes: CalculatorV4BatchCommitInput = {
       createSchemes: Object.values(prepared.store.schemes).map((entry) => ({

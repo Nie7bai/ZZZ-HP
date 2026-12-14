@@ -70,6 +70,15 @@ function entry({ name, folder = '', body, savedAt = 1000, order = 0, origin, sha
   }
 }
 
+{
+  const old = entry({ name: '旧空位', body: 'legacy-null-slot' })
+  old.teamSlots = [null, teamSlot('a')]
+  const plan = buildCalculatorSchemeIdentityPlan({ schemeRecords: [{ id: old.id, revision: 1, entry: old }] })
+  const converted = plan.convertedSchemes[0]?.record.entry
+  check('v3 升级保留历史空角色位，后续角色不向前挪', converted?.teamSlots[0]?.agentId === '' &&
+    converted.teamSlots[1]?.agentId === 'a' && plan.quarantinedRecords.length === 0 && old.teamSlots[0] === null)
+}
+
 const STORE_SCHEMA = {
   schemes: 'id',
   schemeList: 'id',

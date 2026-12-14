@@ -98,4 +98,30 @@ assert.equal(result.draft, null)
 const exported = JSON.parse(await exportDamageCalcHistoryFromStorage([], { storage }))
 assert.deepEqual(Object.keys(exported.schemes), ['s:/新库'])
 assert.equal(exported.currentId, 's:/新库')
-console.log('v4 exchange path: merge/UUID collision, repeat, preset, full replacement and export pass')
+for (const mode of ['merge', 'replace']) {
+  const older = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'legacy-hierarchy-' + mode, schemaVersion: 4 })
+  const name = '旧包没有单独声明目录'
+  const key = 's:/父/子/' + name
+  const entry = scheme(name, key)
+  entry.folder = '/父/子'
+  entry.teamSlots = [null, ...entry.teamSlots]
+  const source = JSON.stringify({
+    type: 'zzz-hp-schemes', version: 3, dirs: {}, schemes: { [key]: entry }, currentId: key,
+  })
+  const importedLegacy = await importDamageCalcHistoryIntoStorage(source, { storage: older, mode })
+  assert.deepEqual(importedLegacy.errors, [])
+  assert.equal(importedLegacy.added, 1)
+  older.close()
+  const result = await older.readFullSnapshot()
+  assert.ok(result.store.dirs['/父'])
+  assert.ok(result.store.dirs['/父/子'])
+  const [restored] = Object.values(result.store.schemes)
+  assert.equal(restored.teamSlots[0].agentId, '')
+  assert.equal(restored.teamSlots[1].agentId, 'alice')
+  assert.equal(restored.folder, '/父/子')
+  const modernInvalid = JSON.stringify({ type: 'zzz-hp-schemes', version: 5, dirs: {}, schemes: { [key]: entry } })
+  assert.equal((await importDamageCalcHistoryIntoStorage(modernInvalid, { storage: older, mode: 'replace' })).quarantinedCount, 1)
+  assert.equal(Object.values((await older.readFullSnapshot()).store.schemes)[0].id, restored.id)
+  older.close()
+}
+console.log('v4 exchange path: merge/UUID collision, repeat, preset, legacy implicit directories and empty slots, full replacement and export pass')

@@ -22,6 +22,7 @@ import {
 import {
   isUsableScheme,
   makeQuarantineRecord,
+  normalizeLegacyEmptyTeamSlots,
   summarizeQuarantine,
   type SchemeQuarantineRecord,
 } from './schemeQuarantine'
@@ -222,10 +223,11 @@ function healthyRecordOf(raw: unknown): { legacyId: string; revision: number; en
   if (raw == null || typeof raw !== 'object') return null
   const record = raw as Record<string, unknown>
   if (typeof record.id !== 'string' || record.id === '') return null
-  if (!isUsableScheme(record.entry)) return null
+  const entry = normalizeLegacyEmptyTeamSlots(record.entry)
+  if (!isUsableScheme(entry)) return null
   const revision = typeof record.revision === 'number' && Number.isFinite(record.revision)
     ? record.revision : 0
-  return { legacyId: record.id, revision, entry: record.entry }
+  return { legacyId: record.id, revision, entry }
 }
 
 /**

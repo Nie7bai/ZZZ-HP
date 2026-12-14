@@ -26,6 +26,19 @@ export function isSchemeRecord(value: unknown): value is Record<string, unknown>
   return value != null && typeof value === 'object' && !Array.isArray(value)
 }
 
+/** 仅显式旧格式的空角色槽还原为空位，不能压缩/挪动后续角色。 */
+export function normalizeLegacyEmptyTeamSlots(raw: unknown): unknown {
+  if (!isSchemeRecord(raw) || !Array.isArray(raw.teamSlots) ||
+    !raw.teamSlots.some(slot => slot === null)) return raw
+  return {
+    ...raw,
+    teamSlots: raw.teamSlots.map(slot => slot === null ? {
+      agentId: '', rank: 0, wengineId: 'none', wengineRefine: 1,
+      twoPieceDriveDiscId: 'none', fourPieceDriveDiscId: 'none',
+    } : slot),
+  }
+}
+
 function invalidObjects(value: unknown): boolean {
   return value != null && (!Array.isArray(value) || value.some((item) => !isSchemeRecord(item)))
 }
