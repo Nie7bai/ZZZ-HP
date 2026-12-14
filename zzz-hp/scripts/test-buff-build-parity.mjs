@@ -41,6 +41,32 @@ const WRITE = process.argv.includes('--write')
 const SNAPSHOT_DIR = path.join(DEV_ROOT, '.dim', 'tmp', 'buff-build-snapshots')
 const BASELINE = path.join(SNAPSHOT_DIR, 'baseline.json')
 
+// These IDs belong to this test, not to the shared extraCard test helper.
+const EXTRA_GAIN_PROBES = {
+  team: { cardId: 'probe-extra-team', effectId: 'probe-effect-team' },
+  slot1: { cardId: 'probe-extra-slot1', effectId: 'probe-effect-slot1' },
+  gate: { cardId: 'probe-extra-gate', effectId: 'probe-effect-gate' },
+}
+
+function createExtraGainProbe({ cardId, effectId }, effect, card) {
+  return extraCard(cardId, { ...effect, id: effectId }, card)
+}
+
+function normalizeLegacyExtraGainChannels(baseline) {
+  const extra = baseline.extraGainsCase
+  if (!Array.isArray(extra?.channel)) return
+
+  // Only the three exact legacy rows are aliases. The actual catalog output
+  // must still have the test-owned effect IDs, correct source and group.
+  const aliases = new Map()
+  for (const { cardId, effectId } of Object.values(EXTRA_GAIN_PROBES)) {
+    const prefix = 'extra-' + cardId + '|额外 Buff|'
+    aliases.set(prefix + cardId, prefix + effectId)
+    aliases.set(prefix + cardId + '-eff', prefix + effectId)
+  }
+  extra.channel = extra.channel.map(line => aliases.get(line) ?? line).sort()
+}
+
 const FIXTURES = [
   { label: 'scheme-dan', file: resolveSchemePath(undefined), allSchemes: false },
   {
@@ -183,10 +209,10 @@ function snapshotRestrictCase(panelContext) {
  */
 function snapshotExtraGainsCase(evalCtx) {
   const gains = [
-    extraCard('probe-extra-team', { stat: 'dmgBonus', value: 12, applyTarget: 'team' }, { name: '探针额外·全队', applySlot: 'team' }),
-    extraCard('probe-extra-slot1', { stat: 'inCombatAtkPercent', value: 7, applyTarget: 'self' }, { name: '探针额外·槽位2', applySlot: 1 }),
-    extraCard(
-      'probe-extra-gate',
+    createExtraGainProbe(EXTRA_GAIN_PROBES.team, { stat: 'dmgBonus', value: 12, applyTarget: 'team' }, { name: '探针额外·全队', applySlot: 'team' }),
+    createExtraGainProbe(EXTRA_GAIN_PROBES.slot1, { stat: 'inCombatAtkPercent', value: 7, applyTarget: 'self' }, { name: '探针额外·槽位2', applySlot: 1 }),
+    createExtraGainProbe(
+      EXTRA_GAIN_PROBES.gate,
       {
         stat: 'dmgBonus',
         value: 5,
@@ -308,6 +334,7 @@ if (!fs.existsSync(BASELINE)) {
 const baseline = JSON.parse(fs.readFileSync(BASELINE, 'utf8'))
 // 旧展示快照绑定了可随主数据录入变化的增益 ID。
 delete baseline.displayCases
+normalizeLegacyExtraGainChannels(baseline)
 const diff = firstDiff(baseline, snapshot)
 if (diff) {
   console.error(`\n=== 结果：FAIL（与基线不逐位相同）===\n  第一处不同：${diff}`)
