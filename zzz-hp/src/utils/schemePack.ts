@@ -1,5 +1,4 @@
-import { allEditableSchemeSlots, isolateInvalidLegacyFlowOptions, mapEditableFlowSlots } from './skillFlowVariants'
-import { normalizeFlowEventElements } from '@/utils/resolvedHit'
+import { allEditableSchemeSlots, normalizeStoredFlows } from './skillFlowVariants'
 import {
   migrateAttributeAnomalyNamingDeep,
   migrateAttributeAnomalyNoteText,
@@ -490,7 +489,6 @@ function rewriteOverride(
 }
 
 function rewriteFlow(flow: FlowEntry, skillIdMap: Record<string, string>): FlowEntry {
-  flow = normalizeFlowEventElements(flow)
   return {
     ...flow,
     memberOverrides: flow.memberOverrides
@@ -550,11 +548,10 @@ export function rewriteScheme(
     prepared: (slot.prepared ?? []).map((item) => rewritePrepared(item, skillIdMap, groupIdMap)),
     flow: (slot.flow ?? []).map((item) => rewriteFlow(item, skillIdMap)),
   }))
-  const { slots, flowVariants, ...scheme } = isolateInvalidLegacyFlowOptions(entry)
-  return {
-    ...scheme, panelState: rewritePanelExtraGains(entry.panelState, skillIdMap),
-    ...(flowVariants !== undefined ? { flowVariants: mapEditableFlowSlots(flowVariants, rewriteSlots) } : { slots: rewriteSlots(slots ?? []) }),
-  }
+  const scheme = normalizeStoredFlows(entry, rewriteSlots)
+  if (scheme.flowVariants === undefined) scheme.slots ??= []
+  scheme.panelState = rewritePanelExtraGains(entry.panelState, skillIdMap)
+  return scheme
 }
 
 export function uniqueSchemeName(existing: Set<string>, desired: string): string {

@@ -1,5 +1,4 @@
-import { isolateInvalidLegacyFlowOptions, mapEditableFlowSlots } from './skillFlowVariants'
-import { normalizeFlowEventElements } from '@/utils/resolvedHit'
+import { normalizeStoredFlows } from './skillFlowVariants'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import {
   formatLegacyDecodeIssues,
@@ -460,17 +459,8 @@ function migrateEntryToDualPanel(entry: DamageCalcHistoryEntry): void {
  * - 所有方案面板容器里的 mutationCoeff / mutationCoeffFactor（重置为 0 / 100，不 delete）
  */
 function sanitizeSchemeEntry(entry: DamageCalcHistoryEntry): DamageCalcHistoryEntry {
-  entry = isolateInvalidLegacyFlowOptions(entry)
-  const next: DamageCalcHistoryEntry = {
-    ...entry,
-    ...(entry.flowVariants === undefined
-      ? { slots: entry.slots?.map(slot => ({ ...slot, flow: (slot.flow ?? []).map(normalizeFlowEventElements) })) }
-      : { flowVariants: mapEditableFlowSlots(entry.flowVariants, slots => slots.map(slot => ({
-          ...slot, flow: slot.flow.map(normalizeFlowEventElements),
-        }))) }),
-    panelState: sanitizeSchemePanelState(entry.panelState) ?? entry.panelState,
-  }
-  if (next.flowVariants !== undefined) delete next.slots
+  const next = normalizeStoredFlows(entry)
+  next.panelState = sanitizeSchemePanelState(entry.panelState) ?? entry.panelState
   // 老结构的归位与清洗都在这里做：方案库读盘、导出包导入都经过本函数
   migrateEntryToDualPanel(next)
   return next
@@ -1478,7 +1468,7 @@ export type SaveWorkingDraftResult = 'ok' | 'failed' | 'stale'
  *   （带来源键与可定位的方案 ID / 槽位索引），不再抛无来源的 TypeError；
  * - 历史可读取数据的容错保持等价：`slots` 缺失保持未知（恢复端据此取已加载方案的流程）、
  *   `panelState` 缺失或为 null 合法、`slots[].flow` 缺失按空流程处理，
- *   事件元素沿用 `normalizeFlowEventElements`。
+ *   事件元素按存档统一校验，空值表示继承。
  */
 export function decodeLegacyWorkingDraft(raw: string | null): DamageCalcWorkingDraft | null {
   if (raw == null) return null
@@ -1517,17 +1507,7 @@ export function decodeLegacyWorkingDraft(raw: string | null): DamageCalcWorkingD
   if (issues.length) {
     throw new LegacyStorageDecodeError('draft', formatLegacyDecodeIssues(issues), issues)
   }
-  const { slots: decodedSlots, ...rest } = draft
-  // 缺省 slots 不能落成自有属性 `slots: undefined`：否则落盘端会把它当成「有 slots」，
-  // 丢失旧草稿「从命名方案补齐流程」与「显式空流程」的区别。
-  if (!Array.isArray(decodedSlots)) return rest as DamageCalcWorkingDraft
-  return {
-    ...rest,
-    slots: decodedSlots.map(slot => ({
-      ...slot,
-      flow: (slot.flow ?? []).map(normalizeFlowEventElements),
-    })),
-  }
+  return normalizeStoredFlows(draft)
 }
 
 /**
@@ -1568,10 +1548,8 @@ export function saveWorkingDraft(draft: DamageCalcWorkingDraft): SaveWorkingDraf
   try {
     const stored = readStoredDraft()
     const otherTabWroteNewer = !!stored && stored.savedAt > lastSeenDraftSavedAt
-    const validated = isolateInvalidLegacyFlowOptions(draft)
-    const payload = validated.panelState ? validated : { ...validated, panelState: stored?.panelState ?? null }
-    const normalizedPayload = { ...payload, slots: payload.slots?.map(slot => ({ ...slot, flow: (slot.flow ?? []).map(normalizeFlowEventElements) })) }
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(normalizedPayload))
+    const payload = normalizeStoredFlows(draft.panelState ? draft : { ...draft, panelState: stored?.panelState ?? null })
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(payload))
     // 关键：无论是否 stale 都要把「已见时间戳」推进，否则下一次还会判 stale → 永久阻断
     lastSeenDraftSavedAt = Math.max(lastSeenDraftSavedAt, payload.savedAt || 0)
     return otherTabWroteNewer ? 'stale' : 'ok'

@@ -3,7 +3,8 @@ import { evaluateSkillFlowHit, resolveSkillFlowCalculationDetail } from '../src/
 import { resolveAnomalyReleaseSkillConvertMods } from '../src/utils/panelBuffCalc.ts'
 import { eventFixture, r3Fixture, r5Fixture, eventResultValues } from './_eventElementHarness.mjs'
 import { createEmptyBuffEffect, effectMatchesElement } from '../src/utils/buffEffect.ts'
-import { resolveEventElement, resolveFlow, resolveSkillPreviews, buildGenericPanelSkillContext, normalizeFlowEventElements } from '../src/utils/resolvedHit.ts'
+import { resolveEventElement, resolveFlow, resolveSkillPreviews, buildGenericPanelSkillContext } from '../src/utils/resolvedHit.ts'
+import { normalizeStoredFlows } from '../src/utils/skillFlowVariants.ts'
 import { resolveEventBuffPreviewInputs, buildEventPanelContext, withAffixLibraryExtraGains } from '../src/utils/optimalAffixAlloc.ts'
 import { resolveSkillFlowPanelSource } from '../src/utils/skillFlowPanelSource.ts'
 import { computeFinalPanel, blockKeyOfCollected } from '../src/utils/panelBuffCalc.ts'
@@ -95,10 +96,21 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
   delete entry.elementOverride
   check('E3 clear group returns auto', resolveFlow(options).hits.map(hit => hit.elementOverride), [null, null])
   check('E3 prepared preview is auto', resolveSkillPreviews(options).map(hit => hit.elementOverride), [null, null])
-  for (const invalid of [null, '', ' ', 'invalid']) {
-    const normalized = normalizeFlowEventElements({ ...entry, elementOverride: invalid, memberOverrides: [{ skillId: 'x', elementOverride: invalid }] })
-    check(`E7 invalid ${JSON.stringify(invalid)} removes own field`, Object.hasOwn(normalized, 'elementOverride'), false)
-    check(`E7 invalid ${JSON.stringify(invalid)} keeps event/member`, [normalized.id, Object.hasOwn(normalized.memberOverrides[0], 'elementOverride')], ['group', false])
+  for (const value of [null, '', ' ', 'invalid']) {
+    for (const member of [true, false]) {
+      const row = { ...entry, elementOverride: member ? null : value,
+        memberOverrides: [{ memberKey: '1:x', skillId: 'x', elementOverride: member ? value : null }] }
+      const slots = [{ prepared: [], flow: [row] }]
+      const result = normalizeStoredFlows({ slots })
+      if (value === null) {
+        const clean = result.slots[0].flow[0]
+        check('E7 automatic row and member', [Object.hasOwn(clean, 'elementOverride'), Object.hasOwn(clean.memberOverrides[0], 'elementOverride')], [false, false])
+      } else {
+        const [bad] = result.flowVariants.variants
+        check('E7 invalid element isolated before cleanup', bad.kind, 'isolated')
+        assert.deepEqual(JSON.parse(bad.rawJson).slots, slots)
+      }
+    }
   }
 }
 for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['direct', 'anomalyRelease']) {

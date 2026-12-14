@@ -1,5 +1,5 @@
 import type { DamageEventCritMode, StaggerPhase } from '@/types/calculator'
-import { AGENT_ELEMENTS } from './calculatorUi'
+import { AGENT_ELEMENTS } from '@/constants/agentElements'
 import type {
   SchemeFlowStorage,
   SchemeSlot,
@@ -62,9 +62,12 @@ function invalidFlowOption(slots: unknown): string | undefined {
       const option = invalidFlowRowOption(row)
       if (option) return `${position}的${option}无效`
       if (!Array.isArray(row.memberOverrides)) continue
-      for (const [memberIndex, member] of row.memberOverrides.entries()) {
+      for (const member of row.memberOverrides) {
+        if (!record(member)) continue
         const memberOption = invalidFlowRowOption(member)
-        if (memberOption) return `${position}技能组第 ${memberIndex + 1} 个成员设置的${memberOption}无效`
+        if (!memberOption) continue
+        const identity = [member.memberKey, member.skillId].find(key => typeof key === 'string' && key.trim())
+        return `${position}技能组招式${identity ? `（${identity}）` : ''}的${memberOption}无效`
       }
     }
   }
@@ -179,12 +182,39 @@ export function allEditableSchemeSlots(value: SchemeFlowStorage | null | undefin
     : value.slots ?? []
 }
 
-export function mapEditableFlowSlots(
-  archive: SkillFlowVariantArchive,
-  mapSlots: (slots: SchemeSlot[]) => SchemeSlot[],
-): SkillFlowVariantArchive {
-  const normalized = normalizeFlowVariantArchive(archive)
-  return { ...normalized, variants: normalized.variants.map(row => isEditableFlow(row) ? { ...row, slots: mapSlots(row.slots) } : row) }
+// 校验后仅去掉表示自动/继承的空元素，绝不把非法值清成默认值。
+function omitAutomaticElement<T extends { elementOverride?: unknown }>(item: T): T {
+  if (item.elementOverride != null || !Object.hasOwn(item, 'elementOverride')) return item
+  const copy = { ...item }
+  delete copy.elementOverride
+  return copy
+}
+
+/** 草稿、方案和方案包共用。先隔离，再标准化可编辑数据，最后才允许改写招式引用。 */
+export function normalizeStoredFlows<T extends SchemeFlowStorage>(
+  value: T,
+  rewrite?: (slots: SchemeSlot[]) => SchemeSlot[],
+): T {
+  const { slots, flowVariants, ...rest } = isolateInvalidLegacyFlowOptions(value)
+  function normalizeSlots(input: SchemeSlot[]) {
+    const normalized = input.map(slot => ({
+      ...slot,
+      flow: (slot.flow ?? []).map(row => {
+        const clean = omitAutomaticElement(row)
+        return clean.memberOverrides
+          ? { ...clean, memberOverrides: clean.memberOverrides.map(omitAutomaticElement) }
+          : clean
+      }),
+    }))
+    return rewrite ? rewrite(normalized) : normalized
+  }
+  if (flowVariants === undefined) {
+    // 缺失的草稿流程需从命名方案恢复，不能写成显式空流程。
+    return (slots == null ? rest : { ...rest, slots: normalizeSlots(slots) }) as T
+  }
+  const archive = normalizeFlowVariantArchive(flowVariants)
+  const variants = archive.variants.map(row => isEditableFlow(row) ? { ...row, slots: normalizeSlots(row.slots) } : row)
+  return { ...rest, flowVariants: { ...archive, variants } } as T
 }
 
 export function flowVariantRecoveryFile(variant: IsolatedSkillFlowVariant): string {

@@ -14,14 +14,15 @@ import {
   wrapEffectsAsBlocks,
 } from '@/utils/buffEffect'
 import { normalizeBuffMultFactorDelta } from '@/utils/multFactorPercent'
+import type { AgentElement } from '@/constants/agentElements'
+
+export { AGENT_ELEMENTS, type AgentElement } from '@/constants/agentElements'
 
 export const AGENT_ROLES = ['强攻', '击破', '异常', '支援', '防护', '命破', '锋御'] as const
-export const AGENT_ELEMENTS = ['风', '火', '电', '物理', '以太', '冰', '流明'] as const
 export const WENGINE_RARITIES = ['S', 'A', 'B'] as const
 export type WengineRarity = (typeof WENGINE_RARITIES)[number]
 
 export type AgentRole = (typeof AGENT_ROLES)[number]
-export type AgentElement = (typeof AGENT_ELEMENTS)[number]
 
 /** 音擎职业与角色一致时增益才生效；任一方职业为空时放行（兼容未填数据） */
 export function isWengineProfessionMatch(

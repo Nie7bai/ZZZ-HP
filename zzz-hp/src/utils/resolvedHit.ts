@@ -42,7 +42,7 @@ import {
 } from '@/utils/skillGroup'
 import { skillTypesIncludeFollowUp } from '@/utils/skillTypes'
 import { mergeFlowBuffOverride } from '@/utils/flowBuffTable'
-import { AGENT_ELEMENTS, type AgentElement } from '@/utils/calculatorUi'
+import { AGENT_ELEMENTS, type AgentElement } from '@/constants/agentElements'
 import {
   resolveEffectiveBaseMult,
   type SkillTalentLevels,
@@ -158,21 +158,6 @@ export function normalizeEventElement(value: unknown): AgentElement | undefined 
   return typeof value === 'string' && AGENT_ELEMENTS.includes(value as AgentElement)
     ? value as AgentElement
     : undefined
-}
-
-export function normalizeFlowEventElements(entry: FlowEntry): FlowEntry {
-  const next = { ...entry }
-  const element = normalizeEventElement(next.elementOverride)
-  if (element) next.elementOverride = element
-  else delete next.elementOverride
-  if (next.memberOverrides) next.memberOverrides = next.memberOverrides.map(member => {
-    const clean = { ...member }
-    const ownElement = normalizeEventElement(clean.elementOverride)
-    if (ownElement) clean.elementOverride = ownElement
-    else delete clean.elementOverride
-    return clean
-  })
-  return next
 }
 
 export function resolveEventElement(

@@ -92,6 +92,21 @@ function optionVariant(field, value, isMember) {
   else row[field] = value
   return variant
 }
+// 覆盖记录按编辑顺序追加，可能只改第三招，也可能先改第五招。
+for (const earlier of [[], [{ memberKey: '5:other', skillId: 'other', elementOverride: '火' }]]) {
+  const variant = optionVariant('elementOverride', '火', true)
+  const row = variant.slots[0].flow[0]
+  for (const [identity, expected] of [
+    [{ memberKey: '3:slash', skillId: 'slash' }, '技能组招式（3:slash）'],
+    [{ skillId: 'slash' }, '技能组招式（slash）'],
+    [{}, '技能组招式'],
+  ]) {
+    row.memberOverrides = [...earlier, { ...identity, elementOverride: { toString: null } }]
+    const [bad] = normalizeFlowVariantArchive({ activeId: 'B', variants: [variant] }).variants
+    assert.equal(bad.reason, '槽位 1 第 1 行' + expected + '的元素指定无效')
+    assert.deepEqual(JSON.parse(bad.rawJson), variant)
+  }
+}
 for (const [field, label, invalidValues] of badOptions) {
   for (const isMember of [false, true]) {
     for (const value of invalidValues) {
