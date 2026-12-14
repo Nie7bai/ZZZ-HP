@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import EquipPickerModal from '@/components/calculator/EquipPickerModal.vue'
 import FlowCalculationDetail from '@/components/calculator/FlowCalculationDetail.vue'
+import { AGENT_ROLES, WENGINE_RARITIES } from '@/utils/calculatorUi'
 import {
   calculateFixedDamageComparisonRowAsync, damageComparisonDelta,
   type FixedDamageComparisonInputs, type FixedDamageComparisonResult, type FixedDamageComparisonRow,
@@ -22,8 +24,8 @@ const props = defineProps<{
   suspended: boolean
   activeSlot: number
   activeFlow: string
-  roles: { slot: number; id: string; name: string; rank: number; wengineId: string; refine: number }[]
-  wengines: { id: string; name: string; profession: string }[]
+  roles: { slot: number; id: string; name: string; rank: number; wengineId: string; refine: number; profession?: string }[]
+  wengines: { id: string; name: string; profession: string; rarity?: string; avatar_image?: string | null }[]
   flows: { id: string; name: string }[]
   capture: (flowIds: readonly string[], contextSlot: number) => FixedDamageComparisonInputs
   fingerprint: (flowIds: readonly string[], contextSlot: number) => string
@@ -31,13 +33,28 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [] }>()
 type Status = { kind: 'done'; result: ReportResult } | { kind: 'failed'; reason: string } | { kind: 'stopped' }
-const mode = ref<'rank' | 'wengine'>('rank')
+const mode = ref<'rank' | 'wengine' | 'refine'>('rank')
+const weaponPickerOpen = ref(false)
+const weaponRoleFilter = ref('')
+const weaponRarityFilter = ref('')
+const weaponItems = computed(() => props.wengines.filter(weapon => weapon.id !== 'none'))
+const addedWeaponIds = computed(() => rows.value.map(row => row.wengineId))
+const weaponChipGroups = computed(() => [
+  { label: '特性', chips: AGENT_ROLES.map(profession => ({
+    id: 'role-' + profession, label: profession, active: weaponRoleFilter.value === profession,
+    highlight: testRole.value?.profession === profession,
+  })) },
+  { label: '稀有度', chips: WENGINE_RARITIES.map(rarity => ({
+    id: 'rarity-' + rarity, label: rarity, active: weaponRarityFilter.value === rarity,
+  })) },
+])
 const optimizationOpen = ref(false)
 const optRules = ref<'ordinary' | 'game'>('ordinary')
 const optStart = ref<'reallocate' | 'append'>('reallocate')
 const optBudget = ref(30)
 const optimizationProgress = ref('')
-const optionPreset = computed(() => optimizationOpen.value ? props.affixPreset?.(optRules.value) : null)
+const useOptimization = computed(() => mode.value !== 'refine' && optimizationOpen.value)
+const optionPreset = computed(() => useOptimization.value ? props.affixPreset?.(optRules.value) : null)
 const savedOptimizationLabels = shallowRef(new Map<string, string>())
 const reportIsOptimized = ref(false)
 const selectedSlot = ref<number | null>(null)
@@ -63,6 +80,11 @@ let runToken = 0
 let runController: AbortController | null = null
 let nextId = 0
 const testRole = computed(() => props.roles.find(role => role.slot === selectedSlot.value && role.id === selectedAgent.value))
+const equippedComparisonWeapon = computed(() => props.wengines.find(weapon =>
+  weapon.id !== 'none' && weapon.id === testRole.value?.wengineId))
+const canStart = computed(() => !!rows.value.length && !!testRole.value && !props.suspended && !!props.flows.length
+  && (mode.value !== 'refine' || (!!equippedComparisonWeapon.value && props.flows.some(flow => flow.id === defaultFlow.value)))
+  && (!useOptimization.value || (!!optionPreset.value && Number.isInteger(optBudget.value) && optBudget.value >= 1 && optBudget.value <= 60)))
 const teamNames = shallowRef(new Map<number, string>())
 const weaponNames = shallowRef(new Map<string, string>())
 const heading = ref<HTMLElement | null>(null)
@@ -93,12 +115,17 @@ function changeRole(slot: number) {
 }
 
 function resetRows() {
+  weaponPickerOpen.value = false
   clearResults()
   const role = testRole.value
   if (!role) { rows.value = []; return }
-  rows.value = mode.value === 'rank'
-    ? Array.from({ length: 7 }, (_, rank) => newRow(rank, role.wengineId || 'none', role.refine))
-    : [newRow(role.rank, role.wengineId || 'none', role.refine)]
+  if (mode.value === 'rank') {
+    rows.value = Array.from({ length: 7 }, (_, rank) => newRow(rank, role.wengineId || 'none', role.refine))
+  } else if (mode.value === 'refine') {
+    rows.value = Array.from({ length: 5 }, (_, i) => newRow(role.rank, role.wengineId || 'none', i + 1))
+  } else {
+    rows.value = [newRow(role.rank, role.wengineId || 'none', role.refine)]
+  }
   baseline.value = rows.value[0]?.id ?? ''
 }
 
@@ -129,6 +156,7 @@ function clearResults() {
 }
 
 function clearSession() {
+  weaponPickerOpen.value = false
   selectedSlot.value = null
   selectedAgent.value = ''
   mode.value = 'rank'
@@ -158,24 +186,56 @@ function setRank(rank: number, checked: boolean) {
   if (!baseline.value) baseline.value = rows.value[0]?.id ?? ''
 }
 
-function addWeapon(event: Event) {
-  const select = event.target as HTMLSelectElement
-  const weaponId = select.value
+function filterWeaponItem(item: Record<string, unknown>) {
+  return (!weaponRoleFilter.value || item.profession === weaponRoleFilter.value)
+    && (!weaponRarityFilter.value || item.rarity === weaponRarityFilter.value)
+}
+
+function onWeaponChip(id: string) {
+  const [kind, value] = id.split('-')
+  if (!value) return
+  const filter = kind === 'role' ? weaponRoleFilter : weaponRarityFilter
+  filter.value = filter.value === value ? '' : value
+}
+
+watch(weaponPickerOpen, open => {
+  if (!open) return
+  const profession = testRole.value?.profession
+  weaponRoleFilter.value = weaponItems.value.some(item => item.profession === profession) ? profession ?? '' : ''
+  weaponRarityFilter.value = ''
+})
+watch(() => [props.suspended, testRole.value?.id], ([suspended, id]) => {
+  if (suspended || !id) weaponPickerOpen.value = false
+})
+
+function addWeapons(ids: readonly string[]) {
   const role = testRole.value
-  if (role && weaponId && !rows.value.some(row => row.wengineId === weaponId)) {
-    rows.value = [...rows.value, newRow(role.rank, weaponId, weaponId === role.wengineId ? role.refine : 1)]
-    if (!baseline.value) baseline.value = rows.value[0]?.id ?? ''
+  if (mode.value !== 'wengine' || !props.open || !role || props.suspended || running.value) return
+  const known = new Set(weaponItems.value.map(item => item.id))
+  const taken = new Set(addedWeaponIds.value)
+  const additions: FixedDamageComparisonRow[] = []
+  for (const id of ids) {
+    if (taken.has(id) || (id !== 'none' && !known.has(id))) continue
+    taken.add(id)
+    additions.push(newRow(role.rank, id, id === role.wengineId && id !== 'none' ? role.refine : 1))
   }
-  select.value = ''
+  if (!additions.length) return
+  rows.value = [...rows.value, ...additions]
+  if (!baseline.value) baseline.value = rows.value[0]?.id ?? ''
 }
 
 function rowName(row: FixedDamageComparisonRow, captured = false) {
   if (mode.value === 'rank') return `${row.rank} 影`
+  if (mode.value === 'refine') return `精 ${row.refine}`
   const name = captured ? weaponNames.value.get(row.wengineId) : props.wengines.find(item => item.id === row.wengineId)?.name
   return row.wengineId === 'none' ? '无音擎' : `${name || row.wengineId} · ${row.refine} 精`
 }
 
-const inputKey = computed(() => JSON.stringify([rows.value, optimizationOpen.value, optRules.value, optStart.value, optBudget.value, optionPreset.value]))
+const inputKey = computed(() => JSON.stringify({
+  rows: rows.value,
+  refinementFlow: mode.value === 'refine' ? defaultFlow.value : null,
+  optimization: useOptimization.value ? [optRules.value, optStart.value, optBudget.value, optionPreset.value] : null,
+}))
 watch(inputKey, () => {
   if (ranRows.value.length) {
     stop()
@@ -192,7 +252,7 @@ watch(currentFingerprint, key => {
 })
 watch(() => props.session, () => { clearSession(); if (props.open && !props.suspended) init() })
 watch(() => [props.open, props.suspended, props.roles.length, props.flows.length], async () => {
-  if (!props.open) { stop(); eventDetail.value = null; return }
+  if (!props.open) { weaponPickerOpen.value = false; stop(); eventDetail.value = null; return }
   if (props.suspended) return
   init()
 }, { immediate: true })
@@ -206,9 +266,9 @@ function paint() {
 }
 
 async function start() {
-  if (!testRole.value || !rows.value.length || props.suspended || running.value) return
+  const role = testRole.value
+  if (!role || !canStart.value || running.value) return
   const preset = optionPreset.value
-  if (optimizationOpen.value && !preset) return
   const settings: DamageComparisonOptimizationSettings | null = preset ? snapshotCalculationInput({
     ...preset, startFrom: optStart.value, budget: optBudget.value,
   }) : null
@@ -218,15 +278,23 @@ async function start() {
   const mine = ++runToken
   const controller = new AbortController()
   runController = controller
-  const slot = testRole.value.slot
+  const slot = role.slot
   const contextSlot = props.activeSlot
-  const role = testRole.value
-  const pending = rows.value.map(row => mode.value === 'rank'
-    ? { ...row, wengineId: role.wengineId || 'none', refine: role.refine }
-    : { ...row, rank: role.rank })
+  const refinementOnly = mode.value === 'refine'
+  const pending = rows.value.map(row => {
+    if (refinementOnly) return { ...row, rank: role.rank, wengineId: role.wengineId, flowId: defaultFlow.value }
+    if (mode.value === 'rank') return { ...row, wengineId: role.wengineId || 'none', refine: role.refine }
+    return { ...row, rank: role.rank }
+  })
   const flowIds = [...new Set(pending.map(row => row.flowId))]
   const key = props.fingerprint(flowIds, contextSlot)
-  const captured = props.capture(flowIds, contextSlot)
+  const current = props.capture(flowIds, contextSlot)
+  // A cached affix result may be reusable only for the originally equipped refinement.
+  // All five rows must use the same configured panels, including the unchanged refinement.
+  const captured = refinementOnly ? {
+    ...current,
+    flows: current.flows.map(flow => ({ ...flow, panelOverride: undefined, panelNotice: undefined })),
+  } : current
   const enemy = captured.context.enemyInput
   reportContext.value = {
     enemy: [enemy.bossName || `敌人 Lv.${enemy.level}`, ...(captured.context.environmentBuffs ?? []).map(buff => buff.name)].join(' · '),
@@ -235,8 +303,9 @@ async function start() {
       const discs = [memberSlot?.fourPieceDriveDiscId, memberSlot?.twoPieceDriveDiscId]
         .map(id => captured.context.driveDiscs.find(disc => disc.id === id)?.name).filter((name): name is string => Boolean(name))
       const weapon = props.wengines.find(item => item.id === member.wengineId)?.name ?? '无音擎'
-      return { name: member.name, rank: member.rank, weapon: member.wengineId === 'none' ? weapon : `${weapon} · ${member.refine} 精`,
-        discs, tested: member.slot === slot }
+      const weaponLabel = refinementOnly && member.slot === slot ? `${weapon} · 精 1～5`
+        : member.wengineId === 'none' ? weapon : `${weapon} · ${member.refine} 精`
+      return { name: member.name, rank: member.rank, weapon: weaponLabel, discs, tested: member.slot === slot }
     }),
   }
   const initialStatus: Record<string, Status> = {}
@@ -368,17 +437,17 @@ function skillSummary(rowId: string) {
       </label>
       <label>对比项目
         <select v-model="mode" @change="resetRows">
-          <option value="rank">影画对比</option><option value="wengine">音擎对比</option>
+          <option value="rank">影画对比</option><option value="wengine">音擎对比</option><option value="refine">音擎提升</option>
         </select>
       </label>
-      <label>默认流程
+      <label>{{ mode === 'refine' ? '流程' : '默认流程' }}
         <select v-model="defaultFlow">
           <option value="" disabled>请选择流程</option>
           <option v-if="defaultFlow && !flows.some(flow => flow.id === defaultFlow)" :value="defaultFlow" disabled>原流程不可用</option>
           <option v-for="flow in flows" :key="flow.id" :value="flow.id">{{ flow.name }}</option>
         </select>
       </label>
-      <button type="button" :disabled="!flows.some(flow => flow.id === defaultFlow)" @click="rows.forEach(row => { row.flowId = defaultFlow })">应用到全部</button>
+      <button v-if="mode !== 'refine'" type="button" :disabled="!flows.some(flow => flow.id === defaultFlow)" @click="rows.forEach(row => { row.flowId = defaultFlow })">应用到全部</button>
       <div v-if="mode === 'rank' && testRole" class="rank-selector">
         <label v-for="rank in 7" :key="rank">
           <input type="checkbox" :checked="rows.some(row => row.rank === rank - 1)" @change="setRank(rank - 1, ($event.target as HTMLInputElement).checked)">
@@ -387,13 +456,28 @@ function skillSummary(rowId: string) {
         <button type="button" @click="Array.from({ length: 7 }, (_, rank) => setRank(rank, true))">全选</button>
         <button type="button" @click="rows = []; baseline = ''">清空选择</button>
       </div>
-      <label v-else-if="testRole">添加音擎
-        <select value="" @change="addWeapon">
-          <option value="" disabled>选择音擎</option>
-          <option v-for="weapon in wengines" :key="weapon.id" :value="weapon.id" :disabled="rows.some(row => row.wengineId === weapon.id)">{{ weapon.name }}</option>
-        </select>
-      </label>
-      <div v-for="row in rows" :key="row.id" class="comparison-row">
+      <EquipPickerModal
+        v-else-if="testRole && mode === 'wengine'"
+        v-model:open="weaponPickerOpen"
+        title="添加音擎"
+        trigger-label="添加音擎"
+        search-placeholder="搜索音擎…"
+        empty-text="无匹配音擎"
+        :items="weaponItems"
+        :item-filter="filterWeaponItem"
+        :chip-groups="weaponChipGroups"
+        :disabled-ids="addedWeaponIds"
+        allow-none
+        none-label="无音擎"
+        multi-select
+        @chip-click="onWeaponChip"
+        @select-many="addWeapons"
+      />
+      <div v-if="mode === 'refine'" class="comparison-row">
+        <span v-if="equippedComparisonWeapon">{{ equippedComparisonWeapon.name }} · 精 1～5 · 使用角色配置面板</span>
+        <span v-else class="notice">请先给对比角色装备可用音擎。</span>
+      </div>
+      <div v-for="row in (mode === 'refine' ? [] : rows)" :key="row.id" class="comparison-row">
         <strong>{{ rowName(row) }}</strong>
         <label v-if="mode === 'wengine' && row.wengineId !== 'none'">精炼
           <select v-model.number="row.refine">
@@ -409,7 +493,7 @@ function skillSummary(rowId: string) {
         </label>
         <button v-if="mode === 'wengine'" type="button" @click="removeRow(row.id)">移除</button>
       </div>
-      <div v-if="affixPreset" class="comparison-affix-options">
+      <div v-if="affixPreset && mode !== 'refine'" class="comparison-affix-options">
         <label>
           <input v-model="optimizationOpen" type="checkbox" @change="optimizationOpen && !ranRows.length && (optBudget = optionPreset?.budget ?? 30)">
           逐项优化词条（试算）
@@ -428,11 +512,12 @@ function skillSummary(rowId: string) {
     </fieldset>
 
     <div class="comparison-actions">
-      <button v-if="!running" type="button" class="primary" :disabled="!rows.length || !testRole || suspended || !flows.length || (optimizationOpen && (!optionPreset || !Number.isInteger(optBudget) || optBudget < 1 || optBudget > 60))" @click="start">
+      <button v-if="!running" type="button" class="primary" :disabled="!canStart" @click="start">
         {{ ranRows.length ? '重新计算' : '开始计算' }}
       </button>
       <button v-else type="button" @click="stop">停止计算</button>
-      <label v-if="rows.length">基准
+      <span v-if="mode === 'refine'">基准：精 1</span>
+      <label v-else-if="rows.length">基准
         <select v-model="baseline">
           <option v-for="row in rows" :key="row.id" :value="row.id">{{ rowName(row) }}</option>
         </select>

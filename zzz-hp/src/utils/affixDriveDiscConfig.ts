@@ -1,4 +1,5 @@
 import type {
+  AffixDriveDiscMainStats,
   DriveDiscSlot4StatId,
   DriveDiscSlot5StatId,
   DriveDiscSlot6StatId,
@@ -46,6 +47,15 @@ export const DRIVE_DISC_SLOT_6_OPTIONS: {
   { id: 'impact', label: '冲击力 18%', value: 18 },
   { id: 'energyRegen', label: '能量恢复 60%', value: 60 },
 ]
+
+/** 换装重建和词条试算都要求主属性确实属于它所在的号位，不能将未知值当成 0。 */
+export function getUnusableAffixDriveDiscMainSlots(mains?: Partial<AffixDriveDiscMainStats> | null): number[] {
+  const slots: number[] = []
+  if (!DRIVE_DISC_SLOT_4_OPTIONS.some(option => option.id === mains?.slot4MainStat)) slots.push(4)
+  if (!DRIVE_DISC_SLOT_5_OPTIONS.some(option => option.id === mains?.slot5MainStat)) slots.push(5)
+  if (!DRIVE_DISC_SLOT_6_OPTIONS.some(option => option.id === mains?.slot6MainStat)) slots.push(6)
+  return slots
+}
 
 export interface AffixDriveDiscMainStatContribution {
   externalHpPercent: number
