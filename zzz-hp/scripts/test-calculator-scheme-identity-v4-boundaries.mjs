@@ -22,6 +22,7 @@ try {
     from: { folder: '', name: 'Root' },
     to: { folder: '', name: 'Root renamed' },
     expected: {
+      basis: await storage.readCatalogSnapshot(),
       schemeRevision: made.schemeRevision,
       sourceFolderRevision: rootVersion,
       targetFolderRevision: rootVersion,
@@ -39,7 +40,7 @@ const originalDraft = {
 }
 const saved = await storage.saveWorkingDraftV4({ draft: originalDraft, expectedDraftRevision: 0 })
 const raw = await new Promise((ok, fail) => {
-  const request = factory.open(databaseName, 4)
+  const request = factory.open(databaseName, 5)
   request.onsuccess = () => ok(request.result)
   request.onerror = () => fail(request.error)
 })

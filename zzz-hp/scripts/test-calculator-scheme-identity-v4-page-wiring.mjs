@@ -71,12 +71,12 @@ check('根目录改名成功且推进根目录版本', renamedBeforeMove.changed
 const snapForMove = await readCatalogSnapshot(a)
 const moved = await relocateCatalogSchemeV4({ storage: a, schemeId: idA,
   from: { folder: '', name: 'A2' }, to: { folder: '/d', name: 'Moved' },
-  expected: { schemeRevision: created.schemeRevision, sourceFolderRevision: snapForMove.folderRevisions[''],
+  expected: { basis: snapForMove, schemeRevision: created.schemeRevision, sourceFolderRevision: snapForMove.folderRevisions[''],
     targetFolderRevision: snapForMove.folderRevisions['/d'] } })
 check('跨目录移动保留 UUID 与正文版本', moved.entry.id === idA && moved.schemeRevision === created.schemeRevision)
 const staleRoot = await rejection(relocateCatalogSchemeV4({ storage: a, schemeId: idA,
   from: { folder: '/d', name: 'Moved' }, to: { folder: '', name: 'X' },
-  expected: { schemeRevision: created.schemeRevision, sourceFolderRevision: 0, targetFolderRevision: 0 } }))
+  expected: { basis: await a.readCatalogSnapshot(), schemeRevision: created.schemeRevision, sourceFolderRevision: 0, targetFolderRevision: 0 } }))
 check('根目录版本受保护，过期来源版本被拒绝', staleRoot instanceof StorageVersionConflictError)
 
 const draftForOverwrite = draft(idA, 'overwrite-body')
@@ -146,14 +146,14 @@ check('页面显式覆盖走冻结 ID/正文版本',
   && /expectedSchemeRevision \?\? catalogSnapshot\.value\?\.schemeRevisions\[id\]/.test(pageSource)
   && /expectedEditingSourceRevision: editorBasis.revision/.test(pageSource))
 check('覆盖卡片点击时冻结展示版本并传给父页面',
-  /function overwriteEntry\(entry: SchemeListEntry\)[\s\S]*?const expectedSchemeRevision = props\.catalogSnapshot\?\.schemeRevisions\[id\] \?\? 0[\s\S]*?props\.overwriteScheme\(id, expectedSchemeRevision\)/.test(sectionSource))
+  /function overwriteEntry\(entry: SchemeListEntry\)[\s\S]*?const expectedSchemeRevision = props\.catalogSnapshot\?\.schemeRevisions\[id\] \?\? 0[\s\S]*?props\.overwriteScheme\(id, expectedSchemeRevision, expected\)/.test(sectionSource))
 check('页面加载与清空走 v4 同事务选择',
   /selectSchemeV4\(\{[\s\S]*?schemeId: id[\s\S]*?expectedSchemeRevision: record\.revision/.test(pageSource)
   && /selectCatalogSchemeV4\(\{[\s\S]*?schemeId: null/.test(pageSource))
 check('自动草稿走 v4 只核对 draftRevision',
   /saveWorkingDraftV4\(\{[\s\S]*?expectedDraftRevision/.test(pageSource))
-check('改名/移动走 relocateSchemeV4',
-  /storage\.relocateSchemeV4\(/.test(fs.readFileSync(new URL('../src/utils/damageCalcCatalog.ts', import.meta.url), 'utf8')))
+check('改名/移动走 commitSchemeIdentityBatchV4',
+  /storage\.commitSchemeIdentityBatchV4\(/.test(fs.readFileSync(new URL('../src/utils/damageCalcCatalog.ts', import.meta.url), 'utf8')))
 
 console.log(`\n结果：${passed} 通过，${failed} 失败`)
 if (failed) process.exit(1)

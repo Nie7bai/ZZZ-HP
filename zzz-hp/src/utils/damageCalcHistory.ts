@@ -1729,7 +1729,6 @@ export async function importDamageCalcHistoryIntoStorage(
   }
   for (const [path, meta] of Object.entries(dirs)) addAncestors(path, meta.createdAt)
   for (const entry of Object.values(prepared.store.schemes)) addAncestors(entry.folder, entry.savedAt)
-  const desiredDirPaths = new Set(Object.keys(prepared.store.dirs).map((path) => normFolder(path)))
   const changes: CalculatorV4BatchCommitInput = {
     createSchemes: Object.values(prepared.store.schemes).map((entry) => ({
       clientKey: entry.id,
@@ -1744,7 +1743,7 @@ export async function importDamageCalcHistoryIntoStorage(
       })),
       delete: Object.keys(snapshot.store.dirs)
         .map((path) => normFolder(path))
-        .filter((path) => path !== '' && !desiredDirPaths.has(path))
+        .filter((path) => path !== '')
         .map((path) => ({ path })),
     },
     draft: { draft: null },

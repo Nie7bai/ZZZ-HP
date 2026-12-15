@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 /**
  * 单元三专项：IndexedDB 方案身份升级的完整只读备份、隔离恢复验证与失败演练
  *
@@ -18,7 +19,7 @@ const {
   CALCULATOR_STORAGE_BACKUP_FORMAT_VERSION,
   CalculatorStorageBackupError,
   readCalculatorV3Backup,
-  planCalculatorV3Rollback,
+  planCalculatorV3Rollback, planCalculatorV4Rollback,
   verifyCalculatorV3BackupRestore,
   assertCalculatorV3BackupStillCurrent,
   assertCalculatorV3BackupMatchesTransaction,
@@ -384,7 +385,7 @@ console.log('\n[4] 备份与升级写锁内快照校验：漂移检测、草稿�
     verifySnapshotInWriteTransaction: (tx) => assertCalculatorV3BackupMatchesTransaction(tx, backup),
   })
   check('通过写锁内快照校验后完成真实 versionchange 升级',
-    opened.database.version === 4 && opened.previousVersion === 3
+    opened.database.version === 5 && opened.previousVersion === 3
     && opened.upgrade?.migrated === true && opened.upgrade.alreadyUpgraded === false)
   const liveSchemes = await readAll(opened.database, 'schemes')
   check('升级后原库换成本机 UUID', liveSchemes.every((record) => isLocalSchemeIdentityId(record.id)))
@@ -395,7 +396,7 @@ console.log('\n[4] 备份与升级写锁内快照校验：漂移检测、草稿�
     liveMeta.find((record) => record.key === 'currentSchemeId').value))
 
   const second = await openCalculatorStorageForSchemeIdentityUpgrade(factory, databaseName)
-  check('再次受控打开只读、不重复升级', second.upgrade === null && second.database.version === 4)
+  check('再次受控打开只读、不重复升级', second.upgrade === null && second.database.version === 5)
   second.database.close()
   opened.database.close()
 }
@@ -425,16 +426,18 @@ console.log('\n[6] 从最新 v4 快照恢复至隔离 v3，保留升级后修改
   const newEntry = { ...entry({ name: '升级后新建', folder: '/队伍', body: 'post-upgrade' }), id: newSchemeId }
   const originalByUuid = (await readAll(liveDb, 'schemes'))[0]
   const changedEntry = { ...originalByUuid.entry, folder: '/队伍', name: '升级后改名' }
+  const { encodeBody, encodeList } = await import('../src/utils/calculatorDirectory.ts')
+  const location = { parentId: crypto.randomUUID(), locationRevision: 22 }
   await new Promise((resolve, reject) => {
     const tx = liveDb.transaction(['schemes', 'schemeList', 'draft', 'meta', 'directories', 'customSkills', 'customGroups'], 'readwrite')
-    tx.objectStore('schemes').put({
-      id: newSchemeId, revision: 1, entry: newEntry,
-    })
-    tx.objectStore('schemeList').put(buildSchemeListEntry(newEntry, 1))
-    tx.objectStore('schemes').put({ ...originalByUuid, revision: 4, entry: changedEntry })
-    tx.objectStore('schemeList').put(buildSchemeListEntry(changedEntry, 4))
+    for (const [entry, revision] of [[newEntry, 1], [changedEntry, 4]]) {
+      tx.objectStore('schemes').put(encodeBody({ id: entry.id, revision, entry }, location))
+      tx.objectStore('schemeList').put(encodeList(buildSchemeListEntry(entry, revision), location))
+    }
     tx.objectStore('meta').put({ key: 'currentSchemeId', value: newSchemeId })
-    tx.objectStore('directories').put({ path: '/队伍', createdAt: 1, order: 3, revision: 22 })
+    tx.objectStore('meta').put({ key: 'storeRevision', value: 22 })
+    tx.objectStore('directories').put({ id: location.parentId, parentId: 'root', name: '队伍',
+      createdAt: 1, order: 3, locationRevision: 22, membersRevision: 22 })
     tx.objectStore('customSkills').put({ ...customSkillRecord, name: '新版改过的招式' })
     tx.objectStore('customGroups').put({ ...customGroupRecord, name: '新版改过的分组' })
     tx.objectStore('draft').put({ part: 'body', body: { loadedSchemeId: newSchemeId, label: 'latest-draft' } })
@@ -442,7 +445,9 @@ console.log('\n[6] 从最新 v4 快照恢复至隔离 v3，保留升级后修改
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
   })
-  const postUpgradeBackup = await readCalculatorV3Backup(liveDb)
+  const postUpgradeBackup = planCalculatorV4Rollback(await readCalculatorV3Backup(liveDb))
+  check('最新 v5 转独立物理 v4 逐仓校验', postUpgradeBackup.databaseVersion === 4 &&
+    (await verifyCalculatorV3BackupRestore(postUpgradeBackup, { factory })).matched)
   check('升级后新内容存在于当前库与升级后备份',
     postUpgradeBackup.stores.find((store) => store.name === 'schemes')
       .records.some((record) => record.id === newSchemeId))
@@ -471,8 +476,7 @@ console.log('\n[6] 从最新 v4 快照恢复至隔离 v3，保留升级后修改
   check('新方案按最新目录和名称映射到 v3 路径键', rollback.schemePaths.get(newSchemeId) === path)
   check('完整隔离恢复逐仓库比对通过', (await verifyCalculatorV3BackupRestore(rollback.backup, { factory })).matched)
   const byName = (name) => rollback.backup.stores.find((store) => store.name === name).records
-  check('新方案正文保留，仅替换 ID', JSON.stringify(byName('schemes').find((row) => row.id === path)?.entry)
-    === JSON.stringify({ ...newEntry, id: path }))
+  check('新方案正文保留，仅替换 ID', isDeepStrictEqual(byName('schemes').find((row) => row.id === path)?.entry, { ...newEntry, id: path }))
   check('列表和默认项对应新路径键', byName('schemeList').some((row) => row.id === path)
     && byName('meta').find((row) => row.key === 'currentSchemeId')?.value === path)
   check('最新草稿正文、来源和版本保留', byName('draft').find((row) => row.part === 'body')?.body.label === 'latest-draft'
@@ -508,7 +512,7 @@ console.log('\n[6] 从最新 v4 快照恢复至隔离 v3，保留升级后修改
       .body.loadedSchemeId === ''
     && dangling.stores.find((store) => store.name === 'draft').records.find((row) => row.part === 'body')
       .body.loadedSchemeId === conflictId)
-  check('回退未改动源 v4 库', liveDb.version === 4 && (await readAll(liveDb, 'schemes')).some((row) => row.id === newSchemeId))
+  check('回退未改动源 v5 库', liveDb.version === 5 && (await readAll(liveDb, 'schemes')).some((row) => row.id === newSchemeId))
   liveDb.close()
 }
 console.log(`\n结果：${passed} passed, ${failed} failed`)

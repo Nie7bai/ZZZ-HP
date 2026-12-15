@@ -1,13 +1,14 @@
+import { DirectoryTree } from '../src/utils/calculatorDirectory.ts'
 /**
- * 单元四专项：真实 IndexedDB（fake-indexeddb）versionchange 原子 v3→v4 升级入口
+ * 单元四专项：真实 IndexedDB（fake-indexeddb）versionchange 原子 v3→v5 升级入口
  *
  * 覆盖：
- * 1. 受控入口真的 factory.open(name, 4)，在单个 versionchange 事务内完成转换与校验；
+ * 1. 受控入口真的 factory.open(name, 5)，在单个 versionchange 事务内完成转换与校验；
  * 2. 失败注入后物理版本与正文一起回退到 v3（factory.open(name, 3) 可回读），解除故障可重试；
  * 3. 旧连接阻塞报告 pending/blocked，不误报为空库；重复请求不重复转换；
  * 4. 备份之后、升级之前的新写入不会被默认吞掉：基于备份的写锁内校验不匹配即中止；
  * 5. A/C 正常、坏 B 隔离、空库升级；
- * 6. 页面使用 v4，共享的 v3 恢复入口仍可独立使用。
+ * 6. 页面使用 v5，共享的 v3 恢复入口仍可独立使用。
  *
  * 仅合成数据库，不触碰真实浏览器存档。运行：npx vite-node scripts/test-calculator-scheme-identity-versionchange.mjs
  */
@@ -213,20 +214,20 @@ async function openSeededV3() {
   await seedStores(db, buildSeeds())
   return { factory, db, name: db.name }
 }
-console.log('[1] 页面使用 v4，仍可单独检查 v3 旧库')
+console.log('[1] 页面使用 v5，仍可单独检查 v3 旧库')
 {
   check('共享和新建存储均只有稳定身份写入入口',
     [getDefaultCalculatorStorage(), createCalculatorStorage()].every(s =>
       typeof s.createSchemeV4 === 'function' && !('saveScheme' in s)))
-  check('受控入口目标物理版本为 v4',
-    CALCULATOR_SCHEME_IDENTITY_DATABASE_VERSION === 4)
+  check('受控入口目标物理版本为 v5',
+    CALCULATOR_SCHEME_IDENTITY_DATABASE_VERSION === 5)
   check('调用者事务核心与受控打开入口已导出',
     typeof applyCalculatorSchemeIdentityUpgradeInTransaction === 'function'
     && typeof openCalculatorStorageForSchemeIdentityUpgrade === 'function'
     && typeof CalculatorSchemeIdentityUpgradeCoordinator === 'function')
 }
 
-console.log('\n[2] 真实 factory.open(name, 4) 单次 versionchange 完成 v3→v4，A/C 正常、坏 B 隔离')
+console.log('\n[2] 真实 factory.open(name, 5) 单次 versionchange 完成 v3→v5，A/C 正常、坏 B 隔离')
 {
   const { factory, db, name } = await openSeededV3()
   const backup = await readCalculatorV3Backup(db)
@@ -237,7 +238,7 @@ console.log('\n[2] 真实 factory.open(name, 4) 单次 versionchange 完成 v3�
     verifySnapshotInWriteTransaction: (tx) => assertCalculatorV3BackupMatchesTransaction(tx, backup),
   })
   check('物理版本与升级前版本正确',
-    opened.database.version === 4 && opened.previousVersion === 3)
+    opened.database.version === 5 && opened.previousVersion === 3)
   check('转换计划成功提交', opened.upgrade?.migrated === true
     && opened.upgrade.alreadyUpgraded === false && opened.upgrade.schemeCount === 2)
 
@@ -247,7 +248,7 @@ console.log('\n[2] 真实 factory.open(name, 4) 单次 versionchange 完成 v3�
   check('A/C 均改成确定的本机 UUID 且正文保留',
     schemes.length === 2
     && byOldA?.entry.panelState.enemyInput.bossName === 'A-original'
-    && byOldA?.entry.folder === DEEP_FOLDER
+    && !('folder' in byOldA.entry) && new DirectoryTree(await readAll(opened.database, 'directories')).path(byOldA.parentId) === DEEP_FOLDER
     && byOldA?.entry.origin === 'preset'
     && byOldC?.entry.panelState.enemyInput.bossName === 'C-original')
   check('schemes 中不再保留旧路径键或坏 B',
@@ -278,20 +279,20 @@ console.log('\n[2] 真实 factory.open(name, 4) 单次 versionchange 完成 v3�
     meta.find((record) => record.key === 'currentSchemeId')?.value === byOldC.id
     && identityMeta?.version === CALCULATOR_SCHEME_IDENTITY_VERSION
     && identityMeta?.legacySchemeCount === 2
-    && meta.find((record) => record.key === 'storeRevision')?.value === 9)
+    && meta.find((record) => record.key === 'storeRevision')?.value === 10)
 
   opened.database.close()
-  const rawV4 = await tryOpenVersion(factory, name, 4)
-  check('升级后可 factory.open(name, 4) 直接打开',
-    rawV4.ok === true && rawV4.db.version === 4)
-  rawV4.db?.close()
+  const rawV5 = await tryOpenVersion(factory, name, 5)
+  check('升级后可 factory.open(name, 5) 直接打开',
+    rawV5.ok === true && rawV5.db.version === 5)
+  rawV5.db?.close()
   const rawV3 = await tryOpenVersion(factory, name, 3)
-  check('升级成功后旧版 v3 连接被版本拒绝（物理版本确已提交为 4）',
+  check('升级成功后旧版 v3 连接被版本拒绝（物理版本确已提交为 5）',
     rawV3.ok === false && rawV3.errorName === 'VersionError',
     `error=${rawV3.errorName}`)
   const directAgain = await openCalculatorStorageForSchemeIdentityUpgrade(factory, name)
-  check('已是 v4 时受控入口只打开、不重复转换',
-    directAgain.database.version === 4 && directAgain.upgrade === null)
+  check('已是 v5 时受控入口只打开、不重复转换',
+    directAgain.database.version === 5 && directAgain.upgrade === null)
   directAgain.database.close()
 }
 console.log('\n[3] 失败注入：物理版本与正文原子回到 v3，解除故障后可重试')
@@ -330,7 +331,7 @@ console.log('\n[3] 失败注入：物理版本与正文原子回到 v3，解除�
     now: () => 7000,
   })
   check('解除故障后重试一次成功',
-    retried.database.version === 4 && retried.upgrade?.migrated === true)
+    retried.database.version === 5 && retried.upgrade?.migrated === true)
   const retriedSchemes = await readAll(retried.database, 'schemes')
   check('重试后的结果只转换一次且全部是本机身份',
     retriedSchemes.length === 2
@@ -372,7 +373,7 @@ console.log('\n[4] 旧连接阻塞：保持 pending/blocked，不误报空库；
   oldDb.close()
   const opened = await first
   check('释放旧连接后升级继续并完成一次转换',
-    opened.database.version === 4 && opened.upgrade?.migrated === true
+    opened.database.version === 5 && opened.upgrade?.migrated === true
     && coordinator.state === 'completed')
   check('整个过程只执行一次转换', nowCalls === 1 && opened.upgrade.upgradedAt === 8000,
     `nowCalls=${nowCalls}`)
@@ -382,8 +383,8 @@ console.log('\n[4] 旧连接阻塞：保持 pending/blocked，不误报空库；
   opened.database.close()
 
   const again = await coordinator.requestUpgrade()
-  check('完成后再次请求只打开 v4，不进行第二次转换',
-    again.database.version === 4 && again.upgrade === null && nowCalls === 1)
+  check('完成后再次请求只打开 v5，不进行第二次转换',
+    again.database.version === 5 && again.upgrade === null && nowCalls === 1)
   again.database.close()
   check('状态序列包含 pending → blocked → completed',
     stateEvents.includes('pending') && stateEvents.includes('blocked')
@@ -433,7 +434,7 @@ console.log('\n[5] 备份之后、升级之前的新写入：基于备份升级�
 
   const upgraded = await openCalculatorStorageForSchemeIdentityUpgrade(factory, name)
   check('不基于旧备份升级时，实际库内最新写入 D 一并被转换',
-    upgraded.database.version === 4 && upgraded.upgrade?.migrated === true
+    upgraded.database.version === 5 && upgraded.upgrade?.migrated === true
     && upgraded.upgrade.schemeCount === 3)
   const migratedStates = await readAll(upgraded.database, 'schemes')
   const migratedD = migratedStates.find((record) => record.id === deterministicSchemeIdentityId(idD))
@@ -444,15 +445,15 @@ console.log('\n[5] 备份之后、升级之前的新写入：基于备份升级�
   upgraded.database.close()
 }
 
-console.log('\n[6] 空库 v3→v4：没有旧方案也可升级且不报空库错误')
+console.log('\n[6] 空库 v3→v5：没有旧方案也可升级且不报空库错误')
 {
   const factory = new IDBFactory()
   const db = await openV3Database(factory)
   const name = db.name
   db.close()
   const opened = await openCalculatorStorageForSchemeIdentityUpgrade(factory, name)
-  check('空库升级到 v4 成功',
-    opened.database.version === 4 && opened.upgrade?.migrated === true
+  check('空库升级到 v5 成功',
+    opened.database.version === 5 && opened.upgrade?.migrated === true
     && opened.upgrade.schemeCount === 0)
   const schemes = await readAll(opened.database, 'schemes')
   const meta = await readAll(opened.database, 'meta')

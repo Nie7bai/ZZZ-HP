@@ -450,7 +450,7 @@ console.log('[4] 整库写冲突：按显式版本拒绝并保留原状，按现
   const storage = makeStorage()
   await seed(storage, { schemes: { 's:/本机': scheme('本机') }, draft: draft() })
   const snapshot = await storage.readFullSnapshot()
-  await storage.commitSchemeIdentityBatchV4({ directories: { put: [{ path: '/外部', order: 0 }] } })
+  await storage.commitSchemeIdentityBatchV4({ expected: { storeRevision: (await storage.readVersion()).storeRevision }, directories: { put: [{ path: '/外部', order: 0 }] } })
   let conflict = null
   try {
     await importDamageCalcHistoryIntoStorage(
@@ -489,7 +489,7 @@ for (const firstScope of ['store', 'draft']) {
   for (const scope of [firstScope, secondScope, firstScope]) {
     index += 1
     if (scope === 'store') {
-      await storage.commitSchemeIdentityBatchV4({ directories: { put: [{ path: '/B-' + index, order: 0 }] } })
+      await storage.commitSchemeIdentityBatchV4({ expected: { storeRevision: (await storage.readVersion()).storeRevision }, directories: { put: [{ path: '/B-' + index, order: 0 }] } })
     } else {
       lastDraftChange = (await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision, draft: draft({ savedAt: 4000 + index }) })).draftRevision
     }

@@ -1,3 +1,4 @@
+import { encodeBody, migrationOrders, upgradeDirectories, type Location, type StoredBody } from './calculatorDirectory'
 /**
  * 计算页本机方案稳定身份与 v3 → v4 数据升级核心（方案身份改造单元二）
  *
@@ -283,9 +284,10 @@ export function buildCalculatorSchemeIdentityPlan(
 
   const identityByLegacyId = buildLegacySchemeIdentityMap(healthy.map((item) => item.legacyId))
 
+  const orders = migrationOrders(healthy.map(item => item.entry), entry => entry.folder)
   const convertedSchemes: ConvertedSchemeRecord[] = healthy.map(({ legacyId, revision, entry }) => {
     const id = identityOf(identityByLegacyId, legacyId)
-    const convertedEntry: DamageCalcHistoryEntry = { ...entry, id }
+    const convertedEntry: DamageCalcHistoryEntry = { ...entry, id, order: orders.get(entry) ?? entry.order }
     return {
       legacyId,
       record: { id, revision, entry: convertedEntry },
@@ -408,7 +410,7 @@ export type OnlyAddSchemeResult = 'added' | 'exists'
  */
 export async function addSchemeRecordIfAbsent(
   store: IDBObjectStore,
-  record: StoredSchemeRecord,
+  record: StoredSchemeRecord | StoredBody,
 ): Promise<OnlyAddSchemeResult> {
   try {
     await new Promise<void>((resolve, reject) => {
@@ -428,6 +430,7 @@ export async function addSchemeRecordIfAbsent(
 }
 
 export interface InsertNewSchemeWithIdentityOptions {
+  location?: Location
   /** 测试注入的 ID 生成器；缺省用加密随机 UUID */
   generateId?: () => string
   /** 主键冲突时的重试上限；每次重试都换新 ID，不覆盖已有记录 */
@@ -451,7 +454,7 @@ export async function insertNewSchemeWithIdentity(
       throw new SchemeIdentityUpgradeError(`ID 生成器返回了不合规的本机 ID：${id}`)
     }
     const record: StoredSchemeRecord = { id, revision: 1, entry: { ...entry, id } }
-    if (await addSchemeRecordIfAbsent(store, record) === 'added') return record
+    if (await addSchemeRecordIfAbsent(store, options.location ? encodeBody(record, options.location) : record) === 'added') return record
   }
   throw new SchemeIdentityUpgradeError(`方案 ${entry.name} 连续 ${maxAttempts} 次主键冲突，未写入`)
 }
@@ -470,6 +473,7 @@ export interface ApplySchemeIdentityUpgradeInTransactionOptions {
   /**
    * 写入全部安排完、提交前的同步校验点；抛错即中止事务（用于失败注入与旧库保留验收）。
    */
+  physicalV4?: boolean
   beforeCommit?: () => void
   now?: () => number
   /**
@@ -529,13 +533,13 @@ export async function applyCalculatorSchemeIdentityUpgradeInTransaction(
   try {
     await options.verifySnapshotInWriteTransaction?.(tx)
     const existing = await readSchemeIdentityRecord(tx)
-    if (existing && existing.version >= CALCULATOR_SCHEME_IDENTITY_VERSION) {
-      await transactionDone(tx)
+    if ((tx.mode === 'versionchange' && options.physicalV4) || (existing && existing.version >= CALCULATOR_SCHEME_IDENTITY_VERSION)) {
+      if (tx.mode !== 'versionchange') await transactionDone(tx)
       return {
         migrated: false,
         alreadyUpgraded: true,
-        upgradedAt: existing.upgradedAt ?? null,
-        schemeCount: existing.legacySchemeCount ?? 0,
+        upgradedAt: existing?.upgradedAt ?? null,
+        schemeCount: existing?.legacySchemeCount ?? 0,
         plan: null,
       }
     }
@@ -603,7 +607,7 @@ export async function applyCalculatorSchemeIdentityUpgradeInTransaction(
     } satisfies SchemeIdentityUpgradeRecord)
 
     options.beforeCommit?.()
-    await transactionDone(tx)
+    if (tx.mode !== 'versionchange') await transactionDone(tx)
     return {
       migrated: true,
       alreadyUpgraded: false,
@@ -623,7 +627,7 @@ export async function applyCalculatorSchemeIdentityUpgradeInTransaction(
   }
 }/**
  * 兼容单元二既有测试的数据级入口：在已打开的 v3 连接上另开一个读写事务执行转换核心。
- * 它不是数据库结构升级入口（不改变物理版本）；真实 v3→v4 升级必须走下方 versionchange 受控打开。
+ * 它不是数据库结构升级入口（不改变物理版本）；真实 v3→v5 升级必须走下方 versionchange 受控打开。
  */
 export async function applyCalculatorSchemeIdentityUpgrade(
   database: IDBDatabase,
@@ -662,7 +666,7 @@ export interface OpenedCalculatorStorageForSchemeIdentityUpgrade {
   database: IDBDatabase
   /** 升级前的数据库结构版本；无需升级时与 database.version 相同 */
   previousVersion: number
-  /** 本次 versionchange 升级结果；打开时已是 v4 则为 null */
+  /** 本次 versionchange 升级结果；打开时已是 v5 则为 null */
   upgrade: AppliedSchemeIdentityUpgrade | null
 }
 
@@ -675,10 +679,10 @@ function ensureCalculatorStorageStores(db: IDBDatabase): void {
 }
 
 /**
- * 受控打开入口：直接 `factory.open(name, 4)`，在同一个 versionchange 事务内
+ * 受控打开入口：直接 `factory.open(name, 5)`，在同一个 versionchange 事务内
  * 建缺失仓库、校验（可选）、分配本机 ID、转换、自检、提交。
- * - 成功：物理版本与正文一起提交为 v4；
- * - 任何失败：中止该升级事务，物理版本与全部记录一起回到 v3，并原样抛错供重试；
+ * - 成功：物理版本与正文一起提交为 v5；
+ * - 任何失败：中止该升级事务，物理版本与全部记录一起回到原版本，并原样抛错供重试；
  * - 旧连接阻塞：保持等待并触发 onBlocked，绝不提前成功或当作空库。
  */
 export function openCalculatorStorageForSchemeIdentityUpgrade(
@@ -709,13 +713,19 @@ export function openCalculatorStorageForSchemeIdentityUpgrade(
         // v1、v2 缺的仓库在版本事务内补齐，旧正文、草稿和隔离记录共用同一升级计划。
         ensureCalculatorStorageStores(db)
         upgradeStarted = true
-        upgradePromise = applyCalculatorSchemeIdentityUpgradeInTransaction(tx, options)
+        upgradePromise = applyCalculatorSchemeIdentityUpgradeInTransaction(tx, {
+          ...options, physicalV4: previousVersion === 4, beforeCommit: undefined,
+        }).then(async result => {
+          await upgradeDirectories(tx, createLocalSchemeIdentityId)
+          options.beforeCommit?.()
+          return result
+        })
         upgradePromise.then(
           (result) => {
             upgradeResult = result
           },
           (error) => {
-            upgradeFailure = error
+            upgradeFailure = error instanceof SchemeIdentityUpgradeError ? error : new SchemeIdentityUpgradeError(String(error), error)
             try {
               tx.abort()
             } catch {
@@ -790,7 +800,7 @@ export interface CalculatorSchemeIdentityUpgradeCoordinatorOptions
  * - 同一时刻只有一个进行中的打开/升级请求，重复调用返回同一个 Promise；
  * - 旧连接阻塞时进入 `blocked`（仍属于 pending），不会解析成空库或已完成；
  * - 失败后进入 `failed`，再次调用会发起新请求重试；
- * - 成功后再调用只会以 v4 打开，不会再次触发 versionchange 转换。
+ * - 成功后再调用只会以 v5 打开，不会再次触发 versionchange 转换。
  */
 export class CalculatorSchemeIdentityUpgradeCoordinator {
   private readonly factory?: IDBFactory

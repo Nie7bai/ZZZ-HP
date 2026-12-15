@@ -329,9 +329,9 @@ console.log('[8] 目标目录变化阻止陈旧操作')
   const staleExpected = catalogExpectedFromSnapshot(staleSnapshot, {
     schemeIds: [ids.方案一],
   })
-  const originalCommit = storage.relocateSchemeV4.bind(storage)
+  const originalCommit = storage.commitSchemeIdentityBatchV4.bind(storage)
   let injected = false
-  storage.relocateSchemeV4 = async (input) => {
+  storage.commitSchemeIdentityBatchV4 = async (input) => {
     if (!injected) {
       injected = true
       await createCatalogSchemeV4({
@@ -352,7 +352,7 @@ console.log('[8] 目标目录变化阻止陈旧操作')
   } catch (caught) {
     conflict = caught
   } finally {
-    storage.relocateSchemeV4 = originalCommit
+    storage.commitSchemeIdentityBatchV4 = originalCommit
   }
   check('另一标签写入后陈旧移动被拒绝', injected && conflict instanceof StorageVersionConflictError)
   const storeConflict = conflict?.conflicts?.find((item) => item.scope === 'folder')

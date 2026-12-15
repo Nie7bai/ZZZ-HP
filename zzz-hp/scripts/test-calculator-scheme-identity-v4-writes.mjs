@@ -97,7 +97,7 @@ function openV3Database(factory, name) {
 
 async function openRaw(factory, name) {
   return await new Promise((resolve, reject) => {
-    const request = factory.open(name, 4)
+    const request = factory.open(name, 5)
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })
@@ -238,20 +238,10 @@ console.log('单元五：v4 方案身份写事务')
   check('过期覆盖不写且保留 B 的正文',
     afterStale?.entry.panelState?.enemyInput?.bossName === 'from-B')
 
-  const renamedByOtherPage = {
-    ...afterStale.entry,
-    name: '甲-别页改名',
-    folder: '/e',
-    savedAt: 2000,
-  }
-  await rawRun(raw, ['schemes', 'schemeList'], async (tx) => {
-    const revision = afterStale.revision
-    tx.objectStore('schemes').put({ id: schemeId, revision, entry: renamedByOtherPage })
-    tx.objectStore('schemeList').put({
-      id: schemeId, name: renamedByOtherPage.name, folder: renamedByOtherPage.folder,
-      order: 0, savedAt: 2000, teamSlots: [], stats: { charN: 0, skillN: 0 }, revision,
-    })
-  })
+  const beforeMove = await a.readCatalogSnapshot()
+  await a.relocateSchemeV4({ schemeId, from: { folder: '/d', name: afterStale.entry.name },
+    to: { folder: '/e', name: '甲-别页改名' }, expected: { basis: await a.readCatalogSnapshot(), schemeRevision: afterStale.revision,
+      sourceFolderRevision: beforeMove.folderRevisions['/d'], targetFolderRevision: beforeMove.folderRevisions['/e'] } })
   const afterRename = await a.readScheme(schemeId)
   const overwriteKeepsPosition = await b.overwriteSchemeV4({
     schemeId,
@@ -425,7 +415,7 @@ console.log('单元五：v4 方案身份写事务')
     schemeId,
     from: { folder: '/d', name: '旧名' },
     to: { folder: '/e', name: '新名', order: 9 },
-    expected: {
+    expected: { basis: await a.readCatalogSnapshot(),
       schemeRevision: created.schemeRevision,
       sourceFolderRevision: before.folderRevisions['/d'],
       targetFolderRevision: before.folderRevisions['/e'],
@@ -452,6 +442,7 @@ console.log('单元五：v4 方案身份写事务')
     from: { folder: '/d', name: '旧名' },
     to: { folder: '/r', name: '又一个' },
     expected: {
+      basis: await a.readCatalogSnapshot(),
       schemeRevision: moved.schemeRevision,
       sourceFolderRevision: moved.folderRevisions['/d'],
       targetFolderRevision: 1,
@@ -463,14 +454,16 @@ console.log('单元五：v4 方案身份写事务')
   const current = await a.readCatalogSnapshot()
   const oldTargetRevision = current.folderRevisions['/r']
   await rawRun(raw, ['directories'], async (tx) => {
-    tx.objectStore('directories').delete('/r')
-    tx.objectStore('directories').put({ path: '/r', createdAt: 0, order: 0, revision: oldTargetRevision + 7 })
+    tx.objectStore('directories').delete(current.folderNodes['/r'].id)
+    tx.objectStore('directories').put({ ...current.folderNodes['/r'], id: crypto.randomUUID(),
+      locationRevision: oldTargetRevision + 7, membersRevision: oldTargetRevision + 7 })
   })
   const recreatedTarget = await rejection(a.relocateSchemeV4({
     schemeId,
     from: { folder: '/e', name: '新名' },
     to: { folder: '/r', name: '移动目标' },
     expected: {
+      basis: await a.readCatalogSnapshot(),
       schemeRevision: moved.schemeRevision,
       sourceFolderRevision: current.folderRevisions['/e'],
       targetFolderRevision: oldTargetRevision,
@@ -493,6 +486,7 @@ console.log('单元五：v4 方案身份写事务')
     from: { folder: '/e', name: '新名' },
     to: { folder: '/r', name: '占位' },
     expected: {
+      basis: await a.readCatalogSnapshot(),
       schemeRevision: moved.schemeRevision,
       sourceFolderRevision: (await a.readCatalogSnapshot()).folderRevisions['/e'],
       targetFolderRevision: (await a.readCatalogSnapshot()).folderRevisions['/r'],

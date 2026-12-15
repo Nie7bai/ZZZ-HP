@@ -90,6 +90,7 @@ import {
   useSharedSchemeIntoStorage,
 } from '@/utils/damageCalcHistory'
 import {
+  catalogExpectedFromSnapshot,
   createCatalogSchemeV4,
   overwriteCatalogSchemeV4,
   readCatalogScheme,
@@ -244,6 +245,7 @@ const schemeSaveConflict = ref<{
   view: SchemeSaveConflictView
   candidate: DamageCalcHistoryEntry
   expectedRevision: number
+  confirmed?: ExpectedStorageVersions
   v4Draft?: { draft: DamageCalcWorkingDraft; revision: number }
 } | null>(null)
 const schemeSaveConflictView = computed<SchemeSaveConflictView | null>(
@@ -2533,11 +2535,12 @@ function captureSchemeEntry(fields: {
   return cloneDraftAsPlainJson(entry)
 }
 
-async function refreshCatalogSnapshot(): Promise<void> {
+async function refreshCatalogSnapshot(strict = false): Promise<void> {
   try {
     catalogSnapshot.value = await readCatalogSnapshot()
   } catch (error) {
     historyMessage.value = `方案目录读取失败：${describeStorageFailure(error)}`
+    if (strict) throw error
   }
 }
 
@@ -2545,6 +2548,7 @@ async function saveHistoryEntry(payload: {
   name: string
   folder: string
   expectedFolderRevision: number
+  expected: ExpectedStorageVersions
 }): Promise<SchemeSaveOutcome> {
   // 捕获用户确认时的页面内容；等方案事务成功后才改当前项与提示。
   const folder = payload.folder?.trim() || ''
@@ -2567,10 +2571,10 @@ async function saveHistoryEntry(payload: {
     const result = await createCatalogSchemeV4({
       entry: v4Entry,
       makeCurrent: true,
+      expected: payload.expected,
       expectedFolderRevisions: [{ path: folder, revision: payload.expectedFolderRevision }],
       ...(draft ? { draft, expectedDraftRevision: savedDraftRevision } : {}),
     })
-    await refreshCatalogSnapshot()
     activeHistoryId.value = result.entry.id
     setEditorBasis(result.entry.id, result.schemeRevision)
     savedDraftRevision = result.draftRevision ?? savedDraftRevision
@@ -2578,7 +2582,8 @@ async function saveHistoryEntry(payload: {
       lastPersistedDraft = cloneDraftAsPlainJson({ ...draft, loadedSchemeId: result.entry.id, loadedSchemeRevision: result.schemeRevision })
       if (draft.panelState) lastSavedPanelState = cloneDraftAsPlainJson(draft.panelState)
     }
-    const message = `已保存「${name}」${folder ? `（${folder}）` : ''}`
+    const refreshed = await refreshCatalogSnapshot(true).then(() => true, () => false)
+    const message = !refreshed ? '已保存，但目录刷新失败，请点「刷新目录」' : `已保存「${name}」${folder ? `（${folder}）` : ''}`
     historyMessage.value = message
     return { ok: true, message }
   } catch (error) {
@@ -2608,14 +2613,11 @@ function applySchemeConflict(
     historyMessage.value = message
     return { ok: false, message }
   }
-  const actual =
-    error.conflicts.find((conflict) => conflict.scope === 'scheme' && conflict.key === id)?.actual ??
-    revision
   const message = `「${name}」已被其他标签页修改；本次编辑仍未保存。可重新读取对方版本后再明确重试。`
   schemeSaveConflict.value = {
     view: { id, name, message },
     candidate,
-    expectedRevision: actual,
+    expectedRevision: revision,
     ...(v4Draft && !error.conflicts.some((conflict) => conflict.scope === 'draft') ? { v4Draft } : {}),
   }
   historyMessage.value = message
@@ -2708,7 +2710,7 @@ async function loadHistoryEntry(id: string): Promise<SchemeSaveOutcome> {
 }
 
 /** 用当前页面配置覆盖指定方案（保留其 id / 名称 / 目录） */
-async function overwriteHistoryEntry(id: string, expectedSchemeRevision?: number): Promise<SchemeSaveOutcome> {
+async function overwriteHistoryEntry(id: string, expectedSchemeRevision?: number, expected?: ExpectedStorageVersions): Promise<SchemeSaveOutcome> {
   const existing = schemeList.value.find((item) => item.id === id)
   if (!existing) {
     const message = '覆盖失败：方案不存在或已被删除'
@@ -2733,6 +2735,7 @@ async function overwriteHistoryEntry(id: string, expectedSchemeRevision?: number
   try {
     const result = await overwriteCatalogSchemeV4({
       schemeId: id,
+      expected,
       entry: candidate,
       expectedSchemeRevision: revision,
       ...(editorBasis?.id === id ? { expectedEditingSourceRevision: editorBasis.revision } : {}),
@@ -2747,8 +2750,8 @@ async function overwriteHistoryEntry(id: string, expectedSchemeRevision?: number
       lastPersistedDraft = cloneDraftAsPlainJson({ ...draft, loadedSchemeId: id, loadedSchemeRevision: result.schemeRevision })
       if (draft.panelState) lastSavedPanelState = cloneDraftAsPlainJson(draft.panelState)
     }
-    await refreshCatalogSnapshot()
-    const message = `已用当前配置覆盖「${existing.name}」`
+    const refreshed = await refreshCatalogSnapshot(true).then(() => true, () => false)
+    const message = !refreshed ? '已保存，但目录刷新失败，请点「刷新目录」' : `已用当前配置覆盖「${existing.name}」`
     historyMessage.value = message
     return { ok: true, message }
   } catch (error) {
@@ -2763,30 +2766,32 @@ async function overwriteHistoryEntry(id: string, expectedSchemeRevision?: number
   }
 }
 
-/** 冲突后重新读取：刷新投影与基准版本，仍保留同一次写入候选 */
+// 重新读取只绑定这次展示的名称、路径和正文版本，不改变编辑器已加载的版本。
 async function reloadSchemeSaveConflict(): Promise<void> {
   const pending = schemeSaveConflict.value
-  await refreshCatalogSnapshot()
   if (!pending) return
-  const latest = catalogSnapshot.value?.schemeRevisions[pending.view.id]
-  if (latest == null) {
+  await refreshCatalogSnapshot(true)
+  const snapshot = catalogSnapshot.value
+  if (!snapshot || pending !== schemeSaveConflict.value) return
+  const row = snapshot.schemeList.find(entry => entry.id === pending.view.id)
+  if (!row) {
     schemeSaveConflict.value = null
-    historyMessage.value = `「${pending.view.name}」已不在方案库中，本次编辑仍保留在当前页面。`
-    return
+    throw new Error(`「${pending.view.name}」已不在方案库中，本次编辑仍保留在当前页面。`)
   }
-  const message = `已重新读取「${pending.view.name}」（版本 ${latest}）；确认后点「重试保存」覆盖。`
+  const message = `已重新读取「${row.folder}/${row.name}」（版本 ${row.revision}），确认后点「重试保存」覆盖。`
   schemeSaveConflict.value = {
     ...pending,
-    view: { ...pending.view, message },
-    expectedRevision: latest,
+    view: { id: row.id, name: row.name, message },
+    expectedRevision: row.revision,
+    confirmed: catalogExpectedFromSnapshot(snapshot, { schemeIds: [row.id] }),
   }
   historyMessage.value = message
 }
 
-/** 明确重试：只核对冲突时看到的实际版本；再次冲突保留新基准并通知 */
 async function retrySchemeSaveConflict(): Promise<SchemeSaveOutcome> {
   const pending = schemeSaveConflict.value
   if (!pending) return { ok: false, message: '没有待重试的覆盖' }
+  if (!pending.confirmed) return { ok: false, message: '请先重新读取并核对方案名称、目录和版本。' }
   const liveDraft = captureWorkingDraft()
   const frozen = pending.v4Draft
   const keepPageEdits = !liveDraft || !frozen || savedDraftRevision !== frozen.revision
@@ -2797,11 +2802,12 @@ async function retrySchemeSaveConflict(): Promise<SchemeSaveOutcome> {
       schemeId: pending.view.id,
       entry: cloneDraftAsPlainJson(pending.candidate),
       expectedSchemeRevision: pending.expectedRevision,
+      expected: pending.confirmed,
       makeCurrent: Boolean(draft),
       ...(draft && frozen ? { draft, expectedDraftRevision: frozen.revision } : {}),
     })
     schemeSaveConflict.value = null
-    await refreshCatalogSnapshot()
+    const refreshed = await refreshCatalogSnapshot(true).then(() => true, () => false)
     savedDraftRevision = result.draftRevision ?? savedDraftRevision
     if (draft) {
       activeHistoryId.value = result.entry.id
@@ -2809,7 +2815,7 @@ async function retrySchemeSaveConflict(): Promise<SchemeSaveOutcome> {
       lastPersistedDraft = cloneDraftAsPlainJson({ ...draft, loadedSchemeId: result.entry.id, loadedSchemeRevision: result.schemeRevision })
       if (draft.panelState) lastSavedPanelState = cloneDraftAsPlainJson(draft.panelState)
     }
-    const message = keepPageEdits
+    const message = !refreshed ? '已保存，但目录刷新失败，请点「刷新目录」' : keepPageEdits
       ? `已用上次确认的配置覆盖「${pending.view.name}」；当前编辑保持不变`
       : `已用当前配置覆盖「${pending.view.name}」`
     historyMessage.value = message
@@ -3432,7 +3438,7 @@ defineExpose({ scrollToSection })
       :save-conflict="schemeSaveConflictView"
       :retry-save-conflict="retrySchemeSaveConflict"
       :reload-save-conflict="reloadSchemeSaveConflict"
-      :refresh-catalog="refreshCatalogSnapshot"
+      :refresh-catalog="() => refreshCatalogSnapshot(true)"
       :clear-loaded="onClearLoadedScheme"
       :import-scheme-pack="importSchemePack"
       :use-shared-scheme-preset="useSharedSchemePreset"

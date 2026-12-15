@@ -1,3 +1,4 @@
+import { DirectoryTree, decodeBody, decodeList, type CalculatorStorageDirectoryRecord, type StoredBody, type StoredList } from './calculatorDirectory'
 /**
  * 计算页本机存档完整只读备份、隔离恢复验证与失败演练（方案身份改造单元三）
  *
@@ -108,6 +109,42 @@ function readDraftRevisionFrom(records: readonly unknown[]): number | null {
 
 function computeOverallDigest(stores: readonly CalculatorStorageBackupStore[]): string {
   return stableDigest(stores.map((store) => `${store.name}#${store.digest}`).join('|'))
+}
+
+export function planCalculatorV4Rollback(source: CalculatorStorageBackup): CalculatorStorageBackup {
+  if (source.databaseVersion !== 5 || !source.storeRevision || source.digest !== computeOverallDigest(source.stores)) {
+    throw new CalculatorStorageBackupError('回退需要有效的 v5 完整快照')
+  }
+  const index = new Map(source.stores.map(store => [store.name, store]))
+  for (const name of ['directories','schemeList','schemes','draft','meta','customSkills','customGroups','schemeQuarantine','schemeQuarantineList']) {
+    const store = index.get(name)
+    if (!store || store.recordCount !== store.records.length || store.digest !== digestRecords(store.records))
+      throw new CalculatorStorageBackupError('快照缺失或校验失败：' + name)
+  }
+  const tree = new DirectoryTree(index.get('directories')!.records as CalculatorStorageDirectoryRecord[])
+  const bodies = index.get('schemes')!.records as StoredBody[]
+  const list = index.get('schemeList')!.records as StoredList[]
+  const rows = new Map(list.map(row => [row.id,row]))
+  if (rows.size !== bodies.length || list.length !== bodies.length) throw new CalculatorStorageBackupError('正文和列表条数不符')
+  for (const body of bodies) {
+    const item = rows.get(body.id)
+    if (!item || !tree.paths.has(body.parentId) || item.parentId !== body.parentId ||
+        item.locationRevision !== body.locationRevision || item.name !== body.entry.name ||
+        item.order !== body.entry.order || item.revision !== body.revision || body.id !== body.entry.id) {
+      throw new CalculatorStorageBackupError('无法还原方案：' + body.id)
+    }
+  }
+  const directories = [...tree.nodes.values()].map(node => ({
+    path: tree.path(node.id), order: node.order, createdAt: node.createdAt, revision: source.storeRevision,
+  })).sort((a,b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+  const changed = new Map<string,unknown[]>([['directories', directories],
+    ['schemes', bodies.map(row => decodeBody(tree,row))], ['schemeList', list.map(row => decodeList(tree,row))]])
+  const stores = source.stores.map(store => {
+    const records = changed.get(store.name) ?? store.records
+    return { ...store, keyPath: store.name === 'directories' ? 'path' : store.keyPath,
+      records, recordCount: records.length, digest: digestRecords(records) }
+  })
+  return { ...source, databaseVersion: 4, stores, digest: computeOverallDigest(stores) }
 }
 
 /** 将最新 v4 快照转换为独立 v3 恢复输入。失败不改原库或原快照。 */

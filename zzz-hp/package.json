@@ -24,7 +24,7 @@
     "test:calculator-storage-migration": "npx vite-node scripts/test-calculator-storage-migration.mjs",
     "test:calculator-scheme-identity-v4": "npx vite-node scripts/test-calculator-scheme-identity-v4-initial.mjs && npx vite-node scripts/test-calculator-scheme-identity-v4-writes.mjs && npx vite-node scripts/test-calculator-scheme-identity-v4-catalog.mjs && npx vite-node scripts/test-calculator-scheme-identity-v4-pack.mjs && npx vite-node scripts/test-calculator-scheme-identity-v4-page-wiring.mjs && npx vite-node scripts/test-calculator-scheme-identity-v4-boundaries.mjs",
     "test:calculator-scheme-identity-v3": "npx vite-node scripts/test-calculator-scheme-identity-storage.mjs && npx vite-node scripts/test-calculator-scheme-identity-versionchange.mjs && npx vite-node scripts/test-calculator-scheme-identity-backup.mjs && npx vite-node scripts/test-calculator-scheme-identity-backup-isolation.mjs && npx vite-node scripts/test-calculator-scheme-identity-exchange.mjs",
-    "test:calculator-scheme-identity": "npm run test:calculator-scheme-identity-v3 && npm run test:calculator-scheme-identity-v4",
+    "test:calculator-scheme-identity": "npm run test:calculator-scheme-identity-v3 && npm run test:calculator-scheme-identity-v4 && npx vite-node scripts/test-calculator-directory-identity.mjs",
     "test:custom-catalog-concurrency": "npx vite-node scripts/test-custom-catalog-concurrency.mjs",
     "test:damage-calc-catalog": "npx vite-node scripts/test-damage-calc-catalog.mjs",
     "test:damage-calc-catalog-stale-tab": "npx vite-node scripts/test-damage-calc-catalog-stale-tab.mjs",

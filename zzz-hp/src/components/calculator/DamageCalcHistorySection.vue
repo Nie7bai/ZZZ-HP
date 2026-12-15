@@ -25,7 +25,7 @@ import {
   type CatalogMutationResult,
   type CatalogSnapshot,
 } from '@/utils/damageCalcCatalog'
-import { StorageVersionConflictError } from '@/utils/calculatorStorage'
+import { StorageVersionConflictError, getDefaultCalculatorStorage, CalculatorV4WriteRejectedError } from '@/utils/calculatorStorage'
 import type { CatalogDraftUnlink, ExpectedStorageVersions, SchemeListEntry } from '@/utils/calculatorStorage'
 import type { SchemeSaveConflictView, SchemeSaveOutcome } from '@/types/schemeLibraryBridge'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
@@ -67,9 +67,9 @@ const props = defineProps<{
   activeEntryId?: string
   message?: string
   /** 保存当前配置；等 IndexedDB 事务成功后才返回 ok */
-  saveScheme: (payload: { name: string; folder: string; expectedFolderRevision: number }) => Promise<SchemeSaveOutcome>
+  saveScheme: (payload: { name: string; folder: string; expectedFolderRevision: number; expected: ExpectedStorageVersions }) => Promise<SchemeSaveOutcome>
   /** 覆盖指定方案；核对这张卡片展示时的 revision */
-  overwriteScheme: (id: string, expectedSchemeRevision: number) => Promise<SchemeSaveOutcome>
+  overwriteScheme: (id: string, expectedSchemeRevision: number, expected?: ExpectedStorageVersions) => Promise<SchemeSaveOutcome>
   /** 按 ID 读取一份 IDB 正文并应用 */
   loadScheme: (id: string) => Promise<SchemeSaveOutcome>
   /** 覆盖版本冲突：保留同一次写入，提供重新读取与明确重试 */
@@ -188,6 +188,17 @@ watch(searchQuery, () => {
   revision.value++
 })
 const currentFolder = ref('')
+let destinationRemoved = false
+let pasteDestination: CatalogSnapshot | undefined
+let renameBasis: ExpectedStorageVersions | undefined
+function folderItem(path: string): CatalogItemTarget {
+  return { kind: 'folder', id: props.catalogSnapshot?.folderNodes[path]?.id ?? '', path }
+}
+function destinationAvailable() {
+  if (!destinationRemoved) return true
+  formMessage.value = '原目录已移除，请重新选择目的目录'
+  return false
+}
 const modalOpen = ref(false)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const formMessage = ref('')
@@ -260,7 +271,18 @@ const revision = ref(0)
 
 watch(
   () => props.catalogSnapshot,
-  () => {
+  (now, previous) => {
+    if (previous?.folderNodes && now?.folderNodes) {
+      const paths = new Map(Object.entries(now.folderNodes).map(([path,node]) => [node.id,path]))
+      let path = currentFolder.value
+      const old = previous.folderNodes[path]
+      while (path && !paths.has(previous.folderNodes[path]?.id ?? '')) path = parentFolder(path)
+      currentFolder.value = paths.get(previous.folderNodes[path]?.id ?? '') ?? ''
+      if (old && !paths.has(old.id)) {
+        destinationRemoved = true
+        formMessage.value = '原目录已移除，请重新选择目的目录'
+      }
+    }
     revision.value++
   },
 )
@@ -296,7 +318,7 @@ function describeCatalogFailure(error: unknown): string {
 /**
  * 整理写入的预期版本（都取自界面当前展示的那份快照）：
  * - 单份方案操作传该方案在界面上的 revision；
- * - 目录树、排序与批量操作传界面上的整库 storeRevision；
+ * - 目录树、排序与批量操作冻结当前列表及位置，按动作提取保护范围。
  * 数据层仍以 `damageCalcCatalog.ts` 的事务计划为准，这里只声明「基于哪份展示快照」。
  */
 function entryDisplayName(id: string): string {
@@ -317,7 +339,6 @@ function displayedCatalogExpected(): ExpectedStorageVersions | undefined {
   const snapshot = props.catalogSnapshot
   if (!snapshot) return undefined
   return catalogExpectedFromSnapshot(snapshot, {
-    includeStoreRevision: true,
     schemeIds: snapshot.schemeList.map((entry) => entry.id),
     folderPaths: Object.keys(snapshot.directories),
   })
@@ -348,14 +369,17 @@ async function runCatalogMutation(
     if (result.deletedSchemeIds?.length) {
       emit('catalog-items-deleted', result.deletedSchemeIds, result.draftUnlink)
     }
-    await props.refreshCatalog()
-    await refreshStorageEstimate()
+    if (!(await reloadCatalogSnapshot())) {
+      formMessage.value = '已保存，但目录刷新失败。请点「刷新目录」，无需重复操作'
+      return result
+    }
+    void refreshStorageEstimate()
     formMessage.value = result.changed
       ? describeSuccess(result)
       : '未发生变化（可能已被其他标签页更新）'
     return result
   } catch (error) {
-    if (error instanceof StorageVersionConflictError && !(await reloadCatalogSnapshot())) {
+    if ((error instanceof StorageVersionConflictError || error instanceof CalculatorV4WriteRejectedError) && !(await reloadCatalogSnapshot())) {
       // 冲突后重读失败：明确要求手动刷新，避免继续用旧展示版本重试
       formMessage.value = '操作失败：方案库已被其他标签页更新，请点「刷新目录」读取最新版本后重新操作'
       return null
@@ -558,14 +582,14 @@ function closeModal() {
 // ============ 保存（新建） ============
 async function saveCurrent() {
   const snapshot = props.catalogSnapshot
-  if (creatingItem.value || !snapshot) return
+  if (creatingItem.value || !snapshot || !destinationAvailable()) return
   const folder = currentFolder.value
   const name = nextCatalogCreationName(snapshot, folder, 'scheme')
   const fromEventSave = openedForEventSave.value
   creatingItem.value = true
   formMessage.value = '正在保存…'
   try {
-    const result = await props.saveScheme({ name, folder, expectedFolderRevision: snapshot.folderRevisions[folder] ?? 0 })
+    const result = await props.saveScheme({ name, folder, expected: catalogExpectedFromSnapshot(snapshot), expectedFolderRevision: snapshot.folderRevisions[folder] ?? 0 })
     formMessage.value = result.message || (result.ok ? '已保存' : '保存失败')
     if (!result.ok) return
     if (fromEventSave && openedForEventSave.value) {
@@ -619,6 +643,7 @@ function overwriteEntry(entry: SchemeListEntry) {
   const id = entry.id
   const name = entry.name || '该方案'
   // 卡片点击时冻结目标 ID 与界面展示的正文版本；确认期间的位置/正文变化由事务核对。
+  const expected = displayedSchemeExpected(id)
   const expectedSchemeRevision = props.catalogSnapshot?.schemeRevisions[id] ?? 0
   confirmThen(
     {
@@ -629,7 +654,7 @@ function overwriteEntry(entry: SchemeListEntry) {
     },
     async () => {
       formMessage.value = '正在覆盖…'
-      const result = await props.overwriteScheme(id, expectedSchemeRevision)
+      const result = await props.overwriteScheme(id, expectedSchemeRevision, expected)
       formMessage.value = result.message || (result.ok ? '已覆盖' : '覆盖失败')
     },
   )
@@ -637,8 +662,12 @@ function overwriteEntry(entry: SchemeListEntry) {
 
 async function handleReloadConflict() {
   formMessage.value = '正在重新读取…'
-  await props.reloadSaveConflict?.()
-  formMessage.value = '已重新读取，确认后点「重试保存」。'
+  try {
+    await props.reloadSaveConflict?.()
+    formMessage.value = '已重新读取，确认后点「重试保存」。'
+  } catch (error) {
+    formMessage.value = describeCatalogFailure(error)
+  }
 }
 
 async function handleRetryConflict() {
@@ -678,6 +707,7 @@ function copyEntry(id: string) {
 }
 
 function startRenameScheme(entry: SchemeListEntry) {
+  renameBasis = displayedSchemeExpected(entry.id)
   renamingSchemePath.value = entry.id
   renamingSchemeValue.value = entry.name
   nextTick(() => {
@@ -698,12 +728,12 @@ function commitRenameScheme() {
   if (name === (entry?.name || baseName(id))) return
   const folder = entry?.folder || parentFolder(id)
   const conflict = catalogNameConflictType(props.catalogSnapshot, folder, name, 'scheme')
-  if (conflict) {
+  if (conflict === 'scheme') {
     formMessage.value = `当前目录下已存在同名方案「${name}」，请使用其他名称`
     return
   }
   void runCatalogMutation(
-    () => renameCatalogScheme({ path: id, name, expected: displayedSchemeExpected(id) }),
+    () => renameCatalogScheme({ path: id, name, expected: renameBasis }),
     () => `方案已改名为「${name}」`,
   ).then((result) => {
     // 被拦后保留用户输入：恢复内联重命名，便于按刷新后的版本重新操作
@@ -749,6 +779,8 @@ const schemeCountTotal = computed(() => props.catalogSnapshot?.schemeList.length
 
 function enterFolder(path: string) {
   currentFolder.value = path
+  destinationRemoved = false
+  if (clipboard.value) pasteDestination = displayedCatalogExpected()?.basis
 }
 
 // 整理模式下点击目录卡本体（非复选框、非重命名编辑中）→ 钻入该目录
@@ -766,7 +798,7 @@ function onSchemeMetaClick(entry: SchemeListEntry) {
 
 async function startNewFolder() {
   const snapshot = props.catalogSnapshot
-  if (creatingItem.value || !snapshot) return
+  if (creatingItem.value || !snapshot || !destinationAvailable()) return
   const folder = currentFolder.value
   const name = nextCatalogCreationName(snapshot, folder, 'dir')
   const path = schemePath(folder, name)
@@ -805,15 +837,13 @@ function deleteFolderByName(path: string) {
         () => `已删除目录「${name}」`,
       )
       if (!result) return
-      if (currentFolder.value === path || currentFolder.value.indexOf(path + '/') === 0) {
-        currentFolder.value = parentFolder(path)
-      }
       selectedItems.value = selectedItems.value.filter(item => item.kind !== 'folder' || item.path !== path)
     },
   )
 }
 
 function startRenameFolder(path: string) {
+  renameBasis = displayedCatalogExpected()
   renamingFolder.value = path
   renamingFolderValue.value = baseName(path)
   nextTick(() => {
@@ -838,7 +868,7 @@ function commitRenameFolder() {
   }
   void (async () => {
     const result = await runCatalogMutation(
-      () => renameCatalogFolder({ path, name, expected: displayedCatalogExpected() }),
+      () => renameCatalogFolder({ path, name, expected: renameBasis }),
       () => `目录已改名为「${name}」`,
     )
     if (!result) {
@@ -846,13 +876,6 @@ function commitRenameFolder() {
       renamingFolder.value = path
       renamingFolderValue.value = name
       return
-    }
-    if (!result.changed) return
-    // 若重命名了当前所在目录或其祖先，同步当前目录位置
-    const renamed = schemePath(parentFolder(path), name)
-    if (currentFolder.value === path) currentFolder.value = renamed
-    else if (currentFolder.value.indexOf(path + '/') === 0) {
-      currentFolder.value = renamed + currentFolder.value.slice(path.length)
     }
   })()
 }
@@ -867,7 +890,7 @@ function toggleManage() {
 }
 
 function targetKey(item: CatalogItemTarget): string {
-  return item.kind === 'scheme' ? `scheme:${item.id}` : `folder:${item.path}`
+  return `${item.kind}:${item.id}`
 }
 
 function isSelected(target: CatalogItemTarget) {
@@ -881,7 +904,7 @@ function toggleSelect(target: CatalogItemTarget) {
 
 function selectAllInFolder() {
   const here: CatalogItemTarget[] = [
-    ...subFolders.value.map((path): CatalogItemTarget => ({ kind: 'folder', path })),
+    ...subFolders.value.map((path): CatalogItemTarget => folderItem(path)),
     ...currentEntries.value.map((e): CatalogItemTarget => ({ kind: 'scheme', id: e.id })),
   ]
   if (here.length > 0 && here.every(isSelected)) {
@@ -906,7 +929,7 @@ function batchDelete() {
       formMessage.value = '正在删除…'
       const result = await runCatalogMutation(
         () => deleteCatalogItems({ targets, expected }),
-        () => `已删除 ${targets.length} 项`,
+        result => `已删除 ${result.count} 项`,
       )
       if (!result) return
       selectedItems.value = []
@@ -917,12 +940,14 @@ function batchDelete() {
 
 function batchCopy() {
   if (selectedItems.value.length === 0) return
+  pasteDestination = undefined
   clipboard.value = { op: 'copy', targets: selectedItems.value.slice(), expected: displayedCatalogExpected() }
   formMessage.value = `已复制 ${selectedItems.value.length} 项，切换到目标目录后点“粘贴”移动`
 }
 
 function batchCut() {
   if (selectedItems.value.length === 0) return
+  pasteDestination = undefined
   clipboard.value = { op: 'cut', targets: selectedItems.value.slice(), expected: displayedCatalogExpected() }
   formMessage.value = `已剪切 ${selectedItems.value.length} 项，切换到目标目录后点“粘贴”移动`
 }
@@ -936,16 +961,10 @@ function paste() {
   const op = pending.op
   const targets = pending.targets
   const targetFolder = currentFolder.value
-  const current = displayedCatalogExpected()
-  const source = pending.expected
-  const expected = {
-    storeRevision: current?.storeRevision,
-    schemeRevisions: source?.schemeRevisions,
-    folderRevisions: [
-      ...(source?.folderRevisions ?? []).filter(item => item.path !== targetFolder),
-      ...(current?.folderRevisions ?? []).filter(item => item.path === targetFolder),
-    ],
-  }
+  if (!destinationAvailable()) return
+  pasteDestination ??= displayedCatalogExpected()?.basis
+  if (!pasteDestination || !pending.expected?.basis) return
+  const expected = { ...pending.expected, destination: pasteDestination }
   void (async () => {
     formMessage.value = op === 'copy' ? '正在粘贴…' : '正在移动…'
     const result = await runCatalogMutation(
@@ -956,7 +975,7 @@ function paste() {
           targetFolder,
           expected,
         }),
-      result => (op === 'copy' ? `已复制 ${targets.length} 项` : `已移动 ${result.movedCount} 项`),
+      result => (op === 'copy' ? `已复制 ${result.count} 项` : `已移动 ${result.movedCount} 项`),
     )
     if (!result) return
     clipboard.value = null
@@ -988,7 +1007,7 @@ function loadedEntry(): SchemeListEntry | undefined {
 
 function jumpToLoadedFolder() {
   const e = loadedEntry()
-  if (e) currentFolder.value = normFolder(e.folder || '')
+  if (e) enterFolder(normFolder(e.folder || ''))
 }
 
 /** 清空当前页面上的方案配置（不删方案库条目） */
@@ -1033,6 +1052,15 @@ function formatImportResult(result: DamageCalcHistoryImportResult): string {
 
 function describePackFailure(error: unknown): string {
   return error instanceof Error && error.message ? error.message : String(error ?? '未知错误')
+}
+
+async function downloadLocationEvidence(kind: string, id: string) {
+  try {
+    const evidence = await getDefaultCalculatorStorage().readDirectoryEvidence(kind, id)
+    downloadJsonFile(JSON.stringify(evidence), 'zzz-hp-目录追溯-' + Date.now() + '.json')
+  } catch (error) {
+    formMessage.value = describeCatalogFailure(error)
+  }
 }
 
 async function downloadQuarantinedScheme(id: string) {
@@ -1411,6 +1439,15 @@ defineExpose({
         </div>
 
         <div v-show="libraryTab === 'mine'" class="scheme-mine-panel">
+        <details v-if="catalogSnapshot?.issues?.length" class="scheme-quarantine">
+          <summary>已隔离位置异常的目录或方案 · {{ catalogSnapshot.issues.length }} 条</summary>
+          <ul>
+            <li v-for="item in catalogSnapshot.issues" :key="item.kind + item.id">
+              {{ item.kind === 'folder' ? '目录' : '方案' }} {{ item.id }} · {{ item.reason }}
+              <button type="button" @click="downloadLocationEvidence(item.kind, item.id)">导出追溯</button>
+            </li>
+          </ul>
+        </details>
         <details v-if="catalogSnapshot?.quarantinedSchemes.length" class="scheme-quarantine">
           <summary>已隔离（损坏） · {{ catalogSnapshot.quarantinedSchemes.length }} 条</summary>
           <p>隔离方案只读，不影响其他方案。可导出原始记录和已知依赖，用于离线追溯。</p>
@@ -1508,7 +1545,7 @@ defineExpose({
             type="button"
             class="bc-seg"
             :class="{ current: currentFolder === '' }"
-            @click="currentFolder = ''"
+            @click="enterFolder('')"
           >
             根目录
           </button>
@@ -1518,7 +1555,7 @@ defineExpose({
               type="button"
               class="bc-seg"
               :class="{ current: currentFolder === seg.path }"
-              @click="currentFolder = seg.path"
+              @click="enterFolder(seg.path)"
             >
               {{ seg.name }}
             </button>
@@ -1563,8 +1600,8 @@ defineExpose({
                   <input
                     type="checkbox"
                     class="scheme-check"
-                    :checked="isSelected({ kind: 'folder', path: dir })"
-                    @change="toggleSelect({ kind: 'folder', path: dir })"
+                    :checked="isSelected(folderItem(dir))"
+                    @change="toggleSelect(folderItem(dir))"
                   />
                 </label>
                 <div class="scheme-meta dir-meta" @click="onDirMetaClick(dir)">

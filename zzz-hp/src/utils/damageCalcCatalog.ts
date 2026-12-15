@@ -4,8 +4,8 @@
  * 边界：
  * - 只处理数据层；不接 Vue、不读写旧 localStorage 键、不碰计算与方案包；
  * - 轻量目录快照（列表投影 / 目录 / 当前方案 / 版本）一次只读事务读出，不含正文；
- * - 常规按 ID 读取正文；只有目录树复制/移动、引用查询等确实需要的操作才批量读取；
- * - 方案使用稳定 ID，目录按路径与版本校验。
+ * - 常规按 ID 读取正文；只有目录树复制、引用查询等确实需要的操作才批量读取；
+ * - 方案使用稳定 ID，目录按永久 ID 和祖先链校验。
  */
 import {
   getDefaultCalculatorStorage,
@@ -26,6 +26,7 @@ import {
 } from '@/utils/damageCalcHistory'
 import type { DamageCalcHistoryEntry, DamageCalcWorkingDraft, SchemeStore } from '@/types/damageCalcHistory'
 import {
+  v4Expected,
   copyCatalogFolderV4,
   copyCatalogSchemeV4,
   createCatalogFolderV4,
@@ -51,6 +52,8 @@ export interface CatalogMutationResult {
   /** v4 只通报删除的真实方案 ID，不再转发旧路径映射。 */
   deletedSchemeIds?: string[]
   draftUnlink?: import('./calculatorStorage').CatalogDraftUnlink
+  affectedIds?: string[]
+  count?: number
   movedCount?: number
   changed: boolean
   currentSchemeId: string | null
@@ -125,7 +128,7 @@ export function catalogExpectedFromSnapshot(
   snapshot: CatalogSnapshot,
   selection: CatalogExpectedSelection = {},
 ): ExpectedStorageVersions {
-  const expected: ExpectedStorageVersions = {}
+  const expected: ExpectedStorageVersions = { basis: JSON.parse(JSON.stringify(snapshot)) }
   if (selection.includeStoreRevision) expected.storeRevision = snapshot.storeRevision
   if (selection.schemeIds?.length) {
     const folders = new Map(snapshot.schemeList.map(item => [item.id, item.folder]))
@@ -183,23 +186,17 @@ async function relocateCatalogItem(
   const storage = resolveStorage(input.storage)
   const snapshot = await storage.readCatalogSnapshot()
   const item = snapshot.schemeList.find(entry => entry.id === input.path)
-  if (!item) return { changed: false, currentSchemeId: snapshot.currentSchemeId, storeRevision: snapshot.storeRevision }
+  if (!item) throw new Error('所选方案已不存在')
+  if (item.name === (name ?? item.name) && item.folder === (folder ?? item.folder)) {
+    return { changed: false, currentSchemeId: snapshot.currentSchemeId, storeRevision: snapshot.storeRevision }
+  }
   const target = folder === undefined ? item.folder : normFolder(folder)
-  const seen = input.expected
-  const source = seen?.schemeRevisions?.find(row => row.id === item.id)
-  const revisionOf = (path: string) => seen?.folderRevisions?.find(row => row.path === path)?.revision
-    ?? snapshot.folderRevisions[path] ?? 0
-  const result = await storage.relocateSchemeV4({
-    schemeId: item.id,
-    from: { folder: source?.folder ?? item.folder, name: item.name },
-    to: { folder: target, name: name ?? item.name },
-    expected: {
-      schemeRevision: source?.revision ?? item.revision,
-      sourceFolderRevision: revisionOf(item.folder),
-      targetFolderRevision: revisionOf(target),
-    },
+  const result = await storage.commitSchemeIdentityBatchV4({
+    relocateSchemes: [{ schemeId: item.id, from: { folder: item.folder, name: item.name },
+      to: { folder: target, name: name ?? item.name } }],
+    expected: v4Expected(snapshot, input.expected, [item.folder], [item.id], false, [], target),
   })
-  return { changed: true, currentSchemeId: snapshot.currentSchemeId, storeRevision: result.storeRevision }
+  return { changed: true, count: 1, affectedIds: [item.id], currentSchemeId: snapshot.currentSchemeId, storeRevision: result.storeRevision }
 }
 
 export interface CatalogReorderInput extends CatalogMutationOptions {
@@ -223,7 +220,7 @@ export async function reorderCatalogFolder(
 
 export type CatalogItemTarget =
   | { kind: 'scheme'; id: string }
-  | { kind: 'folder'; path: string }
+  | { kind: 'folder'; id: string; path: string }
 
 type CatalogItemSelection = { targets: readonly CatalogItemTarget[] }
 export type CatalogDeleteItemsInput = CatalogMutationOptions & CatalogItemSelection
@@ -351,7 +348,9 @@ export interface CatalogV4CreateInput extends CatalogMutationOptions {
 /** v4 新建：返回事务实际分配的本机 ID；同名冲突只拒绝，不转成覆盖。 */
 export async function createCatalogSchemeV4(input: CatalogV4CreateInput) {
   const { storage, ...rest } = input
-  return resolveStorage(storage).createSchemeV4(rest)
+  const view = input.expected?.basis
+  return resolveStorage(storage).createSchemeV4({ ...rest, expected: view
+    ? v4Expected(view, input.expected, [], [], false, [], input.entry.folder) : input.expected })
 }
 
 export interface CatalogV4OverwriteInput extends CatalogMutationOptions {
@@ -369,7 +368,9 @@ export interface CatalogV4OverwriteInput extends CatalogMutationOptions {
 /** v4 显式覆盖：目标 ID 与正文版本冻结，可在同一事务写草稿与当前项。 */
 export async function overwriteCatalogSchemeV4(input: CatalogV4OverwriteInput) {
   const { storage, ...rest } = input
-  return resolveStorage(storage).overwriteSchemeV4(rest)
+  const view = input.expected?.basis
+  return resolveStorage(storage).overwriteSchemeV4({ ...rest, expected: view
+    ? v4Expected(view, input.expected, [], [input.schemeId]) : input.expected })
 }
 
 export interface CatalogV4SelectInput extends CatalogMutationOptions {
@@ -401,7 +402,7 @@ export async function relocateCatalogSchemeV4(input: {
   schemeId: string
   from: { folder: string; name: string }
   to: { folder: string; name: string; order?: number }
-  expected: { schemeRevision: number; sourceFolderRevision: number; targetFolderRevision: number }
+  expected: { basis: CatalogSnapshot; schemeRevision: number; sourceFolderRevision: number; targetFolderRevision: number }
 }) {
   const { storage, ...rest } = input
   return resolveStorage(storage).relocateSchemeV4(rest)

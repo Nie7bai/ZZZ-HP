@@ -36,7 +36,7 @@ import {
 /** 可读的数据库结构：对象仓库与主键。命名属于 Spec 的可裁量区。 */
 export const CALCULATOR_STORAGE_SCHEMA = {
   databaseName: 'zzz-hp-calculator-storage',
-  version: 4,
+  version: 5,
   stores: {
     /** 方案正文，按业务 ID 存整条 `DamageCalcHistoryEntry` */
     schemes: { keyPath: 'id' },
@@ -44,8 +44,8 @@ export const CALCULATOR_STORAGE_SCHEMA = {
     schemeQuarantineList: { keyPath: 'id' },
     /** 方案列表投影：只含列表、统计和队伍概要，不含正文 */
     schemeList: { keyPath: 'id' },
-    /** 目录节点（含根目录空串记录，用于目录版本） */
-    directories: { keyPath: 'path' },
+    /** 目录节点（含 root 记录，用于目录版本） */
+    directories: { keyPath: 'id' },
     /** 工作草稿：`body` / `slots` / `meta` 三条记录分开落盘 */
     draft: { keyPath: 'part' },
     /** 全局元数据：完成标记、当前方案、整库版本 */
@@ -142,12 +142,9 @@ export interface SchemeListEntry {
 }
 
 /** 目录节点记录 */
-export interface CalculatorStorageDirectoryRecord {
-  path: string
-  createdAt: number
-  order: number
-  revision: number
-}
+export type { CalculatorStorageDirectoryRecord } from './calculatorDirectory'
+import { ROOT, migrationOrders, readTree, refreshTree, decodeBody, decodeList, encodeBody, encodeList,
+  type Location, type StoredBody, type StoredList, type CalculatorStorageDirectoryRecord, type DirectoryTree } from './calculatorDirectory'
 
 /** 方案正文记录（版本随正文一起落盘，读取单份即可拿到） */
 export interface StoredSchemeRecord {
@@ -209,6 +206,9 @@ export interface CalculatorStorageVersions {
 
 /** 普通保存可选带的预期版本（只用到的字段才会被检查） */
 export interface ExpectedStorageVersions {
+  basis?: CalculatorCatalogSnapshot
+  destination?: CalculatorCatalogSnapshot
+  locations?: Array<{ kind: 'folder' | 'scheme'; id: string; name: string; parentId: string | null; locationRevision: number }>
   storeRevision?: number
   draftRevision?: number
   schemeRevisions?: { id: string; revision: number; folder?: string }[]
@@ -238,6 +238,9 @@ export interface SchemeSkillReference {
 
 /** 轻量目录快照：列表投影、目录、当前方案与版本都在同一只读事务内读出，不含方案正文 */
 export interface CalculatorCatalogSnapshot {
+  folderNodes: Record<string, CalculatorStorageDirectoryRecord>
+  schemeLocations: Record<string, Location>
+  issues: Array<{ kind: string; id: string; reason: string }>
   schemeList: SchemeListEntry[]
   quarantinedSchemes: SchemeQuarantineSummary[]
   directories: Record<string, SchemeFolderMeta>
@@ -276,7 +279,9 @@ export interface CalculatorStorageSnapshot {
 export type DraftWriteMode = 'full' | 'slots-only' | 'body-only'
 
 export interface CalculatorStorageDirectoryWrite {
+  sourceId?: string
   path: string
+
   createdAt?: number
   order?: number
 }
@@ -320,9 +325,7 @@ function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
   })
 }
 
-function hasOwn(object: object, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(object, key)
-}
+
 
 function nextRevision(current: number | undefined): number {
   return (current ?? 0) + 1
@@ -445,14 +448,63 @@ async function readMigrationRecord(tx: IDBTransaction): Promise<MigrationRecord 
     | undefined
 }
 
-async function readDirectoryRecord(
-  tx: IDBTransaction,
-  path: string,
-): Promise<CalculatorStorageDirectoryRecord | undefined> {
-  return (await requestToPromise(tx.objectStore('directories').get(path))) as
-    | CalculatorStorageDirectoryRecord
-    | undefined
+async function readStoredBody(tx: IDBTransaction, id: string, tree?: DirectoryTree): Promise<StoredSchemeRecord | undefined> {
+  const raw = await requestToPromise(tx.objectStore('schemes').get(id)) as StoredBody | undefined
+  if (!raw) return
+  const graph = tree ?? await readTree(tx)
+  const list = await requestToPromise(tx.objectStore('schemeList').get(id)) as StoredList | undefined
+  if (!list || list.parentId !== raw.parentId || !graph.paths.has(raw.parentId)) throw new StorageTransactionError(`方案 ${id} 已隔离：${graph.errors.get(raw.parentId) ?? '缺少父目录或投影不一致'}`)
+  return decodeBody(graph, raw)
 }
+
+async function putBody(tx: IDBTransaction, record: StoredSchemeRecord, locationRevision?: number) {
+  const tree = await readTree(tx)
+  const parentId = tree.require(record.entry.folder).id
+  const old = locationRevision === undefined
+    ? await requestToPromise(tx.objectStore('schemes').get(record.id)) as StoredBody | undefined
+    : undefined
+  const version = locationRevision ?? old?.locationRevision
+  if (!version) throw new StorageTransactionError('方案位置版本缺失')
+  const location = { parentId, locationRevision: version }
+  tx.objectStore('schemes').put(encodeBody(record, location))
+  tx.objectStore('schemeList').put(encodeList(buildSchemeListEntry(record.entry, record.revision), location))
+}
+
+async function readDirectoryRecord(tx: IDBTransaction, path: string) {
+  const node = (await readTree(tx)).node(path)
+  return node ? { ...node, revision: node.membersRevision } : undefined
+}
+
+
+// 仅遍历父 ID 索引，打开目录时不反序列化方案正文。
+function indexedParents(tx: IDBTransaction): Promise<Map<string,string>> {
+  const entries = new Map<string,string>()
+  return new Promise((resolve, reject) => {
+    const request = tx.objectStore('schemes').index('parentId').openKeyCursor()
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const cursor = request.result
+      if (!cursor) { resolve(entries); return }
+      entries.set(String(cursor.primaryKey), String(cursor.key))
+      cursor.continue()
+    }
+  })
+}
+
+async function projectedBodies(tx: IDBTransaction) {
+  const tree = await readTree(tx)
+  const rows = await requestToPromise(tx.objectStore('schemes').getAll()) as StoredBody[]
+  return rows.filter(row => tree.paths.has(row.parentId)).map(row => decodeBody(tree, row))
+}
+
+async function projectedDirectories(tx: IDBTransaction) {
+  const tree = await readTree(tx)
+  return Array.from(tree.paths, ([id, path]) => {
+    const node = tree.nodes.get(id)!
+    return { ...node, path, revision: node.membersRevision }
+  }).sort((a,b) => a.order - b.order || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+}
+
 
 async function collectVersionConflicts(
   tx: IDBTransaction,
@@ -477,10 +529,17 @@ async function collectVersionConflicts(
       actual: state.draftRevision,
     })
   }
+  for (const item of expected.locations ?? []) {
+    const tree = await readTree(tx)
+    const actual = item.kind === 'folder' ? tree.nodes.get(item.id)
+      : await requestToPromise(tx.objectStore('schemeList').get(item.id)) as StoredList | undefined
+    if (!actual || actual.parentId !== item.parentId || actual.name !== item.name ||
+        actual.locationRevision !== item.locationRevision || (item.kind === 'folder' && !tree.paths.has(item.id))) {
+      conflicts.push({ scope: item.kind, key: item.id, expected: item.locationRevision, actual: actual?.locationRevision ?? 0 })
+    }
+  }
   for (const item of expected.schemeRevisions ?? []) {
-    const record = (await requestToPromise(tx.objectStore('schemes').get(item.id))) as
-      | StoredSchemeRecord
-      | undefined
+    const record = await readStoredBody(tx, item.id)
     if (record && item.folder !== undefined && normalizeV4Folder(record.entry.folder) !== item.folder) {
       throw new CalculatorV4WriteRejectedError(
         'source-location-mismatch', `方案 ${item.id} 已移至其他目录，未写入`)
@@ -569,7 +628,7 @@ async function hasExistingV4Content(tx: IDBTransaction): Promise<boolean> {
   ])
   return schemeKeys.length > 0 || listKeys.length > 0 || draftKeys.length > 0
     || skillKeys.length > 0 || groupKeys.length > 0 || quarantineKeys.length > 0
-    || directoryKeys.some((key) => key !== '')
+    || directoryKeys.some((key) => key !== ROOT)
 }
 function putQuarantine(tx: IDBTransaction, record: SchemeQuarantineRecord): void {
   tx.objectStore('schemeQuarantine').add(record)
@@ -598,15 +657,9 @@ async function isolateDamagedStoredSchemes(tx: IDBTransaction, records: StoredSc
     requestToPromise(tx.objectStore('customGroups').getAll()),
   ])
   const listStore = tx.objectStore('schemeList')
-  const damagedProjections = await Promise.all([...ids].map((id) =>
-    requestToPromise(listStore.get(id)) as Promise<SchemeListEntry | undefined>,
-  ))
-  const affectedFolders = new Set(damagedProjections.flatMap((record) =>
-    typeof record?.folder === 'string' ? [record.folder] : [],
-  ))
+  const affectedFolders = new Set(damaged.map(({record}) => record.entry.folder))
   for (const path of affectedFolders) {
-    const directory = await readDirectoryRecord(tx, path)
-    if (directory) tx.objectStore('directories').put({ ...directory, revision: storeRevision + 1 })
+    await bumpFolderRevision(tx, path, 0, storeRevision + 1)
   }
   for (const { record, reason } of damaged) {
     putQuarantine(tx, makeQuarantineRecord({
@@ -679,6 +732,7 @@ export interface CalculatorV4CreateSchemeInput {
   /** 正文草稿；其中的 `id` 一律忽略，由本机重新分配 */
   entry: DamageCalcHistoryEntry
   /** 目标目录及必要父目录的版本；只核对真正依赖的位置，不核对整库 */
+  expected?: ExpectedStorageVersions
   expectedFolderRevisions?: CalculatorV4FolderRevisionExpectation[]
   /** 测试注入的 ID 生成器 */
   generateId?: () => string
@@ -708,6 +762,7 @@ export interface CalculatorV4OverwriteSchemeInput {
   schemeId: string
   entry: DamageCalcHistoryEntry
   expectedSchemeRevision: number
+  expected?: ExpectedStorageVersions
   expectedFolderRevisions?: CalculatorV4FolderRevisionExpectation[]
   /** 同一次动作可选保存草稿；提供草稿时必须同时核对草稿版本 */
   draft?: DamageCalcWorkingDraft
@@ -770,6 +825,7 @@ export interface CalculatorV4RelocateSchemeInput {
   from: { folder: string; name: string }
   to: { folder: string; name: string; order?: number }
   expected: {
+    basis: CalculatorCatalogSnapshot
     schemeRevision: number
     sourceFolderRevision: number
     targetFolderRevision: number
@@ -806,7 +862,9 @@ function assertV4LocalSchemeId(
 }
 
 async function readV4SchemeList(tx: IDBTransaction): Promise<SchemeListEntry[]> {
-  return requestToPromise(tx.objectStore('schemeList').getAll()) as Promise<SchemeListEntry[]>
+  const tree = await readTree(tx)
+  const rows = await requestToPromise(tx.objectStore('schemeList').getAll()) as StoredList[]
+  return rows.filter(row => tree.paths.has(row.parentId)).map(row => decodeList(tree,row))
 }
 
 async function findV4LocationOccupant(
@@ -829,9 +887,7 @@ async function readV4SchemeRecord(
   tx: IDBTransaction,
   schemeId: string,
 ): Promise<StoredSchemeRecord | null> {
-  const record = (await requestToPromise(tx.objectStore('schemes').get(schemeId))) as
-    | StoredSchemeRecord
-    | undefined
+  const record = await readStoredBody(tx, schemeId)
   if (!record || storedSchemeReason(record)) return null
   return record
 }
@@ -890,7 +946,7 @@ function throwV4FolderRevisionConflict(path: string, expected: number, actual: n
 }
 
 function assertV4ExpectedFolderRevision(
-  record: CalculatorStorageDirectoryRecord | undefined,
+  record: { revision: number } | undefined,
   path: string,
   expected: number,
 ): void {
@@ -909,6 +965,9 @@ function createSchemeInV4Transaction(
     if (!name) {
       throw new CalculatorV4WriteRejectedError('invalid-location', '新建方案缺少名称，未写入')
     }
+    if (input.expected) throwIfConflicts(await collectVersionConflicts(tx, input.expected, {
+      storeRevision: await readStoreRevision(tx), draftRevision: (await readDraftRecords(tx)).revision,
+    }))
     for (const expected of input.expectedFolderRevisions ?? []) {
       assertV4ExpectedFolderRevision(
         await readDirectoryRecord(tx, expected.path), expected.path, expected.revision)
@@ -926,12 +985,13 @@ function createSchemeInV4Transaction(
     const insertOptions = input.generateId
       ? { generateId: input.generateId, ...(input.maxIdAttempts != null ? { maxAttempts: input.maxIdAttempts } : {}) }
       : { ...(input.maxIdAttempts != null ? { maxAttempts: input.maxIdAttempts } : {}) }
+    const location = { parentId: (await readTree(tx)).require(folder).id, locationRevision: nextStoreRevision }
     const record = await identity.insertNewSchemeWithIdentity(
       tx.objectStore('schemes'),
       { ...normalizeStoredFlows(input.entry), id: '', folder, name },
-      insertOptions,
+      { ...insertOptions, location },
     )
-    tx.objectStore('schemeList').add(buildSchemeListEntry(record.entry, record.revision))
+    tx.objectStore('schemeList').add(encodeList(buildSchemeListEntry(record.entry, record.revision), location))
     const folderRevisions: Record<string, number> = {
       [folder]: await bumpFolderRevision(tx, folder, record.entry.savedAt, nextStoreRevision),
     }
@@ -1006,6 +1066,9 @@ function overwriteSchemeInV4Transaction(
     if (existing.revision !== input.expectedSchemeRevision) {
       throwV4SchemeRevisionConflict(input.schemeId, input.expectedSchemeRevision, existing.revision)
     }
+    if (input.expected) throwIfConflicts(await collectVersionConflicts(tx, input.expected, {
+      storeRevision: await readStoreRevision(tx), draftRevision: (await readDraftRecords(tx)).revision,
+    }))
     for (const expected of input.expectedFolderRevisions ?? []) {
       assertV4ExpectedFolderRevision(
         await readDirectoryRecord(tx, expected.path), expected.path, expected.revision)
@@ -1045,8 +1108,7 @@ function overwriteSchemeInV4Transaction(
       order: existing.entry.order,
     }
     const schemeRevision = nextRevision(existing.revision)
-    tx.objectStore('schemes').put({ id: input.schemeId, revision: schemeRevision, entry })
-    tx.objectStore('schemeList').put(buildSchemeListEntry(entry, schemeRevision))
+    await putBody(tx, { id: input.schemeId, revision: schemeRevision, entry })
     const storeRevision = (await readStoreRevision(tx)) + 1
     tx.objectStore('meta').put({ key: META_STORE_REVISION, value: storeRevision } satisfies StoreRevisionRecord)
     return {
@@ -1143,73 +1205,6 @@ function saveDraftInV4Transaction(
     }
   })()
 }
-function relocateSchemeInV4Transaction(
-  tx: IDBTransaction,
-  identity: SchemeIdentityModule,
-  input: CalculatorV4RelocateSchemeInput,
-): Promise<CalculatorV4RelocateSchemeResult> {
-  return (async () => {
-    assertV4LocalSchemeId(identity, input.schemeId, '改名/移动方案')
-    const existing = await readV4SchemeRecord(tx, input.schemeId)
-    if (!existing) {
-      throw new CalculatorV4WriteRejectedError(
-        'scheme-missing', `方案 ${input.schemeId} 已不存在，改名/移动未写入`)
-    }
-    if (existing.revision !== input.expected.schemeRevision) {
-      throwV4SchemeRevisionConflict(input.schemeId, input.expected.schemeRevision, existing.revision)
-    }
-    const fromFolder = normalizeV4Folder(input.from.folder)
-    const fromName = normalizeV4Name(input.from.name)
-    if (normalizeV4Folder(existing.entry.folder) !== fromFolder
-      || normalizeV4Name(existing.entry.name) !== fromName) {
-      throw new CalculatorV4WriteRejectedError(
-        'source-location-mismatch', `方案 ${input.schemeId} 已不在命令冻结的位置，未写入`)
-    }
-    const toFolder = normalizeV4Folder(input.to.folder)
-    const toName = normalizeV4Name(input.to.name)
-    if (!toName) {
-      throw new CalculatorV4WriteRejectedError('invalid-location', '目标方案缺少名称，未写入')
-    }
-    const sourceDirectory = await readDirectoryRecord(tx, fromFolder)
-    if (fromFolder !== '' && !sourceDirectory) {
-      throw new CalculatorV4WriteRejectedError(
-        'source-folder-missing', `来源目录 ${fromFolder} 已不存在，未写入`)
-    }
-    const targetDirectory = fromFolder === toFolder ? sourceDirectory : await readDirectoryRecord(tx, toFolder)
-    if (toFolder !== '' && !targetDirectory) {
-      throw new CalculatorV4WriteRejectedError(
-        'target-folder-missing', `目标目录 ${toFolder} 已不存在，未写入`)
-    }
-    assertV4ExpectedFolderRevision(sourceDirectory, fromFolder, input.expected.sourceFolderRevision)
-    assertV4ExpectedFolderRevision(targetDirectory, toFolder, input.expected.targetFolderRevision)
-    if (await findV4LocationOccupant(tx, toFolder, toName, input.schemeId)) {
-      throw new CalculatorV4WriteRejectedError(
-        'location-conflict', `目标位置 ${toFolder || '/'} / ${toName} 已被占用，未写入`)
-    }
-    const storeRevision = (await readStoreRevision(tx)) + 1
-    const entry: DamageCalcHistoryEntry = {
-      ...existing.entry,
-      folder: toFolder,
-      name: toName,
-      ...(input.to.order != null ? { order: input.to.order } : {}),
-    }
-    // 纯改名/移动保留 UUID 与正文版本；草稿和当前项都引用同一个 ID，无需改写。
-    tx.objectStore('schemes').put({ id: input.schemeId, revision: existing.revision, entry })
-    tx.objectStore('schemeList').put(buildSchemeListEntry(entry, existing.revision))
-    const folderRevisions: Record<string, number> = {}
-    folderRevisions[fromFolder] = await bumpFolderRevision(
-      tx, fromFolder, existing.entry.savedAt, storeRevision)
-    if (toFolder === fromFolder) {
-      folderRevisions[toFolder] = folderRevisions[fromFolder]!
-    } else {
-      folderRevisions[toFolder] = await bumpFolderRevision(
-        tx, toFolder, existing.entry.savedAt, storeRevision)
-    }
-    tx.objectStore('meta').put({ key: META_STORE_REVISION, value: storeRevision } satisfies StoreRevisionRecord)
-    return { entry, schemeRevision: existing.revision, folderRevisions, storeRevision }
-  })()
-}
-
 export interface CalculatorV4BatchCreateSchemeInput {
   /** 调用方临时定位键，不写入存储；用于把事务实际分配的本机 UUID 对回调用方条目 */
   clientKey: string
@@ -1292,6 +1287,7 @@ export interface CatalogDraftUnlink {
 export interface CalculatorV4BatchCommitResult {
   storeRevision: number
   draftRevision: number
+  directoryIds: Record<string, string>
   created: CalculatorV4BatchCreatedScheme[]
   updated: CalculatorV4BatchUpdatedScheme[]
   deleted: string[]
@@ -1309,6 +1305,22 @@ function commitV4IdentityBatchInTransaction(
   return (async () => {
     const storeRevision = await readStoreRevision(tx)
     const draftRead = await readDraftRecords(tx)
+    const guards = input.expected
+    if (guards?.storeRevision == null) {
+      const protectedIds = new Set(guards?.locations?.filter(row => row.kind === 'scheme').map(row => row.id))
+      const protectedPaths = new Set(guards?.folderRevisions?.map(row => row.path))
+      const protectedBodies = new Set(guards?.schemeRevisions?.map(row => row.id))
+      const newPaths = new Set(input.directories?.put?.map(row => row.path))
+      const missing = input.deleteSchemes?.some(row => !protectedIds.has(row.schemeId) || !protectedBodies.has(row.schemeId))
+        || input.updateSchemes?.length
+        || input.relocateSchemes?.some(row => !protectedIds.has(row.schemeId) ||
+          !protectedPaths.has(row.from.folder) || !protectedPaths.has(row.to.folder))
+        || input.directories?.delete?.some(row => !protectedPaths.has(row.path))
+        || input.directories?.put?.some(row => !protectedPaths.has(parentFolderPath(row.path)) &&
+          !newPaths.has(parentFolderPath(row.path)))
+        || input.createSchemes?.some(row => !protectedPaths.has(row.entry.folder) && !newPaths.has(row.entry.folder))
+      if (missing) throw new StorageTransactionError('缺少操作所需的位置或版本依据')
+    }
     throwIfConflicts(
       await collectVersionConflicts(tx, input.expected, {
         storeRevision,
@@ -1317,6 +1329,12 @@ function commitV4IdentityBatchInTransaction(
     )
     if (input.draftFromCurrentScheme && (input.draft || input.expected?.draftRevision == null)) {
       throw new CalculatorV4WriteRejectedError('draft-revision-required', '载入方案必须单独核对并一次提交草稿')
+    }
+    if (!input.createSchemes?.length && !input.updateSchemes?.length && !input.deleteSchemes?.length &&
+        !input.directories?.put?.length && !input.directories?.delete?.length && !input.relocateSchemes?.length &&
+        !input.draft && input.currentSchemeId === undefined && !input.currentSchemeClientKey && !input.draftFromCurrentScheme &&
+        !input.customSkills && !input.customGroups && !input.quarantine?.length) {
+      return { storeRevision, draftRevision: draftRead.revision, created: [], updated: [], deleted: [], folderRevisions: {}, directoryIds: {} }
     }
     const nextStoreRevision = storeRevision + 1
     const folderRevisions: Record<string, number> = {}
@@ -1330,42 +1348,56 @@ function commitV4IdentityBatchInTransaction(
       if (folderRevisions[path] != null) return
       folderRevisions[path] = await bumpFolderRevision(tx, path, fallbackCreatedAt, nextStoreRevision)
     }
+    const oldTree = await readTree(tx)
     const directoryStore = tx.objectStore('directories')
+    const parents = new Set<string>()
     for (const item of input.directories?.delete ?? []) {
-      const path = normalizeV4Folder(item.path)
-      if (path === '') {
-        throw new CalculatorV4WriteRejectedError('invalid-location', '根目录不能删除，未写入')
+      const node = oldTree.require(item.path)
+      if (node.id === ROOT) throw new StorageTransactionError('根目录不可删除')
+      if (item.expectedRevision != null && node.membersRevision !== item.expectedRevision) {
+        throwV4FolderRevisionConflict(item.path, item.expectedRevision, node.membersRevision)
       }
-      const existing = await readDirectoryRecord(tx, path)
-      if (item.expectedRevision != null) {
-        const actual = existing?.revision ?? 0
-        if (actual !== item.expectedRevision) throwV4FolderRevisionConflict(path, item.expectedRevision, actual)
-      }
-      directoryStore.delete(path)
-      delete folderRevisions[path]
-      await bump(parentFolderPath(path), 0)
+      directoryStore.delete(node.id)
+      parents.add(node.parentId!)
     }
-    for (const directory of input.directories?.put ?? []) {
+    const tree = input.directories?.put?.length || deletedFolderPaths.size ? await refreshTree(tx) : oldTree
+    const puts = [...input.directories?.put ?? []].sort((a,b) => a.path.length - b.path.length)
+    for (const directory of puts) {
       const path = normalizeV4Folder(directory.path)
-      const existing = await readDirectoryRecord(tx, path)
-      const revision = nextStoreRevision
-      directoryStore.put({
-        path,
-        createdAt: directory.createdAt ?? existing?.createdAt ?? 0,
-        order: directory.order ?? existing?.order ?? 0,
-        revision,
-      } satisfies CalculatorStorageDirectoryRecord)
-      folderRevisions[path] = revision
-      if (path !== '') await bump(parentFolderPath(path), 0)
+      if (!path) continue
+      const parent = tree.require(parentFolderPath(path))
+      const name = path.slice(path.lastIndexOf('/') + 1)
+      const existing = tree.node(path)
+      if (directory.sourceId) {
+        const source = tree.nodes.get(directory.sourceId)
+        if (!source?.parentId || !tree.paths.has(source.id) || existing && existing.id !== source.id)
+          throw new StorageTransactionError('目录源或目标已改变')
+        parents.add(source.parentId)
+        directoryStore.put({ ...source, parentId: parent.id, name, order: directory.order ?? source.order,
+          locationRevision: existing ? source.locationRevision : nextStoreRevision })
+      } else if (existing) {
+        directoryStore.put({ ...existing, order: directory.order ?? existing.order })
+      } else {
+        const node = tree.ensure(path, nextStoreRevision, identity.createLocalSchemeIdentityId, directory)
+        directoryStore.add(node)
+      }
+      parents.add(parent.id)
+    }
+    const resultTree = puts.length ? await refreshTree(tx) : tree
+    for (const [id,reason] of resultTree.errors) if (!oldTree.errors.has(id)) throw new StorageTransactionError(id + reason)
+    for (const id of parents) {
+      if (resultTree.paths.has(id)) await bump(resultTree.path(id), 0)
+    }
+    for (const {path} of puts) {
+      const node = resultTree.require(path)
+      if (node.membersRevision === nextStoreRevision) folderRevisions[path] = nextStoreRevision
     }
     const schemeStore = tx.objectStore('schemes')
     const listStore = tx.objectStore('schemeList')
     const deleted: string[] = []
     for (const item of input.deleteSchemes ?? []) {
       assertV4LocalSchemeId(identity, item.schemeId, '删除方案')
-      const existing = (await requestToPromise(schemeStore.get(item.schemeId))) as
-        | StoredSchemeRecord
-        | undefined
+      const existing = await readStoredBody(tx, item.schemeId, oldTree)
       if (!existing) {
         throw new CalculatorV4WriteRejectedError('scheme-missing', `方案 ${item.schemeId} 已不存在，删除未写入`)
       }
@@ -1378,6 +1410,11 @@ function commitV4IdentityBatchInTransaction(
       await bump(normalizeV4Folder(existing.entry.folder), existing.entry.savedAt)
       deleted.push(item.schemeId)
     }
+    if (deletedFolderPaths.size) {
+      const removed = new Set([...deletedFolderPaths].map(path => oldTree.require(path).id))
+      const remaining = await requestToPromise(listStore.getAll()) as StoredList[]
+      if (remaining.some(row => removed.has(row.parentId))) throw new StorageTransactionError('删除范围缺少目录成员')
+    }
     if (input.relocateSchemes?.length) {
       // 先整体核对：本批次自身新位置不重复，且只被同批移动的旧件占用。
       const plannedPositions = new Map<string, string>()
@@ -1389,9 +1426,7 @@ function commitV4IdentityBatchInTransaction(
       }[] = []
       for (const item of input.relocateSchemes) {
         assertV4LocalSchemeId(identity, item.schemeId, '移动方案')
-        const existing = (await requestToPromise(schemeStore.get(item.schemeId))) as
-          | StoredSchemeRecord
-          | undefined
+        const existing = await readStoredBody(tx, item.schemeId, oldTree)
         if (!existing) {
           throw new CalculatorV4WriteRejectedError(
             'scheme-missing', `方案 ${item.schemeId} 已不存在，移动未写入`)
@@ -1442,12 +1477,8 @@ function commitV4IdentityBatchInTransaction(
           name: entry.toName,
           ...(entry.item.to.order != null ? { order: entry.item.to.order } : {}),
         }
-        schemeStore.put({
-          id: entry.item.schemeId,
-          revision: entry.existing.revision,
-          entry: nextEntry,
-        } satisfies StoredSchemeRecord)
-        listStore.put(buildSchemeListEntry(nextEntry, entry.existing.revision))
+        await putBody(tx, { id: entry.item.schemeId, revision: entry.existing.revision, entry: nextEntry },
+          fromFolder !== entry.toFolder || entry.toName !== entry.existing.entry.name ? nextStoreRevision : undefined)
         await bump(fromFolder, entry.existing.entry.savedAt)
         if (fromFolder !== entry.toFolder) await bump(entry.toFolder, entry.existing.entry.savedAt)
       }
@@ -1455,9 +1486,7 @@ function commitV4IdentityBatchInTransaction(
     const updated: CalculatorV4BatchUpdatedScheme[] = []
     for (const item of input.updateSchemes ?? []) {
       assertV4LocalSchemeId(identity, item.schemeId, '修改方案')
-      const existing = (await requestToPromise(schemeStore.get(item.schemeId))) as
-        | StoredSchemeRecord
-        | undefined
+      const existing = await readStoredBody(tx, item.schemeId, oldTree)
       if (!existing) {
         throw new CalculatorV4WriteRejectedError('scheme-missing', `方案 ${item.schemeId} 已不存在，修改未写入`)
       }
@@ -1479,9 +1508,9 @@ function commitV4IdentityBatchInTransaction(
       }
       const entry: DamageCalcHistoryEntry = { ...item.entry, id: item.schemeId, folder, name }
       const schemeRevision = nextRevision(existing.revision)
-      schemeStore.put({ id: item.schemeId, revision: schemeRevision, entry } satisfies StoredSchemeRecord)
-      listStore.put(buildSchemeListEntry(entry, schemeRevision))
-      await bump(folder, entry.savedAt)
+      await putBody(tx, { id: item.schemeId, revision: schemeRevision, entry },
+        folder !== existing.entry.folder || name !== existing.entry.name ? nextStoreRevision : undefined)
+      if (folder !== existing.entry.folder || name !== existing.entry.name || entry.order !== existing.entry.order) await bump(folder, entry.savedAt)
       const previousFolder = normalizeV4Folder(existing.entry.folder)
       if (previousFolder !== folder) await bump(previousFolder, existing.entry.savedAt)
       updated.push({ schemeId: item.schemeId, entry, schemeRevision })
@@ -1504,12 +1533,13 @@ function commitV4IdentityBatchInTransaction(
         ...(input.generateId ? { generateId: input.generateId } : {}),
         ...(input.maxIdAttempts != null ? { maxAttempts: input.maxIdAttempts } : {}),
       }
+      const location = { parentId: (await readTree(tx)).require(folder).id, locationRevision: nextStoreRevision }
       const record = await identity.insertNewSchemeWithIdentity(
         schemeStore,
         { ...item.entry, id: '', folder, name },
-        insertOptions,
+        { ...insertOptions, location },
       )
-      listStore.add(buildSchemeListEntry(record.entry, record.revision))
+      listStore.add(encodeList(buildSchemeListEntry(record.entry, record.revision), location))
       await bump(folder, record.entry.savedAt)
       created.push({ clientKey: item.clientKey, entry: record.entry, schemeRevision: record.revision })
     }
@@ -1610,6 +1640,7 @@ function commitV4IdentityBatchInTransaction(
     return {
       storeRevision: nextStoreRevision,
       draftRevision,
+      directoryIds: Object.fromEntries(puts.map(({path}) => [path, resultTree.require(path).id])),
       created,
       updated,
       deleted,
@@ -1709,7 +1740,7 @@ export class CalculatorStorage {
     return new Promise<T>((resolve, reject) => {
       let tx: IDBTransaction
       try {
-        tx = db.transaction(storeNames, mode)
+        tx = db.transaction([...new Set([...storeNames, 'directories', ...(storeNames.includes('schemes') ? ['schemeList'] : [])])], mode)
       } catch (error) {
         reject(new StorageTransactionError('创建存档事务失败', error))
         return
@@ -1794,18 +1825,32 @@ export class CalculatorStorage {
     })
   }
 
-  /** 只读列表投影，不触碰方案正文存储 */
+  /** 列表只读投影与父键索引，不反序列化正文。 */
   async readSchemeList(): Promise<SchemeListEntry[]> {
-    return this.runTransaction(['schemeList'], 'readonly', async (tx) => {
-      const records = (await requestToPromise(tx.objectStore('schemeList').getAll())) as
-        SchemeListEntry[]
-      return records
-    })
+    return (await this.readCatalogSnapshot()).schemeList
   }
 
   /** 只读指定正文；发现损坏时，在写事务重新核对并隔离。 */
   async readScheme(id: string): Promise<SchemeReadResult | null> {
     return (await this.readSchemes([id]))[0] ?? null
+  }
+
+  async readDirectoryEvidence(kind: string, id: string) {
+    return this.runTransaction(ALL_STORAGE_STORES, 'readonly', async tx => {
+      const tree = await readTree(tx)
+      const scheme = kind === 'scheme' ? await requestToPromise(tx.objectStore('schemes').get(id)) : undefined
+      const directories = new Map<string, CalculatorStorageDirectoryRecord>()
+      let key = scheme?.parentId ?? id
+      while (tree.nodes.has(key) && !directories.has(key)) {
+        const node = tree.nodes.get(key)!
+        directories.set(key, node)
+        key = node.parentId
+      }
+      return { kind, id, scheme, directories: [...directories.values()],
+        list: scheme && await requestToPromise(tx.objectStore('schemeList').get(id)),
+        customSkills: await requestToPromise(tx.objectStore('customSkills').getAll()),
+        customGroups: await requestToPromise(tx.objectStore('customGroups').getAll()) }
+    })
   }
 
   async readQuarantineRecord(id: string): Promise<SchemeQuarantineRecord | null> {
@@ -1817,8 +1862,7 @@ export class CalculatorStorage {
   /** 读目录元数据（不含根目录记录） */
   async readDirectories(): Promise<Record<string, SchemeFolderMeta>> {
     return this.runTransaction(['directories'], 'readonly', async (tx) => {
-      const records = (await requestToPromise(tx.objectStore('directories').getAll())) as
-        CalculatorStorageDirectoryRecord[]
+      const records = await projectedDirectories(tx)
       const directories: Record<string, SchemeFolderMeta> = {}
       for (const record of records) {
         if (record.path === '') continue
@@ -1834,15 +1878,25 @@ export class CalculatorStorage {
    */
   async readCatalogSnapshot(): Promise<CalculatorCatalogSnapshot> {
     return this.runTransaction(
-      ['schemeList', 'directories', 'meta', 'schemeQuarantineList'],
+      ['schemeList', 'schemes', 'directories', 'meta', 'schemeQuarantineList'],
       'readonly',
       async (tx) => {
-        const [listRecords, directoryRecords] = await Promise.all([
-          requestToPromise(tx.objectStore('schemeList').getAll()) as Promise<SchemeListEntry[]>,
-          requestToPromise(tx.objectStore('directories').getAll()) as Promise<
-            CalculatorStorageDirectoryRecord[]
-          >,
-        ])
+        const tree = await readTree(tx)
+        const directoryRecords = await projectedDirectories(tx)
+        const raw = await requestToPromise(tx.objectStore('schemeList').getAll()) as StoredList[]
+        const folderNodes = Object.fromEntries(Array.from(tree.paths, ([id,path]) => [path, tree.nodes.get(id)!]))
+        const schemeLocations: Record<string, Location> = {}
+        const listRecords: SchemeListEntry[] = []
+        const issues = Array.from(tree.errors, ([id, reason]) => ({ kind: 'folder', id, reason }))
+        const parents = await indexedParents(tx)
+        for (const row of raw) {
+          if (parents.get(row.id) !== row.parentId || !tree.paths.has(row.parentId)) {
+            issues.push({ kind: 'scheme', id: row.id, reason: tree.errors.get(parents.get(row.id) ?? row.parentId) ?? '缺少父目录或投影不一致' })
+            continue
+          }
+          schemeLocations[row.id] = { parentId: row.parentId, locationRevision: row.locationRevision }
+          listRecords.push(decodeList(tree,row))
+        }
         const [currentSchemeId, storeRevision, quarantinedSchemes] = await Promise.all([
           readCurrentSchemeId(tx),
           readStoreRevision(tx),
@@ -1858,7 +1912,7 @@ export class CalculatorStorage {
         const schemeRevisions: Record<string, number> = {}
         for (const record of listRecords) schemeRevisions[record.id] = record.revision
         return {
-          schemeList: listRecords,
+          schemeList: listRecords, folderNodes, schemeLocations, issues,
           quarantinedSchemes,
           directories,
           currentSchemeId,
@@ -1875,7 +1929,7 @@ export class CalculatorStorage {
     if (ids.length === 0) return []
     const read = async (tx: IDBTransaction) => {
       const records = await Promise.all([...new Set(ids)].map((id) =>
-        requestToPromise(tx.objectStore('schemes').get(id)) as Promise<StoredSchemeRecord | undefined>,
+        readStoredBody(tx, id),
       ))
       return records.filter((record) => record !== undefined)
     }
@@ -1895,9 +1949,7 @@ export class CalculatorStorage {
   async listSchemeSkillReferences(skillId: string): Promise<SchemeSkillReference[]> {
     if (!skillId) return []
     return this.readWithQuarantine(['schemes'], async (tx, isolate) => {
-      const records = (await requestToPromise(
-        tx.objectStore('schemes').getAll(),
-      )) as StoredSchemeRecord[]
+      const records = await projectedBodies(tx)
       if (!isolate && records.some(storedSchemeReason)) return null
       const isolated = isolate ? await isolateDamagedStoredSchemes(tx, records) : new Set<string>()
       const references: SchemeSkillReference[] = []
@@ -1932,9 +1984,9 @@ export class CalculatorStorage {
       let scheme: DamageCalcHistoryEntry | null = null
       let schemeRevision: number | null = null
       if (referencedSchemeId) {
-        const record = (await requestToPromise(
-          tx.objectStore('schemes').get(referencedSchemeId),
-        )) as StoredSchemeRecord | undefined
+        const raw = await requestToPromise(tx.objectStore('schemes').get(referencedSchemeId)) as StoredBody | undefined
+        const tree = await readTree(tx)
+        const record = raw && tree.paths.has(raw.parentId) ? decodeBody(tree, raw) : undefined
         if (record && storedSchemeReason(record)) {
           if (!isolate) return null
           await isolateDamagedStoredSchemes(tx, [record])
@@ -1974,11 +2026,7 @@ export class CalculatorStorage {
     return this.readWithQuarantine(ALL_STORAGE_STORES, async (tx, isolate) => {
       const [schemeRecords, listRecords, directoryRecords, skillRecords, groupRecords] =
         await Promise.all([
-          requestToPromise(tx.objectStore('schemes').getAll()) as Promise<StoredSchemeRecord[]>,
-          requestToPromise(tx.objectStore('schemeList').getAll()) as Promise<SchemeListEntry[]>,
-          requestToPromise(tx.objectStore('directories').getAll()) as Promise<
-            CalculatorStorageDirectoryRecord[]
-          >,
+          projectedBodies(tx), readV4SchemeList(tx), projectedDirectories(tx),
           requestToPromise(tx.objectStore('customSkills').getAll()) as Promise<Skill[]>,
           requestToPromise(tx.objectStore('customGroups').getAll()) as Promise<SkillGroup[]>,
         ])
@@ -2074,12 +2122,30 @@ export class CalculatorStorage {
   async relocateSchemeV4(
     input: CalculatorV4RelocateSchemeInput,
   ): Promise<CalculatorV4RelocateSchemeResult> {
-    const identity = await loadSchemeIdentityModule()
-    return this.runTransaction(
-      ['schemes', 'schemeList', 'directories', 'meta'],
-      'readwrite',
-      (tx) => relocateSchemeInV4Transaction(tx, identity, input),
+    const { schemeId, from, to, expected } = input
+    const view = expected.basis
+    const row = view?.schemeList.find(item => item.id === schemeId)
+    if (!row || row.folder !== from.folder || row.name !== from.name) {
+      throw new CalculatorV4WriteRejectedError('source-location-mismatch', '缺少来源依据或位置已改变')
+    }
+    const { v4Expected } = await import('./damageCalcCatalogIdentity')
+    const guards = v4Expected(view, { basis: view }, [from.folder], [schemeId], false, [], to.folder)
+    guards.folderRevisions!.push(
+      { path: from.folder, revision: expected.sourceFolderRevision },
+      { path: to.folder, revision: expected.targetFolderRevision },
     )
+    const identity = await loadSchemeIdentityModule()
+    return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', async tx => {
+      const unchanged = from.folder === to.folder && from.name === to.name &&
+        (to.order === undefined || row.order === to.order)
+      const result = await commitV4IdentityBatchInTransaction(tx, identity, {
+        expected: guards, relocateSchemes: unchanged ? [] : [{ schemeId, from, to }],
+      })
+      const current = await readStoredBody(tx, schemeId)
+      if (!current) throw new StorageTransactionError('移动的方案不存在')
+      return { entry: current.entry, schemeRevision: current.revision,
+        folderRevisions: result.folderRevisions, storeRevision: result.storeRevision }
+    })
   }
 
   /**
@@ -2130,20 +2196,11 @@ export class CalculatorStorage {
       }
       const storeRevision = await readStoreRevision(tx)
       const directoryStore = tx.objectStore('directories')
-      directoryStore.put({
-        path: '',
-        createdAt: 0,
-        order: 0,
-        revision: 1,
-      } satisfies CalculatorStorageDirectoryRecord)
-      const dirs = input.data.store.dirs
-      for (const [path, meta] of Object.entries(dirs)) {
-        directoryStore.put({
-          path,
-          createdAt: meta.createdAt,
-          order: meta.order,
-          revision: 1,
-        } satisfies CalculatorStorageDirectoryRecord)
+      const tree = await readTree(tx)
+      const version = storeRevision + 1
+      tree.require('').membersRevision = version
+      for (const [path, meta] of Object.entries(input.data.store.dirs)) {
+        tree.ensure(path, version, identity.createLocalSchemeIdentityId, meta)
       }
       const legacyIdToLocalId = identity.buildLegacySchemeIdentityMap(Object.keys(input.data.store.schemes))
       const resolveReference = identity.createLegacyReferenceResolver(
@@ -2152,21 +2209,18 @@ export class CalculatorStorage {
       )
       const schemeStore = tx.objectStore('schemes')
       const listStore = tx.objectStore('schemeList')
+      const orders = migrationOrders(Object.values(input.data.store.schemes), entry => entry.folder)
       for (const [key, entry] of Object.entries(input.data.store.schemes)) {
         const id = legacyIdToLocalId[key]
         if (!id) throw new Error(`旧方案 ${entry.id} 缺少本机身份映射`)
-        const convertedEntry: DamageCalcHistoryEntry = { ...entry, id }
-        schemeStore.put({ id, revision: 1, entry: convertedEntry } satisfies StoredSchemeRecord)
-        listStore.put(buildSchemeListEntry(convertedEntry, 1))
-        if (convertedEntry.folder !== '' && !hasOwn(dirs, convertedEntry.folder)) {
-          directoryStore.put({
-            path: convertedEntry.folder,
-            createdAt: convertedEntry.savedAt,
-            order: 0,
-            revision: 1,
-          } satisfies CalculatorStorageDirectoryRecord)
-        }
+        const convertedEntry: DamageCalcHistoryEntry = { ...entry, id, order: orders.get(entry) ?? entry.order }
+        const parentId = tree.ensure(entry.folder, version, identity.createLocalSchemeIdentityId).id
+        const location = { parentId, locationRevision: version }
+        schemeStore.put(encodeBody({ id, revision: 1, entry: convertedEntry }, location))
+        listStore.put(encodeList(buildSchemeListEntry(convertedEntry, 1), location))
       }
+      const dirOrders = migrationOrders([...tree.nodes.values()], node => node.parentId ?? '')
+      for (const node of tree.nodes.values()) directoryStore.put({ ...node, order: dirOrders.get(node) ?? node.order })
       for (const record of input.data.quarantine ?? []) putQuarantine(tx, record)
       if (input.data.draft) {
         writeDraftRecords(tx, {
@@ -2200,17 +2254,13 @@ export class CalculatorStorage {
 async function bumpFolderRevision(
   tx: IDBTransaction,
   path: string,
-  fallbackCreatedAt: number,
+  _fallbackCreatedAt: number,
   revisionOverride?: number,
 ): Promise<number> {
-  const existing = await readDirectoryRecord(tx, path)
-  const revision = revisionOverride ?? nextRevision(existing?.revision)
-  tx.objectStore('directories').put(
-    existing
-      ? { ...existing, revision }
-      : { path, createdAt: fallbackCreatedAt, order: 0, revision },
-  )
-  return revision
+  const node = (await readTree(tx)).require(path)
+  node.membersRevision = revisionOverride ?? nextRevision(node.membersRevision)
+  tx.objectStore('directories').put(node)
+  return node.membersRevision
 }
 
 let defaultCalculatorStorage: CalculatorStorage | null = null

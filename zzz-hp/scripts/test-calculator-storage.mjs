@@ -100,7 +100,7 @@ console.log('[1] 打开与空库读取')
 {
   const { storage } = makeStorage()
   const version = await storage.readVersion()
-  check('空库读写版本为 0', version.storeRevision === 0 && version.draftRevision === 0)
+  check('空库整库版本为 1、草稿版本为 0', version.storeRevision === 1 && version.draftRevision === 0)
   check('完成标记尚未登记', (await storage.readMigrationCompleted()) === false)
   check('列表为空', (await storage.readSchemeList()).length === 0)
   check('单份正文为空', (await storage.readScheme('/nope')) === null)
@@ -269,7 +269,7 @@ console.log('[7] 方案保存与列表投影')
   const { storage } = makeStorage()
   await storage.initializeMigration({ data: { store: emptyStore() } })
   const saved = await storage.createSchemeV4({ makeCurrent: true, entry: scheme({ id: '/新方案', name: '新方案', order: 1 }) })
-  check('首次保存正文版本独立于整库版本', saved.schemeRevision === 1 && saved.folderRevisions[''] === 2)
+  check('首次保存正文版本独立于整库版本', saved.schemeRevision === 1 && saved.folderRevisions[''] === 3)
   const list = await storage.readSchemeList()
   const listed = list.find((item) => item.id === saved.entry.id)
   check('列表跟随方案变更', !!listed && listed.name === '新方案' && listed.stats.charN === 2)
@@ -344,7 +344,7 @@ console.log('[10] 事务中途失败不部分提交')
   badEntry.teamSlots = [() => {}]
   let failure = null
   try {
-    await storage.commitSchemeIdentityBatchV4({
+    await storage.commitSchemeIdentityBatchV4({ expected: { storeRevision: (await storage.readVersion()).storeRevision },
       createSchemes: [{ clientKey: 'a', entry: scheme({ name: '好' }) }, { clientKey: 'b', entry: badEntry }],
     })
   } catch (error) {
@@ -516,7 +516,7 @@ console.log('[15c] 打开或恢复时发现新增损坏，仅隔离目标')
   })
   const corrupt = async (id) => {
     const tx = raw.transaction(['schemes'], 'readwrite')
-    tx.objectStore('schemes').put({ id, revision: 1, entry: { id, name: id, slots: null } })
+    tx.objectStore('schemes').put({ id, revision: 1, parentId: 'root', locationRevision: 1, entry: { id, name: id, slots: null } })
     await new Promise((resolve, reject) => {
       tx.oncomplete = resolve
       tx.onerror = () => reject(tx.error)
@@ -568,7 +568,7 @@ for (const together of [true, false]) {
   const original = await storage.createSchemeV4({ entry: scheme() })
   const deletion = { schemeId: original.entry.id, expectedSchemeRevision: original.schemeRevision }
   const entry = scheme({ savedAt: 6000 })
-  const result = await storage.commitSchemeIdentityBatchV4({
+  const result = await storage.commitSchemeIdentityBatchV4({ expected: { storeRevision: (await storage.readVersion()).storeRevision },
     deleteSchemes: [deletion],
     createSchemes: together ? [{ clientKey: 'new', entry }] : [],
   })
@@ -602,11 +602,11 @@ console.log('[18] 目录连同方案删除不被方案 bump 重建')
     },
   })
   const [row] = await storage.readSchemeList()
-  const commit = await storage.commitSchemeIdentityBatchV4({
-    directories: { delete: ['/目录', '/目录/子'].map(path => ({ path, expectedRevision: 1 })) },
+  const commit = await storage.commitSchemeIdentityBatchV4({ expected: { storeRevision: (await storage.readVersion()).storeRevision },
+    directories: { delete: ['/目录', '/目录/子'].map(path => ({ path, expectedRevision: 2 })) },
     deleteSchemes: [{ schemeId: row.id, expectedSchemeRevision: row.revision }],
   })
-  check('删除目录与方案同次提交', commit.storeRevision === 2)
+  check('删除目录与方案同次提交', commit.storeRevision === 3)
   const directories = await storage.readDirectories()
   check(
     '删除的目录未被方案 bump 或父目录联动重建',
