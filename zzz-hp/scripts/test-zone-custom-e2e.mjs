@@ -251,6 +251,8 @@ check('挽昼二影两条增益按自身与仅队友分别结算，换位后仍�
   const actualRow = zoneRows.find((row) => row.label === '实际期望伤害')
   const expectedRow = zoneRows.find((row) => row.label === '期望伤害')
   assert.ok(actualRow && expectedRow, '缺少实际期望伤害 / 期望伤害')
+  assert.equal(actualRow.value, '30,608.5623')
+  assert.equal(Math.round(namedDetail.evaluation.result.beforeEmber.expected * 1.81), namedDetail.evaluation.perHit)
   const actualComposition = actualRow.groups?.find((group) => group.label.startsWith('乘区组成'))
   assert.ok(actualComposition, '实际期望伤害缺少乘区组成')
   assert.ok(actualComposition.items.some((item) => item.startsWith('合计 ')), actualComposition.items.join(' | '))
@@ -262,7 +264,7 @@ check('挽昼二影两条增益按自身与仅队友分别结算，换位后仍�
   )
   assert.deepEqual(
     expectedRow.groups?.find((group) => group.label === '加减过程')?.items,
-    [`${actualRow.value} × 1.81 = 期望伤害 ${expectedRow.value}`],
+    [`${actualRow.value} × 1.81 ≈ 期望伤害 ${expectedRow.value}`],
   )
   assert.equal(noRatioDetail.evaluation.result.zones[emberZone].scaledPercentInputs.scalingPercent, 35)
   // 期望伤害（链路最后一段）必须已经乘过自定义乘区

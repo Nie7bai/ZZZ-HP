@@ -1076,20 +1076,14 @@ export interface CombatBuffMods {
   custom: Record<string, number>
 }
 
-/** 自定义修饰按提供者归属（Phase 4f-4 providers）：仅收录能解析出队伍槽位的来源。 */
-export interface CustomProviderMods {
-  /** 队伍槽位 → 该槽位来源提供的 `custom` 修饰 */
-  bySlot: Record<number, Record<string, number>>
-}
-
 export interface PanelBuffBreakdown {
   totalMods: BuffStatModifiers
   combatMods: CombatBuffMods
   finalPanel: PanelStats
   sources: BuffModSource[]
   effectContributions?: BuffEffectContribution[]
-  /** 收集了来源时给出（明细路径恒定、数值路径按 `customProviderTrack` 开启） */
-  customProviderMods?: CustomProviderMods
+  /** 精简求值只在乘区要求区分来源时保留。 */
+  zoneSources?: readonly BuffModSource[]
 }
 
 /** 一条效果在本次判定里的终态（计算链路收敛 Spec §3.1）。 */
@@ -1236,10 +1230,10 @@ export interface EventEffectSummary {
 export interface ComputeFinalPanelOptions {
   includeDetails?: boolean
   /**
-   * 数值快路径也可选收集「自定义修饰按提供者归属」（providers，Phase 4f-4）。
+   * 数值快路径也可选收集乘区条目来源。
    * 只在存在按 `owner` / `team` 取模的乘区时开启，避免常见路径多付来源收集成本。
    */
-  customProviderTrack?: boolean
+  trackZoneSources?: boolean
   /**
    * 按需追踪（Spec §2.2 第 2 项）。设置后本次求值会在正式运算处回调逐效果贡献；
    * 不设置时不分配任何记录（数值快路径零开销）。
@@ -3357,11 +3351,9 @@ export function computePanelStages(
     ? mergeModsFromSources(totalSources)
     : collectPanelBuffMods(fullCtx)
   // providers：数值路径不保留完整来源，仅在需要归属时额外收一遍来源；伤害数值仍走原路径
-  const providerSources = includeDetails
-    ? totalSources
-    : options?.customProviderTrack === true
-      ? collectPanelBuffModSources(fullCtx)
-      : null
+  const providerSources = !includeDetails && options?.trackZoneSources
+    ? collectPanelBuffModSources(fullCtx)
+    : undefined
   const finalPanel = applyBuffModsToPanel(externalPanel, totalMods, {
     baseAnomalyControl,
     baseEnergyRegen,
@@ -3380,27 +3372,9 @@ export function computePanelStages(
         sharpenCritDmgBonus: combatMods.sharpenCritDmgBonus,
       },
       sources: includeDetails ? totalSources : [],
-      customProviderMods: providerSources ? summariseCustomProviderMods(providerSources) : undefined,
+      zoneSources: providerSources,
     },
   }
-}
-
-function summariseCustomProviderMods(sources: readonly BuffModSource[]): CustomProviderMods | undefined {
-  const bySlot: Record<number, Record<string, number>> = {}
-  let found = false
-  for (const source of sources) {
-    const custom = source.mods.custom
-    if (!custom) continue
-    const slotIndex = parseSourceKeySlotIndex(source.key)
-    for (const [key, value] of Object.entries(custom)) {
-      if (!Number.isFinite(value) || value === 0) continue
-      found = true
-      if (slotIndex == null) continue
-      const bucket = (bySlot[slotIndex] ??= {})
-      bucket[key] = (bucket[key] ?? 0) + value
-    }
-  }
-  return found ? { bySlot } : undefined
 }
 
 export function computeFinalPanel(

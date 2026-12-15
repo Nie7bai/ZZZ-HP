@@ -126,3 +126,10 @@ const cards = Object.values(damageZoneRegistry.stats)
 const restored = normalizeExtraGains(JSON.parse(JSON.stringify(cards)))
 assert.equal(restored.discardedCount, 0)
 assert.deepEqual(JSON.parse(JSON.stringify(restored.gains)), JSON.parse(JSON.stringify(cards)))
+
+import { buildDirectDamageExpectedProcessItems } from '../src/utils/directDamageDisplay.ts'
+const split = computeDamageResult({ ...base, finalPanel: { ...panel, settlementDmgMult: 100 } })
+assert.equal(split.directDamageExpected, 201)
+const steps = buildDirectDamageExpectedProcessItems(split, String, String)
+assert.ok(steps.some(line => line.includes('100.4 + 100.4') && line.includes('200.8')), steps)
+assert.match(steps.at(-1), /201$/)

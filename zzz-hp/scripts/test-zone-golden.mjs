@@ -25,6 +25,7 @@ const ADDITIVE_RESULT_KEYS = new Set([
   'zones',
   'beforeEmber',
   'directChainBase',
+  'directSplit',
   'directDamageExpectedNoCrit',
   'directDamageExpectedFullCrit',
   'pipeline',

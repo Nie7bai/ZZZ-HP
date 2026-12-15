@@ -335,6 +335,7 @@ export interface DamageCalcResult {
   directDamageExpected: number
   directDamageExpectedNoCrit?: number
   directDamageExpectedFullCrit?: number
+  directSplit?: { direct: number; settlement: number; expected: number }
   directChainBase?: number
   beforeEmber?: { expected: number; direct: number; settlement: number; base: number }
   masteryZone: number
@@ -1249,6 +1250,11 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   }
   const result: DamageCalcResult = {
     ...damageValues,
+    ...(settlementRatio > 0 ? { directSplit: {
+      direct: directDamageFromDirectMult * zoneProduct,
+      settlement: settlementDamageExpected * zoneProduct,
+      expected: directDamageExpected * zoneProduct,
+    } } : {}),
     directChainBase: withFinalDmg(baseChain) * zoneProduct,
     directDamageExpectedNoCrit: Math.round(directTotal(directChain(1)) * zoneProduct),
     directDamageExpectedFullCrit: Math.round(directTotal(directChain(

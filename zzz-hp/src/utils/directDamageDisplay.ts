@@ -225,19 +225,31 @@ export function buildDirectDamageExpectedProcessItems(
   formatFormulaNumber: (value: number, precision?: number) => string,
   formatNumber: (value: number) => string,
 ): string[] {
-  const baseChain = computeDirectBaseChain(p)
-  const baseChainText = formatFormulaNumber(baseChain, 2)
-
-  if (p.settlementDmgMultZone > 0) {
-    return [
-      `基础链 ${baseChainText}`,
-      `${baseChainText} × ${formatFormulaNumber(p.directDmgMultZone)} = ${formatNumber(p.directDamageFromDirectMult)}`,
-      `${baseChainText} × ${formatFormulaNumber(p.settlementDmgMultZone)} = ${formatNumber(p.settlementDamageExpected)}`,
-      `${formatNumber(p.directDamageFromDirectMult)} + ${formatNumber(p.settlementDamageExpected)} = ${formatNumber(p.directDamageExpected)}`,
-    ]
+  const split = p.directSplit
+  if (split) {
+    return formatSplitProcess(p, split, computeDirectBaseChain(p), formatFormulaNumber, formatNumber)
   }
 
   const factors = buildDirectBaseChainFactorLabels(p).map((item) => formatFormulaNumber(Number(item)))
   factors.push(formatFormulaNumber(p.directDmgMultZone))
   return [`${factors.join(' × ')} = ${formatNumber(p.directDamageExpected)}`]
+}
+
+export function formatSplitProcess(
+  p: DamageCalcResult,
+  split: NonNullable<DamageCalcResult['directSplit']>,
+  base: number,
+  decimal: (value: number) => string,
+  integer?: (value: number) => string,
+): string[] {
+  const { direct, settlement, expected } = split
+  const total = decimal(expected)
+  const rounded = integer?.(p.directDamageExpected)
+  return [
+    '基础链 ' + decimal(base),
+    decimal(base) + ' × ' + decimal(p.directDmgMultZone) + ' ≈ ' + decimal(direct),
+    decimal(base) + ' × ' + decimal(p.settlementDmgMultZone) + ' ≈ ' + decimal(settlement),
+    decimal(direct) + ' + ' + decimal(settlement) + ' ≈ ' + total +
+      (rounded && rounded !== total ? ' → 取整 ' + rounded : ''),
+  ]
 }

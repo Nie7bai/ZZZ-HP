@@ -229,7 +229,7 @@ function pushCustomZoneTail(
   if (tail.expectedBeforeEmber != null) {
     rows.push({
       label: '实际期望伤害',
-      value: formatZoneValue(tail.expectedBeforeEmber, true),
+      value: formatZoneValue(tail.expectedBeforeEmber),
       zoneValue: tail.expectedBeforeEmber,
       isDamage: true,
     })

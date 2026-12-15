@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { createDamageZoneRegistry, damageZoneRegistry } from '@shared/damageZoneRegistry.js'
-import { evaluateZoneProducts } from '../src/zones/customZones.ts'
-import { buildCustomModsByProvider } from '../src/utils/optimalAffixAlloc.ts'
+import { buildZoneInputs, evaluateZoneProducts } from '../src/zones/customZones.ts'
 import { createEmptyBuffStatModifiers, mergeBuffStatModifiers } from '../src/utils/calculatorUi.ts'
 
 const left = createEmptyBuffStatModifiers()
@@ -26,14 +25,19 @@ function evaluate(provider, values, byProvider, type = 'normal') {
 }
 assert.equal(evaluate('all', { example: 20 }) * 1000, 1200)
 assert.equal(evaluate('all', { example: 20 }, null, 'pierce') * 1000, 1000)
-const sources = buildCustomModsByProvider({ bySlot: { 0: { example: 30 }, 1: { example: 20 } } }, 0, {
-  example: 60,
-})
+const scoped = createDamageZoneRegistry({ stats: [stat], nodes: [{ ...node, providers: 'team' }] })
+function fromSlots(entries, slot, example) {
+  return buildZoneInputs({
+    sources: entries.map(([index, value]) => ({ key: 'agent-' + index + '-buff', mods: { custom: { example: value } } })),
+    combatMods: { custom: { example } },
+  }, slot, scoped)
+}
+const sources = fromSlots([[0, 30], [1, 20]], 0, 60)
 assert.equal(evaluate('owner', {}, sources), 1.3)
 assert.equal(evaluate('team', {}, sources), 1.5)
 assert.equal(evaluate('all', {}, sources), 1.6)
 for (const scope of ['owner', 'team', 'all']) {
-  const one = buildCustomModsByProvider({ bySlot: { 1: { example: 30 } } }, 1, { example: 30 })
+  const one = fromSlots([[1, 30]], 1, 30)
   assert.equal(Math.round(evaluate(scope, {}, one) * 100.4) * 3, 393)
 }
 const ref = (key) => ({ kind: 'node', key })
@@ -51,3 +55,21 @@ for (const [options, reason] of [
 assert.ok(Object.isFrozen(damageZoneRegistry.formulas.normal.finals))
 assert.equal(Object.keys(damageZoneRegistry.formulas).length, 9)
 assert.equal(evaluate('all', { unknown: 50 }), 1)
+
+const reuse = createDamageZoneRegistry({
+  nodes: ['all', 'team', 'owner'].map(providers => ({
+    ...node, key: providers, providers, inputs: { base: { kind: 'stat', key: 'finalDmgBonus' } },
+  })),
+})
+const breakdown = {
+  totalMods: { finalDmgBonus: 20 }, combatMods: { finalDmgBonus: 20, custom: { finalDamageRatio: 10 } },
+  sources: [
+    { key: 'agent-0-buff', mods: { finalDmgBonus: 5 } },
+    { key: 'agent-1-buff', mods: { finalDmgBonus: 10 } },
+    { key: 'env', mods: { finalDmgBonus: 5 } },
+  ],
+}
+const bySource = buildZoneInputs(breakdown, 0, reuse)
+const products = evaluateZoneProducts('normal', {}, bySource, reuse)
+assert.deepEqual(products.slice(-3).map(f => f.value), [1.2, 1.15, 1.05])
+assert.equal(products.find(f => f.key === 'custom:finalDamage').value, 1.1)
