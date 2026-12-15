@@ -531,6 +531,8 @@ export interface PanelCalcContext {
   buffSelection?: BuffSelectionState | null
   slotBuffSelections?: MultiSlotBuffSelection | null
   resolvedSlotBuffSelections?: Readonly<Record<number, BuffSelectionState | null>>
+  /** 环境等级与当前受益槽的转模属性分开保存，避免跨槽读取后者的等级。 */
+  agentLevel?: number
   attrValues?: Partial<Record<CharacterAttrKey, number>>
   panelSourceValues?: PanelSourceValues
   /** 本次结算的主 C 槽位下标（调用方传的是编队「编辑中」槽位）；见下方 `resolveExternalPanelForSlot` */
@@ -683,7 +685,7 @@ function resolveConvertAttrExtras(
   const agentId = ctx.teamSlots[slotIndex]?.agentId
   const partial = agentId ? ctx.convertSlotPanels?.[agentId] : undefined
   const extras: Partial<Record<CharacterAttrKey, number>> = {
-    level: partial?.level ?? ctx.attrValues?.level ?? 60,
+    level: partial?.level ?? ctx.agentLevel ?? ctx.attrValues?.level ?? 60,
   }
   /**
    * 冲击力：只有真知道时才写进 extras —— 不能用 `?? 0` 兜底。

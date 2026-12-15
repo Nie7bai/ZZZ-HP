@@ -15,7 +15,6 @@ import type {
 import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
 import {
   createEmptyAffixCounts,
-  createDefaultExternalPanel,
   fillPanelStatsDefaults,
   isPlaceholderExternalPanel,
 } from '@/types/calculatorPanel'
@@ -77,7 +76,6 @@ import { mergeIntrinsicMultipliersOverrides, normalizeIntrinsicMultipliers } fro
 import { isEffectEnabled } from '@/utils/buffEffect'
 import {
   collectAllBuffEffects,
-  isTeamBuffApplyTarget,
   computeFinalPanel,
   hasExternalPanelForSlot,
   resolveCollectedEffectSourceSlot,
@@ -108,7 +106,7 @@ import {
   buffMasterDataVersion,
 } from '@/utils/panelBuffCalc'
 import type { PanelViewPolicyId } from '@/utils/panelViewPolicy'
-import { resolveSlotAttrValues } from '@/utils/panelSourceResolution'
+import { resolveSlotAttrValues, resolveSlotExternalPanel } from '@/utils/panelSourceResolution'
 import { formatAnomalyFormulaAgentLabel } from '@/utils/anomalyFormulaDisplay'
 import { buildHitEvalFingerprintReused, resetHitEvalFingerprintReuseState } from '@/utils/hitEvalCache'
 import { buildZoneResolvedContext, evaluateZoneCondition, resolveCurtainCap, resolveZoneScheme } from '@/zones/scheme'
@@ -733,18 +731,13 @@ function buildPanelContextForSlot(
     mainExternalPanel: mainExternalPanel,
     extraGains: ctx.extraGains,
     buffSelection: resolvePanelBuffSelectionForSlot(ctx.panelContext, slotIndex),
-    // 转模基数与面板页同一份解析（Spec §2.1）：主槽用敌方等级、其余用角色等级，
-    // 转模部分面板自带的 level 优先。
+    agentLevel: ctx.enemyInput.level,
     attrValues: resolveSlotAttrValues({
       slotIndex,
-      mainSlotIndex: ctx.panelContext.mainSlotIndex,
       teamSlots: ctx.panelContext.teamSlots,
       external: externalForSlot,
       convertSlotPanels: ctx.panelContext.convertSlotPanels,
-      agentLevelBySlot: (index) =>
-        index === ctx.panelContext.mainSlotIndex
-          ? ctx.enemyInput.level
-          : resolveProducerAgentLevel(ctx, ctx.panelContext.teamSlots[index]?.agentId),
+      agentLevel: ctx.enemyInput.level,
     }),
     ...event,
   }
@@ -764,8 +757,7 @@ export function buildEventPanelContext(
   slotIndex: number,
   deferSourceValues = false,
 ): PanelCalcContext {
-  const mainId = ctx.panelContext.teamSlots[ctx.panelContext.mainSlotIndex]?.agentId
-  const mainPanel = mainExternal ?? (mainId ? ctx.panelContext.activeSlotPanels?.[mainId] : undefined) ?? createDefaultExternalPanel()
+  const mainPanel = resolveMainExternalPanel(ctx, mainExternal)
   const agentId = ctx.panelContext.teamSlots[slotIndex]?.agentId ?? ''
   const external = resolveExternalForAgent(ctx, agentId, slotIndex, mainPanel)
   return buildPanelContextForSlot(ctx, slotIndex, external, mainPanel, {
@@ -781,8 +773,7 @@ export function buildGlobalPanelContext(
   mainExternal: PanelStats | null,
   slotIndex: number,
 ): PanelCalcContext {
-  const mainIndex = ctx.panelContext.mainSlotIndex
-  const mainPanel = mainExternal ?? ctx.panelContext.slotExternalPanels?.[mainIndex] ?? createDefaultExternalPanel()
+  const mainPanel = resolveMainExternalPanel(ctx, mainExternal)
   const agentId = ctx.panelContext.teamSlots[slotIndex]?.agentId ?? ''
   const external = resolveExternalForAgent(ctx, agentId, slotIndex, mainPanel)
   const skill = ctx.panelContext.skillContext
@@ -1291,12 +1282,19 @@ function resolveRemielSelfRadianceCalcForOptimal(
     externalPanel: external,
     panelCtx: baseCtx,
     remielSlotIndex: remiel.slotIndex,
-    agentLevel: resolveProducerAgentLevel(ctx, remiel.id),
+    agentLevel: ctx.enemyInput.level,
     isMb: agent?.profession === MB_PROFESSION,
     trace: trace?.view({ useView: 'radianceSelfPanel', external, context: baseCtx,
       slotIndex: remiel.slotIndex, agentId: remiel.id, element: baseCtx.skillContext?.element,
       policy: 'remiel-self-radiance' }).options.trace,
   })
+}
+
+/** 编辑槽只提供当前候选或配置面板，是否可结算由事件所需角色决定。 */
+function resolveMainExternalPanel(ctx: OptimalEvalContext, candidate: PanelStats | null): PanelStats {
+  const slotIndex = ctx.panelContext.mainSlotIndex
+  return candidate ?? ctx.panelContext.slotExternalPanels?.[slotIndex] ??
+    resolveSlotExternalPanel({ ...ctx.panelContext, slotIndex })
 }
 
 function resolveExternalForAgent(
@@ -1310,28 +1308,23 @@ function resolveExternalForAgent(
   if (mapped) return fillPanelStatsDefaults(mapped)
   const anomaly = ctx.panelContext.activeSlotPanels?.[agentId]
   if (anomaly) return fillPanelStatsDefaults(anomaly)
-  return createDefaultExternalPanel()
+  return resolveSlotExternalPanel({ ...ctx.panelContext, slotIndex })
 }
 
-/** A 是否有已勾选、从自身面板折算给队友的转模。 */
-let mainAgentTeamConvertReadsPanelCached: boolean | null = null
-
-function mainAgentTeamConvertReadsPanel(ctx: OptimalEvalContext): boolean {
-  if (mainAgentTeamConvertReadsPanelCached != null) return mainAgentTeamConvertReadsPanelCached
+/** 目录已按受益槽位筛选。跨槽转模既可能给全队，也可能只给某个队友。 */
+function hasCrossSlotPanelConversion(ctx: OptimalEvalContext): boolean {
   const mainIndex = ctx.panelContext.mainSlotIndex
-  const selection = ctx.slotBuffSelections
-    ? resolveBuffSelectionForSlot(ctx.slotBuffSelections, mainIndex)
-    : ctx.panelContext.buffSelection
-  mainAgentTeamConvertReadsPanelCached = ctx.panelContext.teamSlots.some((slot, index) =>
-    index !== mainIndex && slot.agentId &&
-    collectAllBuffEffects({ ...ctx.panelContext, mainSlotIndex: index }).some((item) => {
-      const { effect } = item
-      return resolveCollectedEffectSourceSlot(item) === mainIndex &&
-        isTeamBuffApplyTarget(effect.applyTarget) && effect.kind === 'convert' &&
-        effect.convert != null && effect.convert.panelSource !== 'manual' && isEffectEnabled(effect, selection)
-    }),
-  )
-  return mainAgentTeamConvertReadsPanelCached
+  return ctx.panelContext.teamSlots.some((slot, index) => {
+    if (index === mainIndex || !slot.agentId) return false
+    const selection = resolvePanelBuffSelectionForSlot(ctx.panelContext, index)
+    return collectAllBuffEffects({ ...ctx.panelContext, mainSlotIndex: index, extraGains: ctx.extraGains })
+      .some(item => {
+        const { effect } = item
+        return resolveCollectedEffectSourceSlot(item) === mainIndex &&
+          effect.kind === 'convert' && effect.convert != null &&
+          effect.convert.panelSource !== 'manual' && isEffectEnabled(effect, selection)
+      })
+  })
 }
 
 /**
@@ -1341,23 +1334,19 @@ function mainAgentTeamConvertReadsPanel(ctx: OptimalEvalContext): boolean {
 export function optimalHitDependsOnMainAffixPanel(
   ctx: OptimalEvalContext,
   hit: ResolvedHit,
+  crossSlotConversion?: boolean,
 ): boolean {
   const mainId = ctx.mainAgentId
   if (!mainId) return true
   if (hit.ownerAgentId === mainId) return true
   if (hit.anomalyPowerAgentId === mainId) return true
   if (hit.triggerAgentId === mainId) return true
-  if (mainAgentTeamConvertReadsPanel(ctx)) return true
+  if (crossSlotConversion ?? hasCrossSlotPanelConversion(ctx)) return true
   const remiel = findLuminousAgentInTeam(ctx.panelContext.teamSlots, ctx.panelContext.agents)
   if (remiel?.id === mainId) {
     if (hit.skill.damageType === 'radiance' || hit.anomalySubKind === 'radiance') return true
   }
   return false
-}
-
-function resolveProducerAgentLevel(_ctx: OptimalEvalContext, agentId: string | null | undefined): number {
-  if (!agentId || agentId === _ctx.mainAgentId) return _ctx.enemyInput.level
-  return 60
 }
 
 function applyEventMultOverrides(
@@ -1428,10 +1417,7 @@ export function evaluateOptimalEventDetail(
     requirePanel?: boolean
   },
 ): OptimalEventEvalDetail | null {
-  // mainPanel 为 null 时（「伤害面板」3 选 1 选了角色配置面板），用主槽激活面板兜底：
-  // 普通模式的事件明细同样要能点开（同一套流程计算）。
-  const mainSlotAgentId = ctx.panelContext.teamSlots[ctx.panelContext.mainSlotIndex ?? -1]?.agentId
-  const mainPanel = mainExternal ?? (mainSlotAgentId ? ctx.panelContext.activeSlotPanels?.[mainSlotAgentId] : undefined) ?? null
+  const mainPanel = resolveMainExternalPanel(ctx, mainExternal)
   const includeDetails = options?.includeDetails !== false
   const panelOpts = includeDetails ? undefined : PANEL_NUMBERS_ONLY
   const skipReason = getHitSkipReason(hit, {
@@ -1439,8 +1425,6 @@ export function evaluateOptimalEventDetail(
     agents: ctx.panelContext.agents,
   })
   if (skipReason) return null
-  // 主 C 没面板时任何事件明细都算不出（主 C 面板是全部事件的参照基底）
-  if (!mainPanel) return null
 
   const damageType = hit.skill.damageType
   const anomalySubKind = mapEventKindToCalc(damageType).anomalySubKind
@@ -1862,11 +1846,7 @@ export function evaluateOptimalEventDetail(
     skillMultiplierCorrectionPercent: hit.skill.multiplierCorrectionPercent,
     isPolarDisorder: hit.skill.isPolarDisorder === true,
     skillMultiplierSource: resolveHitSkillMultiplierSource(hit),
-    mainAgentLevel: resolveProducerAgentLevel(ctx, ownerAgentId),
-    ownerAgentLevel: resolveProducerAgentLevel(ctx, ownerAgentId),
-    triggerAgentLevel: evtPowerAgentId
-      ? resolveProducerAgentLevel(ctx, evtPowerAgentId)
-      : resolveProducerAgentLevel(ctx, ownerAgentId),
+    mainAgentLevel: ctx.enemyInput.level,
     mutationZone: luminousMods.mutationZone,
     remielRadianceResPen: damageType === 'radiance' ? luminousMods.radianceResPen : 0,
     remielSelfRadianceCalc,
@@ -2055,7 +2035,8 @@ function resolveEventLine(
   external: PanelStats,
   hit: ResolvedHit,
 ): OptimalEventDamageLine | null {
-  if (optimalHitDependsOnMainAffixPanel(ctx, hit)) {
+  cachedCrossSlotConversion ??= hasCrossSlotPanelConversion(ctx)
+  if (optimalHitDependsOnMainAffixPanel(ctx, hit, cachedCrossSlotConversion)) {
     return evaluateOptimalDamageEvent(ctx, external, hit)
   }
   if (!stableEventLinesByHitId) stableEventLinesByHitId = new Map()
@@ -2613,11 +2594,12 @@ let affixExternalFixedParts: AffixExternalFixedParts | null = null
  * 「不随主 C 面板变化的招式」的伤害明细缓存（按 hit.id）。
  *
  * 判定见 `optimalHitDependsOnMainAffixPanel()`：持有者 / 异常强度提供者 / 触发者
- * 都不是主 C，且队伍里没有主 C 的转模作用于全队时，该招式的伤害在同一套配置下
+ * 都不是主 C，且其他槽位不读取主 C 的面板转模时，该招式的伤害在同一套配置下
  * 与主 C 词条无关。早期只有扫掠路径这样缓存，求解器路径没有，于是求解器每评估
  * 一次就把这些招式全部重算一遍 —— 实测（42 招式）占单次评估约 60%。
  * 上下文签名变化时由 `resetAffixEvalCacheIfNeeded()` 统一清空，与其它缓存同生命周期。
  */
+let cachedCrossSlotConversion: boolean | null = null
 let stableEventLinesByHitId: Map<string, OptimalEventDamageLine> | null = null
 
 function resetAffixEvalCacheIfNeeded(ctx: OptimalEvalContext) {
@@ -2627,7 +2609,7 @@ function resetAffixEvalCacheIfNeeded(ctx: OptimalEvalContext) {
     affixSweepCache.clear()
     affixExternalFixedParts = null
     stableEventLinesByHitId = null
-    mainAgentTeamConvertReadsPanelCached = null
+    cachedCrossSlotConversion = null
     affixEvalCacheCtxSig = sig
     // 签名变了 → 换一把短 id，缓存键里的上下文段随之失效（见 affixEvalCacheCtxKey）
     affixEvalCacheCtxSeq += 1
@@ -2640,7 +2622,7 @@ export function clearAffixEvalCache() {
   affixSweepCache.clear()
   affixExternalFixedParts = null
   stableEventLinesByHitId = null
-  mainAgentTeamConvertReadsPanelCached = null
+  cachedCrossSlotConversion = null
   affixEvalCacheCtxSig = ''
   affixEvalCacheCtxSeq += 1
   affixEvalCacheCtxKey = `c${affixEvalCacheCtxSeq}`

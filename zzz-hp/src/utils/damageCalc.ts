@@ -925,6 +925,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
    * 异常链不扣弱伤（取强度提供者面板的通用增伤区），直伤/命破/锐化链扣弱伤。
    */
   const reportedDmgMultiplier = useTriggerBase ? baseParts.dmgMultiplier : directDmgMultiplier
+  const directGeneralMultiplier = mainParts.generalMultiplier * directDmgPenaltyFactor
   let reportedCritMultiplier = mainParts.critMultiplier
   let reportedPierceDmg = mainParts.pierceDmgMultiplier
 
@@ -932,8 +933,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     reportedCritMultiplier = sharpenCritZone
     reportedPierceDmg = 1
     const sharpenBaseChain =
-      mainParts.generalMultiplier *
-      directDmgPenaltyFactor *
+      directGeneralMultiplier *
       Math.max(0, mainParts.directVulnerableMultiplier) *
       sharpenCritZone *
       Math.max(0, mainParts.specialMultiplier) *
@@ -944,8 +944,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     directDamageExpected = directDamageFromDirectMult
   } else {
     const directBaseChain =
-      mainParts.generalMultiplier *
-      directDmgPenaltyFactor *
+      directGeneralMultiplier *
       Math.max(0, mainParts.directVulnerableMultiplier) *
       mainParts.critMultiplier *
       Math.max(0, mainParts.specialMultiplier) *
@@ -1320,7 +1319,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     sharpenCritZoneNoCrit: round(sharpenCritZoneNoCrit, 4),
     sharpenCritZoneFullCrit: round(sharpenCritZoneFullCrit, 4),
     generalMultiplier: round(
-      useTriggerBase ? triggerParts.generalMultiplier : mainParts.generalMultiplier,
+      useTriggerBase ? triggerParts.generalMultiplier : directGeneralMultiplier,
       2,
     ),
     directDmgMultZone: round(directDmgMultZone, 4),

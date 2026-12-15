@@ -44,24 +44,18 @@ export function resolveSlotExternalPanel(input: SlotExternalPanelInput): PanelSt
 
 export interface SlotAttrValuesInput {
   slotIndex: number
-  /** 本次结算的主槽（`mainSlotIndex` 那份面板按敌方等级取基数，其余按角色等级） */
-  mainSlotIndex: number
   teamSlots: readonly TeamSlot[]
   /** 已解析的该槽局面板（`resolveSlotExternalPanel` 的结果） */
   external: PanelStats
   convertSlotPanels?: ConvertSlotPanels | null
-  /**
-   * 该槽在**没有转模部分面板**时使用的等级。
-   * 主槽通常是敌方等级、其余是角色等级 —— 由调用方决定，本函数不猜。
-   */
-  agentLevelBySlot: (slotIndex: number) => number | null | undefined
+  agentLevel: number
 }
 
 /** 某槽位的转模基数（属性取值表）：转模部分面板的 `level` 优先，其余回落到调用方给的等级。 */
 export function resolveSlotAttrValues(input: SlotAttrValuesInput): Partial<Record<CharacterAttrKey, number>> {
-  const { slotIndex, mainSlotIndex: _mainSlotIndex, teamSlots, external, convertSlotPanels, agentLevelBySlot } = input
+  const { slotIndex, teamSlots, external, convertSlotPanels, agentLevel } = input
   const agentId = teamSlots[slotIndex]?.agentId
   const partial = agentId ? convertSlotPanels?.[agentId] : undefined
-  const level = partial?.level ?? agentLevelBySlot(slotIndex) ?? 60
+  const level = partial?.level ?? agentLevel ?? 60
   return panelToConvertAttrValues(external, { level, pierceMod: 0 })
 }
