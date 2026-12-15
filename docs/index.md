@@ -80,7 +80,7 @@
 - [方案库目录身份、并发操作和恢复](./specs/scheme-pack.md#目录身份与并发操作)
 
 - [旧存档兼容与取舍方针](./guides/saved-data-lifecycle.md) · 变更前评估哪些数据迁移、导出或重建。
-- [新建乘区与增益属性的开发规范](./guides/damage-zone-development.md)：新增前的确认项、配置、专用规则和验收。
+- [新建乘区与增益属性的开发规范](./guides/damage-zone-development.md)：乘区与属性的统一接入步骤和验收清单。
 
 ## 规格文档
 
