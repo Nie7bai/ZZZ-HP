@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createDamageZoneRegistry, damageZoneRegistry } from '@shared/damageZoneRegistry.js'
-import { buildZoneInputs, evaluateZoneProducts } from '../src/zones/customZones.ts'
+import { collectZoneContributions, buildZoneInputs, evaluateZoneProducts } from '../src/zones/customZones.ts'
 import { createEmptyBuffStatModifiers, mergeBuffStatModifiers } from '../src/utils/calculatorUi.ts'
 
 const left = createEmptyBuffStatModifiers()
@@ -73,3 +73,31 @@ const bySource = buildZoneInputs(breakdown, 0, reuse)
 const products = evaluateZoneProducts('normal', {}, bySource, reuse)
 assert.deepEqual(products.slice(-3).map(f => f.value), [1.2, 1.15, 1.05])
 assert.equal(products.find(f => f.key === 'custom:finalDamage').value, 1.1)
+
+import { formatCustomZoneFormula } from '../src/zones/display.ts'
+for (const [limit, value, raw, bounded] of [
+  [{ cap: 1.1 }, 50, 1.5, 1.1],
+  [{ floor: 0.8 }, -40, 0.6, 0.8],
+]) {
+  const registry = createDamageZoneRegistry({ stats: [stat], nodes: [{ ...node, ...limit }] })
+  const zone = evaluateZoneProducts('normal', { example: value }, null, registry).at(-1)
+  assert.equal(zone.value, bounded)
+  assert.ok(formatCustomZoneFormula(zone).endsWith('= ' + raw + '，限幅后 ' + bounded))
+}
+assert.throws(() => createDamageZoneRegistry({ nodes: [chain('bad', 'custom:finalDamage')] }), /bad.*custom:finalDamage/)
+assert.throws(() => createDamageZoneRegistry({
+  nodes: [{ ...node, inputs: { base: { kind: 'stat', key: 'atk' } } }],
+}), /sample.*atk/)
+
+const applied = { stat: 'finalDmgBonus', viewKey: 'hit', amount: 10, status: 'applied' }
+const scopedRecords = collectZoneContributions([
+  { ...applied, sourceKey: 'agent-0-core', effectId: 'A' },
+  { ...applied, sourceKey: 'agent-0-core', effectId: 'B' },
+  { ...applied, sourceKey: 'extra-card', sourceSlot: 1, effectId: 'C' },
+  { ...applied, sourceKey: 'bangboo', sourceSlot: 0, effectId: 'D' },
+  { ...applied, sourceKey: 'agent-0-core', effectId: 'A', viewKey: 'producer' },
+  { ...applied, sourceKey: 'agent-0-core', effectId: 'E', status: 'disabled' },
+], 'hit', 0, reuse)
+assert.deepEqual(scopedRecords.owner.map(r => r.effectId), ['A', 'B'])
+assert.deepEqual(scopedRecords.team.map(r => r.effectId), ['A', 'B', 'C'])
+assert.deepEqual(scopedRecords.all.map(r => r.effectId), ['A', 'B', 'C', 'D'])

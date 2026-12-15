@@ -148,7 +148,7 @@ onBeforeUnmount(() => {
           >
             <p class="tip-label">{{ group.label }}</p>
             <ul class="tip-items" :class="{ 'tip-items--process': group.fullWidth }">
-              <li v-for="item in group.items" :key="item">{{ item }}</li>
+              <li v-for="(item, itemIndex) in group.items" :key="itemIndex">{{ item }}</li>
             </ul>
           </article>
         </div>

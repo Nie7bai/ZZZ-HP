@@ -43,5 +43,14 @@ export function formatCalcSigned(value: number, precision = CALC_NUMBER_PRECISIO
  */
 export function formatCalcPlain(value: number, precision = 3): string {
   if (!Number.isFinite(value)) return String(value)
-  return String(roundCalc(value, precision))
+  return retainNonzeroText(value, String(roundCalc(value, precision)))
+}
+
+/** 常规精度下会被误读为零的倍率用有效数字表示。 */
+export function formatZoneDecimal(value: number, precision = CALC_NUMBER_PRECISION): string {
+  return retainNonzeroText(value, formatCalcDecimal(value, precision))
+}
+
+function retainNonzeroText(value: number, text: string): string {
+  return value !== 0 && (text === '0' || text === '-0') ? String(Number(value.toPrecision(4))) : text
 }

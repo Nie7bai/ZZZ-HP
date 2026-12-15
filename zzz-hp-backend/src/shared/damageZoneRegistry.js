@@ -353,6 +353,7 @@ export function createDamageZoneRegistry({
       order: 0,
       providers: 'all',
       ...n,
+      ...(['percentSum', 'scaledPercentSum'].includes(n.algorithm) ? { outputUnit: 'factor' } : {}),
     })),
     '节点',
   )
@@ -375,9 +376,11 @@ export function createDamageZoneRegistry({
     for (const ref of Object.values(n.inputs)) {
       if (ref.kind === 'node') {
         visit(ref.key)
-        if (n.algorithm.endsWith('Sum') && !nodes[ref.key].algorithm.endsWith('Sum'))
-          throw Error(key + ' 非百分比依赖 ' + ref.key)
+        if (n.algorithm.endsWith('Sum') && nodes[ref.key].outputUnit !== 'percent')
+          throw Error(key + ' 需要百分点，不能直接引用节点 ' + ref.key)
       } else if (ref.kind === 'stat' && !stats[ref.key]) throw Error(key + ' 缺失条目 ' + ref.key)
+      else if (ref.kind === 'stat' && n.algorithm.endsWith('Sum') && stats[ref.key].unit !== 'percent')
+        throw Error(key + ' 需要百分点，不能直接引用条目 ' + ref.key)
       else if (
         !['stat', 'context'].includes(ref.kind) ||
         (ref.kind === 'context' && n.algorithm.endsWith('Sum'))

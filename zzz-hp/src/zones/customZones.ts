@@ -1,4 +1,4 @@
-import { parseSourceKeySlotIndex, type PanelBuffBreakdown } from '@/utils/panelBuffCalc'
+import { parseSourceKeySlotIndex, type EventEffectRecord, type PanelBuffBreakdown } from '@/utils/panelBuffCalc'
 import { damageZoneRegistry } from '@shared/damageZoneRegistry.js'
 
 export type ZoneProviderMode = 'owner' | 'team' | 'all'
@@ -13,6 +13,7 @@ export interface ZoneFactor {
   label: string
   value: number
   order: number
+  unboundedFactor?: number
   percentInput?: number
   scaledPercentInputs?: ScaledPercentZoneInputs
 }
@@ -26,6 +27,49 @@ function productStats(registry: Registry) {
 }
 const registeredInputs = productStats(damageZoneRegistry)
 
+function indexProducts(registry: Registry) {
+  const index = new Map<string, Set<Registry['products'][number]>>()
+  for (const node of registry.products) {
+    for (const ref of Object.values(node.inputs)) {
+      if (ref.kind !== 'stat') continue
+      if (!index.has(ref.key)) index.set(ref.key, new Set())
+      index.get(ref.key)!.add(node)
+    }
+  }
+  return index
+}
+const productsByStat = indexProducts(damageZoneRegistry)
+
+function providerSlot(key: string, extraSlot?: number | null) {
+  return key.startsWith('extra-') ? extraSlot ?? null : parseSourceKeySlotIndex(key)
+}
+
+function providerScopes(slot: number, ownerSlot: number): ZoneProviderMode[] {
+  return slot === ownerSlot ? ['team', 'owner'] : ['team']
+}
+
+/** 只在详情读取本次事件已经判定的效果。按实际取值视图和提供者归属投影，保留不同效果的身份。 */
+export function collectZoneContributions(
+  records: readonly EventEffectRecord[],
+  viewKey: string,
+  ownerSlot: number,
+  registry = damageZoneRegistry,
+): Record<string, EventEffectRecord[]> {
+  const byZone: Record<string, EventEffectRecord[]> = Object.create(null)
+  const index = registry === damageZoneRegistry ? productsByStat : indexProducts(registry)
+  for (const record of records) {
+    if (record.viewKey !== viewKey || record.status !== 'applied' || !record.amount) continue
+    const nodes = index.get(record.stat)
+    if (!nodes) continue
+    const slot = providerSlot(record.sourceKey, record.sourceSlot)
+    for (const node of nodes) {
+      if (node.providers !== 'all' && (slot == null || !providerScopes(slot, ownerSlot).includes(node.providers))) continue
+      ;(byZone[node.key] ??= []).push(record)
+    }
+  }
+  return byZone
+}
+
 /** 按登记键取同一事件的条目。短键只用于读取存储字典。 */
 export function buildZoneInputs(
   breakdown: PanelBuffBreakdown,
@@ -35,6 +79,7 @@ export function buildZoneInputs(
   const all: Record<string, number> = {}
   const owner: Record<string, number> = {}
   const team: Record<string, number> = {}
+  const buckets = { all, team, owner }
   const fields = registry === damageZoneRegistry ? registeredInputs : productStats(registry)
   const sources = zoneSchemeNeedsProviderTracking(registry)
     ? breakdown.zoneSources ?? breakdown.sources : []
@@ -46,18 +91,19 @@ export function buildZoneInputs(
       : breakdown.combatMods[key as keyof typeof breakdown.combatMods] ?? breakdown.totalMods[stat]
     if (typeof value === 'number') all[key] = value
     for (const source of sources) {
-      const slot = source.sourceOptions?.sourceSlotIndex ?? parseSourceKeySlotIndex(source.key)
+      const slot = providerSlot(source.key, source.sourceOptions?.sourceSlotIndex)
       if (slot == null) continue
       const amount = storageKey ? source.mods.custom?.[storageKey] : source.mods[stat]
       if (amount == null || !Number.isFinite(amount)) continue
-      for (const bucket of slot === ownerSlot ? [team, owner] : [team]) {
+      for (const scope of providerScopes(slot, ownerSlot)) {
+        const bucket = buckets[scope]
         bucket[key] = field.merge === 'max'
           ? Math.max(bucket[key] ?? field.defaultValue, amount)
           : (bucket[key] ?? 0) + amount
       }
     }
   }
-  return { all, team, owner }
+  return buckets
 }
 
 export function zoneSchemeNeedsProviderTracking(registry = damageZoneRegistry) {
@@ -98,7 +144,7 @@ export function evaluateZoneProducts(
       value: Math.max(n.floor ?? -Infinity, Math.min(n.cap ?? Infinity, unboundedFactor)),
       ...(n.algorithm === 'scaledPercentSum'
         ? { scaledPercentInputs: { basePercent, scalingPercent, unboundedFactor } }
-        : { percentInput: basePercent }),
+        : { percentInput: basePercent, unboundedFactor }),
     }
     values.set(key, factor)
     return factor

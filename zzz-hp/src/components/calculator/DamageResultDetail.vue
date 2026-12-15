@@ -200,7 +200,7 @@ const formulaValueTips = computed(() => {
       label: group.key === 'anomalyBaseExpected' ? '异常基础计算' : `本条公式（${critModeLabel.value}）`,
       items: [
         segments.map((terms) => terms.map((term) => `${term.label} ${term.value}`).join(' × ')).join(' + '),
-        `= ${group.result}`,
+        `≈ ${group.result}`,
       ],
     }]
     for (const term of group.terms) {

@@ -1,3 +1,4 @@
+import { skillZonesForDisplay } from '@/utils/skillCalcZones'
 import type { DamageEventCritMode } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
 import type { DamageCalcResult } from '@/utils/damageCalc'
@@ -101,6 +102,7 @@ export function buildAlignedDirectFormulaGroup(
   resultValue?: string,
   critMode: DamageEventCritMode = 'expected',
 ): AlignedDirectFormulaGroup {
+  p = skillZonesForDisplay(p)
   const baseTerms: DirectFormulaTerm[] = [
     {
       label: zoneLabel(p, 'generalMultiplier', '通用乘区'),
@@ -225,6 +227,7 @@ export function buildDirectDamageExpectedProcessItems(
   formatFormulaNumber: (value: number, precision?: number) => string,
   formatNumber: (value: number) => string,
 ): string[] {
+  p = skillZonesForDisplay(p)
   const split = p.directSplit
   if (split) {
     return formatSplitProcess(p, split, computeDirectBaseChain(p), formatFormulaNumber, formatNumber)
@@ -232,7 +235,7 @@ export function buildDirectDamageExpectedProcessItems(
 
   const factors = buildDirectBaseChainFactorLabels(p).map((item) => formatFormulaNumber(Number(item)))
   factors.push(formatFormulaNumber(p.directDmgMultZone))
-  return [`${factors.join(' × ')} = ${formatNumber(p.directDamageExpected)}`]
+  return [`${factors.join(' × ')} ≈ ${formatNumber(p.directDamageExpected)}`]
 }
 
 export function formatSplitProcess(

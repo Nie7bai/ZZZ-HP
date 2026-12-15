@@ -1,4 +1,4 @@
-import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+import { formatCalcDecimal, formatZoneDecimal } from '@/utils/calcNumberFormat'
 import { ZONE_DEFINITION_BY_KEY, ZONE_DEFINITIONS } from './catalog'
 import type { ZoneResult } from './types'
 
@@ -59,7 +59,9 @@ export function customZoneLabel(zone: { label: string }): string {
 
 export function formatCustomZoneFormula(zone: ZoneResult | undefined): string | undefined {
   if (zone?.percentInput != null) {
-    return '1 + (' + formatCalcDecimal(zone.percentInput) + '%) = ' + formatCalcDecimal(zone.value)
+    const raw = zone.unboundedFactor ?? zone.value
+    const formula = '1 + (' + formatCalcDecimal(zone.percentInput) + '%) = ' + formatCalcDecimal(raw)
+    return zone.value === raw ? formula : formula + '，限幅后 ' + formatCalcDecimal(zone.value)
   }
   const inputs = zone?.scaledPercentInputs
   if (!zone || !inputs) return undefined
@@ -84,7 +86,7 @@ const DAMAGE_VALUE_STAGES = new Set(['base', 'selfAtk', 'final'])
 function formatStageValue(value: number, isDamage: boolean): string {
   if (!Number.isFinite(value)) return '—'
   if (isDamage) return Math.round(value).toLocaleString('en-US')
-  return formatCalcDecimal(value)
+  return formatZoneDecimal(value)
 }
 
 /**

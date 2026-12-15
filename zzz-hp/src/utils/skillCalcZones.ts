@@ -1,5 +1,5 @@
 import type { SkillDamageType } from '@/types/calculator'
-import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+import { formatCalcDecimal, formatZoneDecimal } from '@/utils/calcNumberFormat'
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { EMBER_MARK_ZONE_KEY, customZoneLabel, customZoneResults, zoneLabel, type ZoneLabelSource } from '@/zones/display'
 import { ADDITIONAL_DAMAGE_LABEL, isDirectSkillType } from '@shared/skillDefinition.js'
@@ -15,12 +15,28 @@ export interface SkillCalcZoneRow {
 }
 
 
+function retainSmallMultiplier(displayed: number, evaluated: number) {
+  return displayed === 0 && evaluated > 0 && evaluated < 0.00005 ? evaluated : displayed
+}
+
+/** 只在详情中恢复被展示精度舍为零的实际倍率，不重新计算伤害。 */
+export function skillZonesForDisplay(result: DamageCalcResult): DamageCalcResult {
+  const sources = result.skillMultiplierSources
+  if (!sources) return result
+  const direct = retainSmallMultiplier(result.directDmgMultZone, sources.direct.zone)
+  const settlement = result.useSharpenFormula ? 0 : retainSmallMultiplier(result.settlementDmgMultZone, sources.settlement.zone)
+  const release = retainSmallMultiplier(result.anomalyReleaseMultZone, sources.anomalyRelease.zone)
+  if (direct === result.directDmgMultZone && settlement === result.settlementDmgMultZone &&
+    release === result.anomalyReleaseMultZone) return result
+  return { ...result, directDmgMultZone: direct, settlementDmgMultZone: settlement, anomalyReleaseMultZone: release }
+}
+
 function formatZoneValue(value: number, asDamage = false) {
   if (!Number.isFinite(value)) return '—'
   if (asDamage) {
     return Math.round(value).toLocaleString('en-US')
   }
-  return formatCalcDecimal(value)
+  return formatZoneDecimal(value)
 }
 
 function push(
@@ -103,6 +119,7 @@ export function pickSkillMultZone(
   result: DamageCalcResult,
   damageType: SkillDamageType,
 ): number | null {
+  result = skillZonesForDisplay(result)
   switch (damageType) {
     case 'normal':
     case 'pierce':
@@ -278,6 +295,7 @@ export function buildSkillCalcZoneRows(
   result: DamageCalcResult,
   damageType: SkillDamageType,
 ): SkillCalcZoneRow[] {
+  result = skillZonesForDisplay(result)
   const rows: SkillCalcZoneRow[] = []
   const tail = buildCustomZoneTail(result)
 

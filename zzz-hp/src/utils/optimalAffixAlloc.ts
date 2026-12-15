@@ -109,7 +109,7 @@ import { resolveSlotAttrValues, resolveSlotExternalPanel } from '@/utils/panelSo
 import { formatAnomalyFormulaAgentLabel } from '@/utils/anomalyFormulaDisplay'
 import { buildHitEvalFingerprintReused, resetHitEvalFingerprintReuseState } from '@/utils/hitEvalCache'
 import { resolveCurtainCap } from '@/zones/scheme'
-import { buildZoneInputs, zoneSchemeNeedsProviderTracking } from '@/zones/customZones'
+import { collectZoneContributions, buildZoneInputs, zoneSchemeNeedsProviderTracking } from '@/zones/customZones'
 
 /** 扫掠 / 流程总伤只要面板数字，不拼「增益来自哪」明细 */
 const PANEL_NUMBERS_ONLY = { includeDetails: false } as const
@@ -187,6 +187,7 @@ export interface OptimalEventEvalDetail {
    * 逐效果记录与实际采用（计算链路收敛 Spec §2.2 第 3 项）：只在带记录求值
    * （includeDetails 为 true）时填充，无效果时为空数组；数值模式不生成。
    */
+  zoneContributions?: Record<string, EventEffectRecord[]>
   effectRecords?: EventEffectRecord[]
   panelStageTraces?: PanelStageTrace[]
   damageInputUsages?: EventDamageInputUsage[]
@@ -1873,6 +1874,7 @@ export function evaluateOptimalEventDetail(
     result,
     ...(eventRecords
       ? {
+          zoneContributions: ownerView ? collectZoneContributions(eventRecords.effectRecords, ownerView.viewKey, ownerSlotIndex) : {},
           effectRecords: eventRecords.effectRecords,
           panelStageTraces: eventRecords.panelStageTraces,
           damageInputUsages: eventRecords.damageInputUsages,

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { isDirectSkillType } from '@shared/skillDefinition.js'
+import { skillZonesForDisplay } from '@/utils/skillCalcZones'
 import { buildEventValueTips, describeEventSkillMultiplier } from '@/utils/eventDamageSourceTips'
 import { computed } from 'vue'
 import DamageResultDetail from '@/components/calculator/DamageResultDetail.vue'
@@ -85,7 +86,7 @@ const pipelineChainLabel = computed(
       <p class="calculation-hint">悬停、聚焦或轻触公式中的数值，可查看计算组成与增益来源。</p>
       <DamageResultDetail
       :source-tips="sourceTips"
-      :calc-parts="detail.result"
+      :calc-parts="skillZonesForDisplay(detail.result)"
       :damage-input-usages="detail.damageInputUsages"
       :final-panel="detail.finalPanel"
       :external-panel="detail.external"

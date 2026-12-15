@@ -133,7 +133,7 @@ check('B4 通用乘区与实际弱伤一致，异常不扣弱伤', () => {
     if (kind === 'normal') {
       assert.equal(perHit, 900)
       assert.equal(buildAlignedDirectFormulaGroup(result, String, String).terms[0].value, '600')
-      assert.match(buildDirectDamageExpectedProcessItems(result, String, String)[0], /^600 × .* = 900$/)
+      assert.match(buildDirectDamageExpectedProcessItems(result, String, String)[0], /^600 × .* ≈ 900$/)
     }
   }
 })

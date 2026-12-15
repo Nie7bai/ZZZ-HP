@@ -1,3 +1,4 @@
+import { buildPipelineStageRows } from '../src/zones/display.ts'
 import { buildEventZoneDisplay } from '../src/utils/eventDamageSourceTips.ts'
 import assert from 'node:assert/strict'
 import { buildZoneInputs, evaluateZoneProducts } from '../src/zones/customZones.ts'
@@ -114,4 +115,26 @@ for (const mode of ['ordinary', 'extra-team']) {
         [sourceSlot === 0 ? expected : 1, expected, expected], mode + ' source ' + sourceSlot)
     }
   }
+}
+
+for (const mode of ['ordinary', 'extra-team']) {
+  const fixture = eventFixture({
+    mode, damageType: 'normal',
+    effects: ['first', 'second'].map(id => createEmptyBuffEffect({
+      id, stat: 'custom:finalDamageRatio', value: 10, applyTarget: 'team', enabledDefault: true,
+    })),
+    skillDefinition: { multiplierMode: 'fixed', baseMult: 0.4, multiplierCorrectionPercent: 1 },
+    panels: { owner: makePanel({ atk: 4500, dmgBonus: 120, critRate: 80, critDmg: 188 }), power: makePanel({ atk: 2000 }) },
+  })
+  const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture))
+  const detail = runtime.getHitDetail(fixture.hits[1])
+  const rows = buildEventZoneDisplay(detail)
+  const final = rows.find(row => row.zoneKey === 'custom:finalDamage')
+  assert.equal(final.zoneValue, 1.2)
+  assert.equal(final.groups.flatMap(group => group.items).filter(line => line.includes('+10%')).length, 2, mode)
+  assert.equal(rows.find(row => row.label === '直伤倍率区').value, '0.00004')
+  assert.equal(buildPipelineStageRows(detail.evaluation.result).find(row => row.id === 'directMult').valueText, '0.00004')
+  assert.equal(detail.evaluation.perHit, 1)
+  const process = rows.find(row => row.label === '期望伤害').groups.find(group => group.label === '加减过程')
+  assert.match(process.items[0], /× 0.00004 ≈ 1$/)
 }

@@ -1410,8 +1410,8 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
       stagger: result.staggerMultiplier,
       vulnerable: result.vulnerableMultiplier,
       crit: reportedCritMultiplier,
-      directMult: result.directDmgMultZone,
-      settlement: result.settlementDmgMultZone,
+      directMult: directDmgMultZone,
+      settlement: settlementRatio,
       pierce: result.pierceDmgMultiplier,
       imbue: result.imbueDmgMultiplier,
       sharpen: result.sharpenDmgMultiplier,
@@ -1441,7 +1441,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     const subtypeZones = subKind === 'attributeAnomaly'
       ? { bonus: result.attributeAnomalyDmgBonusZone, mult: result.attributeAnomalyMultZone, crit: result.attributeAnomalyCritZone, final: result.attributeAnomalyExpected }
       : subKind === 'anomalyRelease'
-        ? { bonus: result.anomalyReleaseDmgBonusZone, mult: result.anomalyReleaseMultZone, crit: result.anomalyReleaseCritZone, final: result.anomalyReleaseExpected }
+        ? { bonus: result.anomalyReleaseDmgBonusZone, mult: anomalyRelease.multZone, crit: result.anomalyReleaseCritZone, final: result.anomalyReleaseExpected }
         : subKind === 'disorder'
           ? { bonus: result.disorderDmgBonusZone, mult: result.disorderZone, crit: result.disorderCritZone, final: result.disorderExpected }
           : subKind === 'turbulence'

@@ -10,6 +10,7 @@ interface Stat {
   hint?: string
 }
 interface ZoneNode {
+  outputUnit?: Stat['unit']
   key: string
   label: string
   algorithm: 'panel' | 'event' | 'percentSum' | 'scaledPercentSum'
