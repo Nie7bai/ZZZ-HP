@@ -30,7 +30,6 @@ import {
   toSelectionRowRefs,
   type EffectRowAnchor,
 } from '@/utils/buffEffectSelection'
-import { loadRuntimeZoneSchemes } from '@/zones/schemeSource'
 
 /** 工具条「当前编辑」下拉里的可切换对象（代理人 / 音擎 / 邦布…） */
 interface BuffEditorOwnerOption {
@@ -351,7 +350,6 @@ function onDocumentClick() {
 }
 onMounted(() => {
   document.addEventListener('click', onDocumentClick)
-  void loadRuntimeZoneSchemes()
 })
 onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
 

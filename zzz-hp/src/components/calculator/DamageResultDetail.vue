@@ -188,7 +188,7 @@ const formulaValueTips = computed(() => {
   const tips: Partial<Record<string, StatSourceGroup[]>> = { ...valueTips.value }
   for (const zone of customZoneResults(props.calcParts)) {
     const formula = formatCustomZoneFormula(zone)
-    if (formula) tips[zone.key] = [{ label: '计算公式', items: [formula] }]
+    if (formula) tips[zone.key] = [{ label: '计算公式', items: [formula] }, ...(tips[zone.key] ?? [])]
   }
   const direct = alignedDirectFormula.value
   const groups = props.show === 'direct' ? [direct] : alignedAnomalyFormulas.value

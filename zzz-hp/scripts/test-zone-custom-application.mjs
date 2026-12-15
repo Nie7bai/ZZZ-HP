@@ -78,14 +78,14 @@ const baseInput = {
 }
 
 const baseline = computeDamageResult(baseInput)
-const factor = { key: 'customElite', label: '对精英增伤区', value: 1.2, order: 150 }
-const withZone = computeDamageResult({ ...baseInput, customZoneFactors: [factor] })
+const factor = { key: 'custom:finalDamage', label: '最终伤害区', value: 1.2, order: 201 }
+const withZone = computeDamageResult({ ...baseInput, combatCustom: { finalDamageRatio: 20 } })
 
 console.log('[1] 未启用自定义乘区时结果不变')
 
-check('默认 zones 不含 custom 组；通用乘区与基线一致', () => {
+check('未提供条目时乘数为 1；通用乘区与基线一致', () => {
   assert.equal(
-    Object.values(baseline.zones ?? {}).some((zone) => zone.group === 'custom'),
+    Object.values(baseline.zones ?? {}).some((zone) => zone.group === 'custom' && zone.value !== 1),
     false,
   )
   assert.equal(withZone.generalMultiplier, baseline.generalMultiplier)
@@ -99,22 +99,22 @@ check('直伤 / 异常期望伤害按 1.2 放大（按各自取整规则）', ()
 })
 
 check('zones 增加 custom 条目，标签与数值正确', () => {
-  const zone = withZone.zones?.customElite
+  const zone = withZone.zones?.['custom:finalDamage']
   assert.ok(zone, '缺少 customElite')
   assert.equal(zone.group, 'custom')
-  assert.equal(zone.label, '对精英增伤区')
+  assert.equal(zone.label, '最终伤害区')
   assert.equal(zone.value, 1.2)
-  assert.equal(zone.order, 150)
+  assert.equal(zone.order, 201)
 })
 
 check('多个自定义乘区按顺序连乘', () => {
   const two = computeDamageResult({
     ...baseInput,
-    customZoneFactors: [factor, { key: 'customSecond', label: '第二乘区', value: 0.9, order: 160 }],
+    combatCustom: { finalDamageRatio: 20, bangbooMightRatio: -10 },
   })
   assert.equal(two.generalMultiplier, baseline.generalMultiplier)
   closeTo(two.directDamageExpected, baseline.directDamageExpected * 1.2 * 0.9, 2)
-  const reversed = computeDamageResult({ ...baseInput, customZoneFactors: [{ key: 'customSecond', label: '第二乘区', value: 0.9, order: 160 }, factor] })
+  const reversed = computeDamageResult({ ...baseInput, combatCustom: { bangbooMightRatio: -10, finalDamageRatio: 20 } })
   assert.equal(two.directDamageExpected, reversed.directDamageExpected)
 })
 
@@ -140,8 +140,8 @@ for (const [label, field, overrides] of numericChecks) {
   check(label + '：每个独立区各乘一次，独立显示', () => {
     const input = { ...baseInput, ...overrides }
     const without = computeDamageResult(input)
-    const zoneFactors = [factor, { key: 'customSecond', label: '第二乘区', value: 1.3, order: 160 }]
-    const withFactors = computeDamageResult({ ...input, customZoneFactors: zoneFactors })
+    const zoneFactors = [factor, { key: 'custom:bangbooMight', label: '第二乘区', value: 1.3, order: 160 }]
+    const withFactors = computeDamageResult({ ...input, combatCustom: {finalDamageRatio:20,bangbooMightRatio:30} })
     assert.ok(without[field] > 0)
     const variants = overrides.anomalySubKind ? [field, field + 'NoCrit', field + 'FullCrit'] : [field]
     for (const key of variants) closeTo(withFactors[key], without[key] * 1.2 * 1.3, 2)

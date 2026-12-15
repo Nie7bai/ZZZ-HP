@@ -29,7 +29,7 @@ export const ZONE_FORMULA_NOTES: Readonly<Record<string, ZoneFormulaNote>> = Obj
       '攻击型基础伤害 = 局内攻击',
       '贯穿型基础伤害 = 0.1 × 局内生命 + 0.3 × 局内攻击 + 固定贯穿力',
     ].join('\n'),
-    note: '命破招式持有者固定使用贯穿型基础伤害；锋御走防御力基础（见锐化伤害）。',
+    note: '命破直伤使用贯穿力；锋御走防御力基础（见锐化伤害）。',
     docSection: '§5.1',
   },
   dmgMultiplier: {
@@ -46,7 +46,7 @@ export const ZONE_FORMULA_NOTES: Readonly<Record<string, ZoneFormulaNote>> = Obj
       '有效防御 = max(0, max(0, 敌方防御 × 防御保留系数 × (1 - 穿透率)) - 穿透值)',
       '防御区 = 794 / (794 + 有效防御)',
     ].join('\n'),
-    note: '防御区恒 ≤ 1；有效防御为 0 时防御区 = 1。命破招式持有者防御区固定为 1。',
+    note: '防御区恒 ≤ 1；有效防御为 0 时防御区 = 1。命破直伤防御区固定为 1。',
     docSection: '§5.2',
   },
   resistanceMultiplier: {
@@ -76,7 +76,6 @@ export const ZONE_FORMULA_NOTES: Readonly<Record<string, ZoneFormulaNote>> = Obj
       '通用乘区（不含易伤）= 基础伤害 × 增伤区 × 防御区 × 抗性区 × max(0, 失衡区)',
       '直伤链再乘直伤易伤区；异常基础再乘非直伤易伤区。',
     ].join('\n'),
-    note: '每个启用的自定义独立乘区参与伤害连乘。未启用的乘区对伤害无影响。',
     docSection: '§5.4',
   },
 
@@ -99,15 +98,15 @@ export const ZONE_FORMULA_NOTES: Readonly<Record<string, ZoneFormulaNote>> = Obj
     ].join('\n'),
     note: '首段必暴、超出部分再判一次；不使用常规暴伤区。',
     docSection: '§6.1',
-    appliesWhen: '仅锋御职业或招式 damageType = sharpen',
+    appliesWhen: '仅锋御直伤',
   },
   directDmgMultZone: {
     formula: '直伤倍率区 = max(0, 局内直伤倍率% / 100) × 直伤倍率修正',
-    note: '命中招式小类时优先采用小类配置；招式「最终倍率%」手填时直接作为加算区。',
+    note: '按招式倍率模式取值，招式修正与生效条目按事件结算。',
     docSection: '§6',
   },
   settlementDmgMultZone: {
-    formula: '决算倍率区 = max(0, 局内直伤倍率% / 100) × 直伤倍率修正（同直伤倍率区）',
+    formula: '决算倍率区 = max(0, 决算倍率% / 100) × 直伤倍率修正（同直伤倍率区）',
     note: '作为独立分量加到直伤期望；与直伤倍率同口径。',
     docSection: '§6',
   },
@@ -135,7 +134,7 @@ export const ZONE_FORMULA_NOTES: Readonly<Record<string, ZoneFormulaNote>> = Obj
 
   finalDmgMultiplier: {
     formula: '最终伤害区 = 1 + 最终伤害% / 100',
-    note: '全局最后一道独立乘区：直伤 / 命破 / 锋御 / 属性异常 / 异放 / 紊乱 / 乱流 / 耀变都乘；缺省 0 时恒为 1。',
+    note: '全局独立乘区：直伤 / 命破 / 锋御 / 属性异常 / 异放 / 紊乱 / 乱流 / 耀变都乘；缺省 0 时恒为 1。',
     docSection: '§6',
     appliesWhen: '所有伤害类型（受伤害类型条件限制时按条件）',
   },
@@ -172,7 +171,7 @@ export const ZONE_FORMULA_NOTES: Readonly<Record<string, ZoneFormulaNote>> = Obj
   attributeAnomalyMultZone: {
     formula: [
       '异常倍率区 = max(0, 异常倍率% / 100) × 异常倍率修正',
-      '（异常倍率修正 = 小类异常倍率修正 × 面板异常倍率修正；面板为 100% 时乘 1）',
+      '（异常倍率修正 = 招式倍率修正 × 面板异常倍率修正；面板为 100% 时乘 1）',
     ].join('\n'),
     docSection: '§7.2',
     appliesWhen: '仅属性异常',
@@ -386,12 +385,11 @@ export const ZONE_GROUP_FORMULAS: Readonly<Record<ZoneGroup, ZoneFormulaNote>> =
   },
   custom: {
     formula: [
-      '自定义乘区（percentSum）= 1 + Σ(custom[statKey]) / 100',
-      '自定义乘区（scaledPercentSum）= 1 + 基础比例合计 × (1 + 提升比例合计)',
-      '可配置 cap / floor / allowNegative；providers 决定取哪些来源的加成',
+      '乘区（percentSum）= 1 + Σ(custom[statKey]) / 100',
+      '乘区（scaledPercentSum）= 1 + 基础比例合计 × (1 + 提升比例合计)',
     ].join('\n'),
     note: 'providers：owner = 仅乘区所有者来源，team = 队伍内全部来源，all = 含邦布 / 场地 / 环境。',
-    docSection: '模块化方案 §10',
+    docSection: '§1.4',
   },
 })
 

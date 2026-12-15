@@ -205,7 +205,7 @@ function runIsolatedCli(t, script, payload, flags = []) {
   const stub = [
     'import mysql from ' + JSON.stringify(mysqlUrl),
     'const record = (action, sql, params) => console.log("SQL " + JSON.stringify({action, sql, params}));',
-    'const query = async (sql, params = []) => { record("query", sql, params); return /information_schema|SELECT COUNT/i.test(sql) ? [[{c:1}]] : [[]]; };',
+    'const query = async (sql, params = []) => { record("query", sql, params); if(sql==="SELECT DATABASE() AS db") return [[{db:process.env.DB_NAME||"zzz"}]]; return /information_schema|SELECT COUNT/i.test(sql) ? [[{c:1}]] : [[]]; };',
     'const execute = async (sql, params = []) => { record("execute", sql, params); return /^\\s*SELECT/i.test(sql) ? [[]] : [{affectedRows:1, insertId:1}]; };',
     'const conn = {query, execute, beginTransaction:async()=>{}, commit:async()=>{}, rollback:async()=>{}, release:()=>{}, end:async()=>{}};',
     'mysql.createConnection = async () => conn; mysql.createPool = () => ({...conn, getConnection:async()=>conn});',

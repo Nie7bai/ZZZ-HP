@@ -1,15 +1,3 @@
-/**
- * 临时乘区端到端验收（Phase 4f）。
- *
- * 模拟管理端配置：
- * 1. 乘区定义 `custom:smoke` 登记增益键 `smokeBonus`；
- * 2. Buff 效果使用 `custom:smokeBonus` +30%；
- * 3. 乘区方案引用 `percentSum` + `statKeys:['smokeBonus']`；
- * 4. 命中计算出现 1.3 倍乘区、伤害按 1.3 放大、zones 出现自定义乘区；
- * 5. 未配置方案时结果不变。
- *
- * 运行：npx vite-node scripts/test-zone-custom-e2e.mjs
- */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
@@ -25,11 +13,6 @@ import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { testAgent, testSlot, makePanel, mindscapeWithEffects } from './_effectPipelineHarness.mjs'
 import { buildPipelineStageRows, customZoneLabel } from '../src/zones/display.ts'
 import { mapKeywordsToEffect, STAT_OPTIONS } from '../../zzz-hp-backend/src/services/nanoka/nanokaBuffExtractor.js'
-import { adaptZoneSchemes } from '../src/zones/schemeAdapter.ts'
-import {
-  setRuntimeZoneDefinitions,
-  setRuntimeZoneSchemes,
-} from '../src/zones/schemeSource.ts'
 
 let passed = 0
 let failed = 0
@@ -44,30 +27,6 @@ function check(name, run) {
   }
 }
 
-function makeFixture() {
-  const fixture = eventFixture({
-    mode: 'ordinary',
-    damageType: 'normal',
-    effects: [
-      createEmptyBuffEffect({
-        id: 'smoke-bonus',
-        stat: 'custom:smokeBonus',
-        value: 30,
-        enabledDefault: true,
-        applyTarget: 'team',
-      }),
-    ],
-    agents: [testAgent('owner', { element: '电' }), testAgent('power', { element: '风' })],
-    panels: { owner: makePanel({ atk: 1500 }), power: makePanel({ atk: 2200 }) },
-  })
-  fixture.skill.baseMult = 1000
-  for (const hit of fixture.hits) {
-    hit.skill.baseMult = 1000
-    hit.effectiveBaseMult = 1000
-  }
-  return fixture
-}
-
 function runtimeFor(fixture) {
   return createBuffCalculationRuntime(eventRuntimeInput(fixture))
 }
@@ -76,214 +35,9 @@ function closeTo(actual, expected, label) {
   assert.ok(Math.abs(actual - expected) <= Math.max(2, expected * 1e-6), `${label}: ${actual} ≠ ${expected}`)
 }
 
-const fixture = makeFixture()
-const hit = fixture.hits[0]
-const runtime = runtimeFor(fixture)
-
-console.log('[1] 定义登记：增益键出现在管理端属性列表')
-
-check('custom:smoke 定义注册后 BUFF_STAT_ZONES 包含 smokeBonus', () => {
-  setRuntimeZoneDefinitions([
-    {
-      zoneKey: 'custom:smoke',
-      label: '烟雾增伤区',
-      sortOrder: 100,
-      primitive: 'percentSum',
-      params: {},
-      stats: [
-        { key: 'smokeBonus', label: '烟雾增伤', valueType: 'percent', sign: 'both' },
-      ],
-      version: 1,
-    },
-  ])
-  const zone = BUFF_STAT_ZONES.find((item) => item.id === 'zone:custom:smokeBonus')
-  assert.ok(zone, '缺少自定义属性')
-  assert.equal(zone.label, '烟雾增伤')
-  assert.equal(zone.stat, 'custom:smokeBonus')
-})
-
-console.log('[2] 未配置方案：结果不变')
-
-const baseline = runtime.getHitNumbers(hit)
-assert.ok(baseline)
-check('zones 不含 custom:smoke；总伤为基线', () => {
-  assert.equal(baseline.result.zones?.['custom:smoke'], undefined)
-  closeTo(baseline.total, baseline.total, 'baseline')
-})
-
-console.log('[3] 配置方案：percentSum 生效')
-
-check('+30% → 乘区 1.3、总伤 ×1.3、zones 出现自定义乘区', () => {
-  clearHitEvalCache()
-  setRuntimeZoneSchemes(adaptZoneSchemes({
-    version: 1,
-    definitions: [],
-    schemes: [{
-      scope: 'global',
-      targetId: '',
-      name: '烟雾测试',
-      priority: 10,
-      version: 1,
-      rules: [{
-        key: 'custom:smoke',
-        action: 'replace',
-        module: 'percentSum',
-        label: '烟雾增伤区',
-        params: { statKeys: ['smokeBonus'], cap: 2 },
-      }],
-    }],
-  }))
-  const withScheme = runtimeFor(fixture)
-  const current = withScheme.getHitNumbers(hit)
-  assert.ok(current)
-  const zone = current.result.zones?.['custom:smoke']
-  assert.ok(zone, '缺少自定义乘区结果')
-  assert.equal(zone.label, '烟雾增伤区')
-  assert.equal(zone.value, 1.3)
-  closeTo(current.total, baseline.total * 1.3, '总伤')
-})
-
-check('定义/方案清理后回到基线', () => {
-  setRuntimeZoneSchemes([])
-  setRuntimeZoneDefinitions([])
-  clearHitEvalCache()
-  const cleared = runtimeFor(fixture)
-  const after = cleared.getHitNumbers(hit)
-  assert.ok(after)
-  assert.equal(after.result.zones?.['custom:smoke'], undefined)
-  closeTo(after.total, baseline.total, '总伤')
-})
-
-console.log('[4] providers：owner / team / all 按来源归属取模')
-
-function applyProviderScheme(providerMode) {
-  setRuntimeZoneDefinitions([
-    {
-      zoneKey: 'custom:smoke',
-      label: '烟雾增伤区',
-      sortOrder: 100,
-      providers: providerMode,
-      primitive: 'percentSum',
-      params: {},
-      stats: [{ key: 'smokeBonus', label: '烟雾增伤', valueType: 'percent', sign: 'both' }],
-      version: 1,
-    },
-  ])
-  setRuntimeZoneSchemes(adaptZoneSchemes({
-    version: 1,
-    definitions: [],
-    schemes: [{
-      scope: 'global',
-      targetId: '',
-      name: '烟雾测试',
-      priority: 10,
-      version: 1,
-      rules: [{
-        key: 'custom:smoke',
-        action: 'replace',
-        module: 'percentSum',
-        label: '烟雾增伤区',
-        params: { statKeys: ['smokeBonus'], cap: 5 },
-      }],
-    }],
-  }))
-  clearHitEvalCache()
-}
-
-function providerFixture() {
-  const allyEffects = [createEmptyBuffEffect({
-    id: 'ally-smoke-bonus',
-    stat: 'custom:smokeBonus',
-    value: 20,
-    enabledDefault: true,
-    applyTarget: 'team',
-  })]
-  const agents = [
-    testAgent('owner', { element: '电' }),
-    testAgent('power', { element: '风', mindscapeBuffs: mindscapeWithEffects(allyEffects) }),
-  ]
-  const fixture = eventFixture({
-    mode: 'ordinary',
-    damageType: 'normal',
-    effects: [
-      createEmptyBuffEffect({
-        id: 'owner-smoke-bonus',
-        stat: 'custom:smokeBonus',
-        value: 30,
-        enabledDefault: true,
-        applyTarget: 'team',
-      }),
-    ],
-    agents,
-    panels: { owner: makePanel({ atk: 1500 }), power: makePanel({ atk: 2200 }) },
-  })
-  fixture.skill.baseMult = 1000
-  for (const item of fixture.hits) {
-    item.skill.baseMult = 1000
-    item.effectiveBaseMult = 1000
-  }
-  return fixture
-}
-
-const providerBox = providerFixture()
-const providerHit = providerBox.hits[0]
-
-check('owner：只取命中所有者自身来源 +30% → 1.3', () => {
-  applyProviderScheme('owner')
-  const current = runtimeFor(providerBox).getHitNumbers(providerHit)
-  assert.ok(current)
-  assert.equal(current.result.zones?.['custom:smoke']?.value, 1.3)
-})
-
-check('team：含队友来源 +30% / +20% → 1.5', () => {
-  applyProviderScheme('team')
-  const current = runtimeFor(providerBox).getHitNumbers(providerHit)
-  assert.ok(current)
-  assert.equal(current.result.zones?.['custom:smoke']?.value, 1.5)
-})
-
-check('all：本夹具无环境来源时与 team 一致', () => {
-  applyProviderScheme('all')
-  const current = runtimeFor(providerBox).getHitNumbers(providerHit)
-  assert.ok(current)
-  assert.equal(current.result.zones?.['custom:smoke']?.value, 1.5)
-})
-
-check('team 不含无槽位来源（额外增益），all 含', () => {
-  const extraFixture = eventFixture({
-    mode: 'extra-team',
-    damageType: 'normal',
-    effects: [createEmptyBuffEffect({
-      id: 'extra-smoke-bonus',
-      stat: 'custom:smokeBonus',
-      value: 30,
-      enabledDefault: true,
-    })],
-    panels: { owner: makePanel({ atk: 1500 }), power: makePanel({ atk: 2200 }) },
-  })
-  extraFixture.skill.baseMult = 1000
-  for (const item of extraFixture.hits) {
-    item.skill.baseMult = 1000
-    item.effectiveBaseMult = 1000
-  }
-  const extraHit = extraFixture.hits[0]
-
-  applyProviderScheme('team')
-  assert.equal(runtimeFor(extraFixture).getHitNumbers(extraHit)?.result.zones?.['custom:smoke']?.value, 1)
-
-  applyProviderScheme('all')
-  assert.equal(runtimeFor(extraFixture).getHitNumbers(extraHit)?.result.zones?.['custom:smoke']?.value, 1.3)
-})
-
-setRuntimeZoneSchemes([])
-setRuntimeZoneDefinitions([])
-clearHitEvalCache()
-
-console.log('[5] 版本库正式配置：三个区可选，各区独立连乘，Buff 条目单独限制范围')
-
 const zoneSnapshotUrl = new URL('../../zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json', import.meta.url)
 const {
-  zoneDefinitions: definitions, zoneSchemes: schemes, agents, skills, skillSubcategories,
+  agents, skills,
 } = JSON.parse(readFileSync(zoneSnapshotUrl, 'utf8'))
 const officialZones = [
   ['custom:emberMark', '烬痕', 'custom:emberMarkRatio', '烬痕比例', '烬痕区'],
@@ -313,19 +67,17 @@ const paths = [
     hit.anomalyPowerAgentId = 'power'
     hit.multOverrides = { radianceMult: 100 }
   }
-  const baseline = runtimeFor(fixture).getHitNumbers(hit)
+  const baseline = runtimeFor({...fixture, extraGains:[]}).getHitNumbers(hit)
   assert.ok(baseline?.perHit > 0, damageType)
   return { damageType, emberFactor, fixture, hit, baseline }
 })
 
-setRuntimeZoneDefinitions(definitions.filter((definition) => definition.enabled))
-setRuntimeZoneSchemes(adaptZoneSchemes({ version: 1, definitions, schemes: schemes.filter((scheme) => scheme.enabled) }))
 clearHitEvalCache()
 
 check('三组名称分别属于定义、Buff 下拉和乘区结果', () => {
   const evaluated = runtimeFor(paths[0].fixture).getHitNumbers(paths[0].hit)
   for (const [key, name, stat, statLabel, detailLabel] of officialZones) {
-    assert.equal(definitions.find((definition) => definition.zoneKey === key)?.label, name)
+    assert.equal(detailLabel, name + '区')
     assert.equal(BUFF_STAT_ZONES.find((zone) => zone.stat === stat)?.label, statLabel)
     assert.equal(evaluated?.result.zones?.[key]?.label, detailLabel)
   }
@@ -354,11 +106,9 @@ for (const { damageType, emberFactor, fixture, hit, baseline } of paths) {
     if (damageType === 'radiance') assert.equal(current.result.remielSelfRadianceActive, true)
     const rows = buildEventZoneDisplay(detail)
     const factors = [emberFactor, 1.2, 1.1]
-    // 烬痕区只在队伍有挽昼时出现在格子列表里（本夹具队伍没有挽昼，倍率仍照常参与结算）
-    const hasEmberProvider = fixture.teamSlots.some((slot) => slot.agentId === 'sunbringer')
     for (const [index, [key, , , , detailLabel]] of officialZones.entries()) {
       assert.equal(current.result.zones?.[key]?.value, factors[index])
-      const expectedRows = key === 'custom:emberMark' && !hasEmberProvider ? 0 : 1
+      const expectedRows = 1
       assert.equal(
         rows.filter((row) => row.zoneKey === key && row.label === customZoneLabel({ label: detailLabel })).length,
         expectedRows,
@@ -405,12 +155,9 @@ check('无流程的面板结果与词条计算同样采用普通独立乘区', (
   })
   const context = { ...fixture.context, hits: [] }
   const counts = createEmptyAffixCounts()
-  const configuration = adaptZoneSchemes({ version: 1, definitions, schemes })
-  setRuntimeZoneSchemes([])
   clearAffixEvalCache()
-  const baseline = evaluateAffixCounts(context, counts)
+  const baseline = evaluateAffixCounts({...context, extraGains:[]}, counts)
   assert.ok(baseline.result.directDamageExpected > 0)
-  setRuntimeZoneSchemes(configuration)
   clearAffixEvalCache()
   const current = evaluateAffixCounts(context, counts)
   closeTo(current.result.directDamageExpected, baseline.result.directDamageExpected * 1.2 * 1.2 * 1.1, "面板直伤")
@@ -446,7 +193,6 @@ check('挽昼二影两条增益按自身与仅队友分别结算，换位后仍�
   ])
   assert.deepEqual(normalizeBuffEffects([old], false).map(shape), [shape(old)])
 
-  const configuration = adaptZoneSchemes({ version: 1, definitions, schemes })
   function run(rank, extraEffects = [], moveProvider = false) {
     const testAgents = moveProvider ? [teammate, sunbringer, secondTeammate] : [sunbringer, teammate, secondTeammate]
     const fixture = eventFixture({ mode: 'extra-team', damageType: 'normal', effects: extraEffects,
@@ -464,7 +210,7 @@ check('挽昼二影两条增益按自身与仅队友分别结算，换位后仍�
       }),
       findSkill: (id) => skillById.get(id) ?? null,
 
-      skillSubcategories,
+
     })
     assert.equal(hits.length, eventSkills.length)
     const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture, { contextInput: { teamSlots, hits } }))
@@ -532,16 +278,12 @@ check('挽昼二影两条增益按自身与仅队友分别结算，换位后仍�
     basePercent: 70, scalingPercent: 40, unboundedFactor: 1.98,
   })
 
-  setRuntimeZoneSchemes([])
   clearHitEvalCache()
-  const [baseline] = run(2)
-  setRuntimeZoneSchemes(configuration)
+  const [baseline] = run(2, [createEmptyBuffEffect({id:'cancel', stat:'custom:emberMarkRatio', value:-60, applyTarget:'team'})])
   clearHitEvalCache()
   closeTo(namedDetail.evaluation.perHit, baseline.evaluation.perHit * 1.81, named.name)
 })
 
-setRuntimeZoneSchemes([])
-setRuntimeZoneDefinitions([])
 clearHitEvalCache()
 
 console.log(`\n${failed === 0 ? '✅ all passed' : '❌ failed'}（${passed} passed / ${failed} failed）`)

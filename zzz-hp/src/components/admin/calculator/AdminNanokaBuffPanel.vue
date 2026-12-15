@@ -38,7 +38,6 @@ import AdminBuffSkillTargets from '@/components/admin/calculator/AdminBuffSkillT
 import AgentFuzzySelect from '@/components/admin/calculator/AgentFuzzySelect.vue'
 import type { BuffEffect, BuffEffectBlock, BuffSkillTarget } from '@/types/calculator'
 import { BUFF_APPLY_TARGET_LABELS } from '@/types/calculator'
-import { loadRuntimeZoneSchemes } from '@/zones/schemeSource'
 import { normalizeBuffEffect } from '@/utils/buffEffect'
 import { validateEffectGroups } from '@/utils/buffEffectRows'
 import { createNanokaBuffDraft, nanokaDraftApplyRows, refreshNanokaBuffDraft, rememberNanokaDraftEdits, replaceNanokaKeywordSkillTargets, type NanokaDraftSlots } from '@/utils/nanokaBuffDraft'
@@ -1410,9 +1409,7 @@ async function runParse() {
 async function switchPage(next: Page) {
   page.value = next
   if (next !== 'stage2') return
-  const refreshStatCatalog = loadRuntimeZoneSchemes()
   if (rows.value.some((row) => row.keywordDirty)) await runParse()
-  await refreshStatCatalog
 }
 
 function resolveConflict(row: KeywordRow, conflict: NanokaParseConflict, choice: 'mine' | 'theirs') {

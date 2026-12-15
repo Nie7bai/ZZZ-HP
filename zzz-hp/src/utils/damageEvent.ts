@@ -108,6 +108,8 @@ export function pickEventDamage(
 ): number {
   const formula = resolveSkillDamageFormula(kind)
   if (formula.damageKind === 'direct') {
+    if (critMode === 'noCrit' && result.directDamageExpectedNoCrit != null) return result.directDamageExpectedNoCrit
+    if (critMode === 'fullCrit' && result.directDamageExpectedFullCrit != null) return result.directDamageExpectedFullCrit
     if (formula.useSharpenFormula) {
       const perZone =
         result.sharpenCritZone > 0

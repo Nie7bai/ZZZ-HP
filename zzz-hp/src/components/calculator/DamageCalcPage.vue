@@ -117,7 +117,6 @@ import {
 import { resolveDraftWriteMode } from '@/utils/draftWriteMode'
 import { packConflictExpected } from '@/utils/schemePackRetry'
 import type { SkillFlowDamageRecordSlotMeta } from '@/utils/skillFlowDamageRecords'
-import { getRuntimeConfigVersions } from '@/zones/schemeSource'
 import {
   buildFlowBuffEffectText,
   effectRecipientNote,
@@ -1221,7 +1220,7 @@ function fingerprintComparisonInputs(flowIds: readonly string[], contextSlot: nu
   return JSON.stringify({
     ...input, context: serializableContext,
     flows: input.flows.map(flow => ({ id: flow.id, slots: flow.slots })).sort((a, b) => a.id.localeCompare(b.id)),
-    catalog: buffMasterDataVersion(input.context), runtime: getRuntimeConfigVersions(),
+    catalog: buffMasterDataVersion(input.context),
     panelMode: skillFlowPanelSource.value,
     panelOption: skillFlowPanelSource.value === 'config' ? null : skillFlowPanelOptions.value[skillFlowPanelSource.value],
   }, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
@@ -2466,21 +2465,6 @@ function captureSchemeEnvironmentState() {
   }
 }
 
-/**
- * 版本留痕：记下保存时的运行时乘区方案 / 计算链路版本。
- * 只写不读（加载与计算都不看这两个字段），用于日后对比「方案是在哪一版配置下算的」。
- */
-function captureRuntimeConfigVersions(): Pick<
-  DamageCalcHistoryEntry,
-  'zoneSchemeVersion' | 'damageChainVersions'
-> {
-  const versions = getRuntimeConfigVersions()
-  return {
-    zoneSchemeVersion: versions.zoneSchemeVersion,
-    damageChainVersions: versions.damageChainVersions,
-  }
-}
-
 /** 采集当前页面为一份方案正文；进入存储前整体深拷贝成独立 plain JSON（含面板 / 抗性 / 技能等级） */
 function captureSchemeEntry(fields: {
   id: string
@@ -2506,7 +2490,6 @@ function captureSchemeEntry(fields: {
     staggerPhase: staggerPhase.value,
     multiSlotBuffSelection: JSON.parse(JSON.stringify(multiSlotBuffSelection)),
     ...captureSchemeEnvironmentState(),
-    ...captureRuntimeConfigVersions(),
     folder: fields.folder,
     order: fields.order,
   }

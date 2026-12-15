@@ -1,5 +1,6 @@
+import { damageZoneRegistry } from '@shared/damageZoneRegistry.js'
 /**
- * 管理侧乘区目录：64 项 / 3 类 / 类型约束。
+ * 管理侧乘区目录：68 项 / 3 类 / 类型约束。
  * 运行：npx vite-node scripts/test-buff-stat-zones.mjs
  */
 import {
@@ -12,7 +13,6 @@ import {
   buffStatZoneOf,
   isPanelStatKey,
   findBuffStatZoneById,
-  registerCustomBuffStatZones,
   statRowsForZone,
   zoneTypesOfStats,
 } from '../src/utils/buffStatZones.ts'
@@ -32,7 +32,7 @@ function check(name, ok, detail = '') {
 }
 
 console.log('\n[1] 63 项，覆盖全部 74 个字段')
-check('共 64 个乘区选项', BUFF_STAT_ZONES.length === 64, `${BUFF_STAT_ZONES.length}`)
+check('共 68 个乘区选项', BUFF_STAT_ZONES.length === 68, `${BUFF_STAT_ZONES.length}`)
 const covered = new Set()
 for (const zone of BUFF_STAT_ZONES) {
   if (zone.stat) covered.add(zone.stat)
@@ -40,7 +40,7 @@ for (const zone of BUFF_STAT_ZONES) {
     if (stat) covered.add(stat)
   }
 }
-check('覆盖字段数 = BUFF_STAT_FIELDS', covered.size === BUFF_STAT_FIELDS.length, `${covered.size}/${BUFF_STAT_FIELDS.length}`)
+check('覆盖字段数 = BUFF_STAT_FIELDS', covered.size === Object.keys(damageZoneRegistry.stats).length, `${covered.size}/${BUFF_STAT_FIELDS.length}`)
 check(
   '每个字段都能反查到乘区',
   BUFF_STAT_FIELDS.every((field) => Boolean(buffStatZoneOf(field.key))),
@@ -97,7 +97,7 @@ check(
 
 console.log('\n[4] 类3 都可选；不改字段')
 const class3 = BUFF_STAT_ZONES.filter((zone) => zone.tier === 3)
-check('类3 共 57 项', class3.length === 57, `${class3.length}`)
+check('类3 共 61 项', class3.length === 61, `${class3.length}`)
 check(
   '异常掌控（固定）带「（数值）」',
   findBuffStatZoneById('zone:anomalyControl')?.label === '异常掌控（数值）',
@@ -132,7 +132,6 @@ check(
 )
 
 console.log('\n[7] 自定义乘区键的展示名（烬痕比例）')
-registerCustomBuffStatZones([{ key: 'emberMarkRatio', label: '烬痕比例' }])
 check(
   '展示名带单位：烬痕比例%',
   buffStatDisplayLabel('custom:emberMarkRatio') === '烬痕比例%',

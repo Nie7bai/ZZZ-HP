@@ -1,3 +1,4 @@
+import { fixedStatKeys, CUSTOM_BUFF_STAT_KEY_PATTERN, factorKeys } from '@shared/damageZoneRegistry.js'
 import type {
   AgentMindscapeRankBuffs,
   BuffApplySituation,
@@ -48,85 +49,7 @@ import type {
   ResolvedEffectRecord,
 } from '@/utils/panelBuffCalc'
 
-const BUFF_STAT_KEYS: BuffStatKey[] = [
-  'hp',
-  'inCombatHpPercent',
-  'inCombatAtkPercent',
-  'inCombatDefPercent',
-  'externalHpPercent',
-  'externalAtkPercent',
-  'externalDefPercent',
-  'atk',
-  'def',
-  'dmgBonus',
-  'critRate',
-  'critDmg',
-  'penRate',
-  'reduceDefense',
-  'resPen',
-  'mastery',
-  'anomalyControl',
-  'anomalyControlPercent',
-  'energyRegen',
-  'energyRegenFlat',
-  'pierce',
-  'pierceDmgBonus',
-  'imbueDmgBonus',
-  'finalDmgBonus',
-  'sharpenDmgBonus',
-  'sharpenCritDmgBonus',
-  'dmgPenalty',
-  'vulnerable',
-  'directVulnerable',
-  'anomalyVulnerable',
-  'dmgReduction',
-  'directDmgReduction',
-  'anomalyDmgReduction',
-  'globalStaggerVulnerable',
-  'staggerVulnerable',
-  'staggerVulnerableOnly',
-  'disorderStaggerFloor',
-  'special',
-  'attributeAnomalyCritRate',
-  'attributeAnomalyCritDmg',
-  // 各异常子类自己的暴击：与后端 BUFF_STAT_KEYS 对齐；缺了会让面板的 turbulence/radiance/disorder 暴击字段变成 NaN
-  'turbulenceCritRate',
-  'turbulenceCritDmg',
-  'radianceCritRate',
-  'radianceCritDmg',
-  'disorderCritRate',
-  'disorderCritDmg',
-  'attributeAnomalyDmgBonus',
-  'anomalyReleaseDmgBonus',
-  'anomalyReleaseCritRate',
-  'anomalyReleaseCritDmg',
-  'anomalyReleaseMult',
-  'directDmgMult',
-  'settlementDmgMult',
-  'attributeAnomalyMult',
-  'disorderBaseMult',
-  'anomalyDuration',
-  'disorderCompMult',
-  'turbulenceBaseMult',
-  'turbulenceCompMult',
-  'disorderDmgBonus',
-  'turbulenceDmgBonus',
-  'radianceMult',
-  'radianceDmgBonus',
-  'radianceResPen',
-  'specialMult',
-  'mutationCoeff',
-  'skillDmgBonus',
-  'skillMultiplierBonus',
-  'directDmgMultFactor',
-  'attributeAnomalyMultFactor',
-  'anomalyReleaseMultFactor',
-  'disorderBaseMultFactor',
-  'turbulenceBaseMultFactor',
-  'radianceMultFactor',
-  'specialMultFactor',
-  'mutationCoeffFactor',
-]
+const BUFF_STAT_KEYS = fixedStatKeys as BuffStatKey[]
 
 const CHARACTER_ATTRS: CharacterAttrKey[] = [
   'hp',
@@ -161,16 +84,7 @@ function readNumber(value: unknown) {
   return Number.isFinite(num) ? num : 0
 }
 
-const BUFF_MULT_FACTOR_KEYS: BuffStatKey[] = [
-  'directDmgMultFactor',
-  'attributeAnomalyMultFactor',
-  'anomalyReleaseMultFactor',
-  'disorderBaseMultFactor',
-  'turbulenceBaseMultFactor',
-  'radianceMultFactor',
-  'specialMultFactor',
-  'mutationCoeffFactor',
-]
+const BUFF_MULT_FACTOR_KEYS = factorKeys
 
 
 function isBuffMultFactorKey(key: string): boolean {
@@ -181,7 +95,7 @@ function isBuffMultFactorKey(key: string): boolean {
  * 自定义乘区增益键：`custom:` + 字母开头、字母/数字/下划线/点/连字符，slug ≤64。
  * 与后端 `zzz-hp-backend/src/utils/calculatorBuffFields.js` 的 `isCustomBuffStatKey` 同源。
  */
-const CUSTOM_BUFF_STAT_KEY_PATTERN = /^custom:[A-Za-z][A-Za-z0-9_.-]{0,63}$/
+
 
 /** 是否为乘区定义登记的 `custom:<key>` 自定义增益键（内置键恒为 false） */
 export function isCustomBuffStatKey(

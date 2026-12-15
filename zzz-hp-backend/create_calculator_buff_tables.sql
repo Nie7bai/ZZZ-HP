@@ -1,7 +1,5 @@
--- Calculator buff tables for zzz database
+-- 使用调用方已选择的数据库。禁止在此切库。
 -- Complex nested buff payloads are stored as JSON to avoid data loss.
-
-USE zzz;
 
 CREATE TABLE IF NOT EXISTS `character` (
   `id` VARCHAR(64) NOT NULL COMMENT '角色ID',

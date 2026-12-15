@@ -9,18 +9,12 @@
  *
  * `--replace`：先清空计算器相关表，再按 JSON 整份写入。
  * 默认 ON DUPLICATE KEY 是增量，库里多出来的 id 不会消失。
- *
- * 乘区定义 / 乘区方案 / 计算链路（`zoneDefinitions` / `zoneSchemes` / `damageChains`）：
- * - 按唯一键 upsert：定义 zone_key、方案 scope+target_id、链路 chain_key+scope+target_id；
- * - 旧包没有这些键时整块跳过，不报错、也不动库（`--replace` 同样只清「包里有」的块）；
- * - 导入顺序是定义 → 方案 → 链路，方案里的 `custom:*` 键要能在定义里查到。
  */
 import pool from '../src/config/db.js'
 import dotenv from 'dotenv'
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
-import mysql from 'mysql2/promise'
 import {
   normalizeAgentBasePanel,
   normalizeTwoPieceMods,
@@ -34,9 +28,7 @@ import {
   importSkillSnapshotBatch,
 } from '../src/services/skillLibraryService.js'
 import { upsertSkillGroup } from '../src/services/skillGroupService.js'
-import { upsertZoneDefinition, upsertZoneScheme } from '../src/services/calculatorZoneService.js'
-import { upsertDamageChain } from '../src/services/calculatorChainService.js'
-import { readZoneConfigSnapshot } from '../src/utils/calculatorConfigSnapshot.js'
+import { assertCurrentCalculatorSnapshot } from '../src/utils/calculatorConfigSnapshot.js'
 
 dotenv.config()
 
@@ -188,29 +180,9 @@ const CALCULATOR_REPLACE_TABLES = [
   '`calculator_skill_groups`',
 ]
 
-/** 乘区/链路三块表：`--replace` 时只在「包里有这一块」时才清，旧包不动库 */
-const ZONE_CONFIG_REPLACE_TABLES = {
-  zoneDefinitions: '`calculator_zone_definitions`',
-  zoneSchemes: '`calculator_zone_schemes`',
-  damageChains: '`calculator_damage_chains`',
-}
-
 async function emptyCalculatorTables(conn) {
   await conn.query('SET FOREIGN_KEY_CHECKS = 0')
   for (const table of CALCULATOR_REPLACE_TABLES) {
-    try {
-      await conn.query(`DELETE FROM ${table}`)
-    } catch (err) {
-      if (err?.errno !== 1146 && err?.code !== 'ER_NO_SUCH_TABLE') throw err
-    }
-  }
-  await conn.query('SET FOREIGN_KEY_CHECKS = 1')
-}
-
-async function emptyZoneConfigTables(conn, present) {
-  await conn.query('SET FOREIGN_KEY_CHECKS = 0')
-  for (const [key, table] of Object.entries(ZONE_CONFIG_REPLACE_TABLES)) {
-    if (!present?.[key]) continue
     try {
       await conn.query(`DELETE FROM ${table}`)
     } catch (err) {
@@ -236,8 +208,7 @@ async function main() {
   const damageEventModes = Array.isArray(data.damageEventModes) ? data.damageEventModes : []
   const skills = Array.isArray(data.skills) ? data.skills : []
   const skillGroups = Array.isArray(data.skillGroups) ? data.skillGroups : []
-  // 旧包没有这三块键：读出来是空数组 + present=false，下面整块跳过
-  const zoneConfig = readZoneConfigSnapshot(data)
+  assertCurrentCalculatorSnapshot(data)
 
   if (replaceAll && agents.length < 20) {
     throw new Error(
@@ -261,17 +232,18 @@ async function main() {
     return
   }
 
-  const conn = await mysql.createConnection({
-    host: process.env.DB_HOST || 'localhost',
-    port: Number(process.env.DB_PORT) || 3306,
-    user: process.env.DB_USER || 'root',
-    password: process.env.DB_PASSWORD || '123456',
-    database: process.env.DB_NAME || 'zzz',
-    multipleStatements: true,
-  })
-
+  // 建表文件也必须遵守目标库。只执行单条、不带库名前缀的建表语句。
+  const statements = CREATE_SQL.replace(/^\s*--.*$/gm, '').split(';').map(sql => sql.trim()).filter(Boolean)
+  for (const sql of statements) {
+    if (!/^CREATE TABLE IF NOT EXISTS `[A-Za-z_-]+`\s*\(/i.test(sql)) {
+      throw new Error('计算器建表文件包含切库或非预期语句，导入已停止')
+    }
+  }
+  const conn = await pool.getConnection()
   try {
-    await conn.query(CREATE_SQL)
+    const [[selected]] = await conn.query('SELECT DATABASE() AS db')
+    if (selected?.db !== (process.env.DB_NAME || 'zzz')) throw new Error('实际连接与指定数据库不一致，导入已停止')
+    for (const sql of statements) await conn.query(sql)
     if (skills.length || replaceAll) await ensureSkillLibrarySchema({ seedPublic: false })
 
     await conn.beginTransaction()
@@ -280,7 +252,6 @@ async function main() {
 
     if (replaceAll) {
       await emptyCalculatorTables(conn)
-      await emptyZoneConfigTables(conn, zoneConfig.present)
       console.log('已清空计算器相关表，按 JSON 整份写入')
     }
 
@@ -418,23 +389,6 @@ async function main() {
       skillGroupCount += 1
     }
 
-    // 乘区定义 → 方案 → 链路：顺序不能反，方案的 `custom:*` 键要在定义里能查到
-    let zoneDefinitionCount = 0
-    for (const doc of zoneConfig.zoneDefinitions) {
-      await upsertZoneDefinition(doc)
-      zoneDefinitionCount += 1
-    }
-    let zoneSchemeCount = 0
-    for (const doc of zoneConfig.zoneSchemes) {
-      await upsertZoneScheme(doc)
-      zoneSchemeCount += 1
-    }
-    let damageChainCount = 0
-    for (const doc of zoneConfig.damageChains) {
-      await upsertDamageChain(doc)
-      damageChainCount += 1
-    }
-
     const [[c1]] = await conn.query('SELECT COUNT(*) AS c FROM `character`')
     const [[c2]] = await conn.query('SELECT COUNT(*) AS c FROM `bangboo`')
     const [[c3]] = await conn.query('SELECT COUNT(*) AS c FROM `drive_disc`')
@@ -447,16 +401,6 @@ async function main() {
       skillGroupTableCount = c8.c
     } catch (err) {
       if (err?.errno !== 1146 && err?.code !== 'ER_NO_SUCH_TABLE') throw err
-    }
-    const zoneTableCounts = {}
-    for (const [key, table] of Object.entries(ZONE_CONFIG_REPLACE_TABLES)) {
-      zoneTableCounts[key] = 0
-      try {
-        const [[row]] = await conn.query(`SELECT COUNT(*) AS c FROM ${table}`)
-        zoneTableCounts[key] = row.c
-      } catch (err) {
-        if (err?.errno !== 1146 && err?.code !== 'ER_NO_SUCH_TABLE') throw err
-      }
     }
 
     // Round-trip check: raw_json equals source for a few samples
@@ -481,9 +425,6 @@ async function main() {
             damageEventModes: modeCount,
             skills: skillCount,
             skillGroups: skillGroupCount,
-            zoneDefinitions: zoneDefinitionCount,
-            zoneSchemes: zoneSchemeCount,
-            damageChains: damageChainCount,
           },
           tableCounts: {
             character: c1.c,
@@ -493,7 +434,6 @@ async function main() {
             damageEventModes: c6.c,
             skills: c7.c,
             skillGroups: skillGroupTableCount,
-            ...zoneTableCounts,
           },
           sampleAgent,
           sampleDisc,
@@ -506,7 +446,7 @@ async function main() {
     await conn.rollback()
     throw err
   } finally {
-    await conn.end()
+    conn.release()
     await pool.end()
   }
 }

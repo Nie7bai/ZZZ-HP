@@ -1,3 +1,4 @@
+import { anomalyKinds } from '@shared/damageZoneRegistry.js'
 /**
  * 伤害类型条件（BuffEffect.conditions）—— 前端唯一口径。
  *
@@ -25,13 +26,7 @@ export const BUFF_DAMAGE_TYPE_IDS: BuffDamageType[] = BUFF_DAMAGE_TYPE_OPTIONS.m
 const DAMAGE_TYPE_SET = new Set<string>(BUFF_DAMAGE_TYPE_IDS)
 
 /** 异常类 5 项（旧 mutation scope / 异化系数用） */
-export const ANOMALY_DAMAGE_TYPES: BuffDamageType[] = [
-  'attributeAnomaly',
-  'turbulence',
-  'disorder',
-  'radiance',
-  'anomalyRelease',
-]
+export const ANOMALY_DAMAGE_TYPES = anomalyKinds as BuffDamageType[]
 
 export const DIRECT_DAMAGE_TYPES: BuffDamageType[] = ['normal', 'pierce', 'sharpen']
 

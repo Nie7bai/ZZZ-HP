@@ -59,6 +59,7 @@ function directDamageType(result: DamageCalcResult) {
 }
 
 export function computeDirectBaseChain(p: DamageCalcResult, critMode: DamageEventCritMode = 'expected'): number {
+  if (critMode === 'expected' && p.directChainBase != null) return p.directChainBase
   const critMultiplier = pickEventCritMultiplier(p, directDamageType(p), critMode)
   const pathMultiplier = p.useSharpenFormula ? p.sharpenDmgMultiplier : p.pierceDmgMultiplier
   const customMultiplier = customZoneResults(p).reduce((product, zone) => product * zone.value, 1)

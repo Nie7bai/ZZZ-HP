@@ -109,10 +109,8 @@ import type { PanelViewPolicyId } from '@/utils/panelViewPolicy'
 import { resolveSlotAttrValues, resolveSlotExternalPanel } from '@/utils/panelSourceResolution'
 import { formatAnomalyFormulaAgentLabel } from '@/utils/anomalyFormulaDisplay'
 import { buildHitEvalFingerprintReused, resetHitEvalFingerprintReuseState } from '@/utils/hitEvalCache'
-import { buildZoneResolvedContext, evaluateZoneCondition, resolveCurtainCap, resolveZoneScheme } from '@/zones/scheme'
-import { customZoneStageEntries, evaluateCustomZoneFactors, zoneSchemeNeedsProviderTracking } from '@/zones/customZones'
-import { getMergedZoneSchemes, getRuntimeZoneDefinitions } from '@/zones/schemeSource'
-import { resolveCurrentDamageChain } from '@/zones/chainSource'
+import { resolveCurtainCap } from '@/zones/scheme'
+import { zoneSchemeNeedsProviderTracking } from '@/zones/customZones'
 
 /** 扫掠 / 流程总伤只要面板数字，不拼「增益来自哪」明细 */
 const PANEL_NUMBERS_ONLY = { includeDetails: false } as const
@@ -121,7 +119,7 @@ const PANEL_NUMBERS_ONLY = { includeDetails: false } as const
  * providers（Phase 4f-4）：把按提供者归属的自定义修饰折成 `owner` / `team` / `all` 三份。
  * `owner` 只取命中所有者的槽位，`team` 取全部队伍槽位，`all` 取聚合表（含邦布 / 场地 / 环境）。
  */
-function buildCustomModsByProvider(
+export function buildCustomModsByProvider(
   providerMods: CustomProviderMods | undefined,
   ownerSlotIndex: number,
   aggregate: Record<string, number> | undefined,
@@ -501,38 +499,15 @@ function resolvePanelOnlyDamageCalcBase(ctx: OptimalEvalContext) {
   return { eventDamageType, baseDamageSource, isMbMainAgent, useSharpenFormula }
 }
 
-function customZoneProvidersFromDefinitions(): Record<string, string> {
-  return Object.fromEntries(
-    getRuntimeZoneDefinitions().map((definition) => [definition.zoneKey, definition.providers ?? 'team']),
-  )
-}
-
 function computePanelOnlyBreakdown(ctx: OptimalEvalContext, external: PanelStats, includeDetails = true) {
-  const { mainAgentId, panelContext } = ctx
+  const { panelContext } = ctx
   const skillContext = panelContext.skillContext
-  const zoneScheme = resolveZoneScheme({
-    hit: {
-      skill: { id: '', name: '', agentId: mainAgentId },
-      ownerAgentId: mainAgentId,
-      damageKind: skillContext?.damageKind,
-      anomalySubKind: skillContext?.anomalySubKind,
-      directSubKind: skillContext?.directSubKind,
-    },
-    panelContext,
-    schemes: getMergedZoneSchemes(),
-  })
-  const zoneProviders = customZoneProvidersFromDefinitions()
   const breakdown = computeFinalPanel(external, {
     ...buildPanelContextForSlot(ctx, panelContext.mainSlotIndex, external, external),
     skillContext: skillContext ?? undefined,
-  }, { includeDetails, customProviderTrack: zoneSchemeNeedsProviderTracking(zoneScheme, zoneProviders) })
-  const customZoneFactors = evaluateCustomZoneFactors(zoneScheme, breakdown.combatMods.custom, {
-    zoneProviders,
-    customModsByProvider: buildCustomModsByProvider(
-      breakdown.customProviderMods, panelContext.mainSlotIndex, breakdown.combatMods.custom,
-    ) ?? undefined,
-  })
-  return { breakdown, customZoneFactors }
+  }, { includeDetails, customProviderTrack: zoneSchemeNeedsProviderTracking() })
+  const zoneInputs = buildCustomModsByProvider(breakdown.customProviderMods, panelContext.mainSlotIndex, breakdown.combatMods.custom)
+  return { breakdown, zoneInputs }
 }
 
 export function flatStatKey(isMb: boolean, isFengYu = false): 'atkFlat' | 'hpFlat' | 'defFlat' {
@@ -1483,15 +1458,11 @@ export function evaluateOptimalEventDetail(
     external: ownerExternal,
   })
   const evtPanelCtx = buildEventPanelContext(ctx, mainPanel, hit, ownerSlotIndex, includeDetails)
-  // providers：先解析方案，判定是否需要按来源归属收集自定义修饰（team/owner 才需要）
-  const zoneContext = buildZoneResolvedContext(hit, ctx.panelContext)
-  const zoneScheme = resolveZoneScheme({ hit, panelContext: ctx.panelContext, schemes: getMergedZoneSchemes() })
-  const zoneProviders = customZoneProvidersFromDefinitions()
   const evtPanelOptionsBase = ownerView?.options ?? panelOpts
   const evtBreakdown = computeFinalPanel(
     ownerExternal,
     evtPanelCtx,
-    zoneSchemeNeedsProviderTracking(zoneScheme, zoneProviders) || damageType === 'disorder'
+    zoneSchemeNeedsProviderTracking() || damageType === 'disorder'
       ? { ...evtPanelOptionsBase, customProviderTrack: true }
       : evtPanelOptionsBase,
   )
@@ -1771,32 +1742,6 @@ export function evaluateOptimalEventDetail(
     ownerSlotIndex,
     evtBreakdown.combatMods.custom,
   )
-  const customZoneFactors = evaluateCustomZoneFactors(zoneScheme, evtBreakdown.combatMods.custom, {
-    zoneProviders,
-    ...(customModsByProvider ? { customModsByProvider } : {}),
-  })
-  // 计算链路：按伤害类型 + 命中上下文解析（内置链路 + 运行时覆盖），阶段只决定展示顺序与集合
-  const damageChain = resolveCurrentDamageChain({
-    damageKind: damageType,
-    isSelfRadiance: anomalySubKind === 'radiance' && Boolean(remielSelfRadianceCalc),
-    baseDamageSource: evtBaseDamageSource,
-    useSharpen: evtUseSharpen,
-    context: {
-      agentId: zoneContext.agentId,
-      profession: zoneContext.profession,
-      skillGroupId: zoneContext.skillGroupId,
-      skillId: zoneContext.skillId,
-      matchesCondition: (when) => evaluateZoneCondition(when, hit, ctx.panelContext, zoneContext),
-    },
-  })
-  // 自定义乘区与链路统一：providers='all' 的百分比乘区编译成链路阶段（与阶段一起连乘），
-  // 仍按 owner/team 取模的留在 `customZoneFactors` 里，结算末尾相乘。
-  const customSchemeStages = customZoneStageEntries(zoneScheme, zoneProviders)
-  const convertedZoneKeys = new Set(customSchemeStages.map((stage) => stage.id))
-  const chainStages =
-    customSchemeStages.length
-      ? [...damageChain.stages, ...customSchemeStages]
-      : damageChain.stages
   const result = computeDamageResult({
     eventDamageType: damageType,
     eventCritMode: hit.critMode,
@@ -1854,12 +1799,8 @@ export function evaluateOptimalEventDetail(
     disorderZoneMultFactorOverride: zoneMultResolved.disorderZoneMultFactor,
     turbulenceZoneMultOverride: zoneMultResolved.turbulenceZoneMult,
     turbulenceZoneMultFactorOverride: zoneMultResolved.turbulenceZoneMultFactor,
-    curtainVulnerabilityCap: resolveCurtainCap(zoneScheme),
-    customZoneFactors: customZoneFactors.filter((factor) => !convertedZoneKeys.has(factor.key)),
-    chainId: damageChain.chainId,
-    chainStages,
-    chainDisabledStageIds: damageChain.disabledStageIds,
-    chainStageAdjustments: damageChain.stageAdjustments,
+    curtainVulnerabilityCap: resolveCurtainCap(hit.skill, ctx.panelContext.teamSlots),
+    zoneInputs: customModsByProvider,
   })
 
   const perHit = pickEventDamage(result, damageType, hit.critMode)
@@ -2077,10 +2018,10 @@ function computeEventDamageLines(
     eventLines.push(line)
     grandTotal += line.total
     if (!firstResult) {
-      const { breakdown, customZoneFactors } = computePanelOnlyBreakdown(ctx, external)
+      const { breakdown, zoneInputs } = computePanelOnlyBreakdown(ctx, external)
       firstBreakdown = breakdown
       firstResult = computeDamageResult({
-        customZoneFactors,
+        zoneInputs,
         finalPanel: firstBreakdown.finalPanel,
         piercePower: computePiercePower(
           firstBreakdown.finalPanel.hp,
@@ -2167,14 +2108,15 @@ export function evaluateAffixCountsForSweep(
   let payload: { grandTotal: number; eventLines: OptimalEventDamageLine[] }
   if (ctx.hits?.length) {
     payload = computeEventDamageLinesForSweep(ctx, external)  } else {
-    const { breakdown, customZoneFactors } = computePanelOnlyBreakdown(ctx, external, false)
+    const { breakdown, zoneInputs } = computePanelOnlyBreakdown(ctx, external, false)
     const piercePower = computePiercePower(
       breakdown.finalPanel.hp,
       breakdown.finalPanel.atk,
       breakdown.totalMods.pierce,
     )
     const result = computeDamageResult({
-      customZoneFactors,
+      zoneInputs,
+      combatCustom: breakdown.combatMods.custom,
       finalPanel: breakdown.finalPanel,
       piercePower,
       ...resolvePanelOnlyDamageCalcBase(ctx),
@@ -2758,7 +2700,8 @@ function evaluateAffixCountsUncached(
     )
     const result =
       'result' in summary ? summary.result : computeDamageResult({
-        customZoneFactors: summary.customZoneFactors,
+        zoneInputs: summary.zoneInputs,
+        combatCustom: breakdown.combatMods.custom,
         finalPanel: breakdown.finalPanel,
         piercePower,
         ...resolvePanelOnlyDamageCalcBase(ctx),
@@ -2803,7 +2746,7 @@ function evaluateAffixCountsUncached(
     }
   }
 
-  const { breakdown, customZoneFactors } = computePanelOnlyBreakdown(evalCtx, external)
+  const { breakdown, zoneInputs } = computePanelOnlyBreakdown(evalCtx, external)
 
   const piercePower = computePiercePower(
     breakdown.finalPanel.hp,
@@ -2812,7 +2755,8 @@ function evaluateAffixCountsUncached(
   )
 
   const result = computeDamageResult({
-    customZoneFactors,
+    zoneInputs,
+    combatCustom: breakdown.combatMods.custom,
     finalPanel: breakdown.finalPanel,
     piercePower,
     ...resolvePanelOnlyDamageCalcBase(ctx),

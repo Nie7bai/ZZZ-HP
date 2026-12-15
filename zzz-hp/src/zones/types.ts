@@ -31,5 +31,6 @@ export interface ZoneResult {
   group: ZoneGroup
   /** 该乘区的数值（伤害类为数值，其余一般为倍率） */
   value: number
+  percentInput?: number
   scaledPercentInputs?: ScaledPercentZoneInputs
 }

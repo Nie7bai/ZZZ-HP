@@ -1,18 +1,5 @@
-/**
- * 管理侧「属性」下拉的乘区目录（2026-10-20）。
- *
- * 用户口径：
- * - 下拉只列**乘区级名称**，不再列 5 个异常子类字段；
- * - 类1 死限制（类型锁定、灰显）：贯穿增伤→命破、锐化伤害提升→锋御、异化系数→异常 5 项、
- *   浸染增伤→直伤 3 项；
- * - 类2 部分限制：异常类增伤 / 暴击率 / 爆伤 → 只能选异常 5 项，直伤 3 项禁用；
- * - 类3 其余 55 项：全 8 项可选；
- * - **不改任何属性名**；「锐爆伤害加成」保留原名，作为类3 独立属性。
- *
- * 类2 是 1 行 ↔ N 条（每个第二级类型一个 stat）；类1/类3 是 1 行 ↔ 1 条。
- * 条件只写 `conditions.damageTypes`，从不改写字段。
- */
-import { reactive } from 'vue'
+import { damageZoneRegistry } from '@shared/damageZoneRegistry.js'
+/** 条目目录及伤害类型限制由共享登记生成。 */
 import type { BuffDamageType, BuffStatKey, CustomBuffStatKey } from '@/types/calculator'
 import { createDefaultExternalPanel } from '@/types/calculatorPanel'
 import {
@@ -22,7 +9,6 @@ import {
   isAnomalyDamageType,
 } from '@/utils/buffDamageTypes'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
-import { isCustomBuffStatKey } from '@/utils/buffEffect'
 
 export type BuffStatZoneTier = 1 | 2 | 3
 
@@ -40,99 +26,6 @@ export interface BuffStatZone {
   allowedTypes?: BuffDamageType[]
 }
 
-const CLASS1_ZONES: BuffStatZone[] = [
-  {
-    id: 'zone:pierceDmgBonus',
-    label: '贯穿增伤',
-    tier: 1,
-    stat: 'pierceDmgBonus',
-    lockedTypes: ['pierce'],
-  },
-  {
-    id: 'zone:imbueDmgBonus',
-    label: '浸染增伤',
-    tier: 1,
-    stat: 'imbueDmgBonus',
-    lockedTypes: ['normal', 'pierce', 'sharpen'],
-  },
-  {
-    id: 'zone:sharpenDmgBonus',
-    label: '锐化伤害提升',
-    tier: 1,
-    stat: 'sharpenDmgBonus',
-    lockedTypes: ['sharpen'],
-  },
-  {
-    id: 'zone:mutationCoeff',
-    label: '异化系数',
-    tier: 1,
-    stat: 'mutationCoeff',
-    lockedTypes: [...ANOMALY_DAMAGE_TYPES],
-  },
-]
-
-const CLASS2_ZONES: BuffStatZone[] = [
-  {
-    id: 'zone:anomalyDmg',
-    label: '异常类增伤',
-    tier: 2,
-    allowedTypes: [...ANOMALY_DAMAGE_TYPES],
-    statsByType: {
-      attributeAnomaly: 'attributeAnomalyDmgBonus',
-      turbulence: 'turbulenceDmgBonus',
-      disorder: 'disorderDmgBonus',
-      radiance: 'radianceDmgBonus',
-      anomalyRelease: 'anomalyReleaseDmgBonus',
-    },
-  },
-  {
-    id: 'zone:attributeAnomalyCritRate',
-    label: '异常类暴击率',
-    tier: 2,
-    allowedTypes: [...ANOMALY_DAMAGE_TYPES],
-    statsByType: {
-      attributeAnomaly: 'attributeAnomalyCritRate',
-      turbulence: 'turbulenceCritRate',
-      disorder: 'disorderCritRate',
-      radiance: 'radianceCritRate',
-      anomalyRelease: 'anomalyReleaseCritRate',
-    },
-  },
-  {
-    id: 'zone:attributeAnomalyCritDmg',
-    label: '异常类爆伤',
-    tier: 2,
-    allowedTypes: [...ANOMALY_DAMAGE_TYPES],
-    statsByType: {
-      attributeAnomaly: 'attributeAnomalyCritDmg',
-      turbulence: 'turbulenceCritDmg',
-      disorder: 'disorderCritDmg',
-      radiance: 'radianceCritDmg',
-      anomalyRelease: 'anomalyReleaseCritDmg',
-    },
-  },
-]
-
-const CLASS1_STATS = new Set(CLASS1_ZONES.map((zone) => zone.stat))
-const CLASS2_STATS = new Set(
-  CLASS2_ZONES.flatMap((zone) => Object.values(zone.statsByType ?? {})),
-)
-
-/** 类3：其余字段，保留现有 label（异常掌控的固定/百分比两个乘区在管理端加后缀区分） */
-const CLASS3_ZONES: BuffStatZone[] = BUFF_STAT_FIELDS.filter(
-  (field) => !CLASS1_STATS.has(field.key) && !CLASS2_STATS.has(field.key),
-).map((field) => ({
-  id: `zone:${field.key}`,
-  label:
-    field.key === 'anomalyControl'
-      ? '异常掌控（数值）'
-      : field.key === 'anomalyControlPercent'
-        ? '异常掌控%'
-        : field.label,
-  tier: 3,
-  stat: field.key,
-}))
-
 /**
  * 面板字段（`PanelStats` 的键）。
  *
@@ -145,23 +38,12 @@ export function isPanelStatKey(stat: string | null | undefined): boolean {
   return Boolean(stat && PANEL_STAT_KEYS.has(stat))
 }
 
-/**
- * 管理侧「属性」下拉的乘区目录（可被运行时乘区定义追加）。
- *
- * 内置 62 项在模块加载时构建；`registerCustomBuffStatZones` 把 DB `calculator_zone_definitions.stats`
- * 登记的增益键追加为类3 乘区（`stat = custom:<key>`），幂等按 id 去重。
- * 用 `reactive` 是为了让已挂载的管理端下拉在注册后立即出现新选项。
- */
-export const BUFF_STAT_ZONES: BuffStatZone[] = reactive<BuffStatZone[]>([
-  ...CLASS1_ZONES,
-  ...CLASS2_ZONES,
-  ...CLASS3_ZONES,
-])
+export const BUFF_STAT_ZONES = damageZoneRegistry.options as readonly BuffStatZone[]
 
-const ZONE_BY_ID = reactive(new Map<string, BuffStatZone>())
+const ZONE_BY_ID = new Map<string, BuffStatZone>()
 
 /** stat → { zone, type }（类2 的 5 个子类字段都能反查） */
-const ZONE_BY_STAT = reactive(new Map<string, { zone: BuffStatZone; type?: BuffDamageType }>())
+const ZONE_BY_STAT = new Map<string, { zone: BuffStatZone; type?: BuffDamageType }>()
 
 function indexZone(zone: BuffStatZone): void {
   ZONE_BY_ID.set(zone.id, zone)
@@ -172,41 +54,6 @@ function indexZone(zone: BuffStatZone): void {
 }
 
 for (const zone of BUFF_STAT_ZONES) indexZone(zone)
-
-export interface CustomBuffStatZoneInput {
-  /** 增益键（可带 `custom:` 前缀；登记时统一补前缀） */
-  key: string
-  /** 展示名；缺省回落到键名 */
-  label?: string | null
-}
-
-function customZoneIdOf(key: string): string {
-  return `zone:custom:${key}`
-}
-
-/**
- * 注册乘区定义里登记的增益键，追加到「属性」下拉（类3，幂等）。
- *
- * label 用乘区定义 stats 的 label；非法 slug（未通过 `custom:<key>` 格式）直接跳过，
- * 已有同 id 的项不重复追加，也不覆盖内置项。
- */
-export function registerCustomBuffStatZones(
-  zones: readonly CustomBuffStatZoneInput[] | null | undefined,
-): void {
-  for (const input of zones ?? []) {
-    const raw = typeof input?.key === 'string' ? input.key.trim() : ''
-    if (!raw) continue
-    const key = raw.startsWith('custom:') ? raw.slice('custom:'.length) : raw
-    const stat = `custom:${key}`
-    if (!isCustomBuffStatKey(stat)) continue
-    const id = customZoneIdOf(key)
-    if (ZONE_BY_ID.has(id)) continue
-    const label = typeof input.label === 'string' && input.label.trim() ? input.label.trim() : key
-    BUFF_STAT_ZONES.push({ id, label, tier: 3, stat })
-    // 索引数组里的（响应式）代理对象，保证 `buffStatZoneOf` 与下拉项同一引用
-    indexZone(BUFF_STAT_ZONES[BUFF_STAT_ZONES.length - 1]!)
-  }
-}
 
 export function findBuffStatZoneById(id: string | null | undefined): BuffStatZone | null {
   if (!id) return null

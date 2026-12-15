@@ -1,6 +1,6 @@
+import { damageZoneRegistry } from '@shared/damageZoneRegistry.js'
 import { buildSkillCalcZoneRows, formatSkillMultZoneAsPercent, pickSkillMultPercentRatio, type SkillCalcZoneRow } from '@/utils/skillCalcZones'
-import { EMBER_MARK_ZONE_AGENT_ID, EMBER_MARK_ZONE_KEY, customZoneLabel, customZoneResults, formatCustomZoneFormula, orderCustomZonesForDisplay, zoneLabel } from '@/zones/display'
-import { getMergedZoneSchemes, getRuntimeZoneDefinitions } from '@/zones/schemeSource'
+import { EMBER_MARK_ZONE_KEY, customZoneLabel, customZoneResults, formatCustomZoneFormula, orderCustomZonesForDisplay, zoneLabel } from '@/zones/display'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import type { EventDamageInputUsage, BuffModSource } from '@/utils/panelBuffCalc'
 import { createEmptyBuffStatModifiers } from '@/utils/calculatorUi'
@@ -420,6 +420,9 @@ const disorderFormulaParts = (() => {
   })()
 
   return {
+    ...Object.fromEntries(customZones.map(zone => [
+      zone.key, buildCustomZoneSourceGroups(d, customZoneSourceStatKeys(zone.key)),
+    ])),
     baseDamage:
       p.baseDamageSource === 'atk'
         ? withTotal(
@@ -1689,42 +1692,12 @@ function customZoneSourceLabel(record: { sourceKey: string; blockId: string; pro
   return rank != null ? `${provider} · ${rank}影` : provider
 }
 
-/**
- * 某自定义乘区在定义 / 方案里登记的属性键。
- *
- * 定义表 `stats` 是权威来源；方案条目的 `statKeys` / `scalingStatKeys` 作为补充
- * （定义未加载或测试只注入方案时也能列出）。
- */
 function customZoneSourceStatKeys(zoneKey: string): string[] {
-  const keys = new Set<string>()
-  // 定义 / 方案里的键是裸键（emberMarkRatio），增益上用的是 custom: 前缀，统一补齐
-  const add = (raw: unknown) => {
-    if (typeof raw !== 'string') return
-    const key = raw.trim()
-    if (!key) return
-    keys.add(key.startsWith('custom:') ? key : `custom:${key}`)
-  }
-  for (const definition of getRuntimeZoneDefinitions()) {
-    if (definition?.zoneKey !== zoneKey) continue
-    const stats = definition.stats
-    if (!Array.isArray(stats)) continue
-    for (const stat of stats) {
-      if (!stat || typeof stat !== 'object') continue
-      add((stat as { key?: unknown }).key)
-    }
-  }
-  for (const scheme of getMergedZoneSchemes()) {
-    for (const entry of scheme.entries) {
-      if (entry.key !== zoneKey) continue
-      const params = (entry.params ?? {}) as Record<string, unknown>
-      for (const field of ['statKeys', 'scalingStatKeys']) {
-        const list = params[field]
-        if (!Array.isArray(list)) continue
-        for (const item of list) add(item)
-      }
-    }
-  }
-  return [...keys]
+  const node = damageZoneRegistry.nodes[zoneKey]
+  if (!node) return []
+  return [...new Set(Object.values(node.inputs).flatMap(ref =>
+    ref.kind === 'stat' ? [ref.key] : ref.kind === 'node' ? customZoneSourceStatKeys(ref.key) : [],
+  ))]
 }
 
 /** 自定义乘区的来源：哪些已生效增益喂了它的属性（挽昼核心被动 / 2影、邦布…） */
@@ -1740,7 +1713,7 @@ function buildCustomZoneSourceGroups(
     if (record.status !== 'applied') continue
     const amount = Number(record.amount)
     if (!Number.isFinite(amount) || Math.abs(amount) < 1e-9) continue
-    const line = `${buffStatLabelOf(String(record.stat))} +${formatFormulaNumber(amount)}%`
+    const line = `${buffStatLabelOf(String(record.stat))} ${amount > 0 ? '+' : ''}${formatFormulaNumber(amount)}%`
     const label = customZoneSourceLabel(record)
     const items = byProvider.get(label) ?? []
     if (!items.includes(line)) items.push(line)
@@ -1755,21 +1728,20 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
   const usages=d.damageInputUsages!.filter(usage=>usage.usedView!=='convertSourcePanel')
   const usesFinalMultiplier = d.result.skillMultiplierEvaluation?.fixedFinalPercent != null
   /**
-   * 烬痕区折算：格子只在队伍有挽昼且倍率非 1 时出现（与 `buildSkillCalcZoneRows` 同口径）。
+   * 烬痕区折算：格子只在倍率非 1 时出现（与 `buildSkillCalcZoneRows` 同口径）。
    * 出现时完整的乘式落在「实际期望伤害」，「期望伤害」只保留 实际 × 烬痕区 两步。
    */
   const emberZone = d.result.zones?.[EMBER_MARK_ZONE_KEY]
   const emberFactor =
     emberZone &&
     Number.isFinite(emberZone.value) &&
-    Math.abs(emberZone.value - 1) > 1e-6 &&
-    calculation.teamAgentIds.includes(EMBER_MARK_ZONE_AGENT_ID)
+    Math.abs(emberZone.value - 1) > 1e-6
       ? emberZone.value
       : null
   const directLike = isDirectSkillType(d.kind)
   const expectedTipsKey = expectedDamageTipsKey(d)
   const expectedDamage = pickExpectedDamageOf(d)
-  const actualDamage = emberFactor ? expectedDamage / emberFactor : expectedDamage
+  const actualDamage = d.result.beforeEmber?.expected ?? expectedDamage
 
   /** 实际期望伤害的弹层：完整乘区组成 + 加减过程（去掉烬痕那一乘），合计 = 游戏内真实伤害 */
   function buildActualDamageGroups(): StatSourceGroup[] {
@@ -1781,7 +1753,7 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
         {
           label: '计算公式',
           items: [
-            `期望伤害 ${formatNumber(expectedDamage)} ÷ 烬痕区 ${formatFormulaNumber(emberFactor)} = 实际期望伤害 ${formatNumber(actualDamage)}`,
+            `实际期望伤害 ${formatFormulaNumber(actualDamage)} × 烬痕区 ${formatFormulaNumber(emberFactor)} = 期望伤害 ${formatNumber(expectedDamage)}`,
             note,
           ],
         },
@@ -1797,10 +1769,10 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
         .map((item) => {
           if (item.startsWith('合计 ')) return `合计 ${formatNumber(actualDamage)}`
           if (item.startsWith('直伤倍率区 ')) {
-            return `直伤倍率区 ${formatFormulaNumber(p.directDmgMultZone)} → 直伤分量 ${formatNumber(p.directDamageFromDirectMult / emberFactor)}`
+            return `直伤倍率区 ${formatFormulaNumber(p.directDmgMultZone)} → 直伤分量 ${formatNumber(p.beforeEmber?.direct ?? p.directDamageFromDirectMult)}`
           }
           if (item.startsWith('决算倍率区 ')) {
-            return `决算倍率区 ${formatFormulaNumber(p.settlementDmgMultZone)} → 决算分量 ${formatNumber(p.settlementDamageExpected / emberFactor)}`
+            return `决算倍率区 ${formatFormulaNumber(p.settlementDmgMultZone)} → 决算分量 ${formatNumber(p.beforeEmber?.settlement ?? p.settlementDamageExpected)}`
           }
           return item
         })
@@ -1808,9 +1780,9 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
       groups.push({ ...composition, items })
     }
     if (p.settlementDmgMultZone > 0) {
-      const base = computeDirectBaseChain(p) / emberFactor
-      const direct = p.directDamageFromDirectMult / emberFactor
-      const settlement = p.settlementDamageExpected / emberFactor
+      const base = p.beforeEmber?.base ?? computeDirectBaseChain(p)
+      const direct = p.beforeEmber?.direct ?? p.directDamageFromDirectMult
+      const settlement = p.beforeEmber?.settlement ?? p.settlementDamageExpected
       groups.push({
         label: '加减过程',
         fullWidth: true,
@@ -1836,9 +1808,7 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
     groups.push({ label: '口径', items: [note] })
     return groups
   }
-  return buildSkillCalcZoneRows(d.result,d.hit.skill.damageType,{
-    teamAgentIds: calculation.teamAgentIds,
-  })
+  return buildSkillCalcZoneRows(d.result, d.hit.skill.damageType)
     .filter(row => (row.zoneKey || (row.label !== '通用乘区' &&
       (!usesFinalMultiplier || !dynamicAnomalyMultiplierRows.has(row.label)))) && !isTrivialZoneRow(row))
     .map(row=>{

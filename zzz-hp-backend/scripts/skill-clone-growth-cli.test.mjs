@@ -25,6 +25,7 @@ function injectMemoryConnection(mysqlModule) {
   const skills = new Map()
   const query = async (sql, params = []) => {
     const stmt = String(sql).trim().replace(/\s+/g, ' ')
+    if (stmt === 'SELECT DATABASE() AS db') return [[{ db: process.env.DB_NAME || 'zzz' }]]
     if (/^SELECT COUNT/i.test(stmt)) return [[{ c: /calculator_skills/.test(stmt) ? skills.size : 0 }]]
     if (/^SELECT.*\sFROM .?calculator_skills/i.test(stmt)) {
       const candidates = /\bWHERE .?id.?\s*=\s*\?/i.test(stmt)

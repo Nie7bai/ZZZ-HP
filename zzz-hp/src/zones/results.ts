@@ -1,3 +1,4 @@
+import type { ZoneFactor } from './customZones'
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { ZONE_DEFINITIONS } from './catalog'
 import type { ZoneResult } from './types'
@@ -10,12 +11,14 @@ function staggerZoneLabel(result: Pick<DamageCalcResult, 'staggerZoneKind' | 'st
 }
 
 /**
- * 把现有 `DamageCalcResult` 的数值映射成乘区结果（Phase 1a）。
+ * 把现有 `DamageCalcResult` 的数值映射成乘区结果。
  *
  * 只读取已有字段，不参与计算；缺失/非有限值的字段跳过。
- * Phase 1b 起改为由乘区原语求值后填充，本函数的输出结构保持不变。
  */
-export function buildZoneResults(result: DamageCalcResult): Record<string, ZoneResult> {
+export function buildZoneResults(
+  result: DamageCalcResult,
+  factors: readonly ZoneFactor[] = [],
+): Record<string, ZoneResult> {
   const zones: Record<string, ZoneResult> = {}
   for (const definition of ZONE_DEFINITIONS) {
     const value = definition.field ? result[definition.field] : undefined
@@ -28,5 +31,6 @@ export function buildZoneResults(result: DamageCalcResult): Record<string, ZoneR
       value,
     }
   }
+  for (const factor of factors) zones[factor.key] = { ...factor, group: 'custom' }
   return zones
 }

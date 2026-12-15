@@ -1,3 +1,4 @@
+import { damageZoneRegistry } from '@shared/damageZoneRegistry.js'
 import type { PanelStats } from '@/types/calculatorPanel'
 import {
   normalizeDamageEnemyInput,
@@ -81,12 +82,9 @@ export function evaluateCoreZones(context: CoreZoneContext): CoreZoneResult {
       ? Math.max(rawStagger, staggerFloor)
       : rawStagger
 
-  const generalMultiplier =
-    context.baseDamage *
-    dmgMultiplier *
-    context.defenseMultiplier *
-    resistanceMultiplier *
-    Math.max(0, staggerMultiplier)
+  const generalMultiplier = damageZoneRegistry.nodes.generalMultiplier!.evaluate!(
+    context.baseDamage, dmgMultiplier, context.defenseMultiplier, resistanceMultiplier, staggerMultiplier,
+  )
 
   return {
     dmgMultiplier,
