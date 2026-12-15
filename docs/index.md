@@ -77,6 +77,7 @@
 
 ## 开发指南
 
+- [旧存档兼容与取舍方针](./guides/saved-data-lifecycle.md) · 变更前评估哪些数据迁移、导出或重建。
 - [新建乘区与增益属性的开发规范](./guides/damage-zone-development.md)：新增前的确认项、配置、专用规则和验收。
 
 ## 规格文档

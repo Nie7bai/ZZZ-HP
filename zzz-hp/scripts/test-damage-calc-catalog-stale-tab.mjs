@@ -19,7 +19,7 @@ const {
   readCatalogSnapshot,
   readCatalogScheme,
   catalogExpectedFromSnapshot,
-  saveCatalogScheme,
+  createCatalogSchemeV4, overwriteCatalogSchemeV4,
   deleteCatalogItems,
   deleteCatalogFolder,
   pasteCatalogItems,
@@ -96,11 +96,11 @@ console.log('[1] 旧标签删除已被其他标签页更新的方案')
 {
   const { factory, databaseName, storage } = await makeMigratedStorage()
   const otherTab = createCalculatorStorage({ factory, databaseName })
-  const schemeId = 's:/组A/方案一'
+  const schemeId = await storage.readCurrentSchemeId()
   // 旧标签界面展示的版本（另一个标签页还没写入）
   const staleSnapshot = await readCatalogSnapshot(storage)
-  await saveCatalogScheme({
-    storage: otherTab,
+  await overwriteCatalogSchemeV4({
+    storage: otherTab, schemeId, expectedSchemeRevision: 1,
     entry: scheme(schemeId, '/组A', 0, { selectedBangbooId: 'other-tab' }),
   })
   const before = await snapshotJson(storage)
@@ -108,7 +108,7 @@ console.log('[1] 旧标签删除已被其他标签页更新的方案')
   try {
     await deleteCatalogItems({
       storage,
-      paths: [schemeId],
+      targets: [{ kind: 'scheme', id: schemeId }],
       expected: catalogExpectedFromSnapshot(staleSnapshot, { schemeIds: [schemeId] }),
     })
   } catch (caught) {
@@ -131,67 +131,67 @@ console.log('[2] 刷新目录后按最新展示版本重新删除')
 {
   const { factory, databaseName, storage } = await makeMigratedStorage()
   const otherTab = createCalculatorStorage({ factory, databaseName })
-  const schemeId = 's:/组A/方案一'
-  await saveCatalogScheme({
-    storage: otherTab,
+  const schemeId = await storage.readCurrentSchemeId()
+  await overwriteCatalogSchemeV4({
+    storage: otherTab, schemeId, expectedSchemeRevision: 1,
     entry: scheme(schemeId, '/组A', 0, { selectedBangbooId: 'other-tab' }),
   })
   // 点「刷新目录」后父组件拿到的最新快照
   const refreshed = await readCatalogSnapshot(storage)
   const result = await deleteCatalogItems({
     storage,
-    paths: [schemeId],
+    targets: [{ kind: 'scheme', id: schemeId }],
     expected: catalogExpectedFromSnapshot(refreshed, { schemeIds: [schemeId] }),
   })
   check('按最新展示版本删除成功', result.changed)
   check('方案已删除', (await readCatalogScheme(schemeId, storage)) === null)
 }
 
-console.log('[3] 旧标签的整库版本让粘贴被拒')
+console.log('[3] 旧标签的目录版本让粘贴被拒')
 {
   const { factory, databaseName, storage } = await makeMigratedStorage()
   const otherTab = createCalculatorStorage({ factory, databaseName })
   const staleSnapshot = await readCatalogSnapshot(storage)
-  await saveCatalogScheme({ storage: otherTab, entry: scheme('s:/组B/新方案', '/组B', 0) })
+  await createCatalogSchemeV4({ storage: otherTab, entry: scheme('s:/组B/新方案', '/组B', 0) })
   const before = await snapshotJson(storage)
   let conflict = null
   try {
     await pasteCatalogItems({
       storage,
       op: 'copy',
-      paths: ['s:/组A/方案一'],
+      targets: [{ kind: 'scheme', id: staleSnapshot.currentSchemeId }],
       targetFolder: '/组B',
-      expected: catalogExpectedFromSnapshot(staleSnapshot, { includeStoreRevision: true }),
+      expected: catalogExpectedFromSnapshot(staleSnapshot, { folderPaths: ['/组A', '/组B'] }),
     })
   } catch (caught) {
     conflict = caught
   }
   check(
-    '陈旧粘贴被整库版本冲突拒绝',
+    '陈旧粘贴被目录版本冲突拒绝',
     conflict instanceof StorageVersionConflictError &&
-      conflict.conflicts.some((item) => item.scope === 'store'),
+      conflict.conflicts.some((item) => item.scope === 'folder'),
   )
   check('被拒后数据无变化', (await snapshotJson(storage)) === before)
 }
 
-console.log('[4] 旧标签的整库版本让目录删除被拒')
+console.log('[4] 旧标签的目录版本让目录删除被拒')
 {
   const { factory, databaseName, storage } = await makeMigratedStorage()
   const otherTab = createCalculatorStorage({ factory, databaseName })
   const staleSnapshot = await readCatalogSnapshot(storage)
-  await saveCatalogScheme({ storage: otherTab, entry: scheme('s:/组A/方案三', '/组A', 2) })
+  await createCatalogSchemeV4({ storage: otherTab, entry: scheme('s:/组A/方案三', '/组A', 2) })
   const before = await snapshotJson(storage)
   let conflict = null
   try {
     await deleteCatalogFolder({
       storage,
       path: '/组A',
-      expected: catalogExpectedFromSnapshot(staleSnapshot, { includeStoreRevision: true }),
+      expected: catalogExpectedFromSnapshot(staleSnapshot, { folderPaths: ['/组A', '/组B'] }),
     })
   } catch (caught) {
     conflict = caught
   }
-  check('陈旧目录删除被整库版本冲突拒绝', conflict instanceof StorageVersionConflictError)
+  check('陈旧目录删除被目录版本冲突拒绝', conflict instanceof StorageVersionConflictError)
   check('被拒后目录与方案均无变化', (await snapshotJson(storage)) === before)
   const snapshot = await readCatalogSnapshot(storage)
   check('目录与原方案仍在', !!snapshot.directories['/组A'] && snapshot.schemeList.length === 4)
@@ -201,54 +201,41 @@ console.log('[5] 不带 expected 的旧计划仍直接写入（保护只来自�
 {
   const { factory, databaseName, storage } = await makeMigratedStorage()
   const otherTab = createCalculatorStorage({ factory, databaseName })
-  const schemeId = 's:/组A/方案一'
-  await saveCatalogScheme({
-    storage: otherTab,
+  const schemeId = await storage.readCurrentSchemeId()
+  await overwriteCatalogSchemeV4({
+    storage: otherTab, schemeId, expectedSchemeRevision: 1,
     entry: scheme(schemeId, '/组A', 0, { selectedBangbooId: 'other-tab' }),
   })
-  const result = await deleteCatalogItems({ storage, paths: [schemeId] })
+  const result = await deleteCatalogItems({ storage, targets: [{ kind: 'scheme', id: schemeId }] })
   check(
     '不带 expected 时删除直接生效',
     result.changed && (await readCatalogScheme(schemeId, storage)) === null,
   )
 }
 
-console.log('[6] 本页可信目录变更同步引用版本，无草稿正文也能跟随')
+console.log('[6] 仅命中实际 ID 的删除会解绑，无关目录与方案不刷新草稿依据')
 {
-  const { storage } = await makeMigratedStorage()
-  const before = await readCatalogSnapshot(storage)
-  const oldId = 's:/组A/方案一'
-  const newId = 's:/组A/已改名'
-  const activeHistoryId = { value: oldId }
-  const staleHistoryId = { value: oldId }
-  const draft = await storage.readWorkingDraft()
-  let scheduled = 0
-  const bind = (activeHistoryId, savedDraftStoreRevision) => bindVueFunctions(
-    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['onSchemeLibraryReferencesChanged'],
+  const id = '11111111-1111-4111-8111-111111111111'
+  const activeHistoryId = { value: id }
+  const scheduled = []
+  const persisted = { loadedSchemeId: id, loadedSchemeRevision: 2 }
+  const { onCatalogItemsDeleted } = bindVueFunctions(
+    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['onCatalogItemsDeleted'],
     {
-      activeHistoryId, savedDraftStoreRevision, savedDraftRevision: draft.revision,
-      lastPersistedDraft: { loadedSchemeId: oldId },
+      activeHistoryId, savedDraftRevision: 4, lastPersistedDraft: persisted,
+      setEditorBasis: (...args) => scheduled.push(args),
       cancelPendingDraftSaves: () => {}, clearDraftSaveTimer: () => {},
-      schedulePersistWorkingDraft: () => { scheduled++ },
+      schedulePersistWorkingDraft: () => scheduled.push('persist'),
     },
-  ).onSchemeLibraryReferencesChanged
-  const own = bind(activeHistoryId, before.storeRevision)
-  const stale = bind(staleHistoryId, before.storeRevision - 1)
-  const renamed = await renameCatalogScheme({ storage, path: oldId, name: '已改名' })
-  check('目录事务返回可信的前、后版本', renamed.previousStoreRevision === before.storeRevision &&
-    renamed.storeRevision === before.storeRevision + 1)
-  const report = (handle, result) => handle(result.draftSchemeReferenceChanges, result.previousStoreRevision,
-    result.storeRevision, result.draftSchemeReferenceChange)
-  report(own, renamed)
-  report(stale, renamed)
-  check('仅本页确认的是同一次目录变更时跟随改名', activeHistoryId.value === newId && staleHistoryId.value === oldId)
-  const next = await renameCatalogScheme({ storage, path: newId, name: '再次改名' })
-  report(own, next)
-  check('已跟随的页面可继续按实际事务版本接收下一次改名', activeHistoryId.value === 's:/组A/再次改名' && scheduled === 2)
-  storage.close()
+  )
+  onCatalogItemsDeleted(['/11111111-1111-4111-8111-111111111111', 'unrelated'])
+  check('同名字的无关目录和其他方案不能解绑；不调度草稿写入', activeHistoryId.value === id && scheduled.length === 0)
+  onCatalogItemsDeleted([id], { schemeId: id, previousDraftRevision: 4, draftRevision: 5 })
+  check('本页来源真实被删只解绑并清加载版本', activeHistoryId.value === '' &&
+    JSON.stringify(scheduled) === JSON.stringify([['', null], 'persist']))
 }
 
-console.log('[7] 冲突重试保留同一次确认里已核对的另一版本')
+console.log('[7] 当前日常草稿仅保护草稿版本，明确重试遇到新冲突须再确认')
 {
   const draftSaveConflict = { value: null }
   const draftSaveWarning = { value: '' }
@@ -256,18 +243,13 @@ console.log('[7] 冲突重试保留同一次确认里已核对的另一版本')
     new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['reportDraftWriteFailure'],
     { draftSaveConflict, draftSaveWarning, StorageVersionConflictError },
   )
-  const store = { scope: 'store', key: '', expected: 1, actual: 3 }
   const draft = { scope: 'draft', key: '', expected: 1, actual: 2 }
-  reportDraftWriteFailure(new StorageVersionConflictError([store, draft]))
+  reportDraftWriteFailure(new StorageVersionConflictError([draft]))
+  reportDraftWriteFailure(new StorageVersionConflictError([{ ...draft, actual: 3 }]))
+  check('普通自动保存不借用新版号', draftSaveConflict.value[0].actual === 2)
   reportDraftWriteFailure(new StorageVersionConflictError([{ ...draft, expected: 2, actual: 3 }]), true)
-  check('只有草稿再变时，下一次确认仍同时带上已核对的目录版本', draftSaveConflict.value.length === 2 &&
-    draftSaveConflict.value.find(item => item.scope === 'store').actual === 3 &&
-    draftSaveConflict.value.find(item => item.scope === 'draft').actual === 3 &&
+  check('确认失败会显示新草稿版本并提示重新确认', draftSaveConflict.value[0].actual === 3 &&
     draftSaveWarning.value.includes('再次变化'))
-  reportDraftWriteFailure(new StorageVersionConflictError([{ ...store, expected: 3, actual: 4 }]), true)
-  check('只有目录再变时不丢失用户刚看到的草稿版本', draftSaveConflict.value.length === 2 &&
-    draftSaveConflict.value.find(item => item.scope === 'store').actual === 4 &&
-    draftSaveConflict.value.find(item => item.scope === 'draft').actual === 3)
 }
 
 console.log(`\n结果：${passed} 通过，${failed} 失败`)

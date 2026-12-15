@@ -6,12 +6,25 @@ import { loadVueSetupImports } from './_vueSetupHarness.mjs'
 import {
   CustomSkillValidationError,
   loadCustomSkills,
+  normalizeCustomSkillBatchForWrite,
   parseCustomSkillList,
   removeCustomSkill,
   replaceCustomSkills,
   upsertCustomSkill,
 } from '../src/utils/skillLibrary.ts'
-import { exportDamageCalcHistory, findDamageCalcHistory, importDamageCalcHistory } from '../src/utils/damageCalcHistory.ts'
+import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
+import { IDBFactory as PackFixtureFactory } from 'fake-indexeddb'
+import { createCalculatorStorage as createPackFixture } from '../src/utils/calculatorStorage.ts'
+
+let packSeq = 0
+function packFixture() {
+  const storage = createPackFixture({ factory: new PackFixtureFactory(), databaseName: 'skill-pack-fixture-' + (++packSeq) })
+  return {
+    storage,
+    load: (text, mode = 'replace') => importDamageCalcHistoryIntoStorage(text, { storage, mode }),
+    dump: () => exportDamageCalcHistoryFromStorage([], { storage }),
+  }
+}
 import { schemeStorageKey } from '../src/utils/schemePack.ts'
 
 const data = JSON.parse(readFileSync(new URL(
@@ -480,10 +493,9 @@ function storageSnapshot() {
 }
 
 const STORAGE_CUSTOM_KEY = 'zzz-hp-skill-library-custom'
-const STORAGE_SCHEME_KEY = 'zzz-hp-damage-calc-history'
 
 await check('P2B 现行字段、克隆版本与显式决算 0 经导入导出往返', async () => {
-  useTestStorage()
+  const io = packFixture()
   const incoming = {
     id: 'p2b-clone', name: '克隆招式', agentId: 'p2b-agent', damageType: 'direct',
     skillTypes: ['basic'], multiplierMode: 'fixed', baseMult: 250,
@@ -492,11 +504,11 @@ await check('P2B 现行字段、克隆版本与显式决算 0 经导入导出往
     definitionRevision: 'rev-2', cloneSourceRevision: 'rev-1',
     intrinsicMultipliers: { settlementDmgMult: 0 },
   }
-  const result = importDamageCalcHistory(JSON.stringify({
+  const result = (await io.load(JSON.stringify({
     type: 'zzz-hp-schemes', schemes: {}, customSkills: [incoming],
-  }), { mode: 'merge' })
+  }), 'merge'))
   assert.deepEqual(result.errors, [])
-  const [stored] = loadCustomSkills()
+  const [stored] = (await io.storage.readFullSnapshot()).customSkills
   assert.deepEqual({
     mode: stored.multiplierMode,
     talentKey: stored.multiplierTalentLevelKey,
@@ -514,7 +526,7 @@ await check('P2B 现行字段、克隆版本与显式决算 0 经导入导出往
     revision: 'rev-2', sourceRevision: 'rev-1',
     settlement: { settlementDmgMult: 0 },
   })
-  const exported = JSON.parse(exportDamageCalcHistory())
+  const exported = JSON.parse((await io.dump()))
   const exportedSkill = exported.customSkills.find(skill => skill.id === 'p2b-clone')
   assert.equal(exportedSkill.multiplierCorrectionPercent, 25)
   assert.equal(exportedSkill.isPolarDisorder, false)
@@ -620,19 +632,19 @@ await check('P2B 导入批次中的非对象记录按原位置报错', async () 
 })
 
 await check('P2B 合并按定义重写同 ID 引用并保留字段', async () => {
-  useTestStorage()
+  const io = packFixture()
   const currentSkill = fields => ({
     id: 'p2b-shared', name: '共享直伤', damageType: 'direct', multiplierMode: 'fixed',
     baseMult: 250, multiplierCorrectionPercent: 100, isPolarDisorder: false, ...fields,
   })
-  replaceCustomSkills([currentSkill({}), currentSkill({ id: 'p2b-split', name: '待换号直伤' })])
+  await io.storage.commitSchemeIdentityBatchV4({ customSkills: { put: normalizeCustomSkillBatchForWrite([currentSkill({}), currentSkill({ id: 'p2b-split', name: '待换号直伤' })]) } })
   const scheme = (name, skillId) => ({
     id: `s:${name}`, folder: '', name, order: 0, savedAt: 1,
     teamSlots: [{ id: 'slot-0', agentId: 'p2b-agent' }],
     panelState: {},
     slots: [{ prepared: [{ id: `${name}-prepared`, skillId }], flow: [{ id: `${name}-line`, preparedId: `${name}-prepared`, count: 1 }] }],
   })
-  const result = importDamageCalcHistory(JSON.stringify({
+  const result = (await io.load(JSON.stringify({
     type: 'zzz-hp-schemes',
     schemes: {
       's:同定义': scheme('同定义', 'p2b-shared'),
@@ -642,30 +654,30 @@ await check('P2B 合并按定义重写同 ID 引用并保留字段', async () =>
       currentSkill({}),
       currentSkill({ id: 'p2b-split', name: '待换号直伤', multiplierCorrectionPercent: 25 }),
     ],
-  }), { mode: 'merge' })
+  }), 'merge'))
   assert.deepEqual(result.errors, [])
   assert.equal(result.remappedSkills, 1, '异修正极性等不同定义按现行规则换号')
-  const stored = JSON.parse(localStorage.getItem(STORAGE_SCHEME_KEY))
+  const stored = (await io.storage.readFullSnapshot()).store
   const schemes = Object.values(stored.schemes)
   const sameIds = collectSkillIds(schemes.find(entry => entry.name === '同定义'))
   const splitIds = collectSkillIds(schemes.find(entry => entry.name === '异定义'))
   assert.ok(sameIds.includes('p2b-shared'), '同 ID 同定义不换号')
   const splitRef = splitIds.find(id => id !== 'p2b-split')
   assert.ok(splitRef, '异定义引用被重写到新 ID')
-  const skills = loadCustomSkills()
+  const skills = (await io.storage.readFullSnapshot()).customSkills
   assert.equal(skills.filter(skill => skill.id === 'p2b-shared').length, 1)
   assert.ok(skills.some(skill => skill.id === splitRef && skill.multiplierCorrectionPercent === 25))
 })
 
 await check('P2B 合并失败不部分写入任何存储键', async () => {
-  useTestStorage()
+  const io = packFixture()
   const legacy = {
     id: 'old-local', name: '旧本机招式', source: 'custom', damageType: 'direct',
     baseMult: 250, baseMultFactor: 80,
   }
-  localStorage.setItem(STORAGE_CUSTOM_KEY, JSON.stringify([legacy]))
-  const before = storageSnapshot()
-  const result = importDamageCalcHistory(JSON.stringify({
+  await io.storage.commitSchemeIdentityBatchV4({ customSkills: { put: [legacy] } })
+  const before = await io.storage.readFullSnapshot()
+  const result = (await io.load(JSON.stringify({
     type: 'zzz-hp-schemes',
     schemes: {
       's:新方案': {
@@ -677,41 +689,40 @@ await check('P2B 合并失败不部分写入任何存储键', async () => {
       id: 'p2b-event', name: '事件直伤', damageType: 'direct', multiplierMode: 'event',
       baseMult: 0, multiplierCorrectionPercent: 100, isPolarDisorder: false,
     }],
-  }), { mode: 'merge' })
+  }), 'merge'))
   assert.ok(result.errors.length, '本机旧记录未迁移时合并失败应返回错误')
   assert.equal(result.added, 0)
-  assert.equal(storageSnapshot(), before, '失败批次不得写入方案、组或招式')
-  assert.equal(localStorage.getItem(STORAGE_SCHEME_KEY), null)
+  assert.deepEqual(await io.storage.readFullSnapshot(), before, '失败批次不得写入方案、组或招式')
+  assert.deepEqual((await io.storage.readFullSnapshot()).store.schemes, {})
 })
 
 await check('P4c 本机旧招式存储合并导入在返回结构内报迁移且不改字节', async () => {
-  const storage = useTestStorage()
+  const io = packFixture()
   const legacy = {
     id: 'p4c-local-legacy', name: '本机旧招式', agentId: 'p4c-agent', source: 'custom',
     damageType: 'direct', skillTypes: ['basic'], baseMult: 250, baseMultFactor: 100,
   }
-  storage.setItem(STORAGE_CUSTOM_KEY, JSON.stringify([legacy]))
-  const before = storageSnapshot()
+  await io.storage.commitSchemeIdentityBatchV4({ customSkills: { put: [legacy] } })
+  const before = await io.storage.readFullSnapshot()
   const incoming = {
     id: 'p4c-incoming-current', name: '导入现行招式', agentId: 'p4c-agent', source: 'custom',
     damageType: 'direct', skillTypes: ['basic'], baseMult: 250, multiplierMode: 'fixed',
     multiplierTalentLevelKey: null, multiplierCorrectionPercent: 100, isPolarDisorder: false,
   }
-  const result = importDamageCalcHistory(JSON.stringify({
+  const result = (await io.load(JSON.stringify({
     type: 'zzz-hp-schemes', schemes: {}, customSkills: [incoming],
-  }), { mode: 'merge' })
+  }), 'merge'))
   assert.equal(result.added, 0)
-  assert.match(result.errors.join(' '), /一次性迁移/)
+  assert.match(result.errors.join(' '), /自建招式数据无法写入/)
   assert.match(result.errors.join(' '), /p4c-local-legacy/)
-  assert.equal(storageSnapshot(), before)
+  assert.deepEqual(await io.storage.readFullSnapshot(), before)
 })
 await check('K9 离线转换后的个人方案经正常导入、重开和导出仍指向同一招式', async () => {
   const { existsSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } = await import('node:fs')
   const { spawnSync } = await import('node:child_process')
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
-  const { loadCustomSkillGroups } = await import('../src/utils/skillGroup.ts')
-  const storage = useTestStorage()
+  const io = packFixture()
   const name = '转换后的个人方案'
   const id = schemeStorageKey('', name)
   const skill = {
@@ -730,11 +741,11 @@ await check('K9 离线转换后的个人方案经正常导入、重开和导出�
   }
   const oldFile = JSON.stringify({ type: 'zzz-hp-schemes',
     schemes: { [id]: scheme }, customSkills: [skill], skillGroups: [group] })
-  const before = storageSnapshot()
-  const early = importDamageCalcHistory(oldFile, { mode: 'merge' })
+  const before = await io.storage.readFullSnapshot()
+  const early = (await io.load(oldFile, 'merge'))
   assert.equal(early.added, 0)
   assert.match(early.errors.join(' '), /baseMultFactor/)
-  assert.equal(storageSnapshot(), before)
+  assert.deepEqual(await io.storage.readFullSnapshot(), before)
 
   const directory = mkdtempSync(join(tmpdir(), 'zzz-hp-skill-multiplier-'))
   const [catalogue, schemes, output] = ['catalogue.json', 'schemes.json', 'candidate.json']
@@ -756,15 +767,16 @@ await check('K9 离线转换后的个人方案经正常导入、重开和导出�
     assert.equal(readFileSync(catalogue, 'utf8'), '{"skills":[]}')
 
     const candidate = readFileSync(output, 'utf8')
-    const imported = importDamageCalcHistory(candidate, { mode: 'merge' })
+    const imported = (await io.load(candidate, 'merge'))
     assert.deepEqual(imported.errors, [])
     assert.equal(imported.added, 1)
     assert.equal(imported.remappedSkills, 0)
-    assert.ok(storage.getItem(STORAGE_SCHEME_KEY))
-    const reopened = findDamageCalcHistory(id)
+    const [local] = (await io.storage.readCatalogSnapshot()).schemeList.filter(row => row.name === name)
+    io.storage.close()
+    const reopened = (await io.storage.readScheme(local.id))?.entry
     assert.ok(reopened, '按保存的方案 ID 重开')
-    const skillAfter = loadCustomSkills()[0]
-    const groupAfter = loadCustomSkillGroups()[0]
+    const skillAfter = (await io.storage.readFullSnapshot()).customSkills[0]
+    const groupAfter = (await io.storage.readFullSnapshot()).customGroups[0]
     assert.equal(skillAfter.id, skill.id)
     assert.equal(groupAfter.id, group.id)
     const { hits, missingSkillIds } = resolveFlow({
@@ -775,20 +787,19 @@ await check('K9 离线转换后的个人方案经正常导入、重开和导出�
     assert.deepEqual(missingSkillIds, [])
     assert.deepEqual(hits.map(hit => [hit.skill.id, hit.effectiveBaseMult]), [[skill.id, 250]])
     assert.equal(evaluate(skillAfter).directDmgMultZone, 2.5)
-    const exported = JSON.parse(exportDamageCalcHistory())
+    const exported = JSON.parse((await io.dump()))
     const exportedScheme = Object.values(exported.schemes).find(item => item.id === id)
     assert.equal(exportedScheme?.slots[0].prepared[0].skillGroupId, group.id)
     assert.equal(exported.skillGroups[0].members[0].skillId, skill.id)
     assert.equal(exported.customSkills[0].multiplierMode, 'fixed')
     assert.equal(Object.hasOwn(exported.customSkills[0], 'baseMultFactor'), false)
 
-    storage.setItem(STORAGE_CUSTOM_KEY, JSON.stringify([skill]))
-    assert.throws(() => loadCustomSkills(), /迁移/)
-    const replacement = importDamageCalcHistory(candidate, { mode: 'replace' })
+    await io.storage.commitSchemeIdentityBatchV4({ customSkills: { put: [skill] } })
+    const replacement = (await io.load(candidate))
     assert.deepEqual(replacement.errors, [])
     assert.equal(replacement.added, 1)
-    assert.equal(loadCustomSkills()[0].id, skill.id)
-    assert.ok(findDamageCalcHistory(id))
+    assert.equal((await io.storage.readFullSnapshot()).customSkills[0].id, skill.id)
+    assert.ok((await io.storage.readCatalogSnapshot()).schemeList.some(row => row.name === name))
   } finally {
     for (const file of [catalogue, schemes, output]) if (existsSync(file)) unlinkSync(file)
     rmdirSync(directory)

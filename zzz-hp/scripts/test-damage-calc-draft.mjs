@@ -9,6 +9,8 @@
  * 运行：npx vite-node scripts/test-damage-calc-draft.mjs
  */
 import { readFileSync } from 'node:fs'
+import { IDBFactory as DraftFixtureFactory, IDBObjectStore as DraftFixtureObjectStore } from 'fake-indexeddb'
+import { createCalculatorStorage as createDraftFixture, StorageVersionConflictError } from '../src/utils/calculatorStorage.ts'
 
 // localStorage 打桩（模块只在函数内读写，导入前装上最稳）
 const memory = new Map()
@@ -23,15 +25,23 @@ globalThis.localStorage = {
   },
 }
 
-const {
-  loadWorkingDraft,
-  saveWorkingDraft,
-  localStorageUsageBytes,
-  saveDamageCalcHistory,
-  takeSchemeStoreWriteFailed,
-  clearWorkingDraft,
-  listAllDamageCalcHistory,
-} = await import('../src/utils/damageCalcHistory.ts')
+const { listAllDamageCalcHistory } = await import('../src/utils/damageCalcHistory.ts')
+
+let fixtureCounter = 0
+let fixture, fixturePeer
+function resetDraftFixture() {
+  fixture?.close()
+  fixturePeer?.close()
+  const factory = new DraftFixtureFactory()
+  const databaseName = 'draft-v4-shape-' + (++fixtureCounter)
+  fixture = createDraftFixture({ factory, databaseName })
+  fixturePeer = createDraftFixture({ factory, databaseName })
+}
+async function saveDraft(draft) {
+  const { revision } = await fixture.readWorkingDraft()
+  return fixture.saveWorkingDraftV4({ draft, expectedDraftRevision: revision })
+}
+async function readDraft() { return (await fixturePeer.readWorkingDraft()).draft }
 
 let passed = 0
 let failed = 0
@@ -47,7 +57,7 @@ function check(name, ok, detail) {
 
 const draftBase = (over = {}) => ({
   savedAt: 1,
-  loadedSchemeId: '/方案A',
+  loadedSchemeId: '',
   teamSlots: [{ agentId: 'a' }],
   activeSlot: 0,
   selectedBangbooId: 'none',
@@ -63,18 +73,18 @@ const snapshot = (extraGains, enemyInput) => ({
   enemyInput,
 })
 
-console.log('[1] 落盘三态（saveWorkingDraft）')
+console.log('[1] 落盘三态（v4 工作草稿）')
 
 // 1) 无旧草稿 + 不带 panelState：照存，不崩
-memory.clear()
-saveWorkingDraft(draftBase())
-check('无旧草稿 + 不带快照 → 不崩、panelState 为空', loadWorkingDraft()?.panelState == null)
+resetDraftFixture()
+await saveDraft(draftBase())
+check('无旧草稿 + 不带快照 → 不崩、panelState 为空', (await readDraft())?.panelState == null)
 
 // 2) 有旧草稿（带快照）+ 新草稿不带 → 沿用旧快照（本次修的核心）
-memory.clear()
-saveWorkingDraft(draftBase({ panelState: snapshot([{ id: 'g1' }], { bossName: 'B' }) }))
-saveWorkingDraft(draftBase({ activeSlot: 2 })) // 模拟「卸载 / 页面隐藏瞬间取不到快照」的那次落盘
-const kept = loadWorkingDraft()
+resetDraftFixture()
+await saveDraft(draftBase({ panelState: snapshot([{ id: 'g1' }], { bossName: 'B' }) }))
+await saveDraft(draftBase({ activeSlot: 2 })) // 模拟「卸载 / 页面隐藏瞬间取不到快照」的那次落盘
+const kept = await readDraft()
 check(
   '新草稿不带快照 → 沿用旧快照（敌方与环境保住）',
   kept?.panelState?.enemyInput?.bossName === 'B',
@@ -84,10 +94,10 @@ check('新草稿不带快照 → 额外 Buff 也保住', kept?.panelState?.extra
 check('同一次落盘的其它字段照常更新', kept?.activeSlot === 2, `activeSlot=${kept?.activeSlot}`)
 
 // 3) 新草稿**带**快照（哪怕内容是空数组）→ 正常覆盖（用户故意清空也算数）
-memory.clear()
-saveWorkingDraft(draftBase({ panelState: snapshot([{ id: 'g1' }], { bossName: 'B' }) }))
-saveWorkingDraft(draftBase({ panelState: snapshot([], { bossName: 'C' }) }))
-const overwritten = loadWorkingDraft()
+resetDraftFixture()
+await saveDraft(draftBase({ panelState: snapshot([{ id: 'g1' }], { bossName: 'B' }) }))
+await saveDraft(draftBase({ panelState: snapshot([], { bossName: 'C' }) }))
+const overwritten = await readDraft()
 check(
   '新草稿带快照 → 覆盖（空数组也是有效值）',
   overwritten?.panelState?.extraGains?.length === 0 &&
@@ -139,108 +149,58 @@ check(
   '源码：显式写下的空 slots 不再回退方案库',
   page.includes('if (entry.slots != null) return entry.slots'),
 )
+const legacyLoadStart = page.indexOf('async function loadHistoryEntry(id: string)')
+const stableLoadStart = page.indexOf('async function loadHistoryEntryV4(')
+const overwriteStart = page.indexOf('async function overwriteHistoryEntry(')
+const stableLoad = page.slice(stableLoadStart, legacyLoadStart)
 check(
-  '源码：载入方案时先登记 id 再灌状态（回退读到的才是当前方案）',
-  /async function loadHistoryEntry\(id: string\)[\s\S]{0,1200}activeHistoryId\.value = id[\s\S]{0,160}applyWorkingState\(/.test(
-    page,
-  ),
-)
-
-console.log('[4] 绝不静默丢数据：写失败要报、别的标签页写过也照样保存、不留多余 key')
-
-const draftKey = 'zzz-hp-damage-calc-draft'
-
-// 4.1 别的标签页写过更新的草稿 → 提示（stale），但**必须照样写**，且下一次不能再 stale
-//     （独立复核实测过：拒绝写会让本标签页从此永久停止保存 = 更大的坑）
-memory.clear()
-check('首次写入返回 ok', saveWorkingDraft(draftBase({ savedAt: 1 })) === 'ok')
-memory.set(draftKey, JSON.stringify(draftBase({ savedAt: 999, activeSlot: 7 })))
-const staleResult = saveWorkingDraft(draftBase({ savedAt: 1000, activeSlot: 5 }))
-check('别的标签页更新过 → 返回 stale（提示用户）', staleResult === 'stale', `result=${staleResult}`)
-check(
-  '别的标签页更新过 → 仍然写入（本页数据不丢）',
-  JSON.parse(memory.get(draftKey))?.savedAt === 1000 &&
-    JSON.parse(memory.get(draftKey))?.activeSlot === 5,
-  `stored savedAt=${JSON.parse(memory.get(draftKey))?.savedAt}`,
+  '源码：唯一日常载入入口先登记方案 id 与来源版本，再应用对应正文',
+  stableLoadStart >= 0 && legacyLoadStart > stableLoadStart && overwriteStart > legacyLoadStart
+    && /activeHistoryId\.value = id[\s\S]*?setEditorBasis\(id, record\.revision\)[\s\S]*?await applyWorkingState\(\{ \.\.\.draftFromScheme\(record\.entry/.test(stableLoad),
 )
 check(
-  'stale 之后的下一次保存回到 ok（不会被永久挡住）',
-  saveWorkingDraft(draftBase({ savedAt: 1001 })) === 'ok',
+  '源码：v4 载入将同一个 id 和草稿交给同一选择事务',
+  /draft\.loadedSchemeId = id[\s\S]*?storage\.selectSchemeV4\(\{\s*schemeId: id,[\s\S]*?draft,/.test(stableLoad),
 )
 
-// 4.2 写入抛错 → failed（不装作已保存）
-memory.clear()
-check('清空后首次写入 ok', saveWorkingDraft(draftBase({ savedAt: 10 })) === 'ok')
-const originalSetItem = globalThis.localStorage.setItem
-globalThis.localStorage.setItem = () => {
-  throw new Error('QuotaExceededError')
+console.log('[4] 过期拒绝、配额失败与重试，均走 v4 写入')
+{
+  resetDraftFixture()
+  memory.clear()
+  const first = await saveDraft(draftBase({ savedAt: 1000, activeSlot: 1 }))
+  const latest = await fixturePeer.saveWorkingDraftV4({
+    draft: draftBase({ savedAt: 2000, activeSlot: 2 }), expectedDraftRevision: first.draftRevision,
+  })
+  let stale
+  try {
+    await fixture.saveWorkingDraftV4({ draft: draftBase({ savedAt: 3000, activeSlot: 3 }),
+      expectedDraftRevision: first.draftRevision })
+  } catch (error) { stale = error }
+  check('旧标签不覆盖另一页已提交的内容', stale instanceof StorageVersionConflictError &&
+    (await readDraft()).activeSlot === 2)
+  const beforeFailure = await fixture.readWorkingDraft()
+  const oldPut = DraftFixtureObjectStore.prototype.put
+  let failedWrite
+  try {
+    DraftFixtureObjectStore.prototype.put = function (value, ...args) {
+      if (this.name === 'draft' && value.part === 'meta') throw new DOMException('合成配额失败', 'QuotaExceededError')
+      return oldPut.call(this, value, ...args)
+    }
+    await fixture.saveWorkingDraftV4({ draft: draftBase({ savedAt: 3000, activeSlot: 3 }),
+      expectedDraftRevision: latest.draftRevision })
+  } catch (error) { failedWrite = error }
+  finally { DraftFixtureObjectStore.prototype.put = oldPut }
+  check('草稿写入失败时版本与内容同事务回滚', failedWrite &&
+    JSON.stringify(await fixturePeer.readWorkingDraft()) === JSON.stringify(beforeFailure))
+  await saveDraft(draftBase({ savedAt: 4000, activeSlot: 3 }))
+  check('确认后可重试并保存本页编辑', (await readDraft()).activeSlot === 3)
+  const revision = (await fixturePeer.readWorkingDraft()).revision
+  await fixture.commitSchemeIdentityBatchV4({ draft: { draft: null }, expected: { draftRevision: revision } })
+  check('清空后不留草稿正文', (await readDraft()) === null)
+  await saveDraft(draftBase({ savedAt: 4500, activeSlot: 4 }))
+  check('清空后可重新保存', (await readDraft()).activeSlot === 4)
+  check('各次 v4 草稿写入均没有改旧 localStorage', memory.size === 0)
 }
-const failedResult = saveWorkingDraft(draftBase({ savedAt: 11 }))
-globalThis.localStorage.setItem = originalSetItem
-check('写入抛错 → 返回 failed（不装作已保存）', failedResult === 'failed', `result=${failedResult}`)
-
-// 4.3 只写一个 key：不再有 meta / draft-prev 这类多余副本（不增大占用）
-memory.clear()
-saveWorkingDraft(draftBase({ savedAt: 30, activeSlot: 1 }))
-saveWorkingDraft(draftBase({ savedAt: 31, activeSlot: 2, teamSlots: [{ agentId: '' }] }))
-check(
-  '落盘只写草稿一个 key（没有 meta / prev 副本）',
-  [...memory.keys()].join(',') === draftKey,
-  `keys=${[...memory.keys()].join(',')}`,
-)
-
-// 4.4 存储用量：报字节（UTF-16 每码元 2 字节）
-memory.clear()
-memory.set('zzz-hp-x', 'abcd') // 8 + 4 个码元 = 12 码元 → 24 字节
-check(
-  'localStorageUsageBytes() 按字节报（码元 ×2）',
-  localStorageUsageBytes() === 24,
-  `bytes=${localStorageUsageBytes()}`,
-)
-
-// 4.5 clearWorkingDraft 之后能正常再写（没有残留状态挡路）
-memory.clear()
-saveWorkingDraft(draftBase({ savedAt: 40 }))
-clearWorkingDraft()
-check('clearWorkingDraft() 清掉草稿', !memory.has(draftKey))
-check('clear 之后仍能正常写入', saveWorkingDraft(draftBase({ savedAt: 41 })) === 'ok')
-
-// 4.6 方案库写失败：标记可被消费一次（不误报、不漏报）
-const originalSchemeSetItem = globalThis.localStorage.setItem
-globalThis.localStorage.setItem = () => {
-  throw new Error('QuotaExceededError')
-}
-saveDamageCalcHistory({
-  id: '/t',
-  name: 't',
-  savedAt: Date.now(),
-  teamSlots: [],
-  activeSlot: 0,
-  selectedBangbooId: 'none',
-  bangbooRefine: 1,
-  panelCalcMode: 'optimal',
-  panelState: {},
-  folder: '',
-  order: 0,
-})
-globalThis.localStorage.setItem = originalSchemeSetItem
-check('方案库写失败 → takeSchemeStoreWriteFailed() 为真', takeSchemeStoreWriteFailed() === true)
-check('标记取一次即复位（不会误报下一次）', takeSchemeStoreWriteFailed() === false)
-// 早退（空名）不能被当成写盘失败
-saveDamageCalcHistory({
-  id: '/',
-  name: '',
-  savedAt: Date.now(),
-  teamSlots: [],
-  activeSlot: 0,
-  selectedBangbooId: 'none',
-  bangbooRefine: 1,
-  panelCalcMode: 'optimal',
-  panelState: {},
-  folder: '',
-  order: 0,
-})
-check('空名早退不报「写盘失败」', takeSchemeStoreWriteFailed() === false)
 
 console.log('[5] 源码守卫：卸载前抓快照 / 失败提示 / 用量统计口径')
 
@@ -257,8 +217,8 @@ const saveSchemeSource = /async function saveHistoryEntry\([\s\S]*?\n}\r?\n/.exe
 const overwriteSchemeSource = /async function overwriteHistoryEntry\([\s\S]*?\n}\r?\n/.exec(page)?.[0] ?? ''
 check(
   '源码：方案保存/覆盖等事务成功才提示成功，失败保留编辑并报错',
-  /await saveCatalogScheme\([\s\S]*?\n\s*} catch[\s\S]*?保存失败[\s\S]*?已保存/.test(saveSchemeSource) &&
-    /await saveCatalogScheme\([\s\S]*?\n\s*} catch[\s\S]*?applySchemeConflict\([\s\S]*?已用当前配置覆盖/.test(overwriteSchemeSource),
+  /await createCatalogSchemeV4\([\s\S]*?已保存[\s\S]*?} catch[\s\S]*?保存失败/.test(saveSchemeSource) &&
+    /await overwriteCatalogSchemeV4\([\s\S]*?已用当前配置覆盖[\s\S]*?} catch[\s\S]*?applySchemeConflict\(/.test(overwriteSchemeSource),
 )
 const historyPage = readFileSync(
   new URL('../src/components/calculator/DamageCalcHistorySection.vue', import.meta.url),
@@ -333,8 +293,8 @@ memory.set(
 const migrated = listAllDamageCalcHistory()
 check('旧数组结构仍能迁移读出来', migrated.length === 1, `len=${migrated.length}`)
 check(
-  '旧数组迁移仍写盘（一次性形状变化）',
-  !!memory.get(storeKey) && !memory.get(storeKey).trimStart().startsWith('['),
+  '兼容读取旧数组不回写原键（迁移统一走 IndexedDB）',
+  !!memory.get(storeKey) && memory.get(storeKey).trimStart().startsWith('['),
 )
 
 console.log('[6] 额外 Buff 草稿往返：结构完整、空数组不回退旧扁平值')
@@ -389,10 +349,10 @@ console.log('[6] 额外 Buff 草稿往返：结构完整、空数组不回退旧
     ],
   })
 
-  memory.clear()
+  resetDraftFixture()
   const saved = [fixedCard, stackedCard, convertCard]
-  saveWorkingDraft(draftBase({ panelState: snapshot(serializeExtraGains(saved), { bossName: 'D' }) }))
-  const restoredRaw = loadWorkingDraft()?.panelState?.extraGains ?? []
+  await saveDraft(draftBase({ panelState: snapshot(serializeExtraGains(saved), { bossName: 'D' }) }))
+  const restoredRaw = (await readDraft())?.panelState?.extraGains ?? []
   const restored = normalizeExtraGains(restoredRaw)
   check('草稿往返保留 3 张卡片', restored.gains.length === 3, `实际 ${restored.gains.length}`)
   check('正常卡片不被丢弃', restored.discardedCount === 0, `实际 ${restored.discardedCount}`)
@@ -418,17 +378,17 @@ console.log('[6] 额外 Buff 草稿往返：结构完整、空数组不回退旧
   check('叠层小数层数保留', restored.gains[1]?.effects[0]?.defaultStacks === 1.33)
 
   // 空数组 = 没有额外 Buff：不能回退到旧的扁平 extraMods
-  memory.clear()
-  saveWorkingDraft(
+  resetDraftFixture()
+  await saveDraft(
     draftBase({ panelState: { ...snapshot([], { bossName: 'E' }), extraMods: { atk: 999 } } }),
   )
-  const emptyGains = loadWorkingDraft()?.panelState?.extraGains
+  const emptyGains = (await readDraft())?.panelState?.extraGains
   check('extraGains=[] 原样保存为空（不回落 extraMods）', Array.isArray(emptyGains) && emptyGains.length === 0)
   check('读取归一化后仍为 0 条', normalizeExtraGains(emptyGains).gains.length === 0)
 
   // 旧格式 / 无效卡片：整卡丢弃并计数
-  memory.clear()
-  saveWorkingDraft(
+  resetDraftFixture()
+  await saveDraft(
     draftBase({
       panelState: snapshot(
         [
@@ -440,7 +400,7 @@ console.log('[6] 额外 Buff 草稿往返：结构完整、空数组不回退旧
       ),
     }),
   )
-  const mixed = normalizeExtraGains(loadWorkingDraft()?.panelState?.extraGains ?? [])
+  const mixed = normalizeExtraGains((await readDraft())?.panelState?.extraGains ?? [])
   check('旧格式/无效卡片整卡丢弃并计数 2', mixed.gains.length === 1 && mixed.discardedCount === 2,
     JSON.stringify({ n: mixed.gains.length, d: mixed.discardedCount }))
 }
@@ -480,17 +440,20 @@ console.log('\n[七类修复 R7] 真实 loadSnapshot 的加载/重放/关闭生�
 }
 
 {
-  clearWorkingDraft()
+  resetDraftFixture()
   const flow = [{ id: 'A', elementOverride: '火', memberOverrides: [{ skillId: 's', memberKey: '0:s', elementOverride: '冰' }] }, { id: 'auto', elementOverride: null }]
-  check('E7 event element draft save', saveWorkingDraft(draftBase({ savedAt: Date.now(), slots: [{ prepared: [], flow }], panelState: snapshot([], {}) })) === 'ok')
-  const restored = loadWorkingDraft().slots[0].flow
+  const current = draftBase({ slots: [{ prepared: [], flow }], panelState: snapshot([], {}) })
+  check('E7 event element draft save', (await saveDraft(current)).draftRevision > 0)
+  const restored = (await readDraft()).slots[0].flow
   check('E7 draft preserves own group/member element', restored[0].elementOverride === '火' && restored[0].memberOverrides[0].elementOverride === '冰')
   check('E7 draft treats explicit null as automatic', restored.length === 2 && !Object.hasOwn(restored[1], 'elementOverride'))
-  const saved = saveDamageCalcHistory({ name: '事件元素', teamSlots: [], slots: [{ prepared: [], flow }], panelState: snapshot([], {}) })
-  const scheme = listAllDamageCalcHistory().find(item => item.name === '事件元素')
-  check('E7 actual scheme save/read preserves own fields', !!saved && scheme.slots[0].flow[0].memberOverrides[0].elementOverride === '冰')
-  check('E7 scheme null remains automatic', scheme.slots[0].flow.length === 2 && !Object.hasOwn(scheme.slots[0].flow[1], 'elementOverride'))
+  const created = await fixture.createSchemeV4({ entry: { ...current, id: '', name: '事件元素', folder: '', order: 0 } })
+  const scheme = await fixturePeer.readScheme(created.entry.id)
+  check('E7 actual scheme save/read preserves own fields', scheme.entry.slots[0].flow[0].memberOverrides[0].elementOverride === '冰')
+  check('E7 scheme null remains automatic', scheme.entry.slots[0].flow.length === 2 && !Object.hasOwn(scheme.entry.slots[0].flow[1], 'elementOverride'))
 }
+fixture.close()
+fixturePeer.close()
 
 console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不写盘')
 
@@ -545,7 +508,7 @@ console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不�
   )
   check(
     '源码：冲突后普通 autosave 不刷新重试基准',
-    page.includes('if (!draftSaveConflict.value) draftSaveConflict.value = error.conflicts'),
+    page.includes('if (wasConfirmation || !draftSaveConflict.value) draftSaveConflict.value = error.conflicts'),
   )
 }
 
@@ -602,6 +565,7 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
       panelCalcSectionRef: { value: { getSnapshot } },
       skillTalentLevelsByAgent: reactive({}),
       activeHistoryId: { value: '' },
+      editorBasis: null,
       activeSlot: { value: 0 },
       selectedBangbooId: { value: 'none' },
       bangbooRefine: { value: 1 },
@@ -651,7 +615,7 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
 
   const options = { factory: new IDBFactory(), databaseName: 'zzz-hp-draft-reactive-' + Date.now() }
   const storage = createCalculatorStorage(options)
-  const firstSave = await storage.saveWorkingDraft({ draft: firstDraft, writeMode: 'full', expected: { draftRevision: 0 } })
+  const firstSave = await storage.saveWorkingDraftV4({ draft: firstDraft, writeMode: 'full', expectedDraftRevision: 0 })
   check('首次真实写入成功（不再 DataCloneError）', firstSave.draftRevision === 1, 'draftRevision=' + firstSave.draftRevision)
   const restoredSnapshot = await storage.readRestoreSnapshot()
   check('落盘后敌人各元素抗性完整', restoredSnapshot.draft?.panelState?.enemyInput?.elementResistance?.['火'] === 0.1)
@@ -676,10 +640,10 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
   }
   let secondSave
   try {
-    secondSave = await storage.saveWorkingDraft({
+    secondSave = await storage.saveWorkingDraftV4({
       draft: secondDraft,
       writeMode: 'slots-only',
-      expected: { draftRevision: firstSave.draftRevision },
+      expectedDraftRevision: firstSave.draftRevision,
     })
   } finally {
     IDBObjectStore.prototype.put = originalPut

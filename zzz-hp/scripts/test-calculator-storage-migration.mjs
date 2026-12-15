@@ -1,3 +1,13 @@
+// 仅用于按夹具中的目录和名称定位迁移结果，读写仍核对本机 UUID。
+function localEntry(snapshot, path) {
+  return Object.values(snapshot.store.schemes).find(row => 's:' + row.folder + '/' + row.name === path)
+}
+async function migratedId(storage, path) {
+  const row = localEntry(await storage.readFullSnapshot(), path)
+  if (!row || row.id === path) throw Error('缺失本机身份 ' + path)
+  return row.id
+}
+
 /**
  * P3 迁移编排回归：P2 完成标记 + 五个旧浏览器键的一次性确认迁移。
  *
@@ -177,9 +187,9 @@ console.log('[1] 有旧档时先要求确认，确认前不写库也不写旧键
   check(
     '方案、目录、当前方案、草稿、自建数据都已迁入',
     snapshot.migrationCompleted === true &&
-      snapshot.store.schemes['s:/方案A']?.name === '方案A' &&
-      snapshot.currentSchemeId === 's:/方案A' &&
-      snapshot.draft?.loadedSchemeId === '/方案A' &&
+      localEntry(snapshot, 's:/方案A')?.name === '方案A' &&
+      snapshot.currentSchemeId === await migratedId(storage, 's:/方案A') &&
+      snapshot.draft?.loadedSchemeId === await migratedId(storage, 's:/方案A') &&
       snapshot.customSkills.length === 1 &&
       snapshot.customGroups.length === 1,
   )
@@ -239,7 +249,7 @@ console.log('[3] 坏草稿保留原值并定位到来源，修复后可重试')
   const retried = await confirmCalculatorStorageMigration({ storage, getLegacyItem: memory.getLegacyItem })
   check('修复后重试成功', retried.status === 'ready' && retried.migrated === true)
   check('重试只生成一套记录', (await storage.readSchemeList()).length === 1)
-  check('重试后草稿可读', (await storage.readWorkingDraft()).draft?.loadedSchemeId === '/方案A')
+  check('重试后草稿可读', (await storage.readWorkingDraft()).draft?.loadedSchemeId === await migratedId(storage, 's:/方案A'))
 }
 
 console.log('[3a] 方案容器不可被静默视为空库')
@@ -308,7 +318,7 @@ console.log('[4] 检查时缺失的键在确认前新增也会被读取')
     getLegacyItem: memory.getLegacyItem,
   })
   check('确认重新读取后迁移成功', confirmed.status === 'ready' && confirmed.migrated === true)
-  check('确认前新增的草稿被迁入', (await storage.readWorkingDraft()).draft?.loadedSchemeId === '/方案A')
+  check('确认前新增的草稿被迁入', (await storage.readWorkingDraft()).draft?.loadedSchemeId === await migratedId(storage, 's:/方案A'))
 }
 
 console.log('[5] 确认期间缺失键变为存在时中止并完整回滚，重试迁入最新值')
@@ -350,7 +360,7 @@ console.log('[5] 确认期间缺失键变为存在时中止并完整回滚，重
 
   const retried = await confirmCalculatorStorageMigration({ storage, getLegacyItem })
   check('重试成功并迁入最新草稿', retried.migrated === true)
-  check('重试后草稿最新值已迁入', (await storage.readWorkingDraft()).draft?.loadedSchemeId === '/方案A')
+  check('重试后草稿最新值已迁入', (await storage.readWorkingDraft()).draft?.loadedSchemeId === await migratedId(storage, 's:/方案A'))
 }
 
 console.log('[6] 两个实例同时确认只迁移一次')
@@ -456,7 +466,7 @@ console.log('[9] importedConvertBaked 一次性转换后读回保持')
     getLegacyItem: memory.getLegacyItem,
   })
   check('带 baked 字段的旧方案完成确认迁移', checked.status === 'needs-confirmation' && confirmed.migrated === true)
-  const read = await storage.readScheme('s:/baked')
+  const read = await storage.readScheme(await migratedId(storage, 's:/baked'))
   check(
     '读回保留 importedConvertBaked 数值',
     read?.entry.slotPanels?.a?.importedConvertBaked?.atk === 120 &&
@@ -470,7 +480,7 @@ console.log('[9] importedConvertBaked 一次性转换后读回保持')
     throw new Error('should not be called')
   }
   const again = await confirmCalculatorStorageMigration({ storage, getLegacyItem: throwingGetter })
-  const reread = await storage.readScheme('s:/baked')
+  const reread = await storage.readScheme(await migratedId(storage, 's:/baked'))
   check('二次启动不重复转换', again.alreadyCompleted === true && callsAfterMigration === 0)
   check(
     '二次读回 baked 数值不变',
@@ -614,11 +624,11 @@ console.log('[13] 首次迁移的旧库只坏 B：正常项与隔离记录一起
   const isolated = catalog.quarantinedSchemes[0]
   const recovery = isolated && await storage.readQuarantineRecord(isolated.id)
   check('A、C 可读取，当前项及草稿仍是 A',
-    result.migrated && (await storage.readScheme('s:/A'))?.entry.name === 'A'
-    && (await storage.readScheme('s:/C'))?.entry.name === 'C'
-    && catalog.currentSchemeId === 's:/A' && (await storage.readWorkingDraft()).draft?.loadedSchemeId === 's:/A')
+    result.migrated && (await storage.readScheme(await migratedId(storage, 's:/A')))?.entry.name === 'A'
+    && (await storage.readScheme(await migratedId(storage, 's:/C')))?.entry.name === 'C'
+    && catalog.currentSchemeId === await migratedId(storage, 's:/A') && (await storage.readWorkingDraft()).draft?.loadedSchemeId === await migratedId(storage, 's:/A'))
   check('B 只读留存原值与依赖，旧存档完全不写',
-    isolated?.sourceKey === 's:/B' && await storage.readScheme('s:/B') === null
+    isolated?.sourceKey === 's:/B' && !catalog.schemeList.some(row => row.name === 'B')
     && JSON.stringify(recovery?.raw) === JSON.stringify(b)
     && recovery?.dependencies.referencedSkillIds.includes('dev-6_2010')
     && recovery?.dependencies.customSkills.length === 1 && memory.snapshotJson() === original)
@@ -648,14 +658,14 @@ for (const standardFirst of [false, true]) {
   const catalog = await reopened.readCatalogSnapshot()
   check('标准编号保留，冲突副本绕过已有后缀，不同目录重名不改',
     result.migrated && Object.keys(snapshot.store.schemes).length === 4
-    && snapshot.store.schemes['s:/队伍/测试']?.savedAt === 11
-    && snapshot.store.schemes['s:/队伍/测试 (2)']?.savedAt === 33
-    && snapshot.store.schemes['s:/队伍/测试 (3)']?.savedAt === 22
-    && snapshot.store.schemes['s:/队伍/测试 (3)']?.folder === '/队伍'
-    && snapshot.store.schemes['s:/另一队/测试']?.savedAt === 44
+    && localEntry(snapshot, 's:/队伍/测试')?.savedAt === 11
+    && localEntry(snapshot, 's:/队伍/测试 (2)')?.savedAt === 33
+    && localEntry(snapshot, 's:/队伍/测试 (3)')?.savedAt === 22
+    && localEntry(snapshot, 's:/队伍/测试 (3)')?.folder === '/队伍'
+    && localEntry(snapshot, 's:/另一队/测试')?.savedAt === 44
     && catalog.quarantinedSchemes.length === 0)
   check('当前方案和草稿各自跟回自己的方案，五个旧键不写',
-    snapshot.currentSchemeId === 's:/队伍/测试' && snapshot.draft?.loadedSchemeId === 's:/队伍/测试 (3)'
+    snapshot.currentSchemeId === await migratedId(storage, 's:/队伍/测试') && snapshot.draft?.loadedSchemeId === await migratedId(storage, 's:/队伍/测试 (3)')
     && memory.snapshotJson() === oldKeys && memory.metrics.writes === 0)
   check('给出改名清单，重新确认不重复改名',
     !result.needsSchemeSelection && JSON.stringify(result.renamedSchemes) === JSON.stringify([{ oldPath:'/队伍/测试', newPath:'/队伍/测试 (3)' }])

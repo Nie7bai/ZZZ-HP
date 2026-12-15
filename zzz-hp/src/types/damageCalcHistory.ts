@@ -265,6 +265,8 @@ export interface SchemeFlowStorage {
 export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
   savedAt: number
   loadedSchemeId: string
+  /** 打开来源正文时的版本；旧草稿缺省时保持未知。 */
+  loadedSchemeRevision?: number
   teamSlots: DamageCalcTeamSlotSnapshot[]
   activeSlot: number
   selectedBangbooId: string
@@ -275,7 +277,7 @@ export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
    * **可缺省**：取不到子组件快照时落盘不写这个键；写 `null` 会在恢复端被静默跳过，
    * 导致这两块被默认值覆盖（见 dev-docs/storage/damage-calc-state-storage.md）。
    */
-  panelState?: DamageCalcPanelSnapshot | null
+  panelState?: DamageCalcSchemePanelSnapshot | null
   /** @deprecated v4 起改用 `slotPanels`（迁移时读取，写完即清） */
   anomalySlotPanels?: Record<string, PanelStats>
   /** 每个角色的两份局外面板（面板导入 / 词条导入）与当前激活那份 */
@@ -289,10 +291,39 @@ export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
   envBuffPhaseId?: string
   envBuffFrontierId?: string
   envBuffNodeId?: string
+  /** 从预设原子生成草稿时保留环境勾选快照，页面恢复可按名称重建。 */
+  envBuffChecks?: DamageCalcHistoryEntry['envBuffChecks']
+}
+
+/** 命名方案进入编辑会话的可持久快照，不带方案路径、来源和展示信息。 */
+export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number): DamageCalcWorkingDraft {
+  return {
+    loadedSchemeId: entry.id,
+    ...(revision !== undefined ? { loadedSchemeRevision: revision } : {}),
+    savedAt: Date.now(),
+    teamSlots: entry.teamSlots,
+    activeSlot: entry.activeSlot,
+    selectedBangbooId: entry.selectedBangbooId,
+    bangbooRefine: entry.bangbooRefine,
+    panelCalcMode: entry.panelCalcMode,
+    panelState: entry.panelState,
+    slotPanels: entry.slotPanels,
+    anomalySlotPanels: entry.anomalySlotPanels,
+    convertSlotPanels: entry.convertSlotPanels,
+    ...(entry.flowVariants !== undefined ? { flowVariants: entry.flowVariants } : { slots: entry.slots }),
+    staggerPhase: entry.staggerPhase,
+    multiSlotBuffSelection: entry.multiSlotBuffSelection,
+    envBuffMode: entry.envBuffMode,
+    envBuffVersion: entry.envBuffVersion,
+    envBuffPhaseId: entry.envBuffPhaseId,
+    envBuffFrontierId: entry.envBuffFrontierId,
+    envBuffNodeId: entry.envBuffNodeId,
+    envBuffChecks: entry.envBuffChecks,
+  }
 }
 
 export interface DamageCalcHistoryEntry extends SchemeFlowStorage {
-  /** 路径式 ID，等于 `${folder}/${name}`（根目录下为 `/name`） */
+  /** 本机使用稳定 UUID，交换包使用路径键 */
   id: string
   name: string
   savedAt: number

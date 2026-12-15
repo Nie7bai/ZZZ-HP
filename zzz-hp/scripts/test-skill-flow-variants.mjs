@@ -293,17 +293,17 @@ const factory = new IDBFactory()
 const storage = createCalculatorStorage({ factory, databaseName: 'skill-flow-variants' })
 const { id: _id, folder: _folder, name: _name, order: _order, ...draftBody } = base
 const draft = { ...draftBody, loadedSchemeId: base.id, flowVariants: archive }
-await storage.saveWorkingDraft({ draft, expected: {} })
+await storage.saveWorkingDraftV4({ draft, expectedDraftRevision: (await storage.readWorkingDraft()).revision })
 const switched = { ...draft, savedAt: 2, flowVariants: { ...archive, activeId: 'A' } }
 assert.equal(resolveDraftWriteMode(switched, draft), 'slots-only')
-await storage.saveWorkingDraft({ draft: switched, expected: {}, writeMode: 'slots-only' })
+await storage.saveWorkingDraftV4({ draft: switched, expectedDraftRevision: (await storage.readWorkingDraft()).revision, writeMode: 'slots-only' })
 const reopened = createCalculatorStorage({ factory, databaseName: 'skill-flow-variants' })
 assert.deepEqual((await reopened.readWorkingDraft()).draft.flowVariants, switched.flowVariants)
 const body = { ...switched, savedAt: 3, bangbooRefine: 5 }
 assert.equal(resolveDraftWriteMode(body, switched), 'body-only')
-await reopened.saveWorkingDraft({ draft: body, expected: {}, writeMode: 'body-only' })
+await reopened.saveWorkingDraftV4({ draft: body, expectedDraftRevision: (await reopened.readWorkingDraft()).revision, writeMode: 'body-only' })
 assert.deepEqual((await reopened.readWorkingDraft()).draft.flowVariants, switched.flowVariants)
-await storage.saveScheme({ entry: scheme, expected: {} })
+await storage.createSchemeV4({ entry: scheme })
 const exported = await exportDamageCalcHistoryFromStorage([], { storage })
 assert.equal(JSON.parse(exported).version, 5)
 const dest = createCalculatorStorage({ factory, databaseName: 'skill-flow-pack-round-trip' })
@@ -338,7 +338,7 @@ for (const [field, value] of [['staggerPhase', 'staggered'], ['elementOverride',
   const rawDraft = { ...draftBody, loadedSchemeId: base.id, flowVariants: incoming }
   const caseFactory = new IDBFactory()
   const caseDb = createCalculatorStorage({ factory: caseFactory, databaseName: field })
-  await caseDb.saveWorkingDraft({ draft: rawDraft, expected: {} })
+  await caseDb.saveWorkingDraftV4({ draft: rawDraft, expectedDraftRevision: (await caseDb.readWorkingDraft()).revision })
   caseDb.close()
   const reloadedDb = createCalculatorStorage({ factory: caseFactory, databaseName: field })
   const restored = normalizeFlowVariantArchive((await reloadedDb.readWorkingDraft()).draft.flowVariants)
@@ -350,7 +350,7 @@ for (const [field, value] of [['staggerPhase', 'staggered'], ['elementOverride',
     healthy.slots[0].flow[0].count += 1
     assert.equal(resolve(healthy.slots).hits[0].count, healthy.slots[0].flow[0].count)
   }
-  await reloadedDb.saveWorkingDraft({ draft: { ...rawDraft, flowVariants: restored }, expected: {} })
+  await reloadedDb.saveWorkingDraftV4({ draft: { ...rawDraft, flowVariants: restored }, expectedDraftRevision: (await reloadedDb.readWorkingDraft()).revision })
   reloadedDb.close()
   const verifyDb = createCalculatorStorage({ factory: caseFactory, databaseName: field })
   assert.deepEqual((await verifyDb.readWorkingDraft()).draft.flowVariants, restored)
@@ -394,9 +394,9 @@ const upgraded = createCalculatorStorage({ factory: factoryV2, databaseName: dbN
 const oldDraft = await upgraded.readWorkingDraft()
 assert.equal(v2Closed, true)
 assert.deepEqual(oldDraft.draft.slots, a.slots)
-const firstWrite = await upgraded.saveWorkingDraft({ draft, expected: {} })
+const firstWrite = await upgraded.saveWorkingDraftV4({ draft, expectedDraftRevision: (await upgraded.readWorkingDraft()).revision })
 await assert.rejects(
-  upgraded.saveWorkingDraft({ draft: switched, expected: { draftRevision: firstWrite.draftRevision - 1 } }),
+  upgraded.saveWorkingDraftV4({ draft: switched, expectedDraftRevision: firstWrite.draftRevision - 1 }),
   /版本冲突/,
 )
 const put = IDBObjectStore.prototype.put
@@ -405,7 +405,7 @@ try {
     if (this.name === 'draft' && record.part === 'meta') throw new DOMException('模拟写入失败', 'QuotaExceededError')
     return put.call(this, record, ...args)
   }
-  await assert.rejects(upgraded.saveWorkingDraft({ draft: switched, expected: {}, writeMode: 'slots-only' }))
+  await assert.rejects(upgraded.saveWorkingDraftV4({ draft: switched, expectedDraftRevision: (await upgraded.readWorkingDraft()).revision, writeMode: 'slots-only' }))
 } finally {
   IDBObjectStore.prototype.put = put
 }
@@ -413,6 +413,6 @@ assert.deepEqual((await upgraded.readWorkingDraft()).draft.flowVariants, draft.f
 upgraded.close()
 const reopenedAfterFailure = createCalculatorStorage({ factory: factoryV2, databaseName: dbName })
 assert.deepEqual((await reopenedAfterFailure.readWorkingDraft()).draft.flowVariants, draft.flowVariants)
-await reopenedAfterFailure.saveWorkingDraft({ draft: switched, expected: {}, writeMode: 'slots-only' })
+await reopenedAfterFailure.saveWorkingDraftV4({ draft: switched, expectedDraftRevision: (await reopenedAfterFailure.readWorkingDraft()).revision, writeMode: 'slots-only' })
 assert.deepEqual((await reopenedAfterFailure.readWorkingDraft()).draft.flowVariants, switched.flowVariants)
 console.log('多流程：隔离原文、复制、活动套计算、草稿分区、方案包往返通过')
