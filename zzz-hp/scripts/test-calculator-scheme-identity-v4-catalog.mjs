@@ -11,7 +11,7 @@ const { createCalculatorStorage, StorageVersionConflictError } = await import('.
 const {
   createCatalogSchemeV4, createCatalogFolder, copyCatalogScheme, deleteCatalogItems,
   renameCatalogFolder, moveCatalogFolder, reorderCatalogScheme, pasteCatalogItems,
-  readCatalogSnapshot,
+  readCatalogSnapshot, renameCatalogScheme, moveCatalogScheme, catalogExpectedFromSnapshot,
 } = await import('../src/utils/damageCalcCatalog.ts')
 
 let passed = 0
@@ -62,7 +62,7 @@ const factory = new IDBFactory()
 const name = 'zzz-hp-v4-catalog-' + Date.now()
 const seed = await openV3(factory, name)
 seed.close()
-const storage = createCalculatorStorage({ factory, databaseName: name, schemaVersion: 4 })
+const storage = createCalculatorStorage({ factory, databaseName: name })
 await storage.readVersion()
 
 const a = await createCatalogSchemeV4({ storage, entry: entry('方案甲', '/A', 'body-a'), makeCurrent: true })
@@ -108,7 +108,7 @@ check('方案排序只改位置不换 UUID', reordered.changed && inB.length ===
   && snapshot.schemeRevisions[neighbor.entry.id] === neighbor.schemeRevision)
 
 const beforePaste = await readCatalogSnapshot(storage)
-const cut = await pasteCatalogItems({ storage, op: 'cut', paths: [idA], targetFolder: '/C' })
+const cut = await pasteCatalogItems({ storage, op: 'cut', targets: [{ kind: 'scheme', id: idA }], targetFolder: '/C' })
 snapshot = await readCatalogSnapshot(storage)
 const cutEntry = snapshot.schemeList.find((item) => item.id === idA)
 check('批量剪切粘贴保留 UUID 并移动位置', cut.changed && cutEntry?.folder === '/C'
@@ -119,7 +119,7 @@ const savedDraft = await storage.saveWorkingDraftV4({
   draft: draft(idA, 'draft-body-kept'),
   expectedDraftRevision: (await storage.readWorkingDraft()).revision,
 })
-const deleted = await deleteCatalogItems({ storage, paths: [idA] })
+const deleted = await deleteCatalogItems({ storage, targets: [{ kind: 'scheme', id: idA }] })
 const restoreAfterDelete = await storage.readRestoreSnapshot()
 check('删除当前方案在同一事务清空默认项', deleted.changed && restoreAfterDelete.currentSchemeId === null)
 check('删除当前方案只解绑草稿并保留正文', restoreAfterDelete.draft?.loadedSchemeId === ''
@@ -149,12 +149,12 @@ const oldVersions = {
   folderRevisions: [{ path: '/B', revision: observed.folderRevisions['/B'] }],
 }
 const target = { kind: 'scheme', id: staleId }
-const otherTab = createCalculatorStorage({ factory, databaseName: name, schemaVersion: 4 })
+const otherTab = createCalculatorStorage({ factory, databaseName: name })
 await deleteCatalogItems({ storage: otherTab, targets: [target] })
 const beforeStaleBatch = await otherTab.readFullSnapshot()
 for (const command of [
   () => deleteCatalogItems({ storage, targets: [target, { kind: 'folder', path: '/C' }], expected: oldVersions }),
-  () => deleteCatalogItems({ storage, paths: [staleId], expected: oldVersions }),
+  () => deleteCatalogItems({ storage, targets: [{ kind: 'scheme', id: staleId }], expected: oldVersions }),
   () => pasteCatalogItems({ storage, op: 'copy', targets: [target], targetFolder: '/C', expected: oldVersions }),
   () => pasteCatalogItems({ storage, op: 'cut', targets: [target], targetFolder: '/C', expected: oldVersions }),
 ]) {
@@ -162,7 +162,7 @@ for (const command of [
   check('过期方案命令明确拒绝，绝不解析为 UUID 同名目录', err?.reason === 'scheme-missing')
 }
 otherTab.close()
-const reopened = createCalculatorStorage({ factory, databaseName: name, schemaVersion: 4 })
+const reopened = createCalculatorStorage({ factory, databaseName: name })
 check('批处理异常后重开，目录、方案、正文、草稿和版本完全保持', JSON.stringify(await reopened.readFullSnapshot()) === JSON.stringify(beforeStaleBatch))
 check('显式选择 UUID 同名目录仍可删除', (await deleteCatalogItems({
   storage: reopened, targets: [{ kind: 'folder', path: uuidFolder }],
@@ -191,6 +191,49 @@ for (const mode of ['remove', 'rename', 'recreate']) {
     check('重新核对目录后只成功一次', !!(await reopened.readScheme(good.entry.id)))
   }
 }
+const first = await createCatalogSchemeV4({ storage, entry: entry('原名') })
+const id = first.entry.id
+const frozen = catalogExpectedFromSnapshot(await storage.readCatalogSnapshot(), {
+  schemeIds: [id], folderPaths: [''],
+})
+await renameCatalogScheme({ storage: reopened, path: id, name: '另一页的新名称' })
+const staleRename = await rejection(renameCatalogScheme({ storage, path: id, name: '旧页覆盖', expected: frozen }))
+check('旧标签改名被拒，另一页名称不丢失', staleRename instanceof StorageVersionConflictError
+  && (await reopened.readScheme(id)).entry.name === '另一页的新名称')
+await createCatalogFolder({ storage, path: '/移入' })
+const targetSeen = catalogExpectedFromSnapshot(await storage.readCatalogSnapshot(), {
+  schemeIds: [id], folderPaths: ['', '/移入'],
+})
+await deleteCatalogItems({ storage: reopened, targets: [{ kind: 'folder', path: '/移入' }] })
+await createCatalogFolder({ storage: reopened, path: '/移入' })
+const staleMove = await rejection(moveCatalogScheme({ storage, path: id, targetFolder: '/移入', expected: targetSeen }))
+check('单方案移动拒绝已重建的目标', staleMove instanceof StorageVersionConflictError
+  && (await reopened.readScheme(id)).entry.folder === '')
+
+const beforeMove = catalogExpectedFromSnapshot(await storage.readCatalogSnapshot(), {
+  schemeIds: [id], folderPaths: [''],
+})
+await moveCatalogScheme({ storage: reopened, path: id, targetFolder: '/移入' })
+const staleSource = await rejection(renameCatalogScheme({ storage, path: id, name: '跨目录覆盖', expected: beforeMove }))
+check('另一页已移走方案，旧页不能在新目录改名', !!staleSource
+  && (await storage.readScheme(id)).entry.name === '另一页的新名称')
+const staleDelete = await rejection(deleteCatalogItems({
+  storage, targets: [{ kind: 'scheme', id }], expected: beforeMove,
+}))
+check('另一页已移走方案，旧页不能删除新位置的方案', !!staleDelete && !!(await storage.readScheme(id)))
+for (const path of ['/上层', '/上层/内层', '/上层/内层/子项', '/子项']) await createCatalogFolder({ storage, path })
+const leaf = await createCatalogSchemeV4({ storage, entry: entry('随目录', '/上层/内层/子项') })
+const single = await createCatalogSchemeV4({ storage, entry: entry('单独移动', '/上层/内层') })
+const targets = [{ kind: 'scheme', id: single.entry.id }, { kind: 'folder', path: '/上层/内层/子项' }]
+const blocked = await rejection(pasteCatalogItems({ storage, targets, op: 'cut', targetFolder: '/上层/内层/子项' }))
+check('目标在所剪目录内时不部分提交', !!blocked && (await storage.readScheme(single.entry.id)).entry.folder === '/上层/内层')
+const mixed = await pasteCatalogItems({ storage, targets, op: 'cut', targetFolder: '' })
+check('批量移动回报实际移动的顶层项数', mixed.movedCount === 2)
+const afterMove = await reopened.readCatalogSnapshot()
+check('目录与方案混合剪切到根目录全部完成，重名避让', !afterMove.directories['/上层/内层/子项']
+  && !!afterMove.directories['/子项'] && !!afterMove.directories['/子项-移动2']
+  && (await reopened.readScheme(leaf.entry.id)).entry.folder === '/子项-移动2'
+  && (await reopened.readScheme(single.entry.id)).entry.folder === '')
 reopened.close()
 
 console.log(`\n结果：${passed} 通过，${failed} 失败`)

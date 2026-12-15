@@ -8,7 +8,7 @@ import {
 
 const seedId = '12345678-1234-4234-8234-123456789abc'
 const storage = createCalculatorStorage({
-  factory: new IDBFactory(), databaseName: 'zzz-identity-v4-pack-check', schemaVersion: 4,
+  factory: new IDBFactory(), databaseName: 'zzz-identity-v4-pack-check',
 })
 function scheme(name, id, marker = name) {
   return {
@@ -99,7 +99,7 @@ const exported = JSON.parse(await exportDamageCalcHistoryFromStorage([], { stora
 assert.deepEqual(Object.keys(exported.schemes), ['s:/新库'])
 assert.equal(exported.currentId, 's:/新库')
 for (const mode of ['merge', 'replace']) {
-  const older = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'legacy-hierarchy-' + mode, schemaVersion: 4 })
+  const older = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'legacy-hierarchy-' + mode })
   const name = '旧包没有单独声明目录'
   const key = 's:/父/子/' + name
   const entry = scheme(name, key)

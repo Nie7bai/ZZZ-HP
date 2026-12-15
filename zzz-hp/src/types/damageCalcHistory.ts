@@ -323,7 +323,7 @@ export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number
 }
 
 export interface DamageCalcHistoryEntry extends SchemeFlowStorage {
-  /** 路径式 ID，等于 `${folder}/${name}`（根目录下为 `/name`） */
+  /** 本机使用稳定 UUID，交换包使用路径键 */
   id: string
   name: string
   savedAt: number

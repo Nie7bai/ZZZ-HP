@@ -8,7 +8,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { importDamageCalcHistoryIntoStorage, exportDamageCalcHistoryFromStorage } from '../src/utils/damageCalcHistory.ts'
 
-const store = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'retired-fields-import-v4', schemaVersion: 4 })
+const store = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'retired-fields-import-v4' })
 const importDamageCalcHistory = (text, options = {}) => importDamageCalcHistoryIntoStorage(text, { storage: store, mode: 'replace', ...options })
 const exportDamageCalcHistory = () => exportDamageCalcHistoryFromStorage([], { storage: store })
 const { containsRetiredSkillData } = await import('../src/utils/retiredSkillFormat.ts')

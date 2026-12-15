@@ -35,7 +35,7 @@ import {
 /** 可读的数据库结构：对象仓库与主键。命名属于 Spec 的可裁量区。 */
 export const CALCULATOR_STORAGE_SCHEMA = {
   databaseName: 'zzz-hp-calculator-storage',
-  version: 3,
+  version: 4,
   stores: {
     /** 方案正文，按业务 ID 存整条 `DamageCalcHistoryEntry` */
     schemes: { keyPath: 'id' },
@@ -210,7 +210,7 @@ export interface CalculatorStorageVersions {
 export interface ExpectedStorageVersions {
   storeRevision?: number
   draftRevision?: number
-  schemeRevisions?: { id: string; revision: number }[]
+  schemeRevisions?: { id: string; revision: number; folder?: string }[]
   folderRevisions?: { path: string; revision: number }[]
   /** 自建招式与组共享的内部版本预期 */
   customCatalogRevision?: number
@@ -274,31 +274,6 @@ export interface CalculatorStorageSnapshot {
 /** 草稿落盘范围：full = 主体 + slots；slots-only = 只写 slots 与保存元数据；body-only = 只写主体 */
 export type DraftWriteMode = 'full' | 'slots-only' | 'body-only'
 
-export interface SaveWorkingDraftInput {
-  draft: DamageCalcWorkingDraft
-  writeMode?: DraftWriteMode
-  expected?: ExpectedStorageVersions
-}
-
-export interface SaveWorkingDraftResult {
-  savedAt: number
-  draftRevision: number
-  storeRevision: number
-  draftSchemeUnlinked?: true
-}
-
-export interface SaveSchemeInput {
-  entry: DamageCalcHistoryEntry
-  expected?: ExpectedStorageVersions
-}
-
-export interface SaveSchemeResult {
-  entry: DamageCalcHistoryEntry
-  schemeRevision: number
-  folderRevisions: Record<string, number>
-  storeRevision: number
-}
-
 export interface CalculatorStorageDirectoryWrite {
   path: string
   createdAt?: number
@@ -308,25 +283,10 @@ export interface CalculatorStorageDirectoryWrite {
 /** P4C 用的多记录变更：同一事务提交多个方案 / 目录 / 草稿 / 自建招式与组 */
 export interface CalculatorStorageChanges {
   quarantine?: SchemeQuarantineRecord[]
-  schemes?: { put?: DamageCalcHistoryEntry[]; delete?: string[] }
-  directories?: { put?: CalculatorStorageDirectoryWrite[]; delete?: string[] }
-  draft?: { draft: DamageCalcWorkingDraft | null; writeMode?: DraftWriteMode }
-  currentSchemeId?: string | null
   customSkills?: { put?: Skill[]; delete?: string[] }
   customGroups?: { put?: SkillGroup[]; delete?: string[] }
 }
 
-export interface CommitChangesInput {
-  changes: CalculatorStorageChanges
-  expected?: ExpectedStorageVersions
-}
-
-export interface CommitChangesResult {
-  storeRevision: number
-  draftRevision: number
-}
-
-/** P3 迁移输入：沿用旧版解码产出的 `SchemeStore`，外加其余四类数据 */
 export interface CalculatorStorageMigrationData {
   store: SchemeStore
   quarantine?: SchemeQuarantineRecord[]
@@ -351,8 +311,6 @@ export interface CalculatorStorageOptions {
   /** 测试注入的独立实现；缺省用 `globalThis.indexedDB` */
   factory?: IDBFactory
   databaseName?: string
-  /** 3 = 当前产品默认（v4 生命周期全部入口验证前保持）；4 = 方案身份生命周期入口 */
-  schemaVersion?: 3 | 4
 }
 function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -473,14 +431,6 @@ async function readCustomCatalogRevision(tx: IDBTransaction): Promise<number> {
 }
 
 /** 判断本次变更是否真正改动了自建招式/组目录（用于决定是否推进内部版本） */
-function hasCustomCatalogMutations(changes: CalculatorStorageChanges): boolean {
-  const skillMutations =
-    (changes.customSkills?.put?.length ?? 0) + (changes.customSkills?.delete?.length ?? 0)
-  const groupMutations =
-    (changes.customGroups?.put?.length ?? 0) + (changes.customGroups?.delete?.length ?? 0)
-  return skillMutations + groupMutations > 0
-}
-
 async function readCurrentSchemeId(tx: IDBTransaction): Promise<string | null> {
   const record = (await requestToPromise(
     tx.objectStore('meta').get(META_CURRENT_SCHEME_ID),
@@ -530,6 +480,10 @@ async function collectVersionConflicts(
     const record = (await requestToPromise(tx.objectStore('schemes').get(item.id))) as
       | StoredSchemeRecord
       | undefined
+    if (record && item.folder !== undefined && normalizeV4Folder(record.entry.folder) !== item.folder) {
+      throw new CalculatorV4WriteRejectedError(
+        'source-location-mismatch', `方案 ${item.id} 已移至其他目录，未写入`)
+    }
     const actual = record?.revision ?? 0
     if (actual !== item.revision) {
       conflicts.push({ scope: 'scheme', key: item.id, expected: item.revision, actual })
@@ -555,13 +509,6 @@ function throwIfConflicts(conflicts: StorageVersionConflictDetail[]): void {
   if (conflicts.length > 0) throw new StorageVersionConflictError(conflicts)
 }
 
-async function clearObjectStore(tx: IDBTransaction, storeName: StorageStoreName): Promise<void> {
-  const store = tx.objectStore(storeName)
-  const keys = await requestToPromise(store.getAllKeys())
-  for (const key of keys) store.delete(key)
-}
-
-/** 在事务内按指定范围写入草稿记录；返回本次落盘使用的时间与版本 */
 function writeDraftRecords(
   tx: IDBTransaction,
   draft: DamageCalcWorkingDraft,
@@ -678,45 +625,7 @@ async function isolateDamagedStoredSchemes(tx: IDBTransaction, records: StoredSc
   return ids
 }
 
-/** v3 防止不认识多流程的旧版继续写盘，不重写旧正文；首次建库才写入种子。 */
-function upgradeCalculatorStorageSchema(
-  request: IDBOpenDBRequest,
-  oldVersion: number,
-): void {
-  const db = request.result
-  const tx = request.transaction
-  if (!db || !tx) return
-  for (const [storeName, definition] of Object.entries(CALCULATOR_STORAGE_SCHEMA.stores)) {
-    if (!db.objectStoreNames.contains(storeName)) {
-      db.createObjectStore(storeName, { keyPath: definition.keyPath })
-    }
-  }
-  if (oldVersion !== 0) {
-    if (oldVersion < 2) {
-      void requestToPromise(tx.objectStore('schemes').getAll())
-        .then((records) => isolateDamagedStoredSchemes(tx, records as StoredSchemeRecord[]))
-        .catch(() => {
-          try { tx.abort() } catch { /* 失败可能已中止事务 */ }
-        })
-    }
-    return
-  }
-  tx.objectStore('directories').put({ path: '', createdAt: 0, order: 0, revision: 0 })
-  tx.objectStore('meta').put({ key: META_STORE_REVISION, value: 0 } satisfies StoreRevisionRecord)
-  tx.objectStore('meta').put({
-    key: META_CURRENT_SCHEME_ID,
-    value: null,
-  } satisfies CurrentSchemeIdRecord)
-  tx.objectStore('meta').put({
-    key: META_MIGRATION,
-    completed: false,
-    completedAt: null,
-  } satisfies MigrationRecord)
-}
-
 export type CalculatorV4WriteRejectionReason =
-  | 'v3-instance'
-  | 'legacy-entry-v4'
   | 'non-local-scheme-id'
   | 'scheme-missing'
   | 'source-location-mismatch'
@@ -1721,12 +1630,6 @@ function commitV4IdentityBatchInTransaction(
 export class CalculatorStorage {
   private readonly factory?: IDBFactory
   private readonly databaseName: string
-  private readonly schemaVersion: 3 | 4
-
-  /** v4 使用固定身份；旧库恢复与兼容回归仍可创建独立 v3 实例。 */
-  get usesSchemeIdentityV4(): boolean {
-    return this.schemaVersion === 4
-  }
   private database: IDBDatabase | null = null
   private opening: Promise<IDBDatabase> | null = null
   private closedByVersionChange = false
@@ -1748,7 +1651,6 @@ export class CalculatorStorage {
   constructor(options: CalculatorStorageOptions = {}) {
     this.factory = options.factory
     this.databaseName = options.databaseName ?? CALCULATOR_STORAGE_SCHEMA.databaseName
-    this.schemaVersion = options.schemaVersion ?? 3
   }
 
   /** versionchange 后连接已由本模块主动关闭 */
@@ -1782,54 +1684,19 @@ export class CalculatorStorage {
     if (!factory) {
       return Promise.reject(new StorageOpenError('当前环境没有可用的 IndexedDB'))
     }
-    if (this.schemaVersion === 4) {
-      return loadSchemeIdentityModule()
-        .then((identity) => identity.openCalculatorStorageForSchemeIdentityUpgrade(
-          factory, this.databaseName, { onBlocked: () => this.setUpgradeBlocked(true) }))
-        .then(({ database }) => {
-          database.onversionchange = () => {
-            database.close()
-            if (this.database === database) this.database = null
-            this.closedByVersionChange = true
-          }
-          return database
-        }, (error: unknown) => {
-          throw new StorageOpenError('打开 v4 存档数据库失败', error)
-        }).finally(() => this.setUpgradeBlocked(false))
-    }
-    let request: IDBOpenDBRequest
-    try {
-      request = factory.open(this.databaseName, CALCULATOR_STORAGE_SCHEMA.version)
-    } catch (error) {
-      return Promise.reject(new StorageOpenError('打开存档数据库失败', error))
-    }
-    return new Promise<IDBDatabase>((resolve, reject) => {
-      let settled = false
-      const fail = (message: string, cause?: unknown) => {
-        if (settled) return
-        settled = true
-        reject(new StorageOpenError(message, cause))
-      }
-      request.onupgradeneeded = (event) => {
-        upgradeCalculatorStorageSchema(request, (event as IDBVersionChangeEvent).oldVersion)
-      }
-      request.onsuccess = () => {
-        const db = request.result
-        db.onversionchange = () => {
-          db.close()
-          if (this.database === db) this.database = null
+    return loadSchemeIdentityModule()
+      .then((identity) => identity.openCalculatorStorageForSchemeIdentityUpgrade(
+        factory, this.databaseName, { onBlocked: () => this.setUpgradeBlocked(true) }))
+      .then(({ database }) => {
+        database.onversionchange = () => {
+          database.close()
+          if (this.database === database) this.database = null
           this.closedByVersionChange = true
         }
-        if (settled) {
-          db.close()
-          return
-        }
-        settled = true
-        resolve(db)
-      }
-      request.onerror = () => fail('打开存档数据库失败', request.error)
-      request.onblocked = () => fail('存档数据库被其他连接占用，暂时无法打开')
-    })
+        return database
+      }, (error: unknown) => {
+        throw new StorageOpenError('打开 v4 存档数据库失败', error)
+      }).finally(() => this.setUpgradeBlocked(false))
   }
 
   private async runTransaction<T>(
@@ -2163,197 +2030,8 @@ export class CalculatorStorage {
     })
   }
 
-  /** 草稿落盘：`full` 写主体与 slots；`slots-only` 只写 slots 与保存元数据；`body-only` 只写主体 */
-  async saveWorkingDraft(input: SaveWorkingDraftInput): Promise<SaveWorkingDraftResult> {
-    this.assertLegacyEntryAllowed('saveWorkingDraft')
-    const writeMode = input.writeMode ?? 'full'
-    return this.runTransaction(['draft', 'meta'], 'readwrite', async (tx) => {
-      const storeRevision = await readStoreRevision(tx)
-      const draftRead = await readDraftRecords(tx)
-      throwIfConflicts(
-        await collectVersionConflicts(tx, input.expected, { storeRevision, draftRevision: draftRead.revision }),
-      )
-      const revision = nextRevision(draftRead.revision)
-      const { savedAt } = writeDraftRecords(tx, input.draft, writeMode, revision, draftRead.draft)
-      return { savedAt, draftRevision: revision, storeRevision }
-    })
-  }
-
-  /** 保存单份命名方案：正文、列表投影与目录版本在同一事务内更新 */
-  async saveScheme(input: SaveSchemeInput): Promise<SaveSchemeResult> {
-    this.assertLegacyEntryAllowed('saveScheme')
-    return this.runTransaction(
-      ['schemes', 'schemeList', 'directories', 'meta'],
-      'readwrite',
-      async (tx) => {
-        const storeRevision = await readStoreRevision(tx)
-        throwIfConflicts(
-          await collectVersionConflicts(tx, input.expected, { storeRevision, draftRevision: 0 }),
-        )
-        const entry = input.entry
-        const schemeStore = tx.objectStore('schemes')
-        const existing = (await requestToPromise(schemeStore.get(entry.id))) as
-          | StoredSchemeRecord
-          | undefined
-        if (existing && storedSchemeReason(existing)) throw new StorageTransactionError('方案已损坏，不能覆盖')
-        const revision = storeRevision + 1
-        schemeStore.put({ id: entry.id, revision, entry } satisfies StoredSchemeRecord)
-        tx.objectStore('schemeList').put(buildSchemeListEntry(entry, revision))
-        const folderRevisions: Record<string, number> = {}
-        const folders = new Set<string>([entry.folder])
-        if (existing && existing.entry.folder !== entry.folder) folders.add(existing.entry.folder)
-        for (const folder of folders) {
-          folderRevisions[folder] = await bumpFolderRevision(tx, folder, entry.savedAt, storeRevision + 1)
-        }
-        tx.objectStore('meta').put({
-          key: META_STORE_REVISION,
-          value: storeRevision + 1,
-        } satisfies StoreRevisionRecord)
-        return {
-          entry,
-          schemeRevision: revision,
-          folderRevisions,
-          storeRevision: storeRevision + 1,
-        }
-      },
-    )
-  }
-
-  /**
-   * P4C 用的批量提交：多个方案 / 目录 / 草稿 / 当前方案 / 自建招式与组在同一写事务中提交。
-   * 只写传入的变更，不整库复制；任一请求失败或预期版本冲突都会整体回滚。
-   */
-  async commitChanges(input: CommitChangesInput): Promise<CommitChangesResult> {
-    this.assertLegacyEntryAllowed('commitChanges')
-    return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', async (tx) => {
-      const storeRevision = await readStoreRevision(tx)
-      const draftRead = await readDraftRecords(tx)
-      throwIfConflicts(
-        await collectVersionConflicts(tx, input.expected, {
-          storeRevision,
-          draftRevision: draftRead.revision,
-        }),
-      )
-      const changes = input.changes
-      const nextCustomCatalogRevision = hasCustomCatalogMutations(changes)
-        ? (await readCustomCatalogRevision(tx)) + 1
-        : null
-      const nextStoreRevision = storeRevision + 1
-      const folderRevisions: Record<string, number> = {}
-      const deletedFolderPaths = new Set(changes.directories?.delete ?? [])
-      const bump = async (path: string, fallbackCreatedAt: number): Promise<void> => {
-        // 同次事务已删除的目录不得因方案删除或父目录联动被 bump 重新创建。
-        if (deletedFolderPaths.has(path)) return
-        if (folderRevisions[path] != null) return
-        folderRevisions[path] = await bumpFolderRevision(tx, path, fallbackCreatedAt, nextStoreRevision)
-      }
-      const directoryStore = tx.objectStore('directories')
-      for (const directory of changes.directories?.put ?? []) {
-        const existing = await readDirectoryRecord(tx, directory.path)
-        const revision = nextStoreRevision
-        directoryStore.put({
-          path: directory.path,
-          createdAt: directory.createdAt ?? existing?.createdAt ?? 0,
-          order: directory.order ?? existing?.order ?? 0,
-          revision,
-        } satisfies CalculatorStorageDirectoryRecord)
-        folderRevisions[directory.path] = revision
-        if (directory.path !== '') await bump(parentFolderPath(directory.path), 0)
-      }
-      for (const path of changes.directories?.delete ?? []) {
-        directoryStore.delete(path)
-        delete folderRevisions[path]
-        if (path !== '') await bump(parentFolderPath(path), 0)
-      }
-      const schemeStore = tx.objectStore('schemes')
-      const listStore = tx.objectStore('schemeList')
-      for (const id of changes.schemes?.delete ?? []) {
-        const existing = (await requestToPromise(schemeStore.get(id))) as
-          | StoredSchemeRecord
-          | undefined
-        if (existing && storedSchemeReason(existing)) throw new StorageTransactionError('方案已损坏，不能删除')
-        schemeStore.delete(id)
-        listStore.delete(id)
-        if (existing) await bump(existing.entry.folder, existing.entry.savedAt)
-      }
-      for (const entry of changes.schemes?.put ?? []) {
-        const existing = (await requestToPromise(schemeStore.get(entry.id))) as
-          | StoredSchemeRecord
-          | undefined
-        if (existing && storedSchemeReason(existing)) throw new StorageTransactionError('方案已损坏，不能覆盖')
-        const revision = nextStoreRevision
-        schemeStore.put({ id: entry.id, revision, entry } satisfies StoredSchemeRecord)
-        listStore.put(buildSchemeListEntry(entry, revision))
-        await bump(entry.folder, entry.savedAt)
-        if (existing && existing.entry.folder !== entry.folder) {
-          await bump(existing.entry.folder, entry.savedAt)
-        }
-      }
-      let draftRevision = draftRead.revision
-      if (changes.draft) {
-        draftRevision = nextRevision(draftRead.revision)
-        if (changes.draft.draft === null) {
-          clearDraftRecords(tx, draftRevision)
-        } else {
-          writeDraftRecords(
-            tx,
-            changes.draft.draft,
-            changes.draft.writeMode ?? 'full',
-            draftRevision,
-            draftRead.draft,
-          )
-        }
-      }
-      if (changes.currentSchemeId !== undefined) {
-        tx.objectStore('meta').put({
-          key: META_CURRENT_SCHEME_ID,
-          value: changes.currentSchemeId,
-        } satisfies CurrentSchemeIdRecord)
-      }
-      if (changes.customSkills) {
-        const skillStore = tx.objectStore('customSkills')
-        for (const skill of changes.customSkills.put ?? []) skillStore.put(skill)
-        for (const id of changes.customSkills.delete ?? []) skillStore.delete(id)
-      }
-      if (changes.customGroups) {
-        const groupStore = tx.objectStore('customGroups')
-        for (const group of changes.customGroups.put ?? []) groupStore.put(group)
-        for (const id of changes.customGroups.delete ?? []) groupStore.delete(id)
-      }
-      for (const record of changes.quarantine ?? []) putQuarantine(tx, record)
-      if (nextCustomCatalogRevision != null) {
-        tx.objectStore('meta').put({
-          key: META_CUSTOM_CATALOG_REVISION,
-          value: nextCustomCatalogRevision,
-        } satisfies CustomCatalogRevisionRecord)
-      }
-      tx.objectStore('meta').put({
-        key: META_STORE_REVISION,
-        value: nextStoreRevision,
-      } satisfies StoreRevisionRecord)
-      return { storeRevision: nextStoreRevision, draftRevision }
-    })
-  }
-
-  private assertV4Entry(operationName: string): void {
-    if (this.schemaVersion !== 4) {
-      throw new CalculatorV4WriteRejectedError(
-        'v3-instance', `${operationName} 只能在 v4 入口使用`)
-    }
-  }
-
-  private assertLegacyEntryAllowed(operationName: string): void {
-    if (this.schemaVersion === 4) {
-      throw new CalculatorV4WriteRejectedError(
-        'legacy-entry-v4',
-        `${operationName} 是 v3 兼容入口，v4 下显式拒绝；请改用方案身份事务入口`,
-      )
-    }
-  }
-
   /** v4 新建：随机本机 UUID，只 add；位置按目录 + 名核对，冲突不覆盖。 */
   async createSchemeV4(input: CalculatorV4CreateSchemeInput): Promise<CalculatorV4CreateSchemeResult> {
-    this.assertV4Entry('createSchemeV4')
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(
       ['schemes', 'schemeList', 'directories', 'meta', 'draft'],
@@ -2366,7 +2044,6 @@ export class CalculatorStorage {
   async overwriteSchemeV4(
     input: CalculatorV4OverwriteSchemeInput,
   ): Promise<CalculatorV4OverwriteSchemeResult> {
-    this.assertV4Entry('overwriteSchemeV4')
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(
       ['schemes', 'schemeList', 'directories', 'meta', 'draft'],
@@ -2377,7 +2054,6 @@ export class CalculatorStorage {
 
   /** v4 草稿落盘：只核对 draftRevision 与 UUID 来源，不读整库/自建目录版本。 */
   async saveWorkingDraftV4(input: CalculatorV4SaveDraftInput): Promise<CalculatorV4SaveDraftResult> {
-    this.assertV4Entry('saveWorkingDraftV4')
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(
       ['draft', 'schemes'],
@@ -2388,7 +2064,6 @@ export class CalculatorStorage {
 
   /** v4 明确选择/清空：当前项与完整草稿同一事务提交，只核对草稿版本与目标 UUID。 */
   async selectSchemeV4(input: CalculatorV4SelectSchemeInput): Promise<CalculatorV4SelectSchemeResult> {
-    this.assertV4Entry('selectSchemeV4')
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', (tx) =>
       selectSchemeInV4Transaction(tx, identity, input))
@@ -2398,7 +2073,6 @@ export class CalculatorStorage {
   async relocateSchemeV4(
     input: CalculatorV4RelocateSchemeInput,
   ): Promise<CalculatorV4RelocateSchemeResult> {
-    this.assertV4Entry('relocateSchemeV4')
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(
       ['schemes', 'schemeList', 'directories', 'meta'],
@@ -2414,7 +2088,6 @@ export class CalculatorStorage {
   async commitSchemeIdentityBatchV4(
     input: CalculatorV4BatchCommitInput,
   ): Promise<CalculatorV4BatchCommitResult> {
-    this.assertV4Entry('commitSchemeIdentityBatchV4')
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', (tx) =>
       commitV4IdentityBatchInTransaction(tx, identity, input))
@@ -2427,7 +2100,6 @@ export class CalculatorStorage {
     quarantine?: SchemeQuarantineRecord[]
     expected?: ExpectedStorageVersions
   }): Promise<CalculatorV4BatchCommitResult> {
-    this.assertV4Entry('commitCustomCatalogV4')
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', (tx) =>
       commitV4IdentityBatchInTransaction(tx, identity, {
@@ -2439,23 +2111,13 @@ export class CalculatorStorage {
   }
 
   /**
-   * 统一初始化入口：v4 实例走方案身份首次启动事务，v3 实例保留原有一次性迁移。
-   * 只有确认没有既有有效库内容、且旧键在落盘期间未变化，才写入完成标记。
-   */
-  async initializeMigration(input: InitializeMigrationInput): Promise<InitializeMigrationResult> {
-    if (this.schemaVersion === 4) return this.initializeMigrationV4(input)
-    return this.initializeMigrationV3(input)
-  }
-
-  /**
    * v4 首次启动：同一事务写入目录、方案本机 UUID、原坏记录隔离、当前项、
    * 草稿来源重映射、自建依赖与迁移完成标记。未标记却已有内容的库显式失败，
    * 既不清库也不用旧键覆盖；旧键复核失败时整体回滚，可再次确认重试。
    */
-  private async initializeMigrationV4(
+  async initializeMigration(
     input: InitializeMigrationInput,
   ): Promise<InitializeMigrationResult> {
-    this.assertV4Entry('initializeMigrationV4')
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', async (tx) => {
       const migration = await readMigrationRecord(tx)
@@ -2482,16 +2144,15 @@ export class CalculatorStorage {
           revision: 1,
         } satisfies CalculatorStorageDirectoryRecord)
       }
-      const legacyIdToLocalId = new Map<string, string>()
-      for (const entry of Object.values(input.data.store.schemes)) {
-        legacyIdToLocalId.set(entry.id, identity.deterministicSchemeIdentityId(entry.id))
-      }
-      const remapReference = (value: string | null | undefined): string | null =>
-        value && value !== '' ? legacyIdToLocalId.get(value) ?? null : null
+      const legacyIdToLocalId = identity.buildLegacySchemeIdentityMap(Object.keys(input.data.store.schemes))
+      const resolveReference = identity.createLegacyReferenceResolver(
+        Object.entries(input.data.store.schemes).map(([legacyId, entry]) => ({ legacyId, entry })),
+        legacyIdToLocalId,
+      )
       const schemeStore = tx.objectStore('schemes')
       const listStore = tx.objectStore('schemeList')
-      for (const entry of Object.values(input.data.store.schemes)) {
-        const id = legacyIdToLocalId.get(entry.id)
+      for (const [key, entry] of Object.entries(input.data.store.schemes)) {
+        const id = legacyIdToLocalId[key]
         if (!id) throw new Error(`旧方案 ${entry.id} 缺少本机身份映射`)
         const convertedEntry: DamageCalcHistoryEntry = { ...entry, id }
         schemeStore.put({ id, revision: 1, entry: convertedEntry } satisfies StoredSchemeRecord)
@@ -2509,12 +2170,12 @@ export class CalculatorStorage {
       if (input.data.draft) {
         writeDraftRecords(tx, {
           ...input.data.draft,
-          loadedSchemeId: remapReference(input.data.draft.loadedSchemeId) ?? '',
+          loadedSchemeId: resolveReference(input.data.draft.loadedSchemeId).identityId ?? '',
         }, 'full', 1)
       }
       tx.objectStore('meta').put({
         key: META_CURRENT_SCHEME_ID,
-        value: remapReference(input.data.loadedSchemeId),
+        value: resolveReference(input.data.loadedSchemeId).identityId,
       } satisfies CurrentSchemeIdRecord)
       for (const skill of input.data.customSkills ?? []) tx.objectStore('customSkills').put(skill)
       for (const group of input.data.customGroups ?? []) tx.objectStore('customGroups').put(group)
@@ -2524,80 +2185,6 @@ export class CalculatorStorage {
         key: META_MIGRATION,
         completed: true,
         completedAt: Date.now(),
-      } satisfies MigrationRecord)
-      tx.objectStore('meta').put({
-        key: META_STORE_REVISION,
-        value: storeRevision + 1,
-      } satisfies StoreRevisionRecord)
-      return { initialized: true, alreadyCompleted: false }
-    })
-  }
-
-  /**
-   * P3 一次性初始化：同一读写事务内检查完成标记、复核旧档、写入完整数据并登记标记。
-   * 已完成时直接保留现有库；`verifyLegacySnapshot` 抛错即中止事务且不写任何数据。
-   */
-  private async initializeMigrationV3(input: InitializeMigrationInput): Promise<InitializeMigrationResult> {
-    this.assertLegacyEntryAllowed('initializeMigration')
-    return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', async (tx) => {
-      const migration = await readMigrationRecord(tx)
-      if (migration?.completed) return { initialized: false, alreadyCompleted: true }
-      const storeRevision = await readStoreRevision(tx)
-      const clearTargets: StorageStoreName[] = [
-        'schemes',
-        'schemeList',
-        'directories',
-        'draft',
-        'customSkills',
-        'customGroups',
-      ]
-      for (const storeName of clearTargets) await clearObjectStore(tx, storeName)
-      const now = Date.now()
-      const directoryStore = tx.objectStore('directories')
-      directoryStore.put({
-        path: '',
-        createdAt: 0,
-        order: 0,
-        revision: 1,
-      } satisfies CalculatorStorageDirectoryRecord)
-      const dirs = input.data.store.dirs
-      for (const [path, meta] of Object.entries(dirs)) {
-        directoryStore.put({
-          path,
-          createdAt: meta.createdAt,
-          order: meta.order,
-          revision: 1,
-        } satisfies CalculatorStorageDirectoryRecord)
-      }
-      const schemeStore = tx.objectStore('schemes')
-      const listStore = tx.objectStore('schemeList')
-      for (const entry of Object.values(input.data.store.schemes)) {
-        schemeStore.put({ id: entry.id, revision: 1, entry } satisfies StoredSchemeRecord)
-        listStore.put(buildSchemeListEntry(entry, 1))
-        if (entry.folder !== '' && !hasOwn(dirs, entry.folder)) {
-          directoryStore.put({
-            path: entry.folder,
-            createdAt: entry.savedAt,
-            order: 0,
-            revision: 1,
-          } satisfies CalculatorStorageDirectoryRecord)
-        }
-      }
-      for (const record of input.data.quarantine ?? []) putQuarantine(tx, record)
-      if (input.data.draft) writeDraftRecords(tx, input.data.draft, 'full', 1)
-      tx.objectStore('meta').put({
-        key: META_CURRENT_SCHEME_ID,
-        value: input.data.loadedSchemeId ?? null,
-      } satisfies CurrentSchemeIdRecord)
-      for (const skill of input.data.customSkills ?? []) tx.objectStore('customSkills').put(skill)
-      for (const group of input.data.customGroups ?? []) tx.objectStore('customGroups').put(group)
-      // 所有写入都已安排、完成标记写入之前才同步复核旧键原始值：与采集值不同即中止事务
-      // （Spec §3.3），由调用方回到等待确认状态。
-      input.verifyLegacySnapshot?.()
-      tx.objectStore('meta').put({
-        key: META_MIGRATION,
-        completed: true,
-        completedAt: now,
       } satisfies MigrationRecord)
       tx.objectStore('meta').put({
         key: META_STORE_REVISION,
@@ -2629,7 +2216,7 @@ let defaultCalculatorStorage: CalculatorStorage | null = null
 
 /** 应用共享的默认实例（同一 IndexedDB 数据库，惰性打开） */
 export function getDefaultCalculatorStorage(): CalculatorStorage {
-  if (!defaultCalculatorStorage) defaultCalculatorStorage = new CalculatorStorage({ schemaVersion: 4 })
+  if (!defaultCalculatorStorage) defaultCalculatorStorage = new CalculatorStorage()
   return defaultCalculatorStorage
 }
 

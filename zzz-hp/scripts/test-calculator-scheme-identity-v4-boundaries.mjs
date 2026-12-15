@@ -4,7 +4,7 @@ import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 
 const factory = new IDBFactory()
 const databaseName = 'zzz-identity-v4-boundaries'
-const storage = createCalculatorStorage({ factory, databaseName, schemaVersion: 4 })
+const storage = createCalculatorStorage({ factory, databaseName })
 const entry = {
   id: '', folder: '', name: 'Root', order: 0, savedAt: 10,
   teamSlots: [], activeSlot: 0, selectedBangbooId: 'none',

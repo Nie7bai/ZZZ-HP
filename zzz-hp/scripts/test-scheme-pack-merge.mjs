@@ -12,7 +12,7 @@ let storage
 let seq = 0
 function reset() {
   storage?.close()
-  storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'scheme-pack-merge-' + (++seq), schemaVersion: 4 })
+  storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'scheme-pack-merge-' + (++seq) })
 }
 const importDamageCalcHistory = (file, options = {}) => importDamageCalcHistoryIntoStorage(file, { storage, mode: 'replace', ...options })
 const exportDamageCalcHistory = (groups = [], options = {}) => exportDamageCalcHistoryFromStorage(groups, { storage, ...options })

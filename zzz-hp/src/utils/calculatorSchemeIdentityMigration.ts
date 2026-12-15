@@ -8,8 +8,6 @@
  * - 提供不触库的纯转换计划，以及在既有连接上执行的原子升级事务；
  *   任一步失败都整体回滚，旧库与旧记录原样保留。
  *
- * 未在本单元接线：数据库结构版本仍为 v3，应用读写入口与 `schema.version = 4`
- * 的结构升级由后续单元统一切换；本模块不进入应用启动路径，只提供可复用核心与测试。
  */
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
 import type { Skill, SkillGroup } from '@/types/calculator'
@@ -30,8 +28,7 @@ import {
 /** 本机方案身份数据结构版本（与 JSON 包 4/5 版、数据库结构版本各自独立） */
 export const CALCULATOR_SCHEME_IDENTITY_VERSION = 4
 
-/** 本单元受控打开入口使用的数据库结构版本；不改变产品 CALCULATOR_STORAGE_SCHEMA.version（仍为 v3） */
-export const CALCULATOR_SCHEME_IDENTITY_DATABASE_VERSION = 4
+export const CALCULATOR_SCHEME_IDENTITY_DATABASE_VERSION = CALCULATOR_STORAGE_SCHEMA.version
 
 /** meta 仓库里记录本机身份升级结果的键 */
 export const META_SCHEME_IDENTITY = 'schemeIdentity'
@@ -148,7 +145,7 @@ export function buildLegacySchemeIdentityMap(
 ): Record<string, string> {
   const sorted = [...new Set(legacyIds)].sort()
   const used = new Set<string>()
-  const map: Record<string, string> = {}
+  const map: Record<string, string> = Object.create(null)
   for (const legacyId of sorted) {
     let attempt = 0
     let candidate = deterministicSchemeIdentityId(legacyId)
@@ -230,6 +227,37 @@ function healthyRecordOf(raw: unknown): { legacyId: string; revision: number; en
   return { legacyId: record.id, revision, entry }
 }
 
+/** 首次搬入旧存档与原库升级共用相同的引用判定。 */
+export function createLegacyReferenceResolver(
+  healthy: readonly { legacyId: string; entry: DamageCalcHistoryEntry }[],
+  identityByLegacyId: Record<string, string>,
+) {
+  return (value: unknown): SchemeIdentityReferenceResolution => {
+    if (value == null) return { legacyId: null, identityId: null, status: 'none' }
+    if (typeof value !== 'string') return { legacyId: null, identityId: null, status: 'none' }
+    if (value === '') return { legacyId: '', identityId: null, status: 'none' }
+    const mapped = Object.hasOwn(identityByLegacyId, value) ? identityByLegacyId[value] : undefined
+    if (mapped) return { legacyId: value, identityId: mapped, status: 'remapped' }
+    // 旧库里可能是路径 ID 的变体（缺前缀、历史多前缀），只在能唯一认领时迁移
+    const candidatePath = legacySchemePathFromKey(value)
+    const matches = healthy.filter(({ entry }) =>
+      legacySchemePathFromKey(legacySchemePathKey(entry.folder, entry.name)) === candidatePath)
+    const [uniqueMatch] = matches
+    if (matches.length === 1 && uniqueMatch) {
+      return {
+        legacyId: value,
+        identityId: identityOf(identityByLegacyId, uniqueMatch.legacyId),
+        status: 'remapped',
+      }
+    }
+    return {
+      legacyId: value,
+      identityId: null,
+      status: matches.length > 1 ? 'unlinked-ambiguous' : 'unlinked-missing',
+    }
+  }
+}
+
 /**
  * 纯转换：不接触 IndexedDB。健康记录换外层身份并重建列表投影；损坏记录原样隔离；
  * 草稿来源与默认项按同一张映射转换，找不到或存在歧义时只解除关联并留证据，不猜。
@@ -292,31 +320,7 @@ export function buildCalculatorSchemeIdentityPlan(
     .map(({ legacyId }) => legacyId)
     .sort()
 
-  const resolveReference = (value: unknown): SchemeIdentityReferenceResolution => {
-    if (value == null) return { legacyId: null, identityId: null, status: 'none' }
-    if (typeof value !== 'string') return { legacyId: null, identityId: null, status: 'none' }
-    if (value === '') return { legacyId: '', identityId: null, status: 'none' }
-    const mapped = identityByLegacyId[value]
-    if (mapped) return { legacyId: value, identityId: mapped, status: 'remapped' }
-    // 旧库里可能是路径 ID 的变体（缺前缀、历史多前缀），只在能唯一认领时迁移
-    const candidatePath = legacySchemePathFromKey(value)
-    const matches = healthy.filter(({ entry }) =>
-      legacySchemePathFromKey(legacySchemePathKey(entry.folder, entry.name)) === candidatePath)
-    const [uniqueMatch] = matches
-    if (matches.length === 1 && uniqueMatch) {
-      return {
-        legacyId: value,
-        identityId: identityOf(identityByLegacyId, uniqueMatch.legacyId),
-        status: 'remapped',
-      }
-    }
-    return {
-      legacyId: value,
-      identityId: null,
-      status: matches.length > 1 ? 'unlinked-ambiguous' : 'unlinked-missing',
-    }
-  }
-
+  const resolveReference = createLegacyReferenceResolver(healthy, identityByLegacyId)
   const draftBody = input.draftBody ?? null
   let draftSourceChange: SchemeIdentityReferenceChange | null = null
   let nextDraftBody: DraftBodyRecordLike | null = null
@@ -702,10 +706,7 @@ export function openCalculatorStorageForSchemeIdentityUpgrade(
       previousVersion = (event as IDBVersionChangeEvent).oldVersion
       try {
         if (!tx) throw new SchemeIdentityUpgradeError('版本升级缺少升级事务')
-        if (previousVersion !== 0 && previousVersion !== 3) {
-          throw new SchemeIdentityUpgradeError(
-            `仅支持从 v3 升级到 v4，当前结构版本为 v${previousVersion}`)
-        }
+        // v1、v2 缺的仓库在版本事务内补齐，旧正文、草稿和隔离记录共用同一升级计划。
         ensureCalculatorStorageStores(db)
         upgradeStarted = true
         upgradePromise = applyCalculatorSchemeIdentityUpgradeInTransaction(tx, options)

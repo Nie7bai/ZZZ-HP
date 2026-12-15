@@ -8,7 +8,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { importDamageCalcHistoryIntoStorage, schemeStats } from '../src/utils/damageCalcHistory.ts'
 
-const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'history-stats-old-pack', schemaVersion: 4 })
+const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'history-stats-old-pack' })
 const importPack = (file) => importDamageCalcHistoryIntoStorage(file, { storage, mode: 'replace' })
 const listSchemes = async () => Object.values((await storage.readFullSnapshot()).store.schemes)
 

@@ -215,9 +215,9 @@ async function openSeededV3() {
 }
 console.log('[1] 页面使用 v4，仍可单独检查 v3 旧库')
 {
-  check('共享页面存储使用固定身份', getDefaultCalculatorStorage().usesSchemeIdentityV4)
-  check('隔离旧库恢复可以显式使用 v3',
-    !createCalculatorStorage({ schemaVersion: 3 }).usesSchemeIdentityV4)
+  check('共享和新建存储均只有稳定身份写入入口',
+    [getDefaultCalculatorStorage(), createCalculatorStorage()].every(s =>
+      typeof s.createSchemeV4 === 'function' && !('saveScheme' in s)))
   check('受控入口目标物理版本为 v4',
     CALCULATOR_SCHEME_IDENTITY_DATABASE_VERSION === 4)
   check('调用者事务核心与受控打开入口已导出',

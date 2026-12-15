@@ -34,8 +34,8 @@ function resetDraftFixture() {
   fixturePeer?.close()
   const factory = new DraftFixtureFactory()
   const databaseName = 'draft-v4-shape-' + (++fixtureCounter)
-  fixture = createDraftFixture({ factory, databaseName, schemaVersion: 4 })
-  fixturePeer = createDraftFixture({ factory, databaseName, schemaVersion: 4 })
+  fixture = createDraftFixture({ factory, databaseName })
+  fixturePeer = createDraftFixture({ factory, databaseName })
 }
 async function saveDraft(draft) {
   const { revision } = await fixture.readWorkingDraft()
@@ -615,7 +615,7 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
 
   const options = { factory: new IDBFactory(), databaseName: 'zzz-hp-draft-reactive-' + Date.now() }
   const storage = createCalculatorStorage(options)
-  const firstSave = await storage.saveWorkingDraft({ draft: firstDraft, writeMode: 'full', expected: { draftRevision: 0 } })
+  const firstSave = await storage.saveWorkingDraftV4({ draft: firstDraft, writeMode: 'full', expectedDraftRevision: 0 })
   check('首次真实写入成功（不再 DataCloneError）', firstSave.draftRevision === 1, 'draftRevision=' + firstSave.draftRevision)
   const restoredSnapshot = await storage.readRestoreSnapshot()
   check('落盘后敌人各元素抗性完整', restoredSnapshot.draft?.panelState?.enemyInput?.elementResistance?.['火'] === 0.1)
@@ -640,10 +640,10 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
   }
   let secondSave
   try {
-    secondSave = await storage.saveWorkingDraft({
+    secondSave = await storage.saveWorkingDraftV4({
       draft: secondDraft,
       writeMode: 'slots-only',
-      expected: { draftRevision: firstSave.draftRevision },
+      expectedDraftRevision: firstSave.draftRevision,
     })
   } finally {
     IDBObjectStore.prototype.put = originalPut

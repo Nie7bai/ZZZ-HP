@@ -18,7 +18,7 @@ import { createCalculatorStorage as createPackFixture } from '../src/utils/calcu
 
 let packSeq = 0
 function packFixture() {
-  const storage = createPackFixture({ factory: new PackFixtureFactory(), databaseName: 'skill-pack-fixture-' + (++packSeq), schemaVersion: 4 })
+  const storage = createPackFixture({ factory: new PackFixtureFactory(), databaseName: 'skill-pack-fixture-' + (++packSeq) })
   return {
     storage,
     load: (text, mode = 'replace') => importDamageCalcHistoryIntoStorage(text, { storage, mode }),

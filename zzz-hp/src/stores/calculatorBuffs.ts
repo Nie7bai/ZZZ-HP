@@ -936,11 +936,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   ): Promise<void> {
     const storage = getDefaultCalculatorStorage()
     const expected = { customCatalogRevision: expectedCustomCatalogRevision }
-    if (storage.usesSchemeIdentityV4) {
-      await storage.commitCustomCatalogV4({ ...changes, expected })
-    } else {
-      await storage.commitChanges({ changes, expected })
-    }
+    await storage.commitCustomCatalogV4({ ...changes, expected })
     // 事务成功后才让进行中的只读刷新失效；失败的并发尝试不能使已提交删除的读回失效。
     customCatalogReloadGeneration += 1
     // 提交后按数据库实际内容刷新同一目录；版本比较保证旧回读不会覆盖新目录。

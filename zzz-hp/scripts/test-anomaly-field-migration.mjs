@@ -196,7 +196,7 @@ console.log('\n[C6-4] 旧方案包覆盖导入 / 合并导入')
 {
   const { IDBFactory } = await import('fake-indexeddb')
   const { createCalculatorStorage } = await import('../src/utils/calculatorStorage.ts')
-  const importStorage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'anomaly-legacy-pack-v4', schemaVersion: 4 })
+  const importStorage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'anomaly-legacy-pack-v4' })
   const importDamageCalcHistory = (json, { mode }) => importDamageCalcHistoryIntoStorage(json, { mode, storage: importStorage })
 
   const oldPack = {

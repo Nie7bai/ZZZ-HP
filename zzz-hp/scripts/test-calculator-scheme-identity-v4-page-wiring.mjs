@@ -47,10 +47,10 @@ async function rejection(promise) { try { await promise; return null } catch (e)
 const factory = new IDBFactory()
 const name = 'zzz-hp-v4-page-' + Date.now()
 const base = await openV3(factory, name); base.close()
-const a = createCalculatorStorage({ factory, databaseName: name, schemaVersion: 4 })
-const b = createCalculatorStorage({ factory, databaseName: name, schemaVersion: 4 })
+const a = createCalculatorStorage({ factory, databaseName: name })
+const b = createCalculatorStorage({ factory, databaseName: name })
 await a.readVersion(); await b.readVersion()
-check('v4 入口标记', a.usesSchemeIdentityV4 === true)
+check('v4 入口标记', typeof a.overwriteSchemeV4 === 'function' && !('saveScheme' in a))
 
 const created = await createCatalogSchemeV4({ storage: a, entry: entry('A'), makeCurrent: true,
   draft: draft('', 'new-body'), expectedDraftRevision: 0 })

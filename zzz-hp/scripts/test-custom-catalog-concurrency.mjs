@@ -240,16 +240,14 @@ console.log('[6] 两实例同版本拒绝陈旧提交')
   const readA = await storageA.readCustomSkillsAndGroups()
   const readB = await storageB.readCustomSkillsAndGroups()
   check('两实例读到同一内部版本', readA.customCatalogRevision === readB.customCatalogRevision)
-  await storageA.commitChanges({
-    changes: { customSkills: { put: [{ id: 'skill-from-a', name: '来自A' }] } },
+  await storageA.commitCustomCatalogV4({
+    customSkills: { put: [{ id: 'skill-from-a', name: '来自A' }] },
     expected: { customCatalogRevision: readA.customCatalogRevision },
   })
   let conflict = null
   try {
-    await storageB.commitChanges({
-      changes: {
-        customGroups: { put: [{ id: 'g1', name: 'B改', note: '', source: 'custom', members: [] }] },
-      },
+    await storageB.commitCustomCatalogV4({
+      customGroups: { put: [{ id: 'g1', name: 'B改', note: '', source: 'custom', members: [] }] },
       expected: { customCatalogRevision: readB.customCatalogRevision },
     })
   } catch (err) {
@@ -315,7 +313,7 @@ console.log('[7] 同页两笔删组：先提交 G，后失败的 H 不阻断 G �
   )
   const before = await defaultStorage.readCustomSkillsAndGroups()
   const originalRead = defaultStorage.readCustomSkillsAndGroups
-  const commitMethod = defaultStorage.usesSchemeIdentityV4 ? 'commitCustomCatalogV4' : 'commitChanges'
+  const commitMethod = 'commitCustomCatalogV4'
   const originalCommit = defaultStorage[commitMethod]
   let releaseReads
   const readGate = new Promise((resolve) => { releaseReads = resolve })

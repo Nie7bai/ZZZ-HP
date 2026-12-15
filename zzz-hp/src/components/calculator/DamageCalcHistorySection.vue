@@ -341,7 +341,7 @@ async function reloadCatalogSnapshot(): Promise<boolean> {
  */
 async function runCatalogMutation(
   run: () => Promise<CatalogMutationResult>,
-  describeSuccess: () => string,
+  describeSuccess: (result: CatalogMutationResult) => string,
 ): Promise<CatalogMutationResult | null> {
   try {
     const result = await run()
@@ -351,7 +351,7 @@ async function runCatalogMutation(
     await props.refreshCatalog()
     await refreshStorageEstimate()
     formMessage.value = result.changed
-      ? describeSuccess()
+      ? describeSuccess(result)
       : '未发生变化（可能已被其他标签页更新）'
     return result
   } catch (error) {
@@ -956,7 +956,7 @@ function paste() {
           targetFolder,
           expected,
         }),
-      () => (op === 'copy' ? `已复制 ${targets.length} 项` : `已移动 ${targets.length} 项`),
+      result => (op === 'copy' ? `已复制 ${targets.length} 项` : `已移动 ${result.movedCount} 项`),
     )
     if (!result) return
     clipboard.value = null

@@ -128,8 +128,8 @@ function rejectedWith(error, reason) {
 async function openV4Pair(factory, name) {
   const v3 = await openV3Database(factory, name)
   v3.close()
-  const a = createCalculatorStorage({ factory, databaseName: name, schemaVersion: 4 })
-  const b = createCalculatorStorage({ factory, databaseName: name, schemaVersion: 4 })
+  const a = createCalculatorStorage({ factory, databaseName: name })
+  const b = createCalculatorStorage({ factory, databaseName: name })
   await a.readVersion()
   await b.readVersion()
   return { a, b, raw: await openRaw(factory, name) }
@@ -516,19 +516,9 @@ console.log('单元五：v4 方案身份写事务')
     schemes: (await rawGetAll(raw, 'schemes')).length,
     draftRevision: (await a.readWorkingDraft()).revision,
   }
-  const legacySave = await rejection(a.saveScheme({
-    entry: entry({ name: '甲', folder: '/d', body: 'legacy-upsert' }),
-  }))
-  check('v4 下 saveScheme 显式拒绝路径主键裸 upsert',
-    rejectedWith(legacySave, 'legacy-entry-v4'), legacySave?.reason ?? String(legacySave))
-  const legacyDraft = await rejection(a.saveWorkingDraft({ draft: draft(created.entry.id) }))
-  check('v4 下旧草稿入口显式拒绝',
-    rejectedWith(legacyDraft, 'legacy-entry-v4'), legacyDraft?.reason ?? String(legacyDraft))
-  const legacyCommit = await rejection(a.commitChanges({
-    changes: { schemes: { put: [entry({ name: '乙', folder: '/d' })] } },
-  }))
-  check('v4 下 commitChanges 显式拒绝',
-    rejectedWith(legacyCommit, 'legacy-entry-v4'), legacyCommit?.reason ?? String(legacyCommit))
+  check('已移除旧路径写入、草稿与整库写入入口',
+    ['saveScheme', 'saveWorkingDraft', 'commitChanges'].every(key => !(key in a)))
+  check('本机新建保留 UUID', created.entry.id === UUID_SEED)
   check('被拒绝的旧入口没有写入',
     (await rawGetAll(raw, 'schemes')).length === before.schemes
       && (await a.readWorkingDraft()).revision === before.draftRevision)
@@ -538,11 +528,9 @@ console.log('单元五：v4 方案身份写事务')
   const v3 = await openV3Database(factory, v3Name)
   v3.close()
   const compat = createCalculatorStorage({ factory, databaseName: v3Name })
-  const v3Saved = await compat.saveScheme({
-    entry: entry({ name: '旧版', folder: '/d', body: 'v3-still-works' }),
-  })
-  check('默认 v3 入口仍可保存（临时兼容）',
-    v3Saved.entry.name === '旧版' && v3Saved.schemeRevision === 1)
+  const saved = await compat.createSchemeV4({ entry: entry({ name: '升级后', folder: '/d', body: 'v4' }) })
+  check('默认实例自动升级旧库并按 UUID 保存',
+    saved.entry.name === '升级后' && saved.schemeRevision === 1 && isLocalSchemeIdentityId(saved.entry.id))
   compat.close()
 }
 

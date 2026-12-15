@@ -137,7 +137,7 @@ console.log('[2] 条件初始化写入完整数据')
   check('初始化一次写入', init.initialized === true && init.alreadyCompleted === false)
   check('完成标记已登记', (await storage.readMigrationCompleted()) === true)
   const list = await storage.readSchemeList()
-  const listedA = list.find((item) => item.id === '/方案A')
+  const listedA = list.find((item) => item.name === '方案A')
   check(
     '列表含名称/目录/顺序/时间',
     !!listedA &&
@@ -149,7 +149,7 @@ console.log('[2] 条件初始化写入完整数据')
   check('列表含方案统计', !!listedA && listedA.stats.charN === 2 && listedA.stats.skillN === 1)
   check('列表含队伍概要', !!listedA && listedA.teamSlots.length === 2 && listedA.teamSlots[0].agentId === 'a')
   check('列表不含正文', list.every((item) => !('panelState' in item) && !('slots' in item)))
-  const single = await storage.readScheme('/目录/方案B')
+  const single = await storage.readScheme(list.find(row => row.name === '方案B').id)
   check(
     '单份读取拿到正文',
     !!single && single.entry.name === '方案B' && single.entry.panelState != null && single.revision === 1,
@@ -160,7 +160,7 @@ console.log('[2] 条件初始化写入完整数据')
     Object.keys(snapshot.store.schemes).length === 2 &&
       snapshot.customSkills.length === 1 &&
       snapshot.customGroups.length === 1 &&
-      snapshot.currentSchemeId === '/方案A' &&
+      snapshot.currentSchemeId === listedA.id &&
       Array.isArray(snapshot.draft.slots),
   )
 }
@@ -184,7 +184,7 @@ console.log('[4] slots-only 写入范围')
   await storage.initializeMigration({ data: { store: emptyStore(), draft: draft() } })
   const before = await storage.readVersion()
   const records = await withPutObserver(async () => {
-    await storage.saveWorkingDraft({
+    await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision,
       draft: draft({ savedAt: 3000, slots: [{ prepared: [], flow: [] }] }),
       writeMode: 'slots-only',
     })
@@ -219,11 +219,11 @@ console.log('[4] slots-only 写入范围')
 {
   const { storage } = makeStorage()
   await storage.initializeMigration({ data: { store: emptyStore() } })
-  await storage.saveWorkingDraft({
+  await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision,
     // 选中的命名方案已恢复到页面，但此前从未提交过工作草稿。
     draft: draft({ activeSlot: 1, slots: [{ prepared: [], flow: [] }] }),
     writeMode: 'slots-only',
-    expected: { draftRevision: 0 },
+
   })
   const restored = await storage.readWorkingDraft()
   check('首次只改流程后能恢复完整草稿',
@@ -234,10 +234,10 @@ console.log('[5] slots 缺省与显式空值可区分')
 {
   const { storage } = makeStorage()
   await storage.initializeMigration({ data: { store: emptyStore() } })
-  await storage.saveWorkingDraft({ draft: draft({ savedAt: 4000 }) })
+  await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision, draft: draft({ savedAt: 4000 }) })
   const withoutSlots = await storage.readWorkingDraft()
   check('缺省 slots 读取无该字段', !Object.prototype.hasOwnProperty.call(withoutSlots.draft, 'slots'))
-  await storage.saveWorkingDraft({ draft: draft({ savedAt: 5000, slots: [] }) })
+  await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision, draft: draft({ savedAt: 5000, slots: [] }) })
   const explicitEmpty = await storage.readWorkingDraft()
   check(
     '显式空 slots 读取为空数组',
@@ -251,7 +251,7 @@ console.log('[6] body-only 不触碰 slots 记录')
   const { storage } = makeStorage()
   await storage.initializeMigration({ data: { store: emptyStore(), draft: draft({ slots: [] }) } })
   const records = await withPutObserver(async () => {
-    await storage.saveWorkingDraft({
+    await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision,
       draft: draft({ savedAt: 6000, activeSlot: 2 }),
       writeMode: 'body-only',
     })
@@ -268,18 +268,17 @@ console.log('[7] 方案保存与列表投影')
 {
   const { storage } = makeStorage()
   await storage.initializeMigration({ data: { store: emptyStore() } })
-  const saved = await storage.saveScheme({ entry: scheme({ id: '/新方案', name: '新方案', order: 1 }) })
-  check('首次保存方案使用整库新版本', saved.schemeRevision === 2 && saved.folderRevisions[''] === 2)
+  const saved = await storage.createSchemeV4({ makeCurrent: true, entry: scheme({ id: '/新方案', name: '新方案', order: 1 }) })
+  check('首次保存正文版本独立于整库版本', saved.schemeRevision === 1 && saved.folderRevisions[''] === 2)
   const list = await storage.readSchemeList()
-  const listed = list.find((item) => item.id === '/新方案')
+  const listed = list.find((item) => item.id === saved.entry.id)
   check('列表跟随方案变更', !!listed && listed.name === '新方案' && listed.stats.charN === 2)
   check('文件夹版本随写入递增', typeof saved.folderRevisions[''] === 'number' && saved.folderRevisions[''] >= 1)
-  await storage.commitChanges({ changes: { currentSchemeId: '/新方案' } })
   const snapshot = await storage.readFullSnapshot()
   check(
     '全量快照与当前方案一致',
-    snapshot.currentSchemeId === '/新方案' &&
-      snapshot.store.schemes['/新方案'].name === '新方案' &&
+    snapshot.currentSchemeId === saved.entry.id &&
+      snapshot.store.schemes[saved.entry.id].name === '新方案' &&
       snapshot.schemeList.length === 1,
   )
 }
@@ -290,17 +289,17 @@ console.log('[8] 两实例同版本并发保存只成功一个')
   const first = createCalculatorStorage({ factory, databaseName })
   const second = createCalculatorStorage({ factory, databaseName })
   await first.initializeMigration({ data: { store: emptyStore() } })
-  const firstSave = await first.saveScheme({ entry: scheme({ id: '/s', name: 's' }) })
-  const base = await second.readScheme('/s')
-  await first.saveScheme({
+  const firstSave = await first.createSchemeV4({ entry: scheme({ id: '/s', name: 's' }) })
+  const base = await second.readScheme(firstSave.entry.id)
+  await first.overwriteSchemeV4({
     entry: scheme({ id: '/s', name: 's', savedAt: 2000 }),
-    expected: { schemeRevisions: [{ id: '/s', revision: base.revision }] },
+    schemeId: firstSave.entry.id, expectedSchemeRevision: base.revision,
   })
   let conflict = null
   try {
-    await second.saveScheme({
+    await second.overwriteSchemeV4({
       entry: scheme({ id: '/s', name: 's', savedAt: 3000 }),
-      expected: { schemeRevisions: [{ id: '/s', revision: base.revision }] },
+      schemeId: firstSave.entry.id, expectedSchemeRevision: base.revision,
     })
   } catch (error) {
     conflict = error
@@ -310,29 +309,29 @@ console.log('[8] 两实例同版本并发保存只成功一个')
     '冲突带发现时的当前版本',
     !!conflict && conflict.conflicts[0].scope === 'scheme' && conflict.conflicts[0].actual === firstSave.schemeRevision + 1,
   )
-  const winner = await first.readScheme('/s')
+  const winner = await first.readScheme(firstSave.entry.id)
   check('冲突方未覆盖已提交版本', winner.entry.savedAt === 2000)
 }
 console.log('[9] 无关草稿与方案操作互不覆盖')
 {
   const { storage } = makeStorage()
   await storage.initializeMigration({ data: { store: emptyStore(), draft: draft() } })
-  await storage.saveScheme({ entry: scheme({ id: '/s', name: 's' }) })
+  const current = await storage.createSchemeV4({ entry: scheme({ id: '/s', name: 's' }) })
   const draftRecords = await withPutObserver(async () => {
-    await storage.saveWorkingDraft({ draft: draft({ savedAt: 7000, slots: [] }) })
+    await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision, draft: draft({ savedAt: 7000, slots: [] }) })
   })
   check(
     '草稿写入不触碰方案存储',
     !draftRecords.some((record) => record.store === 'schemes' || record.store === 'schemeList'),
   )
   const schemeRecords = await withPutObserver(async () => {
-    await storage.saveScheme({ entry: scheme({ id: '/s', name: 's', savedAt: 7100 }) })
+    await storage.overwriteSchemeV4({ schemeId: current.entry.id, expectedSchemeRevision: current.schemeRevision, entry: scheme({ name: 's', savedAt: 7100 }) })
   })
   check('方案写入不触碰草稿存储', !schemeRecords.some((record) => record.store === 'draft'))
   const snapshot = await storage.readFullSnapshot()
   check(
     '无关写入后彼此数据完整',
-    snapshot.draft.savedAt === 7000 && snapshot.store.schemes['/s'].savedAt === 7100,
+    snapshot.draft.savedAt === 7000 && snapshot.store.schemes[current.entry.id].savedAt === 7100,
   )
 }
 
@@ -345,8 +344,8 @@ console.log('[10] 事务中途失败不部分提交')
   badEntry.teamSlots = [() => {}]
   let failure = null
   try {
-    await storage.commitChanges({
-      changes: { schemes: { put: [scheme({ id: '/好', name: '好' }), badEntry] } },
+    await storage.commitSchemeIdentityBatchV4({
+      createSchemes: [{ clientKey: 'a', entry: scheme({ name: '好' }) }, { clientKey: 'b', entry: badEntry }],
     })
   } catch (error) {
     failure = error
@@ -372,11 +371,11 @@ console.log('[11] 恢复草稿的单事务读取视图')
     },
   })
   const restore = await storage.readRestoreSnapshot()
-  check('恢复视图含草稿', !!restore.draft && restore.draft.loadedSchemeId === '/目录/方案B')
-  check('恢复视图含当前方案 ID', restore.currentSchemeId === '/方案A')
+  check('恢复视图含草稿', !!restore.draft && restore.draft.loadedSchemeId === restore.scheme?.id)
+  check('恢复视图含当前方案 ID', (await storage.readScheme(restore.currentSchemeId)).entry.name === '方案A')
   check(
     '恢复视图按草稿引用取正文',
-    restore.referencedSchemeId === '/目录/方案B' && !!restore.scheme && restore.scheme.name === '方案B',
+    restore.referencedSchemeId === restore.scheme?.id && !!restore.scheme && restore.scheme.name === '方案B',
   )
   check('恢复视图带方案版本', restore.schemeRevision === 1)
 }
@@ -409,7 +408,7 @@ console.log('[13] 并发初始化只写入一次')
   check('并发初始化只有一次写入', initialized === 1, `A=${resultA.initialized} B=${resultB.initialized}`)
   const list = await first.readSchemeList()
   const expectedId = resultA.initialized ? '/A' : '/B'
-  check('并发初始化只保留一份数据', list.length === 1 && list[0].id === expectedId)
+  check('并发初始化只保留一份数据', list.length === 1 && list[0].name === expectedId.slice(1))
 }
 
 console.log('[14] 复核抛错中止初始化')
@@ -482,21 +481,21 @@ console.log('[15b] v1 升级被占用时不读作空库；升级后只隔离损�
     open.onerror = () => reject(open.error)
   })
   const storage = createCalculatorStorage({ factory, databaseName })
-  let blocked = false
-  try {
-    await storage.readCatalogSnapshot()
-  } catch (error) {
-    blocked = error instanceof StorageOpenError && error.message.includes('其他连接')
-  }
+  let notifyBlocked
+  const waiting = new Promise(resolve => { notifyBlocked = resolve })
+  const stop = storage.subscribeUpgradeBlocked(value => { if (value) notifyBlocked() })
+  const opening = storage.readCatalogSnapshot()
+  const blocked = await Promise.race([waiting.then(() => true), opening.then(() => false)])
   check('旧标签占用时提示阻塞，不返回空库', blocked)
   oldDb.close()
-  const catalog = await storage.readCatalogSnapshot()
+  const catalog = await opening
+  stop()
   const summary = catalog.quarantinedSchemes[0]
   const quarantine = summary && await storage.readQuarantineRecord(summary.id)
   const after = await storage.readFullSnapshot()
   check('v1 原子升级后 A/C、A 的草稿、迁移标记均完整',
-    catalog.schemeList.map((record) => record.id).join(',') === 'A,C'
-    && catalog.currentSchemeId === 'A' && after.draft?.loadedSchemeId === 'A'
+    catalog.schemeList.map((record) => record.name).sort().join(',') === 'A,C'
+    && catalog.currentSchemeId === catalog.schemeList.find(row => row.name === 'A').id && after.draft?.loadedSchemeId === catalog.currentSchemeId
     && after.draftRevision === 3 && after.migrationCompleted)
   check('B 重开后依旧可追溯，方案读取不可用',
     summary?.sourceKey === 'B' && quarantine?.raw?.entry.teamSlots === null
@@ -507,8 +506,9 @@ console.log('[15b] v1 升级被占用时不读作空库；升级后只隔离损�
 console.log('[15c] 打开或恢复时发现新增损坏，仅隔离目标')
 {
   const { factory, databaseName, storage } = makeStorage()
-  for (const id of ['A', 'B', 'C']) await storage.saveScheme({ entry: scheme({ id, name: id }) })
-  await storage.commitChanges({ changes: { currentSchemeId: 'A', draft: { draft: draft({ loadedSchemeId: 'A' }) } } })
+  const ids = {}
+  for (const name of ['A', 'B', 'C']) ids[name] = (await storage.createSchemeV4({ entry: scheme({ name }) })).entry.id
+  await storage.selectSchemeV4({ schemeId: ids.A, expectedSchemeRevision: 1, draft: draft(), expectedDraftRevision: 0 })
   const open = factory.open(databaseName)
   const raw = await new Promise((resolve, reject) => {
     open.onsuccess = () => resolve(open.result)
@@ -522,13 +522,13 @@ console.log('[15c] 打开或恢复时发现新增损坏，仅隔离目标')
       tx.onerror = () => reject(tx.error)
     })
   }
-  await corrupt('B')
+  await corrupt(ids.B)
   const before = await storage.readWorkingDraft()
   check('读取损坏的 B 不影响 A 的当前选中及草稿',
-    await storage.readScheme('B') === null && !!await storage.readScheme('C')
-    && await storage.readCurrentSchemeId() === 'A'
+    await storage.readScheme(ids.B) === null && !!await storage.readScheme(ids.C)
+    && await storage.readCurrentSchemeId() === ids.A
     && JSON.stringify(await storage.readWorkingDraft()) === JSON.stringify(before))
-  await corrupt('A')
+  await corrupt(ids.A)
   const restored = await storage.readRestoreSnapshot()
   check('已载入项损坏时解除引用，草稿正文保留，不恢复损坏方案',
     restored.currentSchemeId === null && restored.scheme === null && restored.draft?.loadedSchemeId === ''
@@ -554,95 +554,34 @@ console.log('[16] 打开失败与 blocked 可结束并重试')
   }
   check('open 抛错转为 StorageOpenError', openError instanceof StorageOpenError)
 
-  const blockedFactory = {
-    open() {
-      const request = {
-        onupgradeneeded: null,
-        onsuccess: null,
-        onerror: null,
-        onblocked: null,
-        error: null,
-        result: null,
-      }
-      queueMicrotask(() => request.onblocked && request.onblocked())
-      return request
-    },
-  }
-  const blocked = createCalculatorStorage({ databaseName: 'blocked', factory: blockedFactory })
-  let blockedError = null
-  try {
-    await blocked.readVersion()
-  } catch (error) {
-    blockedError = error
-  }
-  check('blocked 转为 StorageOpenError', blockedError instanceof StorageOpenError)
-
+  // [15b] 以真实的旧连接阻塞并恢复，v4 等待旧连接释放，不提前报错。
   const { factory, databaseName } = makeStorage()
   const retried = createCalculatorStorage({ factory, databaseName })
   await retried.initializeMigration({ data: { store: emptyStore() } })
   check('失败后可重试打开', (await retried.readVersion()).storeRevision >= 1)
 }
 
-console.log('[17] 删除后同 ID 重建使用整库新版本并拒绝旧版本')
-{
+console.log('[17] 同名重建分配新 ID，单事务与分次重建都拒绝旧覆盖')
+for (const together of [true, false]) {
   const { storage } = makeStorage()
   await storage.initializeMigration({ data: { store: emptyStore() } })
-  const first = await storage.saveScheme({ entry: scheme({ id: '/s', name: 's' }) })
-  const stale = await storage.readScheme('/s')
-  check(
-    '方案版本等于本次整库提交版本',
-    first.schemeRevision === 2 && first.storeRevision === 2,
-    `scheme=${first.schemeRevision} store=${first.storeRevision}`,
-  )
-  const rebuilt = await storage.commitChanges({
-    changes: {
-      schemes: {
-        delete: ['/s'],
-        put: [scheme({ id: '/s', name: 's-rebuilt' })],
-      },
-    },
+  const original = await storage.createSchemeV4({ entry: scheme() })
+  const deletion = { schemeId: original.entry.id, expectedSchemeRevision: original.schemeRevision }
+  const entry = scheme({ savedAt: 6000 })
+  const result = await storage.commitSchemeIdentityBatchV4({
+    deleteSchemes: [deletion],
+    createSchemes: together ? [{ clientKey: 'new', entry }] : [],
   })
-  const afterRebuild = await storage.readScheme('/s')
-  check(
-    '同事务删除重建获得更高整库版本',
-    rebuilt.storeRevision === 3 && afterRebuild.revision === 3,
-    `store=${rebuilt.storeRevision} scheme=${afterRebuild.revision}`,
-  )
-  let staleConflict = null
+  const replacement = together ? result.created[0] : await storage.createSchemeV4({ entry })
+  const before = await cloneSnapshot(storage)
+  let stale
   try {
-    await storage.commitChanges({
-      changes: { schemes: { put: [scheme({ id: '/s', name: 's-stale' })] } },
-      expected: { schemeRevisions: [{ id: '/s', revision: stale.revision }] },
-    })
-  } catch (error) {
-    staleConflict = error
-  }
-  check(
-    '同事务重建后旧版本被拒',
-    staleConflict instanceof StorageVersionConflictError &&
-      staleConflict.conflicts[0].scope === 'scheme' &&
-      staleConflict.conflicts[0].actual === 3,
-  )
-  await storage.commitChanges({ changes: { schemes: { delete: ['/s'] } } })
-  const recreated = await storage.commitChanges({
-    changes: { schemes: { put: [scheme({ id: '/s', name: 's-next' })] } },
-  })
-  check('两个事务重建使用连续整库版本', recreated.storeRevision === 5, `store=${recreated.storeRevision}`)
-  let crossConflict = null
-  try {
-    await storage.commitChanges({
-      changes: { schemes: { put: [scheme({ id: '/s', name: 's-stale-2' })] } },
-      expected: { schemeRevisions: [{ id: '/s', revision: afterRebuild.revision }] },
-    })
-  } catch (error) {
-    crossConflict = error
-  }
-  check(
-    '跨事务删除重建后旧版本被拒',
-    crossConflict instanceof StorageVersionConflictError && crossConflict.conflicts[0].actual === 5,
-  )
-  const current = await storage.readScheme('/s')
-  check('拒绝后保留重建版本', current.entry.name === 's-next' && current.revision === 5)
+    await storage.overwriteSchemeV4({ ...deletion, entry: scheme({ savedAt: 7500 }) })
+  } catch (error) { stale = error }
+  check('同名重建不复用身份，整库版本递增', replacement.entry.id !== original.entry.id
+    && (await storage.readVersion()).storeRevision === original.storeRevision + (together ? 1 : 2))
+  check('旧 ID 写入被拒，替代方案完整', stale?.reason === 'scheme-missing'
+    && before === await cloneSnapshot(storage) && (await storage.readScheme(replacement.entry.id)).entry.savedAt === 6000)
 }
 
 console.log('[18] 目录连同方案删除不被方案 bump 重建')
@@ -662,11 +601,10 @@ console.log('[18] 目录连同方案删除不被方案 bump 重建')
       },
     },
   })
-  const commit = await storage.commitChanges({
-    changes: {
-      directories: { delete: ['/目录', '/目录/子'] },
-      schemes: { delete: ['/目录/子/方案'] },
-    },
+  const [row] = await storage.readSchemeList()
+  const commit = await storage.commitSchemeIdentityBatchV4({
+    directories: { delete: ['/目录', '/目录/子'].map(path => ({ path, expectedRevision: 1 })) },
+    deleteSchemes: [{ schemeId: row.id, expectedSchemeRevision: row.revision }],
   })
   check('删除目录与方案同次提交', commit.storeRevision === 2)
   const directories = await storage.readDirectories()
@@ -675,7 +613,7 @@ console.log('[18] 目录连同方案删除不被方案 bump 重建')
     Object.keys(directories).length === 0,
     Object.keys(directories).join(','),
   )
-  check('方案已删除', (await storage.readScheme('/目录/子/方案')) === null)
+  check('方案已删除', (await storage.readScheme(row.id)) === null)
   const snapshot = await storage.readFullSnapshot()
   check(
     '全量快照不再含目录与方案',
@@ -683,24 +621,25 @@ console.log('[18] 目录连同方案删除不被方案 bump 重建')
   )
 }
 
-console.log('[19] commitChanges 清空草稿保留递增版本并拒绝陈旧草稿')
+console.log('[19] 批量命令清空草稿保留递增版本并拒绝陈旧草稿')
 {
   const { storage } = makeStorage()
   await storage.initializeMigration({
     data: { store: emptyStore(), draft: draft({ slots: [{ prepared: [], flow: [] }] }) },
   })
-  const saved = await storage.saveWorkingDraft({
+  const saved = await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision,
     draft: draft({ savedAt: 3000, slots: [{ prepared: [], flow: [{ id: 'f2' }] }] }),
   })
+  const beforeClearVersion = await storage.readVersion()
   const beforeClear = await storage.readWorkingDraft()
   check('清空前草稿含正文与 slots', beforeClear.draft != null && Array.isArray(beforeClear.draft.slots))
-  const cleared = await storage.commitChanges({
-    changes: { draft: { draft: null } },
+  const cleared = await storage.commitSchemeIdentityBatchV4({
+    draft: { draft: null },
     expected: { draftRevision: saved.draftRevision },
   })
   check(
     '清空草稿递增草稿与整库版本',
-    cleared.draftRevision === saved.draftRevision + 1 && cleared.storeRevision === saved.storeRevision + 1,
+    cleared.draftRevision === saved.draftRevision + 1 && cleared.storeRevision === beforeClearVersion.storeRevision + 1,
     `draft=${cleared.draftRevision} store=${cleared.storeRevision}`,
   )
   const afterClear = await storage.readWorkingDraft()
@@ -708,8 +647,8 @@ console.log('[19] commitChanges 清空草稿保留递增版本并拒绝陈旧草
   check('清空后保留新版草稿元数据', afterClear.revision === cleared.draftRevision)
   let staleDraft = null
   try {
-    await storage.commitChanges({
-      changes: { draft: { draft: draft({ savedAt: 4000, slots: [] }) } },
+    await storage.commitSchemeIdentityBatchV4({
+      draft: { draft: draft({ savedAt: 4000, slots: [] }) },
       expected: { draftRevision: saved.draftRevision },
     })
   } catch (error) {
@@ -731,8 +670,8 @@ console.log('[20] v4 跨页草稿首次写入、确认重试与来源身份')
   const { renameCatalogScheme, deleteCatalogItems } = await import('../src/utils/damageCalcCatalog.ts')
   const factory = new IDBFactory()
   const databaseName = 'storage-v4-editor-source'
-  const a = createCalculatorStorage({ factory, databaseName, schemaVersion: 4 })
-  const b = createCalculatorStorage({ factory, databaseName, schemaVersion: 4 })
+  const a = createCalculatorStorage({ factory, databaseName })
+  const b = createCalculatorStorage({ factory, databaseName })
   const original = await a.createSchemeV4({ entry: scheme({ id: '', name: '原名', savedAt: 2100 }), makeCurrent: true })
   const id = original.entry.id
   const initial = await a.readRestoreSnapshot()

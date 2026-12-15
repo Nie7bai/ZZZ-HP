@@ -1,5 +1,5 @@
 /**
- * v4 身份目录/批量命令：真实按钮与整理命令在 schemaVersion=4 时走这里。
+ * v4 身份目录/批量命令：方案库和整理模式共用。
  *
  * 边界：
  * - 只经 `commitSchemeIdentityBatchV4` 一次原子提交；任何冲突整次不写；
@@ -80,7 +80,7 @@ function v4Expected(
   schemeIds: string[],
 ): ExpectedStorageVersions {
   const folderMap = new Map((explicit?.folderRevisions ?? []).map((item) => [item.path, item.revision]))
-  const schemeMap = new Map((explicit?.schemeRevisions ?? []).map((item) => [item.id, item.revision]))
+  const schemeMap = new Map((explicit?.schemeRevisions ?? []).map((item) => [item.id, item]))
   const expected: ExpectedStorageVersions = {}
   const uniqueFolders = [...new Set(folders.map((path) => normFolder(path)))]
   if (uniqueFolders.length) {
@@ -93,7 +93,8 @@ function v4Expected(
   if (uniqueSchemes.length) {
     expected.schemeRevisions = uniqueSchemes.map((id) => ({
       id,
-      revision: schemeMap.get(id) ?? snapshot.schemeRevisions[id] ?? 0,
+      revision: schemeMap.get(id)?.revision ?? snapshot.schemeRevisions[id] ?? 0,
+      folder: schemeMap.get(id)?.folder,
     }))
   }
   return expected
@@ -104,7 +105,6 @@ function v4Unchanged(snapshot: CatalogSnapshot): CatalogMutationResult {
     changed: false,
     currentSchemeId: snapshot.currentSchemeId,
     storeRevision: snapshot.storeRevision,
-    changeSet: null,
   }
 }
 
@@ -117,7 +117,6 @@ function v4Changed(
     changed: true,
     currentSchemeId: currentSchemeId === undefined ? snapshot.currentSchemeId : currentSchemeId,
     storeRevision,
-    changeSet: null,
   }
 }
 
@@ -597,6 +596,7 @@ async function v4PasteCut(
       expectedSchemeRevision: snapshot.schemeRevisions[entry.id] ?? 0,
     })
   }
+  let movedCount = relocations.length
   // 去掉被同批祖先目录覆盖的子目录，避免重复移动。
   const roots = folderItems.filter((folder) =>
     !folderItems.some((other) => other !== folder && v4IsInside(folder, other)))
@@ -604,7 +604,11 @@ async function v4PasteCut(
   const deletes: { path: string; expectedRevision: number }[] = []
   const targetFolderNames = new Set(v4ChildFolders(snapshot, target).map((path) => v4BaseName(path)))
   for (const source of roots) {
-    if (v4IsInside(target, source) || v4IsInside(source, target)) continue
+    if (v4IsInside(target, source)) {
+      throw new CalculatorV4WriteRejectedError('invalid-location', '不能将目录移入自身或子目录，未移动任何内容')
+    }
+    if (parentFolder(source) === target) continue
+    movedCount += 1
     const base = v4BaseName(source)
     let index = 2
     let name = base
@@ -643,5 +647,8 @@ async function v4PasteCut(
     relocateSchemes: relocations,
     expected: v4Expected(snapshot, explicit, guards, relocations.map((item) => item.schemeId)),
   })
-  return v4Changed(snapshot, result.storeRevision)
+  return {
+    ...v4Changed(snapshot, result.storeRevision),
+    movedCount,
+  }
 }

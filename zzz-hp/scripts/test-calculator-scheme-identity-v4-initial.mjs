@@ -6,7 +6,7 @@ import {
   CALCULATOR_LEGACY_STORAGE_KEYS as keys, checkCalculatorStorage, confirmCalculatorStorageMigration,
 } from '../src/utils/calculatorStorageMigration.ts'
 
-const make = (databaseName) => createCalculatorStorage({ factory: new IDBFactory(), databaseName, schemaVersion: 4 })
+const make = (databaseName) => createCalculatorStorage({ factory: new IDBFactory(), databaseName })
 const blank = make('zzz-identity-v4-initial-empty')
 assert.equal((await checkCalculatorStorage({ storage: blank, getLegacyItem: () => null })).status, 'ready')
 assert.equal((await checkCalculatorStorage({
