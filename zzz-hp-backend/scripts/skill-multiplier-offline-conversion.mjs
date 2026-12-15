@@ -174,7 +174,7 @@ export function resolveLegacySkillMultiplierMode(skill) {
   const talentLevelKey = readLegacySkillTalentLevelKey(skill)
   const canGrow =
     skill.multSource === 'nanoka' &&
-    supportsSkillGrowth(skill.damageType) &&
+    (skill.damageType === 'direct' || supportsSkillGrowth(skill.damageType)) &&
     talentLevelKey != null &&
     Number.isFinite(Number(skill.damagePercentage))
   if (canGrow) {
@@ -200,7 +200,7 @@ export function resolveExplicitLegacySkillMultiplierMode(skill) {
     const talentLevelKey = isSkillTalentLevelKey(skill.multiplierTalentLevelKey)
       ? skill.multiplierTalentLevelKey
       : null
-    if (supportsSkillGrowth(skill.damageType) && talentLevelKey != null) {
+    if ((skill.damageType === 'direct' || supportsSkillGrowth(skill.damageType)) && talentLevelKey != null) {
       return { multiplierMode: 'growth', multiplierTalentLevelKey: talentLevelKey }
     }
   }

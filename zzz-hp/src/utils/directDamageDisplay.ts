@@ -54,8 +54,12 @@ export function buildSharpenCritZoneLines(
   return lines
 }
 
+function directDamageType(result: DamageCalcResult) {
+  return result.useSharpenFormula ? 'sharpen' : result.baseDamageSource === 'pierce' ? 'pierce' : 'normal'
+}
+
 export function computeDirectBaseChain(p: DamageCalcResult, critMode: DamageEventCritMode = 'expected'): number {
-  const critMultiplier = pickEventCritMultiplier(p, 'direct', critMode)
+  const critMultiplier = pickEventCritMultiplier(p, directDamageType(p), critMode)
   const pathMultiplier = p.useSharpenFormula ? p.sharpenDmgMultiplier : p.pierceDmgMultiplier
   const customMultiplier = customZoneResults(p).reduce((product, zone) => product * zone.value, 1)
   return (
@@ -111,7 +115,7 @@ export function buildAlignedDirectFormulaGroup(
       label: p.useSharpenFormula
         ? zoneLabel(p, 'sharpenCritZone', '锐爆区')
         : zoneLabel(p, 'critMultiplier', '暴击区'),
-      value: formatFormulaNumber(pickEventCritMultiplier(p, 'direct', critMode)),
+      value: formatFormulaNumber(pickEventCritMultiplier(p, directDamageType(p), critMode)),
       tipsKey: 'critMultiplier',
     },
     {
@@ -169,7 +173,7 @@ export function buildAlignedDirectFormulaGroup(
       key: 'directDamageExpected',
       title: '公式',
       terms: [...baseTerms, directZone],
-      result: resultValue ?? formatNumber(pickEventDamage(p, 'direct', critMode)),
+      result: resultValue ?? formatNumber(pickEventDamage(p, directDamageType(p), critMode)),
     }
   }
 
@@ -179,7 +183,7 @@ export function buildAlignedDirectFormulaGroup(
     terms: baseTerms,
     sumMultZones: [directZone, settlementZone],
     baseChainValue: computeDirectBaseChain(p, critMode),
-    result: resultValue ?? formatNumber(pickEventDamage(p, 'direct', critMode)),
+    result: resultValue ?? formatNumber(pickEventDamage(p, directDamageType(p), critMode)),
   }
 }
 

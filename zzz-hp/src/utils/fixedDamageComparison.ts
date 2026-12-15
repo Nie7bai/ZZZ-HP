@@ -32,7 +32,6 @@ export interface FixedDamageComparisonFlow {
 
 export interface FixedDamageComparisonInputs {
   context: Omit<BuffCalculationRuntimeInput['contextInput'], 'hits'>
-  configuredBaseDamageSource?: BuffCalculationRuntimeInput['contextInput']['baseDamageSource']
   panelSources: Record<string, AgentPanelSources>
   flows: FixedDamageComparisonFlow[]
   staggerPhase: BuffCalculationRuntimeInput['staggerPhase']
@@ -148,10 +147,9 @@ export function prepareFixedDamageComparison(
       }
     }
   })
-  const { hits, missingSkillIds } = resolveFlow({
+  const { hits, missingSkillIds, invalidSkillTypes } = resolveFlow({
     slots: flow.slots, teamSlots: context.teamSlots, skillTalentLevelsByAgent: context.skillTalentLevelsByAgent,
     findSkill: id => inputs.skills[id] ?? null, findSkillGroup: id => inputs.skillGroups[id] ?? null,
-    resolveAgentProfession: id => context.agents.find(agent => agent.id === id)?.profession,
   })
   if (replacedWeaponEffects.size > 0 || replacedWeaponBlocks.size > 0) {
     for (const hit of hits) {
@@ -169,6 +167,7 @@ export function prepareFixedDamageComparison(
       } satisfies FlowBuffOverride
     }
   }
+  if (invalidSkillTypes.length) throw new Error(invalidSkillTypes.join('；'))
   if (missingSkillIds.length) throw new Error(`缺少招式或技能组：${missingSkillIds.join('、')}`)
   if (!hits.some(hit => hit.count > 0)) throw new Error('没有可计算事件')
   if (new Set(hits.map(hit => hit.id)).size !== hits.length) throw new Error('流程存在重复的事件编号')

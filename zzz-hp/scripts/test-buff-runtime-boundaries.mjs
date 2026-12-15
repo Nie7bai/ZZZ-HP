@@ -64,7 +64,7 @@ const convert = (id, rest = {}) => createEmptyBuffEffect({ id, stat: 'dmgBonus',
 
 cases.set('K18', async () => {
   for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
-    const f = eventFixture({ mode, damageType: 'direct', effects: [fixed('source', 'atk', 500), convert('derived')] })
+    const f = eventFixture({ mode, damageType: 'normal', effects: [fixed('source', 'atk', 500), convert('derived')] })
     const items = collectAllBuffEffects(f.context.panelContext)
     const source = items.find(item => item.effect.id.endsWith('source'))
     const derived = items.find(item => item.effect.id.endsWith('derived'))
@@ -98,7 +98,7 @@ cases.set('K18', async () => {
 
 cases.set('K20', async () => {
   for (const mode of ['ordinary','extra-slot','extra-team']) {
-    const f = eventFixture({ mode, damageType: 'direct', effects: [fixed('source','atk',500),convert('derived')] })
+    const f = eventFixture({ mode, damageType: 'normal', effects: [fixed('source','atk',500),convert('derived')] })
     const runtime = runtimeFor(f)
     const id = collectAllBuffEffects(f.context.panelContext).find(item => item.effect.id.endsWith('derived')).effect.id
     equal(runtime.getGlobalPanelStages(0).preConvertPanel.atk, 1500)
@@ -124,7 +124,7 @@ cases.set('K20', async () => {
   const a = testAgent('owner'),b = testAgent('power')
   a.mindscapeBuffs = mindscapeWithEffects([convert('self-owner',{applyTarget:'self'})])
   b.mindscapeBuffs = mindscapeWithEffects([convert('self-power',{applyTarget:'self'})])
-  const f = eventFixture({mode:'ordinary',damageType:'direct',effects:[convert('self-owner',{applyTarget:'self'})],agents:[a,b]})
+  const f = eventFixture({mode:'ordinary',damageType:'normal',effects:[convert('self-owner',{applyTarget:'self'})],agents:[a,b]})
   const p = runtimeFor(f).getConfigurationInputs(0,'global').configurationParameters
   const selfItems = collectAllBuffEffects({...f.context.panelContext,mainSlotIndex:1})
   const id = selfItems.find(item=>item.effect.id.endsWith('self-power')).effect.id
@@ -141,7 +141,7 @@ const globalStageCase=cases.get('K20')
 cases.set('K20',async()=>{
   await globalStageCase()
   for(const mode of ['ordinary','extra-slot','extra-team']){
-    const f=eventFixture({mode,damageType:'direct',effects:[
+    const f=eventFixture({mode,damageType:'normal',effects:[
       convert('atk-convert',{stat:'atk',convert:{from:'atk',panelSource:'manual',defaultBase:5000,ratioPercent:10,initialBase:0,cap:null}}),convert('derived'),
     ]})
     const r=runtimeFor(f),id=collectAllBuffEffects(f.context.panelContext).find(i=>i.effect.id.endsWith('derived')).effect.id
@@ -154,7 +154,7 @@ cases.set('K20',async()=>{
   for(const mode of ['ordinary','extra-team']){
     const own=fixed('own-source','atk',500,{applyTarget:'self'})
     const agents=[testAgent('owner'),testAgent('power',{mindscapeBuffs:mindscapeWithEffects([own])})]
-    const f=eventFixture({mode,damageType:'direct',sourceSlot:1,effects:mode==='ordinary'?[own,convert('foreign')]:[convert('foreign')],agents})
+    const f=eventFixture({mode,damageType:'normal',sourceSlot:1,effects:mode==='ordinary'?[own,convert('foreign')]:[convert('foreign')],agents})
     const items=collectAllBuffEffects({...f.context.panelContext,mainSlotIndex:1}),source=items.find(i=>i.effect.id.endsWith('own-source'))
     const selection=createEmptyMultiSlotBuffSelection()
     selection.bySlot[1]={enabledIds:{[source.effect.id]:false},convertInputs:{},stacksByEffectId:{}}
@@ -171,7 +171,7 @@ cases.set('K20',async()=>{
 
 cases.set('K19', async () => {
   for (const mode of ['ordinary','extra-slot','extra-team']) {
-    const f = eventFixture({ mode,damageType:'direct',effects:[
+    const f = eventFixture({ mode,damageType:'normal',effects:[
       convert('manual',{convert:{from:'atk',panelSource:'manual',defaultBase:3000,ratioPercent:10,initialBase:0,cap:null}}),
       fixed('stacks','atk',0,{kind:'stacked',valuePerStack:10,defaultStacks:2,maxStacks:10}),
     ] })
@@ -205,7 +205,7 @@ cases.set('K19', async () => {
     }
     const off=mergeFlowBuffOverride({disabledEffectIds:[id]}, {convertInputsByEffectId:{[id]:7000}})
     equal(runtime.getHitBuffPreview(0,{...f.hits[0],buffOverride:off}).effectAmounts[id],0)
-    const level=eventFixture({mode,damageType:'direct',sourceSlot:1,effects:[convert('level',{convert:{from:'skillLevelBasic',panelSource:'external',ratioPercent:100,initialBase:0,cap:null}})]})
+    const level=eventFixture({mode,damageType:'normal',sourceSlot:1,effects:[convert('level',{convert:{from:'skillLevelBasic',panelSource:'external',ratioPercent:100,initialBase:0,cap:null}})]})
     const lid=collectAllBuffEffects(level.context.panelContext)[0].effect.id
     const lp=runtimeFor(level).getHitBuffPreview(0,{...level.hits[0],buffOverride:{convertInputsByEffectId:{[lid]:9999}}})
     equal(lp.configurationParameters[lid].convertBase.value,12)
@@ -214,7 +214,7 @@ cases.set('K19', async () => {
 
 cases.set('K21', async () => {
   for(const mode of ['ordinary','extra-team']) {
-    const f=eventFixture({mode,damageType:'direct',effects:[fixed('global','dmgBonus',25)]})
+    const f=eventFixture({mode,damageType:'normal',effects:[fixed('global','dmgBonus',25)]})
     const candidate=generatedCandidate(f),attached=candidate.result.extraGains
     const runtime=runtimeFor(f,{mainExternal:candidate.evaluation.external,sourceExtraGains:attached})
     for(const name of ['PanelCalcSection','OptimalAffixAllocSection']) {
@@ -245,7 +245,7 @@ async function checkRealPageRouting(mode='ordinary') {
   const memory=new Map(),storage={getItem:key=>memory.get(key)??null,setItem:(key,value)=>memory.set(key,String(value)),removeItem:key=>memory.delete(key)}
   globalThis.window={addEventListener(){},removeEventListener(){},localStorage:storage}
   globalThis.document={addEventListener(){},removeEventListener(){},visibilityState:'visible'}
-  const f=eventFixture({mode,damageType:'direct',effects:[fixed('page-global','dmgBonus',25)]}),pinia=createPinia(),store=useCalculatorBuffStore(pinia)
+  const f=eventFixture({mode,damageType:'normal',effects:[fixed('page-global','dmgBonus',25)]}),pinia=createPinia(),store=useCalculatorBuffStore(pinia)
   store.agents=f.agents;store.wengines=[];store.driveDiscs=[];store.bangboos=[f.context.panelContext.bangboo];store.loaded=true;store.customSkills=[{...f.skill,baseMult:100}]
   const url=urlFor('DamageCalcPage'),imports=await loadVueSetupImports(url)
   imports['@/api/crisisAssault']={...imports['@/api/crisisAssault'],fetchCrisisAssaultPhases:async()=>[]}
@@ -282,7 +282,7 @@ async function checkRealPageRouting(mode='ordinary') {
     // A second independent fixture: selected panel itself is the conversion base.
     const derived=convert('page-convert',{convert:{from:'atk',panelSource:'external',ratioPercent:10,initialBase:0,cap:null}})
     if(mode==='ordinary')store.agents=[{...f.agents[0],mindscapeBuffs:mindscapeWithEffects([derived])},f.agents[1]]
-    else mounted.vm.extraGains=eventFixture({mode,damageType:'direct',effects:[derived]}).extraGains
+    else mounted.vm.extraGains=eventFixture({mode,damageType:'normal',effects:[derived]}).extraGains
     await nextTick()
     for(const [external,amount] of [[3000,300],[4000,400]]){
       mounted.vm.skillFlowPanelSource='allocation'
@@ -315,7 +315,7 @@ cases.set('K21',async()=>{await sectionRoutingCase();for(const mode of ['ordinar
 
 cases.set('K22', async () => {
   for (const mode of ['ordinary','extra-team']) {
-    const f=eventFixture({mode,damageType:'direct',effects:[fixed('modal-gain','dmgBonus',25)]}),runtime=runtimeFor(f),d=runtime.getHitDetail(f.hits[0]);
+    const f=eventFixture({mode,damageType:'normal',effects:[fixed('modal-gain','dmgBonus',25)]}),runtime=runtimeFor(f),d=runtime.getHitDetail(f.hits[0]);
     const pinia=createPinia(),store=useCalculatorBuffStore(pinia);store.customSkills=[f.skill];store.agents=f.agents;store.loaded=true;
     const url=urlFor('SkillFlowSection'),previousWindow=globalThis.window,previousDocument=globalThis.document;
     globalThis.window={addEventListener(){},removeEventListener(){}};globalThis.document={addEventListener(){},removeEventListener(){}};
@@ -329,8 +329,8 @@ cases.set('K22', async () => {
       prepared:[{id:'prepared',skillId:'event-skill',skillSource:'custom',anomalyPowerAgentId:'power',triggerAgentId:'trigger'}],
     })
     const runtime=runtimeFor(f)
-    for(const [damageType,element,expected] of [['direct',null,0],['direct','电',25],['attributeAnomaly',null,25],['attributeAnomaly','火',0],['attributeAnomaly',null,25]]){
-      const hit={...f.hits[0],skill:{...f.hits[0].skill,damageType},damageKind:damageType==='direct'?'direct':'anomaly',elementOverride:element,multOverrides:{directDmgMult:100,attributeAnomalyMult:100}}
+    for(const [damageType,element,expected] of [['normal',null,0],['normal','电',25],['attributeAnomaly',null,25],['attributeAnomaly','火',0],['attributeAnomaly',null,25]]){
+      const hit={...f.hits[0],skill:{...f.hits[0].skill,damageType},damageKind:damageType==='normal'?'direct':'anomaly',elementOverride:element,multOverrides:{directDmgMult:100,attributeAnomalyMult:100}}
       const d=runtime.getHitDetail(hit), preview=runtime.getHitBuffPreview(0,hit),tips=buildEventValueTips(d)
       const key=collectAllBuffEffects(f.context.panelContext).find(i=>i.effect.id.endsWith('electric')).effect.id
       equal(preview.effectAmounts[key],expected)
@@ -341,7 +341,7 @@ cases.set('K22', async () => {
       if(expected===25) {ok(general.includes('25'));ok(!general.includes('40'))}
     }
     {
-      const f=eventFixture({mode,damageType:'direct',sourceSlot:1,effects:[fixed('indirect-source','atk',500,{applyTarget:'self'}),convert('indirect-derived')]})
+      const f=eventFixture({mode,damageType:'normal',sourceSlot:1,effects:[fixed('indirect-source','atk',500,{applyTarget:'self'}),convert('indirect-derived')]})
       if(mode!=='ordinary')f.extraGains.find(gain=>gain.effects.some(effect=>effect.id==='indirect-source')).applySlot=1
       const detail=runtimeFor(f).getHitDetail({...f.hits[0],multOverrides:{directDmgMult:100}}),tips=buildEventValueTips(detail)
       equal(detail.evaluation.result.baseDamage,1000)
@@ -360,7 +360,7 @@ cases.set('K22', async () => {
       equal(detail.evaluation.result[key],1.25,mode+' '+damageType+' actual typed bonus')
       ok(JSON.stringify(tips[key]).includes('25%'),mode+' '+damageType+' typed bonus source must retain aliased owner/trigger view: '+JSON.stringify(tips[key]))
     }
-    for(const damageType of ['direct','sharpen','attributeAnomaly','anomalyRelease','disorder','turbulence','radiance']){
+    for(const damageType of ['normal','sharpen','attributeAnomaly','anomalyRelease','disorder','turbulence','radiance']){
       const fixture=eventFixture({mode,damageType,effects:[fixed('actual','dmgBonus',25),fixed('unused','energyRegen',50)],
         agents:[testAgent('owner',{element:damageType==='radiance'?'流明':damageType==='turbulence'?'风':'火'}),testAgent('power',{element:'电'})]})
       const r=runtimeFor(fixture),hit={...fixture.hits[0],multOverrides:{directDmgMult:100,attributeAnomalyMult:100,anomalyReleaseMult:100,radianceMult:100}}
@@ -369,14 +369,14 @@ cases.set('K22', async () => {
       const tips=buildEventValueTips(d), zones=buildEventZoneDisplay(d)
       ok(zones.length>0)
       for(const zone of zones){ok(Array.isArray(zone.groups),damageType+' shared zone groups '+zone.label);for(const slot of zone.sourceSlots)ok(d.evaluation.damageInputUsages.some(u=>u.usedView!=='convertSourcePanel'&&d.evaluation.viewSnapshots[u.viewKey].slotIndex===slot))}
-      if(damageType==='direct') {const base=zones.find(row=>row.label==='面板攻击力');ok(base.sourceLabel.includes('owner'));ok(!base.sourceLabel.includes('power'))}
+      if(damageType==='normal') {const base=zones.find(row=>row.label==='面板攻击力');ok(base.sourceLabel.includes('owner'));ok(!base.sourceLabel.includes('power'))}
       for(const record of d.evaluation.effectRecords)if(record.convertBase?.sourceViewKey)ok(d.evaluation.viewSnapshots[record.convertBase.sourceViewKey])
       ok(!JSON.stringify(tips).includes('回能效率 +50'))
       equal(r.getHitNumbers(hit).total,d.evaluation.total)
       const url=urlFor('DamageResultDetail'),mounted=mountVueSetup(url,{imports:await loadVueSetupImports(url),expose:['valueTips'],props:{
         sourceTips:tips,calcParts:d.evaluation.result,finalPanel:d.evaluation.finalPanel,externalPanel:d.evaluation.external,
         sources:d.evaluation.breakdown.sources,pierceMod:d.evaluation.breakdown.totalMods.pierce,piercePower:d.evaluation.piercePower,
-        enemyInput:d.enemyInput,isMb:d.isMb,show:damageType==='direct'||damageType==='sharpen'?'direct':'anomaly',anomalySubKind:d.evaluation.anomalySubKind,
+        enemyInput:d.enemyInput,isMb:d.isMb,show:damageType==='normal'||damageType==='sharpen'?'direct':'anomaly',anomalySubKind:d.evaluation.anomalySubKind,
       }})
       try {deepEqual(mounted.vm.valueTips,tips)} finally {mounted.unmount()}
     }
@@ -385,7 +385,7 @@ cases.set('K22', async () => {
 
 cases.set('K23', async () => {
   for(const mode of ['ordinary','extra-team']){
-    const f=eventFixture({mode,damageType:'direct',effects:[convert('manual',{convert:{from:'atk',panelSource:'manual',defaultBase:1000,ratioPercent:10,initialBase:0,cap:null}})]})
+    const f=eventFixture({mode,damageType:'normal',effects:[convert('manual',{convert:{from:'atk',panelSource:'manual',defaultBase:1000,ratioPercent:10,initialBase:0,cap:null}})]})
     const item=collectAllBuffEffects(f.context.panelContext)[0], selection=createEmptyMultiSlotBuffSelection()
     selection.team.enabledIds[item.effect.id]=false
     const runtime=runtimeFor(f,{contextInput:{slotBuffSelections:selection}})
@@ -415,7 +415,7 @@ cases.set('K23', async () => {
 })
 
 cases.set('K24', async () => {
-  const f=eventFixture({damageType:'direct',sourceSlot:1,effects:[convert('level',{convert:{from:'skillLevelBasic',panelSource:'external',ratioPercent:100,initialBase:0,cap:null}})]})
+  const f=eventFixture({damageType:'normal',sourceSlot:1,effects:[convert('level',{convert:{from:'skillLevelBasic',panelSource:'external',ratioPercent:100,initialBase:0,cap:null}})]})
   const state=reactive(runtimeInput(f,{contextInput:{skillTalentLevelsByAgent:{power:{basic:8}}}}))
   const current=computed(()=>createBuffCalculationRuntime(state)),hit={...f.hits[0],multOverrides:{directDmgMult:100}}
   const before=current.value, n1=before.getHitNumbers(hit)
@@ -436,7 +436,7 @@ cases.set('K24', async () => {
 const identityCase=cases.get('K24')
 cases.set('K24',async()=>{
   await identityCase()
-  const f=eventFixture({mode:'extra-team',damageType:'direct',effects:[fixed('display-gain','dmgBonus',25)]})
+  const f=eventFixture({mode:'extra-team',damageType:'normal',effects:[fixed('display-gain','dmgBonus',25)]})
   f.hits=f.hits.map(hit=>({...hit,multOverrides:{directDmgMult:100}}));f.context.hits=f.hits
   let lastDisplay,lastSource
   const mounted=await mountSection('OptimalAffixAllocSection',f,{
@@ -483,7 +483,7 @@ cases.set('K24',async()=>{
 cases.set('K25', async () => {
   const pairs=new Map()
   for(const mode of ['ordinary','extra-slot','extra-team']){
-    const f=eventFixture({mode,damageType:'direct',effects:[fixed('source','atk',500),convert('derived')]})
+    const f=eventFixture({mode,damageType:'normal',effects:[fixed('source','atk',500),convert('derived')]})
     const input=reactive(runtimeInput(f)),before=JSON.stringify(input),team=input.contextInput.teamSlots,slot=team[0]
     const runtime=createBuffCalculationRuntime(input), item=collectAllBuffEffects(f.context.panelContext).find(i=>i.effect.id.endsWith('source'))
     const a={...f.hits[0],multOverrides:{directDmgMult:100},buffOverride:{disabledEffectIds:[item.effect.id]}},b={...f.hits[1],multOverrides:{directDmgMult:100}}

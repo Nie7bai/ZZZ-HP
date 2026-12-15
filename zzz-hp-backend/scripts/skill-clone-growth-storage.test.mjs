@@ -10,7 +10,7 @@ import {
 import { getSkills, importCalculatorBuffs, saveSkill } from '../src/controllers/calculatorBuffController.js'
 
 const base = {
-  agentId: 'p1b-agent', source: 'preset', name: '源招式', damageType: 'direct',
+  agentId: 'p1b-agent', source: 'preset', name: '源招式', damageType: 'normal',
   skillTypes: ['basic'], baseMult: 250, settlementMult: 0,
   multiplierMode: 'fixed', multiplierCorrectionPercent: 100, isPolarDisorder: false,
   element: '物理', ownerGroupId: null, note: '',
@@ -79,7 +79,7 @@ function memoryPool(t, records = []) {
 }
 test('同值保存保持稳定初始版本，有效字段变化才分配新版本', async (t) => {
   const rows = memoryPool(t, [{
-    id: 'sk-a', agent_id: base.agentId, name: base.name, damage_type: 'direct',
+    id: 'sk-a', agent_id: base.agentId, name: base.name, damage_type: 'normal',
     skill_types: '["basic"]', base_mult: 250, settlement_mult: 0,
     element: '物理', owner_group_id: null, note: '', creation_source: 'manual',
     clone_relation_mode: 'none',
@@ -118,7 +118,7 @@ test('管理员保存显式成长按 Lv.12 生成参考倍率，非法成长拒�
 
 test('源缺失的持续跟随副本只保存名称和自己的新版本，保留关系', async (t) => {
   const rows = memoryPool(t, [{
-    id: 'sk-follow', agent_id: base.agentId, name: '旧名称', damage_type: 'direct',
+    id: 'sk-follow', agent_id: base.agentId, name: '旧名称', damage_type: 'normal',
     skill_types: '["basic"]', base_mult: 250, element: '物理', creation_source: 'clone',
     clone_relation_mode: 'follow', cloned_from_skill_id: 'missing-source',
     definition_revision: 'copy-rev',
@@ -138,11 +138,11 @@ test('源缺失的持续跟随副本只保存名称和自己的新版本，保�
 
 test('源仅改名不改变跟随副本版本，源有效定义变化时同一边界更新副本版本', async (t) => {
   const rows = memoryPool(t, [{
-    id: 'sk-source', agent_id: base.agentId, name: base.name, damage_type: 'direct',
+    id: 'sk-source', agent_id: base.agentId, name: base.name, damage_type: 'normal',
     skill_types: '["basic"]', base_mult: 250, element: '物理', creation_source: 'manual',
     clone_relation_mode: 'none', definition_revision: 'rev-source-1',
   }, {
-    id: 'sk-copy', agent_id: base.agentId, name: '副本', damage_type: 'direct',
+    id: 'sk-copy', agent_id: base.agentId, name: '副本', damage_type: 'normal',
     skill_types: '["basic"]', base_mult: 250, element: '物理', creation_source: 'clone',
     clone_relation_mode: 'follow', cloned_from_skill_id: 'sk-source',
     definition_revision: 'rev-copy-1',
@@ -178,7 +178,7 @@ test('快照入口保留新导入显式版本并接收已校验的缺源副本',
 })
 test('已迁移的成长记录在无关字段更新时保留倍率口径与原参考值', async (t) => {
   const rows = memoryPool(t, [{
-    id: 'sk-legacy', agent_id: base.agentId, name: '旧成长', damage_type: 'direct',
+    id: 'sk-legacy', agent_id: base.agentId, name: '旧成长', damage_type: 'normal',
     skill_types: '["basic"]', base_mult: 310, settlement_mult: 0,
     element: '物理', owner_group_id: null, note: '', mult_source: 'nanoka',
     damage_percentage: 20000, damage_percentage_growth: 1000,
@@ -198,11 +198,11 @@ test('已迁移的成长记录在无关字段更新时保留倍率口径与原�
 })
 test('删除只移除指定行，源缺失的副本仍可读回身份与关系', async (t) => {
   const rows = memoryPool(t, [{
-    id: 'sk-remove-source', agent_id: base.agentId, name: '待删源', damage_type: 'direct',
+    id: 'sk-remove-source', agent_id: base.agentId, name: '待删源', damage_type: 'normal',
     skill_types: '["basic"]', base_mult: 250, element: '物理', creation_source: 'manual',
     clone_relation_mode: 'none', definition_revision: 'rev-remove',
   }, {
-    id: 'sk-kept-copy', agent_id: base.agentId, name: '保留副本', damage_type: 'direct',
+    id: 'sk-kept-copy', agent_id: base.agentId, name: '保留副本', damage_type: 'normal',
     skill_types: '["basic"]', base_mult: 250, element: '物理', creation_source: 'clone',
     clone_relation_mode: 'snapshot', cloned_from_skill_id: 'sk-remove-source',
     clone_source_revision: 'rev-remove', definition_revision: 'copy-own',
@@ -270,7 +270,7 @@ test('普通管理新建始终是自建来源，已有招式不存在时不能�
 
 test('显式成长模式同值保存保留 Nanoka 已导入的参考倍率和版本', async (t) => {
   memoryPool(t, [{
-    id: 'imported-growth', agent_id: base.agentId, name: base.name, damage_type: 'direct',
+    id: 'imported-growth', agent_id: base.agentId, name: base.name, damage_type: 'normal',
     skill_types: '["basic"]', base_mult: 350, settlement_mult: 0,
     element: '物理', owner_group_id: null, note: '', mult_source: 'nanoka',
     damage_percentage: 20000, damage_percentage_growth: 1000, creation_source: 'nanoka',

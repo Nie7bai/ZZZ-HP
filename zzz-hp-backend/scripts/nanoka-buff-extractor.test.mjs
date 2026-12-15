@@ -605,8 +605,8 @@ test('二影烬痕积攒量提升拆为自身与仅队友两条，解析、保�
   const categories = ['basic', 'ultimate', 'special']
   const anchors = names.map((name, index) => ({ id: `anchor-${index}`, name, categoryId: categories[index], agentId: agent.id }))
   const skillTypesByCategory = { basic: ['basic'], ultimate: ['ultimate'], special: ['special'] }
-  const skills = names.map((name, index) => ({ id: 'skill-' + index, name, agentId: agent.id, damageType: 'direct', skillTypes: skillTypesByCategory[categories[index]], buffAnchorId: anchors[index].id }))
-  skills.push({ id: 'skill-destruction', name: '毁伤段', agentId: agent.id, damageType: 'direct', skillTypes: ['destruction'], buffAnchorId: null })
+  const skills = names.map((name, index) => ({ id: 'skill-' + index, name, agentId: agent.id, damageType: 'normal', skillTypes: skillTypesByCategory[categories[index]], buffAnchorId: anchors[index].id }))
+  skills.push({ id: 'skill-destruction', name: '毁伤段', agentId: agent.id, damageType: 'normal', skillTypes: ['destruction'], buffAnchorId: null })
   const core = '测试者发动[普通攻击：先声]、[终结技：「微光，共鸣」]命中敌人造成伤害时，均可使目标积攒<Term:1000061></Term>，[烬痕]量等同于招式造成的实际伤害的60%；全队代理人造成的[毁伤]也可使目标积攒等同于该次实际伤害40%的[烬痕]。'
   const secondMindscape = '测试者发动其他招式命中敌人造成锐化伤害时，也可使目标积攒<Term:1000061></Term>，积攒量等同于该次实际伤害的30%；全队触发<Term:3000039></Term>和测试者使敌人积攒[烬痕]时，最终结算的[烬痕]量提升35%。'
   const fourthMindscape = '[烬痕]积攒量提升效果额外提升65%，每180秒内最多触发一次；测试者造成的伤害提升10%。'
@@ -1199,7 +1199,7 @@ test('同类型的多个点名目标逐个匹配，缺失目标保留原文等�
 test('明确点名且限制异放时按伤害类型挑选同名事件', () => {
   const name = '普通攻击：同名事件'
   const skills = [
-    { id: 'direct', agentId: '1041', name, damageType: 'direct', skillTypes: ['basic'] },
+    { id: 'direct', agentId: '1041', name, damageType: 'normal', skillTypes: ['basic'] },
     { id: 'release', agentId: '1041', name, damageType: 'anomalyRelease', skillTypes: [] },
     { id: 'other', agentId: 'another', name, damageType: 'anomalyRelease', skillTypes: [] },
   ]
@@ -1214,7 +1214,7 @@ test('采集多候选经手选后用同一个 Skill.id 重解析、预览和写�
   const name = '普通攻击：指定招式'
   const rawText = `[${name}]造成的伤害提升12%`
   const candidateRows = ['candidate-a', 'candidate-b'].map((id) => ({
-    id, agent_id: local.id, name, damage_type: 'direct', skill_types: '["basic"]',
+    id, agent_id: local.id, name, damage_type: 'normal', skill_types: '["basic"]',
     base_mult: 100, multiplier_mode: 'fixed', multiplier_correction_percent: 100, is_polar_disorder: 0,
   }))
   const writes = []

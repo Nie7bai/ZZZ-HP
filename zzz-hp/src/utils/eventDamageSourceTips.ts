@@ -15,7 +15,7 @@ import { resolveAnomalyBaseWithMutation } from '@/utils/anomalyFormulaDisplay'
 import { buildDirectBaseChainFactorLabels, buildDirectDamageExpectedProcessItems, buildSharpenCritZoneLines, computeDirectBaseChain, formatEvaluatedSkillMultiplier, formatDirectDmgMultZoneFormula, formatSettlementDmgMultZoneFormula } from '@/utils/directDamageDisplay'
 import { normalizeDamageEnemyInput, resolveEnemyResistanceForElement } from '@/utils/enemyResistance'
 import { skillEventMultiplierSource } from '@/utils/skillMultiplierDisplay'
-import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
+import { ADDITIONAL_DAMAGE_LABEL, isDirectSkillType } from '@shared/skillDefinition.js'
 
 export type ValueTipsKey =
   | 'baseDamage'
@@ -149,7 +149,7 @@ function fixedFinalMultiplierTips(
 export function buildEventValueTips(calculation: SkillFlowCalculationDetail): Record<ValueTipsKey, StatSourceGroup[]> {
   const d = calculation.evaluation
   /** 异常类伤害：防御区的穿透与减防分别来自两个固定身份，不再用面板名标注 */
-  const anomalyLine = d.kind !== 'direct' && d.kind !== 'sharpen'
+  const anomalyLine = !isDirectSkillType(d.kind)
   if (!d.damageInputUsages || !d.effectRecords || !d.viewSnapshots) throw new Error('Incomplete event source contract')
   // 间接来源记录解释转模基数，不作为伤害公式直接读取的面板字段。
   const usages = d.damageInputUsages.filter(usage => usage.usedView !== 'convertSourcePanel')
@@ -201,7 +201,7 @@ export function buildEventValueTips(calculation: SkillFlowCalculationDetail): Re
   const additionalTrigger = project(usages.filter(u => u.resultKey === 'additionalDamageBase'))
   const props = {
     calcParts: d.result, enemyInput: calculation.enemyInput, isMb: calculation.isMb,
-    show: d.kind === 'direct' || d.kind === 'sharpen' ? 'direct' : 'anomaly',
+    show: isDirectSkillType(d.kind) ? 'direct' : 'anomaly',
     piercePower: d.piercePower, producerAgentLabel: d.producerAgentLabel,
     mutationAgentLabel: d.mutationAgentLabel, mutationExternalPanel: mutation.external,
     mutationFinalPanel: mutation.panel, mutationSources: mutation.sources,
@@ -767,7 +767,7 @@ const disorderFormulaParts = (() => {
         {
           label: '乘区说明',
           items: [
-            '直伤链最后一道独立乘区：普通直伤 / 命破 / 锋御都生效，异常链不受影响',
+            '直伤和异常类伤害都在最后乘一次（1 + 最终伤害% / 100）',
           ],
         },
         ...buildStatSourceGroups({
@@ -1641,7 +1641,7 @@ function pickExpectedDamageOf(
   evaluation: SkillFlowCalculationDetail['evaluation'],
 ): number {
   const result = evaluation.result
-  if (evaluation.kind === 'direct' || evaluation.kind === 'sharpen') {
+  if (isDirectSkillType(evaluation.kind)) {
     return result.directDamageExpected
   }
   switch (evaluation.anomalySubKind) {
@@ -1662,7 +1662,7 @@ function pickExpectedDamageOf(
 function expectedDamageTipsKey(
   evaluation: SkillFlowCalculationDetail['evaluation'],
 ): ValueTipsKey {
-  if (evaluation.kind === 'direct' || evaluation.kind === 'sharpen') return 'directDamageExpected'
+  if (isDirectSkillType(evaluation.kind)) return 'directDamageExpected'
   switch (evaluation.anomalySubKind) {
     case 'attributeAnomaly':
       return 'attributeAnomalyExpected'
@@ -1766,7 +1766,7 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
     calculation.teamAgentIds.includes(EMBER_MARK_ZONE_AGENT_ID)
       ? emberZone.value
       : null
-  const directLike = d.kind === 'direct' || d.kind === 'sharpen'
+  const directLike = isDirectSkillType(d.kind)
   const expectedTipsKey = expectedDamageTipsKey(d)
   const expectedDamage = pickExpectedDamageOf(d)
   const actualDamage = emberFactor ? expectedDamage / emberFactor : expectedDamage
@@ -1867,7 +1867,7 @@ export function buildEventZoneDisplay(calculation: SkillFlowCalculationDetail): 
     // 易伤区三个名字（易伤区 / 直伤易伤区 / 非直伤易伤区）其实是同一个乘区，
     // 格子只显示「易伤区」，来源弹层按伤害类型取对应的那一档
     if(row.label==='易伤区'&&!d.result.remielSelfRadianceActive){
-      key=d.kind==='direct'||d.kind==='sharpen'?'directVulnerableMultiplier':'anomalyVulnerableMultiplier'
+      key=isDirectSkillType(d.kind)?'directVulnerableMultiplier':'anomalyVulnerableMultiplier'
     }
     if(!key)throw new Error('Unmapped event zone: '+row.label)
     const selected=finalResult?usages:usages.filter(usage=>usage.resultKey===key||

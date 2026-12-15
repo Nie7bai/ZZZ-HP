@@ -115,7 +115,7 @@ export function skillFingerprint(
     name: String(skill.name ?? '').trim(),
     agentId: String(skill.agentId ?? ''),
     element: String(skill.element ?? ''),
-    damageType: String(migrateAttributeAnomalyTypeValue(skill.damageType ?? 'direct')),
+    damageType: String(migrateAttributeAnomalyTypeValue(skill.damageType)),
     skillTypes: types,
     note: migrateAttributeAnomalyNoteText(String(skill.note ?? '').trim()),
     baseMult: Number(skill.baseMult) || 0,

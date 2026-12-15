@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 const backend = new URL('../', import.meta.url)
 const template = {
-  agentId: 'fixture-cli', source: 'preset', name: '招式', damageType: 'direct',
+  agentId: 'fixture-cli', source: 'preset', name: '招式', damageType: 'normal',
   skillTypes: ['basic'], baseMult: 250, creationSource: 'manual', cloneRelationMode: 'none',
   multiplierMode: 'fixed', multiplierTalentLevelKey: null, clonedFromSkillId: null, cloneSourceRevision: null,
 }

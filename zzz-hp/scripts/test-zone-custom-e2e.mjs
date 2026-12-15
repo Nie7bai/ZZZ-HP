@@ -47,7 +47,7 @@ function check(name, run) {
 function makeFixture() {
   const fixture = eventFixture({
     mode: 'ordinary',
-    damageType: 'direct',
+    damageType: 'normal',
     effects: [
       createEmptyBuffEffect({
         id: 'smoke-bonus',
@@ -204,7 +204,7 @@ function providerFixture() {
   ]
   const fixture = eventFixture({
     mode: 'ordinary',
-    damageType: 'direct',
+    damageType: 'normal',
     effects: [
       createEmptyBuffEffect({
         id: 'owner-smoke-bonus',
@@ -252,7 +252,7 @@ check('all：本夹具无环境来源时与 team 一致', () => {
 check('team 不含无槽位来源（额外增益），all 含', () => {
   const extraFixture = eventFixture({
     mode: 'extra-team',
-    damageType: 'direct',
+    damageType: 'normal',
     effects: [createEmptyBuffEffect({
       id: 'extra-smoke-bonus',
       stat: 'custom:smokeBonus',
@@ -299,7 +299,7 @@ const effects = [
 ].map((effect) => createEmptyBuffEffect({ ...effect, enabledDefault: true, applyTarget: 'team' }))
 
 const paths = [
-  ['direct', 1.2],
+  ['normal', 1.2],
   ['attributeAnomaly', 1.3],
   ['radiance', 1.2],
 ].map(([damageType, emberFactor]) => {
@@ -380,7 +380,7 @@ for (const { damageType, emberFactor, fixture, hit, baseline } of paths) {
     // 乘区组成的行序与格子一致：自定义乘区排尾段（一布之力区 → 烬痕区），不再排开头
     const tips = buildEventValueTips(detail)
     const tipKey =
-      damageType === 'direct'
+      damageType === 'normal'
         ? 'directDamageExpected'
         : damageType === 'attributeAnomaly'
           ? 'attributeAnomalyExpected'
@@ -391,7 +391,7 @@ for (const { damageType, emberFactor, fixture, hit, baseline } of paths) {
     const emberIndex = composition.items.findIndex((item) => item.startsWith('烬痕区'))
     assert.ok(booIndex > 0, `${damageType} 一布之力区不在尾段：${composition.items.join(' | ')}`)
     assert.ok(emberIndex > booIndex, `${damageType} 烬痕区应在自定义乘区最后：${composition.items.join(' | ')}`)
-    if (damageType === 'direct') {
+    if (damageType === 'normal') {
       const totalIndex = composition.items.findIndex((item) => item.startsWith('合计'))
       assert.ok(totalIndex > emberIndex, `${damageType} 合计应在最后：${composition.items.join(' | ')}`)
     }
@@ -400,7 +400,7 @@ for (const { damageType, emberFactor, fixture, hit, baseline } of paths) {
 
 check('无流程的面板结果与词条计算同样采用普通独立乘区', () => {
   const fixture = eventFixture({
-    mode: 'extra-team', damageType: 'direct', effects,
+    mode: 'extra-team', damageType: 'normal', effects,
     panels: { owner: makePanel({ atk: 1500, directDmgMult: 100 }), power: makePanel() },
   })
   const context = { ...fixture.context, hits: [] }
@@ -449,7 +449,7 @@ check('挽昼二影两条增益按自身与仅队友分别结算，换位后仍�
   const configuration = adaptZoneSchemes({ version: 1, definitions, schemes })
   function run(rank, extraEffects = [], moveProvider = false) {
     const testAgents = moveProvider ? [teammate, sunbringer, secondTeammate] : [sunbringer, teammate, secondTeammate]
-    const fixture = eventFixture({ mode: 'extra-team', damageType: 'direct', effects: extraEffects,
+    const fixture = eventFixture({ mode: 'extra-team', damageType: 'normal', effects: extraEffects,
       agents: testAgents, panels: Object.fromEntries(testAgents.map(({ id }) => [id, makePanel()])) })
     const teamSlots = testAgents.map(({ id }) => testSlot(id, id === sunbringer.id ? rank : 0))
     const { hits } = resolveFlow({
@@ -463,7 +463,7 @@ check('挽昼二影两条增益按自身与仅队友分别结算，换位后仍�
         }
       }),
       findSkill: (id) => skillById.get(id) ?? null,
-      resolveAgentProfession: (id) => testAgents.find((agent) => agent.id === id)?.profession,
+
       skillSubcategories,
     })
     assert.equal(hits.length, eventSkills.length)

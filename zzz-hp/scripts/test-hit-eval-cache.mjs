@@ -94,7 +94,7 @@ console.log('== 招式指纹 ==')
     ['multOverrides', { multOverrides: { directDmgMult: 1 } }],
     ['panelMods', { panelMods: { dmgBonus: 1 } }],
     ['skill.id', { skill: { ...baseHit.skill, id: 'dev-2' } }],
-    ['skill.damageType', { skill: { ...baseHit.skill, damageType: 'direct' } }],
+    ['skill.damageType', { skill: { ...baseHit.skill, damageType: 'normal' } }],
     ['skill.baseMult', { skill: { ...baseHit.skill, baseMult: 101 } }],
     ['skill.baseMultFactor', { skill: { ...baseHit.skill, baseMultFactor: 101 } }],
     ['skill.settlementMult', { skill: { ...baseHit.skill, settlementMult: 1 } }],
@@ -233,7 +233,7 @@ console.log('== K17：来源角色技能等级 → 上下文身份（真实 Pane
       applyTarget: 'team',
       convert: { from: 'skillLevelBasic', panelSource: 'external', ratioPercent: 100, initialBase: 0, cap: null },
     })
-    const fixture = eventFixture({ mode, damageType: 'direct', sourceSlot: 1, effects: [effect] })
+    const fixture = eventFixture({ mode, damageType: 'normal', sourceSlot: 1, effects: [effect] })
     const hit = fixture.hits[0]
     hit.multOverrides = { ...hit.multOverrides, directDmgMult: 100 }
 
@@ -343,7 +343,7 @@ console.log('== K12：逐轴失效（真实 Panel 签名 + 生产键） ==')
       applyTarget: 'team',
       convert: { from: 'skillLevelBasic', panelSource: 'external', ratioPercent: 100, initialBase: 0, cap: null },
     })
-    const fixture = eventFixture({ mode: 'ordinary', damageType: 'direct', sourceSlot: 1, effects: [effect] })
+    const fixture = eventFixture({ mode: 'ordinary', damageType: 'normal', sourceSlot: 1, effects: [effect] })
     const hit = fixture.hits[0]
     hit.multOverrides = { ...hit.multOverrides, directDmgMult: 100 }
     const levels = reactive({ power: { basic: 8 } })

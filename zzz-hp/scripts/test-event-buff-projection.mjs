@@ -322,7 +322,7 @@ console.log('== K9 身份与恰好一次（固定攻击 +50，全局 1000 → 10
     id: 'exactly-once', stat: 'atk', value: 50, kind: 'fixed', enabledDefault: true, applyTarget: 'self',
   })
   const fixture = eventFixture({
-    mode: 'ordinary', damageType: 'direct', effects: [effect],
+    mode: 'ordinary', damageType: 'normal', effects: [effect],
     agents: [testAgent('owner', { profession: '强攻' })],
   })
   const hit = fixture.hits[0]
@@ -373,7 +373,7 @@ console.log('== K4 配置参数路径（未启用也能解析；基数与折算�
     convert: { from: 'atk', panelSource: 'manual', defaultBase: 1000, ratioPercent: 10, initialBase: 0, cap: null },
   })
   const fixture = eventFixture({
-    damageType: 'direct',
+    damageType: 'normal',
     effects: [manual],
     agents: [testAgent('owner', { profession: '强攻' })],
   })
@@ -413,7 +413,7 @@ console.log('== K4 配置参数路径（未启用也能解析；基数与折算�
     convert: { from: 'skillLevelBasic', panelSource: 'external', ratioPercent: 10, initialBase: 0, cap: null },
   })
   const levelFixture = eventFixture({
-    damageType: 'direct',
+    damageType: 'normal',
     effects: [levelConvert],
     agents: [testAgent('owner', { profession: '强攻' })],
   })
@@ -436,7 +436,7 @@ for (const mode of ['ordinary', 'extra-team']) {
   for (const sourceMode of ['config', 'allocation', 'sweep']) {
     const effect = createEmptyBuffEffect({ id: 'source-convert', kind: 'convert', stat: 'dmgBonus', enabledDefault: true, applyTarget: 'team',
       convert: { from: 'atk', panelSource: 'external', ratioPercent: 10, initialBase: 0, cap: null } })
-    const fixture = eventFixture({ mode, damageType: 'direct', effects: [effect] })
+    const fixture = eventFixture({ mode, damageType: 'normal', effects: [effect] })
     const counts = createEmptyAffixCounts()
     counts.atkFlat = sourceMode === 'allocation' ? 1000 / 19 : 2000 / 19
     const generated = entryRollsToEvalInput([{ id: 'candidate-gain', label: 'candidate', target: gainTarget('dmgBonus'), perRoll: 10 }], { 'candidate-gain': sourceMode === 'allocation' ? 1 : 2 })
@@ -565,7 +565,7 @@ console.log('== K4 真实 SFC 输入模型（行级弹窗读共享参数） ==')
   }
   // 禁用行：配置参数仍可解析（行级禁用不得把配置参数一起过滤掉）
   const disabledFixture = eventFixture({
-    damageType: 'direct',
+    damageType: 'normal',
     effects: [
       createEmptyBuffEffect({
         id: 'row-disabled',

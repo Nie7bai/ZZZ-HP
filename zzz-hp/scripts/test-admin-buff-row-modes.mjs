@@ -219,7 +219,7 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
       '@/components/common/NumberStepper.vue': await compile('common/NumberStepper'),
     })
     const IntrinsicFields = await compile('calculator/SkillIntrinsicMultipliersFields')
-    const a = { id: 'r8-skill-a', name: '同名招式', agentId: 'owner', source: 'preset', damageType: 'direct', skillTypes: ['basic'], baseMult: 100,
+    const a = { id: 'r8-skill-a', name: '同名招式', agentId: 'owner', source: 'preset', damageType: 'normal', skillTypes: ['basic'], baseMult: 100,
       multiplierMode: 'fixed', multiplierTalentLevelKey: null, multiplierCorrectionPercent: 100, isPolarDisorder: false }
     const pinia = createPinia()
     const store = useCalculatorBuffStore(pinia)

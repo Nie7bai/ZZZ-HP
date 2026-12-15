@@ -26,7 +26,7 @@ const currentSkill = {
   id: 'skill-current-1',
   name: '现行固定招式',
   agentId: 'agent-1',
-  damageType: 'direct',
+  damageType: 'normal',
   skillTypes: ['basic'],
   baseMult: 250,
   multiplierMode: 'fixed',
@@ -38,7 +38,7 @@ const legacySkill = {
   id: 'skill-legacy-1',
   name: '旧本机招式',
   agentId: 'agent-1',
-  damageType: 'direct',
+  damageType: 'normal',
   skillTypes: ['basic'],
   baseMult: 250,
   baseMultFactor: 80,
@@ -101,7 +101,7 @@ assert.equal(stored.get(CUSTOM_KEY), JSON.stringify([oldFixedZero]))
 
 // 5) 现行指纹不再含退役 baseMultFactor
 const fingerprint = skillFingerprint({
-  name: '现行固定招式', agentId: 'agent-1', damageType: 'direct', skillTypes: ['basic'],
+  name: '现行固定招式', agentId: 'agent-1', damageType: 'normal', skillTypes: ['basic'],
   element: '', note: '', baseMult: 250, settlementMult: undefined, intrinsicMultipliers: undefined,
   multSource: null, damagePercentage: undefined, damagePercentageGrowth: undefined, radianceTalentKey: null,
   multiplierMode: 'fixed', multiplierTalentLevelKey: null, multiplierCorrectionPercent: 25, isPolarDisorder: false,

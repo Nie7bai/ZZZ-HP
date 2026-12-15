@@ -36,7 +36,7 @@ const panel = makePanel({
 const activeSlotPanels = { a: panel, b: makePanel({ ...panel, atk: 3781, def: 1700 }), remiel: makePanel({ ...panel, atk: 3163 }) }
 const types = ['direct', 'sharpen', 'attributeAnomaly', 'disorder', 'turbulence', 'anomalyRelease', 'radiance']
 const skills = Object.fromEntries(types.map((damageType) => [damageType, {
-  id: damageType, name: '同名招式', agentId: '', source: 'custom', damageType,
+  id: damageType, name: '同名招式', agentId: '', source: 'custom', damageType: damageType === 'direct' ? 'normal' : damageType,
   skillTypes: damageType === 'direct' || damageType === 'sharpen' ? ['basic'] : [],
   baseMult: damageType === 'radiance' ? 360 : 250,
   settlementMult: damageType === 'direct' ? 35 : 0,
@@ -65,7 +65,7 @@ const slots = [{
 }]
 const hits = resolveFlow({
   slots, teamSlots, findSkill: (id) => skills[id], findSkillGroup: () => group,
-  resolveAgentProfession: (id) => agents.find((agent) => agent.id === id)?.profession,
+
 }).hits
 const gain = extraCard(
   'allocated-dmg',
@@ -177,7 +177,7 @@ check('合计次数来源：普通行按整行，技能组段按 成员覆盖 > 
     teamSlots,
     findSkill: (id) => skills[id],
     findSkillGroup: () => group,
-    resolveAgentProfession: (id) => agents.find((agent) => agent.id === id)?.profession,
+
   }).hits
   assert.deepEqual(overrideHits.map((hit) => hit.count), [10, 15])
   members.forEach((member, memberIndex) => {
@@ -197,7 +197,7 @@ check('合计缺数据时不显示：无结算结果 / 次数 0 / 非法单次�
   assert.equal(summarizeFlowHit({}, numeric.hit.skill, 1), null)
 })
 check('主槽之外的锋御招式使用本人的面板及直伤路径', () => {
-  const hit = { ...hits[0], id: 'other-owner', ownerAgentId: 'b' }
+  const hit = { ...hits[0], id: 'other-owner', ownerAgentId: 'b', skill: { ...hits[0].skill, damageType: 'sharpen' }, directSubKind: 'sharpen' }
   const detail = resolveSkillFlowCalculationDetail(context(), null, hit).evaluation
   assert.equal(detail.external.def, activeSlotPanels.b.def)
   assert.equal(detail.result.useSharpenFormula, true)
@@ -276,7 +276,7 @@ check('异常类计算过程按归属拆成提供者 / 触发者 / 共用 / 结�
   assert.equal(groups.get('期望伤害'), 'result')
 })
 check('易伤区在直伤与异常类格子都只显示「易伤区」', () => {
-  const directHit = hits.find((hit) => hit.skill.damageType === 'direct')
+  const directHit = hits.find((hit) => hit.skill.damageType === 'normal')
   assert.ok(directHit, '需要一个直伤样本')
   const directRows = buildEventZoneDisplay(resolveSkillFlowCalculationDetail(context(), null, directHit))
   const directLabels = directRows.map((row) => row.label)

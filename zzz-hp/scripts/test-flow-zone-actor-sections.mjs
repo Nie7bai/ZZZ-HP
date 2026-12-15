@@ -39,7 +39,7 @@ function labelsIn(node) {
 }
 
 const anomalyCalc = resolveCalc('anomalyRelease')
-const directCalc = resolveCalc('direct')
+const directCalc = resolveCalc('normal')
 
 const anomalyView = await mountCalculatorComponent('FlowZoneCalculation', {
   calculation: anomalyCalc,
@@ -107,7 +107,7 @@ check('计算合计仍挂在最后', () => {
 })
 
 check('直伤不分组：没有「共用 · 敌方与环境」这一块', () => {
-  assert.equal(directCalc.evaluation.kind, 'direct')
+  assert.equal(directCalc.evaluation.kind, 'normal')
   assert.equal(directView.one('.zone-box--mixed'), null)
   const texts = directView.all('.zone-box-name').map((el) => el.textContent.trim())
   assert.ok(!texts.includes('共用 · 敌方与环境'), texts.join(' / '))

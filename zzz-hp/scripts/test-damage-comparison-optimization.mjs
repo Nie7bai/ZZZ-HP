@@ -39,7 +39,7 @@ function fixture(rowCount) {
   }))
   const flowA = { id: 'a', name: '流程甲', slots: [{ prepared, flow: rows(1) }, { prepared: [], flow: [] }] }
   const flowB = { id: 'b', name: '流程乙', slots: [{ prepared, flow: rows(2) }, { prepared: [], flow: [] }] }
-  const f = eventFixture({ damageType: 'direct', prepared, flow: rows(1), effects: [],
+  const f = eventFixture({ damageType: 'normal', prepared, flow: rows(1), effects: [],
     skillDefinition: { multiplierMode: 'fixed', baseMult: 100 },
   })
   const context = eventRuntimeInput(f).contextInput

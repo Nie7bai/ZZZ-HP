@@ -1,3 +1,4 @@
+import { requireSkillDamageType } from '../shared/skillDefinition.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import crypto from 'node:crypto'
 import pool from '../config/db.js'
@@ -306,6 +307,7 @@ async function writeRecoveryRow(conn, item) {
 
 export async function importSharedSchemes(pack, options = {}) {
   const mode = options.mode === 'replace' ? 'replace' : 'merge'
+  for (const skill of pack?.customSkills ?? []) requireSkillDamageType(skill.damageType, skill.id)
   const { rows, skipped, quarantined } = buildSharedSchemeRows(pack)
   await ensureTable()
   if (quarantined.length || rows.length) await ensureRecoveryTable()

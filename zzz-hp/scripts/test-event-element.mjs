@@ -36,19 +36,19 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
   check(`R3 ${mode} real event total`, evaluateSkillFlowHit(fixture.context, null, hit, true)?.defenseTriggerFinalPanel?.anomalyReleaseMult, 51.2)
   check(`R3 ${mode} independent detail`, resolveSkillFlowCalculationDetail(fixture.context, null, hit)?.evaluation?.defenseTriggerFinalPanel?.anomalyReleaseMult, 51.2)
 }
-for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['direct', 'anomalyRelease']) {
+for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['normal', 'anomalyRelease']) {
   const fixture = r5Fixture(mode, damageType)
   for (const hit of fixture.hits) {
-    const expected = (hit.id === 'A' ? 100 : 150) + (damageType === 'direct' ? 0 : 50)
-    const value = evaluation => damageType === 'direct' ? evaluation?.finalPanel?.dmgBonus : evaluation?.defenseTriggerFinalPanel?.anomalyReleaseMult
+    const expected = (hit.id === 'A' ? 100 : 150) + (damageType === 'normal' ? 0 : 50)
+    const value = evaluation => damageType === 'normal' ? evaluation?.finalPanel?.dmgBonus : evaluation?.defenseTriggerFinalPanel?.anomalyReleaseMult
     check(`R5 ${mode} ${damageType} ${hit.id} real event`, value(evaluateSkillFlowHit(fixture.context, null, hit, true)), expected)
     check(`R5 ${mode} ${damageType} ${hit.id} independent detail`, value(resolveSkillFlowCalculationDetail(fixture.context, null, hit)?.evaluation), expected)
   }
 }
-for (const damageType of ['direct', 'sharpen', 'attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance']) {
+for (const damageType of ['normal', 'sharpen', 'attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance']) {
   const hit = { skill: { damageType, element: '物理' }, ownerAgentId: 'owner', anomalyPowerAgentId: 'power', elementOverride: null }
   const agents = [testAgent('owner', { element: '冰' }), testAgent('power', { element: '电' })]
-  const expected = ['direct', 'sharpen'].includes(damageType) ? '冰' : '电'
+  const expected = ['normal', 'sharpen'].includes(damageType) ? '冰' : '电'
   check(`E1 ${damageType} auto ignores Skill.element`, resolveEventElement(hit, agents), expected)
   check(`E2 ${damageType} manual wins`, resolveEventElement({ ...hit, elementOverride: '火' }, agents), '火')
   check(`E1 ${damageType} missing role has no fallback`, resolveEventElement(hit, []), undefined)
@@ -84,7 +84,7 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
 }
 // A and B are expanded independently. Group/member settings never store the resolved default.
 {
-  const f = r5Fixture('ordinary', 'direct')
+  const f = r5Fixture('ordinary', 'normal')
   const members = [{ skillId: f.skill.id, order: 0, count: 1 }, { skillId: f.skill.id, order: 1, count: 1 }]
   const entry = { id: 'group', preparedId: 'group-prep', count: 1, staggerPhase: 'normal', critMode: 'expected', elementOverride: '火',
     memberOverrides: [{ memberKey: `1:${f.skill.id}`, skillId: f.skill.id, elementOverride: '冰' }] }
@@ -113,7 +113,7 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
     }
   }
 }
-for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['direct', 'anomalyRelease']) {
+for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['normal', 'anomalyRelease']) {
   const f = r5Fixture(mode, damageType)
   const fixed = f.items.find(item => item.effect.id.endsWith('fixed'))
   const convert = f.items.find(item => item.effect.id.endsWith('convert'))
@@ -124,7 +124,7 @@ for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['direct
     check(`E5 ${mode} ${damageType} ${Object.keys(override)[0]} contribution`, preview.effectAmounts[convert.effect.id], 100)
     check(`E5 ${mode} ${damageType} disabled contribution`, preview.effectAmounts[fixed.effect.id], 0)
     const full = resolveSkillFlowCalculationDetail(f.context, null, hit)?.evaluation
-    check(`E5 ${mode} ${damageType} real total`, damageType === 'direct' ? full?.finalPanel.dmgBonus : full?.defenseTriggerFinalPanel.anomalyReleaseMult, damageType === 'direct' ? 100 : 150)
+    check(`E5 ${mode} ${damageType} real total`, damageType === 'normal' ? full?.finalPanel.dmgBonus : full?.defenseTriggerFinalPanel.anomalyReleaseMult, damageType === 'normal' ? 100 : 150)
     check(`E5 ${mode} ${damageType} sources reflect row`, full?.breakdown.sources.reduce((sum, source) => sum + (source.mods[convert.effect.stat] ?? 0), 0), 100)
   }
   const global = computeFinalPanel(f.panels.owner, { ...f.panelContext, skillContext: buildGenericPanelSkillContext({ element: '电' }) })
@@ -149,14 +149,14 @@ for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['direct
       const detailed = resolveSkillFlowCalculationDetail(context, resolved.mainExternal, hit)?.evaluation
       check(`E9 ${mode} ${damageType} ${source} ${hit.id} source`, buildEventPanelContext(context, resolved.mainExternal, hit, 0).panelSourceValues.external.atk, atk)
       check(`E9 ${mode} ${damageType} ${source} ${hit.id} preview`, preview.effectAmounts[convert.effect.id], expected)
-      check(`E9 ${mode} ${damageType} ${source} ${hit.id} total`, damageType === 'direct' ? detailed?.finalPanel.dmgBonus : detailed?.defenseTriggerFinalPanel.anomalyReleaseMult, expected + (damageType === 'direct' ? 0 : 50))
+      check(`E9 ${mode} ${damageType} ${source} ${hit.id} total`, damageType === 'normal' ? detailed?.finalPanel.dmgBonus : detailed?.defenseTriggerFinalPanel.anomalyReleaseMult, expected + (damageType === 'normal' ? 0 : 50))
       check(`E9 ${mode} ${damageType} ${source} ${hit.id} numeric/detail`, eventResultValues(numeric?.result), eventResultValues(detailed?.result))
     }
   }
 }
 // Element filters use event element for both targets; a foreign source/beneficiary element cannot replace it.
 for (const mode of ['ordinary', 'extra-slot', 'extra-team']) for (const applyTarget of ['self', 'team']) {
-  const f = eventFixture({ mode, damageType: 'direct', effects: [createEmptyBuffEffect({ id: 'fire', stat: 'atk', value: 5050, enabledDefault: true, elementFilter: ['火'], applyTarget })],
+  const f = eventFixture({ mode, damageType: 'normal', effects: [createEmptyBuffEffect({ id: 'fire', stat: 'atk', value: 5050, enabledDefault: true, elementFilter: ['火'], applyTarget })],
     agents: [testAgent('owner', { element: '冰' }), testAgent('power', { element: '电' })] })
   f.skill.element = '物理'
   check(`E2 ${mode}/${applyTarget} default ice ignores fire buff`, evaluateSkillFlowHit(f.context, null, f.hits[0])?.finalPanel.atk, 1000)
@@ -175,7 +175,7 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) for (const applyTar
     check(`E9 E2 ${mode}/${applyTarget}/${source} detail element`, resolveSkillFlowCalculationDetail(f.context, selected.mainExternal, f.hits[0]).evaluation.eventElement, '火')
   }
 }
-for (const damageType of ['direct', 'anomalyRelease']) {
+for (const damageType of ['normal', 'anomalyRelease']) {
   const f = eventFixture({ damageType, effects: [], enemyInput: { elementResistance: { 火: 'normal', 冰: 'res40' } },
     panels: { owner: makePanel({ atk: 1000, directDmgMult: 100, critRate: 0, anomalyReleaseMult: 50 }), power: makePanel({ atk: 2000, critRate: 0 }) } })
   const hit = f.hits[0]
@@ -313,7 +313,7 @@ for (const mode of ['ordinary', 'extra-slot']) for (const disabledBy of ['parent
   check('E6 fire duration branch doubles effective duration', [ice.result.effectiveAnomalyDuration, fire.result.effectiveAnomalyDuration], [10, 20])
 }
 {
-  const f = eventFixture({ damageType: 'direct', effects: [], agents: [testAgent('owner', { element: '冰' }), testAgent('power', { element: '火' })], enemyInput: { elementResistance: { 火: 'normal', 冰: 'res40' } } })
+  const f = eventFixture({ damageType: 'normal', effects: [], agents: [testAgent('owner', { element: '冰' }), testAgent('power', { element: '火' })], enemyInput: { elementResistance: { 火: 'normal', 冰: 'res40' } } })
   f.hits[0].elementOverride = '流明'
   const full = evaluateSkillFlowHit(f.context, null, f.hits[0], true)
   check('E6 luminous manual uses automatic owner as mapping anchor', [full.eventElement, full.result.resistanceMultiplier], ['流明', 1])

@@ -1,3 +1,4 @@
+import { SKILL_FORMULA_VERSION } from '@shared/skillDefinition.js'
 import { handleAdminSessionExpired, withAdminAuthHeaders } from '@/utils/adminAuth'
 
 /**
@@ -154,7 +155,9 @@ async function requestApi<T>(
   init?: RequestInit,
 ): Promise<{ data: T; message: string }> {
   const headers = withAdminAuthHeaders(init?.headers)
-  const response = await fetch(input, { ...init, headers })
+  const requestHeaders = new Headers(headers)
+  if (init?.method && init.method !== 'GET') requestHeaders.set('X-Skill-Formula-Version', SKILL_FORMULA_VERSION)
+  const response = await fetch(input, { ...init, headers: requestHeaders })
   let json: ApiResponse<T>
   try {
     json = (await response.json()) as ApiResponse<T>

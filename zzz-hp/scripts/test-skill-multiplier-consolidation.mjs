@@ -189,7 +189,7 @@ function evaluate(skill, options = {}) {
   const ownerId = skill.agentId
   const producerId = 'p0-anomaly-provider'
   const agents = [
-    testAgent(ownerId, { element: skill.damageType === 'direct' ? '冰' : '电',
+    testAgent(ownerId, { element: skill.damageType === 'normal' ? '冰' : '电',
       mindscapeBuffs: mindscapeWithEffects(options.effects ?? []) }),
     testAgent(producerId, { mindscapeBuffs: mindscapeWithEffects(options.providerEffects ?? []) }),
   ]
@@ -354,7 +354,7 @@ await check('K1 固定零倍率通过七种实际伤害事件的求值与详情'
     disorderBaseMult: 450, turbulenceBaseMult: 450, anomalyDuration: 4,
   })
   const power = testAgent('power', { element: '电' })
-  for (const damageType of ['direct', 'sharpen', 'attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance']) {
+  for (const damageType of ['normal', 'sharpen', 'attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance']) {
     const radiance = damageType === 'radiance'
     const owner = testAgent('owner', radiance ? { name: '蕾米埃尔', element: '流明' } : { element: '风' })
     const fixture = eventFixture({
@@ -497,7 +497,7 @@ const STORAGE_CUSTOM_KEY = 'zzz-hp-skill-library-custom'
 await check('P2B 现行字段、克隆版本与显式决算 0 经导入导出往返', async () => {
   const io = packFixture()
   const incoming = {
-    id: 'p2b-clone', name: '克隆招式', agentId: 'p2b-agent', damageType: 'direct',
+    id: 'p2b-clone', name: '克隆招式', agentId: 'p2b-agent', damageType: 'normal',
     skillTypes: ['basic'], multiplierMode: 'fixed', baseMult: 250,
     multiplierCorrectionPercent: 25, isPolarDisorder: false,
     creationSource: 'clone', cloneRelationMode: 'follow', clonedFromSkillId: 'p2b-source',
@@ -539,19 +539,19 @@ await check('P2B 现行字段、克隆版本与显式决算 0 经导入导出往
 await check('P2B 局部保存省略决算沿用原值，显式 null 关闭', async () => {
   useTestStorage()
   const base = {
-    id: 'p2b-partial', name: '局部保存', damageType: 'direct', multiplierMode: 'fixed',
+    id: 'p2b-partial', name: '局部保存', damageType: 'normal', multiplierMode: 'fixed',
     baseMult: 250, multiplierCorrectionPercent: 25, isPolarDisorder: false,
     intrinsicMultipliers: { settlementDmgMult: 12 }, settlementMult: 40,
   }
   replaceCustomSkills([base])
-  upsertCustomSkill({ id: 'p2b-partial', name: '仅改名', damageType: 'direct' })
+  upsertCustomSkill({ id: 'p2b-partial', name: '仅改名', damageType: 'normal' })
   const [renamed] = loadCustomSkills()
   assert.equal(renamed.name, '仅改名')
   assert.equal(renamed.multiplierMode, 'fixed')
   assert.equal(renamed.multiplierCorrectionPercent, 25)
   assert.equal(renamed.settlementMult, 40, '省略的结算倍率沿用原值')
   assert.deepEqual(renamed.intrinsicMultipliers, { settlementDmgMult: 12 }, '省略决算沿用原对象')
-  upsertCustomSkill({ id: 'p2b-partial', name: '关闭决算', damageType: 'direct', intrinsicMultipliers: null })
+  upsertCustomSkill({ id: 'p2b-partial', name: '关闭决算', damageType: 'normal', intrinsicMultipliers: null })
   const [closed] = loadCustomSkills()
   assert.equal('intrinsicMultipliers' in closed, false, '显式 null 关闭并清除决算对象')
 })
@@ -559,11 +559,11 @@ await check('P2B 局部保存省略决算沿用原值，显式 null 关闭', asy
 await check('P2B 未切换的本机批次拒绝读、改单条或删除并保留原字节', async () => {
   useTestStorage()
   const legacy = {
-    id: 'old-local', name: '旧本机招式', source: 'custom', damageType: 'direct',
+    id: 'old-local', name: '旧本机招式', source: 'custom', damageType: 'normal',
     baseMult: 250, baseMultFactor: 80,
   }
   const current = {
-    id: 'p2b-keep', name: '现行招式', damageType: 'direct', multiplierMode: 'fixed',
+    id: 'p2b-keep', name: '现行招式', damageType: 'normal', multiplierMode: 'fixed',
     baseMult: 250, multiplierCorrectionPercent: 100, isPolarDisorder: false,
   }
   const original = JSON.stringify([legacy, current], null, 2)
@@ -583,21 +583,21 @@ await check('P2B 未切换的本机批次拒绝读、改单条或删除并保留
 await check('P2B 无法合法写入时保存前拒绝且存储不变', async () => {
   useTestStorage()
   const valid = {
-    id: 'p2b-valid-before', name: '现行招式', source: 'custom', damageType: 'direct',
+    id: 'p2b-valid-before', name: '现行招式', source: 'custom', damageType: 'normal',
     baseMult: 250, multiplierMode: 'fixed', multiplierCorrectionPercent: 100, isPolarDisorder: false,
   }
   replaceCustomSkills([valid])
   const before = storageSnapshot()
   assert.throws(
     () => upsertCustomSkill({
-      id: 'p2b-bad', name: '固定倍率留空', damageType: 'direct', multiplierMode: 'fixed',
+      id: 'p2b-bad', name: '固定倍率留空', damageType: 'normal', multiplierMode: 'fixed',
     }),
     error => error instanceof CustomSkillValidationError && error.issues[0].field === 'baseMult',
   )
   assert.equal(storageSnapshot(), before)
   assert.throws(
     () => upsertCustomSkill({
-      id: 'p2b-bad', name: '未知模式', damageType: 'direct', multiplierMode: 'other', baseMult: 250,
+      id: 'p2b-bad', name: '未知模式', damageType: 'normal', multiplierMode: 'other', baseMult: 250,
     }),
     error => error instanceof CustomSkillValidationError,
   )
@@ -620,7 +620,7 @@ function collectSkillIds(value, out = []) {
 
 await check('P2B 导入批次中的非对象记录按原位置报错', async () => {
   useTestStorage()
-  const valid = { id: 'p2b-valid', name: '有效招式', damageType: 'direct', multiplierMode: 'event', baseMult: 0, multiplierCorrectionPercent: 100, isPolarDisorder: false }
+  const valid = { id: 'p2b-valid', name: '有效招式', damageType: 'normal', multiplierMode: 'event', baseMult: 0, multiplierCorrectionPercent: 100, isPolarDisorder: false }
   assert.deepEqual(parseCustomSkillList([valid]).map(skill => skill.id), ['p2b-valid'])
   assert.deepEqual(parseCustomSkillList(null), [])
   assert.throws(
@@ -634,7 +634,7 @@ await check('P2B 导入批次中的非对象记录按原位置报错', async () 
 await check('P2B 合并按定义重写同 ID 引用并保留字段', async () => {
   const io = packFixture()
   const currentSkill = fields => ({
-    id: 'p2b-shared', name: '共享直伤', damageType: 'direct', multiplierMode: 'fixed',
+    id: 'p2b-shared', name: '共享直伤', damageType: 'normal', multiplierMode: 'fixed',
     baseMult: 250, multiplierCorrectionPercent: 100, isPolarDisorder: false, ...fields,
   })
   await io.storage.commitSchemeIdentityBatchV4({ customSkills: { put: normalizeCustomSkillBatchForWrite([currentSkill({}), currentSkill({ id: 'p2b-split', name: '待换号直伤' })]) } })
@@ -672,7 +672,7 @@ await check('P2B 合并按定义重写同 ID 引用并保留字段', async () =>
 await check('P2B 合并失败不部分写入任何存储键', async () => {
   const io = packFixture()
   const legacy = {
-    id: 'old-local', name: '旧本机招式', source: 'custom', damageType: 'direct',
+    id: 'old-local', name: '旧本机招式', source: 'custom', damageType: 'normal',
     baseMult: 250, baseMultFactor: 80,
   }
   await io.storage.commitSchemeIdentityBatchV4({ customSkills: { put: [legacy] } })
@@ -686,7 +686,7 @@ await check('P2B 合并失败不部分写入任何存储键', async () => {
       },
     },
     customSkills: [{
-      id: 'p2b-event', name: '事件直伤', damageType: 'direct', multiplierMode: 'event',
+      id: 'p2b-event', name: '事件直伤', damageType: 'normal', multiplierMode: 'event',
       baseMult: 0, multiplierCorrectionPercent: 100, isPolarDisorder: false,
     }],
   }), 'merge'))
@@ -700,13 +700,13 @@ await check('P4c 本机旧招式存储合并导入在返回结构内报迁移且
   const io = packFixture()
   const legacy = {
     id: 'p4c-local-legacy', name: '本机旧招式', agentId: 'p4c-agent', source: 'custom',
-    damageType: 'direct', skillTypes: ['basic'], baseMult: 250, baseMultFactor: 100,
+    damageType: 'normal', skillTypes: ['basic'], baseMult: 250, baseMultFactor: 100,
   }
   await io.storage.commitSchemeIdentityBatchV4({ customSkills: { put: [legacy] } })
   const before = await io.storage.readFullSnapshot()
   const incoming = {
     id: 'p4c-incoming-current', name: '导入现行招式', agentId: 'p4c-agent', source: 'custom',
-    damageType: 'direct', skillTypes: ['basic'], baseMult: 250, multiplierMode: 'fixed',
+    damageType: 'normal', skillTypes: ['basic'], baseMult: 250, multiplierMode: 'fixed',
     multiplierTalentLevelKey: null, multiplierCorrectionPercent: 100, isPolarDisorder: false,
   }
   const result = (await io.load(JSON.stringify({
@@ -727,7 +727,7 @@ await check('K9 离线转换后的个人方案经正常导入、重开和导出�
   const id = schemeStorageKey('', name)
   const skill = {
     id: 'k9-local', name: '旧自建招式', agentId: 'k9-owner', source: 'custom',
-    damageType: 'direct', skillTypes: ['basic'], baseMult: 250, baseMultFactor: 100,
+    damageType: 'normal', skillTypes: ['basic'], baseMult: 250, baseMultFactor: 100,
   }
   const group = {
     id: 'k9-group', name: '方案招式组', agentId: skill.agentId, source: 'custom',

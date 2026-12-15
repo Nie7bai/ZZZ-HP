@@ -142,6 +142,7 @@
     "test:zone-formula-notes": "npx vite-node scripts/test-zone-formula-notes.mjs",
     "test:imbue-dmg-zone": "npx vite-node scripts/test-imbue-dmg-zone.mjs",
     "test:convert-skill-level": "npx vite-node scripts/test-convert-skill-level.mjs",
+    "test:t40": "npx vite-node scripts/test-t40-event-formula.mjs && npx vite-node scripts/test-t40-cross-regression.mjs && npx vite-node scripts/test-t40-conditions.mjs && npx vite-node scripts/test-t40-storage.mjs",
     "test:additional-damage": "npx vite-node scripts/test-additional-damage.mjs",
     "test:disorder-stagger-floor": "npx vite-node scripts/test-disorder-stagger-floor.mjs",
     "test:final-dmg-zone": "npx vite-node scripts/test-final-dmg-zone.mjs",

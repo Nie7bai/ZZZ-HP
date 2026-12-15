@@ -62,7 +62,7 @@ for (const isGroup of [false, true]) {
   }
 }
 
-const groupSkill = { id: 'two', name: 'two', baseMult: 100, multiplierMode: 'fixed', damageType: 'direct', skillTypes: ['basic'] }
+const groupSkill = { id: 'two', name: 'two', baseMult: 100, multiplierMode: 'fixed', damageType: 'normal', skillTypes: ['basic'] }
 for (const count of [undefined, null, 0, 4, '3', { toString: null }, Infinity, NaN]) {
   const groupFlow = withRowCount(2, true)
   const slot = groupFlow.slots[0]
@@ -217,7 +217,7 @@ const missing = normalizeFlowVariantArchive({ activeId: 'B', variants: [flow('B'
 assert.equal(missing.activeId, 'B')
 const resolve = slots => resolveFlow({
   teamSlots, slots,
-  findSkill: id => id === 'missing' ? null : { id, name: id, baseMult: 100, multiplierMode: 'fixed', damageType: 'direct', skillTypes: ['basic'] },
+  findSkill: id => id === 'missing' ? null : { id, name: id, baseMult: 100, multiplierMode: 'fixed', damageType: 'normal', skillTypes: ['basic'] },
 })
 assert.deepEqual(resolve(activeFlowVariant(missing).slots).missingSkillIds, ['missing'])
 for (const id of ['A', 'C', 'copy-of-a']) {
@@ -237,7 +237,7 @@ for (const count of [2, 10, 30]) {
   assert.equal(result.hits[0].count, 3)
 }
 
-const hitFixture = eventFixture({ mode: 'ordinary', damageType: 'direct', effects: [] })
+const hitFixture = eventFixture({ mode: 'ordinary', damageType: 'normal', effects: [] })
 const aDamageFlow = flow('first', hitFixture.skill.id, 1)
 const bDamageFlow = flow('second', hitFixture.skill.id, 2)
 const damageFor = (activeId) => {

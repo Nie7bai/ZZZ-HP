@@ -1,3 +1,4 @@
+import { migrateSkillFormula } from '../../zzz-hp-backend/src/shared/skillFormulaMigration.js'
 /**
  * 「逐位不变」快照对照 —— 增益体系改造（施工规格 §7.2）
  *
@@ -89,7 +90,7 @@ const FIXED_COUNTS = { ...createEmptyAffixCounts(), atkPercent: 20 }
 
 function buildContext(scheme, pack) {
   const skillById = new Map(
-    [...(buffs.skills ?? []), ...(pack.customSkills ?? [])].map((s) => [s.id, s]),
+    [...(buffs.skills ?? []), ...(pack.customSkills ?? []).map(skill => migrateSkillFormula(skill, new Map(buffs.agents.map(a => [a.id,a.profession]))))].map((s) => [s.id, s]),
   )
   const flowResult = resolveFlow({
     slots: scheme.slots,

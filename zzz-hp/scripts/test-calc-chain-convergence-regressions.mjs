@@ -35,12 +35,12 @@ async function sfcImports(url) {
 
 for (const mode of ['ordinary', 'extra-team']) {
   for (const stat of ['mastery', 'attributeAnomalyDmgBonus']) await check(`${mode}: direct does not adopt ${stat}`, () => {
-    const f = eventFixture({ mode, damageType: 'direct', effects: [fixed('unused', stat, 25)] })
+    const f = eventFixture({ mode, damageType: 'normal', effects: [fixed('unused', stat, 25)] })
     const d = evaluateSkillFlowHit(f.context, null, f.hits[0], true)
     assert.equal(projectEventEffectRecords(d.effectRecords)[idIn(f, 'unused')].state, 'inactive')
   })
   for (const critMode of ['noCrit', 'fullCrit', 'expected']) await check(`${mode}: only selected ${critMode} inputs are adopted`, () => {
-    const f = eventFixture({ mode, damageType: 'direct', effects: [fixed('crit-rate', 'critRate', 25), fixed('crit-damage', 'critDmg', 50)] })
+    const f = eventFixture({ mode, damageType: 'normal', effects: [fixed('crit-rate', 'critRate', 25), fixed('crit-damage', 'critDmg', 50)] })
     const d = evaluateSkillFlowHit(f.context, null, { ...f.hits[0], critMode }, true)
     const fields = new Set(d.damageInputUsages.map(u => u.field))
     assert.equal(fields.has('critRate'), critMode === 'expected')
@@ -52,7 +52,7 @@ for (const mode of ['ordinary', 'extra-team']) {
     assert.equal(projectEventEffectRecords(d.effectRecords)[idIn(f, 'release-original')].state, 'inactive')
   })
   await check(`${mode}: unused energy regen is not a direct-event recipient`, () => {
-    const f = eventFixture({ mode, damageType: 'direct', effects: [fixed('unused-energy', 'energyRegen', 25)] })
+    const f = eventFixture({ mode, damageType: 'normal', effects: [fixed('unused-energy', 'energyRegen', 25)] })
     const id = idIn(f, 'unused-energy')
     const d = evaluateSkillFlowHit(f.context, null, f.hits[0], true)
     const off = evaluateSkillFlowHit(f.context, null, { ...f.hits[0], buffOverride: { disabledEffectIds: [id] } })
@@ -60,7 +60,7 @@ for (const mode of ['ordinary', 'extra-team']) {
     assert.equal(projectEventEffectRecords(d.effectRecords)[id].state, 'inactive')
   })
   await check(`${mode}: source-only attack remains an indirect conversion dependency`, () => {
-    const f = eventFixture({ mode, damageType: 'direct', sourceSlot: 1, effects: [fixed('source-atk', 'atk', 500, { applyTarget: 'self' }), convert('derived', { convert: { from: 'atk', panelSource: 'final', ratioPercent: 10, initialBase: 0, cap: null } })] })
+    const f = eventFixture({ mode, damageType: 'normal', sourceSlot: 1, effects: [fixed('source-atk', 'atk', 500, { applyTarget: 'self' }), convert('derived', { convert: { from: 'atk', panelSource: 'final', ratioPercent: 10, initialBase: 0, cap: null } })] })
     if (mode === 'extra-team') f.context.panelContext.extraGains[0].applySlot = 1
     invalidateBuffCatalogCache()
     const id = idIn(f, 'source-atk', 1)
@@ -74,7 +74,7 @@ for (const mode of ['ordinary', 'extra-team']) {
     assert.ok(p.effectSummaries[id].recipients.some(r => r.usedViews.includes('convertSourcePanel')))
   })
   await check(`${mode}: candidate panel supplies both the effective base and input model`, () => {
-    const f = eventFixture({ mode, damageType: 'direct', effects: [convert('candidate')] })
+    const f = eventFixture({ mode, damageType: 'normal', effects: [convert('candidate')] })
     const candidate = { ...f.panels.owner, atk: 3000 }
     const p = resolveEventBuffPreviewInputs(f.context, candidate, f.hits[0], 0)
     const id = idIn(f, 'candidate')
@@ -83,7 +83,7 @@ for (const mode of ['ordinary', 'extra-team']) {
     assert.equal(p.configurationParameters[id].amount, 300)
   })
   for (const [stat, from] of [['hp', 'pierce'], ['atk', 'pierce'], ['pierce', 'pierce'], ['anomalyControlPercent', 'anomalyControl'], ['energyRegenFlat', 'energyRegen']]) await check(`${mode}: ${stat} feeds a ${from} conversion base`, () => {
-    const f = eventFixture({ mode, damageType: 'direct', sourceSlot: 1, effects: [
+    const f = eventFixture({ mode, damageType: 'normal', sourceSlot: 1, effects: [
       fixed('source-base', stat, 500, { applyTarget: 'self' }),
       convert('derived-pierce', { convert: { from, panelSource: 'final', ratioPercent: 10, initialBase: 0, cap: null } }),
     ] })
@@ -99,7 +99,7 @@ for (const mode of ['ordinary', 'extra-team']) {
     assert.ok(p.effectSummaries[id].recipients.some(r => r.usedViews.includes('convertSourcePanel')))
   })
   await check(`${mode}: explicit zero overrides and clearing restore the permitted inherited base`, () => {
-    const f = eventFixture({ mode, damageType: 'direct', effects: [convert('zero-base')] })
+    const f = eventFixture({ mode, damageType: 'normal', effects: [convert('zero-base')] })
     const id = idIn(f, 'zero-base')
     f.context.panelContext.buffSelection = { enabledIds: {}, stacksByEffectId: {}, convertInputs: { [id]: 2000 } }
     const hit = { ...f.hits[0], buffOverride: { convertInputsByEffectId: { [id]: 0 } } }
@@ -111,7 +111,7 @@ for (const mode of ['ordinary', 'extra-team']) {
     assert.equal(inherited.effectAmounts[id], mode === 'ordinary' ? 200 : 100)
   })
   await check(`${mode}: conversion identity and both raw stages survive numeric warmup`, () => {
-    const f = eventFixture({ mode, damageType: 'direct', sourceSlot: 1, effects: [convert('identity')] })
+    const f = eventFixture({ mode, damageType: 'normal', sourceSlot: 1, effects: [convert('identity')] })
     evaluateSkillFlowHit(f.context, null, f.hits[0], false)
     const d = evaluateSkillFlowHit(f.context, null, f.hits[0], true)
     const id = idIn(f, 'identity')
@@ -157,7 +157,7 @@ await check('self radiance adopts only eligible attack conversion, not an own fi
 })
 
 await check('extra conversion with a missing source preserves the shared zero-source rule', () => {
-  const f = eventFixture({ mode: 'extra-team', damageType: 'direct', effects: [convert('missing-source')] })
+  const f = eventFixture({ mode: 'extra-team', damageType: 'normal', effects: [convert('missing-source')] })
   f.context.panelContext.extraGains[0].sourceSlot = 2
   invalidateBuffCatalogCache()
   const id = idIn(f, 'missing-source')
@@ -168,7 +168,7 @@ await check('extra conversion with a missing source preserves the shared zero-so
 
 for (const rowOverride of [false, true]) await check(`ordinary/extra conversion records are equivalent, row override=${rowOverride}`, () => {
   const build = mode => {
-    const f = eventFixture({ mode, damageType: 'direct', sourceSlot: 1, effects: [
+    const f = eventFixture({ mode, damageType: 'normal', sourceSlot: 1, effects: [
       fixed('same-atk', 'atk', 50),
       fixed('same-stacks', 'critDmg', 0, { kind: 'stacked', valuePerStack: 25, defaultStacks: 2, maxStacks: 3 }),
       convert('same-convert', { convert: { from: 'atk', panelSource: 'final', ratioPercent: 10, initialBase: 0, cap: null } }),
@@ -195,7 +195,7 @@ for (const rowOverride of [false, true]) await check(`ordinary/extra conversion 
 await check('real PanelCalcSection preview and detail share a complete snapshot in both orders', async () => {
   const panelUrl = new URL('../src/components/calculator/PanelCalcSection.vue', import.meta.url)
   const imports = await sfcImports(panelUrl)
-  const f = eventFixture({ damageType: 'direct', effects: [convert('component')] })
+  const f = eventFixture({ damageType: 'normal', effects: [convert('component')] })
   const slotPanels = Object.fromEntries(Object.entries(f.panels).map(([id, panel]) => [id, { active: 'imported', importedPanel: panel }]))
   const mounted = mountVueSetup(panelUrl, { imports, plugins: [createPinia()], props: { flowCalculationRuntime: createBuffCalculationRuntime(eventRuntimeInput(f)), enemyInput: f.context.enemyInput, agents: f.agents, teamSlots: f.teamSlots, wengines: [], driveDiscs: [], slotPanels, convertSlotPanels: {}, slotBuffSelections: null, skillTalentLevelsByAgent: {}, editedSlotIndex: 0, staggerPhase: 'stagger', damageKind: 'direct', calcMode: 'panel', hits: f.hits, environmentBuffs: [], bangboos: [], selectedBangbooId: 'none', bangbooRefine: 1 } })
   try {
@@ -293,7 +293,7 @@ for (const mode of ['ordinary', 'extra-team']) await check(`${mode}: self-radian
 })
 
 for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
-  const build = () => eventFixture({ mode, damageType: 'direct', effects: [
+  const build = () => eventFixture({ mode, damageType: 'normal', effects: [
     fixed('config-source', 'atk', 500),
     convert('config-derived', { convert: { from: 'atk', panelSource: 'final', ratioPercent: 10, initialBase: 0, cap: null } }),
   ] })
@@ -349,8 +349,8 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
 }
 
 for (const mode of ['ordinary', 'extra-team']) await check(`${mode}: real optimal sweep section shares numeric/detail inputs, attached gains and candidate invalidation`, async () => {
-  const f = eventFixture({ mode, damageType: 'direct', effects: [fixed('optimal-shared', 'dmgBonus', 25)] })
-  const attached = eventFixture({ mode: 'extra-team', damageType: 'direct', effects: [fixed('optimal-attached', 'dmgBonus', 10)] }).extraGains
+  const f = eventFixture({ mode, damageType: 'normal', effects: [fixed('optimal-shared', 'dmgBonus', 25)] })
+  const attached = eventFixture({ mode: 'extra-team', damageType: 'normal', effects: [fixed('optimal-attached', 'dmgBonus', 10)] }).extraGains
   invalidateBuffCatalogCache()
   const url = new URL('../src/components/calculator/OptimalAffixAllocSection.vue', import.meta.url)
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { render: () => null } }] })
@@ -388,7 +388,7 @@ for (const mode of ['ordinary', 'extra-team']) await check(`${mode}: real optima
 })
 
 const pairedEventResults = new Map()
-for (const mode of ['ordinary', 'extra-team']) for (const damageType of ['direct', 'sharpen', 'attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance']) {
+for (const mode of ['ordinary', 'extra-team']) for (const damageType of ['normal', 'sharpen', 'attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance']) {
   await check(`${mode}: actual ${damageType} event matrix preserves numeric/detail/parity and adoption`, () => {
     for (const stat of ['atk','def','hp','penRate','pen','resPen','mastery','dmgBonus','critRate','critDmg','attributeAnomalyDmgBonus','attributeAnomalyMult','attributeAnomalyCritRate','attributeAnomalyCritDmg','anomalyReleaseMult','anomalyReleaseMultFactor','disorderBaseMult','disorderCompMult','anomalyDuration','turbulenceBaseMult','turbulenceCompMult','radianceMult','mutationCoeff','directDmgMult','pierce','pierceDmgBonus','settlementDmgMult','sharpenDmgBonus','sharpenCritDmgBonus']) {
       const f = eventFixture({ mode, damageType, effects: [fixed('matrix', stat, 50)], agents: [

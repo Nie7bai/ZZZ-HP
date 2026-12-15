@@ -27,11 +27,11 @@ assert.equal(plan.create[0].baseMult, 120)
 const preview = {
   key: 'direct|100|普通攻击：同名|伤害倍率',
   name: '普通攻击：同名',
-  damageType: 'direct',
+  damageType: 'normal',
   candidates: [
-    { id: 'candidate-a', agentId: 'agent-a', damageType: 'direct', creationSource: 'nanoka', expect },
-    { id: 'candidate-b', agentId: 'agent-a', damageType: 'direct', creationSource: 'nanoka', expect: { ...expect, baseMult: 92 } },
-    { id: 'other-agent', agentId: 'agent-b', damageType: 'direct', creationSource: 'nanoka', expect },
+    { id: 'candidate-a', agentId: 'agent-a', damageType: 'normal', creationSource: 'nanoka', expect },
+    { id: 'candidate-b', agentId: 'agent-a', damageType: 'normal', creationSource: 'nanoka', expect: { ...expect, baseMult: 92 } },
+    { id: 'other-agent', agentId: 'agent-b', damageType: 'normal', creationSource: 'nanoka', expect },
     { id: 'wrong-type', agentId: 'agent-a', damageType: 'anomalyRelease', creationSource: 'nanoka', expect },
   ],
 }

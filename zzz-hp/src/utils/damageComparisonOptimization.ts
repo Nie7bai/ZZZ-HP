@@ -130,7 +130,6 @@ export async function optimizeDamageComparisonRow(
     : gain) : []
   const context = {
     ...originalContext, isMb, isFengYu, mainSlotIndex: testSlotIndex, driveDiscMainStats: mains,
-    baseDamageSource: isMb ? 'pierce' as const : isFengYu ? 'def' as const : inputs.configuredBaseDamageSource ?? 'atk' as const,
     hits: prepared.hits, extraGains: [...(originalContext.extraGains ?? []), ...fixedTeamGains],
     buffSelection: originalContext.slotBuffSelections
       ? resolveBuffSelectionForSlot(originalContext.slotBuffSelections, testSlotIndex)

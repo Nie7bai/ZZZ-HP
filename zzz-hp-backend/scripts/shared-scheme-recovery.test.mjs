@@ -10,7 +10,7 @@ import {
 const good = (name) => ({ id: 's:/' + name, name, teamSlots: [], slots: [], panelState: {} })
 const bad = { ...good('B'), teamSlots: 'malformed',
   slots: [{ prepared: [{ skillGroupId: 'group-b' }], flow: [] }], retainedOriginal: { bytes: '123' } }
-const bSkill = { id: 'skill-b', name: '自建招式' }
+const bSkill = { id: 'skill-b', name: '自建招式', damageType: 'normal' }
 const bGroup = { id: 'group-b', members: [{ skillId: 'skill-b' }] }
 const recoveredDeps = { customSkills: [bSkill], skillGroups: [bGroup], referencedSkillIds: ['skill-b'], referencedGroupIds: ['group-b'] }
 const pack = (schemes) => ({ type: 'zzz-hp-schemes', schemes, customSkills: [bSkill], skillGroups: [bGroup] })

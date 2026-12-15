@@ -64,7 +64,6 @@ import {
 import type {
   AnomalyDamageSubKind,
   BangbooBuffDoc,
-  BaseDamageSource,
   DamageCalcKind,
   StaggerPhase,
 } from '@/types/calculator'
@@ -437,13 +436,6 @@ const skillFlowPanelSource = ref<SkillFlowPanelSourceMode>('config')
 const skillFlowPanelOptions = ref<
   Partial<Record<'allocation' | 'sweep', SkillFlowPanelOption | null>>
 >({ allocation: null, sweep: null })
-/**
- * 基础伤害来源（攻击力 / 防御力 / 贯穿力）：**页级唯一一份**，两个 section 与之双向绑定。
- *
- * 原先两侧各存一份、可各选各的；招式流程三选项要求「同一份配置只对应一份面板」，
- * 因此收到页级 —— 顺带让页级签名能覆盖它（见 `buildSkillFlowPageSignature`）。
- */
-const baseDamageSource = ref<BaseDamageSource>('atk')
 
 const resolvedFlow = computed(() =>
   resolveFlow({
@@ -452,8 +444,6 @@ const resolvedFlow = computed(() =>
     findSkill: (id) => calculatorBuffStore.findSkill(id),
     findSkillGroup: (id) => calculatorBuffStore.findSkillGroup(id),
     skillTalentLevelsByAgent,
-    resolveAgentProfession: (id) =>
-      agents.value.find((agent) => agent.id === id)?.profession,
   }),
 )
 
@@ -480,8 +470,6 @@ const previewHits = computed(() =>
     findSkill: (id) => calculatorBuffStore.findSkill(id),
     findSkillGroup: (id) => calculatorBuffStore.findSkillGroup(id),
     skillTalentLevelsByAgent,
-    resolveAgentProfession: (id) =>
-      agents.value.find((agent) => agent.id === id)?.profession,
   }),
 )
 const firstHit = computed(() => hits.value[0] ?? null)
@@ -743,7 +731,6 @@ const skillFlowPageSignature = computed(() =>
     damageKind: damageKind.value,
     anomalySubKind: anomalySubKind.value,
     triggerAnomalyAgentId: triggerAnomalyAgentId.value,
-    baseDamageSource: baseDamageSource.value,
     skillTalentLevelsByAgent,
     agentElements: agents.value.map(agent => [agent.id, agent.element]),
     hits: hits.value,
@@ -1154,7 +1141,6 @@ const calculationContextInput = computed(() => ({
   bangboo: selectedBangboo.value, bangbooRefine: bangbooRefine.value, mainSlotIndex: mainSlotIndex.value,
   driveDiscMainStats: { ...createDefaultAffixDriveDiscMainStats(), ...slotPanels[activeSlotData.value.agentId]?.affixDriveDiscMainStats },
   enemyInput: enemyInput.value,
-  baseDamageSource: activeAgent.value?.profession === '命破' ? 'pierce' as const : activeAgent.value?.profession === '锋御' ? 'def' as const : baseDamageSource.value,
   extraGains: extraGains.value, slotBuffSelections: multiSlotBuffSelection,
   buffSelection: resolveBuffSelectionForSlot(multiSlotBuffSelection, mainSlotIndex.value),
   activeSlotPanels: activeSlotPanels.value, convertSlotPanels, skillTalentLevelsByAgent,
@@ -1190,7 +1176,6 @@ function comparisonInput(flowIds: readonly string[], contextSlot: number): Fixed
   const profession = agents.value.find(item => item.id === agentId)?.profession
   const context = {
     ...pageContext as Omit<typeof calculationContextInput.value, 'hits'>, mainSlotIndex: contextSlot, isMb: profession === '命破', isFengYu: profession === '锋御',
-    baseDamageSource: profession === '命破' ? 'pierce' as const : profession === '锋御' ? 'def' as const : baseDamageSource.value,
     driveDiscMainStats: { ...createDefaultAffixDriveDiscMainStats(), ...slotPanels[agentId]?.affixDriveDiscMainStats },
     buffSelection: resolveBuffSelectionForSlot(multiSlotBuffSelection, contextSlot),
   }
@@ -1223,7 +1208,7 @@ function comparisonInput(flowIds: readonly string[], contextSlot: number): Fixed
         ? '该流程未使用当前词条结果，使用角色配置面板' : undefined,
     }
   })
-  return { context, configuredBaseDamageSource: baseDamageSource.value, panelSources: slotPanels, flows, staggerPhase: staggerPhase.value,
+  return { context, panelSources: slotPanels, flows, staggerPhase: staggerPhase.value,
     globalDamageKind: damageKind.value, skills, skillGroups }
 }
 function captureComparisonInputs(flowIds: readonly string[], contextSlot: number) {
@@ -2033,7 +2018,6 @@ function applyWorkingState(entry: {
   envBuffNodeId?: string
   /** 命名方案及首次载入的草稿可按名称恢复环境 Buff 勾选。 */
   envBuffChecks?: SchemeEnvironmentBuffChecks
-  preserveBaseDamageSource?: boolean
   /** 老草稿缺 slots 时，从事务快照取命名方案的流程作为回退 */
   fallbackSlots?: SchemeSlot[]
 }): Promise<void> {
@@ -2112,7 +2096,6 @@ function applyWorkingState(entry: {
       }),
     }
     panelCalcSectionRef.value?.loadSnapshot(panelState, {
-      preserveBaseDamageSource: entry.preserveBaseDamageSource,
       isRestoreReplay,
     })
     for (const key of Object.keys(skillTalentLevelsByAgent)) delete skillTalentLevelsByAgent[key]
@@ -2160,10 +2143,8 @@ function captureSchemePanelState(): DamageCalcSchemePanelSnapshot | null {
 
   // 方案快照白名单：只保留用户侧配置。
   // 不跟方案走的内部字段：
-  // - 基础伤害来源开关（删掉，不进方案）
   // - 异化系数乘区输入（mutationCoeff / mutationCoeffFactor）
   const schemeSnapshot = { ...snapshot }
-  delete (schemeSnapshot as { baseDamageSource?: unknown }).baseDamageSource
   const externalPanel = resetSchemeExcludedPanelFields({ ...schemeSnapshot.externalPanel })
   return {
     ...schemeSnapshot,
@@ -2436,7 +2417,6 @@ async function performRestoreWorkingState(generation: number): Promise<void> {
     restoreApplied = applyWorkingState({
       ...merged,
       loadedSchemeId: restoredLoadedSchemeId,
-      preserveBaseDamageSource: true,
       fallbackSlots: snapshot.scheme?.slots,
     })
     // 缺 panelState 的老草稿：记下事务里的方案面板，本页暂时拿不到面板时沿用。
@@ -2444,7 +2424,7 @@ async function performRestoreWorkingState(generation: number): Promise<void> {
   } else if (snapshot.currentSchemeId && snapshot.scheme) {
     activeHistoryId.value = snapshot.currentSchemeId
     setEditorBasis(snapshot.currentSchemeId, snapshot.schemeRevision)
-    restoreApplied = applyWorkingState({ ...snapshot.scheme, preserveBaseDamageSource: false })
+    restoreApplied = applyWorkingState({ ...snapshot.scheme })
     if (snapshot.scheme.panelState) {
       lastSavedPanelState = snapshot.scheme.panelState as DamageCalcWorkingDraft['panelState']
     }
@@ -2654,9 +2634,9 @@ async function loadHistoryEntryV4(
     appliedTarget = true
     activeHistoryId.value = id
     setEditorBasis(id, record.revision)
-    await applyWorkingState({ ...draftFromScheme(record.entry, record.revision), preserveBaseDamageSource: false })
+    await applyWorkingState({ ...draftFromScheme(record.entry, record.revision) })
     if (generation !== schemeLoadGeneration) {
-      if (previousDraft) await applyWorkingState({ ...previousDraft, preserveBaseDamageSource: true })
+      if (previousDraft) await applyWorkingState({ ...previousDraft })
       activeHistoryId.value = previousActiveId
       editorBasis = previousBasis
       return { ok: false, message: '已取消加载' }
@@ -2683,7 +2663,7 @@ async function loadHistoryEntryV4(
     return { ok: true, message }
   } catch (error) {
     if (appliedTarget) {
-      if (previousDraft) await applyWorkingState({ ...previousDraft, preserveBaseDamageSource: true })
+      if (previousDraft) await applyWorkingState({ ...previousDraft })
       activeHistoryId.value = previousActiveId
       editorBasis = previousBasis
     }
@@ -2940,7 +2920,6 @@ async function applyEmptySchemeState(): Promise<void> {
     staggerPhase: 'stagger',
     multiSlotBuffSelection: createEmptyMultiSlotBuffSelection(),
     panelState: emptySchemePanelState(),
-    preserveBaseDamageSource: true,
   })
   for (const key of Object.keys(skillTalentLevelsByAgent)) delete skillTalentLevelsByAgent[key]
   extraGains.value = []
@@ -2970,7 +2949,7 @@ async function resetPageSchemeConfig(): Promise<SchemeSaveOutcome> {
     resumeDraftWrites()
     return { ok: true, message: '已清空当前页面配置' }
   } catch (error) {
-    if (previousDraft) await applyWorkingState({ ...previousDraft, preserveBaseDamageSource: true })
+    if (previousDraft) await applyWorkingState({ ...previousDraft })
     activeHistoryId.value = previousActiveId
     const message = `清空当前方案引用失败：${describeStorageFailure(error)}`
     historyMessage.value = message
@@ -2998,7 +2977,6 @@ async function restoreCommittedSchemePack(): Promise<SchemePackOutcome> {
         setEditorBasis(id, live.draft.loadedSchemeRevision)
         await applyWorkingState({
           ...fillDraftFromScheme(live.draft, live.scheme),
-          preserveBaseDamageSource: live.draftRevision !== report.committedDraftRevision,
           fallbackSlots: live.scheme?.slots,
         })
         if (outcome.kind === 'shared' && live.draftRevision !== report.committedDraftRevision) {
@@ -3008,7 +2986,7 @@ async function restoreCommittedSchemePack(): Promise<SchemePackOutcome> {
         comparisonSession.value++
         activeHistoryId.value = live.currentSchemeId
         setEditorBasis(live.currentSchemeId, live.schemeRevision)
-        await applyWorkingState({ ...live.scheme, preserveBaseDamageSource: false })
+        await applyWorkingState({ ...live.scheme })
       } else {
         comparisonSession.value++
         activeHistoryId.value = ''
@@ -3563,6 +3541,7 @@ defineExpose({ scrollToSection })
       ref="skillFlowSectionRef"
       :team-slots="teamSlots"
       :agents="agents"
+      :invalid-skill-types="resolvedFlow.invalidSkillTypes"
       :hits="hits"
       :hit-damages="hitDamages"
       :hit-calc-results="hitCalcResults"
@@ -3645,7 +3624,6 @@ defineExpose({ scrollToSection })
       :environment-buffs="activeEnvironmentBuffs"
       :skill-flow-main-external-override="skillFlowMainExternalOverride"
       :skill-flow-source-extra-gains="skillFlowSourceExtraGains"
-      v-model:base-damage-source="baseDamageSource"
       v-model:enemy-input="enemyInput"
       v-model:extra-gains="extraGains"
       @update:slot-panels="applySlotPanelPatch"
@@ -3654,9 +3632,12 @@ defineExpose({ scrollToSection })
       @update:hit-calc-results="updateFlowResults"
     />
 
+    <p v-if="resolvedFlow.invalidSkillTypes.length && panelCalcMode === 'optimal'" role="alert" id="damage-panel">
+      当前流程有无效的招式伤害类型，修正后可进行词条分析。
+    </p>
     <KeepAlive>
       <OptimalAffixAllocSection
-        v-if="panelCalcMode === 'optimal'"
+        v-if="panelCalcMode === 'optimal' && !resolvedFlow.invalidSkillTypes.length"
         ref="optimalAffixSectionRef"
         id="damage-panel"
         class="damage-anchor"
@@ -3685,7 +3666,6 @@ defineExpose({ scrollToSection })
         :skill-flow-main-external-override="skillFlowMainExternalOverride"
         :skill-flow-source-extra-gains="skillFlowSourceExtraGains"
         :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
-        v-model:base-damage-source="baseDamageSource"
         v-model:enemy-input="enemyInput"
         v-model:extra-gains="extraGains"
         :convert-slot-panels="convertSlotPanels"

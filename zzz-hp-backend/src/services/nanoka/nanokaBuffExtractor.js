@@ -1,3 +1,4 @@
+import { isDirectSkillType } from '../../shared/skillDefinition.js'
 /**
  * nanoka「增益」抽取 —— **v3「关键字槽位」模型（纯函数：不联网、不读库、不写库）**。
  *
@@ -1198,7 +1199,7 @@ function resolveEmberMarkTargets({ names, otherSharpen, agentId, profession, ski
 
   const localSkills = skills.filter((skill) => String(skill.agentId) === agentId)
   const ordinaryDirectSkills = localSkills.filter((skill) =>
-    ['direct', 'sharpen'].includes(skill.damageType) && !skill.skillTypes?.includes('destruction'),
+    isDirectSkillType(skill.damageType) && !skill.skillTypes?.includes('destruction'),
   )
   const namedSkills = new Set()
   const missing = []

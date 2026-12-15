@@ -29,7 +29,7 @@ function assertInvalidMultiplierDefinition(run, field, pattern) {
 
 test('P1 固定模式规范化为有限倍率并忽略等级键', () => {
   const definition = normalizeSkillMultiplierDefinition({
-    damageType: 'direct',
+    damageType: 'normal',
     multiplierMode: 'fixed',
     baseMult: 250,
     multiplierTalentLevelKey: 'basic',
@@ -247,7 +247,7 @@ test('P1 显式非法模式、成长参数、修正与极性拒绝写入', () =>
   )
   assertInvalidMultiplierDefinition(
     () => normalizeSkillMultiplierDefinition({
-      damageType: 'direct',
+      damageType: 'normal',
       multiplierMode: 'fixed',
       baseMult: 100,
       isPolarDisorder: true,
@@ -376,7 +376,7 @@ test('P1 倍率读值应用现行默认，Nanoka 标签不推断成长', () => {
   assert.deepEqual(
     resolveSkillMultiplierDefinition({
       multSource: 'nanoka',
-      damageType: 'direct',
+      damageType: 'normal',
       skillTypes: ['basic'],
       baseMult: 310,
       damagePercentage: 20000,
@@ -391,7 +391,7 @@ test('P1 倍率读值应用现行默认，Nanoka 标签不推断成长', () => {
     },
   )
   const invalidStored = resolveSkillMultiplierDefinition({
-    damageType: 'direct',
+    damageType: 'normal',
     multiplierMode: 'fixed',
     baseMult: 120,
     multiplierCorrectionPercent: 0,
@@ -401,7 +401,7 @@ test('P1 倍率读值应用现行默认，Nanoka 标签不推断成长', () => {
   assert.equal(invalidStored.isPolarDisorder, false)
   assert.equal(
     resolveSkillMultiplierDefinition({
-      damageType: 'direct',
+      damageType: 'normal',
       multiplierMode: 'growth',
       baseMult: 120,
       multiplierTalentLevelKey: 'invalid',
@@ -607,7 +607,7 @@ test('K7 管理侧保存固定零倍率，快照只接收可区分新旧的记�
     id: 'sk-multiplier-consolidation',
     agent_id: 'hugo',
     name: '固定倍率 250%',
-    damage_type: 'direct',
+    damage_type: 'normal',
     skill_types: '["basic"]',
     base_mult: 250,
     base_mult_factor: 100,
@@ -638,7 +638,7 @@ test('K7 管理侧保存固定零倍率，快照只接收可区分新旧的记�
     assert.equal(rows.get(row.id).base_mult, 0)
   }
   const document = {
-    id: 'k7-snapshot-fixed-zero', name: '导入固定零', damageType: 'direct', multiplierMode: 'fixed', baseMult: 0,
+    id: 'k7-snapshot-fixed-zero', name: '导入固定零', damageType: 'normal', multiplierMode: 'fixed', baseMult: 0,
   }
   await assert.rejects(importCalculatorBuffSnapshot({ skills: [document] }), /一次性迁移/)
   assert.equal(rows.has(document.id), false)
@@ -724,13 +724,13 @@ function memorySkillPool(t, records = [], options = {}) {
 
 test('K7 保存与网页快照对同批非法倍率字段给出同一拒绝口径', async (t) => {
   const stored = {
-    id: 'k7-invalid-request', name: '已保存直伤', damage_type: 'direct',
+    id: 'k7-invalid-request', name: '已保存直伤', damage_type: 'normal',
     base_mult: 250, multiplier_mode: 'fixed', multiplier_correction_percent: 100,
     is_polar_disorder: 0, clone_relation_mode: 'none',
   }
   const { rows } = memorySkillPool(t, [stored])
   const current = {
-    id: stored.id, name: stored.name, damageType: 'direct', baseMult: 250,
+    id: stored.id, name: stored.name, damageType: 'normal', baseMult: 250,
     multiplierMode: 'fixed', multiplierCorrectionPercent: 100, isPolarDisorder: false,
   }
   const cases = [
@@ -772,7 +772,7 @@ test('K7 完整快照覆盖已有普通招式时省略修正与决算取新定�
     id: 'sk-snapshot-boundary',
     agent_id: 'hugo',
     name: '快照固定招式',
-    damage_type: 'direct',
+    damage_type: 'normal',
     skill_types: '["basic"]',
     base_mult: 250,
     settlement_mult: 0,
@@ -801,7 +801,7 @@ test('K7 完整快照覆盖已有普通招式时省略修正与决算取新定�
     agentId: 'hugo',
     name: '快照固定招式',
     source: 'preset',
-    damageType: 'direct',
+    damageType: 'normal',
     skillTypes: ['basic'],
     baseMult: 250,
     settlementMult: 0,
@@ -833,7 +833,7 @@ test('K7 网页导入在第二条事件倍率非法时拒绝整个快照', async
     agentId: 'hugo',
     source: 'preset',
     name: '有效的第一条',
-    damageType: 'direct',
+    damageType: 'normal',
     skillTypes: ['basic'],
     baseMult: 250,
     multiplierMode: 'fixed',

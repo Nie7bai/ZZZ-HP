@@ -14,7 +14,7 @@ export const preparation = [{ id: 'shared', skillId: 'event-skill', skillSource:
 export const flowA = [{ id: 'strike', ownerAgentId: 'owner', preparedId: 'shared', count: 1, critMode: 'expected', staggerPhase: 'stagger' }]
 export const flowB = [{ ...flowA[0], count: 2 }]
 export const fixture = eventFixture({
-  damageType: 'direct', effects: [], prepared: preparation, flow: flowA,
+  damageType: 'normal', effects: [], prepared: preparation, flow: flowA,
   skillDefinition: { multiplierMode: 'growth', multiplierTalentLevelKey: 'basic', damagePercentage: 10000, damagePercentageGrowth: 1000 },
 })
 export function formalResult(rank, count, overrides = {}) {

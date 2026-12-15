@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { defaultDirectSkillType } from '@shared/skillDefinition.js'
 import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import SkillIntrinsicMultipliersFields from '@/components/calculator/SkillIntrinsicMultipliersFields.vue'
@@ -75,7 +76,7 @@ function createSkillForm(agentId = '') {
     id: '',
     agentId,
     name: '',
-    damageType: 'direct' as SkillDamageType,
+    damageType: defaultDirectSkillType(agents.value.find(agent => agent.id === agentId)?.profession) as SkillDamageType,
     skillTypes: [] as SkillTypeId[],
     intrinsicMultipliers: undefined as SkillIntrinsicMultipliers | undefined,
     baseMult: 0 as number | '',
@@ -194,7 +195,7 @@ const memberLibraryQuery = ref('')
 const privateSkillFormOpen = ref(false)
 const privateSkillDraft = ref({
   name: '',
-  damageType: 'direct' as SkillDamageType,
+  damageType: 'normal' as SkillDamageType,
   skillTypes: ['basic'] as SkillTypeId[],
   intrinsicMultipliers: undefined as SkillIntrinsicMultipliers | undefined,
   baseMult: 0 as number | '',
@@ -454,7 +455,7 @@ async function createPrivateSkillInGroup() {
   }
   privateSkillDraft.value = {
     name: '',
-    damageType: 'direct',
+    damageType: defaultDirectSkillType(agents.value.find(agent => agent.id === groupForm.value.agentId)?.profession),
     skillTypes: ['basic'],
     intrinsicMultipliers: undefined,
     baseMult: 0,
@@ -986,7 +987,7 @@ defineExpose({
                 <input v-model="form.isPolarDisorder" type="checkbox" />
                 <span class="field-label">极性紊乱</span>
               </label>
-              <label v-if="form.damageType === 'direct'" class="field">
+              <label v-if="(form.damageType === 'normal' || form.damageType === 'pierce')" class="field">
                 <span class="field-label">决算倍率%</span>
                 <input
                   v-model.number="form.settlementMult"

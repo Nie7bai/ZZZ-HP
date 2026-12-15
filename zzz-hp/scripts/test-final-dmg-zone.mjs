@@ -92,7 +92,7 @@ function makeInput(overrides = {}) {
 
 /** 链路 / 事件 → 该事件最终期望字段 */
 const CASES = [
-  ['纯直伤', { chainId: 'direct' }, 'directDamageExpected', 'direct'],
+  ['纯直伤', { chainId: 'direct' }, 'directDamageExpected', 'normal'],
   [
     '锋御锐化',
     { chainId: 'sharpen', baseDamageSource: 'def', useSharpenFormula: true },
@@ -103,7 +103,7 @@ const CASES = [
     '命破',
     { chainId: 'pierce', baseDamageSource: 'pierce', isMbMainAgent: true },
     'directDamageExpected',
-    'direct',
+    'pierce',
   ],
   [
     '属性异常',

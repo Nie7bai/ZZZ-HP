@@ -167,7 +167,7 @@ const draftSlotsRecord = {
   slots: [{ prepared: [{ id: 'p-1', skillId: 'skill-1' }], flow: [{ id: 'f-flow' }] }],
 }
 const draftMetaRecord = { part: 'meta', savedAt: 555, revision: 7 }
-const customSkillRecord = { id: 'custom-skill-1', name: '自建招式', category: 'attack', level: 1 }
+const customSkillRecord = { id: 'custom-skill-1', name: '自建招式', damageType: 'normal', agentId: '', category: 'attack', level: 1 }
 const customGroupRecord = { id: 'custom-group-1', name: '自建组', skillIds: ['custom-skill-1'] }
 
 function buildSeeds() {
@@ -385,7 +385,7 @@ console.log('\n[4] 备份与升级写锁内快照校验：漂移检测、草稿�
     verifySnapshotInWriteTransaction: (tx) => assertCalculatorV3BackupMatchesTransaction(tx, backup),
   })
   check('通过写锁内快照校验后完成真实 versionchange 升级',
-    opened.database.version === 5 && opened.previousVersion === 3
+    opened.database.version === 6 && opened.previousVersion === 3
     && opened.upgrade?.migrated === true && opened.upgrade.alreadyUpgraded === false)
   const liveSchemes = await readAll(opened.database, 'schemes')
   check('升级后原库换成本机 UUID', liveSchemes.every((record) => isLocalSchemeIdentityId(record.id)))
@@ -396,7 +396,7 @@ console.log('\n[4] 备份与升级写锁内快照校验：漂移检测、草稿�
     liveMeta.find((record) => record.key === 'currentSchemeId').value))
 
   const second = await openCalculatorStorageForSchemeIdentityUpgrade(factory, databaseName)
-  check('再次受控打开只读、不重复升级', second.upgrade === null && second.database.version === 5)
+  check('再次受控打开只读、不重复升级', second.upgrade === null && second.database.version === 6)
   second.database.close()
   opened.database.close()
 }
@@ -446,7 +446,7 @@ console.log('\n[6] 从最新 v4 快照恢复至隔离 v3，保留升级后修改
     tx.onerror = () => reject(tx.error)
   })
   const postUpgradeBackup = planCalculatorV4Rollback(await readCalculatorV3Backup(liveDb))
-  check('最新 v5 转独立物理 v4 逐仓校验', postUpgradeBackup.databaseVersion === 4 &&
+  check('最新 v6 转独立物理 v4 逐仓校验', postUpgradeBackup.databaseVersion === 4 &&
     (await verifyCalculatorV3BackupRestore(postUpgradeBackup, { factory })).matched)
   check('升级后新内容存在于当前库与升级后备份',
     postUpgradeBackup.stores.find((store) => store.name === 'schemes')
@@ -512,7 +512,7 @@ console.log('\n[6] 从最新 v4 快照恢复至隔离 v3，保留升级后修改
       .body.loadedSchemeId === ''
     && dangling.stores.find((store) => store.name === 'draft').records.find((row) => row.part === 'body')
       .body.loadedSchemeId === conflictId)
-  check('回退未改动源 v5 库', liveDb.version === 5 && (await readAll(liveDb, 'schemes')).some((row) => row.id === newSchemeId))
+  check('回退未改动源 v6 库', liveDb.version === 6 && (await readAll(liveDb, 'schemes')).some((row) => row.id === newSchemeId))
   liveDb.close()
 }
 console.log(`\n结果：${passed} passed, ${failed} failed`)

@@ -97,7 +97,7 @@ function openV3Database(factory, name) {
 
 async function openRaw(factory, name) {
   return await new Promise((resolve, reject) => {
-    const request = factory.open(name, 5)
+    const request = factory.open(name, 6)
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })

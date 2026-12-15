@@ -417,7 +417,7 @@ console.log('\n[七类修复 R2/R5] 页面默认同步与事件来源面板的�
   const { resolveEventBuffPreviewInputs, resolveConfigurationParameters } = await import('../src/utils/optimalAffixAlloc.ts')
   const { buildHitEvalFingerprint, internHitEvalContext, hitEvalCacheKey } = await import('../src/utils/hitEvalCache.ts')
   const { createBuffCalculationRuntime, evaluateSkillFlowHit, resolveSkillFlowCalculationDetail } = await import('../src/utils/skillFlowCalculation.ts')
-  for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['direct', 'anomalyRelease']) {
+  for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['normal', 'anomalyRelease']) {
     const fixture = r5Fixture(mode, damageType)
     const { context, hits, items, agents } = fixture
     const hit = hits[0], convertItem = items.find(item => item.effect.id.endsWith('convert'))
@@ -441,8 +441,8 @@ console.log('\n[七类修复 R2/R5] 页面默认同步与事件来源面板的�
     check(`R5 ${mode} ${damageType} 同一有效事件复用预览结果`, panel.getEventBuffPreviewInputs(0, hit, override) === panel.getEventBuffPreviewInputs(0, hit, override))
     const actual = evaluateSkillFlowHit(context, null, hit, true)
     const detailed = resolveSkillFlowCalculationDetail(context, null, hit).evaluation
-    const total = damageType === 'direct' ? actual.finalPanel.dmgBonus : actual.defenseTriggerFinalPanel.anomalyReleaseMult
-    check(`R5 ${mode} ${damageType} 独立实际计算 A 正确`, total === (damageType === 'direct' ? 100 : 150))
+    const total = damageType === 'normal' ? actual.finalPanel.dmgBonus : actual.defenseTriggerFinalPanel.anomalyReleaseMult
+    check(`R5 ${mode} ${damageType} 独立实际计算 A 正确`, total === (damageType === 'normal' ? 100 : 150))
     check(`R5 ${mode} ${damageType} 详情与计算同源`, JSON.stringify(actual.result) === JSON.stringify(detailed.result))
     check(`R5 ${mode} ${damageType} 真实页面 A 文本为100`, page.flowBuffEffectTextFor(convertItem.effect.id, override, hit.id).replace(/\s+/g, '').endsWith('+100'))
     check(`R5 ${mode} ${damageType} 真实页面 B 文本为150`, page.flowBuffEffectTextFor(convertItem.effect.id, null, hits[1].id).replace(/\s+/g, '').endsWith('+150'))

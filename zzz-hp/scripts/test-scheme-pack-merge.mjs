@@ -36,7 +36,7 @@ function skill(id, extra = {}) {
     name: extra.name ?? '重击',
     agentId: extra.agentId ?? 'alice',
     source: 'custom',
-    damageType: extra.damageType ?? 'direct',
+    damageType: extra.damageType ?? 'normal',
     skillTypes: extra.skillTypes ?? ['basic'],
     baseMult: extra.baseMult ?? 100,
     multiplierMode: extra.baseMult === 0 ? 'event' : 'fixed',

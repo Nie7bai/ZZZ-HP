@@ -43,7 +43,7 @@ function makeStore() {
 }
 function sourceSkill(overrides = {}) {
   return {
-    id: 'p3-a', name: '源 A', agentId: owner, source: 'preset', damageType: 'direct',
+    id: 'p3-a', name: '源 A', agentId: owner, source: 'preset', damageType: 'normal',
     skillTypes: ['basic'], baseMult: 250, cloneRelationMode: 'none', creationSource: 'manual',
     multiplierMode: 'fixed', multiplierCorrectionPercent: 100, definitionRevision: 'a1',
     intrinsicMultipliers: { settlementDmgMult: 0 },
@@ -261,7 +261,7 @@ check('publicAnomaly：成功读库保留来源/定义/版本，兜底不冒用�
 
 check('倍率：显式固定忽略成长痕迹，显式成长支持 0/0/负数', () => {
   const fixed = {
-    baseMult: 250, damageType: 'direct', skillTypes: ['basic'], multSource: 'nanoka',
+    baseMult: 250, damageType: 'normal', skillTypes: ['basic'], multSource: 'nanoka',
     damagePercentage: 20000, damagePercentageGrowth: 1000, multiplierMode: 'fixed',
   }
   const fixedResult = resolveEffectiveBaseMult(fixed, { basic: 12 }, 0)
@@ -275,7 +275,7 @@ check('倍率：显式固定忽略成长痕迹，显式成长支持 0/0/负数',
   assert.ok(buildSkillBaseMultNote(growth, 12)?.includes('310'))
 
   const zero = {
-    baseMult: 0, damageType: 'direct', skillTypes: ['basic'], multiplierMode: 'growth',
+    baseMult: 0, damageType: 'normal', skillTypes: ['basic'], multiplierMode: 'growth',
     multiplierTalentLevelKey: 'basic', damagePercentage: 0, damagePercentageGrowth: 0,
   }
   assert.equal(resolveEffectiveBaseMult(zero, { basic: 12 }, 0).baseMult, 0)
@@ -292,7 +292,7 @@ check('倍率：显式固定忽略成长痕迹，显式成长支持 0/0/负数',
   assert.equal(unsupportedResult.talentLevel, null)
 
   const legacy = {
-    baseMult: 310, damageType: 'direct', skillTypes: ['special'], multSource: 'nanoka',
+    baseMult: 310, damageType: 'normal', skillTypes: ['special'], multSource: 'nanoka',
     damagePercentage: 20000, damagePercentageGrowth: 1000,
   }
   const noInferredGrowth = resolveEffectiveBaseMult(legacy, { special: 7 }, 0)

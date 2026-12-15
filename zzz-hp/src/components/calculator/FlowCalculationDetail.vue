@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isDirectSkillType } from '@shared/skillDefinition.js'
 import { buildEventValueTips, describeEventSkillMultiplier } from '@/utils/eventDamageSourceTips'
 import { computed } from 'vue'
 import DamageResultDetail from '@/components/calculator/DamageResultDetail.vue'
@@ -26,7 +27,7 @@ const skillMultLevelNote = computed(() =>
 )
 /** 计算合计：与招式流程详情同一套「期望 × 次数 = 合计」 */
 const isAnomalyLine = computed(
-  () => detail.value.kind !== 'direct' && detail.value.kind !== 'sharpen',
+  () => !isDirectSkillType(detail.value.kind),
 )
 const damageSummary = computed(() => ({
   perHit: detail.value.perHit,
@@ -93,7 +94,7 @@ const pipelineChainLabel = computed(
       :pierce-power="detail.piercePower"
       :enemy-input="calculation.enemyInput"
       :is-mb="calculation.isMb"
-      :show="detail.kind === 'direct' || detail.kind === 'sharpen' ? 'direct' : 'anomaly'"
+      :show="isDirectSkillType(detail.kind) ? 'direct' : 'anomaly'"
       :crit-mode="detail.hit.critMode"
       :anomaly-sub-kind="detail.anomalySubKind"
       :producer-final-panel="detail.producerFinalPanel"

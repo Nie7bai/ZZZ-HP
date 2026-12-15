@@ -72,7 +72,7 @@ try {
   const store = useCalculatorBuffStore(pinia)
   const primary = {
     id: 'source-dom', source: 'preset', agentId: '', name: '实际组件来源招式',
-    damageType: 'direct', skillTypes: ['basic'], baseMult: 310, definitionRevision: 'before',
+    damageType: 'normal', skillTypes: ['basic'], baseMult: 310, definitionRevision: 'before',
     creationSource: 'nanoka', cloneRelationMode: 'none',
     multiplierMode: 'growth', multiplierTalentLevelKey: 'basic',
     damagePercentage: 20000, damagePercentageGrowth: 1000,
@@ -313,7 +313,7 @@ try {
   const plans = {
     'preview-1': { create: [], overwrite: [overwrite], existingManual: [] },
     'preview-2': { create: [], overwrite: [], existingManual: [{
-      id: clone.id, name: clone.name, damageType: 'direct', creationSource: 'clone',
+      id: clone.id, name: clone.name, damageType: 'normal', creationSource: 'clone',
       localBaseMult: 275, importedBaseMult: 550, reason: '克隆招式受保护，保留现有倍率',
     }] },
   }

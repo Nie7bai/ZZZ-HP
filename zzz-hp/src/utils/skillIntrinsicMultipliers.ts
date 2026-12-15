@@ -158,7 +158,9 @@ export function resolveSkillMults(options: {
   const releasePanel = options.anomalyReleasePanel
   const activeDamageType = options.activeDamageType
   const directSkillFactor =
-    activeDamageType === 'direct' || activeDamageType === 'sharpen' ? correctionFactor : 1
+    activeDamageType === 'normal' || activeDamageType === 'pierce' || activeDamageType === 'sharpen'
+      ? correctionFactor
+      : 1
   const releaseSkillFactor = activeDamageType === 'anomalyRelease' ? correctionFactor : 1
 
   const directPanelFactor = readFactor(directPanel.directDmgMultFactor)

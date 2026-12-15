@@ -242,7 +242,7 @@ eq('失衡区 1.50 时附加段 = 17,453', Math.round(floorStagger.rows[1].perHi
 const floorDisabled = both()
 eq('禁用下限后主段回到 2,591', Math.round(floorDisabled.rows[0].perHit), 2591)
 eq('禁用下限后附加段回到 11,635', Math.round(floorDisabled.rows[1].perHit), 11635)
-const floorDirect = segment({ ...mainSkill, damageType: 'direct' }, { effects: [floorEffect] })
+const floorDirect = segment({ ...mainSkill, damageType: 'normal' }, { effects: [floorEffect] })
 eq('普通直伤不受紊乱下限影响', floorDirect.rows[0].result.staggerMultiplier, 1)
 
 // —— 详情：乘区显示可渲染、旧附加格退役、新段三档 ——

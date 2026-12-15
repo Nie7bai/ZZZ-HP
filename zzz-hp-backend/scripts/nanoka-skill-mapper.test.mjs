@@ -448,7 +448,7 @@ test('planAgentSkillImport：本地 0 条的 severian → 全新建、不覆盖'
   assert.equal(doc.id, 'sk-severian-nk-1631001-一段')
   assert.equal(doc.agentId, 'severian')
   assert.equal(doc.name, '普通攻击：疾锋·一段')
-  assert.equal(doc.damageType, 'direct')
+  assert.equal(doc.damageType, 'normal')
   assert.deepEqual(doc.skillTypes, ['basic'])
   assert.ok(!Object.hasOwn(doc, 'buffAnchorId'))
   assert.equal(doc.baseMult, 131.4)
@@ -476,7 +476,7 @@ test('planAgentSkillImport：覆盖只改倍率，overwrite 项不带 element（
     id: 'sk-soldier11-nk-1041001-一段',
     agentId: 'soldier11',
     name: '普通攻击：热身火花·一段',
-    damageType: 'direct',
+    damageType: 'normal',
     skillTypes: ['basic', 'manualTag'],
     intrinsicMultipliers: { settlementDmgMult: 0 },
     baseMult: 1,
@@ -546,7 +546,7 @@ test('planAgentSkillImport：倍率与来源都一致 → skipSame；本库残�
     id: stableSkillId('soldier11', seg.nanokaSkillId, seg.paramName),
     agentId: 'soldier11',
     name: seg.displayName,
-    damageType: seg.damageType,
+    damageType: seg.damageType === 'direct' ? 'normal' : seg.damageType,
     baseMult: seg.baseMult,
     damagePercentage: seg.damagePercentage,
     damagePercentageGrowth: seg.damagePercentageGrowth,
@@ -644,7 +644,7 @@ test('招式三件套的首个中间件都必须是 requireAdmin', () => {
     assert.ok(layer, `缺少路由 ${method.toUpperCase()} ${path}`)
     const handlers = layer.route.stack.map((item) => item.handle)
     assert.equal(handlers[0], requireAdmin, `${method.toUpperCase()} ${path} 的首个中间件应为 requireAdmin`)
-    assert.equal(handlers.length, 2, `${method.toUpperCase()} ${path} 应只有 requireAdmin + 处理函数`)
+    assert.equal(handlers.length, path === '/apply-skills' ? 3 : 2, `${method.toUpperCase()} ${path} 中间件数量不符`)
   }
 })
 

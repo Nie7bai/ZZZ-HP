@@ -13,9 +13,9 @@ function packWith(schemes, extra = {}) {
     version: 4,
     schemes,
     customSkills: [
-      { id: 'custom-a', name: '测试招式A', source: 'custom' },
-      { id: 'custom-b', name: '测试招式B', source: 'custom' },
-      { id: 'custom-unused', name: '未引用', source: 'custom' },
+      { id: 'custom-a', name: '测试招式A', damageType: 'normal', source: 'custom' },
+      { id: 'custom-b', name: '测试招式B', damageType: 'normal', source: 'custom' },
+      { id: 'custom-unused', name: '未引用', damageType: 'normal', source: 'custom' },
     ],
     skillGroups: [
       { id: 'grp-a', name: '测试组', members: [{ skillId: 'custom-a', order: 0, count: 1 }] },

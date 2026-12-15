@@ -85,7 +85,6 @@ export interface DamageCalcTeamSlotSnapshot {
 }
 
 export interface DamageCalcPanelSnapshot {
-  baseDamageSource: 'atk' | 'pierce' | 'def'
   externalPanel: PanelStats
   /**
    * 每人一份五大类技能等级（面板导入配置；缺省全 12）。
@@ -109,13 +108,10 @@ export interface DamageCalcPanelSnapshot {
 
 /**
  * 命名方案 / 导出包允许持有的面板快照。
- * `baseDamageSource` 属于计算器内部公式开关，不跟方案走；旧包即便带了也会被忽略。
+ * 旧包里的 baseDamageSource 已在读取清洗（sanitizeSchemePanelState）中剥离并忽略，
+ * 不再出现在类型、导出或运行时上下文中。
  */
-export type DamageCalcSchemePanelSnapshot = Omit<DamageCalcPanelSnapshot, 'baseDamageSource'> & {
-  /** @deprecated 兼容旧包读取；运行时忽略，不再导出 */
-  baseDamageSource?: DamageCalcPanelSnapshot['baseDamageSource']
-}
-
+export type DamageCalcSchemePanelSnapshot = DamageCalcPanelSnapshot
 // ===================== 准备阶段 / 流程（新架构，跟方案走） =====================
 
 /**

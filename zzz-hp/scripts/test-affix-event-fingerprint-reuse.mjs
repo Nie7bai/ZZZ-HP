@@ -120,7 +120,7 @@ const ENV_BUFF_SELECTION = {
 function buildCtx(options = {}) {
   const fixture = eventFixture({
     mode: options.mode ?? 'ordinary',
-    damageType: options.damageType ?? 'direct',
+    damageType: options.damageType ?? 'normal',
     effects: options.effects ?? [],
     agents: options.agents,
     sourceSlot: options.sourceSlot ?? 0,

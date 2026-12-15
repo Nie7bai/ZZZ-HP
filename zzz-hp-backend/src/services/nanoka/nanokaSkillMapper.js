@@ -1,3 +1,7 @@
+import { defaultDirectSkillType, isDirectSkillType } from '../../shared/skillDefinition.js'
+
+// 采集身份只区分直伤大类，避免复扫覆盖管理员确认过的公式。
+const collectionKind = type => isDirectSkillType(type) ? 'direct' : type
 /**
  * nanoka 招式（技能倍率）映射（**纯函数，不联网、不读库、不写库**）。
  *
@@ -403,7 +407,7 @@ function collectedMultiplierSettings(segment, existing) {
   // 显式 0 且没有任何成长参数（一级 0、每级 0）按非成长采集处理。
   const hasGrowthDefinition = Number.isFinite(percentage) && Number.isFinite(percentageGrowth)
     && !(percentage === 0 && percentageGrowth === 0)
-  const growth = supportsSkillGrowth(segment.damageType) && Boolean(key) && hasGrowthDefinition
+  const growth = supportsSkillGrowth(existing?.damageType ?? (segment.damageType === 'direct' ? 'normal' : segment.damageType)) && Boolean(key) && hasGrowthDefinition
   const baseMult = Number(segment.baseMult)
   const multiplierMode = growth ? 'growth' : (Number.isFinite(baseMult) && baseMult === 0 ? 'event' : 'fixed')
   const prior = existing ? resolveSkillMultiplierDefinition(existing) : null
@@ -502,7 +506,7 @@ export function planAgentSkillImport({
   const skillsById = new Map(librarySkills.map((skill) => [String(skill.id), skill]))
   const agentSkillsByName = new Map()
   for (const skill of agentSkills) {
-    const type = String(skill.damageType ?? 'direct')
+    const type = collectionKind(skill.damageType)
     const nameKey = `${type}|${normalizeSkillName(skill.name)}`
     if (!agentSkillsByName.has(nameKey)) agentSkillsByName.set(nameKey, [])
     agentSkillsByName.get(nameKey).push(skill)
@@ -526,7 +530,7 @@ export function planAgentSkillImport({
     const stableOwned =
       stableSkill &&
       String(stableSkill.agentId ?? '') === agentId &&
-      String(stableSkill.damageType ?? 'direct') === type
+      collectionKind(stableSkill.damageType) === type
     const nameMatches = agentSkillsByName.get(`${type}|${norm}`) ?? []
     const eligibleNames = nameMatches.filter(isNanokaSkill)
     const protectedMatches = [
@@ -559,7 +563,7 @@ export function planAgentSkillImport({
       continue
     } else if (stableSkill && !stableOwned) {
       pendingReason = 'stableIdOccupied'
-      candidates = agentSkills.filter((skill) => String(skill.damageType ?? 'direct') === type && isNanokaSkill(skill))
+      candidates = agentSkills.filter((skill) => collectionKind(skill.damageType) === type && isNanokaSkill(skill))
     }
 
     if (selectedId) {
@@ -623,7 +627,7 @@ export function planAgentSkillImport({
         id,
         agentId,
         name: seg.displayName,
-        damageType: type,
+        damageType: type === 'direct' ? defaultDirectSkillType(agent.profession) : type,
         skillTypes,
         ...multFields,
         settlementMult: 0,

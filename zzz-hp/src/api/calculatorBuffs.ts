@@ -1,3 +1,4 @@
+import { SKILL_FORMULA_VERSION } from '@shared/skillDefinition.js'
 import type {
   AgentBuffDoc,
   BangbooBuffDoc,
@@ -102,7 +103,9 @@ function readStaleUpdatedAt(json: ApiResponse<unknown>): string | null {
 
 async function requestJson<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
   const headers = withAdminAuthHeaders(init?.headers)
-  const response = await fetch(input, { ...init, headers })
+  const requestHeaders = new Headers(headers)
+  if (init?.method && init.method !== 'GET') requestHeaders.set('X-Skill-Formula-Version', SKILL_FORMULA_VERSION)
+  const response = await fetch(input, { ...init, headers: requestHeaders })
   let json: ApiResponse<T>
   try {
     json = (await response.json()) as ApiResponse<T>

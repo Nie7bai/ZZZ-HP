@@ -46,7 +46,7 @@ function makeFixture(damageType, { rank = 0, enemyStagger = 1.5 } = {}) {
   ]
   const fixture = eventFixture({
     mode: 'ordinary',
-    damageType,
+    damageType: damageType === 'direct' ? 'normal' : damageType,
     effects,
     agents: agents.map(([id, overrides]) => testAgent(id, overrides)),
     prepared: [{ id: 'prepared', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: trigger }],
@@ -76,7 +76,7 @@ function makeFixture(damageType, { rank = 0, enemyStagger = 1.5 } = {}) {
 function makeCurtainFixture({ rank = 0, enemyStagger = 2.5 } = {}) {
   const fixture = eventFixture({
     mode: 'ordinary',
-    damageType: 'direct',
+    damageType: 'normal',
     effects: [createEmptyBuffEffect({ id: 'global-stagger', stat: 'globalStaggerVulnerable', value: 50, enabledDefault: true, applyTarget: 'team' })],
     agents: [testAgent('yeshunguang', { element: '物理', profession: '强攻' }), testAgent('power', { element: '风' })],
     prepared: [{ id: 'prepared', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'yeshunguang' }],

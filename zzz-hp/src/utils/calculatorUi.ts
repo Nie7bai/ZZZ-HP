@@ -355,7 +355,7 @@ export const BUFF_STAT_FIELDS: {
     key: 'finalDmgBonus',
     label: '最终伤害',
     unit: 'percent',
-    hint: '独立乘区，直伤链最后一道（普通直伤 / 命破 / 锋御）；异常链不受影响',
+    hint: '直伤和异常类伤害都在最后乘一次',
   },
   {
     key: 'imbueDmgBonus',

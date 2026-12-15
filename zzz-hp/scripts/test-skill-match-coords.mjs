@@ -137,7 +137,7 @@ const pendingRuntimeEffect = normalizeBuffEffect({
   applyTarget: 'team', enabledDefault: true, skillTargets: [], skillTargetsPendingReview: true,
 })
 for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
-  const fixture = eventFixture({ mode, damageType: 'direct', effects: [pendingRuntimeEffect] })
+  const fixture = eventFixture({ mode, damageType: 'normal', effects: [pendingRuntimeEffect] })
   const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture))
   check(`${mode} 待补状态不会增加面板增伤`, runtime.getGlobalPanelStages(0).finalBreakdown.finalPanel.dmgBonus, 0)
   check(`${mode} 待补状态不会增加事件增伤`, runtime.getHitDetail(fixture.hits[0])?.evaluation.finalPanel.dmgBonus, 0)
@@ -145,7 +145,7 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
 
 console.log('')
 console.log('=== 同名招式、技能组和行级禁用走真实事件入口 ===')
-const source = { id:'a', name:'同名招式', agentId:'owner', source:'custom', damageType:'direct',
+const source = { id:'a', name:'同名招式', agentId:'owner', source:'custom', damageType:'normal',
   skillTypes:['basic'], multiplierMode:'event', baseMult:0 }
 const row = (id,preparedId, buffOverrides) => ({id,preparedId, ownerAgentId:'owner',count:1,staggerPhase:'stagger',critMode:'expected',buffOverrides})
 function hits(fixture, skills, prepared, flow, group) {
@@ -165,7 +165,7 @@ for(const mode of ['ordinary','extra-slot','extra-team','environment']){
   const effect=createEmptyBuffEffect({id:'test-by-id',kind:'fixed',stat:'dmgBonus',value:30,applyTarget:'team',enabledDefault:true,
     skillTargets:[{kind:'skill',skillId:source.id}]})
   const environment = mode === 'environment'
-  const f = eventFixture({ mode: environment ? 'ordinary' : mode, damageType: 'direct', effects: environment ? [] : [effect] })
+  const f = eventFixture({ mode: environment ? 'ordinary' : mode, damageType: 'normal', effects: environment ? [] : [effect] })
   if (environment) {
     f.context.panelContext.environmentBuffs = [{ kind: 'crisis', id: 'test-env', sourceKey: 'crisis-buff-test-env',
       name: '环境增益夹具', effectBlocks: [{ id: 'environment-block', name: '环境增益夹具', effects: [effect] }],
@@ -203,7 +203,7 @@ console.log('=== 15. 招式倍率真实事件与热缓存 ===')
   const { makePanel } = await import('./_effectPipelineHarness.mjs')
   const { buildEventValueTips } = await import('../src/utils/eventDamageSourceTips.ts')
   const directFixture = baseMult => eventFixture({
-    damageType: 'direct',
+    damageType: 'normal',
     effects: [],
     skillDefinition: { multiplierMode: 'fixed', baseMult, intrinsicMultipliers: { settlementDmgMult: 0 } },
     panels: {

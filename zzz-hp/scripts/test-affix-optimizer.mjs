@@ -143,7 +143,7 @@ function makeHits(n, ownerAgentId = 'a') {
       skill: {
         id: `s${i}`,
         name: `招式${i + 1}`,
-        damageType: 'direct',
+        damageType: 'normal',
         element: '电',
         category: 'basic',
         subcategoryId: null,

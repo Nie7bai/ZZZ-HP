@@ -9,7 +9,7 @@ const agent = { id: 't37-atomic', name: '采集守卫夹具', element: '电' }
 const name = '普通攻击：原招式'
 const skillId = stableSkillId(agent.id, 'nk-lock-probe', '伤害倍率')
 const row = {
-  id: skillId, agent_id: agent.id, name, damage_type: 'direct', skill_types: '["basic"]',
+  id: skillId, agent_id: agent.id, name, damage_type: 'normal', skill_types: '["basic"]',
   base_mult: 100, multiplier_correction_percent: 100, is_polar_disorder: 0, settlement_mult: 0, mult_source: 'nanoka',
   damage_percentage: 10000, damage_percentage_growth: 0,
   creation_source: 'nanoka', clone_relation_mode: 'none',

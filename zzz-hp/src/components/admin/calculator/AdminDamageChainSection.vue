@@ -27,7 +27,7 @@ import {
 import { adaptDamageChain } from '@/zones/chainAdapter'
 import { mergeSchemeStagesIntoChain, schemeEntriesToStages } from '@/zones/chainDisplay'
 import { getDamageChainLabel, resolveCurrentDamageChain } from '@/zones/chainSource'
-import { resolveBaseDamageSourceForProfession } from '@/utils/damageCalc'
+import { resolveSkillDamageFormula } from '@shared/skillDefinition.js'
 import { skillCalcZoneGroup } from '@/utils/skillCalcZones'
 import {
   BUILT_IN_ZONE_SCHEMES,
@@ -384,8 +384,7 @@ function buildSchemeChainViews(
   const views: SchemeChainView[] = []
   for (const skill of skillsForSchemeScope(scope, targetId)) {
     const agent = calculatorBuffStore.agents.find((item) => item.id === skill.agentId)
-    const baseDamageSource = resolveBaseDamageSourceForProfession(agent?.profession)
-    const useSharpen = skill.damageType === 'sharpen' || agent?.profession === '锋御'
+    const { baseDamageSource, useSharpenFormula: useSharpen } = resolveSkillDamageFormula(skill.damageType)
     const resolved = resolveCurrentDamageChain({
       damageKind: skill.damageType,
       baseDamageSource,
@@ -988,9 +987,8 @@ const chainAuditRows = computed<ChainAuditRow[]>(() => {
   const rows: ChainAuditRow[] = []
   for (const agent of calculatorBuffStore.agents) {
     const skills = calculatorBuffStore.skills.filter((skill) => skill.agentId === agent.id)
-    const baseDamageSource = resolveBaseDamageSourceForProfession(agent.profession)
     for (const skill of skills) {
-      const useSharpen = skill.damageType === 'sharpen' || agent.profession === '锋御'
+      const { baseDamageSource, useSharpenFormula: useSharpen } = resolveSkillDamageFormula(skill.damageType)
       const expectedChainId = expectedChainIdFor(skill.damageType, baseDamageSource, useSharpen)
       const resolved = resolveCurrentDamageChain({
         damageKind: skill.damageType,

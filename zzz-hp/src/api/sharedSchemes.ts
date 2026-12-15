@@ -1,3 +1,4 @@
+import { SKILL_FORMULA_VERSION } from '@shared/skillDefinition.js'
 import type { Skill, SkillGroup } from '@/types/calculator'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
 import { CalculatorBuffApiError } from '@/api/calculatorBuffs'
@@ -57,7 +58,9 @@ async function requestJson<T>(
   options: { admin?: boolean } = {},
 ): Promise<T> {
   const headers = options.admin ? withAdminAuthHeaders(init.headers) : (init.headers ?? undefined)
-  const response = await fetch(input, { ...init, headers })
+  const requestHeaders = new Headers(headers)
+  if (init?.method && init.method !== 'GET') requestHeaders.set('X-Skill-Formula-Version', SKILL_FORMULA_VERSION)
+  const response = await fetch(input, { ...init, headers: requestHeaders })
   let json: ApiResponse<T>
   try {
     json = (await response.json()) as ApiResponse<T>

@@ -9,7 +9,6 @@ import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
   BangbooBuffDoc,
-  BaseDamageSource,
   CharacterAttrKey,
   DriveDiscBuffDoc,
   SkillCalcContext,
@@ -128,13 +127,6 @@ const emit = defineEmits<{
   'update:hitCalcResults': [value: Record<string, DamageCalcResult>]
 }>()
 
-/**
- * 基础伤害来源：**页级共享**（`v-model:baseDamageSource`）。
- *
- * 原先两个 section 各存一份，同一个概念在两处可各选各的；招式流程三选项要求
- * 「同一份配置只对应一份面板」，因此收到页级（也让页级签名能覆盖它）。
- */
-const baseDamageSource = defineModel<BaseDamageSource>('baseDamageSource', { default: 'atk' })
 const damageEventSummary = ref<{ lines: HitLine[]; grandTotal: number } | null>(null)
 const HIT_RESULT_DEBOUNCE_MS = 80
 let hitSummarySyncTimer: ReturnType<typeof setTimeout> | null = null
@@ -252,12 +244,6 @@ const selectedBangboo = computed(
     emptyBangboo,
 )
 
-const effectiveBaseDamageSource = computed<BaseDamageSource>(() => {
-  if (isMbMainAgent.value) return 'pierce'
-  if (isFengYuMainAgent.value) return 'def'
-  return baseDamageSource.value
-})
-
 const convertAttrDefaults = computed<Partial<Record<CharacterAttrKey, number>>>(() =>
   globalCalculationRuntime.value.getConfigurationInputs(mainSlotIndex.value, 'global').attrDefaults,
 )
@@ -372,21 +358,6 @@ function syncLivePanelFromCommitted() {
   }
 }
 
-watch(
-  [isMbMainAgent, isFengYuMainAgent],
-  ([isMb, isFengYu], [prevMb, prevFengYu]) => {
-    if (isMb) {
-      baseDamageSource.value = 'pierce'
-    } else if (isFengYu) {
-      baseDamageSource.value = 'def'
-    } else if (prevMb || prevFengYu) {
-      // 从命破/锋御切回普通职业：必须复位，否则残留 def/pierce 会让普通角色拿错基础伤害
-      baseDamageSource.value = 'atk'
-    }
-  },
-  { immediate: true },
-)
-
 /** 读盘/恢复方案时禁止换人 watch 把词条主属性、局外面板冲成默认值 */
 let suppressRestoreResets = 0
 
@@ -480,7 +451,6 @@ const calculationContextInput = computed(() => ({
     mainSlotIndex: mainSlotIndex.value,
     driveDiscMainStats: affixDriveDiscMainStats,
     enemyInput: enemyInput.value,
-    baseDamageSource: effectiveBaseDamageSource.value,
     extraGains: extraGains.value,
     buffSelection: resolveBuffSelectionForSlot(props.slotBuffSelections, mainSlotIndex.value),
     slotBuffSelections: props.slotBuffSelections,
@@ -653,7 +623,6 @@ const teamWengineNotes = computed(() =>
 
 function getSnapshot(): DamageCalcPanelSnapshot {
   return {
-    baseDamageSource: baseDamageSource.value,
     externalPanel: { ...externalPanel },
     // 只做完整深拷贝：不归一化、不清零、不丢弃（Spec §3.2 第 4 项）
     extraGains: serializeExtraGains(extraGains.value),
@@ -670,13 +639,8 @@ function dismissExtraGainsNotice() {
 
 function loadSnapshot(
   snapshot: DamageCalcPanelSnapshot | DamageCalcSchemePanelSnapshot,
-  options?: { preserveBaseDamageSource?: boolean; isRestoreReplay?: boolean },
+  options?: { isRestoreReplay?: boolean },
 ) {
-  // baseDamageSource 属于计算器内部公式入口；方案快照不应影响它。
-  // 只有在恢复“工作草稿”（需要沿用当前页运行时状态）时才保留。
-  if (options?.preserveBaseDamageSource && snapshot.baseDamageSource) {
-    baseDamageSource.value = snapshot.baseDamageSource
-  }
   Object.assign(externalPanel, createDefaultExternalPanel(), snapshot.externalPanel)
   loadAffixFromCurrentSlot()
   // 恢复是**唯一的丢弃点**：一次归一化同时拿到合法卡片与丢弃数（Spec §6 第 3、6 项）
@@ -791,13 +755,6 @@ defineExpose({
     </p>
 
     <p v-if="teamSummary" class="team-summary">{{ teamSummary }}</p>
-    <p v-if="isMbMainAgent" class="mb-hint">
-      当前角色为命破：基础伤害来源固定为贯穿力，防御区固定为 1。
-    </p>
-    <p v-else-if="isFengYuMainAgent" class="mb-hint">
-      当前角色为锋御：基础伤害来源固定为防御力，走锐化公式（锐爆区，暴击率可至
-      200%）。
-    </p>
 
     <details v-if="teamWengineNotes.length" class="team-notes team-wengine-notes">
       <summary class="team-notes-title">查看队伍音擎注释</summary>
@@ -810,15 +767,7 @@ defineExpose({
       </article>
     </details>
 
-    <div class="grid four meta-grid">
-      <label class="field">
-        <span>基础伤害来源</span>
-        <select v-model="baseDamageSource" :disabled="isMbMainAgent || isFengYuMainAgent">
-          <option value="atk">攻击力</option>
-          <option value="def">防御力</option>
-          <option value="pierce">贯穿力</option>
-        </select>
-      </label>
+    <div class="grid three meta-grid">
       <label class="field">
         <span>当前角色</span>
         <input :value="mainAgent?.name ?? '未选择'" type="text" readonly />
@@ -889,8 +838,7 @@ defineExpose({
   color: #f0d7a2;
 }
 
-.team-summary,
-.mb-hint {
+.team-summary {
   margin: 0 0 0.85rem;
   padding: 0.55rem 0.75rem;
   border-radius: 10px;
@@ -898,11 +846,6 @@ defineExpose({
   border: 1px solid #2d323a;
   font-size: 0.8rem;
   color: #b7c0cd;
-}
-
-.mb-hint {
-  border-color: #5a4a31;
-  color: #d8c39a;
 }
 
 .team-notes {
@@ -962,8 +905,8 @@ defineExpose({
   gap: 0.55rem;
 }
 
-.grid.four {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.grid.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .field-span-all {
@@ -1394,7 +1337,7 @@ defineExpose({
     grid-template-columns: 1fr;
   }
 
-  .grid.four,
+  .grid.three,
   .result-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1424,7 +1367,7 @@ defineExpose({
     padding: 0.75rem;
   }
 
-  .grid.four,
+  .grid.three,
   .result-grid {
     grid-template-columns: 1fr;
   }

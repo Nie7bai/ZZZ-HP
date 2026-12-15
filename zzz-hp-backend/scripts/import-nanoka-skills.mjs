@@ -95,12 +95,12 @@ function sameOptionalNumber(a, b, eps = 1e-6) {
 async function loadAgentRows(agentIdFilter = null) {
   if (agentIdFilter) {
     const [rows] = await pool.query(
-      'SELECT id, name, element FROM `character` WHERE id = ? LIMIT 1',
+      'SELECT id, name, element, profession FROM `character` WHERE id = ? LIMIT 1',
       [agentIdFilter],
     )
     return rows
   }
-  const [rows] = await pool.query('SELECT id, name, element FROM `character` ORDER BY name ASC, id ASC')
+  const [rows] = await pool.query('SELECT id, name, element, profession FROM `character` ORDER BY name ASC, id ASC')
   return rows
 }
 
@@ -183,7 +183,7 @@ function printDetailReport(report, { verbose }) {
     '新建',
     report.create,
     (r) =>
-      `  + ${r.name}  damageType=${r.damageType || 'direct'}  baseMult=${r.baseMult}  types=${(r.skillTypes || []).join('+')}  el=${r.element || '-'}  id=${r.id}`,
+      `  + ${r.name}  damageType=${r.damageType}  baseMult=${r.baseMult}  types=${(r.skillTypes || []).join('+')}  el=${r.element || '-'}  id=${r.id}`,
   )
   printRows(
     '覆盖',

@@ -1,3 +1,4 @@
+import { requireSkillFormulaVersion } from '../middleware/skillFormulaVersion.js'
 import { Router } from 'express'
 import multer from 'multer'
 import {
@@ -51,15 +52,15 @@ const router = Router()
 
 router.get('/', getCalculatorBuffs)
 router.get('/export', requireAdmin, exportCalculatorBuffs)
-router.post('/import', requireAdmin, handleImportUpload, importCalculatorBuffs)
+router.post('/import', requireAdmin, requireSkillFormulaVersion, handleImportUpload, importCalculatorBuffs)
 
 router.get('/skills', getSkills)
-router.put('/skills', requireAdmin, saveSkill)
-router.delete('/skills/:id', requireAdmin, removeSkill)
+router.put('/skills', requireAdmin, requireSkillFormulaVersion, saveSkill)
+router.delete('/skills/:id', requireAdmin, requireSkillFormulaVersion, removeSkill)
 
 router.get('/skill-groups', getSkillGroups)
-router.put('/skill-groups', requireAdmin, saveSkillGroup)
-router.delete('/skill-groups/:id', requireAdmin, removeSkillGroup)
+router.put('/skill-groups', requireAdmin, requireSkillFormulaVersion, saveSkillGroup)
+router.delete('/skill-groups/:id', requireAdmin, requireSkillFormulaVersion, removeSkillGroup)
 
 router.get('/damage-event-modes', getDamageEventModes)
 router.put('/damage-event-modes', requireAdmin, saveDamageEventMode)

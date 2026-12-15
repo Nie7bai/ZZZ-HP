@@ -9,7 +9,7 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
   setItem: (key, value) => stored.set(key, String(value)),
   removeItem: (key) => stored.delete(key),
 } })
-const custom = { id: 'custom', name: '追击', agentId: 'owner', damageType: 'direct',
+const custom = { id: 'custom', name: '追击', agentId: 'owner', damageType: 'normal',
   skillTypes: ['basic', 'followUp'], baseMult: 145, multiplierMode: 'fixed',
   multiplierCorrectionPercent: 15, intrinsicMultipliers: { settlementDmgMult: 0 },
 }

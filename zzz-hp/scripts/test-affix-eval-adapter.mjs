@@ -280,7 +280,7 @@ console.log('\n[7] 流程明细必须并入 gain: 局内防御，不能只叠局
     skill: {
       id: 's0',
       name: '锐化',
-      damageType: 'direct',
+      damageType: 'normal',
       element: '电',
       category: 'basic',
       subcategoryId: null,

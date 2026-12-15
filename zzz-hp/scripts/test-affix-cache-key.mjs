@@ -1,3 +1,4 @@
+import { resolveFlow } from '../src/utils/resolvedHit.ts'
 /**
  * 缓存键缺陷回归：affixCountsCacheKey 必须覆盖 AffixCounts 全部字段。
  *
@@ -30,6 +31,11 @@ function check(name, ok, detail = '') {
   }
 }
 
+const { hits } = resolveFlow({
+  teamSlots: [{ agentId: 'fengyu' }],
+  slots: [{ prepared: [{id:'p', skillId:'def'}], flow: [{id:'f', preparedId:'p', count:1, critMode:'expected', staggerPhase:'stagger'}] }],
+  findSkill: () => ({id:'def',name:'防御回归',agentId:'fengyu',damageType:'sharpen',skillTypes:['basic'],multiplierMode:'fixed',baseMult:100}),
+})
 const ctx = buildOptimalEvalContext({
   isMb: false,
   // 锋御：直伤基础伤害取防御力，defFlat/defPercent 直接影响伤害
@@ -78,9 +84,9 @@ const ctx = buildOptimalEvalContext({
     staggerMultiplier: 1.5,
     specialMultiplier: 1,
   },
-  baseDamageSource: 'def',
+
   skillContext: { element: '电', staggerPhase: 'stagger', damageKind: 'direct' },
-  hits: undefined,
+  hits,
 })
 
 console.log('\n[锋御防御副词条缓存键]')
@@ -215,9 +221,9 @@ const ctxBig = buildOptimalEvalContext({
   mainSlotIndex: 0,
   driveDiscMainStats: createDefaultAffixDriveDiscMainStats(),
   enemyInput: enemyStub,
-  baseDamageSource: 'def',
+
   skillContext: { element: '电', staggerPhase: 'stagger', damageKind: 'direct' },
-  hits: undefined,
+  hits,
 })
 
 /**

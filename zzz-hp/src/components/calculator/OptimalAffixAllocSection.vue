@@ -35,7 +35,6 @@ import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
   BangbooBuffDoc,
-  BaseDamageSource,
   DriveDiscBuffDoc,
   WengineBuffDoc,
 } from '@/types/calculator'
@@ -244,13 +243,6 @@ onDeactivated(() => {
   keptAliveActive.value = false
 })
 const isSectionActive = computed(() => props.active !== false && keptAliveActive.value)
-/**
- * 基础伤害来源：**页级共享**（`v-model:baseDamageSource`）。
- *
- * 原先两个 section 各存一份，同一个概念在两处可各选各的 —— 招式流程三选项要求
- * 「同一份配置只对应一份面板」，因此收到页级（也让页级签名能覆盖它）。
- */
-const baseDamageSource = defineModel<BaseDamageSource>('baseDamageSource', { default: 'atk' })
 const enemyInput = defineModel<DamageEnemyInput>('enemyInput', { required: true })
 
 function setDamageKind(kind: OptimalDamageKind) {
@@ -532,7 +524,6 @@ const analysisContextInput = computed(() => ({
     driveDiscMainStats: { ...activeDriveDiscMainStats.value },
     mainAffixCounts: mainAffixCounts.value,
     enemyInput: { ...enemyInput.value },
-    baseDamageSource: isMb.value ? 'pierce' : isFengYu.value ? 'def' : baseDamageSource.value,
     extraGains: extraGains.value.map((item) => ({ ...item })),
     skillContext: buildGenericPanelSkillContext({
       element: mainAgent.value?.element,
@@ -1462,7 +1453,6 @@ const panelSourceSignature = computed(() =>
     damageKind: props.damageKind,
     anomalySubKind: props.anomalySubKind,
     triggerAnomalyAgentId: props.triggerAnomalyAgentId,
-    baseDamageSource: baseDamageSource.value,
     skillTalentLevelsByAgent: props.skillTalentLevelsByAgent,
     agentElements: props.agents.map(agent => [agent.id, agent.element]),
     hits: props.hits,
@@ -1571,7 +1561,6 @@ function buildPanelSourceOption(
     mainExternal,
     label: mode === 'allocation' ? `最优分配（${summary}）` : `当前柱（${summary}）`,
     signature: mode === 'allocation' ? allocationResultSignature.value : sweepResultSignature.value,
-    baseDamageSource: baseDamageSource.value,
     extraGains: extraGainsForOption,
   }
 }
@@ -3227,20 +3216,6 @@ function ensureSelectedEvalSnapshot() {
   point.evalSnapshot = evaluateAffixCounts(evalCtx.value, point.affixCounts)
 }
 
-watch(
-  [isMb, isFengYu],
-  ([mb, fengYu], [prevMb, prevFengYu]) => {
-    if (mb) {
-      baseDamageSource.value = 'pierce'
-    } else if (fengYu) {
-      baseDamageSource.value = 'def'
-    } else if (prevMb || prevFengYu) {
-      // 从命破/锋御切回普通职业：必须复位，否则残留 def/pierce 会让普通角色拿错基础伤害
-      baseDamageSource.value = 'atk'
-    }
-  },
-  { immediate: true },
-)
 
 watch(sweepDamageKind, (kind) => {
   clearBarSelection()
@@ -3320,15 +3295,6 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
     </header>
 
     <div class="source-mode-row">
-      <h3 class="block-title">基础伤害来源</h3>
-      <!-- select 直接进标题行（2026-10-01 二轮）：删掉原字段的小字标签，当前值本身就是「攻击力/防御力/贯穿力」 -->
-      <select v-model="baseDamageSource" class="source-mode-select" :disabled="isMb || isFengYu">
-        <option value="atk">攻击力</option>
-        <option value="def">防御力</option>
-        <option value="pierce">贯穿力</option>
-      </select>
-      <small v-if="isMb" class="hint">命破角色固定使用贯穿力</small>
-      <small v-else-if="isFengYu" class="hint">锋御角色固定使用防御力（锐化公式）</small>
       <div class="section-mode-row" role="tablist" aria-label="功能模式">
         <button
           type="button"
@@ -5164,33 +5130,11 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
   color: #9aa3b0;
 }
 
-/* 「基础伤害来源」标题行：select 与模式切换同排（2026-10-01 二轮） */
 .source-mode-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem 1.25rem;
-}
-
-.source-mode-row .block-title {
-  margin: 0;
-}
-
-.source-mode-select {
-  font: inherit;
-  font-size: 0.88rem;
-  padding: 0.32rem 0.6rem;
-  border-radius: 6px;
-  border: 1px solid #3d4653;
-  background: #10141b;
-  color: #e6ebf2;
-  cursor: pointer;
-}
-
-:global([data-theme='light'] .source-mode-select) {
-  border-color: #cfd6e0;
-  background: #ffffff;
-  color: #1c212a;
 }
 
 .section-mode-row {
@@ -5408,7 +5352,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
 }
 
-.grid.four {
+.grid.three {
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
 }
 

@@ -179,7 +179,7 @@ check('真实 resolveFlow 技能组：同招式多段合并，成员次数×整�
     name: '组内招式',
     agentId: 'a',
     source: 'custom',
-    damageType: 'direct',
+    damageType: 'normal',
     skillTypes: [],
     baseMult: 100,
   }

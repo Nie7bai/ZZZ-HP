@@ -372,7 +372,7 @@ const legacySkillRaw = JSON.stringify([
   legacySkill({
     id: 'dev-6_2018',
     name: '大招',
-    damageType: 'direct',
+    damageType: 'normal',
     skillTypes: ['ultimate'],
     baseMult: 4377,
   }),

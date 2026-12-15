@@ -1,6 +1,5 @@
 import type { PanelStats } from '@/types/calculatorPanel'
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
-import type { BaseDamageSource } from '@/types/calculator'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import { buildHitEvalFingerprint } from '@/utils/hitEvalCache'
 import type { ResolvedHit } from '@/utils/resolvedHit'
@@ -34,8 +33,6 @@ export interface SkillFlowPanelOption {
   label: string
   /** 算出这份面板时的上下文签名；与当前页级签名不一致 = 过期 */
   signature: string
-  /** 算出这份面板时用的基础伤害来源（展示/排查用；它已含在页级签名里） */
-  baseDamageSource: BaseDamageSource
   /**
    * 该次分配的 `gain:` 条目（局内字段）。不进 `mainExternal`。
    * 选 ②③ 时流程重算必须并入；页级额外 Buff 仍走 `evalCtx.extraGains`。
@@ -95,8 +92,6 @@ export function buildSkillFlowPageSignature(input: {
   damageKind?: string
   anomalySubKind?: string
   triggerAnomalyAgentId?: string | null
-  /** 基础伤害来源（页级唯一一份，2026-09-11 起收到页级） */
-  baseDamageSource?: string
 }): string {
   return buildSkillFlowHitContextSignature({
     teamSlots: input.teamSlots, mainSlotIndex: input.mainSlotIndex,
@@ -106,7 +101,7 @@ export function buildSkillFlowPageSignature(input: {
     extraGains: input.extraGains, sourceExtraGains: [], enemy: input.enemyInput,
     environmentBuffIds: input.environmentBuffIds, bangbooId: input.selectedBangbooId,
     bangbooRefine: input.bangbooRefine, driveDiscMainStats: null,
-    baseDamageSource: input.baseDamageSource ?? '', damageKind: input.damageKind ?? null,
+    damageKind: input.damageKind ?? null,
     staggerPhase: input.staggerPhase, triggerAnomalyAgentId: input.triggerAnomalyAgentId,
     anomalySubKind: input.anomalySubKind,
   }) + serializeSignatureFields({ flowGeneration: input.flowGeneration ?? 0, sources: input.slotPanels ?? null, hits: input.hits?.map(buildHitEvalFingerprint) ?? [] })
@@ -137,7 +132,6 @@ export interface SkillFlowHitContextInput {
   bangbooId: string
   bangbooRefine: number
   driveDiscMainStats: unknown
-  baseDamageSource: string
   damageKind: string | null
   staggerPhase: string | null | undefined
   /**
@@ -178,7 +172,6 @@ export interface SkillFlowHitContextInput {
 export function buildSkillFlowHitContextSignature(input: SkillFlowHitContextInput): string {
   return serializeSignatureFields({
     v: 1,
-    src: input.baseDamageSource ?? null,
     enemy: input.enemy,
     extra: input.extraGains,
     sourceExtra: input.sourceExtraGains ?? [],

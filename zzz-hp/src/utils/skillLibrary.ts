@@ -1,3 +1,5 @@
+import { isSkillDamageType } from '@shared/skillDefinition.js'
+import { convertOldSkill } from './legacySkillFormulas'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import {
   formatLegacyDecodeIssues,
@@ -103,7 +105,8 @@ interface SkillBaseFields {
 function readSkillBaseFields(raw: Record<string, unknown>): SkillBaseFields | null {
   const id = String(raw.id ?? '').trim()
   if (!id) return null
-  const damageType = String(raw.damageType ?? 'direct') as SkillDamageType
+  const damageType = String(raw.damageType) as SkillDamageType
+  if (!isSkillDamageType(raw.damageType)) return null
   const isAnomaly = mapEventKindToCalc(damageType).damageKind === 'anomaly'
   const skillTypes = Array.isArray(raw.skillTypes)
     ? raw.skillTypes.map((item) => String(item) as SkillTypeId)
@@ -205,6 +208,9 @@ export function normalizeSkillForWrite(
   previous: Skill | null,
   index: number,
 ): Skill {
+  if (!isSkillDamageType(raw.damageType)) throw new CustomSkillValidationError([
+    { index, id: String(raw.id ?? ''), field: 'damageType', message: '伤害类型无效（原值：' + String(raw.damageType) + '）' },
+  ])
   const base = readSkillBaseFields(raw)
   if (!base) {
     throw new CustomSkillValidationError([
@@ -371,7 +377,7 @@ function readTalentLevelKey(raw: Record<string, unknown>): string | null {
 function inferLegacyMultiplierMode(
   raw: Record<string, unknown>,
 ): { multiplierMode: 'fixed' | 'growth' | 'event'; multiplierTalentLevelKey: string | null } {
-  const damageType = String(raw.damageType ?? 'direct') as SkillDamageType
+  const damageType = String(raw.damageType) as SkillDamageType
   const baseMult = readOptionalFinite(raw.baseMult) ?? 0
   const explicitMode = raw.multiplierMode
   if (explicitMode === 'growth') {
@@ -460,7 +466,12 @@ export function migrateLegacyCustomSkills(): CustomSkillMigrationResult {
   let migrated = 0
   const next = records.map((raw) => {
     if (!isPlainSkillRecord(raw)) return raw
-    const conversion = convertLegacyStoredSkill(raw)
+    let current
+    try { current = convertOldSkill(raw) } catch (error) {
+      blocked.push({ id: String(raw.id), reason: String(error) })
+      return raw
+    }
+    const conversion = convertLegacyStoredSkill(current)
     if (conversion.status === 'blocked') {
       blocked.push({
         id: String(raw.id ?? '').trim() || '未命名招式',
@@ -468,9 +479,9 @@ export function migrateLegacyCustomSkills(): CustomSkillMigrationResult {
       })
       return raw
     }
-    if (conversion.status === 'converted') {
+    if (conversion.status === 'converted' || current !== raw) {
       migrated += 1
-      return conversion.skill ?? raw
+      return conversion.skill ?? current
     }
     return raw
   })
@@ -527,6 +538,10 @@ export function decodeLegacyCustomSkills(raw: string | null): Skill[] {
       return
     }
     const id = String(rawRecord.id ?? '').trim()
+    try { rawRecord = convertOldSkill(rawRecord) } catch (error) {
+      issues.push({ index, id, message: String(error) })
+      return
+    }
     const conversion = convertLegacyStoredSkill(rawRecord)
     if (conversion.status === 'blocked') {
       issues.push({ index, id: id || undefined, message: conversion.reason ?? '无法折算' })

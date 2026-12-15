@@ -63,7 +63,7 @@ function skillDoc(overrides = {}) {
     id: 'skill-a',
     name: '自建招式A',
     agentId: 'agent-1',
-    damageType: 'direct',
+    damageType: 'normal',
     skillTypes: ['basic'],
     baseMult: 250,
     multiplierMode: 'fixed',
@@ -161,7 +161,7 @@ console.log('[2] 更新招式保留上一条已有字段')
     id: 'skill-a',
     name: '自建招式A改',
     agentId: 'agent-1',
-    damageType: 'direct',
+    damageType: 'normal',
     skillTypes: ['basic'],
     baseMult: 300,
     multiplierMode: 'fixed',
@@ -241,7 +241,7 @@ console.log('[6] 两实例同版本拒绝陈旧提交')
   const readB = await storageB.readCustomSkillsAndGroups()
   check('两实例读到同一内部版本', readA.customCatalogRevision === readB.customCatalogRevision)
   await storageA.commitCustomCatalogV4({
-    customSkills: { put: [{ id: 'skill-from-a', name: '来自A' }] },
+    customSkills: { put: [{ id: 'skill-from-a', damageType: 'normal', name: '来自A' }] },
     expected: { customCatalogRevision: readA.customCatalogRevision },
   })
   let conflict = null

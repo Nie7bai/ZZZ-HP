@@ -1,3 +1,4 @@
+import { requireSkillFormulaVersion } from '../middleware/skillFormulaVersion.js'
 import { Router } from 'express'
 import multer from 'multer'
 import {
@@ -46,8 +47,8 @@ router.get('/', getSharedSchemes)
 
 router.get('/admin', requireAdmin, getAdminSharedSchemes)
 router.get('/admin/recovery/:id', requireAdmin, getSharedSchemeRecovery)
-router.post('/admin/import', requireAdmin, handleImportUpload, importSharedSchemesHandler)
-router.patch('/admin/:id', requireAdmin, updateSharedSchemeHandler)
-router.delete('/admin/:id', requireAdmin, removeSharedSchemeHandler)
+router.post('/admin/import', requireAdmin, requireSkillFormulaVersion, handleImportUpload, importSharedSchemesHandler)
+router.patch('/admin/:id', requireAdmin, requireSkillFormulaVersion, updateSharedSchemeHandler)
+router.delete('/admin/:id', requireAdmin, requireSkillFormulaVersion, removeSharedSchemeHandler)
 
 export default router

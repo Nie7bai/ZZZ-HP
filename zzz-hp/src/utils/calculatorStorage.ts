@@ -1,3 +1,4 @@
+import { requireSkillDamageType } from '@shared/skillDefinition.js'
 import { normalizeStoredFlows } from './skillFlowVariants'
 import { allEditableSchemeSlots } from './skillFlowVariants'
 /**
@@ -36,7 +37,7 @@ import {
 /** 可读的数据库结构：对象仓库与主键。命名属于 Spec 的可裁量区。 */
 export const CALCULATOR_STORAGE_SCHEMA = {
   databaseName: 'zzz-hp-calculator-storage',
-  version: 5,
+  version: 6,
   stores: {
     /** 方案正文，按业务 ID 存整条 `DamageCalcHistoryEntry` */
     schemes: { keyPath: 'id' },
@@ -1615,7 +1616,10 @@ function commitV4IdentityBatchInTransaction(
     }
     if (input.customSkills) {
       const skillStore = tx.objectStore('customSkills')
-      for (const skill of input.customSkills.put ?? []) skillStore.put(skill)
+      for (const skill of input.customSkills.put ?? []) {
+        requireSkillDamageType(skill.damageType, skill.id)
+        skillStore.put(skill)
+      }
       for (const id of input.customSkills.delete ?? []) skillStore.delete(id)
     }
     if (input.customGroups) {
@@ -2232,7 +2236,10 @@ export class CalculatorStorage {
         key: META_CURRENT_SCHEME_ID,
         value: resolveReference(input.data.loadedSchemeId).identityId,
       } satisfies CurrentSchemeIdRecord)
-      for (const skill of input.data.customSkills ?? []) tx.objectStore('customSkills').put(skill)
+      for (const skill of input.data.customSkills ?? []) {
+        requireSkillDamageType(skill.damageType, skill.id)
+        tx.objectStore('customSkills').put(skill)
+      }
       for (const group of input.data.customGroups ?? []) tx.objectStore('customGroups').put(group)
       // 已迁移空库不回读旧键；真正写入前才同步复核采集时的五个原始值（沿用 v3 约束）。
       input.verifyLegacySnapshot?.()

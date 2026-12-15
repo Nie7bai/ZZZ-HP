@@ -319,12 +319,15 @@ export function resolveDamageChainId(options: {
   baseDamageSource?: string | null
   useSharpen?: boolean
 }): string {
+  if (options.damageKind === 'normal') return 'direct'
+  if (options.damageKind === 'pierce') return 'pierce'
   if (options.isSelfRadiance && options.damageKind === 'radiance') return 'radiance-self'
-  if (options.useSharpen || options.damageKind === 'sharpen') return 'sharpen'
+  if (options.damageKind === 'sharpen') return 'sharpen'
+  if (ANOMALY_SUB_CHAIN_IDS.has(options.damageKind)) return options.damageKind
+  if (options.useSharpen) return 'sharpen'
   if (options.damageKind === 'direct') {
     return options.baseDamageSource === 'pierce' ? 'pierce' : 'direct'
   }
-  if (ANOMALY_SUB_CHAIN_IDS.has(options.damageKind)) return options.damageKind
   return GENERIC_ANOMALY_CHAIN_ID
 }
 
@@ -391,9 +394,18 @@ function chainDamageKindMatches(
   context: DamageChainResolveContext,
 ): boolean {
   const kinds = chain.appliesTo?.damageKinds ?? []
-  if (kinds.length && context.damageKind && !kinds.includes(context.damageKind)) return false
+  let internalDamageKind = context.damageKind
+  let baseDamageSource = context.baseDamageSource
+  if (context.damageKind === 'normal') {
+    internalDamageKind = 'direct'
+    baseDamageSource = 'atk'
+  } else if (context.damageKind === 'pierce') {
+    internalDamageKind = 'direct'
+    baseDamageSource = 'pierce'
+  }
+  if (kinds.length && internalDamageKind && !kinds.includes(internalDamageKind)) return false
   const sources = chain.appliesTo?.baseDamageSources ?? []
-  if (sources.length && context.baseDamageSource && !sources.includes(context.baseDamageSource)) return false
+  if (sources.length && baseDamageSource && !sources.includes(baseDamageSource)) return false
   return true
 }
 

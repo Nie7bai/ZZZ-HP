@@ -44,8 +44,8 @@ function readStored() {
 // 1. 旧格式（无 multiplierMode / 带退役 buffAnchorId）读取被拒，迁移后可读
 seed([
   legacyRecord(),
-  legacyRecord({ id: 'dev-6_2018', name: '大招', damageType: 'direct', skillTypes: ['ultimate'], baseMult: 4377 }),
-  legacyRecord({ id: 'dev-6_2030', name: '直伤-普闪快', damageType: 'direct', skillTypes: ['basic'], baseMult: 1000 }),
+  legacyRecord({ id: 'dev-6_2018', name: '大招', damageType: 'normal', skillTypes: ['ultimate'], baseMult: 4377 }),
+  legacyRecord({ id: 'dev-6_2030', name: '直伤-普闪快', damageType: 'normal', skillTypes: ['basic'], baseMult: 1000 }),
 ])
 assert.throws(() => loadCustomSkills(), CustomSkillMigrationRequiredError, '迁移前应拒绝读取')
 

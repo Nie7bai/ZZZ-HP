@@ -130,7 +130,7 @@ console.log('[2] 条件初始化写入完整数据')
       },
       draft: draft({ slots: [] }),
       loadedSchemeId: '/方案A',
-      customSkills: [{ id: 's1', name: '自建招式' }],
+      customSkills: [{ id: 's1', damageType: 'normal', name: '自建招式' }],
       customGroups: [{ id: 'g1', name: '自建组' }],
     },
   })
@@ -386,7 +386,7 @@ console.log('[12] 自建招式与组一次读出')
   await storage.initializeMigration({
     data: {
       store: emptyStore(),
-      customSkills: [{ id: 's1', name: '招式' }],
+      customSkills: [{ id: 's1', damageType: 'normal', name: '招式' }],
       customGroups: [{ id: 'g1', name: '组' }],
     },
   })

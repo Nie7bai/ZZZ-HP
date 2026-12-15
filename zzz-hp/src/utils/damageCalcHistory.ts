@@ -1,3 +1,4 @@
+import { legacyFormulaBatch } from './legacySkillFormulas'
 import { normalizeStoredFlows } from './skillFlowVariants'
 import { draftFromScheme } from '@/types/damageCalcHistory'
 import { projectLocalSchemesForExchange } from './calculatorSchemeExchangeProjection'
@@ -1570,6 +1571,10 @@ function parseIndexedDbImportPack(
     return { error: emptyImportResult(['文件目录结构损坏，未改动本机数据'], mode) }
   }
   const rejected: RejectedImportScheme[] = []
+  const formulas = legacyFormulaBatch(migrateAttributeAnomalyNamingDeep(original.customSkills), original.skillGroups)
+  for (const [id, message] of formulas.invalid) {
+    rejected.push({ sourceKey: message, raw: { id, customSkills: original.customSkills }, reason: 'invalid-record' })
+  }
   const modernEntries: [string, DamageCalcHistoryEntry][] = []
   const legacyEntries: DamageCalcHistoryEntry[] = []
   const packagePaths = new Set<string>()
@@ -1585,7 +1590,7 @@ function parseIndexedDbImportPack(
       continue
     }
     try {
-      const entry = migrateAttributeAnomalyNamingDeep(candidate) as DamageCalcHistoryEntry
+      const entry = formulas.upgrade(migrateAttributeAnomalyNamingDeep(candidate) as DamageCalcHistoryEntry, sourceKey)
       if (legacy) {
         if (!Object.keys(migrateFromLegacyArray([entry]).schemes).length) {
           rejected.push({ sourceKey, raw, reason: 'invalid-record' })
@@ -1612,6 +1617,7 @@ function parseIndexedDbImportPack(
   }
   const filtered = Array.isArray(root) ? legacyEntries : {
     ...original,
+    ...(Array.isArray(original.customSkills) ? { customSkills: formulas.valid } : {}),
     ...(legacy ? { entries: legacyEntries, schemes: undefined } : { schemes: Object.fromEntries(modernEntries) }),
   }
   const parsed = parseImportPackData(migrateAttributeAnomalyNamingDeep(filtered), mode)

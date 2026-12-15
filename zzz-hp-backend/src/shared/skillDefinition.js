@@ -94,9 +94,108 @@ const SKILL_TYPE_TO_TALENT_LEVEL_KEY = Object.freeze({
   destruction: null,
 })
 
+/**
+ * 招式伤害类型叶子 ID（Spec §2.1）。历史招式 `direct` 不属于新类型表，
+ * 仅由一次性迁移与旧文件转换入口解释，不在运行时按职业补全。
+ *
+ * @typedef {'normal' | 'pierce' | 'sharpen' | 'attributeAnomaly' | 'disorder' | 'turbulence' | 'anomalyRelease' | 'radiance' | 'additionalDamage'} SkillDamageType
+ */
+
+/** @typedef {'normal' | 'pierce' | 'sharpen'} DirectSkillDamageType */
+/** @typedef {'atk' | 'pierce' | 'def'} SkillFormulaBaseDamageSource */
+
+/**
+ * 由招式叶子 ID 唯一决定的公式映射结果（Spec §2.2）。
+ *
+ * @typedef {object} SkillDamageFormula
+ * @property {SkillFormulaBaseDamageSource} baseDamageSource
+ * @property {boolean} isMbMainAgent
+ * @property {boolean} useSharpenFormula
+ * @property {'direct' | 'anomaly'} damageKind
+ */
+
+/**
+ * 封闭的九种招式伤害类型公式表。`damageKind` 是内部链路大类，
+ * 与叶子 ID 分开保留；异常类一律取攻击力且不启用命破/锐化分支。
+ *
+ * @type {Readonly<Record<SkillDamageType, SkillDamageFormula>>}
+ */
+const SKILL_DAMAGE_FORMULA_BY_TYPE = Object.freeze({
+  normal: Object.freeze({ baseDamageSource: 'atk', isMbMainAgent: false, useSharpenFormula: false, damageKind: 'direct' }),
+  pierce: Object.freeze({ baseDamageSource: 'pierce', isMbMainAgent: true, useSharpenFormula: false, damageKind: 'direct' }),
+  sharpen: Object.freeze({ baseDamageSource: 'def', isMbMainAgent: false, useSharpenFormula: true, damageKind: 'direct' }),
+  attributeAnomaly: Object.freeze({ baseDamageSource: 'atk', isMbMainAgent: false, useSharpenFormula: false, damageKind: 'anomaly' }),
+  disorder: Object.freeze({ baseDamageSource: 'atk', isMbMainAgent: false, useSharpenFormula: false, damageKind: 'anomaly' }),
+  turbulence: Object.freeze({ baseDamageSource: 'atk', isMbMainAgent: false, useSharpenFormula: false, damageKind: 'anomaly' }),
+  anomalyRelease: Object.freeze({ baseDamageSource: 'atk', isMbMainAgent: false, useSharpenFormula: false, damageKind: 'anomaly' }),
+  radiance: Object.freeze({ baseDamageSource: 'atk', isMbMainAgent: false, useSharpenFormula: false, damageKind: 'anomaly' }),
+  additionalDamage: Object.freeze({ baseDamageSource: 'atk', isMbMainAgent: false, useSharpenFormula: false, damageKind: 'anomaly' }),
+})
+
+/** @param {unknown} value */
+function describeSkillDamageTypeValue(value) {
+  if (typeof value === 'string') return value
+  if (value === undefined) return 'undefined'
+  if (value === null) return 'null'
+  try {
+    const serialized = JSON.stringify(value)
+    return serialized === undefined ? String(value) : serialized
+  } catch {
+    return String(value)
+  }
+}
+
+/**
+ * 是否为封闭表内的合法招式伤害类型叶子 ID（Spec §2.1）。
+ *
+ * @param {unknown} value
+ * @returns {value is SkillDamageType}
+ */
+export function isSkillDamageType(value) {
+  return typeof value === 'string' && Object.hasOwn(SKILL_DAMAGE_FORMULA_BY_TYPE, value)
+}
+
+/**
+ * 是否为三种直伤叶子 ID 之一。
+ *
+ * @param {unknown} value
+ * @returns {value is DirectSkillDamageType}
+ */
+export function isDirectSkillType(value) {
+  return value === 'normal' || value === 'pierce' || value === 'sharpen'
+}
+
+/**
+ * 解析招式伤害类型唯一对应的公式参数（Spec §2.2）。
+ * 非法类型（含缺失、历史 `direct`、未知字符串）抛出错误并保留原值。
+ *
+ * @param {unknown} type
+ * @returns {SkillDamageFormula}
+ */
+export function resolveSkillDamageFormula(type) {
+  if (!isSkillDamageType(type)) {
+    throw new Error(`无效的招式伤害类型（原值：${describeSkillDamageTypeValue(type)}）`)
+  }
+  return SKILL_DAMAGE_FORMULA_BY_TYPE[type]
+}
+
+/**
+ * 新建或迁移直伤招式时的职业预填类型。仅已知命破/锋御角色预填对应类型，
+ * 其余职业（含未知职业）一律普通直伤；显式选择始终优先。
+ *
+ * @param {string | null | undefined} profession
+ * @returns {DirectSkillDamageType}
+ */
+export function defaultDirectSkillType(profession) {
+  if (profession === '命破') return 'pierce'
+  if (profession === '锋御') return 'sharpen'
+  return 'normal'
+}
+
 /** 可随技能等级成长的伤害类型，沿用 `resolveEffectiveBaseMult` 的适用集合。 */
 const GROWTH_DAMAGE_TYPES = new Set([
-  'direct',
+  'normal',
+  'pierce',
   'sharpen',
   'radiance',
   'anomalyRelease',
@@ -796,4 +895,14 @@ export function inheritSkillDefinition(source, clone) {
 
   delete result.baseMultFactor
   return result
+}
+
+export const SKILL_FORMULA_VERSION = '1'
+
+/** @param {unknown} type @param {unknown} id */
+export function requireSkillDamageType(type, id) {
+  if (!isSkillDamageType(type)) {
+    throw new SkillMultiplierValidationError(String(id || 'skill.damageType') + ' 伤害类型无效（原值：' + describeSkillDamageTypeValue(type) + '）', 'damageType')
+  }
+  return type
 }

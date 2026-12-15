@@ -90,6 +90,7 @@ app.use(
       : true,
     // 自定义客户端标识 / 管理员 token，避免反向代理或预检导致游客额度失效
     allowedHeaders: [
+      'X-Skill-Formula-Version',
       'Content-Type',
       'Authorization',
       'X-OCR-Client-Id',

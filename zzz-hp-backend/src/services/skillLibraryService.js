@@ -1,3 +1,4 @@
+import { requireSkillDamageType } from '../shared/skillDefinition.js'
 import { createHash, randomUUID } from 'node:crypto'
 import pool from '../config/db.js'
 import { assertCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
@@ -122,7 +123,7 @@ async function ensureSkillLibraryColumns() {
       id VARCHAR(64) NOT NULL PRIMARY KEY,
       agent_id VARCHAR(64) NOT NULL DEFAULT '',
       name VARCHAR(128) NOT NULL,
-      damage_type VARCHAR(32) NOT NULL DEFAULT 'direct',
+      damage_type VARCHAR(32) NOT NULL DEFAULT 'normal',
       skill_types TEXT NULL,
       base_mult DOUBLE NOT NULL DEFAULT 0,
       settlement_mult DOUBLE NOT NULL DEFAULT 0,
@@ -265,7 +266,7 @@ export function rowToStoredDoc(row) {
     agentId: String(row.agent_id ?? ''),
     name: String(row.name ?? ''),
     source: 'preset',
-    damageType: String(row.damage_type ?? 'direct'),
+    damageType: row.damage_type,
     skillTypes: parseSkillTypes(row.skill_types),
     baseMult: readNumber(row.base_mult, 0),
     settlementMult: readNumber(row.settlement_mult, 0),
@@ -315,7 +316,7 @@ function skillDefinitionFingerprintInput(skill) {
   return {
     name: String(skill.name ?? ''),
     agentId: String(skill.agentId ?? ''),
-    damageType: String(skill.damageType ?? 'direct'),
+    damageType: skill.damageType,
     skillTypes: Array.isArray(skill.skillTypes) ? skill.skillTypes.map(String) : [],
     element: String(skill.element ?? ''),
     baseMult: definition.baseMult,
@@ -536,7 +537,7 @@ function normalizeMultiplierSettings(doc, stored, options = {}) {
   const previous = options.fullDefinition
     ? null
     : (options.previousDefinition ?? (stored ? rowToDocFromStored(stored) : null))
-  const damageType = String(doc.damageType ?? stored?.damageType ?? 'direct') || 'direct'
+  const damageType = doc.damageType ?? stored?.damageType ?? previous?.damageType
   if (previous) {
     return normalizeSkillMultiplierDefinition(doc, { previous, damageType })
   }
@@ -649,7 +650,7 @@ function buildBaseSkillFields(doc, stored, fallback = {}) {
   return {
     agentId: readString(value('agentId', '')),
     name: readString(value('name', '')),
-    damageType: readString(value('damageType', 'direct')) || 'direct',
+    damageType: value('damageType', undefined),
     skillTypes: Array.isArray(value('skillTypes', []))
       ? value('skillTypes', []).map((item) => String(item))
       : [],
@@ -694,6 +695,7 @@ async function saveSkillCore(doc, options, connection) {
   const snapshot = options.snapshot === true
   const managementWrite = options.trustedManagementWrite === true
   const suppliedId = readString(doc.id)
+  if (hasOwn(doc, 'damageType')) requireSkillDamageType(doc.damageType, suppliedId)
   let stored = suppliedId ? await loadStoredById(connection, suppliedId, true) : null
   if (managementWrite && suppliedId && !stored) {
     throw new Error('招式不存在，可能已被删除，请重新打开编辑')
@@ -717,12 +719,12 @@ async function saveSkillCore(doc, options, connection) {
     ? await allocateSkillId(
         connection,
         readString(identityInput.agentId),
-        readString(identityInput.damageType, 'direct') || 'direct',
+        readString(identityInput.damageType, 'clone'),
       )
     : suppliedId || (await allocateSkillId(
         connection,
         readString(identityInput.agentId),
-        readString(identityInput.damageType, 'direct') || 'direct',
+        readString(identityInput.damageType, 'clone'),
       ))
   const identity = stored
     ? resolveExistingIdentity(identityInput, stored)
@@ -755,6 +757,7 @@ async function saveSkillCore(doc, options, connection) {
   } else {
     base = buildBaseSkillFields(doc, stored, sourceDoc ?? {})
   }
+  requireSkillDamageType(base.damageType, suppliedId)
   if (snapshot && !newFollowClone && !hasOwn(doc, 'intrinsicMultipliers')) {
     delete base.intrinsicMultipliers
   }
@@ -956,7 +959,7 @@ export function assertValidSkillSnapshotDocuments(docs) {
     if (isLegacyFixedZeroSkillDefinition(doc)) {
       throw new SkillMultiplierValidationError('旧格式零倍率需要一次性迁移后导入', 'baseMult')
     }
-    const damageType = String(doc.damageType ?? 'direct') || 'direct'
+    const damageType = requireSkillDamageType(doc.damageType, doc.id)
     normalizeSkillMultiplierDefinition(doc, { damageType })
   }
 }

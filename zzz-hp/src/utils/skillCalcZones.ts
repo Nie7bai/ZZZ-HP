@@ -2,7 +2,7 @@ import type { SkillDamageType } from '@/types/calculator'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { EMBER_MARK_ZONE_AGENT_ID, EMBER_MARK_ZONE_KEY, customZoneLabel, customZoneResults, zoneLabel, type ZoneLabelSource } from '@/zones/display'
-import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
+import { ADDITIONAL_DAMAGE_LABEL, isDirectSkillType } from '@shared/skillDefinition.js'
 
 export interface SkillCalcZoneRow {
   zoneKey?: string
@@ -104,7 +104,8 @@ export function pickSkillMultZone(
   damageType: SkillDamageType,
 ): number | null {
   switch (damageType) {
-    case 'direct':
+    case 'normal':
+    case 'pierce':
     case 'sharpen':
       return result.directDmgMultZone
     case 'attributeAnomaly':
@@ -331,7 +332,7 @@ export function buildSkillCalcZoneRows(
 
   pushCommon(rows, result)
 
-  if (damageType === 'direct' || damageType === 'sharpen') {
+  if (isDirectSkillType(damageType)) {
     push(rows, '易伤区', result.directVulnerableMultiplier)
     if (result.useSharpenFormula) {
       push(rows, '锐爆区', result.sharpenCritZone)
@@ -667,7 +668,7 @@ const ZONE_HINTS: Record<string, string> = {
   贯穿增伤区: '贯穿伤害路径的独立增伤乘区。',
   锐化伤害提升区: '锐化路径的独立增伤乘区：1 + 锐化伤害提升% / 100；只作用于锐化伤害，命破 / 贯穿走「贯穿增伤区」。',
   浸染增伤区: '直伤体系的独立增伤乘区：1 + 浸染增伤% / 100，普通直伤 / 命破 / 锋御都生效，异常链不受影响。',
-  最终伤害区: '直伤链最后一道独立乘区：1 + 最终伤害% / 100，普通直伤 / 命破 / 锋御都生效，异常链不受影响。',
+  最终伤害区: '直伤和异常类伤害都在最后乘一次（1 + 最终伤害% / 100）。',
   技能倍率区: '招式倍率对应的乘区。',
   直伤倍率区: '直伤倍率对应的乘区。',
   决算倍率区: '决算倍率（结算额外倍率）。',

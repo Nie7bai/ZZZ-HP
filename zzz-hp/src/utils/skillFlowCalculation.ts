@@ -1,3 +1,4 @@
+import { isSkillDamageType } from '@shared/skillDefinition.js'
 import type { DamageEnemyInput } from '@/utils/enemyResistance'
 import type { ResolvedHit } from '@/utils/resolvedHit'
 import {
@@ -46,7 +47,7 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
   // 在隔离/解包前完成响应式依赖采集。主数据按加载版本共享，元素是可变事件依赖。
   const runtimeVersions = getRuntimeConfigVersions()
   const signature = buildSkillFlowHitContextSignature({
-    baseDamageSource: source.baseDamageSource, teamSlots: source.teamSlots, mainSlotIndex: source.mainSlotIndex,
+    teamSlots: source.teamSlots, mainSlotIndex: source.mainSlotIndex,
     agentElements: source.agents.map(agent => [agent.id, agent.element]),
     enemy: source.enemyInput, extraGains: source.extraGains, sourceExtraGains: input.sourceExtraGains,
     buffSelection: source.buffSelection, slotBuffSelections: source.slotBuffSelections,
@@ -114,6 +115,7 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
     }
   }
   function detail(inputHit: ResolvedHit) {
+    if (!isSkillDamageType(inputHit.skill.damageType)) return null
     const hit = snapshotCalculationInput(inputHit)
     return resolveSkillFlowCalculationDetail(context, mainExternal, hit,
       cacheKey(buildHitEvalFingerprint(hit), true))
@@ -124,6 +126,7 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
     getGlobalPanelSources(slotIndex: number) { return Object.fromEntries(stagesForSlot(slotIndex).panelSourceValuesBySlot) },
     getConfigurationInputs: configuration,
     getHitNumbers(inputHit: ResolvedHit) {
+      if (!isSkillDamageType(inputHit.skill.damageType)) return null
       const hit = snapshotCalculationInput(inputHit)
       const key = cacheKey(buildHitEvalFingerprint(hit), false)
       const cached = readHitEvalCache(key)
@@ -136,7 +139,7 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
     },
     getHitDetail: detail,
     getHitBuffPreview(slotIndex: number, hit: ResolvedHit | null, rowOverride?: FlowBuffOverride | null) {
-      if (!hit) return { ...configuration(slotIndex, 'group', rowOverride), contextKind: 'unavailable' as const }
+      if (!hit || !isSkillDamageType(hit.skill.damageType)) return { ...configuration(slotIndex, 'group', rowOverride), contextKind: 'unavailable' as const }
       const effectiveHit = rowOverride === undefined ? snapshotCalculationInput(hit) : { ...snapshotCalculationInput(hit), buffOverride: snapshotCalculationInput(rowOverride) }
       const key = `${slotIndex}|${token}|${buildHitEvalFingerprint(effectiveHit)}`
       const cached = previews.get(key)
@@ -206,7 +209,7 @@ function toDetail(
   return {
     evaluation,
     enemyInput: context.enemyInput,
-    isMb: evaluation.kind === 'direct' && evaluation.result.baseDamageSource === 'pierce',
+    isMb: evaluation.kind === 'pierce',
     teamAgentIds: context.panelContext.teamSlots
       .map((slot) => slot.agentId)
       .filter((agentId): agentId is string => Boolean(agentId)),

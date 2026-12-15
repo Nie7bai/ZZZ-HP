@@ -32,7 +32,7 @@ function check(name, run) {
 
 const fixture = eventFixture({
   mode: 'ordinary',
-  damageType: 'direct',
+  damageType: 'normal',
   effects: [
     createEmptyBuffEffect({ id: 'team-bonus', stat: 'dmgBonus', value: 25, enabledDefault: true, applyTarget: 'team' }),
   ],

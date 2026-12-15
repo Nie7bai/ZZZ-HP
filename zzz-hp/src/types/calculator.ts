@@ -278,7 +278,7 @@ export interface BuffStatModifiers {
   pierceDmgBonus: number
   /** 浸染增伤%（独立乘区，仅直伤体系：普通直伤 / 命破 / 锋御） */
   imbueDmgBonus: number
-  /** 最终伤害%（独立乘区，直伤链最后一道：普通直伤 / 命破 / 锋御；异常链不受影响） */
+  /** 最终伤害%（直伤与异常类伤害均在最后乘一次） */
   finalDmgBonus: number
   /** 锐化伤害提升%（独立乘区，仅锐化路径；锋御专属，对标命破贯穿增伤） */
   sharpenDmgBonus: number
@@ -516,9 +516,13 @@ export interface BuffEffectBlock {
 /** 伤害事件暴击模式 */
 export type DamageEventCritMode = 'expected' | 'noCrit' | 'fullCrit'
 
-/** 单条伤害事件种类 */
+/**
+ * 单条伤害事件种类，表达具体招式时与 `BuffDamageType` 的叶子 ID 同表
+ * （Spec §2.1）。内部直伤大类仍为 `DamageCalcKind` 的 `direct`，不复用本类型。
+ */
 export type DamageEventKind =
-  | 'direct'
+  | 'normal'
+  | 'pierce'
   | 'sharpen'
   | 'attributeAnomaly'
   | 'disorder'
@@ -759,7 +763,7 @@ export interface SkillCalcContext {
   anomalySubKind?: AnomalyDamageSubKind
   /**
    * 直伤第二级：普通直伤 / 命破 / 锋御。
-   * 由招式持有者职业 + 招式 damageType 推导；缺省按 normal 兼容旧调用方。
+   * 来自本次有效招式的 damageType。
    */
   directSubKind?: 'normal' | 'pierce' | 'sharpen'
   /**

@@ -9,7 +9,7 @@ import type {
 } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
 import { SKILL_CATEGORY_OPTIONS, TRIGGER_AGENT_AT_CALC } from '@/types/calculator'
-import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
+import { ADDITIONAL_DAMAGE_LABEL, resolveSkillDamageFormula } from '@shared/skillDefinition.js'
 import { type DamageCalcResult } from '@/utils/damageCalc'
 import {
   canAgentBeAnomalyProducerForKind,
@@ -24,8 +24,9 @@ import {
 } from '@/utils/damageEventOwner'
 
 export const DAMAGE_EVENT_KIND_OPTIONS: { id: DamageEventKind; label: string }[] = [
-  { id: 'direct', label: '直伤' },
-  { id: 'sharpen', label: '锐化' },
+  { id: 'normal', label: '普通直伤' },
+  { id: 'pierce', label: '命破直伤' },
+  { id: 'sharpen', label: '锋御直伤' },
   { id: 'attributeAnomaly', label: '属性异常' },
   { id: 'disorder', label: '紊乱' },
   { id: 'anomalyRelease', label: '异放' },
@@ -43,25 +44,21 @@ export const DAMAGE_EVENT_CRIT_MODE_OPTIONS: { id: DamageEventCritMode; label: s
 export function mapEventKindToCalc(
   kind: DamageEventKind,
 ): { damageKind: DamageCalcKind; anomalySubKind: AnomalyDamageSubKind } {
-  if (kind === 'direct' || kind === 'sharpen') {
+  const formula = resolveSkillDamageFormula(kind)
+  if (formula.damageKind === 'direct') {
     return { damageKind: 'direct', anomalySubKind: 'attributeAnomaly' }
   }
-  if (kind === 'attributeAnomaly') {
-    return { damageKind: 'anomaly', anomalySubKind: 'attributeAnomaly' }
+  if (
+    kind === 'attributeAnomaly' ||
+    kind === 'disorder' ||
+    kind === 'anomalyRelease' ||
+    kind === 'radiance' ||
+    kind === 'additionalDamage' ||
+    kind === 'turbulence'
+  ) {
+    return { damageKind: 'anomaly', anomalySubKind: kind }
   }
-  if (kind === 'disorder') {
-    return { damageKind: 'anomaly', anomalySubKind: 'disorder' }
-  }
-  if (kind === 'anomalyRelease') {
-    return { damageKind: 'anomaly', anomalySubKind: 'anomalyRelease' }
-  }
-  if (kind === 'radiance') {
-    return { damageKind: 'anomaly', anomalySubKind: 'radiance' }
-  }
-  if (kind === 'additionalDamage') {
-    return { damageKind: 'anomaly', anomalySubKind: 'additionalDamage' }
-  }
-  return { damageKind: 'anomaly', anomalySubKind: 'turbulence' }
+  throw new Error(`无效的招式伤害类型（原值：${String(kind)}）`)
 }
 
 /** 公式展示只选择引擎已经算好的暴击乘区，不重新推导伤害。 */
@@ -70,8 +67,9 @@ export function pickEventCritMultiplier(
   kind: DamageEventKind,
   critMode: DamageEventCritMode,
 ): number {
-  if (kind === 'direct' || kind === 'sharpen') {
-    if (result.useSharpenFormula) {
+  const formula = resolveSkillDamageFormula(kind)
+  if (formula.damageKind === 'direct') {
+    if (formula.useSharpenFormula) {
       if (critMode === 'noCrit') return result.sharpenCritZoneNoCrit
       if (critMode === 'fullCrit') return result.sharpenCritZoneFullCrit
       return result.sharpenCritZone
@@ -86,23 +84,31 @@ export function pickEventCritMultiplier(
     return critMode === 'fullCrit' ? result.disorderFullCritZone : result.disorderCritZone
   }
   if (critMode === 'noCrit') return 1
-  const zones = {
-    attributeAnomaly: [result.attributeAnomalyCritZone, result.attributeAnomalyFullCritZone],
-    anomalyRelease: [result.anomalyReleaseCritZone, result.anomalyReleaseFullCritZone],
-    disorder: [result.disorderCritZone, result.disorderFullCritZone],
-    turbulence: [result.turbulenceCritZone, result.turbulenceFullCritZone],
-    radiance: [result.radianceCritZone, result.radianceFullCritZone],
+  if (kind === 'attributeAnomaly') {
+    return critMode === 'fullCrit' ? result.attributeAnomalyFullCritZone : result.attributeAnomalyCritZone
   }
-  return zones[kind][critMode === 'fullCrit' ? 1 : 0]!
+  if (kind === 'anomalyRelease') {
+    return critMode === 'fullCrit' ? result.anomalyReleaseFullCritZone : result.anomalyReleaseCritZone
+  }
+  if (kind === 'disorder') {
+    return critMode === 'fullCrit' ? result.disorderFullCritZone : result.disorderCritZone
+  }
+  if (kind === 'turbulence') {
+    return critMode === 'fullCrit' ? result.turbulenceFullCritZone : result.turbulenceCritZone
+  }
+  if (kind === 'radiance') {
+    return critMode === 'fullCrit' ? result.radianceFullCritZone : result.radianceCritZone
+  }
+  throw new Error(`无效的招式伤害类型（原值：${String(kind)}）`)
 }
-
 export function pickEventDamage(
   result: DamageCalcResult,
   kind: DamageEventKind,
   critMode: DamageEventCritMode,
 ): number {
-  if (kind === 'direct' || kind === 'sharpen') {
-    if (result.useSharpenFormula) {
+  const formula = resolveSkillDamageFormula(kind)
+  if (formula.damageKind === 'direct') {
+    if (formula.useSharpenFormula) {
       const perZone =
         result.sharpenCritZone > 0
           ? result.directDamageExpected / result.sharpenCritZone
@@ -144,9 +150,12 @@ export function pickEventDamage(
     if (critMode === 'fullCrit') return result.radianceExpectedFullCrit
     return result.radianceExpected
   }
-  if (critMode === 'noCrit') return result.turbulenceExpectedNoCrit
-  if (critMode === 'fullCrit') return result.turbulenceExpectedFullCrit
-  return result.turbulenceExpected
+  if (kind === 'turbulence') {
+    if (critMode === 'noCrit') return result.turbulenceExpectedNoCrit
+    if (critMode === 'fullCrit') return result.turbulenceExpectedFullCrit
+    return result.turbulenceExpected
+  }
+  throw new Error(`无效的招式伤害类型（原值：${String(kind)}）`)
 }
 
 /**

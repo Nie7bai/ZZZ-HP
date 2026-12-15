@@ -119,9 +119,9 @@ check('多个自定义乘区按顺序连乘', () => {
 })
 
 const numericChecks = [
-  ['普通直伤', 'directDamageExpected', { eventDamageType: 'direct' }],
-  ['决算', 'settlementDamageExpected', { eventDamageType: 'direct' }],
-  ['命破', 'directDamageExpected', { eventDamageType: 'direct', piercePower: 3000, baseDamageSource: 'pierce', isMbMainAgent: true }],
+  ['普通直伤', 'directDamageExpected', { eventDamageType: 'normal' }],
+  ['决算', 'settlementDamageExpected', { eventDamageType: 'normal' }],
+  ['命破', 'directDamageExpected', { eventDamageType: 'pierce', piercePower: 3000, baseDamageSource: 'pierce', isMbMainAgent: true }],
   ['锋御', 'directDamageExpected', { eventDamageType: 'sharpen', baseDamageSource: 'def', useSharpenFormula: true }],
   ...['attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance'].map((kind) =>
     [kind, kind + 'Expected', { eventDamageType: kind, anomalySubKind: kind }],

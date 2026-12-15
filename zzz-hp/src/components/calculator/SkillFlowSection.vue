@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isDirectSkillType, defaultDirectSkillType } from '@shared/skillDefinition.js'
 import { buildEventZoneDisplay, describeEventSkillMultiplier } from '@/utils/eventDamageSourceTips'
 import { skillCalcZoneGroup } from '@/utils/skillCalcZones'
 import InfoTip from '@/components/common/InfoTip.vue'
@@ -122,6 +123,7 @@ const props = defineProps<{
   usedPreparedIds?: ReadonlySet<string>[]
   teamSlots: TeamSlot[]
   agents: AgentBuffDoc[]
+  invalidSkillTypes?: string[]
   hits?: ResolvedHit[]
   hitDamages?: Record<string, number>
   hitCalcResults?: Record<string, DamageCalcResult>
@@ -1254,7 +1256,7 @@ function openCustomForm(ownerGroupId?: string | null) {
   customFormOwnerGroupId.value = ownerGroupId?.trim() || null
   customSaveHint.value = ''
   customDraft.name = ''
-  customDraft.damageType = 'direct'
+  customDraft.damageType = defaultDirectSkillType(currentAgent.value?.profession)
   customDraft.skillTypes = []
   customDraft.intrinsicMultipliers = undefined
   customDraft.baseMult = 0
@@ -1655,7 +1657,7 @@ const detailZoneSplit = computed(() => {
 const detailActorSections = computed(() => {
   const evaluation = detailZoneCalc.value?.evaluation
   const kind = evaluation?.kind
-  if (!evaluation || !kind || kind === 'direct' || kind === 'sharpen') return []
+  if (!evaluation || !kind || isDirectSkillType(kind)) return []
   // 紊乱：严格按公式顺序分块
   if (evaluation.anomalySubKind === 'disorder') {
     return DISORDER_SECTION_META.map((meta) => ({
@@ -2550,7 +2552,7 @@ function anomalyTriggerMultHint(
 
 const customDraft = reactive({
   name: '',
-  damageType: 'direct' as SkillDamageType,
+  damageType: 'normal' as SkillDamageType,
   skillTypes: [] as SkillTypeId[],
   intrinsicMultipliers: undefined as Skill['intrinsicMultipliers'],
   baseMult: 0 as number | '',
@@ -2563,7 +2565,7 @@ const customDraft = reactive({
 
 const detailDraft = reactive({
   name: '',
-  damageType: 'direct' as SkillDamageType,
+  damageType: 'normal' as SkillDamageType,
   skillTypes: [] as SkillTypeId[],
   intrinsicMultipliers: undefined as Skill['intrinsicMultipliers'],
   baseMult: 0 as number | '',
@@ -3893,8 +3895,13 @@ const showcaseTitle = computed(() => {
               @set-column="setFlowBuffColumn"
             />
           </div>
+          <section v-if="invalidSkillTypes?.length" class="flow-type-error" role="alert">
+            <strong>当前流程的总伤、对比和词条分析不可用</strong>
+            <p v-for="issue in invalidSkillTypes" :key="issue">{{ issue }}</p>
+          </section>
           <SkillFlowStatsPanel
-          :inert="flowSwitching || undefined"
+            v-else
+            :inert="flowSwitching || undefined"
             :team-slots="teamSlots"
             :agents="agents"
             :slots="slots"
@@ -4821,6 +4828,14 @@ const showcaseTitle = computed(() => {
 </template>
 
 <style scoped>
+.flow-type-error {
+  padding: 1rem;
+  color: var(--color-danger, #d45144);
+  border: 1px solid currentColor;
+  border-radius: 0.6rem;
+  overflow-wrap: anywhere;
+}
+
 .flow-editor-toolbar {
   position: relative;
   display: flex;

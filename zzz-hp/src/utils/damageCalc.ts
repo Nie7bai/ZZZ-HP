@@ -6,6 +6,7 @@ import type {
   SkillIntrinsicMultipliers,
 } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
+import { isDirectSkillType, resolveSkillDamageFormula } from '@shared/skillDefinition.js'
 import { effectiveAnomalyDuration, type AgentElement } from '@/utils/calculatorUi'
 import {
   normalizeDamageEnemyInput,
@@ -492,16 +493,6 @@ export {
   computeSpecialMultiplier,
 } from '@/zones/primitives'
 
-/** @deprecated 异常基础已统一用攻击力；直伤请继续按职业选 pierce/def/atk */
-export function resolveBaseDamageSourceForProfession(
-  profession: string | null | undefined,
-  fallback: BaseDamageSource = 'atk',
-): BaseDamageSource {
-  if (profession === '命破') return 'pierce'
-  if (profession === '锋御') return 'def'
-  return fallback
-}
-
 function resolveBaseDamageParts(options: {
   panel: PanelStats
   piercePower: number
@@ -707,14 +698,26 @@ function computeGeneralAndAnomalyBase(options: {
 export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   const panel = input.finalPanel
   const staggerPhase = input.staggerPhase ?? 'stagger'
-  const useSharpenFormula = Boolean(input.useSharpenFormula) && !input.isMbMainAgent
-  const subKind = input.anomalySubKind ?? 'attributeAnomaly'
+  const explicitFormula =
+    input.eventDamageType !== undefined ? resolveSkillDamageFormula(input.eventDamageType) : null
+  const explicitDirectEvent =
+    input.eventDamageType !== undefined && isDirectSkillType(input.eventDamageType)
+  const effectiveBaseDamageSource = explicitFormula?.baseDamageSource ?? input.baseDamageSource
+  const effectiveIsMbMainAgent = explicitFormula?.isMbMainAgent ?? input.isMbMainAgent
+  const useSharpenFormula =
+    (explicitFormula ? explicitFormula.useSharpenFormula : Boolean(input.useSharpenFormula)) &&
+    !effectiveIsMbMainAgent
+  const subKind =
+    explicitFormula?.damageKind === 'anomaly'
+      ? (input.eventDamageType as AnomalyDamageSubKind)
+      : (input.anomalySubKind ?? 'attributeAnomaly')
   /**
    * 附加伤害是独立的异常类事件（Spec §3.1）。子类 id 由类型层登记；
    * 这里按字符串判定，登记前后都能识别。
    */
   const isAdditionalDamageEvent = String(subKind) === 'additionalDamage'
   const useTriggerBase =
+    !explicitDirectEvent &&
     (subKind === 'attributeAnomaly' ||
       subKind === 'turbulence' ||
       subKind === 'anomalyRelease' ||
@@ -792,7 +795,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
    * 本事件实际伤害类型（Spec §3.1、§3.2 第 2 项）：招式因子只进入它的倍率区。
    * 缺省按既有路由推断：异常类取子类，其余按直伤。
    */
-  const eventKind: SkillDamageType = input.eventDamageType ?? (useTriggerBase ? subKind : 'direct')
+  const eventKind: SkillDamageType = input.eventDamageType ?? (useTriggerBase ? subKind : 'normal')
   /** 并行求值的非活动类型不乘招式因子。 */
   const zoneSkillFactor = (kind: SkillDamageType): number =>
     eventKind === kind ? correctionFactor : 1
@@ -826,8 +829,8 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   const mainParts = computeGeneralAndAnomalyBase({
     panel,
     piercePower: input.piercePower,
-    baseDamageSource: input.baseDamageSource,
-    isMb: input.isMbMainAgent,
+    baseDamageSource: effectiveBaseDamageSource,
+    isMb: effectiveIsMbMainAgent,
     useSharpenFormula,
     enemyInput: input.enemyInput,
     combatVulnerable: input.combatVulnerable,
@@ -1110,7 +1113,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     })
 
   if (reportUse) {
-    const anomalyEvent = eventKind !== 'direct' && eventKind !== 'sharpen'
+    const anomalyEvent = !isDirectSkillType(eventKind)
     const selfEvent = eventKind === 'radiance' && remielSelf != null
     const critMode = input.eventCritMode ?? 'expected'
     const markCombat = (inputKey: DamageInputUsage['inputKey'], field: DamageInputUsage['field'], resultKey: keyof DamageCalcResult) => {
@@ -1119,7 +1122,9 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     if (!selfEvent) {
       const basePanel = anomalyEvent ? anomalyBasePanel : panel
       if (anomalyEvent) {
-        markUse(basePanel, 'atk', 'anomalyBaseExpected', ['baseAtk'])
+        if (!isAdditionalDamageEvent) {
+          markUse(basePanel, 'atk', 'anomalyBaseExpected', ['baseAtk'])
+        }
         markUse(basePanel, 'mastery', 'masteryZone', ['mastery'])
       } else if (mainParts.usedBaseSource === 'pierce') {
         markUse(panel, 'hp', 'baseDamage', ['baseAtk'])
@@ -1129,7 +1134,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
       } else markUse(panel, mainParts.usedBaseSource, 'baseDamage', ['baseAtk'])
       markUse(basePanel, 'dmgBonus', 'dmgMultiplier', ['dmgBonus'])
       const defenseKind = anomalyEvent ? zoneRoutingKind : 'direct'
-      if (anomalyEvent || !input.isMbMainAgent) {
+      if (anomalyEvent || !effectiveIsMbMainAgent) {
         const penPanel = pickZonePanel(zonePanels, 'penRate', defenseKind)
         markUse(penPanel, 'penRate', 'defenseFactor', ['penRate'])
         markUse(penPanel, 'pen', 'effectiveDefense', ['pen'])
@@ -1166,6 +1171,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
       markCombat('combatDisorderStaggerFloor', 'disorderStaggerFloor', 'staggerMultiplier')
     }
     markCombat('combatSpecial', 'special', 'specialMultiplier')
+    markCombat('combatFinalDmgBonus', 'finalDmgBonus', 'finalDmgMultiplier')
     if (!anomalyEvent) {
       markCombat('combatDmgPenalty', 'dmgPenalty', 'dmgMultiplier')
       if (useSharpenFormula) {
@@ -1179,7 +1185,6 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
         if (critMode !== 'noCrit') markUse(panel, 'critDmg', 'critMultiplier', ['dmgBonus'])
       }
       markCombat('combatImbueDmgBonus', 'imbueDmgBonus', 'imbueDmgMultiplier')
-      markCombat('combatFinalDmgBonus', 'finalDmgBonus', 'finalDmgMultiplier')
       if (skillMults.sources?.direct.usesPanelBase) markUse(panel, 'directDmgMult', 'directDmgMultZone', ['anomalyTypeBonus'])
       if (!useSharpenFormula && skillMults.sources?.settlement.usesPanelBase) markUse(panel, 'settlementDmgMult', 'settlementDmgMultZone', ['anomalyTypeBonus'])
       markUse(panel, 'directDmgMultFactor', 'directDmgMultZone', ['anomalyTypeBonus'])
@@ -1416,7 +1421,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     }
   }
   const chainId = input.chainId ?? resolveDamageChainId({
-    damageKind: input.eventDamageType ?? (useTriggerBase ? subKind : 'direct'),
+    damageKind: input.eventDamageType ?? (useTriggerBase ? subKind : 'normal'),
     isSelfRadiance: remielSelfRadianceActive,
   })
   const usesDirectDamageStages = chainId === 'direct' || chainId === 'sharpen' || chainId === 'pierce'

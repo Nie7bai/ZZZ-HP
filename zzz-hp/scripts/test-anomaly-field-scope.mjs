@@ -145,8 +145,8 @@ console.log('\n[C1] 属性异常增伤只影响属性异常子类')
 {
   const zero = Object.fromEntries(SUBKINDS.map((kind) => [kind, dmg(kind, run(kind))]))
   const zeroDirect = {
-    normal: dmg('direct', run('direct')),
-    pierce: dmg('direct', run('direct', {}, { isMbMainAgent: true })),
+    normal: dmg('normal', run('normal')),
+    pierce: dmg('pierce', run('pierce', {}, { isMbMainAgent: true })),
     sharpen: dmg('sharpen', run('sharpen', {}, { useSharpenFormula: true })),
   }
 
@@ -166,8 +166,8 @@ console.log('\n[C1] 属性异常增伤只影响属性异常子类')
   }
   check('属性异常本事件伤害上升', dmg('attributeAnomaly', withAttr.attributeAnomaly) > zero.attributeAnomaly, `${dmg('attributeAnomaly', withAttr.attributeAnomaly)} vs ${zero.attributeAnomaly}`)
   const directWithAttr = {
-    normal: dmg('direct', run('direct', { attributeAnomalyDmgBonus: 30 })),
-    pierce: dmg('direct', run('direct', { attributeAnomalyDmgBonus: 30 }, { isMbMainAgent: true })),
+    normal: dmg('normal', run('normal', { attributeAnomalyDmgBonus: 30 })),
+    pierce: dmg('pierce', run('pierce', { attributeAnomalyDmgBonus: 30 }, { isMbMainAgent: true })),
     sharpen: dmg('sharpen', run('sharpen', { attributeAnomalyDmgBonus: 30 }, { useSharpenFormula: true })),
   }
   check('直伤三类不受属性异常增伤影响', JSON.stringify(directWithAttr) === JSON.stringify(zeroDirect), JSON.stringify(directWithAttr))
@@ -217,8 +217,8 @@ console.log('\n[C1] 属性异常增伤只影响属性异常子类')
 console.log('\n[C2] 15 个字段 × 8 类伤害：只影响同子类')
 {
   const columns = {
-    normal: (ov) => ['direct', run('direct', ov)],
-    pierce: (ov) => ['direct', run('direct', ov, { isMbMainAgent: true })],
+    normal: (ov) => ['normal', run('normal', ov)],
+    pierce: (ov) => ['pierce', run('pierce', ov, { isMbMainAgent: true })],
     sharpen: (ov) => ['sharpen', run('sharpen', ov, { useSharpenFormula: true })],
     attributeAnomaly: (ov) => ['attributeAnomaly', run('attributeAnomaly', ov)],
     turbulence: (ov) => ['turbulence', run('turbulence', ov)],
@@ -579,13 +579,13 @@ console.log('\n[C7] 面板来源 / 耀变分支 / 倍率隔离 / 类级集成')
     check(`属性异常倍率不影响${SUBKIND_LABELS[kind]}`, dmg(kind, multDouble[kind]) === multBase[kind], `${dmg(kind, multDouble[kind])} vs ${multBase[kind]}`)
   }
   const directBase = {
-    normal: dmg('direct', run('direct', { attributeAnomalyMult: 100, attributeAnomalyMultFactor: 100 })),
-    pierce: dmg('direct', run('direct', { attributeAnomalyMult: 100, attributeAnomalyMultFactor: 100 }, { isMbMainAgent: true })),
+    normal: dmg('normal', run('normal', { attributeAnomalyMult: 100, attributeAnomalyMultFactor: 100 })),
+    pierce: dmg('pierce', run('pierce', { attributeAnomalyMult: 100, attributeAnomalyMultFactor: 100 }, { isMbMainAgent: true })),
     sharpen: dmg('sharpen', run('sharpen', { attributeAnomalyMult: 100, attributeAnomalyMultFactor: 100 }, { useSharpenFormula: true })),
   }
   const directDouble = {
-    normal: dmg('direct', run('direct', { attributeAnomalyMult: 200, attributeAnomalyMultFactor: 100 })),
-    pierce: dmg('direct', run('direct', { attributeAnomalyMult: 200, attributeAnomalyMultFactor: 100 }, { isMbMainAgent: true })),
+    normal: dmg('normal', run('normal', { attributeAnomalyMult: 200, attributeAnomalyMultFactor: 100 })),
+    pierce: dmg('pierce', run('pierce', { attributeAnomalyMult: 200, attributeAnomalyMultFactor: 100 }, { isMbMainAgent: true })),
     sharpen: dmg('sharpen', run('sharpen', { attributeAnomalyMult: 200, attributeAnomalyMultFactor: 100 }, { useSharpenFormula: true })),
   }
   check('属性异常倍率不影响直伤三类', JSON.stringify(directBase) === JSON.stringify(directDouble), JSON.stringify(directDouble))
@@ -619,7 +619,7 @@ console.log('\n[C7] 面板来源 / 耀变分支 / 倍率隔离 / 类级集成')
       const withoutRow = computeDamageResult({ ...routingInput, finalPanel: panelOf(), triggerFinalPanel: panelOf(), anomalyTriggerPanel: panelOf(), ...extra })
       check(
         `类级集成（${name}）直伤 ${col} 不变`,
-        dmg(col === 'sharpen' ? 'sharpen' : 'direct', withRow) === dmg(col === 'sharpen' ? 'sharpen' : 'direct', withoutRow),
+        dmg(col, withRow) === dmg(col, withoutRow),
       )
     }
   }

@@ -43,7 +43,7 @@ export function r3Fixture(mode) {
 export function r5Fixture(mode, damageType = 'anomalyRelease', options = {}) {
   return eventFixture({ mode, damageType, effects: [
     createEmptyBuffEffect({ id: 'fixed', stat: 'atk', value: 500, enabledDefault: true }),
-    createEmptyBuffEffect({ id: 'convert', kind: 'convert', stat: damageType === 'direct' ? 'dmgBonus' : 'anomalyReleaseMult', enabledDefault: true,
+    createEmptyBuffEffect({ id: 'convert', kind: 'convert', stat: damageType === 'normal' ? 'dmgBonus' : 'anomalyReleaseMult', enabledDefault: true,
       convert: { from: 'atk', panelSource: 'final', ratioPercent: 10, initialBase: 0, cap: null } }),
   ], ...options })
 }

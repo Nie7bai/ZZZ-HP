@@ -5,7 +5,6 @@ import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
   BangbooBuffDoc,
-  BaseDamageSource,
   BuffStatModifiers,
   DamageEventKind,
   DamageEventMultOverrides,
@@ -40,13 +39,14 @@ import {
   createEmptyBuffStatModifiers,
   createEmptyWengineAdvancedStats,
 } from '@/utils/calculatorUi'
+import { resolveSkillDamageFormula } from '@shared/skillDefinition.js'
 import {
   computeDamageResult,
-  resolveBaseDamageSourceForProfession,
   type DamageCalcResult,
   type DamageEnemyInput,
 } from '@/utils/damageCalc'
 import {
+  mapEventKindToCalc,
   pickEventDamage,
   applyOwnerPanelMultOverrides,
   applyRadianceBonusMultOverrides,
@@ -386,7 +386,6 @@ export interface OptimalEvalContext {
   valuePerCount?: AffixValuePerCount
   panelContext: PanelCalcContext
   enemyInput: DamageEnemyInput
-  baseDamageSource: BaseDamageSource
   mainAgentElement: string
   mainAgentId: string
   mainAgentName: string
@@ -496,11 +495,12 @@ export function resolveAffixOutPercentCap(caps: AffixRollCaps, isMb: boolean, is
 }
 
 function resolvePanelOnlyDamageCalcBase(ctx: OptimalEvalContext) {
-  return {
-    baseDamageSource: ctx.isMb ? ('pierce' as const) : ctx.isFengYu ? ('def' as const) : ctx.baseDamageSource,
-    isMbMainAgent: ctx.isMb,
-    useSharpenFormula: Boolean(ctx.isFengYu),
-  }
+  const skillContext = ctx.panelContext.skillContext
+  const eventDamageType: DamageEventKind = ctx.hits?.[0]?.skill.damageType ?? (
+    skillContext?.damageKind === 'anomaly' ? skillContext.anomalySubKind ?? 'attributeAnomaly' : 'normal'
+  )
+  const { baseDamageSource, isMbMainAgent, useSharpenFormula } = resolveSkillDamageFormula(eventDamageType)
+  return { eventDamageType, baseDamageSource, isMbMainAgent, useSharpenFormula }
 }
 
 function customZoneProvidersFromDefinitions(): Record<string, string> {
@@ -1443,7 +1443,7 @@ export function evaluateOptimalEventDetail(
   if (!mainPanel) return null
 
   const damageType = hit.skill.damageType
-  const anomalySubKind = hit.anomalySubKind
+  const anomalySubKind = mapEventKindToCalc(damageType).anomalySubKind
   const eventNeedsTrigger = skillNeedsDualAgents(damageType)
   const mainSlotIndex = ctx.panelContext.mainSlotIndex
   const ownerAgentId = hit.ownerAgentId
@@ -1468,21 +1468,16 @@ export function evaluateOptimalEventDetail(
   }
 
   const ownerAgent = ctx.panelContext.agents.find((item) => item.id === ownerAgentId)
-  const evtOwnerIsMb = ownerAgent?.profession === MB_PROFESSION
-  const evtOwnerIsFengYu = ownerAgent?.profession === '锋御'
-  const evtBaseDamageSource: BaseDamageSource = evtOwnerIsMb
-    ? 'pierce'
-    : evtOwnerIsFengYu
-      ? 'def'
-      : ctx.baseDamageSource
-  const evtUseSharpen = evtOwnerIsFengYu || damageType === 'sharpen'
+  const {
+    baseDamageSource: evtBaseDamageSource,
+    isMbMainAgent: evtOwnerIsMb,
+    useSharpenFormula: evtUseSharpen,
+  } = resolveSkillDamageFormula(damageType)
 
   const tAgent = evtPowerAgentId
     ? ctx.panelContext.agents.find((a) => a.id === evtPowerAgentId)
     : undefined
   const evtPowerElement = resolveEventElement(hit, ctx.panelContext.agents)
-  const evtTriggerIsMb = tAgent?.profession === MB_PROFESSION
-  const evtTriggerBaseDamageSource = resolveBaseDamageSourceForProfession(tAgent?.profession)
 
   // 事件元素只由共享优先级解析；角色面板归属保持独立。
   const skillCtx = buildSkillContextFromHit(hit, evtPowerElement)
@@ -1863,8 +1858,6 @@ export function evaluateOptimalEventDetail(
     triggerFinalPanel: evtTriggerFinalPanel,
     triggerAgentElement: eventNeedsTrigger ? evtPowerElement : undefined,
     triggerPiercePower: evtTriggerPierce,
-    triggerBaseDamageSource: evtTriggerBaseDamageSource,
-    triggerIsMb: evtTriggerIsMb,
     intrinsicMultipliers: effectiveIntrinsic,
     skillMultiplierCorrectionPercent: hit.skill.multiplierCorrectionPercent,
     isPolarDisorder: hit.skill.isPolarDisorder === true,
@@ -2235,10 +2228,7 @@ export function evaluateAffixCountsForSweep(
       mainAgentName: ctx.mainAgentName,
     })
     payload = {
-      grandTotal:
-        ctx.panelContext.skillContext?.damageKind === 'anomaly'
-          ? result.attributeAnomalyExpected
-          : result.directDamageExpected,
+      grandTotal: pickEventDamage(result, resolvePanelOnlyDamageCalcBase(ctx).eventDamageType, 'expected'),
       eventLines: [],
     }
   }
@@ -2537,7 +2527,6 @@ function computeAffixEvalContextSignature(ctx: OptimalEvalContext, fingerprints:
      */
     JSON.stringify(ctx.agentBase ?? null),
     JSON.stringify(ctx.wengineAdvanced ?? null),
-    ctx.baseDamageSource ?? '',
     JSON.stringify(ctx.driveDiscMainStats),
     /**
      * 基准局外面板必须入签名。
@@ -2882,10 +2871,7 @@ function evaluateAffixCountsUncached(
     piercePower,
     external,
     breakdown,
-    grandTotal:
-      ctx.panelContext.skillContext?.damageKind === 'anomaly'
-        ? result.attributeAnomalyExpected
-        : result.directDamageExpected,
+    grandTotal: pickEventDamage(result, resolvePanelOnlyDamageCalcBase(ctx).eventDamageType, 'expected'),
     eventLines: [],
   }
 }
@@ -3663,7 +3649,6 @@ export function buildOptimalEvalContext(input: {
   mainSlotIndex: number
   driveDiscMainStats: AffixDriveDiscMainStats
   enemyInput: DamageEnemyInput
-  baseDamageSource: BaseDamageSource
   extraGains?: ExtraBuffGain[]
   skillContext?: SkillCalcContext | null
   buffSelection?: BuffSelectionState | null
@@ -3801,7 +3786,6 @@ export function buildOptimalEvalContext(input: {
       extraGains: input.extraGains,
     },
     enemyInput: input.enemyInput,
-    baseDamageSource: input.baseDamageSource,
     mainAgentElement: mainAgent?.element ?? '',
     mainAgentId: mainAgent?.id ?? '',
     mainAgentName: mainAgent?.name ?? '',

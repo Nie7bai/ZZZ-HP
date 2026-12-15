@@ -104,7 +104,6 @@ console.log('== 字段敏感度：任一输入变化 → 签名变化 ==')
       'driveDiscMainStats',
       { driveDiscMainStats: { ...base.driveDiscMainStats, slot4MainStat: 'atkPercent' } },
     ],
-    ['baseDamageSource', { baseDamageSource: 'pierce' }],
     ['damageKind', { damageKind: 'anomaly' }],
     ['staggerPhase', { staggerPhase: 'normal' }],
     ['mainSlotIndex', { mainSlotIndex: 1 }],
