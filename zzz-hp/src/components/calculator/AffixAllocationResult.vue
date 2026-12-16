@@ -157,13 +157,13 @@ function formatDuration(ms: number) {
           · 当前最好 {{ formatNumber(progress.bestTotal) }}
         </template>
       </p>
-      <p class="hint">搜索过程中可点「停止」，或直接改上方参数（会自动中止重算）。</p>
+      <p class="hint">点击「停止求解」可取消本次计算，保留上次成功的结果。</p>
     </template>
     <p v-else-if="error" class="err">{{ error }}</p>
     <p v-else-if="!result" class="hint">输入总词条数后点「开始求解」。</p>
     <template v-else>
       <p v-if="stale" class="hint warn">
-        此结果已过期：求解已中止，或词条数 / 队伍 / 招式等条件已变。请重新点「开始求解」。
+        求解条件已变，此结果已过期。请重新点「开始求解」。
       </p>
       <LoadoutOverview :score="result.flowScore" :baseline="result.baselineDamage" :damage="result.totalDamage" />
       <slot />

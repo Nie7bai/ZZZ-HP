@@ -27,10 +27,10 @@ function damage(f, panel) {
   }))
   return runtime.getHitNumbers(f.hits[0]).total
 }
-async function mount(f, source) {
+async function mount(f, source, dependencies = imports) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { render: () => null } }] })
   await router.push('/?mode=sweep')
-  return mountVueSetup(url, { imports, plugins: [createPinia(), router],
+  return mountVueSetup(url, { imports: dependencies, plugins: [createPinia(), router],
     props: {
       agents: f.agents, teamSlots: f.teamSlots, wengines: [], driveDiscs: [], bangboos: [],
       selectedBangbooId: 'none', bangbooRefine: 1, activeSlotPanels: f.panels,
@@ -41,7 +41,9 @@ async function mount(f, source) {
     },
     expose: ['analysisTab', 'showAnalysisTab', 'solverTarget', 'rebuild', 'gameRules', 'ruleName',
       'startLoadoutSolve', 'affixAllocTotalRolls', 'affixAllocMode', 'affixAllocResult', 'showAllocationResult',
-      'solverIssue', 'theoryResult', 'theoryError', 'affixAllocError', 'solverContext', 'extraFlowIds', 'flowWeights', 'sectionMode', 'sweepPanelSource', 'directAlloc', 'startCalculation', 'runSweepRecompute',
+      'setAffixSearchCustom', 'affixSearchParams', 'affixAllocResultStale', 'abortAffixAllocation', 'setGameExtraCost', 'toggleGameAffixEntries',
+      'toggleGameAffixEntry', 'gameAffixSettings', 'affixAllocConflictExtraCost', 'setAffixBenefitStep',
+      'affixAllocEval', 'sourceLabel', 'affixAllocLoading', 'solverIssue', 'theoryResult', 'theoryError', 'affixAllocError', 'solverContext', 'extraFlowIds', 'flowWeights', 'sectionMode', 'sweepPanelSource', 'directAlloc', 'startCalculation', 'runSweepRecompute',
       'mainStatDiffBuilder', 'buildCombinedMainStatRankings', 'mainCombo', 'combinedMainStatRankings',
       'selectedDirect', 'sweepMainStats', 'combinedMainStatDraft', 'resetCombinedMainStatDraft',
       'attributeLimits', 'combinedMainStatPreview', 'comboUnavailableReason'],
@@ -289,4 +291,126 @@ await check('配装分析保留扫掠直达，统一按钮按所选规则实际�
     assert.equal(vm.affixAllocTotalRolls, 10)
   } finally { unmount() }
 })
+await check('高级设置的五个搜索参数同时传到普通和游戏求解器', async () => {
+  const dependencies = { ...imports }
+  const calls = []
+  for (const [module, method] of [
+    ['@/utils/affixOptimizer', 'solveOptimalAffixAllocationAsync'],
+    ['@/utils/gameAffixRules', 'solveGameAffixAllocationAsync'],
+  ]) {
+    dependencies[module] = {
+      ...imports[module],
+      [method](input, options) {
+        calls.push({ method, input })
+        return imports[module][method](input, options)
+      },
+    }
+  }
+  const f = fixture('ordinary', [])
+  const { vm, unmount } = await mount(f, { importedPanel: f.panels.owner }, dependencies)
+  try {
+    vm.showAnalysisTab('solve')
+    vm.affixAllocTotalRolls = 10
+    vm.setAffixSearchCustom({ initialCandidateFloor: 7 })
+    await nextTick()
+    assert.equal(vm.affixSearchParams.initialCandidateFloor, 7)
+    for (const game of [false, true]) {
+      vm.gameRules = game
+      await vm.startLoadoutSolve()
+      assert.ok(vm.affixAllocResult, vm.affixAllocError)
+      const { method, input } = calls.at(-1)
+      assert.equal(method, game ? 'solveGameAffixAllocationAsync' : 'solveOptimalAffixAllocationAsync')
+      for (const [key, value] of Object.entries(vm.affixSearchParams)) assert.equal(input[key], value, key)
+    }
+  } finally { unmount() }
+})
+
+async function withSolvedGame(run) {
+  const f = fixture('ordinary', [])
+  f.panels.owner = rebuild(f)
+  const { vm, unmount } = await mount(f, {
+    active: 'affixDerived', affixDerivedPanel: f.panels.owner, affixCounts: counts,
+  })
+  try {
+    vm.showAnalysisTab('solve')
+    vm.gameRules = true
+    vm.affixAllocTotalRolls = 10
+    await nextTick()
+    await vm.startLoadoutSolve()
+    await nextTick()
+    assert.ok(vm.affixAllocResult?.totalDamage > 0, vm.affixAllocError)
+    assert.equal(vm.affixAllocResultStale, false)
+    await run(vm, vm.affixAllocResult)
+  } finally { unmount() }
+}
+
+await check('B1 游戏规则改费用、单条和整组勾选后，旧结果不可用且保留原费用', () =>
+  withSolvedGame(async (vm, result) => {
+    const cost = vm.gameAffixSettings.extraCost
+    vm.setGameExtraCost(cost + 1)
+    await nextTick()
+    assert.equal(vm.affixAllocResultStale, true)
+    assert.equal(vm.affixAllocConflictExtraCost, cost)
+    vm.setGameExtraCost(cost)
+    await nextTick()
+    assert.equal(vm.affixAllocResultStale, false)
+    const id = vm.gameAffixSettings.enabledIds.find(key => result.rollsByEntryId[key] > 0)
+    assert.ok(id)
+    vm.toggleGameAffixEntry(id, false)
+    await nextTick()
+    assert.equal(vm.affixAllocResultStale, true)
+    vm.toggleGameAffixEntries([id], true)
+    await nextTick()
+    assert.equal(vm.affixAllocResultStale, false)
+    vm.toggleGameAffixEntries([id], false)
+    await nextTick()
+    assert.equal(vm.affixAllocResultStale, true)
+  }))
+
+await check('B2 跨规则求解中止后保留上次成功结果及归属', () =>
+  withSolvedGame(async (vm, result) => {
+    vm.gameRules = false
+    const pending = vm.startLoadoutSolve()
+    assert.ok(vm.affixAllocLoading && vm.showAllocationResult)
+    vm.abortAffixAllocation()
+    await pending
+    assert.equal(vm.showAllocationResult, false)
+    vm.gameRules = true
+    assert.equal(vm.showAllocationResult, true)
+    assert.equal(vm.affixAllocResult, result)
+    assert.equal(vm.affixAllocResultStale, false)
+  }))
+
+await check('B3 收益档位和柱图面板不改变已发布的追加结果，真实预算变动仍失效', () =>
+  withSolvedGame(async (vm) => {
+    const panel = vm.affixAllocEval.external
+    vm.showAnalysisTab('benefits')
+    vm.setAffixBenefitStep(4)
+    await nextTick()
+    assert.equal(vm.affixAllocResultStale, false)
+    vm.showAnalysisTab('sweep')
+    vm.sweepPanelSource = 'initial'
+    await nextTick()
+    assert.deepEqual(vm.affixAllocEval.external, panel)
+    vm.showAnalysisTab('solve')
+    await nextTick()
+    assert.equal(vm.affixAllocResultStale, false)
+    vm.affixAllocTotalRolls++
+    await nextTick()
+    assert.equal(vm.affixAllocResultStale, true)
+  }))
+
+await check('B4 柱图顶部随实际面板来源切换，离开柱图恢复角色来源', () =>
+  withSolvedGame(async (vm) => {
+    assert.equal(vm.sourceLabel, '汇总词条')
+    vm.showAnalysisTab('sweep')
+    vm.sweepPanelSource = 'initial'
+    assert.equal(vm.sourceLabel, '初始面板')
+    vm.sweepPanelSource = 'imported'
+    assert.equal(vm.sourceLabel, '汇总词条')
+    vm.sweepPanelSource = 'initial'
+    vm.showAnalysisTab('trial')
+    assert.equal(vm.sourceLabel, '汇总词条')
+  }))
+
 assert.deepEqual(failures, [])

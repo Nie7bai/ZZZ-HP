@@ -542,9 +542,10 @@ const affixLibraryValuePerCount = computed(() =>
   affixValuePerCountFromEntries(affixLibraryEntries.value),
 )
 
-const analysisContextInput = computed(() => ({
+function buildAnalysisInput(sweep: boolean) {
+  return {
     isMb: isMb.value,    isFengYu: isFengYu.value,
-    teamSlots: sectionMode.value === 'sweep' && sweepPanelSource.value === 'initial'
+    teamSlots: sweep && sweepPanelSource.value === 'initial'
       ? props.teamSlots.map((slot, index) => {
           if (index !== mainSlotIndex.value || !slot.discBuild) return slot
           const extraPairs = additionalPairs(slot.discBuild)
@@ -558,14 +559,14 @@ const analysisContextInput = computed(() => ({
     driveDiscs: props.driveDiscs,
     mainSlotIndex: mainSlotIndex.value,
     // 扫掠柱图用独立可调的 456，词条分析页用导入面板的 456（两者在 allocation 模式相等）
-    driveDiscMainStats: { ...activeDriveDiscMainStats.value },
+    driveDiscMainStats: { ...(sweep ? sweepBaselineMainStats.value : driveDiscMainStats.value) },
     mainAffixCounts: mainAffixCounts.value,
     enemyInput: { ...enemyInput.value },
     extraGains: extraGains.value.map((item) => ({ ...item })),
     skillContext: buildGenericPanelSkillContext({
       element: mainAgent.value?.element,
       staggerPhase: props.staggerPhase ?? 'stagger',
-      damageKind: sweepDamageKind.value ?? 'direct',
+      damageKind: (sweep ? sweepDamageKind.value : props.damageKind) ?? 'direct',
     }),
     buffSelection: props.buffSelection ?? null,
     slotBuffSelections: props.slotBuffSelections ?? null,
@@ -573,7 +574,7 @@ const analysisContextInput = computed(() => ({
     // 只摘掉主 C 的录入面板 → 主 C 基准回退配置推导（computeExternalForEval 的
     // mainBaseExternalPanel=null 分支），**队友仍用各自录入面板**（用户口径）。
     // 仅影响扫掠柱图：allocation 模式与其它链路仍走导入面板（effectiveAnomalySlotPanels 原样）。
-    activeSlotPanels: sweepEffectiveSlotPanels.value,
+    activeSlotPanels: sweep ? sweepEffectiveSlotPanels.value : effectiveAnomalySlotPanels.value,
     convertSlotPanels: evalConvertSlotPanels.value,
     triggerAnomalyAgentId: props.triggerAnomalyAgentId,
     hits: props.hits,
@@ -582,9 +583,18 @@ const analysisContextInput = computed(() => ({
     skillTalentLevelsByAgent: props.skillTalentLevelsByAgent,
     // 词条库「每档值」随上下文走：柱图 / 详情 / 收益表 / 基准总伤共用一份，避免分叉
     valuePerCount: affixLibraryValuePerCount.value,
-  }))
+  }
+}
 
-const evalCtx = computed(() => buildOptimalEvalContext(analysisContextInput.value))
+// 已完成的追加结果仍供招式流程使用，柱图的临时面板和主属性不能参与它的复算。
+const allocationInput = computed(() => buildAnalysisInput(false))
+const allocationContext = computed(() => buildOptimalEvalContext(allocationInput.value))
+const analysisContextInput = computed(() =>
+  sectionMode.value === 'sweep' ? buildAnalysisInput(true) : allocationInput.value,
+)
+const evalCtx = computed(() =>
+  sectionMode.value === 'sweep' ? buildOptimalEvalContext(analysisContextInput.value) : allocationContext.value,
+)
 
 const flatLabel = computed(() => flatStatLabel(isMb.value, isFengYu.value))
 const outLabel = computed(() => outPercentLabel(isMb.value, isFengYu.value))
@@ -597,10 +607,16 @@ const anomalyError = computed(() =>
 )
 
 
-const sweepConfigFingerprint = computed(() => createBuffCalculationRuntime({
-  contextInput: analysisContextInput.value, externalPanelPolicy: 'analysis', mainExternal: null, sourceExtraGains: [],
-  staggerPhase: props.staggerPhase, globalDamageKind: sweepDamageKind.value ?? 'direct',
-}).signature + JSON.stringify({ flowGeneration: props.flowGeneration, hits: (props.hits ?? []).map(buildHitEvalFingerprint) }))
+function calculationFingerprint(contextInput: ReturnType<typeof buildAnalysisInput>, kind?: OptimalDamageKind | null) {
+  return createBuffCalculationRuntime({
+    contextInput, externalPanelPolicy: 'analysis', mainExternal: null, sourceExtraGains: [],
+    staggerPhase: props.staggerPhase, globalDamageKind: kind ?? 'direct',
+  }).signature + JSON.stringify({ flowGeneration: props.flowGeneration, hits: (props.hits ?? []).map(buildHitEvalFingerprint) })
+}
+const allocationConfigFingerprint = computed(() => calculationFingerprint(allocationInput.value, props.damageKind))
+const sweepConfigFingerprint = computed(() => sectionMode.value === 'sweep'
+  ? calculationFingerprint(analysisContextInput.value, sweepDamageKind.value)
+  : allocationConfigFingerprint.value)
 
 const DIFF_DEBOUNCE_MS = 450
 const DIFF_EVENT_DEBOUNCE_MS = 900
@@ -817,8 +833,8 @@ watch(allocSweepFingerprint, markSweepConfigDirty)
 watch(
   () => props.editedSlotIndex,
   () => {
-    affixAllocResult.value = null
-    affixAllocResultStale.value = false
+    completedAllocation.value = null
+    allocationFailure.value = null
   },
 )
 
@@ -829,8 +845,8 @@ onBeforeUnmount(() => {
   if (directInputPreviewTimer) clearTimeout(directInputPreviewTimer)
   if (persistFlowUiTimer) clearTimeout(persistFlowUiTimer)
   if (eventAffixImpactTimer) clearTimeout(eventAffixImpactTimer)
-  stopAllocTimer(false) // 计时器也要清，别在组件卸载后还跳
   sweepAbort?.abort()
+  abortAffixAllocation()
 })
 
 const showEventAffixImpact = ref(false)
@@ -1535,7 +1551,7 @@ function emitPanelSourceOptions() {
  * 这里把词条分析侧**已算好的** external / finalPanel 一并上报（同一份数值，
  * 与词条分析侧「局内（含增益）」结果一致，展示侧不再重复计算）。
  */
-const allocationResultSignature = ref('')
+const allocationResultSignature = computed(() => completedAllocation.value?.panelSignature ?? '')
 const sweepResultSignature = ref('')
 type DisplayPanelEvalLike = { external: PanelStats; finalPanel: PanelStats } | null | undefined
 
@@ -2027,16 +2043,28 @@ const benefitData = ref<ReturnType<typeof computeBenefitCurves> | null>(null)
 /** 词条分配模式：输入与提交状态 */
 const affixAllocTotalRolls = ref(30)
 const affixAllocDetailTab = ref<'curve' | 'process'>('curve')
-const affixAllocResult = ref<AffixOptimizerResult | null>(null)
-const affixAllocResultStale = ref(false)
-const affixAllocLoading = ref(false)
-const affixAllocError = ref<string | null>(null)
-/**
- * 最近一次点的是哪种分配方式 —— **只驱动界面上的「二选一」高亮**，不参与计算、不落盘。
- * 求解结果本身不带模式信息，所以这里单独记一格；失败/中止时也保留高亮，
- * 好让用户知道刚才点的是哪一个。
- */
-const affixAllocMode = ref<'default' | 'game' | null>(null)
+type AllocationMode = 'default' | 'game'
+interface AllocationRequest {
+  mode: AllocationMode
+  inputKey: string
+}
+const completedAllocation = ref<(AllocationRequest & {
+  panelSignature: string
+  result: AffixOptimizerResult
+  entries: AffixLibraryEntry[]
+  freeGroups: string[]
+  extraCost: number | null
+  elapsedMs: number
+}) | null>(null)
+const pendingAllocation = ref<AllocationRequest | null>(null)
+const allocationFailure = ref<(AllocationRequest & { message: string }) | null>(null)
+const affixAllocLoading = computed(() => pendingAllocation.value !== null)
+const affixAllocMode = computed(() => completedAllocation.value?.mode ?? null)
+const affixAllocResult = computed(() => completedAllocation.value?.result ?? null)
+const affixAllocResultStale = computed(() => {
+  const saved = completedAllocation.value
+  return !!saved && saved.inputKey !== allocationInputKey(saved.mode)
+})
 
 /* ---------- 词条配比分析状态的持久化 + URL 同步（2026-10-05 用户要求） ----------
  * 刷新后这批 UI 状态原本会重置回默认值；现在：
@@ -2089,14 +2117,13 @@ const affixAllocCollapsed = ref(false)
  * 游戏专用模式跑 4 个口袋，这个时间就是**全部口袋加起来**的（各袋单独耗时没有需求，没记）。
  */
 const affixAllocStartedAt = ref<number | null>(null)
-const affixAllocElapsedMs = ref<number | null>(null)
+const affixAllocElapsedMs = computed(() => completedAllocation.value?.elapsedMs ?? null)
 const affixAllocTickMs = ref<number | null>(null)
 let affixAllocTickTimer: ReturnType<typeof setInterval> | null = null
 
 function startAllocTimer() {
-  stopAllocTimer(false) // 清掉上一条（含没清干净的 interval）
+  stopAllocTimer() // 清掉上一条（含没清干净的 interval）
   affixAllocStartedAt.value = performance.now()
-  affixAllocElapsedMs.value = null
   affixAllocTickMs.value = 0
   affixAllocTickTimer = setInterval(() => {
     if (affixAllocStartedAt.value != null) {
@@ -2105,15 +2132,11 @@ function startAllocTimer() {
   }, 200)
 }
 
-/** 停表；`keepElapsed = false` 用于中止（不留耗时）。重复调用无副作用。 */
-function stopAllocTimer(keepElapsed = true) {
+function stopAllocTimer() {
   if (affixAllocTickTimer != null) {
     clearInterval(affixAllocTickTimer)
     affixAllocTickTimer = null
   }
-  const startedAt = affixAllocStartedAt.value
-  if (startedAt == null) return
-  if (keepElapsed) affixAllocElapsedMs.value = performance.now() - startedAt
   affixAllocStartedAt.value = null
   affixAllocTickMs.value = null
 }
@@ -2172,20 +2195,19 @@ const AFFIX_ALLOC_PROGRESS_THROTTLE_MS = 100
 let lastProgressAt = 0
 let affixAllocAbort: AbortController | null = null
 /** 最近一次求解用的条目（普通库或游戏专用方案），结果表按这个显示 */
-const affixAllocResultLibrary = ref<AffixLibraryEntry[]>([])
+const affixAllocResultLibrary = computed(() => completedAllocation.value?.entries ?? [])
 
 /**
  * 结果表里「与副词条冲突，额外扣除总词条数 x」用的 x（付费占用档数）。
  *
  * 只在**当前展示的结果确实是游戏专用**时给值（判据 = 结果自带 `gameWinner`）：
  * 普通模式没有冲突概念，给 `null` 让结果表一个字都不显示。
- * 用结果自身判断而不是用 `affixAllocMode`：结果可能是上一次另一种模式跑出来的，
- * 按结果判定才不会张冠李戴（与 `AffixAllocationResult` 里 `gameInfo` 同一判据）。
+ * 冲突费用随成功结果保存，不能拿当前编辑的费用解释旧结果。
  */
 const affixAllocConflictExtraCost = computed<number | null>(() => {
   const result = affixAllocResult.value as { gameWinner?: unknown } | null
   if (!result?.gameWinner) return null
-  return gameAffixSettings.value.extraCost
+  return completedAllocation.value?.extraCost ?? null
 })
 
 /**
@@ -2194,11 +2216,7 @@ const affixAllocConflictExtraCost = computed<number | null>(() => {
  * 为什么不复用游戏专用那套拆账：普通模式没有冲突额外 x、也不按"胜出口袋"选解，
  * 只要告诉用户"这几个组不占数"，总词条数那行就不会看起来像少算了。
  */
-const affixAllocFreeRollGroupNames = computed(() =>
-  affixLibraryState.value.groups
-    .filter((group) => group.excludedFromTotalRolls)
-    .map((group) => group.name),
-)
+const affixAllocFreeRollGroupNames = computed(() => completedAllocation.value?.freeGroups ?? [])
 
 /**
  * 游戏专用结果的「词条数拆账」——用户主要看的就是副词条那个数，别让他自己加。
@@ -2218,9 +2236,9 @@ const affixAllocRollSplit = computed<{
   const result = affixAllocResult.value as { gameWinner?: unknown } | null
   if (!result?.gameWinner) return null
   const rolls = affixAllocResult.value?.rollsByEntryId ?? {}
-  const groups = createGameAffixGroups(affixAllocTotalRolls.value)
+  const groups = createGameAffixGroups(affixAllocResult.value!.maxTotalRolls)
   const excludedBase = affixExcludedGroupBaseRollsUsed(groups, affixAllocResultLibrary.value, rolls)
-  const extraCost = Math.max(0, Math.round(gameAffixSettings.value.extraCost))
+  const extraCost = affixAllocConflictExtraCost.value ?? 0
   let conflictExtra = 0
   for (const entry of affixAllocResultLibrary.value) {
     if (!isGamePaidMainId(entry.id)) continue
@@ -2334,7 +2352,7 @@ const affixAllocBaseCounts = computed(() => createEmptyAffixCounts())
 const affixAllocEval = computed(() => {
   const result = affixAllocResult.value
   if (!result) return null
-  return evaluateAffixCounts(evalCtx.value, result.counts, result.panelDeltas, result.valuePerCount, result.extraGains)
+  return evaluateAffixCounts(allocationContext.value, result.counts, result.panelDeltas, result.valuePerCount, result.extraGains)
 })
 
 /**
@@ -2393,7 +2411,7 @@ function solverContext() {
   if (extraFlowIds.value.length && flowSelection.value.length !== extraFlowIds.value.length + 1) {
     throw new Error('所选流程已变化，请重新选择。')
   }
-  return prepareFlowObjective(evalCtx.value, flowSelection.value)
+  return prepareFlowObjective(allocationContext.value, flowSelection.value)
 }
 function setWeight(id: string, event: Event) {
   flowWeights.set(id, (event.target as HTMLInputElement).valueAsNumber)
@@ -2439,6 +2457,10 @@ function verifiedResult<T extends { comparison?: AttributeComparison }>(result: 
   if (result.comparison?.passed === false) throw new Error('本次未找到满足全部限制的配装。' + describeAttributes(result))
   return result
 }
+const allocationGroups = computed(() => ({
+  groupCaps: affixGroupCaps(affixLibraryState.value),
+  freeRollGroups: affixLibraryState.value.groups.filter(g => g.excludedFromTotalRolls).map(g => g.name),
+}))
 const theoryFour = ref('')
 const theoryTwo = ref('')
 const includeHypotheses = ref(false)
@@ -2467,6 +2489,7 @@ const ruleName = computed(() =>
       : '追加词条 · 词条库规则',
 )
 const sourceLabel = computed(() => {
+  if (sectionMode.value === 'sweep' && sweepPanelSource.value === 'initial') return '初始面板'
   const source = resolveActivePanelSourceKind(props.slotPanels?.[mainSlot.value.agentId])
   return source === 'imported'
     ? '面板导入'
@@ -2488,33 +2511,38 @@ const solverIssue = computed(() => {
   }
   return allocationEntries.value.length ? '' : '请在「编辑词条库」启用参与求解的条目。'
 })
-const showAllocationResult = computed(() => affixAllocMode.value === (gameRules.value ? 'game' : 'default'))
+const selectedAllocationMode = computed<AllocationMode>(() => gameRules.value ? 'game' : 'default')
+const affixAllocError = computed(() => {
+  const failure = allocationFailure.value
+  return failure?.mode === selectedAllocationMode.value && failure.inputKey === allocationInputKey(failure.mode)
+    ? failure.message : null
+})
+const showAllocationResult = computed(() =>
+  affixAllocLoading.value || !!affixAllocError.value || affixAllocMode.value === selectedAllocationMode.value,
+)
 watch(solverTarget, (target) => {
   if (target === 'inventory') inventoryVisited.value = true
-})
-watch(includeLibraryCustom, () => {
-  if (affixAllocMode.value === 'default') {
-    affixAllocResult.value = null
-    affixAllocError.value = null
-  }
 })
 function startLoadoutSolve() {
   if (solverBusy.value || solverIssue.value || !hasEventMode.value) return
   if (rebuild.value) return runTheory()
-  if (gameRules.value) return runGameAffixAllocation()
-  return runAffixAllocation()
+  return runAffixAllocation(selectedAllocationMode.value)
+}
+function stopTheory() {
+  theoryController?.abort()
 }
 function resetTheory() {
-  theoryController?.abort()
+  stopTheory()
   theoryResult.value = null
   theoryError.value = ''
 }
-watch([panelSourceSignature, affixAllocTotalRolls, gameAffixSettings, theoryFour, theoryTwo,
-  includeHypotheses, affixSearchParams, affixLibraryState, comboUnavailableReason], resetTheory, { deep: true })
+watch([allocationConfigFingerprint, panelSourceSignature, affixAllocTotalRolls, gameAffixSettings, theoryFour, theoryTwo,
+  includeHypotheses, affixSearchParams, () => includeHypotheses.value ? [theoryCustom.value, allocationGroups.value] : null],
+  resetTheory, { deep: true })
 onBeforeUnmount(resetTheory)
 async function runTheory() {
   if (theoryRunning.value || affixAllocLoading.value || comboUnavailableReason.value || !hasEventMode.value) return
-  resetTheory()
+  theoryError.value = ''
   const controller = new AbortController()
   theoryController = controller
   theoryRunning.value = true
@@ -2525,8 +2553,7 @@ async function runTheory() {
       maxTotalRolls: Math.max(1, Math.min(60, Math.round(affixAllocTotalRolls.value))),
       fourId: theoryFour.value, twoId: theoryTwo.value, ...affixSearchParams.value,
       custom: includeHypotheses.value ? theoryCustom.value.map(e => ({ ...e })) : [],
-      groupCaps: affixGroupCaps(affixLibraryState.value),
-      freeRollGroups: affixLibraryState.value.groups.filter(g => g.excludedFromTotalRolls).map(g => g.name),
+      ...allocationGroups.value,
     }, { signal: controller.signal })
     if (!controller.signal.aborted) theoryResult.value = verifiedResult(result)
   } catch (err) {
@@ -2564,11 +2591,6 @@ watch(
   { immediate: true },
 )
 
-watch(affixLibraryState, () => {
-  affixAllocResult.value = null
-  affixAllocResultStale.value = false
-  runAffixBenefitOnly()
-})
 
 /** 词条分配模式：收益表自动跟随上下文计算，最优分配点按钮才求解 */
 function runAffixBenefitOnly() {
@@ -2662,81 +2684,92 @@ function scheduleAffixBenefitRecompute() {
   }, DIFF_EVENT_DEBOUNCE_MS)
 }
 
-/** 词条分配模式：求解最优分配（分帧异步，可中止，带进度） */
-async function runAffixAllocation() {
-  const resultSignature = panelSourceSignature.value
-  if (affixAllocLoading.value) return
-  if (!allocationEntries.value.length) {
-    affixAllocError.value = '词条库为空，请先启用至少一条词条'
-    return
+// 求解和结果有效性使用同一份规则输入。收益档位、当前页签和柱图草稿均不参与。
+function allocationParameters(mode: AllocationMode) {
+  const common = {
+    attributeLimits: attributeLimits.value,
+    maxTotalRolls: Math.max(1, Math.min(60, Math.round(affixAllocTotalRolls.value))),
+    searchPreset: affixSearchSettings.value.preset,
+    ...affixSearchParams.value,
   }
-  const total = Math.max(1, Math.min(60, Math.round(affixAllocTotalRolls.value)))
-  affixAllocTotalRolls.value = total
-  affixAllocMode.value = 'default'
-  affixAllocLoading.value = true
-  affixAllocCollapsed.value = false
-  startAllocTimer()
-  affixAllocError.value = null
-  affixAllocProgress.value = null
-  lastProgressAt = 0
-  affixAllocAbort?.abort()
+  if (mode === 'game') return {
+    ...common, mode, entries: gameAffixLibraryEntries.value,
+    enabledIds: [...gameAffixSettings.value.enabledIds].sort(),
+    extraCost: gameAffixSettings.value.extraCost,
+  }
+  return { ...common, mode, entries: allocationEntries.value, ...allocationGroups.value }
+}
+
+function allocationInputKey(mode: AllocationMode) {
+  return JSON.stringify({
+    configuration: allocationConfigFingerprint.value,
+    panel: panelSourceSignature.value,
+    flows: flowSelection.value,
+    parameters: allocationParameters(mode),
+  })
+}
+
+watch(() => {
+  const pending = pendingAllocation.value
+  return pending && pending.inputKey !== allocationInputKey(pending.mode)
+}, changed => {
+  if (changed) abortAffixAllocation()
+})
+
+async function runAffixAllocation(mode: AllocationMode = 'default') {
+  if (affixAllocLoading.value) return
+  const parameters = allocationParameters(mode)
+  affixAllocTotalRolls.value = parameters.maxTotalRolls
+  const request = { mode, inputKey: allocationInputKey(mode) }
+  const panelSignature = panelSourceSignature.value
   const controller = new AbortController()
   affixAllocAbort = controller
-  try {
-    const result = await solveOptimalAffixAllocationAsync(
-      {
-        attributeLimits: attributeLimits.value,
-        ...solverContext(),
-        entries: allocationEntries.value,
-        maxTotalRolls: total,
-        searchPreset: affixSearchSettings.value.preset,
-        initialCandidateThreshold: affixSearchParams.value.initialCandidateThreshold,
-        initialCandidateFloor: affixSearchParams.value.initialCandidateFloor,
-        routeRetentionRatio: affixSearchParams.value.routeRetentionRatio,
-        minRetainedRoutes: affixSearchParams.value.minRetainedRoutes,
-        maxRetainedRoutes: affixSearchParams.value.maxRetainedRoutes,
-        groupCaps: affixGroupCaps(affixLibraryState.value),
-        // 组规则「不消耗总词条数」：普通库今天还没有这个开关（字段未落盘、无 UI），所以这里通常是空数组；
-        // 先按同一套口径接上，等词条库弹窗加上开关就能直接用（见 dev-docs/calculator/affixes/词条分配规则.md §3.5）。
-        freeRollGroups: affixLibraryState.value.groups
-          .filter((group) => group.excludedFromTotalRolls)
-          .map((group) => group.name),
-      },
-      {
-        signal: controller.signal,
-        // 进度节流：求解每个时间片都会回调一次（实测 200 次左右），而每次赋值都会
-        // 触发整个组件重渲染 —— 剖析显示仅在求解期间重渲染 + 数字格式化就吃掉约
-        // 11% 的 CPU（formatCalcDecimal/formatNumber 163ms、Vue 重建 ~40ms）。
-        // 进度是给人看的，100ms 一次的刷新率远超人眼需求。
-        onProgress: (progress) => {
-          const now = performance.now()
-          if (now - lastProgressAt < AFFIX_ALLOC_PROGRESS_THROTTLE_MS) return
-          lastProgressAt = now
-          affixAllocProgress.value = progress
-        },
-      },
-    )
-    if (controller.signal.aborted) return
-    affixAllocResult.value = verifiedResult(result)
-    allocationResultSignature.value = resultSignature
-    affixAllocResultLibrary.value = allocationEntries.value
-    affixAllocResultStale.value = false
-  } catch (error) {
-    if ((error as DOMException)?.name === 'AbortError') {
-      stopAllocTimer(false) // 中止：不留耗时
-      return
-    }
-    affixAllocError.value = error instanceof Error ? error.message : '计算失败'
-    affixAllocResult.value = null
-    affixAllocResultStale.value = false
-  } finally {
-    stopAllocTimer()
-    if (affixAllocAbort === controller) {
-      affixAllocLoading.value = false
-      affixAllocProgress.value = null
-      affixAllocAbort = null
-    }
+  pendingAllocation.value = request
+  allocationFailure.value = null
+  affixAllocCollapsed.value = false
+  startAllocTimer()
+  lastProgressAt = 0
+  const options = {
+    signal: controller.signal,
+    onProgress(progress: AffixOptimizerProgress) {
+      const now = performance.now()
+      if (controller.signal.aborted || now - lastProgressAt < AFFIX_ALLOC_PROGRESS_THROTTLE_MS) return
+      lastProgressAt = now
+      affixAllocProgress.value = progress
+    },
   }
+  try {
+    const context = solverContext()
+    const result = parameters.mode === 'game'
+      ? await solveGameAffixAllocationAsync({ ...context, ...parameters }, options)
+      : await solveOptimalAffixAllocationAsync({ ...context, ...parameters }, options)
+    if (controller.signal.aborted || request.inputKey !== allocationInputKey(mode)) return
+    completedAllocation.value = {
+      ...request, panelSignature, result: verifiedResult(result),
+      entries: parameters.entries,
+      freeGroups: parameters.mode === 'default' ? parameters.freeRollGroups : [],
+      extraCost: parameters.mode === 'game' ? parameters.extraCost : null,
+      elapsedMs: performance.now() - affixAllocStartedAt.value!,
+    }
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      allocationFailure.value = { ...request, message: error instanceof Error ? error.message : '计算失败' }
+    }
+  } finally {
+    if (affixAllocAbort === controller) finishAllocation()
+  }
+}
+
+function finishAllocation() {
+  stopAllocTimer()
+  affixAllocAbort = null
+  pendingAllocation.value = null
+  affixAllocProgress.value = null
+}
+
+function abortAffixAllocation() {
+  affixAllocAbort?.abort()
+  finishAllocation()
 }
 
 function persistGameAffixSettings() {
@@ -2761,7 +2794,6 @@ function setGameSubstatEntryCap(value: number) {
   if (next === gameAffixSettings.value.substatEntryCap) return
   gameAffixSettings.value = { ...gameAffixSettings.value, substatEntryCap: next }
   persistGameAffixSettings()
-  markAffixAllocationStaleIfIdle()
 }
 
 function toggleGameAffixEntry(entryId: string, enabled: boolean) {
@@ -2780,89 +2812,6 @@ function toggleGameAffixEntries(entryIds: string[], enabled: boolean) {
   }
   gameAffixSettings.value = { ...gameAffixSettings.value, enabledIds: [...next] }
   persistGameAffixSettings()
-}
-
-/** 游戏专用 4 袋求解，不读用户词条库 */
-async function runGameAffixAllocation() {
-  const resultSignature = panelSourceSignature.value
-  if (affixAllocLoading.value) return
-  if (!gameAffixSettings.value.enabledIds.length) {
-    affixAllocError.value = '请先在「编辑」里勾选至少一条词条'
-    return
-  }
-  const total = Math.max(1, Math.min(60, Math.round(affixAllocTotalRolls.value)))
-  affixAllocTotalRolls.value = total
-  affixAllocMode.value = 'game'
-  affixAllocLoading.value = true
-  affixAllocCollapsed.value = false
-  startAllocTimer()
-  affixAllocError.value = null
-  affixAllocProgress.value = null
-  lastProgressAt = 0
-  affixAllocAbort?.abort()
-  const controller = new AbortController()
-  affixAllocAbort = controller
-  try {
-    const result = await solveGameAffixAllocationAsync(
-      {
-        attributeLimits: attributeLimits.value,
-        ...solverContext(),
-        entries: gameAffixLibraryEntries.value,
-        enabledIds: gameAffixSettings.value.enabledIds,
-        extraCost: gameAffixSettings.value.extraCost,
-        maxTotalRolls: total,
-        searchPreset: affixSearchSettings.value.preset,
-        initialCandidateThreshold: affixSearchParams.value.initialCandidateThreshold,
-        initialCandidateFloor: affixSearchParams.value.initialCandidateFloor,
-        routeRetentionRatio: affixSearchParams.value.routeRetentionRatio,
-        minRetainedRoutes: affixSearchParams.value.minRetainedRoutes,
-        maxRetainedRoutes: affixSearchParams.value.maxRetainedRoutes,
-      },
-      {
-        signal: controller.signal,
-        onProgress: (progress) => {
-          const now = performance.now()
-          if (now - lastProgressAt < AFFIX_ALLOC_PROGRESS_THROTTLE_MS) return
-          lastProgressAt = now
-          affixAllocProgress.value = progress
-        },
-      },
-    )
-    if (controller.signal.aborted) return
-    affixAllocResult.value = verifiedResult(result)
-    allocationResultSignature.value = resultSignature
-    affixAllocResultLibrary.value = gameAffixLibraryEntries.value
-    affixAllocResultStale.value = false
-  } catch (error) {
-    if ((error as DOMException)?.name === 'AbortError') {
-      stopAllocTimer(false) // 中止：不留耗时
-      return
-    }
-    affixAllocError.value = error instanceof Error ? error.message : '计算失败'
-    affixAllocResult.value = null
-    affixAllocResultStale.value = false
-  } finally {
-    stopAllocTimer()
-    if (affixAllocAbort === controller) {
-      affixAllocLoading.value = false
-      affixAllocProgress.value = null
-      affixAllocAbort = null
-    }
-  }
-}
-
-/** 中止正在进行的求解（改参数 / 手动停止时调用） */
-function abortAffixAllocation() {
-  if (affixAllocResult.value) affixAllocResultStale.value = true
-  affixAllocAbort?.abort()
-  affixAllocAbort = null
-  affixAllocLoading.value = false
-  affixAllocProgress.value = null
-}
-
-function markAffixAllocationStaleIfIdle() {
-  if (affixAllocLoading.value) return
-  if (affixAllocResult.value) affixAllocResultStale.value = true
 }
 
 function setAffixBenefitStep(step: number) {
@@ -3150,29 +3099,8 @@ watch(detailTab, (tab) => {
   if (tab === 'process') ensureSelectedEvalSnapshot()
 })
 
-/** 词条分配模式的上下文指纹：招式、主属性、队伍、面板等变化时自动重算收益表 */
-const affixAllocFingerprint = computed(() => JSON.stringify({
-  configuration: sweepConfigFingerprint.value,
-  mode: sectionMode.value, library: affixLibraryState.value, step: affixBenefitStep.value,
-}))
-
-watch(affixAllocFingerprint, () => {
-  if (sectionMode.value !== 'allocation') return
-  // 上下文变了，正在跑的求解结果已经过期：中止它，避免用户对着旧结果判断
-  if (affixAllocLoading.value) abortAffixAllocation()
-  else markAffixAllocationStaleIfIdle()
-  scheduleAffixBenefitRecompute()
-})
-
-// 求解参数变化同样让正在跑的求解过期
-watch(
-  [affixSearchSettings, affixAllocTotalRolls],
-  () => {
-    if (sectionMode.value !== 'allocation') return
-    if (affixAllocLoading.value) abortAffixAllocation()
-    else markAffixAllocationStaleIfIdle()
-  },
-)
+// 收益表独立刷新，不改动已完成求解的有效性。
+watch([sweepConfigFingerprint, affixLibraryState], scheduleAffixBenefitRecompute)
 
 // （sectionMode 的 URL 同步与收益表重算已合并到上方 readSectionModeFromQuery 附近的 watch）
 // 首屏 / 切回本页时先算一次收益表
@@ -3250,9 +3178,9 @@ function applyCombinedMainStatRanking(row: {
 
 watch([attributeLimits, flowSelection], () => {
   resetTheory()
-  affixAllocAbort?.abort()
-  affixAllocResult.value = null
-  affixAllocError.value = null
+  abortAffixAllocation()
+  completedAllocation.value = null
+  allocationFailure.value = null
   mainStatDiff.value = null
   showMainStatDiff.value = false
   for (const state of [allocationMainCombo, sweepMainCombo]) {
@@ -3988,7 +3916,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 v-if="solverBusy"
                 type="button"
                 class="ghost-btn"
-                @click="theoryRunning ? resetTheory() : abortAffixAllocation()"
+                @click="theoryRunning ? stopTheory() : abortAffixAllocation()"
               >
                 停止求解
               </button>
@@ -4034,7 +3962,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               </section>
             </template>
             <template v-else-if="showAllocationResult">
-              <div class="result-head" v-if="affixAllocResult && !affixAllocLoading">
+              <div class="result-head" v-if="affixAllocResult && !affixAllocLoading && !affixAllocError">
                 <h3>
                   求解结果 <span>{{ ruleName }}</span>
                 </h3>
@@ -4065,7 +3993,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   />
                 </template>
               </AffixAllocationResult>
-              <div v-if="affixAllocResult" v-show="!affixAllocCollapsed">
+              <div v-if="affixAllocResult && !affixAllocError && !affixAllocLoading" v-show="!affixAllocCollapsed">
                 <!--
                   「收益曲线」做成面板行首标题（2026-10-01 用户口径），不再用 tab chip。
                   原 alloc-subtabs 只剩这一个 tab，chip 行连同 affixAllocDetailTab 的 UI 一并去掉；
