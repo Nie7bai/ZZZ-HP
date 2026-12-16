@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, shallowRef, ref, watch, onDeactivated, onBeforeUnmount } from 'vue'
+import { computed, onMounted, nextTick, shallowRef, ref, watch, onDeactivated, onBeforeUnmount } from 'vue'
 import { inventoryRule, solveInventory, type InventoryBridge } from '@/utils/inventoryOptimizer'
 import { discSelection, discOptions, discMainValue, type DriveDiscPiece } from '@/utils/driveDiscBuild'
 import { discSignature, inventoryStorage, type InventorySnapshot } from '@/utils/discInventory'
@@ -12,7 +12,8 @@ import type { PanelStats } from '@/types/calculatorPanel'
 import type { TeamSlot } from './DamageCalcPage.vue'
 import { AGENT_ELEMENTS } from '@/constants/agentElements'
 import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
-import AffixFlowScores from './AffixFlowScores.vue'
+import LoadoutOverview from './LoadoutOverview.vue'
+import LoadoutChanges from './LoadoutChanges.vue'
 import AttributeLimitEditor from './AttributeLimitEditor.vue'
 import DiscInventoryGrid from './DiscInventoryGrid.vue'
 
@@ -33,8 +34,10 @@ const report = shallowRef<Report>()
 const warehouse = shallowRef<InventorySnapshot>()
 const status = ref(''),
   progress = ref(0),
-  busy = ref(false),
-  opened = ref(false)
+  busy = ref(false)
+const emit = defineEmits<{ running: [value: boolean] }>()
+watch(busy, value => emit('running', value), { flush: 'sync' })
+
 const excluded = ref<string[]>([])
 const members = ref<{ rule: ReturnType<typeof inventoryRule>; id: string; enabled: boolean }[]>([])
 const selected = computed(() => members.value.filter((m) => m.enabled))
@@ -85,13 +88,6 @@ function changes(index: number, p: DriveDiscPiece) {
   const old = props.team[index]?.discBuild?.pieces.find((v) => v.slot === p.slot)
   return old?.id === p.id && discSignature(old) === discSignature(p) ? '保留' : old ? '替换' : '穿戴'
 }
-function differences(a: PanelStats, b: PanelStats) {
-  return props.fields
-    .flatMap(({ key, label }) =>
-      a[key] === b[key] ? [] : [label + ' ' + (a[key] ?? '未知') + ' → ' + (b[key] ?? '未知')],
-    )
-    .join(' · ')
-}
 let controller: AbortController | undefined
 function clear() {
   controller?.abort()
@@ -119,7 +115,10 @@ watch(
     if (v && old && v !== old) clear()
   },
 )
-onBeforeUnmount(clear)
+onBeforeUnmount(() => {
+  clear()
+  emit('running', false)
+})
 onDeactivated(clear)
 async function refresh() {
   if (busy.value) return
@@ -132,10 +131,7 @@ async function refresh() {
     status.value = String(e)
   }
 }
-function toggle(event: Event) {
-  opened.value = (event.target as HTMLDetailsElement).open
-  if (opened.value && !warehouse.value) void refresh()
-}
+onMounted(refresh)
 async function run() {
   if (busy.value) return
   clear()
@@ -191,9 +187,8 @@ async function apply(choice: Report['results'][number]) {
 }
 </script>
 <template>
-  <details class="inventory" @toggle="toggle">
-    <summary>库存联合求解 · {{ selected.length }} 人</summary>
-    <template v-if="opened">
+  <section class="inventory">
+      <h3>优化角色 · 已选 {{ selected.length }} 人</h3>
       <p>
         每人配齐六个位置。未选角色保留原盘，音擎不变。以整队角色配置为基准，沿用上方流程与权重。仓库锁定只防编辑和删除。
       </p>
@@ -287,13 +282,14 @@ async function apply(choice: Report['results'][number]) {
           <span v-else>保留原配装</span>
         </div>
       </fieldset>
-      <div class="row">
-        <button v-if="!busy" class="primary" :disabled="!selected.length" @click="run">
-          求库存配装
+      <div class="solve-actions row">
+        <button v-if="!busy" class="primary solve-primary" :disabled="!selected.length" @click="run">
+          开始求解
         </button>
         <button v-else @click="controller?.abort()">停止 · 已评估 {{ progress }} 套</button>
         <span role="status">{{ status }}</span>
       </div>
+      <p class="scope-note">按库存实际等级与属性计算。冲击力、掌控或能量回复变化不会自动调整出手及触发次数。</p>
       <template v-if="report">
         <p>
           {{ report.exact ? '已枚举全部符合装备条件的组合' : '限量搜索，结果仅代表本次已评估的组合' }} ·
@@ -331,11 +327,11 @@ async function apply(choice: Report['results'][number]) {
               }}{{ format((result.damage / result.baseline - 1) * 100) }}%）</span
             >
           </summary>
-          <AffixFlowScores v-if="result.flowScore" :score="result.flowScore" />
+          <LoadoutOverview :score="result.flowScore" :baseline="result.baseline" :damage="result.damage" />
           <div v-for="(member, j) in result.members" :key="member.index" class="member">
             <strong>{{ agentName(member.index) }}</strong
             ><span>{{ setsFor(result.assignments[j]!.build.pieces) }}</span>
-            <p>{{ differences(member.before, member.after) || '局外面板不变' }}</p>
+            <LoadoutChanges :before="member.before" :after="member.after" :fields="fields" />
             <p v-for="(row, k) in member.comparison.rows" :key="k">
               {{
                 row.eventId
@@ -365,17 +361,18 @@ async function apply(choice: Report['results'][number]) {
           <button class="primary" :disabled="busy" @click="apply(result)">应用整套配装</button>
         </details>
       </template>
-    </template>
-  </details>
+  </section>
 </template>
 <style scoped>
-.inventory {
-  margin: 14px 0;
-  padding: 14px;
-  border: 1px solid #859caa66;
-  border-radius: 12px;
-  overflow-wrap: anywhere;
-}
+.inventory {min-width:0; overflow-wrap:anywhere}
+.inventory h3{font-size:.95rem;margin:0}
+.inventory p{font-size:.84rem;line-height:1.6}
+.inventory .member{background:var(--analysis-surface);border-color:var(--analysis-line)}
+.inventory .member>label:first-child{font-weight:700}
+.inventory .member>details>summary{font-weight:500}
+.inventory .solve-primary{color:var(--calc-run-text);background:var(--calc-run-bg);border-color:var(--calc-run-border);min-width:9rem;padding:.65rem 1.5rem}
+.inventory .scope-note{opacity:.8}
+.inventory select{max-width:100%}
 fieldset {
   min-width: 0;
   padding: 0;

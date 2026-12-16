@@ -145,7 +145,7 @@ async function ensurePage(page: CalcPage): Promise<boolean> {
 async function scrollToDamageSection(sectionId: DamageCalcSectionId) {
   const switched = await ensurePage('damage')
   mobileNavOpen.value = false
-  // 侧栏项只做锚点滚动（「词条配比分析」已常驻，无模式切换）
+  // 侧栏项只做锚点滚动（「配装分析」已常驻，无模式切换）
   await nextTick()
   if (switched) await nextTick()
   await damageCalcPageRef.value?.scrollToSection(sectionId)
@@ -345,7 +345,7 @@ const filteredDriveDiscDocs = computed(() =>
             <div class="damage-subnav-inner">
               <nav class="damage-subnav" :aria-hidden="activePage !== 'damage'">
                 <template v-for="item in damageSubNav" :key="item.id">
-                  <!-- 侧栏项 = 锚点导航（纯滚动，无选中态）：「词条配比分析」即原「计算方式」组，
+                  <!-- 侧栏项 = 锚点导航（纯滚动，无选中态）：「配装分析」即原「计算方式」组，
                        2026-09-13 起区块与入口同名、直接锚定 #damage-panel。 -->
                   <button
                     type="button"

@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import AttributeLimitEditor from './AttributeLimitEditor.vue'
+import AffixLibraryModal from './AffixLibraryModal.vue'
 import InventorySolver from './InventorySolver.vue'
 import type {InventoryBridge} from '@/utils/inventoryOptimizer'
 import { additionalPairs, allPairIds, hypotheticalDiscBuild } from '@/utils/driveDiscBuild'
 import { attributeWarnings, compareAttributes, withConstraintEvents,
   type AffixAttributeLimit, type AttributeComparison } from '@/utils/affixAttributeLimits'
 import { prepareFlowObjective, type AffixFlow } from '@/utils/affixFlowObjective'
-import AffixFlowScores from './AffixFlowScores.vue'
+import LoadoutOverview from './LoadoutOverview.vue'
+import LoadoutChanges from './LoadoutChanges.vue'
 import { solveTheoryLoadout } from '@/utils/theoryLoadout'
 import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 import { createBuffCalculationRuntime, type BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
@@ -200,6 +202,7 @@ const props = defineProps<{
 const extraGains = defineModel<ExtraBuffGain[]>('extraGains', { default: () => [] })
 
 const emit = defineEmits<{
+  'open-import': [index: number]
   'update:hitDamages': [value: Record<string, number>]
   'update:hitCalcResults': [value: Record<string, DamageCalcResult>]
   /** 上报「最优分配 / 当前柱」两个来源的当前编辑角色局外面板与摘要，供招式流程三选项使用 */
@@ -316,6 +319,20 @@ const router = useRouter()
 
 const SWEEP_MODE_VALUE = 'sweep'
 const sectionMode = ref<'allocation' | 'sweep'>(readSectionModeFromQuery())
+
+const analysisTabs = [
+  { id: 'benefits', name: '词条收益', hint: '比较增加同样档数时，每个词条对当前流程的提升。' },
+  { id: 'trial', name: '配装试算', hint: '手动换主属性和两件套，保留原副词条。整张盘置换请到角色导入的「逐盘录入」。' },
+  { id: 'solve', name: '最优求解', hint: '从理论词条或已有库存中寻找符合限制的配装。' },
+  { id: 'sweep', name: '词条配比分析', hint: '扫掠柱图 · 比较两个维度的不同配比，点选柱子查看计算详情。' },
+] as const
+type AnalysisTab = typeof analysisTabs[number]['id']
+const allocationTab = ref<Exclude<AnalysisTab, 'sweep'>>('benefits')
+const analysisTab = computed(() => sectionMode.value === 'sweep' ? 'sweep' : allocationTab.value)
+function showAnalysisTab(tab: AnalysisTab) {
+  if (tab !== 'sweep') allocationTab.value = tab
+  sectionMode.value = tab === 'sweep' ? 'sweep' : 'allocation'
+}
 
 function readSectionModeFromQuery(): 'allocation' | 'sweep' {
   return readSingleQueryValue(route.query, PANEL_QUERY_KEYS.mode) === SWEEP_MODE_VALUE
@@ -2427,10 +2444,66 @@ const theoryTwo = ref('')
 const includeHypotheses = ref(false)
 const theoryCustom = computed(() => affixLibraryEntries.value.filter(e =>
   e.group && affixLibraryState.value.customEntries.some(c => c.id === e.id)))
+const solverTarget = ref<'theory' | 'inventory'>('theory')
+const inventoryVisited = ref(false)
+const inventoryRunning = ref(false)
+const rebuild = ref(false)
+const gameRules = ref(false)
+const solveLibraryOpen = ref(false)
+const includeLibraryCustom = ref(true)
+const allocationEntries = computed(() =>
+  includeLibraryCustom.value
+    ? affixLibraryEntries.value
+    : affixLibraryEntries.value.filter(
+        (e) => !affixLibraryState.value.customEntries.some((c) => c.id === e.id),
+      ),
+)
+const availableSets = computed(() => props.driveDiscs.filter((d) => d.id !== 'none'))
+const ruleName = computed(() =>
+  rebuild.value
+    ? '重建配装 · 游戏专用规则'
+    : gameRules.value
+      ? '追加词条 · 游戏专用规则'
+      : '追加词条 · 词条库规则',
+)
+const sourceLabel = computed(() => {
+  const source = resolveActivePanelSourceKind(props.slotPanels?.[mainSlot.value.agentId])
+  return source === 'imported'
+    ? '面板导入'
+    : source === 'affixDerived'
+      ? mainSlot.value.discBuild?.individual
+        ? '逐盘录入'
+        : '汇总词条'
+      : '未导入面板'
+})
 const theoryResult = ref<Awaited<ReturnType<typeof solveTheoryLoadout>> | null>(null)
 const theoryError = ref('')
 const theoryRunning = ref(false)
 let theoryController: AbortController | undefined
+const solverBusy = computed(() => theoryRunning.value || affixAllocLoading.value || inventoryRunning.value)
+const solverIssue = computed(() => {
+  if (rebuild.value && comboUnavailableReason.value) return comboUnavailableReason.value
+  if (rebuild.value || gameRules.value) {
+    return gameAffixSettings.value.enabledIds.length ? '' : '请在「编辑游戏规则」中启用参与求解的条目。'
+  }
+  return allocationEntries.value.length ? '' : '请在「编辑词条库」启用参与求解的条目。'
+})
+const showAllocationResult = computed(() => affixAllocMode.value === (gameRules.value ? 'game' : 'default'))
+watch(solverTarget, (target) => {
+  if (target === 'inventory') inventoryVisited.value = true
+})
+watch(includeLibraryCustom, () => {
+  if (affixAllocMode.value === 'default') {
+    affixAllocResult.value = null
+    affixAllocError.value = null
+  }
+})
+function startLoadoutSolve() {
+  if (solverBusy.value || solverIssue.value || !hasEventMode.value) return
+  if (rebuild.value) return runTheory()
+  if (gameRules.value) return runGameAffixAllocation()
+  return runAffixAllocation()
+}
 function resetTheory() {
   theoryController?.abort()
   theoryResult.value = null
@@ -2563,7 +2636,7 @@ function ensureAffixBenefitSeries() {
   affixBenefitSeriesLoading.value = true
   // 换组先把上一组的线清掉：留着的话新组的标题下画的是旧组的曲线
   affixBenefitSeries.value = null
-  window.setTimeout(() => {
+  globalThis.setTimeout(() => {
     try {
       affixBenefitSeries.value = computeAffixBenefitSeriesForTable(input, {
         baselineDamage: table.baselineDamage,
@@ -2593,7 +2666,7 @@ function scheduleAffixBenefitRecompute() {
 async function runAffixAllocation() {
   const resultSignature = panelSourceSignature.value
   if (affixAllocLoading.value) return
-  if (!affixLibraryEntries.value.length) {
+  if (!allocationEntries.value.length) {
     affixAllocError.value = '词条库为空，请先启用至少一条词条'
     return
   }
@@ -2614,7 +2687,7 @@ async function runAffixAllocation() {
       {
         attributeLimits: attributeLimits.value,
         ...solverContext(),
-        entries: affixLibraryEntries.value,
+        entries: allocationEntries.value,
         maxTotalRolls: total,
         searchPreset: affixSearchSettings.value.preset,
         initialCandidateThreshold: affixSearchParams.value.initialCandidateThreshold,
@@ -2646,7 +2719,7 @@ async function runAffixAllocation() {
     if (controller.signal.aborted) return
     affixAllocResult.value = verifiedResult(result)
     allocationResultSignature.value = resultSignature
-    affixAllocResultLibrary.value = affixLibraryEntries.value
+    affixAllocResultLibrary.value = allocationEntries.value
     affixAllocResultStale.value = false
   } catch (error) {
     if ((error as DOMException)?.name === 'AbortError') {
@@ -3432,49 +3505,28 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
 <template>
   <section class="opt-section">
     <header class="opt-header">
-      <h2 class="calc-peer-title">词条配比分析</h2>
-      <p>
-        两种用法二选一：「词条分析」在总词条数约束下求全词条最优配比；
-        「扫掠柱图」手动指定两个维度扫掠对比。
-      </p>
+      <h2 class="calc-peer-title">配装分析</h2>
+      <div class="analysis-owner" v-if="mainAgent"><strong>{{ mainAgent.name }}</strong><span>{{ sourceLabel }}</span></div>
     </header>
-
-    <details class="attribute-limits">
+    <nav class="analysis-tabs" aria-label="配装分析功能">
+      <button v-for="tab in analysisTabs" :key="tab.id" type="button"
+        :aria-pressed="analysisTab === tab.id" :disabled="solverBusy && tab.id !== analysisTab"
+        @click="showAnalysisTab(tab.id)">{{ tab.name }}</button>
+    </nav>
+    <p class="hint tab-intro">{{ analysisTabs.find(tab => tab.id === analysisTab)?.hint }}</p>
+    <details v-if="analysisTab === 'trial' || analysisTab === 'sweep'" class="attribute-limits">
       <summary>属性约束 · {{ attributeLimits.length ? attributeLimits.length + ' 项' : '不限' }}</summary>
-      <p>只推荐满足全部条件的配装。事件按当前角色当次出手的面板判断。单槽和手动试算仍可查看未达标的结果。</p>
+      <p>只筛选组合排行。事件按当前角色当次出手的面板判断。单槽和手动试算仍可查看未达标的结果。</p>
       <AttributeLimitEditor v-model="attributeLimits" :limit-events="limitEvents" :limit-fields="limitFields" />
     </details>
-    <div class="source-mode-row">
-      <div class="section-mode-row" role="tablist" aria-label="功能模式">
-        <button
-          type="button"
-          role="tab"
-          class="chip chip--mode"
-          :class="{ active: sectionMode === 'allocation' }"
-          :aria-selected="sectionMode === 'allocation'"
-          @click="sectionMode = 'allocation'"
-        >
-          词条分析
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="chip chip--mode"
-          :class="{ active: sectionMode === 'sweep' }"
-          :aria-selected="sectionMode === 'sweep'"
-          @click="sectionMode = 'sweep'"
-        >
-          扫掠柱图
-        </button>
-      </div>
-    </div>
 
     <!-- ============ 词条分配模式 ============ -->
     <template v-if="sectionMode === 'allocation'">
       <template v-if="!hasEventMode">
-        <p class="hint empty-hint">请先在「招式流程」配置至少一条招式，再回到此处求解最优分配。</p>
+        <p class="hint empty-hint">请先在「招式流程」配置至少一条招式，再进行配装分析。</p>
       </template>
       <template v-else>
+        <template v-if="analysisTab === 'benefits'">
         <h3 class="block-title">全词条收益</h3>
         <div class="benefit-step-row">
           <span class="ctl-label">收益评估档位</span>
@@ -3500,7 +3552,13 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
           :loading="affixBenefitLoading"
         />
 
-        <h3 class="block-title">主属性组合试算</h3>
+        </template>
+        <template v-if="analysisTab === 'trial'">
+        <div class="benefit-step-row">
+          <h3 class="block-title">主属性组合试算</h3>
+          <span class="ctl-spacer" />
+          <button type="button" class="ghost-btn" @click="emit('open-import', mainSlotIndex)">打开角色导入</button>
+        </div>
         <template v-if="combinedMainStatPreview">
           <div class="combined-main-stat-card">
             <header class="combined-main-stat-card__header">
@@ -3735,223 +3793,327 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
         </template>
         <p v-else class="hint">{{ comboUnavailableReason || '配置招式流程后即可试算主属性组合。' }}</p>
 
-        <h3 class="block-title">最优分配</h3>
-        <!--
-          求解参数。整块**不再是 grid**：改动前每个子项（含两行说明）各占一个格子，
-          第三列 `minmax(0, 1fr)` 在窄屏被挤成 0 宽，两行说明被压成 800~900px 高的竖条、
-          整块高度 1755px；切「高级设置」还会触发 grid 自动排布整体重排（看起来就是"乱飘"）。
-        -->
-        <div class="alloc-input-row alloc-fields">
-          <label class="field">
-            <span>总词条数</span>
-            <input v-model.lazy.number="affixAllocTotalRolls" type="number" min="1" max="60" step="1" />
-          </label>
-          <label class="field">
-            <span>搜索预设</span>
-            <select :value="affixSearchSettings.preset" @change="onAffixSearchPresetChange">
-              <option v-for="presetId in SEARCH_PRESET_ORDER" :key="presetId" :value="presetId">
-                {{ AFFIX_SEARCH_PRESET_LABELS[presetId] }}
-              </option>
-            </select>
-          </label>
-          <button type="button" class="ghost-btn" @click="affixSearchAdvancedOpen = true">
-            高级设置
-          </button>
-        </div>
-
-        <details v-if="optimizerFlows && optimizerFlows.length > 1" class="theory-loadout">
-          <summary>联合求解 · {{ 1 + extraFlowIds.length }} 条流程</summary>
-          <p>按各流程相对原配装的提升率加权。库存求解和理论求解共用此选择，事件约束只限制当前流程。</p>
-          <div v-for="flow in optimizerFlows" :key="flow.id" class="theory-controls">
-            <label v-if="flow.current">{{ flow.name }}（当前）</label>
-            <label v-else><input v-model="extraFlowIds" type="checkbox" :value="flow.id" /> {{ flow.name }}</label>
-            <label v-if="extraFlowIds.length && (flow.current || extraFlowIds.includes(flow.id))">
-              权重 <input type="number" min="0" step="any" :value="flowWeights.get(flow.id) ?? 1" @input="setWeight(flow.id, $event)" />
-            </label>
-          </div>
-        </details>
-        <InventorySolver v-if="inventoryBridge" :bridge="inventoryBridge" :team="teamSlots" :agents="agents" :sets="driveDiscs"
-          :panels="slotPanels" :limits="limitsByAgent" :fields="limitFields" :flows="flowSelection"
-          :generation="flowGeneration" :hits="hits ?? []" />
-        <details class="theory-loadout">
-          <summary>理论配装 · 四件套、两件套和主副词条</summary>
-          <p>沿用游戏专用规则的主副词条和上方总档数。仅试算，不改原方案。套装按实际效果计算，不叠加词条库的两件套条目。</p>
-          <div class="theory-controls">
-            <label class="field">四件套
-              <select v-model="theoryFour">
-                <option value="">自动选择</option>
-                <option v-for="d in props.driveDiscs" :key="d.id" :value="d.id" :disabled="d.id === theoryTwo">{{ d.name }}</option>
-              </select>
-            </label>
-            <label class="field">两件套
-              <select v-model="theoryTwo">
-                <option value="">自动选择</option>
-                <option v-for="d in props.driveDiscs" :key="d.id" :value="d.id" :disabled="d.id === theoryFour">{{ d.name }}</option>
-              </select>
-            </label>
-            <button v-if="theoryRunning" type="button" class="ghost-btn" @click="resetTheory">停止求解</button>
-            <button v-else type="button" class="alloc-mode-btn" :disabled="theoryRunning || affixAllocLoading || !!comboUnavailableReason || !hasEventMode" @click="runTheory">求理论配装</button>
-          </div>
-          <label v-if="theoryCustom.length">
-            <input v-model="includeHypotheses" type="checkbox" />
-            加入词条库已启用的自定义条目（独立假设组，沿用原组额度与计费）
-          </label>
-          <p v-if="includeHypotheses && theoryCustom.length">可选假设 · {{ theoryCustom.map(e => e.label).join('、') }}</p>
-          <p v-if="comboUnavailableReason || !hasEventMode">{{ comboUnavailableReason || '请先添加招式事件。' }}</p>
-          <p v-if="theoryRunning" role="status">正在比较套装和词条组合…</p>
-          <p v-if="theoryError" class="err">{{ theoryError }}</p>
-          <template v-if="theoryResult">
-            <AffixFlowScores v-if="theoryResult.flowScore" :score="theoryResult.flowScore" />
-            <p>{{ describeAttributes(theoryResult) }}</p>
-            <p><strong>{{ theoryResult.four }} × 4 ＋ {{ theoryResult.two }} × 2</strong> · 当前流程总伤 {{ formatNumber(theoryResult.total) }} · 已用 {{ theoryResult.used }} 档</p>
-            <div class="theory-controls">
-              <span v-for="row in theoryResult.rows" :key="row.entry.id">{{ row.entry.group }} · {{ row.entry.label }} × {{ row.rolls }}</span>
-            </div>
-          </template>
-        </details>
-
-        <AffixSearchAdvancedModal
-          :open="affixSearchAdvancedOpen"
-          :params="affixSearchParams"
-          @close="affixSearchAdvancedOpen = false"
-          @update="setAffixSearchCustom"
-        />
-
-        <!-- 分配方式：二选一 —— 两颗独立按钮；正在跑时两颗一起变灰，行尾出现「停止」（不顶掉主按钮，避免跳动） -->
-        <div class="alloc-mode-block">
-          <div class="alloc-mode-row">
-            <span class="alloc-mode-label">分配方式</span>
-            <button
-              type="button"
-              class="alloc-mode-btn"
-              :class="{ 'is-active': affixAllocMode === 'default' }"
-              :disabled="theoryRunning || affixAllocLoading || !affixLibraryEntries.length"
-              :title="affixLibraryEntries.length ? '' : '词条库为空，请先启用至少一条词条'"
-              @click="runAffixAllocation"
-            >
-              求最优分配
-            </button>
-            <button
-              type="button"
-              class="alloc-mode-btn"
-              :class="{ 'is-active': affixAllocMode === 'game' }"
-              :disabled="theoryRunning || affixAllocLoading || !gameAffixSettings.enabledIds.length"
-              :title="gameAffixSettings.enabledIds.length ? '' : '请先去「编辑」里勾选至少一条词条'"
-              @click="runGameAffixAllocation"
-            >
-              游戏专用规则分配
-            </button>
-            <button
-              type="button"
-              class="ghost-btn alloc-mode-edit"
-              :disabled="affixAllocLoading"
-              title="编辑游戏专用规则分配"
-              @click="gameAffixRulesOpen = true"
-            >
-              编辑游戏专用规则
-            </button>
-            <button
-              type="button"
-              class="ghost-btn alloc-stop-btn"
-              :class="{ 'is-reserved': !affixAllocLoading }"
-              :disabled="!affixAllocLoading"
-              @click="abortAffixAllocation"
-            >
-              停止
-            </button>
-            <!-- 收起求解结果 + 收益曲线（2026-10-01 二轮：位置在「编辑游戏专用规则」之后） -->
-            <button
-              v-if="affixAllocResult && !affixAllocLoading"
-              type="button"
-              class="ghost-btn alloc-fold-btn"
-              @click="affixAllocCollapsed = !affixAllocCollapsed"
-            >
-              {{ affixAllocCollapsed ? '展开求解结果' : '收起求解结果' }}
-            </button>
-          </div>
-          <InfoTip
-            label="两种分配方式说明"
-            title="分配方式"
-            :items="[
-              '求最优分配：从词条库取样，预测候选后实际复算，再逐档交换。默认使用「均衡」。',
-              '游戏专用规则分配：模拟 4 号位主属性与副词条重复、以及 5/6 号位选到攻击/生命/防御时的总词条数损失，比左边慢。',
-            ]"
-          />
-        </div>
-        <p v-if="affixAllocResult">{{ describeAttributes(affixAllocResult) }}</p>
-        <p v-if="affixAllocError" class="err">{{ affixAllocError }}</p>
-        <!--
-          结果收起（2026-10-01 二轮口径）：收起范围 = 求解结果 + 收益曲线整块；
-          切换按钮放在「编辑游戏专用规则」之后（见上方 alloc-mode-row），不占结果区位置。
-        -->
-        <template v-if="affixAllocLoading || !affixAllocResult">
-          <AffixAllocationResult
-            :result="affixAllocResult"
-            :library="affixAllocResultLibrary.length ? affixAllocResultLibrary : affixLibraryEntries"
-            :loading="affixAllocLoading"
-            :error="affixAllocError"
-            :progress="affixAllocProgress"
-            :stale="affixAllocResultStale"
-            :elapsed-ms="affixAllocElapsedMs"
-            :live-ms="affixAllocLoading ? affixAllocTickMs : null"
-            :conflict-extra-cost="affixAllocConflictExtraCost"
-            :roll-split="affixAllocRollSplit"
-            :free-roll-groups="affixAllocFreeRollGroupNames"
-          />
         </template>
-        <div v-else v-show="!affixAllocCollapsed">
-          <AffixAllocationResult
-            :result="affixAllocResult"
-            :library="affixAllocResultLibrary.length ? affixAllocResultLibrary : affixLibraryEntries"
-            :loading="affixAllocLoading"
-            :error="affixAllocError"
-            :progress="affixAllocProgress"
-            :stale="affixAllocResultStale"
-            :elapsed-ms="affixAllocElapsedMs"
-            :live-ms="affixAllocLoading ? affixAllocTickMs : null"
-            :conflict-extra-cost="affixAllocConflictExtraCost"
-            :roll-split="affixAllocRollSplit"
-            :free-roll-groups="affixAllocFreeRollGroupNames"
-          />
-        </div>
-        <GameAffixRulesModal
-          :open="gameAffixRulesOpen"
-          :extra-cost="gameAffixSettings.extraCost"
-          :substat-entry-cap="gameAffixSettings.substatEntryCap"
-          :enabled-ids="gameAffixSettings.enabledIds"
-          :entries="gameAffixLibraryEntries"
-          :total-rolls="affixAllocTotalRolls"
-          @close="gameAffixRulesOpen = false"
-          @update:extra-cost="setGameExtraCost"
-          @update:substat-entry-cap="setGameSubstatEntryCap"
-          @toggle-entry="toggleGameAffixEntry"
-          @toggle-entries="toggleGameAffixEntries"
-        />
-
-        <div v-if="affixAllocResult" v-show="!affixAllocCollapsed">
-          <!--
-            「收益曲线」做成面板行首标题（2026-10-01 用户口径），不再用 tab chip。
-            原 alloc-subtabs 只剩这一个 tab，chip 行连同 affixAllocDetailTab 的 UI 一并去掉；
-            状态量保留（曲线按需补算的 watch 仍在用），只不再渲染切换按钮。
-          -->
-          <template v-if="affixAllocDetailTab === 'curve'">
-            <!-- 空数组也渲染：分组 chip 在面板里，选到「没有正收益条目」的组时得留个换回去的入口 -->
-            <BenefitCurvePanel
-              v-if="affixAllocCurveData"
-              v-model:mode="affixAllocCurveMode"
-              v-model:group="affixAllocCurveGroup"
-            v-model:max-added="affixAllocCurveMaxRolls"
-              :series="affixAllocCurveData"
-              :groups="affixAllocCurveGroups"
-              title="收益曲线"
+        <template v-if="analysisTab === 'solve'">
+          <div class="solver-head">
+            <div class="solver-switch" aria-label="求解目标">
+              <button
+                type="button"
+                :aria-pressed="solverTarget === 'theory'"
+                :disabled="solverBusy"
+                @click="solverTarget = 'theory'"
+              >
+                理论求解
+              </button>
+              <button
+                type="button"
+                v-if="inventoryBridge"
+                :aria-pressed="solverTarget === 'inventory'"
+                :disabled="solverBusy"
+                @click="solverTarget = 'inventory'"
+              >
+                库存求解
+              </button>
+            </div>
+            <span class="hint">{{
+              solverTarget === 'inventory' ? '整队分配真实盘 · 确认后应用' : '当前角色 · 仅试算，不改穿戴'
+            }}</span>
+          </div>
+          <details v-if="optimizerFlows && optimizerFlows.length > 1" class="theory-loadout">
+            <summary>参与流程 · {{ 1 + extraFlowIds.length }} 条流程</summary>
+            <p>按各流程相对原配装的提升率加权。库存求解和理论求解共用此选择，事件约束只限制当前流程。</p>
+            <div v-for="flow in optimizerFlows" :key="flow.id" class="theory-controls">
+              <label v-if="flow.current">{{ flow.name }}（当前）</label>
+              <label v-else
+                ><input v-model="extraFlowIds" type="checkbox" :value="flow.id" /> {{ flow.name }}</label
+              >
+              <label v-if="extraFlowIds.length && (flow.current || extraFlowIds.includes(flow.id))">
+                权重
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  :value="flowWeights.get(flow.id) ?? 1"
+                  @input="setWeight(flow.id, $event)"
+                />
+              </label>
+            </div>
+          </details>
+          <template v-if="solverTarget === 'theory'">
+            <section class="solver-settings">
+              <div class="choice-grid">
+                <button type="button" :aria-pressed="!rebuild" :disabled="solverBusy" @click="rebuild = false">
+                  <strong>追加词条</strong>
+                  <span>保留当前面板，分配额外的词条预算。</span>
+                </button>
+                <button type="button" :aria-pressed="rebuild" :disabled="solverBusy" @click="rebuild = true">
+                  <strong>重建配装</strong>
+                  <span>从基础属性出发，重新选择套装和主副词条。</span>
+                </button>
+              </div>
+              <div class="rule-strip">
+                <label
+                  ><input
+                    type="checkbox"
+                    :checked="rebuild || gameRules"
+                    :disabled="rebuild || solverBusy"
+                    @change="gameRules = !gameRules"
+                  />
+                  游戏专用规则</label
+                >
+                <button
+                  type="button"
+                  v-if="rebuild || gameRules"
+                  class="ghost-btn"
+                  :disabled="solverBusy"
+                  @click="gameAffixRulesOpen = true"
+                >
+                  编辑游戏规则
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  class="ghost-btn"
+                  :disabled="solverBusy"
+                  @click="solveLibraryOpen = true"
+                >
+                  编辑词条库
+                </button>
+                <AffixLibraryModal
+                  :open="solveLibraryOpen"
+                  :library="affixLibraryAllEntries"
+                  :enabled-ids="enabledAffixEntryIds"
+                  :groups="affixLibraryState.groups"
+                  @close="solveLibraryOpen = false"
+                />
+              </div>
+              <p class="hint" v-if="rebuild">
+                按游戏规则处理主副词条冲突。套装按实际效果计算，不叠加词条库的两件套条目。
+              </p>
+              <p class="hint" v-else-if="gameRules">
+                按游戏规则处理主副属性冲突和额外档数消耗，只使用游戏规则中启用的条目。
+              </p>
+              <p v-else class="hint">
+                使用词条库中启用的 {{ allocationEntries.length }} 个条目，按组限制和计费规则分配。
+              </p>
+              <div v-if="rebuild" class="theory-controls sets-row">
+                <label v-for="kind in ['four', 'two'] as const" :key="kind" class="field">
+                  <span>{{ kind === 'four' ? '四件套' : '两件套' }}</span>
+                  <select
+                    :value="kind === 'four' ? theoryFour : theoryTwo"
+                    :disabled="solverBusy"
+                    @change="kind === 'four' ? theoryFour = ($event.target as HTMLSelectElement).value : theoryTwo = ($event.target as HTMLSelectElement).value"
+                  >
+                    <option value="">自动选择</option>
+                    <option
+                      v-for="d in availableSets"
+                      :key="d.id"
+                      :value="d.id"
+                      :disabled="d.id === (kind === 'four' ? theoryTwo : theoryFour)"
+                    >
+                      {{ d.name
+                      }}{{
+                        d.id === (kind === 'four' ? mainSlot.fourPieceDriveDiscId : mainSlot.twoPieceDriveDiscId)
+                          ? '（当前）'
+                          : ''
+                      }}
+                    </option>
+                  </select>
+                </label>
+              </div>
+              <div v-if="theoryCustom.length && (rebuild || !gameRules)" class="hypotheses">
+                <label v-if="rebuild"
+                  ><input type="checkbox" v-model="includeHypotheses" :disabled="solverBusy" />
+                  加入自定义条目（独立假设组）</label
+                >
+                <label v-else
+                  ><input type="checkbox" v-model="includeLibraryCustom" :disabled="solverBusy" />
+                  加入已启用的自定义条目</label
+                >
+                <p v-if="rebuild ? includeHypotheses : includeLibraryCustom" class="hint">
+                  可选假设 · {{ theoryCustom.map((e) => e.label).join('、') }}
+                </p>
+              </div>
+              <div class="alloc-input-row alloc-fields">
+                <label class="field">
+                  <span>总词条数</span>
+                  <input
+                    :disabled="solverBusy"
+                    v-model.lazy.number="affixAllocTotalRolls"
+                    type="number"
+                    min="1"
+                    max="60"
+                    step="1"
+                  />
+                </label>
+                <label class="field">
+                  <span>搜索预设</span>
+                  <select
+                    :disabled="solverBusy"
+                    :value="affixSearchSettings.preset"
+                    @change="onAffixSearchPresetChange"
+                  >
+                    <option v-for="presetId in SEARCH_PRESET_ORDER" :key="presetId" :value="presetId">
+                      {{ AFFIX_SEARCH_PRESET_LABELS[presetId] }}
+                    </option>
+                  </select>
+                </label>
+                <button
+                  :disabled="solverBusy"
+                  type="button"
+                  class="ghost-btn"
+                  @click="affixSearchAdvancedOpen = true"
+                >
+                  高级设置
+                </button>
+              </div>
+            </section>
+            <details class="attribute-limits">
+              <summary>属性约束 · {{ attributeLimits.length ? attributeLimits.length + ' 项' : '不限' }}</summary>
+              <p>
+                只推荐满足全部条件的配装。事件按当前角色当次出手的面板判断。单槽和手动试算仍可查看未达标的结果。
+              </p>
+              <AttributeLimitEditor
+                v-model="attributeLimits"
+                :limit-events="limitEvents"
+                :limit-fields="limitFields"
+              />
+            </details>
+            <div class="solve-actions">
+              <div>
+                <b>{{ ruleName }}</b>
+                <p class="hint">冲击力、异常掌控和能量回复变化不会自动调整失衡、异常触发和出手次数。</p>
+              </div>
+              <button
+                v-if="solverBusy"
+                type="button"
+                class="ghost-btn"
+                @click="theoryRunning ? resetTheory() : abortAffixAllocation()"
+              >
+                停止求解
+              </button>
+              <button
+                v-else
+                type="button"
+                class="solve-primary"
+                :disabled="!!solverIssue"
+                @click="startLoadoutSolve"
+              >
+                开始求解
+              </button>
+            </div>
+            <p class="hint" v-if="solverIssue" role="status">{{ solverIssue }}</p>
+            <template v-if="rebuild">
+              <p v-if="theoryRunning" role="status">正在比较套装和词条组合…</p>
+              <p v-if="theoryError" class="err">{{ theoryError }}</p>
+              <section v-if="theoryResult" class="loadout-result">
+                <h3>
+                  求解结果 <span>重建配装 · {{ theoryResult.used }} 档</span>
+                </h3>
+                <LoadoutOverview
+                  :baseline="theoryResult.baseline"
+                  :damage="theoryResult.total"
+                  :score="theoryResult.flowScore"
+                />
+                <p>
+                  四件套 · {{ resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId) }} →
+                  <b>{{ theoryResult.four }}</b>
+                </p>
+                <p>
+                  两件套 · {{ resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId) }} → <b>{{ theoryResult.two }}</b>
+                </p>
+                <p class="hint">{{ describeAttributes(theoryResult) }}</p>
+                <LoadoutChanges v-bind="theoryResult.panels" :fields="limitFields" />
+                <div class="loadout-rows">
+                  <div v-for="row in theoryResult.rows" :key="row.entry.id">
+                    <small>{{ row.entry.group }}</small
+                    ><span>{{ row.entry.label }}</span
+                    ><b>× {{ row.rolls }}</b>
+                  </div>
+                </div>
+              </section>
+            </template>
+            <template v-else-if="showAllocationResult">
+              <div class="result-head" v-if="affixAllocResult && !affixAllocLoading">
+                <h3>
+                  求解结果 <span>{{ ruleName }}</span>
+                </h3>
+                <button type="button" class="ghost-btn" @click="affixAllocCollapsed = !affixAllocCollapsed">
+                  {{ affixAllocCollapsed ? '展开结果' : '收起结果' }}
+                </button>
+              </div>
+              <AffixAllocationResult
+                v-show="affixAllocLoading || !affixAllocCollapsed"
+                :result="affixAllocResult"
+                :library="affixAllocResultLibrary.length ? affixAllocResultLibrary : affixLibraryEntries"
+                :loading="affixAllocLoading"
+                :error="affixAllocError"
+                :progress="affixAllocProgress"
+                :stale="affixAllocResultStale"
+                :elapsed-ms="affixAllocElapsedMs"
+                :live-ms="affixAllocLoading ? affixAllocTickMs : null"
+                :conflict-extra-cost="affixAllocConflictExtraCost"
+                :roll-split="affixAllocRollSplit"
+                :free-roll-groups="affixAllocFreeRollGroupNames"
+              >
+                <template v-if="affixAllocResult && !affixAllocResultStale">
+                  <p class="hint">{{ describeAttributes(affixAllocResult) }}</p>
+                  <LoadoutChanges
+                    v-if="affixAllocResult.panels"
+                    v-bind="affixAllocResult.panels"
+                    :fields="limitFields"
+                  />
+                </template>
+              </AffixAllocationResult>
+              <div v-if="affixAllocResult" v-show="!affixAllocCollapsed">
+                <!--
+                  「收益曲线」做成面板行首标题（2026-10-01 用户口径），不再用 tab chip。
+                  原 alloc-subtabs 只剩这一个 tab，chip 行连同 affixAllocDetailTab 的 UI 一并去掉；
+                  状态量保留（曲线按需补算的 watch 仍在用），只不再渲染切换按钮。
+                -->
+                <template v-if="affixAllocDetailTab === 'curve'">
+                  <!-- 空数组也渲染：分组 chip 在面板里，选到「没有正收益条目」的组时得留个换回去的入口 -->
+                  <BenefitCurvePanel
+                    v-if="affixAllocCurveData"
+                    v-model:mode="affixAllocCurveMode"
+                    v-model:group="affixAllocCurveGroup"
+                    v-model:max-added="affixAllocCurveMaxRolls"
+                    :series="affixAllocCurveData"
+                    :groups="affixAllocCurveGroups"
+                    title="收益曲线"
+                  />
+                  <p v-if="affixAllocCurveData && !affixAllocCurveData.length" class="hint">
+                    本组没有正收益条目（0 收益与负收益不画）；换一组看看。
+                  </p>
+                  <p v-else-if="affixBenefitSeriesLoading" class="hint">
+                    收益曲线计算中…（首屏只算「+1 档」表，曲线按需补算）
+                  </p>
+                  <p v-else-if="!affixAllocCurveData" class="hint">暂无收益曲线数据。</p>
+                </template>
+              </div>
+            </template>
+            <AffixSearchAdvancedModal
+              :open="affixSearchAdvancedOpen"
+              :params="affixSearchParams"
+              @close="affixSearchAdvancedOpen = false"
+              @update="setAffixSearchCustom"
             />
-            <p v-if="affixAllocCurveData && !affixAllocCurveData.length" class="hint">
-              本组没有正收益条目（0 收益与负收益不画）；换一组看看。
-            </p>
-            <p v-else-if="affixBenefitSeriesLoading" class="hint">收益曲线计算中…（首屏只算「+1 档」表，曲线按需补算）</p>
-            <p v-else-if="!affixAllocCurveData" class="hint">暂无收益曲线数据。</p>
+            <GameAffixRulesModal
+              :open="gameAffixRulesOpen"
+              :extra-cost="gameAffixSettings.extraCost"
+              :substat-entry-cap="gameAffixSettings.substatEntryCap"
+              :enabled-ids="gameAffixSettings.enabledIds"
+              :entries="gameAffixLibraryEntries"
+              :total-rolls="affixAllocTotalRolls"
+              @close="gameAffixRulesOpen = false"
+              @update:extra-cost="setGameExtraCost"
+              @update:substat-entry-cap="setGameSubstatEntryCap"
+              @toggle-entry="toggleGameAffixEntry"
+              @toggle-entries="toggleGameAffixEntries"
+            />
           </template>
-        </div>
+        </template>
+
       </template>
     </template>
     <!-- ============ 扫掠柱图模式（原逻辑） ============ -->
@@ -4903,13 +5065,25 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
     </div>
     </template>
     </template>
+    <InventorySolver
+      v-if="inventoryBridge && inventoryVisited"
+      v-show="hasEventMode && analysisTab === 'solve' && solverTarget === 'inventory'"
+      @running="inventoryRunning = $event"
+      :bridge="inventoryBridge"
+      :team="teamSlots"
+      :agents="agents"
+      :sets="driveDiscs"
+      :panels="slotPanels"
+      :limits="limitsByAgent"
+      :fields="limitFields"
+      :flows="flowSelection"
+      :generation="flowGeneration"
+      :hits="hits ?? []"
+    />
   </section>
 </template>
 
 <style scoped>
-.theory-loadout { margin: .75rem 0; padding: .8rem 1rem; border: 1px solid var(--border, #8885); border-radius: .65rem; }
-.theory-loadout summary { cursor: pointer; font-weight: 600; }
-.theory-loadout p { margin: .65rem 0; }
 .theory-controls { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: end; margin-block: .65rem; }
 .theory-controls span { padding: .35rem .55rem; background: #8881; border-radius: .4rem; }
 
@@ -5343,169 +5517,260 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
   color: #9aa3b0;
 }
 
-.attribute-limits { margin: 0 0 12px; }
-.attribute-limits summary { cursor: pointer; font-weight: 600; }
-.attribute-limits .theory-controls { margin: 8px 0; flex-wrap: wrap; }
-.attribute-limits input { width: 9em; }
-.source-mode-row {
+.opt-section {
+  --analysis-line: var(--calc-border, #363c46);
+  --analysis-surface: var(--calc-surface-2, #1c2027);
+  --analysis-gain: #8ce8b4;
+  --analysis-loss: #ff908a;
+  color: var(--calc-text,#e4e8ed);
+  container-type: inline-size;
+  min-width: 0;
+}
+:global(.calculator-page.theme-light .opt-section) {
+  --analysis-gain: #17704b;
+  --analysis-loss: #bc4031;
+}
+.opt-header,
+.analysis-owner,
+.solver-head,
+.rule-strip,
+.solve-actions,
+.result-head,
+.solver-settings .alloc-fields {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.6rem 1.25rem;
-}
-
-.section-mode-row {
-  display: flex;
   flex-wrap: wrap;
-  gap: 0.6rem;
-  align-items: center;
+  gap: 0.7rem;
 }
-
-/*
- * 区级模式切换（最优分配 / 扫掠柱图）：用户 2026-09-13「这2个按钮尺寸弄大点」。
- *
- * 它俩是「词条配比分析」整区的**主开关**，但用的是全站统一 `.chip`
- * （`assets/calculatorChip.css`），尺寸跟正文里那些 `+1 档` / `4号位（6）` 完全一样，
- * 摆在整片 chip 里看不出层级。这里只放大尺寸，颜色 / 选中态 / 圆角 / 字重一律交给
- * `.chip` 本体，昼夜两套主题照旧 —— 所以不加任何颜色声明。
- *
- * 全局那份不能动：改它等于把全站 28 个 chip 一起放大（本次只要这两颗）。
- */
-.chip--mode {
-  padding: 0.6rem 1.4rem;
-  font-size: 1rem;
+.opt-header,
+.solver-head,
+.solve-actions,
+.result-head {
+  justify-content: space-between;
 }
-
-/*
- * 模式切换（最优分配 / 扫掠柱图）、伤害模式（直伤 / 异常）、子页签（词条差异 / 收益曲线）
- * 都直接用统一 chip：见 `assets/calculatorChip.css`。
- * 改造前它们各自写了一套（其中模式切换还是青柠色选中，且白天主题没有任何覆盖 —— 一直是黑的）。
- */
-
-/* 最优分配结果收起（2026-10-01 二轮）：按钮入「分配方式」行，折叠容器不再带自己的按钮行 */
-.alloc-result-fold {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
+.analysis-owner {
+  font-size: 0.84rem;
 }
-
-.alloc-result-fold > .chip {
-  align-self: flex-start;
+.analysis-owner span,
+.result-head span,
+.loadout-result h3 span {
+  font-weight: 400;
+  font-size: 0.8rem;
+  opacity: 0.78;
+  border-left: 1px solid var(--analysis-line);
+  padding-left: 0.7rem;
 }
-
-.alloc-fold-btn {
-  margin-left: 0;
+.analysis-tabs,
+.solver-switch,
+.choice-grid {
+  display: grid;
+  gap: 0.32rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-
-.alloc-input-row {
-  display: flex;
-  align-items: flex-end;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  /* 竖向间距交给 .opt-section 的 flex gap —— 别再叠加 margin（那是「行距离谱」的一半原因） */
+.analysis-tabs,
+.solver-switch {
+  background: var(--analysis-surface);
+  border: 1px solid var(--analysis-line);
+  border-radius: 12px;
+  padding: 0.28rem;
+}
+.analysis-tabs {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.analysis-tabs button,
+.solver-switch button,
+.choice-grid button,
+.solve-primary {
+  background: transparent;
+  color: inherit;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 0.68rem 0.7rem;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.35;
+  transition: background-color 0.14s;
+}
+.analysis-tabs button:hover,
+.solver-switch button:hover,
+.choice-grid button:hover {
+  background: #8881;
+}
+.analysis-tabs button[aria-pressed='true'],
+.solver-switch button[aria-pressed='true'],
+.choice-grid button[aria-pressed='true'],
+.solve-primary {
+  color: var(--calc-run-text);
+  background: var(--calc-run-bg);
+  border-color: var(--calc-run-border);
+}
+.analysis-tabs button:disabled,
+.solver-switch button:disabled,
+.solve-primary:disabled,
+.choice-grid button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+.opt-section .tab-intro {
+  margin: 0;
+  line-height: 1.6;
+}
+.solver-switch button {
+  font-size: 0.88rem;
+  padding: 0.48rem 1.25rem;
+}
+.solver-settings,
+.attribute-limits,
+.theory-loadout {
+  border: 1px solid var(--analysis-line);
+  padding: 1rem;
+  border-radius: 12px;
   margin: 0;
 }
-
-/*
- * 高级参数块：字段和它自己的说明贴在一起。
- * 说明原来是整块的兄弟段落（折叠时也一直显示），指代的却是收起后看不见的参数，故收进这里。
- */
-.alloc-advanced {
+.attribute-limits,
+.theory-loadout {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  background: var(--analysis-surface);
+}
+.attribute-limits summary,
+.theory-loadout summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.attribute-limits p,
+.theory-loadout p {
+  margin: 0.7rem 0;
+}
+.solver-settings {
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.choice-grid {
+  gap: 0.7rem;
+}
+.choice-grid button {
+  text-align: left;
+  display: grid;
+  gap: 0.3rem;
+  padding: 1rem;
+  border-color: var(--analysis-line);
+  background: var(--analysis-surface);
+}
+.choice-grid button span {
+  font-weight: 400;
+  opacity: 0.85;
+  font-size: 0.82rem;
+  line-height: 1.55;
+}
+.rule-strip,
+.hypotheses {
+  font-size: 0.87rem;
+}
+.rule-strip label,
+.hypotheses label {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: 0.4rem;
 }
-
-/*
- * 分配方式：二选一 —— 两颗独立按钮 + 一个从属的「编辑」；跑起来时两颗一起变灰、行尾出现「停止」。
- *
- * 改造前：每个子项（含两行说明）都是 `.alloc-action-grid` 的格子，第三列 `minmax(0, 1fr)`
- * 在窄屏被挤成 0 宽，说明被压成 800~900px 高的竖条、整块 1755px 高；切「高级设置」还会
- * 触发 grid 自动排布整体重排（用户反馈的"乱飘"）。现在整块是普通行式布局，只往下推。
- */
-.alloc-mode-block {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.alloc-mode-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-}
-
-.alloc-mode-label {
-  font-size: 0.8rem;
-  color: #9aa3b0;
-}
-
-.alloc-mode-btn {
-  border: 1px solid #333841;
-  border-radius: 10px;
-  background: #1a1e25;
-  color: #d5dae3;
-  font: inherit;
-  font-size: 0.82rem;
-  font-weight: 700;
-  padding: 0.5rem 1.1rem;
-  min-width: 10.5rem; /* 两颗等宽 → 一眼看出是「二选一」 */
-  text-align: center;
-  cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease,
-    opacity 0.15s ease;
-}
-
-.alloc-mode-btn:hover:not(:disabled) {
-  border-color: #4a5260;
-}
-
-.alloc-mode-btn.is-active {
-  border-color: var(--calc-run-border);
-  background: var(--calc-run-bg);
-  color: var(--calc-run-text);
-}
-
-.alloc-mode-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.alloc-mode-edit {
-  padding: 0.4rem 0.7rem;
-  font-weight: 400;
-}
-
-/* 「停止」常驻占位：不跑时只隐藏不可见，跑起来就不会把这一行挤换行（零位移） */
-.alloc-stop-btn.is-reserved {
-  visibility: hidden;
-}
-
-
-
-.alloc-note {
+.rule-strip input,
+.hypotheses input {
   margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.5;
-  color: #9aa3b0;
 }
-
-.alloc-input-row .field-input-with-suffix {
-  display: flex;
+.solver-settings .alloc-fields {
+  border-top: 1px solid var(--analysis-line);
+  padding-top: 0.85rem;
+  align-items: flex-end;
+}
+.alloc-fields .field,
+.sets-row .field {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.solver-settings .field input,
+.solver-settings .field select {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 2.45rem;
+}
+.sets-row {
+  margin: 0;
+}
+.sets-row .field span {
+  background: none;
+  padding: 0;
+}
+.solve-actions {
+  padding: 0.25rem 0 0.8rem;
+  border-bottom: 1px solid var(--analysis-line);
+}
+.solve-actions > div {
+  flex: 1 1 18rem;
+}
+.solve-primary {
+  min-width: 10rem;
+}
+.solve-primary:hover:not(:disabled) {
+  background: var(--calc-run-bg-hover);
+}
+.result-head h3,
+.loadout-result h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.result-head span,
+.loadout-result h3 span {
+  margin-left: 0.5rem;
+}
+.loadout-result p {
+  font-size: 0.85rem;
+  margin: 0.4rem 0;
+}
+.loadout-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.5rem;
+  margin: 0.65rem 0;
+}
+.loadout-rows > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
   align-items: center;
   gap: 0.3rem;
+  font-size: 0.87rem;
+  padding: 0.8rem;
+  border-radius: 10px;
+  background: var(--analysis-surface);
 }
-
-.alloc-input-row .field-suffix {
-  font-size: 0.75rem;
-  color: var(--calc-muted, #6b7280);
-  line-height: 1;
+.loadout-rows small {
+  grid-column: 1/-1;
+  opacity: 0.75;
 }
-
+@container (max-width: 580px) {
+  .analysis-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .choice-grid {
+    grid-template-columns: 1fr;
+  }
+  .analysis-tabs button,
+  .solver-switch button {
+    padding: 0.55rem 0.35rem;
+    font-size: 0.86rem;
+  }
+  .solver-switch,
+  .solve-primary,
+  .alloc-fields .ghost-btn {
+    width: 100%;
+  }
+  .solver-settings,
+  .attribute-limits,
+  .theory-loadout {
+    padding: 0.7rem;
+  }
+}
 .alloc-input-row input {
   width: 7rem;
   padding: 0.3rem 0.4rem;

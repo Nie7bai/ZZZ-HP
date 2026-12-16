@@ -264,7 +264,7 @@ export function resolveSkillFlowPanelSource(input: {
     return {
       mainExternal: null,
       active: false,
-      reason: '尚未计算，先到「词条配比分析」里算一次',
+      reason: '尚未计算，先到「配装分析」里算一次',
       extraGains: null,
     }
   }

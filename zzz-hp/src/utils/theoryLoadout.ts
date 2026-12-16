@@ -101,7 +101,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       result.counts, result.panelDeltas, result.valuePerCount, result.extraGains,
     )
     const flowScore = input.rateFlows?.(actual)
-    return { flowScore, totalDamage: flowScore?.rows[0]?.damage ?? actual.grandTotal, warnings: attributeWarnings(attributeBaseline, actual),
+    return { external: actual.external, flowScore, totalDamage: flowScore?.rows[0]?.damage ?? actual.grandTotal, warnings: attributeWarnings(attributeBaseline, actual),
       comparison: attributeLimits.length ? compareAttributes(attributeLimits, attributeBaseline, actual) : undefined }
   }
   for (let pass = 0; pass < 2; pass++) {
@@ -151,6 +151,8 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const { pair, result } = winner
   const rating = score(pair, result)
   return { pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),
+    panels: { before: attributeBaseline.external, after: rating.external },
+    baseline: rating.flowScore?.rows[0]?.baseline ?? attributeBaseline.grandTotal,
     flowScore: rating.flowScore, total: rating.totalDamage, comparison: rating.comparison, warnings: rating.warnings, rows: buildAllocationRows(entries, result.rollsByEntryId),
     used: result.usedRolls, rolls: result.rollsByEntryId }
 }

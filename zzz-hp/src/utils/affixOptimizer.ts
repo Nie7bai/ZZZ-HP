@@ -145,6 +145,7 @@ export interface AffixEntryCapTax {
 }
 
 export interface AffixOptimizerResult {
+  panels?: { before: SolveState['external']; after: SolveState['external'] }
   flowScore?: FlowScore
   comparison?: AttributeComparison
   warnings?: ReturnType<typeof attributeWarnings>
@@ -812,6 +813,7 @@ function toResult(input: AffixOptimizerInput, outcome: SearchOutcome): AffixOpti
   const freeRollGroups = new Set(input.freeRollGroups ?? [])
 
   return {
+    panels: { before: input.attributeBaseline?.external ?? outcome.original, after: state.external },
     rollsByEntryId: outcome.rollsByEntryId,
     counts: state.counts,
     panelDeltas: state.panelDeltas,

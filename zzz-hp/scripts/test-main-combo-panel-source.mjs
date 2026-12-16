@@ -39,7 +39,9 @@ async function mount(f, source) {
       damageKind: 'direct', calcMode: 'panel', active: true, hits: f.hits, environmentBuffs: [],
       flowCalculationRuntime: createBuffCalculationRuntime(eventRuntimeInput(f)),
     },
-    expose: ['solverContext', 'extraFlowIds', 'flowWeights', 'sectionMode', 'sweepPanelSource', 'directAlloc', 'startCalculation', 'runSweepRecompute',
+    expose: ['analysisTab', 'showAnalysisTab', 'solverTarget', 'rebuild', 'gameRules', 'ruleName',
+      'startLoadoutSolve', 'affixAllocTotalRolls', 'affixAllocMode', 'affixAllocResult', 'showAllocationResult',
+      'solverIssue', 'theoryResult', 'theoryError', 'affixAllocError', 'solverContext', 'extraFlowIds', 'flowWeights', 'sectionMode', 'sweepPanelSource', 'directAlloc', 'startCalculation', 'runSweepRecompute',
       'mainStatDiffBuilder', 'buildCombinedMainStatRankings', 'mainCombo', 'combinedMainStatRankings',
       'selectedDirect', 'sweepMainStats', 'combinedMainStatDraft', 'resetCombinedMainStatDraft',
       'attributeLimits', 'combinedMainStatPreview', 'comboUnavailableReason'],
@@ -241,6 +243,50 @@ await check('joint inventory keeps attribute limits per agent and drops stale ev
     props.editedSlotIndex = 0
     await nextTick()
     assert.deepEqual(vm.attributeLimits, [])
+  } finally { unmount() }
+})
+await check('配装分析保留扫掠直达，统一按钮按所选规则实际求解并隔离结果', async () => {
+  const f = fixture('ordinary', [])
+  f.panels.owner = rebuild(f)
+  const { vm, props, unmount } = await mount(f, {
+    active: 'affixDerived', affixDerivedPanel: f.panels.owner, affixCounts: counts,
+  })
+  try {
+    assert.equal(vm.analysisTab, 'sweep')
+    props.driveDiscs = ['d1', 'd2'].map(id => ({
+      id, name: id, twoPieceMods: createEmptyBuffStatModifiers(), twoPieceEffects: [],
+    }))
+    vm.showAnalysisTab('solve')
+    vm.affixAllocTotalRolls = 10
+    await nextTick()
+    assert.equal(vm.sectionMode, 'allocation')
+    assert.equal(vm.solverTarget, 'theory')
+    for (const game of [false, true]) {
+      vm.gameRules = game
+      assert.equal(vm.showAllocationResult, false)
+      assert.equal(vm.solverIssue, '')
+      await vm.startLoadoutSolve()
+      assert.ok(vm.affixAllocResult, vm.affixAllocError)
+      assert.equal(vm.affixAllocMode, game ? 'game' : 'default')
+      assert.equal(vm.showAllocationResult, true)
+      assert.equal(vm.affixAllocResult.panels.before.atk, f.panels.owner.atk)
+      assert.ok(vm.affixAllocResult.panels.after.atk > 0)
+    }
+    vm.gameRules = false
+    vm.rebuild = true
+    assert.match(vm.ruleName, /游戏专用规则/)
+    assert.equal(vm.solverIssue, '')
+    await vm.startLoadoutSolve()
+    assert.ok(vm.theoryResult, vm.theoryError)
+    assert.equal(vm.theoryResult.panels.before.atk, f.panels.owner.atk)
+    vm.solverTarget = 'inventory'
+    for (const tab of ['benefits', 'trial', 'sweep', 'solve']) {
+      vm.showAnalysisTab(tab)
+      await nextTick()
+      assert.equal(vm.analysisTab, tab)
+    }
+    assert.equal(vm.solverTarget, 'inventory')
+    assert.equal(vm.affixAllocTotalRolls, 10)
   } finally { unmount() }
 })
 assert.deepEqual(failures, [])

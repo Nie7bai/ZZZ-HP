@@ -1,0 +1,78 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { PanelStats } from '@/types/calculatorPanel'
+const props = defineProps<{
+  before: PanelStats
+  after: PanelStats
+  fields: { key: keyof PanelStats; label: string }[]
+}>()
+const rows = computed(() =>
+  props.fields.flatMap(({ key, label }) => {
+    const a = props.before[key]
+    const b = props.after[key]
+    return a === b ? [] : [{ key, label, a, b, delta: a == null || b == null ? null : b - a }]
+  }),
+)
+const show = (v?: number | null) =>
+  v == null ? '未知' : v.toLocaleString('zh-CN', { maximumFractionDigits: 4 })
+</script>
+
+<template>
+  <details v-if="rows.length" class="changes">
+    <summary>局外属性变化 · {{ rows.length }} 项</summary>
+    <table>
+      <thead>
+        <tr>
+          <th>属性</th>
+          <th>原值</th>
+          <th>配装后</th>
+          <th>变化</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="r in rows" :key="r.key">
+          <th>{{ r.label }}</th>
+          <td>{{ show(r.a) }}</td>
+          <td>{{ show(r.b) }}</td>
+          <td :class="r.delta == null ? '' : r.delta > 0 ? 'up' : 'down'">
+            {{ r.delta != null && r.delta > 0 ? '+' : '' }}{{ show(r.delta) }}
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </details>
+</template>
+
+<style scoped>
+.changes {
+  width: 100%;
+  font-size: 0.85rem;
+  overflow: auto;
+}
+summary {
+  cursor: pointer;
+  padding: 8px 0;
+  font-weight: 600;
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+th,
+td {
+  border-top: 1px solid var(--analysis-line);
+  padding: 8px;
+  text-align: right;
+  white-space: nowrap;
+}
+th:first-child {
+  text-align: left;
+}
+.up {
+  color: var(--analysis-gain);
+}
+.down {
+  color: var(--analysis-loss);
+}
+</style>

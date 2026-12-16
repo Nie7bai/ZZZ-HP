@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import AffixFlowScores from './AffixFlowScores.vue'
+import LoadoutOverview from './LoadoutOverview.vue'
 import { computed } from 'vue'
 import { buildAllocationRows } from '@/utils/affixOptimizer'
 import type { AffixOptimizerProgress, AffixOptimizerResult } from '@/utils/affixOptimizer'
@@ -160,27 +160,13 @@ function formatDuration(ms: number) {
       <p class="hint">搜索过程中可点「停止」，或直接改上方参数（会自动中止重算）。</p>
     </template>
     <p v-else-if="error" class="err">{{ error }}</p>
-    <p v-else-if="!result" class="hint">输入总词条数后点「求最优分配」或「游戏专用规则分配」。</p>
+    <p v-else-if="!result" class="hint">输入总词条数后点「开始求解」。</p>
     <template v-else>
       <p v-if="stale" class="hint warn">
-        此结果已过期：求解已中止，或词条数 / 队伍 / 招式等条件已变。请重新点「求最优分配」或「游戏专用规则分配」。
+        此结果已过期：求解已中止，或词条数 / 队伍 / 招式等条件已变。请重新点「开始求解」。
       </p>
-      <AffixFlowScores v-if="result.flowScore" :score="result.flowScore" />
-      <div v-else class="alloc-summary">
-        <div class="summary-item">
-          <span class="summary-label">最优总伤</span>
-          <strong class="summary-value">{{ formatNumber(result.totalDamage) }}</strong>
-        </div>
-        <div class="summary-item">
-          <span class="summary-label">基线总伤</span>
-          <strong class="summary-value">{{ formatNumber(result.baselineDamage) }}</strong>
-        </div>
-        <div class="summary-item">
-          <span class="summary-label">提升</span>
-          <strong class="summary-value pos">+{{ result.improvementPercent.toFixed(2) }}%</strong>
-        </div>
-      </div>
-
+      <LoadoutOverview :score="result.flowScore" :baseline="result.baselineDamage" :damage="result.totalDamage" />
+      <slot />
       <div class="budget-row">
         <div class="budget-item">
           <span class="budget-label">总词条数</span>
@@ -199,6 +185,10 @@ function formatDuration(ms: number) {
             </template>
           </span>
         </div>
+      </div>
+      <details class="search-report">
+        <summary>搜索详情 · {{ gameInfo?.totals.engineCalls ?? result.engineCalls }} 次评估</summary>
+        <div class="budget-row">
         <div class="budget-item">
           <span class="budget-label">理论求解</span>
           <strong class="budget-value">复算 {{ result.survivedRoutes }} 条</strong>
@@ -233,6 +223,14 @@ function formatDuration(ms: number) {
         （缓存命中 {{ gameInfo.totals.cacheHits }}）· 共 {{ gameInfo.totals.pockets }} 袋
       </p>
 
+      <div class="actions">
+        <span class="hint">
+          引擎调用 {{ result.engineCalls }} 次 · 扩展 {{ result.expandedRoutes }} 条路线
+          · 走完阶段 {{ result.phasesCompleted.join(' → ') }}
+          <template v-if="elapsedMs != null"> · 耗时 {{ formatDuration(elapsedMs) }}</template>
+        </span>
+      </div>
+      </details>
       <p v-if="result.truncated" class="hint warn">
         搜索达到计算量上限，结果可能不是全局最优。可减少参与词条、调小总词条数，
         或改用更快的搜索预设。
@@ -274,13 +272,7 @@ function formatDuration(ms: number) {
       </div>
       <p v-else class="hint">当前约束下没有可分配的词条。</p>
 
-      <div class="actions">
-        <span class="hint">
-          引擎调用 {{ result.engineCalls }} 次 · 扩展 {{ result.expandedRoutes }} 条路线 ·
-          · 走完阶段 {{ result.phasesCompleted.join(' → ') }}
-          <template v-if="elapsedMs != null"> · 耗时 {{ formatDuration(elapsedMs) }}</template>
-        </span>
-      </div>
+
     </template>
   </div>
 </template>
@@ -324,37 +316,7 @@ function formatDuration(ms: number) {
   color: #b42318;
 }
 
-.alloc-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 0.5rem;
-  margin-bottom: 0.6rem;
-}
-
-.summary-item {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  padding: 0.5rem 0.65rem;
-  border: 1px solid var(--calc-border, #d5dae3);
-  border-radius: 8px;
-  background: var(--calc-surface-2, #f1efe9);
-}
-
-.summary-label {
-  font-size: 0.72rem;
-  color: var(--calc-muted, #6b7280);
-}
-
-.summary-value {
-  font-size: 1rem;
-  color: var(--calc-text, #1c212a);
-}
-
-.alloc-result .summary-value.pos {
-  color: #1f7a47 !important;
-}
-
+.search-report summary { cursor:pointer; font-size:.82rem; padding: .45rem 0; }
 .budget-row {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -491,10 +453,7 @@ tbody tr:last-child td {
   --calc-muted: #9aa3b0;
 }
 
-/* 提升幅度（.pos）与提示色：浅色的深绿 / 深金在暗底上发闷 */
-[data-theme='dark'] .alloc-result .summary-value.pos {
-  color: #7dd3a0 !important;
-}
+
 
 /* 冲突提示：与「组额度」同一对强调色（浅 #a8781f / 深 #f0d7a2） */
 [data-theme='dark'] .alloc-result .conflict-note {
