@@ -221,4 +221,26 @@ await check('multi-flow selection resolves on demand and clears on flow switch',
     assert.equal(vm.solverContext().rateFlows, undefined)
   } finally { unmount() }
 })
+await check('joint inventory keeps attribute limits per agent and drops stale event targets on flow switch', async () => {
+  const { vm, props, unmount } = await mount(fixture('ordinary', []), {})
+  try {
+    vm.attributeLimits = [{ key: 'atk', mode: 'min', threshold: 3000, eventId: 'row' }]
+    props.editedSlotIndex = 1
+    await nextTick()
+    assert.deepEqual(vm.attributeLimits, [])
+    vm.attributeLimits.push({ key: 'energyRegen', mode: 'maintain', threshold: '' })
+    props.editedSlotIndex = 0
+    await nextTick()
+    assert.equal(vm.attributeLimits[0].threshold, 3000)
+    props.editedSlotIndex = 1
+    await nextTick()
+    assert.equal(vm.attributeLimits[0].key, 'energyRegen')
+    props.flowGeneration = 7
+    await nextTick()
+    assert.deepEqual(vm.attributeLimits, [])
+    props.editedSlotIndex = 0
+    await nextTick()
+    assert.deepEqual(vm.attributeLimits, [])
+  } finally { unmount() }
+})
 assert.deepEqual(failures, [])

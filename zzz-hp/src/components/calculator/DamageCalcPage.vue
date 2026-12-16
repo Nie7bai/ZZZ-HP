@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { compareEquippedDiscs, type DiscTrial } from '@/utils/discTrial'
+import type { InventoryBridge } from '@/utils/inventoryOptimizer'
+import { applyDiscTeam, compareEquippedDiscs, type DiscTrial } from '@/utils/discTrial'
 import { additionalPairs } from '@/utils/driveDiscBuild'
 import {
   computed,
@@ -1487,16 +1488,32 @@ function syncBuffDefaultsForSlot(slotIndex: number, team = teamSlots, selections
   syncTeamProfessionAutoEnabled(selections, slotIndex, effects, team, agents.value)
 }
 
-const trialDiscs: DiscTrial = (build) => {
+function discCalculationSource(): ReturnType<InventoryBridge['source']> {
   const problem = currentFlowProblem()
   if (problem) throw Error(problem)
-  return compareEquippedDiscs({
-    contextInput: calculationContextInput.value, externalPanelPolicy: 'configured',
-    mainExternal: null, sourceExtraGains: [], staggerPhase: staggerPhase.value, globalDamageKind: damageKind.value,
-  }, activeSlot.value, build, (team, selections) => {
-    for (const opt of buffPickerSlotOptions.value) syncBuffDefaultsForSlot(opt.index, team, selections)
-  })
+  return {
+    input: {
+      contextInput: calculationContextInput.value, externalPanelPolicy: 'configured',
+      mainExternal: null, sourceExtraGains: [], staggerPhase: staggerPhase.value, globalDamageKind: damageKind.value,
+    },
+    sync(team, selections) {
+      for (const opt of buffPickerSlotOptions.value) syncBuffDefaultsForSlot(opt.index, team, selections)
+    },
+  }
 }
+const trialDiscs: DiscTrial = (build) => {
+  const {input,sync}=discCalculationSource()
+  return compareEquippedDiscs(input,activeSlot.value,build,sync)
+}
+const inventoryBridge = computed<InventoryBridge>(() => ({
+  token: configurationCalculationRuntime.value.signature,
+  source: discCalculationSource,
+  apply(assignments) {
+    const {input,sync}=discCalculationSource()
+    applyDiscTeam(input.contextInput, slotPanels, assignments, sync)
+    nextTick(()=>panelCalcSectionRef.value?.syncLivePanelFromCommitted?.())
+  },
+}))
 
 watch(teamBuffSignature, () => {
   if (restoringWorkingState) return
@@ -3677,6 +3694,7 @@ defineExpose({ scrollToSection })
         id="damage-panel"
         class="damage-anchor"
         :optimizer-flows="optimizerFlows"
+        :inventory-bridge="inventoryBridge"
         :flow-calculation-runtime="flowCalculationRuntime"
         :active="panelCalcMode === 'optimal'"
         :flow-generation="flowGeneration"

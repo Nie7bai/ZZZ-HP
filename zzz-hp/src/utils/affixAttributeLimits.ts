@@ -14,7 +14,7 @@ export function withConstraintEvents(ctx: OptimalEvalContext, limits: readonly A
   return ids.length ? { ...ctx, constraintEventIds: ids } : ctx
 }
 
-type Reading = Pick<AffixCountsEvalResult, 'external' | 'eventLines'>
+export type Reading = { external:PanelStats; eventLines: Pick<AffixCountsEvalResult['eventLines'][number], 'eventId'|'constraintPanel'>[] }
 function read(value: Reading, rule: AffixAttributeLimit) {
   const panel = rule.eventId ? value.eventLines.find(e => e.eventId === rule.eventId)?.constraintPanel : value.external
   const n = panel?.[rule.key]

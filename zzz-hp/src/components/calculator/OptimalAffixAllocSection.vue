@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import AttributeLimitEditor from './AttributeLimitEditor.vue'
+import InventorySolver from './InventorySolver.vue'
+import type {InventoryBridge} from '@/utils/inventoryOptimizer'
 import { additionalPairs, allPairIds, hypotheticalDiscBuild } from '@/utils/driveDiscBuild'
 import { attributeWarnings, compareAttributes, withConstraintEvents,
   type AffixAttributeLimit, type AttributeComparison } from '@/utils/affixAttributeLimits'
@@ -160,6 +163,7 @@ const props = defineProps<{
   editedSlotIndex?: number
   active?: boolean
   flowGeneration?: number
+  inventoryBridge?: InventoryBridge
   optimizerFlows?: { id: string; name: string; current: boolean; resolve: () => Pick<AffixFlow, 'hits' | 'problem'> }[]
   damageKind?: import('@/utils/optimalAffixAlloc').OptimalDamageKind
   anomalySubKind?: AnomalyDamageSubKind
@@ -2384,7 +2388,17 @@ watch(() => props.flowGeneration, () => {
 watch(() => props.optimizerFlows?.map(f => f.id), ids => {
   if (extraFlowIds.value.some(id => !ids?.includes(id))) extraFlowIds.value = []
 })
-const attributeLimits = ref<AffixAttributeLimit[]>([])
+const limitsByAgent = reactive(new Map<string,AffixAttributeLimit[]>())
+const attributeLimits = computed<AffixAttributeLimit[]>({
+  get: () => limitsByAgent.get(mainSlot.value.agentId) ?? [],
+  set: rules => limitsByAgent.set(mainSlot.value.agentId, rules),
+})
+watch(() => [props.flowGeneration, ...props.teamSlots.map(s => s.agentId)], (current, previous) => {
+  if (previous && current[0] !== previous[0]) limitsByAgent.clear()
+  for (const slot of props.teamSlots) {
+    if (!limitsByAgent.has(slot.agentId)) limitsByAgent.set(slot.agentId, [])
+  }
+}, { immediate: true })
 const limitFields = PANEL_SHOWCASE_EXTERNAL_FIELDS.flatMap(field => field.key === 'reduceDefense'
   ? [{ key: 'ignoreDefense' as const, label: '无视防御%' }, { key: field.key, label: '减防%' }] : [field])
 const limitEvents = computed(() => (props.hits ?? []).map((hit, i) => ({
@@ -3161,7 +3175,6 @@ function applyCombinedMainStatRanking(row: {
 
 
 
-watch(() => mainSlot.value.agentId, () => { attributeLimits.value = [] })
 watch([attributeLimits, flowSelection], () => {
   resetTheory()
   affixAllocAbort?.abort()
@@ -3429,22 +3442,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
     <details class="attribute-limits">
       <summary>属性约束 · {{ attributeLimits.length ? attributeLimits.length + ' 项' : '不限' }}</summary>
       <p>只推荐满足全部条件的配装。事件按当前角色当次出手的面板判断。单槽和手动试算仍可查看未达标的结果。</p>
-      <div v-for="(rule, index) in attributeLimits" :key="index" class="theory-controls">
-        <select v-model="rule.eventId" aria-label="比较范围">
-          <option value="">局外面板</option>
-          <option v-if="rule.eventId && !limitEvents.some(e => e.id === rule.eventId)" :value="rule.eventId">事件已失效，请重选</option>
-          <option v-for="event in limitEvents" :key="event.id" :value="event.id">{{ event.label }}</option>
-        </select>
-        <select v-model="rule.key" aria-label="属性">
-          <option v-for="field in limitFields" :key="field.key" :value="field.key">{{ field.label }}</option>
-        </select>
-        <select v-model="rule.mode" aria-label="限制方式">
-          <option value="min">最低</option><option value="max">最高</option><option value="maintain">不低于原值</option>
-        </select>
-        <input v-if="rule.mode !== 'maintain'" v-model.number="rule.threshold" type="number" step="any" placeholder="输入数值" aria-label="属性限值" />
-        <button type="button" class="ghost-btn" @click="attributeLimits.splice(index, 1)">移除</button>
-      </div>
-      <button type="button" class="chip" @click="attributeLimits.push({ key: 'impact', mode: 'min', threshold: '', eventId: '' })">＋ 添加限制</button>
+      <AttributeLimitEditor v-model="attributeLimits" :limit-events="limitEvents" :limit-fields="limitFields" />
     </details>
     <div class="source-mode-row">
       <div class="section-mode-row" role="tablist" aria-label="功能模式">
@@ -3763,7 +3761,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
 
         <details v-if="optimizerFlows && optimizerFlows.length > 1" class="theory-loadout">
           <summary>联合求解 · {{ 1 + extraFlowIds.length }} 条流程</summary>
-          <p>按各流程相对原配装的提升率加权。下方三种求解共用此选择，事件约束只限制当前流程。</p>
+          <p>按各流程相对原配装的提升率加权。库存求解和理论求解共用此选择，事件约束只限制当前流程。</p>
           <div v-for="flow in optimizerFlows" :key="flow.id" class="theory-controls">
             <label v-if="flow.current">{{ flow.name }}（当前）</label>
             <label v-else><input v-model="extraFlowIds" type="checkbox" :value="flow.id" /> {{ flow.name }}</label>
@@ -3772,6 +3770,9 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
             </label>
           </div>
         </details>
+        <InventorySolver v-if="inventoryBridge" :bridge="inventoryBridge" :team="teamSlots" :agents="agents" :sets="driveDiscs"
+          :panels="slotPanels" :limits="limitsByAgent" :fields="limitFields" :flows="flowSelection"
+          :generation="flowGeneration" :hits="hits ?? []" />
         <details class="theory-loadout">
           <summary>理论配装 · 四件套、两件套和主副词条</summary>
           <p>沿用游戏专用规则的主副词条和上方总档数。仅试算，不改原方案。套装按实际效果计算，不叠加词条库的两件套条目。</p>

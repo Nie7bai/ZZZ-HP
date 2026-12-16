@@ -60,23 +60,32 @@ export function prepareFlowObjective(ctx: OptimalEvalContext, flows: AffixFlow[]
   const original = evaluateAffixCounts(combined, createEmptyAffixCounts())
   const reference = ranges.map(range => {
     const baseline = flowDamage(range, hits, original)
-    if (!(baseline > 0)) throw new Error(`「${range.name}」基准总伤必须大于 0，无法比较提升率。`)
     return { ...range, baseline }
   })
+  const rateDamage = createFlowRater(reference)
+  function rateFlows(result: AffixCountsEvalResult): FlowScore {
+    return rateDamage(reference.map(range => flowDamage(range, hits, result)))
+  }
+  return { ctx: combined, rateFlows }
+}
+export function createFlowRater(reference: {id:string;name:string;baseline:number;weight:number}[]) {
+  for(const flow of reference) {
+    if(!(flow.baseline>0)) throw Error('「'+flow.name+'」基准总伤必须大于 0，无法比较提升率。')
+    if(!Number.isFinite(flow.weight)||flow.weight<=0) throw Error('「'+flow.name+'」的权重必须大于 0。')
+  }
   const sum = reference.reduce((n, r) => n + r.weight, 0)
   if (!Number.isFinite(sum)) throw new Error('流程权重之和过大。')
-  function rateFlows(result: AffixCountsEvalResult): FlowScore {
+  return (values:number[]):FlowScore=>{
     let improvement = 0
-    const rows = reference.map(range => {
+    const rows = reference.map((range,i) => {
       const { id, name, weight, baseline } = range
-      const damage = flowDamage(range, hits, result)
+      const damage = values[i]!
       const gain = (damage / baseline - 1) * 100
       improvement += gain * (weight / sum)
       return { id, name, weight, baseline, damage, improvement: gain }
     })
     return { improvement, rows }
   }
-  return { ctx: combined, rateFlows }
 }
 
 export type RateFlows = (result: AffixCountsEvalResult) => FlowScore
