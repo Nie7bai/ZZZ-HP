@@ -19,6 +19,11 @@ import type { ExtraBuffGain } from '@/utils/extraBuffCalc'
  */
 export type SkillFlowPanelSourceMode = 'config' | 'allocation' | 'sweep'
 
+type AnalysisSource = Exclude<SkillFlowPanelSourceMode, 'config'>
+export type SkillFlowPanelOptions = Partial<Record<AnalysisSource, SkillFlowPanelOption | null>> & {
+  expired?: Record<AnalysisSource, boolean>
+}
+
 /** 词条分析侧上报的候选来源（`config` 不需要上报：它就是角色配置面板） */
 export interface SkillFlowPanelOption {
   mode: 'allocation' | 'sweep'
@@ -253,26 +258,22 @@ export interface ResolvedSkillFlowPanelSource {
  */
 export function resolveSkillFlowPanelSource(input: {
   mode: SkillFlowPanelSourceMode
-  options: Partial<Record<'allocation' | 'sweep', SkillFlowPanelOption | null>>
+  options: SkillFlowPanelOptions
   currentSignature: string
 }): ResolvedSkillFlowPanelSource {
   if (input.mode === 'config') {
     return { mainExternal: null, active: true, reason: null, extraGains: null }
   }
   const option = input.options[input.mode] ?? null
-  if (!option) {
+  const expired = input.options.expired?.[input.mode] || (option && option.signature !== input.currentSignature)
+  if (!option || expired) {
+    const action = input.mode === 'allocation'
+      ? '请在「配装分析 · 最优求解」中求解追加词条'
+      : '请在「配装分析 · 词条配比分析」中计算并选中一根柱'
     return {
       mainExternal: null,
       active: false,
-      reason: '尚未计算，先到「配装分析」里算一次',
-      extraGains: null,
-    }
-  }
-  if (option.signature !== input.currentSignature) {
-    return {
-      mainExternal: null,
-      active: false,
-      reason: '配置已改动，请重新计算词条分析',
+      reason: expired ? '结果已过期，请重新计算' : '尚未计算，' + action,
       extraGains: null,
     }
   }

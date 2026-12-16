@@ -31,7 +31,7 @@ import {
   buildSkillFlowPageSignature,
   resolveSkillFlowPanelSource,
   type SkillFlowDisplayOption,
-  type SkillFlowPanelOption,
+  type SkillFlowPanelOptions,
   type SkillFlowPanelSourceMode,
 } from '@/utils/skillFlowPanelSource'
 import OptimalAffixAllocSection from '@/components/calculator/OptimalAffixAllocSection.vue'
@@ -438,9 +438,7 @@ const hitCalcResults = ref<Record<string, DamageCalcResult>>({})
  * 判定见 `utils/skillFlowPanelSource.ts`。
  */
 const skillFlowPanelSource = ref<SkillFlowPanelSourceMode>('config')
-const skillFlowPanelOptions = ref<
-  Partial<Record<'allocation' | 'sweep', SkillFlowPanelOption | null>>
->({ allocation: null, sweep: null })
+const skillFlowPanelOptions = ref<SkillFlowPanelOptions>({ allocation: null, sweep: null })
 
 function resolveCalculatorFlow(slots: SchemeSlot[]) {
   return resolveFlow({
@@ -780,29 +778,15 @@ const skillFlowSourceExtraGains = computed(
 
 const skillFlowPanelAvailability = computed(() => {
   const signature = skillFlowPageSignature.value
-  const reasonFor = (option: SkillFlowPanelOption | null | undefined) => {
-    if (!option) return '尚未计算：先在「配装分析」里算一次'
-    if (option.signature !== signature) return '配置已改动，请重新计算词条分析'
-    return null
+  const availability = (mode: 'allocation' | 'sweep') => {
+    const options = skillFlowPanelOptions.value
+    const { active, reason } = resolveSkillFlowPanelSource({ mode, options, currentSignature: signature })
+    return { enabled: active, reason, detail: options[mode]?.label ?? null }
   }
-  const allocationReason = reasonFor(skillFlowPanelOptions.value.allocation)
-  const sweepReason = reasonFor(skillFlowPanelOptions.value.sweep)
   return {
     config: { enabled: true, reason: null },
-    allocation: {
-      enabled: allocationReason == null,
-      reason:
-        allocationReason ??
-        '尚未计算：先在「配装分析 · 最优求解」里追加词条',
-      detail: skillFlowPanelOptions.value.allocation?.label ?? null,
-    },
-    sweep: {
-      enabled: sweepReason == null,
-      reason:
-        sweepReason ??
-        '尚未计算：先在「配装分析 · 词条配比分析」里算一次并点选一根柱',
-      detail: skillFlowPanelOptions.value.sweep?.label ?? null,
-    },
+    allocation: availability('allocation'),
+    sweep: availability('sweep'),
     /** 选中项失效的提示（已在用 ① 的面板） */
     notice: skillFlowPanelResolved.value.active ? null : skillFlowPanelResolved.value.reason,
   }

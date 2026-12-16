@@ -87,7 +87,7 @@ import {
 } from '@/utils/damageEvent'
 import { buildGenericPanelSkillContext } from '@/utils/resolvedHit'
 import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
-import { buildSkillFlowPageSignature, formatAffixCountsSummary, type SkillFlowDisplayOption, type SkillFlowPanelOption } from '@/utils/skillFlowPanelSource'
+import { buildSkillFlowPageSignature, formatAffixCountsSummary, type SkillFlowDisplayOption, type SkillFlowPanelOption, type SkillFlowPanelOptions } from '@/utils/skillFlowPanelSource'
 import { buildHitEvalFingerprint } from '@/utils/hitEvalCache'
 
 
@@ -207,7 +207,7 @@ const emit = defineEmits<{
   'update:hitCalcResults': [value: Record<string, DamageCalcResult>]
   /** 上报「最优分配 / 当前柱」两个来源的当前编辑角色局外面板与摘要，供招式流程三选项使用 */
   'update:panelSourceOptions': [
-    value: Partial<Record<'allocation' | 'sweep', SkillFlowPanelOption | null>>,
+    value: SkillFlowPanelOptions,
   ]
   /** 面板展示专用通道：上报「最优分配 / 当前柱」的局外 + 局内，供招式流程区「查看面板」展示 */
   'update:displayPanelSources': [
@@ -830,6 +830,7 @@ watch(allocSweepFingerprint, markSweepConfigDirty)
 watch(
   () => props.editedSlotIndex,
   () => {
+    discardedAllocation.value = false
     completedAllocation.value = null
     allocationFailure.value = null
   },
@@ -1523,6 +1524,10 @@ const panelSourceSignature = computed(() =>
 function emitPanelSourceOptions() {
   const result = affixAllocResult.value
   emit('update:panelSourceOptions', {
+    expired: {
+      allocation: affixAllocResultStale.value || discardedAllocation.value,
+      sweep: sweepNeedsCommit.value && !!sweepResultSignature.value,
+    },
     allocation: !affixAllocResultStale.value && affixAllocEval.value?.external
       ? buildPanelSourceOption(
           'allocation',
@@ -2056,6 +2061,7 @@ const completedAllocation = ref<(AllocationRequest & {
 const pendingAllocation = ref<AllocationRequest | null>(null)
 const allocationFailure = ref<(AllocationRequest & { message: string }) | null>(null)
 const affixAllocLoading = computed(() => pendingAllocation.value !== null)
+const discardedAllocation = ref(false)
 const affixAllocMode = computed(() => completedAllocation.value?.mode ?? null)
 const affixAllocResult = computed(() => completedAllocation.value?.result ?? null)
 const affixAllocResultStale = computed(() => {
@@ -2578,6 +2584,7 @@ watch(
     allocationResultSignature,
     sweepResultSignature,
     affixAllocResultStale,
+    discardedAllocation,
     sweepNeedsCommit,
     panelSourceSignature,
   ],
@@ -2744,6 +2751,7 @@ async function runAffixAllocation(mode: AllocationMode = 'default') {
       ? await solveGameAffixAllocationAsync({ ...context, ...parameters }, options)
       : await solveOptimalAffixAllocationAsync({ ...context, ...parameters }, options)
     if (controller.signal.aborted || request.inputKey !== allocationInputKey(mode)) return
+    discardedAllocation.value = false
     completedAllocation.value = {
       ...request, panelSignature, result: verifiedResult(result),
       entries: parameters.entries,
@@ -3185,6 +3193,7 @@ function applyCombinedMainStatRanking(row: {
 watch([attributeLimits, flowSelection], () => {
   resetTheory()
   abortAffixAllocation()
+  if (completedAllocation.value) discardedAllocation.value = true
   completedAllocation.value = null
   allocationFailure.value = null
   mainStatDiff.value = null

@@ -47,6 +47,17 @@ try {
   const signature = buildSkillFlowPageSignature({
     ...props, mainSlotIndex: 0, environmentBuffIds: [], agentElements: f.agents.map(agent => [agent.id, agent.element]),
   })
+  const resolveSource = (mode, currentSignature = signature) =>
+    resolveSkillFlowPanelSource({ mode, options, currentSignature })
+  function expectUnavailable(mode, reason) {
+    const selected = resolveSource(mode)
+    assert.equal(selected.active, false)
+    assert.equal(selected.mainExternal, null)
+    assert.equal(selected.extraGains, null)
+    assert.match(selected.reason, reason)
+  }
+  expectUnavailable('allocation', /尚未计算/)
+  expectUnavailable('sweep', /尚未计算/)
   await tab('最优求解')
   await click('.rule-strip input')
   await solve()
@@ -63,6 +74,8 @@ try {
   assert.ok(stale())
   assert.equal(source, null)
   assert.equal(display, null)
+  expectUnavailable('allocation', /结果已过期/)
+  expectUnavailable('sweep', /尚未计算/)
   await click('.rule-strip input')
   await click('.solve-primary')
   await click('.solve-actions button', '停止求解')
@@ -72,6 +85,8 @@ try {
   assert.ok(stale())
   await solve()
   assert.ok(!stale() && source && display)
+  assert.equal(resolveSource('allocation').reason, null)
+  assert.match(resolveSource('allocation', 'changed').reason, /结果已过期/)
   const published = JSON.stringify([source, display])
   await tab('词条收益')
   await click('.benefit-step-row button', '+4 档')
@@ -113,6 +128,8 @@ try {
         assert.ok(stale())
         assert.equal(source, null)
         assert.equal(display, null)
+        expectUnavailable('allocation', /结果已过期/)
+        assert.equal(resolveSource('sweep').reason, null)
         assert.equal(snapshot(), expected)
         await click('.solve-primary')
         await click('.solve-actions button', '停止求解')
@@ -152,6 +169,8 @@ try {
     }
     await click('.kind-mode-row button', kind === '异常' ? '直伤' : '异常')
     assert.equal(options.sweep, null)
+    expectUnavailable('sweep', /结果已过期/)
+    assert.equal(resolveSource('allocation').reason, null)
     assert.equal(displays.sweep, null)
     assert.equal(JSON.stringify([source, display]), published)
   }
