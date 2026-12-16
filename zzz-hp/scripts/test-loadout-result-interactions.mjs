@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
 import { disposeStatsDomHarness, mountCalculatorComponent } from './_skillFlowStatsDomHarness.mjs'
-import { eventFixture } from './_eventElementHarness.mjs'
+import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
+import { buildSkillFlowPageSignature, resolveSkillFlowPanelSource } from '../src/utils/skillFlowPanelSource.ts'
+import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { createPinia, disposePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
@@ -11,9 +13,9 @@ globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} 
 const pinia = createPinia()
 const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { render: () => null } }] })
 await router.push('/')
-const f = eventFixture({ damageType: 'normal', effects: [] })
+const f = eventFixture({ damageType: 'normal', effects: [], skillDefinition: { multiplierMode: 'fixed', baseMult: 100 } })
 const owner = f.teamSlots[0].agentId
-let source, display, view
+let source, display, view, options, displays, reported
 async function click(selector, label) {
   const el = label ? [...document.querySelectorAll(selector)].find(b => b.textContent.trim() === label)
     : document.querySelector(selector)
@@ -31,25 +33,33 @@ async function solve() {
 const tab = label => click('.analysis-tabs button', label)
 const stale = () => view.text().includes('此结果已过期')
 try {
-  view = await mountCalculatorComponent('OptimalAffixAllocSection', {
+  const props = {
     agents: f.agents, teamSlots: f.teamSlots, wengines: [], driveDiscs: [], bangboos: [],
     selectedBangbooId: 'none', bangbooRefine: 1, activeSlotPanels: f.panels,
     slotPanels: { [owner]: { active: 'imported', importedPanel: f.panels[owner] } },
     extraGains: f.extraGains, enemyInput: f.context.enemyInput, editedSlotIndex: 0, staggerPhase: 'normal',
     damageKind: 'direct', active: true, hits: f.hits, environmentBuffs: [],
-    'onUpdate:panelSourceOptions': value => { source = value.allocation },
-    'onUpdate:displayPanelSources': value => { display = value.allocation },
-  }, app => { app.use(pinia); app.use(router) })
+    'onUpdate:panelSourceOptions': value => { options = value; source = value.allocation },
+    'onUpdate:displayPanelSources': value => { displays = value; display = value.allocation },
+    'onUpdate:hitDamages': value => { reported = value },
+  }
+  view = await mountCalculatorComponent('OptimalAffixAllocSection', props, app => { app.use(pinia); app.use(router) })
+  const signature = buildSkillFlowPageSignature({
+    ...props, mainSlotIndex: 0, environmentBuffIds: [], agentElements: f.agents.map(agent => [agent.id, agent.element]),
+  })
   await tab('最优求解')
   await click('.rule-strip input')
   await solve()
   const original = view.one('.overview').textContent
   assert.ok(source && display)
-  await click('.rule-strip button', '编辑游戏规则')
-  const cost = document.querySelector('.game-rules-modal .x-field input')
-  cost.value = '7'
-  cost.dispatchEvent(new window.Event('change', { bubbles: true }))
-  await click('.game-rules-modal .close-btn')
+  async function setCost(value) {
+    await click('.rule-strip button', '编辑游戏规则')
+    const cost = document.querySelector('.game-rules-modal .x-field input')
+    cost.value = value
+    cost.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await click('.game-rules-modal .close-btn')
+  }
+  await setCost('7')
   assert.ok(stale())
   assert.equal(source, null)
   assert.equal(display, null)
@@ -73,7 +83,82 @@ try {
   assert.match(view.one('.analysis-owner').textContent, /面板导入/)
   assert.ok(!stale())
   assert.equal(JSON.stringify([source, display]), published)
-  console.log('PASS B1–B4 配装分析实际点击、规则修改、中止、柱图和流程面板联动')
+  const failures = []
+  async function verifyBarAcrossTabs(panel, kind) {
+    await tab('词条配比分析')
+    await click('.kind-mode-row button', panel)
+    await click('.kind-mode-row button', kind)
+    const total = [...document.querySelectorAll('label.field')].find(el =>
+      el.querySelector('span')?.textContent.trim() === '总词条数' && el.querySelector('input[type=number]'))
+    const input = total.querySelector('input')
+    input.value = '10'
+    input.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await view.settle()
+    await click('.calc-run-btn')
+    for (let i = 0; i < 100 && !view.one('.bar-group'); i++) await new Promise(resolve => setTimeout(resolve, 20))
+    const bars = () => [...document.querySelectorAll('.bar-group')]
+    assert.ok(bars()[1], view.text().slice(-300))
+    bars()[1].querySelector('.hit').dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+    await view.settle()
+    assert.equal(options.sweep.signature, signature)
+    const snapshot = () => JSON.stringify([options.sweep, displays.sweep])
+    const expected = snapshot()
+    assert.equal(displays.sweep.signature, signature)
+    assert.deepEqual(displays.sweep.mainExternal, options.sweep.mainExternal)
+    let baseline
+    for (const label of ['', '最优求解', '词条收益', '最优求解', '词条配比分析']) {
+      if (label) await tab(label)
+      if (label === '最优求解' && options.sweep) {
+        await setCost('6')
+        assert.ok(stale())
+        assert.equal(source, null)
+        assert.equal(display, null)
+        assert.equal(snapshot(), expected)
+        await click('.solve-primary')
+        await click('.solve-actions button', '停止求解')
+        assert.equal(snapshot(), expected)
+        await setCost('7')
+        assert.ok(!stale())
+      }
+      assert.equal(JSON.stringify([source, display]), published)
+      const selected = resolveSkillFlowPanelSource({ mode: 'sweep', options, currentSignature: signature })
+      if (!selected.active || snapshot() !== expected) {
+        failures.push([panel, kind, label])
+        continue
+      }
+      const runtime = createBuffCalculationRuntime(eventRuntimeInput(f, {
+        externalPanelPolicy: 'analysis', mainExternal: selected.mainExternal, sourceExtraGains: selected.extraGains,
+      }))
+      await view.setProps({ flowCalculationRuntime: runtime })
+      for (let i = 0; i < 100 && reported?.[f.hits[0].id] !== runtime.getHitNumbers(f.hits[0]).total; i++) {
+        await new Promise(resolve => setTimeout(resolve, 20))
+      }
+      const totals = f.hits.map(hit => {
+        const damage = runtime.getHitNumbers(hit).total
+        assert.ok(damage > 0)
+        assert.equal(runtime.getHitDetail(hit).evaluation.total, damage)
+        assert.equal(reported[hit.id], damage)
+        return damage
+      })
+      baseline ??= totals
+      assert.deepEqual(totals, baseline)
+      if (!label || label === '词条配比分析') {
+        assert.ok(bars()[1].classList.contains('selected'))
+        bars()[1].dispatchEvent(new window.MouseEvent('mouseenter'))
+        await view.settle()
+        const sum = totals.reduce((a, b) => a + b, 0)
+        assert.equal(view.one('.bar-tip__row strong').textContent, Math.round(sum).toLocaleString('en-US'))
+      }
+    }
+    await click('.kind-mode-row button', kind === '异常' ? '直伤' : '异常')
+    assert.equal(options.sweep, null)
+    assert.equal(displays.sweep, null)
+    assert.equal(JSON.stringify([source, display]), published)
+  }
+  await verifyBarAcrossTabs('导入面板', '异常')
+  await verifyBarAcrossTabs('初始面板', '直伤')
+  assert.deepEqual(failures, [])
+  console.log('PASS B1–B6 配装分析实际点击、规则修改、中止、柱图和流程面板联动')
 } finally {
   view?.unmount()
   disposePinia(pinia)

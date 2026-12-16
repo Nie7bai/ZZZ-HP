@@ -353,7 +353,7 @@ function syncSectionModeToQuery(mode: 'allocation' | 'sweep') {
 
 watch(sectionMode, (mode) => {
   syncSectionModeToQuery(mode)
-  if (mode === 'allocation') scheduleAffixBenefitRecompute()
+  if (mode === 'allocation' && benefitRefreshPending) scheduleAffixBenefitRecompute()
   // 主属性组合试算已按模式拆分：切换模式不清空各自的草稿 / 排行 / 筛选
 })
 
@@ -507,7 +507,7 @@ const isFengYu = computed(() => mainAgent.value?.profession === FENGYU_PROFESSIO
  */
 const sweepEffectiveSlotPanels = computed<Record<string, PanelStats>>(() => {
   const base = effectiveAnomalySlotPanels.value
-  if (!(sectionMode.value === 'sweep' && sweepPanelSource.value === 'initial')) return base
+  if (sweepPanelSource.value !== 'initial') return base
   const mainAgentId = mainSlot.value?.agentId
   if (!mainAgentId || !(mainAgentId in base)) return base
   const rest = { ...base }
@@ -589,21 +589,20 @@ function buildAnalysisInput(sweep: boolean) {
 // 已完成的追加结果仍供招式流程使用，柱图的临时面板和主属性不能参与它的复算。
 const allocationInput = computed(() => buildAnalysisInput(false))
 const allocationContext = computed(() => buildOptimalEvalContext(allocationInput.value))
-const analysisContextInput = computed(() =>
-  sectionMode.value === 'sweep' ? buildAnalysisInput(true) : allocationInput.value,
-)
-const evalCtx = computed(() =>
-  sectionMode.value === 'sweep' ? buildOptimalEvalContext(analysisContextInput.value) : allocationContext.value,
-)
+const sweepInput = computed(() => buildAnalysisInput(true))
+const sweepContext = computed(() => buildOptimalEvalContext(sweepInput.value))
+
+// 仅共用的主属性试算控件按当前页签选择上下文。
+const evalCtx = computed(() => sectionMode.value === 'sweep' ? sweepContext.value : allocationContext.value)
 
 const flatLabel = computed(() => flatStatLabel(isMb.value, isFengYu.value))
 const outLabel = computed(() => outPercentLabel(isMb.value, isFengYu.value))
 
 const directError = computed(() =>
-  validateDirectAlloc(directAlloc, isMb.value, activeDriveDiscMainStats.value, isFengYu.value),
+  validateDirectAlloc(directAlloc, isMb.value, sweepBaselineMainStats.value, isFengYu.value),
 )
 const anomalyError = computed(() =>
-  validateAnomalyAlloc(anomalyAlloc, isMb.value, activeDriveDiscMainStats.value, isFengYu.value),
+  validateAnomalyAlloc(anomalyAlloc, isMb.value, sweepBaselineMainStats.value, isFengYu.value),
 )
 
 
@@ -614,9 +613,7 @@ function calculationFingerprint(contextInput: ReturnType<typeof buildAnalysisInp
   }).signature + JSON.stringify({ flowGeneration: props.flowGeneration, hits: (props.hits ?? []).map(buildHitEvalFingerprint) })
 }
 const allocationConfigFingerprint = computed(() => calculationFingerprint(allocationInput.value, props.damageKind))
-const sweepConfigFingerprint = computed(() => sectionMode.value === 'sweep'
-  ? calculationFingerprint(analysisContextInput.value, sweepDamageKind.value)
-  : allocationConfigFingerprint.value)
+const sweepConfigFingerprint = computed(() => calculationFingerprint(sweepInput.value, sweepDamageKind.value))
 
 const DIFF_DEBOUNCE_MS = 450
 const DIFF_EVENT_DEBOUNCE_MS = 900
@@ -694,14 +691,14 @@ async function runSweepRecompute() {
       ) {
         // 仅固定词条（精通/穿透/小攻等）变化：复用扫掠结构，只重算各点伤害
         directPoints.value = await refreshDirectSweepFixedStats(
-          evalCtx.value,
+          sweepContext.value,
           directAlloc,
           directPoints.value,
           { signal: controller.signal, chunkSize },
         )
       } else {
         directPoints.value = await sweepDirectDamageAsync(
-          evalCtx.value,
+          sweepContext.value,
           { ...directAlloc },
           { signal: controller.signal, chunkSize },
         )
@@ -713,7 +710,7 @@ async function runSweepRecompute() {
         anomalyPoints.value = []
       } else {
         anomalyPoints.value = await sweepAnomalyDamageAsync(
-          evalCtx.value,
+          sweepContext.value,
           { ...anomalyAlloc },
           { signal: controller.signal, chunkSize },
         )
@@ -748,7 +745,7 @@ function canReuseCurrentDirectSweep(points: DirectSweepPoint[], state: DirectAll
     state,
     isMb.value,
     isFengYu.value,
-    activeDriveDiscMainStats.value,
+    sweepBaselineMainStats.value,
   )
 }
 
@@ -1015,7 +1012,7 @@ function recomputeEventAffixImpact() {
     return
   }
   eventAffixImpact.value = computeEventAffixImpact(
-    evalCtx.value,
+    sweepContext.value,
     analysisCounts.value,
     sweepDamageKind.value,
   )
@@ -1235,9 +1232,9 @@ const selectedEval = computed(() => {
   if (point?.evalSnapshot) return point.evalSnapshot
   // 过程 Tab 需要完整事件明细；其余场景只算当前编辑角色面板，避免点柱就卡一下
   if (detailTab.value === 'process') {
-    return evaluateAffixCounts(evalCtx.value, selectedCounts.value)
+    return evaluateAffixCounts(sweepContext.value, selectedCounts.value)
   }
-  return evaluateAffixCounts({ ...evalCtx.value, hits: undefined }, selectedCounts.value)
+  return evaluateAffixCounts({ ...sweepContext.value, hits: undefined }, selectedCounts.value)
 })
 
 /** 面板展示：优先复用选中/扫掠结果；否则只算主 C 面板（不算全部事件） */
@@ -1246,7 +1243,7 @@ const displayEval = computed(() => {
   const point = sweepPoints.value[0]
   if (point?.evalSnapshot) return point.evalSnapshot
   if (!displayCounts.value) return null
-  const panelOnlyCtx = { ...evalCtx.value, hits: undefined }
+  const panelOnlyCtx = { ...sweepContext.value, hits: undefined }
   return evaluateAffixCounts(panelOnlyCtx, displayCounts.value)
 })
 
@@ -1254,9 +1251,9 @@ const displayEval = computed(() => {
  * 展示用局外面板：与角色配置卡片一致，显示游戏里那份。
  * 面板导入已含的爆伤转模按当前候选面板重算加回，而不是折算前的计算基准。
  */
-function displayPanelOf(panel: PanelStats): PanelStats {
+function displayPanelOf(panel: PanelStats, mode: 'allocation' | 'sweep'): PanelStats {
   // 「初始面板」口径下主 C 基准是配置推导出来的，不读导入面板，也就没有可还原的折算
-  if (sectionMode.value === 'sweep' && sweepPanelSource.value === 'initial') return panel
+  if (mode === 'sweep' && sweepPanelSource.value === 'initial') return panel
   const agentId = mainAgent.value?.id
   const sources = agentId ? props.slotPanels?.[agentId] : undefined
   return restoreImportedConvertForDisplay(
@@ -1269,7 +1266,7 @@ function displayPanelOf(panel: PanelStats): PanelStats {
 /** 柱图「查看面板」的局外面板（展示还原后） */
 const showcaseExternalPanel = computed(() => {
   const external = displayEval.value?.external
-  return external ? displayPanelOf(external) : null
+  return external ? displayPanelOf(external, 'sweep') : null
 })
 
 /**
@@ -1332,7 +1329,7 @@ const fullCritPanelCrit = computed<number | null>(() => {
     const fallback = displayEval.value?.finalPanel ?? displayEval.value?.external
     return fallback ? fallback.critRate : null
   }
-  return evaluateAffixCounts(evalCtx.value, counts).finalPanel.critRate
+  return evaluateAffixCounts(sweepContext.value, counts).finalPanel.critRate
 })
 
 /**
@@ -1476,7 +1473,7 @@ watch(
   () =>
     JSON.stringify({
       counts: analysisCounts.value,
-      mains: { ...activeDriveDiscMainStats.value },
+      mains: { ...sweepBaselineMainStats.value },
     }),
   () => {
     scheduleEventAffixImpactRefresh()
@@ -1581,7 +1578,7 @@ function buildDisplayPanelSourceOption(
   return {
     mode,
     // 展示通道（招式流程「查看面板」②③）用游戏面板；计算通道走 buildPanelSourceOption，仍是折算前基准
-    mainExternal: displayPanelOf(evalResult.external),
+    mainExternal: displayPanelOf(evalResult.external, mode),
     finalPanel: evalResult.finalPanel,
     label: mode === 'allocation' ? `最优分配（${summary}）` : `当前柱（${summary}）`,
     signature: mode === 'allocation' ? allocationResultSignature.value : sweepResultSignature.value,
@@ -2607,7 +2604,7 @@ function runAffixBenefitOnly() {
       // 只算「基线 + 逐条目 +1 档」：曲线占评估量约 85%，而折线图要等求解完成
       // 才渲染（见模板 v-if="affixAllocResult"），首屏用不到 → 需要时再补算
       affixBenefitTable.value = computeAffixBenefitTable({
-        ctx: evalCtx.value,
+        ctx: allocationContext.value,
         baseCounts: affixAllocBaseCounts.value,
         entries: affixLibraryEntries.value,
         rollsPerStep: affixBenefitStep.value,
@@ -2649,7 +2646,7 @@ function ensureAffixBenefitSeries() {
     return
   }
   const input = {
-    ctx: evalCtx.value,
+    ctx: allocationContext.value,
     baseCounts: affixAllocBaseCounts.value,
     entries: affixLibraryEntries.value,
     rollsPerStep: affixBenefitStep.value,
@@ -2672,14 +2669,17 @@ function ensureAffixBenefitSeries() {
   }, 0)
 }
 
+let benefitRefreshPending = true
 let affixBenefitTimer: ReturnType<typeof setTimeout> | null = null
 
 /** 上下文变化（招式、面板、主属性等）后自动重算收益表 */
 function scheduleAffixBenefitRecompute() {
+  benefitRefreshPending = true
   if (sectionMode.value !== 'allocation') return
   if (affixBenefitTimer) clearTimeout(affixBenefitTimer)
   affixBenefitTimer = setTimeout(() => {
     if (sectionMode.value !== 'allocation') return
+    benefitRefreshPending = false
     runAffixBenefitOnly()
   }, DIFF_EVENT_DEBOUNCE_MS)
 }
@@ -2994,7 +2994,7 @@ function recomputeDiffAnalysis() {
     return
   }
   diffAnalysis.value = computeDiffAnalysis(
-    evalCtx.value,
+    sweepContext.value,
     analysisCounts.value,
     sweepDamageKind.value,
     anomalyChartMetric.value,
@@ -3006,9 +3006,13 @@ function loadMainStatDiff() {
   if (!comboBaselineReady.value) return
   mainStatDiffLoading.value = true
   window.setTimeout(() => {
-    mainStatDiff.value = mainStatDiffBuilder()
-    showMainStatDiff.value = mainStatDiff.value !== null
-    mainStatDiffLoading.value = false
+    try {
+      if (mainCombo.value !== sweepMainCombo || !comboBaselineReady.value) return
+      mainStatDiff.value = mainStatDiffBuilder()
+      showMainStatDiff.value = mainStatDiff.value !== null
+    } finally {
+      mainStatDiffLoading.value = false
+    }
   }, 0)
 }
 
@@ -3024,7 +3028,7 @@ function recomputeBenefitData() {
     return
   }
   benefitData.value = computeBenefitCurves(
-    evalCtx.value,
+    sweepContext.value,
     analysisCounts.value,
     sweepDamageKind.value,
     anomalyChartMetric.value,
@@ -3041,12 +3045,17 @@ function loadCombinedMainStatRankings() {
   ) {
     return
   }
+  const state = mainCombo.value
   combinedMainStatRankingsLoading.value = true
   window.setTimeout(() => {
-    mainCombo.value.rankings = buildCombinedMainStatRankings()
-    mainCombo.value.showRankings = mainCombo.value.rankings.length > 0 || Boolean(mainCombo.value.rankingNote)
-    mainCombo.value.rankingsExpanded = true
-    combinedMainStatRankingsLoading.value = false
+    try {
+      if (mainCombo.value !== state || !comboBaselineReady.value) return
+      state.rankings = buildCombinedMainStatRankings()
+      state.showRankings = state.rankings.length > 0 || Boolean(state.rankingNote)
+      state.rankingsExpanded = true
+    } finally {
+      combinedMainStatRankingsLoading.value = false
+    }
   }, 0)
 }
 
@@ -3065,15 +3074,15 @@ const diffWatchFingerprint = computed(() =>
     counts: analysisCounts.value,
     kind: sweepDamageKind.value,
     metric: anomalyChartMetric.value,
-    tab: detailTab.value,
     events: hasEventMode.value ? selectedChartEventIds.value : null,
-    mains: { ...activeDriveDiscMainStats.value },
+    mains: { ...sweepBaselineMainStats.value },
+    source: sweepPanelSource.value,
     configuration: sweepConfigFingerprint.value,
   }),
 )
 
 // 两个入口保留各自草稿，来源改变时两边都不能继续使用旧排行。
-watch([panelSourceSignature, sweepPanelSource, () => resolveActivePanelSourceKind(props.slotPanels?.[mainSlot.value.agentId])], () => {
+watch([panelSourceSignature, () => resolveActivePanelSourceKind(props.slotPanels?.[mainSlot.value.agentId])], () => {
   for (const state of [allocationMainCombo, sweepMainCombo]) {
     state.showRankings = false
     state.rankings = []
@@ -3087,10 +3096,8 @@ watch(diffWatchFingerprint, () => {
   else if (detailTab.value === 'curve') recomputeBenefitData()
   showMainStatDiff.value = false
   mainStatDiff.value = null
-  if (detailTab.value !== 'diff') {
-    mainCombo.value.showRankings = false
-    mainCombo.value.rankings = []
-  }
+  sweepMainCombo.showRankings = false
+  sweepMainCombo.rankings = []
 })
 
 watch(detailTab, (tab) => {
@@ -3100,7 +3107,7 @@ watch(detailTab, (tab) => {
 })
 
 // 收益表独立刷新，不改动已完成求解的有效性。
-watch([sweepConfigFingerprint, affixLibraryState], scheduleAffixBenefitRecompute)
+watch([allocationConfigFingerprint, affixLibraryState], scheduleAffixBenefitRecompute)
 
 // （sectionMode 的 URL 同步与收益表重算已合并到上方 readSectionModeFromQuery 附近的 watch）
 // 首屏 / 切回本页时先算一次收益表
@@ -3108,7 +3115,6 @@ watch(
   [() => hasEventMode.value, () => isSectionActive.value],
   ([hasEvents, active]) => {
     if (!hasEvents || !active) return
-    if (sectionMode.value !== 'allocation') return
     scheduleAffixBenefitRecompute()
   },
   { immediate: true },
@@ -3359,7 +3365,7 @@ function ensureSelectedEvalSnapshot() {
   const points = sweepDamageKind.value === 'direct' ? directPoints.value : anomalyPoints.value
   const point = points[idx]
   if (!point || point.evalSnapshot) return
-  point.evalSnapshot = evaluateAffixCounts(evalCtx.value, point.affixCounts)
+  point.evalSnapshot = evaluateAffixCounts(sweepContext.value, point.affixCounts)
 }
 
 
@@ -3422,7 +3428,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
   const index = slotIndex ?? mainSlotIndex.value
   if (index < 0 || index >= props.teamSlots.length) return null
   const agentId = teamSlots[index]?.agentId
-  return createBuffCalculationRuntime({ contextInput: { ...analysisContextInput.value, teamSlots,
+  return createBuffCalculationRuntime({ contextInput: { ...allocationInput.value, teamSlots,
     activeSlotPanels: { ...effectiveAnomalySlotPanels.value, ...(agentId ? { [agentId]: fillPanelStatsDefaults(external) } : {}) },
   }, externalPanelPolicy: 'configured', mainExternal: null, sourceExtraGains: [],
     staggerPhase: props.staggerPhase, globalDamageKind: props.damageKind,
