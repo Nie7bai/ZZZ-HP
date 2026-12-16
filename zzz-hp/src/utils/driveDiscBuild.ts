@@ -31,6 +31,7 @@ export const maxElementBonus = DRIVE_DISC_SLOT_5_OPTIONS.find((o) => o.id === 'd
 export const rankLevels = { S: 15, A: 12, B: 9 }
 type Rank = keyof typeof rankLevels
 export interface DriveDiscPiece {
+  inventory?: true
   id: string
   slot: number
   setId: string
@@ -49,7 +50,7 @@ export interface DiscBuild {
   element?: AgentElement
 }
 
-const rolls = {
+export const discRollValues = {
   S: AFFIX_VALUE_PER_COUNT,
   A: {
     hpFlat: 79,
@@ -166,6 +167,7 @@ export function discBuildError(build: DiscBuild): string {
   for (const p of build.pieces) {
     if (
       !p ||
+      (p.inventory !== undefined && p.inventory !== true) ||
       !idValid(p.id) ||
       ids.has(p.id) ||
       !Number.isInteger(p.slot) ||
@@ -208,7 +210,7 @@ export function discBuildError(build: DiscBuild): string {
         (s) =>
           !s ||
           typeof s.key !== 'string' ||
-          !Object.hasOwn(rolls.S, s.key) ||
+          !Object.hasOwn(discRollValues.S, s.key) ||
           !Number.isInteger(s.upgrades) ||
           s.upgrades < 0 ||
           s.upgrades > Math.floor(p.level / 3),
@@ -252,7 +254,7 @@ export function sumDiscs(pieces: DriveDiscPiece[], mains: AffixDriveDiscMainStat
   const subs = createEmptyAffixCounts()
   for (const p of pieces) {
     if (p.slot <= 3) subs[p.main as keyof AffixCounts] += discMainValue(p)
-    for (const s of p.subs) subs[s.key] += (1 + s.upgrades) * rolls[p.rank][s.key]
+    for (const s of p.subs) subs[s.key] += (1 + s.upgrades) * discRollValues[p.rank][s.key]
   }
   for (const slot of [4, 5, 6] as const) {
     const id = mains[('slot' + slot + 'MainStat') as keyof AffixDriveDiscMainStats]

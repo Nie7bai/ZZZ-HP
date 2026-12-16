@@ -10,9 +10,13 @@ import {
   type DriveDiscPiece,
 } from '@/utils/driveDiscBuild'
 
-defineProps<{ sets: { id: string; name: string }[]; four: string; two: string; elemental: boolean }>()
+defineProps<{ single?: boolean; sets: { id: string; name: string }[]; four: string; two: string; elemental: boolean }>()
 const draft = defineModel<DiscBuild>({ required: true })
 
+function detach(piece:DriveDiscPiece) {
+  piece.id=newLocalId('disc')
+  delete piece.inventory
+}
 function replace(slot: number, add: boolean) {
   const pieces = draft.value.pieces.filter((p) => p.slot !== slot)
   if (add)
@@ -43,7 +47,7 @@ function addSub(p: DriveDiscPiece) {
 
 <template>
   <section class="disc-editor panel-block">
-    <div class="line">
+    <div v-if="!single" class="line">
       <strong>驱动盘</strong>
       <button type="button" :aria-pressed="!draft.individual" @click="draft.individual = false">
         汇总词条
@@ -81,11 +85,11 @@ function addSub(p: DriveDiscPiece) {
       </div>
     </template>
     <template v-else>
-      <p>
+      <p v-if="!single">
         空位不计属性。副属性填强化次数，初始为
         0。未满级请照盘面填写主属性，百分比填百分数。换盘会清空该位置的草稿，取消导入可放弃本次改动。
       </p>
-      <div class="line">
+      <div v-if="!single" class="line">
         <button
           v-for="slot in 6"
           :key="slot"
@@ -97,6 +101,12 @@ function addSub(p: DriveDiscPiece) {
         </button>
       </div>
       <article v-for="p in draft.pieces" :key="p.id">
+        <div v-if="p.inventory" class="line">
+          <strong>仓库快照</strong>
+          <button type="button" @click="detach(p)">转为临时盘</button>
+          <button type="button" @click="replace(p.slot, false)">卸下</button>
+        </div>
+        <fieldset :disabled="p.inventory" style="border:0;padding:0;margin:0;min-width:0;display:grid;gap:10px">
         <div class="line">
           <strong>{{ p.slot }} 号位</strong>
           <select v-model="p.setId" aria-label="套装">
@@ -121,8 +131,8 @@ function addSub(p: DriveDiscPiece) {
               :max="rankLevels[p.rank]"
               @input="resetMain(p)"
           /></label>
-          <button type="button" @click="replace(p.slot, true)">换盘</button>
-          <button type="button" @click="replace(p.slot, false)">卸下</button>
+          <button v-if="!single && !p.inventory" type="button" @click="replace(p.slot, true)">换盘</button>
+          <button v-if="!single && !p.inventory" type="button" @click="replace(p.slot, false)">卸下</button>
         </div>
         <div class="line">
           <label
@@ -167,9 +177,10 @@ function addSub(p: DriveDiscPiece) {
             <button type="button" aria-label="删除副属性" @click="p.subs.splice(i, 1)">×</button>
           </div>
         </div>
+        </fieldset>
       </article>
     </template>
-    <p>确定导入只保存当前方式。关闭后另一种方式的草稿会清空。</p>
+    <p v-if="!single">确定导入只保存当前方式。关闭后另一种方式的草稿会清空。</p>
   </section>
 </template>
 

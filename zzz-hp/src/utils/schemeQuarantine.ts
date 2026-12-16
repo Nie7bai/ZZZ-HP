@@ -1,3 +1,4 @@
+import { uniqueEquippedDiscs } from './discInventory'
 import { validSlotDiscs } from './driveDiscBuild'
 import { normalizeFlowVariantArchive } from './skillFlowVariants'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
@@ -63,6 +64,7 @@ export function isUsableScheme(value: unknown): value is DamageCalcHistoryEntry 
     && Array.isArray(value.teamSlots)
     && !invalidObjects(value.teamSlots)
     && value.teamSlots.every(validSlotDiscs)
+    && uniqueEquippedDiscs(value.teamSlots)
     && isSchemeRecord(value.panelState)
     && (value.flowVariants !== undefined || usableLegacyFlowSlots(value.slots))
 }

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import DiscInventoryPicker from './DiscInventoryPicker.vue'
+import { occupiedBy } from '@/utils/discInventory'
 import DriveDiscEditor from './DriveDiscEditor.vue'
 import { discSelection, discInputs, discBuildError, additionalPairs, type DiscBuild } from '@/utils/driveDiscBuild'
 import { computed, inject, reactive, ref, watch } from 'vue'
@@ -101,6 +103,7 @@ const props = defineProps<{
   /** 每人五大类技能等级；打开/换人时回填 */
   skillTalentLevelsByAgent?: Record<string, SkillTalentLevels | Partial<SkillTalentLevels>>
   finalPanelPreview?: PanelStats | null
+  trialDiscs?: import('@/utils/discTrial').DiscTrial
   /** 父级增益/邦布等签名：变化时重算局内预览 */
   finalPanelToken?: string
   /** 用当前草稿局外 + 页级增益上下文实时算局内 */
@@ -191,6 +194,9 @@ const discIssue = computed(() => {
   if (!build) return ''
   const error = discBuildError(build)
   if (error) return error
+  if (build.individual && build.pieces.some(p => p.inventory && occupiedBy(props.teamSlots, props.activeSlot, p.id) >= 0)) {
+    return '该库存盘已由队友穿戴，请先在队友的逐盘配置中卸下'
+  }
   const ids = build.individual ? build.pieces.map(p=>p.setId) : build.extraPairs
   return ids.some(id => !props.driveDiscs.some(d=>d.id===id)) ? '套装不存在，请重新选择' : ''
 })
@@ -694,6 +700,30 @@ function applyRecognitionToDraft(result: PanelScreenshotRecognition) {
   activeTab.value = 'panel'
 }
 
+const trialResult = ref('')
+watch([buildDraft, selected, draftSkillTalentLevels, entryMode, () => props.finalPanelToken], () => {
+  trialResult.value = ''
+}, { deep:true })
+function compareDraft() {
+  const slot=props.teamSlots[props.activeSlot]
+  const draft=selected.value
+  if (!slot?.discBuild?.individual || props.slotPanels?.[slot.agentId]?.active !== 'affixDerived') {
+    trialResult.value='请先确定导入原有逐盘配置，再试算换盘。'
+    return
+  }
+  const levels=fillSkillTalentLevels(props.skillTalentLevelsByAgent?.[slot.agentId],slot.rank)
+  if(slot.agentId!==draft.agentId||slot.wengineId!==draft.wengineId||slot.rank!==draft.rank||
+    slot.wengineRefine!==draft.wengineRefine||Object.keys(levels).some(k=>levels[k as keyof SkillTalentLevels]!==draftSkillTalentLevels[k as keyof SkillTalentLevels])){
+    trialResult.value='请先确定角色、影画、技能等级和音擎的改动，再单独试算换盘。'
+    return
+  }
+  if(!props.trialDiscs||!discInput.value.discBuild)return
+  try{
+    const {before,after}=props.trialDiscs(discInput.value.discBuild)
+    const diff=after-before
+    trialResult.value='当前流程总伤（角色配置） '+before.toLocaleString()+' → '+after.toLocaleString()+'（'+(diff>0?'+':'')+diff.toLocaleString()+'）'
+  }catch(e){trialResult.value=e instanceof Error?e.message:String(e)}
+}
 /** 点「确定导入」时的校验提示（空就是空：没有实际内容就不写盘、不生成面板） */
 const confirmHint = ref('')
 
@@ -1103,8 +1133,14 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                 :convert-source-marks="draftConvertSourceMarks"
                 :baked-convert-notes="draftImportedConvertNotes"
               >
+                <DiscInventoryPicker v-if="individual && open" v-model="buildDraft" :sets="driveDiscs"
+                  :team="teamSlots" :active="activeSlot" :agents="agents" />
                 <DriveDiscEditor v-model="buildDraft" :sets="driveDiscs" :four="selected.fourPieceId"
                   :two="selected.twoPieceId" :elemental="draftAffixMains.slot5MainStat === 'dmgBonus'" />
+                <div v-if="individual && trialDiscs">
+                  <button type="button" class="entry-mode-tab" :disabled="!!discIssue" @click="compareDraft">试算换盘</button>
+                  <span role="status"> {{trialResult}}</span>
+                </div>
               </SlotPanelEntryForm>
             </div>
           </div>

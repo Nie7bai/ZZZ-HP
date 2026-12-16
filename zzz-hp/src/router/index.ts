@@ -40,6 +40,12 @@ const router = createRouter({
     }),
     ...publicModePanelRouteRecords,
     {
+      path: '/drive-disc-inventory',
+      name: 'drive-disc-inventory',
+      component: () => import('../views/DriveDiscInventoryView.vue'),
+      meta: { title: '驱动盘仓库' },
+    },
+    {
       path: '/defense',
       name: 'defense-select',
       component: () => import('../views/DefenseSelectView.vue'),

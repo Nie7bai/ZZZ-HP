@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { compareEquippedDiscs, type DiscTrial } from '@/utils/discTrial'
 import { additionalPairs } from '@/utils/driveDiscBuild'
 import {
   computed,
@@ -1475,21 +1476,26 @@ const convertSlotIndexes = computed(() => {
   return indexes
 })
 
-function syncBuffDefaultsForSlot(slotIndex: number) {
-  const effects = collectAllBuffEffects(buildBuffCollectContext(slotIndex))
+function syncBuffDefaultsForSlot(slotIndex: number, team = teamSlots, selections = multiSlotBuffSelection) {
+  const effects = collectAllBuffEffects({ ...buildBuffCollectContext(slotIndex), teamSlots: team })
   const attrDefaults =
     panelCalcSectionRef.value?.getAttrDefaultsForSlot?.(slotIndex) ??
     panelCalcSectionRef.value?.convertAttrDefaults ??
     {}
   const defaults = buildDefaultBuffSelection(effects, attrDefaults)
-  mergeDefaultBuffSelectionIntoMulti(multiSlotBuffSelection, slotIndex, effects, defaults)
-  syncTeamProfessionAutoEnabled(
-    multiSlotBuffSelection,
-    slotIndex,
-    effects,
-    teamSlots,
-    agents.value,
-  )
+  mergeDefaultBuffSelectionIntoMulti(selections, slotIndex, effects, defaults)
+  syncTeamProfessionAutoEnabled(selections, slotIndex, effects, team, agents.value)
+}
+
+const trialDiscs: DiscTrial = (build) => {
+  const problem = currentFlowProblem()
+  if (problem) throw Error(problem)
+  return compareEquippedDiscs({
+    contextInput: calculationContextInput.value, externalPanelPolicy: 'configured',
+    mainExternal: null, sourceExtraGains: [], staggerPhase: staggerPhase.value, globalDamageKind: damageKind.value,
+  }, activeSlot.value, build, (team, selections) => {
+    for (const opt of buffPickerSlotOptions.value) syncBuffDefaultsForSlot(opt.index, team, selections)
+  })
 }
 
 watch(teamBuffSignature, () => {
@@ -3407,6 +3413,7 @@ defineExpose({ scrollToSection })
       :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
       :final-panel-preview="activeFinalPanelPreview"
       :final-panel-token="importFinalPanelToken"
+      :trial-discs="trialDiscs"
       :resolve-final-panel="resolveImportFinalPanel"
       :buff-attr-defaults="
         panelCalcSectionRef?.getAttrDefaultsForSlot?.(activeSlot) ??
@@ -3461,6 +3468,7 @@ defineExpose({ scrollToSection })
       :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
       :final-panel-preview="activeFinalPanelPreview"
       :final-panel-token="importFinalPanelToken"
+      :trial-discs="trialDiscs"
       :resolve-final-panel="resolveImportFinalPanel"
       @update:active-panel-source="setSlotPanelActiveSource"
       @select-slot="selectSlot"

@@ -49,12 +49,21 @@ const modes: ModeCard[] = [
     icon: 'M5 4 h14 v16 H5 Z M5 9 h14 M9 9 v11',
   },
   {
+    title: '驱动盘仓库',
+    en: 'DRIVE DISCS',
+    num: '05',
+    path: '/drive-disc-inventory',
+    desc: '管理单盘 · 导入与备份',
+    span: 7,
+    icon: 'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20 M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6',
+  },
+  {
     title: '网站说明',
     en: 'SITE INFO',
-    num: '05',
+    num: '06',
     path: '/about',
     desc: '关于本站 · 网站内容 · 借鉴与参考 · 版权声明',
-    span: 12,
+    span: 5,
     icon: 'M12 3 a9 9 0 1 0 0.01 0 Z M12 11 v6 M12 7.5 v0.5',
   },
 ]
