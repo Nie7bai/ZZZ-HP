@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import DriveDiscEditor from './DriveDiscEditor.vue'
+import { discSelection, discInputs, discBuildError, additionalPairs, type DiscBuild } from '@/utils/driveDiscBuild'
 import { computed, inject, reactive, ref, watch } from 'vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import PanelScreenshotUploadSection from '@/components/calculator/PanelScreenshotUploadSection.vue'
@@ -73,6 +75,7 @@ export type UnifiedPresetConfirmPayload = {
   rank: number
   wengineId: string
   wengineRefine: number
+  discBuild?: import('@/utils/driveDiscBuild').DiscBuild
   twoPieceDriveDiscId: string
   fourPieceDriveDiscId: string
   externalPanel: PanelStats
@@ -101,7 +104,7 @@ const props = defineProps<{
   /** 父级增益/邦布等签名：变化时重算局内预览 */
   finalPanelToken?: string
   /** 用当前草稿局外 + 页级增益上下文实时算局内 */
-  resolveFinalPanel?: (external: PanelStats) => PanelStats | null
+  resolveFinalPanel?: (external: PanelStats, draftSlots?: TeamSlot[]) => PanelStats | null
   /** 高级设置（本页自身增益）里转模用的属性默认值 / 面板取值：与局内 Buff 选择器同一套口径 */
   buffAttrDefaults?: Partial<Record<CharacterAttrKey, number>>
   buffPanelSourceValues?: PanelSourceValues
@@ -161,7 +164,38 @@ const currentAgentId = () => props.teamSlots[props.activeSlot]?.agentId || ''
 const entryMode = ref<Extract<PanelCalcMode, 'panel' | 'affix'> | null>(
   entryModeForAgent(currentAgentId()),
 )
-/** 面板草稿是不是来自截图识别（只用于记录来历，元数据） */
+const buildDraft = ref<DiscBuild>({ individual:false, pieces:[], extraPairs:[] })
+const individual = computed(() => entryMode.value === 'affix' && buildDraft.value.individual)
+const discInput = computed(() => {
+  const draft = buildDraft.value
+  const { twoPieceId, fourPieceId } = selected.value
+  if (individual.value) {
+    const sets = discSelection(draft.pieces)
+    return {
+      twoPieceDriveDiscId: sets.twoPieceDriveDiscId, fourPieceDriveDiscId: sets.fourPieceDriveDiscId,
+      discBuild: { individual: true, pieces: draft.pieces, extraPairs: [] },
+      affixCounts: createEmptyAffixCounts(), affixDriveDiscMainStats: discInputs(draft.pieces),
+    }
+  }
+  const extraPairs = fourPieceId === 'none' && entryMode.value === 'affix'
+    ? draft.extraPairs.filter(id => id && id !== twoPieceId && id !== 'none') : []
+  const element = entryMode.value === 'affix' && draftAffixMains.slot5MainStat === 'dmgBonus' ? draft.element : undefined
+  return {
+    twoPieceDriveDiscId: twoPieceId, fourPieceDriveDiscId: fourPieceId,
+    discBuild: extraPairs.length || element ? { individual: false, pieces: [], extraPairs, element } : undefined,
+    affixCounts: { ...draftAffixCounts }, affixDriveDiscMainStats: { ...draftAffixMains },
+  }
+})
+const discIssue = computed(() => {
+  const build = discInput.value.discBuild
+  if (!build) return ''
+  const error = discBuildError(build)
+  if (error) return error
+  const ids = build.individual ? build.pieces.map(p=>p.setId) : build.extraPairs
+  return ids.some(id => !props.driveDiscs.some(d=>d.id===id)) ? '套装不存在，请重新选择' : ''
+})
+
+/** 仅用于标记截图识别的来历。 */
 let draftFromRecognition = false
 /** 识别写进草稿的那份数值快照：用来区分「识别来的」与「后来手改的」 */
 let recognitionPanelSignature = ''
@@ -199,10 +233,7 @@ const liveFinalPanel = computed(() => {
           slot: {
             agentId: selected.value.agentId,
             wengineId: selected.value.wengineId,
-            twoPieceDriveDiscId: selected.value.twoPieceId,
-            fourPieceDriveDiscId: selected.value.fourPieceId,
-            affixCounts: { ...draftAffixCounts },
-            affixDriveDiscMainStats: { ...draftAffixMains },
+            ...discInput.value,
           },
           agents: props.agents,
           wengines: props.wengines,
@@ -211,7 +242,7 @@ const liveFinalPanel = computed(() => {
       : draftPanelForCalc.value
   // 面板页没填齐 → 不预览：拿半份草稿算出来的局内数字只会误导
   if (!external) return null
-  return props.resolveFinalPanel(external) ?? props.finalPanelPreview ?? null
+  return props.resolveFinalPanel(external, draftTeamSlots.value) ?? props.finalPanelPreview ?? null
 })
 
 /** 草稿装备下的编队（只替换当前编辑槽位） */
@@ -226,8 +257,8 @@ const draftTeamSlots = computed(() => {
           rank: draft.rank,
           wengineId: draft.wengineId,
           wengineRefine: draft.wengineRefine,
-          twoPieceDriveDiscId: draft.twoPieceId,
-          fourPieceDriveDiscId: draft.fourPieceId,
+          ...discInput.value,
+          usesImportedPanel: entryMode.value === 'panel',
         },
   )
 })
@@ -298,12 +329,18 @@ function resetDraftPanelFromSlot() {
    * 空是合法状态（所有者口径 2026-09-12）：没有就是没有，不拿角色基础面板、
    * 也不拿另一份面板来顶替 —— 那些都不是用户导入过的数，填进来会让人以为「已经配好」。
    */
+  const savedBuild = agentId === slot?.agentId ? slot?.discBuild : undefined
+  buildDraft.value = savedBuild ? JSON.parse(JSON.stringify(savedBuild)) : { individual:false,pieces:[],extraPairs:[] }
+  if (savedBuild?.individual) {
+    selected.value.twoPieceId = 'none'
+    selected.value.fourPieceId = 'none'
+  }
   const sources = agentId ? props.slotPanels?.[agentId] : undefined
   Object.assign(draftAffixCounts, createEmptyAffixCounts(), sources?.affixCounts)
   Object.assign(
     draftAffixMains,
     createEmptyAffixDriveDiscMainStats(),
-    sources?.affixDriveDiscMainStats,
+    savedBuild?.individual ? undefined : sources?.affixDriveDiscMainStats,
   )
   Object.assign(
     draftSkillTalentLevels,
@@ -541,8 +578,8 @@ function pickFourPiece(id: string) {
 // --- Summary ---
 const selectedAgent = computed(() => props.agents.find((a) => a.id === selected.value.agentId))
 const selectedWengine = computed(() => props.wengines.find((w) => w.id === selected.value.wengineId))
-const selectedTwoPiece = computed(() => props.driveDiscs.find((d) => d.id === selected.value.twoPieceId))
-const selectedFourPiece = computed(() => props.driveDiscs.find((d) => d.id === selected.value.fourPieceId))
+const selectedTwoPiece = computed(() => props.driveDiscs.find((d) => d.id === discInput.value.twoPieceDriveDiscId))
+const selectedFourPiece = computed(() => props.driveDiscs.find((d) => d.id === discInput.value.fourPieceDriveDiscId))
 
 // --- 高级设置：本页「对自身」的增益（用户口径 2026-10-22） ---
 /**
@@ -613,11 +650,16 @@ const summary = computed(() => {
   if (selectedTwoPiece.value && selectedTwoPiece.value.id !== 'none') {
     discParts.push(`${selectedTwoPiece.value.name}（2件）`)
   }
-  parts.push(discParts.join(' + ') || '未佩戴驱动盘')
+  for (const id of additionalPairs(discInput.value.discBuild)) {
+    discParts.push((props.driveDiscs.find(d=>d.id===id)?.name ?? id) + '（2件）')
+  }
+  parts.push(discParts.join(' + ') || (individual.value && buildDraft.value.pieces.length ? '散搭' : '未佩戴驱动盘'))
   if (!selectedAgent.value) {
     parts.push('面板暂无')
   } else if (entryMode.value === null) {
     parts.push('未选录入方式')
+  } else if (individual.value) {
+    parts.push('已装备 ' + buildDraft.value.pieces.length + ' / 6')
   } else if (entryMode.value === 'affix') {
     const total = Object.values(draftAffixCounts).reduce((sum, n) => sum + (Number(n) || 0), 0)
     parts.push(`词条 ${total} 条`)
@@ -672,6 +714,7 @@ function confirm() {
     return
   }
   // 限制：必须有**这次导入的内容**才写盘 —— 否则会凭空生成一份没有数据的面板
+  if (discIssue.value) return
   let external: PanelStats
   let panelSource: AgentPanelSourceKind
   if (entryMode.value === 'affix') {
@@ -680,10 +723,7 @@ function confirm() {
       slot: {
         agentId: selected.value.agentId,
         wengineId: selected.value.wengineId,
-        twoPieceDriveDiscId: selected.value.twoPieceId,
-        fourPieceDriveDiscId: selected.value.fourPieceId,
-        affixCounts: { ...draftAffixCounts },
-        affixDriveDiscMainStats: { ...draftAffixMains },
+        ...discInput.value,
       },
       agents: props.agents,
       wengines: props.wengines,
@@ -712,11 +752,9 @@ function confirm() {
     rank: selected.value.rank,
     wengineId: selected.value.wengineId,
     wengineRefine: selected.value.wengineRefine,
-    twoPieceDriveDiscId: selected.value.twoPieceId,
-    fourPieceDriveDiscId: selected.value.fourPieceId,
+    ...discInput.value,
+    discBuild: discInput.value.discBuild ? JSON.parse(JSON.stringify(discInput.value.discBuild)) : undefined,
     externalPanel: fillPanelStatsDefaults(external),
-    affixCounts: { ...draftAffixCounts },
-    affixDriveDiscMainStats: { ...draftAffixMains },
     skillTalentLevels: fillSkillTalentLevels(draftSkillTalentLevels, selected.value.rank),
     panelSource,
     panelSourceDetail: draftFromRecognition ? 'screenshot' : 'manual',
@@ -932,7 +970,8 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
             </div>
           </div>
           <div class="tab-grid-wrap">
-            <div class="disc-stack">
+            <p v-if="individual" class="empty-hint">逐盘录入中，套装由各盘件数决定。请在面板页更换单盘。</p>
+            <div v-else class="disc-stack">
               <div class="disc-col">
                 <header class="disc-col-header">
                   <h3>4 件套</h3>
@@ -1057,12 +1096,16 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                 :agent-id="selected.agentId"
                 :agent-rank="selected.rank"
                 :wengine-id="selected.wengineId"
-                :two-piece-id="selected.twoPieceId"
-                :four-piece-id="selected.fourPieceId"
+                :disc-build="discInput.discBuild"
+                :two-piece-id="discInput.twoPieceDriveDiscId"
+                :four-piece-id="discInput.fourPieceDriveDiscId"
                 :final-panel="liveFinalPanel"
                 :convert-source-marks="draftConvertSourceMarks"
                 :baked-convert-notes="draftImportedConvertNotes"
-              />
+              >
+                <DriveDiscEditor v-model="buildDraft" :sets="driveDiscs" :four="selected.fourPieceId"
+                  :two="selected.twoPieceId" :elemental="draftAffixMains.slot5MainStat === 'dmgBonus'" />
+              </SlotPanelEntryForm>
             </div>
           </div>
         </div>
@@ -1072,7 +1115,8 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
           <div class="footer-summary">
             <p class="summary-title">导入预览</p>
             <p class="summary-text">{{ summary }}</p>
-            <p v-if="confirmHint" class="summary-hint">{{ confirmHint }}</p>
+            <p v-if="discIssue" class="summary-hint">{{ discIssue }}</p>
+            <p v-else-if="confirmHint" class="summary-hint">{{ confirmHint }}</p>
           </div>
           <div class="footer-actions">
             <button
@@ -1085,7 +1129,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
               高级设置
             </button>
             <button type="button" class="cancel-btn" @click="open = false">取消</button>
-            <button type="button" class="confirm-btn" :disabled="!canConfirm" @click="confirm">
+            <button type="button" class="confirm-btn" :disabled="!canConfirm || !!discIssue" @click="confirm">
               确定导入
             </button>
           </div>

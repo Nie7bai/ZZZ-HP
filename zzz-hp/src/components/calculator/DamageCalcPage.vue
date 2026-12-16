@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { additionalPairs } from '@/utils/driveDiscBuild'
 import {
   computed,
   nextTick,
@@ -176,10 +177,13 @@ import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
 import { buffMasterDataVersion } from '@/utils/panelBuffCalc'
 
 export interface TeamSlot {
+  /** 只供运行时识别手填面板，存档从激活来源恢复。 */
+  usesImportedPanel?: boolean
   agentId: string
   rank: number
   wengineId: string
   wengineRefine: number
+  discBuild?: import('@/utils/driveDiscBuild').DiscBuild
   twoPieceDriveDiscId: string
   fourPieceDriveDiscId: string
 }
@@ -1097,7 +1101,7 @@ const recordSlotMeta = computed<SkillFlowDamageRecordSlotMeta[]>(() =>
       wengine: wengine?.name,
       wengineRefine: wengine ? slot.wengineRefine : undefined,
       disc4: four?.name,
-      disc2: two?.name,
+      disc2: [two?.name, ...additionalPairs(slot.discBuild).map(id => driveDiscs.value.find(d => d.id === id)?.name)].filter(Boolean).join(' / ') || undefined,
     }
   }),
 )
@@ -1260,6 +1264,7 @@ const teamBuffSignature = computed(() =>
       rank: slot.rank,
       wengineId: slot.wengineId,
       wengineRefine: slot.wengineRefine,
+      discBuild: slot.discBuild,
       twoPieceDriveDiscId: slot.twoPieceDriveDiscId,
       fourPieceDriveDiscId: slot.fourPieceDriveDiscId,
     })),
@@ -1458,7 +1463,7 @@ const buffEnabledCount = computed(() => {
 const convertSlotIndexes = computed(() => {
   void teamSlots.map(
     (slot) =>
-      `${slot.agentId}:${slot.rank}:${slot.wengineId}:${slot.wengineRefine}:${slot.twoPieceDriveDiscId}:${slot.fourPieceDriveDiscId}`,
+      `${slot.agentId}:${slot.rank}:${slot.wengineId}:${slot.wengineRefine}:${JSON.stringify(slot.discBuild)}:${slot.twoPieceDriveDiscId}:${slot.fourPieceDriveDiscId}`,
   )
   const indexes = new Set<number>()
   for (let i = 0; i < teamSlots.length; i++) {
@@ -1716,6 +1721,7 @@ function clearSlot(index: number) {
   slot.rank = 0
   slot.wengineId = 'none'
   slot.wengineRefine = 1
+  delete slot.discBuild
   slot.twoPieceDriveDiscId = 'none'
   slot.fourPieceDriveDiscId = 'none'
   if (oldId && !teamSlots.some((item) => item.agentId === oldId)) {
@@ -1761,6 +1767,7 @@ const stickySlotPanelPreviews = computed(() => {
   void teamSlots.map((s) => [
     s.agentId,
     s.wengineId,
+    s.discBuild,
     s.twoPieceDriveDiscId,
     s.fourPieceDriveDiscId,
   ])
@@ -1808,6 +1815,13 @@ const slotPanelSourceKinds = computed(() =>
   ),
 )
 
+watch([slotPanelSourceKinds, () => teamSlots.map(slot => slot.discBuild)], ([kinds]) => {
+  teamSlots.forEach((slot, i) => {
+    if (kinds[i] === 'imported' && slot.discBuild) slot.usesImportedPanel = true
+    else delete slot.usesImportedPanel
+  })
+}, { immediate: true, flush: 'sync' })
+
 /** 导入弹窗局内预览：随草稿局外 + 当前增益实时重算（对齐改前内嵌面板行为） */
 const importFinalPanelToken = computed(() =>
   JSON.stringify({
@@ -1822,16 +1836,16 @@ const importFinalPanelToken = computed(() =>
   }),
 )
 
-function resolveImportFinalPanel(external: PanelStats): PanelStats | null {
+function resolveImportFinalPanel(external: PanelStats, draftSlots?: TeamSlot[]): PanelStats | null {
   const slotIndex = activeSlot.value
   if (panelCalcMode.value === 'optimal') {
     return (
-      optimalAffixSectionRef.value?.previewFinalPanel?.(external, slotIndex) ??
-      panelCalcSectionRef.value?.previewFinalPanel?.(external, slotIndex) ??
+      optimalAffixSectionRef.value?.previewFinalPanel?.(external, slotIndex, draftSlots) ??
+      panelCalcSectionRef.value?.previewFinalPanel?.(external, slotIndex, draftSlots) ??
       null
     )
   }
-  return panelCalcSectionRef.value?.previewFinalPanel?.(external, slotIndex) ?? null
+  return panelCalcSectionRef.value?.previewFinalPanel?.(external, slotIndex, draftSlots) ?? null
 }
 
 const activeFinalPanelPreview = computed(() => {
@@ -1860,6 +1874,7 @@ function applyUnifiedImport(payload: UnifiedPresetConfirmPayload) {
   slot.rank = payload.rank
   slot.wengineId = payload.wengineId
   slot.wengineRefine = payload.wengineRefine
+  slot.discBuild = payload.discBuild
   slot.twoPieceDriveDiscId = payload.twoPieceDriveDiscId
   slot.fourPieceDriveDiscId = payload.fourPieceDriveDiscId
   const agentId = payload.agentId
@@ -1925,6 +1940,7 @@ function cloneTeamSlots(): DamageCalcHistoryEntry['teamSlots'] {
     rank: slot.rank,
     wengineId: slot.wengineId,
     wengineRefine: slot.wengineRefine,
+    ...(slot.discBuild ? { discBuild: JSON.parse(JSON.stringify(slot.discBuild)) } : {}),
     twoPieceDriveDiscId: slot.twoPieceDriveDiscId || 'none',
     fourPieceDriveDiscId: slot.fourPieceDriveDiscId || 'none',
   }))
@@ -1938,6 +1954,7 @@ function applyTeamSlots(slots: DamageCalcHistoryEntry['teamSlots']) {
     target.rank = slot.rank
     target.wengineId = slot.wengineId
     target.wengineRefine = slot.wengineRefine
+    target.discBuild = slot.discBuild ? JSON.parse(JSON.stringify(slot.discBuild)) : undefined
     target.twoPieceDriveDiscId =
       typeof slot.twoPieceDriveDiscId === 'string' && slot.twoPieceDriveDiscId
         ? slot.twoPieceDriveDiscId

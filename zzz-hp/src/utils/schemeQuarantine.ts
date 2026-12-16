@@ -1,3 +1,4 @@
+import { validSlotDiscs } from './driveDiscBuild'
 import { normalizeFlowVariantArchive } from './skillFlowVariants'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
 import { containsRetiredSkillData } from './retiredSkillFormat'
@@ -61,6 +62,7 @@ export function isUsableScheme(value: unknown): value is DamageCalcHistoryEntry 
     && (value.folder == null || typeof value.folder === 'string')
     && Array.isArray(value.teamSlots)
     && !invalidObjects(value.teamSlots)
+    && value.teamSlots.every(validSlotDiscs)
     && isSchemeRecord(value.panelState)
     && (value.flowVariants !== undefined || usableLegacyFlowSlots(value.slots))
 }

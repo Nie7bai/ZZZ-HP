@@ -21,20 +21,11 @@ import {
 } from '@/utils/calculatorUi'
 
 /** 每条副词条折算数值（可按版本调整） */
-export const AFFIX_VALUE_PER_COUNT = {
-  hpFlat: 112,
-  hpPercent: 3,
-  atkFlat: 19,
-  atkPercent: 3,
-  defFlat: 15,
-  defPercent: 4.8,
-  pen: 9,
-  critRate: 2.4,
-  critDmg: 4.8,
-  mastery: 9,
-} as const satisfies Record<keyof AffixCounts, number>
+export { AFFIX_VALUE_PER_COUNT } from './driveDiscBuild'
+import { AFFIX_VALUE_PER_COUNT, allPairIds, sumDiscs, discInputs, type DiscBuild } from './driveDiscBuild'
 
 export interface AffixDriveDiscSelection {
+  discBuild?: DiscBuild
   twoPieceDriveDiscId: string
   fourPieceDriveDiscId: string
 }
@@ -74,22 +65,10 @@ export function collectAffixTwoPieceMods(
 ): BuffStatModifiers {
   let total = createEmptyBuffStatModifiers()
 
-  const fourDisc =
-    selection.fourPieceDriveDiscId !== 'none'
-      ? driveDiscs.find((item) => item.id === selection.fourPieceDriveDiscId)
-      : undefined
-  const twoDisc =
-    selection.twoPieceDriveDiscId !== 'none'
-      ? driveDiscs.find((item) => item.id === selection.twoPieceDriveDiscId)
-      : undefined
-
-  if (fourDisc) {
-    total = mergeBuffStatModifiers(total, normalizeTwoPieceMods(fourDisc.twoPieceMods))
+  for (const id of allPairIds(selection.fourPieceDriveDiscId, selection.twoPieceDriveDiscId, selection.discBuild)) {
+    const disc = driveDiscs.find(item => item.id === id)
+    if (disc) total = mergeBuffStatModifiers(total, normalizeTwoPieceMods(disc.twoPieceMods))
   }
-  if (twoDisc && twoDisc.id !== fourDisc?.id) {
-    total = mergeBuffStatModifiers(total, normalizeTwoPieceMods(twoDisc.twoPieceMods))
-  }
-
   return total
 }
 
@@ -122,6 +101,7 @@ function sumExternalPercents(
 }
 
 export type TeamSlotAffixPanelInput = {
+  discBuild?: DiscBuild
   agentId?: string | null
   wengineId?: string | null
   twoPieceDriveDiscId?: string | null
@@ -160,15 +140,16 @@ export function computeExternalPanelFromTeamSlot(input: {
     wengineAdvanced: wengine?.advancedStats ?? createEmptyWengineAdvancedStats(),
     affixCounts: {
       ...createEmptyAffixCounts(),
-      ...(input.overrideAffix?.affixCounts ?? slot.affixCounts ?? undefined),
+      ...(input.overrideAffix?.affixCounts ?? (slot.discBuild?.individual ? undefined : slot.affixCounts) ?? undefined),
     },
     driveDiscSelection: {
+      discBuild: slot.discBuild,
       twoPieceDriveDiscId: slot.twoPieceDriveDiscId ?? 'none',
       fourPieceDriveDiscId: slot.fourPieceDriveDiscId ?? 'none',
     },
     driveDiscMainStats: {
       ...createDefaultAffixDriveDiscMainStats(),
-      ...(input.overrideAffix?.affixDriveDiscMainStats ?? slot.affixDriveDiscMainStats ?? undefined),
+      ...(input.overrideAffix?.affixDriveDiscMainStats ?? (slot.discBuild?.individual ? discInputs(slot.discBuild.pieces) : slot.affixDriveDiscMainStats) ?? undefined),
     },
     driveDiscs: input.driveDiscs,
   })
@@ -176,6 +157,9 @@ export function computeExternalPanelFromTeamSlot(input: {
 
 /** 局外里不随词条数变化的部分。改词条时只再套 `applyAffixCountsToFixedParts`。 */
 export type AffixExternalFixedParts = {
+  hpFlat: number
+  atkFlat: number
+  defFlat: number
   agentHp: number
   atkBase: number
   agentDef: number
@@ -224,23 +208,29 @@ export function buildAffixExternalFixedParts(
   const agentBase = input.agentBase ?? createEmptyAgentBasePanel()
   const wengineAdvanced = input.wengineAdvanced ?? createEmptyWengineAdvancedStats()
   const twoPieceMods = collectAffixTwoPieceMods(input.driveDiscs, input.driveDiscSelection)
-  const mainStats = collectAffixDriveDiscMainStatContribution(input.driveDiscMainStats)
-  const externalPercents = sumExternalPercents(0, 0, 0, wengineAdvanced, twoPieceMods, mainStats)
+  const build = input.driveDiscSelection.discBuild
+  const individual = build?.individual ? sumDiscs(build.pieces, input.driveDiscMainStats) : null
+  const sub = individual?.subs ?? createEmptyAffixCounts()
+  const mainStats = individual?.stats ?? collectAffixDriveDiscMainStatContribution(input.driveDiscMainStats)
+  const externalPercents = sumExternalPercents(sub.hpPercent, sub.atkPercent, sub.defPercent, wengineAdvanced, twoPieceMods, mainStats)
   return {
+    hpFlat: individual ? sub.hpFlat : AFFIX_DRIVE_DISC_SLOT_1_HP,
+    atkFlat: individual ? sub.atkFlat : AFFIX_DRIVE_DISC_SLOT_2_ATK,
+    defFlat: individual ? sub.defFlat : AFFIX_DRIVE_DISC_SLOT_3_DEF,
     agentHp: agentBase.hp,
     atkBase: agentBase.atk + input.wengineBaseAtk,
     agentDef: agentBase.def + (input.wengineBaseDef ?? 0),
     fixedHpPercent: externalPercents.hpPercent,
     fixedAtkPercent: externalPercents.atkPercent,
     fixedDefPercent: externalPercents.defPercent,
-    critRate: agentBase.critRate + wengineAdvanced.critRate + twoPieceMods.critRate + mainStats.critRate,
-    critDmg: agentBase.critDmg + wengineAdvanced.critDmg + twoPieceMods.critDmg + mainStats.critDmg,
+    critRate: sub.critRate + agentBase.critRate + wengineAdvanced.critRate + twoPieceMods.critRate + mainStats.critRate,
+    critDmg: sub.critDmg + agentBase.critDmg + wengineAdvanced.critDmg + twoPieceMods.critDmg + mainStats.critDmg,
     dmgBonus: agentBase.dmgBonus + twoPieceMods.dmgBonus + mainStats.dmgBonus,
     reduceDefense: twoPieceMods.reduceDefense,
     penRate: agentBase.penRate + wengineAdvanced.penRate + twoPieceMods.penRate + mainStats.penRate,
-    pen: agentBase.pen,
+    pen: sub.pen + agentBase.pen,
     resPen: twoPieceMods.resPen,
-    mastery: agentBase.mastery + wengineAdvanced.mastery + twoPieceMods.mastery + mainStats.mastery,
+    mastery: sub.mastery + agentBase.mastery + wengineAdvanced.mastery + twoPieceMods.mastery + mainStats.mastery,
     anomalyControl: agentBase.anomalyControl == null ? null :
       agentBase.anomalyControl *
         (1 +
@@ -303,17 +293,17 @@ export function applyAffixCountsToFixedParts(
     hp: roundPanelValue(
       parts.agentHp * (1 + hpPercent / 100) +
         affixStatTotal(counts.hpFlat, valuePerCount.hpFlat) +
-        AFFIX_DRIVE_DISC_SLOT_1_HP,
+        parts.hpFlat,
     ),
     atk: roundPanelValue(
       parts.atkBase * (1 + atkPercent / 100) +
         affixStatTotal(counts.atkFlat, valuePerCount.atkFlat) +
-        AFFIX_DRIVE_DISC_SLOT_2_ATK,
+        parts.atkFlat,
     ),
     def: roundPanelValue(
       parts.agentDef * (1 + defPercent / 100) +
         affixStatTotal(counts.defFlat, valuePerCount.defFlat) +
-        AFFIX_DRIVE_DISC_SLOT_3_DEF,
+        parts.defFlat,
     ),
     critRate: roundPanelValue(
       parts.critRate + affixStatTotal(counts.critRate, valuePerCount.critRate),

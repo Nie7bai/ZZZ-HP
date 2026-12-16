@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { additionalPairs, allPairIds, hypotheticalDiscBuild } from '@/utils/driveDiscBuild'
 import { attributeWarnings, compareAttributes, withConstraintEvents,
   type AffixAttributeLimit, type AttributeComparison } from '@/utils/affixAttributeLimits'
 import { prepareFlowObjective, type AffixFlow } from '@/utils/affixFlowObjective'
@@ -522,7 +523,13 @@ const affixLibraryValuePerCount = computed(() =>
 
 const analysisContextInput = computed(() => ({
     isMb: isMb.value,    isFengYu: isFengYu.value,
-    teamSlots: props.teamSlots,
+    teamSlots: sectionMode.value === 'sweep' && sweepPanelSource.value === 'initial'
+      ? props.teamSlots.map((slot, index) => {
+          if (index !== mainSlotIndex.value || !slot.discBuild) return slot
+          const extraPairs = additionalPairs(slot.discBuild)
+          return { ...slot, discBuild: { individual: false, pieces: [], extraPairs } }
+        })
+      : props.teamSlots,
     agents: props.agents,
     wengines: props.wengines,
     bangboo: selectedBangboo.value,
@@ -2331,7 +2338,7 @@ const comboUnavailableReason = computed(() => {
     return '置换需要原配装。请在角色配置中启用词条导入，或在扫掠中选择初始面板进行假设试算。'
   }
   if (!mainAgent.value || (slot.wengineId !== 'none' && !props.wengines.some(item => item.id === slot.wengineId))
-    || [slot.twoPieceDriveDiscId, slot.fourPieceDriveDiscId].some(id =>
+    || allPairIds(slot.fourPieceDriveDiscId, slot.twoPieceDriveDiscId, slot.discBuild).some(id =>
       id !== 'none' && !props.driveDiscs.some(item => item.id === id))) {
     return '角色、音擎或驱动盘套装数据缺失，请确认配装。'
   }
@@ -3191,10 +3198,14 @@ function evaluateMainStatComboDamage(
     return assess(baseline)
   }
 
+  const discBuild = hypotheticalDiscBuild(ctx.driveDiscSelection.discBuild, mainStats.slot5MainStat)
+  const teamSlots = ctx.panelContext.teamSlots.map((slot,index) => index === ctx.panelContext.mainSlotIndex
+    ? { ...slot, discBuild, twoPieceDriveDiscId: nextTwoPieceId } : slot)
   const candidate = {
     ...ctx,
+    panelContext: { ...ctx.panelContext, teamSlots },
     driveDiscMainStats: { ...mainStats },
-    driveDiscSelection: { ...ctx.driveDiscSelection, twoPieceDriveDiscId: nextTwoPieceId },
+    driveDiscSelection: { ...ctx.driveDiscSelection, discBuild, twoPieceDriveDiscId: nextTwoPieceId },
   }
   // 初始面板由求值器推导。词条面板先按原副词条重建，选中柱的增量只在求值时加一次。
   if (ctx.mainBaseExternalPanel) {
@@ -3393,11 +3404,11 @@ defineExpose({
    */
 })
 
-function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats | null {
+function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots = props.teamSlots): PanelStats | null {
   const index = slotIndex ?? mainSlotIndex.value
   if (index < 0 || index >= props.teamSlots.length) return null
-  const agentId = props.teamSlots[index]?.agentId
-  return createBuffCalculationRuntime({ contextInput: { ...analysisContextInput.value,
+  const agentId = teamSlots[index]?.agentId
+  return createBuffCalculationRuntime({ contextInput: { ...analysisContextInput.value, teamSlots,
     activeSlotPanels: { ...effectiveAnomalySlotPanels.value, ...(agentId ? { [agentId]: fillPanelStatsDefaults(external) } : {}) },
   }, externalPanelPolicy: 'configured', mainExternal: null, sourceExtraGains: [],
     staggerPhase: props.staggerPhase, globalDamageKind: props.damageKind,

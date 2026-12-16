@@ -1,3 +1,4 @@
+import { additionalPairs } from './driveDiscBuild'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
 
 interface CatalogImageName {
@@ -26,7 +27,14 @@ export function summarizeSchemeTeam(slots: DamageCalcHistoryEntry['teamSlots'], 
     const four = catalog.driveDiscs.get(slot.fourPieceDriveDiscId)
     const two = catalog.driveDiscs.get(slot.twoPieceDriveDiscId)
     const sets = four && two && slot.fourPieceDriveDiscId !== slot.twoPieceDriveDiscId ? { four, two } : null
-    return [{ index, badge, agent, rank, engine, equipped, refine, sets }]
+    const otherSets = slot.discBuild && !sets
+      ? [four && { ...four, count:4 }, two && { ...two, count:2 },
+        ...additionalPairs(slot.discBuild).map(id => {
+          const disc = catalog.driveDiscs.get(id)
+          return disc && { ...disc, count:2 }
+        })].filter(item => !!item)
+      : []
+    return [{ index, badge, agent, rank, engine, equipped, refine, sets, otherSets }]
   })
 }
 

@@ -3636,6 +3636,7 @@ export function buildOptimalEvalContext(input: {
     wengineBaseDef: mainWengine?.baseDef ?? 0,
     wengineAdvanced: mainWengine?.advancedStats ?? createEmptyWengineAdvancedStats(),
     driveDiscSelection: {
+      discBuild: mainSlot.discBuild,
       twoPieceDriveDiscId: mainSlot.twoPieceDriveDiscId,
       fourPieceDriveDiscId: mainSlot.fourPieceDriveDiscId,
     },

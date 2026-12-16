@@ -191,6 +191,8 @@ export function buildSkillFlowHitContextSignature(input: SkillFlowHitContextInpu
       slot.rank,
       slot.wengineId,
       slot.wengineRefine,
+      slot.usesImportedPanel,
+      slot.discBuild,
       slot.twoPieceDriveDiscId,
       slot.fourPieceDriveDiscId,
     ]),

@@ -657,13 +657,13 @@ function loadSnapshot(
 }
 
 /** 导入草稿等场景：用指定局外 + 当前增益上下文实时算局内 */
-function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats | null {
+function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots = props.teamSlots): PanelStats | null {
   const index = slotIndex ?? mainSlotIndex.value
   if (index < 0 || index >= props.teamSlots.length) return null
   try {
-    const agentId = props.teamSlots[index]?.agentId
+    const agentId = teamSlots[index]?.agentId
     const activeSlotPanels = { ...resolvedActiveSlotPanels.value, ...(agentId ? { [agentId]: fillPanelStatsDefaults(external) } : {}) }
-    return createBuffCalculationRuntime({ contextInput: { ...calculationContextInput.value, activeSlotPanels },
+    return createBuffCalculationRuntime({ contextInput: { ...calculationContextInput.value, teamSlots, activeSlotPanels },
       externalPanelPolicy: 'configured', mainExternal: null, sourceExtraGains: [], staggerPhase: props.staggerPhase,
       globalDamageKind: props.damageKind,
     }).getGlobalPanelStages(index).finalBreakdown.finalPanel

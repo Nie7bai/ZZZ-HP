@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { additionalPairs } from '@/utils/driveDiscBuild'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import EquipPickerModal from '@/components/calculator/EquipPickerModal.vue'
 import FlowCalculationDetail from '@/components/calculator/FlowCalculationDetail.vue'
@@ -300,7 +301,7 @@ async function start() {
     enemy: [enemy.bossName || `敌人 Lv.${enemy.level}`, ...(captured.context.environmentBuffs ?? []).map(buff => buff.name)].join(' · '),
     roles: props.roles.map(member => {
       const memberSlot = captured.context.teamSlots[member.slot]
-      const discs = [memberSlot?.fourPieceDriveDiscId, memberSlot?.twoPieceDriveDiscId]
+      const discs = [memberSlot?.fourPieceDriveDiscId, memberSlot?.twoPieceDriveDiscId, ...additionalPairs(memberSlot?.discBuild)]
         .map(id => captured.context.driveDiscs.find(disc => disc.id === id)?.name).filter((name): name is string => Boolean(name))
       const weapon = props.wengines.find(item => item.id === member.wengineId)?.name ?? '无音擎'
       const weaponLabel = refinementOnly && member.slot === slot ? `${weapon} · 精 1～5`

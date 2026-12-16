@@ -1,3 +1,4 @@
+import { withoutDiscSubs } from './driveDiscBuild'
 import { createEmptyAffixCounts, type AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import type { ExtraBuffApplySlot } from '@/types/extraBuff'
 import {
@@ -117,7 +118,7 @@ export async function optimizeDamageComparisonRow(
   const isFengYu = agent.profession === '锋御'
   const testedPanel = settings.startFrom === 'reallocate'
     ? computeExternalPanelFromTeamSlot({
-      slot, agents: originalContext.agents, wengines: originalContext.wengines, driveDiscs: originalContext.driveDiscs,
+      slot: { ...slot, discBuild: withoutDiscSubs(slot.discBuild) }, agents: originalContext.agents, wengines: originalContext.wengines, driveDiscs: originalContext.driveDiscs,
       overrideAffix: { affixCounts: createEmptyAffixCounts(), affixDriveDiscMainStats: mains },
     })
     : originalContext.activeSlotPanels?.[slot.agentId]

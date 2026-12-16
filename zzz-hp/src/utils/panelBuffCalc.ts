@@ -1,3 +1,4 @@
+import { additionalPairs, discMainValue, maxElementBonus, type DiscBuild } from './driveDiscBuild'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import { toRaw } from 'vue'
 import {
@@ -197,6 +198,7 @@ function collectTwoPieceBlockEntries(disc: DriveDiscBuffDoc) {
 }
 
 export interface DriveDiscSelection {
+  discBuild?: DiscBuild
   twoPieceId: string
   fourPieceId: string
 }
@@ -1646,8 +1648,10 @@ export function collectSlotDriveDiscEffects(
       pushTwoPiece(fourDisc)
       effects.push(...collectEffectsFromPack(fourDisc.fourPieceBuffs))
     }
-    if (twoDisc && twoDisc.id !== fourDisc?.id) {
-      pushTwoPiece(twoDisc)
+    if (twoDisc && twoDisc.id !== fourDisc?.id) pushTwoPiece(twoDisc)
+    for (const id of additionalPairs(selection.discBuild)) {
+      const extra = driveDiscs.find(item => item.id === id)
+      if (extra) pushTwoPiece(extra)
     }
     return effects
   }
@@ -1694,6 +1698,7 @@ export function collectTeamDriveDiscMods(
       collectSlotDriveDiscMods(
         driveDiscs,
         {
+          discBuild: slot.discBuild,
           twoPieceId: slot.twoPieceDriveDiscId,
           fourPieceId: slot.fourPieceDriveDiscId,
         },
@@ -1843,6 +1848,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
     }
 
     const selection = {
+      discBuild: slot.discBuild,
       twoPieceId: slot.twoPieceDriveDiscId,
       fourPieceId: slot.fourPieceDriveDiscId,
     }
@@ -1850,10 +1856,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
       selection.fourPieceId !== 'none'
         ? ctx.driveDiscs.find((item) => item.id === selection.fourPieceId)
         : undefined
-    const twoDisc =
-      selection.twoPieceId !== 'none'
-        ? ctx.driveDiscs.find((item) => item.id === selection.twoPieceId)
-        : undefined
+
     const group = isMain ? '自身驱动盘' : '队友驱动盘'
     const sourceKey = `drive-disc-${index}`
 
@@ -1898,8 +1901,10 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
         }
       }
     }
-    if (twoDisc && twoDisc.id !== fourDisc?.id) {
-      const twoKey = `${sourceKey}-2set`
+    for (const id of new Set([selection.twoPieceId, ...additionalPairs(selection.discBuild)])) {
+      const twoDisc = ctx.driveDiscs.find(item => item.id === id)
+      if (!twoDisc || id === 'none' || id === fourDisc?.id) continue
+      const twoKey = sourceKey + '-2set' + (id === selection.twoPieceId ? '' : '-' + id)
       for (const entry of collectTwoPieceBlockEntries(twoDisc)) {
         for (const effect of entry.effects.filter(matchesTarget)) {
           collected.push({
@@ -2472,6 +2477,8 @@ function teamSlotsKey(teamSlots: readonly TeamSlot[]): string {
         slot.rank,
         slot.wengineId,
         slot.wengineRefine,
+        slot.usesImportedPanel,
+        JSON.stringify(slot.discBuild),
         slot.twoPieceDriveDiscId,
         slot.fourPieceDriveDiscId,
       ].join(','),
@@ -3291,6 +3298,15 @@ export function computePanelStages(
   ctx: PanelCalcContext,
   options?: ComputeFinalPanelOptions,
 ): PanelStages {
+  const slot = ctx.teamSlots[ctx.mainSlotIndex]
+  const build = slot?.usesImportedPanel ? undefined : slot?.discBuild
+  if (build) {
+    const fifth = build.individual ? build.pieces.find(p => p.slot === 5 && p.main === 'dmgBonus') : undefined
+    const element = fifth?.element ?? build.element
+    if (element && element !== (ctx.skillContext?.element || resolveBeneficiaryElement(ctx))) {
+      rawExternalPanel = { ...rawExternalPanel, dmgBonus: rawExternalPanel.dmgBonus - (fifth ? discMainValue(fifth) : maxElementBonus) }
+    }
+  }
   if (options?.trace ?? ctx.trace) return computeTracedPanelStages(rawExternalPanel, ctx, options)
   const externalPanel = fillPanelStatsDefaults(rawExternalPanel)
   const includeDetails = options?.includeDetails !== false

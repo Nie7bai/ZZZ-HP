@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { additionalPairs } from '@/utils/driveDiscBuild'
 import { computed, onUnmounted, ref } from 'vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
@@ -162,8 +163,13 @@ function identityLinesOf(index: number): string[] {
   const four = discOf(slot.fourPieceDriveDiscId)
   const two = discOf(slot.twoPieceDriveDiscId)
   if (four?.name) discParts.push(`4件套 ${four.name}`)
+  for (const id of additionalPairs(slot.discBuild)) {
+    const extra = discOf(id)
+    if (extra) discParts.push('2件套 ' + extra.name)
+  }
   if (two?.name) discParts.push(`2件套 ${two.name}`)
-  lines.push(discParts.length ? discParts.join(' · ') : '未选驱动盘')
+  const pieces = slot.discBuild?.pieces.length ?? 0
+  lines.push(discParts.length ? discParts.join(' · ') : pieces ? '散搭 ' + pieces + ' 件' : '未选驱动盘')
   return lines
 }
 
@@ -299,14 +305,19 @@ const identityChips = computed<IdentityChip[]>(() => {
   if (two) {
     chips.push({ key: 'disc2', tag: '2件套', text: two, hint: `2 件驱动盘：${two}`, kind: 'disc' })
   }
-  if (!four && !two) {
+  for (const id of additionalPairs(activeSlot.value?.discBuild)) {
+    const extra = discOf(id)
+    if (extra) chips.push({ key: 'pair-' + id, tag: '2件套', text: extra.name, hint: extra.name, kind: 'disc' })
+  }
+  if (!chips.some(chip => chip.kind === 'disc')) {
+    const pieces = activeSlot.value?.discBuild?.pieces.length ?? 0
     chips.push({
       key: 'disc-none',
       tag: '驱动盘',
-      text: '未选',
-      hint: '未选驱动盘：点右侧「导入」选择',
+      text: pieces ? '散搭 ' + pieces + ' 件' : '未选',
+      hint: pieces ? '当前未凑齐套装' : '未选驱动盘：点右侧「导入」选择',
       kind: 'disc',
-      warn: true,
+      warn: !pieces,
     })
   }
   return chips

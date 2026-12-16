@@ -76,6 +76,7 @@ export interface DamageCalcTeamSlotSnapshot {
   rank: number
   wengineId: string
   wengineRefine: number
+  discBuild?: import('@/utils/driveDiscBuild').DiscBuild
   twoPieceDriveDiscId: string
   fourPieceDriveDiscId: string
   /** @deprecated 已迁入 `slotPanels[agentId].affixDriveDiscMainStats`（v4 迁移时清除） */

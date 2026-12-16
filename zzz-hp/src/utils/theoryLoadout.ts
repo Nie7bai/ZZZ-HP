@@ -27,7 +27,7 @@ interface TheoryOptions extends Partial<AffixSearchParams> {
 // 套装影响局外面板，也影响事件的增益目录。两处必须使用同一对套装。
 export function theoryContext(ctx: OptimalEvalContext, pair: Pair): OptimalEvalContext {
   const panel = ctx.panelContext
-  const teamSlots = panel.teamSlots.map((slot, i) => i === panel.mainSlotIndex ? { ...slot, ...pair } : slot)
+  const teamSlots = panel.teamSlots.map((slot, i) => i === panel.mainSlotIndex ? { ...slot, discBuild: undefined, ...pair } : slot)
   return {
     ...ctx, mainBaseExternalPanel: null, driveDiscSelection: pair,
     driveDiscMainStats: { slot4MainStat: '', slot5MainStat: '', slot6MainStat: '' },

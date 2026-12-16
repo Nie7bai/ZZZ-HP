@@ -357,6 +357,7 @@ export function buildSchemeListEntry(entry: DamageCalcHistoryEntry, revision: nu
       rank: slot.rank,
       wengineId: slot.wengineId,
       wengineRefine: slot.wengineRefine,
+      ...(slot.discBuild ? { discBuild: JSON.parse(JSON.stringify(slot.discBuild)) } : {}),
       twoPieceDriveDiscId: slot.twoPieceDriveDiscId,
       fourPieceDriveDiscId: slot.fourPieceDriveDiscId,
     })),

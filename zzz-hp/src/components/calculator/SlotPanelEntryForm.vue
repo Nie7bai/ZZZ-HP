@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { additionalPairs, discInputs } from '@/utils/driveDiscBuild'
 import { computed, watch } from 'vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import type { AgentBuffDoc, CharacterAttrKey, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
@@ -48,6 +49,7 @@ const props = defineProps<{
   /** 当前槽位影画，决定技能等级上下限 */
   agentRank?: number
   wengineId: string
+  discBuild?: import('@/utils/driveDiscBuild').DiscBuild
   twoPieceId: string
   fourPieceId: string
   /** 当前槽位局内最终面板（只读预览；随局外草稿与增益实时更新） */
@@ -109,10 +111,11 @@ const derivedExternal = computed(() =>
     slot: {
       agentId: props.agentId,
       wengineId: props.wengineId,
+      discBuild: props.discBuild,
       twoPieceDriveDiscId: props.twoPieceId,
       fourPieceDriveDiscId: props.fourPieceId,
-      affixCounts: affixCounts.value,
-      affixDriveDiscMainStats: affixDriveDiscMainStats.value,
+      affixCounts: props.discBuild?.individual ? undefined : affixCounts.value,
+      affixDriveDiscMainStats: props.discBuild?.individual ? discInputs(props.discBuild.pieces) : affixDriveDiscMainStats.value,
     },
     agents: props.agents,
     wengines: props.wengines,
@@ -131,6 +134,10 @@ const driveDiscSummary = computed(() => {
   const parts: string[] = []
   if (four) parts.push(`4件：${four}`)
   if (two && two !== four) parts.push(`2件：${two}`)
+  for (const id of additionalPairs(props.discBuild)) {
+    const disc = props.driveDiscs.find(d => d.id === id)
+    if (disc) parts.push('2件：' + disc.name)
+  }
   return parts.length ? parts.join(' · ') : '未选择驱动盘（请先在「驱动盘」Tab 选择）'
 })
 
@@ -265,7 +272,8 @@ function formatValue(key: keyof PanelStats, value: number | null) {
       </div>
     </section>
 
-    <section class="panel-block">
+    <slot v-if="isAffixMode" />
+    <section v-if="!discBuild?.individual" class="panel-block">
       <header class="panel-block-header">
         <h3>驱动盘主属性</h3>
         <p>
@@ -307,7 +315,7 @@ function formatValue(key: keyof PanelStats, value: number | null) {
       </div>
     </section>
 
-    <section v-if="isAffixMode" class="panel-block">
+    <section v-if="isAffixMode && !discBuild?.individual" class="panel-block">
       <header class="panel-block-header">
         <h3>
           词条数
