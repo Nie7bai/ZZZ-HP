@@ -54,7 +54,9 @@ import {
   DRIVE_DISC_SLOT_4_OPTIONS,
   DRIVE_DISC_SLOT_5_OPTIONS,
   DRIVE_DISC_SLOT_6_OPTIONS,
+  getUnusableAffixDriveDiscMainSlots,
 } from '@/utils/affixDriveDiscConfig'
+import { computeExternalPanelFromAffixes } from '@/utils/affixPanelCalc'
 import {
   createEmptyBuffStatModifiers,
   createEmptyRefinementMods,
@@ -62,7 +64,7 @@ import {
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { type DamageEnemyInput } from '@/utils/enemyResistance'
 import { ANOMALY_CONSTRAINTS, BENEFIT_CURVE_MAX_ADDED, DIRECT_CONSTRAINTS, buildOptimalEvalContext, canReuseDirectSweepStructure, computeBenefitCurves, computeDiffAnalysis, computeEventAffixImpact, evaluateAffixCounts, evaluateAffixCountsForSweep, clearAffixEvalCache, buildDirectAffixCounts, buildAnomalyAffixCounts, flatStatLabel, outPercentLabel, outPercentFromAffixCounts, sweepAnomalyDamageAsync, sweepDirectDamageAsync, validateAnomalyAlloc, validateDirectAlloc, type AnomalyAllocState, type AnomalySweepPoint, type DirectAllocState, type DirectSweepPoint, type OptimalDamageKind, type OptimalEventAffixImpact, type OptimalEventDamageLine, yieldToMain } from '@/utils/optimalAffixAlloc'
-import { remapImportedPanelViaEffects } from '@/utils/panelPipeline'
+
 import EquipPickerModal from '@/components/calculator/EquipPickerModal.vue'
 import { type ConvertSlotPanels } from '@/utils/panelBuffCalc'
 
@@ -221,7 +223,7 @@ const sweepDamageKind = ref<OptimalDamageKind | null>(null)
  * - `imported`（默认）：现行链路 —— 基准 = 导入的激活局外面板，词条叠加其上；
  * - `initial`：**初始面板** —— 主 C 基准用全 0 空面板（没有导入贡献），
  *   柱图数值 = 角色基础属性 + 音擎 + 当前 456 主属性 + 扫掠词条本身；
- *   队友/转模槽位同样给空面板（他们的录入面板不参与）。
+ *   队友沿用各自激活的面板。
  */
 const sweepPanelSource = ref<'imported' | 'initial'>('imported')
 
@@ -390,9 +392,10 @@ watch(
  *   不在这条链路上改主属性，避免"改了 456 但面板数字不动"的歧义。
  */
 const activeDriveDiscMainStats = computed<AffixDriveDiscMainStats>(() => {
-  if (sectionMode.value !== 'sweep') return driveDiscMainStats.value
-  if (sweepPanelSource.value === 'initial') return sweepMainStats.value
-  return driveDiscMainStats.value
+  return sectionMode.value === 'sweep' ? sweepBaselineMainStats.value : driveDiscMainStats.value
+})
+const sweepBaselineMainStats = computed(() => {
+  return sweepPanelSource.value === 'initial' ? sweepMainStats.value : driveDiscMainStats.value
 })
 
 /** 扫掠 456 是否可编辑：只有「初始面板」口径允许改 */
@@ -2304,7 +2307,7 @@ const affixAllocEval = computed(() => {
 
 /**
  * 主属性组合试算 / 排行的副词条基线：
- * - 词条分析页独立模块：零副词条；有导入面板时在面板上反推换主属性/2 件套（不叠求解词条）
+ * - 词条分析页沿用原配装，不叠加求解词条。
  * - 扫掠柱图：沿用 analysisCounts（点柱 / 预览）
  */
 const comboBaselineCounts = computed(() => {
@@ -2314,11 +2317,44 @@ const comboBaselineCounts = computed(() => {
   return analysisCounts.value
 })
 
+// 只允许显式的初始面板，或能从原配装完整复现的词条面板。
+const comboUnavailableReason = computed(() => {
+  const ctx = evalCtx.value
+  const slot = mainSlot.value
+  const initial = sectionMode.value === 'sweep' && sweepPanelSource.value === 'initial'
+  const source = props.slotPanels?.[slot.agentId]
+  if (!initial && resolveActivePanelSourceKind(source) !== 'affixDerived') {
+    return '置换需要原配装。请在角色配置中启用词条导入，或在扫掠中选择初始面板进行假设试算。'
+  }
+  if (!mainAgent.value || (slot.wengineId !== 'none' && !props.wengines.some(item => item.id === slot.wengineId))
+    || [slot.twoPieceDriveDiscId, slot.fourPieceDriveDiscId].some(id =>
+      id !== 'none' && !props.driveDiscs.some(item => item.id === id))) {
+    return '角色、音擎或驱动盘套装数据缺失，请确认配装。'
+  }
+  const mains = initial ? ctx.driveDiscMainStats : source?.affixDriveDiscMainStats
+  const missing = getUnusableAffixDriveDiscMainSlots(mains)
+  if (missing.length) return `请补全 ${missing.join('、')} 号位主属性后再试算。`
+  if (initial) return ''
+
+  const counts = source?.affixCounts
+  if (!counts || (Object.keys(createEmptyAffixCounts()) as (keyof AffixCounts)[])
+    .some(key => !Number.isFinite(counts[key]) || counts[key] < 0)) {
+    return '原配装的副词条不完整，请重新确认词条导入。'
+  }
+  const base = ctx.mainBaseExternalPanel
+  const original = computeExternalPanelFromAffixes({ ...ctx, affixCounts: counts })
+  if (!base || (Object.keys(original) as (keyof PanelStats)[]).some(key => original[key] !== base[key])) {
+    return '当前配装与已保存面板不一致，请核对装备并重新确认词条导入。'
+  }
+  return ''
+})
+
 const comboBaselineReady = computed(() => {
+  if (comboUnavailableReason.value) return false
   if (sectionMode.value === 'allocation') {
     return hasEventMode.value
   }
-  return Boolean(analysisCounts.value && analysisEval.value)
+  return !sweepNeedsCommit.value && Boolean(analysisCounts.value && analysisEval.value)
 })
 
 // 两个来源的面板就绪 / 失效时上报给页级（招式流程三选项据此启用与判过期；
@@ -2697,6 +2733,7 @@ watch(
 )
 
 function mainStatDiffBuilder() {
+  if (!comboBaselineReady.value) return null
   const counts = analysisCounts.value
   if (!counts || !analysisEval.value) return null
   // 与组合试算同一口径：现场按当前主属性重算，避免扫掠快照/无 hits 面板口径错位
@@ -2814,11 +2851,11 @@ function recomputeDiffAnalysis() {
 }
 
 function loadMainStatDiff() {
-  if (!analysisCounts.value || !analysisEval.value) return
+  if (!comboBaselineReady.value) return
   mainStatDiffLoading.value = true
   window.setTimeout(() => {
     mainStatDiff.value = mainStatDiffBuilder()
-    showMainStatDiff.value = true
+    showMainStatDiff.value = mainStatDiff.value !== null
     mainStatDiffLoading.value = false
   }, 0)
 }
@@ -2855,7 +2892,7 @@ function loadCombinedMainStatRankings() {
   combinedMainStatRankingsLoading.value = true
   window.setTimeout(() => {
     mainCombo.value.rankings = buildCombinedMainStatRankings()
-    mainCombo.value.showRankings = true
+    mainCombo.value.showRankings = mainCombo.value.rankings.length > 0
     mainCombo.value.rankingsExpanded = true
     combinedMainStatRankingsLoading.value = false
   }, 0)
@@ -2882,6 +2919,16 @@ const diffWatchFingerprint = computed(() =>
     configuration: sweepConfigFingerprint.value,
   }),
 )
+
+// 两个入口保留各自草稿，来源改变时两边都不能继续使用旧排行。
+watch([panelSourceSignature, sweepPanelSource, () => resolveActivePanelSourceKind(props.slotPanels?.[mainSlot.value.agentId])], () => {
+  for (const state of [allocationMainCombo, sweepMainCombo]) {
+    state.showRankings = false
+    state.rankings = []
+  }
+  mainStatDiff.value = null
+  showMainStatDiff.value = false
+})
 
 watch(diffWatchFingerprint, () => {
   if (detailTab.value === 'diff') scheduleDiffRecompute()
@@ -2973,28 +3020,14 @@ watch(
   { immediate: true },
 )
 
-/** 扫掠柱图草稿跟随「扫掠独立 4/5/6 + 当前 2 件套」（用户调扫掠 456 后草稿回到该 456） */
 watch(
-  () => [
-    sweepMainStats.value.slot4MainStat,
-    sweepMainStats.value.slot5MainStat,
-    sweepMainStats.value.slot6MainStat,
-    currentTwoPieceId.value,
-  ],
-  () => {
-    syncMainComboDraftFromCurrent(
-      sweepMainCombo,
-      sweepMainStats.value,
-      currentTwoPieceId.value,
-    )
-  },
-  { immediate: true },
+  [sweepBaselineMainStats, currentTwoPieceId],
+  ([mains, twoPieceId]) => syncMainComboDraftFromCurrent(sweepMainCombo, mains, twoPieceId),
+  { immediate: true, deep: true },
 )
 
 function resetCombinedMainStatDraft() {
-  const mains =
-    sectionMode.value === 'sweep' ? sweepMainStats.value : driveDiscMainStats.value
-  syncMainComboDraftFromCurrent(mainCombo.value, mains, currentTwoPieceId.value)
+  syncMainComboDraftFromCurrent(mainCombo.value, activeDriveDiscMainStats.value, currentTwoPieceId.value)
 }
 
 function applyCombinedMainStatRanking(row: {
@@ -3010,73 +3043,35 @@ function applyCombinedMainStatRanking(row: {
   state.twoPieceId = state.rankingTwoPieceId
 }
 
+
+
 function evaluateMainStatComboDamage(
   mainStats: AffixDriveDiscMainStats,
   counts: AffixCounts,
   twoPieceId?: string,
 ) {
   const ctx = evalCtx.value
+  const current = ctx.driveDiscMainStats
   const nextTwoPieceId = twoPieceId ?? ctx.driveDiscSelection.twoPieceDriveDiscId
-  /**
-   * 词条分析页 + 已有导入局外：撤掉当前 4/5/6（及 2 件套）效果，再加上试算组合。
-   * 不改收益表 / 求解器，也不动扫掠柱图（仍走下方「清基准重推」）。
-   */
-  if (sectionMode.value === 'allocation' && ctx.mainBaseExternalPanel) {
-    const remapped = remapImportedPanelViaEffects({
-      panel: ctx.mainBaseExternalPanel,
-      fromMains: driveDiscMainStats.value,
-      toMains: {
-        slot4MainStat: mainStats.slot4MainStat,
-        slot5MainStat: mainStats.slot5MainStat,
-        slot6MainStat: mainStats.slot6MainStat,
-      },
-      fromTwoPieceId: currentTwoPieceId.value,
-      toTwoPieceId: nextTwoPieceId,
-      fourPieceDriveDiscId: ctx.driveDiscSelection.fourPieceDriveDiscId,
-      driveDiscs: ctx.driveDiscs,
-      agentHp: ctx.agentBase.hp,
-      atkBase: ctx.agentBase.atk + ctx.wengineBaseAtk,
-      agentDef: ctx.agentBase.def + (ctx.wengineBaseDef ?? 0),
-      anomalyControlBase: ctx.agentBase.anomalyControl,
-      energyRegenBase: ctx.agentBase.energyRegen,
-    })
-    const evaled = evaluateAffixCounts(
-      {
-        ...ctx,
-        mainBaseExternalPanel: remapped,
-        driveDiscMainStats: {
-          ...ctx.driveDiscMainStats,
-          ...mainStats,
-        },
-        driveDiscSelection: {
-          ...ctx.driveDiscSelection,
-          twoPieceDriveDiscId: nextTwoPieceId,
-        },
-      },
-      counts,
-    )
-    return resolveAffixMetricDamage(evaled)
+  if (nextTwoPieceId === ctx.driveDiscSelection.twoPieceDriveDiscId
+    && current.slot4MainStat === mainStats.slot4MainStat
+    && current.slot5MainStat === mainStats.slot5MainStat
+    && current.slot6MainStat === mainStats.slot6MainStat) {
+    return resolveAffixMetricDamage(evaluateAffixCounts(ctx, counts))
   }
 
-  const evaled = evaluateAffixCounts(
-    {
-      ...ctx,
-      /**
-       * 扫掠 / 无导入面板：换主属性必须重新推导面板，否则主属性改了面板不变。
-       */
-      mainBaseExternalPanel: null,
-      driveDiscMainStats: {
-        ...ctx.driveDiscMainStats,
-        ...mainStats,
-      },
-      driveDiscSelection: {
-        ...ctx.driveDiscSelection,
-        twoPieceDriveDiscId: nextTwoPieceId,
-      },
-    },
-    counts,
-  )
-  return resolveAffixMetricDamage(evaled)
+  const candidate = {
+    ...ctx,
+    driveDiscMainStats: { ...mainStats },
+    driveDiscSelection: { ...ctx.driveDiscSelection, twoPieceDriveDiscId: nextTwoPieceId },
+  }
+  // 初始面板由求值器推导。词条面板先按原副词条重建，选中柱的增量只在求值时加一次。
+  if (ctx.mainBaseExternalPanel) {
+    candidate.mainBaseExternalPanel = computeExternalPanelFromAffixes({
+      ...candidate, affixCounts: mainAffixCounts.value,
+    })
+  }
+  return resolveAffixMetricDamage(evaluateAffixCounts(candidate, counts))
 }
 
 const combinedMainStatPreview = computed(() => {
@@ -3581,7 +3576,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
             </table>
           </div>
         </template>
-        <p v-else class="hint">配置招式流程后即可试算主属性组合。</p>
+        <p v-else class="hint">{{ comboUnavailableReason || '配置招式流程后即可试算主属性组合。' }}</p>
 
         <h3 class="block-title">最优分配</h3>
         <!--
@@ -3781,7 +3776,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
         class="chip"
         :class="{ active: sweepPanelSource === 'initial' }"
         :aria-selected="sweepPanelSource === 'initial'"
-        :title="'初始面板：角色全 0 词条的面板 —— 数值 = 角色基础 + 音擎 + 当前 456 主属性 + 扫掠词条本身，不含任何导入数据'"
+        title="初始面板下，当前角色按配装和扫掠词条试算，队友沿用各自激活的面板。"
         @click="sweepPanelSource = 'initial'"
       >
         初始面板
@@ -3792,7 +3787,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
         class="chip"
         :class="{ active: sweepPanelSource === 'imported' }"
         :aria-selected="sweepPanelSource === 'imported'"
-        :title="'导入面板：现行计算链路 —— 以导入的局外面板为起点，扫掠词条叠加其上'"
+        title="从角色配置中激活的局外面板开始，再叠加扫掠词条。"
         @click="sweepPanelSource = 'imported'"
       >
         导入面板
@@ -4364,7 +4359,8 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
           </table>
         </div>
 
-        <template v-if="combinedMainStatPreview">
+        <p v-if="comboUnavailableReason" class="hint">{{ comboUnavailableReason }}</p>
+        <template v-else-if="combinedMainStatPreview">
           <header class="main-stat-section-heading">
             <h4 class="sub-title">
               主词条组合替换（4/5/6 与 2 件套）
@@ -4610,14 +4606,14 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
             v-if="!showMainStatDiff"
             type="button"
             class="chip"
-            :disabled="mainStatDiffLoading || !analysisCounts"
+            :disabled="mainStatDiffLoading || !comboBaselineReady"
             @click="loadMainStatDiff"
           >
             {{ mainStatDiffLoading ? '分析中…' : '分析主属性单槽替换' }}
           </button>
         </div>
 
-        <template v-if="showMainStatDiff && mainStatDiff">
+        <template v-if="comboBaselineReady && showMainStatDiff && mainStatDiff">
           <h4 class="sub-title">主词条差异计算（单槽位替换）</h4>
           <div class="main-stat-diff">
             <div v-for="slotDiff in mainStatDiff" :key="slotDiff.key" class="main-stat-card">

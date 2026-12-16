@@ -1,31 +1,17 @@
-# 最优分配页内嵌主属性组合排行
+# 主属性组合试算与排行
 
-## 要做什么
+词条分析与扫掠柱图共用以下置换规则。组合试算、组合排行和单槽替换采用同一判断。普通伤害计算和追加词条分析不受置换限制。
 
-在「词条配比分析 · 词条分析」页，于「全词条收益」与「最优分配」之间增加同级独立模块「主属性组合试算」。
+## 计算基准
 
-## 怎么做
+- 面板导入只记录属性结果，不能据此拆出原装备的贡献。当前生效的是面板导入时禁用置换，提示用户改用词条导入。即便另存了一份词条，也不能借用它替换当前面板上的装备。
+- 词条导入须有可用的角色、音擎与套装配置、原词条数和四至六号位主属性。先从配置重建局外面板并与激活面板核对。缺失或不一致时提示重新确认，禁止使用默认配装补齐。
+- 扫掠明确选择「初始面板」时，可按当前指定的角色、音擎、主属性与套装试算假设配装，队友沿用各自激活面板。禁止自动切换来源。
 
-- 不改 `solveOptimalAffixAllocationAsync`、收益表求解、扫掠柱图模板与求解逻辑。
-- 扫掠柱图内原有组合试算模块保持原位（清基准重推）。
-- **有导入面板时（词条分析页）**：以页级局外为底，撤掉当前 4/5/6 + 2 件套效果再加试算组合（`remapImportedPanelViaEffects`）；当前主属性须与面板一致。字段加减 `remapImportedExternalPanelForMainCombo` 只作测试对照。
-- **无导入面板时**：回退配置推导（`mainBaseExternalPanel: null`）。
+## 置换与统计
 
-## 预期收益
+替换主属性或二件套后按配置重新计算，异常掌控在面板计算时取整。词条分析沿用原词条，按全流程统计。扫掠只叠加一次当前柱的候选词条，沿用事件选择。两个入口分别保留草稿。重置使用当前来源的主属性，切换来源后不再展示过期排行或单槽结果。
 
-组合试算接到面板导入数字，换主属性/2 件套时保留面板里其余副词条等已含部分。
+## 回归
 
-## 风险与验收
-
-- 当前 4/5/6 填错会少扣/多扣。
-- 验收：有面板时提示「已接导入面板」；换 4 号爆伤→暴击时爆伤/暴击字段按表变化；扫掠路径不变；`vue-tsc` + remap 单测通过。
-
-## 实际结果
-
-- 分支：`feature/embed-main-stat-combo-in-allocation`
-- `remapImportedPanelViaEffects` + 词条分析页 `evaluateMainStatComboDamage` 有面板时走撤/加效果；扫掠仍清基准。`remapImportedExternalPanelForMainCombo` 仅测试对照。
-- 词条分析页组合试算伤差一律用 `grandTotal`（不绑扫掠柱图事件勾选）；避免未跑扫掠时出现「未选择统计事件 / 0→0」。
-- 证据：`npx vite-node scripts/test-remap-imported-panel-main-combo.mjs` → ok；`npm run type-check` → ok（2026-09-14）。
-- 后续（2026-09-15）：词条分析页与扫掠柱图的组合试算状态（草稿 / 排行 / 排行筛选 / 2 件套选择）拆分为两套独立实例
-  （`allocationMainCombo` / `sweepMainCombo`），模板沿用旧变量名、由按 `sectionMode` 代理的 computed 转发；
-  切换模式不再清空排行。见 `dev-docs/sweep-event-picker-and-main-combo-independence.md`。
+在 `zzz-hp` 下执行 `npm run test:main-combo-panel-source`。
