@@ -2,9 +2,11 @@
  * 多次冷启动求解的耗时基线（每次先清空词条评估缓存），取中位数，避免单次抖动。
  * 同时校验每次结果一致（数值回归检查）。
  *
- * 用法：npx vite-node scripts/bench-solve.mjs [方案JSON] [词条数] [轮数]
+ * 用法：npx vite-node scripts/bench-solve.mjs [方案JSON] [词条数] [轮数] [--sets]
  */
 import fs from 'node:fs'
+import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
+import { solveTheoryLoadout } from '../src/utils/theoryLoadout.ts'
 
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { buildOptimalEvalContext, clearAffixEvalCache } from '../src/utils/optimalAffixAlloc.ts'
@@ -73,6 +75,16 @@ for (let i = 0; i < ROUNDS; i += 1) {
   const ctx = makeCtx()
   clearAffixEvalCache()
   const t0 = performance.now()
+  if (process.argv.includes('--sets')) {
+    const library = createGameAffixLibraryEntries()
+    const loadout = await solveTheoryLoadout({ ctx, entries: library, enabledIds: library.map(e => e.id),
+      extraCost: 1, maxTotalRolls: ROLLS })
+    times.push(Math.round(performance.now() - t0))
+    damages.push(loadout.total)
+    rollSets.push(JSON.stringify([loadout.pair, loadout.rolls]))
+    if (!i) console.log(loadout.four, loadout.two, loadout.rolls)
+    continue
+  }
   const result = await solveOptimalAffixAllocationAsync({
     ctx, entries, maxTotalRolls: ROLLS, candidateWidthMode: 'auto', manualCandidateWidth: 8,
   })

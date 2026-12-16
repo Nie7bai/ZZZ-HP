@@ -18,7 +18,7 @@ import {
   saveGameAffixRulesSettings,
   solveGameAffixAllocationAsync,
 } from '../src/utils/gameAffixRules.ts'
-import { solveOptimalAffixAllocation, solveOptimalAffixAllocationAsync, collectPenRateFieldLocks } from '../src/utils/affixOptimizer.ts'
+import { solveOptimalAffixAllocation, solveOptimalAffixAllocationAsync } from '../src/utils/affixOptimizer.ts'
 import { affixExcludedGroupBaseRollsUsed } from '../src/utils/affixLibrary.ts'
 import { readFileSync } from 'node:fs'
 import { buildOptimalEvalContext, clearAffixEvalCache } from '../src/utils/optimalAffixAlloc.ts'
@@ -447,11 +447,7 @@ console.log('\n[游戏专用方案] 5 号付费袋不锁 24% 穿透')
     extraCost: EXTRA_COST,
   })
   check('5 号付费口袋不含穿透率主属性', !paid5.entries.some((entry) => entry.id === 'main:slot5:penRate'))
-  // 付费袋里 2 件套 8% 穿透率仍然在，所以专路还是会跑 —— 但它只能锁 8%，锁不到 24%
-  const paidLocks = collectPenRateFieldLocks(paid5.entries, {}, caps, 30, paid5.entryCapTaxes)
-  check('5 号付费袋只锁 2 件套 8%，锁不到 5 号 24%',
-    (paidLocks['main:slot5:penRate'] ?? 0) === 0 && (paidLocks['set:penRate:8'] ?? 0) === 1,
-    JSON.stringify(paidLocks))
+  check('付费袋保留两件穿透', paid5.entries.some(e => e.id === 'set:penRate:8'))
 
   clearAffixEvalCache()
   const paid5Solved = await solveOptimalAffixAllocationAsync({
@@ -478,10 +474,7 @@ console.log('\n[游戏专用方案] 5 号付费袋不锁 24% 穿透')
   })
   check('5 号不付费口袋含穿透率主属性',
     free5.entries.some((entry) => entry.id === 'main:slot5:penRate'))
-  const freeLocks = collectPenRateFieldLocks(free5.entries, {}, caps, 30, free5.entryCapTaxes)
-  check('5 号不付费袋把 24% 与 8% 都锁满',
-    (freeLocks['main:slot5:penRate'] ?? 0) === 1 && (freeLocks['set:penRate:8'] ?? 0) === 1,
-    JSON.stringify(freeLocks))
+  check('免费袋保留两件穿透', free5.entries.some(e => e.id === 'set:penRate:8'))
 
   clearAffixEvalCache()
   const free5Solved = await solveOptimalAffixAllocationAsync({
@@ -493,9 +486,7 @@ console.log('\n[游戏专用方案] 5 号付费袋不锁 24% 穿透')
     searchPreset: 'fast',
     maxWorkUnits: POCKET_BUDGET,
   })
-  check('5 号不付费袋会跑穿透专路（24+8 是正协同，单档排序看不见）',
-    free5Solved.penRatePathUsed === true,
-    `path=${free5Solved.penRatePathUsed} winning=${free5Solved.winningPath}`)
+  check('免费袋完成实际复算', free5Solved.fitRounds > 0 && free5Solved.totalDamage >= free5Solved.baselineDamage)
   check('5 号不付费袋的 4 号位额度没破',
     groupRollsOf(free5Solved.rollsByEntryId, '4号位') <= 1,
     `4号位 ${groupRollsOf(free5Solved.rollsByEntryId, '4号位')} 档`)

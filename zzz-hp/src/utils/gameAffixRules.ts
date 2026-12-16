@@ -31,7 +31,7 @@ import type { OptimalEvalContext } from '@/utils/optimalAffixAlloc'
  * 4/5/6 与 2 件套组额度锁 1；副词条组额度 = 总分配数（**不预扣**那 4 档 —— 2026-09-18 改：
  * 那四组买几档就从总预算里扣几档，勾掉或不买时省下的档留给副词条）。
  * 外层 **4 路**（5 / 6 各自付费或不付费；4 号位恒付费，不再有「不付费」分支）
- * 再跑现有 Beam + 换档。
+ * 分别拟合、复算和精修。
  *
  * 勾选默认全开（含 2 件套）。已写入本机的勾选原样读取，不再改写。
  * 官方词条库里 2 件套 `enabledByDefault: false` 只防「求最优分配」叠导入面板，不套用到本方案。
@@ -298,15 +298,8 @@ export interface GameAffixAllocationResult extends AffixOptimizerResult {
 /**
  * 游戏专用 4 口袋求解。
  *
- * 用户 2026-09-16 口径：预设 / 高级参数**透传给每个口袋**，**每袋都完整跑 Beam**，
- * 不先粗筛口袋；每袋同等参数、**共享一个预算池**（每袋公平额度 × 袋数，先跑的口袋没用完的
- * 顺延给后面的口袋 —— 与普通模式「先专路、剩余给普通路」同构），最后按总伤取最高。
- * 4 号位主属性全付费，故外层只有 5 / 6 两维 = **4 袋**（`GAME_POCKET_COMBOS`）。
- * 5 号付费口袋自然排除 24% 穿透专路（付费号位里没有 `main:slot5:penRate`）。
- *
- * **为什么不做成"一次搜索"**（2026-09-16 复核）：4 袋的差别不只是代价（付费已用 `rollCost` +
- * cap 税表达），更关键是**候选集本身不同** —— 5 号付费袋里没有 `penRate` 条目。同一号位组的
- * 候选集随"买不买"变化，单次搜索表达不了，所以外层枚举是当前表达力下的必要代价。
+ * 5 / 6 号位分别选择付费或免费分支，每个分支使用相同搜索参数。
+ * 剩余预算按待算分支均分，最终按流程总伤选优。
  */
 export async function solveGameAffixAllocationAsync(
   input: {
@@ -374,8 +367,8 @@ export async function solveGameAffixAllocationAsync(
   })).filter((plan) => plan.branch.entries.length)
 
   /**
-   * 共享预算池 = **每袋额度 × 袋数**；**先跑的口袋没用完的顺延给后面的口袋**
-   * （与普通模式「先专路、剩余给普通路」同构）。每袋拿的是「剩余池 ÷ 剩余袋数」，
+   * 共享预算池 = **每袋额度 × 袋数**；**先跑的口袋没用完的顺延给后面的口袋**。
+   * 每袋拿的是「剩余池 ÷ 剩余袋数」，
    * 所以任何一袋都不会低于自己的公平额度（默认额度 = `DEFAULT_WORK_BUDGET`）。
    */
   const perPocketBudget = input.maxWorkUnits ?? DEFAULT_WORK_BUDGET

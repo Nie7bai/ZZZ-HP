@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { solveTheoryLoadout } from '@/utils/theoryLoadout'
 import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 import { createBuffCalculationRuntime, type BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
 import {
@@ -2048,7 +2049,7 @@ const affixAllocCollapsed = ref(false)
 /**
  * 求解计时（纯界面，不落盘、不参与计算）。
  *
- * 口径：从「点下按钮」到「求解返回」的墙钟时间，**包含**门槛测量 / 专路 / Beam / 换档，
+ * 口径：从「点下按钮」到「求解返回」的墙钟时间，**包含**取样、预测、复算和换档，
  * 不包含之后的渲染。中止时不留时间（没有结果就没有耗时可言）。
  * 游戏专用模式跑 4 个口袋，这个时间就是**全部口袋加起来**的（各袋单独耗时没有需求，没记）。
  */
@@ -2084,13 +2085,8 @@ function stopAllocTimer(keepElapsed = true) {
 /**
  * 词条搜索设置（本机独立存盘）：预设 + 五项搜索参数 + 高级区展开状态。
  *
- * 参数各有白话解释，见 `dev-docs/calculator/affixes/词条最优分配.md`「改造：自适应 Beam」：
- * - 初始候选门槛：单档收益只跟**本组最高**比，差太远的直接出局、后面不再回头捡；
- * - 候选兜底：每组按单档收益排前 N 名的一定保留；
- * - 路线保留比例：同一档数下只留接近最好的那批分法；
- * - 最小保留路线 / 最大保留路线：比例筛之后的**下限 / 上限**（上限是防爆宽度的唯一保险）。
- *
- * ⚠️ 空组（临时）条目不参与最优计算，也不显示收益表。
+ * 预设与手动参数的行为见 docs/guides/词条分析使用说明.md。
+ * 空组（临时）条目不参与最优计算，也不显示收益表。
  */
 const affixSearchSettings = ref<AffixSearchSettings>(loadAffixSearchSettings())
 /** 预设顺序（下拉展示用） */
@@ -2349,6 +2345,48 @@ const comboUnavailableReason = computed(() => {
   }
   return ''
 })
+
+const theoryFour = ref('')
+const theoryTwo = ref('')
+const includeHypotheses = ref(false)
+const theoryCustom = computed(() => affixLibraryEntries.value.filter(e =>
+  e.group && affixLibraryState.value.customEntries.some(c => c.id === e.id)))
+const theoryResult = ref<Awaited<ReturnType<typeof solveTheoryLoadout>> | null>(null)
+const theoryError = ref('')
+const theoryRunning = ref(false)
+let theoryController: AbortController | undefined
+function resetTheory() {
+  theoryController?.abort()
+  theoryResult.value = null
+  theoryError.value = ''
+}
+watch([panelSourceSignature, affixAllocTotalRolls, gameAffixSettings, theoryFour, theoryTwo,
+  includeHypotheses, affixSearchParams, affixLibraryState, comboUnavailableReason], resetTheory, { deep: true })
+onBeforeUnmount(resetTheory)
+async function runTheory() {
+  if (theoryRunning.value || affixAllocLoading.value || comboUnavailableReason.value || !hasEventMode.value) return
+  resetTheory()
+  const controller = new AbortController()
+  theoryController = controller
+  theoryRunning.value = true
+  try {
+    const result = await solveTheoryLoadout({
+      ctx: evalCtx.value, entries: gameAffixLibraryEntries.value,
+      enabledIds: [...gameAffixSettings.value.enabledIds], extraCost: gameAffixSettings.value.extraCost,
+      maxTotalRolls: Math.max(1, Math.min(60, Math.round(affixAllocTotalRolls.value))),
+      fourId: theoryFour.value, twoId: theoryTwo.value, ...affixSearchParams.value,
+      custom: includeHypotheses.value ? theoryCustom.value.map(e => ({ ...e })) : [],
+      groupCaps: affixGroupCaps(affixLibraryState.value),
+      freeRollGroups: affixLibraryState.value.groups.filter(g => g.excludedFromTotalRolls).map(g => g.name),
+    }, { signal: controller.signal })
+    if (!controller.signal.aborted) theoryResult.value = result
+  } catch (err) {
+    if (!controller.signal.aborted) theoryError.value = err instanceof Error ? err.message : '理论配装求解失败'
+  } finally {
+    theoryRunning.value = false
+    theoryController = undefined
+  }
+}
 
 const comboBaselineReady = computed(() => {
   if (comboUnavailableReason.value) return false
@@ -3603,6 +3641,41 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
           </button>
         </div>
 
+        <details class="theory-loadout">
+          <summary>理论配装 · 四件套、两件套和主副词条</summary>
+          <p>沿用游戏专用规则的主副词条和上方总档数。仅试算，不改原方案。套装按实际效果计算，不叠加词条库的两件套条目。</p>
+          <div class="theory-controls">
+            <label class="field">四件套
+              <select v-model="theoryFour">
+                <option value="">自动选择</option>
+                <option v-for="d in props.driveDiscs" :key="d.id" :value="d.id" :disabled="d.id === theoryTwo">{{ d.name }}</option>
+              </select>
+            </label>
+            <label class="field">两件套
+              <select v-model="theoryTwo">
+                <option value="">自动选择</option>
+                <option v-for="d in props.driveDiscs" :key="d.id" :value="d.id" :disabled="d.id === theoryFour">{{ d.name }}</option>
+              </select>
+            </label>
+            <button v-if="theoryRunning" type="button" class="ghost-btn" @click="resetTheory">停止求解</button>
+            <button v-else type="button" class="alloc-mode-btn" :disabled="theoryRunning || affixAllocLoading || !!comboUnavailableReason || !hasEventMode" @click="runTheory">求理论配装</button>
+          </div>
+          <label v-if="theoryCustom.length">
+            <input v-model="includeHypotheses" type="checkbox" />
+            加入词条库已启用的自定义条目（独立假设组，沿用原组额度与计费）
+          </label>
+          <p v-if="includeHypotheses && theoryCustom.length">可选假设 · {{ theoryCustom.map(e => e.label).join('、') }}</p>
+          <p v-if="comboUnavailableReason || !hasEventMode">{{ comboUnavailableReason || '请先添加招式事件。' }}</p>
+          <p v-if="theoryRunning" role="status">正在比较套装和词条组合…</p>
+          <p v-if="theoryError" class="err">{{ theoryError }}</p>
+          <template v-if="theoryResult">
+            <p><strong>{{ theoryResult.four }} × 4 ＋ {{ theoryResult.two }} × 2</strong> · 流程总伤 {{ formatNumber(theoryResult.total) }} · 已用 {{ theoryResult.used }} 档</p>
+            <div class="theory-controls">
+              <span v-for="row in theoryResult.rows" :key="row.entry.id">{{ row.entry.group }} · {{ row.entry.label }} × {{ row.rolls }}</span>
+            </div>
+          </template>
+        </details>
+
         <AffixSearchAdvancedModal
           :open="affixSearchAdvancedOpen"
           :params="affixSearchParams"
@@ -3618,7 +3691,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
               type="button"
               class="alloc-mode-btn"
               :class="{ 'is-active': affixAllocMode === 'default' }"
-              :disabled="affixAllocLoading || !affixLibraryEntries.length"
+              :disabled="theoryRunning || affixAllocLoading || !affixLibraryEntries.length"
               :title="affixLibraryEntries.length ? '' : '词条库为空，请先启用至少一条词条'"
               @click="runAffixAllocation"
             >
@@ -3628,7 +3701,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
               type="button"
               class="alloc-mode-btn"
               :class="{ 'is-active': affixAllocMode === 'game' }"
-              :disabled="affixAllocLoading || !gameAffixSettings.enabledIds.length"
+              :disabled="theoryRunning || affixAllocLoading || !gameAffixSettings.enabledIds.length"
               :title="gameAffixSettings.enabledIds.length ? '' : '请先去「编辑」里勾选至少一条词条'"
               @click="runGameAffixAllocation"
             >
@@ -3666,7 +3739,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
             label="两种分配方式说明"
             title="分配方式"
             :items="[
-              '求最优分配：自适应 Beam —— 同一预算下并行保留多条分法，再各做一轮换档兜底；不清楚规则就用预设「均衡」。',
+              '求最优分配：从词条库取样，预测候选后实际复算，再逐档交换。默认使用「均衡」。',
               '游戏专用规则分配：模拟 4 号位主属性与副词条重复、以及 5/6 号位选到攻击/生命/防御时的总词条数损失，比左边慢。',
             ]"
           />
@@ -4697,6 +4770,12 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
 </template>
 
 <style scoped>
+.theory-loadout { margin: .75rem 0; padding: .8rem 1rem; border: 1px solid var(--border, #8885); border-radius: .65rem; }
+.theory-loadout summary { cursor: pointer; font-weight: 600; }
+.theory-loadout p { margin: .65rem 0; }
+.theory-controls { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: end; margin-block: .65rem; }
+.theory-controls span { padding: .35rem .55rem; background: #8881; border-radius: .4rem; }
+
 .event-affix-impact {
   margin-top: 0.25rem;
 }

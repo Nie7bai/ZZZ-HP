@@ -2363,6 +2363,16 @@ export function resetAffixEventIdentityDebugStats(): void {
  * 未命中时 `computeAffixEvalContextSignature` 里又整批再来一次 —— 同一次查询生成两遍，
  * 每个候选都要付两遍（Spec §4.2 第 1、2 项要消除的正是这两处）。
  */
+// 联合搜索的每个临时配装仅在本次试算内使用。新对象独占一份缓存，
+// 不跨候选复用，也不用为同一批主数据反复生成整库字符串。
+const isolatedCandidates = new WeakMap<OptimalEvalContext, string>()
+let candidateSequence = 0
+export function isolateAffixCandidate(ctx: OptimalEvalContext): OptimalEvalContext {
+  const candidate = { ...ctx }
+  isolatedCandidates.set(candidate, 'theory:' + ++candidateSequence)
+  return candidate
+}
+
 function affixEvalContextSignature(ctx: OptimalEvalContext): string {
   affixEventIdentityDebug.batches += 1
   const hits = ctx.hits ?? []
@@ -2381,7 +2391,10 @@ function affixEvalContextSignature(ctx: OptimalEvalContext): string {
   if (memo && memo.teamElements === teamElements && sameEventFingerprints(memo.fingerprints, fingerprints)) {
     return memo.signature
   }
-  const signature = computeAffixEvalContextSignature(ctx, fingerprints)
+  const isolated = isolatedCandidates.get(ctx)
+  const signature = isolated
+    ? JSON.stringify([isolated, teamElements, fingerprints])
+    : computeAffixEvalContextSignature(ctx, fingerprints)
   affixEventIdentityDebug.signatureComputes += 1
   affixCtxSignatureCache.set(ctx, { fingerprints, teamElements, signature })
   return signature

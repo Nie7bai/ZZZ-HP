@@ -114,7 +114,7 @@ function model(ctx, defensePairs) {
 }
 
 function live(ctx) {
-  const r = solveOptimalAffixAllocation({ ctx, entries, maxTotalRolls: budget, maxEngineCalls: maxCalls, enablePenRatePath: true })
+  const r = solveOptimalAffixAllocation({ ctx, entries, maxTotalRolls: budget, maxEngineCalls: maxCalls })
   return { damage: r.totalDamage, calls: r.engineCalls, row: entries.map(e => r.rollsByEntryId[e.id] ?? 0) }
 }
 

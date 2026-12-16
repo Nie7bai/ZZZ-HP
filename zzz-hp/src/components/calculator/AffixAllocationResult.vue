@@ -22,7 +22,7 @@ const props = defineProps<{
   progress?: AffixOptimizerProgress | null
   /** 上一次完成的结果已过期（中止或条件已变） */
   stale?: boolean
-  /** 最近一次求解的实际耗时（毫秒）：从点下按钮到返回，含门槛测量 / 专路 / Beam / 换档；中止或没跑过为 null */
+  /** 最近一次求解的实际耗时（毫秒）：从点下按钮到返回，含取样、预测、复算和换档；中止或没跑过为 null */
   elapsedMs?: number | null
   /** 求解中的实时耗时（毫秒，由外层每 200ms 推一次）；没在跑为 null */
   liveMs?: number | null
@@ -59,7 +59,7 @@ const props = defineProps<{
 const PHASE_LABELS: Record<AffixOptimizerProgress['phase'], string> = {
   baseline: '准备基线',
   measure: '测量各词条单档收益',
-  beam: '多路线搜索（Beam）',
+  predict: '预测候选', verify: '复算候选', polish: '逐档精修',
   done: '已完成',
 }
 
@@ -75,13 +75,11 @@ const progressLabel = computed(() => {
   const progress = props.progress
   if (!progress) return '正在准备…'
   const phase = PHASE_LABELS[progress.phase] ?? progress.phase
-  const path = progress.searchPath === 'penRate' ? '穿透专路 · ' : ''
   const branch = progress.gameBranch
     ? `组合 ${progress.gameBranch.index}/${progress.gameBranch.total}（${progress.gameBranch.label}）· `
     : ''
-  const layer = progress.layerUsedRolls != null ? `第 ${progress.layerUsedRolls} 档层 · ` : ''
   const routes = progress.survivedRoutes != null ? `存活 ${progress.survivedRoutes} 条 · ` : ''
-  return `${branch}${path}${layer}${routes}${phase}`
+  return `${branch}${routes}${phase}`
 })
 
 /**
@@ -200,10 +198,10 @@ function formatDuration(ms: number) {
           </span>
         </div>
         <div class="budget-item">
-          <span class="budget-label">多路线搜索</span>
-          <strong class="budget-value">存活 {{ result.survivedRoutes }} 条</strong>
+          <span class="budget-label">理论求解</span>
+          <strong class="budget-value">复算 {{ result.survivedRoutes }} 条</strong>
           <span class="budget-hint">
-            预算层 {{ result.beamLayers }} 层 ·
+            拟合 {{ result.fitRounds }} 轮 ·
             保留路线 {{ result.searchParams.minRetainedRoutes }}–{{ result.searchParams.maxRetainedRoutes }} 条<template
               v-if="result.routeFloorSaved > 0"
             >（下限补足 {{ result.routeFloorSaved }} 条）</template><template
@@ -212,7 +210,7 @@ function formatDuration(ms: number) {
             门槛 {{ Math.round(result.searchParams.initialCandidateThreshold * 1000) / 10 }}%（淘汰 {{ result.initialDropped }} 条<template
               v-if="result.initialFloorSaved > 0"
             > · 兜底救回 {{ result.initialFloorSaved }} 条</template>）·
-            层内比例 {{ Math.round(result.searchParams.routeRetentionRatio * 100) }}%（淘汰 {{ result.layerRatioDropped }} 条）
+            预测保留比例 {{ Math.round(result.searchParams.routeRetentionRatio * 100) }}%（淘汰 {{ result.layerRatioDropped }} 条）
           </span>
         </div>
         <div class="budget-item">
@@ -277,8 +275,6 @@ function formatDuration(ms: number) {
       <div class="actions">
         <span class="hint">
           引擎调用 {{ result.engineCalls }} 次 · 扩展 {{ result.expandedRoutes }} 条路线 ·
-          {{ result.winningPath === 'penRate' ? '穿透专路胜出' : '普通路线胜出' }}
-          <template v-if="result.penRatePathUsed"> · 已跑穿透专路</template>
           · 走完阶段 {{ result.phasesCompleted.join(' → ') }}
           <template v-if="elapsedMs != null"> · 耗时 {{ formatDuration(elapsedMs) }}</template>
         </span>

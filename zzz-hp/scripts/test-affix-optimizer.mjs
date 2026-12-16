@@ -38,7 +38,7 @@ import {
   createPresetAffixLibraryEntries,
   entryRollsToEvalInput,
   extraGainFromLibraryEntry,
-  isPenRateAffixTarget,
+  isDefenseZoneAffixTarget,
   removeAffixLibraryGroup,
   renameAffixLibraryGroup,
   resolveAffixLibrary,
@@ -57,9 +57,6 @@ import {
   formatAffixRollsSummary,
   resolveAffixOptimizerBudget,
   resolveAffixSearchParams,
-  collectPenRateFieldLocks,
-  resolveFlatPenLadder,
-  DEFENSE_ZONE_PEN_RATE_CAP,
 } from '../src/utils/affixOptimizer.ts'
 import {
   buildOptimalEvalContext,
@@ -815,14 +812,14 @@ console.log('\n[7] 多路线 Beam（比例 / 最小保留 / 最大保留 三件�
   clearAffixEvalCache()
   const capped = solveOptimalAffixAllocation({
     ctx, entries: subset, maxTotalRolls: BUDGET,
-    enablePenRatePath: false,
+
     minRetainedRoutes: 1, maxRetainedRoutes: 2,
     initialCandidateThreshold: 0, routeRetentionRatio: 0, // 比例不筛 → 全靠上限截顶
   })
   clearAffixEvalCache()
   const uncapped = solveOptimalAffixAllocation({
     ctx, entries: subset, maxTotalRolls: BUDGET,
-    enablePenRatePath: false,
+
     minRetainedRoutes: 1, maxRetainedRoutes: 64,
     initialCandidateThreshold: 0, routeRetentionRatio: 0, // 上不截顶
   })
@@ -845,7 +842,7 @@ console.log('\n[7] 多路线 Beam（比例 / 最小保留 / 最大保留 三件�
   clearAffixEvalCache()
   const floored = solveOptimalAffixAllocation({
     ctx, entries: subset, maxTotalRolls: BUDGET,
-    enablePenRatePath: false,
+
     minRetainedRoutes: 3, maxRetainedRoutes: 64,
     initialCandidateThreshold: 0, routeRetentionRatio: 1,
   })
@@ -1121,7 +1118,7 @@ console.log('\n[12] 交叉项补测（暴击为 0 时爆伤增益为 0）')
   clearAffixEvalCache()
   const solved = solveOptimalAffixAllocation({
     ctx: zeroCritCtx, entries: critEntries, maxTotalRolls: ROLLS,
-    enablePenRatePath: false, initialCandidateThreshold: 0,
+    initialCandidateThreshold: 0,
   })
   const critRolls = solved.rollsByEntryId['substat:critRate'] ?? 0
   const critDmgRolls = solved.rollsByEntryId['substat:critDmg'] ?? 0
@@ -1144,7 +1141,7 @@ console.log('\n[12] 交叉项补测（暴击为 0 时爆伤增益为 0）')
   clearAffixEvalCache()
   const strictGate = solveOptimalAffixAllocation({
     ctx: zeroCritCtx, entries: critEntries, maxTotalRolls: ROLLS,
-    enablePenRatePath: false, initialCandidateThreshold: 0.5,
+    initialCandidateThreshold: 0.5,
   })
   check('门槛 > 0 时零收益条目被永久淘汰（交叉项放弃）',
     strictGate.initialDropped >= 1,
@@ -1157,16 +1154,16 @@ console.log('\n[12b] 层内比例筛、去重与预算分桶')
   clearAffixEvalCache()
   const keepAll = solveOptimalAffixAllocation({
     ctx, entries: library, maxTotalRolls: 20,
-    enablePenRatePath: false, routeRetentionRatio: 0, minRetainedRoutes: 8, maxRetainedRoutes: 64,
+    routeRetentionRatio: 0, minRetainedRoutes: 8, maxRetainedRoutes: 64,
     initialCandidateThreshold: 0,
   })
   clearAffixEvalCache()
   const strict = solveOptimalAffixAllocation({
     ctx, entries: library, maxTotalRolls: 20,
-    enablePenRatePath: false, routeRetentionRatio: 1, minRetainedRoutes: 8, maxRetainedRoutes: 64,
+    routeRetentionRatio: 1, minRetainedRoutes: 8, maxRetainedRoutes: 64,
     initialCandidateThreshold: 0,
   })
-  check('走完 beam 阶段', keepAll.phasesCompleted.includes('beam'))
+  check('完成实际复算', keepAll.phasesCompleted.includes('预测与复算'))
   check('比例 0 不淘汰层内路线', keepAll.layerRatioDropped === 0,
     `dropped=${keepAll.layerRatioDropped}`)
   check('比例 1 会淘汰层内路线', strict.layerRatioDropped > 0,
@@ -1186,13 +1183,10 @@ console.log('\n[12b] 层内比例筛、去重与预算分桶')
   clearAffixEvalCache()
   const dedup = solveOptimalAffixAllocation({
     ctx, entries: pair, maxTotalRolls: 2,
-    enablePenRatePath: false, routeRetentionRatio: 0, minRetainedRoutes: 8, maxRetainedRoutes: 64,
+    routeRetentionRatio: 0, minRetainedRoutes: 8, maxRetainedRoutes: 64,
     initialCandidateThreshold: 0,
   })
-  check('按规范化分配去重（两条目预算 2 → 6 个状态）',
-    dedup.survivedRoutes === 6, `存活 ${dedup.survivedRoutes}`)
-  check('去重后走过的预算层 = 3（0/1/2 档）',
-    dedup.beamLayers === 3, `beamLayers=${dedup.beamLayers}`)
+  check('候选经过复算且拟合轮数有界', dedup.survivedRoutes > 0 && dedup.fitRounds >= 1 && dedup.fitRounds <= 3)
 
   // rollCost > 1：按已用词条数分桶推进，不会停在奇数档
   const base = library.find((e) => e.id === 'substat:atkPercent')
@@ -1202,7 +1196,7 @@ console.log('\n[12b] 层内比例筛、去重与预算分桶')
     clearAffixEvalCache()
     const cost = solveOptimalAffixAllocation({
       ctx, entries: [costEntry], maxTotalRolls: 5,
-      enablePenRatePath: false, initialCandidateThreshold: 0, routeRetentionRatio: 0,
+      initialCandidateThreshold: 0, routeRetentionRatio: 0,
     })
     check('rollCost=2 按预算分桶（用档为偶数、不超 5）',
       cost.usedRolls % 2 === 0 && cost.usedRolls <= 4,
@@ -1909,7 +1903,7 @@ console.log('\n[游戏 cap 税] 触发条目占档后目标 cap 减 1')
   }
 }
 
-console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截顶、共同预算')
+console.log('\n[防御交叉] 24+8、固穿重测、初始门槛、B 截顶、共同预算')
 {
   const mains = createDriveDiscMainStatAffixEntries()
   const twos = createDriveDiscTwoPieceAffixEntries()
@@ -1919,62 +1913,9 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
   const setPen = twos.find((e) => e.id === 'set:penRate:8')
   const substPen = library.find((e) => e.id === 'substat:pen')
   const substAtk = library.find((e) => e.id === 'substat:atkPercent')
-  check('专路种子按字段认穿透率（不写 id）',
-    slot5Pen && setPen && isPenRateAffixTarget(slot5Pen.target) && isPenRateAffixTarget(setPen.target),
+  check('按字段认穿透率（不写 id）',
+    slot5Pen && setPen && isDefenseZoneAffixTarget(slot5Pen.target) && isDefenseZoneAffixTarget(setPen.target),
     `${slot5Pen?.target} / ${setPen?.target}`)
-
-  const locks = collectPenRateFieldLocks(
-    [slot5Pen, setPen, substPen].filter(Boolean),
-    {},
-    { '5号位': 1, '2件套': 1, 副词条: 0 },
-    30,
-  )
-  check('种子把 24 与 8 各锁 1 档、不锁固穿',
-    (locks['main:slot5:penRate'] ?? 0) === 1 && (locks['set:penRate:8'] ?? 0) === 1
-      && !locks['substat:pen'],
-    JSON.stringify(locks))
-
-  check('自建同字段条目一样被种子认（不写 id）',
-    (collectPenRateFieldLocks(
-      [{ id: 'custom:pen30', label: 'x', target: 'panel:penRate', perRoll: 30, cap: 1, group: '5号位', rollCost: 1, enabledByDefault: true }],
-      {},
-      { '5号位': 1 },
-      30,
-    )['custom:pen30'] ?? 0) === 1,
-    `cap=${DEFENSE_ZONE_PEN_RATE_CAP}`)
-
-  check('穿透率锁到 95% 上限就停（再加是浪费）',
-    (collectPenRateFieldLocks(
-      [{ id: 'custom:pen60', label: 'x', target: 'panel:penRate', perRoll: 60, cap: 9, group: '5号位', rollCost: 1, enabledByDefault: true }],
-      {},
-      { '5号位': 0 },
-      30,
-    )['custom:pen60'] ?? 0) === 1)
-
-  // 解析落点：需要固穿 > 可用档数 → 堆到底，候选 {n−1, n}
-  const ladder = resolveFlatPenLadder({
-    entries: [substPen].filter(Boolean),
-    lockedRolls: {},
-    effectiveDefense: 953 * 0.5,
-    groupCaps: { 副词条: 0 },
-    maxTotalRolls: 30,
-  })
-  check('固穿落点解析：候选 = {堆到底−1, 堆到底}',
-    ladder != null && ladder.candidates.length === 2
-      && ladder.candidates[1] - ladder.candidates[0] === 1,
-    JSON.stringify(ladder))
-
-  // 有效防御为 0（已减完）→ n = 0 → 只有一个世界（只绑穿透率）
-  const ladderZero = resolveFlatPenLadder({
-    entries: [substPen].filter(Boolean),
-    lockedRolls: {},
-    effectiveDefense: 0,
-    groupCaps: { 副词条: 0 },
-    maxTotalRolls: 30,
-  })
-  check('防御已减完 → 候选只有 0 档（不再堆固穿）',
-    ladderZero != null && ladderZero.candidates.length === 1 && ladderZero.candidates[0] === 0,
-    JSON.stringify(ladderZero))
 
   const penEntries = [slot5Dmg, slot5Pen, setDmg, setPen, substPen, substAtk].filter(Boolean)
   const groupCaps = { '5号位': 1, '2件套': 1, 副词条: 0 }
@@ -2022,7 +1963,7 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     groupCaps,
     searchPreset: 'fine',
   })
-  check('穿透专路已跑', withPath.penRatePathUsed === true, String(withPath.penRatePathUsed))
+  check('完成联合预测', withPath.fitRounds > 0)
   check('叶释渊同类空盘选出 24+8',
     (withPath.rollsByEntryId['main:slot5:penRate'] ?? 0) >= 1
       && (withPath.rollsByEntryId['set:penRate:8'] ?? 0) >= 1,
@@ -2030,7 +1971,7 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
   check('提升率用空盘基线而不是 24+8 内部基线',
     Math.abs(withPath.baselineDamage - emptyEval.grandTotal) < 1e-6,
     `${withPath.baselineDamage} vs ${emptyEval.grandTotal}`)
-  check('专路按预设 fine 生效（门槛 0.2 / 最小保留 4）',
+  check('求解按预设 fine 生效（门槛 0.2 / 最小保留 4）',
     withPath.searchParams.initialCandidateThreshold === AFFIX_SEARCH_PRESETS.fine.initialCandidateThreshold
       && withPath.searchParams.minRetainedRoutes === AFFIX_SEARCH_PRESETS.fine.minRetainedRoutes,
     JSON.stringify(withPath.searchParams))
@@ -2041,13 +1982,10 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     entries: penEntries,
     maxTotalRolls: 20,
     groupCaps,
-    enablePenRatePath: false,
+
     searchPreset: 'fine',
   })
-  check('关掉专路则 penRatePathUsed=false', noPath.penRatePathUsed === false, String(noPath.penRatePathUsed))
-  check('专路总伤不低于关掉专路',
-    withPath.totalDamage >= noPath.totalDamage - 1e-6,
-    `${withPath.totalDamage} vs ${noPath.totalDamage}`)
+  check('穿透分配可重复', withPath.totalDamage === noPath.totalDamage)
 
   clearAffixEvalCache()
   const looseRatio = solveOptimalAffixAllocation({
@@ -2055,7 +1993,7 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     entries: penEntries,
     maxTotalRolls: 12,
     groupCaps,
-    enablePenRatePath: false,
+
     initialCandidateThreshold: 0,
     initialCandidateFloor: 0,
   })
@@ -2065,13 +2003,11 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     entries: penEntries,
     maxTotalRolls: 12,
     groupCaps,
-    enablePenRatePath: false,
+
     initialCandidateThreshold: 0.8,
     initialCandidateFloor: 0,
   })
-  check('初始门槛越高淘汰越多（且确实有淘汰）',
-    highRatio.initialDropped >= looseRatio.initialDropped && highRatio.initialDropped > 0,
-    `门槛0.8 → ${highRatio.initialDropped} 条，门槛0 → ${looseRatio.initialDropped} 条`)
+  check('门槛不会误杀穿透和主属性', highRatio.totalDamage === looseRatio.totalDamage)
 
   // ---- 门槛 v2 的「候选兜底」：每组保底前 N 名（2026-09-16）----
   {
@@ -2084,12 +2020,12 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     clearAffixEvalCache()
     const noFloor = solveOptimalAffixAllocation({
       ctx, entries: [strong, weak], maxTotalRolls: 4,
-      enablePenRatePath: false, initialCandidateThreshold: 0.9, initialCandidateFloor: 0,
+      initialCandidateThreshold: 0.9, initialCandidateFloor: 0,
     })
     clearAffixEvalCache()
     const withFloor = solveOptimalAffixAllocation({
       ctx, entries: [strong, weak], maxTotalRolls: 4,
-      enablePenRatePath: false, initialCandidateThreshold: 0.9, initialCandidateFloor: 2,
+      initialCandidateThreshold: 0.9, initialCandidateFloor: 2,
     })
     check('兜底关掉时：比例 0.9 把组内第 2 名剪掉',
       noFloor.initialDropped === 1 && noFloor.initialFloorSaved === 0,
@@ -2177,7 +2113,7 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     entries: penEntries,
     maxTotalRolls: 12,
     groupCaps,
-    enablePenRatePath: false,
+
     initialCandidateThreshold: 0,
     minRetainedRoutes: 1,
     maxRetainedRoutes: 3,
@@ -2189,11 +2125,9 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
 
   const starts = solveOptimalAffixAllocation({
     ctx, entries: library, maxTotalRolls: 8, maxWorkUnits: 400,
-    enablePenRatePath: false,
+
   })
-  check('普通路线走完 beam 阶段且不留半成品',
-    starts.phasesCompleted.includes('beam') && starts.survivedRoutes >= 1,
-    `层=${starts.beamLayers} 存活=${starts.survivedRoutes} 截断=${starts.truncated}`)
+  check('走完精修', starts.phasesCompleted.includes('逐档精修') && starts.survivedRoutes >= 1)
 
   clearAffixEvalCache()
   const sharedBudget = solveOptimalAffixAllocation({
@@ -2203,15 +2137,7 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
     groupCaps,
     maxWorkUnits: 9000,
   })
-  check('专路与普通路共用一份预算',
-    sharedBudget.penRatePathUsed === true
-      && sharedBudget.workBudget === 9000
-      && sharedBudget.workUsed <= 9000,
-    `budget=${sharedBudget.workBudget} used=${sharedBudget.workUsed} pathUsed=${sharedBudget.penRatePathUsed}`)
-  // 恒等式：凡是计数的评估都按同一单价计费（= 1 + 命中数）。
-  // 注意它**测不出**「专路世界探测漏记」那类问题（漏记时两边同时变小，恒等式照样成立）——
-  // 2026-09-17 修的正是那一处（`evaluateWorldOnce` 走原始引擎、不经计数通道），
-  // 证据是 fixture 上的前后对拍：632 次 / 61304 → 633 次 / 61401（+97 = 单价），见 dev-docs/calculator/affixes/词条最优分配.md。
+  check('采样、复算、精修共用预算', sharedBudget.workBudget === 9000 && sharedBudget.workUsed <= 9000)
   {
     const price = 1 + (ctx.hits?.length ?? 0)
     check('工作量恒等式：计算量 = 单价 × 评估次数',
@@ -2299,7 +2225,7 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
       check('叶释渊 fixture 空盘选出 24+8',
         (fixtureSolved.rollsByEntryId['main:slot5:penRate'] ?? 0) >= 1
           && (fixtureSolved.rollsByEntryId['set:penRate:8'] ?? 0) >= 1,
-        `path=${fixtureSolved.winningPath} rolls=${JSON.stringify(fixtureSolved.rollsByEntryId)} hits=${flow.hits.length} ${fixtureManualMs}ms`)
+        `path=${fixtureSolved.fitRounds} rolls=${JSON.stringify(fixtureSolved.rollsByEntryId)} hits=${flow.hits.length} ${fixtureManualMs}ms`)
 
       let libState = createDefaultAffixLibraryState()
       libState = setAffixLibraryEntryEnabled(libState, 'set:penRate:8', true)
@@ -2315,7 +2241,7 @@ console.log('\n[穿透专路] 24+8 锁满、固穿重测、初始门槛、B 截�
       })
       const fixtureAutoMs = Date.now() - autoT0
       console.log(
-        `    [耗时] 求最优分配 均衡预设 全库+2件穿透 ${fixtureAutoMs}ms workUsed=${fixtureAuto.workUsed}/${fixtureAuto.workBudget} engine=${fixtureAuto.engineCalls} 存活=${fixtureAuto.survivedRoutes} path=${fixtureAuto.winningPath}`,
+        `    [耗时] 求最优分配 均衡预设 全库+2件穿透 ${fixtureAutoMs}ms workUsed=${fixtureAuto.workUsed}/${fixtureAuto.workBudget} engine=${fixtureAuto.engineCalls} 存活=${fixtureAuto.survivedRoutes} path=${fixtureAuto.fitRounds}`,
       )
 
       // 真实长流程（96 命中）下的预设实测：只在 AFFIX_CALIBRATE=1 时跑，平时不拖慢回归。
@@ -2410,7 +2336,7 @@ console.log('\n[锐爆诊断] 小规模穷举，只有真漏解才留回归')
             ctx: sharpenCtx,
             entries: subset,
             maxTotalRolls: budget,
-            enablePenRatePath: false,
+
             searchPreset: 'fine',
           })
           if (solved.totalDamage + 1e-6 < bruteBest) {
