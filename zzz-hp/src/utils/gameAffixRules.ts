@@ -304,6 +304,7 @@ export interface GameAffixAllocationResult extends AffixOptimizerResult {
  */
 export async function solveGameAffixAllocationAsync(
   input: {
+    rateFlows?: AffixOptimizerInput['rateFlows']
     attributeLimits?: AffixOptimizerInput['attributeLimits']
     ctx: OptimalEvalContext
     entries: AffixLibraryEntry[]
@@ -387,6 +388,7 @@ export async function solveGameAffixAllocationAsync(
     const doneCalls = engineCalls
     const branchInput: AffixOptimizerInput = {
       ctx: input.ctx,
+      rateFlows: input.rateFlows,
       attributeLimits: input.attributeLimits,
       entries: branch.entries,
       maxTotalRolls: Math.max(1, Math.round(input.maxTotalRolls)),

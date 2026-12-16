@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AffixFlowScores from './AffixFlowScores.vue'
 import { computed } from 'vue'
 import { buildAllocationRows } from '@/utils/affixOptimizer'
 import type { AffixOptimizerProgress, AffixOptimizerResult } from '@/utils/affixOptimizer'
@@ -152,7 +153,7 @@ function formatDuration(ms: number) {
       <p v-if="progress" class="hint">
         已评估 {{ progress.engineCalls }} 个方案（缓存命中 {{ progress.cacheHits }}）·
         预算用量 {{ progressPercent }}%
-        <template v-if="progress.baselineDamage > 0 && progress.bestTotal > progress.baselineDamage">
+        <template v-if="!progress.joint && progress.baselineDamage > 0 && progress.bestTotal > progress.baselineDamage">
           · 当前最好 {{ formatNumber(progress.bestTotal) }}
         </template>
       </p>
@@ -164,7 +165,8 @@ function formatDuration(ms: number) {
       <p v-if="stale" class="hint warn">
         此结果已过期：求解已中止，或词条数 / 队伍 / 招式等条件已变。请重新点「求最优分配」或「游戏专用规则分配」。
       </p>
-      <div class="alloc-summary">
+      <AffixFlowScores v-if="result.flowScore" :score="result.flowScore" />
+      <div v-else class="alloc-summary">
         <div class="summary-item">
           <span class="summary-label">最优总伤</span>
           <strong class="summary-value">{{ formatNumber(result.totalDamage) }}</strong>

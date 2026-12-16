@@ -39,7 +39,7 @@ async function mount(f, source) {
       damageKind: 'direct', calcMode: 'panel', active: true, hits: f.hits, environmentBuffs: [],
       flowCalculationRuntime: createBuffCalculationRuntime(eventRuntimeInput(f)),
     },
-    expose: ['sectionMode', 'sweepPanelSource', 'directAlloc', 'startCalculation', 'runSweepRecompute',
+    expose: ['solverContext', 'extraFlowIds', 'flowWeights', 'sectionMode', 'sweepPanelSource', 'directAlloc', 'startCalculation', 'runSweepRecompute',
       'mainStatDiffBuilder', 'buildCombinedMainStatRankings', 'mainCombo', 'combinedMainStatRankings',
       'selectedDirect', 'sweepMainStats', 'combinedMainStatDraft', 'resetCombinedMainStatDraft',
       'attributeLimits', 'combinedMainStatPreview', 'comboUnavailableReason'],
@@ -196,6 +196,29 @@ await check('two-piece change uses full configuration and matches a fresh event'
     props.teamSlots[0].twoPieceDriveDiscId = 'deleted'
     await nextTick()
     blocked(vm)
+  } finally { unmount() }
+})
+await check('multi-flow selection resolves on demand and clears on flow switch', async () => {
+  const f = fixture('ordinary', [])
+  const { vm, props, unmount } = await mount(f, {})
+  try {
+    let resolved = 0
+    props.optimizerFlows = ['A', 'B'].map(id => ({
+      id, name: id, current: id === 'A', resolve() { resolved++; return { hits: f.hits } },
+    }))
+    await nextTick()
+    assert.equal(vm.solverContext().rateFlows, undefined)
+    assert.equal(resolved, 0)
+    vm.extraFlowIds = ['B']
+    await nextTick()
+    assert.equal(vm.solverContext().ctx.hits.length, 2)
+    vm.flowWeights.set('B', 0)
+    assert.throws(() => vm.solverContext(), /权重/)
+    props.flowGeneration = 5
+    await nextTick()
+    assert.deepEqual(vm.extraFlowIds, [])
+    assert.equal(vm.flowWeights.size, 0)
+    assert.equal(vm.solverContext().rateFlows, undefined)
   } finally { unmount() }
 })
 assert.deepEqual(failures, [])

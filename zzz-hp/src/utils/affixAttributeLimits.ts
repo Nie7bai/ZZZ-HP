@@ -1,3 +1,4 @@
+import { flowObjectiveValue, type FlowScore } from './affixFlowObjective'
 import type { PanelStats } from '@/types/calculatorPanel'
 import type { OptimalEvalContext, AffixCountsEvalResult } from './optimalAffixAlloc'
 
@@ -40,9 +41,10 @@ export function compareAttributes(limits: readonly AffixAttributeLimit[], origin
 }
 export type AttributeComparison = ReturnType<typeof compareAttributes>
 
-export function compareRank(a: {comparison?: AttributeComparison; totalDamage: number},
-  b: {comparison?: AttributeComparison; totalDamage: number}) {
-  return (a.comparison?.distance ?? 0) - (b.comparison?.distance ?? 0) || b.totalDamage - a.totalDamage
+export function compareRank(a: {comparison?: AttributeComparison; totalDamage: number; flowScore?: FlowScore},
+  b: {comparison?: AttributeComparison; totalDamage: number; flowScore?: FlowScore}) {
+  return (a.comparison?.distance ?? 0) - (b.comparison?.distance ?? 0) ||
+    flowObjectiveValue(b.flowScore, b.totalDamage) - flowObjectiveValue(a.flowScore, a.totalDamage)
 }
 
 export function attributeWarnings(original: Reading, candidate: Reading) {

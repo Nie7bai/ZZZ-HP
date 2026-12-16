@@ -2,8 +2,9 @@
  * 多次冷启动求解的耗时基线（每次先清空词条评估缓存），取中位数，避免单次抖动。
  * 同时校验每次结果一致（数值回归检查）。
  *
- * 用法：npx vite-node scripts/bench-solve.mjs [方案JSON] [词条数] [轮数] [--sets]
+ * 用法：npx vite-node scripts/bench-solve.mjs [方案JSON] [词条数] [轮数] [--sets] [--flows=2]
  */
+import { prepareFlowObjective } from '../src/utils/affixFlowObjective.ts'
 import fs from 'node:fs'
 import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
 import { solveTheoryLoadout } from '../src/utils/theoryLoadout.ts'
@@ -20,6 +21,9 @@ const SCHEME = resolveSchemePath(process.argv[2])
 const ROLLS = Number(process.argv[3] ?? 30)
 const ROUNDS = Number(process.argv[4] ?? 5)
 
+// 复制同一流程，隔离事件数量对耗时的影响。
+const flowCount = Number(process.argv.find(arg => arg.startsWith('--flows='))?.slice(8) ?? 1)
+if (!Number.isSafeInteger(flowCount) || flowCount < 1) throw new Error('流程数须为正整数')
 const buffs = JSON.parse(fs.readFileSync(BUFFS, 'utf8'))
 const schemePack = JSON.parse(fs.readFileSync(SCHEME, 'utf8'))
 const scheme = Object.values(schemePack.schemes)[0]
@@ -75,9 +79,12 @@ for (let i = 0; i < ROUNDS; i += 1) {
   const ctx = makeCtx()
   clearAffixEvalCache()
   const t0 = performance.now()
+  const objective = prepareFlowObjective(ctx, Array.from({ length: flowCount }, (_, i) => ({
+    id: String(i), name: String(i + 1), hits: ctx.hits, weight: 1,
+  })))
   if (process.argv.includes('--sets')) {
     const library = createGameAffixLibraryEntries()
-    const loadout = await solveTheoryLoadout({ ctx, entries: library, enabledIds: library.map(e => e.id),
+    const loadout = await solveTheoryLoadout({ ...objective, entries: library, enabledIds: library.map(e => e.id),
       extraCost: 1, maxTotalRolls: ROLLS })
     times.push(Math.round(performance.now() - t0))
     damages.push(loadout.total)
@@ -86,7 +93,7 @@ for (let i = 0; i < ROUNDS; i += 1) {
     continue
   }
   const result = await solveOptimalAffixAllocationAsync({
-    ctx, entries, maxTotalRolls: ROLLS, candidateWidthMode: 'auto', manualCandidateWidth: 8,
+    ...objective, entries, maxTotalRolls: ROLLS, candidateWidthMode: 'auto', manualCandidateWidth: 8,
   })
   times.push(+(performance.now() - t0).toFixed(0))
   damages.push(Math.round(result.totalDamage))
@@ -98,6 +105,8 @@ const median = sorted[Math.floor(sorted.length / 2)]
 const allSame = new Set(damages).size === 1 && new Set(rollSets).size === 1
 
 console.log(JSON.stringify({
+  流程数: flowCount,
+  每流程事件数: flowResult.hits.length,
   轮数: ROUNDS,
   词条数: ROLLS,
   各轮ms: times,

@@ -1,3 +1,4 @@
+import { prepareFlowObjective } from '../src/utils/affixFlowObjective.ts'
 import assert from 'node:assert/strict'
 import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
 import { createEmptyBuffStatModifiers } from '../src/utils/calculatorUi.ts'
@@ -55,3 +56,12 @@ const constrained = await solveTheoryLoadout({ ...input, attributeLimits: [
 assert.equal(constrained.comparison.passed, true)
 assert.notEqual(constrained.four, 'C')
 assert.ok(constrained.total < original.total)
+
+const flowInputs = [1, 3].map(n => ({ id: String(n), name: String(n), weight: 1,
+  hits: ctx.hits.map(hit => ({ ...hit, count: hit.count * n })) }))
+const joint = await solveTheoryLoadout({ ...input, ...prepareFlowObjective(ctx, flowInputs) })
+assert.equal(joint.four, 'C')
+assert.equal(joint.two, 'B')
+assert.equal(joint.total, joint.flowScore.rows[0].damage)
+assert.equal(joint.flowScore.rows[1].damage, joint.total * 3)
+assert.ok(Math.abs(joint.flowScore.improvement - joint.flowScore.rows[0].improvement) < 1e-8)

@@ -1,3 +1,4 @@
+import { flowObjectiveValue, type FlowScore, type RateFlows } from './affixFlowObjective'
 import { compareAttributes, deficit, withConstraintEvents, attributeWarnings,
   type AffixAttributeLimit, type AttributeComparison } from './affixAttributeLimits'
 import { evaluateAffixCounts, type AffixCountsEvalResult } from './optimalAffixAlloc'
@@ -103,6 +104,7 @@ export interface AffixOptimizerBudget {
 }
 
 export interface AffixOptimizerInput {
+  rateFlows?: RateFlows
   attributeLimits?: readonly AffixAttributeLimit[]
   attributeBaseline?: AffixCountsEvalResult
   ctx: OptimalEvalContext
@@ -143,6 +145,7 @@ export interface AffixEntryCapTax {
 }
 
 export interface AffixOptimizerResult {
+  flowScore?: FlowScore
   comparison?: AttributeComparison
   warnings?: ReturnType<typeof attributeWarnings>
 
@@ -175,6 +178,7 @@ export interface AffixOptimizerResult {
 }
 
 export interface AffixOptimizerProgress {
+  joint?: boolean
   phase: 'baseline' | 'measure' | 'predict' | 'verify' | 'polish' | 'done'
   engineCalls: number
   cacheHits: number
@@ -381,6 +385,7 @@ export function resolveAffixOptimizerBudget(
 }
 
 type SolveState = {
+  flowScore?: FlowScore
   comparison?: AttributeComparison
   external: AffixCountsEvalResult['external']
   total: number
@@ -529,6 +534,7 @@ function* solveSearch(
     cacheHits,
     workUsed,
     workBudget,
+    joint: Boolean(input.rateFlows),
     bestTotal: bestTotalSoFar,
     baselineDamage,
     ...(liveSurvived > 0 ? { survivedRoutes: liveSurvived } : {}),
@@ -559,8 +565,10 @@ function* solveSearch(
       engineCalls += 1
       workUsed += pricePerEval
     }
-    const total = value.grandTotal
+    const flowScore = input.rateFlows?.(value)
+    const total = flowObjectiveValue(flowScore, value.grandTotal)
     return {
+      flowScore,
       external: value.external,
       comparison: limits.length && reference ? compareAttributes(limits, reference, value) : undefined,
       rolls: normalizeRolls(rolls),
@@ -812,9 +820,10 @@ function toResult(input: AffixOptimizerInput, outcome: SearchOutcome): AffixOpti
     comparison: state.comparison,
     warnings: attributeWarnings(input.attributeBaseline ?? { external: outcome.original, eventLines: [] },
       { external: state.external, eventLines: [] }),
-    totalDamage: state.total,
-    baselineDamage,
-    improvementPercent,
+    flowScore: state.flowScore,
+    totalDamage: state.flowScore?.rows[0]?.damage ?? state.total,
+    baselineDamage: state.flowScore?.rows[0]?.baseline ?? baselineDamage,
+    improvementPercent: state.flowScore?.rows[0]?.improvement ?? improvementPercent,
     usedRolls: budgetUsedRollsOf(input.entries, outcome.rollsByEntryId, freeRollGroups),
     maxTotalRolls: resolveAffixOptimizerBudget(input.ctx, input.maxTotalRolls).maxTotalRolls,
     engineCalls: outcome.engineCalls,

@@ -1,3 +1,4 @@
+import type { RateFlows } from './affixFlowObjective'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
 import { attributeWarnings, compareAttributes, compareRank, withConstraintEvents, type AffixAttributeLimit } from './affixAttributeLimits'
 import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS } from './affixDriveDiscConfig'
@@ -10,6 +11,7 @@ import type { AffixLibraryEntry } from './affixLibrary'
 type Pair = OptimalEvalContext['driveDiscSelection']
 interface TheoryOptions extends Partial<AffixSearchParams> {
   ctx: OptimalEvalContext
+  rateFlows?: RateFlows
   attributeLimits?: readonly AffixAttributeLimit[]
   entries: AffixLibraryEntry[]
   enabledIds: string[]
@@ -76,7 +78,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     check()
     const contexts = new Map<string, OptimalEvalContext>()
     const result = await solveOptimalAffixAllocationAsync({
-      attributeLimits, attributeBaseline, ctx: theoryContext(ctx, pair), entries, maxTotalRolls, groupCaps, freeRollGroups, requiredGroups,
+      rateFlows: input.rateFlows, attributeLimits, attributeBaseline, ctx: theoryContext(ctx, pair), entries, maxTotalRolls, groupCaps, freeRollGroups, requiredGroups,
       withMainStats: (base, rolls) => {
         const key = Object.keys(rolls).filter(id => id.startsWith('main:slot') && rolls[id]).sort().join('|')
         const cached = contexts.get(key)
@@ -98,7 +100,8 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       withTheoryMains(theoryContext(ctx, pair), result.rollsByEntryId),
       result.counts, result.panelDeltas, result.valuePerCount, result.extraGains,
     )
-    return { totalDamage: actual.grandTotal, warnings: attributeWarnings(attributeBaseline, actual),
+    const flowScore = input.rateFlows?.(actual)
+    return { flowScore, totalDamage: flowScore?.rows[0]?.damage ?? actual.grandTotal, warnings: attributeWarnings(attributeBaseline, actual),
       comparison: attributeLimits.length ? compareAttributes(attributeLimits, attributeBaseline, actual) : undefined }
   }
   for (let pass = 0; pass < 2; pass++) {
@@ -148,6 +151,6 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const { pair, result } = winner
   const rating = score(pair, result)
   return { pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),
-    total: rating.totalDamage, comparison: rating.comparison, warnings: rating.warnings, rows: buildAllocationRows(entries, result.rollsByEntryId),
+    flowScore: rating.flowScore, total: rating.totalDamage, comparison: rating.comparison, warnings: rating.warnings, rows: buildAllocationRows(entries, result.rollsByEntryId),
     used: result.usedRolls, rolls: result.rollsByEntryId }
 }

@@ -436,15 +436,16 @@ const skillFlowPanelOptions = ref<
   Partial<Record<'allocation' | 'sweep', SkillFlowPanelOption | null>>
 >({ allocation: null, sweep: null })
 
-const resolvedFlow = computed(() =>
-  resolveFlow({
-    slots: schemeSlots.value,
+function resolveCalculatorFlow(slots: SchemeSlot[]) {
+  return resolveFlow({
+    slots,
     teamSlots,
     findSkill: (id) => calculatorBuffStore.findSkill(id),
     findSkillGroup: (id) => calculatorBuffStore.findSkillGroup(id),
     skillTalentLevelsByAgent,
-  }),
-)
+  })
+}
+const resolvedFlow = computed(() => resolveCalculatorFlow(schemeSlots.value))
 
 /** 槽位影画变更时，技能等级跟随新影画档位上限（升档自动补高；语义见 dev-docs/skill-talent-level-rank-sync.md）。
  * 导入确认也会改 slot.rank（applyUnifiedImport），那一路的等级由 payload 显式写入，
@@ -1168,6 +1169,24 @@ const comparisonWeapons = computed(() => [
     ({ id, name, profession, rarity, avatar_image })),
 ])
 const comparisonFlows = computed(() => flowArchive.value.variants.filter(isEditableFlow))
+const optimizerFlows = computed(() => comparisonFlows.value.map(flow => ({
+  id: flow.id, name: flow.name, current: flow.id === flowArchive.value.activeId,
+  resolve() {
+    const active = flow.id === flowArchive.value.activeId
+    const slots = active ? schemeSlots.value : slotsWithSharedPreparation(flow.slots, flowPreparation.value)
+    const result = active ? resolvedFlow.value : resolveCalculatorFlow(slots)
+    const incomplete = slots.some((slot, i) => slot.flow.some(row => {
+      const source = slot.prepared.find(p => p.id === row.preparedId)
+      if (!teamSlots[i]?.agentId || !source) return true
+      if (source.skillGroupId) return !calculatorBuffStore.findSkillGroup(source.skillGroupId)?.members.length
+      return !source.skillId?.trim()
+    }))
+    const problem = result.invalidSkillTypes[0] || (result.missingSkillIds.length
+      ? '找不到招式或技能组 ' + result.missingSkillIds.join('、')
+      : incomplete ? '有未配置完整的出手，请检查角色和准备项。' : '')
+    return { hits: result.hits, problem }
+  },
+})))
 function comparisonInput(flowIds: readonly string[], contextSlot: number): FixedDamageComparisonInputs {
   const pageContext: Partial<typeof calculationContextInput.value> = { ...calculationContextInput.value }
   delete pageContext.hits
@@ -3624,6 +3643,7 @@ defineExpose({ scrollToSection })
         ref="optimalAffixSectionRef"
         id="damage-panel"
         class="damage-anchor"
+        :optimizer-flows="optimizerFlows"
         :flow-calculation-runtime="flowCalculationRuntime"
         :active="panelCalcMode === 'optimal'"
         :flow-generation="flowGeneration"

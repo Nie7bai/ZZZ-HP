@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { attributeWarnings, compareAttributes, withConstraintEvents,
   type AffixAttributeLimit, type AttributeComparison } from '@/utils/affixAttributeLimits'
+import { prepareFlowObjective, type AffixFlow } from '@/utils/affixFlowObjective'
+import AffixFlowScores from './AffixFlowScores.vue'
 import { solveTheoryLoadout } from '@/utils/theoryLoadout'
 import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 import { createBuffCalculationRuntime, type BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
@@ -157,6 +159,7 @@ const props = defineProps<{
   editedSlotIndex?: number
   active?: boolean
   flowGeneration?: number
+  optimizerFlows?: { id: string; name: string; current: boolean; resolve: () => Pick<AffixFlow, 'hits' | 'problem'> }[]
   damageKind?: import('@/utils/optimalAffixAlloc').OptimalDamageKind
   anomalySubKind?: AnomalyDamageSubKind
   /** 页级异常强度提供者（第一击 power）；与逐 hit 字段并存时优先 hit */
@@ -2350,6 +2353,30 @@ const comboUnavailableReason = computed(() => {
   return ''
 })
 
+const extraFlowIds = ref<string[]>([])
+const flowWeights = reactive(new Map<string, number>())
+const flowSelection = computed(() => {
+  if (!extraFlowIds.value.length) return []
+  const selected = (props.optimizerFlows ?? []).filter(f => f.current || extraFlowIds.value.includes(f.id))
+  return selected.sort((a, b) => Number(b.current) - Number(a.current) || a.id.localeCompare(b.id))
+    .map(f => ({ id: f.id, name: f.name, weight: flowWeights.get(f.id) ?? 1, ...f.resolve() }))
+})
+function solverContext() {
+  if (extraFlowIds.value.length && flowSelection.value.length !== extraFlowIds.value.length + 1) {
+    throw new Error('所选流程已变化，请重新选择。')
+  }
+  return prepareFlowObjective(evalCtx.value, flowSelection.value)
+}
+function setWeight(id: string, event: Event) {
+  flowWeights.set(id, (event.target as HTMLInputElement).valueAsNumber)
+}
+watch(() => props.flowGeneration, () => {
+  extraFlowIds.value = []
+  flowWeights.clear()
+})
+watch(() => props.optimizerFlows?.map(f => f.id), ids => {
+  if (extraFlowIds.value.some(id => !ids?.includes(id))) extraFlowIds.value = []
+})
 const attributeLimits = ref<AffixAttributeLimit[]>([])
 const limitFields = PANEL_SHOWCASE_EXTERNAL_FIELDS.flatMap(field => field.key === 'reduceDefense'
   ? [{ key: 'ignoreDefense' as const, label: '无视防御%' }, { key: field.key, label: '减防%' }] : [field])
@@ -2399,7 +2426,7 @@ async function runTheory() {
   theoryRunning.value = true
   try {
     const result = await solveTheoryLoadout({
-      attributeLimits: attributeLimits.value, ctx: evalCtx.value, entries: gameAffixLibraryEntries.value,
+      attributeLimits: attributeLimits.value, ...solverContext(), entries: gameAffixLibraryEntries.value,
       enabledIds: [...gameAffixSettings.value.enabledIds], extraCost: gameAffixSettings.value.extraCost,
       maxTotalRolls: Math.max(1, Math.min(60, Math.round(affixAllocTotalRolls.value))),
       fourId: theoryFour.value, twoId: theoryTwo.value, ...affixSearchParams.value,
@@ -2565,7 +2592,7 @@ async function runAffixAllocation() {
     const result = await solveOptimalAffixAllocationAsync(
       {
         attributeLimits: attributeLimits.value,
-        ctx: evalCtx.value,
+        ...solverContext(),
         entries: affixLibraryEntries.value,
         maxTotalRolls: total,
         searchPreset: affixSearchSettings.value.preset,
@@ -2685,7 +2712,7 @@ async function runGameAffixAllocation() {
     const result = await solveGameAffixAllocationAsync(
       {
         attributeLimits: attributeLimits.value,
-        ctx: evalCtx.value,
+        ...solverContext(),
         entries: gameAffixLibraryEntries.value,
         enabledIds: gameAffixSettings.value.enabledIds,
         extraCost: gameAffixSettings.value.extraCost,
@@ -3128,7 +3155,7 @@ function applyCombinedMainStatRanking(row: {
 
 
 watch(() => mainSlot.value.agentId, () => { attributeLimits.value = [] })
-watch(attributeLimits, () => {
+watch([attributeLimits, flowSelection], () => {
   resetTheory()
   affixAllocAbort?.abort()
   affixAllocResult.value = null
@@ -3723,6 +3750,17 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
           </button>
         </div>
 
+        <details v-if="optimizerFlows && optimizerFlows.length > 1" class="theory-loadout">
+          <summary>联合求解 · {{ 1 + extraFlowIds.length }} 条流程</summary>
+          <p>按各流程相对原配装的提升率加权。下方三种求解共用此选择，事件约束只限制当前流程。</p>
+          <div v-for="flow in optimizerFlows" :key="flow.id" class="theory-controls">
+            <label v-if="flow.current">{{ flow.name }}（当前）</label>
+            <label v-else><input v-model="extraFlowIds" type="checkbox" :value="flow.id" /> {{ flow.name }}</label>
+            <label v-if="extraFlowIds.length && (flow.current || extraFlowIds.includes(flow.id))">
+              权重 <input type="number" min="0" step="any" :value="flowWeights.get(flow.id) ?? 1" @input="setWeight(flow.id, $event)" />
+            </label>
+          </div>
+        </details>
         <details class="theory-loadout">
           <summary>理论配装 · 四件套、两件套和主副词条</summary>
           <p>沿用游戏专用规则的主副词条和上方总档数。仅试算，不改原方案。套装按实际效果计算，不叠加词条库的两件套条目。</p>
@@ -3751,8 +3789,9 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
           <p v-if="theoryRunning" role="status">正在比较套装和词条组合…</p>
           <p v-if="theoryError" class="err">{{ theoryError }}</p>
           <template v-if="theoryResult">
+            <AffixFlowScores v-if="theoryResult.flowScore" :score="theoryResult.flowScore" />
             <p>{{ describeAttributes(theoryResult) }}</p>
-            <p><strong>{{ theoryResult.four }} × 4 ＋ {{ theoryResult.two }} × 2</strong> · 流程总伤 {{ formatNumber(theoryResult.total) }} · 已用 {{ theoryResult.used }} 档</p>
+            <p><strong>{{ theoryResult.four }} × 4 ＋ {{ theoryResult.two }} × 2</strong> · 当前流程总伤 {{ formatNumber(theoryResult.total) }} · 已用 {{ theoryResult.used }} 档</p>
             <div class="theory-controls">
               <span v-for="row in theoryResult.rows" :key="row.entry.id">{{ row.entry.group }} · {{ row.entry.label }} × {{ row.rolls }}</span>
             </div>
