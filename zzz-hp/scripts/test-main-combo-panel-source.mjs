@@ -42,7 +42,7 @@ async function mount(f, source) {
     expose: ['sectionMode', 'sweepPanelSource', 'directAlloc', 'startCalculation', 'runSweepRecompute',
       'mainStatDiffBuilder', 'buildCombinedMainStatRankings', 'mainCombo', 'combinedMainStatRankings',
       'selectedDirect', 'sweepMainStats', 'combinedMainStatDraft', 'resetCombinedMainStatDraft',
-      'combinedMainStatPreview', 'comboUnavailableReason'],
+      'attributeLimits', 'combinedMainStatPreview', 'comboUnavailableReason'],
   })
 }
 const failures = []
@@ -123,6 +123,20 @@ for (const mode of ['ordinary', 'extra-team', 'extra-slot']) {
       const changed = rebuild(f, { slot6MainStat: 'energyRegen' })
       assert.equal(changed.anomalyControl, 94)
       assert.equal(vm.combinedMainStatPreview.proposedDamage, damage(f, changed))
+      vm.attributeLimits = [{ key: 'anomalyControl', mode: 'maintain', threshold: '' }]
+      await nextTick()
+      assert.match(vm.combinedMainStatPreview.note, /122 → 94（未达标）/)
+      assert.equal(vm.combinedMainStatPreview.proposedDamage, damage(f, changed))
+      assert.match(vm.mainStatDiffBuilder().find(item => item.key === 'slot6MainStat').rows.find(r => r.id === 'energyRegen').label, /未达标/)
+      const rows = vm.buildCombinedMainStatRankings()
+      assert.ok(rows.length > 0 && rows.every(row => row.slot6 === 'anomalyControl'))
+      vm.attributeLimits = [{ key: 'anomalyControl', mode: 'min', threshold: 500 }]
+      assert.deepEqual(vm.buildCombinedMainStatRankings(), [])
+      assert.match(vm.mainCombo.rankingNote, /[1-9]\d* 个未达标组合、0 个无法验证/)
+      vm.attributeLimits = [{ key: 'atk', eventId: 'unavailable', mode: 'maintain', threshold: '' }]
+      assert.deepEqual(vm.buildCombinedMainStatRankings(), [])
+      assert.match(vm.mainCombo.rankingNote, /0 个未达标组合、[1-9]\d* 个无法验证/)
+      vm.attributeLimits = []
       await sweep(vm, 'imported', 1)
       assert.equal(vm.selectedDirect.affixCounts.atkFlat, 1)
       assert.equal(vm.combinedMainStatPreview.baseDamage, vm.selectedDirect.grandTotal)
@@ -148,6 +162,7 @@ await check('incomplete or stale affix data cannot replace current gear', async 
     props.slotPanels.owner.affixCounts = { ...counts, atkFlat: 9 }
     await nextTick()
     blocked(vm)
+    assert.match(vm.comboUnavailableReason, /攻击力按配装为 .+已保存为/)
     props.slotPanels.owner.affixCounts = counts
     props.slotPanels.owner.affixDriveDiscMainStats.slot5MainStat = ''
     await nextTick()

@@ -1,3 +1,4 @@
+import { compareRank } from './affixAttributeLimits'
 import {
   AFFIX_PRESET_GROUPS,
   createPresetAffixLibraryEntries,
@@ -303,6 +304,7 @@ export interface GameAffixAllocationResult extends AffixOptimizerResult {
  */
 export async function solveGameAffixAllocationAsync(
   input: {
+    attributeLimits?: AffixOptimizerInput['attributeLimits']
     ctx: OptimalEvalContext
     entries: AffixLibraryEntry[]
     enabledIds: Iterable<string>
@@ -385,6 +387,7 @@ export async function solveGameAffixAllocationAsync(
     const doneCalls = engineCalls
     const branchInput: AffixOptimizerInput = {
       ctx: input.ctx,
+      attributeLimits: input.attributeLimits,
       entries: branch.entries,
       maxTotalRolls: Math.max(1, Math.round(input.maxTotalRolls)),
       ...sharedParams,
@@ -411,7 +414,7 @@ export async function solveGameAffixAllocationAsync(
     poolUsed += result.workUsed
     engineCalls += result.engineCalls
     cacheHits += result.cacheHits
-    if (!best || result.totalDamage > best.totalDamage) {
+    if (!best || compareRank(result, best) < 0) {
       best = result
       winnerIndex = index + 1
       winnerLabel = label

@@ -1,3 +1,5 @@
+import { createEmptyAffixCounts } from '@/types/calculatorPanel'
+import { attributeWarnings, compareAttributes, compareRank, withConstraintEvents, type AffixAttributeLimit } from './affixAttributeLimits'
 import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS } from './affixDriveDiscConfig'
 import { evaluateAffixCounts, isolateAffixCandidate, yieldToMain, type OptimalEvalContext } from './optimalAffixAlloc'
 import { buildGameAffixBranch, GAME_POCKET_COMBOS, gameAffixGroupCaps } from './gameAffixRules'
@@ -8,6 +10,7 @@ import type { AffixLibraryEntry } from './affixLibrary'
 type Pair = OptimalEvalContext['driveDiscSelection']
 interface TheoryOptions extends Partial<AffixSearchParams> {
   ctx: OptimalEvalContext
+  attributeLimits?: readonly AffixAttributeLimit[]
   entries: AffixLibraryEntry[]
   enabledIds: string[]
   extraCost: number
@@ -39,7 +42,9 @@ export function withTheoryMains(ctx: OptimalEvalContext, rolls: Record<string, n
 }
 
 export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOptimizerAsyncOptions = {}) {
-  const { ctx, maxTotalRolls, enabledIds, extraCost, custom = [] } = input
+  const { attributeLimits = [], maxTotalRolls, enabledIds, extraCost, custom = [] } = input
+  const ctx = withConstraintEvents(input.ctx, attributeLimits)
+  const attributeBaseline = evaluateAffixCounts(ctx, createEmptyAffixCounts())
   const ids = ctx.driveDiscs.map(d => d.id).filter(id => id !== 'none')
   const choices = (lock?: string) => ids.filter(id => !lock || id === lock)
   let fours = choices(input.fourId)
@@ -71,7 +76,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     check()
     const contexts = new Map<string, OptimalEvalContext>()
     const result = await solveOptimalAffixAllocationAsync({
-      ctx: theoryContext(ctx, pair), entries, maxTotalRolls, groupCaps, freeRollGroups, requiredGroups,
+      attributeLimits, attributeBaseline, ctx: theoryContext(ctx, pair), entries, maxTotalRolls, groupCaps, freeRollGroups, requiredGroups,
       withMainStats: (base, rolls) => {
         const key = Object.keys(rolls).filter(id => id.startsWith('main:slot') && rolls[id]).sort().join('|')
         const cached = contexts.get(key)
@@ -88,14 +93,19 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     return { pair, result }
   }
   let winner = await optimize(pairOf(initialFour, initialTwo))
-  const score = (pair: Pair, result: AffixOptimizerResult) => evaluateAffixCounts(
-    withTheoryMains(theoryContext(ctx, pair), result.rollsByEntryId), result.counts, result.panelDeltas, result.valuePerCount, result.extraGains,
-  ).grandTotal
+  const score = (pair: Pair, result: AffixOptimizerResult) => {
+    const actual = evaluateAffixCounts(
+      withTheoryMains(theoryContext(ctx, pair), result.rollsByEntryId),
+      result.counts, result.panelDeltas, result.valuePerCount, result.extraGains,
+    )
+    return { totalDamage: actual.grandTotal, warnings: attributeWarnings(attributeBaseline, actual),
+      comparison: attributeLimits.length ? compareAttributes(attributeLimits, attributeBaseline, actual) : undefined }
+  }
   for (let pass = 0; pass < 2; pass++) {
     const origin = winner
     const four = origin.pair.fourPieceDriveDiscId
     const two = origin.pair.twoPieceDriveDiscId
-    const seen = new Map<string, { pair: Pair; total: number }>()
+    const seen = new Map<string, { pair: Pair } & ReturnType<typeof score>>()
     async function rank(pairs: Pair[]) {
       const list = []
       for (const pair of pairs) {
@@ -104,13 +114,13 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
         const key = JSON.stringify(pair)
         let rated = seen.get(key)
         if (!rated) {
-          rated = { pair, total: score(pair, origin.result) }
+          rated = { pair, ...score(pair, origin.result) }
           seen.set(key, rated)
           if (seen.size % 4 === 0) await yieldToMain()
         }
         list.push(rated)
       }
-      return list.sort((a, b) => b.total - a.total)
+      return list.sort(compareRank)
     }
     const fourRanks = await rank(fours.map(id => pairOf(id, two)))
     const twoRanks = await rank(twos.map(id => pairOf(four, id)))
@@ -121,22 +131,23 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     await rank(fourTop.flatMap(f => twoTop.map(t => pairOf(f, t))))
     const challengers = [...seen.values()].filter(({pair}) =>
       pair.fourPieceDriveDiscId !== four || pair.twoPieceDriveDiscId !== two)
-      .sort((a,b) => b.total - a.total)
-    for (const { pair, total } of challengers.slice(0, 2)) {
-      if (total > winner.result.totalDamage) winner = { pair, result: { ...origin.result, totalDamage: total } }
+      .sort(compareRank)
+    for (const { pair, ...rating } of challengers.slice(0, 2)) {
+      if (compareRank(rating, winner.result) < 0) winner = { pair, result: { ...origin.result, ...rating } }
       const refit = await optimize(pair, true)
-      if (refit.result.totalDamage > winner.result.totalDamage) winner = refit
+      if (compareRank(refit.result, winner.result) < 0) winner = refit
     }
     if (winner === origin) break
     const refined = await optimize(winner.pair)
-    if (refined.result.totalDamage > winner.result.totalDamage) winner = refined
+    if (compareRank(refined.result, winner.result) < 0) winner = refined
     fours = [...new Set([...fourRanks.slice(0, 6).map(r => r.pair.fourPieceDriveDiscId), ...fourTop])]
     twos = [...new Set([...twoRanks.slice(0, 6).map(r => r.pair.twoPieceDriveDiscId), ...twoTop])]
   }
   check()
   const name = (id: string) => ctx.driveDiscs.find(d => d.id === id)!.name
   const { pair, result } = winner
+  const rating = score(pair, result)
   return { pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),
-    total: score(pair, result), rows: buildAllocationRows(entries, result.rollsByEntryId),
+    total: rating.totalDamage, comparison: rating.comparison, warnings: rating.warnings, rows: buildAllocationRows(entries, result.rollsByEntryId),
     used: result.usedRolls, rolls: result.rollsByEntryId }
 }

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { attributeWarnings, compareAttributes, withConstraintEvents,
+  type AffixAttributeLimit, type AttributeComparison } from '@/utils/affixAttributeLimits'
 import { solveTheoryLoadout } from '@/utils/theoryLoadout'
 import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 import { createBuffCalculationRuntime, type BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
@@ -1763,6 +1765,7 @@ interface MainComboState {
   rankingSlot6Ids: DriveDiscSlot6StatId[]
   /** 排行试算使用的 2 件套（单选） */
   rankingTwoPieceId: string
+  rankingNote: string
   rankings: MainComboRankingRow[]
   showRankings: boolean
   rankingsExpanded: boolean
@@ -1779,6 +1782,7 @@ function createMainComboState(): MainComboState {
     rankingSlot5Ids: DRIVE_DISC_SLOT_5_OPTIONS.map((item) => item.id),
     rankingSlot6Ids: DRIVE_DISC_SLOT_6_OPTIONS.map((item) => item.id),
     rankingTwoPieceId: 'none',
+    rankingNote: '',
     rankings: [],
     showRankings: false,
     rankingsExpanded: false,
@@ -2340,12 +2344,36 @@ const comboUnavailableReason = computed(() => {
   }
   const base = ctx.mainBaseExternalPanel
   const original = computeExternalPanelFromAffixes({ ...ctx, affixCounts: counts })
-  if (!base || (Object.keys(original) as (keyof PanelStats)[]).some(key => original[key] !== base[key])) {
-    return '当前配装与已保存面板不一致，请核对装备并重新确认词条导入。'
-  }
+  if (!base) return '缺少已保存面板，请重新确认词条导入。'
+  const diff = (Object.keys(original) as (keyof PanelStats)[]).find(key => original[key] !== base[key])
+  if (diff) return `当前配装与已保存面板不一致，${attributeLabel(diff)}按配装为 ${original[diff] ?? '未知'}，已保存为 ${base[diff] ?? '未知'}。请核对装备并重新确认词条导入。`
   return ''
 })
 
+const attributeLimits = ref<AffixAttributeLimit[]>([])
+const limitFields = PANEL_SHOWCASE_EXTERNAL_FIELDS.flatMap(field => field.key === 'reduceDefense'
+  ? [{ key: 'ignoreDefense' as const, label: '无视防御%' }, { key: field.key, label: '减防%' }] : [field])
+const limitEvents = computed(() => (props.hits ?? []).map((hit, i) => ({
+  id: hit.id, label: `第 ${i + 1} 次 · ${hit.skill.name}`, owner: hit.ownerAgentId,
+})).filter(e => e.owner === mainSlot.value.agentId))
+const attributeLabel = (key: keyof PanelStats) => limitFields.find(f => f.key === key)?.label ?? key
+function describeAttributes(result: { comparison?: AttributeComparison; warnings?: AttributeComparison['rows'] }) {
+  const rows = result.comparison?.rows ?? []
+  const warnings = (result.warnings ?? []).filter(w => !rows.some(r => !r.eventId && r.key === w.key))
+  return [...rows, ...warnings].map(r => {
+    const scope = r.eventId ? limitEvents.value.find(e => e.id === r.eventId)?.label ?? '事件已失效' : '局外'
+    const label = scope + ' ' + attributeLabel(r.key)
+    const values = `${r.before ?? '未知'} → ${r.after ?? '未知'}`
+    const decreased = r.before != null && r.after != null && r.after < r.before
+    const state = warnings.includes(r) ? (r.unknown ? '无法比较' : '下降') :
+      r.unknown ? '无法验证' : r.gap ? '未达标' : decreased ? '下降但达标' : '达标'
+    return `${label} ${values}（${state}）`
+  }).join(' · ')
+}
+function verifiedResult<T extends { comparison?: AttributeComparison }>(result: T) {
+  if (result.comparison?.passed === false) throw new Error('本次未找到满足全部限制的配装。' + describeAttributes(result))
+  return result
+}
 const theoryFour = ref('')
 const theoryTwo = ref('')
 const includeHypotheses = ref(false)
@@ -2371,7 +2399,7 @@ async function runTheory() {
   theoryRunning.value = true
   try {
     const result = await solveTheoryLoadout({
-      ctx: evalCtx.value, entries: gameAffixLibraryEntries.value,
+      attributeLimits: attributeLimits.value, ctx: evalCtx.value, entries: gameAffixLibraryEntries.value,
       enabledIds: [...gameAffixSettings.value.enabledIds], extraCost: gameAffixSettings.value.extraCost,
       maxTotalRolls: Math.max(1, Math.min(60, Math.round(affixAllocTotalRolls.value))),
       fourId: theoryFour.value, twoId: theoryTwo.value, ...affixSearchParams.value,
@@ -2379,7 +2407,7 @@ async function runTheory() {
       groupCaps: affixGroupCaps(affixLibraryState.value),
       freeRollGroups: affixLibraryState.value.groups.filter(g => g.excludedFromTotalRolls).map(g => g.name),
     }, { signal: controller.signal })
-    if (!controller.signal.aborted) theoryResult.value = result
+    if (!controller.signal.aborted) theoryResult.value = verifiedResult(result)
   } catch (err) {
     if (!controller.signal.aborted) theoryError.value = err instanceof Error ? err.message : '理论配装求解失败'
   } finally {
@@ -2534,8 +2562,9 @@ async function runAffixAllocation() {
   const controller = new AbortController()
   affixAllocAbort = controller
   try {
-    affixAllocResult.value = await solveOptimalAffixAllocationAsync(
+    const result = await solveOptimalAffixAllocationAsync(
       {
+        attributeLimits: attributeLimits.value,
         ctx: evalCtx.value,
         entries: affixLibraryEntries.value,
         maxTotalRolls: total,
@@ -2566,6 +2595,8 @@ async function runAffixAllocation() {
         },
       },
     )
+    if (controller.signal.aborted) return
+    affixAllocResult.value = verifiedResult(result)
     allocationResultSignature.value = resultSignature
     affixAllocResultLibrary.value = affixLibraryEntries.value
     affixAllocResultStale.value = false
@@ -2651,8 +2682,9 @@ async function runGameAffixAllocation() {
   const controller = new AbortController()
   affixAllocAbort = controller
   try {
-    affixAllocResult.value = await solveGameAffixAllocationAsync(
+    const result = await solveGameAffixAllocationAsync(
       {
+        attributeLimits: attributeLimits.value,
         ctx: evalCtx.value,
         entries: gameAffixLibraryEntries.value,
         enabledIds: gameAffixSettings.value.enabledIds,
@@ -2675,6 +2707,8 @@ async function runGameAffixAllocation() {
         },
       },
     )
+    if (controller.signal.aborted) return
+    affixAllocResult.value = verifiedResult(result)
     allocationResultSignature.value = resultSignature
     affixAllocResultLibrary.value = gameAffixLibraryEntries.value
     affixAllocResultStale.value = false
@@ -2773,12 +2807,12 @@ watch(
 
 function mainStatDiffBuilder() {
   if (!comboBaselineReady.value) return null
-  const counts = analysisCounts.value
-  if (!counts || !analysisEval.value) return null
+  const counts = comboBaselineCounts.value
+  if (!counts) return null
   // 与组合试算同一口径：现场按当前主属性重算，避免扫掠快照/无 hits 面板口径错位
   // （扫掠柱图模式「当前」= 独立可调的扫掠 456）
   const currentMains = activeDriveDiscMainStats.value
-  const baseDmg = evaluateMainStatComboDamage(
+  const { damage: baseDmg } = evaluateMainStatComboDamage(
     {
       slot4MainStat: currentMains.slot4MainStat,
       slot5MainStat: currentMains.slot5MainStat,
@@ -2800,11 +2834,11 @@ function mainStatDiffBuilder() {
           slot6MainStat: currentMains.slot6MainStat,
           [key]: o.id,
         }
-        const dmg = evaluateMainStatComboDamage(nextStats, counts, currentTwoPieceId.value)
+        const { damage: dmg, note } = evaluateMainStatComboDamage(nextStats, counts, currentTwoPieceId.value)
         const delta = dmg - baseDmg
         return {
           id: o.id,
-          label: o.label,
+          label: note ? o.label + " · " + note : o.label,
           damageDelta: delta,
           percentDelta: baseDmg > 0 ? (delta / baseDmg) * 100 : 0,
         }
@@ -2814,6 +2848,9 @@ function mainStatDiffBuilder() {
 }
 
 function buildCombinedMainStatRankings() {
+  mainCombo.value.rankingNote = ''
+  let failed = 0
+  let unknown = 0
   if (!comboBaselineReady.value || !comboBaselineCounts.value) return []
   const counts = comboBaselineCounts.value
   const currentMains = activeDriveDiscMainStats.value
@@ -2822,7 +2859,7 @@ function buildCombinedMainStatRankings() {
     slot5MainStat: currentMains.slot5MainStat,
     slot6MainStat: currentMains.slot6MainStat,
   }
-  const baseDamage = evaluateMainStatComboDamage(
+  const { damage: baseDamage } = evaluateMainStatComboDamage(
     currentStats,
     counts,
     currentTwoPieceId.value,
@@ -2852,17 +2889,22 @@ function buildCombinedMainStatRankings() {
           slot5MainStat: slot5.id,
           slot6MainStat: slot6.id,
         }
-        const damage = evaluateMainStatComboDamage(
+        const { damage, comparison, note } = evaluateMainStatComboDamage(
           comboStats,
           counts,
           rankingTwoPieceId.value,
         )
+        if (!comparison.passed) {
+          if (comparison.rows.some(r => r.unknown)) unknown++
+          else failed++
+          continue
+        }
         const damageDelta = damage - baseDamage
         rows.push({
           slot4: slot4.id,
           slot5: slot5.id,
           slot6: slot6.id,
-          summaryLabel: `${slot4.label} / ${slot5.label} / ${slot6.label}`,
+          summaryLabel: [`${slot4.label} / ${slot5.label} / ${slot6.label}`, note].filter(Boolean).join(" · "),
           damageDelta,
           percentDelta: baseDamage > 0 ? (damageDelta / baseDamage) * 100 : 0,
         })
@@ -2870,6 +2912,7 @@ function buildCombinedMainStatRankings() {
     }
   }
 
+  if (failed || unknown) mainCombo.value.rankingNote = `已排除 ${failed} 个未达标组合、${unknown} 个无法验证的组合。`
   return rows.sort((a, b) => b.damageDelta - a.damageDelta)
 }
 
@@ -2931,7 +2974,7 @@ function loadCombinedMainStatRankings() {
   combinedMainStatRankingsLoading.value = true
   window.setTimeout(() => {
     mainCombo.value.rankings = buildCombinedMainStatRankings()
-    mainCombo.value.showRankings = mainCombo.value.rankings.length > 0
+    mainCombo.value.showRankings = mainCombo.value.rankings.length > 0 || Boolean(mainCombo.value.rankingNote)
     mainCombo.value.rankingsExpanded = true
     combinedMainStatRankingsLoading.value = false
   }, 0)
@@ -3084,19 +3127,41 @@ function applyCombinedMainStatRanking(row: {
 
 
 
+watch(() => mainSlot.value.agentId, () => { attributeLimits.value = [] })
+watch(attributeLimits, () => {
+  resetTheory()
+  affixAllocAbort?.abort()
+  affixAllocResult.value = null
+  affixAllocError.value = null
+  mainStatDiff.value = null
+  showMainStatDiff.value = false
+  for (const state of [allocationMainCombo, sweepMainCombo]) {
+    state.rankings = []
+    state.showRankings = false
+  }
+}, { deep: true })
+const comboContext = computed(() => withConstraintEvents(evalCtx.value, attributeLimits.value))
+const comboReference = computed(() => comboBaselineCounts.value
+  ? evaluateAffixCounts(comboContext.value, comboBaselineCounts.value) : null)
 function evaluateMainStatComboDamage(
   mainStats: AffixDriveDiscMainStats,
   counts: AffixCounts,
   twoPieceId?: string,
 ) {
-  const ctx = evalCtx.value
+  const ctx = comboContext.value
+  const baseline = comboReference.value ?? evaluateAffixCounts(ctx, counts)
+  function assess(actual: typeof baseline) {
+    const comparison = compareAttributes(attributeLimits.value, baseline, actual)
+    const note = describeAttributes({ comparison, warnings: attributeWarnings(baseline, actual) })
+    return { damage: resolveAffixMetricDamage(actual), comparison, note }
+  }
   const current = ctx.driveDiscMainStats
   const nextTwoPieceId = twoPieceId ?? ctx.driveDiscSelection.twoPieceDriveDiscId
   if (nextTwoPieceId === ctx.driveDiscSelection.twoPieceDriveDiscId
     && current.slot4MainStat === mainStats.slot4MainStat
     && current.slot5MainStat === mainStats.slot5MainStat
     && current.slot6MainStat === mainStats.slot6MainStat) {
-    return resolveAffixMetricDamage(evaluateAffixCounts(ctx, counts))
+    return assess(baseline)
   }
 
   const candidate = {
@@ -3110,7 +3175,7 @@ function evaluateMainStatComboDamage(
       ...candidate, affixCounts: mainAffixCounts.value,
     })
   }
-  return resolveAffixMetricDamage(evaluateAffixCounts(candidate, counts))
+  return assess(evaluateAffixCounts(candidate, counts))
 }
 
 const combinedMainStatPreview = computed(() => {
@@ -3134,22 +3199,17 @@ const combinedMainStatPreview = computed(() => {
     state.twoPieceId === currentTwoPieceId.value
   // 基准必须与试算同一套 evaluate（含 hits）；不能用 analysisEval：
   // 异步扫掠后 evalSnapshot 常为空，会落到「无 hits」面板口径，事件模式下差值会错一个数量级
-  const baseDamage = evaluateMainStatComboDamage(
+  const { damage: baseDamage } = evaluateMainStatComboDamage(
     currentStats,
     counts,
     currentTwoPieceId.value,
   )
-  const proposedDamage = unchanged
-    ? baseDamage
-    : evaluateMainStatComboDamage(
-        draftStats,
-        counts,
-        state.twoPieceId,
-      )
+  const { damage: proposedDamage, note } = evaluateMainStatComboDamage(draftStats, counts, state.twoPieceId)
   const damageDelta = proposedDamage - baseDamage
   return {
     baseDamage,
     proposedDamage,
+    note,
     damageDelta,
     percentDelta: baseDamage > 0 ? (damageDelta / baseDamage) * 100 : 0,
     unchanged,
@@ -3328,6 +3388,26 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
       </p>
     </header>
 
+    <details class="attribute-limits">
+      <summary>属性约束 · {{ attributeLimits.length ? attributeLimits.length + ' 项' : '不限' }}</summary>
+      <p>只推荐满足全部条件的配装。事件按当前角色当次出手的面板判断。单槽和手动试算仍可查看未达标的结果。</p>
+      <div v-for="(rule, index) in attributeLimits" :key="index" class="theory-controls">
+        <select v-model="rule.eventId" aria-label="比较范围">
+          <option value="">局外面板</option>
+          <option v-if="rule.eventId && !limitEvents.some(e => e.id === rule.eventId)" :value="rule.eventId">事件已失效，请重选</option>
+          <option v-for="event in limitEvents" :key="event.id" :value="event.id">{{ event.label }}</option>
+        </select>
+        <select v-model="rule.key" aria-label="属性">
+          <option v-for="field in limitFields" :key="field.key" :value="field.key">{{ field.label }}</option>
+        </select>
+        <select v-model="rule.mode" aria-label="限制方式">
+          <option value="min">最低</option><option value="max">最高</option><option value="maintain">不低于原值</option>
+        </select>
+        <input v-if="rule.mode !== 'maintain'" v-model.number="rule.threshold" type="number" step="any" placeholder="输入数值" aria-label="属性限值" />
+        <button type="button" class="ghost-btn" @click="attributeLimits.splice(index, 1)">移除</button>
+      </div>
+      <button type="button" class="chip" @click="attributeLimits.push({ key: 'impact', mode: 'min', threshold: '', eventId: '' })">＋ 添加限制</button>
+    </details>
     <div class="source-mode-row">
       <div class="section-mode-row" role="tablist" aria-label="功能模式">
         <button
@@ -3474,6 +3554,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
               <p class="hint combined-result-detail">
                 当前 {{ formatNumber(combinedMainStatPreview.baseDamage) }}
                 → 试算 {{ formatNumber(combinedMainStatPreview.proposedDamage) }}
+                {{ combinedMainStatPreview.note }}
               </p>
             </div>
           </div>
@@ -3563,6 +3644,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
                     : '计算组合排行'
               }}
             </button>
+            <p v-if="showCombinedMainStatRankings && mainCombo.rankingNote">{{ mainCombo.rankingNote }}</p>
             <button
               v-if="showCombinedMainStatRankings && combinedRankingsExpanded && combinedMainStatRankings.length"
               type="button"
@@ -3669,6 +3751,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
           <p v-if="theoryRunning" role="status">正在比较套装和词条组合…</p>
           <p v-if="theoryError" class="err">{{ theoryError }}</p>
           <template v-if="theoryResult">
+            <p>{{ describeAttributes(theoryResult) }}</p>
             <p><strong>{{ theoryResult.four }} × 4 ＋ {{ theoryResult.two }} × 2</strong> · 流程总伤 {{ formatNumber(theoryResult.total) }} · 已用 {{ theoryResult.used }} 档</p>
             <div class="theory-controls">
               <span v-for="row in theoryResult.rows" :key="row.entry.id">{{ row.entry.group }} · {{ row.entry.label }} × {{ row.rolls }}</span>
@@ -3744,6 +3827,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
             ]"
           />
         </div>
+        <p v-if="affixAllocResult">{{ describeAttributes(affixAllocResult) }}</p>
         <p v-if="affixAllocError" class="err">{{ affixAllocError }}</p>
         <!--
           结果收起（2026-10-01 二轮口径）：收起范围 = 求解结果 + 收益曲线整块；
@@ -4533,6 +4617,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
               <p class="hint combined-result-detail">
                 当前 {{ formatNumber(combinedMainStatPreview.baseDamage) }}
                 → 试算 {{ formatNumber(combinedMainStatPreview.proposedDamage) }}
+                {{ combinedMainStatPreview.note }}
               </p>
             </div>
           </div>
@@ -4622,6 +4707,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
                     : '计算组合排行'
               }}
             </button>
+            <p v-if="showCombinedMainStatRankings && mainCombo.rankingNote">{{ mainCombo.rankingNote }}</p>
             <button
               v-if="showCombinedMainStatRankings && combinedRankingsExpanded && combinedMainStatRankings.length"
               type="button"
@@ -5206,6 +5292,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number): PanelStats
   color: #9aa3b0;
 }
 
+.attribute-limits { margin: 0 0 12px; }
+.attribute-limits summary { cursor: pointer; font-weight: 600; }
+.attribute-limits .theory-controls { margin: 8px 0; flex-wrap: wrap; }
+.attribute-limits input { width: 9em; }
 .source-mode-row {
   display: flex;
   flex-wrap: wrap;

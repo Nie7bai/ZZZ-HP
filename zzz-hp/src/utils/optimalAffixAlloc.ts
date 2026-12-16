@@ -164,6 +164,7 @@ const MB_PROFESSION = '命破'
 const AFFIX_IMPACT_EPS = 0.001
 
 export interface OptimalEventDamageLine {
+  constraintPanel?: PanelStats
   eventId: string
   displayName: string
   kind: DamageEventKind
@@ -334,6 +335,7 @@ export interface AnomalyAllocState {
 }
 
 export interface OptimalEvalContext {
+  constraintEventIds?: readonly string[]
   isMb: boolean
   /** 主 C 为锋御：直伤扫盘用防御副词条，评估走锐化公式 */
   isFengYu: boolean
@@ -1928,6 +1930,8 @@ function evaluateOptimalDamageEvent(
   if (!detail) return null
   return {
     eventId: detail.eventId,
+    ...(ctx.constraintEventIds?.includes(hit.id) && hit.ownerAgentId === ctx.mainAgentId
+      ? { constraintPanel: detail.finalPanel } : {}),
     displayName: detail.displayName,
     kind: detail.kind,
     perHit: detail.perHit,
@@ -2414,6 +2418,7 @@ function computeAffixEvalContextSignature(ctx: OptimalEvalContext, fingerprints:
   // 指纹由调用方（`affixEvalContextSignature`）按真实内容生成并传入，这里不再生成第二遍。
   const events = fingerprints.join(';')
   return [
+    JSON.stringify(ctx.constraintEventIds ?? []),
     ctx.panelContext.masterDataVersion ?? buffMasterDataVersion(ctx.panelContext),
     ctx.mainAgentId ?? '',
     ctx.mainAgentElement ?? '',

@@ -1,3 +1,6 @@
+import { compareAttributes, deficit, withConstraintEvents, attributeWarnings,
+  type AffixAttributeLimit, type AttributeComparison } from './affixAttributeLimits'
+import { evaluateAffixCounts, type AffixCountsEvalResult } from './optimalAffixAlloc'
 import type { AffixCounts } from '@/types/calculatorPanel'
 import { rollsToEvalInput } from '@/utils/affixBenefitAnalysis'
 import {
@@ -100,6 +103,8 @@ export interface AffixOptimizerBudget {
 }
 
 export interface AffixOptimizerInput {
+  attributeLimits?: readonly AffixAttributeLimit[]
+  attributeBaseline?: AffixCountsEvalResult
   ctx: OptimalEvalContext
   entries: AffixLibraryEntry[]
 
@@ -138,6 +143,8 @@ export interface AffixEntryCapTax {
 }
 
 export interface AffixOptimizerResult {
+  comparison?: AttributeComparison
+  warnings?: ReturnType<typeof attributeWarnings>
 
   rollsByEntryId: Record<string, number>
   counts: AffixCounts
@@ -374,6 +381,8 @@ export function resolveAffixOptimizerBudget(
 }
 
 type SolveState = {
+  comparison?: AttributeComparison
+  external: AffixCountsEvalResult['external']
   total: number
   counts: AffixCounts
   panelDeltas: AffixDeltaMap | undefined
@@ -388,6 +397,7 @@ type Candidate = SolveState & {
 
 interface SearchOutcome {
   rollsByEntryId: Record<string, number>
+  original: SolveState['external']
   state: SolveState
   baselineDamage: number
   engineCalls: number
@@ -481,7 +491,8 @@ function* fitAffixModel(
 function* solveSearch(
   input: AffixOptimizerInput,
 ): Generator<AffixOptimizerProgress, SearchOutcome, void> {
-  const { ctx, entries } = input
+  const { entries, attributeLimits: limits = [] } = input
+  const ctx = withConstraintEvents(input.ctx, limits)
 
   const budget = resolveAffixOptimizerBudget(ctx, input.maxTotalRolls)
   const maxRollsPerEntry = input.maxRollsPerEntry ?? budget.maxTotalRolls
@@ -496,6 +507,7 @@ function* solveSearch(
   const freeRollGroups = new Set(input.freeRollGroups ?? [])
 
   const emptyCounts = emptyAffixCounts()
+  const reference = input.attributeBaseline ?? (limits.length ? evaluateAffixCounts(ctx, emptyCounts) : undefined)
 
   let engineCalls = 0
   let cacheHits = 0
@@ -549,6 +561,8 @@ function* solveSearch(
     }
     const total = value.grandTotal
     return {
+      external: value.external,
+      comparison: limits.length && reference ? compareAttributes(limits, reference, value) : undefined,
       rolls: normalizeRolls(rolls),
       budgetUsed: budgetUsedRollsOf(entries, rolls, freeRollGroups),
       total,
@@ -578,9 +592,10 @@ function* solveSearch(
       memo.set(key, candidate)
       yield snapshot()
     }
-    if (!sample && complete(rolls) && (!best || candidate.total > best.total)) {
+    if (!sample && complete(rolls) && (!best ||
+      ((best.comparison?.distance ?? 0) - (candidate.comparison?.distance ?? 0) || candidate.total - best.total) > 0)) {
       best = candidate
-      bestTotalSoFar = candidate.total
+      if (candidate.comparison?.passed !== false) bestTotalSoFar = candidate.total
     }
     return Math.log1p(Math.max(0, candidate.total))
   }
@@ -590,12 +605,28 @@ function* solveSearch(
   phasesCompleted.push('基准')
   phase = 'measure'
   const initialGain = new Map<string, number>()
+  const changes = new Map<string, number[]>()
+  const initialRows = baselineState.comparison?.rows ?? []
+  // 单档探测只用于预测。入选仍须按实际配装重新计算。
+  function predictDistance(rolls: Rolls, add?: string) {
+    return initialRows.reduce((sum, row, i) => {
+      if (row.after == null) return sum + row.gap
+      let after = row.after + (add ? changes.get(add)?.[i] ?? 0 : 0)
+      for (const id in rolls) after += (rolls[id]! - (fixedRolls[id] ?? 0)) * (changes.get(id)?.[i] ?? 0)
+      return sum + deficit(row.mode, row.target, after)
+    }, 0)
+  }
   const eligible = entries.filter(e => e.group && allowed(fixedRolls, e, baselineState.budgetUsed) > 0)
   for (const e of eligible) {
     const next = { ...fixedRolls, [e.id]: (fixedRolls[e.id] ?? 0) + 1 }
     yield* exact(next)
     if (truncated) break
-    initialGain.set(e.id, memo.get(canonicalRollsKey(next))!.total - baselineDamage)
+    const sample = memo.get(canonicalRollsKey(next))!
+    initialGain.set(e.id, sample.total - baselineDamage)
+    if (sample.comparison) changes.set(e.id, sample.comparison.rows.map((row, i) => {
+      const start = initialRows[i]?.after
+      return start == null || row.after == null ? 0 : row.after - start
+    }))
   }
   const layouts = new Map<string, AffixLibraryEntry[]>()
   const pool: AffixLibraryEntry[] = []
@@ -603,7 +634,7 @@ function* solveSearch(
   for (const e of eligible) {
     const gain = initialGain.get(e.id) ?? 0
     const peers = eligible.filter(x => x.group === e.group).map(x => initialGain.get(x.id) ?? 0)
-    const special = isDefenseZoneAffixTarget(e.target) || required.includes(e.group)
+    const special = changes.get(e.id)?.some(delta => delta !== 0) || isDefenseZoneAffixTarget(e.target) || required.includes(e.group)
       || /^(4号位|5号位|6号位|2件套)$/.test(e.group)
     if (!special && gain < Math.max(0, ...peers) * params.initialCandidateThreshold) {
       if (gain <= 0 || peers.filter(x => x > gain).length >= params.initialCandidateFloor) continue
@@ -644,10 +675,10 @@ function* solveSearch(
     const model = yield* fitAffixModel(pool, anchor, fixedRolls, exact, () => truncated)
     if (truncated) break
     phase = 'predict'
-    const predictions = new Map<string, { rolls: Rolls; score: number }>()
+    const predictions = new Map<string, { rolls: Rolls; distance: number; score: number }>()
     function propose(rolls: Rolls) {
       const key = canonicalRollsKey(rolls)
-      if (!predictions.has(key)) predictions.set(key, { rolls: { ...rolls }, score: model.score(rolls) })
+      if (!predictions.has(key)) predictions.set(key, { rolls: { ...rolls }, distance: limits.length ? predictDistance(rolls) : 0, score: model.score(rolls) })
     }
     function allocate(seed: Rolls, first?: AffixLibraryEntry) {
       const row = { ...seed }
@@ -658,10 +689,13 @@ function* solveSearch(
       }
       for (;;) {
         let winner: AffixLibraryEntry | undefined
+        let distance = limits.length ? predictDistance(row) : 0
         let high = 0
         for (const entry of variables) {
           const gain = model.gain(row, entry.id) / Math.max(1, budgetRollCostOf(entry, freeRollGroups))
-          if (gain > high && allowed(row, entry, spent) > 0) {
+          const gap = limits.length ? predictDistance(row, entry.id) : 0
+          if ((gap < distance || (gap === distance && gain > high)) && allowed(row, entry, spent) > 0) {
+            distance = gap
             high = gain
             winner = entry
           }
@@ -696,7 +730,7 @@ function* solveSearch(
         if (model.gain(seed, e.id) > 0) allocate({ ...seed, [e.id]: (seed[e.id] ?? 0) + n })
       }
     }
-    const ranked = [...predictions.values()].sort((a,b) => b.score - a.score)
+    const ranked = [...predictions.values()].sort((a,b) => a.distance - b.distance || b.score - a.score)
     const base = model.score(fixedRolls)
     const cutoff = base + ((ranked[0]?.score ?? base) - base) * params.routeRetentionRatio
     const above = ranked.filter(r => r.score >= cutoff).length
@@ -740,6 +774,7 @@ function* solveSearch(
   phase = 'done'
   return {
     rollsByEntryId: normalizeRolls(bestState.rolls),
+    original: (reference ?? (Object.keys(fixedRolls).length ? evaluateAffixCounts(ctx, emptyCounts) : baselineState)).external,
     state: bestState,
     baselineDamage,
     engineCalls,
@@ -774,6 +809,9 @@ function toResult(input: AffixOptimizerInput, outcome: SearchOutcome): AffixOpti
     panelDeltas: state.panelDeltas,
     extraGains: state.extraGains,
     valuePerCount: affixValuePerCountFromEntries(input.entries),
+    comparison: state.comparison,
+    warnings: attributeWarnings(input.attributeBaseline ?? { external: outcome.original, eventLines: [] },
+      { external: state.external, eventLines: [] }),
     totalDamage: state.total,
     baselineDamage,
     improvementPercent,

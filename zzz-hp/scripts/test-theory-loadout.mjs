@@ -48,3 +48,10 @@ for (const { entry, rolls } of original.rows) {
 }
 assert.equal(evaluateAffixCounts(chosen, counts).grandTotal, original.total)
 console.log('PASS 套装交叉选择、主属性、额外假设、原流程复算与中止')
+
+const constrained = await solveTheoryLoadout({ ...input, attributeLimits: [
+  { key: 'atk', mode: 'max', threshold: 4999, eventId: ctx.hits[0].id },
+] })
+assert.equal(constrained.comparison.passed, true)
+assert.notEqual(constrained.four, 'C')
+assert.ok(constrained.total < original.total)
