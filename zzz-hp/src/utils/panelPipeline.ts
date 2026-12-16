@@ -61,9 +61,9 @@ export interface PanelNumericSnapshot {
   resPen: number
   reduceDefense: number
   mastery: number
-  impact: number
-  anomalyControl: number
-  energyRegen: number
+  impact: number | null
+  anomalyControl: number | null
+  energyRegen: number | null
 }
 
 export function snapshotPanel(panel: PanelStats): PanelNumericSnapshot {
@@ -79,7 +79,7 @@ export function snapshotPanel(panel: PanelStats): PanelNumericSnapshot {
     reduceDefense: panel.reduceDefense,
     pen: panel.pen,
     mastery: panel.mastery,
-    impact: panel.impact ?? 0,
+    impact: panel.impact,
     anomalyControl: panel.anomalyControl,
     energyRegen: panel.energyRegen,
   }
@@ -92,7 +92,9 @@ export function diffSnapshots(
 ): string[] {
   const diffs: string[] = []
   for (const key of Object.keys(a) as (keyof PanelNumericSnapshot)[]) {
-    if (Math.abs(a[key] - b[key]) > eps) {
+    const left = a[key]
+    const right = b[key]
+    if (left == null || right == null ? left !== right : Math.abs(left - right) > eps) {
       diffs.push(`${key}: ${a[key]} vs ${b[key]}`)
     }
   }

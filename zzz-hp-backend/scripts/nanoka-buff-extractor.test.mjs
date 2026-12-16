@@ -339,7 +339,7 @@ test('可映射性预检：动作 + 属性 去阶段2 词表反查（阶段1 结
   assert.equal(checkKeywordMappable({ slots: { stat: '能量自动回复', action: '提升', unit: '%' } }).ok, true)
   assert.equal(checkKeywordMappable({ slots: { stat: '能量', action: '提升', unit: '点' } }).ok, false)
   assert.equal(checkKeywordMappable({ slots: { stat: '技能等级', action: '提升', unit: NONE } }).ok, false)
-  assert.equal(checkKeywordMappable({ slots: { stat: '冲击力', action: '提升', unit: '%' } }).ok, false)
+  assert.equal(checkKeywordMappable({ slots: { stat: '冲击力', action: '提升', unit: '%' } }).ok, true)
   assert.equal(checkKeywordMappable({ slots: { stat: '增伤', action: '回复', unit: '%' } }).ok, false)
   assert.equal(checkKeywordMappable({ slots: { stat: '减防', action: '无视', unit: '%' } }).field, 'reduceDefense')
   assert.equal(resolveStatField({ stat: '抗性穿透', action: '无视' }), 'resPen')

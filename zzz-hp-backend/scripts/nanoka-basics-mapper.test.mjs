@@ -11,6 +11,7 @@
  *
  * 断言里的数值已人工核对，必须逐位相符（口径见 tools/nanoka-scan.mjs）。
  */
+import { normalizeAgentBasePanel, normalizeWengineAdvancedStats } from '../src/utils/calculatorBuffFields.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -88,11 +89,9 @@ test('propToStat：按中文名 + 单位判定目标键', () => {
   assert.deepEqual(propToStat('异常掌控', '{0:0.#}'), { key: 'anomalyControl', percent: false })
   assert.deepEqual(propToStat('穿透率', '{0:0.#%}'), { key: 'penRate', percent: true })
   assert.deepEqual(propToStat('能量自动回复', '{0:0.#%}'), { key: 'energyRegen', percent: true })
-  // 仓库 basePanel 没有 impact → 标 unsupported，不写进面板
   assert.deepEqual(propToStat('冲击力', '{0:0.#}'), {
     key: 'impact',
     percent: false,
-    unsupported: true,
   })
   assert.equal(propToStat('不认识的属性', '{0:0.#}'), null)
 })
@@ -110,7 +109,7 @@ test('ADV_MAP / ELEMENT_CONSTANTS 键位与工具一致', () => {
   assert.equal(ADV_MAP['防御力百分比'], 'externalDefPercent')
   assert.equal(ADV_MAP['异常掌控'], 'anomalyControlPercent')
   assert.equal(ADV_MAP['能量自动回复'], 'energyRegen')
-  assert.equal(ADV_MAP['冲击力'], null)
+  assert.equal(ADV_MAP['冲击力'], 'impactPercent')
   assert.equal(ELEMENT_CONSTANTS['火'].attributeAnomalyMult, 50)
   assert.equal(ELEMENT_CONSTANTS['风'].anomalyDuration, 30)
   assert.equal(ELEMENT_CONSTANTS['流明'].attributeAnomalyMult, 0)
@@ -246,14 +245,11 @@ test('角色面板：逐元素常量按 element 查表，未收录元素标注�
   assert.match(entry.constantsSource, /按元素 电 查表/)
 })
 
-test('角色 extra：basePanel 没有的「冲击力」进 unsupported，不写进面板', { skip: SKIP }, () => {
+test('角色冲击力读取基础和突破附加', { skip: SKIP }, () => {
   const detail = readFixture('char', '1011')
   const entry = mapAgentDetail({ detail, nanokaId: '1011', indexMeta: readCharIndex()['1011'] })
-  assert.ok(!('impact' in entry.basePanel))
-  const dropped = collectAgentUnsupported(detail)
-  assert.equal(dropped.length, 1)
-  assert.equal(dropped[0].name, '冲击力')
-  assert.match(dropped[0].reason, /impact/)
+  assert.equal(entry.basePanel.impact, detail.stats.break_stun + 18)
+  assert.deepEqual(collectAgentUnsupported(detail), [])
 })
 
 // ---------------------------------------------------------------- 音擎（本地缓存夹具）
@@ -270,7 +266,7 @@ test('音擎满级：13022 烛光诡计（主属性防御 → baseDef，baseAtk 
   assert.equal(entry.profession, '锋御')
   assert.equal(entry.baseAtk, 0)
   assert.equal(entry.baseDef, 356)
-  assert.deepEqual(entry.advancedStats, { externalDefPercent: 40 })
+  assert.deepEqual(entry.advancedStats, { impactPercent: 0, externalDefPercent: 40 })
   assert.equal(collectWengineUnsupported(detail).length, 0)
   assert.equal(entry.refinementTexts.length, 5)
   assert.ok(!entry.refinementTexts[0].includes('<'))
@@ -288,7 +284,7 @@ test('音擎满级：14164 涅槃初翎（S 级，异常掌控 30）', { skip: S
   assert.equal(entry.rarity, 'S')
   assert.equal(entry.baseAtk, 713)
   assert.equal(entry.baseDef, 0)
-  assert.deepEqual(entry.advancedStats, { anomalyControlPercent: 30 })
+  assert.deepEqual(entry.advancedStats, { impactPercent: 0, anomalyControlPercent: 30 })
 })
 
 test('音擎满级：13005 人为刀俎（能量自动回复 50）', { skip: SKIP }, () => {
@@ -301,7 +297,7 @@ test('音擎满级：13005 人为刀俎（能量自动回复 50）', { skip: SKI
   assert.equal(entry.name, '人为刀俎')
   assert.equal(entry.baseAtk, 594)
   assert.equal(entry.baseDef, 0)
-  assert.deepEqual(entry.advancedStats, { energyRegen: 50 })
+  assert.deepEqual(entry.advancedStats, { impactPercent: 0, energyRegen: 50 })
 })
 
 test('音擎满级：14001 加农转子（暴击率 20）', { skip: SKIP }, () => {
@@ -315,7 +311,7 @@ test('音擎满级：14001 加农转子（暴击率 20）', { skip: SKIP }, () =
   assert.equal(entry.rarity, 'A')
   assert.equal(entry.baseAtk, 594)
   assert.equal(entry.baseDef, 0)
-  assert.deepEqual(entry.advancedStats, { critRate: 20 })
+  assert.deepEqual(entry.advancedStats, { impactPercent: 0, critRate: 20 })
 })
 
 // ---------------------------------------------------------------- 索引夹具整体比对（不连库）
@@ -373,4 +369,16 @@ test('collectNanokaEntry：kind / nanokaId / detail 缺失时明确报错', () =
   assert.throws(() => collectNanokaEntry({ kind: 'bangboo' }), /kind/)
   assert.throws(() => collectNanokaEntry({ kind: 'agent', detail: {} }), /nanokaId/)
   assert.throws(() => collectNanokaEntry({ kind: 'agent', nanokaId: '1' }), /详情/)
+})
+
+test('采集和服务端归一化均区分未提供和明确的零', () => {
+  for (const value of [undefined, null, '', 0, 100, 120]) {
+    const expected = typeof value === 'number' ? value : null
+    const stats = { break_stun: value, sp_recover: value, element_abnormal_power: value }
+    const panel = normalizeAgentBasePanel(mapAgentDetail({ detail: { stats } }).basePanel)
+    for (const key of ['impact', 'energyRegen', 'anomalyControl']) assert.equal(panel[key], expected)
+    const rand_property = { name: '冲击力', value, format: '{0:0.#%}' }
+    const advanced = normalizeWengineAdvancedStats(mapWengineDetail({ detail: { rand_property } }).advancedStats)
+    assert.equal(advanced.impactPercent, expected == null ? null : expected / 100)
+  }
 })

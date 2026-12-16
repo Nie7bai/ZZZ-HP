@@ -104,6 +104,7 @@ function scheme(name, extra = {}) {
     bangbooRefine: 1,
     panelCalcMode: 'panel',
     panelState: extra.panelState ?? {},
+    ...(extra.slotPanels ? { slotPanels: extra.slotPanels } : {}),
     folder,
     order: extra.order ?? 0,
     slots: extra.slots ?? [{ prepared: [], flow: [] }],
@@ -176,6 +177,10 @@ console.log('[1] 覆盖导入：整库替换、清空草稿与当前方案')
     schemes: {
       's:/新/包方案': scheme('包方案', {
         folder: '/新',
+        slotPanels: { alice: { active: 'imported',
+          importedPanel: { atk: 2200, impact: null, energyRegen: 0, anomalyControl: null },
+          affixDerivedPanel: { atk: 2300, impact: 141.6, energyRegen: null, anomalyControl: 0 },
+        } },
         slots: [{ prepared: [{ id: 'p1', skillId: 'in-skill', skillSource: 'custom' }], flow: [] }],
       }),
     },
@@ -194,6 +199,14 @@ console.log('[1] 覆盖导入：整库替换、清空草稿与当前方案')
   check('草稿已清空', snapshot.draft === null)
   check('当前方案切到包内方案', snapshot.currentSchemeId === byPath(snapshot, 's:/新/包方案').id)
   check('报告 loadedId 同步', result.loadedId === snapshot.currentSchemeId)
+  const restored = makeStorage()
+  const exported = await exportDamageCalcHistoryFromStorage([], { storage })
+  const merged = await importDamageCalcHistoryIntoStorage(exported, { mode: 'merge', storage: restored })
+  const panels = byPath(await restored.readFullSnapshot(), 's:/新/包方案')?.slotPanels?.alice
+  check('覆盖导入、导出、合并后保留未知、0 和小数', !merged.errors.length &&
+    panels?.importedPanel?.impact === null && panels.importedPanel.energyRegen === 0 &&
+    panels.importedPanel.anomalyControl === null && panels.affixDerivedPanel?.impact === 141.6 &&
+    panels.affixDerivedPanel.energyRegen === null && panels.affixDerivedPanel.anomalyControl === 0)
 }
 
 console.log('[2] 旧包缺少 skillGroups：覆盖不碰本机自建组')

@@ -3171,7 +3171,8 @@ const showcaseFinalFields = computed(() => {
   ]
 })
 
-function formatPanelStat(key: keyof PanelStats, value: number): string {
+function formatPanelStat(key: keyof PanelStats, value: number | null): string {
+  if (value == null) return '未知'
   if (
     key === 'hp' ||
     key === 'atk' ||

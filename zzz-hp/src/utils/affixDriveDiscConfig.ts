@@ -68,12 +68,7 @@ export interface AffixDriveDiscMainStatContribution {
   mastery: number
   anomalyControl: number
   energyRegen: number
-  /**
-   * 冲击力 18%（6 号位）。
-   *
-   * 口径（用户 2026-09-12：**没填的一律按 0**）：与同组的异常掌控 / 能量恢复一样
-   * **按点数加**。不是「基础冲击力 × 18%」—— 角色基础冲击力没有入库，那样算不出来。
-   */
+  /** 冲击力加成，单位为百分点。 */
   impact: number
 }
 

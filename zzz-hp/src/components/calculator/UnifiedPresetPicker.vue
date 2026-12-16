@@ -175,10 +175,7 @@ watch(
   { deep: true },
 )
 
-/**
- * 草稿 → 完整面板。未填项回落**当前角色初始面板**（所有者口径 2026-10-08：
- * 面板导入没填的项默认用角色初始面板），全部填了则原样采用。
- */
+/** 导入时未填属性的处理统一由 resolveExternalPanelDraft 决定。 */
 const committedDraftPanel = computed(() =>
   resolveExternalPanelDraft(draftExternalPanel, selectedAgent.value?.basePanel ?? null),
 )

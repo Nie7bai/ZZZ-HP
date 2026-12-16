@@ -27,7 +27,6 @@ import type { RemielSelfRadianceCalcInput } from '@/utils/remielUtils'
 import { damageTypesOf } from '@/utils/buffDamageTypes'
 import {
   createEmptyExternalPanel,
-  createDefaultExternalPanel,
   fillPanelStatsDefaults,
   type PanelStats,
 } from '@/types/calculatorPanel'
@@ -590,14 +589,8 @@ export function convertSlotPartialToExternalPanel(
   partial: Partial<Record<CharacterAttrKey, number>> | undefined,
   fallback?: PanelStats,
 ): PanelStats {
-  const panel = fallback ? { ...fallback } : createDefaultExternalPanel()
-  if (!partial) return panel
-  for (const key of PANEL_STAT_ATTR_KEYS) {
-    const value = partial[key]
-    if (value != null && Number.isFinite(value)) {
-      panel[key] = value
-    }
-  }
+  const panel: PanelStats = fallback ? { ...fallback } : fillPanelStatsDefaults()
+  if (partial) applyConvertPartialToExternalPanel(partial, panel)
   return panel
 }
 
@@ -621,9 +614,9 @@ export function applyConvertPartialToExternalPanel(
   partial: Partial<Record<CharacterAttrKey, number>>,
   target: PanelStats,
 ) {
-  const merged = convertSlotPartialToExternalPanel(partial, target)
   for (const key of PANEL_STAT_ATTR_KEYS) {
-    target[key] = merged[key]
+    const value = partial[key]
+    if (value != null && Number.isFinite(value)) target[key] = value
   }
 }
 
@@ -687,14 +680,6 @@ function resolveConvertAttrExtras(
   const extras: Partial<Record<CharacterAttrKey, number>> = {
     level: partial?.level ?? ctx.agentLevel ?? ctx.attrValues?.level ?? 60,
   }
-  /**
-   * 冲击力：只有真知道时才写进 extras —— 不能用 `?? 0` 兜底。
-   *
-   * 兜底成 0 会把 `panelToConvertAttrValues` 里「取面板的 impact」又顶掉，
-   * 面板填了冲击力也白填（青衣那条链就是这样断掉的，见 affix-calc-manual.md §1.9）。
-   */
-  const impact = partial?.impact ?? ctx.attrValues?.impact
-  if (impact != null && Number.isFinite(impact)) extras.impact = impact
   if (partial?.pierce != null && Number.isFinite(partial.pierce)) {
     extras.pierce = partial.pierce
   }
@@ -710,6 +695,8 @@ function buildPanelSourceValuesForSlot(
   const slotCtx: PanelCalcContext = {
     ...ctx,
     mainSlotIndex: slotIndex,
+    baseAnomalyControl: slotIndex === ctx.mainSlotIndex ? ctx.baseAnomalyControl : undefined,
+    baseEnergyRegen: slotIndex === ctx.mainSlotIndex ? ctx.baseEnergyRegen : undefined,
     buffSelection: resolvePanelBuffSelectionForSlot(ctx, slotIndex),
     mainExternalPanel: externalPanel,
     skipConvert: true,
@@ -743,6 +730,7 @@ function buildPanelSourceValuesForSlot(
   const snapshot = sourceTrace ? resolvePreConvertSnapshot(externalPanel, slotCtx) : undefined
   const interimMods = snapshot?.mods ?? collectPanelBuffMods(slotCtx)
   const interimPanel = snapshot?.preConvertPanel ?? applyBuffModsToPanel(externalPanel, interimMods, {
+    baseImpact: resolveBaseImpact(slotCtx),
     baseAnomalyControl,
     baseEnergyRegen,
   })
@@ -909,8 +897,8 @@ export type ConvertSourceMark = {
   panelSource: 'external' | 'final'
 }
 
-/** 转模来源属性中不在常规面板网格上的（冲击力、等级等） */
-export const CONVERT_SOURCE_ATTRS_OFF_PANEL: readonly CharacterAttrKey[] = ['impact', 'level']
+/** 转模来源属性中不在常规面板网格上的 */
+export const CONVERT_SOURCE_ATTRS_OFF_PANEL: readonly CharacterAttrKey[] = ['level']
 
 /** 当前槽位作为转模来源时，涉及哪些属性、读局外还是局内 */
 export function collectConvertSourceMarksForSlot(
@@ -1017,24 +1005,28 @@ export function collectConvertSupportSlots(
   }))
 }
 
-/** 异常掌控% 按结算角色（主 C 槽位）的初始异常掌控换算 */
-export function resolveBaseAnomalyControl(ctx: PanelCalcContext): number {
+function resolveBaseImpact(ctx: PanelCalcContext) {
+  const agentId = ctx.teamSlots[ctx.mainSlotIndex]?.agentId
+  return ctx.agents.find(item => item.id === agentId)?.basePanel.impact
+}
+
+export function resolveBaseAnomalyControl(ctx: PanelCalcContext): number | null {
   if (ctx.baseAnomalyControl != null && Number.isFinite(ctx.baseAnomalyControl)) {
     return ctx.baseAnomalyControl
   }
   const agentId = ctx.teamSlots[ctx.mainSlotIndex]?.agentId
-  if (!agentId) return 0
-  return ctx.agents.find((item) => item.id === agentId)?.basePanel.anomalyControl ?? 0
+  if (!agentId) return null
+  return ctx.agents.find((item) => item.id === agentId)?.basePanel.anomalyControl ?? null
 }
 
 /** 能量回复效率% 按结算角色（主 C 槽位）的初始能量回复效率换算 */
-export function resolveBaseEnergyRegen(ctx: PanelCalcContext): number {
+export function resolveBaseEnergyRegen(ctx: PanelCalcContext): number | null {
   if (ctx.baseEnergyRegen != null && Number.isFinite(ctx.baseEnergyRegen)) {
     return ctx.baseEnergyRegen
   }
   const agentId = ctx.teamSlots[ctx.mainSlotIndex]?.agentId
-  if (!agentId) return 0
-  return ctx.agents.find((item) => item.id === agentId)?.basePanel.energyRegen ?? 0
+  if (!agentId) return null
+  return ctx.agents.find((item) => item.id === agentId)?.basePanel.energyRegen ?? null
 }
 
 function resolveMainAgent(ctx: PanelCalcContext) {
@@ -1116,8 +1108,8 @@ export interface ResolvedEffectParameters {
   stacks?: number
   convertBase?: {
     from: CharacterAttrKey | string
-    value: number
-    source: 'manual' | 'external' | 'final' | 'skillLevel' | 'default'
+    value: number | null
+    source: 'manual' | 'external' | 'final' | 'skillLevel' | 'default' | 'unknown'
     stage: 'manual' | 'external' | 'preConvert' | 'skillLevel'
     sourceViewKey?: string
   }
@@ -2942,13 +2934,26 @@ function collectPanelBuffSourcesTraced(ctx: PanelCalcContext): BuffModSource[] {
   return sources
 }
 
+/** 没有百分比增量时，实测面板本身已足够。 */
+function applyPanelStatBonus(
+  current: number | null,
+  base: number | null | undefined,
+  percent: number,
+  flat = 0,
+): number | null {
+  if (current == null) return null
+  if (!percent) return current + flat
+  return base == null ? null : current + flat + (base * percent) / 100
+}
+
 export function applyBuffModsToPanel(
   externalPanel: PanelStats,
   mods: BuffStatModifiers,
-  options?: { baseAnomalyControl?: number; baseEnergyRegen?: number },
+  options?: { baseImpact?: number | null; baseAnomalyControl?: number | null; baseEnergyRegen?: number | null },
 ): PanelStats {
-  const baseAnomalyControl = options?.baseAnomalyControl ?? 0
-  const baseEnergyRegen = options?.baseEnergyRegen ?? 0
+  const control = applyPanelStatBonus(
+    externalPanel.anomalyControl, options?.baseAnomalyControl, mods.anomalyControlPercent, mods.anomalyControl,
+  )
   return {
     hp: externalPanel.hp * (1 + mods.inCombatHpPercent / 100) + mods.hp,
     atk: externalPanel.atk * (1 + mods.inCombatAtkPercent / 100) + mods.atk,
@@ -2962,21 +2967,15 @@ export function applyBuffModsToPanel(
     penRate: externalPanel.penRate + mods.penRate,
     pen: externalPanel.pen,
     resPen: externalPanel.resPen + mods.resPen,
-    // 冲击力不进乘区、也没有任何增益改它：原样带过去，局内转模（青衣）才读得到
-    impact: externalPanel.impact ?? 0,
+    impact: applyPanelStatBonus(externalPanel.impact, options?.baseImpact, mods.impactPercent),
     mastery: externalPanel.mastery + mods.mastery,
     // 异常掌控是**唯一保留整数**的属性：局外已是整数，加上固定值/百分比后再舍弃小数
     //（游戏口径是「舍弃」不是四舍五入）。不 floor 的话小数会流进转模，
     // 算出 (209.76 − 155) × 0.7 = 38.332 这种暴击率（2026-10-18 用户指出）。
-    anomalyControl: Math.floor(
-      externalPanel.anomalyControl +
-        mods.anomalyControl +
-        (baseAnomalyControl * mods.anomalyControlPercent) / 100,
+    anomalyControl: control == null ? null : Math.floor(control),
+    energyRegen: applyPanelStatBonus(
+      externalPanel.energyRegen, options?.baseEnergyRegen, mods.energyRegen, mods.energyRegenFlat,
     ),
-    energyRegen:
-      externalPanel.energyRegen +
-      (baseEnergyRegen * mods.energyRegen) / 100 +
-      mods.energyRegenFlat,
     attributeAnomalyCritRate: externalPanel.attributeAnomalyCritRate + mods.attributeAnomalyCritRate,
     // 子类暴击**各自独立**：每类只吃「自己的局外面板值 + 自己的增益」，彼此没有父类。
     // 2026-10-18 前这里错写成 externalPanel.anomalyCrit*（把异常暴击当父类），
@@ -3064,13 +3063,13 @@ export function panelToConvertAttrValues(
     critRate: panel.critRate,
     critDmg: panel.critDmg,
     mastery: panel.mastery,
-    anomalyControl: panel.anomalyControl,
-    energyRegen: panel.energyRegen,
+    anomalyControl: panel.anomalyControl ?? undefined,
+    energyRegen: panel.energyRegen ?? undefined,
     penRate: panel.penRate,
     def: panel.def,
     pierce: computePiercePower(panel.hp, panel.atk, pierceMod),
     // 冲击力取自面板（转模来源属性）；extras 里有明确值时优先（转模角色单独录入的那份）
-    impact: extras.impact ?? panel.impact ?? 0,
+    impact: extras.impact ?? panel.impact ?? undefined,
     level: extras.level ?? 60,
     ...extras,
   }
@@ -3206,6 +3205,7 @@ function resolvePreConvertSnapshot(externalPanel: PanelStats, ctx: PanelCalcCont
   const snapshot = {
     externalPanel,
     preConvertPanel: applyBuffModsToPanel(externalPanel, mods, {
+      baseImpact: resolveBaseImpact(ctx),
       baseAnomalyControl: resolveBaseAnomalyControl(ctx),
       baseEnergyRegen: resolveBaseEnergyRegen(ctx),
     }),
@@ -3266,6 +3266,7 @@ function computeTracedPanelStages(
   })
   const totalMods = mergeModsFromSources(sources)
   const finalPanel = applyBuffModsToPanel(externalPanel, totalMods, {
+    baseImpact: resolveBaseImpact(ctx),
     baseAnomalyControl: resolveBaseAnomalyControl(ctx),
     baseEnergyRegen: resolveBaseEnergyRegen(ctx),
   })
@@ -3320,6 +3321,7 @@ export function computePanelStages(
   const baseEnergyRegen = resolveBaseEnergyRegen(baseCtx)
   const interimMods = collectPanelBuffMods(baseCtx)
   const preConvertPanel = applyBuffModsToPanel(externalPanel, interimMods, {
+    baseImpact: resolveBaseImpact(baseCtx),
     baseAnomalyControl,
     baseEnergyRegen,
   })
@@ -3355,6 +3357,7 @@ export function computePanelStages(
     ? collectPanelBuffModSources(fullCtx)
     : undefined
   const finalPanel = applyBuffModsToPanel(externalPanel, totalMods, {
+    baseImpact: resolveBaseImpact(baseCtx),
     baseAnomalyControl,
     baseEnergyRegen,
   })

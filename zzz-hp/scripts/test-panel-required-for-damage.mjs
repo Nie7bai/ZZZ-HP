@@ -39,8 +39,8 @@ console.log('没有面板 → 没有伤害：')
 const empty = createEmptyExternalPanel()
 const placeholder = createDefaultExternalPanel()
 check(
-  '空面板：用户录入的字段全为 0',
-  EXTERNAL_PANEL_INPUT_FIELDS.every((field) => empty[field.key] === 0),
+  '空面板：冲击力、掌控、回复未知，其余录入项为 0',
+  EXTERNAL_PANEL_INPUT_FIELDS.every((field) => empty[field.key] === (['impact', 'anomalyControl', 'energyRegen'].includes(field.key) ? null : 0)),
   `生命 ${empty.hp} / 攻击 ${empty.atk} / 暴击 ${empty.critRate} / 爆伤 ${empty.critDmg} / 穿透值 ${empty.pen}`,
 )
 check(

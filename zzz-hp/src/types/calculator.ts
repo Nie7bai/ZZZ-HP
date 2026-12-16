@@ -247,6 +247,7 @@ export const CONVERT_PANEL_SOURCE_OPTIONS: { id: ConvertPanelSource; label: stri
 export type BaseDamageSource = 'atk' | 'pierce' | 'def'
 
 export interface BuffStatModifiers {
+  impactPercent: number
   /** 固定生命 */
   hp: number
   inCombatHpPercent: number
@@ -783,6 +784,7 @@ export interface AgentMindscapeRankBuffs {
 }
 
 export interface AgentBasePanel {
+  impact: number | null
   hp: number
   atk: number
   def: number
@@ -792,9 +794,8 @@ export interface AgentBasePanel {
   sharpenCritDmgBonus: number
   mastery: number
   /** 异常掌控（不进伤害乘区） */
-  anomalyControl: number
-  /** 能量回复效率（不进伤害乘区） */
-  energyRegen: number
+  anomalyControl: number | null
+  energyRegen: number | null
   penRate: number
   dmgBonus: number
   pen: number
@@ -832,6 +833,7 @@ export interface AgentBasePanel {
 }
 
 export interface WengineAdvancedStats {
+  impactPercent: number | null
   critRate: number
   critDmg: number
   /** 按角色初始异常掌控乘算 */

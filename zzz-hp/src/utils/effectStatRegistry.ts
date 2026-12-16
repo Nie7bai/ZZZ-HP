@@ -1,3 +1,4 @@
+import { gainPercentFields } from '@shared/panelSourceValue.js'
 import type { BuffStatKey, CustomBuffStatKey } from '@/types/calculator'
 import type { EffectOperation, EffectStage } from '@/types/effectSpec'
 import {
@@ -27,7 +28,7 @@ const MULT_FACTOR_STATS = new Set<string>([
   'mutationCoeffFactor',
 ])
 
-const PERCENT_OF_BASE_STATS = new Set<string>(['anomalyControl', 'energyRegen'])
+const PERCENT_OF_BASE_STATS = new Set<string>(gainPercentFields)
 
 export function statCombineRule(stat: BuffStatKey | CustomBuffStatKey): StatCombineRule {
   if (MULT_FACTOR_STATS.has(stat)) return 'multiplyFactor'

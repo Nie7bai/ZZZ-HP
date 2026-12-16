@@ -271,6 +271,7 @@ function effectResultText(item: CollectedEffect): string {
   if (inputs.contextKind === 'unavailable') return statLabel(effect.stat) + '（配置参数；当前事件不可结算）'
   const summary = inputs.effectSummaries?.[effect.id]
   if (summary?.state === 'multiple') return statLabel(effect.stat) + '（多受益角色，见来源）'
+  if (inputs.configurationParameters[effect.id]?.convertBase?.source === 'unknown') return statLabel(effect.stat) + '（基数未知，未生效）'
   const amount = effect.kind === 'convert' ? convertResult(item)
     : inputs.contextKind === 'event' ? summary ? summary.amount ?? 0 : inputs.effectAmounts?.[effect.id]
       : inputs.configurationParameters[effect.id]?.amount

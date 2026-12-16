@@ -1325,7 +1325,8 @@ const barPanelShowcaseFinalFields = computed(() => {
   ]
 })
 
-function formatPanelShowcaseStat(key: keyof PanelStats, value: number): string {
+function formatPanelShowcaseStat(key: keyof PanelStats, value: number | null): string {
+  if (value == null) return '未知'
   if (
     key === 'hp' ||
     key === 'atk' ||

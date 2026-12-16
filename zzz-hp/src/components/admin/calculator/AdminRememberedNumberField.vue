@@ -12,7 +12,7 @@ const props = defineProps<{
   refreshToken?: number
 }>()
 
-const model = defineModel<number>({ required: true })
+const model = defineModel<number | null>({ required: true })
 
 const suggestions = ref<number[]>([])
 const menuOpen = ref(false)

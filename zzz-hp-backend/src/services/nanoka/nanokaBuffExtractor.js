@@ -171,6 +171,7 @@ export const STAT_LABELS = {
   mastery: '异常精通',
   anomalyControl: '异常掌控',
   anomalyControlPercent: '异常掌控%（局外）',
+  impactPercent: '冲击力',
   energyRegen: '能量自动回复',
   energyRegenFlat: '能量回复（固定）',
   vulnerable: '失衡易伤',
@@ -2774,6 +2775,7 @@ const STAT_TABLE = {
   异常易伤: { '%': 'anomalyVulnerable', 点: 'anomalyVulnerable' },
   // 我方减伤在阶段1 已进废原文；这里保留取值只为**手动补词**（界面下拉里还在）
   受到伤害降低: { '%': 'dmgReduction', 点: 'dmgReduction' },
+  冲击力: { '%': 'impactPercent' },
   能量自动回复: { '%': 'energyRegen', 点: 'energyRegen' },
   // —— 旧取值别名（老关键字 / 手填内容仍能映射）
   伤害加成: { '%': 'dmgBonus', 点: 'dmgBonus' },

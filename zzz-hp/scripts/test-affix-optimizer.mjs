@@ -705,7 +705,7 @@ console.log('\n[4.10] 同字段多条目的折算')
   )
   const impactEntry = preset.find((e) => e.id === 'main:slot6:impact')
   check(
-    '6 号位冲击力条目：18 点、落 panel:impact、归 6号位组、默认启用',
+    '6 号位冲击力条目：18%、落 panel:impact、归 6号位组、默认启用',
     impactEntry?.perRoll === 18 &&
       impactEntry.target === 'panel:impact' &&
       impactEntry.group === '6号位' &&

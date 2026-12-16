@@ -526,7 +526,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
                 >
                   <span>
                     {{ panelSourceLabel(item) }}·{{ attrLabel(item.effect.convert.from) }}
-                    → {{ formatSigned(convertResult(item)) }}
+                    → {{ configurationParameters?.[item.effect.id]?.convertBase?.source === 'unknown' ? '基数未知，未生效' : formatSigned(convertResult(item)) }}
                   </span>
                   <template
                     v-if="isManualConvert(item) || hasConvertOverride(item)"
@@ -563,7 +563,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
                     type="button"
                     class="convert-clear"
                     :disabled="!isEnabled(item)"
-                    @click="setConvert(item, convertBase(item))"
+                    @click="setConvert(item, convertBase(item) ?? 0)"
                   >
                     覆盖
                   </button>

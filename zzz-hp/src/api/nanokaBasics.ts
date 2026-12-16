@@ -253,7 +253,7 @@ export interface NanokaScanResult {
   extraLocalWengines: NanokaScanLocalItem[]
 }
 
-/** 被丢弃的项（仓库没有对应字段，如角色 basePanel 的 `impact`） */
+/** 被丢弃的项（仓库没有对应字段） */
 export interface NanokaCollectUnsupported {
   name: string
   prop: number | string | null

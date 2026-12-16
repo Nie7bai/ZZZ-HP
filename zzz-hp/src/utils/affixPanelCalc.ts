@@ -190,10 +190,9 @@ export type AffixExternalFixedParts = {
   pen: number
   resPen: number
   mastery: number
-  anomalyControl: number
-  energyRegen: number
-  /** 6 号位「冲击力 18%」按点数落进来（见 affixDriveDiscConfig 的口径说明） */
-  impact: number
+  anomalyControl: number | null
+  energyRegen: number | null
+  impact: number | null
   attributeAnomalyCritRate: number
   attributeAnomalyCritDmg: number
   /** 子类专用暴击（可选：agentBase 不提供时按 0，由预设/驱动盘等来源单独补） */
@@ -242,7 +241,7 @@ export function buildAffixExternalFixedParts(
     pen: agentBase.pen,
     resPen: twoPieceMods.resPen,
     mastery: agentBase.mastery + wengineAdvanced.mastery + twoPieceMods.mastery + mainStats.mastery,
-    anomalyControl:
+    anomalyControl: agentBase.anomalyControl == null ? null :
       agentBase.anomalyControl *
         (1 +
           (wengineAdvanced.anomalyControlPercent +
@@ -250,13 +249,13 @@ export function buildAffixExternalFixedParts(
             mainStats.anomalyControl) /
             100) +
       twoPieceMods.anomalyControl,
-    energyRegen:
+    energyRegen: agentBase.energyRegen == null ? null :
       agentBase.energyRegen *
         (1 +
           (wengineAdvanced.energyRegen + twoPieceMods.energyRegen + mainStats.energyRegen) / 100) +
       twoPieceMods.energyRegenFlat,
-    // 冲击力：没有「基础冲击力」这份数据，按点数加（与异常掌控 / 能量恢复同口径）
-    impact: mainStats.impact,
+    impact: agentBase.impact == null || wengineAdvanced.impactPercent == null ? null :
+      agentBase.impact * (1 + (mainStats.impact + twoPieceMods.impactPercent + wengineAdvanced.impactPercent) / 100),
     attributeAnomalyCritRate: agentBase.attributeAnomalyCritRate,
     // 子类专用暴击：agentBase 里没有 → 0（由预设/驱动盘等来源单独补）
     turbulenceCritRate: 0,
@@ -335,16 +334,9 @@ export function applyAffixCountsToFixedParts(
     // 异常掌控是**唯一保留整数**的属性（游戏口径：初始 × 百分比后**舍弃小数**，不是四舍五入）。
     // 其它属性都按 roundPanelValue 保留两位；这里必须 floor，否则小数会流进转模，
     // 算出 68.332 这种不可能的暴击率（2026-10-18 用户指出）。
-    anomalyControl: Math.floor(parts.anomalyControl),
-    energyRegen: roundPanelValue(parts.energyRegen),
-    /**
-     * 冲击力：**主属性那 18% 是唯一来源**，词条模式推不出「基础冲击力」。
-     *
-     * 与 `createDriveDiscMainStatAffixEntries()` 里那条「冲击力 18%」同口径（按点数加）。
-     * 转模（青衣 / 莱特）读的就是这个值 —— 没选 6 号位、面板也没填时它仍是 0，
-     * 与「没填的一律按 0」一致。
-     */
-    impact: roundPanelValue(parts.impact),
+    anomalyControl: parts.anomalyControl == null ? null : Math.floor(parts.anomalyControl),
+    energyRegen: parts.energyRegen == null ? null : roundPanelValue(parts.energyRegen),
+    impact: parts.impact == null ? null : roundPanelValue(parts.impact),
     attributeAnomalyCritRate: roundPanelValue(parts.attributeAnomalyCritRate),
     turbulenceCritRate: roundPanelValue(parts.turbulenceCritRate ?? 0),
     turbulenceCritDmg: roundPanelValue(parts.turbulenceCritDmg ?? 0),

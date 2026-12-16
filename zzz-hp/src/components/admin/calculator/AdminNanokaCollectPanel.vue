@@ -227,7 +227,7 @@ const scanRows = ref<ScanPickRow[]>([])
 const collectNote = ref('')
 /** 扫描失败的原因（网络 / 超时），就在采集区里显示，不跑到下面去 */
 const scanError = ref('')
-/** 被后端丢弃、写不进库的项（如 basePanel 没有的 impact） */
+/** 被后端丢弃、写不进库的项 */
 const unsupportedNotes = ref<string[]>([])
 /** 正在进行的详情请求，取消时 abort（不参与渲染，所以用普通变量） */
 let collectController: AbortController | null = null

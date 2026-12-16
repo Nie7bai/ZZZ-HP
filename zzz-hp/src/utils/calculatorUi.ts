@@ -1,3 +1,4 @@
+import { readPanelSourceValue } from '@shared/panelSourceValue.js'
 import { fixedFields } from '@shared/damageZoneRegistry.js'
 import type {
   AgentBasePanel,
@@ -209,6 +210,7 @@ export function createEmptyBuffStatModifiers(): BuffStatModifiers {
     reduceDefense: 0,
     resPen: 0,
     mastery: 0,
+    impactPercent: 0,
     anomalyControl: 0,
     anomalyControlPercent: 0,
     energyRegen: 0,
@@ -454,6 +456,7 @@ export const AGENT_BASE_PANEL_FIELDS: {
   { key: 'critDmg', label: '初始爆伤', unit: 'percent' },
   { key: 'sharpenCritDmgBonus', label: '初始锐爆伤害', unit: 'percent' },
   { key: 'mastery', label: '初始精通', unit: 'flat' },
+  { key: 'impact', label: '基础冲击力', unit: 'flat' },
   { key: 'anomalyControl', label: '初始异常掌控', unit: 'flat' },
   { key: 'energyRegen', label: '初始能量回复效率', unit: 'percent' },
   { key: 'penRate', label: '初始穿透率', unit: 'percent' },
@@ -485,6 +488,7 @@ export const WENGINE_ADVANCED_STAT_FIELDS: {
 }[] = [
   { key: 'critRate', label: '暴击', unit: 'percent' },
   { key: 'critDmg', label: '爆伤', unit: 'percent' },
+  { key: 'impactPercent', label: '冲击力', unit: 'percent' },
   { key: 'anomalyControlPercent', label: '异常掌控', unit: 'percent' },
   { key: 'energyRegen', label: '能量恢复效率', unit: 'percent' },
   { key: 'mastery', label: '精通', unit: 'flat' },
@@ -507,8 +511,9 @@ export function createEmptyAgentBasePanel(): AgentBasePanel {
     critDmg: 0,
     sharpenCritDmgBonus: 0,
     mastery: 0,
-    anomalyControl: 0,
-    energyRegen: 0,
+    impact: null,
+    anomalyControl: null,
+    energyRegen: null,
     penRate: 0,
     dmgBonus: 0,
     pen: 0,
@@ -536,6 +541,7 @@ export function createEmptyWengineAdvancedStats(): WengineAdvancedStats {
   return {
     critRate: 0,
     critDmg: 0,
+    impactPercent: 0,
     anomalyControlPercent: 0,
     energyRegen: 0,
     mastery: 0,
@@ -544,14 +550,6 @@ export function createEmptyWengineAdvancedStats(): WengineAdvancedStats {
     externalDefPercent: 0,
     penRate: 0,
   }
-}
-
-/** 能量回复：旧乘数 1.2 迁为百分点 120 */
-export function normalizeEnergyRegenPercent(value: number | undefined | null): number {
-  const num = Number(value)
-  if (!Number.isFinite(num) || num === 0) return 0
-  if (num > 0 && num <= 5 && !Number.isInteger(num)) return num * 100
-  return num
 }
 
 export function normalizeAgentBasePanel(value: unknown): AgentBasePanel {
@@ -569,18 +567,21 @@ export function normalizeAgentBasePanel(value: unknown): AgentBasePanel {
   if (entry.specialMult == null) {
     result.specialMult = 100
   }
-  result.energyRegen = normalizeEnergyRegenPercent(result.energyRegen)
+  result.impact = readPanelSourceValue(entry.impact)
+  result.anomalyControl = readPanelSourceValue(entry.anomalyControl)
+  result.energyRegen = readPanelSourceValue(entry.energyRegen)
   return result
 }
 
 export function normalizeWengineAdvancedStats(value: unknown): WengineAdvancedStats {
   const empty = createEmptyWengineAdvancedStats()
+  empty.impactPercent = null
   if (!value || typeof value !== 'object' || Array.isArray(value)) return empty
   const entry = value as Record<string, unknown>
   const result = { ...empty }
   for (const field of WENGINE_ADVANCED_STAT_FIELDS) {
     result[field.key] = readNumber(entry[field.key])
   }
-  result.energyRegen = normalizeEnergyRegenPercent(result.energyRegen)
+  result.impactPercent = readPanelSourceValue(entry.impactPercent)
   return result
 }

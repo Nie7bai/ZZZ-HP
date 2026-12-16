@@ -82,6 +82,7 @@ function buildAffixTargetBranchGroups(): AffixTargetBranchGroup[] {
       ...panelOpts('anomalyControl', 'energyRegen', 'impact'),
       ...gainOpts(
         'anomalyControl',
+        'impactPercent',
         'anomalyControlPercent',
         'energyRegen',
         'energyRegenFlat',

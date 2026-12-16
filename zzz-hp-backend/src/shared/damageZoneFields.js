@@ -55,6 +55,7 @@ export const fields = [
   { key: 'penRate', label: '穿透率', unit: 'percent', hint: '百分点，累加到局内穿透率%' },
   { key: 'reduceDefense', label: '无视防御/减防', unit: 'percent', hint: '百分点，累加到局内无视防御与减防（二者加算）' },
   { key: 'resPen', label: '抗性穿透', unit: 'percent', hint: '百分点，累加到局内抗穿%' },
+  { key: 'impactPercent', label: '冲击力', unit: 'percent', hint: '按角色基础冲击力换算' },
   { key: 'mastery', label: '精通', unit: 'flat', hint: '固定数值，累加到局内精通' },
   {
     key: 'anomalyControl',

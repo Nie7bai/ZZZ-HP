@@ -22,7 +22,6 @@ import {
 import {
   AGENT_ROLES,
   createEmptySelfTeamBuffs,
-  createEmptyWengineAdvancedStats,
   createEmptyWengineRefinementBuffs,
   normalizeWengineAdvancedStats,
   REFINEMENT_RANKS,
@@ -60,7 +59,7 @@ const form = ref({
   note: '',
   baseAtk: 0,
   baseDef: 0,
-  advancedStats: createEmptyWengineAdvancedStats(),
+  advancedStats: normalizeWengineAdvancedStats({}),
   fixedBuffs: createEmptySelfTeamBuffs(),
   refinementForm: createEmptyWengineRefinementBuffs(),
 })
@@ -146,7 +145,7 @@ function resetForm() {
     note: '',
     baseAtk: 0,
     baseDef: 0,
-    advancedStats: createEmptyWengineAdvancedStats(),
+    advancedStats: normalizeWengineAdvancedStats({}),
     fixedBuffs: createEmptySelfTeamBuffs(),
     refinementForm: createEmptyWengineRefinementBuffs(),
   }

@@ -1,3 +1,4 @@
+import { panelPercentFields } from '@shared/panelSourceValue.js'
 import { ref } from 'vue'
 import type { AffixCounts, PanelStats } from '@/types/calculatorPanel'
 import type {
@@ -34,7 +35,7 @@ import { containsRetiredSkillData, RETIRED_SKILL_DATA_MESSAGE } from '@/utils/re
  *
  * 两条都落在**同一份局外面板**上，转模链路读的就是这份面板 —— 所以谁也不能
  * 「不参与转模」，是否参与由**效果数据**决定，不由条目声明。
- * 折算规则也完全共用：`anomalyControl` / `energyRegen` 按基础值乘算（与主属性、Buff 同口径），
+ * 折算规则见 AFFIX_PANEL_PERCENT_OF_BASE_FIELDS，列出的字段按角色基础值乘算，
  * 其余字段平铺。因此界面上**不再有**「词条数 / 面板增量（直接叠加局外面板）」这种类型区分。
  *
  * 历史沿革：早期按 `kind: 'substat' | 'panelField'` 分成两种条目类型，两条路对
@@ -575,10 +576,6 @@ export function createOptionalAffixLibraryEntries(): AffixLibraryEntry[] {
  * 与页面上的 4/5/6 主属性下拉是两处独立入口 —— 同一条两处都选会各算一次，属既有行为。
  * 老存档里显式关过的仍保持关闭（`enabledByDefault` 只在没有 `enabledOverride` 记录时生效）。
  *
- * **6 号位「冲击力 18%」的口径**（用户 2026-09-12 定：没填的一律按 0）：
- * 与同组的「异常掌控 30%」「能量恢复 60%」一样**按点数加**（这两条也是这么记的）。
- * 注意它不是「基础冲击力 ×18%」—— 角色基础冲击力没有入库，无法那样算；
- * 精确到百分比需要那份数据，届时本条与 `collectAffixDriveDiscMainStatContribution` 一起改。
  */
 export function createDriveDiscMainStatAffixEntries(): AffixLibraryEntry[] {
   const specs: { slot: 4 | 5 | 6; key: string; field?: AffixPanelDeltaField; statKey?: keyof AffixCounts; label: string; perRoll: number }[] = [
@@ -660,7 +657,6 @@ export function createDriveDiscTwoPieceAffixEntries(): AffixLibraryEntry[] {
     { key: 'critDmg', statKey: 'critDmg', label: '爆伤 16%', perRoll: 16 },
     { key: 'penRate', field: 'penRate', label: '穿透率 8%', perRoll: 8 },
     { key: 'anomalyControlPercent', field: 'anomalyControl', label: '异常掌控 8%', perRoll: 8 },
-    // 震星迪斯科：数据里只有说明「冲击力 6%」，无数值；按同口径（冲击力按点数）填
     { key: 'impact', field: 'impact', label: '冲击力 6%', perRoll: 6 },
   ]
   return specs.map((spec) => ({
@@ -2254,18 +2250,16 @@ export function affixValuePerCountFromEntries(
 /**
  * 条目贡献里**按基础值乘算**的字段清单（其余字段都是平铺加值）。
  *
- * 口径与最终面板合成一致：见 `affixPanelCalc.ts` 里 `anomalyControl` / `energyRegen` 的
- * `基础 × (1 + Σ%)` 写法。冲击力**不在**此列 —— 仓库没有「基础冲击力」数据，
- * 它按点加（同文件 `impact: mainStats.impact`）。
+ * 局外百分比增量按角色基础值折算。
  *
- * 新增字段时只改这里：`AffixPanelDeltaBases` 会跟着要求调用方补基础值，漏传由类型检查拦住。
+ * 缺少基础值时，对应的结果保留未知。
  */
-export const AFFIX_PANEL_PERCENT_OF_BASE_FIELDS = ['anomalyControl', 'energyRegen'] as const
+export const AFFIX_PANEL_PERCENT_OF_BASE_FIELDS = panelPercentFields
 
 export type AffixPanelPercentOfBaseField = (typeof AFFIX_PANEL_PERCENT_OF_BASE_FIELDS)[number]
 
 /** 按基础值乘算的字段各自需要的**基础值**（角色基础面板口径） */
-export type AffixPanelDeltaBases = Record<AffixPanelPercentOfBaseField, number> & {
+export type AffixPanelDeltaBases = Partial<Record<AffixPanelPercentOfBaseField, number | null>> & {
   /** 分析侧 `panel:hpPercent` 折算用；省略当 0 */
   hp?: number
   /** 分析侧 `panel:atkPercent` 折算用；省略当 0 */
@@ -2305,7 +2299,9 @@ export function applyPanelDeltas(
     const delta = deltas[key]
     if (!delta) continue
     if (isPercentOfBaseField(key)) {
-      next[key] = (next[key] ?? 0) + (bases[key] * delta) / 100
+      const base = bases[key]
+      const current = next[key]
+      next[key] = base == null || current == null ? null : current + (base * delta) / 100
       continue
     }
     next[key] = (next[key] ?? 0) + delta
@@ -2333,7 +2329,7 @@ export function applyPanelDeltas(
   if (pen) next.pen = next.pen + pen
   // 异常掌控是唯一保留整数的属性：百分比档（如 6号位 30%）折算后**舍弃小数**，
   // 与 `affixPanelCalc` / `panelBuffCalc` 同口径（2026-10-18 用户口径）。
-  if (Number(deltas.anomalyControl)) {
+  if (Number(deltas.anomalyControl) && next.anomalyControl != null) {
     next.anomalyControl = Math.floor(next.anomalyControl)
   }
   return next

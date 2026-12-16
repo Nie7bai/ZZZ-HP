@@ -43,6 +43,7 @@ const AGENT_LABELS = {
   critRate: '暴击率',
   critDmg: '暴击伤害',
   mastery: '异常精通',
+  impact: '冲击力',
   anomalyControl: '异常掌控',
   penRate: '穿透率',
   energyRegen: '能量自动回复',
@@ -57,6 +58,7 @@ const WENGINE_LABELS = {
   externalDefPercent: '防御力%',
   critRate: '暴击率',
   critDmg: '暴击伤害',
+  impactPercent: '冲击力',
   anomalyControlPercent: '异常掌控',
   mastery: '异常精通',
   penRate: '穿透率',
@@ -296,6 +298,10 @@ export async function applyNanokaCandidates({ entries } = {}) {
       for (const field of entry.fields ?? []) {
         const key = String(field.key ?? '')
         if (!key) continue
+        if (['impact', 'impactPercent', 'energyRegen', 'anomalyControl'].includes(key) && !Number.isFinite(num(field.nanoka))) {
+          applied.push({ key, ok: false, reason: '缺少采集值，保留本地数据' })
+          continue
+        }
         const current = readLocalField(localDoc, kind, key)
         const expect = field.expect
         const stale =
@@ -349,7 +355,7 @@ export async function scanNanokaBasics({ buildTag, charIndex, weaponIndex } = {}
  * 采集：吃浏览器抓来的单条详情（`zh/character/<id>.json` 或 `zh/weapon/<id>.json`），
  * 映射成可直接拼进候选文档的条目。**不联网、不写库**。
  *
- * 返回 `{ entry, unsupported }`：`unsupported` 是被丢弃的项（如 basePanel 没有的 `impact`），供界面提示。
+ * 返回 `{ entry, unsupported }`：`unsupported` 是被丢弃的项，供界面提示。
  */
 export function collectNanokaEntry({ kind, nanokaId, meta, detail } = {}) {
   if (kind !== 'agent' && kind !== 'wengine') throw new Error("kind 必须是 'agent' 或 'wengine'")

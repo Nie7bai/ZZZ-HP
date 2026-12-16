@@ -246,6 +246,7 @@ export function buildFlowBuffEffectText(
   if (kind === 'unavailable') return summaryStatLabelFn(effect.stat) + '（配置参数；当前事件不可结算）'
   const summary = options.effectSummaries?.[effect.id]
   if (summary?.state === 'multiple') return summaryStatLabel(summary) + '（多受益角色，见来源）'
+  if (options.configurationParameters?.[effect.id]?.convertBase?.source === 'unknown') return summaryStatLabelFn(effect.stat) + '（基数未知，未生效）'
   const amount = kind === 'global' ? options.configurationParameters?.[effect.id]?.amount
     : summary ? summary.amount ?? 0 : options.effectAmounts?.[effect.id]
   if (amount == null) return summaryStatLabelFn(effect.stat) + ' —'

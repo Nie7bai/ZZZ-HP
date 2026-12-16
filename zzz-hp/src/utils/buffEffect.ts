@@ -384,8 +384,8 @@ export function resolveConvertValueDetail(
   skillTalentLevels?: Partial<SkillTalentLevels> | null,
 ): {
     amount: number
-    base: number
-    source: 'manual' | 'external' | 'final' | 'skillLevel' | 'default'
+    base: number | null
+    source: 'manual' | 'external' | 'final' | 'skillLevel' | 'default' | 'unknown'
     stage: 'manual' | 'external' | 'preConvert' | 'skillLevel'
     /** 实际采用的比例 / 上限（随技能等级换算后） */
     ratioPercent: number
@@ -426,6 +426,12 @@ export function resolveConvertValueDetail(
       panelSourceValues?.[source] ??
       (source === 'final' ? panelSourceValues?.final : panelSourceValues?.external) ??
       attrValues
+    const key = effect.convert.from
+    if ((key === 'impact' || key === 'anomalyControl' || key === 'energyRegen') &&
+        !Number.isFinite(overrideBase) && !Number.isFinite(sourceMap[key])) {
+      return { amount: 0, base: null, source: 'unknown', stage: source === 'final' ? 'preConvert' : 'external',
+        ratioPercent: effect.convert.ratioPercent, cap: effect.convert.cap ?? null }
+    }
     from =
       overrideBase != null && Number.isFinite(overrideBase)
         ? overrideBase

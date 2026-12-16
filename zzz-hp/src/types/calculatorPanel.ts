@@ -21,11 +21,11 @@ export interface PanelStats {
    * 改动前 `PanelStats` 没有这个字段，转模取值恒为 0（青衣那条实测就是 0）。
    * 口径与缺口见 `dev-docs/calculator/affixes/affix-calc-manual.md` §1.9。
    */
-  impact: number
+  impact: number | null
   /** 异常掌控（不进伤害乘区） */
-  anomalyControl: number
+  anomalyControl: number | null
   /** 能量回复效率（不进伤害乘区） */
-  energyRegen: number
+  energyRegen: number | null
   attributeAnomalyCritRate: number
   attributeAnomalyCritDmg: number
   turbulenceCritRate: number
@@ -270,6 +270,7 @@ export type ExternalPanelInputKey = (typeof EXTERNAL_PANEL_INPUT_FIELDS)[number]
 export function createEmptyExternalPanel(): PanelStats {
   const panel = createDefaultExternalPanel()
   for (const field of EXTERNAL_PANEL_INPUT_FIELDS) panel[field.key] = 0
+  panel.impact = panel.energyRegen = panel.anomalyControl = null
   panel.sharpenCritDmgBonus = 0
   return panel
 }
@@ -310,12 +311,7 @@ export function missingExternalPanelInputs(
 /**
  * 草稿 → 完整面板。
  *
- * - 不带 `fallback`（旧口径 2026-09-12）：还有必填项没填就返回 null（空就是空，没填完不能进计算）。
- * - 带 `fallback`（角色初始面板，新口径 2026-10-08）：没填的必填项回落 `fallback[key]`
- *   （键不存在或非有限数按 0），照常返回完整面板 —— 「没填 = 用初始面板」；
- *   **显式填 0 仍然是 0**，只有 null 才算「没填」。
- *
- * 可选字段留空一律按 **0** 落库：它们已经进了 `PanelStats`，留 `null` 会在后续加法里变 NaN。
+ * 无初始面板时缺必填项则拒绝。提供初始面板时，冲击力、异常掌控和能量回复留空表示未知，其余空项沿用初始面板。
  */
 export function resolveExternalPanelDraft(
   draft: ExternalPanelDraft,
@@ -326,7 +322,9 @@ export function resolveExternalPanelDraft(
   const panel = { ...(draft as PanelStats) }
   for (const field of EXTERNAL_PANEL_INPUT_FIELDS) {
     if (panel[field.key] != null) continue
-    if (!field.optional && fallback) {
+    if (field.key === 'impact' || field.key === 'anomalyControl' || field.key === 'energyRegen') {
+      panel[field.key] = null
+    } else if (!field.optional && fallback) {
       const baseValue = (fallback as Record<string, unknown>)[field.key]
       panel[field.key] = typeof baseValue === 'number' && Number.isFinite(baseValue) ? baseValue : 0
     } else {
@@ -338,7 +336,7 @@ export function resolveExternalPanelDraft(
 
 /** 读盘 / 队友槽面板可能缺键；用默认值补齐后再进乘区。 */
 export function fillPanelStatsDefaults(panel?: Partial<PanelStats> | null): PanelStats {
-  return { ...DEFAULT_EXTERNAL_PANEL, ...panel }
+  return { ...DEFAULT_EXTERNAL_PANEL, impact: null, energyRegen: null, anomalyControl: null, ...panel }
 }
 
 /** 方案快照里把内部乘区入口重置为默认，而不是 delete（delete 会让后续加法得到 NaN）。 */
@@ -363,8 +361,9 @@ export type AgentBaseLike = {
   penRate: number
   pen: number
   mastery?: number
-  anomalyControl: number
-  energyRegen: number
+  impact?: number | null
+  anomalyControl: number | null
+  energyRegen: number | null
   attributeAnomalyCritRate: number
   attributeAnomalyCritDmg: number
   attributeAnomalyDmgBonus: number
@@ -398,6 +397,7 @@ export function applyAgentBaseToPanelStats(target: PanelStats, base: AgentBaseLi
   target.attributeAnomalyCritRate = base.attributeAnomalyCritRate
   target.attributeAnomalyCritDmg = base.attributeAnomalyCritDmg
   target.attributeAnomalyDmgBonus = base.attributeAnomalyDmgBonus
+  target.impact = base.impact ?? null
   target.anomalyControl = base.anomalyControl
   target.energyRegen = base.energyRegen
   target.disorderBaseMult = base.disorderBaseMult

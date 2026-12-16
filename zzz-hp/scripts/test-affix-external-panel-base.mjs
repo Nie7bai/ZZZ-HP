@@ -317,7 +317,7 @@ console.log('\n[6] 冲击力：转模来源属性（青衣「阳关三叠」口�
       twoPieceDriveDiscId: 'none',
       fourPieceDriveDiscId: 'none',
     },
-    agents: [{ id: 'a', basePanel: AGENT_BASE }],
+    agents: [{ id: 'a', basePanel: { ...AGENT_BASE, impact: 120 } }],
     wengines: [],
     driveDiscs: [],
     overrideAffix: {
@@ -330,12 +330,12 @@ console.log('\n[6] 冲击力：转模来源属性（青衣「阳关三叠」口�
     },
   })
   check(
-    '词条模式选 6 号位「冲击力 18%」→ 派生面板 impact = 18（按点数，没填的按 0）',
-    derived6.impact === 18,
+    '词条模式选 6 号位「冲击力 18%」→ 派生面板 impact = 141.6',
+    derived6.impact === 141.6,
     `实际 ${derived6.impact}`,
   )
   check(
-    '不选 6 号位冲击力时仍是 0（不做任何猜测）',
+    '没有基础冲击力时保留未知，显式 0 有效',
     makeExternalPanel({ impact: 0 }).impact === 0 &&
       computeExternalPanelFromTeamSlot({
         slot: {
@@ -351,19 +351,20 @@ console.log('\n[6] 冲击力：转模来源属性（青衣「阳关三叠」口�
           affixCounts: createEmptyAffixCounts(),
           affixDriveDiscMainStats: createDefaultAffixDriveDiscMainStats(),
         },
-      }).impact === 0,
+      }).impact == null,
   )
 
   // 词条库里那条「冲击力 18%」经 applyPanelDeltas 落到面板上
   const impactEntry = createPresetAffixLibraryEntries().find((e) => e.id === 'main:slot6:impact')
   const evalInputImpact = entryRollsToEvalInput([impactEntry], { 'main:slot6:impact': 1 })
   const panelWithDelta = applyPanelDeltas(makeExternalPanel({ impact: 0 }), evalInputImpact.deltas, {
+    impact: 120,
     anomalyControl: AGENT_BASE.anomalyControl,
     energyRegen: AGENT_BASE.energyRegen,
   })
   check(
-    '词条库「冲击力 18%」1 档 → 面板 impact 0 → 18',
-    Math.abs(panelWithDelta.impact - 18) < 1e-9,
+    '词条库「冲击力 18%」1 档 → 面板 impact 0 → 21.6',
+    Math.abs(panelWithDelta.impact - 21.6) < 1e-9,
     `实际 ${panelWithDelta.impact}`,
   )
 

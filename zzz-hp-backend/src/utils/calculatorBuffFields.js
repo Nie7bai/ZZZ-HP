@@ -1,3 +1,4 @@
+import { readPanelSourceValue } from '../shared/panelSourceValue.js'
 import { fixedStatKeys, CUSTOM_BUFF_STAT_KEY_PATTERN, factorKeys } from '../shared/damageZoneRegistry.js'
 /**
  * 计算器增益字段的唯一来源，供服务层与 scripts/ 下的迁移、导入、审计脚本共用。
@@ -15,6 +16,7 @@ export const AGENT_BASE_PANEL_KEYS = [
   'critDmg',
   'sharpenCritDmgBonus',
   'mastery',
+  'impact',
   'anomalyControl',
   'energyRegen',
   'penRate',
@@ -48,6 +50,7 @@ export const AGENT_BASE_PANEL_KEYS = [
 export const WENGINE_ADVANCED_STAT_KEYS = [
   'critRate',
   'critDmg',
+  'impactPercent',
   'anomalyControlPercent',
   'energyRegen',
   'mastery',
@@ -108,13 +111,14 @@ export function createEmptyBuffStatModifiers() {
 
 export function createEmptyAgentBasePanel() {
   const panel = Object.fromEntries(AGENT_BASE_PANEL_KEYS.map((key) => [key, 0]))
+  panel.impact = panel.anomalyControl = panel.energyRegen = null
   panel.directDmgMult = 100
   panel.specialMult = 100
   return panel
 }
 
 export function createEmptyWengineAdvancedStats() {
-  return Object.fromEntries(WENGINE_ADVANCED_STAT_KEYS.map((key) => [key, 0]))
+  return Object.fromEntries(WENGINE_ADVANCED_STAT_KEYS.map((key) => [key, key === 'impactPercent' ? null : 0]))
 }
 
 export function normalizeBuffStatModifiers(value) {
@@ -160,7 +164,7 @@ export function normalizeAgentBasePanel(value) {
   const result = createEmptyAgentBasePanel()
   if (!value || typeof value !== 'object' || Array.isArray(value)) return result
   for (const key of AGENT_BASE_PANEL_KEYS) {
-    result[key] = readNumber(value[key])
+    result[key] = result[key] === null ? readPanelSourceValue(value[key]) : readNumber(value[key])
   }
   // 旧数据缺省直伤倍率时按 100%（×1）处理
   if (value.directDmgMult == null) {
@@ -176,7 +180,7 @@ export function normalizeWengineAdvancedStats(value) {
   const result = createEmptyWengineAdvancedStats()
   if (!value || typeof value !== 'object' || Array.isArray(value)) return result
   for (const key of WENGINE_ADVANCED_STAT_KEYS) {
-    result[key] = readNumber(value[key])
+    result[key] = result[key] === null ? readPanelSourceValue(value[key]) : readNumber(value[key])
   }
   return result
 }

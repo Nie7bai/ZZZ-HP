@@ -94,7 +94,8 @@ function normalizePreview(index: number): SlotPanelPreview | null {
   return { external: raw as PanelStats, final: null }
 }
 
-function formatStat(key: keyof PanelStats, value: number) {
+function formatStat(key: keyof PanelStats, value: number | null) {
+  if (value == null) return '未知'
   if (
     key === 'hp' ||
     key === 'atk' ||

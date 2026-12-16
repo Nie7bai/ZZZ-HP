@@ -195,7 +195,8 @@ const visibleFinalFields = computed(() => {
   return FINAL_FIELDS.filter((field) => field.key !== 'sharpenCritDmgBonus')
 })
 
-function formatValue(key: keyof PanelStats, value: number) {
+function formatValue(key: keyof PanelStats, value: number | null) {
+  if (value == null) return '未知'
   if (
     key === 'hp' ||
     key === 'atk' ||
@@ -203,7 +204,6 @@ function formatValue(key: keyof PanelStats, value: number) {
     key === 'pen' ||
     key === 'mastery' ||
     key === 'anomalyControl' ||
-    key === 'impact' ||
     key === 'anomalyDuration'
   ) {
     return Math.round(value).toLocaleString('en-US')
@@ -344,7 +344,7 @@ function formatValue(key: keyof PanelStats, value: number) {
           {{
             isAffixMode
               ? '由词条数、驱动盘与角色/音擎基础属性自动计算，只读预览。'
-              : '手填当前槽位局外面板，不含战斗增益；未填项按角色初始面板填充。'
+              : '填写局外面板。冲击力、异常掌控和能量回复留空时显示未知，依赖该值的自动转模不生效。其余未填项沿用初始面板。'
           }}
           <template v-if="convertAttrs.external.size"> 实线绿框为局外转模来源。</template>
           <template v-if="convertAttrs.final.size"> 虚线绿框为局内转模对应的局外属性。</template>

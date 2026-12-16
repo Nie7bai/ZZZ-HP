@@ -915,6 +915,7 @@ const STAT_TO_PANEL_FIELDS: Record<string, string[]> = {
   mutationCoeff: ['mutationCoeff', 'mutationZone'],
   mutationCoeffFactor: ['mutationCoeffFactor', 'mutationZone'],
   skillMultiplierBonus: ['directDmgMult'],
+  impactPercent: ['impact'],
   anomalyControlPercent: ['anomalyControl'],
   energyRegenFlat: ['energyRegen'],
 }
@@ -2603,8 +2604,9 @@ function computeExternalForEval(
    * 所以这里是必填参数，漏传由类型检查拦住（见 `applyPanelDeltas`）。
    */
   return applyPanelDeltas(external, panelDeltas, {
-    anomalyControl: ctx.agentBase?.anomalyControl ?? 0,
-    energyRegen: ctx.agentBase?.energyRegen ?? 0,
+    impact: ctx.agentBase?.impact,
+    anomalyControl: ctx.agentBase?.anomalyControl,
+    energyRegen: ctx.agentBase?.energyRegen,
     hp: ctx.agentBase?.hp ?? 0,
     atk: (ctx.agentBase?.atk ?? 0) + (ctx.wengineBaseAtk ?? 0),
     def: (ctx.agentBase?.def ?? 0) + (ctx.wengineBaseDef ?? 0),
@@ -3674,8 +3676,8 @@ export function buildOptimalEvalContext(input: {
             ]
           }),
         ),
-      baseAnomalyControl: mainAgent?.basePanel.anomalyControl ?? 0,
-      baseEnergyRegen: mainAgent?.basePanel.energyRegen ?? 0,
+      baseAnomalyControl: mainAgent?.basePanel.anomalyControl ?? undefined,
+      baseEnergyRegen: mainAgent?.basePanel.energyRegen ?? undefined,
       environmentBuffs: input.environmentBuffs,
       extraGains: input.extraGains,
     },

@@ -11,6 +11,7 @@ const panel = [
   ['attack', '攻击力', ['atk', 'inCombatAtkPercent', 'externalAtkPercent']],
   ['health', '生命值', ['hp', 'inCombatHpPercent', 'externalHpPercent']],
   ['defence', '防御力', ['def', 'inCombatDefPercent', 'externalDefPercent']],
+  ['impact', '冲击力', ['impactPercent']],
   ['control', '异常掌控', ['anomalyControl', 'anomalyControlPercent']],
   ['energy', '能量自动回复', ['energyRegen', 'energyRegenFlat']],
   ['piercePower', '贯穿力', ['pierce'], ['attack', 'health']],
@@ -156,7 +157,7 @@ for (const group of groups) {
   }
 }
 function statOption(stat) {
-  const labels = { anomalyControl: '异常掌控（数值）', anomalyControlPercent: '异常掌控%' }
+  const labels = { impactPercent: '冲击力%', anomalyControl: '异常掌控（数值）', anomalyControlPercent: '异常掌控%' }
   return (
     byStat.get(stat.key) ?? {
       id: 'zone:' + stat.key,

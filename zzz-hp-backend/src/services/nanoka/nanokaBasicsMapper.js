@@ -1,3 +1,4 @@
+import { readPanelSourceValue } from '../../shared/panelSourceValue.js'
 /**
  * nanoka 基础数据映射（**纯函数，不联网、不读库、不写库**）。
  *
@@ -91,7 +92,7 @@ export function stripTags(raw) {
 
 /**
  * extra_level 的 prop → 仓库 stat 键（按中文名 + 单位判定；映射不到的返回 null）。
- * `unsupported: true` 表示中文名认识、但仓库 basePanel 没有对应字段（如冲击力）。
+ * `unsupported: true` 表示中文名认识、但仓库 basePanel 没有对应字段。
  */
 export function propToStat(name, format) {
   const n = String(name ?? '')
@@ -106,7 +107,7 @@ export function propToStat(name, format) {
   if (n.includes('异常掌控')) return { key: 'anomalyControl', percent }
   if (n.includes('穿透率')) return { key: 'penRate', percent }
   if (n.includes('能量自动回复') || n.includes('能量回复')) return { key: 'energyRegen', percent }
-  if (n.includes('冲击力')) return { key: 'impact', percent, unsupported: true } // 仓库 basePanel 无 impact 字段
+  if (n.includes('冲击力')) return { key: 'impact', percent }
   return null
 }
 
@@ -157,6 +158,11 @@ export function computeAgentPanel(detail) {
     if (!e) return 0
     return e.percent ? e.value / 100 : e.value
   }
+  function withExtra(raw, key) {
+    const base = readPanelSourceValue(raw)
+    if (base == null) return null
+    return base + extraVal(key)
+  }
   const panel = {
     hp: growth(s.hp_max, s.hp_growth, last.hp_max) + extraVal('hp'),
     atk: growth(s.attack, s.attack_growth, last.attack) + extraVal('atk'),
@@ -164,9 +170,10 @@ export function computeAgentPanel(detail) {
     critRate: Number(s.crit || 0) / 100 + extraVal('critRate'),
     critDmg: Number(s.crit_damage || 0) / 100 + extraVal('critDmg'),
     mastery: Number(s.element_mystery || 0) + extraVal('mastery'),
-    anomalyControl: Number(s.element_abnormal_power || 0) + extraVal('anomalyControl'),
+    impact: withExtra(s.break_stun, 'impact'),
+    anomalyControl: withExtra(s.element_abnormal_power, 'anomalyControl'),
     penRate: Number(s.pen_rate || 0) / 100 + extraVal('penRate'),
-    energyRegen: 120 + extraVal('energyRegen'),
+    energyRegen: withExtra(s.sp_recover, 'energyRegen'),
     sharpenCritDmgBonus: Number(s.sharp_critical_damage || 0) / 100,
   }
   return { panel, extras, unmapped }
@@ -188,8 +195,8 @@ export function computeWengineStats(indexEntry, detail) {
   const primary = String(detail?.base_property?.name ?? '')
   const primaryValue = Number(detail?.base_property?.value || 0)
   const primaryMax = Math.floor(primaryValue * (1 + rate + starRate))
-  const subRaw = Number(detail?.rand_property?.value || 0)
-  const subMax = (subRaw * (1 + randRate)) / 100
+  const subRaw = readPanelSourceValue(detail?.rand_property?.value)
+  const scaledSub = subRaw == null ? null : subRaw * (1 + randRate)
   const subName = String(detail?.rand_property?.name2 ?? detail?.rand_property?.name ?? '')
   const subPercent = String(detail?.rand_property?.format ?? '').includes('%')
 
@@ -203,7 +210,7 @@ export function computeWengineStats(indexEntry, detail) {
     subStat: {
       name: subName,
       percent: subPercent,
-      max: subPercent ? subMax : Math.round(subRaw * (1 + randRate)),
+      max: scaledSub == null ? null : subPercent ? scaledSub / 100 : Math.round(scaledSub),
     },
   }
 }
@@ -219,7 +226,7 @@ export const ADV_MAP = {
   异常精通: 'mastery',
   穿透率: 'penRate',
   能量自动回复: 'energyRegen',
-  冲击力: null, // 仓库 advancedStats 无 impact
+  冲击力: 'impactPercent',
 }
 
 /** 音擎稀有度：nanoka rank → 仓库 rarity（2★→B / 3★→A / 4★→S，未收录按 A） */
@@ -314,15 +321,8 @@ export const ZERO_TAIL = {
   pen: 0,
 }
 
-/**
- * energyRegen 口径（2026-10-16 定）：**本地既有角色绝大多数为「120 + extra(能量自动回复)」**
- * （62 个角色里 52 个符合；例外 8 个是人工特值 200/100/20/0）。
- * 因此新角色按 `120 + extra` 写入（例：妮可 120+36=156、11号 120+0=120），
- * 预览里仍会带这条提醒，供管理员核对是否属于那 8 个特值之一。
- * 本字段只是注释，不参与写库。
- */
 export const AGENT_ENERGY_REGEN_NOTE =
-  '能量自动回复按「120（游戏基准）+ 突破附加」写入；本地 8 个角色是人工特值（200/100/20/0），若该角色属于特值请在录入前改掉'
+  '能量自动回复采用角色原始回复值与突破附加，缺少原始值时需人工核对。'
 
 /**
  * 角色详情 → 候选文档 `newAgents[]` 项（形状与 `nanoka-candidates-*.json` 完全一致）。
@@ -354,7 +354,7 @@ export function mapAgentDetail({ detail, nanokaId, indexMeta } = {}) {
   }
 }
 
-/** 被丢弃的角色 extra 项（如 basePanel 没有的 `impact`），供界面提示 */
+/** 被丢弃的角色 extra 项，供界面提示 */
 export function collectAgentUnsupported(detail) {
   const { extras, unmapped } = computeAgentPanel(detail)
   const out = unmapped.map((u) => ({
@@ -417,8 +417,8 @@ export function mapWengineDetail({ detail, nanokaId, indexMeta } = {}) {
     primaryNote: String(stats.primaryName ?? '').includes('防御')
       ? '主属性为防御力：nanoka 索引的 atk 字段实为主属性值；该武器的 baseAtk 是否另有数值待确认'
       : null,
-    advancedStats: advKey ? { [advKey]: stats.subStat.max } : {},
-    subStatNote: advKey
+    advancedStats: advKey && stats.subStat.max != null ? { impactPercent: 0, [advKey]: stats.subStat.max } : {},
+    subStatNote: stats.subStat.max == null ? '缺少副属性数值，需人工核对' : advKey
       ? null
       : `副属性「${stats.subStat.name}」在 advancedStats 里没有对应键，需人工定`,
     refinementTexts,
@@ -429,7 +429,7 @@ export function mapWengineDetail({ detail, nanokaId, indexMeta } = {}) {
   }
 }
 
-/** 被丢弃的音擎副属性项（如 `冲击力` → 仓库 advancedStats 无 impact） */
+/** 被丢弃的音擎副属性项 */
 export function collectWengineUnsupported(detail) {
   const stats = computeWengineStats(null, detail)
   const advKeyRaw = ADV_MAP[stats.subStat.name]

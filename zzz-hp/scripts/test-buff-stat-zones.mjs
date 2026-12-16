@@ -1,6 +1,6 @@
 import { damageZoneRegistry } from '@shared/damageZoneRegistry.js'
 /**
- * 管理侧乘区目录：68 项 / 3 类 / 类型约束。
+ * 管理侧乘区目录：69 项 / 3 类 / 类型约束。
  * 运行：npx vite-node scripts/test-buff-stat-zones.mjs
  */
 import {
@@ -32,7 +32,7 @@ function check(name, ok, detail = '') {
 }
 
 console.log('\n[1] 63 项，覆盖全部 74 个字段')
-check('共 68 个乘区选项', BUFF_STAT_ZONES.length === 68, `${BUFF_STAT_ZONES.length}`)
+check('共 69 个乘区选项', BUFF_STAT_ZONES.length === 69, `${BUFF_STAT_ZONES.length}`)
 const covered = new Set()
 for (const zone of BUFF_STAT_ZONES) {
   if (zone.stat) covered.add(zone.stat)
@@ -97,7 +97,8 @@ check(
 
 console.log('\n[4] 类3 都可选；不改字段')
 const class3 = BUFF_STAT_ZONES.filter((zone) => zone.tier === 3)
-check('类3 共 61 项', class3.length === 61, `${class3.length}`)
+check('冲击力按百分比录入', findBuffStatZoneById('zone:impactPercent')?.label === '冲击力%')
+check('类3 共 62 项', class3.length === 62, `${class3.length}`)
 check(
   '异常掌控（固定）带「（数值）」',
   findBuffStatZoneById('zone:anomalyControl')?.label === '异常掌控（数值）',

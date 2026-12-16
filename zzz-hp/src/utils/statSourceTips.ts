@@ -70,6 +70,7 @@ export function buildAdditiveProcessItems(options: {
 
   const unit = valueUnitSuffix(options.key)
   const base = options.externalPanel[mapped]
+  if (base == null) return ['局外基数未知']
   const steps: string[] = []
   const terms: string[] = []
 

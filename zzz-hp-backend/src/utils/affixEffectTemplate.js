@@ -9,7 +9,7 @@ export const AFFIX_EFFECT_TEMPLATE_VERSION = 1
 
 import { normalizeBuffScopes, normalizeBuffSkillTargets } from '../services/calculatorBuffService.js'
 
-const PERCENT_OF_BASE_FIELDS = new Set(['anomalyControl', 'energyRegen'])
+import { panelPercentFields, gainPercentFields } from '../shared/panelSourceValue.js'
 
 function normalizeScopeForSkillTargets(scope, targets, pendingReview) {
   const normalized = normalizeBuffScopes(scope)
@@ -71,7 +71,7 @@ export function buildAffixEffectTemplate(entry) {
     spec: {
       version: 1,
       stat: field,
-      operation: PERCENT_OF_BASE_FIELDS.has(field) ? 'percentOfBase' : 'add',
+      operation: (target.startsWith('panel:') ? panelPercentFields : gainPercentFields).includes(field) ? 'percentOfBase' : 'add',
       stage: target.startsWith('gain:') ? 'combatPreConvert' : 'external',
       beneficiary: 'self',
       conditions: conditionsFromEntry(entry),

@@ -11,6 +11,7 @@ import { roundCalc } from '@/utils/calcNumberFormat'
 import { createEmptyBuffStatModifiers, createEmptyRefinementMods } from '@/utils/calculatorUi'
 import { resolveConvertValueDetail } from '@/utils/buffEffect'
 import {
+  panelToConvertAttrValues,
   collectAllBuffEffects,
   resolveCollectedEffectSourceSlot,
   type PanelCalcContext,
@@ -72,7 +73,7 @@ export function collectImportedConvertBaked(
   panel: PanelStats,
   options?: { skillTalentLevels?: Partial<SkillTalentLevels> | null },
 ): ImportedConvertBakedEntry[] {
-  const panelValues = fillPanelStatsDefaults(panel)
+  const panelValues = panelToConvertAttrValues(fillPanelStatsDefaults(panel))
   const entries: ImportedConvertBakedEntry[] = []
   for (const item of collectAllBuffEffects(ctx)) {
     const effect = item.effect
