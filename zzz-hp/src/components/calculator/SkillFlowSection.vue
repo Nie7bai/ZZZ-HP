@@ -150,6 +150,8 @@ const props = defineProps<{
     sourceKind?: AgentPanelSourceKind | null
   } | null
   /** 本行增益例外的候选列表（与全局增益选择器**同一份**，由页面传入） */
+  resolveFlowProblem?: () => string
+  buffAnalysisRuntime?: import('@/utils/skillFlowCalculation').BuffCalculationRuntime
   buffEffects?: CollectedEffect[]
   /** 每条增益的显示文本（`effect.id` → `+123 攻击力（数值）`）；与勾选器同一套取值，转模才看得到数 */
   buffEffectTexts?: Record<string, string>
@@ -3910,6 +3912,10 @@ const showcaseTitle = computed(() => {
             :hit-damages="hitDamages"
             :active-slot-index="activeSlotIndex"
             :resolve-calculation-detail="resolveCalculationDetail"
+            :buff-analysis-runtime="buffAnalysisRuntime"
+            :resolve-flow-problem="resolveFlowProblem"
+            :buff-effects="buffEffects"
+            :flow-generation="flowGeneration"
             :scheme-name="schemeName"
             :slot-meta="slotMeta"
           >

@@ -1,3 +1,6 @@
+import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
+import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
+import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import assert from 'node:assert/strict'
 import {
   damageAnalysisFixture,
@@ -74,6 +77,31 @@ check('饼图扇区命中从顶部顺时针，不依赖图例出现顺序', () =
 
 let mounted
 try {
+  const f = eventFixture({ mode: 'extra-team', damageType: 'normal',
+    effects: [createEmptyBuffEffect({ id: 'fixed', stat: 'atk', value: 500, enabledDefault: true, applyTarget: 'team' })],
+    skillDefinition: { multiplierMode: 'fixed', baseMult: 100 } })
+  const runtime = createBuffCalculationRuntime(eventRuntimeInput(f))
+  const hits = [f.hits[0], { ...f.hits[1], count: 3 }]
+  mounted = await mountStatsPanel({
+    teamSlots: f.teamSlots, agents: f.agents, activeSlotIndex: 0, hits,
+    slots: [{ prepared: [], flow: hits.map(h => ({ id: h.id })) }, { prepared: [], flow: [] }],
+    hitDamages: { [hits[1].id]: runtime.getHitNumbers(hits[1]).total },
+    buffAnalysisRuntime: runtime, buffEffects: f.items, flowGeneration: 1,
+    resolveFlowProblem: () => '找不到招式或技能组 missing-skill',
+  })
+  assert.equal(mounted.one('.coverage tbody'), null)
+  mounted.one('.coverage .toggle').click()
+  await mounted.settle()
+  assert.match(mounted.one('.coverage').textContent, /missing-skill/)
+  assert.match(mounted.one('.coverage').textContent, /1 段未计算/)
+  assert.match(mounted.one('.coverage').textContent, /3 次命中/)
+  await mounted.clickText('.coverage td button', '试算移除')
+  check('当前流程试算移除后展示贡献，切流程丢弃试算', () => {
+    assert.match(mounted.one('.coverage td strong').textContent, /\+/)
+  })
+  await mounted.setProps({ flowGeneration: 2 })
+  assert.equal(mounted.one('.coverage tbody'), null)
+  mounted.unmount()
   mounted = await mountStatsPanel(fixture)
   check('真实组件有交叉表，默认没有筛选', () => {
     assert.ok(mounted.one('[aria-label="伤害类型与失衡交叉分析"]'))

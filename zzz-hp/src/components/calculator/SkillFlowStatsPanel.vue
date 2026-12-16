@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import InfoTip from '@/components/common/InfoTip.vue'
 import { computed, nextTick, ref, watch } from 'vue'
+import FlowBuffAnalysis from './FlowBuffAnalysis.vue'
 import FlowDamageModule from '@/components/calculator/FlowDamageModule.vue'
 import SkillFlowDamageRecordComparison from '@/components/calculator/SkillFlowDamageRecordComparison.vue'
 import { captureSkillFlowDamageSnapshot } from '@/utils/skillFlowDamageRecordComparison'
@@ -29,6 +30,10 @@ const props = defineProps<{
   slots?: SchemeSlot[]
   hits?: ResolvedHit[]
   hitDamages?: Record<string, number>
+  resolveFlowProblem?: () => string
+  buffAnalysisRuntime?: import('@/utils/skillFlowCalculation').BuffCalculationRuntime
+  buffEffects?: import('@/utils/panelBuffCalc').CollectedEffect[]
+  flowGeneration?: number
   activeSlotIndex: number
   resolveCalculationDetail?: (hitId: string) => SkillFlowCalculationDetail | null
   /** 当前加载的方案名；未归档为空 */
@@ -1134,6 +1139,14 @@ watch(records, (list) => {
           </button>
         </div>
       </div>
+      <FlowBuffAnalysis
+        v-if="selectedIsCurrent && buffAnalysisRuntime && !comparisonOpen && recordView === 'flow'"
+        :key="flowGeneration"
+        :analysis="analysis"
+        :runtime="buffAnalysisRuntime"
+        :resolve-flow-problem="resolveFlowProblem"
+        :effects="buffEffects"
+      />
       <FlowDamageModule
         v-if="selectedIsCurrent"
         :analysis="analysis"

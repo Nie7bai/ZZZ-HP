@@ -1169,21 +1169,27 @@ const comparisonWeapons = computed(() => [
     ({ id, name, profession, rarity, avatar_image })),
 ])
 const comparisonFlows = computed(() => flowArchive.value.variants.filter(isEditableFlow))
+function flowResolutionProblem(slots: SchemeSlot[], result: ReturnType<typeof resolveCalculatorFlow>) {
+  const incomplete = slots.some((slot, i) => slot.flow.some(row => {
+    const source = slot.prepared.find(p => p.id === row.preparedId)
+    if (!teamSlots[i]?.agentId || !source) return true
+    if (source.skillGroupId) return !calculatorBuffStore.findSkillGroup(source.skillGroupId)?.members.length
+    return !source.skillId?.trim()
+  }))
+  return result.invalidSkillTypes[0] || (result.missingSkillIds.length
+    ? '找不到招式或技能组 ' + result.missingSkillIds.join('、')
+    : incomplete ? '有未配置完整的出手，请检查角色和准备项。' : '')
+}
+function currentFlowProblem() {
+  return flowResolutionProblem(schemeSlots.value, resolvedFlow.value)
+}
 const optimizerFlows = computed(() => comparisonFlows.value.map(flow => ({
   id: flow.id, name: flow.name, current: flow.id === flowArchive.value.activeId,
   resolve() {
     const active = flow.id === flowArchive.value.activeId
     const slots = active ? schemeSlots.value : slotsWithSharedPreparation(flow.slots, flowPreparation.value)
     const result = active ? resolvedFlow.value : resolveCalculatorFlow(slots)
-    const incomplete = slots.some((slot, i) => slot.flow.some(row => {
-      const source = slot.prepared.find(p => p.id === row.preparedId)
-      if (!teamSlots[i]?.agentId || !source) return true
-      if (source.skillGroupId) return !calculatorBuffStore.findSkillGroup(source.skillGroupId)?.members.length
-      return !source.skillId?.trim()
-    }))
-    const problem = result.invalidSkillTypes[0] || (result.missingSkillIds.length
-      ? '找不到招式或技能组 ' + result.missingSkillIds.join('、')
-      : incomplete ? '有未配置完整的出手，请检查角色和准备项。' : '')
+    const problem = flowResolutionProblem(slots, result)
     return { hits: result.hits, problem }
   },
 })))
@@ -3548,6 +3554,8 @@ defineExpose({ scrollToSection })
       :hit-damages="hitDamages"
       :hit-calc-results="hitCalcResults"
       :resolve-calculation-detail="resolveFlowCalculationDetail"
+      :buff-analysis-runtime="flowCalculationRuntime"
+      :resolve-flow-problem="currentFlowProblem"
       :buff-effects="collectedEffectsForFlowTable"
       :buff-effect-texts="flowBuffEffectTexts"
       :buff-effect-text-for="flowBuffEffectTextFor"
