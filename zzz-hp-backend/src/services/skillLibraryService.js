@@ -1,3 +1,4 @@
+import { normalizeSkillParameters, parameterSignature } from '../shared/skillParameters.js'
 import { requireSkillDamageType } from '../shared/skillDefinition.js'
 import { createHash, randomUUID } from 'node:crypto'
 import pool from '../config/db.js'
@@ -155,6 +156,7 @@ async function ensureSkillLibraryColumns() {
   await addColumn(`ALTER TABLE calculator_skills ADD COLUMN is_polar_disorder TINYINT(1) NULL AFTER multiplier_correction_percent`)
   await addColumn(`ALTER TABLE calculator_skills ADD COLUMN clone_relation_mode VARCHAR(16) NOT NULL DEFAULT 'none' AFTER is_polar_disorder`)
   await addColumn(`ALTER TABLE calculator_skills ADD COLUMN definition_revision VARCHAR(64) NULL AFTER clone_relation_mode`)
+  await addColumn('ALTER TABLE calculator_skills ADD COLUMN skill_parameters JSON NULL')
   await addColumn(`ALTER TABLE calculator_skills ADD COLUMN clone_source_revision VARCHAR(64) NULL AFTER definition_revision`)
   ensured = true
 }
@@ -262,6 +264,7 @@ export function rowToStoredDoc(row) {
   const damagePercentage = readOptionalNumber(row.damage_percentage)
   const damagePercentageGrowth = readOptionalNumber(row.damage_percentage_growth)
   return {
+    ...(row.skill_parameters ? { skillParameters: normalizeSkillParameters(row.skill_parameters) } : {}),
     id: String(row.id),
     agentId: String(row.agent_id ?? ''),
     name: String(row.name ?? ''),
@@ -375,6 +378,7 @@ function rowToDocFromStored(stored) {
   const definition = resolveSkillMultiplierDefinition(stored)
   const intrinsic = normalizeSkillIntrinsicMultipliers(stored.intrinsicMultipliers)
   return {
+    ...(stored.skillParameters ? { skillParameters: stored.skillParameters } : {}),
     id: stored.id,
     agentId: stored.agentId,
     name: stored.name,
@@ -784,6 +788,8 @@ async function saveSkillCore(doc, options, connection) {
           options.growthReferenceLevel ?? 12,
         )
   }
+  const parameters = newFollowClone ? sourceDoc?.skillParameters :
+    hasOwn(doc, 'skillParameters') ? doc.skillParameters : stored?.skillParameters ?? sourceDoc?.skillParameters
   const fingerprint = skillDefinitionFingerprint(effective)
   let definitionRevision
   if (!stored) {
@@ -814,8 +820,8 @@ async function saveSkillCore(doc, options, connection) {
        damage_percentage, damage_percentage_growth, radiance_talent_key,
        intrinsic_multipliers, creation_source, cloned_from_skill_id, multiplier_mode,
        multiplier_talent_level_key, multiplier_correction_percent, is_polar_disorder,
-       clone_relation_mode, definition_revision, clone_source_revision)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       clone_relation_mode, definition_revision, clone_source_revision, skill_parameters)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ${options.insertOnly ? '' : `ON DUPLICATE KEY UPDATE
        agent_id = VALUES(agent_id),
        name = VALUES(name),
@@ -839,6 +845,7 @@ async function saveSkillCore(doc, options, connection) {
        is_polar_disorder = VALUES(is_polar_disorder),
        clone_relation_mode = VALUES(clone_relation_mode),
        definition_revision = VALUES(definition_revision),
+       skill_parameters = VALUES(skill_parameters),
        clone_source_revision = VALUES(clone_source_revision)`}`,
     [
       id,
@@ -865,6 +872,7 @@ async function saveSkillCore(doc, options, connection) {
       identity.cloneRelationMode,
       definitionRevision,
       identity.cloneSourceRevision,
+      parameterSignature(parameters),
     ],
   )
 
@@ -1053,6 +1061,15 @@ export async function writeReviewedNanokaSkill({ action, doc, expect }) {
     }
     const current = rowToDocFromStored(stored)
     assertReviewedSkillMultipliers(expect, current, current.name)
+    const parameters = parameterSignature(doc.skillParameters ?? current.skillParameters)
+    const sameDamage = doc.baseMult === current.baseMult &&
+      (doc.damagePercentage ?? null) === (current.damagePercentage ?? null) &&
+      (doc.damagePercentageGrowth ?? null) === (current.damagePercentageGrowth ?? null) &&
+      doc.multiplierMode === current.multiplierMode && doc.multiplierTalentLevelKey === current.multiplierTalentLevelKey
+    if (doc.skillParameters?.status === 'multiple' || sameDamage) {
+      await connection.query('UPDATE calculator_skills SET skill_parameters = ? WHERE id = ?', [parameters, id])
+      return rowToDocFromStored(await loadStoredById(connection, id, false))
+    }
     const settings = normalizeMultiplierSettings(doc, stored, {})
     const baseMult = settings.baseMult !== undefined
       ? settings.baseMult
@@ -1068,10 +1085,10 @@ export async function writeReviewedNanokaSkill({ action, doc, expect }) {
     await connection.query(
       `UPDATE ${TABLE}
        SET base_mult = ?, damage_percentage = ?, damage_percentage_growth = ?,
-           multiplier_mode = ?, multiplier_talent_level_key = ?, definition_revision = ?
+           multiplier_mode = ?, multiplier_talent_level_key = ?, skill_parameters = ?, definition_revision = ?
        WHERE id = ?`,
       [next.baseMult, settings.damagePercentage, settings.damagePercentageGrowth,
-        settings.multiplierMode, settings.multiplierTalentLevelKey, revision, id],
+        settings.multiplierMode, settings.multiplierTalentLevelKey, parameters, revision, id],
     )
     if (revision !== current.definitionRevision) await refreshFollowDefinitionRevisions(connection, id)
     return rowToDocFromStored(await loadStoredById(connection, id, false))

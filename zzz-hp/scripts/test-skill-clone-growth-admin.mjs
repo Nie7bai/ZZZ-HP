@@ -71,6 +71,8 @@ try {
   const pinia = createPinia()
   const store = useCalculatorBuffStore(pinia)
   const primary = {
+    skillParameters: { status: 'multiple', stunRatio: null, stunRatioGrowth: null,
+      spRecovery: 0, spRecoveryGrowth: 0, rpRecovery: null, rpRecoveryGrowth: null },
     id: 'source-dom', source: 'preset', agentId: '', name: '实际组件来源招式',
     damageType: 'normal', skillTypes: ['basic'], baseMult: 310, definitionRevision: 'before',
     creationSource: 'nanoka', cloneRelationMode: 'none',
@@ -176,6 +178,9 @@ try {
   await selectSkill(primary.name)
   const panel = panelNode()
   assert.ok(panel?.textContent.includes('编辑招式'), '实际点击应进入编辑区')
+  assert.match(panel.textContent, /多组参数/)
+  const rawInputs = () => [...panelNode().querySelectorAll('.parameter-panel input[type=number]')]
+  assert.deepEqual(rawInputs().map(input => input.value), ['', '', '0', '0', '', ''])
   const actualButton = findButton('克隆为新招式')
   assert.ok(actualButton, 'K1 管理招式库已选中 A，应出现克隆入口')
   assert.match(panel.textContent, /取自 Nanoka/)
@@ -231,6 +236,14 @@ try {
   assert.deepEqual(settleFlow([primary.id, clone.id]).events.map(event => event.baseMult), [310, 332])
   await selectSkill(primary.name)
   const first = [...panelNode().querySelectorAll('label.field')].find(label => label.textContent.includes('一级倍率')).querySelector('input')
+  await setInput(rawInputs()[0], '1950')
+  await setInput(rawInputs()[1], '90')
+  await click(panelNode().querySelector('.parameter-panel input[type=checkbox]'))
+  await save('保存修改')
+  await selectSkill(primary.name)
+  assert.deepEqual(rawInputs().map(input => input.value), ['1950', '90', '0', '0', '', ''])
+  assert.doesNotMatch(panelNode().textContent, /多组参数/)
+  assert.deepEqual(settleFlow([primary.id, clone.id]).events.map(event => event.baseMult), [310, 332])
   await setInput(first, '225')
   await save('保存修改')
   await selectSkill(clone.name)

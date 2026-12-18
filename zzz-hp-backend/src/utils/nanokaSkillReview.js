@@ -1,3 +1,4 @@
+import { parameterSignature } from '../shared/skillParameters.js'
 const reviewKey = ({ id, segmentKey }) => JSON.stringify([String(id), segmentKey ?? ''])
 
 export function isNanokaSkill(skill) {
@@ -16,10 +17,15 @@ const multiplierFields = [
 ]
 
 export function snapshotSkillMultipliers(skill) {
-  return Object.fromEntries(multiplierFields.map(field => [field, skill?.[field] ?? null]))
+  const snapshot = Object.fromEntries(multiplierFields.map(field => [field, skill?.[field] ?? null]))
+  if (skill?.skillParameters) snapshot.parameterSignature = parameterSignature(skill.skillParameters)
+  return snapshot
 }
 
 export function assertReviewedSkillMultipliers(expected, current, name) {
+  if ((expected?.parameterSignature ?? null) !== (current?.parameterSignature ?? parameterSignature(current?.skillParameters))) {
+    throw new Error('招式采集参数已变化，请重新采集预览')
+  }
   for (const field of multiplierFields) {
     if ((expected?.[field] ?? null) !== (current?.[field] ?? null)) {
       throw new Error(`招式「${name}」的库值已变化，请重新采集预览`)

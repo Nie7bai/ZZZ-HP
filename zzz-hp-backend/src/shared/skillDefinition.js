@@ -863,6 +863,7 @@ export function inheritSkillDefinition(source, clone) {
   }
 
   const result = { ...clone }
+  assignInheritedSkillField(result, source, 'skillParameters')
   assignInheritedSkillField(result, source, 'agentId')
   assignInheritedSkillField(result, source, 'damageType')
   result.skillTypes = Array.isArray(source.skillTypes)

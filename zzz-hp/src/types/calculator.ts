@@ -664,6 +664,7 @@ export interface Skill {
   /** 成长模式一级倍率，万分比整数（如 3120 → L1=31.20%）；固定与事件模式省略 */
   damagePercentage?: number
   /** 成长模式每级增量，万分比整数；固定与事件模式省略 */
+  skillParameters?: SkillParameters
   damagePercentageGrowth?: number
   /**
    * 耀变等特殊伤害跟随的五大类技能等级键（蕾米耀变用：倍率随普通攻击/支援攻击/终结等级变化）。
@@ -944,4 +945,14 @@ export interface CalculatorBuffImportSummary {
    * （整份替换语义下没有「这条条目是新增还是更新」的区分），界面上要标注。
    */
   affixPresets: CalculatorBuffImportTypeSummary
+}
+
+export interface SkillParameters {
+  status: 'collected' | 'manual' | 'multiple' | 'missing' | 'unmatched' | 'changed'
+  stunRatio: number | null
+  stunRatioGrowth: number | null
+  spRecovery: number | null
+  spRecoveryGrowth: number | null
+  rpRecovery: number | null
+  rpRecoveryGrowth: number | null
 }

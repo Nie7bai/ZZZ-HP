@@ -108,6 +108,7 @@ interface SkillGapRow {
   payload: NanokaSkillPayload | null
   reviewEntries: Array<NanokaSkillReviewEntry & { multiplierInfo: string }>
   pendingEntries: NanokaPendingSkillReviewEntry[]
+  unavailable: Array<{ name: string; reason: string }>
   protectedEntries: NanokaSkillPlanManual[]
 }
 
@@ -297,7 +298,7 @@ const hiddenSelectedCount = computed(
 const activeScanning = computed(() => scanning.value || listingSkillGaps.value)
 const skillReviewRows = computed(() =>
   skillRows.value.filter((row) => row.payload
-    && (row.reviewEntries.length || row.pendingEntries.length || row.protectedEntries.length)),
+    && (row.reviewEntries.length || row.pendingEntries.length || row.unavailable.length || row.protectedEntries.length)),
 )
 
 function previewMultiplierInfo(mode: unknown, key: unknown, first: unknown, growth: unknown): string {
@@ -504,7 +505,7 @@ const pendingConflictCount = computed(() => {
 const confirmMessage = computed(() => {
   if (collectionContent.value === 'skills') {
     const creates = selectedSkillEntries.value.filter((entry) => entry.action === 'create').length
-    return `将新增 ${creates} 条招式，覆盖 ${selectedSkillEntries.value.length - creates} 条招式的倍率。只写入已勾选项。`
+    return `将新增 ${creates} 条招式，覆盖 ${selectedSkillEntries.value.length - creates} 条招式的参数。只写入已勾选项。`
   }
   const fieldPart = pendingFieldCount.value
     ? `，补写 / 覆盖 ${pendingFieldCount.value} 项字段（其中覆盖非空值 ${pendingConflictCount.value} 项）`
@@ -1144,6 +1145,7 @@ async function runListSkillGaps() {
       payload: null,
       reviewEntries: [],
       pendingEntries: [],
+      unavailable: [],
       protectedEntries: [],
     }))
     skillGapsLoaded.value = true
@@ -1191,6 +1193,7 @@ async function collectSkillRow(row: SkillGapRow, signal: AbortSignal) {
   row.payload = null
   row.reviewEntries = []
   row.pendingEntries = []
+  row.unavailable = []
   row.protectedEntries = []
   updateSkillNote(row)
   try {
@@ -1218,14 +1221,22 @@ async function collectSkillRow(row: SkillGapRow, signal: AbortSignal) {
       if (!incoming) return { ...entry, multiplierInfo: '' }
       const after = previewMultiplierInfo(incoming.multiplierMode, incoming.multiplierTalentLevelKey,
         incoming.damagePercentage, incoming.damagePercentageGrowth)
-      if (!overwrite) return { ...entry, multiplierInfo: after }
+      const params = incoming.skillParameters as import('@/types/calculator').SkillParameters | undefined
+      const suffix = params ? ' · ' + (params.status === 'multiple' ? '仅标记待核对，原值不变' :
+        [
+          ['失衡', params.stunRatio, params.stunRatioGrowth],
+          ['SP', params.spRecovery, params.spRecoveryGrowth],
+          ['RP', params.rpRecovery, params.rpRecoveryGrowth],
+        ].map(([label, base, growth]) => label + ' ' + (base ?? '未知') + ' / ' + (growth ?? '未知')).join(' · ') + (params.status === 'missing' ? ' · 待核对' : '')) : ''
+      if (!overwrite) return { ...entry, multiplierInfo: after + suffix }
       const before = previewMultiplierInfo(overwrite.previousMultiplierMode, overwrite.previousMultiplierTalentLevelKey,
         overwrite.expect.damagePercentage, overwrite.expect.damagePercentageGrowth)
-      return { ...entry, multiplierInfo: before + ' → ' + after }
+      return { ...entry, multiplierInfo: before + ' → ' + after + suffix }
     })
     row.pendingEntries = createNanokaPendingSkillReview(result.plan)
+    row.unavailable = result.plan.unavailable ?? []
     row.protectedEntries = result.plan.existingManual
-    row.result = `新增 ${result.plan.create.length} / 倍率变化 ${result.plan.overwrite.length} / 已一致 ${result.plan.skipSame.length} / 受保护 ${row.protectedEntries.length}`
+    row.result = `新增 ${result.plan.create.length} / 参数变化 ${result.plan.overwrite.length} / 已一致 ${result.plan.skipSame.length} / 受保护 ${row.protectedEntries.length}`
     if (row.pendingEntries.length) row.result += ` / 待确认 ${row.pendingEntries.length}`
     row.status = 'done'
   } catch (err) {
@@ -1272,6 +1283,7 @@ async function startSkillCollect() {
     row.payload = null
     row.reviewEntries = []
     row.pendingEntries = []
+    row.unavailable = []
     row.protectedEntries = []
   }
   collectingSkills.value = true
@@ -1470,7 +1482,7 @@ async function retrySkillRow(row: SkillGapRow) {
         <span class="io-hint">{{
           collectionContent === 'panels'
             ? '扫描尚未收录的角色、音擎'
-            : '列出本地角色，检查招式新增与倍率变化'
+            : '列出本地角色，检查招式新增与参数变化'
         }}</span>
         <input
           v-model="searchText"
@@ -1743,6 +1755,7 @@ async function retrySkillRow(row: SkillGapRow) {
 
     <section v-if="collectionContent === 'skills' && skillReviewRows.length" class="io-card">
       <h3>核对招式倍率</h3>
+      <p class="io-hint">失衡、SP、RP 按一级值 / 每级增量显示，均为原始值。</p>
       <div class="picker-toolbar">
         <button
           type="button"
@@ -1761,11 +1774,14 @@ async function retrySkillRow(row: SkillGapRow) {
           清空勾选
         </button>
         <span class="current-note"
-          >已勾选 {{ selectedSkillEntries.length }} 条；倍率变化需逐条勾选</span
+          >已勾选 {{ selectedSkillEntries.length }} 条；参数变化需逐条勾选</span
         >
       </div>
       <div v-for="row in skillReviewRows" :key="row.key" class="skill-review-group">
         <h4>{{ row.name }}</h4>
+        <p v-for="item in row.unavailable" :key="item.name" class="io-hint">
+          {{ item.name }} · {{ item.reason === 'multiple' ? '多组参数' : '缺少倍率' }}，无法采集。已有招式保留原值，新招式需人工建立。
+        </p>
         <ul class="skill-review-list">
           <li
             v-for="entry in row.reviewEntries"
@@ -1935,7 +1951,7 @@ async function retrySkillRow(row: SkillGapRow) {
         </li>
         <li>
           招式按 12
-          级倍率采集。已有招式条数仅作参考；勾选角色重新采集，可检查新增与倍率变化。覆盖只改倍率，保留人工维护的其它字段。
+          级倍率采集。已有招式条数仅作参考；勾选角色重新采集，可检查伤害倍率、失衡和能量回复参数。多组参数不自动取值。
         </li>
         <li>
           浏览器需要能访问 static.nanoka.cc；网络失败时请检查网络或代理。JSON

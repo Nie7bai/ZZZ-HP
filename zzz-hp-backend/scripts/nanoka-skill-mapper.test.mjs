@@ -514,6 +514,7 @@ test('planAgentSkillImport：覆盖只改倍率，overwrite 项不带 element（
   assert.equal(item.from, 1)
   assert.equal(item.to, 69.6)
   assert.deepEqual(item.changed, {
+    skillParameters: true,
     baseMult: true,
     damagePercentage: true,
     damagePercentageGrowth: true,
@@ -550,6 +551,7 @@ test('planAgentSkillImport：倍率与来源都一致 → skipSame；本库残�
     baseMult: seg.baseMult,
     damagePercentage: seg.damagePercentage,
     damagePercentageGrowth: seg.damagePercentageGrowth,
+    skillParameters: seg.skillParameters,
     multSource: 'nanoka',
     creationSource: 'nanoka',
     multiplierMode: 'growth',
@@ -655,5 +657,38 @@ test('既有 /preview /apply /scan /collect 仍是 requireAdmin（没被改动�
     )
     assert.ok(layer, `缺少路由 POST ${path}`)
     assert.equal(layer.route.stack[0].handle, requireAdmin)
+  }
+})
+
+test('单参数保留原值与零，多参数不取第一项、不覆盖旧倍率', () => {
+  const agent = { id: 'nicole' }
+  const stats = { damage_percentage: 3890, damage_percentage_growth: 360,
+    stun_ratio: 1950, stun_ratio_growth: 90, sp_recovery: 7000, sp_recovery_growth: 0,
+    rp_recovery: 0, rp_recovery_growth: 0 }
+  const plan = (param, existingSkills = []) => planAgentSkillImport({ agent, existingSkills,
+    detail: { skill: { basic: { description: [{ name: '普通攻击：狡兔连打',
+      param: [{ name: '一段伤害倍率', param }] }] } } } })
+  const single = plan({ 1031001: stats }).create[0]
+  assert.deepEqual(single.skillParameters, { status: 'collected', stunRatio: 1950,
+    stunRatioGrowth: 90, spRecovery: 7000, spRecoveryGrowth: 0, rpRecovery: 0, rpRecoveryGrowth: 0 })
+  assert.equal(plan({ 1031001: stats }, [single]).skipSame.length, 1)
+  const missingGrowth = plan({ 1031001: { ...stats, damage_percentage_growth: null } }, [single])
+  assert.equal(missingGrowth.overwrite[0].doc.damagePercentageGrowth, 360)
+  assert.equal(missingGrowth.overwrite[0].doc.skillParameters.status, 'missing')
+  const partial = plan({ 1031001: { ...stats, sp_recovery: undefined } }).create[0]
+  assert.equal(partial.skillParameters.spRecovery, null)
+  assert.equal(partial.skillParameters.status, 'missing')
+  for (const sp of [7000, 19190]) {
+    const multi = { 1031001: stats, 1031002: { ...stats, sp_recovery: sp } }
+    assert.equal(plan(multi).create.length, 0)
+    assert.equal(plan(multi).unavailable.length, 1)
+    const original = { ...single, baseMult: 999 }
+    const update = plan(multi, [original]).overwrite[0]
+    assert.equal(update.doc.baseMult, 999)
+    assert.equal(update.doc.skillParameters.status, 'multiple')
+    assert.equal(update.doc.skillParameters.spRecovery, 7000)
+    assert.equal(plan(multi, [update.doc]).overwrite.length, 0)
+    const reviewed = { ...update.doc, skillParameters: { ...update.doc.skillParameters, status: 'manual', spRecovery: 12 } }
+    assert.equal(plan(multi, [reviewed]).overwrite.length, 0)
   }
 })

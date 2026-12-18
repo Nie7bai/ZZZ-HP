@@ -1,14 +1,5 @@
 /**
- * 从 nanoka 角色页静态 JSON 导入招式伤害倍率到 calculator_skills（策略 B）。
- *
- * 倍率换算（技能等级 L，默认 12）：
- *   baseMult = (damage_percentage + damage_percentage_growth * (L - 1)) / 100
- * 例：克拉蕾「锻星·一段」L12：
- *   (10770 + 980 * 11) / 100 = 215.5
- *
- * 策略 B（现行）：匹配则只更新倍率相关（multSource / damagePercentage / growth / L12 baseMult / 模式）；
- * 保留已有 skillTypes / element / note / 倍率修正 / 极性 / 决算等。缺失则新建（含 types/element）。
- * 只导入「伤害倍率」段（跳过失衡）。同名段去重（保留首条）。
+ * 采集规则见 docs/guides/skill-parameters.md，与管理页共用 planAgentSkillImport。
  *
  * Usage:
  *   node scripts/import-nanoka-skills.mjs --agent claret
@@ -155,6 +146,7 @@ function buildCliReport(plan) {
       skipSame: plan.skipSame,
       existingManual: plan.existingManual,
       unmatchedLocal: plan.unmatchedLocal,
+      unavailable: plan.unavailable,
       pending: plan.pending,
     },
     planned: [
@@ -172,6 +164,7 @@ export function planAgentImport({ agent, detail, existingSkills, level }) {
 export { planAgentSkillImport, sameSkillTypes, sameOptionalNumber }
 
 function printDetailReport(report, { verbose }) {
+  for (const item of report.unavailable) console.log('  ! 无法采集，待核对：' + item.name + ' (' + item.reason + ')')
   const printRows = (title, rows, fmt) => {
     console.log(`\n=== ${title} (${rows.length}) ===`)
     const limit = verbose ? 40 : 8
@@ -293,6 +286,7 @@ async function main() {
     totals.skipSame += report.skipSame.length
     totals.unmatchedLocal += report.unmatchedLocal.length
     totals.pending += report.pending.length
+    if (!verbose && report.unavailable.length) console.log(agent.name + ' · 无法采集：' + report.unavailable.map(r => r.name).join('、'))
     allPlanned.push(...planned)
 
     const line = `## ${agent.name} (${agent.id})  nanoka=${resolved.nanokaId}/${detail?.code_name || '?'}  segs=${segments.length}  +${report.create.length} ~${report.overwrite.length} =${report.skipSame.length} !${report.unmatchedLocal.length} ?${report.pending.length}  el=${agentElement || '-'}`

@@ -319,6 +319,7 @@ export interface NanokaSkillGap {
 
 /** 计划里「可新建」的一条（就是可直接写库的招式文档） */
 export interface NanokaSkillPlanCreate {
+  skillParameters?: import('@/types/calculator').SkillParameters
   id: string
   agentId: string
   name: string
@@ -434,6 +435,7 @@ export interface NanokaSkillPlanManual {
 }
 
 export interface NanokaSkillPlan {
+  unavailable?: Array<{ name: string; reason: string }>
   create: NanokaSkillPlanCreate[]
   overwrite: NanokaSkillPlanOverwrite[]
   skipSame: NanokaSkillPlanSame[]
