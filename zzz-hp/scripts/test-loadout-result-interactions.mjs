@@ -71,6 +71,9 @@ try {
   assert.equal(view.one('#analysis-library').selectedOptions[0].textContent, '自定义')
   const tabs = [...document.querySelectorAll('.affix-library-modal nav button')].map(b => b.textContent)
   assert.deepEqual(tabs, ['副词条', '4号位', '5号位', '6号位', '4件套', '2件套'])
+  assert.deepEqual([...document.querySelectorAll('.add-entry .branch-select')].map(s => s.getAttribute('aria-label')),
+    ['生效时机', '属性类别', '具体属性'])
+  assert.equal(document.querySelector('.add-entry .branch-select--leaf').value, 'panel:atkPercent')
   async function submitEntry(label, value) {
     for (const [input, text] of [[document.querySelector('.add-entry input'), label],
       [document.querySelector('.add-entry input[type=number]'), String(value)]]) {

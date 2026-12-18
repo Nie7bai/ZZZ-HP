@@ -205,29 +205,31 @@ async function submitForm() {
         </p>
         <div class="content">
           <div v-if="editable" class="add-entry">
-            <h3>{{ editingEntryId ? '编辑' : '新增' }} · {{ group }}</h3>
+            <h3>{{ editingEntryId ? '编辑自定义词条' : '添加自定义词条' }}<small>{{ group }}</small></h3>
             <AffixLibraryEntryFields :entry="draft" :groups="[]" fixed-group :disabled="busy">
-              <button class="primary" :disabled="busy" @click="submitForm">{{ editingEntryId ? '保存' : '添加' }}</button>
-              <button v-if="editingEntryId" @click="cancelEdit">取消</button>
+              <div class="form-actions">
+                <button v-if="editingEntryId" @click="cancelEdit">取消</button>
+                <button class="primary" :disabled="busy" @click="submitForm">{{ editingEntryId ? '保存修改' : '＋ 添加词条' }}</button>
+              </div>
             </AffixLibraryEntryFields>
             <p v-if="draftError" role="alert">{{ draftError }}</p>
           </div>
           <p v-else>游戏默认条目只读。切换到「自定义」可停用默认条目，或在当前组添加条目。</p>
-          <h3 v-if="additions.length">自定义条目</h3>
+          <h3 v-if="additions.length">自定义条目<small>{{ additions.length }}</small></h3>
           <div v-for="e in additions" :key="e.id" class="item custom-row">
             <input type="checkbox" :aria-label="e.label" :checked="isAffixLibraryEntryEnabled(activeSet.state, e)"
               :disabled="busy" @change="onToggleEntry(e.id, $event)" />
             <b>{{ e.label }}</b>
             <span>{{ affixTargetPickerSummary(e.target) }} · {{ formatAffixPerRoll(e.target, e.perRoll) }} {{ affixEntryConditionSummary(e) }}</span>
             <button :disabled="busy" @click="toggleEdit(e)">编辑</button>
-            <button :disabled="busy" @click="onRemoveEntry(e.id)">删除</button>
+            <button class="remove" :disabled="busy" @click="onRemoveEntry(e.id)">删除</button>
           </div>
-          <h3>游戏默认条目</h3>
-          <div class="default-options">
+          <h3>游戏默认条目<small>{{ editable ? '已启用 ' + current?.items.filter(item => item.enabled).length + ' / ' + current?.items.length : '只读' }}</small></h3>
+          <div class="default-options" :class="{ sets: group.endsWith('件套') && current?.items.some(item => item.detail), editable }">
             <label v-for="item in current?.items" :key="item.id" class="item" :class="{ off: !item.enabled }">
               <input v-if="editable" type="checkbox" :checked="item.enabled" :disabled="busy"
                 :data-entry="item.id" @change="onToggleEntry(item.id, $event)" />
-              <b>{{ item.label }}</b><span>{{ item.detail }}</span>
+              <b>{{ item.label }}</b><span v-if="item.detail">{{ item.detail }}</span>
             </label>
           </div>
         </div>
@@ -239,27 +241,118 @@ async function submitForm() {
 <style scoped>
 .affix-library-overlay { position: fixed; inset: 0; z-index: 1250; background: #0008; display: grid; place-items: center; }
 .affix-library-modal {
-  width: min(900px, 94vw); height: min(730px, 92vh); background: #181b21; color: #eee;
-  border: 1px solid #8884; border-radius: 14px; display: flex; flex-direction: column; overflow: hidden;
+  --library-line: #414752;
+  --library-muted: #b1b9c7;
+  --library-field: #191c22;
+  --library-soft: #242831;
+  --library-accent: #edc780;
+  --library-tint: #e7b35018;
+  width: min(940px, 95vw);
+  height: min(770px, 93dvh);
+  background: #181b21;
+  color: #f0f1f4;
+  border: 1px solid var(--library-line);
+  border-radius: 1rem;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 65px #0005;
 }
-:global(html[data-theme='light'] .affix-library-modal) { background: #faf8f2; color: #292722; }
-header, nav, .libraries, .item { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; }
-header, nav { padding: .8rem 1.2rem; border-bottom: 1px solid #8884; }
-h2 { font-size: 1.08rem; margin: 0 1rem 0 0; }
-h3 { margin: 1rem 0 .5rem; font-size: .92rem; }
-button { padding: .42rem .8rem; font: inherit; font-size: .88rem; background: transparent; color: inherit; border: 1px solid #8885; border-radius: 8px; cursor: pointer; }
-button:hover, button[aria-pressed=true], .primary { border-color: #c89f53; background: #dca53224; }
-.close-btn { margin-left: auto; border: none; font-size: 1.3rem; }
-.content { padding: 0 1.2rem 1rem; overflow: auto; }
-.item { padding: .65rem .35rem; border-bottom: 1px solid #8883; font-size: .87rem; }
-.item b { min-width: 9rem; }
-.item span { flex: 1 1 12rem; overflow-wrap: anywhere; opacity: .8; }
-.off { opacity: .55; }
-input { accent-color: #c89f53; }
-p { font-size: .86rem; }
-[role=alert] { color: #e65844; margin: .5rem 1rem; }
-.add-entry { margin-top: 1rem; padding: 1rem; background: #8881; border: 1px solid #8884; border-radius: 10px; }
-.add-entry h3 { margin-top: 0; }
-.add-entry :deep(.entry-fields--target) { grid-column: auto; }
-.add-entry :deep(.entry-fields) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); }
+:global([data-theme='light'] .affix-library-modal) {
+  --library-line: #d7dde5;
+  --library-muted: #596579;
+  --library-field: white;
+  --library-soft: #f1f4f8;
+  --library-accent: #845813;
+  --library-tint: #fff5df;
+}
+header, nav, .libraries, h2, h3, .form-actions, .item {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+header { padding: 1.1rem 1.5rem .55rem; }
+h2, h3, .item b { font-weight: 650; }
+h2 { font-size: 1.22rem; margin: 0 .7rem 0 0; }
+h2::before { content: ''; height: 1.05em; width: 4px; border-radius: 3px; background: #ce9f4c; }
+h3 { margin: 1.4rem 0 .75rem; font-size: 1rem; }
+small { font-size: .78rem; font-weight: 500; color: var(--library-muted); }
+button {
+  font: inherit;
+  font-size: .87rem;
+  padding: .42rem .85rem;
+  background: transparent;
+  color: inherit;
+  border: 1px solid transparent;
+  border-radius: .5rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:disabled { cursor: wait; opacity: .6; }
+button:hover:not(:disabled), .editable .item:hover { background: var(--library-tint); color: var(--library-accent); }
+.affix-library-modal :deep(:focus-visible) { outline: 2px solid #bc8a34; outline-offset: 2px; }
+.libraries { gap: .18rem; background: var(--library-soft); border-radius: .65rem; padding: .2rem; }
+.libraries button { color: var(--library-muted); }
+.libraries button[aria-pressed=true] {
+  background: var(--library-field);
+  box-shadow: 0 1px 4px #0002;
+  color: var(--library-accent);
+  font-weight: 650;
+}
+.close-btn { margin-left: auto; font-size: 1.45rem; line-height: 1; padding: .45rem; }
+nav { padding: 0 1.5rem; gap: 1.1rem; border-bottom: 1px solid var(--library-line); }
+nav button { color: var(--library-muted); padding: .75rem .5rem; border-radius: 0; border-bottom: 3px solid transparent; }
+nav button[aria-pressed=true] { border-bottom-color: #d2a14e; color: var(--library-accent); font-weight: 650; }
+.content { padding: 0 1.5rem 1.5rem; overflow: auto; overscroll-behavior: contain; }
+.add-entry {
+  margin-top: 1.25rem;
+  padding: 1.15rem 1.25rem 1.25rem;
+  background: var(--library-soft);
+  border: 1px solid var(--library-line);
+  border-radius: .8rem;
+}
+.add-entry h3 { margin: 0 0 .9rem; }
+.add-entry small { color: var(--library-accent); background: var(--library-tint); border: 1px solid #cc9b493d; border-radius: .35rem; padding: .1rem .45rem; }
+.form-actions { justify-content: flex-end; }
+.form-actions button { height: 2.55rem; }
+.primary { background: #ecc57b; border-color: #d6a851; color: #38260b; font-weight: 650; min-width: 8rem; }
+.primary:hover:not(:disabled) { background: #fad694; color: #38260b; }
+.default-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+.default-options.sets { grid-template-columns: 1fr; }
+.item {
+  background: var(--library-field);
+  border: 1px solid var(--library-line);
+  border-radius: .6rem;
+  padding: .78rem 1rem;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+.item span { color: var(--library-muted); font-size: .84rem; }
+.default-options:not(.sets) span { margin-left: auto; color: var(--library-accent); font-weight: 600; }
+.editable .item { cursor: pointer; }
+.sets b { flex: 0 0 9rem; }
+.sets span, .custom-row span { flex: 1; }
+.custom-row { margin-bottom: .5rem; }
+.custom-row button { border-color: var(--library-line); }
+.remove, [role=alert] { color: #de6151; }
+.off { opacity: .62; background: var(--library-soft); }
+input { accent-color: #c69a4d; width: 1rem; height: 1rem; margin: 0; flex-shrink: 0; cursor: pointer; }
+p { font-size: .86rem; color: var(--library-muted); margin: 1rem 0 0; }
+@media (max-width: 760px) {
+  header { padding: .8rem; gap: .35rem; }
+  h2 { margin: 0; font-size: 1.05rem; gap: .4rem; }
+  .libraries button { padding: .4rem .5rem; }
+  nav { gap: 0; padding: 0 .55rem; justify-content: space-between; }
+  nav button { font-size: .8rem; padding: .6rem .15rem; }
+  .content { padding: 0 .75rem 1rem; }
+  .add-entry { padding: .85rem; margin-top: .8rem; }
+  .item { padding: .65rem; flex-wrap: wrap; }
+  .sets span, .custom-row span { flex-basis: 100%; order: 1; }
+  .custom-row b { flex: 1; }
+}
+@media (max-width: 650px) {
+  .form-actions { grid-column: 1 / -1; }
+  .primary { flex: 1; }
+  .default-options { grid-template-columns: 1fr; }
+}
 </style>

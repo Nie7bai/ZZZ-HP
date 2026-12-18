@@ -17,6 +17,7 @@ const props = withDefaults(
     modelValue: string
     disabled?: boolean
     allowCustom?: boolean
+    showLabels?: boolean
   }>(),
   { disabled: false, allowCustom: false },
 )
@@ -60,8 +61,10 @@ function onPickLeaf(event: Event) {
 </script>
 
 <template>
-  <div class="affix-target-branch">
+  <div class="affix-target-branch" :class="{ labeled: showLabels }">
+    <span v-if="showLabels" class="caption">生效时机</span>
     <select
+      aria-label="生效时机"
       class="branch-select branch-select--timing"
       :value="timing"
       :disabled="disabled"
@@ -72,11 +75,13 @@ function onPickLeaf(event: Event) {
         {{ item.label }}
       </option>
     </select>
+    <span v-if="showLabels" class="caption">属性类别</span>
     <select
+      aria-label="属性类别"
       class="branch-select branch-select--group"
       :value="selectedGroupId"
       :disabled="disabled || !groupOptions.length"
-      title="2 级分组"
+      title="属性类别"
       @change="onPickGroup"
     >
       <option v-if="!groupOptions.length" value="" disabled>先选时机</option>
@@ -84,10 +89,12 @@ function onPickLeaf(event: Event) {
         {{ group.label }}
       </option>
     </select>
+    <span v-if="showLabels" class="caption">具体属性</span>
     <select
+      aria-label="具体属性"
       class="branch-select branch-select--leaf"
       :value="modelValue"
-      :title="modelValue"
+      :title="leafOptions.find(opt => opt.id === modelValue)?.label ?? modelValue"
       :disabled="disabled || !leafOptions.length"
       @change="onPickLeaf"
     >
@@ -133,5 +140,19 @@ function onPickLeaf(event: Event) {
 
 .branch-select--leaf {
   flex: 1 1 auto;
+}
+.labeled {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 2fr;
+  gap: .35rem .85rem;
+}
+
+.labeled .caption { grid-row: 1; }
+.labeled .branch-select { grid-row: 2; width: 100%; }
+
+@media (max-width: 650px) {
+  .labeled { grid-template-columns: 1fr 1.4fr; }
+  .labeled .caption:last-of-type { grid-area: 3 / 1 / 4 / -1; margin-top: .45rem; }
+  .labeled .branch-select--leaf { grid-area: 4 / 1 / 5 / -1; }
 }
 </style>
