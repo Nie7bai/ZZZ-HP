@@ -11,7 +11,8 @@ import { attributeWarnings, compareAttributes, withConstraintEvents,
 import { prepareFlowObjective, type AffixFlow } from '@/utils/affixFlowObjective'
 import LoadoutOverview from './LoadoutOverview.vue'
 import LoadoutChanges from './LoadoutChanges.vue'
-import { solveTheoryLoadout } from '@/utils/theoryLoadout'
+import { shallowRef } from 'vue'
+import { theoryModeNames, type TheoryMode, loadoutProblem, solveReallocation, solveTheoryLoadout } from '@/utils/theoryLoadout'
 import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 import { createBuffCalculationRuntime, type BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
 import {
@@ -138,7 +139,6 @@ import {
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import {
   clampGameExtraCost,
-  createGameAffixLibraryEntries,
   loadGameAffixRulesSettings,
   saveGameAffixRulesSettings,
 } from '@/utils/gameAffixRules'
@@ -2194,12 +2194,7 @@ let affixAllocAbort: AbortController | null = null
 const affixAllocResultLibrary = computed(() => completedAllocation.value?.entries ?? [])
 
 
-const gameAffixBaseEntries = createGameAffixLibraryEntries()
-const gameAffixSettings = ref(loadGameAffixRulesSettings(gameAffixBaseEntries))
-/** 游戏专用方案条目：副词条每条的上限跟着设置走（0 = 无上限） */
-const gameAffixLibraryEntries = computed(() =>
-  createGameAffixLibraryEntries(gameAffixSettings.value.substatEntryCap),
-)
+const gameAffixSettings = ref(loadGameAffixRulesSettings())
 
 const affixBenefitTable = ref<AffixBenefitTableData | null>(null)
 /** 逐档收益曲线：按需补算（首屏不算），失效时置 null */
@@ -2329,17 +2324,7 @@ const comboUnavailableReason = computed(() => {
   if (missing.length) return `请补全 ${missing.join('、')} 号位主属性后再试算。`
   if (initial) return ''
 
-  const counts = source?.affixCounts
-  if (!counts || (Object.keys(createEmptyAffixCounts()) as (keyof AffixCounts)[])
-    .some(key => !Number.isFinite(counts[key]) || counts[key] < 0)) {
-    return '原配装的副词条不完整，请重新确认词条导入。'
-  }
-  const base = ctx.mainBaseExternalPanel
-  const original = computeExternalPanelFromAffixes({ ...ctx, affixCounts: counts })
-  if (!base) return '缺少已保存面板，请重新确认词条导入。'
-  const diff = (Object.keys(original) as (keyof PanelStats)[]).find(key => original[key] !== base[key])
-  if (diff) return `当前配装与已保存面板不一致，${attributeLabel(diff)}按配装为 ${original[diff] ?? '未知'}，已保存为 ${base[diff] ?? '未知'}。请核对装备并重新确认词条导入。`
-  return ''
+  return loadoutProblem(ctx, source?.affixCounts, attributeLabel)
 })
 
 const extraFlowIds = ref<string[]>([])
@@ -2405,11 +2390,13 @@ const theoryTwo = ref('')
 const solverTarget = ref<'theory' | 'inventory'>('theory')
 const inventoryVisited = ref(false)
 const inventoryRunning = ref(false)
-const rebuild = ref(false)
+const solveMode = ref<TheoryMode>('append')
+const rebuild = computed(() => solveMode.value === 'rebuild')
+const replacing = computed(() => solveMode.value !== 'append')
 const solveLibraryOpen = ref(false)
 const allocationEntries = computed(() => library.value.append)
 const availableSets = computed(() => library.value.sets)
-const ruleName = computed(() => (rebuild.value ? '重建配装' : '追加词条') + ' · ' + activeLibrary.value.name)
+const ruleName = computed(() => theoryModeNames[solveMode.value] + ' · ' + activeLibrary.value.name)
 watch(availableSets, sets => {
   if (!sets.four.some(d => d.id === theoryFour.value)) theoryFour.value = ''
   if (!sets.two.some(d => d.id === theoryTwo.value)) theoryTwo.value = ''
@@ -2425,13 +2412,13 @@ const sourceLabel = computed(() => {
         : '汇总词条'
       : '未导入面板'
 })
-const theoryResult = ref<Awaited<ReturnType<typeof solveTheoryLoadout>> | null>(null)
+const theoryResult = shallowRef<Awaited<ReturnType<typeof solveTheoryLoadout | typeof solveReallocation>> | null>(null)
 const theoryError = ref('')
 const theoryRunning = ref(false)
 let theoryController: AbortController | undefined
 const solverBusy = computed(() => theoryRunning.value || affixAllocLoading.value || inventoryRunning.value)
 const solverIssue = computed(() => {
-  if (rebuild.value && comboUnavailableReason.value) return comboUnavailableReason.value
+  if (replacing.value && comboUnavailableReason.value) return comboUnavailableReason.value
   if (rebuild.value) return ''
   return allocationEntries.value.length ? '' : '请在自定义词条库中启用副词条或添加条目。'
 })
@@ -2448,7 +2435,7 @@ watch(solverTarget, (target) => {
 })
 function startLoadoutSolve() {
   if (solverBusy.value || solverIssue.value || !hasEventMode.value) return
-  if (rebuild.value) return runTheory()
+  if (replacing.value) return runTheory()
   return runAffixAllocation()
 }
 function stopTheory() {
@@ -2462,6 +2449,7 @@ function resetTheory() {
 watch([allocationConfigFingerprint, panelSourceSignature, affixAllocTotalRolls, gameAffixSettings, theoryFour, theoryTwo,
   library, affixSearchParams],
   resetTheory, { deep: true })
+watch(solveMode, resetTheory, { flush: 'sync' })
 onBeforeUnmount(resetTheory)
 async function runTheory() {
   if (theoryRunning.value || affixAllocLoading.value || comboUnavailableReason.value || !hasEventMode.value) return
@@ -2470,14 +2458,11 @@ async function runTheory() {
   theoryController = controller
   theoryRunning.value = true
   try {
-    const result = await solveTheoryLoadout({
-      attributeLimits: attributeLimits.value, ...solverContext(), entries: library.value.defaults,
-      enabledIds: library.value.defaults.map(e => e.id), extraCost: gameAffixSettings.value.extraCost,
+    const solve = rebuild.value ? solveTheoryLoadout : solveReallocation
+    const result = await solve({
+      ...theoryPreset(mainSlot.value.agentId, solveMode.value), ...solverContext(),
+      extraCost: gameAffixSettings.value.extraCost,
       maxTotalRolls: Math.max(1, Math.min(60, Math.round(affixAllocTotalRolls.value))),
-      fourId: theoryFour.value, twoId: theoryTwo.value, ...affixSearchParams.value,
-      fourIds: availableSets.value.four.map(d => d.id),
-      twoIds: availableSets.value.two.map(d => d.id),
-      custom: library.value.custom,
     }, { signal: controller.signal })
     if (!controller.signal.aborted) theoryResult.value = verifiedResult(result)
   } catch (err) {
@@ -2614,13 +2599,8 @@ function scheduleAffixBenefitRecompute() {
 
 // 求解和结果有效性使用同一份规则输入。收益档位、当前页签和柱图草稿均不参与。
 function allocationParameters() {
-  const common = {
-    attributeLimits: attributeLimits.value,
-    maxTotalRolls: Math.max(1, Math.min(60, Math.round(affixAllocTotalRolls.value))),
-    searchPreset: affixSearchSettings.value.preset,
-    ...affixSearchParams.value,
-  }
-  return { ...common, entries: allocationEntries.value }
+  const preset = theoryPreset(mainSlot.value.agentId, 'append')
+  return { ...preset, maxTotalRolls: Math.max(1, Math.min(60, Math.round(preset.budget))) }
 }
 
 function allocationInputKey() {
@@ -2629,8 +2609,7 @@ function allocationInputKey() {
     panel: panelSourceSignature.value,
     flows: flowSelection.value,
     // 套装搜索只影响重建，不应让已算好的追加结果过期。
-    parameters: { ...allocationParameters(), searchPreset: undefined, setTop: undefined,
-      setRounds: undefined, setRefits: undefined },
+    parameters: { ...allocationParameters(), searchPreset: undefined },
   })
 }
 
@@ -3294,16 +3273,28 @@ watch(
   },
 )
 
-function captureComparisonAffixPreset(rules: 'ordinary' | 'game') {
-  const search = { searchPreset: affixSearchSettings.value.preset, ...affixSearchParams.value }
-  return rules === 'game' ? {
-    ...search, rules, entries: gameAffixLibraryEntries.value, enabledIds: gameAffixSettings.value.enabledIds,
-    extraCost: gameAffixSettings.value.extraCost, budget: affixAllocTotalRolls.value,
-  } : {
-    ...search, rules, entries: allocationEntries.value, groupCaps: {},
-    freeRollGroups: [],
-    budget: affixAllocTotalRolls.value,
+function theoryPreset(agentId: string, mode: TheoryMode) {
+  const { setRounds, setTop, setRefits, ...search } = affixSearchParams.value
+  const limits = limitsByAgent.get(agentId) ?? []
+  const common = {
+    ...search, searchPreset: affixSearchSettings.value.preset,
+    attributeLimits: limits, budget: affixAllocTotalRolls.value,
+    constraintFlowId: limits.some(r => r.eventId) ? props.optimizerFlows?.find(f => f.current)?.id : undefined,
   }
+  if (mode !== 'rebuild') return { ...common, entries: allocationEntries.value,
+    extraCost: mode === 'reallocate' ? gameAffixSettings.value.extraCost : undefined }
+  const sets = availableSets.value
+  return {
+    ...common, setRounds, setTop, setRefits, entries: library.value.defaults, custom: library.value.custom,
+    fourId: theoryFour.value, twoId: theoryTwo.value, extraCost: gameAffixSettings.value.extraCost,
+    fourIds: sets.four.map(d => d.id), twoIds: sets.two.map(d => d.id),
+    locks: [sets.four.find(d => d.id === theoryFour.value)?.name ?? '自动', sets.two.find(d => d.id === theoryTwo.value)?.name ?? '自动'].join(' / '),
+  }
+}
+
+function captureComparisonAffixPreset(agentId: string, mode: Parameters<typeof theoryPreset>[1]) {
+  return { ...theoryPreset(agentId, mode), libraryName: activeLibrary.value.name,
+    attributeLabels: Object.fromEntries(limitFields.map(field => [field.key, field.label])) }
 }
 
 defineExpose({
@@ -3687,16 +3678,20 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
           <template v-if="solverTarget === 'theory'">
             <section class="solver-settings">
               <div class="choice-grid">
-                <button type="button" :aria-pressed="!rebuild" :disabled="solverBusy" @click="rebuild = false">
+                <button type="button" :aria-pressed="!replacing" :disabled="solverBusy" @click="solveMode = 'append'">
                   <strong>追加词条</strong>
                   <span>保留当前配装，仅追加已启用的副词条。</span>
                 </button>
-                <button type="button" :aria-pressed="rebuild" :disabled="solverBusy" @click="rebuild = true">
+                <button type="button" :aria-pressed="solveMode === 'reallocate'" :disabled="solverBusy" @click="solveMode = 'reallocate'">
+                  <strong>重新分配</strong>
+                  <span>固定套装与主属性，重新选择全部副词条。</span>
+                </button>
+                <button type="button" :aria-pressed="rebuild" :disabled="solverBusy" @click="solveMode = 'rebuild'">
                   <strong>重建配装</strong>
                   <span>重选四件套、两件套和 4 / 5 / 6 号位主属性，再分配词条。</span>
                 </button>
               </div>
-              <label v-if="rebuild" class="field conflict-cost">
+              <label v-if="replacing" class="field conflict-cost">
                 <span>主副属性冲突时，每个主属性占用的副词条数</span>
                 <input type="number" min="0" max="20" :disabled="solverBusy" :value="gameAffixSettings.extraCost"
                   @change="setGameExtraCost(($event.target as HTMLInputElement).valueAsNumber)" />
@@ -3785,12 +3780,12 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               </button>
             </div>
             <p class="hint" v-if="solverIssue" role="status">{{ solverIssue }}</p>
-            <template v-if="rebuild">
-              <p v-if="theoryRunning" role="status">正在比较套装和词条组合…</p>
+            <template v-if="replacing">
+              <p v-if="theoryRunning" role="status">正在求解{{ theoryModeNames[solveMode] }}…</p>
               <p v-if="theoryError" class="err">{{ theoryError }}</p>
               <section v-if="theoryResult" class="loadout-result">
                 <h3>
-                  求解结果 <span>重建配装 · {{ theoryResult.used }} 档</span>
+                  求解结果 <span>{{ ruleName }} · {{ theoryResult.used }} 档</span>
                 </h3>
                 <LoadoutOverview
                   :baseline="theoryResult.baseline"
@@ -3810,6 +3805,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   试分配 {{ theoryResult.searchStats.refits }} 次 ·
                   累计精修 {{ theoryResult.searchStats.polishPasses }} 轮
                 </p>
+                <p v-if="theoryResult.truncated" class="hint">预算内最佳，搜索未完成</p>
                 <p class="hint">{{ describeAttributes(theoryResult) }}</p>
                 <LoadoutChanges v-bind="theoryResult.panels" :fields="limitFields" />
                 <div class="loadout-rows">
@@ -3880,7 +3876,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
             <AffixSearchAdvancedModal
               :open="affixSearchAdvancedOpen"
               :params="affixSearchParams"
-              :rebuild="rebuild"
+              :mode="solveMode"
               :preset="affixSearchSettings.preset"
               @close="affixSearchAdvancedOpen = false"
               @update="setAffixSearchCustom"
@@ -5431,6 +5427,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
   grid-template-columns: minmax(0, 1fr);
 }
 .choice-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.7rem;
 }
 .choice-grid button {

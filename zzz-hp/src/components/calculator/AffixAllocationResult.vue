@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import LoadoutOverview from './LoadoutOverview.vue'
 import { computed } from 'vue'
-import { buildAllocationRows } from '@/utils/affixOptimizer'
+import { AFFIX_PHASE_LABELS, buildAllocationRows } from '@/utils/affixOptimizer'
 import type { AffixOptimizerProgress, AffixOptimizerResult } from '@/utils/affixOptimizer'
 import type { AffixLibraryEntry } from '@/utils/affixLibrary'
 import { formatAffixPerRoll } from '@/utils/affixLibrary'
-import { isGamePaidMainId } from '@/utils/gameAffixRules'
 
 /**
  * 最优分配结果面板
@@ -28,41 +27,12 @@ const props = defineProps<{
   /** 求解中的实时耗时（毫秒，由外层每 200ms 推一次）；没在跑为 null */
   liveMs?: number | null
   /**
-   * 游戏专用：与副词条冲突的主属性额外多扣的档数（x）。
-   *
-   * `null` = 当前展示的结果不是游戏专用（普通模式没有冲突概念）→ 一个字都不显示。
-   * x = 0 时同样不显示（没有额外扣除，写出来只会误导）。
-   */
-  conflictExtraCost?: number | null
-  /**
-   * 游戏专用：词条数拆账（用户主要看副词条那个数）。
-   *
-   * `null` = 普通模式（按老口径写「每条词条 1 档 = 1 个词条」）。
-   */
-  rollSplit?: {
-    /** 副词条档数（总词条数 − 冲突额外） */
-    substat: number
-    /** 冲突条目额外多花的档数 */
-    conflictExtra: number
-    /** 2 件套 / 4 / 5 / 6 号位实际选中的档数（这些组不占词条数） */
-    excludedBase: number
-  } | null
-  /**
    * 普通模式里「不占词条数」的组名（词条库 → 组管理里勾的）。
    *
    * 只用来在总词条数那行补一句「· 不占词条数：X」—— 否则用户看到「4 档被吃掉了」会以为规则没生效。
-   * 游戏专用结果走 `rollSplit`，不用这个。
    */
   freeRollGroups?: string[]
 }>()
-
-/** 阶段名 → 界面文案 */
-const PHASE_LABELS: Record<AffixOptimizerProgress['phase'], string> = {
-  baseline: '准备基线',
-  measure: '测量各词条单档收益',
-  predict: '预测候选', verify: '复算候选', polish: '逐档精修',
-  done: '已完成',
-}
 
 const rows = computed(() =>
   props.result ? buildAllocationRows(props.library, props.result.rollsByEntryId) : [],
@@ -75,27 +45,9 @@ const maxRolls = computed(() =>
 const progressLabel = computed(() => {
   const progress = props.progress
   if (!progress) return '正在准备…'
-  const phase = PHASE_LABELS[progress.phase] ?? progress.phase
-  const branch = progress.gameBranch
-    ? `组合 ${progress.gameBranch.index}/${progress.gameBranch.total}（${progress.gameBranch.label}）· `
-    : ''
+  const phase = AFFIX_PHASE_LABELS[progress.phase] ?? progress.phase
   const routes = progress.survivedRoutes != null ? `存活 ${progress.survivedRoutes} 条 · ` : ''
-  return `${branch}${routes}${phase}`
-})
-
-/**
- * 游戏专用结果里的「胜出口袋 + 各袋合计」。
- * 普通「求最优分配」没有这段，返回 null。
- */
-const gameInfo = computed(() => {
-  const result = props.result as
-    | (AffixOptimizerResult & {
-      gameWinner?: { index: number; total: number; label: string }
-      gameTotals?: { workUsed: number; engineCalls: number; cacheHits: number; pockets: number }
-    })
-    | null
-  if (!result?.gameWinner || !result.gameTotals) return null
-  return { winner: result.gameWinner, totals: result.gameTotals }
+  return `${routes}${phase}`
 })
 
 /** 预算进度百分比；manual 模式无预算，用「已评估次数」的相对量给个粗略进度 */
@@ -111,23 +63,6 @@ function barWidth(rolls: number) {
   if (maxRolls.value <= 0) return '0%'
   return `${(rolls / maxRolls.value) * 100}%`
 }
-
-/**
- * 「与副词条冲突，额外扣除总词条数 x」——只给游戏专用结果里的冲突条目（`isGamePaidMainId`）写。
- *
- * 冲突 = 该主属性字段在副词条池里也有同 target 条目（4 号位 6 条全部；5 / 6 号位只有攻 / 生 / 防）。
- * 没有冲突、或 x = 0（没有额外扣除）都**不写** —— 用户口径「没有冲突就不写」。
- */
-function conflictNoteOf(entry: AffixLibraryEntry): string {
-  const extra = props.conflictExtraCost
-  if (extra == null || extra <= 0) return ''
-  if (!isGamePaidMainId(entry.id)) return ''
-  return `与副词条冲突，额外扣除总词条数 ${Math.round(extra)}`
-}
-
-/** 悬停补齐完整规则：除了多扣 x 档，还会把对应副词条条目的上限扣 5 */
-const CONFLICT_NOTE_TITLE =
-  '该主属性与副词条重复：总词条数额外多扣 x 档，并把对应副词条条目的上限扣 5（GAME_PAID_SUBSTAT_TAX）'
 
 function formatNumber(value: number) {
   return Math.round(value).toLocaleString('en-US')
@@ -172,22 +107,13 @@ function formatDuration(ms: number) {
           <span class="budget-label">总词条数</span>
           <strong class="budget-value">{{ result.usedRolls }} / {{ result.maxTotalRolls }}</strong>
           <span class="budget-hint">
-            <template v-if="rollSplit">
-              副词条 <strong>{{ rollSplit.substat }}</strong> 档 ·
-              主属性 / 2 件套 {{ rollSplit.excludedBase }} 档不占词条数<template
-                v-if="rollSplit.conflictExtra > 0"
-              >（冲突额外 {{ rollSplit.conflictExtra }} 档）</template>
-            </template>
-            <template v-else>
-              {{ gameInfo ? '普通条目 1 档 = 1 个词条，付费条目额外多花' : '每条词条 1 档 = 1 个词条' }}<template
-                v-if="!gameInfo && (freeRollGroups?.length ?? 0) > 0"
-              > · 不占词条数：{{ freeRollGroups!.join('、') }}</template>
-            </template>
+            每条词条 1 档 = 1 个词条
+            <template v-if="freeRollGroups?.length"> · 不占词条数：{{ freeRollGroups.join('、') }}</template>
           </span>
         </div>
       </div>
       <details class="search-report">
-        <summary>搜索详情 · {{ gameInfo?.totals.engineCalls ?? result.engineCalls }} 次评估</summary>
+        <summary>搜索详情 · {{ result.engineCalls }} 次评估</summary>
         <div class="budget-row">
         <div class="budget-item">
           <span class="budget-label">理论求解</span>
@@ -217,11 +143,6 @@ function formatDuration(ms: number) {
         </div>
       </div>
 
-      <p v-if="gameInfo" class="hint">
-        胜出口袋：组合 {{ gameInfo.winner.index }}/{{ gameInfo.winner.total }}（{{ gameInfo.winner.label }}）·
-        各袋合计 {{ formatNumber(gameInfo.totals.workUsed) }} 计算量 / {{ gameInfo.totals.engineCalls }} 次评估
-        （缓存命中 {{ gameInfo.totals.cacheHits }}）· 共 {{ gameInfo.totals.pockets }} 袋
-      </p>
 
       <div class="actions">
         <span class="hint">
@@ -252,11 +173,6 @@ function formatDuration(ms: number) {
               <td class="group-cell">{{ row.entry.group || '—' }}</td>
               <td>
                 {{ row.entry.label }}
-                <span
-                  v-if="conflictNoteOf(row.entry)"
-                  class="conflict-note"
-                  :title="CONFLICT_NOTE_TITLE"
-                >{{ conflictNoteOf(row.entry) }}</span>
               </td>
               <td class="num-cell">{{ formatAffixPerRoll(row.entry.target, row.entry.perRoll) }}</td>
               <td class="num-cell rolls-cell">
@@ -300,15 +216,6 @@ function formatDuration(ms: number) {
   font-size: 0.92em;
 }
 
-/*
- * 冲突提示（游戏专用才有）：跟在词条名后面的一句小字，说明这条主属性与副词条冲突、
- * 额外多扣了 x 档总词条数。配色与「组额度」那套强调色一致（浅 #a8781f / 深 #f0d7a2）。
- */
-.conflict-note {
-  margin-left: 0.4rem;
-  font-size: 0.72rem;
-  color: #a8781f;
-}
 
 .err {
   margin: 0.3rem 0 0;
@@ -456,9 +363,6 @@ tbody tr:last-child td {
 
 
 /* 冲突提示：与「组额度」同一对强调色（浅 #a8781f / 深 #f0d7a2） */
-[data-theme='dark'] .alloc-result .conflict-note {
-  color: #f0d7a2;
-}
 
 [data-theme='dark'] .alloc-result .warn {
   color: #e0c27a;

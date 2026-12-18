@@ -84,7 +84,7 @@ for (let i = 0; i < ROUNDS; i += 1) {
   })))
   if (process.argv.includes('--sets')) {
     const library = createGameAffixLibraryEntries()
-    const loadout = await solveTheoryLoadout({ ...objective, entries: library, enabledIds: library.map(e => e.id),
+    const loadout = await solveTheoryLoadout({ ...objective, entries: library,
       extraCost: 1, maxTotalRolls: ROLLS })
     times.push(Math.round(performance.now() - t0))
     damages.push(loadout.total)

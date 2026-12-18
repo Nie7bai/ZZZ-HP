@@ -1,3 +1,6 @@
+import { computeExternalPanelFromAffixes } from './affixPanelCalc'
+import { allPairIds, withoutDiscSubs } from './driveDiscBuild'
+import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import type { RateFlows } from './affixFlowObjective'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
 import { attributeWarnings, compareAttributes, compareRank, withConstraintEvents, type AffixAttributeLimit } from './affixAttributeLimits'
@@ -7,20 +10,23 @@ import { MAIN_GROUPS, SET_GROUPS, entryCap } from './analysisLibrary'
 import { createDefaultAffixLibrary } from './affixLibrary'
 import { defenseMainVariants, defenseSetPairs, isFixedPenetration, penetrationVariants, remainingDefenses } from './affixDefenseSearch'
 import { rollsToEvalInput } from './affixBenefitAnalysis'
-import { buildGameAffixBranch, GAME_POCKET_COMBOS, gameAffixGroupCaps, GAME_PAID_SUBSTAT_TAX, clampGameExtraCost } from './gameAffixRules'
+import { createGameAffixLibraryEntries, gameAffixGroupCaps, GAME_PAID_SUBSTAT_TAX, clampGameExtraCost } from './gameAffixRules'
 import { buildAllocationRows, canonicalRollsKey, createAffixRollLimits, DEFAULT_WORK_BUDGET, normalizeRolls,
   solveOptimalAffixAllocationAsync, workPricePerEval,
   type AffixOptimizerAsyncOptions, resolveAffixSearchParams, type AffixSearchOptions } from './affixOptimizer'
 import type { AffixLibraryEntry } from './affixLibrary'
 
+export const theoryModeNames = { append: '追加词条', reallocate: '重新分配', rebuild: '重建配装' }
+export type TheoryMode = keyof typeof theoryModeNames
+
 type Pair = OptimalEvalContext['driveDiscSelection']
 type Rolls = Record<string, number>
-interface TheoryOptions extends AffixSearchOptions {
+export interface TheoryOptions extends AffixSearchOptions {
   ctx: OptimalEvalContext
   rateFlows?: RateFlows
   attributeLimits?: readonly AffixAttributeLimit[]
   entries: AffixLibraryEntry[]
-  enabledIds: string[]
+  maxWorkUnits?: number
   extraCost: number
   maxTotalRolls: number
   fourIds?: string[]
@@ -62,8 +68,68 @@ function mainStatsForPair() {
   }
 }
 
+export function loadoutProblem(ctx: OptimalEvalContext, counts?: ReturnType<typeof createEmptyAffixCounts>, label: (key: keyof NonNullable<OptimalEvalContext['mainBaseExternalPanel']>) => string = String) {
+  const { teamSlots, mainSlotIndex, wengines, driveDiscs } = ctx.panelContext
+  const slot = teamSlots[mainSlotIndex]!
+  if (!ctx.agentBase || (slot.wengineId !== 'none' && !wengines.some(w => w.id === slot.wengineId))
+    || allPairIds(slot.fourPieceDriveDiscId, slot.twoPieceDriveDiscId, slot.discBuild)
+      .some(id => id !== 'none' && !driveDiscs.some(d => d.id === id))) return '角色、音擎或驱动盘套装数据缺失，请确认配装。'
+  if (!counts || (Object.keys(createEmptyAffixCounts()) as (keyof typeof counts)[])
+    .some(key => !Number.isFinite(counts[key]) || counts[key] < 0)) return '原配装的副词条不完整，请重新确认词条导入。'
+  const base = ctx.mainBaseExternalPanel
+  if (!base) return '缺少已保存面板，请重新确认词条导入。'
+  const original = computeExternalPanelFromAffixes({ ...ctx, affixCounts: counts })
+  const diff = (Object.keys(original) as (keyof typeof original)[]).find(key => original[key] !== base[key])
+  return diff ? '当前配装与已保存面板不一致，' + label(diff) + '按配装为 ' + (original[diff] ?? '未知') + '，已保存为 ' + (base[diff] ?? '未知') + '。请核对装备并重新确认词条导入。' : ''
+}
+
+export function fixedSubstatRules(entries: AffixLibraryEntry[], budget: number, mains?: AffixDriveDiscMainStats, extraCost = 1) {
+  if (!Number.isInteger(budget) || budget < 1 || budget > 60) throw new Error('词条数必须为 1～60')
+  const subs = entries.filter(e => e.group === '副词条')
+  const equipped = mains ? new Set(['main:slot4:' + mains.slot4MainStat, 'main:slot5:' + mains.slot5MainStat, 'main:slot6:' + mains.slot6MainStat]) : null
+  const targets = equipped ? createGameAffixLibraryEntries().filter(e => equipped.has(e.id)).map(e => e.target) : []
+  const pool = substatTargets(subs)
+  const fixedMainExtraCost = targets.filter(target => pool.has(target)).length * clampGameExtraCost(extraCost)
+  const availableRolls = budget - fixedMainExtraCost
+  if (availableRolls < 0) throw new Error('预算不足，主属性冲突占用 ' + fixedMainExtraCost + ' 档')
+  const candidates = subs.flatMap(e => {
+    const tax = targets.filter(target => target === e.target).length * GAME_PAID_SUBSTAT_TAX
+    if (!tax) return [e]
+    const cap = (e.cap || budget) - tax
+    return cap > 0 ? [{ ...e, cap }] : []
+  })
+  return { entries: candidates, availableRolls, fixedMainExtraCost }
+}
+
+function substatTargets(subs: AffixLibraryEntry[]) {
+  return new Set([...createDefaultAffixLibrary(), ...subs].map(e => e.target))
+}
+
+export async function solveReallocation(input: TheoryOptions, options: AffixOptimizerAsyncOptions = {}) {
+  const original = withConstraintEvents(input.ctx, input.attributeLimits ?? [])
+  const baseline = evaluateAffixCounts(original, createEmptyAffixCounts())
+  const { entries, availableRolls, fixedMainExtraCost } = fixedSubstatRules(input.entries, input.maxTotalRolls, original.driveDiscMainStats, input.extraCost)
+  if (availableRolls > 0 && !entries.length) throw new Error('没有可用的副词条')
+  const panel = original.panelContext
+  const discBuild = withoutDiscSubs(original.driveDiscSelection.discBuild)
+  const ctx = isolateAffixCandidate({ ...original, mainBaseExternalPanel: null,
+    driveDiscSelection: { ...original.driveDiscSelection, discBuild },
+    panelContext: { ...panel, teamSlots: panel.teamSlots.map((s,i) => i === panel.mainSlotIndex ? { ...s, discBuild } : s) },
+  })
+  const allocation = await solveOptimalAffixAllocationAsync({ ...input, ctx, entries,
+    maxTotalRolls: availableRolls, attributeBaseline: baseline }, options)
+  const name = (id: string) => ctx.driveDiscs.find(d => d.id === id)?.name ?? id
+  return { allocation, ctx, fixedMainExtraCost, searchStats: undefined,
+    four: name(ctx.driveDiscSelection.fourPieceDriveDiscId), two: name(ctx.driveDiscSelection.twoPieceDriveDiscId),
+    panels: { before: baseline.external, after: allocation.panels!.after },
+    baseline: allocation.flowScore?.rows[0]?.baseline ?? baseline.grandTotal,
+    flowScore: allocation.flowScore, total: allocation.totalDamage, comparison: allocation.comparison, warnings: allocation.warnings,
+    rows: buildAllocationRows(entries, allocation.rollsByEntryId), used: allocation.usedRolls + fixedMainExtraCost,
+    rolls: allocation.rollsByEntryId, truncated: allocation.truncated }
+}
+
 export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOptimizerAsyncOptions = {}) {
-  const { attributeLimits = [], maxTotalRolls, enabledIds, extraCost, custom = [] } = input
+  const { attributeLimits = [], maxTotalRolls, extraCost, custom = [] } = input
   const ctx = withConstraintEvents(input.ctx, attributeLimits)
   const attributeBaseline = evaluateAffixCounts(ctx, createEmptyAffixCounts())
   const ids = ctx.driveDiscs.map(d => d.id).filter(id => id !== 'none')
@@ -83,15 +149,16 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     ?? twos.find(id => id !== initialFour)
   if (!initialFour || !initialTwo) throw new Error('四件套和两件套需要两个不同的可用套装。')
 
-  // 合并互斥主属性分支，每个位置必须且只能选一个，费用和扣减沿用游戏规则。
-  const branches = GAME_POCKET_COMBOS.map(combo => buildGameAffixBranch({
-    entries: input.entries.filter(e => e.group !== '2件套'), enabledIds, extraCost, combo,
-  }))
-  const available = [...new Map(branches.flatMap(b => b.entries).map(e => [e.id, e])).values(),
+  // 保持原搜索的候选次序，同分或工作量耗尽时也沿用原先的优先顺序。
+  const standard = input.entries.filter(e => e.group !== '2件套')
+  const standardTargets = substatTargets([])
+  const order = (e: AffixLibraryEntry) => standardTargets.has(e.target) ? 0
+    : e.group === '6号位' ? 1 : e.group === '5号位' ? 2 : 0
+  const available = [...standard.sort((a, b) => order(a) - order(b)),
     ...custom.filter(e => MAIN_GROUPS.includes(e.group) || e.group === '副词条')
       .map(e => ({ ...e, cap: entryCap(e.group), rollCost: 1 }))]
   const subs = available.filter(e => e.group === '副词条')
-  const subTargets = new Set([...createDefaultAffixLibrary(), ...subs].map(e => e.target))
+  const subTargets = new Set([...standardTargets, ...subs.map(e => e.target)])
   const requiredGroups = MAIN_GROUPS
   for (const group of requiredGroups) {
     if (!available.some(entry => entry.group === group)) throw new Error('请在词条库中启用至少一个' + group + '主属性。')
@@ -122,16 +189,18 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   }
   const params = resolveAffixSearchParams(input)
   const searchStats = { setRounds: 0, crossPairs: 0, refits: 0, maxFitRounds: 0, polishPasses: 0, defenseChecks: 0 }
+  let truncated = false
   const optimize = async (pair: Pair, short = false) => {
     check()
     const result = await solveOptimalAffixAllocationAsync({
       rateFlows: input.rateFlows, attributeLimits, attributeBaseline, ctx: contextFor(pair),
       entries: [...entries, ...selected(pair)], fixedRollsByEntryId: fixed(pair),
-      ...rules,
+      ...rules, maxWorkUnits: input.maxWorkUnits,
       withMainStats: mainStatsForPair(),
       ...params,
       ...(short ? { fitRounds: 1, polishPasses: 0 } : {}),
     }, options)
+    truncated ||= result.truncated
     if (short) searchStats.refits++
     searchStats.maxFitRounds = Math.max(searchStats.maxFitRounds, result.fitRounds)
     searchStats.polishPasses += result.polishPasses
@@ -139,11 +208,15 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   }
   let winner = await optimize(pairOf(initialFour, initialTwo))
   const deltaEntries = entries.filter(e => !e.id.startsWith('main:slot'))
-  const score = (pair: Pair, source: Rolls, resolveMains = withTheoryMains) => {
+  const valuesFor = (pair: Pair, source: Rolls) => {
     const rolls = normalizeRolls(source)
     for (const entry of setEntries) delete rolls[entry.id]
     Object.assign(rolls, fixed(pair))
     const values = rollsToEvalInput([...deltaEntries, ...selected(pair)], rolls, createEmptyAffixCounts())
+    return { rolls, values }
+  }
+  const score = (pair: Pair, source: Rolls, resolveMains = withTheoryMains) => {
+    const { rolls, values } = valuesFor(pair, source)
     const actual = evaluateAffixCounts(
       resolveMains(contextFor(pair), rolls),
       values.counts, values.panelDeltas, values.valuePerCount, values.extraGains,
@@ -210,7 +283,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const source = winner.result.rollsByEntryId
   let best = { pair: winner.pair, ...score(winner.pair, source) }
   // 补算使用独立上限，避免自定义条目较多时无限展开，也不挤占原搜索的预算。
-  const checkLimit = Math.floor(DEFAULT_WORK_BUDGET / workPricePerEval(ctx))
+  const checkLimit = Math.floor((input.maxWorkUnits ?? DEFAULT_WORK_BUDGET) / workPricePerEval(ctx))
   const variants = [...defenseMainVariants(source, mainEntries, subs, allowed)]
   comparePairs: for (const pair of pairs) {
     const resolveMains = mainStatsForPair()
@@ -229,13 +302,13 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       return rated
     }
     for (const row of variants) {
-      if (searchStats.defenseChecks >= checkLimit) break comparePairs
+      if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
       await probe(row)
       for (const pen of flatPen) {
-        if (searchStats.defenseChecks >= checkLimit) break comparePairs
+        if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
         const neutral = await probe({ ...row, [pen.id]: 0 }, true)
         for (const next of penetrationVariants(row, pen, subs, {}, allowed, neutral.defenses)) {
-          if (searchStats.defenseChecks >= checkLimit) break comparePairs
+          if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
           await probe(next)
         }
       }
@@ -244,7 +317,8 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   check()
   const name = (id: string) => setNames.get(id) ?? ctx.driveDiscs.find(d => d.id === id)!.name
   const { pair, ...rating } = best
-  return { searchStats, pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),
+  return { truncated, ctx: withTheoryMains(contextFor(pair), rating.rollsByEntryId),
+    values: valuesFor(pair, rating.rollsByEntryId).values, searchStats, pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),
     panels: { before: attributeBaseline.external, after: rating.external },
     baseline: rating.flowScore?.rows[0]?.baseline ?? attributeBaseline.grandTotal,
     flowScore: rating.flowScore, total: rating.totalDamage, comparison: rating.comparison, warnings: rating.warnings, rows: buildAllocationRows(entries, rating.rollsByEntryId),

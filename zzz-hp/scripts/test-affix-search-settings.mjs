@@ -18,12 +18,15 @@ try {
   }
   let params = restored.custom
   view = await mountCalculatorComponent('AffixSearchAdvancedModal', {
-    open: true, rebuild: false, preset: 'custom', params,
+    open: true, mode: 'append', preset: 'custom', params,
     onUpdate: patch => { params = resolveAffixSearchParams({ ...params, ...patch }) },
   })
   const fields = () => document.querySelectorAll('.search-advanced-modal input')
   assert.equal(fields().length, 7)
-  await view.setProps({ rebuild: true })
+  await view.setProps({ mode: 'reallocate' })
+  assert.match(document.querySelector('.search-advanced-modal').textContent, /重新分配/)
+  assert.equal(fields().length, 7)
+  await view.setProps({ mode: 'rebuild' })
   assert.equal(fields().length, 10)
   async function change(name, value) {
     const input = document.querySelector('.search-advanced-modal input[name="' + name + '"]')

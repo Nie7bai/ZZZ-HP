@@ -39,7 +39,7 @@ async function mount(f, source, dependencies = imports) {
       damageKind: 'direct', calcMode: 'panel', active: true, hits: f.hits, environmentBuffs: [],
       flowCalculationRuntime: createBuffCalculationRuntime(eventRuntimeInput(f)),
     },
-    expose: ['analysisTab', 'showAnalysisTab', 'solverTarget', 'rebuild', 'allocationEntries', 'affixLibrarySession', 'ruleName',
+    expose: ['analysisTab', 'showAnalysisTab', 'solverTarget', 'solveMode', 'captureComparisonAffixPreset', 'attributeLimits', 'allocationEntries', 'affixLibrarySession', 'ruleName',
       'startLoadoutSolve', 'affixAllocTotalRolls', 'affixAllocResult', 'showAllocationResult',
       'setAffixSearchCustom', 'affixSearchParams', 'affixAllocResultStale', 'abortAffixAllocation', 'setGameExtraCost', 'gameAffixSettings', 'setAffixBenefitStep',
       'affixAllocEval', 'sourceLabel', 'affixAllocLoading', 'solverIssue', 'theoryResult', 'theoryError', 'affixAllocError', 'solverContext', 'extraFlowIds', 'flowWeights', 'sectionMode', 'sweepPanelSource', 'directAlloc', 'startCalculation', 'runSweepRecompute',
@@ -270,7 +270,15 @@ await check('配装分析保留扫掠直达，统一按钮按所选规则实际�
     assert.ok(vm.allocationEntries.every(e => e.id.startsWith('substat:')))
     assert.equal(vm.affixAllocResult.panels.before.atk, f.panels.owner.atk)
     assert.ok(vm.affixAllocResult.panels.after.atk > 0)
-    vm.rebuild = true
+    const previous = vm.affixAllocResult.totalDamage
+    vm.solveMode = 'reallocate'
+    assert.match(vm.ruleName, /重新分配/)
+    await vm.startLoadoutSolve()
+    assert.ok(vm.theoryResult, vm.theoryError)
+    assert.equal(vm.theoryResult.panels.before.atk, f.panels.owner.atk)
+    assert.equal(vm.affixAllocResult.totalDamage, previous)
+    vm.solveMode = 'rebuild'
+    assert.equal(vm.theoryResult, null)
     assert.match(vm.ruleName, /重建配装/)
     assert.equal(vm.solverIssue, '')
     await vm.startLoadoutSolve()
@@ -280,6 +288,9 @@ await check('配装分析保留扫掠直达，统一按钮按所选规则实际�
     await nextTick()
     assert.equal(vm.theoryResult, null)
     assert.equal(vm.affixAllocResultStale, false)
+    vm.attributeLimits = [{ key: 'atk', mode: 'min', threshold: 123 }]
+    assert.equal(vm.captureComparisonAffixPreset('owner', 'append').attributeLimits.length, 1)
+    assert.equal(vm.captureComparisonAffixPreset('other', 'append').attributeLimits.length, 0)
     vm.solverTarget = 'inventory'
     for (const tab of ['benefits', 'trial', 'sweep', 'solve']) {
       vm.showAnalysisTab(tab)
@@ -320,12 +331,14 @@ await check('高级设置传到追加和重建，单独修改套装参数不影�
     await nextTick()
     assert.equal(vm.affixSearchParams.initialCandidateFloor, 7)
     for (const rebuildMode of [false, true]) {
-      vm.rebuild = rebuildMode
+      vm.solveMode = rebuildMode ? 'rebuild' : 'append'
       await vm.startLoadoutSolve()
       assert.ok(vm.affixAllocResult, vm.affixAllocError)
       const { method, input } = calls.at(-1)
       assert.equal(method, rebuildMode ? 'solveTheoryLoadout' : 'solveOptimalAffixAllocationAsync')
-      for (const [key, value] of Object.entries(vm.affixSearchParams)) assert.equal(input[key], value, key)
+      for (const [key, value] of Object.entries(vm.affixSearchParams)) {
+        assert.equal(input[key], !rebuildMode && key.startsWith('set') ? undefined : value, key)
+      }
       if (!rebuildMode) {
         assert.equal(vm.affixAllocResult.fitRounds, 1)
         assert.equal(vm.affixAllocResult.polishPasses, 0)

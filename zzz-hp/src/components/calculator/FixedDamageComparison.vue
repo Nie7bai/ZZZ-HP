@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { theoryModeNames } from '@/utils/theoryLoadout'
+import { AFFIX_PHASE_LABELS, AFFIX_SEARCH_PRESET_LABELS } from '@/utils/affixOptimizer'
 import { additionalPairs } from '@/utils/driveDiscBuild'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import EquipPickerModal from '@/components/calculator/EquipPickerModal.vue'
@@ -16,7 +18,6 @@ import {
 } from '@/utils/damageComparisonOptimization'
 import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
 
-type WithoutStartingPoint<T> = T extends { startFrom: unknown } ? Omit<T, 'startFrom'> : never
 type ReportResult = FixedDamageComparisonResult | OptimizedDamageComparisonResult
 
 const props = defineProps<{
@@ -30,7 +31,7 @@ const props = defineProps<{
   flows: { id: string; name: string }[]
   capture: (flowIds: readonly string[], contextSlot: number) => FixedDamageComparisonInputs
   fingerprint: (flowIds: readonly string[], contextSlot: number) => string
-  affixPreset?: (rules: 'ordinary' | 'game') => WithoutStartingPoint<DamageComparisonOptimizationSettings>
+  affixPreset?: (agentId: string, mode: DamageComparisonOptimizationSettings['startFrom']) => Omit<DamageComparisonOptimizationSettings, 'startFrom'>
 }>()
 const emit = defineEmits<{ close: [] }>()
 type Status = { kind: 'done'; result: ReportResult } | { kind: 'failed'; reason: string } | { kind: 'stopped' }
@@ -50,14 +51,32 @@ const weaponChipGroups = computed(() => [
   })) },
 ])
 const optimizationOpen = ref(false)
-const optRules = ref<'ordinary' | 'game'>('ordinary')
-const optStart = ref<'reallocate' | 'append'>('reallocate')
+let budgetInitialized = false
+const optStart = ref<DamageComparisonOptimizationSettings['startFrom']>('reallocate')
 const optBudget = ref(30)
 const optimizationProgress = ref('')
-const useOptimization = computed(() => mode.value !== 'refine' && optimizationOpen.value)
-const optionPreset = computed(() => useOptimization.value ? props.affixPreset?.(optRules.value) : null)
+const useOptimization = computed(() => optimizationOpen.value)
+const optionPreset = computed(() => useOptimization.value ? props.affixPreset?.(selectedAgent.value, optStart.value) : null)
+function initializeBudget() {
+  if (!optimizationOpen.value || budgetInitialized) return
+  optBudget.value = optionPreset.value?.budget ?? 30
+  budgetInitialized = true
+}
+const presetName = computed(() => AFFIX_SEARCH_PRESET_LABELS[optionPreset.value?.searchPreset ?? 'balanced'])
 const savedOptimizationLabels = shallowRef(new Map<string, string>())
-const reportIsOptimized = ref(false)
+const reportSettings = shallowRef<DamageComparisonOptimizationSettings | null>(null)
+
+function conditionSummary(item: OptimizedDamageComparisonResult | null) {
+  if (!item) return ''
+  const { comparison, warnings } = item.allocation
+  const limits = comparison?.rows ?? []
+  const drops = (warnings ?? []).filter(w => !limits.some(r => !r.eventId && r.key === w.key))
+  return [...limits, ...drops].map(r => {
+    const label = reportSettings.value?.attributeLabels?.[r.key] ?? r.key
+    const state = drops.includes(r) ? r.unknown ? '无法比较' : '下降' : '达标'
+    return (r.eventId ? '出手' : '局外') + label + ' ' + (r.before ?? '未知') + ' → ' + (r.after ?? '未知') + '（' + state + '）'
+  }).join(' · ')
+}
 const selectedSlot = ref<number | null>(null)
 const selectedAgent = ref('')
 const rows = ref<FixedDamageComparisonRow[]>([])
@@ -72,6 +91,14 @@ const ranRows = shallowRef<FixedDamageComparisonRow[]>([])
 const changeBasis = shallowRef<{ flowIds: string[]; slot: number; key: string } | null>(null)
 const stale = ref(false)
 const running = ref(false)
+const elapsed = ref(0)
+watch(running, (active, _, cleanup) => {
+  if (!active) return
+  const started = performance.now()
+  elapsed.value = 0
+  const timer = setInterval(() => { elapsed.value = (performance.now() - started) / 1000 }, 200)
+  cleanup(() => clearInterval(timer))
+})
 const currentRowId = ref('')
 const expanded = ref<string[]>([])
 const eventDetail = shallowRef<SkillFlowCalculationDetail | null>(null)
@@ -154,6 +181,8 @@ function clearResults() {
   expanded.value = []
   eventDetail.value = null
   reportContext.value = null
+  reportSettings.value = null
+  savedOptimizationLabels.value = new Map()
 }
 
 function clearSession() {
@@ -165,7 +194,7 @@ function clearSession() {
   sortByDamage.value = false
   configOpen.value = true
   optimizationOpen.value = false
-  optRules.value = 'ordinary'
+  budgetInitialized = false
   optStart.value = 'reallocate'
   defaultFlow.value = ''
   rows.value = []
@@ -235,7 +264,7 @@ function rowName(row: FixedDamageComparisonRow, captured = false) {
 const inputKey = computed(() => JSON.stringify({
   rows: rows.value,
   refinementFlow: mode.value === 'refine' ? defaultFlow.value : null,
-  optimization: useOptimization.value ? [optRules.value, optStart.value, optBudget.value, optionPreset.value] : null,
+  optimization: useOptimization.value ? [optStart.value, optBudget.value, { ...optionPreset.value, budget: optBudget.value }] : null,
 }))
 watch(inputKey, () => {
   if (ranRows.value.length) {
@@ -273,9 +302,9 @@ async function start() {
   const settings: DamageComparisonOptimizationSettings | null = preset ? snapshotCalculationInput({
     ...preset, startFrom: optStart.value, budget: optBudget.value,
   }) : null
-  reportIsOptimized.value = !!settings
-  savedOptimizationLabels.value = new Map(settings?.entries.map(entry => [entry.id, entry.label]) ?? [])
   clearResults()
+  reportSettings.value = settings
+  savedOptimizationLabels.value = new Map([...settings?.entries ?? [], ...settings?.custom ?? []].map(entry => [entry.id, entry.label]))
   const mine = ++runToken
   const controller = new AbortController()
   runController = controller
@@ -329,7 +358,8 @@ async function start() {
           onProgress: progress => {
             const now = performance.now()
             if (mine !== runToken || now - lastProgressAt < 120) return
-            optimizationProgress.value = `已试算 ${progress.engineCalls} 次`
+            optimizationProgress.value = progress.phase === 'done' ? '核对候选配装' :
+              AFFIX_PHASE_LABELS[progress.phase] + ' · 本轮已试算 ' + progress.engineCalls + ' 次'
             lastProgressAt = now
           },
         })
@@ -423,7 +453,7 @@ function skillSummary(rowId: string) {
 <template>
   <section v-show="open" class="fixed-comparison" aria-label="伤害对比">
     <header class="comparison-head">
-      <h4 ref="heading" tabindex="-1">伤害对比 <small>固定配装</small></h4>
+      <h4 ref="heading" tabindex="-1">伤害对比 <small>{{ useOptimization ? theoryModeNames[optStart] : '固定配装' }}</small></h4>
       <button type="button" @click="stop(); emit('close')">返回伤害统计</button>
     </header>
     <p v-if="!roles.length">请先在计算页配队。</p>
@@ -494,20 +524,24 @@ function skillSummary(rowId: string) {
         </label>
         <button v-if="mode === 'wengine'" type="button" @click="removeRow(row.id)">移除</button>
       </div>
-      <div v-if="affixPreset && mode !== 'refine'" class="comparison-affix-options">
+      <div v-if="affixPreset" class="comparison-affix-options">
         <label>
-          <input v-model="optimizationOpen" type="checkbox" @change="optimizationOpen && !ranRows.length && (optBudget = optionPreset?.budget ?? 30)">
+          <input v-model="optimizationOpen" type="checkbox" @change="initializeBudget">
           逐项优化词条（试算）
         </label>
         <template v-if="optimizationOpen">
-          <label>规则
-            <select v-model="optRules"><option value="ordinary">当前词条库</option><option value="game">游戏专用</option></select>
-          </label>
-          <label>起点
-            <select v-model="optStart"><option value="reallocate">重新分配</option><option value="append">现有面板上追加</option></select>
+          <label>求解方式
+            <select v-model="optStart"><option value="append">追加词条</option><option value="reallocate">重新分配</option><option value="rebuild">重建配装</option></select>
           </label>
           <label>总词条数 <input v-model.number="optBudget" type="number" min="1" max="60" step="1"></label>
-          <span>共 {{ rows.length }} 项，驱动盘和主属性固定。仅在本报告使用结果。</span>
+          <span v-if="optionPreset">{{ optionPreset.libraryName }} · {{ presetName }} · 属性约束 {{ optionPreset.attributeLimits?.length || 0 }} 项 · 共 {{ rows.length }} 项，仅用于本次报告</span>
+          <span>{{ optStart === 'rebuild' ? '重选套装与主副词条，四件套 / 两件套 · ' + optionPreset?.locks : '套装和主属性固定' }}</span>
+          <details v-if="optionPreset" class="report-breakdown">
+            <summary>查看求解设置</summary>
+            <p>在配装分析中修改。初筛 {{ optionPreset.initialCandidateThreshold }}，每组保底 {{ optionPreset.initialCandidateFloor }}，路线保留比例 {{ optionPreset.routeRetentionRatio }}，保留 {{ optionPreset.minRetainedRoutes }}～{{ optionPreset.maxRetainedRoutes }} 条。</p>
+            <p>拟合 {{ optionPreset.fitRounds }} 轮，精修 {{ optionPreset.polishPasses }} 轮。<template v-if="optStart !== 'append'">每个冲突占用 {{ optionPreset.extraCost }} 档。</template></p>
+            <p v-if="optStart === 'rebuild'">套装优化 {{ optionPreset.setRounds }} 轮，交叉比较前 {{ optionPreset.setTop }} 名，试分配 {{ optionPreset.setRefits }} 组。</p>
+          </details>
         </template>
       </div>
     </fieldset>
@@ -526,18 +560,19 @@ function skillSummary(rowId: string) {
       <label v-if="ranRows.length && mode === 'wengine'">排序
         <select v-model="sortByDamage"><option :value="false">加入顺序</option><option :value="true">伤害从高到低</option></select>
       </label>
-      <span v-if="running" role="status">正在结算 {{ completedCount + 1 }} / {{ ranRows.length }} 项{{ optimizationProgress ? ' · ' + optimizationProgress : '' }}</span>
+      <span v-if="running" role="status">正在结算第 {{ completedCount + 1 }} 项 · 已完成 {{ completedCount }} / {{ ranRows.length }} · {{ elapsed.toFixed(1) }} 秒{{ optimizationProgress ? ' · ' + optimizationProgress : '' }}</span>
       <span v-if="stale" class="notice" role="status">已过期 · 以下是上次计算结果</span>
     </div>
 
     <div v-if="ranRows.length" class="comparison-report" aria-label="伤害对比报告">
       <div v-if="reportContext" class="report-context">
-        <strong>{{ reportContext.enemy }}</strong><span v-if="reportIsOptimized"> · 各项独立求优（试算）</span>
+        <strong>{{ reportContext.enemy }}</strong><span v-if="reportSettings"> · 各项独立求优（试算） · {{ theoryModeNames[reportSettings.startFrom] }} · {{ reportSettings.libraryName }} · {{ reportSettings.budget }} 条</span>
         <ul>
           <li v-for="role in reportContext.roles" :key="role.name">
             {{ role.name }}{{ role.tested ? '（对比角色）' : '' }} · {{ role.tested && mode === 'rank' ? '影画按项' : `${role.rank} 影` }}
             · {{ role.tested && mode === 'wengine' ? '音擎按项' : role.weapon }}
-            <template v-if="role.discs.length"> · {{ role.discs.join(' / ') }}</template>
+            <template v-if="role.tested && reportSettings?.startFrom === 'rebuild'"> · 套装按项</template>
+            <template v-else-if="role.discs.length"> · {{ role.discs.join(' / ') }}</template>
           </li>
         </ul>
       </div>
@@ -569,9 +604,11 @@ function skillSummary(rowId: string) {
             <p>面板：{{ report(row.id)?.sourceLabel }}<template v-if="!allocationFor(row.id)"> · 未求优</template></p>
             <details v-if="allocationFor(row.id)" class="report-breakdown">
               <summary>词条分配</summary>
+              <p v-if="conditionSummary(allocationFor(row.id))">{{ conditionSummary(allocationFor(row.id)) }}</p>
               <p>已用 {{ (allocationFor(row.id)?.allocation.usedRolls ?? 0) + (allocationFor(row.id)?.fixedMainExtraCost ?? 0) }} / {{ allocationFor(row.id)?.totalBudget }} 条
                 <template v-if="allocationFor(row.id)?.fixedMainExtraCost"> · 主属性额外成本 {{ allocationFor(row.id)?.fixedMainExtraCost }} 条</template>
               </p>
+              <p v-if="allocationFor(row.id)?.sets">{{ allocationFor(row.id)?.sets }}</p>
               <p>{{ allocationNames(row.id) || '未追加词条' }}</p>
             </details>
             <details class="report-breakdown">

@@ -11,25 +11,27 @@ import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { calculateFixedDamageComparisonRowAsync } from '../src/utils/fixedDamageComparison.ts'
 import {
-  buildFixedComparisonSearchRules, countFixedComparisonSolves, optimizeDamageComparisonRow,
+  countFixedComparisonSolves, optimizeDamageComparisonRow,
   runFixedComparisonOptimizationTrial,
 } from '../src/utils/damageComparisonOptimization.ts'
 
+import { fixedSubstatRules, solveTheoryLoadout, solveReallocation } from '../src/utils/theoryLoadout.ts'
+import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
+import { createEmptyBuffStatModifiers } from '../src/utils/calculatorUi.ts'
+import { buildOptimalEvalContext } from '../src/utils/optimalAffixAlloc.ts'
 const mains = createDefaultAffixDriveDiscMainStats()
 const appendEntry = { id: 'test:attack', target: 'panel:atkFlat', label: '攻击', group: '副词条', perRoll: 10, rollCost: 1, cap: 0, enabledByDefault: true }
-const knownGame = createGameAffixLibraryEntries(20)
-const af = { rules: 'game', extraCost: 1, enabledIds: ['substat:atkPercent', 'substat:critDmg'], startFrom: 'reallocate', budget: 30, entries: knownGame }
-const plan = buildFixedComparisonSearchRules(af, mains)
+const knownGame = createGameAffixLibraryEntries().map(e => e.group === '副词条' ? { ...e, cap: 20 } : e)
+const af = { extraCost: 1, startFrom: 'reallocate', budget: 30, entries: knownGame }
+const plan = fixedSubstatRules(knownGame, 30, mains)
 assert.equal(plan.fixedMainExtraCost, 3)
 assert.equal(plan.availableRolls, 27)
 assert.equal(plan.entries.find(entry => entry.id === 'substat:atkPercent').cap, 15)
 assert.equal(plan.entries.find(entry => entry.id === 'substat:critDmg').cap, 15)
-assert.throws(() => buildFixedComparisonSearchRules({ ...af, budget: 2 }, mains), /预算不足/)
+assert.throws(() => fixedSubstatRules(knownGame, 2, mains), /预算不足/)
 const fixed2Piece = knownGame.find(entry => entry.group === '2件套')
 assert.ok(fixed2Piece)
-assert.deepEqual(buildFixedComparisonSearchRules({
-  rules: 'ordinary', startFrom: 'append', entries: [appendEntry, fixed2Piece], budget: 2,
-}, mains).entries.map(entry => entry.id), [appendEntry.id])
+assert.deepEqual(fixedSubstatRules([appendEntry, fixed2Piece], 2).entries.map(entry => entry.id), [appendEntry.id])
 
 function fixture(rowCount) {
   const prepared = [{ id: 'shared', skillId: 'event-skill', skillSource: 'custom' }]
@@ -51,22 +53,78 @@ function fixture(rowCount) {
   }
   return { inputs, f, flowA, flowB }
 }
-const config = { rules: 'ordinary', startFrom: 'append', entries: [appendEntry], budget: 2 }
+function equipped(count) {
+  const { inputs } = fixture(count)
+  const context = inputs.context
+  context.driveDiscs = ['A', 'B', 'C'].map(id => ({
+    id, name: id, twoPieceMods: { ...createEmptyBuffStatModifiers(), critDmg: id === 'B' ? 100 : 0 },
+    twoPieceEffects: [], fourPieceBuffs: { effects: [] },
+  }))
+  const slot = context.teamSlots[0]
+  Object.assign(slot, { fourPieceDriveDiscId: 'A', twoPieceDriveDiscId: 'C' })
+  const source = { active: 'affixDerived', affixCounts: { ...createEmptyAffixCounts(), atkFlat: 4 }, affixDriveDiscMainStats: mains }
+  source.affixDerivedPanel = computeExternalPanelFromTeamSlot({ ...context, slot, overrideAffix: source })
+  inputs.panelSources.owner = source
+  context.activeSlotPanels = { ...context.activeSlotPanels, owner: source.affixDerivedPanel }
+  return inputs
+}
+const gear = equipped(3)
+const config = { startFrom: 'append', entries: [appendEntry], budget: 2 }
 const row = (rank = 0, flowId = 'a') => ({ id: String(rank), rank, wengineId: 'none', refine: 1, flowId })
 const { inputs, f, flowA } = fixture(3)
 const original = JSON.stringify(inputs)
+const statuses = []
+await runFixedComparisonOptimizationTrial(inputs, 0, [row(), row(1, 'b'), row(2)], {
+  ...config, constraintFlowId: 'a',
+  attributeLimits: [{ eventId: 'strike-0', key: 'atk', mode: 'min', threshold: 1 }],
+}, { signal: new AbortController().signal, onResult: (_, value) => statuses.push(value instanceof Error ? value.message : 'ok') })
+assert.deepEqual(statuses, ['ok', '约束来源不可用', 'ok'])
 const ordinary = await optimizeDamageComparisonRow(inputs, 0, row(), config, { signal: new AbortController().signal })
 assert.equal(ordinary.allocation.usedRolls, 2)
 const checkHits = resolveFlow({ slots: flowA.slots, teamSlots: f.teamSlots, findSkill: () => f.skill }).hits
 const knownPanel = { ...f.panels.owner, atk: f.panels.owner.atk + 20 }
 const runtime = createBuffCalculationRuntime(eventRuntimeInput(f, { contextInput: { hits: checkHits }, mainExternal: knownPanel }))
 assert.deepEqual(ordinary.analysis.lines.map(line => line.total), checkHits.map(hit => runtime.getHitNumbers(hit).total))
-const redo = await optimizeDamageComparisonRow(inputs, 0, row(), { ...config, startFrom: 'reallocate' }, { signal: new AbortController().signal })
-assert.ok(redo.analysis.total > ordinary.analysis.total, 'reallocation rebuilds from base and not from imported damage input')
-const game = await optimizeDamageComparisonRow(inputs, 0, row(), { ...af, budget: 8 }, { signal: new AbortController().signal })
+for (const startFrom of ['reallocate', 'rebuild']) {
+  await assert.rejects(optimizeDamageComparisonRow(inputs, 0, row(), { ...config, startFrom }, { signal: new AbortController().signal }), /词条导入/)
+}
+const redo = await optimizeDamageComparisonRow(gear, 0, row(), { ...af, entries: [appendEntry], budget: 5 }, { signal: new AbortController().signal })
+assert.equal(redo.allocation.usedRolls, 2)
+await assert.rejects(optimizeDamageComparisonRow(gear, 0, row(), {
+  ...af, entries: [appendEntry], budget: 5, attributeLimits: [{ key: 'atk', mode: 'maintain', threshold: '' }],
+}, { signal: new AbortController().signal }), /未找到满足/)
+const ctx = buildOptimalEvalContext({ ...gear.context, hits: checkHits, driveDiscMainStats: mains, slotExternalPanels: { 0: gear.panelSources.owner.affixDerivedPanel } })
+for (const searchPreset of ['fast','balanced','fine','custom']) {
+  const settings = { ...af, searchPreset, budget: 8, fourId: 'A', ...(searchPreset === 'custom' && { polishPasses: 0, fitRounds: 1 }) }
+  for (const [startFrom, solve] of [['reallocate',solveReallocation],['rebuild',solveTheoryLoadout]]) {
+    const expected = await solve({ ...settings, ctx, maxTotalRolls: settings.budget })
+    const actual = await optimizeDamageComparisonRow(gear, 0, row(), { ...settings, startFrom }, { signal: new AbortController().signal })
+    assert.deepEqual(actual.allocation.rollsByEntryId, expected.rolls)
+    assert.equal(actual.analysis.total, expected.total)
+    assert.equal(actual.allocation.usedRolls + actual.fixedMainExtraCost, expected.used)
+    assert.equal(actual.allocation.truncated, expected.truncated)
+  }
+}
+const swapped = structuredClone(gear)
+swapped.context.wengines = [{ id: 'extra', refinementBuffs: [], baseAtk: 200, baseDef: 0, advancedStats: createEmptyWengineAdvancedStats() }]
+for (const startFrom of ['append', 'reallocate', 'rebuild']) {
+  const options = { ...af, startFrom, budget: 8, searchPreset: 'fast', fourId: 'A', twoId: 'C' }
+  const sequence = Array.from({ length: 5 }, (_, i) => ({ ...row(), id: 'refine-' + i, wengineId: 'extra', refine: i+1 }))
+  const totals = []
+  await runFixedComparisonOptimizationTrial(swapped, 0, [row(), ...sequence], options, {
+    signal: new AbortController().signal, onResult: (_, result) => {
+      if (result instanceof Error) throw result
+      for (const line of result.analysis.lines) assert.equal(result.detail(line.hit.id).evaluation.total, line.total)
+      totals.push(result.analysis.total)
+    },
+  })
+  assert.equal(totals.length, 6)
+  assert.ok(totals[1] > totals[0])
+}
+const game = await optimizeDamageComparisonRow(gear, 0, row(), { ...af, budget: 8 }, { signal: new AbortController().signal })
 assert.equal(game.fixedMainExtraCost, 3)
 assert.ok(game.allocation.usedRolls <= 5)
-const zeroRemaining = await optimizeDamageComparisonRow(inputs, 0, row(), { ...af, budget: 3 }, { signal: new AbortController().signal })
+const zeroRemaining = await optimizeDamageComparisonRow(gear, 0, row(), { ...af, budget: 3 }, { signal: new AbortController().signal })
 assert.equal(zeroRemaining.allocation.usedRolls, 0, 'paying exactly the required cost permits the base loadout only')
 assert.equal(JSON.stringify(inputs), original, 'trial leaves original config untouched')
 for (const [key, slot] of [['slot4MainStat', 4], ['slot5MainStat', 5], ['slot6MainStat', 6]]) {
@@ -74,7 +132,7 @@ for (const [key, slot] of [['slot4MainStat', 4], ['slot5MainStat', 5], ['slot6Ma
   const incomplete = { ...inputs, panelSources: {
     owner: { ...inputs.panelSources.owner, affixDriveDiscMainStats: incompleteMains },
   } }
-  for (const rules of [config, { ...config, startFrom: 'reallocate' }, af]) {
+  for (const rules of [{ ...af, startFrom: 'rebuild' }, af]) {
     await assert.rejects(optimizeDamageComparisonRow(incomplete, 0, row(), rules, {
       signal: new AbortController().signal,
       onProgress: () => assert.fail('a missing main stat must be detected before starting the solver'),
@@ -87,6 +145,7 @@ const noMains = { ...inputs, panelSources: {
 await assert.rejects(optimizeDamageComparisonRow(noMains, 0, row(), af, {
   signal: new AbortController().signal,
 }), /4、5、6 号位/)
+assert.equal((await optimizeDamageComparisonRow(noMains, 0, row(), config, { signal: new AbortController().signal })).analysis.total, ordinary.analysis.total)
 const fixedWithUnknownMains = await calculateFixedDamageComparisonRowAsync(noMains, 0, row(), new AbortController().signal)
 assert.equal(fixedWithUnknownMains.analysis.total, (await calculateFixedDamageComparisonRowAsync(inputs, 0, row(), new AbortController().signal)).analysis.total,
   'non-optimized comparison can still use an imported panel without inferring drive-disc mains')
@@ -119,7 +178,7 @@ for (const [key, value, slot] of [
   const invalid = { ...inputs, panelSources: { owner: {
     ...inputs.panelSources.owner, affixDriveDiscMainStats: { ...mains, [key]: value },
   } } }
-  for (const rules of [config, { ...config, startFrom: 'reallocate' }, af]) {
+  for (const rules of [{ ...af, startFrom: 'rebuild' }, af]) {
     await assert.rejects(optimizeDamageComparisonRow(invalid, 0, row(), rules, {
       signal: new AbortController().signal,
       onProgress: () => assert.fail('a value from the wrong slot must be rejected before starting the solver'),
@@ -139,7 +198,7 @@ assert.deepEqual(actual, { started: 1, completed: 1, stopped: true })
 assert.ok(!(rowsResult[0] instanceof Error))
 const interrupted = new AbortController()
 let inFlight = 0
-const wasInterrupted = await runFixedComparisonOptimizationTrial(fixture(18).inputs, 0, seven, { ...af, budget: 15 }, {
+const wasInterrupted = await runFixedComparisonOptimizationTrial(equipped(18), 0, seven, { ...af, budget: 15 }, {
   signal: interrupted.signal, onProgress: () => { inFlight++; interrupted.abort() },
   onResult: () => { throw Error('aborted row must not be reported') },
 })
@@ -169,7 +228,7 @@ await assert.rejects(calculateFixedDamageComparisonRowAsync(rebuiltSource, 0, sw
 rebuiltSource.panelSources.owner.affixDriveDiscMainStats.slot6MainStat = mains.slot6MainStat
 const correctedSwap = await calculateFixedDamageComparisonRowAsync(rebuiltSource, 0, swapRow, new AbortController().signal)
 assert.ok(correctedSwap.analysis.total > 0, 'correcting the main stat allows the old scheme to be used again')
-const upgraded = await optimizeDamageComparisonRow(swapOnly, 0, swapRow, { ...config, startFrom: 'reallocate' }, {
+const upgraded = await optimizeDamageComparisonRow(rebuiltSource, 0, swapRow, { ...config, budget: 5, startFrom: 'reallocate' }, {
   signal: new AbortController().signal,
 })
 assert.ok(upgraded.analysis.total > redo.analysis.total)
@@ -206,11 +265,11 @@ console.log('PASS retained teammate panel and gain remain independent when both 
 
 if (process.argv.includes('--measure')) {
   const scenarios = [
-    ['ordinary', { ...config, entries: knownGame.filter(entry => entry.group === '副词条'), budget: 16 }],
-    ['game', { ...af, entries: knownGame, enabledIds: knownGame.map(entry => entry.id), budget: 16 }],
+    ['append', { ...config, entries: knownGame.filter(entry => entry.group === '副词条'), budget: 16 }],
+    ['reallocate', { ...af, budget: 16 }], ['rebuild', { ...af, startFrom: 'rebuild', budget: 16 }],
   ]
   for (const count of [3, 24]) for (const [name, settings] of scenarios) {
-    const trial = fixture(count)
+    const trial = { inputs: equipped(count) }
     const start = performance.now()
     const measurements = []
     let tick = start

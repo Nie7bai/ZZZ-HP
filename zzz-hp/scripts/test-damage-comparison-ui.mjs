@@ -47,7 +47,8 @@ const view = await mountCalculatorComponent('FixedDamageComparison', {
   ], flows: inputs.flows.map(({ id, name }) => ({ id, name })),
   fingerprint: (flowIds) => JSON.stringify(flowIds),
   capture: (flowIds) => { changes.push([...flowIds]); return inputs },
-  affixPreset: () => ({ rules: 'ordinary', entries: [], budget: 5 }),
+  affixPreset: () => ({ constraintFlowId: 'a', attributeLimits: [{ eventId: move.id, key: 'atk', mode: 'min', threshold: 1 }], libraryName: '游戏默认', entries: [{ id: 'attack', group: '副词条', label: '固定攻击',
+    target: 'panel:atkFlat', perRoll: 10, rollCost: 1, cap: 30 }], budget: 5 }),
 })
 
 async function select(index, value) {
@@ -57,7 +58,7 @@ async function select(index, value) {
   await view.settle()
 }
 
-async function run(flowId, count) {
+async function run(flowId, count, bonus = 0) {
   assert.ok(!view.one('.primary').disabled)
   view.one('.primary').click()
   await view.settle()
@@ -69,7 +70,7 @@ async function run(flowId, count) {
     const slots = teamSlots.map((slot, index) => index === 0 ? { ...slot, wengineRefine: i + 1 } : slot)
     const { hits } = resolveFlow({ slots: makeSlots(count), teamSlots: slots, findSkill: () => f.skill })
     const formal = createBuffCalculationRuntime({ ...runtimeInput, externalPanelPolicy: 'configured',
-      mainExternal: null, sourceExtraGains: [], contextInput: { ...context, teamSlots: slots, hits },
+      mainExternal: bonus ? { ...f.panels.owner, atk: f.panels.owner.atk + bonus } : null, sourceExtraGains: [], contextInput: { ...context, teamSlots: slots, hits },
     })
     return formal.getHitNumbers(hits[0]).total
   })
@@ -91,7 +92,30 @@ try {
   await select(1, 'refine')
   assert.match(view.text(), /音擎提升/)
   assert.match(view.text(), /基准：精 1/)
-  assert.equal(view.one('.comparison-affix-options'), null, 'no independently optimized loadout contaminates precision comparison')
+  assert.ok(view.one('.comparison-affix-options input').checked)
+  const start = view.one('.comparison-affix-options select')
+  assert.equal(start.options.length, 3)
+  assert.equal(start.value, 'reallocate')
+  start.value = 'append'
+  start.dispatchEvent(new Event('change', { bubbles: true }))
+  await view.settle()
+  await select(1, 'rank')
+  const other = view.all('.comparison-row select')[1]
+  other.value = 'b'
+  other.dispatchEvent(new Event('change', { bubbles: true }))
+  await view.settle()
+  view.one('.primary').click()
+  for (let i = 0; i < 200 && view.all('.result-numbers').length !== 6; i++) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+    await view.settle()
+  }
+  assert.match(view.all('.result-card')[1].textContent, /约束来源不可用/)
+  assert.equal(view.all('.result-numbers').length, 6, view.text())
+  await select(1, 'refine')
+  assert.equal(view.one('.comparison-affix-options select').value, 'append')
+  await run('a', 1, 50)
+  view.one('.comparison-affix-options input').click()
+  await view.settle()
   assert.equal(view.all('select').length, 3, 'one common flow, no per-row flow or baseline selector')
   await run('a', 1)
   await select(2, 'b')

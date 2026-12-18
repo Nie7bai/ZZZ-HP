@@ -653,7 +653,7 @@ export interface AffixLibraryGroup {
    *
    * 语义：组内条目的「每档 1 个词条」不算进总词条数 —— 买了不占数，没买也不亏。
    * **冲突额外仍照扣**（付费条目的 x）：x 是"与副词条重复"的代价，不是基础占用。
-   * 游戏专用方案给 2 件套 / 4 / 5 / 6 号位都打开它（见 `createGameAffixGroups`）。
+   * 重建配装给 2 件套 / 4 / 5 / 6 号位都打开它（见 `createGameAffixGroups`）。
    *
    * 实现：调用方把这些组的组名传进 `AffixOptimizerInput.freeRollGroups`，求解器按**预算口径**处理
    * （基础档成本 0、冲突额外记 `rollCost − 1`）—— 层推进不变，搜索结构不变。
@@ -1978,7 +1978,7 @@ export function setAffixLibraryGroupCap(
  * 开关某组的「不消耗总词条数」规则（组管理里的那个 chip）。
  *
  * 语义见 `AffixLibraryGroup.excludedFromTotalRolls`：组内条目的基础占用不算进总词条数，
- * 冲突额外 x 照算。**普通「求最优分配」与游戏专用都吃这条规则**（求解器按 `freeRollGroups` 处理）。
+ * 冲突额外 x 照算（求解器按 `freeRollGroups` 处理）。
  * 关掉时把字段整个删掉（不留 `false`），存档干净、也不会被 `coerce` 当垃圾字段。
  */
 export function setAffixLibraryGroupExcluded(

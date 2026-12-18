@@ -1,5 +1,5 @@
 import { compareAttributes, withConstraintEvents } from '../src/utils/affixAttributeLimits.ts'
-import { solveGameAffixAllocationAsync } from '../src/utils/gameAffixRules.ts'
+import { solveOptimalAffixAllocationAsync } from '../src/utils/affixOptimizer.ts'
 import assert from 'node:assert/strict'
 import { eventFixture } from './_eventElementHarness.mjs'
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
@@ -32,9 +32,9 @@ assert.equal(compareAttributes([{ ...limit, mode: 'maintain' }], panel(undefined
 assert.equal(solve({ key: 'atk', mode: 'max', threshold: 1020 }).rollsByEntryId.atk, 1)
 const mains = input.entries.map((entry, i) => ({ ...entry, group: '6号位', cap: 1,
   id: i ? 'main:slot6:impact' : 'main:slot6:externalAtkPercent' }))
-const game = { ...input, entries: mains, enabledIds: mains.map(e => e.id), extraCost: 1 }
-assert.equal((await solveGameAffixAllocationAsync(game)).rollsByEntryId[mains[0].id], 1)
-const constrained = await solveGameAffixAllocationAsync({ ...game, attributeLimits: [{ ...limit, threshold: 120 }] })
+const game = { ...input, entries: mains, groupCaps: { '6号位': 1 } }
+assert.equal((await solveOptimalAffixAllocationAsync(game)).rollsByEntryId[mains[0].id], 1)
+const constrained = await solveOptimalAffixAllocationAsync({ ...game, attributeLimits: [{ ...limit, threshold: 120 }] })
 assert.equal(constrained.comparison.passed, true)
 assert.equal(constrained.rollsByEntryId[mains[1].id], 1)
 const fixed = solveOptimalAffixAllocation({ ...input, fixedRollsByEntryId: { impact: 1 },

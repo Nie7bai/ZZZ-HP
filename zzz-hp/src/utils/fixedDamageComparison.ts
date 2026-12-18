@@ -42,7 +42,7 @@ export interface FixedDamageComparisonInputs {
 
 export function prepareFixedDamageComparison(
   inputs: FixedDamageComparisonInputs, testSlotIndex: number, row: FixedDamageComparisonRow,
-  mode: 'fixed' | 'append' | 'reallocate' = 'fixed',
+  mode: 'fixed' | 'append' | 'reallocate' | 'rebuild' = 'fixed',
 ) {
   const context = {
     ...inputs.context, teamSlots: snapshotCalculationInput(inputs.context.teamSlots),
@@ -97,7 +97,7 @@ export function prepareFixedDamageComparison(
   let panelNotice = flow.panelNotice || ''
   let mainExternal = flow.panelOverride?.mainExternal ?? null
   let sourceExtraGains = flow.panelOverride?.sourceExtraGains ?? []
-  if (weaponChanged && mode !== 'reallocate') {
+  if (weaponChanged) {
     if (mode === 'fixed' && (mainExternal || sourceExtraGains.length) && context.mainSlotIndex === testSlotIndex) {
       throw new Error('现用词条结果不能按当前数据换音擎；请切回角色配置面板后重算')
     }

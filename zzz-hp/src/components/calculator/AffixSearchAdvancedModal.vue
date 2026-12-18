@@ -1,9 +1,10 @@
 <script setup lang="ts">
+import { theoryModeNames, type TheoryMode } from '@/utils/theoryLoadout'
 import { AFFIX_SEARCH_PRESET_LABELS, searchDepthBounds, type AffixSearchParams, type AffixSearchPresetId } from '@/utils/affixOptimizer'
 
 const props = defineProps<{
   open: boolean
-  rebuild: boolean
+  mode: TheoryMode
   preset: AffixSearchPresetId
   params: AffixSearchParams
 }>()
@@ -67,12 +68,12 @@ function change(field: Field, event: Event) {
       <div class="search-advanced-modal" role="dialog" aria-modal="true" aria-label="理论求解 · 高级设置">
         <header class="modal-header">
           <h2>理论求解 · 高级设置</h2>
-          <strong>{{ rebuild ? '重建配装' : '追加词条' }} · {{ AFFIX_SEARCH_PRESET_LABELS[preset] }}</strong>
+          <strong>{{ theoryModeNames[mode] }} · {{ AFFIX_SEARCH_PRESET_LABELS[preset] }}</strong>
           <button type="button" class="close-btn" aria-label="关闭" @click="emit('close')">×</button>
         </header>
 
         <div class="modal-body">
-          <section v-for="section in sections.filter(s => !s.sets || rebuild)" :key="section.title">
+          <section v-for="section in sections.filter(s => !s.sets || mode === 'rebuild')" :key="section.title">
             <h3>{{ section.title }}</h3>
             <p class="modal-note">{{ section.note }}</p>
             <div class="field-grid">

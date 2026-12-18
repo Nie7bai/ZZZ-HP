@@ -9,7 +9,10 @@ import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import { createEmptyBuffStatModifiers } from '../src/utils/calculatorUi.ts'
 import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
 import { clearAffixEvalCache, evaluateAffixCounts } from '../src/utils/optimalAffixAlloc.ts'
-import { solveTheoryLoadout, theoryContext, withTheoryMains } from '../src/utils/theoryLoadout.ts'
+function solveTheoryLoadout({ enabledIds, ...input }, options) {
+  return solveSelected({ ...input, entries: input.entries.filter(e => !enabledIds || enabledIds.includes(e.id)) }, options)
+}
+import { solveTheoryLoadout as solveSelected, theoryContext, withTheoryMains } from '../src/utils/theoryLoadout.ts'
 
 const entries = createGameAffixLibraryEntries()
 const subs = entries.filter(e => e.group === '副词条')
@@ -60,6 +63,30 @@ const setBest = Math.max(...sets.fourIds.flatMap(four => sets.twoIds.flatMap(two
 assert.equal(setBest, damage('boost', 'late', rate))
 assert.ok(setBest > damage('boost', 'damage0', rate))
 const setResult = await solveTheoryLoadout(sets)
+
+// 同一套防御区反转场景必须把补算胜者带入报告和逐事件详情。
+const { optimizeDamageComparisonRow } = await import('../src/utils/damageComparisonOptimization.ts')
+const { computeExternalPanelFromTeamSlot } = await import('../src/utils/affixPanelCalc.ts')
+const { createDefaultAffixDriveDiscMainStats } = await import('../src/types/calculatorPanel.ts')
+const source = { active: 'affixDerived', affixCounts: createEmptyAffixCounts(), affixDriveDiscMainStats: createDefaultAffixDriveDiscMainStats() }
+const original = sets.ctx.panelContext
+const slot = original.teamSlots[0]
+source.affixDerivedPanel = computeExternalPanelFromTeamSlot({ ...original, slot, overrideAffix: source })
+const report = await optimizeDamageComparisonRow({
+  context: { ...original, enemyInput: sets.ctx.enemyInput, activeSlotPanels: { ...original.activeSlotPanels, owner: source.affixDerivedPanel } },
+  panelSources: { owner: source }, skills: { 'event-skill': sets.ctx.hits[0].skill }, skillGroups: {},
+  flows: [{ id: 'a', name: '交叉穿透', slots: [{
+    prepared: [{ id: 'p', skillId: 'event-skill', skillSource: 'custom' }],
+    flow: ['A', 'B'].map(id => ({ id, ownerAgentId: 'owner', preparedId: 'p', count: 1, staggerPhase: 'stagger', critMode: 'expected' })),
+  }, { prepared: [], flow: [] }] }],
+}, 0, { id: 'one', rank: slot.rank, refine: 1, flowId: 'a', wengineId: slot.wengineId }, {
+  startFrom: 'rebuild', budget: 30, entries: entries.filter(e => sets.enabledIds.includes(e.id)),
+  fourIds: sets.fourIds, twoIds: sets.twoIds, searchPreset: 'fine', extraCost: 1,
+}, { signal: new AbortController().signal })
+assert.equal(report.sets, 'boost / late')
+assert.deepEqual(report.allocation.rollsByEntryId, setResult.rolls)
+assert.equal(report.analysis.total, setBest)
+assert.equal(report.detail('A').evaluation.total + report.detail('B').evaluation.total, setBest)
 
 const boundaryGear = [disc('A'), disc('D', { dmgBonus: 10 }), disc('P', { penRate: 8 })]
 const boundaryEffects = [effect('penRate', 48), effect('dmgBonus', 100), effect('atk', 3000)]

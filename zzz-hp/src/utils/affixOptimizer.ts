@@ -195,14 +195,16 @@ export interface AffixOptimizerProgress {
   workBudget: number | null
   bestTotal: number
   baselineDamage: number
-  gameBranch?: { index: number; total: number; label: string }
-
-  gameTotals?: { workUsed: number; engineCalls: number }
-
-
   survivedRoutes?: number
   initialDropped?: number
   initialFloorSaved?: number
+}
+
+export const AFFIX_PHASE_LABELS: Record<AffixOptimizerProgress['phase'], string> = {
+  baseline: '准备基线',
+  measure: '测量各词条单档收益',
+  predict: '预测候选', verify: '复算候选', polish: '逐档精修',
+  done: '已完成',
 }
 
 export type AffixOptimizerAsyncOptions = {

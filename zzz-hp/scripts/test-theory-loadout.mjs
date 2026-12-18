@@ -8,7 +8,10 @@ import { createEmptyBuffStatModifiers } from '../src/utils/calculatorUi.ts'
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { evaluateAffixCounts, clearAffixEvalCache } from '../src/utils/optimalAffixAlloc.ts'
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
-import { solveTheoryLoadout, theoryContext, withTheoryMains } from '../src/utils/theoryLoadout.ts'
+function solveTheoryLoadout({ enabledIds, ...input }, options) {
+  return solveSelected({ ...input, entries: input.entries.filter(e => !enabledIds || enabledIds.includes(e.id)) }, options)
+}
+import { solveTheoryLoadout as solveSelected, theoryContext, withTheoryMains } from '../src/utils/theoryLoadout.ts'
 import { eventFixture } from './_eventElementHarness.mjs'
 import { mindscapeWithEffects, testAgent } from './_effectPipelineHarness.mjs'
 

@@ -3,7 +3,7 @@ import { eventFixture } from './_eventElementHarness.mjs'
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { evaluateAffixCounts } from '../src/utils/optimalAffixAlloc.ts'
 import { solveOptimalAffixAllocation } from '../src/utils/affixOptimizer.ts'
-import { solveGameAffixAllocationAsync } from '../src/utils/gameAffixRules.ts'
+import { solveOptimalAffixAllocationAsync } from '../src/utils/affixOptimizer.ts'
 import { prepareFlowObjective } from '../src/utils/affixFlowObjective.ts'
 
 const f = eventFixture({ effects: [], damageType: 'normal',
@@ -31,7 +31,7 @@ for (const flow of [a, b]) {
   assert.equal(row.damage, evaluateAffixCounts(single, both.counts, both.panelDeltas, both.valuePerCount).grandTotal)
 }
 const joint = prepareFlowObjective(ctx, [a, b])
-const game = await solveGameAffixAllocationAsync({ ...input, ...joint, enabledIds: entries.map(e => e.id), extraCost: 1 })
+const game = await solveOptimalAffixAllocationAsync({ ...input, ...joint, groupCaps: { '6号位': 1 } })
 assert.deepEqual(game.flowScore, both.flowScore)
 const constrained = solveOptimalAffixAllocation({ ...input, ...joint,
   attributeLimits: [{ eventId: a.hits[0].id, key: 'atk', mode: 'min', threshold: 1100 }] })

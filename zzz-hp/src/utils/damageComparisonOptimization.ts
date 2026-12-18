@@ -1,16 +1,13 @@
-import { withoutDiscSubs } from './driveDiscBuild'
-import { createEmptyAffixCounts, type AffixDriveDiscMainStats } from '@/types/calculatorPanel'
+import { createEmptyAffixDriveDiscMainStats } from '@/types/calculatorPanel'
+import { resolveActivePanelSourceKind } from './agentPanelSources'
+import { loadoutProblem, solveTheoryLoadout, solveReallocation, fixedSubstatRules, type TheoryMode, type TheoryOptions } from './theoryLoadout'
 import type { ExtraBuffApplySlot } from '@/types/extraBuff'
 import {
-  solveOptimalAffixAllocationAsync, resolveAffixSearchParams, type AffixSearchOptions, type AffixOptimizerAsyncOptions,
-  type AffixOptimizerInput, type AffixOptimizerProgress, type AffixOptimizerResult,
+  solveOptimalAffixAllocationAsync, resolveAffixSearchParams, type AffixOptimizerAsyncOptions,
+  type AffixOptimizerProgress, type AffixOptimizerResult,
 } from '@/utils/affixOptimizer'
 import { getUnusableAffixDriveDiscMainSlots } from '@/utils/affixDriveDiscConfig'
-import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
-import type { AffixLibraryEntry } from '@/utils/affixLibrary'
-import {
-  buildGameAffixBranch, createGameAffixGroups, gamePaidMainId, isGamePaidMainId,
-} from '@/utils/gameAffixRules'
+
 import {
   calculatePreparedDamageComparisonAsync, prepareFixedDamageComparison,
   type FixedDamageComparisonInputs, type FixedDamageComparisonResult, type FixedDamageComparisonRow,
@@ -21,76 +18,24 @@ import { resolveBuffSelectionForSlot } from '@/utils/panelBuffCalc'
 import { buildGenericPanelSkillContext } from '@/utils/resolvedHit'
 import { createBuffCalculationRuntime } from '@/utils/skillFlowCalculation'
 
-type SettingsBase = AffixSearchOptions & Pick<AffixOptimizerInput, 'maxWorkUnits'> & {
-  startFrom: 'reallocate' | 'append'
+export type DamageComparisonOptimizationSettings = Omit<TheoryOptions, 'ctx' | 'rateFlows' | 'maxTotalRolls' | 'extraCost'> & {
+  startFrom: TheoryMode
   budget: number
-  entries: AffixLibraryEntry[]
+  extraCost?: number
+  libraryName: string
+  attributeLabels?: Record<string, string>
+  constraintFlowId?: string
+  locks?: string
 }
-export type DamageComparisonOptimizationSettings = SettingsBase & (
-  | { rules: 'ordinary'; groupCaps?: Record<string, number>; freeRollGroups?: string[] }
-  | { rules: 'game'; enabledIds: string[]; extraCost: number }
-)
+
+type Allocation = Pick<AffixOptimizerResult, 'rollsByEntryId' | 'usedRolls' | 'totalDamage' | 'truncated' | 'extraGains' | 'counts' | 'panelDeltas' | 'valuePerCount' | 'comparison' | 'warnings'>
 
 export type OptimizedDamageComparisonResult = FixedDamageComparisonResult & {
-  allocation: AffixOptimizerResult
-  rules: DamageComparisonOptimizationSettings['rules']
+  allocation: Allocation
   startFrom: DamageComparisonOptimizationSettings['startFrom']
   fixedMainExtraCost: number
   totalBudget: number
-}
-
-function isEquippedOption(entry: AffixLibraryEntry) {
-  return entry.id.startsWith('set:') || /^main:slot[456]:/.test(entry.id)
-    || entry.group === '2件套' || /^[456]\s*号位$/.test(entry.group)
-}
-
-/** 当前试接阶段盘套和主属性保持固定，不能把它们当成可追加的词条。 */
-export function buildFixedComparisonSearchRules(
-  settings: DamageComparisonOptimizationSettings, mains: AffixDriveDiscMainStats,
-) {
-  const { budget } = settings
-  if (!Number.isInteger(budget) || budget < 1 || budget > 60) throw new Error('词条数必须为 1～60')
-  if (settings.rules === 'ordinary') {
-    return {
-      entries: settings.entries.filter(entry => !isEquippedOption(entry)),
-      availableRolls: budget, fixedMainExtraCost: 0,
-      groupCaps: settings.groupCaps, freeRollGroups: settings.freeRollGroups,
-    }
-  }
-
-  const equippedMains = [[4, mains.slot4MainStat], [5, mains.slot5MainStat], [6, mains.slot6MainStat]] as const
-  const paidIds = new Set(equippedMains.flatMap(([slot, key]) => {
-    const id = gamePaidMainId(slot, key)
-    return isGamePaidMainId(id) ? [id] : []
-  }))
-  const enabled = new Set([...settings.enabledIds, ...paidIds])
-  const branch = buildGameAffixBranch({
-    entries: settings.entries, enabledIds: enabled, extraCost: settings.extraCost,
-    combo: {
-      slot5: paidIds.has(gamePaidMainId(5, mains.slot5MainStat)) ? 'paid' : 'free',
-      slot6: paidIds.has(gamePaidMainId(6, mains.slot6MainStat)) ? 'paid' : 'free',
-    },
-  })
-  const fixedEntries = branch.entries.filter(entry => paidIds.has(entry.id))
-  if (fixedEntries.length !== paidIds.size) throw new Error('游戏规则缺少已装备的付费主属性定义')
-  const fixedMainExtraCost = fixedEntries.reduce((sum, entry) => sum + (entry.rollCost - 1), 0)
-  const availableRolls = budget - fixedMainExtraCost
-  if (availableRolls < 0) throw new Error(`预算不足：已装备主属性需 ${fixedMainExtraCost} 条`)
-  const groupCaps = Object.fromEntries(createGameAffixGroups(budget).map(group => [group.name, group.cap]))
-  const freeRollGroups = createGameAffixGroups(budget).filter(group => group.excludedFromTotalRolls).map(group => group.name)
-  const capTaxes = new Map<string, number>()
-  for (const tax of branch.entryCapTaxes) {
-    if (!paidIds.has(tax.whenEntryId)) continue
-    capTaxes.set(tax.targetEntryId, (capTaxes.get(tax.targetEntryId) ?? 0) + tax.amount)
-  }
-  const entries = branch.entries.filter(entry => !isEquippedOption(entry)).flatMap(entry => {
-    const tax = capTaxes.get(entry.id)
-    if (!tax) return [entry]
-    const cap = (entry.cap || budget) - tax
-    // 词条库 cap=0 表示不限；被规则扣到零的条目须真正排除。
-    return cap > 0 ? [{ ...entry, cap }] : []
-  })
-  return { entries, availableRolls, fixedMainExtraCost, groupCaps, freeRollGroups }
+  sets?: string
 }
 
 function sameDamage(left: number, right: number) {
@@ -109,18 +54,20 @@ export async function optimizeDamageComparisonRow(
   const agent = originalContext.agents.find(item => item.id === slot.agentId)!
   const mains = inputs.panelSources[slot.agentId]?.affixDriveDiscMainStats
   const unusableMainSlots = getUnusableAffixDriveDiscMainSlots(mains)
-  if (!mains || unusableMainSlots.length) {
+  if (settings.startFrom !== 'append' && (!mains || unusableMainSlots.length)) {
     throw new Error(`驱动盘 ${unusableMainSlots.join('、')} 号位的主属性缺失或无效，请在角色配置确认后重试`)
   }
-  const search = buildFixedComparisonSearchRules(settings, mains)
+  if (settings.startFrom !== 'append' && resolveActivePanelSourceKind(inputs.panelSources[slot.agentId]) !== 'affixDerived') {
+    throw new Error('需要完整配装，请先启用词条导入')
+  }
+  if (settings.attributeLimits?.some(limit => limit.eventId && (settings.constraintFlowId !== row.flowId
+    || !prepared.hits.some(hit => hit.id === limit.eventId && hit.count > 0 && hit.ownerAgentId === slot.agentId)))) {
+    throw new Error('约束来源不可用')
+  }
+  if (!Number.isInteger(settings.budget) || settings.budget < 1 || settings.budget > 60) throw new Error('词条数必须为 1～60')
   const isMb = agent.profession === '命破'
   const isFengYu = agent.profession === '锋御'
-  const testedPanel = settings.startFrom === 'reallocate'
-    ? computeExternalPanelFromTeamSlot({
-      slot: { ...slot, discBuild: withoutDiscSubs(slot.discBuild) }, agents: originalContext.agents, wengines: originalContext.wengines, driveDiscs: originalContext.driveDiscs,
-      overrideAffix: { affixCounts: createEmptyAffixCounts(), affixDriveDiscMainStats: mains },
-    })
-    : originalContext.activeSlotPanels?.[slot.agentId]
+  const testedPanel = originalContext.activeSlotPanels?.[slot.agentId]
   if (!testedPanel) throw new Error('追加词条需要已生效的角色配置面板')
   const teammateIndex = originalContext.mainSlotIndex === testSlotIndex ? -1 : originalContext.mainSlotIndex
   const teammateId = originalContext.teamSlots[teammateIndex]?.agentId
@@ -129,7 +76,7 @@ export async function optimizeDamageComparisonRow(
     ? { ...gain, applySlot: teammateIndex as ExtraBuffApplySlot, effects: gain.effects.map(effect => ({ ...effect, applyTarget: 'self' as const })) }
     : gain) : []
   const context = {
-    ...originalContext, isMb, isFengYu, mainSlotIndex: testSlotIndex, driveDiscMainStats: mains,
+    ...originalContext, isMb, isFengYu, mainSlotIndex: testSlotIndex, driveDiscMainStats: mains ?? createEmptyAffixDriveDiscMainStats(),
     hits: prepared.hits, extraGains: [...(originalContext.extraGains ?? []), ...fixedTeamGains],
     buffSelection: originalContext.slotBuffSelections
       ? resolveBuffSelectionForSlot(originalContext.slotBuffSelections, testSlotIndex)
@@ -146,6 +93,10 @@ export async function optimizeDamageComparisonRow(
     ...context, slotExternalPanels,
     skillContext: buildGenericPanelSkillContext({ damageKind: inputs.globalDamageKind, staggerPhase: inputs.staggerPhase ?? 'stagger' }),
   })
+  if (settings.startFrom !== 'append') {
+    const problem = loadoutProblem(ctx, inputs.panelSources[slot.agentId]?.affixCounts)
+    if (problem) throw new Error(problem)
+  }
   const formalInput = {
     contextInput: context, externalPanelPolicy: 'configured' as const,
     staggerPhase: inputs.staggerPhase, globalDamageKind: inputs.globalDamageKind,
@@ -159,9 +110,9 @@ export async function optimizeDamageComparisonRow(
   // A retained teammate or a manually entered card can already own this library-generated gain ID.
   // Namespace only collisions, so ordinary row overrides on existing distinct IDs keep their meaning.
   const occupiedGainIds = new Set(context.extraGains.map(gain => gain.id))
-  const occupiedEntryIds = new Set(search.entries.map(entry => entry.id))
+  const occupiedEntryIds = new Set([...settings.entries, ...settings.custom ?? []].map(entry => entry.id))
   const originalEntryIds = new Map<string, string>()
-  const solverEntries = search.entries.map(entry => {
+  function uniqueEntry(entry: TheoryOptions['entries'][number]) {
     if (!entry.target.startsWith('gain:') || !occupiedGainIds.has(`affix-gain:${entry.id}`)) return entry
     let alias = `comparison:${testSlotIndex}:${entry.id}`
     while (occupiedEntryIds.has(alias) || occupiedGainIds.has(`affix-gain:${alias}`)) alias += ':new'
@@ -169,27 +120,58 @@ export async function optimizeDamageComparisonRow(
     occupiedGainIds.add(`affix-gain:${alias}`)
     originalEntryIds.set(alias, entry.id)
     return { ...entry, id: alias }
-  })
-  let allocation: AffixOptimizerResult
+  }
+  let allocation: Allocation
+  let winning = ctx
+  let fixedMainExtraCost = 0
+  let sets: string | undefined
+  const common = { ...settings, ctx, entries: settings.entries.map(uniqueEntry),
+    maxTotalRolls: settings.budget, extraCost: settings.extraCost ?? 1 }
   try {
-    allocation = await solveOptimalAffixAllocationAsync({
-      ctx, maxTotalRolls: search.availableRolls, entries: solverEntries,
-      groupCaps: search.groupCaps, freeRollGroups: search.freeRollGroups,
-      ...resolveAffixSearchParams(settings), maxWorkUnits: settings.maxWorkUnits,
-    }, options)
+    if (settings.startFrom === 'rebuild') {
+      const custom = settings.custom?.map(uniqueEntry)
+      const aliases = new Map([...originalEntryIds].map(([id, original]) => [original, id]))
+      const alias = (id: string) => aliases.get(id) ?? id
+      const result = await solveTheoryLoadout({ ...common, custom,
+        fourIds: settings.fourIds?.map(alias), twoIds: settings.twoIds?.map(alias),
+        fourId: alias(settings.fourId ?? ''), twoId: alias(settings.twoId ?? ''),
+      }, options)
+      winning = result.ctx
+      sets = result.four + ' / ' + result.two
+      allocation = { ...result.values, rollsByEntryId: result.rolls, totalDamage: result.total,
+        comparison: result.comparison, warnings: result.warnings, usedRolls: result.used, truncated: result.truncated }
+    } else if (settings.startFrom === 'reallocate') {
+      const result = await solveReallocation(common, options)
+      winning = result.ctx
+      allocation = result.allocation
+      fixedMainExtraCost = result.fixedMainExtraCost
+    } else {
+      const { entries } = fixedSubstatRules(common.entries, settings.budget)
+      if (!entries.length) throw new Error('没有可用的副词条')
+      allocation = await solveOptimalAffixAllocationAsync({
+        ctx, maxTotalRolls: settings.budget, entries, attributeLimits: settings.attributeLimits,
+        ...resolveAffixSearchParams(settings), maxWorkUnits: settings.maxWorkUnits,
+      }, options)
+    }
   } catch (error) {
     if (options.signal.aborted) return null
     throw error
   }
   if (options.signal.aborted) return null
-  const checked = evaluateAffixCounts(ctx, allocation.counts, allocation.panelDeltas, allocation.valuePerCount, allocation.extraGains)
+  if (allocation.comparison?.passed === false) {
+    const reason = allocation.comparison.rows.some(r => r.unknown) ? '约束数据不足' : '未找到满足全部限制的配装'
+    throw new Error(reason + (allocation.truncated ? '，搜索未完成' : ''))
+  }
+  const checked = evaluateAffixCounts(winning, allocation.counts, allocation.panelDeltas, allocation.valuePerCount, allocation.extraGains)
+  const finalContext = { ...context, teamSlots: winning.panelContext.teamSlots,
+    driveDiscMainStats: winning.driveDiscMainStats, activeSlotPanels: { ...context.activeSlotPanels, [slot.agentId]: checked.external } }
   const result = await calculatePreparedDamageComparisonAsync({
-    ...prepared, context,
+    ...prepared, context: finalContext, mainExternal: checked.external, sourceExtraGains: allocation.extraGains ?? [],
     runtime: createBuffCalculationRuntime({
-      ...formalInput, mainExternal: checked.external, sourceExtraGains: allocation.extraGains ?? [],
+      ...formalInput, contextInput: finalContext, mainExternal: checked.external, sourceExtraGains: allocation.extraGains ?? [],
     }),
     panelNotice: allocation.truncated ? '预算内最佳，搜索未完成' : '',
-    sourceLabel: settings.startFrom === 'append' ? '角色配置面板 + 词条分配' : '重建配装面板 + 词条分配',
+    sourceLabel: settings.startFrom === 'append' ? '角色配置面板 + 追加词条' : settings.startFrom === 'reallocate' ? '重新分配' : '重建配装',
   }, options.signal)
   if (!result) return null
   const expected = new Map(checked.eventLines.map(line => [line.eventId, line]))
@@ -206,12 +188,11 @@ export async function optimizeDamageComparisonRow(
     ...allocation,
     rollsByEntryId: Object.fromEntries(Object.entries(allocation.rollsByEntryId).map(([id, rolls]) => [originalEntryIds.get(id) ?? id, rolls])),
   } : allocation
-  return { ...result, allocation: displayAllocation, rules: settings.rules, startFrom: settings.startFrom,
-    fixedMainExtraCost: search.fixedMainExtraCost, totalBudget: settings.budget }
+  return { ...result, allocation: displayAllocation, sets, startFrom: settings.startFrom,
+    fixedMainExtraCost, totalBudget: settings.budget }
 }
 
 export function countFixedComparisonSolves(validatedRows: readonly FixedDamageComparisonRow[]) {
-  // Each validated row uses one existing solver; fixed game mains do not create extra paid/free branches.
   return validatedRows.length
 }
 
