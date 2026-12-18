@@ -21,7 +21,7 @@ const sections: { title: string; note: string; fields: Field[]; sets?: boolean }
   },
   {
     title: '词条组合求解',
-    note: '每轮按最佳预测提升的比例筛选组合，再用实际流程复算。精修会逐档交换词条，填 0 跳过精修。',
+    note: '每轮按预测提升筛选组合，再用实际流程复算。精修时逐档试换，重建配装还会一起调整主副词条。填 0 跳过精修。',
     fields: [
       ['fitRounds', '最多预测轮数', ...searchDepthBounds.fitRounds],
       ['routeRetentionRatio', '复算门槛', 0, 100, '%'],

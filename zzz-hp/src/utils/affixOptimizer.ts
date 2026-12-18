@@ -767,6 +767,33 @@ function* solveSearch(
   }
   if (!truncated) phasesCompleted.push('预测与复算')
   phase = 'polish'
+  // 哪些副词条与主属性冲突沿用配装规则，只在通过筛选的条目间调配。
+  const linkedSubs = (main: AffixLibraryEntry) => variables.filter(sub =>
+    capTaxes.some(tax => tax.whenEntryId === main.id && tax.targetEntryId === sub.id))
+
+  function* rebalanceMainSwap(source: Candidate, from: AffixLibraryEntry, to: AffixLibraryEntry) {
+    const restore = linkedSubs(from)
+    if (!restore.length) return
+    // 新主属性替代一部分同属性副词条，腾出的预算补回旧主属性。先腾空再检查新上限。
+    for (const drop of linkedSubs(to)) {
+      const count = source.rolls[drop.id] ?? 0
+      for (let left = count - 1; left >= (fixedRolls[drop.id] ?? 0); left--) {
+        const row = { ...source.rolls, [from.id]: 0, [drop.id]: left }
+        if (allowed(row, to, cost(row)) < 1) continue
+        row[to.id] = 1
+        const spent = cost(row)
+        for (const add of restore) {
+          const unitCost = budgetRollCostOf(add, freeRollGroups)
+          if (add === drop || !unitCost) continue
+          const amount = (source.budgetUsed - spent) / unitCost
+          if (!Number.isInteger(amount) || amount < 1 || amount > allowed(row, add, spent)) continue
+          yield* exact({ ...row, [add.id]: (row[add.id] ?? 0) + amount })
+          if (truncated) return
+        }
+      }
+    }
+  }
+
   let polishPasses = 0
   for (; polishPasses < params.polishPasses && best && !truncated;) {
     polishPasses++
@@ -784,6 +811,19 @@ function* solveSearch(
         if (complete(next)) yield* exact(next)
       }
       if (truncated) break
+    }
+    // 在逐档交换停滞或最后一轮时，同一预算下分别比较其他主属性的完整分配。
+    // 固定本次出发点，避免先试的号位改变后续候选。
+    if (!truncated && (previous === best || polishPasses === params.polishPasses)) {
+      const source: Candidate = best
+      for (const group of required) {
+        const options = layouts.get(group) ?? []
+        const current = options.find(e => source.rolls[e.id] && !fixedRolls[e.id])
+        if (!current) continue
+        for (const next of options) {
+          if (next !== current && !truncated) yield* rebalanceMainSwap(source, current, next)
+        }
+      }
     }
     if (previous === best) break
   }

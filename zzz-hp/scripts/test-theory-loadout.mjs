@@ -10,7 +10,7 @@ import { evaluateAffixCounts, clearAffixEvalCache } from '../src/utils/optimalAf
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import { solveTheoryLoadout, theoryContext, withTheoryMains } from '../src/utils/theoryLoadout.ts'
 import { eventFixture } from './_eventElementHarness.mjs'
-import { mindscapeWithEffects } from './_effectPipelineHarness.mjs'
+import { mindscapeWithEffects, testAgent } from './_effectPipelineHarness.mjs'
 
 const discs = ['A', 'B', 'C'].map(id => ({
   id, name: id, twoPieceMods: { ...createEmptyBuffStatModifiers(), critDmg: id === 'B' ? 100 : 0 },
@@ -143,3 +143,72 @@ assert.equal(joint.two, 'B')
 assert.equal(joint.total, joint.flowScore.rows[0].damage)
 assert.equal(joint.flowScore.rows[1].damage, joint.total * 3)
 assert.ok(Math.abs(joint.flowScore.improvement - joint.flowScore.rows[0].improvement) < 1e-8)
+
+// 局内暴击接近上限。暴伤主属性单看更强，但沿用攻击主属性的副词条反而会降伤。
+// 锁定套装和 5、6 号位，直接用真实事件穷举两种 4 号位与三种副词条的分配。
+const owner = testAgent('owner')
+Object.assign(owner.basePanel, { atk: 1681, critRate: 18.9, critDmg: 114 })
+const { context: nearCap } = eventFixture({
+  agents: [owner, testAgent('power')], damageType: 'normal',
+  skillDefinition: { multiplierMode: 'fixed', baseMult: 1500 },
+  effects: [
+    createEmptyBuffEffect({ id: 'rate', stat: 'critRate', value: 50, enabledDefault: true }),
+    createEmptyBuffEffect({ id: 'attack', stat: 'atk', value: 250, enabledDefault: true }),
+  ],
+})
+nearCap.panelContext.driveDiscs = nearCap.driveDiscs = ['X', 'Y'].map(id => ({
+  id, name: id, twoPieceMods: createEmptyBuffStatModifiers(), twoPieceEffects: [],
+  fourPieceBuffs: mindscapeWithEffects([])[0],
+}))
+const attackMain = 'main:slot4:externalAtkPercent'
+const critMain = 'main:slot4:critDmg'
+const commonMains = { 'main:slot5:dmgBonus': 1, 'main:slot6:externalAtkPercent': 1 }
+const nearCapInput = {
+  ...input, ctx: nearCap, maxTotalRolls: 30, fourId: 'X', twoId: 'Y',
+  enabledIds: [attackMain, critMain, ...Object.keys(commonMains),
+    'substat:critRate', 'substat:critDmg', 'substat:atkPercent'],
+}
+const base = theoryContext(nearCap, { fourPieceDriveDiscId: 'X', twoPieceDriveDiscId: 'Y' })
+function evaluateMain(id, critRate = 0, critDmg = 0, atkPercent = 0) {
+  return evaluateAffixCounts(withTheoryMains(base, { ...commonMains, [id]: 1 }),
+    { ...createEmptyAffixCounts(), critRate, critDmg, atkPercent }).grandTotal
+}
+assert.ok(evaluateMain(critMain) > evaluateMain(attackMain))
+const localBest = evaluateMain(attackMain, 12, 16)
+assert.ok(evaluateMain(critMain, 12, 16) < localBest)
+let optimum = 0
+for (const main of [critMain, attackMain]) {
+  // 两个主属性各占一档。攻击主属性每出现一次，攻击副词条上限减少五档。
+  const capAtk = main === attackMain ? 20 : 25
+  const capDmg = main === critMain ? 25 : 30
+  for (let rate = 0; rate <= 28; rate++) {
+    for (let dmg = 0; dmg <= Math.min(capDmg, 28 - rate); dmg++) {
+      const atk = 28 - rate - dmg
+      if (atk <= capAtk) optimum = Math.max(optimum, evaluateMain(main, rate, dmg, atk))
+    }
+  }
+}
+assert.equal(optimum, evaluateMain(critMain, 12, 8, 8))
+assert.ok(optimum > localBest)
+for (const searchPreset of ['fast', 'balanced', 'fine']) {
+  clearAffixEvalCache()
+  const solved = await solveTheoryLoadout({ ...nearCapInput, searchPreset })
+  assert.equal(solved.total, optimum, searchPreset + ' 应当同时调整主属性和副词条')
+  assert.equal(solved.used, 30)
+  assert.deepEqual(solved.rolls, { ...commonMains, [critMain]: 1,
+    'substat:critRate': 12, 'substat:critDmg': 8, 'substat:atkPercent': 8 })
+}
+const limited = await solveTheoryLoadout({ ...nearCapInput,
+  attributeLimits: [{ key: 'atk', mode: 'min', threshold: 3000 }] })
+assert.equal(limited.comparison.passed, true)
+assert.equal(limited.total, localBest)
+const customMixed = await solveTheoryLoadout({
+  ...nearCapInput,
+  enabledIds: nearCapInput.enabledIds.filter(id => id !== critMain && id !== 'substat:atkPercent'),
+  custom: [makeEntry(11, '4号位', 'panel:critDmg', 48), makeEntry(12, '副词条', 'panel:atkPercent', 3)],
+})
+assert.equal(customMixed.total, optimum)
+assert.equal(customMixed.rolls['custom:11'], 1)
+assert.equal(customMixed.rolls['custom:12'], 8)
+assert.equal(customMixed.used, 30)
+console.log('PASS 接近暴击上限时联合调整主副词条，三档与穷举一致并遵守属性约束')
