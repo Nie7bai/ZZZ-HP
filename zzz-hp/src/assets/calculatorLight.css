@@ -4147,8 +4147,7 @@ body:has(.calculator-page.theme-light) .preset-preview li,
 }
 
 [data-theme='light'] .affix-library-modal .entry-fields input,
-[data-theme='light'] .affix-library-modal .entry-fields select,
-[data-theme='light'] .affix-library-modal select.branch-select {
+[data-theme='light'] .affix-library-modal .entry-fields select {
   border-color: #d5dae3 !important;
   background: #ffffff !important;
   color: #1c212a !important;

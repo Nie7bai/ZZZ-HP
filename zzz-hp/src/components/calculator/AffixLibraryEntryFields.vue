@@ -135,10 +135,9 @@ function applyPickedTarget(target: string) {
       <input v-model="entry.label" type="text" :disabled="disabled" />
     </label>
     <div class="entry-fields--target entry-target">
-      <span v-if="!fixedGroup">目标</span>
+      <span>{{ fixedGroup ? '词条属性' : '目标' }}</span>
       <AffixTargetBranchSelect
         v-if="!customTarget"
-        :show-labels="fixedGroup"
         :model-value="entry.target"
         :disabled="disabled"
         :allow-custom="allowCustom"
@@ -357,8 +356,7 @@ function applyPickedTarget(target: string) {
   font-size: .82rem;
   gap: .35rem;
 }
-.fixed-fields label > :is(input, select), .fixed-fields .per-roll-cell > input,
-.fixed-fields :deep(.branch-select--timing) {
+.fixed-fields label > :is(input, select), .fixed-fields .per-roll-cell > input {
   background: var(--library-field);
   border: 1px solid var(--library-line);
   color: var(--color-heading);
@@ -368,7 +366,7 @@ function applyPickedTarget(target: string) {
   font-size: .92rem;
   box-sizing: border-box;
 }
-.fixed-fields :deep(.branch-select:hover) { border-color: #c89f53; cursor: pointer; }
+.fixed-fields .entry-target { --pick-height: 2.55rem; --pick-size: .92rem; }
 .fixed-fields .per-roll-cell { position: relative; }
 .fixed-fields .per-roll-cell > input { padding-right: 1.75rem; }
 .fixed-fields .unit-hint { position: absolute; right: .75rem; width: auto; pointer-events: none; opacity: 1; }

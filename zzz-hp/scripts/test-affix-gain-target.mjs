@@ -38,7 +38,6 @@ import {
   AFFIX_KNOWN_TARGET_IDS,
   affixTargetPickerSummary,
   groupsForAffixTargetTiming,
-  pickAffixTargetForTiming,
   findAffixTargetBranchGroup,
 } from '../src/utils/affixTargetBranches.ts'
 import { computeDefenseZone } from '../src/utils/damageCalc.ts'
@@ -421,7 +420,6 @@ console.log('\n[picker] 生效时机与属性分类')
   for (const [key, label] of [['critRate', '暴击'], ['critDmg', '暴击'], ['dmgBonus', '增伤'], ['mastery', '异常属性']]) {
     check(key + ' 归入同一类别', ['panel:', 'gain:'].every(prefix =>
       findAffixTargetBranchGroup(prefix + key)?.label === label))
-    check(key + ' 切时机保留对应属性', pickAffixTargetForTiming('panel:' + key, 'gain') === 'gain:' + key)
   }
   check(
     '摘要含时机和叶子',

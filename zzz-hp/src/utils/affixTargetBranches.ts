@@ -61,30 +61,6 @@ export function groupsForAffixTargetTiming(timing: AffixTargetTiming): AffixTarg
   })).filter((item) => item.options.length > 0)
 }
 
-function fieldOfTarget(target: string): string {
-  const index = target.indexOf(':')
-  return index === -1 ? target : target.slice(index + 1)
-}
-
-/** 切时机：尽量留在同一 2 级组；字段名对得上就切到对应叶子。 */
-export function pickAffixTargetForTiming(
-  current: string,
-  timing: AffixTargetTiming,
-): AffixLibraryEntryTarget {
-  const groups = groupsForAffixTargetTiming(timing)
-  const defaultLeaf = groups[0]?.options[0]
-  if (!defaultLeaf) {
-    return (current.startsWith(`${timing}:`) ? current : 'panel:atkPercent') as AffixLibraryEntryTarget
-  }
-  const currentGroup = findAffixTargetBranchGroup(current)
-  const pool =
-    (currentGroup && groups.find((item) => item.id === currentGroup.id)?.options) ||
-    groups[0]?.options ||
-    [defaultLeaf]
-  const field = fieldOfTarget(current)
-  return pool.find((option) => fieldOfTarget(option.id) === field)?.id ?? defaultLeaf.id
-}
-
 /** 表内只读摘要：时机 · 2 级组 · 叶子 */
 export function affixTargetPickerSummary(target: string): string {
   const timingLabel =

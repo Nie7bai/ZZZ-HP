@@ -9,9 +9,9 @@ const props = defineProps<{
   title: string
   disabled?: boolean
   allowCustom?: boolean
-  showLabels?: boolean
+  summary?: string
 }>()
-const emit = defineEmits<{ pick: [id: string]; custom: [] }>()
+const emit = defineEmits<{ pick: [id: string]; custom: []; open: [] }>()
 const selected = computed(() => props.groups.find(group => group.options.some(o => o.id === props.modelValue)))
 const current = computed(() => selected.value?.options.find(o => o.id === props.modelValue))
 const dialog = ref<HTMLDialogElement>()
@@ -23,14 +23,15 @@ const results = computed(() => query.value.trim()
   ? filterAttributes(props.groups, query.value)
   : props.groups.filter(group => !category.value || group.id === category.value))
 
-async function show(all: boolean) {
+async function show() {
   if (props.disabled) return
   query.value = ''
-  category.value = all ? '' : selected.value?.id ?? ''
+  category.value = ''
+  emit('open')
   open.value = true
   await nextTick()
   dialog.value?.showModal()
-  if (all) search.value?.focus()
+  search.value?.focus()
 }
 function close() {
   dialog.value?.close()
@@ -44,24 +45,17 @@ function browse(id: string) {
   query.value = ''
   category.value = id
 }
+watch(() => props.groups, () => { category.value = '' })
 watch(() => [props.modelValue, props.disabled], close)
 const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
 </script>
 
 <template>
   <div class="attribute-picker">
-    <button type="button" class="branch-select branch-select--group" :aria-label="showLabels ? '属性类别' : title + ' · 属性类别 · ' + (selected?.label ?? '未选择')"
-      :disabled="disabled" aria-haspopup="dialog" @click="show(true)">
-      <span v-if="showLabels">属性类别</span>
-      <b>{{ selected?.label ?? '选择类别' }}</b>
-    </button>
-    <button type="button" class="branch-select branch-select--leaf" :aria-label="showLabels ? '具体属性' : title + ' · ' + (current?.label ?? '未选择')"
-      :value="modelValue" :disabled="disabled" aria-haspopup="dialog" @click="show(false)">
-      <span v-if="showLabels">具体属性</span>
-      <b>{{ current?.label ?? '选择属性' }}</b>
-    </button>
-    <button type="button" class="search-button" :disabled="disabled" aria-label="搜索属性"
-      title="搜索属性" aria-haspopup="dialog" @click="show(true)">
+    <button type="button" class="attribute-trigger" :value="modelValue" :disabled="disabled"
+      :aria-label="title + ' · ' + (summary || current?.label || '未选择')"
+      aria-haspopup="dialog" :aria-expanded="open" @click="show">
+      <span>{{ summary || current?.label || '选择属性' }}</span>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
       </svg>
@@ -71,6 +65,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
         @keydown.stop @keydown.esc.prevent="close" @cancel.prevent="close" @pointerdown="onMaskPointerDown" @click="onMaskClick">
         <div class="picker-body">
           <header><strong>{{ title }}</strong><button type="button" aria-label="关闭" @click="close">×</button></header>
+          <slot name="filters" />
           <input ref="search" autofocus v-model="query" type="search" aria-label="搜索属性" placeholder="搜索全部类别中的属性，如 暴击、穿透" />
           <div class="columns">
             <div class="categories">
@@ -95,25 +90,18 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
 </template>
 
 <style scoped>
-.attribute-picker {
-  display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 2fr) auto;
-  align-items: end; gap: .4rem; min-width: 0; width: 100%;
-}
+.attribute-picker { min-width: 0; width: 100%; }
 button { font: inherit; color: inherit; background: none; cursor: pointer; border: 0; padding: 0; }
 button:disabled { opacity: .55; cursor: default; }
-.branch-select { display: grid; text-align: left; gap: .35rem; min-width: 0; }
-.branch-select b, .search-button {
+.attribute-trigger {
+  width: 100%; gap: .65rem; text-align: left; box-sizing: border-box;
   display: flex; align-items: center; justify-content: space-between; min-height: var(--pick-height, 2rem);
   padding: .25rem .5rem; border: 1px solid var(--library-line, var(--color-border)); border-radius: .5rem;
   background: var(--library-field, var(--color-background-soft)); color: var(--color-heading);
   font-size: var(--pick-size, .84rem); font-weight: 500; overflow-wrap: anywhere;
 }
-.branch-select b::after {
-  content: ''; width: .35rem; height: .35rem; border: solid currentColor; border-width: 0 1px 1px 0;
-  transform: rotate(45deg); margin: 0 .15rem .2rem .35rem; flex: none;
-}
-.search-button { justify-content: center; width: var(--pick-height, 2rem); }
-.branch-select:hover b, .search-button:hover, input:focus { border-color: #c99a4b; }
+.attribute-trigger svg { flex: none; opacity: .7; }
+.attribute-trigger:hover:not(:disabled), input:focus { border-color: #c99a4b; }
 input:focus-visible { outline: 2px solid #c99a4b55; }
 .attribute-dialog {
   width: min(38rem, 94vw); margin: auto; padding: 0; background: var(--color-background);
@@ -135,8 +123,4 @@ input { padding: .65rem .8rem; font: inherit; font-size: .9rem; color: inherit; 
 .properties button { border: 1px solid var(--color-border); margin: 0 .4rem .45rem 0; }
 .columns button[aria-pressed=true] { background: #d6a5432b; box-shadow: inset 0 0 0 1px #c99a4b; font-weight: 650; }
 h4, p { margin: .3rem 0 .45rem; font-size: .8rem; color: var(--color-text); }
-@media (max-width: 650px) {
-  .attribute-picker { grid-template-columns: minmax(0, 1fr) auto; }
-  .branch-select--group { grid-column: 1 / -1; }
-}
 </style>
