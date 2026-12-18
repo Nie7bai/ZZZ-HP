@@ -78,11 +78,19 @@ const parameterRows = [
   ['SP 回复', 'spRecovery', 'spRecoveryGrowth'],
   ['RP 回复', 'rpRecovery', 'rpRecoveryGrowth'],
 ] as const
-const reviewReasons = {
-  multiple: '存在多组参数，无法自动采集。请一并核对原有伤害倍率。',
+const parameterStatus = {
+  manual: '手动修改',
+  collected: '自动采集',
+  multiple: '多组参数',
+  missing: '参数不全',
+  unmatched: '未匹配',
+  changed: '保留原倍率',
+}
+const collectionIssues = {
+  multiple: '存在多组参数，无法自动采集。保留原值。',
   missing: '来源缺少部分参数，已有值已保留。',
-  unmatched: '未匹配到来源招式，请人工核对。',
-  changed: '来源伤害倍率与库内不同，已保留原倍率。',
+  unmatched: '未匹配到来源招式。',
+  changed: '',
   collected: '',
   manual: '',
 }
@@ -107,7 +115,7 @@ function createSkillForm(agentId = '') {
     levelGrowthPercent: '' as number | '',
     parameters: { stunRatio: null, stunRatioGrowth: null, spRecovery: null, spRecoveryGrowth: null,
       rpRecovery: null, rpRecoveryGrowth: null, status: 'manual' } as SkillParameters,
-    reviewed: false,
+    nanokaProtected: false,
     storedDamagePercentage: undefined as number | undefined,
     storedDamagePercentageGrowth: undefined as number | undefined,
   }
@@ -174,7 +182,7 @@ function fillDefinition(item: Skill) {
   const settings = resolveSkillMultiplierSettings(item)
   Object.assign(form.value, {
     parameters: { ...(item.skillParameters ?? createSkillForm().parameters) },
-    reviewed: false,
+    nanokaProtected: item.nanokaProtected === true,
     agentId: item.agentId,
     damageType: item.damageType,
     skillTypes: [...item.skillTypes],
@@ -383,11 +391,10 @@ function resetGroupForm() {
 function parameterPayload(original?: Skill | null) {
   if (isFollowing.value) return {}
   const current = form.value.parameters
-  if (!form.value.reviewed && parameterSignature(current) === parameterSignature(original?.skillParameters ?? createSkillForm().parameters)) {
+  if (parameterSignature(current) === parameterSignature(original?.skillParameters ?? createSkillForm().parameters)) {
     return {}
   }
-  const status = form.value.reviewed || !reviewReasons[current.status] ? 'manual' : current.status
-  return { skillParameters: { ...current, status } as SkillParameters }
+  return { skillParameters: { ...current, status: 'manual' } as SkillParameters }
 }
 
 function selectItem(item: Skill) {
@@ -616,6 +623,9 @@ async function saveItem() {
       ownerGroupId: form.value.ownerGroupId || null,
       note: form.value.note.trim(),
       ...parameterPayload(original ?? draft),
+      ...(!draft && (original?.creationSource === 'nanoka' || chosenCreationSource.value === 'nanoka')
+        && form.value.nanokaProtected !== Boolean(original?.nanokaProtected)
+        ? { nanokaProtected: form.value.nanokaProtected } : {}),
       ...(settings ? {
         ...settings,
         multiplierCorrectionPercent: multiplierCorrectionPercent === '' ? undefined : settings.multiplierCorrectionPercent,
@@ -799,7 +809,8 @@ defineExpose({
               @click="selectItem(item)"
             >
               <span class="list-name">{{ item.name }}</span>
-              <span v-if="item.skillParameters && reviewReasons[item.skillParameters.status]" class="skill-relation-warning">待核对</span>
+              <span v-if="item.nanokaProtected" class="protection-label">已保护</span>
+              <span v-else-if="item.skillParameters && collectionIssues[item.skillParameters.status]" class="skill-relation-warning">{{ parameterStatus[item.skillParameters.status] }}</span>
               <span class="list-meta">
                 {{ agentName(item.agentId) }} · {{ damageTypeLabel(item.damageType)
                 }}{{ item.element ? ` · ${item.element}` : ''
@@ -865,12 +876,23 @@ defineExpose({
               <span class="field-label">关联关系</span>
               <strong>{{ relationModeLabels[selectedSkill?.cloneRelationMode ?? 'none'] }}</strong>
             </div>
+            <div v-if="!cloneDraftSource && (selectedSkill?.creationSource === 'nanoka' || chosenCreationSource === 'nanoka')" class="skill-info">
+              <span class="field-label">参数状态</span>
+              <strong>{{ selectedSkill?.skillParameters ? parameterStatus[selectedSkill.skillParameters.status] : '暂无记录' }}</strong>
+            </div>
+            <label v-if="!cloneDraftSource && (selectedSkill?.creationSource === 'nanoka' || chosenCreationSource === 'nanoka')" class="skill-info">
+              <span class="field-label">采集保护</span>
+              <span><input v-model="form.nanokaProtected" type="checkbox" aria-label="禁止 Nanoka 覆盖" /> 禁止 Nanoka 覆盖</span>
+            </label>
             <div v-if="sourceId" class="skill-info skill-source-info">
               <span class="field-label">源招式</span>
               <strong v-if="sourceSkill || cloneDraftSource">{{ sourceSkill?.name ?? cloneDraftSource?.name }}</strong>
               <code>{{ sourceId }}</code>
             </div>
           </div>
+          <p v-if="selectedSkill?.creationSource === 'nanoka'" class="field-hint">
+            {{ form.nanokaProtected ? '保存后，网页和命令行采集都会跳过此招式。仍可手动编辑。' : '未开启保护。手动修改的倍率、失衡与回复参数也可被后续采集覆盖。' }}
+          </p>
           <p v-if="selectedSkill?.clonedFromSkillId && (!sourceSkill || !isFollowing)" class="skill-relation-status" :class="{ 'skill-relation-warning': !sourceSkill }" role="status">
             {{ isFollowing && !sourceSkill ? '源招式缺失，暂不可用' : relationStateLabel(selectedSkill) }}
           </p>
@@ -1032,8 +1054,8 @@ defineExpose({
             </div>
             <section class="parameter-panel">
               <strong>失衡与能量回复 · 原始值</strong>
-              <p v-if="reviewReasons[form.parameters.status]" class="skill-relation-warning">
-                待核对 · {{ reviewReasons[form.parameters.status] }}
+              <p v-if="collectionIssues[form.parameters.status]" class="skill-relation-warning">
+                {{ collectionIssues[form.parameters.status] }}
               </p>
               <small>按 Nanoka 原始单位保存，空白表示未知。暂不参与计算。</small>
               <div v-for="[label, base, growth] in parameterRows" :key="base" class="field-row">
@@ -1042,10 +1064,6 @@ defineExpose({
                   <input v-model.number="form.parameters[key]" class="field-input" type="number" step="any" placeholder="未知" />
                 </label>
               </div>
-              <label v-if="reviewReasons[form.parameters.status] && !isFollowing">
-                <input v-model="form.reviewed" type="checkbox" />已人工核对，保存后解除标记并保留手填参数
-              </label>
-              <small v-else-if="form.parameters.status === 'manual' && selectedSkill?.skillParameters">人工维护</small>
             </section>
             <SkillIntrinsicMultipliersFields v-model="form.intrinsicMultipliers" />
 </fieldset>
@@ -1320,6 +1338,11 @@ defineExpose({
 
 <style scoped src="./adminCalculatorPanel.css"></style>
 <style scoped>
+.protection-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-primary);
+}
 .parameter-panel {
   display: grid;
   gap: 0.65rem;

@@ -5,7 +5,12 @@ export function isNanokaSkill(skill) {
   return skill?.creationSource === 'nanoka'
 }
 
+export function canUpdateNanokaSkill(skill) {
+  return isNanokaSkill(skill) && !skill.nanokaProtected
+}
+
 export function nanokaSkillProtectionReason(skill) {
+  if (skill?.nanokaProtected) return '已开启采集保护，保留原值'
   if (skill?.creationSource === 'clone') return '克隆于招式，Nanoka 不更新'
   if (skill?.creationSource === 'manual') return '自建招式，Nanoka 不更新'
   return '创建来源待选择，Nanoka 不更新'

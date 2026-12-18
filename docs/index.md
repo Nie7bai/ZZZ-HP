@@ -77,7 +77,7 @@
 
 ## 开发指南
 
-- [招式参数采集与人工核对](./guides/skill-parameters.md)
+- [招式参数采集与保护](./guides/skill-parameters.md)
 
 - [方案库目录身份、并发操作和恢复](./specs/scheme-pack.md#目录身份与并发操作)
 

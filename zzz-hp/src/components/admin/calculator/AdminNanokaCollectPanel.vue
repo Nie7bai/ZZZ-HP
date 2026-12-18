@@ -1222,12 +1222,12 @@ async function collectSkillRow(row: SkillGapRow, signal: AbortSignal) {
       const after = previewMultiplierInfo(incoming.multiplierMode, incoming.multiplierTalentLevelKey,
         incoming.damagePercentage, incoming.damagePercentageGrowth)
       const params = incoming.skillParameters as import('@/types/calculator').SkillParameters | undefined
-      const suffix = params ? ' · ' + (params.status === 'multiple' ? '仅标记待核对，原值不变' :
+      const suffix = params ? ' · ' + (params.status === 'multiple' ? '多组参数，原值不变' :
         [
           ['失衡', params.stunRatio, params.stunRatioGrowth],
           ['SP', params.spRecovery, params.spRecoveryGrowth],
           ['RP', params.rpRecovery, params.rpRecoveryGrowth],
-        ].map(([label, base, growth]) => label + ' ' + (base ?? '未知') + ' / ' + (growth ?? '未知')).join(' · ') + (params.status === 'missing' ? ' · 待核对' : '')) : ''
+        ].map(([label, base, growth]) => label + ' ' + (base ?? '未知') + ' / ' + (growth ?? '未知')).join(' · ') + (params.status === 'missing' ? ' · 参数不全' : '')) : ''
       if (!overwrite) return { ...entry, multiplierInfo: after + suffix }
       const before = previewMultiplierInfo(overwrite.previousMultiplierMode, overwrite.previousMultiplierTalentLevelKey,
         overwrite.expect.damagePercentage, overwrite.expect.damagePercentageGrowth)

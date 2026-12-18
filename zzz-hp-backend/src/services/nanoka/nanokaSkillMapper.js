@@ -32,7 +32,7 @@ import {
   resolveSkillTalentLevelKey,
   supportsSkillGrowth,
 } from '../../shared/skillDefinition.js'
-import { isNanokaSkill, nanokaSkillProtectionReason, snapshotSkillMultipliers } from '../../utils/nanokaSkillReview.js'
+import { canUpdateNanokaSkill, nanokaSkillProtectionReason, snapshotSkillMultipliers } from '../../utils/nanokaSkillReview.js'
 
 const NANOKA_CATEGORY_TO_SKILL_TYPES = {
   basic: ['basic'],
@@ -494,7 +494,7 @@ function buildPendingKey(segment, usedKeys) {
  *   - `create`：可直接交给 `upsertSkill` 的完整招式文档（不含旧锚点字段）
  *   - `overwrite`：只改倍率字段；`doc` 是「保留其余字段」的写库载荷（策略 B）
  *   - `skipSame`：倍率与来源都一致，无需动作
- *   - `existingManual`：命中人工建/手工调过的异常类招式（`multSource ≠ nanoka`）——只提示，不覆盖
+ *   - `existingManual`：命中不可覆盖的招式——只提示，不覆盖
  *   - `unmatchedLocal`：本库有、nanoka 没有的招式（只提示，不删）
  *   - `pending`：多候选 / 生成 ID 归属冲突，列出候选和原采集段，等待人工选择
  */
@@ -552,10 +552,11 @@ export function planAgentSkillImport({
       String(stableSkill.agentId ?? '') === agentId &&
       collectionKind(stableSkill.damageType) === type
     const nameMatches = agentSkillsByName.get(`${type}|${norm}`) ?? []
-    const eligibleNames = nameMatches.filter(isNanokaSkill)
+    const protectedId = stableInBatch && stableOwned && stableSkill.nanokaProtected
+    const eligibleNames = protectedId ? [] : nameMatches.filter(canUpdateNanokaSkill)
     const protectedMatches = [
-      ...(stableInBatch && stableOwned && !isNanokaSkill(stableSkill) ? [stableSkill] : []),
-      ...nameMatches.filter(skill => !isNanokaSkill(skill)),
+      ...(stableInBatch && stableOwned && !canUpdateNanokaSkill(stableSkill) ? [stableSkill] : []),
+      ...nameMatches.filter(skill => !canUpdateNanokaSkill(skill)),
     ]
     const pendingKey = buildPendingKey(seg, pendingKeys)
     let existing = null
@@ -563,7 +564,7 @@ export function planAgentSkillImport({
     let candidates = []
 
     const selectedId = String(resolutionMap[pendingKey] ?? '').trim()
-    if (stableInBatch && stableOwned && isNanokaSkill(stableSkill)) {
+    if (stableInBatch && stableOwned && canUpdateNanokaSkill(stableSkill)) {
       existing = stableSkill
     } else if (eligibleNames.length === 1) {
       existing = eligibleNames[0]
@@ -583,7 +584,7 @@ export function planAgentSkillImport({
       continue
     } else if (stableSkill && !stableOwned) {
       pendingReason = 'stableIdOccupied'
-      candidates = agentSkills.filter((skill) => collectionKind(skill.damageType) === type && isNanokaSkill(skill))
+      candidates = agentSkills.filter((skill) => collectionKind(skill.damageType) === type && canUpdateNanokaSkill(skill))
     }
 
     if (seg.baseMult === null && !existing) {
@@ -612,12 +613,16 @@ export function planAgentSkillImport({
     if (existing) matchedIds.add(existing.id)
     const skillTypes = seg.skillTypes
     const priorParams = existing?.skillParameters
-    const skillParameters = priorParams?.status === 'manual' ? priorParams : {
+    const mergedParams = {
       ...seg.skillParameters,
       ...Object.fromEntries(Object.keys(parameterFields).map(key =>
         [key, seg.skillParameters[key] ?? priorParams?.[key] ?? null])),
     }
     const multFields = seg.baseMult === null ? existing : collectedMultiplierSettings(seg, existing)
+    // 没有采到任何新值时，保留原有的手动修改记录。
+    const skillParameters = priorParams?.status === 'manual' && seg.baseMult === null &&
+      Object.keys(parameterFields).every(key => mergedParams[key] === priorParams[key])
+      ? priorParams : mergedParams
     const sameParams = parameterSignature(priorParams) === parameterSignature(skillParameters)
     if (seg.baseMult === null) unavailable.push({ name: seg.displayName, reason: seg.skillParameters.status })
 

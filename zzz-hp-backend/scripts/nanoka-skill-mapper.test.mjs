@@ -672,6 +672,15 @@ test('单参数保留原值与零，多参数不取第一项、不覆盖旧倍�
   assert.deepEqual(single.skillParameters, { status: 'collected', stunRatio: 1950,
     stunRatioGrowth: 90, spRecovery: 7000, spRecoveryGrowth: 0, rpRecovery: 0, rpRecoveryGrowth: 0 })
   assert.equal(plan({ 1031001: stats }, [single]).skipSame.length, 1)
+  for (const status of ['collected', 'manual', 'changed']) {
+    const edited = { ...single, baseMult: 777, skillParameters: { ...single.skillParameters, status, spRecovery: 12345 } }
+    const protectedPlan = plan({ 1031001: stats }, [{ ...edited, nanokaProtected: true }])
+    assert.equal(protectedPlan.overwrite.length, 0)
+    assert.equal(protectedPlan.create.length, 0)
+    assert.match(protectedPlan.existingManual[0].reason, /保护/)
+    const unlocked = plan({ 1031001: stats }, [{ ...edited, nanokaProtected: false }])
+    assert.equal(unlocked.overwrite[0].doc.skillParameters.spRecovery, 7000)
+  }
   const missingGrowth = plan({ 1031001: { ...stats, damage_percentage_growth: null } }, [single])
   assert.equal(missingGrowth.overwrite[0].doc.damagePercentageGrowth, 360)
   assert.equal(missingGrowth.overwrite[0].doc.skillParameters.status, 'missing')

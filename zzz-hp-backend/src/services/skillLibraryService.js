@@ -3,7 +3,7 @@ import { requireSkillDamageType } from '../shared/skillDefinition.js'
 import { createHash, randomUUID } from 'node:crypto'
 import pool from '../config/db.js'
 import { assertCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
-import { assertReviewedSkillMultipliers, isNanokaSkill } from '../utils/nanokaSkillReview.js'
+import { assertReviewedSkillMultipliers, canUpdateNanokaSkill } from '../utils/nanokaSkillReview.js'
 import {
   SKILL_TALENT_LEVEL_KEYS,
   findIncompatibleSkillMultiplierFields,
@@ -157,6 +157,7 @@ async function ensureSkillLibraryColumns() {
   await addColumn(`ALTER TABLE calculator_skills ADD COLUMN clone_relation_mode VARCHAR(16) NOT NULL DEFAULT 'none' AFTER is_polar_disorder`)
   await addColumn(`ALTER TABLE calculator_skills ADD COLUMN definition_revision VARCHAR(64) NULL AFTER clone_relation_mode`)
   await addColumn('ALTER TABLE calculator_skills ADD COLUMN skill_parameters JSON NULL')
+  await addColumn('ALTER TABLE calculator_skills ADD COLUMN nanoka_protected TINYINT(1) NOT NULL DEFAULT 0')
   await addColumn(`ALTER TABLE calculator_skills ADD COLUMN clone_source_revision VARCHAR(64) NULL AFTER definition_revision`)
   ensured = true
 }
@@ -264,6 +265,7 @@ export function rowToStoredDoc(row) {
   const damagePercentage = readOptionalNumber(row.damage_percentage)
   const damagePercentageGrowth = readOptionalNumber(row.damage_percentage_growth)
   return {
+    ...(Number(row.nanoka_protected) === 1 ? { nanokaProtected: true } : {}),
     ...(row.skill_parameters ? { skillParameters: normalizeSkillParameters(row.skill_parameters) } : {}),
     id: String(row.id),
     agentId: String(row.agent_id ?? ''),
@@ -378,6 +380,7 @@ function rowToDocFromStored(stored) {
   const definition = resolveSkillMultiplierDefinition(stored)
   const intrinsic = normalizeSkillIntrinsicMultipliers(stored.intrinsicMultipliers)
   return {
+    ...(stored.nanokaProtected ? { nanokaProtected: true } : {}),
     ...(stored.skillParameters ? { skillParameters: stored.skillParameters } : {}),
     id: stored.id,
     agentId: stored.agentId,
@@ -788,8 +791,19 @@ async function saveSkillCore(doc, options, connection) {
           options.growthReferenceLevel ?? 12,
         )
   }
-  const parameters = newFollowClone ? sourceDoc?.skillParameters :
+  if (hasOwn(doc, 'nanokaProtected') && typeof doc.nanokaProtected !== 'boolean') {
+    throw new Error('采集保护必须是布尔值')
+  }
+  const protectedFromCollection = identity.creationSource === 'nanoka' &&
+    (doc.nanokaProtected ?? stored?.nanokaProtected ?? false)
+  let parameters = newFollowClone ? sourceDoc?.skillParameters :
     hasOwn(doc, 'skillParameters') ? doc.skillParameters : stored?.skillParameters ?? sourceDoc?.skillParameters
+  if (managementWrite && stored && identity.creationSource === 'nanoka' && (
+    parameterSignature(parameters) !== parameterSignature(stored.skillParameters) ||
+    effective.baseMult !== stored.baseMult ||
+    (settings.damagePercentage ?? null) !== (stored.damagePercentage ?? null) ||
+    (settings.damagePercentageGrowth ?? null) !== (stored.damagePercentageGrowth ?? null)
+  )) parameters = { ...parameters, status: 'manual' }
   const fingerprint = skillDefinitionFingerprint(effective)
   let definitionRevision
   if (!stored) {
@@ -820,8 +834,8 @@ async function saveSkillCore(doc, options, connection) {
        damage_percentage, damage_percentage_growth, radiance_talent_key,
        intrinsic_multipliers, creation_source, cloned_from_skill_id, multiplier_mode,
        multiplier_talent_level_key, multiplier_correction_percent, is_polar_disorder,
-       clone_relation_mode, definition_revision, clone_source_revision, skill_parameters)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       clone_relation_mode, definition_revision, clone_source_revision, skill_parameters, nanoka_protected)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ${options.insertOnly ? '' : `ON DUPLICATE KEY UPDATE
        agent_id = VALUES(agent_id),
        name = VALUES(name),
@@ -845,6 +859,7 @@ async function saveSkillCore(doc, options, connection) {
        is_polar_disorder = VALUES(is_polar_disorder),
        clone_relation_mode = VALUES(clone_relation_mode),
        definition_revision = VALUES(definition_revision),
+       nanoka_protected = VALUES(nanoka_protected),
        skill_parameters = VALUES(skill_parameters),
        clone_source_revision = VALUES(clone_source_revision)`}`,
     [
@@ -873,6 +888,7 @@ async function saveSkillCore(doc, options, connection) {
       definitionRevision,
       identity.cloneSourceRevision,
       parameterSignature(parameters),
+      protectedFromCollection ? 1 : 0,
     ],
   )
 
@@ -1055,9 +1071,9 @@ export async function writeReviewedNanokaSkill({ action, doc, expect }) {
         throw error
       }
     }
-    if (action !== 'overwrite' || !isNanokaSkill(stored)
+    if (action !== 'overwrite' || !canUpdateNanokaSkill(stored)
       || stored.agentId !== doc.agentId || stored.damageType !== doc.damageType) {
-      throw new Error('目标已变化或不再是可覆盖的 Nanoka 招式，请重新预览')
+      throw new Error('招式已受保护或目标已变化，请重新预览')
     }
     const current = rowToDocFromStored(stored)
     assertReviewedSkillMultipliers(expect, current, current.name)
@@ -1100,8 +1116,8 @@ export async function appendNanokaSkillNote(id, merge) {
   await ensureSkillLibrarySchema()
   return runInWriteScope({}, async (connection) => {
     const stored = await loadStoredById(connection, id, true)
-    if (!isNanokaSkill(stored)) {
-      return { appended: false, duplicate: false, reason: '目标不存在或创建来源不再是 Nanoka，已保留招式描述' }
+    if (!canUpdateNanokaSkill(stored)) {
+      return { appended: false, duplicate: false, reason: '目标不存在或已受保护，已保留招式描述' }
     }
     const current = rowToDocFromStored(stored)
     const merged = merge(current.note)

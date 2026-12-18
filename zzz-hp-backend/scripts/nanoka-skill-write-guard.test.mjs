@@ -82,6 +82,7 @@ function guardedConnection(t, initialRows) {
 }
 
 for (const [label, changes] of [
+  ['预览后开启采集保护', { nanoka_protected: 1 }],
   ['写入时管理员已改过回复', { skill_parameters: { status: 'manual', spRecovery: 42 } }],
   ['写入时目标已变为自建', { creation_source: 'manual' }],
   ['写入时成长模式已变化', { multiplier_mode: 'fixed', multiplier_talent_level_key: null }],

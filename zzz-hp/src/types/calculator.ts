@@ -664,6 +664,7 @@ export interface Skill {
   /** 成长模式一级倍率，万分比整数（如 3120 → L1=31.20%）；固定与事件模式省略 */
   damagePercentage?: number
   /** 成长模式每级增量，万分比整数；固定与事件模式省略 */
+  nanokaProtected?: boolean
   skillParameters?: SkillParameters
   damagePercentageGrowth?: number
   /**

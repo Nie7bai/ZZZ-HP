@@ -57,7 +57,7 @@ import {
   upsertWengine,
 } from './calculatorBuffService.js'
 import { appendNanokaSkillNote, listAgentSkills, listSkills } from './skillLibraryService.js'
-import { isNanokaSkill, nanokaSkillProtectionReason } from '../utils/nanokaSkillReview.js'
+import { canUpdateNanokaSkill, isNanokaSkill, nanokaSkillProtectionReason } from '../utils/nanokaSkillReview.js'
 
 const KIND_LABELS = { agent: '角色', wengine: '音擎' }
 
@@ -1098,7 +1098,7 @@ export function planBuffApply({ kind, local, rows = [], skills = [] } = {}) {
       continue
     }
     for (const skill of targets) {
-      if (!isNanokaSkill(skill)) {
+      if (!canUpdateNanokaSkill(skill)) {
         skillPlan.set(String(skill.id), {
           skillId: String(skill.id), skillName: String(skill.name ?? ''),
           appended: false, duplicate: false, reason: nanokaSkillProtectionReason(skill),
