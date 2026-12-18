@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { resourceRecoveryRows } from '@/utils/calculatorUi'
 import AttributeLimitEditor from './AttributeLimitEditor.vue'
+import { resolveAnalysisLibrary } from '@/utils/analysisLibrary'
 import AffixLibraryModal from './AffixLibraryModal.vue'
 import InventorySolver from './InventorySolver.vue'
 import type {InventoryBridge} from '@/utils/inventoryOptimizer'
@@ -38,7 +39,6 @@ import AffixBenefitTable from '@/components/calculator/AffixBenefitTable.vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import AffixAllocationResult from '@/components/calculator/AffixAllocationResult.vue'
 import AffixSearchAdvancedModal from '@/components/calculator/AffixSearchAdvancedModal.vue'
-import GameAffixRulesModal from '@/components/calculator/GameAffixRulesModal.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import { resolveActivePanelSourceKind } from '@/utils/agentPanelSources'
@@ -101,7 +101,6 @@ import {
 } from '@/utils/affixBenefitAnalysis'
 import {
   activeAffixLibrarySet,
-  affixExcludedGroupBaseRollsUsed,
   affixGroupCaps,
   affixValuePerCountFromEntries,
 
@@ -111,8 +110,7 @@ import {
 
 
 
-  resolveAffixLibrary,
-  resolveAffixLibraryAll,
+  activateAffixLibrarySet,
 
 
 
@@ -141,13 +139,9 @@ import {
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import {
   clampGameExtraCost,
-  clampGameSubstatEntryCap,
-  createGameAffixGroups,
   createGameAffixLibraryEntries,
-  isGamePaidMainId,
   loadGameAffixRulesSettings,
   saveGameAffixRulesSettings,
-  solveGameAffixAllocationAsync,
 } from '@/utils/gameAffixRules'
 
 const MB_PROFESSION = '命破'
@@ -524,21 +518,19 @@ const sweepEffectiveSlotPanels = computed<Record<string, PanelStats>>(() => {
  */
 const affixLibrarySession = createAffixLibrarySession()
 provide(affixLibrarySessionKey, affixLibrarySession)
-const affixLibraryState = computed(() => activeAffixLibrarySet(affixLibrarySession.snapshot.value.store).state)
-const affixLibraryEntries = computed<AffixLibraryEntry[]>(() =>
-  resolveAffixLibrary(affixLibraryState.value),
-)
-const affixLibraryAllEntries = computed<AffixLibraryEntry[]>(() =>
-  resolveAffixLibraryAll(affixLibraryState.value),
-)
-const enabledAffixEntryIds = computed(() =>
-  affixLibraryAllEntries.value
-    .filter((entry) => isAffixLibraryEntryEnabled(affixLibraryState.value, entry))
-    .map((entry) => entry.id),
-)
-/**
- * 词条库的「每档值」表：局外 `panel:` 用条目自己的 `perRoll`，其余字段回落常量表。
- */
+const activeLibrary = computed(() => activeAffixLibrarySet(affixLibrarySession.snapshot.value.store))
+const affixLibraryState = computed(() => activeLibrary.value.state)
+const library = computed(() => resolveAnalysisLibrary(activeLibrary.value, props.driveDiscs))
+const affixLibraryEntries = computed(() => library.value.benefits)
+const enabledAffixEntryIds = computed(() => affixLibraryState.value.customEntries
+  .filter(e => isAffixLibraryEntryEnabled(affixLibraryState.value, e)).map(e => e.id))
+async function selectLibrary(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const id = select.value
+  if (!await affixLibrarySession.save(base => ({ store: activateAffixLibrarySet(base, id) }))) {
+    select.value = activeLibrary.value.id
+  }
+}
 const affixLibraryValuePerCount = computed(() =>
   affixValuePerCountFromEntries(affixLibraryEntries.value),
 )
@@ -1924,19 +1916,29 @@ const rankingTwoPiecePickerOpen = computed<boolean>({
   },
 })
 
+const mainCandidates = computed(() => {
+  const ids = new Set(library.value.defaults.map(e => e.id))
+  return {
+    slot4MainStat: DRIVE_DISC_SLOT_4_OPTIONS.filter(o => ids.has('main:slot4:' + o.id)),
+    slot5MainStat: DRIVE_DISC_SLOT_5_OPTIONS.filter(o => ids.has('main:slot5:' + o.id)),
+    slot6MainStat: DRIVE_DISC_SLOT_6_OPTIONS.filter(o => ids.has('main:slot6:' + o.id)),
+  }
+})
+const trialTwoPieces = computed(() => props.driveDiscs.filter(d =>
+  d.id === 'none' || d.id === currentTwoPieceId.value || library.value.sets.two.some(item => item.id === d.id)))
 const rankingSlot4Options = computed(() => {
   const allowed = new Set(rankingSlot4Ids.value)
-  return DRIVE_DISC_SLOT_4_OPTIONS.filter((item) => allowed.has(item.id))
+  return mainCandidates.value.slot4MainStat.filter((item) => allowed.has(item.id))
 })
 
 const rankingSlot5Options = computed(() => {
   const allowed = new Set(rankingSlot5Ids.value)
-  return DRIVE_DISC_SLOT_5_OPTIONS.filter((item) => allowed.has(item.id))
+  return mainCandidates.value.slot5MainStat.filter((item) => allowed.has(item.id))
 })
 
 const rankingSlot6Options = computed(() => {
   const allowed = new Set(rankingSlot6Ids.value)
-  return DRIVE_DISC_SLOT_6_OPTIONS.filter((item) => allowed.has(item.id))
+  return mainCandidates.value.slot6MainStat.filter((item) => allowed.has(item.id))
 })
 
 const rankingComboCount = computed(() => {
@@ -2046,9 +2048,7 @@ const benefitData = ref<ReturnType<typeof computeBenefitCurves> | null>(null)
 /** 词条分配模式：输入与提交状态 */
 const affixAllocTotalRolls = ref(30)
 const affixAllocDetailTab = ref<'curve' | 'process'>('curve')
-type AllocationMode = 'default' | 'game'
 interface AllocationRequest {
-  mode: AllocationMode
   inputKey: string
 }
 const completedAllocation = ref<(AllocationRequest & {
@@ -2056,18 +2056,16 @@ const completedAllocation = ref<(AllocationRequest & {
   result: AffixOptimizerResult
   entries: AffixLibraryEntry[]
   freeGroups: string[]
-  extraCost: number | null
   elapsedMs: number
 }) | null>(null)
 const pendingAllocation = ref<AllocationRequest | null>(null)
 const allocationFailure = ref<(AllocationRequest & { message: string }) | null>(null)
 const affixAllocLoading = computed(() => pendingAllocation.value !== null)
 const discardedAllocation = ref(false)
-const affixAllocMode = computed(() => completedAllocation.value?.mode ?? null)
 const affixAllocResult = computed(() => completedAllocation.value?.result ?? null)
 const affixAllocResultStale = computed(() => {
   const saved = completedAllocation.value
-  return !!saved && saved.inputKey !== allocationInputKey(saved.mode)
+  return !!saved && saved.inputKey !== allocationInputKey()
 })
 
 /* ---------- 词条配比分析状态的持久化 + URL 同步（2026-10-05 用户要求） ----------
@@ -2118,7 +2116,6 @@ const affixAllocCollapsed = ref(false)
  *
  * 口径：从「点下按钮」到「求解返回」的墙钟时间，**包含**取样、预测、复算和换档，
  * 不包含之后的渲染。中止时不留时间（没有结果就没有耗时可言）。
- * 游戏专用模式跑 4 个口袋，这个时间就是**全部口袋加起来**的（各袋单独耗时没有需求，没记）。
  */
 const affixAllocStartedAt = ref<number | null>(null)
 const affixAllocElapsedMs = computed(() => completedAllocation.value?.elapsedMs ?? null)
@@ -2198,70 +2195,18 @@ const affixAllocProgress = ref<AffixOptimizerProgress | null>(null)
 const AFFIX_ALLOC_PROGRESS_THROTTLE_MS = 100
 let lastProgressAt = 0
 let affixAllocAbort: AbortController | null = null
-/** 最近一次求解用的条目（普通库或游戏专用方案），结果表按这个显示 */
+/** 最近一次追加求解用的条目，结果表按这个显示 */
 const affixAllocResultLibrary = computed(() => completedAllocation.value?.entries ?? [])
 
-/**
- * 结果表里「与副词条冲突，额外扣除总词条数 x」用的 x（付费占用档数）。
- *
- * 只在**当前展示的结果确实是游戏专用**时给值（判据 = 结果自带 `gameWinner`）：
- * 普通模式没有冲突概念，给 `null` 让结果表一个字都不显示。
- * 冲突费用随成功结果保存，不能拿当前编辑的费用解释旧结果。
- */
-const affixAllocConflictExtraCost = computed<number | null>(() => {
-  const result = affixAllocResult.value as { gameWinner?: unknown } | null
-  if (!result?.gameWinner) return null
-  return completedAllocation.value?.extraCost ?? null
-})
-
-/**
- * 普通模式里「不占词条数」的组名（词条库 → 组管理里勾的）——只给结果面板写一行提示用。
- *
- * 为什么不复用游戏专用那套拆账：普通模式没有冲突额外 x、也不按"胜出口袋"选解，
- * 只要告诉用户"这几个组不占数"，总词条数那行就不会看起来像少算了。
- */
 const affixAllocFreeRollGroupNames = computed(() => completedAllocation.value?.freeGroups ?? [])
 
-/**
- * 游戏专用结果的「词条数拆账」——用户主要看的就是副词条那个数，别让他自己加。
- *
- * - `conflictExtra`：冲突条目（`isGamePaidMainId`）多花的档数 = 档数 × x；
- * - `excludedBase`：2 件套 / 4 / 5 / 6 号位**实际选中**的档数（这些组不占词条数，只在明细里给个交代）；
- * - `substat`：副词条档数 = 结果的 `总词条数 − conflictExtra`
- *   （游戏方案里"不占数"的组只有那四个，剩下的档全在副词条组，所以不用去查组名）。
- *
- * 判据同样是**结果自带 `gameWinner`**（普通模式返回 null，一个字都不显示）。
- */
-const affixAllocRollSplit = computed<{
-  substat: number
-  conflictExtra: number
-  excludedBase: number
-} | null>(() => {
-  const result = affixAllocResult.value as { gameWinner?: unknown } | null
-  if (!result?.gameWinner) return null
-  const rolls = affixAllocResult.value?.rollsByEntryId ?? {}
-  const groups = createGameAffixGroups(affixAllocResult.value!.maxTotalRolls)
-  const excludedBase = affixExcludedGroupBaseRollsUsed(groups, affixAllocResultLibrary.value, rolls)
-  const extraCost = affixAllocConflictExtraCost.value ?? 0
-  let conflictExtra = 0
-  for (const entry of affixAllocResultLibrary.value) {
-    if (!isGamePaidMainId(entry.id)) continue
-    conflictExtra += Math.max(0, Math.round(rolls[entry.id] ?? 0)) * extraCost
-  }
-  return {
-    substat: Math.max(0, (affixAllocResult.value?.usedRolls ?? 0) - conflictExtra),
-    conflictExtra,
-    excludedBase,
-  }
-})
-/** 只为「已知条目 id 列表 + 默认值」而建；真正的求解条目见 `gameAffixLibraryEntries` */
 const gameAffixBaseEntries = createGameAffixLibraryEntries()
 const gameAffixSettings = ref(loadGameAffixRulesSettings(gameAffixBaseEntries))
 /** 游戏专用方案条目：副词条每条的上限跟着设置走（0 = 无上限） */
 const gameAffixLibraryEntries = computed(() =>
   createGameAffixLibraryEntries(gameAffixSettings.value.substatEntryCap),
 )
-const gameAffixRulesOpen = ref(false)
+
 const affixBenefitTable = ref<AffixBenefitTableData | null>(null)
 /** 逐档收益曲线：按需补算（首屏不算），失效时置 null */
 const affixBenefitSeries = ref<AffixBenefitSeries[] | null>(null)
@@ -2467,31 +2412,18 @@ const allocationGroups = computed(() => ({
 }))
 const theoryFour = ref('')
 const theoryTwo = ref('')
-const includeHypotheses = ref(false)
-const theoryCustom = computed(() => affixLibraryEntries.value.filter(e =>
-  e.group && affixLibraryState.value.customEntries.some(c => c.id === e.id)))
 const solverTarget = ref<'theory' | 'inventory'>('theory')
 const inventoryVisited = ref(false)
 const inventoryRunning = ref(false)
 const rebuild = ref(false)
-const gameRules = ref(false)
 const solveLibraryOpen = ref(false)
-const includeLibraryCustom = ref(true)
-const allocationEntries = computed(() =>
-  includeLibraryCustom.value
-    ? affixLibraryEntries.value
-    : affixLibraryEntries.value.filter(
-        (e) => !affixLibraryState.value.customEntries.some((c) => c.id === e.id),
-      ),
-)
-const availableSets = computed(() => props.driveDiscs.filter((d) => d.id !== 'none'))
-const ruleName = computed(() =>
-  rebuild.value
-    ? '重建配装 · 游戏专用规则'
-    : gameRules.value
-      ? '追加词条 · 游戏专用规则'
-      : '追加词条 · 词条库规则',
-)
+const allocationEntries = computed(() => library.value.append)
+const availableSets = computed(() => library.value.sets)
+const ruleName = computed(() => (rebuild.value ? '重建配装' : '追加词条') + ' · ' + activeLibrary.value.name)
+watch(availableSets, sets => {
+  if (!sets.four.some(d => d.id === theoryFour.value)) theoryFour.value = ''
+  if (!sets.two.some(d => d.id === theoryTwo.value)) theoryTwo.value = ''
+})
 const sourceLabel = computed(() => {
   if (sectionMode.value === 'sweep' && sweepPanelSource.value === 'initial') return '初始面板'
   const source = resolveActivePanelSourceKind(props.slotPanels?.[mainSlot.value.agentId])
@@ -2510,19 +2442,16 @@ let theoryController: AbortController | undefined
 const solverBusy = computed(() => theoryRunning.value || affixAllocLoading.value || inventoryRunning.value)
 const solverIssue = computed(() => {
   if (rebuild.value && comboUnavailableReason.value) return comboUnavailableReason.value
-  if (rebuild.value || gameRules.value) {
-    return gameAffixSettings.value.enabledIds.length ? '' : '请在「编辑游戏规则」中启用参与求解的条目。'
-  }
-  return allocationEntries.value.length ? '' : '请在「编辑词条库」启用参与求解的条目。'
+  if (rebuild.value) return ''
+  return allocationEntries.value.length ? '' : '请在自定义词条库中启用副词条或添加条目。'
 })
-const selectedAllocationMode = computed<AllocationMode>(() => gameRules.value ? 'game' : 'default')
 const affixAllocError = computed(() => {
   const failure = allocationFailure.value
-  return failure?.mode === selectedAllocationMode.value && failure.inputKey === allocationInputKey(failure.mode)
+  return failure && failure.inputKey === allocationInputKey()
     ? failure.message : null
 })
 const showAllocationResult = computed(() =>
-  affixAllocLoading.value || !!affixAllocError.value || affixAllocMode.value === selectedAllocationMode.value,
+  affixAllocLoading.value || !!affixAllocError.value || !!completedAllocation.value,
 )
 watch(solverTarget, (target) => {
   if (target === 'inventory') inventoryVisited.value = true
@@ -2530,7 +2459,7 @@ watch(solverTarget, (target) => {
 function startLoadoutSolve() {
   if (solverBusy.value || solverIssue.value || !hasEventMode.value) return
   if (rebuild.value) return runTheory()
-  return runAffixAllocation(selectedAllocationMode.value)
+  return runAffixAllocation()
 }
 function stopTheory() {
   theoryController?.abort()
@@ -2541,7 +2470,7 @@ function resetTheory() {
   theoryError.value = ''
 }
 watch([allocationConfigFingerprint, panelSourceSignature, affixAllocTotalRolls, gameAffixSettings, theoryFour, theoryTwo,
-  includeHypotheses, affixSearchParams, () => includeHypotheses.value ? [theoryCustom.value, allocationGroups.value] : null],
+  library, affixSearchParams, allocationGroups],
   resetTheory, { deep: true })
 onBeforeUnmount(resetTheory)
 async function runTheory() {
@@ -2552,11 +2481,13 @@ async function runTheory() {
   theoryRunning.value = true
   try {
     const result = await solveTheoryLoadout({
-      attributeLimits: attributeLimits.value, ...solverContext(), entries: gameAffixLibraryEntries.value,
-      enabledIds: [...gameAffixSettings.value.enabledIds], extraCost: gameAffixSettings.value.extraCost,
+      attributeLimits: attributeLimits.value, ...solverContext(), entries: library.value.defaults,
+      enabledIds: library.value.defaults.map(e => e.id), extraCost: gameAffixSettings.value.extraCost,
       maxTotalRolls: Math.max(1, Math.min(60, Math.round(affixAllocTotalRolls.value))),
       fourId: theoryFour.value, twoId: theoryTwo.value, ...affixSearchParams.value,
-      custom: includeHypotheses.value ? theoryCustom.value.map(e => ({ ...e })) : [],
+      fourIds: availableSets.value.four.map(d => d.id),
+      twoIds: availableSets.value.two.map(d => d.id),
+      custom: library.value.custom,
       ...allocationGroups.value,
     }, { signal: controller.signal })
     if (!controller.signal.aborted) theoryResult.value = verifiedResult(result)
@@ -2693,42 +2624,37 @@ function scheduleAffixBenefitRecompute() {
 }
 
 // 求解和结果有效性使用同一份规则输入。收益档位、当前页签和柱图草稿均不参与。
-function allocationParameters(mode: AllocationMode) {
+function allocationParameters() {
   const common = {
     attributeLimits: attributeLimits.value,
     maxTotalRolls: Math.max(1, Math.min(60, Math.round(affixAllocTotalRolls.value))),
     searchPreset: affixSearchSettings.value.preset,
     ...affixSearchParams.value,
   }
-  if (mode === 'game') return {
-    ...common, mode, entries: gameAffixLibraryEntries.value,
-    enabledIds: [...gameAffixSettings.value.enabledIds].sort(),
-    extraCost: gameAffixSettings.value.extraCost,
-  }
-  return { ...common, mode, entries: allocationEntries.value, ...allocationGroups.value }
+  return { ...common, entries: allocationEntries.value, ...allocationGroups.value }
 }
 
-function allocationInputKey(mode: AllocationMode) {
+function allocationInputKey() {
   return JSON.stringify({
     configuration: allocationConfigFingerprint.value,
     panel: panelSourceSignature.value,
     flows: flowSelection.value,
-    parameters: allocationParameters(mode),
+    parameters: allocationParameters(),
   })
 }
 
 watch(() => {
   const pending = pendingAllocation.value
-  return pending && pending.inputKey !== allocationInputKey(pending.mode)
+  return pending && pending.inputKey !== allocationInputKey()
 }, changed => {
   if (changed) abortAffixAllocation()
 })
 
-async function runAffixAllocation(mode: AllocationMode = 'default') {
+async function runAffixAllocation() {
   if (affixAllocLoading.value) return
-  const parameters = allocationParameters(mode)
+  const parameters = allocationParameters()
   affixAllocTotalRolls.value = parameters.maxTotalRolls
-  const request = { mode, inputKey: allocationInputKey(mode) }
+  const request = { inputKey: allocationInputKey() }
   const panelSignature = panelSourceSignature.value
   const controller = new AbortController()
   affixAllocAbort = controller
@@ -2748,16 +2674,13 @@ async function runAffixAllocation(mode: AllocationMode = 'default') {
   }
   try {
     const context = solverContext()
-    const result = parameters.mode === 'game'
-      ? await solveGameAffixAllocationAsync({ ...context, ...parameters }, options)
-      : await solveOptimalAffixAllocationAsync({ ...context, ...parameters }, options)
-    if (controller.signal.aborted || request.inputKey !== allocationInputKey(mode)) return
+    const result = await solveOptimalAffixAllocationAsync({ ...context, ...parameters }, options)
+    if (controller.signal.aborted || request.inputKey !== allocationInputKey()) return
     discardedAllocation.value = false
     completedAllocation.value = {
       ...request, panelSignature, result: verifiedResult(result),
       entries: parameters.entries,
-      freeGroups: parameters.mode === 'default' ? parameters.freeRollGroups : [],
-      extraCost: parameters.mode === 'game' ? parameters.extraCost : null,
+      freeGroups: parameters.freeRollGroups,
       elapsedMs: performance.now() - affixAllocStartedAt.value!,
     }
   } catch (error) {
@@ -2790,36 +2713,6 @@ function setGameExtraCost(value: number) {
     ...gameAffixSettings.value,
     extraCost: clampGameExtraCost(value),
   }
-  persistGameAffixSettings()
-}
-
-/**
- * 「所有副词条条目上限」：0 = 无上限，对副词条组内每条分别生效。
- *
- * 它会改变求解输入（每个副词条条目的 cap），所以除了写盘，还要把已显示的结果标成过期。
- */
-function setGameSubstatEntryCap(value: number) {
-  const next = clampGameSubstatEntryCap(value)
-  if (next === gameAffixSettings.value.substatEntryCap) return
-  gameAffixSettings.value = { ...gameAffixSettings.value, substatEntryCap: next }
-  persistGameAffixSettings()
-}
-
-function toggleGameAffixEntry(entryId: string, enabled: boolean) {
-  const next = new Set(gameAffixSettings.value.enabledIds)
-  if (enabled) next.add(entryId)
-  else next.delete(entryId)
-  gameAffixSettings.value = { ...gameAffixSettings.value, enabledIds: [...next] }
-  persistGameAffixSettings()
-}
-
-function toggleGameAffixEntries(entryIds: string[], enabled: boolean) {
-  const next = new Set(gameAffixSettings.value.enabledIds)
-  for (const entryId of entryIds) {
-    if (enabled) next.add(entryId)
-    else next.delete(entryId)
-  }
-  gameAffixSettings.value = { ...gameAffixSettings.value, enabledIds: [...next] }
   persistGameAffixSettings()
 }
 
@@ -2856,7 +2749,7 @@ const affixAllocCurveGroups = computed(() => {
     const name = affixGroupByEntryId.value.get(row.entryId) ?? ''
     if (name) present.add(name)
   }
-  const ordered = affixLibraryState.value.groups
+  const ordered = library.value.groups
     .map((group) => group.name)
     .filter((name) => present.has(name))
   for (const name of present) {
@@ -2905,7 +2798,7 @@ function mainStatDiffBuilder() {
     const currentId = currentMains[key]
     const current = options.find((o) => o.id === currentId)
     const rows = options
-      .filter((o) => o.id !== currentId)
+      .filter((o) => o.id !== currentId && mainCandidates.value[key].some(candidate => candidate.id === o.id))
       .map((o) => {
         const nextStats: AffixDriveDiscMainStats = {
           slot4MainStat: currentMains.slot4MainStat,
@@ -3091,10 +2984,17 @@ const diffWatchFingerprint = computed(() =>
 )
 
 // 两个入口保留各自草稿，来源改变时两边都不能继续使用旧排行。
-watch([panelSourceSignature, () => resolveActivePanelSourceKind(props.slotPanels?.[mainSlot.value.agentId])], () => {
+watch([panelSourceSignature, mainCandidates, () => resolveActivePanelSourceKind(props.slotPanels?.[mainSlot.value.agentId])], () => {
   for (const state of [allocationMainCombo, sweepMainCombo]) {
     state.showRankings = false
     state.rankings = []
+    if (!trialTwoPieces.value.some(d => d.id === state.rankingTwoPieceId)) state.rankingTwoPieceId = currentTwoPieceId.value
+    if (!trialTwoPieces.value.some(d => d.id === state.twoPieceId)) state.twoPieceId = currentTwoPieceId.value
+    const current = state === allocationMainCombo ? driveDiscMainStats.value : sweepBaselineMainStats.value
+    function keepAvailable<K extends keyof AffixDriveDiscMainStats>(key: K) {
+      if (!mainCandidates.value[key].some(o => o.id === state.draft[key])) state.draft[key] = current[key]
+    }
+    for (const { key } of MAIN_STAT_SLOTS) keepAvailable(key)
   }
   mainStatDiff.value = null
   showMainStatDiff.value = false
@@ -3458,9 +3358,22 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
         @click="showAnalysisTab(tab.id)">{{ tab.name }}</button>
     </nav>
     <p class="hint tab-intro">{{ analysisTabs.find(tab => tab.id === analysisTab)?.hint }}</p>
-    <details v-if="analysisTab === 'trial' || analysisTab === 'sweep'" class="attribute-limits">
+    <template v-if="analysisTab !== 'solve' || solverTarget === 'theory'">
+      <div class="library-bar">
+        <label for="analysis-library">词条库</label>
+        <select id="analysis-library" :value="activeLibrary.id" :disabled="solverBusy || affixLibrarySession.busy.value" @change="selectLibrary">
+          <option v-for="set in affixLibrarySession.snapshot.value.store.sets" :key="set.id" :value="set.id">{{ set.name }}</option>
+        </select>
+        <button type="button" class="ghost-btn" :disabled="solverBusy" @click="solveLibraryOpen = true">管理词条库</button>
+        <span v-if="affixLibrarySession.error.value" role="alert">{{ affixLibrarySession.error.value }}</span>
+      </div>
+      <AffixLibraryModal :open="solveLibraryOpen" :library="affixLibraryState.customEntries"
+        :defaults="library.choices" :enabled-ids="enabledAffixEntryIds" :groups="affixLibraryState.groups"
+        @close="solveLibraryOpen = false" />
+    </template>
+    <details v-if="analysisTab === 'trial' || analysisTab === 'sweep' || (analysisTab === 'solve' && solverTarget === 'theory')" class="attribute-limits">
       <summary>属性约束 · {{ attributeLimits.length ? attributeLimits.length + ' 项' : '不限' }}</summary>
-      <p>只筛选组合排行。事件按当前角色当次出手的面板判断。单槽和手动试算仍可查看未达标的结果。</p>
+      <p>筛选组合排行和理论求解结果。事件按当前角色当次出手的面板判断。单槽和手动试算仍可查看未达标的结果。</p>
       <AttributeLimitEditor v-model="attributeLimits" :limit-events="limitEvents" :limit-fields="limitFields" />
     </details>
 
@@ -3489,9 +3402,8 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
         </div>
         <AffixBenefitTable
           :table="affixBenefitTable"
-          :library="affixLibraryAllEntries"
-          :enabled-ids="enabledAffixEntryIds"
-          :groups="affixLibraryState.groups"
+          :library="affixLibraryEntries"
+          :groups="library.groups"
           :rolls-per-step="affixBenefitStep"
           :loading="affixBenefitLoading"
         />
@@ -3540,7 +3452,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               <label>
                 <span class="combined-main-stat-label">4号替换为</span>
                 <select v-model="combinedMainStatDraft.slot4MainStat">
-                  <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :key="`alloc-draft-4-${opt.id}`" :value="opt.id">
+                  <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :disabled="!mainCandidates.slot4MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot4MainStat" :key="`alloc-draft-4-${opt.id}`" :value="opt.id">
                     {{ opt.label }}
                   </option>
                 </select>
@@ -3548,7 +3460,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               <label>
                 <span class="combined-main-stat-label">5号替换为</span>
                 <select v-model="combinedMainStatDraft.slot5MainStat">
-                  <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :key="`alloc-draft-5-${opt.id}`" :value="opt.id">
+                  <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :disabled="!mainCandidates.slot5MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot5MainStat" :key="`alloc-draft-5-${opt.id}`" :value="opt.id">
                     {{ opt.label }}
                   </option>
                 </select>
@@ -3556,7 +3468,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               <label>
                 <span class="combined-main-stat-label">6号替换为</span>
                 <select v-model="combinedMainStatDraft.slot6MainStat">
-                  <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :key="`alloc-draft-6-${opt.id}`" :value="opt.id">
+                  <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :disabled="!mainCandidates.slot6MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot6MainStat" :key="`alloc-draft-6-${opt.id}`" :value="opt.id">
                     {{ opt.label }}
                   </option>
                 </select>
@@ -3568,7 +3480,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   title="选择 2 件套"
                   description="可不佩戴；与 4 件套同套时不重复计入"
                   search-placeholder="搜索驱动盘…"
-                  :items="(driveDiscs as unknown as Array<Record<string, unknown>>)"
+                  :items="(trialTwoPieces as unknown as Array<Record<string, unknown>>)"
                   allow-none
                   none-label="不佩戴"
                   :selected-id="combinedMainStatDraftTwoPieceId"
@@ -3611,7 +3523,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     title="选择 2 件套"
                     description="单选，替换当前 2 件套数值参与排行计算"
                     search-placeholder="搜索驱动盘…"
-                    :items="(driveDiscs as unknown as Array<Record<string, unknown>>)"
+                    :items="(trialTwoPieces as unknown as Array<Record<string, unknown>>)"
                     allow-none
                     none-label="不佩戴"
                     :selected-id="rankingTwoPieceId"
@@ -3626,7 +3538,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <span class="ranking-slot-filter-label">4号</span>
                 <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(4)">全选</button>
                 <button
-                  v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS"
+                  v-for="opt in mainCandidates.slot4MainStat"
                   :key="`alloc-rank-4-${opt.id}`"
                   type="button"
                   class="chip chip--compact"
@@ -3640,7 +3552,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <span class="ranking-slot-filter-label">5号</span>
                 <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(5)">全选</button>
                 <button
-                  v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS"
+                  v-for="opt in mainCandidates.slot5MainStat"
                   :key="`alloc-rank-5-${opt.id}`"
                   type="button"
                   class="chip chip--compact"
@@ -3654,7 +3566,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <span class="ranking-slot-filter-label">6号</span>
                 <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(6)">全选</button>
                 <button
-                  v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS"
+                  v-for="opt in mainCandidates.slot6MainStat"
                   :key="`alloc-rank-6-${opt.id}`"
                   type="button"
                   class="chip chip--compact"
@@ -3788,58 +3700,18 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               <div class="choice-grid">
                 <button type="button" :aria-pressed="!rebuild" :disabled="solverBusy" @click="rebuild = false">
                   <strong>追加词条</strong>
-                  <span>保留当前面板，分配额外的词条预算。</span>
+                  <span>保留当前配装，仅追加副词条和已启用的自定义条目。</span>
                 </button>
                 <button type="button" :aria-pressed="rebuild" :disabled="solverBusy" @click="rebuild = true">
                   <strong>重建配装</strong>
-                  <span>从基础属性出发，重新选择套装和主副词条。</span>
+                  <span>重选四件套、两件套和 4 / 5 / 6 号位主属性，再分配词条。</span>
                 </button>
               </div>
-              <div class="rule-strip">
-                <label
-                  ><input
-                    type="checkbox"
-                    :checked="rebuild || gameRules"
-                    :disabled="rebuild || solverBusy"
-                    @change="gameRules = !gameRules"
-                  />
-                  游戏专用规则</label
-                >
-                <button
-                  type="button"
-                  v-if="rebuild || gameRules"
-                  class="ghost-btn"
-                  :disabled="solverBusy"
-                  @click="gameAffixRulesOpen = true"
-                >
-                  编辑游戏规则
-                </button>
-                <button
-                  v-else
-                  type="button"
-                  class="ghost-btn"
-                  :disabled="solverBusy"
-                  @click="solveLibraryOpen = true"
-                >
-                  编辑词条库
-                </button>
-                <AffixLibraryModal
-                  :open="solveLibraryOpen"
-                  :library="affixLibraryAllEntries"
-                  :enabled-ids="enabledAffixEntryIds"
-                  :groups="affixLibraryState.groups"
-                  @close="solveLibraryOpen = false"
-                />
-              </div>
-              <p class="hint" v-if="rebuild">
-                按游戏规则处理主副词条冲突。套装按实际效果计算，不叠加词条库的两件套条目。
-              </p>
-              <p class="hint" v-else-if="gameRules">
-                按游戏规则处理主副属性冲突和额外档数消耗，只使用游戏规则中启用的条目。
-              </p>
-              <p v-else class="hint">
-                使用词条库中启用的 {{ allocationEntries.length }} 个条目，按组限制和计费规则分配。
-              </p>
+              <label v-if="rebuild" class="field conflict-cost">
+                <span>主副属性冲突时，每个主属性占用的副词条数</span>
+                <input type="number" min="0" max="20" :disabled="solverBusy" :value="gameAffixSettings.extraCost"
+                  @change="setGameExtraCost(($event.target as HTMLInputElement).valueAsNumber)" />
+              </label>
               <div v-if="rebuild" class="theory-controls sets-row">
                 <label v-for="kind in ['four', 'two'] as const" :key="kind" class="field">
                   <span>{{ kind === 'four' ? '四件套' : '两件套' }}</span>
@@ -3850,7 +3722,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   >
                     <option value="">自动选择</option>
                     <option
-                      v-for="d in availableSets"
+                      v-for="d in availableSets[kind]"
                       :key="d.id"
                       :value="d.id"
                       :disabled="d.id === (kind === 'four' ? theoryTwo : theoryFour)"
@@ -3865,19 +3737,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   </select>
                 </label>
               </div>
-              <div v-if="theoryCustom.length && (rebuild || !gameRules)" class="hypotheses">
-                <label v-if="rebuild"
-                  ><input type="checkbox" v-model="includeHypotheses" :disabled="solverBusy" />
-                  加入自定义条目（独立假设组）</label
-                >
-                <label v-else
-                  ><input type="checkbox" v-model="includeLibraryCustom" :disabled="solverBusy" />
-                  加入已启用的自定义条目</label
-                >
-                <p v-if="rebuild ? includeHypotheses : includeLibraryCustom" class="hint">
-                  可选假设 · {{ theoryCustom.map((e) => e.label).join('、') }}
-                </p>
-              </div>
+
               <div class="alloc-input-row alloc-fields">
                 <label class="field">
                   <span>总词条数</span>
@@ -3912,17 +3772,6 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 </button>
               </div>
             </section>
-            <details class="attribute-limits">
-              <summary>属性约束 · {{ attributeLimits.length ? attributeLimits.length + ' 项' : '不限' }}</summary>
-              <p>
-                只推荐满足全部条件的配装。事件按当前角色当次出手的面板判断。单槽和手动试算仍可查看未达标的结果。
-              </p>
-              <AttributeLimitEditor
-                v-model="attributeLimits"
-                :limit-events="limitEvents"
-                :limit-fields="limitFields"
-              />
-            </details>
             <div class="solve-actions">
               <div>
                 <b>{{ ruleName }}</b>
@@ -3996,8 +3845,6 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 :stale="affixAllocResultStale"
                 :elapsed-ms="affixAllocElapsedMs"
                 :live-ms="affixAllocLoading ? affixAllocTickMs : null"
-                :conflict-extra-cost="affixAllocConflictExtraCost"
-                :roll-split="affixAllocRollSplit"
                 :free-roll-groups="affixAllocFreeRollGroupNames"
               >
                 <template v-if="affixAllocResult && !affixAllocResultStale">
@@ -4041,19 +3888,6 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               :params="affixSearchParams"
               @close="affixSearchAdvancedOpen = false"
               @update="setAffixSearchCustom"
-            />
-            <GameAffixRulesModal
-              :open="gameAffixRulesOpen"
-              :extra-cost="gameAffixSettings.extraCost"
-              :substat-entry-cap="gameAffixSettings.substatEntryCap"
-              :enabled-ids="gameAffixSettings.enabledIds"
-              :entries="gameAffixLibraryEntries"
-              :total-rolls="affixAllocTotalRolls"
-              @close="gameAffixRulesOpen = false"
-              @update:extra-cost="setGameExtraCost"
-              @update:substat-entry-cap="setGameSubstatEntryCap"
-              @toggle-entry="toggleGameAffixEntry"
-              @toggle-entries="toggleGameAffixEntries"
             />
           </template>
         </template>
@@ -4730,7 +4564,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               <label>
                 <span class="combined-main-stat-label">4号替换为</span>
                 <select v-model="combinedMainStatDraft.slot4MainStat">
-                  <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :key="opt.id" :value="opt.id">
+                  <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :disabled="!mainCandidates.slot4MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot4MainStat" :key="opt.id" :value="opt.id">
                     {{ opt.label }}
                   </option>
                 </select>
@@ -4738,7 +4572,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               <label>
                 <span class="combined-main-stat-label">5号替换为</span>
                 <select v-model="combinedMainStatDraft.slot5MainStat">
-                  <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :key="opt.id" :value="opt.id">
+                  <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :disabled="!mainCandidates.slot5MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot5MainStat" :key="opt.id" :value="opt.id">
                     {{ opt.label }}
                   </option>
                 </select>
@@ -4746,7 +4580,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               <label>
                 <span class="combined-main-stat-label">6号替换为</span>
                 <select v-model="combinedMainStatDraft.slot6MainStat">
-                  <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :key="opt.id" :value="opt.id">
+                  <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :disabled="!mainCandidates.slot6MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot6MainStat" :key="opt.id" :value="opt.id">
                     {{ opt.label }}
                   </option>
                 </select>
@@ -4758,7 +4592,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   title="选择 2 件套"
                   description="可不佩戴；与 4 件套同套时不重复计入"
                   search-placeholder="搜索驱动盘…"
-                  :items="(driveDiscs as unknown as Array<Record<string, unknown>>)"
+                  :items="(trialTwoPieces as unknown as Array<Record<string, unknown>>)"
                   allow-none
                   none-label="不佩戴"
                   :selected-id="combinedMainStatDraftTwoPieceId"
@@ -4801,7 +4635,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     title="选择 2 件套"
                     description="单选，替换当前 2 件套数值参与排行计算"
                     search-placeholder="搜索驱动盘…"
-                    :items="(driveDiscs as unknown as Array<Record<string, unknown>>)"
+                    :items="(trialTwoPieces as unknown as Array<Record<string, unknown>>)"
                     allow-none
                     none-label="不佩戴"
                     :selected-id="rankingTwoPieceId"
@@ -4816,7 +4650,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <span class="ranking-slot-filter-label">4号</span>
                 <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(4)">全选</button>
                 <button
-                  v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS"
+                  v-for="opt in mainCandidates.slot4MainStat"
                   :key="`rank-4-${opt.id}`"
                   type="button"
                   class="chip chip--compact"
@@ -4830,7 +4664,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <span class="ranking-slot-filter-label">5号</span>
                 <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(5)">全选</button>
                 <button
-                  v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS"
+                  v-for="opt in mainCandidates.slot5MainStat"
                   :key="`rank-5-${opt.id}`"
                   type="button"
                   class="chip chip--compact"
@@ -4844,7 +4678,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <span class="ranking-slot-filter-label">6号</span>
                 <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(6)">全选</button>
                 <button
-                  v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS"
+                  v-for="opt in mainCandidates.slot6MainStat"
                   :key="`rank-6-${opt.id}`"
                   type="button"
                   class="chip chip--compact"
@@ -5485,7 +5319,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
 .opt-header,
 .analysis-owner,
 .solver-head,
-.rule-strip,
+.library-bar,
 .solve-actions,
 .result-head,
 .solver-settings .alloc-fields {
@@ -5617,20 +5451,15 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
   font-size: 0.82rem;
   line-height: 1.55;
 }
-.rule-strip,
-.hypotheses {
-  font-size: 0.87rem;
-}
-.rule-strip label,
-.hypotheses label {
+.library-bar, .conflict-cost {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem;
+  gap: .65rem;
+  margin: .7rem 0;
 }
-.rule-strip input,
-.hypotheses input {
-  margin: 0;
-}
+.library-bar select { width: min(18rem, 100%); }
+.conflict-cost input { width: 5rem; }
 .solver-settings .alloc-fields {
   border-top: 1px solid var(--analysis-line);
   padding-top: 0.85rem;

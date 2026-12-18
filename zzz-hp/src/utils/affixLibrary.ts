@@ -7,6 +7,7 @@ import type {
   BuffSkillTarget,
   BuffStatKey,
 } from '@/types/calculator'
+import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS } from './affixDriveDiscConfig'
 import { AFFIX_VALUE_PER_COUNT } from '@/utils/affixPanelCalc'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
@@ -564,37 +565,21 @@ export function createOptionalAffixLibraryEntries(): AffixLibraryEntry[] {
  *
  */
 export function createDriveDiscMainStatAffixEntries(): AffixLibraryEntry[] {
-  const specs: { slot: 4 | 5 | 6; key: string; field?: AffixPanelDeltaField; statKey?: keyof AffixCounts; label: string; perRoll: number }[] = [
-    // ---- 4 号位 ----
-    { slot: 4, key: 'critDmg', statKey: 'critDmg', label: '爆伤 48%', perRoll: 48 },
-    { slot: 4, key: 'critRate', statKey: 'critRate', label: '暴击 24%', perRoll: 24 },
-    { slot: 4, key: 'externalAtkPercent', statKey: 'atkPercent', label: '局外攻击力 30%', perRoll: 30 },
-    { slot: 4, key: 'externalHpPercent', statKey: 'hpPercent', label: '局外生命值 30%', perRoll: 30 },
-    { slot: 4, key: 'mastery', statKey: 'mastery', label: '精通 92', perRoll: 92 },
-    { slot: 4, key: 'externalDefPercent', statKey: 'defPercent', label: '局外防御力 48%', perRoll: 48 },
-    // ---- 5 号位（增伤 / 穿透率两条来自用户实际用法，2026-09-12 固化为预设）----
-    { slot: 5, key: 'externalAtkPercent', statKey: 'atkPercent', label: '局外攻击力 30%', perRoll: 30 },
-    { slot: 5, key: 'externalHpPercent', statKey: 'hpPercent', label: '局外生命值 30%', perRoll: 30 },
-    { slot: 5, key: 'externalDefPercent', statKey: 'defPercent', label: '局外防御力 48%', perRoll: 48 },
-    { slot: 5, key: 'dmgBonus', field: 'dmgBonus', label: '增伤30%', perRoll: 30 },
-    { slot: 5, key: 'penRate', field: 'penRate', label: '穿透率24%', perRoll: 24 },
-    // ---- 6 号位 ----
-    { slot: 6, key: 'externalAtkPercent', statKey: 'atkPercent', label: '局外攻击力 30%', perRoll: 30 },
-    { slot: 6, key: 'externalHpPercent', statKey: 'hpPercent', label: '局外生命值 30%', perRoll: 30 },
-    { slot: 6, key: 'externalDefPercent', statKey: 'defPercent', label: '局外防御力 48%', perRoll: 48 },
-    { slot: 6, key: 'anomalyControl', field: 'anomalyControl', label: '异常掌控 30%', perRoll: 30 },
-    { slot: 6, key: 'impact', field: 'impact', label: '冲击力 18%', perRoll: 18 },
-    { slot: 6, key: 'energyRegen', field: 'energyRegen', label: '能量恢复 60%', perRoll: 60 },
-  ]
-  return specs.map((spec) => ({
-    id: `main:slot${spec.slot}:${spec.key}`,
-    target: panelTarget(spec.statKey ?? spec.field!),
-    label: spec.label,
-    perRoll: spec.perRoll,
-    cap: 1,
-    group: `${spec.slot}号位`,
-    rollCost: 1,
-    enabledByDefault: true,
+  const slots = [DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS]
+  return slots.flatMap((options, index) => options.map(({ id, label, value }) => {
+    const field = id === 'externalAtkPercent' ? 'atkPercent'
+      : id === 'externalHpPercent' ? 'hpPercent'
+      : id === 'externalDefPercent' ? 'defPercent' : id
+    return {
+      id: 'main:slot' + (index + 4) + ':' + id,
+      target: panelTarget(field),
+      label,
+      perRoll: value,
+      cap: 1,
+      group: (index + 4) + '号位',
+      rollCost: 1,
+      enabledByDefault: true,
+    }
   }))
 }
 
@@ -1591,19 +1576,26 @@ function affixStoreCanBeRewritten(value: unknown): boolean {
 }
 
 /** 读取不得写盘；展示清理结果不能覆盖其他标签刚提交的版本。 */
-export function readAffixLibraryStorageSnapshot(): AffixLibraryStorageSnapshot {
+export interface AffixLibraryStorage {
+  key: string
+  initial: () => AffixLibraryStore
+  validate?: (store: AffixLibraryStore) => boolean
+}
+const originalStorage = { key: AFFIX_LIBRARY_STORAGE_KEY, initial: createDefaultAffixLibraryStore }
+
+export function readAffixLibraryStorageSnapshot(storage: AffixLibraryStorage = originalStorage): AffixLibraryStorageSnapshot {
   let raw: string | null = null
   try {
-    raw = localStorage.getItem(AFFIX_LIBRARY_STORAGE_KEY)
-    if (raw === null) return { raw, store: createDefaultAffixLibraryStore(), readable: true, writable: true }
+    raw = localStorage.getItem(storage.key)
+    if (raw === null) return { raw, store: storage.initial(), readable: true, writable: true }
     const value = migrateAttributeAnomalyNamingDeep(JSON.parse(raw))
     const store = coerceAffixLibraryStore(value)
-    if (store) return {
-      raw, store: stripRetiredHiddenPanelAffixFromDefaultCopy(store),
+    if (store && (!storage.validate || storage.validate(store))) return {
+      raw, store: storage.validate ? store : stripRetiredHiddenPanelAffixFromDefaultCopy(store),
       readable: true, writable: affixStoreCanBeRewritten(value),
     }
   } catch { /* 继续供计算使用默认值，但禁止覆盖原始存档 */ }
-  return { raw, store: createDefaultAffixLibraryStore(), readable: false, writable: false }
+  return { raw, store: storage.initial(), readable: false, writable: false }
 }
 
 export function loadAffixLibraryStore(): AffixLibraryStore {
@@ -1618,12 +1610,13 @@ export type AffixLibraryStorageResult =
 async function commitAffixLibraryMutation(
   mutate: AffixLibraryMutation,
   expected?: AffixLibraryStorageSnapshot,
+  storage: AffixLibraryStorage = originalStorage,
 ): Promise<AffixLibraryStorageResult> {
   const lock = globalThis.navigator?.locks
   if (!lock) return { status: 'failed', error: '当前浏览器无法安全协调词条库写入，本次未保存。' }
   try {
-    return await lock.request(AFFIX_LIBRARY_STORAGE_KEY, (): AffixLibraryStorageResult => {
-      const current = readAffixLibraryStorageSnapshot()
+    return await lock.request(storage.key, (): AffixLibraryStorageResult => {
+      const current = readAffixLibraryStorageSnapshot(storage)
       // 整库原始值包含激活库 ID 和各套内容；切库、同库修改和库列表变化都不可被旧页写回。
       if (expected && expected.raw !== current.raw) {
         return { status: 'conflict', error: '词条库已在其他页面更新，本次没有写入。请重读后在正确的库里重试。' }
@@ -1634,8 +1627,11 @@ async function commitAffixLibraryMutation(
       const next = mutate(current.store)
       if (next.error) return { status: 'failed', error: next.error }
       if (next.store === current.store) return { status: 'saved', snapshot: current }
+      if (storage.validate && !storage.validate(next.store)) {
+        return { status: 'failed', error: '请使用独立的自定义条目和分组，不能覆盖游戏默认库。' }
+      }
       const raw = JSON.stringify(next.store)
-      localStorage.setItem(AFFIX_LIBRARY_STORAGE_KEY, raw)
+      localStorage.setItem(storage.key, raw)
       return { status: 'saved', snapshot: { raw, store: next.store, readable: true, writable: true } }
     })
   } catch {
@@ -1646,8 +1642,9 @@ async function commitAffixLibraryMutation(
 export function commitAffixLibraryStore(
   expected: AffixLibraryStorageSnapshot,
   mutate: AffixLibraryMutation,
+  storage?: AffixLibraryStorage,
 ): Promise<AffixLibraryStorageResult> {
-  return commitAffixLibraryMutation(mutate, expected)
+  return commitAffixLibraryMutation(mutate, expected, storage)
 }
 
 export async function freezeAffixLibrariesWithLock(): Promise<void> {

@@ -5,7 +5,7 @@ import {
   type AffixBenefitRow,
   type AffixBenefitTable,
 } from '@/utils/affixBenefitAnalysis'
-import { formatAffixPerRoll, loadAffixLibraryStore, type AffixLibraryEntry, type AffixLibraryGroup } from '@/utils/affixLibrary'
+import { formatAffixPerRoll, readAffixLibraryStorageSnapshot, type AffixLibraryEntry, type AffixLibraryGroup } from '@/utils/affixLibrary'
 import {
   createDefaultAffixBenefitFilters,
   collectAffixBenefitKnownGroups,
@@ -13,22 +13,19 @@ import {
   pruneAffixBenefitFilters,
   saveAffixBenefitFilters,
 } from '@/utils/affixBenefitFilters'
-import AffixLibraryModal from '@/components/calculator/AffixLibraryModal.vue'
+import { analysisLibraryStorage } from '@/utils/analysisLibrary'
 import { useResizableColumns, type ResizableColumnSpec } from '@/composables/useResizableColumns'
 
 /**
  * 词条收益表（词条功能改造）
  *
  * 每条词条 +N 档的总伤增量、收益率、相对权重。
- * 词条库的编辑与多套库切换收在 `AffixLibraryModal` 里（点「词条库」按钮打开）。
  */
 
 const props = withDefaults(
   defineProps<{
     table: AffixBenefitTable | null
     library: AffixLibraryEntry[]
-    /** 条目 id → 是否参与计算 */
-    enabledIds: string[]
     /** 当前激活库的分组（组名 + 组额度） */
     groups: AffixLibraryGroup[]
     rollsPerStep?: number
@@ -39,7 +36,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{ select: [entryId: string] }>()
 
-const showLibraryModal = ref(false)
+
 
 /**
  * 筛选状态：**进本机存档**（用户 2026-09-13 第 3 条）。
@@ -83,7 +80,7 @@ watch([hiddenGroups, hideNoBenefit], () => {
  * 也不该把「正显示在筛选条上的组合」当成残名剪掉。
  */
 function computeKnownGroupNames(): Set<string> {
-  const names = collectAffixBenefitKnownGroups(loadAffixLibraryStore())
+  const names = collectAffixBenefitKnownGroups(readAffixLibraryStorageSnapshot(analysisLibraryStorage).store)
   for (const group of props.groups) names.add(group.name)
   for (const entry of props.library) names.add(entry.group)
   return names
@@ -330,18 +327,10 @@ function formatWeight(value: number) {
 <template>
   <div class="benefit-workbench">
     <!--
-      筛选条：词条库按钮在行首，其后按组多选 + 隐藏无收益（2026-10-01 用户布局调整）。
       词条多了以后整表太长，分组是现成的分类维度（用户 2026-09-13 口径「做分类显示」）。
     -->
     <div class="toolbar filter-bar">
-      <button
-        type="button"
-        class="chip"
-        :class="{ active: showLibraryModal }"
-        @click="showLibraryModal = true"
-      >
-        词条库（{{ library.length }} 条）
-      </button>
+
       <template v-if="tableGroupNames.length">
         <span class="ctl-label">分组</span>
         <button
@@ -377,17 +366,11 @@ function formatWeight(value: number) {
       </template>
     </div>
 
-    <AffixLibraryModal
-      :open="showLibraryModal"
-      :library="library"
-      :enabled-ids="enabledIds"
-      :groups="groups"
-      @close="showLibraryModal = false"
-    />
+
 
     <p v-if="loading" class="hint">正在计算词条收益…</p>
     <p v-else-if="!table || !table.rows.length" class="hint">
-      没有参与计算的词条。请点右上角「词条库」启用条目。
+      没有参与计算的词条。请点「管理词条库」启用条目。
     </p>
     <template v-else>
       <p class="baseline-line">

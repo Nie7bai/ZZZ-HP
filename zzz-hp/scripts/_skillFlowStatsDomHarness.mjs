@@ -14,6 +14,8 @@ const previousGlobals = new Map()
 for (const name of [
   'window',
   'document',
+  'Document',
+  'ShadowRoot',
   'navigator',
   'Element',
   'HTMLElement',

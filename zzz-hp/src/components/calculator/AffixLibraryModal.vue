@@ -2,7 +2,7 @@
 import InfoTip from '@/components/common/InfoTip.vue'
 import { computed, inject, nextTick, ref, watch } from 'vue'
 import { affixLibrarySessionKey, createAffixLibrarySession } from '@/composables/useAffixLibrarySession'
-import { ensureAffixPresetLoaded, loadAffixPresetScheme } from '@/utils/affixPresetLoader'
+import { GAME_LIBRARY_ID, type resolveAnalysisLibrary } from '@/utils/analysisLibrary'
 import type {
   BuffApplySituation,
   BuffScope,
@@ -22,19 +22,15 @@ import {
   affixEntryConditionSummary,
   affixPerRollUnit,
   createAffixLibraryStateForOrigin,
-  createAffixLibraryStateFromPreset,
   createAffixLibrarySet,
-  defaultAffixPresetSchemeName,
   deleteAffixLibrarySet,
   exportAffixLibrarySet,
   prepareAffixLibraryImport,
   isGainTarget,
-  isUsingServerAffixPreset,
   removeAffixLibraryEntry,
   removeAffixLibraryGroup,
   renameAffixLibraryGroup,
   replaceActiveAffixLibraryState,
-  restoreAffixLibraryDefaults,
   setAffixLibraryEntryEnabled,
   setAffixLibraryGroupCap,
   setAffixLibraryGroupEntryCaps,
@@ -42,7 +38,6 @@ import {
   updateAffixLibraryEntry,
   normalizeAffixScopeForSkillTargets,
   panelTarget,
-  presetAffixSchemesBase,
   renameAffixLibrarySet,
   resolveAffixLibrary,
   resolveAffixLibraryAll,
@@ -69,7 +64,8 @@ import { buildAffixEffectTemplate, type AffixEffectTemplate } from '@/utils/affi
 const props = withDefaults(
   defineProps<{
     open: boolean
-    /** 当前激活库的全部条目（含未参与计算的） */
+    defaults: ReturnType<typeof resolveAnalysisLibrary>['choices']
+    /** 当前库自行添加的条目，默认条目单独只读展示。 */
     library: AffixLibraryEntry[]
     /** 正在参与计算的条目 id */
     enabledIds: string[]
@@ -92,13 +88,6 @@ function onMaskMouseUp(e: MouseEvent) {
 
 const enabledSet = computed(() => new Set(props.enabledIds))
 
-/**
- * 右栏横向分页。
- *
- * `'manage'` = 组管理（首页）；`'__ungrouped__'` = 未分组（**只在真有未分组条目时出现**，
- * 因为预设里所有条目都在组里，平时看不到它；删组或新建未选组的条目时它会冒出来，
- * 否则那些条目会在界面上凭空消失）；其余值 = 组名。
- */
 const UNGROUPED_TAB = '__ungrouped__'
 const activeTab = ref<string>('manage')
 const editingEntryId = ref('')
@@ -107,7 +96,7 @@ watch(activeTab, () => {
   if (editingEntryId.value) cancelEdit()
 })
 
-/** 当前页对应的组名；组管理页与未分组页为 '' */
+/** 组管理页与未分组页没有组名。 */
 const activeGroupName = computed(() =>
   activeTab.value === 'manage' || activeTab.value === UNGROUPED_TAB ? '' : activeTab.value,
 )
@@ -124,9 +113,6 @@ const activeGroup = computed(
   () => props.groups.find((group) => group.name === activeGroupName.value) ?? null,
 )
 
-/** 有未分组条目才给页签 */
-const hasUngrouped = computed(() => props.library.some((entry) => !entry.group))
-
 /** 本页条目是否**全部**已勾选（决定按钮显示「全选」还是「全部取消」） */
 const allVisibleEnabled = computed(
   () => visibleEntries.value.length > 0 && visibleEntries.value.every((e) => enabledSet.value.has(e.id)),
@@ -141,38 +127,6 @@ watch(
   },
 )
 
-// ---------- 高级编辑开关 ----------
-
-/**
- * 高级编辑：关闭时只留「勾选参与 + 调单词条上限」，其余编辑入口一律关掉。
- *
- * 默认**关闭** —— 这是给拿到预设就能用的用户准备的：词条库开箱是一份可用配置，
- * 想改结构的人自己把开关打开（状态记在本机）。
- *
- * 关闭时**不隐藏任何数据**：自定义条目、改过的值照常显示、照常参与计算，
- * 只是输入框不可改。藏起来会变成「看不见的东西在影响伤害」。
- */
-const ADVANCED_EDITING_KEY = 'zzz-hp-affix-library-advanced-editing'
-
-function loadAdvancedEditing(): boolean {
-  try {
-    return localStorage.getItem(ADVANCED_EDITING_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-const advancedEditing = ref(loadAdvancedEditing())
-const simpleMode = computed(() => !advancedEditing.value)
-
-watch(advancedEditing, (on) => {
-  try {
-    localStorage.setItem(ADVANCED_EDITING_KEY, on ? '1' : '0')
-  } catch {
-    /* 存不了就只在本次会话生效 */
-  }
-})
-
 // ---------- 库列表 ----------
 
 const storage = inject(affixLibrarySessionKey, createAffixLibrarySession, true)
@@ -186,18 +140,27 @@ watch(
   (open) => {
     if (!open) return
     storage.reload()
+    cancelNewSet()
+    pendingDeleteId.value = ''
     editingSetId.value = ''
     editingEntryId.value = ''
     resetDraft()
     setMessage.value = ''
     importError.value = ''
-    activeTab.value = 'manage'
-    advancedEditing.value = loadAdvancedEditing()
+    activeTab.value = UNGROUPED_TAB
+
     groupError.value = null
   },
 )
 
 const activeSet = computed(() => activeAffixLibrarySet(store.value))
+const readOnly = computed(() => activeSet.value.id === GAME_LIBRARY_ID)
+watch(() => activeSet.value.id, () => {
+  cancelEdit()
+  activeTab.value = UNGROUPED_TAB
+  groupError.value = null
+  pendingDeleteId.value = ''
+})
 
 /** 每套库的条目概览：全部条数 / 参与计算的条数 */
 function setSummary(id: string): { total: number; enabled: number } {
@@ -220,6 +183,7 @@ function commitStoreChange(change: (base: AffixLibraryStore) => AffixLibraryStor
 }
 
 function saveContent(change: (state: AffixLibraryState) => AffixLibraryState) {
+  if (readOnly.value) return Promise.resolve(false)
   return commitStoreChange((base) =>
     replaceActiveAffixLibraryState(base, change(activeAffixLibrarySet(base).state)),
   )
@@ -231,7 +195,7 @@ function reloadLibrary() {
   pendingDeleteId.value = ''
   cancelNewSet()
   cancelEdit()
-  activeTab.value = 'manage'
+  activeTab.value = UNGROUPED_TAB
   newGroupDraftName.value = ''
   setDraftName.value = ''
   groupError.value = null
@@ -281,112 +245,21 @@ const newSetMode = ref(false)
 const newSetName = ref('')
 const newSetInputRef = ref<HTMLInputElement | null>(null)
 
-/**
- * 新建库的起点（用户 2026-09-12 口径：新建时给用户选；2026-09-13：**新建完毕就冻结**）。
- *
- * 起点两类：**空配置** 或 **复制某一套官方预设方案**（用户 2026-09-13「要选到新方案」）。
- * 「复制」时把选中那套方案**整份**搬进本库，此后官方怎么改都与本库无关
- * （用户口径「你不独立，怎么跟官方维护」）。界面上空配置排前面。
- */
-const EMPTY_SET_SOURCE = '__empty__'
-
-/** 当前选中的起点：`EMPTY_SET_SOURCE` 或某个方案名 */
-const newSetSource = ref<string>(EMPTY_SET_SOURCE)
-
-/** 用户是否亲手点过起点（点过就不再被「快照到手」自动改成默认方案） */
-const newSetSourceTouched = ref(false)
-
-/** 正在取官方那份预设（新建「预设词条方案」时先取到再冻结，取的过程里按钮禁用） */
-const newSetBusy = ref(false)
-
-/** 服务端现有的方案（空数组 = 还没拿到快照） */
-const schemeOptions = computed(() => presetAffixSchemesBase())
-
-/** 默认方案名（新建面板的预选项） */
-const defaultSchemeName = computed(() => defaultAffixPresetSchemeName())
-
-/**
- * 选中的方案没了（管理员删了方案）就退回默认方案 —— 否则确定时会对着一套不存在的方案发请求。
- */
-watch(schemeOptions, (list) => {
-  if (!list.length) return
-  if (newSetSource.value === EMPTY_SET_SOURCE) return
-  if (!list.some((scheme) => scheme.name === newSetSource.value)) {
-    newSetSource.value = defaultSchemeName.value
-  }
-})
-
 function startNewSet() {
   newSetMode.value = true
   newSetName.value = ''
-  newSetSourceTouched.value = false
-  newSetSource.value = schemeOptions.value.length ? defaultSchemeName.value : EMPTY_SET_SOURCE
-  /**
-   * 提前把官方那份拉起来：点「确定」时多半已在手，新建就是当场冻结，不用等。
-   * 拉到手才知道有哪些方案 —— 用户没自己点过的话，选中默认方案。
-   */
-  void ensureAffixPresetLoaded().then(() => {
-    if (!newSetSourceTouched.value) newSetSource.value = defaultSchemeName.value
-  })
   void nextTick(() => newSetInputRef.value?.focus())
 }
 
-/**
- * 确定新建：**新建完毕就冻结** —— 先把选中的那套方案取到，再当场整份复制进新库。
- *
- * 为什么等取到才建：新建那一刻要冻的是**官方**那份；若官方还没取到就复制，冻进去的是
- * 代码兜底，与官方对不上且之后不再纠正（用户 2026-09-13「肯定有偏差的」）。
- * 取不到就**不建**，如实告诉用户（可以改用空配置）。
- *
- * 「默认方案」走已经在手的那份（`createAffixLibraryStateForOrigin('copy')`）；
- * 其他方案现拉一份（`loadAffixPresetScheme`，不污染全局快照 —— 那份是计算页在用的）。
- */
 async function commitNewSet() {
-  if (newSetBusy.value || storageBusy.value) return
-  const expected = storage.snapshot.value
-  const name = newSetName.value.trim() || '新建词条库'
-  const source = newSetSource.value
-  let presetState: AffixLibraryState | null = null
-
-  if (source !== EMPTY_SET_SOURCE) {
-    newSetBusy.value = true
-    try {
-      if (source === defaultSchemeName.value) {
-        await ensureAffixPresetLoaded()
-        if (!isUsingServerAffixPreset()) {
-          setMessage.value = '拿不到官方预设（服务器没响应），暂时没法复制一份；可以先用「空配置」'
-          return
-        }
-      } else {
-        try {
-          const snapshot = await loadAffixPresetScheme(source)
-          presetState = createAffixLibraryStateFromPreset(snapshot.entries, snapshot.groups)
-        } catch {
-          setMessage.value = `拿不到方案「${source}」（服务器没响应），暂时没法复制；可以先用「空配置」`
-          return
-        }
-      }
-    } finally {
-      newSetBusy.value = false
-    }
+  const name = newSetName.value.trim()
+  if (!name || store.value.sets.some(s => s.name === name)) {
+    setMessage.value = '请输入未使用的库名'
+    return
   }
-
-  if (expected !== storage.snapshot.value) return
-  if (!await commitStoreChange((base) =>
-    createAffixLibrarySet(
-      base,
-      name,
-      presetState ??
-        createAffixLibraryStateForOrigin(source === EMPTY_SET_SOURCE ? 'empty' : 'copy'),
-    ),
-  )) return
-  newSetMode.value = false
-  newSetName.value = ''
-  cancelEdit()
-  setMessage.value =
-    source === EMPTY_SET_SOURCE
-      ? `已新建空配置库「${name}」并切了过去`
-      : `已新建「${name}」并切了过去（复制自「${source}」）`
+  if (await commitStoreChange(base =>
+    createAffixLibrarySet(base, name, createAffixLibraryStateForOrigin('empty')),
+  )) cancelNewSet()
 }
 
 function cancelNewSet() {
@@ -478,7 +351,14 @@ async function onFilePicked(event: Event) {
 async function applyImport(json: string) {
   setMessage.value = ''
   importError.value = ''
-  if (!await storage.save((base) => prepareAffixLibraryImport(base, json, 'new'))) return
+  if (!await storage.save((base) => {
+    const result = prepareAffixLibraryImport(base, json, 'new')
+    if (result.error) return result
+    if (activeAffixLibrarySet(result.store).state.origin !== 'empty') {
+      return { store: base, error: '旧版预设库不支持导入，请选择新版自定义词条库文件。' }
+    }
+    return result
+  })) return
   cancelEdit()
   setMessage.value = `已导入为新库「${activeSet.value.name}」`
 }
@@ -489,7 +369,7 @@ async function onToggleEntry(entryId: string, event: Event) {
   const input = event.target as HTMLInputElement
   const enabled = input.checked
   if (!await saveContent((state) => setAffixLibraryEntryEnabled(state, entryId, enabled))) {
-    input.checked = enabledSet.value.has(entryId)
+    input.checked = !enabled
   }
 }
 
@@ -514,24 +394,6 @@ function toggleAllVisible() {
   if (!ids.length) return
   const next = !allVisibleEnabled.value
   void saveContent((state) => ids.reduce((value, id) => setAffixLibraryEntryEnabled(value, id, next), state))
-}
-
-/**
- * 恢复默认：独立库要按**当前官方预设**重新复制一份，因此同样得先拿到官方那份；
- * 拿不到就不动手（免得把代码兜底冻成「官方」），并如实说明。
- */
-async function onRestoreDefaults() {
-  const expected = storage.snapshot.value
-  if (activeSet.value.state.origin === 'copy' && !isUsingServerAffixPreset()) {
-    await ensureAffixPresetLoaded()
-    if (!isUsingServerAffixPreset()) {
-      setMessage.value = '拿不到官方预设（服务器没响应），暂时没法恢复默认'
-      return
-    }
-  }
-  if (expected === storage.snapshot.value) {
-    await saveContent((state) => restoreAffixLibraryDefaults(state.origin))
-  }
 }
 
 // ---------- 分组（组名 + 组额度） ----------
@@ -793,8 +655,8 @@ async function submitForm() {
             <div class="pane-head">
               <span class="pane-title">我的词条库（{{ store.sets.length }}）</span>
               <InfoTip
-                label="官方预设说明"
-                text="官方预设在服务器上、仅由管理员维护。你新建时可以复制其中的预设方案用于快速创建；新建后存于本机浏览器，后续由你维护。"
+                label="词条库说明"
+                text="自定义库自动包含游戏默认条目，可以停用默认条目并添加自定义条目。只保存在当前浏览器。"
               />
               <button type="button" class="mini-btn" @click="startNewSet">+ 新建</button>
             </div>
@@ -813,47 +675,11 @@ async function submitForm() {
                 @keyup.esc="cancelNewSet"
               />
 
-              <p class="option-caption">从哪来：</p>
-              <label class="origin-option">
-                <input
-                  v-model="newSetSource"
-                  type="radio"
-                  :value="EMPTY_SET_SOURCE"
-                  @change="newSetSourceTouched = true"
-                />
-                <span class="origin-body">
-                  <strong>空配置</strong>
-                  <span class="origin-desc">不加载官方预设，条目与分组都自己建</span>
-                </span>
-              </label>
-
-              <!-- 官方预设有几套方案就列几项（用户 2026-09-13「要选到新方案」） -->
-              <label
-                v-for="scheme in schemeOptions"
-                :key="scheme.name"
-                class="origin-option"
-              >
-                <input
-                  v-model="newSetSource"
-                  type="radio"
-                  :value="scheme.name"
-                  @change="newSetSourceTouched = true"
-                />
-                <span class="origin-body">
-                  <strong>预设词条方案「{{ scheme.name }}」</strong>
-                </span>
-              </label>
-
-              <!-- 快照还没到手：如实说没有方案可选，不假装有 -->
-              <p v-if="!schemeOptions.length" class="origin-desc origin-desc--hint">
-                还没拿到官方预设（服务器没响应），暂时看不到可复制的方案；可以先用「空配置」
-              </p>
-
               <div class="set-new-actions">
-                <button type="button" class="mini-btn ok" :disabled="newSetBusy" @click="commitNewSet">
-                  {{ newSetBusy ? '取官方预设…' : '确定' }}
+                <button type="button" class="mini-btn ok" :disabled="storageBusy" @click="commitNewSet">
+                  {{ storageBusy ? '保存中…' : '确定' }}
                 </button>
-                <button type="button" class="mini-btn" :disabled="newSetBusy" @click="cancelNewSet">
+                <button type="button" class="mini-btn" :disabled="storageBusy" @click="cancelNewSet">
                   取消
                 </button>
               </div>
@@ -882,19 +708,15 @@ async function submitForm() {
                 <template v-else>
                   <button type="button" class="set-main" @click="switchSet(set.id)">
                     <span class="set-name">{{ set.name }}</span>
-                    <span class="set-meta">
-                      {{ setSummary(set.id).enabled }} / {{ setSummary(set.id).total }} 条参与
+                    <span v-if="set.id !== GAME_LIBRARY_ID" class="set-meta">
+                      {{ setSummary(set.id).enabled }} / {{ setSummary(set.id).total }} 条自定义参与
                     </span>
                   </button>
-                  <!-- 空配置的库标一下，免得日后忘了它是从零搭的 -->
-                  <span v-if="set.state.origin === 'empty'" class="set-badge set-badge--muted">
-                    空配置
-                  </span>
                   <span v-if="set.id === store.activeId" class="set-badge">使用中</span>
                   <button
                     type="button"
                     class="mini-btn icon"
-                    title="重命名"
+                    v-if="set.id !== GAME_LIBRARY_ID" title="重命名"
                     @click.stop="startRename(set.id)"
                   >
                     改名
@@ -902,7 +724,7 @@ async function submitForm() {
                   <button
                     type="button"
                     class="mini-btn icon danger"
-                    title="删除该库"
+                    v-if="set.id !== GAME_LIBRARY_ID" title="删除该库"
                     :disabled="store.sets.length <= 1"
                     @click.stop="startDeleteSet(set.id)"
                   >
@@ -919,7 +741,7 @@ async function submitForm() {
             </p>
 
             <div class="pane-actions">
-              <button type="button" class="mini-btn" @click="exportCurrent">导出当前库</button>
+              <button v-if="!readOnly" type="button" class="mini-btn" @click="exportCurrent">导出当前库</button>
               <button type="button" class="mini-btn" @click="triggerImport">导入为新库</button>
             </div>
             <input
@@ -948,12 +770,20 @@ async function submitForm() {
           <section class="entry-pane">
             <div class="pane-head">
               <span class="pane-title">「{{ activeSet.name }}」</span>
-              <label class="advanced-switch" title="关闭后只能勾选参与与调整单词条上限">
-                <input v-model="advancedEditing" type="checkbox" />
-                <span>高级编辑</span>
-              </label>
             </div>
-
+            <details class="default-options" :open="readOnly">
+              <summary>游戏默认条目 · {{ readOnly ? '只读' : '可停用' }}</summary>
+              <p>{{ readOnly ? '新建自定义库后可停用默认条目或添加词条。' : '取消勾选可排除候选，不会移除当前已穿戴的属性。' }}</p>
+              <details v-for="group in defaults" :key="group.name">
+                <summary>{{ group.name }} · {{ group.items.filter(item => item.enabled).length }}/{{ group.items.length }}</summary>
+                <label v-for="item in group.items" :key="item.id">
+                  <input v-if="!readOnly" type="checkbox" :checked="item.enabled" :disabled="storageBusy"
+                    :data-entry="item.id" @change="onToggleEntry(item.id, $event)" />
+                  <strong>{{ item.label }}</strong><span>{{ item.detail }}</span>
+                </label>
+              </details>
+            </details>
+            <template v-if="!readOnly">
             <div class="tab-strip" role="tablist">
               <button
                 type="button"
@@ -978,7 +808,7 @@ async function submitForm() {
                 {{ group.name }}
               </button>
               <button
-                v-if="hasUngrouped"
+
                 type="button"
                 class="chip"
                 :class="{ active: activeTab === UNGROUPED_TAB }"
@@ -986,7 +816,7 @@ async function submitForm() {
                 :aria-selected="activeTab === UNGROUPED_TAB"
                 @click="activeTab = UNGROUPED_TAB"
               >
-                未分组
+                自定义词条（未分组）
               </button>
             </div>
 
@@ -1028,7 +858,7 @@ async function submitForm() {
               </button>
             </div>
 
-            <!-- 批量改本组单词条上限：简单模式也显示（单词条上限在简单模式下本就能逐条调）
+            <!-- 批量改本组单词条上限。
                  输入框**故意不预填**：它是一次性动作的入参，当前状态由右边「本组当前」说。
                  ⚠️ 这里**不能**用 `v-model.lazy`（2026-09-17 用户真机：填了数字直接点按钮没反应）：
                  lazy 只在失焦/回车时提交 → 按钮处于禁用态 → 禁用按钮既不接收点击、又不会让输入框失焦
@@ -1101,7 +931,6 @@ async function submitForm() {
                       <input
                         class="inline-input"
                         :value="entry.label"
-                        :disabled="simpleMode"
                         @change="
                           onUpdateEntry(entry.id, {
                             label: ($event.target as HTMLInputElement).value,
@@ -1125,7 +954,6 @@ async function submitForm() {
                           type="number"
                           step="0.1"
                           :value="entry.perRoll"
-                          :disabled="simpleMode"
                           @change="
                             onUpdateEntry(entry.id, {
                               perRoll: Number(($event.target as HTMLInputElement).value),
@@ -1154,7 +982,6 @@ async function submitForm() {
                       <select
                         class="inline-input"
                         :value="entry.group"
-                        :disabled="simpleMode"
                         @change="onPickGroup(entry.id, ($event.target as HTMLSelectElement).value)"
                       >
                         <option value="">空=自由</option>
@@ -1165,7 +992,6 @@ async function submitForm() {
                     </td>
                     <td class="actions-cell">
                       <button
-                        v-if="!simpleMode"
                         type="button"
                         class="edit-btn"
                         :title="editingEntryId === entry.id ? '取消修改，回到新增' : '用下方表单改这条'"
@@ -1177,7 +1003,6 @@ async function submitForm() {
                         type="button"
                         class="del-btn"
                         title="删除该条目（默认条目可用「恢复默认」找回）"
-                        :disabled="simpleMode"
                         @click="onRemoveEntry(entry.id)"
                       >
                         ×
@@ -1189,7 +1014,7 @@ async function submitForm() {
               </table>
             </div>
 
-            <div v-if="activeTab !== 'manage' && !simpleMode" class="add-entry">
+            <div v-if="activeTab !== 'manage'" class="add-entry">
               <h5>{{ editingEntryId ? '修改词条' : '新增词条' }}</h5>
               <AffixLibraryEntryFields
                 :entry="draft"
@@ -1237,7 +1062,6 @@ async function submitForm() {
                           class="inline-input"
                           type="text"
                           :value="group.name"
-                          :disabled="simpleMode"
                           @change="onRenameGroup(group.name, $event)"
                         />
                       </td>
@@ -1249,7 +1073,6 @@ async function submitForm() {
                           step="1"
                           :value="group.cap"
                           title="组内各条档数之和的上限；0 = 不限"
-                          :disabled="simpleMode"
                           @change="
                             onSetGroupCap(
                               group.name,
@@ -1264,7 +1087,6 @@ async function submitForm() {
                             type="checkbox"
                             aria-label="不占词条数"
                             :checked="group.excludedFromTotalRolls === true"
-                            :disabled="simpleMode"
                             @change="
                               onSetGroupExcluded(
                                 group.name,
@@ -1282,7 +1104,6 @@ async function submitForm() {
                           type="button"
                           class="del-btn"
                           title="只删这个分组，组内条目会变回未分组"
-                          :disabled="simpleMode"
                           @click="onRemoveGroup(group.name)"
                         >
                           ×
@@ -1299,7 +1120,7 @@ async function submitForm() {
                 </table>
               </div>
 
-              <div v-if="!simpleMode" class="add-entry">
+              <div class="add-entry">
                 <h5>新建分组</h5>
                 <div class="add-grid">
                   <label>
@@ -1323,26 +1144,12 @@ async function submitForm() {
               </div>
 
               <p v-if="groupError" class="err">{{ groupError }}</p>
-              <p v-if="simpleMode" class="footnote">
-                当前是只读模式：可以勾选条目、调单词条上限；新建 / 删除 / 改名分组、
-                改组额度需要先勾上右上角的「高级编辑」。
-              </p>
-
               <InfoTip
-                v-else
                 label="删分组说明"
                 text="删分组只删组本身，组内条目会变回未分组（条目不会被删掉）。条目在「词条」页的下拉里选组，额度不够时求解器会少分配档数。"
               />
-              <div class="pane-actions">
-                <button
-                  type="button"
-                  class="mini-btn"
-                  title="把整份词条库恢复成预设（自建条目与所有改动都会没）"
-                  @click="onRestoreDefaults"
-                >
-                  恢复默认
-                </button>
-              </div>
+
+            </template>
             </template>
           </section>
         </div>
@@ -1352,6 +1159,12 @@ async function submitForm() {
 </template>
 
 <style scoped>
+.default-options { padding: .7rem; background: var(--analysis-soft, #8881); border-radius: .65rem; overflow: auto; max-height: 40vh; flex-shrink: 0; }
+.default-options summary { padding: .35rem; cursor: pointer; font-weight: 600; }
+.default-options label { display: flex; gap: .7rem; align-items: baseline; padding: .4rem; }
+.default-options strong { min-width: 8rem; }
+.default-options span, .default-options p { opacity: .8; font-size: .85rem; }
+
 .affix-library-overlay {
   position: fixed;
   inset: 0;
@@ -1472,18 +1285,6 @@ async function submitForm() {
   flex-shrink: 0;
 }
 
-/* 高级编辑开关 */
-.advanced-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  font-size: 0.76rem;
-  color: #9aa3b0;
-  margin-left: auto;
-  cursor: pointer;
-  user-select: none;
-}
-
 /* 组页首行：组名 + 额度 */
 .group-head {
   display: flex;
@@ -1565,7 +1366,6 @@ async function submitForm() {
   padding: 0.6rem 0.45rem;
 }
 
-/* 常驻说明：官方预设是底料，列表里看不到它 —— 不写一句会被当成 bug */
 
 .set-new-panel {
   display: flex;
@@ -1577,45 +1377,6 @@ async function submitForm() {
   padding: 0.45rem;
   margin-bottom: 0.35rem;
   background: #14181f;
-}
-
-.option-caption {
-  margin: 0;
-  font-size: 0.72rem;
-  color: #8b94a1;
-}
-
-.origin-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.4rem;
-  font-size: 0.74rem;
-  color: #cdd3dc;
-  cursor: pointer;
-}
-
-.origin-option input[type='radio'] {
-  margin-top: 0.15rem;
-  flex-shrink: 0;
-}
-
-.origin-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-  min-width: 0;
-}
-
-.origin-desc {
-  font-size: 0.68rem;
-  line-height: 1.4;
-  color: #7d8694;
-}
-
-/* 「还没拿到预设」这类提示：不跟真选项抢注意力，但要说清为什么没得选 */
-.origin-desc--hint {
-  margin: 0;
-  padding-top: 0.1rem;
 }
 
 .set-new-actions {

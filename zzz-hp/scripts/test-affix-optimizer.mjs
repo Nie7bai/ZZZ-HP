@@ -2069,8 +2069,8 @@ console.log('\n[防御交叉] 24+8、固穿重测、初始门槛、B 截顶、�
         !/batchEntryCap\.value =/.test(modalSource) &&
         !/v-model\.lazy\.number="batchEntryCap/.test(modalSource),
       '空值 → 禁用；没有预填逻辑')
-    check('收益表挂载词条库；编辑由弹窗与页面共用的存储会话负责',
-      benefitSource.includes('<AffixLibraryModal') &&
+    check('配装分析共用词条库；编辑由弹窗与页面共用的存储会话负责',
+      !benefitSource.includes('<AffixLibraryModal') && sectionSource.includes('<AffixLibraryModal') &&
         modalSource.includes('inject(affixLibrarySessionKey, createAffixLibrarySession, true)') &&
         sectionSource.includes('provide(affixLibrarySessionKey, affixLibrarySession)'),
       '入口还在，且不再经过另一份可能过时的页面状态')
@@ -2079,7 +2079,7 @@ console.log('\n[防御交叉] 24+8、固穿重测、初始门槛、B 截顶、�
       '两种口径都在模板/计算里')
     check('批量上限按当前库会话落盘，计算页从同一快照读取',
       modalSource.includes('replaceActiveAffixLibraryState(base, change(activeAffixLibrarySet(base).state))') &&
-        sectionSource.includes('activeAffixLibrarySet(affixLibrarySession.snapshot.value.store).state'),
+        sectionSource.includes('activeAffixLibrarySet(affixLibrarySession.snapshot.value.store)') && sectionSource.includes('resolveAnalysisLibrary(activeLibrary.value'),
       '按钮 → 当前库写入 → 同一快照重算')
   }
 

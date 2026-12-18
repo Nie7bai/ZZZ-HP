@@ -17,6 +17,8 @@ interface TheoryOptions extends Partial<AffixSearchParams> {
   enabledIds: string[]
   extraCost: number
   maxTotalRolls: number
+  fourIds?: string[]
+  twoIds?: string[]
   fourId?: string
   twoId?: string
   custom?: AffixLibraryEntry[]
@@ -48,9 +50,10 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const ctx = withConstraintEvents(input.ctx, attributeLimits)
   const attributeBaseline = evaluateAffixCounts(ctx, createEmptyAffixCounts())
   const ids = ctx.driveDiscs.map(d => d.id).filter(id => id !== 'none')
-  const choices = (lock?: string) => ids.filter(id => !lock || id === lock)
-  let fours = choices(input.fourId)
-  let twos = choices(input.twoId)
+  const choices = (allowed?: string[], lock?: string) =>
+    ids.filter(id => (!allowed || allowed.includes(id)) && (!lock || id === lock))
+  let fours = choices(input.fourIds, input.fourId)
+  let twos = choices(input.twoIds, input.twoId)
   const initialFour = fours.find(id => id === ctx.driveDiscSelection.fourPieceDriveDiscId && twos.some(t => t !== id))
     ?? fours.find(id => twos.some(t => t !== id))
   const initialTwo = twos.find(id => id !== initialFour && id === ctx.driveDiscSelection.twoPieceDriveDiscId)
@@ -63,12 +66,13 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   }))
   const mains = [...new Map(branches.flatMap(b => b.entries).map(e => [e.id, e])).values()]
   const taxes = [...new Map(branches.flatMap(b => b.entryCapTaxes).map(t => [t.whenEntryId, t])).values()]
-  const customGroup = (group: string) => '假设 · ' + group
-  const entries = [...mains, ...custom.filter(e => e.group).map(e => ({ ...e, group: customGroup(e.group) }))]
+  const entries = [...mains, ...custom]
   const requiredGroups = ['4号位', '5号位', '6号位']
-  const groupCaps = { ...gameAffixGroupCaps(maxTotalRolls),
-    ...Object.fromEntries(custom.map(e => [customGroup(e.group), input.groupCaps?.[e.group] ?? 0])) }
-  const freeRollGroups = [...requiredGroups, ...(input.freeRollGroups ?? []).map(customGroup)]
+  for (const group of requiredGroups) {
+    if (!mains.some(entry => entry.group === group)) throw new Error('请在词条库中启用至少一个' + group + '主属性。')
+  }
+  const groupCaps = { ...input.groupCaps, ...gameAffixGroupCaps(maxTotalRolls) }
+  const freeRollGroups = [...requiredGroups, ...(input.freeRollGroups ?? [])]
   const pairOf = (fourPieceDriveDiscId: string, twoPieceDriveDiscId: string) =>
     ({ fourPieceDriveDiscId, twoPieceDriveDiscId })
   const check = () => {

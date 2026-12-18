@@ -37,13 +37,7 @@ import '@/components/admin/calculator/adminCalculatorPanel.css'
 /**
  * 官方预设词条库（管理侧唯一编辑入口）
  *
- * 口径（用户 2026-09-12 / 2026-09-13）：
- * - 官方预设的**唯一来源＝数据库**；用户侧只读，他们能复制一份到自己浏览器里改，改不回这里；
- * - 用户一旦复制走，那份就是**冻结的副本** —— 这里怎么改都影响不到它，改动只对
- *   **之后新建**的库生效（前端 `convertAffixLibraryStateToCopy`，见手册步骤 35 / 44）；
- * - 界面与用户侧那张表**同一套样子**（组管理 / 分组页 / 行内编辑 / 新增表单）——
- *   用户 2026-09-13「你就跟用户侧的差不多嘛」。用户侧那份是成品，**本目录之外不许动**；
- * - 管理侧**不设「高级编辑」开关**：管理员要用的字段一次全给（用户 2026-09-13「当然是全开的」）。
+ * 旧版预设独立维护，新版配装分析不从这里读取条目。
  *
  * ## 编辑模型：草稿 + 保存（用户 2026-09-13「要有保存按钮」）
  *
@@ -1252,7 +1246,7 @@ onMounted(() => {
     <header class="panel-header">
       <h2 class="panel-title">官方预设词条库</h2>
       <p class="panel-desc">
-        用户侧会复制走一份，改不回这里；已复制的副本不受之后改动影响。点「保存」才写库。
+        此处维护旧版预设，保存不会改变配装分析的游戏默认库或自定义库。
       </p>
     </header>
 
@@ -1260,7 +1254,7 @@ onMounted(() => {
     <p v-else-if="error && !loaded" class="form-error">{{ error }}</p>
 
     <template v-else>
-      <!-- 方案（多套官方预设）：用户侧拿的是「默认」那一套 -->
+      <!-- 旧版预设 -->
       <div class="scheme-bar">
         <span class="scheme-label">方案</span>
         <button
@@ -1270,7 +1264,7 @@ onMounted(() => {
           class="chip"
           :class="{ active: item.name === activeScheme }"
           :disabled="busy || schemeBusy"
-          :title="`${item.entryCount} 条${item.isDefault ? '（默认方案：用户侧拿到的就是这一套）' : ''}`"
+          :title="`${item.entryCount} 条${item.isDefault ? '（默认方案：旧版预设）' : ''}`"
           @click="switchScheme(item.name)"
         >
           {{ item.name }}<span class="scheme-count">{{ item.entryCount }}</span>
@@ -1324,7 +1318,7 @@ onMounted(() => {
           :disabled="busy || schemeBusy || isDefaultScheme"
           :title="
             isDefaultScheme
-              ? '默认方案决定用户侧拿到哪一份预设，不能删除'
+              ? '默认预设不能删除'
               : '删掉当前这套方案的条目与分组，不能撤销'
           "
           @click="removeActiveScheme"
@@ -1563,7 +1557,7 @@ onMounted(() => {
             </colgroup>
             <thead>
               <tr>
-                <th class="th-admin-only" title="用户侧拿到时默认是否启用。用户侧不能改这里">
+                <th class="th-admin-only" title="旧版预设内的默认启用状态">
                   默认启用
                 </th>
                 <th title="给用户看的名字">名称</th>
@@ -1701,7 +1695,7 @@ onMounted(() => {
 
           <div class="add-entry-notes">
             <p class="footnote">
-              新增先进草稿，点「保存」才写库。ID 按分组 / 目标 / 每档自动生成；已复制走的用户库不受影响。
+              新增先进草稿，点「保存」才写库。ID 按分组 / 目标 / 每档自动生成。
             </p>
             <ul class="id-rules">
               <li v-for="rule in ENTRY_ID_RULES" :key="rule.match">

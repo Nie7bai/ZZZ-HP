@@ -59,28 +59,55 @@ try {
   expectUnavailable('allocation', /尚未计算/)
   expectUnavailable('sweep', /尚未计算/)
   await tab('最优求解')
-  await click('.rule-strip input')
+  assert.ok(view.one('.attribute-limits').compareDocumentPosition(view.one('.solver-settings')) & 4)
+  assert.equal(view.one('.rule-strip'), null)
+  const openLibrary = () => click('.library-bar button')
+  const closeLibrary = () => click('.affix-library-modal .close-btn')
+  await openLibrary()
+  assert.equal(document.querySelector('.default-options input'), null)
+  await click('.set-pane button', '+ 新建')
+  const name = document.querySelector('.set-new-panel input')
+  name.value = '自定义测试'
+  name.dispatchEvent(new window.Event('input', { bubbles: true }))
+  await click('.set-new-actions button', '确定')
+  assert.equal(view.one('#analysis-library').selectedOptions[0].textContent, '自定义测试')
+  await closeLibrary()
+  assert.ok(view.one('.library-bar'))
+  const picker = view.one('#analysis-library')
+  async function pick(id) {
+    picker.value = id
+    picker.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await view.settle()
+    assert.equal(picker.value, id)
+  }
+  const customId = picker.value
   await solve()
   const original = view.one('.overview').textContent
   assert.ok(source && display)
-  async function setCost(value) {
-    await click('.rule-strip button', '编辑游戏规则')
-    const cost = document.querySelector('.game-rules-modal .x-field input')
-    cost.value = value
-    cost.dispatchEvent(new window.Event('change', { bubbles: true }))
-    await click('.game-rules-modal .close-btn')
+  async function toggleDefault() {
+    await openLibrary()
+    const target = '.default-options input[data-entry="substat:hpFlat"]'
+    const before = document.querySelector(target).checked
+    await click(target)
+    assert.equal(document.querySelector(target).checked, !before)
+    assert.equal(document.querySelector('.default-options input[type=number]'), null)
+    await closeLibrary()
   }
-  await setCost('7')
+  await toggleDefault()
+  assert.ok(stale())
+  await pick('game')
+  assert.ok(!stale())
+  await pick(customId)
   assert.ok(stale())
   assert.equal(source, null)
   assert.equal(display, null)
   expectUnavailable('allocation', /结果已过期/)
   expectUnavailable('sweep', /尚未计算/)
-  await click('.rule-strip input')
+  await toggleDefault()
   await click('.solve-primary')
   await click('.solve-actions button', '停止求解')
-  assert.equal(view.one('.overview'), null)
-  await click('.rule-strip input')
+  assert.equal(view.one('.overview').textContent, original)
+  await toggleDefault()
   assert.equal(view.one('.overview').textContent, original)
   assert.ok(stale())
   await solve()
@@ -124,7 +151,7 @@ try {
     for (const label of ['', '最优求解', '词条收益', '最优求解', '词条配比分析']) {
       if (label) await tab(label)
       if (label === '最优求解' && options.sweep) {
-        await setCost('6')
+        await toggleDefault()
         assert.ok(stale())
         assert.equal(source, null)
         assert.equal(display, null)
@@ -134,7 +161,7 @@ try {
         await click('.solve-primary')
         await click('.solve-actions button', '停止求解')
         assert.equal(snapshot(), expected)
-        await setCost('7')
+        await toggleDefault()
         assert.ok(!stale())
       }
       assert.equal(JSON.stringify([source, display]), published)
