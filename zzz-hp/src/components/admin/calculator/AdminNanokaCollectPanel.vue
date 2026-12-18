@@ -137,7 +137,7 @@ const STATUS_LABELS: Record<NanokaFieldStatus, string> = {
 /** 状态人话解释（界面上直接展示，避免只有 status 名看不出该不该勾） */
 const STATUS_HINTS: Record<NanokaFieldStatus, string> = {
   insert: '库里没有这个 id，可整条新增',
-  fill: '库里该字段为空（0 / 缺失），可补写，不会覆盖已有数值',
+  fill: '可补写空缺。角色次要属性的 0 是有效值，改动需手动勾选。',
   conflict: '库里该字段非空且与 nanoka 不同：默认不勾选，勾选即用 nanoka 值覆盖',
   equal: '与库现值一致，无需动作（不可勾选）',
   exists: '同 id 记录已存在，后端会跳过新增（不可勾选）',
@@ -163,8 +163,8 @@ const ACTION_GROUPS: { action: NanokaEntryAction; title: string; hint: string }[
   },
   {
     action: 'overwrite',
-    title: '需覆盖',
-    hint: '替换已有数值，默认不勾选。',
+    title: '字段差异',
+    hint: '默认勾选可补空缺的字段，已有数值需手动确认覆盖。',
   },
 ]
 
@@ -783,18 +783,19 @@ function readBuildTag(manifest: unknown): string {
 
 function buildScanRows(result: NanokaScanResult): ScanPickRow[] {
   const rows: ScanPickRow[] = []
-  for (const item of result.missingAgents) {
+  for (const item of [...result.missingAgents, ...(result.existingAgents ?? [])]) {
+    const existing = 'localId' in item
     const traits = [item.element, item.profession].filter(Boolean).join(' / ')
     rows.push({
       key: `agent:${item.nanokaId}`,
       kind: 'agent',
       nanokaId: item.nanokaId,
       label: item.zh || item.code || item.nanokaId,
-      meta: `${item.code || '（索引缺 code）'} · ${traits || '职业待定'}${
+      meta: `${existing ? '已有角色 · 核对次要属性' : '新增角色'} · ${item.code || '（索引缺 code）'} · ${traits || '职业待定'}${
         item.rarity ? ` · ${item.rarity}★` : ''
       }`,
       source: item,
-      checked: true,
+      checked: !existing,
       status: 'pending',
       error: '',
       entry: null,
@@ -881,13 +882,16 @@ async function runScan() {
 async function pushCollectedToPreview() {
   if (disposed) return
   const agents: Record<string, unknown>[] = []
+  const existingAgents: Record<string, unknown>[] = []
   const wengines: Record<string, unknown>[] = []
   for (const row of scanRows.value) {
-    if (row.status !== 'done' || !row.entry) continue
-    if (row.kind === 'agent') agents.push(row.entry)
+    if (!row.checked || row.status !== 'done' || !row.entry) continue
+    if (row.kind === 'agent' && 'localId' in row.source) {
+      existingAgents.push({ localId: row.source.localId, basePanel: row.entry.basePanel })
+    } else if (row.kind === 'agent') agents.push(row.entry)
     else wengines.push(row.entry)
   }
-  if (!agents.length && !wengines.length) {
+  if (!agents.length && !existingAgents.length && !wengines.length) {
     messageKind.value = 'err'
     message.value = collectFailedCount.value
       ? `没有采到任何条目（失败 ${collectFailedCount.value} 个，可点行内「重试」）`
@@ -899,15 +903,16 @@ async function pushCollectedToPreview() {
     generatedAt: new Date().toISOString(),
     source: '浏览器直采 static.nanoka.cc',
     newAgents: agents,
+    existingAgents,
     newWengines: wengines,
   }
   await runPreview(
     doc,
-    `浏览器采集 build ${scanTag.value}（角色 ${agents.length} / 音擎 ${wengines.length}）`,
+    `浏览器采集 build ${scanTag.value}（新增角色 ${agents.length} / 核对角色 ${existingAgents.length} / 音擎 ${wengines.length}）`,
   )
   if (collectFailedCount.value) {
     messageKind.value = 'err'
-    message.value = `采集完成但有 ${collectFailedCount.value} 个失败（可点行内「重试」）；已把采到的 ${agents.length + wengines.length} 条送进预览。`
+    message.value = `采集完成但有 ${collectFailedCount.value} 个失败（可点行内「重试」）；已把采到的 ${agents.length + existingAgents.length + wengines.length} 条送进预览。`
   }
 }
 
@@ -1485,7 +1490,7 @@ async function retrySkillRow(row: SkillGapRow) {
         <p v-if="collectNote" class="hint-line" role="status">{{ collectNote }}</p>
         <p v-if="scanning" class="hint-line" role="status">正在扫描角色、音擎索引…</p>
         <p v-if="scanResult" class="io-hint">
-          待采集：角色 {{ scanResult.counts.missingAgents }} / 音擎
+          已有角色 {{ scanResult.existingAgents?.length ?? 0 }}（勾选后核对冲击力、异常掌控、SP、RP、EP 回复） · 缺失角色 {{ scanResult.counts.missingAgents }} / 缺失音擎
           {{ scanResult.counts.missingWengines }} · build {{ scanTag }} ·
           {{ (scanElapsed / 1000).toFixed(1) }} 秒
         </p>

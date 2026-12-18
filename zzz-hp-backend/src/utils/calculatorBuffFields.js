@@ -19,6 +19,8 @@ export const AGENT_BASE_PANEL_KEYS = [
   'impact',
   'anomalyControl',
   'energyRegen',
+  'rpRegen',
+  'epRegen',
   'penRate',
   'dmgBonus',
   'pen',
@@ -111,7 +113,7 @@ export function createEmptyBuffStatModifiers() {
 
 export function createEmptyAgentBasePanel() {
   const panel = Object.fromEntries(AGENT_BASE_PANEL_KEYS.map((key) => [key, 0]))
-  panel.impact = panel.anomalyControl = panel.energyRegen = null
+  panel.impact = panel.anomalyControl = panel.energyRegen = panel.rpRegen = panel.epRegen = null
   panel.directDmgMult = 100
   panel.specialMult = 100
   return panel

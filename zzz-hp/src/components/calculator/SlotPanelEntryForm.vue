@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { resourceRecoveryRows } from '@/utils/calculatorUi'
 import { additionalPairs, discInputs } from '@/utils/driveDiscBuild'
 import { computed, watch } from 'vue'
 import InfoTip from '@/components/common/InfoTip.vue'
@@ -185,7 +186,7 @@ const FINAL_FIELDS: { key: keyof PanelStats; label: string }[] = [
   { key: 'reduceDefense', label: '无视防御/减防%' },
   { key: 'mastery', label: '精通' },
   { key: 'anomalyControl', label: '异常掌控' },
-  { key: 'energyRegen', label: '能量回复效率%' },
+  { key: 'energyRegen', label: 'SP 能量回复效率%' },
   { key: 'impact', label: '冲击力' },
   { key: 'attributeAnomalyCritRate', label: '属性异常暴击%' },
   { key: 'attributeAnomalyCritDmg', label: '属性异常爆伤%' },
@@ -394,6 +395,10 @@ function formatValue(key: keyof PanelStats, value: number | null) {
             :disabled="disabled"
           />
         </label>
+        <label v-for="row in resourceRecoveryRows(agent?.basePanel)" :key="row.key" class="field">
+          <span>{{ row.label }}</span>
+          <input type="text" :value="row.value" readonly />
+        </label>
       </div>
     </section>
 
@@ -415,6 +420,10 @@ function formatValue(key: keyof PanelStats, value: number | null) {
         >
           <span>{{ field.label }}</span>
           <input :value="formatValue(field.key, finalPanel[field.key])" type="text" readonly />
+        </label>
+        <label v-for="row in resourceRecoveryRows(agent?.basePanel)" :key="row.key" class="field">
+          <span>{{ row.label }}</span>
+          <input type="text" :value="row.value" readonly />
         </label>
       </div>
     </section>

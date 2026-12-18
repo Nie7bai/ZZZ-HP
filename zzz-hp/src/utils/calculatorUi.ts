@@ -444,6 +444,15 @@ export function getMindscapeRankOnlyBuffs(
 }
 
 
+const resourceFields = [
+  { key: 'rpRegen', label: 'RP 回复', unit: 'flat' },
+  { key: 'epRegen', label: 'EP 回复', unit: 'flat' },
+] as const
+
+export function resourceRecoveryRows(base?: AgentBasePanel) {
+  return resourceFields.map(({ key, label }) => ({ key, label, value: base?.[key] ?? '未知' }))
+}
+
 export const AGENT_BASE_PANEL_FIELDS: {
   key: keyof AgentBasePanel
   label: string
@@ -458,7 +467,8 @@ export const AGENT_BASE_PANEL_FIELDS: {
   { key: 'mastery', label: '初始精通', unit: 'flat' },
   { key: 'impact', label: '基础冲击力', unit: 'flat' },
   { key: 'anomalyControl', label: '初始异常掌控', unit: 'flat' },
-  { key: 'energyRegen', label: '初始能量回复效率', unit: 'percent' },
+  { key: 'energyRegen', label: '初始 SP 能量回复效率', unit: 'percent' },
+  ...resourceFields,
   { key: 'penRate', label: '初始穿透率', unit: 'percent' },
   { key: 'dmgBonus', label: '初始伤害加成', unit: 'percent' },
   { key: 'pen', label: '初始穿透值', unit: 'flat' },
@@ -514,6 +524,8 @@ export function createEmptyAgentBasePanel(): AgentBasePanel {
     impact: null,
     anomalyControl: null,
     energyRegen: null,
+    rpRegen: null,
+    epRegen: null,
     penRate: 0,
     dmgBonus: 0,
     pen: 0,
@@ -560,6 +572,9 @@ export function normalizeAgentBasePanel(value: unknown): AgentBasePanel {
   for (const field of AGENT_BASE_PANEL_FIELDS) {
     result[field.key] = readNumber(entry[field.key])
   }
+  for (const key of ['impact', 'anomalyControl', 'energyRegen', 'rpRegen', 'epRegen'] as const) {
+    result[key] = readPanelSourceValue(entry[key])
+  }
   // 旧数据缺省直伤倍率时按 100%（×1）处理
   if (entry.directDmgMult == null) {
     result.directDmgMult = 100
@@ -567,9 +582,6 @@ export function normalizeAgentBasePanel(value: unknown): AgentBasePanel {
   if (entry.specialMult == null) {
     result.specialMult = 100
   }
-  result.impact = readPanelSourceValue(entry.impact)
-  result.anomalyControl = readPanelSourceValue(entry.anomalyControl)
-  result.energyRegen = readPanelSourceValue(entry.energyRegen)
   return result
 }
 

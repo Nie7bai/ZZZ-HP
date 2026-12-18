@@ -111,6 +111,8 @@ export function propToStat(name, format) {
   return null
 }
 
+export const agentSecondaryStats = ['impact', 'anomalyControl', 'energyRegen', 'rpRegen', 'epRegen']
+
 /**
  * 角色 Lv60 满突破面板。
  *
@@ -174,6 +176,8 @@ export function computeAgentPanel(detail) {
     anomalyControl: withExtra(s.element_abnormal_power, 'anomalyControl'),
     penRate: Number(s.pen_rate || 0) / 100 + extraVal('penRate'),
     energyRegen: withExtra(s.sp_recover, 'energyRegen'),
+    rpRegen: readPanelSourceValue(s.rp_recover),
+    epRegen: readPanelSourceValue(s.ep_recover),
     sharpenCritDmgBonus: Number(s.sharp_critical_damage || 0) / 100,
   }
   return { panel, extras, unmapped }
@@ -471,21 +475,23 @@ export function diffNanokaIndexAgainstLocal({ charIndex, weaponIndex, agents, we
   const wengineByZh = new Map(localWengines.map((w) => [normalizeName(w.name), w]))
 
   const missingAgents = []
+  const existingAgents = []
   for (const [nanokaId, meta] of Object.entries(charIndex)) {
     if (!isPlainObject(meta)) continue
     const local =
       agentById.get(normalizeName(meta.code)) ?? agentByZh.get(normalizeName(meta.zh))
-    if (local) continue
     // 索引里没有中文元素名，只有数字 id → 查表（详情里才有 element_type 中文）
     const elementRaw = meta.element ?? (Array.isArray(meta.elements) ? meta.elements[0] : null)
-    missingAgents.push({
+    const agent = {
       nanokaId,
       code: meta.code ?? '',
       zh: meta.zh ?? '',
       element: elementFromId(elementRaw),
       profession: professionFromId(meta.type),
       rarity: meta.rank ?? null,
-    })
+    }
+    if (local) existingAgents.push({ ...agent, localId: local.id, localName: local.name })
+    else missingAgents.push(agent)
   }
 
   const missingWengines = []
@@ -537,6 +543,7 @@ export function diffNanokaIndexAgainstLocal({ charIndex, weaponIndex, agents, we
       extraLocalWengines: extraLocalWengines.length,
     },
     missingAgents,
+    existingAgents,
     missingWengines,
     extraLocalAgents,
     extraLocalWengines,

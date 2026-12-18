@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { resourceRecoveryRows } from '@/utils/calculatorUi'
 import AttributeLimitEditor from './AttributeLimitEditor.vue'
 import AffixLibraryModal from './AffixLibraryModal.vue'
 import InventorySolver from './InventorySolver.vue'
@@ -1352,7 +1353,7 @@ const PANEL_SHOWCASE_EXTERNAL_FIELDS: { key: keyof PanelStats; label: string }[]
   { key: 'reduceDefense', label: '无视防御/减防%' },
   { key: 'mastery', label: '精通' },
   { key: 'anomalyControl', label: '异常掌控' },
-  { key: 'energyRegen', label: '能量回复效率%' },
+  { key: 'energyRegen', label: 'SP 能量回复效率%' },
   { key: 'impact', label: '冲击力' },
 ]
 
@@ -4444,6 +4445,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               <dt>{{ field.label }}</dt>
               <dd>{{ formatPanelShowcaseStat(field.key, showcaseExternalPanel[field.key]) }}</dd>
             </div>
+            <div v-for="row in resourceRecoveryRows(mainAgent?.basePanel)" :key="row.key" class="bar-panel-showcase-item">
+              <dt>{{ row.label }}</dt>
+              <dd>{{ row.value }}</dd>
+            </div>
           </dl>
           <template v-if="displayEval.finalPanel">
             <p class="bar-panel-showcase-sub bar-panel-showcase-sub--final">局内面板（含增益）</p>
@@ -4455,6 +4460,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               >
                 <dt>{{ field.label }}</dt>
                 <dd>{{ formatPanelShowcaseStat(field.key, displayEval.finalPanel[field.key]) }}</dd>
+              </div>
+              <div v-for="row in resourceRecoveryRows(mainAgent?.basePanel)" :key="row.key" class="bar-panel-showcase-item">
+                <dt>{{ row.label }}</dt>
+                <dd>{{ row.value }}</dd>
               </div>
             </dl>
           </template>

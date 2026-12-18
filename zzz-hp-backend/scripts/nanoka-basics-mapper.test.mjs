@@ -31,9 +31,34 @@ import {
   stripTags,
   suggestWengineId,
 } from '../src/services/nanoka/nanokaBasicsMapper.js'
-import { collectNanokaEntry } from '../src/services/nanokaBasicsService.js'
+import { collectNanokaEntry, previewCandidateEntries } from '../src/services/nanokaBasicsService.js'
 import nanokaBasicsRoutes from '../src/routes/nanokaBasicsRoutes.js'
 import { requireAdmin } from '../src/middleware/requireAdmin.js'
+
+test('已有角色按本地 ID 核对，三种回复独立且保留零值', () => {
+  const meta = { code: 'Astra', zh: '耀嘉音' }
+  const agent = { id: 'astrayao', name: meta.zh, basePanel: { energyRegen: 0, anomalyControl: 93 } }
+  const scan = diffNanokaIndexAgainstLocal({ charIndex: { 1311: meta }, weaponIndex: {}, agents: [agent] })
+  assert.equal(scan.missingAgents.length, 0)
+  const stats = { sp_recover: 0, rp_recover: 200, ep_recover: 150, break_stun: 83 }
+  const { entry } = collectNanokaEntry({ kind: 'agent', nanokaId: '1311', meta, detail: { stats } })
+  const panel = normalizeAgentBasePanel(JSON.parse(JSON.stringify(entry.basePanel)))
+  assert.deepEqual([panel.energyRegen, panel.rpRegen, panel.epRegen, panel.impact], [0, 200, 150, 83])
+  assert.equal(normalizeAgentBasePanel({}).rpRegen, null)
+  const { localId } = scan.existingAgents[0]
+  assert.equal(localId, agent.id)
+  const local = { agents: new Map([[agent.id, agent]]) }
+  const preview = basePanel => previewCandidateEntries({ existingAgents: [{ localId, basePanel }] }, local)
+  assert.deepEqual(preview({ ...panel, energyRegen: 120, atk: 9999 }).entries[0].fields
+    .map(f => [f.key, f.current, f.nanoka, f.status]), [
+    ['impact', null, 83, 'fill'], ['energyRegen', 0, 120, 'conflict'],
+    ['rpRegen', null, 200, 'fill'], ['epRegen', null, 150, 'fill'],
+  ])
+  assert.deepEqual(preview({ ...agent.basePanel, rpRegen: null }).entries, [])
+  assert.equal(preview({ rpRegen: 0 }).entries[0].fields[0].nanoka, 0)
+  agent.basePanel = panel
+  assert.deepEqual(preview(panel).entries, [])
+})
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const CACHE =

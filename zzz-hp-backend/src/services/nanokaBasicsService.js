@@ -2,7 +2,7 @@
  * nanoka 采集·基础数据（角色基础面板 / 音擎基础属性）的管理端服务。
  *
  * 设计口径（2026-10-16 用户裁定）：
- *   - **只补空缺**：默认只填"本地为 0 / 缺失"的字段；覆盖非空值必须在界面上显式勾选（conflicts）。
+ *   - **只补空缺**：角色次要属性仅补空白，显式 0 保留；覆盖非空值必须在界面上显式勾选（conflicts）。
  *   - **必须过管理员审核**：本服务只做「预览」与「按勾选录入」，不自动改任何东西。
  *   - **唯一写库路径**：写库复用 `upsertAgent` / `upsertWengine`（calculatorBuffService），不另造 SQL 写路径。
  *   - 采集产物由开发目录的 `tools/nanoka-scan.mjs` + `tools/nanoka-candidates.mjs` 生成，
@@ -26,6 +26,7 @@
 import { listCalculatorBuffs, upsertAgent, upsertWengine } from './calculatorBuffService.js'
 import { listSkills, writeReviewedNanokaSkill } from './skillLibraryService.js'
 import {
+  agentSecondaryStats,
   collectAgentUnsupported,
   collectWengineUnsupported,
   diffNanokaIndexAgainstLocal,
@@ -46,7 +47,9 @@ const AGENT_LABELS = {
   impact: '冲击力',
   anomalyControl: '异常掌控',
   penRate: '穿透率',
-  energyRegen: '能量自动回复',
+  energyRegen: 'SP 回复',
+  rpRegen: 'RP 回复',
+  epRegen: 'EP 回复',
   sharpenCritDmgBonus: '初始锐爆伤害',
 }
 
@@ -80,12 +83,19 @@ function isPlainObject(v) {
 /** 把候选文档规整成「条目 + 字段」清单，便于前端逐项勾选 */
 export function buildCandidateEntries(doc) {
   if (!isPlainObject(doc)) throw new Error('候选文档必须是 JSON 对象')
-  const hasAny = ['newAgents', 'newWengines', 'fillEmptyFields', 'conflicts'].some((k) => Array.isArray(doc[k]))
+  const hasAny = ['existingAgents', 'newAgents', 'newWengines', 'fillEmptyFields', 'conflicts'].some((k) => Array.isArray(doc[k]))
   if (!hasAny) {
-    throw new Error('无法识别的候选文档：需要包含 newAgents / newWengines / fillEmptyFields / conflicts 中至少一项')
+    throw new Error('无法识别的候选文档：需要包含 existingAgents / newAgents / newWengines / fillEmptyFields / conflicts 中至少一项')
   }
 
   const entries = []
+
+  for (const item of doc.existingAgents ?? []) {
+    if (!isPlainObject(item) || !isPlainObject(item.basePanel)) continue
+    const fields = agentSecondaryStats.filter(key => Number.isFinite(item.basePanel[key]))
+      .map(key => ({ key, label: AGENT_LABELS[key], nanoka: item.basePanel[key] }))
+    if (fields.length) entries.push({ kind: 'agent', action: 'overwrite', id: item.localId, compareCurrent: true, fields })
+  }
 
   for (const item of doc.newAgents ?? []) {
     if (!isPlainObject(item)) continue
@@ -192,8 +202,11 @@ function readLocalField(local, kind, key) {
  *   status: 'insert'（库里没有，可新增）｜'fill'（库为空，可补）｜'conflict'（库非空且不同，需显式覆盖）｜'equal'（已一致，无需动作）｜'stale'（库里已不是候选文档里的旧值）
  */
 export async function previewNanokaCandidates(doc) {
+  return previewCandidateEntries(doc, await loadLocalState())
+}
+
+export function previewCandidateEntries(doc, local) {
   const entries = buildCandidateEntries(doc)
-  const local = await loadLocalState()
 
   const result = []
   for (const entry of entries) {
@@ -203,12 +216,16 @@ export async function previewNanokaCandidates(doc) {
       let status
       if (entry.action === 'insert') status = localDoc ? 'exists' : 'insert'
       else if (same(current, f.nanoka)) status = 'equal'
-      else if (num(current) === null || num(current) === 0) status = 'fill'
+      else if (entry.kind === 'agent' && agentSecondaryStats.includes(f.key)) {
+        if (!localDoc || (f.local !== undefined && !same(current, f.local))) status = 'stale'
+        else status = num(current) === null ? 'fill' : 'conflict'
+      } else if (num(current) === null || num(current) === 0) status = 'fill'
       else if (entry.action === 'overwrite') {
         status = same(current, f.local) ? 'conflict' : 'stale'
       } else status = same(current, f.local) ? 'fill' : 'stale'
       return { ...f, current, status }
-    })
+    }).filter(field => !entry.compareCurrent || field.status !== 'equal')
+    if (!fields.length && entry.action !== 'insert') continue
     result.push({
       kind: entry.kind,
       action: entry.action,
@@ -298,7 +315,7 @@ export async function applyNanokaCandidates({ entries } = {}) {
       for (const field of entry.fields ?? []) {
         const key = String(field.key ?? '')
         if (!key) continue
-        if (['impact', 'impactPercent', 'energyRegen', 'anomalyControl'].includes(key) && !Number.isFinite(num(field.nanoka))) {
+        if ((agentSecondaryStats.includes(key) || key === 'impactPercent') && !Number.isFinite(num(field.nanoka))) {
           applied.push({ key, ok: false, reason: '缺少采集值，保留本地数据' })
           continue
         }
@@ -306,7 +323,7 @@ export async function applyNanokaCandidates({ entries } = {}) {
         const expect = field.expect
         const stale =
           expect !== undefined &&
-          expect !== null &&
+          (expect !== null || (kind === 'agent' && agentSecondaryStats.includes(key))) &&
           !same(current, expect) &&
           !(num(current) === 0 && num(expect) === 0)
         if (stale) {

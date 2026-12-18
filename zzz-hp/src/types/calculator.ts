@@ -796,6 +796,8 @@ export interface AgentBasePanel {
   /** 异常掌控（不进伤害乘区） */
   anomalyControl: number | null
   energyRegen: number | null
+  rpRegen: number | null
+  epRegen: number | null
   penRate: number
   dmgBonus: number
   pen: number

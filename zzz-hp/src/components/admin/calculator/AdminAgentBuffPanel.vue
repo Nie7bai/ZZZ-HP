@@ -29,7 +29,7 @@ import {
 const store = useCalculatorBuffStore()
 const { agents } = storeToRefs(store)
 
-const selectedId = ref(agents.value[0]?.id ?? '')
+const selectedId = ref('')
 const message = ref('')
 const error = ref('')
 const saving = ref(false)
@@ -506,7 +506,7 @@ defineExpose({ scrollToSection, saveAgent, removeAgent, selectedId, saving })
         <section id="admin-agent-base-panel" class="mindscape-section editor-anchor">
           <header class="mindscape-header">
             <h3>基础面板</h3>
-            <p>角色局外基础属性，暂不纳入当前伤害计算，供后续新模式使用。</p>
+            <p>基础属性用于配装计算。SP 能量回复增益只影响 SP。RP、EP 仅记录和展示，不参与增益或转模。空白表示未知，填 0 表示确定为零。</p>
           </header>
           <AdminNumericStatFieldGrid v-model="form.basePanel" :fields="AGENT_BASE_PANEL_FIELDS" />
         </section>

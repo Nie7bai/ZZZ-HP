@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { resourceRecoveryRows } from '@/utils/calculatorUi'
 import { isDirectSkillType, defaultDirectSkillType } from '@shared/skillDefinition.js'
 import { buildEventZoneDisplay, describeEventSkillMultiplier } from '@/utils/eventDamageSourceTips'
 import { skillCalcZoneGroup } from '@/utils/skillCalcZones'
@@ -3148,7 +3149,7 @@ const EXTERNAL_PREVIEW_FIELDS: { key: keyof PanelStats; label: string }[] = [
   { key: 'reduceDefense', label: '无视防御/减防%' },
   { key: 'mastery', label: '精通' },
   { key: 'anomalyControl', label: '异常掌控' },
-  { key: 'energyRegen', label: '能量回复效率%' },
+  { key: 'energyRegen', label: 'SP 能量回复效率%' },
   { key: 'impact', label: '冲击力' },
 ]
 
@@ -3322,6 +3323,10 @@ const showcaseTitle = computed(() => {
               <dt>{{ field.label }}</dt>
               <dd>{{ formatPanelStat(field.key, showcasePanel.external[field.key]) }}</dd>
             </div>
+            <div v-for="row in resourceRecoveryRows(currentAgent?.basePanel)" :key="row.key" class="sf-panel-showcase-item">
+              <dt>{{ row.label }}</dt>
+              <dd>{{ row.value }}</dd>
+            </div>
           </dl>
           <template v-if="showcasePanel.final">
             <p class="sf-panel-showcase-sub sf-panel-showcase-sub--final">局内面板（含增益）</p>
@@ -3333,6 +3338,10 @@ const showcaseTitle = computed(() => {
               >
                 <dt>{{ field.label }}</dt>
                 <dd>{{ formatPanelStat(field.key, showcasePanel.final![field.key]) }}</dd>
+              </div>
+              <div v-for="row in resourceRecoveryRows(currentAgent?.basePanel)" :key="row.key" class="sf-panel-showcase-item">
+                <dt>{{ row.label }}</dt>
+                <dd>{{ row.value }}</dd>
               </div>
             </dl>
           </template>

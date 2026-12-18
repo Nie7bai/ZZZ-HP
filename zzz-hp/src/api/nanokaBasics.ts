@@ -248,6 +248,7 @@ export interface NanokaScanResult {
   buildTag: string
   counts: NanokaScanCounts
   missingAgents: NanokaScanMissingAgent[]
+  existingAgents: (NanokaScanMissingAgent & { localId: string; localName: string })[]
   missingWengines: NanokaScanMissingWengine[]
   extraLocalAgents: NanokaScanLocalItem[]
   extraLocalWengines: NanokaScanLocalItem[]

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { resourceRecoveryRows } from '@/utils/calculatorUi'
 import { additionalPairs } from '@/utils/driveDiscBuild'
 import { computed, onUnmounted, ref } from 'vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
@@ -185,7 +186,7 @@ const EXTERNAL_PREVIEW_FIELDS: { key: keyof PanelStats; label: string }[] = [
   { key: 'reduceDefense', label: '无视防御/减防%' },
   { key: 'mastery', label: '精通' },
   { key: 'anomalyControl', label: '异常掌控' },
-  { key: 'energyRegen', label: '能量回复效率%' },
+  { key: 'energyRegen', label: 'SP 能量回复效率%' },
   { key: 'impact', label: '冲击力' },
 ]
 
@@ -403,6 +404,10 @@ const identityChips = computed<IdentityChip[]>(() => {
               <dt>{{ field.label }}</dt>
               <dd>{{ formatStat(field.key, normalizePreview(index)!.external[field.key]) }}</dd>
             </div>
+            <div v-for="row in resourceRecoveryRows(agentOf(slot)?.basePanel)" :key="row.key" class="panel-hover-item">
+              <dt>{{ row.label }}</dt>
+              <dd>{{ row.value }}</dd>
+            </div>
           </dl>
           <template v-if="normalizePreview(index)!.final">
             <p class="panel-hover-title panel-hover-title--final">局内面板</p>
@@ -414,6 +419,10 @@ const identityChips = computed<IdentityChip[]>(() => {
               >
                 <dt>{{ field.label }}</dt>
                 <dd>{{ formatStat(field.key, normalizePreview(index)!.final![field.key]) }}</dd>
+              </div>
+              <div v-for="row in resourceRecoveryRows(agentOf(slot)?.basePanel)" :key="row.key" class="panel-hover-item">
+                <dt>{{ row.label }}</dt>
+                <dd>{{ row.value }}</dd>
               </div>
             </dl>
           </template>

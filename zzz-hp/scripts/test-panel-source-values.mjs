@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { createPinia } from 'pinia'
+import { loadVueSetupImports, mountVueSetup } from './_vueSetupHarness.mjs'
 import { createEmptyAffixCounts, createEmptyExternalPanelDraft, resolveExternalPanelDraft, fillPanelStatsDefaults } from '../src/types/calculatorPanel.ts'
-import { normalizeAgentBasePanel, normalizeWengineAdvancedStats, createEmptyBuffStatModifiers } from '../src/utils/calculatorUi.ts'
+import { AGENT_BASE_PANEL_FIELDS, resourceRecoveryRows, normalizeAgentBasePanel, normalizeWengineAdvancedStats, createEmptyBuffStatModifiers } from '../src/utils/calculatorUi.ts'
 import { computeExternalPanelFromAffixes } from '../src/utils/affixPanelCalc.ts'
 import { applyPanelDeltas } from '../src/utils/affixLibrary.ts'
 import { applyBuffModsToPanel, panelToConvertAttrValues } from '../src/utils/panelBuffCalc.ts'
@@ -15,6 +17,20 @@ const calc = (agentBase, advanced, discs = []) => computeExternalPanelFromAffixe
   driveDiscSelection: { fourPieceDriveDiscId: 'none', twoPieceDriveDiscId: discs[0]?.id ?? 'none' },
   driveDiscMainStats: { slot4MainStat: 'critRate', slot5MainStat: 'penRate', slot6MainStat: 'impact' },
 })
+const specialBase = normalizeAgentBasePanel({ ...base, rpRegen: 200, epRegen: 150 })
+assert.equal(normalizeAgentBasePanel({}).rpRegen, null)
+assert.equal(normalizeAgentBasePanel({ epRegen: 0 }).epRegen, 0)
+const specialExternal = calc(specialBase, { energyRegen: 60, impactPercent: 0 })
+const specialFinal = applyBuffModsToPanel(specialExternal, { ...createEmptyBuffStatModifiers(), energyRegen: 20 }, { baseEnergyRegen: 0 })
+assert.equal(specialFinal.energyRegen, 0)
+assert.deepEqual(resourceRecoveryRows(specialBase).map(r => r.value), [200, 150])
+assert.deepEqual(resourceRecoveryRows(normalizeAgentBasePanel({ rpRegen: 0 })).map(r => r.value), [0, '未知'])
+assert.deepEqual(AGENT_BASE_PANEL_FIELDS.filter(f => ['rpRegen', 'epRegen'].includes(f.key)).map(f => f.key), ['rpRegen', 'epRegen'])
+assert.equal(calc({ ...specialBase, energyRegen: 120 }, { impactPercent: 0, energyRegen: 60 }).energyRegen, 192)
+assert.deepEqual([specialBase.rpRegen, specialBase.epRegen], [200, 150])
+assert.deepEqual(specialExternal, calc(base, { energyRegen: 60, impactPercent: 0 }))
+assert.ok(!('rpRegen' in panelToConvertAttrValues(specialFinal)))
+assert.ok(!('epRegen' in panelToConvertAttrValues(specialFinal)))
 const panel = calc(base, { impactPercent: 0 })
 assert.equal(panel.impact, 141.6)
 assert.equal(panel.energyRegen, 0)
@@ -82,4 +98,20 @@ for (const mode of ['ordinary', 'extra-team', 'extra-slot']) {
   assert.ok(automatic.damage > 0)
   assert.equal(automatic.damage, fixed.damage, mode)
   console.log('PASS impact buff and event conversion', mode)
+}
+
+{
+  const url = new URL('../src/components/admin/calculator/AdminAgentBuffPanel.vue', import.meta.url)
+  const imports = await loadVueSetupImports(url)
+  const pinia = createPinia()
+  const store = imports['@/stores/calculatorBuffs'].useCalculatorBuffStore(pinia)
+  const basePanel = normalizeAgentBasePanel({ impact: 93, anomalyControl: 92, energyRegen: 0, rpRegen: 200, epRegen: 0 })
+  store.agents = [{ id: 'yixuan', name: '仪玄', basePanel, supportNeeds: [], mindscapeBuffs: {} }]
+  const panel = mountVueSetup(url, { imports, plugins: [pinia], expose: ['form'] })
+  assert.equal(panel.vm.form.id, 'yixuan', '列表已加载时，首个角色必须同步载入表单')
+  assert.deepEqual(panel.vm.form.basePanel, basePanel)
+  panel.vm.form.basePanel.rpRegen = 100
+  assert.equal(panel.vm.form.basePanel.energyRegen, 0)
+  assert.equal(store.agents[0].basePanel.rpRegen, 200)
+  panel.unmount()
 }
