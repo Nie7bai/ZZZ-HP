@@ -1,4 +1,5 @@
 import { flowObjectiveValue, type FlowScore, type RateFlows } from './affixFlowObjective'
+import { isFixedPenetration, penetrationVariants, remainingDefenses } from './affixDefenseSearch'
 import { compareAttributes, deficit, withConstraintEvents, attributeWarnings,
   type AffixAttributeLimit, type AttributeComparison } from './affixAttributeLimits'
 import { evaluateAffixCounts, type AffixCountsEvalResult } from './optimalAffixAlloc'
@@ -216,7 +217,7 @@ const DEFAULT_MAX_TOTAL_ROLLS = 46
 
 export const DEFAULT_WORK_BUDGET = 200000
 
-function workPricePerEval(ctx: OptimalEvalContext): number {
+export function workPricePerEval(ctx: OptimalEvalContext): number {
   return 1 + (ctx.hits?.length ?? 0)
 }
 
@@ -232,7 +233,7 @@ function clampInt(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n))
 }
 
-function normalizeRolls(rolls: Record<string, number>): Record<string, number> {
+export function normalizeRolls(rolls: Record<string, number>): Record<string, number> {
   const out: Record<string, number> = {}
   for (const key of Object.keys(rolls)) {
     const value = rolls[key] ?? 0
@@ -241,7 +242,7 @@ function normalizeRolls(rolls: Record<string, number>): Record<string, number> {
   return out
 }
 
-function canonicalRollsKey(rolls: Record<string, number>): string {
+export function canonicalRollsKey(rolls: Record<string, number>): string {
   const keys = Object.keys(rolls).filter((key) => (rolls[key] ?? 0) > 0).sort()
   let out = ''
   for (const key of keys) out += `${key}:${rolls[key]};`
@@ -392,6 +393,19 @@ export function resolveAffixOptimizerBudget(
   }
 }
 
+/** 常规搜索和换套后的补算必须按相同的总档数、分组限额和主副冲突规则放入词条。 */
+export function createAffixRollLimits(input: AffixOptimizerInput) {
+  const { entries, groupCaps = {}, entryCapTaxes = [] } = input
+  const budget = resolveAffixOptimizerBudget(input.ctx, input.maxTotalRolls)
+  const maxRollsPerEntry = input.maxRollsPerEntry ?? budget.maxTotalRolls
+  const freeRollGroups = new Set(input.freeRollGroups ?? [])
+  const cost = (r: Rolls) => budgetUsedRollsOf(entries, r, freeRollGroups)
+  const allowed = (rolls: Rolls, entry: AffixLibraryEntry, spent = cost(rolls)) =>
+    remainingAllowedRolls(entry, rolls[entry.id] ?? 0, budget, spent, rolls, entries,
+      maxRollsPerEntry, groupCaps, entryCapTaxes, budgetRollCostOf(entry, freeRollGroups))
+  return { cost, allowed, freeRollGroups }
+}
+
 type SolveState = {
   flowScore?: FlowScore
   comparison?: AttributeComparison
@@ -404,6 +418,7 @@ type SolveState = {
 
 type Candidate = SolveState & {
   rolls: Record<string, number>
+  defenses?: number[]
 
   budgetUsed: number
 }
@@ -508,17 +523,17 @@ function* solveSearch(
   const { entries, attributeLimits: limits = [] } = input
   const ctx = withConstraintEvents(input.ctx, limits)
 
-  const budget = resolveAffixOptimizerBudget(ctx, input.maxTotalRolls)
-  const maxRollsPerEntry = input.maxRollsPerEntry ?? budget.maxTotalRolls
-
   const groupCaps = input.groupCaps ?? {}
   const capTaxes = input.entryCapTaxes ?? []
   const fixedRolls = normalizeRolls(input.fixedRollsByEntryId ?? {})
   const params = resolveAffixSearchParams(input)
   const pricePerEval = workPricePerEval(ctx)
   const workBudget: number | null = resolveSearchWorkBudget(input)
-  // 勾选「不占总档数」的分组只扣冲突附加费用。
-  const freeRollGroups = new Set(input.freeRollGroups ?? [])
+  const { cost, allowed, freeRollGroups } = createAffixRollLimits(input)
+  const required = input.requiredGroups ?? []
+  // 重建配装在套装比较结束后统一补算，避免在每次短拟合里重复展开。
+  const subs = required.length ? [] : entries.filter(e => e.group === '副词条')
+  const flatPen = subs.filter(isFixedPenetration)
 
   const emptyCounts = emptyAffixCounts()
   const reference = input.attributeBaseline ?? (limits.length ? evaluateAffixCounts(ctx, emptyCounts) : undefined)
@@ -581,7 +596,9 @@ function* solveSearch(
       external: value.external,
       comparison: limits.length && reference ? compareAttributes(limits, reference, value) : undefined,
       rolls: normalizeRolls(rolls),
-      budgetUsed: budgetUsedRollsOf(entries, rolls, freeRollGroups),
+      budgetUsed: cost(rolls),
+      defenses: flatPen.some(e => (rolls[e.id] ?? 0) === (fixedRolls[e.id] ?? 0))
+        ? remainingDefenses(value.eventLines) : undefined,
       total,
       counts,
       panelDeltas,
@@ -589,11 +606,6 @@ function* solveSearch(
     }
   }
 
-  const allowed = (rolls: Rolls, entry: AffixLibraryEntry, spent: number) =>
-    remainingAllowedRolls(entry, rolls[entry.id] ?? 0, budget, spent, rolls, entries,
-      maxRollsPerEntry, groupCaps, capTaxes, budgetRollCostOf(entry, freeRollGroups))
-  const cost = (r: Rolls) => budgetUsedRollsOf(entries, r, freeRollGroups)
-  const required = input.requiredGroups ?? []
   const complete = (r: Rolls) => required.every(group => groupRollsUsed(entries, r, group) === 1)
   const memo = new Map<string, Candidate>()
   let best: Candidate | undefined
@@ -829,6 +841,17 @@ function* solveSearch(
   }
   if (!truncated && polishPasses) phasesCompleted.push('逐档精修')
   if (!best) throw new Error('预算不足，未得到完整配装')
+  const source = best.rolls
+  for (const pen of flatPen) {
+    if (truncated) break
+    const neutral = { ...source, [pen.id]: fixedRolls[pen.id] ?? 0 }
+    yield* exact(neutral, true)
+    const defenses = memo.get(canonicalRollsKey(neutral))?.defenses ?? []
+    for (const row of penetrationVariants(source, pen, subs, fixedRolls, allowed, defenses)) {
+      yield* exact(row)
+      if (truncated) break
+    }
+  }
   const bestState = best
   phase = 'done'
   return {

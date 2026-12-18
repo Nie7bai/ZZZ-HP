@@ -1,0 +1,149 @@
+import { deltaFieldOfTarget, isDefenseZoneAffixTarget, type AffixLibraryEntry } from './affixLibrary'
+import { collectEffectsFromPack } from './buffEffect'
+import type { OptimalEvalContext, OptimalEventDamageLine } from './optimalAffixAlloc'
+
+type Rolls = Record<string, number>
+type Allowance = (rolls: Rolls, entry: AffixLibraryEntry) => number
+type Pair = OptimalEvalContext['driveDiscSelection']
+
+/** 从允许选择的完整清单识别防御区套装。四件套同时获得本套的两件效果。 */
+export function* defenseSetPairs(
+  winner: Pair, discs: OptimalEvalContext['driveDiscs'], custom: AffixLibraryEntry[],
+  fourIds: string[], twoIds: string[], rankedFours: string[], rankedTwos: string[],
+) {
+  const defenseTwo = new Set(custom.filter(e => isDefenseZoneAffixTarget(e.target)).map(e => e.id))
+  const defenseFour = new Set<string>()
+  for (const disc of discs) {
+    const effects = collectEffectsFromPack({ effectBlocks: disc.twoPieceEffectBlocks, effects: disc.twoPieceEffects })
+    if (Object.entries(disc.twoPieceMods).some(([key, value]) => value && isDefenseZoneAffixTarget(key)) ||
+        effects.some(effect => isDefenseZoneAffixTarget(effect.stat))) defenseTwo.add(disc.id)
+    if (collectEffectsFromPack(disc.fourPieceBuffs).some(effect => isDefenseZoneAffixTarget(effect.stat))) {
+      defenseFour.add(disc.id)
+    }
+  }
+  const fours = fourIds.filter(id => defenseFour.has(id) || defenseTwo.has(id))
+  const twos = twoIds.filter(id => defenseTwo.has(id))
+  const { fourPieceDriveDiscId: bestFour, twoPieceDriveDiscId: bestTwo } = winner
+  const regular = [...rankedTwos, ...twoIds].filter(id => !defenseTwo.has(id))
+  yield winner
+  // 只与靠前的四件套交叉。穿透套装已经胜出时也要留一个普通两件套作反向比较。
+  for (const four of new Set([bestFour, ...rankedFours, ...fours])) {
+    const alternatives = new Set<string>()
+    if (four === bestFour || fours.includes(four)) {
+      alternatives.add(bestTwo)
+      const other = regular.find(id => id !== four)
+      if (other) alternatives.add(other)
+    }
+    for (const id of twos) alternatives.add(id)
+    for (const two of alternatives) {
+      if (four !== two && (four !== bestFour || two !== bestTwo)) {
+        yield { fourPieceDriveDiscId: four, twoPieceDriveDiscId: two }
+      }
+    }
+  }
+}
+
+export function remainingDefenses(lines: readonly OptimalEventDamageLine[]) {
+  const values = new Set<number>()
+  for (const line of lines) {
+    if (line.total > 0 && line.effectiveDefense != null) values.add(line.effectiveDefense)
+  }
+  return [...values]
+}
+
+export function isFixedPenetration(entry: AffixLibraryEntry) {
+  return entry.perRoll > 0 && deltaFieldOfTarget(entry.target) === 'pen'
+}
+
+// 先还原已有分配，再分配换主属性或减少穿透后腾出的档数。每次放回都检查冲突和预算。
+function* refill(base: Rolls, source: Rolls, entries: AffixLibraryEntry[], room: Allowance) {
+  const row = { ...base }
+  for (const entry of entries) {
+    const kept = row[entry.id] ?? 0
+    const amount = Math.min((source[entry.id] ?? 0) - kept, room(row, entry))
+    if (amount > 0) row[entry.id] = kept + amount
+  }
+  const options = entries.filter(e => room(row, e) > 0)
+  if (!options.length) {
+    yield row
+    return
+  }
+  // 换主属性时，优先把退回的预算补给原分配中仍有空间的词条。
+  const active = options.filter(e => source[e.id])
+  for (const first of active.length ? active : options) {
+    const next = { ...row }
+    for (const entry of [first, ...options.filter(e => e !== first)]) {
+      const amount = room(next, entry)
+      if (amount > 0) next[entry.id] = (next[entry.id] ?? 0) + amount
+    }
+    yield next
+  }
+}
+
+function withoutVariableRolls(source: Rolls, entries: AffixLibraryEntry[], locked: Rolls) {
+  const row = { ...source }
+  for (const entry of entries) row[entry.id] = locked[entry.id] ?? 0
+  return row
+}
+
+/** 只交换涉及防御区的主属性。保留原主属性和免费替代项，避免穿透率胜出后无法回看增伤。 */
+export function* defenseMainVariants(
+  source: Rolls, mains: AffixLibraryEntry[], subs: AffixLibraryEntry[], room: Allowance,
+) {
+  yield source
+  for (const current of mains.filter(e => source[e.id])) {
+    const choices = mains.filter(e => e.group === current.group && e !== current)
+    const defense = choices.filter(e => isDefenseZoneAffixTarget(e.target))
+    if (isDefenseZoneAffixTarget(current.target) || (defense.length && current.rollCost > 1)) {
+      const regular = choices.filter(e => !isDefenseZoneAffixTarget(e.target))
+      const free = regular.filter(e => e.rollCost === 1)
+      defense.push(...(free.length ? free : regular))
+    }
+    for (const alternative of defense) {
+      const base = withoutVariableRolls(source, subs, {})
+      base[current.id] = 0
+      if (room(base, alternative) < 1) continue
+      base[alternative.id] = 1
+      yield* refill(base, source, subs, room)
+    }
+  }
+}
+
+/** 从去掉可调固定穿透后的实际出手读临界点。已经溢出的面板只显示 0，无法反推要退几档。 */
+export function* penetrationVariants(
+  source: Rolls, pen: AffixLibraryEntry, subs: AffixLibraryEntry[], locked: Rolls,
+  room: Allowance, defenses: readonly number[],
+) {
+  const held = locked[pen.id] ?? 0
+  if (!defenses.length || (!defenses.some(d => d > 0) && !source[pen.id])) return
+  const base = withoutVariableRolls(source, subs, locked)
+  const max = room(base, pen)
+  const points = new Set([0, max])
+  for (const defense of defenses) {
+    const n = Math.ceil(defense / pen.perRoll)
+    if (n <= 0 || n > max) continue
+    points.add(n - 1)
+    points.add(n)
+    // 引擎展示的剩余防御保留两位小数，正好在整档时也核对后一档。
+    if (n < max && defense === n * pen.perRoll) points.add(n + 1)
+  }
+  const rest = subs.filter(e => e !== pen)
+  const active = rest.filter(e => (source[e.id] ?? 0) > (locked[e.id] ?? 0))
+  for (const n of points) {
+    if (held + n === (source[pen.id] ?? 0)) continue
+    const start = { ...base, [pen.id]: held + n }
+    // 多个副词条可以供出预算时，分别试让每个条目最后放回，避免由词条表顺序决定取舍。
+    if (held + n > (source[pen.id] ?? 0) && active.length > 1 && active.some(e => room(start, e))) {
+      for (const donor of active) {
+        yield* refill(start, source, [...rest.filter(e => e !== donor), donor], room)
+      }
+    } else {
+      for (const row of refill(start, source, rest, room)) {
+        // 其他条目已到上限时，满预算的最低固定穿透可能大于零。
+        const unused = room(row, pen)
+        if (unused > 0) row[pen.id] = held + n + unused
+        yield row
+      }
+    }
+  }
+}

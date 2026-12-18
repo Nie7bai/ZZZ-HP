@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict'
+import { eventFixture } from './_eventElementHarness.mjs'
+import { makePanel, mindscapeWithEffects, testAgent } from './_effectPipelineHarness.mjs'
+import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
+import { rollsToEvalInput } from '../src/utils/affixBenefitAnalysis.ts'
+import { prepareFlowObjective } from '../src/utils/affixFlowObjective.ts'
+import { solveOptimalAffixAllocation } from '../src/utils/affixOptimizer.ts'
+import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
+import { createEmptyBuffStatModifiers } from '../src/utils/calculatorUi.ts'
+import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
+import { clearAffixEvalCache, evaluateAffixCounts } from '../src/utils/optimalAffixAlloc.ts'
+import { solveTheoryLoadout, theoryContext, withTheoryMains } from '../src/utils/theoryLoadout.ts'
+
+const entries = createGameAffixLibraryEntries()
+const subs = entries.filter(e => e.group === '副词条')
+const hold = { 'main:slot4:critDmg': 1, 'main:slot6:externalAtkPercent': 1 }
+const bonus = 'main:slot5:dmgBonus'
+const rate = 'main:slot5:penRate'
+const flat = 'substat:pen'
+const attack = 'substat:atkPercent'
+const crit = 'substat:critRate'
+const effect = (stat, value, id = stat) =>
+  createEmptyBuffEffect({ id, stat, value, enabledDefault: true, applyTarget: 'team' })
+const disc = (id, mods = {}, effects = []) => ({
+  id, name: id, twoPieceMods: { ...createEmptyBuffStatModifiers(), ...mods },
+  twoPieceEffects: [], fourPieceBuffs: mindscapeWithEffects(effects)[0],
+})
+function fixture(discs, effects) {
+  clearAffixEvalCache()
+  const owner = testAgent('owner')
+  Object.assign(owner.basePanel, { atk: 1500, critRate: 55, critDmg: 114 })
+  const { context } = eventFixture({
+    agents: [owner, testAgent('power')], damageType: 'normal', effects,
+    skillDefinition: { multiplierMode: 'fixed', baseMult: 1600 },
+  })
+  context.panelContext.driveDiscs = context.driveDiscs = discs
+  return context
+}
+
+function evaluate(ctx, four, two, fifth, rolls) {
+  const pair = { fourPieceDriveDiscId: four, twoPieceDriveDiscId: two }
+  const panel = withTheoryMains(theoryContext(ctx, pair), { ...hold, [fifth]: 1 })
+  const values = rollsToEvalInput(subs, rolls, createEmptyAffixCounts())
+  return evaluateAffixCounts(panel, values.counts, values.panelDeltas, values.valuePerCount, values.extraGains)
+}
+
+const common = { entries, extraCost: 1, searchPreset: 'fine', maxTotalRolls: 30 }
+const gear = [disc('start'), disc('boost', {}, [effect('dmgBonus', 125)]),
+  ...Array.from({ length: 8 }, (_, i) => disc('damage' + i, { dmgBonus: 10 })),
+  disc('late', { penRate: 8 })]
+const sets = {
+  ...common, ctx: fixture(gear, []), enabledIds: [...Object.keys(hold), bonus, rate, crit],
+  fourIds: ['start', 'boost'], twoIds: gear.slice(2).map(x => x.id),
+}
+// 初始 5 号位增伤时八个套装都排在穿透之前。换四件套和 5 号位后，名次反转。
+const damage = (four, two, fifth) => evaluate(sets.ctx, four, two, fifth, { [crit]: 28 }).grandTotal
+assert.ok(damage('start', 'damage0', bonus) > damage('start', 'late', bonus))
+const setBest = Math.max(...sets.fourIds.flatMap(four => sets.twoIds.flatMap(two =>
+  [bonus, rate].map(fifth => damage(four, two, fifth)))))
+assert.equal(setBest, damage('boost', 'late', rate))
+assert.ok(setBest > damage('boost', 'damage0', rate))
+const setResult = await solveTheoryLoadout(sets)
+
+const boundaryGear = [disc('A'), disc('D', { dmgBonus: 10 }), disc('P', { penRate: 8 })]
+const boundaryEffects = [effect('penRate', 48), effect('dmgBonus', 100), effect('atk', 3000)]
+const boundary = {
+  ...common, ctx: fixture(boundaryGear, boundaryEffects),
+  enabledIds: [...Object.keys(hold), bonus, rate, flat, attack], fourId: 'A', twoIds: ['D', 'P'],
+}
+// 两个付费主属性留 28 档，攻击上限 25。独立遍历所有 104 种满预算分配。
+function enumerate(ctx) {
+  const all = []
+  for (const two of ['D', 'P']) for (const fifth of [bonus, rate]) {
+    for (let n = 3; n <= 28; n++) {
+      const value = evaluate(ctx, 'A', two, fifth, { [flat]: n, [attack]: 28 - n })
+      all.push({ two, fifth, n, total: value.grandTotal, value })
+    }
+  }
+  return all.sort((a, b) => b.total - a.total)
+}
+const [best] = enumerate(boundary.ctx)
+assert.deepEqual([best.two, best.fifth, best.n], ['P', rate, 21])
+const boundaryResult = await solveTheoryLoadout(boundary)
+assert.deepEqual({ set: setResult.total, flat: boundaryResult.total }, { set: setBest, flat: best.total })
+assert.equal(setResult.two, 'late')
+const controller = new AbortController()
+await assert.rejects(solveTheoryLoadout({ ...sets, rateFlows(value) {
+  if (value.grandTotal === setBest) controller.abort()
+} }, { signal: controller.signal }), { name: 'AbortError' })
+assert.equal(boundaryResult.rolls[flat], 21)
+assert.equal(boundaryResult.rolls[attack], 7)
+assert.equal(boundaryResult.used, 30)
+assert.deepEqual(boundaryResult.panels.after, best.value.external)
+assert.ok(boundaryResult.searchStats.defenseChecks > 0)
+console.log('PASS 防御区套装重新比较和固定穿透临界点与实际事件穷举一致')
+
+// 禁用穿透套或限制主属性后，补算不能把它们加回来。自定义套装由属性识别。
+const restricted = await solveTheoryLoadout({ ...sets, twoIds: sets.twoIds.slice(0, -1),
+  enabledIds: sets.enabledIds.filter(id => id !== rate) })
+assert.equal(restricted.total, damage('boost', 'damage0', bonus))
+assert.equal(restricted.rolls[rate], undefined)
+const customSet = { id: 'custom:1', label: '实验套装', target: 'panel:penRate', group: '2件套', perRoll: 8 }
+const replaced = await solveTheoryLoadout({ ...sets, twoIds: [...sets.twoIds.slice(0, -1), customSet.id],
+  custom: [customSet] })
+assert.equal(replaced.total, setBest)
+assert.equal(replaced.two, customSet.label)
+assert.equal(replaced.rolls[customSet.id], 1)
+const locked = await solveTheoryLoadout({ ...boundary, twoId: 'D' })
+assert.equal(locked.two, 'D')
+assert.equal(locked.total, enumerate(boundary.ctx).find(x => x.two === 'D').total)
+const limited = await solveTheoryLoadout({ ...boundary, attributeLimits: [{ key: 'pen', mode: 'max', threshold: 27 }] })
+assert.equal(limited.comparison.passed, true)
+assert.equal(limited.total, enumerate(boundary.ctx).find(x => x.n === 3).total)
+assert.equal(limited.rolls[attack], 25)
+assert.equal(limited.used, 30)
+console.log('PASS 锁定、停用、自定义套装、主副冲突与属性约束')
+
+// 夹具只对 A 行禁用 id=fixed 的减防。两行分属两个流程，权重变化后应选中不同分配。
+const split = fixture(boundaryGear, [effect('penRate', 56), effect('dmgBonus', 100),
+  effect('atk', 3800), effect('reduceDefense', 25, 'fixed')])
+for (const [weight, two, n] of [[1, 'P', 10], [6, 'D', 16]]) {
+  const objective = prepareFlowObjective(split, split.hits.map((hit, i) =>
+    ({ id: hit.id, name: hit.id, weight: i ? weight : 1, hits: [hit] })))
+  const ranked = enumerate(objective.ctx).map(row => ({ ...row, score: objective.rateFlows(row.value) }))
+    .sort((a, b) => b.score.improvement - a.score.improvement)
+  const winner = ranked[0]
+  assert.deepEqual([winner.two, winner.n], [two, n])
+  assert.ok(winner.value.eventLines[0].effectiveDefense > 0)
+  assert.equal(winner.value.eventLines[1].effectiveDefense, 0)
+  const solved = await solveTheoryLoadout({ ...boundary, ...objective })
+  assert.equal(solved.two, two)
+  assert.equal(solved.rolls[flat], n)
+  assert.equal(solved.total, winner.value.eventLines[0].total)
+  assert.deepEqual(solved.flowScore, winner.score)
+}
+console.log('PASS 两个流程按各自出手的减防临界点复算，权重、显示伤害与实际事件一致')
+
+// 追加词条不换套装。每档 12 点的自定义穿透在两次出手中有不同的临界点。
+const appendCtx = fixture(boundaryGear, [effect('penRate', 75), effect('reduceDefense', 65),
+  effect('dmgBonus', 100), effect('atk', 3800), effect('reduceDefense', 25, 'fixed')])
+appendCtx.mainBaseExternalPanel = makePanel({ atk: 1500, critRate: 55, critDmg: 114 })
+const customPen = { ...subs.find(e => e.id === flat), id: 'custom:2', perRoll: 12 }
+const append = { ctx: appendCtx, entries: [subs.find(e => e.id === attack), customPen],
+  maxTotalRolls: 28, searchPreset: 'fine' }
+const byFlat = Array.from({ length: 29 }, (_, n) => {
+  const values = rollsToEvalInput(append.entries, { [customPen.id]: n, [attack]: 28 - n }, createEmptyAffixCounts())
+  return evaluateAffixCounts(appendCtx, values.counts, values.panelDeltas, values.valuePerCount, values.extraGains).grandTotal
+})
+assert.equal(byFlat.indexOf(Math.max(...byFlat)), 6)
+const added = solveOptimalAffixAllocation(append)
+assert.equal(added.totalDamage, byFlat[6])
+assert.equal(added.rollsByEntryId[customPen.id], 6)
+const held = solveOptimalAffixAllocation({ ...append, fixedRollsByEntryId: { [customPen.id]: 9 } })
+assert.equal(held.totalDamage, Math.max(...byFlat.slice(9)))
+assert.ok(held.rollsByEntryId[customPen.id] >= 9)
+clearAffixEvalCache()
+const short = solveOptimalAffixAllocation({ ...append, maxEngineCalls: 2 })
+assert.ok(short.engineCalls <= 2)
+assert.ok(short.truncated)
+console.log('PASS 追加自定义固定穿透、锁定档数与引擎预算')

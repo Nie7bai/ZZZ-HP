@@ -5,13 +5,16 @@ import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6
 import { evaluateAffixCounts, isolateAffixCandidate, yieldToMain, type OptimalEvalContext } from './optimalAffixAlloc'
 import { MAIN_GROUPS, SET_GROUPS, entryCap } from './analysisLibrary'
 import { createDefaultAffixLibrary } from './affixLibrary'
+import { defenseMainVariants, defenseSetPairs, isFixedPenetration, penetrationVariants, remainingDefenses } from './affixDefenseSearch'
 import { rollsToEvalInput } from './affixBenefitAnalysis'
 import { buildGameAffixBranch, GAME_POCKET_COMBOS, gameAffixGroupCaps, GAME_PAID_SUBSTAT_TAX, clampGameExtraCost } from './gameAffixRules'
-import { buildAllocationRows, solveOptimalAffixAllocationAsync, type AffixOptimizerResult,
+import { buildAllocationRows, canonicalRollsKey, createAffixRollLimits, DEFAULT_WORK_BUDGET, normalizeRolls,
+  solveOptimalAffixAllocationAsync, workPricePerEval,
   type AffixOptimizerAsyncOptions, resolveAffixSearchParams, type AffixSearchOptions } from './affixOptimizer'
 import type { AffixLibraryEntry } from './affixLibrary'
 
 type Pair = OptimalEvalContext['driveDiscSelection']
+type Rolls = Record<string, number>
 interface TheoryOptions extends AffixSearchOptions {
   ctx: OptimalEvalContext
   rateFlows?: RateFlows
@@ -46,6 +49,19 @@ export function withTheoryMains(ctx: OptimalEvalContext, rolls: Record<string, n
   } })
 }
 
+// 每一对套装独立创建。只更换副词条时沿用同一个主属性上下文和事件缓存。
+function mainStatsForPair() {
+  const contexts = new Map<string, OptimalEvalContext>()
+  return (base: OptimalEvalContext, rolls: Rolls) => {
+    const key = Object.keys(rolls).filter(id => id.startsWith('main:slot') && rolls[id]).sort().join('|')
+    const cached = contexts.get(key)
+    if (cached) return cached
+    const candidate = withTheoryMains(base, rolls)
+    contexts.set(key, candidate)
+    return candidate
+  }
+}
+
 export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOptimizerAsyncOptions = {}) {
   const { attributeLimits = [], maxTotalRolls, enabledIds, extraCost, custom = [] } = input
   const ctx = withConstraintEvents(input.ctx, attributeLimits)
@@ -57,8 +73,10 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const choices = (group: string, allowed?: string[], lock?: string) =>
     [...ids, ...setEntries.filter(e => e.group === group).map(e => e.id)]
       .filter(id => (!allowed || allowed.includes(id)) && (!lock || id === lock))
-  let fours = choices(SET_GROUPS.four, input.fourIds, input.fourId)
-  let twos = choices(SET_GROUPS.two, input.twoIds, input.twoId)
+  const allowedFours = choices(SET_GROUPS.four, input.fourIds, input.fourId)
+  const allowedTwos = choices(SET_GROUPS.two, input.twoIds, input.twoId)
+  let fours = allowedFours
+  let twos = allowedTwos
   const initialFour = fours.find(id => id === ctx.driveDiscSelection.fourPieceDriveDiscId && twos.some(t => t !== id))
     ?? fours.find(id => twos.some(t => t !== id))
   const initialTwo = twos.find(id => id !== initialFour && id === ctx.driveDiscSelection.twoPieceDriveDiscId)
@@ -87,6 +105,8 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     })))
   const groupCaps = gameAffixGroupCaps(maxTotalRolls)
   const freeRollGroups = [...requiredGroups, SET_GROUPS.two, SET_GROUPS.four]
+  const rules = { maxTotalRolls, groupCaps, freeRollGroups, requiredGroups, entryCapTaxes: taxes }
+  const { cost, allowed } = createAffixRollLimits({ ctx, entries, ...rules })
   const pairOf = (fourPieceDriveDiscId: string, twoPieceDriveDiscId: string) =>
     ({ fourPieceDriveDiscId, twoPieceDriveDiscId })
   // 假设套装只贡献自身条目，不能再套用被换下的真实套装。
@@ -101,23 +121,15 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   }
   const params = resolveAffixSearchParams(input)
-  const searchStats = { setRounds: 0, crossPairs: 0, refits: 0, maxFitRounds: 0, polishPasses: 0 }
+  const searchStats = { setRounds: 0, crossPairs: 0, refits: 0, maxFitRounds: 0, polishPasses: 0, defenseChecks: 0 }
   const optimize = async (pair: Pair, short = false) => {
     check()
-    const contexts = new Map<string, OptimalEvalContext>()
     const result = await solveOptimalAffixAllocationAsync({
       rateFlows: input.rateFlows, attributeLimits, attributeBaseline, ctx: contextFor(pair),
       entries: [...entries, ...selected(pair)], fixedRollsByEntryId: fixed(pair),
-      maxTotalRolls, groupCaps, freeRollGroups, requiredGroups,
-      withMainStats: (base, rolls) => {
-        const key = Object.keys(rolls).filter(id => id.startsWith('main:slot') && rolls[id]).sort().join('|')
-        const cached = contexts.get(key)
-        if (cached) return cached
-        const candidate = withTheoryMains(base, rolls)
-        contexts.set(key, candidate)
-        return candidate
-      },
-      entryCapTaxes: taxes, ...params,
+      ...rules,
+      withMainStats: mainStatsForPair(),
+      ...params,
       ...(short ? { fitRounds: 1, polishPasses: 0 } : {}),
     }, options)
     if (short) searchStats.refits++
@@ -126,21 +138,23 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     return { pair, result }
   }
   let winner = await optimize(pairOf(initialFour, initialTwo))
-  const score = (pair: Pair, result: AffixOptimizerResult) => {
-    const rolls = { ...result.rollsByEntryId }
+  const deltaEntries = entries.filter(e => !e.id.startsWith('main:slot'))
+  const score = (pair: Pair, source: Rolls, resolveMains = withTheoryMains) => {
+    const rolls = normalizeRolls(source)
     for (const entry of setEntries) delete rolls[entry.id]
     Object.assign(rolls, fixed(pair))
-    const values = setEntries.length
-      ? rollsToEvalInput([...entries.filter(e => !e.id.startsWith('main:slot')), ...selected(pair)], rolls, createEmptyAffixCounts())
-      : result
+    const values = rollsToEvalInput([...deltaEntries, ...selected(pair)], rolls, createEmptyAffixCounts())
     const actual = evaluateAffixCounts(
-      withTheoryMains(contextFor(pair), rolls),
+      resolveMains(contextFor(pair), rolls),
       values.counts, values.panelDeltas, values.valuePerCount, values.extraGains,
     )
     const flowScore = input.rateFlows?.(actual)
     return { rollsByEntryId: rolls, external: actual.external, flowScore, totalDamage: flowScore?.rows[0]?.damage ?? actual.grandTotal, warnings: attributeWarnings(attributeBaseline, actual),
+      defenses: remainingDefenses(actual.eventLines),
       comparison: attributeLimits.length ? compareAttributes(attributeLimits, attributeBaseline, actual) : undefined }
   }
+  let rankedFours: string[] = []
+  let rankedTwos: string[] = []
   for (let pass = 0; pass < params.setRounds; pass++) {
     searchStats.setRounds++
     const origin = winner
@@ -155,7 +169,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
         const key = JSON.stringify(pair)
         let rated = seen.get(key)
         if (!rated) {
-          rated = { pair, ...score(pair, origin.result) }
+          rated = { pair, ...score(pair, origin.result.rollsByEntryId) }
           seen.set(key, rated)
           if (seen.size % 4 === 0) await yieldToMain()
         }
@@ -165,8 +179,10 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     }
     const fourRanks = await rank(fours.map(id => pairOf(id, two)))
     const twoRanks = await rank(twos.map(id => pairOf(four, id)))
-    const fourTop = fourRanks.slice(0, params.setTop).map(r => r.pair.fourPieceDriveDiscId)
-    const twoTop = twoRanks.slice(0, params.setTop).map(r => r.pair.twoPieceDriveDiscId)
+    rankedFours = fourRanks.map(r => r.pair.fourPieceDriveDiscId)
+    rankedTwos = twoRanks.map(r => r.pair.twoPieceDriveDiscId)
+    const fourTop = rankedFours.slice(0, params.setTop)
+    const twoTop = rankedTwos.slice(0, params.setTop)
     if (fours.includes(two)) fourTop.push(two)
     if (twos.includes(four)) twoTop.push(four)
     const cross = [...new Set(fourTop)].flatMap(f => [...new Set(twoTop)].filter(t => f !== t).map(t => pairOf(f, t)))
@@ -183,16 +199,54 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     if (winner === origin) break
     const refined = await optimize(winner.pair)
     if (compareRank(refined.result, winner.result) < 0) winner = refined
-    fours = [...new Set([...fourRanks.slice(0, 6).map(r => r.pair.fourPieceDriveDiscId), ...fourTop])]
-    twos = [...new Set([...twoRanks.slice(0, 6).map(r => r.pair.twoPieceDriveDiscId), ...twoTop])]
+    fours = [...new Set([...rankedFours.slice(0, 6), ...fourTop])]
+    twos = [...new Set([...rankedTwos.slice(0, 6), ...twoTop])]
+  }
+  check()
+  const pairs = defenseSetPairs(winner.pair, ctx.driveDiscs, setEntries,
+    allowedFours, allowedTwos, rankedFours.slice(0, params.setTop), rankedTwos)
+  const mainEntries = entries.filter(e => requiredGroups.includes(e.group))
+  const flatPen = subs.filter(isFixedPenetration)
+  const source = winner.result.rollsByEntryId
+  let best = { pair: winner.pair, ...score(winner.pair, source) }
+  // 补算使用独立上限，避免自定义条目较多时无限展开，也不挤占原搜索的预算。
+  const checkLimit = Math.floor(DEFAULT_WORK_BUDGET / workPricePerEval(ctx))
+  const variants = [...defenseMainVariants(source, mainEntries, subs, allowed)]
+  comparePairs: for (const pair of pairs) {
+    const resolveMains = mainStatsForPair()
+    const checked = new Map<string, ReturnType<typeof score>>()
+    if (pair === winner.pair) checked.set(canonicalRollsKey(source), best)
+    async function probe(rolls: Rolls, sample = false) {
+      check()
+      const key = canonicalRollsKey(rolls)
+      let rated = checked.get(key)
+      if (!rated) {
+        rated = score(pair, rolls, resolveMains)
+        checked.set(key, rated)
+        if (++searchStats.defenseChecks % 4 === 0) await yieldToMain()
+      }
+      if (!sample && compareRank(rated, best) < 0) best = { pair, ...rated }
+      return rated
+    }
+    for (const row of variants) {
+      if (searchStats.defenseChecks >= checkLimit) break comparePairs
+      await probe(row)
+      for (const pen of flatPen) {
+        if (searchStats.defenseChecks >= checkLimit) break comparePairs
+        const neutral = await probe({ ...row, [pen.id]: 0 }, true)
+        for (const next of penetrationVariants(row, pen, subs, {}, allowed, neutral.defenses)) {
+          if (searchStats.defenseChecks >= checkLimit) break comparePairs
+          await probe(next)
+        }
+      }
+    }
   }
   check()
   const name = (id: string) => setNames.get(id) ?? ctx.driveDiscs.find(d => d.id === id)!.name
-  const { pair, result } = winner
-  const rating = score(pair, result)
+  const { pair, ...rating } = best
   return { searchStats, pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),
     panels: { before: attributeBaseline.external, after: rating.external },
     baseline: rating.flowScore?.rows[0]?.baseline ?? attributeBaseline.grandTotal,
-    flowScore: rating.flowScore, total: rating.totalDamage, comparison: rating.comparison, warnings: rating.warnings, rows: buildAllocationRows(entries, result.rollsByEntryId),
-    used: result.usedRolls, rolls: result.rollsByEntryId }
+    flowScore: rating.flowScore, total: rating.totalDamage, comparison: rating.comparison, warnings: rating.warnings, rows: buildAllocationRows(entries, rating.rollsByEntryId),
+    used: cost(rating.rollsByEntryId), rolls: rating.rollsByEntryId }
 }

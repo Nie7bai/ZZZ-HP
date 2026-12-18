@@ -165,6 +165,8 @@ const AFFIX_IMPACT_EPS = 0.001
 
 export interface OptimalEventDamageLine {
   constraintPanel?: PanelStats
+  /** 本次出手实际使用的剩余防御。命破不吃防御区。 */
+  effectiveDefense?: number
   eventId: string
   displayName: string
   kind: DamageEventKind
@@ -1930,6 +1932,7 @@ function evaluateOptimalDamageEvent(
   if (!detail) return null
   return {
     eventId: detail.eventId,
+    effectiveDefense: detail.kind === 'pierce' ? undefined : detail.result.effectiveDefense,
     ...(ctx.constraintEventIds?.includes(hit.id) && hit.ownerAgentId === ctx.mainAgentId
       ? { constraintPanel: detail.finalPanel } : {}),
     displayName: detail.displayName,
