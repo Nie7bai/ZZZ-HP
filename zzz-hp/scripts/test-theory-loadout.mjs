@@ -1,5 +1,5 @@
 import { prepareFlowObjective } from '../src/utils/affixFlowObjective.ts'
-import { analysisLibraryStorage, resolveAnalysisLibrary } from '../src/utils/analysisLibrary.ts'
+import { analysisLibraryStorage, findDuplicateAnalysisEntry, resolveAnalysisLibrary } from '../src/utils/analysisLibrary.ts'
 import { computeAffixBenefitTable, rollsToEvalInput } from '../src/utils/affixBenefitAnalysis.ts'
 import { solveOptimalAffixAllocationAsync } from '../src/utils/affixOptimizer.ts'
 import assert from 'node:assert/strict'
@@ -47,6 +47,13 @@ assert.equal(study.name, '自定义')
 const makeEntry = (id, group, target, perRoll) => ({
   id: 'custom:' + id, label: '测试' + id, group, target, perRoll, cap: 30, rollCost: 1, enabledByDefault: true,
 })
+const conditional = { ...makeEntry(9, '副词条', 'gain:atk', 10),
+  skillTargets: [{ kind: 'skill', skillId: 'a' }, { kind: 'skill', skillId: 'b' }] }
+const reordered = { ...conditional, id: '', skillTargets: [...conditional.skillTargets].reverse() }
+assert.equal(findDuplicateAnalysisEntry(reordered, [conditional]), conditional)
+assert.equal(findDuplicateAnalysisEntry({ ...reordered, skillTargets: [] }, [conditional]), undefined)
+assert.equal(findDuplicateAnalysisEntry({ ...reordered, scope: ['skill'], skillTargets: [{ kind: 'skill', skillId: 'a' }] }, [conditional]), undefined)
+assert.equal(findDuplicateAnalysisEntry(makeEntry(8, '4号位', 'panel:critRate', 24), []).id, 'main:slot4:critRate')
 study.state.customEntries = [
   makeEntry(1, '副词条', 'gain:atk', 4000),
   makeEntry(2, '4号位', 'panel:critRate', 45),

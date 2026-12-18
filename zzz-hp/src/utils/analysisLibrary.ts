@@ -2,7 +2,8 @@ import type { DriveDiscBuffDoc } from '@/types/calculator'
 import {
   AFFIX_LIBRARY_STORE_VERSION, createDefaultAffixLibraryState,
   formatAffixPerRoll, isAffixLibraryEntryEnabled, resolveAffixLibrary,
-  type AffixLibrarySet, type AffixLibraryStorage,
+  isGainTarget, normalizeAffixScopeForSkillTargets, resolveAffixEntrySkillTargets,
+  type AffixLibraryEntry, type AffixLibrarySet, type AffixLibraryStorage,
 } from './affixLibrary'
 import { createGameAffixLibraryEntries, GAME_AFFIX_SUBSTAT_ENTRY_CAP_DEFAULT } from './gameAffixRules'
 
@@ -11,6 +12,25 @@ export const CUSTOM_LIBRARY_ID = 'custom'
 export const SET_GROUPS = { four: '4件套', two: '2件套' } as const
 export const MAIN_GROUPS = ['4号位', '5号位', '6号位']
 const gameEntries = createGameAffixLibraryEntries().filter(e => e.group !== SET_GROUPS.two)
+function conditionKey(entry: AffixLibraryEntry) {
+  if (!isGainTarget(entry.target)) return ''
+  const { skillTargets, skillTargetsPendingReview } = resolveAffixEntrySkillTargets(entry)
+  return JSON.stringify([
+    entry.applySituation ?? 'global',
+    normalizeAffixScopeForSkillTargets(entry.scope, skillTargets, skillTargetsPendingReview),
+    skillTargetsPendingReview,
+    skillTargets.map(t => t.kind === 'skill' ? 'skill:' + t.skillId : 'type:' + t.skillType).sort(),
+  ])
+}
+
+export function findDuplicateAnalysisEntry(candidate: AffixLibraryEntry, custom: AffixLibraryEntry[]) {
+  const conditions = conditionKey(candidate)
+  return [...gameEntries, ...custom].find(entry =>
+    entry.id !== candidate.id && entry.group === candidate.group &&
+    entry.target === candidate.target && entry.perRoll === candidate.perRoll &&
+    conditionKey(entry) === conditions)
+}
+
 const statGroups = ['副词条', ...MAIN_GROUPS]
 const groups = [...statGroups, SET_GROUPS.four, SET_GROUPS.two].map(name => ({
   name, cap: name === '副词条' ? 0 : 1,

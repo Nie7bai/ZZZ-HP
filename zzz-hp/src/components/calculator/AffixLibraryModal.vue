@@ -2,7 +2,7 @@
 import { useMaskClose } from '@/composables/useMaskClose'
 import { computed, inject, nextTick, ref, watch } from 'vue'
 import { affixLibrarySessionKey, createAffixLibrarySession } from '@/composables/useAffixLibrarySession'
-import { CUSTOM_LIBRARY_ID, entryCap, type resolveAnalysisLibrary } from '@/utils/analysisLibrary'
+import { CUSTOM_LIBRARY_ID, entryCap, findDuplicateAnalysisEntry, type resolveAnalysisLibrary } from '@/utils/analysisLibrary'
 import type { BuffApplySituation, BuffScope, BuffSkillTarget } from '@/types/calculator'
 import AffixLibraryEntryFields from './AffixLibraryEntryFields.vue'
 import {
@@ -52,10 +52,6 @@ async function onToggleEntry(entryId: string, event: Event) {
   if (!await saveContent((state) => setAffixLibraryEntryEnabled(state, entryId, enabled))) {
     input.checked = !enabled
   }
-}
-
-function onUpdateEntry(entryId: string, patch: Partial<AffixLibraryEntry>) {
-  return saveContent((state) => updateAffixLibraryEntry(state, entryId, patch))
 }
 
 async function onRemoveEntry(entryId: string) {
@@ -162,29 +158,27 @@ async function submitForm() {
   }
   draftError.value = null
   const editingId = editingEntryId.value
-  if (editingId) {
-    const saved = await onUpdateEntry(editingId, {
-      label,
-      target: draft.value.target,
-      perRoll: draft.value.perRoll,
-      cap: entryCap(group.value),
-      group: group.value,
-      ...conditionFieldsFromForm(draft.value),
-    })
-    if (saved) cancelEdit()
+  const entry = {
+    label,
+    target: draft.value.target,
+    perRoll: draft.value.perRoll,
+    cap: entryCap(group.value),
+    group: group.value,
+    ...conditionFieldsFromForm(draft.value),
+  }
+  const duplicate = findDuplicateAnalysisEntry(
+    { ...entry, id: editingId, rollCost: 1, enabledByDefault: true },
+    activeSet.value.state.customEntries,
+  )
+  if (duplicate) {
+    const enabled = isAffixLibraryEntryEnabled(activeSet.value.state, duplicate)
+    draftError.value = '与「' + duplicate.label + '」重复。' + (enabled ? '请直接使用已有条目。' : '请重新启用已有条目。')
     return
   }
-  const entry = {
-      label,
-      target: draft.value.target,
-      perRoll: draft.value.perRoll,
-      cap: entryCap(group.value),
-      group: group.value,
-      rollCost: 1,
-      enabledByDefault: true,
-      ...conditionFieldsFromForm(draft.value),
-  }
-  if (await saveContent((state) => addCustomAffixLibraryEntry(state, entry))) resetDraft()
+  const saved = await saveContent(state => editingId
+    ? updateAffixLibraryEntry(state, editingId, entry)
+    : addCustomAffixLibraryEntry(state, { ...entry, rollCost: 1, enabledByDefault: true }))
+  if (saved) cancelEdit()
 }
 
 </script>

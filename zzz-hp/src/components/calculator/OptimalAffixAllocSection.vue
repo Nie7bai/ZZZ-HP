@@ -3687,7 +3687,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               <div class="choice-grid">
                 <button type="button" :aria-pressed="!rebuild" :disabled="solverBusy" @click="rebuild = false">
                   <strong>追加词条</strong>
-                  <span>保留当前配装，仅追加副词条和已启用的自定义条目。</span>
+                  <span>保留当前配装，仅追加已启用的副词条。</span>
                 </button>
                 <button type="button" :aria-pressed="rebuild" :disabled="solverBusy" @click="rebuild = true">
                   <strong>重建配装</strong>

@@ -71,13 +71,39 @@ try {
   assert.equal(view.one('#analysis-library').selectedOptions[0].textContent, '自定义')
   const tabs = [...document.querySelectorAll('.affix-library-modal nav button')].map(b => b.textContent)
   assert.deepEqual(tabs, ['副词条', '4号位', '5号位', '6号位', '4件套', '2件套'])
+  async function submitEntry(label, value) {
+    for (const [input, text] of [[document.querySelector('.add-entry input'), label],
+      [document.querySelector('.add-entry input[type=number]'), String(value)]]) {
+      input.value = text
+      input.dispatchEvent(new window.Event('input', { bubbles: true }))
+    }
+    await click('.add-entry .primary')
+  }
+  const expectDuplicate = () => assert.match(document.querySelector('.add-entry [role=alert]')?.textContent ?? '', /重复/)
+  await submitEntry('改名攻击', 3)
+  expectDuplicate()
+  assert.equal(document.querySelector('.custom-row'), null)
+  const attack = '.default-options input[data-entry="substat:atkPercent"]'
+  await click(attack)
+  await submitEntry('停用后再试', 3)
+  expectDuplicate()
+  await click(attack)
   for (const group of tabs) {
     await click('.affix-library-modal nav button', group)
-    const name = document.querySelector('.add-entry input')
-    name.value = '测试' + group
-    name.dispatchEvent(new window.Event('input', { bubbles: true }))
-    await click('.add-entry .primary')
+    await submitEntry('测试' + group, 3.5)
     assert.equal(document.querySelector('.custom-row b')?.textContent, '测试' + group)
+    await submitEntry('改名', 3.5)
+    expectDuplicate()
+    assert.equal(document.querySelectorAll('.custom-row').length, 1)
+    await click('.custom-row button', '编辑')
+    await submitEntry('改名成功', 3.5)
+    assert.equal(document.querySelector('.custom-row b').textContent, '改名成功')
+    if (group === '副词条') {
+      await click('.custom-row button', '编辑')
+      await submitEntry('重复编辑', 3)
+      expectDuplicate()
+      assert.equal(document.querySelector('.custom-row b').textContent, '改名成功')
+    }
   }
   await closeLibrary()
   await openLibrary()
