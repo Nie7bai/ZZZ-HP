@@ -101,10 +101,8 @@ import {
 } from '@/utils/affixBenefitAnalysis'
 import {
   activeAffixLibrarySet,
-  affixGroupCaps,
   affixValuePerCountFromEntries,
 
-  isAffixLibraryEntryEnabled,
 
 
 
@@ -522,8 +520,6 @@ const activeLibrary = computed(() => activeAffixLibrarySet(affixLibrarySession.s
 const affixLibraryState = computed(() => activeLibrary.value.state)
 const library = computed(() => resolveAnalysisLibrary(activeLibrary.value, props.driveDiscs))
 const affixLibraryEntries = computed(() => library.value.benefits)
-const enabledAffixEntryIds = computed(() => affixLibraryState.value.customEntries
-  .filter(e => isAffixLibraryEntryEnabled(affixLibraryState.value, e)).map(e => e.id))
 async function selectLibrary(event: Event) {
   const select = event.target as HTMLSelectElement
   const id = select.value
@@ -2055,7 +2051,6 @@ const completedAllocation = ref<(AllocationRequest & {
   panelSignature: string
   result: AffixOptimizerResult
   entries: AffixLibraryEntry[]
-  freeGroups: string[]
   elapsedMs: number
 }) | null>(null)
 const pendingAllocation = ref<AllocationRequest | null>(null)
@@ -2198,7 +2193,6 @@ let affixAllocAbort: AbortController | null = null
 /** 最近一次追加求解用的条目，结果表按这个显示 */
 const affixAllocResultLibrary = computed(() => completedAllocation.value?.entries ?? [])
 
-const affixAllocFreeRollGroupNames = computed(() => completedAllocation.value?.freeGroups ?? [])
 
 const gameAffixBaseEntries = createGameAffixLibraryEntries()
 const gameAffixSettings = ref(loadGameAffixRulesSettings(gameAffixBaseEntries))
@@ -2406,10 +2400,6 @@ function verifiedResult<T extends { comparison?: AttributeComparison }>(result: 
   if (result.comparison?.passed === false) throw new Error('本次未找到满足全部限制的配装。' + describeAttributes(result))
   return result
 }
-const allocationGroups = computed(() => ({
-  groupCaps: affixGroupCaps(affixLibraryState.value),
-  freeRollGroups: affixLibraryState.value.groups.filter(g => g.excludedFromTotalRolls).map(g => g.name),
-}))
 const theoryFour = ref('')
 const theoryTwo = ref('')
 const solverTarget = ref<'theory' | 'inventory'>('theory')
@@ -2470,7 +2460,7 @@ function resetTheory() {
   theoryError.value = ''
 }
 watch([allocationConfigFingerprint, panelSourceSignature, affixAllocTotalRolls, gameAffixSettings, theoryFour, theoryTwo,
-  library, affixSearchParams, allocationGroups],
+  library, affixSearchParams],
   resetTheory, { deep: true })
 onBeforeUnmount(resetTheory)
 async function runTheory() {
@@ -2488,7 +2478,6 @@ async function runTheory() {
       fourIds: availableSets.value.four.map(d => d.id),
       twoIds: availableSets.value.two.map(d => d.id),
       custom: library.value.custom,
-      ...allocationGroups.value,
     }, { signal: controller.signal })
     if (!controller.signal.aborted) theoryResult.value = verifiedResult(result)
   } catch (err) {
@@ -2631,7 +2620,7 @@ function allocationParameters() {
     searchPreset: affixSearchSettings.value.preset,
     ...affixSearchParams.value,
   }
-  return { ...common, entries: allocationEntries.value, ...allocationGroups.value }
+  return { ...common, entries: allocationEntries.value }
 }
 
 function allocationInputKey() {
@@ -2680,7 +2669,6 @@ async function runAffixAllocation() {
     completedAllocation.value = {
       ...request, panelSignature, result: verifiedResult(result),
       entries: parameters.entries,
-      freeGroups: parameters.freeRollGroups,
       elapsedMs: performance.now() - affixAllocStartedAt.value!,
     }
   } catch (error) {
@@ -3310,8 +3298,8 @@ function captureComparisonAffixPreset(rules: 'ordinary' | 'game') {
     ...search, rules, entries: gameAffixLibraryEntries.value, enabledIds: gameAffixSettings.value.enabledIds,
     extraCost: gameAffixSettings.value.extraCost, budget: affixAllocTotalRolls.value,
   } : {
-    ...search, rules, entries: affixLibraryEntries.value, groupCaps: affixGroupCaps(affixLibraryState.value),
-    freeRollGroups: affixLibraryState.value.groups.filter(group => group.excludedFromTotalRolls).map(group => group.name),
+    ...search, rules, entries: allocationEntries.value, groupCaps: {},
+    freeRollGroups: [],
     budget: affixAllocTotalRolls.value,
   }
 }
@@ -3367,8 +3355,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
         <button type="button" class="ghost-btn" :disabled="solverBusy" @click="solveLibraryOpen = true">管理词条库</button>
         <span v-if="affixLibrarySession.error.value" role="alert">{{ affixLibrarySession.error.value }}</span>
       </div>
-      <AffixLibraryModal :open="solveLibraryOpen" :library="affixLibraryState.customEntries"
-        :defaults="library.choices" :enabled-ids="enabledAffixEntryIds" :groups="affixLibraryState.groups"
+      <AffixLibraryModal :open="solveLibraryOpen" :defaults="library.choices"
         @close="solveLibraryOpen = false" />
     </template>
     <details v-if="analysisTab === 'trial' || analysisTab === 'sweep' || (analysisTab === 'solve' && solverTarget === 'theory')" class="attribute-limits">
@@ -3845,7 +3832,6 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 :stale="affixAllocResultStale"
                 :elapsed-ms="affixAllocElapsedMs"
                 :live-ms="affixAllocLoading ? affixAllocTickMs : null"
-                :free-roll-groups="affixAllocFreeRollGroupNames"
               >
                 <template v-if="affixAllocResult && !affixAllocResultStale">
                   <p class="hint">{{ describeAttributes(affixAllocResult) }}</p>

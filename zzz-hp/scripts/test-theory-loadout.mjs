@@ -1,6 +1,6 @@
 import { prepareFlowObjective } from '../src/utils/affixFlowObjective.ts'
 import { analysisLibraryStorage, resolveAnalysisLibrary } from '../src/utils/analysisLibrary.ts'
-import { computeAffixBenefitTable } from '../src/utils/affixBenefitAnalysis.ts'
+import { computeAffixBenefitTable, rollsToEvalInput } from '../src/utils/affixBenefitAnalysis.ts'
 import { solveOptimalAffixAllocationAsync } from '../src/utils/affixOptimizer.ts'
 import assert from 'node:assert/strict'
 import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
@@ -42,28 +42,54 @@ assert.ok(!original.rows.some(r => r.entry.group === '2件套'))
 assert.equal(JSON.stringify(ctx.panelContext.teamSlots), before)
 const swapped = await solveTheoryLoadout({ ...input, fourId: 'B', twoId: 'C' })
 assert.ok(swapped.total < original.total)
-const custom = [{ id: 'custom:1', label: '假设攻击', group: '分析', target: 'gain:atk', perRoll: 4000, cap: 2, rollCost: 1 }]
-const mixed = await solveTheoryLoadout({ ...input, fourId: 'C', twoId: 'B', custom, groupCaps: { 分析: 1 } })
-const game = analysisLibraryStorage.initial().sets[0]
-const study = { ...game, name: '测试', id: 'set:1', state: {
-  ...game.state, customEntries: [{ ...custom[0], group: '', enabledByDefault: true }],
-  enabledOverride: { 'substat:critRate': false, 'four:B': false, 'two:A': false },
-} }
+const [game, study] = analysisLibraryStorage.initial().sets
+assert.equal(study.name, '自定义')
+const makeEntry = (id, group, target, perRoll) => ({
+  id: 'custom:' + id, label: '测试' + id, group, target, perRoll, cap: 30, rollCost: 1, enabledByDefault: true,
+})
+study.state.customEntries = [
+  makeEntry(1, '副词条', 'gain:atk', 4000),
+  makeEntry(2, '4号位', 'panel:critRate', 45),
+  makeEntry(3, '2件套', 'gain:atk', 50000),
+  makeEntry(4, '4件套', 'gain:atk', 60000),
+]
+study.state.enabledOverride = { 'substat:critRate': false, 'four:B': false, 'two:A': false }
 const library = resolveAnalysisLibrary(study, discs)
 assert.ok(!library.append.some(e => e.id === 'substat:critRate' || e.id.startsWith('main:')))
-assert.deepEqual(library.sets.four.map(d => d.id), ['A', 'C'])
-assert.deepEqual(library.sets.two.map(d => d.id), ['B', 'C'])
+assert.deepEqual(library.sets.four.map(d => d.id), ['A', 'C', 'custom:4'])
+assert.deepEqual(library.sets.two.map(d => d.id), ['B', 'C', 'custom:3'])
 assert.ok(resolveAnalysisLibrary(game, discs).append.some(e => e.id === 'substat:critRate'))
 const benefit = computeAffixBenefitTable({ ctx, baseCounts: createEmptyAffixCounts(), entries: library.benefits })
 assert.ok(benefit.rows.some(row => row.entryId === 'custom:1'))
 assert.ok(!benefit.rows.some(row => row.entryId === 'substat:critRate'))
 const append = await solveOptimalAffixAllocationAsync({ ctx, entries: library.append, maxTotalRolls: 12 })
-assert.equal(append.rollsByEntryId['custom:1'], 2)
-const ungrouped = await solveTheoryLoadout({ ...input, fourId: 'C', twoId: 'B', custom: library.custom })
-assert.equal(ungrouped.rolls['custom:1'], 2)
-assert.equal(mixed.rolls['custom:1'], 1)
-assert.ok(mixed.total > original.total)
-assert.ok(mixed.used <= 12)
+assert.equal(append.rollsByEntryId['custom:1'], 12)
+assert.deepEqual(library.append.filter(e => e.id.startsWith('custom:')).map(e => e.id), ['custom:1'])
+const studyInput = { ...input, entries: library.defaults, enabledIds: library.defaults.map(e => e.id),
+  fourIds: library.sets.four.map(d => d.id), twoIds: library.sets.two.map(d => d.id), custom: library.custom }
+const mixed = await solveTheoryLoadout(studyInput)
+assert.equal(mixed.two, '测试3')
+assert.equal(mixed.four, '测试4')
+const locked = await solveTheoryLoadout({ ...studyInput, fourId: 'C', twoId: 'B' })
+assert.ok(locked.total < mixed.total)
+assert.equal(locked.rolls['custom:3'], undefined)
+assert.equal(locked.rolls['custom:4'], undefined)
+const onlyCustomMain = { ...studyInput, enabledIds: ['main:slot5:penRate', 'main:slot6:impact'],
+  fourId: 'custom:4', twoId: 'custom:3' }
+const paid = await solveTheoryLoadout({ ...onlyCustomMain, extraCost: 3 })
+assert.equal(paid.rolls['custom:2'], 1)
+assert.equal(paid.rolls['custom:1'], 9)
+assert.equal(paid.used, 12)
+assert.equal(paid.rows.filter(r => r.entry.group === '4号位').length, 1)
+const expected = rollsToEvalInput(study.state.customEntries,
+  { 'custom:1': 9, 'custom:2': 1, 'custom:3': 1, 'custom:4': 1 }, createEmptyAffixCounts())
+const direct = evaluateAffixCounts(withTheoryMains(theoryContext(ctx, {
+  fourPieceDriveDiscId: 'none', twoPieceDriveDiscId: 'none',
+}), paid.rolls), expected.counts, expected.panelDeltas, expected.valuePerCount, expected.extraGains)
+assert.equal(paid.total, direct.grandTotal)
+const withoutSetOptions = await solveTheoryLoadout({ ...studyInput, fourId: 'C', twoId: 'B',
+  custom: library.custom.filter(e => !e.group.endsWith('件套')) })
+assert.equal(locked.total, withoutSetOptions.total)
 await assert.rejects(solveTheoryLoadout({ ...input, fourId: 'C', twoId: 'C' }), /不同/)
 const controller = new AbortController()
 controller.abort()

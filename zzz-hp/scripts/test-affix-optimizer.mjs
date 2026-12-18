@@ -9,7 +9,6 @@
  * 7) 基础值取值与缓存失效（换音擎 / 换角色基础面板不得吃到旧值）。
  * 运行：npx vite-node scripts/test-affix-optimizer.mjs
  */
-import { readFileSync } from 'node:fs'
 
 /** 读时兼容：单值字符串与数组都算（scope 数组改造期间的容错比较，不比数值） */
 function sameScopes(value, expected) {
@@ -2041,48 +2040,7 @@ console.log('\n[防御交叉] 24+8、固穿重测、初始门槛、B 截顶、�
 
   // 两种规则的搜索参数透传在 test-main-combo-panel-source.mjs 中直接断言真实求解器收到的参数。
 
-  // 词条库「本组单词条上限」批量入口：**三跳都要在**（弹窗入口 / 弹窗→收益表转发 / 收益表→页面落盘），
-  // 且**不锁在高级编辑里**（用户 2026-09-17 明确：简单模式也要显示）。
-  // ⚠️ 2026-09-17 真机 bug：弹窗是嵌在 `AffixBenefitTable` 里的，只接了「收益表→页面」那一跳，
-  //    中间没转发 → 点了「应用到本组 N 条」毫无反应。这条守卫就是为此加的。
-  {
-    const modalSource = readFileSync(
-      new URL('../src/components/calculator/AffixLibraryModal.vue', import.meta.url),
-      'utf8',
-    )
-    const benefitSource = readFileSync(
-      new URL('../src/components/calculator/AffixBenefitTable.vue', import.meta.url),
-      'utf8',
-    )
-    const sectionSource = readFileSync(
-      new URL('../src/components/calculator/OptimalAffixAllocSection.vue', import.meta.url),
-      'utf8',
-    )
-    check('词条库弹窗有「本组单词条上限」入口，且不锁在高级编辑里',
-      modalSource.includes('本组单词条上限') &&
-        modalSource.includes('saveContent((state) => setAffixLibraryGroupEntryCaps(state, name, cap))') &&
-        modalSource.includes('@click="applyGroupEntryCaps"') &&
-        !/v-if="advancedEditing"[^>]*group-cap-row/.test(modalSource),
-      '入口 + 受保护的保存 + 无条件渲染')
-    check('输入框不预填（用户口径：预填值表意不清），没填时按钮禁用',
-      modalSource.includes('batchEntryCapValue == null') &&
-        !/batchEntryCap\.value =/.test(modalSource) &&
-        !/v-model\.lazy\.number="batchEntryCap/.test(modalSource),
-      '空值 → 禁用；没有预填逻辑')
-    check('配装分析共用词条库；编辑由弹窗与页面共用的存储会话负责',
-      !benefitSource.includes('<AffixLibraryModal') && sectionSource.includes('<AffixLibraryModal') &&
-        modalSource.includes('inject(affixLibrarySessionKey, createAffixLibrarySession, true)') &&
-        sectionSource.includes('provide(affixLibrarySessionKey, affixLibrarySession)'),
-      '入口还在，且不再经过另一份可能过时的页面状态')
-    check('「本组当前」按用户口径显示（一致时写全部 X，不一致时写「上限不一致」）',
-      modalSource.includes('上限不一致') && modalSource.includes('全部不限（'),
-      '两种口径都在模板/计算里')
-    check('批量上限按当前库会话落盘，计算页从同一快照读取',
-      modalSource.includes('replaceActiveAffixLibraryState(base, change(activeAffixLibrarySet(base).state))') &&
-        sectionSource.includes('activeAffixLibrarySet(affixLibrarySession.snapshot.value.store)') && sectionSource.includes('resolveAnalysisLibrary(activeLibrary.value'),
-      '按钮 → 当前库写入 → 同一快照重算')
-  }
-
+  // 固定库的增删、启停及结果失效由 test-loadout-result-interactions.mjs 实际挂载验证。
   clearAffixEvalCache()
   const kCap = solveOptimalAffixAllocation({
     ctx: highBonusCtx,

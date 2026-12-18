@@ -65,12 +65,28 @@ try {
   const closeLibrary = () => click('.affix-library-modal .close-btn')
   await openLibrary()
   assert.equal(document.querySelector('.default-options input'), null)
-  await click('.set-pane button', '+ 新建')
-  const name = document.querySelector('.set-new-panel input')
-  name.value = '自定义测试'
-  name.dispatchEvent(new window.Event('input', { bubbles: true }))
-  await click('.set-new-actions button', '确定')
-  assert.equal(view.one('#analysis-library').selectedOptions[0].textContent, '自定义测试')
+  assert.equal(document.querySelector('.set-new-panel'), null)
+  assert.deepEqual([...view.one('#analysis-library').options].map(o => o.text), ['游戏默认', '自定义'])
+  await click('.libraries button', '自定义')
+  assert.equal(view.one('#analysis-library').selectedOptions[0].textContent, '自定义')
+  const tabs = [...document.querySelectorAll('.affix-library-modal nav button')].map(b => b.textContent)
+  assert.deepEqual(tabs, ['副词条', '4号位', '5号位', '6号位', '4件套', '2件套'])
+  for (const group of tabs) {
+    await click('.affix-library-modal nav button', group)
+    const name = document.querySelector('.add-entry input')
+    name.value = '测试' + group
+    name.dispatchEvent(new window.Event('input', { bubbles: true }))
+    await click('.add-entry .primary')
+    assert.equal(document.querySelector('.custom-row b')?.textContent, '测试' + group)
+  }
+  await closeLibrary()
+  await openLibrary()
+  for (const group of tabs) {
+    await click('.affix-library-modal nav button', group)
+    assert.equal(document.querySelectorAll('.custom-row').length, 1)
+    await click('.custom-row button', '删除')
+    assert.equal(document.querySelectorAll('.custom-row').length, 0)
+  }
   await closeLibrary()
   assert.ok(view.one('.library-bar'))
   const picker = view.one('#analysis-library')

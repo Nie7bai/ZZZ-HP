@@ -3,7 +3,10 @@ import { createEmptyAffixCounts } from '@/types/calculatorPanel'
 import { attributeWarnings, compareAttributes, compareRank, withConstraintEvents, type AffixAttributeLimit } from './affixAttributeLimits'
 import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS } from './affixDriveDiscConfig'
 import { evaluateAffixCounts, isolateAffixCandidate, yieldToMain, type OptimalEvalContext } from './optimalAffixAlloc'
-import { buildGameAffixBranch, GAME_POCKET_COMBOS, gameAffixGroupCaps } from './gameAffixRules'
+import { MAIN_GROUPS, SET_GROUPS, entryCap } from './analysisLibrary'
+import { createDefaultAffixLibrary } from './affixLibrary'
+import { rollsToEvalInput } from './affixBenefitAnalysis'
+import { buildGameAffixBranch, GAME_POCKET_COMBOS, gameAffixGroupCaps, GAME_PAID_SUBSTAT_TAX, clampGameExtraCost } from './gameAffixRules'
 import { buildAllocationRows, solveOptimalAffixAllocationAsync, type AffixOptimizerResult,
   type AffixOptimizerAsyncOptions, type AffixSearchParams } from './affixOptimizer'
 import type { AffixLibraryEntry } from './affixLibrary'
@@ -22,8 +25,6 @@ interface TheoryOptions extends Partial<AffixSearchParams> {
   fourId?: string
   twoId?: string
   custom?: AffixLibraryEntry[]
-  groupCaps?: Record<string, number>
-  freeRollGroups?: string[]
 }
 
 // 套装影响局外面板，也影响事件的增益目录。两处必须使用同一对套装。
@@ -50,10 +51,14 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const ctx = withConstraintEvents(input.ctx, attributeLimits)
   const attributeBaseline = evaluateAffixCounts(ctx, createEmptyAffixCounts())
   const ids = ctx.driveDiscs.map(d => d.id).filter(id => id !== 'none')
-  const choices = (allowed?: string[], lock?: string) =>
-    ids.filter(id => (!allowed || allowed.includes(id)) && (!lock || id === lock))
-  let fours = choices(input.fourIds, input.fourId)
-  let twos = choices(input.twoIds, input.twoId)
+  const setEntries = custom.filter(e => e.group === SET_GROUPS.four || e.group === SET_GROUPS.two)
+    .map(e => ({ ...e, cap: 1, rollCost: 1 }))
+  const setNames = new Map(setEntries.map(e => [e.id, e.label]))
+  const choices = (group: string, allowed?: string[], lock?: string) =>
+    [...ids, ...setEntries.filter(e => e.group === group).map(e => e.id)]
+      .filter(id => (!allowed || allowed.includes(id)) && (!lock || id === lock))
+  let fours = choices(SET_GROUPS.four, input.fourIds, input.fourId)
+  let twos = choices(SET_GROUPS.two, input.twoIds, input.twoId)
   const initialFour = fours.find(id => id === ctx.driveDiscSelection.fourPieceDriveDiscId && twos.some(t => t !== id))
     ?? fours.find(id => twos.some(t => t !== id))
   const initialTwo = twos.find(id => id !== initialFour && id === ctx.driveDiscSelection.twoPieceDriveDiscId)
@@ -64,17 +69,34 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const branches = GAME_POCKET_COMBOS.map(combo => buildGameAffixBranch({
     entries: input.entries.filter(e => e.group !== '2件套'), enabledIds, extraCost, combo,
   }))
-  const mains = [...new Map(branches.flatMap(b => b.entries).map(e => [e.id, e])).values()]
-  const taxes = [...new Map(branches.flatMap(b => b.entryCapTaxes).map(t => [t.whenEntryId, t])).values()]
-  const entries = [...mains, ...custom]
-  const requiredGroups = ['4号位', '5号位', '6号位']
+  const available = [...new Map(branches.flatMap(b => b.entries).map(e => [e.id, e])).values(),
+    ...custom.filter(e => MAIN_GROUPS.includes(e.group) || e.group === '副词条')
+      .map(e => ({ ...e, cap: entryCap(e.group), rollCost: 1 }))]
+  const subs = available.filter(e => e.group === '副词条')
+  const subTargets = new Set([...createDefaultAffixLibrary(), ...subs].map(e => e.target))
+  const requiredGroups = MAIN_GROUPS
   for (const group of requiredGroups) {
-    if (!mains.some(entry => entry.group === group)) throw new Error('请在词条库中启用至少一个' + group + '主属性。')
+    if (!available.some(entry => entry.group === group)) throw new Error('请在词条库中启用至少一个' + group + '主属性。')
   }
-  const groupCaps = { ...input.groupCaps, ...gameAffixGroupCaps(maxTotalRolls) }
-  const freeRollGroups = [...requiredGroups, ...(input.freeRollGroups ?? [])]
+  const entries = available.map(e => requiredGroups.includes(e.group)
+    ? { ...e, cap: 1, rollCost: 1 + (subTargets.has(e.target) ? clampGameExtraCost(extraCost) : 0) }
+    : e)
+  const taxes = entries.filter(e => requiredGroups.includes(e.group)).flatMap(main =>
+    subs.filter(sub => sub.target === main.target).map(sub => ({
+      whenEntryId: main.id, targetEntryId: sub.id, amount: GAME_PAID_SUBSTAT_TAX,
+    })))
+  const groupCaps = gameAffixGroupCaps(maxTotalRolls)
+  const freeRollGroups = [...requiredGroups, SET_GROUPS.two, SET_GROUPS.four]
   const pairOf = (fourPieceDriveDiscId: string, twoPieceDriveDiscId: string) =>
     ({ fourPieceDriveDiscId, twoPieceDriveDiscId })
+  // 假设套装只贡献自身条目，不能再套用被换下的真实套装。
+  const selected = (pair: Pair) => setEntries.filter(e =>
+    e.id === pair.fourPieceDriveDiscId || e.id === pair.twoPieceDriveDiscId)
+  const contextFor = (pair: Pair) => theoryContext(ctx, pairOf(
+    setNames.has(pair.fourPieceDriveDiscId) ? 'none' : pair.fourPieceDriveDiscId,
+    setNames.has(pair.twoPieceDriveDiscId) ? 'none' : pair.twoPieceDriveDiscId,
+  ))
+  const fixed = (pair: Pair) => Object.fromEntries(selected(pair).map(e => [e.id, 1]))
   const check = () => {
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   }
@@ -82,7 +104,9 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     check()
     const contexts = new Map<string, OptimalEvalContext>()
     const result = await solveOptimalAffixAllocationAsync({
-      rateFlows: input.rateFlows, attributeLimits, attributeBaseline, ctx: theoryContext(ctx, pair), entries, maxTotalRolls, groupCaps, freeRollGroups, requiredGroups,
+      rateFlows: input.rateFlows, attributeLimits, attributeBaseline, ctx: contextFor(pair),
+      entries: [...entries, ...selected(pair)], fixedRollsByEntryId: fixed(pair),
+      maxTotalRolls, groupCaps, freeRollGroups, requiredGroups,
       withMainStats: (base, rolls) => {
         const key = Object.keys(rolls).filter(id => id.startsWith('main:slot') && rolls[id]).sort().join('|')
         const cached = contexts.get(key)
@@ -100,12 +124,18 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   }
   let winner = await optimize(pairOf(initialFour, initialTwo))
   const score = (pair: Pair, result: AffixOptimizerResult) => {
+    const rolls = { ...result.rollsByEntryId }
+    for (const entry of setEntries) delete rolls[entry.id]
+    Object.assign(rolls, fixed(pair))
+    const values = setEntries.length
+      ? rollsToEvalInput([...entries.filter(e => !e.id.startsWith('main:slot')), ...selected(pair)], rolls, createEmptyAffixCounts())
+      : result
     const actual = evaluateAffixCounts(
-      withTheoryMains(theoryContext(ctx, pair), result.rollsByEntryId),
-      result.counts, result.panelDeltas, result.valuePerCount, result.extraGains,
+      withTheoryMains(contextFor(pair), rolls),
+      values.counts, values.panelDeltas, values.valuePerCount, values.extraGains,
     )
     const flowScore = input.rateFlows?.(actual)
-    return { external: actual.external, flowScore, totalDamage: flowScore?.rows[0]?.damage ?? actual.grandTotal, warnings: attributeWarnings(attributeBaseline, actual),
+    return { rollsByEntryId: rolls, external: actual.external, flowScore, totalDamage: flowScore?.rows[0]?.damage ?? actual.grandTotal, warnings: attributeWarnings(attributeBaseline, actual),
       comparison: attributeLimits.length ? compareAttributes(attributeLimits, attributeBaseline, actual) : undefined }
   }
   for (let pass = 0; pass < 2; pass++) {
@@ -151,7 +181,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     twos = [...new Set([...twoRanks.slice(0, 6).map(r => r.pair.twoPieceDriveDiscId), ...twoTop])]
   }
   check()
-  const name = (id: string) => ctx.driveDiscs.find(d => d.id === id)!.name
+  const name = (id: string) => setNames.get(id) ?? ctx.driveDiscs.find(d => d.id === id)!.name
   const { pair, result } = winner
   const rating = score(pair, result)
   return { pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),

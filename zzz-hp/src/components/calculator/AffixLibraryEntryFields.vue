@@ -35,6 +35,7 @@ const props = withDefaults(
   defineProps<{
     entry: AffixLibraryEntryFormFields
     groups: { name: string }[]
+    fixedGroup?: boolean
     allowCustom?: boolean
     customTarget?: boolean
     showAdminExtras?: boolean
@@ -193,7 +194,7 @@ function applyPickedTarget(target: string) {
         <span class="unit-hint">{{ perRollUnit }}</span>
       </span>
     </label>
-    <label>
+    <label v-if="!fixedGroup">
       <span>上限（0=不限）</span>
       <input v-model.number="entry.cap" type="number" min="0" step="1" :disabled="disabled" />
     </label>
@@ -208,7 +209,7 @@ function applyPickedTarget(target: string) {
         :disabled="disabled"
       />
     </label>
-    <label>
+    <label v-if="!fixedGroup">
       <span>分组</span>
       <select v-model="entry.group" :disabled="disabled">
         <option value="">{{ emptyGroupLabel }}</option>
