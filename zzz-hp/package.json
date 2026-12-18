@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test:skill-flow-variants": "npx vite-node scripts/test-skill-flow-variants.mjs",
+    "test:affix-search-settings": "npx vite-node --config scripts/_skillFlowInteractionsViteConfig.mjs scripts/test-affix-search-settings.mjs",
     "test:attribute-picker": "npx vite-node --config scripts/_skillFlowInteractionsViteConfig.mjs scripts/test-attribute-picker.mjs",
     "test:loadout-result-interactions": "npx vite-node --config scripts/_skillFlowInteractionsViteConfig.mjs scripts/test-loadout-result-interactions.mjs",
     "test:skill-flow-variant-interactions": "npx vite-node --config scripts/_skillFlowInteractionsViteConfig.mjs scripts/test-skill-flow-variant-interactions.mjs",

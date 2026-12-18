@@ -290,7 +290,7 @@ await check('配装分析保留扫掠直达，统一按钮按所选规则实际�
     assert.equal(vm.affixAllocTotalRolls, 10)
   } finally { unmount() }
 })
-await check('高级设置的五个搜索参数同时传到追加和重建求解器', async () => {
+await check('高级设置传到追加和重建，单独修改套装参数不影响追加结果', async () => {
   const dependencies = { ...imports }
   const calls = []
   for (const [module, method] of [
@@ -316,7 +316,7 @@ await check('高级设置的五个搜索参数同时传到追加和重建求解�
   try {
     vm.showAnalysisTab('solve')
     vm.affixAllocTotalRolls = 10
-    vm.setAffixSearchCustom({ initialCandidateFloor: 7 })
+    vm.setAffixSearchCustom({ initialCandidateFloor: 7, fitRounds: 1, polishPasses: 0, setTop: 2, setRefits: 3, setRounds: 4 })
     await nextTick()
     assert.equal(vm.affixSearchParams.initialCandidateFloor, 7)
     for (const rebuildMode of [false, true]) {
@@ -326,6 +326,17 @@ await check('高级设置的五个搜索参数同时传到追加和重建求解�
       const { method, input } = calls.at(-1)
       assert.equal(method, rebuildMode ? 'solveTheoryLoadout' : 'solveOptimalAffixAllocationAsync')
       for (const [key, value] of Object.entries(vm.affixSearchParams)) assert.equal(input[key], value, key)
+      if (!rebuildMode) {
+        assert.equal(vm.affixAllocResult.fitRounds, 1)
+        assert.equal(vm.affixAllocResult.polishPasses, 0)
+        vm.setAffixSearchCustom({ setTop: 4 })
+        await nextTick()
+        assert.equal(vm.affixAllocResultStale, false)
+      } else {
+        assert.equal(input.setTop, 4)
+        assert.equal(input.setRefits, 3)
+        assert.equal(input.setRounds, 4)
+      }
     }
   } finally { unmount() }
 })

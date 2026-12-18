@@ -2,7 +2,7 @@ import { withoutDiscSubs } from './driveDiscBuild'
 import { createEmptyAffixCounts, type AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import type { ExtraBuffApplySlot } from '@/types/extraBuff'
 import {
-  solveOptimalAffixAllocationAsync, type AffixOptimizerAsyncOptions,
+  solveOptimalAffixAllocationAsync, resolveAffixSearchParams, type AffixSearchOptions, type AffixOptimizerAsyncOptions,
   type AffixOptimizerInput, type AffixOptimizerProgress, type AffixOptimizerResult,
 } from '@/utils/affixOptimizer'
 import { getUnusableAffixDriveDiscMainSlots } from '@/utils/affixDriveDiscConfig'
@@ -21,8 +21,7 @@ import { resolveBuffSelectionForSlot } from '@/utils/panelBuffCalc'
 import { buildGenericPanelSkillContext } from '@/utils/resolvedHit'
 import { createBuffCalculationRuntime } from '@/utils/skillFlowCalculation'
 
-type SettingsBase = Pick<AffixOptimizerInput, 'searchPreset' | 'initialCandidateThreshold' | 'initialCandidateFloor'
-  | 'routeRetentionRatio' | 'minRetainedRoutes' | 'maxRetainedRoutes' | 'maxWorkUnits'> & {
+type SettingsBase = AffixSearchOptions & Pick<AffixOptimizerInput, 'maxWorkUnits'> & {
   startFrom: 'reallocate' | 'append'
   budget: number
   entries: AffixLibraryEntry[]
@@ -171,15 +170,12 @@ export async function optimizeDamageComparisonRow(
     originalEntryIds.set(alias, entry.id)
     return { ...entry, id: alias }
   })
-  const { searchPreset, initialCandidateThreshold, initialCandidateFloor, routeRetentionRatio,
-    minRetainedRoutes, maxRetainedRoutes, maxWorkUnits } = settings
   let allocation: AffixOptimizerResult
   try {
     allocation = await solveOptimalAffixAllocationAsync({
       ctx, maxTotalRolls: search.availableRolls, entries: solverEntries,
       groupCaps: search.groupCaps, freeRollGroups: search.freeRollGroups,
-      searchPreset, initialCandidateThreshold, initialCandidateFloor, routeRetentionRatio,
-      minRetainedRoutes, maxRetainedRoutes, maxWorkUnits,
+      ...resolveAffixSearchParams(settings), maxWorkUnits: settings.maxWorkUnits,
     }, options)
   } catch (error) {
     if (options.signal.aborted) return null

@@ -123,6 +123,7 @@ import {
   formatAffixRollsSummary,
   solveOptimalAffixAllocationAsync,
   AFFIX_SEARCH_PRESET_LABELS,
+  resolveAffixSearchParams,
   type AffixOptimizerProgress,
   type AffixOptimizerResult,
   type AffixSearchParams,
@@ -2137,10 +2138,9 @@ function stopAllocTimer() {
   affixAllocTickMs.value = null
 }
 /**
- * 词条搜索设置（本机独立存盘）：预设 + 五项搜索参数 + 高级区展开状态。
+ * 词条搜索设置（本机独立存盘）：预设 + 搜索参数 + 高级区展开状态。
  *
  * 预设与手动参数的行为见 docs/guides/词条分析使用说明.md。
- * 空组（临时）条目不参与最优计算，也不显示收益表。
  */
 const affixSearchSettings = ref<AffixSearchSettings>(loadAffixSearchSettings())
 /** 预设顺序（下拉展示用） */
@@ -2176,7 +2176,7 @@ function setAffixSearchCustom(patch: Partial<AffixSearchParams>) {
   affixSearchSettings.value = {
     ...affixSearchSettings.value,
     preset: 'custom',
-    custom: { ...base, ...patch },
+    custom: resolveAffixSearchParams({ ...base, ...patch }),
   }
   persistAffixSearchSettings()
 }
@@ -2628,7 +2628,9 @@ function allocationInputKey() {
     configuration: allocationConfigFingerprint.value,
     panel: panelSourceSignature.value,
     flows: flowSelection.value,
-    parameters: allocationParameters(),
+    // 套装搜索只影响重建，不应让已算好的追加结果过期。
+    parameters: { ...allocationParameters(), searchPreset: undefined, setTop: undefined,
+      setRounds: undefined, setRefits: undefined },
   })
 }
 
@@ -3802,6 +3804,12 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <p>
                   两件套 · {{ resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId) }} → <b>{{ theoryResult.two }}</b>
                 </p>
+                <p v-if="theoryResult.searchStats" class="hint">
+                  套装优化 {{ theoryResult.searchStats.setRounds }} 轮 ·
+                  交叉比较 {{ theoryResult.searchStats.crossPairs }} 组次 ·
+                  试分配 {{ theoryResult.searchStats.refits }} 次 ·
+                  累计精修 {{ theoryResult.searchStats.polishPasses }} 轮
+                </p>
                 <p class="hint">{{ describeAttributes(theoryResult) }}</p>
                 <LoadoutChanges v-bind="theoryResult.panels" :fields="limitFields" />
                 <div class="loadout-rows">
@@ -3872,6 +3880,8 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
             <AffixSearchAdvancedModal
               :open="affixSearchAdvancedOpen"
               :params="affixSearchParams"
+              :rebuild="rebuild"
+              :preset="affixSearchSettings.preset"
               @close="affixSearchAdvancedOpen = false"
               @update="setAffixSearchCustom"
             />

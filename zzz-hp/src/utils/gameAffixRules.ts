@@ -13,7 +13,7 @@ import {
   type AffixOptimizerInput,
   type AffixOptimizerProgress,
   type AffixOptimizerResult,
-  type AffixSearchPresetId,
+  resolveAffixSearchParams, type AffixSearchOptions,
 } from '@/utils/affixOptimizer'
 import type { OptimalEvalContext } from '@/utils/optimalAffixAlloc'
 
@@ -303,7 +303,7 @@ export interface GameAffixAllocationResult extends AffixOptimizerResult {
  * 剩余预算按待算分支均分，最终按流程总伤选优。
  */
 export async function solveGameAffixAllocationAsync(
-  input: {
+  input: AffixSearchOptions & {
     rateFlows?: AffixOptimizerInput['rateFlows']
     attributeLimits?: AffixOptimizerInput['attributeLimits']
     ctx: OptimalEvalContext
@@ -311,18 +311,6 @@ export async function solveGameAffixAllocationAsync(
     enabledIds: Iterable<string>
     extraCost: number
     maxTotalRolls: number
-    /** 搜索预设（各袋统一透传） */
-    searchPreset?: AffixSearchPresetId
-    /** 初始候选门槛（0..1）；显式值覆盖预设 */
-    initialCandidateThreshold?: number
-    /** 候选兜底：每组保底前 N 名（0 = 关掉）；显式值覆盖预设 */
-    initialCandidateFloor?: number
-    /** 路线保留比例（0..1）；显式值覆盖预设 */
-    routeRetentionRatio?: number
-    /** 最小保留路线数（1..64）：比例筛完不足这么多条时保底补足；显式值覆盖预设 */
-    minRetainedRoutes?: number
-    /** 最大保留路线数（1..64）：比例筛完超过这么多条时按总伤截顶；显式值覆盖预设 */
-    maxRetainedRoutes?: number
     /** 每袋的公平预算（各袋一致）；先跑的口袋没用完的，顺延给后面的口袋 */
     maxWorkUnits?: number
   },
@@ -348,14 +336,7 @@ export async function solveGameAffixAllocationAsync(
   let cacheHits = 0
   let pockets = 0
   const total = GAME_POCKET_COMBOS.length
-  const sharedParams = {
-    searchPreset: input.searchPreset,
-    initialCandidateThreshold: input.initialCandidateThreshold,
-    initialCandidateFloor: input.initialCandidateFloor,
-    routeRetentionRatio: input.routeRetentionRatio,
-    minRetainedRoutes: input.minRetainedRoutes,
-    maxRetainedRoutes: input.maxRetainedRoutes,
-  }
+  const sharedParams = resolveAffixSearchParams(input)
 
   // 先列出「真正会跑的口袋」（纯数据构造、零评估），好算共享预算池
   const pocketPlans = GAME_POCKET_COMBOS.map((combo, index) => ({

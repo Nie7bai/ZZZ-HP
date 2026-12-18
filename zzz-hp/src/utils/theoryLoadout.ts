@@ -8,11 +8,11 @@ import { createDefaultAffixLibrary } from './affixLibrary'
 import { rollsToEvalInput } from './affixBenefitAnalysis'
 import { buildGameAffixBranch, GAME_POCKET_COMBOS, gameAffixGroupCaps, GAME_PAID_SUBSTAT_TAX, clampGameExtraCost } from './gameAffixRules'
 import { buildAllocationRows, solveOptimalAffixAllocationAsync, type AffixOptimizerResult,
-  type AffixOptimizerAsyncOptions, type AffixSearchParams } from './affixOptimizer'
+  type AffixOptimizerAsyncOptions, resolveAffixSearchParams, type AffixSearchOptions } from './affixOptimizer'
 import type { AffixLibraryEntry } from './affixLibrary'
 
 type Pair = OptimalEvalContext['driveDiscSelection']
-interface TheoryOptions extends Partial<AffixSearchParams> {
+interface TheoryOptions extends AffixSearchOptions {
   ctx: OptimalEvalContext
   rateFlows?: RateFlows
   attributeLimits?: readonly AffixAttributeLimit[]
@@ -100,6 +100,8 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const check = () => {
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   }
+  const params = resolveAffixSearchParams(input)
+  const searchStats = { setRounds: 0, crossPairs: 0, refits: 0, maxFitRounds: 0, polishPasses: 0 }
   const optimize = async (pair: Pair, short = false) => {
     check()
     const contexts = new Map<string, OptimalEvalContext>()
@@ -115,11 +117,12 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
         contexts.set(key, candidate)
         return candidate
       },
-      entryCapTaxes: taxes, fitRounds: short ? 1 : 3, polishPasses: short ? 0 : 12,
-      initialCandidateThreshold: input.initialCandidateThreshold, initialCandidateFloor: input.initialCandidateFloor,
-      routeRetentionRatio: input.routeRetentionRatio, minRetainedRoutes: input.minRetainedRoutes,
-      maxRetainedRoutes: input.maxRetainedRoutes,
+      entryCapTaxes: taxes, ...params,
+      ...(short ? { fitRounds: 1, polishPasses: 0 } : {}),
     }, options)
+    if (short) searchStats.refits++
+    searchStats.maxFitRounds = Math.max(searchStats.maxFitRounds, result.fitRounds)
+    searchStats.polishPasses += result.polishPasses
     return { pair, result }
   }
   let winner = await optimize(pairOf(initialFour, initialTwo))
@@ -138,7 +141,8 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     return { rollsByEntryId: rolls, external: actual.external, flowScore, totalDamage: flowScore?.rows[0]?.damage ?? actual.grandTotal, warnings: attributeWarnings(attributeBaseline, actual),
       comparison: attributeLimits.length ? compareAttributes(attributeLimits, attributeBaseline, actual) : undefined }
   }
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < params.setRounds; pass++) {
+    searchStats.setRounds++
     const origin = winner
     const four = origin.pair.fourPieceDriveDiscId
     const two = origin.pair.twoPieceDriveDiscId
@@ -161,15 +165,17 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     }
     const fourRanks = await rank(fours.map(id => pairOf(id, two)))
     const twoRanks = await rank(twos.map(id => pairOf(four, id)))
-    const fourTop = fourRanks.slice(0, 3).map(r => r.pair.fourPieceDriveDiscId)
-    const twoTop = twoRanks.slice(0, 3).map(r => r.pair.twoPieceDriveDiscId)
+    const fourTop = fourRanks.slice(0, params.setTop).map(r => r.pair.fourPieceDriveDiscId)
+    const twoTop = twoRanks.slice(0, params.setTop).map(r => r.pair.twoPieceDriveDiscId)
     if (fours.includes(two)) fourTop.push(two)
     if (twos.includes(four)) twoTop.push(four)
-    await rank(fourTop.flatMap(f => twoTop.map(t => pairOf(f, t))))
+    const cross = [...new Set(fourTop)].flatMap(f => [...new Set(twoTop)].filter(t => f !== t).map(t => pairOf(f, t)))
+    searchStats.crossPairs += cross.length
+    await rank(cross)
     const challengers = [...seen.values()].filter(({pair}) =>
       pair.fourPieceDriveDiscId !== four || pair.twoPieceDriveDiscId !== two)
       .sort(compareRank)
-    for (const { pair, ...rating } of challengers.slice(0, 2)) {
+    for (const { pair, ...rating } of challengers.slice(0, params.setRefits)) {
       if (compareRank(rating, winner.result) < 0) winner = { pair, result: { ...origin.result, ...rating } }
       const refit = await optimize(pair, true)
       if (compareRank(refit.result, winner.result) < 0) winner = refit
@@ -184,7 +190,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const name = (id: string) => setNames.get(id) ?? ctx.driveDiscs.find(d => d.id === id)!.name
   const { pair, result } = winner
   const rating = score(pair, result)
-  return { pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),
+  return { searchStats, pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),
     panels: { before: attributeBaseline.external, after: rating.external },
     baseline: rating.flowScore?.rows[0]?.baseline ?? attributeBaseline.grandTotal,
     flowScore: rating.flowScore, total: rating.totalDamage, comparison: rating.comparison, warnings: rating.warnings, rows: buildAllocationRows(entries, result.rollsByEntryId),

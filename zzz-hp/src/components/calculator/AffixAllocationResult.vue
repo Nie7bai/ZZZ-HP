@@ -193,8 +193,8 @@ function formatDuration(ms: number) {
           <span class="budget-label">理论求解</span>
           <strong class="budget-value">复算 {{ result.survivedRoutes }} 条</strong>
           <span class="budget-hint">
-            拟合 {{ result.fitRounds }} 轮 ·
-            保留路线 {{ result.searchParams.minRetainedRoutes }}–{{ result.searchParams.maxRetainedRoutes }} 条<template
+            预测 {{ result.fitRounds }} 轮 · 精修 {{ result.polishPasses }} 轮 ·
+            每轮复算设置 {{ result.searchParams.minRetainedRoutes }}–{{ result.searchParams.maxRetainedRoutes }} 条<template
               v-if="result.routeFloorSaved > 0"
             >（下限补足 {{ result.routeFloorSaved }} 条）</template><template
               v-if="result.routeCapDropped > 0"
@@ -202,7 +202,7 @@ function formatDuration(ms: number) {
             门槛 {{ Math.round(result.searchParams.initialCandidateThreshold * 1000) / 10 }}%（淘汰 {{ result.initialDropped }} 条<template
               v-if="result.initialFloorSaved > 0"
             > · 兜底救回 {{ result.initialFloorSaved }} 条</template>）·
-            预测保留比例 {{ Math.round(result.searchParams.routeRetentionRatio * 100) }}%（淘汰 {{ result.layerRatioDropped }} 条）
+            复算门槛 {{ Math.round(result.searchParams.routeRetentionRatio * 1000) / 10 }}%（淘汰 {{ result.layerRatioDropped }} 条）
           </span>
         </div>
         <div class="budget-item">

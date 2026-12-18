@@ -18,8 +18,15 @@ import {
   type OptimalEvalContext,
 } from '@/utils/optimalAffixAlloc'
 export type AffixSearchPresetId = 'fast' | 'balanced' | 'fine' | 'custom'
-export interface AffixSearchParams {
+export const searchDepthBounds = {
+  fitRounds: [1, 8],
+  polishPasses: [0, 32],
+  setRounds: [1, 6],
+  setTop: [1, 12],
+  setRefits: [1, 12],
+} as const
 
+export interface AffixSearchParams extends Record<keyof typeof searchDepthBounds, number> {
   initialCandidateThreshold: number
   routeRetentionRatio: number
   minRetainedRoutes: number
@@ -33,9 +40,12 @@ export function clampAffixCandidateFloor(value: unknown, fallback = 0): number {
 }
 
 export const AFFIX_SEARCH_PRESETS: Record<Exclude<AffixSearchPresetId, 'custom'>, AffixSearchParams> = {
-  fast: { initialCandidateThreshold: 0.8, initialCandidateFloor: 5, routeRetentionRatio: 0.95, minRetainedRoutes: 1, maxRetainedRoutes: 2 },
-  balanced: { initialCandidateThreshold: 0.5, initialCandidateFloor: 5, routeRetentionRatio: 0.9, minRetainedRoutes: 2, maxRetainedRoutes: 5 },
-  fine: { initialCandidateThreshold: 0.2, initialCandidateFloor: 5, routeRetentionRatio: 0.5, minRetainedRoutes: 4, maxRetainedRoutes: 8 },
+  fast: { initialCandidateThreshold: 0.8, initialCandidateFloor: 5, routeRetentionRatio: 0.95, minRetainedRoutes: 1, maxRetainedRoutes: 2,
+    fitRounds: 2, polishPasses: 4, setRounds: 1, setTop: 2, setRefits: 1 },
+  balanced: { initialCandidateThreshold: 0.5, initialCandidateFloor: 5, routeRetentionRatio: 0.9, minRetainedRoutes: 2, maxRetainedRoutes: 5,
+    fitRounds: 3, polishPasses: 12, setRounds: 2, setTop: 3, setRefits: 2 },
+  fine: { initialCandidateThreshold: 0.2, initialCandidateFloor: 5, routeRetentionRatio: 0.5, minRetainedRoutes: 4, maxRetainedRoutes: 8,
+    fitRounds: 5, polishPasses: 20, setRounds: 3, setTop: 5, setRefits: 4 },
 }
 
 export const AFFIX_SEARCH_PRESET_LABELS: Record<AffixSearchPresetId, string> = {
@@ -62,17 +72,21 @@ export function clampAffixMaxRetainedRoutes(value: number | undefined, fallback 
   return Math.max(1, Math.min(64, Math.round(value)))
 }
 
-export function resolveAffixSearchParams(input: {
-  searchPreset?: AffixSearchPresetId
-  initialCandidateThreshold?: number
-  initialCandidateFloor?: number
-  routeRetentionRatio?: number
-  minRetainedRoutes?: number
-  maxRetainedRoutes?: number
-}): AffixSearchParams {
+export type AffixSearchOptions = Partial<AffixSearchParams> & { searchPreset?: AffixSearchPresetId }
+
+export function resolveAffixSearchParams(input: AffixSearchOptions): AffixSearchParams {
   const preset = input.searchPreset ?? DEFAULT_AFFIX_SEARCH_PRESET
   const base = AFFIX_SEARCH_PRESETS[preset === 'custom' ? 'balanced' : preset]
+  function depth(key: keyof typeof searchDepthBounds) {
+    const value = input[key]
+    return value != null && Number.isFinite(value) ? clampInt(value, searchDepthBounds[key][0], searchDepthBounds[key][1]) : base[key]
+  }
   return {
+    fitRounds: depth('fitRounds'),
+    polishPasses: depth('polishPasses'),
+    setRounds: depth('setRounds'),
+    setTop: depth('setTop'),
+    setRefits: depth('setRefits'),
     initialCandidateThreshold: clampAffixUnitRatio(
       input.initialCandidateThreshold,
       base.initialCandidateThreshold,
@@ -103,7 +117,7 @@ export interface AffixOptimizerBudget {
   rollCapOf: (entry: AffixLibraryEntry) => number
 }
 
-export interface AffixOptimizerInput {
+export interface AffixOptimizerInput extends AffixSearchOptions {
   rateFlows?: RateFlows
   attributeLimits?: readonly AffixAttributeLimit[]
   attributeBaseline?: AffixCountsEvalResult
@@ -113,17 +127,9 @@ export interface AffixOptimizerInput {
   fixedRollsByEntryId?: Record<string, number>
 
   maxTotalRolls?: number
-  searchPreset?: AffixSearchPresetId
-  initialCandidateThreshold?: number
-  initialCandidateFloor?: number
-  routeRetentionRatio?: number
-  minRetainedRoutes?: number
-  maxRetainedRoutes?: number
   // 理论配装将主属性送入基础面板，在属性取整前生效。
   withMainStats?: (ctx: OptimalEvalContext, rolls: Rolls) => OptimalEvalContext
   requiredGroups?: string[]
-  fitRounds?: number
-  polishPasses?: number
   maxWorkUnits?: number
   maxEngineCalls?: number
   maxRollsPerEntry?: number
@@ -169,6 +175,7 @@ export interface AffixOptimizerResult {
 
   searchParams: AffixSearchParams
   fitRounds: number
+  polishPasses: number
   survivedRoutes: number
   expandedRoutes: number
   initialDropped: number
@@ -414,6 +421,7 @@ interface SearchOutcome {
   phasesCompleted: string[]
   searchParams: AffixSearchParams
   fitRounds: number
+  polishPasses: number
   survivedRoutes: number
   expandedRoutes: number
   initialDropped: number
@@ -673,7 +681,7 @@ function* solveSearch(
   }
   yield* exact(start)
   const combos = [...layouts.entries()]
-  const maxRounds = input.fitRounds ?? 3
+  const maxRounds = params.fitRounds
   for (let round = 0; round < maxRounds && !truncated; round++) {
     rounds++
     const before = best
@@ -759,7 +767,9 @@ function* solveSearch(
   }
   if (!truncated) phasesCompleted.push('预测与复算')
   phase = 'polish'
-  for (let pass = 0; pass < (input.polishPasses ?? 12) && best && !truncated; pass++) {
+  let polishPasses = 0
+  for (; polishPasses < params.polishPasses && best && !truncated;) {
+    polishPasses++
     const previous: Candidate = best
     const removals = pool.filter(e => (previous.rolls[e.id] ?? 0) > (fixedRolls[e.id] ?? 0))
     for (const from of [undefined, ...removals]) {
@@ -777,7 +787,7 @@ function* solveSearch(
     }
     if (previous === best) break
   }
-  if (!truncated) phasesCompleted.push('逐档精修')
+  if (!truncated && polishPasses) phasesCompleted.push('逐档精修')
   if (!best) throw new Error('预算不足，未得到完整配装')
   const bestState = best
   phase = 'done'
@@ -794,6 +804,7 @@ function* solveSearch(
     phasesCompleted,
     searchParams: params,
     fitRounds: rounds,
+    polishPasses,
     survivedRoutes: survivedRoutes,
     expandedRoutes,
     initialDropped,
@@ -836,6 +847,7 @@ function toResult(input: AffixOptimizerInput, outcome: SearchOutcome): AffixOpti
     phasesCompleted: outcome.phasesCompleted,
     searchParams: outcome.searchParams,
     fitRounds: outcome.fitRounds,
+    polishPasses: outcome.polishPasses,
     survivedRoutes: outcome.survivedRoutes,
     expandedRoutes: outcome.expandedRoutes,
     initialDropped: outcome.initialDropped,

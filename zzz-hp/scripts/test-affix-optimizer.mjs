@@ -935,6 +935,11 @@ console.log('\n[9] 搜索预设与三项参数')
       fine.searchParams.maxRetainedRoutes === AFFIX_SEARCH_PRESETS.fine.maxRetainedRoutes &&
       fine.searchParams.initialCandidateThreshold === AFFIX_SEARCH_PRESETS.fine.initialCandidateThreshold,
     JSON.stringify(fine.searchParams))
+  for (const [result, rounds, passes] of [[fast, 2, 4], [balanced, 3, 12], [fine, 5, 20]]) {
+    check('预设控制预测与精修上限 ' + rounds,
+      result.searchParams.fitRounds === rounds && result.fitRounds <= rounds &&
+      result.searchParams.polishPasses === passes && result.polishPasses <= passes)
+  }
   check('门槛越高淘汰越多（fast ≥ balanced ≥ fine）',
     fast.initialDropped >= balanced.initialDropped && balanced.initialDropped >= fine.initialDropped,
     `fast ${fast.initialDropped} ≥ balanced ${balanced.initialDropped} ≥ fine ${fine.initialDropped}`)
