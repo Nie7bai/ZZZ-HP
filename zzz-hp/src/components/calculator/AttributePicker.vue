@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { filterAttributes, type AttributeCategory } from '@/utils/attributeCategories'
+import type { ConvertPanelSource } from '@/types/calculator'
+import { attributeTiming, attributeTimings, groupsForTiming, filterAttributes, type AttributeCategory } from '@/utils/attributeCategories'
 import { useMaskClose } from '@/composables/useMaskClose'
 
 const props = defineProps<{
@@ -10,24 +11,40 @@ const props = defineProps<{
   disabled?: boolean
   allowCustom?: boolean
   summary?: string
+  convertSource?: ConvertPanelSource
 }>()
-const emit = defineEmits<{ pick: [id: string]; custom: []; open: [] }>()
+const emit = defineEmits<{ pick: [id: string]; custom: []; convert: [id: string, source: ConvertPanelSource] }>()
 const selected = computed(() => props.groups.find(group => group.options.some(o => o.id === props.modelValue)))
 const current = computed(() => selected.value?.options.find(o => o.id === props.modelValue))
+const manual = { id: 'manual', label: '自行设置', source: 'manual' } as const
+const timings = computed(() => props.convertSource ? [...attributeTimings, manual] : attributeTimings)
+const selectedTiming = computed(() => props.convertSource
+  ? timings.value.find(t => t.source === props.convertSource)?.id ?? 'panel'
+  : attributeTiming(props.modelValue))
+const displayLabel = computed(() => {
+  if (props.summary) return props.summary
+  const label = current.value?.label
+  if (!label) return '选择属性'
+  const prefix = timings.value.find(t => t.id === selectedTiming.value)?.label
+  return prefix && !label.startsWith(prefix) ? [prefix, label].join(' · ') : label
+})
+const timing = ref(selectedTiming.value)
+const visibleGroups = computed(() => props.convertSource || timing.value === 'manual'
+  ? props.groups : groupsForTiming(props.groups, timing.value))
 const dialog = ref<HTMLDialogElement>()
 const search = ref<HTMLInputElement>()
 const category = ref('')
 const query = ref('')
 const open = ref(false)
 const results = computed(() => query.value.trim()
-  ? filterAttributes(props.groups, query.value)
-  : props.groups.filter(group => !category.value || group.id === category.value))
+  ? filterAttributes(visibleGroups.value, query.value)
+  : visibleGroups.value.filter(group => !category.value || group.id === category.value))
 
 async function show() {
   if (props.disabled) return
   query.value = ''
   category.value = ''
-  emit('open')
+  timing.value = selectedTiming.value
   open.value = true
   await nextTick()
   dialog.value?.showModal()
@@ -39,23 +56,26 @@ function close() {
 }
 function pick(id: string) {
   close()
-  if (id !== props.modelValue) emit('pick', id)
+  if (props.convertSource) {
+    const source = timings.value.find(t => t.id === timing.value)?.source
+    if (source && (source !== props.convertSource || id !== props.modelValue)) emit('convert', id, source)
+  } else if (id !== props.modelValue) emit('pick', id)
 }
 function browse(id: string) {
   query.value = ''
   category.value = id
 }
-watch(() => props.groups, () => { category.value = '' })
-watch(() => [props.modelValue, props.disabled], close)
+watch([timing, () => props.groups], () => { category.value = '' })
+watch(() => [props.modelValue, props.disabled, props.convertSource], close)
 const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
 </script>
 
 <template>
   <div class="attribute-picker">
     <button type="button" class="attribute-trigger" :value="modelValue" :disabled="disabled"
-      :aria-label="title + ' · ' + (summary || current?.label || '未选择')"
+      :aria-label="title + ' · ' + displayLabel"
       aria-haspopup="dialog" :aria-expanded="open" @click="show">
-      <span>{{ summary || current?.label || '选择属性' }}</span>
+      <span>{{ displayLabel }}</span>
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <circle cx="10" cy="10" r="7" /><path d="m15 15 6 6" />
       </svg>
@@ -65,20 +85,27 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
         @keydown.stop @keydown.esc.prevent="close" @cancel.prevent="close" @pointerdown="onMaskPointerDown" @click="onMaskClick">
         <div class="picker-body">
           <header><strong>{{ title }}</strong><button type="button" aria-label="关闭" @click="close">×</button></header>
-          <slot name="filters" />
+          <div class="timings" role="group" :aria-label="convertSource ? '面板来源' : '生效时机'">
+            <button v-for="item in timings" :key="item.id" type="button"
+              :value="item.id" :aria-pressed="timing === item.id"
+              @click="timing = item.id">{{ item.label }}</button>
+          </div>
+          <p v-if="timing === 'panel' && groups.some(g => g.options.some(o => o.id.startsWith('zone:')))">
+            这三项用于局外配装计算，作为局内增益时不会加算。
+          </p>
           <input ref="search" autofocus v-model="query" type="search" aria-label="搜索属性" placeholder="搜索全部类别中的属性，如 暴击、穿透" />
           <div class="columns">
             <div class="categories">
               <button type="button" :aria-pressed="!category || !!query.trim()" @click="browse('')">全部属性</button>
-              <button v-for="group in groups" :key="group.id" type="button"
+              <button v-for="group in visibleGroups" :key="group.id" type="button"
                 :aria-pressed="!query.trim() && category === group.id" @click="browse(group.id)">{{ group.label }}</button>
             </div>
-            <div :key="category + '/' + query" class="properties">
+            <div :key="timing + category + '/' + query" class="properties">
               <p v-if="!results.length">没有匹配的属性，请换个关键词。</p>
               <section v-for="group in results" :key="group.id">
                 <h4>{{ group.label }}</h4>
                 <button v-for="item in group.options" :key="item.id" :value="item.id" type="button"
-                  :aria-pressed="modelValue === item.id" @click="pick(item.id)">{{ item.label }}</button>
+                  :aria-pressed="selectedTiming === timing && modelValue === item.id" @click="pick(item.id)">{{ item.label }}</button>
               </section>
             </div>
           </div>
@@ -123,4 +150,16 @@ input { padding: .65rem .8rem; font: inherit; font-size: .9rem; color: inherit; 
 .properties button { border: 1px solid var(--color-border); margin: 0 .4rem .45rem 0; }
 .columns button[aria-pressed=true] { background: #d6a5432b; box-shadow: inset 0 0 0 1px #c99a4b; font-weight: 650; }
 h4, p { margin: .3rem 0 .45rem; font-size: .8rem; color: var(--color-text); }
+
+.timings {
+  display: flex; gap: .25rem; background: var(--color-background-soft);
+  border-radius: .6rem; padding: .22rem;
+}
+.timings button {
+  flex: 1; padding: .45rem; font: inherit; font-size: .9rem; color: inherit;
+  border: 1px solid transparent; background: transparent; border-radius: .45rem; cursor: pointer;
+}
+.timings button[aria-pressed=true] {
+  background: #d6a5432b; border-color: #c99a4b; font-weight: 650;
+}
 </style>

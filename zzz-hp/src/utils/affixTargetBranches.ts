@@ -1,4 +1,4 @@
-import { groupAttributes, type AttributeCategory } from './attributeCategories'
+import { attributeTiming, attributeTimings, groupsForTiming, groupAttributes, type AttributeTiming, type AttributeCategory } from './attributeCategories'
 import {
   AFFIX_GAIN_FIELDS,
   AFFIX_PANEL_DELTA_FIELD_LABELS,
@@ -12,7 +12,7 @@ import {
 } from '@/utils/affixLibrary'
 import type { AffixCounts } from '@/types/calculatorPanel'
 
-export type AffixTargetTiming = 'panel' | 'gain'
+export type AffixTargetTiming = AttributeTiming
 
 export interface AffixTargetBranchOption {
   id: AffixLibraryEntryTarget
@@ -21,10 +21,6 @@ export interface AffixTargetBranchOption {
 
 export type AffixTargetBranchGroup = AttributeCategory<AffixTargetBranchOption>
 
-export const AFFIX_TARGET_TIMING_OPTIONS: readonly { id: AffixTargetTiming; label: string }[] = [
-  { id: 'panel', label: '局外' },
-  { id: 'gain', label: '局内' },
-]
 
 function opt(id: AffixLibraryEntryTarget): AffixTargetBranchOption {
   return { id, label: affixTargetLabel(id) }
@@ -44,9 +40,6 @@ export const AFFIX_KNOWN_TARGET_IDS: ReadonlySet<string> = new Set(
   AFFIX_TARGET_BRANCH_GROUPS.flatMap((item) => item.options.map((option) => option.id)),
 )
 
-export function affixTargetTiming(target: string): AffixTargetTiming {
-  return target.startsWith('gain:') ? 'gain' : 'panel'
-}
 
 export function findAffixTargetBranchGroup(target: string): AffixTargetBranchGroup | undefined {
   return AFFIX_TARGET_BRANCH_GROUPS.find((item) =>
@@ -55,16 +48,13 @@ export function findAffixTargetBranchGroup(target: string): AffixTargetBranchGro
 }
 
 export function groupsForAffixTargetTiming(timing: AffixTargetTiming): AffixTargetBranchGroup[] {
-  return AFFIX_TARGET_BRANCH_GROUPS.map((item) => ({
-    ...item,
-    options: item.options.filter((option) => option.id.startsWith(`${timing}:`)),
-  })).filter((item) => item.options.length > 0)
+  return groupsForTiming(AFFIX_TARGET_BRANCH_GROUPS, timing)
 }
 
 /** 表内只读摘要：时机 · 2 级组 · 叶子 */
 export function affixTargetPickerSummary(target: string): string {
   const timingLabel =
-    AFFIX_TARGET_TIMING_OPTIONS.find((item) => item.id === affixTargetTiming(target))?.label ?? ''
+    attributeTimings.find((item) => item.id === attributeTiming(target))?.label ?? ''
   const groupLabel = findAffixTargetBranchGroup(target)?.label ?? ''
   const leafLabel = affixTargetLabel(target as AffixLibraryEntryTarget)
   return [timingLabel, groupLabel, leafLabel].filter(Boolean).join(' · ')

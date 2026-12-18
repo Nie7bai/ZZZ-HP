@@ -22,7 +22,7 @@ import type {
 } from '@/types/calculator'
 import {
   BUFF_APPLY_TARGET_LABELS,
-  CONVERT_PANEL_SOURCE_OPTIONS,
+  type ConvertPanelSource,
   SKILL_LEVEL_CONVERT_OPTIONS,
 } from '@/types/calculator'
 import { AGENT_ELEMENTS, AGENT_ROLES } from '@/utils/calculatorUi'
@@ -285,6 +285,15 @@ function patchConvert<K extends keyof NonNullable<BuffEffect['convert']>>(
   patchAll((effect) => {
     ensureConvert(effect)
     effect.convert![key] = nextValue
+  })
+}
+
+function selectConvertSource(id: string, source: ConvertPanelSource) {
+  const option = CONVERT_FROM_OPTIONS.find(item => item.id === id)
+  if (!option) return
+  patchAll(effect => {
+    ensureConvert(effect)
+    Object.assign(effect.convert!, { from: option.id, panelSource: source })
   })
 }
 
@@ -920,22 +929,6 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-else-if="kind === 'convert'" class="convert-block">
-          <label class="inline-field">
-            <span>来源</span>
-            <select
-              :value="convert.panelSource"
-              @change="
-                patchConvert(
-                  'panelSource',
-                  ($event.target as HTMLSelectElement).value as 'external' | 'final' | 'manual',
-                )
-              "
-            >
-              <option v-for="opt in CONVERT_PANEL_SOURCE_OPTIONS" :key="opt.id" :value="opt.id">
-                {{ opt.label }}
-              </option>
-            </select>
-          </label>
           <label
             v-if="isExtraMode && (convert.panelSource ?? 'external') !== 'manual'"
             class="inline-field"
@@ -954,7 +947,8 @@ onBeforeUnmount(() => {
           <div class="conversion-source">
             <span>来源属性</span>
             <AttributePicker title="选择转模来源属性" :model-value="convert.from" :groups="convertGroups"
-              @pick="patchConvert('from', $event as typeof convert.from)" />
+              :convert-source="convert.panelSource ?? 'external'"
+              @convert="selectConvertSource" />
           </div>
           <label v-if="convert.panelSource === 'manual'" class="inline-field convert-number-field">
             <span>基础</span>

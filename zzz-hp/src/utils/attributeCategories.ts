@@ -1,3 +1,21 @@
+export const attributeTimings = [
+  { id: 'panel', label: '局外', source: 'external' },
+  { id: 'gain', label: '局内', source: 'final' },
+] as const
+export type AttributeTiming = (typeof attributeTimings)[number]['id']
+
+export function attributeTiming(id: string): AttributeTiming {
+  if (id.startsWith('zone:')) return id.startsWith('zone:external') ? 'panel' : 'gain'
+  return id.startsWith('gain:') ? 'gain' : 'panel'
+}
+
+export function groupsForTiming<T extends AttributeOption>(groups: readonly AttributeCategory<T>[], timing: AttributeTiming) {
+  return groups.map(group => ({
+    ...group,
+    options: group.options.filter(item => attributeTiming(item.id) === timing),
+  })).filter(group => group.options.length)
+}
+
 export interface AttributeOption { id: string; label: string; originalLabel?: string }
 
 export const substatLabels = {

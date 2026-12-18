@@ -238,12 +238,6 @@ export const CONVERT_FROM_OPTIONS: { id: ConvertFromKey; label: string }[] = [
   ...SKILL_LEVEL_CONVERT_OPTIONS,
 ]
 
-export const CONVERT_PANEL_SOURCE_OPTIONS: { id: ConvertPanelSource; label: string }[] = [
-  { id: 'external', label: '根据局外面板' },
-  { id: 'final', label: '根据局内面板' },
-  { id: 'manual', label: '自行设置' },
-]
-
 export type BaseDamageSource = 'atk' | 'pierce' | 'def'
 
 export interface BuffStatModifiers {
