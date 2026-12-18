@@ -5,8 +5,8 @@ import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import { buildEffectRows } from '../src/utils/buffEffectRows.ts'
 import { BUFF_STAT_ZONES } from '../src/utils/buffStatZones.ts'
 import { CONVERT_FROM_OPTIONS } from '../src/types/calculator.ts'
-import { groupsForAffixTargetTiming } from '../src/utils/affixTargetBranches.ts'
-import { groupAttributes } from '../src/utils/attributeCategories.ts'
+import { affixTargetPickerSummary, groupsForAffixTargetTiming } from '../src/utils/affixTargetBranches.ts'
+import { filterAttributes, groupAttributes } from '../src/utils/attributeCategories.ts'
 
 // jsdom 缺少原生 dialog 的顶层展示 API，焦点和遮罩另用浏览器验证。
 window.HTMLDialogElement.prototype.showModal ??= function () { this.open = true }
@@ -29,6 +29,36 @@ async function search(text) {
   await view.settle()
 }
 try {
+  const catalogs = { zone: groupAttributes(BUFF_STAT_ZONES), gain: groupsForAffixTargetTiming('gain'),
+    panel: groupsForAffixTargetTiming('panel'), from: groupAttributes(CONVERT_FROM_OPTIONS) }
+  const lookup = (source, text) => filterAttributes(catalogs[source], text).flatMap(g => g.options)
+  const issues = []
+  for (const [source, groups] of Object.entries(catalogs)) {
+    for (const item of groups.flatMap(g => g.options)) {
+      if (/（数值）.*（数值）|%%/.test(item.label)) issues.push(item.label)
+      if (!lookup(source, item.label).some(o => o.id === item.id)) issues.push('无法按名称搜索 ' + item.id)
+    }
+    for (const alias of ['精通', '异常精通']) {
+      const id = source === 'from' ? 'mastery' : source + ':mastery'
+      if (!lookup(source, alias).some(o => o.id === id && o.label === '异常精通')) issues.push(source + ' ' + alias)
+    }
+    for (const [key, name] of [['atk', '固定攻击力'], ['hp', '固定生命值'], ['def', '固定防御力']]) {
+      const hit = lookup(source, name)
+      if (source === 'from') assert.equal(hit.length, 0)
+      else if (hit.length !== 1 || hit[0].label !== name || hit[0].id !== source + ':' + key + (source === 'panel' ? 'Flat' : '')) issues.push(source + ' ' + name)
+    }
+  }
+  assert.deepEqual(issues, [])
+  for (const source of ['gain', 'zone']) {
+    for (const word of ['能量回复效率（数值）', '能量恢复效率（数值）']) {
+      assert.deepEqual(lookup(source, word).map(o => o.id), [source + ':energyRegenFlat'])
+    }
+    assert.ok(lookup(source, '攻击力（数值）').some(o => o.id === source + ':atk'))
+    assert.ok(lookup(source, '固定攻击力').every(o => !o.id.includes('Percent')))
+  }
+  assert.ok(affixTargetPickerSummary('gain:atk').endsWith('固定攻击力'))
+  assert.ok(affixTargetPickerSummary('gain:mastery').endsWith('异常精通'))
+  assert.ok(affixTargetPickerSummary('gain:energyRegenFlat').endsWith('能量回复效率（数值）'))
   for (const list of [BUFF_STAT_ZONES, CONVERT_FROM_OPTIONS]) {
     const grouped = groupAttributes(list)
     assert.deepEqual(grouped.flatMap(g => g.options.map(o => o.id)).sort(), list.map(o => o.id).sort())
@@ -45,6 +75,10 @@ try {
   assert.deepEqual(ids(), BUFF_STAT_ZONES.map(z => z.id).sort())
   await search('不存在的属性')
   assert.equal(ids().length, 0)
+  await search('异常精通')
+  assert.deepEqual(ids(), ['zone:mastery'])
+  await search('固定攻击力')
+  assert.deepEqual(ids(), ['zone:atk'])
   await search('暴击伤害')
   assert.ok(ids().includes('zone:critDmg'))
   await click('.attribute-dialog header button')
@@ -61,6 +95,7 @@ try {
     row, onChangeZone: id => { chosen = id },
   }, pinia)
   await click('.zone-picker .attribute-trigger')
+  assert.match(view.one('.convert-preview').textContent, /固定攻击力/)
   await search('异常类增伤')
   await click('.properties button[value="zone:anomalyDmg"]')
   assert.equal(chosen, 'zone:anomalyDmg')
@@ -89,6 +124,10 @@ try {
     await click('.attribute-trigger')
     assert.deepEqual(ids(), groupsForAffixTargetTiming(timing).flatMap(g => g.options.map(o => o.id)).sort())
     assert.ok(!ids().includes('panel:reduceDefense'))
+    await search('异常精通')
+    assert.deepEqual(ids(), [timing + ':mastery'])
+    await search('固定攻击力')
+    assert.deepEqual(ids(), [timing === 'panel' ? 'panel:atkFlat' : 'gain:atk'])
     await search('穿透率')
     await click('.properties button[value="' + timing + ':penRate"]')
     assert.equal(picked, timing + ':penRate')

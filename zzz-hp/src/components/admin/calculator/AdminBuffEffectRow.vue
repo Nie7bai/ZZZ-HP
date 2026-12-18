@@ -1,5 +1,5 @@
 <script lang="ts">
-import { groupAttributes } from '@/utils/attributeCategories'
+import { attributeName, groupAttributes } from '@/utils/attributeCategories'
 import { BUFF_STAT_ZONES } from '@/utils/buffStatZones'
 import { CONVERT_FROM_OPTIONS } from '@/types/calculator'
 
@@ -98,7 +98,7 @@ const allowedTypes = computed(() =>
   zone.value ? allowedDamageTypesOf(zone.value) : undefined,
 )
 const memberCount = computed(() => props.row.effects.length)
-const rowTitle = computed(() => zone.value?.label ?? statLabel(first.value?.stat))
+const rowTitle = computed(() => zone.value ? attributeName(zone.value) : statLabel(first.value?.stat))
 const memberLabels = computed(() =>
   props.row.effects.map((effect) => {
     const type = props.row.damageTypes.find(
@@ -110,7 +110,7 @@ const memberLabels = computed(() =>
 
 function statLabel(stat: BuffStatKey | CustomBuffStatKey | undefined) {
   if (!stat) return '未知属性'
-  return buffStatLabelOf(stat)
+  return attributeName({ id: 'gain:' + stat, label: buffStatLabelOf(stat) })
 }
 
 /** 组内联动：所有可编辑字段都写到整组 */
@@ -291,10 +291,10 @@ function patchConvert<K extends keyof NonNullable<BuffEffect['convert']>>(
 function convertPreviewText() {
   const cv = convert.value
   const attrLabel =
-    CONVERT_FROM_OPTIONS.find((item) => item.id === cv.from)?.label ?? cv.from
+    convertGroups.flatMap(group => group.options).find((item) => item.id === cv.from)?.label ?? cv.from
   const statLabelText =
     first.value?.stat === 'anomalyControl' || first.value?.stat === 'anomalyControlPercent'
-      ? (zone.value?.label ?? statLabel(first.value.stat))
+      ? rowTitle.value
       : statLabel(first.value.stat)
   const initial = cv.initialBase ?? 0
   const initialHint =

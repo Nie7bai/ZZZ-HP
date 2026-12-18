@@ -43,7 +43,7 @@
 
 ## 2. 登记乘区与属性
 
-增益和词条的属性选择共用 `zzz-hp/src/components/calculator/AttributePicker.vue`。分类与搜索别名统一在 `zzz-hp/src/utils/attributeCategories.ts` 维护。各入口只提供自己允许的选项，按原 ID 回写。新增属性时验证按类别和按名称都能找到，点击单个属性框打开弹窗，搜索、切换生效时机、浏览分类或取消均不改变原值，只有选中具体属性才写回。
+增益和词条的属性选择共用 `zzz-hp/src/components/calculator/AttributePicker.vue`。分类、选择器显示名称和搜索别名统一在 `zzz-hp/src/utils/attributeCategories.ts` 维护。同一属性在不同入口共用名称，旧称可搜索。固定加值、百分比和转模读取的面板值要区分，单位只标一次。各入口只提供自己允许的选项，按原 ID 回写。新增属性时验证按类别和按名称都能找到，点击单个属性框打开弹窗，搜索、切换生效时机、浏览分类或取消均不改变原值，只有选中具体属性才写回。
 
 唯一组装入口是 [damageZoneRegistry.js](../../zzz-hp-backend/src/shared/damageZoneRegistry.js)。前端通过 `@shared/damageZoneRegistry.js` 引用。管理端「乘区方案」只读，可按角色和招式查看公式，或从条目反查节点。
 

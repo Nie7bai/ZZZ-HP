@@ -1,3 +1,4 @@
+import { attributeName, substatLabels } from './attributeCategories'
 import { panelPercentFields } from '@shared/panelSourceValue.js'
 import { ref } from 'vue'
 import type { AffixCounts, PanelStats } from '@/types/calculatorPanel'
@@ -139,7 +140,7 @@ export const AFFIX_PANEL_DELTA_FIELD_LABELS: Record<AffixPanelDeltaField, string
   reduceDefense: '减防%',
   ignoreDefense: '无视防御%',
   resPen: '抗性穿透%',
-  mastery: '异常精通',
+  mastery: substatLabels.mastery,
   anomalyControl: '异常掌控',
   energyRegen: '能量恢复效率',
   impact: '冲击力',
@@ -206,18 +207,7 @@ export function isDefenseZoneAffixTarget(target: string): boolean {
   return (AFFIX_DEFENSE_ZONE_FIELDS as readonly string[]).includes(field)
 }
 
-export const AFFIX_SUBSTAT_KEY_LABELS: Record<keyof AffixCounts, string> = {
-  hpFlat: '固定生命值',
-  hpPercent: '局外生命值%',
-  atkFlat: '固定攻击力',
-  atkPercent: '局外攻击力%',
-  defFlat: '固定防御力',
-  defPercent: '局外防御力%',
-  pen: '固定穿透',
-  critRate: '暴击率%',
-  critDmg: '暴击伤害%',
-  mastery: '异常精通',
-}
+export const AFFIX_SUBSTAT_KEY_LABELS: Record<keyof AffixCounts, string> = substatLabels
 
 const AFFIX_STAT_KEYS = Object.keys(AFFIX_SUBSTAT_KEY_LABELS) as (keyof AffixCounts)[]
 const AFFIX_PANEL_DELTA_FIELDS = Object.keys(
@@ -446,7 +436,7 @@ export function affixTargetLabel(target: AffixLibraryEntryTarget): string {
   const field = panelFieldOfTarget(target)
   if (field) return AFFIX_PANEL_DELTA_FIELD_LABELS[field]
   const gainField = gainFieldOfTarget(target)
-  if (gainField) return AFFIX_GAIN_FIELD_LABELS[gainField] ?? gainField
+  if (gainField) return attributeName({ id: target, label: AFFIX_GAIN_FIELD_LABELS[gainField] ?? gainField })
   return String(target)
 }
 

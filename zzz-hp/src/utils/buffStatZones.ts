@@ -1,3 +1,4 @@
+import { formatAttributeUnit } from './attributeCategories'
 import { damageZoneRegistry } from '@shared/damageZoneRegistry.js'
 /** 条目目录及伤害类型限制由共享登记生成。 */
 import type { BuffDamageType, BuffStatKey, CustomBuffStatKey } from '@/types/calculator'
@@ -86,7 +87,7 @@ export function buffStatDisplayLabel(stat: string | null | undefined): string {
   const field = BUFF_STAT_FIELDS.find((item) => item.key === stat)
   if (field) return buffStatFieldLabel(field)
   const label = buffStatLabelOf(stat)
-  return buffStatUnitOf(stat) === 'flat' ? `${label}（数值）` : `${label}%`
+  return formatAttributeUnit(label, buffStatUnitOf(stat))
 }
 
 /** 「属性」单位：内置字段取其 unit；自定义键回落 `percent`（界面显示 `%`） */

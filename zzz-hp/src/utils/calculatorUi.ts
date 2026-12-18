@@ -1,3 +1,4 @@
+import { formatAttributeUnit } from './attributeCategories'
 import { readPanelSourceValue } from '@shared/panelSourceValue.js'
 import { fixedFields } from '@shared/damageZoneRegistry.js'
 import type {
@@ -163,7 +164,7 @@ export function effectiveAnomalyDuration(duration: number, element: string): num
 }
 
 export function buffStatFieldLabel(field: (typeof BUFF_STAT_FIELDS)[number]) {
-  return field.unit === 'flat' ? `${field.label}（数值）` : `${field.label}%`
+  return formatAttributeUnit(field.label, field.unit)
 }
 
 export function normalizeTwoPieceMods(value: unknown): BuffStatModifiers {

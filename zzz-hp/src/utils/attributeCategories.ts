@@ -1,4 +1,37 @@
-export interface AttributeOption { id: string; label: string }
+export interface AttributeOption { id: string; label: string; originalLabel?: string }
+
+export const substatLabels = {
+  hpFlat: '固定生命值',
+  hpPercent: '局外生命值%',
+  atkFlat: '固定攻击力',
+  atkPercent: '局外攻击力%',
+  defFlat: '固定防御力',
+  defPercent: '局外防御力%',
+  pen: '固定穿透',
+  critRate: '暴击率%',
+  critDmg: '暴击伤害%',
+  mastery: '异常精通',
+} as const
+
+export function formatAttributeUnit(label: string, unit: string) {
+  const suffix = unit === 'flat' ? '（数值）' : '%'
+  return label.endsWith(suffix) ? label : label + suffix
+}
+
+const fixedGainNames: Record<string, string> = {
+  atk: substatLabels.atkFlat,
+  hp: substatLabels.hpFlat,
+  def: substatLabels.defFlat,
+}
+
+export function attributeName({ id, label }: AttributeOption): string {
+  const field = fieldOf(id)
+  // 转模来源的裸字段读取面板总值，只有增益目标上的同名字段代表固定加值。
+  if (/^(gain|zone):/.test(id) && Object.hasOwn(fixedGainNames, field)) return fixedGainNames[field]!
+  if (Object.hasOwn(substatLabels, field)) return substatLabels[field as keyof typeof substatLabels]
+  return label
+}
+
 export interface AttributeCategory<T extends AttributeOption = AttributeOption> {
   id: string
   label: string
@@ -33,7 +66,10 @@ const categories: [string, string, string[]][] = [
 const fieldOf = (id: string) => id.replace(/^(zone|gain|panel):/, '')
 
 export function groupAttributes<T extends AttributeOption>(options: readonly T[]): AttributeCategory<T>[] {
-  const remaining = new Set(options)
+  const remaining = new Set(options.map(item => {
+    const label = attributeName(item)
+    return label === item.label ? item : { ...item, originalLabel: item.label, label }
+  }))
   const result: AttributeCategory<T>[] = []
   for (const [id, label, fields] of categories) {
     const members = [...remaining].filter(item => fields.includes(fieldOf(item.id)))
@@ -46,6 +82,13 @@ export function groupAttributes<T extends AttributeOption>(options: readonly T[]
   return result
 }
 
+const searchAliases = new Map<string, string>([
+  [substatLabels.atkFlat, '攻击力（数值）'],
+  [substatLabels.defFlat, '防御力（数值）'],
+  [substatLabels.hpFlat, '固定生命（数值）'],
+  [substatLabels.mastery, '精通（数值）'],
+])
+
 function searchable(text: string) {
   return text.toLowerCase().replace(/[\s%％]/g, '').replace(/暴击伤害|暴伤/g, '爆伤')
     .replace(/暴击率/g, '暴击').replace(/回复/g, '恢复').replace(/伤害加成/g, '增伤')
@@ -56,7 +99,7 @@ export function filterAttributes(groups: readonly AttributeCategory[], query: st
   return groups.map(group => ({
     ...group,
     options: group.options.filter(item => {
-      const text = searchable(group.label + ' ' + item.label)
+      const text = searchable([group.label, item.label, item.originalLabel, searchAliases.get(item.label)].join(' '))
       return words.every(word => text.includes(word))
     }),
   })).filter(group => group.options.length)
