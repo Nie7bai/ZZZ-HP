@@ -10,6 +10,13 @@ const sharedSource = fileURLToPath(new URL('../zzz-hp-backend/src/shared', impor
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
+    {
+      name: 'respect-disabled-file-watching',
+      configResolved(config) {
+        // Vite 合并 server 配置会跳过 null，恢复 vite-node 单次运行显式关闭的监听。
+        if (config.inlineConfig.server?.watch === null) config.server.watch = null
+      },
+    },
     vue(),
     vueDevTools(),
   ],
