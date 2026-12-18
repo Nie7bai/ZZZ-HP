@@ -5,14 +5,14 @@ import { resolveAnalysisLibrary } from '@/utils/analysisLibrary'
 import AffixLibraryModal from './AffixLibraryModal.vue'
 import InventorySolver from './InventorySolver.vue'
 import type {InventoryBridge} from '@/utils/inventoryOptimizer'
-import { additionalPairs, allPairIds, hypotheticalDiscBuild } from '@/utils/driveDiscBuild'
+import { additionalPairs, hypotheticalDiscBuild } from '@/utils/driveDiscBuild'
 import { attributeWarnings, compareAttributes, withConstraintEvents,
   type AffixAttributeLimit, type AttributeComparison } from '@/utils/affixAttributeLimits'
 import { prepareFlowObjective, type AffixFlow } from '@/utils/affixFlowObjective'
 import LoadoutOverview from './LoadoutOverview.vue'
 import LoadoutChanges from './LoadoutChanges.vue'
 import { shallowRef } from 'vue'
-import { theoryModeNames, type TheoryMode, loadoutProblem, solveReallocation, solveTheoryLoadout } from '@/utils/theoryLoadout'
+import { theoryModeNames, type TheoryMode, loadoutProblem, checkTheoryBudget, checkedSubstatRules, solveReallocation, solveTheoryLoadout } from '@/utils/theoryLoadout'
 import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 import { createBuffCalculationRuntime, type BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
 import {
@@ -67,7 +67,6 @@ import {
   DRIVE_DISC_SLOT_4_OPTIONS,
   DRIVE_DISC_SLOT_5_OPTIONS,
   DRIVE_DISC_SLOT_6_OPTIONS,
-  getUnusableAffixDriveDiscMainSlots,
 } from '@/utils/affixDriveDiscConfig'
 import { computeExternalPanelFromAffixes } from '@/utils/affixPanelCalc'
 import {
@@ -2311,20 +2310,7 @@ const comboUnavailableReason = computed(() => {
   const slot = mainSlot.value
   const initial = sectionMode.value === 'sweep' && sweepPanelSource.value === 'initial'
   const source = props.slotPanels?.[slot.agentId]
-  if (!initial && resolveActivePanelSourceKind(source) !== 'affixDerived') {
-    return '置换需要原配装。请在角色配置中启用词条导入，或在扫掠中选择初始面板进行假设试算。'
-  }
-  if (!mainAgent.value || (slot.wengineId !== 'none' && !props.wengines.some(item => item.id === slot.wengineId))
-    || allPairIds(slot.fourPieceDriveDiscId, slot.twoPieceDriveDiscId, slot.discBuild).some(id =>
-      id !== 'none' && !props.driveDiscs.some(item => item.id === id))) {
-    return '角色、音擎或驱动盘套装数据缺失，请确认配装。'
-  }
-  const mains = initial ? ctx.driveDiscMainStats : source?.affixDriveDiscMainStats
-  const missing = getUnusableAffixDriveDiscMainSlots(mains)
-  if (missing.length) return `请补全 ${missing.join('、')} 号位主属性后再试算。`
-  if (initial) return ''
-
-  return loadoutProblem(ctx, source?.affixCounts, attributeLabel)
+  return loadoutProblem(ctx, source, attributeLabel, initial)
 })
 
 const extraFlowIds = ref<string[]>([])
@@ -2335,7 +2321,11 @@ const flowSelection = computed(() => {
   return selected.sort((a, b) => Number(b.current) - Number(a.current) || a.id.localeCompare(b.id))
     .map(f => ({ id: f.id, name: f.name, weight: flowWeights.get(f.id) ?? 1, ...f.resolve() }))
 })
+const selectedFlowProblem = computed(() => extraFlowIds.value.length
+  ? flowSelection.value.find(flow => flow.problem)?.problem ?? ''
+  : props.optimizerFlows?.find(flow => flow.current)?.resolve().problem ?? '')
 function solverContext() {
+  if (selectedFlowProblem.value) throw new Error(selectedFlowProblem.value)
   if (extraFlowIds.value.length && flowSelection.value.length !== extraFlowIds.value.length + 1) {
     throw new Error('所选流程已变化，请重新选择。')
   }
@@ -2418,9 +2408,16 @@ const theoryRunning = ref(false)
 let theoryController: AbortController | undefined
 const solverBusy = computed(() => theoryRunning.value || affixAllocLoading.value || inventoryRunning.value)
 const solverIssue = computed(() => {
+  if (selectedFlowProblem.value) return selectedFlowProblem.value
   if (replacing.value && comboUnavailableReason.value) return comboUnavailableReason.value
-  if (rebuild.value) return ''
-  return allocationEntries.value.length ? '' : '请在自定义词条库中启用副词条或添加条目。'
+  try {
+    if (rebuild.value) checkTheoryBudget(affixAllocTotalRolls.value)
+    else checkedSubstatRules(allocationEntries.value, affixAllocTotalRolls.value,
+      replacing.value ? allocationContext.value.driveDiscMainStats : undefined, gameAffixSettings.value.extraCost)
+    return ''
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error)
+  }
 })
 const affixAllocError = computed(() => {
   const failure = allocationFailure.value
@@ -2446,7 +2443,7 @@ function resetTheory() {
   theoryResult.value = null
   theoryError.value = ''
 }
-watch([allocationConfigFingerprint, panelSourceSignature, affixAllocTotalRolls, gameAffixSettings, theoryFour, theoryTwo,
+watch([selectedFlowProblem, allocationConfigFingerprint, panelSourceSignature, affixAllocTotalRolls, gameAffixSettings, theoryFour, theoryTwo,
   library, affixSearchParams],
   resetTheory, { deep: true })
 watch(solveMode, resetTheory, { flush: 'sync' })
@@ -2605,6 +2602,7 @@ function allocationParameters() {
 
 function allocationInputKey() {
   return JSON.stringify({
+    flowProblem: selectedFlowProblem.value,
     configuration: allocationConfigFingerprint.value,
     panel: panelSourceSignature.value,
     flows: flowSelection.value,

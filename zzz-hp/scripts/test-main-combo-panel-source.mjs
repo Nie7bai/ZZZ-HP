@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { checkResolvedFlow, resolveFlow } from '../src/utils/resolvedHit.ts'
 import { nextTick } from 'vue'
 import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -201,7 +202,7 @@ await check('two-piece change uses full configuration and matches a fresh event'
     blocked(vm)
   } finally { unmount() }
 })
-await check('multi-flow selection resolves on demand and clears on flow switch', async () => {
+await check('单流程拒绝部分缺失的招式，多流程按需解析并在切换后清空', async () => {
   const f = fixture('ordinary', [])
   const { vm, props, unmount } = await mount(f, {})
   try {
@@ -211,7 +212,27 @@ await check('multi-flow selection resolves on demand and clears on flow switch',
     }))
     await nextTick()
     assert.equal(vm.solverContext().rateFlows, undefined)
-    assert.equal(resolved, 0)
+    assert.equal(resolved, 1, '仅解析当前流程')
+    const partialFlow = {
+      teamSlots: f.teamSlots, findSkill: id => id === f.skill.id ? f.skill : null,
+      slots: [{ prepared: [{ id: 'prepared', skillId: f.skill.id }, { id: 'lost', skillId: 'deleted' }],
+        flow: [...flow, { ...flow[0], id: 'missing', preparedId: 'lost' }] }],
+    }
+    const partial = resolveFlow(partialFlow)
+    assert.equal(partial.hits.length, 1)
+    props.optimizerFlows = [{ id: 'A', name: 'A', current: true, resolve: () => ({
+      hits: partial.hits, problem: checkResolvedFlow(partialFlow, partial),
+    }) }, props.optimizerFlows[1]]
+    await nextTick()
+    for (const mode of ['append', 'reallocate', 'rebuild']) {
+      vm.solveMode = mode
+      assert.match(vm.solverIssue, /deleted/)
+      assert.throws(() => vm.solverContext(), /deleted/)
+      await vm.startLoadoutSolve()
+      assert.ok(!vm.affixAllocResult && !vm.theoryResult)
+    }
+    props.optimizerFlows = props.optimizerFlows.map(flow => ({ ...flow, resolve: () => ({ hits: f.hits }) }))
+    await nextTick()
     vm.extraFlowIds = ['B']
     await nextTick()
     assert.equal(vm.solverContext().ctx.hits.length, 2)
@@ -372,7 +393,7 @@ async function withSolvedAppend(run) {
   } finally { unmount() }
 }
 
-await check('B1 修改自定义库候选后旧追加结果失效，恢复相同输入后重新可用', () =>
+await check('修改自定义库使旧结果失效，停用全部副词条时仅允许冲突占满预算的重新分配', () =>
   withSolvedAppend(async (vm, result) => {
     const id = vm.allocationEntries.find(e => result.rollsByEntryId[e.id] > 0).id
     const initial = vm.affixLibrarySession.snapshot.value
@@ -389,6 +410,18 @@ await check('B1 修改自定义库候选后旧追加结果失效，恢复相同�
     disable(vm.allocationEntries.map(e => e.id))
     assert.equal(vm.affixAllocResultStale, true)
     assert.ok(vm.solverIssue)
+    vm.solveMode = 'reallocate'
+    vm.affixAllocTotalRolls = 2
+    assert.match(vm.solverIssue, /副词条/)
+    vm.affixAllocTotalRolls = 1
+    await nextTick()
+    assert.equal(vm.solverIssue, '')
+    await vm.startLoadoutSolve()
+    assert.equal(vm.theoryResult?.used, 1, vm.theoryError)
+    assert.ok(Object.values(vm.theoryResult.rolls).every(n => n === 0))
+    assert.ok(vm.theoryResult.total > 0)
+    vm.setGameExtraCost(2)
+    assert.match(vm.solverIssue, /预算不足/)
   }))
 
 await check('B2 修改预算后中止，恢复预算仍可使用上次成功的追加结果', () =>

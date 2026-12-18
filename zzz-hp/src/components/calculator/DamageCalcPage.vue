@@ -165,7 +165,7 @@ import {
 import { BUFF_STAT_FIELDS, buffStatFieldLabel, createEmptyBuffStatModifiers, createEmptyRefinementMods } from '@/utils/calculatorUi'
 import {
   ensureSchemeSlots,
-  resolveFlow,
+  resolveFlow, checkResolvedFlow, flowReferenceProblem,
   resolveSkillPreviews,
   buildGenericPanelSkillContext,
   schemeSlotsHaveContent,
@@ -1159,19 +1159,11 @@ const comparisonWeapons = computed(() => [
     ({ id, name, profession, rarity, avatar_image })),
 ])
 const comparisonFlows = computed(() => flowArchive.value.variants.filter(isEditableFlow))
-function flowResolutionProblem(slots: SchemeSlot[], result: ReturnType<typeof resolveCalculatorFlow>) {
-  const incomplete = slots.some((slot, i) => slot.flow.some(row => {
-    const source = slot.prepared.find(p => p.id === row.preparedId)
-    if (!teamSlots[i]?.agentId || !source) return true
-    if (source.skillGroupId) return !calculatorBuffStore.findSkillGroup(source.skillGroupId)?.members.length
-    return !source.skillId?.trim()
-  }))
-  return result.invalidSkillTypes[0] || (result.missingSkillIds.length
-    ? '找不到招式或技能组 ' + result.missingSkillIds.join('、')
-    : incomplete ? '有未配置完整的出手，请检查角色和准备项。' : '')
+function flowReferences(slots: SchemeSlot[]) {
+  return { slots, teamSlots, findSkillGroup: (id: string) => calculatorBuffStore.findSkillGroup(id) }
 }
 function currentFlowProblem() {
-  return flowResolutionProblem(schemeSlots.value, resolvedFlow.value)
+  return flowReferenceProblem(flowReferences(schemeSlots.value), resolvedFlow.value)
 }
 const optimizerFlows = computed(() => comparisonFlows.value.map(flow => ({
   id: flow.id, name: flow.name, current: flow.id === flowArchive.value.activeId,
@@ -1179,7 +1171,7 @@ const optimizerFlows = computed(() => comparisonFlows.value.map(flow => ({
     const active = flow.id === flowArchive.value.activeId
     const slots = active ? schemeSlots.value : slotsWithSharedPreparation(flow.slots, flowPreparation.value)
     const result = active ? resolvedFlow.value : resolveCalculatorFlow(slots)
-    const problem = flowResolutionProblem(slots, result)
+    const problem = checkResolvedFlow(flowReferences(slots), result)
     return { hits: result.hits, problem }
   },
 })))

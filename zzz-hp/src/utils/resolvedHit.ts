@@ -258,6 +258,31 @@ export interface ResolveFlowResult {
   invalidSkillTypes: string[]
 }
 
+export function flowReferenceProblem(
+  { slots, teamSlots, findSkillGroup }: Pick<ResolveFlowOptions, 'slots' | 'teamSlots' | 'findSkillGroup'>,
+  result: ResolveFlowResult,
+) {
+  if (result.invalidSkillTypes.length) return result.invalidSkillTypes.join('；')
+  if (result.missingSkillIds.length) return '缺少招式或技能组：' + result.missingSkillIds.join('、')
+  for (const [index, slot] of slots.entries()) {
+    for (const row of slot.flow) {
+      const source = slot.prepared.find(p => p.id === row.preparedId)
+      const valid = source?.skillGroupId ? findSkillGroup?.(source.skillGroupId)?.members.length : source?.skillId?.trim()
+      if (!teamSlots[index]?.agentId || !valid) {
+        return '槽位 ' + (index + 1) + ' 的流程行「' + row.id + '」缺少角色或准备招式'
+      }
+    }
+  }
+  return ''
+}
+
+export function checkResolvedFlow(options: Parameters<typeof flowReferenceProblem>[0], result: ResolveFlowResult) {
+  const problem = flowReferenceProblem(options, result)
+  if (problem) return problem
+  if (!result.hits.some(hit => hit.count > 0)) return '没有可计算事件'
+  return new Set(result.hits.map(hit => hit.id)).size !== result.hits.length ? '流程存在重复的事件编号' : ''
+}
+
 /** 直伤第二级：取招式的三种直伤叶子，其余按普通直伤处理（职业不参与） */
 function resolveDirectSubKind(skill: Skill): 'normal' | 'pierce' | 'sharpen' {
   if (skill.damageType === 'pierce') return 'pierce'

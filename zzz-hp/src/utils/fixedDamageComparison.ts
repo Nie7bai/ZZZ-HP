@@ -8,7 +8,7 @@ import {
   mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, syncTeamProfessionAutoEnabled,
 } from '@/utils/panelBuffCalc'
 import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
-import { buildGenericPanelSkillContext, resolveFlow } from '@/utils/resolvedHit'
+import { buildGenericPanelSkillContext, checkResolvedFlow, resolveFlow } from '@/utils/resolvedHit'
 import { createBuffCalculationRuntime, type BuffCalculationRuntimeInput } from '@/utils/skillFlowCalculation'
 import { buildSkillFlowDamageAnalysis } from '@/utils/skillFlowDamageAnalysis'
 import { clampSkillTalentLevel, fillSkillTalentLevels, SKILL_TALENT_LEVEL_KEYS, skillTalentLevelBoundsForRank } from '@/utils/skillTalentLevels'
@@ -139,18 +139,14 @@ export function prepareFixedDamageComparison(
     context.buffSelection = resolveBuffSelectionForSlot(selections, context.mainSlotIndex)
   }
 
-  flow.slots.forEach((flowSlot, index) => {
-    for (const entry of flowSlot.flow) {
-      const prepared = flowSlot.prepared.find(item => item.id === entry.preparedId)
-      if (!context.teamSlots[index]?.agentId || !prepared || !(prepared.skillId || prepared.skillGroupId)) {
-        throw new Error(`槽位 ${index + 1} 的流程行「${entry.id}」缺少角色或准备招式`)
-      }
-    }
-  })
-  const { hits, missingSkillIds, invalidSkillTypes } = resolveFlow({
+  const flowOptions = {
     slots: flow.slots, teamSlots: context.teamSlots, skillTalentLevelsByAgent: context.skillTalentLevelsByAgent,
-    findSkill: id => inputs.skills[id] ?? null, findSkillGroup: id => inputs.skillGroups[id] ?? null,
-  })
+    findSkill: (id: string) => inputs.skills[id] ?? null, findSkillGroup: (id: string) => inputs.skillGroups[id] ?? null,
+  }
+  const resolved = resolveFlow(flowOptions)
+  const problem = checkResolvedFlow(flowOptions, resolved)
+  if (problem) throw new Error(problem)
+  const { hits } = resolved
   if (replacedWeaponEffects.size > 0 || replacedWeaponBlocks.size > 0) {
     for (const hit of hits) {
       const override = hit.buffOverride
@@ -167,11 +163,6 @@ export function prepareFixedDamageComparison(
       } satisfies FlowBuffOverride
     }
   }
-  if (invalidSkillTypes.length) throw new Error(invalidSkillTypes.join('；'))
-  if (missingSkillIds.length) throw new Error(`缺少招式或技能组：${missingSkillIds.join('、')}`)
-  if (!hits.some(hit => hit.count > 0)) throw new Error('没有可计算事件')
-  if (new Set(hits.map(hit => hit.id)).size !== hits.length) throw new Error('流程存在重复的事件编号')
-
   const runtime = createBuffCalculationRuntime({
     contextInput: { ...context, hits }, externalPanelPolicy: 'configured', mainExternal, sourceExtraGains,
     staggerPhase: inputs.staggerPhase, globalDamageKind: inputs.globalDamageKind,

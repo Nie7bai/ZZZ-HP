@@ -1,12 +1,10 @@
 import { createEmptyAffixDriveDiscMainStats } from '@/types/calculatorPanel'
-import { resolveActivePanelSourceKind } from './agentPanelSources'
-import { loadoutProblem, solveTheoryLoadout, solveReallocation, fixedSubstatRules, type TheoryMode, type TheoryOptions } from './theoryLoadout'
+import { loadoutProblem, checkTheoryBudget, solveTheoryLoadout, solveReallocation, checkedSubstatRules, type TheoryMode, type TheoryOptions } from './theoryLoadout'
 import type { ExtraBuffApplySlot } from '@/types/extraBuff'
 import {
   solveOptimalAffixAllocationAsync, resolveAffixSearchParams, type AffixOptimizerAsyncOptions,
   type AffixOptimizerProgress, type AffixOptimizerResult,
 } from '@/utils/affixOptimizer'
-import { getUnusableAffixDriveDiscMainSlots } from '@/utils/affixDriveDiscConfig'
 
 import {
   calculatePreparedDamageComparisonAsync, prepareFixedDamageComparison,
@@ -48,23 +46,28 @@ export async function optimizeDamageComparisonRow(
   settings: DamageComparisonOptimizationSettings, options: AffixOptimizerAsyncOptions & { signal: AbortSignal },
 ): Promise<OptimizedDamageComparisonResult | null> {
   if (options.signal.aborted) return null
+  const originalSlot = inputs.context.teamSlots[testSlotIndex]
+  if (!originalSlot?.agentId) throw new Error('测试角色不存在，请重新选择')
+  const source = inputs.panelSources[originalSlot.agentId]
+  const mains = source?.affixDriveDiscMainStats
+  // 换音擎会重建试算面板，必须先用原音擎核对已保存的配装。
+  if (settings.startFrom !== 'append' || (originalSlot.wengineId || 'none') !== (row.wengineId || 'none')) {
+    const original = buildOptimalEvalContext({
+      ...inputs.context, mainSlotIndex: testSlotIndex,
+      driveDiscMainStats: mains ?? createEmptyAffixDriveDiscMainStats(),
+    })
+    const problem = loadoutProblem(original, source, key => settings.attributeLabels?.[key] ?? key)
+    if (problem) throw new Error(problem)
+  }
   const prepared = prepareFixedDamageComparison(inputs, testSlotIndex, row, settings.startFrom)
   const originalContext = prepared.context
   const slot = originalContext.teamSlots[testSlotIndex]!
   const agent = originalContext.agents.find(item => item.id === slot.agentId)!
-  const mains = inputs.panelSources[slot.agentId]?.affixDriveDiscMainStats
-  const unusableMainSlots = getUnusableAffixDriveDiscMainSlots(mains)
-  if (settings.startFrom !== 'append' && (!mains || unusableMainSlots.length)) {
-    throw new Error(`驱动盘 ${unusableMainSlots.join('、')} 号位的主属性缺失或无效，请在角色配置确认后重试`)
-  }
-  if (settings.startFrom !== 'append' && resolveActivePanelSourceKind(inputs.panelSources[slot.agentId]) !== 'affixDerived') {
-    throw new Error('需要完整配装，请先启用词条导入')
-  }
   if (settings.attributeLimits?.some(limit => limit.eventId && (settings.constraintFlowId !== row.flowId
     || !prepared.hits.some(hit => hit.id === limit.eventId && hit.count > 0 && hit.ownerAgentId === slot.agentId)))) {
     throw new Error('约束来源不可用')
   }
-  if (!Number.isInteger(settings.budget) || settings.budget < 1 || settings.budget > 60) throw new Error('词条数必须为 1～60')
+  checkTheoryBudget(settings.budget)
   const isMb = agent.profession === '命破'
   const isFengYu = agent.profession === '锋御'
   const testedPanel = originalContext.activeSlotPanels?.[slot.agentId]
@@ -93,10 +96,6 @@ export async function optimizeDamageComparisonRow(
     ...context, slotExternalPanels,
     skillContext: buildGenericPanelSkillContext({ damageKind: inputs.globalDamageKind, staggerPhase: inputs.staggerPhase ?? 'stagger' }),
   })
-  if (settings.startFrom !== 'append') {
-    const problem = loadoutProblem(ctx, inputs.panelSources[slot.agentId]?.affixCounts)
-    if (problem) throw new Error(problem)
-  }
   const formalInput = {
     contextInput: context, externalPanelPolicy: 'configured' as const,
     staggerPhase: inputs.staggerPhase, globalDamageKind: inputs.globalDamageKind,
@@ -146,8 +145,7 @@ export async function optimizeDamageComparisonRow(
       allocation = result.allocation
       fixedMainExtraCost = result.fixedMainExtraCost
     } else {
-      const { entries } = fixedSubstatRules(common.entries, settings.budget)
-      if (!entries.length) throw new Error('没有可用的副词条')
+      const { entries } = checkedSubstatRules(common.entries, settings.budget)
       allocation = await solveOptimalAffixAllocationAsync({
         ctx, maxTotalRolls: settings.budget, entries, attributeLimits: settings.attributeLimits,
         ...resolveAffixSearchParams(settings), maxWorkUnits: settings.maxWorkUnits,

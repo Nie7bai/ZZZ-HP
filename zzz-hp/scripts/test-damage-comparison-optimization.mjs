@@ -72,6 +72,21 @@ const gear = equipped(3)
 const config = { startFrom: 'append', entries: [appendEntry], budget: 2 }
 const row = (rank = 0, flowId = 'a') => ({ id: String(rank), rank, wengineId: 'none', refine: 1, flowId })
 const { inputs, f, flowA } = fixture(3)
+{
+  const partial = equipped(2)
+  const slot = partial.flows[0].slots[0]
+  slot.prepared.push({ id: 'lost', skillId: 'deleted', skillSource: 'custom' })
+  slot.flow[1].preparedId = 'lost'
+  await assert.rejects(optimizeDamageComparisonRow(partial, 0, row(), config, {
+    signal: new AbortController().signal,
+  }), /deleted/)
+  const solve = budget => optimizeDamageComparisonRow(gear, 0, row(), { ...af, entries: [], budget }, {
+    signal: new AbortController().signal,
+  })
+  await assert.rejects(solve(2), /预算不足/)
+  assert.equal((await solve(3)).allocation.usedRolls, 0)
+  await assert.rejects(solve(4), /副词条/)
+}
 const original = JSON.stringify(inputs)
 const statuses = []
 await runFixedComparisonOptimizationTrial(inputs, 0, [row(), row(1, 'b'), row(2)], {
@@ -228,6 +243,15 @@ await assert.rejects(calculateFixedDamageComparisonRowAsync(rebuiltSource, 0, sw
 rebuiltSource.panelSources.owner.affixDriveDiscMainStats.slot6MainStat = mains.slot6MainStat
 const correctedSwap = await calculateFixedDamageComparisonRowAsync(rebuiltSource, 0, swapRow, new AbortController().signal)
 assert.ok(correctedSwap.analysis.total > 0, 'correcting the main stat allows the old scheme to be used again')
+for (const startFrom of ['reallocate', 'rebuild', 'append']) {
+  await assert.rejects(optimizeDamageComparisonRow(rebuiltSource, 0, swapRow, { ...config, startFrom, budget: 5 }, {
+    signal: new AbortController().signal,
+  }), /已保存面板不一致/)
+}
+const originalPanel = computeExternalPanelFromTeamSlot({ ...rebuiltSource.context,
+  slot: rebuiltSource.context.teamSlots[0], overrideAffix: rebuiltSource.panelSources.owner })
+rebuiltSource.panelSources.owner.affixDerivedPanel = originalPanel
+rebuiltSource.context = { ...rebuiltSource.context, activeSlotPanels: { ...rebuiltSource.context.activeSlotPanels, owner: originalPanel } }
 const upgraded = await optimizeDamageComparisonRow(rebuiltSource, 0, swapRow, { ...config, budget: 5, startFrom: 'reallocate' }, {
   signal: new AbortController().signal,
 })

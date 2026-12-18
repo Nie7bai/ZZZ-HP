@@ -1,3 +1,6 @@
+import type { AgentPanelSources } from '@/types/damageCalcHistory'
+import { resolveActivePanelSourceKind } from './agentPanelSources'
+import { getUnusableAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
 import { computeExternalPanelFromAffixes } from './affixPanelCalc'
 import { allPairIds, withoutDiscSubs } from './driveDiscBuild'
 import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
@@ -68,12 +71,23 @@ function mainStatsForPair() {
   }
 }
 
-export function loadoutProblem(ctx: OptimalEvalContext, counts?: ReturnType<typeof createEmptyAffixCounts>, label: (key: keyof NonNullable<OptimalEvalContext['mainBaseExternalPanel']>) => string = String) {
+export function loadoutProblem(
+  ctx: OptimalEvalContext, source?: AgentPanelSources,
+  label: (key: keyof NonNullable<OptimalEvalContext['mainBaseExternalPanel']>) => string = String,
+  initial = false,
+) {
+  const missing = getUnusableAffixDriveDiscMainSlots(initial ? ctx.driveDiscMainStats : source?.affixDriveDiscMainStats)
+  if (missing.length) return '请补全 ' + missing.join('、') + ' 号位主属性后再试算。'
+  if (!initial && resolveActivePanelSourceKind(source) !== 'affixDerived') {
+    return '缺少当前生效的词条导入面板，请在角色配置中启用词条导入。'
+  }
   const { teamSlots, mainSlotIndex, wengines, driveDiscs } = ctx.panelContext
   const slot = teamSlots[mainSlotIndex]!
   if (!ctx.agentBase || (slot.wengineId !== 'none' && !wengines.some(w => w.id === slot.wengineId))
     || allPairIds(slot.fourPieceDriveDiscId, slot.twoPieceDriveDiscId, slot.discBuild)
       .some(id => id !== 'none' && !driveDiscs.some(d => d.id === id))) return '角色、音擎或驱动盘套装数据缺失，请确认配装。'
+  if (initial) return ''
+  const counts = source?.affixCounts
   if (!counts || (Object.keys(createEmptyAffixCounts()) as (keyof typeof counts)[])
     .some(key => !Number.isFinite(counts[key]) || counts[key] < 0)) return '原配装的副词条不完整，请重新确认词条导入。'
   const base = ctx.mainBaseExternalPanel
@@ -83,8 +97,12 @@ export function loadoutProblem(ctx: OptimalEvalContext, counts?: ReturnType<type
   return diff ? '当前配装与已保存面板不一致，' + label(diff) + '按配装为 ' + (original[diff] ?? '未知') + '，已保存为 ' + (base[diff] ?? '未知') + '。请核对装备并重新确认词条导入。' : ''
 }
 
-export function fixedSubstatRules(entries: AffixLibraryEntry[], budget: number, mains?: AffixDriveDiscMainStats, extraCost = 1) {
+export function checkTheoryBudget(budget: number) {
   if (!Number.isInteger(budget) || budget < 1 || budget > 60) throw new Error('词条数必须为 1～60')
+}
+
+export function fixedSubstatRules(entries: AffixLibraryEntry[], budget: number, mains?: AffixDriveDiscMainStats, extraCost = 1) {
+  checkTheoryBudget(budget)
   const subs = entries.filter(e => e.group === '副词条')
   const equipped = mains ? new Set(['main:slot4:' + mains.slot4MainStat, 'main:slot5:' + mains.slot5MainStat, 'main:slot6:' + mains.slot6MainStat]) : null
   const targets = equipped ? createGameAffixLibraryEntries().filter(e => equipped.has(e.id)).map(e => e.target) : []
@@ -105,11 +123,16 @@ function substatTargets(subs: AffixLibraryEntry[]) {
   return new Set([...createDefaultAffixLibrary(), ...subs].map(e => e.target))
 }
 
+export function checkedSubstatRules(...args: Parameters<typeof fixedSubstatRules>) {
+  const rules = fixedSubstatRules(...args)
+  if (rules.availableRolls > 0 && !rules.entries.length) throw new Error('没有可用的副词条')
+  return rules
+}
+
 export async function solveReallocation(input: TheoryOptions, options: AffixOptimizerAsyncOptions = {}) {
   const original = withConstraintEvents(input.ctx, input.attributeLimits ?? [])
   const baseline = evaluateAffixCounts(original, createEmptyAffixCounts())
-  const { entries, availableRolls, fixedMainExtraCost } = fixedSubstatRules(input.entries, input.maxTotalRolls, original.driveDiscMainStats, input.extraCost)
-  if (availableRolls > 0 && !entries.length) throw new Error('没有可用的副词条')
+  const { entries, availableRolls, fixedMainExtraCost } = checkedSubstatRules(input.entries, input.maxTotalRolls, original.driveDiscMainStats, input.extraCost)
   const panel = original.panelContext
   const discBuild = withoutDiscSubs(original.driveDiscSelection.discBuild)
   const ctx = isolateAffixCandidate({ ...original, mainBaseExternalPanel: null,
