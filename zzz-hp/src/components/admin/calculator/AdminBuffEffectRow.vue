@@ -1,6 +1,16 @@
+<script lang="ts">
+import { groupAttributes } from '@/utils/attributeCategories'
+import { BUFF_STAT_ZONES } from '@/utils/buffStatZones'
+import { CONVERT_FROM_OPTIONS } from '@/types/calculator'
+
+const zoneGroups = groupAttributes(BUFF_STAT_ZONES)
+const convertGroups = groupAttributes(CONVERT_FROM_OPTIONS)
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
+import AttributePicker from '@/components/calculator/AttributePicker.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
 import AdminBuffSkillTargets from '@/components/admin/calculator/AdminBuffSkillTargets.vue'
 import type {
@@ -12,7 +22,6 @@ import type {
 } from '@/types/calculator'
 import {
   BUFF_APPLY_TARGET_LABELS,
-  CONVERT_FROM_OPTIONS,
   CONVERT_PANEL_SOURCE_OPTIONS,
   SKILL_LEVEL_CONVERT_OPTIONS,
 } from '@/types/calculator'
@@ -30,7 +39,6 @@ import {
 } from '@/utils/buffEffect'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import {
-  BUFF_STAT_ZONES,
   allowedDamageTypesOf,
   buffStatLabelOf,
   buffStatUnitOf,
@@ -312,8 +320,7 @@ function convertPreviewText() {
   return `${sourceLabel}${attrLabel} × ${formatCalcDecimal(cv.ratioPercent ?? 0)}%${levelHint} → ${statLabelText}，超出初始值部分实时折算${initialHint}`
 }
 
-function onZoneChange(event: Event) {
-  const zoneId = (event.target as HTMLSelectElement).value
+function onZoneChange(zoneId: string) {
   emit('change-zone', zoneId, props.row.damageTypes)
 }
 
@@ -865,16 +872,9 @@ onBeforeUnmount(() => {
 
       <!-- 右侧数值列：常显 -->
       <aside class="value-col">
-        <div class="value-row">
-          <label class="inline-field grow">
-            <span>属性</span>
-            <select :value="zone?.id ?? ''" @change="onZoneChange">
-              <option v-if="!zone" value="" disabled>未找到当前属性</option>
-              <option v-for="item in BUFF_STAT_ZONES" :key="item.id" :value="item.id">
-                {{ item.label }}
-              </option>
-            </select>
-          </label>
+        <div class="value-row zone-row">
+          <AttributePicker class="zone-picker" title="选择增益属性"
+            :model-value="zone?.id ?? ''" :groups="zoneGroups" @pick="onZoneChange" />
           <label class="inline-field">
             <span>类型</span>
             <select v-model="kind">
@@ -951,22 +951,11 @@ onBeforeUnmount(() => {
               </option>
             </select>
           </label>
-          <label class="inline-field">
-            <span>属性</span>
-            <select
-              :value="convert.from"
-              @change="
-                patchConvert(
-                  'from',
-                  ($event.target as HTMLSelectElement).value as typeof convert.from,
-                )
-              "
-            >
-              <option v-for="opt in CONVERT_FROM_OPTIONS" :key="opt.id" :value="opt.id">
-                {{ opt.label }}
-              </option>
-            </select>
-          </label>
+          <div class="conversion-source">
+            <span>来源属性</span>
+            <AttributePicker title="选择转模来源属性" :model-value="convert.from" :groups="convertGroups"
+              @pick="patchConvert('from', $event as typeof convert.from)" />
+          </div>
           <label v-if="convert.panelSource === 'manual'" class="inline-field convert-number-field">
             <span>基础</span>
             <NumberStepper
@@ -1595,4 +1584,7 @@ onBeforeUnmount(() => {
   line-height: 1.35;
   color: var(--color-text-muted, #9aa3b0);
 }
+.zone-row { flex-wrap: wrap; }
+.zone-picker { flex: 1 0 min(100%, 16rem); }
+.conversion-source { flex: 1 0 100%; min-width: 0; display: grid; gap: .3rem; }
 </style>

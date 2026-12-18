@@ -215,6 +215,7 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
       return module.exports.default
     }
     const EffectRow = await compile('admin/calculator/AdminBuffEffectRow', {
+      '@/components/calculator/AttributePicker.vue': await compile('calculator/AttributePicker'),
       '@/components/admin/calculator/AdminBuffSkillTargets.vue': await compile('admin/calculator/AdminBuffSkillTargets'),
       '@/components/common/NumberStepper.vue': await compile('common/NumberStepper'),
     })

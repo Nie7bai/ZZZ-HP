@@ -358,7 +358,7 @@ function applyPickedTarget(target: string) {
   gap: .35rem;
 }
 .fixed-fields label > :is(input, select), .fixed-fields .per-roll-cell > input,
-.fixed-fields :deep(.branch-select) {
+.fixed-fields :deep(.branch-select--timing) {
   background: var(--library-field);
   border: 1px solid var(--library-line);
   color: var(--color-heading);
