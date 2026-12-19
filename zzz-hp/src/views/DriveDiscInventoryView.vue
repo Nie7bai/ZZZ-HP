@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, shallowRef, computed, onMounted } from 'vue'
+import { previewScannerFile } from '@/utils/discScanner'
 import DiscInventoryGrid from '@/components/calculator/DiscInventoryGrid.vue'
 import DriveDiscEditor from '@/components/calculator/DriveDiscEditor.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
@@ -22,7 +23,13 @@ const editor = ref<HTMLDialogElement>(),
 const slot = ref(1),
   editing = ref(''),
   draft = ref<DiscBuild>({ individual: true, pieces: [], extraPairs: [] })
-const incoming = ref<ReturnType<typeof mergeInventory>>()
+const incoming = shallowRef<ReturnType<typeof mergeInventory>>()
+const scan = shallowRef<ReturnType<typeof previewScannerFile>>()
+const includeMatches = ref(false)
+const additions = computed(() => {
+  if (!scan.value) return []
+  return includeMatches.value ? scan.value.added.concat(scan.value.matched) : scan.value.added
+})
 const problem = computed(
   () =>
     discBuildError(draft.value) ||
@@ -92,8 +99,16 @@ async function readFile(event: Event) {
   busy.value = true
   message.value = ''
   try {
-    const items = decodeInventory(await file.text())
-    incoming.value = mergeInventory(current.value.items, items)
+    const text = (await file.text()).trim()
+    scan.value = undefined
+    incoming.value = undefined
+    includeMatches.value = false
+    if (text.startsWith('[')) {
+      if (!sets.value.length) throw Error('请等待套装目录加载完成后重试')
+      scan.value = previewScannerFile(text, sets.value, current.value.items)
+    } else {
+      incoming.value = mergeInventory(current.value.items, decodeInventory(text))
+    }
     preview.value?.showModal()
   } catch (e) {
     message.value = '未导入 · ' + String(e)
@@ -102,6 +117,15 @@ async function readFile(event: Event) {
   }
 }
 async function accept() {
+  if (scan.value) {
+    const items = additions.value
+    if (items.length && (await run((existing) => mergeInventory(existing, items).items))) {
+      preview.value?.close()
+      message.value =
+        '已导入 ' + items.length + ' 张盘，跳过异常 ' + scan.value.errors.length + ' 张'
+    }
+    return
+  }
   const pending = incoming.value
   if (!pending?.added) return
   if (await run(() => pending.items)) {
@@ -125,8 +149,17 @@ async function accept() {
         <div class="tools">
           <button :disabled="busy" @click="run()">刷新</button>
           <button :disabled="!current || busy" @click="download">导出 JSON</button>
-          <input ref="fileInput" type="file" accept=".json,application/json" hidden @change="readFile" />
-          <button :disabled="!current || busy" @click="($refs.fileInput as HTMLInputElement).click()">
+          <input
+            ref="fileInput"
+            type="file"
+            accept=".json,application/json"
+            hidden
+            @change="readFile"
+          />
+          <button
+            :disabled="!current || busy"
+            @click="($refs.fileInput as HTMLInputElement).click()"
+          >
             导入 JSON
           </button>
           <select v-model="slot" aria-label="新增位置">
@@ -137,7 +170,36 @@ async function accept() {
           </button>
         </div>
       </header>
-      <p>保存在当前浏览器。穿戴情况随方案变化，在计算页的逐盘录入中查看。清理浏览器前请导出备份。</p>
+      <details class="scanner">
+        <summary>OCR 扫盘导入 · Windows</summary>
+        <p>
+          1.
+          <a
+            href="https://github.com/ZztIsolation/ZZZ-Scanner.Next/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+            >下载 ZZZ-Scanner.Next 独立版 ↗</a
+          >，选择 self-contained.zip，完整解压并运行 ZZZ-Scanner.Next.exe。
+        </p>
+        <p>
+          2.
+          打开游戏的驱动盘仓库，将满级盘排在前面。检测窗口后开始扫描，期间会占用前台和鼠标。默认扫描
+          S 级，遇到未满 15 级的盘即停止。
+        </p>
+        <p>
+          3. 选择扫描器目录下 Scans / 本次扫描时间 /
+          export.json。文件仅在浏览器内解析，确认后才写入仓库。
+        </p>
+        <button
+          :disabled="!current || busy || !sets.length"
+          @click="($refs.fileInput as HTMLInputElement).click()"
+        >
+          选择扫描文件
+        </button>
+      </details>
+      <p>
+        保存在当前浏览器。穿戴情况随方案变化，在计算页的逐盘录入中查看。清理浏览器前请导出备份。
+      </p>
       <p role="status">{{ busy ? '正在处理…' : message }}</p>
       <DiscInventoryGrid v-if="current" :items="current.items" :sets="sets" v-slot="{ item }">
         <button :disabled="busy || item.locked" @click="open(item)">编辑</button>
@@ -156,7 +218,14 @@ async function accept() {
     <dialog ref="editor">
       <h2>{{ editing ? '编辑' : '新增' }}驱动盘</h2>
       <p>副属性初始强化次数为 0。未满级时填写实际主属性数值，百分比填百分数。</p>
-      <DriveDiscEditor v-model="draft" single :sets="sets" four="none" two="none" :elemental="false" />
+      <DriveDiscEditor
+        v-model="draft"
+        single
+        :sets="sets"
+        four="none"
+        two="none"
+        :elemental="false"
+      />
       <p role="status">{{ problem || message }}</p>
       <div class="tools">
         <button @click="editor?.close()">取消</button
@@ -164,22 +233,72 @@ async function accept() {
       </div>
     </dialog>
     <dialog ref="preview">
+      <template v-if="scan">
+        <h2>核对扫描结果</h2>
+        <p>
+          待新增 {{ scan.added.length }} 张 · 与库存匹配 {{ scan.matched.length }} 张 · 异常
+          {{ scan.errors.length }} 张
+        </p>
+        <p>
+          按套装、位置、品质、等级和词条逐张匹配。同属性盘只补足数量差。强化后属性变化的盘会新增，旧盘及锁定状态保持不变。
+        </p>
+        <details v-if="scan.errors.length" open>
+          <summary>以下记录将跳过</summary>
+          <ul class="errors">
+            <li v-for="error in scan.errors" :key="error">{{ error }}</li>
+          </ul>
+        </details>
+        <label v-if="scan.matched.length"
+          ><input type="checkbox" v-model="includeMatches" />将匹配的
+          {{ scan.matched.length }} 张也作为新盘收录（可能重复）</label
+        >
+        <p role="status">{{ message }}</p>
+        <div class="tools">
+          <button :disabled="busy" @click="preview?.close()">取消</button>
+          <button class="primary" :disabled="!additions.length || busy" @click="accept">
+            确认导入 {{ additions.length }} 张
+          </button>
+        </div>
+        <DiscInventoryGrid v-if="additions.length" :items="additions" :sets="sets" />
+      </template>
       <template v-if="incoming">
         <h2>合并库存</h2>
-        <p>新增 {{ incoming.added }} 张，跳过相同记录 {{ incoming.skipped }} 张。现有记录全部保留。</p>
+        <p>
+          新增 {{ incoming.added }} 张，跳过相同记录 {{ incoming.skipped }} 张。现有记录全部保留。
+        </p>
         <p v-if="incoming.similar">
           其中 {{ incoming.similar }} 张与其他盘属性相同、ID 不同，确认后将分别保留。
         </p>
         <p role="status">{{ message }}</p>
         <div class="tools">
           <button @click="preview?.close()">取消</button
-          ><button class="primary" :disabled="!incoming.added || busy" @click="accept">确认导入</button>
+          ><button class="primary" :disabled="!incoming.added || busy" @click="accept">
+            确认导入
+          </button>
         </div>
       </template>
     </dialog>
   </main>
 </template>
 <style scoped>
+.scanner {
+  margin-top: 16px;
+  border: 1px solid #8886;
+  padding: 12px 16px;
+  border-radius: 10px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.scanner a {
+  color: inherit;
+}
+.errors {
+  max-height: 9em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
 .warehouse,
 dialog {
   background: #181a20;
