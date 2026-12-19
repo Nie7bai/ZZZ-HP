@@ -18,6 +18,7 @@ import { buildAllocationRows, canonicalRollsKey, createAffixRollLimits, DEFAULT_
   solveOptimalAffixAllocationAsync, workPricePerEval,
   type AffixOptimizerAsyncOptions, resolveAffixSearchParams, type AffixSearchOptions } from './affixOptimizer'
 import type { AffixLibraryEntry } from './affixLibrary'
+import type { AffixRollLimit } from './affixRollLimits'
 
 export const theoryModeNames = { append: '追加词条', reallocate: '重新分配', rebuild: '重建配装' }
 export type TheoryMode = keyof typeof theoryModeNames
@@ -28,6 +29,7 @@ export interface TheoryOptions extends AffixSearchOptions {
   ctx: OptimalEvalContext
   rateFlows?: RateFlows
   attributeLimits?: readonly AffixAttributeLimit[]
+  rollLimits?: readonly AffixRollLimit[]
   entries: AffixLibraryEntry[]
   maxWorkUnits?: number
   extraCost: number
@@ -195,8 +197,8 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     })))
   const groupCaps = gameAffixGroupCaps(maxTotalRolls)
   const freeRollGroups = [...requiredGroups, SET_GROUPS.two, SET_GROUPS.four]
-  const rules = { maxTotalRolls, groupCaps, freeRollGroups, requiredGroups, entryCapTaxes: taxes }
-  const { cost, allowed } = createAffixRollLimits({ ctx, entries, ...rules })
+  const rules = { maxTotalRolls, groupCaps, freeRollGroups, requiredGroups, entryCapTaxes: taxes, rollLimits: input.rollLimits }
+  const { cost, allowed, fixedRolls, meetsRollLimits } = createAffixRollLimits({ ctx, entries, ...rules })
   const pairOf = (fourPieceDriveDiscId: string, twoPieceDriveDiscId: string) =>
     ({ fourPieceDriveDiscId, twoPieceDriveDiscId })
   // 假设套装只贡献自身条目，不能再套用被换下的真实套装。
@@ -307,7 +309,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   let best = { pair: winner.pair, ...score(winner.pair, source) }
   // 补算使用独立上限，避免自定义条目较多时无限展开，也不挤占原搜索的预算。
   const checkLimit = Math.floor((input.maxWorkUnits ?? DEFAULT_WORK_BUDGET) / workPricePerEval(ctx))
-  const variants = [...defenseMainVariants(source, mainEntries, subs, allowed)]
+  const variants = [...defenseMainVariants(source, mainEntries, subs, allowed, fixedRolls)]
   comparePairs: for (const pair of pairs) {
     const resolveMains = mainStatsForPair()
     const checked = new Map<string, ReturnType<typeof score>>()
@@ -321,7 +323,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
         checked.set(key, rated)
         if (++searchStats.defenseChecks % 4 === 0) await yieldToMain()
       }
-      if (!sample && compareRank(rated, best) < 0) best = { pair, ...rated }
+      if (!sample && meetsRollLimits(rolls) && compareRank(rated, best) < 0) best = { pair, ...rated }
       return rated
     }
     for (const row of variants) {
@@ -329,8 +331,8 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       await probe(row)
       for (const pen of flatPen) {
         if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
-        const neutral = await probe({ ...row, [pen.id]: 0 }, true)
-        for (const next of penetrationVariants(row, pen, subs, {}, allowed, neutral.defenses)) {
+        const neutral = await probe({ ...row, [pen.id]: fixedRolls[pen.id] ?? 0 }, true)
+        for (const next of penetrationVariants(row, pen, subs, fixedRolls, allowed, neutral.defenses)) {
           if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
           await probe(next)
         }

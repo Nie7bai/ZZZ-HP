@@ -1,5 +1,6 @@
 import { flowObjectiveValue, type FlowScore, type RateFlows } from './affixFlowObjective'
 import { isFixedPenetration, penetrationVariants, remainingDefenses } from './affixDefenseSearch'
+import { resolveRollBounds, type AffixRollLimit } from './affixRollLimits'
 import { compareAttributes, deficit, withConstraintEvents, attributeWarnings,
   type AffixAttributeLimit, type AttributeComparison } from './affixAttributeLimits'
 import { evaluateAffixCounts, type AffixCountsEvalResult } from './optimalAffixAlloc'
@@ -121,6 +122,7 @@ export interface AffixOptimizerBudget {
 export interface AffixOptimizerInput extends AffixSearchOptions {
   rateFlows?: RateFlows
   attributeLimits?: readonly AffixAttributeLimit[]
+  rollLimits?: readonly AffixRollLimit[]
   attributeBaseline?: AffixCountsEvalResult
   ctx: OptimalEvalContext
   entries: AffixLibraryEntry[]
@@ -402,10 +404,34 @@ export function createAffixRollLimits(input: AffixOptimizerInput) {
   const maxRollsPerEntry = input.maxRollsPerEntry ?? budget.maxTotalRolls
   const freeRollGroups = new Set(input.freeRollGroups ?? [])
   const cost = (r: Rolls) => budgetUsedRollsOf(entries, r, freeRollGroups)
-  const allowed = (rolls: Rolls, entry: AffixLibraryEntry, spent = cost(rolls)) =>
-    remainingAllowedRolls(entry, rolls[entry.id] ?? 0, budget, spent, rolls, entries,
+  const { bounds } = resolveRollBounds(entries, input.rollLimits ?? [], budget.maxTotalRolls)
+  const allowed = (rolls: Rolls, entry: AffixLibraryEntry, spent = cost(rolls)) => {
+    const current = rolls[entry.id] ?? 0
+    const room = remainingAllowedRolls(entry, current, budget, spent, rolls, entries,
       maxRollsPerEntry, groupCaps, entryCapTaxes, budgetRollCostOf(entry, freeRollGroups))
-  return { cost, allowed, freeRollGroups }
+    // 主副冲突只扣游戏上限，用户给出的上限不能再扣一次。
+    const range = bounds.get(entry.id)
+    return range ? Math.max(0, Math.min(room, range.max - current)) : room
+  }
+  const fixedRolls = normalizeRolls(input.fixedRollsByEntryId ?? {})
+  for (const [id, range] of bounds) {
+    const entry = entries.find(e => e.id === id)!
+    const held = fixedRolls[id] ?? 0
+    if (held > range.max) throw new Error(`「${entry.label}」已有固定档数超过数量上限。`)
+    if (held >= range.min) continue
+    if (range.min - held > allowed(fixedRolls, entry)) {
+      throw new Error(`无法为「${entry.label}」预留 ${range.min} 档，请检查词条预算和主属性冲突。`)
+    }
+    fixedRolls[id] = range.min
+  }
+  const meetsRollLimits = (rolls: Rolls) => {
+    for (const [id, range] of bounds) {
+      const count = rolls[id] ?? 0
+      if (count < range.min || count > range.max) return false
+    }
+    return true
+  }
+  return { cost, allowed, freeRollGroups, fixedRolls, meetsRollLimits, bounds }
 }
 
 type SolveState = {
@@ -527,11 +553,10 @@ function* solveSearch(
 
   const groupCaps = input.groupCaps ?? {}
   const capTaxes = input.entryCapTaxes ?? []
-  const fixedRolls = normalizeRolls(input.fixedRollsByEntryId ?? {})
   const params = resolveAffixSearchParams(input)
   const pricePerEval = workPricePerEval(ctx)
   const workBudget: number | null = resolveSearchWorkBudget(input)
-  const { cost, allowed, freeRollGroups } = createAffixRollLimits(input)
+  const { cost, allowed, freeRollGroups, fixedRolls, meetsRollLimits, bounds } = createAffixRollLimits(input)
   const required = input.requiredGroups ?? []
   // 重建配装在套装比较结束后统一补算，避免在每次短拟合里重复展开。
   const subs = required.length ? [] : entries.filter(e => e.group === '副词条')
@@ -608,7 +633,7 @@ function* solveSearch(
     }
   }
 
-  const complete = (r: Rolls) => required.every(group => groupRollsUsed(entries, r, group) === 1)
+  const complete = (r: Rolls) => meetsRollLimits(r) && required.every(group => groupRollsUsed(entries, r, group) === 1)
   const memo = new Map<string, Candidate>()
   let best: Candidate | undefined
   function* exact(rolls: Rolls, sample = false): Generator<AffixOptimizerProgress, number, void> {
@@ -630,9 +655,14 @@ function* solveSearch(
     }
     return Math.log1p(Math.max(0, candidate.total))
   }
+  // 预留档数是搜索起点，报告仍与预留前的配装比较。
+  const originalRolls = bounds.size ? normalizeRolls(input.fixedRollsByEntryId ?? {}) : fixedRolls
+  if (originalRolls !== fixedRolls) yield* exact(originalRolls, true)
   yield* exact(fixedRolls)
-  const baselineState = memo.get(canonicalRollsKey(fixedRolls))!
-  baselineDamage = baselineState.total
+  const originalState = memo.get(canonicalRollsKey(originalRolls))!
+  const baselineState = memo.get(canonicalRollsKey(fixedRolls))
+  if (!baselineState) throw new Error('搜索预算不足，未能验证词条数量限制。')
+  baselineDamage = originalState.total
   phasesCompleted.push('基准')
   phase = 'measure'
   const initialGain = new Map<string, number>()
@@ -653,7 +683,7 @@ function* solveSearch(
     yield* exact(next)
     if (truncated) break
     const sample = memo.get(canonicalRollsKey(next))!
-    initialGain.set(e.id, sample.total - baselineDamage)
+    initialGain.set(e.id, sample.total - baselineState.total)
     if (sample.comparison) changes.set(e.id, sample.comparison.rows.map((row, i) => {
       const start = initialRows[i]?.after
       return start == null || row.after == null ? 0 : row.after - start
@@ -685,14 +715,21 @@ function* solveSearch(
   phasesCompleted.push('采样')
   let rounds = 0, expandedRoutes = 0, survivedRoutes = 0
   let layerRatioDropped = 0, routeFloorSaved = 0, routeCapDropped = 0
-  const start = { ...fixedRolls }
-  for (const group of required) {
-    if (groupRollsUsed(entries, start, group)) continue
-    const option = layouts.get(group)?.filter(e => allowed(start, e, cost(start)) > 0)
-      .sort((a, b) => a.rollCost - b.rollCost || (initialGain.get(b.id) ?? 0) - (initialGain.get(a.id) ?? 0))[0]
-    if (!option) throw new Error('没有可用的' + group + '主属性，请检查勾选项和档数预算')
-    start[option.id] = 1
+  // 某个主属性会压低同类副词条上限。后续号位受阻时回退，避免首选挡住可行组合。
+  function completeMains(row: Rolls, index: number): Rolls | undefined {
+    const group = required[index]
+    if (!group) return row
+    if (groupRollsUsed(entries, row, group)) return completeMains(row, index + 1)
+    const options = (layouts.get(group) ?? []).filter(e => allowed(row, e) > 0)
+      .sort((a, b) => a.rollCost - b.rollCost || (initialGain.get(b.id) ?? 0) - (initialGain.get(a.id) ?? 0))
+    for (const option of options) {
+      const result = completeMains({ ...row, [option.id]: 1 }, index + 1)
+      if (result) return result
+    }
+    if (!bounds.size) throw new Error('没有可用的' + group + '主属性，请检查勾选项和档数预算')
   }
+  const start = completeMains({ ...fixedRolls }, 0)
+  if (!start) throw new Error('词条数量与可用主属性或冲突占用不兼容，请调整数量、预算或词条库。')
   yield* exact(start)
   const combos = [...layouts.entries()]
   const maxRounds = params.fitRounds
@@ -858,7 +895,7 @@ function* solveSearch(
   phase = 'done'
   return {
     rollsByEntryId: normalizeRolls(bestState.rolls),
-    original: (reference ?? (Object.keys(fixedRolls).length ? evaluateAffixCounts(ctx, emptyCounts) : baselineState)).external,
+    original: (reference ?? (Object.keys(originalRolls).length ? evaluateAffixCounts(ctx, emptyCounts) : originalState)).external,
     state: bestState,
     baselineDamage,
     engineCalls,

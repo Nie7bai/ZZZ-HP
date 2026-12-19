@@ -19,6 +19,7 @@ import type {InventoryBridge} from '@/utils/inventoryOptimizer'
 import { additionalPairs, hypotheticalDiscBuild } from '@/utils/driveDiscBuild'
 import { attributeWarnings, compareAttributes, withConstraintEvents,
   type AffixAttributeLimit, type AttributeComparison } from '@/utils/affixAttributeLimits'
+import { resolveRollBounds, type AffixRollLimit, type RollLimitEditorState } from '@/utils/affixRollLimits'
 import { prepareFlowObjective, type AffixFlow } from '@/utils/affixFlowObjective'
 import LoadoutOverview from './LoadoutOverview.vue'
 import LoadoutChanges from './LoadoutChanges.vue'
@@ -2355,14 +2356,27 @@ watch(() => props.optimizerFlows?.map(f => f.id), ids => {
   if (extraFlowIds.value.some(id => !ids?.includes(id))) extraFlowIds.value = []
 })
 const limitsByAgent = reactive(new Map<string,AffixAttributeLimit[]>())
+// “本次新增 3 档”和“最终共 3 档”不可互相套用。重新分配与重建共用总数。
+const rollLimitsByAgent = reactive(new Map<string, { append: AffixRollLimit[]; total: AffixRollLimit[] }>())
+function rollRules(agentId: string, mode: TheoryMode) {
+  return rollLimitsByAgent.get(agentId)?.[mode === 'append' ? 'append' : 'total'] ?? []
+}
+function setRollLimits(agentId: string, mode: TheoryMode, rules: AffixRollLimit[]) {
+  const byScope = rollLimitsByAgent.get(agentId)
+  if (byScope) byScope[mode === 'append' ? 'append' : 'total'] = rules
+}
 const attributeLimits = computed<AffixAttributeLimit[]>({
   get: () => limitsByAgent.get(mainSlot.value.agentId) ?? [],
   set: rules => limitsByAgent.set(mainSlot.value.agentId, rules),
 })
 watch(() => [props.flowGeneration, ...props.teamSlots.map(s => s.agentId)], (current, previous) => {
-  if (previous && current[0] !== previous[0]) limitsByAgent.clear()
+  if (previous && current[0] !== previous[0]) {
+    limitsByAgent.clear()
+    rollLimitsByAgent.clear()
+  }
   for (const slot of props.teamSlots) {
     if (!limitsByAgent.has(slot.agentId)) limitsByAgent.set(slot.agentId, [])
+    if (!rollLimitsByAgent.has(slot.agentId)) rollLimitsByAgent.set(slot.agentId, { append: [], total: [] })
   }
 }, { immediate: true })
 const limitFields = PANEL_SHOWCASE_EXTERNAL_FIELDS.flatMap(field => field.key === 'reduceDefense'
@@ -2404,6 +2418,26 @@ const rebuild = computed(() => solveMode.value === 'rebuild')
 const replacing = computed(() => solveMode.value !== 'append')
 const solveLibraryOpen = ref(false)
 const allocationEntries = computed(() => library.value.append)
+function rollEditorFor(agentId: string, mode: TheoryMode, budget: number | ''): RollLimitEditorState {
+  const rules = rollRules(agentId, mode)
+  const editor: RollLimitEditorState = {
+    entries: allocationEntries.value, rules, mode, reserved: 0, issue: '',
+    available: budget !== '' && Number.isInteger(budget) && budget >= 1 && budget <= 60 ? budget : '',
+  }
+  try {
+    if (mode === 'reallocate' && editor.available !== '') {
+      const mains = props.slotPanels?.[agentId]?.affixDriveDiscMainStats
+      const plan = checkedSubstatRules(allocationEntries.value, editor.available, mains, gameAffixSettings.value.extraCost)
+      editor.available = plan.availableRolls
+      editor.entries = plan.entries
+    }
+    editor.reserved = resolveRollBounds(editor.entries, rules, editor.available === '' ? 60 : editor.available).reserved
+  } catch (error) {
+    if (rules.length) editor.issue = error instanceof Error ? error.message : String(error)
+  }
+  return editor
+}
+const rollEditor = computed(() => rollEditorFor(mainSlot.value.agentId, solveMode.value, affixAllocTotalRolls.value))
 const availableSets = computed(() => library.value.sets)
 const ruleName = computed(() => theoryModeNames[solveMode.value] + ' · ' + activeLibrary.value.name)
 watch(availableSets, sets => {
@@ -2429,6 +2463,7 @@ const solverBusy = computed(() => theoryRunning.value || affixAllocLoading.value
 const solverIssue = computed(() => {
   if (selectedFlowProblem.value) return selectedFlowProblem.value
   if (replacing.value && comboUnavailableReason.value) return comboUnavailableReason.value
+  if (props.workspace && rollEditor.value.issue) return rollEditor.value.issue
   try {
     if (rebuild.value) checkTheoryBudget(affixAllocTotalRolls.value)
     else checkedSubstatRules(allocationEntries.value, affixAllocTotalRolls.value,
@@ -2463,7 +2498,7 @@ function resetTheory() {
   theoryError.value = ''
 }
 watch([selectedFlowProblem, allocationConfigFingerprint, panelSourceSignature, affixAllocTotalRolls, gameAffixSettings, theoryFour, theoryTwo,
-  library, affixSearchParams],
+  library, affixSearchParams, () => rollLimitsByAgent.get(mainSlot.value.agentId)?.total],
   resetTheory, { deep: true })
 watch(solveMode, resetTheory, { flush: 'sync' })
 onBeforeUnmount(resetTheory)
@@ -3077,12 +3112,14 @@ function applyCombinedMainStatRanking(row: {
 
 
 
-watch([attributeLimits, flowSelection], () => {
-  resetTheory()
+watch([attributeLimits, flowSelection, () => rollLimitsByAgent.get(mainSlot.value.agentId)?.append], () => {
   abortAffixAllocation()
   if (completedAllocation.value) discardedAllocation.value = true
   completedAllocation.value = null
   allocationFailure.value = null
+}, { deep: true })
+watch([attributeLimits, flowSelection], () => {
+  resetTheory()
   mainStatDiff.value = null
   showMainStatDiff.value = false
   for (const state of [allocationMainCombo, sweepMainCombo]) {
@@ -3296,6 +3333,7 @@ function theoryPreset(agentId: string, mode: TheoryMode) {
   const common = {
     ...search, searchPreset: affixSearchSettings.value.preset,
     attributeLimits: limits, budget: affixAllocTotalRolls.value,
+    rollLimits: props.workspace ? rollRules(agentId, mode) : undefined,
     constraintFlowId: limits.some(r => r.eventId) ? props.optimizerFlows?.find(f => f.current)?.id : undefined,
   }
   if (mode !== 'rebuild') return { ...common, entries: allocationEntries.value,
@@ -3316,6 +3354,8 @@ function captureComparisonAffixPreset(agentId: string, mode: Parameters<typeof t
 
 const comparisonSearchEditor = computed(() => ({
   limitFields,
+  rollEditorFor,
+  setRollLimits,
   setAttributeLimits(agentId: string, rules: AffixAttributeLimit[]) {
     if (limitsByAgent.has(agentId)) limitsByAgent.set(agentId, rules)
   },
@@ -3891,7 +3931,9 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 </section>
                 <GearFlowWeights v-model="extraFlowIds" :flows="optimizerFlows" :weights="flowWeights"
                   :busy="solverBusy" :arcade="!!workspace" @weight="setWeight" />
-                <GearLimits v-if="workspace" v-model="attributeLimits" :agent-name="mainAgent?.name" :fields="limitFields" :disabled="solverBusy" />
+                <GearLimits v-if="workspace" v-model="attributeLimits" :agent-name="mainAgent?.name"
+                  :fields="limitFields" :disabled="solverBusy" :roll-editor="rollEditor"
+                  @update:roll-limits="setRollLimits(mainSlot.agentId, solveMode, $event)" />
               </template>
               <template #actions>
                 <div class="solve-actions">

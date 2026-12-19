@@ -45,6 +45,7 @@ export function mountVueSetup(url, { props = {}, imports = {}, expose = [], plug
     (name) => {
       if (name === 'vue') return vue
       if (name in imports) return imports[name]
+      if (name.endsWith('.css')) return {}
       // 被移除的模板仍会暴露组件绑定；不执行这些视图组件。
       if (name.endsWith('.vue')) return { default: {} }
       throw new Error(`SFC 测试未提供真实依赖：${name}`)
@@ -95,8 +96,10 @@ export async function loadVueSetupImports(url) {
   const imports = {}
   const { script, scriptSetup } = parse(readFileSync(url, 'utf8')).descriptor
   const source = [script?.content, scriptSetup?.content].join('\n')
-  for (const match of source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)) {
-    const key = match[1]
+  const ast = ts.createSourceFile('setup.ts', source, ts.ScriptTarget.ESNext)
+  for (const statement of ast.statements) {
+    if (!ts.isImportDeclaration(statement) || !statement.importClause || statement.importClause.isTypeOnly) continue
+    const key = statement.moduleSpecifier.text
     if (key === 'vue' || key.endsWith('.vue') || key in imports) continue
     imports[key] = key.startsWith('@/') ? await import(new URL(`../src/${key.slice(2)}.ts`, import.meta.url).href) : await import(key)
   }

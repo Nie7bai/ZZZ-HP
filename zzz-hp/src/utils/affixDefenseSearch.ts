@@ -89,6 +89,7 @@ function withoutVariableRolls(source: Rolls, entries: AffixLibraryEntry[], locke
 /** 只交换涉及防御区的主属性。保留原主属性和免费替代项，避免穿透率胜出后无法回看增伤。 */
 export function* defenseMainVariants(
   source: Rolls, mains: AffixLibraryEntry[], subs: AffixLibraryEntry[], room: Allowance,
+  locked: Rolls = {},
 ) {
   yield source
   for (const current of mains.filter(e => source[e.id])) {
@@ -100,7 +101,7 @@ export function* defenseMainVariants(
       defense.push(...(free.length ? free : regular))
     }
     for (const alternative of defense) {
-      const base = withoutVariableRolls(source, subs, {})
+      const base = withoutVariableRolls(source, subs, locked)
       base[current.id] = 0
       if (room(base, alternative) < 1) continue
       base[alternative.id] = 1

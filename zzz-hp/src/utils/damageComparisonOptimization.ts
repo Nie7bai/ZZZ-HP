@@ -124,13 +124,15 @@ export async function optimizeDamageComparisonRow(
   let winning = ctx
   let fixedMainExtraCost = 0
   let sets: string | undefined
-  const common = { ...settings, ctx, entries: settings.entries.map(uniqueEntry),
+  const uniqueEntries = settings.entries.map(uniqueEntry)
+  const custom = settings.startFrom === 'rebuild' ? settings.custom?.map(uniqueEntry) : undefined
+  const aliases = new Map([...originalEntryIds].map(([id, original]) => [original, id]))
+  const alias = (id: string) => aliases.get(id) ?? id
+  const common = { ...settings, ctx, entries: uniqueEntries,
+    rollLimits: settings.rollLimits?.map(rule => ({ ...rule, entryId: alias(rule.entryId) })),
     maxTotalRolls: settings.budget, extraCost: settings.extraCost ?? 1 }
   try {
     if (settings.startFrom === 'rebuild') {
-      const custom = settings.custom?.map(uniqueEntry)
-      const aliases = new Map([...originalEntryIds].map(([id, original]) => [original, id]))
-      const alias = (id: string) => aliases.get(id) ?? id
       const result = await solveTheoryLoadout({ ...common, custom,
         fourIds: settings.fourIds?.map(alias), twoIds: settings.twoIds?.map(alias),
         fourId: alias(settings.fourId ?? ''), twoId: alias(settings.twoId ?? ''),
@@ -147,7 +149,7 @@ export async function optimizeDamageComparisonRow(
     } else {
       const { entries } = checkedSubstatRules(common.entries, settings.budget)
       allocation = await solveOptimalAffixAllocationAsync({
-        ctx, maxTotalRolls: settings.budget, entries, attributeLimits: settings.attributeLimits,
+        ctx, maxTotalRolls: settings.budget, entries, attributeLimits: settings.attributeLimits, rollLimits: common.rollLimits,
         ...resolveAffixSearchParams(settings), maxWorkUnits: settings.maxWorkUnits,
       }, options)
     }

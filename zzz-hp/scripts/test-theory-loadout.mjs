@@ -215,3 +215,31 @@ assert.equal(customMixed.rolls['custom:11'], 1)
 assert.equal(customMixed.rolls['custom:12'], 8)
 assert.equal(customMixed.used, 30)
 console.log('PASS 接近暴击上限时联合调整主副词条，三档与穷举一致并遵守属性约束')
+
+const fixedQuantity = (entryId, count) => ({ entryId, mode: 'fixed', count })
+// 两个攻击主词条会将攻击上限从 30 减到 20。固定 23 档时只能选爆伤主词条。
+const taxed = await solveTheoryLoadout({ ...nearCapInput, rollLimits: [
+  fixedQuantity('substat:atkPercent', 23), fixedQuantity('substat:critDmg', 0),
+] })
+assert.equal(taxed.rolls[critMain], 1)
+assert.equal(taxed.rolls['substat:atkPercent'], 23)
+assert.equal(taxed.rolls['substat:critDmg'] ?? 0, 0)
+assert.ok(taxed.used <= 30)
+await assert.rejects(solveTheoryLoadout({ ...nearCapInput,
+  rollLimits: [fixedQuantity('substat:atkPercent', 26)] }), /主属性/)
+const bounded = await solveTheoryLoadout({ ...input, rollLimits: [
+  fixedQuantity('substat:pen', 2), fixedQuantity('substat:critRate', 0),
+  { entryId: 'substat:critDmg', mode: 'min', count: 2 },
+] })
+assert.ok(bounded.searchStats.defenseChecks > 0)
+assert.equal(bounded.rolls['substat:pen'], 2)
+assert.equal(bounded.rolls['substat:critRate'] ?? 0, 0)
+assert.ok(bounded.rolls['substat:critDmg'] >= 2)
+assert.ok(bounded.used <= input.maxTotalRolls)
+const customBounded = await solveTheoryLoadout({ ...nearCapInput,
+  custom: [makeEntry(12, '副词条', 'panel:atkPercent', 4)],
+  rollLimits: [fixedQuantity('substat:atkPercent', 0), fixedQuantity('custom:12', 5)],
+})
+assert.equal(customBounded.rolls['custom:12'], 5)
+assert.equal(customBounded.rolls['substat:atkPercent'] ?? 0, 0, '即使属性相同，自定义条目和默认条目也分别计数')
+console.log('PASS 重建配装 · 主属性冲突、联合精修与穿透补算均遵守数量限制')

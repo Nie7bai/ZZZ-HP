@@ -141,6 +141,16 @@ assert.equal(game.fixedMainExtraCost, 3)
 assert.ok(game.allocation.usedRolls <= 5)
 const zeroRemaining = await optimizeDamageComparisonRow(gear, 0, row(), { ...af, budget: 3 }, { signal: new AbortController().signal })
 assert.equal(zeroRemaining.allocation.usedRolls, 0, 'paying exactly the required cost permits the base loadout only')
+const twoCrit = [{ entryId: 'substat:critRate', mode: 'fixed', count: 2 }]
+for (const startFrom of ['append', 'reallocate', 'rebuild']) {
+  const result = await optimizeDamageComparisonRow(gear, 0, row(), {
+    ...af, startFrom, budget: 8, rollLimits: twoCrit,
+  }, { signal: new AbortController().signal })
+  assert.equal(result.allocation.rollsByEntryId['substat:critRate'], 2, startFrom)
+  assert.ok(result.allocation.usedRolls + result.fixedMainExtraCost <= 8)
+}
+await assert.rejects(optimizeDamageComparisonRow(gear, 0, row(), { ...af, budget: 4, rollLimits: twoCrit },
+  { signal: new AbortController().signal }), /预算/)
 assert.equal(JSON.stringify(inputs), original, 'trial leaves original config untouched')
 for (const [key, slot] of [['slot4MainStat', 4], ['slot5MainStat', 5], ['slot6MainStat', 6]]) {
   const incompleteMains = { ...mains, [key]: '' }
@@ -277,6 +287,10 @@ const collisionTest = await optimizeDamageComparisonRow(both, 0, row(), {
   ...config, budget: 1, entries: [sharedGainEntry],
 }, { signal: new AbortController().signal })
 assert.deepEqual(collisionTest.allocation.rollsByEntryId, { collision: 1 })
+const blockedCollision = await optimizeDamageComparisonRow(both, 0, row(), {
+  ...config, budget: 1, entries: [sharedGainEntry], rollLimits: [{ entryId: 'collision', mode: 'fixed', count: 0 }],
+}, { signal: new AbortController().signal })
+assert.equal(blockedCollision.allocation.usedRolls, 0)
 assert.ok(collisionTest.allocation.extraGains.every(gain => gain.id !== stableGain.id))
 const teamHits = resolveFlow({ slots: teamFlow.slots, teamSlots: teamInput.f.teamSlots, findSkill: id => both.skills[id] }).hits
 const independentTeam = createBuffCalculationRuntime(eventRuntimeInput(teamInput.f, {

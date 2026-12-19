@@ -139,6 +139,9 @@ function setThreshold(index: number, input: HTMLInputElement) {
   margin: 8px 0;
   flex-wrap: wrap;
 }
+</style>
+<style>
+/* 数量与面板共用输入行，切换页签时保持操作列的位置。 */
 .ag-limit-heading {
   display: grid;
   flex: none;
@@ -195,6 +198,8 @@ function setThreshold(index: number, input: HTMLInputElement) {
     justify-self: end;
   }
 }
+</style>
+<style scoped>
 select,
 input,
 button {

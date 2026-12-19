@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { theoryModeNames } from '@/utils/theoryLoadout'
+import { rollLimitLabels } from '@/utils/affixRollLimits'
 import { visibleAttributeWarnings } from '@/components/calculator/attributeNotices'
 import { AFFIX_PHASE_LABELS, AFFIX_SEARCH_PRESET_LABELS } from '@/utils/affixOptimizer'
 import { additionalPairs } from '@/utils/driveDiscBuild'
@@ -91,7 +92,7 @@ const solverHelp = computed(() => [
   ...(optStart.value === 'append' ? [] : [`每处主副属性冲突先从总预算扣除 ${optionPreset.value?.extraCost ?? 1} 条。`]),
   '每项只调整对比角色，以所选流程的全队总伤害为目标。结果仅用于本次报告。',
   '词条库和搜索设置与配装共享，修改自动保存。',
-  '属性约束按角色共享，切换当前流程或载入方案后清空。',
+  '求解约束按角色共享，切换当前流程或载入方案后清空。',
 ])
 const validBudget = computed(() => {
   const value = optBudget.value
@@ -152,11 +153,14 @@ let runToken = 0
 let runController: AbortController | null = null
 let nextId = 0
 const testRole = computed(() => props.roles.find(role => role.slot === selectedSlot.value && role.id === selectedAgent.value))
+const rollEditor = computed(() => props.arcade && testRole.value && useOptimization.value
+  ? props.searchEditor?.rollEditorFor(selectedAgent.value, optStart.value, optBudget.value)
+  : undefined)
 const equippedComparisonWeapon = computed(() => props.wengines.find(weapon =>
   weapon.id !== 'none' && weapon.id === testRole.value?.wengineId))
 const canStart = computed(() => !!rows.value.length && !!testRole.value && !props.suspended && !!props.flows.length
   && (mode.value !== 'refine' || (!!equippedComparisonWeapon.value && props.flows.some(flow => flow.id === defaultFlow.value)))
-  && (!useOptimization.value || (!!optionPreset.value && validBudget.value)))
+  && (!useOptimization.value || (!!optionPreset.value && validBudget.value && !rollEditor.value?.issue)))
 const teamNames = shallowRef(new Map<number, string>())
 const weaponNames = shallowRef(new Map<string, string>())
 const heading = ref<HTMLElement | null>(null)
@@ -689,8 +693,12 @@ function skillSummary(rowId: string) {
             </label>
             <label>{{ budgetLabel(optStart) }} <input v-model.number="optBudget" type="number" :aria-invalid="!validBudget" placeholder="1～60" required min="1" max="60" step="1"></label>
             <span v-if="!validBudget" class="notice" role="alert">{{ arcade ? '请输入 1～60 的整数' : '请填写' + budgetLabel(optStart) + '（1～60 的整数）。' }}</span>
-            <button v-if="arcade && optionPreset" type="button" class="arc-solver-btn" :disabled="!testRole" aria-haspopup="dialog" @click="settingsOpen = true">
-              <ArcadeIcon name="gear" :size="15" />求解设置
+            <span v-else-if="rollEditor?.issue" class="notice roll-issue" role="alert">请调整词条数量</span>
+            <button v-if="arcade && optionPreset" type="button" class="arc-solver-btn" :disabled="!testRole"
+              :aria-label="rollEditor?.issue ? '求解设置，请调整词条数量' : undefined"
+              aria-haspopup="dialog" @click="settingsOpen = true">
+              <template v-if="rollEditor?.issue && validBudget"><b class="roll-alert">!</b>调整约束</template>
+              <template v-else><ArcadeIcon name="gear" :size="15" />求解设置</template>
             </button>
             <ArcadeLayer :inline="!arcade" :open="settingsOpen" kind="sheet" title="求解设置" icon="gear" @close="settingsOpen = false">
               <div v-if="arcade && searchEditor && optionPreset" class="arc-search-editor">
@@ -703,6 +711,7 @@ function skillSummary(rowId: string) {
                 <fieldset :disabled="searchEditor.busy">
                   <GearLimits v-if="testRole" :key="selectedAgent"
                     :agent-name="testRole.name" :fields="searchEditor.limitFields"
+                    :roll-editor="rollEditor" @update:roll-limits="searchEditor.setRollLimits(selectedAgent, optStart, $event)"
                     :model-value="optionPreset.attributeLimits ?? []"
                     @update:model-value="searchEditor.setAttributeLimits(selectedAgent, $event)" />
                   <div class="arc-search-controls">
@@ -772,6 +781,11 @@ function skillSummary(rowId: string) {
         <div class="report-context">
           <strong>{{ reportContext.enemy }}</strong><span v-if="reportSettings"> · 各项独立求优（试算） · {{ theoryModeNames[reportSettings.startFrom] }} · {{ reportSettings.libraryName }} · {{ budgetLabel(reportSettings.startFrom) }} {{ reportSettings.budget }} 条</span>
           <div v-if="reportSettings">各项分别按全队总伤害优化。较基准的变化包含配装调整的影响。切换查看范围只改变统计结果。</div>
+          <div v-if="reportSettings?.rollLimits?.length">
+            {{ reportSettings.startFrom === 'append' ? '新增副词条' : '副词条总数' }} ·
+            {{ reportSettings.rollLimits.map(rule =>
+              (savedOptimizationLabels.get(rule.entryId) ?? rule.entryId) + ' ' + rollLimitLabels[rule.mode] + ' ' + rule.count + ' 档').join('、') }}
+          </div>
           <ul>
             <li v-for="role in reportContext.roles" :key="role.name">
               {{ role.name }}{{ role.tested ? '（对比角色）' : '' }} · {{ role.tested && mode === 'rank' ? '影画按项' : `${role.rank} 影` }}
@@ -897,6 +911,14 @@ function skillSummary(rowId: string) {
 .arc-search-locks { font-size: 13px; margin-bottom: 12px; overflow-wrap: anywhere }
 .budget-summary { font-size: 0.92em; line-height: 1.6; }
 .comparison-affix-options input[type='number'] { max-width: 5em; }
+.roll-alert {
+  display: inline-grid; place-items: center; width: 15px; height: 15px;
+  border-radius: 50%; background: #ffe327; color: #191a1c; font: 950 12px/1 sans-serif;
+}
+@container trial (max-width: 398px) {
+  /* 窄屏由求解设置按钮原位提示，避免错误额外占一行。 */
+  .comparison-affix-options .roll-issue { display: none }
+}
 .comparison-row strong { min-width: 3em; overflow-wrap: anywhere; }
 .fixed-comparison select, .fixed-comparison button { font: inherit; color: inherit; background: transparent; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 0.3rem; padding: 0.25rem 0.5rem; max-width: 100%; }
 .fixed-comparison select { color-scheme: light dark; }
