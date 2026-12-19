@@ -4,8 +4,10 @@ import {
   damageAnalysisFixture,
   disposeStatsDomHarness,
   mountStatsPanel,
+  mountCalculatorComponent,
 } from './_skillFlowStatsDomHarness.mjs'
 
+const { buildSkillFlowDamageAnalysis } = await import('../src/utils/skillFlowDamageAnalysis.ts')
 const fixture = damageAnalysisFixture()
 // 故意让静态分类顺序和视觉顺序不同。
 fixture.hitDamages.t1 = 1000
@@ -33,6 +35,10 @@ try {
   assert.ok(currentRoleScore, '保留当前角色名与伤害')
   assert.deepEqual([...currentRoleScore.querySelectorAll('b')].map(el => el.textContent), ['角色乙', '100'])
   assert.doesNotMatch(currentRoleScore.textContent, /编辑中|选中/)
+  const dimensionButtons = '.arc-info .arc-switch button'
+  const activeDimension = selector => one(selector + '[aria-pressed="true"]').textContent.trim()
+  assert.deepEqual(all(dimensionButtons).map(button => button.textContent.trim()), ['招式类型', '伤害类型'])
+  assert.equal(activeDimension(dimensionButtons), '招式类型')
   const amounts = all('.arc-legend button b:first-of-type').map(el => Number(el.textContent.replaceAll(',', '')))
   assert.ok(amounts.length > 1 && amounts[0] > amounts[1])
   const breakdownHeader = one('.arc-breakdown > header')
@@ -47,7 +53,9 @@ try {
   await press('.arc-legend button')
   assert.ok(one('.arc-ranking > header .arc-filter button'))
   await press('.arc-ranking .arc-filter button')
-  await clickText('.arc-info .arc-switch button', '招式类型')
+  await clickText(dimensionButtons, '伤害类型')
+  assert.equal(activeDimension(dimensionButtons), '伤害类型')
+  await clickText(dimensionButtons, '招式类型')
   await press('.merge-small input')
   assert.equal(one('.arc-pie'), pie)
   assert.equal(one('.arc-rank-scroll'), rank)
@@ -79,10 +87,27 @@ try {
   await press('.sf-rec-row[data-saved="true"]')
   assert.deepEqual(dialogs(), [])
   await clickText('.arc-snapshot button', '回到当前')
+  assert.equal(activeDimension(dimensionButtons), '招式类型')
   await panel.setProps({ workspace: undefined })
+  const classicDimension = '[aria-label="构成维度"] button'
+  assert.deepEqual(all(classicDimension).map(button => button.textContent.trim()), ['招式类型', '伤害类型'])
+  assert.equal(activeDimension(classicDimension), '招式类型')
   assert.equal(one('.arc-layer'), null)
   assert.ok(one('.sf-rec-row[data-saved="true"]'))
   console.log('PASS 记录库、嵌套确认和取消、查看快照与返回经典版')
+
+  panel.unmount()
+  const analysis = buildSkillFlowDamageAnalysis({ ...fixture, slotCount: fixture.teamSlots.length })
+  assert.ok(analysis.lines.some(line => !line.hit.skill.skillTypes))
+  panel = await mountCalculatorComponent('FlowDamageModule', {
+    analysis, teamSlots: fixture.teamSlots, agents: fixture.agents, workspace,
+    frozen: true, activeSlotIndex: -1,
+  })
+  assert.equal(panel.all(dimensionButtons)[0].disabled, true)
+  assert.equal(panel.one(dimensionButtons + '[aria-pressed="true"]').textContent.trim(), '伤害类型')
+  await panel.setProps({ frozen: false })
+  assert.equal(panel.one(dimensionButtons + '[aria-pressed="true"]').textContent.trim(), '招式类型')
+  console.log('PASS 旧记录回退伤害类型，回到实时仍默认招式类型')
 } finally {
   panel?.unmount()
   await disposeStatsDomHarness()

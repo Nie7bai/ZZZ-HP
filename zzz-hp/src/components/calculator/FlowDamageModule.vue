@@ -49,11 +49,14 @@ const props = defineProps<{
 const analysis = computed(() => props.analysis)
 
 const analysisSlotIndex = ref<number | null>(null)
-const typeDimension = ref<CompositionDimension>('type')
+const preferredDimension = ref<CompositionDimension>('skill')
+const legacyRecord = computed(() => props.frozen && analysis.value.lines.some(line => !line.hit.skill.skillTypes))
+const typeDimension = computed<CompositionDimension>({
+  get: () => legacyRecord.value ? 'type' : preferredDimension.value,
+  set: dimension => { preferredDimension.value = dimension },
+})
 const dimensionLabel = computed(() => typeDimension.value === 'skill' ? '招式类型' : '伤害类型')
 const mergeSmall = ref(false)
-const legacyRecord = computed(() => props.frozen && analysis.value.lines.some(line => !line.hit.skill.skillTypes))
-watch(legacyRecord, legacy => { if (legacy) typeDimension.value = 'type' })
 const comparisonMode = ref<'damage' | 'percentage'>('damage')
 const expandedContributionIds = ref<Set<string>>(new Set())
 const selectedCalculationHitId = ref<string | null>(null)
@@ -542,8 +545,8 @@ function participants(line: SkillFlowDamageLine) {
           <div class="arc-row">
             <label class="merge-small"><input v-model="mergeSmall" type="checkbox" />仅显示占比 &gt; 10%</label>
             <div class="arc-switch">
-              <button type="button" :aria-pressed="typeDimension === 'type'" @click="typeDimension = 'type'">伤害类型</button>
               <button type="button" :disabled="legacyRecord" :title="legacyRecord ? '旧记录未保存招式类型' : undefined" :aria-pressed="typeDimension === 'skill'" @click="typeDimension = 'skill'">招式类型</button>
+              <button type="button" :aria-pressed="typeDimension === 'type'" @click="typeDimension = 'type'">伤害类型</button>
             </div>
           </div>
           <div class="arc-pie-wrap">
@@ -725,17 +728,17 @@ function participants(line: SkillFlowDamageLine) {
           <div class="sf-analysis-switch" role="group" aria-label="构成维度">
             <button
               type="button"
-              :aria-pressed="typeDimension === 'type'"
-              @click="typeDimension = 'type'"
-            >
-              伤害类型
-            </button>
-            <button
-              type="button"
               :disabled="legacyRecord" :title="legacyRecord ? '旧记录未保存招式类型' : undefined" :aria-pressed="typeDimension === 'skill'"
               @click="typeDimension = 'skill'"
             >
               招式类型
+            </button>
+            <button
+              type="button"
+              :aria-pressed="typeDimension === 'type'"
+              @click="typeDimension = 'type'"
+            >
+              伤害类型
             </button>
           </div>
         </div>

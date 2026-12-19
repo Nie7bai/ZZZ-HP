@@ -803,6 +803,7 @@ try {
       assert.ok(mounted.one('.sf-record-total').textContent.includes('+90'))
       assert.equal(mounted.one('[aria-label="招式数量差异"]'), null)
     })
+    await mounted.clickText('[aria-label="构成维度"] button', '伤害类型')
     await mounted.clickLabel('筛选伤害类型：乱流')
     await mounted.clickText('.sf-stats-lift-actions button', '记录')
     check('筛选后记录仍保存完整全队，不保存筛选子集', () => {
