@@ -93,7 +93,7 @@ function download() {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 const scanning = shallowRef<AbortController>()
-const maxOnly = ref(false)
+const maxOnly = ref(true)
 function stopScan() {
   scanning.value?.abort()
 }
