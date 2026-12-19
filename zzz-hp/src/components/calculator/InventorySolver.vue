@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import GearLayout from './GearLayout.vue'
 import GearDisclosure from './GearDisclosure.vue'
+import { visibleAttributeWarnings } from '@/components/calculator/attributeNotices'
 import ArcadeLayer from './ArcadeLayer.vue'
 import { computed, onMounted, nextTick, shallowRef, ref, watch, onDeactivated, onBeforeUnmount } from 'vue'
 import { inventoryRule, solveInventory, type InventoryBridge } from '@/utils/inventoryOptimizer'
@@ -383,7 +384,7 @@ async function apply(choice: Report['results'][number]) {
                 · {{ fields.find((f) => f.key === row.key)?.label }} {{ row.after }}
                 {{ row.mode === 'max' ? '≤' : '≥' }} {{ row.target }} ✓
               </p>
-              <p v-for="warning in member.warnings" :key="warning.key">
+              <p v-for="warning in visibleAttributeWarnings(member.warnings)" :key="warning.key">
                 注意 · {{ fields.find((f) => f.key === warning.key)?.label }}
                 {{ warning.unknown ? '数据不足' : '下降' }}
               </p>

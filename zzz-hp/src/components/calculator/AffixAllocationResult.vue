@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import GearOutcome from './GearOutcome.vue'
+import GearAllocationTable from './GearAllocationTable.vue'
 import { computed } from 'vue'
 import { AFFIX_PHASE_LABELS, buildAllocationRows } from '@/utils/affixOptimizer'
 import type { AffixOptimizerProgress, AffixOptimizerResult } from '@/utils/affixOptimizer'
@@ -103,10 +104,15 @@ function formatDuration(ms: number) {
       </p>
       <GearOutcome :arcade="arcade" :score="result.flowScore" :baseline="result.baselineDamage"
         :damage="result.totalDamage" :stale="stale" :changes="!!result.panels && !stale">
-        <template #notice><slot /></template>
+        <template #notice>
+          <slot />
+          <p v-if="result.truncated" class="hint warn">
+            搜索达到计算量上限，结果可能不是全局最优。可减少参与词条、调小预算，或改用更快的搜索预设。
+          </p>
+        </template>
         <template #changes><slot name="changes" /></template>
         <template #curve><slot name="curve" /></template>
-        <template #budget>
+        <template v-if="!arcade" #budget>
           <div class="budget-row">
             <div class="budget-item">
               <span class="budget-label">总词条数</span>
@@ -160,12 +166,9 @@ function formatDuration(ms: number) {
             </div>
           </component>
         </template>
-        <p v-if="result.truncated" class="hint warn">
-          搜索达到计算量上限，结果可能不是全局最优。可减少参与词条、调小总词条数，
-          或改用更快的搜索预设。
-        </p>
-
-        <div v-if="rows.length" class="table-wrap">
+        <GearAllocationTable v-if="arcade" :rows="rows" :used="result.usedRolls"
+          :added-budget="result.maxTotalRolls" :free-roll-groups="freeRollGroups" />
+        <div v-else-if="rows.length" class="table-wrap">
           <table class="alloc-table">
             <thead>
               <tr>

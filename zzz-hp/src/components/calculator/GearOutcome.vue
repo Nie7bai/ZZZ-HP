@@ -40,9 +40,8 @@ watch(options, (tabs) => {
 <template>
   <template v-if="!arcade">
     <LoadoutOverview :baseline="baseline" :damage="damage" :score="score" />
-    <slot name="notice" /><slot name="changes" /><slot name="budget" /><slot name="search" /><slot /><slot
-      name="curve"
-    />
+    <slot name="notice" /><slot name="changes" /><slot name="budget" /><slot name="search" />
+    <slot name="equipment" /><slot /><slot name="curve" />
   </template>
   <div v-else ref="box" class="ag-outcome" :class="{ 'is-old': stale }">
     <LoadoutOverview :baseline="baseline" :damage="damage" :score="score" separate-flows />
@@ -62,10 +61,16 @@ watch(options, (tabs) => {
       </button>
     </div>
     <div class="ag-outcome-body" :key="current">
-      <div v-if="current === 'allocation'" :class="{ 'ag-parallel': wide && changes }">
-        <div><slot name="budget" /><slot /></div>
-        <div v-if="wide && changes"><slot name="changes" /></div>
-      </div>
+      <template v-if="current === 'allocation'">
+        <slot name="equipment" />
+        <div :class="{ 'ag-parallel': wide && changes }">
+          <div><slot /></div>
+          <div v-if="wide && changes">
+            <h4 class="ag-result-title">局外属性变化<span>仅显示有变化的属性</span></h4>
+            <slot name="changes" />
+          </div>
+        </div>
+      </template>
       <slot v-else-if="current === 'changes'" name="changes" />
       <AffixFlowScores v-else-if="current === 'flows' && score" :score="score" />
       <slot v-else-if="current === 'search'" name="search" />

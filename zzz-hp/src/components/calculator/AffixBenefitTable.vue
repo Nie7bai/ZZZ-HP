@@ -30,11 +30,13 @@ const props = withDefaults(
     groups: AffixLibraryGroup[]
     rollsPerStep?: number
     loading?: boolean
+    arcade?: boolean
+    flowName?: string
   }>(),
   { rollsPerStep: 1, loading: false },
 )
 
-const emit = defineEmits<{ select: [entryId: string] }>()
+const emit = defineEmits<{ select: [entryId: string]; recalculate: [] }>()
 
 
 
@@ -274,7 +276,10 @@ const BENEFIT_COLUMN_SPECS: ResizableColumnSpec[] = [
   { key: 'weight', defaultRatio: 29, minWidthPx: 100 },
 ]
 
-const BENEFIT_COLUMN_STORAGE_KEY = 'zzz-hp-affix-benefit-col-widths'
+// 经典版的表格较窄，固定像素宽度不应沿用到 1E 的整页表格。
+const BENEFIT_COLUMN_STORAGE_KEY = props.arcade
+  ? 'zzz-hp-affix-benefit-col-widths-1e'
+  : 'zzz-hp-affix-benefit-col-widths'
 
 const benefitTableWrap = ref<HTMLElement | null>(null)
 
@@ -285,6 +290,7 @@ const {
   resizingKey: resizingColumnKey,
   startResize: startColumnResize,
   resetColumn: resetColumnWidth,
+  resetAll: resetAllColumnWidths,
 } = useResizableColumns(BENEFIT_COLUMN_STORAGE_KEY, BENEFIT_COLUMN_SPECS)
 
 /**
@@ -299,9 +305,14 @@ const benefitTableStyle = computed(() =>
 
 /** 表头元数据；与 BENEFIT_COLUMN_SPECS 的 key 一一对应 */
 const benefitColumns = computed(() => [
-  { key: 'entry', label: '词条', numeric: false },
+  { key: 'entry', label: '词条', compact: '词条 / 每档', numeric: false },
   { key: 'perRoll', label: '每档', numeric: true },
-  { key: 'damageDelta', label: `+${props.rollsPerStep} 档伤害增量`, numeric: true },
+  {
+    key: 'damageDelta',
+    label: props.arcade ? `新增 ${props.rollsPerStep} 档的伤害增量` : `+${props.rollsPerStep} 档伤害增量`,
+    compact: '增量 / 收益率',
+    numeric: true,
+  },
   { key: 'percentDelta', label: '收益率', numeric: true },
   { key: 'weight', label: '相对权重', numeric: true },
 ])
@@ -325,27 +336,32 @@ function formatWeight(value: number) {
 </script>
 
 <template>
-  <div class="benefit-workbench">
+  <div class="benefit-workbench" :aria-busy="loading">
     <!--
       词条多了以后整表太长，分组是现成的分类维度（用户 2026-09-13 口径「做分类显示」）。
     -->
     <div class="toolbar filter-bar">
 
       <template v-if="tableGroupNames.length">
-        <span class="ctl-label">分组</span>
+        <span v-if="!arcade" class="ctl-label">分组</span>
         <button
           v-for="name in tableGroupNames"
           :key="name || '__ungrouped__'"
           type="button"
           class="chip"
           :class="{ active: isGroupVisible(name) }"
-          :title="isGroupVisible(name) ? '点一下把这组从表里去掉' : '点一下把这组加回表里'"
+          :aria-pressed="isGroupVisible(name)"
+          :title="groupChipLabel(name) + '（' + countInGroup(name) + '） · ' + (isGroupVisible(name) ? '点击隐藏' : '点击显示')"
           @click="toggleGroupFilter(name)"
         >
-          {{ groupChipLabel(name) }}（{{ countInGroup(name) }}）
+          {{ groupChipLabel(name) }}<template v-if="!arcade">（{{ countInGroup(name) }}）</template>
         </button>
         <span class="ctl-spacer" />
+        <label v-if="arcade" class="ag-hide-zero">
+          <input v-model="hideNoBenefit" type="checkbox" />隐藏无收益
+        </label>
         <button
+          v-else
           type="button"
           class="chip"
           :class="{ active: hideNoBenefit }"
@@ -355,6 +371,7 @@ function formatWeight(value: number) {
           隐藏无收益
         </button>
         <button
+          v-if="!arcade"
           type="button"
           class="chip"
           :disabled="!filteringActive"
@@ -365,15 +382,17 @@ function formatWeight(value: number) {
         </button>
       </template>
     </div>
-
-
-
-    <p v-if="loading" class="hint">正在计算词条收益…</p>
+    <p v-if="loading && (!arcade || !table?.rows.length)" class="hint">正在计算词条收益…</p>
     <p v-else-if="!table || !table.rows.length" class="hint">
       没有参与计算的词条。请点「管理词条库」启用条目。
     </p>
     <template v-else>
-      <p class="baseline-line">
+      <div v-if="arcade" class="baseline-line">
+        <span class="ag-flow-name" :title="flowName">{{ flowName || '当前流程' }}</span>
+        <span>· 基准总伤 <strong>{{ Math.round(table.baselineDamage).toLocaleString('en-US') }}</strong></span>
+        <slot name="library" />
+      </div>
+      <p v-else class="baseline-line">
         基线总伤：<strong>{{ Math.round(table.baselineDamage).toLocaleString('en-US') }}</strong>
         <span class="summary-hint">
           （每条按 +{{ rollsPerStep }} 档单独评估，共 {{ table.evaluatedCount }} 条<span
@@ -385,11 +404,11 @@ function formatWeight(value: number) {
           >）
         </span>
       </p>
-      <p v-if="!visibleRows.length" class="hint">
+      <p v-if="!arcade && !visibleRows.length" class="hint">
         当前筛选下没有条目。点「清除筛选」看全部。
       </p>
       <div ref="benefitTableWrap" class="table-wrap benefit-table-wrap">
-        <table class="benefit-table" :style="benefitTableStyle">
+        <table class="benefit-table" :class="{ 'is-resized': benefitHasPixelWidths }" :style="benefitTableStyle">
           <colgroup>
             <col
               v-for="col in benefitColumns"
@@ -404,7 +423,11 @@ function formatWeight(value: number) {
                 :key="col.key"
                 :class="{ 'num-head': col.numeric }"
               >
-                {{ col.label }}
+                <template v-if="arcade && col.compact">
+                  <span class="ag-long-label">{{ col.label }}</span>
+                  <span class="ag-short-label">{{ col.compact }}</span>
+                </template>
+                <template v-else>{{ col.label }}</template>
                 <span
                   class="col-resizer"
                   :class="{ active: resizingColumnKey === col.key }"
@@ -416,13 +439,16 @@ function formatWeight(value: number) {
             </tr>
           </thead>
           <tbody>
+            <tr v-if="arcade && !visibleRows.length" class="ag-no-rows">
+              <td colspan="5">当前筛选下没有词条，请调整分组或清除筛选。</td>
+            </tr>
             <tr
               v-for="row in visibleRows"
               :key="row.entryId"
               class="benefit-row"
               @click="emit('select', row.entryId)"
             >
-              <td>{{ row.label }}</td>
+              <td :title="row.label">{{ row.label }}</td>
               <td class="num-cell">{{ formatAffixPerRoll(row.target, row.perRoll) }}</td>
               <td
                 class="num-cell"
@@ -437,13 +463,16 @@ function formatWeight(value: number) {
                 {{ formatPercent(row.percentDelta) }}
               </td>
               <td class="num-cell weight-cell">
-            <span class="benefit-weight-track">
-                  <span
-                    class="weight-bar"
-                    :style="{ width: `${Math.max(0, Math.min(1, displayWeightOf(row.entryId))) * 100}%` }"
-                  />
-            </span>
-                <span class="weight-text">{{ formatWeight(displayWeightOf(row.entryId)) }}</span>
+                <div v-if="arcade" class="ag-weight">
+                  <span class="ag-track" :class="{ 'is-best': displayWeightOf(row.entryId) === 1 }" aria-hidden="true">
+                    <i :style="{ width: Math.max(0, displayWeightOf(row.entryId)) * 100 + '%' }" />
+                  </span>
+                  <span class="weight-text">{{ formatWeight(displayWeightOf(row.entryId)) }}</span>
+                </div>
+                <template v-else>
+                  <span class="weight-bar" :style="{ width: Math.max(0, displayWeightOf(row.entryId)) * 100 + '%' }" />
+                  <span class="weight-text">{{ formatWeight(displayWeightOf(row.entryId)) }}</span>
+                </template>
               </td>
             </tr>
           </tbody>
@@ -451,6 +480,16 @@ function formatWeight(value: number) {
       </div>
     </template>
 
+    <footer v-if="arcade" class="ag-actions">
+      <small>
+        <span>同效果合并显示 · </span>{{ (visibleRows[0]?.percentDelta ?? 0) > 0 ? '当前可见最高收益的权重为 1.000' : '仅正收益显示权重' }}
+      </small>
+      <button type="button" class="ag-text-action" :disabled="!filteringActive" @click="resetFilters">清除筛选</button>
+      <div class="ag-benefit-tools">
+        <button v-if="benefitHasPixelWidths" type="button" class="ag-text-action" @click="resetAllColumnWidths">恢复列宽</button>
+        <button type="button" class="ag-primary" :disabled="loading" @click="emit('recalculate')">{{ loading ? '计算中…' : '重算收益' }}</button>
+      </div>
+    </footer>
   </div>
 </template>
 

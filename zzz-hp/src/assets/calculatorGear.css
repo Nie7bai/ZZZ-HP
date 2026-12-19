@@ -314,28 +314,33 @@
     & p { margin: 0; color: var(--calc-muted); font-size: 12px }
     & b { color: var(--arc-ink); font-size: 14px }
   }
-  & .loadout-rows {
-    display: block; margin-top: 0;
-    & > div {
-      display: grid; grid-template-columns: auto minmax(28%, 1fr) minmax(40px, 2fr) 42px;
-      gap: 8px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--arc-rule);
-      border-radius: 0; background: none; font-weight: 700;
-    }
-    & small { grid-column: auto; font-size: 11px; color: #53575d }
-    & b { text-align: right }
-    & meter { width: 100%; height: 14px; accent-color: #303236 }
-    & meter::-webkit-meter-bar { background: #d7d7d4; border: 0 }
-    & meter::-webkit-meter-optimum-value { background: #323438; border-radius: 6px }
-    & > :first-child meter::-webkit-meter-optimum-value { background: #ffbf04 }
+  & .ag-result-title {
+    display: flex; align-items: center; gap: 7px; min-height: 49px; margin: 0;
+    font-size: 15px; font-weight: 900; color: var(--arc-ink); white-space: nowrap;
+    &::before { content: ''; background: #ffcc00; width: 5px; height: 16px; transform: skew(-12deg); margin-left: 2px }
+    & > span:last-child { margin-left: auto; color: var(--calc-muted); font-size: 12px; font-weight: 600 }
+    & b { color: var(--arc-ink); margin-left: 4px; font-size: 14px; font-weight: 900 }
+  }
+  & .ag-outcome-body :is(.ag-allocation,.changes table) {
+    & :is(th,td) { text-align: right; padding: 9px 10px; white-space: nowrap; line-height: 21px }
+    & th:first-child { text-align: left }
+    & tbody th { font-weight: 800 }
+    & tbody td:last-child { font-weight: 900 }
+    & th small { margin-right: 8px; font-weight: 600; color: var(--calc-muted) }
+  }
+  & .ag-allocation :is(td,th):nth-child(3) { width: 27% }
+  & .ag-quantity { display: flex; align-items: center; justify-content: end; gap: 9px }
+  & .ag-quantity b { min-width: 2ch }
+  & .ag-track {
+    display: block; flex: 1; height: 7px; border-radius: 6px; background: #d6d7d4; overflow: hidden;
+    & > i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(to right,#303337,#5a5e64) }
+    &.is-best > i { background: linear-gradient(105deg,#ffad00,#ffd900) }
   }
   & .changes { overflow: auto; margin-block: 10px; padding: 0; border-radius: 0; background: transparent; border: 0 }
   & .budget-row { margin: 10px 0; grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr)) }
   & .budget-item { background: #dfdfdb; border: 0; border-radius: 10px }
   & .budget-item :is(.budget-label,.budget-value) { color: var(--arc-ink) }
-  & .ag-outcome-body > div > div > .budget-row .budget-item { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px }
-  & .ag-outcome-body .rolls-bar { background: #ffcf22a1 }
-  & .ag-outcome-body .rolls-cell { min-width: 82px }
-  & .ag-outcome-body :is(.alloc-table,.changes table) :is(th,td) { padding-inline: 7px; white-space: nowrap }
+  & .ag-parallel .changes { margin: 0 }
   & .ag-benefits {
     & .ag-head .benefit-step-row {
       display: flex; gap: 0; padding: 3px; margin: 0; flex-wrap: nowrap;
@@ -345,38 +350,59 @@
         &:not(.active) { background: transparent; color: #eeeff0; border-color: transparent }
       }
     }
-    & .benefit-workbench { display: flex; flex: 1; min-height: 0; flex-direction: column; margin: 0; overflow: hidden }
+    & .benefit-workbench { display: flex; flex: 1; min-height: 0; flex-direction: column; margin: 0; overflow: hidden; color: var(--arc-ink) }
     & .filter-bar {
-      overflow-x: auto; flex: none; flex-wrap: nowrap; padding: 10px var(--ag-pad); margin: 0;
+      overflow-x: auto; flex: none; flex-wrap: nowrap; padding: 8px var(--ag-pad); margin: 0;
       border-bottom: 1px solid var(--arc-rule); background: #ffffff55;
       & > :not(.ctl-spacer) { flex: none }
       & button.chip:not(.info-tip-dot,.arc-dismiss) {
-        color: #242628; background: #fff; border: 1px solid #93979a; padding: 5px 11px; min-height: 30px; box-shadow: none;
-        &.active { background: #232527; color: white; border-color: #101112 }
-        &.active::before { content: '✓'; color: var(--arc-yellow) }
+        position: relative; color: #242628; background: #fff; border: 1px solid #777b80;
+        padding: 5px 16px; min-height: 30px; box-shadow: none;
+        &.active { background: #232527; color: white; border-color: #101112; padding-inline: 22px 10px }
+        &.active::before { position: absolute; left: 8px; content: '✓'; color: var(--arc-yellow) }
       }
     }
-    & .baseline-line { padding: 9px var(--ag-pad); margin: 0; font-size: 13px; color: var(--arc-ink); flex: none }
-    & .baseline-line strong { color: var(--arc-ink); font-size: 15px; margin-right: 6px; font-weight: 900 }
+    & .ag-hide-zero { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-size: 13px; font-weight: 800 }
+    & .ag-hide-zero input { cursor: pointer; width: 15px; height: 15px; margin: 0; accent-color: #191c1f }
+    & .baseline-line {
+      display: flex; align-items: center; gap: 5px; padding: 5px var(--ag-pad); margin: 0; font-size: 13px;
+      color: var(--calc-muted); flex: none; white-space: nowrap; border-bottom: 1px solid var(--arc-rule);
+    }
+    & .baseline-line strong { color: var(--arc-ink); font-size: 14px; font-weight: 900 }
+    & .ag-flow-name, & .ag-library-link span { overflow: hidden; text-overflow: ellipsis }
+    & button.ag-text-action:not(.info-tip-dot,.arc-dismiss) {
+      padding: 4px 6px; min-height: 28px; border: 0; color: var(--arc-ink); background: transparent; box-shadow: none;
+      &:hover:enabled { outline: none; background: #ffdf2557 }
+    }
+    & .baseline-line button.ag-library-link { margin-left: auto; min-width: 30px; max-width: 38%; gap: 7px }
+    & .ag-library-link svg { flex: none }
     & .benefit-workbench > .hint { padding: 12px var(--ag-pad) }
     & .benefit-table-wrap { flex: 1; min-height: 0; border: 0; scrollbar-gutter: stable }
-    & .benefit-table { min-width: 635px; counter-reset: gearRow }
+    & .benefit-table { counter-reset: gearRow }
+    & .ag-short-label { display: none }
+    & .benefit-table .ag-no-rows td { white-space: normal; color: var(--calc-muted); text-align: center; padding-block: 22px }
+    & .benefit-workbench[aria-busy=true] .benefit-row { opacity: .55 }
+    & .benefit-table:not(.is-resized) { min-width: 660px }
+    & .benefit-table :is(th,td) { padding: 7px 14px 7px 8px; white-space: nowrap; line-height: 21px }
     & .benefit-table th { position: sticky; top: 0; z-index: 1 }
-    & .benefit-row { counter-increment: gearRow }
-    & .benefit-row td { padding-block: 13px; font-weight: 700; padding-right: 14px }
+    & .benefit-table :is(th,td):first-child { padding-left: var(--ag-pad) }
+    & .benefit-table .col-resizer::before { background: #767b802b; height: 50%; top: 25% }
+    & .benefit-table .col-resizer:is(:hover,.active)::before { background: #efa600 }
+    & .benefit-row { counter-increment: gearRow; cursor: default }
+    & .benefit-row td { font-weight: 700 }
     & .benefit-row td:first-child::before {
       content: counter(gearRow,decimal-leading-zero); font: italic 14px var(--arc-display);
       color: #737982; padding-right: 10px;
     }
     & .benefit-row td:nth-child(3) { color: var(--arc-ink); font-weight: 850 }
-    & .weight-cell { position: relative; padding-left: 0 }
-    & .benefit-weight-track {
-      content: ''; position: absolute; left: 0; height: 7px; top: 50%; transform: translateY(-50%);
-      border-radius: 6px; background: #d3d4d2; width: calc(100% - 68px);
+    & .benefit-row td.weight-cell { padding-left: 0 }
+    & .ag-weight { display: flex; align-items: center; gap: 10px }
+    & .ag-weight .weight-text { flex: none; width: 5ch; font-weight: 850 }
+    & .ag-actions {
+      display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); padding-block: 9px 11px; margin-top: auto;
+      & small { white-space: nowrap; font-weight: 700 }
     }
-    & .weight-bar { background: linear-gradient(to right,#303337,#5a5e64); height: 100%; border-radius: inherit }
-    & .benefit-row:first-child .weight-bar { background: linear-gradient(105deg,#ffb308,#ffde00) }
-    & .ag-actions { padding-block: 9px 11px }
+    & .ag-benefit-tools { display: flex; align-items: center; gap: 10px; justify-self: end }
   }
   & .ag-settings .member { justify-content: space-between; gap: 7px; padding: 10px; min-height: 62px }
   & .ag-settings .member > span { font-size: 12px; color: var(--calc-muted) }
@@ -578,8 +604,8 @@
     & .ag-head h3 { font-size: 15px; gap: 6px }
     & .ag-head .ag-context { font-size: 12px }
     & .ag-benefits .ag-head .ag-context { display: none }
-    & .ag-benefits .benefit-step-row { margin-left: auto }
-    & .ag-benefits .summary-hint { display: none }
+    & .ag-benefits .ag-head .benefit-step-row { margin-left: auto }
+    & .ag-benefits .ag-actions small span { display: none }
   }
 }
 @media (max-width: 670px) {
@@ -596,9 +622,22 @@
     & .ag-head { gap: 4px; padding-inline: 8px }
     & .ag-head .ag-context { font-size: 11px }
     & .ag-benefits .ag-head .benefit-step-row button.chip:not(.arc-dismiss,.info-tip-dot) { padding: 3px 5px; font-size: 11px }
-    & .ag-benefits .ag-actions { flex-wrap: nowrap }
+    & .ag-benefits .ag-actions { display: flex; flex-wrap: nowrap }
     & .ag-benefits .ag-actions button { flex: none; font-size: 12px }
-    & .ag-benefits .ag-actions small { font-size: 11px }
+    & .ag-benefits .ag-actions small { display: none }
+    & .ag-benefits .baseline-line { font-size: 12px; gap: 3px }
+    & .ag-benefits .filter-bar {
+      gap: 3px; padding: 7px;
+      & button.chip:not(.info-tip-dot,.arc-dismiss) {
+        font-size: 11px; padding-inline: 7px;
+        &.active { padding-inline: 12px 2px }
+        &.active::before { left: 3px }
+      }
+      & .ag-hide-zero { font-size: 11px; gap: 3px }
+    }
+    & .ag-benefits .ag-benefit-tools { gap: 4px }
+    & .ag-outcome-body :is(.ag-allocation,.changes table) :is(th,td) { padding-inline: 5px }
+    & .ag-quantity .ag-track { display: none }
     & .ag-actions { padding: 8px 12px 10px }
     & .ag-outcome { min-height: 255px }
     & .ag-content :is(.detail,.inventory .member) { font-size: 12px }
@@ -617,6 +656,36 @@
     & .ag-benefits .ag-head { flex-wrap: wrap }
     & .ag-head h3 { font-size: 14px }
     & .ag-panel .ag-actions :is(button.ag-primary,button.solve-primary) { padding-inline: 9px }
+    & .ag-outcome-body :is(.ag-allocation,.changes table) :is(th,td) { font-size: 12px; padding-inline: 3px }
+    & .ag-outcome-body .ag-allocation th small { font-size: 10px; margin-right: 4px }
+  }
+}
+/* 两行合看每档、伤害增量和权重。保留桌面列宽，窄屏不套用像素宽度。 */
+@media (max-width: 767px) {
+  .calc-arcade #damage-panel.arc-gear .ag-benefits {
+    & .benefit-table-wrap { scrollbar-gutter: auto }
+    & .benefit-table-wrap > .benefit-table {
+      display: block; min-width: 0; max-width: 100%; width: 100% !important;
+      & :is(colgroup,.ag-long-label,.col-resizer), & thead th:is(:nth-child(2),:nth-child(4)) { display: none }
+      & .ag-short-label { display: inline }
+      & thead { display: block; position: sticky; top: 0; z-index: 1; background: #dedfdb }
+      & tbody { display: block }
+      & thead tr, & .benefit-row {
+        display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr);
+        align-items: center; padding: 6px 8px; border-bottom: 1px solid var(--arc-rule);
+      }
+      & tr :is(th,td) {
+        min-width: 0; padding: 0; border: none; font-size: 12px; line-height: 19px;
+      }
+      & .benefit-row td:first-child::before { font-size: 11px; padding-right: 5px }
+      & .benefit-row td:nth-child(2) { grid-area: 2 / 1; text-align: left; padding-left: 20px; color: var(--calc-muted) }
+      & .benefit-row td:nth-child(4) { grid-area: 2 / 2 }
+      & .benefit-row td.weight-cell { grid-area: 1 / 3 / span 2; padding-left: 12px }
+      & .ag-weight { flex-direction: column-reverse; align-items: end; gap: 4px }
+      & .ag-track { flex: none; width: 100%; height: 5px }
+      & .ag-no-rows td:first-child { display: block; padding: 18px 8px; white-space: normal }
+    }
+    & .ag-actions .ag-benefit-tools .ag-text-action { display: none }
   }
 }
 @media (max-height: 580px) {

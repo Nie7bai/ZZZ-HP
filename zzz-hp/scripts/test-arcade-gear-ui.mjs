@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
 import { disposeStatsDomHarness, mountCalculatorComponent } from './_skillFlowStatsDomHarness.mjs'
 import { eventFixture } from './_eventElementHarness.mjs'
+import { visibleAttributeWarnings } from '../src/components/calculator/attributeNotices.ts'
 import { createPinia, disposePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
@@ -187,7 +188,64 @@ try {
   assert.equal(view.one('.ag-outcome-body .overview'), null)
   await click('.ag-subtabs button', '搜索详情')
   assert.equal(view.one('.ag-outcome-body').textContent, '过程')
-  console.log('1E 配装 UI 通过 · 页签顺序、切换流程、覆盖层、库存切换、空流程、经典版和宽屏对照')
+  view.unmount()
+
+  const missing = { key: 'impact', unknown: true }
+  const drop = { key: 'anomalyControl', before: 120, after: 100 }
+  const partial = { key: 'energyRegen', before: 0, unknown: true }
+  assert.deepEqual(visibleAttributeWarnings([missing, drop, partial]), [drop, partial])
+  assert.deepEqual(visibleAttributeWarnings([drop], [{ key: drop.key }]), [])
+  assert.deepEqual(visibleAttributeWarnings([drop], [{ key: drop.key, eventId: '1' }]), [drop])
+
+  const defense = { id: 'def', label: '局外防御力%', group: '副词条', target: 'panel:defPercent', perRoll: 4.8 }
+  const flat = { id: 'pen', label: '固定穿透', group: '副词条', target: 'panel:pen', perRoll: 9 }
+  const single = { entry: defense, rolls: 1, totalValue: 4.8 }
+  view = await mountCalculatorComponent('GearAllocationTable', { rows: [single], used: 1, addedBudget: 1 })
+  assert.match(view.one('.ag-result-title').textContent, /新增词条分配.*1 \/ 1/)
+  assert.deepEqual(labels('tbody td'), ['4.8%', '1', '+4.8%'])
+  assert.equal(view.one('.ag-track'), null)
+  await view.setProps({ rows: [single, { entry: flat, rolls: 2, totalValue: 18 }], used: 3, addedBudget: 3 })
+  assert.equal(view.all('.ag-track').length, 2)
+  assert.equal(labels('tbody td').at(-1), '+18')
+  view.unmount()
+
+  view = await mountCalculatorComponent('LoadoutChanges', {
+    embedded: true,
+    fields: [{ key: 'def', label: '防御力' }, { key: 'critRate', label: '暴击率%' }, { key: 'impact', label: '冲击力' }],
+    before: { def: 2000, critRate: 10 },
+    after: { def: 2010, critRate: 12, impact: null },
+  })
+  assert.deepEqual(labels('tbody th'), ['防御力', '暴击率'])
+  assert.deepEqual(labels('tbody td'), ['2,000', '2,010', '+10', '10%', '12%', '+2%'])
+  view.unmount()
+
+  const entries = [defense, { ...flat, group: '其他' }]
+  const table = {
+    baselineDamage: 100,
+    evaluatedCount: 2,
+    rows: entries.map((entry, index) => ({
+      ...entry, entryId: entry.id, damageDelta: index + 1, percentDelta: index + 1,
+    })),
+  }
+  const widths = JSON.stringify({ entry: 180, perRoll: 100, damageDelta: 120, percentDelta: 100, weight: 150 })
+  localStorage.setItem('zzz-hp-affix-benefit-col-widths', widths)
+  view = await mountCalculatorComponent('AffixBenefitTable', {
+    arcade: true, flowName: '流程一', table, library: entries, groups: entries.map(({ group }) => ({ name: group })),
+  })
+  assert.equal(view.one('.benefit-table').style.width, '')
+  assert.match(view.one('.baseline-line').textContent, /流程一.*基准总伤/)
+  assert.deepEqual(labels('.weight-text'), ['1.000', '0.500'])
+  assert.equal(view.one('.benefit-row:last-child .ag-track i').style.width, '50%')
+  await click('.filter-bar button', '其他')
+  assert.deepEqual(labels('.weight-text'), ['1.000'])
+  assert.ok(view.one('.ag-track.is-best'))
+  await click('.filter-bar button', '副词条')
+  assert.ok(view.one('.ag-no-rows'))
+  await click('.ag-actions button', '清除筛选')
+  assert.equal(view.all('.benefit-row').length, 2)
+  assert.equal(localStorage.getItem('zzz-hp-affix-benefit-col-widths'), widths)
+  localStorage.removeItem('zzz-hp-affix-benefit-col-widths')
+  console.log('1E 配装 UI 通过 · 页签、覆盖层、经典版、属性提示、分配单位、权重筛选和列宽隔离')
 } finally {
   view?.unmount()
   disposePinia(pinia)

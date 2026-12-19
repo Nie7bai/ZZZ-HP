@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { theoryModeNames } from '@/utils/theoryLoadout'
+import { visibleAttributeWarnings } from '@/components/calculator/attributeNotices'
 import { AFFIX_PHASE_LABELS, AFFIX_SEARCH_PRESET_LABELS } from '@/utils/affixOptimizer'
 import { additionalPairs } from '@/utils/driveDiscBuild'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
@@ -95,7 +96,7 @@ function conditionSummary(item: OptimizedDamageComparisonResult | null) {
   if (!item) return ''
   const { comparison, warnings } = item.allocation
   const limits = comparison?.rows ?? []
-  const drops = (warnings ?? []).filter(w => !limits.some(r => !r.eventId && r.key === w.key))
+  const drops = visibleAttributeWarnings(warnings, limits)
   return [...limits, ...drops].map(r => {
     const label = reportSettings.value?.attributeLabels?.[r.key] ?? r.key
     const state = drops.includes(r) ? r.unknown ? '无法比较' : '下降' : '达标'

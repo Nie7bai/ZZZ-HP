@@ -4,6 +4,8 @@ import GearFlowWeights from './GearFlowWeights.vue'
 import GearLimits from './GearLimits.vue'
 import GearDisclosure from './GearDisclosure.vue'
 import GearOutcome from './GearOutcome.vue'
+import GearAllocationTable from './GearAllocationTable.vue'
+import { visibleAttributeWarnings } from '@/components/calculator/attributeNotices'
 import ArcadeLayer from './ArcadeLayer.vue'
 import ArcadeIcon from './ArcadeIcon.vue'
 import type { CalculatorWorkspace } from './calculatorWorkspace'
@@ -2371,7 +2373,7 @@ const limitEvents = computed(() => (props.hits ?? []).map((hit, i) => ({
 const attributeLabel = (key: keyof PanelStats) => limitFields.find(f => f.key === key)?.label ?? key
 function describeAttributes(result: { comparison?: AttributeComparison; warnings?: AttributeComparison['rows'] }) {
   const rows = result.comparison?.rows ?? []
-  const warnings = (result.warnings ?? []).filter(w => !rows.some(r => !r.eventId && r.key === w.key))
+  const warnings = visibleAttributeWarnings(result.warnings, rows)
   return [...rows, ...warnings].map(r => {
     const scope = r.eventId ? limitEvents.value.find(e => e.id === r.eventId)?.label ?? '事件已失效' : '局外'
     const label = scope + ' ' + attributeLabel(r.key)
@@ -3373,7 +3375,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
         <button v-if="analysisTab !== 'solve' || solverTarget === 'theory'" type="button"
           :disabled="solverBusy || affixLibrarySession.busy.value" @click="solveLibraryOpen = true"
           :title="affixLibrarySession.error.value || activeLibrary.name">
-          <ArcadeIcon name="book" :size="16" />词条库<span> · {{ activeLibrary.name }}</span>
+          <ArcadeIcon name="book" :size="16" />词条库<span v-if="analysisTab !== 'benefits'"> · {{ activeLibrary.name }}</span>
         </button>
         <select aria-label="当前流程" :value="workspace.flowId" :disabled="solverBusy || workspace.switching"
           @change="workspace.selectFlow(($event.target as HTMLSelectElement).value)">
@@ -3418,7 +3420,11 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
             <div :class="workspace ? 'ag-head' : 'ag-contents'">
               <template v-if="workspace">
                 <h3><i><ArcadeIcon name="stat" :size="19" /></i>词条收益</h3>
-                <InfoTip label="词条收益说明" :text="analysisTabs[0].hint" />
+                <InfoTip label="词条收益说明" :items="[
+                  analysisTabs[0].hint,
+                  '同效果条目合并显示，不影响计算。筛选后，权重以当前可见的最高正收益为 1.000。',
+                  '拖动表头分隔线调整列宽，双击恢复单列宽度。',
+                ]" />
                 <span class="ag-context">{{ mainAgent?.name }} · {{ sourceLabel }}</span>
               </template>
               <h3 v-if="!workspace" class="block-title">全词条收益</h3>
@@ -3439,16 +3445,24 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               </div>
             </div>
             <AffixBenefitTable
+              :key="workspace ? '1e' : 'classic'"
+              :arcade="!!workspace"
+              :flow-name="workspace?.flows.find(flow => flow.id === workspace?.flowId)?.name"
               :table="affixBenefitTable"
               :library="affixLibraryEntries"
               :groups="library.groups"
               :rolls-per-step="affixBenefitStep"
               :loading="affixBenefitLoading"
-            />
-            <footer v-if="workspace" class="ag-actions">
-              <small>每档独立评估 · 拖动表头分隔线可调整列宽</small>
-              <button type="button" class="ag-primary" :disabled="affixBenefitLoading" @click="runAffixBenefitOnly">重算收益</button>
-            </footer>
+              @recalculate="runAffixBenefitOnly"
+            >
+              <template #library>
+                <button type="button" class="ag-text-action ag-library-link"
+                  :disabled="solverBusy || affixLibrarySession.busy.value" :title="activeLibrary.name"
+                  @click="solveLibraryOpen = true">
+                  <span>{{ activeLibrary.name }}</span><ArcadeIcon name="book" :size="15" />
+                </button>
+              </template>
+            </AffixBenefitTable>
           </div>
         </template>
         <template v-if="analysisTab === 'trial'">
@@ -3934,21 +3948,30 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       <template #changes>
                         <LoadoutChanges v-bind="theoryResult.panels" :fields="limitFields" :embedded="!!workspace" />
                       </template>
-                      <div :class="workspace ? 'ag-sets' : 'ag-contents'">
-                        <p>
-                          四件套 · {{ resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId) }} →
-                          <b>{{ workspace ? resolveTwoPieceLabel(theoryResult.four) : theoryResult.four }}</b>
-                        </p>
-                        <p>
-                          两件套 · {{ resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId) }} → <b>{{ workspace ? resolveTwoPieceLabel(theoryResult.two) : theoryResult.two }}</b>
-                        </p>
-                      </div>
-                      <h4 v-if="workspace" class="ag-label">词条分配 · {{ theoryResult.used }} 档</h4>
-                      <div class="loadout-rows">
+                      <template #equipment>
+                        <div :class="workspace ? 'ag-sets' : 'ag-contents'">
+                          <p>
+                            四件套 ·
+                            <template v-if="!workspace || resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId) !== resolveTwoPieceLabel(theoryResult.four)">
+                              {{ resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId) }} →
+                            </template>
+                            <b>{{ workspace ? resolveTwoPieceLabel(theoryResult.four) : theoryResult.four }}</b>
+                          </p>
+                          <p>
+                            两件套 ·
+                            <template v-if="!workspace || resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId) !== resolveTwoPieceLabel(theoryResult.two)">
+                              {{ resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId) }} →
+                            </template>
+                            <b>{{ workspace ? resolveTwoPieceLabel(theoryResult.two) : theoryResult.two }}</b>
+                          </p>
+                        </div>
+                      </template>
+                      <GearAllocationTable v-if="workspace" :rows="theoryResult.rows" :used="theoryResult.used" />
+                      <div v-else class="loadout-rows">
                         <div v-for="row in theoryResult.rows" :key="row.entry.id">
                           <small>{{ row.entry.group }}</small
                           ><span>{{ row.entry.label }}</span
-                          ><meter v-if="workspace" min="0" :max="theoryResult.used || 1" :value="row.rolls" /><b>× {{ row.rolls }}</b>
+                          ><b>× {{ row.rolls }}</b>
                         </div>
                       </div>
                     </GearOutcome>

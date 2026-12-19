@@ -11,11 +11,13 @@ const rows = computed(() =>
   props.fields.flatMap(({ key, label }) => {
     const a = props.before[key]
     const b = props.after[key]
-    return a === b ? [] : [{ key, label, a, b, delta: a == null || b == null ? null : b - a }]
+    if (a === b || (a == null && b == null)) return []
+    const unit = props.embedded && label.endsWith('%') ? '%' : ''
+    return [{ key, label: unit ? label.slice(0, -1) : label, unit, a, b, delta: a == null || b == null ? null : b - a }]
   }),
 )
-const show = (v?: number | null) =>
-  v == null ? '未知' : v.toLocaleString('zh-CN', { maximumFractionDigits: 4 })
+const show = (v: number | null | undefined, unit: string) =>
+  v == null ? '未知' : v.toLocaleString('zh-CN', { maximumFractionDigits: 4 }) + unit
 </script>
 
 <template>
@@ -33,10 +35,10 @@ const show = (v?: number | null) =>
       <tbody>
         <tr v-for="r in rows" :key="r.key">
           <th>{{ r.label }}</th>
-          <td>{{ show(r.a) }}</td>
-          <td>{{ show(r.b) }}</td>
+          <td>{{ show(r.a, r.unit) }}</td>
+          <td>{{ show(r.b, r.unit) }}</td>
           <td :class="r.delta == null ? '' : r.delta > 0 ? 'up' : 'down'">
-            {{ r.delta != null && r.delta > 0 ? '+' : '' }}{{ show(r.delta) }}
+            {{ r.delta != null && r.delta > 0 ? '+' : '' }}{{ show(r.delta, r.unit) }}
           </td>
         </tr>
       </tbody>
