@@ -234,6 +234,12 @@ function removeRow(id: string) {
   if (baseline.value === id) baseline.value = rows.value[0]?.id ?? ''
 }
 
+// 位置固定，勾选状态和流程直接取自已有试算行。
+const rankChoices = computed(() => Array.from({ length: 7 }, (_, rank) => ({
+  rank,
+  row: rows.value.find(item => item.rank === rank),
+})))
+
 function setRank(rank: number, checked: boolean) {
   const existing = rows.value.find(row => row.rank === rank)
   if (!checked && existing) removeRow(existing.id)
@@ -546,10 +552,33 @@ function skillSummary(rowId: string) {
         </label>
         <button v-if="mode !== 'refine'" type="button" :disabled="!flows.some(flow => flow.id === defaultFlow)" @click="rows.forEach(row => { row.flowId = defaultFlow })">应用到全部</button>
         <div v-if="mode === 'rank' && testRole" class="rank-selector">
-          <label v-for="rank in 7" :key="rank">
-            <input type="checkbox" :checked="rows.some(row => row.rank === rank - 1)" @change="setRank(rank - 1, ($event.target as HTMLInputElement).checked)">
-            {{ rank - 1 }} 影
-          </label>
+          <template v-if="arcade">
+            <h5>影画与流程 <small>已选 {{ rows.length }} / 7</small></h5>
+            <div class="arc-rank-options">
+              <div v-for="{ rank, row } in rankChoices" :key="rank" class="arc-rank-choice" :class="{ selected: row }">
+                <label>
+                  <input type="checkbox" :checked="!!row" @change="setRank(rank, ($event.target as HTMLInputElement).checked)">
+                  {{ rank }} 影
+                </label>
+                <select v-if="row" v-model="row.flowId" :aria-label="`${rank} 影的流程`"
+                  :title="flows.find(flow => flow.id === row.flowId)?.name"
+                  :class="{ notice: !flows.some(flow => flow.id === row.flowId) }">
+                  <option value="" disabled>请选择流程</option>
+                  <option v-if="row.flowId && !flows.some(flow => flow.id === row.flowId)" :value="row.flowId" disabled>原流程不可用</option>
+                  <option v-for="flow in flows" :key="flow.id" :value="flow.id">{{ flow.name }}</option>
+                </select>
+                <select v-else disabled :aria-label="`${rank} 影的流程`">
+                  <option>{{ flows.find(flow => flow.id === defaultFlow)?.name || '未选择' }}</option>
+                </select>
+              </div>
+            </div>
+          </template>
+          <template v-else>
+            <label v-for="rank in 7" :key="rank">
+              <input type="checkbox" :checked="rows.some(row => row.rank === rank - 1)" @change="setRank(rank - 1, ($event.target as HTMLInputElement).checked)">
+              {{ rank - 1 }} 影
+            </label>
+          </template>
           <button type="button" @click="Array.from({ length: 7 }, (_, rank) => setRank(rank, true))">全选</button>
           <button type="button" @click="rows = []; baseline = ''">清空选择</button>
         </div>
@@ -575,7 +604,7 @@ function skillSummary(rowId: string) {
           <span v-if="equippedComparisonWeapon">{{ equippedComparisonWeapon.name }} · 精 1～5 · 使用角色配置面板</span>
           <span v-else class="notice">请先给对比角色装备可用音擎。</span>
         </div>
-        <div v-for="row in (mode === 'refine' ? [] : rows)" :key="row.id" class="comparison-row">
+        <div v-for="row in (mode === 'refine' || (arcade && mode === 'rank') ? [] : rows)" :key="row.id" class="comparison-row">
           <strong>{{ rowName(row) }}</strong>
           <label v-if="mode === 'wengine' && row.wengineId !== 'none'">精炼
             <select v-model.number="row.refine">
@@ -596,23 +625,25 @@ function skillSummary(rowId: string) {
             <input v-model="optimizationOpen" type="checkbox">
             逐项优化配装（试算）
           </label>
-          <span v-if="!optimizationOpen">沿用当前配装，不重新分配词条。</span>
-          <template v-else>
+          <span v-if="!optimizationOpen && !arcade">沿用当前配装，不重新分配词条。</span>
+          <template v-if="optimizationOpen">
             <label>求解方式
               <select v-model="optStart"><option value="append">追加词条</option><option value="reallocate">重新分配</option><option value="rebuild">重建配装</option></select>
             </label>
-            <label>{{ budgetLabel(optStart) }} <input v-model.number="optBudget" type="number" placeholder="1～60" required min="1" max="60" step="1"></label>
-            <span v-if="optionPreset">{{ optionPreset.libraryName }} · {{ presetName }} · 属性约束 {{ optionPreset.attributeLimits?.length || 0 }} 项</span>
-            <div class="mode-guidance" aria-live="polite">
-              <div>{{ modeHelp[optStart] }}<template v-if="optStart === 'rebuild'"> 四件套 / 两件套 · {{ optionPreset?.locks }}</template></div>
-              <div v-if="optStart !== 'append'">先从总预算扣除主副属性冲突占用，每处 {{ optionPreset?.extraCost ?? 1 }} 条，可在配装分析中调整。</div>
-              <div v-if="!validBudget" class="notice">请填写{{ budgetLabel(optStart) }}（1～60 的整数）。</div>
-              <div>共 {{ rows.length }} 项。每项只调整对比角色，以所选流程的全队总伤害为目标。结果仅用于本次报告。</div>
-            </div>
-            <button v-if="arcade && optionPreset" type="button" @click="settingsOpen = true">查看求解设置</button>
-            <ArcadeLayer v-if="optionPreset" :inline="!arcade" :open="settingsOpen"
-              kind="sheet" title="求解设置" icon="gear" @close="settingsOpen = false">
-              <details :open="arcade || undefined" class="report-breakdown">
+            <label>{{ budgetLabel(optStart) }} <input v-model.number="optBudget" type="number" :aria-invalid="!validBudget" placeholder="1～60" required min="1" max="60" step="1"></label>
+            <span v-if="!validBudget" class="notice" role="alert">{{ arcade ? '请输入 1～60 的整数' : '请填写' + budgetLabel(optStart) + '（1～60 的整数）。' }}</span>
+            <button v-if="arcade && optionPreset" type="button" class="arc-solver-btn" aria-haspopup="dialog" @click="settingsOpen = true">
+              <ArcadeIcon name="gear" :size="15" />求解设置
+            </button>
+            <ArcadeLayer :inline="!arcade" :open="settingsOpen" kind="sheet" title="求解设置" icon="gear" @close="settingsOpen = false">
+              <span v-if="optionPreset" class="solver-preset">{{ optionPreset.libraryName }} · {{ presetName }} · 属性约束 {{ optionPreset.attributeLimits?.length || 0 }} 项</span>
+              <div class="mode-guidance" aria-live="polite">
+                <h4 v-if="arcade">{{ theoryModeNames[optStart] }} · {{ budgetLabel(optStart) }} {{ optBudget || '—' }}</h4>
+                  <div>{{ modeHelp[optStart] }}<template v-if="optStart === 'rebuild'"> 四件套 / 两件套 · {{ optionPreset?.locks }}</template></div>
+                  <div v-if="optStart !== 'append'">先从总预算扣除主副属性冲突占用，每处 {{ optionPreset?.extraCost ?? 1 }} 条，可在配装分析中调整。</div>
+                  <div>共 {{ rows.length }} 项。每项只调整对比角色，以所选流程的全队总伤害为目标。结果仅用于本次报告。</div>
+                </div>
+              <details v-if="optionPreset" :open="arcade || undefined" class="report-breakdown">
                 <summary>查看求解设置</summary>
                 <p>在配装分析中修改。初筛 {{ optionPreset.initialCandidateThreshold }}，每组保底 {{ optionPreset.initialCandidateFloor }}，路线保留比例 {{ optionPreset.routeRetentionRatio }}，保留 {{ optionPreset.minRetainedRoutes }}～{{ optionPreset.maxRetainedRoutes }} 条。</p>
                 <p>拟合 {{ optionPreset.fitRounds }} 轮，精修 {{ optionPreset.polishPasses }} 轮。<template v-if="optStart !== 'append'">每个冲突占用 {{ optionPreset.extraCost }} 档。</template></p>

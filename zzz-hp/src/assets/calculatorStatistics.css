@@ -311,7 +311,7 @@
 
 /* 试算配置和报告独立滚动，保留基准、范围和停止操作。 */
 .calc-arcade #flow-records .fixed-comparison {
-  display: grid; grid-template-columns: minmax(410px,37%) minmax(0,1fr);
+  display: grid; grid-template-columns: minmax(442px,43%) minmax(0,1fr);
   grid-template-rows: auto minmax(0,1fr); gap: 0;
 }
 .calc-arcade #flow-records .comparison-head { grid-column: 1/-1; display: flex; align-items: center }
@@ -329,9 +329,13 @@
 .calc-arcade #flow-records .comparison-controls > label { flex: 1 1 40%; flex-direction: column; align-items: stretch; gap: 5px; font-weight: 850 }
 .calc-arcade #flow-records .comparison-controls > label:nth-child(3) { flex-direction: row; align-items: center; flex-basis: 55%; white-space: nowrap }
 .calc-arcade #flow-records .comparison-controls > label:nth-child(3) select { flex: 1 }
-.calc-arcade #flow-records .rank-selector { padding: 12px 0; border-block: 1px solid var(--arc-rule); gap: 9px 6px }
-.calc-arcade #flow-records .rank-selector label { background: #eaebe7; border-radius: 20px; padding: 5px 10px; gap: 4px; cursor: pointer }
-.calc-arcade #flow-records .rank-selector label:has(:checked) { background: #ffec70; color: #181a1d }
+.calc-arcade #flow-records .rank-selector { padding: 12px 0; border-top: 1px solid var(--arc-rule); gap: 10px 7px }
+.calc-arcade #flow-records .rank-selector h5 { margin: 0 auto 0 0; font-size: 16px; font-weight: 950; font-style: italic }
+.arc-rank-options { order: 1; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; width: 100% }
+.arc-rank-choice { border-radius: 14px; overflow: hidden; border: 2px solid #c9cac7; background: #e9eae6 }
+.arc-rank-choice.selected { border-color: #161719; box-shadow: 0 2px #161719; background: #fffefa }
+.calc-arcade #flow-records .rank-selector label { display: flex; justify-content: center; cursor: pointer; padding: 6px; font-weight: 900; gap: 5px }
+.arc-rank-choice.selected label { background: var(--arc-solid); border-bottom: 1px solid #202124 }
 .calc-arcade #flow-records .rank-selector input { margin: 0 }
 .calc-arcade #flow-records .comparison-row { display: flex; gap: 8px; padding: 8px 10px; border-radius: 13px; background: #efefec }
 .calc-arcade #flow-records .comparison-row strong { margin-right: auto; font-weight: 900; flex: 1; min-width: 4em }
@@ -697,7 +701,7 @@ body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(
 .calc-arcade #flow-records .sf-rec-empty { margin-top: 0 }
 .calc-arcade #flow-records .sf-rec-block-head :is(.sf-stats-hint,h4) { color: white !important }
 .calc-arcade #flow-records .sf-rec-block-actions .mini-btn { color: #111214 !important; background: var(--arc-solid) !important; border-radius: 18px }
-.calc-arcade #flow-records .comparison-head h4:focus { outline: none }
+.calc-arcade #flow-records .comparison-head h4:focus { outline: none; box-shadow: none }
 .calc-arcade #flow-records .arc-dismiss:focus-visible { outline-color: var(--arc-yellow) }
 
 .arc-layer-foot .arc-record-error { color: #a4271c }
@@ -805,9 +809,7 @@ body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(
 .calc-arcade #flow-records :is(.arc-layer .arc-tabs,.fixed-comparison .comparison-actions,.sf-record-toolbar,.sf-record-view-tabs) button[aria-pressed="true"] { font-weight: 900 }
 .calc-arcade #flow-records .result-card.arc-baseline { background: linear-gradient(115deg,#fff8c2,#fffefa 75%); box-shadow: inset 5px 0 var(--arc-yellow),var(--arc-panel-shadow) }
 .calc-arcade #flow-records .arc-baseline .result-head span:last-child { background: #191a1c; color: var(--arc-yellow); font-weight: 850 }
-.calc-arcade #flow-records .rank-selector label { font-weight: 800; border: 1px solid #a2a39f }
-.calc-arcade #flow-records .rank-selector label:has(:checked) { background: var(--arc-solid); border-color: #171819 }
-.calc-arcade #flow-records .comparison-row { background: #edece6; border-left: 4px solid #292b2e; border-radius: 5px 14px 14px 5px }
+.calc-arcade #flow-records .comparison-row { background: #edece6; border-radius: 12px }
 .calc-arcade #flow-records .comparison-row strong { font-size: 14px }
 .calc-arcade #flow-records .arc-layer :is(.report-context,.report-breakdown,.event-list) { font-weight: 650 }
 .calc-arcade #flow-records .arc-layer :is(.report-context,.report-breakdown) > p { margin: 8px 0; line-height: 1.7 }
@@ -871,4 +873,72 @@ body:has(.calc-arcade [data-section="stat"]) :is(.stat-value-tip,.info-tip) :is(
   .arc-hit-meta b { font-size: 12px; padding-inline: 7px }
   .calc-arcade #flow-records .comparison-row label { min-width: 0; max-width: 100% }
   .calc-arcade #flow-records .comparison-row label select { max-width: 34vw }
+}
+
+/* 影画和流程共用一个位置，取消勾选后其余影画不移位。 */
+.calc-arcade #flow-records .fixed-comparison .comparison-controls .arc-rank-choice select {
+  display: flex; width: 100%; min-width: 0; padding: 7px; border: 0; border-radius: 0;
+  font-size: 12px; justify-content: space-between; box-shadow: none; background: transparent !important;
+}
+.calc-arcade #flow-records .arc-rank-choice select:disabled { opacity: .45 }
+.calc-arcade #flow-records .arc-rank-choice:has(select.notice) { border-color: #b33317 }
+.calc-arcade #flow-records .arc-rank-choice:has(select:not(:disabled):hover, :focus-visible, select:open) { box-shadow: 0 0 0 2px #ffdb18,0 0 0 3px #17181b }
+.rank-selector h5 small { font: 650 12px "Microsoft YaHei",sans-serif; color: #62666b; margin-left: 6px }
+.calc-arcade #flow-records .arc-trial-setup { container: trial / inline-size }
+.calc-arcade #flow-records .comparison-controls > label { min-width: 0; white-space: nowrap }
+.calc-arcade #flow-records .comparison-affix-options { display: grid; grid-template-columns: 1fr auto; gap: 12px 8px; align-items: center }
+.calc-arcade #flow-records .comparison-affix-options label { white-space: nowrap }
+.calc-arcade #flow-records .comparison-affix-options .arc-solver-btn {
+  grid-area: 1/2; justify-self: end; display: flex; align-items: center; gap: 5px;
+}
+.calc-arcade #flow-records .comparison-affix-options .arc-solver-btn svg { color: var(--arc-yellow) }
+.calc-arcade #flow-records .comparison-affix-options .arc-solver-btn:hover svg { color: #18191b }
+.comparison-affix-options .notice { grid-column: 1/-1 }
+.calc-arcade #flow-records .fixed-comparison .comparison-affix-options input[type="number"] { width: 78px; max-width: 78px; padding-inline: 8px }
+.calc-arcade #flow-records .comparison-affix-options .arc-layer { width: min(600px,96vw) }
+.comparison-affix-options .solver-preset { display: block; color: #55585d; font-weight: 750 }
+.comparison-affix-options .mode-guidance { margin-block: 14px; padding: 14px; border-radius: 14px; background: #fff2ae }
+.calc-arcade #flow-records .comparison-affix-options .report-breakdown { margin-bottom: 0; font-size: 13px; color: var(--arc-secondary) }
+@container trial (min-width: 805px) {
+  .arc-rank-options { grid-template-columns: repeat(7,minmax(0,1fr)) }
+}
+@container trial (max-width: 398px) {
+  .arc-rank-options { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px }
+  .rank-selector h5 small { display: none }
+  .calc-arcade #flow-records .comparison-affix-options label:not(:first-child) { flex-direction: column; align-items: stretch; gap: 4px }
+  .calc-arcade #flow-records .comparison-affix-options { grid-template-columns: 1fr 1fr }
+  .calc-arcade #flow-records .comparison-affix-options label { font-size: 12px }
+}
+@media (min-width: 721px) and (max-height: 928px) {
+  .calc-arcade #flow-records .fixed-comparison { margin-block: 12px 16px }
+  .calc-arcade #flow-records .fixed-comparison .comparison-head { padding-block: 7px }
+  .calc-arcade #flow-records .comparison-controls { padding: 12px 14px; gap: 9px }
+  .calc-arcade #flow-records .comparison-controls > label { flex-direction: row; align-items: center }
+  .calc-arcade #flow-records .comparison-controls > label select { flex: 1 }
+  .calc-arcade #flow-records .rank-selector { padding: 8px 0 2px; gap: 8px }
+  .calc-arcade #flow-records .rank-selector label { padding: 4px }
+  .calc-arcade #flow-records .comparison-affix-options { padding-block: 8px 0; gap: 7px }
+  .calc-arcade #flow-records .arc-trial-setup > .comparison-actions { padding: 8px 14px }
+}
+
+@container trial (min-width: 399px) {
+  .calc-arcade #flow-records .comparison-affix-options {
+    grid-template-columns: auto 1fr auto;
+  }
+  .comparison-affix-options label:nth-of-type(2) { grid-area: 2/1/3/3 }
+  .comparison-affix-options label:nth-of-type(3) { grid-area: 2/3 }
+  .calc-arcade #flow-records .comparison-affix-options .arc-solver-btn { grid-area: 1/3 }
+  .comparison-affix-options .notice { grid-area: 1/2; font-weight: 750; font-size: 12px }
+}
+.calc-arcade #flow-records .fixed-comparison .comparison-affix-options input[aria-invalid="true"] { border-color: #ae3a1d !important }
+@media (min-width: 721px) and (max-height: 760px) {
+  .calc-arcade #flow-records .comparison-controls { padding-block: 8px; gap: 6px }
+  .calc-arcade #flow-records .fixed-comparison .comparison-controls select { padding-block: 4px }
+  .calc-arcade #flow-records .fixed-comparison .comparison-controls .arc-rank-choice select { padding-block: 4px }
+  .calc-arcade #flow-records .comparison-affix-options { padding-top: 5px; gap: 5px }
+  .calc-arcade #flow-records .rank-selector { padding-block: 4px 0; gap: 6px }
+}
+@container trial (min-width: 335px) and (max-width: 398px) {
+  .arc-rank-options { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px }
+  .calc-arcade #flow-records .fixed-comparison .comparison-controls .arc-rank-choice select { padding-inline: 4px; font-size: 11px }
 }
