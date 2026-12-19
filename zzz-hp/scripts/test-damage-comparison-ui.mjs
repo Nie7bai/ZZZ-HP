@@ -110,8 +110,9 @@ try {
     budget.dispatchEvent(new Event('input', { bubbles: true }))
     await view.settle()
   }
-  assert.equal(budget.value, '5')
-  assert.match(view.text(), /总词条预算/)
+  assert.equal(budget.value, '')
+  assert.ok(view.one('.primary').disabled)
+  assert.match(view.text(), /请填写总词条预算/)
   await changeMode('append')
   assert.equal(budget.value, '1')
   assert.match(view.text(), /新增有效词条数/)
@@ -119,7 +120,11 @@ try {
   assert.ok(view.one('.primary').disabled)
   await editBudget(5)
   await changeMode('rebuild')
-  assert.equal(budget.value, '5')
+  assert.equal(budget.value, '')
+  assert.ok(view.one('.primary').disabled)
+  await editBudget(28)
+  await editBudget('')
+  assert.ok(view.one('.primary').disabled)
   await editBudget(28)
   await changeMode('reallocate')
   assert.equal(budget.value, '28')
@@ -255,8 +260,12 @@ try {
       }
       return trial.one('.result-card').textContent
     }
-    assert.match(await calculate(), /总预算 1 条，主副属性冲突需占用 6 条/)
     const total = trial.one('.comparison-affix-options input[type="number"]')
+    assert.equal(total.value, '')
+    total.value = '1'
+    total.dispatchEvent(new Event('input', { bubbles: true }))
+    await trial.settle()
+    assert.match(await calculate(), /总预算 1 条，主副属性冲突需占用 6 条/)
     total.value = '6'
     total.dispatchEvent(new Event('input', { bubbles: true }))
     await trial.settle()

@@ -51,13 +51,12 @@ const weaponChipGroups = computed(() => [
   })) },
 ])
 const optimizationOpen = ref(false)
-let budgetInitialized = false
 const optStart = ref<DamageComparisonOptimizationSettings['startFrom']>('reallocate')
-const addedBudget = ref(1)
-const totalBudget = ref(30)
+const addedBudget = ref<number | ''>(1)
+const totalBudget = ref<number | ''>('')
 const optBudget = computed({
   get: () => optStart.value === 'append' ? addedBudget.value : totalBudget.value,
-  set(value: number) {
+  set(value: number | '') {
     if (optStart.value === 'append') addedBudget.value = value
     else totalBudget.value = value
   },
@@ -73,11 +72,10 @@ function budgetLabel(mode: keyof typeof modeHelp) {
 const optimizationProgress = ref('')
 const useOptimization = computed(() => optimizationOpen.value)
 const optionPreset = computed(() => useOptimization.value ? props.affixPreset?.(selectedAgent.value, optStart.value) : null)
-function initializeBudget() {
-  if (!optimizationOpen.value || budgetInitialized) return
-  totalBudget.value = optionPreset.value?.budget ?? 30
-  budgetInitialized = true
-}
+const validBudget = computed(() => {
+  const value = optBudget.value
+  return value !== '' && Number.isInteger(value) && value >= 1 && value <= 60
+})
 const presetName = computed(() => AFFIX_SEARCH_PRESET_LABELS[optionPreset.value?.searchPreset ?? 'balanced'])
 const savedOptimizationLabels = shallowRef(new Map<string, string>())
 const reportSettings = shallowRef<DamageComparisonOptimizationSettings | null>(null)
@@ -128,7 +126,7 @@ const equippedComparisonWeapon = computed(() => props.wengines.find(weapon =>
   weapon.id !== 'none' && weapon.id === testRole.value?.wengineId))
 const canStart = computed(() => !!rows.value.length && !!testRole.value && !props.suspended && !!props.flows.length
   && (mode.value !== 'refine' || (!!equippedComparisonWeapon.value && props.flows.some(flow => flow.id === defaultFlow.value)))
-  && (!useOptimization.value || (!!optionPreset.value && Number.isInteger(optBudget.value) && optBudget.value >= 1 && optBudget.value <= 60)))
+  && (!useOptimization.value || (!!optionPreset.value && validBudget.value)))
 const teamNames = shallowRef(new Map<number, string>())
 const weaponNames = shallowRef(new Map<string, string>())
 const heading = ref<HTMLElement | null>(null)
@@ -210,7 +208,7 @@ function clearSession() {
   sortByDamage.value = false
   configOpen.value = true
   optimizationOpen.value = false
-  budgetInitialized = false
+  totalBudget.value = ''
   addedBudget.value = 1
   optStart.value = 'reallocate'
   defaultFlow.value = ''
@@ -316,8 +314,9 @@ async function start() {
   const role = testRole.value
   if (!role || !canStart.value || running.value) return
   const preset = optionPreset.value
-  const settings: DamageComparisonOptimizationSettings | null = preset ? snapshotCalculationInput({
-    ...preset, startFrom: optStart.value, budget: optBudget.value,
+  const budget = optBudget.value
+  const settings: DamageComparisonOptimizationSettings | null = preset && budget !== '' ? snapshotCalculationInput({
+    ...preset, startFrom: optStart.value, budget,
   }) : null
   clearResults()
   reportSettings.value = settings
@@ -563,7 +562,7 @@ function skillSummary(rowId: string) {
       </div>
       <div v-if="affixPreset" class="comparison-affix-options">
         <label>
-          <input v-model="optimizationOpen" type="checkbox" @change="initializeBudget">
+          <input v-model="optimizationOpen" type="checkbox">
           逐项优化配装（试算）
         </label>
         <span v-if="!optimizationOpen">沿用当前配装，不重新分配词条。</span>
@@ -571,12 +570,12 @@ function skillSummary(rowId: string) {
           <label>求解方式
             <select v-model="optStart"><option value="append">追加词条</option><option value="reallocate">重新分配</option><option value="rebuild">重建配装</option></select>
           </label>
-          <label>{{ budgetLabel(optStart) }} <input v-model.number="optBudget" type="number" min="1" max="60" step="1"></label>
+          <label>{{ budgetLabel(optStart) }} <input v-model.number="optBudget" type="number" placeholder="1～60" required min="1" max="60" step="1"></label>
           <span v-if="optionPreset">{{ optionPreset.libraryName }} · {{ presetName }} · 属性约束 {{ optionPreset.attributeLimits?.length || 0 }} 项</span>
           <div class="mode-guidance" aria-live="polite">
             <div>{{ modeHelp[optStart] }}<template v-if="optStart === 'rebuild'"> 四件套 / 两件套 · {{ optionPreset?.locks }}</template></div>
             <div v-if="optStart !== 'append'">先从总预算扣除主副属性冲突占用，每处 {{ optionPreset?.extraCost ?? 1 }} 条，可在配装分析中调整。</div>
-            <div v-if="!Number.isInteger(optBudget) || optBudget < 1 || optBudget > 60" class="notice">请输入 1～60 的整数。</div>
+            <div v-if="!validBudget" class="notice">请填写{{ budgetLabel(optStart) }}（1～60 的整数）。</div>
             <div>共 {{ rows.length }} 项。每项只调整对比角色，以所选流程的全队总伤害为目标。结果仅用于本次报告。</div>
           </div>
           <details v-if="optionPreset" class="report-breakdown">
