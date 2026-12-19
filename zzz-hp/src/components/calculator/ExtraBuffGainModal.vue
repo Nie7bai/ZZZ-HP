@@ -45,7 +45,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
               <button type="button" class="close-btn" aria-label="关闭" @click="close">×</button>
             </div>
             <p>
-              未录入角色/音擎/邦布数据时的补充增益。目标按槽位固定（全队或角色1/2/3），不跟编辑中角色走。
+              未录入角色/音擎/邦布数据时的补充增益。目标按槽位固定（全队或角色1/2/3）。切换角色不会改变增益目标。
             </p>
           </div>
         </header>

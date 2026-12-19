@@ -4362,7 +4362,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
         分配已变更，表格保留中，正在按新分配刷新…
       </p>
       <p v-else class="hint">
-        对比当前分配下各候选副词条 +1 后，各事件伤害的最大变化。不受编辑中角色词条影响的事件（如非当前角色产生的紊乱/乱流）会单独标注。
+        对比当前分配下各候选副词条 +1 后，各事件伤害的最大变化。不受当前角色词条影响的事件（如非当前角色产生的紊乱/乱流）会单独标注。
       </p>
       <div class="table-wrap">
         <table>
@@ -4371,7 +4371,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               <th>伤害事件</th>
               <th>当前期望</th>
               <th>词条最大变化</th>
-              <th>是否受编辑中角色词条影响</th>
+              <th>是否受当前角色词条影响</th>
               <th>说明</th>
             </tr>
           </thead>

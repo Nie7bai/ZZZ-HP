@@ -58,7 +58,7 @@ function changeLevel(key: 'rank' | 'wengineRefine', e: Event) {
         <span class="lineup-identity"><strong :title="agent.name">{{ agent.name }}</strong>
           <span>{{ agent.element }} <i></i> {{ agent.profession }}</span>
         </span>
-        <b v-if="active" class="lineup-badge">编辑中</b>
+        <b v-if="active" class="lineup-badge">选中</b>
       </button>
       <div class="lineup-kit">
         <label class="lineup-range">
@@ -104,7 +104,7 @@ function changeLevel(key: 'rank' | 'wengineRefine', e: Event) {
     </template>
     <template v-else>
       <button type="button" class="lineup-vacant" :aria-pressed="active" @click="emit('select')">
-        <ArcadeIcon name="plus" :size="36" />槽位 0{{ index + 1 }}<small>{{ active ? '编辑中' : '未选择角色' }}</small>
+        <ArcadeIcon name="plus" :size="36" />槽位 0{{ index + 1 }}<small>{{ active ? '已选中此槽位' : '未选择角色' }}</small>
       </button>
       <button type="button" class="arc-btn arc-primary" @click="emit('edit', 'agent')">导入角色</button>
     </template>

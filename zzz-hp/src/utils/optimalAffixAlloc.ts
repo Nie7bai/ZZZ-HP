@@ -3428,14 +3428,14 @@ function eventAffixImpactReason(
       findLuminousAgentInTeam(ctx.panelContext.teamSlots, ctx.panelContext.agents),
     )
     if (teamHasRemiel) {
-      return `编辑中角色副词条变化可影响该事件（含蕾米埃尔攻击转模等全队增益，最大变化 ${maxDelta.toFixed(2)}）`
+      return `当前角色副词条变化可影响该事件（含蕾米埃尔攻击转模等全队增益，最大变化 ${maxDelta.toFixed(2)}）`
     }
-    return `编辑中角色副词条变化可影响该事件（最大变化 ${maxDelta.toFixed(2)}）`
+    return `当前角色副词条变化可影响该事件（最大变化 ${maxDelta.toFixed(2)}）`
   }
   if (line.kind === 'anomalyRelease' && line.total <= AFFIX_IMPACT_EPS) {
     return '异放倍率为 0 或未配置产生角色，当前无法计算异放伤害'
   }
-  return '不受编辑中角色副词条变化影响'
+  return '不受当前角色副词条变化影响'
 }
 
 /** 各伤害事件对编辑中角色副词条变化的敏感度 */

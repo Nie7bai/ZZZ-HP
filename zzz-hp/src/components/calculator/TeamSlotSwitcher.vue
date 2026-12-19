@@ -292,7 +292,7 @@ const identityChips = computed<IdentityChip[]>(() => {
 
 <template>
   <div class="team-slot-switcher">
-    <div class="slot-tabs" role="tablist" aria-label="编辑中角色">
+    <div class="slot-tabs" role="tablist" aria-label="角色切换">
       <div
         v-for="(slot, index) in teamSlots"
         :key="index"
@@ -336,7 +336,6 @@ const identityChips = computed<IdentityChip[]>(() => {
               :title="`当前使用${panelSourceLabelOf(index)}，可在「导入」的「面板来源」中切换`"
               >{{ panelSourceLabelOf(index) }}</span
             >
-            <span v-if="activeIndex === index" class="editing-dot">编辑中</span>
           </button>
         </div>
         <div
@@ -564,7 +563,6 @@ const identityChips = computed<IdentityChip[]>(() => {
   white-space: nowrap;
 }
 
-.editing-dot,
 .convert-dot {
   flex-shrink: 0;
   border-radius: 6px;
@@ -574,15 +572,6 @@ const identityChips = computed<IdentityChip[]>(() => {
   letter-spacing: 0.02em;
   padding: 0.1rem 0.38rem;
   line-height: 1.2;
-}
-
-.editing-dot {
-  border-color: rgba(201, 165, 92, 0.45);
-  background: rgba(201, 165, 92, 0.16);
-  color: #e8d5a8;
-}
-
-.convert-dot {
   margin-left: auto;
   border-color: rgba(126, 168, 200, 0.4);
   background: rgba(126, 168, 200, 0.14);
@@ -606,10 +595,6 @@ const identityChips = computed<IdentityChip[]>(() => {
   padding: 0.1rem 0.38rem;
   line-height: 1.2;
   white-space: nowrap;
-}
-
-.slot-btn:not(:has(.convert-dot)) .editing-dot {
-  margin-left: auto;
 }
 
 .slot-editor {
@@ -995,10 +980,6 @@ const identityChips = computed<IdentityChip[]>(() => {
 @media (max-width: 720px) {
   .slot-btn {
     font-size: 0.76rem;
-  }
-
-  .editing-dot {
-    display: none;
   }
 }
 </style>

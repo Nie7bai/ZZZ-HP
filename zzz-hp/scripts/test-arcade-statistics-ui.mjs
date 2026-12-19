@@ -29,6 +29,10 @@ try {
     await settle()
   }
   const dialogs = () => all('dialog[open]').map(el => el.getAttribute('aria-label'))
+  const currentRoleScore = all('.arc-score > div').find(el => el.textContent.includes('角色乙'))
+  assert.ok(currentRoleScore, '保留当前角色名与伤害')
+  assert.deepEqual([...currentRoleScore.querySelectorAll('b')].map(el => el.textContent), ['角色乙', '100'])
+  assert.doesNotMatch(currentRoleScore.textContent, /编辑中|选中/)
   const amounts = all('.arc-legend button b:first-of-type').map(el => Number(el.textContent.replaceAll(',', '')))
   assert.ok(amounts.length > 1 && amounts[0] > amounts[1])
   const breakdownHeader = one('.arc-breakdown > header')

@@ -84,12 +84,6 @@
   color: #6b511a !important;
 }
 
-.calculator-page.theme-light .team-slot-sticky .editing-dot {
-  border-color: color-mix(in srgb, #c9a55c 55%, #b7d3e8) !important;
-  background: color-mix(in srgb, #fff8ea 80%, #ffffff) !important;
-  color: #7a5a1f !important;
-}
-
 .calculator-page.theme-light .team-slot-sticky .convert-dot {
   border-color: #9fc4df !important;
   background: color-mix(in srgb, #e7f4fc 75%, #ffffff) !important;

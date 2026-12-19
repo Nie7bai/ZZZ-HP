@@ -166,10 +166,9 @@ main.calculator-page.calc-arcade {
   content: '0' counter(slot); font: italic 12px var(--arc-display); margin: 0 8px 0 4px; opacity: .62;
 }
 .calc-arcade .slot-tabs .slot-avatar { width: 37px; height: 37px; border: 1px solid #111 }
-.calc-arcade .slot-tabs .slot-btn :is(.panel-source-dot,.editing-dot,.convert-dot) {
+.calc-arcade .slot-tabs .slot-btn :is(.panel-source-dot,.convert-dot) {
   border: 0; border-radius: 20px; padding: 4px 8px; background: #161719; color: #f9f9f7; font-size: 11px;
 }
-.calc-arcade .slot-tabs .slot-btn .editing-dot { margin-left: auto; color: var(--arc-yellow) }
 .calc-arcade .slot-tabs .active .panel-source-dot { background: #0001; color: #252629 }
 .calc-arcade .team-slot-sticky .scheme-lib-actions {
   grid-column: 3; grid-row: 1; flex-direction: row; align-items: center;
@@ -430,7 +429,7 @@ main.calculator-page.calc-arcade {
 .calc-arcade input[type="checkbox"] { accent-color: #978013 }
 @media (max-width: 1420px) {
   .calc-arcade .slot-tabs .slot-btn { gap: 5px; font-size: 15px; padding-right: 7px }
-  .calc-arcade .slot-tabs .slot-btn :is(.editing-dot,.panel-source-dot,.convert-dot) { padding: 3px 5px; font-size: 10px }
+  .calc-arcade .slot-tabs .slot-btn :is(.panel-source-dot,.convert-dot) { padding: 3px 5px; font-size: 10px }
   .calc-arcade .slot-tabs .slot-name::before { display: none }
   .arc-switch button { padding-inline: 10px }
   .arc-toolbar nav { gap: 3px }
@@ -445,7 +444,6 @@ main.calculator-page.calc-arcade {
 @media (max-width: 1190px) {
   .calc-arcade .damage-page .team-slot-sticky { column-gap: 11px }
   .calc-arcade .slot-tabs .slot-avatar { width: 30px; height: 30px }
-  .calc-arcade .slot-tabs .slot-btn .editing-dot { display: none }
   .calc-arcade .slot-tabs .slot-btn.active { outline: 1px solid var(--arc-yellow) }
   .calc-arcade .arcade-brand span { display: none }
   .arc-key { gap: 4px 8px }

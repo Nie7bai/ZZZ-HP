@@ -36,7 +36,7 @@ const props = defineProps<{
   teamSlots: Array<Pick<TeamSlot, 'agentId'>>
   agents: Array<Pick<AgentBuffDoc, 'id' | 'name'> & { avatar_image?: string | null }>
   workspace?: CalculatorWorkspace
-  /** 编辑中角色的槽位；记录冻结态传 -1，此时不显示「编辑中角色」指标 */
+  /** 编辑中角色的槽位；记录冻结态传 -1，此时不显示「当前角色」指标 */
   activeSlotIndex: number
   resolveCalculationDetail?: (hitId: string) => SkillFlowCalculationDetail | null
   /** 记录只存数值，没有逐段乘区计算过程 */
@@ -394,7 +394,7 @@ function participants(line: SkillFlowDamageLine) {
         <div v-if="activeSlotIndex >= 0 && teamSlots[activeSlotIndex]?.agentId">
           <CalculatorAvatar :avatar-image="avatar(activeSlotIndex)" :name="agentName(teamSlots[activeSlotIndex]?.agentId)" />
           <b>{{ agentName(teamSlots[activeSlotIndex]?.agentId) }}</b>
-          <span>编辑中</span><b>{{ formatNum(currentTotal) }}</b>
+          <b>{{ formatNum(currentTotal) }}</b>
         </div>
         <div v-else-if="!frozen" class="arc-score-help">导入角色或载入已有方案后实时计算</div>
         <slot v-else name="snapshot" />
@@ -603,7 +603,7 @@ function participants(line: SkillFlowDamageLine) {
         <strong class="sf-stats-num team">{{ formatNum(teamTotal) }}</strong>
       </div>
       <div v-if="activeSlotIndex >= 0" class="sf-stats-metric">
-        <span class="sf-stats-label">编辑中角色</span>
+        <span class="sf-stats-label">当前角色</span>
         <strong class="sf-stats-num current">{{ formatNum(currentTotal) }}</strong>
         <span class="sf-stats-pct">{{ formatPct(currentTotal, teamTotal) }}</span>
       </div>
