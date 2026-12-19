@@ -3689,6 +3689,7 @@ defineExpose({ scrollToSection })
           :roles="comparisonRoles" :wengines="comparisonWeapons" :flows="comparisonFlows"
           :capture="captureComparisonInputs" :fingerprint="fingerprintComparisonInputs"
           :affix-preset="optimalAffixSectionRef?.captureComparisonAffixPreset"
+          :search-editor="optimalAffixSectionRef?.comparisonSearchEditor"
           @close="close"
         />
       </template>

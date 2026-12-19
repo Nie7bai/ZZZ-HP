@@ -376,7 +376,7 @@
 .arc-trial-setup > p { margin: 16px 18px 0 }
 .calc-arcade #flow-records .comparison-controls {
   display: flex; flex-wrap: wrap; flex: 1; min-height: 0; align-content: flex-start; gap: 12px;
-  padding: 18px; margin: 0; overflow: auto; border: none; border-radius: 0; font-size: 13px;
+  padding: 18px; margin: 0; overflow: auto; scrollbar-gutter: stable; border: none; border-radius: 0; font-size: 13px;
 }
 .calc-arcade #flow-records .comparison-controls > label { flex: 1 1 40%; flex-direction: column; align-items: stretch; gap: 5px; font-weight: 850 }
 .calc-arcade #flow-records .comparison-controls > label:nth-child(3) { flex-direction: row; align-items: center; flex-basis: 55%; white-space: nowrap }
@@ -946,6 +946,7 @@ body:has(.calc-arcade [data-section="stat"]) :is(.stat-value-tip,.info-tip) :is(
 .calc-arcade #flow-records .comparison-controls > label { min-width: 0; white-space: nowrap }
 .calc-arcade #flow-records .comparison-affix-options { display: grid; grid-template-columns: 1fr auto; gap: 12px 8px; align-items: center }
 .calc-arcade #flow-records .comparison-affix-options label { white-space: nowrap }
+.calc-arcade #flow-records .comparison-affix-options > label:first-child { grid-area: 1/1; align-self: start }
 .calc-arcade #flow-records .comparison-affix-options .arc-solver-btn {
   grid-area: 1/2; justify-self: end; display: flex; align-items: center; gap: 5px;
 }
@@ -999,4 +1000,56 @@ body:has(.calc-arcade [data-section="stat"]) :is(.stat-value-tip,.info-tip) :is(
 @container trial (min-width: 335px) and (max-width: 398px) {
   .arc-rank-options { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px }
   .calc-arcade #flow-records .fixed-comparison .comparison-controls .arc-rank-choice select { padding-inline: 4px; font-size: 11px }
+}
+
+/* 音擎与影画共用卡片的标题、选中色和间距。 */
+.arc-engine-setup { display:flex; flex-wrap:wrap; width:100%; gap:12px; align-items:center; border-top:1px solid var(--arc-rule); padding-block:6px 3px }
+.calc-arcade #flow-records .arc-engine-setup h5 { margin:0 auto 0 0; font-size:16px; font-weight:950; font-style:italic }
+.arc-engine-setup h5 small { font:650 12px "Microsoft YaHei",sans-serif; color:#62666b; margin-left:6px }
+.arc-engine-grid,.arc-refine-grid { display:grid; width:100%; gap:10px; grid-template-columns:repeat(2,minmax(0,1fr)) }
+.arc-refine-grid { grid-template-columns:repeat(5,minmax(0,1fr)) }
+.arc-engine-card,.arc-refine-grid > div { border:2px solid #161719; box-shadow:0 2px #161719; border-radius:14px; overflow:hidden; background:#fffefa }
+.arc-engine-name { display:flex; gap:6px; align-items:center; min-width:0; font-weight:750; white-space:nowrap }
+.arc-engine-name strong { font-weight:950; overflow:hidden; text-overflow:ellipsis }
+.arc-engine-name img,.arc-engine-name .calculator-avatar { width:26px; height:26px; border-radius:50%; flex:none; background:#252629 }
+.arc-engine-card .arc-engine-name,.arc-refine-grid strong { background:var(--arc-solid); border-bottom:1px solid #191a1c; padding:6px 8px }
+.calc-arcade #flow-records .fixed-comparison .arc-engine-name button { margin-left:auto; padding:0; min-width:23px; width:23px; min-height:23px; height:23px; font-size:17px; box-shadow:none }
+.calc-arcade #flow-records .arc-engine-card label { display:flex; padding:2px 9px; white-space:nowrap; color:#505359; font-size:12px; font-weight:800 }
+.arc-engine-card label + label { border-top:1px solid var(--arc-rule) }
+.calc-arcade #flow-records .fixed-comparison .comparison-controls .arc-engine-card select { flex:1; min-width:0; display:flex; justify-content:space-between; border:0; box-shadow:none; background:transparent !important; padding:5px; font-size:12px; min-height:29px }
+.calc-arcade #flow-records .arc-engine-card:focus-within { outline:2px solid #ffcf00 }
+.arc-refine-grid > div { padding-bottom:6px; font-size:12px; color:#53555b; text-align:center; font-weight:750 }
+.arc-refine-grid strong { display:block; margin-bottom:6px; font-size:14px; font-weight:900; color:#161719 }
+.arc-refine-grid > div:first-child { background:#17181a; color:var(--arc-yellow) }
+@container trial (min-width: 730px) { .arc-engine-grid { grid-template-columns:repeat(3,minmax(0,1fr)) } }
+@container trial (max-width: 420px) {
+  .arc-engine-grid { grid-template-columns:100% }
+  .arc-refine-grid { gap:5px }
+  .arc-refine-grid strong { padding-inline:0 }
+}
+.calc-arcade #flow-records .comparison-affix-options .arc-layer:has(.arc-search-editor) { width:min(710px,96vw) }
+.arc-search-editor fieldset { min-width:0; padding:0; border:0; margin:0 }
+.arc-search-editor p { color:#555960; font-size:13px; font-weight:750; margin:0 0 12px }
+.arc-search-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,162px),1fr)); gap:12px; margin-bottom:16px }
+.calc-arcade #flow-records .fixed-comparison .comparison-affix-options .arc-search-editor label { grid-area:auto; display:flex; flex-direction:column; align-items:stretch; gap:5px; min-width:0; font-weight:800; color:#191a1d }
+.calc-arcade #flow-records .fixed-comparison .arc-search-editor :is(input[type=number],select) { width:100%; max-width:100%; min-width:0; padding:6px 12px; justify-content:space-between; font-size:14px }
+.calc-arcade #flow-records .fixed-comparison .arc-search-editor .field-input-with-suffix:has(.field-suffix) input { padding-right:34px }
+.arc-search-editor .field-suffix { color:#44474a; right:13px; font-weight:900 }
+.arc-search-editor .modal-body { padding:0; overflow:visible }
+.arc-search-editor .modal-body h3 { display:inline-block; font-weight:950; font-style:italic; color:#17181a; font-size:16px }
+.arc-search-editor details { font-size:12px; color:#53565a; line-height:1.6 }
+.arc-search-editor summary { cursor:pointer; font-weight:750 }
+.arc-search-editor details:not([open]) { float:right }
+
+@media (max-height: 870px) {
+  @container trial (min-width: 455px) {
+    .arc-engine-setup { padding-block:4px 0; gap:6px }
+    .arc-engine-card { display:grid; grid-template-columns:40% minmax(0,1fr) }
+    .arc-engine-card .arc-engine-name { grid-column:1/-1; padding-block:3px }
+    .calc-arcade #flow-records .arc-engine-card label { padding:0 5px; gap:0; font-size:11px }
+    .arc-engine-card label + label { border-top:0; border-inline-start:1px solid var(--arc-rule) }
+    .arc-engine-card label:only-of-type { grid-column:1/-1 }
+    .calc-arcade #flow-records .fixed-comparison .comparison-controls .arc-engine-card select { padding:3px; min-height:27px }
+    .calc-arcade #flow-records .comparison-controls:has(.arc-engine-grid) { gap:6px; padding-block:7px }
+  }
 }

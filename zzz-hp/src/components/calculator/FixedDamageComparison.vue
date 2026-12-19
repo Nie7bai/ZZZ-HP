@@ -4,6 +4,9 @@ import { AFFIX_PHASE_LABELS, AFFIX_SEARCH_PRESET_LABELS } from '@/utils/affixOpt
 import { additionalPairs } from '@/utils/driveDiscBuild'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import EquipPickerModal from '@/components/calculator/EquipPickerModal.vue'
+import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
+import AffixSearchAdvancedModal from '@/components/calculator/AffixSearchAdvancedModal.vue'
+import type OptimalAffixAllocSection from '@/components/calculator/OptimalAffixAllocSection.vue'
 import ArcadeLayer from '@/components/calculator/ArcadeLayer.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import FlowCalculationDetail from '@/components/calculator/FlowCalculationDetail.vue'
@@ -35,6 +38,7 @@ const props = defineProps<{
   capture: (flowIds: readonly string[], contextSlot: number) => FixedDamageComparisonInputs
   fingerprint: (flowIds: readonly string[], contextSlot: number) => string
   affixPreset?: (agentId: string, mode: DamageComparisonOptimizationSettings['startFrom']) => Omit<DamageComparisonOptimizationSettings, 'startFrom'>
+  searchEditor?: InstanceType<typeof OptimalAffixAllocSection>['comparisonSearchEditor']
 }>()
 const emit = defineEmits<{ close: [] }>()
 type Status = { kind: 'done'; result: ReportResult } | { kind: 'failed'; reason: string } | { kind: 'stopped' }
@@ -44,6 +48,10 @@ const weaponRoleFilter = ref('')
 const weaponRarityFilter = ref('')
 const weaponItems = computed(() => props.wengines.filter(weapon => weapon.id !== 'none'))
 const addedWeaponIds = computed(() => rows.value.map(row => row.wengineId))
+const weaponCards = computed(() => rows.value.map(row => {
+  const weapon = weaponItems.value.find(item => item.id === row.wengineId)
+  return { row, avatar: weapon?.avatar_image, name: row.wengineId === 'none' ? '无音擎' : weapon?.name || row.wengineId }
+}))
 const weaponChipGroups = computed(() => [
   { label: '特性', chips: AGENT_ROLES.map(profession => ({
     id: 'role-' + profession, label: profession, active: weaponRoleFilter.value === profession,
@@ -582,29 +590,65 @@ function skillSummary(rowId: string) {
           <button type="button" @click="Array.from({ length: 7 }, (_, rank) => setRank(rank, true))">全选</button>
           <button type="button" @click="rows = []; baseline = ''">清空选择</button>
         </div>
-        <EquipPickerModal
-          v-else-if="testRole && mode === 'wengine'"
-          v-model:open="weaponPickerOpen"
-          :arcade="arcade"
-          title="添加音擎"
-          trigger-label="添加音擎"
-          search-placeholder="搜索音擎…"
-          empty-text="无匹配音擎"
-          :items="weaponItems"
-          :item-filter="filterWeaponItem"
-          :chip-groups="weaponChipGroups"
-          :disabled-ids="addedWeaponIds"
-          allow-none
-          none-label="无音擎"
-          multi-select
-          @chip-click="onWeaponChip"
-          @select-many="addWeapons"
-        />
-        <div v-if="mode === 'refine'" class="comparison-row">
+        <div v-else-if="testRole && mode === 'wengine'" :class="arcade ? 'arc-engine-setup' : 'classic-picker-wrap'">
+          <h5 v-if="arcade">音擎与流程 <small>已选 {{ rows.length }} 项</small></h5>
+          <EquipPickerModal
+            v-model:open="weaponPickerOpen"
+            :arcade="arcade"
+            title="添加音擎"
+            trigger-label="添加音擎"
+            search-placeholder="搜索音擎…"
+            empty-text="无匹配音擎"
+            :items="weaponItems"
+            :item-filter="filterWeaponItem"
+            :chip-groups="weaponChipGroups"
+            :disabled-ids="addedWeaponIds"
+            allow-none
+            none-label="无音擎"
+            multi-select
+            @chip-click="onWeaponChip"
+            @select-many="addWeapons"
+          />
+          <div v-if="arcade && rows.length" class="arc-engine-grid">
+            <div v-for="{ row, avatar, name } in weaponCards" :key="row.id" class="arc-engine-card">
+              <div class="arc-engine-name">
+                <CalculatorAvatar v-if="avatar" :avatar-image="avatar" :name="name" />
+                <strong :title="name">{{ name }}</strong>
+                <button type="button" :aria-label="'移除' + name" @click="removeRow(row.id)">×</button>
+              </div>
+              <label v-if="row.wengineId !== 'none'">精炼
+                <select v-model.number="row.refine" :aria-label="name + '的精炼'">
+                  <option v-for="level in 5" :key="level" :value="level">{{ level }} 精</option>
+                </select>
+              </label>
+              <label>流程
+                <select v-model="row.flowId" :aria-label="name + '的流程'">
+                  <option value="" disabled>请选择流程</option>
+                  <option v-if="row.flowId && !flows.some(flow => flow.id === row.flowId)" :value="row.flowId" disabled>原流程不可用</option>
+                  <option v-for="flow in flows" :key="flow.id" :value="flow.id">{{ flow.name }}</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </div>
+        <div v-if="arcade && mode === 'refine'" class="arc-engine-setup">
+          <template v-if="equippedComparisonWeapon">
+            <h5>精炼提升</h5>
+            <div class="arc-engine-name">
+              <CalculatorAvatar v-if="equippedComparisonWeapon.avatar_image" :avatar-image="equippedComparisonWeapon.avatar_image" :name="equippedComparisonWeapon.name" />
+              <strong>{{ equippedComparisonWeapon.name }}</strong>当前 {{ testRole?.refine }} 精
+            </div>
+            <div class="arc-refine-grid">
+              <div v-for="level in 5" :key="level"><strong>{{ level }} 精</strong>{{ level === 1 ? '基准' : '对比' }}</div>
+            </div>
+          </template>
+          <span v-else class="notice">请先给对比角色装备可用音擎。</span>
+        </div>
+        <div v-else-if="mode === 'refine'" class="comparison-row">
           <span v-if="equippedComparisonWeapon">{{ equippedComparisonWeapon.name }} · 精 1～5 · 使用角色配置面板</span>
           <span v-else class="notice">请先给对比角色装备可用音擎。</span>
         </div>
-        <div v-for="row in (mode === 'refine' || (arcade && mode === 'rank') ? [] : rows)" :key="row.id" class="comparison-row">
+        <div v-for="row in (!arcade && mode !== 'refine' ? rows : [])" :key="row.id" class="comparison-row">
           <strong>{{ rowName(row) }}</strong>
           <label v-if="mode === 'wengine' && row.wengineId !== 'none'">精炼
             <select v-model.number="row.refine">
@@ -636,14 +680,36 @@ function skillSummary(rowId: string) {
               <ArcadeIcon name="gear" :size="15" />求解设置
             </button>
             <ArcadeLayer :inline="!arcade" :open="settingsOpen" kind="sheet" title="求解设置" icon="gear" @close="settingsOpen = false">
-              <span v-if="optionPreset" class="solver-preset">{{ optionPreset.libraryName }} · {{ presetName }} · 属性约束 {{ optionPreset.attributeLimits?.length || 0 }} 项</span>
+              <div v-if="arcade && searchEditor && optionPreset" class="arc-search-editor">
+                <p>与配装分析共享，修改自动保存 · 属性约束 {{ optionPreset.attributeLimits?.length || 0 }} 项</p>
+                <fieldset :disabled="searchEditor.busy">
+                  <div class="arc-search-controls">
+                    <label>词条库
+                      <select :value="searchEditor.libraryId" @change="searchEditor.selectLibrary">
+                        <option v-for="lib in searchEditor.libraries" :key="lib.id" :value="lib.id">{{ lib.name }}</option>
+                      </select>
+                    </label>
+                    <label>搜索预设
+                      <select :value="searchEditor.preset" @change="searchEditor.changePreset">
+                        <option v-for="id in searchEditor.presets" :key="id" :value="id">{{ AFFIX_SEARCH_PRESET_LABELS[id] }}</option>
+                      </select>
+                    </label>
+                    <label v-if="optStart !== 'append'">每处冲突占用
+                      <input type="number" min="0" max="20" :value="optionPreset.extraCost" @change="searchEditor.setGameExtraCost(($event.target as HTMLInputElement).valueAsNumber)">
+                    </label>
+                  </div>
+                  <span v-if="searchEditor.error" role="alert">{{ searchEditor.error }}</span>
+                  <AffixSearchAdvancedModal inline open :mode="optStart" :preset="searchEditor.preset" :params="searchEditor.params" @update="searchEditor.update" />
+                </fieldset>
+              </div>
+              <span v-else-if="optionPreset" class="solver-preset">{{ optionPreset.libraryName }} · {{ presetName }} · 属性约束 {{ optionPreset.attributeLimits?.length || 0 }} 项</span>
               <div class="mode-guidance" aria-live="polite">
                 <h4 v-if="arcade">{{ theoryModeNames[optStart] }} · {{ budgetLabel(optStart) }} {{ optBudget || '—' }}</h4>
                   <div>{{ modeHelp[optStart] }}<template v-if="optStart === 'rebuild'"> 四件套 / 两件套 · {{ optionPreset?.locks }}</template></div>
-                  <div v-if="optStart !== 'append'">先从总预算扣除主副属性冲突占用，每处 {{ optionPreset?.extraCost ?? 1 }} 条，可在配装分析中调整。</div>
+                  <div v-if="optStart !== 'append'">先从总预算扣除主副属性冲突占用，每处 {{ optionPreset?.extraCost ?? 1 }} 条<template v-if="!arcade">，可在配装分析中调整</template>。</div>
                   <div>共 {{ rows.length }} 项。每项只调整对比角色，以所选流程的全队总伤害为目标。结果仅用于本次报告。</div>
                 </div>
-              <details v-if="optionPreset" :open="arcade || undefined" class="report-breakdown">
+              <details v-if="optionPreset && !(arcade && searchEditor)" class="report-breakdown">
                 <summary>查看求解设置</summary>
                 <p>在配装分析中修改。初筛 {{ optionPreset.initialCandidateThreshold }}，每组保底 {{ optionPreset.initialCandidateFloor }}，路线保留比例 {{ optionPreset.routeRetentionRatio }}，保留 {{ optionPreset.minRetainedRoutes }}～{{ optionPreset.maxRetainedRoutes }} 条。</p>
                 <p>拟合 {{ optionPreset.fitRounds }} 轮，精修 {{ optionPreset.polishPasses }} 轮。<template v-if="optStart !== 'append'">每个冲突占用 {{ optionPreset.extraCost }} 档。</template></p>
@@ -795,6 +861,7 @@ function skillSummary(rowId: string) {
 .comparison-head small, .result-head span { opacity: 0.76; font-size: 0.85em; margin-inline-start: 0.3em; }
 .comparison-controls { border: 1px solid color-mix(in srgb, currentColor 20%, transparent); border-radius: 0.5rem; padding: 0.7rem; min-width: 0; margin: 0; }
 .comparison-controls label, .comparison-actions label { display: inline-flex; gap: 0.3rem; align-items: center; max-width: 100%; }
+.classic-picker-wrap { display: contents; }
 .rank-selector, .comparison-row { width: 100%; }
 .comparison-affix-options { display: flex; align-items: center; flex-wrap: wrap; width: 100%; gap: 0.5em; padding-top: 0.5em; }
 .mode-guidance { flex-basis: 100%; line-height: 1.6; }

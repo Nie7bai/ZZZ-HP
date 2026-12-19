@@ -86,7 +86,7 @@ const slotRows = computed(() =>
       total,
       pct: formatPct(total, teamTotal.value),
       active: index === props.activeSlotIndex,
-      slices: damageComposition(stats.lines, typeDimension.value, mergeSmall.value).slices,
+      slices: orderedSlices(damageComposition(stats.lines, typeDimension.value, mergeSmall.value).slices),
     }
   }),
 )
@@ -147,9 +147,18 @@ const filterChips = computed(() => {
     })
   return chips
 })
+function orderedSlices(slices: SkillFlowDamageSlice[], totals?: Map<string, number>) {
+  if (!props.workspace) return slices
+  const weight = (slice: SkillFlowDamageSlice) => totals?.get(slice.id) ?? slice.ratio
+  return [...slices].sort((a, b) =>
+    Number(a.id === 'other') - Number(b.id === 'other') || weight(b) - weight(a))
+}
+
 const comparisonLegend = computed(() => {
-  const entries = slotRows.value.flatMap(row => row.slices.map(slice => [slice.id, slice] as const))
-  return [...new Map(entries).values()]
+  const slices = slotRows.value.flatMap(row => row.slices)
+  const totals = new Map<string, number>()
+  for (const slice of slices) totals.set(slice.id, (totals.get(slice.id) ?? 0) + slice.total)
+  return orderedSlices([...new Map(slices.map(slice => [slice.id, slice])).values()], totals)
 })
 function contributionColor(line: SkillFlowDamageLine) {
   const id = composition.value.idFor(line)
@@ -180,10 +189,8 @@ onMounted(() => {
   media?.addEventListener('change', syncWidth)
 })
 onBeforeUnmount(() => media?.removeEventListener('change', syncWidth))
-// 只重排新版图例，饼图扇区、配色和经典版的顺序沿用原数据。
-const rankedLegend = computed(() => [...typePieSlices.value].sort((a, b) => b.ratio - a.ratio))
 const dominantSlice = computed(() =>
-  typePieSlices.value.find((slice) => typeSliceSelected(slice.id)) ?? rankedLegend.value[0],
+  typePieSlices.value.find((slice) => typeSliceSelected(slice.id)) ?? typePieSlices.value[0],
 )
 
 function inspectSkill(id: string | null) {
@@ -339,7 +346,7 @@ function pieSliceViews(slices: SkillFlowDamageSlice[]): PieSliceView[] {
   })
 }
 
-const typePieSlices = computed(() => pieSliceViews(typeSlices.value))
+const typePieSlices = computed(() => pieSliceViews(orderedSlices(typeSlices.value)))
 const staggerPieSlices = computed(() => pieSliceViews(staggerSlices.value))
 
 const typeFilterActive = computed(() => Boolean(damageFilter.value.group))
@@ -553,7 +560,7 @@ function participants(line: SkillFlowDamageLine) {
             </div>
             <div :key="`${typeDimension}-${mergeSmall}-${analysisSlotIndex}`" class="arc-legend"
               role="group" :aria-label="dimensionLabel + '，按占比从高到低排列'">
-              <button v-for="slice in rankedLegend" :key="slice.id" type="button" :aria-pressed="typeSliceSelected(slice.id)"
+              <button v-for="slice in typePieSlices" :key="slice.id" type="button" :aria-pressed="typeSliceSelected(slice.id)"
                 @click="selectTypeSlice(slice.id)">
                 <i :style="{ background: chartColor(slice.id, slice.color) }" /><span>{{ slice.name }}</span>
                 <b>{{ formatNum(slice.total) }}</b><b>{{ percent(slice.ratio) }}</b>

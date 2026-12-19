@@ -4,6 +4,7 @@ import { AFFIX_SEARCH_PRESET_LABELS, searchDepthBounds, type AffixSearchParams, 
 
 const props = defineProps<{
   open: boolean
+  inline?: boolean
   mode: TheoryMode
   preset: AffixSearchPresetId
   params: AffixSearchParams
@@ -63,10 +64,10 @@ function change(field: Field, event: Event) {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-if="open" class="search-advanced-overlay" role="presentation" @mousedown.self="emit('close')">
-      <div class="search-advanced-modal" role="dialog" aria-modal="true" aria-label="理论求解 · 高级设置">
-        <header class="modal-header">
+  <Teleport to="body" :disabled="inline">
+    <div v-if="open" :class="inline ? 'arc-search-fields' : 'search-advanced-overlay'" role="presentation" @mousedown.self="emit('close')">
+      <div :class="{ 'search-advanced-modal': !inline }" :role="inline ? 'group' : 'dialog'" :aria-modal="inline ? undefined : true" aria-label="理论求解 · 高级设置">
+        <header v-if="!inline" class="modal-header">
           <h2>理论求解 · 高级设置</h2>
           <strong>{{ theoryModeNames[mode] }} · {{ AFFIX_SEARCH_PRESET_LABELS[preset] }}</strong>
           <button type="button" class="close-btn" aria-label="关闭" @click="emit('close')">×</button>
@@ -75,7 +76,8 @@ function change(field: Field, event: Event) {
         <div class="modal-body">
           <section v-for="section in sections.filter(s => !s.sets || mode === 'rebuild')" :key="section.title">
             <h3>{{ section.title }}</h3>
-            <p class="modal-note">{{ section.note }}</p>
+            <details v-if="inline"><summary>{{ section.title }}说明</summary>{{ section.note }}</details>
+            <p v-else class="modal-note">{{ section.note }}</p>
             <div class="field-grid">
               <label v-for="field in section.fields" :key="field[0]" class="field">
                 <span>{{ field[1] }}</span>
@@ -87,7 +89,7 @@ function change(field: Field, event: Event) {
               </label>
             </div>
           </section>
-          <p class="modal-note">修改后自动保存为自定义。候选不足、没有进一步提升或预算耗尽时会提前结束。</p>
+          <p v-if="!inline" class="modal-note">修改后自动保存为自定义。候选不足、没有进一步提升或预算耗尽时会提前结束。</p>
         </div>
       </div>
     </div>

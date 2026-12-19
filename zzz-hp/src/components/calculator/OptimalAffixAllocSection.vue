@@ -3294,7 +3294,22 @@ function captureComparisonAffixPreset(agentId: string, mode: Parameters<typeof t
     attributeLabels: Object.fromEntries(limitFields.map(field => [field.key, field.label])) }
 }
 
+const comparisonSearchEditor = computed(() => ({
+  params: affixSearchParams.value,
+  preset: affixSearchSettings.value.preset,
+  presets: SEARCH_PRESET_ORDER,
+  changePreset: onAffixSearchPresetChange,
+  update: setAffixSearchCustom,
+  libraryId: activeLibrary.value.id,
+  libraries: affixLibrarySession.snapshot.value.store.sets,
+  selectLibrary,
+  error: affixLibrarySession.error.value,
+  busy: solverBusy.value || affixLibrarySession.busy.value,
+  setGameExtraCost,
+}))
+
 defineExpose({
+  comparisonSearchEditor,
   captureComparisonAffixPreset,
   resolveFlowCalculationDetail(hitId: string) {
     if (!isSectionActive.value) return null
