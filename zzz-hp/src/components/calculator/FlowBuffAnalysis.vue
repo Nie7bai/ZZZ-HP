@@ -16,7 +16,9 @@ import {
   simulateEffectRemoval,
   type BuffSourceCategory,
 } from '@/utils/flowBuffAnalysis'
-import { buffStatDisplayLabel } from '@/utils/buffStatZones'
+import { buffStatDisplayLabel, buffStatLabelOf, buffStatUnitOf } from '@/utils/buffStatZones'
+import { formatElementFilterLabel } from '@/utils/buffEffect'
+import { formatZoneDecimal } from '@/utils/calcNumberFormat'
 
 const props = defineProps<{
   resolveFlowProblem?: () => string
@@ -51,6 +53,7 @@ const rows = computed(() => (report.value?.rows ?? []).map(row => {
     ...row,
     title: effect?.blockName || effect?.sourceLabel || row.providerName,
     avatar: effect?.providerAvatar,
+    element: effect ? formatElementFilterLabel(effect.effect) : '',
     slot: effect ? effect.providerSlot : parseSourceKeySlotIndex(row.sourceKey),
     category: buffSourceCategory(row.sourceKey || effect?.sourceKey || ''),
   }
@@ -83,7 +86,15 @@ const damageChange = computed(() => {
     restore: buffContributionRatio(before, after, 'restore'),
   }
 })
-const help = '覆盖率按当前伤害计算；不同增益可覆盖同一段伤害。全选只影响当前筛选结果，已选的其他项目保留。选择改变后自动一起重算，不把单项百分比相加，也不会修改方案。「移除」和当前伤害比，「加回」和移除后的伤害比。两者基准不同，百分比不只是正负号相反。基准为 0 时显示「—」。分析范围独立于排行筛选。'
+const help = '数值以实际生效为准，因招式或受益者不同而变化时显示范围。覆盖率按当前伤害计算；不同增益可覆盖同一段伤害。全选只影响当前筛选结果，已选的其他项目保留。选择改变后自动一起重算，不把单项百分比相加，也不会修改方案。「移除」和当前伤害比，「加回」和移除后的伤害比。两者基准不同，百分比不只是正负号相反。基准为 0 时显示「—」。分析范围独立于排行筛选。'
+
+function effectAmountLabel(stat: string, min: number, max: number) {
+  const unit = buffStatUnitOf(stat) === 'flat' ? '' : '%'
+  const format = (amount: number) => (amount > 0 ? '+' : '') + formatZoneDecimal(amount) + unit
+  const first = format(min)
+  const last = format(max)
+  return first === last ? first : first + ' 至 ' + last
+}
 
 function coverageLabel(value: number | null) {
   if (value == null) return '—'
@@ -234,7 +245,9 @@ onBeforeUnmount(cancel)
           <tbody>
             <tr v-for="row in visibleRows" :key="row.effectId" :class="{ 'arc-chosen': selectedIds.has(row.effectId) }">
               <td><strong>{{ row.title }}</strong>
-                <small>{{ row.providerName }} · {{ buffStatDisplayLabel(row.stat) }}</small>
+                <small>{{ row.providerName }} · <span v-if="row.element">{{ row.element }} </span>{{ buffStatLabelOf(row.stat) }}
+                  <b class="buff-effect-amount">{{ effectAmountLabel(row.stat, row.minAmount, row.maxAmount) }}</b>
+                </small>
               </td>
               <td>{{ row.count }}</td>
               <td>{{ formatInt(row.damage) }}</td>
@@ -303,6 +316,7 @@ onBeforeUnmount(cancel)
 }
 .buffs-inline .buff-summary { background: #292b30; border: 1px solid #18191c; }
 .buffs-inline .buff-summary-head { display: flex; align-items: center; gap: 8px; }
+.buff-effect-amount { font-weight: 850; color: inherit; font-variant-numeric: tabular-nums; }
 .buff-select { min-inline-size: 68px; block-size: 38px; white-space: nowrap; }
 .arc-table td:last-child, .arc-table th:last-child { text-align: center; }
 .analysis-toggle { display: flex; justify-content: space-between; width: 100%; padding: 10px; font: inherit; }

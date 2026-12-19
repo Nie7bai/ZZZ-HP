@@ -33,6 +33,7 @@ for (const mode of ['ordinary', 'extra-team', 'extra-slot']) {
   assert.equal(row.count, mode === 'extra-slot' ? 3 : 4, mode)
   const covered = analysis.lines[1].total + (mode === 'extra-slot' ? 0 : analysis.lines[2].total)
   assert.equal(row.damage, covered)
+  assert.deepEqual([row.minAmount, row.maxAmount], [500, 500], mode)
   assert.equal(row.coverage, covered / analysis.total)
   assert.ok(!report.rows.some(r => r.effectId.endsWith('unused')))
   const without = await simulateEffectRemoval(scope, runtime, [id], signal)
@@ -57,6 +58,21 @@ for (const mode of ['ordinary', 'extra-team', 'extra-slot']) {
     return { evaluation: { ...evaluation, effectRecords: [...evaluation.effectRecords, ...evaluation.effectRecords] } }
   } }
   assert.deepEqual(await analyzeBuffCoverage(scope, double, signal), report)
+  if (mode === 'ordinary') {
+    const varied = {
+      getHitDetail(hit) {
+        const evaluation = runtime.getHitDetail(hit).evaluation
+        return { evaluation: { ...evaluation, effectRecords: evaluation.effectRecords.map(record =>
+          record.effectId === id && record.status === 'applied'
+            ? { ...record, amount: hit.id === hits[1].id ? 500 : -25 }
+            : record) } }
+      },
+    }
+    const ranged = (await analyzeBuffCoverage(scope, varied, signal)).rows.find(row => row.effectId === id)
+    assert.deepEqual([ranged.minAmount, ranged.maxAmount], [-25, 500])
+    const exact = (await analyzeBuffCoverage(single, varied, signal)).rows.find(row => row.effectId === id)
+    assert.deepEqual([exact.minAmount, exact.maxAmount], [500, 500])
+  }
 }
 assert.equal(buffSourceCategory('drive-disc-1-4set-2pc'), '驱动盘套装')
 assert.equal(buffSourceCategory('wengine-0-refine'), '音擎')

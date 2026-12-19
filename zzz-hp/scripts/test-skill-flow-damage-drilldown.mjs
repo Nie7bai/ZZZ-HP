@@ -134,6 +134,7 @@ try {
   await mounted.clickText('[aria-label="增益来源"] button', f.agents[0].name)
   await mounted.clickText('[aria-label="角色增益分类"] button', '角色增益')
   assert.equal(mounted.all('.buffs-inline tbody tr').length, 2)
+  assert.deepEqual(mounted.all('.buff-effect-amount').map(el => el.textContent.trim()).sort(), ['+40%', '+500'])
   await mounted.clickText('.buff-select-all', '全选当前列表')
   assert.equal(mounted.all('.buff-select[aria-pressed="true"]').length, 2)
   await mounted.clickText('.buff-select-all', '取消当前全选')

@@ -12,6 +12,8 @@ export interface BuffCoverageRow extends Pick<EventEffectSummary, 'effectId' | '
   count: number
   damage: number
   coverage: number | null
+  minAmount: number
+  maxAmount: number
 }
 
 async function visitScope(scope: BuffAnalysisScope, signal: AbortSignal,
@@ -42,9 +44,20 @@ export async function analyzeBuffCoverage(scope: BuffAnalysisScope, runtime: Buf
     total += damage
     count += times
     for (const effect of Object.values(projectEventEffectRecords(detail.effectRecords))) {
-      if (!effect.recipients.some(r => r.status === 'applied' && r.amount !== 0)) continue
+      let minAmount = Infinity
+      let maxAmount = -Infinity
+      for (const recipient of effect.recipients) {
+        const amount = recipient.amount
+        if (recipient.status !== 'applied' || !Number.isFinite(amount) || amount === 0) continue
+        minAmount = Math.min(minAmount, amount)
+        maxAmount = Math.max(maxAmount, amount)
+      }
+      if (minAmount === Infinity) continue
       const { effectId, stat, providerName, sourceKey } = effect
-      const row = byEffect.get(effectId) ?? { effectId, providerName, stat, sourceKey, count: 0, damage: 0, coverage: null }
+      const row = byEffect.get(effectId) ?? { effectId, providerName, stat, sourceKey,
+        count: 0, damage: 0, coverage: null, minAmount, maxAmount }
+      row.minAmount = Math.min(row.minAmount, minAmount)
+      row.maxAmount = Math.max(row.maxAmount, maxAmount)
       row.count += times
       row.damage += damage
       byEffect.set(effectId, row)
