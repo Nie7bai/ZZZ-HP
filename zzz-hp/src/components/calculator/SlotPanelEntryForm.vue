@@ -230,7 +230,7 @@ function formatValue(key: keyof PanelStats, value: number | null) {
           <dl class="arc-tip-guide">
             <dt>面板导入</dt><dd>填写局外面板，或用截图识别填入。</dd>
             <dt>词条导入</dt><dd>填写词条数，或逐盘录入驱动盘。</dd>
-            <dt>确定导入</dt><dd>只保存当前方式的草稿。已有的另一份面板仍保留，可在「面板来源」切换。</dd>
+            <dt>保存范围</dt><dd>只保存当前方式的草稿。已有的另一份面板仍保留，可在「面板来源」切换。</dd>
           </dl>
         </InfoTip>
         <InfoTip v-else

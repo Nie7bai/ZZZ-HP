@@ -95,7 +95,7 @@ function changeLevel(key: 'rank' | 'wengineRefine', e: Event) {
         <footer class="lineup-actions">
           <span>{{ source ? AGENT_PANEL_SOURCE_LABELS[source] : '未导入面板' }}</span>
           <button type="button" class="arc-btn" @click="emit('panel')">面板</button>
-          <button type="button" class="arc-btn" :class="{ 'arc-primary': active }" @click="emit('edit', 'agent')">导入</button>
+          <button type="button" class="arc-btn" :class="{ 'arc-primary': active }" @click="emit('edit', 'agent')">编辑</button>
           <button type="button" class="lineup-remove" :aria-label="'移除' + agent.name" title="移除角色" @click="emit('remove')">
             <ArcadeIcon name="x" :size="16" />
           </button>
@@ -106,7 +106,7 @@ function changeLevel(key: 'rank' | 'wengineRefine', e: Event) {
       <button type="button" class="lineup-vacant" :aria-pressed="active" @click="emit('select')">
         <ArcadeIcon name="plus" :size="36" />槽位 0{{ index + 1 }}<small>{{ active ? '已选中此槽位' : '未选择角色' }}</small>
       </button>
-      <button type="button" class="arc-btn arc-primary" @click="emit('edit', 'agent')">导入角色</button>
+      <button type="button" class="arc-btn arc-primary" @click="emit('edit', 'agent')">添加</button>
     </template>
   </article>
 </template>

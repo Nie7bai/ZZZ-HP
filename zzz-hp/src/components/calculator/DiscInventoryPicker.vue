@@ -27,7 +27,7 @@ function select(piece: DriveDiscPiece) {
   if (owner(piece.id)) return
   draft.value = equipDisc(draft.value, piece)
   show.value = false
-  message.value = piece.slot + ' 号位已放入草稿，确定导入后生效'
+  message.value = piece.slot + (props.arcade ? ' 号位已放入草稿，确认角色配置后生效' : ' 号位已放入草稿，确定导入后生效')
 }
 function changed(piece: DriveDiscPiece) {
   const saved = records.value.get(piece.id)

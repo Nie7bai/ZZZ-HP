@@ -18,6 +18,7 @@ export type SlotPanelPreview = {
 }
 
 const props = defineProps<{
+  arcade?: boolean
   teamSlots: TeamSlot[]
   agents: AgentBuffDoc[]
   wengines: WengineBuffDoc[]
@@ -124,7 +125,7 @@ function panelSourceTitle(kind: AgentPanelSourceKind, index: number) {
   const current = panelSourceKindOf(index)
   return kind === current
     ? `当前生效：${AGENT_PANEL_SOURCE_LABELS[kind]}（卡片的局外/局内都取自这份）`
-    : `未生效：${AGENT_PANEL_SOURCE_LABELS[kind]}；在导入弹窗的「面板来源」里切换`
+    : `未生效：${AGENT_PANEL_SOURCE_LABELS[kind]}；在${props.arcade ? '编辑角色' : '导入弹窗'}的「面板来源」里切换`
 }
 
 /**
@@ -173,6 +174,7 @@ function finalPreviewFieldsFor(index: number) {
 
 const activeSlot = computed(() => props.teamSlots[props.activeIndex])
 const activeAgent = computed(() => (activeSlot.value ? agentOf(activeSlot.value) : undefined))
+const actionLabel = computed(() => props.arcade ? (activeAgent.value ? '编辑' : '添加') : '导入')
 const activeWengine = computed(() => (activeSlot.value ? wengineOf(activeSlot.value) : undefined))
 const activeFourPiece = computed(() =>
   activeSlot.value ? discOf(activeSlot.value.fourPieceDriveDiscId) : undefined,
@@ -251,7 +253,7 @@ const identityChips = computed<IdentityChip[]>(() => {
       key: 'wengine',
       tag: '音擎',
       text: '未佩戴',
-      hint: '未佩戴音擎：点右侧「导入」选择',
+      hint: `未佩戴音擎：点右侧「${actionLabel.value}」选择`,
       kind: 'wengine',
       warn: true,
     })
@@ -281,7 +283,7 @@ const identityChips = computed<IdentityChip[]>(() => {
       key: 'disc-none',
       tag: '驱动盘',
       text: pieces ? '散搭 ' + pieces + ' 件' : '未选',
-      hint: pieces ? '当前未凑齐套装' : '未选驱动盘：点右侧「导入」选择',
+      hint: pieces ? '当前未凑齐套装' : `未选驱动盘：点右侧「${actionLabel.value}」选择`,
       kind: 'disc',
       warn: !pieces,
     })
@@ -305,9 +307,9 @@ const identityChips = computed<IdentityChip[]>(() => {
             v-if="agentOf(slot)"
             type="button"
             class="slot-avatar-import"
-            :aria-label="'导入' + agentOf(slot)!.name + '的配置'"
+            :aria-label="(arcade ? '编辑' : '导入') + agentOf(slot)!.name + '的配置'"
             aria-haspopup="dialog"
-            title="打开该角色的导入"
+            :title="arcade ? '编辑角色' : '打开该角色的导入'"
             @click.stop="openAvatarImport(index)"
           >
             <CalculatorAvatar
@@ -333,7 +335,7 @@ const identityChips = computed<IdentityChip[]>(() => {
             <span
               v-if="panelSourceLabelOf(index)"
               class="panel-source-dot"
-              :title="`当前使用${panelSourceLabelOf(index)}，可在「导入」的「面板来源」中切换`"
+              :title="`当前使用${panelSourceLabelOf(index)}，可在「${arcade ? '编辑' : '导入'}」的「面板来源」中切换`"
               >{{ panelSourceLabelOf(index) }}</span
             >
           </button>
@@ -453,17 +455,19 @@ const identityChips = computed<IdentityChip[]>(() => {
           </label>
         </div>
       </template>
-      <p v-else class="empty-hint">当前槽位未配置角色，点「导入」选择角色、音擎、驱动盘和面板</p>
+      <p v-else class="empty-hint">{{ arcade ? '点「添加」配置角色' : '当前槽位未配置角色，点「导入」选择角色、音擎、驱动盘和面板' }}</p>
       <div class="editor-actions">
-        <button type="button" class="import-btn" @click="emit('import', activeIndex)">导入</button>
+        <button type="button" class="import-btn" @click="emit('import', activeIndex)">{{ actionLabel }}</button>
         <button
-          v-if="activeAgent"
+          v-if="arcade || activeAgent"
+          :disabled="!activeAgent"
           type="button"
           class="clear-btn"
           @click="emit('clear', activeIndex)"
         >
           移除
         </button>
+        <slot name="after-actions" />
       </div>
     </div>
   </div>

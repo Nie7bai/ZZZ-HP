@@ -127,6 +127,10 @@ const emit = defineEmits<{
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
+// 以进入时的槽位区分添加和编辑，切换预览对象时不改变按钮含义。
+const editingSlot = computed(() => !!props.teamSlots[props.activeSlot]?.agentId)
+const pickerTitle = computed(() => props.arcade ? (editingSlot.value ? '编辑角色' : '添加角色') : '导入预设')
+const confirmLabel = computed(() => props.arcade ? (editingSlot.value ? '确认修改' : '确认添加') : '确定导入')
 
 export type PresetTab = 'agent' | 'wengine' | 'disc' | 'panel'
 const activeTab = ref<PresetTab>('agent')
@@ -717,7 +721,7 @@ function compareDraft() {
   const slot=props.teamSlots[props.activeSlot]
   const draft=selected.value
   if (!slot?.discBuild?.individual || props.slotPanels?.[slot.agentId]?.active !== 'affixDerived') {
-    trialResult.value='请先确定导入原有逐盘配置，再试算换盘。'
+    trialResult.value = props.arcade ? '请先保存原有逐盘配置，再试算换盘。' : '请先确定导入原有逐盘配置，再试算换盘。'
     return
   }
   const levels=fillSkillTalentLevels(props.skillTalentLevelsByAgent?.[slot.agentId],slot.rank)
@@ -780,7 +784,7 @@ function confirm() {
       return
     }
     if (isPlaceholderExternalPanel(panel)) {
-      confirmHint.value = '请先填写或识别面板，再确定导入'
+      confirmHint.value = `请先填写或识别面板，再${confirmLabel.value}`
       return
     }
     external = panel
@@ -814,7 +818,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
 <template>
   <!-- Summary trigger button -->
   <button v-if="!hideTrigger" type="button" class="unified-trigger" @click="open = true">
-    <span class="trigger-label">导入</span>
+    <span class="trigger-label">{{ arcade ? (editingSlot ? '编辑' : '添加') : '导入' }}</span>
     <span class="trigger-hint">选择角色/武器/驱动盘/面板</span>
   </button>
 
@@ -826,16 +830,16 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
       ref="mask"
       :class="arcade ? 'arc-preset' : 'unified-overlay'"
       :role="arcade ? 'dialog' : 'presentation'"
-      :aria-label="arcade ? '导入预设' : undefined"
+      :aria-label="arcade ? pickerTitle : undefined"
       @cancel.prevent="open = false"
       @pointerdown="onMaskPointerDown"
       @click="onMaskClick"
     >
       <div :class="arcade ? 'arc-import-window' : 'unified-modal'"
-        :role="arcade ? undefined : 'dialog'" :aria-modal="arcade ? undefined : true" aria-label="导入预设">
+        :role="arcade ? undefined : 'dialog'" :aria-modal="arcade ? undefined : true" :aria-label="pickerTitle">
         <!-- Header -->
         <header class="modal-header">
-          <h2><ArcadeIcon v-if="arcade" name="team" :size="22" />导入预设</h2>
+          <h2><ArcadeIcon v-if="arcade" name="team" :size="22" />{{ pickerTitle }}</h2>
           <span v-if="arcade" class="preset-slot">槽位 0{{ activeSlot + 1 }} · {{ selectedAgent?.name || '未选择角色' }}</span>
           <button type="button" class="close-btn" aria-label="关闭" @click="open = false">&times;</button>
         </header>
@@ -1090,11 +1094,11 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
         <div v-if="activeTab === 'panel'" class="tab-panel tab-panel--panel">
           <div class="tab-grid-wrap tab-grid-wrap--panel">
             <div v-if="!selected.agentId" class="panel-locked-state" role="status">
-              <p class="panel-locked-title">面板暂不可导入</p>
+              <p class="panel-locked-title">{{ arcade ? '请先选择角色' : '面板暂不可导入' }}</p>
               <p class="panel-locked-desc">请先在「角色」Tab 选择代理人，再录入或识别局外面板。</p>
             </div>
             <div v-else-if="entryMode === null" class="panel-locked-state" role="status">
-              <p class="panel-locked-title">当前角色首次导入面板</p>
+              <p class="panel-locked-title">{{ arcade ? '首次录入角色面板' : '当前角色首次导入面板' }}</p>
               <p class="panel-locked-desc">
                 两种录入方式严格区分、独立保存<br />
                 请选一种：
@@ -1127,7 +1131,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                     </template>
                   </button>
                   <span v-if="!switchablePanelSources.length" class="panel-source-empty">
-                    还没有面板数据 —— 请在下方录入或截图识别后点「确定导入」
+                    还没有面板数据 —— 请在下方录入或截图识别后点「{{ confirmLabel }}」
                   </span>
                 </div>
                 <PanelScreenshotUploadSection
@@ -1166,7 +1170,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
               >
                 <DiscInventoryPicker v-if="!arcade && individual && open" v-model="buildDraft" :sets="driveDiscs"
                   :team="teamSlots" :active="activeSlot" :agents="agents" />
-                <DriveDiscEditor v-model="buildDraft" :sets="driveDiscs" :four="selected.fourPieceId"
+                <DriveDiscEditor v-model="buildDraft" :arcade="arcade" :sets="driveDiscs" :four="selected.fourPieceId"
                   :two="selected.twoPieceId" :elemental="draftAffixMains.slot5MainStat === 'dmgBonus'">
                   <template v-if="arcade && individual && open" #inventory>
                     <DiscInventoryPicker v-model="buildDraft" arcade :sets="driveDiscs"
@@ -1185,7 +1189,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
         <!-- Bottom bar -->
         <footer class="modal-footer">
           <div class="footer-summary">
-            <p class="summary-title">导入预览</p>
+            <p class="summary-title">{{ arcade ? '配置预览' : '导入预览' }}</p>
             <p class="summary-text">{{ summary }}</p>
             <p v-if="discIssue" class="summary-hint">{{ discIssue }}</p>
             <p v-else-if="confirmHint" class="summary-hint">{{ confirmHint }}</p>
@@ -1203,7 +1207,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
             </button>
             <button type="button" class="cancel-btn" @click="open = false">取消</button>
             <button type="button" class="confirm-btn" :disabled="!canConfirm || !!discIssue" @click="confirm">
-              确定导入
+              {{ confirmLabel }}
             </button>
           </div>
         </footer>

@@ -518,6 +518,35 @@ body:has(.calc-arcade :is([data-section="stat"],[data-section="team"])) .info-ti
   box-shadow: 0 5px #070809,0 16px 60px #0007; border-radius: 23px; padding: 0 20px 20px; font-size: 14px; overflow: hidden;
 }
 .arc-scheme-library .scheme-modal { width: min(1180px,96vw); height: min(88dvh,880px) }
+.arc-scheme-notice {
+  position: fixed; z-index: 1399; inset: auto auto 26px 50%; transform: translateX(-50%);
+  width: max-content; max-width: min(90vw,560px); margin: 0; padding: 10px 18px;
+  background: var(--arc-popup-bg); color: var(--arc-popup-text); border: var(--arc-popup-border);
+  border-radius: var(--arc-popup-radius); box-shadow: var(--arc-popup-shadow);
+  font-size: 14px; font-weight: 800; overflow-wrap: anywhere; pointer-events: none;
+}
+/* 保存状态和方案名只在预留宽度内更新，工具栏和卡片不随文字换行。 */
+.arc-scheme-library .scheme-modal .history-title-area { flex: 1 1 0; flex-wrap: nowrap }
+.arc-scheme-library .history-title-area h2, .arc-scheme-library .scheme-loaded-main .loaded-jump { flex: none; white-space: nowrap }
+.arc-scheme-library .history-title-area :is(.history-modal-desc,.scheme-header-message),
+.arc-scheme-library .scheme-loaded-main .loaded-description {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.arc-scheme-library .history-title-area .scheme-header-message { margin: 0; color: var(--arc-yellow) !important; font-weight: 800 }
+.arc-scheme-library .scheme-modal .scheme-toolbar .scheme-search { flex: 1 1 120px; min-width: 0; max-width: 288px }
+.arc-scheme-library .scheme-context-row .scheme-loaded-indicator { flex-wrap: nowrap; max-width: 72% }
+.arc-scheme-library .scheme-context-row .scheme-loaded-main { display: flex; align-items: center; white-space: nowrap }
+.arc-scheme-library .scheme-toolbar .scheme-update:disabled {
+  opacity: .5; cursor: not-allowed; background: #242629 !important; color: white !important;
+}
+.arc-scheme-library.scheme-confirm-overlay .scheme-confirm { display: flex; flex-direction: column }
+.arc-scheme-library .scheme-confirm .scheme-confirm-msg {
+  overflow: auto; font-size: 15px; line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere;
+}
+@media (max-width: 1024px) {
+  .arc-scheme-library .history-title-area:has(.scheme-header-message) .history-modal-desc { display: none }
+  .arc-scheme-library .scheme-modal .scheme-toolbar .save-btn { padding-inline: 9px; font-size: 12px }
+}
 :is(.arc-scheme-library,.arc-equip) :is(.history-modal-header,.scheme-confirm-title,.equip-picker-header) {
   background: var(--arc-head) !important; border-bottom: var(--arc-edge) !important;
   margin: 0 -20px 16px; padding: 14px 20px; gap: 12px; flex: none; color: #fff !important;
@@ -551,7 +580,11 @@ body:has(.calc-arcade :is([data-section="stat"],[data-section="team"])) .info-ti
 .arc-scheme-library :is(.card-del,.batch-bdel,.scheme-confirm-ok.danger,.scheme-confirm-cancel:hover) {
   background: #fff1ec !important; border-color: #aa675e !important; box-shadow: 0 2px #a46a62; color: #a4271c !important;
 }
-.arc-scheme-library .scheme-confirm-ok.danger { color: #fff !important; background: #ba3527 !important }
+.arc-scheme-library.scheme-confirm-overlay .scheme-confirm.danger { border-color: #08090a !important }
+.arc-scheme-library .scheme-confirm .scheme-confirm-ok.danger {
+  color: #fff !important; background: #ba3527 !important; border-color: #62120c !important;
+}
+.arc-scheme-library .scheme-confirm .scheme-confirm-ok.danger:hover { background: #cf3a2b !important }
 .arc-scheme-library :is(.scheme-confirm-msg,.scheme-meta,.dir-title,.scheme-stats,.scheme-time,.scheme-team,.bc-count,.scheme-breadcrumb,.scheme-lock,.scheme-loaded-main,.history-empty,.field-input,.scheme-lib-tab .tab-count) { color: #4b5057 !important }
 .arc-scheme-library :is(.scheme-confirm-hl,.scheme-name,.bc-seg.current,.batch-count) { color: #191a1d !important; font-weight: 900 }
 .arc-scheme-library .scheme-lib-tab:not(.active) .tab-count { color: #fff !important }
@@ -752,12 +785,20 @@ body:has(.calc-arcade :is([data-section="stat"],[data-section="team"])) .info-ti
   .arc-scheme-library.history-modal-overlay, .arc-equip.equip-picker-overlay { padding: 6px }
   .arc-scheme-library .history-modal.scheme-modal, .arc-equip .equip-picker-modal { width: 100%; height: 97dvh; max-height: 97dvh; padding: 0 12px 12px }
   :is(.arc-scheme-library,.arc-equip) :is(.history-modal-header,.equip-picker-header) { margin-inline: -12px; padding: 10px 12px; flex-wrap: wrap; gap: 8px; margin-bottom: 10px }
-  .arc-scheme-library .history-modal-header .history-title-area { flex: 1; min-width: 0; flex-wrap: wrap; gap: 5px }
-  .arc-scheme-library .history-modal-header .history-title-area .history-modal-desc { font-size: 10px }
+  .arc-scheme-library .history-modal-header .history-title-area { display: grid; grid-template-rows: auto 18px; min-width: 0; gap: 3px }
+  .arc-scheme-library .history-modal-header .history-title-area .history-modal-desc { font-size: 10px; margin: 0 }
   .arc-scheme-library .scheme-lib-tabs { order: 3; flex-basis: 100%; justify-content: space-around }
   .arc-scheme-library .scheme-lib-tab { flex: 1; font-size: 12px }
-  .arc-scheme-library .scheme-toolbar .scheme-search { flex-basis: 100%; min-width: 0 }
+  .arc-scheme-library .scheme-modal .scheme-toolbar .scheme-search { flex-basis: 100%; max-width: none }
   .arc-scheme-library .scheme-modal .save-btn { padding: 6px 9px; font-size: 12px }
+  .arc-scheme-library .scheme-context-row .scheme-loaded-indicator { flex-basis: 100%; max-width: 100% }
+}
+@media (max-width: 540px) {
+  .arc-scheme-library .scheme-modal .scheme-toolbar { display: grid; grid-template-columns: .9fr 1fr 1fr; gap: 6px }
+  .arc-scheme-library .scheme-modal .scheme-toolbar .scheme-search { grid-column: 1 / -1; width: 100% }
+  .arc-scheme-library .scheme-modal .scheme-toolbar .save-btn { padding-inline: 4px; text-align: center }
+  .arc-scheme-library .scheme-loaded-main :is(.loaded-label,.loaded-folder) { display: none }
+  .arc-scheme-library .scheme-loaded-indicator .loaded-clear { padding-inline: 7px; font-size: 12px }
 }
 @media (max-width: 380px) {
   .calc-arcade #flow-records .arc-buffs .buff-tabs { gap: 4px }

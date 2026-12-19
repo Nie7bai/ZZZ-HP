@@ -62,6 +62,7 @@ const emptyBangboo: BangbooBuffDoc = {
 }
 
 const props = defineProps<{
+  arcade?: boolean
   flowCalculationRuntime?: BuffCalculationRuntime
   configurationCalculationRuntime?: BuffCalculationRuntime
   teamSlots: TeamSlot[]
@@ -733,12 +734,13 @@ defineExpose({
           伤害计算
           <InfoTip
             label="伤害计算说明"
-            text="全队局外 / 词条 / 局内面板请在「导入」中录入与查看；悬停顶部槽位可预览局外与局内（随 Buff 增益实时更新）。此处仅结算伤害结果。"
+            :text="arcade ? '在顶部点「编辑」录入或查看面板。悬停角色槽位可预览局外与局内面板。' : '全队局外 / 词条 / 局内面板请在「导入」中录入与查看；悬停顶部槽位可预览局外与局内（随 Buff 增益实时更新）。此处仅结算伤害结果。'"
           />
         </h2>
         <!-- 没面板就不出伤害（所有者口径 2026-09-12）：给一句提示，别让人对着 0 猜 -->
         <p v-if="mainPanelMissing" class="section-desc panel-missing-hint" role="status">
-          当前角色还没有面板（局外面板为 0，伤害不计算）——请点顶部「导入」录入或截图识别后「确定导入」。
+          <template v-if="arcade">当前角色还没有面板，请点顶部「编辑」，录入或截图识别后点「确认修改」。</template>
+          <template v-else>当前角色还没有面板（局外面板为 0，伤害不计算）——请点顶部「导入」录入或截图识别后「确定导入」。</template>
         </p>
       </div>
     </header>

@@ -1745,6 +1745,21 @@ function assignAgent(agentId: string) {
   activeSlotData.value.agentId = agentId
 }
 
+function requestSlotRemoval(index: number) {
+  if (!props.arcade) return clearSlot(index)
+  const agent = agents.value.find(item => item.id === teamSlots[index]?.agentId)
+  if (!agent) return
+  historySectionRef.value?.confirmAlways({
+    title: '移除角色',
+    message: `确认移除「${agent.name}」？\n该角色的装备和面板将一并清除。`,
+    highlight: agent.name,
+    danger: true,
+    confirmText: '确认移除',
+  }, () => {
+    if (teamSlots[index]?.agentId === agent.id) clearSlot(index)
+  })
+}
+
 function clearSlot(index: number) {
   const slot = teamSlots[index]!
   const oldId = slot.agentId
@@ -2787,7 +2802,8 @@ async function overwriteHistoryEntry(id: string, expectedSchemeRevision?: number
       if (draft.panelState) lastSavedPanelState = cloneDraftAsPlainJson(draft.panelState)
     }
     const refreshed = await refreshCatalogSnapshot(true).then(() => true, () => false)
-    const message = !refreshed ? '已保存，但目录刷新失败，请点「刷新目录」' : `已用当前配置覆盖「${existing.name}」`
+    const message = !refreshed ? '已保存，但目录刷新失败，请点「刷新目录」'
+      : props.arcade ? `已更新「${existing.name}」` : `已用当前配置覆盖「${existing.name}」`
     historyMessage.value = message
     return { ok: true, message }
   } catch (error) {
@@ -3546,6 +3562,7 @@ defineExpose({ scrollToSection })
       </div>
       <TeamSlotSwitcher
         v-if="!topAreaCollapsed"
+        :arcade="arcade"
         :team-slots="teamSlots"
         :agents="agents"
         :wengines="wengines"
@@ -3556,12 +3573,24 @@ defineExpose({ scrollToSection })
         :convert-slot-indexes="convertSlotIndexes"
         @select="selectSlot"
         @import="openTeamPresetPicker"
-        @clear="clearSlot"
-      />
+        @clear="requestSlotRemoval"
+      >
+        <template v-if="arcade" #after-actions>
+          <button type="button" class="scheme-clear-btn" title="清空当前页面的全部配置，保留方案库存档"
+            @click="clearCurrentScheme">清空全部配置</button>
+        </template>
+      </TeamSlotSwitcher>
       <div class="scheme-lib-actions">
         <template v-if="!topAreaCollapsed">
+          <button v-if="arcade" type="button" class="arc-btn scheme-quick-btn"
+            :title="historySectionRef?.quickSaveTitle"
+            :disabled="!catalogSnapshot || historySectionRef?.saving"
+            @click="historySectionRef?.saveActiveScheme()">
+            {{ activeHistoryId ? '更新方案' : '保存方案' }}
+          </button>
           <button type="button" class="scheme-lib-btn" @click="openSchemeLibrary">方案库</button>
           <button
+            v-if="!arcade"
             type="button"
             class="scheme-clear-btn"
             title="清空当前页面配置，不删除方案库里的存档"
@@ -3681,7 +3710,7 @@ defineExpose({ scrollToSection })
       v-model:refine="bangbooRefine"
       @select="selectSlot"
       @edit="openTeamPresetPicker"
-      @remove="clearSlot"
+      @remove="requestSlotRemoval"
       @bangboo="selectBangboo"
     />
     <TeamBuilderSection
@@ -3901,6 +3930,7 @@ defineExpose({ scrollToSection })
 
     <PanelCalcSection
       v-show="panelCalcMode !== 'optimal' && (!arcade || workspaceSection === 'gear')"
+      :arcade="arcade"
       ref="panelCalcSectionRef"
       :flow-calculation-runtime="flowCalculationRuntime"
       :configuration-calculation-runtime="configurationCalculationRuntime"

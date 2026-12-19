@@ -250,7 +250,7 @@ async function onUploadTencentOcrJson(event: Event) {
           <InfoTip v-if="arcade" label="截图识别说明" title="截图识别">
             <dl class="arc-tip-guide">
               <dt>图片</dt><dd>使用米游社面板分享时导出的图片，也可直接选择 OCR 结果。</dd>
-              <dt>核对</dt><dd>识别结果先写入导入预览，点击「确定导入」后才生效。</dd>
+              <dt>核对</dt><dd>识别结果先填入配置预览，确认添加或修改角色后才生效。</dd>
             </dl>
           </InfoTip>
           <span v-if="embedded" class="section-title-note">
@@ -294,7 +294,7 @@ async function onUploadTencentOcrJson(event: Event) {
         @click="showRecognition = true">{{ recognitionError ? '查看错误' : '核对结果' }}</button>
       <span role="status">
         {{ recognizing ? recognitionStatus || '正在识别…' : recognitionError ? recognitionError :
-          recognitionResult ? (recognitionResult.warnings.length ? '识别完成，请核对提示' : '已填入导入预览') : '' }}
+          recognitionResult ? (recognitionResult.warnings.length ? '识别完成，请核对提示' : '已填入配置预览') : '' }}
       </span>
     </div>
     <ArcadeLayer v-if="!arcade || showRecognition" open :inline="!arcade" icon="list" kind="sheet"

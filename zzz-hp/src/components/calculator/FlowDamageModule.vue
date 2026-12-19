@@ -399,7 +399,7 @@ function participants(line: SkillFlowDamageLine) {
           <b>{{ agentName(teamSlots[activeSlotIndex]?.agentId) }}</b>
           <b>{{ formatNum(currentTotal) }}</b>
         </div>
-        <div v-else-if="!frozen" class="arc-score-help">导入角色或载入已有方案后实时计算</div>
+        <div v-else-if="!frozen" class="arc-score-help">添加角色或载入已有方案后实时计算</div>
         <slot v-else name="snapshot" />
       </div>
       <div class="arc-team">
@@ -486,7 +486,7 @@ function participants(line: SkillFlowDamageLine) {
           <ArcadeIcon name="pulse" :size="42" />
           <h4>{{ frozen ? '记录中没有可统计的招式' : '等待流程伤害' }}</h4>
           <template v-if="!frozen">
-            <p>{{ teamSlots.some(slot => slot.agentId) ? '添加招式并设定次数后，这里会按期望总伤排列。' : '载入已有方案，或先在顶部导入角色，再编排招式流程。' }}</p>
+            <p>{{ teamSlots.some(slot => slot.agentId) ? '添加招式并设定次数后，这里会按期望总伤排列。' : '载入已有方案，或先在顶部添加角色，再编排招式流程。' }}</p>
             <div>
               <button type="button" class="arc-btn arc-primary" @click="workspace.openLibrary()"><ArcadeIcon name="folder" />打开方案库</button>
               <button type="button" class="arc-btn" @click="workspace.navigate('flow')">编辑流程<ArcadeIcon name="upRight" /></button>

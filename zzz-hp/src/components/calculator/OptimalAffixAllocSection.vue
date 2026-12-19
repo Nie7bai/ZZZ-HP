@@ -3453,13 +3453,14 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
         </template>
         <template v-if="analysisTab === 'trial'">
           <GearLayout :arcade="!!workspace" settings="主属性试算" title="配装试算"
-            :context="mainAgent?.name + ' · 原配装 · 当前流程全部事件'" :hint="analysisTabs[1].hint"
+            :context="mainAgent?.name + ' · 原配装 · 当前流程全部事件'"
+            :hint="workspace ? '手动换主属性和两件套，保留原副词条。整张盘置换请到「编辑角色」的「逐盘录入」。' : analysisTabs[1].hint"
             summary="4 / 5 / 6 号位 · 两件套">
             <template #settings="{ close }">
               <div v-if="!workspace || !combinedMainStatPreview" class="benefit-step-row">
                 <h3 v-if="!workspace" class="block-title">主属性组合试算</h3>
                 <span class="ctl-spacer" />
-                <button type="button" class="ghost-btn" @click="close(); emit('open-import', mainSlotIndex)">打开角色导入</button>
+                <button type="button" class="ghost-btn" @click="close(); emit('open-import', mainSlotIndex)">{{ workspace ? '编辑角色' : '打开角色导入' }}</button>
               </div>
               <template v-if="combinedMainStatPreview">
                 <div class="combined-main-stat-card">
@@ -3468,7 +3469,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     <button type="button" class="reset-combination-btn" @click="resetCombinedMainStatDraft">
                       重置为当前
                     </button>
-                    <button v-if="workspace" type="button" class="ghost-btn" @click="close(); emit('open-import', mainSlotIndex)">角色导入 ↗</button>
+                    <button v-if="workspace" type="button" class="ghost-btn" @click="close(); emit('open-import', mainSlotIndex)">编辑角色 ↗</button>
                   </header>
 
                   <div class="main-stat-stack main-stat-stack--current">
@@ -3905,7 +3906,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <div v-if="workspace && solverIssue" :class="showAllocationResult && !replacing ? 'ag-warning' : 'ag-empty'" role="status">
                   <ArcadeIcon name="gear" :size="29" />
                   <strong>{{ solverIssue }}</strong>
-                  <button v-if="!solverBusy && replacing && comboUnavailableReason" type="button" class="ag-primary" @click="emit('open-import', mainSlotIndex)">打开角色导入</button>
+                  <button v-if="!solverBusy && replacing && comboUnavailableReason" type="button" class="ag-primary" @click="emit('open-import', mainSlotIndex)">编辑角色</button>
                 </div>
                 <p v-else-if="solverIssue" class="hint" role="status">{{ solverIssue }}</p>
                 <template v-if="replacing">
@@ -4704,7 +4705,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           <button type="button" class="reset-combination-btn" @click="resetCombinedMainStatDraft">
                             重置为当前
                           </button>
-                          <button v-if="workspace" type="button" class="ghost-btn" @click="emit('open-import', mainSlotIndex)">角色导入 ↗</button>
+                          <button v-if="workspace" type="button" class="ghost-btn" @click="emit('open-import', mainSlotIndex)">编辑角色 ↗</button>
                         </header>
 
                         <div class="main-stat-stack main-stat-stack--current">

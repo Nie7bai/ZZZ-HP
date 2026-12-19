@@ -531,7 +531,7 @@ watch(() => props.locateEffect, async id => {
               <h3 v-else>选择 Buff</h3>
               <button type="button" class="close-btn" aria-label="关闭" @click="close">×</button>
             </div>
-            <p v-if="arcade">只显示当前页对自身生效的增益。勾选即时生效，取消导入不会撤销这些调整。</p>
+            <p v-if="arcade">只显示当前页对自身生效的增益。勾选即时生效，取消角色编辑不会撤销这些调整。</p>
             <p v-else>按增益块或块内单条效果勾选；全队增益在一处取消后所有角色同步取消。</p>
             <div v-if="slotOptions?.length" class="slot-tabs">
               <button

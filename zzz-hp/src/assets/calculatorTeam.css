@@ -111,8 +111,23 @@
 }
 .lineup-identity i { height: .85em; width: 1px; background: #fff7 }
 .arc-lineup .lineup-badge {
-  position: absolute; right: 2.5%; top: 8%; padding: 3px 9px; font-size: .83em;
-  color: #111; background: var(--arc-solid); border: 1px solid #121212; border-radius: 20px;
+  position: absolute; right: 2.5%; top: 8%; display: grid; place-items: center;
+  width: 60px; height: 30px; font-size: 14px; line-height: 1;
+  color: #111; background: var(--arc-solid); border: 2px solid #121212; border-radius: 20px;
+  box-shadow: inset 0 2px #fff9, inset 0 -2px #da9b00, 0 2px #0a0b0c;
+}
+@container (max-height: 136px) {
+  .lineup-identity { margin-right: 60px }
+}
+@container (max-width: 340px) {
+  .arc-lineup .lineup-badge { width: 48px; height: 25px; font-size: 12px }
+  .lineup-identity { margin-right: 48px }
+}
+@container (max-width: 340px) and (min-height: 112px) {
+  .lineup-identity { margin-right: 0 }
+}
+@container (max-width: 270px) {
+  .lineup-identity span { font-size: 11px; gap: 4px; white-space: nowrap }
 }
 .lineup-kit {
   display: grid; grid-template-rows: 18% 27% 33% 22%; min-height: 0; min-width: 0;
@@ -278,7 +293,7 @@
   .lineup-portrait { padding-inline: 11px }
   .lineup-identity { display: flex; gap: 12px; align-items: center; max-width: calc(100% - 113px) }
   .lineup-identity span { flex: none; margin-top: 0 }
-  .arc-lineup .lineup-badge { top: 10px; padding: 3px 6px }
+  .arc-lineup .lineup-badge { top: 50%; transform: translateY(-50%) }
   .lineup-kit { padding: 4px 7px 9px; grid-template-columns: minmax(0,1.05fr) minmax(0,1fr); gap: 4px 7px; grid-template-rows: 30px 1fr }
   .lineup-actions { grid-area: 1 / 2; border: 0; justify-content: end }
   .lineup-actions span { display: none }

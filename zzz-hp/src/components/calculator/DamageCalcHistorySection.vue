@@ -131,6 +131,8 @@ interface PendingConfirm {
   onConfirm: () => void
 }
 const pendingConfirm = ref<PendingConfirm | null>(null)
+const cancelButton = ref<HTMLButtonElement | null>(null)
+let confirmTrigger: HTMLElement | null = null
 
 function escapeHtml(s: string) {
   return String(s)
@@ -299,6 +301,25 @@ const clipboard = ref<{
 
 // 同一弹窗一次只提交一项新建；写入成功后再选中真实卡片的名字。
 const creatingItem = ref(false)
+const overwriting = ref(false)
+const saving = computed(() => creatingItem.value || overwriting.value || packBusy.value)
+const quickSaveTitle = computed(() => {
+  const entry = loadedEntry()
+  if (entry) return `更新「${entry.name}」 · ${entry.folder || '根目录'}`
+  if (props.activeEntryId) return '当前方案不可用，请检查方案库'
+  return `保存到${currentFolder.value || '根目录'}，然后编辑方案名`
+})
+const actionNotice = ref('')
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+
+function reportAction(text: string) {
+  formMessage.value = text
+  if (!props.arcade || modalOpen.value) return
+  clearTimeout(noticeTimer)
+  actionNotice.value = text
+  noticeTimer = setTimeout(() => { actionNotice.value = '' }, 3000)
+}
+
 const saveNewSchemeButton = ref<HTMLButtonElement | null>(null)
 const toolbarMenu = ref<HTMLDetailsElement | null>(null)
 
@@ -400,6 +421,7 @@ function onMaskMouseUp(e: MouseEvent) {
   maskDownSelf = false
 }
 function openModal() {
+  actionNotice.value = ''
   modalOpen.value = true
   formMessage.value = ''
   openedForEventSave.value = false
@@ -409,7 +431,7 @@ function openModal() {
   void refreshStorageEstimate()
   void loadSharedSchemes()
   // 打开即重读目录快照：其他标签页的改动在这里生效，展示版本与数据库保持一致
-  void reloadCatalogSnapshot()
+  return reloadCatalogSnapshot()
 }
 
 /** 「刷新目录」入口：重读 IDB 目录快照后按界面展示的最新版本重新操作 */
@@ -640,23 +662,58 @@ function loadEntry(id: string) {
   )
 }
 
+/** 顶栏和库内按钮只认页面加载的 ID，不依赖当前目录、搜索结果或卡片顺序。 */
+async function saveActiveScheme() {
+  if (saving.value || pendingConfirm.value) return
+  if (!props.activeEntryId) {
+    // 新建后在真实卡片上改名，和库内「保存为新方案」一致。
+    if (modalOpen.value) return
+    const folder = currentFolder.value
+    const ready = await openModal()
+    if (!ready) formMessage.value = '读取方案库失败，请刷新目录后再保存'
+    else if (modalOpen.value && libraryTab.value === 'mine' && currentFolder.value === folder
+      && !props.activeEntryId && !saving.value) await saveCurrent()
+    return
+  }
+  const entry = loadedEntry()
+  if (!entry || props.saveConflict?.id === entry.id) {
+    if (!modalOpen.value) void openModal()
+    formMessage.value = entry && props.saveConflict ? props.saveConflict.message : '当前方案不可用，请刷新目录或保存为新方案'
+    return
+  }
+  overwriteEntry(entry)
+}
+
 function overwriteEntry(entry: SchemeListEntry) {
+  if (props.arcade && saving.value) return
   const id = entry.id
   const name = entry.name || '该方案'
+  const updateCurrent = props.arcade && id === props.activeEntryId
   // 卡片点击时冻结目标 ID 与界面展示的正文版本；确认期间的位置/正文变化由事务核对。
   const expected = displayedSchemeExpected(id)
   const expectedSchemeRevision = props.catalogSnapshot?.schemeRevisions[id] ?? 0
   confirmThen(
     {
-      title: '覆盖保存方案',
-      message: `确认用当前配置覆盖「${name}」？原方案将被替换。`,
-      danger: true,
+      title: updateCurrent ? '更新当前方案' : '覆盖保存方案',
+      message: updateCurrent
+        ? `确认更新「${name}」？\n将用当前配置覆盖「${entry.folder || '根目录'}」中的这份方案。`
+        : `确认用当前配置覆盖「${name}」？原方案将被替换。`,
+      confirmText: updateCurrent ? '确认更新' : '确认',
+      danger: !updateCurrent,
       highlight: name,
     },
     async () => {
-      formMessage.value = '正在覆盖…'
-      const result = await props.overwriteScheme(id, expectedSchemeRevision, expected)
-      formMessage.value = result.message || (result.ok ? '已覆盖' : '覆盖失败')
+      overwriting.value = true
+      formMessage.value = updateCurrent ? '正在更新…' : '正在覆盖…'
+      try {
+        const result = await props.overwriteScheme(id, expectedSchemeRevision, expected)
+        if (!result.ok && props.arcade && !modalOpen.value) void openModal()
+        reportAction(result.message || (result.ok ? '已覆盖' : '覆盖失败'))
+      } catch (error) {
+        reportAction(describeCatalogFailure(error))
+      } finally {
+        overwriting.value = false
+      }
     },
   )
 }
@@ -1011,19 +1068,24 @@ function jumpToLoadedFolder() {
   if (e) enterFolder(normFolder(e.folder || ''))
 }
 
-/** 清空当前页面上的方案配置（不删方案库条目） */
+const clearLabel = computed(() => props.arcade ? '清空全部配置' : '清空当前配置')
+/** 清空页面配置，不删除存档。1E 的全局清空始终先确认。 */
 function clearLoadedScheme() {
-  confirmThen(
+  const confirm = props.arcade ? confirmAlways : confirmThen
+  confirm(
     {
-      title: '清空当前配置',
-      message:
-        '确认清空当前页面的队伍、面板、额外 Buff、准备/流程和敌方配置？方案库里已保存的条目不会删除。',
-      confirmText: '清空当前配置',
+      title: clearLabel.value,
+      message: props.arcade
+        ? '队伍、邦布、面板、战斗条件和招式流程都会重置。\n方案库中已保存的方案不会受到影响。'
+        : '确认清空当前页面的队伍、面板、额外 Buff、准备/流程和敌方配置？方案库里已保存的条目不会删除。',
+      confirmText: clearLabel.value,
+      danger: props.arcade,
     },
     async () => {
       formMessage.value = '正在清空…'
       const result = await props.clearLoaded()
-      formMessage.value = result.message || (result.ok ? '已清空当前页面配置' : '清空失败')
+      const message = result.ok && props.arcade ? '已清空全部配置，方案库存档已保留' : result.message
+      reportAction(message || (result.ok ? '已清空当前页面配置' : '清空失败'))
     },
   )
 }
@@ -1290,8 +1352,14 @@ watch(
 watch(pendingConfirm, (pending) => {
   if (pending) {
     document.body.style.overflow = 'hidden'
+    if (props.arcade) {
+      confirmTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+      void nextTick(() => cancelButton.value?.focus({ preventScroll: true }))
+    }
     return
   }
+  confirmTrigger?.focus({ preventScroll: true })
+  confirmTrigger = null
   document.body.style.overflow = modalOpen.value ? 'hidden' : ''
 })
 
@@ -1301,6 +1369,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  clearTimeout(noticeTimer)
   window.removeEventListener('keydown', onKeydown)
   document.body.style.overflow = ''
 })
@@ -1309,6 +1378,10 @@ defineExpose({
   openModal,
   closeModal,
   clearLoadedScheme,
+  confirmAlways,
+  quickSaveTitle,
+  saving,
+  saveActiveScheme,
   /** 打开方案库并带提示（例如：请先新建方案再保存事件）；层级高于事件弹窗 */
   openModalWithHint(hint: string) {
     modalOpen.value = true
@@ -1363,7 +1436,7 @@ defineExpose({
           title="清空当前页面配置，不删除方案库里的存档"
           @click.stop="clearLoadedScheme"
         >
-          清空当前配置
+          {{ clearLabel }}
         </button>
       </div>
     </div>
@@ -1391,7 +1464,8 @@ defineExpose({
               方案库
               <InfoTip v-if="arcade" label="方案库说明" title="方案库">
                 <dl class="arc-tip-guide">
-                  <dt>保存</dt><dd>队伍和面板配置保存在当前浏览器的站点存储中。可按目录分组、搜索和整理。</dd>
+                  <dt>更新</dt><dd>「更新当前方案」保存到已加载的方案。搜索和切换目录不会改变更新目标。</dd>
+                  <dt>另存</dt><dd>「保存为新方案」在当前目录新建一份，保存在此浏览器中。</dd>
                   <dt>迁移</dt><dd>可导出全部方案，在其他浏览器中导入。</dd>
                   <dt>覆盖导入</dt><dd>会清空本机方案和自建招式，操作前请先备份。</dd>
                 </dl>
@@ -1399,7 +1473,8 @@ defineExpose({
               <InfoTip v-else label="方案库说明" text="保存当前队伍与面板配置为方案，支持目录分组、搜索、整理、导出 / 导入全部。导入会清空本机方案和自建招式。存储使用浏览器站点存储（IndexedDB）。" />
             </h2>
             <p v-if="storageUsageText" class="history-modal-desc">{{ storageUsageText }}</p>
-            <p v-if="formMessage || message" class="history-message scheme-header-message" role="status">
+            <p v-if="formMessage || message" class="history-message scheme-header-message" role="status"
+              :title="arcade ? formMessage || message : undefined">
               {{ formMessage || message }}
             </p>
             <p v-show="storageWarn" class="history-warn">浏览器站点存储接近额度，建议清理无用方案或「导出全部」备份于本地</p>
@@ -1489,9 +1564,12 @@ defineExpose({
             ref="saveNewSchemeButton"
             type="button"
             class="save-btn scheme-save-new"
-            :disabled="creatingItem || !catalogSnapshot"
+            :disabled="(arcade ? saving : creatingItem) || !catalogSnapshot"
             @click="saveCurrent"
           >保存为新方案</button>
+          <button v-if="arcade" type="button" class="save-btn scheme-update"
+            :disabled="saving || !activeEntryId" :title="activeEntryId ? quickSaveTitle : '请先加载或保存方案'"
+            @click="saveActiveScheme">更新当前方案</button>
           <button type="button" class="save-btn scheme-manage" :class="{ active: manageMode }" @click="toolbarMenu?.removeAttribute('open'); toggleManage()">
             {{ manageMode ? '退出整理模式' : '整理模式' }}
           </button>
@@ -1573,19 +1651,22 @@ defineExpose({
         </nav>
 
         <!-- 当前方案指示 -->
-        <div v-if="activeEntryId" class="scheme-loaded-indicator">
-          <div class="scheme-loaded-main">
-            当前方案：<b>{{ loadedEntry()?.name }}</b>
-            <span class="loaded-folder">
-              @ {{ loadedEntry()?.folder ? loadedEntry()?.folder : '根目录' }}
+        <div v-if="arcade || activeEntryId" class="scheme-loaded-indicator">
+          <div v-if="arcade && !activeEntryId" class="scheme-loaded-main">尚未载入方案</div>
+          <div v-else class="scheme-loaded-main" :title="arcade ? quickSaveTitle : undefined">
+            <span class="loaded-description">
+              <span class="loaded-label">当前方案：</span><b>{{ loadedEntry()?.name || (arcade ? '方案不可用' : '') }}</b>
+              <span v-if="!arcade || loadedEntry()" class="loaded-folder">
+                @ {{ loadedEntry()?.folder ? loadedEntry()?.folder : '根目录' }}
+              </span>
             </span>
             <button v-if="loadedEntry()" type="button" class="loaded-jump" @click="jumpToLoadedFolder">
               [跳转到目录]
             </button>
           </div>
-            <button type="button" class="loaded-clear" @click="clearLoadedScheme">
-              清空当前配置
-            </button>
+          <button type="button" class="loaded-clear" @click="clearLoadedScheme">
+            {{ clearLabel }}
+          </button>
         </div>
 
         </div>
@@ -1706,7 +1787,7 @@ defineExpose({
                   <button type="button" class="order-btn" title="后移" @click="moveOrder(entry.id, 1)">▼</button>
                 </div>
                 <div v-else class="scheme-actions">
-                  <button type="button" class="card-btn card-save" title="用当前配置覆盖此方案" @click="overwriteEntry(entry)">覆盖此方案</button>
+                  <button type="button" class="card-btn card-save" :disabled="arcade && saving" title="用当前配置覆盖此方案" @click="overwriteEntry(entry)">覆盖此方案</button>
                   <button type="button" class="card-btn card-load" @click="loadEntry(entry.id)">加载</button>
                   <button type="button" class="card-btn card-copy" @click="copyEntry(entry.id)">复制</button>
                   <button type="button" class="card-btn card-rename" @click="startRenameScheme(entry)">改名</button>
@@ -1826,8 +1907,9 @@ defineExpose({
     </div>
   </Teleport>
 
-  <!-- 确认框独立 Teleport：外层「清空当前配置」时方案库未打开也能看见 -->
+  <!-- 顶栏与队伍卡片也可独立唤起确认，不需要打开方案库。 -->
   <Teleport to="body">
+    <p v-if="arcade && actionNotice && !modalOpen && !pendingConfirm" class="arc-scheme-notice" role="status">{{ actionNotice }}</p>
     <div
       v-if="pendingConfirm"
       class="scheme-confirm-overlay"
@@ -1835,11 +1917,12 @@ defineExpose({
       @pointerdown="onMaskPointerDown"
       @click="onMaskClick"
     >
-      <div class="scheme-confirm" :class="{ danger: pendingConfirm.danger }">
+      <div class="scheme-confirm" :class="{ danger: pendingConfirm.danger }"
+        role="alertdialog" aria-modal="true" :aria-label="pendingConfirm.title" aria-describedby="scheme-confirm-message">
         <div v-if="pendingConfirm.title" class="scheme-confirm-title">{{ pendingConfirm.title }}</div>
-        <p class="scheme-confirm-msg" v-html="confirmMessageHtml()"></p>
+        <p id="scheme-confirm-message" class="scheme-confirm-msg" v-html="confirmMessageHtml()"></p>
         <div class="scheme-confirm-btns">
-          <button type="button" class="scheme-confirm-cancel" @click="closeConfirm">
+          <button ref="cancelButton" type="button" class="scheme-confirm-cancel" @click="closeConfirm">
             {{ pendingConfirm.cancelText || '取消' }}
           </button>
           <button

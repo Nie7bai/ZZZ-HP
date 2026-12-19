@@ -73,7 +73,7 @@ function sourceFor(i: number) {
     </table>
     <template #footer>
       <span>{{ subject === 'all' ? '黄色标记当前编辑角色' : sourceFor(subject) }} · — 表示无对应数据</span>
-      <button v-if="subject !== 'all'" type="button" class="arc-btn arc-primary" @click="$emit('edit', subject)">导入面板</button>
+      <button v-if="subject !== 'all'" type="button" class="arc-btn arc-primary" @click="$emit('edit', subject)">编辑面板</button>
     </template>
   </ArcadeLayer>
 </template>

@@ -10,7 +10,7 @@ import {
   type DriveDiscPiece,
 } from '@/utils/driveDiscBuild'
 
-defineProps<{ single?: boolean; sets: { id: string; name: string }[]; four: string; two: string; elemental: boolean }>()
+defineProps<{ arcade?: boolean; single?: boolean; sets: { id: string; name: string }[]; four: string; two: string; elemental: boolean }>()
 const draft = defineModel<DiscBuild>({ required: true })
 
 function detach(piece:DriveDiscPiece) {
@@ -87,7 +87,7 @@ function addSub(p: DriveDiscPiece) {
     <template v-else>
       <p v-if="!single">
         空位不计属性。副属性填强化次数，初始为
-        0。未满级请照盘面填写主属性，百分比填百分数。换盘会清空该位置的草稿，取消导入可放弃本次改动。
+        0。未满级请照盘面填写主属性，百分比填百分数。换盘会清空该位置的草稿，{{ arcade ? '点「取消」' : '取消导入' }}可放弃本次改动。
       </p>
       <div v-if="!single" class="line">
         <button
@@ -181,7 +181,7 @@ function addSub(p: DriveDiscPiece) {
         </fieldset>
       </article>
     </template>
-    <p v-if="!single">确定导入只保存当前方式。关闭后另一种方式的草稿会清空。</p>
+    <p v-if="!single">{{ arcade ? '确认时' : '确定导入' }}只保存当前方式。关闭后另一种方式的草稿会清空。</p>
   </section>
 </template>
 

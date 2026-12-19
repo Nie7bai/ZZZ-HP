@@ -177,15 +177,33 @@ main.calculator-page.calc-arcade {
 .calc-arcade .team-slot-sticky :is(.scheme-clear-btn, .scheme-fold-btn, .clear-btn) {
   border: none; color: #cccfd4; background: none; font-size: 13px; padding: 6px 2px; font-weight: 800;
 }
-.calc-arcade .team-slot-sticky :is(.scheme-clear-btn, .scheme-fold-btn, .clear-btn):hover { color: var(--arc-yellow) }
+.calc-arcade .team-slot-sticky .scheme-fold-btn:hover { color: var(--arc-yellow) }
+.calc-arcade .team-slot-sticky :is(.scheme-clear-btn,.clear-btn):is(:hover,:focus-visible) { color: #ff977b }
+.calc-arcade .team-slot-sticky .scheme-quick-btn:disabled { opacity: .6; cursor: wait }
+.calc-arcade .team-slot-sticky .editor-actions {
+  width: auto; flex: none; margin-left: auto; align-items: center; white-space: nowrap;
+}
+.calc-arcade .team-slot-sticky .editor-actions > button { flex: none }
+.calc-arcade .team-slot-sticky .clear-btn:disabled { visibility: hidden }
+.calc-arcade .team-slot-sticky .editor-actions .scheme-clear-btn {
+  position: relative; margin-left: 10px; padding-left: 18px;
+}
+.calc-arcade .editor-actions .scheme-clear-btn::before {
+  content: ''; position: absolute; left: 0; top: 18%; bottom: 18%; width: 1px; background: #ffffff45;
+}
 .calc-arcade .team-slot-sticky .scheme-fold-btn::before { content: '⌃'; margin-right: 5px; color: var(--arc-yellow) }
 .calc-arcade .team-slot-sticky.is-folded .scheme-fold-btn::before { content: '⌄' }
 .calc-arcade .team-slot-sticky .slot-editor {
   grid-column: 1 / -1; grid-row: 2; border: none; border-top: 1px solid #070707;
   border-radius: 0; background: linear-gradient(110deg,#292a2c,#1f2022);
-  padding: 10px var(--arc-pad); min-height: 64px; margin: 0 calc(-1 * var(--arc-pad));
+  padding: 10px var(--arc-pad); min-height: 64px; margin: 0 calc(-1 * var(--arc-pad)); flex-wrap: nowrap;
   box-shadow: inset 0 1px #fff1;
 }
+.calc-arcade .slot-editor :is(.editor-identity,.editor-controls,.identity-chips) { flex-wrap: nowrap }
+.calc-arcade .slot-editor :is(.empty-hint,.identity-title) { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.calc-arcade .slot-editor .identity-title { flex-shrink: 0; max-width: 45% }
+.calc-arcade .slot-editor .identity-chip { min-width: 0 }
+.calc-arcade .slot-editor .identity-chip .chip-tag { flex: none }
 .calc-arcade .team-slot-sticky .slot-editor .identity-title { color: #fff; font-size: 18px; font-style: italic; font-weight: 900 }
 .calc-arcade .team-slot-sticky .slot-editor .identity-chip:not(.is-warn) {
   padding: 6px 10px; background: #131416; border: 1px solid #050505; border-radius: 10px; color: #fff;
@@ -443,6 +461,9 @@ main.calculator-page.calc-arcade {
 }
 @media (max-width: 1190px) {
   .calc-arcade .damage-page .team-slot-sticky { column-gap: 11px }
+  .calc-arcade .team-slot-sticky .control .slider { width: clamp(60px,6.8vw,80px) }
+  .calc-arcade .team-slot-sticky .control em { min-width: 2em }
+  .calc-arcade .team-slot-sticky .slot-editor .identity-chip:not(.is-warn) { padding-inline: 5px }
   .calc-arcade .slot-tabs .slot-avatar { width: 30px; height: 30px }
   .calc-arcade .slot-tabs .slot-btn.active { outline: 1px solid var(--arc-yellow) }
   .calc-arcade .arcade-brand span { display: none }
@@ -459,6 +480,8 @@ main.calculator-page.calc-arcade {
   .arc-key { order: 1; width: 100% }
 }
 @media (max-width: 1040px) {
+  .calc-arcade .team-slot-sticky .editor-actions .scheme-clear-btn { margin-left: 4px; padding-left: 11px }
+  .calc-arcade .team-slot-sticky .slot-editor .identity-chip { gap: 3px; padding-inline: 4px }
   .arc-columns { grid-template-columns: minmax(0,1fr) }
   .arc-breakdown { position: static; max-height: none; scroll-margin-top: 122px }
   .arc-team .arc-key { display: none }
@@ -483,7 +506,9 @@ main.calculator-page.calc-arcade {
   .calc-arcade .slot-tabs .slot-btn { min-height: 36px; font-size: 13px }
   .calc-arcade .team-slot-sticky .scheme-lib-actions { gap: 6px }
   .calc-arcade .slot-editor .identity-chips { display: none }
-  .calc-arcade .team-slot-sticky :is(.scheme-lib-btn,.import-btn) { font-size: 12px; min-height: 31px; padding: 0 10px }
+  .calc-arcade .team-slot-sticky :is(.scheme-quick-btn,.scheme-lib-btn,.import-btn) { font-size: 12px; min-height: 31px; padding: 0 10px }
+  .calc-arcade .team-slot-sticky .identity-divider { display: none }
+  .calc-arcade .slot-editor .identity-title { max-width: 100% }
   .arc-summary { grid-template-columns: minmax(0,1fr); gap: 14px; padding: 17px }
   .arc-score { display: flex; flex-direction: column; align-items: center }
   .arc-score > strong, .arc-score > strong.compact { font-size: min(11cqw,48px); margin: 4px 0 7px }
@@ -491,13 +516,19 @@ main.calculator-page.calc-arcade {
   .arc-team .arc-key { display: flex }
   .arc-paper > header h3, .arc-team h3 { font-size: 15px }
 }
+@media (max-width: 389px) {
+  .calc-arcade .team-slot-sticky .control span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .calc-arcade .team-slot-sticky .editor-actions .import-btn { padding-inline: 7px }
+}
 @media (max-width: 720px) {
   .calc-arcade .damage-page .team-slot-sticky { grid-template-columns: auto minmax(0,1fr) auto; column-gap: 8px }
   .calc-arcade .arcade-brand strong { font-size: 18px; line-height: 25px }
   .calc-arcade .team-slot-sticky .slot-tabs { grid-column: 1/-1; grid-row: 2; padding: 3px; gap: 4px }
   .calc-arcade .team-slot-sticky .slot-editor { grid-row: 3; flex-direction: row; flex-wrap: nowrap; padding-block: 5px; min-height: 42px; gap: 6px }
   .calc-arcade .team-slot-sticky .slot-editor .editor-identity { display: none }
-  .calc-arcade .team-slot-sticky .editor-actions { display: flex; width: auto; margin-left: auto; flex: none; gap: 5px }
+  .calc-arcade .team-slot-sticky .editor-actions { gap: 5px }
   .calc-arcade .team-slot-sticky .editor-controls { flex: 1; flex-wrap: nowrap; gap: 8px; min-width: 0 }
   .calc-arcade .team-slot-sticky .control { flex: 1; gap: 3px; min-width: 0; font-size: 11px }
   .calc-arcade .team-slot-sticky .control :is(span,em) { font-size: 11px; min-width: unset }
