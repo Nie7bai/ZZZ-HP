@@ -30,6 +30,8 @@ const props = defineProps<{
 }>()
 
 const open = ref(false)
+// 在支持自定义 select 的浏览器中，单独截断选中项，保留原生菜单里的完整招式名。
+const customScopePicker = typeof window !== 'undefined' && 'HTMLSelectedContentElement' in window
 const hitId = ref('')
 const scope = computed(() => ({
   single: Boolean(hitId.value),
@@ -42,8 +44,9 @@ const report = shallowRef<Awaited<ReturnType<typeof analyzeBuffCoverage>>>()
 const without = ref<number>()
 const pending = ref<'coverage' | 'removal' | ''>('')
 const error = ref('')
-const source = ref<number | 'other' | null>(null)
-const category = ref<BuffSourceCategory | null>(null)
+type Source = number | 'other'
+const sources = ref<Source[]>([])
+const selectedCategories = ref<BuffSourceCategory[]>([])
 const selected = ref<string[]>([])
 const selectedIds = computed(() => new Set(selected.value))
 const people = computed(() => props.team?.flatMap((person, slot) => person ? [{ name: person.name, slot }] : []) ?? [])
@@ -58,13 +61,20 @@ const rows = computed(() => (report.value?.rows ?? []).map(row => {
     category: buffSourceCategory(row.sourceKey || effect?.sourceKey || ''),
   }
 }))
+// 同一行的筛选项取并集，来源与分类取交集。筛选不改变下方参与试算的效果。
 const sourceRows = computed(() => rows.value.filter(row => {
-  if (source.value === null) return true
-  if (source.value === 'other') return !people.value.some(person => person.slot === row.slot)
-  return row.slot === source.value
+  if (!sources.value.length) return true
+  const owner = people.value.find(person => person.slot === row.slot)
+  return sources.value.includes(owner?.slot ?? 'other')
 }))
-const categories = computed(() => buffSourceCategories.filter(name => sourceRows.value.some(row => row.category === name)))
-const visibleRows = computed(() => sourceRows.value.filter(row => !category.value || row.category === category.value))
+const availableCategories = computed(() => new Set(sourceRows.value.map(row => row.category)))
+const categories = computed(() => {
+  // 新版保留本范围内所有分类的位置，所选来源没有的分类只置灰。
+  const pool = props.inline ? sourceRows.value : rows.value
+  return buffSourceCategories.filter(name => pool.some(row => row.category === name))
+})
+const visibleRows = computed(() => sourceRows.value.filter(row =>
+  !selectedCategories.value.length || selectedCategories.value.includes(row.category)))
 const singleSelection = computed(() => selected.value.length === 1
   ? rows.value.find(row => row.effectId === selected.value[0])
   : undefined)
@@ -72,9 +82,7 @@ const visibleIds = computed(() => visibleRows.value.map(row => row.effectId))
 const allVisibleSelected = computed(() => visibleIds.value.length > 0
   && visibleIds.value.every(id => selectedIds.value.has(id)))
 const formatInt = (value: number) => Math.round(value).toLocaleString('en-US')
-const sourceName = computed(() => typeof source.value === 'number'
-  ? people.value.find(person => person.slot === source.value)?.name
-  : undefined)
+const sourceName = computed(() => people.value.find(person => person.slot === sources.value[0])?.name)
 const damageChange = computed(() => {
   if (!report.value || without.value === undefined) return undefined
   const before = report.value.total
@@ -110,9 +118,20 @@ function contributionLabel(value: number | null) {
   return (value > 0 ? '+' : value < 0 ? '−' : '') + percent
 }
 
-function setSource(value: typeof source.value) {
-  source.value = value
-  category.value = null
+function toggleFilter<T>(current: T[], value: T | null): T[] {
+  if (value === null) return []
+  if (props.inline) return [value]
+  return current.includes(value) ? current.filter(item => item !== value) : [...current, value]
+}
+
+function setSource(value: Source | null) {
+  sources.value = toggleFilter(sources.value, value)
+  selectedCategories.value = props.inline ? [] :
+    selectedCategories.value.filter(name => availableCategories.value.has(name))
+}
+
+function setCategory(value: BuffSourceCategory | null) {
+  selectedCategories.value = toggleFilter(selectedCategories.value, value)
 }
 
 function openAnalysis() {
@@ -182,7 +201,7 @@ async function run(kind: 'coverage' | 'removal') {
 
 watch([open, hitId, () => props.analysis, () => props.runtime], () => {
   clearSelection()
-  category.value = null
+  selectedCategories.value = []
   if (hitId.value && !scope.value.lines.length) {
     hitId.value = ''
     return
@@ -190,7 +209,11 @@ watch([open, hitId, () => props.analysis, () => props.runtime], () => {
   void run('coverage')
 })
 watch(people, value => {
-  if (typeof source.value === 'number' && !value.some(person => person.slot === source.value)) setSource(null)
+  const valid = sources.value.filter(source => source === 'other' || value.some(person => person.slot === source))
+  if (valid.length !== sources.value.length) {
+    sources.value = valid
+    selectedCategories.value = selectedCategories.value.filter(name => availableCategories.value.has(name))
+  }
 })
 onBeforeUnmount(cancel)
 </script>
@@ -204,11 +227,30 @@ onBeforeUnmount(cancel)
   </button>
 
   <ArcadeLayer v-if="open" open title="增益分析" icon="buff" :inline="inline" @close="open = false">
+    <template v-if="!inline" #actions>
+      <InfoTip label="增益分析说明" title="增益分析">
+        <dl class="arc-tip-guide">
+          <dt>范围</dt><dd>查看全队流程或某一次命中。排行筛选不会影响这里。</dd>
+          <dt>筛选</dt><dd>来源和分类均可多选。再次点击取消，取消最后一项后该行恢复「全部」。</dd>
+          <dt>数值</dt><dd>显示实际生效值。不同招式或角色的数值不同时，显示最小值到最大值。</dd>
+          <dt>覆盖率</dt><dd>受这条增益影响的伤害占所选范围总伤害的比例。多条增益可覆盖同一击。</dd>
+          <dt>全选</dt><dd>只改变当前列表的选择，其他筛选下的已选项会保留。</dd>
+          <dt>试算</dt><dd>所有已选增益一起移除，自动重算，不改方案。单项贡献不能直接相加。</dd>
+          <dt>移除</dt><dd>以当前伤害为基准，看移除后变化了多少。</dd>
+          <dt>加回</dt><dd>以移除后的伤害为基准，看加回后变化了多少。基准为零时显示「—」。</dd>
+        </dl>
+      </InfoTip>
+      <span class="buff-tally" aria-live="polite">列表 {{ visibleIds.length }} 项 · 共选 {{ selected.length }} 项</span>
+    </template>
     <div class="arc-buffs" :class="{ 'buffs-inline': inline }">
       <div class="buff-controls">
         <div class="buff-heading">
-          <InfoTip label="增益分析说明" title="增益分析" :text="help" />
-          <select v-model="hitId" aria-label="增益分析范围">
+          <InfoTip v-if="inline" label="增益分析说明" title="增益分析" :text="help" />
+          <span v-else class="buff-filter-label">范围</span>
+          <select v-model="hitId" aria-label="增益分析范围" :autofocus="!inline">
+            <component v-if="!inline && customScopePicker" :is="'button'" type="button">
+              <component :is="'selectedcontent'" />
+            </component>
             <option value="">全队 · 全流程</option>
             <option v-for="line in analysis.lines" :key="line.hit.id" :value="line.hit.id">
               第 {{ line.flowEntryIndex + 1 }} 项 · {{ team?.[line.slotIndex]?.name || '槽位 ' + (line.slotIndex + 1) }} · {{ line.hit.skill.name }}（单次）
@@ -219,28 +261,27 @@ onBeforeUnmount(cancel)
             {{ allVisibleSelected ? '取消当前全选' : '全选当前列表' }}
           </button>
         </div>
-        <nav v-if="people.length" class="arc-tabs buff-tabs" aria-label="增益来源">
-          <button type="button" :aria-pressed="source === null" @click="setSource(null)">全部</button>
+        <nav v-if="people.length || !inline" class="arc-tabs buff-tabs" aria-label="增益来源">
+          <span v-if="!inline" class="buff-filter-label">来源</span>
+          <button type="button" :aria-pressed="!sources.length" @click="setSource(null)">全部</button>
           <button v-for="person in people" :key="person.slot" type="button"
-            :aria-pressed="source === person.slot" @click="setSource(person.slot)">{{ person.name }}</button>
-          <button type="button" :aria-pressed="source === 'other'" @click="setSource('other')">其他来源</button>
+            :aria-pressed="sources.includes(person.slot)" @click="setSource(person.slot)">{{ person.name }}</button>
+          <button type="button" :aria-pressed="sources.includes('other')" @click="setSource('other')">其他来源</button>
         </nav>
-        <nav v-if="typeof source === 'number' && categories.length" class="arc-tabs buff-tabs buff-subtabs" aria-label="角色增益分类">
-          <button type="button" :aria-pressed="category === null" @click="category = null">全部</button>
-          <button v-for="name in categories" :key="name" type="button" :aria-pressed="category === name"
-            @click="category = name">{{ name }}</button>
+        <nav v-if="!inline || (typeof sources[0] === 'number' && categories.length)" class="arc-tabs buff-tabs buff-subtabs" aria-label="角色增益分类">
+          <span v-if="!inline" class="buff-filter-label">分类</span>
+          <button type="button" :aria-pressed="!selectedCategories.length" @click="setCategory(null)">全部</button>
+          <button v-for="name in categories" :key="name" type="button" :aria-pressed="selectedCategories.includes(name)"
+            :disabled="!availableCategories.has(name)" @click="setCategory(name)">{{ name }}</button>
         </nav>
-        <h4>{{ sourceName ? sourceName + '的增益' : source === 'other' ? '其他来源' : '全部增益' }}</h4>
+        <h4 v-if="inline">{{ sourceName ? sourceName + '的增益' : sources[0] === 'other' ? '其他来源' : '全部增益' }}</h4>
         <p v-if="problem || skipped" class="arc-explain" role="status">
           {{ problem }}<template v-if="skipped"> 未结算 {{ skipped }} 段，不计入分析。</template>
         </p>
       </div>
 
       <div class="arc-buff-list">
-        <p v-if="!scope.lines.length" class="arc-explain">当前没有已结算的出手。</p>
-        <p v-else-if="pending === 'coverage'" class="arc-explain" role="status">正在读取命中详情…</p>
-        <p v-else-if="!visibleRows.length && !error" class="arc-explain">当前筛选下没有生效的增益。</p>
-        <table v-if="visibleRows.length" class="arc-table">
+        <table v-if="!inline || visibleRows.length" class="arc-table">
           <thead><tr><th>增益效果</th><th>生效次数</th><th>覆盖伤害</th><th>覆盖率</th><th>选择</th></tr></thead>
           <tbody>
             <tr v-for="row in visibleRows" :key="row.effectId" :class="{ 'arc-chosen': selectedIds.has(row.effectId) }">
@@ -262,10 +303,18 @@ onBeforeUnmount(cancel)
             </tr>
           </tbody>
         </table>
+        <p v-if="!scope.lines.length" class="arc-explain">当前没有已结算的出手。</p>
+        <p v-else-if="pending === 'coverage'" class="arc-explain" role="status">正在读取命中详情…</p>
+        <p v-else-if="!visibleRows.length && !error" class="arc-explain">当前筛选下没有生效的增益。</p>
       </div>
 
-      <section v-if="pending === 'removal' || damageChange || error" class="buff-result" aria-live="polite">
-        <p v-if="pending === 'removal'" class="arc-explain" role="status">试算中…</p>
+      <section v-if="!inline || pending === 'removal' || damageChange || error" class="buff-result" aria-live="polite">
+        <div v-if="!inline && !damageChange && !error" class="buff-placeholder">
+          <ArcadeIcon name="buff" :size="24" />
+          <strong>{{ pending === 'removal' ? '正在试算…' : '移除试算' }}</strong>
+          <span>{{ pending === 'removal' ? '正在一起移除所选的 ' + selected.length + ' 项增益。' : '选择增益即可查看伤害变化。切换筛选会保留已选项。' }}</span>
+        </div>
+        <p v-else-if="pending === 'removal'" class="arc-explain" role="status">试算中…</p>
         <p v-if="error" class="arc-explain" role="alert">{{ error }}
           <button type="button" class="arc-btn" @click="run(report ? 'removal' : 'coverage')">重试</button>
         </p>

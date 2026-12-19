@@ -375,8 +375,13 @@ function participants(line: SkillFlowDamageLine) {
       <div class="arc-score">
         <div>
           <h3>全队期望伤害</h3>
+          <InfoTip label="统计口径" title="全队期望伤害">
+            <dl class="arc-tip-guide">
+              <dt>总伤</dt><dd>按流程中的伤害归属汇总，与词条计算的总伤口径一致。</dd>
+              <dt>角色占比</dt><dd>只看角色名下的伤害。辅助角色带来的增伤可在「增益分析」中查看。</dd>
+            </dl>
+          </InfoTip>
           <span class="arc-live" :class="{ frozen }">{{ frozen ? '快照' : '实时' }}</span>
-          <InfoTip label="统计口径" text="按流程归属统计期望伤害，口径与词条计算总伤相同。角色占比不代表辅助增益贡献。" />
         </div>
         <strong :class="{ compact: teamTotal >= 1e8 }">{{ formatNum(teamTotal) }}</strong>
         <div v-if="activeSlotIndex >= 0 && teamSlots[activeSlotIndex]?.agentId">

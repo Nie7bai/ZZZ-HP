@@ -1389,7 +1389,14 @@ defineExpose({
           <div class="history-title-area">
             <h2>
               方案库
-              <InfoTip label="方案库说明" text="保存当前队伍与面板配置为方案，支持目录分组、搜索、整理、导出 / 导入全部。导入会清空本机方案和自建招式。存储使用浏览器站点存储（IndexedDB）。" />
+              <InfoTip v-if="arcade" label="方案库说明" title="方案库">
+                <dl class="arc-tip-guide">
+                  <dt>保存</dt><dd>队伍和面板配置保存在当前浏览器的站点存储中。可按目录分组、搜索和整理。</dd>
+                  <dt>迁移</dt><dd>可导出全部方案，在其他浏览器中导入。</dd>
+                  <dt>覆盖导入</dt><dd>会清空本机方案和自建招式，操作前请先备份。</dd>
+                </dl>
+              </InfoTip>
+              <InfoTip v-else label="方案库说明" text="保存当前队伍与面板配置为方案，支持目录分组、搜索、整理、导出 / 导入全部。导入会清空本机方案和自建招式。存储使用浏览器站点存储（IndexedDB）。" />
             </h2>
             <p v-if="storageUsageText" class="history-modal-desc">{{ storageUsageText }}</p>
             <p v-if="formMessage || message" class="history-message scheme-header-message" role="status">

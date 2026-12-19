@@ -181,11 +181,11 @@
 }
 .arc-layer[data-kind="confirm"] .arc-layer-foot { justify-content: flex-end }
 .calc-arcade #flow-records .arc-feedback button { pointer-events: auto; color: var(--arc-yellow); cursor: pointer }
-.calc-arcade #flow-records :is(.arc-tabs,.sf-record-toolbar,.sf-record-view-tabs,.sf-stats-lift-actions,.sf-rec-actions,.fixed-comparison) button:not(.arc-dismiss,.zone-display-item,.info-tip-trigger,.arc-btn,.stat-value) {
+.calc-arcade #flow-records :is(.arc-tabs,.sf-record-toolbar,.sf-record-view-tabs,.sf-stats-lift-actions,.sf-rec-actions,.fixed-comparison) button:not(.arc-dismiss,.zone-display-item,.info-tip-dot,.arc-btn,.stat-value) {
   font: inherit; font-size: 13px; font-weight: 800; background: #222427; color: #fff;
   border: 1px solid #0b0c0d; border-radius: 24px; padding: 6px 14px; box-shadow: 0 2px #090a0b; cursor: pointer;
 }
-.calc-arcade #flow-records :is(.arc-tabs,.sf-record-toolbar,.sf-record-view-tabs,.sf-stats-lift-actions,.sf-rec-actions,.fixed-comparison) button:is(.active,.primary,[aria-pressed="true"],:hover:not(:disabled)):not(.arc-dismiss,.zone-display-item,.info-tip-trigger,.stat-value) {
+.calc-arcade #flow-records :is(.arc-tabs,.sf-record-toolbar,.sf-record-view-tabs,.sf-stats-lift-actions,.sf-rec-actions,.fixed-comparison) button:is(.active,.primary,[aria-pressed="true"],:hover:not(:disabled)):not(.arc-dismiss,.zone-display-item,.info-tip-dot,.stat-value) {
   background: var(--arc-solid); color: #121314;
 }
 .calc-arcade #flow-records button:is(.arc-danger,.danger):not(:disabled) { background: #af3126; color: #fff; border-color: #62120c }
@@ -194,7 +194,62 @@
 .arc-buffs { height: 100%; display: flex; flex-direction: column; min-height: 430px; gap: 14px }
 .calc-arcade #flow-records .arc-buffs .arc-row { display: flex; flex-wrap: nowrap; margin: 0; gap: 8px; align-items: center }
 .calc-arcade #flow-records .arc-buffs h4 { font-size: 18px; font-style: italic }
-.arc-buffs > .arc-row > span { color: #494c53; font-size: 13px }
+.calc-arcade #flow-records .arc-layer-head h3:has(+ .info-tip-host) { margin-right: 0 }
+.calc-arcade #flow-records .arc-layer-head .buff-tally { margin-left: auto; color: #ecedef; font-size: 13px; font-weight: 750; white-space: nowrap }
+.calc-arcade #flow-records .arc-buffs .buff-controls {
+  grid-template-columns: minmax(0,1fr); gap: 6px; min-width: 0;
+}
+.calc-arcade #flow-records .arc-buffs .buff-heading { flex-wrap: nowrap; gap: 10px; padding-bottom: 4px }
+.calc-arcade #flow-records .arc-buffs .buff-heading select {
+  flex: 1; width: 0; min-width: 0; max-width: 380px; padding-right: 32px; text-overflow: ellipsis;
+}
+@supports (appearance: base-select) {
+  .calc-arcade #flow-records .arc-buffs .buff-heading select { display: block; position: relative }
+  .calc-arcade #flow-records .buff-heading select > button,
+  .calc-arcade #flow-records .buff-heading selectedcontent {
+    display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; text-align: left; white-space: nowrap; font: inherit;
+  }
+  .calc-arcade #flow-records .arc-buffs .buff-heading select::picker-icon { position: absolute; right: 10px; top: 50%; transform: translateY(-30%) rotate(45deg) }
+  .calc-arcade #flow-records .arc-buffs .buff-heading select:open::picker-icon { transform: translateY(-70%) rotate(225deg) }
+}
+.calc-arcade #flow-records .arc-buffs .buff-select-all { flex: none }
+.calc-arcade #flow-records .arc-buffs .buff-filter-label { flex: none; width: 2.7em; font-size: 13px; color: #53575d; font-weight: 850 }
+.calc-arcade #flow-records .arc-buffs .buff-tabs {
+  flex-wrap: nowrap; min-width: 0; align-items: center; gap: 8px; padding: 2px 0 4px;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border: 0; overscroll-behavior-x: contain;
+}
+.calc-arcade #flow-records .arc-buffs .buff-tabs button { flex: none; white-space: nowrap; font-weight: 850 }
+.calc-arcade #flow-records .arc-buffs .buff-tabs button:disabled { color: #777b80; background: #e3e4e0; box-shadow: none; border-color: #c6c8c7; opacity: 1 }
+.calc-arcade #flow-records .arc-buffs .buff-tabs button:not(:disabled):hover[aria-pressed="false"] {
+  color: #ffe425; background: #35383b; box-shadow: inset 0 0 0 1px #ffe425,0 2px #090a0b;
+}
+.calc-arcade #flow-records .arc-buffs .buff-tabs button:focus-visible { outline-offset: -2px }
+.calc-arcade #flow-records .arc-buffs .buff-result {
+  flex: none; height: 142px; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); gap: 0;
+  border-radius: 19px; background: var(--arc-head); color: #fff; border: var(--arc-edge); box-shadow: 0 3px #080909;
+}
+.calc-arcade #flow-records .arc-buffs .buff-summary,
+.calc-arcade #flow-records .arc-buffs .buff-placeholder,
+.calc-arcade #flow-records .buff-result .arc-explain {
+  color: white; min-height: 0; overflow-y: auto; scrollbar-width: thin; border: 0; box-shadow: none; background: none; padding: 12px 18px;
+}
+.calc-arcade #flow-records .arc-buffs .buff-summary { justify-content: safe center; gap: 5px }
+.calc-arcade #flow-records .arc-buffs .buff-summary-head b { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.calc-arcade #flow-records .buff-placeholder {
+  display: grid; grid-template-columns: auto 1fr; gap: 7px 9px; align-content: center; align-items: center;
+}
+.calc-arcade #flow-records .buff-placeholder :is(svg,strong) { color: var(--arc-yellow) }
+.calc-arcade #flow-records .buff-placeholder strong { font-size: 17px; font-weight: 950 }
+.calc-arcade #flow-records .buff-placeholder span { grid-column: 1/-1; color: #e4e6e8; font-size: 13px }
+.calc-arcade #flow-records .arc-buff-list { scrollbar-gutter: stable }
+@media (min-width: 721px) {
+  .calc-arcade #flow-records .arc-buff-list table { table-layout: fixed }
+  .calc-arcade #flow-records .arc-buff-list thead th:nth-child(2) { width: 13% }
+  .calc-arcade #flow-records .arc-buff-list thead th:nth-child(3) { width: 19% }
+  .calc-arcade #flow-records .arc-buff-list thead th:nth-child(4) { width: 13% }
+  .calc-arcade #flow-records .arc-buff-list thead th:last-child { width: 16% }
+}
+.calc-arcade #flow-records .arc-buff-list .arc-table tr.arc-chosen { box-shadow: none }
 .arc-buff-list { min-height: 100px; flex: 1; overflow: auto; border-radius: 15px; background: #ffffffad; border: var(--arc-panel-edge) }
 .arc-table { border-spacing: 0; width: 100%; font-size: 13px; white-space: nowrap }
 .arc-table :is(td,th) { text-align: right; padding: 11px 9px; border-bottom: 1px solid var(--arc-rule) }
@@ -428,9 +483,31 @@
 .calc-arcade #flow-records .arc-layer .sf-cross p { color: #595d64; font-size: 13px; margin-bottom: 12px }
 .calc-arcade #flow-records .arc-layer .sf-cross button { color: var(--arc-ink); padding: 8px; font-weight: 800; border-radius: 10px; background: #2224270a }
 .calc-arcade #flow-records .arc-layer .sf-cross button:is(:hover,[aria-pressed="true"]) { color: #141517; background: var(--arc-solid) }
+/* 浮层可落在深色标题或浅色表格上，用同一圈亮色描边和深色外轮廓。 */
 body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) {
-  background: #212326 !important; color: #f6f6f3 !important; border: 2px solid #08090a !important;
-  box-shadow: 0 4px 16px #0006; border-radius: 16px; font-weight: 550; line-height: 1.6;
+  background: #1c1e21 !important; color: #f6f6f3 !important; border: 2px solid #ffe425 !important;
+  box-shadow: 0 0 0 2px #090a0c,0 9px 28px #0007 !important; border-radius: 16px; font-weight: 550; line-height: 1.6;
+}
+body:has(.calc-arcade [data-section="stat"]) :is(.info-tip:not(.info-tip--below),.stat-value-tip)::after { border-top-color: #ffe425 !important }
+body:has(.calc-arcade [data-section="stat"]) .info-tip--below::after { border-bottom-color: #ffe425 !important }
+body:has(.calc-arcade [data-section="stat"]) .info-tip:has(.arc-tip-guide) {
+  padding: 14px 17px; gap: 10px; font-size: 13px; font-style: normal; white-space: normal;
+}
+body:has(.calc-arcade [data-section="stat"]) .info-tip .info-tip-title { font-size: 15px; font-style: normal; text-shadow: none }
+.arc-tip-guide {
+  display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 9px 14px; align-items: baseline;
+  margin: 0; padding: 0; line-height: 1.65; text-align: left; max-height: 55dvh; overflow-y: auto; scrollbar-width: thin;
+}
+.arc-tip-guide dt { color: #ffe564; font-weight: 850 }
+.arc-tip-guide dd { margin: 0; color: #f4f5f5; font-weight: 550; overflow-wrap: anywhere }
+.calc-arcade #flow-records .info-tip-host .info-tip-dot, .arc-scheme-library .info-tip-host .info-tip-dot {
+  display: inline-flex; width: 18px; height: 18px; padding: 0; margin: 0; font: 900 12px/1 sans-serif;
+  border-radius: 50%; box-shadow: none; border: 1.5px solid currentColor; color: inherit; background: transparent;
+  text-shadow: none; opacity: .84; cursor: help;
+}
+.calc-arcade #flow-records .info-tip-host .info-tip-dot:is(:hover,:focus-visible,[aria-expanded="true"]),
+.arc-scheme-library .info-tip-host .info-tip-dot:is(:hover,:focus-visible,[aria-expanded="true"]) {
+  background: var(--arc-yellow); color: #111315; border-color: #131416; box-shadow: 0 0 0 1px var(--arc-yellow); opacity: 1;
 }
 body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(.tip-title,.tip-label,.info-tip-title) { color: #ffe425 !important }
 body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(.tip-items,.tip-items li,.info-tip-text,.sf-rec-tip-name,.sf-rec-tip-record) { color: white !important }
@@ -627,9 +704,17 @@ body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(
   .calc-arcade #flow-records .arc-layer .arc-tabs { gap: 5px; padding-bottom: 10px }
   .calc-arcade #flow-records .arc-layer .arc-tabs button { font-size: 12px; padding: 6px 10px }
   .calc-arcade #flow-records .arc-layer .arc-tabs > b { flex-basis: 100%; font-size: 13px }
-  .calc-arcade #flow-records .arc-buffs > .arc-row { flex-wrap: wrap }
   .calc-arcade #flow-records .arc-buffs { gap: 10px }
-  .arc-buffs > .arc-row > span { font-size: 12px }
+  .calc-arcade #flow-records .arc-layer-head .buff-tally { font-size: 11px }
+  .calc-arcade #flow-records .arc-buffs .buff-controls { gap: 4px }
+  .calc-arcade #flow-records .arc-buffs .buff-heading, .calc-arcade #flow-records .arc-buffs .buff-tabs { gap: 5px }
+  .calc-arcade #flow-records .arc-buffs .buff-tabs button { font-size: 12px; padding: 6px 9px }
+  .calc-arcade #flow-records .arc-buffs .buff-filter-label { width: 2.25em; font-size: 12px }
+  .calc-arcade #flow-records .arc-buffs .buff-select-all { min-height: 34px; font-size: 12px; padding: 0 10px }
+  .calc-arcade #flow-records .arc-buffs .buff-heading select { font-size: 12px; padding: 7px 27px 7px 8px }
+  .calc-arcade #flow-records .arc-buffs :is(.buff-placeholder,.buff-summary) { padding: 10px 12px }
+  .calc-arcade #flow-records .arc-buffs .buff-summary-head b { font-size: 13px }
+  .arc-tip-guide { gap: 8px 10px }
   .calc-arcade #flow-records .arc-buffs h4 { font-size: 15px }
   .arc-table, .arc-table tbody { display: block }
   .arc-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
@@ -683,6 +768,8 @@ body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(
   .arc-scheme-library .scheme-modal .save-btn { padding: 6px 9px; font-size: 12px }
 }
 @media (max-width: 380px) {
+  .calc-arcade #flow-records .arc-buffs .buff-tabs { gap: 4px }
+  .calc-arcade #flow-records .arc-buffs .buff-tabs button { font-size: 11px; padding-inline: 6px }
   .arc-ranking > header h3 span { display: none }
   .arc-ranking .arc-switch { max-width: 54vw }
   .arc-analysis .arc-buff-open svg { display: none }

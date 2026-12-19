@@ -945,7 +945,14 @@ watch(records, (list) => {
       <div class="sf-rec-head-row">
         <h3 class="sf-stats-title">
           {{ workspace ? '记录管理' : '伤害统计' }}
-          <InfoTip label="伤害统计说明" text="当前流程实时更新。记录可保存当前伤害，Excel 导出包含当前流程和历史记录。更换浏览器时，可用 JSON 备份和导入迁移历史记录。" />
+          <InfoTip v-if="workspace" label="伤害统计说明" title="记录管理">
+            <dl class="arc-tip-guide">
+              <dt>记录</dt><dd>当前流程实时更新。点击「记录当前」保留此刻的伤害快照。</dd>
+              <dt>导出 Excel</dt><dd>表格包含当前流程和历史记录。</dd>
+              <dt>迁移记录</dt><dd>先备份 JSON，再到新浏览器中导入。</dd>
+            </dl>
+          </InfoTip>
+          <InfoTip v-else label="伤害统计说明" text="当前流程实时更新。记录可保存当前伤害，Excel 导出包含当前流程和历史记录。更换浏览器时，可用 JSON 备份和导入迁移历史记录。" />
         </h3>
         <div class="sf-stats-lift-actions" role="group" aria-label="伤害记录操作">
           <button
