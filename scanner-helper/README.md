@@ -1,0 +1,22 @@
+# ZZZ-HP Windows 扫盘助手
+
+在「驱动盘仓库 → OCR 扫盘 → 首次设置与下载」获取助手和 [ZZZ-Scanner.Next 独立版](https://github.com/ZztIsolation/ZZZ-Scanner.Next/releases)。助手只负责启动、进度和回传，不包含上游识别模型。请使用完整解压的 Windows x64 self-contained 包。上游提供的其他网站专用 Helper 和本助手不能互换。
+
+## 使用
+
+1. 将助手保存在固定位置。双击，选「是」，指定可信的 `ZZZ-Scanner.Next.exe`。只注册当前用户的 `HKCU\Software\Classes\zzz-hp-scan`。移动任一程序后需重新设置。卸载时先双击助手，选「否」注销，再删除助手文件。
+2. 打开游戏中的驱动盘仓库，将 S 级满级盘排在前面。在网页版仓库点「开始扫描」。允许浏览器打开应用和访问本地网络。助手每次显示请求来源，请核对完整地址，仅对自己刚发起的请求选择「允许并扫描」。陌生网站也可能请求唤起，务必拒绝。
+3. 期间不要切换窗口或移动鼠标。按 F8 或点网页的「取消扫描」中止。扫描结束后回到网页核对结果，确认后才写入浏览器库存。上游默认遇到非 15 级盘即停，不代表已遍历全部盘。
+4. 连接失败时检查浏览器权限、助手路径及本机 22359 端口占用。也可以直接运行独立版，再在仓库点击「选择扫描文件」。中断后不要将残缺结果视为完整仓库快照。
+
+## 工作方式
+
+- 网页生成一次性随机标识，通过 `zzz-hp-scan://start/<标识>` 请求系统启动助手。助手只监听 `127.0.0.1:22359`，60 秒内等待同一标识的请求。允许 HTTPS 或本机回环来源，按请求显示来源并要求用户确认。此设计没有固定生产域名白名单。网页无法指定程序路径、命令行参数或任意文件。
+- 单次连接先返回状态行，用户确认后执行 `--scan-once --rarities S --max-items 0`。通过 `ZZZ_SCANNER_OUTPUT_ROOT` 隔离每次任务。只读取本次 `Scans/HP-<随机目录>/<批次>/export.json`。非零退出、目录异常、缺失或超过 16 MiB 均拒绝回传。手动停止可能留下部分文件。扫描期间若网页断开，助手尝试结束自己启动的进程。单次最长一小时。
+- 网页验证完整字节数后复用文件导入预览。进度和盘面只通过本机连接传递。网页接收结果后已有仓库版本检查仍生效。没有后台常驻服务。
+
+## 构建与复核
+
+在 Windows 上从仓库根执行 `./scanner-helper/build.ps1`，调用系统 .NET Framework 4.x 的 C# 编译器，输出前端公开下载文件 `zzz-hp/public/ZZZ-HP-Scanner.exe` 并打印 SHA-256。更新源码时应同步构建。此开发版本未签名。上游命令及输出目录依据 [Program.cs](https://github.com/ZztIsolation/ZZZ-Scanner.Next/blob/scanner-1.0.53/Program.cs) 与 [AppPaths.cs](https://github.com/ZztIsolation/ZZZ-Scanner.Next/blob/scanner-1.0.53/Core/AppPaths.cs)。
+
+在 `zzz-hp/` 用 `npx vite-node scripts/test-local-disc-scanner.mjs` 检查流解析，`npx vite-node scripts/test-scanner-helper-windows.mjs` 在 Windows 临时目录编译模拟扫描器，使用真实本机连接检查助手及仓库。测试替代系统唤起、原生授权窗口和游戏，不写注册表。测试代码不编入下载版。

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, shallowRef, computed, onMounted } from 'vue'
+import { ref, shallowRef, computed, onMounted, onBeforeUnmount } from 'vue'
+import { startLocalScan } from '@/utils/localDiscScanner'
 import { previewScannerFile } from '@/utils/discScanner'
 import DiscInventoryGrid from '@/components/calculator/DiscInventoryGrid.vue'
 import DriveDiscEditor from '@/components/calculator/DriveDiscEditor.vue'
@@ -91,6 +92,43 @@ function download() {
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
+const scanning = shallowRef<AbortController>()
+function stopScan() {
+  scanning.value?.abort()
+}
+onBeforeUnmount(stopScan)
+function showScan(text: string) {
+  if (!current.value || !sets.value.length) throw Error('请等待套装目录加载完成后重试')
+  incoming.value = undefined
+  includeMatches.value = false
+  scan.value = previewScannerFile(text, sets.value, current.value.items)
+  message.value = ''
+  preview.value?.showModal()
+}
+async function startScan() {
+  if (busy.value || !current.value || !sets.value.length) return
+  const controller = new AbortController()
+  scanning.value = controller
+  busy.value = true
+  window.addEventListener('pagehide', stopScan)
+  try {
+    const text = await startLocalScan(controller.signal, (status) => {
+      message.value = status
+    })
+    controller.signal.throwIfAborted()
+    showScan(text)
+  } catch (error) {
+    message.value = controller.signal.aborted
+      ? '已取消，未写入仓库。'
+      : error instanceof Error
+        ? error.message
+        : String(error)
+  } finally {
+    window.removeEventListener('pagehide', stopScan)
+    scanning.value = undefined
+    busy.value = false
+  }
+}
 async function readFile(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
@@ -100,15 +138,9 @@ async function readFile(event: Event) {
   message.value = ''
   try {
     const text = (await file.text()).trim()
+    if (text.startsWith('[')) return showScan(text)
     scan.value = undefined
-    incoming.value = undefined
-    includeMatches.value = false
-    if (text.startsWith('[')) {
-      if (!sets.value.length) throw Error('请等待套装目录加载完成后重试')
-      scan.value = previewScannerFile(text, sets.value, current.value.items)
-    } else {
-      incoming.value = mergeInventory(current.value.items, decodeInventory(text))
-    }
+    incoming.value = mergeInventory(current.value.items, decodeInventory(text))
     preview.value?.showModal()
   } catch (e) {
     message.value = '未导入 · ' + String(e)
@@ -170,37 +202,57 @@ async function accept() {
           </button>
         </div>
       </header>
-      <details class="scanner">
-        <summary>OCR 扫盘导入 · Windows</summary>
+      <section class="scanner" aria-label="OCR 扫盘">
+        <div class="scan-actions">
+          <strong>OCR 扫盘 · Windows</strong>
+          <button v-if="scanning" class="danger" @click="stopScan">取消扫描</button>
+          <button
+            v-else
+            class="primary"
+            :disabled="busy || !current || !sets.length"
+            @click="startScan"
+          >
+            开始扫描
+          </button>
+          <button
+            :disabled="!current || busy || !sets.length"
+            @click="($refs.fileInput as HTMLInputElement).click()"
+          >
+            选择扫描文件
+          </button>
+        </div>
         <p>
-          1.
-          <a
-            href="https://github.com/ZztIsolation/ZZZ-Scanner.Next/releases"
-            target="_blank"
-            rel="noopener noreferrer"
-            >下载 ZZZ-Scanner.Next 独立版 ↗</a
-          >，选择 self-contained.zip，完整解压并运行 ZZZ-Scanner.Next.exe。
+          打开游戏驱动盘仓库，将 S 级满级盘排在前面。扫描会占用前台和鼠标，按 F8
+          停止。完成后自动回到本页预览，确认后才入库。
         </p>
-        <p>
-          2.
-          打开游戏的驱动盘仓库，将满级盘排在前面。检测窗口后开始扫描，期间会占用前台和鼠标。默认扫描
-          S 级，遇到未满 15 级的盘即停止。
-        </p>
-        <p>
-          3. 选择扫描器目录下 Scans / 本次扫描时间 /
-          export.json。文件仅在浏览器内解析，确认后才写入仓库。
-        </p>
-        <button
-          :disabled="!current || busy || !sets.length"
-          @click="($refs.fileInput as HTMLInputElement).click()"
-        >
-          选择扫描文件
-        </button>
-      </details>
+        <details>
+          <summary>首次设置与下载</summary>
+          <p>
+            1.
+            <a
+              href="https://github.com/ZztIsolation/ZZZ-Scanner.Next/releases"
+              target="_blank"
+              rel="noopener noreferrer"
+              >下载 ZZZ-Scanner.Next 独立版 ↗</a
+            >，选择 1.0.51 及以上的 self-contained.zip，完整解压到可写目录。
+          </p>
+          <p>
+            2.
+            <a href="/ZZZ-HP-Scanner.exe" download>下载 ZZZ-HP 扫盘助手</a
+            >，保存在固定目录。双击选「是」，指定解压后的
+            ZZZ-Scanner.Next.exe。再次运行选「否」可注销网页唤起。
+          </p>
+          <p>
+            3.
+            点击「开始扫描」，允许浏览器打开助手及访问本地网络。核对助手显示的网站地址后确认。遇到首张非满级盘会停止，请勿切换窗口。
+          </p>
+          <p>也可以手动运行独立版，再选择 Scans 目录中本次生成的 export.json。无需上传到服务器。</p>
+        </details>
+      </section>
       <p>
         保存在当前浏览器。穿戴情况随方案变化，在计算页的逐盘录入中查看。清理浏览器前请导出备份。
       </p>
-      <p role="status">{{ busy ? '正在处理…' : message }}</p>
+      <p role="status">{{ busy && !scanning ? '正在处理…' : message }}</p>
       <DiscInventoryGrid v-if="current" :items="current.items" :sets="sets" v-slot="{ item }">
         <button :disabled="busy || item.locked" @click="open(item)">编辑</button>
         <button :disabled="busy" @click="open(item, true)">复制</button>
@@ -281,6 +333,12 @@ async function accept() {
   </main>
 </template>
 <style scoped>
+.scan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
 .scanner {
   margin-top: 16px;
   border: 1px solid #8886;
