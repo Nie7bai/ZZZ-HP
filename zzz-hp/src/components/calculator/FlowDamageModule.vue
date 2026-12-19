@@ -490,7 +490,6 @@ function participants(line: SkillFlowDamageLine) {
         <header>
           <h3><span><ArcadeIcon :name="inspected && !narrow ? 'list' : 'pie'" :size="21" /></span>{{ inspected && !narrow ? '逐招明细' : '伤害构成' }}</h3>
           <button v-if="inspected && !narrow" type="button" class="arc-back" @click="inspectSkill(null)"><ArcadeIcon name="back" />返回构成</button>
-          <span v-else>{{ analysisName }} · {{ formatNum(scopedTotal) }}</span>
         </header>
         <ArcadeLayer v-if="inspected" :inline="!narrow" open title="逐招明细" icon="list" @close="inspectSkill(null)">
         <div class="arc-info arc-inspected">
@@ -562,7 +561,7 @@ function participants(line: SkillFlowDamageLine) {
               <span v-if="!typePieSlices.length">暂无可统计的伤害</span>
             </div>
           </div>
-          <div class="arc-row"><h4>失衡状态</h4><small>占{{ analysisName }}总伤</small></div>
+          <div class="arc-row"><h4>失衡占比</h4></div>
           <div class="arc-track">
             <button v-for="part in staggerSlices" :key="part.id" type="button" :title="part.name + ' · ' + formatNum(part.total)"
               :style="{ width: part.ratio * 100 + '%' }" :class="{ stagger: part.id === 'stagger' }"
