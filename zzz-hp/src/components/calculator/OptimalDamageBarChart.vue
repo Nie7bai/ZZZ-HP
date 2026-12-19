@@ -10,6 +10,7 @@ export interface BarSeries {
 
 const props = withDefaults(
   defineProps<{
+    stretch?: boolean
     labels: string[]
     series: BarSeries[]
     selectedIndex: number | null
@@ -88,10 +89,14 @@ onBeforeUnmount(() => {
 
 const seriesN = computed(() => Math.max(props.series.length, 1))
 
-/** 每组占用的横向宽度（固定） */
-const groupPitch = computed(
-  () => seriesN.value * BAR_W + (seriesN.value - 1) * SERIES_GAP + GROUP_GAP,
-)
+// 1E 单系列在可用宽度内均分各组。密集数据仍保留最小柱宽并横向滚动。
+const groupPitch = computed(() => {
+  const minimum = seriesN.value * BAR_W + (seriesN.value - 1) * SERIES_GAP + GROUP_GAP
+  if (!props.stretch || seriesN.value > 1 || !props.labels.length) return minimum
+  return Math.max(minimum, (containerWidth.value - padding.left - padding.right) / props.labels.length)
+})
+const barWidth = computed(() => props.stretch && seriesN.value === 1
+  ? Math.min(70, Math.max(BAR_W, groupPitch.value * 0.72)) : BAR_W)
 
 const contentWidth = computed(
   () => padding.left + padding.right + props.labels.length * groupPitch.value,
@@ -106,8 +111,8 @@ function xGroup(i: number) {
 }
 
 function barX(groupIndex: number, seriesIndex: number) {
-  const total = seriesN.value * BAR_W + (seriesN.value - 1) * SERIES_GAP
-  return xGroup(groupIndex) - total / 2 + seriesIndex * (BAR_W + SERIES_GAP)
+  const total = seriesN.value * barWidth.value + (seriesN.value - 1) * SERIES_GAP
+  return xGroup(groupIndex) - total / 2 + seriesIndex * (barWidth.value + SERIES_GAP)
 }
 
 function normValue(value: number) {
@@ -250,6 +255,12 @@ const tipStyle = computed(() => {
         <template v-for="(label, i) in labels" :key="`g-${i}`">
           <g
             class="bar-group"
+          :role="stretch ? 'button' : undefined"
+          :tabindex="stretch ? 0 : undefined"
+          :aria-label="stretch ? label : undefined"
+          :aria-pressed="stretch ? selectedIndex === i : undefined"
+          @keydown.enter.prevent="stretch && emit('select', i)"
+          @keydown.space.prevent="stretch && emit('select', i)"
             :class="{ selected: selectedIndex === i, hovered: activeHover === i }"
             @click="emit('select', i)"
             @mouseenter="onHover(i)"
@@ -268,7 +279,7 @@ const tipStyle = computed(() => {
               class="bar"
               :x="barX(i, si)"
               :y="barY(s.values[i] ?? 0)"
-              :width="BAR_W"
+              :width="barWidth"
               :height="barHeight(s.values[i] ?? 0)"
               :fill="s.color"
               rx="2"
@@ -277,7 +288,7 @@ const tipStyle = computed(() => {
               v-for="(s, si) in series"
               v-show="isSeriesMax(si, s.values[i] ?? 0)"
               :key="`max-${s.key}`"
-              :x="barX(i, si) + BAR_W / 2"
+              :x="barX(i, si) + barWidth / 2"
               :y="Math.max(12, barY(s.values[i] ?? 0) - 7)"
               class="max-marker"
               text-anchor="middle"

@@ -3655,7 +3655,7 @@ defineExpose({ scrollToSection })
       <div
         ref="workspaceScroll"
         class="calculator-workspace-scroll"
-        :class="{ 'calculator-page theme-light': arcade && light && workspaceSection !== 'stat' && workspaceSection !== 'team' && workspaceSection !== 'enemy' && workspaceSection !== 'flow' }"
+        :class="{ 'calculator-page theme-light': arcade && light && workspaceSection === 'gear' && panelCalcMode !== 'optimal' }"
         :data-section="workspaceSection"
       >
     <ArcadeTeam
@@ -3930,6 +3930,7 @@ defineExpose({ scrollToSection })
     </p>
     <KeepAlive>
       <OptimalAffixAllocSection
+        :workspace="workspace"
         @open-import="openTeamPresetPicker"
         v-if="panelCalcMode === 'optimal' && !resolvedFlow.invalidSkillTypes.length"
         v-show="!arcade || workspaceSection === 'gear'"

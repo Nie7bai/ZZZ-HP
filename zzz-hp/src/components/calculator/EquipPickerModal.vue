@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, inject, nextTick, ref, watch, type Ref } from 'vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import { useMaskClose } from '@/composables/useMaskClose'
 
@@ -15,9 +15,12 @@ export interface EquipPickerChipGroup {
   chips: EquipPickerChip[]
 }
 
+const dialogHost = inject<Ref<HTMLDialogElement | null> | undefined>('arcadeTipHost', undefined)
 const props = withDefaults(
   defineProps<{
     arcade?: boolean
+    /** 在抽屉内继续选择时，遮罩和键盘焦点都留在当前模态层。 */
+    useDialogHost?: boolean
     title: string
     description?: string
     searchPlaceholder?: string
@@ -65,7 +68,7 @@ watch(open, async (isOpen) => {
     search.value = ''
     pendingIds.value = []
   }
-  if (!props.multiSelect) return
+  if (!props.multiSelect && !props.useDialogHost) return
   await nextTick()
   if (open.value !== isOpen) return
   if (isOpen) searchInput.value?.focus({ preventScroll: true })
@@ -128,7 +131,7 @@ function confirmSelection() {
 }
 
 function handleModalKeydown(event: KeyboardEvent) {
-  if (!props.multiSelect) return
+  if (!props.multiSelect && !props.useDialogHost) return
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
@@ -185,7 +188,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
     <span v-if="!triggerLabel" class="picker-open-hint" aria-hidden="true">点击此处选择或切换</span>
   </button>
 
-  <Teleport to="body">
+  <Teleport :to="useDialogHost && dialogHost?.open ? dialogHost : 'body'">
     <div
       v-if="open"
       class="equip-picker-overlay"

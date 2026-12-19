@@ -437,10 +437,12 @@ function formatWeight(value: number) {
                 {{ formatPercent(row.percentDelta) }}
               </td>
               <td class="num-cell weight-cell">
-                <span
-                  class="weight-bar"
-                  :style="{ width: `${Math.max(0, Math.min(1, displayWeightOf(row.entryId))) * 100}%` }"
-                />
+            <span class="benefit-weight-track">
+                  <span
+                    class="weight-bar"
+                    :style="{ width: `${Math.max(0, Math.min(1, displayWeightOf(row.entryId))) * 100}%` }"
+                  />
+            </span>
                 <span class="weight-text">{{ formatWeight(displayWeightOf(row.entryId)) }}</span>
               </td>
             </tr>
