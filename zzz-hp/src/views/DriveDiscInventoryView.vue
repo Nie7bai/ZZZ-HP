@@ -94,6 +94,8 @@ function download() {
 }
 const scanning = shallowRef<AbortController>()
 const maxOnly = ref(true)
+const showSetup = ref(false)
+const downloadRequested = ref(false)
 function stopScan() {
   scanning.value?.abort()
 }
@@ -111,6 +113,7 @@ function showScan(text: string, warning = '') {
 async function startScan() {
   if (busy.value || !current.value || !sets.value.length) return
   const controller = new AbortController()
+  showSetup.value = false
   scanning.value = controller
   busy.value = true
   window.addEventListener('pagehide', stopScan)
@@ -207,6 +210,7 @@ async function accept() {
           />
           <button
             :disabled="!current || busy"
+            title="导入仓库备份或扫描文件"
             @click="($refs.fileInput as HTMLInputElement).click()"
           >
             导入 JSON
@@ -221,7 +225,7 @@ async function accept() {
       </header>
       <section class="scanner" aria-label="OCR 扫盘">
         <div class="scan-actions">
-          <strong>OCR 扫盘 · Windows</strong>
+          <strong>OCR 扫盘 <span>Windows</span></strong>
           <label><input type="checkbox" v-model="maxOnly" :disabled="busy" /> 只扫满级盘</label>
           <button v-if="scanning" class="danger" @click="stopScan">取消扫描</button>
           <button
@@ -233,45 +237,56 @@ async function accept() {
             开始扫描
           </button>
           <button
-            :disabled="!current || busy || !sets.length"
-            @click="($refs.fileInput as HTMLInputElement).click()"
+            v-if="!scanning"
+            class="setup-toggle"
+            :aria-expanded="showSetup"
+            aria-controls="scanner-setup"
+            @click="showSetup = !showSetup"
           >
-            选择扫描文件
+            {{ showSetup ? '收起指引' : '首次使用？安装助手' }}
           </button>
         </div>
-        <p v-if="maxOnly">
-          请在游戏仓库按等级降序排列。只扫 15 级 S 盘，遇到第一张未满级盘就停止。
+        <div v-if="showSetup" id="scanner-setup" class="setup">
+          <ol>
+            <li :class="{ next: downloadRequested }">
+              <a
+                v-if="!downloadRequested"
+                href="/ZZZ-HP-Scanner.exe"
+                download
+                @click="downloadRequested = true"
+                >下载扫盘助手</a
+              >
+              <template v-else>下载完成后</template>，双击运行 <b>ZZZ-HP-Scanner.exe</b>。
+              <a v-if="downloadRequested" href="/ZZZ-HP-Scanner.exe" download>重新下载</a>
+            </li>
+            <li>助手会自动安装组件（约 81 MiB）。看到「设置完成」后关闭窗口。</li>
+            <li>打开游戏里的驱动盘仓库，回到本页点「开始扫描」，核对网址后允许扫描。</li>
+          </ol>
+          <details>
+            <summary>安装失败或无法连接？</summary>
+            <p>
+              安装失败时，将<a
+                href="https://github.com/ZztIsolation/ZZZ-Scanner.Next/releases/download/scanner-1.0.53/ZZZ-Scanner.Next-win-x64-self-contained.zip"
+                target="_blank"
+                rel="noopener noreferrer"
+                >离线组件包</a
+              >放到助手旁边，保留原文件名，无需解压，再运行助手。
+            </p>
+            <p>无法连接时，允许浏览器打开助手和访问本地网络。旧版助手可重新下载安装。</p>
+            <p>已有扫描文件？点上方「导入 JSON」选择 export.json。</p>
+          </details>
+        </div>
+        <p v-if="!scanning" class="scan-hint">
+          {{
+            maxOnly
+              ? '游戏仓库按等级降序排列，遇到首张未满 15 级的 S 盘即停止。'
+              : '扫描所有等级的 S 盘，未满级盘请核对词条。'
+          }}
+          扫描时会占用鼠标，按 F8 停止。
         </p>
-        <p v-else>扫描所有等级的 S 级盘，未满级盘识别为实验功能。</p>
-        <p>扫描会占用前台和鼠标，按 F8 停止。扫描结果会自动传回本页，确认后才入库。</p>
-        <p>
-          首次使用请<a href="/ZZZ-HP-Scanner.exe" download>下载并运行扫盘助手</a
-          >，助手将自动安装扫描组件（约 81 MiB）。完成后点击「开始扫描」。
-        </p>
-        <details>
-          <summary>使用说明与故障排查</summary>
-          <p>
-            允许浏览器打开助手和访问本地网络，核对助手显示的网站地址后确认。游戏权限较高时，Windows
-            会询问是否允许 ZZZ-HP-Scanner.exe
-            执行本次扫描，只在自己刚发起扫描时确认。旧版助手遇到未满级盘会停止，请更新助手。
-          </p>
-          <p>
-            如安装失败，请检查网络后重新运行助手。也可将
-            <a
-              href="https://github.com/ZztIsolation/ZZZ-Scanner.Next/releases/download/scanner-1.0.53/ZZZ-Scanner.Next-win-x64-self-contained.zip"
-              target="_blank"
-              rel="noopener noreferrer"
-              >离线组件包</a
-            >
-            原样放到助手旁再运行，无需解压。
-          </p>
-          <p>已有 ZZZ-Scanner.Next 扫描结果时，可直接选择 export.json。扫描结果仅在本机处理。</p>
-        </details>
+        <p v-else role="status">{{ message }}</p>
       </section>
-      <p>
-        保存在当前浏览器。穿戴情况随方案变化，在计算页的逐盘录入中查看。清理浏览器前请导出备份。
-      </p>
-      <p role="status">{{ busy && !scanning ? '正在处理…' : message }}</p>
+      <p v-if="!scanning && (busy || message)" role="status">{{ busy ? '正在处理…' : message }}</p>
       <DiscInventoryGrid v-if="current" :items="current.items" :sets="sets" v-slot="{ item }">
         <button :disabled="busy || item.locked" @click="open(item)">编辑</button>
         <button :disabled="busy" @click="open(item, true)">复制</button>
@@ -285,6 +300,7 @@ async function accept() {
         </button>
         <button class="danger" :disabled="busy || item.locked" @click="remove(item)">删除</button>
       </DiscInventoryGrid>
+      <p class="storage-note">仓库仅保存在当前浏览器，清理数据前请导出备份。</p>
     </section>
     <dialog ref="editor">
       <h2>{{ editing ? '编辑' : '新增' }}驱动盘</h2>
@@ -311,9 +327,7 @@ async function accept() {
           待新增 {{ scan.added.length }} 张 · 与库存匹配 {{ scan.matched.length }} 张 · 异常
           {{ scan.errors.length }} 张
         </p>
-        <p>
-          按套装、位置、品质、等级和词条逐张匹配。同属性盘只补足数量差。强化后属性变化的盘会新增，旧盘及锁定状态保持不变。
-        </p>
+        <p>只新增缺少的盘。强化后的盘会单独收录，原盘仍保留。</p>
         <details v-if="scan.errors.length" open>
           <summary>以下记录将跳过</summary>
           <ul class="errors">
@@ -369,8 +383,63 @@ summary {
   cursor: pointer;
   font-weight: 600;
 }
-.scanner a {
-  color: inherit;
+.scan-actions strong span,
+.scan-hint,
+.storage-note {
+  opacity: 0.78;
+  font-weight: 400;
+  font-size: 13px;
+}
+.scan-actions strong span {
+  margin-left: 4px;
+}
+.scan-actions label {
+  cursor: pointer;
+  font-size: 14px;
+}
+.setup-toggle {
+  margin-left: auto;
+  padding: 6px 0;
+  border: 0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.setup {
+  margin: 12px 0;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.setup ol {
+  margin: 0 0 8px;
+  padding-left: 1.4em;
+}
+.setup li + li {
+  margin-top: 5px;
+}
+.setup a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 700;
+}
+.setup .next {
+  font-weight: 600;
+}
+.scanner p {
+  margin: 8px 0 0;
+}
+.storage-note {
+  margin-top: 20px;
+}
+@media (max-width: 640px) {
+  .setup-toggle {
+    margin-left: 0;
+  }
+  .scan-actions {
+    gap: 8px 12px;
+  }
 }
 .errors {
   max-height: 9em;
