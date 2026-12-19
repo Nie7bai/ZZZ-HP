@@ -65,6 +65,9 @@ const visibleRows = computed(() => sourceRows.value.filter(row => !category.valu
 const singleSelection = computed(() => selected.value.length === 1
   ? rows.value.find(row => row.effectId === selected.value[0])
   : undefined)
+const visibleIds = computed(() => visibleRows.value.map(row => row.effectId))
+const allVisibleSelected = computed(() => visibleIds.value.length > 0
+  && visibleIds.value.every(id => selectedIds.value.has(id)))
 const formatInt = (value: number) => Math.round(value).toLocaleString('en-US')
 const sourceName = computed(() => typeof source.value === 'number'
   ? people.value.find(person => person.slot === source.value)?.name
@@ -80,7 +83,7 @@ const damageChange = computed(() => {
     restore: buffContributionRatio(before, after, 'restore'),
   }
 })
-const help = '覆盖率按当前伤害计算；不同增益可覆盖同一段伤害。勾选多项后一起重算，不把单项百分比相加，也不会修改方案。「移除」和当前伤害比，「加回」和移除后的伤害比。两者基准不同，百分比不只是正负号相反。基准为 0 时显示「—」。分析范围独立于排行筛选。'
+const help = '覆盖率按当前伤害计算；不同增益可覆盖同一段伤害。全选只影响当前筛选结果，已选的其他项目保留。多选后一起重算，不把单项百分比相加，也不会修改方案。「移除」和当前伤害比，「加回」和移除后的伤害比。两者基准不同，百分比不只是正负号相反。基准为 0 时显示「—」。分析范围独立于排行筛选。'
 
 function coverageLabel(value: number | null) {
   if (value == null) return '—'
@@ -114,20 +117,29 @@ function cancel() {
   pending.value = ''
 }
 
-function toggleSelection(id: string) {
+function changeSelection(ids: string[]) {
   cancel()
   error.value = ''
   without.value = undefined
-  selected.value = selectedIds.value.has(id)
+  selected.value = ids
+}
+
+function toggleSelection(id: string) {
+  changeSelection(selectedIds.value.has(id)
     ? selected.value.filter(value => value !== id)
-    : [...selected.value, id]
+    : [...selected.value, id])
+}
+
+function toggleVisibleSelection() {
+  if (!visibleIds.value.length) return
+  const ids = new Set(visibleIds.value)
+  changeSelection(allVisibleSelected.value
+    ? selected.value.filter(id => !ids.has(id))
+    : [...new Set([...selected.value, ...ids])])
 }
 
 function clearSelection() {
-  cancel()
-  error.value = ''
-  without.value = undefined
-  selected.value = []
+  changeSelection([])
 }
 
 async function run(kind: 'coverage' | 'removal') {
@@ -190,6 +202,10 @@ onBeforeUnmount(cancel)
               第 {{ line.flowEntryIndex + 1 }} 项 · {{ team?.[line.slotIndex]?.name || '槽位 ' + (line.slotIndex + 1) }} · {{ line.hit.skill.name }}（单次）
             </option>
           </select>
+          <button type="button" class="arc-btn buff-select-all" :class="{ 'arc-primary': allVisibleSelected }"
+            :disabled="!visibleIds.length" :aria-pressed="allVisibleSelected" @click="toggleVisibleSelection">
+            {{ allVisibleSelected ? '取消当前全选' : '全选当前列表' }}
+          </button>
         </div>
         <nav v-if="people.length" class="arc-tabs buff-tabs" aria-label="增益来源">
           <button type="button" :aria-pressed="source === null" @click="setSource(null)">全部</button>
@@ -223,8 +239,11 @@ onBeforeUnmount(cancel)
               <td>{{ formatInt(row.damage) }}</td>
               <td>{{ coverageLabel(row.coverage) }}</td>
               <td>
-                <input type="checkbox" :checked="selectedIds.has(row.effectId)"
-                  :aria-label="'选择 ' + row.title + ' · ' + buffStatDisplayLabel(row.stat)" @change="toggleSelection(row.effectId)" />
+                <button type="button" class="arc-btn buff-select" :class="{ 'arc-primary': selectedIds.has(row.effectId) }"
+                  :aria-pressed="selectedIds.has(row.effectId)"
+                  :aria-label="'选择 ' + row.title + ' · ' + buffStatDisplayLabel(row.stat)" @click="toggleSelection(row.effectId)">
+                  {{ selectedIds.has(row.effectId) ? '已选' : '选择' }}
+                </button>
               </td>
             </tr>
           </tbody>
@@ -270,8 +289,8 @@ onBeforeUnmount(cancel)
 .buff-controls, .buff-result { display: grid; gap: 8px; flex: none; }
 .buff-heading, .buff-result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .buff-controls h4 { margin: 0; }
-.buff-heading select { min-width: 0; }
-.buff-heading select { max-width: calc(100% - 32px); }
+.buff-heading select { min-width: 0; max-width: calc(100% - 32px); }
+.buff-select-all { margin-inline-start: auto; min-block-size: 36px; white-space: nowrap; }
 .buff-tabs { border: 0; padding: 0; gap: 6px; }
 .buff-subtabs button { font-size: .88em; }
 .buff-summary { min-height: 0; }
@@ -288,7 +307,7 @@ onBeforeUnmount(cancel)
 }
 .buffs-inline .buff-summary { background: #292b30; border: 1px solid #18191c; }
 .buffs-inline .buff-summary-head { display: flex; align-items: center; gap: 8px; }
-.arc-table input { inline-size: 18px; block-size: 18px; accent-color: #a76d00; cursor: pointer; }
+.buff-select { min-inline-size: 68px; block-size: 38px; white-space: nowrap; }
 .arc-table td:last-child, .arc-table th:last-child { text-align: center; }
 .analysis-toggle { display: flex; justify-content: space-between; width: 100%; padding: 10px; font: inherit; }
 .buffs-inline { height: auto; min-height: 0; padding: 10px; background: var(--calc-card-bg, transparent); }
