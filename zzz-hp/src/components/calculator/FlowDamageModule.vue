@@ -498,17 +498,22 @@ function participants(line: SkillFlowDamageLine) {
           </div>
           <p v-if="frozen">历史快照未保存逐段乘区计算过程。</p>
           <article v-for="line in inspected.lines" :key="line.hit.id" class="arc-hit">
-            <div class="arc-row">
+            <div class="arc-row arc-hit-meta">
               <b>流程第 {{ line.flowEntryIndex + 1 }} 项</b>
-              <span>{{ damageTypeLabel(line.damageType) }} · {{ line.hit.staggerPhase === 'stagger' ? '失衡期' : '非失衡' }}</span>
+              <span>{{ damageTypeLabel(line.damageType) }}</span>
+              <span class="arc-phase-tag" :class="{ stagger: line.hit.staggerPhase === 'stagger' }">
+                {{ line.hit.staggerPhase === 'stagger' ? '失衡期' : '非失衡' }}
+              </span>
             </div>
-            <div class="arc-row">
+            <div class="arc-row arc-hit-math">
               <span>{{ formatNum(line.perHit) }} × {{ line.hit.count }} 次</span>
               <strong>{{ formatNum(line.total) }}</strong>
             </div>
             <p v-if="participants(line)">{{ participants(line) }}</p>
-            <div class="arc-row">
-              <span>{{ flowBuffOverrideExceptionCount(line.hit.buffOverride) ? '增益例外 ' + flowBuffOverrideExceptionCount(line.hit.buffOverride) + ' 项' : '增益继承全局' }}</span>
+            <div class="arc-row arc-hit-actions">
+              <span :class="{ exception: flowBuffOverrideExceptionCount(line.hit.buffOverride) }">
+                {{ flowBuffOverrideExceptionCount(line.hit.buffOverride) ? '增益例外 ' + flowBuffOverrideExceptionCount(line.hit.buffOverride) + ' 项' : '增益继承全局' }}
+              </span>
               <button v-if="resolveCalculationDetail && !frozen" type="button" class="arc-btn"
                 :aria-expanded="selectedCalculationHitId === line.hit.id" @click="toggleCalculation(line.hit.id)">
                 {{ selectedCalculationHitId === line.hit.id ? '收起计算过程' : '查看计算过程' }}

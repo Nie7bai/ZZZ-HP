@@ -678,7 +678,7 @@ function skillSummary(rowId: string) {
         </nav>
         <div ref="reportHost" class="arc-trial-details" />
       </ArcadeLayer>
-      <article v-for="(row, index) in displayRows" :key="row.id" class="result-card">
+      <article v-for="(row, index) in displayRows" :key="row.id" class="result-card" :class="{ 'arc-baseline': arcade && row.id === baseline }">
         <header class="result-head">
           <strong>{{ rowName(row, true) }}</strong>
           <span>{{ report(row.id)?.flowName || flows.find(flow => flow.id === row.flowId)?.name || '流程不可用' }}</span>
@@ -709,7 +709,9 @@ function skillSummary(rowId: string) {
             <details v-if="!arcade || detailTab === '伤害构成'" :open="arcade || undefined" class="report-breakdown">
               <summary>伤害构成</summary>
               <ul>
-                <li v-for="slice in damageTypes(row.id)" :key="slice.id">{{ slice.name }} · {{ formatNumber(slice.total) }} · {{ (slice.ratio * 100).toFixed(2) }}%</li>
+                <li v-for="slice in damageTypes(row.id)" :key="slice.id">
+                  <span>{{ slice.name }}</span> · <b>{{ formatNumber(slice.total) }}</b> · {{ (slice.ratio * 100).toFixed(2) }}%
+                </li>
               </ul>
               <p v-if="!damageTypes(row.id).length">暂无非零贡献。</p>
             </details>
@@ -727,7 +729,11 @@ function skillSummary(rowId: string) {
                 <strong>{{ teamNames.get(slot.slotIndex) }} · {{ formatNumber(slot.total) }}</strong>
                 <ul>
                   <li v-for="line in slot.lines" :key="line.hit.id">
-                    {{ line.hit.skill.name }} · {{ formatNumber(report(row.id)?.perHits[line.hit.id] ?? 0) }} × {{ line.hit.count }} = {{ formatNumber(line.total) }}
+                    <span v-if="arcade">
+                      <b>{{ line.hit.skill.name }}</b>
+                      {{ formatNumber(report(row.id)?.perHits[line.hit.id] ?? 0) }} × {{ line.hit.count }} = <strong>{{ formatNumber(line.total) }}</strong>
+                    </span>
+                    <template v-else>{{ line.hit.skill.name }} · {{ formatNumber(report(row.id)?.perHits[line.hit.id] ?? 0) }} × {{ line.hit.count }} = {{ formatNumber(line.total) }}</template>
                     <button v-if="line.hit.count > 0" type="button" @click="showEvent(row.id, line.hit.id)">查看结算</button>
                   </li>
                 </ul>

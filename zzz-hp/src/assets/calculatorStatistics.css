@@ -10,7 +10,15 @@
   --arc-yellow: #ffe425;
   --arc-solid: linear-gradient(170deg,#fff583 0 23%,#ffe323 24% 80%,#ffce04 81%);
   --arc-display: "Archivo Black","Microsoft YaHei",sans-serif;
+  --arc-panel-edge: 2px solid #26272a;
+  --arc-panel-shadow: 0 2px #151619;
+  --arc-secondary: #505359;
+  font-family: "Inter","Microsoft YaHei","PingFang SC",sans-serif;
 }
+/* 覆盖全站通配符的普通字重，让正文跟随所属面板的字重。 */
+:where(.calc-arcade #flow-records,.arc-scheme-library,.arc-equip) :is(span,div,p,small,label,td,li,dt,dd,option) { font-weight: inherit }
+:where(.calc-arcade #flow-records,.arc-scheme-library,.arc-equip) :is(b,strong,th,h4,h5) { font-weight: 850 }
+:where(.calc-arcade #flow-records,.arc-scheme-library,.arc-equip) :is(button,input,select) { font-family: inherit }
 .calc-arcade #flow-records :is(.arc-layer,.sf-record-compare,.fixed-comparison) {
   --sf-analysis-text: #1b1c20;
   --sf-analysis-muted: #575c63;
@@ -26,8 +34,9 @@
   color-scheme: light;
 }
 .calc-arcade #flow-records :focus-visible, :is(.arc-scheme-library,.arc-equip) :focus-visible {
-  outline: 2px solid #008ba8;
-  outline-offset: 1px;
+  outline: 2px solid #161719;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px var(--arc-yellow);
 }
 .calc-arcade #flow-records :is(.arc-layer-content,.arc-buff-list,.arc-rank-scroll,.arc-breakdown,.arc-differences,.comparison-controls,.comparison-report,.sf-rec-scroll) {
   overscroll-behavior: contain;
@@ -38,11 +47,13 @@
   min-width: 0;
   max-width: 100%;
   padding: 7px 12px;
-  border: 1px solid #b4b6b6;
+  border: var(--arc-panel-edge);
   border-radius: 15px;
   background: #fff;
   color: #17191b;
   font: inherit;
+  font-weight: 750;
+  box-shadow: 0 1px #191a1c;
   font-size: 13px;
 }
 .calc-arcade #flow-records select { cursor: pointer; text-overflow: ellipsis }
@@ -184,7 +195,7 @@
 .calc-arcade #flow-records .arc-buffs .arc-row { display: flex; flex-wrap: nowrap; margin: 0; gap: 8px; align-items: center }
 .calc-arcade #flow-records .arc-buffs h4 { font-size: 18px; font-style: italic }
 .arc-buffs > .arc-row > span { color: #494c53; font-size: 13px }
-.arc-buff-list { min-height: 100px; flex: 1; overflow: auto; border-radius: 15px; background: #ffffffad; border: 1px solid var(--arc-rule) }
+.arc-buff-list { min-height: 100px; flex: 1; overflow: auto; border-radius: 15px; background: #ffffffad; border: var(--arc-panel-edge) }
 .arc-table { border-spacing: 0; width: 100%; font-size: 13px; white-space: nowrap }
 .arc-table :is(td,th) { text-align: right; padding: 11px 9px; border-bottom: 1px solid var(--arc-rule) }
 .arc-table th { background: #303235; color: white; position: sticky; top: 0; z-index: 1; font-size: 12px }
@@ -227,7 +238,7 @@
 .calc-arcade #flow-records .arc-layer .sf-rec-chart { gap: 5px; padding: 6px 1px }
 .calc-arcade #flow-records .arc-layer .sf-rec-row {
   gap: 10px; padding: 14px; color: #181a1c !important; background: #fffefa !important;
-  border: 2px solid #c2c3bf !important; border-radius: 17px; box-shadow: 0 2px #090a0b23; font-size: 13px;
+  border: var(--arc-panel-edge) !important; border-radius: 17px; box-shadow: var(--arc-panel-shadow); font-size: 13px;
 }
 .calc-arcade #flow-records .arc-layer .sf-rec-row:is(:hover,.is-selected) {
   border-color: #151617 !important; box-shadow: 0 3px #121314; background: #fff4ac !important;
@@ -286,10 +297,10 @@
 .calc-arcade #flow-records .sf-record-view-tabs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 13px }
 .calc-arcade #flow-records .sf-record-hint { color: #565960; font-size: 13px }
 .calc-arcade #flow-records .sf-record-count-summary > div, .calc-arcade #flow-records .sf-record-single-skill {
-  border: 1px solid var(--arc-rule); border-radius: 15px; background: #ffffffa9; padding: 13px;
+  border: var(--arc-panel-edge); border-radius: 15px; background: #ffffffa9; padding: 13px;
 }
 .calc-arcade #flow-records .sf-record-single-skill { margin-bottom: 12px }
-.calc-arcade #flow-records :is(.sf-record-diff-scroll,.sf-cross-scroll) { border-radius: 13px; border: 1px solid var(--arc-rule); background: #ffffffad }
+.calc-arcade #flow-records :is(.sf-record-diff-scroll,.sf-cross-scroll) { border-radius: 13px; border: var(--arc-panel-edge); background: #ffffffad }
 .calc-arcade #flow-records :is(.sf-record-diff-scroll,.sf-cross-scroll) table { font-size: 13px; border-collapse: separate; border-spacing: 0 }
 .calc-arcade #flow-records :is(.sf-record-diff-scroll,.sf-cross-scroll) :is(td,th) {
   padding: 12px 14px; border: 0; border-bottom: 1px solid var(--arc-rule); line-height: 1.5;
@@ -343,7 +354,7 @@
 .calc-arcade #flow-records .comparison-report > .comparison-actions { position: sticky; top: 0; z-index: 1; background: #e9eae6; border-bottom: 1px solid var(--arc-rule); padding-inline: 0 }
 .calc-arcade #flow-records .result-card {
   flex: none; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 9px 12px;
-  background: #fffefa; border: 1px solid #bcbdbb; padding: 14px 17px; border-radius: 17px; box-shadow: 0 2px #17191d2b;
+  background: #fffefa; border: var(--arc-panel-edge); padding: 14px 17px; border-radius: 17px; box-shadow: var(--arc-panel-shadow);
 }
 .calc-arcade #flow-records .result-card > :not(button) { grid-column: 1/-1 }
 .calc-arcade #flow-records .result-card > button { grid-column: 2; grid-row: 1 }
@@ -387,11 +398,11 @@
 .calc-arcade #flow-records .calculation-multiplier { font-size: 13px; padding: 0 0 10px; gap: 12px 20px }
 .calc-arcade #flow-records .flow-calculation-detail :is(.calculation-hint,.zone-display-label,.calculation-multiplier dt,.pipeline-stage-kind,.pipeline-stage-note,.formula-label,.formula-aligned-term-label) { color: #585c60 !important; font-size: 12px }
 .calc-arcade #flow-records .flow-calculation-detail :is(.zone-box,.calculation-parameters,.formula-block) {
-  color: var(--arc-ink) !important; padding: 14px; border-radius: 15px; background: #ffffffad !important; border: 1px solid var(--arc-rule);
+  color: var(--arc-ink) !important; padding: 14px; border-radius: 15px; background: #ffffffad !important; border: var(--arc-panel-edge);
 }
 .calc-arcade #flow-records .flow-calculation-detail .zone-display-grid { gap: 9px }
 .calc-arcade #flow-records .flow-calculation-detail .zone-display-item {
-  background: #fffefa !important; color: var(--arc-ink) !important; box-shadow: 0 2px #090a0b1a; border-radius: 13px; border: 1px solid #c1c3c2; padding: 12px;
+  background: #fffefa !important; color: var(--arc-ink) !important; box-shadow: var(--arc-panel-shadow); border-radius: 13px; border: var(--arc-panel-edge); padding: 12px;
 }
 .calc-arcade #flow-records .flow-calculation-detail .zone-display-val { font-size: 17px; color: #17191a !important; font-weight: 950 }
 .calc-arcade #flow-records .flow-calculation-detail .zone-display-item:is(:hover,:focus) { background: #fff29e !important; border-color: #242527 }
@@ -457,7 +468,7 @@ body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(
   border: 1px solid #fff5 !important; font-size: 22px; flex: none; display: grid; place-content: center;
 }
 :is(.arc-scheme-library,.arc-equip) :is(.field-input,.search) {
-  border: 1px solid #acadad !important; border-radius: 18px; background: white !important; color: #16181a !important; font-size: 13px;
+  border: var(--arc-panel-edge) !important; border-radius: 18px; background: white !important; color: #16181a !important; font-size: 13px;
 }
 :is(.arc-scheme-library,.arc-equip) :is(.save-btn,.card-btn,.batch-btn,.scheme-confirm-ok,.scheme-confirm-cancel,.order-btn,.picker-confirm,.picker-footer button,.chip) {
   font-weight: 800; color: #fff !important; background: #25272b !important; border: 1px solid #101113 !important;
@@ -474,12 +485,12 @@ body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(
 .arc-scheme-library :is(.scheme-confirm-hl,.scheme-name,.bc-seg.current,.batch-count) { color: #191a1d !important; font-weight: 900 }
 .arc-scheme-library .scheme-lib-tab:not(.active) .tab-count { color: #fff !important }
 .arc-scheme-library :is(.scheme-batch,.scheme-toolbar-menu-panel,.scheme-conflict-banner,.scheme-quarantine) {
-  border-radius: 15px; color: #222326 !important; background: #f9f9f6 !important; border: 1px solid #8e9193 !important;
+  border-radius: 15px; color: #222326 !important; background: #f9f9f6 !important; border: var(--arc-panel-edge) !important;
 }
 .arc-scheme-library .scheme-toolbar-menu-panel { box-shadow: 0 5px 18px #0004; padding: 12px }
 .arc-scheme-library :is(.scheme-dir-card,.scheme-card) {
-  background: #fffefa !important; border: 2px solid #c7c9c6 !important; border-radius: 16px;
-  box-shadow: 0 2px #1c1e2120; padding: 13px; color: #191a1c !important;
+  background: #fffefa !important; border: var(--arc-panel-edge) !important; border-radius: 16px;
+  box-shadow: var(--arc-panel-shadow); padding: 13px; color: #191a1c !important;
 }
 .arc-scheme-library :is(.scheme-dir-card,.scheme-card):is(:hover,:has(.scheme-cur-tag),:has(input:checked)) {
   background: #fff3a4 !important; border-color: #111214 !important; box-shadow: 0 3px #111214;
@@ -497,7 +508,7 @@ body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(
 .arc-scheme-library .scheme-confirm-msg { margin-top: 20px }
 .arc-equip .toolbar, .arc-equip .picker-footer { background: none !important; color: #151718 !important; padding-inline: 0 }
 .arc-equip .equip-picker-modal :is(.chip-group-label,.item-name,.item-placeholder,.empty-hint) { color: #17181a !important; font-weight: 800 }
-.arc-equip .equip-picker-modal .item-cell { background: #fffefa !important; color: #16181a !important; border: 2px solid #c7c8c5 !important; border-radius: 15px }
+.arc-equip .equip-picker-modal .item-cell { background: #fffefa !important; color: #16181a !important; border: var(--arc-panel-edge) !important; border-radius: 15px }
 .arc-equip .equip-picker-modal .item-cell:is(.active,:hover:not(:disabled)) { background: #fff199 !important; border-color: #151618 !important; box-shadow: inset 0 -3px #0b0d0f23 }
 .arc-equip .selection-mark { background: #18191c !important; color: var(--arc-yellow) !important }
 .arc-equip .picker-footer { border-top: 1px solid #b8bab7 !important; padding-bottom: 0 }
@@ -557,7 +568,10 @@ body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(
 .calc-arcade #flow-records .arc-inspected .arc-row { align-items: center; gap: 7px }
 .calc-arcade #flow-records .arc-inspected > .arc-row .arc-skill b { white-space: normal }
 .calc-arcade #flow-records .arc-inspected .arc-row > strong { flex: none; font-weight: 950 }
-.calc-arcade #flow-records .arc-inspected .arc-hit { background: #fffefa; border: 1px solid #c3c5c3; box-shadow: 0 2px #13141617 }
+.calc-arcade #flow-records .arc-inspected .arc-hit {
+  padding: 13px 15px; gap: 12px; background: #fffefa; border: var(--arc-panel-edge);
+  border-radius: 16px; box-shadow: var(--arc-panel-shadow);
+}
 .calc-arcade #flow-records .arc-hit .arc-btn { font-size: 12px; padding: 6px 12px; min-height: 30px }
 .calc-arcade #flow-records .arc-layer .arc-inspected { padding: 0 }
 .calc-arcade #flow-records .arc-layer .arc-inspected .calculator-avatar { width: 32px; height: 32px }
@@ -692,4 +706,169 @@ body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(
     grid-template-columns: minmax(0,1fr) 21px 69px 37px 37px;
     padding-inline: 5px; gap: 3px; font-size: 10px;
   }
+}
+
+/* 选择器共用浏览器的键盘、定位和弹层行为。整枚流程胶囊都是点击区。 */
+.calc-arcade #flow-records .arc-flow-picker {
+  padding: 0; gap: 0; isolation: isolate;
+}
+.calc-arcade #flow-records .arc-flow-picker svg { position: absolute; z-index: 1; left: 12px }
+.calc-arcade #flow-records .arc-flow-picker svg:last-child { left: auto; right: 11px }
+.calc-arcade #flow-records .arc-flow-picker select {
+  align-self: stretch; min-width: 124px; max-width: min(18vw,245px); padding: 0 32px 0 38px;
+  background: transparent !important; border-radius: inherit; outline: none; box-shadow: none; font-weight: 850;
+}
+.calc-arcade #flow-records .arc-flow-picker:focus-within,
+.calc-arcade #flow-records .arc-flow-picker:has(select:open) {
+  border-color: var(--arc-yellow); box-shadow: 0 2px #080909,inset 0 0 0 1px #121314;
+}
+.calc-arcade #flow-records :is(.arc-layer,.sf-record-compare,.fixed-comparison) select:is(:hover,:focus-visible,:open) {
+  outline: none; box-shadow: 0 0 0 2px var(--arc-yellow),0 0 0 3px #18191b;
+}
+@supports (appearance: base-select) {
+  .calc-arcade #flow-records select, .calc-arcade #flow-records select::picker(select) { appearance: base-select }
+  .calc-arcade #flow-records select {
+    align-items: center; white-space: nowrap; overflow: hidden; line-height: 1.4;
+  }
+  .calc-arcade #flow-records select::picker-icon {
+    content: ''; width: 7px; height: 7px; flex: none; margin: -3px 3px 0 6px;
+    border-right: 2px solid; border-bottom: 2px solid; transform: rotate(45deg);
+  }
+  .calc-arcade #flow-records select:open::picker-icon { transform: rotate(225deg); margin-top: 3px }
+  .calc-arcade #flow-records .arc-flow-picker select::picker-icon { display: none }
+  .calc-arcade #flow-records select::picker(select) {
+    margin-block: 6px; padding: 5px; border: var(--arc-edge); border-radius: 17px;
+    min-width: min(162px,90vw); width: max-content; max-width: min(480px,92vw);
+    max-height: min(350px,48dvh); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+    background: #202225; color: #fff; box-shadow: 0 3px #080909,0 12px 28px #0005;
+  }
+  .calc-arcade #flow-records select option {
+    display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 8px 12px;
+    font: 750 13px/1.45 "Inter","Microsoft YaHei",sans-serif; border-radius: 11px;
+    color: #fff; white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+  }
+  .calc-arcade #flow-records option::checkmark { order: 1; margin-left: auto; font-weight: 900 }
+  .calc-arcade #flow-records option:is(:hover,:focus-visible) { background: #43464b; outline: 1px solid #ffea57; outline-offset: -2px; box-shadow: none }
+  .calc-arcade #flow-records option:checked { background: var(--arc-solid); color: #141518 }
+  .calc-arcade #flow-records option:disabled { color: #979b9f; background: #26282b; cursor: default }
+}
+.calc-arcade #flow-records input[type="checkbox"], .arc-scheme-library .scheme-check {
+  appearance: none; flex: none; width: 15px; height: 15px; margin: 0 3px 0 0;
+  border: 2px solid #242629; border-radius: 5px; background: #fffefa; vertical-align: -2px;
+}
+.calc-arcade #flow-records input[type="checkbox"]:checked, .arc-scheme-library .scheme-check:checked {
+  background: #1a1b1e center/13px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 8l4 4 8-9' fill='none' stroke='%23ffe425' stroke-width='3'/%3E%3C/svg%3E");
+}
+@media (forced-colors: active) {
+  .calc-arcade #flow-records input[type="checkbox"], .arc-scheme-library .scheme-check { appearance: auto }
+}
+@media (max-width: 720px) {
+  .calc-arcade #flow-records .arc-flow-picker select { min-width: 0; width: 100%; max-width: 100%; padding: 0 6px; text-align: center }
+}
+
+/* 逐段明细：流程位置、状态、单次与合计分层显示。 */
+.arc-hit .arc-hit-meta { justify-content: flex-start; font-size: 12px; font-weight: 800 }
+.arc-hit-meta b {
+  margin-right: auto; padding: 4px 10px; border-radius: 9px; background: #202225;
+  color: var(--arc-yellow); font-size: 13px; font-weight: 900;
+}
+.arc-phase-tag { padding: 3px 8px; border-radius: 12px; background: #e3e4df; color: #36383a }
+.arc-phase-tag.stagger { color: #912908; background: #ffdfce }
+.arc-hit-math { font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums }
+.calc-arcade #flow-records .arc-hit-math strong { font: italic 20px/1.25 var(--arc-display); color: #121315 }
+.arc-hit-actions { border-top: 1px solid var(--arc-rule); padding-top: 9px; font-size: 12px; color: var(--arc-secondary); font-weight: 700 }
+.arc-hit-actions > span::before { content: ''; display: inline-block; width: 6px; height: 6px; background: #777c81; transform: skew(-14deg); margin: 0 6px 1px 1px }
+.arc-hit-actions .exception::before { background: #f3921e }
+.calc-arcade #flow-records .arc-hit-actions .arc-btn:hover { color: #141517; background: var(--arc-solid); filter: none }
+
+/* 次级面板统一深色轮廓，细线仅分隔面板内的数据行。 */
+.calc-arcade #flow-records :is(.arc-layer,.sf-record-compare,.fixed-comparison) { font-weight: 650 }
+.calc-arcade #flow-records :is(.sf-record-single-heading,.sf-record-single-average,.sf-record-count-summary dt,.sf-rec-total,.arc-table td,.sf-cross-scroll td,.sf-record-diff-scroll td,.result-numbers,.comparison-row,.comparison-actions) {
+  font-weight: 750; font-variant-numeric: tabular-nums;
+}
+.calc-arcade #flow-records :is(.sf-record-single-heading,.result-head,.arc-buffs,.sf-cross,.arc-trial-details,.flow-calculation-detail) :is(h4,h5) {
+  margin-block: 0 8px; font-size: 16px; font-weight: 900; font-style: italic;
+}
+.calc-arcade #flow-records :is(.arc-table,.sf-record-diff-scroll,.sf-cross-scroll) thead th {
+  background: var(--arc-head); color: white; font-weight: 850;
+}
+.calc-arcade #flow-records :is(.arc-table,.sf-record-diff-scroll table,.sf-cross-scroll table) tbody tr:nth-child(even):not(:hover,.arc-chosen) { background: #18191b06 }
+.calc-arcade #flow-records .sf-record-single-skill .sf-record-diff-scroll { border: 0; border-radius: 10px }
+.calc-arcade #flow-records .sf-record-single-heading > :first-child { font-weight: 900 }
+.calc-arcade #flow-records .sf-record-single-average { background: #f0eee4; border-radius: 9px; padding: 9px 12px }
+.calc-arcade #flow-records .sf-record-count-summary dd strong { font: italic 19px var(--arc-display) }
+.calc-arcade #flow-records .sf-rec-row .sf-rec-num { font: italic 13px var(--arc-display) }
+.calc-arcade #flow-records .sf-rec-row .sf-rec-total { font: 15px var(--arc-display) }
+.calc-arcade #flow-records .arc-layer .sf-rec-row.is-selected .sf-rec-current-badge { color: var(--arc-yellow) !important }
+.calc-arcade #flow-records .arc-layer .sf-rec-agent-chip { border: 1px solid #292b2d !important; background: #fffefa !important }
+.calc-arcade #flow-records .arc-layer .sf-rec-agent-chip:is(.is-active,:hover) { background: #1d1f21 !important; color: var(--arc-yellow) !important }
+.calc-arcade #flow-records :is(.arc-layer .arc-tabs,.fixed-comparison .comparison-actions,.sf-record-toolbar,.sf-record-view-tabs) button[aria-pressed="true"] { font-weight: 900 }
+.calc-arcade #flow-records .result-card.arc-baseline { background: linear-gradient(115deg,#fff8c2,#fffefa 75%); box-shadow: inset 5px 0 var(--arc-yellow),var(--arc-panel-shadow) }
+.calc-arcade #flow-records .arc-baseline .result-head span:last-child { background: #191a1c; color: var(--arc-yellow); font-weight: 850 }
+.calc-arcade #flow-records .rank-selector label { font-weight: 800; border: 1px solid #a2a39f }
+.calc-arcade #flow-records .rank-selector label:has(:checked) { background: var(--arc-solid); border-color: #171819 }
+.calc-arcade #flow-records .comparison-row { background: #edece6; border-left: 4px solid #292b2e; border-radius: 5px 14px 14px 5px }
+.calc-arcade #flow-records .comparison-row strong { font-size: 14px }
+.calc-arcade #flow-records .arc-layer :is(.report-context,.report-breakdown,.event-list) { font-weight: 650 }
+.calc-arcade #flow-records .arc-layer :is(.report-context,.report-breakdown) > p { margin: 8px 0; line-height: 1.7 }
+.calc-arcade #flow-records .arc-layer :is(.report-context,.report-breakdown,.event-list) > ul,
+.calc-arcade #flow-records .arc-layer .event-list ul {
+  background: #fffefa; border: var(--arc-panel-edge); border-radius: 15px; padding: 0 12px;
+}
+.calc-arcade #flow-records .arc-layer .event-list > li > strong { font-size: 16px; font-weight: 900 }
+.calc-arcade #flow-records .arc-layer .event-list ul b { display: block; font-size: 14px }
+.calc-arcade #flow-records .arc-layer .event-list ul span { min-width: 0; font-size: 12px; color: var(--arc-secondary); overflow-wrap: anywhere }
+.calc-arcade #flow-records .arc-layer .event-list ul strong { color: var(--arc-ink); font-weight: 950 }
+.calc-arcade #flow-records .flow-calculation-detail .zone-display-item { text-align: left; white-space: normal; overflow-wrap: anywhere }
+.calc-arcade #flow-records .flow-calculation-detail :is(.zone-display-label,.pipeline-stage-kind,.formula-aligned-term-label,.calculation-multiplier dt) { font-weight: 750 }
+.calc-arcade #flow-records .flow-calculation-detail :is(.zone-display-val,.pipeline-stage-value,.calculation-multiplier dd) { font-weight: 900; font-variant-numeric: tabular-nums }
+.calc-arcade #flow-records .flow-calculation-detail .pipeline-stage-list { border: var(--arc-panel-edge); overflow: hidden; padding: 0 }
+.calc-arcade #flow-records .pipeline-stage { padding: 9px 12px; font-weight: 700 }
+.calc-arcade #flow-records .flow-calculation-detail .result-section-title { text-shadow: none; font-size: 17px; font-weight: 950; margin-block: 14px 9px }
+.calc-arcade #flow-records .flow-calculation-detail .formula-block { width: 100%; max-width: 100%; overflow-x: auto }
+.calc-arcade #flow-records .flow-calculation-detail :is(.result-subtotal,.result-total) {
+  background: #ffef90; color: #141517 !important; border: 0; padding: 8px 12px; margin-top: 8px; border-radius: 9px; font-weight: 900;
+}
+.calc-arcade #flow-records .flow-calculation-detail .stat-value { font-weight: 800 }
+.calc-arcade #flow-records .arc-layer[data-kind="confirm"] .arc-layer-content p { font-weight: 750; line-height: 1.7; overflow-wrap: anywhere; margin: 0 }
+.arc-scheme-library :is(.scheme-team-member,.scheme-time,.scheme-stats,.scheme-confirm-msg,.scheme-breadcrumb,.scheme-loaded-main),
+.arc-equip :is(.picker-footer,.item-name,.chip-group-label) { font-weight: 700 }
+.arc-scheme-library .scheme-confirm-title { font-weight: 950 }
+.arc-scheme-library .scheme-name { font-weight: 900 }
+.arc-equip .equip-picker-modal .item-cell.active { box-shadow: inset 0 -4px #ffc800 }
+.arc-equip .equip-picker-modal .item-cell:disabled { opacity: .58 }
+body:has(.calc-arcade [data-section="stat"]) :is(.stat-value-tip,.info-tip) :is(.tip-title,.tip-label,.info-tip-title) { font-weight: 850 }
+body:has(.calc-arcade [data-section="stat"]) :is(.stat-value-tip,.info-tip) :is(.tip-items li,.info-tip-text) { font-weight: 600 }
+
+/* 浅色主题也保持统计区内的控件边线、文字和按钮对比度。 */
+.calc-arcade #flow-records :is(.arc-layer,.sf-record-compare,.fixed-comparison) :is(select,input[type="number"],input[type="text"]),
+.arc-scheme-library .scheme-modal .field-input, .arc-equip .equip-picker-modal .search {
+  border-color: #242629 !important; color: #151618 !important; background: #fffefa !important;
+  font-weight: 750; caret-color: #191a1c;
+}
+.calc-arcade #flow-records .arc-layer .arc-layer-head select {
+  background: #111214 !important; color: var(--arc-yellow) !important; border-color: #686b70 !important;
+}
+.arc-equip .equip-picker-modal .equip-picker-header .close-btn,
+.arc-scheme-library .scheme-modal .history-modal-close {
+  color: #fff !important; background: #101113 !important; font-weight: 850;
+}
+.arc-equip .equip-picker-modal .equip-picker-header .close-btn:hover,
+.arc-scheme-library .scheme-modal .history-modal-close:hover {
+  background: var(--arc-yellow) !important; color: #121314 !important;
+}
+.arc-equip .equip-picker-modal .toolbar .chip:not(.active,:hover) {
+  background: #fffefa !important; color: #202124 !important; border: 1px solid #17181a !important;
+}
+.arc-scheme-library .scheme-modal .scheme-loaded-indicator .loaded-jump { color: #1d1f21 !important; font-weight: 850; text-decoration-color: #d1a900 }
+.calc-arcade #flow-records .arc-layer :is(.arc-layer-meta,.arc-layer-foot,.arc-explain,.arc-table small),
+.calc-arcade #flow-records .sf-record-hint { font-weight: 650 }
+.calc-arcade #flow-records .arc-layer .arc-table small { color: #50535a }
+@media (max-width: 720px) {
+  .calc-arcade #flow-records .arc-inspected .arc-hit { padding: 10px; gap: 10px }
+  .calc-arcade #flow-records .arc-hit-math strong { font-size: 17px }
+  .arc-hit-math { font-size: 12px }
+  .arc-hit-meta b { font-size: 12px; padding-inline: 7px }
+  .calc-arcade #flow-records .comparison-row label { min-width: 0; max-width: 100% }
+  .calc-arcade #flow-records .comparison-row label select { max-width: 34vw }
 }
