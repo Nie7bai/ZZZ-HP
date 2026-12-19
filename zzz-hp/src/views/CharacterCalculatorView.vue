@@ -22,6 +22,7 @@ import '@/assets/calculatorTeam.css'
 import '@/assets/calculatorTeamImport.css'
 import '@/assets/calculatorConditions.css'
 import '@/assets/calculatorFlow.css'
+import '@/assets/calculatorReference.css'
 
 import { AGENT_ELEMENTS, AGENT_MINDSCAPE_RANKS, AGENT_ROLES, collectMindscapeRankBuffs, createEmptySelfTeamBuffs, getMindscapeNote, getMindscapeRankOnlyBuffs, numericStatFieldLabel, REFINEMENT_RANKS, SUPPORT_STAT_OPTIONS, WENGINE_ADVANCED_STAT_FIELDS, WENGINE_RARITIES } from '@/utils/calculatorUi'
 
@@ -428,7 +429,6 @@ const filteredDriveDiscDocs = computed(() =>
         :arcade="arcade"
         :light="themeMode === 'light'"
         @classic="toggleLayout"
-        @reference="ensurePage('role-buff')"
       />
 
       <article v-if="activePage === 'role-buff'" class="card">

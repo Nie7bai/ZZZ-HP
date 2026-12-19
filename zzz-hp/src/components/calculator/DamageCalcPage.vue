@@ -16,6 +16,7 @@ import {
 import { storeToRefs } from 'pinia'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import ArcadeConditions from './ArcadeConditions.vue'
+import ArcadeReference from './ArcadeReference.vue'
 import { crisisChoices, crisisTargets, defenseTargets, type BattleContext, type BattleSelection } from '@/utils/battleTargets'
 import { calculatorSections, type CalculatorSection, type CalculatorWorkspace } from '@/components/calculator/calculatorWorkspace'
 import InfoTip from '@/components/common/InfoTip.vue'
@@ -3202,8 +3203,10 @@ watch(
 )
 
 const props = defineProps<{ arcade?: boolean; light?: boolean }>()
-const emit = defineEmits<{ classic: []; reference: [] }>()
+const emit = defineEmits<{ classic: [] }>()
 const workspaceSection = ref<CalculatorSection>('stat')
+// 首次查阅时再挂载。保留 DOM，让目录和结果表各自保留滚动位置。
+const hasOpenedReference = ref(false)
 const workspaceScroll = ref<HTMLElement | null>(null)
 // 1E 中由怪物决定场地。只有用户主动应用时才替换环境，不在打开页面时改写旧方案。
 const linkedTarget = computed(() => {
@@ -3317,6 +3320,7 @@ function scrollWorkspaceToTop() {
 function navigateWorkspace(section: CalculatorSection) {
   if (flowBuffOverlay.value) closeFlowBuffs()
   workspaceSection.value = section
+  if (section === 'book') hasOpenedReference.value = true
   if (section === 'flow') skillFlowSectionRef.value?.expand()
   void nextTick(scrollWorkspaceToTop)
 }
@@ -3682,9 +3686,6 @@ defineExpose({ scrollToSection })
           @click="navigateWorkspace(item.id)">
           <ArcadeIcon :name="item.id" :size="25" />{{ item.label }}
         </button>
-        <button type="button" title="增益资料" @click="emit('reference')">
-          <ArcadeIcon name="book" :size="25" />资料
-        </button>
         <button class="arcade-exit" type="button" title="切回经典版" @click="emit('classic')">
           <ArcadeIcon name="back" :size="20" />经典版
         </button>
@@ -3696,6 +3697,9 @@ defineExpose({ scrollToSection })
         :class="{ 'calculator-page theme-light': arcade && light && workspaceSection === 'gear' && panelCalcMode !== 'optimal' }"
         :data-section="workspaceSection"
       >
+    <ArcadeReference v-if="arcade && hasOpenedReference" v-show="workspaceSection === 'book'"
+      :agents="agents" :wengines="wengines" :bangboos="bangboos" :drive-discs="driveDiscs"
+      :slots="teamSlots" :active="activeSlot" :bangboo-id="selectedBangbooId" :bangboo-refine="bangbooRefine" />
     <ArcadeTeam
       v-if="arcade && workspaceSection === 'team'"
       :slots="teamSlots"

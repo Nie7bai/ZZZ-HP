@@ -4,6 +4,7 @@ export const calculatorSections = [
   { id: 'flow', label: '流程', title: '招式流程' },
   { id: 'stat', label: '统计', title: '伤害统计' },
   { id: 'gear', label: '配装', title: '配装分析' },
+  { id: 'book', label: '资料', title: '增益资料库' },
 ] as const
 
 export type CalculatorSection = (typeof calculatorSections)[number]['id']

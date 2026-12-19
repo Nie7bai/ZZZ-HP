@@ -1,0 +1,349 @@
+/* 1E 资料库。目录、详情和结果各自滚动，标题与操作区不参与列表滚动。 */
+.calc-arcade .calculator-workspace-scroll[data-section="book"] { padding: 0; display: block; overflow-anchor: none }
+#damage-reference {
+  --ref-gap: clamp(12px,min(1.4vw,2.1vh),26px);
+  --ref-pad: clamp(14px,1.5vw,26px);
+  --ref-small: clamp(12px,.91vw,15px);
+  --ref-avatar: clamp(38px,min(3.65vw,5.5vh),57px);
+  --ref-icon: clamp(28px,min(2.6vw,4.1vh),42px);
+  display: flex; flex-direction: column; height: 100%; min-height: 506px; min-width: 0;
+  border: 0; box-shadow: none; border-radius: 0;
+  color: var(--arc-ink); font-size: clamp(13px,1.04vw,17px); font-weight: 680;
+  line-height: 1.4; font-variant-numeric: tabular-nums; color-scheme: light;
+}
+.arc-reference :where(h2,h3,h4,p,dl,dd) { margin: 0 }
+.arc-reference :where(div,span,b,strong,small) { min-width: 0 }
+.arc-reference :where(button) {
+  border: 0; background: transparent; color: inherit; padding: 0;
+  font-size: inherit; font-weight: 800; cursor: pointer; line-height: 1.35;
+}
+.arc-reference button:disabled { opacity: .5; cursor: default }
+.arc-reference :focus-visible { outline: 2px solid var(--arc-ink); outline-offset: -2px; box-shadow: 0 0 0 2px var(--arc-yellow) }
+.arc-reference :is(.ref-toolbar,.ref-head,.arc-layer-head,.ref-track,#ref-filters) button:focus-visible {
+  outline-color: var(--arc-yellow); outline-offset: 2px; box-shadow: none;
+}
+.arc-reference svg { flex: none }
+.arc-reference .ref-toolbar {
+  flex: none; flex-wrap: nowrap; height: clamp(50px,7.15vh,68px); gap: clamp(12px,1.55vw,29px);
+  color: #f1f2f4; padding: 0 var(--arc-pad); justify-content: flex-start; white-space: nowrap;
+}
+.ref-toolbar::before { left: 61%; width: 23% }
+.ref-toolbar nav { gap: clamp(2px,.65vw,13px); align-self: stretch }
+.ref-toolbar nav button { min-height: 0; display: flex; gap: 7px; align-items: center; justify-content: center; font-size: 1.1em; padding-inline: clamp(9px,1.1vw,18px) }
+.ref-toolbar .ref-lookup { margin-left: .85em }
+.ref-toolbar .ref-lookup::before { content: ''; position: absolute; height: 45%; border-left: 1px solid #ffffff40; left: -.8em }
+.ref-title { display: flex; align-items: center; gap: 10px }
+.ref-title h2 { font-size: clamp(18px,1.53vw,26px); font-style: italic; color: var(--arc-yellow); font-weight: 950; text-shadow: 0 2px #09090a }
+.arc-reference .ref-scope { margin-left: auto }
+.ref-layout {
+  display: grid; position: relative; min-height: 0; flex: 1;
+  grid-template-columns: minmax(260px,30%) minmax(0,1fr); grid-template-rows: minmax(0,1fr);
+  padding: var(--ref-gap) var(--ref-gap) calc(var(--ref-gap) + 4px); gap: var(--ref-gap);
+  background: linear-gradient(15deg,transparent 22%,#e9c411 22.1% 22.9%,transparent 23% 24%,#ffdc1a 24.1% 24.7%,transparent 24.8% 83%,#f6d019 83.1% 84%,transparent 84.1%);
+}
+.ref-panel {
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  border: var(--arc-edge); border-radius: clamp(19px,1.55vw,28px);
+  background: var(--arc-paper); box-shadow: var(--arc-shadow);
+}
+.ref-head {
+  flex: none; display: flex; align-items: center; gap: 10px; height: clamp(51px,7.2vh,71px);
+  background: var(--arc-head); border-bottom: 2px solid #0b0c0d; box-shadow: inset 0 1px #ffffff45;
+  color: white; padding-inline: var(--ref-pad);
+}
+.ref-head h3 { display: flex; align-items: center; gap: 9px; font-size: 1.23em; font-weight: 950; font-style: italic; text-shadow: 0 2px #080809; white-space: nowrap }
+.ref-head h3 i {
+  display: grid; place-items: center; width: var(--ref-icon); height: var(--ref-icon);
+  background: var(--arc-solid); color: #101112; border-radius: 50%; border: 2px solid #08090a; box-shadow: 0 2px #101113;
+}
+.ref-head .arc-btn, .ref-head .ref-reset { margin-left: auto }
+.calc-arcade .ref-head .arc-btn { min-height: 30px; padding-inline: 10px; font-size: var(--ref-small); gap: 5px }
+.arc-reference .ref-count {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  color: var(--arc-yellow); font: italic 800 var(--ref-small)/1.4 var(--arc-display);
+  background: #101113; padding: 2px 9px; border-radius: 20px; white-space: nowrap;
+}
+.ref-body {
+  min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  scrollbar-color: #85898f88 transparent; scrollbar-gutter: stable;
+}
+.ref-find { padding: .9em .95em; flex: none }
+.arc-reference :is(input[type=search],select) {
+  background-color: #fffefb; border: 1.5px solid #b3b6b8; border-radius: 24px; min-width: 0; width: 100%;
+  padding: 0 13px; color: var(--arc-ink); height: clamp(34px,4.5vh,42px); font-size: var(--ref-small); font-weight: 650;
+}
+.arc-reference input[type=search] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23505559' stroke-width='2'%3E%3Ccircle cx='10.5' cy='10.5' r='7'/%3E%3Cpath d='M16 16l6 6'/%3E%3C/svg%3E");
+  background-size: 17px; background-repeat: no-repeat; background-position: 11px center; padding-left: 36px;
+}
+.arc-reference input[type=search]:focus { border-color: #16171a; outline: 2px solid var(--arc-yellow); outline-offset: 0 }
+.ref-entries { padding: 0 .36em .68em .86em }
+.ref-item {
+  display: flex; align-items: center; gap: .75em; text-align: left; width: 100%; padding: .58em .75em;
+  position: relative; border-radius: 16px; border: 2px solid transparent;
+}
+.ref-item:not([aria-pressed=true])::after { content: ''; position: absolute; left: .65em; right: .65em; bottom: -2px; height: 1px; background: var(--arc-rule) }
+.ref-item:hover,.ref-hit:hover { background: #ffe63240 }
+.ref-item[aria-pressed=true] {
+  background: var(--arc-solid); color: #101113; border-color: #151618; z-index: 1;
+  box-shadow: inset 0 2px #fff8a2,inset 0 -2px #ddad00,0 1px #151618;
+}
+.arc-reference .calculator-avatar {
+  width: var(--ref-avatar); height: var(--ref-avatar); background: var(--arc-steel); border-color: #17181a;
+}
+.ref-lines { display: grid; flex: 1; gap: 3px; grid-template-columns: minmax(0,1fr) }
+.ref-lines > *, .ref-id > *, .ref-overview span, .ref-note-btn, .ref-notes-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.arc-reference .ref-lines small { font-size: var(--ref-small); font-weight: 600; color: var(--arc-secondary) }
+.arc-reference .ref-lines strong { font-size: 1.04em; font-weight: 900 }
+.ref-item[aria-pressed=true] .ref-lines small { color: #614c09 }
+.ref-item > svg { opacity: .65 }
+.ref-item .ref-owned { font-family: inherit; font-style: normal; border-radius: 8px; padding: 2px 6px }
+.ref-empty { min-height: 100%; display: flex; align-items: center; justify-content: center; gap: 14px; flex-direction: column; color: var(--arc-secondary); padding: 15px; text-align: center }
+.ref-reader { display: flex; flex-direction: column; height: 100%; min-height: 0 }
+.ref-hero {
+  --portrait: clamp(60px,min(6.6vw,9vh),100px);
+  display: flex; align-items: center; gap: 1.3em; overflow: hidden; position: relative; isolation: isolate;
+  color: white; background: var(--arc-head); box-shadow: inset 0 1px #ffffff3a; border-bottom: 2px solid #0a0b0c;
+  height: clamp(97px,13.4vh,154px); flex: none; padding: 0 calc(var(--ref-pad) + 6px);
+}
+.ref-hero::before {
+  position: absolute; z-index: -2; content: ''; right: 0; width: 49%; height: 100%;
+  background: linear-gradient(116deg,transparent 0 20%,#ffdc17 20.1% 21.7%,transparent 21.8% 23%,#ffe42a 23.1% 25%,transparent 25.1%);
+}
+.ref-hero::after { content: ''; position: absolute; pointer-events: none; z-index: -1; inset: 0; background: radial-gradient(#18191a36 1px,transparent 1.2px) 0 0/4px 4px }
+.arc-reference .ref-hero .ref-poster {
+  display: block; position: absolute; z-index: -2; top: 0; right: 0; width: 40%; height: 100%; border-radius: 0;
+  border: 0; clip-path: polygon(23% 0,100% 0,100% 100%,1% 100%); pointer-events: none;
+}
+.ref-poster img { object-position: 50% 47%; transform: scale(1.1) translateX(6%) }
+.ref-reader:not([data-kind=agent]) .ref-poster img { object-fit: contain; transform: scale(1.65) translateX(5%) rotate(-14deg) }
+.ref-poster .fallback { display: none }
+.arc-reference .ref-portrait { height: var(--portrait); width: var(--portrait); box-shadow: 0 0 0 2px var(--arc-yellow),0 0 0 5px #131416 }
+.ref-id { display: grid; gap: 4px; font-size: var(--ref-small); max-width: calc(66% - var(--portrait)) }
+.ref-id h3 { font-size: clamp(19px,1.7vw,30px); font-weight: 1000; font-style: italic; text-shadow: 0 2px #080808; padding-right: 4px }
+.ref-id small { display: inline-flex; align-items: center; gap: 5px; justify-self: start; padding: 3px 9px; background: #121316; color: var(--arc-yellow); border-radius: 20px; font-size: .95em }
+.ref-ranks {
+  flex: none; min-height: clamp(52px,7vh,66px); display: flex; gap: .9em; align-items: center; padding: 8px var(--ref-pad);
+  background: #e3e3df; border-bottom: 1px solid var(--arc-rule); white-space: nowrap;
+}
+.ref-track { background: #1d1f21; padding: 3px; display: flex; align-items: center; gap: 2px; border-radius: 40px; color: white }
+.ref-track button { height: clamp(25px,3.5vh,34px); min-width: clamp(27px,2.2vw,40px); border-radius: 30px; padding: 0 .68em; font-size: .97em }
+.ref-track button:hover { background: #4a4c50 }
+.ref-track button[aria-pressed=true] { background: var(--arc-solid); color: #101113 }
+.ref-ranks label { display: flex; align-items: center; margin-left: auto; font-size: var(--ref-small); cursor: pointer }
+.ref-ranks input { width: 16px; height: 16px; margin: 0 6px 0 0; accent-color: #1d1e21 }
+.ref-overview { display: flex; align-items: center; flex: none; gap: 10px; height: 2.75em; border-bottom: 1px solid var(--arc-rule); padding: 0 var(--ref-pad); font-size: var(--ref-small); color: var(--arc-secondary) }
+.ref-overview small { margin-left: auto; white-space: nowrap; font-size: .95em }
+.ref-subhead { display: flex; align-items: center; flex: none; gap: .7em; height: clamp(43px,5.65vh,60px); padding: 0 var(--ref-pad) }
+.ref-subhead h4 { font-size: 1.13em; font-style: italic }
+.ref-subhead h4::before { display: inline-block; vertical-align: -.12em; content: ''; width: 6px; height: 1.05em; background: var(--arc-yellow); border: 1px solid #16171a; box-shadow: 2px 0 #17181b; transform: skew(-12deg); margin-right: 9px }
+.ref-note-btn { display: inline-flex; margin-left: auto; align-items: center; gap: 5px; flex: none; font-size: var(--ref-small); min-height: 26px; color: var(--arc-secondary) }
+.ref-note-btn:hover:not(:disabled), .ref-value:hover span, .ref-reset:hover { text-decoration: underline; text-underline-offset: 3px }
+.ref-effects { padding: 0 calc(var(--ref-pad) - 6px) 15px var(--ref-pad) }
+.ref-block { border-top: 1px solid var(--arc-rule); padding: .78em .4em }
+.ref-block-title,.ref-effect,.ref-criteria,.ref-criteria b,.ref-value { display: flex; align-items: center; gap: .6em }
+.ref-block-title strong { overflow-wrap: anywhere; font-size: 1.04em }
+.ref-block-title > span { flex: none; padding: 3px 7px; font-size: var(--ref-small); color: white; background: #222326; border-radius: 6px }
+.ref-block-title .ref-note-btn { font-size: var(--ref-small); font-weight: 600 }
+.ref-effect { flex-wrap: wrap; gap: 3px 12px; min-height: 33px; padding: 4px 2px }
+.ref-criteria { flex: 1 1 50%; font-size: var(--ref-small); font-weight: 560; line-height: 1.55; color: var(--arc-secondary); overflow-wrap: anywhere }
+.ref-criteria b { color: #303337; white-space: nowrap; flex: none; border-right: 1px solid #90919677; padding-right: 9px; gap: 4px }
+.ref-effect small, .ref-only-note { width: 100%; font-size: var(--ref-small); line-height: 1.6; color: var(--arc-secondary); overflow-wrap: anywhere }
+.ref-only-note { margin-top: 6px }
+.ref-value { font-size: var(--ref-small); text-align: right; justify-content: end; margin-left: auto; max-width: 100% }
+.ref-value span { overflow-wrap: anywhere }
+.ref-value strong { font-family: var(--arc-display); font-size: 1.25em; white-space: nowrap; min-width: 4.4em; padding: 0 4px; font-style: italic; background: linear-gradient(transparent 65%,var(--arc-yellow) 65% 90%,transparent 90%) }
+.ref-source-layer .ref-effect { padding: 7px 10px }
+.ref-match { background: linear-gradient(105deg,#ffed86,#fff7cf); border-radius: 9px; box-shadow: inset 4px 0 #efb811 }
+.ref-match .ref-value strong { background: transparent }
+
+/* 反查。表头和内容共用轨道，预留滚动条宽度。 */
+.ref-search { grid-template-columns: clamp(221px,22%,325px) minmax(0,1fr) }
+.arc-reference .ref-mobile { display: none }
+.ref-fields { padding: 0 .8em 1.1em 1.1em }
+.ref-group { margin-top: .92em }
+.ref-group h4 { font-size: .97em; margin-bottom: .5em }
+.ref-chips { display: flex; align-items: center; gap: 5px; flex-wrap: wrap }
+.ref-chips button, .ref-quick button:not(.arc-btn) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 4px 9px; min-height: 28px;
+  border: 1px solid #c8c9c9; border-radius: 25px; background: #fdfdf9; color: #393d42;
+  font-size: var(--ref-small); white-space: nowrap; font-weight: 750;
+}
+.ref-chips button:hover,.ref-quick button:hover { border-color: #16181a }
+.ref-chips button[aria-pressed=true],.ref-quick button[aria-pressed=true]:not(.arc-btn),.ref-facet[aria-pressed=true] {
+  color: var(--arc-yellow); background: #202123; border-color: #17181a;
+}
+.ref-categories { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px }
+.ref-categories button { border-radius: 10px; min-height: 2.5em; padding-inline: 3px }
+.ref-categories button[aria-pressed=true] { background: var(--arc-solid); color: #111315; box-shadow: 0 2px #101113 }
+.ref-fields select { cursor: pointer; margin: 0 0 .4em; text-overflow: ellipsis; height: 2.5em; padding-inline: .7em }
+.ref-facet { display: flex; align-items: center; width: 100%; min-height: 2.16em; border-radius: 9px; padding-inline: .8em; font-size: .96em }
+.ref-facet b { margin-left: auto; font-size: var(--ref-small) }
+.ref-facet:hover { box-shadow: inset 0 0 0 1px #64666a }
+.ref-reset { font-size: var(--ref-small); color: #e0e2e5 }
+.ref-results .ref-head input { margin-left: auto; width: min(57%,510px); border-color: #141518 }
+.ref-columns {
+  display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1.05fr) minmax(6.8em,.7fr) minmax(3.4em,.44fr) minmax(0,1.25fr) 16px;
+  gap: 1em; align-items: center; justify-items: start; width: 100%; text-align: left;
+  border-bottom: 1px solid var(--arc-rule); padding: 0 var(--ref-pad);
+}
+.ref-columns > :nth-child(3) { justify-self: end }
+.ref-captions { flex: none; min-height: 2.8em; background: #e2e2de; overflow: auto; scrollbar-width: thin; scrollbar-gutter: stable; color: #42464b }
+.ref-captions span { font-size: var(--ref-small); font-weight: 800 }
+.ref-hit { min-height: clamp(62px,8.4vh,85px); padding-block: .6em }
+.ref-source { display: flex; align-items: center; width: 100%; gap: .7em }
+.ref-hit > .ref-lines { width: 100% }
+.ref-hit > strong { font: italic 900 1.1em var(--arc-display); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere }
+.ref-hit > span:nth-child(4) { font-size: .92em; white-space: nowrap }
+.ref-hit > span:nth-child(5) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: var(--ref-small); font-weight: 540; line-height: 1.5; color: var(--arc-secondary); overflow-wrap: anywhere }
+.ref-results-footer { display: flex; align-items: center; gap: 6px; padding: .7em var(--ref-pad) .9em; border-top: 1px solid var(--arc-rule); font-size: var(--ref-small); color: var(--arc-secondary) }
+.ref-results-footer b { color: var(--arc-ink) }
+
+/* 筛选与注释复用 1E 浮层色板。浏览原文时仅正文区滚动。 */
+.ref-head button[popovertarget] { anchor-name: --ref-filter }
+#ref-filters {
+  position: fixed; inset: auto; margin: 0; width: min(356px,94vw); padding: 15px;
+  top: 25vh; left: 7vw; max-height: 70dvh; overflow: auto; overscroll-behavior: contain;
+  color: var(--arc-popup-text); background: var(--arc-popup-bg); border: var(--arc-popup-border);
+  border-radius: var(--arc-popup-radius); box-shadow: var(--arc-popup-shadow);
+}
+@supports (top: anchor(bottom)) {
+  #ref-filters { position-anchor: --ref-filter; top: min(anchor(bottom),55dvh); left: clamp(3vw,anchor(left),100vw - 370px); translate: 0 8px; max-height: min(60dvh,100dvh - min(anchor(bottom),55dvh) - 16px) }
+}
+#ref-filters .ref-group:first-child { margin-top: 0 }
+#ref-filters h4 { color: #dddfe2 }
+#ref-filters .ref-chips button { background: #36383b; color: #fff; border-color: #595c5e }
+#ref-filters .ref-chips button[aria-pressed=true] { background: var(--arc-solid); color: #151619; border-color: #101113 }
+#ref-filters .ref-chips button:hover { border-color: var(--arc-yellow) }
+#ref-filters footer { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; border-top: 1px solid #ffffff36; padding-top: 12px }
+.calc-arcade #damage-reference .arc-layer.ref-source-layer { width: min(802px,95vw); --arc-sheet-height: min(740px,87dvh); font-size: inherit }
+.calc-arcade #damage-reference .arc-layer.ref-notes { width: min(725px,94vw); --arc-sheet-height: min(615px,81dvh); font-size: inherit }
+#damage-reference :is(.ref-source-layer,.ref-notes) > .arc-layer-content { padding: 0; overflow: hidden; display: flex; flex-direction: column }
+#damage-reference .ref-source-layer .ref-reader { flex: 1 }
+.ref-source-layer .arc-layer-head button { display: flex; align-items: center; gap: 5px; color: var(--arc-yellow); min-height: 29px }
+.ref-source-layer .arc-layer-head .ref-prev { transform: rotate(180deg) }
+.ref-page { font-size: var(--ref-small); font-weight: 700; color: #cbcdd0; white-space: nowrap }
+.ref-notes-name { color: var(--arc-yellow) }
+.ref-notes-body { padding: 0 8px 16px 14px }
+.ref-notes-body article { margin-top: 14px; border: 2px solid #101113; border-radius: 15px; padding: 13px 16px; background: #242628; color: #f6f6f4; --color-heading: #fff; font-size: max(14px,.98em); line-height: 1.9 }
+.ref-notes-body h4 { font-weight: 850; color: var(--arc-yellow); margin-bottom: 6px }
+.ref-notes-body p + p { margin-top: .75em }
+.calc-arcade #damage-reference .arc-layer.ref-help { width: min(535px,94vw) }
+.ref-help dl { font-size: 14px; line-height: 1.7 }
+.ref-help dt { font-weight: 900; margin-bottom: 2px }
+.ref-help dd { font-weight: 550; color: var(--arc-secondary) }
+.ref-help dd + dt { margin-top: 15px }
+@media (max-width: 1140px) {
+  .ref-search { grid-template-columns: 204px minmax(0,1fr) }
+  .ref-columns { gap: .65em; padding-inline: 12px }
+  .ref-hit .calculator-avatar { width: 33px; height: 33px }
+  .ref-item { gap: .55em; padding-inline: .5em }
+  .ref-fields .ref-chips button { padding-inline: 6px }
+  .ref-head { padding-inline: 12px; gap: 7px }
+  .ref-toolbar nav { gap: 2px }
+  .ref-toolbar nav button { padding-inline: 9px }
+}
+@media (max-width: 910px) {
+  .ref-layout { grid-template-columns: 230px minmax(0,1fr) }
+  .ref-search { grid-template-columns: 182px minmax(0,1fr) }
+  .ref-head h3 { gap: 6px; font-size: 15px }
+  .ref-head .ref-count { padding-inline: 6px }
+  .ref-toolbar::before, .ref-scope svg, .ref-item .ref-owned svg, .ref-overview small, .ref-ranks span { display: none }
+  .ref-toolbar nav button { font-size: 13px; padding-inline: 7px }
+  .ref-ranks { gap: 7px; padding-inline: 10px }
+  .ref-track button { padding: 0 7px; min-width: 23px }
+  .ref-hero { gap: 12px; padding-inline: 16px; --portrait: 55px }
+  .ref-id { max-width: calc(70% - var(--portrait)) }
+  .ref-criteria { flex-basis: 43% }
+  .ref-fields { padding-inline: 9px 4px }
+  .ref-columns { grid-template-columns: minmax(0,1.15fr) minmax(0,1fr) 5.8em minmax(0,.95fr) 12px; grid-template-rows: auto auto; gap: 2px 8px; padding-inline: 9px }
+  .ref-columns > :is(:first-child,:nth-child(2),:nth-child(3),:last-child) { grid-row: 1/3 }
+  .ref-columns > :nth-child(4), .ref-columns > :nth-child(5) { grid-column: 4 }
+  .ref-hit > :nth-child(4) { align-self: end }
+  .ref-hit > :nth-child(5) { grid-row: 2; align-self: start }
+  .ref-captions > span:nth-child(4) { display: none }
+  .ref-captions > span:nth-child(5) { grid-row: 1/3 }
+  .ref-entries { padding-left: 6px; padding-right: 2px }
+  .ref-source { gap: 5px }
+  .ref-columns .ref-lines strong, .ref-hit > strong { font-size: 13px }
+  .ref-columns .ref-lines small, .ref-hit > span:nth-child(5) { font-size: 11px }
+  .ref-results .ref-head input { width: 53%; padding-right: 6px }
+}
+@media (max-width: 760px) {
+  .ref-title h2 { display: none }
+  .ref-title { flex: none; padding-left: 2px }
+  .ref-toolbar nav { flex: 1; width: auto; align-self: stretch }
+  .ref-toolbar nav button { flex: 1; padding: 0 4px }
+  .ref-toolbar .ref-lookup { margin-left: 0 }
+  .ref-toolbar .ref-lookup::before,.ref-toolbar .ref-lookup svg { display: none }
+  .ref-results .ref-head input { background-image: none; padding-left: 9px }
+  .ref-effect { flex-direction: column; align-items: stretch; gap: 6px }
+  .ref-value { justify-content: flex-start; margin-left: 0 }
+  .ref-value strong { min-width: unset }
+}
+@media (max-width: 670px) {
+  #damage-reference { --ref-gap: 8px; min-height: 532px; --ref-pad: 12px; --ref-icon: 25px }
+  .arc-reference .ref-toolbar { padding-inline: 7px; gap: 5px; height: 43px }
+  .ref-toolbar nav button { min-height: 0; font-size: clamp(11px,3.2vw,14px); padding-inline: 2px }
+  .calc-arcade .ref-toolbar .ref-scope { min-height: 28px; font-size: 11px; padding: 0 8px }
+  .ref-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: clamp(155px,24dvh,240px) minmax(0,1fr); gap: 11px }
+  .ref-search { grid-template-rows: minmax(0,1fr) }
+  .ref-head { height: 41px; padding-inline: 10px }
+  .ref-find { padding: 5px 8px }
+  .arc-reference input[type=search] { height: 31px; font-size: 13px }
+  .ref-item { padding-block: 3px; border-radius: 12px }
+  .ref-item .calculator-avatar { height: 33px; width: 33px }
+  .ref-item .ref-lines { gap: 0 }
+  .ref-item .ref-lines strong { font-size: 13px }
+  .ref-item .ref-lines small { font-size: 11px }
+  .ref-empty { padding: 8px; gap: 6px; flex-wrap: wrap; flex-direction: row }
+  .ref-hero { height: 79px; --portrait: 48px }
+  .ref-id { gap: 1px; font-size: 11px }
+  .ref-id h3 { font-size: 17px }
+  .ref-ranks { padding: 6px 8px; min-height: 43px; gap: 5px; font-size: 12px }
+  .ref-track button { min-width: 21px; padding: 0 5px }
+  .ref-track { gap: 1px }
+  .ref-ranks label { font-size: 11px }
+  .ref-ranks input { height: 13px; width: 13px; margin-right: 4px }
+  .ref-overview { height: 2.25em }
+  .ref-subhead { height: 37px }
+  .ref-block { padding: 7px 3px }
+  .arc-reference .ref-mobile { display: flex }
+  .ref-facets { display: none }
+  .ref-facets.filters-open { display: flex; position: absolute; inset: var(--ref-gap); z-index: 3; border-color: var(--arc-yellow); box-shadow: var(--arc-popup-shadow) }
+  .ref-facets > .arc-btn { margin: 6px 12px 12px }
+  .ref-quick { justify-content: space-between; align-items: center; gap: 4px; padding: 8px; border-bottom: 1px solid var(--arc-rule) }
+  .ref-quick button:not(.arc-btn), .arc-reference .ref-quick .arc-btn { font-size: 12px; padding-inline: 8px; min-height: 29px }
+  .ref-results .ref-head { height: 49px }
+  .ref-results .ref-head h3 i, .ref-hit > svg { display: none }
+  .ref-columns { grid-template-columns: minmax(0,1fr) minmax(0,.96fr) 5.3em; padding-inline: 7px; gap: 5px }
+  .ref-columns > :is(:first-child,:nth-child(2),:nth-child(3)) { grid-row: 1 }
+  .ref-hit > :nth-child(4) { grid-column: 1; text-align: right; justify-self: end }
+  .ref-hit > :nth-child(5) { grid-column: 2/4 }
+  .ref-hit > :nth-child(4), .ref-hit > span:nth-child(5) { font-size: 11px; line-height: 1.35 }
+  .ref-captions { grid-template-rows: auto }
+  .ref-captions span:nth-child(5) { display: none }
+  .ref-source .calculator-avatar { width: 28px; height: 28px }
+  #damage-reference .arc-layer .arc-layer-head { min-height: 50px; padding: 8px 10px; gap: 8px }
+  #damage-reference .arc-layer-head h3 { font-size: 15px; gap: 5px }
+  .ref-source-layer .arc-layer-head h3 span, .ref-page { display: none }
+  .calc-arcade #damage-reference .arc-layer.ref-source-layer { --arc-sheet-height: min(690px,90dvh) }
+  .ref-notes-body { padding-inline: 8px 3px }
+}
+@media (max-width: 670px) and (max-height: 750px) {
+  #damage-reference { min-height: 488px }
+  .ref-layout:not(.ref-search) { grid-template-rows: 154px minmax(0,1fr) }
+  .ref-hero { height: 66px; --portrait: 43px }
+  .ref-id h3 { font-size: 15px }
+  .ref-id small { padding-block: 1px }
+  .ref-subhead { height: 33px }
+}
+@media (max-width: 365px) {
+  #damage-reference { --ref-gap: 6px }
+  .ref-track { gap: 0 }
+  .ref-track button { min-width: 20px }
+  .ref-ranks label { font-size: 10px }
+  .ref-results .ref-head { gap: 4px }
+  .ref-quick button:not(.arc-btn), .arc-reference .ref-quick .arc-btn { padding-inline: 5px; font-size: 11px }
+  .ref-hit > strong { font-size: 12px }
+}
