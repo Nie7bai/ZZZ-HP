@@ -3485,6 +3485,7 @@ defineExpose({ scrollToSection })
     </div>
     <!-- 构图：方案库 → 编队/邦布 → 局内Buff → 敌方与环境 → 计算方式 → 伤害 → 招式流程 -->
     <DamageCalcHistorySection
+      :arcade="arcade"
       ref="historySectionRef"
       :catalog-snapshot="catalogSnapshot"
       :agents="agents"
@@ -3682,6 +3683,7 @@ defineExpose({ scrollToSection })
     >
       <template #damage-comparison="{ open, close }">
         <FixedDamageComparison
+          :arcade="arcade"
           :open="open" :session="comparisonSession" :suspended="comparisonRestoring || flowSwitching"
           :active-slot="activeSlot" :active-flow="flowArchive.activeId ?? ''"
           :roles="comparisonRoles" :wengines="comparisonWeapons" :flows="comparisonFlows"

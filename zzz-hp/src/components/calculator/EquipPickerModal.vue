@@ -17,6 +17,7 @@ export interface EquipPickerChipGroup {
 
 const props = withDefaults(
   defineProps<{
+    arcade?: boolean
     title: string
     description?: string
     searchPlaceholder?: string
@@ -188,6 +189,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
     <div
       v-if="open"
       class="equip-picker-overlay"
+      :class="{ 'arc-equip': arcade }"
       role="presentation"
       @pointerdown="onMaskPointerDown"
       @click="onMaskClick"

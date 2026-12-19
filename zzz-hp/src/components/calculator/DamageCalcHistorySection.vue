@@ -59,6 +59,7 @@ interface SchemePackConflictView {
 }
 
 const props = defineProps<{
+  arcade?: boolean
   /** 父组件在前序读盘就绪后取得的 IDB 目录快照（列表投影 + 目录 + 当前项 + 版本） */
   catalogSnapshot: CatalogSnapshot | null
   agents: AgentBuffDoc[]
@@ -1372,6 +1373,7 @@ defineExpose({
     <div
       v-if="modalOpen"
       class="history-modal-overlay"
+      :class="{ 'arc-scheme-library': arcade }"
       role="presentation"
       @mousedown="onMaskMouseDown"
       @mouseup="onMaskMouseUp"
@@ -1822,6 +1824,7 @@ defineExpose({
     <div
       v-if="pendingConfirm"
       class="scheme-confirm-overlay"
+      :class="{ 'arc-scheme-library': arcade }"
       @pointerdown="onMaskPointerDown"
       @click="onMaskClick"
     >

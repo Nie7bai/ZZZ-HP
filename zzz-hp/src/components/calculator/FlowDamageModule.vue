@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ArcadeLayer from '@/components/calculator/ArcadeLayer.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import type { CalculatorWorkspace } from '@/components/calculator/calculatorWorkspace'
@@ -168,9 +169,21 @@ const detailId = ref<string | null>(null)
 const detailPanel = ref<HTMLElement | null>(null)
 const inspected = computed(() => contributions.value.find((item) => item.id === detailId.value))
 const showCross = ref(false)
+const narrow = ref(false)
+let media: MediaQueryList | undefined
+function syncWidth() {
+  narrow.value = !!media?.matches
+}
+onMounted(() => {
+  media = window.matchMedia?.('(max-width: 1040px)')
+  syncWidth()
+  media?.addEventListener('change', syncWidth)
+})
+onBeforeUnmount(() => media?.removeEventListener('change', syncWidth))
+// 只重排新版图例，饼图扇区、配色和经典版的顺序沿用原数据。
+const rankedLegend = computed(() => [...typePieSlices.value].sort((a, b) => b.ratio - a.ratio))
 const dominantSlice = computed(() =>
-  typePieSlices.value.find((slice) => typeSliceSelected(slice.id)) ??
-  [...typePieSlices.value].sort((a, b) => b.total - a.total)[0],
+  typePieSlices.value.find((slice) => typeSliceSelected(slice.id)) ?? rankedLegend.value[0],
 )
 
 function inspectSkill(id: string | null) {
@@ -180,9 +193,7 @@ function inspectSkill(id: string | null) {
     const panel = detailPanel.value
     if (!panel) return
     panel.scrollTop = 0
-    if (detailId.value && panel.getBoundingClientRect().bottom > window.innerHeight) {
-      panel.scrollIntoView({ block: 'start', behavior: 'instant' })
-    }
+    // 排行和右栏各自滚动。切换招式时保留主页面和排行的阅读位置。
   })
 }
 
@@ -374,7 +385,7 @@ function participants(line: SkillFlowDamageLine) {
           <span>编辑中</span><b>{{ formatNum(currentTotal) }}</b>
         </div>
         <div v-else-if="!frozen" class="arc-score-help">导入角色或载入已有方案后实时计算</div>
-        <div v-else class="arc-score-help">历史记录仅保留数值</div>
+        <slot v-else name="snapshot" />
       </div>
       <div class="arc-team">
         <div class="arc-row">
@@ -384,6 +395,7 @@ function participants(line: SkillFlowDamageLine) {
               <i :style="{ background: chartColor(slice.id, slice.color) }" />{{ slice.name }}
             </span>
           </div>
+          <slot name="buffs" />
           <div class="arc-switch">
             <button type="button" :aria-pressed="comparisonMode === 'damage'" @click="comparisonMode = 'damage'">实际伤害</button>
             <button type="button" :aria-pressed="comparisonMode === 'percentage'" @click="comparisonMode = 'percentage'">个人构成</button>
@@ -409,17 +421,19 @@ function participants(line: SkillFlowDamageLine) {
         </div>
       </div>
     </section>
-    <div v-if="uncomputedCount || filterChips.length" class="arc-filter">
-      <span v-if="uncomputedCount">{{ analysisName }}有 {{ uncomputedCount }} 段未结算</span>
-      <button v-for="chip in filterChips" :key="chip.key" class="arc-btn" type="button" @click="removeFilter(chip.key)">
-        {{ chip.label }} <ArcadeIcon name="x" :size="14" />
-      </button>
-      <span v-if="filterChips.length">筛选合计 {{ formatNum(filteredTotal) }} · {{ filteredLines.length }} 段</span>
-    </div>
     <div class="arc-columns">
       <section class="arc-paper arc-ranking">
         <header>
           <h3><span><ArcadeIcon name="list" :size="21" /></span>招式贡献排行</h3>
+          <div class="arc-filter" aria-label="排行筛选" aria-live="polite">
+            <span v-if="!filterChips.length" class="arc-unfiltered">全部伤害</span>
+            <button v-for="chip in filterChips" :key="chip.key" type="button"
+              :aria-label="'移除筛选：' + chip.label" @click="removeFilter(chip.key)">
+              {{ chip.label }} <ArcadeIcon name="x" :size="13" />
+            </button>
+            <b>{{ formatNum(filteredTotal) }}</b><span>· {{ filteredLines.length }} 段</span>
+            <span v-if="uncomputedCount" class="arc-warning">{{ uncomputedCount }} 段未结算</span>
+          </div>
           <div class="arc-switch" role="group" aria-label="查看范围">
             <button type="button" :aria-pressed="analysisSlotIndex === null" @click="analysisSlotIndex = null">全队</button>
             <template v-for="row in slotRows" :key="row.index">
@@ -428,6 +442,7 @@ function participants(line: SkillFlowDamageLine) {
             </template>
           </div>
         </header>
+        <div class="arc-rank-scroll">
         <template v-if="contributions.length">
           <div class="arc-rank-row arc-rank-label">
             <span>#</span><span>角色 / 招式</span><span>次数</span><span></span><span>期望总伤</span><span>占个人</span><span>占全队</span><span></span>
@@ -463,15 +478,17 @@ function participants(line: SkillFlowDamageLine) {
             </div>
           </template>
         </div>
+        </div>
       </section>
 
       <aside ref="detailPanel" class="arc-paper arc-breakdown">
         <header>
-          <h3><span><ArcadeIcon :name="inspected ? 'list' : 'pie'" :size="21" /></span>{{ inspected ? '逐招明细' : '伤害构成' }}</h3>
-          <button v-if="inspected" type="button" class="arc-back" @click="inspectSkill(null)"><ArcadeIcon name="back" />返回构成</button>
+          <h3><span><ArcadeIcon :name="inspected && !narrow ? 'list' : 'pie'" :size="21" /></span>{{ inspected && !narrow ? '逐招明细' : '伤害构成' }}</h3>
+          <button v-if="inspected && !narrow" type="button" class="arc-back" @click="inspectSkill(null)"><ArcadeIcon name="back" />返回构成</button>
           <span v-else>{{ analysisName }} · {{ formatNum(scopedTotal) }}</span>
         </header>
-        <div v-if="inspected" class="arc-info">
+        <ArcadeLayer v-if="inspected" :inline="!narrow" open title="逐招明细" icon="list" @close="inspectSkill(null)">
+        <div class="arc-info arc-inspected">
           <div class="arc-row">
             <div class="arc-skill">
               <CalculatorAvatar :avatar-image="avatar(inspected.slotIndex)" :name="agentName(teamSlots[inspected.slotIndex]?.agentId)" />
@@ -497,13 +514,15 @@ function participants(line: SkillFlowDamageLine) {
                 {{ selectedCalculationHitId === line.hit.id ? '收起计算过程' : '查看计算过程' }}
               </button>
             </div>
-            <div v-if="selectedCalculationHitId === line.hit.id" class="arc-detail">
-              <FlowCalculationDetail v-if="selectedCalculation" :calculation="selectedCalculation" />
-              <p v-else>本段计算过程暂不可用，请检查当前面板来源。</p>
-            </div>
           </article>
         </div>
-        <div v-else class="arc-info">
+        </ArcadeLayer>
+        <ArcadeLayer v-if="selectedCalculationHitId" open icon="stat" kind="sheet"
+          :title="'计算过程 · ' + (inspected?.name || '招式')" @close="selectedCalculationHitId = null">
+          <FlowCalculationDetail arcade v-if="selectedCalculation" :calculation="selectedCalculation" />
+          <p v-else>本段计算过程暂不可用，请检查当前面板来源。</p>
+        </ArcadeLayer>
+        <div v-if="!inspected || narrow" class="arc-info arc-composition">
           <div class="arc-row">
             <label class="merge-small"><input v-model="mergeSmall" type="checkbox" />仅显示占比 &gt; 10%</label>
             <div class="arc-switch">
@@ -523,8 +542,9 @@ function participants(line: SkillFlowDamageLine) {
                 <span>{{ dominantSlice?.name || '暂无数据' }}</span>
               </div>
             </div>
-            <div class="arc-legend">
-              <button v-for="slice in typePieSlices" :key="slice.id" type="button" :aria-pressed="typeSliceSelected(slice.id)"
+            <div :key="`${typeDimension}-${mergeSmall}-${analysisSlotIndex}`" class="arc-legend"
+              role="group" :aria-label="dimensionLabel + '，按占比从高到低排列'">
+              <button v-for="slice in rankedLegend" :key="slice.id" type="button" :aria-pressed="typeSliceSelected(slice.id)"
                 @click="selectTypeSlice(slice.id)">
                 <i :style="{ background: chartColor(slice.id, slice.color) }" /><span>{{ slice.name }}</span>
                 <b>{{ formatNum(slice.total) }}</b><b>{{ percent(slice.ratio) }}</b>
@@ -551,10 +571,11 @@ function participants(line: SkillFlowDamageLine) {
             </button>
             <button v-if="!frozen" type="button" @click="workspace.navigate('flow')">编辑流程<ArcadeIcon name="upRight" :size="16" /></button>
           </footer>
-          <div v-if="showCross" class="arc-detail">
+          <ArcadeLayer v-if="showCross" open kind="sheet" title="类型与失衡交叉表" icon="grid" @close="showCross = false">
             <SkillFlowDamageCrossAnalysis :name="analysisName" :rows="crossRows" :filter="activeFilter" :selected="damageFilter.group ?? null" :dimension-label="dimensionLabel"
-              @select-type="selectTypeSlice" @select-cell="selectCrossCell" />
-          </div>
+              @select-type="selectTypeSlice($event); showCross = false"
+              @select-cell="(type, phase) => { selectCrossCell(type, phase); showCross = false }" />
+          </ArcadeLayer>
         </div>
       </aside>
     </div>

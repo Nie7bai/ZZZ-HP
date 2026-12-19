@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { inject, type Ref, computed, ref } from 'vue'
 import { buildEventZoneDisplay, type EventZoneDisplayRow } from '@/utils/eventDamageSourceTips'
 import { DISORDER_SECTION_META, disorderSectionOf, disorderTermOrder, skillCalcZoneGroup, splitZoneTailRows } from '@/utils/skillCalcZones'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
@@ -168,6 +168,8 @@ function formatDamageNumber(value: number) {
  */
 
 
+
+const arcadeTipHost = inject<Ref<HTMLElement | null> | null>('arcadeTipHost', null)
 </script>
 
 <template>
@@ -359,7 +361,7 @@ function formatDamageNumber(value: number) {
       </span>
     </div>
 
-    <Teleport to="body">
+    <Teleport :to="arcadeTipHost || 'body'">
       <div
         v-if="zoneTip"
         class="zone-tip stat-value-tip"

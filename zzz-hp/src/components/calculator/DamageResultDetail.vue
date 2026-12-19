@@ -23,6 +23,7 @@ import { DAMAGE_EVENT_CRIT_MODE_OPTIONS } from '@/utils/damageEvent'
 import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
 
 const props = defineProps<{
+  arcade?: boolean
   sourceTips: Record<ValueTipsKey, StatSourceGroup[]>
   calcParts: DamageCalcResult
   /**
@@ -247,8 +248,9 @@ const formulaValueTips = computed(() => {
         </div>
       </div>
     </div>
-    <details v-if="!calcParts.remielSelfRadianceActive" class="calculation-parameters">
-      <summary>通用乘区明细</summary>
+    <component :is="arcade ? 'section' : 'details'" v-if="!calcParts.remielSelfRadianceActive" class="calculation-parameters">
+      <summary v-if="!arcade">通用乘区明细</summary>
+      <h4 v-else>通用乘区明细</h4>
       <div class="result-grid">
       <p>基础伤害（局内）：<StatValueWithSources :value="formatCalcPlain(calcParts.baseDamage, 2)" :groups="valueTips.baseDamage" /></p>
       <p>增伤区：<StatValueWithSources :value="formatCalcPlain(calcParts.dmgMultiplier)" :groups="valueTips.dmgMultiplier" /></p>
@@ -258,7 +260,7 @@ const formulaValueTips = computed(() => {
       <p>{{ zoneLabel(calcParts, 'staggerMultiplier') }}（含增益）：<StatValueWithSources :value="formatCalcPlain(calcParts.staggerMultiplier)" :groups="valueTips.staggerMultiplier" /></p>
       <p class="result-subtotal">通用乘区：<StatValueWithSources :value="formatNumber(calcParts.generalMultiplier)" :groups="valueTips.generalMultiplier" /></p>
       </div>
-    </details>
+    </component>
 
     <template v-if="show === 'direct'">
       <h3 class="result-section-title">{{ calcParts.useSharpenFormula ? '锐化' : '直伤' }}伤害 · {{ critModeLabel }}</h3>
@@ -268,8 +270,9 @@ const formulaValueTips = computed(() => {
           :value-tips="formulaValueTips"
         />
       </div>
-      <details class="calculation-parameters">
-        <summary>直伤乘区明细与期望值</summary>
+      <component :is="arcade ? 'section' : 'details'" class="calculation-parameters">
+        <summary v-if="!arcade">直伤乘区明细与期望值</summary>
+        <h4 v-else>直伤乘区明细与期望值</h4>
         <div class="result-grid">
         <p>暴击率（计入上限 {{ calcParts.useSharpenFormula ? '2' : '1' }}）：<StatValueWithSources :value="formatCalcPlain(calcParts.critRateRatio)" :groups="valueTips.critRateRatio" /></p>
         <p>{{ calcParts.useSharpenFormula ? '锐爆区' : '暴击区' }}：<StatValueWithSources :value="formatCalcPlain(calcParts.critMultiplier)" :groups="valueTips.critMultiplier" /></p>
@@ -283,7 +286,7 @@ const formulaValueTips = computed(() => {
         <p>贯穿力（局内）：<StatValueWithSources :value="Math.round(piercePower).toLocaleString('en-US')" :groups="valueTips.piercePower" /></p>
         <p class="result-total">直伤期望伤害：<StatValueWithSources :value="Math.round(calcParts.directDamageExpected).toLocaleString('en-US')" :groups="valueTips.directDamageExpected" /></p>
         </div>
-      </details>
+      </component>
     </template>
 
     <template v-else>
@@ -317,8 +320,9 @@ const formulaValueTips = computed(() => {
           </div>
         </div>
       </div>
-      <details class="calculation-parameters">
-        <summary>异常乘区明细与暴击对照</summary>
+      <component :is="arcade ? 'section' : 'details'" class="calculation-parameters">
+        <summary v-if="!arcade">异常乘区明细与暴击对照</summary>
+        <h4 v-else>异常乘区明细与暴击对照</h4>
         <div class="result-grid">
         <h4 class="result-subsection-title">异常基础期望</h4>
         <p>精通区：<StatValueWithSources :value="formatCalcPlain(calcParts.masteryZone)" :groups="valueTips.masteryZone" /></p>
@@ -512,7 +516,7 @@ const formulaValueTips = computed(() => {
         </p>
         </template>
         </div>
-      </details>
+      </component>
     </template>
   </div>
 </template>

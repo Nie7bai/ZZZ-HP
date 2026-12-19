@@ -203,13 +203,20 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
 <template>
   <section class="sf-record-compare" aria-label="伤害记录结构对比">
     <h4>
+      <ArcadeIcon v-if="arcade" name="swap" />
       记录结构对比
       <InfoTip
         label="记录结构对比说明"
         text="比较记录时的完整伤害快照；队伍、流程或配置变化均会影响差值。角色按身份对齐，换槽不会被视为换人。"
       />
     </h4>
-    <p v-if="allRecords.length < 2" class="sf-record-hint">
+    <div v-if="arcade && allRecords.length < 2" class="arc-empty">
+      <ArcadeIcon name="history" :size="42" />
+      <h4>先留一份基准记录</h4>
+      <p>记录当前伤害，再切换流程或方案，就能看到各角色、伤害类型和招式的变化。</p>
+      <slot name="record" />
+    </div>
+    <p v-else-if="allRecords.length < 2" class="sf-record-hint">
       需要两条可比较的伤害快照（当前流程算一条），可再记录一次。
     </p>
     <template v-else>
@@ -283,6 +290,7 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
             </div>
             <label><input v-model="onlyChanges" type="checkbox" />只看变化</label>
           </div>
+          <div class="arc-differences">
           <div
             v-if="dimension === 'skill'"
             class="sf-record-view-tabs"
@@ -501,6 +509,7 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
                 : '这两条记录在此维度均没有伤害条目。'
             }}
           </p>
+          </div>
         </template>
       </template>
     </template>
@@ -508,6 +517,7 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
 </template>
 
 <style scoped>
+.arc-differences { display: contents }
 .sf-record-compare {
   margin-top: 1rem;
   padding-top: 0.8rem;

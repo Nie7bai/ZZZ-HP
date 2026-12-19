@@ -4,6 +4,8 @@ import { AFFIX_PHASE_LABELS, AFFIX_SEARCH_PRESET_LABELS } from '@/utils/affixOpt
 import { additionalPairs } from '@/utils/driveDiscBuild'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import EquipPickerModal from '@/components/calculator/EquipPickerModal.vue'
+import ArcadeLayer from '@/components/calculator/ArcadeLayer.vue'
+import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import FlowCalculationDetail from '@/components/calculator/FlowCalculationDetail.vue'
 import { AGENT_ROLES, WENGINE_RARITIES } from '@/utils/calculatorUi'
 import {
@@ -21,6 +23,7 @@ import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
 type ReportResult = FixedDamageComparisonResult | OptimizedDamageComparisonResult
 
 const props = defineProps<{
+  arcade?: boolean
   open: boolean
   session: number
   suspended: boolean
@@ -100,6 +103,15 @@ const baselineRow = computed(() => (ranRows.value.length ? ranRows.value : rows.
 const scope = ref<number[]>([])
 const sortByDamage = ref(false)
 const configOpen = ref(true)
+const settingsOpen = ref(false)
+const contextOpen = ref(false)
+const reportHost = ref<HTMLElement | null>(null)
+const detailTab = ref('事件明细')
+function closeDetails() {
+  expanded.value = []
+  eventDetail.value = null
+  detailTab.value = '事件明细'
+}
 const statuses = shallowRef<Record<string, Status>>({})
 const ranRows = shallowRef<FixedDamageComparisonRow[]>([])
 const changeBasis = shallowRef<{ flowIds: string[]; slot: number; key: string } | null>(null)
@@ -297,7 +309,16 @@ watch(currentFingerprint, key => {
 })
 watch(() => props.session, () => { clearSession(); if (props.open && !props.suspended) init() })
 watch(() => [props.open, props.suspended, props.roles.length, props.flows.length], async () => {
-  if (!props.open) { weaponPickerOpen.value = false; stop(); eventDetail.value = null; return }
+  if (!props.open) {
+    weaponPickerOpen.value = false
+    stop()
+    eventDetail.value = null
+    if (props.arcade) {
+      settingsOpen.value = contextOpen.value = false
+      closeDetails()
+    }
+    return
+  }
   if (props.suspended) return
   init()
 }, { immediate: true })
@@ -319,6 +340,7 @@ async function start() {
     ...preset, startFrom: optStart.value, budget,
   }) : null
   clearResults()
+  if (props.arcade) configOpen.value = false
   reportSettings.value = settings
   savedOptimizationLabels.value = new Map([...settings?.entries ?? [], ...settings?.custom ?? []].map(entry => [entry.id, entry.label]))
   const mine = ++runToken
@@ -487,145 +509,175 @@ function skillSummary(rowId: string) {
 </script>
 
 <template>
-  <section v-show="open" class="fixed-comparison" aria-label="伤害对比">
+  <section v-show="open" class="fixed-comparison" :class="{ 'trial-show-report': arcade && ranRows.length && !configOpen }" aria-label="伤害对比">
     <header class="comparison-head">
-      <h4 ref="heading" tabindex="-1">伤害对比 <small>{{ useOptimization ? theoryModeNames[optStart] : '固定配装' }}</small></h4>
-      <button type="button" @click="stop(); emit('close')">返回伤害统计</button>
+      <h4 ref="heading" tabindex="-1">
+        <ArcadeIcon v-if="arcade" name="stat" />
+        {{ arcade ? '影画与音擎试算' : '伤害对比' }}
+        <small>{{ useOptimization ? theoryModeNames[optStart] : '固定配装' }}</small>
+      </h4>
+      <button v-if="arcade && ranRows.length" class="arc-trial-switch" type="button" @click="configOpen = !configOpen">
+        {{ configOpen ? '查看报告' : '调整配置' }}
+      </button>
+      <button type="button" @click="stop(); emit('close')">{{ arcade ? '返回流程伤害' : '返回伤害统计' }}</button>
     </header>
-    <p v-if="!roles.length">请先在计算页配队。</p>
-    <p v-else-if="selectedSlot !== null && !testRole" class="notice">原测试角色已不在该槽位，请重选角色。</p>
-    <button type="button" class="config-toggle" :aria-expanded="configOpen" @click="configOpen = !configOpen">{{ configOpen ? '收起对比配置' : '展开对比配置' }}</button>
-    <fieldset v-show="configOpen" :disabled="running || suspended" class="comparison-controls">
-      <label>对比角色
-        <select v-model="roleControl">
-          <option value="" disabled>请选择角色</option>
-          <option v-for="role in roles" :key="role.slot" :value="role.slot">{{ role.name }}</option>
-        </select>
-      </label>
-      <label>对比项目
-        <select v-model="mode" @change="resetRows">
-          <option value="rank">影画对比</option><option value="wengine">音擎对比</option><option value="refine">音擎提升</option>
-        </select>
-      </label>
-      <label>{{ mode === 'refine' ? '流程' : '默认流程' }}
-        <select v-model="defaultFlow">
-          <option value="" disabled>请选择流程</option>
-          <option v-if="defaultFlow && !flows.some(flow => flow.id === defaultFlow)" :value="defaultFlow" disabled>原流程不可用</option>
-          <option v-for="flow in flows" :key="flow.id" :value="flow.id">{{ flow.name }}</option>
-        </select>
-      </label>
-      <button v-if="mode !== 'refine'" type="button" :disabled="!flows.some(flow => flow.id === defaultFlow)" @click="rows.forEach(row => { row.flowId = defaultFlow })">应用到全部</button>
-      <div v-if="mode === 'rank' && testRole" class="rank-selector">
-        <label v-for="rank in 7" :key="rank">
-          <input type="checkbox" :checked="rows.some(row => row.rank === rank - 1)" @change="setRank(rank - 1, ($event.target as HTMLInputElement).checked)">
-          {{ rank - 1 }} 影
-        </label>
-        <button type="button" @click="Array.from({ length: 7 }, (_, rank) => setRank(rank, true))">全选</button>
-        <button type="button" @click="rows = []; baseline = ''">清空选择</button>
-      </div>
-      <EquipPickerModal
-        v-else-if="testRole && mode === 'wengine'"
-        v-model:open="weaponPickerOpen"
-        title="添加音擎"
-        trigger-label="添加音擎"
-        search-placeholder="搜索音擎…"
-        empty-text="无匹配音擎"
-        :items="weaponItems"
-        :item-filter="filterWeaponItem"
-        :chip-groups="weaponChipGroups"
-        :disabled-ids="addedWeaponIds"
-        allow-none
-        none-label="无音擎"
-        multi-select
-        @chip-click="onWeaponChip"
-        @select-many="addWeapons"
-      />
-      <div v-if="mode === 'refine'" class="comparison-row">
-        <span v-if="equippedComparisonWeapon">{{ equippedComparisonWeapon.name }} · 精 1～5 · 使用角色配置面板</span>
-        <span v-else class="notice">请先给对比角色装备可用音擎。</span>
-      </div>
-      <div v-for="row in (mode === 'refine' ? [] : rows)" :key="row.id" class="comparison-row">
-        <strong>{{ rowName(row) }}</strong>
-        <label v-if="mode === 'wengine' && row.wengineId !== 'none'">精炼
-          <select v-model.number="row.refine">
-            <option v-for="refine in 5" :key="refine" :value="refine">{{ refine }} 精</option>
+    <div class="arc-trial-setup">
+      <p v-if="!roles.length">请先在计算页配队。</p>
+      <p v-else-if="selectedSlot !== null && !testRole" class="notice">原测试角色已不在该槽位，请重选角色。</p>
+      <button v-if="!arcade" type="button" class="config-toggle" :aria-expanded="configOpen" @click="configOpen = !configOpen">{{ configOpen ? '收起对比配置' : '展开对比配置' }}</button>
+      <fieldset v-show="arcade || configOpen" :disabled="running || suspended" class="comparison-controls">
+        <label>对比角色
+          <select v-model="roleControl">
+            <option value="" disabled>请选择角色</option>
+            <option v-for="role in roles" :key="role.slot" :value="role.slot">{{ role.name }}</option>
           </select>
         </label>
-        <label :aria-label="`${rowName(row)}的流程`">流程
-          <select v-model="row.flowId">
+        <label>对比项目
+          <select v-model="mode" @change="resetRows">
+            <option value="rank">影画对比</option><option value="wengine">音擎对比</option><option value="refine">音擎提升</option>
+          </select>
+        </label>
+        <label>{{ mode === 'refine' ? '流程' : '默认流程' }}
+          <select v-model="defaultFlow">
             <option value="" disabled>请选择流程</option>
-            <option v-if="row.flowId && !flows.some(flow => flow.id === row.flowId)" :value="row.flowId" disabled>原流程不可用</option>
+            <option v-if="defaultFlow && !flows.some(flow => flow.id === defaultFlow)" :value="defaultFlow" disabled>原流程不可用</option>
             <option v-for="flow in flows" :key="flow.id" :value="flow.id">{{ flow.name }}</option>
           </select>
         </label>
-        <button v-if="mode === 'wengine'" type="button" @click="removeRow(row.id)">移除</button>
-      </div>
-      <div v-if="affixPreset" class="comparison-affix-options">
-        <label>
-          <input v-model="optimizationOpen" type="checkbox">
-          逐项优化配装（试算）
-        </label>
-        <span v-if="!optimizationOpen">沿用当前配装，不重新分配词条。</span>
-        <template v-else>
-          <label>求解方式
-            <select v-model="optStart"><option value="append">追加词条</option><option value="reallocate">重新分配</option><option value="rebuild">重建配装</option></select>
+        <button v-if="mode !== 'refine'" type="button" :disabled="!flows.some(flow => flow.id === defaultFlow)" @click="rows.forEach(row => { row.flowId = defaultFlow })">应用到全部</button>
+        <div v-if="mode === 'rank' && testRole" class="rank-selector">
+          <label v-for="rank in 7" :key="rank">
+            <input type="checkbox" :checked="rows.some(row => row.rank === rank - 1)" @change="setRank(rank - 1, ($event.target as HTMLInputElement).checked)">
+            {{ rank - 1 }} 影
           </label>
-          <label>{{ budgetLabel(optStart) }} <input v-model.number="optBudget" type="number" placeholder="1～60" required min="1" max="60" step="1"></label>
-          <span v-if="optionPreset">{{ optionPreset.libraryName }} · {{ presetName }} · 属性约束 {{ optionPreset.attributeLimits?.length || 0 }} 项</span>
-          <div class="mode-guidance" aria-live="polite">
-            <div>{{ modeHelp[optStart] }}<template v-if="optStart === 'rebuild'"> 四件套 / 两件套 · {{ optionPreset?.locks }}</template></div>
-            <div v-if="optStart !== 'append'">先从总预算扣除主副属性冲突占用，每处 {{ optionPreset?.extraCost ?? 1 }} 条，可在配装分析中调整。</div>
-            <div v-if="!validBudget" class="notice">请填写{{ budgetLabel(optStart) }}（1～60 的整数）。</div>
-            <div>共 {{ rows.length }} 项。每项只调整对比角色，以所选流程的全队总伤害为目标。结果仅用于本次报告。</div>
-          </div>
-          <details v-if="optionPreset" class="report-breakdown">
-            <summary>查看求解设置</summary>
-            <p>在配装分析中修改。初筛 {{ optionPreset.initialCandidateThreshold }}，每组保底 {{ optionPreset.initialCandidateFloor }}，路线保留比例 {{ optionPreset.routeRetentionRatio }}，保留 {{ optionPreset.minRetainedRoutes }}～{{ optionPreset.maxRetainedRoutes }} 条。</p>
-            <p>拟合 {{ optionPreset.fitRounds }} 轮，精修 {{ optionPreset.polishPasses }} 轮。<template v-if="optStart !== 'append'">每个冲突占用 {{ optionPreset.extraCost }} 档。</template></p>
-            <p v-if="optStart === 'rebuild'">套装优化 {{ optionPreset.setRounds }} 轮，交叉比较前 {{ optionPreset.setTop }} 名，试分配 {{ optionPreset.setRefits }} 组。</p>
-          </details>
-        </template>
-      </div>
-    </fieldset>
+          <button type="button" @click="Array.from({ length: 7 }, (_, rank) => setRank(rank, true))">全选</button>
+          <button type="button" @click="rows = []; baseline = ''">清空选择</button>
+        </div>
+        <EquipPickerModal
+          v-else-if="testRole && mode === 'wengine'"
+          v-model:open="weaponPickerOpen"
+          :arcade="arcade"
+          title="添加音擎"
+          trigger-label="添加音擎"
+          search-placeholder="搜索音擎…"
+          empty-text="无匹配音擎"
+          :items="weaponItems"
+          :item-filter="filterWeaponItem"
+          :chip-groups="weaponChipGroups"
+          :disabled-ids="addedWeaponIds"
+          allow-none
+          none-label="无音擎"
+          multi-select
+          @chip-click="onWeaponChip"
+          @select-many="addWeapons"
+        />
+        <div v-if="mode === 'refine'" class="comparison-row">
+          <span v-if="equippedComparisonWeapon">{{ equippedComparisonWeapon.name }} · 精 1～5 · 使用角色配置面板</span>
+          <span v-else class="notice">请先给对比角色装备可用音擎。</span>
+        </div>
+        <div v-for="row in (mode === 'refine' ? [] : rows)" :key="row.id" class="comparison-row">
+          <strong>{{ rowName(row) }}</strong>
+          <label v-if="mode === 'wengine' && row.wengineId !== 'none'">精炼
+            <select v-model.number="row.refine">
+              <option v-for="refine in 5" :key="refine" :value="refine">{{ refine }} 精</option>
+            </select>
+          </label>
+          <label :aria-label="`${rowName(row)}的流程`">流程
+            <select v-model="row.flowId">
+              <option value="" disabled>请选择流程</option>
+              <option v-if="row.flowId && !flows.some(flow => flow.id === row.flowId)" :value="row.flowId" disabled>原流程不可用</option>
+              <option v-for="flow in flows" :key="flow.id" :value="flow.id">{{ flow.name }}</option>
+            </select>
+          </label>
+          <button v-if="mode === 'wengine'" type="button" @click="removeRow(row.id)">移除</button>
+        </div>
+        <div v-if="affixPreset" class="comparison-affix-options">
+          <label>
+            <input v-model="optimizationOpen" type="checkbox">
+            逐项优化配装（试算）
+          </label>
+          <span v-if="!optimizationOpen">沿用当前配装，不重新分配词条。</span>
+          <template v-else>
+            <label>求解方式
+              <select v-model="optStart"><option value="append">追加词条</option><option value="reallocate">重新分配</option><option value="rebuild">重建配装</option></select>
+            </label>
+            <label>{{ budgetLabel(optStart) }} <input v-model.number="optBudget" type="number" placeholder="1～60" required min="1" max="60" step="1"></label>
+            <span v-if="optionPreset">{{ optionPreset.libraryName }} · {{ presetName }} · 属性约束 {{ optionPreset.attributeLimits?.length || 0 }} 项</span>
+            <div class="mode-guidance" aria-live="polite">
+              <div>{{ modeHelp[optStart] }}<template v-if="optStart === 'rebuild'"> 四件套 / 两件套 · {{ optionPreset?.locks }}</template></div>
+              <div v-if="optStart !== 'append'">先从总预算扣除主副属性冲突占用，每处 {{ optionPreset?.extraCost ?? 1 }} 条，可在配装分析中调整。</div>
+              <div v-if="!validBudget" class="notice">请填写{{ budgetLabel(optStart) }}（1～60 的整数）。</div>
+              <div>共 {{ rows.length }} 项。每项只调整对比角色，以所选流程的全队总伤害为目标。结果仅用于本次报告。</div>
+            </div>
+            <button v-if="arcade && optionPreset" type="button" @click="settingsOpen = true">查看求解设置</button>
+            <ArcadeLayer v-if="optionPreset" :inline="!arcade" :open="settingsOpen"
+              kind="sheet" title="求解设置" icon="gear" @close="settingsOpen = false">
+              <details :open="arcade || undefined" class="report-breakdown">
+                <summary>查看求解设置</summary>
+                <p>在配装分析中修改。初筛 {{ optionPreset.initialCandidateThreshold }}，每组保底 {{ optionPreset.initialCandidateFloor }}，路线保留比例 {{ optionPreset.routeRetentionRatio }}，保留 {{ optionPreset.minRetainedRoutes }}～{{ optionPreset.maxRetainedRoutes }} 条。</p>
+                <p>拟合 {{ optionPreset.fitRounds }} 轮，精修 {{ optionPreset.polishPasses }} 轮。<template v-if="optStart !== 'append'">每个冲突占用 {{ optionPreset.extraCost }} 档。</template></p>
+                <p v-if="optStart === 'rebuild'">套装优化 {{ optionPreset.setRounds }} 轮，交叉比较前 {{ optionPreset.setTop }} 名，试分配 {{ optionPreset.setRefits }} 组。</p>
+              </details>
+            </ArcadeLayer>
+          </template>
+        </div>
+      </fieldset>
 
-    <div class="comparison-actions">
-      <button v-if="!running" type="button" class="primary" :disabled="!canStart" @click="start">
-        {{ ranRows.length ? '重新计算' : '开始计算' }}
-      </button>
-      <button v-else type="button" @click="stop">停止计算</button>
-      <span v-if="mode === 'refine'">基准：精 1</span>
-      <label v-else-if="rows.length">基准
-        <select v-model="baseline">
-          <option v-for="row in rows" :key="row.id" :value="row.id">{{ rowName(row) }}</option>
-        </select>
-      </label>
-      <label v-if="ranRows.length && mode === 'wengine'">排序
-        <select v-model="sortByDamage"><option :value="false">加入顺序</option><option :value="true">伤害从高到低</option></select>
-      </label>
-      <span v-if="running" role="status">正在结算第 {{ completedCount + 1 }} 项 · 已完成 {{ completedCount }} / {{ ranRows.length }} · {{ elapsed.toFixed(1) }} 秒{{ optimizationProgress ? ' · ' + optimizationProgress : '' }}</span>
-      <span v-if="stale" class="notice" role="status">已过期 · 以下是上次计算结果</span>
+      <div class="comparison-actions">
+        <button v-if="!running" type="button" class="primary" :disabled="!canStart" @click="start">
+          {{ ranRows.length ? '重新计算' : '开始计算' }}
+        </button>
+        <button v-else type="button" @click="stop">停止计算</button>
+        <span v-if="mode === 'refine'">基准：精 1</span>
+        <label v-else-if="rows.length">基准
+          <select v-model="baseline">
+            <option v-for="row in rows" :key="row.id" :value="row.id">{{ rowName(row) }}</option>
+          </select>
+        </label>
+        <label v-if="ranRows.length && mode === 'wengine'">排序
+          <select v-model="sortByDamage"><option :value="false">加入顺序</option><option :value="true">伤害从高到低</option></select>
+        </label>
+        <span v-if="running" role="status">正在结算第 {{ completedCount + 1 }} 项 · 已完成 {{ completedCount }} / {{ ranRows.length }} · {{ elapsed.toFixed(1) }} 秒{{ optimizationProgress ? ' · ' + optimizationProgress : '' }}</span>
+        <span v-if="stale" class="notice" role="status">已过期 · 以下是上次计算结果</span>
+      </div>
+    </div>
+    <div v-if="arcade && !ranRows.length" class="arc-trial-empty">
+      <ArcadeIcon name="stat" :size="46" />
+      <h4>试算报告</h4>
+      <p>{{ mode === 'rank' ? '勾选要比较的影画' : mode === 'wengine' ? '添加音擎，选择精炼等级' : '比较当前音擎从精 1 到精 5 的提升' }}，点击「开始计算」查看各项伤害和差值。</p>
+      <p>试算保留当前方案的配装和流程。</p>
     </div>
 
     <div v-if="ranRows.length" class="comparison-report" aria-label="伤害对比报告">
-      <div v-if="reportContext" class="report-context">
-        <strong>{{ reportContext.enemy }}</strong><span v-if="reportSettings"> · 各项独立求优（试算） · {{ theoryModeNames[reportSettings.startFrom] }} · {{ reportSettings.libraryName }} · {{ budgetLabel(reportSettings.startFrom) }} {{ reportSettings.budget }} 条</span>
-        <div v-if="reportSettings">各项分别按全队总伤害优化。较基准的变化包含配装调整的影响。切换查看范围只改变统计结果。</div>
-        <ul>
-          <li v-for="role in reportContext.roles" :key="role.name">
-            {{ role.name }}{{ role.tested ? '（对比角色）' : '' }} · {{ role.tested && mode === 'rank' ? '影画按项' : `${role.rank} 影` }}
-            · {{ role.tested && mode === 'wengine' ? '音擎按项' : role.weapon }}
-            <template v-if="role.tested && reportSettings?.startFrom === 'rebuild'"> · 套装按项</template>
-            <template v-else-if="role.discs.length"> · {{ role.discs.join(' / ') }}</template>
-          </li>
-        </ul>
-      </div>
+      <ArcadeLayer v-if="reportContext" :inline="!arcade" :open="contextOpen" title="本次试算配置" kind="sheet" icon="gear" @close="contextOpen = false">
+        <div class="report-context">
+          <strong>{{ reportContext.enemy }}</strong><span v-if="reportSettings"> · 各项独立求优（试算） · {{ theoryModeNames[reportSettings.startFrom] }} · {{ reportSettings.libraryName }} · {{ budgetLabel(reportSettings.startFrom) }} {{ reportSettings.budget }} 条</span>
+          <div v-if="reportSettings">各项分别按全队总伤害优化。较基准的变化包含配装调整的影响。切换查看范围只改变统计结果。</div>
+          <ul>
+            <li v-for="role in reportContext.roles" :key="role.name">
+              {{ role.name }}{{ role.tested ? '（对比角色）' : '' }} · {{ role.tested && mode === 'rank' ? '影画按项' : `${role.rank} 影` }}
+              · {{ role.tested && mode === 'wengine' ? '音擎按项' : role.weapon }}
+              <template v-if="role.tested && reportSettings?.startFrom === 'rebuild'"> · 套装按项</template>
+              <template v-else-if="role.discs.length"> · {{ role.discs.join(' / ') }}</template>
+            </li>
+          </ul>
+        </div>
+      </ArcadeLayer>
       <div class="comparison-actions" aria-label="报告查看范围">
         <span>查看范围</span>
         <button type="button" :aria-pressed="scope.length === 0" @click="scope = []">全队</button>
         <button v-for="[slot, name] in teamNames" :key="slot" type="button" :aria-pressed="scope.includes(slot)" @click="toggleSlot(slot)">{{ name }}</button>
-        <button type="button" @click="expanded = ranRows.filter(row => report(row.id)).map(row => row.id)">全部展开</button>
-        <button type="button" @click="expanded = []; eventDetail = null">全部收起</button>
+        <button v-if="arcade && reportContext" type="button" @click="contextOpen = true">试算配置</button>
+        <button :disabled="arcade && !completedCount" type="button" @click="expanded = ranRows.filter(row => report(row.id)).map(row => row.id)">{{ arcade ? '全部明细' : '全部展开' }}</button>
+        <button v-if="!arcade" type="button" @click="expanded = []; eventDetail = null">全部收起</button>
       </div>
+      <ArcadeLayer v-if="arcade" :open="!!expanded.length" title="试算明细" icon="list" @close="closeDetails">
+        <nav class="arc-tabs" aria-label="试算内容">
+          <button v-for="tab in ['事件明细', '伤害构成', '招式对比', ...(reportSettings ? ['词条分配'] : [])]"
+            :key="tab" type="button" :aria-pressed="detailTab === tab" @click="detailTab = tab">{{ tab }}</button>
+        </nav>
+        <div ref="reportHost" class="arc-trial-details" />
+      </ArcadeLayer>
       <article v-for="(row, index) in displayRows" :key="row.id" class="result-card">
         <header class="result-head">
           <strong>{{ rowName(row, true) }}</strong>
@@ -645,22 +697,23 @@ function skillSummary(rowId: string) {
           <span v-if="report(row.id)?.panelNotice" class="notice">{{ report(row.id)?.panelNotice }}</span>
           <div v-if="allocationFor(row.id)" class="budget-summary">{{ budgetSummary(row.id) }}</div>
           <button type="button" :aria-expanded="expanded.includes(row.id)" @click="toggleExpanded(row.id)">{{ expanded.includes(row.id) ? '收起' : '查看' }}事件详情</button>
-          <template v-if="expanded.includes(row.id)">
+          <Teleport v-if="expanded.includes(row.id)" :disabled="!arcade" :to="reportHost || 'body'">
+            <h4 v-if="arcade">{{ rowName(row, true) }} · {{ report(row.id)?.flowName }} · {{ formatNumber(totalFor(row.id) ?? 0) }}</h4>
             <p>面板：{{ report(row.id)?.sourceLabel }}<template v-if="!allocationFor(row.id)"> · 未求优</template></p>
-            <details v-if="allocationFor(row.id)" class="report-breakdown">
+            <details v-if="allocationFor(row.id) && (!arcade || detailTab === '词条分配')" :open="arcade || undefined" class="report-breakdown">
               <summary>词条分配</summary>
               <p v-if="conditionSummary(allocationFor(row.id))">{{ conditionSummary(allocationFor(row.id)) }}</p>
               <p v-if="allocationFor(row.id)?.sets">{{ allocationFor(row.id)?.sets }}</p>
               <p>{{ allocationNames(row.id) || '未分配副词条' }}</p>
             </details>
-            <details class="report-breakdown">
+            <details v-if="!arcade || detailTab === '伤害构成'" :open="arcade || undefined" class="report-breakdown">
               <summary>伤害构成</summary>
               <ul>
                 <li v-for="slice in damageTypes(row.id)" :key="slice.id">{{ slice.name }} · {{ formatNumber(slice.total) }} · {{ (slice.ratio * 100).toFixed(2) }}%</li>
               </ul>
               <p v-if="!damageTypes(row.id).length">暂无非零贡献。</p>
             </details>
-            <details class="report-breakdown">
+            <details v-if="!arcade || detailTab === '招式对比'" :open="arcade || undefined" class="report-breakdown">
               <summary>招式对比</summary>
               <ul>
                 <li v-for="skill in skillSummary(row.id)" :key="skill.id">
@@ -669,7 +722,7 @@ function skillSummary(rowId: string) {
                 </li>
               </ul>
             </details>
-            <ul class="event-list">
+            <ul v-if="!arcade || detailTab === '事件明细'" class="event-list">
               <li v-for="slot in report(row.id)?.analysis.slots.filter(slot => slot.lines.length && includesSlot(slot.slotIndex))" :key="slot.slotIndex">
                 <strong>{{ teamNames.get(slot.slotIndex) }} · {{ formatNumber(slot.total) }}</strong>
                 <ul>
@@ -680,11 +733,12 @@ function skillSummary(rowId: string) {
                 </ul>
               </li>
             </ul>
-            <div v-if="eventDetail && detailRowId === row.id">
-              <button type="button" @click="eventDetail = null">收起结算</button>
-              <FlowCalculationDetail :calculation="eventDetail" />
-            </div>
-          </template>
+            <ArcadeLayer v-if="eventDetail && detailRowId === row.id" :inline="!arcade" open
+              kind="sheet" :title="'计算过程 · ' + rowName(row, true)" icon="stat" @close="eventDetail = null">
+              <button v-if="!arcade" type="button" @click="eventDetail = null">收起结算</button>
+              <FlowCalculationDetail :calculation="eventDetail" :arcade="arcade" />
+            </ArcadeLayer>
+          </Teleport>
         </template>
         <p v-else-if="statuses[row.id]?.kind === 'failed'" class="notice">{{ (statuses[row.id] as { reason: string }).reason }}</p>
         <p v-else>{{ statuses[row.id]?.kind === 'stopped' ? '已停止' : currentRowId === row.id ? '正在结算' : '待计算' }}</p>
@@ -694,6 +748,7 @@ function skillSummary(rowId: string) {
 </template>
 
 <style scoped>
+.arc-trial-setup { display: contents }
 .fixed-comparison { display: grid; gap: 0.85rem; padding: 0.8rem 0; }
 .comparison-head, .comparison-controls, .comparison-actions, .rank-selector, .comparison-row, .result-head, .result-numbers {
   display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem 0.8rem;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import InfoTip from '@/components/common/InfoTip.vue'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import ArcadeLayer from '@/components/calculator/ArcadeLayer.vue'
 import FlowBuffAnalysis from './FlowBuffAnalysis.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import type { CalculatorWorkspace } from '@/components/calculator/calculatorWorkspace'
@@ -47,8 +48,14 @@ const props = defineProps<{
 
 const comparisonSlots = defineSlots<{ 'damage-comparison'?: (props: { open: boolean; close: () => void }) => unknown }>()
 const comparisonOpen = ref(false)
+const statsNav = ref<HTMLElement | null>(null)
 const comparisonTab = ref<HTMLButtonElement | null>(null)
 function closeComparison() {
+  if (props.workspace) {
+    showStats('flow')
+    void nextTick(() => statsNav.value?.querySelector('button')?.focus({ preventScroll: true }))
+    return
+  }
   comparisonOpen.value = false
   void nextTick(() => comparisonTab.value?.focus({ preventScroll: true }))
 }
@@ -570,6 +577,7 @@ function recordNow() {
   if (props.workspace) {
     selectedRecordId.value = CURRENT_RECORD_ID
     pinnedRecordId.value = id
+    notifyRecord('已记录全队伤害 ' + formatNum(teamTotal.value) + '，可切换流程或方案后对比')
   }
 }
 
@@ -763,6 +771,42 @@ function onRecordDragEnd() {
 type RecordView = 'flow' | 'compare'
 const recordView = ref<RecordView>('flow')
 const libraryOpen = ref(false)
+const recordDialog = ref<{ id?: string; label: string } | null>(null)
+const recordStatus = ref('')
+let statusTimer: ReturnType<typeof setTimeout> | undefined
+
+function notifyRecord(message: string) {
+  recordStatus.value = message
+  clearTimeout(statusTimer)
+  statusTimer = setTimeout(() => { recordStatus.value = '' }, 2800)
+}
+function closeLibrary() {
+  libraryOpen.value = false
+  if (props.workspace) recordIoNotice.value = null
+  recordDialog.value = null
+  segmentTip.value = null
+}
+function requestDelete(record?: SkillFlowDamageRecord) {
+  if (!props.workspace) {
+    if (record) removeRecord(record.id)
+    else clearRecords()
+    return
+  }
+  recordDialog.value = record
+    ? { id: record.id, label: '删除「' + recordLabel(record) + '」后无法恢复。' }
+    : { label: '将删除全部 ' + records.value.length + ' 条历史记录。当前流程和方案不受影响。' }
+}
+function confirmDelete() {
+  const pending = recordDialog.value
+  if (!pending) return
+  if (pending.id) removeRecord(pending.id)
+  else clearRecords()
+  recordDialog.value = null
+}
+onBeforeUnmount(() => {
+  clearTimeout(statusTimer)
+  cancelSegmentTipHide()
+})
 const pinnedRecordId = ref<string>()
 const statViews = [
   { id: 'flow', label: '流程伤害' },
@@ -771,7 +815,7 @@ const statViews = [
 ] as const
 
 function showStats(view: RecordView | 'trial') {
-  libraryOpen.value = false
+  closeLibrary()
   comparisonOpen.value = view === 'trial'
   if (view !== 'trial') recordView.value = view
   props.workspace?.scrollTop()
@@ -838,7 +882,10 @@ function selectRecordRow(id: string, event: Event) {
 watch([() => props.workspace?.schemeId, () => props.workspace?.flowId, () => props.flowGeneration], () => {
   if (!props.workspace) return
   selectedRecordId.value = CURRENT_RECORD_ID
-  libraryOpen.value = false
+  closeLibrary()
+})
+watch(() => props.workspace?.section, (section) => {
+  if (section !== 'stat') closeLibrary()
 })
 
 watch(records, (list) => {
@@ -854,7 +901,7 @@ watch(records, (list) => {
 <template>
   <section id="flow-records" class="sf-stats" aria-label="伤害记录">
     <div v-if="workspace" class="arc-toolbar">
-      <nav aria-label="统计视图">
+      <nav ref="statsNav" aria-label="统计视图">
         <template v-for="view in statViews" :key="view.id">
           <button
             v-if="view.id !== 'trial' || comparisonSlots['damage-comparison']"
@@ -878,7 +925,7 @@ watch(records, (list) => {
           </select>
           <ArcadeIcon name="down" :size="14" />
         </label>
-        <button type="button" class="arc-btn" :aria-expanded="libraryOpen" aria-live="polite" @click="libraryOpen = !libraryOpen; workspace.scrollTop()">
+        <button type="button" class="arc-btn" :aria-expanded="libraryOpen" aria-haspopup="dialog" aria-live="polite" @click="libraryOpen = true">
           <ArcadeIcon name="history" />记录库 {{ records.length }}
         </button>
         <button type="button" class="arc-btn arc-primary" :disabled="!analysis.lines.length || workspace.switching"
@@ -887,11 +934,17 @@ watch(records, (list) => {
         </button>
       </div>
     </div>
-    <p v-if="workspace?.notice" class="arc-notice" role="status">{{ workspace.notice }}</p>
+    <div v-if="workspace && !libraryOpen && (workspace.notice || recordSaveError || recordStatus)"
+      class="arc-feedback" :class="{ 'has-error': recordSaveError }" role="status">
+      {{ recordSaveError || workspace.notice || recordStatus }}
+      <button v-if="recordSaveError" type="button" @click="libraryOpen = true">查看记录库</button>
+    </div>
+    <ArcadeLayer :inline="!workspace" :open="libraryOpen" title="记录库" icon="history" kind="wide" @close="closeLibrary">
+      <template #actions><span class="arc-layer-meta">{{ records.length }} 条历史记录</span></template>
     <header v-show="workspace ? libraryOpen : !comparisonOpen" class="sf-stats-head">
       <div class="sf-rec-head-row">
         <h3 class="sf-stats-title">
-          {{ workspace ? '记录库' : '伤害统计' }}
+          {{ workspace ? '记录管理' : '伤害统计' }}
           <InfoTip label="伤害统计说明" text="当前流程实时更新。记录可保存当前伤害，Excel 导出包含当前流程和历史记录。更换浏览器时，可用 JSON 备份和导入迁移历史记录。" />
         </h3>
         <div class="sf-stats-lift-actions" role="group" aria-label="伤害记录操作">
@@ -924,7 +977,7 @@ watch(records, (list) => {
             type="button"
             class="chip chip--control danger"
             :disabled="!records.length"
-            @click="clearRecords"
+            @click="requestDelete()"
           >
             清空
           </button>
@@ -942,14 +995,14 @@ watch(records, (list) => {
 
     <div class="sf-stats-lift">
       <p
-        v-if="recordIoNotice"
+        v-if="!workspace && recordIoNotice"
         class="sf-analysis-notice"
         :class="{ 'is-error': recordIoNotice.kind === 'error' }"
         role="status"
       >
         {{ recordIoNotice.text }}
       </p>
-      <p v-if="recordSaveError" class="sf-analysis-notice" role="alert">
+      <p v-if="!workspace && recordSaveError" class="sf-analysis-notice" role="alert">
         {{ recordSaveError }}
         <button v-if="recordsConflict" type="button" class="mini-btn" @click="reloadDamageRecords">
           重新读取（放弃本页未保存改动）
@@ -1039,6 +1092,8 @@ watch(records, (list) => {
                 }"
                 :data-saved="row.savedIndex >= 0 ? 'true' : 'false'"
                 role="listitem"
+                :tabindex="workspace ? 0 : undefined"
+                @keydown.enter.self.prevent="selectRecordRow(row.record.id, $event)"
                 :draggable="row.savedIndex >= 0"
                 @dragstart="row.savedIndex >= 0 && onRecordDragStart(row.record, $event)"
                 @dragend="onRecordDragEnd"
@@ -1063,7 +1118,7 @@ watch(records, (list) => {
                       maxlength="40"
                       aria-label="伤害记录名称"
                       @keydown.enter.prevent="commitRenameRecord"
-                      @keydown.esc.prevent="cancelRenameRecord"
+                      @keydown.esc.stop.prevent="cancelRenameRecord"
                       @blur="commitRenameRecord"
                     />
                     <template v-else>
@@ -1130,7 +1185,7 @@ watch(records, (list) => {
                         type="button"
                         class="mini-btn danger"
                         :aria-label="`删除第${row.savedIndex + 1}条伤害记录`"
-                        @click="removeRecord(row.record.id)"
+                        @click="requestDelete(row.record)"
                       >
                         删除
                       </button>
@@ -1165,104 +1220,9 @@ watch(records, (list) => {
       </div>
     </div>
 
-    <div v-show="!workspace && !comparisonOpen" class="sf-rec-view-switch" role="tablist" aria-label="伤害记录视图">
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="recordView === 'flow'"
-        :class="{ 'is-active': recordView === 'flow' }"
-        @click="recordView = 'flow'"
-      >
-        流程伤害
-      </button>
-      <button
-        type="button"
-        role="tab"
-        :aria-selected="recordView === 'compare'"
-        :class="{ 'is-active': recordView === 'compare' }"
-        @click="recordView = 'compare'"
-      >
-        记录对比
-      </button>
-      <button v-if="comparisonSlots['damage-comparison']" ref="comparisonTab" type="button" role="tab" :aria-selected="comparisonOpen" @click="comparisonOpen = true">伤害对比</button>
-    </div>
-    <slot name="damage-comparison" :open="comparisonOpen" :close="closeComparison" />
-
-    <section
-      v-show="!comparisonOpen && recordView === 'flow'"
-      id="flow-damage"
-      class="sf-rec-panel"
-      aria-label="流程伤害"
-    >
-      <div v-if="!workspace || !selectedIsCurrent" class="sf-rec-block-head">
-        <h4>
-          {{ selectedRecordTitle }}
-          <span class="sf-rec-current-badge" :class="{ 'is-frozen': !selectedIsCurrent }">{{
-            selectedIsCurrent ? '当前' : '记录'
-          }}</span>
-          <InfoTip
-            v-if="selectedIsCurrent"
-            label="当前流程说明"
-            text="按流程归属统计期望伤害，口径与词条计算总伤相同；角色占比不代表辅助增益贡献。"
-          />
-        </h4>
-        <div class="sf-rec-block-actions">
-          <span class="sf-stats-hint">{{ selectedRecordMeta }}</span>
-          <button
-            v-if="!selectedIsCurrent"
-            type="button"
-            class="mini-btn"
-            @click="selectedRecordId = CURRENT_RECORD_ID"
-          >
-            回到当前
-          </button>
-        </div>
-      </div>
-      <FlowBuffAnalysis
-        v-if="selectedIsCurrent && buffAnalysisRuntime && !comparisonOpen && recordView === 'flow'"
-        :key="flowGeneration"
-        :analysis="analysis"
-        :runtime="buffAnalysisRuntime"
-        :resolve-flow-problem="resolveFlowProblem"
-        :effects="buffEffects"
-      />
-      <FlowDamageModule
-        v-if="selectedIsCurrent"
-        :workspace="workspace"
-        :analysis="analysis"
-        :team-slots="teamSlots"
-        :agents="agents"
-        :active-slot-index="activeSlotIndex"
-        :resolve-calculation-detail="resolveCalculationDetail"
-      />
-      <p v-else-if="!selectedRecordHasSnapshot" class="sf-rec-empty">
-        这条记录只保存了总伤（旧格式），没有逐段明细，无法还原当时的流程伤害。
-      </p>
-      <FlowDamageModule
-        v-else
-        :workspace="workspace"
-        frozen
-        :analysis="selectedRecordAnalysis"
-        :team-slots="selectedRecordSlots"
-        :agents="selectedRecordAgents"
-        :active-slot-index="-1"
-        :team-uncomputed-count="selectedRecordUncomputed"
-      />
-    </section>
-
-    <section v-show="!comparisonOpen && recordView === 'compare'" class="sf-rec-panel" aria-label="记录对比">
-      <SkillFlowDamageRecordComparison
-        :records="records"
-        :current-record="currentRecordForComparison"
-        :preferred-comparison-id="selectedSavedRecord?.id"
-        :preferred-baseline-id="workspace ? pinnedRecordId : undefined"
-        :arcade="!!workspace"
-      />
-    </section>
-
-    <Teleport to="body">
+    <Teleport to="body" :disabled="!!workspace">
         <div
-          v-if="segmentTip && !comparisonOpen"
+          v-if="segmentTip && (workspace ? libraryOpen : !comparisonOpen)"
           class="stat-value-tip sf-rec-tip"
           :style="{
             left: segmentTip.x,
@@ -1308,6 +1268,140 @@ watch(records, (list) => {
           </ul>
         </div>
       </Teleport>
+    <ArcadeLayer v-if="recordDialog" open icon="history" kind="confirm"
+      :title="recordDialog.id ? '删除记录' : '清空记录库'" @close="recordDialog = null">
+      <p>{{ recordDialog.label }}</p>
+      <template #footer>
+        <button type="button" class="arc-btn" @click="recordDialog = null">取消</button>
+        <button type="button" class="arc-btn arc-danger" @click="confirmDelete">确认删除</button>
+      </template>
+    </ArcadeLayer>
+    <template v-if="workspace" #footer>
+      <span v-if="recordSaveError" class="arc-record-error" role="alert">
+        {{ recordSaveError }}
+        <button v-if="recordsConflict" type="button" class="arc-btn" @click="reloadDamageRecords">重新读取（放弃本页未保存改动）</button>
+      </span>
+      <span v-else-if="recordIoNotice" role="status" :class="{ 'arc-record-error': recordIoNotice.kind === 'error' }">{{ recordIoNotice.text }}</span>
+      <span v-else>选择记录查看快照，拖动可排序。与当前对比时，以当前流程为基准。</span>
+    </template>
+    </ArcadeLayer>
+    <div v-show="!workspace && !comparisonOpen" class="sf-rec-view-switch" role="tablist" aria-label="伤害记录视图">
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="recordView === 'flow'"
+        :class="{ 'is-active': recordView === 'flow' }"
+        @click="recordView = 'flow'"
+      >
+        流程伤害
+      </button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="recordView === 'compare'"
+        :class="{ 'is-active': recordView === 'compare' }"
+        @click="recordView = 'compare'"
+      >
+        记录对比
+      </button>
+      <button v-if="comparisonSlots['damage-comparison']" ref="comparisonTab" type="button" role="tab" :aria-selected="comparisonOpen" @click="comparisonOpen = true">伤害对比</button>
+    </div>
+    <slot name="damage-comparison" :open="comparisonOpen" :close="closeComparison" />
+
+    <section
+      v-show="!comparisonOpen && recordView === 'flow'"
+      id="flow-damage"
+      class="sf-rec-panel"
+      aria-label="流程伤害"
+    >
+      <div v-if="!workspace || (!selectedIsCurrent && !selectedRecordHasSnapshot)" class="sf-rec-block-head">
+        <h4>
+          {{ selectedRecordTitle }}
+          <span class="sf-rec-current-badge" :class="{ 'is-frozen': !selectedIsCurrent }">{{
+            selectedIsCurrent ? '当前' : '记录'
+          }}</span>
+          <InfoTip
+            v-if="selectedIsCurrent"
+            label="当前流程说明"
+            text="按流程归属统计期望伤害，口径与词条计算总伤相同；角色占比不代表辅助增益贡献。"
+          />
+        </h4>
+        <div class="sf-rec-block-actions">
+          <span class="sf-stats-hint">{{ selectedRecordMeta }}</span>
+          <button
+            v-if="!selectedIsCurrent"
+            type="button"
+            class="mini-btn"
+            @click="selectedRecordId = CURRENT_RECORD_ID"
+          >
+            回到当前
+          </button>
+        </div>
+      </div>
+      <FlowBuffAnalysis
+        v-if="!workspace && selectedIsCurrent && buffAnalysisRuntime && !comparisonOpen && recordView === 'flow'"
+        :key="flowGeneration"
+        :analysis="analysis"
+        :runtime="buffAnalysisRuntime"
+        :resolve-flow-problem="resolveFlowProblem"
+        :effects="buffEffects"
+      />
+      <FlowDamageModule
+        v-if="selectedIsCurrent"
+        :workspace="workspace"
+        :analysis="analysis"
+        :team-slots="teamSlots"
+        :agents="agents"
+        :active-slot-index="activeSlotIndex"
+        :resolve-calculation-detail="resolveCalculationDetail"
+      >
+        <template #buffs>
+          <FlowBuffAnalysis
+            v-if="workspace && buffAnalysisRuntime && !comparisonOpen && recordView === 'flow'"
+            :key="flowGeneration" :analysis="analysis" :runtime="buffAnalysisRuntime"
+            :resolve-flow-problem="resolveFlowProblem" :effects="buffEffects"
+            :team="teamSlots.map(slot => agents.find(agent => agent.id === slot.agentId))"
+          />
+        </template>
+      </FlowDamageModule>
+      <p v-else-if="!selectedRecordHasSnapshot" class="sf-rec-empty">
+        这条记录只保存了总伤（旧格式），没有逐段明细，无法还原当时的流程伤害。
+      </p>
+      <FlowDamageModule
+        v-else
+        :workspace="workspace"
+        frozen
+        :analysis="selectedRecordAnalysis"
+        :team-slots="selectedRecordSlots"
+        :agents="selectedRecordAgents"
+        :active-slot-index="-1"
+        :team-uncomputed-count="selectedRecordUncomputed"
+      >
+        <template #snapshot>
+          <div class="sf-rec-block-actions arc-snapshot">
+            <span :title="selectedRecordMeta">{{ selectedSavedRecord && recordLabel(selectedSavedRecord) }}</span>
+            <button type="button" @click="selectedRecordId = CURRENT_RECORD_ID">回到当前</button>
+          </div>
+        </template>
+      </FlowDamageModule>
+    </section>
+
+    <section v-show="!comparisonOpen && recordView === 'compare'" class="sf-rec-panel" aria-label="记录对比">
+      <SkillFlowDamageRecordComparison
+        :records="records"
+        :current-record="currentRecordForComparison"
+        :preferred-comparison-id="selectedSavedRecord?.id"
+        :preferred-baseline-id="workspace ? pinnedRecordId : undefined"
+        :arcade="!!workspace"
+      >
+        <template v-if="workspace" #record>
+          <button type="button" class="arc-btn arc-primary" :disabled="!analysis.lines.length || workspace.switching" @click="recordNow">
+            <ArcadeIcon name="plus" />记录当前
+          </button>
+        </template>
+      </SkillFlowDamageRecordComparison>
+    </section>
+
   </section>
 </template>
 

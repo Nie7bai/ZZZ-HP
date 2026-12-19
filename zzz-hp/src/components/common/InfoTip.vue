@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inject, type Ref } from 'vue'
 /**
  * 问号说明浮层：页面上只留一个 ? 图标，解释性说明悬停可读、可拖选复制。
  * 交互规则在 composables/useInfoTipPopover；浮层外观在 assets/infoTip.css。
@@ -36,6 +37,8 @@ const {
 
 /** SSR / 预渲染只输出占位：交互全在浏览器端 */
 const isClient = typeof window !== 'undefined'
+
+const arcadeTipHost = inject<Ref<HTMLElement | null> | null>('arcadeTipHost', null)
 </script>
 
 <template>
@@ -58,7 +61,7 @@ const isClient = typeof window !== 'undefined'
     >
       ?
     </button>
-    <Teleport to="body">
+    <Teleport :to="arcadeTipHost || 'body'">
       <div
         v-if="visible"
         ref="tipRef"

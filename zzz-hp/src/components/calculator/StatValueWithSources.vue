@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref } from 'vue'
+import { inject, type Ref, nextTick, onBeforeUnmount, ref } from 'vue'
 import type { StatSourceGroup } from '@/utils/statSourceTips'
 
 defineProps<{
@@ -114,6 +114,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onScrollOrResize)
   document.removeEventListener('pointerdown', onDocumentPointerDown, true)
 })
+
+const arcadeTipHost = inject<Ref<HTMLElement | null> | null>('arcadeTipHost', null)
 </script>
 
 <template>
@@ -128,7 +130,7 @@ onBeforeUnmount(() => {
     @click="onToggle"
   >
     <strong>{{ value }}</strong>
-    <Teleport to="body">
+    <Teleport :to="arcadeTipHost || 'body'">
       <div
         v-if="tipVisible && groups.length"
         ref="tipRef"

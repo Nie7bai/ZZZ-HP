@@ -19,6 +19,7 @@ const paths = {
   x: 'M6 6L18 18M18 6L6 18',
   down: 'M6 9L12 15L18 9',
   pulse: 'M2 13H6L10 4L14 20L17 11L19 13H22',
+  buff: 'M4 12L12 5L20 12M4 19L12 12L20 19',
 }
 
 defineProps<{ name: keyof typeof paths; size?: number }>()

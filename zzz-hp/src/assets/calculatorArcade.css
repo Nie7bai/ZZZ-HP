@@ -163,25 +163,8 @@ main.calculator-page.calc-arcade {
 .calc-arcade .damage-page > #damage-calc-history { display: none }
 .calc-arcade ~ .theme-toggle { display: none }
 .calc-arcade [data-section="stat"] #flow-damage.sf-rec-panel { display: flex; flex-direction: column; gap: 0 }
-.calc-arcade #flow-damage > .coverage { order: 1; margin: 0 var(--arc-pad) 24px }
-.calc-arcade #flow-records > .sf-stats-lift { padding: 0; margin: 0; background: none; border: 0 }
-.calc-arcade #flow-records > .sf-stats-head,
-.calc-arcade #flow-records .sf-rec-scroll,
-.calc-arcade #flow-records .sf-rec-block-head,
-.calc-arcade #flow-records .sf-rec-panel:not(#flow-damage),
-.calc-arcade #flow-records .fixed-comparison,
-.calc-arcade #flow-records .sf-rec-empty,
-.calc-arcade #flow-records .sf-analysis-notice,
-.calc-arcade .arc-notice {
-  margin: var(--arc-pad); padding: 16px; background: #18191c; color: #f4f4f4; border: 1px solid #070708; border-radius: 16px;
-}
-.calc-arcade #flow-records .sf-rec-scroll { max-height: 48vh; overflow: auto }
 .calc-arcade #flow-records .sf-rec-actions { flex-wrap: wrap }
 .calc-arcade #flow-records .sf-rec-actions button { white-space: nowrap }
-.calc-arcade #flow-records .sf-rec-panel:not(#flow-damage) { padding: 8px }
-[data-theme="light"] .calc-arcade #flow-records :is(.sf-rec-panel:not(#flow-damage),.sf-stats-head,.sf-rec-scroll,.sf-rec-block-head,.coverage,.arc-detail,.fixed-comparison) {
-  background: #f4f3ef; color: #1b1c1d;
-}
 .arc-toolbar {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   gap: 6px 16px; background: linear-gradient(115deg,#333538,#202123);
@@ -283,8 +266,6 @@ main.calculator-page.calc-arcade {
 .arc-track, .arc-track > div { display: flex; border-radius: 30px; overflow: hidden; height: 16px; background: #101113; box-shadow: 0 1px #fff2 }
 .arc-track button { height: 100%; flex-shrink: 0 }
 .arc-track button:hover { filter: brightness(1.18) }
-.arc-filter { flex-wrap: wrap; margin-top: 14px; padding: 8px 14px; border-radius: 16px; background: #151618; color: #ffdf44; font-size: 13px }
-
 /* 排行和构成使用同一份分析，右栏可原位查看逐段结果。 */
 .arc-columns {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 33.5%); gap: 14px;
@@ -365,45 +346,13 @@ main.calculator-page.calc-arcade {
 .arc-hit .arc-row { flex-wrap: wrap; gap: 4px }
 .arc-hit .arc-btn { min-height: 29px; font-size: 12px; padding: 0 10px }
 .arc-hit strong, .arc-info > .arc-row strong { font-size: 18px; font-weight: 950 }
-.arc-detail {
-  max-width: 100%; min-width: 0; overflow: auto; padding: 9px; border-radius: 10px;
-  color: #fff; background: #191b1e; font-weight: normal;
-}
 .arc-back:hover { color: var(--arc-yellow) }
 .arc-empty { display: grid; justify-items: center; align-content: center; min-height: 335px; padding: 24px; gap: 14px; text-align: center }
 .arc-empty h4 { font-size: 22px; font-weight: 950 }
 .arc-empty p { color: #555960; font-weight: 550 }
 .arc-empty > div { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 6px }
 
-/* 存档和对比沿用原组件的可访问性、导出和排序行为。 */
 .calc-arcade .calculator-workspace-scroll.theme-light { color: #202124 }
-.calc-arcade #flow-records .sf-record-compare {
-  margin: 0; padding: 12px; border: 0;
-  --sf-analysis-text: #eeefef;
-  --sf-analysis-muted: #afb3b8;
-  --sf-analysis-surface: #292b2e;
-}
-[data-theme="light"] .calc-arcade #flow-records :is(.sf-record-compare, .arc-detail, .sf-rec-block-head) {
-  --sf-analysis-text: #191b1e;
-  --sf-analysis-muted: #585d65;
-  --sf-analysis-surface: #ecece8;
-  --sf-analysis-border: #c8c9c5;
-  --sf-analysis-track: #d5d5d0;
-  --sf-record-up: #007551;
-  --sf-record-down: #bd3025;
-}
-.calc-arcade .sf-record-compare h4 { font-size: 18px; font-style: italic; font-weight: 900 }
-.calc-arcade .sf-record-selectors label { font-size: 13px; font-weight: 800; white-space: nowrap }
-.calc-arcade .sf-record-selectors select { border-radius: 15px; padding: 9px 12px; min-width: 0; width: auto }
-.calc-arcade .sf-record-total {
-  padding: 17px; border-radius: 16px; font-size: 15px; background: var(--arc-steel);
-  color: white; font-weight: 800; --sf-record-up: #57e2aa; --sf-record-down: #ff8667;
-}
-.calc-arcade .sf-record-total strong { font: italic 19px var(--arc-display); color: var(--arc-yellow) }
-.calc-arcade .sf-record-toolbar button, .calc-arcade .fixed-comparison button { border-radius: 20px; font-weight: 750; padding: 7px 14px }
-.calc-arcade .sf-record-toolbar button[aria-pressed="true"], .calc-arcade .fixed-comparison .comparison-actions button:not(:disabled) {
-  background: var(--arc-solid); color: #151617; border: 1px solid #090909; box-shadow: 0 1px #101010;
-}
 .calc-arcade .arc-tools button[aria-expanded="true"] { border-color: var(--arc-yellow) }
 .calc-arcade .arc-tools button[aria-expanded="true"] svg { transform: rotate(-25deg) }
 .calc-arcade .arc-rank-row :is(strong,span), .calc-arcade .arc-legend b { font-weight: 800 }
@@ -413,7 +362,7 @@ main.calculator-page.calc-arcade {
 .calc-arcade .calculator-workspace-scroll:not([data-section="stat"]) > section { border: 3px solid #0b0c0e; box-shadow: 0 4px #0b0c0e; border-radius: 22px }
 .calc-arcade .calculator-workspace-scroll:not([data-section="stat"]) :is(.calc-peer-title, .calc-mode-title) { font-style: italic; font-weight: 900 }
 .calc-arcade input[type="checkbox"] { accent-color: #978013 }
-@media (max-width: 1350px) {
+@media (max-width: 1420px) {
   .calc-arcade .slot-tabs .slot-btn { gap: 5px; font-size: 15px; padding-right: 7px }
   .calc-arcade .slot-tabs .slot-btn :is(.editing-dot,.panel-source-dot,.convert-dot) { padding: 3px 5px; font-size: 10px }
   .calc-arcade .slot-tabs .slot-name::before { display: none }
@@ -423,6 +372,7 @@ main.calculator-page.calc-arcade {
   .arc-tools { gap: 6px }
   .calc-arcade .arc-tools .arc-btn { padding-inline: 11px }
   .arc-legend button { gap: 4px; grid-template-columns: 9px 1fr auto 42px }
+  .arc-rank-row { grid-template-columns: 26px minmax(135px,1.35fr) 34px minmax(40px,.65fr) 90px 9% 9% 16px }
   .arc-info { padding-inline: 15px }
   .arc-team .arc-row { gap: 7px }
 }
@@ -533,10 +483,3 @@ main.calculator-page.calc-arcade {
   .arc-paper > header > span { font-size: 11px }
   .arc-paper > header { min-height: 43px }
 }
-
-.arc-breakdown .sf-cross table { min-width: 0; font-size: 11px }
-.arc-breakdown .sf-cross :is(th, td) { padding: 6px 2px }
-.arc-breakdown .sf-cross button { padding: 4px 1px; gap: 3px }
-.arc-breakdown .sf-cross thead th { font-size: 11px; line-height: 1.3 }
-.arc-breakdown .sf-cross thead th:last-child { width: 4.5em }
-.arc-breakdown .sf-cross p { margin: 5px 0; font-size: 11px }
