@@ -34,6 +34,7 @@ const props = withDefaults(
     /** 行尾红色提醒（如乱流/耀变触发者不合规），不占倍率格 */
     warn?: string | null
     damage?: string
+    rowDamage?: { text: string; short: string; title: string }
     skip?: boolean
     /** 无法计入伤害的原因（与 skip 配套；悬停弹层里用红字说明） */
     skipReason?: string | null
@@ -215,6 +216,9 @@ function emitCount(event: Event) {
       </button>
       <span v-if="arcade === 'prepared'" class="af-times" :aria-label="'当前流程引用 ' + (referenceCount ?? 0) + ' 次'">
         {{ referenceCount ? referenceCount + ' 次' : '—' }}
+      </span>
+      <span v-if="arcade === 'flow' && rowDamage" class="af-row-damage" :title="rowDamage.title" :aria-label="rowDamage.title">
+        <span>{{ rowDamage.text }}</span><span>{{ rowDamage.short }}</span>
       </span>
       <FlowCount v-if="count != null && !countReadonly" :count="count" :stagger="stagger" :label="name"
         @count="emit('update:count', $event)" @stagger="emit('update:stagger', $event)" />

@@ -1,6 +1,7 @@
 import type { DamageEventCritMode, StaggerPhase } from '@/types/calculator'
 import { AGENT_ELEMENTS } from '@/constants/agentElements'
 import type {
+  FlowBlankRow,
   SchemeFlowStorage,
   SchemeSlot,
   SkillFlowVariant,
@@ -101,6 +102,19 @@ function usableSlots(value: unknown): value is SchemeSlot[] {
     === value.reduce((count, slot) => count + slot.flow.length, 0)
 }
 
+function usableBlankRows(value: unknown, slots: SchemeSlot[]): value is FlowBlankRow[] {
+  if (!Array.isArray(value)) return false
+  const ids = new Set(slots.flatMap(slot => slot.flow.map(entry => entry.id)))
+  for (const item of value) {
+    if (!record(item) || typeof item.id !== 'string' || !item.id || ids.has(item.id) ||
+      typeof item.note !== 'string' || typeof item.slotIndex !== 'number' || !Number.isInteger(item.slotIndex) ||
+      item.slotIndex < 0 || item.slotIndex >= 3 ||
+      typeof item.after !== 'number' || !Number.isSafeInteger(item.after) || item.after < 0) return false
+    ids.add(item.id)
+  }
+  return true
+}
+
 function isolated(raw: unknown, id: string, name: string, reason: string): IsolatedSkillFlowVariant {
   return { id, name, kind: 'isolated', reason, rawJson: JSON.stringify(raw) ?? 'null' }
 }
@@ -134,7 +148,11 @@ export function normalizeFlowVariantArchive(value: unknown): SkillFlowVariantArc
       return isolated(raw, id, name, '准备阶段或流程结构无效')
     }
     if (containsRetiredSkillData(item.slots)) return isolated(raw, id, name, '使用已退役的招式数据')
-    return { id, name, kind: 'editable', slots: item.slots }
+    if (item.blankRows != null && !usableBlankRows(item.blankRows, item.slots)) {
+      return isolated(raw, id, name, '流程空白行格式无效')
+    }
+    return { id, name, kind: 'editable', slots: item.slots,
+      ...(item.blankRows?.length ? { blankRows: item.blankRows } : {}) }
   })
   const editable = variants.filter(row => row.kind === 'editable')
   return { activeId: editable.find(row => row.id === value.activeId)?.id ?? editable[0]?.id ?? null, variants }

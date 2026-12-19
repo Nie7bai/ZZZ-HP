@@ -10,7 +10,10 @@ import ArcadeLayer from './ArcadeLayer.vue'
 import CalculatorAvatar from './CalculatorAvatar.vue'
 import FlowCount from './FlowCount.vue'
 import FlowListRange from './FlowListRange.vue'
-import { flowRowOptions, useFlowLayout } from '@/composables/useFlowLayout'
+import FlowBlankLine from './FlowBlankLine.vue'
+import { useFlowSequence } from '@/composables/useFlowSequence'
+import { flowDamageLabels, flowRowOptions, useFlowLayout } from '@/composables/useFlowLayout'
+import { buildSkillFlowDamageAnalysis } from '@/utils/skillFlowDamageAnalysis'
 import FlowPopover from './FlowPopover.vue'
 import SkillFlowDialog from './SkillFlowDialog.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
@@ -23,6 +26,7 @@ import type {
   SkillTypeId,
 } from '@/types/calculator'
 import type {
+  FlowBlankRow,
   FlowEntry,
   FlowGroupMemberOverride,
   PreparedSkill,
@@ -533,6 +537,7 @@ function setFlowBuffColumn(columnKey: string, enabled: boolean) {
 }
 
 const slots = defineModel<SchemeSlot[]>('slots', { required: true })
+const blankRows = defineModel<FlowBlankRow[]>('blankRows', { default: () => [] })
 const activeSlotIndex = defineModel<number>('editedSlotIndex', { default: 0 })
 
 function writeSlots(next: SchemeSlot[]) {
@@ -779,12 +784,14 @@ watch(
 )
 
 const currentSlot = computed(() => slots.value[activeSlotIndex.value] ?? { prepared: [], flow: [] })
+const { sequence, ordinals, addBlank, editBlank, removeBlank, removeEntry: removeFlow, moveRow: reorderFlowToIndex } =
+  useFlowSequence(() => currentSlot.value.flow, activeSlotIndex, blankRows, () => !!props.workspace)
 /** 真正会换位时才画线；停在自己原来那条缝上不显示。 */
 const flowInsertIndex = computed(() => {
   const drop = flowDropIndex.value
   const draggingId = flowDraggingId.value
   if (drop == null || !draggingId) return null
-  const from = currentSlot.value.flow.findIndex((item) => item.id === draggingId)
+  const from = sequence.value.findIndex((item) => item.id === draggingId)
   if (from < 0) return drop
   if (drop === from || drop === from + 1) return null
   return drop
@@ -2401,14 +2408,6 @@ function eventElementLabel(entry: FlowEntry, member?: { order: number; skillId: 
   return `${element ?? '待选择'}（${origin}）`
 }
 
-function removeFlow(entryId: string) {
-  const slot = getActiveSlot()
-  if (!slot) return
-  const index = slot.flow.findIndex((item) => item.id === entryId)
-  if (index < 0) return
-  slot.flow.splice(index, 1)
-}
-
 const FLOW_DRAG_IGNORE = 'button, input, label, select, textarea, a'
 
 function isFlowDragIgnoreTarget(event: DragEvent) {
@@ -2491,19 +2490,6 @@ function onFlowSortDrop(event: DragEvent) {
 function onFlowDragEnd() {
   flowDraggingId.value = null
   flowDropIndex.value = null
-}
-
-function reorderFlowToIndex(fromId: string, toIndex: number) {
-  const slot = getActiveSlot()
-  if (!slot) return
-  const fromIndex = slot.flow.findIndex((item) => item.id === fromId)
-  if (fromIndex < 0) return
-  let dest = toIndex
-  const [item] = slot.flow.splice(fromIndex, 1)
-  if (fromIndex < dest) dest -= 1
-  if (dest < 0) dest = 0
-  if (dest > slot.flow.length) dest = slot.flow.length
-  slot.flow.splice(dest, 0, item!)
 }
 
 function onPrepDragStart(preparedId: string, event: DragEvent) {
@@ -3286,7 +3272,7 @@ function scrollKey() {
   return [props.workspace?.schemeId, activeSlotIndex.value, currentAgentId.value,
     modalTab.value === 'prep' ? 'library' : props.workspace?.flowId].join('/')
 }
-const { focused: flowFocused, rows: flowRows } = useFlowLayout(
+const { focused: flowFocused, rows: flowRows, damageMode, cycleDamageMode } = useFlowLayout(
   () => props.workspace?.section === 'flow', scrollKey, () => props.workspace?.schemeId,
   flowListEl, libraryList,
 )
@@ -3311,10 +3297,34 @@ const references = computed(() => {
   return counts
 })
 const staggered = computed(() => currentSlot.value.flow.filter(item => item.staggerPhase === 'stagger').length)
+
+// 与统计页共用已结算的正式流程，排除准备区的预览值。
+const flowAnalysis = computed(() => buildSkillFlowDamageAnalysis({
+  slotCount: props.teamSlots.length, slots: slots.value, hits: props.hits, hitDamages: props.hitDamages,
+}))
+const teamDamageText = computed(() =>
+  props.invalidSkillTypes?.length || props.flowSwitching ? '—' : formatDamage(flowAnalysis.value.total),
+)
+const rowDamageLabel = computed(() => damageMode.value === 'single' ? '单次伤害' : '本行伤害')
+const shortDamage = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 })
+
+function flowDamageDisplay(entry: FlowEntry) {
+  const total = sumHitDamagesForEntry(props.hitDamages, entry.id)
+  const damage = formatDamage(total ?? undefined)
+  if (!props.workspace || damageMode.value === 'hidden') return { damage }
+  // 行总伤已含次数。技能组的“一次”保留各成员在组内的次数。
+  const count = resolveFlowEntryCount(entry)
+  const available = total != null && damage !== '' && count > 0 && !props.flowSwitching && !props.invalidSkillTypes?.length
+  const amount = available ? total / (damageMode.value === 'single' ? count : 1) : undefined
+  const text = formatDamage(amount) || '—'
+  const short = amount != null && amount >= 10000 ? shortDamage.format(amount) : text
+  return { damage, rowDamage: { text, short, title: rowDamageLabel.value + '　' + text } }
+}
+
 const sortTarget = ref<{ id: string; name: string; size: number; index: number; list: 'flow' | 'prep' } | null>(null)
 const sortPosition = ref(1)
 function choosePosition(id: string, name: string, list: 'flow' | 'prep') {
-  const rows = list === 'flow' ? currentSlot.value.flow : currentSlot.value.prepared
+  const rows = list === 'flow' ? sequence.value : currentSlot.value.prepared
   const index = rows.findIndex(item => item.id === id)
   if (index < 0) return
   sortTarget.value = { id, name, size: rows.length, index, list }
@@ -4004,7 +4014,12 @@ function scrollToAppend(list: 'flow' | 'prep') {
               <template v-if="workspace">
                 <header class="af-head">
                   <i><ArcadeIcon name="flow" /></i><h3>流程编排</h3><b>{{ currentSlot.flow.length }}</b>
-                  <InfoTip label="流程编排说明" :items="['点击名称查看详情或设置事件元素。', '拖动左侧序号排序，也可点击序号指定位置。', '增益按钮会定位到流程增益表的对应行。']" />
+                  <InfoTip label="流程编排说明" :items="[
+                    '点击名称查看详情或设置事件元素。拖动序号排序，点击序号指定位置。',
+                    '空白行加在末尾，可独立拖动，点击留白写备注。空白行不占招式编号。',
+                    '列表设置中可切换行伤害。单次指执行一次招式或整组，按次数显示本行合计。',
+                    '增益按钮会定位到流程增益表的对应行。'
+                  ]" />
                   <span class="af-agent" v-if="currentAgent">
                     <CalculatorAvatar :name="currentAgent.name" :avatar-image="currentAgent.avatar_image" />
                     <strong>{{ currentAgent.name }}</strong>
@@ -4014,10 +4029,22 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     <template #default>
                       <label><input v-model="flowNameTooltipEnabled" type="checkbox" />名称提示</label>
                       <label><input v-model="flowAssociationEnabled" type="checkbox" />关联高亮</label>
+                      <button type="button" class="af-damage-mode" @click="cycleDamageMode"
+                        title="点击切换　不显示 → 单次伤害 → 按次数">
+                        行伤害 <span aria-live="polite">{{ flowDamageLabels[damageMode] }}</span>
+                        <ArcadeIcon name="swap" :size="15" />
+                      </button>
                       <label><input v-model="flowDragEnabled" type="checkbox" />拖动排序</label>
                     </template>
                   </FlowPopover>
-                  <div class="af-labels"><span>次数</span><span>状态</span><span>增益</span></div>
+                  <button type="button" class="af-add-blank af-pill" aria-label="加入空白行" title="加入空白行，可拖动和填写备注"
+                    :disabled="!flowEditable || flowSwitching" @click="addBlank(); scrollToAppend('flow')">
+                    <ArcadeIcon name="plus" :size="14" /><span>空白行</span>
+                  </button>
+                  <div class="af-labels">
+                    <span class="af-damage-label" :aria-hidden="damageMode === 'hidden'">{{ rowDamageLabel }}</span>
+                    <span>次数</span><span>状态</span><span>增益</span>
+                  </div>
                 </header>
               </template>
               <div v-else class="col-head">
@@ -4051,22 +4078,26 @@ function scrollToAppend(list: 'flow' | 'prep') {
                 @dragover="onFlowSortDragOver"
                 @drop="onFlowSortDrop"
               >
-                <template v-for="(entry, index) in currentSlot.flow" :key="entry.id">
+                <template v-for="({ id, entry, blank, ordinal }, index) in sequence" :key="id">
                   <li
                     class="sf-insert-slot"
                     :class="{ 'is-active': flowInsertIndex === index }"
                     aria-hidden="true"
                   />
-                  <SkillFlowCard
-                    v-bind="flowCardBindings(entry.preparedId, entry.id)"
-                    :index="index + 1"
+                  <FlowBlankLine v-if="blank" :model-value="blank.note" :draggable="flowDragEnabled"
+                    :dragging="flowDraggingId === id" @update:model-value="editBlank(id, $event)"
+                    @position="choosePosition(id, blank.note || '空白行', 'flow')" @remove="removeBlank(id)"
+                    @dragstart="onFlowDragStart(id, $event)" @dragend="onFlowDragEnd" />
+                  <SkillFlowCard v-else-if="entry"
+                    v-bind="{ ...flowCardBindings(entry.preparedId, id), ...flowDamageDisplay(entry) }"
+                    :index="ordinal"
                     :name="flowSkillName(entry)"
                     :preserve-name="!!flowPrepared(entry)?.alias || flowSkill(entry)?.source === 'custom'"
                     :type-icon="flowTypeIcon(flowIsGroup(entry) ? 'group' : flowSkill(entry))"
                     :arcade="workspace ? 'flow' : undefined"
                     :context="flowIsGroup(entry) && flowGroup(entry) ? flowGroup(entry)!.members.length + ' 段' : undefined"
                     @open-detail="openFlowRowDetail(entry)"
-                    @position="choosePosition(entry.id, flowSkillName(entry), 'flow')"
+                    @position="choosePosition(id, flowSkillName(entry), 'flow')"
                     compact
                     :note="
                       flowIsGroup(entry)
@@ -4079,16 +4110,16 @@ function scrollToAppend(list: 'flow' | 'prep') {
                       flowIsGroup(entry) && flowGroup(entry)
                         ? groupMultText(flowGroup(entry)!, { entry })
                         : flowSkill(entry)
-                          ? skillMultText(flowSkill(entry)!, entry.id)
+                          ? skillMultText(flowSkill(entry)!, id)
                           : ''
                     "
-                    :pop-mult-label="flowIsGroup(entry) ? '总倍率' : skillMultLabel(entry.id)"
-                    :pop-mult-source="!flowIsGroup(entry) && flowSkill(entry) ? skillMultSourceText(flowSkill(entry)!, entry.id) : undefined"
+                    :pop-mult-label="flowIsGroup(entry) ? '总倍率' : skillMultLabel(id)"
+                    :pop-mult-source="!flowIsGroup(entry) && flowSkill(entry) ? skillMultSourceText(flowSkill(entry)!, id) : undefined"
                     :warn="
                       flowIsGroup(entry)
                         ? groupMissingSourceWarning(flowGroup(entry))
                         : flowSkill(entry)
-                          ? cardTriggerWarn(flowSkill(entry)!, entry.id)
+                          ? cardTriggerWarn(flowSkill(entry)!, id)
                           : null
                     "
                     :count="entry.count"
@@ -4125,15 +4156,14 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     "
                     :agents-clickable="false"
                     :row-draggable="flowDragEnabled"
-                    :dragging="flowDraggingId === entry.id"
-                    :damage="damageForFlow(entry.id)"
+                    :dragging="flowDraggingId === id"
                     :skip="Boolean(flowSkipReason(entry))"
                     :skip-reason="flowSkipReason(entry)"
-                    @update:count="updateFlow(entry.id, { count: $event })"
+                    @update:count="updateFlow(id, { count: $event })"
                     @update:stagger="
-                      updateFlow(entry.id, { staggerPhase: $event ? 'stagger' : 'normal' })
+                      updateFlow(id, { staggerPhase: $event ? 'stagger' : 'normal' })
                     "
-                    @dragstart="onFlowDragStart(entry.id, $event)"
+                    @dragstart="onFlowDragStart(id, $event)"
                     @dragend="onFlowDragEnd"
                   >
                     <template #actions>
@@ -4156,7 +4186,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                             ? `本行增益例外 ${buffExceptionCount(entry)} 条`
                             : '本行增益例外（缺省继承全局）'
                         "
-                        @click="openBuffOverride(entry.id)"
+                        @click="openBuffOverride(id)"
                       >
                         <ArcadeIcon v-if="workspace && !buffExceptionCount(entry)" name="buff" :size="14" />
                         增益<span
@@ -4170,7 +4200,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                         class="mini-btn danger"
                         draggable="false"
                         :aria-label="workspace ? '移除 ' + flowSkillName(entry) : undefined"
-                        @click="removeFlow(entry.id)"
+                        @click="removeFlow(id)"
                       >
                         {{ workspace ? '×' : '移除' }}
                       </button>
@@ -4178,19 +4208,22 @@ function scrollToAppend(list: 'flow' | 'prep') {
                   </SkillFlowCard>
                 </template>
                 <li
-                  v-if="currentSlot.flow.length"
+                  v-if="sequence.length"
                   class="sf-insert-slot"
-                  :class="{ 'is-active': flowInsertIndex === currentSlot.flow.length }"
+                  :class="{ 'is-active': flowInsertIndex === sequence.length }"
                   aria-hidden="true"
                 />
-                <li v-if="!currentSlot.flow.length" class="list-empty">
+                <li v-if="!sequence.length" class="list-empty">
                   {{ workspace ? '从「准备招式」中加入第一条。' : '还没有流程条目。从左侧把准备招式加进来。' }}
                 </li>
               </ul>
               <footer v-if="workspace" class="af-foot">
-                <FlowListRange :key="currentSlot.flow[0]?.id" :list="flowListEl" :total="currentSlot.flow.length" />
+                <FlowListRange :key="sequence[0]?.id" :list="flowListEl" :ordinals="ordinals" :total="currentSlot.flow.length" />
                 <b>失衡 {{ staggered }} 项</b>
-                <button type="button" @click="workspace.navigate('stat')">查看伤害统计 <ArcadeIcon name="go" :size="14" /></button>
+                <span class="af-team-total">全队总伤 <strong>{{ teamDamageText }}</strong></span>
+                <button type="button" aria-label="查看伤害统计" @click="workspace.navigate('stat')">
+                  <span>查看伤害统计</span><ArcadeIcon name="go" :size="14" />
+                </button>
               </footer>
             </div>
 
@@ -4236,6 +4269,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
             :slots="slots"
             :hits="hits"
             :hit-damages="hitDamages"
+            :live-analysis="workspace ? flowAnalysis : undefined"
             :active-slot-index="activeSlotIndex"
             :resolve-calculation-detail="resolveCalculationDetail"
             :buff-analysis-runtime="buffAnalysisRuntime"
@@ -4259,7 +4293,9 @@ function scrollToAppend(list: 'flow' | 'prep') {
     <ArcadeLayer v-if="sortTarget" :open="true" kind="confirm" icon="swap" title="调整位置" @close="sortTarget = null">
       <form class="af-position" @submit.prevent="applyPosition">
         <strong>{{ sortTarget.name }}</strong>
-        <label>移到第 <input v-model.number="sortPosition" type="number" min="1" :max="sortTarget.size" required /> 项</label>
+        <label>移到第 <input v-model.number="sortPosition" type="number" min="1" :max="sortTarget.size" required />
+          {{ sortTarget.list === 'flow' && sequence.length !== currentSlot.flow.length ? '行（含空白行）' : '项' }}
+        </label>
         <button type="submit" class="arc-btn arc-primary">移动</button>
       </form>
     </ArcadeLayer>

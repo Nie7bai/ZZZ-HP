@@ -242,9 +242,17 @@ export interface SchemeSlot {
   flow: FlowEntry[]
 }
 
+/** 仅供编排界面使用。after 为本槽位前方的招式数，同一间隔可连续放多行。 */
+export interface FlowBlankRow {
+  id: string
+  slotIndex: number
+  after: number
+  note: string
+}
+
 /** 健康流程的编排；损坏条目的原始 JSON 不参与编辑、计算或引用改写。 */
 export type SkillFlowVariant =
-  | { id: string; name: string; kind: 'editable'; slots: SchemeSlot[] }
+  | { id: string; name: string; kind: 'editable'; slots: SchemeSlot[]; blankRows?: FlowBlankRow[] }
   | { id: string; name: string; kind: 'isolated'; reason: string; rawJson: string }
 
 export interface SkillFlowVariantArchive {

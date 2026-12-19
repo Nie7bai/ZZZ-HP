@@ -30,7 +30,7 @@ import {
   flowArchiveForStorage, normalizeFlowVariantArchive, normalizeLegacyFlowSlots, slotsWithSharedPreparation, splitSharedPreparation,
   uniqueFlowName, type IsolatedSkillFlowVariant, type SharedPreparation,
 } from '@/utils/skillFlowVariants'
-import type { SkillFlowVariantArchive, SchemeFlowStorage } from '@/types/damageCalcHistory'
+import type { FlowBlankRow, SkillFlowVariantArchive, SchemeFlowStorage } from '@/types/damageCalcHistory'
 import {
   buildSkillFlowPageSignature,
   resolveSkillFlowPanelSource,
@@ -322,6 +322,12 @@ const extraGains = ref<ExtraBuffGain[]>([])
 const flowArchive = ref<SkillFlowVariantArchive>(normalizeLegacyFlowSlots(undefined))
 const flowPreparation = ref<SharedPreparation>([[], [], []])
 const currentFlow = computed(() => activeFlowVariant(flowArchive.value))
+function setFlowBlankRows(rows: FlowBlankRow[]) {
+  const variant = currentFlow.value
+  if (!variant) return
+  if (rows.length) variant.blankRows = rows
+  else delete variant.blankRows
+}
 const allFlowSlots = computed(() => flowArchive.value.variants.filter(isEditableFlow)
   .flatMap(row => slotsWithSharedPreparation(row.slots, flowPreparation.value)))
 const usedPreparedIds = computed(() => flowPreparation.value.map((_, index) =>
@@ -398,7 +404,10 @@ function createFlow(sourceId?: string) {
   const id = newLocalId('flow')
   const name = uniqueFlowName(flowArchive.value.variants, source ? source.name + ' 副本' : '新流程')
   const slots = source && isEditableFlow(source) ? duplicateFlowSlots(source.slots) : ensureSchemeSlots([], 3)
-  const add = () => { flowArchive.value.variants.push({ id, name, kind: 'editable', slots }) }
+  const blankRows = source && isEditableFlow(source) ? source.blankRows?.map(row => ({ ...row })) : undefined
+  const add = () => {
+    flowArchive.value.variants.push({ id, name, kind: 'editable', slots, ...(blankRows?.length ? { blankRows } : {}) })
+  }
   if (source && source.id !== flowArchive.value.activeId) add()
   else void switchFlow(id, add)
 }
@@ -3851,6 +3860,8 @@ defineExpose({ scrollToSection })
       :config-panel-preview="configPanelPreviewForSkillFlow"
       @update:panel-source-mode="skillFlowPanelSource = $event"
       v-model:slots="schemeSlots"
+      :blank-rows="currentFlow?.blankRows"
+      @update:blank-rows="setFlowBlankRows"
       v-model:edited-slot-index="activeSlot"
       :flow-generation="flowGeneration"
       :flow-archive="flowArchive"

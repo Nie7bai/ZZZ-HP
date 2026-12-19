@@ -2,12 +2,14 @@ import { computed, nextTick, onDeactivated, ref, watch, type Ref } from 'vue'
 
 export const flowRowOptions = [12, 16, 20] as const
 type RowCount = typeof flowRowOptions[number]
+const damageModes = ['hidden', 'single', 'total'] as const
+export const flowDamageLabels = { hidden: '不显示', single: '单次伤害', total: '按次数' }
 
-function rowPreference(key: string, fallback: RowCount) {
-  const value = ref<RowCount>(fallback)
+function preference<T extends string | number>(key: string, options: readonly T[], fallback: T) {
+  const value = ref(fallback) as Ref<T>
   try {
     const saved = localStorage.getItem(key)
-    value.value = flowRowOptions.find(n => String(n) === saved) ?? fallback
+    value.value = options.find(n => String(n) === saved) ?? fallback
   } catch { /* 禁用本地存储时使用默认值。 */ }
   watch(value, n => {
     try {
@@ -19,7 +21,7 @@ function rowPreference(key: string, fallback: RowCount) {
 
 // 编排列按行记位置，切换密度或专注状态后仍从同一招式读起。招式库行高不固定，沿用像素。
 function rowHeight(list: HTMLUListElement) {
-  return list.querySelector<HTMLElement>('[data-row="flow"]')?.getBoundingClientRect().height || 1
+  return list.querySelector<HTMLElement>('[data-row="flow"],[data-row="blank"]')?.getBoundingClientRect().height || 1
 }
 
 export function useFlowLayout(
@@ -30,8 +32,12 @@ export function useFlowLayout(
   library: Ref<HTMLUListElement | undefined>,
 ) {
   const focused = ref(false)
-  const compactRows = rowPreference('zzz-hp-1e-flow-rows-compact', 16)
-  const focusRows = rowPreference('zzz-hp-1e-flow-rows-focus', 20)
+  const compactRows = preference('zzz-hp-1e-flow-rows-compact', flowRowOptions, 16)
+  const focusRows = preference('zzz-hp-1e-flow-rows-focus', flowRowOptions, 20)
+  const damageMode = preference('zzz-hp-1e-flow-row-damage', damageModes, 'total')
+  function cycleDamageMode() {
+    damageMode.value = damageModes[(damageModes.indexOf(damageMode.value) + 1) % damageModes.length]!
+  }
   const rows = computed({
     get: () => focused.value ? focusRows.value : compactRows.value,
     set: (count: RowCount) => { (focused.value ? focusRows : compactRows).value = count },
@@ -53,5 +59,5 @@ export function useFlowLayout(
   })
   watch(scheme, () => positions.clear())
 
-  return { focused, rows }
+  return { focused, rows, damageMode, cycleDamageMode }
 }

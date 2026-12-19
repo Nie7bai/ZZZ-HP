@@ -14,7 +14,7 @@ import type { AgentBuffDoc } from '@/types/calculator'
 import type { SchemeSlot } from '@/types/damageCalcHistory'
 import type { ResolvedHit } from '@/utils/resolvedHit'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
-import { buildSkillFlowDamageAnalysis } from '@/utils/skillFlowDamageAnalysis'
+import { buildSkillFlowDamageAnalysis, type SkillFlowDamageAnalysis } from '@/utils/skillFlowDamageAnalysis'
 import {
   exportSkillFlowDamageRecords,
   readSkillFlowDamageRecordSnapshot,
@@ -34,6 +34,7 @@ const props = defineProps<{
   slots?: SchemeSlot[]
   hits?: ResolvedHit[]
   hitDamages?: Record<string, number>
+  liveAnalysis?: SkillFlowDamageAnalysis
   resolveFlowProblem?: () => string
   buffAnalysisRuntime?: import('@/utils/skillFlowCalculation').BuffCalculationRuntime
   buffEffects?: import('@/utils/panelBuffCalc').CollectedEffect[]
@@ -141,7 +142,7 @@ function agentName(agentId: string | undefined) {
 }
 
 const analysis = computed(() =>
-  buildSkillFlowDamageAnalysis({
+  props.liveAnalysis ?? buildSkillFlowDamageAnalysis({
     slotCount: props.teamSlots.length,
     slots: props.slots,
     hits: props.hits,

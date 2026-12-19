@@ -110,12 +110,22 @@ try {
   for (const kind of ['attributeAnomaly', 'turbulence', 'disorder', 'radiance', 'anomalyRelease', 'additionalDamage']) {
     checkType(kind, ['destruction'], kind, 'anomaly')
   }
+  const { AGENT_ELEMENTS } = await import('@/constants/agentElements')
+  const elements = AGENT_ELEMENTS.map(element => {
+    const icon = skillTypeIcon({ damageType: 'attributeAnomaly', element, skillTypes: [] })
+    assert.equal(icon.key, 'attributeAnomaly')
+    assert.equal(icon.label, element + '属性异常')
+    assert.ok(icon.src)
+    return icon.src
+  })
+  assert.equal(new Set(elements).size, elements.length, '每个元素使用独立的异常图案')
+  assert.equal(skillTypeIcon({ damageType: 'attributeAnomaly', skillTypes: [] }).src, undefined)
   assert.equal(skillTypeIcon('group').key, 'group')
   assert.equal(skillTypeIcon(null), undefined)
   checkArtwork()
   await checkCard()
   await checkEditor()
-  console.log('招式图标通过：饼图分类、九枚按键与子类型、技能组、缺图与换图、招式库 / 准备 / 流程、经典版隔离')
+  console.log('招式图标通过：饼图分类、七种元素异常、九枚按键与子类型、技能组、缺图与换图、招式库 / 准备 / 流程、经典版隔离')
 } finally {
   await disposeStatsDomHarness()
 }
