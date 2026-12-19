@@ -4,7 +4,13 @@ import { isDirectSkillType, defaultDirectSkillType } from '@shared/skillDefiniti
 import { buildEventZoneDisplay, describeEventSkillMultiplier } from '@/utils/eventDamageSourceTips'
 import { skillCalcZoneGroup } from '@/utils/skillCalcZones'
 import InfoTip from '@/components/common/InfoTip.vue'
-import { computed, onMounted, onUnmounted, reactive, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch, watchEffect } from 'vue'
+import ArcadeIcon from './ArcadeIcon.vue'
+import ArcadeLayer from './ArcadeLayer.vue'
+import CalculatorAvatar from './CalculatorAvatar.vue'
+import FlowCount from './FlowCount.vue'
+import FlowPopover from './FlowPopover.vue'
+import SkillFlowDialog from './SkillFlowDialog.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type {
   AgentBuffDoc,
@@ -21,7 +27,7 @@ import type {
   SchemeSlot,
 } from '@/types/damageCalcHistory'
 import SkillFlowCard from '@/components/calculator/SkillFlowCard.vue'
-import SkillTypeIcon from '@/components/calculator/SkillTypeIcon.vue'
+import FlowSkillEmblem from '@/components/calculator/FlowSkillEmblem.vue'
 import { skillTypeIcon } from '@/utils/skillTypeIcons'
 import SkillFlowStatsPanel from '@/components/calculator/SkillFlowStatsPanel.vue'
 import type { CalculatorWorkspace } from '@/components/calculator/calculatorWorkspace'
@@ -105,7 +111,6 @@ import {
 } from '@/utils/panelBuffCalc'
 import type { FlowBuffOverride } from '@/types/damageCalcHistory'
 import SkillBuffOverrideModal from '@/components/calculator/SkillBuffOverrideModal.vue'
-import { useMaskClose } from '@/composables/useMaskClose'
 import FlowBuffTableModal from '@/components/calculator/FlowBuffTableModal.vue'
 import { isEffectEnabled } from '@/utils/buffEffect'
 import { editFlowBuffRange, type FlowBuffBoard } from '@/utils/flowBuffEditing'
@@ -342,7 +347,6 @@ function openBuffOverride(entryId: string, memberKey: string | null = null) {
   if (props.workspace) {
     const row = flowBuffTableRows.value.find(r => r.entryId === entryId &&
       (memberKey ? r.memberKey === memberKey : r.kind !== 'member'))
-    closeFlowGroupTune()
     emit('open-flow-buffs', row?.key)
     return
   }
@@ -677,7 +681,7 @@ watch(prepDragEnabled, (on) => {
 })
 
 watch(modalTab, () => {
-  prepDragEnabled.value = false
+  if (!props.workspace) prepDragEnabled.value = false
   prepDraggingId.value = null
   prepDropIndex.value = null
 })
@@ -1792,14 +1796,15 @@ function zoneTipGroups(row: SkillCalcZoneRow): StatSourceGroup[] {
 }
 
 /** 悬停即显示；定位贴着对应格子，并按上下空间自动翻转 */
+function windowHeight() { return window.innerHeight }
 function showZoneTip(row: SkillCalcZoneRow, event: Event) {
   clearZoneTipHideTimer()
   const el = event.currentTarget as HTMLElement | null
   if (!el) return
   const rect = el.getBoundingClientRect()
-  const width = 400
+  const width = props.workspace ? Math.min(400, window.innerWidth - 16) : 400
   const left = Math.min(Math.max(8, rect.left + rect.width / 2 - width / 2), window.innerWidth - width - 8)
-  const below = rect.top < 260
+  const below = props.workspace ? rect.top < window.innerHeight / 2 : rect.top < 260
   zoneTip.value = {
     label: row.label,
     value: row.value,
@@ -2269,6 +2274,7 @@ function addPrepared(skill: Skill) {
     extraMods: null,
   })
   writeSlots(next)
+  scrollToAppend('prep')
 }
 
 function addPreparedGroup(group: SkillGroup) {
@@ -2289,6 +2295,7 @@ function addPreparedGroup(group: SkillGroup) {
     extraMods: null,
   })
   writeSlots(next)
+  scrollToAppend('prep')
 }
 
 function addFilteredToPrepared() {
@@ -2315,6 +2322,7 @@ function addFilteredToPrepared() {
     })
   }
   writeSlots(next)
+  scrollToAppend('prep')
 }
 
 function removePrepared(preparedId: string) {
@@ -2358,6 +2366,7 @@ function addToFlow(prepared: PreparedSkill) {
     staggerPhase: 'normal',
     critMode: 'expected',
   })
+  scrollToAppend('flow')
 }
 
 function updateFlow(entryId: string, patch: Partial<FlowEntry>) {
@@ -2411,11 +2420,20 @@ function isFlowDragIgnoreTarget(event: DragEvent) {
 function nearestSeamIndexInList(
   list: HTMLUListElement | null,
   clientY: number,
+  clientX?: number,
 ): number | null {
   if (!list) return null
   const cards = list.querySelectorAll<HTMLElement>('.sf-card')
   const n = cards.length
   if (!n) return 0
+  // 窄屏的准备列表一行两项，插入位置需同时考虑列和行。
+  if (props.workspace && clientX != null && window.getComputedStyle(list).display === 'grid') {
+    for (const [index, card] of cards.entries()) {
+      const rect = card.getBoundingClientRect()
+      if (clientY < rect.top || (clientY < rect.bottom && clientX < rect.left + rect.width / 2)) return index
+    }
+    return n
+  }
   const seamY = (i: number) => {
     if (i <= 0) return cards[0]!.getBoundingClientRect().top
     if (i >= n) return cards[n - 1]!.getBoundingClientRect().bottom
@@ -2487,7 +2505,7 @@ function reorderFlowToIndex(fromId: string, toIndex: number) {
 }
 
 function onPrepDragStart(preparedId: string, event: DragEvent) {
-  if (!prepDragEnabled.value || modalTab.value !== 'prep' || isFlowDragIgnoreTarget(event)) {
+  if (!prepDragEnabled.value || (!props.workspace && modalTab.value !== 'prep') || isFlowDragIgnoreTarget(event)) {
     event.preventDefault()
     return
   }
@@ -2500,7 +2518,7 @@ function onPrepSortDragOver(event: DragEvent) {
   if (!prepDragEnabled.value || !prepDraggingId.value) return
   event.preventDefault()
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-  const index = nearestSeamIndexInList(prepListEl.value, event.clientY)
+  const index = nearestSeamIndexInList(prepListEl.value, event.clientY, event.clientX)
   if (index == null) return
   prepDropIndex.value = index
 }
@@ -2509,7 +2527,7 @@ function onPrepSortDrop(event: DragEvent) {
   if (!prepDragEnabled.value || !prepDraggingId.value) return
   event.preventDefault()
   const index =
-    nearestSeamIndexInList(prepListEl.value, event.clientY) ?? prepDropIndex.value
+    nearestSeamIndexInList(prepListEl.value, event.clientY, event.clientX) ?? prepDropIndex.value
   if (index != null) reorderPreparedToIndex(prepDraggingId.value, index)
   prepDraggingId.value = null
   prepDropIndex.value = null
@@ -2936,20 +2954,6 @@ function closeFlowGroupTune() {
   flowGroupTuneId.value = null
 }
 
-// 遮罩点击关闭：只有「按下 + 松开都在遮罩上」才关，拖选文字/拖滑块出界松手不误关。
-// 本组件有五个遮罩弹窗（技能组详情（流程行） / 招式详情 / 新建招式 / 新建技能组 / 确认框），
-// 各用一个独立实例，按下态不会互相串。
-const { onMaskPointerDown, onMaskClick } = useMaskClose(closeFlowGroupTune)
-const { onMaskPointerDown: onDetailMaskPointerDown, onMaskClick: onDetailMaskClick } =
-  useMaskClose(closeDetail)
-const { onMaskPointerDown: onCustomFormMaskPointerDown, onMaskClick: onCustomFormMaskClick } =
-  useMaskClose(closeCustomForm)
-const {
-  onMaskPointerDown: onCustomGroupFormMaskPointerDown,
-  onMaskClick: onCustomGroupFormMaskClick,
-} = useMaskClose(closeCustomGroupForm)
-const { onMaskPointerDown: onConfirmMaskPointerDown, onMaskClick: onConfirmMaskClick } =
-  useMaskClose(closeConfirm)
 
 /** 技能组详情（流程行）里看招式详情：叠在其上，关闭后仍回该弹窗；带上流程段 id 以便展示计算过程 */
 function openTuneMemberDetail(
@@ -3083,7 +3087,7 @@ function expand() {
 }
 
 function onModalKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape') return
+  if (event.key !== 'Escape' || props.workspace) return
   if (zoneTip.value) {
     zoneTip.value = null
     return
@@ -3264,11 +3268,102 @@ const showcaseTitle = computed(() => {
   const option = panelSourceOptions.value.find((item) => item.mode === showcaseMode.value)
   return option?.label ?? '角色配置面板'
 })
+
+// 左栏跟随角色，右栏跟随流程。切换阶段前记住右栏位置，不滚动整个工作区。
+const libraryList = ref<HTMLUListElement>()
+const flowScroll = new Map<string, number>()
+function scrollKey() {
+  return [props.workspace?.schemeId, activeSlotIndex.value, currentAgentId.value,
+    modalTab.value === 'prep' ? 'library' : props.workspace?.flowId].join('/')
+}
+function activeList() {
+  return modalTab.value === 'prep' ? libraryList.value : flowListEl.value
+}
+watch(scrollKey, (_, previous) => {
+  if (!props.workspace) return
+  const list = flowListEl.value ?? libraryList.value
+  if (list) flowScroll.set(previous, list.scrollTop)
+  void nextTick(() => {
+    const current = activeList()
+    if (current) current.scrollTop = flowScroll.get(scrollKey()) ?? 0
+  })
+})
+watch(() => props.workspace?.schemeId, () => flowScroll.clear())
+watch([activeSlotIndex, currentAgentId, () => props.workspace?.schemeId], () => {
+  if (props.workspace && prepListEl.value) prepListEl.value.scrollTop = 0
+})
+watch([libraryQuery, libraryKindDirect, libraryKindAnomaly, librarySourceCustom,
+  librarySourcePreset, librarySkillCategory], () => {
+  if (props.workspace && libraryList.value) libraryList.value.scrollTop = 0
+})
+function resetFilters() {
+  libraryKindDirect.value = libraryKindAnomaly.value = false
+  librarySourceCustom.value = librarySourcePreset.value = false
+  librarySkillCategory.value = 'all'
+}
+const filtered = computed(() => libraryKindDirect.value !== libraryKindAnomaly.value ||
+  librarySourceCustom.value !== librarySourcePreset.value || librarySkillCategory.value !== 'all')
+const preparedGroups = computed(() => new Set(currentSlot.value.prepared.map(p => p.skillGroupId)))
+const references = computed(() => {
+  const counts = new Map<string, number>()
+  for (const { preparedId } of currentSlot.value.flow) counts.set(preparedId, (counts.get(preparedId) ?? 0) + 1)
+  return counts
+})
+const staggered = computed(() => currentSlot.value.flow.filter(item => item.staggerPhase === 'stagger').length)
+const sortTarget = ref<{ id: string; name: string; size: number; index: number; list: 'flow' | 'prep' } | null>(null)
+const sortPosition = ref(1)
+function choosePosition(id: string, name: string, list: 'flow' | 'prep') {
+  const rows = list === 'flow' ? currentSlot.value.flow : currentSlot.value.prepared
+  const index = rows.findIndex(item => item.id === id)
+  if (index < 0) return
+  sortTarget.value = { id, name, size: rows.length, index, list }
+  sortPosition.value = index + 1
+}
+function applyPosition() {
+  const target = sortTarget.value
+  if (!target || !Number.isInteger(sortPosition.value) || sortPosition.value < 1 || sortPosition.value > target.size) return
+  const pos = sortPosition.value - 1
+  if (target.index !== pos) {
+    const reorder = target.list === 'flow' ? reorderFlowToIndex : reorderPreparedToIndex
+    reorder(target.id, pos > target.index ? pos + 1 : pos)
+  }
+  sortTarget.value = null
+}
+watch([activeSlotIndex, () => props.flowGeneration, () => props.workspace?.section], () => {
+  sortTarget.value = null
+  panelShowcaseOpen.value = false
+  if (props.workspace) {
+    libraryWriteHint.value = ''
+    if (props.workspace.section !== 'flow') closeFlowGroupTune()
+  }
+})
+watch(() => !!props.workspace, enabled => {
+  prepDragEnabled.value = flowDragEnabled.value = enabled
+}, { immediate: true })
+
+const notice = computed(() => props.flowSwitching ? '正在切换流程…'
+  : preparationNotice.value || libraryWriteHint.value || props.workspace?.notice)
+function clearNotices() {
+  preparationNotice.value = ''
+  libraryWriteHint.value = ''
+}
+watch([preparationNotice, libraryWriteHint], (_, __, cleanup) => {
+  if (!props.workspace || !notice.value) return
+  const timer = setTimeout(clearNotices, 4600)
+  cleanup(() => clearTimeout(timer))
+})
+function scrollToAppend(list: 'flow' | 'prep') {
+  if (props.workspace?.section !== 'flow') return
+  void nextTick(() => {
+    const el = list === 'flow' ? flowListEl.value : prepListEl.value
+    if (el) el.scrollTop = el.scrollHeight
+  })
+}
 </script>
 
 <template>
-  <section id="skill-flow" class="calc-mode-section damage-anchor" :aria-busy="flowSwitching || undefined">
-    <header class="calc-mode-header">
+  <section id="skill-flow" class="calc-mode-section damage-anchor" :class="{ 'arc-flow': workspace?.section === 'flow' }" :aria-busy="flowSwitching || undefined">
+    <header v-if="!workspace" class="calc-mode-header">
       <h2 class="calc-peer-title">
         招式流程
         <InfoTip
@@ -3278,7 +3373,7 @@ const showcaseTitle = computed(() => {
       </h2>
     </header>
 
-    <div class="sf-agent-tabs" role="tablist" aria-label="角色流程">
+    <div v-if="!workspace" class="sf-agent-tabs" role="tablist" aria-label="角色流程">
       <button
         v-for="(slot, index) in teamSlots"
         :key="index"
@@ -3291,7 +3386,7 @@ const showcaseTitle = computed(() => {
       </button>
     </div>
 
-    <div class="flow-summary">
+    <div v-if="!workspace" class="flow-summary">
       <span class="flow-summary-counts">
         {{ currentTeamSlotLabel }} · 已准备 {{ currentSlot.prepared.length }} 条 · 流程 {{ currentSlot.flow.length }} 项
       </span>
@@ -3304,7 +3399,7 @@ const showcaseTitle = computed(() => {
       用哪份面板（三选项）。三态共用同一张按输入分键的记忆表，切来源时各自留着自己的结果。
       未算过 / 配置改动过的选项禁用（宁可禁用也不显示过期数字），见 utils/skillFlowPanelSource.ts。
     -->
-    <div class="sf-panel-source" role="radiogroup" aria-label="招式伤害用哪份面板">
+    <div v-if="!workspace" class="sf-panel-source" role="radiogroup" aria-label="招式伤害用哪份面板">
       <span class="sf-panel-source-label">伤害面板</span>
       <button
         v-for="option in panelSourceOptions"
@@ -3324,8 +3419,9 @@ const showcaseTitle = computed(() => {
     </div>
 
     <!-- 查看面板：三选项下方按钮，点击展示当前选项的局外 + 局内（风格与顶部槽位卡片一致） -->
-    <div class="sf-panel-showcase">
+    <div v-if="!workspace || panelShowcaseOpen" class="sf-panel-showcase">
       <button
+        v-if="!workspace"
         type="button"
         class="sf-panel-showcase-toggle"
         :aria-expanded="panelShowcaseOpen"
@@ -3333,7 +3429,9 @@ const showcaseTitle = computed(() => {
       >
         {{ panelShowcaseOpen ? '收起面板' : '查看面板' }}
       </button>
-      <div v-if="panelShowcaseOpen" class="sf-panel-showcase-body">
+      <ArcadeLayer v-if="panelShowcaseOpen" :inline="!workspace" :open="true" title="当前面板" icon="grid"
+        kind="sheet" class="af-preview" @close="panelShowcaseOpen = false">
+      <div class="sf-panel-showcase-body">
         <div class="sf-panel-showcase-head">
           <p class="sf-panel-showcase-title">{{ showcaseTitle }}</p>
           <span
@@ -3390,10 +3488,18 @@ const showcaseTitle = computed(() => {
         </template>
         <p v-else class="sf-panel-showcase-empty">暂无可展示的面板数据</p>
       </div>
+      </ArcadeLayer>
     </div>
 
-    <div v-show="expanded || workspace?.section === 'stat'" class="skill-flow-modal skill-flow-editor">
-        <div class="flow-editor-toolbar">
+    <div v-show="expanded || !!workspace" class="skill-flow-modal skill-flow-editor">
+        <div class="flow-editor-toolbar" :class="{ 'arc-toolbar af-toolbar': workspace }">
+          <h2 v-if="workspace" class="af-title">招式流程
+            <InfoTip label="招式流程说明" :items="[
+              '准备阶段从招式库选招式，同一角色的所有流程共用准备列表。',
+              '选中流程后，点击准备招式旁的加号即可编排。点招式名看详情。',
+              '切换角色使用顶部编队栏。异常类的双代理人不会随换人自动更新。'
+            ]" />
+          </h2>
           <button
             type="button"
             class="flow-stage-tab"
@@ -3405,14 +3511,69 @@ const showcaseTitle = computed(() => {
             准备阶段
           </button>
           <slot name="flow-variants" :viewing="modalTab === 'flow'" :open-flow="() => { modalTab = 'flow' }" />
+          <div v-if="workspace" class="af-tools">
+            <FlowPopover class="arc-btn af-source" label="切换伤害面板">
+              <template #trigger>
+                <ArcadeIcon name="grid" :size="16" /><span>{{ showcaseTitle }}</span>
+                <b v-if="panelSourceNotice">!</b><ArcadeIcon name="down" :size="15" />
+              </template>
+              <template #default="{ close }">
+                <button v-for="option in panelSourceOptions" :key="option.mode" type="button"
+                  :aria-pressed="showcaseMode === option.mode" :disabled="!option.enabled"
+                  @click="emit('update:panelSourceMode', option.mode); close()">
+                  {{ option.label }}<small>{{ panelSourceTitle(option) }}</small>
+                </button>
+                <p v-if="panelSourceNotice" class="af-source-note">{{ panelSourceNotice }}</p>
+                <button type="button" @click="close(); panelShowcaseOpen = true">查看当前面板 ↗</button>
+              </template>
+            </FlowPopover>
+            <button type="button" class="arc-btn arc-primary af-to-buffs" :disabled="flowSwitching || !flowEditable"
+              @click="emit('open-flow-buffs')"><ArcadeIcon name="grid" :size="16" />流程增益表</button>
+          </div>
         </div>
         <div class="modal-body" :inert="flowSwitching || undefined">
           <p v-if="flowEditable === false" class="empty-hint modal-empty">没有可编辑的流程。可以新建空流程，或导出损坏流程的原始数据尝试恢复。</p>
-          <p v-else-if="!currentAgentId" class="empty-hint modal-empty">请先在编队里选择角色。</p>
+          <p v-else-if="!currentAgentId" class="empty-hint modal-empty">请先在编队里选择角色。
+            <button v-if="workspace" type="button" class="arc-btn arc-primary" @click="workspace.navigate('team')">前往队伍</button>
+          </p>
 
           <div v-else class="flow-grid" :class="`tab-${modalTab}`">
-            <div v-if="modalTab === 'prep'" class="flow-col">
-              <div class="col-head col-head--library">
+            <div v-if="modalTab === 'prep'" class="flow-col af-library">
+              <template v-if="workspace">
+                <header class="af-head">
+                  <i><ArcadeIcon name="book" /></i><h3>招式库</h3>
+                  <b>{{ librarySkills.length + libraryGroups.length }}</b>
+                  <FlowPopover class="af-circle af-right" label="新建招式或技能组">
+                    <template #trigger><ArcadeIcon name="plus" /></template>
+                    <template #default="{ close }">
+                      <button type="button" @click="close(); openCustomForm()">新建招式</button>
+                      <button type="button" @click="close(); openCustomGroupForm()">新建技能组</button>
+                    </template>
+                  </FlowPopover>
+                </header>
+                <div class="af-search">
+                  <input v-model="libraryQuery" type="search" placeholder="搜索招式名或备注" aria-label="搜索招式名或备注" />
+                  <FlowPopover label="筛选招式库" class="af-pill" :class="{ 'af-hot': filtered }">
+                    <template #trigger><ArcadeIcon name="gear" :size="15" />筛选</template>
+                    <template #default="{ close }">
+                      <div class="af-filters">
+                        <strong>伤害大类</strong>
+                        <button type="button" :aria-pressed="libraryKindDirect" @click="libraryKindDirect = !libraryKindDirect">直伤类</button>
+                        <button type="button" :aria-pressed="libraryKindAnomaly" @click="libraryKindAnomaly = !libraryKindAnomaly">异常类</button>
+                        <strong>招式来源</strong>
+                        <button type="button" :aria-pressed="librarySourcePreset" @click="librarySourcePreset = !librarySourcePreset">预设</button>
+                        <button type="button" :aria-pressed="librarySourceCustom" @click="librarySourceCustom = !librarySourceCustom">自建</button>
+                        <strong>招式分类</strong>
+                        <button v-for="item in LIBRARY_SKILL_CATEGORY_FILTERS" :key="item.id" type="button"
+                          :aria-pressed="librarySkillCategory === item.id" @click="librarySkillCategory = item.id">{{ item.label }}</button>
+                        <footer><button type="button" @click="resetFilters">重置</button>
+                          <button type="button" @click="close">完成</button></footer>
+                      </div>
+                    </template>
+                  </FlowPopover>
+                </div>
+              </template>
+              <div v-else class="col-head col-head--library">
                 <div class="col-title-row">
                   <h3>招式库</h3>
                   <input v-model="libraryQuery" class="search-input search-input--inline" placeholder="搜索招式名 / 备注" />
@@ -3473,16 +3634,19 @@ const showcaseTitle = computed(() => {
                   </div>
                 </div>
               </div>
-              <p v-if="libraryWriteHint" class="warn-hint library-write-hint" role="alert">
+              <p v-if="!workspace && libraryWriteHint" class="warn-hint library-write-hint" role="alert">
                 {{ libraryWriteHint }}
               </p>
-              <ul class="sf-list">
-                <li v-if="libraryGroups.length" class="list-section-label">技能组</li>
+              <ul ref="libraryList" class="sf-list">
+                <li v-if="libraryGroups.length" class="list-section-label">技能组 <b v-if="workspace">{{ libraryGroups.length }}</b></li>
                 <SkillFlowCard
                   v-for="group in libraryGroups"
                   :key="`g-${group.id}`"
                   :name="group.name"
                   :type-icon="flowTypeIcon('group')"
+                  :arcade="workspace ? 'library' : undefined"
+                  :context="group.members.length + ' 段' + (isCustomSkillGroup(group) ? ' · 自建' : '') + (preparedGroups.has(group.id) ? ' · 已准备' : '')"
+                  @open-detail="openLibraryGroupDetail(group.id)"
                   :note="group.note?.trim() || ''"
                   :pop-mult="groupMultText(group)"
                   pop-mult-label="总倍率"
@@ -3491,6 +3655,7 @@ const showcaseTitle = computed(() => {
                 >
                   <template #actions>
                     <button
+                      v-if="!workspace"
                       type="button"
                       class="mini-btn"
                       @click.stop="openLibraryGroupDetail(group.id)"
@@ -3500,10 +3665,11 @@ const showcaseTitle = computed(() => {
                     <button
                       type="button"
                       class="mini-btn add-prepared-btn"
+                      :class="{ 'af-again': workspace && preparedGroups.has(group.id) }"
                       :disabled="deletingGroupIds.has(group.id)"
                       @click.stop="addPreparedGroup(group)"
                     >
-                      加入
+                      {{ workspace && preparedGroups.has(group.id) ? '再加' : '加入' }}
                     </button>
                     <button
                       v-if="isCustomSkillGroup(group)"
@@ -3517,8 +3683,8 @@ const showcaseTitle = computed(() => {
                   </template>
                 </SkillFlowCard>
                 <li class="list-section-row">
-                  <span class="list-section-label-inline">招式</span>
-                  <div class="chip-group" role="group" aria-label="招式分类">
+                  <span class="list-section-label-inline">招式 <b v-if="workspace">{{ librarySkills.length }}</b></span>
+                  <div v-if="!workspace" class="chip-group" role="group" aria-label="招式分类">
                     <button
                       v-for="item in LIBRARY_SKILL_CATEGORY_FILTERS"
                       :key="item.id"
@@ -3536,6 +3702,9 @@ const showcaseTitle = computed(() => {
                   :key="skill.id"
                   :name="skill.name"
                   :type-icon="flowTypeIcon(skill)"
+                  :arcade="workspace ? 'library' : undefined"
+                  :context="[skill.source === 'custom' ? '自建' : '', preparedSkillIds.has(skill.id) ? '已准备' : ''].filter(Boolean).join(' · ')"
+                  @open-detail="openLibraryDetail(skill.id)"
                   :note="displaySkillNote(skill)"
                   :pop-mult="libraryMultText(skill)"
                   :pop-mult-label="skillMultLabel(libraryMultKey(skill))"
@@ -3547,6 +3716,7 @@ const showcaseTitle = computed(() => {
                 >
                   <template #actions>
                     <button
+                      v-if="!workspace"
                       type="button"
                       class="mini-btn"
                       @click.stop="openLibraryDetail(skill.id)"
@@ -3556,9 +3726,10 @@ const showcaseTitle = computed(() => {
                     <button
                       type="button"
                       class="mini-btn add-prepared-btn"
+                      :class="{ 'af-again': workspace && preparedSkillIds.has(skill.id) }"
                       @click.stop="addPrepared(skill)"
                     >
-                      加入
+                      {{ workspace && preparedSkillIds.has(skill.id) ? '再加' : '加入' }}
                     </button>
                     <button
                       v-if="skill.source === 'custom'"
@@ -3575,10 +3746,26 @@ const showcaseTitle = computed(() => {
                 </li>
                 <li v-else-if="!librarySkills.length" class="list-empty">当前筛选没有招式。</li>
               </ul>
+              <footer v-if="workspace" class="af-foot">
+                <span>仅补齐未准备的招式</span>
+                <button type="button" :disabled="!unpreparedFilteredCount" @click="addFilteredToPrepared">
+                  <ArcadeIcon name="plus" :size="14" />全部加入 {{ unpreparedFilteredCount }}
+                </button>
+              </footer>
             </div>
 
-            <div class="flow-col">
-              <div class="col-head col-head--prepared">
+            <div class="flow-col af-prepared">
+              <template v-if="workspace">
+                <header class="af-head">
+                  <i><ArcadeIcon name="list" /></i><h3>准备招式</h3><b>{{ currentSlot.prepared.length }}</b>
+                  <InfoTip label="准备招式说明" :items="['同一方案下，该角色的所有流程共用准备列表。', preparedColHint, '点击名称可编辑显示名，点左侧符号可固定关联高亮。']" />
+                  <button type="button" class="af-pill af-right" :disabled="flowSwitching" @click="modalTab = modalTab === 'prep' ? 'flow' : 'prep'">
+                    <ArcadeIcon v-if="modalTab === 'flow'" name="book" :size="15" />{{ modalTab === 'prep' ? '返回编排' : '招式库' }}
+                  </button>
+                </header>
+                <div class="af-labels"><span>所有流程共用</span><span>引用次数</span></div>
+              </template>
+              <div v-else class="col-head col-head--prepared">
                 <p v-if="preparationNotice && modalTab === 'prep'" class="empty-hint" role="status">{{ preparationNotice }}</p>
                 <div class="col-title-row">
                   <h3 class="flow-col-title">
@@ -3605,13 +3792,13 @@ const showcaseTitle = computed(() => {
               <ul
                 ref="prepListEl"
                 class="sf-list"
-                :class="{ 'sf-list--flow': modalTab === 'prep' && prepDragEnabled }"
+                :class="{ 'sf-list--flow': modalTab === 'prep' && prepDragEnabled && !workspace }"
                 @dragover="onPrepSortDragOver"
                 @drop="onPrepSortDrop"
               >
                 <template v-for="(prepared, preparedIndex) in currentSlot.prepared" :key="prepared.id">
                   <li
-                    v-if="modalTab === 'prep' && prepDragEnabled"
+                    v-if="(workspace || modalTab === 'prep') && prepDragEnabled"
                     class="sf-insert-slot"
                     :class="{ 'is-active': prepInsertIndex === preparedIndex }"
                     aria-hidden="true"
@@ -3621,6 +3808,11 @@ const showcaseTitle = computed(() => {
                     v-bind="flowCardBindings(prepared.id)"
                     :name="preparedDisplayName(prepared)"
                     :type-icon="flowTypeIcon('group')"
+                    :arcade="workspace ? 'prepared' : undefined"
+                    :reference-count="references.get(prepared.id)"
+                    :context="(preparedGroup(prepared)?.members.length ?? 0) + ' 段'"
+                    @open-detail="openPreparedDetail(prepared.id)"
+                    @position="choosePosition(prepared.id, preparedDisplayName(prepared), 'prep')"
                     :note="preparedGroup(prepared)?.note?.trim() || ''"
                     :pop-mult="
                       preparedGroup(prepared)
@@ -3633,13 +3825,14 @@ const showcaseTitle = computed(() => {
                     :warn="groupMissingSourceWarning(preparedGroup(prepared))"
                     :skip="Boolean(groupDualAgentHint(prepared))"
                     :skip-reason="groupDualAgentHint(prepared)"
-                    :row-draggable="modalTab === 'prep' && prepDragEnabled"
+                    :row-draggable="(workspace || modalTab === 'prep') && prepDragEnabled"
                     :dragging="prepDraggingId === prepared.id"
                     @dragstart="onPrepDragStart(prepared.id, $event)"
                     @dragend="onPrepDragEnd"
                   >
                     <template #actions>
                       <button
+                        v-if="!workspace"
                         type="button"
                         class="mini-btn"
                         draggable="false"
@@ -3652,18 +3845,22 @@ const showcaseTitle = computed(() => {
                         type="button"
                         class="mini-btn danger"
                         draggable="false"
+                        :aria-label="workspace ? '移除 ' + preparedDisplayName(prepared) : undefined"
                         @click="removePrepared(prepared.id)"
                       >
-                        移除
+                        <template v-if="workspace">×<span>移除</span></template>
+                        <template v-else>移除</template>
                       </button>
                       <button
                         v-else
                         type="button"
                         class="mini-btn"
                         :disabled="preparedGroupUnavailable(prepared)"
+                        :aria-label="workspace ? '加入流程 ' + preparedDisplayName(prepared) : undefined"
                         @click="addToFlow(prepared)"
                       >
-                        {{ flowPreparedIds.has(prepared.id) ? '再加一条' : '加入流程' }}
+                        <template v-if="workspace"><ArcadeIcon name="plus" :size="14" /><span>{{ flowPreparedIds.has(prepared.id) ? '再加' : '加入' }}</span></template>
+                        <template v-else>{{ flowPreparedIds.has(prepared.id) ? '再加一条' : '加入流程' }}</template>
                       </button>
                     </template>
                   </SkillFlowCard>
@@ -3672,6 +3869,11 @@ const showcaseTitle = computed(() => {
                     v-bind="flowCardBindings(prepared.id)"
                     :name="preparedDisplayName(prepared)"
                     :type-icon="flowTypeIcon(preparedSkill(prepared))"
+                    :preserve-name="!!prepared.alias || preparedSkill(prepared)?.source === 'custom'"
+                    :arcade="workspace ? 'prepared' : undefined"
+                    :reference-count="references.get(prepared.id)"
+                    @open-detail="openPreparedDetail(prepared.id)"
+                    @position="choosePosition(prepared.id, preparedDisplayName(prepared), 'prep')"
                     :note="displaySkillNote(preparedSkill(prepared)!)"
                     :pop-mult="skillMultText(preparedSkill(prepared)!, prepared.id)"
                     :pop-mult-label="skillMultLabel(prepared.id)"
@@ -3689,7 +3891,7 @@ const showcaseTitle = computed(() => {
                         ? ''
                         : damageForFlow(prepared.id)
                     "
-                    :row-draggable="modalTab === 'prep' && prepDragEnabled"
+                    :row-draggable="(workspace || modalTab === 'prep') && prepDragEnabled"
                     :dragging="prepDraggingId === prepared.id"
                     @select-agents="openPreparedDetail(prepared.id)"
                     @dragstart="onPrepDragStart(prepared.id, $event)"
@@ -3697,6 +3899,7 @@ const showcaseTitle = computed(() => {
                   >
                     <template #actions>
                       <button
+                        v-if="!workspace"
                         type="button"
                         class="mini-btn"
                         draggable="false"
@@ -3709,18 +3912,22 @@ const showcaseTitle = computed(() => {
                         type="button"
                         class="mini-btn danger"
                         draggable="false"
+                        :aria-label="workspace ? '移除 ' + preparedDisplayName(prepared) : undefined"
                         @click="removePrepared(prepared.id)"
                       >
-                        移除
+                        <template v-if="workspace">×<span>移除</span></template>
+                        <template v-else>移除</template>
                       </button>
                       <button
                         v-else
                         type="button"
                         class="mini-btn"
                         :disabled="preparedGroupUnavailable(prepared)"
+                        :aria-label="workspace ? '加入流程 ' + preparedDisplayName(prepared) : undefined"
                         @click="addToFlow(prepared)"
                       >
-                        {{ flowPreparedIds.has(prepared.id) ? '再加一条' : '加入流程' }}
+                        <template v-if="workspace"><ArcadeIcon name="plus" :size="14" /><span>{{ flowPreparedIds.has(prepared.id) ? '再加' : '加入' }}</span></template>
+                        <template v-else>{{ flowPreparedIds.has(prepared.id) ? '再加一条' : '加入流程' }}</template>
                       </button>
                     </template>
                   </SkillFlowCard>
@@ -3728,9 +3935,13 @@ const showcaseTitle = computed(() => {
                     v-else
                     v-bind="flowCardBindings(prepared.id)"
                     :name="missingCloneSourceMessage(prepared.skillId) ? preparedDisplayName(prepared) : '招式已删除'"
+                    :arcade="workspace ? 'prepared' : undefined"
+                    :reference-count="references.get(prepared.id)"
+                    :can-open="false"
+                    @position="choosePosition(prepared.id, preparedDisplayName(prepared), 'prep')"
                     skip
                     :skip-reason="missingCloneSourceMessage(prepared.skillId)"
-                    :row-draggable="modalTab === 'prep' && prepDragEnabled"
+                    :row-draggable="(workspace || modalTab === 'prep') && prepDragEnabled"
                     :dragging="prepDraggingId === prepared.id"
                     @dragstart="onPrepDragStart(prepared.id, $event)"
                     @dragend="onPrepDragEnd"
@@ -3740,15 +3951,17 @@ const showcaseTitle = computed(() => {
                         type="button"
                         class="mini-btn danger"
                         draggable="false"
+                        :aria-label="workspace ? '移除 ' + preparedDisplayName(prepared) : undefined"
                         @click="removePrepared(prepared.id)"
                       >
-                        移除
+                        <template v-if="workspace">×<span>移除</span></template>
+                        <template v-else>移除</template>
                       </button>
                     </template>
                   </SkillFlowCard>
                 </template>
                 <li
-                  v-if="modalTab === 'prep' && prepDragEnabled && currentSlot.prepared.length"
+                  v-if="(workspace || modalTab === 'prep') && prepDragEnabled && currentSlot.prepared.length"
                   class="sf-insert-slot"
                   :class="{ 'is-active': prepInsertIndex === currentSlot.prepared.length }"
                   aria-hidden="true"
@@ -3761,16 +3974,39 @@ const showcaseTitle = computed(() => {
                   }}
                 </li>
               </ul>
+              <footer v-if="workspace" class="af-foot">
+                <label><input v-model="prepDragEnabled" type="checkbox" />拖动排序</label>
+                <button type="button" :disabled="!currentSlot.prepared.length" @click="clearPrepared">清空全部</button>
+              </footer>
             </div>
 
-            <div v-if="modalTab === 'flow'" class="flow-col">
-              <div class="col-head">
+            <div v-if="modalTab === 'flow'" class="flow-col af-sequence">
+              <template v-if="workspace">
+                <header class="af-head">
+                  <i><ArcadeIcon name="flow" /></i><h3>流程编排</h3><b>{{ currentSlot.flow.length }}</b>
+                  <InfoTip label="流程编排说明" :items="['点击名称查看详情或设置事件元素。', '拖动左侧序号排序，也可点击序号指定位置。', '增益按钮会定位到流程增益表的对应行。']" />
+                  <span class="af-agent af-right" v-if="currentAgent">
+                    <CalculatorAvatar :name="currentAgent.name" :avatar-image="currentAgent.avatar_image" />
+                    <strong>{{ currentAgent.name }}</strong>
+                  </span>
+                  <FlowPopover label="列表显示与排序" class="af-circle">
+                    <template #trigger><ArcadeIcon name="gear" /></template>
+                    <template #default>
+                      <label><input v-model="flowNameTooltipEnabled" type="checkbox" />名称提示</label>
+                      <label><input v-model="flowAssociationEnabled" type="checkbox" />关联高亮</label>
+                      <label><input v-model="flowDragEnabled" type="checkbox" />拖动排序</label>
+                    </template>
+                  </FlowPopover>
+                </header>
+                <div class="af-labels"><span>#</span><span>招式 / 技能组</span><span>次数</span><span>状态</span><span>增益</span><span></span></div>
+              </template>
+              <div v-else class="col-head">
                 <div class="col-title-row col-title-row--flow">
                   <h3 class="flow-col-title">
                     流程编排
                     <InfoTip label="流程编排说明" text="可改次数、失衡和事件元素。开启拖动排序后，可按住流程行调整顺序。" />
                   </h3>
-                  <button type="button" class="chip chip--control" @click="workspace ? emit('open-flow-buffs') : flowBuffTableOpen = true">
+                  <button type="button" class="chip chip--control" @click="flowBuffTableOpen = true">
                     流程增益表
                   </button>
                   <div class="col-title-actions col-title-actions--flow">
@@ -3805,7 +4041,12 @@ const showcaseTitle = computed(() => {
                     v-bind="flowCardBindings(entry.preparedId, entry.id)"
                     :index="index + 1"
                     :name="flowSkillName(entry)"
+                    :preserve-name="!!flowPrepared(entry)?.alias || flowSkill(entry)?.source === 'custom'"
                     :type-icon="flowTypeIcon(flowIsGroup(entry) ? 'group' : flowSkill(entry))"
+                    :arcade="workspace ? 'flow' : undefined"
+                    :context="flowIsGroup(entry) && flowGroup(entry) ? flowGroup(entry)!.members.length + ' 段' : undefined"
+                    @open-detail="openFlowRowDetail(entry)"
+                    @position="choosePosition(entry.id, flowSkillName(entry), 'flow')"
                     compact
                     :note="
                       flowIsGroup(entry)
@@ -3878,6 +4119,7 @@ const showcaseTitle = computed(() => {
                     <template #actions>
                       <!-- 顺序统一（用户 2026-10-22）：详情一律最左，其次增益，危险操作最右 -->
                       <button
+                        v-if="!workspace"
                         type="button"
                         class="mini-btn"
                         draggable="false"
@@ -3896,6 +4138,7 @@ const showcaseTitle = computed(() => {
                         "
                         @click="openBuffOverride(entry.id)"
                       >
+                        <ArcadeIcon v-if="workspace && !buffExceptionCount(entry)" name="buff" :size="14" />
                         增益<span
                           v-if="buffExceptionCount(entry)"
                           style="margin-left: 0.25rem; color: #ffd479"
@@ -3906,9 +4149,10 @@ const showcaseTitle = computed(() => {
                         type="button"
                         class="mini-btn danger"
                         draggable="false"
+                        :aria-label="workspace ? '移除 ' + flowSkillName(entry) : undefined"
                         @click="removeFlow(entry.id)"
                       >
-                        移除
+                        {{ workspace ? '×' : '移除' }}
                       </button>
                     </template>
                   </SkillFlowCard>
@@ -3920,9 +4164,13 @@ const showcaseTitle = computed(() => {
                   aria-hidden="true"
                 />
                 <li v-if="!currentSlot.flow.length" class="list-empty">
-                  还没有流程条目。从左侧把准备招式加进来。
+                  {{ workspace ? '从「准备招式」中加入第一条。' : '还没有流程条目。从左侧把准备招式加进来。' }}
                 </li>
               </ul>
+              <footer v-if="workspace" class="af-foot">
+                <span>{{ currentSlot.flow.length }} 项　<b>失衡 {{ staggered }} 项</b></span>
+                <button type="button" @click="workspace.navigate('stat')">查看伤害统计 <ArcadeIcon name="go" :size="14" /></button>
+              </footer>
             </div>
 
             <SkillBuffOverrideModal
@@ -3983,26 +4231,50 @@ const showcaseTitle = computed(() => {
         </div>
     </div>
 
-    <Teleport to="body">
-      <div
-        v-if="tuningFlowEntry && tuningGroup"
-        class="skill-detail-overlay"
-        @pointerdown="onMaskPointerDown"
-        @click="onMaskClick"
-      >
-        <div class="skill-detail-panel group-tune-panel" role="dialog" aria-modal="true">
+    <div v-if="workspace?.section === 'flow' && notice" class="af-notice" role="status">
+      {{ notice }}
+      <button v-if="preparationNotice || libraryWriteHint" type="button" aria-label="关闭提示" @click="clearNotices">×</button>
+    </div>
+    <ArcadeLayer v-if="sortTarget" :open="true" kind="confirm" icon="swap" title="调整位置" @close="sortTarget = null">
+      <form class="af-position" @submit.prevent="applyPosition">
+        <strong>{{ sortTarget.name }}</strong>
+        <label>移到第 <input v-model.number="sortPosition" type="number" min="1" :max="sortTarget.size" required /> 项</label>
+        <button type="submit" class="arc-btn arc-primary">移动</button>
+      </form>
+    </ArcadeLayer>
+    <SkillFlowDialog v-if="tuningFlowEntry && tuningGroup" :arcade="!!workspace"
+      :label="'技能组详情 · ' + tuningGroup.name" @close="closeFlowGroupTune">
+        <div class="skill-detail-panel group-tune-panel" :role="workspace ? undefined : 'dialog'" :aria-modal="workspace ? undefined : true">
           <header class="skill-detail-head">
+            <i v-if="workspace"><ArcadeIcon name="flow" /></i>
             <h3>
               技能组详情 · {{ tuningGroup.name }}
               <span v-if="tuningFlowRowIndex" class="muted">
                 （流程第 {{ tuningFlowRowIndex }} 项）
               </span>
             </h3>
-            <button type="button" class="close-btn" aria-label="关闭" @click="closeFlowGroupTune">
+            <InfoTip v-if="workspace" label="组调整说明" :items="[
+              '整组设置适用于所有未单独调整的段。',
+              '点招式名看详情。每段可单独调整次数、失衡和事件元素。',
+              '重置后沿用组定义次数、整组失衡及事件元素。'
+            ]" />
+            <button type="button" class="close-btn" :autofocus="!!workspace" aria-label="关闭" @click="closeFlowGroupTune">
               ×
             </button>
           </header>
           <div class="skill-detail-body">
+            <div v-if="workspace" class="af-group-controls">
+              <span>整组</span>
+              <FlowCount :count="tuningFlowEntry.count" :stagger="tuningFlowEntry.staggerPhase === 'stagger'" :label="tuningGroup.name"
+                @count="updateFlow(tuningFlowEntry!.id, { count: $event })"
+                @stagger="updateFlow(tuningFlowEntry!.id, { staggerPhase: $event ? 'stagger' : 'normal' })" />
+              <label class="sf-event-element">事件元素
+                <select :value="tuningFlowEntry.elementOverride ?? ''" @change="setFlowElement(tuningFlowEntry!.id, ($event.target as HTMLSelectElement).value)">
+                  <option value="">自动</option>
+                  <option v-for="element in AGENT_ELEMENTS" :key="element" :value="element">{{ element }}</option>
+                </select>
+              </label>
+            </div>
             <p v-if="tuningGroup.note?.trim()" class="group-note-banner">
               {{ tuningGroup.note.trim() }}
             </p>
@@ -4014,7 +4286,7 @@ const showcaseTitle = computed(() => {
               <span class="muted">（各段倍率×次数之和）</span>
             </p>
 
-            <InfoTip
+            <InfoTip v-if="!workspace"
               label="组调整说明"
               text="与流程里普通招式相同：可改本段次数、失衡与事件元素。留空/重置则继承组定义次数、整组失衡与整组元素。"
             />
@@ -4025,6 +4297,9 @@ const showcaseTitle = computed(() => {
                 :index="memberIndex + 1"
                 :name="buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId"
                 :type-icon="flowTypeIcon(buffStore.findSkill(member.skillId))"
+                :arcade="workspace ? 'member' : undefined"
+                :can-open="!!buffStore.findSkill(member.skillId)"
+                @open-detail="openTuneMemberDetail(member, memberIndex)"
                 :note="displaySkillNote(buffStore.findSkill(member.skillId))"
                 :mult="
                   buffStore.findSkill(member.skillId)
@@ -4117,6 +4392,7 @@ const showcaseTitle = computed(() => {
                 </template>
                 <template #actions>
                   <button
+                    v-if="!workspace"
                     type="button"
                     class="mini-btn"
                     :disabled="!buffStore.findSkill(member.skillId)"
@@ -4152,19 +4428,17 @@ const showcaseTitle = computed(() => {
               <li v-if="!tuningGroup.members.length" class="list-empty">技能组暂无成员。</li>
             </ul>
           </div>
+          <div v-if="workspace" class="skill-detail-foot">
+            <button class="mini-btn" type="button" @click="openBuffOverride(tuningFlowEntry.id)">整组增益</button>
+            <button class="primary-btn" type="button" @click="closeFlowGroupTune">完成</button>
+          </div>
         </div>
-      </div>
-    </Teleport>
+    </SkillFlowDialog>
 
-    <Teleport to="body">
-        <div
-          v-if="detail"
-          class="skill-detail-overlay"
-          @pointerdown="onDetailMaskPointerDown"
-          @click="onDetailMaskClick"
-        >
-          <div class="skill-detail-panel" role="dialog" aria-modal="true" :aria-label="detailTitle">
+    <SkillFlowDialog v-if="detail" :arcade="!!workspace" :label="detailTitle" @close="closeDetail">
+          <div class="skill-detail-panel" :role="workspace ? undefined : 'dialog'" :aria-modal="workspace ? undefined : true" :aria-label="detailTitle">
             <header class="skill-detail-head">
+              <i v-if="workspace"><ArcadeIcon :name="detailGroup ? 'flow' : 'book'" /></i>
               <h3>
                 {{ detailGroup ? '技能组详情' : '招式详情' }} · {{ detailTitle }}
               </h3>
@@ -4180,7 +4454,8 @@ const showcaseTitle = computed(() => {
                 <span class="muted">（各段倍率×次数之和）</span>
               </p>
               <p class="col-desc">
-                组内招式与普通招式相同。点「详情」查看/配置；关闭招式详情会回到本组。自建组新建招式只缓存在本机。
+                <template v-if="workspace">{{ detailGroupEditable ? '从普通招式中添加成员，点「详情」配置。组内新建招式仅保存在本机。' : '点击招式名查看详情，关闭后回到本组。' }}</template>
+                <template v-else>组内招式与普通招式相同。点「详情」查看/配置；关闭招式详情会回到本组。自建组新建招式只缓存在本机。</template>
               </p>
               <p v-if="detailGroupDualHint" class="warn-hint">{{ detailGroupDualHint }}</p>
               <p v-if="detailSaveHint" class="warn-hint foot-hint" role="alert">
@@ -4209,7 +4484,7 @@ const showcaseTitle = computed(() => {
                     >
                       <div class="calc-member-main">
                         <strong :title="sk.name">
-                          <SkillTypeIcon v-if="workspace" :icon="skillTypeIcon(sk)" />{{ sk.name }}
+                          <FlowSkillEmblem v-if="workspace" :icon="skillTypeIcon(sk)" />{{ sk.name }}
                         </strong>
                         <span class="muted">
                           {{ damageTypeLabel(sk.damageType)
@@ -4256,7 +4531,7 @@ const showcaseTitle = computed(() => {
                           class="calc-member-name"
                           :title="buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId"
                         >
-                          <SkillTypeIcon v-if="workspace" :icon="skillTypeIcon(buffStore.findSkill(member.skillId))" />{{ memberIndex + 1 }}.
+                          <FlowSkillEmblem v-if="workspace" :icon="skillTypeIcon(buffStore.findSkill(member.skillId))" />{{ memberIndex + 1 }}.
                           {{ buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId }}
                         </strong>
                         <span v-if="missingCloneSourceMessage(member.skillId)" class="warn-hint">
@@ -4306,9 +4581,10 @@ const showcaseTitle = computed(() => {
                         <button
                           type="button"
                           class="mini-btn danger"
+                          aria-label="移除成员"
                           @click="removeMemberFromCustomGroup(memberIndex)"
                         >
-                          移除
+                          {{ workspace ? '×' : '移除' }}
                         </button>
                         <button
                           v-if="
@@ -4324,7 +4600,7 @@ const showcaseTitle = computed(() => {
                       </div>
                     </li>
                     <li v-if="!detailGroup.members.length" class="list-empty">
-                      还没有成员。从左侧加入。
+                      {{ workspace ? '还没有成员。从普通招式中加入。' : '还没有成员。从左侧加入。' }}
                     </li>
                   </ul>
                 </section>
@@ -4337,6 +4613,9 @@ const showcaseTitle = computed(() => {
                   :index="memberIndex + 1"
                   :name="buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId"
                   :type-icon="flowTypeIcon(buffStore.findSkill(member.skillId))"
+                  :arcade="workspace ? 'member' : undefined"
+                  :can-open="!!buffStore.findSkill(member.skillId)"
+                  @open-detail="onGroupMemberDetail(member)"
                   :note="displaySkillNote(buffStore.findSkill(member.skillId))"
                   :mult="
                     buffStore.findSkill(member.skillId)
@@ -4394,6 +4673,7 @@ const showcaseTitle = computed(() => {
                 >
                   <template #actions>
                     <button
+                      v-if="!workspace"
                       type="button"
                       class="mini-btn"
                       :disabled="!buffStore.findSkill(member.skillId)"
@@ -4479,7 +4759,7 @@ const showcaseTitle = computed(() => {
                     />
                   </label>
                 </div>
-                <p v-if="detailSkipReason" class="warn-hint">
+                <p v-if="!workspace && detailSkipReason" class="warn-hint">
                   {{ detailSkipReason }}
                 </p>
               </template>
@@ -4525,7 +4805,7 @@ const showcaseTitle = computed(() => {
                 自定义招式的定义只在招式库可改。备注可在此本机修改。
               </p>
               <SkillDefinitionForm
-                v-model="detailDraft"
+                :model-value="detailDraft"
                 :readonly="!detailCanEditDefinition"
                 note-editable
                 :resolved-mult-display="detailResolvedMultDisplay"
@@ -4743,12 +5023,13 @@ const showcaseTitle = computed(() => {
                 </span>
               </div>
 
-              <Teleport to="body">
+              <Teleport to="body" :disabled="!!workspace">
                 <div
                   v-if="zoneTip"
                   class="zone-tip stat-value-tip"
                   :style="{
                     left: `${zoneTip.x}px`,
+                    maxHeight: workspace ? (zoneTip.transform === 'none' ? Math.max(90, windowHeight() - zoneTip.y - 10) : zoneTip.y - 10) + 'px' : undefined,
                     top: `${zoneTip.y}px`,
                     transform: zoneTip.transform,
                   }"
@@ -4809,23 +5090,17 @@ const showcaseTitle = computed(() => {
               {{ detailSkipReason ?? '招式已从库中删除。' }}
             </p>
           </div>
-        </div>
-        </Teleport>
+    </SkillFlowDialog>
 
-        <Teleport to="body">
-        <div
-          v-if="showCustomForm"
-          class="skill-detail-overlay"
-          @pointerdown="onCustomFormMaskPointerDown"
-          @click="onCustomFormMaskClick"
-        >
-          <div class="skill-detail-panel" role="dialog" aria-modal="true" aria-label="新建招式">
+    <SkillFlowDialog v-if="showCustomForm" :arcade="!!workspace" label="新建招式" @close="closeCustomForm">
+          <div class="skill-detail-panel" :role="workspace ? undefined : 'dialog'" :aria-modal="workspace ? undefined : true" aria-label="新建招式">
             <header class="skill-detail-head">
+              <i v-if="workspace"><ArcadeIcon name="plus" /></i>
               <h3>{{ customFormOwnerGroupId ? '组内新建招式' : '新建招式' }}</h3>
               <button type="button" class="close-btn" aria-label="关闭" @click="closeCustomForm">×</button>
             </header>
             <div class="skill-detail-body">
-              <SkillDefinitionForm v-model="customDraft" />
+              <SkillDefinitionForm :model-value="customDraft" />
             </div>
             <div class="skill-detail-foot">
               <button type="button" class="primary-btn save-action" @click="saveCustomSkill">
@@ -4834,18 +5109,12 @@ const showcaseTitle = computed(() => {
               <p v-if="customSaveHint" class="warn-hint foot-hint">{{ customSaveHint }}</p>
             </div>
           </div>
-        </div>
-        </Teleport>
+    </SkillFlowDialog>
 
-        <Teleport to="body">
-        <div
-          v-if="showCustomGroupForm"
-          class="skill-detail-overlay"
-          @pointerdown="onCustomGroupFormMaskPointerDown"
-          @click="onCustomGroupFormMaskClick"
-        >
-          <div class="skill-detail-panel" role="dialog" aria-modal="true" aria-label="新建技能组">
+    <SkillFlowDialog v-if="showCustomGroupForm" :arcade="!!workspace" label="新建技能组" @close="closeCustomGroupForm">
+          <div class="skill-detail-panel" :role="workspace ? undefined : 'dialog'" :aria-modal="workspace ? undefined : true" aria-label="新建技能组">
             <header class="skill-detail-head">
+              <i v-if="workspace"><ArcadeIcon name="plus" /></i>
               <h3>新建技能组</h3>
               <button type="button" class="close-btn" aria-label="关闭" @click="closeCustomGroupForm">×</button>
             </header>
@@ -4863,16 +5132,9 @@ const showcaseTitle = computed(() => {
               <p v-if="customGroupHint" class="warn-hint foot-hint">{{ customGroupHint }}</p>
             </div>
           </div>
-        </div>
-        </Teleport>
+    </SkillFlowDialog>
 
-        <Teleport to="body">
-          <div
-            v-if="pendingConfirm"
-            class="scheme-confirm-overlay"
-            @pointerdown="onConfirmMaskPointerDown"
-            @click="onConfirmMaskClick"
-          >
+    <SkillFlowDialog v-if="pendingConfirm" :arcade="!!workspace" :label="pendingConfirm.title" confirm @close="closeConfirm">
             <div class="scheme-confirm" :class="{ danger: pendingConfirm.danger }">
               <div class="scheme-confirm-title">{{ pendingConfirm.title }}</div>
               <p class="scheme-confirm-msg">{{ pendingConfirm.message }}</p>
@@ -4890,8 +5152,7 @@ const showcaseTitle = computed(() => {
                 </button>
               </div>
             </div>
-          </div>
-        </Teleport>
+    </SkillFlowDialog>
   </section>
 </template>
 
@@ -5618,16 +5879,7 @@ const showcaseTitle = computed(() => {
   font-size: 0.76rem;
 }
 
-.skill-detail-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1200;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1.5rem;
-  background: rgba(7, 10, 16, 0.55);
-}
+
 .skill-detail-panel {
   box-sizing: border-box;
   display: flex;
@@ -6237,9 +6489,7 @@ const showcaseTitle = computed(() => {
 :global([data-theme='light']) .detail-section-title {
   color: #6a7382;
 }
-:global([data-theme='light']) .skill-detail-overlay {
-  background: rgba(40, 48, 60, 0.35);
-}
+
 :global([data-theme='light']) .skill-detail-panel {
   background: #fff;
   border-color: #d7dde6;

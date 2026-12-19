@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ArcadeLayer from './ArcadeLayer.vue'
 import type { SkillFlowVariantArchive } from '@/types/damageCalcHistory'
 import { activeFlowVariant, isEditableFlow, type IsolatedSkillFlowVariant } from '@/utils/skillFlowVariants'
 
-const props = defineProps<{ archive: SkillFlowVariantArchive; busy: boolean; viewing: boolean }>()
+const props = defineProps<{ archive: SkillFlowVariantArchive; busy: boolean; viewing: boolean; arcade?: boolean }>()
 const emit = defineEmits<{
   select: [id: string]
   create: [sourceId?: string]
@@ -21,6 +22,7 @@ const menuEl = ref<HTMLElement | null>(null)
 const edit = ref<{ id: string } | null>(null)
 const editTarget = computed(() => editable.value.find(row => row.id === edit.value?.id))
 const name = ref('')
+const recoveryOpen = ref(false)
 const nameInput = ref<HTMLInputElement | null>(null)
 const deleteCancel = ref<HTMLButtonElement | null>(null)
 const toolbar = ref<HTMLElement | null>(null)
@@ -64,7 +66,13 @@ function dismissMenu(event: Event) {
   closeMenu()
 }
 
+let tabSize: ResizeObserver | undefined
 onMounted(() => {
+  const list = toolbar.value?.querySelector('.variant-list')
+  if (props.arcade && list && typeof ResizeObserver !== 'undefined') {
+    tabSize = new ResizeObserver(revealSelected)
+    tabSize.observe(list)
+  }
   document.addEventListener('pointerdown', outsideMenu, true)
   window.addEventListener('resize', dismissMenu)
   // 计算结果重排也会发出 scroll；只在用户主动滚动时收起。
@@ -72,13 +80,14 @@ onMounted(() => {
   window.addEventListener('touchmove', dismissMenu, { capture: true, passive: true })
 })
 onBeforeUnmount(() => {
+  tabSize?.disconnect()
   document.removeEventListener('pointerdown', outsideMenu, true)
   window.removeEventListener('resize', dismissMenu)
   window.removeEventListener('wheel', dismissMenu, true)
   window.removeEventListener('touchmove', dismissMenu, true)
 })
 watch([() => props.archive, () => props.archive.activeId], () => { closeMenu(); closeEdit() })
-watch([() => props.archive.activeId, () => props.viewing], () => {
+function revealSelected() {
   const list = toolbar.value?.querySelector<HTMLElement>('.variant-list')
   const selected = list?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
   if (!list || !selected) return
@@ -86,7 +95,8 @@ watch([() => props.archive.activeId, () => props.viewing], () => {
   const current = selected.getBoundingClientRect()
   if (current.left < bounds.left) list.scrollLeft += current.left - bounds.left - 2
   else if (current.right > bounds.right) list.scrollLeft += current.right - bounds.right + 2
-}, { flush: 'post' })
+}
+watch([() => props.archive.activeId, () => props.viewing, () => active.value?.name], revealSelected, { flush: 'post' })
 watch(() => props.busy, busy => { if (busy) { closeMenu(); closeEdit() } })
 watch(editTarget, target => { if (!target) closeEdit() })
 watch(menuTarget, target => { if (!target) closeMenu() })
@@ -230,13 +240,15 @@ function submitRemove() {
         title="复制、重命名或删除当前流程"
         @click="openMenu(active.id, $event)"
       >⋯</button>
+      <button v-if="arcade && isolated.length" type="button" class="variant-icon af-recovery"
+        aria-label="导出已隔离的损坏流程" @click="recoveryOpen = true">! {{ isolated.length }}</button>
     </div>
     <Teleport to="body">
       <div
         v-if="menu"
         ref="menuEl"
         class="variant-menu"
-        :class="{ 'variant-menu--confirm': menu.confirming }"
+        :class="{ 'variant-menu--confirm': menu.confirming, 'af-variant-menu': arcade }"
         :role="menu.confirming ? 'dialog' : 'menu'"
         :aria-label="menu.confirming ? '确认删除流程：' + (menuTarget?.name ?? '') : '流程操作'"
         :style="{ left: menu.left + 'px', top: menu.top + 'px' }"
@@ -261,21 +273,26 @@ function submitRemove() {
         </template>
       </div>
     </Teleport>
-    <form v-if="edit && editTarget" class="variant-form" @submit.prevent="submitName" @keydown.esc.stop="closeEdit(true)">
+    <ArcadeLayer v-if="edit && editTarget" :inline="!arcade" :open="true" kind="confirm" icon="flow" title="重命名流程" @close="closeEdit(true)">
+    <form class="variant-form" @submit.prevent="submitName" @keydown.esc.stop="closeEdit(true)">
       <label>流程名称 <input ref="nameInput" v-model="name" /></label>
       <button class="chip active" type="submit" :disabled="busy || !name.trim() || nameTaken">保存</button>
       <button class="chip" type="button" @click="closeEdit(true)">取消</button>
       <span v-if="nameTaken" role="status" class="variant-danger">已有同名流程</span>
     </form>
-    <details v-if="isolated.length" class="variant-isolated">
-      <summary>已隔离 {{ isolated.length }} 套损坏流程</summary>
+    </ArcadeLayer>
+    <ArcadeLayer v-if="isolated.length && (!arcade || recoveryOpen)" :inline="!arcade" :open="true"
+      title="已隔离的损坏流程" icon="history" kind="sheet" @close="recoveryOpen = false">
+    <component :is="arcade ? 'div' : 'details'" class="variant-isolated">
+      <summary v-if="!arcade">已隔离 {{ isolated.length }} 套损坏流程</summary>
       <ul>
         <li v-for="row in isolated" :key="row.id">
           <span>{{ row.name }}：{{ row.reason }}</span>
           <button class="chip" type="button" @click="emit('recover', row)">导出原始数据</button>
         </li>
       </ul>
-    </details>
+    </component>
+    </ArcadeLayer>
   </div>
 </template>
 

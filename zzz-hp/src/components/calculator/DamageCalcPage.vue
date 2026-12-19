@@ -3268,12 +3268,17 @@ async function applyBattleTarget(selection: BattleSelection) {
 
 const conditionFlow = ref(false)
 const conditionRow = ref<string>()
+const flowBuffOverlay = ref(false)
 function openFlowBuffs(rowKey?: string) {
   conditionRow.value = rowKey
-  conditionFlow.value = true
-  navigateWorkspace('enemy')
+  flowBuffOverlay.value = true
+}
+function closeFlowBuffs() {
+  conditionRow.value = undefined
+  flowBuffOverlay.value = false
 }
 function viewDefaultEffect(id: string) {
+  if (flowBuffOverlay.value) navigateWorkspace('enemy')
   conditionRow.value = undefined
   if (!id || collectedEffectsForPicker.value.some(e => e.effect.id === id)) return
   const match = buffPickerSlotOptions.value.find(o => buffEffectsByMainSlot.value[o.index]?.some(e => e.effect.id === id))
@@ -3285,6 +3290,7 @@ function scrollWorkspaceToTop() {
 }
 
 function navigateWorkspace(section: CalculatorSection) {
+  if (flowBuffOverlay.value) closeFlowBuffs()
   workspaceSection.value = section
   if (section === 'flow') skillFlowSectionRef.value?.expand()
   void nextTick(scrollWorkspaceToTop)
@@ -3649,7 +3655,7 @@ defineExpose({ scrollToSection })
       <div
         ref="workspaceScroll"
         class="calculator-workspace-scroll"
-        :class="{ 'calculator-page theme-light': arcade && light && workspaceSection !== 'stat' && workspaceSection !== 'team' && workspaceSection !== 'enemy' }"
+        :class="{ 'calculator-page theme-light': arcade && light && workspaceSection !== 'stat' && workspaceSection !== 'team' && workspaceSection !== 'enemy' && workspaceSection !== 'flow' }"
         :data-section="workspaceSection"
       >
     <ArcadeTeam
@@ -3701,10 +3707,11 @@ defineExpose({ scrollToSection })
     />
 
     <ArcadeConditions
-      v-if="workspace && workspaceSection === 'enemy'"
-      v-model:flow="conditionFlow" v-model:gains="extraGains"
+      v-if="workspace && (workspaceSection === 'enemy' || flowBuffOverlay)"
+      :flow="flowBuffOverlay || conditionFlow" @update:flow="conditionFlow = $event" v-model:gains="extraGains"
+      :overlay="flowBuffOverlay" @close="closeFlowBuffs"
       :workspace="workspace" :context="battleContext" :agents="agents" :team="teamSlots"
-      :active="activeSlot" :board="conditionFlow ? skillFlowSectionRef?.flowBoard : undefined"
+      :active="activeSlot" :board="flowBuffOverlay || conditionFlow ? skillFlowSectionRef?.flowBoard : undefined"
       :start-row="conditionRow" @apply="applyBattleTarget" @reload="loadEnvironmentBuffCatalogs" @view-effect="viewDefaultEffect"
     >
       <template #default="{ locate, effect }">
@@ -3867,6 +3874,7 @@ defineExpose({ scrollToSection })
       <template #flow-variants="{ viewing, openFlow }">
         <SkillFlowVariantControls
           :archive="flowArchive"
+          :arcade="arcade"
           :busy="flowSwitching"
           :viewing="viewing" @select="openFlow(); switchFlow($event)"
           @create="(sourceId) => { if (!sourceId) openFlow(); createFlow(sourceId) }"
@@ -3874,7 +3882,7 @@ defineExpose({ scrollToSection })
           @remove="removeFlow"
           @recover="exportFlowRecovery"
         />
-        <span class="flow-switch-notice" :class="{ 'flow-switch-notice--busy': flowSwitching }" role="status">
+        <span v-if="!arcade" class="flow-switch-notice" :class="{ 'flow-switch-notice--busy': flowSwitching }" role="status">
           {{ flowSwitching ? '正在切换流程…' : flowSwitchNotice }}
         </span>
       </template>

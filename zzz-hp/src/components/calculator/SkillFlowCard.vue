@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, watch, type Ref } from 'vue'
+import FlowCount from '@/components/calculator/FlowCount.vue'
+import FlowSkillEmblem from '@/components/calculator/FlowSkillEmblem.vue'
 import SkillTypeIcon from '@/components/calculator/SkillTypeIcon.vue'
 import type { SkillTypeIconInfo } from '@/utils/skillTypeIcons'
 
@@ -7,6 +9,11 @@ const props = withDefaults(
   defineProps<{
     name: string
     typeIcon?: SkillTypeIconInfo
+    arcade?: 'library' | 'prepared' | 'flow' | 'member'
+    referenceCount?: number
+    preserveName?: boolean
+    context?: string
+    canOpen?: boolean
     mult?: string
     note?: string
     /** 仅悬停弹层展示的倍率，不占行上倍率格 */
@@ -40,6 +47,7 @@ const props = withDefaults(
     associationPinned?: boolean
   }>(),
   {
+    canOpen: true,
     agentsClickable: true,
     countReadonly: false,
     compact: false,
@@ -48,6 +56,8 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
+  'open-detail': []
+  position: []
   'select-agents': []
   'update:count': [value: number]
   'update:stagger': [value: boolean]
@@ -63,10 +73,49 @@ const namePopStyle = ref<Record<string, string>>({})
 const popMultText = computed(() => (props.popMult ?? props.mult ?? '').trim())
 const popMultLabelText = computed(() => props.popMultLabel?.trim() || '倍率')
 
+const tipHost = inject<Ref<HTMLElement | null> | null>('arcadeTipHost', null)
+const summary = computed(() => [
+  props.agentPair || props.stypes?.join(' / ') || props.typeIcon?.label || props.dtype,
+  props.context,
+].filter(Boolean).join(' · '))
+// 编排时把标准前缀移到副标题。招式库、用户起的名字和技能组保留原文。
+const namePrefix = computed(() => {
+  if (props.preserveName || props.arcade === 'library' || props.typeIcon?.key === 'group') return ''
+  return props.name.match(/^(?:普通攻击|闪避反击|冲刺攻击|快速支援|招架支援|反制支援|反击支援|支援突击|特殊技|强化特殊技|连携技|终结技)：(?=.)/u)?.[0] ?? ''
+})
+let pending: ReturnType<typeof setTimeout> | undefined
+function requestNamePop() {
+  clearTimeout(pending)
+  if (!props.arcade) return showNamePop()
+  if (props.nameTooltipEnabled) pending = setTimeout(showNamePop, 460)
+}
+function closeOnScroll() { hideNamePop() }
+function stopTip() {
+  clearTimeout(pending)
+  window.removeEventListener('scroll', closeOnScroll, true)
+}
+onBeforeUnmount(stopTip)
+watch(() => [props.name, props.dragging, props.arcade], () => hideNamePop())
+
 function showNamePop() {
   const el = nameWrapRef.value
   if (!props.nameTooltipEnabled || !el) return
   const rect = el.getBoundingClientRect()
+  if (props.arcade) {
+    if (!rect.width || props.dragging) return
+    const width = Math.min(300, window.innerWidth - 24)
+    const above = rect.top > window.innerHeight / 2
+    namePopStyle.value = {
+      left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)) + 'px',
+      top: (above ? rect.top - 12 : rect.bottom + 12) + 'px',
+      maxHeight: Math.max(48, (above ? rect.top : window.innerHeight - rect.bottom) - 20) + 'px',
+      width: width + 'px',
+      transform: above ? 'translateY(-100%)' : 'none',
+    }
+    window.addEventListener('scroll', closeOnScroll, true)
+    namePopVisible.value = true
+    return
+  }
   const width = rect.width
   let left = rect.left
   if (left + width > window.innerWidth - 8) {
@@ -88,6 +137,7 @@ function hideNamePop(event?: MouseEvent | FocusEvent) {
     const row = event.currentTarget as HTMLElement | null
     if (next && row?.contains(next)) return
   }
+  stopTip()
   namePopVisible.value = false
 }
 
@@ -132,16 +182,43 @@ function emitCount(event: Event) {
       'sf-card--parameters': Boolean($slots.parameters),
       'sf-card--association-highlighted': associationHighlighted,
     }"
+    :data-row="arcade"
     :draggable="rowDraggable"
-    @mouseenter="showNamePop"
+    @mouseenter="!arcade && requestNamePop()"
     @mouseleave="hideNamePop"
-    @focusin="showNamePop"
+    @focusin="!arcade && requestNamePop()"
     @focusout="hideNamePop"
     @pointerenter="onAssociationPointerEnter"
     @pointerleave="emit('association-hover', false)"
     @click="onCardClick"
   >
-    <div class="sf-lead">
+    <template v-if="arcade">
+      <span v-if="index != null || arcade === 'prepared'" class="af-index"
+        :class="{ 'is-grip': rowDraggable }" :role="rowDraggable ? 'button' : undefined"
+        :tabindex="rowDraggable ? 0 : undefined" :aria-label="rowDraggable ? '调整位置 ' + name : undefined"
+        @click.stop="rowDraggable && emit('position')" @keydown.enter.space.prevent="rowDraggable && emit('position')">
+        {{ index != null ? String(index).padStart(2, '0') : '' }}
+      </span>
+      <button v-if="associationAvailable" type="button" class="af-pin" :aria-pressed="associationPinned"
+        :aria-label="'固定关联高亮 ' + name" @click.stop="emit('toggle-association')">
+        <FlowSkillEmblem :icon="typeIcon" />
+      </button>
+      <FlowSkillEmblem v-else :icon="typeIcon" />
+      <button ref="nameWrapRef" type="button" class="af-name" :disabled="canOpen === false"
+        :aria-label="'详情 ' + name" @click.stop="hideNamePop(); emit('open-detail')"
+        @mouseenter="requestNamePop" @mouseleave="hideNamePop" @focus="($event.currentTarget as HTMLElement).matches(':focus-visible') && requestNamePop()" @blur="hideNamePop">
+        <strong class="sf-name" :data-skill-type="typeIcon?.key">{{ name.slice(namePrefix.length) }}</strong>
+        <small :class="{ 'af-warning': warn || skip }">{{ warn || skipReason || namePrefix.slice(0, -1) || summary }}</small>
+      </button>
+      <span v-if="arcade === 'prepared'" class="af-times" :aria-label="'当前流程引用 ' + (referenceCount ?? 0) + ' 次'">
+        {{ referenceCount ? referenceCount + ' 次' : '—' }}
+      </span>
+      <FlowCount v-if="count != null && !countReadonly" :count="count" :stagger="stagger" :label="name"
+        @count="emit('update:count', $event)" @stagger="emit('update:stagger', $event)" />
+      <span v-if="count != null && countReadonly" class="af-times">×{{ count }}</span>
+      <span v-if="arcade === 'member' && mult" class="af-times">{{ mult }}</span>
+    </template>
+    <div v-else class="sf-lead">
       <span v-if="index != null" class="sf-index">{{ index }}</span>
       <span ref="nameWrapRef" class="sf-name-wrap">
         <strong
@@ -155,23 +232,7 @@ function emitCount(event: Event) {
           <SkillTypeIcon v-if="typeIcon?.src" :icon="typeIcon" />{{ name }}
         </strong>
       </span>
-      <Teleport to="body">
-        <div
-          v-if="nameTooltipEnabled && namePopVisible"
-          class="sf-name-pop"
-          role="tooltip"
-          :style="namePopStyle"
-        >
-          <span class="sf-name-pop-title">{{ name }}</span>
-          <span v-if="skipReason" class="sf-name-pop-skip">未计入伤害：{{ skipReason }}</span>
-          <span v-if="note" class="sf-name-pop-note">{{ note }}</span>
-          <span v-if="popMultSource" class="sf-name-pop-note">{{ popMultSource }}</span>
-          <span v-if="popMultText" class="sf-name-pop-mult">
-            <span class="sf-name-pop-mult-label">{{ popMultLabelText }}</span>
-            <span class="sf-name-pop-mult-val">{{ popMultText }}</span>
-          </span>
-        </div>
-      </Teleport>
+
       <span v-if="mult" class="sf-mult-label">倍率</span>
       <span v-if="mult" class="sf-mult" :title="mult">{{ mult }}</span>
       <template v-if="count != null">
@@ -226,7 +287,26 @@ function emitCount(event: Event) {
       </span>
       <span v-if="warn" class="sf-warn" :title="warn">{{ warn }}</span>
     </div>
-    <span v-if="damage" class="sf-damage">{{ damage }}</span>
+    <Teleport :to="tipHost || 'body'">
+        <div
+          v-if="nameTooltipEnabled && namePopVisible"
+          class="sf-name-pop" :class="{ 'af-name-tip': arcade }"
+          role="tooltip"
+          :style="namePopStyle"
+        >
+          <span class="sf-name-pop-title">{{ name }}</span>
+          <span v-if="arcade">{{ summary }}{{ dtype && !summary.includes(dtype) ? ' · ' + dtype : '' }}</span>
+          <span v-if="arcade && damage">期望伤害　{{ damage }}</span>
+          <span v-if="skipReason" class="sf-name-pop-skip">未计入伤害：{{ skipReason }}</span>
+          <span v-if="note" class="sf-name-pop-note">{{ note }}</span>
+          <span v-if="popMultSource" class="sf-name-pop-note">{{ popMultSource }}</span>
+          <span v-if="popMultText" class="sf-name-pop-mult">
+            <span class="sf-name-pop-mult-label">{{ popMultLabelText }}</span>
+            <span class="sf-name-pop-mult-val">{{ popMultText }}</span>
+          </span>
+        </div>
+    </Teleport>
+    <span v-if="damage && !arcade" class="sf-damage">{{ damage }}</span>
     <div class="sf-card-actions">
       <slot name="actions" />
     </div>

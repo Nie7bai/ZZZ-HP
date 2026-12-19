@@ -24,9 +24,10 @@ const props = defineProps<{
   team: TeamSlot[]
   active: number
   board?: FlowBuffBoard
+  overlay?: boolean
   startRow?: string
 }>()
-const emit = defineEmits<{ apply: [selection: BattleSelection]; reload: []; viewEffect: [id: string] }>()
+const emit = defineEmits<{ apply: [selection: BattleSelection]; reload: []; viewEffect: [id: string]; close: [] }>()
 const gains = defineModel<ExtraBuffGain[]>('gains', { required: true })
 const flow = defineModel<boolean>('flow', { required: true })
 const layer = ref<'manual' | 'picker' | 'summary' | 'extra' | null>(null)
@@ -72,8 +73,8 @@ function apply(selection: BattleSelection) {
 </script>
 
 <template>
-  <section id="damage-combat-buff" class="arc-conditions" aria-label="战斗条件">
-    <header class="arc-toolbar bc-toolbar">
+  <section id="damage-combat-buff" class="arc-conditions" :class="{ 'af-board-host': overlay }" aria-label="战斗条件">
+    <header v-if="!overlay" class="arc-toolbar bc-toolbar">
       <div class="bc-heading">
         <h2>战斗条件</h2>
         <InfoTip label="战斗条件说明" title="战斗条件">
@@ -158,10 +159,17 @@ function apply(selection: BattleSelection) {
         </div>
         <slot :locate="showFlow" :effect="effect" />
       </template>
-      <ArcadeFlowBuffTable v-else-if="board" :key="[workspace.schemeId, workspace.flowId, active].join(':')"
-        :board="board" :title="role?.name + ' · ' + flowTitle" :members="members" :active="active"
-        :start-effect="effect" :start-row="row" @defaults="showDefaults"
-        @environment="layer = 'picker'" @extra="extras(board.effects.get($event)?.sourceKey.slice('extra-'.length) ?? '')" @edit-flow="workspace.navigate('flow')" />
+      <ArcadeLayer v-else-if="board" :inline="!overlay" open kind="sheet" class="af-board"
+        icon="grid" title="流程增益表" @close="emit('close')">
+        <ArcadeFlowBuffTable :key="[workspace.schemeId, workspace.flowId, active].join(':')"
+          :board="board" :title="role?.name + ' · ' + flowTitle" :members="members" :active="active"
+          :start-effect="effect" :start-row="row" @defaults="showDefaults"
+          @environment="layer = 'picker'" @extra="extras(board.effects.get($event)?.sourceKey.slice('extra-'.length) ?? '')"
+          @edit-flow="overlay ? emit('close') : workspace.navigate('flow')" />
+        <template v-if="overlay" #footer>
+          <button type="button" class="arc-btn arc-primary" @click="emit('close')">← 返回编排</button>
+        </template>
+      </ArcadeLayer>
     </div>
     <ArcadeMonsterPicker v-if="layer === 'picker' || layer === 'manual'" :manual="layer === 'manual'" :context="context"
       @close="layer=null" @apply="apply" @reload="emit('reload')" />

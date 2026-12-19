@@ -1,0 +1,638 @@
+/* 1E 招式流程。工具栏、栏头与底栏各自定高，列表承担增长及滚动。 */
+.calc-arcade .calculator-workspace-scroll[data-section="flow"] {
+  display: block; padding: 0; overflow-anchor: none;
+}
+#skill-flow.arc-flow {
+  --af-gap: clamp(12px,1.16vw,22px);
+  --af-pad: clamp(10px,1.05vw,22px);
+  --af-size: clamp(13px,1vw,17px);
+  --af-small: clamp(12px,.88vw,15px);
+  --af-row: clamp(51px,7.05vh,80px);
+  --af-head: clamp(50px,6.9vh,68px);
+  --af-subhead: clamp(42px,5.2vh,52px);
+  --af-foot: clamp(38px,5.1vh,54px);
+  --af-step: clamp(84px,7.3vw,132px);
+  --af-phase: clamp(58px,5.3vw,90px);
+  --af-buff: clamp(64px,5.8vw,94px);
+  --af-x: clamp(26px,2.1vw,38px);
+  --af-space: clamp(6px,.58vw,14px);
+  --af-idx: clamp(33px,2.8vw,49px);
+  --af-mark: clamp(30px,2.6vw,46px);
+  --af-dark: #1c1e21;
+  --af-prep-action: calc(var(--af-small) * 5.3);
+  height: 100%; min-height: 380px; min-width: 0; margin: 0; padding: 0;
+  color: var(--arc-ink); background: none; border: 0; border-radius: 0; box-shadow: none;
+  font-size: var(--af-size); line-height: 1.42; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+#skill-flow.arc-flow .skill-flow-editor {
+  height: 100%; margin: 0; padding: 0; border: none; background: none !important; border-radius: 0; container-type: normal;
+}
+#skill-flow.arc-flow .skill-flow-editor > .modal-body {
+  min-height: 0; flex: 1; padding: var(--af-gap) var(--arc-pad) calc(var(--af-gap) + 4px);
+  background: linear-gradient(164deg,transparent 0 48%,#ffdf1dd6 48% 48.85%,transparent 48.85% 49.7%,#ffdf1dd6 49.7% 50.3%,transparent 50.3%);
+}
+:where(#skill-flow.arc-flow) button { font: inherit; color: inherit; border: none; padding: 0; background: none; cursor: pointer }
+#skill-flow.arc-flow button:disabled { cursor: not-allowed; opacity: .53 }
+#skill-flow.arc-flow :where(h2,h3,h4,p,ul,dl) { margin: 0 }
+#skill-flow.arc-flow :focus-visible { outline: 2px solid #1e4d90; outline-offset: -2px }
+#skill-flow.arc-flow :is(.af-toolbar,.af-head,.af-popup,.skill-detail-head,.arc-layer-head) :focus-visible { outline-color: var(--arc-yellow); outline-offset: 1px }
+#skill-flow.arc-flow .af-mask:focus-visible { outline: 0 }
+#skill-flow.arc-flow .af-toolbar {
+  display: flex; align-items: center; flex-wrap: nowrap; justify-content: flex-start; flex: none; gap: var(--af-gap);
+  min-height: clamp(58px,7.5vh,78px); padding: 7px var(--arc-pad); color: white;
+  border-bottom: 3px solid #0a0b0c;
+}
+#skill-flow.arc-flow .af-toolbar::before { left: 49%; width: 15% }
+.af-title,.af-tools,.af-head,.af-foot,.af-labels,.af-agent,.af-group-controls,.af-position {
+  display: flex; align-items: center; gap: var(--af-space); min-width: 0;
+}
+#skill-flow.arc-flow .af-title { flex: none; white-space: nowrap; font: italic 950 clamp(17px,1.32vw,23px)/1.2 var(--arc-display); color: var(--arc-yellow); text-shadow: 1px 2px #090a0b }
+.af-title .info-tip-host { color: white }
+#skill-flow.arc-flow .variant-toolbar { min-width: 0; flex: 1; display: flex }
+#skill-flow.arc-flow .variant-bar { flex: 1; gap: 6px }
+#skill-flow.arc-flow .variant-list { border-radius: 0 26px 26px 0; padding: 4px 5px 4px 0; background: #101113; box-shadow: inset 0 2px #000,0 1px #fff2; scrollbar-width: none; gap: 2px }
+#skill-flow.arc-flow .flow-stage-tab {
+  flex: none; height: clamp(31px,4vh,40px); border-radius: 24px; padding: 0 1.1em; font: 850 var(--af-size)/1.25 "Inter","Microsoft YaHei",sans-serif;
+  background: transparent; color: #f3f3f3; box-shadow: none; white-space: nowrap; border: none;
+}
+#skill-flow.arc-flow .af-toolbar > .flow-stage-tab {
+  border-radius: 26px; margin-right: calc(-1 * var(--af-gap)); border: 4px solid #101113;
+  box-sizing: content-box; padding-left: 1.2em; background: #101113; box-shadow: 16px 0 #101113;
+}
+#skill-flow.arc-flow .flow-stage-tab:is(:hover,.active) { color: var(--arc-yellow) }
+#skill-flow.arc-flow .flow-stage-tab.active { color: #131415; background: var(--arc-solid); box-shadow: inset 0 -2px #d28c00 }
+#skill-flow.arc-flow .af-toolbar > .flow-stage-tab.active { background-clip: padding-box; box-shadow: 16px 0 #101113, inset 0 -2px #d28c00 }
+#skill-flow.arc-flow :is(.af-circle,.variant-icon,.af-pill,.af-step,.af-phase,:where(.sf-card-actions) .mini-btn) {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 4px;
+  font-size: var(--af-small); line-height: 1; font-weight: 850; background: var(--af-dark); color: #fff;
+  border: 1.5px solid #0b0c0e; border-radius: 24px; box-shadow: 0 2px #090a0b,inset 0 1px #fff3;
+  padding: 0 .83em; height: clamp(29px,3.85vh,38px); white-space: nowrap;
+}
+#skill-flow.arc-flow :is(.af-circle,.variant-icon) {
+  width: 2.25rem; height: 2.25rem; min-width: 0; padding: 0; background: #151618;
+  border: 1px solid #ffffff35; font-size: 20px; font-weight: 600; box-shadow: none;
+}
+#skill-flow.arc-flow .variant-icon.chip {
+  color: #fff !important; font-size: 19px !important; line-height: 1 !important;
+  background: #141518 !important; border: 1.5px solid #ffffff50 !important; padding: 0 !important;
+}
+#skill-flow.arc-flow .variant-icon.chip:hover { color: var(--arc-yellow) !important; border-color: currentColor !important }
+#skill-flow.arc-flow .af-recovery { width: auto; padding: 0 6px; color: #ff9565; font-size: .93em }
+#skill-flow.arc-flow :is(.af-circle,.variant-icon,.af-pill,.af-tools > button):is(:hover,[aria-expanded=true]) { border-color: var(--arc-yellow); color: var(--arc-yellow) }
+body:has(.calc-arcade) .af-variant-menu { min-width: 155px; padding: 6px; gap: 4px }
+body:has(.calc-arcade) .af-variant-menu button { padding: 9px 13px; border-radius: var(--arc-popup-item-radius); font-size: 14px; font-weight: 800 }
+body:has(.calc-arcade) .af-variant-menu.variant-menu--confirm { padding: 14px; gap: 12px; line-height: 1.5 }
+body:has(.calc-arcade) .af-variant-menu .variant-confirm-actions button { color: white; background: #34373b; border-radius: 20px }
+body:has(.calc-arcade) .af-variant-menu .variant-confirm-actions .variant-danger { background: #bb3424 }
+#skill-flow.arc-flow .af-tools { margin-left: auto; flex: none }
+#skill-flow.arc-flow .af-tools .arc-btn { font-size: var(--af-small); font-weight: 850 }
+#skill-flow.arc-flow .af-tools .arc-primary { color: #121315 }
+#skill-flow.arc-flow .af-tools .af-source { width: 13.7em; padding-inline: 8px }
+.af-source span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 14em }
+.af-source b { color: #ff9a56 }
+#skill-flow.arc-flow .af-popup, .af-name-tip.sf-name-pop {
+  position: fixed; z-index: 1200; margin: 0; padding: 6px; border: var(--arc-popup-border);
+  background: var(--arc-popup-bg); color: var(--arc-popup-text); border-radius: var(--arc-popup-radius);
+  box-shadow: var(--arc-popup-shadow); width: max-content; min-width: min(170px,90vw);
+  max-width: min(338px,calc(100vw - 16px)); max-height: calc(100dvh - 16px);
+  font-size: max(13px,var(--af-small,13px)); font-style: normal; line-height: 1.45;
+  text-align: left; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; white-space: normal;
+}
+#skill-flow.arc-flow .af-popup :is(button,label) {
+  display: block; width: 100%; padding: 10px 13px; border-radius: var(--arc-popup-item-radius); font-weight: 800;
+  text-align: left; cursor: pointer; white-space: normal;
+}
+#skill-flow.arc-flow .af-popup :is(button,label):hover { background: var(--arc-popup-hover) }
+#skill-flow.arc-flow .af-popup button[aria-pressed=true],#skill-flow.arc-flow .af-filters footer button:last-child {
+  background: var(--arc-solid); color: var(--arc-popup-selected-text);
+}
+#skill-flow.arc-flow .af-popup .af-source-note { color: #ffd498; padding: 8px 13px; font-weight: 650 }
+#skill-flow.arc-flow .af-popup input[type=checkbox] { accent-color: var(--arc-yellow); width: 16px; height: 16px; cursor: pointer }
+#skill-flow.arc-flow .af-popup small { display: block; font-size: .92em; font-weight: 520; margin-top: 3px }
+#skill-flow.arc-flow .af-popup label { display: flex; align-items: center; gap: 8px }
+#skill-flow.arc-flow .af-filters { width: min(290px,82vw); display: flex; flex-wrap: wrap; gap: 5px; padding: 6px }
+#skill-flow.arc-flow .af-filters strong { width: 100%; color: #d8dadc; margin: 5px 0 2px }
+#skill-flow.arc-flow .af-filters button { background: #393c40; width: auto; padding: 8px 11px }
+#skill-flow.arc-flow .af-filters footer { display: flex; width: 100%; justify-content: space-between; margin-top: 6px; border-top: 1px solid #ffffff40; padding-top: 9px }
+#skill-flow.arc-flow .flow-grid {
+  min-height: 0; flex: 1; height: 100%; grid-template-columns: minmax(295px,36fr) minmax(0,64fr);
+  grid-template-rows: minmax(0,1fr); gap: var(--af-gap);
+}
+#skill-flow.arc-flow .flow-col {
+  grid-column: 2; grid-row: 1; display: flex; flex-direction: column; height: auto;
+  max-height: none; min-height: 0; min-width: 0; margin: 0; padding: 0; color: var(--arc-ink);
+  border: var(--arc-edge); border-radius: clamp(18px,1.55vw,28px); overflow: hidden;
+  background: var(--arc-paper); box-shadow: var(--arc-shadow);
+}
+#skill-flow.arc-flow .af-prepared { grid-column: 1 }
+#skill-flow.arc-flow .af-head {
+  background: var(--arc-head); color: white; border-bottom: 2px solid #090909;
+  padding-inline: var(--af-pad); height: var(--af-head); flex: none;
+}
+.af-head i,.af-circle { display: grid; place-items: center; border-radius: 50% }
+.af-head i { flex: none; width: 2.3em; height: 2.3em; background: var(--arc-solid); box-shadow: 0 2px #070808; color: #151619; border: 2px solid #101113 }
+#skill-flow.arc-flow .af-head h3 { color: #fff; font-size: clamp(16px,1.26vw,22px); font-weight: 950; font-style: italic; text-shadow: 1px 2px #111; white-space: nowrap }
+#skill-flow.arc-flow .af-head b { background: #101113; color: var(--arc-yellow); padding: 1px 8px; border-radius: 20px; font: 800 var(--af-small)/1.5 var(--arc-display) }
+.af-right { margin-left: auto }
+.af-agent strong { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+#skill-flow.arc-flow .af-agent .calculator-avatar { width: 2.45em; height: 2.45em; border-radius: 50%; border: 1px solid #ffc }
+.af-pill svg { color: var(--arc-yellow) }
+.af-labels,.af-foot { justify-content: space-between; font-size: var(--af-small); color: var(--arc-secondary); padding-inline: var(--af-pad); flex: none; white-space: nowrap }
+.af-labels { height: var(--af-subhead); background: #16181c0b; border-bottom: 1px solid var(--arc-rule) }
+.af-foot { height: var(--af-foot); border-top: 1px solid var(--arc-rule); padding-bottom: 3px }
+.af-foot b { color: #bc370b }
+#skill-flow.arc-flow .af-foot :is(button,label) { display: inline-flex; align-items: center; gap: 4px; min-height: 30px; font-size: inherit; font-weight: 820; cursor: pointer }
+#skill-flow.arc-flow .af-foot button:hover { color: #111; text-decoration: underline }
+#skill-flow.arc-flow .af-foot input,.af-popup input { accent-color: #202125; margin: 0 }
+.af-search { flex: none; display: flex; align-items: center; height: var(--af-subhead); padding: 0 var(--af-pad); gap: 9px }
+#skill-flow.arc-flow .af-search input {
+  border: 1.5px solid #18191c50; background: #fff; height: calc(var(--af-subhead) - 10px); padding-inline: 14px; border-radius: 20px;
+  font: inherit; font-size: var(--af-size); font-weight: 600; color: var(--arc-ink); min-width: 0; flex: 1;
+}
+#skill-flow.arc-flow .af-search .af-hot { background: var(--arc-solid); color: var(--arc-ink) }
+.af-search .af-hot svg { color: currentColor }
+#skill-flow.arc-flow .flow-col > .sf-list {
+  display: flex; flex-direction: column; gap: 0; flex: 1; min-height: 0; height: auto; max-height: none;
+  margin: 0; padding: 0; list-style: none; overflow: hidden auto; overflow-anchor: none; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: #80848988 transparent;
+}
+#skill-flow.arc-flow :is(.list-section-row,.list-section-label) {
+  padding: 6px var(--af-pad); display: flex; align-items: center; gap: 8px; margin: 0;
+  font-size: var(--af-small); color: var(--arc-ink); background: #23252812;
+}
+#skill-flow.arc-flow .list-section-label-inline { color: var(--arc-ink) }
+#skill-flow.arc-flow .list-empty { padding: 2em; font-size: var(--af-size); color: var(--arc-secondary); text-align: center; margin: auto }
+#skill-flow.arc-flow .modal-empty {
+  display: grid; justify-items: center; gap: 18px; font-size: 16px; color: white !important;
+  width: min(388px,100%); margin: auto; padding: 30px 16px; line-height: 1.6; text-align: center;
+  border-radius: 23px; border: var(--arc-edge); background: var(--arc-head); box-shadow: var(--arc-shadow);
+}
+#skill-flow.arc-flow .af-notice,#skill-flow.arc-flow .flow-type-error {
+  position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%); z-index: 24; background: var(--arc-popup-bg);
+  color: var(--arc-popup-text); box-shadow: var(--arc-popup-shadow); border: var(--arc-popup-border); padding: 10px 16px;
+  border-radius: 16px; max-width: min(94vw,600px); max-height: 30dvh; overflow: auto; width: max-content;
+}
+#skill-flow.arc-flow .af-notice button { font-size: 18px; color: var(--arc-yellow); margin-left: 8px }
+
+/* 统一行高。插入线绘制在分隔处，不为拖动额外开缝。 */
+#skill-flow.arc-flow .sf-insert-slot { height: 0; margin: 0; z-index: 1 }
+#skill-flow.arc-flow .sf-insert-slot.is-active::after { background: #ffce04; height: 4px; box-shadow: 0 0 0 1px #141517 }
+#skill-flow.arc-flow .sf-card[data-row] {
+  display: flex; flex: none; align-items: center; gap: var(--af-space); border-radius: 0;
+  width: 100%; height: var(--af-row); padding: 0 var(--af-pad); margin: 0;
+  color: var(--arc-ink) !important; border: none !important; border-bottom: 1px solid var(--arc-rule) !important;
+  background: none !important; box-shadow: none; overflow: visible;
+}
+#skill-flow.arc-flow [data-row] .sf-card-actions { margin: 0; padding: 0; gap: var(--af-space); position: static }
+#skill-flow.arc-flow .sf-card[data-row]:hover { background: #15171a0b !important }
+#skill-flow.arc-flow .sf-card--skip[data-row] { background: #fad8ce80 !important; box-shadow: inset 4px 0 #c53e21 }
+#skill-flow.arc-flow .sf-card--association-highlighted[data-row] { outline: none; box-shadow: inset 4px 0 #ffc500; background: #ffed86 !important }
+#skill-flow.arc-flow .af-name { text-align: left; flex: 1; overflow: hidden; min-width: 0; cursor: pointer }
+#skill-flow.arc-flow .af-name .sf-name,#skill-flow.arc-flow .af-name small {
+  width: 100%; display: block; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
+  line-height: 1.4; letter-spacing: 0; padding: 0; border-radius: 0; border: none !important; background: none !important;
+  color: var(--arc-ink) !important; font-size: var(--af-size); font-weight: 880;
+}
+#skill-flow.arc-flow .af-name:hover .sf-name { text-decoration: underline; text-underline-offset: 2px }
+#skill-flow.arc-flow .af-name small { color: #52565d !important; font-weight: 620; font-size: var(--af-small) }
+#skill-flow.arc-flow .af-name small.af-warning { color: #ae2710 !important }
+#skill-flow.arc-flow .af-index {
+  display: flex; align-items: center; flex: none; width: var(--af-idx); justify-content: center; height: 85%; gap: 4px;
+  font: italic 850 var(--af-size)/1.2 var(--arc-display); cursor: default; color: #52565c; user-select: none;
+}
+#skill-flow.arc-flow .af-prepared .af-index { width: 15px; margin: 0 -4px 0 -5px }
+#skill-flow.arc-flow .af-prepared .af-head .af-pill { min-width: 6em }
+#skill-flow.arc-flow .af-index.is-grip { cursor: grab }
+.af-index.is-grip::before { content: ''; width: 7px; height: 15px; background: radial-gradient(#24252782 1px,transparent 1.4px) center/4px 5px }
+#skill-flow.arc-flow .af-index.is-grip:hover { color: #111; background: #ffdb3660; border-radius: 6px }
+.af-times { font: 800 var(--af-small)/1.4 var(--arc-display); color: #4b5056; max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.af-emblem,.af-pin { display: grid; place-items: center; flex: none; width: var(--af-mark); height: var(--af-mark); border-radius: 30% }
+.af-emblem {
+  color: #f6f6f3; border: 1.5px solid #0c0c0c; box-shadow: 0 1px #111,inset 0 1px #fff2;
+  background: linear-gradient(130deg,#46494e,#2a2b2e 47%,#17181a 48%); pointer-events: none;
+}
+.af-emblem svg { width: 70%; height: 70% }
+.af-emblem .skill-type-icon { margin: 0; width: 88%; height: 88% }
+.af-emblem[data-mark=guard],.af-emblem[data-mark=dash] { color: #a9dcff }
+.af-emblem[data-mark=bolt] { color: #ebadff }
+.af-emblem:is([data-mark=burst],[data-mark=break]) { color: #ffadc6 }
+.af-emblem:is([data-mark=chain],[data-mark=follow]) { color: #94fcea }
+.af-emblem[data-mark=star] { color: #ff9864 }
+.af-emblem:is([data-mark=star],[data-mark=bolt]) path { fill: currentColor }
+.af-emblem[data-mark=group] { color: #121315; background: var(--arc-solid) }
+.af-pin[aria-pressed=true] { outline: 2px solid #222; outline-offset: 2px }
+#skill-flow.arc-flow [data-row] .mini-btn { cursor: pointer }
+#skill-flow.arc-flow [data-row] .mini-btn:not(:disabled):hover { filter: brightness(1.1); outline: 2px solid #151617; outline-offset: 1px }
+#skill-flow.arc-flow .af-prepared .af-times { text-align: right; width: 2.8em; flex: none }
+#skill-flow.arc-flow .af-prepared [data-row=prepared] .sf-card-actions .mini-btn { width: var(--af-prep-action); padding: 0 }
+#skill-flow.arc-flow .af-prepared [data-row=prepared] .mini-btn.danger span { font-size: var(--af-small) }
+#skill-flow.arc-flow [data-row] .add-prepared-btn:not(.af-again),
+#skill-flow.arc-flow [data-row=prepared] .mini-btn:not(.danger) {
+  color: #161719 !important; background: var(--arc-solid) !important; border-color: #111 !important;
+}
+#skill-flow.arc-flow [data-row] .af-again { color: var(--arc-yellow) !important; background: #1b1c20 !important }
+#skill-flow.arc-flow [data-row] .mini-btn.danger {
+  background: transparent !important; color: #646972 !important; box-shadow: none; border: none !important; padding: 0;
+}
+#skill-flow.arc-flow [data-row]:not([data-row=library]) .mini-btn.danger { font-size: 19px }
+#skill-flow.arc-flow [data-row=flow] .mini-btn.danger { width: var(--af-x) }
+#skill-flow.arc-flow [data-row] .mini-btn.danger:hover { color: #a5200d !important; background: #f8dfdc !important }
+#skill-flow.arc-flow .af-step {
+  box-sizing: border-box; width: var(--af-step); padding: 0; gap: 0; background: #fff;
+  color: var(--arc-ink); border: 1px solid #44484e; box-shadow: 0 1px #191a1c;
+}
+#skill-flow.arc-flow .af-step button { color: var(--arc-ink); flex: 1 0 25%; height: 100%; font-size: 16px; line-height: 1; font-weight: 900; border-radius: 50px }
+#skill-flow.arc-flow .af-step button:not(:disabled):hover { background: var(--arc-solid) }
+#skill-flow.arc-flow .af-step .sf-count {
+  width: 44%; min-width: 0; flex: none; height: 100%; padding: 0; text-align: center;
+  font: 850 var(--af-size)/1 var(--arc-display); border: none !important; appearance: textfield;
+  border-radius: 0; background: transparent !important; color: var(--arc-ink) !important;
+}
+.af-step .sf-count::-webkit-inner-spin-button,.af-step .sf-count::-webkit-outer-spin-button { appearance: none; margin: 0 }
+#skill-flow.arc-flow .af-phase,#skill-flow.arc-flow [data-row] .mini-btn[title] {
+  width: var(--af-phase); color: #535860 !important; padding: 0; background: #e6e6e3 !important; border: 1px solid #b6b9bf !important; box-shadow: none;
+}
+#skill-flow.arc-flow .af-phase i { height: 2px; width: .77em; background: currentColor }
+#skill-flow.arc-flow .af-phase[aria-pressed=true] {
+  color: #161719 !important; border: 1.5px solid #0c0d0e !important; box-shadow: 0 1px #161719;
+  background: linear-gradient(165deg,#ffb06b 25%,#ff722d 26% 80%,#ef4c18 81%) !important;
+}
+.af-phase[aria-pressed=true] i { height: 1.08em !important; clip-path: polygon(47% 0,100% 0,66% 38%,98% 38%,15% 100%,38% 57%,3% 57%) }
+#skill-flow.arc-flow [data-row] .mini-btn[title] { width: var(--af-buff); color: #181a1d !important; background: #fff !important }
+#skill-flow.arc-flow [data-row] .mini-btn[title]:has(span) { color: var(--arc-yellow) !important; background: var(--af-dark) !important; border-color: #111 !important }
+#skill-flow.arc-flow [data-row] .mini-btn[title] span { order: -1; color: inherit !important; margin: 0 !important }
+.af-sequence .af-labels {
+  display: grid; text-align: center; padding-right: calc(var(--af-pad) + 8px);
+  grid-template-columns: var(--af-idx) 1fr var(--af-step) var(--af-phase) var(--af-buff) var(--af-x);
+}
+.af-sequence .af-labels span:nth-child(2) { text-align: left }
+#skill-flow.arc-flow [data-row=flow] .sf-card-actions { margin-left: 0 }
+body:has(.calc-arcade) .af-name-tip.sf-name-pop {
+  display: grid; gap: 4px; padding: 12px 15px; overflow-wrap: anywhere; pointer-events: none;
+  color: var(--arc-popup-text) !important; background: var(--arc-popup-bg) !important;
+  border: var(--arc-popup-border) !important; box-shadow: var(--arc-popup-shadow) !important;
+}
+.af-name-tip::before { display: none }
+body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-title,.sf-name-pop-mult-val) { color: var(--arc-yellow) !important; font: 850 14px/1.5 "Microsoft YaHei",sans-serif; white-space: normal }
+body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-label) { color: #dbdce0 !important }
+
+/* 弹窗使用浏览器顶层。表单、成员和乘区在正文内滚动，提示不会顶起底部操作。 */
+#skill-flow.arc-flow :is(.af-mask,.arc-layer) {
+  color-scheme: light; font-size: clamp(13px,.95vw,16px); color: var(--arc-ink); font-weight: 650;
+}
+#skill-flow.arc-flow .af-mask {
+  position: fixed; inset: 0; box-sizing: border-box; width: 100%; height: 100dvh; max-width: none; max-height: none;
+  padding: clamp(6px,2dvh,24px); margin: 0; border: 0; background: transparent; overflow: hidden;
+}
+.af-mask[open] { display: flex; align-items: center; justify-content: center }
+.af-mask::backdrop { background: #07080b99; backdrop-filter: blur(2px) }
+#skill-flow.arc-flow .af-mask :is(.skill-detail-panel,.scheme-confirm) {
+  display: flex; flex-direction: column; width: min(856px,100%); min-width: 0; max-width: none; min-height: 0;
+  max-height: 100%; margin: 0; padding: 0; overflow: hidden; box-sizing: border-box;
+  background: var(--arc-paper) !important; border: var(--arc-edge) !important; border-radius: 23px; box-shadow: var(--arc-shadow); color: var(--arc-ink);
+}
+#skill-flow.arc-flow .af-mask .skill-detail-panel { height: min(86dvh,810px) }
+#skill-flow.arc-flow .skill-detail-panel:has(.calc-member-picker) { width: min(1110px,100%) }
+#skill-flow.arc-flow .af-mask[aria-label="新建技能组"] .skill-detail-panel { width: min(455px,100%); height: min(292px,100%) }
+#skill-flow.arc-flow .af-mask[aria-label="新建招式"] .skill-detail-panel { width: min(740px,100%); height: min(730px,94dvh) }
+#skill-flow.arc-flow .af-mask .scheme-confirm { width: min(468px,100%) }
+#skill-flow.arc-flow .af-mask :is(.skill-detail-head,.scheme-confirm-title) {
+  display: flex; align-items: center; gap: 10px; flex: none; background: var(--arc-head) !important;
+  color: #fff !important; padding: 0 17px; height: clamp(58px,8vh,76px); border-bottom: 2px solid #08090a !important; margin: 0;
+}
+#skill-flow.arc-flow .af-mask :is(.skill-detail-head h3,.scheme-confirm-title) {
+  color: white !important; font: italic 900 clamp(17px,1.25vw,21px)/1.3 var(--arc-display);
+  text-shadow: 1px 2px #080808; text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#skill-flow.arc-flow .skill-detail-head i {
+  width: 2.55em; height: 2.55em; flex: none; display: grid; place-items: center; color: var(--arc-ink);
+  background: var(--arc-solid); border: 2px solid #090909; border-radius: 50%; box-shadow: 0 2px #090909;
+}
+#skill-flow.arc-flow .skill-detail-head .muted { color: var(--arc-yellow) !important; font-size: .82em }
+#skill-flow.arc-flow .skill-detail-head .close-btn {
+  margin-left: auto; display: grid; place-items: center; flex: none; width: 36px; height: 36px; line-height: 1;
+  color: #fff !important; background: #141518 !important; border: 1px solid #ffffff40 !important; font-size: 22px; border-radius: 50%;
+}
+#skill-flow.arc-flow .skill-detail-head .close-btn:hover { color: var(--arc-yellow) !important; border-color: currentColor !important }
+#skill-flow.arc-flow .af-mask :is(.skill-detail-body,.scheme-confirm-msg) {
+  flex: 1; display: flex; flex-direction: column; min-height: 0; gap: 12px; text-align: left;
+  color: var(--arc-ink) !important; background: transparent !important; margin: 0; padding: 16px 12px 16px 18px; font-size: inherit;
+  overflow: hidden auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-gutter: stable;
+  scrollbar-width: thin; scrollbar-color: #717479aa transparent;
+}
+#skill-flow.arc-flow .skill-detail-body > * { flex: none; min-width: 0 }
+#skill-flow.arc-flow .af-mask .scheme-confirm-msg { flex: 0 1 auto; padding: 22px 20px; line-height: 1.7; white-space: pre-line }
+#skill-flow.arc-flow .af-mask :is(.skill-detail-foot,.scheme-confirm-btns) {
+  display: flex; flex: none; flex-direction: row; align-items: center; gap: 9px; justify-content: flex-end; height: 65px; flex-wrap: nowrap;
+  padding: 0 18px 3px; margin: 0; background: transparent !important; border-top: 1px solid var(--arc-rule) !important;
+}
+#skill-flow.arc-flow .af-mask :is(.mini-btn,.primary-btn,.order-btn,.scheme-confirm-btns button,.chip),
+#skill-flow.arc-flow .arc-layer :is(.variant-form,.variant-isolated) .chip {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  border-radius: 25px; padding: 0 .95em; height: 33px; white-space: nowrap;
+  background: var(--af-dark) !important; color: #fff !important; border: 1.5px solid #101113 !important;
+  box-shadow: inset 0 1px #fff3, 0 2px #111; font-size: .95em; line-height: 1; font-weight: 820;
+}
+#skill-flow.arc-flow .af-mask :is(.primary-btn,.scheme-confirm-btns .scheme-confirm-ok,.chip.active),
+#skill-flow.arc-flow .arc-layer .variant-form .chip.active {
+  color: var(--arc-ink) !important; background: var(--arc-solid) !important; box-shadow: inset 0 -2px #e29b00, 0 2px #101113;
+}
+#skill-flow.arc-flow .af-mask :is(.mini-btn.danger,.scheme-confirm-btns .scheme-confirm-ok.danger) {
+  background: #cc3925 !important; color: white !important; box-shadow: inset 0 -2px #b02312,0 2px #0a0b0b;
+}
+#skill-flow.arc-flow .af-mask :is(.skill-detail-foot,.scheme-confirm-btns) button { height: 37px; font-size: 1em; padding-inline: 1.25em }
+#skill-flow.arc-flow .af-mask :is(.skill-detail-foot,.scheme-confirm-btns,.calc-member-picker) button:not(:disabled):hover { filter: brightness(1.14) }
+#skill-flow.arc-flow .af-mask .primary-btn { order: 2; width: auto; font-weight: 850 !important; box-shadow: inset 0 -2px #e29b00,0 2px #101113 !important }
+#skill-flow.arc-flow .af-mask .foot-hint {
+  margin-right: auto; order: -1; flex: 0 1 auto; padding: 0; max-height: 3.2em; overflow: auto; text-align: left;
+}
+#skill-flow.arc-flow .af-mask :is(.empty-hint,.muted,.col-desc,.detail-note,.multiplier-source,.intrinsic-unset,.detail-element-hint) {
+  color: var(--arc-secondary); font-weight: 560; font-size: .96em; line-height: 1.5; margin: 0;
+}
+#skill-flow.arc-flow .af-mask :is(.warn-hint,.foot-hint),#skill-flow.arc-flow .arc-layer .variant-danger { color: #ae3019 !important; font-weight: 750; font-size: .96em }
+#skill-flow.arc-flow .af-mask :is(.detail-section-title,.sf-panel-showcase-sub) {
+  padding-left: .62em; color: var(--arc-ink); font-size: 1.2em; font-weight: 920; font-style: italic;
+  border-left: 5px solid #efad00; line-height: 1.16;
+}
+#skill-flow.arc-flow .af-mask :is(.custom-form,.agent-row) {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px 16px; margin: 0; padding: 0;
+  background: none; color: var(--arc-ink); border: 0; font-size: inherit;
+}
+#skill-flow.arc-flow .af-mask :is(.custom-form > label,.agent-row label,.detail-alias,.field-block,.type-checks),
+#skill-flow.arc-flow .arc-layer .variant-form label {
+  display: grid; grid-template-columns: minmax(0,1fr); align-content: start; gap: 6px; margin: 0;
+  color: var(--arc-ink); font-size: 1em; font-weight: 750; min-width: 0;
+}
+#skill-flow.arc-flow .af-mask :is(.custom-form,.agent-row,.detail-alias,.field-block,.intrinsic-multipliers) :is(label,span:not(.chip),legend),
+#skill-flow.arc-flow .af-mask :is(.detail-unit-toggle,.detail-element-label,.sf-event-element,.calc-member-count) {
+  font-size: inherit; color: var(--arc-ink) !important; font-weight: 720;
+}
+#skill-flow.arc-flow .af-mask :is(.custom-form > label:last-child,.intrinsic-multipliers,.type-checks,.multiplier-source) { grid-column: 1/-1 }
+#skill-flow.arc-flow .af-mask :is(.intrinsic-multipliers,.chip-row,.detail-section-head,.detail-element-row,.sf-event-element) {
+  display: flex; gap: 9px; align-items: center; flex-wrap: wrap; margin: 0;
+}
+#skill-flow.arc-flow .af-mask .intrinsic-multipliers { min-width: 0; color: var(--arc-ink); padding: 10px 14px; border: 1px solid var(--arc-rule); background: #14151807; border-radius: 14px }
+#skill-flow.arc-flow .af-mask .intrinsic-field { flex: 1 1 96px }
+#skill-flow.arc-flow .af-mask .intrinsic-input { display: flex; align-items: center; gap: 4px }
+#skill-flow.arc-flow .af-mask .intrinsic-input input { width: 100%; min-width: 0 }
+#skill-flow.arc-flow .af-mask input[type=checkbox], #skill-flow.arc-flow .af-popup input { accent-color: var(--af-dark) }
+#skill-flow.arc-flow :is(.af-mask,.arc-layer) :is(input:not([type=checkbox],.sf-count),select,output) {
+  box-sizing: border-box; min-width: 0; max-width: 100%; height: 36px; font: inherit; line-height: 1.15;
+  padding: 0 11px; color: var(--arc-ink) !important; background: #fff !important; border-radius: 13px;
+  border: 1.5px solid #313337 !important; box-shadow: 0 1px #161719; text-overflow: ellipsis;
+}
+#skill-flow.arc-flow .af-mask :is(input[readonly],output) {
+  color: #393d43 !important; background: #15181b0a !important; border-color: var(--arc-rule) !important; box-shadow: none;
+}
+#skill-flow.arc-flow .af-mask output { display: flex; align-items: center }
+#skill-flow.arc-flow :is(.af-mask,.arc-layer) input::placeholder { color: #73777c; font-weight: 550 }
+#skill-flow.arc-flow .af-mask select { cursor: pointer }
+#skill-flow.arc-flow .af-mask .sf-event-element select { width: 8em; height: 31px }
+#skill-flow.arc-flow .af-mask .sf-event-element span { color: var(--arc-secondary) }
+#skill-flow.arc-flow .af-mask .detail-section-head { justify-content: space-between; border-top: 1px solid var(--arc-rule); padding-top: 16px }
+#skill-flow.arc-flow .af-mask :is(.group-total-mult,.group-note-banner) {
+  background: #16181b0c; padding: 12px 15px; border: 1px solid var(--arc-rule);
+  color: var(--arc-ink); border-radius: 13px; margin: 0; font-size: 1em; line-height: 1.5;
+}
+#skill-flow.arc-flow .af-mask .group-total-mult strong { color: var(--arc-ink); background: #ffe84c; border-radius: 8px; padding: 3px 8px }
+#skill-flow.arc-flow .af-group-controls { gap: 10px; flex-wrap: wrap }
+.af-group-controls .sf-event-element { margin-left: auto !important }
+#skill-flow.arc-flow .af-mask :is(.group-tune-list,.group-member-list) {
+  padding: 0; list-style: none; gap: 0; margin: 0; overflow: visible; height: auto; max-height: none; min-height: 0;
+  border: var(--arc-panel-edge); border-radius: 16px; background: #fff9;
+}
+#skill-flow.arc-flow .af-mask .group-tune-list [data-row] { height: auto; flex-wrap: wrap; row-gap: 6px; padding-block: 12px }
+#skill-flow.arc-flow .af-mask .group-tune-list [data-row] .af-name { flex: 1 1 0 }
+#skill-flow.arc-flow .af-mask .group-tune-list .af-times { text-align: right; width: 5.4em }
+#skill-flow.arc-flow .af-mask .sf-card-parameters { flex: none; width: 100%; padding: 0 0 0 calc(var(--af-idx) + var(--af-space)); margin: 0 }
+#skill-flow.arc-flow .af-mask [data-row=member]:last-child { border-bottom: 0 !important }
+#skill-flow.arc-flow .af-mask [data-row=member] .sf-card-actions .mini-btn[title] {
+  border-color: #111 !important; background: #fff !important; color: var(--arc-ink) !important; padding: 0;
+}
+#skill-flow.arc-flow .af-mask [data-row=member] .sf-card-actions .mini-btn[title]:has(span) { color: var(--arc-yellow) !important; background: var(--af-dark) !important }
+
+/* 组内编辑的候选、已选名单各自滚动。 */
+#skill-flow.arc-flow .af-mask [data-row=member] .af-index { height: auto }
+#skill-flow.arc-flow .af-mask .calc-member-picker {
+  display: grid; grid-template-columns: minmax(0,.91fr) minmax(0,1.09fr); gap: 14px; flex: 1 0 240px;
+  height: auto; margin: 0; max-height: none; min-height: 240px;
+}
+#skill-flow.arc-flow .af-mask .calc-member-col {
+  min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 0;
+  border-radius: 17px; background: #fffc !important; border: var(--arc-panel-edge) !important;
+}
+#skill-flow.arc-flow .af-mask .calc-member-col-head {
+  flex: none; height: 58px; gap: 8px; display: flex; align-items: center; flex-flow: row nowrap;
+  padding: 8px 12px; background: var(--arc-head) !important; color: white; border-bottom: 2px solid #111 !important;
+}
+#skill-flow.arc-flow .af-mask .calc-member-col-head h4 { font-style: italic; font-size: 1.1em; color: white !important; white-space: nowrap }
+#skill-flow.arc-flow .af-mask .calc-member-col-head input { flex: 1; width: 0; font-size: .95em; height: 32px }
+#skill-flow.arc-flow .af-mask .calc-member-col-head .muted { margin-left: auto; color: #dcdde0 !important }
+#skill-flow.arc-flow .af-mask .calc-member-list {
+  display: flex; flex-direction: column; flex: 1; min-height: 0; max-height: none; gap: 0; list-style: none;
+  padding: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-gutter: stable; overscroll-behavior: contain;
+}
+#skill-flow.arc-flow .af-mask .calc-member-card {
+  display: flex; align-items: center; flex: none; gap: 8px; padding: 10px; min-width: 0; font-size: inherit;
+  background: none !important; border: 0 !important; border-bottom: 1px solid var(--arc-rule) !important; border-radius: 0;
+}
+#skill-flow.arc-flow .af-mask .calc-member-main { flex: 1; display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; gap: 4px; overflow-wrap: anywhere }
+#skill-flow.arc-flow .af-mask .calc-member-main strong { min-width: 0; width: auto; max-width: 100%; color: var(--arc-ink) !important; font-size: 1em; line-height: 1.5 }
+#skill-flow.arc-flow .af-mask .calc-member-main .af-emblem { display: inline-grid; width: 22px; height: 22px; vertical-align: middle; margin-right: 5px }
+#skill-flow.arc-flow .af-mask .calc-member-actions { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; justify-content: flex-end; max-width: 51% }
+#skill-flow.arc-flow .af-mask .calc-member-count input { width: 5em; padding-inline: 7px; height: 29px }
+#skill-flow.arc-flow .af-mask .calc-member-actions button { height: 29px; min-width: 28px; padding: 0 .62em }
+#skill-flow.arc-flow .af-mask :is(.calc-member-col-head,.calc-member-card:not(.calc-member-card--in)) .mini-btn:not(.danger) { color: #18191b !important; background: var(--arc-solid) !important }
+
+/* 乘区与来源面板 */
+#skill-flow.arc-flow .af-mask .zone-box {
+  min-width: 0; padding: 12px; background: #ffffff91 !important; border: 1px solid var(--arc-rule) !important; border-radius: 16px;
+}
+#skill-flow.arc-flow .af-mask .zone-box-head { color: var(--arc-ink); margin-bottom: 8px }
+#skill-flow.arc-flow .af-mask .zone-box-head :is(strong,span) { color: var(--arc-ink) !important; font-size: 1em }
+#skill-flow.arc-flow .af-mask .zone-display-grid,#skill-flow.arc-flow .af-preview .sf-panel-showcase-grid {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(142px,100%),1fr)); gap: 7px; min-width: 0;
+}
+#skill-flow.arc-flow .af-mask .zone-display-item,#skill-flow.arc-flow .af-preview .sf-panel-showcase-item {
+  display: grid; min-width: 0; gap: 3px; text-align: left; padding: 9px 12px; border-radius: 13px;
+  background: #fffb !important; border: 1px solid var(--arc-rule) !important;
+}
+#skill-flow.arc-flow .af-mask .zone-display-item:is(:hover,:focus-visible) { border-color: #17191c !important; background: #ffed8d !important }
+#skill-flow.arc-flow .af-mask .zone-display-label,#skill-flow.arc-flow .af-preview :is(dt,.sf-panel-showcase-empty) {
+  text-align: left; font-size: .95em; color: var(--arc-secondary) !important;
+}
+#skill-flow.arc-flow .af-mask .zone-display-val,#skill-flow.arc-flow .af-preview dd {
+  color: var(--arc-ink) !important; font: 800 1.1em/1.4 var(--arc-display); text-align: left; margin: 0;
+}
+#skill-flow.arc-flow .af-mask .zone-summary {
+  display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  padding: 15px; border-radius: 17px; background: var(--arc-head); border: var(--arc-panel-edge); color: white;
+}
+#skill-flow.arc-flow .af-mask :is(.zone-summary-formula,.zone-summary-label) { color: #fff !important; font-size: 1em }
+#skill-flow.arc-flow .af-mask .zone-summary strong { font: italic 900 1.6em/1.2 var(--arc-display); color: var(--arc-yellow) !important }
+#skill-flow.arc-flow .af-mask .zone-tip.stat-value-tip {
+  max-width: calc(100vw - 16px); padding: 14px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  background: var(--arc-popup-bg) !important; color: var(--arc-popup-text) !important;
+  border: var(--arc-popup-border) !important; border-radius: var(--arc-popup-radius); box-shadow: var(--arc-popup-shadow);
+}
+#skill-flow.arc-flow .af-mask .zone-tip :is(.tip-title,.tip-label) { color: var(--arc-yellow) !important; font-weight: 850 }
+#skill-flow.arc-flow .af-mask .zone-tip :is(.tip-items,li) { color: #fff !important; font-weight: 620 }
+#skill-flow.arc-flow .af-mask .tip-groups { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(156px,100%),1fr)); gap: 10px; margin-top: 10px }
+#skill-flow.arc-flow .af-mask .tip-group--full { grid-column: 1/-1 }
+#skill-flow.arc-flow .af-mask .tip-group { border-top: 1px solid #fff3; padding-top: 7px; overflow-wrap: anywhere }
+#skill-flow.arc-flow .af-mask .tip-items { padding-left: 1.2em; line-height: 1.65 }
+#skill-flow.arc-flow > .sf-panel-showcase { display: contents }
+#skill-flow.arc-flow .af-preview { --arc-sheet-height: min(84dvh,790px) }
+#skill-flow.arc-flow .af-preview .sf-panel-showcase-body { margin: 0; width: 100%; padding: 0; background: none !important; border: 0 !important; box-shadow: none !important; display: grid; gap: 12px }
+#skill-flow.arc-flow .af-preview :is(.sf-panel-showcase-title,.sf-panel-showcase-sub) { color: var(--arc-ink) !important; font-weight: 900; font-size: 1.16em }
+#skill-flow.arc-flow .af-preview .sf-panel-showcase-tag { border: none; padding: 5px 10px; border-radius: 16px; background: var(--af-dark) !important; color: white !important }
+#skill-flow.arc-flow .af-preview .sf-panel-showcase-tag.active { background: var(--arc-solid) !important; color: var(--arc-ink) !important }
+#skill-flow.arc-flow .af-position,#skill-flow.arc-flow .arc-layer .variant-form {
+  display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; padding: 0; width: 100%; margin: 0;
+}
+#skill-flow.arc-flow .af-position strong,#skill-flow.arc-flow .arc-layer .variant-form label { width: 100%; overflow-wrap: anywhere }
+#skill-flow.arc-flow .af-position label { margin-right: auto }
+#skill-flow.arc-flow .af-position input { width: 6em }
+#skill-flow.arc-flow .arc-layer .variant-form { position: relative }
+#skill-flow.arc-flow .arc-layer .variant-form input { width: 100%; min-width: 0; margin: 0 }
+#skill-flow.arc-flow .arc-layer .variant-form .variant-danger { position: absolute; bottom: 6px; left: 0 }
+#skill-flow.arc-flow .arc-layer .variant-isolated { color: var(--arc-ink); font-size: inherit; margin: 0; background: none; border: 0 }
+#skill-flow.arc-flow .arc-layer .variant-isolated ul { padding: 0 }
+#skill-flow.arc-flow .arc-layer .variant-isolated li { display: flex; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--arc-rule); justify-content: space-between; align-items: center; overflow-wrap: anywhere }
+
+/* 中等宽度压缩操作区。列表和表头使用相同的列宽变量。 */
+@media (max-width: 1120px) {
+  #skill-flow.arc-flow {
+    --af-step: 78px; --af-phase: 56px; --af-buff: 58px; --af-x: 23px; --af-idx: 29px;
+    --af-pad: 9px; --af-space: 5px; --af-gap: 10px; --af-mark: 28px;
+  }
+  #skill-flow.arc-flow .af-tools .arc-btn { padding-inline: 9px; gap: 4px }
+  #skill-flow.arc-flow .af-tools .af-source { width: 12em }
+  #skill-flow.arc-flow .af-head .af-pill { padding-inline: .7em }
+  #skill-flow.arc-flow .flow-stage-tab { padding-inline: .9em }
+  #skill-flow.arc-flow .af-toolbar > .flow-stage-tab { padding-left: .9em }
+  #skill-flow.arc-flow { --af-prep-action: calc(var(--af-small) * 4.85) }
+  #skill-flow.arc-flow .variant-icon { width: 31px; height: 31px }
+}
+@media (max-width: 960px) {
+  #skill-flow.arc-flow .af-head .af-agent strong { max-width: 5em }
+  #skill-flow.arc-flow { --af-prep-action: 28px }
+  #skill-flow.arc-flow .af-prepared .sf-card-actions .mini-btn { height: 28px }
+  #skill-flow.arc-flow .af-prepared .sf-card-actions .mini-btn span { display: none }
+}
+@media (max-width: 840px) {
+  #skill-flow.arc-flow {
+    --af-row: 48px; --af-gap: 9px; --af-head: 42px; --af-subhead: 36px; --af-foot: 32px; --af-space: 5px; --af-mark: 25px;
+    --af-pad: 8px; --af-x: 22px; --af-size: 12px; --af-small: 11px;
+    min-height: 466px;
+  }
+  #skill-flow.arc-flow .af-toolbar {
+    display: grid; grid-template-columns: max-content minmax(0,1fr); grid-template-rows: 33px 37px;
+    gap: 5px 0; min-height: 0; padding: 6px var(--arc-pad) 8px;
+  }
+  #skill-flow.arc-flow .af-title { grid-column: 1; grid-row: 1; font-size: 16px }
+  #skill-flow.arc-flow .af-tools { grid-column: 2; grid-row: 1; gap: 5px }
+  #skill-flow.arc-flow .af-tools .arc-btn { min-height: 31px; padding-inline: 8px }
+  #skill-flow.arc-flow .af-toolbar > .flow-stage-tab { grid-area: 2 / 1; height: 28px; margin: 0; padding-inline: .4em }
+  #skill-flow.arc-flow .variant-toolbar { grid-area: 2 / 2 }
+  #skill-flow.arc-flow .variant-tab { height: 28px; max-width: min(10em,36vw) }
+  #skill-flow.arc-flow .variant-bar { gap: 4px }
+  #skill-flow.arc-flow .af-toolbar .variant-icon { width: 28px; height: 28px; min-height: 0 }
+  #skill-flow.arc-flow .af-toolbar .af-recovery { width: auto }
+  #skill-flow.arc-flow .flow-grid {
+    display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: clamp(164px,22.5dvh,221px) minmax(0,1fr);
+  }
+  #skill-flow.arc-flow .flow-col { grid-column: 1; grid-row: 2; border-width: 2px; border-radius: 17px }
+  #skill-flow.arc-flow .af-prepared { grid-row: 1 }
+  #skill-flow.arc-flow .af-prepared .af-labels { display: none }
+  #skill-flow.arc-flow .af-head h3 { font-size: 15px }
+  #skill-flow.arc-flow .af-head .af-circle { width: 28px; height: 28px }
+  #skill-flow.arc-flow .af-head i { width: 25px; height: 25px }
+  #skill-flow.arc-flow .af-head svg { max-width: 16px }
+  #skill-flow.arc-flow .af-head .af-pill { height: 26px }
+  #skill-flow.arc-flow .af-search input,#skill-flow.arc-flow .af-search .af-pill { height: 27px }
+  #skill-flow.arc-flow .af-prepared .sf-list {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows: clamp(38px,calc((100% - 1px) / 3),47px); align-content: start;
+  }
+  #skill-flow.arc-flow .af-prepared .list-empty { grid-column: 1/-1; padding: 1em }
+  #skill-flow.arc-flow .af-prepared .sf-insert-slot { display: none }
+  #skill-flow.arc-flow .af-prepared [data-row] { height: 100%; min-height: 0; border-right: 1px solid var(--arc-rule) !important }
+  #skill-flow.arc-flow .af-prepared .is-active + [data-row] { box-shadow: inset 4px 0 #e5ad00 }
+  #skill-flow.arc-flow .af-prepared [data-row]:has(+ .is-active:last-child) { box-shadow: inset -4px 0 #e5ad00 }
+  #skill-flow.arc-flow .af-prepared .af-index { width: 15px; margin-left: -5px }
+  #skill-flow.arc-flow .af-mask .calc-member-picker { grid-template-columns: minmax(0,1fr); grid-template-rows: repeat(2,minmax(175px,1fr)); min-height: 370px; gap: 10px }
+  #skill-flow.arc-flow .af-mask .calc-member-col-head { height: 46px; padding: 6px 8px }
+}
+@media (max-width: 600px) {
+  #skill-flow.arc-flow {
+    --arc-pad: 8px; --af-pad: 6px; --af-prep-action: 25px; --af-idx: 25px; --af-mark: 21px; --af-phase: 41px;
+    --af-step: 63px; --af-buff: 45px; --af-space: 4px; --af-x: 20px; --af-row: 50px;
+  }
+  #skill-flow.arc-flow .af-tools .af-source { width: 9.25em; padding-inline: 5px }
+  #skill-flow.arc-flow [data-row] .mini-btn[title] svg { display: none }
+  #skill-flow.arc-flow .af-source svg:first-child,#skill-flow.arc-flow .af-phase i,
+  #skill-flow.arc-flow .af-prepared .af-times,#skill-flow.arc-flow .af-agent strong { display: none }
+  #skill-flow.arc-flow .af-index { gap: 1px }
+  #skill-flow.arc-flow .af-index.is-grip::before { width: 5px }
+  #skill-flow.arc-flow .af-step button { font-size: 13px }
+  #skill-flow.arc-flow .af-prepared [data-row] .af-name { line-height: 1.22 }
+  #skill-flow.arc-flow .af-prepared .af-name :is(.sf-name,small) { line-height: 1.28 }
+  #skill-flow.arc-flow .af-prepared .sf-card-actions .mini-btn { height: 25px }
+  #skill-flow.arc-flow .af-mask { padding: 6px 5px 9px }
+  #skill-flow.arc-flow .af-mask .skill-detail-panel { height: 100%; border-radius: 18px }
+  #skill-flow.arc-flow .af-mask .skill-detail-head { height: 53px; gap: 6px; padding-inline: 9px }
+  #skill-flow.arc-flow .af-mask .skill-detail-head h3 { font-size: 15px }
+  #skill-flow.arc-flow .af-mask .skill-detail-head i { height: 28px; width: 28px }
+  #skill-flow.arc-flow .af-mask .skill-detail-body { padding: 12px 6px 12px 11px; gap: 9px }
+  #skill-flow.arc-flow .af-mask :is(.custom-form,.agent-row) { gap: 10px }
+  #skill-flow.arc-flow .af-mask .custom-form > label:first-child { grid-column: 1/-1 }
+  #skill-flow.arc-flow .af-mask .custom-form :is(input,select,output) { padding-inline: 7px }
+  #skill-flow.arc-flow .af-mask .skill-detail-foot { height: 58px; gap: 5px; padding-inline: 8px }
+  #skill-flow.arc-flow .af-mask .skill-detail-foot button { height: 34px; font-size: 12px; padding-inline: .84em }
+  #skill-flow.arc-flow .af-mask :is(.zone-display-grid,.zone-split),#skill-flow.arc-flow .af-preview .sf-panel-showcase-grid { grid-template-columns: repeat(auto-fit,minmax(min(123px,100%),1fr)) }
+  #skill-flow.arc-flow .af-mask .zone-split { grid-template-columns: minmax(0,1fr) }
+  #skill-flow.arc-flow .af-mask .sf-card-parameters { padding: 0 }
+  #skill-flow.arc-flow .af-mask .af-group-controls { gap: 5px }
+  #skill-flow.arc-flow .af-mask .sf-event-element select { width: 7em; padding-inline: 6px }
+  #skill-flow.arc-flow .af-mask .group-tune-list .af-times { display: none }
+  #skill-flow.arc-flow .af-mask .group-tune-list .sf-card-actions button { height: 29px; padding: 0 6px; font-size: 11px }
+  #skill-flow.arc-flow .af-mask .calc-member-card { flex-wrap: wrap; padding: 8px; gap: 5px }
+  #skill-flow.arc-flow .af-mask .calc-member-main strong { white-space: normal }
+  #skill-flow.arc-flow .af-mask .calc-member-col-head .mini-btn { height: 29px; padding-inline: .69em }
+  #skill-flow.arc-flow .af-mask .calc-member-count { white-space: nowrap }
+  #skill-flow.arc-flow .af-mask .calc-member-actions { max-width: 46% }
+  #skill-flow.arc-flow .af-mask .calc-member-col-head h4 { font-size: 1em }
+}
+@media (max-width: 365px) {
+  #skill-flow.arc-flow { --af-mark: 17px; --af-idx: 19px; --af-space: 3px; --af-step: 58px; --af-x: 18px }
+  #skill-flow.arc-flow .af-tools .af-source { width: 8.6em }
+  #skill-flow.arc-flow .af-tools .af-to-buffs svg,#skill-flow.arc-flow .af-index::before { display: none }
+  #skill-flow.arc-flow .af-prepared .af-index::before { display: block }
+  #skill-flow.arc-flow .af-title { font-size: 14px }
+  #skill-flow.arc-flow .af-mask .custom-form { grid-template-columns: minmax(0,1fr) }
+  #skill-flow.arc-flow .af-mask .group-tune-list .af-index { display: none }
+  #skill-flow.arc-flow .af-mask .group-tune-list .af-name { min-width: 60% }
+}
+@media (max-height: 650px) {
+  #skill-flow.arc-flow { --af-head: 41px; --af-row: 45px; --af-foot: 31px }
+  #skill-flow.arc-flow .af-mask .skill-detail-panel { height: 100% }
+  #skill-flow.arc-flow .af-mask .skill-detail-head,#skill-flow.arc-flow .af-mask .skill-detail-foot { height: 49px }
+}
+
+/* 从编排打开时使用战斗条件的同一张表，关闭后保留后方列表和组详情。 */
+#damage-combat-buff.af-board-host,#damage-combat-buff.af-board-host > .bc-body { display: contents }
+.calc-arcade #damage-combat-buff .arc-layer.af-board[data-kind=sheet] {
+  width: min(1200px,94vw); height: min(85dvh,852px);
+}
+.calc-arcade #damage-combat-buff .af-board > .arc-layer-content {
+  padding: 0; display: flex; flex-direction: column; overflow: hidden;
+}
+#damage-combat-buff .af-board .bt-table { flex: 1; border: 0; border-radius: 0; box-shadow: none }
+#damage-combat-buff .af-board .bt-table > .bc-head { background: var(--arc-paper); color: var(--arc-ink) }
+#damage-combat-buff .af-board .bc-head h3 { text-shadow: none }
+.calc-arcade #damage-combat-buff .af-board > .arc-layer-foot { justify-content: flex-end; padding-block: 8px 11px }
+@media (max-width: 840px) {
+  .calc-arcade #damage-combat-buff .arc-layer.af-board[data-kind=sheet] { width: calc(100vw - 8px); height: 96dvh; max-height: 96dvh; border-radius: 18px }
+  .calc-arcade #damage-combat-buff .af-board > .arc-layer-foot { padding-block: 6px 9px }
+  .calc-arcade #damage-combat-buff .af-board > .arc-layer-foot .arc-btn { min-height: 31px; font-size: 12px }
+}
