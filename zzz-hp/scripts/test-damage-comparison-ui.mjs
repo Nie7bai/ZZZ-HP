@@ -79,6 +79,8 @@ async function run(flowId, count, bonus = 0) {
   })
   assert.ok(expected.every((total, i) => !i || total > expected[i - 1]))
   assert.deepEqual(changes.at(-1), [flowId])
+  const flowName = inputs.flows.find(flow => flow.id === flowId).name
+  assert.deepEqual(view.all('.result-head > span:first-of-type').map(node => node.textContent), Array(5).fill(flowName))
   assert.deepEqual(view.all('.result-head strong').map(node => node.textContent), ['精 1', '精 2', '精 3', '精 4', '精 5'])
   assert.equal(view.all('.result-head')[0].textContent.includes('基准'), true)
   assert.deepEqual(view.all('.result-numbers strong').map(node => node.textContent),
@@ -86,6 +88,32 @@ async function run(flowId, count, bonus = 0) {
     'each row, including equipped refine 3, matches the independent configured-panel result')
   const expectedDelta = '+' + ((expected[4] - expected[0]) / expected[0] * 100).toFixed(2) + '%'
   assert.ok(view.all('.result-numbers')[4].textContent.includes(expectedDelta))
+}
+
+async function checkFlowChange(flowId, count) {
+  const status = () => view.one('.comparison-actions [role="status"]')
+  const scopeLabel = () => view.one('[aria-label="报告查看范围"] > span').textContent
+  const results = () => view.all('.result-card').map(card => card.textContent)
+  const previous = results()
+  const captures = changes.length
+  assert.equal(previous.length, 5)
+  assert.equal(scopeLabel(), '查看范围')
+  assert.equal(view.one('[role="status"].notice'), null)
+
+  await select(2, flowId)
+  assert.equal(status().textContent.trim(), '条件已改变 · 请重新计算')
+  assert.ok(status().classList.contains('notice'))
+  assert.equal(scopeLabel(), view.state.arcade ? '上次结果' : '查看范围')
+  assert.equal(view.one('.primary').textContent.trim(), '重新计算')
+  assert.equal(changes.length, captures, '切换流程不应自动重算')
+  assert.deepEqual(results(), previous, '重算前保留上次的流程名、五档伤害和基准差值')
+
+  await run(flowId, count)
+  assert.equal(changes.length, captures + 1)
+  assert.equal(scopeLabel(), '查看范围')
+  assert.equal(view.one('[role="status"].notice'), null)
+  if (view.state.arcade) assert.equal(status().textContent.trim(), '本次试算已完成 5 / 5 项')
+  else assert.equal(status(), null)
 }
 
 try {
@@ -155,9 +183,16 @@ try {
   await view.settle()
   assert.equal(view.all('select').length, 3, 'one common flow, no per-row flow or baseline selector')
   await run('a', 1)
-  await select(2, 'b')
-  assert.match(view.text(), /已过期/)
-  await run('b', 2)
+  await checkFlowChange('b', 2)
+  await view.setProps({ arcade: true })
+  await checkFlowChange('a', 1)
+  // 1E 重算完成后自动显示报告，回到配置再继续测试经典版选择器的焦点恢复。
+  assert.equal(view.one('.arc-trial-switch').textContent.trim(), '调整配置')
+  view.one('.arc-trial-switch').click()
+  await view.settle()
+  await view.setProps({ arcade: false })
+  assert.equal(view.one('.config-toggle').getAttribute('aria-expanded'), 'true')
+  console.log('PASS 经典版和 1E 切换流程时保留上次结果，重新计算后更新五档伤害并清除提示')
   assert.equal(JSON.stringify(inputs), original)
   await view.setProps({ roles: [{ ...role, wengineId: 'none' }] })
   assert.ok(view.one('.primary').disabled)
