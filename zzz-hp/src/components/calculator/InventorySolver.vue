@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import GearLayout from './GearLayout.vue'
+import GearDisclosure from './GearDisclosure.vue'
+import ArcadeLayer from './ArcadeLayer.vue'
 import { computed, onMounted, nextTick, shallowRef, ref, watch, onDeactivated, onBeforeUnmount } from 'vue'
 import { inventoryRule, solveInventory, type InventoryBridge } from '@/utils/inventoryOptimizer'
 import { discSelection, discOptions, discMainValue, type DriveDiscPiece } from '@/utils/driveDiscBuild'
@@ -18,6 +21,8 @@ import AttributeLimitEditor from './AttributeLimitEditor.vue'
 import DiscInventoryGrid from './DiscInventoryGrid.vue'
 
 const props = defineProps<{
+  arcade?: boolean
+  visible?: boolean
   bridge: InventoryBridge
   team: TeamSlot[]
   agents: { id: string; name: string }[]
@@ -35,7 +40,7 @@ const warehouse = shallowRef<InventorySnapshot>()
 const status = ref(''),
   progress = ref(0),
   busy = ref(false)
-const emit = defineEmits<{ running: [value: boolean] }>()
+const emit = defineEmits<{ theory: []; running: [value: boolean] }>()
 watch(busy, value => emit('running', value), { flush: 'sync' })
 
 const excluded = ref<string[]>([])
@@ -159,14 +164,23 @@ async function run() {
     busy.value = false
   }
 }
+const drawer = defineModel<boolean>('drawer', { default: false })
+const candidate = ref(0)
+const memberIndex = ref(0)
+const pending = shallowRef<Report['results'][number]>()
+watch(report, () => {
+  candidate.value = 0
+  memberIndex.value = 0
+  pending.value = undefined
+})
+function confirmChoice(choice: Report['results'][number]) {
+  if (props.arcade) pending.value = choice
+  else if (window.confirm('将所选角色的配装替换为这套逐盘配置，原汇总词条会被替换。确认应用？')) void apply(choice)
+}
 async function apply(choice: Report['results'][number]) {
   const result = report.value
-  if (
-    !result ||
-    busy.value ||
-    !window.confirm('将所选角色的配装替换为这套逐盘配置，原汇总词条会被替换。确认应用？')
-  )
-    return
+  pending.value = undefined
+  if (!result || busy.value || !result.results.includes(choice)) return
   busy.value = true
   try {
     const fresh = await inventoryStorage().read()
@@ -188,179 +202,219 @@ async function apply(choice: Report['results'][number]) {
 </script>
 <template>
   <section class="inventory">
-      <h3>优化角色 · 已选 {{ selected.length }} 人</h3>
-      <p>
-        每人配齐六个位置。未选角色保留原盘，音擎不变。以整队角色配置为基准，沿用上方流程与权重。仓库锁定只防编辑和删除。
-      </p>
-      <fieldset :disabled="busy">
-        <div class="row">
-          <button @click="refresh">刷新库存</button><span>{{ warehouse?.items.length ?? '—' }} 张</span
-          ><a href="/drive-disc-inventory" target="_blank" rel="noopener">管理仓库 ↗</a>
-        </div>
-        <details v-if="warehouse?.items.length">
-          <summary>排除指定盘 · {{ excluded.length }} 张</summary>
-          <DiscInventoryGrid :sets="sets" :items="warehouse.items" v-slot="{ item }"
-            ><label
-              ><input v-model="excluded" type="checkbox" :value="item.piece.id" />排除</label
-            ></DiscInventoryGrid
-          >
-        </details>
-        <div v-for="({ rule, id }, idx) in members" :key="id" class="member">
-          <label
-            ><input v-model="members[idx]!.enabled" type="checkbox" :disabled="!eligible(id)" />
-            {{ agentName(rule.index) }}</label
-          >
-          <span v-if="!eligible(id)">请先确认词条导入，可从逐盘空装开始</span>
-          <details v-else-if="selected.some((m) => m.id === id)">
-            <summary>套装、位置与属性约束 · {{ limits.get(id)?.length ?? 0 }} 项属性限制</summary>
-            <div class="row">
-              <label
-                >四件套
-                <select v-model="rule.four">
-                  <option value="">不限</option>
-                  <option v-for="d in sets" :key="d.id" :value="d.id">{{ d.name }}</option>
-                </select></label
-              >
-              <label
-                >两件套
-                <select v-model="rule.two">
-                  <option value="">不限</option>
-                  <option v-for="d in sets" :key="d.id" :value="d.id">{{ d.name }}</option>
-                </select></label
-              >
-              <label
-                >品质
-                <select v-model="rule.rank">
-                  <option value="">不限</option>
-                  <option>S</option>
-                  <option>A</option>
-                  <option>B</option>
-                </select></label
-              >
-              <label><input type="checkbox" v-model="rule.maxLevel" />仅满级</label>
-            </div>
-            <details v-for="pos in rule.positions" :key="pos.slot">
-              <summary>
-                {{ pos.slot }} 号位 ·
-                {{ pos.fixed ? '固定' : pos.mains.length || pos.element || pos.sub ? '已限制' : '不限' }}
-              </summary>
-              <label
-                v-if="pos.fixed || team[rule.index]?.discBuild?.pieces.some((p) => p.slot === pos.slot)"
-                ><input v-model="pos.fixed" type="checkbox" />固定当前盘</label
-              >
-              <div v-if="pos.slot >= 4" class="row">
-                主属性（不选为不限）<label v-for="o in discOptions(pos.slot, 'S')" :key="o.id"
-                  ><input type="checkbox" v-model="pos.mains" :value="o.id" />{{ o.label }}</label
-                >
-              </div>
+    <GearLayout v-if="!arcade || visible !== false" v-model:drawer="drawer"
+      :arcade="arcade" target="inventory" settings="求解条件" title="库存分盘"
+      :summary="'库存求解 · 已选 ' + selected.length + ' 人'" :context="'库存 ' + (warehouse?.items.length ?? '—') + ' 张'"
+      :busy="busy" @switch="$event === 'theory' && emit('theory')"
+      hint="为已选角色各配齐六张盘，音擎和未选角色的穿戴保持不变。仓库锁定只防编辑和删除。">
+      <template #settings>
+        <slot />
+        <h3>优化角色 · 已选 {{ selected.length }} 人</h3>
+        <p v-if="!arcade">
+          每人配齐六个位置。未选角色保留原盘，音擎不变。以整队角色配置为基准，沿用上方流程与权重。仓库锁定只防编辑和删除。
+        </p>
+        <fieldset :disabled="busy">
+          <div class="row">
+            <button @click="refresh">刷新库存</button><span>{{ warehouse?.items.length ?? '—' }} 张</span
+            ><a href="/drive-disc-inventory" target="_blank" rel="noopener">管理仓库 ↗</a>
+          </div>
+          <GearDisclosure v-if="warehouse?.items.length" :arcade="arcade" wide title="排除指定盘" :summary="excluded.length + ' 张'">
+            <DiscInventoryGrid :sets="sets" :items="warehouse.items" v-slot="{ item }"
+              ><label
+                ><input v-model="excluded" type="checkbox" :value="item.piece.id" />排除</label
+              ></DiscInventoryGrid
+            >
+          </GearDisclosure>
+          <div v-for="({ rule, id }, idx) in members" :key="id" class="member">
+            <label
+              ><input v-model="members[idx]!.enabled" type="checkbox" :disabled="!eligible(id)" />
+              {{ agentName(rule.index) }}</label
+            >
+            <span v-if="!eligible(id)">请先确认词条导入，可从逐盘空装开始</span>
+            <GearDisclosure v-else-if="selected.some((m) => m.id === id)" :arcade="arcade" wide
+              :title="agentName(rule.index) + ' · 配装限制'" :summary="(limits.get(id)?.length ?? 0) + ' 项属性限制'">
+              <template #label>套装、位置与属性约束 · {{ limits.get(id)?.length ?? 0 }} 项属性限制</template>
               <div class="row">
-                <label v-if="pos.slot === 5"
-                  >元素增伤
-                  <select v-model="pos.element">
+                <label
+                  >四件套
+                  <select v-model="rule.four">
                     <option value="">不限</option>
-                    <option v-for="e in AGENT_ELEMENTS" :key="e">{{ e }}</option>
+                    <option v-for="d in sets" :key="d.id" :value="d.id">{{ d.name }}</option>
                   </select></label
                 >
                 <label
-                  >须有副属性
-                  <select v-model="pos.sub">
+                  >两件套
+                  <select v-model="rule.two">
                     <option value="">不限</option>
-                    <option v-for="f in AFFIX_COUNT_FIELDS" :key="f.key" :value="f.key">
-                      {{ f.label }}
-                    </option>
+                    <option v-for="d in sets" :key="d.id" :value="d.id">{{ d.name }}</option>
                   </select></label
                 >
+                <label
+                  >品质
+                  <select v-model="rule.rank">
+                    <option value="">不限</option>
+                    <option>S</option>
+                    <option>A</option>
+                    <option>B</option>
+                  </select></label
+                >
+                <label><input type="checkbox" v-model="rule.maxLevel" />仅满级</label>
               </div>
-            </details>
-            <p>属性约束 · 与该角色的词条分析共用，事件取当前流程。</p>
-            <AttributeLimitEditor
-              :model-value="limits.get(id)!"
-              :limit-fields="fields"
-              :limit-events="events(id)"
-            />
-          </details>
-          <span v-else>保留原配装</span>
-        </div>
-      </fieldset>
-      <div class="solve-actions row">
-        <button v-if="!busy" class="primary solve-primary" :disabled="!selected.length" @click="run">
-          开始求解
-        </button>
-        <button v-else @click="controller?.abort()">停止 · 已评估 {{ progress }} 套</button>
-        <span role="status">{{ status }}</span>
-      </div>
-      <p class="scope-note">按库存实际等级与属性计算。冲击力、掌控或能量回复变化不会自动调整出手及触发次数。</p>
-      <template v-if="report">
-        <p>
-          {{ report.exact ? '已枚举全部符合装备条件的组合' : '限量搜索，结果仅代表本次已评估的组合' }} ·
-          实算 {{ report.count }} 套
-        </p>
-        <p v-if="!report.results.length">
-          {{
-            !report.count
-              ? '未找到能同时满足位置、占用和套装限制的组合。'
-              : report.unknown
-                ? '部分属性无法验证，未找到确认达标的配装。'
-                : '未找到同时满足全部属性约束的配装。'
-          }}
-        </p>
-        <template v-if="!report.results.length && report.nearest">
-          <p>最接近的组合仍有以下限制未满足</p>
-          <template v-for="m in report.nearest.members" :key="m.index">
-            <p v-for="(r, k) in m.comparison.rows.filter((row) => row.gap > 0)" :key="k">
-              {{ agentName(m.index) }} · {{ fields.find((f) => f.key === r.key)?.label }}
-              {{
-                r.unknown
-                  ? '数据不足，请核对限制和事件'
-                  : format(r.after!) + '，要求 ' + (r.mode === 'max' ? '≤ ' : '≥ ') + format(r.target!)
-              }}
-            </p>
-          </template>
-        </template>
-        <details v-for="(result, i) in report.results" :key="i" :open="i === 0">
-          <summary>
-            第 {{ i + 1 }} 套 ·
-            {{ result.flowScore ? '综合提升 ' + format(result.score) + '% · ' : '' }}当前流程
-            {{ format(result.baseline) }} → {{ format(result.damage) }}
-            <span v-if="!result.flowScore && result.baseline > 0"
-              >（{{ result.damage > result.baseline ? '+' : ''
-              }}{{ format((result.damage / result.baseline - 1) * 100) }}%）</span
-            >
-          </summary>
-          <LoadoutOverview :score="result.flowScore" :baseline="result.baseline" :damage="result.damage" />
-          <div v-for="(member, j) in result.members" :key="member.index" class="member">
-            <strong>{{ agentName(member.index) }}</strong
-            ><span>{{ setsFor(result.assignments[j]!.build.pieces) }}</span>
-            <LoadoutChanges :before="member.before" :after="member.after" :fields="fields" />
-            <p v-for="(row, k) in member.comparison.rows" :key="k">
-              {{
-                row.eventId
-                  ? events(team[member.index]!.agentId).find((e) => e.id === row.eventId)?.label
-                  : '局外'
-              }}
-              · {{ fields.find((f) => f.key === row.key)?.label }} {{ row.after }}
-              {{ row.mode === 'max' ? '≤' : '≥' }} {{ row.target }} ✓
-            </p>
-            <p v-for="warning in member.warnings" :key="warning.key">
-              注意 · {{ fields.find((f) => f.key === warning.key)?.label }}
-              {{ warning.unknown ? '数据不足' : '下降' }}
-            </p>
-            <div v-for="p in result.assignments[j]!.build.pieces" :key="p.id" class="piece">
-              <b>{{ p.slot }} 号 · {{ changes(member.index, p) }}</b> {{ describe(p) }}
-              <small
-                >{{
-                  p.subs
-                    .map(
-                      (s) => AFFIX_COUNT_FIELDS.find((f) => f.key === s.key)?.label + ' +' + s.upgrades,
-                    )
-                    .join(' / ')
-                }}（强化次数）</small
-              >
-            </div>
+              <GearDisclosure v-for="pos in rule.positions" :key="pos.slot" :arcade="arcade"
+                :title="pos.slot + ' 号位'" :summary="pos.fixed ? '固定' : pos.mains.length || pos.element || pos.sub ? '已限制' : '不限'">
+                <label
+                  v-if="pos.fixed || team[rule.index]?.discBuild?.pieces.some((p) => p.slot === pos.slot)"
+                  ><input v-model="pos.fixed" type="checkbox" />固定当前盘</label
+                >
+                <div v-if="pos.slot >= 4" class="row">
+                  主属性（不选为不限）<label v-for="o in discOptions(pos.slot, 'S')" :key="o.id"
+                    ><input type="checkbox" v-model="pos.mains" :value="o.id" />{{ o.label }}</label
+                  >
+                </div>
+                <div class="row">
+                  <label v-if="pos.slot === 5"
+                    >元素增伤
+                    <select v-model="pos.element">
+                      <option value="">不限</option>
+                      <option v-for="e in AGENT_ELEMENTS" :key="e">{{ e }}</option>
+                    </select></label
+                  >
+                  <label
+                    >须有副属性
+                    <select v-model="pos.sub">
+                      <option value="">不限</option>
+                      <option v-for="f in AFFIX_COUNT_FIELDS" :key="f.key" :value="f.key">
+                        {{ f.label }}
+                      </option>
+                    </select></label
+                  >
+                </div>
+              </GearDisclosure>
+              <p>属性约束 · 与该角色的词条分析共用，事件取当前流程。</p>
+              <AttributeLimitEditor
+                :model-value="limits.get(id)!"
+                :limit-fields="fields"
+                :limit-events="events(id)"
+              />
+            </GearDisclosure>
+            <span v-else>保留原配装</span>
           </div>
-          <button class="primary" :disabled="busy" @click="apply(result)">应用整套配装</button>
-        </details>
+        </fieldset>
       </template>
+      <template #actions>
+        <div class="solve-actions row">
+          <button v-if="!busy" class="primary solve-primary" :disabled="!selected.length" @click="run">
+            开始求解
+          </button>
+          <button v-else @click="controller?.abort()">停止 · 已评估 {{ progress }} 套</button>
+          <span v-if="!arcade" role="status">{{ status }}</span>
+          <small v-else>整队分配 · 确认后应用</small>
+        </div>
+      </template>
+      <template #default>
+        <p v-if="arcade && status" class="ag-warning" role="status">{{ status }}</p>
+        <p v-if="arcade && !report && !status" class="ag-empty">
+          {{ busy ? '正在匹配库存…' : selected.length ? '选择参与优化的角色，再点「开始求解」查看分盘方案。' : '请先为角色确认词条导入，可从逐盘空装开始。' }}
+        </p>
+        <p class="scope-note">按库存实际等级与属性计算。冲击力、掌控或能量回复变化不会自动调整出手及触发次数。</p>
+        <template v-if="report">
+          <p>
+            {{ report.exact ? '已枚举全部符合装备条件的组合' : '限量搜索，结果仅代表本次已评估的组合' }} ·
+            实算 {{ report.count }} 套
+          </p>
+          <p v-if="!report.results.length">
+            {{
+              !report.count
+                ? '未找到能同时满足位置、占用和套装限制的组合。'
+                : report.unknown
+                  ? '部分属性无法验证，未找到确认达标的配装。'
+                  : '未找到同时满足全部属性约束的配装。'
+            }}
+          </p>
+          <template v-if="!report.results.length && report.nearest">
+            <p>最接近的组合仍有以下限制未满足</p>
+            <template v-for="m in report.nearest.members" :key="m.index">
+              <p v-for="(r, k) in m.comparison.rows.filter((row) => row.gap > 0)" :key="k">
+                {{ agentName(m.index) }} · {{ fields.find((f) => f.key === r.key)?.label }}
+                {{
+                  r.unknown
+                    ? '数据不足，请核对限制和事件'
+                    : format(r.after!) + '，要求 ' + (r.mode === 'max' ? '≤ ' : '≥ ') + format(r.target!)
+                }}
+              </p>
+            </template>
+          </template>
+          <div v-if="arcade && report.results.length" class="ag-candidates">
+            <select v-model.number="candidate" aria-label="库存候选配装" @change="memberIndex = 0">
+              <option v-for="(item, index) in report.results" :key="index" :value="index">
+                第 {{ index + 1 }} 套 · {{ item.flowScore ? '综合提升 ' + format(item.score) + '%' : '总伤 ' + format(item.damage) }}
+              </option>
+            </select>
+            <button type="button" class="ag-primary" :disabled="busy" @click="confirmChoice(report.results[candidate]!)">应用整套配装</button>
+          </div>
+          <component :is="arcade ? 'section' : 'details'" v-for="(result, i) in report.results" :key="i"
+            v-show="!arcade || candidate === i" :open="!arcade && i === 0">
+            <summary v-if="!arcade">
+              第 {{ i + 1 }} 套 ·
+              {{ result.flowScore ? '综合提升 ' + format(result.score) + '% · ' : '' }}当前流程
+              {{ format(result.baseline) }} → {{ format(result.damage) }}
+              <span v-if="!result.flowScore && result.baseline > 0"
+                >（{{ result.damage > result.baseline ? '+' : ''
+                }}{{ format((result.damage / result.baseline - 1) * 100) }}%）</span
+              >
+            </summary>
+            <LoadoutOverview :score="result.flowScore" :baseline="result.baseline" :damage="result.damage" />
+            <div v-if="arcade" class="ag-subtabs">
+              <button v-for="(member, j) in result.members" :key="member.index" type="button"
+                :aria-pressed="memberIndex === j" @click="memberIndex = j">{{ agentName(member.index) }}</button>
+            </div>
+            <div v-for="(member, j) in result.members" v-show="!arcade || j === memberIndex" :key="member.index" class="member">
+              <strong>{{ agentName(member.index) }}</strong
+              ><span>{{ setsFor(result.assignments[j]!.build.pieces) }}</span>
+              <GearDisclosure :arcade="arcade" flat :title="agentName(member.index) + ' · 属性变化'">
+                <LoadoutChanges :embedded="arcade" :before="member.before" :after="member.after" :fields="fields" />
+              </GearDisclosure>
+              <p v-for="(row, k) in member.comparison.rows" :key="k">
+                {{
+                  row.eventId
+                    ? events(team[member.index]!.agentId).find((e) => e.id === row.eventId)?.label
+                    : '局外'
+                }}
+                · {{ fields.find((f) => f.key === row.key)?.label }} {{ row.after }}
+                {{ row.mode === 'max' ? '≤' : '≥' }} {{ row.target }} ✓
+              </p>
+              <p v-for="warning in member.warnings" :key="warning.key">
+                注意 · {{ fields.find((f) => f.key === warning.key)?.label }}
+                {{ warning.unknown ? '数据不足' : '下降' }}
+              </p>
+              <div v-for="p in result.assignments[j]!.build.pieces" :key="p.id" class="piece">
+                <b>{{ p.slot }} 号 · {{ changes(member.index, p) }}</b> {{ describe(p) }}
+                <small
+                  >{{
+                    p.subs
+                      .map(
+                        (s) => AFFIX_COUNT_FIELDS.find((f) => f.key === s.key)?.label + ' +' + s.upgrades,
+                      )
+                      .join(' / ')
+                  }}（强化次数）</small
+                >
+              </div>
+            </div>
+            <button v-if="!arcade" class="primary" :disabled="busy" @click="confirmChoice(result)">应用整套配装</button>
+          </component>
+          <ArcadeLayer v-if="arcade && pending" open title="应用整套配装" kind="confirm" icon="grid" @close="pending = undefined">
+            <p>第 {{ candidate + 1 }} 套将替换以下角色的逐盘配置和原汇总词条。</p>
+            <p v-for="(member, j) in pending.members" :key="member.index">
+              <strong>{{ agentName(member.index) }}</strong> · {{ setsFor(pending.assignments[j]!.build.pieces) }}
+            </p>
+            <template #footer>
+              <button type="button" @click="pending = undefined">取消</button>
+              <button type="button" class="ag-primary" :disabled="busy" @click="apply(pending)">确认应用</button>
+            </template>
+          </ArcadeLayer>
+        </template>
+      </template>
+    </GearLayout>
   </section>
 </template>
 <style scoped>

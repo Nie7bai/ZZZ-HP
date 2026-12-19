@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AffixFlowScores from './AffixFlowScores.vue'
 import type { FlowScore } from '@/utils/affixFlowObjective'
-defineProps<{ baseline: number; damage: number; score?: FlowScore }>()
+defineProps<{ baseline: number; damage: number; score?: FlowScore; separateFlows?: boolean }>()
 const number = (n: number) => n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 </script>
 
@@ -26,7 +26,7 @@ const number = (n: number) => n.toLocaleString('zh-CN', { maximumFractionDigits:
       </strong>
     </div>
   </div>
-  <AffixFlowScores v-if="score" :score="score" />
+  <AffixFlowScores v-if="score && !separateFlows" :score="score" />
 </template>
 
 <style scoped>

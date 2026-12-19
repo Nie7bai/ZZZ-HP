@@ -331,7 +331,7 @@
 .bc-extra-dialog .extra-buff-editor .cond-item-mark { color:var(--arc-yellow) }
 .bc-extra-dialog .extra-buff-editor .cond-item:hover .cond-item-mark { color:inherit }
 
-body:has(.calc-arcade .bc-extra-dialog[open]) .attribute-dialog {
+body:has(.calc-arcade .bc-extra-dialog[open],.ag-library) .attribute-dialog {
   border:var(--arc-edge); background:var(--arc-paper); border-radius:22px; color:#111215; box-shadow:var(--arc-popup-shadow); padding:0; max-width:96vw;
   &::backdrop { background:#0b0c0f87; backdrop-filter:blur(2px) }
   & .picker-body { background:transparent; padding:0 16px 16px; gap:12px }
@@ -495,5 +495,5 @@ body:has(.calc-arcade .bc-extra-dialog[open]) .attribute-dialog {
   .calc-arcade #damage-combat-buff .arc-layer .arc-layer-head .arc-btn { font-size:12px; padding-inline:6px }
   .arc-conditions .arc-layer-content .bc-detail-title { gap:6px }
   .arc-conditions .bc-detail-title .calculator-avatar { width:30px; height:30px }
-  body:has(.calc-arcade .bc-extra-dialog[open]) .attribute-dialog .columns { grid-template-columns:92px minmax(0,1fr) }
+  body:has(.calc-arcade .bc-extra-dialog[open],.ag-library) .attribute-dialog .columns { grid-template-columns:92px minmax(0,1fr) }
 }

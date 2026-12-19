@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { PanelStats } from '@/types/calculatorPanel'
 const props = defineProps<{
+  embedded?: boolean
   before: PanelStats
   after: PanelStats
   fields: { key: keyof PanelStats; label: string }[]
@@ -18,8 +19,8 @@ const show = (v?: number | null) =>
 </script>
 
 <template>
-  <details v-if="rows.length" class="changes">
-    <summary>局外属性变化 · {{ rows.length }} 项</summary>
+  <component :is="embedded ? 'div' : 'details'" v-if="rows.length" class="changes">
+    <summary v-if="!embedded">局外属性变化 · {{ rows.length }} 项</summary>
     <table>
       <thead>
         <tr>
@@ -40,7 +41,8 @@ const show = (v?: number | null) =>
         </tr>
       </tbody>
     </table>
-  </details>
+  </component>
+  <p v-else-if="embedded" class="hint">局外属性没有变化。</p>
 </template>
 
 <style scoped>

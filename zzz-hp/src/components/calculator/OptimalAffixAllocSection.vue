@@ -1,4 +1,13 @@
 <script setup lang="ts">
+import GearLayout from './GearLayout.vue'
+import GearFlowWeights from './GearFlowWeights.vue'
+import GearLimits from './GearLimits.vue'
+import GearDisclosure from './GearDisclosure.vue'
+import GearOutcome from './GearOutcome.vue'
+import ArcadeLayer from './ArcadeLayer.vue'
+import ArcadeIcon from './ArcadeIcon.vue'
+import type { CalculatorWorkspace } from './calculatorWorkspace'
+import '@/assets/calculatorGear.css'
 import { resourceRecoveryRows } from '@/utils/calculatorUi'
 import AttributeLimitEditor from './AttributeLimitEditor.vue'
 import { resolveAnalysisLibrary } from '@/utils/analysisLibrary'
@@ -147,6 +156,7 @@ const MB_PROFESSION = '命破'
 const FENGYU_PROFESSION = '锋御'
 
 const props = defineProps<{
+  workspace?: CalculatorWorkspace
   flowCalculationRuntime?: BuffCalculationRuntime
   teamSlots: TeamSlot[]
   agents: AgentBuffDoc[]
@@ -321,6 +331,8 @@ const analysisTabs = [
   { id: 'sweep', name: '词条配比分析', hint: '扫掠柱图 · 比较两个维度的不同配比，点选柱子查看计算详情。' },
 ] as const
 type AnalysisTab = typeof analysisTabs[number]['id']
+// 经典版顺序不变，1E 将手动试算独立放在最右。
+const gearTabs = [...analysisTabs].sort((a, b) => Number(a.id === 'trial') - Number(b.id === 'trial'))
 const allocationTab = ref<Exclude<AnalysisTab, 'sweep'>>('benefits')
 const analysisTab = computed(() => sectionMode.value === 'sweep' ? 'sweep' : allocationTab.value)
 function showAnalysisTab(tab: AnalysisTab) {
@@ -2378,6 +2390,12 @@ const theoryFour = ref('')
 const theoryTwo = ref('')
 const solverTarget = ref<'theory' | 'inventory'>('theory')
 const inventoryVisited = ref(false)
+// 窄屏切换求解目标时仅保留一个模态层，隐藏的库存组件继续持有仓库和上次结果。
+const solverDrawer = ref(false)
+const inventoryVisible = computed(() =>
+  hasEventMode.value && analysisTab.value === 'solve' && solverTarget.value === 'inventory',
+)
+watch([analysisTab, hasEventMode, () => props.workspace?.section], () => { solverDrawer.value = false })
 const inventoryRunning = ref(false)
 const solveMode = ref<TheoryMode>('append')
 const rebuild = computed(() => solveMode.value === 'rebuild')
@@ -3340,19 +3358,35 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
 </script>
 
 <template>
-  <section class="opt-section">
-    <header class="opt-header">
+  <section class="opt-section" :class="{ 'arc-gear': workspace }">
+    <header v-if="!workspace" class="opt-header">
       <h2 class="calc-peer-title">配装分析</h2>
       <div class="analysis-owner" v-if="mainAgent"><strong>{{ mainAgent.name }}</strong><span>{{ sourceLabel }}</span></div>
     </header>
-    <nav class="analysis-tabs" aria-label="配装分析功能">
-      <button v-for="tab in analysisTabs" :key="tab.id" type="button"
-        :aria-pressed="analysisTab === tab.id" :disabled="solverBusy && tab.id !== analysisTab"
-        @click="showAnalysisTab(tab.id)">{{ tab.name }}</button>
-    </nav>
-    <p class="hint tab-intro">{{ analysisTabs.find(tab => tab.id === analysisTab)?.hint }}</p>
+    <div :class="workspace ? 'arc-toolbar ag-toolbar' : 'ag-contents'">
+      <nav class="analysis-tabs" aria-label="配装分析功能">
+        <button v-for="tab in workspace ? gearTabs : analysisTabs" :key="tab.id" type="button"
+          :aria-pressed="analysisTab === tab.id" :disabled="solverBusy && tab.id !== analysisTab"
+          @click="showAnalysisTab(tab.id)">{{ workspace && tab.id === 'sweep' ? '词条配比' : tab.name }}</button>
+      </nav>
+      <div v-if="workspace" class="ag-context-tools">
+        <button v-if="analysisTab !== 'solve' || solverTarget === 'theory'" type="button"
+          :disabled="solverBusy || affixLibrarySession.busy.value" @click="solveLibraryOpen = true"
+          :title="affixLibrarySession.error.value || activeLibrary.name">
+          <ArcadeIcon name="book" :size="16" />词条库<span> · {{ activeLibrary.name }}</span>
+        </button>
+        <select aria-label="当前流程" :value="workspace.flowId" :disabled="solverBusy || workspace.switching"
+          @change="workspace.selectFlow(($event.target as HTMLSelectElement).value)">
+          <option v-for="flow in workspace.flows" :key="flow.id" :value="flow.id">{{ flow.name }}</option>
+        </select>
+      </div>
+    </div>
+    <p v-if="workspace && (workspace.notice || affixLibrarySession.error.value)" class="ag-toast" role="status">
+      {{ workspace.notice || affixLibrarySession.error.value }}
+    </p>
+    <p v-if="!workspace" class="hint tab-intro">{{ analysisTabs.find(tab => tab.id === analysisTab)?.hint }}</p>
     <template v-if="analysisTab !== 'solve' || solverTarget === 'theory'">
-      <div class="library-bar">
+      <div v-if="!workspace" class="library-bar">
         <label for="analysis-library">词条库</label>
         <select id="analysis-library" :value="activeLibrary.id" :disabled="solverBusy || affixLibrarySession.busy.value" @change="selectLibrary">
           <option v-for="set in affixLibrarySession.snapshot.value.store.sets" :key="set.id" :value="set.id">{{ set.name }}</option>
@@ -3360,298 +3394,355 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
         <button type="button" class="ghost-btn" :disabled="solverBusy" @click="solveLibraryOpen = true">管理词条库</button>
         <span v-if="affixLibrarySession.error.value" role="alert">{{ affixLibrarySession.error.value }}</span>
       </div>
-      <AffixLibraryModal :open="solveLibraryOpen" :defaults="library.choices"
+      <AffixLibraryModal :arcade="!!workspace" :open="solveLibraryOpen" :defaults="library.choices"
         @close="solveLibraryOpen = false" />
     </template>
-    <details v-if="analysisTab === 'trial' || analysisTab === 'sweep' || (analysisTab === 'solve' && solverTarget === 'theory')" class="attribute-limits">
+    <details v-if="!workspace && (analysisTab === 'trial' || analysisTab === 'sweep' || (analysisTab === 'solve' && solverTarget === 'theory'))" class="attribute-limits">
       <summary>属性约束 · {{ attributeLimits.length ? attributeLimits.length + ' 项' : '不限' }}</summary>
       <p>筛选组合排行和理论求解结果。事件按当前角色当次出手的面板判断。单槽和手动试算仍可查看未达标的结果。</p>
       <AttributeLimitEditor v-model="attributeLimits" :limit-events="limitEvents" :limit-fields="limitFields" />
     </details>
-
     <!-- ============ 词条分配模式 ============ -->
     <template v-if="sectionMode === 'allocation'">
       <template v-if="!hasEventMode">
-        <p class="hint empty-hint">请先在「招式流程」配置至少一条招式，再进行配装分析。</p>
+        <div v-if="workspace" class="ag-empty ag-panel">
+          <ArcadeIcon name="flow" :size="32" />
+          <strong>还没有可分析的招式</strong>
+          <button type="button" class="ag-primary" @click="workspace.navigate('flow')">去编排流程</button>
+        </div>
+        <p v-else class="hint empty-hint">请先在「招式流程」配置至少一条招式，再进行配装分析。</p>
       </template>
       <template v-else>
         <template v-if="analysisTab === 'benefits'">
-        <h3 class="block-title">全词条收益</h3>
-        <div class="benefit-step-row">
-          <span class="ctl-label">收益评估档位</span>
-          <button
-            v-for="step in [1, 4, 6, 10]"
-            :key="`step-${step}`"
-            type="button"
-            class="chip"
-            :class="{ active: affixBenefitStep === step }"
-            @click="setAffixBenefitStep(step)"
-          >
-            +{{ step }} 档
-          </button>
-          <span class="ctl-spacer" />
-          <button type="button" class="ghost-btn" @click="runAffixBenefitOnly">重新计算收益</button>
-        </div>
-        <AffixBenefitTable
-          :table="affixBenefitTable"
-          :library="affixLibraryEntries"
-          :groups="library.groups"
-          :rolls-per-step="affixBenefitStep"
-          :loading="affixBenefitLoading"
-        />
-
+          <div :class="workspace ? 'ag-panel ag-benefits' : 'ag-contents'">
+            <div :class="workspace ? 'ag-head' : 'ag-contents'">
+              <template v-if="workspace">
+                <h3><i><ArcadeIcon name="stat" :size="19" /></i>词条收益</h3>
+                <InfoTip label="词条收益说明" :text="analysisTabs[0].hint" />
+                <span class="ag-context">{{ mainAgent?.name }} · {{ sourceLabel }}</span>
+              </template>
+              <h3 v-if="!workspace" class="block-title">全词条收益</h3>
+              <div class="benefit-step-row">
+                <span v-if="!workspace" class="ctl-label">收益评估档位</span>
+                <button
+                  v-for="step in [1, 4, 6, 10]"
+                  :key="`step-${step}`"
+                  type="button"
+                  class="chip"
+                  :class="{ active: affixBenefitStep === step }" :aria-pressed="affixBenefitStep === step"
+                  @click="setAffixBenefitStep(step)"
+                  >
+                  +{{ step }} 档
+                </button>
+                <span v-if="!workspace" class="ctl-spacer" />
+                <button v-if="!workspace" type="button" class="ghost-btn" @click="runAffixBenefitOnly">重新计算收益</button>
+              </div>
+            </div>
+            <AffixBenefitTable
+              :table="affixBenefitTable"
+              :library="affixLibraryEntries"
+              :groups="library.groups"
+              :rolls-per-step="affixBenefitStep"
+              :loading="affixBenefitLoading"
+            />
+            <footer v-if="workspace" class="ag-actions">
+              <small>每档独立评估 · 拖动表头分隔线可调整列宽</small>
+              <button type="button" class="ag-primary" :disabled="affixBenefitLoading" @click="runAffixBenefitOnly">重算收益</button>
+            </footer>
+          </div>
         </template>
         <template v-if="analysisTab === 'trial'">
-        <div class="benefit-step-row">
-          <h3 class="block-title">主属性组合试算</h3>
-          <span class="ctl-spacer" />
-          <button type="button" class="ghost-btn" @click="emit('open-import', mainSlotIndex)">打开角色导入</button>
-        </div>
-        <template v-if="combinedMainStatPreview">
-          <div class="combined-main-stat-card">
-            <header class="combined-main-stat-card__header">
-              <h5>组合试算</h5>
-              <button type="button" class="reset-combination-btn" @click="resetCombinedMainStatDraft">
-                重置为当前
-              </button>
-            </header>
-
-            <div class="main-stat-stack main-stat-stack--current">
-              <p class="main-stat-stack-title">当前主属性</p>
-              <ul class="main-stat-stack-list">
-                <li>
-                  <span class="main-stat-slot-badge">4</span>
-                  <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.slot4 }}</span>
-                </li>
-                <li>
-                  <span class="main-stat-slot-badge">5</span>
-                  <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.slot5 }}</span>
-                </li>
-                <li>
-                  <span class="main-stat-slot-badge">6</span>
-                  <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.slot6 }}</span>
-                </li>
-                <li>
-                  <span class="main-stat-slot-badge">2</span>
-                  <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.twoPiece }}</span>
-                </li>
-              </ul>
-            </div>
-
-            <i class="combined-main-stat-arrow" aria-hidden="true">→</i>
-
-            <div class="main-stat-selects">
-              <label>
-                <span class="combined-main-stat-label">4号替换为</span>
-                <select v-model="combinedMainStatDraft.slot4MainStat">
-                  <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :disabled="!mainCandidates.slot4MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot4MainStat" :key="`alloc-draft-4-${opt.id}`" :value="opt.id">
-                    {{ opt.label }}
-                  </option>
-                </select>
-              </label>
-              <label>
-                <span class="combined-main-stat-label">5号替换为</span>
-                <select v-model="combinedMainStatDraft.slot5MainStat">
-                  <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :disabled="!mainCandidates.slot5MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot5MainStat" :key="`alloc-draft-5-${opt.id}`" :value="opt.id">
-                    {{ opt.label }}
-                  </option>
-                </select>
-              </label>
-              <label>
-                <span class="combined-main-stat-label">6号替换为</span>
-                <select v-model="combinedMainStatDraft.slot6MainStat">
-                  <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :disabled="!mainCandidates.slot6MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot6MainStat" :key="`alloc-draft-6-${opt.id}`" :value="opt.id">
-                    {{ opt.label }}
-                  </option>
-                </select>
-              </label>
-              <label class="main-stat-two-piece-field">
-                <span class="combined-main-stat-label">2件套替换为</span>
-                <EquipPickerModal
-                  v-model:open="combinedTwoPiecePickerOpen"
-                  title="选择 2 件套"
-                  description="可不佩戴；与 4 件套同套时不重复计入"
-                  search-placeholder="搜索驱动盘…"
-                  :items="(trialTwoPieces as unknown as Array<Record<string, unknown>>)"
-                  allow-none
-                  none-label="不佩戴"
-                  :selected-id="combinedMainStatDraftTwoPieceId"
-                  :selected-label="resolveTwoPieceLabel(combinedMainStatDraftTwoPieceId)"
-                  :selected-avatar="resolveTwoPieceAvatar(combinedMainStatDraftTwoPieceId)"
-                  @select="selectCombinedTwoPiece"
-                />
-              </label>
-            </div>
-
-            <div class="combined-result">
-              <span>总伤害变化</span>
-              <p v-if="mainStatEventScopeHint" class="hint combined-result-scope">{{ mainStatEventScopeHint }}</p>
-              <strong :class="combinedMainStatPreview.damageDelta >= 0 ? 'pos' : 'neg'">
-                <template v-if="combinedMainStatPreview.unchanged">与当前相同</template>
-                <template v-else>
-                  {{ formatDelta(combinedMainStatPreview.damageDelta) }}
-                  （{{ formatPercent(combinedMainStatPreview.percentDelta) }}）
-                </template>
-              </strong>
-              <p class="hint combined-result-detail">
-                当前 {{ formatNumber(combinedMainStatPreview.baseDamage) }}
-                → 试算 {{ formatNumber(combinedMainStatPreview.proposedDamage) }}
-                {{ combinedMainStatPreview.note }}
-              </p>
-            </div>
-          </div>
-
-          <section class="ranking-slot-filter">
-            <header class="ranking-slot-filter-header">
-              <h5>限定组合计算范围</h5>
-              <span class="hint">将计算 {{ rankingComboCount }} 种组合（不含当前配置）</span>
-            </header>
-            <div class="ranking-slot-filter-group">
-              <div class="ranking-slot-filter-row ranking-slot-filter-row--select">
-                <span class="ranking-slot-filter-label">2件套</span>
-                <div class="ranking-two-piece-picker">
-                  <EquipPickerModal
-                    v-model:open="rankingTwoPiecePickerOpen"
-                    title="选择 2 件套"
-                    description="单选，替换当前 2 件套数值参与排行计算"
-                    search-placeholder="搜索驱动盘…"
-                    :items="(trialTwoPieces as unknown as Array<Record<string, unknown>>)"
-                    allow-none
-                    none-label="不佩戴"
-                    :selected-id="rankingTwoPieceId"
-                    :selected-label="resolveTwoPieceLabel(rankingTwoPieceId)"
-                    :selected-avatar="resolveTwoPieceAvatar(rankingTwoPieceId)"
-                    @select="selectRankingTwoPiece"
-                  />
-                </div>
-                <span class="hint">单选，替换当前 2 件套数值参与排行计算</span>
+          <GearLayout :arcade="!!workspace" settings="主属性试算" title="配装试算"
+            :context="mainAgent?.name + ' · 原配装 · 当前流程全部事件'" :hint="analysisTabs[1].hint"
+            summary="4 / 5 / 6 号位 · 两件套">
+            <template #settings="{ close }">
+              <div v-if="!workspace || !combinedMainStatPreview" class="benefit-step-row">
+                <h3 v-if="!workspace" class="block-title">主属性组合试算</h3>
+                <span class="ctl-spacer" />
+                <button type="button" class="ghost-btn" @click="close(); emit('open-import', mainSlotIndex)">打开角色导入</button>
               </div>
-              <div class="ranking-slot-filter-row">
-                <span class="ranking-slot-filter-label">4号</span>
-                <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(4)">全选</button>
-                <button
-                  v-for="opt in mainCandidates.slot4MainStat"
-                  :key="`alloc-rank-4-${opt.id}`"
-                  type="button"
-                  class="chip chip--compact"
-                  :class="{ active: isRankingSlotOptionSelected(4, opt.id) }"
-                  @click="toggleRankingSlotOption(4, opt.id)"
-                >
-                  {{ opt.label }}
-                </button>
-              </div>
-              <div class="ranking-slot-filter-row">
-                <span class="ranking-slot-filter-label">5号</span>
-                <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(5)">全选</button>
-                <button
-                  v-for="opt in mainCandidates.slot5MainStat"
-                  :key="`alloc-rank-5-${opt.id}`"
-                  type="button"
-                  class="chip chip--compact"
-                  :class="{ active: isRankingSlotOptionSelected(5, opt.id) }"
-                  @click="toggleRankingSlotOption(5, opt.id)"
-                >
-                  {{ opt.label }}
-                </button>
-              </div>
-              <div class="ranking-slot-filter-row">
-                <span class="ranking-slot-filter-label">6号</span>
-                <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(6)">全选</button>
-                <button
-                  v-for="opt in mainCandidates.slot6MainStat"
-                  :key="`alloc-rank-6-${opt.id}`"
-                  type="button"
-                  class="chip chip--compact"
-                  :class="{ active: isRankingSlotOptionSelected(6, opt.id) }"
-                  @click="toggleRankingSlotOption(6, opt.id)"
-                >
-                  {{ opt.label }}
-                </button>
-              </div>
-            </div>
-          </section>
-
-          <div class="lazy-action-row combined-rankings-action">
-            <button
-              type="button"
-              class="chip"
-              :disabled="combinedMainStatRankingsLoading || !comboBaselineCounts || rankingComboCount <= 0"
-              @click="loadCombinedMainStatRankings"
-            >
-              {{
-                combinedMainStatRankingsLoading
-                  ? '排行计算中…'
-                  : showCombinedMainStatRankings
-                    ? '重新计算组合排行'
-                    : '计算组合排行'
-              }}
-            </button>
-            <p v-if="showCombinedMainStatRankings && mainCombo.rankingNote">{{ mainCombo.rankingNote }}</p>
-            <button
-              v-if="showCombinedMainStatRankings && combinedRankingsExpanded && combinedMainStatRankings.length"
-              type="button"
-              class="chip"
-              @click="collapseCombinedMainStatRankings"
-            >
-              收起排行
-            </button>
-            <button
-              v-else-if="showCombinedMainStatRankings && combinedMainStatRankings.length"
-              type="button"
-              class="chip"
-              @click="expandCombinedMainStatRankings"
-            >
-              展开排行（{{ combinedMainStatRankings.length }} 条）
-            </button>
-            <span v-if="!showCombinedMainStatRankings" class="hint">
-              可先限定 4/5/6 候选与 2 件套再计算，减少运算量。
-            </span>
-          </div>
-
-          <div
-            v-if="showCombinedMainStatRankings && combinedRankingsExpanded && combinedMainStatRankings.length"
-            class="table-wrap combined-main-stat-table"
-          >
-            <table>
-              <thead>
-                <tr>
-                  <th>4 / 5 / 6 主属性组合</th>
-                  <th>伤害差值</th>
-                  <th>百分比差值</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="row in combinedMainStatRankings"
-                  :key="`alloc-${row.slot4}-${row.slot5}-${row.slot6}`"
-                >
-                  <td>{{ row.summaryLabel }}</td>
-                  <td :class="row.damageDelta >= 0 ? 'pos' : 'neg'">{{ formatDelta(row.damageDelta) }}</td>
-                  <td :class="row.percentDelta >= 0 ? 'pos' : 'neg'">{{ formatPercent(row.percentDelta) }}</td>
-                  <td>
-                    <button type="button" class="chip chip--compact" @click="applyCombinedMainStatRanking(row)">
-                      填入试算
+              <template v-if="combinedMainStatPreview">
+                <div class="combined-main-stat-card">
+                  <header class="combined-main-stat-card__header">
+                    <h5 v-if="!workspace">组合试算</h5>
+                    <button type="button" class="reset-combination-btn" @click="resetCombinedMainStatDraft">
+                      重置为当前
                     </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </template>
-        <p v-else class="hint">{{ comboUnavailableReason || '配置招式流程后即可试算主属性组合。' }}</p>
+                    <button v-if="workspace" type="button" class="ghost-btn" @click="close(); emit('open-import', mainSlotIndex)">角色导入 ↗</button>
+                  </header>
 
+                  <div class="main-stat-stack main-stat-stack--current">
+                    <p class="main-stat-stack-title">当前主属性</p>
+                    <ul class="main-stat-stack-list">
+                      <li>
+                        <span class="main-stat-slot-badge">4</span>
+                        <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.slot4 }}</span>
+                      </li>
+                      <li>
+                        <span class="main-stat-slot-badge">5</span>
+                        <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.slot5 }}</span>
+                      </li>
+                      <li>
+                        <span class="main-stat-slot-badge">6</span>
+                        <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.slot6 }}</span>
+                      </li>
+                      <li>
+                        <span class="main-stat-slot-badge">2</span>
+                        <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.twoPiece }}</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <i class="combined-main-stat-arrow" aria-hidden="true">→</i>
+
+                  <div class="main-stat-selects">
+                    <label>
+                      <span class="combined-main-stat-label">4号替换为</span>
+                      <select v-model="combinedMainStatDraft.slot4MainStat">
+                        <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :disabled="!mainCandidates.slot4MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot4MainStat" :key="`alloc-draft-4-${opt.id}`" :value="opt.id">
+                          {{ opt.label }}
+                        </option>
+                      </select>
+                    </label>
+                    <label>
+                      <span class="combined-main-stat-label">5号替换为</span>
+                      <select v-model="combinedMainStatDraft.slot5MainStat">
+                        <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :disabled="!mainCandidates.slot5MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot5MainStat" :key="`alloc-draft-5-${opt.id}`" :value="opt.id">
+                          {{ opt.label }}
+                        </option>
+                      </select>
+                    </label>
+                    <label>
+                      <span class="combined-main-stat-label">6号替换为</span>
+                      <select v-model="combinedMainStatDraft.slot6MainStat">
+                        <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :disabled="!mainCandidates.slot6MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot6MainStat" :key="`alloc-draft-6-${opt.id}`" :value="opt.id">
+                          {{ opt.label }}
+                        </option>
+                      </select>
+                    </label>
+                    <label class="main-stat-two-piece-field">
+                      <span class="combined-main-stat-label">2件套替换为</span>
+                      <EquipPickerModal :arcade="!!workspace" :use-dialog-host="!!workspace"
+                        v-model:open="combinedTwoPiecePickerOpen"
+                        title="选择 2 件套"
+                        description="可不佩戴；与 4 件套同套时不重复计入"
+                        search-placeholder="搜索驱动盘…"
+                        :items="(trialTwoPieces as unknown as Array<Record<string, unknown>>)"
+                        allow-none
+                        none-label="不佩戴"
+                        :selected-id="combinedMainStatDraftTwoPieceId"
+                        :selected-label="resolveTwoPieceLabel(combinedMainStatDraftTwoPieceId)"
+                        :selected-avatar="resolveTwoPieceAvatar(combinedMainStatDraftTwoPieceId)"
+                        @select="selectCombinedTwoPiece"
+                      />
+                    </label>
+                  </div>
+
+                  <div v-if="!workspace" class="combined-result">
+                    <span>总伤害变化</span>
+                    <p v-if="mainStatEventScopeHint" class="hint combined-result-scope">{{ mainStatEventScopeHint }}</p>
+                    <strong :class="combinedMainStatPreview.damageDelta >= 0 ? 'pos' : 'neg'">
+                      <template v-if="combinedMainStatPreview.unchanged">与当前相同</template>
+                      <template v-else>
+                        {{ formatDelta(combinedMainStatPreview.damageDelta) }}
+                        （{{ formatPercent(combinedMainStatPreview.percentDelta) }}）
+                      </template>
+                    </strong>
+                    <p class="hint combined-result-detail">
+                      当前 {{ formatNumber(combinedMainStatPreview.baseDamage) }}
+                      → 试算 {{ formatNumber(combinedMainStatPreview.proposedDamage) }}
+                      {{ combinedMainStatPreview.note }}
+                    </p>
+                  </div>
+                </div>
+                <GearDisclosure :arcade="!!workspace" flat wide title="限定排行范围" :summary="rankingComboCount + ' 种组合'">
+                  <section class="ranking-slot-filter">
+                    <header class="ranking-slot-filter-header">
+                      <h5>限定组合计算范围</h5>
+                      <span class="hint">将计算 {{ rankingComboCount }} 种组合（不含当前配置）</span>
+                    </header>
+                    <div class="ranking-slot-filter-group">
+                      <div class="ranking-slot-filter-row ranking-slot-filter-row--select">
+                        <span class="ranking-slot-filter-label">2件套</span>
+                        <div class="ranking-two-piece-picker">
+                          <EquipPickerModal :arcade="!!workspace" :use-dialog-host="!!workspace"
+                            v-model:open="rankingTwoPiecePickerOpen"
+                            title="选择 2 件套"
+                            description="单选，替换当前 2 件套数值参与排行计算"
+                            search-placeholder="搜索驱动盘…"
+                            :items="(trialTwoPieces as unknown as Array<Record<string, unknown>>)"
+                            allow-none
+                            none-label="不佩戴"
+                            :selected-id="rankingTwoPieceId"
+                            :selected-label="resolveTwoPieceLabel(rankingTwoPieceId)"
+                            :selected-avatar="resolveTwoPieceAvatar(rankingTwoPieceId)"
+                            @select="selectRankingTwoPiece"
+                          />
+                        </div>
+                        <span class="hint">单选，替换当前 2 件套数值参与排行计算</span>
+                      </div>
+                      <div class="ranking-slot-filter-row">
+                        <span class="ranking-slot-filter-label">4号</span>
+                        <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(4)">全选</button>
+                        <button
+                          v-for="opt in mainCandidates.slot4MainStat"
+                          :key="`alloc-rank-4-${opt.id}`"
+                          type="button"
+                          class="chip chip--compact"
+                          :class="{ active: isRankingSlotOptionSelected(4, opt.id) }"
+                          @click="toggleRankingSlotOption(4, opt.id)"
+                        >
+                          {{ opt.label }}
+                        </button>
+                      </div>
+                      <div class="ranking-slot-filter-row">
+                        <span class="ranking-slot-filter-label">5号</span>
+                        <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(5)">全选</button>
+                        <button
+                          v-for="opt in mainCandidates.slot5MainStat"
+                          :key="`alloc-rank-5-${opt.id}`"
+                          type="button"
+                          class="chip chip--compact"
+                          :class="{ active: isRankingSlotOptionSelected(5, opt.id) }"
+                          @click="toggleRankingSlotOption(5, opt.id)"
+                        >
+                          {{ opt.label }}
+                        </button>
+                      </div>
+                      <div class="ranking-slot-filter-row">
+                        <span class="ranking-slot-filter-label">6号</span>
+                        <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(6)">全选</button>
+                        <button
+                          v-for="opt in mainCandidates.slot6MainStat"
+                          :key="`alloc-rank-6-${opt.id}`"
+                          type="button"
+                          class="chip chip--compact"
+                          :class="{ active: isRankingSlotOptionSelected(6, opt.id) }"
+                          @click="toggleRankingSlotOption(6, opt.id)"
+                        >
+                          {{ opt.label }}
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+
+                </GearDisclosure>
+                <GearLimits v-if="workspace" v-model="attributeLimits" :events="limitEvents" :fields="limitFields" :disabled="solverBusy" />
+              </template>
+              <p v-else :class="workspace ? 'ag-empty' : 'hint'">{{ comboUnavailableReason || '配置招式流程后即可试算主属性组合。' }}</p>
+            </template>
+            <template #actions v-if="workspace && combinedMainStatPreview">
+              <small>仅试算，保留原配装</small>
+              <button
+                type="button"
+                class="ag-primary"
+                :disabled="combinedMainStatRankingsLoading || !comboBaselineCounts || rankingComboCount <= 0"
+                @click="loadCombinedMainStatRankings"
+              >
+                {{
+                  combinedMainStatRankingsLoading
+                    ? '排行计算中…'
+                    : showCombinedMainStatRankings
+                      ? '重新计算组合排行'
+                      : '计算组合排行'
+                }}
+              </button>
+            </template>
+            <template #default>
+              <template v-if="combinedMainStatPreview">
+                <template v-if="workspace">
+                  <LoadoutOverview :baseline="combinedMainStatPreview.baseDamage" :damage="combinedMainStatPreview.proposedDamage" />
+                  <div class="ag-trial-info">
+                    <strong>{{ combinedMainStatPreview.unchanged ? '与当前配装相同' : '总伤害变化 ' + formatDelta(combinedMainStatPreview.damageDelta) }}</strong>
+                    <span>{{ combinedMainStatPreview.note || mainStatEventScopeHint }}</span>
+                  </div>
+                </template>
+                <div class="lazy-action-row combined-rankings-action">
+                  <h4 v-if="workspace" class="ag-label">组合排行</h4>
+                  <button v-if="!workspace"
+                    type="button"
+                    class="chip"
+                    :disabled="combinedMainStatRankingsLoading || !comboBaselineCounts || rankingComboCount <= 0"
+                    @click="loadCombinedMainStatRankings"
+                  >
+                    {{
+                      combinedMainStatRankingsLoading
+                        ? '排行计算中…'
+                        : showCombinedMainStatRankings
+                          ? '重新计算组合排行'
+                          : '计算组合排行'
+                    }}
+                  </button>
+                  <p v-if="showCombinedMainStatRankings && mainCombo.rankingNote">{{ mainCombo.rankingNote }}</p>
+                  <button
+                    v-if="showCombinedMainStatRankings && combinedRankingsExpanded && combinedMainStatRankings.length"
+                    type="button"
+                    class="chip"
+                    @click="collapseCombinedMainStatRankings"
+                    >
+                      收起排行
+                  </button>
+                  <button
+                    v-else-if="showCombinedMainStatRankings && combinedMainStatRankings.length"
+                    type="button"
+                    class="chip"
+                    @click="expandCombinedMainStatRankings"
+                    >
+                    展开排行（{{ combinedMainStatRankings.length }} 条）
+                  </button>
+                  <span v-if="!showCombinedMainStatRankings" class="hint">
+                    可先限定 4/5/6 候选与 2 件套再计算，减少运算量。
+                  </span>
+                </div>
+
+                <div
+                  v-if="showCombinedMainStatRankings && combinedRankingsExpanded && combinedMainStatRankings.length"
+                  class="table-wrap combined-main-stat-table"
+                >
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>4 / 5 / 6 主属性组合</th>
+                        <th>伤害差值</th>
+                        <th>百分比差值</th>
+                        <th>操作</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr
+                        v-for="row in combinedMainStatRankings"
+                        :class="{ 'ag-picked': workspace && row.slot4 === combinedMainStatDraft.slot4MainStat &&
+                      row.slot5 === combinedMainStatDraft.slot5MainStat && row.slot6 === combinedMainStatDraft.slot6MainStat &&
+                      rankingTwoPieceId === combinedMainStatDraftTwoPieceId }"
+                        :key="`alloc-${row.slot4}-${row.slot5}-${row.slot6}`"
+                      >
+                        <td>{{ row.summaryLabel }}</td>
+                        <td :class="row.damageDelta >= 0 ? 'pos' : 'neg'">{{ formatDelta(row.damageDelta) }}</td>
+                        <td :class="row.percentDelta >= 0 ? 'pos' : 'neg'">{{ formatPercent(row.percentDelta) }}</td>
+                        <td>
+                          <button type="button" class="chip chip--compact" @click="applyCombinedMainStatRanking(row)">
+                            填入试算
+                          </button>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </template>
+              <p v-else class="hint">{{ comboUnavailableReason || '配置招式流程后即可试算主属性组合。' }}</p>
+            </template>
+          </GearLayout>
         </template>
         <template v-if="analysisTab === 'solve'">
-          <div class="solver-head">
+          <div v-if="!workspace" class="solver-head">
             <div class="solver-switch" aria-label="求解目标">
               <button
                 type="button"
                 :aria-pressed="solverTarget === 'theory'"
                 :disabled="solverBusy"
                 @click="solverTarget = 'theory'"
-              >
-                理论求解
+                >
+                  理论求解
               </button>
               <button
                 type="button"
@@ -3659,261 +3750,276 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 :aria-pressed="solverTarget === 'inventory'"
                 :disabled="solverBusy"
                 @click="solverTarget = 'inventory'"
-              >
-                库存求解
+                >
+                  库存求解
               </button>
             </div>
             <span class="hint">{{
               solverTarget === 'inventory' ? '整队分配真实盘 · 确认后应用' : '当前角色 · 仅试算，不改穿戴'
             }}</span>
           </div>
-          <details v-if="optimizerFlows && optimizerFlows.length > 1" class="theory-loadout">
-            <summary>参与流程 · {{ 1 + extraFlowIds.length }} 条流程</summary>
-            <p>按各流程相对原配装的提升率加权。库存求解和理论求解共用此选择，事件约束只限制当前流程。</p>
-            <div v-for="flow in optimizerFlows" :key="flow.id" class="theory-controls">
-              <label v-if="flow.current">{{ flow.name }}（当前）</label>
-              <label v-else
-                ><input v-model="extraFlowIds" type="checkbox" :value="flow.id" /> {{ flow.name }}</label
-              >
-              <label v-if="extraFlowIds.length && (flow.current || extraFlowIds.includes(flow.id))">
-                权重
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  :value="flowWeights.get(flow.id) ?? 1"
-                  @input="setWeight(flow.id, $event)"
-                />
-              </label>
-            </div>
-          </details>
           <template v-if="solverTarget === 'theory'">
-            <section class="solver-settings">
-              <details class="mode-help" :data-mode="solveMode">
-                <summary><span aria-hidden="true">?</span>三种求解方式有什么区别？</summary>
-                <table aria-label="理论求解方式对比">
-                  <thead>
-                    <tr>
-                      <th scope="col">对比项</th>
-                      <th v-for="(name, mode) in theoryModeNames" :key="mode" scope="col">{{ name }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr><th scope="row">套装</th><td>保留</td><td>保留</td><td>重选或锁定</td></tr>
-                    <tr><th scope="row">4 / 5 / 6 号位主属性</th><td>保留</td><td>保留</td><td>重选</td></tr>
-                    <tr><th scope="row">副词条</th><td>保留并追加</td><td>全部重分</td><td>全部重分</td></tr>
-                    <tr><th scope="row">总词条数</th><td>新增预算</td><td>全部预算</td><td>全部预算</td></tr>
-                    <tr><th scope="row">主副属性冲突</th><td>不扣预算</td><td>按设置扣除</td><td>按设置扣除</td></tr>
-                    <tr><th scope="row">音擎</th><td>保留</td><td>保留</td><td>保留</td></tr>
-                    <tr><th scope="row">仅导入面板</th><td>可用</td><td>不可用</td><td>不可用</td></tr>
-                  </tbody>
-                </table>
-                <p>例如已有 25 条副词条，填 30 时，追加词条会保留这 25 条，再分配 30 条。另两种方式从 30 条里扣除冲突占用，再分配剩余的副词条。</p>
-              </details>
-              <div class="choice-grid">
-                <button type="button" :aria-pressed="!replacing" :disabled="solverBusy" @click="solveMode = 'append'">
-                  <strong>追加词条</strong>
-                  <span>保留当前配装，仅追加已启用的副词条。</span>
-                </button>
-                <button type="button" :aria-pressed="solveMode === 'reallocate'" :disabled="solverBusy" @click="solveMode = 'reallocate'">
-                  <strong>重新分配</strong>
-                  <span>固定套装与主属性，重新选择全部副词条。</span>
-                </button>
-                <button type="button" :aria-pressed="rebuild" :disabled="solverBusy" @click="solveMode = 'rebuild'">
-                  <strong>重建配装</strong>
-                  <span>重选四件套、两件套和 4 / 5 / 6 号位主属性，再分配词条。</span>
-                </button>
-              </div>
-              <label v-if="replacing" class="field conflict-cost">
-                <span>主副属性冲突时，每个主属性占用的副词条数</span>
-                <input type="number" min="0" max="20" :disabled="solverBusy" :value="gameAffixSettings.extraCost"
-                  @change="setGameExtraCost(($event.target as HTMLInputElement).valueAsNumber)" />
-              </label>
-              <div v-if="rebuild" class="theory-controls sets-row">
-                <label v-for="kind in ['four', 'two'] as const" :key="kind" class="field">
-                  <span>{{ kind === 'four' ? '四件套' : '两件套' }}</span>
-                  <select
-                    :value="kind === 'four' ? theoryFour : theoryTwo"
-                    :disabled="solverBusy"
-                    @change="kind === 'four' ? theoryFour = ($event.target as HTMLSelectElement).value : theoryTwo = ($event.target as HTMLSelectElement).value"
-                  >
-                    <option value="">自动选择</option>
-                    <option
-                      v-for="d in availableSets[kind]"
-                      :key="d.id"
-                      :value="d.id"
-                      :disabled="d.id === (kind === 'four' ? theoryTwo : theoryFour)"
-                    >
-                      {{ d.name
-                      }}{{
-                        d.id === (kind === 'four' ? mainSlot.fourPieceDriveDiscId : mainSlot.twoPieceDriveDiscId)
-                          ? '（当前）'
-                          : ''
-                      }}
-                    </option>
-                  </select>
-                </label>
-              </div>
-
-              <div class="alloc-input-row alloc-fields">
-                <label class="field">
-                  <span>总词条数</span>
-                  <input
-                    :disabled="solverBusy"
-                    v-model.lazy.number="affixAllocTotalRolls"
-                    type="number"
-                    min="1"
-                    max="60"
-                    step="1"
-                  />
-                </label>
-                <label class="field">
-                  <span>搜索预设</span>
-                  <select
-                    :disabled="solverBusy"
-                    :value="affixSearchSettings.preset"
-                    @change="onAffixSearchPresetChange"
-                  >
-                    <option v-for="presetId in SEARCH_PRESET_ORDER" :key="presetId" :value="presetId">
-                      {{ AFFIX_SEARCH_PRESET_LABELS[presetId] }}
-                    </option>
-                  </select>
-                </label>
-                <button
-                  :disabled="solverBusy"
-                  type="button"
-                  class="ghost-btn"
-                  @click="affixSearchAdvancedOpen = true"
-                >
-                  高级设置
-                </button>
-              </div>
-            </section>
-            <div class="solve-actions">
-              <div>
-                <b>{{ ruleName }}</b>
-                <p class="hint">冲击力、异常掌控和能量回复变化不会自动调整失衡、异常触发和出手次数。</p>
-              </div>
-              <button
-                v-if="solverBusy"
-                type="button"
-                class="ghost-btn"
-                @click="theoryRunning ? stopTheory() : abortAffixAllocation()"
-              >
-                停止求解
-              </button>
-              <button
-                v-else
-                type="button"
-                class="solve-primary"
-                :disabled="!!solverIssue"
-                @click="startLoadoutSolve"
-              >
-                开始求解
-              </button>
-            </div>
-            <p class="hint" v-if="solverIssue" role="status">{{ solverIssue }}</p>
-            <template v-if="replacing">
-              <p v-if="theoryRunning" role="status">正在求解{{ theoryModeNames[solveMode] }}…</p>
-              <p v-if="theoryError" class="err">{{ theoryError }}</p>
-              <section v-if="theoryResult" class="loadout-result">
-                <h3>
-                  求解结果 <span>{{ ruleName }} · {{ theoryResult.used }} 档</span>
-                </h3>
-                <LoadoutOverview
-                  :baseline="theoryResult.baseline"
-                  :damage="theoryResult.total"
-                  :score="theoryResult.flowScore"
-                />
-                <p>
-                  四件套 · {{ resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId) }} →
-                  <b>{{ theoryResult.four }}</b>
-                </p>
-                <p>
-                  两件套 · {{ resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId) }} → <b>{{ theoryResult.two }}</b>
-                </p>
-                <p v-if="theoryResult.searchStats" class="hint">
-                  套装优化 {{ theoryResult.searchStats.setRounds }} 轮 ·
-                  交叉比较 {{ theoryResult.searchStats.crossPairs }} 组次 ·
-                  试分配 {{ theoryResult.searchStats.refits }} 次 ·
-                  累计精修 {{ theoryResult.searchStats.polishPasses }} 轮
-                </p>
-                <p v-if="theoryResult.truncated" class="hint">预算内最佳，搜索未完成</p>
-                <p class="hint">{{ describeAttributes(theoryResult) }}</p>
-                <LoadoutChanges v-bind="theoryResult.panels" :fields="limitFields" />
-                <div class="loadout-rows">
-                  <div v-for="row in theoryResult.rows" :key="row.entry.id">
-                    <small>{{ row.entry.group }}</small
-                    ><span>{{ row.entry.label }}</span
-                    ><b>× {{ row.rolls }}</b>
+            <GearLayout v-model:drawer="solverDrawer" :arcade="!!workspace" settings="求解条件" title="理论求解结果" :busy="solverBusy"
+              :context="mainAgent?.name + ' · ' + theoryModeNames[solveMode]" :target="inventoryBridge ? 'theory' : undefined"
+              :summary="theoryModeNames[solveMode] + ' · ' + affixAllocTotalRolls + ' 条'" @switch="solverTarget = $event">
+              <template #tools><span class="ag-tag">仅试算</span></template>
+              <template #help>
+                <GearDisclosure :arcade="!!workspace" help title="求解方式说明" class="mode-help" :data-mode="solveMode">
+                  <template #label><span aria-hidden="true">?</span>三种求解方式有什么区别？</template>
+                  <table aria-label="理论求解方式对比">
+                    <thead>
+                      <tr>
+                        <th scope="col">对比项</th>
+                        <th v-for="(name, mode) in theoryModeNames" :key="mode" scope="col">{{ name }}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr><th scope="row">套装</th><td>保留</td><td>保留</td><td>重选或锁定</td></tr>
+                      <tr><th scope="row">4 / 5 / 6 号位主属性</th><td>保留</td><td>保留</td><td>重选</td></tr>
+                      <tr><th scope="row">副词条</th><td>保留并追加</td><td>全部重分</td><td>全部重分</td></tr>
+                      <tr><th scope="row">总词条数</th><td>新增预算</td><td>全部预算</td><td>全部预算</td></tr>
+                      <tr><th scope="row">主副属性冲突</th><td>不扣预算</td><td>按设置扣除</td><td>按设置扣除</td></tr>
+                      <tr><th scope="row">音擎</th><td>保留</td><td>保留</td><td>保留</td></tr>
+                      <tr><th scope="row">仅导入面板</th><td>可用</td><td>不可用</td><td>不可用</td></tr>
+                    </tbody>
+                  </table>
+                  <p>例如已有 25 条副词条，填 30 时，追加词条会保留这 25 条，再分配 30 条。另两种方式从 30 条里扣除冲突占用，再分配剩余的副词条。</p>
+                </GearDisclosure>
+              </template>
+              <template #settings>
+                <section class="solver-settings">
+                  <div class="choice-grid">
+                    <button type="button" :aria-pressed="!replacing" :disabled="solverBusy" @click="solveMode = 'append'">
+                      <strong>追加词条</strong>
+                      <span>保留当前配装，仅追加已启用的副词条。</span>
+                    </button>
+                    <button type="button" :aria-pressed="solveMode === 'reallocate'" :disabled="solverBusy" @click="solveMode = 'reallocate'">
+                      <strong>重新分配</strong>
+                      <span>固定套装与主属性，重新选择全部副词条。</span>
+                    </button>
+                    <button type="button" :aria-pressed="rebuild" :disabled="solverBusy" @click="solveMode = 'rebuild'">
+                      <strong>重建配装</strong>
+                      <span>重选四件套、两件套和 4 / 5 / 6 号位主属性，再分配词条。</span>
+                    </button>
                   </div>
+                  <p v-if="workspace" class="ag-method">
+                    {{ rebuild ? '可重选套装、4–6 号主属性和副词条。' : replacing ? '保留套装和主属性，重新分配副词条。' : '保留已有词条，只分配新增的副词条。' }}
+                  </p>
+                  <label v-if="replacing" class="field conflict-cost">
+                    <span>{{ workspace ? '主副冲突占用 / 每处' : '主副属性冲突时，每个主属性占用的副词条数' }}</span>
+                    <input type="number" min="0" max="20" :disabled="solverBusy" :value="gameAffixSettings.extraCost"
+                      @change="setGameExtraCost(($event.target as HTMLInputElement).valueAsNumber)" />
+                  </label>
+                  <div v-if="rebuild" class="theory-controls sets-row">
+                    <label v-for="kind in ['four', 'two'] as const" :key="kind" class="field">
+                      <span>{{ kind === 'four' ? '四件套' : '两件套' }}</span>
+                      <select
+                        :value="kind === 'four' ? theoryFour : theoryTwo"
+                        :disabled="solverBusy"
+                        @change="kind === 'four' ? theoryFour = ($event.target as HTMLSelectElement).value : theoryTwo = ($event.target as HTMLSelectElement).value"
+                      >
+                        <option value="">自动选择</option>
+                        <option
+                          v-for="d in availableSets[kind]"
+                          :key="d.id"
+                          :value="d.id"
+                          :disabled="d.id === (kind === 'four' ? theoryTwo : theoryFour)"
+                        >
+                          {{ d.name
+                          }}{{
+                            d.id === (kind === 'four' ? mainSlot.fourPieceDriveDiscId : mainSlot.twoPieceDriveDiscId)
+                              ? '（当前）'
+                              : ''
+                          }}
+                        </option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <div class="alloc-input-row alloc-fields">
+                    <label class="field">
+                      <span>{{ workspace && !replacing ? '新增词条数' : '总词条数' }}</span>
+                      <input
+                        :disabled="solverBusy"
+                        v-model.lazy.number="affixAllocTotalRolls"
+                        type="number"
+                        min="1"
+                        max="60"
+                        step="1"
+                      />
+                    </label>
+                    <label class="field">
+                      <span>搜索预设</span>
+                      <select
+                        :disabled="solverBusy"
+                        :value="affixSearchSettings.preset"
+                        @change="onAffixSearchPresetChange"
+                      >
+                        <option v-for="presetId in SEARCH_PRESET_ORDER" :key="presetId" :value="presetId">
+                          {{ AFFIX_SEARCH_PRESET_LABELS[presetId] }}
+                        </option>
+                      </select>
+                    </label>
+                    <button
+                      :disabled="solverBusy"
+                      type="button"
+                      class="ghost-btn"
+                      @click="affixSearchAdvancedOpen = true"
+                      >
+                        高级设置
+                    </button>
+                  </div>
+                </section>
+                <GearFlowWeights v-model="extraFlowIds" :flows="optimizerFlows" :weights="flowWeights"
+                  :busy="solverBusy" :arcade="!!workspace" @weight="setWeight" />
+                <GearLimits v-if="workspace" v-model="attributeLimits" :events="limitEvents" :fields="limitFields" :disabled="solverBusy" />
+              </template>
+              <template #actions>
+                <div class="solve-actions">
+                  <div>
+                    <b v-if="!workspace">{{ ruleName }}</b>
+                    <InfoTip v-else label="求解范围说明" text="冲击力、异常掌控和能量回复变化不会自动调整失衡、异常触发和出手次数。" />
+                    <small v-if="workspace">保留原配装</small>
+                    <p v-if="!workspace" class="hint">冲击力、异常掌控和能量回复变化不会自动调整失衡、异常触发和出手次数。</p>
+                  </div>
+                  <button
+                    v-if="solverBusy"
+                    type="button"
+                    class="ghost-btn"
+                    @click="theoryRunning ? stopTheory() : abortAffixAllocation()"
+                    >
+                      停止求解
+                  </button>
+                  <button
+                    v-else
+                    type="button"
+                    class="solve-primary"
+                    :disabled="!!solverIssue"
+                    @click="startLoadoutSolve"
+                    >
+                      开始求解
+                  </button>
                 </div>
-              </section>
-            </template>
-            <template v-else-if="showAllocationResult">
-              <div class="result-head" v-if="affixAllocResult && !affixAllocLoading && !affixAllocError">
-                <h3>
-                  求解结果 <span>{{ ruleName }}</span>
-                </h3>
-                <button type="button" class="ghost-btn" @click="affixAllocCollapsed = !affixAllocCollapsed">
-                  {{ affixAllocCollapsed ? '展开结果' : '收起结果' }}
-                </button>
-              </div>
-              <AffixAllocationResult
-                v-show="affixAllocLoading || !affixAllocCollapsed"
-                :result="affixAllocResult"
-                :library="affixAllocResultLibrary.length ? affixAllocResultLibrary : affixLibraryEntries"
-                :loading="affixAllocLoading"
-                :error="affixAllocError"
-                :progress="affixAllocProgress"
-                :stale="affixAllocResultStale"
-                :elapsed-ms="affixAllocElapsedMs"
-                :live-ms="affixAllocLoading ? affixAllocTickMs : null"
-              >
-                <template v-if="affixAllocResult && !affixAllocResultStale">
-                  <p class="hint">{{ describeAttributes(affixAllocResult) }}</p>
-                  <LoadoutChanges
-                    v-if="affixAllocResult.panels"
-                    v-bind="affixAllocResult.panels"
-                    :fields="limitFields"
-                  />
+              </template>
+              <template #default>
+                <div v-if="workspace && solverIssue" :class="showAllocationResult && !replacing ? 'ag-warning' : 'ag-empty'" role="status">
+                  <ArcadeIcon name="gear" :size="29" />
+                  <strong>{{ solverIssue }}</strong>
+                  <button v-if="!solverBusy && replacing && comboUnavailableReason" type="button" class="ag-primary" @click="emit('open-import', mainSlotIndex)">打开角色导入</button>
+                </div>
+                <p v-else-if="solverIssue" class="hint" role="status">{{ solverIssue }}</p>
+                <template v-if="replacing">
+                  <p v-if="theoryRunning" role="status">正在求解{{ theoryModeNames[solveMode] }}…</p>
+                  <p v-if="theoryError" class="err">{{ theoryError }}</p>
+                  <p v-if="workspace && !solverIssue && !theoryRunning && !theoryError && !theoryResult" class="ag-empty">设定预算后，点「开始求解」查看推荐配装。</p>
+                  <section v-if="theoryResult" class="loadout-result">
+                    <h3 v-if="!workspace">
+                      求解结果 <span>{{ ruleName }} · {{ theoryResult.used }} 档</span>
+                    </h3>
+                    <GearOutcome :arcade="!!workspace" changes
+                      :baseline="theoryResult.baseline" :damage="theoryResult.total" :score="theoryResult.flowScore">
+                      <template #notice>
+                        <p v-if="theoryResult.truncated" class="hint">预算内最佳，搜索未完成</p>
+                        <p class="hint">{{ describeAttributes(theoryResult) }}</p>
+                      </template>
+                      <template #search v-if="theoryResult.searchStats">
+                        <p v-if="theoryResult.searchStats" class="hint">
+                          套装优化 {{ theoryResult.searchStats.setRounds }} 轮 ·
+                          交叉比较 {{ theoryResult.searchStats.crossPairs }} 组次 ·
+                          试分配 {{ theoryResult.searchStats.refits }} 次 ·
+                          累计精修 {{ theoryResult.searchStats.polishPasses }} 轮
+                        </p>
+                      </template>
+                      <template #changes>
+                        <LoadoutChanges v-bind="theoryResult.panels" :fields="limitFields" :embedded="!!workspace" />
+                      </template>
+                      <div :class="workspace ? 'ag-sets' : 'ag-contents'">
+                        <p>
+                          四件套 · {{ resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId) }} →
+                          <b>{{ workspace ? resolveTwoPieceLabel(theoryResult.four) : theoryResult.four }}</b>
+                        </p>
+                        <p>
+                          两件套 · {{ resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId) }} → <b>{{ workspace ? resolveTwoPieceLabel(theoryResult.two) : theoryResult.two }}</b>
+                        </p>
+                      </div>
+                      <h4 v-if="workspace" class="ag-label">词条分配 · {{ theoryResult.used }} 档</h4>
+                      <div class="loadout-rows">
+                        <div v-for="row in theoryResult.rows" :key="row.entry.id">
+                          <small>{{ row.entry.group }}</small
+                          ><span>{{ row.entry.label }}</span
+                          ><meter v-if="workspace" min="0" :max="theoryResult.used || 1" :value="row.rolls" /><b>× {{ row.rolls }}</b>
+                        </div>
+                      </div>
+                    </GearOutcome>
+                  </section>
                 </template>
-              </AffixAllocationResult>
-              <div v-if="affixAllocResult && !affixAllocError && !affixAllocLoading" v-show="!affixAllocCollapsed">
-                <!--
-                  「收益曲线」做成面板行首标题（2026-10-01 用户口径），不再用 tab chip。
-                  原 alloc-subtabs 只剩这一个 tab，chip 行连同 affixAllocDetailTab 的 UI 一并去掉；
-                  状态量保留（曲线按需补算的 watch 仍在用），只不再渲染切换按钮。
-                -->
-                <template v-if="affixAllocDetailTab === 'curve'">
-                  <!-- 空数组也渲染：分组 chip 在面板里，选到「没有正收益条目」的组时得留个换回去的入口 -->
-                  <BenefitCurvePanel
-                    v-if="affixAllocCurveData"
-                    v-model:mode="affixAllocCurveMode"
-                    v-model:group="affixAllocCurveGroup"
-                    v-model:max-added="affixAllocCurveMaxRolls"
-                    :series="affixAllocCurveData"
-                    :groups="affixAllocCurveGroups"
-                    title="收益曲线"
-                  />
-                  <p v-if="affixAllocCurveData && !affixAllocCurveData.length" class="hint">
-                    本组没有正收益条目（0 收益与负收益不画）；换一组看看。
-                  </p>
-                  <p v-else-if="affixBenefitSeriesLoading" class="hint">
-                    收益曲线计算中…（首屏只算「+1 档」表，曲线按需补算）
-                  </p>
-                  <p v-else-if="!affixAllocCurveData" class="hint">暂无收益曲线数据。</p>
+                <template v-else-if="showAllocationResult">
+                  <div class="result-head" v-if="!workspace && affixAllocResult && !affixAllocLoading && !affixAllocError">
+                    <h3>
+                      求解结果 <span>{{ ruleName }}</span>
+                    </h3>
+                    <button type="button" class="ghost-btn" @click="affixAllocCollapsed = !affixAllocCollapsed">
+                      {{ affixAllocCollapsed ? '展开结果' : '收起结果' }}
+                    </button>
+                  </div>
+                  <AffixAllocationResult :arcade="!!workspace"
+                    v-show="workspace || affixAllocLoading || !affixAllocCollapsed"
+                    :result="affixAllocResult"
+                    :library="affixAllocResultLibrary.length ? affixAllocResultLibrary : affixLibraryEntries"
+                    :loading="affixAllocLoading"
+                    :error="affixAllocError"
+                    :progress="affixAllocProgress"
+                    :stale="affixAllocResultStale"
+                    :elapsed-ms="affixAllocElapsedMs"
+                    :live-ms="affixAllocLoading ? affixAllocTickMs : null"
+                  >
+                    <template v-if="affixAllocResult && !affixAllocResultStale">
+                      <p class="hint">{{ describeAttributes(affixAllocResult) }}</p>
+                    </template>
+                    <template #changes v-if="affixAllocResult?.panels && !affixAllocResultStale">
+                      <LoadoutChanges v-bind="affixAllocResult.panels" :fields="limitFields" :embedded="!!workspace" />
+                    </template>
+                    <template #curve>
+                      <template v-if="affixAllocDetailTab === 'curve'">
+                        <!-- 空数组也渲染：分组 chip 在面板里，选到「没有正收益条目」的组时得留个换回去的入口 -->
+                        <BenefitCurvePanel
+                          v-if="affixAllocCurveData"
+                          v-model:mode="affixAllocCurveMode"
+                          v-model:group="affixAllocCurveGroup"
+                          v-model:max-added="affixAllocCurveMaxRolls"
+                          :series="affixAllocCurveData"
+                          :groups="affixAllocCurveGroups"
+                          title="收益曲线"
+                        />
+                        <p v-if="affixAllocCurveData && !affixAllocCurveData.length" class="hint">
+                          本组没有正收益条目（0 收益与负收益不画）；换一组看看。
+                        </p>
+                        <p v-else-if="affixBenefitSeriesLoading" class="hint">
+                          收益曲线计算中…（首屏只算「+1 档」表，曲线按需补算）
+                        </p>
+                        <p v-else-if="!affixAllocCurveData" class="hint">暂无收益曲线数据。</p>
+                      </template>
+                    </template>
+                  </AffixAllocationResult>
                 </template>
-              </div>
-            </template>
-            <AffixSearchAdvancedModal
-              :open="affixSearchAdvancedOpen"
-              :params="affixSearchParams"
-              :mode="solveMode"
-              :preset="affixSearchSettings.preset"
-              @close="affixSearchAdvancedOpen = false"
-              @update="setAffixSearchCustom"
-            />
+                <p v-else-if="workspace && !solverIssue" class="ag-empty">设定新增词条数，点「开始求解」查看分配明细。</p>
+              </template>
+            </GearLayout>
+            <ArcadeLayer :inline="!workspace" :open="affixSearchAdvancedOpen" title="搜索高级设置"
+              icon="gear" kind="wide" @close="affixSearchAdvancedOpen = false">
+              <AffixSearchAdvancedModal :inline="!!workspace"
+                :open="affixSearchAdvancedOpen"
+                :params="affixSearchParams"
+                :mode="solveMode"
+                :preset="affixSearchSettings.preset"
+                @close="affixSearchAdvancedOpen = false"
+                @update="setAffixSearchCustom"
+              />
+              <template #footer>
+                <span>修改自动保存为自定义预设</span>
+                <button class="ag-primary" type="button" @click="affixSearchAdvancedOpen = false">完成</button>
+              </template>
+            </ArcadeLayer>
           </template>
         </template>
 
@@ -3921,964 +4027,1013 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
     </template>
     <!-- ============ 扫掠柱图模式（原逻辑） ============ -->
     <template v-else>
-    <div class="kind-mode-row" role="tablist" aria-label="最优词条伤害模式">
-      <span class="kind-mode-label">伤害模式</span>
-      <button
-        type="button"
-        role="tab"
-        class="chip"
-        :class="{ active: sweepDamageKind === 'direct' }"
-        :aria-selected="sweepDamageKind === 'direct'"
-        @click="setDamageKind('direct')"
-      >
-        直伤
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="chip"
-        :class="{ active: sweepDamageKind === 'anomaly' }"
-        :aria-selected="sweepDamageKind === 'anomaly'"
-        @click="setDamageKind('anomaly')"
-      >
-        异常
-      </button>
-      <span class="kind-mode-label">面板来源</span>
-      <button
-        type="button"
-        role="tab"
-        class="chip"
-        :class="{ active: sweepPanelSource === 'initial' }"
-        :aria-selected="sweepPanelSource === 'initial'"
-        title="初始面板下，当前角色按配装和扫掠词条试算，队友沿用各自激活的面板。"
-        @click="sweepPanelSource = 'initial'"
-      >
-        初始面板
-      </button>
-      <button
-        type="button"
-        role="tab"
-        class="chip"
-        :class="{ active: sweepPanelSource === 'imported' }"
-        :aria-selected="sweepPanelSource === 'imported'"
-        title="从角色配置中激活的局外面板开始，再叠加扫掠词条。"
-        @click="sweepPanelSource = 'imported'"
-      >
-        导入面板
-      </button>
-      <p v-if="!sweepDamageKind" class="hint kind-mode-hint">请先选择直伤或异常，再配置词条并开始计算。</p>
-    </div>
-
-    <template v-if="sweepDamageKind">
-    <div class="sweep-main-stats">
-      <div class="sweep-main-stats-head">
-        <span class="filter-label">4/5/6 号主属性（扫掠专用）</span>
-        <button
-          type="button"
-          class="ghost-btn"
-          :disabled="!sweepMainStatsEditable"
-          :title="sweepMainStatsEditable ? '重置为导入面板的 4/5/6' : '导入面板口径下固定按导入的 4/5/6，不可修改'"
-          @click="resetSweepMainStats"
-        >
-          重置为导入
-        </button>
-      </div>
-      <div class="main-stat-selects">
-        <label>
-          <span class="combined-main-stat-label">4号</span>
-          <select
-            :value="sweepMainStats.slot4MainStat"
-            :disabled="!sweepMainStatsEditable"
-            @change="setSweepMainStat('slot4MainStat', $event)"
-          >
-            <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :key="`sweep-4-${opt.id}`" :value="opt.id">
-              {{ opt.label }}
-            </option>
-          </select>
-        </label>
-        <label>
-          <span class="combined-main-stat-label">5号</span>
-          <select
-            :value="sweepMainStats.slot5MainStat"
-            :disabled="!sweepMainStatsEditable"
-            @change="setSweepMainStat('slot5MainStat', $event)"
-          >
-            <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :key="`sweep-5-${opt.id}`" :value="opt.id">
-              {{ opt.label }}
-            </option>
-          </select>
-        </label>
-        <label>
-          <span class="combined-main-stat-label">6号</span>
-          <select
-            :value="sweepMainStats.slot6MainStat"
-            :disabled="!sweepMainStatsEditable"
-            @change="setSweepMainStat('slot6MainStat', $event)"
-          >
-            <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :key="`sweep-6-${opt.id}`" :value="opt.id">
-              {{ opt.label }}
-            </option>
-          </select>
-        </label>
-      </div>
-      <InfoTip
-        v-if="sweepMainStatsEditable"
-        label="面板口径说明"
-        text="初始面板口径：这里的 4/5/6 决定面板推导（词条上限 / 柱图 / 差异 / 曲线 / 组合试算），不改动导入面板与词条分析页。改完需重新点「开始计算」。"
-      />
-      <InfoTip
-        v-else
-        label="面板口径说明"
-        text="导入面板口径：4/5/6 固定按导入的来，不在此处修改（要改请切「初始面板」）。"
-      />
-    </div>
-    <div class="alloc-layout">
-      <div class="alloc-left">
-        <template v-if="sweepDamageKind === 'direct'">
-          <h3 class="block-title">直伤词条分配</h3>
-          <p class="constraint-hint">
-            <template v-if="isMb">
-              总词条数 = 暴击 + 爆伤 + 局外大生命 + 局外大攻击（不含精通）；约束：总 ≤
-              {{ DIRECT_CONSTRAINTS.maxTotalRolls }}，且 精通 + 攻击力 + 生命值 + 穿透 + 总 ≤
-              {{ DIRECT_CONSTRAINTS.maxAtkPenTotal }}
-            </template>
-            <template v-else>
-              总词条数 = 暴击 + 爆伤 + {{ outLabel }}（不含精通）；约束：总 ≤
-              {{ DIRECT_CONSTRAINTS.maxTotalRolls }}，且 精通 + {{ flatLabel }} + 穿透 + 总 ≤
-              {{ DIRECT_CONSTRAINTS.maxAtkPenTotal }}
-            </template>
-          </p>
-          <div class="grid two">
-            <label class="field">
-              <span>{{ isMb ? '攻击力' : flatLabel }}</span>
-              <input v-model.lazy.number="directAlloc.flatStat" type="number" min="0" step="1" />
-            </label>
-            <label v-if="isMb" class="field">
-              <span>生命值</span>
-              <input v-model.lazy.number="directAlloc.hpFlat" type="number" min="0" step="1" />
-            </label>
-            <label class="field">
-              <span>穿透值</span>
-              <input v-model.lazy.number="directAlloc.pen" type="number" min="0" step="1" />
-            </label>
-            <label class="field">
-              <span>精通</span>
-              <input v-model.lazy.number="directAlloc.mastery" type="number" min="0" step="1" />
-              <small class="hint">固定填写，不计入总词条分配</small>
-            </label>
-            <label v-if="isMb" class="field">
-              <span>局外大攻击</span>
-              <input v-model.lazy.number="directAlloc.atkPercent" type="number" min="0" step="1" />
-              <small class="hint">固定填写，计入总词条数</small>
-            </label>
-            <label class="field">
-              <span>暴击</span>
-              <input v-model.lazy.number="directAlloc.critRate" type="number" min="0" step="1" />
-              <small v-if="!isFengYu" class="hint">
-                {{
-                  fullCritRemaining.status === 'need'
-                    ? `${fullCritRemaining.capRolls} 条满爆，当前还需 ${fullCritRemaining.rolls} 条满爆（当前 ${fullCritRemaining.panelCrit}% / ${fullCritRemaining.target}%）`
-                    : fullCritRemaining.status === 'overflow'
-                      ? `${fullCritRemaining.capRolls} 条满爆，当前溢出 ${fullCritRemaining.overflowRolls} 条暴击（当前 ${fullCritRemaining.panelCrit}% / ${fullCritRemaining.target}%）`
-                      : `${fullCritRemaining.capRolls} 条满爆（当前 ${fullCritRemaining.panelCrit}% / ${fullCritRemaining.target}%）`
-                }}
-              </small>
-            </label>
-            <label class="field">
-              <span>总词条数</span>
-              <input v-model.lazy.number="directAlloc.totalRolls" type="number" min="0" step="1" />
-              <small class="hint">
-                可分配余量 {{ remainDirect }}（{{
-                  isMb ? '局外大生命+爆伤' : `${outLabel}+爆伤`
-                }}）
-              </small>
-            </label>
-          </div>
-          <p v-if="directError" class="err">{{ directError }}</p>
-        </template>
-
-        <template v-else>
-          <h3 class="block-title">异常词条分配</h3>
-          <p class="constraint-hint">
-            总词条数 = 精通 + {{ outLabel }}；约束：总 ≤ {{ ANOMALY_CONSTRAINTS.maxTotalRolls }}，且
-            {{ flatLabel }} + 穿透 + 总 ≤ {{ ANOMALY_CONSTRAINTS.maxAtkPenTotal }}
-          </p>
-          <div class="grid two">
-            <label class="field">
-              <span>{{ flatLabel }}</span>
-              <input v-model.lazy.number="anomalyAlloc.flatStat" type="number" min="0" step="1" />
-            </label>
-            <label class="field">
-              <span>穿透值</span>
-              <input v-model.lazy.number="anomalyAlloc.pen" type="number" min="0" step="1" />
-            </label>
-            <label class="field">
-              <span>总词条数</span>
-              <input v-model.lazy.number="anomalyAlloc.totalRolls" type="number" min="0" step="1" />
-            </label>
-          </div>
-          <p v-if="anomalyError" class="err">{{ anomalyError }}</p>
-        </template>
-      </div>
-
-    </div>
-
-    <div class="calc-commit-row">
-      <button
-        type="button"
-        class="calc-run-btn"
-        :class="{ 'is-computing': sweepComputing }"
-        :disabled="sweepComputing || (sweepDamageKind === 'direct' ? Boolean(directError) : Boolean(anomalyError))"
-        @click="startCalculation"
-      >
-        {{ sweepComputing ? '计算中…' : '开始计算' }}
-      </button>
-      <p v-if="sweepNeedsCommit" class="hint calc-commit-hint">
-        配好后点「开始计算」。改暴击、总词条、固定条、主属性、敌人或增益后，也需再点一次。
-      </p>
-      <p v-else-if="sweepCommitted && !sweepComputing" class="hint calc-commit-hint calc-commit-hint--synced">
-        已按当前配置计算。再改暴击、总词条或其他配置后，请再点「开始计算」。
-      </p>
-    </div>
-
-    <h3 class="block-title">
-      {{ hasEventMode ? '伤害事件期望柱状图' : '期望伤害柱状图' }}
-    </h3>
-    <p v-if="sweepComputing && hasEventMode" class="hint sweep-status">柱状图重算中…</p>
-    <p class="hint">
-      <template v-if="hasEventMode">
-        默认显示全部事件总伤害（单柱）。可在下方勾选参与统计的事件，查看其合计伤害随词条分配的变化。X 轴为「{{
-          outLabel
-        }}条数 / {{ sweepDamageKind === 'direct' ? '爆伤' : '精通' }}条数」。点击柱体查看详情。
-      </template>
-      <template v-else>
-        X 轴标签为「{{ outLabel }}条数 / {{ sweepDamageKind === 'direct' ? '爆伤' : '精通' }}条数」。点击柱体查看详情。
-      </template>
-    </p>
-    <div v-if="hasEventMode && chartEventOptions.length" class="chart-event-filter">
-      <div class="chart-event-filter-head">
-        <span class="filter-label">统计事件</span>
-        <span v-if="chartEventSelectionSummary" class="chart-event-filter-summary">
-          {{ chartEventSelectionSummary }}
-        </span>
-        <template v-if="chartEventOverflow">
-          <button type="button" class="ghost-btn" @click="chartEventPickerOpen = true">
-            管理事件（{{ selectedChartEventIds.length }}/{{ chartEventOptions.length }}）
-          </button>
-        </template>
-        <button
-          v-else-if="selectedChartEventIds.length !== chartEventOptions.length"
-          type="button"
-          class="ghost-btn"
-          @click="selectAllChartEvents"
-        >
-          全选
-        </button>
-      </div>
-      <div v-if="!chartEventOverflow" class="chart-event-filter-list">
-        <button
-          v-for="opt in chartEventOptions"
-          :key="opt.id"
-          type="button"
-          class="chart-event-chip"
-          :class="{ active: isChartEventSelected(opt.id) }"
-          :title="opt.metaText"
-          @click="toggleChartEvent(opt.id)"
-        >
-          <span class="chart-event-chip-top">
-            <span class="chart-event-kind">{{ opt.kindLabel }}</span>
-            <span class="chart-event-name">{{ opt.label }}</span>
-          </span>
-          <span class="chart-event-meta">{{ opt.metaText }}</span>
-        </button>
-      </div>
-      <p class="chart-event-filter-hint">
-        标注含类型、产生角色（如有）、暴击模式、次数与
-        {{ selectedIndex != null ? '当前选中柱体' : '首个扫掠点' }}的期望伤害。
-        <template v-if="chartEventOverflow">事件较多，点「管理事件」在弹窗中勾选。</template>
-      </p>
-
-      <IkModalShell
-        v-if="chartEventOverflow"
-        :open="chartEventPickerOpen"
-        size="wide"
-        @close="chartEventPickerOpen = false"
-      >
-        <template #header>
-          <div class="ik-modal-header-row">
-            <h3 class="ik-modal-header-title">统计事件管理</h3>
-            <span class="chart-event-picker-count">
-              已选 {{ selectedChartEventIds.length }} / {{ chartEventOptions.length }}
-            </span>
-          </div>
-        </template>
-        <div class="chart-event-picker">
-          <div class="chart-event-picker-toolbar">
-            <span class="hint">勾选参与柱状图统计的事件；默认全选 = 总伤害。</span>
+      <GearLayout :arcade="!!workspace" settings="配比条件" title="期望伤害"
+        :context="mainAgent?.name + ' · ' + (sweepPanelSource === 'initial' ? '初始面板' : '导入面板')"
+        :hint="analysisTabs[3].hint" :busy="sweepComputing"
+        :summary="sweepDamageKind ? (sweepDamageKind === 'direct' ? '直伤' : '异常') + ' · ' + outLabel : '选择伤害模式'">
+        <template #settings>
+          <div class="kind-mode-row" role="tablist" aria-label="最优词条伤害模式">
+            <span class="kind-mode-label">伤害模式</span>
             <button
-              v-if="selectedChartEventIds.length !== chartEventOptions.length"
               type="button"
-              class="ghost-btn"
-              @click="selectAllChartEvents"
-            >
-              全选
-            </button>
-          </div>
-          <div class="chart-event-picker-list">
-            <button
-              v-for="opt in chartEventOptions"
-              :key="opt.id"
-              type="button"
-              class="chart-event-chip"
-              :class="{ active: isChartEventSelected(opt.id) }"
-              :title="opt.metaText"
-              @click="toggleChartEvent(opt.id)"
-            >
-              <span class="chart-event-chip-top">
-                <span class="chart-event-kind">{{ opt.kindLabel }}</span>
-                <span class="chart-event-name">{{ opt.label }}</span>
-              </span>
-              <span class="chart-event-meta">{{ opt.metaText }}</span>
-            </button>
-          </div>
-        </div>
-      </IkModalShell>
-    </div>
-    <p v-if="!barLabels.length" class="empty">
-      <template v-if="sweepDamageKind === 'direct' && directError">{{ directError }}</template>
-      <template v-else-if="sweepDamageKind === 'anomaly' && anomalyError">{{ anomalyError }}</template>
-      <template v-else-if="!sweepCommitted || sweepNeedsCommit">
-        请点击上方「开始计算」生成柱状图。
-      </template>
-      <template v-else>当前约束下没有可用分配，请调整总词条数或 4/5/6 号主属性后再试。</template>
-    </p>
-    <OptimalDamageBarChart
-      v-else-if="hasEventMode && eventTotalBarSeries?.length"
-      :labels="barLabels"
-      :series="eventTotalBarSeries"
-      :selected-index="selectedIndex"
-      @select="selectBar"
-    />
-    <OptimalDamageBarChart
-      v-else-if="sweepDamageKind === 'direct'"
-      :labels="barLabels"
-      :series="directBarSeries"
-      :selected-index="selectedIndex"
-      @select="selectBar"
-    />
-    <div v-else class="anomaly-charts">
-      <div v-for="chart in anomalyChartList" :key="chart.key" class="anomaly-chart-item">
-        <h4 class="sub-title">{{ chart.title }}</h4>
-        <OptimalDamageBarChart
-          :labels="barLabels"
-          :series="chart.series"
-          :height="180"
-          :selected-index="selectedIndex"
-          :hover-index="anomalyHoverIndex"
-          @select="selectBar"
-          @hover="anomalyHoverIndex = $event"
-        />
-      </div>
-    </div>
-
-    <!-- 查看面板（2026-10-05 用户要求）：柱状图下方，与招式流程区「查看面板」同款；
-         展示当前柱（选中柱/首柱）的局外 + 局内面板，数据与柱子数值同源（displayEval） -->
-    <div v-if="sweepCommitted && sweepDamageKind" class="bar-panel-showcase">
-      <button
-        type="button"
-        class="chip"
-        :aria-expanded="barPanelShowcaseOpen"
-        @click="barPanelShowcaseOpen = !barPanelShowcaseOpen"
-      >
-        {{ barPanelShowcaseOpen ? '收起面板' : '查看面板' }}
-      </button>
-      <div v-if="barPanelShowcaseOpen" class="bar-panel-showcase-body">
-        <template v-if="displayEval && showcaseExternalPanel">
-          <p class="bar-panel-showcase-sub">局外面板</p>
-          <dl class="bar-panel-showcase-grid">
-            <div
-              v-for="field in PANEL_SHOWCASE_EXTERNAL_FIELDS"
-              :key="`bext-${field.key}`"
-              class="bar-panel-showcase-item"
-            >
-              <dt>{{ field.label }}</dt>
-              <dd>{{ formatPanelShowcaseStat(field.key, showcaseExternalPanel[field.key]) }}</dd>
-            </div>
-            <div v-for="row in resourceRecoveryRows(mainAgent?.basePanel)" :key="row.key" class="bar-panel-showcase-item">
-              <dt>{{ row.label }}</dt>
-              <dd>{{ row.value }}</dd>
-            </div>
-          </dl>
-          <template v-if="displayEval.finalPanel">
-            <p class="bar-panel-showcase-sub bar-panel-showcase-sub--final">局内面板（含增益）</p>
-            <dl class="bar-panel-showcase-grid">
-              <div
-                v-for="field in barPanelShowcaseFinalFields"
-                :key="`bfin-${field.key}`"
-                class="bar-panel-showcase-item"
+              role="tab"
+              class="chip"
+              :class="{ active: sweepDamageKind === 'direct' }"
+              :aria-selected="sweepDamageKind === 'direct'"
+              @click="setDamageKind('direct')"
               >
-                <dt>{{ field.label }}</dt>
-                <dd>{{ formatPanelShowcaseStat(field.key, displayEval.finalPanel[field.key]) }}</dd>
-              </div>
-              <div v-for="row in resourceRecoveryRows(mainAgent?.basePanel)" :key="row.key" class="bar-panel-showcase-item">
-                <dt>{{ row.label }}</dt>
-                <dd>{{ row.value }}</dd>
-              </div>
-            </dl>
-          </template>
-          <p v-else class="hint">暂无局内结果</p>
-        </template>
-        <p v-else class="hint">暂无可展示的面板数据（先点「开始计算」生成柱状图）。</p>
-      </div>
-    </div>
-
-    <div v-if="hasEventMode" class="event-affix-impact">
-      <div class="lazy-action-row">
-        <h4 class="sub-title">事件词条敏感度</h4>
-        <button
-          type="button"
-          class="chip"
-          :disabled="eventAffixImpactLoading || sweepComputing || !analysisCounts"
-          @click="loadEventAffixImpact"
-        >
-          {{ eventAffixImpactLoading ? '计算中…' : showEventAffixImpact ? '重新计算' : '计算敏感度' }}
-        </button>
-        <!-- 计算完成后可收起（2026-10-05 用户要求）：折叠表格与说明，保留标题行与操作 -->
-        <button
-          v-if="showEventAffixImpact"
-          type="button"
-          class="chip"
-          @click="eventAffixImpactFolded = !eventAffixImpactFolded"
-        >
-          {{ eventAffixImpactFolded ? '展开结果' : '收起结果' }}
-        </button>
-      </div>
-      <div v-show="showEventAffixImpact && !eventAffixImpactFolded">
-      <p v-if="!showEventAffixImpact" class="hint">
-        事件较多时自动计算较慢，需要时再点击「计算敏感度」。
-      </p>
-      <template v-else-if="filteredEventAffixImpact.length">
-      <p v-if="eventAffixImpactStale || eventAffixImpactLoading" class="hint">
-        分配已变更，表格保留中，正在按新分配刷新…
-      </p>
-      <p v-else class="hint">
-        对比当前分配下各候选副词条 +1 后，各事件伤害的最大变化。不受当前角色词条影响的事件（如非当前角色产生的紊乱/乱流）会单独标注。
-      </p>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>伤害事件</th>
-              <th>当前期望</th>
-              <th>词条最大变化</th>
-              <th>是否受当前角色词条影响</th>
-              <th>说明</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="row in filteredEventAffixImpact"
-              :key="row.eventId"
-              :class="{ 'event-insensitive': !row.affixSensitive }"
-            >
-              <td>{{ row.displayName }}</td>
-              <td>{{ formatNumber(row.total) }}</td>
-              <td :class="row.maxAffixDelta > 0 ? 'pos' : ''">
-                {{ row.maxAffixDelta > 0 ? formatDelta(row.maxAffixDelta) : '0' }}
-              </td>
-              <td>{{ row.affixSensitive ? '受影响' : '不受影响' }}</td>
-              <td class="impact-reason">{{ row.reason }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      </template>
-      <p v-else class="hint">当前分配下暂无敏感度结果。</p>
-      </div>
-    </div>
-
-    <div v-if="analysisCounts && analysisEval" class="detail">
-      <header class="detail-header">
-        <h3>
-          {{ selectedIndex != null ? '选中分配' : '当前分配' }}：
-          <template v-if="sweepDamageKind === 'direct'">
-            <template v-if="selectedDirect">
-              {{ outLabel }} {{ selectedDirect.outPercent }} · 爆伤 {{ selectedDirect.critDmg }} · 暴击
-              {{ directAlloc.critRate }} · 精通 {{ directAlloc.mastery }}
-              <template v-if="isMb"> · 局外大攻击 {{ directAlloc.atkPercent }}</template>
-            </template>
-            <template v-else-if="analysisCounts">
-              暴击 {{ analysisCounts.critRate }} · 爆伤 {{ analysisCounts.critDmg }} ·
-              {{ outLabel }}
-              {{ outPercentFromAffixCounts(analysisCounts, isMb, isFengYu) }} · 精通
-              {{ analysisCounts.mastery }}
-              <template v-if="isMb"> · 局外大攻击 {{ analysisCounts.atkPercent }}</template>
-              <span class="hint-inline">（未点柱时按预览/首柱）</span>
-            </template>
-          </template>
-          <template v-else-if="selectedAnomaly">
-            {{ outLabel }} {{ selectedAnomaly.outPercent }} · 精通 {{ selectedAnomaly.mastery }}
-          </template>
-          <template v-else-if="analysisCounts">
-            {{ outLabel }}
-            {{ outPercentFromAffixCounts(analysisCounts, isMb, isFengYu) }} · 精通
-            {{ analysisCounts.mastery }}
-            <span class="hint-inline">（未点柱时按预览/首柱）</span>
-          </template>
-        </h3>
-        <div class="detail-tabs">
-          <button
-            type="button"
-            class="chip"
-            :class="{ active: detailTab === 'diff' }"
-            @click="detailTab = 'diff'"
-          >
-            词条差异计算
-          </button>
-          <button
-            type="button"
-            class="chip"
-            :class="{ active: detailTab === 'curve' }"
-            @click="detailTab = 'curve'"
-          >
-            收益曲线
-          </button>
-        </div>
-        <p v-if="hasEventMode && mainStatEventScopeHint" class="hint detail-scope-hint">
-          {{ mainStatEventScopeHint }}
-        </p>
-      </header>
-
-      <p v-if="sweepDamageKind === 'anomaly' && !hasEventMode" class="metric-tabs">
-        当前异常子类：{{
-          anomalySubKind === 'disorder'
-            ? '紊乱伤害'
-            : anomalySubKind === 'turbulence'
-              ? '乱流伤害'
-              : anomalySubKind === 'anomalyRelease'
-                ? '异放伤害'
-                : anomalySubKind === 'radiance'
-                  ? '耀变伤害'
-                  : anomalySubKind === 'additionalDamage'
-                    ? ADDITIONAL_DAMAGE_LABEL
-                    : '异常伤害'
-        }}
-      </p>
-
-      <template v-if="detailTab === 'diff' && diffAnalysis">
-        <h4 class="sub-title">副词条差异计算（相对当前分配 +1 条）</h4>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>候选词条</th>
-                <th>当前值</th>
-                <th>加一条</th>
-                <th>伤害差</th>
-                <th>百分比差</th>
-                <th
-                  title="相对权重 = 本行百分比差 ÷ 本表最大百分比差，0~1（全表最大那条 = 1.000）"
-                >
-                  相对权重
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in diffAnalysis.addOne" :key="row.key" :class="{ 'row-capped': row.capped }">
-                <td>{{ row.label }}</td>
-                <td>{{ row.currentValue }}</td>
-                <td>+{{ row.addOne }}</td>
-                <td :class="row.capped ? '' : row.damageDelta >= 0 ? 'pos' : 'neg'">
-                  {{ row.capped ? '—' : formatDelta(row.damageDelta) }}
-                </td>
-                <td :class="row.capped ? 'capped-note' : row.percentDelta >= 0 ? 'pos' : 'neg'">
-                  {{ row.capped ? row.note || '已达上限' : formatPercent(row.percentDelta) }}
-                </td>
-                <td class="diff-weight-cell">
-                  <span
-                    class="diff-weight-bar"
-                    :style="{ width: `${Math.max(0, Math.min(1, row.weight ?? 0)) * 100}%` }"
-                  />
-                  <span class="diff-weight-text">
-                    {{ row.capped ? '—' : (row.weight ?? 0) > 0 ? (row.weight ?? 0).toFixed(3) : '—' }}
-                  </span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <h4 class="sub-title">已有副词条替换参考（-1 换最优候选 +1）</h4>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>当前词条</th>
-                <th>减一条</th>
-                <th>最优替换</th>
-                <th>加一条</th>
-                <th>伤害差</th>
-                <th>百分比差</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in diffAnalysis.replace" :key="row.key" :class="{ 'row-capped': row.capped }">
-                <td>{{ row.label }}</td>
-                <td>-{{ row.removeOne }}</td>
-                <td>{{ row.bestReplaceLabel }}</td>
-                <td>+{{ row.addOne }}</td>
-                <td :class="row.capped ? '' : row.damageDelta >= 0 ? 'pos' : 'neg'">
-                  {{ row.capped ? '—' : formatDelta(row.damageDelta) }}
-                </td>
-                <td :class="row.capped ? 'capped-note' : row.percentDelta >= 0 ? 'pos' : 'neg'">
-                  {{ row.capped ? row.note || '已达上限' : formatPercent(row.percentDelta) }}
-                </td>
-              </tr>
-              <tr v-if="!diffAnalysis.replace.length">
-                <td colspan="6" class="empty-cell">当前无可替换的已有候选词条</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <p v-if="comboUnavailableReason" class="hint">{{ comboUnavailableReason }}</p>
-        <template v-else-if="combinedMainStatPreview">
-          <header class="main-stat-section-heading">
-            <h4 class="sub-title">
-              主词条组合替换（4/5/6 与 2 件套）
-              <InfoTip
-                label="主词条组合替换说明"
-                text="在保持当前副词条分配不变的前提下，同时替换 4/5/6 号盘主属性与 2 件套并对比总伤害变化。"
-              />
-            </h4>
-          </header>
-
-          <div class="combined-main-stat-card">
-            <header class="combined-main-stat-card__header">
-              <h5>组合试算</h5>
-              <button type="button" class="reset-combination-btn" @click="resetCombinedMainStatDraft">
-                重置为当前
-              </button>
-            </header>
-
-            <div class="main-stat-stack main-stat-stack--current">
-              <p class="main-stat-stack-title">当前主属性</p>
-              <ul class="main-stat-stack-list">
-                <li>
-                  <span class="main-stat-slot-badge">4</span>
-                  <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.slot4 }}</span>
-                </li>
-                <li>
-                  <span class="main-stat-slot-badge">5</span>
-                  <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.slot5 }}</span>
-                </li>
-                <li>
-                  <span class="main-stat-slot-badge">6</span>
-                  <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.slot6 }}</span>
-                </li>
-                <li>
-                  <span class="main-stat-slot-badge">2</span>
-                  <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.twoPiece }}</span>
-                </li>
-              </ul>
-            </div>
-
-            <i class="combined-main-stat-arrow" aria-hidden="true">→</i>
-
-            <div class="main-stat-selects">
-              <label>
-                <span class="combined-main-stat-label">4号替换为</span>
-                <select v-model="combinedMainStatDraft.slot4MainStat">
-                  <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :disabled="!mainCandidates.slot4MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot4MainStat" :key="opt.id" :value="opt.id">
-                    {{ opt.label }}
-                  </option>
-                </select>
-              </label>
-              <label>
-                <span class="combined-main-stat-label">5号替换为</span>
-                <select v-model="combinedMainStatDraft.slot5MainStat">
-                  <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :disabled="!mainCandidates.slot5MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot5MainStat" :key="opt.id" :value="opt.id">
-                    {{ opt.label }}
-                  </option>
-                </select>
-              </label>
-              <label>
-                <span class="combined-main-stat-label">6号替换为</span>
-                <select v-model="combinedMainStatDraft.slot6MainStat">
-                  <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :disabled="!mainCandidates.slot6MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot6MainStat" :key="opt.id" :value="opt.id">
-                    {{ opt.label }}
-                  </option>
-                </select>
-              </label>
-              <label class="main-stat-two-piece-field">
-                <span class="combined-main-stat-label">2件套替换为</span>
-                <EquipPickerModal
-                  v-model:open="combinedTwoPiecePickerOpen"
-                  title="选择 2 件套"
-                  description="可不佩戴；与 4 件套同套时不重复计入"
-                  search-placeholder="搜索驱动盘…"
-                  :items="(trialTwoPieces as unknown as Array<Record<string, unknown>>)"
-                  allow-none
-                  none-label="不佩戴"
-                  :selected-id="combinedMainStatDraftTwoPieceId"
-                  :selected-label="resolveTwoPieceLabel(combinedMainStatDraftTwoPieceId)"
-                  :selected-avatar="resolveTwoPieceAvatar(combinedMainStatDraftTwoPieceId)"
-                  @select="selectCombinedTwoPiece"
-                />
-              </label>
-            </div>
-
-            <div class="combined-result">
-              <span>总伤害变化</span>
-              <p v-if="mainStatEventScopeHint" class="hint combined-result-scope">{{ mainStatEventScopeHint }}</p>
-              <strong :class="combinedMainStatPreview.damageDelta >= 0 ? 'pos' : 'neg'">
-                <template v-if="combinedMainStatPreview.unchanged">与当前相同</template>
-                <template v-else>
-                  {{ formatDelta(combinedMainStatPreview.damageDelta) }}
-                  （{{ formatPercent(combinedMainStatPreview.percentDelta) }}）
-                </template>
-              </strong>
-              <p class="hint combined-result-detail">
-                当前 {{ formatNumber(combinedMainStatPreview.baseDamage) }}
-                → 试算 {{ formatNumber(combinedMainStatPreview.proposedDamage) }}
-                {{ combinedMainStatPreview.note }}
-              </p>
-            </div>
+                直伤
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="chip"
+              :class="{ active: sweepDamageKind === 'anomaly' }"
+              :aria-selected="sweepDamageKind === 'anomaly'"
+              @click="setDamageKind('anomaly')"
+              >
+                异常
+            </button>
+            <span class="kind-mode-label">面板来源</span>
+            <button
+              type="button"
+              role="tab"
+              class="chip"
+              :class="{ active: sweepPanelSource === 'initial' }"
+              :aria-selected="sweepPanelSource === 'initial'"
+              title="初始面板下，当前角色按配装和扫掠词条试算，队友沿用各自激活的面板。"
+              @click="sweepPanelSource = 'initial'"
+              >
+                初始面板
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="chip"
+              :class="{ active: sweepPanelSource === 'imported' }"
+              :aria-selected="sweepPanelSource === 'imported'"
+              title="从角色配置中激活的局外面板开始，再叠加扫掠词条。"
+              @click="sweepPanelSource = 'imported'"
+              >
+                导入面板
+            </button>
+            <p v-if="!sweepDamageKind" class="hint kind-mode-hint">请先选择直伤或异常，再配置词条并开始计算。</p>
           </div>
 
-          <section class="ranking-slot-filter">
-            <header class="ranking-slot-filter-header">
-              <h5>限定组合计算范围</h5>
-              <span class="hint">将计算 {{ rankingComboCount }} 种组合（不含当前配置）</span>
-            </header>
-            <div class="ranking-slot-filter-group">
-              <div class="ranking-slot-filter-row ranking-slot-filter-row--select">
-                <span class="ranking-slot-filter-label">2件套</span>
-                <div class="ranking-two-piece-picker">
-                  <EquipPickerModal
-                    v-model:open="rankingTwoPiecePickerOpen"
-                    title="选择 2 件套"
-                    description="单选，替换当前 2 件套数值参与排行计算"
-                    search-placeholder="搜索驱动盘…"
-                    :items="(trialTwoPieces as unknown as Array<Record<string, unknown>>)"
-                    allow-none
-                    none-label="不佩戴"
-                    :selected-id="rankingTwoPieceId"
-                    :selected-label="resolveTwoPieceLabel(rankingTwoPieceId)"
-                    :selected-avatar="resolveTwoPieceAvatar(rankingTwoPieceId)"
-                    @select="selectRankingTwoPiece"
+          <template v-if="sweepDamageKind">
+            <GearDisclosure :arcade="!!workspace" flat title="主属性" :summary="sweepMainStatsEditable ? '4 / 5 / 6 号位' : '沿用导入'">
+              <div class="sweep-main-stats">
+                <div class="sweep-main-stats-head">
+                  <span class="filter-label">{{ workspace ? '试算主属性' : '4/5/6 号主属性（扫掠专用）' }}</span>
+                  <button
+                    type="button"
+                    class="ghost-btn"
+                    :disabled="!sweepMainStatsEditable"
+                    :title="sweepMainStatsEditable ? '重置为导入面板的 4/5/6' : '导入面板口径下固定按导入的 4/5/6，不可修改'"
+                    @click="resetSweepMainStats"
+                    >
+                      重置为导入
+                  </button>
+                </div>
+                <div class="main-stat-selects">
+                  <label>
+                    <span class="combined-main-stat-label">4号</span>
+                    <select
+                      :value="sweepMainStats.slot4MainStat"
+                      :disabled="!sweepMainStatsEditable"
+                      @change="setSweepMainStat('slot4MainStat', $event)"
+                    >
+                      <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :key="`sweep-4-${opt.id}`" :value="opt.id">
+                        {{ opt.label }}
+                      </option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="combined-main-stat-label">5号</span>
+                    <select
+                      :value="sweepMainStats.slot5MainStat"
+                      :disabled="!sweepMainStatsEditable"
+                      @change="setSweepMainStat('slot5MainStat', $event)"
+                    >
+                      <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :key="`sweep-5-${opt.id}`" :value="opt.id">
+                        {{ opt.label }}
+                      </option>
+                    </select>
+                  </label>
+                  <label>
+                    <span class="combined-main-stat-label">6号</span>
+                    <select
+                      :value="sweepMainStats.slot6MainStat"
+                      :disabled="!sweepMainStatsEditable"
+                      @change="setSweepMainStat('slot6MainStat', $event)"
+                    >
+                      <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :key="`sweep-6-${opt.id}`" :value="opt.id">
+                        {{ opt.label }}
+                      </option>
+                    </select>
+                  </label>
+                </div>
+                <InfoTip
+                  v-if="sweepMainStatsEditable"
+                  label="面板口径说明"
+                  text="初始面板口径：这里的 4/5/6 决定面板推导（词条上限 / 柱图 / 差异 / 曲线 / 组合试算），不改动导入面板与词条分析页。改完需重新点「开始计算」。"
+                />
+                <InfoTip
+                  v-else
+                  label="面板口径说明"
+                  text="导入面板口径：4/5/6 固定按导入的来，不在此处修改（要改请切「初始面板」）。"
+                />
+              </div>
+            </GearDisclosure>
+            <div class="alloc-layout">
+              <div class="alloc-left">
+                <template v-if="sweepDamageKind === 'direct'">
+                  <div :class="workspace ? 'ag-contents' : 'grid two ag-classic-fields'">
+                    <GearDisclosure :arcade="!!workspace" flat title="固定词条" :summary="'暴击 ' + directAlloc.critRate + ' 条'">
+                      <h3 class="block-title">直伤词条分配</h3>
+                      <p class="constraint-hint">
+                        <template v-if="isMb">
+                          总词条数 = 暴击 + 爆伤 + 局外大生命 + 局外大攻击（不含精通）；约束：总 ≤
+                          {{ DIRECT_CONSTRAINTS.maxTotalRolls }}，且 精通 + 攻击力 + 生命值 + 穿透 + 总 ≤
+                          {{ DIRECT_CONSTRAINTS.maxAtkPenTotal }}
+                        </template>
+                        <template v-else>
+                          总词条数 = 暴击 + 爆伤 + {{ outLabel }}（不含精通）；约束：总 ≤
+                          {{ DIRECT_CONSTRAINTS.maxTotalRolls }}，且 精通 + {{ flatLabel }} + 穿透 + 总 ≤
+                          {{ DIRECT_CONSTRAINTS.maxAtkPenTotal }}
+                        </template>
+                      </p>
+                      <div :class="workspace ? 'grid two' : 'ag-contents'">
+                        <label class="field">
+                          <span>{{ isMb ? '攻击力' : flatLabel }}</span>
+                          <input v-model.lazy.number="directAlloc.flatStat" type="number" min="0" step="1" />
+                        </label>
+                        <label v-if="isMb" class="field">
+                          <span>生命值</span>
+                          <input v-model.lazy.number="directAlloc.hpFlat" type="number" min="0" step="1" />
+                        </label>
+                        <label class="field">
+                          <span>穿透值</span>
+                          <input v-model.lazy.number="directAlloc.pen" type="number" min="0" step="1" />
+                        </label>
+                        <label class="field">
+                          <span>精通</span>
+                          <input v-model.lazy.number="directAlloc.mastery" type="number" min="0" step="1" />
+                          <small class="hint">固定填写，不计入总词条分配</small>
+                        </label>
+                        <label v-if="isMb" class="field">
+                          <span>局外大攻击</span>
+                          <input v-model.lazy.number="directAlloc.atkPercent" type="number" min="0" step="1" />
+                          <small class="hint">固定填写，计入总词条数</small>
+                        </label>
+                        <label class="field">
+                          <span>暴击</span>
+                          <input v-model.lazy.number="directAlloc.critRate" type="number" min="0" step="1" />
+                          <small v-if="!isFengYu" class="hint">
+                            {{
+                              fullCritRemaining.status === 'need'
+                                ? `${fullCritRemaining.capRolls} 条满爆，当前还需 ${fullCritRemaining.rolls} 条满爆（当前 ${fullCritRemaining.panelCrit}% / ${fullCritRemaining.target}%）`
+                                : fullCritRemaining.status === 'overflow'
+                                  ? `${fullCritRemaining.capRolls} 条满爆，当前溢出 ${fullCritRemaining.overflowRolls} 条暴击（当前 ${fullCritRemaining.panelCrit}% / ${fullCritRemaining.target}%）`
+                                  : `${fullCritRemaining.capRolls} 条满爆（当前 ${fullCritRemaining.panelCrit}% / ${fullCritRemaining.target}%）`
+                            }}
+                          </small>
+                        </label>
+                      </div>
+                    </GearDisclosure>
+                    <div :class="workspace ? 'ag-total' : 'ag-contents'">
+                      <label class="field">
+                        <span>总词条数</span>
+                        <input v-model.lazy.number="directAlloc.totalRolls" type="number" min="0" step="1" />
+                        <small class="hint">
+                          可分配余量 {{ remainDirect }}（{{
+                            isMb ? '局外大生命+爆伤' : `${outLabel}+爆伤`
+                          }}）
+                        </small>
+                      </label>
+                    </div>
+                  </div>
+                  <p v-if="directError" class="err">{{ directError }}</p>
+                </template>
+
+                <template v-else>
+                  <div :class="workspace ? 'ag-contents' : 'grid two ag-classic-fields'">
+                    <GearDisclosure :arcade="!!workspace" flat title="固定词条" :summary="'穿透值 ' + anomalyAlloc.pen + ' 条'">
+                      <h3 class="block-title">异常词条分配</h3>
+                      <p class="constraint-hint">
+                        总词条数 = 精通 + {{ outLabel }}；约束：总 ≤ {{ ANOMALY_CONSTRAINTS.maxTotalRolls }}，且
+                        {{ flatLabel }} + 穿透 + 总 ≤ {{ ANOMALY_CONSTRAINTS.maxAtkPenTotal }}
+                      </p>
+                      <div :class="workspace ? 'grid two' : 'ag-contents'">
+                        <label class="field">
+                          <span>{{ flatLabel }}</span>
+                          <input v-model.lazy.number="anomalyAlloc.flatStat" type="number" min="0" step="1" />
+                        </label>
+                        <label class="field">
+                          <span>穿透值</span>
+                          <input v-model.lazy.number="anomalyAlloc.pen" type="number" min="0" step="1" />
+                        </label>
+                      </div>
+                    </GearDisclosure>
+                    <div :class="workspace ? 'ag-total' : 'ag-contents'">
+                      <label class="field">
+                        <span>总词条数</span>
+                        <input v-model.lazy.number="anomalyAlloc.totalRolls" type="number" min="0" step="1" />
+                      </label>
+                    </div>
+                  </div>
+                  <p v-if="anomalyError" class="err">{{ anomalyError }}</p>
+                </template>
+              </div>
+
+            </div>
+            <GearLimits v-if="workspace" v-model="attributeLimits" :events="limitEvents" :fields="limitFields" :disabled="solverBusy" />
+          </template>
+        </template>
+        <template #actions v-if="sweepDamageKind">
+          <div class="calc-commit-row">
+            <button
+              type="button"
+              class="calc-run-btn"
+              :class="{ 'is-computing': sweepComputing }"
+              :disabled="sweepComputing || (sweepDamageKind === 'direct' ? Boolean(directError) : Boolean(anomalyError))"
+              @click="startCalculation"
+            >
+              {{ sweepComputing ? '计算中…' : '开始计算' }}
+            </button>
+            <p v-if="sweepNeedsCommit" class="hint calc-commit-hint">
+              {{ workspace ? (sweepCommitted ? '条件已变，请重新计算' : '条件就绪后开始计算') : '配好后点「开始计算」。改暴击、总词条、固定条、主属性、敌人或增益后，也需再点一次。' }}
+            </p>
+            <p v-else-if="sweepCommitted && !sweepComputing" class="hint calc-commit-hint calc-commit-hint--synced">
+              {{ workspace ? '已按当前配置计算' : '已按当前配置计算。再改暴击、总词条或其他配置后，请再点「开始计算」。' }}
+            </p>
+          </div>
+        </template>
+        <template #default>
+          <div v-if="workspace && !sweepDamageKind" class="ag-empty">
+            <ArcadeIcon name="stat" :size="32" /><strong>先选择直伤或异常</strong>
+            <span>设置词条数并开始计算，点选柱子查看这组配比的明细。</span>
+          </div>
+          <template v-if="sweepDamageKind">
+            <h3 v-if="!workspace" class="block-title">
+              {{ hasEventMode ? '伤害事件期望柱状图' : '期望伤害柱状图' }}
+            </h3>
+            <p v-if="sweepComputing && hasEventMode" class="hint sweep-status">柱状图重算中…</p>
+            <p v-if="!workspace" class="hint">
+              <template v-if="hasEventMode">
+                默认显示全部事件总伤害（单柱）。可在下方勾选参与统计的事件，查看其合计伤害随词条分配的变化。X 轴为「{{
+                  outLabel
+                }}条数 / {{ sweepDamageKind === 'direct' ? '爆伤' : '精通' }}条数」。点击柱体查看详情。
+              </template>
+              <template v-else>
+                X 轴标签为「{{ outLabel }}条数 / {{ sweepDamageKind === 'direct' ? '爆伤' : '精通' }}条数」。点击柱体查看详情。
+              </template>
+            </p>
+            <div :class="workspace ? 'ag-chart-tools' : 'ag-contents'">
+              <div v-if="hasEventMode && chartEventOptions.length" class="chart-event-filter">
+                <div class="chart-event-filter-head">
+                  <span class="filter-label">统计事件</span>
+                  <span v-if="chartEventSelectionSummary" class="chart-event-filter-summary">
+                    {{ chartEventSelectionSummary }}
+                  </span>
+                  <template v-if="workspace || chartEventOverflow">
+                    <button type="button" class="ghost-btn" @click="chartEventPickerOpen = true">
+                      管理事件（{{ selectedChartEventIds.length }}/{{ chartEventOptions.length }}）
+                    </button>
+                  </template>
+                  <button
+                    v-else-if="selectedChartEventIds.length !== chartEventOptions.length"
+                    type="button"
+                    class="ghost-btn"
+                    @click="selectAllChartEvents"
+                    >
+                      全选
+                  </button>
+                </div>
+                <div v-if="!workspace && !chartEventOverflow" class="chart-event-filter-list">
+                  <button
+                    v-for="opt in chartEventOptions"
+                    :key="opt.id"
+                    type="button"
+                    class="chart-event-chip"
+                    :class="{ active: isChartEventSelected(opt.id) }"
+                    :title="opt.metaText"
+                    @click="toggleChartEvent(opt.id)"
+                  >
+                    <span class="chart-event-chip-top">
+                      <span class="chart-event-kind">{{ opt.kindLabel }}</span>
+                      <span class="chart-event-name">{{ opt.label }}</span>
+                    </span>
+                    <span class="chart-event-meta">{{ opt.metaText }}</span>
+                  </button>
+                </div>
+                <p v-if="!workspace" class="chart-event-filter-hint">
+                  标注含类型、产生角色（如有）、暴击模式、次数与
+                  {{ selectedIndex != null ? '当前选中柱体' : '首个扫掠点' }}的期望伤害。
+                  <template v-if="chartEventOverflow">事件较多，点「管理事件」在弹窗中勾选。</template>
+                </p>
+
+                <component :is="workspace ? ArcadeLayer : IkModalShell"
+                  v-if="workspace || chartEventOverflow"
+                  v-bind="workspace ? { title: '统计事件管理', icon: 'list', kind: 'wide' } : { size: 'wide' }"
+                  :open="chartEventPickerOpen" @close="chartEventPickerOpen = false">
+                  <template #header>
+                    <div class="ik-modal-header-row">
+                      <h3 class="ik-modal-header-title">统计事件管理</h3>
+                      <span class="chart-event-picker-count">
+                        已选 {{ selectedChartEventIds.length }} / {{ chartEventOptions.length }}
+                      </span>
+                    </div>
+                  </template>
+                  <div class="chart-event-picker">
+                    <div class="chart-event-picker-toolbar">
+                      <span class="hint">勾选参与柱状图统计的事件；默认全选 = 总伤害。</span>
+                      <button
+                        v-if="selectedChartEventIds.length !== chartEventOptions.length"
+                        type="button"
+                        class="ghost-btn"
+                        @click="selectAllChartEvents"
+                        >
+                          全选
+                      </button>
+                    </div>
+                    <div class="chart-event-picker-list">
+                      <button
+                        v-for="opt in chartEventOptions"
+                        :key="opt.id"
+                        type="button"
+                        class="chart-event-chip"
+                        :class="{ active: isChartEventSelected(opt.id) }"
+                        :title="opt.metaText"
+                        @click="toggleChartEvent(opt.id)"
+                      >
+                        <span class="chart-event-chip-top">
+                          <span class="chart-event-kind">{{ opt.kindLabel }}</span>
+                          <span class="chart-event-name">{{ opt.label }}</span>
+                        </span>
+                        <span class="chart-event-meta">{{ opt.metaText }}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <template #footer v-if="workspace">
+                    <span>已选 {{ selectedChartEventIds.length }} / {{ chartEventOptions.length }}</span>
+                    <button type="button" class="ag-primary" @click="chartEventPickerOpen = false">完成</button>
+                  </template>
+                </component>
+              </div>
+            </div>
+            <p v-if="!barLabels.length" class="empty">
+              <template v-if="sweepDamageKind === 'direct' && directError">{{ directError }}</template>
+              <template v-else-if="sweepDamageKind === 'anomaly' && anomalyError">{{ anomalyError }}</template>
+              <template v-else-if="!sweepCommitted || sweepNeedsCommit">
+                请点击「开始计算」生成柱状图。
+              </template>
+              <template v-else>当前约束下没有可用分配，请调整总词条数或 4/5/6 号主属性后再试。</template>
+            </p>
+            <OptimalDamageBarChart :stretch="!!workspace"
+              v-else-if="hasEventMode && eventTotalBarSeries?.length"
+              :labels="barLabels"
+              :series="eventTotalBarSeries"
+              :selected-index="selectedIndex"
+              @select="selectBar"
+            />
+            <OptimalDamageBarChart :stretch="!!workspace"
+              v-else-if="sweepDamageKind === 'direct'"
+              :labels="barLabels"
+              :series="directBarSeries"
+              :selected-index="selectedIndex"
+              @select="selectBar"
+            />
+            <div v-else class="anomaly-charts">
+              <div v-for="chart in anomalyChartList" :key="chart.key" class="anomaly-chart-item">
+                <h4 class="sub-title">{{ chart.title }}</h4>
+                <OptimalDamageBarChart :stretch="!!workspace"
+                  :labels="barLabels"
+                  :series="chart.series"
+                  :height="180"
+                  :selected-index="selectedIndex"
+                  :hover-index="anomalyHoverIndex"
+                  @select="selectBar"
+                  @hover="anomalyHoverIndex = $event"
+                />
+              </div>
+            </div>
+
+            <!-- 查看面板（2026-10-05 用户要求）：柱状图下方，与招式流程区「查看面板」同款；
+                 展示当前柱（选中柱/首柱）的局外 + 局内面板，数据与柱子数值同源（displayEval） -->
+            <div :class="workspace ? 'ag-inspect' : 'ag-contents'">
+              <div v-if="sweepCommitted && sweepDamageKind" class="bar-panel-showcase">
+                <button
+                  type="button"
+                  class="chip"
+                  :aria-expanded="barPanelShowcaseOpen"
+                  @click="barPanelShowcaseOpen = !barPanelShowcaseOpen"
+                >
+                  {{ barPanelShowcaseOpen ? '收起面板' : '查看面板' }}
+                </button>
+                <ArcadeLayer :inline="!workspace" :open="barPanelShowcaseOpen" icon="grid" title="当前配比面板"
+                  kind="wide" @close="barPanelShowcaseOpen = false">
+                  <div v-if="barPanelShowcaseOpen" class="bar-panel-showcase-body">
+                    <template v-if="displayEval && showcaseExternalPanel">
+                      <p class="bar-panel-showcase-sub">局外面板</p>
+                      <dl class="bar-panel-showcase-grid">
+                        <div
+                          v-for="field in PANEL_SHOWCASE_EXTERNAL_FIELDS"
+                          :key="`bext-${field.key}`"
+                          class="bar-panel-showcase-item"
+                        >
+                          <dt>{{ field.label }}</dt>
+                          <dd>{{ formatPanelShowcaseStat(field.key, showcaseExternalPanel[field.key]) }}</dd>
+                        </div>
+                        <div v-for="row in resourceRecoveryRows(mainAgent?.basePanel)" :key="row.key" class="bar-panel-showcase-item">
+                          <dt>{{ row.label }}</dt>
+                          <dd>{{ row.value }}</dd>
+                        </div>
+                      </dl>
+                      <template v-if="displayEval.finalPanel">
+                        <p class="bar-panel-showcase-sub bar-panel-showcase-sub--final">局内面板（含增益）</p>
+                        <dl class="bar-panel-showcase-grid">
+                          <div
+                            v-for="field in barPanelShowcaseFinalFields"
+                            :key="`bfin-${field.key}`"
+                            class="bar-panel-showcase-item"
+                          >
+                            <dt>{{ field.label }}</dt>
+                            <dd>{{ formatPanelShowcaseStat(field.key, displayEval.finalPanel[field.key]) }}</dd>
+                          </div>
+                          <div v-for="row in resourceRecoveryRows(mainAgent?.basePanel)" :key="row.key" class="bar-panel-showcase-item">
+                            <dt>{{ row.label }}</dt>
+                            <dd>{{ row.value }}</dd>
+                          </div>
+                        </dl>
+                      </template>
+                      <p v-else class="hint">暂无局内结果</p>
+                    </template>
+                    <p v-else class="hint">暂无可展示的面板数据（先点「开始计算」生成柱状图）。</p>
+                  </div>
+                </ArcadeLayer>
+              </div>
+              <GearDisclosure v-if="hasEventMode" :arcade="!!workspace" flat wide title="事件词条敏感度">
+                <div v-if="hasEventMode" class="event-affix-impact">
+                  <div class="lazy-action-row">
+                    <h4 class="sub-title">事件词条敏感度</h4>
+                    <button
+                      type="button"
+                      class="chip"
+                      :disabled="eventAffixImpactLoading || sweepComputing || !analysisCounts"
+                      @click="loadEventAffixImpact"
+                    >
+                      {{ eventAffixImpactLoading ? '计算中…' : showEventAffixImpact ? '重新计算' : '计算敏感度' }}
+                    </button>
+                    <!-- 计算完成后可收起（2026-10-05 用户要求）：折叠表格与说明，保留标题行与操作 -->
+                    <button
+                      v-if="showEventAffixImpact"
+                      type="button"
+                      class="chip"
+                      @click="eventAffixImpactFolded = !eventAffixImpactFolded"
+                    >
+                      {{ eventAffixImpactFolded ? '展开结果' : '收起结果' }}
+                    </button>
+                  </div>
+                  <div v-show="showEventAffixImpact && !eventAffixImpactFolded">
+                    <p v-if="!showEventAffixImpact" class="hint">
+                      事件较多时自动计算较慢，需要时再点击「计算敏感度」。
+                    </p>
+                    <template v-else-if="filteredEventAffixImpact.length">
+                      <p v-if="eventAffixImpactStale || eventAffixImpactLoading" class="hint">
+                        分配已变更，表格保留中，正在按新分配刷新…
+                      </p>
+                      <p v-else class="hint">
+                        对比当前分配下各候选副词条 +1 后，各事件伤害的最大变化。不受当前角色词条影响的事件（如非当前角色产生的紊乱/乱流）会单独标注。
+                      </p>
+                      <div class="table-wrap">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>伤害事件</th>
+                              <th>当前期望</th>
+                              <th>词条最大变化</th>
+                              <th>是否受当前角色词条影响</th>
+                              <th>说明</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr
+                              v-for="row in filteredEventAffixImpact"
+                              :key="row.eventId"
+                              :class="{ 'event-insensitive': !row.affixSensitive }"
+                            >
+                              <td>{{ row.displayName }}</td>
+                              <td>{{ formatNumber(row.total) }}</td>
+                              <td :class="row.maxAffixDelta > 0 ? 'pos' : ''">
+                                {{ row.maxAffixDelta > 0 ? formatDelta(row.maxAffixDelta) : '0' }}
+                              </td>
+                              <td>{{ row.affixSensitive ? '受影响' : '不受影响' }}</td>
+                              <td class="impact-reason">{{ row.reason }}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </template>
+                    <p v-else class="hint">当前分配下暂无敏感度结果。</p>
+                  </div>
+                </div>
+              </GearDisclosure>
+            </div>
+            <div v-if="analysisCounts && analysisEval" class="detail">
+              <header class="detail-header">
+                <h3>
+                  {{ selectedIndex != null ? '选中分配' : '当前分配' }}：
+                  <template v-if="sweepDamageKind === 'direct'">
+                    <template v-if="selectedDirect">
+                      {{ outLabel }} {{ selectedDirect.outPercent }} · 爆伤 {{ selectedDirect.critDmg }} · 暴击
+                      {{ directAlloc.critRate }} · 精通 {{ directAlloc.mastery }}
+                      <template v-if="isMb"> · 局外大攻击 {{ directAlloc.atkPercent }}</template>
+                    </template>
+                    <template v-else-if="analysisCounts">
+                      暴击 {{ analysisCounts.critRate }} · 爆伤 {{ analysisCounts.critDmg }} ·
+                      {{ outLabel }}
+                      {{ outPercentFromAffixCounts(analysisCounts, isMb, isFengYu) }} · 精通
+                      {{ analysisCounts.mastery }}
+                      <template v-if="isMb"> · 局外大攻击 {{ analysisCounts.atkPercent }}</template>
+                      <span class="hint-inline">（未点柱时按预览/首柱）</span>
+                    </template>
+                  </template>
+                  <template v-else-if="selectedAnomaly">
+                    {{ outLabel }} {{ selectedAnomaly.outPercent }} · 精通 {{ selectedAnomaly.mastery }}
+                  </template>
+                  <template v-else-if="analysisCounts">
+                    {{ outLabel }}
+                    {{ outPercentFromAffixCounts(analysisCounts, isMb, isFengYu) }} · 精通
+                    {{ analysisCounts.mastery }}
+                    <span class="hint-inline">（未点柱时按预览/首柱）</span>
+                  </template>
+                </h3>
+                <div class="detail-tabs">
+                  <button
+                    type="button"
+                    class="chip"
+                    :class="{ active: detailTab === 'diff' }"
+                    @click="detailTab = 'diff'"
+                    >
+                      词条差异计算
+                  </button>
+                  <button
+                    type="button"
+                    class="chip"
+                    :class="{ active: detailTab === 'curve' }"
+                    @click="detailTab = 'curve'"
+                    >
+                      收益曲线
+                  </button>
+                </div>
+                <p v-if="hasEventMode && mainStatEventScopeHint" class="hint detail-scope-hint">
+                  {{ mainStatEventScopeHint }}
+                </p>
+              </header>
+
+              <p v-if="sweepDamageKind === 'anomaly' && !hasEventMode" class="metric-tabs">
+                当前异常子类：{{
+                  anomalySubKind === 'disorder'
+                    ? '紊乱伤害'
+                    : anomalySubKind === 'turbulence'
+                      ? '乱流伤害'
+                      : anomalySubKind === 'anomalyRelease'
+                        ? '异放伤害'
+                        : anomalySubKind === 'radiance'
+                          ? '耀变伤害'
+                          : anomalySubKind === 'additionalDamage'
+                            ? ADDITIONAL_DAMAGE_LABEL
+                            : '异常伤害'
+                }}
+              </p>
+
+              <template v-if="detailTab === 'diff' && diffAnalysis">
+                <h4 class="sub-title">副词条差异计算（相对当前分配 +1 条）</h4>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>候选词条</th>
+                        <th>当前值</th>
+                        <th>加一条</th>
+                        <th>伤害差</th>
+                        <th>百分比差</th>
+                        <th
+                          title="相对权重 = 本行百分比差 ÷ 本表最大百分比差，0~1（全表最大那条 = 1.000）"
+                          >
+                            相对权重
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="row in diffAnalysis.addOne" :key="row.key" :class="{ 'row-capped': row.capped }">
+                        <td>{{ row.label }}</td>
+                        <td>{{ row.currentValue }}</td>
+                        <td>+{{ row.addOne }}</td>
+                        <td :class="row.capped ? '' : row.damageDelta >= 0 ? 'pos' : 'neg'">
+                          {{ row.capped ? '—' : formatDelta(row.damageDelta) }}
+                        </td>
+                        <td :class="row.capped ? 'capped-note' : row.percentDelta >= 0 ? 'pos' : 'neg'">
+                          {{ row.capped ? row.note || '已达上限' : formatPercent(row.percentDelta) }}
+                        </td>
+                        <td class="diff-weight-cell">
+                          <span
+                            class="diff-weight-bar"
+                            :style="{ width: `${Math.max(0, Math.min(1, row.weight ?? 0)) * 100}%` }"
+                          />
+                          <span class="diff-weight-text">
+                            {{ row.capped ? '—' : (row.weight ?? 0) > 0 ? (row.weight ?? 0).toFixed(3) : '—' }}
+                          </span>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <h4 class="sub-title">已有副词条替换参考（-1 换最优候选 +1）</h4>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>当前词条</th>
+                        <th>减一条</th>
+                        <th>最优替换</th>
+                        <th>加一条</th>
+                        <th>伤害差</th>
+                        <th>百分比差</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="row in diffAnalysis.replace" :key="row.key" :class="{ 'row-capped': row.capped }">
+                        <td>{{ row.label }}</td>
+                        <td>-{{ row.removeOne }}</td>
+                        <td>{{ row.bestReplaceLabel }}</td>
+                        <td>+{{ row.addOne }}</td>
+                        <td :class="row.capped ? '' : row.damageDelta >= 0 ? 'pos' : 'neg'">
+                          {{ row.capped ? '—' : formatDelta(row.damageDelta) }}
+                        </td>
+                        <td :class="row.capped ? 'capped-note' : row.percentDelta >= 0 ? 'pos' : 'neg'">
+                          {{ row.capped ? row.note || '已达上限' : formatPercent(row.percentDelta) }}
+                        </td>
+                      </tr>
+                      <tr v-if="!diffAnalysis.replace.length">
+                        <td colspan="6" class="empty-cell">当前无可替换的已有候选词条</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div :class="workspace ? 'ag-inspect' : 'ag-contents'">
+                  <GearDisclosure :arcade="!!workspace" flat wide title="按当前配比试算主属性组合">
+                    <p v-if="comboUnavailableReason" class="hint">{{ comboUnavailableReason }}</p>
+                    <template v-else-if="combinedMainStatPreview">
+                      <header class="main-stat-section-heading">
+                        <h4 class="sub-title">
+                          主词条组合替换（4/5/6 与 2 件套）
+                          <InfoTip
+                            label="主词条组合替换说明"
+                            text="在保持当前副词条分配不变的前提下，同时替换 4/5/6 号盘主属性与 2 件套并对比总伤害变化。"
+                          />
+                        </h4>
+                      </header>
+
+                      <div class="combined-main-stat-card">
+                        <header class="combined-main-stat-card__header">
+                          <h5 v-if="!workspace">组合试算</h5>
+                          <button type="button" class="reset-combination-btn" @click="resetCombinedMainStatDraft">
+                            重置为当前
+                          </button>
+                          <button v-if="workspace" type="button" class="ghost-btn" @click="emit('open-import', mainSlotIndex)">角色导入 ↗</button>
+                        </header>
+
+                        <div class="main-stat-stack main-stat-stack--current">
+                          <p class="main-stat-stack-title">当前主属性</p>
+                          <ul class="main-stat-stack-list">
+                            <li>
+                              <span class="main-stat-slot-badge">4</span>
+                              <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.slot4 }}</span>
+                            </li>
+                            <li>
+                              <span class="main-stat-slot-badge">5</span>
+                              <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.slot5 }}</span>
+                            </li>
+                            <li>
+                              <span class="main-stat-slot-badge">6</span>
+                              <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.slot6 }}</span>
+                            </li>
+                            <li>
+                              <span class="main-stat-slot-badge">2</span>
+                              <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.twoPiece }}</span>
+                            </li>
+                          </ul>
+                        </div>
+
+                        <i class="combined-main-stat-arrow" aria-hidden="true">→</i>
+
+                        <div class="main-stat-selects">
+                          <label>
+                            <span class="combined-main-stat-label">4号替换为</span>
+                            <select v-model="combinedMainStatDraft.slot4MainStat">
+                              <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :disabled="!mainCandidates.slot4MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot4MainStat" :key="opt.id" :value="opt.id">
+                                {{ opt.label }}
+                              </option>
+                            </select>
+                          </label>
+                          <label>
+                            <span class="combined-main-stat-label">5号替换为</span>
+                            <select v-model="combinedMainStatDraft.slot5MainStat">
+                              <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :disabled="!mainCandidates.slot5MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot5MainStat" :key="opt.id" :value="opt.id">
+                                {{ opt.label }}
+                              </option>
+                            </select>
+                          </label>
+                          <label>
+                            <span class="combined-main-stat-label">6号替换为</span>
+                            <select v-model="combinedMainStatDraft.slot6MainStat">
+                              <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :disabled="!mainCandidates.slot6MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot6MainStat" :key="opt.id" :value="opt.id">
+                                {{ opt.label }}
+                              </option>
+                            </select>
+                          </label>
+                          <label class="main-stat-two-piece-field">
+                            <span class="combined-main-stat-label">2件套替换为</span>
+                            <EquipPickerModal :arcade="!!workspace" :use-dialog-host="!!workspace"
+                              v-model:open="combinedTwoPiecePickerOpen"
+                              title="选择 2 件套"
+                              description="可不佩戴；与 4 件套同套时不重复计入"
+                              search-placeholder="搜索驱动盘…"
+                              :items="(trialTwoPieces as unknown as Array<Record<string, unknown>>)"
+                              allow-none
+                              none-label="不佩戴"
+                              :selected-id="combinedMainStatDraftTwoPieceId"
+                              :selected-label="resolveTwoPieceLabel(combinedMainStatDraftTwoPieceId)"
+                              :selected-avatar="resolveTwoPieceAvatar(combinedMainStatDraftTwoPieceId)"
+                              @select="selectCombinedTwoPiece"
+                            />
+                          </label>
+                        </div>
+
+                        <div class="combined-result">
+                          <span>总伤害变化</span>
+                          <p v-if="mainStatEventScopeHint" class="hint combined-result-scope">{{ mainStatEventScopeHint }}</p>
+                          <strong :class="combinedMainStatPreview.damageDelta >= 0 ? 'pos' : 'neg'">
+                            <template v-if="combinedMainStatPreview.unchanged">与当前相同</template>
+                            <template v-else>
+                              {{ formatDelta(combinedMainStatPreview.damageDelta) }}
+                              （{{ formatPercent(combinedMainStatPreview.percentDelta) }}）
+                            </template>
+                          </strong>
+                          <p class="hint combined-result-detail">
+                            当前 {{ formatNumber(combinedMainStatPreview.baseDamage) }}
+                            → 试算 {{ formatNumber(combinedMainStatPreview.proposedDamage) }}
+                            {{ combinedMainStatPreview.note }}
+                          </p>
+                        </div>
+                      </div>
+
+                      <section class="ranking-slot-filter">
+                        <header class="ranking-slot-filter-header">
+                          <h5>限定组合计算范围</h5>
+                          <span class="hint">将计算 {{ rankingComboCount }} 种组合（不含当前配置）</span>
+                        </header>
+                        <div class="ranking-slot-filter-group">
+                          <div class="ranking-slot-filter-row ranking-slot-filter-row--select">
+                            <span class="ranking-slot-filter-label">2件套</span>
+                            <div class="ranking-two-piece-picker">
+                              <EquipPickerModal :arcade="!!workspace" :use-dialog-host="!!workspace"
+                                v-model:open="rankingTwoPiecePickerOpen"
+                                title="选择 2 件套"
+                                description="单选，替换当前 2 件套数值参与排行计算"
+                                search-placeholder="搜索驱动盘…"
+                                :items="(trialTwoPieces as unknown as Array<Record<string, unknown>>)"
+                                allow-none
+                                none-label="不佩戴"
+                                :selected-id="rankingTwoPieceId"
+                                :selected-label="resolveTwoPieceLabel(rankingTwoPieceId)"
+                                :selected-avatar="resolveTwoPieceAvatar(rankingTwoPieceId)"
+                                @select="selectRankingTwoPiece"
+                              />
+                            </div>
+                            <span class="hint">单选，替换当前 2 件套数值参与排行计算</span>
+                          </div>
+                          <div class="ranking-slot-filter-row">
+                            <span class="ranking-slot-filter-label">4号</span>
+                            <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(4)">全选</button>
+                            <button
+                              v-for="opt in mainCandidates.slot4MainStat"
+                              :key="`rank-4-${opt.id}`"
+                              type="button"
+                              class="chip chip--compact"
+                              :class="{ active: isRankingSlotOptionSelected(4, opt.id) }"
+                              @click="toggleRankingSlotOption(4, opt.id)"
+                            >
+                              {{ opt.label }}
+                            </button>
+                          </div>
+                          <div class="ranking-slot-filter-row">
+                            <span class="ranking-slot-filter-label">5号</span>
+                            <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(5)">全选</button>
+                            <button
+                              v-for="opt in mainCandidates.slot5MainStat"
+                              :key="`rank-5-${opt.id}`"
+                              type="button"
+                              class="chip chip--compact"
+                              :class="{ active: isRankingSlotOptionSelected(5, opt.id) }"
+                              @click="toggleRankingSlotOption(5, opt.id)"
+                            >
+                              {{ opt.label }}
+                            </button>
+                          </div>
+                          <div class="ranking-slot-filter-row">
+                            <span class="ranking-slot-filter-label">6号</span>
+                            <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(6)">全选</button>
+                            <button
+                              v-for="opt in mainCandidates.slot6MainStat"
+                              :key="`rank-6-${opt.id}`"
+                              type="button"
+                              class="chip chip--compact"
+                              :class="{ active: isRankingSlotOptionSelected(6, opt.id) }"
+                              @click="toggleRankingSlotOption(6, opt.id)"
+                            >
+                              {{ opt.label }}
+                            </button>
+                          </div>
+                        </div>
+                      </section>
+
+                      <div class="lazy-action-row combined-rankings-action">
+                        <button
+                          type="button"
+                          class="chip"
+                          :disabled="combinedMainStatRankingsLoading || !analysisCounts || rankingComboCount <= 0"
+                          @click="loadCombinedMainStatRankings"
+                        >
+                          {{
+                            combinedMainStatRankingsLoading
+                              ? '排行计算中…'
+                              : showCombinedMainStatRankings
+                                ? '重新计算组合排行'
+                                : '计算组合排行'
+                          }}
+                        </button>
+                        <p v-if="showCombinedMainStatRankings && mainCombo.rankingNote">{{ mainCombo.rankingNote }}</p>
+                        <button
+                          v-if="showCombinedMainStatRankings && combinedRankingsExpanded && combinedMainStatRankings.length"
+                          type="button"
+                          class="chip"
+                          @click="collapseCombinedMainStatRankings"
+                          >
+                            收起排行
+                        </button>
+                        <button
+                          v-else-if="showCombinedMainStatRankings && combinedMainStatRankings.length"
+                          type="button"
+                          class="chip"
+                          @click="expandCombinedMainStatRankings"
+                          >
+                          展开排行（{{ combinedMainStatRankings.length }} 条）
+                        </button>
+                        <span v-if="!showCombinedMainStatRankings" class="hint">
+                          可先限定 4/5/6 候选与 2 件套再计算，减少运算量。
+                        </span>
+                      </div>
+
+                      <div
+                        v-if="showCombinedMainStatRankings && combinedRankingsExpanded && combinedMainStatRankings.length"
+                        class="table-wrap combined-main-stat-table"
+                      >
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>4 / 5 / 6 主属性组合</th>
+                              <th>伤害差值</th>
+                              <th>百分比差值</th>
+                              <th>操作</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            <tr
+                              v-for="row in combinedMainStatRankings"
+                              :key="`${row.slot4}-${row.slot5}-${row.slot6}`"
+                            >
+                              <td>{{ row.summaryLabel }}</td>
+                              <td :class="row.damageDelta >= 0 ? 'pos' : 'neg'">{{ formatDelta(row.damageDelta) }}</td>
+                              <td :class="row.percentDelta >= 0 ? 'pos' : 'neg'">{{ formatPercent(row.percentDelta) }}</td>
+                              <td>
+                                <button type="button" class="chip chip--compact" @click="applyCombinedMainStatRanking(row)">
+                                  填入试算
+                                </button>
+                              </td>
+                            </tr>
+                          </tbody>
+                        </table>
+                      </div>
+                    </template>
+                  </GearDisclosure>
+                  <GearDisclosure :arcade="!!workspace" flat wide title="主属性单槽替换" :disabled="!comboBaselineReady">
+                    <div class="main-stat-diff-toolbar">
+                      <button
+                        v-if="!showMainStatDiff"
+                        type="button"
+                        class="chip"
+                        :disabled="mainStatDiffLoading || !comboBaselineReady"
+                        @click="loadMainStatDiff"
+                      >
+                        {{ mainStatDiffLoading ? '分析中…' : '分析主属性单槽替换' }}
+                      </button>
+                    </div>
+
+                    <template v-if="comboBaselineReady && showMainStatDiff && mainStatDiff">
+                      <h4 class="sub-title">主词条差异计算（单槽位替换）</h4>
+                      <div class="main-stat-diff">
+                        <div v-for="slotDiff in mainStatDiff" :key="slotDiff.key" class="main-stat-card">
+                          <p class="main-stat-title">{{ slotDiff.title }}</p>
+                          <p class="main-stat-current">当前：<strong>{{ slotDiff.currentLabel }}</strong></p>
+                          <div class="table-wrap">
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th>替换为</th>
+                                  <th>伤害差值</th>
+                                  <th>百分比差值</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                <tr v-for="row in slotDiff.rows" :key="row.id">
+                                  <td>{{ row.label }}</td>
+                                  <td :class="row.damageDelta >= 0 ? 'pos' : 'neg'">{{ formatDelta(row.damageDelta) }}</td>
+                                  <td :class="row.percentDelta >= 0 ? 'pos' : 'neg'">{{ formatPercent(row.percentDelta) }}</td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </div>
+                    </template>
+                  </GearDisclosure>
+                </div>
+              </template>
+
+              <p v-if="detailTab === 'diff'" class="hint">词条差异计算中…若长时间无结果，请再点一次「开始计算」。</p>
+
+              <template v-if="detailTab === 'curve' && benefitData">
+                <div class="curve-title-row">
+                  <button
+                    type="button"
+                    class="sub-title sub-title--link"
+                    @click="curveFolded = !curveFolded"
+                  >
+                    {{ curveFolded ? '收益曲线（已收起，点开）' : '收益曲线（点收起）' }}
+                  </button>
+                  <h4 class="sub-title">下一条累计提升</h4>
+                </div>
+
+                <div v-show="!curveFolded">
+                  <BenefitCurvePanel
+                    v-model:mode="curveMode"
+                    :series="benefitData.series"
+                    :max-added="BENEFIT_CURVE_MAX_ADDED"
+                    :hint="`最大新增 ${BENEFIT_CURVE_MAX_ADDED} 词条`"
                   />
                 </div>
-                <span class="hint">单选，替换当前 2 件套数值参与排行计算</span>
-              </div>
-              <div class="ranking-slot-filter-row">
-                <span class="ranking-slot-filter-label">4号</span>
-                <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(4)">全选</button>
-                <button
-                  v-for="opt in mainCandidates.slot4MainStat"
-                  :key="`rank-4-${opt.id}`"
-                  type="button"
-                  class="chip chip--compact"
-                  :class="{ active: isRankingSlotOptionSelected(4, opt.id) }"
-                  @click="toggleRankingSlotOption(4, opt.id)"
-                >
-                  {{ opt.label }}
-                </button>
-              </div>
-              <div class="ranking-slot-filter-row">
-                <span class="ranking-slot-filter-label">5号</span>
-                <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(5)">全选</button>
-                <button
-                  v-for="opt in mainCandidates.slot5MainStat"
-                  :key="`rank-5-${opt.id}`"
-                  type="button"
-                  class="chip chip--compact"
-                  :class="{ active: isRankingSlotOptionSelected(5, opt.id) }"
-                  @click="toggleRankingSlotOption(5, opt.id)"
-                >
-                  {{ opt.label }}
-                </button>
-              </div>
-              <div class="ranking-slot-filter-row">
-                <span class="ranking-slot-filter-label">6号</span>
-                <button type="button" class="chip chip--compact" @click="selectAllRankingSlotOptions(6)">全选</button>
-                <button
-                  v-for="opt in mainCandidates.slot6MainStat"
-                  :key="`rank-6-${opt.id}`"
-                  type="button"
-                  class="chip chip--compact"
-                  :class="{ active: isRankingSlotOptionSelected(6, opt.id) }"
-                  @click="toggleRankingSlotOption(6, opt.id)"
-                >
-                  {{ opt.label }}
-                </button>
-              </div>
+
+                <ul class="next-bars">
+                  <li
+                    v-for="row in [...benefitData.nextStep].sort((a, b) => Number(a.capped) - Number(b.capped) || b.percentDelta - a.percentDelta)"
+                    :key="row.key"
+                    :class="{ 'next-bars-item--capped': row.capped }"
+                  >
+                    <span class="next-label">{{ row.label }}</span>
+                    <div class="next-track">
+                      <div
+                        class="next-fill"
+                        :style="{
+                          width: row.capped
+                            ? '0%'
+                            : `${Math.max(2, Math.min(100, Math.abs(row.percentDelta) * 8))}%`,
+                          background: row.percentDelta >= 0 ? '#7dd3a0' : '#f07178',
+                        }"
+                      />
+                    </div>
+                    <strong :class="row.capped ? 'capped-note' : row.percentDelta >= 0 ? 'pos' : 'neg'">
+                      {{ row.capped ? row.note || '已达上限' : formatPercent(row.percentDelta) }}
+                    </strong>
+                  </li>
+                </ul>
+              </template>
             </div>
-          </section>
-
-          <div class="lazy-action-row combined-rankings-action">
-            <button
-              type="button"
-              class="chip"
-              :disabled="combinedMainStatRankingsLoading || !analysisCounts || rankingComboCount <= 0"
-              @click="loadCombinedMainStatRankings"
-            >
-              {{
-                combinedMainStatRankingsLoading
-                  ? '排行计算中…'
-                  : showCombinedMainStatRankings
-                    ? '重新计算组合排行'
-                    : '计算组合排行'
-              }}
-            </button>
-            <p v-if="showCombinedMainStatRankings && mainCombo.rankingNote">{{ mainCombo.rankingNote }}</p>
-            <button
-              v-if="showCombinedMainStatRankings && combinedRankingsExpanded && combinedMainStatRankings.length"
-              type="button"
-              class="chip"
-              @click="collapseCombinedMainStatRankings"
-            >
-              收起排行
-            </button>
-            <button
-              v-else-if="showCombinedMainStatRankings && combinedMainStatRankings.length"
-              type="button"
-              class="chip"
-              @click="expandCombinedMainStatRankings"
-            >
-              展开排行（{{ combinedMainStatRankings.length }} 条）
-            </button>
-            <span v-if="!showCombinedMainStatRankings" class="hint">
-              可先限定 4/5/6 候选与 2 件套再计算，减少运算量。
-            </span>
-          </div>
-
-          <div
-            v-if="showCombinedMainStatRankings && combinedRankingsExpanded && combinedMainStatRankings.length"
-            class="table-wrap combined-main-stat-table"
-          >
-            <table>
-              <thead>
-                <tr>
-                  <th>4 / 5 / 6 主属性组合</th>
-                  <th>伤害差值</th>
-                  <th>百分比差值</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr
-                  v-for="row in combinedMainStatRankings"
-                  :key="`${row.slot4}-${row.slot5}-${row.slot6}`"
-                >
-                  <td>{{ row.summaryLabel }}</td>
-                  <td :class="row.damageDelta >= 0 ? 'pos' : 'neg'">{{ formatDelta(row.damageDelta) }}</td>
-                  <td :class="row.percentDelta >= 0 ? 'pos' : 'neg'">{{ formatPercent(row.percentDelta) }}</td>
-                  <td>
-                    <button type="button" class="chip chip--compact" @click="applyCombinedMainStatRanking(row)">
-                      填入试算
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          </template>
         </template>
-
-        <div class="main-stat-diff-toolbar">
-          <button
-            v-if="!showMainStatDiff"
-            type="button"
-            class="chip"
-            :disabled="mainStatDiffLoading || !comboBaselineReady"
-            @click="loadMainStatDiff"
-          >
-            {{ mainStatDiffLoading ? '分析中…' : '分析主属性单槽替换' }}
-          </button>
-        </div>
-
-        <template v-if="comboBaselineReady && showMainStatDiff && mainStatDiff">
-          <h4 class="sub-title">主词条差异计算（单槽位替换）</h4>
-          <div class="main-stat-diff">
-            <div v-for="slotDiff in mainStatDiff" :key="slotDiff.key" class="main-stat-card">
-              <p class="main-stat-title">{{ slotDiff.title }}</p>
-              <p class="main-stat-current">当前：<strong>{{ slotDiff.currentLabel }}</strong></p>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>替换为</th>
-                      <th>伤害差值</th>
-                      <th>百分比差值</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-for="row in slotDiff.rows" :key="row.id">
-                      <td>{{ row.label }}</td>
-                      <td :class="row.damageDelta >= 0 ? 'pos' : 'neg'">{{ formatDelta(row.damageDelta) }}</td>
-                      <td :class="row.percentDelta >= 0 ? 'pos' : 'neg'">{{ formatPercent(row.percentDelta) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </template>
-      </template>
-
-      <p v-if="detailTab === 'diff'" class="hint">词条差异计算中…若长时间无结果，请再点一次「开始计算」。</p>
-
-      <template v-if="detailTab === 'curve' && benefitData">
-        <div class="curve-title-row">
-          <button
-            type="button"
-            class="sub-title sub-title--link"
-            @click="curveFolded = !curveFolded"
-          >
-            {{ curveFolded ? '收益曲线（已收起，点开）' : '收益曲线（点收起）' }}
-          </button>
-          <h4 class="sub-title">下一条累计提升</h4>
-        </div>
-
-        <div v-show="!curveFolded">
-          <BenefitCurvePanel
-            v-model:mode="curveMode"
-            :series="benefitData.series"
-            :max-added="BENEFIT_CURVE_MAX_ADDED"
-            :hint="`最大新增 ${BENEFIT_CURVE_MAX_ADDED} 词条`"
-          />
-        </div>
-
-        <ul class="next-bars">
-          <li
-            v-for="row in [...benefitData.nextStep].sort((a, b) => Number(a.capped) - Number(b.capped) || b.percentDelta - a.percentDelta)"
-            :key="row.key"
-            :class="{ 'next-bars-item--capped': row.capped }"
-          >
-            <span class="next-label">{{ row.label }}</span>
-            <div class="next-track">
-              <div
-                class="next-fill"
-                :style="{
-                  width: row.capped
-                    ? '0%'
-                    : `${Math.max(2, Math.min(100, Math.abs(row.percentDelta) * 8))}%`,
-                  background: row.percentDelta >= 0 ? '#7dd3a0' : '#f07178',
-                }"
-              />
-            </div>
-            <strong :class="row.capped ? 'capped-note' : row.percentDelta >= 0 ? 'pos' : 'neg'">
-              {{ row.capped ? row.note || '已达上限' : formatPercent(row.percentDelta) }}
-            </strong>
-          </li>
-        </ul>
-      </template>
-    </div>
-    </template>
+      </GearLayout>
     </template>
     <InventorySolver
       v-if="inventoryBridge && inventoryVisited"
-      v-show="hasEventMode && analysisTab === 'solve' && solverTarget === 'inventory'"
+      v-show="inventoryVisible"
+      v-model:drawer="solverDrawer"
+      :visible="inventoryVisible"
+      :arcade="!!workspace"
+      @theory="solverTarget = 'theory'"
       @running="inventoryRunning = $event"
       :bridge="inventoryBridge"
       :team="teamSlots"
@@ -4890,11 +5045,15 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
       :flows="flowSelection"
       :generation="flowGeneration"
       :hits="hits ?? []"
-    />
+    >
+      <GearFlowWeights v-model="extraFlowIds" :flows="optimizerFlows" :weights="flowWeights"
+        :busy="solverBusy" :arcade="!!workspace" @weight="setWeight" />
+    </InventorySolver>
   </section>
 </template>
 
 <style scoped>
+.ag-classic-fields > :is(h3, .constraint-hint) { grid-column: 1 / -1 }
 .theory-controls { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: end; margin-block: .65rem; }
 .theory-controls span { padding: .35rem .55rem; background: #8881; border-radius: .4rem; }
 

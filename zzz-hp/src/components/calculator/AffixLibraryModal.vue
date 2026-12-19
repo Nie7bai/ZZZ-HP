@@ -16,7 +16,7 @@ import { normalizeBuffScopes } from '@/utils/buffScope'
 import { buildAffixEffectTemplate, type AffixEffectTemplate } from '@/utils/affixEffectTemplate'
 import { affixTargetPickerSummary } from '@/utils/affixTargetBranches'
 
-const props = defineProps<{ open: boolean; defaults: ReturnType<typeof resolveAnalysisLibrary>['choices'] }>()
+const props = defineProps<{ arcade?: boolean; open: boolean; defaults: ReturnType<typeof resolveAnalysisLibrary>['choices'] }>()
 const emit = defineEmits<{ close: [] }>()
 const { onMaskPointerDown, onMaskClick } = useMaskClose(() => emit('close'))
 const storage = inject(affixLibrarySessionKey, createAffixLibrarySession, true)
@@ -185,7 +185,7 @@ async function submitForm() {
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="affix-library-overlay" @pointerdown="onMaskPointerDown" @click="onMaskClick">
+    <div v-if="open" class="affix-library-overlay" :class="{ 'ag-library': arcade }" @pointerdown="onMaskPointerDown" @click="onMaskClick">
       <section class="affix-library-modal" role="dialog" aria-modal="true" aria-label="词条库">
         <header>
           <h2>词条库</h2>

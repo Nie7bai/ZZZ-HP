@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import LoadoutOverview from './LoadoutOverview.vue'
+import GearOutcome from './GearOutcome.vue'
 import { computed } from 'vue'
 import { AFFIX_PHASE_LABELS, buildAllocationRows } from '@/utils/affixOptimizer'
 import type { AffixOptimizerProgress, AffixOptimizerResult } from '@/utils/affixOptimizer'
@@ -14,6 +14,7 @@ import { formatAffixPerRoll } from '@/utils/affixLibrary'
  */
 
 const props = defineProps<{
+  arcade?: boolean
   result: AffixOptimizerResult | null
   library: AffixLibraryEntry[]
   loading?: boolean
@@ -97,98 +98,106 @@ function formatDuration(ms: number) {
     <p v-else-if="error" class="err">{{ error }}</p>
     <p v-else-if="!result" class="hint">输入总词条数后点「开始求解」。</p>
     <template v-else>
-      <p v-if="stale" class="hint warn">
+      <p v-if="stale && !arcade" class="hint warn">
         求解条件已变，此结果已过期。请重新点「开始求解」。
       </p>
-      <LoadoutOverview :score="result.flowScore" :baseline="result.baselineDamage" :damage="result.totalDamage" />
-      <slot />
-      <div class="budget-row">
-        <div class="budget-item">
-          <span class="budget-label">总词条数</span>
-          <strong class="budget-value">{{ result.usedRolls }} / {{ result.maxTotalRolls }}</strong>
-          <span class="budget-hint">
-            每条词条 1 档 = 1 个词条
-            <template v-if="freeRollGroups?.length"> · 不占词条数：{{ freeRollGroups.join('、') }}</template>
-          </span>
+      <GearOutcome :arcade="arcade" :score="result.flowScore" :baseline="result.baselineDamage"
+        :damage="result.totalDamage" :stale="stale" :changes="!!result.panels && !stale">
+        <template #notice><slot /></template>
+        <template #changes><slot name="changes" /></template>
+        <template #curve><slot name="curve" /></template>
+        <template #budget>
+          <div class="budget-row">
+            <div class="budget-item">
+              <span class="budget-label">总词条数</span>
+              <strong class="budget-value">{{ result.usedRolls }} / {{ result.maxTotalRolls }}</strong>
+              <span class="budget-hint">
+                每条词条 1 档 = 1 个词条
+                <template v-if="freeRollGroups?.length"> · 不占词条数：{{ freeRollGroups.join('、') }}</template>
+              </span>
+            </div>
+          </div>
+        </template>
+        <template #search>
+          <component :is="arcade ? 'section' : 'details'" class="search-report">
+            <component :is="arcade ? 'h4' : 'summary'">搜索详情 · {{ result.engineCalls }} 次评估</component>
+            <div class="budget-row">
+              <div class="budget-item">
+                <span class="budget-label">理论求解</span>
+                <strong class="budget-value">复算 {{ result.survivedRoutes }} 条</strong>
+                <span class="budget-hint">
+                  预测 {{ result.fitRounds }} 轮 · 精修 {{ result.polishPasses }} 轮 ·
+                  每轮复算设置 {{ result.searchParams.minRetainedRoutes }}–{{ result.searchParams.maxRetainedRoutes }} 条<template
+                    v-if="result.routeFloorSaved > 0"
+                    >（下限补足 {{ result.routeFloorSaved }} 条）</template><template
+                    v-if="result.routeCapDropped > 0"
+                    >（上限截掉 {{ result.routeCapDropped }} 条）</template>·
+                  门槛 {{ Math.round(result.searchParams.initialCandidateThreshold * 1000) / 10 }}%（淘汰 {{ result.initialDropped }} 条<template
+                    v-if="result.initialFloorSaved > 0"
+                    > · 兜底救回 {{ result.initialFloorSaved }} 条</template>）·
+                  复算门槛 {{ Math.round(result.searchParams.routeRetentionRatio * 1000) / 10 }}%（淘汰 {{ result.layerRatioDropped }} 条）
+                </span>
+              </div>
+              <div class="budget-item">
+                <span class="budget-label">搜索工作量</span>
+                <strong class="budget-value">
+                  {{ result.engineCalls }} 次评估
+                </strong>
+                <span class="budget-hint">
+                  真实引擎调用（缓存命中 {{ result.cacheHits }} 次不计价）·
+                  计算量 {{ Math.round(result.workUsed) }}<template v-if="result.workBudget != null"> / {{ result.workBudget }}</template>
+                </span>
+              </div>
+            </div>
+
+
+            <div class="actions">
+              <span class="hint">
+                引擎调用 {{ result.engineCalls }} 次 · 扩展 {{ result.expandedRoutes }} 条路线
+                · 走完阶段 {{ result.phasesCompleted.join(' → ') }}
+                <template v-if="elapsedMs != null"> · 耗时 {{ formatDuration(elapsedMs) }}</template>
+              </span>
+            </div>
+          </component>
+        </template>
+        <p v-if="result.truncated" class="hint warn">
+          搜索达到计算量上限，结果可能不是全局最优。可减少参与词条、调小总词条数，
+          或改用更快的搜索预设。
+        </p>
+
+        <div v-if="rows.length" class="table-wrap">
+          <table class="alloc-table">
+            <thead>
+              <tr>
+                <th class="group-head">组</th>
+                <th>词条</th>
+                <th class="num-head">每档</th>
+                <th class="num-head">分配档数</th>
+                <th class="num-head">合计数值</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in rows" :key="row.entry.id">
+                <td class="group-cell">{{ row.entry.group || '—' }}</td>
+                <td>
+                  {{ row.entry.label }}
+                </td>
+                <td class="num-cell">{{ formatAffixPerRoll(row.entry.target, row.entry.perRoll) }}</td>
+                <td class="num-cell rolls-cell">
+                  <span class="rolls-bar" :style="{ width: barWidth(row.rolls) }" />
+                  <span class="rolls-text">{{ row.rolls }}</span>
+                </td>
+                <td class="num-cell">
+                  +{{ Number(row.totalValue.toFixed(2)).toLocaleString('en-US') }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
-      </div>
-      <details class="search-report">
-        <summary>搜索详情 · {{ result.engineCalls }} 次评估</summary>
-        <div class="budget-row">
-        <div class="budget-item">
-          <span class="budget-label">理论求解</span>
-          <strong class="budget-value">复算 {{ result.survivedRoutes }} 条</strong>
-          <span class="budget-hint">
-            预测 {{ result.fitRounds }} 轮 · 精修 {{ result.polishPasses }} 轮 ·
-            每轮复算设置 {{ result.searchParams.minRetainedRoutes }}–{{ result.searchParams.maxRetainedRoutes }} 条<template
-              v-if="result.routeFloorSaved > 0"
-            >（下限补足 {{ result.routeFloorSaved }} 条）</template><template
-              v-if="result.routeCapDropped > 0"
-            >（上限截掉 {{ result.routeCapDropped }} 条）</template>·
-            门槛 {{ Math.round(result.searchParams.initialCandidateThreshold * 1000) / 10 }}%（淘汰 {{ result.initialDropped }} 条<template
-              v-if="result.initialFloorSaved > 0"
-            > · 兜底救回 {{ result.initialFloorSaved }} 条</template>）·
-            复算门槛 {{ Math.round(result.searchParams.routeRetentionRatio * 1000) / 10 }}%（淘汰 {{ result.layerRatioDropped }} 条）
-          </span>
-        </div>
-        <div class="budget-item">
-          <span class="budget-label">搜索工作量</span>
-          <strong class="budget-value">
-            {{ result.engineCalls }} 次评估
-          </strong>
-          <span class="budget-hint">
-            真实引擎调用（缓存命中 {{ result.cacheHits }} 次不计价）·
-            计算量 {{ Math.round(result.workUsed) }}<template v-if="result.workBudget != null"> / {{ result.workBudget }}</template>
-          </span>
-        </div>
-      </div>
+        <p v-else class="hint">当前约束下没有可分配的词条。</p>
 
 
-      <div class="actions">
-        <span class="hint">
-          引擎调用 {{ result.engineCalls }} 次 · 扩展 {{ result.expandedRoutes }} 条路线
-          · 走完阶段 {{ result.phasesCompleted.join(' → ') }}
-          <template v-if="elapsedMs != null"> · 耗时 {{ formatDuration(elapsedMs) }}</template>
-        </span>
-      </div>
-      </details>
-      <p v-if="result.truncated" class="hint warn">
-        搜索达到计算量上限，结果可能不是全局最优。可减少参与词条、调小总词条数，
-        或改用更快的搜索预设。
-      </p>
-
-      <div v-if="rows.length" class="table-wrap">
-        <table class="alloc-table">
-          <thead>
-            <tr>
-              <th class="group-head">组</th>
-              <th>词条</th>
-              <th class="num-head">每档</th>
-              <th class="num-head">分配档数</th>
-              <th class="num-head">合计数值</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in rows" :key="row.entry.id">
-              <td class="group-cell">{{ row.entry.group || '—' }}</td>
-              <td>
-                {{ row.entry.label }}
-              </td>
-              <td class="num-cell">{{ formatAffixPerRoll(row.entry.target, row.entry.perRoll) }}</td>
-              <td class="num-cell rolls-cell">
-                <span class="rolls-bar" :style="{ width: barWidth(row.rolls) }" />
-                <span class="rolls-text">{{ row.rolls }}</span>
-              </td>
-              <td class="num-cell">
-                +{{ Number(row.totalValue.toFixed(2)).toLocaleString('en-US') }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p v-else class="hint">当前约束下没有可分配的词条。</p>
-
-
+      </GearOutcome>
     </template>
   </div>
 </template>
