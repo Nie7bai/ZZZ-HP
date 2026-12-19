@@ -1,9 +1,11 @@
 import {
   BUFF_DAMAGE_TYPE_GROUPS,
   BUFF_DAMAGE_TYPE_OPTIONS,
+  type SkillTypeId,
   type BuffDamageType,
   type StaggerPhase,
 } from '@/types/calculator'
+import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 import type { SchemeSlot } from '@/types/damageCalcHistory'
 import type { ResolvedHit } from '@/utils/resolvedHit'
 import { hitBelongsToFlowEntry } from '@/utils/skillGroup'
@@ -65,13 +67,14 @@ export interface SkillFlowSkillContribution {
 }
 
 export interface SkillFlowDamageFilter {
+  matchesGroup?: (line: SkillFlowDamageLine) => boolean
   damageType?: BuffDamageType | null
   damageKind?: 'direct' | 'anomaly' | null
   staggerPhase?: StaggerPhase | null
 }
 
 export interface SkillFlowDamageCrossRow {
-  id: BuffDamageType
+  id: string
   name: string
   color: string
   normal: number
@@ -86,23 +89,83 @@ export function filterSkillFlowDamageLines(
 ): SkillFlowDamageLine[] {
   return lines.filter(
     (line) =>
+      (!filter.matchesGroup || filter.matchesGroup(line)) &&
       (!filter.damageType || line.damageType === filter.damageType) &&
       (!filter.damageKind || line.hit.damageKind === filter.damageKind) &&
       (!filter.staggerPhase || line.hit.staggerPhase === filter.staggerPhase),
   )
 }
 
+const skillColors: Record<SkillTypeId, string> = {
+  basic: '#d8a328', dodge: '#6589cf', dash: '#36aacf', dodgeCounter: '#4bba80',
+  assist: '#ab88c0', special: '#dd824b', specialBasic: '#8baa41', specialEnhanced: '#cf5787',
+  chain: '#6c60c6', ultimate: '#ef5143', followUp: '#188c88', destruction: '#99554a',
+}
+
+export type CompositionDimension = 'type' | 'skill'
+
+function compositionKey(line: SkillFlowDamageLine, dimension: CompositionDimension) {
+  if (dimension === 'type' || line.hit.damageKind === 'anomaly') return line.damageType
+  const types = line.hit.skill.skillTypes ?? []
+  // 统计只归入一项，同级按录入顺序。不要展开 Buff 的隐含父类型。
+  return types.find(type => type === 'followUp' || type === 'destruction')
+    ?? types.find(type => Object.hasOwn(skillColors, type))
+    ?? 'untyped'
+}
+
+const compositionOptions = [
+  ...BUFF_DAMAGE_TYPE_OPTIONS.map(({ id, label }) => ({ id, name: label, color: DAMAGE_TYPE_COLORS[id] })),
+  ...SKILL_TYPE_OPTIONS.map(({ id, label }) => ({ id, name: label, color: skillColors[id] })),
+  { id: 'untyped', name: '未分类', color: '#907e70' },
+]
+
+export function compositionLabel(id: string) {
+  return compositionOptions.find(option => option.id === id)?.name ?? '其他'
+}
+
+export function damageComposition(
+  lines: readonly SkillFlowDamageLine[],
+  dimension: CompositionDimension = 'type',
+  mergeSmall = false,
+) {
+  const totals = new Map<string, number>()
+  let total = 0
+  for (const line of lines) {
+    const id = compositionKey(line, dimension)
+    totals.set(id, (totals.get(id) ?? 0) + line.total)
+    total += line.total
+  }
+  const merged = new Set<string>()
+  const slices: SkillFlowDamageSlice[] = []
+  let other = 0
+  for (const option of compositionOptions) {
+    const value = totals.get(option.id) ?? 0
+    if (!value) continue
+    if (mergeSmall && value / total <= 0.1) {
+      merged.add(option.id)
+      other += value
+    } else slices.push({ ...option, total: value, ratio: value / total })
+  }
+  if (other) slices.push({ id: 'other', name: '其他', color: '#858991', total: other, ratio: other / total })
+  function idFor(line: SkillFlowDamageLine) {
+    const key = compositionKey(line, dimension)
+    return merged.has(key) ? 'other' : key
+  }
+  return { slices, idFor }
+}
+
 export function skillFlowDamageCrossRows(
   lines: readonly SkillFlowDamageLine[],
+  composition = damageComposition(lines),
 ): SkillFlowDamageCrossRow[] {
-  return skillFlowDamageSlices(lines, 'type').map((slice) => {
-    const typeLines = lines.filter((line) => line.damageType === slice.id)
+  return composition.slices.map((slice) => {
+    const typeLines = lines.filter((line) => composition.idFor(line) === slice.id)
     const stagger = typeLines.reduce(
       (sum, line) => sum + (line.hit.staggerPhase === 'stagger' ? line.total : 0),
       0,
     )
     return {
-      id: slice.id as BuffDamageType,
+      id: slice.id,
       name: slice.name,
       color: slice.color,
       normal: slice.total - stagger,

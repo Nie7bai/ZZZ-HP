@@ -8,6 +8,7 @@ import {
   mountStatsPanel,
 } from './_skillFlowStatsDomHarness.mjs'
 import {
+  damageComposition,
   buildSkillFlowDamageAnalysis,
   filterSkillFlowDamageLines,
   skillFlowDamageCrossRows,
@@ -16,6 +17,9 @@ import {
   skillFlowSliceAtPoint,
 } from '../src/utils/skillFlowDamageAnalysis.ts'
 
+import { captureSkillFlowDamageSnapshot, normalizeSkillFlowDamageSnapshot } from '../src/utils/skillFlowDamageRecordComparison.ts'
+import { buildSkillFlowDamageAnalysisFromSnapshot } from '../src/utils/skillFlowDamageRecordAnalysis.ts'
+
 let passed = 0
 function check(name, action) {
   action()
@@ -23,6 +27,9 @@ function check(name, action) {
   console.log(`PASS ${name}`)
 }
 const fixture = damageAnalysisFixture()
+fixture.hits[0].skill.skillTypes = ['basic', 'dash']
+fixture.hits[1].skill.skillTypes = ['basic', 'followUp', 'destruction']
+fixture.hits[4].skill.skillTypes = ['chain', 'destruction', 'followUp']
 const analysis = buildSkillFlowDamageAnalysis({ ...fixture, slotCount: 2 })
 check('类型×失衡交叉表的行、列与总伤守恒', () => {
   const rows = skillFlowDamageCrossRows(analysis.lines)
@@ -75,6 +82,29 @@ check('饼图扇区命中从顶部顺时针，不依赖图例出现顺序', () =
   assert.equal(skillFlowSliceAtPoint([], 10, 0), null)
 })
 
+check('仅追加攻击与毁伤优先，同级按原顺序，10% 也归其他', () => {
+  const groups = damageComposition(analysis.lines, 'skill')
+  assert.deepEqual(analysis.lines.map(groups.idFor), ['basic', 'followUp', 'turbulence', 'turbulence', 'destruction'])
+  const merged = damageComposition(analysis.lines, 'skill', true)
+  assert.equal(merged.slices.find(item => item.id === 'other').total, 30)
+  assert.equal(merged.slices.reduce((sum, item) => sum + item.total, 0), 200)
+  assert.equal(skillFlowDamageCrossRows(analysis.lines, merged).find(row => row.id === 'other').stagger, 20)
+})
+
+check('新记录读回保留标签顺序，旧记录保留原伤害', () => {
+  const snapshot = captureSkillFlowDamageSnapshot(analysis, ['a', 'b'])
+  const read = () => buildSkillFlowDamageAnalysisFromSnapshot(
+    normalizeSkillFlowDamageSnapshot(JSON.parse(JSON.stringify(snapshot)), 200))
+  const restored = read()
+  assert.deepEqual(restored.lines[1].hit.skill.skillTypes, ['basic', 'followUp', 'destruction'])
+  for (const line of snapshot.lines) delete line.skillTypes
+  const legacy = read()
+  assert.equal(legacy.total, 200)
+  assert.equal(legacy.lines[0].hit.skill.skillTypes, undefined)
+  const small = legacy.lines.map(line => ({ ...line, total: line.damageType === 'normal' ? 100 : 1 }))
+  assert.equal(damageComposition(small, 'type', true).slices.find(slice => slice.id === 'other').total, 2)
+})
+
 let mounted
 try {
   const f = eventFixture({ mode: 'extra-team', damageType: 'normal',
@@ -107,20 +137,20 @@ try {
     assert.ok(mounted.one('[aria-label="伤害类型与失衡交叉分析"]'))
     assert.equal(mounted.one('[aria-label="当前招式筛选"]'), null)
   })
-  // 大类分组 id 改名（anomaly → anomalyClass）后，点「大类」图例仍要能筛出异常类
-  await mounted.clickText('[aria-label="伤害类型层级"] button', '大类')
-  await mounted.clickLabel('筛选伤害类型：异常类')
-  check('切到大类后点异常类图例，筛选用 anomaly 语义值而非分组 id', () => {
-    const bar = mounted.one('[aria-label="当前招式筛选"]')
-    assert.ok(bar, '应出现筛选条')
-    assert.ok(bar.textContent.includes('异常类'), bar.textContent)
-    assert.ok(mounted.one('.sf-analysis-table'), '应有筛选结果')
-  })
-  await mounted.clickLabel('筛选伤害类型：异常类')
-  await mounted.clickText('[aria-label="伤害类型层级"] button', '细分')
-  check('再次点大类图例取消筛选，切回细分无残留', () =>
-    assert.equal(mounted.one('[aria-label="当前招式筛选"]'), null),
-  )
+  await mounted.clickText('[aria-label="构成维度"] button', '招式类型')
+  await mounted.clickLabel('筛选招式类型：追加攻击')
+  assert.match(mounted.one('[aria-label="当前招式筛选"]').textContent, /命中 1 段/)
+  mounted.one('.merge-small input').click()
+  await mounted.settle()
+  await mounted.clickLabel('筛选招式类型：其他')
+  assert.match(mounted.one('[aria-label="当前招式筛选"]').textContent, /命中 2 段/)
+  await mounted.clickLabel('其他 · 失衡期，筛选招式')
+  assert.match(mounted.one('[aria-label="当前招式筛选"]').textContent, /命中 1 段/)
+  await mounted.clickLabel('其他 · 失衡期，筛选招式')
+  mounted.one('.merge-small input').click()
+  await mounted.settle()
+  await mounted.clickText('[aria-label="构成维度"] button', '伤害类型')
+  assert.equal(mounted.one('[aria-label="当前招式筛选"]'), null)
   await mounted.clickLabel('筛选伤害类型：乱流')
   check('点击图例筛出乱流，并保留完整图表和分母', () => {
     assert.equal(mounted.all('.sf-analysis-table tbody > tr').length, 1)
@@ -193,6 +223,17 @@ try {
     assert.equal(mounted.one('.arc-score strong').textContent, '200')
     assert.equal(mounted.one('.sf-rec-scroll').style.display, 'none')
   })
+  await mounted.clickText('.arc-info .arc-switch button', '招式类型')
+  mounted.one('.arc-info .merge-small input').click()
+  await mounted.settle()
+  assert.match(mounted.one('.arc-key').textContent, /其他/)
+  mounted.all('.arc-legend button').find(button => button.textContent.includes('其他')).click()
+  await mounted.settle()
+  assert.match(mounted.one('.arc-filter').textContent, /30/)
+  assert.equal(mounted.one('.arc-score strong').textContent, '200')
+  mounted.one('.arc-info .merge-small input').click()
+  await mounted.settle()
+  await mounted.clickText('.arc-info .arc-switch button', '伤害类型')
   mounted.one('.arc-legend button:last-child').click()
   await mounted.settle()
   mounted.one('.arc-phases button:last-child').click()

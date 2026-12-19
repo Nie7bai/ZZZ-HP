@@ -1,8 +1,10 @@
 import {
   BUFF_DAMAGE_TYPE_OPTIONS,
+  type SkillTypeId,
   type BuffDamageType,
   type StaggerPhase,
 } from '@/types/calculator'
+import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 import type { SkillFlowDamageAnalysis } from '@/utils/skillFlowDamageAnalysis'
 import { migrateAttributeAnomalyTypeValue } from '@/utils/attributeAnomalyMigration'
 import {
@@ -17,6 +19,7 @@ export interface SkillFlowDamageSnapshotLine {
   slotIndex: number
   skillId: string
   skillName: string
+  skillTypes?: SkillTypeId[]
   damageType: BuffDamageType
   staggerPhase: StaggerPhase
   count: number
@@ -110,6 +113,7 @@ export function captureSkillFlowDamageSnapshot(
       slotIndex: line.slotIndex,
       skillId: line.hit.skill.id,
       skillName: line.hit.skill.name,
+      skillTypes: [...(line.hit.skill.skillTypes ?? [])],
       damageType: line.damageType,
       staggerPhase: line.hit.staggerPhase,
       count: line.hit.count,
@@ -161,6 +165,10 @@ export function normalizeSkillFlowDamageSnapshot(
       slotIndex: item.slotIndex,
       skillId: item.skillId,
       skillName: item.skillName,
+      ...(Array.isArray(item.skillTypes) && {
+        skillTypes: item.skillTypes.filter((type): type is SkillTypeId =>
+          SKILL_TYPE_OPTIONS.some(option => option.id === type)),
+      }),
       damageType: lineDamageType as SkillFlowDamageSnapshotLine['damageType'],
       staggerPhase: item.staggerPhase,
       count: item.count,

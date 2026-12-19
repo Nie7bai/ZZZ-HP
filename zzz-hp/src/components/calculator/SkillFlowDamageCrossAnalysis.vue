@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { BuffDamageType, StaggerPhase } from '@/types/calculator'
+import type { StaggerPhase } from '@/types/calculator'
 import type {
   SkillFlowDamageCrossRow,
   SkillFlowDamageFilter,
@@ -7,12 +7,14 @@ import type {
 
 defineProps<{
   name: string
+  dimensionLabel: string
+  selected: string | null
   rows: SkillFlowDamageCrossRow[]
   filter: SkillFlowDamageFilter
 }>()
 const emit = defineEmits<{
-  'select-type': [type: BuffDamageType]
-  'select-cell': [type: BuffDamageType, phase: StaggerPhase]
+  'select-type': [type: string]
+  'select-cell': [type: string, phase: StaggerPhase]
 }>()
 function number(value: number) {
   return Math.round(value).toLocaleString('zh-CN')
@@ -20,8 +22,8 @@ function number(value: number) {
 </script>
 
 <template>
-  <section class="sf-cross" aria-label="伤害类型与失衡交叉分析">
-    <h4>{{ name }} · 伤害类型 × 失衡状态</h4>
+  <section class="sf-cross" :aria-label="dimensionLabel + '与失衡交叉分析'">
+    <h4>{{ name }} · {{ dimensionLabel }} × 失衡状态</h4>
     <p>点击类型查看对应招式，点击伤害数值同时筛选类型与失衡状态。</p>
     <div
       v-if="rows.length"
@@ -32,7 +34,7 @@ function number(value: number) {
       <table>
         <thead>
           <tr>
-            <th scope="col">伤害类型</th>
+            <th scope="col">{{ dimensionLabel }}</th>
             <th scope="col">非失衡</th>
             <th scope="col">失衡期</th>
             <th scope="col">合计</th>
@@ -44,7 +46,7 @@ function number(value: number) {
             <th scope="row">
               <button
                 type="button"
-                :aria-pressed="filter.damageType === row.id"
+                :aria-pressed="selected === row.id"
                 @click="emit('select-type', row.id)"
               >
                 <i :style="{ background: row.color }" />{{ row.name }}
@@ -55,7 +57,7 @@ function number(value: number) {
                 type="button"
                 :disabled="row[phase] <= 0"
                 :aria-label="`${row.name} · ${phase === 'stagger' ? '失衡期' : '非失衡'}，筛选招式`"
-                :aria-pressed="filter.damageType === row.id && filter.staggerPhase === phase"
+                :aria-pressed="selected === row.id && filter.staggerPhase === phase"
                 @click="emit('select-cell', row.id, phase)"
               >
                 {{ number(row[phase]) }}
