@@ -127,9 +127,10 @@ import {
   type AffixOptimizerProgress,
   type AffixOptimizerResult,
   type AffixSearchParams,
-  type AffixSearchPresetId,
 } from '@/utils/affixOptimizer'
 import {
+  SEARCH_PRESET_ORDER,
+  isAffixSearchPresetId,
   effectiveAffixSearchParams,
   loadAffixSearchSettings,
   saveAffixSearchSettings,
@@ -2142,8 +2143,6 @@ function stopAllocTimer() {
  * 预设与手动参数的行为见 docs/guides/词条分析使用说明.md。
  */
 const affixSearchSettings = ref<AffixSearchSettings>(loadAffixSearchSettings())
-/** 预设顺序（下拉展示用） */
-const SEARCH_PRESET_ORDER: AffixSearchPresetId[] = ['fast', 'balanced', 'fine', 'custom']
 /** 当前生效的三项参数：预设直取预设表，自定义取用户值 */
 const affixSearchParams = computed<AffixSearchParams>(() =>
   effectiveAffixSearchParams(affixSearchSettings.value),
@@ -2153,7 +2152,7 @@ function persistAffixSearchSettings() {
   saveAffixSearchSettings(affixSearchSettings.value)
 }
 
-function setAffixSearchPreset(preset: AffixSearchPresetId) {
+function setAffixSearchPreset(preset: AffixSearchSettings['preset']) {
   // 切到自定义时，从「当前生效值」起步，避免丢掉另外两项
   const custom = preset === 'custom'
     ? { ...effectiveAffixSearchParams(affixSearchSettings.value) }
@@ -2163,8 +2162,8 @@ function setAffixSearchPreset(preset: AffixSearchPresetId) {
 }
 
 function onAffixSearchPresetChange(event: Event) {
-  const value = (event.target as HTMLSelectElement).value as AffixSearchPresetId
-  setAffixSearchPreset(value)
+  const value = (event.target as HTMLSelectElement).value
+  if (isAffixSearchPresetId(value)) setAffixSearchPreset(value)
 }
 
 /** 改任一项都视为「自定义」，并从当前生效值起步 */

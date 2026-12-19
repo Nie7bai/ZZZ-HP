@@ -1,6 +1,5 @@
 import {
   AFFIX_SEARCH_PRESETS,
-  DEFAULT_AFFIX_SEARCH_PRESET,
   resolveAffixSearchParams,
   type AffixSearchParams,
   type AffixSearchPresetId,
@@ -13,20 +12,20 @@ import {
  * **不混入**词条库、方案包或游戏规则那套 `localStorage` 键，见 `dev-docs/calculator/affixes/词条最优分配.md`。
  */
 export const AFFIX_SEARCH_SETTINGS_STORAGE_KEY = 'zzz-hp-affix-search-settings-v1'
+export const SEARCH_PRESET_ORDER = ['balanced', 'fine', 'custom'] as const satisfies readonly AffixSearchPresetId[]
+export type SelectableSearchPreset = typeof SEARCH_PRESET_ORDER[number]
 
 export interface AffixSearchSettings {
   /** 当前预设 */
-  preset: AffixSearchPresetId
+  preset: SelectableSearchPreset
   /** 自定义参数（preset = 'custom' 时生效） */
   custom: AffixSearchParams
   /** 高级区是否展开 */
   advancedOpen: boolean
 }
 
-const PRESET_IDS: AffixSearchPresetId[] = ['fast', 'balanced', 'fine', 'custom']
-
 export const DEFAULT_AFFIX_SEARCH_SETTINGS: AffixSearchSettings = {
-  preset: DEFAULT_AFFIX_SEARCH_PRESET,
+  preset: 'balanced',
   custom: { ...AFFIX_SEARCH_PRESETS.balanced },
   advancedOpen: false,
 }
@@ -39,8 +38,8 @@ function cloneDefaults(): AffixSearchSettings {
   }
 }
 
-export function isAffixSearchPresetId(value: unknown): value is AffixSearchPresetId {
-  return typeof value === 'string' && (PRESET_IDS as string[]).includes(value)
+export function isAffixSearchPresetId(value: unknown): value is SelectableSearchPreset {
+  return SEARCH_PRESET_ORDER.some(id => id === value)
 }
 
 /**
@@ -57,11 +56,21 @@ export function loadAffixSearchSettings(): AffixSearchSettings {
   try {
     const raw = localStorage.getItem(AFFIX_SEARCH_SETTINGS_STORAGE_KEY)
     if (!raw) return cloneDefaults()
-    const parsed = JSON.parse(raw) as Partial<AffixSearchSettings> & {
+    const parsed = JSON.parse(raw) as {
+      preset?: unknown
+      advancedOpen?: boolean
       custom?: Partial<AffixSearchParams>
     }
+    if (parsed.preset === 'fast') {
+      parsed.preset = 'balanced'
+      try {
+        localStorage.setItem(AFFIX_SEARCH_SETTINGS_STORAGE_KEY, JSON.stringify(parsed))
+      } catch {
+        // 本机存储不可写时，本次仍使用均衡并保留自定义参数。
+      }
+    }
     return {
-      preset: isAffixSearchPresetId(parsed.preset) ? parsed.preset : DEFAULT_AFFIX_SEARCH_PRESET,
+      preset: isAffixSearchPresetId(parsed.preset) ? parsed.preset : DEFAULT_AFFIX_SEARCH_SETTINGS.preset,
       custom: resolveAffixSearchParams({ ...parsed.custom, searchPreset: 'custom' }),
       advancedOpen: parsed.advancedOpen === true,
     }

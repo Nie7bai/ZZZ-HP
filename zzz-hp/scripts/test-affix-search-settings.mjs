@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { mountCalculatorComponent, testStorage, disposeStatsDomHarness } from './_skillFlowStatsDomHarness.mjs'
 import { AFFIX_SEARCH_SETTINGS_STORAGE_KEY as key, loadAffixSearchSettings, saveAffixSearchSettings,
-  effectiveAffixSearchParams } from '../src/utils/affixSearchSettings.ts'
+  effectiveAffixSearchParams, SEARCH_PRESET_ORDER, isAffixSearchPresetId } from '../src/utils/affixSearchSettings.ts'
 import { resolveAffixSearchParams } from '../src/utils/affixOptimizer.ts'
 
 const store = testStorage()
@@ -12,7 +12,18 @@ try {
   store.setItem(key, JSON.stringify({ preset: 'custom', custom: legacy }))
   const restored = loadAffixSearchSettings()
   assert.deepEqual(restored.custom, { ...legacy, fitRounds: 3, polishPasses: 12, setTop: 3, setRefits: 2, setRounds: 2 })
-  for (const [preset, depth] of [['fast', [2, 4, 1, 2, 1]], ['balanced', [3, 12, 2, 3, 2]], ['fine', [5, 20, 3, 5, 4]]]) {
+  assert.deepEqual(SEARCH_PRESET_ORDER, ['balanced', 'fine', 'custom'])
+  assert.equal(isAffixSearchPresetId('fast'), false)
+  const previous = { preset: 'fast', custom: legacy, advancedOpen: true }
+  store.setItem(key, JSON.stringify(previous))
+  const migrated = loadAffixSearchSettings()
+  assert.deepEqual(migrated, { ...restored, preset: 'balanced', advancedOpen: true })
+  assert.deepEqual(JSON.parse(store.getItem(key)), { ...previous, preset: 'balanced' })
+  assert.deepEqual(loadAffixSearchSettings(), migrated)
+  assert.deepEqual(effectiveAffixSearchParams(migrated), resolveAffixSearchParams({ searchPreset: 'balanced' }))
+  for (const [preset, depth] of [['balanced', [3, 12, 2, 3, 2]], ['fine', [5, 20, 3, 5, 4]]]) {
+    saveAffixSearchSettings({ ...restored, preset })
+    assert.equal(loadAffixSearchSettings().preset, preset)
     const p = effectiveAffixSearchParams({ ...restored, preset })
     assert.deepEqual([p.fitRounds, p.polishPasses, p.setRounds, p.setTop, p.setRefits], depth)
   }
