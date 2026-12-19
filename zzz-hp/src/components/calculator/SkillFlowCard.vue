@@ -78,7 +78,7 @@ const summary = computed(() => [
   props.agentPair || props.stypes?.join(' / ') || props.typeIcon?.label || props.dtype,
   props.context,
 ].filter(Boolean).join(' · '))
-// 编排时把标准前缀移到副标题。招式库、用户起的名字和技能组保留原文。
+// 流程行由图标表示类别，准备栏保留类型副标题。招式库、用户起的名字和技能组保留原文。
 const namePrefix = computed(() => {
   if (props.preserveName || props.arcade === 'library' || props.typeIcon?.key === 'group') return ''
   return props.name.match(/^(?:普通攻击|闪避反击|冲刺攻击|快速支援|招架支援|反制支援|反击支援|支援突击|特殊技|强化特殊技|连携技|终结技)：(?=.)/u)?.[0] ?? ''
@@ -208,7 +208,10 @@ function emitCount(event: Event) {
         :aria-label="'详情 ' + name" @click.stop="hideNamePop(); emit('open-detail')"
         @mouseenter="requestNamePop" @mouseleave="hideNamePop" @focus="($event.currentTarget as HTMLElement).matches(':focus-visible') && requestNamePop()" @blur="hideNamePop">
         <strong class="sf-name" :data-skill-type="typeIcon?.key">{{ name.slice(namePrefix.length) }}</strong>
-        <small :class="{ 'af-warning': warn || skip }">{{ warn || skipReason || namePrefix.slice(0, -1) || summary }}</small>
+        <small v-if="arcade !== 'flow'" :class="{ 'af-warning': warn || skip }">{{ warn || skipReason || namePrefix.slice(0, -1) || summary }}</small>
+        <small v-else-if="warn || skipReason" class="af-warning" :title="warn || skipReason || undefined">
+          {{ warn || skipReason }}
+        </small>
       </button>
       <span v-if="arcade === 'prepared'" class="af-times" :aria-label="'当前流程引用 ' + (referenceCount ?? 0) + ' 次'">
         {{ referenceCount ? referenceCount + ' 次' : '—' }}

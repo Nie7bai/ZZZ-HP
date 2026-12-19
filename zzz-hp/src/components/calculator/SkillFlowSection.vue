@@ -9,6 +9,8 @@ import ArcadeIcon from './ArcadeIcon.vue'
 import ArcadeLayer from './ArcadeLayer.vue'
 import CalculatorAvatar from './CalculatorAvatar.vue'
 import FlowCount from './FlowCount.vue'
+import FlowListRange from './FlowListRange.vue'
+import { flowRowOptions, useFlowLayout } from '@/composables/useFlowLayout'
 import FlowPopover from './FlowPopover.vue'
 import SkillFlowDialog from './SkillFlowDialog.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
@@ -3087,7 +3089,16 @@ function expand() {
 }
 
 function onModalKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || props.workspace) return
+  if (event.key !== 'Escape') return
+  if (props.workspace) {
+    // 先让当前弹窗、菜单或正在拖动的行处理 Esc。
+    if (flowFocused.value && !event.defaultPrevented && !event.isComposing && !event.repeat &&
+        !flowDraggingId.value && !prepDraggingId.value &&
+        !document.querySelector('dialog[open], .af-variant-menu, .af-popup')) {
+      flowFocused.value = false
+    }
+    return
+  }
   if (zoneTip.value) {
     zoneTip.value = null
     return
@@ -3271,24 +3282,14 @@ const showcaseTitle = computed(() => {
 
 // 左栏跟随角色，右栏跟随流程。切换阶段前记住右栏位置，不滚动整个工作区。
 const libraryList = ref<HTMLUListElement>()
-const flowScroll = new Map<string, number>()
 function scrollKey() {
   return [props.workspace?.schemeId, activeSlotIndex.value, currentAgentId.value,
     modalTab.value === 'prep' ? 'library' : props.workspace?.flowId].join('/')
 }
-function activeList() {
-  return modalTab.value === 'prep' ? libraryList.value : flowListEl.value
-}
-watch(scrollKey, (_, previous) => {
-  if (!props.workspace) return
-  const list = flowListEl.value ?? libraryList.value
-  if (list) flowScroll.set(previous, list.scrollTop)
-  void nextTick(() => {
-    const current = activeList()
-    if (current) current.scrollTop = flowScroll.get(scrollKey()) ?? 0
-  })
-})
-watch(() => props.workspace?.schemeId, () => flowScroll.clear())
+const { focused: flowFocused, rows: flowRows } = useFlowLayout(
+  () => props.workspace?.section === 'flow', scrollKey, () => props.workspace?.schemeId,
+  flowListEl, libraryList,
+)
 watch([activeSlotIndex, currentAgentId, () => props.workspace?.schemeId], () => {
   if (props.workspace && prepListEl.value) prepListEl.value.scrollTop = 0
 })
@@ -3362,7 +3363,9 @@ function scrollToAppend(list: 'flow' | 'prep') {
 </script>
 
 <template>
-  <section id="skill-flow" class="calc-mode-section damage-anchor" :class="{ 'arc-flow': workspace?.section === 'flow' }" :aria-busy="flowSwitching || undefined">
+  <section id="skill-flow" class="calc-mode-section damage-anchor"
+    :class="{ 'arc-flow': workspace?.section === 'flow', 'af-focus': flowFocused }"
+    :aria-busy="flowSwitching || undefined">
     <header v-if="!workspace" class="calc-mode-header">
       <h2 class="calc-peer-title">
         招式流程
@@ -3493,10 +3496,12 @@ function scrollToAppend(list: 'flow' | 'prep') {
 
     <div v-show="expanded || !!workspace" class="skill-flow-modal skill-flow-editor">
         <div class="flow-editor-toolbar" :class="{ 'arc-toolbar af-toolbar': workspace }">
-          <h2 v-if="workspace" class="af-title">招式流程
+          <h2 v-if="workspace" class="af-title">{{ flowFocused ? '专注编排' : '招式流程' }}
             <InfoTip label="招式流程说明" :items="[
               '准备阶段从招式库选招式，同一角色的所有流程共用准备列表。',
               '选中流程后，点击准备招式旁的加号即可编排。点招式名看详情。',
+              '右侧每屏可选 12、16 或 20 行。窗口高度不足时，优先保证按钮可操作。',
+              '专注编排临时收起编队栏和导航，按 Esc 退出。两种视图分别记住行数。',
               '切换角色使用顶部编队栏。异常类的双代理人不会随换人自动更新。'
             ]" />
           </h2>
@@ -3512,6 +3517,14 @@ function scrollToAppend(list: 'flow' | 'prep') {
           </button>
           <slot name="flow-variants" :viewing="modalTab === 'flow'" :open-flow="() => { modalTab = 'flow' }" />
           <div v-if="workspace" class="af-tools">
+            <div class="af-density" role="group" aria-label="流程编排每屏行数"
+              :class="{ 'af-density-hidden': modalTab !== 'flow' }">
+              <span>编排</span>
+              <button v-for="n in flowRowOptions" :key="n" type="button"
+                :aria-label="'每屏 ' + n + ' 行'" :aria-pressed="flowRows === n"
+                @click="flowRows = n">{{ n }}</button>
+              <span>行</span>
+            </div>
             <FlowPopover class="arc-btn af-source" label="切换伤害面板">
               <template #trigger>
                 <ArcadeIcon name="grid" :size="16" /><span>{{ showcaseTitle }}</span>
@@ -3528,7 +3541,13 @@ function scrollToAppend(list: 'flow' | 'prep') {
               </template>
             </FlowPopover>
             <button type="button" class="arc-btn arc-primary af-to-buffs" :disabled="flowSwitching || !flowEditable"
-              @click="emit('open-flow-buffs')"><ArcadeIcon name="grid" :size="16" />流程增益表</button>
+              @click="emit('open-flow-buffs')"><ArcadeIcon name="buff" :size="16" />流程增益表</button>
+            <button type="button" class="arc-btn af-focus-toggle"
+              :title="flowFocused ? '退出专注（Esc）' : '专注编排'" :aria-pressed="flowFocused"
+              :aria-label="flowFocused ? '退出专注' : '专注编排'" @click="flowFocused = !flowFocused">
+              <ArcadeIcon :name="flowFocused ? 'restore' : 'expand'" :size="17" />
+              <span>{{ flowFocused ? '退出专注' : '专注编排' }}</span>
+            </button>
           </div>
         </div>
         <div class="modal-body" :inert="flowSwitching || undefined">
@@ -3980,12 +3999,13 @@ function scrollToAppend(list: 'flow' | 'prep') {
               </footer>
             </div>
 
-            <div v-if="modalTab === 'flow'" class="flow-col af-sequence">
+            <div v-if="modalTab === 'flow'" class="flow-col af-sequence"
+              :style="workspace ? { '--af-target': flowRows } : undefined">
               <template v-if="workspace">
                 <header class="af-head">
                   <i><ArcadeIcon name="flow" /></i><h3>流程编排</h3><b>{{ currentSlot.flow.length }}</b>
                   <InfoTip label="流程编排说明" :items="['点击名称查看详情或设置事件元素。', '拖动左侧序号排序，也可点击序号指定位置。', '增益按钮会定位到流程增益表的对应行。']" />
-                  <span class="af-agent af-right" v-if="currentAgent">
+                  <span class="af-agent" v-if="currentAgent">
                     <CalculatorAvatar :name="currentAgent.name" :avatar-image="currentAgent.avatar_image" />
                     <strong>{{ currentAgent.name }}</strong>
                   </span>
@@ -3997,8 +4017,8 @@ function scrollToAppend(list: 'flow' | 'prep') {
                       <label><input v-model="flowDragEnabled" type="checkbox" />拖动排序</label>
                     </template>
                   </FlowPopover>
+                  <div class="af-labels"><span>次数</span><span>状态</span><span>增益</span></div>
                 </header>
-                <div class="af-labels"><span>#</span><span>招式 / 技能组</span><span>次数</span><span>状态</span><span>增益</span><span></span></div>
               </template>
               <div v-else class="col-head">
                 <div class="col-title-row col-title-row--flow">
@@ -4168,7 +4188,8 @@ function scrollToAppend(list: 'flow' | 'prep') {
                 </li>
               </ul>
               <footer v-if="workspace" class="af-foot">
-                <span>{{ currentSlot.flow.length }} 项　<b>失衡 {{ staggered }} 项</b></span>
+                <FlowListRange :key="currentSlot.flow[0]?.id" :list="flowListEl" :total="currentSlot.flow.length" />
+                <b>失衡 {{ staggered }} 项</b>
                 <button type="button" @click="workspace.navigate('stat')">查看伤害统计 <ArcadeIcon name="go" :size="14" /></button>
               </footer>
             </div>

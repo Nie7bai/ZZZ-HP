@@ -2,6 +2,11 @@
 .calc-arcade .calculator-workspace-scroll[data-section="flow"] {
   display: block; padding: 0; overflow-anchor: none;
 }
+/* 全局栏保持挂载，退出专注时原有的角色选择和折叠偏好仍在。 */
+.calc-arcade .damage-page:has(#skill-flow.arc-flow.af-focus) > .team-slot-sticky,
+.calc-arcade .calculator-workspace:has(#skill-flow.arc-flow.af-focus) > .arcade-rail {
+  display: none;
+}
 #skill-flow.arc-flow {
   --af-gap: clamp(12px,1.16vw,22px);
   --af-pad: clamp(10px,1.05vw,22px);
@@ -42,7 +47,7 @@
   min-height: clamp(58px,7.5vh,78px); padding: 7px var(--arc-pad); color: white;
   border-bottom: 3px solid #0a0b0c;
 }
-#skill-flow.arc-flow .af-toolbar::before { left: 49%; width: 15% }
+#skill-flow.arc-flow .af-toolbar::before { left: 44%; width: 13%; z-index: -1 }
 .af-title,.af-tools,.af-head,.af-foot,.af-labels,.af-agent,.af-group-controls,.af-position {
   display: flex; align-items: center; gap: var(--af-space); min-width: 0;
 }
@@ -90,6 +95,23 @@ body:has(.calc-arcade) .af-variant-menu .variant-confirm-actions .variant-danger
 #skill-flow.arc-flow .af-tools .af-source { width: 13.7em; padding-inline: 8px }
 .af-source span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: 14em }
 .af-source b { color: #ff9a56 }
+#skill-flow.arc-flow .af-density {
+  display: flex; align-items: center; flex: none; gap: 2px; padding: 4px;
+  color: #d9dce1; background: #111214; border-radius: 30px; box-shadow: inset 0 1px 2px #000,0 1px #fff3;
+  font-size: var(--af-small); white-space: nowrap;
+}
+.af-density-hidden { visibility: hidden }
+.af-density span { margin: 0 .4em }
+#skill-flow.arc-flow .af-density button {
+  height: 29px; width: 2.55em; border-radius: 20px; color: #fff; padding: 0;
+  font: italic 850 var(--af-size)/1 var(--arc-display); background: transparent;
+}
+#skill-flow.arc-flow .af-density button:hover { color: var(--arc-yellow); background: #34363a }
+#skill-flow.arc-flow .af-density button[aria-pressed=true] {
+  background: var(--arc-solid); color: #101113; box-shadow: inset 0 -2px #d49e00;
+}
+#skill-flow.arc-flow .af-focus-toggle[aria-pressed=true] { border-color: var(--arc-yellow); color: var(--arc-yellow) }
+#skill-flow.arc-flow .af-focus-toggle { min-width: 7.9em }
 #skill-flow.arc-flow .af-popup, .af-name-tip.sf-name-pop {
   position: fixed; z-index: 1200; margin: 0; padding: 6px; border: var(--arc-popup-border);
   background: var(--arc-popup-bg); color: var(--arc-popup-text); border-radius: var(--arc-popup-radius);
@@ -174,7 +196,7 @@ body:has(.calc-arcade) .af-variant-menu .variant-confirm-actions .variant-danger
 }
 #skill-flow.arc-flow .af-notice button { font-size: 18px; color: var(--arc-yellow); margin-left: 8px }
 
-/* 统一行高。插入线绘制在分隔处，不为拖动额外开缝。 */
+/* 插入线绘制在分隔处，不为拖动额外开缝。 */
 #skill-flow.arc-flow .sf-insert-slot { height: 0; margin: 0; z-index: 1 }
 #skill-flow.arc-flow .sf-insert-slot.is-active::after { background: #ffce04; height: 4px; box-shadow: 0 0 0 1px #141517 }
 #skill-flow.arc-flow .sf-card[data-row] {
@@ -262,12 +284,37 @@ body:has(.calc-arcade) .af-variant-menu .variant-confirm-actions .variant-danger
 #skill-flow.arc-flow [data-row] .mini-btn[title] { width: var(--af-buff); color: #181a1d !important; background: #fff !important }
 #skill-flow.arc-flow [data-row] .mini-btn[title]:has(span) { color: var(--arc-yellow) !important; background: var(--af-dark) !important; border-color: #111 !important }
 #skill-flow.arc-flow [data-row] .mini-btn[title] span { order: -1; color: inherit !important; margin: 0 !important }
-.af-sequence .af-labels {
-  display: grid; text-align: center; padding-right: calc(var(--af-pad) + 8px);
-  grid-template-columns: var(--af-idx) 1fr var(--af-step) var(--af-phase) var(--af-buff) var(--af-x);
+/* 仅在右栏测量净空。CSS 在首帧按目标行数布局，不依赖脚本回填高度。 */
+#skill-flow.arc-flow .af-sequence .sf-list--flow { container-type: size }
+#skill-flow.arc-flow .af-sequence [data-row=flow] {
+  /* 矮窗口仍给三个档位留出不同的操作空间。 */
+  --af-row: max(24px, calc((max(100cqh,416px) - .5px) / var(--af-target)));
+  --af-mark: clamp(20px, calc(var(--af-row) - 8px), min(3vw,38px));
+  --af-control: clamp(21px, calc(var(--af-row) - 7px), 36px);
+  height: var(--af-row);
 }
-.af-sequence .af-labels span:nth-child(2) { text-align: left }
+#skill-flow.arc-flow [data-row=flow] :is(.af-step,.af-phase,.sf-card-actions .mini-btn) {
+  height: var(--af-control); min-height: 0;
+}
 #skill-flow.arc-flow [data-row=flow] .sf-card-actions { margin-left: 0 }
+#skill-flow.arc-flow [data-row=flow] .af-name {
+  display: flex; align-items: center; gap: var(--af-space); height: 100%;
+}
+#skill-flow.arc-flow [data-row=flow] .af-name .sf-name { width: auto; min-width: 0 }
+#skill-flow.arc-flow [data-row=flow] .af-warning { flex: none; width: auto; max-width: 48% }
+#skill-flow.arc-flow .af-sequence .af-labels {
+  display: grid; grid-template-columns: var(--af-step) var(--af-phase) var(--af-buff) var(--af-x);
+  flex: none; margin-left: auto; padding: 0 8px 0 0; color: #e1e3e7; text-align: center;
+  height: auto; border: 0; background: none;
+}
+#skill-flow.arc-flow .af-sequence .af-foot { justify-content: start }
+.af-sequence .af-foot button { margin-left: auto }
+.af-sequence .af-agent { margin-left: 1em }
+.af-sequence .af-agent strong { min-width: 0 }
+#skill-flow.arc-flow .af-sequence .af-head .af-circle { width: 2em; height: 2em; font-size: var(--af-size) }
+@media (pointer: coarse) {
+  #skill-flow.arc-flow .af-sequence [data-row=flow] { --af-row: max(36px, calc((max(100cqh,672px) - .5px) / var(--af-target))) }
+}
 body:has(.calc-arcade) .af-name-tip.sf-name-pop {
   display: grid; gap: 4px; padding: 12px 15px; overflow-wrap: anywhere; pointer-events: none;
   color: var(--arc-popup-text) !important; background: var(--arc-popup-bg) !important;
@@ -502,6 +549,12 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
 #skill-flow.arc-flow .arc-layer .variant-isolated li { display: flex; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--arc-rule); justify-content: space-between; align-items: center; overflow-wrap: anywhere }
 
 /* 中等宽度压缩操作区。列表和表头使用相同的列宽变量。 */
+@media (max-width: 1300px) {
+  #skill-flow.arc-flow .af-tools .arc-btn { padding-inline: 10px }
+  #skill-flow.arc-flow .af-tools .af-source { width: 12em }
+  .af-density span:first-child { display: none }
+  .af-sequence .af-agent { margin-left: 0 }
+}
 @media (max-width: 1120px) {
   #skill-flow.arc-flow {
     --af-step: 78px; --af-phase: 56px; --af-buff: 58px; --af-x: 23px; --af-idx: 29px;
@@ -515,8 +568,19 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
   #skill-flow.arc-flow { --af-prep-action: calc(var(--af-small) * 4.85) }
   #skill-flow.arc-flow .variant-icon { width: 31px; height: 31px }
 }
+@media (max-width: 1050px) {
+  #skill-flow.arc-flow .af-density button { width: 2.25em }
+  #skill-flow.arc-flow .af-focus-toggle { min-width: 0; width: 37px }
+  #skill-flow.arc-flow .af-focus-toggle span { display: none }
+}
+@media (min-width: 841px) and (max-width: 960px) {
+  #skill-flow.arc-flow .af-sequence .af-labels { display: none }
+  .af-sequence .af-agent { margin-left: auto }
+}
 @media (max-width: 960px) {
   #skill-flow.arc-flow .af-head .af-agent strong { max-width: 5em }
+  #skill-flow.arc-flow .af-tools .af-source { width: auto }
+  #skill-flow.arc-flow .af-tools .af-source span { display: none }
   #skill-flow.arc-flow { --af-prep-action: 28px }
   #skill-flow.arc-flow .af-prepared .sf-card-actions .mini-btn { height: 28px }
   #skill-flow.arc-flow .af-prepared .sf-card-actions .mini-btn span { display: none }
@@ -531,8 +595,15 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
     display: grid; grid-template-columns: max-content minmax(0,1fr); grid-template-rows: 33px 37px;
     gap: 5px 0; min-height: 0; padding: 6px var(--arc-pad) 8px;
   }
-  #skill-flow.arc-flow .af-title { grid-column: 1; grid-row: 1; font-size: 16px }
+  #skill-flow.arc-flow .af-title { grid-column: 1; grid-row: 1; font-size: 16px !important }
   #skill-flow.arc-flow .af-tools { grid-column: 2; grid-row: 1; gap: 5px }
+  #skill-flow.arc-flow .af-density { padding: 3px }
+  #skill-flow.arc-flow .af-density button { height: 25px; width: 28px }
+  #skill-flow.arc-flow .af-tools .af-source { width: 12em }
+  #skill-flow.arc-flow .af-tools .af-source span { display: block }
+  #skill-flow.arc-flow .af-focus-toggle { width: auto }
+  #skill-flow.arc-flow .af-focus-toggle span { display: inline }
+  .af-sequence .af-agent { margin-left: auto }
   #skill-flow.arc-flow .af-tools .arc-btn { min-height: 31px; padding-inline: 8px }
   #skill-flow.arc-flow .af-toolbar > .flow-stage-tab { grid-area: 2 / 1; height: 28px; margin: 0; padding-inline: .4em }
   #skill-flow.arc-flow .variant-toolbar { grid-area: 2 / 2 }
@@ -570,6 +641,10 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
     --af-step: 63px; --af-buff: 45px; --af-space: 4px; --af-x: 20px; --af-row: 50px;
   }
   #skill-flow.arc-flow .af-tools .af-source { width: 9.25em; padding-inline: 5px }
+  #skill-flow.arc-flow .af-tools .af-focus-toggle { width: 32px; padding: 0 }
+  #skill-flow.arc-flow .af-focus-toggle span,#skill-flow.arc-flow .af-density span,
+  #skill-flow.arc-flow .af-sequence .af-labels { display: none }
+  .af-sequence .af-foot { font-size: 11px }
   #skill-flow.arc-flow [data-row] .mini-btn[title] svg { display: none }
   #skill-flow.arc-flow .af-source svg:first-child,#skill-flow.arc-flow .af-phase i,
   #skill-flow.arc-flow .af-prepared .af-times,#skill-flow.arc-flow .af-agent strong { display: none }
@@ -604,12 +679,22 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
   #skill-flow.arc-flow .af-mask .calc-member-actions { max-width: 46% }
   #skill-flow.arc-flow .af-mask .calc-member-col-head h4 { font-size: 1em }
 }
+@media (max-width: 465px) {
+  #skill-flow.arc-flow .af-tools .af-source { width: 30px; padding-inline: 0 }
+  #skill-flow.arc-flow .af-tools .af-source span,#skill-flow.arc-flow .af-tools .af-source svg:last-child { display: none }
+  #skill-flow.arc-flow .af-tools .af-source svg:first-child { display: block }
+  #skill-flow.arc-flow .af-tools .af-to-buffs svg { display: none }
+  #skill-flow.arc-flow .af-density button { width: 25px }
+}
 @media (max-width: 365px) {
   #skill-flow.arc-flow { --af-mark: 17px; --af-idx: 19px; --af-space: 3px; --af-step: 58px; --af-x: 18px }
-  #skill-flow.arc-flow .af-tools .af-source { width: 8.6em }
+  #skill-flow.arc-flow .af-tools { gap: 3px }
+  #skill-flow.arc-flow .af-tools .af-to-buffs { padding-inline: 5px }
+  #skill-flow.arc-flow .af-density { gap: 0 }
+  #skill-flow.arc-flow .af-density button { width: 23px }
   #skill-flow.arc-flow .af-tools .af-to-buffs svg,#skill-flow.arc-flow .af-index::before { display: none }
   #skill-flow.arc-flow .af-prepared .af-index::before { display: block }
-  #skill-flow.arc-flow .af-title { font-size: 14px }
+  #skill-flow.arc-flow .af-title { font-size: 14px !important }
   #skill-flow.arc-flow .af-mask .custom-form { grid-template-columns: minmax(0,1fr) }
   #skill-flow.arc-flow .af-mask .group-tune-list .af-index { display: none }
   #skill-flow.arc-flow .af-mask .group-tune-list .af-name { min-width: 60% }

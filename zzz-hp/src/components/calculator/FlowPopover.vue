@@ -12,6 +12,13 @@ function close() {
   open.value = false
   trigger.value?.focus({ preventScroll: true })
 }
+function onTriggerEscape(event: KeyboardEvent) {
+  // 关闭后焦点回到触发器，下一次 Esc 留给专注编排。
+  if (!open.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  close()
+}
 function outside(event: Event) {
   if (event.target instanceof Node && !trigger.value?.contains(event.target) && !panel.value?.contains(event.target)) {
     open.value = false
@@ -45,7 +52,7 @@ watch(open, async (show, _, cleanup) => {
 
 <template>
   <button ref="trigger" type="button" v-bind="$attrs" :aria-label="label" :aria-expanded="open"
-    @click="open = !open" @keydown.esc.prevent.stop="close">
+    @click="open = !open" @keydown.esc="onTriggerEscape">
     <slot name="trigger" />
   </button>
   <section v-if="open" ref="panel" class="af-popup" :style="position" :aria-label="label"

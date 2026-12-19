@@ -22,6 +22,10 @@ async function input(selector, value, event = 'input') {
   field.dispatchEvent(new Event(event, { bubbles: true }))
   await view.settle()
 }
+async function escapeKey() {
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))
+  await view.settle()
+}
 async function cancel() {
   view.one('dialog[open]').dispatchEvent(new Event('cancel', { cancelable: true }))
   await view.settle()
@@ -33,7 +37,7 @@ try {
     damageType: 'normal', skillTypes: ['basic'], multiplierMode: 'fixed', baseMult: 1 }
   store.presetSkills = [skill, { ...skill, id: 'second', name: '追击' }]
   const jumps = []
-  view = await mountCalculatorComponent('SkillFlowSection', {
+  const props = {
     workspace: { section: 'flow', flows: [], schemeId: 'scheme', flowId: 'first',
       navigate: to => jumps.push(to) },
     flowEditable: true, onOpenFlowBuffs: row => jumps.push(row),
@@ -45,11 +49,56 @@ try {
       { prepared: [], flow: [] }, { prepared: [], flow: [] },
     ],
     'onUpdate:slots': slots => { view.state.slots = slots },
-  }, pinia)
+  }
+  const mount = () => mountCalculatorComponent('SkillFlowSection', props, pinia)
+  view = await mount()
   const prepared = view.one('.af-prepared')
   const slot = () => view.state.slots[0]
   const names = () => view.all('.af-sequence .af-name strong').map(el => el.textContent)
   assert.deepEqual(names(), ['起手'])
+  assert.equal(view.one('.af-prepared .af-name small').textContent, '普通攻击')
+  assert.equal(view.one('.af-sequence .af-name small'), null, '编排列表不重复显示类型')
+  const selected = () => view.one('.af-density button[aria-pressed="true"]').textContent
+  const compactKey = 'zzz-hp-1e-flow-rows-compact'
+  const focusKey = 'zzz-hp-1e-flow-rows-focus'
+  const left = view.one('.af-prepared .sf-list')
+  const right = view.one('.af-sequence .sf-list')
+  left.scrollTop = 97
+  right.scrollTop = 68
+  assert.equal(selected(), '16')
+  await click('.af-density button', 0)
+  assert.equal(localStorage.getItem(compactKey), '12')
+  assert.equal(localStorage.getItem(focusKey), null)
+  await click('.af-focus-toggle')
+  assert.ok(view.one('#skill-flow.af-focus'))
+  assert.equal(selected(), '20')
+  await click('.af-density button', 1)
+  assert.equal(localStorage.getItem(focusKey), '16')
+  await click('.af-sequence .af-name')
+  await escapeKey()
+  assert.ok(view.one('#skill-flow.af-focus'), '弹窗先处理 Esc')
+  await cancel()
+  await click('.af-sequence .af-circle')
+  const pressEsc = () => new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+  view.one('.af-sequence .af-popup').dispatchEvent(pressEsc())
+  await view.settle()
+  assert.ok(view.one('#skill-flow.af-focus'), '第一次 Esc 收起菜单')
+  assert.equal(view.one('.af-popup'), null)
+  view.one('.af-sequence .af-circle').dispatchEvent(pressEsc())
+  await view.settle()
+  assert.equal(view.one('#skill-flow.af-focus'), null, '焦点回到按钮后可以继续按 Esc')
+  assert.equal(selected(), '12')
+  await click('.af-focus-toggle')
+  assert.equal(selected(), '16')
+  assert.equal(view.one('.af-prepared .sf-list'), left)
+  assert.equal(view.one('.af-sequence .sf-list'), right)
+  assert.equal(left.scrollTop, 97)
+  assert.equal(right.scrollTop, 68)
+  const workspace = view.state.workspace
+  await view.setProps({ workspace: { ...workspace, section: 'stat' } })
+  assert.equal(view.one('.af-focus'), null, '离开流程时恢复全局导航')
+  await view.setProps({ workspace })
+  assert.equal(selected(), '12')
   assert.equal(view.all('.flow-grid > .flow-col').length, 2)
   assert.equal(view.one('.af-library'), null)
   await click('.af-sequence .af-step button', 1)
@@ -108,7 +157,16 @@ try {
   await cancel()
   await view.setProps({ workspace: undefined })
   assert.equal(view.one('.arc-flow, .af-tools, .af-step, .af-emblem'), null, '不接管经典版')
-  console.log('流程界面通过：分步双栏、筛选和准备、引用保护、次数和失衡、移动、弹窗、增益定位、经典版')
+  view.unmount()
+  view = await mount()
+  assert.equal(selected(), '12', '刷新后恢复原页行数')
+  await click('.af-focus-toggle')
+  assert.equal(selected(), '16', '刷新后恢复专注行数')
+  view.unmount()
+  localStorage.setItem(compactKey, '0')
+  view = await mount()
+  assert.equal(selected(), '16', '无效行数回到默认')
+  console.log('流程界面通过：独立行高与记忆、切换与 Esc、筛选和准备、引用保护、次数和失衡、移动、弹窗、增益定位、经典版')
 } finally {
   view?.unmount()
   disposePinia(pinia)
