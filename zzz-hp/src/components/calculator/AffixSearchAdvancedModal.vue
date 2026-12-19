@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import InfoTip from '@/components/common/InfoTip.vue'
 import { theoryModeNames, type TheoryMode } from '@/utils/theoryLoadout'
 import { AFFIX_SEARCH_PRESET_LABELS, searchDepthBounds, type AffixSearchParams, type AffixSearchPresetId } from '@/utils/affixOptimizer'
 
@@ -12,10 +13,10 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; update: [patch: Partial<AffixSearchParams>] }>()
 
 type Field = readonly [keyof AffixSearchParams, string, number, number, string?]
-const sections: { title: string; note: string; fields: Field[]; sets?: boolean }[] = [
+const sections: { title: string; notes: string[]; fields: Field[]; sets?: boolean }[] = [
   {
     title: '候选词条筛选',
-    note: '按组内最佳单档收益筛选，低于门槛仍保留前几名正收益条目。防御区、主属性和影响约束的条目另行保留。',
+    notes: ['按组内最佳单档收益筛选，低于门槛仍保留前几名正收益条目。', '防御区、主属性和影响约束的条目另行保留。'],
     fields: [
       ['initialCandidateThreshold', '单档收益门槛', 0, 100, '%'],
       ['initialCandidateFloor', '每组保底条目数', 0, 64],
@@ -23,7 +24,7 @@ const sections: { title: string; note: string; fields: Field[]; sets?: boolean }
   },
   {
     title: '词条组合求解',
-    note: '每轮按预测提升筛选组合，再用实际流程复算。精修时逐档试换，重建配装还会一起调整主副词条。填 0 跳过精修。',
+    notes: ['每轮按预测提升筛选组合，再用实际流程复算。', '精修时逐档试换，重建配装还会一起调整主副词条。填 0 跳过精修。'],
     fields: [
       ['fitRounds', '最多预测轮数', ...searchDepthBounds.fitRounds],
       ['routeRetentionRatio', '复算门槛', 0, 100, '%'],
@@ -34,7 +35,7 @@ const sections: { title: string; note: string; fields: Field[]; sets?: boolean }
   },
   {
     title: '套装联合求解', sets: true,
-    note: '四件套和两件套分别取前几名交叉比较。再给领先的挑战组合各试分配一次词条，胜出后完整求解。',
+    notes: ['四件套和两件套分别取前几名交叉比较。', '再给领先的挑战组合各试分配一次词条，胜出后完整求解。'],
     fields: [
       ['setTop', '每类套装入围数', ...searchDepthBounds.setTop],
       ['setRefits', '每轮试分配组合数', ...searchDepthBounds.setRefits],
@@ -75,9 +76,9 @@ function change(field: Field, event: Event) {
 
         <div class="modal-body">
           <section v-for="section in sections.filter(s => !s.sets || mode === 'rebuild')" :key="section.title">
-            <h3>{{ section.title }}</h3>
-            <details v-if="inline"><summary>{{ section.title }}说明</summary>{{ section.note }}</details>
-            <p v-else class="modal-note">{{ section.note }}</p>
+            <h3>{{ section.title }}<InfoTip v-if="inline" :label="section.title + '说明'"
+              :title="section.title" :items="section.notes" /></h3>
+            <p v-if="!inline" class="modal-note">{{ section.notes.join('') }}</p>
             <div class="field-grid">
               <label v-for="field in section.fields" :key="field[0]" class="field">
                 <span>{{ field[1] }}</span>
@@ -211,6 +212,7 @@ h3 {
   font-size: 0.92rem;
   margin: 0 0 0.25rem;
 }
+.arc-search-fields h3 .info-tip-host { margin-left: 8px; vertical-align: middle; font-style: normal }
 
 .modal-note {
   margin: 0;

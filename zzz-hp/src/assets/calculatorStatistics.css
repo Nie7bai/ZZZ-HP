@@ -813,7 +813,7 @@ body:has(.calc-arcade :is([data-section="stat"],[data-section="team"])) .info-ti
   .calc-arcade #flow-records .fixed-comparison .comparison-controls > label:nth-child(3) { flex-basis: 50% }
   .calc-arcade #flow-records .fixed-comparison .comparison-actions { font-size: 12px; gap: 6px; padding: 10px 8px }
   .calc-arcade #flow-records .fixed-comparison .comparison-report { padding-inline: 10px }
-  .calc-arcade #flow-records .fixed-comparison :is(.comparison-head,.comparison-actions,.result-card,.comparison-controls) button:not(.zone-display-item,.arc-dismiss,.arc-btn) { font-size: 12px; padding: 6px 10px }
+  .calc-arcade #flow-records .fixed-comparison :is(.comparison-head,.comparison-actions,.result-card,.comparison-controls) button:not(.zone-display-item,.arc-dismiss,.arc-btn,.info-tip-dot) { font-size: 12px; padding: 6px 10px }
   .calc-arcade #flow-records .fixed-comparison .result-card { padding: 12px; gap: 7px }
   .calc-arcade #flow-records .result-head { flex-wrap: wrap }
   .calc-arcade #flow-records .flow-calculation-detail .arc-tabs { top: -12px }
@@ -1106,7 +1106,13 @@ body:has(.calc-arcade [data-section="stat"]) :is(.stat-value-tip,.info-tip) :is(
 }
 .calc-arcade #flow-records .comparison-affix-options .arc-layer:has(.arc-search-editor) { width:min(710px,96vw) }
 .arc-search-editor fieldset { min-width:0; padding:0; border:0; margin:0 }
-.arc-search-editor p { color:#555960; font-size:13px; font-weight:750; margin:0 0 12px }
+.calc-arcade #flow-records .fixed-comparison .comparison-controls .arc-search-editor .ag-disclose {
+  display:flex; justify-content:space-between; align-items:center; gap:6px;
+  width:100%; min-height:40px; margin:0 0 14px; padding:7px 12px;
+  background:#ffffffcf; border:1px solid #969ba2; border-radius:12px; box-shadow:none;
+  color:var(--arc-ink); font-size:14px; font-weight:850;
+  & span { margin-left:auto; font-size:13px }
+}
 .arc-search-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,162px),1fr)); gap:12px; margin-bottom:16px }
 .calc-arcade #flow-records .fixed-comparison .comparison-affix-options .arc-search-editor label { grid-area:auto; display:flex; flex-direction:column; align-items:stretch; gap:5px; min-width:0; font-weight:800; color:#191a1d }
 .calc-arcade #flow-records .fixed-comparison .arc-search-editor :is(input[type=number],select) { width:100%; max-width:100%; min-width:0; padding:6px 12px; justify-content:space-between; font-size:14px }
@@ -1114,9 +1120,6 @@ body:has(.calc-arcade [data-section="stat"]) :is(.stat-value-tip,.info-tip) :is(
 .arc-search-editor .field-suffix { color:#44474a; right:13px; font-weight:900 }
 .arc-search-editor .modal-body { padding:0; overflow:visible }
 .arc-search-editor .modal-body h3 { display:inline-block; font-weight:950; font-style:italic; color:#17181a; font-size:16px }
-.arc-search-editor details { font-size:12px; color:#53565a; line-height:1.6 }
-.arc-search-editor summary { cursor:pointer; font-weight:750 }
-.arc-search-editor details:not([open]) { float:right }
 
 @media (max-height: 870px) {
   @container trial (min-width: 455px) {

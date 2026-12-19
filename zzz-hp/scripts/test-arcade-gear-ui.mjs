@@ -74,12 +74,19 @@ const plugin = (app) => {
   app.use(pinia)
   app.use(router)
 }
-let view
+let view, gearSection
 const labels = (selector) => view.all(selector).map((el) => el.textContent.trim())
 async function click(selector, text = '') {
   const el = view.all(selector).find((item) => item.textContent.includes(text))
   assert.ok(el && !el.disabled, selector + ' ' + text)
   el.click()
+  await view.settle()
+}
+async function edit(selector, value) {
+  const el = view.one(selector)
+  assert.ok(el && !el.disabled, selector)
+  el.value = value
+  el.dispatchEvent(new window.Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
   await view.settle()
 }
 async function cancel(title) {
@@ -95,6 +102,7 @@ try {
     'OptimalAffixAllocSection',
     {
       ...props,
+      ref: (section) => { gearSection = section },
       workspace,
       inventoryBridge: { token: 'test' },
       optimizerFlows: flows.map((flow, i) => ({
@@ -120,8 +128,53 @@ try {
   await cancel('参与流程')
   await click('.ag-fields .ag-disclose', '属性约束')
   await click('dialog[open] button', '添加限制')
-  assert.ok(view.one('dialog[open] [aria-label="属性限值"]'))
+  assert.equal(view.one('dialog[open] [aria-label="比较范围"]'), null)
+  assert.ok(view.one('[aria-label="属性约束说明"]'))
+  await edit('.ag-limit-row [aria-label="属性"]', 'critRate')
+  await edit('.ag-limit-row input', '65')
   await cancel('属性约束')
+
+  // 同时挂载统计和配装，刻意让对比角色与正在编辑的角色不同。
+  const gear = view
+  view = await mountCalculatorComponent('FixedDamageComparison', {
+    arcade: true, open: true, session: 1, suspended: false, activeSlot: 1, activeFlow: '0',
+    roles: fixture.agents.map(({ id, name }, slot) => ({ id, name, slot, rank: 0, refine: 1, wengineId: 'none' })),
+    wengines: [], flows, capture: assert.fail, fingerprint: () => '',
+    affixPreset: gearSection.captureComparisonAffixPreset,
+    searchEditor: gearSection.comparisonSearchEditor,
+  }, plugin)
+  try {
+    await click('.comparison-affix-options input[type="checkbox"]')
+    await click('.arc-solver-btn')
+    assert.ok(view.one('[aria-label="求解设置说明"]'))
+    assert.ok(view.one('[aria-label="候选词条筛选说明"]'))
+    assert.equal(view.one('.mode-guidance, .arc-search-fields details'), null)
+    assert.match(view.one('.ag-disclose').textContent, /不限/)
+    await click('.ag-disclose', '属性约束')
+    assert.equal(view.all('dialog[open]').length, 2)
+    await click('.ag-limit-heading button', '添加限制')
+    assert.equal(view.one('[aria-label="比较范围"]'), null)
+    await edit('.ag-limit-row [aria-label="限制方式"]', 'maintain')
+    assert.equal(view.one('.ag-limit-row input').disabled, true)
+    view.one('dialog[aria-label="属性约束"]').dispatchEvent(new window.Event('cancel', { cancelable: true }))
+    await view.settle()
+    assert.match(view.one('.ag-disclose').textContent, /1 项/)
+    await cancel('求解设置')
+    await edit('.comparison-controls > label select', '0')
+    await click('.arc-solver-btn')
+    await click('.ag-disclose', '属性约束')
+    assert.equal(view.one('.ag-limit-row [aria-label="属性"]').value, 'critRate')
+    assert.equal(view.one('.ag-limit-row input').value, '65')
+    await click('.ag-limit-row button', '移除')
+    await click('.arc-layer-foot button', '完成')
+    assert.match(view.one('.ag-disclose').textContent, /不限/)
+    await cancel('求解设置')
+    assert.ok(gear.all('.ag-fields .ag-disclose').some((button) => /属性约束\s*不限/.test(button.textContent)))
+    assert.equal(gearSection.captureComparisonAffixPreset(fixture.agents[1].id, 'append').attributeLimits.length, 1)
+  } finally {
+    view.unmount()
+    view = gear
+  }
   await click('.ag-fields button', '高级设置')
   await cancel('搜索高级设置')
   assert.equal(view.one('.ag-report'), report)
@@ -137,6 +190,8 @@ try {
   await view.setProps({ hits: [] })
   await click('.ag-empty button')
   assert.equal(section, 'flow')
+  await view.setProps({ flowGeneration: 1 })
+  assert.equal(gearSection.captureComparisonAffixPreset(fixture.agents[1].id, 'append').attributeLimits.length, 0)
   view.unmount()
 
   // 窄屏切换库存与理论后，后台保留的库存组件不得留下不可见的模态框。
@@ -166,6 +221,8 @@ try {
   assert.deepEqual(labels(tabs), ['词条收益', '配装试算', '最优求解', '词条配比分析'])
   await click(tabs, '最优求解')
   assert.ok(view.one('.solver-settings') && view.one('details.attribute-limits'))
+  await click('.attribute-limits button', '添加限制')
+  assert.ok(view.one('.attribute-limits [aria-label="比较范围"]'))
   assert.equal(view.one('.ag-split'), null)
   view.unmount()
 

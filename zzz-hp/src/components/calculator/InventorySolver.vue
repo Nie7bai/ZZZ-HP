@@ -291,11 +291,12 @@ async function apply(choice: Report['results'][number]) {
                   >
                 </div>
               </GearDisclosure>
-              <p>属性约束 · 与该角色的词条分析共用，事件取当前流程。</p>
+              <p v-if="!arcade">属性约束 · 与该角色的词条分析共用，事件取当前流程。</p>
               <AttributeLimitEditor
                 :model-value="limits.get(id)!"
                 :limit-fields="fields"
-                :limit-events="events(id)"
+                :limit-events="arcade ? undefined : events(id)"
+                @update:model-value="limits.set(id, $event)"
               />
             </GearDisclosure>
             <span v-else>保留原配装</span>

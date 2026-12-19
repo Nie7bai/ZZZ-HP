@@ -3315,6 +3315,10 @@ function captureComparisonAffixPreset(agentId: string, mode: Parameters<typeof t
 }
 
 const comparisonSearchEditor = computed(() => ({
+  limitFields,
+  setAttributeLimits(agentId: string, rules: AffixAttributeLimit[]) {
+    if (limitsByAgent.has(agentId)) limitsByAgent.set(agentId, rules)
+  },
   params: affixSearchParams.value,
   preset: affixSearchSettings.value.preset,
   presets: SEARCH_PRESET_ORDER,
@@ -3642,7 +3646,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   </section>
 
                 </GearDisclosure>
-                <GearLimits v-if="workspace" v-model="attributeLimits" :events="limitEvents" :fields="limitFields" :disabled="solverBusy" />
+                <GearLimits v-if="workspace" v-model="attributeLimits" :agent-name="mainAgent?.name" :fields="limitFields" :disabled="solverBusy" />
               </template>
               <p v-else :class="workspace ? 'ag-empty' : 'hint'">{{ comboUnavailableReason || '配置招式流程后即可试算主属性组合。' }}</p>
             </template>
@@ -3887,7 +3891,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 </section>
                 <GearFlowWeights v-model="extraFlowIds" :flows="optimizerFlows" :weights="flowWeights"
                   :busy="solverBusy" :arcade="!!workspace" @weight="setWeight" />
-                <GearLimits v-if="workspace" v-model="attributeLimits" :events="limitEvents" :fields="limitFields" :disabled="solverBusy" />
+                <GearLimits v-if="workspace" v-model="attributeLimits" :agent-name="mainAgent?.name" :fields="limitFields" :disabled="solverBusy" />
               </template>
               <template #actions>
                 <div class="solve-actions">
@@ -4271,7 +4275,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               </div>
 
             </div>
-            <GearLimits v-if="workspace" v-model="attributeLimits" :events="limitEvents" :fields="limitFields" :disabled="solverBusy" />
+            <GearLimits v-if="workspace" v-model="attributeLimits" :agent-name="mainAgent?.name" :fields="limitFields" :disabled="solverBusy" />
           </template>
         </template>
         <template #actions v-if="sweepDamageKind">

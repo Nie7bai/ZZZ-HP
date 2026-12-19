@@ -7,6 +7,8 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import EquipPickerModal from '@/components/calculator/EquipPickerModal.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import AffixSearchAdvancedModal from '@/components/calculator/AffixSearchAdvancedModal.vue'
+import GearLimits from '@/components/calculator/GearLimits.vue'
+import InfoTip from '@/components/common/InfoTip.vue'
 import type OptimalAffixAllocSection from '@/components/calculator/OptimalAffixAllocSection.vue'
 import ArcadeLayer from '@/components/calculator/ArcadeLayer.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
@@ -84,6 +86,13 @@ function budgetLabel(mode: keyof typeof modeHelp) {
 const optimizationProgress = ref('')
 const useOptimization = computed(() => optimizationOpen.value)
 const optionPreset = computed(() => useOptimization.value ? props.affixPreset?.(selectedAgent.value, optStart.value) : null)
+const solverHelp = computed(() => [
+  modeHelp[optStart.value],
+  ...(optStart.value === 'append' ? [] : [`每处主副属性冲突先从总预算扣除 ${optionPreset.value?.extraCost ?? 1} 条。`]),
+  '每项只调整对比角色，以所选流程的全队总伤害为目标。结果仅用于本次报告。',
+  '词条库和搜索设置与配装共享，修改自动保存。',
+  '属性约束按角色共享，切换当前流程或载入方案后清空。',
+])
 const validBudget = computed(() => {
   const value = optBudget.value
   return value !== '' && Number.isInteger(value) && value >= 1 && value <= 60
@@ -277,7 +286,10 @@ watch(weaponPickerOpen, open => {
   weaponRarityFilter.value = ''
 })
 watch(() => [props.suspended, testRole.value?.id], ([suspended, id]) => {
-  if (suspended || !id) weaponPickerOpen.value = false
+  if (suspended || !id) {
+    weaponPickerOpen.value = false
+    settingsOpen.value = false
+  }
 })
 
 function addWeapons(ids: readonly string[]) {
@@ -677,13 +689,22 @@ function skillSummary(rowId: string) {
             </label>
             <label>{{ budgetLabel(optStart) }} <input v-model.number="optBudget" type="number" :aria-invalid="!validBudget" placeholder="1～60" required min="1" max="60" step="1"></label>
             <span v-if="!validBudget" class="notice" role="alert">{{ arcade ? '请输入 1～60 的整数' : '请填写' + budgetLabel(optStart) + '（1～60 的整数）。' }}</span>
-            <button v-if="arcade && optionPreset" type="button" class="arc-solver-btn" aria-haspopup="dialog" @click="settingsOpen = true">
+            <button v-if="arcade && optionPreset" type="button" class="arc-solver-btn" :disabled="!testRole" aria-haspopup="dialog" @click="settingsOpen = true">
               <ArcadeIcon name="gear" :size="15" />求解设置
             </button>
             <ArcadeLayer :inline="!arcade" :open="settingsOpen" kind="sheet" title="求解设置" icon="gear" @close="settingsOpen = false">
               <div v-if="arcade && searchEditor && optionPreset" class="arc-search-editor">
-                <p>与配装分析共享，修改自动保存 · 属性约束 {{ optionPreset.attributeLimits?.length || 0 }} 项</p>
+                <div class="arc-search-summary">
+                  <strong>{{ testRole?.name }} · {{ theoryModeNames[optStart] }}</strong>
+                  <InfoTip label="求解设置说明" title="本次试算" :items="solverHelp" />
+                  <span>{{ budgetLabel(optStart) }} {{ optBudget || '—' }} · {{ rows.length }} 项</span>
+                </div>
+                <div v-if="optStart === 'rebuild'" class="arc-search-locks">四件套 / 两件套 · {{ optionPreset.locks }}</div>
                 <fieldset :disabled="searchEditor.busy">
+                  <GearLimits v-if="testRole" :key="selectedAgent"
+                    :agent-name="testRole.name" :fields="searchEditor.limitFields"
+                    :model-value="optionPreset.attributeLimits ?? []"
+                    @update:model-value="searchEditor.setAttributeLimits(selectedAgent, $event)" />
                   <div class="arc-search-controls">
                     <label>词条库
                       <select :value="searchEditor.libraryId" @change="searchEditor.selectLibrary">
@@ -704,7 +725,7 @@ function skillSummary(rowId: string) {
                 </fieldset>
               </div>
               <span v-else-if="optionPreset" class="solver-preset">{{ optionPreset.libraryName }} · {{ presetName }} · 属性约束 {{ optionPreset.attributeLimits?.length || 0 }} 项</span>
-              <div class="mode-guidance" aria-live="polite">
+              <div v-if="!arcade || !searchEditor" class="mode-guidance" aria-live="polite">
                 <h4 v-if="arcade">{{ theoryModeNames[optStart] }} · {{ budgetLabel(optStart) }} {{ optBudget || '—' }}</h4>
                   <div>{{ modeHelp[optStart] }}<template v-if="optStart === 'rebuild'"> 四件套 / 两件套 · {{ optionPreset?.locks }}</template></div>
                   <div v-if="optStart !== 'append'">先从总预算扣除主副属性冲突占用，每处 {{ optionPreset?.extraCost ?? 1 }} 条<template v-if="!arcade">，可在配装分析中调整</template>。</div>
@@ -866,6 +887,14 @@ function skillSummary(rowId: string) {
 .rank-selector, .comparison-row { width: 100%; }
 .comparison-affix-options { display: flex; align-items: center; flex-wrap: wrap; width: 100%; gap: 0.5em; padding-top: 0.5em; }
 .mode-guidance { flex-basis: 100%; line-height: 1.6; }
+.arc-search-summary {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-bottom: 12px;
+  font-size: 15px; font-weight: 800; color: var(--arc-ink);
+}
+.arc-search-summary > span:last-child {
+  margin-left: auto; color: var(--arc-secondary); font-size: 13px; font-weight: 750;
+}
+.arc-search-locks { font-size: 13px; margin-bottom: 12px; overflow-wrap: anywhere }
 .budget-summary { font-size: 0.92em; line-height: 1.6; }
 .comparison-affix-options input[type='number'] { max-width: 5em; }
 .comparison-row strong { min-width: 3em; overflow-wrap: anywhere; }
