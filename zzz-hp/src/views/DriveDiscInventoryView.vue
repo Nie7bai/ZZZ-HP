@@ -95,7 +95,6 @@ function download() {
 const scanning = shallowRef<AbortController>()
 const maxOnly = ref(true)
 const showSetup = ref(false)
-const downloadRequested = ref(false)
 function stopScan() {
   scanning.value?.abort()
 }
@@ -113,7 +112,6 @@ function showScan(text: string, warning = '') {
 async function startScan() {
   if (busy.value || !current.value || !sets.value.length) return
   const controller = new AbortController()
-  showSetup.value = false
   scanning.value = controller
   busy.value = true
   window.addEventListener('pagehide', stopScan)
@@ -236,32 +234,29 @@ async function accept() {
           >
             开始扫描
           </button>
+          <a class="download" href="/ZZZ-HP-Scanner.exe" download>下载助手</a>
           <button
-            v-if="!scanning"
             class="setup-toggle"
             :aria-expanded="showSetup"
             aria-controls="scanner-setup"
             @click="showSetup = !showSetup"
           >
-            {{ showSetup ? '收起指引' : '首次使用？安装助手' }}
+            扫盘说明
           </button>
         </div>
-        <div v-if="showSetup" id="scanner-setup" class="setup">
-          <ol>
-            <li :class="{ next: downloadRequested }">
-              <a
-                v-if="!downloadRequested"
-                href="/ZZZ-HP-Scanner.exe"
-                download
-                @click="downloadRequested = true"
-                >下载扫盘助手</a
-              >
-              <template v-else>下载完成后</template>，双击运行 <b>ZZZ-HP-Scanner.exe</b>。
-              <a v-if="downloadRequested" href="/ZZZ-HP-Scanner.exe" download>重新下载</a>
-            </li>
-            <li>助手会自动安装组件（约 81 MiB）。看到「设置完成」后关闭窗口。</li>
-            <li>打开游戏里的驱动盘仓库，回到本页点「开始扫描」，核对网址后允许扫描。</li>
-          </ol>
+        <div v-show="showSetup" id="scanner-setup" class="setup">
+          <p>
+            首次使用时，下载并运行 ZZZ-HP-Scanner.exe。助手会自动安装组件（约 81
+            MiB），显示「设置完成」后即可关闭。
+          </p>
+          <p>
+            打开游戏里的驱动盘仓库，回到本页点「开始扫描」，核对网址后允许扫描。扫描会占用鼠标，按
+            F8 停止。
+          </p>
+          <p>
+            默认只扫 15 级 S 盘。请按等级降序排列，遇到首张未满级盘就会停止。取消勾选可扫所有等级的
+            S 盘。
+          </p>
           <details>
             <summary>安装失败或无法连接？</summary>
             <p>
@@ -276,15 +271,7 @@ async function accept() {
             <p>已有扫描文件？点上方「导入 JSON」选择 export.json。</p>
           </details>
         </div>
-        <p v-if="!scanning" class="scan-hint">
-          {{
-            maxOnly
-              ? '游戏仓库按等级降序排列，遇到首张未满 15 级的 S 盘即停止。'
-              : '扫描所有等级的 S 盘，未满级盘请核对词条。'
-          }}
-          扫描时会占用鼠标，按 F8 停止。
-        </p>
-        <p v-else role="status">{{ message }}</p>
+        <p v-if="scanning" role="status">{{ message }}</p>
       </section>
       <p v-if="!scanning && (busy || message)" role="status">{{ busy ? '正在处理…' : message }}</p>
       <DiscInventoryGrid v-if="current" :items="current.items" :sets="sets" v-slot="{ item }">
@@ -384,7 +371,6 @@ summary {
   font-weight: 600;
 }
 .scan-actions strong span,
-.scan-hint,
 .storage-note {
   opacity: 0.78;
   font-weight: 400;
@@ -397,8 +383,12 @@ summary {
   cursor: pointer;
   font-size: 14px;
 }
-.setup-toggle {
+.download {
   margin-left: auto;
+  font-size: 14px;
+}
+.download,
+.setup-toggle {
   padding: 6px 0;
   border: 0;
   text-decoration: underline;
@@ -412,20 +402,16 @@ summary {
   font-size: 14px;
   line-height: 1.7;
 }
-.setup ol {
-  margin: 0 0 8px;
-  padding-left: 1.4em;
-}
-.setup li + li {
-  margin-top: 5px;
+.setup details {
+  margin-top: 8px;
 }
 .setup a {
   text-decoration: underline;
   text-underline-offset: 3px;
   font-weight: 700;
 }
-.setup .next {
-  font-weight: 600;
+.scanner .setup p:first-child {
+  margin-top: 0;
 }
 .scanner p {
   margin: 8px 0 0;
@@ -434,7 +420,7 @@ summary {
   margin-top: 20px;
 }
 @media (max-width: 640px) {
-  .setup-toggle {
+  .download {
     margin-left: 0;
   }
   .scan-actions {

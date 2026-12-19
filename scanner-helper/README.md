@@ -1,6 +1,6 @@
 # ZZZ-HP Windows 扫盘助手
 
-在「驱动盘仓库 → OCR 扫盘 → 首次使用？安装助手」下载并运行一次助手。助手自动获取 [ZZZ-Scanner.Next 1.0.53](https://github.com/ZztIsolation/ZZZ-Scanner.Next/releases/tag/scanner-1.0.53) 的 Windows x64 自包含包（约 81 MiB），校验 SHA-256、解压、安装并注册网页唤起。无需手动选择扫描程序。
+在「驱动盘仓库 → OCR 扫盘 → 下载助手」下载并运行一次助手。助手自动获取 [ZZZ-Scanner.Next 1.0.53](https://github.com/ZztIsolation/ZZZ-Scanner.Next/releases/tag/scanner-1.0.53) 的 Windows x64 自包含包（约 81 MiB），校验 SHA-256、解压、安装并注册网页唤起。无需手动选择扫描程序。
 
 ## 使用
 
