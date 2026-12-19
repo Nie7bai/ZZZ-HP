@@ -1,6 +1,7 @@
 /* 角色计算器 1E · 统计及团队共用的纸面、模态层和说明。 */
 
-.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset, .arc-team-effects, .arc-scheme-library, .arc-equip {
+.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset, .arc-team-effects, .arc-scheme-library, .arc-equip,
+body:has(.calc-arcade .bc-extra-dialog[open]) .attribute-dialog {
   --arc-paper: linear-gradient(120deg,#f9f8f3,#e7e8e4);
   --arc-head: radial-gradient(#ffffff0f 1px,transparent 1.3px) center/4px 4px, linear-gradient(130deg,#242629,#393b3e 69%,#292a2c 69%);
   --arc-edge: 3px solid #08090a;
@@ -13,9 +14,9 @@
   font-family: "Inter","Microsoft YaHei","PingFang SC",sans-serif;
 }
 /* 覆盖全站通配符的普通字重，让正文跟随所属面板的字重。 */
-:where(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset, .arc-team-effects,.arc-scheme-library,.arc-equip) :is(span,div,p,small,label,td,li,dt,dd,option) { font-weight: inherit }
-:where(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset, .arc-team-effects,.arc-scheme-library,.arc-equip) :is(b,strong,th,h4,h5) { font-weight: 850 }
-:where(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset, .arc-team-effects,.arc-scheme-library,.arc-equip) :is(button,input,select) { font-family: inherit }
+:where(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset, .arc-team-effects,.arc-scheme-library,.arc-equip) :is(span,div,p,small,label,td,li,dt,dd,option) { font-weight: inherit }
+:where(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset, .arc-team-effects,.arc-scheme-library,.arc-equip) :is(b,strong,th,h4,h5) { font-weight: 850 }
+:where(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset, .arc-team-effects,.arc-scheme-library,.arc-equip) :is(button,input,select) { font-family: inherit }
 .calc-arcade #flow-records :is(.arc-layer,.sf-record-compare,.fixed-comparison) {
   --sf-analysis-text: #1b1c20;
   --sf-analysis-muted: #575c63;
@@ -134,25 +135,25 @@
 }
 
 /* 原生对话框保持各自的焦点和滚动区域，可从明细继续打开计算过程。 */
-:is(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset) dialog.arc-layer {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset) dialog.arc-layer {
   position: fixed; inset: 0; width: min(750px,100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh;
   margin: 0 0 0 auto; padding: 0; border: var(--arc-edge); border-radius: 25px 0 0 25px;
   overflow: hidden; background: var(--arc-paper); color: var(--arc-ink); box-shadow: -10px 0 50px #0006;
   text-align: left; font-style: normal;
 }
-:is(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset) dialog.arc-layer[open] { display: flex; flex-direction: column }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset) dialog.arc-layer[open] { display: flex; flex-direction: column }
 .arc-layer::backdrop { background: #07080b99; backdrop-filter: blur(2px) }
-:is(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset) .arc-layer[data-kind="wide"] { width: min(1100px,96vw) }
-:is(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset) .arc-layer:is([data-kind="sheet"],[data-kind="confirm"]) {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset) .arc-layer[data-kind="wide"] { width: min(1100px,96vw) }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset) .arc-layer:is([data-kind="sheet"],[data-kind="confirm"]) {
   width: min(900px,96vw); height: var(--arc-sheet-height, fit-content); max-height: 90dvh; margin: auto;
   border-radius: 24px; box-shadow: 0 5px #070809, 0 20px 70px #0007;
 }
-:is(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset) .arc-layer[data-kind="confirm"] { width: min(450px,94vw) }
-:is(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset) .arc-layer-head {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset) .arc-layer[data-kind="confirm"] { width: min(450px,94vw) }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset) .arc-layer-head {
   flex: none; display: flex; align-items: center; gap: 14px; padding: 12px 18px;
   color: white; background: var(--arc-head); border-bottom: var(--arc-edge); min-height: 65px;
 }
-:is(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset) .arc-layer-head h3, .calc-arcade #flow-records :is(.comparison-head,.sf-record-compare) > h4 {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset) .arc-layer-head h3, .calc-arcade #flow-records :is(.comparison-head,.sf-record-compare) > h4 {
   display: flex; align-items: center; margin: 0 auto 0 0; min-width: 0; gap: 11px; color: #fff;
   font-weight: 950; font-size: 19px; font-style: italic; text-shadow: 0 2px #080809; overflow-wrap: anywhere;
 }
@@ -161,18 +162,18 @@
   background: var(--arc-solid); border-radius: 50%; border: 2px solid #090909; box-shadow: 0 2px #090909;
 }
 .calc-arcade #flow-records :is(.sf-record-compare,.comparison-head) > h4 > svg { padding: 7px }
-:is(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset) .arc-layer .arc-layer-head select {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset) .arc-layer .arc-layer-head select {
   width: min(46%,300px); border-radius: 24px; background: #111315; color: var(--arc-yellow);
   font-weight: 800; border: 1px solid #ffffff35;
 }
 .arc-layer-meta { color: #c6cbd0; font-size: 13px }
-:is(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset) .arc-layer-head button.arc-dismiss {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset) .arc-layer-head button.arc-dismiss {
   display: grid; place-items: center; flex: none; padding: 0; height: 35px; width: 35px;
   border-radius: 50%; background: #151618; border: 1px solid #ffffff35; color: white; cursor: pointer;
 }
-:is(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset) .arc-layer-head button.arc-dismiss:hover { background: var(--arc-yellow); color: #111 }
-:is(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset) .arc-layer-content { min-height: 0; overflow: auto; padding: 20px; flex: 1 1 auto }
-:is(.calc-arcade #flow-records, .calc-arcade #damage-team, .arc-preset) .arc-layer-foot {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset) .arc-layer-head button.arc-dismiss:hover { background: var(--arc-yellow); color: #111 }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset) .arc-layer-content { min-height: 0; overflow: auto; padding: 20px; flex: 1 1 auto }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff), .arc-preset) .arc-layer-foot {
   display: flex; align-items: center; flex: none; gap: 12px; padding: 12px 20px;
   color: #565b62; font-size: 12px; background: #dedfdb; border-top: 1px solid var(--arc-rule);
 }
@@ -491,12 +492,12 @@ body:has(.calc-arcade :is([data-section="stat"],[data-section="team"])) .info-ti
 }
 .arc-tip-guide dt { color: #ffe564; font-weight: 850 }
 .arc-tip-guide dd { margin: 0; color: #f4f5f5; font-weight: 550; overflow-wrap: anywhere }
-.calc-arcade :is(#flow-records,#damage-team) .info-tip-host .info-tip-dot, .arc-scheme-library .info-tip-host .info-tip-dot {
+.calc-arcade :is(#flow-records,#damage-team,#damage-combat-buff) .info-tip-host .info-tip-dot, .arc-scheme-library .info-tip-host .info-tip-dot {
   display: inline-flex; width: 18px; height: 18px; padding: 0; margin: 0; font: 900 12px/1 sans-serif;
   border-radius: 50%; box-shadow: none; border: 1.5px solid currentColor; color: inherit; background: transparent;
   text-shadow: none; opacity: .84; cursor: help;
 }
-.calc-arcade :is(#flow-records,#damage-team) .info-tip-host .info-tip-dot:is(:hover,:focus-visible,[aria-expanded="true"]),
+.calc-arcade :is(#flow-records,#damage-team,#damage-combat-buff) .info-tip-host .info-tip-dot:is(:hover,:focus-visible,[aria-expanded="true"]),
 .arc-scheme-library .info-tip-host .info-tip-dot:is(:hover,:focus-visible,[aria-expanded="true"]) {
   background: var(--arc-yellow); color: #111315; border-color: #131416; box-shadow: 0 0 0 1px var(--arc-yellow); opacity: 1;
 }

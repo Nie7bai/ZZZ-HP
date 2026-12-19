@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import InfoTip from '@/components/common/InfoTip.vue'
+import ArcadeLayer from './ArcadeLayer.vue'
 import { useArcadeDialog } from '@/composables/useArcadeDialog'
 import ArcadeIcon from './ArcadeIcon.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
@@ -24,6 +26,8 @@ import { CONVERT_FROM_OPTIONS } from '@/types/calculator'
 
 const props = defineProps<{
   arcade?: boolean
+  embedded?: boolean
+  locateEffect?: string
   effects: CollectedEffect[]
   attrDefaults?: Partial<Record<CharacterAttrKey, number>>
   panelSourceValues?: PanelSourceValues
@@ -46,6 +50,7 @@ const props = defineProps<{
   configurationParameters?: Record<string, ResolvedEffectParameters>
 }>()
 
+const emit = defineEmits<{ locate: [effectId: string]; editEnvironment: [] }>()
 const open = defineModel<boolean>('open', { default: false })
 const mask = useArcadeDialog(open)
 const multiSelection = defineModel<MultiSlotBuffSelection>('multiSelection', { required: true })
@@ -116,6 +121,7 @@ function setEnabled(
   enabled: boolean,
   options?: { manual?: boolean },
 ) {
+  if (isEnvironmentBuffSourceKey(item.sourceKey)) emit('editEnvironment')
   setBuffEffectEnabled(
     multiSelection.value,
     viewSlotIndex.value,
@@ -339,9 +345,9 @@ const filtered = computed(() => {
 })
 
 /** 按来源块分组，一张卡多条效果（对齐参考站；块内不同作用情况不拆卡） */
-const filteredCards = computed(() => {
+function groupBuffCards(items: CollectedEffect[]) {
   const map = new Map<string, BuffCardGroup>()
-  for (const item of filtered.value) {
+  for (const item of items) {
     const blockName = blockNameText(item)
     const key = `${item.sourceKey}::${item.blockId}::${blockName}`
     let card = map.get(key)
@@ -361,7 +367,8 @@ const filteredCards = computed(() => {
     if (!card.note) card.note = noteText(item)
   }
   return [...map.values()]
-})
+}
+const filteredCards = computed(() => groupBuffCards(filtered.value))
 
 const selectedCount = computed(
   () => props.effects.filter((item) => isEnabled(item)).length,
@@ -385,10 +392,125 @@ function close() {
 
 // 遮罩点击关闭：只有「按下 + 松开都在遮罩上」才关，拖选文字/拖滑块出界松手不误关
 const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
+
+const detailId = ref('')
+// 搜索限制批量操作的范围。点名称仍打开完整增益组。
+const detail = computed(() => detailId.value
+  ? groupBuffCards(props.effects).find(c => c.items.some(i => i.effect.id === detailId.value))
+  : undefined)
+const list = ref<HTMLElement>()
+const availableCount = computed(() => filtered.value.filter(isEnabled).length)
+function runBatch(event: Event) {
+  const el = event.target as HTMLSelectElement
+  if (el.value === 'enable') addCurrentList()
+  if (el.value === 'disable') removeCurrentList()
+  el.value = ''
+}
+function targetLabel(item: CollectedEffect) {
+  if (item.effect.applyTarget === 'team') return '全队'
+  if (item.effect.applyTarget === 'teammates') return '仅队友'
+  return props.slotOptions?.find(opt => opt.index === viewSlotIndex.value)?.label.split(' · ')[0] ?? '自身'
+}
+function locate(effectId: string) {
+  detailId.value = ''
+  emit('locate', effectId)
+}
+watch([activeGroup, search, viewSlotIndex], () => {
+  if (list.value) list.value.scrollTop = 0
+})
+watch(() => props.locateEffect, async id => {
+  if (!id || !props.embedded) return
+  search.value = ''
+  activeGroup.value = '全部'
+  await nextTick()
+  const index = filtered.value.findIndex(item => item.effect.id === id)
+  const row = list.value?.children[index] as HTMLElement | undefined
+  if (row && list.value) {
+    list.value.scrollTop = row.offsetTop - (list.value.clientHeight - row.offsetHeight) / 2
+    detailId.value = id
+  }
+}, { immediate: true })
 </script>
 
 <template>
-  <Teleport to="body">
+  <section v-if="embedded" class="bc-card bc-catalog">
+    <header class="bc-head">
+      <span class="bc-icon"><ArcadeIcon name="buff" /></span><h3>局内增益</h3>
+      <InfoTip label="局内增益说明" title="局内增益">
+        <dl class="arc-tip-guide">
+          <dt>查看角色</dt><dd>按受益角色查看。全队效果同步，个人效果独立。切换视角不改变顶部编辑角色。</dd>
+          <dt>默认值</dt><dd>同一方案下的流程共用。点名称可查看整组效果、修改层数或设置转模基数。</dd>
+          <dt>定位</dt><dd>点「流程」查看当前编辑角色的覆盖情况。批量操作只作用于筛选结果。</dd>
+        </dl>
+      </InfoTip>
+      <small>当前方案 · 所有流程</small>
+    </header>
+    <div class="bc-filters">
+      <select v-model="viewSlotIndex" aria-label="受益角色">
+        <option v-if="!slotOptions?.length" :value="viewSlotIndex">未编队</option>
+        <option v-for="o in slotOptions" :key="o.index" :value="o.index">{{ o.label }}</option>
+      </select>
+      <input v-model="search" type="search" placeholder="搜索来源、名称或效果" aria-label="搜索增益" />
+      <select v-model="activeGroup" aria-label="筛选来源"><option v-for="group in availableGroups" :key="group">{{ group }}</option></select>
+      <select aria-label="批量操作" :disabled="!filtered.length" @change="runBatch">
+        <option value="" disabled selected>批量</option><option value="enable">启用当前列表</option><option value="disable">关闭当前列表</option>
+      </select>
+    </div>
+    <div class="bc-effect bc-label"><span>已启用 {{ availableCount }} / {{ filtered.length }} 项</span><span>受益对象</span><span>默认值</span><span>启用</span><span>定位</span></div>
+    <div ref="list" class="bc-list">
+      <div v-for="item in filtered" :key="item.effect.id" class="bc-effect" :class="{ 'bc-revealed': item.effect.id === locateEffect }">
+        <button class="bc-effect-name" type="button" @click="detailId = item.effect.id">
+          <CalculatorAvatar :avatar-image="item.providerAvatar" :name="item.providerName || item.sourceLabel" />
+          <span><b :title="blockNameText(item)">{{ blockNameText(item) }}</b>
+            <small :title="effectResultText(item)">{{ item.providerName || item.sourceLabel }} · {{ effectResultText(item) }}</small>
+          </span>
+        </button>
+        <span class="bc-recipient">{{ targetLabel(item) }}</span>
+        <button type="button" class="bc-parameter" :class="{ adjustable: isStackable(item) || isConvert(item) }" @click="detailId = item.effect.id">
+          <template v-if="isStackable(item)">{{ stacksModel(item) ?? '—' }} 层</template>
+          <template v-else-if="isConvert(item)">基数 {{ convertBase(item) ?? '—' }}</template>
+          <template v-else>{{ formatSigned(configurationParameters?.[item.effect.id]?.amount) }}</template>
+        </button>
+        <button type="button" class="bc-toggle" role="switch" :aria-label="blockNameText(item) + ' · ' + statLabel(item.effect.stat)" :aria-checked="isEnabled(item)" @click="toggleEffect(item)" />
+        <button type="button" class="bc-locate" @click="locate(item.effect.id)">流程<ArcadeIcon name="go" :size="13" /></button>
+      </div>
+      <div v-if="!filtered.length" class="bc-empty">
+        {{ !slotOptions?.length ? '请先在队伍中选择角色' : '当前筛选下没有增益' }}
+        <button v-if="search || activeGroup !== '全部'" class="arc-btn" type="button" @click="search=''; activeGroup='全部'">清除筛选</button>
+      </div>
+    </div>
+    <footer class="bc-catalog-foot">✓ 2 件套已自动配置 <span>全队效果同步设置</span></footer>
+    <ArcadeLayer v-if="detail" :open="true" class="bc-detail" icon="buff" kind="sheet" title="方案默认增益" @close="detailId = ''">
+      <div class="bc-detail-title">
+        <CalculatorAvatar :avatar-image="detail.providerAvatar" :name="detail.providerName" />
+        <div><h4>{{ detail.blockName }}</h4><small>{{ detail.providerName }} · {{ detail.group }}</small></div>
+        <button type="button" class="arc-btn" @click="toggleCard(detail)">{{ cardSelected(detail) ? '整组关闭' : '整组启用' }}</button>
+      </div>
+      <p v-if="detail.note" class="bt-note"><BuffRichText :text="detail.note" /></p>
+      <article v-for="item in detail.items" :key="item.effect.id" class="bc-edit" :class="{ 'bc-revealed': item.effect.id === detailId }">
+        <div><strong><BuffRichText :text="effectResultText(item)" /></strong>
+          <button type="button" class="bc-toggle" role="switch" :aria-checked="isEnabled(item)" :aria-label="statLabel(item.effect.stat)" @click="toggleEffect(item)" />
+        </div>
+        <div v-if="isStackable(item)">
+          <span>层数 · 上限 {{ item.effect.maxStacks ?? 99 }}</span>
+          <NumberStepper v-if="stacksModel(item) != null" :model-value="stacksModel(item)!" :min="0" :max="item.effect.maxStacks ?? 99" :step="0.01" :button-step="1" :disabled="!isEnabled(item)" @update:model-value="setStacks(item, $event)" />
+        </div>
+        <div v-else-if="isConvert(item) && item.effect.convert">
+          <span>{{ panelSourceLabel(item) }} · {{ attrLabel(item.effect.convert.from) }} → {{ configurationParameters?.[item.effect.id]?.convertBase?.source === 'unknown' ? '基数未知，未生效' : formatSigned(convertResult(item)) }}</span>
+          <template v-if="isManualConvert(item) || hasConvertOverride(item)">
+            <NumberStepper v-if="convertOverrideModel(item) != null" :model-value="convertOverrideModel(item)!" :min="0" :max="999999" :step="isManualConvert(item) && item.effect.convert.from === 'level' ? 1 : 10" :disabled="!isEnabled(item)" @update:model-value="setConvert(item, $event)" />
+            <button type="button" class="arc-btn" @click="clearConvertOverride(item)">{{ isManualConvert(item) ? '复位' : '实时' }}</button>
+          </template>
+          <button v-else type="button" class="arc-btn" :disabled="!isEnabled(item)" @click="setConvert(item, convertBase(item) ?? 0)">覆盖</button>
+        </div>
+      </article>
+      <template #footer>
+        <button class="arc-btn" type="button" @click="locate(detailId)">定位到流程</button>
+        <button type="button" class="arc-btn arc-primary" @click="detailId=''">完成</button>
+      </template>
+    </ArcadeLayer>
+  </section>
+  <Teleport v-else to="body">
     <component
       :is="arcade ? 'dialog' : 'div'"
       v-if="open"

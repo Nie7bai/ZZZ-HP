@@ -180,6 +180,10 @@ function summaryOf(card: ExtraBuffGain): string {
 defineExpose({
   /** 给测试/调试用：当前卡片数 */
   gainCount: computed(() => local.value.length),
+  addGain,
+  selectGain(id: string) {
+    if (local.value.some(card => card.id === id)) selectedId.value = id
+  },
   appliesToLabel,
   extraGainAppliesToSlot,
 })

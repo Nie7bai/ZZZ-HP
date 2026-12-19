@@ -105,6 +105,8 @@ import type { FlowBuffOverride } from '@/types/damageCalcHistory'
 import SkillBuffOverrideModal from '@/components/calculator/SkillBuffOverrideModal.vue'
 import { useMaskClose } from '@/composables/useMaskClose'
 import FlowBuffTableModal from '@/components/calculator/FlowBuffTableModal.vue'
+import { isEffectEnabled } from '@/utils/buffEffect'
+import { editFlowBuffRange, type FlowBuffBoard } from '@/utils/flowBuffEditing'
 import {
   buildFlowBuffTableColumns,
   buildFlowBuffTableRows,
@@ -173,6 +175,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:panelSourceMode': [mode: 'config' | 'allocation' | 'sweep']
+  'open-flow-buffs': [rowKey?: string]
 }>()
 
 /** 本行增益例外只在流程行有；流程行 id（null = 关闭） */
@@ -334,6 +337,13 @@ const buffOverrideInheritedDisabledCount = computed(() => {
 })
 
 function openBuffOverride(entryId: string, memberKey: string | null = null) {
+  if (props.workspace) {
+    const row = flowBuffTableRows.value.find(r => r.entryId === entryId &&
+      (memberKey ? r.memberKey === memberKey : r.kind !== 'member'))
+    closeFlowGroupTune()
+    emit('open-flow-buffs', row?.key)
+    return
+  }
   buffOverrideEntryId.value = entryId
   buffOverrideMemberKey.value = memberKey
 }
@@ -3082,7 +3092,30 @@ function onModalKeydown(event: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onModalKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onModalKeydown))
 
-defineExpose({ expand })
+const flowBoard = computed<FlowBuffBoard>(() => {
+  const selection = resolveBuffSelectionForSlot(props.multiBuffSelection ?? null, activeSlotIndex.value)
+  const entries = new Map(currentSlot.value.flow.map(entry => [entry.id, entry]))
+  const items = props.buffEffects ?? []
+  return {
+    rows: flowBuffTableRows.value, columns: flowBuffTableColumns.value, states: flowBuffTableStates.value,
+    entries, effects: new Map(items.map(item => [item.effect.id, item])),
+    enabled: new Set(items.filter(item => isEffectEnabled(item.effect, selection)).map(item => item.effect.id)),
+    editable: props.flowEditable !== false && !props.flowSwitching,
+    cellText: flowBuffCellText, cellNote: flowBuffCellNote,
+    parameters(row, effectId) {
+      const override = effectiveRowOverride(entries.get(row.entryId), row.memberKey)
+      return props.convertResolveInputs?.(activeSlotIndex.value, override, row.key).configurationParameters[effectId]
+    },
+    apply(keys, column, action) {
+      const changed = editFlowBuffRange(flowBoard.value, keys, column, action)
+      if (!changed.size) return
+      slots.value = slots.value.map((slot, index) => index === activeSlotIndex.value
+        ? { ...slot, flow: slot.flow.map(entry => changed.get(entry.id) ?? entry) } : slot)
+    },
+  }
+})
+
+defineExpose({ expand, flowBoard })
 
 /** 三选项的展示态：可用性由页级判定（数据算过且未过期） */
 const panelSourceOptions = computed(() => {
@@ -3727,7 +3760,7 @@ const showcaseTitle = computed(() => {
                     流程编排
                     <InfoTip label="流程编排说明" text="可改次数、失衡和事件元素。开启拖动排序后，可按住流程行调整顺序。" />
                   </h3>
-                  <button type="button" class="chip chip--control" @click="flowBuffTableOpen = true">
+                  <button type="button" class="chip chip--control" @click="workspace ? emit('open-flow-buffs') : flowBuffTableOpen = true">
                     流程增益表
                   </button>
                   <div class="col-title-actions col-title-actions--flow">

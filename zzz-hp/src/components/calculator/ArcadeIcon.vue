@@ -23,6 +23,7 @@ const paths = {
   star: 'M12 2l3 6.5 7 .9-5.2 5 1.4 7L12 18l-6.2 3.4 1.4-7L2 9.4l7-.9Z',
   check: 'M4 12l5 5L20 6',
   buff: 'M4 12L12 5L20 12M4 19L12 12L20 19',
+  lock: 'M5 10H19V21H5ZM8 10V7A4 4 0 0 1 16 7V10M12 14V17',
 }
 
 defineProps<{ name: keyof typeof paths; size?: number }>()

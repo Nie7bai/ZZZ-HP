@@ -15,6 +15,8 @@ import {
   watch, shallowRef } from 'vue'
 import { storeToRefs } from 'pinia'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
+import ArcadeConditions from './ArcadeConditions.vue'
+import { crisisChoices, crisisTargets, defenseTargets, type BattleContext, type BattleSelection } from '@/utils/battleTargets'
 import { calculatorSections, type CalculatorSection, type CalculatorWorkspace } from '@/components/calculator/calculatorWorkspace'
 import InfoTip from '@/components/common/InfoTip.vue'
 import BangbooPickerSection from '@/components/calculator/BangbooPickerSection.vue'
@@ -130,7 +132,7 @@ import {
   buildFlowBuffEffectTexts,
   type FlowBuffEffectTextOptions,
 } from '@/utils/flowBuffTable'
-import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, isEnvironmentBuffSourceKey, isTeamBuffApplyTarget, mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertSlotPanels, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
+import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, isEnvironmentBuffSourceKey, isTeamBuffApplyTarget, mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertSlotPanels, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
 import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
 import { MULTI_SLOT_BUFF_SELECTION_KEY } from '@/utils/presetBuffScope'
 import {
@@ -512,6 +514,7 @@ const deductionPeriods = ref<DeductionPeriod[]>([])
 const envBuffLoadError = ref('')
 let syncingBossFieldBuff = false
 let syncingEnemyFromEnv = false
+let applyingTarget = false
 let draftHydrated = false
 /** 恢复草稿/方案期间跳过 Buff 默认同步与场地 Buff 反写怪物 */
 let restoringWorkingState = false
@@ -899,7 +902,7 @@ async function loadEnvironmentBuffCatalogs() {
 }
 
 watch(envBuffMode, (mode) => {
-  if (restoringWorkingState) return
+  if (restoringWorkingState || applyingTarget) return
   envSchemeNotice.value = ''
   clearEnvironmentBuffSelections()
   envBuffFrontierId.value = ''
@@ -915,7 +918,7 @@ watch(envBuffMode, (mode) => {
 })
 
 watch(envBuffPhaseId, () => {
-  if (restoringWorkingState) return
+  if (restoringWorkingState || applyingTarget) return
   envSchemeNotice.value = ''
   clearEnvironmentBuffSelections()
   if (envBuffMode.value === 'defense') applyDefaultDefenseFrontier()
@@ -923,14 +926,14 @@ watch(envBuffPhaseId, () => {
 })
 
 watch(envBuffNodeId, () => {
-  if (restoringWorkingState) return
+  if (restoringWorkingState || applyingTarget) return
   envSchemeNotice.value = ''
   // 临界换节点：上一节点勾选的局内环境 Buff 清空
   clearEnvironmentBuffSelections()
 })
 
 watch(envBuffFrontierId, () => {
-  if (restoringWorkingState) return
+  if (restoringWorkingState || applyingTarget) return
   envSchemeNotice.value = ''
   clearEnvironmentBuffSelections()
 })
@@ -1007,8 +1010,14 @@ function disableCollectedEffects(
   }
 }
 
+// 经典版手选环境后，这份配置不再跟随 1E 的目标联动。保留原怪物及其参数。
+function unlinkBattleTarget() {
+  if (enemyInput.value.battleTarget) enemyInput.value.battleTarget = undefined
+}
+
 /** 切换模式 / 期数 / 节点 / 防线时清空已勾环境 Buff（含全队 store 残留） */
 function clearEnvironmentBuffSelections() {
+  if (!applyingTarget) unlinkBattleTarget()
   const clearStore = (store: BuffSelectionState | undefined) => {
     if (!store) return
     for (const id of Object.keys(store.enabledIds)) {
@@ -1360,7 +1369,12 @@ const collectedEffectsForFlowTable = computed(() => {
     }
   }
   // 非本槽位提供的条目：把标签从"它的主视角"改写成队友口径（`自身 → 队友`）
-  return [...merged.values()].map((item) =>
+  const included = props.arcade
+    ? new Set(linkedTarget.value?.sources ?? enabledEnvironment.value.map(entry => entry.sourceKey))
+    : null
+  return [...merged.values()].filter(item =>
+    !included || !isEnvironmentBuffSourceKey(item.sourceKey) || included.has(item.sourceKey)
+  ).map((item) =>
     item.providerSlot != null && item.providerSlot !== activeSlot.value
       ? toTeammateView(item)
       : item,
@@ -1548,6 +1562,7 @@ watch(
         agents.value,
       )
     }
+    if (props.arcade && linkedTarget.value) syncTargetEffects()
   },
 )
 
@@ -1582,7 +1597,7 @@ watch(
 watch(
   [activeEnvironmentBuffs, () => multiSlotBuffSelection, buffPickerViewSlotIndex],
   async () => {
-    if (syncingBossFieldBuff || restoringWorkingState) return
+    if (syncingBossFieldBuff || restoringWorkingState || applyingTarget || (props.arcade && linkedTarget.value)) return
     const catalog = activeEnvironmentBuffs.value
     if (!catalog.length) return
     const effects = collectAllBuffEffects(buildBuffCollectContext(buffPickerViewSlotIndex.value))
@@ -1682,7 +1697,7 @@ watch(
     const defenseEntry = catalog.find((entry) => entry.sourceKey === defenseKey)
     const roomBoss = defenseEntry?.roomBosses?.[0]
     const currentBoss = enemyInput.value.bossName
-    if (roomBoss?.name && roomBoss.name !== currentBoss) {
+    if (roomBoss?.name && !linkedTarget.value?.sources.has(defenseKey) && roomBoss.name !== currentBoss) {
       await applyEnemyBossByName(roomBoss.name, {
         version: defenseEntry?.version,
         phase: defenseEntry?.phase,
@@ -1695,7 +1710,7 @@ watch(
 watch(
   () => enemyInput.value.bossName,
   (bossName) => {
-    if (syncingEnemyFromEnv || syncingBossFieldBuff || restoringWorkingState) return
+    if (applyingTarget || syncingEnemyFromEnv || syncingBossFieldBuff || restoringWorkingState) return
     const effects = collectAllBuffEffects(buildBuffCollectContext(buffPickerViewSlotIndex.value))
     // 按 Boss 名匹配，兼容危局 boss-field-* 与临界 deduction-field-*
     disableCollectedEffects(effects, (item) => {
@@ -3165,6 +3180,105 @@ const props = defineProps<{ arcade?: boolean; light?: boolean }>()
 const emit = defineEmits<{ classic: []; reference: [] }>()
 const workspaceSection = ref<CalculatorSection>('stat')
 const workspaceScroll = ref<HTMLElement | null>(null)
+// 1E 中由怪物决定场地。只有用户主动应用时才替换环境，不在打开页面时改写旧方案。
+const linkedTarget = computed(() => {
+  const link = enemyInput.value.battleTarget
+  if (!link || enemyInput.value.bossSource !== 'boss_record' || link.mode !== envBuffMode.value ||
+    link.periodId !== envBuffPhaseId.value || link.frontierId !== envBuffFrontierId.value) return null
+  const targets = link.mode === 'crisis' && selectedCrisisPhase.value
+    ? crisisTargets(selectedCrisisPhase.value)
+    : link.mode === 'defense' && selectedDefenseSeason.value
+      ? defenseTargets(selectedDefenseSeason.value, link.frontierId) : []
+  const target = targets.find(t => t.key === link.key && t.record.boss_name === enemyInput.value.bossName)
+  if (!target) return null
+  const choice = selectedCrisisPhase.value && link.mode === 'crisis'
+    ? crisisChoices(selectedCrisisPhase.value).find(item => item && item.recordId === link.choiceId)
+    : null
+  return { target, choice, sources: new Set([target.field?.sourceKey, choice?.sourceKey].filter(Boolean)) }
+})
+
+const enabledEnvironment = computed(() => {
+  const enabled = new Set<string>()
+  for (const store of [multiSlotBuffSelection.team, ...Object.values(multiSlotBuffSelection.bySlot)]) {
+    for (const [key, on] of Object.entries(store?.enabledIds ?? {})) {
+      if (on && isEnvironmentBuffSourceKey(key)) enabled.add(key.split('::')[0]!)
+    }
+  }
+  return activeEnvironmentBuffs.value.filter(e => enabled.has(e.sourceKey))
+})
+
+const battleContext = computed<BattleContext>(() => {
+  const linked = linkedTarget.value
+  const period = envPhaseOptions.value.find(p => p.id === envBuffPhaseId.value)
+  const mode = envBuffMode.value
+  const legacy = enabledEnvironment.value
+  const field = linked?.target.field
+  const choices = legacy.filter(e => e.kind === 'crisis')
+  const choiceId = linked?.choice?.recordId ?? (choices.length === 1 ? Number(choices[0]?.id) : undefined)
+  const description = linked
+    ? [field?.name, linked.choice?.name].filter(Boolean).join(' + ')
+    : legacy.map(e => e.name).join(' + ')
+  const location = period ? [mode === 'crisis' ? '危局' : mode === 'defense' ? '防卫战' : '临界',
+    period.label, linked?.target.label].filter(Boolean).join(' · ')
+    : enemyInput.value.bossName
+      ? (enemyInput.value.bossSource === 'manual' ? '参数已自定义' : '基础怪物')
+      : '自定义怪物'
+  let warning = envSchemeNotice.value
+  if (linked && (!field?.ready || (mode === 'crisis' && !linked.choice?.ready))) warning = '部分效果待录入'
+  else if (enemyInput.value.battleTarget && !linked) warning = '当前期数或目标不可用，请重新选择'
+  else if (!linked && mode !== 'none') warning = '沿用已有配置 · ' + location
+  return {
+    crisis: crisisPhases.value, defense: defenseSeasons.value, enemy: enemyInput.value, mode,
+    periodId: envBuffPhaseId.value, frontierId: envBuffFrontierId.value, description: description || '无场地增益',
+    choiceId, location, warning, error: envBuffLoadError.value,
+  }
+})
+
+function syncTargetEffects() {
+  const linked = linkedTarget.value
+  if (!linked) return
+  for (const index of teamSlots.keys()) {
+    const effects = collectAllBuffEffects(buildBuffCollectContext(index))
+    for (const { sourceKey, effect } of effects) {
+      if (!isEnvironmentBuffSourceKey(sourceKey)) continue
+      const enabled = linked.sources.has(sourceKey) && resolveEnvironmentBlockItemEnabled(effect, teamSlots, agents.value)
+      setBuffEffectEnabled(multiSlotBuffSelection, index, effect.id, effect.applyTarget, enabled, { manual: false })
+    }
+  }
+}
+
+async function applyBattleTarget(selection: BattleSelection) {
+  if (applyingTarget || restoringWorkingState) return
+  applyingTarget = true
+  try {
+    envSchemeNotice.value = ''
+    envBuffMode.value = selection.mode
+    envBuffPhaseId.value = selection.periodId
+    envBuffFrontierId.value = selection.frontierId
+    envBuffVersion.value = selection.version
+    envBuffNodeId.value = ''
+    enemyInput.value = normalizeDamageEnemyInput(selection.enemy)
+    clearEnvironmentBuffSelections()
+    syncTargetEffects()
+    await nextTick()
+  } finally {
+    applyingTarget = false
+  }
+}
+
+const conditionFlow = ref(false)
+const conditionRow = ref<string>()
+function openFlowBuffs(rowKey?: string) {
+  conditionRow.value = rowKey
+  conditionFlow.value = true
+  navigateWorkspace('enemy')
+}
+function viewDefaultEffect(id: string) {
+  conditionRow.value = undefined
+  if (!id || collectedEffectsForPicker.value.some(e => e.effect.id === id)) return
+  const match = buffPickerSlotOptions.value.find(o => buffEffectsByMainSlot.value[o.index]?.some(e => e.effect.id === id))
+  if (match) buffPickerViewSlotIndex.value = match.index
+}
 
 function scrollWorkspaceToTop() {
   if (workspaceScroll.value) workspaceScroll.value.scrollTop = 0
@@ -3535,7 +3649,7 @@ defineExpose({ scrollToSection })
       <div
         ref="workspaceScroll"
         class="calculator-workspace-scroll"
-        :class="{ 'calculator-page theme-light': arcade && light && workspaceSection !== 'stat' && workspaceSection !== 'team' }"
+        :class="{ 'calculator-page theme-light': arcade && light && workspaceSection !== 'stat' && workspaceSection !== 'team' && workspaceSection !== 'enemy' }"
         :data-section="workspaceSection"
       >
     <ArcadeTeam
@@ -3586,8 +3700,37 @@ defineExpose({ scrollToSection })
       @update:refine="bangbooRefine = $event"
     />
 
+    <ArcadeConditions
+      v-if="workspace && workspaceSection === 'enemy'"
+      v-model:flow="conditionFlow" v-model:gains="extraGains"
+      :workspace="workspace" :context="battleContext" :agents="agents" :team="teamSlots"
+      :active="activeSlot" :board="conditionFlow ? skillFlowSectionRef?.flowBoard : undefined"
+      :start-row="conditionRow" @apply="applyBattleTarget" @reload="loadEnvironmentBuffCatalogs" @view-effect="viewDefaultEffect"
+    >
+      <template #default="{ locate, effect }">
+        <BuffEffectPickerModal embedded arcade
+          v-model:multi-selection="multiSlotBuffSelection" v-model:view-slot-index="buffPickerViewSlotIndex"
+          :effects="collectedEffectsForPicker.filter(item => !isEnvironmentBuffSourceKey(item.sourceKey))"
+          :configuration-parameters="buffPickerConfigurationParameters" :slot-options="buffPickerSlotOptions"
+          :team-slots="teamSlots" :agents="agents" :locate-effect="effect" @locate="locate"
+        />
+      </template>
+      <template #summary>
+        <template v-if="combatBuffBreakdown">
+          <ul class="bc-totals">
+            <li v-for="field in BUFF_STAT_FIELDS" :key="field.key">
+              <span>{{ buffStatFieldLabel(field) }}</span>
+              <strong>{{ combatBuffBreakdown.totalMods[field.key] }}</strong>
+            </li>
+          </ul>
+          <BuffModSourcesDisplay :sources="combatBuffBreakdown.sources" />
+        </template>
+        <p v-else class="bc-empty">当前角色暂无增益汇总</p>
+      </template>
+    </ArcadeConditions>
+
     <section
-      v-show="!arcade || workspaceSection === 'enemy'"
+      v-if="!arcade"
       id="damage-combat-buff"
       class="calc-mode-section combat-buff-section damage-anchor"
     >
@@ -3624,15 +3767,16 @@ defineExpose({ scrollToSection })
       </details>
     </section>
 
-    <ExtraBuffGainModal
+    <ExtraBuffGainModal v-if="!arcade"
       v-model:open="extraBuffModalOpen"
       v-model:gains="extraGains"
       :team-slots="teamSlots"
       :agents="agents"
     />
 
-    <BuffEffectPickerModal
+    <BuffEffectPickerModal v-if="!arcade"
       v-model:open="buffPickerOpen"
+      @edit-environment="unlinkBattleTarget"
       v-model:multi-selection="multiSlotBuffSelection"
       v-model:view-slot-index="buffPickerViewSlotIndex"
       :effects="collectedEffectsForPicker"
@@ -3662,7 +3806,7 @@ defineExpose({ scrollToSection })
       </template>
     </BuffEffectPickerModal>
 
-    <section v-show="!arcade || workspaceSection === 'enemy'" id="damage-enemy" class="calc-mode-section enemy-env-section damage-anchor">
+    <section v-if="!arcade" id="damage-enemy" class="calc-mode-section enemy-env-section damage-anchor">
       <EnemyEnvironmentSection
         v-model="enemyInput"
         title="敌方与环境"
@@ -3675,6 +3819,7 @@ defineExpose({ scrollToSection })
       v-show="!arcade || workspaceSection === 'flow' || workspaceSection === 'stat'"
       ref="skillFlowSectionRef"
       :workspace="workspace"
+      @open-flow-buffs="openFlowBuffs"
       :team-slots="teamSlots"
       :agents="agents"
       :invalid-skill-types="resolvedFlow.invalidSkillTypes"

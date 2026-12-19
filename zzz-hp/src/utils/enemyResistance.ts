@@ -42,6 +42,14 @@ export interface DamageEnemyInput {
   bossRecordId?: number
   bossRecordLabel?: string
   bossImage?: string | null
+  /** 期数目标的界面定位。效果仍取自本期目录及现有勾选，旧方案可以没有此字段。 */
+  battleTarget?: {
+    mode: 'crisis' | 'defense'
+    periodId: string
+    frontierId: string
+    key: string
+    choiceId?: number
+  }
 }
 
 export function createDefaultElementResistance(): Record<
@@ -91,6 +99,7 @@ export function normalizeDamageEnemyInput(
     bossRecordId: input?.bossRecordId,
     bossRecordLabel: input?.bossRecordLabel,
     bossImage: input?.bossImage,
+    battleTarget: input?.bossSource === 'boss_record' ? input.battleTarget : undefined,
   }
 }
 
