@@ -58,6 +58,12 @@ function scheduleHideHover() {
   }, 220)
 }
 
+function openAvatarImport(index: number) {
+  clearHoverHideTimer()
+  hoverIndex.value = null
+  emit('import', index)
+}
+
 onUnmounted(() => {
   clearHoverHideTimer()
 })
@@ -294,36 +300,45 @@ const identityChips = computed<IdentityChip[]>(() => {
         @mouseenter="showHover(index)"
         @mouseleave="scheduleHideHover"
       >
-        <button
-          type="button"
-          class="slot-btn"
-          :class="{ active: activeIndex === index, empty: !slot.agentId }"
-          role="tab"
-          :aria-selected="activeIndex === index"
-          @click="emit('select', index)"
-        >
-          <CalculatorAvatar
+        <div class="slot-btn" :class="{ active: activeIndex === index, empty: !slot.agentId }" @click="emit('select', index)">
+          <button
             v-if="agentOf(slot)"
-            class="slot-avatar"
-            :avatar-image="agentOf(slot)!.avatar_image"
-            :name="agentOf(slot)!.name"
-          />
-          <span class="slot-name">{{ label(slot, index) }}</span>
-          <span
-            v-if="isConvertSlot(index)"
-            class="convert-dot"
-            title="该角色影画/音擎/驱动盘含局外或局内转模"
-            >转模</span
+            type="button"
+            class="slot-avatar-import"
+            :aria-label="'导入' + agentOf(slot)!.name + '的配置'"
+            aria-haspopup="dialog"
+            title="打开该角色的导入"
+            @click.stop="openAvatarImport(index)"
           >
-          <!-- 当前生效的面板来源（**只读**）：只显示激活那一份，没导入过不显示；切换在下方「局外面板」块 -->
-          <span
-            v-if="panelSourceLabelOf(index)"
-            class="panel-source-dot"
-            :title="`当前使用${panelSourceLabelOf(index)}，可在「导入」的「面板来源」中切换`"
-            >{{ panelSourceLabelOf(index) }}</span
+            <CalculatorAvatar
+              class="slot-avatar"
+              :avatar-image="agentOf(slot)!.avatar_image"
+              :name="agentOf(slot)!.name"
+            />
+          </button>
+          <button
+            type="button"
+            class="slot-select"
+            role="tab"
+            :aria-selected="activeIndex === index"
           >
-          <span v-if="activeIndex === index" class="editing-dot">编辑中</span>
-        </button>
+            <span class="slot-name">{{ label(slot, index) }}</span>
+            <span
+              v-if="isConvertSlot(index)"
+              class="convert-dot"
+              title="该角色影画/音擎/驱动盘含局外或局内转模"
+              >转模</span
+            >
+            <!-- 当前生效的面板来源（**只读**）：只显示激活那一份，没导入过不显示；切换在下方「局外面板」块 -->
+            <span
+              v-if="panelSourceLabelOf(index)"
+              class="panel-source-dot"
+              :title="`当前使用${panelSourceLabelOf(index)}，可在「导入」的「面板来源」中切换`"
+              >{{ panelSourceLabelOf(index) }}</span
+            >
+            <span v-if="activeIndex === index" class="editing-dot">编辑中</span>
+          </button>
+        </div>
         <div
           v-if="hoverIndex === index && slot.agentId && normalizePreview(index)"
           class="panel-hover-card"
@@ -512,11 +527,34 @@ const identityChips = computed<IdentityChip[]>(() => {
   background: #222833;
 }
 
-.slot-avatar :deep(.calculator-avatar) {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  flex-shrink: 0;
+.slot-select,
+.slot-avatar-import {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.slot-select {
+  flex: 1;
+  min-width: 0;
+  gap: inherit;
+  text-align: left;
+}
+
+.slot-avatar-import {
+  flex: none;
+  border-radius: 50%;
+}
+
+.slot-avatar-import:is(:hover, :focus-visible) {
+  outline: 2px solid var(--arc-yellow, #c9a55c);
+  outline-offset: 1px;
 }
 
 .slot-name {

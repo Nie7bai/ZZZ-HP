@@ -23,6 +23,23 @@ async function click(selector) {
 }
 
 try {
+  const switcherActions = []
+  view = await mountCalculatorComponent('TeamSlotSwitcher', {
+    agents, teamSlots: slots, activeIndex: 0, wengines: [], driveDiscs: [],
+    onSelect: index => switcherActions.push(['select', index]),
+    onImport: index => switcherActions.push(['import', index]),
+  })
+  await click('.slot-wrap:nth-child(2) .slot-avatar')
+  await click('.slot-wrap:nth-child(2) .slot-select')
+  await view.setProps({ activeIndex: 1 })
+  assert.equal(view.one('.slot-wrap:nth-child(2) [role="tab"]').getAttribute('aria-selected'), 'true')
+  await click('.slot-wrap:nth-child(2) .slot-avatar-import')
+  assert.equal(view.one('.slot-wrap:nth-child(3) .slot-avatar-import'), null)
+  await click('.slot-wrap:nth-child(3) .slot-select')
+  assert.deepEqual(switcherActions, [['import', 1], ['select', 1], ['import', 1], ['select', 2]])
+  console.log('PASS 顶部头像直达对应角色导入，点名称或空槽只切换槽位')
+  view.unmount()
+
   view = await mountCalculatorComponent('ArcadeTeam', {
     agents, slots, active: 1, wengines: [], discs: [], sources: [], previews: [],
     bangboos: [{ id: 'a', name: '测试邦布' }], bangbooId: 'none', refine: 2,
