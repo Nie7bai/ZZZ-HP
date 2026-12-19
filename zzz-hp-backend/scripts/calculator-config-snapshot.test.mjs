@@ -80,3 +80,21 @@ test('蜃炎梦火精 1–5 的灼息锐化效果均限定火属性', () => {
     }
   }
 })
+
+test('云霓孤光与朔月裁霜精 1–5 保留正确属性限制和各档数值', () => {
+  for (const [id, stat, element, field, values] of [
+    ['cloudcleave-radiance', 'resPen', '物理', 'value', [20, 22, 24, 26, 28]],
+    ['Frostfall_Sickle', 'dmgBonus', '冰', 'valuePerStack', [20, 23, 26, 29, 32]],
+  ]) {
+    const weapon = current.wengines.find((item) => item.id === id)
+    assert.equal(weapon.refinementBuffs.length, 5)
+    for (const [index, pack] of weapon.refinementBuffs.entries()) {
+      for (const effects of [pack.effects, pack.effectBlocks.flatMap((block) => block.effects)]) {
+        const rows = effects.filter((effect) => effect.stat === stat)
+        assert.equal(rows.length, 1, id + ' 精 ' + (index + 1))
+        assert.deepEqual(rows[0].elementFilter, [element])
+        assert.equal(rows[0][field], values[index])
+      }
+    }
+  }
+})

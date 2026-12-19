@@ -129900,7 +129900,9 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": "all",
+                  "elementFilter": [
+                    "物理"
+                  ],
                   "kind": "fixed",
                   "stat": "resPen",
                   "value": 22,
@@ -129965,7 +129967,9 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": "all",
+              "elementFilter": [
+                "物理"
+              ],
               "kind": "fixed",
               "stat": "resPen",
               "value": 22,
@@ -130190,7 +130194,9 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": "all",
+                  "elementFilter": [
+                    "物理"
+                  ],
                   "kind": "fixed",
                   "stat": "resPen",
                   "value": 24,
@@ -130255,7 +130261,9 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": "all",
+              "elementFilter": [
+                "物理"
+              ],
               "kind": "fixed",
               "stat": "resPen",
               "value": 24,
@@ -130480,7 +130488,9 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": "all",
+                  "elementFilter": [
+                    "物理"
+                  ],
                   "kind": "fixed",
                   "stat": "resPen",
                   "value": 26,
@@ -130545,7 +130555,9 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": "all",
+              "elementFilter": [
+                "物理"
+              ],
               "kind": "fixed",
               "stat": "resPen",
               "value": 26,
@@ -130770,7 +130782,9 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": "all",
+                  "elementFilter": [
+                    "物理"
+                  ],
                   "kind": "fixed",
                   "stat": "resPen",
                   "value": 28,
@@ -130835,7 +130849,9 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": "all",
+              "elementFilter": [
+                "物理"
+              ],
               "kind": "fixed",
               "stat": "resPen",
               "value": 28,
@@ -178782,7 +178798,9 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": "all",
+                  "elementFilter": [
+                    "冰"
+                  ],
                   "kind": "stacked",
                   "stat": "dmgBonus",
                   "value": 0,
@@ -178827,7 +178845,9 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": "all",
+              "elementFilter": [
+                "冰"
+              ],
               "kind": "stacked",
               "stat": "dmgBonus",
               "value": 0,
