@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import SkillTypeIcon from '@/components/calculator/SkillTypeIcon.vue'
+import type { SkillTypeIconInfo } from '@/utils/skillTypeIcons'
 
 const props = withDefaults(
   defineProps<{
     name: string
+    typeIcon?: SkillTypeIconInfo
     mult?: string
     note?: string
     /** 仅悬停弹层展示的倍率，不占行上倍率格 */
@@ -143,12 +146,13 @@ function emitCount(event: Event) {
       <span ref="nameWrapRef" class="sf-name-wrap">
         <strong
           class="sf-name"
+          :data-skill-type="typeIcon?.key"
           tabindex="0"
           :role="associationAvailable ? 'button' : undefined"
           :aria-pressed="associationAvailable ? associationPinned : undefined"
           @keydown.enter.space="onNameKeydown"
         >
-          {{ name }}
+          <SkillTypeIcon v-if="typeIcon?.src" :icon="typeIcon" />{{ name }}
         </strong>
       </span>
       <Teleport to="body">

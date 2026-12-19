@@ -21,6 +21,8 @@ import type {
   SchemeSlot,
 } from '@/types/damageCalcHistory'
 import SkillFlowCard from '@/components/calculator/SkillFlowCard.vue'
+import SkillTypeIcon from '@/components/calculator/SkillTypeIcon.vue'
+import { skillTypeIcon } from '@/utils/skillTypeIcons'
 import SkillFlowStatsPanel from '@/components/calculator/SkillFlowStatsPanel.vue'
 import type { CalculatorWorkspace } from '@/components/calculator/calculatorWorkspace'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
@@ -958,6 +960,10 @@ function damageTypeLabel(type: SkillDamageType) {
 /** 计算页标签：有小类只显示小类（如强化特殊技），隐藏被蕴含的大类（特殊技） */
 function skillStypeLabels(skill: Skill): string[] {
   return skillTypeLabelsForDisplay(skill.skillTypes)
+}
+
+function flowTypeIcon(skill: Skill | 'group' | null | undefined) {
+  return props.workspace ? skillTypeIcon(skill) : undefined
 }
 
 function formatGroupMultSum(sum: number): string {
@@ -3476,6 +3482,7 @@ const showcaseTitle = computed(() => {
                   v-for="group in libraryGroups"
                   :key="`g-${group.id}`"
                   :name="group.name"
+                  :type-icon="flowTypeIcon('group')"
                   :note="group.note?.trim() || ''"
                   :pop-mult="groupMultText(group)"
                   pop-mult-label="总倍率"
@@ -3528,6 +3535,7 @@ const showcaseTitle = computed(() => {
                   v-for="skill in librarySkills"
                   :key="skill.id"
                   :name="skill.name"
+                  :type-icon="flowTypeIcon(skill)"
                   :note="displaySkillNote(skill)"
                   :pop-mult="libraryMultText(skill)"
                   :pop-mult-label="skillMultLabel(libraryMultKey(skill))"
@@ -3612,6 +3620,7 @@ const showcaseTitle = computed(() => {
                     v-if="isPreparedGroup(prepared)"
                     v-bind="flowCardBindings(prepared.id)"
                     :name="preparedDisplayName(prepared)"
+                    :type-icon="flowTypeIcon('group')"
                     :note="preparedGroup(prepared)?.note?.trim() || ''"
                     :pop-mult="
                       preparedGroup(prepared)
@@ -3662,6 +3671,7 @@ const showcaseTitle = computed(() => {
                     v-else-if="preparedSkill(prepared)"
                     v-bind="flowCardBindings(prepared.id)"
                     :name="preparedDisplayName(prepared)"
+                    :type-icon="flowTypeIcon(preparedSkill(prepared))"
                     :note="displaySkillNote(preparedSkill(prepared)!)"
                     :pop-mult="skillMultText(preparedSkill(prepared)!, prepared.id)"
                     :pop-mult-label="skillMultLabel(prepared.id)"
@@ -3795,6 +3805,7 @@ const showcaseTitle = computed(() => {
                     v-bind="flowCardBindings(entry.preparedId, entry.id)"
                     :index="index + 1"
                     :name="flowSkillName(entry)"
+                    :type-icon="flowTypeIcon(flowIsGroup(entry) ? 'group' : flowSkill(entry))"
                     compact
                     :note="
                       flowIsGroup(entry)
@@ -4013,6 +4024,7 @@ const showcaseTitle = computed(() => {
                 :key="skillGroupMemberKey(member)"
                 :index="memberIndex + 1"
                 :name="buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId"
+                :type-icon="flowTypeIcon(buffStore.findSkill(member.skillId))"
                 :note="displaySkillNote(buffStore.findSkill(member.skillId))"
                 :mult="
                   buffStore.findSkill(member.skillId)
@@ -4196,7 +4208,9 @@ const showcaseTitle = computed(() => {
                       class="calc-member-card"
                     >
                       <div class="calc-member-main">
-                        <strong :title="sk.name">{{ sk.name }}</strong>
+                        <strong :title="sk.name">
+                          <SkillTypeIcon v-if="workspace" :icon="skillTypeIcon(sk)" />{{ sk.name }}
+                        </strong>
                         <span class="muted">
                           {{ damageTypeLabel(sk.damageType)
                           }}{{ sk.ownerGroupId ? ' · 组内私有' : ''
@@ -4242,7 +4256,7 @@ const showcaseTitle = computed(() => {
                           class="calc-member-name"
                           :title="buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId"
                         >
-                          {{ memberIndex + 1 }}.
+                          <SkillTypeIcon v-if="workspace" :icon="skillTypeIcon(buffStore.findSkill(member.skillId))" />{{ memberIndex + 1 }}.
                           {{ buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId }}
                         </strong>
                         <span v-if="missingCloneSourceMessage(member.skillId)" class="warn-hint">
@@ -4322,6 +4336,7 @@ const showcaseTitle = computed(() => {
                   :key="skillGroupMemberKey(member)"
                   :index="memberIndex + 1"
                   :name="buffStore.findSkillRecord(member.skillId)?.name ?? member.skillId"
+                  :type-icon="flowTypeIcon(buffStore.findSkill(member.skillId))"
                   :note="displaySkillNote(buffStore.findSkill(member.skillId))"
                   :mult="
                     buffStore.findSkill(member.skillId)

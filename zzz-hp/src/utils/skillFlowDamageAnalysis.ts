@@ -1,10 +1,12 @@
 import {
   BUFF_DAMAGE_TYPE_GROUPS,
   BUFF_DAMAGE_TYPE_OPTIONS,
+  type AnomalyDamageSubKind,
   type SkillTypeId,
   type BuffDamageType,
   type StaggerPhase,
 } from '@/types/calculator'
+import { isDirectSkillType, isSkillDamageType } from '@shared/skillDefinition.js'
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 import type { SchemeSlot } from '@/types/damageCalcHistory'
 import type { ResolvedHit } from '@/utils/resolvedHit'
@@ -103,14 +105,22 @@ const skillColors: Record<SkillTypeId, string> = {
 }
 
 export type CompositionDimension = 'type' | 'skill'
+export type SkillCompositionKey = SkillTypeId | AnomalyDamageSubKind | 'untyped'
+
+/** 招式图标和饼图共用合并小项前的分类。同级按录入顺序，不展开隐含父类型。 */
+export function skillCompositionKey(
+  damageType: BuffDamageType,
+  types: readonly SkillTypeId[] | null | undefined,
+): SkillCompositionKey {
+  if (!isSkillDamageType(damageType)) return 'untyped'
+  if (!isDirectSkillType(damageType)) return damageType
+  return types?.find(type => type === 'followUp' || type === 'destruction')
+    ?? types?.find(type => Object.hasOwn(skillColors, type))
+    ?? 'untyped'
+}
 
 function compositionKey(line: SkillFlowDamageLine, dimension: CompositionDimension) {
-  if (dimension === 'type' || line.hit.damageKind === 'anomaly') return line.damageType
-  const types = line.hit.skill.skillTypes ?? []
-  // 统计只归入一项，同级按录入顺序。不要展开 Buff 的隐含父类型。
-  return types.find(type => type === 'followUp' || type === 'destruction')
-    ?? types.find(type => Object.hasOwn(skillColors, type))
-    ?? 'untyped'
+  return dimension === 'type' ? line.damageType : skillCompositionKey(line.damageType, line.hit.skill.skillTypes)
 }
 
 const compositionOptions = [
