@@ -21,6 +21,11 @@ import {
 import { captureSkillFlowDamageSnapshot, normalizeSkillFlowDamageSnapshot } from '../src/utils/skillFlowDamageRecordComparison.ts'
 import { buildSkillFlowDamageAnalysisFromSnapshot } from '../src/utils/skillFlowDamageRecordAnalysis.ts'
 
+// 内存 DOM 只模拟原生 dialog 的开关，实际显示逻辑仍由 ArcadeLayer 驱动。
+const dialogPrototype = window.HTMLDialogElement.prototype
+dialogPrototype.showModal ??= function () { this.open = true }
+dialogPrototype.close ??= function () { this.open = false }
+
 let passed = 0
 function check(name, action) {
   action()
@@ -180,11 +185,17 @@ try {
   assert.equal(mounted.one('dialog'), null)
   mounted.one('.arc-buff-open').click()
   await mounted.settle()
-  assert.equal(mounted.one('dialog .buff-result'), null)
+  check('重新打开仅显示试算提示，不保留勾选或上次的结果', () => {
+    assert.match(mounted.one('dialog .buff-placeholder').textContent, /选择增益即可查看伤害变化/)
+    assert.equal(mounted.all('dialog .buff-select[aria-pressed="false"]').length, 2)
+    assert.equal(mounted.one('dialog .buff-select[aria-pressed="true"]'), null)
+    assert.equal(mounted.one('dialog .arc-receipt'), null)
+    assert.equal(mounted.one('dialog .buff-percent-pair'), null)
+  })
   mounted.unmount()
   mounted = await mountStatsPanel(fixture)
   check('真实组件有交叉表，默认没有筛选', () => {
-    assert.ok(mounted.one('[aria-label="伤害类型与失衡交叉分析"]'))
+    assert.ok(mounted.one('[aria-label="招式类型与失衡交叉分析"]'))
     assert.equal(mounted.one('[aria-label="当前招式筛选"]'), null)
   })
   await mounted.clickText('[aria-label="构成维度"] button', '招式类型')
@@ -201,6 +212,7 @@ try {
   await mounted.settle()
   await mounted.clickText('[aria-label="构成维度"] button', '伤害类型')
   assert.equal(mounted.one('[aria-label="当前招式筛选"]'), null)
+  assert.ok(mounted.one('[aria-label="伤害类型与失衡交叉分析"]'))
   await mounted.clickLabel('筛选伤害类型：乱流')
   check('点击图例筛出乱流，并保留完整图表和分母', () => {
     assert.equal(mounted.all('.sf-analysis-table tbody > tr').length, 1)
@@ -271,7 +283,9 @@ try {
   mounted = await mountStatsPanel({ ...fixture, workspace })
   check('新版默认显示实时总伤，记录库收起', () => {
     assert.equal(mounted.one('.arc-score strong').textContent, '200')
+    assert.equal(mounted.one('dialog[aria-label="记录库"]').open, false)
     assert.equal(mounted.one('.sf-rec-scroll').style.display, 'none')
+    assert.equal(mounted.one('.arc-tools [aria-haspopup="dialog"]').getAttribute('aria-expanded'), 'false')
   })
   await mounted.clickText('.arc-info .arc-switch button', '招式类型')
   mounted.one('.arc-info .merge-small input').click()
@@ -284,9 +298,11 @@ try {
   mounted.one('.arc-info .merge-small input').click()
   await mounted.settle()
   await mounted.clickText('.arc-info .arc-switch button', '伤害类型')
-  mounted.one('.arc-legend button:last-child').click()
+  const disorder = mounted.all('.arc-legend button').find(button => button.textContent.includes('乱流'))
+  assert.ok(disorder, '按名称选择乱流，排序不影响筛选')
+  disorder.click()
   await mounted.settle()
-  mounted.one('.arc-phases button:last-child').click()
+  mounted.all('.arc-phases button').find(button => button.textContent.includes('失衡期')).click()
   await mounted.settle()
   check('新版类型与失衡筛选联动，不改变编辑角色与总伤', () => {
     assert.equal(mounted.all('button.arc-rank-row').length, 1)
@@ -318,14 +334,17 @@ try {
   await mounted.clickText('.arc-toolbar nav button', '流程伤害')
   mounted.one('.arc-tools button[aria-expanded]').click()
   await mounted.settle()
+  assert.ok(mounted.one('dialog[open][aria-label="记录库"] .sf-rec-scroll'))
   mounted.one('.sf-rec-row[data-saved="true"]').click()
   await mounted.settle()
   check('查看历史快照不覆盖当前，再回到实时结果', () => {
     assert.equal(mounted.one('.arc-score strong').textContent, '200')
     assert.ok(mounted.one('.arc-live.frozen'))
+    assert.equal(mounted.one('dialog[aria-label="记录库"]').open, false)
     assert.equal(mounted.one('.sf-rec-scroll').style.display, 'none')
+    assert.equal(mounted.one('.arc-tools [aria-haspopup="dialog"]').getAttribute('aria-expanded'), 'false')
   })
-  await mounted.clickText('.sf-rec-block-actions button', '回到当前')
+  await mounted.clickText('.arc-snapshot button', '回到当前')
   assert.equal(mounted.one('.arc-score strong').textContent, '220')
   await mounted.setProps({ workspace: undefined })
   check('切回经典版使用同一份当前伤害', () => {

@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
 import { nextTick } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { eventFixture, eventRuntimeInput, eventResultValues } from './_eventElementHarness.mjs'
 import { testAgent } from './_effectPipelineHarness.mjs'
-import { mountVueSetup } from './_vueSetupHarness.mjs'
+import { loadVueSetupImports, mountVueSetup } from './_vueSetupHarness.mjs'
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import { collectAllBuffEffects, invalidateBuffCatalogCache, blockKeyOfCollected } from '../src/utils/panelBuffCalc.ts'
 import { buildEventValueTips } from '../src/utils/eventDamageSourceTips.ts'
@@ -22,16 +21,6 @@ async function check(name, run) {
 const fixed = (id, stat, value, extra = {}) => createEmptyBuffEffect({ id, stat, value, enabledDefault: true, applyTarget: 'team', ...extra })
 const convert = (id, extra = {}) => createEmptyBuffEffect({ id, stat: 'dmgBonus', kind: 'convert', enabledDefault: true, applyTarget: 'team', convert: { from: 'atk', panelSource: 'external', ratioPercent: 10, initialBase: 0, cap: null }, ...extra })
 const idIn = (fixture, suffix, slot = 0) => collectAllBuffEffects({ ...fixture.context.panelContext, mainSlotIndex: slot }).find(item => item.effect.id.endsWith(suffix)).effect.id
-async function sfcImports(url) {
-  const imports = {}
-  const source = fs.readFileSync(url, 'utf8').split('</script>')[0]
-  for (const match of source.matchAll(/\bfrom\s+['"]([^'"]+)['"]/g)) {
-    const key = match[1]
-    if (key === 'vue' || key.endsWith('.vue') || key in imports) continue
-    imports[key] = key.startsWith('@/') ? await import(new URL(`../src/${key.slice(2)}.ts`, import.meta.url).href) : await import(key)
-  }
-  return imports
-}
 
 for (const mode of ['ordinary', 'extra-team']) {
   for (const stat of ['mastery', 'attributeAnomalyDmgBonus']) await check(`${mode}: direct does not adopt ${stat}`, () => {
@@ -194,7 +183,7 @@ for (const rowOverride of [false, true]) await check(`ordinary/extra conversion 
 
 await check('real PanelCalcSection preview and detail share a complete snapshot in both orders', async () => {
   const panelUrl = new URL('../src/components/calculator/PanelCalcSection.vue', import.meta.url)
-  const imports = await sfcImports(panelUrl)
+  const imports = await loadVueSetupImports(panelUrl)
   const f = eventFixture({ damageType: 'normal', effects: [convert('component')] })
   const slotPanels = Object.fromEntries(Object.entries(f.panels).map(([id, panel]) => [id, { active: 'imported', importedPanel: panel }]))
   const mounted = mountVueSetup(panelUrl, { imports, plugins: [createPinia()], props: { flowCalculationRuntime: createBuffCalculationRuntime(eventRuntimeInput(f)), enemyInput: f.context.enemyInput, agents: f.agents, teamSlots: f.teamSlots, wengines: [], driveDiscs: [], slotPanels, convertSlotPanels: {}, slotBuffSelections: null, skillTalentLevelsByAgent: {}, editedSlotIndex: 0, staggerPhase: 'stagger', damageKind: 'direct', calcMode: 'panel', hits: f.hits, environmentBuffs: [], bangboos: [], selectedBangbooId: 'none', bangbooRefine: 1 } })
@@ -256,7 +245,7 @@ for (const mode of ['ordinary', 'extra-team']) await check(`${mode}: real detail
   const d = evaluateSkillFlowHit(f.context, null, f.hits[0], true)
   assert.equal(d.result.resistanceMultiplier, 1)
   const url = new URL('../src/components/calculator/DamageResultDetail.vue', import.meta.url)
-  const mounted = mountVueSetup(url, { imports: await sfcImports(url), expose: ['valueTips'], props: {
+  const mounted = mountVueSetup(url, { imports: await loadVueSetupImports(url), expose: ['valueTips'], props: {
     sourceTips: buildEventValueTips({evaluation:d,enemyInput:f.context.enemyInput,isMb:false}),
     calcParts: d.result, damageInputUsages: d.damageInputUsages, finalPanel: d.finalPanel, externalPanel: d.external,
     sources: d.breakdown.sources, pierceMod: d.breakdown.totalMods.pierce, piercePower: d.piercePower,
@@ -279,7 +268,7 @@ for (const mode of ['ordinary', 'extra-team']) await check(`${mode}: self-radian
   const d = evaluateSkillFlowHit(f.context, null, hit, true)
   assert.equal(d.result.remielSelfResistanceMultiplier, 1.25)
   const url = new URL('../src/components/calculator/DamageResultDetail.vue', import.meta.url)
-  const mounted = mountVueSetup(url, { imports: await sfcImports(url), expose: ['valueTips'], props: {
+  const mounted = mountVueSetup(url, { imports: await loadVueSetupImports(url), expose: ['valueTips'], props: {
     sourceTips: buildEventValueTips({evaluation:d,enemyInput:f.context.enemyInput,isMb:false}),
     calcParts: d.result, damageInputUsages: d.damageInputUsages, finalPanel: d.finalPanel, externalPanel: d.external,
     sources: d.breakdown.sources, pierceMod: d.breakdown.totalMods.pierce, piercePower: d.piercePower,
@@ -320,7 +309,7 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
     const derived = items.find(i => i.effect.id.endsWith('config-derived'))
     const panelUrl = new URL('../src/components/calculator/PanelCalcSection.vue', import.meta.url)
     const slotPanels = Object.fromEntries(Object.entries(f.panels).map(([id, panel]) => [id, { active: 'imported', importedPanel: panel }]))
-    const panel = mountVueSetup(panelUrl, { imports: await sfcImports(panelUrl), plugins: [createPinia()], props: {
+    const panel = mountVueSetup(panelUrl, { imports: await loadVueSetupImports(panelUrl), plugins: [createPinia()], props: {
       flowCalculationRuntime: createBuffCalculationRuntime(eventRuntimeInput(f)),
       enemyInput: f.context.enemyInput, agents: f.agents, teamSlots: f.teamSlots, wengines: [], driveDiscs: [], slotPanels, convertSlotPanels: {}, slotBuffSelections: null,
       skillTalentLevelsByAgent: {}, editedSlotIndex: 0, staggerPhase: 'stagger', damageKind: 'direct', calcMode: 'panel', hits: f.hits,
@@ -332,7 +321,7 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
       const override = { disabledEffectIds: [source.effect.id] }
       assert.equal(panel.vm.getConfigurationParametersForSlot(0, override)[derived.effect.id].convertBase.value, 1000)
       const modalUrl = new URL('../src/components/calculator/SkillBuffOverrideModal.vue', import.meta.url)
-      modal = mountVueSetup(modalUrl, { imports: await sfcImports(modalUrl), expose: ['convertBaseModel', 'convertResult', 'restoreGlobal'], props: {
+      modal = mountVueSetup(modalUrl, { imports: await loadVueSetupImports(modalUrl), expose: ['convertBaseModel', 'convertResult', 'restoreGlobal'], props: {
         open: true, override, effects: items, slotIndex: 0,
         convertResolveInputs(slot, rowOverride) {
           return panel.vm.getEventBuffPreviewInputs(slot, f.hits[0], rowOverride)
@@ -355,7 +344,7 @@ for (const mode of ['ordinary', 'extra-team']) await check(`${mode}: real optima
   const url = new URL('../src/components/calculator/OptimalAffixAllocSection.vue', import.meta.url)
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { render: () => null } }] })
   await router.push('/?mode=sweep')
-  const mounted = mountVueSetup(url, { imports: await sfcImports(url), plugins: [createPinia(), router], expose: ['recomputeSkillFlowHitMaps', 'skillFlowHitMapState'], props: {
+  const mounted = mountVueSetup(url, { imports: await loadVueSetupImports(url), plugins: [createPinia(), router], expose: ['recomputeSkillFlowHitMaps', 'skillFlowHitMapState'], props: {
     enemyInput: f.context.enemyInput, baseDamageSource: 'atk', active: true, damageKind: 'direct', agents: f.agents, teamSlots: f.teamSlots,
     wengines: [], driveDiscs: [], bangboos: [], selectedBangbooId: 'none', bangbooRefine: 1,
     activeSlotPanels: f.panels, editedSlotIndex: 0, hits: f.hits, extraGains: f.extraGains, slotBuffSelections: null,

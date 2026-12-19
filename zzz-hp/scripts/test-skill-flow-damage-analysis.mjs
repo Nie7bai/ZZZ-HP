@@ -328,8 +328,14 @@ const componentProps = {
 const rendered = await renderToString(
   createSSRApp({ render: () => h(SkillFlowStatsPanel, componentProps) }),
 )
+function checkTeamComposition(html) {
+  assert.match(html, /aria-label="全队招式类型：[^"]+"/)
+  assert.match(html, /<button[^>]*aria-pressed="true"[^>]*>\s*招式类型\s*<\/button>/)
+  assert.match(html, /<button[^>]*aria-pressed="false"[^>]*>\s*伤害类型\s*<\/button>/)
+}
+
 check('真实组件默认渲染全队构成与招式排行，并显示个人/全队占比', () => {
-  assert.ok(rendered.includes('全队 · 伤害类型'))
+  checkTeamComposition(rendered)
   assert.ok(rendered.includes('全队 · 失衡状态'))
   assert.ok(rendered.includes('全队 · 招式贡献排行'))
   assert.ok(rendered.includes('158,701,759'))
@@ -344,7 +350,7 @@ const otherEditor = await renderToString(
 )
 check('未展开时不会请求计算过程，默认全队不依赖编辑槽位', () => {
   assert.equal(initialDetailRequests, 0)
-  assert.ok(otherEditor.includes('全队 · 伤害类型'))
+  checkTeamComposition(otherEditor)
   assert.ok(otherEditor.includes('158,701,759'))
   assert.equal(detailRequests, 0)
 })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onDeactivated, provide, ref, watch } from 'vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
+import { useMaskClose } from '@/composables/useMaskClose'
 
 const props = defineProps<{
   title: string
@@ -36,10 +37,10 @@ onDeactivated(() => {
   }
 })
 
-const pressedBackdrop = ref(false)
+const { onMaskPointerDown, onMaskClick } = useMaskClose(() => emit('close'), outside)
 function outside(event: MouseEvent) {
   const rect = dialog.value?.getBoundingClientRect()
-  return rect && (event.clientX < rect.left || event.clientX > rect.right ||
+  return !!rect && (event.clientX < rect.left || event.clientX > rect.right ||
     event.clientY < rect.top || event.clientY > rect.bottom)
 }
 </script>
@@ -48,8 +49,8 @@ function outside(event: MouseEvent) {
   <slot v-if="inline" />
   <dialog v-else ref="dialog" class="arc-layer" :data-kind="kind || 'drawer'" :aria-label="title"
     @cancel.prevent="emit('close')"
-    @pointerdown="pressedBackdrop = !!outside($event)"
-    @click.self="pressedBackdrop && outside($event) && emit('close')">
+    @pointerdown="onMaskPointerDown"
+    @click="onMaskClick">
     <header class="arc-layer-head">
       <h3><span><ArcadeIcon :name="icon" :size="22" /></span>{{ title }}</h3>
       <slot name="actions" />
