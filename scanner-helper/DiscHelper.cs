@@ -13,7 +13,7 @@ using Microsoft.Win32;
 
 internal static class DiscHelper
 {
-    const string Scheme = @"Software\Classes\zzz-hp-scan";
+    internal const string Scheme = @"Software\Classes\zzz-hp-scan";
     const string ScannerName = "ZZZ-Scanner.Next.exe";
     const int Port = 22359;
     const string Title = "ZZZ-HP 扫盘助手";
@@ -25,7 +25,13 @@ internal static class DiscHelper
         Application.EnableVisualStyles();
         try
         {
-            if (args.Length == 0) { Configure(); return; }
+            if (args.Length == 0) { ScannerSetup.Show(); return; }
+            if (args.Length == 1 && args[0] == "--install")
+            {
+                try { ScannerSetup.Install(delegate {}, CancellationToken.None); }
+                catch (Exception error) { Console.Error.WriteLine(error.Message); Environment.ExitCode = 1; }
+                return;
+            }
             if (args.Length != 1) return;
             var match = Regex.Match(args[0], @"\Azzz-hp-scan://start/([a-f0-9]{64})/?\z");
             if (!match.Success) return;
@@ -36,32 +42,6 @@ internal static class DiscHelper
         }
         catch (SocketException) { MessageBox.Show("本机连接不可用，请检查是否已有扫描任务。", Title); }
         catch (Exception ex) { MessageBox.Show(ex.Message, Title); }
-    }
-
-    static void Configure()
-    {
-        var choice = MessageBox.Show("是：选择已解压的 " + ScannerName + " 并为当前用户注册 zzz-hp-scan 链接。请保留助手和扫描器的位置。\n\n否：移除本助手的链接注册。", Title, MessageBoxButtons.YesNoCancel);
-        if (choice == DialogResult.Cancel) return;
-        if (choice == DialogResult.No)
-        {
-            Registry.CurrentUser.DeleteSubKeyTree(Scheme, false);
-            MessageBox.Show("已移除网页唤起设置。", Title);
-            return;
-        }
-        using (var dialog = new OpenFileDialog { Filter = "ZZZ-Scanner.Next|" + ScannerName, Title = "选择可信的独立扫描器" })
-        {
-            if (dialog.ShowDialog() != DialogResult.OK) return;
-            if (!ValidScanner(dialog.FileName)) throw new InvalidOperationException("请选择本地完整解压的 " + ScannerName);
-            using (var key = Registry.CurrentUser.CreateSubKey(Scheme))
-            {
-                key.SetValue("", "URL:ZZZ-HP Scanner");
-                key.SetValue("URL Protocol", "");
-                key.SetValue("Scanner", dialog.FileName);
-                using (var command = key.CreateSubKey(@"shell\open\command"))
-                    command.SetValue("", "\"" + Application.ExecutablePath + "\" \"%1\"");
-            }
-        }
-        MessageBox.Show("设置完成。返回驱动盘仓库，点击「开始扫描」。", Title);
     }
 
     static bool ValidScanner(string path)

@@ -225,28 +225,26 @@ async function accept() {
           打开游戏驱动盘仓库，将 S 级满级盘排在前面。扫描会占用前台和鼠标，按 F8
           停止。完成后自动回到本页预览，确认后才入库。
         </p>
+        <p>
+          首次使用请<a href="/ZZZ-HP-Scanner.exe" download>下载并运行扫盘助手</a
+          >，助手将自动安装扫描组件（约 81 MiB）。完成后点击「开始扫描」。
+        </p>
         <details>
-          <summary>首次设置与下载</summary>
+          <summary>使用说明与故障排查</summary>
           <p>
-            1.
+            允许浏览器打开助手和访问本地网络，核对助手显示的网站地址后确认。遇到首张非满级盘会停止，请勿切换窗口。
+          </p>
+          <p>
+            如安装失败，请检查网络后重新运行助手。也可将
             <a
-              href="https://github.com/ZztIsolation/ZZZ-Scanner.Next/releases"
+              href="https://github.com/ZztIsolation/ZZZ-Scanner.Next/releases/download/scanner-1.0.53/ZZZ-Scanner.Next-win-x64-self-contained.zip"
               target="_blank"
               rel="noopener noreferrer"
-              >下载 ZZZ-Scanner.Next 独立版 ↗</a
-            >，选择 1.0.51 及以上的 self-contained.zip，完整解压到可写目录。
+              >离线组件包</a
+            >
+            原样放到助手旁再运行，无需解压。
           </p>
-          <p>
-            2.
-            <a href="/ZZZ-HP-Scanner.exe" download>下载 ZZZ-HP 扫盘助手</a
-            >，保存在固定目录。双击选「是」，指定解压后的
-            ZZZ-Scanner.Next.exe。再次运行选「否」可注销网页唤起。
-          </p>
-          <p>
-            3.
-            点击「开始扫描」，允许浏览器打开助手及访问本地网络。核对助手显示的网站地址后确认。遇到首张非满级盘会停止，请勿切换窗口。
-          </p>
-          <p>也可以手动运行独立版，再选择 Scans 目录中本次生成的 export.json。无需上传到服务器。</p>
+          <p>已有 ZZZ-Scanner.Next 扫描结果时，可直接选择 export.json。扫描结果仅在本机处理。</p>
         </details>
       </section>
       <p>

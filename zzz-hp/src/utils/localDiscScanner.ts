@@ -1,7 +1,7 @@
 const failures: Record<string, string> = {
   cancel: '扫描已取消，仓库未变更。',
   busy: '已有扫描任务正在运行，请等待结束后重试。',
-  missing: '找不到扫描器。请重新打开 ZZZ-HP 助手选择扫描器。',
+  missing: '扫描组件缺失，请重新运行扫盘助手自动修复。',
   'launch-error': '扫描器未能启动，请检查解压目录和运行权限。',
   failed: '扫描未完整成功，未自动导入。请核对游戏窗口、仓库排序和扫描器日志。',
   'no-export': '本次没有完整的导出文件，请检查扫描器版本及 Scans 目录。',

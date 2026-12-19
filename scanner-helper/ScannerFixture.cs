@@ -8,6 +8,17 @@ internal static class ScannerFixture
 {
     public static int Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--test-download")
+        {
+            var cache = Path.Combine(Path.GetTempPath(), "hp-ocr-network-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var package = ScannerSetup.Package(cache, delegate {}, CancellationToken.None);
+                Console.WriteLine("Verified cold download: " + new FileInfo(package).Length);
+                return 0;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
+        }
         if (args.Length == 2 && args[0] == "serve" &&
             System.Text.RegularExpressions.Regex.IsMatch(args[1], @"\A[a-f0-9]{64}\z"))
         {
