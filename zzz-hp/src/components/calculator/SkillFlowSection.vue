@@ -4029,12 +4029,12 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     <template #default>
                       <label><input v-model="flowNameTooltipEnabled" type="checkbox" />名称提示</label>
                       <label><input v-model="flowAssociationEnabled" type="checkbox" />关联高亮</label>
+                      <label><input v-model="flowDragEnabled" type="checkbox" />拖动排序</label>
                       <button type="button" class="af-damage-mode" @click="cycleDamageMode"
                         title="点击切换　不显示 → 单次伤害 → 按次数">
                         行伤害 <span aria-live="polite">{{ flowDamageLabels[damageMode] }}</span>
                         <ArcadeIcon name="swap" :size="15" />
                       </button>
-                      <label><input v-model="flowDragEnabled" type="checkbox" />拖动排序</label>
                     </template>
                   </FlowPopover>
                   <button type="button" class="af-add-blank af-pill" aria-label="加入空白行" title="加入空白行，可拖动和填写备注"
