@@ -119,7 +119,7 @@
   grid-template-columns: minmax(0,1fr); padding: 1.25% var(--pad) 2.2%;
 }
 .lineup-range, .lineup-actions, .lineup-item { display: flex; gap: .6em; align-items: center; min-width: 0 }
-.lineup-card .lineup-range { color: var(--arc-secondary); font-weight: 800 }
+.lineup-card :is(.lineup-range, .lineup-actions > span) { color: var(--arc-secondary); font-weight: 800 }
 .lineup-range b { width: 2.2em; flex: none; text-align: right; color: var(--arc-ink); white-space: nowrap }
 .lineup-range input[type="range"] {
   flex: 1; appearance: none; margin: 0; padding: 0; min-width: 0; height: 24px; border: 0;
@@ -155,7 +155,7 @@
 .lineup-discs .lineup-item > :first-child { width: var(--icon); height: var(--icon); border: none; background: transparent; color: #565c61 }
 .lineup-discs .lineup-item > span:nth-child(2) { width: 3.8em; color: var(--arc-secondary); font-size: .9em; font-weight: 750 }
 .lineup-actions { gap: .48em }
-.lineup-actions span { margin-right: auto; color: var(--arc-secondary); font-size: .92em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.lineup-actions > span { margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .lineup-remove { display: grid; place-items: center; padding: 0; width: 24px; height: 26px; color: #595b61; border: 0; background: transparent }
 .lineup-remove:hover { color: #b52519 }
 .lineup-card:has(.lineup-vacant) {
