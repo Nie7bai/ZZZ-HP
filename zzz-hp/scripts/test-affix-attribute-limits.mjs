@@ -1,4 +1,5 @@
 import { compareAttributes, withConstraintEvents } from '../src/utils/affixAttributeLimits.ts'
+import { checkRollLimits } from '../src/utils/affixRollLimits.ts'
 import { solveOptimalAffixAllocationAsync } from '../src/utils/affixOptimizer.ts'
 import assert from 'node:assert/strict'
 import { eventFixture } from './_eventElementHarness.mjs'
@@ -75,9 +76,30 @@ assert.deepEqual(locked.rollsByEntryId, { atk: 2, impact: 2 })
 const incompatible = constrainedRolls(quantity('atk', 'fixed', 1), quantity('impact', 'fixed', 0))
 assert.equal(incompatible.usedRolls, 1, '可以不花完预算，不能突破上限')
 assert.equal(incompatible.baselineDamage, unrestricted.baselineDamage)
-for (const n of ['', -1, 1.5, NaN, 61]) assert.throws(() => constrainedRolls(quantity('atk', 'fixed', n)), /整数/)
+assert.throws(() => constrainedRolls(quantity('atk', 'fixed', '')), /请填写/)
+for (const n of [-1, 1.5, NaN, 61]) assert.throws(() => constrainedRolls(quantity('atk', 'fixed', n)), /整数/)
 assert.throws(() => constrainedRolls(quantity('missing', 'min', 1)), /词条库/)
 assert.throws(() => constrainedRolls(quantity('atk', 'fixed', 5)), /上限/)
 assert.throws(() => constrainedRolls(quantity('atk', 'min', 3), quantity('impact', 'fixed', 2)), /预算/)
 assert.throws(() => constrainedRolls(quantity('atk', 'min', 3), quantity('atk', 'max', 2)), /冲突/)
+const check = (available, ...rules) => checkRollLimits({ entries: rollInput.entries, available }, rules)
+assert.equal(check(2, quantity('atk', 'max', 4)).issue, '', '至多可高于预算')
+assert.throws(() => constrainedRolls(quantity('atk', 'max', 5)), /上限/)
+const intersect = check(3, quantity('atk', 'min', 1), quantity('atk', 'min', 3), quantity('atk', 'max', 3))
+assert.equal(intersect.reserved, 3)
+assert.equal(intersect.issue, '')
+const budgetConflict = check(3, quantity('atk', 'min', 1), quantity('atk', 'min', 3),
+  quantity('impact', 'fixed', 1), quantity('impact', 'max', 4))
+assert.equal(budgetConflict.reserved, 4)
+assert.deepEqual([...budgetConflict.invalidRows], [1, 2], '只标出实际占用预算的限制')
+for (const [mode, count] of [['min', 3], ['max', 1], ['fixed', 4]]) {
+  const bad = check(4, quantity('atk', 'fixed', 2), quantity('atk', mode, count), quantity('impact', 'max', 1))
+  assert.match(bad.issue, /冲突/)
+  assert.deepEqual([...bad.invalidRows], [0, 1])
+}
+assert.equal(check(0, quantity('impact', 'fixed', 0), quantity('atk', 'max', 3)).issue, '')
+assert.match(check(0, quantity('impact', 'min', 1)).issue, /预算/)
+const unpaid = { entries: rollInput.entries, available: 0, budgetIssue: '主属性冲突占用超过预算' }
+assert.equal(checkRollLimits(unpaid, [quantity('atk', 'min', 1)]).issue, unpaid.budgetIssue)
+assert.equal(checkRollLimits(unpaid, []).issue, '', '冲突占用超预算也能清除旧限制')
 console.log('PASS 词条数量 · 固定、上下限、零档、预算、原始基准与面板条件')

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
 import { disposeStatsDomHarness, mountCalculatorComponent } from './_skillFlowStatsDomHarness.mjs'
 import { eventFixture } from './_eventElementHarness.mjs'
+import { createDefaultAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
 import { visibleAttributeWarnings } from '../src/components/calculator/attributeNotices.ts'
 import { createPinia, disposePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -46,7 +47,8 @@ const props = {
   selectedBangbooId: 'none',
   bangbooRefine: 1,
   activeSlotPanels: fixture.panels,
-  slotPanels: { [owner]: { active: 'imported', importedPanel: fixture.panels[owner] } },
+  slotPanels: { [owner]: { active: 'imported', importedPanel: fixture.panels[owner],
+    affixDriveDiscMainStats: createDefaultAffixDriveDiscMainStats() } },
   extraGains: fixture.extraGains,
   enemyInput: fixture.context.enemyInput,
   editedSlotIndex: 0,
@@ -87,6 +89,7 @@ async function edit(selector, value) {
   assert.ok(el && !el.disabled, selector)
   el.value = value
   el.dispatchEvent(new window.Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+  if (el.matches('[aria-label="词条档数"]')) el.dispatchEvent(new window.Event('change', { bubbles: true }))
   await view.settle()
 }
 async function cancel(title) {
@@ -168,15 +171,66 @@ try {
   assert.ok(view.one(done).disabled)
   assert.equal(saved().rollLimits.length, 0)
   await edit('[aria-label="副词条"]', 'substat:critRate')
+  const countInput = view.one('[aria-label="词条档数"]')
+  countInput.value = '3'
+  countInput.dispatchEvent(new window.Event('input', { bubbles: true }))
+  await view.settle()
+  assert.ok(!view.one(done).disabled)
+  assert.equal(saved().rollLimits.length, 0, '多位数尚未输完，不把首位当作已确认值')
   await edit('[aria-label="词条档数"]', '31')
-  assert.match(view.one('.ag-roll-status').textContent, /上限/)
-  assert.ok(view.one('.solve-primary').disabled)
+  assert.match(view.one('.ag-completion-issue').textContent, /上限/)
+  assert.ok(view.one(done).disabled)
+  assert.equal(saved().rollLimits.length, 0, '超出游戏上限不能写进共享条件')
   await edit('[aria-label="词条档数"]', '2')
   assert.match(view.one('.ag-roll-status').textContent, /至少占用 2 档/)
   assert.ok(!view.one('.solve-primary').disabled)
+  const lastRoll = '.ag-roll-row:last-child '
+  const lastMode = lastRoll + '[aria-label="数量限制方式"]'
+  const lastCount = lastRoll + '[aria-label="词条档数"]'
+  const invalidCounts = () => view.all('.ag-roll-row input[aria-invalid="true"]').length
+  await click('.ag-limit-add')
+  await edit(lastRoll + '[aria-label="副词条"]', 'substat:critDmg')
+  await edit(lastMode, 'min')
+  await edit(lastCount, '29')
+  assert.ok(view.one(done).disabled)
+  assert.equal(invalidCounts(), 2)
+  assert.match(view.one('.ag-completion-issue').textContent, /31 档.*预算.*30 档/)
+  assert.equal(saved().rollLimits.length, 1)
+  await edit(lastCount, '28')
+  assert.ok(!view.one(done).disabled)
+  assert.equal(invalidCounts(), 0)
+  assert.equal(saved().rollLimits.length, 2)
+  await edit(lastRoll + '[aria-label="副词条"]', 'substat:critRate')
+  assert.match(view.one('.ag-completion-issue').textContent, /冲突/)
+  assert.equal(invalidCounts(), 2)
+  assert.equal(saved().rollLimits[1].entryId, 'substat:critDmg')
+  await click('.ag-limit-tabs button', '面板属性')
+  assert.ok(view.one(done).disabled)
+  await click('.ag-limit-tabs button', '词条数量')
+  assert.equal(invalidCounts(), 2)
+  await click(lastRoll + '.ghost-btn')
+  assert.ok(!view.one(done).disabled)
+  await edit('[aria-label="词条档数"]', '1.5')
+  assert.ok(view.one(done).disabled)
   await cancel('求解约束')
   assert.equal(gearSection.captureComparisonAffixPreset(owner, 'append').rollLimits[0].count, 2)
   assert.equal(gearSection.captureComparisonAffixPreset(owner, 'reallocate').rollLimits.length, 0)
+  const changeBudget = async value => {
+    const field = view.one('.ag-fields .alloc-fields input[type="number"]')
+    field.value = String(value)
+    field.dispatchEvent(new window.Event('change', { bubbles: true }))
+    await view.settle()
+  }
+  await changeBudget(1)
+  assert.ok(view.one('.solve-primary').disabled)
+  assert.equal(saved().rollLimits[0].count, 2, '后来缩减预算不清空有效设置')
+  await changeBudget(30)
+  assert.ok(!view.one('.solve-primary').disabled)
+  const unpaid = gearSection.comparisonSearchEditor.rollEditorFor(owner, 'reallocate', 2)
+  assert.equal(unpaid.available, 0)
+  assert.match(unpaid.budgetIssue, /主属性冲突占用 3 档/)
+  assert.equal(gearSection.comparisonSearchEditor.rollEditorFor(owner, 'reallocate', 10).available, 7)
+  assert.equal(gearSection.comparisonSearchEditor.rollEditorFor(owner, 'rebuild', 10).available, 10)
 
   // 同时挂载统计和配装，刻意让对比角色与正在编辑的角色不同。
   const gear = view
@@ -231,7 +285,15 @@ try {
     await click('.ag-disclose', '求解约束')
     await click('.ag-limit-tabs button', '词条数量')
     assert.equal(view.one('[aria-label="词条档数"]').value, '2')
-    assert.match(view.one('.ag-roll-status').textContent, /预算/)
+    assert.match(view.one('.ag-completion-issue').textContent, /预算/)
+    assert.ok(view.one(done).disabled, '切换到更小的试算预算时保留约束并提示')
+    assert.equal(invalidCounts(), 1)
+    await edit(lastMode, 'max')
+    assert.ok(!view.one(done).disabled, '至多 2 档允许使用 1 档预算')
+    assert.equal(saved().rollLimits[0].mode, 'max')
+    await edit(lastMode, 'min')
+    assert.ok(view.one(done).disabled)
+    assert.equal(saved().rollLimits[0].mode, 'max', '超预算的下限不会写回配装')
     await edit('[aria-label="词条档数"]', '')
     assert.ok(view.one(done).disabled)
     assert.equal(saved().rollLimits[0].count, 2)

@@ -19,7 +19,7 @@ import type {InventoryBridge} from '@/utils/inventoryOptimizer'
 import { additionalPairs, hypotheticalDiscBuild } from '@/utils/driveDiscBuild'
 import { attributeWarnings, compareAttributes, withConstraintEvents,
   type AffixAttributeLimit, type AttributeComparison } from '@/utils/affixAttributeLimits'
-import { resolveRollBounds, type AffixRollLimit, type RollLimitEditorState } from '@/utils/affixRollLimits'
+import { checkRollLimits, type AffixRollLimit, type RollLimitEditorState } from '@/utils/affixRollLimits'
 import { prepareFlowObjective, type AffixFlow } from '@/utils/affixFlowObjective'
 import LoadoutOverview from './LoadoutOverview.vue'
 import LoadoutChanges from './LoadoutChanges.vue'
@@ -2421,20 +2421,22 @@ const allocationEntries = computed(() => library.value.append)
 function rollEditorFor(agentId: string, mode: TheoryMode, budget: number | ''): RollLimitEditorState {
   const rules = rollRules(agentId, mode)
   const editor: RollLimitEditorState = {
-    entries: allocationEntries.value, rules, mode, reserved: 0, issue: '',
+    entries: allocationEntries.value, rules, mode, issue: '',
     available: budget !== '' && Number.isInteger(budget) && budget >= 1 && budget <= 60 ? budget : '',
   }
-  try {
-    if (mode === 'reallocate' && editor.available !== '') {
+  if (mode === 'reallocate' && editor.available !== '') {
+    try {
       const mains = props.slotPanels?.[agentId]?.affixDriveDiscMainStats
       const plan = checkedSubstatRules(allocationEntries.value, editor.available, mains, gameAffixSettings.value.extraCost)
       editor.available = plan.availableRolls
       editor.entries = plan.entries
+    } catch (error) {
+      // 固定主属性本身已经超出预算时，新建第一行也要拦截。
+      editor.available = 0
+      editor.budgetIssue = error instanceof Error ? error.message : String(error)
     }
-    editor.reserved = resolveRollBounds(editor.entries, rules, editor.available === '' ? 60 : editor.available).reserved
-  } catch (error) {
-    if (rules.length) editor.issue = error instanceof Error ? error.message : String(error)
   }
+  editor.issue = checkRollLimits(editor, rules).issue
   return editor
 }
 const rollEditor = computed(() => rollEditorFor(mainSlot.value.agentId, solveMode.value, affixAllocTotalRolls.value))
