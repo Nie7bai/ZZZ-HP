@@ -16,7 +16,6 @@ import {
 } from '../src/types/calculatorPanel.ts'
 import {
   createEmptyAgentBasePanel,
-  createEmptyWengineAdvancedStats,
 } from '../src/utils/calculatorUi.ts'
 import { AFFIX_VALUE_PER_COUNT, computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
 import { buildPanelSourceValuesBySlotRecord } from '../src/utils/panelBuffCalc.ts'

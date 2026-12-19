@@ -20,7 +20,7 @@ function currentRow(overrides = {}) {
     id: 'sk-current-fixed',
     agent_id: 'agent-1',
     name: '现行固定招式',
-    damage_type: 'direct',
+    damage_type: 'normal',
     skill_types: '["basic"]',
     base_mult: 250,
     settlement_mult: 0,
@@ -176,11 +176,15 @@ test('P4c 控制器把未切换旧库统一成 503 稳定码（data.code 与 dat
 
 test('P4c 完整快照普通导入读出旧行后、任何写入前拒绝', async (t) => {
   const writes = []
+  let readExistingSkills = false
   const legacyRow = currentRow({ id: 'sk-stale-snapshot', multiplier_correction_percent: null })
   const connection = {
     query: async (sql) => {
       const statement = String(sql).replaceAll(String.fromCharCode(96), '').trim()
-      if (/^SELECT .* FROM calculator_skills/i.test(statement)) return [[{ ...legacyRow }]]
+      if (/^SELECT .* FROM calculator_skills/i.test(statement)) {
+        readExistingSkills = true
+        return [[{ ...legacyRow }]]
+      }
       writes.push(statement)
       throw new Error('预检失败后不应写入：' + statement)
     },
@@ -197,7 +201,7 @@ test('P4c 完整快照普通导入读出旧行后、任何写入前拒绝', asyn
   t.mock.method(pool, 'getConnection', async () => connection)
   const doc = {
     id: 'sk-current-snapshot-doc', agentId: 'agent-1', source: 'preset',
-    name: '新快照招式', damageType: 'direct', skillTypes: ['basic'],
+    name: '新快照招式', damageType: 'normal', skillTypes: ['basic'],
     baseMult: 250, settlementMult: 0, element: '', ownerGroupId: null, note: '',
     multSource: null, multiplierMode: 'fixed', multiplierTalentLevelKey: null,
     multiplierCorrectionPercent: 100, isPolarDisorder: false,
@@ -207,5 +211,6 @@ test('P4c 完整快照普通导入读出旧行后、任何写入前拒绝', asyn
     () => importCalculatorBuffSnapshot({ skills: [doc] }),
     SkillLibraryMigrationRequiredError,
   )
+  assert.ok(readExistingSkills, '合法新快照必须进入旧行预检')
   assert.deepEqual(writes, [])
 })

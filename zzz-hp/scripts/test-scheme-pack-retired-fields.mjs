@@ -2,7 +2,6 @@
  * 校验含旧字段的隔离方案包如何读入，
  * 以及真正承载招式条件的旧数据是否仍被拒。运行：npx vite-node scripts/test-scheme-pack-retired-fields.mjs
  */
-import assert from 'node:assert/strict'
 
 import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'

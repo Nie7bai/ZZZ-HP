@@ -5,6 +5,7 @@ import { convertSnapshot } from './migrate-damage-zone-config.mjs'
 import baseline from './legacy-damage-zone-baseline.json' with { type: 'json' }
 import { assertCurrentCalculatorSnapshot } from '../src/utils/calculatorConfigSnapshot.js'
 import { fixedStatKeys, damageZoneRegistry } from '../src/shared/damageZoneRegistry.js'
+import { normalizeBuffStatModifiers } from '../src/utils/calculatorBuffFields.js'
 
 const current = JSON.parse(
   readFileSync(new URL('./data/zzz-hp-calculator-buffs.json', import.meta.url), 'utf8'),
@@ -21,11 +22,17 @@ test('转换只移除已核对的配置，业务条目和快照均保留', () =>
     delete partial[k]
     assert.throws(() => convertSnapshot(partial))
   }
-  assert.equal(fixedStatKeys.length, 76)
   for (const row of baseline.zoneDefinitions) {
     for (const stat of row.stats)
       assert.equal(damageZoneRegistry.stats['custom:' + stat.key].storageKey, stat.key)
   }
+})
+
+test('固定字段不重复，含冲击力百分比，每个字段归一化后保留独立数值', () => {
+  assert.ok(fixedStatKeys.includes('impactPercent'))
+  assert.equal(new Set(fixedStatKeys).size, fixedStatKeys.length)
+  const modifiers = Object.fromEntries(fixedStatKeys.map((key, index) => [key, index + 2]))
+  assert.deepEqual(normalizeBuffStatModifiers(modifiers), modifiers)
 })
 
 test('未知定义、来源变化、禁用和链路覆盖在转换前拒绝', () => {

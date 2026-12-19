@@ -342,7 +342,7 @@ check('禁用暴击率后少 1 条', resolveAffixLibrary(disabled).length === re
 // ---------- 6. 词条库整改验收（每档可覆盖 / 单位 / 类型合并 / 迁移 / 柱图不变） ----------
 console.log('\n[6] 词条库整改验收')
 {
-  const { updateAffixLibraryEntry, isAffixLibraryEntryEnabled } = await import(
+  const { updateAffixLibraryEntry } = await import(
     '../src/utils/affixLibrary.ts'
   )
   const state0 = createDefaultAffixLibraryState()

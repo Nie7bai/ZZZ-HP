@@ -229,7 +229,7 @@ const ctxBig = buildOptimalEvalContext({
 /**
  * 判据用「大文档 / 小文档」的**相对**开销，而不是绝对毫秒：
  * 文档大 1500 倍时，若每次评估都要把签名拼进键，开销会跟着一起涨；
- * 换成短 id 后两边都是常数，比值接近 1。绝对阈值会随机器波动，比值不会。
+ * 换成短 id 后两边都是常数，比值接近 1。交替测量并取中位数，减少调度或 GC 对单轮计时的影响。
  */
 function perCallMsOf(ctxToMeasure) {
   const counts = { ...createEmptyAffixCounts(), defPercent: 7 }
@@ -240,8 +240,16 @@ function perCallMsOf(ctxToMeasure) {
   return (performance.now() - t) / calls
 }
 
-const perCallSmall = perCallMsOf(ctx)
-const perCallBig = perCallMsOf(ctxBig)
+const smallSamples = []
+const bigSamples = []
+for (let round = 0; round < 5; round++) {
+  if (round % 2 === 0) smallSamples.push(perCallMsOf(ctx))
+  bigSamples.push(perCallMsOf(ctxBig))
+  if (round % 2 === 1) smallSamples.push(perCallMsOf(ctx))
+}
+const median = samples => samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)]
+const perCallSmall = median(smallSamples)
+const perCallBig = median(bigSamples)
 const ratio = perCallBig / Math.max(perCallSmall, 1e-6)
 
 check(

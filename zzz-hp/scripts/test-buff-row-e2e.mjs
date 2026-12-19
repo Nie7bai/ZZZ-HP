@@ -5,7 +5,7 @@
  * 根因是过滤只挂在"带明细"路径，而页面显示走 numbers-only 路径。
  * 这个脚本从**真实方案**出发，直接盯"伤害数字有没有变"，把那条 bug 钉住。
  *
- * 四个断言：
+ * 基础断言：
  * 1. 整行禁用全部效果块 → 该行伤害**必须变**（证明例外真的走到数字）
  * 2. 恢复全局（override = null）→ 伤害**回到原值**（证明无污染）
  * 3. 单块禁用 → 存在能改变伤害的块（证明粒度生效，不是"一刀切全禁"）
@@ -16,6 +16,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { convertEffect } from './_effectPipelineHarness.mjs'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { buildOptimalEvalContext, evaluateOptimalEventDetail } from '../src/utils/optimalAffixAlloc.ts'
 import { blockKeyOfCollected, collectAllBuffEffects } from '../src/utils/panelBuffCalc.ts'
@@ -60,7 +61,7 @@ const mainSlotIndex = Number(scheme.activeSlot ?? 0)
 const mainSlot = scheme.teamSlots[mainSlotIndex]
 const mainAgent = buffs.agents.find((a) => a.id === mainSlot.agentId)
 
-const ctx = buildOptimalEvalContext({
+const contextInput = {
   isMb: mainAgent?.profession === '命破',
   isFengYu: mainAgent?.profession === '锋御',
   teamSlots: scheme.teamSlots,
@@ -101,7 +102,8 @@ const ctx = buildOptimalEvalContext({
   resolveSubcategory: (id) => buffs.skillSubcategories.find((x) => x.id === id) ?? null,
   skillSubcategories: buffs.skillSubcategories,
   followUpSkillRules: buffs.followUpSkillRules,
-})
+}
+const ctx = buildOptimalEvalContext(contextInput)
 
 function evalPerHit(hit) {
   const detail = evaluateOptimalEventDetail(ctx, null, hit, {})
@@ -143,8 +145,8 @@ console.log('=== 1. 整行禁用全部效果块 → 伤害必须变 ===')
 hitA.buffOverride = { disabledBlockIds: blockKeys }
 const dAAll = evalPerHit(hitA)
 console.log(`  禁用后 perHit = ${dAAll == null ? 'null' : dAAll.toFixed(4)}`)
-check('整行禁用后伤害发生变化', dAAll !== dA0, `原 ${dA0} / 现 ${dAAll}`)
-check('整行禁用后伤害不增加（符合"只做减法"）', dAAll == null || dAAll <= dA0)
+check('整行禁用后仍有有效的伤害数字', Number.isFinite(dAAll) && dAAll >= 0)
+check('整行禁用后伤害降低', dAAll < dA0, `原 ${dA0} / 现 ${dAAll}`)
 
 console.log('=== 2. 恢复全局 → 回到原值 ===')
 hitA.buffOverride = null
@@ -157,7 +159,7 @@ let foundValue = null
 for (const key of blockKeys) {
   hitA.buffOverride = { disabledBlockIds: [key] }
   const value = evalPerHit(hitA)
-  if (value !== dA0) {
+  if (Number.isFinite(value) && value !== dA0) {
     foundKey = key
     foundValue = value
     break
@@ -206,32 +208,13 @@ check('numbers-only 路径：与明细路径的数值一致', numbersSome === fo
 const numbersRestore = evalPerHitNumbers(hitA)
 check('numbers-only 路径：恢复后逐位回到基准（缓存未被污染）', numbersRestore === numbersNone)
 
-console.log('=== 6. 单次评估耗时（有例外 vs 无例外） ===')
-const PERF_N = 100
-const PERF_ROUNDS = 5
-function timeEvals(override, times) {
-  hitA.buffOverride = override
-  const t0 = performance.now()
-  for (let i = 0; i < times; i += 1) evalPerHit(hitA)
-  return (performance.now() - t0) / times
+console.log('=== 6. 切换行级例外时，反复命中缓存也不能串值 ===')
+for (const disabled of [true, true, false, false, true, false]) {
+  hitA.buffOverride = disabled ? { disabledBlockIds: [foundKey] } : null
+  const expected = disabled ? foundValue : dA0
+  check(`重复求值（${disabled ? '单块禁用' : '全局'}）明细与数字一致`,
+    evalPerHit(hitA) === expected && evalPerHitNumbers(hitA) === expected)
 }
-const overrideSample = { disabledBlockIds: [foundKey ?? blockKeys[0]] }
-timeEvals(null, 10)
-timeEvals(overrideSample, 10)
-const noneSamples = []
-const someSamples = []
-for (let round = 0; round < PERF_ROUNDS; round += 1) {
-  noneSamples.push(timeEvals(null, PERF_N))
-  someSamples.push(timeEvals(overrideSample, PERF_N))
-}
-hitA.buffOverride = null
-const medianOf = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
-const msNone = medianOf(noneSamples)
-const msSome = medianOf(someSamples)
-console.log(`  无例外：${msNone.toFixed(3)} ms/次（走目录缓存）`)
-console.log(`  有例外：${msSome.toFixed(3)} ms/次（例外已并入缓存键，同一例外命中缓存）`)
-console.log(`  倍率：${(msSome / msNone).toFixed(2)}×`)
-console.log('  说明：例外进了缓存键 —— 同一例外重复求值命中缓存，不同例外各自成键；不再有"绕开缓存重算本行"的开销')
 
 console.log('=== 7. 行级层数覆盖要走到伤害数字（并且点格不会把它清掉） ===')
 
@@ -259,7 +242,7 @@ for (const id of stackedIds) {
 }
 hitA.buffOverride = null
 console.log(`  叠层候选 ${stackedIds.length} 条；命中的：${stackId ?? '(无)'}`)
-if (stackedIds.length) {
+if (stackedIds.length || !process.argv[2]) {
   check('存在「层数清零即改变伤害」的叠层增益', stackId != null)
 } else {
   console.log('  （该 fixture 里没有叠层效果，跳过）')
@@ -289,36 +272,31 @@ if (stackId) {
 
 console.log('=== 8. 行级自行转模输入要走到伤害数字 ===')
 
-const manualConvertIds = [
-  ...new Set(
-    allEffects
-      .filter(
-        (item) => item.effect.kind === 'convert' && item.effect.convert?.panelSource === 'manual',
-      )
-      .map((item) => item.effect.id),
-  ),
-]
-let convertId = null
-let convertValue = null
-for (const id of manualConvertIds) {
-  hitA.buffOverride = { convertInputsByEffectId: { [id]: 9999 } }
-  const value = evalPerHit(hitA)
-  if (value != null && value !== dA0) {
-    convertId = id
-    convertValue = value
-    break
-  }
+// 用隔离的副本补一条手动转模，确保原方案里没有这类效果时也能覆盖真实结算。
+const agent = structuredClone(mainAgent)
+const rank = agent.mindscapeBuffs[0]
+const manual = convertEffect('row-manual', 'dmgBonus', {
+  from: 'atk', panelSource: 'manual', defaultBase: 0, initialBase: 0, ratioPercent: 10, cap: null,
+})
+rank.effectBlocks = [...rank.effectBlocks, { id: 'manual-test', name: '行级转模', effects: [manual] }]
+rank.effects = [...rank.effects, manual]
+const manualCtx = buildOptimalEvalContext({
+  ...contextInput,
+  agents: buffs.agents.map(item => item === mainAgent ? agent : item),
+})
+const manualId = collectAllBuffEffects(manualCtx.panelContext)
+  .find(item => item.effect.id.endsWith('::' + manual.id))?.effect.id
+check('新增的手动转模效果进入结算目录', Boolean(manualId))
+function manualDamage(input, includeDetails) {
+  const buffOverride = input == null ? null : { convertInputsByEffectId: { [manualId]: input } }
+  return evaluateOptimalEventDetail(manualCtx, null, { ...hitA, buffOverride }, { includeDetails })?.perHit
 }
-hitA.buffOverride = null
-console.log(`  自行转模候选 ${manualConvertIds.length} 条；命中的：${convertId ?? '(无)'}`)
-if (manualConvertIds.length) {
-  check('存在「改自行转模输入即改变伤害」的效果', convertId != null)
-} else {
-  console.log('  （该 fixture 里没有自行设置（manual）转模效果，跳过）')
-}
-if (convertId) {
-  console.log(`  perHit = ${convertValue.toFixed(4)}（基准 ${dA0.toFixed(4)}）`)
-}
+const base = manualDamage(null, true)
+const increased = manualDamage(500, true)
+check('行级输入从 0 改为 500 时增伤生效', base === dA0 && Number.isFinite(increased) && increased > base,
+  `基准 ${dA0} / 默认 ${base} / 手填 ${increased}`)
+check('页面数字和明细都使用手填输入', manualDamage(500, false) === increased)
+check('恢复全局后两条结算路径都回到原值', manualDamage(null, false) === dA0 && manualDamage(null, true) === dA0)
 
 console.log('=== 9. 组成员：整组关掉的增益 + 这一段改层数 → 这一段同样不吃（合并语义） ===')
 
@@ -332,7 +310,8 @@ const e2eGroupEntryId = 'e2e-group-row'
 const e2eGroupPreparedId = 'e2e-group-prepared'
 
 if (!srcPrepared || groupMemberSkills.length < 2) {
-  console.log('  （fixture 缺少可用招式，跳过）')
+  if (process.argv[2]) console.log('  （自选方案缺少可用招式，跳过）')
+  else check('默认方案必须能构造技能组', false)
 } else {
   const groupDef = {
     id: e2eGroupId,
@@ -371,13 +350,13 @@ if (!srcPrepared || groupMemberSkills.length < 2) {
   const disabledKey = foundKey ?? blockKeys[0]
   check('组行展开出两段命中', Boolean(seg0 && seg1), groupResult.hits.map((h) => h.id).join(' | '))
   check(
-    '改过渡数的那一段：整组关掉的块仍在禁用名单里（没有被"整体替换"放回来）',
+    '改过层数的那一段：整组关掉的块仍在禁用名单里（没有被"整体替换"放回来）',
     Boolean(seg0?.buffOverride?.disabledBlockIds?.includes(disabledKey)),
     JSON.stringify(seg0?.buffOverride),
   )
   if (stackId) {
     check(
-      '改过渡数的那一段：本段的层数覆盖也带上了',
+      '改过层数的那一段：本段的层数覆盖也带上了',
       seg0?.buffOverride?.stacksByEffectId?.[stackId] === 0,
       JSON.stringify(seg0?.buffOverride),
     )

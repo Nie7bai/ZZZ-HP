@@ -14,7 +14,6 @@
  * 用法：npx vite-node scripts/test-flow-convert-override.mjs
  */
 import {
-  buildBuffCatalog,
   collectAllBuffEffects,
   collectPanelBuffMods,
   resolveCollectedEffectParameters,
@@ -415,7 +414,6 @@ console.log('\n[七类修复 R2/R5] 页面默认同步与事件来源面板的�
 
   const { r5Fixture, eventRuntimeInput } = await import('./_eventElementHarness.mjs')
   const { resolveEventBuffPreviewInputs, resolveConfigurationParameters } = await import('../src/utils/optimalAffixAlloc.ts')
-  const { buildHitEvalFingerprint, internHitEvalContext, hitEvalCacheKey } = await import('../src/utils/hitEvalCache.ts')
   const { createBuffCalculationRuntime, evaluateSkillFlowHit, resolveSkillFlowCalculationDetail } = await import('../src/utils/skillFlowCalculation.ts')
   for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['normal', 'anomalyRelease']) {
     const fixture = r5Fixture(mode, damageType)

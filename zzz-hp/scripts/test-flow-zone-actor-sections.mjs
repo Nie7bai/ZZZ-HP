@@ -122,7 +122,7 @@ const disorderCalc = resolveSkillFlowCalculationDetail(
   disorderFixture.hits[0],
 )
 disorderCalc.evaluation.result.zones = {
-  ...(disorderCalc.evaluation.result.zones ?? {}),
+  ...disorderCalc.evaluation.result.zones,
   scarZone: { key: 'scarZone', label: '烬痕区', group: 'custom', order: 10, value: 1.6 },
 }
 const disorderView = await mountCalculatorComponent('FlowZoneCalculation', {

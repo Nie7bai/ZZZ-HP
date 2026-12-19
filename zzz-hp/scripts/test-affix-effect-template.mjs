@@ -2,6 +2,7 @@
  * 词条预设效果模板：从 target 编出的 spec 必须与适配器同构。
  * 运行：npx vite-node scripts/test-affix-effect-template.mjs
  */
+import assert from 'node:assert/strict'
 import { adaptAffixLibraryEntry, effectInstanceToBuffEffect } from '../src/utils/effectAdapters.ts'
 /** 读时兼容：单值字符串与数组都算（scope 数组改造期间的容错比较，不比数值） */
 function sameScopes(value, expected) {
@@ -11,7 +12,6 @@ function sameScopes(value, expected) {
 
 import {
   buildAffixEffectTemplate,
-  mergeAffixEntryFromTemplate,
   parseAffixEffectTemplate,
 } from '../src/utils/affixEffectTemplate.ts'
 import {
@@ -20,7 +20,6 @@ import {
   resolveAffixEntrySkillTargets,
   resolveAffixScopeForSave,
 } from '../src/utils/affixLibrary.ts'
-import { effectMatchesContext } from '../src/utils/buffEffect.ts'
 import { buildAffixEffectTemplate as buildBackendAffixEffectTemplate } from '../../zzz-hp-backend/src/utils/affixEffectTemplate.js'
 import { affixEntry } from './_effectPipelineHarness.mjs'
 
@@ -63,6 +62,12 @@ console.log('\n[2] panel: / gain: 模板与适配器同构')
     skillTargets: [{ kind: 'skillType', skillType: 'basic' }],
   }
   const gainTemplate = buildAffixEffectTemplate(gain)
+  for (const entry of [panel, gain]) {
+    // 比较实际传输的 JSON，未设置的可选字段在序列化时省略。
+    const client = JSON.parse(JSON.stringify(buildAffixEffectTemplate(entry)))
+    const server = JSON.parse(JSON.stringify(buildBackendAffixEffectTemplate(entry)))
+    assert.deepEqual(client, server, `前后端模板一致：${entry.target}`)
+  }
   const gainAlloc = adaptAffixLibraryEntry({ ...gain, effectTemplate: gainTemplate ?? undefined }, 1)
   check('gain 阶段 combatPreConvert', gainTemplate?.allocation === 'effect' && gainTemplate.spec.stage === 'combatPreConvert')
   check(

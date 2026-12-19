@@ -2,7 +2,7 @@
  * 阶段 4：乘区路由接到 damageCalc；蕾米本人耀变接到 PanelViewPolicy。
  * 运行：npx vite-node scripts/test-damage-zone-routing.mjs
  */
-import fs from 'node:fs'
+import assert from 'node:assert/strict'
 import {
   convertEffect,
   dummyBangboo,
@@ -35,7 +35,6 @@ import {
   collectRemielSelfRestrictedContributions,
   collectRemielSelfRestrictedContributionsFromSources,
 } from '../src/utils/remielSelfRadiancePanel.ts'
-import { resolveSchemePath } from './_paths.mjs'
 
 let passed = 0
 let failed = 0
@@ -297,21 +296,10 @@ console.log('\n[5] PanelViewPolicy 蕾米收集器走 EffectPlan，与来源遍�
     contributions.some((item) => item.status === 'source-excluded'),
     [...new Set(contributions.map((item) => item.status))].join(','))
   check('K6 受限面板数值与记录一致（攻击 2100）', Math.abs(traced.finalPanel.atk - 2100) < 1e-6, String(traced.finalPanel.atk))
-  const noTraceContributions = []
-  REMIEL_SELF_RADIANCE_VIEW_POLICY.computeInCombatPanel(panel, ctx, 0, { includeDetails: false })
-  check('K6 不传 trace 时不产生记录', noTraceContributions.length === 0)
-}
-
-console.log('\n[6] 蕾米真方案按名字钉（不算总伤：T9 自建招式可能缺）')
-{
-  const pack = JSON.parse(
-    fs.readFileSync(resolveSchemePath(undefined, 'zzz-hp-schemes-2026-09-14蕾米.json'), 'utf8'),
-  )
-  const named = Object.values(pack.schemes).find((s) => String(s.name) === '全21薇专爱维丹')
-  check('包内有「全21薇专爱维丹」', Boolean(named), named?.name ?? 'missing')
-  const ids = (named?.teamSlots ?? []).map((slot) => slot.agentId)
-  check('队内含 remiel', ids.includes('remiel'), ids.join(','))
-  check('蕾米在 0 槽', ids[0] === 'remiel', ids[0])
+  const recordsBefore = structuredClone(contributions)
+  const untraced = REMIEL_SELF_RADIANCE_VIEW_POLICY.computeInCombatPanel(panel, ctx, 0, { includeDetails: false })
+  assert.deepEqual(untraced.finalPanel, traced.finalPanel, '不追踪时的面板数值应与追踪时一致')
+  assert.deepEqual(contributions, recordsBefore, '后续求值不得复用或改写上一次的追踪记录')
 }
 
 console.log(`\n结果：${passed} passed, ${failed} failed`)

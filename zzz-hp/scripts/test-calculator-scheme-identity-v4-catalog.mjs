@@ -114,13 +114,15 @@ const cutEntry = snapshot.schemeList.find((item) => item.id === idA)
 check('批量剪切粘贴保留 UUID 并移动位置', cut.changed && cutEntry?.folder === '/C'
   && beforePaste.schemeRevisions[idA] === snapshot.schemeRevisions[idA])
 
-const revisionBeforeDelete = (await readCatalogSnapshot(storage)).schemeRevisions[idA]
 const savedDraft = await storage.saveWorkingDraftV4({
   draft: draft(idA, 'draft-body-kept'),
   expectedDraftRevision: (await storage.readWorkingDraft()).revision,
 })
 const deleted = await deleteCatalogItems({ storage, targets: [{ kind: 'scheme', id: idA }] })
 const restoreAfterDelete = await storage.readRestoreSnapshot()
+const afterDelete = await readCatalogSnapshot(storage)
+check('删除方案同时清除目录条目和对应版本', !afterDelete.schemeList.some(item => item.id === idA)
+  && !Object.hasOwn(afterDelete.schemeRevisions, idA))
 check('删除当前方案在同一事务清空默认项', deleted.changed && restoreAfterDelete.currentSchemeId === null)
 check('删除当前方案只解绑草稿并保留正文', restoreAfterDelete.draft?.loadedSchemeId === ''
   && restoreAfterDelete.draft?.panelState?.enemyInput?.bossName === 'draft-body-kept'

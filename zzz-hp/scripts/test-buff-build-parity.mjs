@@ -266,7 +266,7 @@ for (const fixture of FIXTURES) {
 const snapshot = {
   note: '增益体系改造 · 逐位不变基线（施工规格 §7.2）',
   counts: FIXED_COUNTS,
-  fixtures: snapshots.map(({ panelContext, evalCtx, ...rest }) => rest),
+  fixtures: snapshots.map(({ panelContext: _panel, evalCtx: _ctx, ...rest }) => rest),
   restrictCase: snapshots[0] ? snapshotRestrictCase(snapshots[0].panelContext) : null,
   extraGainsCase: snapshots[0] ? snapshotExtraGainsCase(snapshots[0].evalCtx) : null,
 }

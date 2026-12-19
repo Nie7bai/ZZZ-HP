@@ -684,7 +684,7 @@ console.log('\n[4.10] 同字段多条目的折算')
 
   // 预设的 4/5/6 号位条目必须落在对应组、且各自是独立条目（同字段不合并）
   const preset = createPresetAffixLibraryEntries()
-  const slotEntries = preset.filter((e) => /号位$/.test(e.group))
+  const slotEntries = preset.filter((e) => e.group.endsWith('号位'))
   const ids = new Set(slotEntries.map((e) => e.id))
   check('预设含 4/5/6 号位条目且 id 唯一', ids.size === slotEntries.length && slotEntries.length > 0,
     `${slotEntries.length} 条`)
@@ -909,6 +909,10 @@ console.log('\n[9] 搜索预设与三项参数')
   const expensive = solveOptimalAffixAllocation({
     ctx: hits30, entries: all, maxTotalRolls: 46, searchPreset: 'fine',
   })
+  check('30 次命中的长流程在预算内给出有效分配',
+    Number.isFinite(expensive.totalDamage) && expensive.totalDamage > 0 &&
+      expensive.usedRolls > 0 && expensive.usedRolls <= 46 && expensive.workUsed <= expensive.workBudget,
+    `总伤 ${expensive.totalDamage}，用档 ${expensive.usedRolls}，计算量 ${expensive.workUsed}/${expensive.workBudget}`)
 
   check('预设三件套与用户口径一致（快速 1-2/95%、均衡 2-5/90%、精细 4-8/50%）',
     AFFIX_SEARCH_PRESETS.fast.minRetainedRoutes === 1 &&
@@ -2216,11 +2220,10 @@ console.log('\n[防御交叉] 24+8、固穿重测、初始门槛、B 截顶、�
   }
 }
 
-console.log('\n[锐爆诊断] 小规模穷举，只有真漏解才留回归')
+console.log('\n[锐爆阈值] 不同暴击率与预算的精细求解应匹配穷举最优值')
 {
   const crit = library.find((e) => e.id === 'substat:critRate')
   const defPct = library.find((e) => e.id === 'substat:defPercent')
-  let leak = null
   let sharpenBonus = 0
   if (crit && defPct) {
     const makeSharpenCtx = (critRate) => makeCtx({
@@ -2278,30 +2281,16 @@ console.log('\n[锐爆诊断] 小规模穷举，只有真漏解才留回归')
 
             searchPreset: 'fine',
           })
-          if (solved.totalDamage + 1e-6 < bruteBest) {
-            leak = {
-              critRate,
-              budget,
-              solved: solved.totalDamage,
-              brute: bruteBest,
-              rolls: solved.rollsByEntryId,
-            }
-            break
-          }
+          check(
+            `暴击率 ${critRate}%、预算 ${budget} 档：锐爆求解与穷举一致`,
+            Number.isFinite(bruteBest) && Math.abs(solved.totalDamage - bruteBest) <= 1e-6,
+            `求解 ${solved.totalDamage}，穷举 ${bruteBest}，分配 ${JSON.stringify(solved.rollsByEntryId)}`,
+          )
         }
-        if (leak) break
       }
     }
   } else {
     check('锐爆诊断词条存在', false)
-  }
-  if (leak) {
-    console.log(
-      `    诊断发现漏解：crit=${leak.critRate} budget=${leak.budget} 求解 ${leak.solved} < 穷举 ${leak.brute} ${JSON.stringify(leak.rolls)}`,
-    )
-    console.log('    按方案不把失败断言留进提交，本轮不加锐爆专路。')
-  } else if (sharpenBonus > 0) {
-    check('锐爆小规模穷举未发现阈值漏解，不加回归测试', true)
   }
 }
 

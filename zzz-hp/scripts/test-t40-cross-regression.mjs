@@ -3,7 +3,7 @@ import { buildOptimalEvalContext, evaluateAffixCounts } from '../src/utils/optim
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
 import { createDefaultAffixDriveDiscMainStats, createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
-import { testAgent, testSlot, makePanel, makePanelCtx, dummyBangboo } from './_effectPipelineHarness.mjs'
+import { testAgent, testSlot, makePanel, dummyBangboo } from './_effectPipelineHarness.mjs'
 const directSkill = {
   id: 'simple', name: 'test', source: 'custom', agentId: 'owner', damageType: 'normal',
   baseMult: 100, multiplierMode: 'fixed', skillTypes: ['basic'],
