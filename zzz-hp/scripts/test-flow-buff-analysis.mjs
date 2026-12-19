@@ -83,7 +83,7 @@ let reads = 0, removals = 0
 const mounted = mountVueSetup(url, { imports: await loadVueSetupImports(url), props: { analysis, effects: items, runtime: {
   getHitDetail(hit) { reads++; return runtime.getHitDetail(hit) },
   getHitNumbers(hit) { removals++; return runtime.getHitNumbers(hit) },
-} }, expose: ['open', 'report', 'run', 'hitId', 'without', 'pending', 'selected', 'toggleSelection', 'setSource', 'visibleRows', 'mode', 'result'] })
+} }, expose: ['open', 'report', 'run', 'hitId', 'without', 'pending', 'selected', 'toggleSelection', 'setSource', 'visibleRows', 'damageChange'] })
 const { vm } = mounted
 async function settle() {
   await nextTick()
@@ -103,10 +103,9 @@ try {
   await vm.run('removal')
   assert.equal(removals, 3)
   assert.ok(vm.without > 0)
-  assert.equal(vm.result, buffContributionRatio(vm.report.total, vm.without, 'remove'))
-  vm.mode = 'restore'
-  assert.equal(vm.result, buffContributionRatio(vm.report.total, vm.without, 'restore'))
-  assert.equal(removals, 3, 'switching denominator must not rerun simulation')
+  assert.equal(vm.damageChange.remove, buffContributionRatio(vm.report.total, vm.without, 'remove'))
+  assert.equal(vm.damageChange.restore, buffContributionRatio(vm.report.total, vm.without, 'restore'))
+  assert.equal(removals, 3, 'both percentages must use the same simulation')
   vm.toggleSelection(vm.report.rows[0].effectId)
   assert.equal(vm.without, undefined, 'editing the selection invalidates its result')
   await vm.run('removal')

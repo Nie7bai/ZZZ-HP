@@ -14,7 +14,6 @@ import {
   buffSourceCategory,
   buffSourceCategories,
   simulateEffectRemoval,
-  type BuffAnalysisMode,
   type BuffSourceCategory,
 } from '@/utils/flowBuffAnalysis'
 import { buffStatDisplayLabel } from '@/utils/buffStatZones'
@@ -43,7 +42,6 @@ const pending = ref<'coverage' | 'removal' | ''>('')
 const error = ref('')
 const source = ref<number | 'other' | null>(null)
 const category = ref<BuffSourceCategory | null>(null)
-const mode = ref<BuffAnalysisMode>('remove')
 const selected = ref<string[]>([])
 const selectedIds = computed(() => new Set(selected.value))
 const people = computed(() => props.team?.flatMap((person, slot) => person ? [{ name: person.name, slot }] : []) ?? [])
@@ -64,9 +62,6 @@ const sourceRows = computed(() => rows.value.filter(row => {
 }))
 const categories = computed(() => buffSourceCategories.filter(name => sourceRows.value.some(row => row.category === name)))
 const visibleRows = computed(() => sourceRows.value.filter(row => !category.value || row.category === category.value))
-const result = computed(() => report.value && without.value !== undefined
-  ? buffContributionRatio(report.value.total, without.value, mode.value)
-  : undefined)
 const singleSelection = computed(() => selected.value.length === 1
   ? rows.value.find(row => row.effectId === selected.value[0])
   : undefined)
@@ -76,13 +71,16 @@ const sourceName = computed(() => typeof source.value === 'number'
   : undefined)
 const damageChange = computed(() => {
   if (!report.value || without.value === undefined) return undefined
-  const current = report.value.total
-  return mode.value === 'remove'
-    ? { before: current, after: without.value }
-    : { before: without.value, after: current }
+  const before = report.value.total
+  const after = without.value
+  return {
+    before,
+    after,
+    remove: buffContributionRatio(before, after, 'remove'),
+    restore: buffContributionRatio(before, after, 'restore'),
+  }
 })
-const resultLabel = computed(() => mode.value === 'remove' ? '移除后' : '加回后')
-const help = '覆盖率按当前伤害计算；不同增益可覆盖同一段伤害。勾选多项后一起重算，不把单项百分比相加，也不会修改方案。移除以当前伤害为基准，加回以未含所选增益时的伤害为基准；基准为 0 时不显示百分比。分析范围独立于排行筛选。'
+const help = '覆盖率按当前伤害计算；不同增益可覆盖同一段伤害。勾选多项后一起重算，不把单项百分比相加，也不会修改方案。「移除」和当前伤害比，「加回」和移除后的伤害比。两者基准不同，百分比不只是正负号相反。基准为 0 时显示「—」。分析范围独立于排行筛选。'
 
 function coverageLabel(value: number | null) {
   if (value == null) return '—'
@@ -106,7 +104,6 @@ function setSource(value: typeof source.value) {
 function openAnalysis() {
   hitId.value = ''
   setSource(null)
-  mode.value = 'remove'
   open.value = true
 }
 
@@ -244,7 +241,7 @@ onBeforeUnmount(cancel)
         <p v-if="error" class="arc-explain" role="alert">{{ error }}
           <button type="button" class="arc-btn" @click="run(report ? 'removal' : 'coverage')">重试</button>
         </p>
-        <div v-if="result !== undefined && damageChange" class="arc-receipt buff-summary">
+        <div v-if="damageChange" class="arc-receipt buff-summary">
           <div class="arc-row buff-summary-head">
             <CalculatorAvatar v-if="singleSelection" :name="singleSelection.providerName"
               :avatar-image="singleSelection.avatar || (singleSelection.slot === null ? null : team?.[singleSelection.slot]?.avatar_image)" />
@@ -253,16 +250,15 @@ onBeforeUnmount(cancel)
             <b v-else>{{ selected.length }} 项增益合计</b>
           </div>
           <div class="arc-delta">
-            <strong>{{ resultLabel }}{{ hitId ? '本次' : '全队' }}伤害{{ damageChange.after < damageChange.before ? '减少' : damageChange.after > damageChange.before ? '增加' : '不变' }}</strong>
+            <strong>移除后{{ hitId ? '本次' : '全队' }}伤害{{ damageChange.after < damageChange.before ? '减少' : damageChange.after > damageChange.before ? '增加' : '不变' }}</strong>
             <b>{{ formatInt(Math.abs(damageChange.after - damageChange.before)) }}</b>
-            <span>{{ contributionLabel(result) }}</span>
+            <div class="buff-percent-pair">
+              <span class="buff-percent"><strong>移除</strong> {{ contributionLabel(damageChange.remove) }}</span>
+              <span class="buff-percent"><strong>加回</strong> {{ contributionLabel(damageChange.restore) }}</span>
+            </div>
           </div>
-          <div>{{ mode === 'remove' ? '当前' : '未含所选' }} <strong>{{ formatInt(damageChange.before) }}</strong>
-            → {{ resultLabel }} <strong>{{ formatInt(damageChange.after) }}</strong>
-          </div>
-          <div class="arc-tabs buff-tabs buff-mode" aria-label="伤害变化口径">
-            <button type="button" :aria-pressed="mode === 'remove'" @click="mode = 'remove'">移除</button>
-            <button type="button" :aria-pressed="mode === 'restore'" @click="mode = 'restore'">加回</button>
+          <div>当前 <strong>{{ formatInt(damageChange.before) }}</strong>
+            → 移除后 <strong>{{ formatInt(damageChange.after) }}</strong>
           </div>
         </div>
       </section>
@@ -281,6 +277,9 @@ onBeforeUnmount(cancel)
 .buff-summary { min-height: 0; }
 .buff-summary-head b { min-width: 0; overflow-wrap: anywhere; }
 .buff-summary-head :is(svg, .calculator-avatar) { flex: none; color: var(--arc-yellow, #ffdf57); }
+.buff-percent-pair { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
+.buff-percent { white-space: nowrap; }
+.buff-summary .buff-percent strong { color: #fff; font-size: 13px; }
 .buff-summary .arc-delta span {
   color: var(--arc-yellow, #ffdf57);
   font-size: 18px;
