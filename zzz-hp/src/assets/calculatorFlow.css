@@ -206,13 +206,14 @@ body:has(.calc-arcade) .af-variant-menu .variant-confirm-actions .variant-danger
 .af-index.is-grip::before { content: ''; width: 7px; height: 15px; background: radial-gradient(#24252782 1px,transparent 1.4px) center/4px 5px }
 #skill-flow.arc-flow .af-index.is-grip:hover { color: #111; background: #ffdb3660; border-radius: 6px }
 .af-times { font: 800 var(--af-small)/1.4 var(--arc-display); color: #4b5056; max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.af-emblem,.af-pin { display: grid; place-items: center; flex: none; width: var(--af-mark); height: var(--af-mark); border-radius: 30% }
+.af-emblem,.af-pin { display: grid; place-items: center; flex: none; width: var(--af-mark); height: var(--af-mark); border-radius: 50% }
 .af-emblem {
   color: #f6f6f3; border: 1.5px solid #0c0c0c; box-shadow: 0 1px #111,inset 0 1px #fff2;
   background: linear-gradient(130deg,#46494e,#2a2b2e 47%,#17181a 48%); pointer-events: none;
 }
-.af-emblem svg { width: 70%; height: 70% }
-.af-emblem .skill-type-icon { margin: 0; width: 88%; height: 88% }
+.af-emblem > svg { width: 70%; height: 70% }
+.af-emblem.af-illustrated { overflow: hidden; background: #101011; border: 0; box-shadow: 0 1px 1px #08090a45 }
+.af-emblem.af-illustrated .skill-type-icon { display: block; margin: 0; width: 100%; height: 100%; overflow: hidden }
 .af-emblem[data-mark=guard],.af-emblem[data-mark=dash] { color: #a9dcff }
 .af-emblem[data-mark=bolt] { color: #ebadff }
 .af-emblem:is([data-mark=burst],[data-mark=break]) { color: #ffadc6 }

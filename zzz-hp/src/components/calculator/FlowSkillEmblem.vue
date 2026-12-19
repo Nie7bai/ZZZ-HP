@@ -1,9 +1,14 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import type { SkillTypeIconInfo } from '@/utils/skillTypeIcons'
 import SkillTypeIcon from '@/components/calculator/SkillTypeIcon.vue'
 
-defineProps<{ icon?: SkillTypeIconInfo }>()
-// 素材未提供时显示分类符号，后续图片沿用相同尺寸。
+const props = defineProps<{ icon?: SkillTypeIconInfo }>()
+const failed = ref(false)
+watch(() => props.icon?.src, () => { failed.value = false })
+const hasArtwork = computed(() => props.icon?.src && !failed.value)
+
+// 缺图或加载失败时仍在同一格显示可辨认的分类符号。
 const marks = {
   sword: 'M4 20 9 15 M5 12 12 19 M8 14 17 4 21 3 20 7 10 16',
   dash: 'M3 6H9L5 12H11L3 20 M13 6H21L17 12H21L13 20',
@@ -27,8 +32,9 @@ const symbols: Record<SkillTypeIconInfo['key'], keyof typeof marks> = {
 </script>
 
 <template>
-  <span class="af-emblem" :data-mark="symbols[icon?.key ?? 'untyped']" aria-hidden="true">
-    <SkillTypeIcon v-if="icon?.src" :icon="icon" />
+  <span class="af-emblem" :class="{ 'af-illustrated': hasArtwork }"
+    :data-mark="hasArtwork ? undefined : symbols[icon?.key ?? 'untyped']" aria-hidden="true">
+    <SkillTypeIcon v-if="hasArtwork" :icon="icon" @error="failed = true" />
     <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
       <path :d="marks[symbols[icon?.key ?? 'untyped']]" />
     </svg>

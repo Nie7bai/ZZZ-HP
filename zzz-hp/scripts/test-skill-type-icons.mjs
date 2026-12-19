@@ -18,6 +18,21 @@ function checkType(damageType, skillTypes, expected, damageKind = 'direct') {
   assert.equal(pie.slices[0].name, icon.label)
 }
 
+function checkArtwork() {
+  const icon = (...skillTypes) => skillTypeIcon({ damageType: 'normal', skillTypes })
+  const drawing = info => [info.src, info.viewBox]
+  const types = ['basic', 'dodge', 'assist', 'specialEnhanced', 'chain', 'specialBasic', 'destruction', 'followUp']
+  const buttons = types.map(type => icon(type))
+  assert.ok(buttons.every(button => button.src))
+  assert.equal(new Set(buttons.map(button => JSON.stringify(drawing(button)))).size, 8, '八枚图案互不重复')
+  // 允许以后逐个换成独立素材。仍从原图取的按键要匹配从左到右的顺序。
+  const positions = buttons.filter(button => button.viewBox).map(button => Number(button.viewBox.split(' ')[0]))
+  assert.deepEqual(positions, [...positions].sort((a, b) => a - b))
+  for (const alias of ['dash', 'dodgeCounter', 'special']) assert.ok(icon(alias).src)
+  assert.deepEqual(drawing(icon('special', 'specialEnhanced')), drawing(icon('specialEnhanced')))
+  assert.deepEqual(drawing(icon('special', 'specialBasic')), drawing(icon('specialBasic')))
+}
+
 async function checkCard() {
   const type = { key: 'specialEnhanced', label: '强化特殊技' }
   const card = await mountCalculatorComponent('SkillFlowCard', { name: '示例', typeIcon: type })
@@ -32,6 +47,14 @@ async function checkCard() {
     await card.setProps({ typeIcon: { ...type, src: '/second.webp' } })
     assert.equal(image().getAttribute('src'), '/second.webp')
     assert.equal(image().style.visibility, '')
+    const frame = { ...type, src: '/controls.png', viewBox: '1322 166 389 394' }
+    await card.setProps({ arcade: 'library', typeIcon: frame })
+    assert.equal(image().getAttribute('viewBox'), frame.viewBox)
+    image().querySelector('image').dispatchEvent(new Event('error'))
+    await card.settle()
+    assert.ok(card.one('.af-emblem[data-mark="bolt"]'), '按键图加载失败时原位显示符号')
+    await card.setProps({ typeIcon: { ...type, src: '/third.webp' } })
+    assert.equal(image().getAttribute('src'), '/third.webp', '切换到新素材后恢复图标')
   } finally {
     card.unmount()
   }
@@ -57,12 +80,17 @@ async function checkEditor() {
     assert.deepEqual(keys(), [], '经典版不接图标')
     await view.setProps({ workspace: { section: 'flow', flows: [] } })
     assert.deepEqual(keys(), ['destruction', 'destruction'], '准备与编排共用招式类型')
+    assert.equal(view.all('.af-emblem img.skill-type-icon').length, 2)
+    view.one('.af-emblem img.skill-type-icon').dispatchEvent(new Event('error'))
+    await view.settle()
+    assert.equal(view.all('.af-emblem[data-mark="break"]').length, 1, '独立图加载失败时原位显示符号')
     view.one('.flow-stage-tab').click()
     await view.settle()
     assert.deepEqual(keys(), ['destruction', 'destruction'], '招式库与准备一致')
     store.presetSkills = [{ ...skill, skillTypes: ['dash'] }]
     await view.settle()
     assert.deepEqual(keys(), ['dash', 'dash'])
+    assert.equal(view.all('.af-emblem .skill-type-icon').length, 2, '子类型可共用按键或使用独立图')
   } finally {
     view.unmount()
     disposePinia(pinia)
@@ -82,9 +110,10 @@ try {
   }
   assert.equal(skillTypeIcon('group').key, 'group')
   assert.equal(skillTypeIcon(null), undefined)
+  checkArtwork()
   await checkCard()
   await checkEditor()
-  console.log('招式图标通过：饼图分类、技能组、缺图与换图、招式库 / 准备 / 流程、经典版隔离')
+  console.log('招式图标通过：饼图分类、八枚按键与子类型、技能组、缺图与换图、招式库 / 准备 / 流程、经典版隔离')
 } finally {
   await disposeStatsDomHarness()
 }

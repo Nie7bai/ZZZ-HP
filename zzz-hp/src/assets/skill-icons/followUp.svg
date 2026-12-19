@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="trail" x1=".25" y1="0" x2=".76" y2="1">
+      <stop stop-color="#b4fffa"/>
+      <stop offset=".38" stop-color="#48f8ed"/>
+      <stop offset="1" stop-color="#16acff"/>
+    </linearGradient>
+  </defs>
+  <circle cx="50" cy="50" r="50" fill="#101012"/>
+  <g fill="url(#trail)">
+    <path fill-rule="evenodd" d="M50 4a46 46 0 1 0 0 92 46 46 0 0 0 0-92m0 7a39 39 0 1 1 0 78 39 39 0 0 1 0-78"/>
+    <path d="M19 30h17l16 20-23 20H13l23-20zM40 23h18l21 27-31 27H30l31-27z"/>
+  </g>
+</svg>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs>
+    <linearGradient id="fracture" x1=".28" y1="0" x2=".68" y2="1">
+      <stop stop-color="#ffd18a"/>
+      <stop offset=".36" stop-color="#ff8745"/>
+      <stop offset="1" stop-color="#ff354b"/>
+    </linearGradient>
+  </defs>
+  <circle cx="50" cy="50" r="50" fill="#101012"/>
+  <g fill="url(#fracture)">
+    <path d="M55 5A46 46 0 0 0 28 90l4-6a39 39 0 0 1 19-73zM45 95A46 46 0 0 0 72 10l-4 6a39 39 0 0 1-19 73z"/>
+    <path d="m49 17 7 3-23 36 15-2-10 21C26 65 21 51 21 30zM65 24l14 6c0 25-10 40-32 54l22-41-16 2z"/>
+  </g>
+</svg>
