@@ -225709,7 +225709,7 @@
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
                   "elementFilter": [
-                    "风"
+                    "火"
                   ],
                   "kind": "fixed",
                   "stat": "sharpenDmgBonus",
@@ -225778,7 +225778,7 @@
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
               "elementFilter": [
-                "风"
+                "火"
               ],
               "kind": "fixed",
               "stat": "sharpenDmgBonus",

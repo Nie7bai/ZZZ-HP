@@ -67,3 +67,16 @@ test('导入建表只在连接选定的库执行，不切回默认业务库', ()
   assert.ok(cli.indexOf('SELECT DATABASE() AS db') > 0)
   assert.ok(cli.indexOf('SELECT DATABASE() AS db') < cli.indexOf('await conn.query(sql)'))
 })
+
+test('蜃炎梦火精 1–5 的灼息锐化效果均限定火属性', () => {
+  const weapon = current.wengines.find((item) => item.id === 'Dragonfire_Mirage')
+  assert.equal(weapon.refinementBuffs.length, 5)
+  for (const [index, pack] of weapon.refinementBuffs.entries()) {
+    for (const effects of [pack.effects, pack.effectBlocks.flatMap((block) => block.effects)]) {
+      const sharpen = effects.filter((effect) => effect.stat === 'sharpenDmgBonus')
+      assert.equal(sharpen.length, 1, '精 ' + (index + 1))
+      assert.deepEqual(sharpen[0].elementFilter, ['火'], '精 ' + (index + 1))
+      assert.equal(sharpen[0].value, 10 + index * 1.5)
+    }
+  }
+})
