@@ -53,13 +53,29 @@ const weaponChipGroups = computed(() => [
 const optimizationOpen = ref(false)
 let budgetInitialized = false
 const optStart = ref<DamageComparisonOptimizationSettings['startFrom']>('reallocate')
-const optBudget = ref(30)
+const addedBudget = ref(1)
+const totalBudget = ref(30)
+const optBudget = computed({
+  get: () => optStart.value === 'append' ? addedBudget.value : totalBudget.value,
+  set(value: number) {
+    if (optStart.value === 'append') addedBudget.value = value
+    else totalBudget.value = value
+  },
+})
+const modeHelp = {
+  append: '保留现有配装，只分配新增的副词条。适合估算继续刷盘的收益。',
+  reallocate: '保留套装和主属性，替换原有副词条。适合比较相同预算下调整副词条的收益。',
+  rebuild: '按套装设置重选套装、4～6 号位主属性和副词条。适合比较各项独立配装后的表现。',
+}
+function budgetLabel(mode: keyof typeof modeHelp) {
+  return mode === 'append' ? '新增有效词条数' : '总词条预算'
+}
 const optimizationProgress = ref('')
 const useOptimization = computed(() => optimizationOpen.value)
 const optionPreset = computed(() => useOptimization.value ? props.affixPreset?.(selectedAgent.value, optStart.value) : null)
 function initializeBudget() {
   if (!optimizationOpen.value || budgetInitialized) return
-  optBudget.value = optionPreset.value?.budget ?? 30
+  totalBudget.value = optionPreset.value?.budget ?? 30
   budgetInitialized = true
 }
 const presetName = computed(() => AFFIX_SEARCH_PRESET_LABELS[optionPreset.value?.searchPreset ?? 'balanced'])
@@ -195,6 +211,7 @@ function clearSession() {
   configOpen.value = true
   optimizationOpen.value = false
   budgetInitialized = false
+  addedBudget.value = 1
   optStart.value = 'reallocate'
   defaultFlow.value = ''
   rows.value = []
@@ -367,7 +384,10 @@ async function start() {
       if (!result) return
       initialStatus[row.id] = { kind: 'done', result }
     } catch (error) {
-      initialStatus[row.id] = { kind: 'failed', reason: error instanceof Error ? error.message : '结算失败' }
+      const reason = error instanceof Error ? error.message : '结算失败'
+      const conflict = /^预算不足，主属性冲突占用 (\d+) 档$/.exec(reason)
+      initialStatus[row.id] = { kind: 'failed', reason: settings && conflict
+        ? `总预算 ${settings.budget} 条，主副属性冲突需占用 ${conflict[1]} 条。请增加总词条预算。` : reason }
     }
     if (mine !== runToken) return
     statuses.value = { ...initialStatus }
@@ -413,6 +433,23 @@ function toggleSlot(slot: number) {
 function allocationFor(id: string): OptimizedDamageComparisonResult | null {
   const item = report(id)
   return item && 'allocation' in item ? item as OptimizedDamageComparisonResult : null
+}
+function budgetSummary(id: string) {
+  const result = allocationFor(id)
+  const settings = reportSettings.value
+  if (!result || !settings) return ''
+  const { allocation, startFrom, totalBudget, fixedMainExtraCost } = result
+  const entries = [...settings.entries, ...settings.custom ?? []]
+  const subs = entries.filter(entry => entry.group === '副词条')
+  const count = subs.reduce((sum, entry) => sum + (allocation.rollsByEntryId[entry.id] ?? 0), 0)
+  if (startFrom === 'append') return `新增预算 ${totalBudget} 条 · 实际追加 ${count} 条 · 已用预算 ${allocation.usedRolls} 条`
+  // 重建的已用预算包含主副冲突，重新分配则单独返回该成本。
+  const used = allocation.usedRolls + fixedMainExtraCost
+  const subCost = subs.reduce((sum, entry) => sum +
+    (allocation.rollsByEntryId[entry.id] ?? 0) * Math.max(1, entry.rollCost), 0)
+  const conflict = startFrom === 'rebuild' ? used - subCost : fixedMainExtraCost
+  return `总预算 ${totalBudget} 条 · 冲突占用 ${conflict} 条 · 实际分配副词条 ${count} 条` +
+    (used < totalBudget ? ` · 未用预算 ${totalBudget - used} 条` : '')
 }
 function allocationNames(id: string) {
   const result = allocationFor(id)
@@ -527,15 +564,21 @@ function skillSummary(rowId: string) {
       <div v-if="affixPreset" class="comparison-affix-options">
         <label>
           <input v-model="optimizationOpen" type="checkbox" @change="initializeBudget">
-          逐项优化词条（试算）
+          逐项优化配装（试算）
         </label>
-        <template v-if="optimizationOpen">
+        <span v-if="!optimizationOpen">沿用当前配装，不重新分配词条。</span>
+        <template v-else>
           <label>求解方式
             <select v-model="optStart"><option value="append">追加词条</option><option value="reallocate">重新分配</option><option value="rebuild">重建配装</option></select>
           </label>
-          <label>总词条数 <input v-model.number="optBudget" type="number" min="1" max="60" step="1"></label>
-          <span v-if="optionPreset">{{ optionPreset.libraryName }} · {{ presetName }} · 属性约束 {{ optionPreset.attributeLimits?.length || 0 }} 项 · 共 {{ rows.length }} 项，仅用于本次报告</span>
-          <span>{{ optStart === 'rebuild' ? '重选套装与主副词条，四件套 / 两件套 · ' + optionPreset?.locks : '套装和主属性固定' }}</span>
+          <label>{{ budgetLabel(optStart) }} <input v-model.number="optBudget" type="number" min="1" max="60" step="1"></label>
+          <span v-if="optionPreset">{{ optionPreset.libraryName }} · {{ presetName }} · 属性约束 {{ optionPreset.attributeLimits?.length || 0 }} 项</span>
+          <div class="mode-guidance" aria-live="polite">
+            <div>{{ modeHelp[optStart] }}<template v-if="optStart === 'rebuild'"> 四件套 / 两件套 · {{ optionPreset?.locks }}</template></div>
+            <div v-if="optStart !== 'append'">先从总预算扣除主副属性冲突占用，每处 {{ optionPreset?.extraCost ?? 1 }} 条，可在配装分析中调整。</div>
+            <div v-if="!Number.isInteger(optBudget) || optBudget < 1 || optBudget > 60" class="notice">请输入 1～60 的整数。</div>
+            <div>共 {{ rows.length }} 项。每项只调整对比角色，以所选流程的全队总伤害为目标。结果仅用于本次报告。</div>
+          </div>
           <details v-if="optionPreset" class="report-breakdown">
             <summary>查看求解设置</summary>
             <p>在配装分析中修改。初筛 {{ optionPreset.initialCandidateThreshold }}，每组保底 {{ optionPreset.initialCandidateFloor }}，路线保留比例 {{ optionPreset.routeRetentionRatio }}，保留 {{ optionPreset.minRetainedRoutes }}～{{ optionPreset.maxRetainedRoutes }} 条。</p>
@@ -566,7 +609,8 @@ function skillSummary(rowId: string) {
 
     <div v-if="ranRows.length" class="comparison-report" aria-label="伤害对比报告">
       <div v-if="reportContext" class="report-context">
-        <strong>{{ reportContext.enemy }}</strong><span v-if="reportSettings"> · 各项独立求优（试算） · {{ theoryModeNames[reportSettings.startFrom] }} · {{ reportSettings.libraryName }} · {{ reportSettings.budget }} 条</span>
+        <strong>{{ reportContext.enemy }}</strong><span v-if="reportSettings"> · 各项独立求优（试算） · {{ theoryModeNames[reportSettings.startFrom] }} · {{ reportSettings.libraryName }} · {{ budgetLabel(reportSettings.startFrom) }} {{ reportSettings.budget }} 条</span>
+        <div v-if="reportSettings">各项分别按全队总伤害优化。较基准的变化包含配装调整的影响。切换查看范围只改变统计结果。</div>
         <ul>
           <li v-for="role in reportContext.roles" :key="role.name">
             {{ role.name }}{{ role.tested ? '（对比角色）' : '' }} · {{ role.tested && mode === 'rank' ? '影画按项' : `${role.rank} 影` }}
@@ -577,6 +621,7 @@ function skillSummary(rowId: string) {
         </ul>
       </div>
       <div class="comparison-actions" aria-label="报告查看范围">
+        <span>查看范围</span>
         <button type="button" :aria-pressed="scope.length === 0" @click="scope = []">全队</button>
         <button v-for="[slot, name] in teamNames" :key="slot" type="button" :aria-pressed="scope.includes(slot)" @click="toggleSlot(slot)">{{ name }}</button>
         <button type="button" @click="expanded = ranRows.filter(row => report(row.id)).map(row => row.id)">全部展开</button>
@@ -599,17 +644,15 @@ function skillSummary(rowId: string) {
             <span v-for="part in barSegments(report(row.id)!)" :key="part.slotIndex" :style="{ width: `${100 * part.total / maxTotal}%`, backgroundColor: segmentColors[part.slotIndex % segmentColors.length] }"></span>
           </div>
           <span v-if="report(row.id)?.panelNotice" class="notice">{{ report(row.id)?.panelNotice }}</span>
+          <div v-if="allocationFor(row.id)" class="budget-summary">{{ budgetSummary(row.id) }}</div>
           <button type="button" :aria-expanded="expanded.includes(row.id)" @click="toggleExpanded(row.id)">{{ expanded.includes(row.id) ? '收起' : '查看' }}事件详情</button>
           <template v-if="expanded.includes(row.id)">
             <p>面板：{{ report(row.id)?.sourceLabel }}<template v-if="!allocationFor(row.id)"> · 未求优</template></p>
             <details v-if="allocationFor(row.id)" class="report-breakdown">
               <summary>词条分配</summary>
               <p v-if="conditionSummary(allocationFor(row.id))">{{ conditionSummary(allocationFor(row.id)) }}</p>
-              <p>已用 {{ (allocationFor(row.id)?.allocation.usedRolls ?? 0) + (allocationFor(row.id)?.fixedMainExtraCost ?? 0) }} / {{ allocationFor(row.id)?.totalBudget }} 条
-                <template v-if="allocationFor(row.id)?.fixedMainExtraCost"> · 主属性额外成本 {{ allocationFor(row.id)?.fixedMainExtraCost }} 条</template>
-              </p>
               <p v-if="allocationFor(row.id)?.sets">{{ allocationFor(row.id)?.sets }}</p>
-              <p>{{ allocationNames(row.id) || '未追加词条' }}</p>
+              <p>{{ allocationNames(row.id) || '未分配副词条' }}</p>
             </details>
             <details class="report-breakdown">
               <summary>伤害构成</summary>
@@ -663,6 +706,8 @@ function skillSummary(rowId: string) {
 .comparison-controls label, .comparison-actions label { display: inline-flex; gap: 0.3rem; align-items: center; max-width: 100%; }
 .rank-selector, .comparison-row { width: 100%; }
 .comparison-affix-options { display: flex; align-items: center; flex-wrap: wrap; width: 100%; gap: 0.5em; padding-top: 0.5em; }
+.mode-guidance { flex-basis: 100%; line-height: 1.6; }
+.budget-summary { font-size: 0.92em; line-height: 1.6; }
 .comparison-affix-options input[type='number'] { max-width: 5em; }
 .comparison-row strong { min-width: 3em; overflow-wrap: anywhere; }
 .fixed-comparison select, .fixed-comparison button { font: inherit; color: inherit; background: transparent; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 0.3rem; padding: 0.25rem 0.5rem; max-width: 100%; }

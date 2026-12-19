@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { mountCalculatorComponent, disposeStatsDomHarness } from './_skillFlowStatsDomHarness.mjs'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { createEmptyBuffEffect, packFromBlocks } from '../src/utils/buffEffect.ts'
-import { createEmptySelfTeamBuffs, createEmptyWengineAdvancedStats } from '../src/utils/calculatorUi.ts'
+import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
+import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
+import { createDefaultAffixDriveDiscMainStats, createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
+import { createEmptyBuffStatModifiers, createEmptySelfTeamBuffs, createEmptyWengineAdvancedStats } from '../src/utils/calculatorUi.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 
@@ -96,9 +99,33 @@ try {
   const start = view.one('.comparison-affix-options select')
   assert.equal(start.options.length, 3)
   assert.equal(start.value, 'reallocate')
-  start.value = 'append'
-  start.dispatchEvent(new Event('change', { bubbles: true }))
-  await view.settle()
+  const budget = view.one('.comparison-affix-options input[type="number"]')
+  async function changeMode(value) {
+    start.value = value
+    start.dispatchEvent(new Event('change', { bubbles: true }))
+    await view.settle()
+  }
+  async function editBudget(value) {
+    budget.value = String(value)
+    budget.dispatchEvent(new Event('input', { bubbles: true }))
+    await view.settle()
+  }
+  assert.equal(budget.value, '5')
+  assert.match(view.text(), /总词条预算/)
+  await changeMode('append')
+  assert.equal(budget.value, '1')
+  assert.match(view.text(), /新增有效词条数/)
+  await editBudget(0)
+  assert.ok(view.one('.primary').disabled)
+  await editBudget(5)
+  await changeMode('rebuild')
+  assert.equal(budget.value, '5')
+  await editBudget(28)
+  await changeMode('reallocate')
+  assert.equal(budget.value, '28')
+  await changeMode('append')
+  assert.equal(budget.value, '5')
+  assert.match(view.text(), /全队总伤害/)
   await select(1, 'rank')
   const other = view.all('.comparison-row select')[1]
   other.value = 'b'
@@ -114,6 +141,11 @@ try {
   await select(1, 'refine')
   assert.equal(view.one('.comparison-affix-options select').value, 'append')
   await run('a', 1, 50)
+  assert.match(view.one('.budget-summary').textContent, /新增预算 5 条 · 实际追加 5 条/)
+  await changeMode('rebuild')
+  assert.equal(budget.value, '28')
+  assert.match(view.one('.budget-summary').textContent, /新增预算 5 条/)
+  await changeMode('append')
   view.one('.comparison-affix-options input').click()
   await view.settle()
   assert.equal(view.all('select').length, 3, 'one common flow, no per-row flow or baseline selector')
@@ -190,6 +222,58 @@ try {
   await select(1, 'rank')
   assert.equal(view.all('.rank-selector input').length, 7)
   console.log('PASS real comparison component: fixed weapon and flow, all 5 refinements vs refine 1, numeric parity, safe mode switches')
+
+  const equipped = structuredClone(inputs)
+  const ctx = equipped.context
+  ctx.driveDiscs = ['A', 'B'].map(id => ({
+    id, name: id, twoPieceMods: createEmptyBuffStatModifiers(), twoPieceEffects: [], fourPieceBuffs: { effects: [] },
+  }))
+  const slot = ctx.teamSlots[0]
+  Object.assign(slot, { fourPieceDriveDiscId: 'A', twoPieceDriveDiscId: 'B' })
+  const source = { active: 'affixDerived', affixCounts: createEmptyAffixCounts(),
+    affixDriveDiscMainStats: createDefaultAffixDriveDiscMainStats() }
+  source.affixDerivedPanel = computeExternalPanelFromTeamSlot({ ...ctx, slot, overrideAffix: source })
+  equipped.panelSources.owner = source
+  ctx.activeSlotPanels = { ...ctx.activeSlotPanels, owner: source.affixDerivedPanel }
+  const entries = createGameAffixLibraryEntries()
+  const trial = await mountCalculatorComponent('FixedDamageComparison', {
+    open: true, session: 1, suspended: false, activeSlot: 0, activeFlow: 'a',
+    roles: [role], wengines: [weapon], flows: [{ id: 'a', name: '原版' }],
+    fingerprint: () => 'fixed', capture: () => equipped,
+    affixPreset: () => ({ libraryName: '游戏默认', entries, budget: 1, extraCost: 2, searchPreset: 'fast' }),
+  })
+  try {
+    for (const box of trial.all('.rank-selector input').slice(1)) box.click()
+    trial.one('.comparison-affix-options input').click()
+    await trial.settle()
+    async function calculate() {
+      trial.one('.primary').click()
+      await trial.settle()
+      for (let i = 0; i < 300 && !trial.all('.primary').length; i++) {
+        await new Promise(resolve => setTimeout(resolve, 10))
+        await trial.settle()
+      }
+      return trial.one('.result-card').textContent
+    }
+    assert.match(await calculate(), /总预算 1 条，主副属性冲突需占用 6 条/)
+    const total = trial.one('.comparison-affix-options input[type="number"]')
+    total.value = '6'
+    total.dispatchEvent(new Event('input', { bubbles: true }))
+    await trial.settle()
+    assert.match(await calculate(), /总预算 6 条 · 冲突占用 6 条 · 实际分配副词条 0 条/)
+    const mode = trial.one('.comparison-affix-options select')
+    mode.value = 'rebuild'
+    mode.dispatchEvent(new Event('change', { bubbles: true }))
+    await trial.settle()
+    const summary = await calculate()
+    const match = summary.match(/总预算 6 条 · 冲突占用 (\d+) 条 · 实际分配副词条 (\d+) 条/)
+    assert.ok(match, summary)
+    assert.equal(Number(match[1]) + Number(match[2]), 6)
+    assert.equal(Number(match[1]) % 2, 0)
+    console.log('PASS comparison budget, configurable conflict cost, zero substats and rebuild accounting')
+  } finally {
+    trial.unmount()
+  }
 } finally {
   view.unmount()
   await disposeStatsDomHarness()
