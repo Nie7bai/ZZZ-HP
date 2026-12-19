@@ -14,13 +14,79 @@
 }
 .arcade-entry span { padding: 2px 8px; border-radius: 12px; color: #111; background: #ffe227; font-style: italic }
 .calculator-page .arcade-entry:hover { border-color: #ecc325 }
-main.calculator-page.calc-arcade {
+
+/* 1E 的说明、数值来源和下拉菜单共用一套浮层外观。挂到 body 的浮层也要继承。 */
+:where(.calc-arcade, .arc-scheme-library, .arc-equip, body:has(.calc-arcade)) {
   --arc-yellow: #ffe425;
+  --arc-solid: linear-gradient(170deg, #fff583 0 23%, #ffe323 24% 80%, #ffce04 81%);
+  --arc-display: "Archivo Black", "Microsoft YaHei", sans-serif;
+  --arc-popup-bg: #1c1e21;
+  --arc-popup-text: #f6f6f3;
+  --arc-popup-border: 2px solid var(--arc-yellow);
+  --arc-popup-radius: 16px;
+  --arc-popup-shadow: 0 0 0 2px #090a0c, 0 9px 28px #0007;
+  --arc-popup-hover: #43464b;
+  --arc-popup-selected-text: #141518;
+  --arc-popup-item-radius: 11px;
+}
+body:has(.calc-arcade) :is(.info-tip, .stat-value-tip, .variant-menu, .arc-scheme-library .scheme-toolbar-menu-panel, .calculator-workspace .preset-combo__menu) {
+  background: var(--arc-popup-bg) !important;
+  color: var(--arc-popup-text) !important;
+  border: var(--arc-popup-border) !important;
+  border-radius: var(--arc-popup-radius);
+  box-shadow: var(--arc-popup-shadow) !important;
+}
+body:has(.calc-arcade) :is(.info-tip:not(.info-tip--below), .stat-value-tip)::after { border-top-color: var(--arc-yellow) !important }
+body:has(.calc-arcade) .info-tip--below::after { border-bottom-color: var(--arc-yellow) !important }
+body:has(.calc-arcade) :is(.info-tip, .stat-value-tip) :is(.tip-title, .tip-label, .info-tip-title),
+body:has(.calc-arcade) .info-tip-list li::marker { color: var(--arc-yellow) !important }
+body:has(.calc-arcade) :is(.info-tip, .stat-value-tip) :is(.tip-items, .tip-items li, .info-tip-text, .info-tip-list li, .sf-rec-tip-name, .sf-rec-tip-record) { color: var(--arc-popup-text) !important }
+
+/* 自绘的下拉列表和操作菜单沿用同一套选中与悬停色。 */
+.calc-arcade .calculator-workspace .preset-combo__menu li { color: var(--arc-popup-text) !important; border-radius: var(--arc-popup-item-radius) }
+.calc-arcade .calculator-workspace .preset-combo__menu li:hover,
+body:has(.calc-arcade) .variant-menu button:is(:hover, :focus-visible):not(:disabled) { background: var(--arc-popup-hover) !important }
+.calc-arcade .calculator-workspace .preset-combo__menu li.is-active { color: var(--arc-popup-selected-text) !important; background: var(--arc-solid) !important }
+body:has(.calc-arcade) .variant-menu .variant-danger { color: #ffadad }
+
+/* 仅定制单选下拉框。保留浏览器的定位、键盘操作和不支持时的系统菜单。 */
+@supports (appearance: base-select) {
+  /* 覆盖 base-select 的默认最小高度和内边距，各模块自己的尺寸优先。 */
+  :where(body:has(.calc-arcade) select:not([multiple], [size]:not([size="1"]), #flow-records *)) {
+    min-height: 0; padding: 0; font-size: 13px; line-height: 17px; align-items: center;
+    white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+  }
+  body:has(.calc-arcade) select:not([multiple], [size]:not([size="1"])) {
+    appearance: base-select;
+    &::picker-icon {
+      content: ''; width: 7px; height: 7px; flex: none; margin: -3px 3px 0 auto;
+      border-right: 2px solid; border-bottom: 2px solid; transform: rotate(45deg);
+    }
+    &:open::picker-icon { transform: rotate(225deg); margin-top: 3px }
+    &::picker(select) {
+      appearance: base-select;
+      margin-block: 6px; margin-inline-end: 6px; padding: 5px;
+      min-width: min(162px,90vw); width: max-content; max-width: min(480px,92vw);
+      max-height: min(350px,48dvh); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
+      background: var(--arc-popup-bg); color: var(--arc-popup-text);
+      border: var(--arc-popup-border); border-radius: var(--arc-popup-radius); box-shadow: var(--arc-popup-shadow);
+    }
+    & option {
+      display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 8px 12px;
+      font: 750 13px/1.45 "Inter","Microsoft YaHei",sans-serif; border-radius: var(--arc-popup-item-radius);
+      background: transparent; color: var(--arc-popup-text); white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+    }
+    & option::checkmark { order: 1; margin-left: auto; font-weight: 900 }
+    & option:is(:hover,:focus-visible) { background: var(--arc-popup-hover); outline: 1px solid var(--arc-yellow); outline-offset: -2px; box-shadow: none }
+    & option:checked { background: var(--arc-solid); color: var(--arc-popup-selected-text) }
+    & option:disabled { color: #979b9f; background: #26282b; cursor: default }
+  }
+}
+
+main.calculator-page.calc-arcade {
   --arc-black: #101113;
   --arc-rim: #080909;
-  --arc-solid: linear-gradient(170deg, #fff583 0 23%, #ffe323 24% 80%, #ffce04 81%);
   --arc-steel: linear-gradient(135deg, #36383b, #1d1e20);
-  --arc-display: "Archivo Black", "Microsoft YaHei", sans-serif;
   --arc-pad: clamp(12px, 1.5vw, 26px);
   display: block;
   height: 100vh;

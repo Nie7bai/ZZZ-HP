@@ -7,9 +7,6 @@
   --arc-shadow: 0 4px #08090a, inset 0 -4px #090a0b23;
   --arc-rule: #181a1d25;
   --arc-ink: #17191c;
-  --arc-yellow: #ffe425;
-  --arc-solid: linear-gradient(170deg,#fff583 0 23%,#ffe323 24% 80%,#ffce04 81%);
-  --arc-display: "Archivo Black","Microsoft YaHei",sans-serif;
   --arc-panel-edge: 2px solid #26272a;
   --arc-panel-shadow: 0 2px #151619;
   --arc-secondary: #505359;
@@ -483,13 +480,7 @@
 .calc-arcade #flow-records .arc-layer .sf-cross p { color: #595d64; font-size: 13px; margin-bottom: 12px }
 .calc-arcade #flow-records .arc-layer .sf-cross button { color: var(--arc-ink); padding: 8px; font-weight: 800; border-radius: 10px; background: #2224270a }
 .calc-arcade #flow-records .arc-layer .sf-cross button:is(:hover,[aria-pressed="true"]) { color: #141517; background: var(--arc-solid) }
-/* 浮层可落在深色标题或浅色表格上，用同一圈亮色描边和深色外轮廓。 */
-body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) {
-  background: #1c1e21 !important; color: #f6f6f3 !important; border: 2px solid #ffe425 !important;
-  box-shadow: 0 0 0 2px #090a0c,0 9px 28px #0007 !important; border-radius: 16px; font-weight: 550; line-height: 1.6;
-}
-body:has(.calc-arcade [data-section="stat"]) :is(.info-tip:not(.info-tip--below),.stat-value-tip)::after { border-top-color: #ffe425 !important }
-body:has(.calc-arcade [data-section="stat"]) .info-tip--below::after { border-bottom-color: #ffe425 !important }
+body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) { font-weight: 550; line-height: 1.6 }
 body:has(.calc-arcade [data-section="stat"]) .info-tip:has(.arc-tip-guide) {
   padding: 14px 17px; gap: 10px; font-size: 13px; font-style: normal; white-space: normal;
 }
@@ -509,8 +500,6 @@ body:has(.calc-arcade [data-section="stat"]) .info-tip .info-tip-title { font-si
 .arc-scheme-library .info-tip-host .info-tip-dot:is(:hover,:focus-visible,[aria-expanded="true"]) {
   background: var(--arc-yellow); color: #111315; border-color: #131416; box-shadow: 0 0 0 1px var(--arc-yellow); opacity: 1;
 }
-body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(.tip-title,.tip-label,.info-tip-title) { color: #ffe425 !important }
-body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(.tip-items,.tip-items li,.info-tip-text,.sf-rec-tip-name,.sf-rec-tip-record) { color: white !important }
 
 /* 方案库和音擎选择器 Teleport 到 body，使用调用方传入的 1E 标记。 */
 :is(.arc-scheme-library,.arc-equip) {
@@ -565,10 +554,12 @@ body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(
 .arc-scheme-library :is(.scheme-confirm-msg,.scheme-meta,.dir-title,.scheme-stats,.scheme-time,.scheme-team,.bc-count,.scheme-breadcrumb,.scheme-lock,.scheme-loaded-main,.history-empty,.field-input,.scheme-lib-tab .tab-count) { color: #4b5057 !important }
 .arc-scheme-library :is(.scheme-confirm-hl,.scheme-name,.bc-seg.current,.batch-count) { color: #191a1d !important; font-weight: 900 }
 .arc-scheme-library .scheme-lib-tab:not(.active) .tab-count { color: #fff !important }
-.arc-scheme-library :is(.scheme-batch,.scheme-toolbar-menu-panel,.scheme-conflict-banner,.scheme-quarantine) {
+.arc-scheme-library :is(.scheme-batch,.scheme-conflict-banner,.scheme-quarantine) {
   border-radius: 15px; color: #222326 !important; background: #f9f9f6 !important; border: var(--arc-panel-edge) !important;
 }
-.arc-scheme-library .scheme-toolbar-menu-panel { box-shadow: 0 5px 18px #0004; padding: 12px }
+.arc-scheme-library .scheme-toolbar-menu-panel { padding: 12px }
+.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .scheme-lock .lock-text { color: var(--arc-popup-text) !important }
+.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .scheme-lock.on .lock-text { color: #8fe0a8 !important }
 .arc-scheme-library :is(.scheme-dir-card,.scheme-card) {
   background: #fffefa !important; border: var(--arc-panel-edge) !important; border-radius: 16px;
   box-shadow: var(--arc-panel-shadow); padding: 13px; color: #191a1c !important;
@@ -817,31 +808,11 @@ body:has(.calc-arcade [data-section="stat"]) :is(.info-tip,.stat-value-tip) :is(
   outline: none; box-shadow: 0 0 0 2px var(--arc-yellow),0 0 0 3px #18191b;
 }
 @supports (appearance: base-select) {
-  .calc-arcade #flow-records select, .calc-arcade #flow-records select::picker(select) { appearance: base-select }
   .calc-arcade #flow-records select {
     align-items: center; white-space: nowrap; overflow: hidden; line-height: 1.4;
   }
-  .calc-arcade #flow-records select::picker-icon {
-    content: ''; width: 7px; height: 7px; flex: none; margin: -3px 3px 0 6px;
-    border-right: 2px solid; border-bottom: 2px solid; transform: rotate(45deg);
-  }
-  .calc-arcade #flow-records select:open::picker-icon { transform: rotate(225deg); margin-top: 3px }
+  .calc-arcade #flow-records select::picker-icon { margin-left: 6px }
   .calc-arcade #flow-records .arc-flow-picker select::picker-icon { display: none }
-  .calc-arcade #flow-records select::picker(select) {
-    margin-block: 6px; padding: 5px; border: var(--arc-edge); border-radius: 17px;
-    min-width: min(162px,90vw); width: max-content; max-width: min(480px,92vw);
-    max-height: min(350px,48dvh); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin;
-    background: #202225; color: #fff; box-shadow: 0 3px #080909,0 12px 28px #0005;
-  }
-  .calc-arcade #flow-records select option {
-    display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 8px 12px;
-    font: 750 13px/1.45 "Inter","Microsoft YaHei",sans-serif; border-radius: 11px;
-    color: #fff; white-space: normal; overflow-wrap: anywhere; cursor: pointer;
-  }
-  .calc-arcade #flow-records option::checkmark { order: 1; margin-left: auto; font-weight: 900 }
-  .calc-arcade #flow-records option:is(:hover,:focus-visible) { background: #43464b; outline: 1px solid #ffea57; outline-offset: -2px; box-shadow: none }
-  .calc-arcade #flow-records option:checked { background: var(--arc-solid); color: #141518 }
-  .calc-arcade #flow-records option:disabled { color: #979b9f; background: #26282b; cursor: default }
 }
 .calc-arcade #flow-records input[type="checkbox"], .arc-scheme-library .scheme-check {
   appearance: none; flex: none; width: 15px; height: 15px; margin: 0 3px 0 0;
