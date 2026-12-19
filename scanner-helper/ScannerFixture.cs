@@ -8,6 +8,17 @@ internal static class ScannerFixture
 {
     public static int Main(string[] args)
     {
+        string self = Process.GetCurrentProcess().MainModule.FileName;
+        if (args.Length == 2 && args[0] == "check-report")
+        {
+            Console.WriteLine(DiscHelper.Failure(args[1]));
+            return ScannerSetup.CheckRuntime() ? 0 : 1;
+        }
+        if (args.Length == 2 && args[0] == "worker")
+        {
+            DiscHelper.RunWorker(args[1], self, () => true);
+            return 0;
+        }
         if (args.Length == 1 && args[0] == "--test-download")
         {
             var cache = Path.Combine(Path.GetTempPath(), "hp-ocr-network-" + Guid.NewGuid().ToString("N"));
@@ -23,7 +34,14 @@ internal static class ScannerFixture
             System.Text.RegularExpressions.Regex.IsMatch(args[1], @"\A[a-f0-9]{64}\z"))
         {
             DiscHelper.Serve(args[1], Process.GetCurrentProcess().MainModule.FileName,
-                (origin, client) => origin == "http://localhost:5173" && Environment.GetEnvironmentVariable("FIXTURE_MODE") != "deny");
+                (origin, client) => origin == "http://localhost:5173" && Environment.GetEnvironmentVariable("FIXTURE_MODE") != "deny",
+                id => {
+                    var scenario = Environment.GetEnvironmentVariable("FIXTURE_MODE");
+                    if (scenario == "decline") throw new System.ComponentModel.Win32Exception(1223);
+                    var start = new ProcessStartInfo(self, "worker " + id) { UseShellExecute=false, CreateNoWindow=true };
+                    start.EnvironmentVariables["FIXTURE_MODE"] = scenario == "repeat" ? "repeat" : "ok";
+                    return Process.Start(start);
+                });
             return 0;
         }
         if (String.Join(" ",args) != "--scan-once --rarities S --max-items 0") return 3;
@@ -31,6 +49,13 @@ internal static class ScannerFixture
         string root = Environment.GetEnvironmentVariable("ZZZ_SCANNER_OUTPUT_ROOT");
         if (String.IsNullOrEmpty(root)) return 4;
         Directory.CreateDirectory(root);
+        if (mode=="retry" || mode=="decline" || mode=="repeat" || mode=="visited")
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(root,"fixture")).FullName;
+            File.WriteAllText(Path.Combine(folder,"scan-once-result.json"),
+                "{\"Error\":\"ScannerElevationRequiredException\",\"Visited\": " + (mode=="visited" ? 1 : 0) + "}");
+            return 1;
+        }
         File.WriteAllText(Path.Combine(root, "pid.txt"), Process.GetCurrentProcess().Id.ToString());
         Console.WriteLine("progress=fixture; completed=1; failed=0");
         Thread.Sleep(mode=="slow" ? 30000 : 1500);

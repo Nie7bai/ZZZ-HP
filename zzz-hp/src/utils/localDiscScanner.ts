@@ -1,6 +1,10 @@
 const failures: Record<string, string> = {
   cancel: '扫描已取消，仓库未变更。',
   busy: '已有扫描任务正在运行，请等待结束后重试。',
+  'uac-cancel': '已取消 Windows 授权，未开始扫描。可用普通权限启动游戏后重试。',
+  permission:
+    '游戏权限高于扫描器，无法操作游戏。请用普通权限启动游戏，或重新扫描并允许本次 Windows 授权。',
+  integrity: '扫描组件校验失败，请重新运行最新版扫盘助手修复后重试。',
   missing: '扫描组件缺失，请重新运行扫盘助手自动修复。',
   'launch-error': '扫描器未能启动，请检查解压目录和运行权限。',
   failed: '扫描未完整成功，未自动导入。请核对游戏窗口、仓库排序和扫描器日志。',
@@ -38,6 +42,8 @@ export async function readScanResponse(
           continue
         }
         if (line === 'confirm') status('请在助手窗口核对网站地址，允许本次扫描。')
+        else if (line === 'elevation')
+          status('游戏权限较高，请核对 Windows 授权窗口。允许后将自动重试一次。')
         else if (/^progress \d{1,6}$/.test(line))
           status('扫描中 · 已识别 ' + line.slice(9) + ' 张 · 按 F8 停止')
         else if (/^result \d{1,8}$/.test(line)) {

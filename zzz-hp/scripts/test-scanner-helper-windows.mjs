@@ -38,7 +38,17 @@ const realFetch = globalThis.fetch
 const origin = 'http://localhost:5173'
 globalThis.fetch = (url, init) => realFetch(url, { ...init, headers: { Origin: origin } })
 const db = inventoryStorage(new IDBFactory())
-for (const mode of ['ok', 'deny', 'failed', 'empty', 'slow']) {
+for (const mode of [
+  'ok',
+  'deny',
+  'failed',
+  'empty',
+  'slow',
+  'retry',
+  'decline',
+  'repeat',
+  'visited',
+]) {
   let finished
   globalThis.window = {
     isSecureContext: true,
@@ -61,7 +71,11 @@ for (const mode of ['ok', 'deny', 'failed', 'empty', 'slow']) {
     phases.push(status)
     if (mode === 'slow' && status.includes('已识别 1')) controller.abort()
   })
-  if (mode === 'ok') {
+  if (mode === 'retry') {
+    const text = await request
+    assert.equal(JSON.parse(text)[0].名称, '折枝剑歌')
+    assert.equal(phases.filter((s) => s.includes('游戏权限较高')).length, 1)
+  } else if (mode === 'ok') {
     const text = await request
     const catalog = [{ name: '折枝剑歌', id: 'SuitBranch&BladeSong' }]
     const preview = previewScannerFile(text, catalog, [])
@@ -74,7 +88,15 @@ for (const mode of ['ok', 'deny', 'failed', 'empty', 'slow']) {
   } else {
     await assert.rejects(
       request,
-      { deny: /已取消/, failed: /未完整成功/, empty: /没有完整/, slow: /abort/i }[mode],
+      {
+        deny: /已取消/,
+        failed: /未完整成功/,
+        empty: /没有完整/,
+        slow: /abort/i,
+        decline: /取消 Windows 授权/,
+        repeat: /游戏权限高于/,
+        visited: /未完整成功/,
+      }[mode],
     )
   }
   assert.deepEqual(await finished, [0, null])

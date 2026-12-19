@@ -2,6 +2,8 @@ using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.IO.Pipes;
+using System.Security.Principal;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -32,6 +34,11 @@ internal static class DiscHelper
                 catch (Exception error) { Console.Error.WriteLine(error.Message); Environment.ExitCode = 1; }
                 return;
             }
+            if (args.Length == 2 && args[0] == "--scan-worker" && Regex.IsMatch(args[1], @"\A[a-f0-9]{32}\z"))
+            {
+                RunWorker(args[1], ScannerSetup.ScannerPath, ScannerSetup.CheckRuntime);
+                return;
+            }
             if (args.Length != 1) return;
             var match = Regex.Match(args[0], @"\Azzz-hp-scan://start/([a-f0-9]{64})/?\z");
             if (!match.Success) return;
@@ -51,7 +58,7 @@ internal static class DiscHelper
     }
 
     // One short-lived listener per browser launch. No API for paths, CLI flags or saved scans.
-    internal static void Serve(string ticket, string scanner, Func<string,TcpClient,bool> confirm)
+    internal static void Serve(string ticket, string scanner, Func<string,TcpClient,bool> confirm, Func<string,Process> launch = null)
     {
         var listener = new TcpListener(IPAddress.Loopback, Port);
         listener.ExclusiveAddressUse = true;
@@ -88,7 +95,7 @@ internal static class DiscHelper
                         Write(stream, "confirm\n");
                         if (!ValidScanner(scanner)) { Write(stream, "missing\n"); return; }
                         if (!confirm(origin, client)) { Write(stream, "cancel\n"); return; }
-                        if (!Disconnected(client)) Scan(client, scanner);
+                        if (!Disconnected(client)) Scan(client, scanner, launch ?? LaunchWorker);
                         return;
                     }
                     catch (IOException) { if (accepted) return; }
@@ -136,8 +143,8 @@ internal static class DiscHelper
         {
             form.Controls.Add(new Label { Left = 18, Top = 15, Width = 460, Text = "仅允许你信任的仓库网页读取本次扫描结果，请核对地址。" });
             form.Controls.Add(new TextBox { Left = 18, Top = 41, Width = 450, ReadOnly = true, Text = origin });
-            form.Controls.Add(new Label { Left = 18, Top = 78, Width = 460, Height = 46,
-                Text = "请先打开游戏驱动盘仓库。扫描将占用鼠标和前台窗口。\n按 F8 中止。取消或关闭网页不会导入数据。" });
+            form.Controls.Add(new Label { Left = 18, Top = 78, Width = 460, Height = 52,
+                Text = "请打开游戏驱动盘仓库。扫描会占用鼠标和前台，F8 停止。\n若游戏权限较高，Windows 会请求本次扫描授权。" });
             var cancel = new Button { Left = 249, Top = 132, Width = 90, Height = 32, Text = "取消", DialogResult = DialogResult.Cancel };
             form.Controls.Add(cancel);
             form.CancelButton = cancel;
@@ -154,11 +161,111 @@ internal static class DiscHelper
     [DllImport("user32.dll")]
     static extern short GetAsyncKeyState(int key);
 
-    static void Scan(TcpClient client, string scanner)
+    static string JobRoot(string scanner, string id)
+    {
+        return Path.Combine(Path.GetDirectoryName(scanner), "Scans", "HP-" + id);
+    }
+
+    internal static string Failure(string root)
+    {
+        var dirs = Directory.Exists(root) ? Directory.GetDirectories(root) : new string[0];
+        if (dirs.Length != 1) return "failed";
+        var report = new FileInfo(Path.Combine(dirs[0], "scan-once-result.json"));
+        if (!report.Exists || report.Length > 65536) return "failed";
+        var text = File.ReadAllText(report.FullName);
+        if (text.Contains("ScannerElevationRequiredException") &&
+            Regex.IsMatch(text, @"""Visited""\s*:\s*0\s*[,}]")) return "permission";
+        return "failed";
+    }
+
+    static Process LaunchWorker(string id)
+    {
+        return Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--scan-worker " + id) {
+            UseShellExecute = true, Verb = "runas"
+        });
+    }
+
+    // Only the one-shot worker needs Windows consent. No HTTP listener or path arguments there.
+    internal static void RunWorker(string id, string scanner, Func<bool> verify)
+    {
+        using (var pipe = new NamedPipeClientStream(".", "ZZZ-HP-" + id, PipeDirection.InOut,
+            PipeOptions.Asynchronous, TokenImpersonationLevel.Identification))
+        {
+            pipe.Connect(5000);
+            if (pipe.ReadByte() != 1) return;
+            var ended = pipe.ReadAsync(new byte[1], 0, 1);
+            using (var writer = new StreamWriter(pipe, Utf8) { AutoFlush = true })
+            {
+                if (!verify()) { writer.WriteLine("integrity"); return; }
+                if (ended.IsCompleted) return;
+                writer.WriteLine(RunOnce(scanner, JobRoot(scanner,id), () => ended.IsCompleted, writer.WriteLine));
+            }
+        }
+    }
+
+    static string Retry(TcpClient client, string id, Func<string,Process> launch)
+    {
+        using (var pipe = new NamedPipeServerStream("ZZZ-HP-" + id, PipeDirection.InOut, 1,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
+        {
+            var connection = pipe.BeginWaitForConnection(null, null);
+            Process worker;
+            try { worker = launch(id); }
+            catch (System.ComponentModel.Win32Exception ex) { return ex.NativeErrorCode == 1223 ? "uac-cancel" : "permission"; }
+            if (worker == null) return "permission";
+            using (worker)
+            {
+                if (!connection.AsyncWaitHandle.WaitOne(8000)) return "permission";
+                pipe.EndWaitForConnection(connection);
+                if (Disconnected(client)) return "cancel";
+                pipe.WriteByte(1);
+                using (var reader = new StreamReader(pipe, Utf8))
+                {
+                    while (true)
+                    {
+                        var read = reader.ReadLineAsync();
+                        while (!read.IsCompleted)
+                        {
+                            if (Disconnected(client)) return "cancel";
+                            Thread.Sleep(80);
+                        }
+                        string line = read.GetAwaiter().GetResult();
+                        if (line == null) return "permission";
+                        if (!Regex.IsMatch(line, @"^progress [0-9]{1,6}$")) return line;
+                        Write(client.GetStream(), line + "\n");
+                    }
+                }
+            }
+        }
+    }
+
+    static void Scan(TcpClient client, string scanner, Func<string,Process> launch)
     {
         var stream = client.GetStream();
+        string root = JobRoot(scanner, Guid.NewGuid().ToString("N"));
+        var result = RunOnce(scanner, root, () => Disconnected(client), line => Write(stream,line+"\n"));
+        if (result == "permission" && !Disconnected(client))
+        {
+            string id = Guid.NewGuid().ToString("N");
+            root = JobRoot(scanner, id);
+            Write(stream, "elevation\n");
+            result = Retry(client, id, launch);
+        }
+        if (result != "ok") { Write(stream, result + "\n"); return; }
+        var dirs = Directory.Exists(root) ? Directory.GetDirectories(root) : new string[0];
+        if (dirs.Length != 1) { Write(stream, "no-export\n"); return; }
+        var file = new FileInfo(Path.Combine(dirs[0], "export.json"));
+        if (!file.Exists || file.Length == 0 || file.Length > 16777216 ||
+            (file.Attributes & FileAttributes.ReparsePoint) != 0)
+        { Write(stream, "no-export\n"); return; }
+        var data = File.ReadAllBytes(file.FullName);
+        Write(stream, "result " + data.Length + "\n");
+        stream.Write(data, 0, data.Length);
+    }
+
+    static string RunOnce(string scanner, string root, Func<bool> stopped, Action<string> progress)
+    {
         string directory = Path.GetDirectoryName(scanner);
-        string root = Path.Combine(directory, "Scans", "HP-" + Guid.NewGuid().ToString("N"));
         var start = new ProcessStartInfo(scanner, "--scan-once --rarities S --max-items 0") {
             UseShellExecute = false, WorkingDirectory = directory, CreateNoWindow = true,
             RedirectStandardOutput = true
@@ -173,41 +280,25 @@ internal static class DiscHelper
                 if (match.Success) Interlocked.Exchange(ref completed, Int32.Parse(match.Groups[1].Value));
             };
             try { process.Start(); }
-            catch (System.ComponentModel.Win32Exception) { Write(stream, "launch-error\n"); return; }
+            catch (System.ComponentModel.Win32Exception) { return "launch-error"; }
             try
             {
                 process.BeginOutputReadLine();
                 var timer = Stopwatch.StartNew();
                 var heartbeat = Stopwatch.StartNew();
-                Write(stream, "progress 0\n");
+                progress("progress 0");
                 while (!process.WaitForExit(75))
                 {
-                    if (Disconnected(client)) return;
-                    if (GetAsyncKeyState((int)Keys.F8) < 0 || timer.Elapsed.TotalHours >= 1)
-                    {
-                        Write(stream, "cancel\n");
-                        return;
-                    }
+                    if (stopped() || GetAsyncKeyState((int)Keys.F8) < 0 || timer.Elapsed.TotalHours >= 1)
+                        return "cancel";
                     if (heartbeat.ElapsedMilliseconds >= 1000)
                     {
-                        Write(stream, "progress " + Volatile.Read(ref completed) + "\n");
+                        progress("progress " + Volatile.Read(ref completed));
                         heartbeat.Restart();
                     }
                 }
-                if (process.ExitCode != 0)
-                {
-                    Write(stream, process.ExitCode == 73 ? "busy\n" : "failed\n");
-                    return;
-                }
-                var dirs = Directory.Exists(root) ? Directory.GetDirectories(root) : new string[0];
-                if (dirs.Length != 1) { Write(stream, "no-export\n"); return; }
-                var file = new FileInfo(Path.Combine(dirs[0], "export.json"));
-                if (!file.Exists || file.Length == 0 || file.Length > 16777216 ||
-                    (file.Attributes & FileAttributes.ReparsePoint) != 0)
-                { Write(stream, "no-export\n"); return; }
-                var data = File.ReadAllBytes(file.FullName);
-                Write(stream, "result " + data.Length + "\n");
-                stream.Write(data, 0, data.Length);
+                if (process.ExitCode == 73) return "busy";
+                return process.ExitCode == 0 ? "ok" : Failure(root);
             }
             finally
             {

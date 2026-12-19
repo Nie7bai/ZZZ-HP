@@ -20,6 +20,30 @@ internal static class ScannerSetup
     static readonly string Cache = Path.Combine(Home, "Packages", Version);
     static readonly string Runtime = Path.Combine(Home, "Scanner", Version);
     static readonly string Helper = Path.Combine(Home, "ZZZ-HP-Scanner.exe");
+    internal static readonly string ScannerPath = Path.Combine(Runtime, "ZZZ-Scanner.Next.exe");
+
+    internal static bool CheckRuntime()
+    {
+        string zip = Path.Combine(Cache, "scanner.zip");
+        if (!File.Exists(zip)) return false;
+        using (var file = File.OpenRead(zip))
+        using (var sha = SHA256.Create())
+        {
+            if (!Trusted(zip)) return false;
+            using (var archive = new ZipArchive(file, ZipArchiveMode.Read))
+            foreach (var entry in archive.Entries)
+            {
+                if (entry.Name.Length == 0) continue;
+                var path = Path.Combine(Runtime, entry.FullName);
+                if (!File.Exists(path)) return false;
+                using (var expected = entry.Open())
+                using (var actual = File.OpenRead(path))
+                    if (!System.Linq.Enumerable.SequenceEqual(sha.ComputeHash(expected), sha.ComputeHash(actual)))
+                        return false;
+            }
+        }
+        return true;
+    }
 
     static bool Trusted(string file)
     {
@@ -35,7 +59,7 @@ internal static class ScannerSetup
         string zip = Path.Combine(cache, "scanner.zip");
         if (Trusted(zip)) return zip;
         string offline = Path.Combine(Application.StartupPath, Archive);
-        if (Trusted(offline)) return offline;
+        if (Trusted(offline)) { File.Copy(offline, zip, true); return zip; }
         string temp = Path.Combine(cache, Guid.NewGuid().ToString("N") + ".part");
         try
         {
