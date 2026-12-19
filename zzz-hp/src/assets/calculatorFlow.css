@@ -772,6 +772,10 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
 }
 /* 在手机同一行高内上下排名称和数值，次数与操作按钮留在原位。 */
 @media (max-width: 429px) {
+  /* 有无伤害、空白和正常招式都预留两行空间，切换显示模式不重排列表。 */
+  #skill-flow.arc-flow .af-sequence :is([data-row=flow],[data-row=blank]) {
+    --af-row: max(30px, calc((max(100cqh,520px) - .5px) / var(--af-target)));
+  }
   #skill-flow.arc-flow .sf-card[data-row=flow]:has(.af-row-damage) {
     display: grid; grid-template-columns: var(--af-idx) var(--af-mark) minmax(0,1fr) var(--af-step) var(--af-phase) max-content;
     grid-template-rows: 1fr 1fr; row-gap: 0;

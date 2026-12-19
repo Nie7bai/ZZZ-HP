@@ -318,9 +318,17 @@ async function apply(choice: Report['results'][number]) {
       </template>
       <template #default>
         <p v-if="arcade && status" class="ag-warning" role="status">{{ status }}</p>
-        <p v-if="arcade && !report && !status" class="ag-empty">
-          {{ busy ? '正在匹配库存…' : selected.length ? '选择参与优化的角色，再点「开始求解」查看分盘方案。' : '请先为角色确认词条导入，可从逐盘空装开始。' }}
-        </p>
+        <div v-if="arcade && !report && !status" class="ag-empty ag-ready">
+          <strong>库存分盘 · 已选 {{ selected.length }} 人</strong>
+          <span v-if="busy">正在匹配库存…</span>
+          <span v-else-if="!warehouse">正在读取库存…</span>
+          <template v-else-if="!warehouse.items.length">
+            <span>仓库没有驱动盘。添加后返回这里刷新库存。</span>
+            <a href="/drive-disc-inventory" target="_blank" rel="noopener">去管理仓库 ↗</a>
+          </template>
+          <span v-else-if="!selected.length">请选择参与优化的角色，并确认词条导入。</span>
+          <span v-else>确认配装限制后，点「开始求解」查看分盘方案。</span>
+        </div>
         <p class="scope-note">按库存实际等级与属性计算。冲击力、掌控或能量回复变化不会自动调整出手及触发次数。</p>
         <template v-if="report">
           <p>

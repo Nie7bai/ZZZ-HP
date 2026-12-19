@@ -332,3 +332,26 @@ dialog:is(.arc-team-effects,.arc-preset) input[type="checkbox"] { accent-color: 
   .arc-preset .modal-footer .footer-actions { margin-left: auto }
   .arc-preset .modal-footer .summary-title { display: none }
 }
+
+/* 浅色编辑区与深色页脚分开，次操作不抢选中状态。 */
+dialog.arc-preset .panel-source-stack .arc-upload-open.ghost,
+dialog.arc-preset .disc-editor button[aria-pressed="false"],
+dialog:is(.arc-preset,.arc-team-effects) :is(.toolbar,.group-tabs,.chip-row,.disc-target,.panel-source-bar,.entry-mode-row,.screenshot-tools,.upload-actions)
+  :is(.ghost,.group-tab,.chip,.entry-mode-tab,.panel-source-btn,.ocr-json-btn,button):not(.active,.primary,[aria-pressed=true],.info-tip-dot,.image-picker-btn,.arc-dismiss) {
+  color: var(--arc-ink); background: var(--arc-control); border: 1px solid var(--arc-control-border); box-shadow: var(--arc-control-shadow)
+}
+dialog.arc-team-effects .list .buff-row.selected { background: var(--arc-selected) }
+.arc-team-effects .buff-row-main .buff-row-toggle { flex: 1; min-width: 0 }
+.arc-team-effects .buff-row-main .arc-note-trigger { margin-left: auto }
+@media (max-width: 760px) {
+  .arc-preset .panel-import-stack .panel-source-stack {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; padding-block: 9px;
+  }
+  .arc-preset .panel-source-stack .panel-source-bar { flex-direction: row; align-items: center; gap: 5px; min-width: 0 }
+  .arc-preset .panel-source-stack .panel-source-title { display: none }
+  .arc-preset .panel-source-bar button.panel-source-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline: 9px; font-size: 12px }
+  .arc-preset .panel-source-stack .upload-section { border: 0; padding: 0 }
+  .arc-preset .panel-source-stack .arc-upload-open { font-size: 12px; padding: 6px 10px; white-space: nowrap }
+  .arc-preset .panel-source-stack .arc-upload-dialog .section-header h2 { font-size: 14px }
+  .arc-preset .panel-source-stack .arc-upload-dialog .arc-layer-foot { justify-content: end }
+}

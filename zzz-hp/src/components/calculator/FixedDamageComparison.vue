@@ -169,6 +169,21 @@ const roleControl = computed({
   set: (slot) => changeRole(typeof slot === 'number' ? slot : Number(slot)),
 })
 const completedCount = computed(() => Object.values(statuses.value).filter(status => status.kind !== 'stopped').length)
+const comparisonStatus = computed(() => {
+  const total = ranRows.value.length
+  const progress = completedCount.value + ' / ' + total
+  if (running.value) {
+    return '正在结算第 ' + (completedCount.value + 1) + ' 项 · 已完成 ' + progress + ' · ' + elapsed.value.toFixed(1) + ' 秒'
+      + (optimizationProgress.value ? ' · ' + optimizationProgress.value : '')
+  }
+  if (stale.value) return '条件已改变 · 请重新计算'
+  if (!total) return '仅试算，不修改当前配装'
+  const rows = Object.values(statuses.value)
+  if (rows.some(row => row.kind === 'stopped')) return '已停止 · 已完成 ' + progress + ' 项'
+  const failed = rows.filter(row => row.kind === 'failed').length
+  if (failed) return '试算结束 · ' + failed + ' 项失败，请查看报告'
+  return '本次试算已完成 ' + progress + ' 项'
+})
 const formatNumber = (n: number) => Math.round(n).toLocaleString('zh-CN')
 const displayRows = computed(() => {
   const source = ranRows.value.length > 0 ? ranRows.value : rows.value
@@ -762,11 +777,11 @@ function skillSummary(rowId: string) {
             <option v-for="row in rows" :key="row.id" :value="row.id">{{ rowName(row) }}</option>
           </select>
         </label>
-        <label v-if="ranRows.length && mode === 'wengine'">排序
+        <label v-if="(arcade || ranRows.length) && mode === 'wengine'" :style="!ranRows.length ? { visibility: 'hidden' } : undefined">排序
           <select v-model="sortByDamage"><option :value="false">加入顺序</option><option :value="true">伤害从高到低</option></select>
         </label>
-        <span v-if="running" role="status">正在结算第 {{ completedCount + 1 }} 项 · 已完成 {{ completedCount }} / {{ ranRows.length }} · {{ elapsed.toFixed(1) }} 秒{{ optimizationProgress ? ' · ' + optimizationProgress : '' }}</span>
-        <span v-if="stale" class="notice" role="status">已过期 · 以下是上次计算结果</span>
+        <span v-if="arcade || running || stale" role="status" :class="{ notice: stale && !running }"
+          :title="arcade ? comparisonStatus : undefined">{{ comparisonStatus }}</span>
       </div>
     </div>
     <div v-if="arcade && !ranRows.length" class="arc-trial-empty">
@@ -797,7 +812,7 @@ function skillSummary(rowId: string) {
         </div>
       </ArcadeLayer>
       <div class="comparison-actions" aria-label="报告查看范围">
-        <span>查看范围</span>
+        <span :class="{ 'arc-stale-label': arcade && stale }">{{ arcade && stale ? '上次结果' : '查看范围' }}</span>
         <button type="button" :aria-pressed="scope.length === 0" @click="scope = []">全队</button>
         <button v-for="[slot, name] in teamNames" :key="slot" type="button" :aria-pressed="scope.includes(slot)" @click="toggleSlot(slot)">{{ name }}</button>
         <button v-if="arcade && reportContext" type="button" @click="contextOpen = true">试算配置</button>

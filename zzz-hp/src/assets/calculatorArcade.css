@@ -18,6 +18,15 @@
 /* 1E 的说明、数值来源和下拉菜单共用一套浮层外观。挂到 body 的浮层也要继承。 */
 :where(.calc-arcade, .arc-scheme-library, .arc-equip, body:has(.calc-arcade)) {
   --arc-yellow: #ffe425;
+  /* 浅色卡片、弹窗和抽屉共用。保留深色标题栏及主操作的原有强调色。 */
+  --arc-control: #fffefa;
+  --arc-control-border: #9a9da2;
+  --arc-control-shadow: 0 1px #16181c30;
+  --arc-selected: #fff3b2;
+  --arc-selected-border: #ae840c;
+  --arc-heading-size: 18px;
+  --arc-label-size: 13px;
+  --arc-caption-size: 12px;
   --arc-solid: linear-gradient(170deg, #fff583 0 23%, #ffe323 24% 80%, #ffce04 81%);
   --arc-display: "Archivo Black", "Microsoft YaHei", sans-serif;
   --arc-popup-bg: #1c1e21;
@@ -577,4 +586,17 @@ main.calculator-page.calc-arcade {
   .arc-paper > header h3 svg { width: 17px }
   .arc-paper > header > span { font-size: 11px }
   .arc-paper > header { min-height: 43px }
+}
+
+/* 浅色正文中的次操作。标题栏、深色提示与确认按钮沿用原有配色。 */
+.calc-arcade :is(#damage-combat-buff, #damage-team, #skill-flow, #flow-records) :is(.arc-layer-content,.arc-layer-foot,.lineup-actions,.bc-card,.af-foot)
+  .arc-btn:not(.arc-primary,.arc-danger,.arc-layer-head *,.bt-foot *,.arc-receipt *,.af-head *) {
+  background: var(--arc-control); color: var(--arc-ink); box-shadow: var(--arc-control-shadow);
+  border: 1px solid var(--arc-control-border);
+  & svg { color: inherit }
+  &:enabled:hover { background: #fff9db; border-color: var(--arc-selected-border) }
+}
+.calc-arcade :is(#damage-team, #damage-combat-buff, #skill-flow, #flow-records, #damage-panel) .arc-layer-content,
+:is(.arc-team-effects,.arc-preset) .arc-layer-content {
+  overscroll-behavior: contain; scrollbar-gutter: stable;
 }

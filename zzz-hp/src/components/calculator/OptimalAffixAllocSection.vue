@@ -905,11 +905,12 @@ const chartEventOptions = computed(() => {
     const refLine = referenceLines.find((item) => item.eventId === line.eventId)
     const total = refLine?.total ?? line.total
     const perHit = refLine?.perHit ?? line.perHit
-    const metaParts: string[] = [kindLabel]
+    const metaParts: string[] = props.workspace ? [] : [kindLabel]
     if (hit) {
       const producer = resolveChartEventProducerLabel(hit)
       if (producer) metaParts.push(producer)
-      metaParts.push(resolveChartEventCritLabel(hit.critMode))
+      const critLabel = resolveChartEventCritLabel(hit.critMode)
+      if (!props.workspace || critLabel !== '期望') metaParts.push(critLabel)
       if (hit.count > 1) metaParts.push(`×${hit.count}`)
       metaParts.push(`期望 ${formatNumber(total)}`)
       if (hit.count > 1) metaParts.push(`单次 ${formatNumber(perHit)}`)
@@ -2051,6 +2052,7 @@ const MAIN_STAT_SLOTS = [
   { key: 'slot6MainStat', title: '6号位', options: DRIVE_DISC_SLOT_6_OPTIONS },
 ] as const
 
+const diffPending = ref(false)
 const diffAnalysis = ref<ReturnType<typeof computeDiffAnalysis> | null>(null)
 const mainStatDiff = ref<ReturnType<typeof mainStatDiffBuilder> | null>(null)
 const showMainStatDiff = ref(false)
@@ -2442,6 +2444,10 @@ function rollEditorFor(agentId: string, mode: TheoryMode, budget: number | ''): 
 const rollEditor = computed(() => rollEditorFor(mainSlot.value.agentId, solveMode.value, affixAllocTotalRolls.value))
 const availableSets = computed(() => library.value.sets)
 const ruleName = computed(() => theoryModeNames[solveMode.value] + ' · ' + activeLibrary.value.name)
+const solverFlowLabel = computed(() => {
+  const current = props.optimizerFlows?.find(flow => flow.current)?.name || '当前流程'
+  return extraFlowIds.value.length ? current + ' 等 ' + (extraFlowIds.value.length + 1) + ' 条流程' : current
+})
 watch(availableSets, sets => {
   if (!sets.four.some(d => d.id === theoryFour.value)) theoryFour.value = ''
   if (!sets.two.some(d => d.id === theoryTwo.value)) theoryTwo.value = ''
@@ -2944,7 +2950,14 @@ function loadMainStatDiff() {
 function scheduleDiffRecompute() {
   if (diffTimer) clearTimeout(diffTimer)
   const delay = hasEventMode.value ? DIFF_EVENT_DEBOUNCE_MS : DIFF_DEBOUNCE_MS
-  diffTimer = setTimeout(recomputeDiffAnalysis, delay)
+  diffPending.value = true
+  diffTimer = setTimeout(() => {
+    try {
+      recomputeDiffAnalysis()
+    } finally {
+      diffPending.value = false
+    }
+  }, delay)
 }
 
 function recomputeBenefitData() {
@@ -3231,7 +3244,7 @@ function formatNumber(v: number) {
 
 function formatDelta(v: number, digits = 3) {
   const sign = v > 0 ? '+' : ''
-  return `${sign}${v.toFixed(digits)}`
+  return sign + (props.workspace ? formatCalcDecimal(v, digits) : v.toFixed(digits))
 }
 
 function formatPercent(v: number) {
@@ -3650,7 +3663,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           :key="`alloc-rank-4-${opt.id}`"
                           type="button"
                           class="chip chip--compact"
-                          :class="{ active: isRankingSlotOptionSelected(4, opt.id) }"
+                          :class="{ active: isRankingSlotOptionSelected(4, opt.id) }" :aria-pressed="isRankingSlotOptionSelected(4, opt.id)"
                           @click="toggleRankingSlotOption(4, opt.id)"
                         >
                           {{ opt.label }}
@@ -3664,7 +3677,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           :key="`alloc-rank-5-${opt.id}`"
                           type="button"
                           class="chip chip--compact"
-                          :class="{ active: isRankingSlotOptionSelected(5, opt.id) }"
+                          :class="{ active: isRankingSlotOptionSelected(5, opt.id) }" :aria-pressed="isRankingSlotOptionSelected(5, opt.id)"
                           @click="toggleRankingSlotOption(5, opt.id)"
                         >
                           {{ opt.label }}
@@ -3678,7 +3691,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           :key="`alloc-rank-6-${opt.id}`"
                           type="button"
                           class="chip chip--compact"
-                          :class="{ active: isRankingSlotOptionSelected(6, opt.id) }"
+                          :class="{ active: isRankingSlotOptionSelected(6, opt.id) }" :aria-pressed="isRankingSlotOptionSelected(6, opt.id)"
                           @click="toggleRankingSlotOption(6, opt.id)"
                         >
                           {{ opt.label }}
@@ -3971,10 +3984,15 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   <button v-if="!solverBusy && replacing && comboUnavailableReason" type="button" class="ag-primary" @click="emit('open-import', mainSlotIndex)">编辑角色</button>
                 </div>
                 <p v-else-if="solverIssue" class="hint" role="status">{{ solverIssue }}</p>
+                <div v-if="workspace && !solverIssue && (replacing ? !theoryRunning && !theoryError && !theoryResult : !showAllocationResult)"
+                  class="ag-empty ag-ready">
+                  <strong><ArcadeIcon name="gear" :size="20" />{{ mainAgent?.name }} · {{ theoryModeNames[solveMode] }}</strong>
+                  <span>{{ solverFlowLabel }}　/　{{ replacing ? '预算' : '新增' }} {{ affixAllocTotalRolls }} 条</span>
+                  <p>确认求解条件后，点「开始求解」查看{{ replacing ? '推荐配装' : '分配明细' }}。</p>
+                </div>
                 <template v-if="replacing">
                   <p v-if="theoryRunning" role="status">正在求解{{ theoryModeNames[solveMode] }}…</p>
                   <p v-if="theoryError" class="err">{{ theoryError }}</p>
-                  <p v-if="workspace && !solverIssue && !theoryRunning && !theoryError && !theoryResult" class="ag-empty">设定预算后，点「开始求解」查看推荐配装。</p>
                   <section v-if="theoryResult" class="loadout-result">
                     <h3 v-if="!workspace">
                       求解结果 <span>{{ ruleName }} · {{ theoryResult.used }} 档</span>
@@ -4074,11 +4092,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     </template>
                   </AffixAllocationResult>
                 </template>
-                <p v-else-if="workspace && !solverIssue" class="ag-empty">设定新增词条数，点「开始求解」查看分配明细。</p>
               </template>
             </GearLayout>
             <ArcadeLayer :inline="!workspace" :open="affixSearchAdvancedOpen" title="搜索高级设置"
-              icon="gear" kind="wide" @close="affixSearchAdvancedOpen = false">
+              icon="gear" kind="sheet" class="ag-advanced" @close="affixSearchAdvancedOpen = false">
               <AffixSearchAdvancedModal :inline="!!workspace"
                 :open="affixSearchAdvancedOpen"
                 :params="affixSearchParams"
@@ -4156,7 +4173,12 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
             <GearDisclosure :arcade="!!workspace" flat title="主属性" :summary="sweepMainStatsEditable ? '4 / 5 / 6 号位' : '沿用导入'">
               <div class="sweep-main-stats">
                 <div class="sweep-main-stats-head">
-                  <span class="filter-label">{{ workspace ? '试算主属性' : '4/5/6 号主属性（扫掠专用）' }}</span>
+                  <span class="filter-label">{{ workspace ? '试算主属性' : '4/5/6 号主属性（扫掠专用）' }}
+                    <InfoTip v-if="workspace" label="面板口径说明" title="试算主属性"
+                      :items="sweepMainStatsEditable
+                        ? ['4、5、6 号位用于推导配比、差异、曲线和组合试算。', '不影响导入面板和词条分析。修改后请重新开始计算。']
+                        : ['当前沿用导入面板的 4、5、6 号位。', '切换到初始面板后可以调整主属性。']" />
+                  </span>
                   <button
                     type="button"
                     class="ghost-btn"
@@ -4205,8 +4227,9 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     </select>
                   </label>
                 </div>
+                <p v-if="workspace" class="hint">{{ sweepMainStatsEditable ? '修改后请重新开始计算。' : '沿用导入，切换至初始面板后可修改。' }}</p>
                 <InfoTip
-                  v-if="sweepMainStatsEditable"
+                  v-else-if="sweepMainStatsEditable"
                   label="面板口径说明"
                   text="初始面板口径：这里的 4/5/6 决定面板推导（词条上限 / 柱图 / 差异 / 曲线 / 组合试算），不改动导入面板与词条分析页。改完需重新点「开始计算」。"
                 />
@@ -4388,7 +4411,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     :key="opt.id"
                     type="button"
                     class="chart-event-chip"
-                    :class="{ active: isChartEventSelected(opt.id) }"
+                    :class="{ active: isChartEventSelected(opt.id) }" :aria-pressed="isChartEventSelected(opt.id)"
                     :title="opt.metaText"
                     @click="toggleChartEvent(opt.id)"
                   >
@@ -4419,9 +4442,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   </template>
                   <div class="chart-event-picker">
                     <div class="chart-event-picker-toolbar">
-                      <span class="hint">勾选参与柱状图统计的事件；默认全选 = 总伤害。</span>
+                      <span class="hint">勾选参与统计的事件，全选时显示总伤害。</span>
                       <button
-                        v-if="selectedChartEventIds.length !== chartEventOptions.length"
+                        v-if="workspace || selectedChartEventIds.length !== chartEventOptions.length"
+                        :disabled="selectedChartEventIds.length === chartEventOptions.length"
                         type="button"
                         class="ghost-btn"
                         @click="selectAllChartEvents"
@@ -4435,7 +4459,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                         :key="opt.id"
                         type="button"
                         class="chart-event-chip"
-                        :class="{ active: isChartEventSelected(opt.id) }"
+                        :class="{ active: isChartEventSelected(opt.id) }" :aria-pressed="isChartEventSelected(opt.id)"
                         :title="opt.metaText"
                         @click="toggleChartEvent(opt.id)"
                       >
@@ -4582,11 +4606,11 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                         <table>
                           <thead>
                             <tr>
-                              <th>伤害事件</th>
+                              <th :class="{ 'ag-impact-event': workspace }">伤害事件</th>
                               <th>当前期望</th>
                               <th>词条最大变化</th>
-                              <th>是否受当前角色词条影响</th>
-                              <th>说明</th>
+                              <th>{{ workspace ? '词条影响' : '是否受当前角色词条影响' }}</th>
+                              <th v-if="!workspace">说明</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -4600,8 +4624,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                               <td :class="row.maxAffixDelta > 0 ? 'pos' : ''">
                                 {{ row.maxAffixDelta > 0 ? formatDelta(row.maxAffixDelta) : '0' }}
                               </td>
-                              <td>{{ row.affixSensitive ? '受影响' : '不受影响' }}</td>
-                              <td class="impact-reason">{{ row.reason }}</td>
+                              <td>{{ row.affixSensitive ? '受影响' : '不受影响' }}
+                                <InfoTip v-if="workspace && !row.affixSensitive" label="不受影响的原因" :text="row.reason" />
+                              </td>
+                              <td v-if="!workspace" class="impact-reason">{{ row.reason }}</td>
                             </tr>
                           </tbody>
                         </table>
@@ -4757,7 +4783,8 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 </div>
 
                 <div :class="workspace ? 'ag-inspect' : 'ag-contents'">
-                  <GearDisclosure :arcade="!!workspace" flat wide title="按当前配比试算主属性组合">
+                  <GearDisclosure :arcade="!!workspace" flat wide title="按当前配比试算主属性组合"
+                    :disabled="!comboBaselineReady || sweepComputing">
                     <p v-if="comboUnavailableReason" class="hint">{{ comboUnavailableReason }}</p>
                     <template v-else-if="combinedMainStatPreview">
                       <header class="main-stat-section-heading">
@@ -4897,7 +4924,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                               :key="`rank-4-${opt.id}`"
                               type="button"
                               class="chip chip--compact"
-                              :class="{ active: isRankingSlotOptionSelected(4, opt.id) }"
+                              :class="{ active: isRankingSlotOptionSelected(4, opt.id) }" :aria-pressed="isRankingSlotOptionSelected(4, opt.id)"
                               @click="toggleRankingSlotOption(4, opt.id)"
                             >
                               {{ opt.label }}
@@ -4911,7 +4938,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                               :key="`rank-5-${opt.id}`"
                               type="button"
                               class="chip chip--compact"
-                              :class="{ active: isRankingSlotOptionSelected(5, opt.id) }"
+                              :class="{ active: isRankingSlotOptionSelected(5, opt.id) }" :aria-pressed="isRankingSlotOptionSelected(5, opt.id)"
                               @click="toggleRankingSlotOption(5, opt.id)"
                             >
                               {{ opt.label }}
@@ -4925,7 +4952,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                               :key="`rank-6-${opt.id}`"
                               type="button"
                               class="chip chip--compact"
-                              :class="{ active: isRankingSlotOptionSelected(6, opt.id) }"
+                              :class="{ active: isRankingSlotOptionSelected(6, opt.id) }" :aria-pressed="isRankingSlotOptionSelected(6, opt.id)"
                               @click="toggleRankingSlotOption(6, opt.id)"
                             >
                               {{ opt.label }}
@@ -5002,8 +5029,9 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                         </table>
                       </div>
                     </template>
+                    <p v-else-if="workspace" class="hint" role="status">请先开始计算，生成当前配比。</p>
                   </GearDisclosure>
-                  <GearDisclosure :arcade="!!workspace" flat wide title="主属性单槽替换" :disabled="!comboBaselineReady">
+                  <GearDisclosure :arcade="!!workspace" flat wide title="主属性单槽替换" :disabled="!comboBaselineReady || sweepComputing">
                     <div class="main-stat-diff-toolbar">
                       <button
                         v-if="!showMainStatDiff"
@@ -5043,11 +5071,17 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                         </div>
                       </div>
                     </template>
+                    <p v-else-if="workspace && !comboBaselineReady" class="hint" role="status">{{ comboUnavailableReason || '请先开始计算，生成当前配比。' }}</p>
                   </GearDisclosure>
+                  <small v-if="workspace" class="ag-combo-hint" role="status">
+                    {{ sweepComputing ? '正在生成配比…' : comboBaselineReady ? '按当前配比试算' : comboUnavailableReason || '请先开始计算，生成配比' }}
+                  </small>
                 </div>
               </template>
 
-              <p v-if="detailTab === 'diff'" class="hint">词条差异计算中…若长时间无结果，请再点一次「开始计算」。</p>
+              <p v-else-if="detailTab === 'diff'" class="hint" role="status">
+                {{ diffPending || sweepComputing ? '词条差异计算中…' : '暂无词条差异，请检查配比条件后再开始计算。' }}
+              </p>
 
               <template v-if="detailTab === 'curve' && benefitData">
                 <div class="curve-title-row">

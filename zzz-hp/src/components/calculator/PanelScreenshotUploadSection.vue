@@ -102,12 +102,22 @@ function onWindowFocus() {
   void refreshOcrStatus()
 }
 
+const screenSize = typeof window === 'undefined' ? undefined : window.matchMedia?.('(max-width: 760px)')
+const narrow = ref(!!screenSize?.matches)
+const compact = computed(() => props.arcade && props.embedded && narrow.value)
+const uploadOpen = ref(false)
+function syncUploadPanel() {
+  narrow.value = !!screenSize?.matches
+  if (!compact.value) uploadOpen.value = false
+}
 onMounted(() => {
+  screenSize?.addEventListener?.('change', syncUploadPanel)
   void refreshOcrStatus()
   window.addEventListener('focus', onWindowFocus)
 })
 
 onUnmounted(() => {
+  screenSize?.removeEventListener?.('change', syncUploadPanel)
   window.removeEventListener('focus', onWindowFocus)
 })
 
@@ -238,6 +248,11 @@ async function onUploadTencentOcrJson(event: Event) {
 </script>
 
 <template>
+  <button v-if="compact" type="button" class="ghost arc-upload-open" aria-haspopup="dialog" @click="uploadOpen = true">
+    {{ recognizing ? '识别中…' : recognitionError ? '查看错误' : recognitionResult ? '核对截图' : '截图识别' }}
+  </button>
+  <ArcadeLayer :inline="!compact" :open="uploadOpen" icon="grid" title="截图识别" kind="sheet"
+    class="arc-upload-dialog" @close="uploadOpen = false">
   <section
     :id="embedded ? undefined : 'damage-panel-upload'"
     class="upload-section"
@@ -246,7 +261,7 @@ async function onUploadTencentOcrJson(event: Event) {
     <header class="section-header">
       <div>
         <h2>
-          {{ embedded ? '截图 / OCR 识别' : '图片录入' }}
+          {{ compact ? '选择截图或 OCR 结果' : embedded ? '截图 / OCR 识别' : '图片录入' }}
           <InfoTip v-if="arcade" label="截图识别说明" title="截图识别">
             <dl class="arc-tip-guide">
               <dt>图片</dt><dd>使用米游社面板分享时导出的图片，也可直接选择 OCR 结果。</dd>
@@ -343,6 +358,10 @@ async function onUploadTencentOcrJson(event: Event) {
       <p v-else>选择截图后可在此预览；识别后写入导入预览，点「确定导入」才生效。</p>
     </div>
   </section>
+  <template #footer>
+    <button class="primary" type="button" @click="uploadOpen = false">返回面板</button>
+  </template>
+  </ArcadeLayer>
 </template>
 
 <style scoped>

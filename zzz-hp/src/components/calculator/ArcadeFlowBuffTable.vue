@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import ArcadeIcon from './ArcadeIcon.vue'
+import ArcadeBuffNote from './ArcadeBuffNote.vue'
 import ArcadeLayer from './ArcadeLayer.vue'
 import CalculatorAvatar from './CalculatorAvatar.vue'
 import InfoTip from '@/components/common/InfoTip.vue'
@@ -54,8 +55,21 @@ const editable = computed(() => rows.value.filter((_, i) => state(i, currentColu
   (!range.value || (i >= start.value && i <= end.value))))
 const matches = computed(() => columns.value.filter(c => flowBuffColumnMatchesName(c, query.value)))
 const position = computed(() => matches.value.findIndex(c => c.key === column.value?.key) + 1)
-function name(c: FlowBuffTableColumn) {
-  return c.label + (c.badge ? ' ' + c.badge : '')
+function heading(c: FlowBuffTableColumn) {
+  return c.badge ? c.badge + ' · ' + c.label : c.label
+}
+function fullHeading(c: FlowBuffTableColumn) {
+  return (c.badge ? c.badge + ' · ' : '') + (c.tipTitle || c.label)
+}
+// 范围可以列出多段招式，招式名里还可能带 [4命]。先展示实际效果，范围在说明中另起一段。
+function effectLines(text: string) {
+  const end = text.startsWith('[') ? text.lastIndexOf(']') + 1 : 0
+  const effect = text.slice(end).trim()
+  return end && effect ? [effect, '适用范围　' + text.slice(0, end)] : [text]
+}
+function effectLabel(c: FlowBuffTableColumn) {
+  if (!props.board.enabled.has(c.key)) return '未启用'
+  return effectLines(c.details?.[0] ?? '')[0]
 }
 function step(i: number) {
   const r = rows.value[i]!
@@ -76,7 +90,7 @@ const matrix = computed(() => {
     const base = own.value[i]?.convertInputsByEffectId?.[c.key]
     const value = mode !== 'on' ? '' : stacks != null ? formatCalcDecimal(stacks) + ' 层' : base != null ? formatCalcDecimal(base) : ''
     const label = mode === 'na' ? lockReason(i,j) : mode === 'off' ? '已关闭' : value || '继承'
-    return { i, j, mode, value, label: step(i) + ' · ' + name(c) + ' · ' + label,
+    return { i, j, mode, value, label: step(i) + ' · ' + heading(c) + ' · ' + label,
       before: mode === 'on' && i > 0 && state(i-1,j) === 'on',
       after: mode === 'on' && i < rows.value.length-1 && state(i+1,j) === 'on' }
   }))
@@ -171,14 +185,23 @@ function hideTip() {
   clearTimeout(timer)
   tip.value = null
 }
+function keepTip() {
+  clearTimeout(timer)
+}
+function leaveTip() {
+  clearTimeout(timer)
+  if (tip.value) timer = setTimeout(hideTip, 160)
+}
 onBeforeUnmount(hideTip)
 watch(dialog, hideTip)
 function hover(event: MouseEvent, j: number, i?: number) {
   hideTip()
   if (drag || dialog.value) return
   if (window.matchMedia?.('(hover: none)').matches) return
-  const x = Math.max(10, Math.min(innerWidth - 360, event.clientX + 16))
-  const y = Math.max(8, Math.min(innerHeight - 205, event.clientY + 16))
+  const width = Math.min(400, innerWidth - 20)
+  const x = event.clientX + width + 16 <= innerWidth
+    ? event.clientX + 8 : Math.max(10, event.clientX - width - 8)
+  const y = Math.max(8, Math.min(innerHeight - Math.min(360, innerHeight * .52) - 10, event.clientY))
   timer = setTimeout(() => {
     const c = columns.value[j]
     if (!c) return
@@ -191,7 +214,7 @@ function hover(event: MouseEvent, j: number, i?: number) {
       if (note) lines.push(note)
       if (state(i,j) === 'na') lines.unshift(lockReason(i,j))
     }
-    tip.value = { x, y, title: (r ? r.label + ' · ' : '') + (c.tipTitle || c.label), lines }
+    tip.value = { x, y, title: (r ? r.label + ' · ' : '') + fullHeading(c), lines: lines.flatMap(effectLines) }
   }, 380)
 }
 
@@ -299,8 +322,8 @@ function resize(e: PointerEvent) {
           </tr>
           <tr v-if="!horizontal">
             <th v-for="(c, j) in columns" :key="c.key" :class="{ active:currentColumn === j, inactive: !board.enabled.has(c.key) }">
-              <button type="button" @click="selectColumn(j)" @mouseenter="hover($event,j)" @mouseleave="hideTip">
-                <b>{{ name(c) }}</b><small>{{ board.enabled.has(c.key) ? c.details?.[0] : '未启用' }}</small>
+              <button type="button" @click="selectColumn(j)" @mouseenter="hover($event,j)" @mouseleave="leaveTip">
+                <b>{{ heading(c) }}</b><small>{{ effectLabel(c) }}</small>
               </button>
             </th>
           </tr>
@@ -309,9 +332,9 @@ function resize(e: PointerEvent) {
           <tr v-for="(line,n) in matrix" :key="horizontal ? columns[n]!.key : rows[n]!.key"
             :class="{ active: n === (horizontal ? currentColumn : currentRow), group: !horizontal && rows[n]!.kind === 'group' }">
             <th v-if="horizontal" :data-provider="columns[n]!.providerSlotIndex">
-              <button type="button" @click="selectColumn(n)" @mouseenter="hover($event,n)" @mouseleave="hideTip">
+              <button type="button" @click="selectColumn(n)" @mouseenter="hover($event,n)" @mouseleave="leaveTip">
                 <CalculatorAvatar :avatar-image="columns[n]!.providerSlotIndex != null ? members[columns[n]!.providerSlotIndex!]?.avatar : null" :name="columns[n]!.groupLabel" />
-                <span><b>{{ name(columns[n]!) }}</b><small>{{ columns[n]!.groupLabel }} · {{ board.enabled.has(columns[n]!.key) ? columns[n]!.details?.[0] : '未启用' }}</small></span>
+                <span><b>{{ heading(columns[n]!) }}</b><small>{{ effectLabel(columns[n]!) }} · {{ columns[n]!.groupLabel }}</small></span>
               </button>
             </th>
             <th v-else>
@@ -325,7 +348,7 @@ function resize(e: PointerEvent) {
               <button type="button" class="bt-node" :data-row="cell.i" :data-col="cell.j" :aria-label="cell.label"
                 :aria-pressed="cell.mode === 'on'" :class="[cell.mode, { before:cell.before, after:cell.after, chosen:cell.j === currentColumn, current: cell.i === currentRow && cell.j === currentColumn }]"
                 @pointerdown="press($event,cell.i,cell.j)" @click="clickCell($event,cell.i,cell.j)"
-                @mouseenter="hover($event,cell.j,cell.i)" @mouseleave="hideTip">
+                @mouseenter="hover($event,cell.j,cell.i)" @mouseleave="leaveTip">
                 <ArcadeIcon v-if="cell.mode === 'na'" name="lock" :size="15" />
                 <span v-else-if="cell.mode === 'off'">−</span>
                 <span v-else-if="cell.value" class="bt-custom">{{ cell.value }}</span>
@@ -338,7 +361,7 @@ function resize(e: PointerEvent) {
     <footer class="bt-foot" aria-live="polite">
       <template v-if="range && column">
         <div class="bt-bounds">
-          <b>{{ name(column) }}</b>
+          <b>{{ heading(column) }}</b>
           <template v-for="edge in (['start','end'] as const)" :key="edge">
             <span v-if="edge === 'end'">至</span>
             <select :value="edge === 'start' ? start : end" :aria-label="edge === 'start' ? '区间起点' : '区间终点'" @change="adjustEdge(edge, $event)">
@@ -356,20 +379,21 @@ function resize(e: PointerEvent) {
       <template v-else>
         <div class="bt-legend"><span>● 继承</span><span>⊖ 关闭</span><span><b>2</b> 改值</span><span><ArcadeIcon name="lock" :size="14" /> 锁定</span></div>
         <div v-if="column && rows.length" class="bt-actions">
-          <b>{{ status || [column.tipTitle, column.details?.[0]].join(' · ') }}</b>
+          <b>{{ status || [fullHeading(column), effectLabel(column)].join(' · ') }}</b>
           <button v-if="status" type="button" class="arc-btn" @click="status = ''">知道了</button>
           <button v-else type="button" class="arc-btn" @click="selectColumn(currentColumn)">整条设置</button>
         </div>
       </template>
     </footer>
-    <div v-if="tip" class="bt-tip" :style="{ left: tip.x + 'px', top: tip.y + 'px' }">
+    <div v-if="tip" class="bt-tip" @mouseenter="keepTip" @mouseleave="hideTip" :style="{ left: tip.x + 'px', top: tip.y + 'px' }">
       <b>{{ tip.title }}</b><p v-for="(line,i) in tip.lines" :key="i">{{ line }}</p>
     </div>
     <ArcadeLayer v-if="dialog && column" open kind="sheet" class="bt-settings" icon="buff"
       :title="dialog === 'locked' ? lock : dialog === 'number' ? '调整' + tuning?.label : '整条设置'" @close="dialog = null">
-      <h4>{{ column.tipTitle }}</h4>
-      <p v-for="detail in column.details" :key="detail">{{ detail }}</p>
-      <p v-if="column.note" class="bt-note">{{ column.note }}</p>
+      <h4>{{ fullHeading(column) }}</h4>
+      <p v-for="(detail, i) in column.details?.flatMap(effectLines)" :key="i">{{ detail }}</p>
+      <ArcadeBuffNote v-if="column.note && column.note.length > 80" :title="fullHeading(column)" :note="column.note" />
+      <p v-else-if="column.note" class="bt-note">{{ column.note }}</p>
       <p v-if="dialog === 'locked'">{{ lock === '方案未启用' ? (isField ? '场地效果取决于当前目标和队伍条件。' : '先在方案默认中启用此项。') : lock === '整组已关' ? '该段继承整组的关闭状态。' : '此步的参与角色不适用这项增益。' }}</p>
       <template v-if="dialog === 'number' && tuning">
         <label>{{ range ? pad(start) + ' 至 ' + pad(end) : '全流程' }} · {{ tuning.label }}

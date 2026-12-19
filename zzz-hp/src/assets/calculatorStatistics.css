@@ -135,25 +135,25 @@ body:has(.calc-arcade .bc-extra-dialog[open],.ag-library) .attribute-dialog {
 }
 
 /* 原生对话框保持各自的焦点和滚动区域，可从明细继续打开计算过程。 */
-:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset) dialog.arc-layer {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) dialog.arc-layer {
   position: fixed; inset: 0; width: min(750px,100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh;
   margin: 0 0 0 auto; padding: 0; border: var(--arc-edge); border-radius: 25px 0 0 25px;
   overflow: hidden; background: var(--arc-paper); color: var(--arc-ink); box-shadow: -10px 0 50px #0006;
   text-align: left; font-style: normal;
 }
-:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset) dialog.arc-layer[open] { display: flex; flex-direction: column }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) dialog.arc-layer[open] { display: flex; flex-direction: column }
 .arc-layer::backdrop { background: #07080b99; backdrop-filter: blur(2px) }
-:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset) .arc-layer[data-kind="wide"] { width: min(1100px,96vw) }
-:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset) .arc-layer:is([data-kind="sheet"],[data-kind="confirm"]) {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer[data-kind="wide"] { width: min(1100px,96vw) }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer:is([data-kind="sheet"],[data-kind="confirm"]) {
   width: min(900px,96vw); height: var(--arc-sheet-height, fit-content); max-height: 90dvh; margin: auto;
   border-radius: 24px; box-shadow: 0 5px #070809, 0 20px 70px #0007;
 }
-:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset) .arc-layer[data-kind="confirm"] { width: min(450px,94vw) }
-:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset) .arc-layer-head {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer[data-kind="confirm"] { width: min(450px,94vw) }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer-head {
   flex: none; display: flex; align-items: center; gap: 14px; padding: 12px 18px;
   color: white; background: var(--arc-head); border-bottom: var(--arc-edge); min-height: 65px;
 }
-:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset) .arc-layer-head h3, .calc-arcade #flow-records :is(.comparison-head,.sf-record-compare) > h4 {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer-head h3, .calc-arcade #flow-records :is(.comparison-head,.sf-record-compare) > h4 {
   display: flex; align-items: center; margin: 0 auto 0 0; min-width: 0; gap: 11px; color: #fff;
   font-weight: 950; font-size: 19px; font-style: italic; text-shadow: 0 2px #080809; overflow-wrap: anywhere;
 }
@@ -162,26 +162,26 @@ body:has(.calc-arcade .bc-extra-dialog[open],.ag-library) .attribute-dialog {
   background: var(--arc-solid); border-radius: 50%; border: 2px solid #090909; box-shadow: 0 2px #090909;
 }
 .calc-arcade #flow-records :is(.sf-record-compare,.comparison-head) > h4 > svg { padding: 7px }
-:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset) .arc-layer .arc-layer-head select {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer .arc-layer-head select {
   width: min(46%,300px); border-radius: 24px; background: #111315; color: var(--arc-yellow);
   font-weight: 800; border: 1px solid #ffffff35;
 }
 .arc-layer-meta { color: #c6cbd0; font-size: 13px }
-:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset) .arc-layer-head button.arc-dismiss {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer-head button.arc-dismiss {
   display: grid; place-items: center; flex: none; padding: 0; height: 35px; width: 35px;
   border-radius: 50%; background: #151618; border: 1px solid #ffffff35; color: white; cursor: pointer;
 }
-:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset) .arc-layer-head button.arc-dismiss:hover { background: var(--arc-yellow); color: #111 }
-:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset) .arc-layer-content { min-height: 0; overflow: auto; padding: 20px; flex: 1 1 auto }
-:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset) .arc-layer-foot {
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer-head button.arc-dismiss:hover { background: var(--arc-yellow); color: #111 }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer-content { min-height: 0; overflow: auto; padding: 20px; flex: 1 1 auto }
+:is(.calc-arcade #flow-records, .calc-arcade :is(#damage-team,#damage-combat-buff,#damage-reference,#skill-flow:where(.arc-flow),#damage-panel:where(.arc-gear)), .arc-preset, .arc-team-effects) .arc-layer-foot {
   display: flex; align-items: center; flex: none; gap: 12px; padding: 12px 20px;
   color: #565b62; font-size: 12px; background: #dedfdb; border-top: 1px solid var(--arc-rule);
 }
 .arc-layer[data-kind="confirm"] .arc-layer-foot { justify-content: flex-end }
 .calc-arcade #flow-records .arc-feedback button { pointer-events: auto; color: var(--arc-yellow); cursor: pointer }
 .calc-arcade #flow-records :is(.arc-tabs,.sf-record-toolbar,.sf-record-view-tabs,.sf-stats-lift-actions,.sf-rec-actions,.fixed-comparison) button:not(.arc-dismiss,.zone-display-item,.info-tip-dot,.arc-btn,.stat-value) {
-  font: inherit; font-size: 13px; font-weight: 800; background: #222427; color: #fff;
-  border: 1px solid #0b0c0d; border-radius: 24px; padding: 6px 14px; box-shadow: 0 2px #090a0b; cursor: pointer;
+  font: inherit; font-size: var(--arc-label-size); font-weight: 800; background: var(--arc-control); color: var(--arc-ink);
+  border: 1px solid var(--arc-control-border); border-radius: 24px; padding: 6px 14px; box-shadow: var(--arc-control-shadow); cursor: pointer;
 }
 .calc-arcade #flow-records :is(.arc-tabs,.sf-record-toolbar,.sf-record-view-tabs,.sf-stats-lift-actions,.sf-rec-actions,.fixed-comparison) button:is(.active,.primary,[aria-pressed="true"],:hover:not(:disabled)):not(.arc-dismiss,.zone-display-item,.info-tip-dot,.stat-value) {
   background: var(--arc-solid); color: #121314;
@@ -219,7 +219,7 @@ body:has(.calc-arcade .bc-extra-dialog[open],.ag-library) .attribute-dialog {
 .calc-arcade #flow-records .arc-buffs .buff-tabs button { flex: none; white-space: nowrap; font-weight: 850 }
 .calc-arcade #flow-records .arc-buffs .buff-tabs button:disabled { color: #777b80; background: #e3e4e0; box-shadow: none; border-color: #c6c8c7; opacity: 1 }
 .calc-arcade #flow-records .arc-buffs .buff-tabs button:not(:disabled):hover[aria-pressed="false"] {
-  color: #ffe425; background: #35383b; box-shadow: inset 0 0 0 1px #ffe425,0 2px #090a0b;
+  color: var(--arc-ink); background: #fff9dc; border-color: var(--arc-selected-border);
 }
 .calc-arcade #flow-records .arc-buffs .buff-tabs button:focus-visible { outline-offset: -2px }
 .calc-arcade #flow-records .arc-buffs .buff-result {
@@ -247,7 +247,10 @@ body:has(.calc-arcade .bc-extra-dialog[open],.ag-library) .attribute-dialog {
   .calc-arcade #flow-records .arc-buff-list thead th:nth-child(4) { width: 13% }
   .calc-arcade #flow-records .arc-buff-list thead th:last-child { width: 16% }
 }
-.calc-arcade #flow-records .arc-buff-list .arc-table tr.arc-chosen { box-shadow: none }
+.calc-arcade #flow-records .arc-buff-list .arc-table tr.arc-chosen {
+  background: color-mix(in srgb, var(--arc-selected) 45%, var(--arc-control));
+  box-shadow: inset 3px 0 var(--arc-selected-border);
+}
 .arc-buff-list { min-height: 100px; flex: 1; overflow: auto; border-radius: 15px; background: #ffffffad; border: var(--arc-panel-edge) }
 .arc-table { border-spacing: 0; width: 100%; font-size: 13px; white-space: nowrap }
 .arc-table :is(td,th) { text-align: right; padding: 11px 9px; border-bottom: 1px solid var(--arc-rule) }
@@ -386,9 +389,10 @@ body:has(.calc-arcade .bc-extra-dialog[open],.ag-library) .attribute-dialog {
 .calc-arcade #flow-records .rank-selector h5 { margin: 0 auto 0 0; font-size: 16px; font-weight: 950; font-style: italic }
 .arc-rank-options { order: 1; display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; width: 100% }
 .arc-rank-choice { border-radius: 14px; overflow: hidden; border: 2px solid #c9cac7; background: #e9eae6 }
-.arc-rank-choice.selected { border-color: #161719; box-shadow: 0 2px #161719; background: #fffefa }
+.arc-rank-choice.selected { border-color: var(--arc-selected-border); background: var(--arc-control) }
 .calc-arcade #flow-records .rank-selector label { display: flex; justify-content: center; cursor: pointer; padding: 6px; font-weight: 900; gap: 5px }
-.arc-rank-choice.selected label { background: var(--arc-solid); border-bottom: 1px solid #202124 }
+.arc-rank-choice label { border-bottom: 1px solid transparent }
+.arc-rank-choice.selected label { background: var(--arc-selected); border-color: var(--arc-selected-border) }
 .calc-arcade #flow-records .rank-selector input { margin: 0 }
 .calc-arcade #flow-records .comparison-row { display: flex; gap: 8px; padding: 8px 10px; border-radius: 13px; background: #efefec }
 .calc-arcade #flow-records .comparison-row strong { margin-right: auto; font-weight: 900; flex: 1; min-width: 4em }
@@ -401,7 +405,12 @@ body:has(.calc-arcade .bc-extra-dialog[open],.ag-library) .attribute-dialog {
 .calc-arcade #flow-records .arc-trial-setup > .comparison-actions > button { padding: 9px 22px; font-size: 15px; font-weight: 950 }
 .calc-arcade #flow-records .comparison-actions label { white-space: nowrap; min-width: 0 }
 .calc-arcade #flow-records .comparison-actions label select { max-width: 13em }
-.calc-arcade #flow-records .comparison-actions [role="status"] { flex-basis: 100%; font-size: 12px }
+.calc-arcade #flow-records .comparison-actions [role="status"] {
+  flex: 0 0 100%; min-width: 0; height: 1.5em; line-height: 1.5; font-size: var(--arc-caption-size);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+}
+.calc-arcade #flow-records .comparison-actions .arc-stale-label { color: #9e360b; font-weight: 850 }
+.calc-arcade #flow-records .arc-trial-setup > .comparison-actions > button { min-width: 7em }
 .calc-arcade #flow-records .fixed-comparison .notice { color: #a63418 }
 .arc-trial-empty { display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center }
 .arc-trial-empty > svg { color: var(--arc-yellow); padding: 17px; width: 80px; height: 80px; background: var(--arc-head); border: var(--arc-edge); border-radius: 50%; box-shadow: 0 4px #070809 }
@@ -1027,7 +1036,7 @@ body:has(.calc-arcade [data-section="stat"]) :is(.stat-value-tip,.info-tip) :is(
 .calc-arcade #flow-records .comparison-affix-options .arc-solver-btn {
   grid-area: 1/2; justify-self: end; display: flex; align-items: center; gap: 5px;
 }
-.calc-arcade #flow-records .comparison-affix-options .arc-solver-btn svg { color: var(--arc-yellow) }
+.calc-arcade #flow-records .comparison-affix-options .arc-solver-btn svg { color: inherit }
 .calc-arcade #flow-records .comparison-affix-options .arc-solver-btn:hover svg { color: #18191b }
 .comparison-affix-options .notice { grid-column: 1/-1 }
 .calc-arcade #flow-records .fixed-comparison .comparison-affix-options input[type="number"] { width: 78px; max-width: 78px; padding-inline: 8px }
@@ -1115,11 +1124,16 @@ body:has(.calc-arcade [data-section="stat"]) :is(.stat-value-tip,.info-tip) :is(
 }
 .arc-search-controls { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,162px),1fr)); gap:12px; margin-bottom:16px }
 .calc-arcade #flow-records .fixed-comparison .comparison-affix-options .arc-search-editor label { grid-area:auto; display:flex; flex-direction:column; align-items:stretch; gap:5px; min-width:0; font-weight:800; color:#191a1d }
-.calc-arcade #flow-records .fixed-comparison .arc-search-editor :is(input[type=number],select) { width:100%; max-width:100%; min-width:0; padding:6px 12px; justify-content:space-between; font-size:14px }
+.calc-arcade #flow-records .fixed-comparison .arc-search-editor :is(input[type=number],select) {
+  width:100%; max-width:100%; min-width:0; height:37px; padding:6px 12px;
+  justify-content:space-between; font-size:14px; font-weight:750;
+  /* 覆盖流程弹窗的浅色主题，与配装面板的求解参数一致。 */
+  border:1px solid var(--arc-control-border) !important; border-radius:12px; box-shadow:none;
+  background:var(--arc-control) !important; color:var(--arc-ink) !important
+}
 .calc-arcade #flow-records .fixed-comparison .arc-search-editor .field-input-with-suffix:has(.field-suffix) input { padding-right:34px }
 .arc-search-editor .field-suffix { color:#44474a; right:13px; font-weight:900 }
 .arc-search-editor .modal-body { padding:0; overflow:visible }
-.arc-search-editor .modal-body h3 { display:inline-block; font-weight:950; font-style:italic; color:#17181a; font-size:16px }
 
 @media (max-height: 870px) {
   @container trial (min-width: 455px) {
@@ -1133,3 +1147,24 @@ body:has(.calc-arcade [data-section="stat"]) :is(.stat-value-tip,.info-tip) :is(
     .calc-arcade #flow-records .comparison-controls:has(.arc-engine-grid) { gap:6px; padding-block:7px }
   }
 }
+
+/* 720 高度仍保留完整卡尾、五行图例和独立的排行滚动。 */
+@media (min-width: 1041px) and (max-height: 757px) {
+  .arc-analysis { padding-block: 8px 10px }
+  .arc-analysis .arc-summary { min-height: 144px; padding-block: 6px }
+  .arc-analysis .arc-columns { min-height: 310px; margin-top: 9px }
+  .arc-analysis .arc-team .arc-person { min-height: 29px; height: 29px }
+  .arc-analysis .arc-score > strong { margin-block: 1px 5px }
+}
+.calc-arcade #flow-records .arc-buffs :is(.buff-select,.buff-select-all,.buff-tabs button):not(:disabled)[aria-pressed="true"],
+.calc-arcade #flow-records .comparison-report > .comparison-actions button[aria-pressed="true"] {
+  color: var(--arc-ink); border: 1px solid var(--arc-selected-border);
+  background: var(--arc-selected); box-shadow: var(--arc-control-shadow);
+}
+.calc-arcade #flow-records .arc-buffs .buff-select::before {
+  content: '✓'; visibility: hidden; margin-right: -3px; font-weight: 950;
+}
+.calc-arcade #flow-records .arc-buffs .buff-select[aria-pressed="true"]::before { visibility: visible }
+.calc-arcade #flow-records .arc-buffs .buff-select { gap: 4px; padding-inline: 8px }
+.calc-arcade #flow-records .comparison-actions button[aria-pressed="false"],
+.calc-arcade #flow-records .comparison-head button:not(.primary) { box-shadow: var(--arc-control-shadow) }

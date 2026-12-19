@@ -129,7 +129,8 @@
 .bc-detail,.bt-settings { --arc-sheet-height:min(580px,86dvh) }
 .calc-arcade #damage-combat-buff .arc-layer:is(.bc-detail,.bt-settings) { width:min(655px,95vw) }
 .bc-detail-title { margin-bottom:16px; gap:14px }
-.bc-detail-title>div { flex:1 }
+.bc-detail-title>div { flex:1; min-width:0 }
+.bc-detail-title .arc-note-trigger { margin-inline-start:8px; padding:3px 10px }
 .arc-conditions h4 { font-size:1.12em; font-weight:900; color:var(--arc-ink); overflow-wrap:anywhere }
 .bc-detail-title .calculator-avatar { width:48px; height:48px }
 .bc-edit,.bt-note,.bc-summary-dialog .buff-source-item { background:#fffefb; padding:14px; border:1px solid #b6b6b3; border-radius:16px; margin-block:10px; line-height:1.65; overflow-wrap:anywhere }
@@ -227,7 +228,7 @@
 .bt-scroll th button:hover { box-shadow:inset 0 0 0 2px #daa900 }
 .bt-scroll th :is(b,small) { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
 .bt-scroll th b { font-weight:850 }
-.bt-scroll th small { font-weight:650; opacity:.76; font-size:max(11px,.9em) }
+.bt-scroll th small { font-weight:650; opacity:.76; font-size:max(12px,.93em) }
 .bt-scroll .bt-source { background:#44454a }
 .bt-source>div { position:sticky; left:var(--bt-axis); width:fit-content; max-width:min(100%,50vw); display:flex; align-items:center; gap:7px; padding:0 9px; height:clamp(31px,4.2vh,44px) }
 .bt-source .calculator-avatar { height:1.85em; width:1.85em; border:1px solid #fff9 }
@@ -271,11 +272,10 @@
 .bt-actions>b,.bt-bounds>b { overflow:hidden; text-overflow:ellipsis; color:var(--arc-yellow) }
 .bt-bounds select { width:72px; height:32px; padding-inline:8px }
 .bt-bounds small { color:#c5c6ca; font-size:inherit }
-.bt-tip { position:fixed; z-index:25; pointer-events:none; max-width:min(340px,90vw); padding:13px 16px; border-radius:18px; line-height:1.5; background:var(--arc-popup-bg); border:var(--arc-popup-border); box-shadow:var(--arc-popup-shadow); color:#fff; overflow-wrap:anywhere; font-size:var(--bc-small) }
-.bt-tip b { display:block; margin-bottom:5px; color:var(--arc-yellow); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.bt-tip p { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
-.bt-tip p:first-of-type { -webkit-line-clamp:3 }
-.bt-tip { max-height:min(35vh,195px); overflow:hidden }
+.bt-tip { position:fixed; z-index:25; width:min(400px,calc(100vw - 20px)); max-height:min(360px,52vh); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:13px 16px; border-radius:18px; line-height:1.5; background:var(--arc-popup-bg); border:var(--arc-popup-border); box-shadow:var(--arc-popup-shadow); color:#fff; overflow-wrap:anywhere; font-size:var(--bc-small) }
+.bt-tip b { display:block; margin-bottom:5px; color:var(--arc-yellow); white-space:normal }
+.bt-tip p { margin-block:3px; line-height:1.65; font-size:var(--arc-label-size) }
+.bt-tip p:first-of-type { margin-bottom:8px; font-weight:750 }
 .bt-settings h4 { font-size:1.2em; margin-bottom:.4em }
 .bt-settings .arc-layer-content>label { display:flex; justify-content:space-between; align-items:center; gap:1em; margin-top:1em; flex-wrap:wrap }
 .bt-bulk { margin-top:16px; flex-wrap:wrap }
