@@ -14,6 +14,8 @@ import {
   ref,
   watch, shallowRef } from 'vue'
 import { storeToRefs } from 'pinia'
+import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
+import { calculatorSections, type CalculatorSection, type CalculatorWorkspace } from '@/components/calculator/calculatorWorkspace'
 import InfoTip from '@/components/common/InfoTip.vue'
 import BangbooPickerSection from '@/components/calculator/BangbooPickerSection.vue'
 import BuffEffectPickerModal from '@/components/calculator/BuffEffectPickerModal.vue'
@@ -3153,6 +3155,34 @@ watch(
   { deep: true },
 )
 
+const props = defineProps<{ arcade?: boolean; light?: boolean }>()
+const emit = defineEmits<{ classic: []; reference: [] }>()
+const workspaceSection = ref<CalculatorSection>('stat')
+const workspaceScroll = ref<HTMLElement | null>(null)
+
+function scrollWorkspaceToTop() {
+  if (workspaceScroll.value) workspaceScroll.value.scrollTop = 0
+}
+
+function navigateWorkspace(section: CalculatorSection) {
+  workspaceSection.value = section
+  if (section === 'flow') skillFlowSectionRef.value?.expand()
+  void nextTick(scrollWorkspaceToTop)
+}
+
+const workspace = computed<CalculatorWorkspace | undefined>(() => props.arcade ? {
+  section: workspaceSection.value,
+  schemeId: activeHistoryId.value,
+  flowId: currentFlow.value?.id ?? '',
+  flows: comparisonFlows.value,
+  switching: flowSwitching.value,
+  notice: flowSwitchNotice.value,
+  selectFlow: switchFlow,
+  openLibrary: openSchemeLibrary,
+  navigate: navigateWorkspace,
+  scrollTop: scrollWorkspaceToTop,
+} : undefined)
+
 const pageRootRef = ref<HTMLElement | null>(null)
 const skillFlowSectionRef = ref<InstanceType<typeof SkillFlowSection> | null>(null)
 const historySectionRef = ref<InstanceType<typeof DamageCalcHistorySection> | null>(null)
@@ -3179,6 +3209,27 @@ let topAreaObserver: ResizeObserver | null = null
  * - 目标已经整块露在可视区里就不动（连点同一项不会跳）。
  */
 async function scrollToSection(sectionId: DamageCalcSectionId) {
+  if (props.arcade) {
+    if (sectionId === 'damage-calc-history') {
+      openSchemeLibrary()
+      return
+    }
+    const sections: Record<Exclude<DamageCalcSectionId, 'damage-calc-history'>, CalculatorSection> = {
+      'damage-team': 'team',
+      'damage-bangboo': 'team',
+      'damage-combat-buff': 'enemy',
+      'damage-enemy': 'enemy',
+      'skill-flow': 'flow',
+      'flow-records': 'stat',
+      'damage-panel': 'gear',
+    }
+    navigateWorkspace(sections[sectionId])
+    await nextTick()
+    if (sectionId === 'damage-bangboo' || sectionId === 'damage-enemy') {
+      pageRootRef.value?.querySelector(`#${sectionId}`)?.scrollIntoView({ block: 'nearest' })
+    }
+    return
+  }
   const token = ++navScrollToken
   await nextTick()
   // 「面板导入 / 词条导入」入口已永久删除（2026-09-12，见 damageCalcNav.ts）；
@@ -3352,6 +3403,12 @@ defineExpose({ scrollToSection })
       </button>
     </div>
     <div ref="topAreaRef" class="team-slot-sticky" :class="{ 'is-folded': topAreaCollapsed }">
+      <RouterLink v-if="arcade" class="arcade-brand" to="/" title="返回首页">
+        <strong>HP</strong><span>角色计算器</span>
+      </RouterLink>
+      <div v-if="arcade && topAreaCollapsed" class="arcade-fold-summary">
+        {{ currentSchemeName || '未保存方案' }}　/　{{ activeAgent?.name || '未选择角色' }}
+      </div>
       <TeamSlotSwitcher
         v-if="!topAreaCollapsed"
         :team-slots="teamSlots"
@@ -3450,7 +3507,29 @@ defineExpose({ scrollToSection })
       @catalog-items-deleted="onCatalogItemsDeleted"
     />
 
+    <div class="calculator-workspace">
+      <nav v-if="arcade" class="arcade-rail" aria-label="计算器模块">
+        <button v-for="item in calculatorSections" :key="item.id" type="button"
+          :aria-current="workspaceSection === item.id ? 'page' : undefined" :title="item.title"
+          @click="navigateWorkspace(item.id)">
+          <ArcadeIcon :name="item.id" :size="25" />{{ item.label }}
+        </button>
+        <button type="button" title="增益资料" @click="emit('reference')">
+          <ArcadeIcon name="book" :size="25" />资料
+        </button>
+        <button class="arcade-exit" type="button" title="切回经典版" @click="emit('classic')">
+          <ArcadeIcon name="back" :size="20" />经典版
+        </button>
+      </nav>
+      <!-- 各模块内部沿用现有明暗主题，1E 的顶栏、导航和统计总览有独立配色。 -->
+      <div
+        ref="workspaceScroll"
+        class="calculator-workspace-scroll"
+        :class="{ 'calculator-page theme-light': arcade && light && workspaceSection !== 'stat' }"
+        :data-section="workspaceSection"
+      >
     <TeamBuilderSection
+      v-show="!arcade || workspaceSection === 'team'"
       :agents="agents"
       :wengines="wengines"
       :drive-discs="driveDiscs"
@@ -3472,6 +3551,7 @@ defineExpose({ scrollToSection })
     />
 
     <BangbooPickerSection
+      v-show="!arcade || workspaceSection === 'team'"
       :bangboos="bangboos"
       :selected-id="selectedBangbooId"
       :refine="bangbooRefine"
@@ -3480,6 +3560,7 @@ defineExpose({ scrollToSection })
     />
 
     <section
+      v-show="!arcade || workspaceSection === 'enemy'"
       id="damage-combat-buff"
       class="calc-mode-section combat-buff-section damage-anchor"
     >
@@ -3554,7 +3635,7 @@ defineExpose({ scrollToSection })
       </template>
     </BuffEffectPickerModal>
 
-    <section id="damage-enemy" class="calc-mode-section enemy-env-section damage-anchor">
+    <section v-show="!arcade || workspaceSection === 'enemy'" id="damage-enemy" class="calc-mode-section enemy-env-section damage-anchor">
       <EnemyEnvironmentSection
         v-model="enemyInput"
         title="敌方与环境"
@@ -3564,7 +3645,9 @@ defineExpose({ scrollToSection })
 
     <!-- 流程编辑在可变高度的计算结果之前；切换只更新下游，不移动上方操作区。 -->
     <SkillFlowSection
+      v-show="!arcade || workspaceSection === 'flow' || workspaceSection === 'stat'"
       ref="skillFlowSectionRef"
+      :workspace="workspace"
       :team-slots="teamSlots"
       :agents="agents"
       :invalid-skill-types="resolvedFlow.invalidSkillTypes"
@@ -3624,7 +3707,7 @@ defineExpose({ scrollToSection })
     </SkillFlowSection>
 
     <PanelCalcSection
-      v-show="panelCalcMode !== 'optimal'"
+      v-show="panelCalcMode !== 'optimal' && (!arcade || workspaceSection === 'gear')"
       ref="panelCalcSectionRef"
       :flow-calculation-runtime="flowCalculationRuntime"
       :configuration-calculation-runtime="configurationCalculationRuntime"
@@ -3660,13 +3743,14 @@ defineExpose({ scrollToSection })
       @update:hit-calc-results="updateFlowResults"
     />
 
-    <p v-if="resolvedFlow.invalidSkillTypes.length && panelCalcMode === 'optimal'" role="alert" id="damage-panel">
+    <p v-if="resolvedFlow.invalidSkillTypes.length && panelCalcMode === 'optimal'" v-show="!arcade || workspaceSection === 'gear'" role="alert" id="damage-panel">
       当前流程有无效的招式伤害类型，修正后可进行词条分析。
     </p>
     <KeepAlive>
       <OptimalAffixAllocSection
         @open-import="openTeamPresetPicker"
         v-if="panelCalcMode === 'optimal' && !resolvedFlow.invalidSkillTypes.length"
+        v-show="!arcade || workspaceSection === 'gear'"
         ref="optimalAffixSectionRef"
         id="damage-panel"
         class="damage-anchor"
@@ -3706,11 +3790,14 @@ defineExpose({ scrollToSection })
         @update:display-panel-sources="displayPanelSources = $event"
       />
     </KeepAlive>
+      </div>
+    </div>
 
   </div>
 </template>
 
 <style scoped>
+.calculator-workspace, .calculator-workspace-scroll { display: contents; }
 .damage-page :deep(.calc-peer-title) {
   display: flex;
   align-items: center;
@@ -3885,11 +3972,11 @@ defineExpose({ scrollToSection })
 }
 
 .calc-mode-section + .calc-mode-section,
-.damage-page > .opt-section,
-.damage-page > :deep(.panel-section),
+.calculator-workspace-scroll > .opt-section,
+.calculator-workspace-scroll > :deep(.panel-section),
 .damage-page > :deep(.history-section),
-.damage-page > :deep(.team-section),
-.damage-page > :deep(.upload-section) {
+.calculator-workspace-scroll > :deep(.team-section),
+.calculator-workspace-scroll > :deep(.upload-section) {
   position: relative;
 }
 

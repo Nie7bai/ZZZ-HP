@@ -181,6 +181,66 @@ try {
   check('编队换人时清除旧筛选', () =>
     assert.equal(mounted.one('[aria-label="当前招式筛选"]'), null),
   )
+  mounted.unmount()
+
+  const workspace = {
+    section: 'stat', schemeId: 's1', flowId: 'f1',
+    flows: [{ id: 'f1', name: '第一轮' }, { id: 'f2', name: '第二轮' }],
+    scrollTop() {},
+  }
+  mounted = await mountStatsPanel({ ...fixture, workspace })
+  check('新版默认显示实时总伤，记录库收起', () => {
+    assert.equal(mounted.one('.arc-score strong').textContent, '200')
+    assert.equal(mounted.one('.sf-rec-scroll').style.display, 'none')
+  })
+  mounted.one('.arc-legend button:last-child').click()
+  await mounted.settle()
+  mounted.one('.arc-phases button:last-child').click()
+  await mounted.settle()
+  check('新版类型与失衡筛选联动，不改变编辑角色与总伤', () => {
+    assert.equal(mounted.all('button.arc-rank-row').length, 1)
+    assert.equal(mounted.one('button.arc-rank-row strong').textContent, '40')
+    assert.equal(mounted.one('.arc-score strong').textContent, '200')
+    assert.equal(mounted.state.activeSlotIndex, 1)
+  })
+  mounted.one('button.arc-rank-row').click()
+  await mounted.settle()
+  check('逐招明细只展开所选范围的段', () => {
+    assert.equal(mounted.all('.arc-hit').length, 1)
+    assert.match(mounted.one('.arc-hit').textContent, /失衡期/)
+  })
+  await mounted.clickText('.arc-back', '返回构成')
+  assert.ok(mounted.one('.arc-pie'))
+  await mounted.clickText('.arc-tools button', '记录当前')
+  await mounted.setProps({
+    workspace: { ...workspace, flowId: 'f2' }, flowGeneration: 2,
+    hitDamages: { ...fixture.hitDamages, b: 120 },
+  })
+  await mounted.clickText('.arc-toolbar nav button', '记录对比')
+  check('切换流程后，刚保存的完整结果为基准，实时流程为对照', () => {
+    assert.deepEqual(mounted.all('.sf-record-total strong').map(x => x.textContent), ['200', '220'])
+    assert.match(mounted.one('.sf-record-selectors select').selectedOptions[0].textContent, /第一轮/)
+  })
+  mounted.one('.sf-record-selectors button').click()
+  await mounted.settle()
+  assert.deepEqual(mounted.all('.sf-record-total strong').map(x => x.textContent), ['220', '200'])
+  await mounted.clickText('.arc-toolbar nav button', '流程伤害')
+  mounted.one('.arc-tools button[aria-expanded]').click()
+  await mounted.settle()
+  mounted.one('.sf-rec-row[data-saved="true"]').click()
+  await mounted.settle()
+  check('查看历史快照不覆盖当前，再回到实时结果', () => {
+    assert.equal(mounted.one('.arc-score strong').textContent, '200')
+    assert.ok(mounted.one('.arc-live.frozen'))
+    assert.equal(mounted.one('.sf-rec-scroll').style.display, 'none')
+  })
+  await mounted.clickText('.sf-rec-block-actions button', '回到当前')
+  assert.equal(mounted.one('.arc-score strong').textContent, '220')
+  await mounted.setProps({ workspace: undefined })
+  check('切回经典版使用同一份当前伤害', () => {
+    assert.equal(mounted.one('.arc-analysis'), null)
+    assert.equal(mounted.one('.sf-stats-num.team').textContent, '220')
+  })
 } finally {
   mounted?.unmount()
   await disposeStatsDomHarness()

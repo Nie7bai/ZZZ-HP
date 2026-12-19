@@ -22,6 +22,7 @@ import type {
 } from '@/types/damageCalcHistory'
 import SkillFlowCard from '@/components/calculator/SkillFlowCard.vue'
 import SkillFlowStatsPanel from '@/components/calculator/SkillFlowStatsPanel.vue'
+import type { CalculatorWorkspace } from '@/components/calculator/calculatorWorkspace'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import SkillDefinitionForm from '@/components/calculator/SkillDefinitionForm.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
@@ -119,6 +120,7 @@ const props = defineProps<{
   flowGeneration?: number
   flowArchive?: object
   flowSwitching?: boolean
+  workspace?: CalculatorWorkspace
   flowEditable?: boolean
   allFlowSlots?: SchemeSlot[]
   usedPreparedIds?: ReadonlySet<string>[]
@@ -3351,7 +3353,7 @@ const showcaseTitle = computed(() => {
       </div>
     </div>
 
-    <div v-show="expanded" class="skill-flow-modal skill-flow-editor">
+    <div v-show="expanded || workspace?.section === 'stat'" class="skill-flow-modal skill-flow-editor">
         <div class="flow-editor-toolbar">
           <button
             type="button"
@@ -3913,6 +3915,8 @@ const showcaseTitle = computed(() => {
           </section>
           <SkillFlowStatsPanel
             v-else
+            v-show="!workspace || workspace.section === 'stat'"
+            :workspace="workspace"
             :inert="flowSwitching || undefined"
             :team-slots="teamSlots"
             :agents="agents"

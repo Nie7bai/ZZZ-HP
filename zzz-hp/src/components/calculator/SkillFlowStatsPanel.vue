@@ -2,6 +2,8 @@
 import InfoTip from '@/components/common/InfoTip.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import FlowBuffAnalysis from './FlowBuffAnalysis.vue'
+import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
+import type { CalculatorWorkspace } from '@/components/calculator/calculatorWorkspace'
 import FlowDamageModule from '@/components/calculator/FlowDamageModule.vue'
 import SkillFlowDamageRecordComparison from '@/components/calculator/SkillFlowDamageRecordComparison.vue'
 import { captureSkillFlowDamageSnapshot } from '@/utils/skillFlowDamageRecordComparison'
@@ -25,6 +27,7 @@ import {
 } from '@/utils/skillFlowDamageRecords'
 
 const props = defineProps<{
+  workspace?: CalculatorWorkspace
   teamSlots: TeamSlot[]
   agents: AgentBuffDoc[]
   slots?: SchemeSlot[]
@@ -544,8 +547,14 @@ function cancelRenameRecord() {
 function recordNow() {
   const now = Date.now()
   const agentNames = props.teamSlots.map((slot) => agentName(slot.agentId))
+  const id = `rec-${now}-${Math.random().toString(36).slice(2, 7)}`
+  const workspace = props.workspace
+  const flowName = workspace?.flows.find(flow => flow.id === workspace.flowId)?.name
   records.value.push({
-    id: `rec-${now}-${Math.random().toString(36).slice(2, 7)}`,
+    id,
+    ...(workspace && workspace.flows.length > 1 && flowName
+      ? { name: normalizeSkillFlowDamageRecordName(`${currentSchemeLabel()} · ${flowName}`) }
+      : {}),
     savedAt: now,
     current: currentTotal.value,
     team: teamTotal.value,
@@ -558,6 +567,10 @@ function recordNow() {
       props.teamSlots.map((slot) => slot.agentId),
     ),
   })
+  if (props.workspace) {
+    selectedRecordId.value = CURRENT_RECORD_ID
+    pinnedRecordId.value = id
+  }
 }
 
 function recordDelta(prev: number | undefined, cur: number | undefined) {
@@ -749,6 +762,25 @@ function onRecordDragEnd() {
 // ============ 记录视图（记录 0 = 当前流程）============
 type RecordView = 'flow' | 'compare'
 const recordView = ref<RecordView>('flow')
+const libraryOpen = ref(false)
+const pinnedRecordId = ref<string>()
+const statViews = [
+  { id: 'flow', label: '流程伤害' },
+  { id: 'compare', label: '记录对比' },
+  { id: 'trial', label: '影画与音擎试算' },
+] as const
+
+function showStats(view: RecordView | 'trial') {
+  libraryOpen.value = false
+  comparisonOpen.value = view === 'trial'
+  if (view !== 'trial') recordView.value = view
+  props.workspace?.scrollTop()
+}
+
+function compareWithCurrent(id: string) {
+  selectedRecordId.value = id
+  showStats('compare')
+}
 
 /** 列表渲染顺序：当前流程固定在最前，其后是已保存记录 */
 const displayRecords = computed<
@@ -775,6 +807,7 @@ const selectedRecordAgents = computed<Array<Pick<AgentBuffDoc, 'id' | 'name'>>>(
   (selectedSavedRecord.value?.snapshot?.agentIds ?? []).map((id, index) => ({
     id,
     name: selectedSavedRecord.value?.agentNames[index]?.trim() || `角色${index + 1}`,
+    avatar_image: props.agents.find((agent) => agent.id === id)?.avatar_image,
   })),
 )
 const selectedRecordUncomputed = computed(
@@ -798,8 +831,15 @@ function selectRecordRow(id: string, event: Event) {
   const target = event.target as HTMLElement | null
   if (target?.closest('button, input, select, textarea, label')) return
   selectedRecordId.value = id
-  recordView.value = 'flow'
+  showStats('flow')
 }
+
+// 切换实战条件后回到实时结果，记录仍可留作基准。
+watch([() => props.workspace?.schemeId, () => props.workspace?.flowId, () => props.flowGeneration], () => {
+  if (!props.workspace) return
+  selectedRecordId.value = CURRENT_RECORD_ID
+  libraryOpen.value = false
+})
 
 watch(records, (list) => {
   if (
@@ -813,15 +853,51 @@ watch(records, (list) => {
 
 <template>
   <section id="flow-records" class="sf-stats" aria-label="伤害记录">
-    <header v-show="!comparisonOpen" class="sf-stats-head">
+    <div v-if="workspace" class="arc-toolbar">
+      <nav aria-label="统计视图">
+        <template v-for="view in statViews" :key="view.id">
+          <button
+            v-if="view.id !== 'trial' || comparisonSlots['damage-comparison']"
+            type="button"
+            :aria-pressed="view.id === (comparisonOpen ? 'trial' : recordView)"
+            @click="showStats(view.id)"
+          >{{ view.label }}</button>
+        </template>
+      </nav>
+      <div class="arc-tools">
+        <button type="button" class="arc-btn arc-scheme" :title="currentSchemeLabel()" @click="workspace.openLibrary()">
+          <ArcadeIcon name="folder" /><span>{{ schemeName || '选择方案' }}</span><ArcadeIcon name="down" :size="14" />
+        </button>
+        <label class="arc-btn arc-flow-picker">
+          <ArcadeIcon name="flow" />
+          <select
+            aria-label="切换统计流程" :value="workspace.flowId" :disabled="workspace.switching || !workspace.flows.length"
+            @change="workspace.selectFlow(($event.target as HTMLSelectElement).value)"
+          >
+            <option v-for="flow in workspace.flows" :key="flow.id" :value="flow.id">{{ flow.name }}</option>
+          </select>
+          <ArcadeIcon name="down" :size="14" />
+        </label>
+        <button type="button" class="arc-btn" :aria-expanded="libraryOpen" aria-live="polite" @click="libraryOpen = !libraryOpen; workspace.scrollTop()">
+          <ArcadeIcon name="history" />记录库 {{ records.length }}
+        </button>
+        <button type="button" class="arc-btn arc-primary" :disabled="!analysis.lines.length || workspace.switching"
+          title="保存实时流程伤害，在记录对比中作为基准" @click="recordNow">
+          <ArcadeIcon name="plus" />记录当前
+        </button>
+      </div>
+    </div>
+    <p v-if="workspace?.notice" class="arc-notice" role="status">{{ workspace.notice }}</p>
+    <header v-show="workspace ? libraryOpen : !comparisonOpen" class="sf-stats-head">
       <div class="sf-rec-head-row">
         <h3 class="sf-stats-title">
-          伤害统计
-          <InfoTip label="伤害统计说明" text="当前流程实时更新。点「记录」保存当前伤害；Excel 导出包含当前流程和历史记录。更换浏览器时，可用 JSON 备份和导入迁移历史记录。" />
+          {{ workspace ? '记录库' : '伤害统计' }}
+          <InfoTip label="伤害统计说明" text="当前流程实时更新。记录可保存当前伤害，Excel 导出包含当前流程和历史记录。更换浏览器时，可用 JSON 备份和导入迁移历史记录。" />
         </h3>
         <div class="sf-stats-lift-actions" role="group" aria-label="伤害记录操作">
           <button
             type="button"
+            v-if="!workspace"
             class="chip chip--control active"
             @click="recordNow"
           >
@@ -879,7 +955,7 @@ watch(records, (list) => {
           重新读取（放弃本页未保存改动）
         </button>
       </p>
-      <div class="sf-rec-scroll" tabindex="0" aria-label="伤害记录列表，可横向滚动">
+      <div v-show="!workspace || libraryOpen" class="sf-rec-scroll" tabindex="0" aria-label="伤害记录列表，可横向滚动">
         <div class="sf-rec-chart-wrap">
           <div class="sf-rec-legend-row">
             <div
@@ -1039,6 +1115,9 @@ watch(records, (list) => {
                   <span v-else class="sf-rec-delta" title="当前流程不参与较参考">—</span>
                   <span class="sf-rec-actions">
                     <template v-if="row.savedIndex >= 0">
+                      <button v-if="workspace" type="button" class="mini-btn" @click="compareWithCurrent(row.record.id)">
+                        与当前对比
+                      </button>
                       <button
                         type="button"
                         class="mini-btn"
@@ -1086,7 +1165,7 @@ watch(records, (list) => {
       </div>
     </div>
 
-    <div v-show="!comparisonOpen" class="sf-rec-view-switch" role="tablist" aria-label="伤害记录视图">
+    <div v-show="!workspace && !comparisonOpen" class="sf-rec-view-switch" role="tablist" aria-label="伤害记录视图">
       <button
         type="button"
         role="tab"
@@ -1115,7 +1194,7 @@ watch(records, (list) => {
       class="sf-rec-panel"
       aria-label="流程伤害"
     >
-      <div class="sf-rec-block-head">
+      <div v-if="!workspace || !selectedIsCurrent" class="sf-rec-block-head">
         <h4>
           {{ selectedRecordTitle }}
           <span class="sf-rec-current-badge" :class="{ 'is-frozen': !selectedIsCurrent }">{{
@@ -1149,6 +1228,7 @@ watch(records, (list) => {
       />
       <FlowDamageModule
         v-if="selectedIsCurrent"
+        :workspace="workspace"
         :analysis="analysis"
         :team-slots="teamSlots"
         :agents="agents"
@@ -1160,6 +1240,7 @@ watch(records, (list) => {
       </p>
       <FlowDamageModule
         v-else
+        :workspace="workspace"
         frozen
         :analysis="selectedRecordAnalysis"
         :team-slots="selectedRecordSlots"
@@ -1174,6 +1255,8 @@ watch(records, (list) => {
         :records="records"
         :current-record="currentRecordForComparison"
         :preferred-comparison-id="selectedSavedRecord?.id"
+        :preferred-baseline-id="workspace ? pinnedRecordId : undefined"
+        :arcade="!!workspace"
       />
     </section>
 

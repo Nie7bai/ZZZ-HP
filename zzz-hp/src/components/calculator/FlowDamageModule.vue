@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
+import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
+import type { CalculatorWorkspace } from '@/components/calculator/calculatorWorkspace'
 import FlowCalculationDetail from '@/components/calculator/FlowCalculationDetail.vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import SkillFlowDamageCrossAnalysis from '@/components/calculator/SkillFlowDamageCrossAnalysis.vue'
@@ -27,7 +30,8 @@ import {
 const props = defineProps<{
   analysis: SkillFlowDamageAnalysis
   teamSlots: Array<Pick<TeamSlot, 'agentId'>>
-  agents: Array<Pick<AgentBuffDoc, 'id' | 'name'>>
+  agents: Array<Pick<AgentBuffDoc, 'id' | 'name'> & { avatar_image?: string | null }>
+  workspace?: CalculatorWorkspace
   /** 编辑中角色的槽位；记录冻结态传 -1，此时不显示「编辑中角色」指标 */
   activeSlotIndex: number
   resolveCalculationDetail?: (hitId: string) => SkillFlowCalculationDetail | null
@@ -101,7 +105,11 @@ const uncomputedCount = computed(() => {
 })
 const typeSlices = computed(() => skillFlowDamageSlices(scopedLines.value, typeDimension.value))
 const staggerSlices = computed(() => skillFlowDamageSlices(scopedLines.value, 'stagger'))
-const crossRows = computed(() => skillFlowDamageCrossRows(scopedLines.value))
+const crossRows = computed(() => {
+  const rows = skillFlowDamageCrossRows(scopedLines.value)
+  if (!props.workspace) return rows
+  return rows.map(row => ({ ...row, color: chartColor(row.id, row.color) }))
+})
 const filteredLines = computed(() =>
   filterSkillFlowDamageLines(scopedLines.value, damageFilter.value),
 )
@@ -131,7 +139,53 @@ const selectedCalculation = computed(() =>
     : null,
 )
 
+const detailId = ref<string | null>(null)
+const detailPanel = ref<HTMLElement | null>(null)
+const inspected = computed(() => contributions.value.find((item) => item.id === detailId.value))
+const showCross = ref(false)
+const dominantSlice = computed(() =>
+  typePieSlices.value.find((slice) => typeSliceSelected(slice.id)) ??
+  [...typePieSlices.value].sort((a, b) => b.total - a.total)[0],
+)
+
+function inspectSkill(id: string | null) {
+  detailId.value = detailId.value === id ? null : id
+  selectedCalculationHitId.value = null
+  void nextTick(() => {
+    const panel = detailPanel.value
+    if (!panel) return
+    panel.scrollTop = 0
+    if (detailId.value && panel.getBoundingClientRect().bottom > window.innerHeight) {
+      panel.scrollIntoView({ block: 'start', behavior: 'instant' })
+    }
+  })
+}
+
+function avatar(index: number) {
+  const id = props.teamSlots[index]?.agentId
+  return props.agents.find((agent) => agent.id === id)?.avatar_image
+}
+
+const chartPalette: Record<string, string> = {
+  normal: '#ffca07',
+  direct: '#ffca07',
+  disorder: '#ff5a34',
+  attributeAnomaly: '#0bb99e',
+  anomalyClass: '#0bb99e',
+  turbulence: '#ef862c',
+}
+function chartColor(id: string, fallback = '#ffca07') {
+  return chartPalette[id] ?? fallback
+}
+
+function percent(ratio: number) {
+  if (ratio > 0 && ratio < 0.001) return '<0.1%'
+  if (ratio > 0.999 && ratio < 1 - 1e-10) return '>99.9%'
+  return (ratio * 100).toFixed(1) + '%'
+}
+
 function clearExpandedDetails() {
+  detailId.value = null
   expandedContributionIds.value = new Set()
   selectedCalculationHitId.value = null
 }
@@ -139,7 +193,11 @@ function clearExpandedDetails() {
 watch(analysisSlotIndex, clearExpandedDetails)
 watch(damageFilter, clearExpandedDetails)
 watch(
-  () => props.teamSlots.map((slot) => slot.agentId).join('\0'),
+  [
+    () => props.teamSlots.map((slot) => slot.agentId).join('\0'),
+    () => props.workspace?.schemeId,
+    () => props.workspace?.flowId,
+  ],
   () => {
     analysisSlotIndex.value = null
     damageFilter.value = {}
@@ -318,7 +376,207 @@ function participants(line: SkillFlowDamageLine) {
 </script>
 
 <template>
-  <div class="sf-flow-module">
+  <div v-if="workspace" class="arc-analysis">
+    <section class="arc-summary" aria-label="全队期望伤害">
+      <div class="arc-score">
+        <div>
+          <h3>全队期望伤害</h3>
+          <span class="arc-live" :class="{ frozen }">{{ frozen ? '快照' : '实时' }}</span>
+          <InfoTip label="统计口径" text="按流程归属统计期望伤害，口径与词条计算总伤相同。角色占比不代表辅助增益贡献。" />
+        </div>
+        <strong :class="{ compact: teamTotal >= 1e8 }">{{ formatNum(teamTotal) }}</strong>
+        <div v-if="activeSlotIndex >= 0 && teamSlots[activeSlotIndex]?.agentId">
+          <CalculatorAvatar :avatar-image="avatar(activeSlotIndex)" :name="agentName(teamSlots[activeSlotIndex]?.agentId)" />
+          <b>{{ agentName(teamSlots[activeSlotIndex]?.agentId) }}</b>
+          <span>编辑中</span><b>{{ formatNum(currentTotal) }}</b>
+        </div>
+        <div v-else-if="!frozen" class="arc-score-help">导入角色或载入已有方案后实时计算</div>
+        <div v-else class="arc-score-help">历史记录仅保留数值</div>
+      </div>
+      <div class="arc-team">
+        <div class="arc-row">
+          <h3>全队角色构成</h3>
+          <div class="arc-key">
+            <span v-for="slice in comparisonLegend" :key="slice.id">
+              <i :style="{ background: chartColor(slice.id, slice.color) }" />{{ slice.name }}
+            </span>
+          </div>
+          <div class="arc-switch">
+            <button type="button" :aria-pressed="comparisonMode === 'damage'" @click="comparisonMode = 'damage'">实际伤害</button>
+            <button type="button" :aria-pressed="comparisonMode === 'percentage'" @click="comparisonMode = 'percentage'">个人构成</button>
+          </div>
+        </div>
+        <div v-for="row in slotRows" :key="row.index" class="arc-person">
+          <button type="button" :disabled="!teamSlots[row.index]?.agentId"
+            :aria-pressed="analysisSlotIndex === row.index"
+            @click="analysisSlotIndex = analysisSlotIndex === row.index ? null : row.index">
+            <CalculatorAvatar v-if="teamSlots[row.index]?.agentId" :avatar-image="avatar(row.index)" :name="row.name" />
+            <span v-else class="arc-blank">{{ row.index + 1 }}</span>
+            <span>{{ row.name }}</span>
+          </button>
+          <div class="arc-track">
+            <div :style="{ width: comparisonWidth(row.total) }">
+              <button v-for="part in row.slices" :key="part.id" type="button"
+                :title="row.name + ' · ' + part.name + ' ' + formatNum(part.total) + ' / ' + formatPct(part.ratio, 1)"
+                :style="{ width: part.ratio * 100 + '%', background: chartColor(part.id, part.color) }"
+                @click="selectRoleSegment(row.index, part.id)" />
+            </div>
+          </div>
+          <b>{{ formatNum(row.total) }}</b><b>{{ teamTotal ? percent(row.total / teamTotal) : '—' }}</b>
+        </div>
+      </div>
+    </section>
+    <div v-if="uncomputedCount || filterChips.length" class="arc-filter">
+      <span v-if="uncomputedCount">{{ analysisName }}有 {{ uncomputedCount }} 段未结算</span>
+      <button v-for="chip in filterChips" :key="chip.key" class="arc-btn" type="button" @click="removeFilter(chip.key)">
+        {{ chip.label }} <ArcadeIcon name="x" :size="14" />
+      </button>
+      <span v-if="filterChips.length">筛选合计 {{ formatNum(filteredTotal) }} · {{ filteredLines.length }} 段</span>
+    </div>
+    <div class="arc-columns">
+      <section class="arc-paper arc-ranking">
+        <header>
+          <h3><span><ArcadeIcon name="list" :size="21" /></span>招式贡献排行</h3>
+          <div class="arc-switch" role="group" aria-label="查看范围">
+            <button type="button" :aria-pressed="analysisSlotIndex === null" @click="analysisSlotIndex = null">全队</button>
+            <template v-for="row in slotRows" :key="row.index">
+              <button v-if="teamSlots[row.index]?.agentId" type="button" :aria-pressed="analysisSlotIndex === row.index"
+                @click="analysisSlotIndex = row.index">{{ row.name }}</button>
+            </template>
+          </div>
+        </header>
+        <template v-if="contributions.length">
+          <div class="arc-rank-row arc-rank-label">
+            <span>#</span><span>角色 / 招式</span><span>次数</span><span></span><span>期望总伤</span><span>占个人</span><span>占全队</span><span></span>
+          </div>
+          <button v-for="(item, index) in contributions" :key="item.id" type="button" class="arc-rank-row"
+            :aria-pressed="item.id === detailId" @click="inspectSkill(item.id)">
+            <em>{{ String(index + 1).padStart(2, '0') }}</em>
+            <span class="arc-skill" :title="item.name">
+              <CalculatorAvatar :avatar-image="avatar(item.slotIndex)" :name="agentName(teamSlots[item.slotIndex]?.agentId)" />
+              <span><b>{{ item.name }}</b><small>{{ agentName(teamSlots[item.slotIndex]?.agentId) }} · {{ item.lines.length }} 段</small></span>
+            </span>
+            <span>{{ item.count }}</span>
+            <span class="arc-meter"><i :style="{
+              width: item.total / (contributions[0]?.total || 1) * 100 + '%',
+              background: chartColor(item.lines[0]!.damageType, comparisonLegend.find((part) => part.id === item.lines[0]?.damageType)?.color),
+            }" /></span>
+            <strong :title="formatNum(item.total)">{{ formatNum(item.total) }}</strong><span :title="formatPct(item.personalRatio, 1)">{{ percent(item.personalRatio) }}</span>
+            <span :title="formatPct(item.teamRatio, 1)">{{ percent(item.teamRatio) }}</span><ArcadeIcon name="go" :size="15" />
+          </button>
+        </template>
+        <div v-else-if="scopedLines.length || analysis.lines.length" class="arc-empty">
+          <h4>当前范围内没有匹配的招式</h4>
+          <button type="button" class="arc-btn" @click="analysisSlotIndex = null; damageFilter = {}">查看全部招式</button>
+        </div>
+        <div v-else class="arc-empty">
+          <ArcadeIcon name="pulse" :size="42" />
+          <h4>{{ frozen ? '记录中没有可统计的招式' : '等待流程伤害' }}</h4>
+          <template v-if="!frozen">
+            <p>{{ teamSlots.some(slot => slot.agentId) ? '添加招式并设定次数后，这里会按期望总伤排列。' : '载入已有方案，或先在顶部导入角色，再编排招式流程。' }}</p>
+            <div>
+              <button type="button" class="arc-btn arc-primary" @click="workspace.openLibrary()"><ArcadeIcon name="folder" />打开方案库</button>
+              <button type="button" class="arc-btn" @click="workspace.navigate('flow')">编辑流程<ArcadeIcon name="upRight" /></button>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <aside ref="detailPanel" class="arc-paper arc-breakdown">
+        <header>
+          <h3><span><ArcadeIcon :name="inspected ? 'list' : 'pie'" :size="21" /></span>{{ inspected ? '逐招明细' : '伤害构成' }}</h3>
+          <button v-if="inspected" type="button" class="arc-back" @click="inspectSkill(null)"><ArcadeIcon name="back" />返回构成</button>
+          <span v-else>{{ analysisName }} · {{ formatNum(scopedTotal) }}</span>
+        </header>
+        <div v-if="inspected" class="arc-info">
+          <div class="arc-row">
+            <div class="arc-skill">
+              <CalculatorAvatar :avatar-image="avatar(inspected.slotIndex)" :name="agentName(teamSlots[inspected.slotIndex]?.agentId)" />
+              <span><b>{{ inspected.name }}</b><small>{{ agentName(teamSlots[inspected.slotIndex]?.agentId) }} · {{ inspected.count }} 次 · {{ inspected.lines.length }} 段</small></span>
+            </div>
+            <strong>{{ formatNum(inspected.total) }}</strong>
+          </div>
+          <p v-if="frozen">历史快照未保存逐段乘区计算过程。</p>
+          <article v-for="line in inspected.lines" :key="line.hit.id" class="arc-hit">
+            <div class="arc-row">
+              <b>流程第 {{ line.flowEntryIndex + 1 }} 项</b>
+              <span>{{ damageTypeLabel(line.damageType) }} · {{ line.hit.staggerPhase === 'stagger' ? '失衡期' : '非失衡' }}</span>
+            </div>
+            <div class="arc-row">
+              <span>{{ formatNum(line.perHit) }} × {{ line.hit.count }} 次</span>
+              <strong>{{ formatNum(line.total) }}</strong>
+            </div>
+            <p v-if="participants(line)">{{ participants(line) }}</p>
+            <div class="arc-row">
+              <span>{{ flowBuffOverrideExceptionCount(line.hit.buffOverride) ? '增益例外 ' + flowBuffOverrideExceptionCount(line.hit.buffOverride) + ' 项' : '增益继承全局' }}</span>
+              <button v-if="resolveCalculationDetail && !frozen" type="button" class="arc-btn"
+                :aria-expanded="selectedCalculationHitId === line.hit.id" @click="toggleCalculation(line.hit.id)">
+                {{ selectedCalculationHitId === line.hit.id ? '收起计算过程' : '查看计算过程' }}
+              </button>
+            </div>
+            <div v-if="selectedCalculationHitId === line.hit.id" class="arc-detail">
+              <FlowCalculationDetail v-if="selectedCalculation" :calculation="selectedCalculation" />
+              <p v-else>本段计算过程暂不可用，请检查当前面板来源。</p>
+            </div>
+          </article>
+        </div>
+        <div v-else class="arc-info">
+          <div class="arc-row">
+            <h4>{{ analysisName }} · 伤害类型</h4>
+            <div class="arc-switch">
+              <button type="button" :aria-pressed="typeDimension === 'type'" @click="typeDimension = 'type'">细分</button>
+              <button type="button" :aria-pressed="typeDimension === 'category'" @click="typeDimension = 'category'">大类</button>
+            </div>
+          </div>
+          <div class="arc-pie-wrap">
+            <div class="arc-pie">
+              <svg viewBox="0 0 100 100" role="img" :aria-label="sliceDescription(typeSlices) || '暂无伤害'">
+                <circle cx="50" cy="50" r="47" fill="#dbdcd7" />
+                <path v-for="slice in typePieSlices" :key="slice.id" :d="slice.path" :fill="chartColor(slice.id, slice.color)"
+                  :class="{ dim: typeFilterActive && !typeSliceSelected(slice.id) }" @click="selectTypeSlice(slice.id)" />
+              </svg>
+              <div>
+                <strong>{{ dominantSlice ? percent(dominantSlice.ratio) : '—' }}</strong>
+                <span>{{ dominantSlice?.name || '暂无数据' }}</span>
+              </div>
+            </div>
+            <div class="arc-legend">
+              <button v-for="slice in typePieSlices" :key="slice.id" type="button" :aria-pressed="typeSliceSelected(slice.id)"
+                @click="selectTypeSlice(slice.id)">
+                <i :style="{ background: chartColor(slice.id, slice.color) }" /><span>{{ slice.name }}</span>
+                <b>{{ formatNum(slice.total) }}</b><b>{{ percent(slice.ratio) }}</b>
+              </button>
+              <span v-if="!typePieSlices.length">暂无可统计的伤害类型</span>
+            </div>
+          </div>
+          <div class="arc-row"><h4>失衡状态</h4><small>占{{ analysisName }}总伤</small></div>
+          <div class="arc-track">
+            <button v-for="part in staggerSlices" :key="part.id" type="button" :title="part.name + ' · ' + formatNum(part.total)"
+              :style="{ width: part.ratio * 100 + '%' }" :class="{ stagger: part.id === 'stagger' }"
+              @click="selectStaggerPhase(part.id as StaggerPhase)" />
+          </div>
+          <div class="arc-row arc-phases">
+            <button v-for="part in staggerSlices" :key="part.id" type="button"
+              :aria-pressed="damageFilter.staggerPhase === part.id"
+              @click="selectStaggerPhase(part.id as StaggerPhase)">
+              <i :class="{ stagger: part.id === 'stagger' }" />{{ part.name }} <b>{{ percent(part.ratio) }}</b>
+            </button>
+          </div>
+          <footer>
+            <button type="button" :aria-expanded="showCross" @click="showCross = !showCross">
+              类型 × 失衡交叉表<ArcadeIcon name="grid" :size="15" />
+            </button>
+            <button v-if="!frozen" type="button" @click="workspace.navigate('flow')">编辑流程<ArcadeIcon name="upRight" :size="16" /></button>
+          </footer>
+          <div v-if="showCross" class="arc-detail">
+            <SkillFlowDamageCrossAnalysis :name="analysisName" :rows="crossRows" :filter="damageFilter"
+              @select-type="selectDamageType" @select-cell="selectCrossCell" />
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+  <div v-else class="sf-flow-module">
     <div class="sf-stats-current">
       <div class="sf-stats-metric">
         <span class="sf-stats-label">全队</span>

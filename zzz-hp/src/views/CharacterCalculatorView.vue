@@ -16,6 +16,7 @@ import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useThemeStore } from '@/stores/theme'
 
 import '@/assets/calculatorLight.css'
+import '@/assets/calculatorArcade.css'
 
 import { AGENT_ELEMENTS, AGENT_MINDSCAPE_RANKS, AGENT_ROLES, collectMindscapeRankBuffs, createEmptySelfTeamBuffs, getMindscapeNote, getMindscapeRankOnlyBuffs, numericStatFieldLabel, REFINEMENT_RANKS, SUPPORT_STAT_OPTIONS, WENGINE_ADVANCED_STAT_FIELDS, WENGINE_RARITIES } from '@/utils/calculatorUi'
 
@@ -93,6 +94,15 @@ const activePage = computed<CalcPage>(() => {
   if (isCharacterCalcPage(fromRoute)) return fromRoute
   return 'damage'
 })
+// 只改变同一路由的展示方式，保留现有计算器实例与未保存的编辑。
+const arcade = computed(() => activePage.value === 'damage' && route.query.layout === '1e')
+function toggleLayout() {
+  const query = { ...route.query }
+  if (arcade.value) delete query.layout
+  else query.layout = '1e'
+  void router.replace({ path: route.path, query, hash: route.hash })
+  mobileNavOpen.value = false
+}
 const mobileNavOpen = ref(false)
 const damageCalcPageRef = ref<InstanceType<typeof DamageCalcPage> | null>(null)
 
@@ -290,7 +300,7 @@ const filteredDriveDiscDocs = computed(() =>
 <template>
   <main
     class="calculator-page"
-    :class="{ 'theme-light': themeMode === 'light', 'nav-open': mobileNavOpen }"
+    :class="{ 'theme-light': themeMode === 'light' && !arcade, 'nav-open': mobileNavOpen, 'calc-arcade': arcade }"
   >
     <header class="mobile-topbar">
       <button
@@ -323,6 +333,9 @@ const filteredDriveDiscDocs = computed(() =>
         <span class="sidebar-title-text">角色计算器</span>
         <span class="sidebar-title-bar" aria-hidden="true" />
       </h1>
+      <button v-if="activePage === 'damage'" type="button" class="arcade-entry" @click="toggleLayout">
+        <span>1E</span> 试用新版计算器
+      </button>
       <nav class="sidebar-nav">
         <div v-for="page in pageLinks" :key="page.id" class="sidebar-nav-group">
           <RouterLink
@@ -407,6 +420,10 @@ const filteredDriveDiscDocs = computed(() =>
         v-if="localArchiveReady"
         v-show="activePage === 'damage'"
         ref="damageCalcPageRef"
+        :arcade="arcade"
+        :light="themeMode === 'light'"
+        @classic="toggleLayout"
+        @reference="ensurePage('role-buff')"
       />
 
       <article v-if="activePage === 'role-buff'" class="card">
