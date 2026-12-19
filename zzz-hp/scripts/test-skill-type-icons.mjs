@@ -21,10 +21,12 @@ function checkType(damageType, skillTypes, expected, damageKind = 'direct') {
 function checkArtwork() {
   const icon = (...skillTypes) => skillTypeIcon({ damageType: 'normal', skillTypes })
   const drawing = info => [info.src, info.viewBox]
-  const types = ['basic', 'dodge', 'assist', 'specialEnhanced', 'chain', 'specialBasic', 'destruction', 'followUp']
+  const types = ['basic', 'dodge', 'assist', 'specialEnhanced', 'ultimate', 'chain', 'specialBasic', 'destruction', 'followUp']
   const buttons = types.map(type => icon(type))
   assert.ok(buttons.every(button => button.src))
-  assert.equal(new Set(buttons.map(button => JSON.stringify(drawing(button)))).size, 8, '八枚图案互不重复')
+  assert.equal(new Set(buttons.map(button => JSON.stringify(drawing(button)))).size, types.length, '九枚图案互不重复')
+  assert.equal(icon('chain').viewBox, undefined, '连携技使用独立的双箭头图标')
+  assert.equal(icon('ultimate').viewBox, '1753 166 388 394', '第五枚金色旋涡属于终结技')
   // 允许以后逐个换成独立素材。仍从原图取的按键要匹配从左到右的顺序。
   const positions = buttons.filter(button => button.viewBox).map(button => Number(button.viewBox.split(' ')[0]))
   assert.deepEqual(positions, [...positions].sort((a, b) => a - b))
@@ -113,7 +115,7 @@ try {
   checkArtwork()
   await checkCard()
   await checkEditor()
-  console.log('招式图标通过：饼图分类、八枚按键与子类型、技能组、缺图与换图、招式库 / 准备 / 流程、经典版隔离')
+  console.log('招式图标通过：饼图分类、九枚按键与子类型、技能组、缺图与换图、招式库 / 准备 / 流程、经典版隔离')
 } finally {
   await disposeStatsDomHarness()
 }

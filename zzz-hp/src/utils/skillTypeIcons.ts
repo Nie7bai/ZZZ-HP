@@ -14,13 +14,13 @@ const files = import.meta.glob<string>('../assets/skill-icons/*.{webp,png,svg}',
   eager: true, import: 'default', query: '?url',
 })
 
-// 原始按键图中支援技在第三位，不能按招式类型枚举顺序取图。
+// 原始按键图第三枚为支援技，第五枚金色旋涡为终结技。连携技使用独立图标。
 const controlFrames: Partial<Record<SkillTypeIconInfo['key'], string>> = {
   basic: '30 166 384 392',
   dodge: '458 166 390 394',
   assist: '892 166 388 394',
   specialEnhanced: '1322 166 389 394',
-  chain: '1753 166 388 394',
+  ultimate: '1753 166 388 394',
 }
 
 function individualIcon(key: SkillTypeIconInfo['key']) {
