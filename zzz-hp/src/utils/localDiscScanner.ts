@@ -69,6 +69,7 @@ export async function startLocalScan(
   signal: AbortSignal,
   status: (text: string) => void,
   onLevelStop?: () => void,
+  maxOnly = false,
 ) {
   if (!window.isSecureContext) throw Error('网页扫盘需要 HTTPS 或本机 localhost，请改用文件导入。')
   const ticket = Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
@@ -84,7 +85,7 @@ export async function startLocalScan(
     const attempt = new AbortController()
     const timeout = setTimeout(() => attempt.abort(), 4000)
     try {
-      response = await fetch('http://127.0.0.1:22359/v1/' + ticket, {
+      response = await fetch('http://127.0.0.1:22359/v1/' + ticket + (maxOnly ? '/max' : ''), {
         method: 'POST',
         credentials: 'omit',
         cache: 'no-store',
@@ -101,5 +102,5 @@ export async function startLocalScan(
     if (!response.ok || !response.body) throw Error(disconnected)
     return readScanResponse(response.body, status, onLevelStop)
   }
-  throw Error('未连接到助手。请完成首次设置并允许本地网络访问，或手动导入扫描文件。')
+  throw Error('未连接到助手。请更新扫盘助手并允许本地网络访问，或手动导入扫描文件。')
 }

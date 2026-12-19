@@ -49,6 +49,7 @@ for (const mode of [
   'repeat',
   'visited',
   'level',
+  'max-retry',
   'unknown',
 ]) {
   let finished
@@ -79,10 +80,15 @@ for (const mode of [
     () => {
       partial = true
     },
+    mode === 'level' || mode === 'max-retry',
   )
-  if (mode === 'level') {
+  if (mode === 'level' || mode === 'max-retry') {
     assert.equal(JSON.parse(await request).length, 1)
     assert.equal(partial, true)
+    assert.equal(
+      phases.some((s) => s.includes('游戏权限较高')),
+      mode === 'max-retry',
+    )
   } else if (mode === 'retry') {
     const text = await request
     assert.equal(JSON.parse(text)[0].名称, '折枝剑歌')

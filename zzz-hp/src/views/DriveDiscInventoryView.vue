@@ -93,6 +93,7 @@ function download() {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
 const scanning = shallowRef<AbortController>()
+const maxOnly = ref(false)
 function stopScan() {
   scanning.value?.abort()
 }
@@ -121,8 +122,11 @@ async function startScan() {
         message.value = status
       },
       () => {
-        warning = '扫描器遇到未满级盘时提前停止，以下仅为此前已识别的盘。'
+        warning = maxOnly.value
+          ? '已按设置在首张未满级盘处停止，以下为此前扫描到的满级盘。'
+          : '扫描器遇到未满级盘时提前停止，以下仅为此前已识别的盘。'
       },
+      maxOnly.value,
     )
     controller.signal.throwIfAborted()
     showScan(text, warning)
@@ -218,6 +222,7 @@ async function accept() {
       <section class="scanner" aria-label="OCR 扫盘">
         <div class="scan-actions">
           <strong>OCR 扫盘 · Windows</strong>
+          <label><input type="checkbox" v-model="maxOnly" :disabled="busy" /> 只扫满级盘</label>
           <button v-if="scanning" class="danger" @click="stopScan">取消扫描</button>
           <button
             v-else
@@ -234,10 +239,11 @@ async function accept() {
             选择扫描文件
           </button>
         </div>
-        <p>
-          打开游戏驱动盘仓库。扫描 S 级盘，包含未满级盘（实验性识别）。扫描会占用前台和鼠标，按 F8
-          停止。扫描结果会自动传回本页，确认后才入库。
+        <p v-if="maxOnly">
+          请在游戏仓库按等级降序排列。只扫 15 级 S 盘，遇到第一张未满级盘就停止。
         </p>
+        <p v-else>扫描所有等级的 S 级盘，未满级盘识别为实验功能。</p>
+        <p>扫描会占用前台和鼠标，按 F8 停止。扫描结果会自动传回本页，确认后才入库。</p>
         <p>
           首次使用请<a href="/ZZZ-HP-Scanner.exe" download>下载并运行扫盘助手</a
           >，助手将自动安装扫描组件（约 81 MiB）。完成后点击「开始扫描」。

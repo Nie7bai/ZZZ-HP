@@ -41,17 +41,19 @@ internal static class ScannerFixture
                     var scenario = Environment.GetEnvironmentVariable("FIXTURE_MODE");
                     if (scenario == "decline") throw new System.ComponentModel.Win32Exception(1223);
                     var start = new ProcessStartInfo(self, "worker " + id) { UseShellExecute=false, CreateNoWindow=true };
-                    start.EnvironmentVariables["FIXTURE_MODE"] = scenario == "repeat" ? "repeat" : "ok";
+                    start.EnvironmentVariables["FIXTURE_MODE"] = scenario == "repeat" ? "repeat" :
+                        scenario == "max-retry" ? "level" : "ok";
                     return Process.Start(start);
                 });
             return 0;
         }
-        if (String.Join(" ",args) != "--scan-once --rarities S --max-items 0 --include-non15") return 3;
         var mode = Environment.GetEnvironmentVariable("FIXTURE_MODE");
+        bool maxOnly = mode == "level" || mode == "max-retry";
+        if (String.Join(" ",args) != "--scan-once --rarities S --max-items 0" + (maxOnly ? "" : " --include-non15")) return 3;
         string root = Environment.GetEnvironmentVariable("ZZZ_SCANNER_OUTPUT_ROOT");
         if (String.IsNullOrEmpty(root)) return 4;
         Directory.CreateDirectory(root);
-        if (mode=="retry" || mode=="decline" || mode=="repeat" || mode=="visited")
+        if (mode=="retry" || mode=="max-retry" || mode=="decline" || mode=="repeat" || mode=="visited")
         {
             string folder = Directory.CreateDirectory(Path.Combine(root,"fixture")).FullName;
             File.WriteAllText(Path.Combine(folder,"scan-once-result.json"),

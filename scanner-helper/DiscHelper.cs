@@ -78,7 +78,10 @@ internal static class DiscHelper
                     try
                     {
                         var headers = ReadHeaders(stream);
-                        string request = "/v1/" + ticket + " HTTP/1.1\r\n";
+                        string path = "/v1/" + ticket;
+                        bool maxOnly = headers.StartsWith("POST " + path + "/max HTTP/1.1\r\n", StringComparison.Ordinal)
+                            || headers.StartsWith("OPTIONS " + path + "/max HTTP/1.1\r\n", StringComparison.Ordinal);
+                        string request = path + (maxOnly ? "/max" : "") + " HTTP/1.1\r\n";
                         bool preflight = headers.StartsWith("OPTIONS " + request, StringComparison.Ordinal);
                         if (!preflight && !headers.StartsWith("POST " + request, StringComparison.Ordinal)) continue;
                         var origins = Regex.Matches(headers, @"(?im)^Origin: (https?://[a-z0-9.-]+(?::[0-9]+)?)\r$");
@@ -95,7 +98,7 @@ internal static class DiscHelper
                         Write(stream, "confirm\n");
                         if (!ValidScanner(scanner)) { Write(stream, "missing\n"); return; }
                         if (!confirm(origin, client)) { Write(stream, "cancel\n"); return; }
-                        if (!Disconnected(client)) Scan(client, scanner, launch ?? LaunchWorker);
+                        if (!Disconnected(client)) Scan(client, scanner, launch ?? LaunchWorker, maxOnly);
                         return;
                     }
                     catch (IOException) { if (accepted) return; }
@@ -192,18 +195,19 @@ internal static class DiscHelper
             PipeOptions.Asynchronous, TokenImpersonationLevel.Identification))
         {
             pipe.Connect(5000);
-            if (pipe.ReadByte() != 1) return;
+            int scope = pipe.ReadByte(); // 1 = all S discs, 2 = stop at first non-15
+            if (scope != 1 && scope != 2) return;
             var ended = pipe.ReadAsync(new byte[1], 0, 1);
             using (var writer = new StreamWriter(pipe, Utf8) { AutoFlush = true })
             {
                 if (!verify()) { writer.WriteLine("integrity"); return; }
                 if (ended.IsCompleted) return;
-                writer.WriteLine(RunOnce(scanner, JobRoot(scanner,id), () => ended.IsCompleted, writer.WriteLine));
+                writer.WriteLine(RunOnce(scanner, JobRoot(scanner,id), () => ended.IsCompleted, writer.WriteLine, scope == 2));
             }
         }
     }
 
-    static string Retry(TcpClient client, string id, Func<string,Process> launch)
+    static string Retry(TcpClient client, string id, Func<string,Process> launch, bool maxOnly)
     {
         using (var pipe = new NamedPipeServerStream("ZZZ-HP-" + id, PipeDirection.InOut, 1,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous))
@@ -218,7 +222,7 @@ internal static class DiscHelper
                 if (!connection.AsyncWaitHandle.WaitOne(8000)) return "permission";
                 pipe.EndWaitForConnection(connection);
                 if (Disconnected(client)) return "cancel";
-                pipe.WriteByte(1);
+                pipe.WriteByte((byte)(maxOnly ? 2 : 1));
                 using (var reader = new StreamReader(pipe, Utf8))
                 {
                     while (true)
@@ -239,17 +243,17 @@ internal static class DiscHelper
         }
     }
 
-    static void Scan(TcpClient client, string scanner, Func<string,Process> launch)
+    static void Scan(TcpClient client, string scanner, Func<string,Process> launch, bool maxOnly)
     {
         var stream = client.GetStream();
         string root = JobRoot(scanner, Guid.NewGuid().ToString("N"));
-        var result = RunOnce(scanner, root, () => Disconnected(client), line => Write(stream,line+"\n"));
+        var result = RunOnce(scanner, root, () => Disconnected(client), line => Write(stream,line+"\n"), maxOnly);
         if (result == "permission" && !Disconnected(client))
         {
             string id = Guid.NewGuid().ToString("N");
             root = JobRoot(scanner, id);
             Write(stream, "elevation\n");
-            result = Retry(client, id, launch);
+            result = Retry(client, id, launch, maxOnly);
         }
         if (result != "ok") { Write(stream, result + "\n"); return; }
         var dirs = Directory.Exists(root) ? Directory.GetDirectories(root) : new string[0];
@@ -283,10 +287,11 @@ internal static class DiscHelper
         return terminal != null && terminal.Contains("terminationCode=non_level_15_stop,");
     }
 
-    static string RunOnce(string scanner, string root, Func<bool> stopped, Action<string> progress)
+    static string RunOnce(string scanner, string root, Func<bool> stopped, Action<string> progress, bool maxOnly)
     {
         string directory = Path.GetDirectoryName(scanner);
-        var start = new ProcessStartInfo(scanner, "--scan-once --rarities S --max-items 0 --include-non15") {
+        string arguments = "--scan-once --rarities S --max-items 0" + (maxOnly ? "" : " --include-non15");
+        var start = new ProcessStartInfo(scanner, arguments) {
             UseShellExecute = false, WorkingDirectory = directory, CreateNoWindow = true,
             RedirectStandardOutput = true
         };
