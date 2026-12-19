@@ -18,6 +18,7 @@ const limit = 16 * 1024 * 1024
 export async function readScanResponse(
   body: ReadableStream<Uint8Array>,
   status: (text: string) => void,
+  onLevelStop?: () => void,
 ) {
   const reader = body.getReader()
   let line = '',
@@ -41,7 +42,8 @@ export async function readScanResponse(
           line += String.fromCharCode(byte)
           continue
         }
-        if (line === 'confirm') status('请在助手窗口核对网站地址，允许本次扫描。')
+        if (line === 'level-stop') onLevelStop?.()
+        else if (line === 'confirm') status('请在助手窗口核对网站地址，允许本次扫描。')
         else if (line === 'elevation')
           status('游戏权限较高，请核对 Windows 授权窗口。允许后将自动重试一次。')
         else if (/^progress \d{1,6}$/.test(line))
@@ -56,14 +58,18 @@ export async function readScanResponse(
     }
     if (!output || written !== output.length) throw Error(disconnected)
     const text = new TextDecoder('utf-8', { fatal: true }).decode(output).trim()
-    if (/^\[\s*\]$/.test(text)) throw Error('未扫到 S 级满级盘，请检查游戏仓库排序和筛选。')
+    if (/^\[\s*\]$/.test(text)) throw Error('未扫到 S 级盘，请检查游戏仓库筛选和扫描助手版本。')
     return text
   } finally {
     await reader.cancel().catch(() => {})
   }
 }
 
-export async function startLocalScan(signal: AbortSignal, status: (text: string) => void) {
+export async function startLocalScan(
+  signal: AbortSignal,
+  status: (text: string) => void,
+  onLevelStop?: () => void,
+) {
   if (!window.isSecureContext) throw Error('网页扫盘需要 HTTPS 或本机 localhost，请改用文件导入。')
   const ticket = Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
     n.toString(16).padStart(2, '0'),
@@ -93,7 +99,7 @@ export async function startLocalScan(signal: AbortSignal, status: (text: string)
       clearTimeout(timeout)
     }
     if (!response.ok || !response.body) throw Error(disconnected)
-    return readScanResponse(response.body, status)
+    return readScanResponse(response.body, status, onLevelStop)
   }
   throw Error('未连接到助手。请完成首次设置并允许本地网络访问，或手动导入扫描文件。')
 }

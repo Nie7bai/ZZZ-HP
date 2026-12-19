@@ -97,11 +97,13 @@ function stopScan() {
   scanning.value?.abort()
 }
 onBeforeUnmount(stopScan)
-function showScan(text: string) {
+const scanWarning = ref('')
+function showScan(text: string, warning = '') {
   if (!current.value || !sets.value.length) throw Error('请等待套装目录加载完成后重试')
   incoming.value = undefined
   includeMatches.value = false
   scan.value = previewScannerFile(text, sets.value, current.value.items)
+  scanWarning.value = warning
   message.value = ''
   preview.value?.showModal()
 }
@@ -112,11 +114,18 @@ async function startScan() {
   busy.value = true
   window.addEventListener('pagehide', stopScan)
   try {
-    const text = await startLocalScan(controller.signal, (status) => {
-      message.value = status
-    })
+    let warning = ''
+    const text = await startLocalScan(
+      controller.signal,
+      (status) => {
+        message.value = status
+      },
+      () => {
+        warning = '扫描器遇到未满级盘时提前停止，以下仅为此前已识别的盘。'
+      },
+    )
     controller.signal.throwIfAborted()
-    showScan(text)
+    showScan(text, warning)
   } catch (error) {
     message.value = controller.signal.aborted
       ? '已取消，未写入仓库。'
@@ -138,7 +147,11 @@ async function readFile(event: Event) {
   message.value = ''
   try {
     const text = (await file.text()).trim()
-    if (text.startsWith('[')) return showScan(text)
+    if (text.startsWith('['))
+      return showScan(
+        text,
+        /\.partial\.json$/i.test(file.name) ? '这是部分扫描结果，未覆盖整个仓库。' : '',
+      )
     scan.value = undefined
     incoming.value = mergeInventory(current.value.items, decodeInventory(text))
     preview.value?.showModal()
@@ -222,7 +235,7 @@ async function accept() {
           </button>
         </div>
         <p>
-          打开游戏驱动盘仓库，将 S 级满级盘排在前面。扫描会占用前台和鼠标，按 F8
+          打开游戏驱动盘仓库。扫描 S 级盘，包含未满级盘（实验性识别）。扫描会占用前台和鼠标，按 F8
           停止。扫描结果会自动传回本页，确认后才入库。
         </p>
         <p>
@@ -232,7 +245,9 @@ async function accept() {
         <details>
           <summary>使用说明与故障排查</summary>
           <p>
-            允许浏览器打开助手和访问本地网络，核对助手显示的网站地址后确认。游戏权限较高时，Windows 会询问是否允许 ZZZ-HP-Scanner.exe 执行本次扫描，只在自己刚发起扫描时确认。遇到首张非满级盘会停止，请勿切换窗口。
+            允许浏览器打开助手和访问本地网络，核对助手显示的网站地址后确认。游戏权限较高时，Windows
+            会询问是否允许 ZZZ-HP-Scanner.exe
+            执行本次扫描，只在自己刚发起扫描时确认。旧版助手遇到未满级盘会停止，请更新助手。
           </p>
           <p>
             如安装失败，请检查网络后重新运行助手。也可将
@@ -285,6 +300,7 @@ async function accept() {
     <dialog ref="preview">
       <template v-if="scan">
         <h2>核对扫描结果</h2>
+        <p v-if="scanWarning" role="alert">{{ scanWarning }}</p>
         <p>
           待新增 {{ scan.added.length }} 张 · 与库存匹配 {{ scan.matched.length }} 张 · 异常
           {{ scan.errors.length }} 张

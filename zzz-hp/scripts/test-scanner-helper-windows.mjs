@@ -48,6 +48,8 @@ for (const mode of [
   'decline',
   'repeat',
   'visited',
+  'level',
+  'unknown',
 ]) {
   let finished
   globalThis.window = {
@@ -67,11 +69,21 @@ for (const mode of [
   }
   const controller = new AbortController()
   const phases = []
-  const request = startLocalScan(controller.signal, (status) => {
-    phases.push(status)
-    if (mode === 'slow' && status.includes('已识别 1')) controller.abort()
-  })
-  if (mode === 'retry') {
+  let partial = false
+  const request = startLocalScan(
+    controller.signal,
+    (status) => {
+      phases.push(status)
+      if (mode === 'slow' && status.includes('已识别 1')) controller.abort()
+    },
+    () => {
+      partial = true
+    },
+  )
+  if (mode === 'level') {
+    assert.equal(JSON.parse(await request).length, 1)
+    assert.equal(partial, true)
+  } else if (mode === 'retry') {
     const text = await request
     assert.equal(JSON.parse(text)[0].名称, '折枝剑歌')
     assert.equal(phases.filter((s) => s.includes('游戏权限较高')).length, 1)
@@ -96,6 +108,7 @@ for (const mode of [
         decline: /取消 Windows 授权/,
         repeat: /游戏权限高于/,
         visited: /未完整成功/,
+        unknown: /没有完整/,
       }[mode],
     )
   }

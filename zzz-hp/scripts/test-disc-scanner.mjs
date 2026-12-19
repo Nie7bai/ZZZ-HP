@@ -76,4 +76,16 @@ for (const [槽位, 主属性, main] of [
   assert.equal(result.added[0].piece.main, main)
 }
 assert.throws(() => preview([]))
+const partialLevel = preview([
+  {
+    ...disc,
+    槽位: 3,
+    等级: 9,
+    主属性: { 防御力: 128 },
+    副属性: [{ 暴击伤害: '9.6%' }, { 攻击力: 19 }, { 穿透值: 9 }, { 生命值: '6%' }],
+  },
+])
+assert.deepEqual(partialLevel.errors, [])
+assert.equal(partialLevel.added[0].piece.mainValue, 128)
+assert.equal(partialLevel.added[0].piece.level, 9)
 console.log('Scanner import, multiplicity and inventory persistence passed')

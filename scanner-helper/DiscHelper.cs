@@ -255,6 +255,12 @@ internal static class DiscHelper
         var dirs = Directory.Exists(root) ? Directory.GetDirectories(root) : new string[0];
         if (dirs.Length != 1) { Write(stream, "no-export\n"); return; }
         var file = new FileInfo(Path.Combine(dirs[0], "export.json"));
+        // The CLI can exit successfully on a level boundary but still mark its output partial.
+        if (!file.Exists && StoppedAtLevel(dirs[0]))
+        {
+            file = new FileInfo(Path.Combine(dirs[0], "export.partial.json"));
+            Write(stream, "level-stop\n");
+        }
         if (!file.Exists || file.Length == 0 || file.Length > 16777216 ||
             (file.Attributes & FileAttributes.ReparsePoint) != 0)
         { Write(stream, "no-export\n"); return; }
@@ -263,10 +269,24 @@ internal static class DiscHelper
         stream.Write(data, 0, data.Length);
     }
 
+    internal static bool StoppedAtLevel(string dir)
+    {
+        var report = new FileInfo(Path.Combine(dir, "scan-once-result.json"));
+        var log = Path.Combine(dir, "scan.log");
+        if (!report.Exists || report.Length > 65536 || !File.Exists(log)) return false;
+        string text = File.ReadAllText(report.FullName);
+        if (!Regex.IsMatch(text, @"""Success""\s*:\s*true\s*[,}]") ||
+            !Regex.IsMatch(text, @"""Failed""\s*:\s*0\s*[,}]")) return false;
+        string terminal = null;
+        foreach (var line in File.ReadLines(log))
+            if (line.Contains("SCAN_TERMINAL:")) terminal = line;
+        return terminal != null && terminal.Contains("terminationCode=non_level_15_stop,");
+    }
+
     static string RunOnce(string scanner, string root, Func<bool> stopped, Action<string> progress)
     {
         string directory = Path.GetDirectoryName(scanner);
-        var start = new ProcessStartInfo(scanner, "--scan-once --rarities S --max-items 0") {
+        var start = new ProcessStartInfo(scanner, "--scan-once --rarities S --max-items 0 --include-non15") {
             UseShellExecute = false, WorkingDirectory = directory, CreateNoWindow = true,
             RedirectStandardOutput = true
         };
