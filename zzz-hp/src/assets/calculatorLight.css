@@ -1766,11 +1766,12 @@ body:has(.calculator-page.theme-light) .history-summary-bar .loaded-clear,
 /*
  * Teleport 鍒?body 鐨?Buff 閫夋嫨寮圭獥涓嶅湪 .calculator-page 鍐咃紝
  * 蹇呴』鐢?html[data-theme] 瑕嗙洊銆? */
-[data-theme='light'] .buff-picker-overlay {
+/* 新版导入内的「自身增益」独立配色，其他 Buff 弹窗继续使用经典主题。 */
+[data-theme='light'] .buff-picker-overlay:where(:not(.arc-team-effects, .arc-team-effects *)) {
   background: rgba(15, 23, 42, 0.35) !important;
 }
 
-[data-theme='light'] .buff-picker-modal {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) {
   border-color: #d5dae3 !important;
   background: linear-gradient(180deg, #ffffff 0%, #f6f8fb 100%) !important;
   color: #1c212a !important;
@@ -1779,111 +1780,111 @@ body:has(.calculator-page.theme-light) .history-summary-bar .loaded-clear,
   color-scheme: light;
 }
 
-[data-theme='light'] .buff-picker-header {
+[data-theme='light'] .buff-picker-header:where(:not(.arc-team-effects, .arc-team-effects *)) {
   border-bottom-color: #e4e7ec !important;
 }
 
-[data-theme='light'] .buff-picker-modal .slot-tab {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .slot-tab {
   border-color: #d5dae3 !important;
   background: #f6f8fb !important;
   color: #475467 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .slot-tab:hover {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .slot-tab:hover {
   border-color: #c9a55c !important;
   background: #fff8eb !important;
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-picker-modal .slot-tab.active {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .slot-tab.active {
   border-color: #c9a55c !important;
   background: #fff8eb !important;
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-picker-header h3 {
+[data-theme='light'] .buff-picker-header:where(:not(.arc-team-effects, .arc-team-effects *)) h3 {
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-picker-header p,
-[data-theme='light'] .buff-picker-footer .muted,
-[data-theme='light'] .buff-copy small,
-[data-theme='light'] .title-sep,
-[data-theme='light'] .rule-coverage-control,
-[data-theme='light'] .empty {
+[data-theme='light'] .buff-picker-header:where(:not(.arc-team-effects, .arc-team-effects *)) p,
+[data-theme='light'] .buff-picker-footer:where(:not(.arc-team-effects, .arc-team-effects *)) .muted,
+[data-theme='light'] .buff-copy:where(:not(.arc-team-effects, .arc-team-effects *)) small,
+[data-theme='light'] .title-sep:where(:not(.arc-team-effects, .arc-team-effects *)),
+[data-theme='light'] .rule-coverage-control:where(:not(.arc-team-effects, .arc-team-effects *)),
+[data-theme='light'] .empty:where(:not(.arc-team-effects, .arc-team-effects *)) {
   color: #667085 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .close-btn {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .close-btn {
   color: #667085 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .search,
-[data-theme='light'] .buff-picker-modal .ghost,
-[data-theme='light'] .buff-picker-modal .group-tab,
-[data-theme='light'] .buff-picker-modal .count,
-[data-theme='light'] .buff-picker-modal .convert-clear {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .search,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .ghost,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .group-tab,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .count,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .convert-clear {
   border-color: #d5dae3 !important;
   background: #ffffff !important;
   color: #1c212a !important;
   color-scheme: light;
 }
 
-[data-theme='light'] .buff-picker-modal .group-tabs {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .group-tabs {
   background: #eef1f5 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .env-filter-slot {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .env-filter-slot {
   border-color: #d5dae3 !important;
   background: #f6f8fb !important;
 }
 
-[data-theme='light'] .buff-picker-modal .env-buff-filter .env-field span,
-[data-theme='light'] .buff-picker-modal .env-buff-hint {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .env-buff-filter .env-field span,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .env-buff-hint {
   color: #667085 !important;
   opacity: 1 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .env-buff-filter .env-field select {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .env-buff-filter .env-field select {
   border-color: #d5dae3 !important;
   background: #ffffff !important;
   color: #1c212a !important;
   color-scheme: light;
 }
 
-[data-theme='light'] .buff-picker-modal .group-tab.active,
-[data-theme='light'] .buff-picker-modal .primary {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .group-tab.active,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .primary {
   border-color: #98a2b3 !important;
   background: #fff8eb !important;
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-row {
+[data-theme='light'] .buff-row:where(:not(.arc-team-effects, .arc-team-effects *)) {
   border-color: #d5dae3 !important;
   background: #ffffff !important;
 }
 
-[data-theme='light'] .buff-row.selected,
-[data-theme='light'] .buff-row.partial {
+[data-theme='light'] .buff-row:where(:not(.arc-team-effects, .arc-team-effects *)).selected,
+[data-theme='light'] .buff-row:where(:not(.arc-team-effects, .arc-team-effects *)).partial {
   border-color: #c9a55c !important;
   background: #fff8eb !important;
 }
 
-[data-theme='light'] .buff-row-toggle:hover {
+[data-theme='light'] .buff-row-toggle:where(:not(.arc-team-effects, .arc-team-effects *)):hover {
   border-color: rgba(201, 165, 92, 0.45) !important;
   background: rgba(255, 248, 235, 0.7) !important;
 }
 
-[data-theme='light'] .buff-copy strong,
-[data-theme='light'] .buff-effect-text {
+[data-theme='light'] .buff-copy:where(:not(.arc-team-effects, .arc-team-effects *)) strong,
+[data-theme='light'] .buff-effect-text:where(:not(.arc-team-effects, .arc-team-effects *)) {
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-effect-row {
+[data-theme='light'] .buff-effect-row:where(:not(.arc-team-effects, .arc-team-effects *)) {
   border-bottom-color: #e4e7ec !important;
 }
 
-[data-theme='light'] .buff-picker-footer {
+[data-theme='light'] .buff-picker-footer:where(:not(.arc-team-effects, .arc-team-effects *)) {
   border-top-color: #d5dae3 !important;
 }
 
@@ -2037,28 +2038,28 @@ body:has(.calculator-page.theme-light) .history-summary-bar .loaded-clear,
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-picker-modal .num-stepper {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .num-stepper {
   border-color: #d5dae3 !important;
   background: #ffffff !important;
 }
 
-[data-theme='light'] .buff-picker-modal .step-input,
-[data-theme='light'] .buff-picker-modal .step-btn {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .step-input,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .step-btn {
   color: #1c212a !important;
 }
 
-[data-theme='light'] .buff-picker-modal .step-btns,
-[data-theme='light'] .buff-picker-modal .step-btn {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .step-btns,
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .step-btn {
   border-color: #d5dae3 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .chip {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .chip {
   border-color: #d5dae3 !important;
   background: #f5f7fa !important;
   color: #344054 !important;
 }
 
-[data-theme='light'] .buff-picker-modal .chip.muted {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .chip.muted {
   color: #667085 !important;
 }
 

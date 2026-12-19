@@ -4,7 +4,7 @@ import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 
 const props = defineProps<{
   title: string
-  icon: 'history' | 'pulse' | 'grid' | 'stat' | 'list' | 'gear' | 'buff' | 'swap'
+  icon: 'history' | 'pulse' | 'grid' | 'stat' | 'list' | 'gear' | 'buff' | 'swap' | 'team'
   open: boolean
   inline?: boolean
   kind?: 'drawer' | 'wide' | 'sheet' | 'confirm'

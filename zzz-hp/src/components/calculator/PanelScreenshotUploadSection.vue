@@ -10,6 +10,7 @@ import {
   DRIVE_DISC_SLOT_5_OPTIONS,
   DRIVE_DISC_SLOT_6_OPTIONS,
 } from '@/utils/affixDriveDiscConfig'
+import ArcadeLayer from './ArcadeLayer.vue'
 import { recognizePanelScreenshot } from '@/utils/panelScreenshotRecognize'
 import { recognizeFromOcrApiOutput } from '@/utils/panelTencentOcrRecognize'
 
@@ -20,6 +21,7 @@ const props = withDefaults(
     driveDiscs: DriveDiscBuffDoc[]
     /** 嵌入导入弹窗等场景：收紧标题与外边距 */
     embedded?: boolean
+    arcade?: boolean
   }>(),
   { embedded: false },
 )
@@ -31,6 +33,7 @@ const emit = defineEmits<{
 const panelImageUrl = ref('')
 const panelImageName = ref('')
 const showImagePreview = ref(false)
+const showRecognition = ref(false)
 const recognitionStatus = ref('')
 const recognitionResult = ref<PanelScreenshotRecognition | null>(null)
 const recognitionError = ref('')
@@ -244,22 +247,28 @@ async function onUploadTencentOcrJson(event: Event) {
       <div>
         <h2>
           {{ embedded ? '截图 / OCR 识别' : '图片录入' }}
+          <InfoTip v-if="arcade" label="截图识别说明" title="截图识别">
+            <dl class="arc-tip-guide">
+              <dt>图片</dt><dd>使用米游社面板分享时导出的图片，也可直接选择 OCR 结果。</dd>
+              <dt>核对</dt><dd>识别结果先写入导入预览，点击「确定导入」后才生效。</dd>
+            </dl>
+          </InfoTip>
           <span v-if="embedded" class="section-title-note">
             （请使用米游社面板分享时导出的图片）
           </span>
         </h2>
         <InfoTip
-          v-if="embedded"
+          v-if="embedded && !arcade"
           label="截图识别说明"
           text="识别结果先写入导入预览；点「确定导入」后才落到当前这份面板。"
         />
         <InfoTip
-          v-else
+          v-else-if="!embedded"
           label="图片录入说明"
           text="识别角色面板并填入导入预览；词条数不再由面板反推，请到「词条导入」页自行录入。也可手动上传 OCR JSON/文本对照。"
         />
       </div>
-      <label class="preview-toggle">
+      <label v-if="!arcade" class="preview-toggle">
         <input v-model="showImagePreview" type="checkbox" />
         <span>预览图片</span>
       </label>
@@ -278,41 +287,58 @@ async function onUploadTencentOcrJson(event: Event) {
       </label>
       <AdminImagePicker button-text="选择截图" @change="onUploadPanelImage" />
     </div>
-    <p v-if="recognizing" class="recognition-status">{{ recognitionStatus || '正在识别…' }}</p>
-    <p v-if="recognitionError" class="recognition-error">{{ recognitionError }}</p>
-    <div v-if="recognitionResult" class="recognition-result">
-      <p class="recognition-result-title">
-        识别结果
-      </p>
-      <ul>
-        <li>角色：{{ recognitionResult.agentName ?? '未识别' }} · {{ recognitionResult.rank }}影</li>
-        <li>
-          音擎：{{ recognitionResult.wengineName ?? '未识别' }} · 精{{
-            recognitionResult.wengineRefine
-          }}
-        </li>
-        <li>
-          驱动盘：2件 {{ recognitionResult.twoPieceDriveDiscName ?? '未识别' }} · 4件
-          {{ recognitionResult.fourPieceDriveDiscName ?? '未识别' }}
-        </li>
-        <li v-if="recognitionResult.externalPanel.hp">
-          生命 {{ recognitionResult.externalPanel.hp }} · 攻击
-          {{ recognitionResult.externalPanel.atk ?? '—' }}
-        </li>
-        <li>
-          穿透率 {{ recognitionResult.externalPanel.penRate ?? '—' }}% · 穿透值
-          {{ recognitionResult.externalPanel.pen ?? '—' }} · 增伤
-          {{ recognitionResult.externalPanel.dmgBonus ?? '—' }}%
-        </li>
-        <li v-if="driveDiscMainStatsSummary">
-          4/5/6 主属性：{{ driveDiscMainStatsSummary }}（写入「词条导入」页的主属性）
-        </li>
-      </ul>
-      <ul v-if="recognitionResult.warnings.length" class="recognition-warnings">
-        <li v-for="warning in recognitionResult.warnings" :key="warning">{{ warning }}</li>
-      </ul>
+    <div v-if="arcade" class="screenshot-tools">
+      <button type="button" :disabled="!panelImageUrl" aria-haspopup="dialog" @click="showImagePreview = true">预览图片</button>
+      <button type="button" aria-haspopup="dialog" :disabled="!recognitionResult && !recognitionError"
+        :class="{ warning: recognitionError || recognitionResult?.warnings.length }"
+        @click="showRecognition = true">{{ recognitionError ? '查看错误' : '核对结果' }}</button>
+      <span role="status">
+        {{ recognizing ? recognitionStatus || '正在识别…' : recognitionError ? recognitionError :
+          recognitionResult ? (recognitionResult.warnings.length ? '识别完成，请核对提示' : '已填入导入预览') : '' }}
+      </span>
     </div>
-    <div v-if="showImagePreview" class="upload-preview">
+    <ArcadeLayer v-if="!arcade || showRecognition" open :inline="!arcade" icon="list" kind="sheet"
+      title="截图识别" @close="showRecognition = false">
+      <p v-if="recognizing" class="recognition-status">{{ recognitionStatus || '正在识别…' }}</p>
+      <p v-if="recognitionError" class="recognition-error">{{ recognitionError }}</p>
+      <div v-if="recognitionResult" class="recognition-result">
+        <p class="recognition-result-title">
+          识别结果
+        </p>
+        <ul>
+          <li>角色：{{ recognitionResult.agentName ?? '未识别' }} · {{ recognitionResult.rank }}影</li>
+          <li>
+            音擎：{{ recognitionResult.wengineName ?? '未识别' }} · 精{{
+              recognitionResult.wengineRefine
+            }}
+          </li>
+          <li>
+            驱动盘：2件 {{ recognitionResult.twoPieceDriveDiscName ?? '未识别' }} · 4件
+            {{ recognitionResult.fourPieceDriveDiscName ?? '未识别' }}
+          </li>
+          <li v-if="recognitionResult.externalPanel.hp">
+            生命 {{ recognitionResult.externalPanel.hp }} · 攻击
+            {{ recognitionResult.externalPanel.atk ?? '—' }}
+          </li>
+          <li>
+            穿透率 {{ recognitionResult.externalPanel.penRate ?? '—' }}% · 穿透值
+            {{ recognitionResult.externalPanel.pen ?? '—' }} · 增伤
+            {{ recognitionResult.externalPanel.dmgBonus ?? '—' }}%
+          </li>
+          <li v-if="driveDiscMainStatsSummary">
+            4/5/6 主属性：{{ driveDiscMainStatsSummary }}（写入「词条导入」页的主属性）
+          </li>
+        </ul>
+        <ul v-if="recognitionResult.warnings.length" class="recognition-warnings">
+          <li v-for="warning in recognitionResult.warnings" :key="warning">{{ warning }}</li>
+        </ul>
+      </div>
+    </ArcadeLayer>
+    <ArcadeLayer v-if="arcade && showImagePreview" open icon="grid" kind="sheet" title="面板截图"
+      @close="showImagePreview = false">
+      <img class="panel-screenshot" :src="panelImageUrl" :alt="panelImageName || '面板预览'" />
+    </ArcadeLayer>
+    <div v-else-if="showImagePreview" class="upload-preview">
       <img v-if="panelImageUrl" :src="panelImageUrl" :alt="panelImageName || '面板预览'" />
       <p v-else>选择截图后可在此预览；识别后写入导入预览，点「确定导入」才生效。</p>
     </div>

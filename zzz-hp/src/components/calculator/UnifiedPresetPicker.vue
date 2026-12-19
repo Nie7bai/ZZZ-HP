@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useArcadeDialog } from '@/composables/useArcadeDialog'
+import ArcadeIcon from './ArcadeIcon.vue'
 import DiscInventoryPicker from './DiscInventoryPicker.vue'
 import { occupiedBy } from '@/utils/discInventory'
 import DriveDiscEditor from './DriveDiscEditor.vue'
@@ -93,6 +95,9 @@ export type UnifiedPresetConfirmPayload = {
 }
 
 const props = defineProps<{
+  arcade?: boolean
+  initialTab?: PresetTab
+  initialSet?: 'four' | 'two'
   agents: AgentBuffDoc[]
   wengines: WengineBuffDoc[]
   driveDiscs: DriveDiscBuffDoc[]
@@ -123,8 +128,10 @@ const emit = defineEmits<{
 
 const open = defineModel<boolean>('open', { default: false })
 
-type Tab = 'agent' | 'wengine' | 'disc' | 'panel'
-const activeTab = ref<Tab>('agent')
+export type PresetTab = 'agent' | 'wengine' | 'disc' | 'panel'
+const activeTab = ref<PresetTab>('agent')
+const activeDiscSet = ref<'four' | 'two'>('four')
+const mask = useArcadeDialog(open)
 
 const selected = ref({
   agentId: '',
@@ -415,7 +422,9 @@ watch(open, (isOpen) => {
   agentSearch.value = ''
   wengineSearch.value = ''
   discSearch.value = ''
-  activeTab.value = 'agent'
+  if (props.arcade && props.initialTab) activeTab.value = props.initialTab
+  else activeTab.value = 'agent'
+  activeDiscSet.value = props.initialSet ?? 'four'
   agentIdRestoredOnOpen = selected.value.agentId || null
   resetDraftPanelFromSlot()
 })
@@ -811,17 +820,23 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
 
   <!-- Modal -->
   <Teleport to="body">
-    <div
+    <component
+      :is="arcade ? 'dialog' : 'div'"
       v-if="open"
-      class="unified-overlay"
-      role="presentation"
+      ref="mask"
+      :class="arcade ? 'arc-preset' : 'unified-overlay'"
+      :role="arcade ? 'dialog' : 'presentation'"
+      :aria-label="arcade ? '导入预设' : undefined"
+      @cancel.prevent="open = false"
       @pointerdown="onMaskPointerDown"
       @click="onMaskClick"
     >
-      <div class="unified-modal" role="dialog" aria-modal="true" aria-label="导入预设">
+      <div :class="arcade ? 'arc-import-window' : 'unified-modal'"
+        :role="arcade ? undefined : 'dialog'" :aria-modal="arcade ? undefined : true" aria-label="导入预设">
         <!-- Header -->
         <header class="modal-header">
-          <h2>导入预设</h2>
+          <h2><ArcadeIcon v-if="arcade" name="team" :size="22" />导入预设</h2>
+          <span v-if="arcade" class="preset-slot">槽位 0{{ activeSlot + 1 }} · {{ selectedAgent?.name || '未选择角色' }}</span>
           <button type="button" class="close-btn" aria-label="关闭" @click="open = false">&times;</button>
         </header>
 
@@ -840,7 +855,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
             :class="{ active: activeTab === 'wengine' }"
             @click="activeTab = 'wengine'"
           >
-            武器
+            {{ arcade ? '音擎' : '武器' }}
             <span v-if="selectedWengine && selectedWengine.id !== 'none'" class="tab-check">&check;</span>
           </button>
           <button
@@ -997,12 +1012,20 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
           <div class="tab-filters">
             <div class="tab-toolbar">
               <input v-model="discSearch" type="search" class="search" placeholder="搜索驱动盘…" />
+              <div v-if="arcade && !individual" class="disc-target">
+                <button type="button" :aria-pressed="activeDiscSet === 'four'" @click="activeDiscSet = 'four'">
+                  4 件套 · {{ selectedFourPiece?.name || '不佩戴' }}
+                </button>
+                <button type="button" :aria-pressed="activeDiscSet === 'two'" @click="activeDiscSet = 'two'">
+                  2 件套 · {{ selectedTwoPiece?.name || '不佩戴' }}
+                </button>
+              </div>
             </div>
           </div>
           <div class="tab-grid-wrap">
             <p v-if="individual" class="empty-hint">逐盘录入中，套装由各盘件数决定。请在面板页更换单盘。</p>
             <div v-else class="disc-stack">
-              <div class="disc-col">
+              <div v-show="!arcade || activeDiscSet === 'four'" class="disc-col">
                 <header class="disc-col-header">
                   <h3>4 件套</h3>
                   <p>含该套装 2 件套效果</p>
@@ -1030,7 +1053,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                   </button>
                 </div>
               </div>
-              <div class="disc-col">
+              <div v-show="!arcade || activeDiscSet === 'two'" class="disc-col">
                 <header class="disc-col-header">
                   <h3>2 件套</h3>
                   <p>额外 2 件套套装；与 4 件套同套时不重复计入</p>
@@ -1086,38 +1109,46 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
               </div>
             </div>
             <div v-else class="panel-import-stack">
-              <div class="panel-source-bar">
-                <span class="panel-source-title">面板来源</span>
-                <button
-                  v-for="item in switchablePanelSources"
-                  :key="item.kind"
-                  type="button"
-                  class="panel-source-btn"
-                  :class="{ active: item.active }"
-                  :title="item.active ? '当前使用这份' : '切换为这份'"
-                  @click="switchActivePanelSource(item.kind)"
-                >
-                  <template v-if="item.active">当前 · </template>{{ item.label }}
-                  <template v-if="item.importedAt">
-                    · {{ formatPanelImportedAt(item.importedAt) }}
-                  </template>
-                </button>
-                <span v-if="!switchablePanelSources.length" class="panel-source-empty">
-                  还没有面板数据 —— 请在下方录入或截图识别后点「确定导入」
-                </span>
+              <div class="panel-source-stack">
+                <div class="panel-source-bar">
+                  <span class="panel-source-title">面板来源</span>
+                  <button
+                    v-for="item in switchablePanelSources"
+                    :key="item.kind"
+                    type="button"
+                    class="panel-source-btn"
+                    :class="{ active: item.active }"
+                    :title="item.active ? '当前使用这份' : '切换为这份'"
+                    @click="switchActivePanelSource(item.kind)"
+                  >
+                    <template v-if="item.active">当前 · </template>{{ item.label }}
+                    <template v-if="item.importedAt">
+                      · {{ formatPanelImportedAt(item.importedAt) }}
+                    </template>
+                  </button>
+                  <span v-if="!switchablePanelSources.length" class="panel-source-empty">
+                    还没有面板数据 —— 请在下方录入或截图识别后点「确定导入」
+                  </span>
+                </div>
+                <PanelScreenshotUploadSection
+                  :arcade="arcade"
+                  embedded
+                  :agents="agents"
+                  :wengines="wengines"
+                  :drive-discs="driveDiscs"
+                  @apply-recognition="applyRecognitionToDraft"
+                />
               </div>
-              <PanelScreenshotUploadSection
-                embedded
-                :agents="agents"
-                :wengines="wengines"
-                :drive-discs="driveDiscs"
-                @apply-recognition="applyRecognitionToDraft"
-              />
               <SlotPanelEntryForm
-                v-model:external-panel="draftExternalPanel"
-                v-model:affix-counts="draftAffixCounts"
-                v-model:affix-drive-disc-main-stats="draftAffixMains"
-                v-model:skill-talent-levels="draftSkillTalentLevels"
+                :arcade="arcade"
+                :external-panel="draftExternalPanel"
+                @update:external-panel="Object.assign(draftExternalPanel, $event)"
+                :affix-counts="draftAffixCounts"
+                @update:affix-counts="Object.assign(draftAffixCounts, $event)"
+                :affix-drive-disc-main-stats="draftAffixMains"
+                @update:affix-drive-disc-main-stats="Object.assign(draftAffixMains, $event)"
+                :skill-talent-levels="draftSkillTalentLevels"
+                @update:skill-talent-levels="Object.assign(draftSkillTalentLevels, $event)"
                 :calc-mode="entryMode ?? 'panel'"
                 @update:calc-mode="entryMode = $event"
                 :agents="agents"
@@ -1133,10 +1164,15 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                 :convert-source-marks="draftConvertSourceMarks"
                 :baked-convert-notes="draftImportedConvertNotes"
               >
-                <DiscInventoryPicker v-if="individual && open" v-model="buildDraft" :sets="driveDiscs"
+                <DiscInventoryPicker v-if="!arcade && individual && open" v-model="buildDraft" :sets="driveDiscs"
                   :team="teamSlots" :active="activeSlot" :agents="agents" />
                 <DriveDiscEditor v-model="buildDraft" :sets="driveDiscs" :four="selected.fourPieceId"
-                  :two="selected.twoPieceId" :elemental="draftAffixMains.slot5MainStat === 'dmgBonus'" />
+                  :two="selected.twoPieceId" :elemental="draftAffixMains.slot5MainStat === 'dmgBonus'">
+                  <template v-if="arcade && individual && open" #inventory>
+                    <DiscInventoryPicker v-model="buildDraft" arcade :sets="driveDiscs"
+                      :team="teamSlots" :active="activeSlot" :agents="agents" />
+                  </template>
+                </DriveDiscEditor>
                 <div v-if="individual && trialDiscs">
                   <button type="button" class="entry-mode-tab" :disabled="!!discIssue" @click="compareDraft">试算换盘</button>
                   <span role="status"> {{trialResult}}</span>
@@ -1156,7 +1192,8 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
           </div>
           <div class="footer-actions">
             <button
-              v-if="multiSlotBuffSelection && advancedBuffEffects.length"
+              v-if="arcade || (multiSlotBuffSelection && advancedBuffEffects.length)"
+              :disabled="!multiSlotBuffSelection || !advancedBuffEffects.length"
               type="button"
               class="advanced-buff-btn"
               title="只列出本页物件作用在自己身上的增益；队友 / 全队增益仍到「选择 Buff」里调"
@@ -1174,6 +1211,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
         <!-- 高级设置：复用「选择 Buff」界面，只喂本页自身的增益（勾选即时生效，改的是同一份状态） -->
         <BuffEffectPickerModal
           v-if="multiSlotBuffSelection"
+          :arcade="arcade"
           v-model:open="buffAdvancedOpen"
           :multi-selection="multiSlotBuffSelection"
           v-model:view-slot-index="buffAdvancedSlotIndex"
@@ -1183,11 +1221,12 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
           :skill-talent-levels-by-agent="buffSkillTalentLevelsByAgent"
         />
       </div>
-    </div>
+    </component>
   </Teleport>
 </template>
 
 <style scoped>
+.panel-source-stack { display: contents }
 /* === Layout + dark default === */
 .unified-overlay {
   position: fixed;

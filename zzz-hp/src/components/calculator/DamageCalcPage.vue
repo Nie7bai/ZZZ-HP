@@ -42,9 +42,11 @@ import ExtraBuffGainModal from '@/components/calculator/ExtraBuffGainModal.vue'
 import type { ExtraBuffGain } from '@/types/extraBuff'
 import EnemyEnvironmentSection from '@/components/calculator/EnemyEnvironmentSection.vue'
 import BuffModSourcesDisplay from '@/components/calculator/BuffModSourcesDisplay.vue'
+import ArcadeTeam from '@/components/calculator/ArcadeTeam.vue'
 import TeamBuilderSection from '@/components/calculator/TeamBuilderSection.vue'
 import TeamSlotSwitcher from '@/components/calculator/TeamSlotSwitcher.vue'
 import UnifiedPresetPicker, {
+  type PresetTab,
   type UnifiedPresetConfirmPayload,
 } from '@/components/calculator/UnifiedPresetPicker.vue'
 import type { DamageCalcSectionId } from '@/constants/damageCalcNav'
@@ -490,6 +492,8 @@ const damageKind = computed<DamageCalcKind>(() => firstHit.value?.damageKind ?? 
 const buffPickerOpen = ref(false)
 const extraBuffModalOpen = ref(false)
 const teamPresetPickerOpen = ref(false)
+const presetTab = ref<PresetTab>('agent')
+const presetSet = ref<'four' | 'two'>('four')
 const buffPickerViewSlotIndex = ref(0)
 const multiSlotBuffSelection = reactive<MultiSlotBuffSelection>(createEmptyMultiSlotBuffSelection())
 // 导入弹窗的「高级设置」直接用这一份勾选（勾选即时生效，与局内 Buff 选择器同源）
@@ -1706,8 +1710,10 @@ function selectSlot(index: number) {
   activeSlot.value = index
 }
 
-function openTeamPresetPicker(index: number) {
+function openTeamPresetPicker(index: number, tab: PresetTab = 'agent', set: 'four' | 'two' = 'four') {
   activeSlot.value = index
+  presetTab.value = tab
+  presetSet.value = set
   teamPresetPickerOpen.value = true
 }
 
@@ -3453,6 +3459,9 @@ defineExpose({ scrollToSection })
     </div>
     <UnifiedPresetPicker
       v-model:open="teamPresetPickerOpen"
+      :arcade="arcade"
+      :initial-tab="presetTab"
+      :initial-set="presetSet"
       hide-trigger
       :agents="agents"
       :wengines="wengines"
@@ -3526,11 +3535,28 @@ defineExpose({ scrollToSection })
       <div
         ref="workspaceScroll"
         class="calculator-workspace-scroll"
-        :class="{ 'calculator-page theme-light': arcade && light && workspaceSection !== 'stat' }"
+        :class="{ 'calculator-page theme-light': arcade && light && workspaceSection !== 'stat' && workspaceSection !== 'team' }"
         :data-section="workspaceSection"
       >
+    <ArcadeTeam
+      v-if="arcade && workspaceSection === 'team'"
+      :slots="teamSlots"
+      :active="activeSlot"
+      :agents="agents"
+      :wengines="wengines"
+      :discs="driveDiscs"
+      :sources="slotPanelSourceKinds"
+      :previews="stickySlotPanelPreviews"
+      :bangboos="bangboos"
+      :bangboo-id="selectedBangbooId"
+      v-model:refine="bangbooRefine"
+      @select="selectSlot"
+      @edit="openTeamPresetPicker"
+      @remove="clearSlot"
+      @bangboo="selectBangboo"
+    />
     <TeamBuilderSection
-      v-show="!arcade || workspaceSection === 'team'"
+      v-if="!arcade"
       :agents="agents"
       :wengines="wengines"
       :drive-discs="driveDiscs"
@@ -3552,7 +3578,7 @@ defineExpose({ scrollToSection })
     />
 
     <BangbooPickerSection
-      v-show="!arcade || workspaceSection === 'team'"
+      v-if="!arcade"
       :bangboos="bangboos"
       :selected-id="selectedBangbooId"
       :refine="bangbooRefine"

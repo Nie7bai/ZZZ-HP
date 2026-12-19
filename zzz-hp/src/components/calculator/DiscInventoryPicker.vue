@@ -5,7 +5,9 @@ import { discBuildError, type DiscBuild, type DriveDiscPiece } from '@/utils/dri
 import { discSignature, equipDisc, mergeInventory, occupiedBy } from '@/utils/discInventory'
 import { useDiscInventory } from '@/utils/useDiscInventory'
 import DiscInventoryGrid from './DiscInventoryGrid.vue'
+import ArcadeLayer from './ArcadeLayer.vue'
 const props = defineProps<{
+  arcade?: boolean
   team: TeamSlot[]
   active: number
   sets: { id: string; name: string }[]
@@ -31,7 +33,9 @@ function changed(piece: DriveDiscPiece) {
   const saved = records.value.get(piece.id)
   return !!saved && discSignature(saved.piece) !== discSignature(piece)
 }
-async function collect(piece: DriveDiscPiece) {
+const pending = ref<DriveDiscPiece | null>(null)
+async function collect(piece: DriveDiscPiece, confirmed = false) {
+  pending.value = null
   const error = discBuildError({ individual: true, pieces: [piece], extraPairs: [] })
   if (error) {
     message.value = error
@@ -47,9 +51,14 @@ async function collect(piece: DriveDiscPiece) {
   }
   const copy: DriveDiscPiece = JSON.parse(JSON.stringify(piece))
   const signature = discSignature(copy)
+  if (props.arcade && !confirmed && current.value?.items.some(item =>
+    item.piece.id !== copy.id && discSignature(item.piece) === signature)) {
+    pending.value = copy
+    return
+  }
   const ok = await run((items) => {
     const merged = mergeInventory(items, [{ piece: copy, locked: false }])
-    if (merged.similar && !window.confirm('存在属性相同的其他盘，仍作为新盘入库？'))
+    if (merged.similar && !props.arcade && !window.confirm('存在属性相同的其他盘，仍作为新盘入库？'))
       throw Error('已取消入库')
     return merged.items
   })
@@ -76,7 +85,14 @@ async function collect(piece: DriveDiscPiece) {
       <button type="button" :disabled="busy" @click="run()">刷新</button>
       <a href="/drive-disc-inventory" target="_blank" rel="noopener">管理仓库 ↗</a>
     </div>
-    <p v-if="message" role="status">{{ message }}</p>
+    <p v-if="arcade || message" role="status">{{ message || '选盘先放入草稿，收录到仓库会立即保存。' }}</p>
+    <ArcadeLayer v-if="pending" open kind="confirm" icon="grid" title="确认收录" @close="pending = null">
+      仓库已有属性相同的驱动盘，仍要作为新盘入库吗？
+      <template #footer>
+        <button type="button" @click="pending = null">取消</button>
+        <button type="button" class="primary" @click="collect(pending, true)">确认收录</button>
+      </template>
+    </ArcadeLayer>
     <template v-if="current">
       <div class="bar" v-for="p in draft.pieces" :key="p.id">
         <span>{{ p.slot }} 号位</span>
@@ -103,7 +119,8 @@ async function collect(piece: DriveDiscPiece) {
         <span v-else>与仓库一致</span>
         <small>{{ p.id }}</small>
       </div>
-      <template v-if="show">
+      <ArcadeLayer v-if="show" open :inline="!arcade" kind="sheet" icon="grid"
+        :title="position + ' 号位 · 驱动盘仓库'" @close="show = false">
         <p>选盘只替换草稿中的同一位置。队友占用时请先在队友配置里卸下并确认。</p>
         <DiscInventoryGrid :items="current.items" :sets="sets" :position="position" v-slot="{ item }">
           <button
@@ -120,7 +137,7 @@ async function collect(piece: DriveDiscPiece) {
             }}
           </button>
         </DiscInventoryGrid>
-      </template>
+      </ArcadeLayer>
     </template>
   </section>
 </template>

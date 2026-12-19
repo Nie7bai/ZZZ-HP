@@ -10,7 +10,7 @@ import type { PanelStats } from '@/types/calculatorPanel'
 import { isWengineProfessionMatch } from '@/utils/calculatorUi'
 import { AGENT_PANEL_SOURCE_LABELS, AGENT_PANEL_SOURCE_ORDER } from '@/utils/agentPanelSources'
 import { teamSlotDisplayLabel } from '@/utils/teamSlotLabel'
-import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+import { EXTERNAL_PREVIEW_FIELDS, FINAL_PREVIEW_FIELDS, formatStat } from '@/utils/teamPanelPreview'
 
 export type SlotPanelPreview = {
   external: PanelStats
@@ -96,21 +96,6 @@ function normalizePreview(index: number): SlotPanelPreview | null {
   return { external: raw as PanelStats, final: null }
 }
 
-function formatStat(key: keyof PanelStats, value: number | null) {
-  if (value == null) return '未知'
-  if (
-    key === 'hp' ||
-    key === 'atk' ||
-    key === 'def' ||
-    key === 'pen' ||
-    key === 'mastery' ||
-    key === 'anomalyControl'
-  ) {
-    return Math.round(value).toLocaleString('en-US')
-  }
-  return formatCalcDecimal(value, 2)
-}
-
 /** 该槽当前生效的面板来源；两份都没数据时为 null（卡片不标来源） */
 function panelSourceKindOf(index: number): AgentPanelSourceKind | null {
   return props.panelSourceKinds?.[index] ?? null
@@ -173,32 +158,6 @@ function identityLinesOf(index: number): string[] {
   lines.push(discParts.length ? discParts.join(' · ') : pieces ? '散搭 ' + pieces + ' 件' : '未选驱动盘')
   return lines
 }
-
-const EXTERNAL_PREVIEW_FIELDS: { key: keyof PanelStats; label: string }[] = [
-  { key: 'hp', label: '生命值' },
-  { key: 'atk', label: '攻击力' },
-  { key: 'def', label: '防御力' },
-  { key: 'critRate', label: '暴击率%' },
-  { key: 'critDmg', label: '爆伤%' },
-  { key: 'penRate', label: '穿透率%' },
-  { key: 'pen', label: '穿透值' },
-  { key: 'dmgBonus', label: '增伤%' },
-  { key: 'reduceDefense', label: '无视防御/减防%' },
-  { key: 'mastery', label: '精通' },
-  { key: 'anomalyControl', label: '异常掌控' },
-  { key: 'energyRegen', label: 'SP 能量回复效率%' },
-  { key: 'impact', label: '冲击力' },
-]
-
-const FINAL_PREVIEW_FIELDS: { key: keyof PanelStats; label: string }[] = [
-  ...EXTERNAL_PREVIEW_FIELDS,
-  { key: 'sharpenCritDmgBonus', label: '锐爆伤害%' },
-  { key: 'attributeAnomalyCritRate', label: '属性异常暴击%' },
-  { key: 'attributeAnomalyCritDmg', label: '属性异常爆伤%' },
-  { key: 'attributeAnomalyDmgBonus', label: '属性异常增伤%' },
-  { key: 'disorderDmgBonus', label: '紊乱增伤%' },
-  { key: 'turbulenceDmgBonus', label: '乱流增伤%' },
-]
 
 function finalPreviewFieldsFor(index: number) {
   const agent = agentOf(props.teamSlots[index]!)
@@ -360,7 +319,7 @@ const identityChips = computed<IdentityChip[]>(() => {
           <span
             v-if="panelSourceLabelOf(index)"
             class="panel-source-dot"
-            :title="`当前生效的面板来源：${panelSourceLabelOf(index)}（另一份仍保留；要切换去下方「局外面板」块）`"
+            :title="`当前使用${panelSourceLabelOf(index)}，可在「导入」的「面板来源」中切换`"
             >{{ panelSourceLabelOf(index) }}</span
           >
           <span v-if="activeIndex === index" class="editing-dot">编辑中</span>

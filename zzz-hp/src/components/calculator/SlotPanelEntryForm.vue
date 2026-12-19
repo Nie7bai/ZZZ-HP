@@ -43,6 +43,7 @@ const calcMode = defineModel<Extract<PanelCalcMode, 'panel' | 'affix'>>('calcMod
 })
 
 const props = defineProps<{
+  arcade?: boolean
   agents: AgentBuffDoc[]
   wengines: WengineBuffDoc[]
   driveDiscs: DriveDiscBuffDoc[]
@@ -225,7 +226,14 @@ function formatValue(key: keyof PanelStats, value: number | null) {
     <div class="entry-mode-row">
       <span class="entry-mode-label">
         录入方式
-        <InfoTip
+        <InfoTip v-if="arcade" label="录入方式说明" title="录入方式">
+          <dl class="arc-tip-guide">
+            <dt>面板导入</dt><dd>填写局外面板，或用截图识别填入。</dd>
+            <dt>词条导入</dt><dd>填写词条数，或逐盘录入驱动盘。</dd>
+            <dt>确定导入</dt><dd>只保存当前方式的草稿。已有的另一份面板仍保留，可在「面板来源」切换。</dd>
+          </dl>
+        </InfoTip>
+        <InfoTip v-else
           label="录入方式说明"
           text="导入方式 2 者取其一，以最后一次点击「确认导入」时的选择作为基准的局外面板。"
         />
@@ -320,7 +328,13 @@ function formatValue(key: keyof PanelStats, value: number | null) {
       <header class="panel-block-header">
         <h3>
           词条数
-          <InfoTip
+          <InfoTip v-if="arcade" label="词条数说明" title="词条数">
+            <dl class="arc-tip-guide">
+              <dt>填写</dt><dd>填副词条的条数，每条按输入框下方的数值折算。</dd>
+              <dt>预览</dt><dd>局外面板包含角色基础面板、音擎和驱动盘属性。</dd>
+            </dl>
+          </InfoTip>
+          <InfoTip v-else
             label="词条数说明"
             text="基于角色基础面板、音擎与驱动盘属性推导局外；每条副词条按固定数值折算。"
           />

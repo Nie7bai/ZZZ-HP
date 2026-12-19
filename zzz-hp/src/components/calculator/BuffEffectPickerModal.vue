@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useArcadeDialog } from '@/composables/useArcadeDialog'
+import ArcadeIcon from './ArcadeIcon.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import BuffRichText from '@/components/calculator/BuffRichText.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
@@ -21,6 +23,7 @@ import { buffStatLabelOf } from '@/utils/buffStatZones'
 import { CONVERT_FROM_OPTIONS } from '@/types/calculator'
 
 const props = defineProps<{
+  arcade?: boolean
   effects: CollectedEffect[]
   attrDefaults?: Partial<Record<CharacterAttrKey, number>>
   panelSourceValues?: PanelSourceValues
@@ -44,6 +47,7 @@ const props = defineProps<{
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
+const mask = useArcadeDialog(open)
 const multiSelection = defineModel<MultiSlotBuffSelection>('multiSelection', { required: true })
 const viewSlotIndex = defineModel<number>('viewSlotIndex', { default: 0 })
 
@@ -385,21 +389,28 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
 
 <template>
   <Teleport to="body">
-    <div
+    <component
+      :is="arcade ? 'dialog' : 'div'"
       v-if="open"
+      ref="mask"
       class="buff-picker-overlay"
-      role="presentation"
+      :class="{ 'arc-team-effects': arcade }"
+      :role="arcade ? 'dialog' : 'presentation'"
+      :aria-label="arcade ? '高级设置 · 自身增益' : undefined"
+      @cancel.prevent="close"
       @pointerdown="onMaskPointerDown"
       @click="onMaskClick"
     >
-      <div class="buff-picker-modal" role="dialog" aria-modal="true" aria-label="选择 Buff">
+      <div class="buff-picker-modal" :role="arcade ? undefined : 'dialog'" :aria-modal="arcade ? undefined : true" aria-label="选择 Buff">
         <header class="buff-picker-header">
           <div class="buff-picker-header-main">
             <div class="buff-picker-title-row">
-              <h3>选择 Buff</h3>
+              <h3 v-if="arcade"><ArcadeIcon name="buff" :size="22" />高级设置 · 自身增益</h3>
+              <h3 v-else>选择 Buff</h3>
               <button type="button" class="close-btn" aria-label="关闭" @click="close">×</button>
             </div>
-            <p>按增益块或块内单条效果勾选；全队增益在一处取消后所有角色同步取消。</p>
+            <p v-if="arcade">只显示当前页对自身生效的增益。勾选即时生效，取消导入不会撤销这些调整。</p>
+            <p v-else>按增益块或块内单条效果勾选；全队增益在一处取消后所有角色同步取消。</p>
             <div v-if="slotOptions?.length" class="slot-tabs">
               <button
                 v-for="opt in slotOptions"
@@ -595,7 +606,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(close)
           <button type="button" class="primary" @click="close">完成</button>
         </footer>
       </div>
-    </div>
+    </component>
   </Teleport>
 </template>
 

@@ -100,6 +100,7 @@ function addSub(p: DriveDiscPiece) {
           {{ draft.pieces.some((p) => p.slot === slot) ? '已装' : '＋' }} {{ slot }} 号
         </button>
       </div>
+      <slot name="inventory" />
       <article v-for="p in draft.pieces" :key="p.id">
         <div v-if="p.inventory" class="line">
           <strong>仓库快照</strong>

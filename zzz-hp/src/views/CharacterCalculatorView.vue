@@ -18,6 +18,8 @@ import { useThemeStore } from '@/stores/theme'
 import '@/assets/calculatorLight.css'
 import '@/assets/calculatorArcade.css'
 import '@/assets/calculatorStatistics.css'
+import '@/assets/calculatorTeam.css'
+import '@/assets/calculatorTeamImport.css'
 
 import { AGENT_ELEMENTS, AGENT_MINDSCAPE_RANKS, AGENT_ROLES, collectMindscapeRankBuffs, createEmptySelfTeamBuffs, getMindscapeNote, getMindscapeRankOnlyBuffs, numericStatFieldLabel, REFINEMENT_RANKS, SUPPORT_STAT_OPTIONS, WENGINE_ADVANCED_STAT_FIELDS, WENGINE_RARITIES } from '@/utils/calculatorUi'
 

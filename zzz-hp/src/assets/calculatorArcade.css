@@ -425,7 +425,7 @@ main.calculator-page.calc-arcade {
 .calc-arcade .arc-skill small { font-weight: 550 }
 .calc-arcade .arc-score b, .calc-arcade .arc-person b { font-weight: 900 }
 .calc-arcade .arcade-rail button, .arc-summary, .arc-ranking, .arc-breakdown, .arc-toolbar { line-height: 1.4 }
-.calc-arcade .calculator-workspace-scroll:not([data-section="stat"]) > section { border: 3px solid #0b0c0e; box-shadow: 0 4px #0b0c0e; border-radius: 22px }
+.calc-arcade .calculator-workspace-scroll:not([data-section="stat"],[data-section="team"]) > section { border: 3px solid #0b0c0e; box-shadow: 0 4px #0b0c0e; border-radius: 22px }
 .calc-arcade .calculator-workspace-scroll:not([data-section="stat"]) :is(.calc-peer-title, .calc-mode-title) { font-style: italic; font-weight: 900 }
 .calc-arcade input[type="checkbox"] { accent-color: #978013 }
 @media (max-width: 1420px) {
