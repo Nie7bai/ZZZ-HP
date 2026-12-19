@@ -93,6 +93,7 @@
 
 - [文档落点决策表](../../../ZZZ-HP/dev-docs/workflow/document-placement.md)（本机双仓库主检出入口，DEV 仓库内路径为 `dev-docs/workflow/document-placement.md`）。
 - [未来规划](../future-roadmap.md)：尚未落地的功能方向和后续设计。
+- [多人联合理论求解](./specs/team-theory-optimization.md)（重要企划，暂缓）。
 - [维护清单](../TODO-FOR-OWNER.md)：需要所有者确认的事项、遗留验证和长期结构债。
 
 ## 参考资料
