@@ -21,6 +21,7 @@ import LoadoutChanges from './LoadoutChanges.vue'
 import AttributeLimitEditor from './AttributeLimitEditor.vue'
 import DiscInventoryGrid from './DiscInventoryGrid.vue'
 
+const incompleteMember = ref<string>()
 const props = defineProps<{
   arcade?: boolean
   visible?: boolean
@@ -233,6 +234,7 @@ async function apply(choice: Report['results'][number]) {
             >
             <span v-if="!eligible(id)">请先确认词条导入，可从逐盘空装开始</span>
             <GearDisclosure v-else-if="selected.some((m) => m.id === id)" :arcade="arcade" wide
+              :completion-issue="incompleteMember === id ? '请填写属性限值' : undefined"
               :title="agentName(rule.index) + ' · 配装限制'" :summary="(limits.get(id)?.length ?? 0) + ' 项属性限制'">
               <template #label>套装、位置与属性约束 · {{ limits.get(id)?.length ?? 0 }} 项属性限制</template>
               <div class="row">
@@ -296,6 +298,7 @@ async function apply(choice: Report['results'][number]) {
                 :model-value="limits.get(id)!"
                 :limit-fields="fields"
                 :limit-events="arcade ? undefined : events(id)"
+                @incomplete="incompleteMember = $event ? id : undefined"
                 @update:model-value="limits.set(id, $event)"
               />
             </GearDisclosure>

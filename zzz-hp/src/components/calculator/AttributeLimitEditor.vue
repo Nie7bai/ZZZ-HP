@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
+import { useLimitDraft } from '@/components/calculator/useLimitDraft'
 import InfoTip from '@/components/common/InfoTip.vue'
 import type { AffixAttributeLimit } from '@/utils/affixAttributeLimits'
 
@@ -9,12 +10,24 @@ const props = defineProps<{
   limitEvents?: { id: string; label: string }[]
   limitFields: { key: string; label: string }[]
 }>()
-const emit = defineEmits<{ 'update:modelValue': [rules: AffixAttributeLimit[]] }>()
+const emit = defineEmits<{
+  'update:modelValue': [rules: AffixAttributeLimit[]]
+  incomplete: [missing: boolean]
+}>()
 const list = ref<HTMLDivElement>()
+// 经典版为行内编辑，保留原来的更新方式。
+const needsThreshold = (rule: AffixAttributeLimit) => !props.limitEvents && rule.mode !== 'maintain'
+const missingThreshold = (rule: AffixAttributeLimit) => needsThreshold(rule) && rule.threshold === ''
+const { rules, change } = useLimitDraft(
+  () => props.modelValue,
+  missingThreshold,
+  next => emit('update:modelValue', next),
+  missing => emit('incomplete', missing),
+)
 
 async function add() {
-  emit('update:modelValue', [
-    ...props.modelValue,
+  change([
+    ...rules.value,
     {
       key: props.limitEvents ? 'impact' : 'atk',
       mode: 'min',
@@ -28,10 +41,7 @@ async function add() {
 }
 
 function update(index: number, patch: Partial<AffixAttributeLimit>) {
-  emit(
-    'update:modelValue',
-    props.modelValue.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)),
-  )
+  change(rules.value.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)))
 }
 
 function setThreshold(index: number, input: HTMLInputElement) {
@@ -46,16 +56,16 @@ function setThreshold(index: number, input: HTMLInputElement) {
       title="属性约束"
       :items="[
         '按角色的局外面板筛选配装。单槽和手动试算仍可查看未达标的结果。',
-        '统计试算与配装共用该角色的约束，修改立即生效。',
+        '统计试算与配装共用该角色的约束。数值填完整后立即生效，关闭时放弃未填完的修改。',
         '约束仅在本次配置中有效，切换当前流程或载入方案后清空。',
       ]"
     />
     <button type="button" class="ag-limit-add" @click="add">＋ 添加限制</button>
   </div>
   <div ref="list" :class="{ 'ag-limit-list': !limitEvents }">
-    <div v-if="!limitEvents && !modelValue.length" class="ag-limit-empty">当前未限制属性</div>
+    <div v-if="!limitEvents && !rules.length" class="ag-limit-empty">当前未限制属性</div>
     <div
-      v-for="(rule, index) in modelValue"
+      v-for="(rule, index) in rules"
       :key="index"
       :class="limitEvents ? 'theory-controls' : 'ag-limit-row'"
     >
@@ -109,6 +119,8 @@ function setThreshold(index: number, input: HTMLInputElement) {
         v-if="!limitEvents || rule.mode !== 'maintain'"
         :value="rule.mode === 'maintain' ? '' : rule.threshold"
         :disabled="rule.mode === 'maintain' || (!limitEvents && !!rule.eventId)"
+        :required="needsThreshold(rule)"
+        :aria-invalid="missingThreshold(rule) || undefined"
         type="number"
         step="any"
         :placeholder="rule.mode === 'maintain' ? '原值' : '输入数值'"
@@ -118,12 +130,7 @@ function setThreshold(index: number, input: HTMLInputElement) {
       <button
         type="button"
         class="ghost-btn"
-        @click="
-          emit(
-            'update:modelValue',
-            modelValue.filter((_, i) => i !== index),
-          )
-        "
+        @click="change(rules.filter((_, i) => i !== index))"
       >
         移除
       </button>
@@ -142,6 +149,11 @@ function setThreshold(index: number, input: HTMLInputElement) {
 </style>
 <style>
 /* 数量与面板共用输入行，切换页签时保持操作列的位置。 */
+.calc-arcade :is(#flow-records, #damage-panel.arc-gear) dialog.arc-layer[data-kind]
+  .arc-layer-content .ag-options .ag-limit-row input[type=number][aria-invalid=true] {
+  border-color: #b74420 !important;
+  background: #fff4e7 !important;
+}
 .ag-limit-heading {
   display: grid;
   flex: none;

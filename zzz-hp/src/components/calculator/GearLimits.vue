@@ -18,6 +18,14 @@ const emit = defineEmits<{
   'update:rollLimits': [rules: AffixRollLimit[]]
 }>()
 const selectedTab = ref<'panel' | 'count'>()
+const missingPanel = ref(false)
+const missingCount = ref(false)
+const completionIssue = computed(() => {
+  if (missingPanel.value && missingCount.value) return '请填写属性限值和词条档数'
+  if (missingPanel.value) return '请填写属性限值'
+  if (missingCount.value) return '请填写词条档数'
+  return ''
+})
 const showCounts = computed(() => selectedTab.value ? selectedTab.value === 'count'
   : !!props.rollEditor?.rules.length && (!props.modelValue.length || !!props.rollEditor.issue))
 const summary = computed(() => {
@@ -36,29 +44,35 @@ const summary = computed(() => {
     :class="{ 'ag-solver-constraints': rollEditor }"
     :title="rollEditor ? '求解约束' : '属性约束'"
     :disabled="disabled"
+    :completion-issue="completionIssue"
     :summary="summary"
   >
     <div v-if="rollEditor" class="ag-limit-tabs" role="group" aria-label="约束类型">
       <button type="button" :aria-pressed="!showCounts" @click="selectedTab = 'panel'">
-        面板属性 <b>{{ modelValue.length }}</b>
+        面板属性 <b>{{ missingPanel ? '!' : modelValue.length }}</b>
       </button>
       <button type="button" :aria-pressed="showCounts" @click="selectedTab = 'count'">
-        词条数量 <b>{{ rollEditor.issue ? '!' : rollEditor.rules.length }}</b>
+        词条数量 <b>{{ missingCount || rollEditor.issue ? '!' : rollEditor.rules.length }}</b>
       </button>
     </div>
-    <RollLimitEditor
-      v-if="rollEditor && showCounts"
-      :agent-name="agentName"
-      :editor="rollEditor"
-      @update="selectedTab = 'count'; emit('update:rollLimits', $event)"
-    />
-    <AttributeLimitEditor
-      v-else
-      :model-value="modelValue"
-      :agent-name="agentName"
-      :limit-fields="fields"
-      @update:model-value="selectedTab = 'panel'; emit('update:modelValue', $event)"
-    />
+    <!-- 切换页签保留未填完的输入，关闭整个弹窗才丢弃。 -->
+    <KeepAlive>
+      <RollLimitEditor
+        v-if="rollEditor && showCounts"
+        :agent-name="agentName"
+        :editor="rollEditor"
+        @incomplete="missingCount = $event"
+        @update="selectedTab = 'count'; emit('update:rollLimits', $event)"
+      />
+      <AttributeLimitEditor
+        v-else
+        :model-value="modelValue"
+        :agent-name="agentName"
+        :limit-fields="fields"
+        @incomplete="missingPanel = $event"
+        @update:model-value="selectedTab = 'panel'; emit('update:modelValue', $event)"
+      />
+    </KeepAlive>
   </GearDisclosure>
 </template>
 

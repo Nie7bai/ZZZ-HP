@@ -1,26 +1,32 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import { useLimitDraft } from '@/components/calculator/useLimitDraft'
 import InfoTip from '@/components/common/InfoTip.vue'
 import { formatAffixPerRoll } from '@/utils/affixLibrary'
 import { rollLimitLabels, type AffixRollLimit, type RollLimitEditorState } from '@/utils/affixRollLimits'
 
 const props = defineProps<{ editor: RollLimitEditorState; agentName?: string }>()
-const emit = defineEmits<{ update: [rules: AffixRollLimit[]] }>()
+const emit = defineEmits<{ update: [rules: AffixRollLimit[]]; incomplete: [missing: boolean] }>()
 const list = ref<HTMLDivElement>()
+const { rules, change, draft } = useLimitDraft(
+  () => props.editor.rules,
+  rule => rule.count === '',
+  next => emit('update', next),
+  missing => emit('incomplete', missing),
+)
 const entries = computed(() => props.editor.entries.map(entry => ({
   id: entry.id, label: entry.label.replace(/%$/, '') + ' · ' + formatAffixPerRoll(entry.target, entry.perRoll),
 })))
 async function add() {
-  const { rules } = props.editor
-  const unused = entries.value.filter(e => !rules.some(r => r.entryId === e.id))
+  const unused = entries.value.filter(e => !rules.value.some(r => r.entryId === e.id))
   const entry = unused.find(e => e.id === 'substat:critRate') ?? unused[0] ?? entries.value[0]
   if (!entry) return
-  emit('update', [...rules, { entryId: entry.id, mode: 'fixed', count: 1 }])
+  change([...rules.value, { entryId: entry.id, mode: 'fixed', count: '' }])
   await nextTick()
   if (list.value) list.value.scrollTop = list.value.scrollHeight
 }
 function update(index: number, patch: Partial<AffixRollLimit>) {
-  emit('update', props.editor.rules.map((rule, i) => i === index ? { ...rule, ...patch } : rule))
+  change(rules.value.map((rule, i) => i === index ? { ...rule, ...patch } : rule))
 }
 function setCount(index: number, input: HTMLInputElement) {
   update(index, { count: Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : '' })
@@ -40,10 +46,10 @@ function setCount(index: number, input: HTMLInputElement) {
     <button type="button" class="ag-limit-add" :disabled="!entries.length" @click="add">＋ 添加限制</button>
   </div>
   <div ref="list" class="ag-limit-list">
-    <div v-if="!editor.rules.length" class="ag-limit-empty">
+    <div v-if="!rules.length" class="ag-limit-empty">
       {{ entries.length ? '当前未限制词条数量' : '请先在词条库中启用副词条' }}
     </div>
-    <div v-for="(rule, index) in editor.rules" :key="index" class="ag-limit-row ag-roll-row">
+    <div v-for="(rule, index) in rules" :key="index" class="ag-limit-row ag-roll-row">
       <select aria-label="副词条" :value="rule.entryId"
         @change="update(index, { entryId: ($event.target as HTMLSelectElement).value })">
         <option v-if="!entries.some(e => e.id === rule.entryId)" :value="rule.entryId" disabled>条目不可用，请重选</option>
@@ -54,15 +60,16 @@ function setCount(index: number, input: HTMLInputElement) {
         <option v-for="(name, key) in rollLimitLabels" :key="key" :value="key">{{ name }}</option>
       </select>
       <div class="ag-roll-input">
-        <input type="number" inputmode="numeric" min="0" max="60" step="1" placeholder="输入档数"
+        <input type="number" inputmode="numeric" min="0" max="60" step="1" required :aria-invalid="rule.count === '' || undefined" placeholder="输入档数"
           aria-label="词条档数" :value="rule.count" @input="setCount(index, $event.target as HTMLInputElement)" />
         <span>档</span>
       </div>
-      <button type="button" class="ghost-btn" @click="emit('update', editor.rules.filter((_, i) => i !== index))">移除</button>
+      <button type="button" class="ghost-btn" @click="change(rules.filter((_, i) => i !== index))">移除</button>
     </div>
   </div>
-  <div class="ag-roll-status" role="status" :class="{ 'has-error': editor.issue }">
-    <template v-if="editor.issue">{{ editor.issue }}</template>
+  <div class="ag-roll-status" role="status" :class="{ 'has-error': !draft && editor.issue }">
+    <template v-if="draft">填完档数后更新预算占用</template>
+    <template v-else-if="editor.issue">{{ editor.issue }}</template>
     <template v-else>
       <span>至少占用 <b>{{ editor.reserved }}</b> 档</span>
       <span>{{ editor.mode === 'append' ? '新增预算' : editor.mode === 'rebuild' ? '总预算' : '可分配预算' }} <b>{{ editor.available === '' ? '未填写' : editor.available + ' 档' }}</b></span>

@@ -11,6 +11,7 @@ defineProps<{
   help?: boolean
   flat?: boolean
   disabled?: boolean
+  completionIssue?: string
   wide?: boolean
 }>()
 const open = ref(false)
@@ -42,9 +43,10 @@ const open = ref(false)
       @close="open = false"
     >
       <div class="ag-options" v-bind="$attrs"><slot /></div>
-      <template #footer
-        ><button type="button" class="ag-primary" @click="open = false">完成</button></template
-      >
+      <template #footer>
+        <span v-if="completionIssue" class="ag-completion-issue" role="status">{{ completionIssue }}</span>
+        <button type="button" class="ag-primary" :disabled="!!completionIssue" @click="open = false">完成</button>
+      </template>
     </ArcadeLayer>
   </template>
   <slot v-else-if="flat" />
@@ -57,3 +59,8 @@ const open = ref(false)
     <slot />
   </details>
 </template>
+
+<style scoped>
+.ag-completion-issue { margin-right: auto; color: #973815; font-size: 13px; font-weight: 800 }
+.ag-primary:disabled { opacity: .5; cursor: not-allowed }
+</style>
