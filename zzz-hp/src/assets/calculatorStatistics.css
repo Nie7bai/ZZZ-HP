@@ -536,9 +536,6 @@ body:has(.calc-arcade :is([data-section="stat"],[data-section="team"])) .info-ti
 .arc-scheme-library .scheme-modal .scheme-toolbar .scheme-search { flex: 1 1 120px; min-width: 0; max-width: 288px }
 .arc-scheme-library .scheme-context-row .scheme-loaded-indicator { flex-wrap: nowrap; max-width: 72% }
 .arc-scheme-library .scheme-context-row .scheme-loaded-main { display: flex; align-items: center; white-space: nowrap }
-.arc-scheme-library .scheme-toolbar .scheme-update:disabled {
-  opacity: .5; cursor: not-allowed; background: #242629 !important; color: white !important;
-}
 .arc-scheme-library.scheme-confirm-overlay .scheme-confirm { display: flex; flex-direction: column }
 .arc-scheme-library .scheme-confirm .scheme-confirm-msg {
   overflow: auto; font-size: 15px; line-height: 1.7; white-space: pre-line; overflow-wrap: anywhere;
@@ -571,13 +568,16 @@ body:has(.calc-arcade :is([data-section="stat"],[data-section="team"])) .info-ti
   border: var(--arc-panel-edge) !important; border-radius: 18px; background: white !important; color: #16181a !important; font-size: 13px;
 }
 :is(.arc-scheme-library,.arc-equip) :is(.save-btn,.card-btn,.batch-btn,.scheme-confirm-ok,.scheme-confirm-cancel,.order-btn,.picker-confirm,.picker-footer button,.chip) {
-  font-weight: 800; color: #fff !important; background: #25272b !important; border: 1px solid #101113 !important;
-  border-radius: 20px; padding: 6px 13px; line-height: 1.45; box-shadow: 0 2px #0a0b0c;
+  font-weight: 800; border-radius: 20px; padding: 6px 13px; line-height: 1.45;
 }
-:is(.arc-scheme-library,.arc-equip) :is(.scheme-save-new,.card-load,.picker-confirm,.scheme-confirm-ok,.scheme-lib-tab.active,.chip.active,.batch-btn:not(:disabled):hover,.card-btn:hover,.save-btn:hover,.history-modal-close:hover,.close-btn:hover,.chip:hover) {
+.arc-equip :is(.picker-confirm,.picker-footer button,.chip),
+.arc-scheme-library :is(.scheme-confirm-ok,.scheme-confirm-cancel) {
+  color: #fff !important; background: #25272b !important; border: 1px solid #101113 !important; box-shadow: 0 2px #0a0b0c;
+}
+:is(.arc-scheme-library,.arc-equip) :is(.picker-confirm,.scheme-confirm-ok,.scheme-lib-tab.active,.chip.active,.history-modal-close:hover,.close-btn:hover,.chip:hover) {
   background: var(--arc-solid) !important; color: #131416 !important;
 }
-.arc-scheme-library :is(.card-del,.batch-bdel,.scheme-confirm-ok.danger,.scheme-confirm-cancel:hover) {
+.arc-scheme-library :is(.scheme-confirm-ok.danger,.scheme-confirm-cancel:hover) {
   background: #fff1ec !important; border-color: #aa675e !important; box-shadow: 0 2px #a46a62; color: #a4271c !important;
 }
 .arc-scheme-library.scheme-confirm-overlay .scheme-confirm.danger { border-color: #08090a !important }
@@ -591,24 +591,59 @@ body:has(.calc-arcade :is([data-section="stat"],[data-section="team"])) .info-ti
 .arc-scheme-library :is(.scheme-batch,.scheme-conflict-banner,.scheme-quarantine) {
   border-radius: 15px; color: #222326 !important; background: #f9f9f6 !important; border: var(--arc-panel-edge) !important;
 }
+/* 浅底操作区只强调一个保存入口。依据已载入的方案判断，跨目录、搜索或保存中不切换主色。 */
+.arc-scheme-library .scheme-modal :is(.save-btn,.card-btn,.batch-btn,.order-btn,.loaded-clear) {
+  color: #373a40 !important; background: #eeefec !important; border: 1px solid #c5c6c3 !important;
+  box-shadow: 0 1px #c5c6c3;
+}
+.arc-scheme-library .scheme-modal .scheme-toolbar .save-btn {
+  background: #fffefa !important; border-color: #a4a6a5 !important; color: #242629 !important; box-shadow: 0 1px #9a9c9c;
+}
+.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .save-btn {
+  background: #333539 !important; border-color: #5e6064 !important; color: #fff !important; box-shadow: none;
+}
+.arc-scheme-library .scheme-modal :is(.card-del,.batch-bdel) {
+  color: #a2362f !important; background: #fff8f5 !important; border-color: #e2c9c4 !important; box-shadow: 0 1px #e2c9c4;
+}
+.arc-scheme-library .scheme-modal .scheme-mine-panel:not(:has(.loaded-description)) .scheme-save-new,
+.arc-scheme-library .scheme-modal .scheme-mine-panel:has(.loaded-description) .scheme-update,
+.arc-scheme-library .scheme-modal .scheme-toolbar :is(.scheme-manage.active,.scheme-toolbar-menu[open] > summary),
+.arc-scheme-library .scheme-modal :is(.save-btn,.card-btn,.batch-btn,.order-btn):not(:disabled):is(:hover,:focus-visible) {
+  background: var(--arc-solid) !important; color: #151618 !important; border-color: #242629 !important; box-shadow: 0 2px #191a1c;
+}
+.arc-scheme-library .scheme-modal :is(.card-del,.batch-bdel,.loaded-clear):not(:disabled):is(:hover,:focus-visible) {
+  background: #ffe5de !important; color: #961e15 !important; border-color: #c66b61 !important; box-shadow: 0 1px #c66b61;
+}
+.arc-scheme-library .scheme-modal :is(.save-btn,.card-btn,.batch-btn,.order-btn):disabled { opacity: .55; cursor: not-allowed }
+.arc-scheme-library .scheme-modal .order-btn { display: grid; place-items: center; min-width: 28px; padding: 0; line-height: 1 }
 .arc-scheme-library .scheme-toolbar-menu-panel { padding: 12px }
 .arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .scheme-lock .lock-text { color: var(--arc-popup-text) !important }
-.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .scheme-lock.on .lock-text { color: #8fe0a8 !important }
-.arc-scheme-library :is(.scheme-dir-card,.scheme-card) {
-  background: #fffefa !important; border: var(--arc-panel-edge) !important; border-radius: 16px;
-  box-shadow: var(--arc-panel-shadow); padding: 13px; color: #191a1c !important;
+.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .lock-track { background: #696c70 !important }
+.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .scheme-lock.on .lock-text { color: var(--arc-yellow) !important }
+.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .scheme-lock.on .lock-track { background: var(--arc-yellow) !important }
+.arc-scheme-library .scheme-modal .scheme-toolbar-menu-panel .scheme-lock.on .lock-knob { background: #1a1b1d !important }
+.arc-scheme-library .scheme-modal :is(.scheme-dir-card,.scheme-card) {
+  background: #fffefa !important; border: 2px solid #a7a8a5 !important; border-radius: 16px;
+  box-shadow: 0 1px #888a89; padding: 13px; color: #191a1c !important;
 }
-.arc-scheme-library :is(.scheme-dir-card,.scheme-card):is(:hover,:has(.scheme-cur-tag),:has(input:checked)) {
-  background: #fff3a4 !important; border-color: #111214 !important; box-shadow: 0 3px #111214;
+.arc-scheme-library .scheme-modal :is(.scheme-dir-card,.scheme-card):is(:hover,:focus-within) {
+  border-color: #3d4044 !important; box-shadow: 0 2px #3d4044;
 }
+.arc-scheme-library .scheme-modal :is(.scheme-dir-card,.scheme-card):is(.scheme-loaded,:has(.scheme-check:checked)) {
+  background: #fff8cd !important; border-color: #242629 !important; box-shadow: inset 4px 0 var(--arc-yellow), 0 2px #242629 !important;
+}
+.arc-scheme-library .scheme-modal .scheme-card.scheme-loaded .scheme-name { color: #191a1d !important }
 .arc-scheme-library .scheme-name { font-size: 15px }
 .arc-scheme-library .scheme-actions { gap: 6px; flex-wrap: wrap; padding-bottom: 2px }
 .arc-scheme-library .scheme-actions .card-btn { font-size: 12px; padding: 5px 10px }
+/* 单列时让长方案名省略，320–380px 仅收窄五个操作的左右留白，保持同一行。 */
+@media (max-width: 480px) {
+  .arc-scheme-library .scheme-modal :is(.scheme-dir-card,.scheme-card) { min-width: 0 }
+  .arc-scheme-library .scheme-actions .card-btn { padding-inline: clamp(4px, 10vw - 28px, 10px) }
+}
 .arc-scheme-library :is(.dir-tag,.scheme-cur-tag,.scheme-preset-tag) { border: 0 !important; padding: 3px 7px; border-radius: 8px; background: #222427 !important; color: var(--arc-yellow) !important }
 .arc-scheme-library :is(.loaded-jump,.bc-seg,.shared-scheme-hint,.lock-text) { color: #53575c !important }
-.arc-scheme-library .scheme-loaded-indicator .loaded-clear { border: 1px solid #b6b8b6 !important; background: #e6e7e4 !important; color: #37393e !important; border-radius: 18px }
-.arc-scheme-library .scheme-loaded-indicator .loaded-clear:hover { color: #18191b !important; background: #ffeb76 !important }
-.arc-scheme-library .scheme-toolbar .save-btn:not(.scheme-save-new,:hover) { color: white !important; background: #242629 !important }
+.arc-scheme-library .scheme-loaded-indicator .loaded-clear { border-radius: 18px }
 .arc-scheme-library .scheme-grid-wrap, .arc-equip .picker-items { scrollbar-width: thin; scrollbar-color: #8a8d91 transparent; overscroll-behavior: contain }
 .arc-scheme-library .scheme-grid-wrap { padding-bottom: 5px }
 .arc-scheme-library .scheme-confirm-msg { margin-top: 20px }
