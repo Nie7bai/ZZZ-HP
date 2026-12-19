@@ -3675,6 +3675,27 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
           </details>
           <template v-if="solverTarget === 'theory'">
             <section class="solver-settings">
+              <details class="mode-help" :data-mode="solveMode">
+                <summary><span aria-hidden="true">?</span>三种求解方式有什么区别？</summary>
+                <table aria-label="理论求解方式对比">
+                  <thead>
+                    <tr>
+                      <th scope="col">对比项</th>
+                      <th v-for="(name, mode) in theoryModeNames" :key="mode" scope="col">{{ name }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr><th scope="row">套装</th><td>保留</td><td>保留</td><td>重选或锁定</td></tr>
+                    <tr><th scope="row">4 / 5 / 6 号位主属性</th><td>保留</td><td>保留</td><td>重选</td></tr>
+                    <tr><th scope="row">副词条</th><td>保留并追加</td><td>全部重分</td><td>全部重分</td></tr>
+                    <tr><th scope="row">总词条数</th><td>新增预算</td><td>全部预算</td><td>全部预算</td></tr>
+                    <tr><th scope="row">主副属性冲突</th><td>不扣预算</td><td>按设置扣除</td><td>按设置扣除</td></tr>
+                    <tr><th scope="row">音擎</th><td>保留</td><td>保留</td><td>保留</td></tr>
+                    <tr><th scope="row">仅导入面板</th><td>可用</td><td>不可用</td><td>不可用</td></tr>
+                  </tbody>
+                </table>
+                <p>例如已有 25 条副词条，填 30 时，追加词条会保留这 25 条，再分配 30 条。另两种方式从 30 条里扣除冲突占用，再分配剩余的副词条。</p>
+              </details>
               <div class="choice-grid">
                 <button type="button" :aria-pressed="!replacing" :disabled="solverBusy" @click="solveMode = 'append'">
                   <strong>追加词条</strong>
@@ -5424,6 +5445,49 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
   gap: 0.8rem;
   grid-template-columns: minmax(0, 1fr);
 }
+.mode-help {
+  font-size: 0.85rem;
+}
+.mode-help summary {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: fit-content;
+  cursor: pointer;
+}
+.mode-help summary::-webkit-details-marker { display: none; }
+.mode-help summary span {
+  display: grid;
+  place-items: center;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font-weight: 600;
+}
+.mode-help summary:hover, .mode-help[open] summary { color: var(--calc-run-text); }
+.mode-help table {
+  margin-top: 0.65rem;
+  table-layout: fixed;
+}
+.mode-help :is(th, td) {
+  white-space: normal;
+  padding: 0.5rem clamp(0.15rem, 1vw, 0.7rem);
+  border-bottom: 1px solid var(--analysis-line);
+  text-align: center;
+  color: inherit;
+  background: transparent;
+}
+.mode-help th:first-child { text-align: left; width: 28%; }
+.mode-help thead th { background: var(--analysis-surface); }
+.mode-help[data-mode="append"] tr > :nth-child(2),
+.mode-help[data-mode="reallocate"] tr > :nth-child(3),
+.mode-help[data-mode="rebuild"] tr > :nth-child(4) {
+  /* 保持选中列在浅色主题的全局表头样式下可见。 */
+  background: var(--calc-run-bg) !important;
+  color: var(--calc-run-text) !important;
+}
+.mode-help p { margin: 0.65rem 0 0; line-height: 1.6; }
 .choice-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.7rem;
