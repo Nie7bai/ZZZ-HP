@@ -1345,6 +1345,8 @@ watch(records, (list) => {
         :runtime="buffAnalysisRuntime"
         :resolve-flow-problem="resolveFlowProblem"
         :effects="buffEffects"
+        :team="teamSlots.map(slot => agents.find(agent => agent.id === slot.agentId))"
+        inline
       />
       <FlowDamageModule
         v-if="selectedIsCurrent"

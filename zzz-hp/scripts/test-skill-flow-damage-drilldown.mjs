@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import {
   damageAnalysisFixture,
   disposeStatsDomHarness,
+  mountCalculatorComponent,
   mountStatsPanel,
 } from './_skillFlowStatsDomHarness.mjs'
 import {
@@ -107,8 +108,11 @@ check('新记录读回保留标签顺序，旧记录保留原伤害', () => {
 
 let mounted
 try {
-  const f = eventFixture({ mode: 'extra-team', damageType: 'normal',
-    effects: [createEmptyBuffEffect({ id: 'fixed', stat: 'atk', value: 500, enabledDefault: true, applyTarget: 'team' })],
+  const f = eventFixture({ mode: 'ordinary', damageType: 'normal',
+    effects: [
+      createEmptyBuffEffect({ id: 'fixed', stat: 'atk', value: 500, enabledDefault: true, applyTarget: 'team' }),
+      createEmptyBuffEffect({ id: 'bonus', stat: 'dmgBonus', value: 40, enabledDefault: true, applyTarget: 'team' }),
+    ],
     skillDefinition: { multiplierMode: 'fixed', baseMult: 100 } })
   const runtime = createBuffCalculationRuntime(eventRuntimeInput(f))
   const hits = [f.hits[0], { ...f.hits[1], count: 3 }]
@@ -119,18 +123,56 @@ try {
     buffAnalysisRuntime: runtime, buffEffects: f.items, flowGeneration: 1,
     resolveFlowProblem: () => '找不到招式或技能组 missing-skill',
   })
-  assert.equal(mounted.one('.coverage tbody'), null)
-  mounted.one('.coverage .toggle').click()
+  assert.equal(mounted.one('.buffs-inline tbody'), null)
+  mounted.one('.analysis-toggle').click()
   await mounted.settle()
-  assert.match(mounted.one('.coverage').textContent, /missing-skill/)
-  assert.match(mounted.one('.coverage').textContent, /1 段未计算/)
-  assert.match(mounted.one('.coverage').textContent, /3 次命中/)
-  await mounted.clickText('.coverage td button', '试算移除')
-  check('当前流程试算移除后展示贡献，切流程丢弃试算', () => {
-    assert.match(mounted.one('.coverage td strong').textContent, /\+/)
+  assert.match(mounted.one('.buffs-inline').textContent, /missing-skill/)
+  assert.match(mounted.one('.buffs-inline').textContent, /未结算 1 段/)
+  assert.equal(mounted.all('.buffs-inline .info-tip-host').length, 1)
+  assert.match(mounted.one('.buffs-inline thead').textContent, /覆盖伤害/)
+  assert.doesNotMatch(mounted.one('.buff-controls').textContent, /次命中|总伤/)
+  await mounted.clickText('[aria-label="增益来源"] button', f.agents[0].name)
+  await mounted.clickText('[aria-label="角色增益分类"] button', '角色增益')
+  assert.equal(mounted.all('.buffs-inline tbody tr').length, 2)
+  for (const input of mounted.all('.buffs-inline tbody input')) input.click()
+  await mounted.settle()
+  assert.match(mounted.one('.buff-result-actions').textContent, /已选 2 项/)
+  await mounted.clickText('[aria-label="增益来源"] button', '其他来源')
+  assert.equal(mounted.all('.buffs-inline tbody tr').length, 0)
+  assert.match(mounted.one('.buff-result-actions').textContent, /已选 2 项/)
+  await mounted.clickText('.buff-result button', '试算所选')
+  check('当前流程合算两项，分别显示移除损失和加回提升', () => {
+    assert.ok(mounted.one('.arc-receipt'))
+    assert.match(mounted.one('.arc-receipt .arc-delta').textContent.replace(/\s+/g, ' '), /移除后全队伤害减少\s*[\d,]+\s*−[\d.]+%/)
+    assert.match(mounted.one('.arc-receipt').textContent.replace(/\s+/g, ' '), /当前 [\d,]+ → 移除后 [\d,]+/)
   })
+  await mounted.clickText('[aria-label="伤害变化口径"] button', '加回')
+  assert.match(mounted.one('.arc-receipt .arc-delta').textContent.replace(/\s+/g, ' '), /加回后全队伤害增加\s*[\d,]+\s*\+[\d.]+%/)
   await mounted.setProps({ flowGeneration: 2 })
-  assert.equal(mounted.one('.coverage tbody'), null)
+  assert.equal(mounted.one('.buffs-inline tbody'), null)
+  mounted.unmount()
+  mounted = await mountCalculatorComponent('FlowBuffAnalysis', {
+    analysis: buildSkillFlowDamageAnalysis({
+      slotCount: 2, hits: [hits[1]], slots: [{ flow: [hits[1]] }, { flow: [] }],
+      hitDamages: { [hits[1].id]: runtime.getHitNumbers(hits[1]).total },
+    }),
+    team: f.agents, runtime, effects: f.items,
+  })
+  mounted.one('.arc-buff-open').click()
+  await mounted.settle()
+  check('新版弹窗复用多选试算界面，关闭不保留试算', () => {
+    assert.equal(mounted.all('dialog .info-tip-host').length, 1)
+    assert.equal(mounted.all('dialog tbody input').length, 2)
+    mounted.one('dialog tbody input').click()
+  })
+  await mounted.settle()
+  assert.match(mounted.one('.buff-result-actions').textContent, /已选 1 项/)
+  mounted.one('[aria-label="关闭增益分析"]').click()
+  await mounted.settle()
+  assert.equal(mounted.one('dialog'), null)
+  mounted.one('.arc-buff-open').click()
+  await mounted.settle()
+  assert.match(mounted.one('.buff-result-actions').textContent, /已选 0 项/)
   mounted.unmount()
   mounted = await mountStatsPanel(fixture)
   check('真实组件有交叉表，默认没有筛选', () => {

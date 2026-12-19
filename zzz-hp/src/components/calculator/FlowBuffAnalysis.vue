@@ -3,11 +3,20 @@ import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import ArcadeLayer from '@/components/calculator/ArcadeLayer.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
+import InfoTip from '@/components/common/InfoTip.vue'
 import type { AgentBuffDoc } from '@/types/calculator'
 import type { BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
-import type { CollectedEffect } from '@/utils/panelBuffCalc'
+import { parseSourceKeySlotIndex, type CollectedEffect } from '@/utils/panelBuffCalc'
 import type { SkillFlowDamageAnalysis } from '@/utils/skillFlowDamageAnalysis'
-import { analyzeBuffCoverage, simulateEffectRemoval } from '@/utils/flowBuffAnalysis'
+import {
+  analyzeBuffCoverage,
+  buffContributionRatio,
+  buffSourceCategory,
+  buffSourceCategories,
+  simulateEffectRemoval,
+  type BuffAnalysisMode,
+  type BuffSourceCategory,
+} from '@/utils/flowBuffAnalysis'
 import { buffStatDisplayLabel } from '@/utils/buffStatZones'
 
 const props = defineProps<{
@@ -15,8 +24,10 @@ const props = defineProps<{
   runtime: BuffCalculationRuntime
   analysis: SkillFlowDamageAnalysis
   effects?: CollectedEffect[]
+  inline?: boolean
   team?: Array<Pick<AgentBuffDoc, 'name' | 'avatar_image'> | undefined>
 }>()
+
 const open = ref(false)
 const hitId = ref('')
 const scope = computed(() => ({
@@ -25,51 +36,118 @@ const scope = computed(() => ({
 }))
 const problem = computed(() => open.value ? props.resolveFlowProblem?.() : '')
 const skipped = computed(() => props.analysis.slots.reduce((sum, slot) => sum + slot.uncomputedCount, 0))
-const labels = computed(() => new Map(props.effects?.map(item =>
-  [item.effect.id, item.blockName || item.sourceLabel] as const)))
+const effectsById = computed(() => new Map(props.effects?.map(item => [item.effect.id, item])))
 const report = shallowRef<Awaited<ReturnType<typeof analyzeBuffCoverage>>>()
-const removal = shallowRef<{ id: string; without: number }>()
-const pending = ref('')
-const source = ref('')
-const people = computed(() => [...new Set(props.team?.flatMap(person => person ? [person.name] : []) ?? [])])
-const visibleRows = computed(() => (report.value?.rows ?? []).filter(row => {
-  if (source.value === 'other') return !people.value.includes(row.providerName)
-  return !source.value || row.providerName === source.value
+const without = ref<number>()
+const pending = ref<'coverage' | 'removal' | ''>('')
+const error = ref('')
+const source = ref<number | 'other' | null>(null)
+const category = ref<BuffSourceCategory | null>(null)
+const mode = ref<BuffAnalysisMode>('remove')
+const selected = ref<string[]>([])
+const selectedIds = computed(() => new Set(selected.value))
+const people = computed(() => props.team?.flatMap((person, slot) => person ? [{ name: person.name, slot }] : []) ?? [])
+const rows = computed(() => (report.value?.rows ?? []).map(row => {
+  const effect = effectsById.value.get(row.effectId)
+  return {
+    ...row,
+    title: effect?.blockName || effect?.sourceLabel || row.providerName,
+    avatar: effect?.providerAvatar,
+    slot: effect ? effect.providerSlot : parseSourceKeySlotIndex(row.sourceKey),
+    category: buffSourceCategory(row.sourceKey || effect?.sourceKey || ''),
+  }
 }))
-const chosen = computed(() => visibleRows.value.find(row => row.effectId === removal.value?.id))
-const difference = computed(() => (report.value?.total ?? 0) - (removal.value?.without ?? 0))
+const sourceRows = computed(() => rows.value.filter(row => {
+  if (source.value === null) return true
+  if (source.value === 'other') return !people.value.some(person => person.slot === row.slot)
+  return row.slot === source.value
+}))
+const categories = computed(() => buffSourceCategories.filter(name => sourceRows.value.some(row => row.category === name)))
+const visibleRows = computed(() => sourceRows.value.filter(row => !category.value || row.category === category.value))
+const result = computed(() => report.value && without.value !== undefined
+  ? buffContributionRatio(report.value.total, without.value, mode.value)
+  : undefined)
+const singleSelection = computed(() => selected.value.length === 1
+  ? rows.value.find(row => row.effectId === selected.value[0])
+  : undefined)
 const formatInt = (value: number) => Math.round(value).toLocaleString('en-US')
+const sourceName = computed(() => typeof source.value === 'number'
+  ? people.value.find(person => person.slot === source.value)?.name
+  : undefined)
+const damageChange = computed(() => {
+  if (!report.value || without.value === undefined) return undefined
+  const current = report.value.total
+  return mode.value === 'remove'
+    ? { before: current, after: without.value }
+    : { before: without.value, after: current }
+})
+const resultLabel = computed(() => mode.value === 'remove' ? '移除后' : '加回后')
+const help = '覆盖率按当前伤害计算；不同增益可覆盖同一段伤害。勾选多项后一起重算，不把单项百分比相加，也不会修改方案。移除以当前伤害为基准，加回以未含所选增益时的伤害为基准；基准为 0 时不显示百分比。分析范围独立于排行筛选。'
+
 function coverageLabel(value: number | null) {
   if (value == null) return '—'
   if (value > 0 && value < 0.0001) return '<0.01%'
   if (value < 1 && value > 0.9999) return '>99.99%'
   return (value * 100).toFixed(2).replace(/\.00$/, '') + '%'
 }
+
+function contributionLabel(value: number | null) {
+  if (value == null) return '—'
+  const amount = Math.abs(value) * 100
+  const percent = value !== 0 && amount < 0.01 ? '<0.01%' : amount.toFixed(2).replace(/\.00$/, '') + '%'
+  return (value > 0 ? '+' : value < 0 ? '−' : '') + percent
+}
+
+function setSource(value: typeof source.value) {
+  source.value = value
+  category.value = null
+}
+
 function openAnalysis() {
   hitId.value = ''
-  source.value = ''
+  setSource(null)
+  mode.value = 'remove'
   open.value = true
 }
-const error = ref('')
-let controller: AbortController | undefined
-const format = (n: number) => n.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
 
-async function run(effectId = '') {
+let controller: AbortController | undefined
+function cancel() {
   controller?.abort()
+  controller = undefined
+  pending.value = ''
+}
+
+function toggleSelection(id: string) {
+  cancel()
+  error.value = ''
+  without.value = undefined
+  selected.value = selectedIds.value.has(id)
+    ? selected.value.filter(value => value !== id)
+    : [...selected.value, id]
+}
+
+function clearSelection() {
+  cancel()
+  error.value = ''
+  without.value = undefined
+  selected.value = []
+}
+
+async function run(kind: 'coverage' | 'removal') {
+  cancel()
+  error.value = ''
+  without.value = undefined
+  if (kind === 'coverage') report.value = undefined
+  if (!open.value || !scope.value.lines.length || (kind === 'removal' && !selected.value.length)) return
   const task = new AbortController()
   controller = task
-  error.value = ''
-  removal.value = undefined
-  if (!effectId) report.value = undefined
-  pending.value = ''
-  if (!open.value || !scope.value.lines.length) { controller = undefined; return }
-  pending.value = effectId || 'coverage'
+  pending.value = kind
   try {
     const range = scope.value
     const runtime = props.runtime
-    if (effectId) {
-      const without = await simulateEffectRemoval(range, runtime, effectId, task.signal)
-      if (!task.signal.aborted) removal.value = { id: effectId, without }
+    if (kind === 'removal') {
+      const total = await simulateEffectRemoval(range, runtime, selected.value, task.signal)
+      if (!task.signal.aborted) without.value = total
     } else {
       const data = await analyzeBuffCoverage(range, runtime, task.signal)
       if (!task.signal.aborted) report.value = data
@@ -77,157 +155,146 @@ async function run(effectId = '') {
   } catch (e) {
     if (!task.signal.aborted) error.value = e instanceof Error ? e.message : '本次分析未完成。'
   } finally {
-    if (!task.signal.aborted) pending.value = ''
+    if (!task.signal.aborted) cancel()
   }
 }
+
 watch([open, hitId, () => props.analysis, () => props.runtime], () => {
-  if (!open.value && !controller) return
+  clearSelection()
+  category.value = null
   if (hitId.value && !scope.value.lines.length) {
     hitId.value = ''
     return
   }
-  void run()
+  void run('coverage')
 })
-onBeforeUnmount(() => controller?.abort())
+watch(people, value => {
+  if (typeof source.value === 'number' && !value.some(person => person.slot === source.value)) setSource(null)
+})
+onBeforeUnmount(cancel)
 </script>
 
 <template>
-  <template v-if="team">
-    <button type="button" class="arc-buff-open" aria-haspopup="dialog" @click="openAnalysis">
-      <ArcadeIcon name="buff" :size="17" />增益分析
-    </button>
-    <ArcadeLayer v-if="open" open title="增益分析" icon="buff" @close="open = false">
-      <template #actions>
-        <select v-model="hitId" aria-label="增益分析范围">
-          <option value="">全队 · 全流程</option>
-          <option v-for="line in analysis.lines" :key="line.hit.id" :value="line.hit.id">
-            第 {{ line.flowEntryIndex + 1 }} 项 · {{ team[line.slotIndex]?.name }} · {{ line.hit.skill.name }}（单次）
-          </option>
-        </select>
-      </template>
-      <div class="arc-buffs">
-        <nav class="arc-tabs" aria-label="增益来源">
-          <b>按来源查看</b>
-          <button type="button" :aria-pressed="!source" @click="source = ''">全部</button>
-          <button v-for="name in people" :key="name" type="button" :aria-pressed="source === name" @click="source = name">{{ name }}</button>
-          <button type="button" :aria-pressed="source === 'other'" @click="source = 'other'">其他来源</button>
+  <button v-if="!inline" type="button" class="arc-buff-open" aria-haspopup="dialog" @click="openAnalysis">
+    <ArcadeIcon name="buff" :size="17" />增益分析
+  </button>
+  <button v-else type="button" class="analysis-toggle" :aria-expanded="open" @click="open ? open = false : openAnalysis()">
+    <span>增益覆盖与贡献</span><span>{{ open ? '收起 −' : '展开 ＋' }}</span>
+  </button>
+
+  <ArcadeLayer v-if="open" open title="增益分析" icon="buff" :inline="inline" @close="open = false">
+    <div class="arc-buffs" :class="{ 'buffs-inline': inline }">
+      <div class="buff-controls">
+        <div class="buff-heading">
+          <InfoTip label="增益分析说明" title="增益分析" :text="help" />
+          <select v-model="hitId" aria-label="增益分析范围">
+            <option value="">全队 · 全流程</option>
+            <option v-for="line in analysis.lines" :key="line.hit.id" :value="line.hit.id">
+              第 {{ line.flowEntryIndex + 1 }} 项 · {{ team?.[line.slotIndex]?.name || '槽位 ' + (line.slotIndex + 1) }} · {{ line.hit.skill.name }}（单次）
+            </option>
+          </select>
+        </div>
+        <nav v-if="people.length" class="arc-tabs buff-tabs" aria-label="增益来源">
+          <button type="button" :aria-pressed="source === null" @click="setSource(null)">全部</button>
+          <button v-for="person in people" :key="person.slot" type="button"
+            :aria-pressed="source === person.slot" @click="setSource(person.slot)">{{ person.name }}</button>
+          <button type="button" :aria-pressed="source === 'other'" @click="setSource('other')">其他来源</button>
         </nav>
-        <div class="arc-row">
-          <h4>{{ !source ? '全部增益' : source === 'other' ? '其他来源' : source + '的增益' }}</h4>
-          <span v-if="report">{{ report.count }} 次命中 · {{ formatInt(report.total) }} 伤害</span>
-        </div>
-        <div class="arc-buff-list">
-          <p v-if="problem || skipped" class="arc-explain">{{ problem }} 仅统计已结算的出手，未结算 {{ skipped }} 段。</p>
-          <p v-if="!scope.lines.length" class="arc-explain">当前流程没有已结算的出手。</p>
-          <p v-else-if="pending && !report" class="arc-explain" role="status">正在读取命中详情…</p>
-          <p v-else-if="!visibleRows.length && !error" class="arc-explain">所选范围没有来自此来源的非零增益。</p>
-          <table v-if="visibleRows.length" class="arc-table">
-            <thead><tr><th>增益效果</th><th>生效次数</th><th>覆盖伤害</th><th>覆盖率</th><th>移除试算</th></tr></thead>
-            <tbody>
-              <tr v-for="row in visibleRows" :key="row.effectId" :class="{ 'arc-chosen': chosen?.effectId === row.effectId }">
-                <td><strong>{{ labels.get(row.effectId) || row.providerName }}</strong>
-                  <small>{{ row.providerName }} · {{ buffStatDisplayLabel(row.stat) }}</small>
-                </td>
-                <td>{{ row.count }}</td><td>{{ formatInt(row.damage) }}</td><td>{{ coverageLabel(row.coverage) }}</td>
-                <td>
-                  <button type="button" class="arc-btn" :class="{ 'arc-primary': chosen?.effectId === row.effectId }"
-                    :disabled="!!pending" :aria-pressed="chosen?.effectId === row.effectId" @click="run(row.effectId)">
-                    {{ pending === row.effectId ? '重算中…' : chosen?.effectId === row.effectId ? '正在查看' : '试算移除' }}
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <section class="arc-receipt" aria-live="polite">
-          <p v-if="error" role="alert">{{ error }} <button type="button" class="arc-btn" @click="run()">重试</button></p>
-          <template v-else-if="chosen && report && removal">
-            <div class="arc-row">
-              <CalculatorAvatar :name="chosen.providerName" :avatar-image="team.find(person => person?.name === chosen?.providerName)?.avatar_image" />
-              <b>{{ labels.get(chosen.effectId) || chosen.providerName }} · {{ buffStatDisplayLabel(chosen.stat) }}</b>
-              <small>仅试算 · 不改变方案</small>
-            </div>
-            <div class="arc-delta">
-              移除后{{ hitId ? '本次' : '全队' }}伤害{{ difference >= 0 ? '减少' : '增加' }}
-              <b>{{ formatInt(Math.abs(difference)) }}</b>
-              <span v-if="report.total > 0">{{ difference > 0 ? '−' : difference < 0 ? '+' : '' }}{{ coverageLabel(Math.abs(difference / report.total)) }}</span>
-            </div>
-            <div>当前 <b>{{ formatInt(report.total) }}</b>　→　移除后 <b>{{ formatInt(removal.without) }}</b></div>
-          </template>
-          <template v-else>
-            <ArcadeIcon name="buff" :size="27" />
-            <h4>{{ pending && report ? '正在重算伤害…' : '移除一条增益，伤害会差多少？' }}</h4>
-            <p>选择上方的「试算移除」查看差值。试算保留当前方案和所有其他增益。</p>
-          </template>
-        </section>
-        <p class="arc-explain">覆盖率是受这条增益影响的伤害占比。多条增益可以同时生效，单独移除得到的差值不能直接相加。</p>
+        <nav v-if="typeof source === 'number' && categories.length" class="arc-tabs buff-tabs buff-subtabs" aria-label="角色增益分类">
+          <button type="button" :aria-pressed="category === null" @click="category = null">全部</button>
+          <button v-for="name in categories" :key="name" type="button" :aria-pressed="category === name"
+            @click="category = name">{{ name }}</button>
+        </nav>
+        <h4>{{ sourceName ? sourceName + '的增益' : source === 'other' ? '其他来源' : '全部增益' }}</h4>
+        <p v-if="problem || skipped" class="arc-explain" role="status">
+          {{ problem }}<template v-if="skipped"> 未结算 {{ skipped }} 段，不计入分析。</template>
+        </p>
       </div>
-      <template #footer>分析范围独立于排行筛选。可在上方切换到单次命中，核对当时生效的增益。</template>
-    </ArcadeLayer>
-  </template>
-  <section v-else class="coverage">
-    <button type="button" class="toggle" :aria-expanded="open" @click="open = !open">
-      <span>增益覆盖与贡献</span><span>{{ open ? '收起 −' : '展开 ＋' }}</span>
-    </button>
-    <div v-if="open" class="body">
-      <div class="scope">
-        <select v-model="hitId" aria-label="增益分析范围">
-          <option value="">全流程 · 全队</option>
-          <option v-for="(line, index) in analysis.lines" :key="line.hit.id" :value="line.hit.id">
-            #{{ index + 1 }} · 槽位 {{ line.slotIndex + 1 }} · 第 {{ line.flowEntryIndex + 1 }} 行 · {{ line.hit.skill.name }}（单击）
-          </option>
-        </select>
-        <strong v-if="report">{{ report.count }} 次命中 · 总伤 {{ format(report.total) }}</strong>
+
+      <div class="arc-buff-list">
+        <p v-if="!scope.lines.length" class="arc-explain">当前没有已结算的出手。</p>
+        <p v-else-if="pending === 'coverage'" class="arc-explain" role="status">正在读取命中详情…</p>
+        <p v-else-if="!visibleRows.length && !error" class="arc-explain">当前筛选下没有生效的增益。</p>
+        <table v-if="visibleRows.length" class="arc-table">
+          <thead><tr><th>增益效果</th><th>生效次数</th><th>覆盖伤害</th><th>覆盖率</th><th>选择</th></tr></thead>
+          <tbody>
+            <tr v-for="row in visibleRows" :key="row.effectId" :class="{ 'arc-chosen': selectedIds.has(row.effectId) }">
+              <td><strong>{{ row.title }}</strong>
+                <small>{{ row.providerName }} · {{ buffStatDisplayLabel(row.stat) }}</small>
+              </td>
+              <td>{{ row.count }}</td>
+              <td>{{ formatInt(row.damage) }}</td>
+              <td>{{ coverageLabel(row.coverage) }}</td>
+              <td>
+                <input type="checkbox" :checked="selectedIds.has(row.effectId)"
+                  :aria-label="'选择 ' + row.title + ' · ' + buffStatDisplayLabel(row.stat)" @change="toggleSelection(row.effectId)" />
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-      <p v-if="problem" role="alert">{{ problem }} 统计仅包含已解析且已结算的出手。</p>
-      <p v-if="skipped">仅统计已结算出手，流程中有 {{ skipped }} 段未计算。</p>
-      <p v-if="!scope.lines.length">暂无已结算的出手。</p>
-      <p v-if="error" role="alert">{{ error }} <button type="button" @click="run()">重试</button></p>
-      <p v-if="pending && !report" role="status">正在读取命中详情…</p>
-      <template v-if="report">
-        <p v-if="!report.rows.length">此范围内没有参与计算的非零增益。</p>
-        <template v-else>
-          <p>覆盖率表示受影响的伤害占比。试算只移除这一条效果，不改方案。各条贡献不能相加。</p>
-          <div class="scroll">
-            <table>
-              <thead><tr><th>增益与来源</th><th>生效次数</th><th>覆盖伤害</th><th>伤害覆盖率</th><th>移除后伤害 / 贡献</th></tr></thead>
-              <tbody>
-                <tr v-for="row in report.rows" :key="row.effectId">
-                  <td :title="row.effectId">{{ labels.get(row.effectId) || row.providerName }}
-                    <small>{{ row.providerName }} · {{ buffStatDisplayLabel(row.stat) }}</small>
-                  </td>
-                  <td>{{ row.count }}</td><td>{{ format(row.damage) }}</td>
-                  <td>{{ row.coverage == null ? '无法计算' : (row.coverage * 100).toFixed(2) + '%' }}</td>
-                  <td>
-                    <template v-if="removal?.id === row.effectId">
-                      {{ format(removal.without) }}
-                      <strong> / {{ report.total >= removal.without ? '+' : '' }}{{ format(report.total - removal.without) }}</strong>
-                    </template>
-                    <button v-else type="button" :disabled="!!pending" @click="run(row.effectId)">
-                      {{ pending === row.effectId ? '重算中…' : '试算移除' }}
-                    </button>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+
+      <section v-if="report || error" class="buff-result" aria-live="polite">
+        <div v-if="report" class="buff-result-actions">
+          <span>已选 {{ selected.length }} 项</span>
+          <button v-if="selected.length" type="button" class="arc-btn" @click="clearSelection">清空</button>
+          <button type="button" class="arc-btn arc-primary" :disabled="!selected.length || !!pending"
+            @click="run('removal')">{{ pending === 'removal' ? '试算中…' : '试算所选' }}</button>
+        </div>
+        <p v-if="error" class="arc-explain" role="alert">{{ error }}
+          <button type="button" class="arc-btn" @click="run(report ? 'removal' : 'coverage')">重试</button>
+        </p>
+        <div v-if="result !== undefined && damageChange" class="arc-receipt buff-summary">
+          <div class="arc-row buff-summary-head">
+            <CalculatorAvatar v-if="singleSelection" :name="singleSelection.providerName"
+              :avatar-image="singleSelection.avatar || (singleSelection.slot === null ? null : team?.[singleSelection.slot]?.avatar_image)" />
+            <ArcadeIcon v-else name="buff" :size="24" />
+            <b v-if="singleSelection">{{ singleSelection.title }} · {{ buffStatDisplayLabel(singleSelection.stat) }}</b>
+            <b v-else>{{ selected.length }} 项增益合计</b>
           </div>
-        </template>
-      </template>
+          <div class="arc-delta">
+            <strong>{{ resultLabel }}{{ hitId ? '本次' : '全队' }}伤害{{ damageChange.after < damageChange.before ? '减少' : damageChange.after > damageChange.before ? '增加' : '不变' }}</strong>
+            <b>{{ formatInt(Math.abs(damageChange.after - damageChange.before)) }}</b>
+            <span>{{ contributionLabel(result) }}</span>
+          </div>
+          <div>{{ mode === 'remove' ? '当前' : '未含所选' }} <strong>{{ formatInt(damageChange.before) }}</strong>
+            → {{ resultLabel }} <strong>{{ formatInt(damageChange.after) }}</strong>
+          </div>
+          <div class="arc-tabs buff-tabs buff-mode" aria-label="伤害变化口径">
+            <button type="button" :aria-pressed="mode === 'remove'" @click="mode = 'remove'">移除</button>
+            <button type="button" :aria-pressed="mode === 'restore'" @click="mode = 'restore'">加回</button>
+          </div>
+        </div>
+      </section>
     </div>
-  </section>
+  </ArcadeLayer>
 </template>
 
 <style scoped>
-.coverage { margin-block: 12px; border: 1px solid var(--sf-analysis-border, #8885); border-radius: 10px; }
-.toggle, .scope { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.toggle { border: 0; background: transparent; width: 100%; padding: 12px; text-align: left; font-weight: 600; }
-.body { padding: 0 12px 12px; }
-button, select { font: inherit; color: inherit; cursor: pointer; }
-select, td button { padding: 6px 10px; max-width: 100%; border-radius: 6px; background: var(--calc-card-bg, transparent); border: 1px solid #8886; }
-p, small { display: block; font-size: .88em; opacity: .8; }
-.scroll { overflow: auto; max-height: 25rem; }
-table { width: 100%; font-variant-numeric: tabular-nums; border-collapse: collapse; }
-td, th { padding: 8px; white-space: nowrap; text-align: right; border-bottom: 1px solid #8883; }
-td:first-child, th:first-child { text-align: left; }
-td:last-child { min-width: 10em; }
+.buff-controls, .buff-result { display: grid; gap: 8px; flex: none; }
+.buff-heading, .buff-result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.buff-controls h4 { margin: 0; }
+.buff-heading select { min-width: 0; }
+.buff-heading select { max-width: calc(100% - 32px); }
+.buff-tabs { border: 0; padding: 0; gap: 6px; }
+.buff-subtabs button { font-size: .88em; }
+.buff-summary { min-height: 0; }
+.buff-summary-head b { min-width: 0; overflow-wrap: anywhere; }
+.buff-summary-head :is(svg, .calculator-avatar) { flex: none; color: var(--arc-yellow, #ffdf57); }
+.buff-summary .arc-delta span {
+  color: var(--arc-yellow, #ffdf57);
+  font-size: 18px;
+  font-weight: 950;
+  font-variant-numeric: tabular-nums;
+}
+.buffs-inline .buff-summary { background: #292b30; border: 1px solid #18191c; }
+.buffs-inline .buff-summary-head { display: flex; align-items: center; gap: 8px; }
+.arc-table input { inline-size: 18px; block-size: 18px; accent-color: #a76d00; cursor: pointer; }
+.arc-table td:last-child, .arc-table th:last-child { text-align: center; }
+.analysis-toggle { display: flex; justify-content: space-between; width: 100%; padding: 10px; font: inherit; }
+.buffs-inline { height: auto; min-height: 0; padding: 10px; background: var(--calc-card-bg, transparent); }
+.buffs-inline .arc-buff-list { max-height: 25rem; background: transparent; }
+.buffs-inline .arc-table small { color: inherit; opacity: .8; }
+.buffs-inline tr.arc-chosen { background: #d9a42740; }
+.buffs-inline button[aria-pressed='true'] { font-weight: 700; border-color: currentColor; }
 </style>
