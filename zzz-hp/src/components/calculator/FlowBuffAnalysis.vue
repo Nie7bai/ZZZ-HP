@@ -83,7 +83,7 @@ const damageChange = computed(() => {
     restore: buffContributionRatio(before, after, 'restore'),
   }
 })
-const help = '覆盖率按当前伤害计算；不同增益可覆盖同一段伤害。全选只影响当前筛选结果，已选的其他项目保留。多选后一起重算，不把单项百分比相加，也不会修改方案。「移除」和当前伤害比，「加回」和移除后的伤害比。两者基准不同，百分比不只是正负号相反。基准为 0 时显示「—」。分析范围独立于排行筛选。'
+const help = '覆盖率按当前伤害计算；不同增益可覆盖同一段伤害。全选只影响当前筛选结果，已选的其他项目保留。选择改变后自动一起重算，不把单项百分比相加，也不会修改方案。「移除」和当前伤害比，「加回」和移除后的伤害比。两者基准不同，百分比不只是正负号相反。基准为 0 时显示「—」。分析范围独立于排行筛选。'
 
 function coverageLabel(value: number | null) {
   if (value == null) return '—'
@@ -122,6 +122,7 @@ function changeSelection(ids: string[]) {
   error.value = ''
   without.value = undefined
   selected.value = ids
+  if (ids.length) void run('removal')
 }
 
 function toggleSelection(id: string) {
@@ -250,13 +251,8 @@ onBeforeUnmount(cancel)
         </table>
       </div>
 
-      <section v-if="report || error" class="buff-result" aria-live="polite">
-        <div v-if="report" class="buff-result-actions">
-          <span>已选 {{ selected.length }} 项</span>
-          <button v-if="selected.length" type="button" class="arc-btn" @click="clearSelection">清空</button>
-          <button type="button" class="arc-btn arc-primary" :disabled="!selected.length || !!pending"
-            @click="run('removal')">{{ pending === 'removal' ? '试算中…' : '试算所选' }}</button>
-        </div>
+      <section v-if="pending === 'removal' || damageChange || error" class="buff-result" aria-live="polite">
+        <p v-if="pending === 'removal'" class="arc-explain" role="status">试算中…</p>
         <p v-if="error" class="arc-explain" role="alert">{{ error }}
           <button type="button" class="arc-btn" @click="run(report ? 'removal' : 'coverage')">重试</button>
         </p>
@@ -287,7 +283,7 @@ onBeforeUnmount(cancel)
 
 <style scoped>
 .buff-controls, .buff-result { display: grid; gap: 8px; flex: none; }
-.buff-heading, .buff-result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.buff-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .buff-controls h4 { margin: 0; }
 .buff-heading select { min-width: 0; max-width: calc(100% - 32px); }
 .buff-select-all { margin-inline-start: auto; min-block-size: 36px; white-space: nowrap; }
