@@ -5,10 +5,12 @@ import type { AffixRollLimit, RollLimitEditorState } from '@/utils/affixRollLimi
 import AttributeLimitEditor from './AttributeLimitEditor.vue'
 import RollLimitEditor from './RollLimitEditor.vue'
 import GearDisclosure from './GearDisclosure.vue'
+import SolverLimitBadge from '@/components/calculator/SolverLimitBadge.vue'
 
 const props = defineProps<{
   modelValue: readonly AffixAttributeLimit[]
   rollEditor?: RollLimitEditorState
+  stale?: boolean
   agentName?: string
   fields: { key: string; label: string }[]
   disabled?: boolean
@@ -49,6 +51,9 @@ const summary = computed(() => {
     :completion-issue="completionIssue"
     :summary="summary"
   >
+    <template v-if="rollEditor" #badge>
+      <SolverLimitBadge placement="entry" :limits="modelValue" :editor="rollEditor" :stale="stale" />
+    </template>
     <div v-if="rollEditor" class="ag-limit-tabs" role="group" aria-label="约束类型">
       <button type="button" :aria-pressed="!showCounts" @click="selectedTab = 'panel'">
         面板属性 <b>{{ missingPanel ? '!' : modelValue.length }}</b>

@@ -29,10 +29,11 @@ const open = ref(false)
       @click="open = true"
     >
       <template v-if="help">?</template>
-      <template v-else
-        >{{ title }}<span v-if="summary">{{ summary }}</span
-        ><ArcadeIcon name="go" :size="14"
-      /></template>
+      <template v-else>
+        {{ title }}<slot name="badge" />
+        <span v-if="summary">{{ summary }}</span>
+        <ArcadeIcon name="go" :size="14" />
+      </template>
     </button>
     <ArcadeLayer
       v-if="open"

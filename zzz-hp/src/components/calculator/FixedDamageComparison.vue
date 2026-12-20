@@ -9,6 +9,7 @@ import EquipPickerModal from '@/components/calculator/EquipPickerModal.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import AffixSearchAdvancedModal from '@/components/calculator/AffixSearchAdvancedModal.vue'
 import GearLimits from '@/components/calculator/GearLimits.vue'
+import SolverLimitBadge from '@/components/calculator/SolverLimitBadge.vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import type OptimalAffixAllocSection from '@/components/calculator/OptimalAffixAllocSection.vue'
 import ArcadeLayer from '@/components/calculator/ArcadeLayer.vue'
@@ -561,6 +562,8 @@ function skillSummary(rowId: string) {
         <ArcadeIcon v-if="arcade" name="stat" />
         {{ arcade ? '影画与音擎试算' : '伤害对比' }}
         <small>{{ useOptimization ? theoryModeNames[optStart] : '固定配装' }}</small>
+        <SolverLimitBadge v-if="arcade && optionPreset && rollEditor" placement="report"
+          :limits="optionPreset.attributeLimits" :editor="rollEditor" :stale="stale" />
       </h4>
       <button v-if="arcade && ranRows.length" class="arc-trial-switch" type="button" @click="configOpen = !configOpen">
         {{ configOpen ? '查看报告' : '调整配置' }}
@@ -725,7 +728,7 @@ function skillSummary(rowId: string) {
                 <div v-if="optStart === 'rebuild'" class="arc-search-locks">四件套 / 两件套 · {{ optionPreset.locks }}</div>
                 <fieldset :disabled="searchEditor.busy">
                   <GearLimits v-if="testRole" :key="selectedAgent"
-                    :agent-name="testRole.name" :fields="searchEditor.limitFields"
+                    :agent-name="testRole.name" :fields="searchEditor.limitFields" :stale="stale"
                     :roll-editor="rollEditor" @update:roll-limits="searchEditor.setRollLimits(selectedAgent, optStart, $event)"
                     :model-value="optionPreset.attributeLimits ?? []"
                     @update:model-value="searchEditor.setAttributeLimits(selectedAgent, $event)" />

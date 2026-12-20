@@ -104,6 +104,7 @@ watch(
         <h3>
           <i><ArcadeIcon :name="target === 'inventory' ? 'grid' : 'stat'" :size="19" /></i>{{ title }}
         </h3>
+        <slot name="status" />
         <span class="ag-context">{{ context }}</span>
         <slot name="tools" />
       </header>

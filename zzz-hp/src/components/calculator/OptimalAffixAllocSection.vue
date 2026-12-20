@@ -2,6 +2,7 @@
 import GearLayout from './GearLayout.vue'
 import GearFlowWeights from './GearFlowWeights.vue'
 import GearLimits from './GearLimits.vue'
+import SolverLimitBadge from '@/components/calculator/SolverLimitBadge.vue'
 import GearDisclosure from './GearDisclosure.vue'
 import GearOutcome from './GearOutcome.vue'
 import GearAllocationTable from './GearAllocationTable.vue'
@@ -2442,6 +2443,8 @@ function rollEditorFor(agentId: string, mode: TheoryMode, budget: number | ''): 
   return editor
 }
 const rollEditor = computed(() => rollEditorFor(mainSlot.value.agentId, solveMode.value, affixAllocTotalRolls.value))
+// 只有追加词条在条件变化后仍展示上一次的结果。
+const solverReportStale = computed(() => !replacing.value && affixAllocResultStale.value)
 const availableSets = computed(() => library.value.sets)
 const ruleName = computed(() => theoryModeNames[solveMode.value] + ' · ' + activeLibrary.value.name)
 const solverFlowLabel = computed(() => {
@@ -3836,6 +3839,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
             <GearLayout v-model:drawer="solverDrawer" :arcade="!!workspace" settings="求解条件" title="理论求解结果" :busy="solverBusy"
               :context="mainAgent?.name + ' · ' + theoryModeNames[solveMode]" :target="inventoryBridge ? 'theory' : undefined"
               :summary="theoryModeNames[solveMode] + ' · ' + affixAllocTotalRolls + ' 条'" @switch="solverTarget = $event">
+              <template #status>
+                <SolverLimitBadge placement="report" :limits="attributeLimits" :editor="rollEditor"
+                  :stale="solverReportStale" />
+              </template>
               <template #tools><span class="ag-tag">仅试算</span></template>
               <template #help>
                 <GearDisclosure :arcade="!!workspace" help title="求解方式说明" class="mode-help" :data-mode="solveMode">
@@ -3947,7 +3954,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <GearFlowWeights v-model="extraFlowIds" :flows="optimizerFlows" :weights="flowWeights"
                   :busy="solverBusy" :arcade="!!workspace" @weight="setWeight" />
                 <GearLimits v-if="workspace" v-model="attributeLimits" :agent-name="mainAgent?.name"
-                  :fields="limitFields" :disabled="solverBusy" :roll-editor="rollEditor"
+                  :fields="limitFields" :disabled="solverBusy" :roll-editor="rollEditor" :stale="solverReportStale"
                   @update:roll-limits="setRollLimits(mainSlot.agentId, solveMode, $event)" />
               </template>
               <template #actions>
