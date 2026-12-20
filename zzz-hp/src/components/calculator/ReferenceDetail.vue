@@ -17,6 +17,7 @@ const rank = defineModel<number>('rank', { required: true })
 const cumulative = defineModel<boolean>('cumulative', { required: true })
 const emit = defineEmits<{ lookup: [stat: string] }>()
 const list = ref<HTMLElement>()
+const skillList = ref<{ source: string; skills: string[] } | null>(null)
 const noteIndex = ref<number | null>(null)
 const groups = computed(() => visibleGroups(props.entry, rank.value, cumulative.value))
 const ranks = computed(() => {
@@ -79,6 +80,7 @@ async function openNotes(index: number) {
 // 仅滚动内部列表，避免查阅命中项时带动全局栏或弹窗背后的结果。
 watch([() => props.entry, rank, cumulative, () => props.focusKey], async () => {
   noteIndex.value = null
+  skillList.value = null
   await nextTick()
   const body = list.value
   if (!body) return
@@ -104,10 +106,12 @@ watch([() => props.entry, rank, cumulative, () => props.focusKey], async () => {
       <div class="ref-id">
         <h3 :title="entry.name">{{ entry.name }}</h3>
         <span>{{ entry.meta }}</span>
-        <small><ArcadeIcon :name="equipped == null ? 'book' : 'team'" :size="14" />{{
-          equipped == null ? '未编入队伍' : '队内配置 · ' + rankText(entry.kind, equipped)
-        }}</small>
+        <small><ArcadeIcon :name="equipped == null ? 'book' : 'team'" :size="14" />
+          <template v-if="equipped == null">未编入队伍</template>
+          <template v-else><span class="ref-equipped-label">队内配置 ·</span>{{ rankText(entry.kind, equipped) }}</template>
+        </small>
       </div>
+      <slot name="directory" />
     </header>
     <div class="ref-ranks">
       <b><span v-if="entry.kind !== 'disc'">预览</span>{{ title }}</b>
@@ -140,13 +144,20 @@ watch([() => props.entry, rank, cumulative, () => props.focusKey], async () => {
           </button>
         </div>
         <div v-for="row in rows" :key="row.key" class="ref-effect" :class="{ 'ref-match': focusKey === row.key }">
-          <div class="ref-criteria">
-            <b><ArcadeIcon :name="row.effect.applyTarget === 'self' ? 'enemy' : 'team'" :size="15" />{{ row.target }}</b>
-            <span>{{ row.condition }}</span>
-          </div>
+          <b class="ref-target"><ArcadeIcon :name="row.effect.applyTarget === 'self' ? 'enemy' : 'team'" :size="15" />{{ row.target }}</b>
           <button type="button" class="ref-value" :title="'检索提供「' + row.label + '」的来源'" @click="emit('lookup', row.effect.stat)">
             <span>{{ row.label }}</span><strong>{{ row.amount }}</strong>
           </button>
+          <div class="ref-criteria">
+            <template v-if="row.skills.length > 1">
+              <button type="button" class="ref-range"
+                @click="skillList = { source: blockName(block.name, sourceRank), skills: row.skills }">
+                适用 {{ row.skills.length }} 项<ArcadeIcon name="go" :size="14" />
+              </button>
+              <span>{{ row.limits }}</span>
+            </template>
+            <span v-else>{{ row.condition }}</span>
+          </div>
           <small v-if="row.explanation">{{ row.explanation }}</small>
         </div>
         <div v-if="!rows.length" class="ref-only-note">仅有说明，暂无数值条目</div>
@@ -157,6 +168,11 @@ watch([() => props.entry, rank, cumulative, () => props.focusKey], async () => {
         <button v-if="entry.kind === 'agent' && rank && !cumulative" type="button" class="arc-btn" @click="cumulative = true">查看含低阶增益</button>
       </div>
     </div>
+    <ArcadeLayer v-if="skillList" open kind="sheet" icon="list" class="ref-skill-list"
+      title="适用招式与类型" @close="skillList = null">
+      <h4>{{ entry.name }} · {{ skillList.source }}</h4>
+      <ol><li v-for="(name, index) in skillList.skills" :key="index">{{ name.slice(1, -1) }}</li></ol>
+    </ArcadeLayer>
     <ArcadeLayer v-if="noteIndex !== null" class="ref-notes" open kind="sheet" icon="list"
       title="资料注释" @close="noteIndex = null">
       <template #actions><strong class="ref-notes-name">{{ entry.name }}</strong></template>

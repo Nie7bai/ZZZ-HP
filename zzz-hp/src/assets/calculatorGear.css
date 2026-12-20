@@ -473,7 +473,7 @@
   }
   & .combined-rankings-action { margin-block: 8px; color: var(--calc-muted); font-size: 13px }
   & .combined-main-stat-table {
-    min-height: 0; max-height: none; margin-top: 0;
+    min-height: 0; max-height: none; margin-top: 0; container-type: inline-size;
     & table { counter-reset: combination; min-width: 460px; width: 100% }
     & :is(td,th):first-child { min-width: 125px; width: auto; white-space: normal; overflow-wrap: anywhere }
     & :is(td,th):not(:first-child) { width: 1%; padding-inline: 8px }
@@ -485,6 +485,24 @@
     & th { position: sticky; top: 0; z-index: 1 }
     & tr.ag-picked { background: #ffe76587; box-shadow: inset 4px 0 #f4c500 }
     & button { min-height: 26px; font-size: 12px }
+    /* 保持表格语义。组合名称独占首行，后面三列始终在同一视野内。 */
+    @container (max-width: 459px) {
+      & table, & thead, & tbody { display: block; min-width: 0; width: 100% }
+      & thead { position: sticky; top: 0; z-index: 2; background: #dedfdb }
+      & tr {
+        display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) 84px;
+        align-items: center; padding-inline: 6px; border-bottom: 1px solid var(--arc-rule);
+      }
+      & thead th:first-child { position: absolute; clip-path: inset(50%); width: 1px; min-width: 0; height: 1px; padding: 0 }
+      & tbody td:first-child { grid-column: 1/-1; padding: 9px 4px 2px; border: 0 }
+      & tr :is(th,td):not(:first-child) {
+        width: auto; min-width: 0; padding: 5px 4px; font-size: 12px; border: 0;
+        white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+      }
+      & tr :is(th,td):nth-child(2) { text-align: left }
+      & tr th:last-child { text-align: center }
+      & .chip { width: 100%; min-height: 30px }
+    }
   }
   & .ag-content:has(.ag-trial-info) {
     display: flex; flex-direction: column; scrollbar-gutter: auto; padding-bottom: 0;

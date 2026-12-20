@@ -93,7 +93,9 @@ dialog:is(.arc-preset,.arc-team-effects) .search {
 .arc-preset .chip-group .chip-row, .arc-team-effects .buff-picker-modal .group-tabs {
   display: flex; flex-wrap: nowrap; gap: 7px; padding: 2px 0 4px; overflow-x: auto; scrollbar-width: thin;
 }
-dialog.arc-preset .chip-group .chip-row button { min-height: 28px; padding: 4px 14px }
+dialog.arc-preset .chip-group .chip-row button {
+  min-width: 32px; min-height: 30px; flex: none; padding: 4px 14px;
+}
 dialog.arc-preset .chip-group button.highlight:not(.active) { border: 2px dashed #705f28 !important; color: #342f1e; background: #fffce3 }
 dialog.arc-preset .chip-group .chip.highlight.active { border: 2px solid #0b0b0c !important }
 .arc-preset .tab-panel .tab-grid-wrap { padding: var(--space); min-width: 0 }
@@ -335,7 +337,7 @@ dialog:is(.arc-team-effects,.arc-preset) input[type="checkbox"] { accent-color: 
 
 /* 浅色编辑区与深色页脚分开，次操作不抢选中状态。 */
 dialog.arc-preset .panel-source-stack .arc-upload-open.ghost,
-dialog.arc-preset .disc-editor button[aria-pressed="false"],
+dialog.arc-preset .disc-editor :is(.line,.bar) button:not([aria-pressed="true"],.active,.primary,.arc-dismiss),
 dialog:is(.arc-preset,.arc-team-effects) :is(.toolbar,.group-tabs,.chip-row,.disc-target,.panel-source-bar,.entry-mode-row,.screenshot-tools,.upload-actions)
   :is(.ghost,.group-tab,.chip,.entry-mode-tab,.panel-source-btn,.ocr-json-btn,button):not(.active,.primary,[aria-pressed=true],.info-tip-dot,.image-picker-btn,.arc-dismiss) {
   color: var(--arc-ink); background: var(--arc-control); border: 1px solid var(--arc-control-border); box-shadow: var(--arc-control-shadow)
@@ -347,9 +349,21 @@ dialog.arc-team-effects .list .buff-row.selected { background: var(--arc-selecte
   .arc-preset .panel-import-stack .panel-source-stack {
     display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; padding-block: 9px;
   }
-  .arc-preset .panel-source-stack .panel-source-bar { flex-direction: row; align-items: center; gap: 5px; min-width: 0 }
+  .arc-preset .panel-source-stack .panel-source-bar {
+    container-type: inline-size; flex-flow: row nowrap; align-items: center; gap: 5px; min-width: 0;
+  }
   .arc-preset .panel-source-stack .panel-source-title { display: none }
-  .arc-preset .panel-source-bar button.panel-source-btn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline: 9px; font-size: 12px }
+  dialog.arc-preset .panel-source-stack .panel-source-bar button.panel-source-btn {
+    flex: 0 1 auto; max-width: 100%; min-width: 0; height: 34px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline: 7px; font-size: 12px;
+  }
+  @container (max-width: 375px) {
+    .arc-preset .panel-source-bar:has(.panel-source-btn + .panel-source-btn) .panel-source-time { display: none }
+  }
+  @container (max-width: 206px) {
+    .arc-preset .panel-source-time,
+    .arc-preset .panel-source-bar:has(.panel-source-btn + .panel-source-btn) .panel-source-current { display: none }
+  }
   .arc-preset .panel-source-stack .upload-section { border: 0; padding: 0 }
   .arc-preset .panel-source-stack .arc-upload-open { font-size: 12px; padding: 6px 10px; white-space: nowrap }
   .arc-preset .panel-source-stack .arc-upload-dialog .section-header h2 { font-size: 14px }

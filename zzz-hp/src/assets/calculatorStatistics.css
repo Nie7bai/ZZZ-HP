@@ -81,7 +81,7 @@ body:has(.calc-arcade .bc-extra-dialog[open],.ag-library) .attribute-dialog {
 .arc-team > .arc-row > .arc-key span { flex: none }
 .arc-team > .arc-row > .arc-key::-webkit-scrollbar { display: none }
 .arc-team > .arc-row > :is(h3,.arc-switch) { flex: none }
-.arc-rank-scroll { flex: 1; min-height: 0; overflow: auto }
+.arc-rank-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable }
 .arc-rank-label { position: sticky; top: 0; z-index: 1; background: #e5e4df }
 .arc-rank-scroll .arc-empty { min-height: min(100%,310px) }
 .arc-breakdown .merge-small { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer }
@@ -157,6 +157,7 @@ body:has(.calc-arcade .bc-extra-dialog[open],.ag-library) .attribute-dialog {
   display: flex; align-items: center; margin: 0 auto 0 0; min-width: 0; gap: 11px; color: #fff;
   font-weight: 950; font-size: 19px; font-style: italic; text-shadow: 0 2px #080809; overflow-wrap: anywhere;
 }
+.arc-layer-head .arc-layer-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; padding-right: .18em }
 .arc-layer-head h3 > span, .calc-arcade #flow-records :is(.sf-record-compare,.comparison-head) > h4 > svg {
   display: grid; place-items: center; flex: none; width: 36px; height: 36px; color: #121314;
   background: var(--arc-solid); border-radius: 50%; border: 2px solid #090909; box-shadow: 0 2px #090909;
@@ -542,7 +543,30 @@ body:has(.calc-arcade :is([data-section="stat"],[data-section="team"],[data-sect
   min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .arc-scheme-library .history-title-area .scheme-header-message { margin: 0; color: var(--arc-yellow) !important; font-weight: 800 }
-.arc-scheme-library .scheme-modal .scheme-toolbar .scheme-search { flex: 1 1 120px; min-width: 0; max-width: 288px }
+.arc-scheme-library .scheme-modal .scheme-toolbar {
+  display: grid; grid-template-columns: minmax(0,1fr) 86px 112px 112px 112px 86px 72px;
+  align-items: center;
+  & .scheme-search { grid-area: 1 / 1; min-width: 0; width: 100%; max-width: none }
+  & .arc-selection-count {
+    grid-area: 1 / 1; justify-self: end; z-index: 1; margin-right: 12px;
+    color: #3e4145; font-size: 12px; font-weight: 700; pointer-events: none;
+  }
+  & .arc-selection-count + .scheme-search { padding-inline-end: 85px; text-overflow: ellipsis }
+  & > .save-btn, & > details > summary.save-btn {
+    box-sizing: border-box; width: 100%; height: 34px; text-align: center;
+    padding: 0 3px; line-height: 32px; white-space: nowrap;
+  }
+  & .scheme-toolbar-menu-panel .save-btn.batch-bdel { color: #ffbdb4 !important }
+}
+@media (max-width: 900px) {
+  .arc-scheme-library .scheme-modal .scheme-toolbar {
+    grid-template-columns: 1fr 1.2fr 1.2fr 1.2fr 1fr .8fr; gap: 6px;
+    & :is(.scheme-search,.arc-selection-count) { grid-column: 1 / -1 }
+  }
+}
+@media (max-width: 600px) {
+  .arc-scheme-library .scheme-modal .scheme-toolbar { grid-template-columns: repeat(3,minmax(0,1fr)) }
+}
 .arc-scheme-library .scheme-context-row .scheme-loaded-indicator { flex-wrap: nowrap; max-width: 72% }
 .arc-scheme-library .scheme-context-row .scheme-loaded-main { display: flex; align-items: center; white-space: nowrap }
 .arc-scheme-library.scheme-confirm-overlay .scheme-confirm { display: flex; flex-direction: column }
@@ -644,11 +668,18 @@ body:has(.calc-arcade :is([data-section="stat"],[data-section="team"],[data-sect
 .arc-scheme-library .scheme-modal .scheme-card.scheme-loaded .scheme-name { color: #191a1d !important }
 .arc-scheme-library .scheme-name { font-size: 15px }
 .arc-scheme-library .scheme-actions { gap: 6px; flex-wrap: wrap; padding-bottom: 2px }
-.arc-scheme-library .scheme-actions .card-btn { font-size: 12px; padding: 5px 10px }
-/* 单列时让长方案名省略，320–380px 仅收窄五个操作的左右留白，保持同一行。 */
-@media (max-width: 480px) {
-  .arc-scheme-library .scheme-modal :is(.scheme-dir-card,.scheme-card) { min-width: 0 }
-  .arc-scheme-library .scheme-actions .card-btn { padding-inline: clamp(4px, 10vw - 28px, 10px) }
+/* 整理只替换操作区，保留标题、队伍与前后卡片的位置。 */
+.arc-scheme-library .scheme-mine-panel :is(.scheme-card,.scheme-dir-card).manage {
+  flex-direction: column; align-items: stretch; padding-block: .36rem; gap: .26rem;
+  & .scheme-check-wrap { position: absolute; left: 14px; bottom: 8px; width: 44px; height: 32px; display: grid; align-content: center }
+  & .order-ctrls { flex-direction: row; align-items: center; justify-content: flex-end; margin-top: auto; gap: 6px }
+  & .order-btn { height: 29px; width: 48px }
+}
+.arc-scheme-library .scheme-mine-panel :is(.scheme-actions,.order-ctrls) { min-height: 32px }
+.arc-scheme-library .scheme-modal :is(.scheme-dir-card,.scheme-card) { min-width: 0 }
+.arc-scheme-library .scheme-actions { container-type: inline-size; gap: 4px }
+.arc-scheme-library .scheme-actions .card-btn {
+  font-size: 12px; padding: 5px clamp(1px,10cqi - 18.5px,10px);
 }
 .arc-scheme-library :is(.dir-tag,.scheme-cur-tag,.scheme-preset-tag) { border: 0 !important; padding: 3px 7px; border-radius: 8px; background: #222427 !important; color: var(--arc-yellow) !important }
 .arc-scheme-library :is(.loaded-jump,.bc-seg,.shared-scheme-hint,.lock-text) { color: #53575c !important }
@@ -838,8 +869,6 @@ body:has(.calc-arcade :is([data-section="stat"],[data-section="team"],[data-sect
   .arc-scheme-library .scheme-context-row .scheme-loaded-indicator { flex-basis: 100%; max-width: 100% }
 }
 @media (max-width: 540px) {
-  .arc-scheme-library .scheme-modal .scheme-toolbar { display: grid; grid-template-columns: .9fr 1fr 1fr; gap: 6px }
-  .arc-scheme-library .scheme-modal .scheme-toolbar .scheme-search { grid-column: 1 / -1; width: 100% }
   .arc-scheme-library .scheme-modal .scheme-toolbar .save-btn { padding-inline: 4px; text-align: center }
   .arc-scheme-library .scheme-loaded-main :is(.loaded-label,.loaded-folder) { display: none }
   .arc-scheme-library .scheme-loaded-indicator .loaded-clear { padding-inline: 7px; font-size: 12px }

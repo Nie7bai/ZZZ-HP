@@ -8,7 +8,7 @@ import {
 } from '@/utils/calculatorUi'
 import {
   convertSummaryLabel, formatApplyProfessionLabel, formatApplySituationLabel, formatElementFilterLabel,
-  formatSkillTargetsPrefix, formatTeamProfessionGateLabel,
+  getEffectSkillTargets, formatSkillTargetBracket, formatTeamProfessionGateLabel,
 } from '@/utils/buffEffect'
 import { anomalyTypeOfStat, damageTypeLabel, damageTypesOf } from '@/utils/buffDamageTypes'
 import { buffStatDisplayLabel, buffStatLabelOf, buffStatUnitOf } from '@/utils/buffStatZones'
@@ -47,6 +47,8 @@ export interface ReferenceHit {
   label: string
   target: string
   condition: string
+  skills: string[]
+  limits: string
   amount: string
   explanation: string
 }
@@ -147,11 +149,13 @@ function effectText(effect: BuffEffect) {
   const explicit = damageTypesOf(effect)
   const inferred = anomalyTypeOfStat(effect.stat)
   const types = explicit.length ? explicit : inferred ? [inferred] : []
-  const condition = [
-    effect.skillTargetsPendingReview ? '招式待补' : formatSkillTargetsPrefix(effect),
+  const skills = effect.skillTargetsPendingReview ? [] : getEffectSkillTargets(effect).map(formatSkillTargetBracket)
+  const limits = [
+    effect.skillTargetsPendingReview ? '招式待补' : '',
     types.map(damageTypeLabel).join('、'), formatApplySituationLabel(effect),
     formatApplyProfessionLabel(effect), formatElementFilterLabel(effect), formatTeamProfessionGateLabel(effect),
   ].filter(Boolean).join(' · ')
+  const condition = [skills.join(''), limits].filter(Boolean).join(' · ')
   const unit = buffStatUnitOf(effect.stat) === 'flat' ? '' : '%'
   const signed = (v: number) => (v > 0 ? '+' : '') + formatCalcDecimal(v) + unit
   let amount = signed(effect.value ?? 0)
@@ -175,7 +179,7 @@ function effectText(effect: BuffEffect) {
     amount = values.length === 1 ? values[0]!.value : '按人数'
     explanation = values.map(v => v.count + ' 人 ' + v.value).join(' · ')
   }
-  return { label: attributeName(effect.stat), target: BUFF_APPLY_TARGET_LABELS[effect.applyTarget ?? 'self'], condition, amount, explanation }
+  return { label: attributeName(effect.stat), target: BUFF_APPLY_TARGET_LABELS[effect.applyTarget ?? 'self'], condition, skills, limits, amount, explanation }
 }
 
 export function referenceRows(entry: ReferenceEntry, groups: ReferenceGroup[]): ReferenceHit[] {

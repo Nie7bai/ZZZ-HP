@@ -52,7 +52,7 @@ function outside(event: MouseEvent) {
     @pointerdown="onMaskPointerDown"
     @click="onMaskClick">
     <header class="arc-layer-head">
-      <h3><span><ArcadeIcon :name="icon" :size="22" /></span>{{ title }}</h3>
+      <h3><span><ArcadeIcon :name="icon" :size="22" /></span><strong class="arc-layer-title" :title="title">{{ title }}</strong></h3>
       <slot name="actions" />
       <button type="button" class="arc-dismiss" :aria-label="'关闭' + title" @click="emit('close')">
         <ArcadeIcon name="x" :size="20" />

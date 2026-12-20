@@ -184,8 +184,10 @@ const showCross = ref(false)
 const narrow = ref(false)
 let media: MediaQueryList | undefined
 function syncWidth() {
-  narrow.value = !!media?.matches
+  // 计算过程在顶层时，延后父层的抽屉切换，避免新打开的原生 dialog 抢走焦点。
+  if (!selectedCalculationHitId.value) narrow.value = !!media?.matches
 }
+watch(selectedCalculationHitId, syncWidth)
 onMounted(() => {
   media = window.matchMedia?.('(max-width: 1040px)')
   syncWidth()

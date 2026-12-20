@@ -5,6 +5,7 @@ import { buildEventZoneDisplay, describeEventSkillMultiplier } from '@/utils/eve
 import { skillCalcZoneGroup } from '@/utils/skillCalcZones'
 import InfoTip from '@/components/common/InfoTip.vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch, watchEffect } from 'vue'
+import { useZoneTip } from '@/composables/useZoneTip'
 import ArcadeIcon from './ArcadeIcon.vue'
 import ArcadeLayer from './ArcadeLayer.vue'
 import CalculatorAvatar from './CalculatorAvatar.vue'
@@ -1732,23 +1733,7 @@ const detailGroupedResultRows = computed(() =>
     : [],
 )
 
-interface ZoneTipState {
-  label: string
-  value: string
-  groups: StatSourceGroup[]
-  x: number
-  y: number
-  transform: string
-}
-
-const zoneTip = ref<ZoneTipState | null>(null)
-let zoneTipHideTimer: ReturnType<typeof setTimeout> | null = null
-
-function clearZoneTipHideTimer() {
-  if (zoneTipHideTimer == null) return
-  clearTimeout(zoneTipHideTimer)
-  zoneTipHideTimer = null
-}
+const { zoneTip, zoneTipEl, showZoneTip, cancelZoneTipHide, scheduleZoneTipHide } = useZoneTip(zoneTipGroups)
 
 const detailZoneCalc = computed(() => {
   const key = detailCalcKey.value
@@ -1802,38 +1787,6 @@ function zoneTipGroupLabel(label: string, zoneKey?: string): string {
 function zoneTipGroups(row: SkillCalcZoneRow): StatSourceGroup[] {
   const projected=detailZoneDisplay.value.find(item=>item.label===row.label&&item.zoneKey===row.zoneKey)
   return projected ? [{label:zoneTipGroupLabel(row.label, row.zoneKey),items:[row.label+' '+row.value]},...projected.groups] : []
-}
-
-/** 悬停即显示；定位贴着对应格子，并按上下空间自动翻转 */
-function windowHeight() { return window.innerHeight }
-function showZoneTip(row: SkillCalcZoneRow, event: Event) {
-  clearZoneTipHideTimer()
-  const el = event.currentTarget as HTMLElement | null
-  if (!el) return
-  const rect = el.getBoundingClientRect()
-  const width = props.workspace ? Math.min(400, window.innerWidth - 16) : 400
-  const left = Math.min(Math.max(8, rect.left + rect.width / 2 - width / 2), window.innerWidth - width - 8)
-  const below = props.workspace ? rect.top < window.innerHeight / 2 : rect.top < 260
-  zoneTip.value = {
-    label: row.label,
-    value: row.value,
-    groups: zoneTipGroups(row),
-    x: left,
-    y: below ? rect.bottom + 8 : rect.top - 8,
-    transform: below ? 'none' : 'translateY(-100%)',
-  }
-}
-
-function scheduleZoneTipHide() {
-  clearZoneTipHideTimer()
-  zoneTipHideTimer = setTimeout(() => {
-    zoneTip.value = null
-    zoneTipHideTimer = null
-  }, 120)
-}
-
-function cancelZoneTipHide() {
-  clearZoneTipHideTimer()
 }
 
 /** 详情实际倍率只读取本次结算；无结算结果时仅展示招式定义。 */
@@ -3127,6 +3080,9 @@ defineExpose({ expand, flowBoard })
 /** 三选项的展示态：可用性由页级判定（数据算过且未过期） */
 const panelSourceOptions = computed(() => {
   const availability = props.panelSourceAvailability
+  const reason = (text?: string | null) => props.workspace && text
+    ? text.replace('配装分析 · 最优求解', '配装 → 最优求解').replace('配装分析 · 词条配比分析', '配装 → 词条配比')
+    : text ?? null
   return [
     {
       mode: 'config' as const,
@@ -3134,23 +3090,23 @@ const panelSourceOptions = computed(() => {
       enabled: availability?.config?.enabled ?? true,
       reason: availability?.config?.reason ?? null,
       detail: availability?.config?.detail ?? null,
-      help: '用「代理人 → 导入」里录入的激活面板',
+      help: props.workspace ? '使用「队伍 → 编辑 → 面板」中选用的面板' : '用「代理人 → 导入」里录入的激活面板',
     },
     {
       mode: 'allocation' as const,
-      label: '词条分析 · 最优分配',
+      label: props.workspace ? '配装 · 最优求解' : '词条分析 · 最优分配',
       enabled: availability?.allocation?.enabled ?? false,
-      reason: availability?.allocation?.reason ?? null,
+      reason: reason(availability?.allocation?.reason),
       detail: availability?.allocation?.detail ?? null,
       help: '用求解出的词条数叠加在基准面板上',
     },
     {
       mode: 'sweep' as const,
-      label: '词条分析 · 当前点击柱',
+      label: props.workspace ? '配装 · 词条配比 · 已选分配' : '词条分析 · 当前点击柱',
       enabled: availability?.sweep?.enabled ?? false,
-      reason: availability?.sweep?.reason ?? null,
+      reason: reason(availability?.sweep?.reason),
       detail: availability?.sweep?.detail ?? null,
-      help: '用柱图上当前点击那根柱的词条数叠加',
+      help: props.workspace ? '使用词条配比图中选中的分配' : '用柱图上当前点击那根柱的词条数叠加',
     },
   ]
 })
@@ -5103,13 +5059,8 @@ function scrollToAppend(list: 'flow' | 'prep') {
               <Teleport to="body" :disabled="!!workspace">
                 <div
                   v-if="zoneTip"
+                  ref="zoneTipEl"
                   class="zone-tip stat-value-tip"
-                  :style="{
-                    left: `${zoneTip.x}px`,
-                    maxHeight: workspace ? (zoneTip.transform === 'none' ? Math.max(90, windowHeight() - zoneTip.y - 10) : zoneTip.y - 10) + 'px' : undefined,
-                    top: `${zoneTip.y}px`,
-                    transform: zoneTip.transform,
-                  }"
                   @pointerenter="cancelZoneTipHide"
                   @pointerleave="scheduleZoneTipHide"
                 >

@@ -179,7 +179,7 @@ function goToParent() {
   dialog.value = null
   void reveal()
 }
-const tip = shallowRef<{ title: string; lines: string[]; x: number; y: number } | null>(null)
+const tip = shallowRef<{ title: string; lines: string[]; x: number; top: number; maxHeight: number; above: boolean; cell: boolean } | null>(null)
 let timer: ReturnType<typeof setTimeout> | undefined
 function hideTip() {
   clearTimeout(timer)
@@ -201,7 +201,11 @@ function hover(event: MouseEvent, j: number, i?: number) {
   const width = Math.min(400, innerWidth - 20)
   const x = event.clientX + width + 16 <= innerWidth
     ? event.clientX + 8 : Math.max(10, event.clientX - width - 8)
-  const y = Math.max(8, Math.min(innerHeight - Math.min(360, innerHeight * .52) - 10, event.clientY))
+  const cell = i == null ? null : (event.currentTarget as HTMLElement).getBoundingClientRect()
+  const above = !!cell && cell.top > innerHeight - cell.bottom
+  const top = cell ? (above ? cell.top - 6 : cell.bottom + 6) : event.clientY
+  const limit = Math.min(360, innerHeight * .52)
+  const maxHeight = cell ? Math.max(0, Math.min(limit, (above ? top : innerHeight - top) - 10)) : limit
   timer = setTimeout(() => {
     const c = columns.value[j]
     if (!c) return
@@ -214,7 +218,11 @@ function hover(event: MouseEvent, j: number, i?: number) {
       if (note) lines.push(note)
       if (state(i,j) === 'na') lines.unshift(lockReason(i,j))
     }
-    tip.value = { x, y, title: (r ? r.label + ' · ' : '') + fullHeading(c), lines: lines.flatMap(effectLines) }
+    tip.value = {
+      x, top: cell ? top : Math.max(8, Math.min(innerHeight - limit - 10, top)),
+      maxHeight, above, cell: !!r,
+      title: (r ? r.label + ' · ' : '') + fullHeading(c), lines: lines.flatMap(effectLines),
+    }
   }, 380)
 }
 
@@ -385,7 +393,9 @@ function resize(e: PointerEvent) {
         </div>
       </template>
     </footer>
-    <div v-if="tip" class="bt-tip" @mouseenter="keepTip" @mouseleave="hideTip" :style="{ left: tip.x + 'px', top: tip.y + 'px' }">
+    <div v-if="tip" class="bt-tip" :class="{ 'bt-cell-tip': tip.cell }"
+      @mouseenter="keepTip" @mouseleave="hideTip"
+      :style="{ left: tip.x + 'px', top: tip.top + 'px', maxHeight: tip.maxHeight + 'px', transform: tip.above ? 'translateY(-100%)' : undefined }">
       <b>{{ tip.title }}</b><p v-for="(line,i) in tip.lines" :key="i">{{ line }}</p>
     </div>
     <ArcadeLayer v-if="dialog && column" open kind="sheet" class="bt-settings" icon="buff"

@@ -128,6 +128,7 @@ body:has(.calc-arcade) .af-variant-menu .variant-confirm-actions .variant-danger
 #skill-flow.arc-flow .af-popup button[aria-pressed=true],#skill-flow.arc-flow .af-filters footer button:last-child {
   background: var(--arc-solid); color: var(--arc-popup-selected-text);
 }
+#skill-flow.arc-flow .af-popup button:disabled { opacity: .76 }
 #skill-flow.arc-flow .af-popup .af-source-note { color: #ffd498; padding: 8px 13px; font-weight: 650 }
 #skill-flow.arc-flow .af-popup input[type=checkbox] { accent-color: var(--arc-yellow); width: 16px; height: 16px; cursor: pointer }
 #skill-flow.arc-flow .af-popup small { display: block; font-size: .92em; font-weight: 520; margin-top: 3px }
@@ -439,6 +440,11 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
   border-radius: 25px; padding: 0 .95em; height: 33px; white-space: nowrap;
   background: var(--af-dark) !important; color: #fff !important; border: 1.5px solid #101113 !important;
   box-shadow: inset 0 1px #fff3, 0 2px #111; font-size: .95em; line-height: 1; font-weight: 820;
+}
+#skill-flow.arc-flow :is(.af-mask,.arc-layer .variant-form,.arc-layer .variant-isolated) .chip-row .chip:not(.active) {
+  color: var(--arc-ink) !important; background: var(--arc-control) !important;
+  border-color: var(--arc-control-border) !important; box-shadow: var(--arc-control-shadow);
+  &:enabled:hover { background: #fff9db !important; border-color: var(--arc-selected-border) !important }
 }
 #skill-flow.arc-flow .af-mask :is(.primary-btn,.scheme-confirm-btns .scheme-confirm-ok,.chip.active),
 #skill-flow.arc-flow .arc-layer .variant-form .chip.active {
