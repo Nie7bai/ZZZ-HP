@@ -3,6 +3,7 @@ import { nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
 import AdminCalculatorAvatarField from '@/components/admin/calculator/AdminCalculatorAvatarField.vue'
+import { useAdminBuffFormState } from '@/components/admin/calculator/useAdminBuffFormState'
 import AdminBuffWorkspace from './AdminBuffWorkspace.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import type { AgentMindscapeRankBuffs, BuffEffectBlock, DriveDiscBuffDoc } from '@/types/calculator'
@@ -34,6 +35,7 @@ const form = ref({
   twoPieceBlocks: [] as BuffEffectBlock[],
   fourPieceBuffs: createEmptySelfTeamBuffs(),
 })
+const { saveState, markSaved } = useAdminBuffFormState(form, saving)
 
 
 function cloneSelfTeamBuffs(buffs: AgentMindscapeRankBuffs): AgentMindscapeRankBuffs {
@@ -159,6 +161,7 @@ async function saveItem() {
 
     await store.upsertDriveDisc(doc)
     selectedId.value = id
+    markSaved()
     message.value = isEditing ? `已保存驱动盘「${name}」` : `已新增驱动盘「${name}」`
   } catch (err) {
     error.value = err instanceof Error ? err.message : '保存失败'
@@ -171,7 +174,6 @@ async function removeItem() {
   if (!selectedId.value) return
   const current = driveDiscs.value.find((item) => item.id === selectedId.value)
   if (!current) return
-  if (!window.confirm(`确定删除驱动盘「${current.name}」吗？`)) return
 
   try {
     await store.deleteDriveDisc(selectedId.value)
@@ -213,9 +215,9 @@ const section = ref('2 件套')
     @select="selectItem" @create="createNew"
     @save="saveItem" @remove="removeItem"
   >
-    <AdminBuffEffectEditor v-show="section === '2 件套'" v-model="form.twoPieceBlocks" lock-apply-target="self"
+    <AdminBuffEffectEditor single-detail :save-state="saveState" v-show="section === '2 件套'" v-model="form.twoPieceBlocks" lock-apply-target="self"
       hint="局外生命%/局外攻击% 仅参与词条计算；其余增益在词条模式下计入局外面板。" />
-    <AdminBuffEffectEditor v-show="section === '4 件套'" v-model="form.fourPieceBuffs.effectBlocks"
+    <AdminBuffEffectEditor single-detail :save-state="saveState" v-show="section === '4 件套'" v-model="form.fourPieceBuffs.effectBlocks"
       allow-teammates-target hint="当前计算槽位取自身增益，队友槽位取队友增益。" />
     <section v-show="section === '套装注释'" class="admin-doc">
       <label class="field note-field">

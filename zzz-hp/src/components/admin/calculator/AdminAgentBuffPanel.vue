@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
+import { useAdminBuffFormState } from '@/components/admin/calculator/useAdminBuffFormState'
 import AdminBuffWorkspace from './AdminBuffWorkspace.vue'
 import AdminCalculatorAvatarField from '@/components/admin/calculator/AdminCalculatorAvatarField.vue'
 import AdminNumericStatFieldGrid from '@/components/admin/calculator/AdminNumericStatFieldGrid.vue'
@@ -51,6 +52,7 @@ const form = ref({
   mindscapeForm: createEmptyMindscapeBuffs(),
   mindscapeNotes: createEmptyMindscapeNotes(),
 })
+const { saveState, markSaved } = useAdminBuffFormState(form, saving)
 
 /** 工具条「当前编辑 ▾」下拉里的角色条目（搜索/职业筛选在 AdminBuffOwnerSwitcher 里） */
 const ownerItems = computed(() =>
@@ -117,8 +119,6 @@ function loadForm(agent: AgentBuffDoc) {
   activeMindscapeRank.value = 0
   void nextTick(() => {
     avatarFieldRef.value?.setAvatarImage(agent.avatar_image)
-    // 切人 = 载入已保存的数据，工具条回到「无改动」
-    effectEditorRef.value?.markSaved?.()
   })
 }
 
@@ -138,9 +138,6 @@ function resetForm() {
   activeMindscapeRank.value = 0
   selectedId.value = ''
   avatarFieldRef.value?.clearAvatarImage()
-  void nextTick(() => {
-    effectEditorRef.value?.markSaved?.()
-  })
 }
 
 function selectAgent(id: string) {
@@ -231,8 +228,8 @@ async function saveAgent() {
       await store.deleteAgent(selectedId.value)
     }
     selectedId.value = id
+    markSaved()
     formUpdatedAt.value = saved.updatedAt
-    effectEditorRef.value?.markSaved?.()
     message.value = isEditing ? `已保存角色「${name}」` : `已新增角色「${name}」`
   } catch (err) {
     if (isStaleWriteError(err)) {
@@ -286,7 +283,6 @@ async function removeAgent() {
   if (!selectedId.value) return
   const current = agents.value.find((item) => item.id === selectedId.value)
   if (!current) return
-  if (!window.confirm(`确定删除角色「${current.name}」吗？`)) return
 
   try {
     await store.deleteAgent(selectedId.value)
@@ -315,8 +311,6 @@ watch(
   },
   { immediate: true },
 )
-
-const effectEditorRef = ref<{ markSaved?: () => void } | null>(null)
 
 const section = ref('影画增益')
 </script>
@@ -350,14 +344,12 @@ const section = ref('影画增益')
       <button v-for="rank in AGENT_MINDSCAPE_RANKS" :key="rank"
         type="button" :aria-pressed="activeMindscapeRank === rank" @click="activeMindscapeRank = rank">{{ rank }}影</button>
     </template>
-    <AdminBuffEffectEditor
+    <AdminBuffEffectEditor single-detail :save-state="saveState"
       v-show="section === '影画增益'"
       :key="`agent-mindscape-${activeMindscapeRank}`"
-      ref="effectEditorRef"
       v-model="activeMindscapeForm.effectBlocks"
       :agent-id="form.id || undefined"
       owner-kind="agent"
-      :save-state="saving ? 'saving' : undefined"
     />
     <section v-show="section === '影画注释'" class="admin-doc">
       <header class="mindscape-header">

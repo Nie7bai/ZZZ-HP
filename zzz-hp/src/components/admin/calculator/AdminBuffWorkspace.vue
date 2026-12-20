@@ -21,7 +21,13 @@ const props = defineProps<{
 const tab = defineModel<string>({ required: true })
 const emit = defineEmits<{ select: [string]; create: []; save: []; remove: [] }>()
 const pickerOpen = ref(false)
+const removalId = ref('')
 const selected = computed(() => props.items.find(x => x.id === props.selectedId))
+
+function confirmRemoval() {
+  if (removalId.value && removalId.value === props.selectedId && !props.saving) emit('remove')
+  removalId.value = ''
+}
 
 function choose(id?: string) {
   pickerOpen.value = false
@@ -42,7 +48,8 @@ function choose(id?: string) {
           @click="tab = value">{{ value }}</button>
         <template #actions>
           <slot name="actions" />
-          <button type="button" class="danger-btn" :disabled="!selectedId || saving" @click="emit('remove')">删除</button>
+          <button type="button" class="danger-btn" :disabled="!selectedId || saving" aria-haspopup="dialog"
+            @click="removalId = selectedId">删除</button>
           <button type="submit" class="submit-btn" :disabled="saving">{{ saving ? '保存中' : '保存' }}</button>
         </template>
       </AdminPageHeading>
@@ -68,6 +75,13 @@ function choose(id?: string) {
         <slot name="feedback" />
       </footer>
     </form>
+    <AdminWorkDialog v-if="removalId" class="buff-confirm" :title="'删除' + subject" @close="removalId = ''">
+      <p>确定从资料库删除{{ subject }}「{{ selected?.name || name || removalId }}」及其增益配置吗？</p>
+      <footer>
+        <button type="button" class="secondary-btn" @click="removalId = ''">取消</button>
+        <button type="button" class="danger-btn" :disabled="removalId !== selectedId || saving" @click="confirmRemoval">确认删除</button>
+      </footer>
+    </AdminWorkDialog>
     <AdminWorkDialog v-if="pickerOpen" class="admin-owner-dialog" :title="'选择' + subject" @close="pickerOpen = false">
       <AdminBuffOwnerSwitcher :items="items" :selected-id="selectedId" :role-options="roleOptions"
         :placeholder="'搜索' + subject + '名称或 ID'" :create-label="'＋ 新增' + subject"

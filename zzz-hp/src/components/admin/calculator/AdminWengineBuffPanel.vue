@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
+import { useAdminBuffFormState } from '@/components/admin/calculator/useAdminBuffFormState'
 import AdminBuffWorkspace from './AdminBuffWorkspace.vue'
 import AdminCalculatorAvatarField from '@/components/admin/calculator/AdminCalculatorAvatarField.vue'
 import AdminRememberedNumberField from '@/components/admin/calculator/AdminRememberedNumberField.vue'
@@ -62,6 +63,7 @@ const form = ref({
   fixedBuffs: createEmptySelfTeamBuffs(),
   refinementForm: createEmptyWengineRefinementBuffs(),
 })
+const { saveState, markSaved } = useAdminBuffFormState(form, saving)
 
 /** 工具条「当前编辑 ▾」下拉里的音擎条目（搜索/职业筛选在 AdminBuffOwnerSwitcher 里） */
 const ownerItems = computed(() =>
@@ -130,9 +132,6 @@ function loadForm(doc: WengineBuffDoc) {
   activeRefinementRank.value = 1
   void nextTick(() => {
     avatarFieldRef.value?.setAvatarImage(doc.avatar_image)
-    // 切音擎 = 载入已保存的数据，工具条回到「无改动」
-    fixedEditorRef.value?.markSaved?.()
-    refinementEditorRef.value?.markSaved?.()
   })
 }
 
@@ -152,10 +151,6 @@ function resetForm() {
   activeRefinementRank.value = 1
   selectedId.value = ''
   avatarFieldRef.value?.clearAvatarImage()
-  void nextTick(() => {
-    fixedEditorRef.value?.markSaved?.()
-    refinementEditorRef.value?.markSaved?.()
-  })
 }
 
 function selectItem(id: string) {
@@ -246,8 +241,7 @@ async function saveItem() {
 
     await store.upsertWengine(doc)
     selectedId.value = id
-    fixedEditorRef.value?.markSaved?.()
-    refinementEditorRef.value?.markSaved?.()
+    markSaved()
     rememberWenginePanelStats()
     suggestionRefreshToken.value += 1
     message.value = isEditing ? `已保存音擎「${name}」` : `已新增音擎「${name}」`
@@ -262,7 +256,6 @@ async function removeItem() {
   if (!selectedId.value) return
   const current = wengines.value.find((item) => item.id === selectedId.value)
   if (!current) return
-  if (!window.confirm(`确定删除音擎「${current.name}」吗？`)) return
 
   try {
     await store.deleteWengine(selectedId.value)
@@ -292,9 +285,6 @@ watch(
   { immediate: true },
 )
 
-const fixedEditorRef = ref<{ markSaved?: () => void } | null>(null)
-const refinementEditorRef = ref<{ markSaved?: () => void } | null>(null)
-
 const section = ref('音擎增益')
 </script>
 
@@ -317,17 +307,17 @@ const section = ref('音擎增益')
         :disabled="activeBuffView === 'fixed' || activeRefinementRank <= 1"
         title="用精 1 的增益替换当前档，再调整数值" @click="copyRefinementFrom(1)">从精1复制</button>
     </template>
-    <AdminBuffEffectEditor
+    <AdminBuffEffectEditor single-detail :save-state="saveState"
       v-show="section === '音擎增益' && activeBuffView === 'fixed'"
-      ref="fixedEditorRef" v-model="form.fixedBuffs.effectBlocks"
-      owner-kind="wengine" :save-state="saving ? 'saving' : undefined"
+      v-model="form.fixedBuffs.effectBlocks"
+      owner-kind="wengine"
     />
-    <AdminBuffEffectEditor
+    <AdminBuffEffectEditor single-detail :save-state="saveState"
       v-show="section === '音擎增益' && activeBuffView !== 'fixed'"
       :key="`wengine-refinement-${activeRefinementRank}`"
-      ref="refinementEditorRef" v-model="activeRefinementForm.effectBlocks"
+      v-model="activeRefinementForm.effectBlocks"
       :default-first-block-name="`精${activeRefinementRank}`"
-      owner-kind="wengine" :save-state="saving ? 'saving' : undefined"
+      owner-kind="wengine"
     />
     <section v-show="section === '基础资料'" class="admin-doc">
       <div id="admin-wengine-basic" class="editor-anchor">

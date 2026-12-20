@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useSlots, watch } from 'vue'
 import AdminBuffEffectRow from '@/components/admin/calculator/AdminBuffEffectRow.vue'
+import AdminBuffCatalog from './AdminBuffCatalog.vue'
 import type {
   BuffDamageType,
   BuffEffect,
@@ -40,6 +41,8 @@ interface BuffEditorOwnerOption {
 }
 
 const props = defineProps<{
+  /** 四个资料库管理页用单条编辑布局，采集校对沿用嵌入式工具栏。 */
+  singleDetail?: boolean
   lockApplyTarget?: 'self' | 'team' | null
   /** 受益对象可按穿戴者所在槽位排除自身。 */
   allowTeammatesTarget?: boolean
@@ -90,13 +93,9 @@ const ownerSearch = ref('')
 /** 组件内的「有改动」标记：只用于工具条提示，不参与保存 */
 const localDirty = ref(false)
 
-watch(
-  model,
-  () => {
-    localDirty.value = true
-  },
-  { deep: true },
-)
+if (!props.singleDetail) {
+  watch(model, () => { localDirty.value = true }, { deep: true })
+}
 
 function rowsOf(block: BuffEffectBlock): EffectRow[] {
   const suppressed = new Set(suppressedByBlock.value[block.id] ?? [])
@@ -236,8 +235,9 @@ function toggleBlock(blockId: string) {
 }
 
 /** 所有行（按块展示顺序展开），右列只渲染选中的那一行 */
+const catalog = computed(() => orderedBlocks.value.map(block => ({ block, rows: rowsOf(block) })))
 const allRows = computed<RowItem[]>(() =>
-  orderedBlocks.value.flatMap((block) => rowsOf(block).map((row) => ({ block, row }))),
+  catalog.value.flatMap(({ block, rows }) => rows.map(row => ({ block, row }))),
 )
 
 const activeRow = computed(
@@ -410,7 +410,8 @@ function addBlock() {
     ],
   })
   model.value = [...model.value, block]
-  selectedBlockId.value = block.id
+  if (props.singleDetail) focusBlock(block)
+  else selectedBlockId.value = block.id
 }
 
 function removeBlock(block: BuffEffectBlock) {
@@ -426,7 +427,7 @@ function removeBlock(block: BuffEffectBlock) {
   model.value = model.value.filter((_, i) => i !== index)
   if (!wasActive) return
 
-  const remaining = orderedBlocks.value
+  const remaining = orderedBlocks.value.filter(item => item.id !== block.id)
   const neighbour = remaining[Math.min(displayIndex, remaining.length - 1)] ?? null
   if (neighbour) {
     focusBlock(neighbour)
@@ -521,16 +522,17 @@ function toggleSelect(row: EffectRow) {
     : [...selectedRowKeys.value, row.key]
 }
 
-function mergeSelected(block: BuffEffectBlock) {
-  const rows = rowsOf(block).filter((row) => selectedRowKeys.value.includes(row.key))
+function mergeBlockRows(block: BuffEffectBlock, keys: string[]) {
+  const rows = rowsOf(block).filter((row) => keys.includes(row.key))
   const result = mergeRows(block.effects, rows)
-  if (!result.ok || !result.effects) {
-    mergeError.value = result.error ?? '合并失败'
-    return
-  }
+  if (!result.ok || !result.effects) return result.error ?? '合并失败'
   block.effects = result.effects
-  mergeError.value = ''
-  selectedRowKeys.value = []
+  return ''
+}
+
+function mergeSelected(block: BuffEffectBlock) {
+  mergeError.value = mergeBlockRows(block, selectedRowKeys.value)
+  if (!mergeError.value) selectedRowKeys.value = []
 }
 
 defineExpose({
@@ -548,7 +550,25 @@ defineExpose({
 
 
 <template>
-  <div class="effect-editor">
+  <AdminBuffCatalog v-if="singleDetail"
+    :catalog="catalog" :block="activeCardBlock" :row="activeRow?.row" :hint="hint"
+    :state-text="saveStateText" :state="saveStateResolved" :merge-rows="mergeBlockRows"
+    @choose="selectRow" @focus-block="selectBlock" @add-block="addBlock" @remove-block="removeBlock"
+    @edit-block="(block, fields) => Object.assign(block, fields)"
+    @add-effect="addEffect" @remove-row="removeRow"
+  >
+    <AdminBuffEffectRow
+      v-if="activeRow" :key="activeRow.row.key" single-detail
+      :row="activeRow.row" :agent-id="agentId" :lock-apply-target="lockApplyTarget"
+      :allow-teammates-target="allowTeammatesTarget || Boolean(ownerKind || agentId)"
+      @change-zone="(zoneId, types) => onChangeZone(activeRow!.block, activeRow!.row, zoneId, types)"
+      @toggle-type="(type, checked) => onToggleType(activeRow!.block, activeRow!.row, type, checked)"
+      @split="onSplit(activeRow!.block, activeRow!.row)"
+      @confirm-merge="onConfirmMerge(activeRow!.block, activeRow!.row)"
+      @align="onAlign(activeRow!.block, activeRow!.row)"
+    />
+  </AdminBuffCatalog>
+  <div v-else class="effect-editor">
     <!-- 顶部工具条：当前编辑 + 块统计 + 保存状态（低频的搜索/切换收进下拉） -->
     <header class="editor-toolbar">
       <div v-if="ownerLabel || canSwitchOwner" class="owner-switch">

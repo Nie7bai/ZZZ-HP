@@ -1,4 +1,5 @@
 @import './adminEffectWorkspace.css';
+@import './adminBuffCatalog.css';
 @import './adminLibraries.css';
 @import './adminDirectory.css';
 @import './adminTransfers.css';
@@ -124,12 +125,12 @@
 .calculator-admin .editor-panel :is(.field-label,.field > span:first-child) { color: var(--sub); font-size: 14px; font-weight: 750 }
 .calculator-admin .admin-buff-form { display: flex; flex-direction: column; min-height: 0; height: 100%; flex: 1 }
 .calculator-admin .admin-buff-body,.calculator-admin .admin-page-body { flex: 1; margin: var(--gap) var(--gap) calc(var(--gap) + 4px); min-height: 0; min-width: 0 }
-.calculator-admin .admin-buff-body, .calculator-admin .admin-sheet, .calculator-admin .editor-layout > :is(.item-list,.editor-form) {
+.calculator-admin .admin-buff-body > .admin-doc, .calculator-admin .admin-sheet, .calculator-admin .editor-layout > :is(.item-list,.editor-form) {
   background: var(--paper); color: var(--ink); overflow: hidden; border-radius: 20px; border: 3px solid #0d0e10; box-shadow: var(--shadow);
 }
-.calculator-admin .admin-buff-body { display: flex; flex-direction: column }
-.calculator-admin .admin-buff-body .toolbar-stats { font-size: 15px; font-style: italic }
-.calculator-admin .admin-card-title, .calculator-admin .admin-buff-body .editor-toolbar { min-height: 54px }
+.calculator-admin .admin-buff-body { display: flex; flex-direction: column; container: buff-body / inline-size }
+.calculator-admin .admin-buff-body > .admin-doc { height: 100%; overflow: auto; scrollbar-gutter: stable; scrollbar-width: thin }
+.calculator-admin .admin-card-title { min-height: 54px }
 .calculator-admin .admin-doc { overflow: auto; display: grid; gap: 18px; align-content: start; padding: clamp(16px,2vw,36px); min-height: 0 }
 .calculator-admin .admin-doc .field-row { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(208px,100%),1fr)); gap: 14px }
 .calculator-admin .admin-doc :is(.image-picker-btn,.clear-btn) {
@@ -210,9 +211,7 @@
   .calculator-admin .admin-buffs .admin-ranks { order: 1; flex: 1 0 100%; height: 37px }
   .calculator-admin .admin-buffs .rank-context { display: block; padding-left: 7px; color: #d8dbdf; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
   .calculator-admin .admin-buffs .admin-ranks button { flex: 1 0 auto; padding-inline: 6px; font-size: 13px }
-  .calculator-admin .admin-buff-body { border-radius: 14px; border-width: 2px }
-  .calculator-admin .admin-buff-body .toolbar-stats { font-size: 13px }
-  .calculator-admin .admin-buff-body .editor-toolbar { min-height: 42px }
+  .calculator-admin .admin-buff-body > .admin-doc { border-radius: 14px; border-width: 2px }
   .calculator-admin .buff-owner-switcher { padding: 10px; gap: 6px; grid-template-columns: 1fr 1fr }
   .calculator-admin .os-list { grid-row: 3; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px }
   .calculator-admin .buff-owner-switcher input { grid-column: 1/-1 }

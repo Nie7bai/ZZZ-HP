@@ -108,7 +108,8 @@ async function compileComponent(name, filename = path.join(componentDir, `${name
   const output = ts.transpileModule(content, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
   }).outputText
-  const target = path.join(scriptDir, `tmp-sf-${name}-${process.pid}.mjs`)
+  // 直接挂载管理端组件时 name 也可能是 ../admin/calculator/…，输出文件仍与依赖同目录。
+  const target = path.join(scriptDir, `tmp-sf-${path.basename(name)}-${process.pid}.mjs`)
   temporaryFiles.push(target)
   await fs.writeFile(target, output, 'utf8')
   replacements.set(`@/components/calculator/${name}.vue`, `./${path.basename(target)}`)

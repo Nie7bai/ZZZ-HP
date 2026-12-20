@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
 import AdminCalculatorAvatarField from '@/components/admin/calculator/AdminCalculatorAvatarField.vue'
+import { useAdminBuffFormState } from '@/components/admin/calculator/useAdminBuffFormState'
 import AdminBuffWorkspace from './AdminBuffWorkspace.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import type {
@@ -45,6 +46,7 @@ const form = ref({
   fixedBuffs: createEmptySelfTeamBuffs(),
   refinementForm: createEmptyWengineRefinementBuffs(),
 })
+const { saveState, markSaved } = useAdminBuffFormState(form, saving)
 
 
 /** 与音擎一致：当前精炼阶的整包增益（含 effectBlocks） */
@@ -218,6 +220,7 @@ async function saveItem() {
 
     await store.upsertBangboo(doc)
     selectedId.value = id
+    markSaved()
     const saved = bangboos.value.find((item) => item.id === id)
     if (saved) loadForm(saved)
     message.value = isEditing ? `已保存邦布「${name}」` : `已新增邦布「${name}」`
@@ -230,7 +233,6 @@ async function saveItem() {
 
 async function removeItem() {
   if (!selectedId.value) return
-  if (!window.confirm(`确认删除邦布「${form.value.name || selectedId.value}」？`)) return
   try {
     await store.deleteBangboo(selectedId.value)
     message.value = '已删除'
@@ -265,8 +267,8 @@ const section = ref('固定增益')
       <button v-for="rank in REFINEMENT_RANKS" :key="rank" type="button"
         :aria-pressed="activeRefinementRank === rank" @click="activeRefinementRank = rank">精{{ rank }}</button>
     </template>
-    <AdminBuffEffectEditor v-show="section === '固定增益'" v-model="form.fixedBuffs.effectBlocks" lock-apply-target="team" />
-    <AdminBuffEffectEditor v-show="section === '精炼增益'"
+    <AdminBuffEffectEditor single-detail :save-state="saveState" v-show="section === '固定增益'" v-model="form.fixedBuffs.effectBlocks" lock-apply-target="team" />
+    <AdminBuffEffectEditor single-detail :save-state="saveState" v-show="section === '精炼增益'"
       :key="`bangboo-refinement-${activeRefinementRank}`"
       v-model="activeRefinementForm.effectBlocks"
       lock-apply-target="team"
