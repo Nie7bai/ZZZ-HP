@@ -129,6 +129,8 @@ export function planScalingClauses(clauses, nextSentence = '') {
     const inline = benefit.match(INLINE_CAP)?.[0]
     let cap = capFromText(inline ?? following, { target, gain, step, ratio })
     if (cap && !inline) absorbed.add(index + 1)
+    // 相邻上限指向另一属性时，它既不能封顶当前转模，也不能作为独立的固定加成。
+    if (!cap && !inline && CAP.test(following) && !following.includes('每')) unresolved.add(index + 1)
     if (!cap) {
       const rest = index === compact.length - 1
         ? nextSentence.replace(/\s/g, '').replace(/％/g, '%')

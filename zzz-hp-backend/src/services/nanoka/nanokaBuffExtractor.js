@@ -2374,7 +2374,7 @@ export function extractKeywordEffects({
     for (const [clauseIndex, rawClause] of clauses.entries()) {
       if (absorbed.has(clauseIndex)) continue
       if (unresolved.has(clauseIndex)) {
-        pushWaste(rawClause, '按步长折算的增量或单位无法唯一配对，需人工核对')
+        pushWaste(rawClause, '转模增量、单位或上限无法唯一配对，需人工核对')
         pending = []
         continue
       }

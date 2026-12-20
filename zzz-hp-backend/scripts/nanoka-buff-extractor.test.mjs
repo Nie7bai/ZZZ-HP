@@ -2688,3 +2688,22 @@ test('满额描述不能越过其他增益配对，转化多目标不能冒充�
   assert.equal(relative.blocked, true)
   assert.equal(relative.layerC, null)
 })
+
+test('上限指向不同属性时不额外生成固定加成，输入值上限按步长计算', () => {
+  const source = '每10点攻击力使暴击率提升1.5%'
+  for (const [suffix, cap] of [
+    ['（上限60%）', 60], ['，最高60%', 60], ['，暴击率最高提升60%', 60], ['，最多计入200点攻击力', 30],
+    ['，最高增加30点攻击力', null], ['，暴击伤害最高提升60%', null],
+  ]) {
+    const result = simplifyText({ text: source + suffix })
+    assert.equal(result.effects.length, 1, suffix)
+    const [{ layerC }] = result.effects
+    assert.equal(layerC.convert.ratioPercent, 15)
+    assert.equal(layerC.convert.cap, cap, suffix)
+    if (cap == null) assert.ok(result.waste.some((w) => w.text === suffix.slice(1)))
+  }
+  const [invalid] = simplifyText({ text: '每1点攻击力转化为1.5点生命值（上限60%）' }).effects
+  assert.equal(invalid.convert.convertCap, UNABLE)
+  assert.equal(invalid.blocked, true)
+  assert.equal(invalid.layerC, null)
+})
