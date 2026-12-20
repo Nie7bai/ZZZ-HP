@@ -147,7 +147,7 @@ export function normalizeTeammateProfessions(value) {
 }
 
 export function normalizeEffectApplyTarget(value) {
-  return value === 'team' || value === 'teammates' ? value : 'self'
+  return value === 'team' || value === 'teammates' || value === 'single' ? value : 'self'
 }
 
 /**
@@ -155,7 +155,7 @@ export function normalizeEffectApplyTarget(value) {
  * 用于派生 selfMods / teamMods（兼容旧扁平结构），与旧 `scope=['general']` 等价。
  */
 export function effectHasGenericConditions(effect) {
-  if (effect?.teammateProfessions?.length) return false
+  if (effect?.applyTarget === 'single' || effect?.teammateProfessions?.length) return false
   const types = normalizeDamageTypes(effect?.conditions?.damageTypes)
   if (types.length) return false
   if (Array.isArray(effect?.skillTargets) && effect.skillTargets.length) return false

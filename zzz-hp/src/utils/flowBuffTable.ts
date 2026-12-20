@@ -14,6 +14,7 @@
  *   三个键全空 = `null`（全部继承）
  * - 技能组：组行 = `entry.buffOverrides`，成员行 = `memberOverrides[].buffOverrides`（缺省继承整组）
  */
+import { recipientSlot, type RecipientSelection } from '@/utils/singleBuffRecipient'
 import type { SkillGroup } from '@/types/calculator'
 import type { FlowBuffOverride, FlowEntry } from '@/types/damageCalcHistory'
 import { isEffectEnabled, formatBuffEffectResultText } from '@/utils/buffEffect'
@@ -300,6 +301,8 @@ function pickSingleSlot(
  */
 export function buildFlowBuffTableColumns(input: {
   items: CollectedEffect[] | null | undefined
+  recipientSelection?: RecipientSelection
+  teamSlots?: readonly { agentId?: string | null }[]
   slotLabels: string[]
   /**
    * 每条效果在悬停卡片里显示成什么（`+123 攻击力（数值）` 这种）。
@@ -332,12 +335,15 @@ export function buildFlowBuffTableColumns(input: {
     const label = columnLabelOf(item.sourceKey, fullLabel, blockName, providerName)
     // 受益槽位（2026-09-24，施工规格 §2.1）：优先用收集器填好的「适用槽位集合」——
     // 恰好一个槽位 = 有明确受益者；多个槽位 = 全队性质；缺字段（老调用）退回按来源标记解析。
-    const beneficiarySlot = pickSingleSlot(item.applicableSlots, slotIndex, slotCount)
+    const single = item.effect.applyTarget === 'single'
+    const beneficiarySlot = single
+      ? recipientSlot(item.effect, input.recipientSelection, input.teamSlots ?? [], item.providerSlot)
+      : pickSingleSlot(item.applicableSlots, slotIndex, slotCount)
     const teammatesOnly = item.effect.applyTarget === 'teammates'
-    const beneficiarySlots = teammatesOnly
+    const beneficiarySlots = single && beneficiarySlot == null ? [] : teammatesOnly
       ? item.applicableSlots ?? []
       : item.effect.applyTarget === 'team' || beneficiarySlot == null ? null : [beneficiarySlot]
-    const beneficiaryLabel = teammatesOnly
+    const beneficiaryLabel = single && beneficiarySlot == null ? '未指定' : teammatesOnly
       ? '仅队友'
       : beneficiarySlot == null || beneficiarySlots == null
         ? '全队'

@@ -144,7 +144,7 @@ export interface BuffEffectConditions {
   damageTypes?: BuffDamageType[]
 }
 
-export const BUFF_APPLY_TARGET_LABELS = { self: '自身', team: '全队', teammates: '仅队友' } as const
+export const BUFF_APPLY_TARGET_LABELS = { self: '自身', team: '全队', teammates: '仅队友', single: '单角色增益' } as const
 export type BuffApplyTarget = keyof typeof BUFF_APPLY_TARGET_LABELS
 /** 增益作用情况：全局 / 仅失衡期 / 仅非失衡期 */
 export type BuffApplySituation = 'global' | 'stagger' | 'non_stagger'
@@ -445,6 +445,8 @@ export interface BuffEffect {
    * **引擎完全忽略**；空 = 独立行 / 老数据。
    */
   groupId?: string
+  /** 单角色增益的同名状态，缺省按来源效果块关联。具体受益人仅在计算方案中保存。 */
+  singleGroup?: string
   applyTarget: BuffApplyTarget
   /** 作用情况：全局 / 失衡期 / 非失衡期，默认全局 */
   applySituation?: BuffApplySituation

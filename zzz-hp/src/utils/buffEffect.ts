@@ -1,3 +1,4 @@
+import { recipientKey, type RecipientSelection } from './singleBuffRecipient'
 import { convertPanelSource } from '@shared/convertSource.js'
 import { fixedStatKeys, CUSTOM_BUFF_STAT_KEY_PATTERN, factorKeys } from '@shared/damageZoneRegistry.js'
 import type {
@@ -165,6 +166,7 @@ export function createEmptyBuffEffect(
     id: overrides.id ?? newEffectId(),
     origin: overrides.origin ?? '',
     applyTarget: overrides.applyTarget ?? 'self',
+    ...(overrides.applyTarget === 'single' && overrides.singleGroup ? { singleGroup: overrides.singleGroup } : {}),
     applySituation: overrides.applySituation ?? 'global',
     applyProfession:
       overrides.applyProfession == null || String(overrides.applyProfession).trim() === ''
@@ -316,7 +318,7 @@ export function effectsToFlatMods(
 ): BuffStatModifiers {
   let total = emptyMods()
   for (const effect of effects) {
-    if (applyTarget && effect.applyTarget !== applyTarget) continue
+    if (effect.applyTarget === 'single' || (applyTarget && effect.applyTarget !== applyTarget)) continue
     // 旧口径：只有「通用」效果进扁平增量表；带伤害类型 / 招式条件 / 待补的不进。
     if (effect.skillTargetsPendingReview === true) continue
     if (!effectHasGenericConditions(effect)) continue
@@ -686,8 +688,9 @@ export function formatElementFilterLabel(
 
 export function isEffectEnabled(
   effect: BuffEffect,
-  selection: { enabledIds?: Record<string, boolean> } | null | undefined,
+  selection: ({ enabledIds?: Record<string, boolean> } & RecipientSelection) | null | undefined,
 ): boolean {
+  if (effect.applyTarget === 'single' && !selection?.singleRecipients?.[recipientKey(effect)]) return false
   // 额外增益没有勾选状态：**加入即已勾选**（2026-09-24 阶段 3 起并入统一收集）
   if (effect.extraGain) return true
   if (!selection?.enabledIds || !(effect.id in selection.enabledIds)) {
@@ -728,7 +731,8 @@ export function resolveEffectsToMods(
     skillTalentLevels?: Partial<SkillTalentLevels> | null
     /** 跳过转模效果（用于先叠非转模再算转模） */
     skipConvert?: boolean
-    selection?: { enabledIds?: Record<string, boolean> } | null
+    selection?: ({ enabledIds?: Record<string, boolean> } & RecipientSelection) | null
+    matchesSingleRecipient?: (effect: BuffEffect) => boolean
     /** 队内某职业人数；有人数条件的效果必须传入，否则带条件效果一律不结算 */
     resolveTeamProfessionCount?: (profession: string) => number
     /** 提供者以外的队伍槽位中该职业的人数。缺少队伍上下文时，带条件的效果不生效。 */
@@ -772,6 +776,10 @@ export function resolveEffectsToMods(
       continue
     }
     // 判定顺序与改造前逐条一致：目标 → 启用 → 上下文 → 元素 → 职业人数 → 受益职业 → 阶段
+    if (effect.applyTarget === 'single' && !options.matchesSingleRecipient?.(effect)) {
+      emit('target-mismatch')
+      continue
+    }
     if (options.applyTargets?.length) {
       if (!options.applyTargets.includes(effect.applyTarget)) {
         emit('target-mismatch')
@@ -881,7 +889,7 @@ export function expandBuffOverrideToEffectIds(
 }
 
 function normalizeApplyTarget(value: unknown): BuffApplyTarget {
-  return value === 'team' || value === 'teammates' ? value : 'self'
+  return value === 'team' || value === 'teammates' || value === 'single' ? value : 'self'
 }
 
 function normalizeApplySituation(value: unknown): BuffApplySituation {
@@ -1002,6 +1010,7 @@ export function normalizeBuffEffect(value: unknown, blockNote = ''): BuffEffect 
     scope: legacyScope,
     groupId: typeof entry.groupId === 'string' ? entry.groupId : undefined,
     applyTarget: normalizeApplyTarget(entry.applyTarget),
+    singleGroup: typeof entry.singleGroup === 'string' ? entry.singleGroup.trim() : undefined,
     applySituation: normalizeApplySituation(entry.applySituation),
     applyProfession:
       entry.applyProfession == null || String(entry.applyProfession).trim() === ''

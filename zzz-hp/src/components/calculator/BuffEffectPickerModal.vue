@@ -8,6 +8,7 @@ import ArcadeIcon from './ArcadeIcon.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import BuffRichText from '@/components/calculator/BuffRichText.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
+import { chooseRecipient, recipientSlot } from '@/utils/singleBuffRecipient'
 import { useMaskClose } from '@/composables/useMaskClose'
 import type { CharacterAttrKey } from '@/types/calculator'
 import type {
@@ -86,7 +87,29 @@ function statLabel(stat: string) {
   return field ? buffStatFieldLabel(field) : buffStatLabelOf(stat)
 }
 
+const recipients = computed(() => (props.slotOptions ?? []).filter(opt => props.teamSlots?.[opt.index]?.agentId))
+
+function selectedRecipient(item: CollectedEffect) {
+  return recipientSlot(item.effect, multiSelection.value.team, props.teamSlots ?? [], item.providerSlot)
+}
+
+function needsRecipient(item: CollectedEffect) {
+  return item.effect.applyTarget === 'single' && selectedRecipient(item) == null
+}
+
+function recipientTitle(item: CollectedEffect) {
+  const name = recipients.value.find(opt => opt.index === selectedRecipient(item))?.label
+  return (item.effect.singleGroup || item.blockName) + ' · 单角色增益 · ' + (name || '未指定，不生效')
+}
+
+function changeRecipient(item: CollectedEffect, event: Event) {
+  const raw = (event.target as HTMLSelectElement).value
+  chooseRecipient(multiSelection.value.team, item.effect, props.teamSlots ?? [], item.providerSlot,
+    raw === '' ? null : Number(raw))
+}
+
 function isEnabled(item: CollectedEffect) {
+  if (needsRecipient(item)) return false
   // 环境 Buff：未写入勾选时一律视为未选（与危局/防卫一致，勿用 enabledDefault）
   const fallback =
     isEnvironmentBuffSourceKey(item.sourceKey) || item.effect.teamProfession?.trim()
@@ -106,6 +129,7 @@ function setEnabled(
   enabled: boolean,
   options?: { manual?: boolean },
 ) {
+  if (needsRecipient(item)) return
   if (isEnvironmentBuffSourceKey(item.sourceKey)) emit('editEnvironment')
   setBuffEffectEnabled(
     multiSelection.value,
@@ -156,10 +180,13 @@ function formatSigned(value: number | undefined) {
 /** 参考站效果行：招式前缀 + 属性名 + 数值（叠层按当前层数出总值、转模出解析值）；非全局作用情况紧随 [强攻] 之后 */
 function effectResultText(item: CollectedEffect) {
   const amountText = formatSigned(props.configurationParameters?.[item.effect.id]?.amount)
-  return formatBuffEffectResultText(item.effect, amountText, {
+  const line = formatBuffEffectResultText(item.effect, amountText, {
     statLabelFn: (stat) => statLabel(stat),
     applySituation: true,
   })
+  // 同值的条件增量与常驻项分行显示，备注只参与展示。
+  const hint = item.effect.note?.split('，').find(part => part.startsWith('仅在') && part.endsWith('启用'))
+  return hint ? line + ' · ' + hint : line
 }
 
 function cardSituationLabels(card: BuffCardGroup) {
@@ -262,6 +289,7 @@ const filtered = computed(() => {
     if (!keyword) return true
     const hay = [
       item.providerName,
+      item.effect.applyTarget === 'single' ? recipientTitle(item) : '',
       blockNameText(item),
       item.group,
       noteText(item),
@@ -370,6 +398,7 @@ watch(() => props.locateEffect, async id => {
       <InfoTip label="局内增益说明" title="局内增益">
         <dl class="arc-tip-guide">
           <dt>查看角色</dt><dd>按受益角色查看。全队效果同步，个人效果独立。切换视角不改变顶部编辑角色。</dd>
+          <dt>单角色增益</dt><dd>在受益对象一栏指定一人。同一状态共用选择，未指定时不生效。</dd>
           <dt>默认值</dt><dd>同一方案下的流程共用。点名称可查看整组效果、修改层数或查看转模来源。</dd>
           <dt>定位</dt><dd>点「流程」查看当前编辑角色的覆盖情况。批量操作只作用于筛选结果。</dd>
         </dl>
@@ -396,13 +425,19 @@ watch(() => props.locateEffect, async id => {
             <small :title="effectResultText(item)">{{ item.providerName || item.sourceLabel }} · {{ effectResultText(item) }}</small>
           </span>
         </button>
-        <span class="bc-recipient">{{ targetLabel(item) }}</span>
+        <select v-if="item.effect.applyTarget === 'single'" class="single-recipient"
+          :value="selectedRecipient(item) ?? ''" :aria-label="blockNameText(item) + ' · 单角色增益受益人'"
+          :title="recipientTitle(item)" @click.stop @change="changeRecipient(item, $event)">
+          <option value="">未指定</option>
+          <option v-for="opt in recipients" :key="opt.index" :value="opt.index">{{ opt.label }}</option>
+        </select>
+        <span v-else class="bc-recipient">{{ targetLabel(item) }}</span>
         <button type="button" class="bc-parameter" :class="{ adjustable: isStackable(item) }" @click="detailId = item.effect.id">
           <template v-if="isStackable(item)">{{ stacksModel(item) ?? '—' }} 层</template>
           <template v-else-if="isConvert(item)">基数 {{ convertBase(item) ?? '—' }}</template>
           <template v-else>{{ formatSigned(configurationParameters?.[item.effect.id]?.amount) }}</template>
         </button>
-        <button type="button" class="bc-toggle" role="switch" :aria-label="blockNameText(item) + ' · ' + statLabel(item.effect.stat)" :aria-checked="isEnabled(item)" @click="toggleEffect(item)" />
+        <button type="button" class="bc-toggle" role="switch" :disabled="needsRecipient(item)" :aria-label="blockNameText(item) + ' · ' + statLabel(item.effect.stat)" :aria-checked="isEnabled(item)" @click="toggleEffect(item)" />
         <button type="button" class="bc-locate" @click="locate(item.effect.id)">流程<ArcadeIcon name="go" :size="13" /></button>
       </div>
       <div v-if="!filtered.length" class="bc-empty">
@@ -422,7 +457,16 @@ watch(() => props.locateEffect, async id => {
       <p v-if="detail.note && detail.note.length <= 80" class="bt-note"><BuffRichText :text="detail.note" /></p>
       <article v-for="item in detail.items" :key="item.effect.id" class="bc-edit" :class="{ 'bc-revealed': item.effect.id === detailId }">
         <div><strong><BuffRichText :text="effectResultText(item)" /></strong>
-          <button type="button" class="bc-toggle" role="switch" :aria-checked="isEnabled(item)" :aria-label="statLabel(item.effect.stat)" @click="toggleEffect(item)" />
+          <button type="button" class="bc-toggle" role="switch" :disabled="needsRecipient(item)" :aria-checked="isEnabled(item)" :aria-label="statLabel(item.effect.stat)" @click="toggleEffect(item)" />
+        </div>
+        <div v-if="item.effect.applyTarget === 'single'">
+          <span>单角色增益 · {{ item.effect.singleGroup || '同块共用' }}</span>
+          <select class="single-recipient"
+            :value="selectedRecipient(item) ?? ''" :aria-label="blockNameText(item) + ' · 单角色增益受益人'"
+            :title="recipientTitle(item)" @click.stop @change="changeRecipient(item, $event)">
+            <option value="">未指定</option>
+            <option v-for="opt in recipients" :key="opt.index" :value="opt.index">{{ opt.label }}</option>
+          </select>
         </div>
         <div v-if="isStackable(item)">
           <span>层数 · 上限 {{ item.effect.maxStacks ?? 99 }}</span>
@@ -460,7 +504,7 @@ watch(() => props.locateEffect, async id => {
               <button type="button" class="close-btn" aria-label="关闭" @click="close">×</button>
             </div>
             <p v-if="arcade">只显示当前页对自身生效的增益。勾选即时生效，取消角色编辑不会撤销这些调整。</p>
-            <p v-else>按增益块或块内单条效果勾选；全队增益在一处取消后所有角色同步取消。</p>
+            <p v-else>全队增益的开关同步。单角色增益按状态指定一人，未指定时不生效。</p>
             <div v-if="slotOptions?.length" class="slot-tabs">
               <button
                 v-for="opt in slotOptions"
@@ -552,11 +596,18 @@ watch(() => props.locateEffect, async id => {
 
             <div class="buff-effect-lines">
               <div v-for="item in card.items" :key="item.effect.id" class="buff-effect-row">
+                <select v-if="item.effect.applyTarget === 'single'" class="single-recipient"
+                  :value="selectedRecipient(item) ?? ''" :aria-label="blockNameText(item) + ' · 单角色增益受益人'"
+                  :title="recipientTitle(item)" @click.stop @change="changeRecipient(item, $event)">
+                  <option value="">未指定</option>
+                  <option v-for="opt in recipients" :key="opt.index" :value="opt.index">{{ opt.label }}</option>
+                </select>
                 <label class="buff-effect-check" @click.stop>
                   <input
                     type="checkbox"
                     class="buff-check buff-check--inline"
                     :checked="isEnabled(item)"
+                    :disabled="needsRecipient(item)"
                     @change="toggleEffect(item)"
                   />
                   <span class="buff-effect-text">
@@ -614,6 +665,18 @@ watch(() => props.locateEffect, async id => {
 </template>
 
 <style scoped>
+.single-recipient {
+  min-width: 0;
+  width: 100%;
+  max-width: 11em;
+  padding: 0.25em;
+  border: 1px solid currentColor;
+  border-radius: 0.4em;
+  font: inherit;
+  color: inherit;
+  background: var(--card-bg, Canvas);
+}
+.bc-toggle:disabled { cursor: default; opacity: 0.45; }
 .buff-picker-overlay {
   position: fixed;
   inset: 0;

@@ -1,3 +1,4 @@
+import { recipientSlot, type RecipientSelection } from './singleBuffRecipient'
 import { additionalPairs, discMainValue, maxElementBonus, type DiscBuild } from './driveDiscBuild'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import { toRaw } from 'vue'
@@ -83,6 +84,7 @@ export const BUFF_GROUP_TABS = [
   '自身',
   '自身音擎',
   '自身驱动盘',
+  '单角色增益',
   '全队（含自身）',
   '全队音擎',
   '队友',
@@ -202,7 +204,7 @@ export interface DriveDiscSelection {
   fourPieceId: string
 }
 
-export interface BuffSelectionState {
+export interface BuffSelectionState extends RecipientSelection {
   enabledIds: Record<string, boolean>
   stacksByEffectId: Record<string, number>
   /** 用户亲手点过的效果：之后不再被队内职业条件自动改勾选 */
@@ -237,8 +239,13 @@ export function isTeamBuffApplyTarget(applyTarget: string | undefined): boolean 
   return applyTarget === 'team' || applyTarget === 'teammates'
 }
 
-const PROVIDER_BUFF_TARGETS: readonly BuffApplyTarget[] = ['self', 'team']
-const TEAMMATE_BUFF_TARGETS: readonly BuffApplyTarget[] = ['team', 'teammates']
+// 单角色增益的选择在方案内共享，结算时只对指定槽位生效。
+function usesSharedSelection(applyTarget: string | undefined): boolean {
+  return isTeamBuffApplyTarget(applyTarget) || applyTarget === 'single'
+}
+
+const PROVIDER_BUFF_TARGETS: readonly BuffApplyTarget[] = ['self', 'team', 'single']
+const TEAMMATE_BUFF_TARGETS: readonly BuffApplyTarget[] = ['team', 'teammates', 'single']
 
 function applyTargetsForRecipient(isProvider: boolean): readonly BuffApplyTarget[] {
   return isProvider ? PROVIDER_BUFF_TARGETS : TEAMMATE_BUFF_TARGETS
@@ -249,7 +256,7 @@ function buffStoreForEffect(
   slotIndex: number,
   applyTarget: string | undefined,
 ): BuffSelectionState {
-  return isTeamBuffApplyTarget(applyTarget)
+  return usesSharedSelection(applyTarget)
     ? multi.team
     : ensureSlotSelfBuffSelection(multi, slotIndex)
 }
@@ -262,6 +269,7 @@ export function resolveBuffSelectionForSlot(
   if (!multi) return null
   const self = multi.bySlot[slotIndex] ?? createEmptyBuffSelectionState()
   return {
+    ...(multi.team.singleRecipients ? { singleRecipients: multi.team.singleRecipients } : {}),
     enabledIds: { ...multi.team.enabledIds, ...self.enabledIds },
     stacksByEffectId: { ...multi.team.stacksByEffectId, ...self.stacksByEffectId },
     manualTouchedIds: { ...multi.team.manualTouchedIds, ...self.manualTouchedIds },
@@ -1426,6 +1434,8 @@ function resolvePackMods(
   const loopEffects = excludedEffects.length ? [...effects, ...excludedEffects] : effects
   return resolveEffectsToMods(loopEffects, {
     applyTargets: applyTargetsForRecipient(isMain),
+    matchesSingleRecipient: effect => recipientSlot(effect, ctx.buffSelection, ctx.teamSlots,
+      teammateProviderSlot ?? null) === ctx.mainSlotIndex,
     ctx: skillCtx,
     element: isMain ? skillCtx.element : slotElement,
     beneficiaryElement: resolveBeneficiaryElement(ctx),
@@ -1561,7 +1571,7 @@ export function collectSlotDriveDiscEffects(
 
   if (fourDisc) {
     effects.push(
-      ...collectEffectsFromPack(fourDisc.fourPieceBuffs).filter((effect) => isTeamBuffApplyTarget(effect.applyTarget)),
+      ...collectEffectsFromPack(fourDisc.fourPieceBuffs).filter((effect) => usesSharedSelection(effect.applyTarget)),
     )
   }
   return effects
@@ -1645,6 +1655,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
   const occupiedSlots = allSlots.filter((index) => ctx.teamSlots[index]?.agentId)
   function describeSlots(effect: BuffEffect, sourceKey: string) {
     const providerSlot = parseSourceKeySlotIndex(sourceKey)
+    if (effect.applyTarget === 'single') return { applicableSlots: occupiedSlots, providerSlot }
     if (effect.applyTarget === 'teammates') {
       return { applicableSlots: providerSlot == null ? [] : occupiedSlots.filter((slot) => slot !== providerSlot), providerSlot }
     }
@@ -1673,7 +1684,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
           sourceLabel,
           providerName,
           providerAvatar: providerAvatar ?? null,
-          group: groupFor(effect),
+          group: effect.applyTarget === 'single' && !isEnvironmentBuffSourceKey(sourceKey) ? '单角色增益' : groupFor(effect),
           blockId: entry.blockId,
           blockName: entry.blockName,
           blockNote: mergeBuffDisplayNotes(extraNote, entry.blockNote),
@@ -3312,6 +3323,7 @@ export function buildDefaultBuffSelection(collected: CollectedEffect[]): BuffSel
       ? false
       : item.effect.teamProfession?.trim()
         ? false
+        : item.effect.applyTarget === 'single' ? item.effect.enabledDefault !== false
         : isEffectEnabled(item.effect, { enabledIds: {} })
     enabledIds[item.effect.id] = startEnabled
     if (item.effect.kind === 'stacked' || item.effect.stackable) {

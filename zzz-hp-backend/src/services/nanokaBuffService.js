@@ -200,6 +200,8 @@ export function sanitizeEffect(input, index = 0) {
     id: String(raw.id ?? `eff-${index}`).trim() || `eff-${index}`,
     origin: typeof raw.origin === 'string' ? raw.origin : '',
     applyTarget: normalizeEffectApplyTarget(raw.applyTarget),
+    ...(raw.applyTarget === 'single' && typeof raw.singleGroup === 'string' && raw.singleGroup.trim()
+      ? { singleGroup: raw.singleGroup.trim() } : {}),
     applySituation: APPLY_SITUATION_VALUES.has(raw.applySituation) ? raw.applySituation : 'global',
     applyProfession:
       raw.applyProfession == null || String(raw.applyProfession).trim() === ''
@@ -297,7 +299,7 @@ function effectSignature(input) {
         : `invalid|${JSON.stringify(target)}`
   return JSON.stringify({
     stat: effect.stat, kind: effect.kind,
-    applyTarget: effect.applyTarget, applySituation: effect.applySituation,
+    applyTarget: effect.applyTarget, singleGroup: effect.singleGroup, applySituation: effect.applySituation,
     applyProfession: effect.applyProfession, teammateProfessions: effect.teammateProfessions,
     teamProfession: effect.teamProfession,
     teamProfessionValues: effect.teamProfessionValues, teamProfessionMinCount: effect.teamProfessionMinCount,
@@ -657,6 +659,7 @@ export const MERGE_FIELD_LIST = [
   { id: 'defaultStacks', label: '默认层数' },
   { id: 'stackable', label: '可叠层' },
   { id: 'applyTarget', label: '生效目标' },
+  { id: 'singleGroup', label: '单角色增益关联状态' },
   { id: 'applySituation', label: '生效情形' },
   { id: 'applyProfession', label: '受益职业' },
   { id: 'teammateProfessions', label: '队友职业（满足任一）' },
@@ -694,6 +697,7 @@ function toKeywordPayload(row) {
   const keyword = isPlainObject(row?.keyword) ? row.keyword : row
   return {
     slots: isPlainObject(keyword?.slots) ? keyword.slots : {},
+    singleGroup: keyword?.singleGroup,
     convert: isPlainObject(keyword?.convert) ? keyword.convert : null,
     stackMax: keyword?.stackMax ?? null,
     durationSeconds: keyword?.durationSeconds ?? null,

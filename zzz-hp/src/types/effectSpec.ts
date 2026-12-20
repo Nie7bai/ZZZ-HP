@@ -31,6 +31,7 @@ export type EffectSourceFamily = 'buff' | 'affix-stat' | 'affix-panel' | 'affix-
 export type EffectBeneficiary = BuffApplyTarget | { slot: number }
 
 export interface EffectConditions {
+  singleGroup?: string
   applySituation?: BuffApplySituation
   /** BuffEffect 的伤害类型条件（第二级；空 = 全部） */
   damageTypes?: BuffDamageType[]

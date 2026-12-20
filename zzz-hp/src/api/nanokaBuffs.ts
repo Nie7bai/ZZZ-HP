@@ -70,6 +70,7 @@ export interface NanokaKeywordSlots {
 
 /** 转模专用槽位取值 */
 export interface NanokaKeywordConvert {
+  conditionalDouble?: boolean
   convertFrom: string
   convertPanelSource: string
   convertRatio: number | string
@@ -106,6 +107,7 @@ export type NanokaLayerCEffect = Omit<BuffEffect, 'scope'> & {
 
 /** 阶段1 的一条关键字效果（层B → 层C） */
 export interface NanokaKeywordEffect {
+  singleGroup?: string
   id: string
   origin: string
   index: number

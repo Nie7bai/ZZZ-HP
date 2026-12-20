@@ -134,6 +134,7 @@ import {
   buildFlowBuffEffectTexts,
   type FlowBuffEffectTextOptions,
 } from '@/utils/flowBuffTable'
+import { pruneRecipients, recipientSlot } from '@/utils/singleBuffRecipient'
 import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, isEnvironmentBuffSourceKey, mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
 import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
 import { MULTI_SLOT_BUFF_SELECTION_KEY } from '@/utils/presetBuffScope'
@@ -1459,7 +1460,14 @@ const mainSlotBuffSelection = computed(() =>
 const buffEnabledCount = computed(() => {
   const resolved = mainSlotBuffSelection.value
   if (!resolved) return 0
-  return Object.values(resolved.enabledIds).filter(Boolean).length
+  const slot = mainSlotIndex.value
+  const selected = new Set<string>()
+  for (const { effect, providerSlot } of buffEffectsByMainSlot.value[slot] ?? []) {
+    if (!resolved.enabledIds[effect.id]) continue
+    if (effect.applyTarget === 'single' && recipientSlot(effect, resolved, teamSlots, providerSlot) !== slot) continue
+    selected.add(effect.id)
+  }
+  return selected.size
 })
 
 /** 顶栏「转模」标签：该槽位影画/音擎/驱动盘含局外或局内转模 */
@@ -1523,6 +1531,7 @@ watch(
   () => teamSlots.map((slot) => slot.agentId).join(','),
   () => {
     if (restoringWorkingState) return
+    pruneRecipients(multiSlotBuffSelection.team, teamSlots)
     const options = buffPickerSlotOptions.value
     if (!options.length) return
     if (!options.some((opt) => opt.index === buffPickerViewSlotIndex.value)) {
@@ -2153,6 +2162,7 @@ function applyWorkingState(entry: {
     await nextTick()
     multiSlotBuffSelection.team = restoredBuff.team
     multiSlotBuffSelection.bySlot = restoredBuff.bySlot
+    pruneRecipients(multiSlotBuffSelection.team, teamSlots)
     if (entry.envBuffChecks) {
       const restored = applySchemeEnvironmentBuffChecks(
         multiSlotBuffSelection,

@@ -46,6 +46,7 @@ export function adaptBuffEffect(effect: BuffEffect): EffectSpec {
     stage: stageForBuffEffect(effect),
     beneficiary: applyTargetToBeneficiary(effect.applyTarget),
     conditions: {
+      ...(effect.singleGroup ? { singleGroup: effect.singleGroup } : {}),
       applySituation: effect.applySituation,
       damageTypes: damageTypesOf(effect),
       skillTargets: getEffectSkillTargets(effect),
@@ -96,6 +97,7 @@ export function effectInstanceToBuffEffect(instance: EffectInstance): BuffEffect
     id: instance.instanceId,
     conditions: damageTypes.length ? { damageTypes } : undefined,
     applyTarget: beneficiaryToApplyTarget(instance.beneficiary),
+    singleGroup: instance.conditions.singleGroup,
     applySituation: instance.conditions.applySituation ?? 'global',
     applyProfession: instance.conditions.applyProfession,
     teammateProfessions: instance.conditions.teammateProfessions,

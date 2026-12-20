@@ -78,6 +78,7 @@ type Page = 'catalog' | 'stage1' | 'stage2'
 
 /** 一条「关键字 ↔ 增益」行（一对一；两页共用同一份状态） */
 interface KeywordRow extends LinkedKeyword {
+  singleGroup?: string
   key: string
   itemKey: string
   itemSlot: string
@@ -692,6 +693,7 @@ function toRow(effect: NanokaKeywordEffect, item: NanokaBuffItem): KeywordRow {
   return {
     key,
     ...predictionIdentity(kind.value + '/' + selectedId.value, item, effect),
+    singleGroup: effect.singleGroup,
     prediction: effect.layerC ? defaultGain(effect.layerC) : null,
     itemKey: item.slot,
     itemSlot: item.slot,
@@ -1323,6 +1325,7 @@ function keywordPayload() {
     stackMax: row.stackMax,
     durationSeconds: row.durationSeconds,
     anchors: row.anchors,
+    singleGroup: row.singleGroup,
     rawText: row.sentence,
     origin: row.origin,
   }))

@@ -2277,7 +2277,8 @@ function affixEvalCacheKey(
 
 function serializeBuffSelection(state: BuffSelectionState | null | undefined): string {
   if (!state) return ''
-  return Object.entries(state.enabledIds)
+  const recipients = state.singleRecipients ? JSON.stringify(state.singleRecipients) : ''
+  return recipients + Object.entries(state.enabledIds)
     .filter(([, enabled]) => enabled)
     .map(([id]) => id)
     .sort()

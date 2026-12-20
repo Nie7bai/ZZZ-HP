@@ -382,6 +382,8 @@ const flowBuffTableRows = computed(() =>
 const flowBuffTableColumns = computed(() =>
   buildFlowBuffTableColumns({
     items: props.buffEffects ?? [],
+    teamSlots: props.teamSlots,
+    recipientSelection: props.multiBuffSelection?.team,
     textById: props.buffEffectTexts ?? null,
     slotLabels: props.teamSlots.map(
       (slot, index) =>

@@ -301,6 +301,8 @@ export function normalizeEffectList(rawValue, hasProvider = true, blockNote = ''
         id: typeof item.id === 'string' && item.id ? item.id : `eff-${index}`,
         origin: typeof item.origin === 'string' ? item.origin : '',
         applyTarget: normalizeEffectApplyTarget(item.applyTarget),
+        ...(item.applyTarget === 'single' && typeof item.singleGroup === 'string' && item.singleGroup.trim()
+          ? { singleGroup: item.singleGroup.trim() } : {}),
         applySituation:
           item.applySituation === 'stagger' || item.applySituation === 'non_stagger'
             ? item.applySituation

@@ -11,7 +11,7 @@ export const FIELDS = {
   'convert.ratioPercent': '折算比例', 'convert.cap': '增量上限',
 }
 const domains = {
-  stat: [...Object.keys(STAT_LABELS), ...damageFields.map((f) => f.key)], applyTarget: ['self', 'team', 'teammates'],
+  stat: [...Object.keys(STAT_LABELS), ...damageFields.map((f) => f.key)], applyTarget: ['self', 'team', 'teammates', 'single'],
   kind: ['fixed', 'stacked', 'convert'], activation: ['full', 'perStack', 'trigger'],
   'convert.from': CONVERT_FROM_OPTIONS, 'convert.panelSource': CONVERT_PANEL_SOURCE_OPTIONS,
 }
