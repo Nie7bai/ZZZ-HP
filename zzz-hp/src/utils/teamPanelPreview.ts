@@ -1,5 +1,22 @@
-import type { PanelStats } from '@/types/calculatorPanel'
+import { createEmptyAffixCounts, type PanelStats } from '@/types/calculatorPanel'
+import { discRollValues, type DriveDiscPiece } from './driveDiscBuild'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+
+/** 逐盘预览只统计盘上的副属性。1～3 号位固定主属性不折算为副词条。 */
+export function summarizeDiscAffixes(pieces: DriveDiscPiece[]) {
+  const counts = createEmptyAffixCounts()
+  const bonuses = createEmptyAffixCounts()
+  let total = 0
+  for (const piece of pieces) {
+    for (const { key, upgrades } of piece.subs) {
+      const rolls = 1 + upgrades
+      counts[key] += rolls
+      bonuses[key] += rolls * discRollValues[piece.rank][key]
+      total += rolls
+    }
+  }
+  return { counts, bonuses, total }
+}
 
 // 全队对照、单人面板和顶部悬停预览共用字段顺序与显示精度。
 export const EXTERNAL_PREVIEW_FIELDS: { key: keyof PanelStats; label: string }[] = [

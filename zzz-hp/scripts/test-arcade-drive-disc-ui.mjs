@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict'
+import { disposeStatsDomHarness, mountCalculatorComponent } from './_skillFlowStatsDomHarness.mjs'
+
+const { testAgent, testSlot } = await import('./_effectPipelineHarness.mjs')
+const { createPinia } = await import('pinia')
+const { createEmptyAffixCounts } = await import('../src/types/calculatorPanel.ts')
+const { createEmptyBuffStatModifiers } = await import('../src/utils/calculatorUi.ts')
+const { IDBFactory } = await import('fake-indexeddb')
+const prototype = window.HTMLDialogElement.prototype
+prototype.showModal ??= function () { this.open = true }
+prototype.close ??= function () { this.open = false }
+const previousDb = globalThis.indexedDB
+const previousDocument = globalThis.Document
+const pieces = [
+  { id: 'b2', slot: 2, setId: 'set', main: 'atkFlat', rank: 'B', level: 0, mainValue: 28,
+    subs: [{ key: 'critRate', upgrades: 0 }] },
+  { id: 's5', slot: 5, setId: 'set', main: 'dmgBonus', element: '火', rank: 'S', level: 15,
+    subs: [{ key: 'critRate', upgrades: 2 }, { key: 'atkFlat', upgrades: 1 },
+      { key: 'pen', upgrades: 0 }, { key: 'critDmg', upgrades: 1 }] },
+]
+const original = JSON.stringify(pieces)
+const slot = { ...testSlot('owner'), twoPieceDriveDiscId: 'set', discBuild: { individual: true, pieces, extraPairs: [] } }
+const confirmations = []
+const trials = []
+const one = selector => document.querySelector(selector)
+const all = selector => [...document.querySelectorAll(selector)]
+let view
+async function click(selector) {
+  const el = one(selector)
+  assert.ok(el && !el.disabled, selector)
+  el.click()
+  await view.settle()
+}
+async function press(label) {
+  for (let i = 0; i < 80; i++) {
+    const el = all('button:enabled').find(button => button.textContent.trim() === label)
+    if (el) {
+      el.click()
+      await view.settle()
+      return
+    }
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  assert.fail('不可点击 ' + label)
+}
+try {
+  globalThis.indexedDB = new IDBFactory()
+  globalThis.Document = window.Document
+  view = await mountCalculatorComponent('UnifiedPresetPicker', {
+    arcade: true, initialTab: 'panel', open: false, agents: [testAgent('owner')], wengines: [],
+    driveDiscs: [{ id: 'set', name: '测试套装', twoPieceMods: createEmptyBuffStatModifiers() }],
+    teamSlots: [slot], activeSlot: 0,
+    slotPanels: { owner: { active: 'affixDerived', affixCounts: { ...createEmptyAffixCounts(), pen: 99 } } },
+    onConfirm: value => confirmations.push(value),
+    trialDiscs: build => {
+      trials.push(build.pieces.map(p => p.id))
+      return { before: 100, after: 110 }
+    },
+  }, createPinia())
+  await view.setProps({ open: true })
+  assert.equal(all('.equipped-discs li').length, 6)
+  assert.equal(all('.equipped-discs .vacant').length, 4)
+  assert.match(one('.equipped-discs li:nth-child(2)').textContent, /攻击力\+28/)
+  assert.match(one('.equipped-discs li:nth-child(5)').textContent, /火增伤\+30%/)
+  assert.equal(all('.disc-rolls dt').length, 10)
+  assert.match(one('.roll-total').textContent, /9 条/)
+  assert.match(one('.summary-text').textContent, /词条 9 条/)
+  assert.match(one('.disc-rolls').textContent, /暴击4 条\s*\+8%/)
+  assert.match(one('.disc-rolls').textContent, /攻击力2 条\s*\+38/)
+  assert.equal(one('.disc-overview :is(input,select), .disc-editor article, .inventory-picker'), null)
+  await press('调整驱动盘')
+  await press('手动录入')
+  assert.ok(one('.disc-adjust .primary').disabled)
+  await press('取消')
+  assert.match(one('.roll-total').textContent, /9 条/)
+  await press('调整驱动盘')
+  await click('.disc-positions button:nth-child(2)')
+  assert.equal(all('.disc-editor article').length, 1)
+  assert.equal(one('[aria-label="仓库位置"]'), null)
+  await press('卸下')
+  await press('试算换盘')
+  assert.deepEqual(trials, [['s5']])
+  assert.match(one('.disc-adjust-status').textContent, /100 → 110/)
+  await press('手动录入')
+  assert.doesNotMatch(one('.disc-adjust-status').textContent, /100 → 110/)
+  await press('取消')
+  await press('调整驱动盘')
+  await click('.disc-positions button:nth-child(2)')
+  await press('收录到仓库')
+  await press('卸下')
+  await press('从仓库选盘')
+  await press('放入草稿')
+  assert.ok(one('.disc-editor fieldset:disabled'))
+  await click('.disc-positions button:nth-child(5)')
+  await press('卸下')
+  await press('完成调整')
+  assert.match(one('.roll-total').textContent, /1 条/)
+  assert.equal(confirmations.length, 0)
+  assert.equal(JSON.stringify(pieces), original)
+  await press('汇总词条')
+  assert.equal(one('.disc-overview'), null)
+  assert.equal(all('.disc-editor ~ .panel-block input[type=number]:enabled').length, 10)
+  assert.match(one('.summary-text').textContent, /词条 99 条/)
+  await press('逐盘录入')
+  assert.match(one('.roll-total').textContent, /1 条/)
+  await press('确认修改')
+  assert.deepEqual(confirmations[0].discBuild.pieces, [{ ...pieces[0], inventory: true }])
+  assert.deepEqual(confirmations[0].affixCounts, createEmptyAffixCounts())
+  assert.equal(JSON.stringify(pieces), original)
+  console.log('PASS 逐盘只读汇总、混合品质、单盘调整、试算、取消、入库与角色草稿隔离')
+} finally {
+  if (previousDb) globalThis.indexedDB = previousDb
+  else delete globalThis.indexedDB
+  if (previousDocument) globalThis.Document = previousDocument
+  else delete globalThis.Document
+  view?.unmount()
+  await disposeStatsDomHarness()
+}

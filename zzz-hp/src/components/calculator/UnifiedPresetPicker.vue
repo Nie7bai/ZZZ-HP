@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { useArcadeDialog } from '@/composables/useArcadeDialog'
 import ArcadeIcon from './ArcadeIcon.vue'
+import ArcadeDiscSummary from './ArcadeDiscSummary.vue'
+import ArcadeDiscAdjust from './ArcadeDiscAdjust.vue'
+import { summarizeDiscAffixes } from '@/utils/teamPanelPreview'
 import DiscInventoryPicker from './DiscInventoryPicker.vue'
 import { occupiedBy } from '@/utils/discInventory'
 import DriveDiscEditor from './DriveDiscEditor.vue'
@@ -180,6 +183,7 @@ const entryMode = ref<Extract<PanelCalcMode, 'panel' | 'affix'> | null>(
 )
 const buildDraft = ref<DiscBuild>({ individual:false, pieces:[], extraPairs:[] })
 const individual = computed(() => entryMode.value === 'affix' && buildDraft.value.individual)
+const discAffixes = computed(() => summarizeDiscAffixes(buildDraft.value.pieces))
 const discInput = computed(() => {
   const draft = buildDraft.value
   const { twoPieceId, fourPieceId } = selected.value
@@ -200,8 +204,7 @@ const discInput = computed(() => {
     affixCounts: { ...draftAffixCounts }, affixDriveDiscMainStats: { ...draftAffixMains },
   }
 })
-const discIssue = computed(() => {
-  const build = discInput.value.discBuild
+function validateDiscs(build?: DiscBuild) {
   if (!build) return ''
   const error = discBuildError(build)
   if (error) return error
@@ -210,7 +213,22 @@ const discIssue = computed(() => {
   }
   const ids = build.individual ? build.pieces.map(p=>p.setId) : build.extraPairs
   return ids.some(id => !props.driveDiscs.some(d=>d.id===id)) ? '套装不存在，请重新选择' : ''
-})
+}
+const discIssue = computed(() => validateDiscs(discInput.value.discBuild))
+const editingDiscs = ref<DiscBuild>()
+const editingDiscIssue = computed(() => validateDiscs(editingDiscs.value))
+
+function adjustDiscs() {
+  if (!individual.value) return
+  editingDiscs.value = { individual: true, pieces: JSON.parse(JSON.stringify(buildDraft.value.pieces)), extraPairs: [] }
+}
+
+function finishDiscAdjustment() {
+  if (!editingDiscs.value || editingDiscIssue.value) return
+  // 只合并逐盘草稿，保留用户在汇总模式暂填的套装、元素和词条。
+  buildDraft.value.pieces = editingDiscs.value.pieces
+  editingDiscs.value = undefined
+}
 
 /** 仅用于标记截图识别的来历。 */
 let draftFromRecognition = false
@@ -335,6 +353,7 @@ const draftImportedConvertNotes = computed(() => {
 })
 
 function resetDraftPanelFromSlot() {
+  editingDiscs.value = undefined
   const slot = props.teamSlots[props.activeSlot]
   const agentId = selected.value.agentId || slot?.agentId || ''
   /**
@@ -395,6 +414,7 @@ let agentIdRestoredOnOpen: string | null = null
 
 watch(open, (isOpen) => {
   if (!isOpen) {
+    editingDiscs.value = undefined
     // 关闭时清掉，避免标记留到下一次打开
     agentIdRestoredOnOpen = null
     return
@@ -676,6 +696,7 @@ const summary = computed(() => {
     parts.push('未选录入方式')
   } else if (individual.value) {
     parts.push('已装备 ' + buildDraft.value.pieces.length + ' / 6')
+    if (props.arcade) parts.push('词条 ' + discAffixes.value.total + ' 条')
   } else if (entryMode.value === 'affix') {
     const total = Object.values(draftAffixCounts).reduce((sum, n) => sum + (Number(n) || 0), 0)
     parts.push(`词条 ${total} 条`)
@@ -711,7 +732,7 @@ function applyRecognitionToDraft(result: PanelScreenshotRecognition) {
 }
 
 const trialResult = ref('')
-watch([buildDraft, selected, draftSkillTalentLevels, entryMode, () => props.finalPanelToken], () => {
+watch([buildDraft, editingDiscs, selected, draftSkillTalentLevels, entryMode, () => props.finalPanelToken], () => {
   trialResult.value = ''
 }, { deep:true })
 function compareDraft() {
@@ -727,9 +748,10 @@ function compareDraft() {
     trialResult.value='请先确定角色、影画、技能等级和音擎的改动，再单独试算换盘。'
     return
   }
-  if(!props.trialDiscs||!discInput.value.discBuild)return
+  const build = editingDiscs.value ?? discInput.value.discBuild
+  if(!props.trialDiscs || !build)return
   try{
-    const {before,after}=props.trialDiscs(discInput.value.discBuild)
+    const {before,after}=props.trialDiscs(build)
     const diff=after-before
     trialResult.value='当前流程总伤（角色配置） '+before.toLocaleString()+' → '+after.toLocaleString()+'（'+(diff>0?'+':'')+diff.toLocaleString()+'）'
   }catch(e){trialResult.value=e instanceof Error?e.message:String(e)}
@@ -1024,7 +1046,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
             </div>
           </div>
           <div class="tab-grid-wrap">
-            <p v-if="individual" class="empty-hint">逐盘录入中，套装由各盘件数决定。请在面板页更换单盘。</p>
+            <p v-if="individual" class="empty-hint">逐盘录入中，套装由各盘件数决定。{{ arcade ? '在「面板」页点「调整驱动盘」即可换盘。' : '请在面板页更换单盘。' }}</p>
             <div v-else class="disc-stack">
               <div v-show="!arcade || activeDiscSet === 'four'" class="disc-col">
                 <header class="disc-col-header">
@@ -1170,12 +1192,18 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                   :team="teamSlots" :active="activeSlot" :agents="agents" />
                 <DriveDiscEditor v-model="buildDraft" :arcade="arcade" :sets="driveDiscs" :four="selected.fourPieceId"
                   :two="selected.twoPieceId" :elemental="draftAffixMains.slot5MainStat === 'dmgBonus'">
-                  <template v-if="arcade && individual && open" #inventory>
-                    <DiscInventoryPicker v-model="buildDraft" arcade :sets="driveDiscs"
-                      :team="teamSlots" :active="activeSlot" :agents="agents" />
+                  <template v-if="arcade && individual" #actions>
+                    <button type="button" class="adjust-discs" @click="adjustDiscs">调整驱动盘</button>
+                  </template>
+                  <template v-if="arcade && individual" #overview>
+                    <ArcadeDiscSummary :pieces="buildDraft.pieces" :sets="driveDiscs" :summary="discAffixes" />
                   </template>
                 </DriveDiscEditor>
-                <div v-if="individual && trialDiscs">
+                <ArcadeDiscAdjust v-if="arcade && individual && editingDiscs" v-model="editingDiscs"
+                  :sets="driveDiscs" :team="teamSlots" :active="activeSlot" :agents="agents"
+                  :issue="editingDiscIssue" :can-compare="!!trialDiscs" :result="trialResult"
+                  @compare="compareDraft" @close="editingDiscs = undefined" @finish="finishDiscAdjustment" />
+                <div v-if="!arcade && individual && trialDiscs">
                   <button type="button" class="entry-mode-tab" :disabled="!!discIssue" @click="compareDraft">试算换盘</button>
                   <span role="status"> {{trialResult}}</span>
                 </div>
