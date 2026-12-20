@@ -1,0 +1,829 @@
+{
+  "id": 1631,
+  "name": "赛维里安",
+  "code_name": "Severian",
+  "rarity": 4,
+  "weapon_type": {"1":"强攻"},
+  "element_type": {"204":"风属性"},
+  "stats": {
+    "armor": 0,
+    "armor_growth": 0,
+    "attack": 134,
+    "attack_growth": 82119,
+    "avatar_piece_id": 5631,
+    "break_stun": 94,
+    "crit": 500,
+    "crit_damage": 5000,
+    "crit_dmg_res": 0,
+    "crit_res": 0,
+    "defence": 49,
+    "defence_growth": 66203,
+    "element_abnormal_power": 91,
+    "element_mystery": 90,
+    "endurance": 0,
+    "hp_growth": 853932,
+    "hp_max": 629,
+    "pen_delta": 0,
+    "pen_rate": 0,
+    "rbl": 1,
+    "rbl_correction_factor": 10000,
+    "rbl_probability": 0,
+    "shield": 0,
+    "shield_growth": 0,
+    "sp_bar_point": 120,
+    "sp_recover": 120,
+    "stun": 0,
+    "tags": ["Severian","Cut","Wind","Male","Camp7","Size3","AidTypeParry","Severian","EtherEyesSize2"],
+    "rp_max": 0,
+    "rp_recover": 0,
+    "ep_max": 0,
+    "ep_recover": 0,
+    "sharp_critical_damage": 0
+  },
+  "extra_level": {
+    "1": {"max_level":15,"extra":{"12101":{"prop":12101,"name":"基础攻击力","format":"{0:0.#}","value":0},"21101":{"prop":21101,"name":"暴击伤害","format":"{0:0.#%}","value":960}}},
+    "2": {"max_level":25,"extra":{"12101":{"prop":12101,"name":"基础攻击力","format":"{0:0.#}","value":25},"21101":{"prop":21101,"name":"暴击伤害","format":"{0:0.#%}","value":960}}},
+    "3": {"max_level":35,"extra":{"12101":{"prop":12101,"name":"基础攻击力","format":"{0:0.#}","value":25},"21101":{"prop":21101,"name":"暴击伤害","format":"{0:0.#%}","value":1920}}},
+    "4": {"max_level":45,"extra":{"12101":{"prop":12101,"name":"基础攻击力","format":"{0:0.#}","value":50},"21101":{"prop":21101,"name":"暴击伤害","format":"{0:0.#%}","value":1920}}},
+    "5": {"max_level":55,"extra":{"12101":{"prop":12101,"name":"基础攻击力","format":"{0:0.#}","value":50},"21101":{"prop":21101,"name":"暴击伤害","format":"{0:0.#%}","value":2880}}},
+    "6": {"max_level":60,"extra":{"12101":{"prop":12101,"name":"基础攻击力","format":"{0:0.#}","value":75},"21101":{"prop":21101,"name":"暴击伤害","format":"{0:0.#%}","value":2880}}}
+  },
+  "level": {
+    "1": {"hp_max":0,"attack":0,"defence":0,"level_max":10,"level_min":0},
+    "2": {"hp_max":432,"attack":48,"defence":33,"level_max":20,"level_min":10},
+    "3": {"hp_max":864,"attack":96,"defence":67,"level_max":30,"level_min":20},
+    "4": {"hp_max":1296,"attack":144,"defence":100,"level_max":40,"level_min":30},
+    "5": {"hp_max":1727,"attack":192,"defence":134,"level_max":50,"level_min":40},
+    "6": {"hp_max":2159,"attack":240,"defence":167,"level_max":60,"level_min":50}
+  },
+  "skill": {
+    "basic": {
+      "description": [
+        {"name":"普通攻击：疾锋"},
+        {"name":"普通攻击：烈旋"},
+        {"name":"普通攻击：苍风影猎"},
+        {
+          "name": "普通攻击：疾锋",
+          "param": [
+            {
+              "name": "一段伤害倍率",
+              "desc": "{Skill:1631001, Prop:1001}",
+              "param": {
+                "1631001": {
+                  "main": 6540,
+                  "growth": 600,
+                  "damage_percentage": 6540,
+                  "damage_percentage_growth": 600,
+                  "stun_ratio": 2680,
+                  "stun_ratio_growth": 130,
+                  "sp_recovery": 11770,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "二段伤害倍率",
+              "desc": "{Skill:1631002, Prop:1001}",
+              "param": {
+                "1631002": {
+                  "main": 10660,
+                  "growth": 970,
+                  "damage_percentage": 10660,
+                  "damage_percentage_growth": 970,
+                  "stun_ratio": 4960,
+                  "stun_ratio_growth": 230,
+                  "sp_recovery": 20400,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "三段伤害倍率",
+              "desc": "{Skill:1631003, Prop:1001}",
+              "param": {
+                "1631003": {
+                  "main": 17800,
+                  "growth": 1620,
+                  "damage_percentage": 17800,
+                  "damage_percentage_growth": 1620,
+                  "stun_ratio": 8900,
+                  "stun_ratio_growth": 410,
+                  "sp_recovery": 35330,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "四段伤害倍率",
+              "desc": "{Skill:1631004, Prop:1001}",
+              "param": {
+                "1631004": {
+                  "main": 24160,
+                  "growth": 2200,
+                  "damage_percentage": 24160,
+                  "damage_percentage_growth": 2200,
+                  "stun_ratio": 12840,
+                  "stun_ratio_growth": 590,
+                  "sp_recovery": 49510,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "四段极限闪避成功时伤害倍率",
+              "desc": "{Skill:1631020, Prop:1001}",
+              "param": {
+                "1631020": {
+                  "main": 33820,
+                  "growth": 3080,
+                  "damage_percentage": 33820,
+                  "damage_percentage_growth": 3080,
+                  "stun_ratio": 13390,
+                  "stun_ratio_growth": 610,
+                  "sp_recovery": 43820,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "一段失衡倍率",
+              "desc": "{Skill:1631001, Prop:1002}",
+              "param": {
+                "1631001": {
+                  "main": 2680,
+                  "growth": 130,
+                  "damage_percentage": 6540,
+                  "damage_percentage_growth": 600,
+                  "stun_ratio": 2680,
+                  "stun_ratio_growth": 130,
+                  "sp_recovery": 11770,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "二段失衡倍率",
+              "desc": "{Skill:1631002, Prop:1002}",
+              "param": {
+                "1631002": {
+                  "main": 4960,
+                  "growth": 230,
+                  "damage_percentage": 10660,
+                  "damage_percentage_growth": 970,
+                  "stun_ratio": 4960,
+                  "stun_ratio_growth": 230,
+                  "sp_recovery": 20400,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "三段失衡倍率",
+              "desc": "{Skill:1631003, Prop:1002}",
+              "param": {
+                "1631003": {
+                  "main": 8900,
+                  "growth": 410,
+                  "damage_percentage": 17800,
+                  "damage_percentage_growth": 1620,
+                  "stun_ratio": 8900,
+                  "stun_ratio_growth": 410,
+                  "sp_recovery": 35330,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "四段失衡倍率",
+              "desc": "{Skill:1631004, Prop:1002}",
+              "param": {
+                "1631004": {
+                  "main": 12840,
+                  "growth": 590,
+                  "damage_percentage": 24160,
+                  "damage_percentage_growth": 2200,
+                  "stun_ratio": 12840,
+                  "stun_ratio_growth": 590,
+                  "sp_recovery": 49510,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "四段极限闪避成功时失衡倍率",
+              "desc": "{Skill:1631020, Prop:1002}",
+              "param": {
+                "1631020": {
+                  "main": 13390,
+                  "growth": 610,
+                  "damage_percentage": 33820,
+                  "damage_percentage_growth": 3080,
+                  "stun_ratio": 13390,
+                  "stun_ratio_growth": 610,
+                  "sp_recovery": 43820,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "普通攻击：烈旋",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1631005, Prop:1001}",
+              "param": {
+                "1631005": {
+                  "main": 33820,
+                  "growth": 3080,
+                  "damage_percentage": 33820,
+                  "damage_percentage_growth": 3080,
+                  "stun_ratio": 13390,
+                  "stun_ratio_growth": 610,
+                  "sp_recovery": 43820,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1631005, Prop:1002}",
+              "param": {
+                "1631005": {
+                  "main": 13390,
+                  "growth": 610,
+                  "damage_percentage": 33820,
+                  "damage_percentage_growth": 3080,
+                  "stun_ratio": 13390,
+                  "stun_ratio_growth": 610,
+                  "sp_recovery": 43820,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "普通攻击：苍风影猎",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1631006, Prop:1001}",
+              "param": {
+                "1631006": {
+                  "main": 202770,
+                  "growth": 18440,
+                  "damage_percentage": 202770,
+                  "damage_percentage_growth": 18440,
+                  "stun_ratio": 31170,
+                  "stun_ratio_growth": 1420,
+                  "sp_recovery": 51000,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1631006, Prop:1002}",
+              "param": {
+                "1631006": {
+                  "main": 31170,
+                  "growth": 1420,
+                  "damage_percentage": 202770,
+                  "damage_percentage_growth": 18440,
+                  "stun_ratio": 31170,
+                  "stun_ratio_growth": 1420,
+                  "sp_recovery": 51000,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "dodge": {
+      "description": [
+        {"name":"闪避：飘折"},
+        {"name":"冲刺攻击：凛袭"},
+        {"name":"闪避反击：梢杀"},
+        {"name":"闪避：写意"},
+        {
+          "name": "冲刺攻击：凛袭",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1631010, Prop:1001}",
+              "param": {
+                "1631010": {
+                  "main": 10740,
+                  "growth": 980,
+                  "damage_percentage": 10740,
+                  "damage_percentage_growth": 980,
+                  "stun_ratio": 4220,
+                  "stun_ratio_growth": 200,
+                  "sp_recovery": 13810,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1631010, Prop:1002}",
+              "param": {
+                "1631010": {
+                  "main": 4220,
+                  "growth": 200,
+                  "damage_percentage": 10740,
+                  "damage_percentage_growth": 980,
+                  "stun_ratio": 4220,
+                  "stun_ratio_growth": 200,
+                  "sp_recovery": 13810,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "闪避反击：梢杀",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1631011, Prop:1001}",
+              "param": {
+                "1631011": {
+                  "main": 30690,
+                  "growth": 2790,
+                  "damage_percentage": 30690,
+                  "damage_percentage_growth": 2790,
+                  "stun_ratio": 21090,
+                  "stun_ratio_growth": 960,
+                  "sp_recovery": 33020,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1631011, Prop:1002}",
+              "param": {
+                "1631011": {
+                  "main": 21090,
+                  "growth": 960,
+                  "damage_percentage": 30690,
+                  "damage_percentage_growth": 2790,
+                  "stun_ratio": 21090,
+                  "stun_ratio_growth": 960,
+                  "sp_recovery": 33020,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "special": {
+      "description": [
+        {"name":"特殊技：瞬风斩破"},
+        {"name":"强化特殊技：瞬风裂毁"},
+        {
+          "name": "特殊技：瞬风斩破",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1631007, Prop:1001}",
+              "param": {
+                "1631007": {
+                  "main": 5840,
+                  "growth": 540,
+                  "damage_percentage": 5840,
+                  "damage_percentage_growth": 540,
+                  "stun_ratio": 4590,
+                  "stun_ratio_growth": 210,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1631007, Prop:1002}",
+              "param": {
+                "1631007": {
+                  "main": 4590,
+                  "growth": 210,
+                  "damage_percentage": 5840,
+                  "damage_percentage_growth": 540,
+                  "stun_ratio": 4590,
+                  "stun_ratio_growth": 210,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "强化特殊技：瞬风裂毁",
+          "param": [
+            {
+              "name": "组合技伤害倍率",
+              "desc": "{Skill:1631008, Prop:1001}",
+              "param": {
+                "1631008": {
+                  "main": 56600,
+                  "growth": 5150,
+                  "damage_percentage": 56600,
+                  "damage_percentage_growth": 5150,
+                  "stun_ratio": 36930,
+                  "stun_ratio_growth": 1680,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "组合技失衡倍率",
+              "desc": "{Skill:1631008, Prop:1002}",
+              "param": {
+                "1631008": {
+                  "main": 36930,
+                  "growth": 1680,
+                  "damage_percentage": 56600,
+                  "damage_percentage_growth": 5150,
+                  "stun_ratio": 36930,
+                  "stun_ratio_growth": 1680,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {"name":"组合技能量消耗","desc":"40点"},
+            {
+              "name": "风刃最大伤害倍率",
+              "desc": "{Skill:1631009, Prop:1001}",
+              "param": {
+                "1631009": {
+                  "main": 40920,
+                  "growth": 3720,
+                  "damage_percentage": 40920,
+                  "damage_percentage_growth": 3720,
+                  "stun_ratio": 25490,
+                  "stun_ratio_growth": 1160,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "风刃最大失衡倍率",
+              "desc": "{Skill:1631009, Prop:1002}",
+              "param": {
+                "1631009": {
+                  "main": 25490,
+                  "growth": 1160,
+                  "damage_percentage": 40920,
+                  "damage_percentage_growth": 3720,
+                  "stun_ratio": 25490,
+                  "stun_ratio_growth": 1160,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {"name":"风刃最大能量消耗","desc":"40点"}
+          ]
+        }
+      ]
+    },
+    "chain": {
+      "description": [
+        {"name":"连携技：冽刃收割"},
+        {"name":"终结技：戮灭的风灾"},
+        {
+          "name": "连携技：冽刃收割",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1631012, Prop:1001}",
+              "param": {
+                "1631012": {
+                  "main": 87140,
+                  "growth": 7930,
+                  "damage_percentage": 87140,
+                  "damage_percentage_growth": 7930,
+                  "stun_ratio": 24580,
+                  "stun_ratio_growth": 1120,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1631012, Prop:1002}",
+              "param": {
+                "1631012": {
+                  "main": 24580,
+                  "growth": 1120,
+                  "damage_percentage": 87140,
+                  "damage_percentage_growth": 7930,
+                  "stun_ratio": 24580,
+                  "stun_ratio_growth": 1120,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "终结技：戮灭的风灾",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1631013, Prop:1001}",
+              "param": {
+                "1631013": {
+                  "main": 267640,
+                  "growth": 24340,
+                  "damage_percentage": 267640,
+                  "damage_percentage_growth": 24340,
+                  "stun_ratio": 34840,
+                  "stun_ratio_growth": 1590,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1631013, Prop:1002}",
+              "param": {
+                "1631013": {
+                  "main": 34840,
+                  "growth": 1590,
+                  "damage_percentage": 267640,
+                  "damage_percentage_growth": 24340,
+                  "stun_ratio": 34840,
+                  "stun_ratio_growth": 1590,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "assist": {
+      "description": [
+        {"name":"快速支援：火线调令"},
+        {"name":"招架支援：寻衅禁止"},
+        {"name":"支援突击：以戈止戈"},
+        {"name":"登场技：清场时刻"},
+        {
+          "name": "快速支援：火线调令",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1631014, Prop:1001}",
+              "param": {
+                "1631014": {
+                  "main": 6420,
+                  "growth": 590,
+                  "damage_percentage": 6420,
+                  "damage_percentage_growth": 590,
+                  "stun_ratio": 5050,
+                  "stun_ratio_growth": 230,
+                  "sp_recovery": 16510,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1631014, Prop:1002}",
+              "param": {
+                "1631014": {
+                  "main": 5050,
+                  "growth": 230,
+                  "damage_percentage": 6420,
+                  "damage_percentage_growth": 590,
+                  "stun_ratio": 5050,
+                  "stun_ratio_growth": 230,
+                  "sp_recovery": 16510,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "招架支援：寻衅禁止",
+          "param": [
+            {
+              "name": "轻招架失衡倍率",
+              "desc": "{Skill:1631015, Prop:1002}",
+              "param": {
+                "1631015": {
+                  "main": 27130,
+                  "growth": 1240,
+                  "damage_percentage": 0,
+                  "damage_percentage_growth": 0,
+                  "stun_ratio": 27130,
+                  "stun_ratio_growth": 1240,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "重招架失衡倍率",
+              "desc": "{Skill:1631016, Prop:1002}",
+              "param": {
+                "1631016": {
+                  "main": 34280,
+                  "growth": 1560,
+                  "damage_percentage": 0,
+                  "damage_percentage_growth": 0,
+                  "stun_ratio": 34280,
+                  "stun_ratio_growth": 1560,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "连续招架失衡倍率",
+              "desc": "{Skill:1631017, Prop:1002}",
+              "param": {
+                "1631017": {
+                  "main": 16680,
+                  "growth": 760,
+                  "damage_percentage": 0,
+                  "damage_percentage_growth": 0,
+                  "stun_ratio": 16680,
+                  "stun_ratio_growth": 760,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "支援突击：以戈止戈",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1631018, Prop:1001}",
+              "param": {
+                "1631018": {
+                  "main": 36470,
+                  "growth": 3320,
+                  "damage_percentage": 36470,
+                  "damage_percentage_growth": 3320,
+                  "stun_ratio": 24430,
+                  "stun_ratio_growth": 1120,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1631018, Prop:1002}",
+              "param": {
+                "1631018": {
+                  "main": 24430,
+                  "growth": 1120,
+                  "damage_percentage": 36470,
+                  "damage_percentage_growth": 3320,
+                  "stun_ratio": 24430,
+                  "stun_ratio_growth": 1120,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "登场技：清场时刻",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1631019, Prop:1001}",
+              "param": {
+                "1631019": {
+                  "main": 15410,
+                  "growth": 1410,
+                  "damage_percentage": 15410,
+                  "damage_percentage_growth": 1410,
+                  "stun_ratio": 6060,
+                  "stun_ratio_growth": 280,
+                  "sp_recovery": 39620,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1631019, Prop:1002}",
+              "param": {
+                "1631019": {
+                  "main": 6060,
+                  "growth": 280,
+                  "damage_percentage": 15410,
+                  "damage_percentage_growth": 1410,
+                  "stun_ratio": 6060,
+                  "stun_ratio_growth": 280,
+                  "sp_recovery": 39620,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

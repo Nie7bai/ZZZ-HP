@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test --test-concurrency=4 \"scripts/*.test.mjs\"",
+    "test:nanoka": "node --test \"scripts/nanoka-*.test.mjs\"",
+    "test:nanoka:replay": "node scripts/replay-nanoka.mjs",
     "start": "node src/app.js",
     "migrate:skill-multiplier": "node scripts/migrate-skill-multiplier-format.mjs",
     "migrate:skill-multiplier:write": "node scripts/migrate-skill-multiplier-format.mjs --write",

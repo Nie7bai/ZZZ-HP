@@ -7,16 +7,11 @@
  * **本文件不连库、不写库**：抽取/映射/合并全是纯函数；写库计划只喂假对象；
  * `applyBuffItems` / `extractBuffItems` 只测「参数不对时在碰库之前就抛中文错误」。
  *
- * 夹具：开发目录缓存的 nanoka 真实响应（不联网、不进仓库）：
- *   `D:/WB_agent_out/ZZZ-HP/artifacts/nanoka-probe/cache/char-<tag>-<id>.json`
- *   `D:/WB_agent_out/ZZZ-HP/artifacts/nanoka-probe/cache/weapon-<tag>-<id>.json`
- * 缓存不存在时，依赖夹具的用例跳过（可用 `NANOKA_CACHE` 指定目录）。
+ * 真实响应的固定版本样本见 scripts/fixtures/nanoka，缺失时测试失败。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readFixture } from './fixtures/nanoka/index.mjs'
 import {
   ACTION_OPTIONS,
   CONVERT_FROM_OPTIONS,
@@ -79,19 +74,6 @@ import { normalizeBuffScopes, normalizeEffectList } from '../src/services/calcul
 import { buildAffixEffectTemplate } from '../src/utils/affixEffectTemplate.js'
 import nanokaBuffRoutes from '../src/routes/nanokaBuffRoutes.js'
 import { requireAdmin } from '../src/middleware/requireAdmin.js'
-
-const here = path.dirname(fileURLToPath(import.meta.url))
-const CACHE =
-  process.env.NANOKA_CACHE ?? path.resolve(here, '../../../../ZZZ-HP/artifacts/nanoka-probe/cache')
-const cacheNames = fs.existsSync(CACHE) ? fs.readdirSync(CACHE) : []
-const SKIP = cacheNames.length ? false : `未找到 nanoka 缓存夹具：${CACHE}`
-
-/** 夹具文件名带 build tag（`char-3.3.12_19566749-1041.json`），tag 会变 → 按前缀 + id 找 */
-function readFixture(prefix, id) {
-  const name = cacheNames.find((f) => f.startsWith(`${prefix}-`) && f.endsWith(`-${id}.json`))
-  assert.ok(name, `缺少夹具 ${prefix}-*-${id}.json（${CACHE}）`)
-  return JSON.parse(fs.readFileSync(path.join(CACHE, name), 'utf8'))
-}
 
 /** 造一条关键字（9 槽位**不许缺格**） */
 function keyword(overrides = {}) {
@@ -1343,7 +1325,7 @@ function keywordEffects(item) {
   return (item?.effects ?? []).filter((effect) => effect.recorded)
 }
 
-test('1041「11号」：关键字 → 增益（招式限定 / 叠层 / 无视抗性 / 废原文）', { skip: SKIP }, () => {
+test('1041「11号」：关键字 → 增益（招式限定 / 叠层 / 无视抗性 / 废原文）', () => {
   const detail = readFixture('char', '1041')
   const result = extractAgentBuffItems({ detail, nanokaId: '1041', anchors: [] })
   const items = itemsOf(result)
@@ -1424,7 +1406,7 @@ test('1041「11号」：关键字 → 增益（招式限定 / 叠层 / 无视抗
   assert.ok(counts.wasteClauses > 0)
 })
 
-test('1641「菲欧妮」：转模条（异常掌控 → 暴击率）与无视防御', { skip: SKIP }, () => {
+test('1641「菲欧妮」：转模条（异常掌控 → 暴击率）与无视防御', () => {
   const detail = readFixture('char', '1641')
   const result = extractAgentBuffItems({ detail, nanokaId: '1641', anchors: [] })
   const items = itemsOf(result)
@@ -1458,7 +1440,7 @@ test('1641「菲欧妮」：转模条（异常掌控 → 暴击率）与无视�
   assert.equal(reduceDefense.layerC.value, 40)
 })
 
-test('14164「涅槃初翎」：精炼 1–5 各自成档（精通 90→126 / 增伤 40→56）', { skip: SKIP }, () => {
+test('14164「涅槃初翎」：精炼 1–5 各自成档（精通 90→126 / 增伤 40→56）', () => {
   const detail = readFixture('weapon', '14164')
   const result = extractWengineBuffItems({ detail, nanokaId: '14164', anchors: [] })
   const items = itemsOf(result)

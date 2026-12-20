@@ -1,0 +1,1069 @@
+{
+  "id": 1041,
+  "name": "「11号」",
+  "code_name": "Soldier 11",
+  "rarity": 4,
+  "weapon_type": {"1":"强攻"},
+  "element_type": {"201":"火属性"},
+  "stats": {
+    "armor": 0,
+    "armor_growth": 0,
+    "attack": 128,
+    "attack_growth": 77554,
+    "avatar_piece_id": 5041,
+    "break_stun": 93,
+    "crit": 500,
+    "crit_damage": 5000,
+    "crit_dmg_res": 0,
+    "crit_res": 0,
+    "defence": 49,
+    "defence_growth": 66882,
+    "element_abnormal_power": 94,
+    "element_mystery": 93,
+    "endurance": 0,
+    "hp_growth": 837238,
+    "hp_max": 617,
+    "pen_delta": 0,
+    "pen_rate": 0,
+    "rbl": 1,
+    "rbl_correction_factor": 10000,
+    "rbl_probability": 0,
+    "shield": 0,
+    "shield_growth": 0,
+    "sp_bar_point": 120,
+    "sp_recover": 120,
+    "stun": 0,
+    "tags": ["Longinus","Cut","Fire","Female","Camp5","Size2","AidTypeParry","Longinus","EtherEyesSize2"],
+    "rp_max": 0,
+    "rp_recover": 0,
+    "ep_max": 0,
+    "ep_recover": 0,
+    "sharp_critical_damage": 0
+  },
+  "extra_level": {
+    "1": {"max_level":15,"extra":{"12101":{"prop":12101,"name":"基础攻击力","format":"{0:0.#}","value":0},"20101":{"prop":20101,"name":"暴击率","format":"{0:0.#%}","value":480}}},
+    "2": {"max_level":25,"extra":{"12101":{"prop":12101,"name":"基础攻击力","format":"{0:0.#}","value":25},"20101":{"prop":20101,"name":"暴击率","format":"{0:0.#%}","value":480}}},
+    "3": {"max_level":35,"extra":{"12101":{"prop":12101,"name":"基础攻击力","format":"{0:0.#}","value":25},"20101":{"prop":20101,"name":"暴击率","format":"{0:0.#%}","value":960}}},
+    "4": {"max_level":45,"extra":{"12101":{"prop":12101,"name":"基础攻击力","format":"{0:0.#}","value":50},"20101":{"prop":20101,"name":"暴击率","format":"{0:0.#%}","value":960}}},
+    "5": {"max_level":55,"extra":{"12101":{"prop":12101,"name":"基础攻击力","format":"{0:0.#}","value":50},"20101":{"prop":20101,"name":"暴击率","format":"{0:0.#%}","value":1440}}},
+    "6": {"max_level":60,"extra":{"12101":{"prop":12101,"name":"基础攻击力","format":"{0:0.#}","value":75},"20101":{"prop":20101,"name":"暴击率","format":"{0:0.#%}","value":1440}}}
+  },
+  "level": {
+    "1": {"hp_max":0,"attack":0,"defence":0,"level_max":10,"level_min":0},
+    "2": {"hp_max":423,"attack":46,"defence":34,"level_max":20,"level_min":10},
+    "3": {"hp_max":847,"attack":91,"defence":68,"level_max":30,"level_min":20},
+    "4": {"hp_max":1270,"attack":137,"defence":101,"level_max":40,"level_min":30},
+    "5": {"hp_max":1694,"attack":183,"defence":135,"level_max":50,"level_min":40},
+    "6": {"hp_max":2117,"attack":228,"defence":169,"level_max":60,"level_min":50}
+  },
+  "passive": {
+    "level": {
+      "1041501": {
+        "level": 1,
+        "name": ["核心被动：热浪","额外能力：燎原"],
+        "desc": [
+          "「11号」在<color=#FFFFFF>[普通攻击]</color>或<color=#FFFFFF>[冲刺攻击]</color>中触发<color=#FFFFFF>[火力镇压]</color>时，招式造成的伤害提升<color=#2BAD00>35%</color>。",
+          "队伍中存在与自身属性或阵营相同的角色时触发：\n「11号」造成的<color=#FF5521>火属性伤害</color>提升10%，攻击处于失衡状态下的敌人时，该增益效果额外提升22.5%。"
+        ]
+      },
+      "1041502": {
+        "level": 2,
+        "name": ["核心被动：热浪","额外能力：燎原"],
+        "desc": [
+          "「11号」在<color=#FFFFFF>[普通攻击]</color>或<color=#FFFFFF>[冲刺攻击]</color>中触发<color=#FFFFFF>[火力镇压]</color>时，招式造成的伤害提升<color=#2BAD00>40.8%</color>。",
+          "队伍中存在与自身属性或阵营相同的角色时触发：\n「11号」造成的<color=#FF5521>火属性伤害</color>提升10%，攻击处于失衡状态下的敌人时，该增益效果额外提升22.5%。"
+        ]
+      },
+      "1041503": {
+        "level": 3,
+        "name": ["核心被动：热浪","额外能力：燎原"],
+        "desc": [
+          "「11号」在<color=#FFFFFF>[普通攻击]</color>或<color=#FFFFFF>[冲刺攻击]</color>中触发<color=#FFFFFF>[火力镇压]</color>时，招式造成的伤害提升<color=#2BAD00>46.6%</color>。",
+          "队伍中存在与自身属性或阵营相同的角色时触发：\n「11号」造成的<color=#FF5521>火属性伤害</color>提升10%，攻击处于失衡状态下的敌人时，该增益效果额外提升22.5%。"
+        ]
+      },
+      "1041504": {
+        "level": 4,
+        "name": ["核心被动：热浪","额外能力：燎原"],
+        "desc": [
+          "「11号」在<color=#FFFFFF>[普通攻击]</color>或<color=#FFFFFF>[冲刺攻击]</color>中触发<color=#FFFFFF>[火力镇压]</color>时，招式造成的伤害提升<color=#2BAD00>52.5%</color>。",
+          "队伍中存在与自身属性或阵营相同的角色时触发：\n「11号」造成的<color=#FF5521>火属性伤害</color>提升10%，攻击处于失衡状态下的敌人时，该增益效果额外提升22.5%。"
+        ]
+      },
+      "1041505": {
+        "level": 5,
+        "name": ["核心被动：热浪","额外能力：燎原"],
+        "desc": [
+          "「11号」在<color=#FFFFFF>[普通攻击]</color>或<color=#FFFFFF>[冲刺攻击]</color>中触发<color=#FFFFFF>[火力镇压]</color>时，招式造成的伤害提升<color=#2BAD00>58.3%</color>。",
+          "队伍中存在与自身属性或阵营相同的角色时触发：\n「11号」造成的<color=#FF5521>火属性伤害</color>提升10%，攻击处于失衡状态下的敌人时，该增益效果额外提升22.5%。"
+        ]
+      },
+      "1041506": {
+        "level": 6,
+        "name": ["核心被动：热浪","额外能力：燎原"],
+        "desc": [
+          "「11号」在<color=#FFFFFF>[普通攻击]</color>或<color=#FFFFFF>[冲刺攻击]</color>中触发<color=#FFFFFF>[火力镇压]</color>时，招式造成的伤害提升<color=#2BAD00>64.1%</color>。",
+          "队伍中存在与自身属性或阵营相同的角色时触发：\n「11号」造成的<color=#FF5521>火属性伤害</color>提升10%，攻击处于失衡状态下的敌人时，该增益效果额外提升22.5%。"
+        ]
+      },
+      "1041507": {
+        "level": 7,
+        "name": ["核心被动：热浪","额外能力：燎原"],
+        "desc": [
+          "「11号」在<color=#FFFFFF>[普通攻击]</color>或<color=#FFFFFF>[冲刺攻击]</color>中触发<color=#FFFFFF>[火力镇压]</color>时，招式造成的伤害提升<color=#2BAD00>70%</color>。",
+          "队伍中存在与自身属性或阵营相同的角色时触发：\n「11号」造成的<color=#FF5521>火属性伤害</color>提升10%，攻击处于失衡状态下的敌人时，该增益效果额外提升22.5%。"
+        ]
+      }
+    }
+  },
+  "talent": {
+    "1": {"level":1,"name":"快速升温","desc":"成为接战状态下的当前操作角色时，若「11号」的能量不足40点，则立即回复至80点，50秒内最多触发一次。"},
+    "2": {
+      "level": 2,
+      "name": "高温汇聚",
+      "desc": "触发<color=#FFFFFF>[火力镇压]</color>时，<color=#FFFFFF>[普通攻击]</color>、<color=#FFFFFF>[冲刺攻击]</color>、<color=#FFFFFF>[闪避反击]</color>造成的伤害提升3%，最多叠加12层，持续15秒，每层效果单独结算持续时间。"
+    },
+    "3": {
+      "level": 3,
+      "name": "精锐士兵",
+      "desc": "<color=#FFFFFF>[普通攻击]</color>、<color=#FFFFFF>[闪避]</color>、<color=#FFFFFF>[支援技]</color>、<color=#FFFFFF>[特殊技]</color>、<color=#FFFFFF>[连携技]</color> 技能等级+2"
+    },
+    "4": {
+      "level": 4,
+      "name": "纵情燃烧",
+      "desc": "<color=#FFFFFF>[普通攻击]</color>第一、二、三段或<color=#FFFFFF>[冲刺攻击]</color>发动时，若触发<color=#FFFFFF>[火力镇压]</color>，则在招式发动期间抗打断等级提升，受到的伤害降低18%；<color=#FFFFFF>[普通攻击]</color>第四段发动时，若触发<color=#FFFFFF>[火力镇压]</color>，则在招式发动期间获得无敌效果。"
+    },
+    "5": {
+      "level": 5,
+      "name": "完美士兵",
+      "desc": "<color=#FFFFFF>[普通攻击]</color>、<color=#FFFFFF>[闪避]</color>、<color=#FFFFFF>[支援技]</color>、<color=#FFFFFF>[特殊技]</color>、<color=#FFFFFF>[连携技]</color> 技能等级+2"
+    },
+    "6": {
+      "level": 6,
+      "name": "炽热心流",
+      "desc": "发动<color=#FFFFFF>[强化特殊技]</color>、<color=#FFFFFF>[连携技]</color>或<color=#FFFFFF>[终结技]</color>时，「11号」获得8层充能（上限8层）；触发<color=#FFFFFF>[火力镇压]</color>时，消耗1层充能，使当前招式无视目标25%<color=#FF5521>火属性伤害抗性</color>。"
+    }
+  },
+  "skill": {
+    "basic": {
+      "description": [
+        {"name":"普通攻击：热身火花","desc":"点按 <IconMap:Icon_Normal> 发动：\n向前方进行至多四段的斩击，造成<color=#F0D12B>物理伤害</color>。"},
+        {"name":"普通攻击：火力镇压","desc":"在恰当的时机点按 <IconMap:Icon_Normal> 发动：\n发动更加强力的斩击，造成<color=#FF5521>火属性伤害</color>。"},
+        {
+          "name": "普通攻击：火力镇压",
+          "desc": "在恰当的时机点按 <IconMap:Icon_Normal> 发动：\n发动更加强力的斩击，造成<color=#FF5521>火属性伤害</color>。\n必定触发<color=#FFFFFF>[火力镇压]</color>的状态下，在进攻即将结束时点按 <IconMap:Icon_Normal> 可更快速地衔接至下一段<color=#FFFFFF>[普通攻击]</color>。\n在必定触发<color=#FFFFFF>[火力镇压]</color>的状态下，可解锁第五段<color=#FFFFFF>[普通攻击]</color>，发动<color=#FFFFFF>[连携技]</color>或<color=#FFFFFF>[终结技]</color>时，可强化下一次第五段<color=#FFFFFF>[普通攻击]</color>。强化第五段<color=#FFFFFF>[普通攻击]</color>发动时可消耗当前所有必定触发<color=#FFFFFF>[火力镇压]</color>的次数，每消耗一次造成额外<color=#FF5521>火属性伤害</color>。\n触发<color=#FFFFFF>[极限闪避]</color>后，可保留当前普攻段数持续5秒，发动<color=#FFFFFF>[闪避反击]</color>后点按 <IconMap:Icon_Normal> 可从保留的普攻段数开始发动<color=#FFFFFF>[普通攻击]</color>。"
+        },
+        {
+          "name": "普通攻击:火力迸发",
+          "desc": "长按 <IconMap:Icon_Normal> 发动：<color=#FFFFFF>[普通攻击：火力充能]</color>\n<color=#FFFFFF>[普通攻击：火力充能]</color>发动过程中松开 <IconMap:Icon_Normal> 时发动<color=#FFFFFF>[普通攻击：火力迸发]</color>。\n<color=#FFFFFF>[普通攻击：火力迸发]</color>发动过程中或<color=#FFFFFF>[普通攻击：火力充能]</color>发动瞬间受到敌方攻击时，可触发格挡反击，免疫该次伤害，并额外获得3次必定触发<color=#FFFFFF>[火力镇压]</color>的次数，点按 <IconMap:Icon_Normal> 可衔接至第三段<color=#FFFFFF>[普通攻击]</color>，上限为8次，\n在蓄力过程中拖曳{LAYOUT_CONSOLECONTROLLER#操作杆}{LAYOUT_FALLBACK#摇杆}时，可以发动<color=#FFFFFF>[普通攻击：烈焰奔袭]</color>。"
+        },
+        {
+          "name": "普通攻击：热身火花",
+          "param": [
+            {
+              "name": "一段伤害倍率",
+              "desc": "{Skill:1041001, Prop:1001}",
+              "param": {
+                "1041001": {
+                  "main": 3440,
+                  "growth": 320,
+                  "damage_percentage": 3440,
+                  "damage_percentage_growth": 320,
+                  "stun_ratio": 1720,
+                  "stun_ratio_growth": 80,
+                  "sp_recovery": 5890,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "二段伤害倍率",
+              "desc": "{Skill:1041003, Prop:1001}",
+              "param": {
+                "1041003": {
+                  "main": 4120,
+                  "growth": 380,
+                  "damage_percentage": 4120,
+                  "damage_percentage_growth": 380,
+                  "stun_ratio": 3440,
+                  "stun_ratio_growth": 160,
+                  "sp_recovery": 11770,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "三段伤害倍率",
+              "desc": "{Skill:1041005, Prop:1001}",
+              "param": {
+                "1041005": {
+                  "main": 10280,
+                  "growth": 940,
+                  "damage_percentage": 10280,
+                  "damage_percentage_growth": 940,
+                  "stun_ratio": 8230,
+                  "stun_ratio_growth": 380,
+                  "sp_recovery": 28200,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "四段伤害倍率",
+              "desc": "{Skill:1041007, Prop:1001}",
+              "param": {
+                "1041007": {
+                  "main": 21340,
+                  "growth": 1940,
+                  "damage_percentage": 21340,
+                  "damage_percentage_growth": 1940,
+                  "stun_ratio": 16760,
+                  "stun_ratio_growth": 770,
+                  "sp_recovery": 57440,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "一段失衡倍率",
+              "desc": "{Skill:1041001, Prop:1002}",
+              "param": {
+                "1041001": {
+                  "main": 1720,
+                  "growth": 80,
+                  "damage_percentage": 3440,
+                  "damage_percentage_growth": 320,
+                  "stun_ratio": 1720,
+                  "stun_ratio_growth": 80,
+                  "sp_recovery": 5890,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "二段失衡倍率",
+              "desc": "{Skill:1041003, Prop:1002}",
+              "param": {
+                "1041003": {
+                  "main": 3440,
+                  "growth": 160,
+                  "damage_percentage": 4120,
+                  "damage_percentage_growth": 380,
+                  "stun_ratio": 3440,
+                  "stun_ratio_growth": 160,
+                  "sp_recovery": 11770,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "三段失衡倍率",
+              "desc": "{Skill:1041005, Prop:1002}",
+              "param": {
+                "1041005": {
+                  "main": 8230,
+                  "growth": 380,
+                  "damage_percentage": 10280,
+                  "damage_percentage_growth": 940,
+                  "stun_ratio": 8230,
+                  "stun_ratio_growth": 380,
+                  "sp_recovery": 28200,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "四段失衡倍率",
+              "desc": "{Skill:1041007, Prop:1002}",
+              "param": {
+                "1041007": {
+                  "main": 16760,
+                  "growth": 770,
+                  "damage_percentage": 21340,
+                  "damage_percentage_growth": 1940,
+                  "stun_ratio": 16760,
+                  "stun_ratio_growth": 770,
+                  "sp_recovery": 57440,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "普通攻击：火力镇压",
+          "param": [
+            {
+              "name": "一段伤害倍率",
+              "desc": "{Skill:1041002, Prop:1001}",
+              "param": {
+                "1041002": {
+                  "main": 5510,
+                  "growth": 510,
+                  "damage_percentage": 5510,
+                  "damage_percentage_growth": 510,
+                  "stun_ratio": 1800,
+                  "stun_ratio_growth": 90,
+                  "sp_recovery": 6150,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "二段伤害倍率",
+              "desc": "{Skill:1041004, Prop:1001}",
+              "param": {
+                "1041004": {
+                  "main": 5720,
+                  "growth": 520,
+                  "damage_percentage": 5720,
+                  "damage_percentage_growth": 520,
+                  "stun_ratio": 3360,
+                  "stun_ratio_growth": 160,
+                  "sp_recovery": 11490,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "三段伤害倍率",
+              "desc": "{Skill:1041006, Prop:1001}",
+              "param": {
+                "1041006": {
+                  "main": 13200,
+                  "growth": 1200,
+                  "damage_percentage": 13200,
+                  "damage_percentage_growth": 1200,
+                  "stun_ratio": 7520,
+                  "stun_ratio_growth": 350,
+                  "sp_recovery": 25770,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "四段伤害倍率",
+              "desc": "{Skill:1041008, Prop:1001}",
+              "param": {
+                "1041008": {
+                  "main": 34070,
+                  "growth": 3100,
+                  "damage_percentage": 34070,
+                  "damage_percentage_growth": 3100,
+                  "stun_ratio": 19200,
+                  "stun_ratio_growth": 880,
+                  "sp_recovery": 65810,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "五段伤害倍率",
+              "desc": "{Skill:1041024, Prop:1001}",
+              "param": {
+                "1041024": {
+                  "main": 44170,
+                  "growth": 4020,
+                  "damage_percentage": 44170,
+                  "damage_percentage_growth": 4020,
+                  "stun_ratio": 14530,
+                  "stun_ratio_growth": 670,
+                  "sp_recovery": 49800,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "强化普攻第五段伤害倍率",
+              "desc": "{Skill:1041025, Prop:1001}",
+              "param": {
+                "1041025": {
+                  "main": 44170,
+                  "growth": 4020,
+                  "damage_percentage": 44170,
+                  "damage_percentage_growth": 4020,
+                  "stun_ratio": 14530,
+                  "stun_ratio_growth": 670,
+                  "sp_recovery": 49800,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "强化普攻第五段额外伤害倍率",
+              "desc": "{Skill:1041026, Prop:1001}",
+              "param": {
+                "1041026": {
+                  "main": 8280,
+                  "growth": 760,
+                  "damage_percentage": 8280,
+                  "damage_percentage_growth": 760,
+                  "stun_ratio": 0,
+                  "stun_ratio_growth": 0,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "一段失衡倍率",
+              "desc": "{Skill:1041002, Prop:1002}",
+              "param": {
+                "1041002": {
+                  "main": 1800,
+                  "growth": 90,
+                  "damage_percentage": 5510,
+                  "damage_percentage_growth": 510,
+                  "stun_ratio": 1800,
+                  "stun_ratio_growth": 90,
+                  "sp_recovery": 6150,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "二段失衡倍率",
+              "desc": "{Skill:1041004, Prop:1002}",
+              "param": {
+                "1041004": {
+                  "main": 3360,
+                  "growth": 160,
+                  "damage_percentage": 5720,
+                  "damage_percentage_growth": 520,
+                  "stun_ratio": 3360,
+                  "stun_ratio_growth": 160,
+                  "sp_recovery": 11490,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "三段失衡倍率",
+              "desc": "{Skill:1041006, Prop:1002}",
+              "param": {
+                "1041006": {
+                  "main": 7520,
+                  "growth": 350,
+                  "damage_percentage": 13200,
+                  "damage_percentage_growth": 1200,
+                  "stun_ratio": 7520,
+                  "stun_ratio_growth": 350,
+                  "sp_recovery": 25770,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "四段失衡倍率",
+              "desc": "{Skill:1041008, Prop:1002}",
+              "param": {
+                "1041008": {
+                  "main": 19200,
+                  "growth": 880,
+                  "damage_percentage": 34070,
+                  "damage_percentage_growth": 3100,
+                  "stun_ratio": 19200,
+                  "stun_ratio_growth": 880,
+                  "sp_recovery": 65810,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "五段失衡倍率",
+              "desc": "{Skill:1041024, Prop:1002}",
+              "param": {
+                "1041024": {
+                  "main": 14530,
+                  "growth": 670,
+                  "damage_percentage": 44170,
+                  "damage_percentage_growth": 4020,
+                  "stun_ratio": 14530,
+                  "stun_ratio_growth": 670,
+                  "sp_recovery": 49800,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "强化普攻第五段失衡倍率",
+              "desc": "{Skill:1041025, Prop:1002}",
+              "param": {
+                "1041025": {
+                  "main": 14530,
+                  "growth": 670,
+                  "damage_percentage": 44170,
+                  "damage_percentage_growth": 4020,
+                  "stun_ratio": 14530,
+                  "stun_ratio_growth": 670,
+                  "sp_recovery": 49800,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "普通攻击:火力迸发",
+          "param": [
+            {
+              "name": "普通攻击:火力迸发伤害倍率",
+              "desc": "{Skill:1041027, Prop:1001}",
+              "param": {
+                "1041027": {
+                  "main": 9410,
+                  "growth": 860,
+                  "damage_percentage": 9410,
+                  "damage_percentage_growth": 860,
+                  "stun_ratio": 3070,
+                  "stun_ratio_growth": 140,
+                  "sp_recovery": 10510,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "普通攻击:火力迸发失衡倍率",
+              "desc": "{Skill:1041027, Prop:1002}",
+              "param": {
+                "1041027": {
+                  "main": 3070,
+                  "growth": 140,
+                  "damage_percentage": 9410,
+                  "damage_percentage_growth": 860,
+                  "stun_ratio": 3070,
+                  "stun_ratio_growth": 140,
+                  "sp_recovery": 10510,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "dodge": {
+      "description": [
+        {"name":"闪避：退火","desc":"点按 <IconMap:Icon_Evade> 发动：\n快速的冲刺闪避；\n招式发动期间拥有无敌效果。"},
+        {"name":"冲刺攻击：炽火","desc":"闪避时，点按 <IconMap:Icon_Normal> 发动：\n向前方进行斩击，造成<color=#F0D12B>物理伤害</color>。"},
+        {"name":"冲刺攻击：火力镇压","desc":"闪避时，点按 <IconMap:Icon_Normal> 发动：\n向前方进行斩击，造成<color=#FF5521>火属性伤害</color>。"},
+        {"name":"闪避反击：逆火","desc":"触发<color=#FFFFFF>[极限闪避]</color>后，点按 <IconMap:Icon_Normal> 发动：\n对前方敌人发动强力斩击，造成大量<color=#FF5521>火属性伤害</color>；\n招式发动期间拥有无敌效果。"},
+        {
+          "name": "冲刺攻击：炽火",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1041012, Prop:1001}",
+              "param": {
+                "1041012": {
+                  "main": 6830,
+                  "growth": 630,
+                  "damage_percentage": 6830,
+                  "damage_percentage_growth": 630,
+                  "stun_ratio": 3420,
+                  "stun_ratio_growth": 160,
+                  "sp_recovery": 11710,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1041012, Prop:1002}",
+              "param": {
+                "1041012": {
+                  "main": 3420,
+                  "growth": 160,
+                  "damage_percentage": 6830,
+                  "damage_percentage_growth": 630,
+                  "stun_ratio": 3420,
+                  "stun_ratio_growth": 160,
+                  "sp_recovery": 11710,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "冲刺攻击：火力镇压",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1041013, Prop:1001}",
+              "param": {
+                "1041013": {
+                  "main": 7880,
+                  "growth": 720,
+                  "damage_percentage": 7880,
+                  "damage_percentage_growth": 720,
+                  "stun_ratio": 7880,
+                  "stun_ratio_growth": 360,
+                  "sp_recovery": 27010,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1041013, Prop:1002}",
+              "param": {
+                "1041013": {
+                  "main": 7880,
+                  "growth": 360,
+                  "damage_percentage": 7880,
+                  "damage_percentage_growth": 720,
+                  "stun_ratio": 7880,
+                  "stun_ratio_growth": 360,
+                  "sp_recovery": 27010,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "闪避反击：逆火",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1041015, Prop:1001}",
+              "param": {
+                "1041015": {
+                  "main": 26200,
+                  "growth": 2390,
+                  "damage_percentage": 26200,
+                  "damage_percentage_growth": 2390,
+                  "stun_ratio": 22580,
+                  "stun_ratio_growth": 1030,
+                  "sp_recovery": 41400,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1041015, Prop:1002}",
+              "param": {
+                "1041015": {
+                  "main": 22580,
+                  "growth": 1030,
+                  "damage_percentage": 26200,
+                  "damage_percentage_growth": 2390,
+                  "stun_ratio": 22580,
+                  "stun_ratio_growth": 1030,
+                  "sp_recovery": 41400,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "special": {
+      "description": [
+        {"name":"特殊技：烈火","desc":"点按 <IconMap:Icon_Special> 发动：\n向身周进行斩击，造成<color=#FF5521>火属性伤害</color>；\n招式发动期间抗打断等级提升。"},
+        {
+          "name": "强化特殊技：盛燃烈火",
+          "desc": "能量足够时，点按 <IconMap:Icon_SpecialReady> 发动：\n向身周进行强力斩击，造成大量<color=#FF5521>火属性伤害</color>；\n招式发动期间拥有无敌效果；\n招式发动后，<color=#FFFFFF>[普通攻击]</color>和<color=#FFFFFF>[冲刺攻击]</color>必定触发<color=#FFFFFF>[火力镇压]</color>，最多持续30秒或触发8次。"
+        },
+        {
+          "name": "强化特殊技：盛燃烈火",
+          "desc": "能量足够时，点按 <IconMap:Icon_SpecialReady> 发动：\n向身周进行强力斩击，造成大量<color=#FF5521>火属性伤害</color>；\n招式发动期间拥有无敌效果；\n招式发动后，<color=#FFFFFF>[普通攻击]</color>和<color=#FFFFFF>[冲刺攻击]</color>必定触发<color=#FFFFFF>[火力镇压]</color>，最多持续30秒或触发8次。\n招式发动后，点击 <IconMap:Icon_Normal> 可直接衔接至第四段<color=#FFFFFF>[普通攻击]</color>。\n招式发动后，将进入<color=#FFFFFF>[戒备姿态]</color>；在<color=#FFFFFF>[戒备姿态]</color>下，若<color=#FFFFFF>[普通攻击]</color>期间受到敌人攻击，会发动<color=#FFFFFF>[普通攻击：火力充能]</color>格挡此次攻击，随后发动<color=#FFFFFF>[普通攻击：火力迸发]</color>，在<color=#FFFFFF>[普通攻击：火力迸发]</color>发动后点按 <IconMap:Icon_Normal> 可从保留的普攻段数开始发动<color=#FFFFFF>[普通攻击]</color>。"
+        },
+        {
+          "name": "特殊技：烈火",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1041010, Prop:1001}",
+              "param": {
+                "1041010": {
+                  "main": 5260,
+                  "growth": 480,
+                  "damage_percentage": 5260,
+                  "damage_percentage_growth": 480,
+                  "stun_ratio": 5260,
+                  "stun_ratio_growth": 240,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1041010, Prop:1002}",
+              "param": {
+                "1041010": {
+                  "main": 5260,
+                  "growth": 240,
+                  "damage_percentage": 5260,
+                  "damage_percentage_growth": 480,
+                  "stun_ratio": 5260,
+                  "stun_ratio_growth": 240,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "强化特殊技：盛燃烈火",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1041011, Prop:1001}",
+              "param": {
+                "1041011": {
+                  "main": 67500,
+                  "growth": 6140,
+                  "damage_percentage": 67500,
+                  "damage_percentage_growth": 6140,
+                  "stun_ratio": 54350,
+                  "stun_ratio_growth": 2480,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1041011, Prop:1002}",
+              "param": {
+                "1041011": {
+                  "main": 54350,
+                  "growth": 2480,
+                  "damage_percentage": 67500,
+                  "damage_percentage_growth": 6140,
+                  "stun_ratio": 54350,
+                  "stun_ratio_growth": 2480,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {"name":"能量消耗","desc":"80点"}
+          ]
+        }
+      ]
+    },
+    "chain": {
+      "description": [
+        {
+          "name": "连携技：昂扬烈焰",
+          "desc": "触发<color=#FFFFFF>[连携技]</color>时，选择对应角色发动：\n对前方小范围敌人进行强力上挑斩击，造成大量<color=#FF5521>火属性伤害</color>；\n招式发动期间拥有无敌效果；\n招式发动后，<color=#FFFFFF>[普通攻击]</color>和<color=#FFFFFF>[冲刺攻击]</color>必定触发<color=#FFFFFF>[火力镇压]</color>，最多持续30秒或触发8次。"
+        },
+        {
+          "name": "连携技：昂扬烈焰",
+          "desc": "触发<color=#FFFFFF>[连携技]</color>时，选择对应角色发动：\n对前方小范围敌人进行强力上挑斩击，造成大量<color=#FF5521>火属性伤害</color>；\n招式发动期间拥有无敌效果；\n招式发动后，<color=#FFFFFF>[普通攻击]</color>和<color=#FFFFFF>[冲刺攻击]</color>必定触发<color=#FFFFFF>[火力镇压]</color>，最多持续30秒或触发8次。\n招式发动后，点击 <IconMap:Icon_Normal> 可直接衔接至第四段<color=#FFFFFF>[普通攻击]</color>。 \n招式发动后，将进入<color=#FFFFFF>[戒备姿态]</color>；在<color=#FFFFFF>[戒备姿态]</color>下，若<color=#FFFFFF>[普通攻击]</color>期间受到敌人攻击，会发动<color=#FFFFFF>[普通攻击：火力充能]</color>格挡此次攻击，随后发动<color=#FFFFFF>[普通攻击：火力迸发]</color>，在<color=#FFFFFF>[普通攻击：火力迸发]</color>发动后点按 <IconMap:Icon_Normal> 可从保留的普攻段数开始发动<color=#FFFFFF>[普通攻击]</color>。"
+        },
+        {
+          "name": "终结技：轰鸣烈焰",
+          "desc": "喧响等级达到<color=#FFFFFF>[极]</color>时，点按 <IconMap:Icon_UltimateReady> 发动：\n对前方小范围敌人进行强力上挑斩击，造成大量<color=#FF5521>火属性伤害</color>；\n招式发动期间拥有无敌效果；\n招式发动后，<color=#FFFFFF>[普通攻击]</color>和<color=#FFFFFF>[冲刺攻击]</color>必定触发<color=#FFFFFF>[火力镇压]</color>，最多持续30秒或触发8次。"
+        },
+        {
+          "name": "终结技：轰鸣烈焰",
+          "desc": "喧响等级达到<color=#FFFFFF>[极]</color>时，点按 <IconMap:Icon_UltimateReady> 发动：\n对前方小范围敌人进行强力上挑斩击，造成大量<color=#FF5521>火属性伤害</color>；\n招式发动期间拥有无敌效果；\n招式发动后，<color=#FFFFFF>[普通攻击]</color>和<color=#FFFFFF>[冲刺攻击]</color>必定触发<color=#FFFFFF>[火力镇压]</color>，最多持续30秒或触发8次。\n招式发动后，点击 <IconMap:Icon_Normal> 可直接衔接至第四段<color=#FFFFFF>[普通攻击]</color>。\n招式发动后，将进入<color=#FFFFFF>[戒备姿态]</color>；在<color=#FFFFFF>[戒备姿态]</color>下，若<color=#FFFFFF>[普通攻击]</color>期间受到敌人攻击，会发动<color=#FFFFFF>[普通攻击：火力充能]</color>格挡此次攻击，随后发动<color=#FFFFFF>[普通攻击：火力迸发]</color>，在<color=#FFFFFF>[普通攻击：火力迸发]</color>发动后点按 <IconMap:Icon_Normal> 可从保留的普攻段数开始发动<color=#FFFFFF>[普通攻击]</color>。"
+        },
+        {
+          "name": "连携技：昂扬烈焰",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1041016, Prop:1001}",
+              "param": {
+                "1041016": {
+                  "main": 63250,
+                  "growth": 5750,
+                  "damage_percentage": 63250,
+                  "damage_percentage_growth": 5750,
+                  "stun_ratio": 21360,
+                  "stun_ratio_growth": 980,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1041016, Prop:1002}",
+              "param": {
+                "1041016": {
+                  "main": 21360,
+                  "growth": 980,
+                  "damage_percentage": 63250,
+                  "damage_percentage_growth": 5750,
+                  "stun_ratio": 21360,
+                  "stun_ratio_growth": 980,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "终结技：轰鸣烈焰",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1041017, Prop:1001}",
+              "param": {
+                "1041017": {
+                  "main": 210300,
+                  "growth": 19120,
+                  "damage_percentage": 210300,
+                  "damage_percentage_growth": 19120,
+                  "stun_ratio": 28500,
+                  "stun_ratio_growth": 1300,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1041017, Prop:1002}",
+              "param": {
+                "1041017": {
+                  "main": 28500,
+                  "growth": 1300,
+                  "damage_percentage": 210300,
+                  "damage_percentage_growth": 19120,
+                  "stun_ratio": 28500,
+                  "stun_ratio_growth": 1300,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "assist": {
+      "description": [
+        {"name":"快速支援：火力掩护","desc":"当前操作中的角色被击飞时，点按 <IconMap:Icon_Switch> 发动：\n对前方敌人发动斩击，造成<color=#FF5521>火属性伤害</color>；\n招式发动期间拥有无敌效果。"},
+        {"name":"招架支援：巩固防线","desc":"前场角色即将被攻击时，点按 <IconMap:Icon_Switch> 发动：\n招架敌人的攻击，累积大量失衡值；\n招式发动期间拥有无敌效果。"},
+        {"name":"支援突击：重燃","desc":"发动<color=#FFFFFF>[招架支援]</color>后，点按 <IconMap:Icon_Normal> 发动：\n对前方敌人发动交叉斩击，造成<color=#FF5521>火属性伤害</color>；\n招式发动期间拥有无敌效果。"},
+        {
+          "name": "快速支援：火力掩护",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1041019, Prop:1001}",
+              "param": {
+                "1041019": {
+                  "main": 12080,
+                  "growth": 1100,
+                  "damage_percentage": 12080,
+                  "damage_percentage_growth": 1100,
+                  "stun_ratio": 12080,
+                  "stun_ratio_growth": 550,
+                  "sp_recovery": 41400,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1041019, Prop:1002}",
+              "param": {
+                "1041019": {
+                  "main": 12080,
+                  "growth": 550,
+                  "damage_percentage": 12080,
+                  "damage_percentage_growth": 1100,
+                  "stun_ratio": 12080,
+                  "stun_ratio_growth": 550,
+                  "sp_recovery": 41400,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "招架支援：巩固防线",
+          "param": [
+            {
+              "name": "轻招架失衡倍率",
+              "desc": "{Skill:1041020, Prop:1002}",
+              "param": {
+                "1041020": {
+                  "main": 25900,
+                  "growth": 1180,
+                  "damage_percentage": 0,
+                  "damage_percentage_growth": 0,
+                  "stun_ratio": 25900,
+                  "stun_ratio_growth": 1180,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "重招架失衡倍率",
+              "desc": "{Skill:1041021, Prop:1002}",
+              "param": {
+                "1041021": {
+                  "main": 32730,
+                  "growth": 1490,
+                  "damage_percentage": 0,
+                  "damage_percentage_growth": 0,
+                  "stun_ratio": 32730,
+                  "stun_ratio_growth": 1490,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "连续招架失衡倍率",
+              "desc": "{Skill:1041022, Prop:1002}",
+              "param": {
+                "1041022": {
+                  "main": 15930,
+                  "growth": 730,
+                  "damage_percentage": 0,
+                  "damage_percentage_growth": 0,
+                  "stun_ratio": 15930,
+                  "stun_ratio_growth": 730,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "支援突击：重燃",
+          "param": [
+            {
+              "name": "伤害倍率",
+              "desc": "{Skill:1041023, Prop:1001}",
+              "param": {
+                "1041023": {
+                  "main": 38370,
+                  "growth": 3490,
+                  "damage_percentage": 38370,
+                  "damage_percentage_growth": 3490,
+                  "stun_ratio": 33550,
+                  "stun_ratio_growth": 1530,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            },
+            {
+              "name": "失衡倍率",
+              "desc": "{Skill:1041023, Prop:1002}",
+              "param": {
+                "1041023": {
+                  "main": 33550,
+                  "growth": 1530,
+                  "damage_percentage": 38370,
+                  "damage_percentage_growth": 3490,
+                  "stun_ratio": 33550,
+                  "stun_ratio_growth": 1530,
+                  "sp_recovery": 0,
+                  "sp_recovery_growth": 0,
+                  "rp_recovery": 0,
+                  "rp_recovery_growth": 0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
