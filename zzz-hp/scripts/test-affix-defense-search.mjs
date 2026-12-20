@@ -185,3 +185,68 @@ const short = solveOptimalAffixAllocation({ ...append, maxEngineCalls: 2 })
 assert.ok(short.engineCalls <= 2)
 assert.ok(short.truncated)
 console.log('PASS 追加自定义固定穿透、锁定档数与引擎预算')
+
+// 两套空白套装。A 行为火，B 行为物理，夹具只在 A 行禁用 id=fixed 的增益。
+const flame = bonus + ':火'
+const physical = bonus + ':物理'
+function elementalCase(effects, defense, fireCount, physicalCount) {
+  const ctx = fixture([disc('A'), disc('D')], effects)
+  ctx.enemyInput = { ...ctx.enemyInput, defense }
+  ctx.hits = ctx.hits.map((hit, i) => ({ ...hit, elementOverride: i ? '物理' : '火', count: i ? physicalCount : fireCount }))
+  return { ...common, ctx, searchPreset: 'balanced', fourId: 'A', twoId: 'D',
+    enabledIds: [...Object.keys(hold), bonus, rate, flat, crit] }
+}
+
+// 固定两档主副冲突，余下 28 档在穿透和暴击率之间分配。独立遍历三种主属性的 87 种满预算配装。
+function enumerateElemental(ctx) {
+  return [flame, physical, rate].flatMap(fifth => Array.from({ length: 29 }, (_, n) => {
+    const rolls = { [flat]: n, [crit]: 28 - n }
+    const total = evaluate(ctx, 'A', 'D', fifth, rolls).grandTotal
+    return { fifth, n, total }
+  })).sort((a, b) => b.total - a.total)
+}
+
+for (const reduction of [[], [effect('reduceDefense', 20)], [effect('reduceDefense', 20, 'fixed')]]) {
+  const input = elementalCase([effect('dmgBonus', 1200), ...reduction], 180, 20, 1)
+  const screened = await solveTheoryLoadout(input)
+  const all = await solveTheoryLoadout({ ...input, initialCandidateThreshold: 0 })
+  const [winner] = enumerateElemental(input.ctx)
+  assert.equal(screened.truncated, false)
+  assert.equal(screened.searchStats.fifthCandidates, 2)
+  assert.equal(screened.searchStats.fifthDeferrals, 1)
+  assert.equal(all.searchStats.fifthDeferrals, 0)
+  assert.equal(winner.fifth, rate)
+  assert.equal(screened.rolls[winner.fifth], 1)
+  assert.equal(screened.rolls[flat], winner.n)
+  assert.equal(screened.total, winner.total)
+  assert.deepEqual(screened.rolls, all.rolls)
+  assert.ok(screened.searchStats.defenseChecks < all.searchStats.defenseChecks)
+}
+{
+  // 原胜出配装没有变化时，精修后的换盘复核已覆盖它，不为同一个组合再付一次计算成本。
+  const sample = elementalCase([effect('dmgBonus', 50), effect('reduceDefense', 20, 'fixed')], 953, 20, 1)
+  const input = { ...sample, maxTotalRolls: 12 }
+  const screened = await solveTheoryLoadout(input)
+  const all = await solveTheoryLoadout({ ...input, initialCandidateThreshold: 0 })
+  assert.equal(screened.searchStats.fifthDeferrals, 1)
+  assert.equal(screened.rolls[flame], 1)
+  assert.deepEqual(screened.rolls, all.rolls)
+  assert.equal(screened.searchStats.defenseChecks, all.searchStats.defenseChecks)
+}
+{
+  // 缩短拟合、关闭精修，单独验证穿透重分配后能找回首轮暂缓的火增伤。
+  const input = elementalCase([effect('dmgBonus', 900), effect('reduceDefense', 50, 'fixed')], 85, 101, 100)
+  const ranked = enumerateElemental(input.ctx)
+  const damage = (fifth, n) => ranked.find(row => row.fifth === fifth && row.n === n).total
+  assert.ok(damage(flame, 1) < damage(physical, 1))
+  assert.ok(damage(flame, 9) > damage(physical, 9))
+  assert.equal(ranked[0].fifth, flame)
+  assert.equal(ranked[0].n, 9)
+  const result = await solveTheoryLoadout({ ...input, initialCandidateThreshold: 1, fitRounds: 1, polishPasses: 0 })
+  assert.equal(result.truncated, false)
+  assert.equal(result.searchStats.fifthDeferrals, 1)
+  assert.equal(result.rolls[flame], 1)
+  assert.equal(result.rolls[flat], 9)
+  assert.equal(result.total, ranked[0].total)
+}
+console.log('PASS 无减防、统一减防和分段减防共用元素收益门槛，穿透分配改变后可反超')

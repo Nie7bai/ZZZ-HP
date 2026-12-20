@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import ArcadeLayer from '@/components/calculator/ArcadeLayer.vue'
 import FlowBuffAnalysis from './FlowBuffAnalysis.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
+import DiscSetText from './DiscSetText.vue'
 import type { CalculatorWorkspace } from '@/components/calculator/calculatorWorkspace'
 import FlowDamageModule from '@/components/calculator/FlowDamageModule.vue'
 import SkillFlowDamageRecordComparison from '@/components/calculator/SkillFlowDamageRecordComparison.vue'
@@ -1267,7 +1268,10 @@ watch(records, (list) => {
                 class="sf-rec-meta-block is-disc"
               >
                 <em v-if="block.label" class="sf-rec-meta-tag">{{ block.label }}</em>
-                <span class="sf-rec-meta-text">{{ block.value }}</span>
+                <span class="sf-rec-meta-text">
+                  <DiscSetText v-if="workspace" :text="block.value" />
+                  <template v-else>{{ block.value }}</template>
+                </span>
               </span>
             </div>
           </div>

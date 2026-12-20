@@ -166,9 +166,12 @@ export function resolveEventElement(
 ): AgentElement | undefined {
   const manual = normalizeEventElement(hit.elementOverride)
   if (manual) return manual
-  const agentId = skillNeedsDualAgents(hit.skill.damageType)
-    ? hit.anomalyPowerAgentId : hit.ownerAgentId
-  return normalizeEventElement(agents.find(agent => agent.id === agentId)?.element)
+  const dual = skillNeedsDualAgents(hit.skill.damageType)
+  const agentId = dual ? hit.anomalyPowerAgentId : hit.ownerAgentId
+  const agent = agents.find(item => item.id === agentId)
+  if (!agent) return undefined
+  // 异常招式的库元素用于筛选，结算仍跟随强度提供者。
+  return (!dual ? normalizeEventElement(hit.skill.element) : undefined) ?? normalizeEventElement(agent.element)
 }
 
 /** 各伤害类型的显式招式倍率写入对应的事件覆写字段。 */

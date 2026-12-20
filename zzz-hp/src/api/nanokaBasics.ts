@@ -434,7 +434,16 @@ export interface NanokaSkillPlanManual {
   reason: string
 }
 
+export interface NanokaSkillElementReview {
+  name: string
+  reason: string
+  described: string[]
+  indexed: string[]
+  existing?: string
+}
+
 export interface NanokaSkillPlan {
+  elementReviews?: NanokaSkillElementReview[]
   unavailable?: Array<{ name: string; reason: string }>
   create: NanokaSkillPlanCreate[]
   overwrite: NanokaSkillPlanOverwrite[]

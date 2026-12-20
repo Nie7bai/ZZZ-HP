@@ -1,19 +1,22 @@
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import { resolveActivePanelSourceKind } from './agentPanelSources'
-import { getUnusableAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
-import { computeExternalPanelFromAffixes } from './affixPanelCalc'
-import { allPairIds, withoutDiscSubs } from './driveDiscBuild'
+import { computeExternalPanelFromAffixes, firstPanelDifference, matchesLegacyAffixPanel } from './affixPanelCalc'
+import { formatCalcDecimal } from './calcNumberFormat'
+import { AGENT_ELEMENTS, type AgentElement } from '@/constants/agentElements'
+import { resolveEventElement } from './resolvedHit'
+import { allPairIds, hypotheticalDiscBuild, withoutDiscSubs } from './driveDiscBuild'
 import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
-import type { RateFlows } from './affixFlowObjective'
+import { flowObjectiveValue, type RateFlows } from './affixFlowObjective'
+import { recoverAffixBudget } from './affixRecovery'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
 import { attributeWarnings, compareAttributes, compareRank, withConstraintEvents, type AffixAttributeLimit } from './affixAttributeLimits'
-import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS } from './affixDriveDiscConfig'
+import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS, getInvalidAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
 import { evaluateAffixCounts, isolateAffixCandidate, yieldToMain, type OptimalEvalContext } from './optimalAffixAlloc'
 import { MAIN_GROUPS, SET_GROUPS, entryCap } from './analysisLibrary'
 import { createDefaultAffixLibrary } from './affixLibrary'
 import { defenseMainVariants, defenseSetPairs, isFixedPenetration, penetrationVariants, remainingDefenses } from './affixDefenseSearch'
 import { rollsToEvalInput } from './affixBenefitAnalysis'
-import { createGameAffixLibraryEntries, gameAffixGroupCaps, GAME_PAID_SUBSTAT_TAX, clampGameExtraCost } from './gameAffixRules'
+import { expandFifthCandidates, FIFTH_BONUS_ID, fifthBonusId, createGameAffixLibraryEntries, gameAffixGroupCaps, GAME_PAID_SUBSTAT_TAX, clampGameExtraCost } from './gameAffixRules'
 import { buildAllocationRows, canonicalRollsKey, createAffixRollLimits, DEFAULT_WORK_BUDGET, normalizeRolls,
   solveOptimalAffixAllocationAsync, workPricePerEval,
   type AffixOptimizerAsyncOptions, resolveAffixSearchParams, type AffixSearchOptions } from './affixOptimizer'
@@ -44,7 +47,8 @@ export interface TheoryOptions extends AffixSearchOptions {
 // 套装影响局外面板，也影响事件的增益目录。两处必须使用同一对套装。
 export function theoryContext(ctx: OptimalEvalContext, pair: Pair): OptimalEvalContext {
   const panel = ctx.panelContext
-  const teamSlots = panel.teamSlots.map((slot, i) => i === panel.mainSlotIndex ? { ...slot, discBuild: undefined, ...pair } : slot)
+  const teamSlots = panel.teamSlots.map((slot, i) => i === panel.mainSlotIndex
+    ? { ...slot, usesImportedPanel: false, discBuild: undefined, ...pair } : slot)
   return {
     ...ctx, mainBaseExternalPanel: null, driveDiscSelection: pair,
     driveDiscMainStats: { slot4MainStat: '', slot5MainStat: '', slot6MainStat: '' },
@@ -53,11 +57,21 @@ export function theoryContext(ctx: OptimalEvalContext, pair: Pair): OptimalEvalC
 }
 
 export function withTheoryMains(ctx: OptimalEvalContext, rolls: Record<string, number>): OptimalEvalContext {
-  return isolateAffixCandidate({ ...ctx, driveDiscMainStats: {
-    slot4MainStat: DRIVE_DISC_SLOT_4_OPTIONS.find(o => rolls['main:slot4:' + o.id])?.id ?? '',
-    slot5MainStat: DRIVE_DISC_SLOT_5_OPTIONS.find(o => rolls['main:slot5:' + o.id])?.id ?? '',
-    slot6MainStat: DRIVE_DISC_SLOT_6_OPTIONS.find(o => rolls['main:slot6:' + o.id])?.id ?? '',
-  } })
+  const element = AGENT_ELEMENTS.find(e => rolls[fifthBonusId(e)])
+  const slot5MainStat = element ? 'dmgBonus' : DRIVE_DISC_SLOT_5_OPTIONS.find(o => rolls['main:slot5:' + o.id])?.id ?? ''
+  const discBuild = hypotheticalDiscBuild(undefined, element ?? slot5MainStat, ctx.mainAgentElement)
+  const panel = ctx.panelContext
+  const teamSlots = panel.teamSlots.map((slot, index) =>
+    index === panel.mainSlotIndex ? { ...slot, usesImportedPanel: false, discBuild } : slot)
+  return isolateAffixCandidate({
+    ...ctx, panelContext: { ...panel, teamSlots },
+    driveDiscSelection: { ...ctx.driveDiscSelection, discBuild },
+    driveDiscMainStats: {
+      slot4MainStat: DRIVE_DISC_SLOT_4_OPTIONS.find(o => rolls['main:slot4:' + o.id])?.id ?? '',
+      slot5MainStat,
+      slot6MainStat: DRIVE_DISC_SLOT_6_OPTIONS.find(o => rolls['main:slot6:' + o.id])?.id ?? '',
+    },
+  })
 }
 
 // 每一对套装独立创建。只更换副词条时沿用同一个主属性上下文和事件缓存。
@@ -78,8 +92,8 @@ export function loadoutProblem(
   label: (key: keyof NonNullable<OptimalEvalContext['mainBaseExternalPanel']>) => string = String,
   initial = false,
 ) {
-  const missing = getUnusableAffixDriveDiscMainSlots(initial ? ctx.driveDiscMainStats : source?.affixDriveDiscMainStats)
-  if (missing.length) return '请补全 ' + missing.join('、') + ' 号位主属性后再试算。'
+  const invalid = getInvalidAffixDriveDiscMainSlots(initial ? ctx.driveDiscMainStats : source?.affixDriveDiscMainStats)
+  if (invalid.length) return '驱动盘 ' + invalid.join('、') + ' 号位主属性无效，请重新选择或留空。'
   if (!initial && resolveActivePanelSourceKind(source) !== 'affixDerived') {
     return '缺少当前生效的词条导入面板，请在角色配置中启用词条导入。'
   }
@@ -94,9 +108,13 @@ export function loadoutProblem(
     .some(key => !Number.isFinite(counts[key]) || counts[key] < 0)) return '原配装的副词条不完整，请重新确认词条导入。'
   const base = ctx.mainBaseExternalPanel
   if (!base) return '缺少已保存面板，请重新确认词条导入。'
-  const original = computeExternalPanelFromAffixes({ ...ctx, affixCounts: counts })
-  const diff = (Object.keys(original) as (keyof typeof original)[]).find(key => original[key] !== base[key])
-  return diff ? '当前配装与已保存面板不一致，' + label(diff) + '按配装为 ' + (original[diff] ?? '未知') + '，已保存为 ' + (base[diff] ?? '未知') + '。请核对装备并重新确认词条导入。' : ''
+  const input = { ...ctx, affixCounts: counts }
+  const original = computeExternalPanelFromAffixes(input)
+  const diff = firstPanelDifference(original, base)
+  // 独立对比也可能直接读入尚未在计算器页面打开过的旧方案。
+  if (diff && matchesLegacyAffixPanel(input, base)) return ''
+  const show = (value: number | null) => value == null ? '未知' : formatCalcDecimal(value)
+  return diff ? '当前配装与已保存面板不一致，' + label(diff) + '按配装为 ' + show(original[diff]) + '，已保存为 ' + show(base[diff]) + '。请核对装备并重新确认词条导入。' : ''
 }
 
 export function checkTheoryBudget(budget: number) {
@@ -139,7 +157,7 @@ export async function solveReallocation(input: TheoryOptions, options: AffixOpti
   const discBuild = withoutDiscSubs(original.driveDiscSelection.discBuild)
   const ctx = isolateAffixCandidate({ ...original, mainBaseExternalPanel: null,
     driveDiscSelection: { ...original.driveDiscSelection, discBuild },
-    panelContext: { ...panel, teamSlots: panel.teamSlots.map((s,i) => i === panel.mainSlotIndex ? { ...s, discBuild } : s) },
+    panelContext: { ...panel, teamSlots: panel.teamSlots.map((s,i) => i === panel.mainSlotIndex ? { ...s, usesImportedPanel: false, discBuild } : s) },
   })
   const allocation = await solveOptimalAffixAllocationAsync({ ...input, ctx, entries,
     maxTotalRolls: availableRolls, attributeBaseline: baseline }, options)
@@ -151,6 +169,34 @@ export async function solveReallocation(input: TheoryOptions, options: AffixOpti
     flowScore: allocation.flowScore, total: allocation.totalDamage, comparison: allocation.comparison, warnings: allocation.warnings,
     rows: buildAllocationRows(entries, allocation.rollsByEntryId), used: allocation.usedRolls + fixedMainExtraCost,
     rolls: allocation.rollsByEntryId, truncated: allocation.truncated }
+}
+
+// 多流程已合并到 hits。换套可改变跨角色转模，保留队友事件，不能只看主角色的招式表。
+// 未解析的事件可能按持有者元素结算，事件上限也可能需要一块不生效的盘。
+function activeFifthElements(ctx: OptimalEvalContext) {
+  if (!ctx.hits?.length || ctx.constraintEventIds?.length) return
+  const elements = new Set<AgentElement>()
+  for (const hit of ctx.hits) {
+    const element = resolveEventElement(hit, ctx.panelContext.agents)
+    if (!element) return
+    elements.add(element)
+  }
+  return elements
+}
+
+// 初筛和穿透补算都只比较同一配装下实测的增量，保留并列项。
+function belowFifthThreshold(gain: number, peak: number, threshold: number) {
+  return peak > 0 && gain < peak * threshold
+}
+
+// 同成本的元素盘互相比，不与攻击、穿透等主属性共用门槛。无正收益或采样不全时不淘汰。
+function screenFifthBonuses(ids: string[], gains: ReadonlyMap<string, number>, threshold: number) {
+  if (ids.some(id => !Number.isFinite(gains.get(id)))) return
+  const peak = Math.max(...ids.map(id => gains.get(id)!))
+  const strongest = ids.find(id => gains.get(id) === peak)
+  if (!strongest) return
+  const deferred = new Set(ids.filter(id => belowFifthThreshold(gains.get(id)!, peak, threshold)))
+  if (deferred.size) return { strongest, deferred }
 }
 
 export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOptimizerAsyncOptions = {}) {
@@ -175,7 +221,9 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   if (!initialFour || !initialTwo) throw new Error('四件套和两件套需要两个不同的可用套装。')
 
   // 保持原搜索的候选次序，同分或工作量耗尽时也沿用原先的优先顺序。
-  const standard = input.entries.filter(e => e.group !== '2件套')
+  const active = input.entries.some(e => e.id === FIFTH_BONUS_ID) ? activeFifthElements(ctx) : undefined
+  const standard = expandFifthCandidates(input.entries.filter(e => e.group !== '2件套'), ctx.mainAgentElement, active)
+  const fifthIds = standard.filter(e => e.id.startsWith(FIFTH_BONUS_ID + ':')).map(e => e.id)
   const standardTargets = substatTargets([])
   const order = (e: AffixLibraryEntry) => standardTargets.has(e.target) ? 0
     : e.group === '6号位' ? 1 : e.group === '5号位' ? 2 : 0
@@ -213,7 +261,10 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   }
   const params = resolveAffixSearchParams(input)
-  const searchStats = { setRounds: 0, crossPairs: 0, refits: 0, maxFitRounds: 0, polishPasses: 0, defenseChecks: 0 }
+  const searchStats = { setRounds: 0, crossPairs: 0, refits: 0, maxFitRounds: 0, polishPasses: 0, defenseChecks: 0,
+    fifthCandidates: fifthIds.length, fifthDeferrals: 0, recoveryChecks: 0 }
+  const screenFifths = active && !attributeLimits.length && fifthIds.length > 1 && params.initialCandidateThreshold > 0
+  const screens = new Map<string, ReturnType<typeof screenFifthBonuses>>()
   let truncated = false
   const optimize = async (pair: Pair, short = false) => {
     check()
@@ -222,6 +273,13 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       entries: [...entries, ...selected(pair)], fixedRollsByEntryId: fixed(pair),
       ...rules, maxWorkUnits: input.maxWorkUnits,
       withMainStats: mainStatsForPair(),
+      // 复用本轮的单档实测，包含各流程权重和预留副词条。换套后重新比较。
+      deferMainStats: screenFifths ? gains => {
+        const screen = screenFifthBonuses(fifthIds, gains, params.initialCandidateThreshold)
+        screens.set(JSON.stringify(pair), screen)
+        searchStats.fifthDeferrals += screen?.deferred.size ?? 0
+        return screen?.deferred
+      } : undefined,
       ...params,
       ...(short ? { fitRounds: 1, polishPasses: 0 } : {}),
     }, options)
@@ -229,7 +287,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     if (short) searchStats.refits++
     searchStats.maxFitRounds = Math.max(searchStats.maxFitRounds, result.fitRounds)
     searchStats.polishPasses += result.polishPasses
-    return { pair, result }
+    return { pair, result, optimized: true }
   }
   let winner = await optimize(pairOf(initialFour, initialTwo))
   const deltaEntries = entries.filter(e => !e.id.startsWith('main:slot'))
@@ -251,6 +309,9 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       defenses: remainingDefenses(actual.eventLines),
       comparison: attributeLimits.length ? compareAttributes(attributeLimits, attributeBaseline, actual) : undefined }
   }
+  type Rated = Parameters<typeof compareRank>[0] & { rollsByEntryId: Rolls }
+  const compareLoadouts = (a: Rated, b: Rated) =>
+    compareRank(a, b) || cost(a.rollsByEntryId) - cost(b.rollsByEntryId)
   let rankedFours: string[] = []
   let rankedTwos: string[] = []
   for (let pass = 0; pass < params.setRounds; pass++) {
@@ -290,13 +351,13 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       pair.fourPieceDriveDiscId !== four || pair.twoPieceDriveDiscId !== two)
       .sort(compareRank)
     for (const { pair, ...rating } of challengers.slice(0, params.setRefits)) {
-      if (compareRank(rating, winner.result) < 0) winner = { pair, result: { ...origin.result, ...rating } }
+      if (compareLoadouts(rating, winner.result) < 0) winner = { pair, result: { ...origin.result, ...rating }, optimized: false }
       const refit = await optimize(pair, true)
-      if (compareRank(refit.result, winner.result) < 0) winner = refit
+      if (compareLoadouts(refit.result, winner.result) < 0) winner = refit
     }
     if (winner === origin) break
     const refined = await optimize(winner.pair)
-    if (compareRank(refined.result, winner.result) < 0) winner = refined
+    if (compareLoadouts(refined.result, winner.result) < 0) winner = refined
     fours = [...new Set([...rankedFours.slice(0, 6), ...fourTop])]
     twos = [...new Set([...rankedTwos.slice(0, 6), ...twoTop])]
   }
@@ -307,12 +368,17 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const flatPen = subs.filter(isFixedPenetration)
   const source = winner.result.rollsByEntryId
   let best = { pair: winner.pair, ...score(winner.pair, source) }
+  const initialBest = best
+  let bestChecks = new Map<string, ReturnType<typeof score>>()
   // 补算使用独立上限，避免自定义条目较多时无限展开，也不挤占原搜索的预算。
   const checkLimit = Math.floor((input.maxWorkUnits ?? DEFAULT_WORK_BUDGET) / workPricePerEval(ctx))
   const variants = [...defenseMainVariants(source, mainEntries, subs, allowed, fixedRolls)]
   comparePairs: for (const pair of pairs) {
     const resolveMains = mainStatsForPair()
     const checked = new Map<string, ReturnType<typeof score>>()
+    // 只沿用同一套装对的实测记录，新套装完整补算。
+    const screen = flatPen.length && screens.size ? screens.get(JSON.stringify(pair)) : undefined
+    let bestElemental: { id: string; row: Rolls; rating: ReturnType<typeof score> } | undefined
     if (pair === winner.pair) checked.set(canonicalRollsKey(source), best)
     async function probe(rolls: Rolls, sample = false) {
       check()
@@ -323,12 +389,35 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
         checked.set(key, rated)
         if (++searchStats.defenseChecks % 4 === 0) await yieldToMain()
       }
-      if (!sample && meetsRollLimits(rolls) && compareRank(rated, best) < 0) best = { pair, ...rated }
+      if (!sample && meetsRollLimits(rolls)) {
+        if (compareLoadouts(rated, best) < 0) {
+          best = { pair, ...rated }
+          bestChecks = checked
+        }
+        if (screen && (!bestElemental || compareRank(rated, bestElemental.rating) < 0)) {
+          const id = fifthIds.find(id => rolls[id])
+          if (id) bestElemental = { id, row: rolls, rating: rated }
+        }
+      }
       return rated
     }
     for (const row of variants) {
       if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
-      await probe(row)
+      const rated = await probe(row)
+      if (screen && row !== source && compareRank(rated, best) > 0) {
+        const weak = fifthIds.find(id => row[id] && screen.deferred.has(id))
+        if (weak) {
+          const empty = { ...row, [weak]: 0 }
+          if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
+          const neutral = await probe(empty, true)
+          if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
+          const rival = await probe({ ...empty, [screen.strongest]: 1 })
+          const base = flowObjectiveValue(neutral.flowScore, neutral.totalDamage)
+          const gain = flowObjectiveValue(rated.flowScore, rated.totalDamage) - base
+          const other = flowObjectiveValue(rival.flowScore, rival.totalDamage) - base
+          if (belowFifthThreshold(gain, other, params.initialCandidateThreshold)) continue
+        }
+      }
       for (const pen of flatPen) {
         if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
         const neutral = await probe({ ...row, [pen.id]: fixedRolls[pen.id] ?? 0 }, true)
@@ -338,9 +427,45 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
         }
       }
     }
+    // 穿透重新分配后，按本套装最好的元素配装实测换盘。原分配下已试过的组合无需再算。
+    if (screen && bestElemental && (pair !== winner.pair || bestElemental.row !== source)) {
+      const { row, id } = bestElemental
+      for (const alternative of screen.deferred) {
+        if (alternative === id) continue
+        const next = { ...row, [id]: 0, [alternative]: 1 }
+        if (searchStats.defenseChecks >= checkLimit && !checked.has(canonicalRollsKey(next))) {
+          truncated = true
+          break comparePairs
+        }
+        await probe(next)
+      }
+    }
   }
   check()
   const name = (id: string) => setNames.get(id) ?? ctx.driveDiscs.find(d => d.id === id)!.name
+  // 只重查换套沿用原分配或穿透补算改选的胜者。普通分配已在求解器内核实。
+  const resolveFinal = mainStatsForPair()
+  const objective = (r: Rated) => ({ total: flowObjectiveValue(r.flowScore, r.totalDamage), comparison: r.comparison })
+  while (!truncated && (!winner.optimized || best !== initialBest)) {
+    const start = best
+    const search = recoverAffixBudget({ ...objective(start), rolls: start.rollsByEntryId }, subs, fixedRolls, allowed)
+    let step = search.next()
+    while (!step.done) {
+      check()
+      const key = canonicalRollsKey(step.value)
+      let rated = bestChecks.get(key)
+      if (!rated) {
+        if (searchStats.defenseChecks + searchStats.recoveryChecks >= checkLimit) { truncated = true; break }
+        rated = score(start.pair, step.value, resolveFinal)
+        bestChecks.set(key, rated)
+        if (++searchStats.recoveryChecks % 4 === 0) await yieldToMain()
+      }
+      if (compareLoadouts(rated, best) < 0) best = { pair: start.pair, ...rated }
+      step = search.next(objective(rated))
+    }
+    if (best === start) break
+  }
+  check()
   const { pair, ...rating } = best
   return { truncated, ctx: withTheoryMains(contextFor(pair), rating.rollsByEntryId),
     values: valuesFor(pair, rating.rollsByEntryId).values, searchStats, pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),

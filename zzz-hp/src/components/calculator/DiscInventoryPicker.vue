@@ -1,22 +1,30 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { TeamSlot } from './DamageCalcPage.vue'
 import { discBuildError, type DiscBuild, type DriveDiscPiece } from '@/utils/driveDiscBuild'
 import { discSignature, equipDisc, mergeInventory, occupiedBy } from '@/utils/discInventory'
 import { useDiscInventory } from '@/utils/useDiscInventory'
 import DiscInventoryGrid from './DiscInventoryGrid.vue'
+import type { DiscSetItem } from '@/components/calculator/discDisplay'
 import ArcadeLayer from './ArcadeLayer.vue'
 const props = defineProps<{
   arcade?: boolean
+  fixedPosition?: number
   team: TeamSlot[]
   active: number
-  sets: { id: string; name: string }[]
+  sets: DiscSetItem[]
+  profession?: string
   agents: { id: string; name: string }[]
 }>()
 const draft = defineModel<DiscBuild>({ required: true })
 const { current, message, run, busy } = useDiscInventory()
-const position = ref(1),
-  show = ref(false)
+const chosenPosition = ref(1)
+const position = computed(() => props.fixedPosition ?? chosenPosition.value)
+const show = ref(false)
+const pieces = computed(() => props.fixedPosition
+  ? draft.value.pieces.filter(piece => piece.slot === props.fixedPosition)
+  : draft.value.pieces)
+watch(position, () => { if (props.fixedPosition && current.value) message.value = '' })
 const records = computed(() => new Map(current.value?.items.map((item) => [item.piece.id, item])))
 function owner(id: string) {
   const i = occupiedBy(props.team, props.active, id)
@@ -73,17 +81,19 @@ async function collect(piece: DriveDiscPiece, confirmed = false) {
 }
 </script>
 <template>
-  <section class="inventory-picker">
+  <section class="inventory-picker" :class="{ 'inventory-position': fixedPosition }">
     <div class="bar">
       <strong>驱动盘仓库</strong>
-      <select v-model="position" aria-label="仓库位置">
+      <select v-if="!fixedPosition" v-model="chosenPosition" aria-label="仓库位置">
         <option v-for="n in 6" :key="n" :value="n">{{ n }} 号位</option>
       </select>
       <button type="button" :disabled="!current || busy" @click="show = !show">
         {{ show ? '收起仓库' : '从仓库选盘' }}
       </button>
-      <button type="button" :disabled="busy" @click="run()">刷新</button>
-      <a href="/drive-disc-inventory" target="_blank" rel="noopener">管理仓库 ↗</a>
+      <template v-if="!fixedPosition || (!busy && !current)">
+        <button type="button" :disabled="busy" @click="run()">刷新</button>
+        <a href="/drive-disc-inventory" target="_blank" rel="noopener">管理仓库 ↗</a>
+      </template>
     </div>
     <p v-if="arcade || message" role="status">{{ message || '选盘先放入草稿，收录到仓库会立即保存。' }}</p>
     <ArcadeLayer v-if="pending" open kind="confirm" icon="grid" title="确认收录" @close="pending = null">
@@ -94,7 +104,7 @@ async function collect(piece: DriveDiscPiece, confirmed = false) {
       </template>
     </ArcadeLayer>
     <template v-if="current">
-      <div class="bar" v-for="p in draft.pieces" :key="p.id">
+      <div class="bar piece-record" v-for="p in pieces" :key="p.id">
         <span>{{ p.slot }} 号位</span>
         <template v-if="!p.inventory">
           <button v-if="!records.has(p.id)" type="button" :disabled="busy" @click="collect(p)">
@@ -117,12 +127,17 @@ async function collect(piece: DriveDiscPiece, confirmed = false) {
           </button>
         </template>
         <span v-else>与仓库一致</span>
-        <small>{{ p.id }}</small>
+        <small :title="p.id">{{ p.id }}</small>
       </div>
       <ArcadeLayer v-if="show" open :inline="!arcade" kind="sheet" icon="grid"
         :title="position + ' 号位 · 驱动盘仓库'" @close="show = false">
+        <div v-if="fixedPosition" class="bar">
+          <button type="button" :disabled="busy" @click="run()">刷新</button>
+          <a href="/drive-disc-inventory" target="_blank" rel="noopener">管理仓库 ↗</a>
+          <span role="status">{{ message }}</span>
+        </div>
         <p>选盘只替换草稿中的同一位置。队友占用时请先在队友配置里卸下并确认。</p>
-        <DiscInventoryGrid :items="current.items" :sets="sets" :position="position" v-slot="{ item }">
+        <DiscInventoryGrid :items="current.items" :sets="sets" :position="position" :arcade="arcade" :profession="profession" v-slot="{ item }">
           <button
             type="button"
             :disabled="!!owner(item.piece.id) || !sets.some((d) => d.id === item.piece.setId)"

@@ -80,7 +80,18 @@ console.log('\n[2] 每个可配字段都能通过效果解析生效')
 {
   const bad = []
   for (const key of fieldKeys) {
-    const mods = resolveEffectsToMods([fixedEffect(`eff-${key}`, key, 30)], {})
+    const effects = [fixedEffect(`eff-${key}`, key, 30)]
+    const options = key === 'sharpenDmgBonus'
+      ? { ctx: { damageKind: 'direct', directSubKind: 'sharpen' } }
+      : {}
+    const mods = resolveEffectsToMods(effects, options)
+    if (key === 'sharpenDmgBonus') {
+      assert.equal(resolveEffectsToMods(effects, {})[key], 0, '锐化增伤不能写入通用面板')
+      for (const directSubKind of ['normal', 'pierce']) {
+        const other = resolveEffectsToMods(effects, { ctx: { damageKind: 'direct', directSubKind } })
+        assert.equal(other[key], 0, `锐化增伤不能写入 ${directSubKind}`)
+      }
+    }
     if (mods[key] !== 30) bad.push(`${key}=${mods[key]}`)
   }
   check('每个字段都能被 fixed 效果写入 30', bad.length === 0, bad.join(', ') || '全部命中')
@@ -417,10 +428,10 @@ console.log('\n[9] 异常掌控是唯一保留整数的属性（舍弃小数，�
     Number.isInteger(externalFromAffixes.anomalyControl),
     `${externalFromAffixes.anomalyControl}`,
   )
-  // 对照：能量回复效率**不**取整（只有异常掌控保留整数）；1.2 + 1.2×8% = 1.296 → 两位 1.3
+  // 对照：能量回复效率走面板统一精度，1.2 × 1.08 = 1.296。
   check(
-    '能量回复效率不取整（1.296 → 1.3，而不是 1）',
-    Math.abs(externalFromAffixes.energyRegen - 1.3) < 1e-9,
+    '能量回复效率保留 1.296',
+    externalFromAffixes.energyRegen === 1.296,
     `${externalFromAffixes.energyRegen}`,
   )
 

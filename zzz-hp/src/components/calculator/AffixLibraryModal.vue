@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DiscSetText from './DiscSetText.vue'
 import { useArcadeDialog } from '@/composables/useArcadeDialog'
 import { useMaskClose } from '@/composables/useMaskClose'
 import { computed, inject, nextTick, ref, watch } from 'vue'
@@ -236,7 +237,10 @@ async function submitForm() {
             <label v-for="item in current?.items" :key="item.id" class="item" :class="{ off: !item.enabled }">
               <input v-if="editable" type="checkbox" :checked="item.enabled" :disabled="busy"
                 :data-entry="item.id" @change="onToggleEntry(item.id, $event)" />
-              <b>{{ item.label }}</b><span v-if="item.detail">{{ item.detail }}</span>
+              <b>
+                <DiscSetText v-if="arcade && (item.id.startsWith('two:') || item.id.startsWith('four:'))" :text="item.label" />
+                <template v-else>{{ item.label }}</template>
+              </b><span v-if="item.detail">{{ item.detail }}</span>
             </label>
           </div>
         </div>

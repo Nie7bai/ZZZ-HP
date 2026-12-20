@@ -63,9 +63,9 @@ import {
 } from '@/utils/schemeQuarantine'
 import { buildSharedSchemePack, type SharedSchemePackInput } from '@/utils/sharedSchemePack'
 import { MULTI_FLOW_SCHEME_PACK_VERSION, SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
-import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
+import type { AffixCounts, PanelStats } from '@/types/calculatorPanel'
 import {
-  createDefaultAffixDriveDiscMainStats,
+  normalizeAffixDriveDiscMainStats,
   createEmptyAffixCounts,
   resetSchemeExcludedPanelFields,
 } from '@/types/calculatorPanel'
@@ -348,10 +348,7 @@ function sanitizeAgentPanelSources(value: unknown): AgentPanelSources | null {
     next.affixCounts = { ...createEmptyAffixCounts(), ...(raw.affixCounts as AffixCounts) }
   }
   if (raw.affixDriveDiscMainStats && typeof raw.affixDriveDiscMainStats === 'object') {
-    next.affixDriveDiscMainStats = {
-      ...createDefaultAffixDriveDiscMainStats(),
-      ...(raw.affixDriveDiscMainStats as AffixDriveDiscMainStats),
-    }
+    next.affixDriveDiscMainStats = normalizeAffixDriveDiscMainStats(raw.affixDriveDiscMainStats)
   }
   const provenance = raw.provenance as AgentPanelProvenance | undefined
   if (provenance && typeof provenance === 'object') next.provenance = { ...provenance }
@@ -409,9 +406,7 @@ function migrateEntryToDualPanel(entry: DamageCalcHistoryEntry): void {
       affixCounts: legacyCounts
         ? { ...createEmptyAffixCounts(), ...legacyCounts }
         : undefined,
-      affixDriveDiscMainStats: legacyMains
-        ? { ...createDefaultAffixDriveDiscMainStats(), ...legacyMains }
-        : undefined,
+      affixDriveDiscMainStats: legacyMains ? normalizeAffixDriveDiscMainStats(legacyMains) : undefined,
     })
     delete slot.affixCounts
     delete slot.affixDriveDiscMainStats

@@ -49,6 +49,8 @@
 - **图标**　操作图标复用 [ArcadeIcon][icon] 的 `currentColor` 线条图形，纯图标按钮由按钮自身提供 `aria-label`。招式图标用 [skillTypeIcon][skillIcon] 与 [FlowSkillEmblem][emblem]。分类沿用伤害构成的招式类型，特殊技可细分普通与强化，连携技和终结技各自用图，异常图标跟随招式元素。
 - **头像**　角色默认使用 [CalculatorAvatar][avatar] 的圆形裁切。战斗条件里的怪物使用 [ArcadeEnemyAvatar][enemyAvatar]，方形黑边，圆角 `min(12px, 18%)`。图片加载前后和加载失败时保持外框尺寸。竖版海报有文字遮挡时在头像组件内针对该素材调整取景。
 - **业务颜色**　失衡、伤害构成、收益正负等沿用所属模块的颜色与图例。状态还要有名称、正负号、勾选或图形，避免仅凭颜色区分状态。
+- **驱动盘**　套装图标和名称同时显示。已有套装数据的卡片用 [CalculatorAvatar][avatar]，组合名称和历史记录用 [DiscSetText](../../zzz-hp/src/components/calculator/DiscSetText.vue)。下拉框用 [discChoiceStyle](../../zzz-hp/src/components/calculator/discDisplay.ts)，保留选中底色，系统原生菜单可回退到文字。缺少图片时保留名称。
+- **副词条**　调整窗口每行两组，窄屏把强化次数放在名称下方。汇总按项展示条数与加成，汇总标题和配置预览均不显示合计条数。[commonDiscStat](../../zzz-hp/src/components/calculator/discDisplay.ts) 判断职业常用项，所有入口共用 `--arc-common-stat-bg` 轻微加深底色。条数为零和已有词条用同一底色，顺序和尺寸保持固定。求解预算和收益分析独立展示。
 
 ## 控件怎样组合
 
@@ -139,7 +141,7 @@ const open = ref(false)
 
 | 模块与 `data-section` | 保留的布局与操作 | 代码入口 |
 |---|---|---|
-| 队伍 `team` | 桌面三张角色卡并排，邦布在同一模块。空槽、换装、选中标识沿用同一网格。选择器和角色编辑独立弹出 | [并排编队][team] · [队伍样式][teamCss] · [角色编辑样式][importCss] |
+| 队伍 `team` | 桌面三张角色卡并排，邦布在同一模块。空槽、换装、选中标识沿用同一网格。选择器和角色编辑独立弹出。逐盘录入固定展示六个盘位和只读词条汇总，[调整驱动盘](../guides/角色计算器功能介绍.md#逐盘录入与驱动盘仓库)一次编辑一个位置，试算和校验共用固定提示区 | [并排编队][team] · [队伍样式][teamCss] · [角色编辑样式][importCss] |
 | 条件 `enemy` | 方案默认和流程增益表分开。怪物、场地和额外增益从条件进入，流程页可打开同一张增益表。按整条流程设置覆盖区间 | [战斗条件][conditions] · [增益表][board] · [条件样式][conditionsCss] |
 | 流程 `flow` | 准备招式与编排分栏。右侧通过图标、名称和可选伤害识别招式，保留次数、状态、增益、空白备注行和全队总伤。调整右栏密度不会改变左栏行高 | [招式流程][flow] · [密度与位置][flowLayout] · [流程样式][flowCss] |
 | 统计 `stat` | 总览在上，贡献排行与伤害构成在下。主视图优先读数，明细、计算过程和增益分析按需打开。记录对比与试算各有独立入口 | [伤害统计][stats] · [主视图样式][base] · [统计与弹层样式][shared] |

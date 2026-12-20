@@ -65,6 +65,7 @@ const emit = defineEmits<{
   custom: []
   'commit-custom': []
   'id-input': []
+  'group-input': []
 }>()
 
 const isGain = computed(() => isGainTarget(props.entry.target))
@@ -178,6 +179,7 @@ function applyPickedTarget(target: string) {
       <div class="entry-fields--target entry-skill-targets">
         <span>招式</span>
         <AdminBuffSkillTargets
+          :compact="showAdminExtras"
           :targets="targets.skillTargets"
           :pending-review="targets.skillTargetsPendingReview"
           :disabled="disabled"
@@ -215,7 +217,7 @@ function applyPickedTarget(target: string) {
     </label>
     <label v-if="!fixedGroup">
       <span>分组</span>
-      <select v-model="entry.group" :disabled="disabled">
+      <select v-model="entry.group" :disabled="disabled" @change="emit('group-input')">
         <option value="">{{ emptyGroupLabel }}</option>
         <option v-for="group in groups" :key="group.name" :value="group.name">
           {{ group.name }}

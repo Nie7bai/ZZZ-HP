@@ -1,7 +1,9 @@
 import type { BuffStatModifiers, DriveDiscBuffDoc } from '@/types/calculator'
 import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
+import { roundCalc, sameCalcValue } from './calcNumberFormat'
+import { pairDamageBonus } from './discElementBonus'
 import {
-  createDefaultAffixDriveDiscMainStats,
+  normalizeAffixDriveDiscMainStats,
   createEmptyAffixCounts,
 } from '@/types/calculatorPanel'
 import type { AgentBasePanel, WengineAdvancedStats } from '@/types/calculator'
@@ -10,6 +12,7 @@ import {
   AFFIX_DRIVE_DISC_SLOT_2_ATK,
   AFFIX_DRIVE_DISC_SLOT_3_DEF,
   collectAffixDriveDiscMainStatContribution,
+  getInvalidAffixDriveDiscMainSlots,
   type AffixDriveDiscMainStatContribution,
 } from '@/utils/affixDriveDiscConfig'
 import {
@@ -30,7 +33,12 @@ export interface AffixDriveDiscSelection {
   fourPieceDriveDiscId: string
 }
 
+export function firstPanelDifference(computed: PanelStats, saved: PanelStats) {
+  return (Object.keys(computed) as (keyof PanelStats)[]).find(key => !sameCalcValue(computed[key], saved[key]))
+}
+
 export interface AffixPanelCalcInput {
+  mainAgentElement?: string
   agentBase: AgentBasePanel
   wengineBaseAtk: number
   /** 音擎基础防御力。锋御音擎的基础属性为防御力，计入局内防御力基数 */
@@ -47,9 +55,7 @@ function affixStatTotal(count: number, perCount: number) {
   return safeCount * perCount
 }
 
-export function roundPanelValue(value: number) {
-  return Math.round(value * 100) / 100
-}
+export { roundCalc as roundPanelValue }
 
 export function readTwoPieceExternalPercents(mods: BuffStatModifiers) {
   return {
@@ -62,12 +68,17 @@ export function readTwoPieceExternalPercents(mods: BuffStatModifiers) {
 export function collectAffixTwoPieceMods(
   driveDiscs: DriveDiscBuffDoc[],
   selection: AffixDriveDiscSelection,
+  element?: string,
+  legacyTotals = false,
 ): BuffStatModifiers {
   let total = createEmptyBuffStatModifiers()
 
   for (const id of allPairIds(selection.fourPieceDriveDiscId, selection.twoPieceDriveDiscId, selection.discBuild)) {
     const disc = driveDiscs.find(item => item.id === id)
-    if (disc) total = mergeBuffStatModifiers(total, normalizeTwoPieceMods(disc.twoPieceMods))
+    if (!disc) continue
+    const mods = normalizeTwoPieceMods(disc.twoPieceMods)
+    if (!legacyTotals) mods.dmgBonus = pairDamageBonus(disc, element)
+    total = mergeBuffStatModifiers(total, mods)
   }
   return total
 }
@@ -110,10 +121,9 @@ export type TeamSlotAffixPanelInput = {
   affixDriveDiscMainStats?: AffixDriveDiscMainStats | null
 }
 
-/** 按编队槽位自己的角色 / 音擎 / 2+4 / 词条算出局外。全队转模必须按来源槽位取这份面板。 */
-export function computeExternalPanelFromTeamSlot(input: {
+type TeamSlotPanelInput = {
   slot: TeamSlotAffixPanelInput
-  agents: Array<{ id: string; basePanel: AgentBasePanel }>
+  agents: Array<{ id: string; basePanel: AgentBasePanel; element?: string }>
   wengines: Array<{
     id: string
     baseAtk: number
@@ -125,7 +135,14 @@ export function computeExternalPanelFromTeamSlot(input: {
     affixCounts: AffixCounts
     affixDriveDiscMainStats: AffixDriveDiscMainStats
   }
-}): PanelStats {
+}
+
+/** 按编队槽位自己的角色 / 音擎 / 2+4 / 词条算出局外。全队转模必须按来源槽位取这份面板。 */
+export function computeExternalPanelFromTeamSlot(input: TeamSlotPanelInput): PanelStats {
+  return computeExternalPanelFromAffixes(teamSlotAffixInput(input))
+}
+
+function teamSlotAffixInput(input: TeamSlotPanelInput): AffixPanelCalcInput {
   const { slot } = input
   const agent = slot.agentId ? input.agents.find((item) => item.id === slot.agentId) : undefined
   const wengineId = slot.wengineId
@@ -133,7 +150,8 @@ export function computeExternalPanelFromTeamSlot(input: {
     wengineId && wengineId !== 'none'
       ? input.wengines.find((item) => item.id === wengineId)
       : undefined
-  return computeExternalPanelFromAffixes({
+  return {
+    mainAgentElement: agent?.element,
     agentBase: agent?.basePanel ?? createEmptyAgentBasePanel(),
     wengineBaseAtk: wengine?.baseAtk ?? 0,
     wengineBaseDef: wengine?.baseDef ?? 0,
@@ -147,12 +165,12 @@ export function computeExternalPanelFromTeamSlot(input: {
       twoPieceDriveDiscId: slot.twoPieceDriveDiscId ?? 'none',
       fourPieceDriveDiscId: slot.fourPieceDriveDiscId ?? 'none',
     },
-    driveDiscMainStats: {
-      ...createDefaultAffixDriveDiscMainStats(),
-      ...(input.overrideAffix?.affixDriveDiscMainStats ?? (slot.discBuild?.individual ? discInputs(slot.discBuild.pieces) : slot.affixDriveDiscMainStats) ?? undefined),
-    },
+    driveDiscMainStats: normalizeAffixDriveDiscMainStats(
+      input.overrideAffix?.affixDriveDiscMainStats ??
+        (slot.discBuild?.individual ? discInputs(slot.discBuild.pieces) : slot.affixDriveDiscMainStats),
+    ),
     driveDiscs: input.driveDiscs,
-  })
+  }
 }
 
 /** 局外里不随词条数变化的部分。改词条时只再套 `applyAffixCountsToFixedParts`。 */
@@ -204,10 +222,11 @@ export type AffixExternalFixedParts = {
 
 export function buildAffixExternalFixedParts(
   input: Omit<AffixPanelCalcInput, 'affixCounts'>,
+  legacyTotals = false,
 ): AffixExternalFixedParts {
   const agentBase = input.agentBase ?? createEmptyAgentBasePanel()
   const wengineAdvanced = input.wengineAdvanced ?? createEmptyWengineAdvancedStats()
-  const twoPieceMods = collectAffixTwoPieceMods(input.driveDiscs, input.driveDiscSelection)
+  const twoPieceMods = collectAffixTwoPieceMods(input.driveDiscs, input.driveDiscSelection, input.mainAgentElement, legacyTotals)
   const build = input.driveDiscSelection.discBuild
   const individual = build?.individual ? sumDiscs(build.pieces, input.driveDiscMainStats) : null
   const sub = individual?.subs ?? createEmptyAffixCounts()
@@ -284,6 +303,15 @@ export function applyAffixCountsToFixedParts(
   counts: AffixCounts,
   valuePerCount: Record<keyof AffixCounts, number> = AFFIX_VALUE_PER_COUNT,
 ): PanelStats {
+  return projectAffixPanel(parts, counts, valuePerCount, roundCalc)
+}
+
+function projectAffixPanel(
+  parts: AffixExternalFixedParts,
+  counts: AffixCounts,
+  valuePerCount: Record<keyof AffixCounts, number>,
+  roundPanelValue: (value: number) => number,
+): PanelStats {
   const hpPercent = parts.fixedHpPercent + affixStatTotal(counts.hpPercent, valuePerCount.hpPercent)
   const atkPercent =
     parts.fixedAtkPercent + affixStatTotal(counts.atkPercent, valuePerCount.atkPercent)
@@ -322,7 +350,7 @@ export function applyAffixCountsToFixedParts(
       parts.mastery + affixStatTotal(counts.mastery, valuePerCount.mastery),
     ),
     // 异常掌控是**唯一保留整数**的属性（游戏口径：初始 × 百分比后**舍弃小数**，不是四舍五入）。
-    // 其它属性都按 roundPanelValue 保留两位；这里必须 floor，否则小数会流进转模，
+    // 其它属性使用计算器统一精度。这里必须 floor，否则小数会流进转模，
     // 算出 68.332 这种不可能的暴击率（2026-10-18 用户指出）。
     anomalyControl: parts.anomalyControl == null ? null : Math.floor(parts.anomalyControl),
     energyRegen: parts.energyRegen == null ? null : roundPanelValue(parts.energyRegen),
@@ -371,6 +399,30 @@ export function computeExternalPanelFromAffixes(input: AffixPanelCalcInput): Pan
   return applyAffixCountsToFixedParts(buildAffixExternalFixedParts(fixedInput), affixCounts)
 }
 
+// 旧方案把各套装增伤全部写进局外面板。必须用原始输入重放旧精度和现行精度，逐字段核对。
+export function matchesLegacyAffixPanel(input: AffixPanelCalcInput, saved: PanelStats): boolean {
+  const legacy = buildAffixExternalFixedParts(input, true)
+  return !firstPanelDifference(projectAffixPanel(legacy, input.affixCounts, AFFIX_VALUE_PER_COUNT, roundCalc), saved)
+    || !firstPanelDifference(projectAffixPanel(legacy, input.affixCounts,
+      AFFIX_VALUE_PER_COUNT, value => roundCalc(value, 2)), saved)
+}
+
+/** 在读取副本时恢复精度。缺资料或有任一属性不符都保留原值，不从面板反推词条。 */
+export function restoreAffixPanelPrecision(input: TeamSlotPanelInput, saved: PanelStats): PanelStats {
+  const { slot, agents, wengines, driveDiscs, overrideAffix } = input
+  if (!overrideAffix || getInvalidAffixDriveDiscMainSlots(overrideAffix.affixDriveDiscMainStats).length ||
+      Object.values(overrideAffix.affixCounts).some(n => !Number.isFinite(n) || n < 0)) return saved
+  if (!agents.some(a => a.id === slot.agentId) ||
+      (slot.wengineId && slot.wengineId !== 'none' && !wengines.some(w => w.id === slot.wengineId))) return saved
+  const config = teamSlotAffixInput(input)
+  const { fourPieceDriveDiscId, twoPieceDriveDiscId, discBuild } = config.driveDiscSelection
+  if (allPairIds(fourPieceDriveDiscId, twoPieceDriveDiscId, discBuild)
+    .some(id => !driveDiscs.some(d => d.id === id))) return saved
+  const current = computeExternalPanelFromAffixes(config)
+  if (!firstPanelDifference(current, saved)) return saved
+  return matchesLegacyAffixPanel(config, saved) ? current : saved
+}
+
 /** 百分比词条折算所用的基础值：角色基础 + 音擎基础，不含任何词条。 */
 export type AffixPercentBases = {
   hp: number
@@ -405,29 +457,29 @@ export function applyAffixCountsOntoExternalPanel(
   const defPercent = affixStatTotal(counts.defPercent, valuePerCount.defPercent)
   return {
     ...base,
-    hp: roundPanelValue(
+    hp: roundCalc(
       base.hp +
         (bases.hp * hpPercent) / 100 +
         affixStatTotal(counts.hpFlat, valuePerCount.hpFlat),
     ),
-    atk: roundPanelValue(
+    atk: roundCalc(
       base.atk +
         (bases.atk * atkPercent) / 100 +
         affixStatTotal(counts.atkFlat, valuePerCount.atkFlat),
     ),
-    def: roundPanelValue(
+    def: roundCalc(
       base.def +
         (bases.def * defPercent) / 100 +
         affixStatTotal(counts.defFlat, valuePerCount.defFlat),
     ),
-    critRate: roundPanelValue(
+    critRate: roundCalc(
       base.critRate + affixStatTotal(counts.critRate, valuePerCount.critRate),
     ),
-    critDmg: roundPanelValue(
+    critDmg: roundCalc(
       base.critDmg + affixStatTotal(counts.critDmg, valuePerCount.critDmg),
     ),
-    pen: roundPanelValue(base.pen + affixStatTotal(counts.pen, valuePerCount.pen)),
-    mastery: roundPanelValue(
+    pen: roundCalc(base.pen + affixStatTotal(counts.pen, valuePerCount.pen)),
+    mastery: roundCalc(
       base.mastery + affixStatTotal(counts.mastery, valuePerCount.mastery),
     ),
   }

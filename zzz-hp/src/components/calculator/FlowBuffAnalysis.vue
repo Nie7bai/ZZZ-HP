@@ -286,7 +286,10 @@ onBeforeUnmount(cancel)
           <tbody>
             <tr v-for="row in visibleRows" :key="row.effectId" :class="{ 'arc-chosen': selectedIds.has(row.effectId) }">
               <td><strong>{{ row.title }}</strong>
-                <small>{{ row.providerName }} · <span v-if="row.element">{{ row.element }} </span>{{ buffStatLabelOf(row.stat) }}
+                <small>
+                  <CalculatorAvatar v-if="!inline && row.category === '驱动盘套装'" class="buff-disc-icon"
+                    :name="row.providerName" :avatar-image="row.avatar" aria-hidden="true" />
+                  {{ row.providerName }} · <span v-if="row.element">{{ row.element }} </span>{{ buffStatLabelOf(row.stat) }}
                   <b class="buff-effect-amount">{{ effectAmountLabel(row.stat, row.minAmount, row.maxAmount) }}</b>
                 </small>
               </td>
@@ -366,6 +369,7 @@ onBeforeUnmount(cancel)
 .buffs-inline .buff-summary { background: #292b30; border: 1px solid #18191c; }
 .buffs-inline .buff-summary-head { display: flex; align-items: center; gap: 8px; }
 .buff-effect-amount { font-weight: 850; color: inherit; font-variant-numeric: tabular-nums; }
+.arc-buff-list .buff-disc-icon { width: 1.3em; height: 1.3em; vertical-align: middle; margin-right: 3px }
 .buff-select { min-inline-size: 68px; block-size: 38px; white-space: nowrap; }
 .arc-table td:last-child, .arc-table th:last-child { text-align: center; }
 .analysis-toggle { display: flex; justify-content: space-between; width: 100%; padding: 10px; font: inherit; }

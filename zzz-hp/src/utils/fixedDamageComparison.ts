@@ -1,6 +1,8 @@
+import { restoreFifthElement } from './driveDiscBuild'
 import type { AgentPanelSources, FlowBuffOverride, SchemeSlot } from '@/types/damageCalcHistory'
-import { getUnusableAffixDriveDiscMainSlots } from '@/utils/affixDriveDiscConfig'
-import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
+import { normalizeAffixDriveDiscMainStats } from '@/types/calculatorPanel'
+import { getInvalidAffixDriveDiscMainSlots } from '@/utils/affixDriveDiscConfig'
+import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
 import { isWengineProfessionMatch } from '@/utils/calculatorUi'
 import { AGENT_PANEL_SOURCE_LABELS, resolveActivePanelSourceKind } from '@/utils/agentPanelSources'
 import {
@@ -47,6 +49,25 @@ export function prepareFixedDamageComparison(
   const context = {
     ...inputs.context, teamSlots: snapshotCalculationInput(inputs.context.teamSlots),
     slotBuffSelections: snapshotCalculationInput(inputs.context.slotBuffSelections),
+  }
+  // 独立对比可直接读取未在计算页打开过的旧方案。先按原装备核对副本，再换音擎或试算。
+  for (const member of context.teamSlots) {
+    const source = inputs.panelSources[member.agentId]
+    const kind = resolveActivePanelSourceKind(source)
+    if (kind) member.usesImportedPanel = kind === 'imported'
+    if (kind === 'affixDerived') {
+      const owner = context.agents.find(agent => agent.id === member.agentId)
+      member.discBuild = restoreFifthElement(member.discBuild, source?.affixDriveDiscMainStats?.slot5MainStat, owner?.element)
+    }
+    const saved = context.activeSlotPanels?.[member.agentId]
+    if (kind !== 'affixDerived' || !saved || !source?.affixCounts) continue
+    const restored = restoreAffixPanelPrecision({
+      ...context, slot: member, overrideAffix: {
+        affixCounts: source.affixCounts,
+        affixDriveDiscMainStats: normalizeAffixDriveDiscMainStats(source.affixDriveDiscMainStats),
+      },
+    }, saved)
+    if (restored !== saved) context.activeSlotPanels = { ...context.activeSlotPanels, [member.agentId]: restored }
   }
   const slot = context.teamSlots[testSlotIndex]
   const originalId = slot?.agentId
@@ -101,12 +122,12 @@ export function prepareFixedDamageComparison(
       throw new Error('现用词条结果不能按当前数据换音擎；请切回角色配置面板后重算')
     }
     if (baseSourceKind !== 'affixDerived' || !source?.affixCounts) {
-      throw new Error('缺少当前生效的词条与主属性，无法换音擎；请在角色配置补全词条导入')
+      throw new Error('缺少当前生效的词条导入面板，无法换音擎。请在角色配置中启用词条导入。')
     }
-    const mains = source.affixDriveDiscMainStats
-    const unusableMainSlots = getUnusableAffixDriveDiscMainSlots(mains)
-    if (!mains || unusableMainSlots.length) {
-      throw new Error(`驱动盘 ${unusableMainSlots.join('、')} 号位的主属性缺失或无效，无法换音擎；请在角色配置确认`)
+    const mains = normalizeAffixDriveDiscMainStats(source.affixDriveDiscMainStats)
+    const invalid = getInvalidAffixDriveDiscMainSlots(mains)
+    if (invalid.length) {
+      throw new Error(`驱动盘 ${invalid.join('、')} 号位主属性无效，无法换音擎。请重新选择或留空。`)
     }
     const changedPanel = computeExternalPanelFromTeamSlot({
       slot, agents: context.agents, wengines: context.wengines, driveDiscs: context.driveDiscs,

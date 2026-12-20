@@ -1,0 +1,245 @@
+@import './adminEffectWorkspace.css';
+@import './adminBuffCatalog.css';
+@import './adminOperations.css';
+@import './adminLibraries.css';
+@import './adminSkillLibrary.css';
+@import './adminDirectory.css';
+@import './adminTransfers.css';
+
+/* 角色计算器管理端局部主题。独立滚动，控件尺寸沿用正式编辑器。 */
+.calculator-admin {
+  --yellow: var(--nbf-yellow);
+  --accent: var(--nbf-accent);
+  --head: var(--nbf-head);
+  --gap: clamp(12px, 1.25vw, 22px);
+  --ink: var(--color-heading);
+  --paper: var(--color-background-soft);
+  --sub: color-mix(in srgb,var(--ink) 71%,var(--paper));
+  --field: color-mix(in srgb,var(--paper) 48%,white);
+  --line: color-mix(in srgb,var(--ink) 18%,var(--paper));
+  --wash: color-mix(in srgb,var(--paper) 94%,var(--ink));
+  --mark: #ffef96;
+  --warning: #a8321c;
+  --shadow: 0 4px #0b0c0d;
+  display: flex; width: 100%; height: 100dvh; overflow: hidden;
+  color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums;
+  background: linear-gradient(18deg, transparent 22%, #e6bb08 22.1% 22.45%,transparent 22.5% 23%,#ffe324 23.1% 23.5%,transparent 23.6%),
+    radial-gradient(#07080966 1px, transparent 1.4px) 0 0 / 5px 5px,linear-gradient(130deg,#37393c,#1c1d20);
+}
+[data-theme=dark] .calculator-admin {
+  --ink: #f2f2ef; --paper: #242629; --field: #17191c; --mark: #554b1c; --warning: #ff9d8b;
+  color-scheme: dark;
+}
+.calculator-admin .sidebar {
+  width: clamp(178px,14.6vw,236px); flex: none; display: flex; flex-direction: column;
+  padding: 18px 12px 72px; gap: 12px; border-right: 2px solid #0b0c0d;
+  color: white; background: linear-gradient(158deg,#303236,#131416 80%);
+}
+.calculator-admin .sidebar-title { padding: 2px 6px 14px; border-bottom: 1px solid #ffffff2e; font-size: 19px; font-weight: 900; font-style: italic; color: white }
+.calculator-admin .sidebar a { text-decoration: none; background: none; border-radius: 12px; color: #d2d4d8 }
+.calculator-admin .sidebar .back { font-size: 13px; padding: 0 6px; flex: none }
+.calculator-admin .sidebar-nav { display: flex; flex-direction: column; gap: 4px; min-height: 0; padding-bottom: 4px; overflow: auto; scrollbar-width: thin }
+.calculator-admin .sidebar .nav-btn {
+  position: relative; display: flex; align-items: center; gap: 9px; flex: none; white-space: nowrap;
+  font-size: 14px; font-weight: 740; border: 1px solid transparent; padding: clamp(7px,1.12vh,14px) 9px;
+}
+.calculator-admin .sidebar .group-start { margin-top: 14px }
+.calculator-admin .sidebar .group-start::before { content: ''; position: absolute; inset: -10px 7px auto; border-top: 1px solid #ffffff28 }
+.calculator-admin .sidebar a:hover { color: white; background-color: #ffffff12 }
+.calculator-admin .sidebar .nav-btn.active {
+  background: var(--accent); color: #141519; font-weight: 900; box-shadow: 0 2px #08090a; border-color: #090a0b;
+}
+.calculator-admin .admin-content {
+  flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto;
+}
+.calculator-admin .load-hint, .calculator-admin .load-error { padding: 12px 22px; background: #18191b; color: white }
+.calculator-admin .load-error { color: #ffad90 }
+.calculator-admin .admin-content > .editor-panel {
+  display: flex; flex: 1 0 0; flex-direction: column; min-width: 0; min-height: 560px; gap: 0;
+  max-width: none; margin: 0; width: 100%; padding: 0; color: var(--ink);
+}
+.calculator-admin :is(button,select):enabled { cursor: pointer }
+.calculator-admin :is(button,select):disabled { cursor: not-allowed }
+.calculator-admin :is(button,a,select,input,textarea):focus-visible { outline: 2px solid #d9ae00; outline-offset: 2px }
+.calculator-admin :where(.editor-panel) :is(input[type=checkbox],input[type=radio]) { accent-color: #b08a00 }
+.calculator-admin .admin-heading, .calculator-admin .admin-tools, .calculator-admin .admin-card-title {
+  flex: none; display: flex; align-items: center; min-width: 0; gap: 14px; color: white;
+  background: var(--head); padding-inline: var(--gap); border-bottom: 2px solid #0d0e0f;
+}
+.calculator-admin .admin-heading {
+  height: clamp(60px,7.6vh,74px); gap: clamp(16px,2.6vw,54px);
+  background: linear-gradient(130deg,transparent 71%,#ffe52013 71.1% 73%,transparent 73.1% 73.6%,#ffe52010 73.7% 77%,transparent 77.1%),linear-gradient(#333537,#242528);
+}
+.calculator-admin .admin-heading h1 {
+  display: flex; align-items: center; flex: none; gap: 10px; color: #fff; margin: 0;
+  font: italic 900 clamp(20px,1.64vw,27px)/1.3 "Microsoft YaHei",sans-serif; text-shadow: 0 2px #08090a;
+}
+.calculator-admin .admin-heading i {
+  width: 36px; height: 36px; display: grid; place-items: center; color: #151618;
+  background: var(--accent); border: 2px solid #0b0c0d; border-radius: 50%; box-shadow: 0 2px #090a0b;
+}
+.calculator-admin .admin-heading .admin-help {
+  background: #1c1d1f; color: #eef0f1; width: 22px; height: 22px; padding: 0; border-radius: 50%;
+  font-size: 14px; border: 1px solid #a3a5a9;
+}
+.calculator-admin .admin-explainer {
+  position: fixed; margin: 0; inset: 67px auto auto clamp(202px,16vw,265px);
+  width: min(385px,93vw); padding: 16px 19px; line-height: 1.85; color: #f4f4f4;
+  background: #1e2022; font-size: 15px; border: 2px solid var(--yellow); border-radius: 17px; box-shadow: 0 7px 22px #0006;
+}
+.calculator-admin .admin-sections,.calculator-admin .admin-actions,.calculator-admin .admin-ranks {
+  display: flex; align-items: center; gap: 7px; min-width: 0;
+}
+.calculator-admin .admin-sections { height: 100%; overflow-x: auto; scrollbar-width: none }
+.calculator-admin .admin-sections button {
+  position: relative; height: 100%; font-size: 16px; padding: 0 10px; margin: 0; flex: none;
+  border: 0; background: none; color: #c9ccd0; font-weight: 850; white-space: nowrap;
+}
+.calculator-admin .admin-sections button:is([aria-pressed=true],:hover,.active) { color: var(--yellow) }
+.calculator-admin .admin-sections button:is([aria-pressed=true],.active)::after {
+  content: ''; position: absolute; inset: auto 4px 0; height: 5px; background: var(--yellow); transform: skew(-33deg);
+}
+.calculator-admin .admin-actions { margin-left: auto; flex: none }
+.calculator-admin .admin-tools { background: #1a1b1d; min-height: 62px; padding-block: 10px; gap: 12px }
+.calculator-admin .admin-card-title { font-size: 18px; font-weight: 900; font-style: italic; min-height: 54px }
+.calculator-admin .admin-card-title > svg { color: var(--yellow) }
+.calculator-admin .admin-card-title > button { margin-left: auto; display: grid; place-items: center; padding: 6px; color: white; background: #131416; border: 1px solid #ffffff55; border-radius: 50% }
+.calculator-admin .editor-panel :is(.primary-btn,.secondary-btn,.submit-btn,.danger-btn,.chip,.os-create) {
+  font: 720 14px/1.4 "Microsoft YaHei",sans-serif; white-space: nowrap; border-radius: 18px;
+  padding: 6px 14px; min-height: 36px; border: 1px solid var(--line); color: var(--ink); background: var(--field);
+}
+.calculator-admin .editor-panel .danger-btn { color: var(--warning); padding-inline: 11px }
+.calculator-admin .editor-panel :is(.admin-actions,.admin-tools) :is(.secondary-btn,.danger-btn,.chip) {
+  color: white; background: #282a2e; border-color: #56595d;
+}
+.calculator-admin .admin-heading .admin-actions .danger-btn { color: #ffb7a7 }
+.calculator-admin .editor-panel :is(.primary-btn,.submit-btn,.chip.active,.os-create) {
+  background: var(--accent); color: #141518; border-color: #0f1012; font-weight: 850; box-shadow: 0 2px #090a0b;
+}
+.calculator-admin .admin-actions .submit-btn { min-width: 80px }
+.calculator-admin .editor-panel :is(.secondary-btn,.chip,.primary-btn,.submit-btn,.os-create):enabled:hover { border-color: #e6ba00; filter: brightness(1.05) }
+.calculator-admin .editor-panel .danger-btn:enabled:hover { background: #a92f15; color: white; border-color: transparent }
+.calculator-admin .editor-panel button:disabled { opacity: .46 }
+.calculator-admin .editor-panel :is(.field-input,.field-textarea,.os-input,.search-input) {
+  width: 100%; min-width: 0; min-height: 36px; padding: 7px 10px; line-height: 1.4;
+  color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: 10px; font-size: 14px;
+}
+.calculator-admin .editor-panel :is(.field-label,.field > span:first-child) { color: var(--sub); font-size: 14px; font-weight: 750 }
+.calculator-admin .admin-buff-form { display: flex; flex-direction: column; min-height: 0; height: 100%; flex: 1 }
+.calculator-admin .admin-buff-body,.calculator-admin .admin-page-body { flex: 1; margin: var(--gap) var(--gap) calc(var(--gap) + 4px); min-height: 0; min-width: 0 }
+.calculator-admin .admin-buff-body > .admin-doc, .calculator-admin .admin-sheet, .calculator-admin .editor-layout > :is(.item-list,.editor-form) {
+  background: var(--paper); color: var(--ink); overflow: hidden; border-radius: 20px; border: 3px solid #0d0e10; box-shadow: var(--shadow);
+}
+.calculator-admin .admin-buff-body { display: flex; flex-direction: column; container: buff-body / inline-size }
+.calculator-admin .admin-buff-body > .admin-doc { height: 100%; overflow: auto; scrollbar-gutter: stable; scrollbar-width: thin }
+.calculator-admin .admin-card-title { min-height: 54px }
+.calculator-admin .admin-doc { overflow: auto; display: grid; gap: 18px; align-content: start; padding: clamp(16px,2vw,36px); min-height: 0 }
+.calculator-admin .admin-doc .field-row { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(208px,100%),1fr)); gap: 14px }
+.calculator-admin .admin-doc :is(.image-picker-btn,.clear-btn) {
+  border-radius: 18px; background: var(--field); color: var(--ink); padding: 7px 14px; font-size: 14px;
+  font-weight: 700; min-height: 36px; border: 1px solid var(--line);
+}
+.calculator-admin .admin-doc .clear-btn { color: var(--warning) }
+.calculator-admin .admin-doc .image-picker-btn:hover { border-color: #deb400 }
+.calculator-admin .admin-doc :is(.avatar-path,.avatar-hint,.image-picker-name) { color: var(--sub); font-size: 14px; overflow-wrap: anywhere; opacity: 1 }
+.calculator-admin .admin-doc .checkbox-grid { gap: 8px }
+.calculator-admin .admin-doc .checkbox-item { display: flex; align-items: center; padding: 8px; gap: 7px; background: var(--wash); border-radius: 10px }
+.calculator-admin .admin-doc .checkbox-item:has(input:checked) { background: var(--mark); color: var(--ink) }
+.calculator-admin .admin-doc .mindscape-header h3 { font-size: 19px; font-weight: 850; font-style: italic }
+.calculator-admin .admin-doc .mindscape-header p { font-size: 14px; opacity: 1; color: var(--sub); line-height: 1.65 }
+.calculator-admin .admin-feedback { display: flex; align-items: center; height: 43px; flex: none; background: #17181a; padding-inline: var(--gap); color: #e8e9ed; gap: 12px; font-size: 13px }
+.calculator-admin .admin-feedback::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--yellow); flex: none }
+.calculator-admin .admin-feedback span { max-height: 100%; overflow: auto }
+.calculator-admin .admin-feedback.failed { color: #ffab91 }
+.calculator-admin .admin-feedback.failed::before { background: #f75c40 }
+.calculator-admin .admin-owner {
+  width: clamp(200px,22vw,360px); color: #fff; background: #303134; display: flex;
+  gap: 10px; align-items: center; border: 1px solid #656769; border-radius: 24px; padding: 3px 12px 3px 4px;
+}
+.calculator-admin .admin-owner:hover { border-color: var(--yellow) }
+.calculator-admin .admin-owner .calculator-avatar { flex: none; width: 32px; height: 32px }
+.calculator-admin .admin-owner strong { flex: 1; text-align: left; font-size: 15px; font-weight: 850; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.calculator-admin .admin-ranks { background: #0e0f11; padding: 3px; border-radius: 22px; gap: 4px; overflow-x: auto; scrollbar-width: none }
+.calculator-admin .admin-ranks:has(.rank-context) { background: none }
+.calculator-admin .rank-context { display: none }
+.calculator-admin .admin-ranks button { flex: none; border: none; background: none; color: #eceef1; font-size: 14px; font-weight: 750; border-radius: 18px; padding: 7px 15px; min-height: 32px }
+.calculator-admin .admin-ranks button:hover { color: var(--yellow); background: #282a2e }
+.calculator-admin .admin-ranks button[aria-pressed=true] { color: #161719; background: var(--accent); font-weight: 900 }
+.calculator-admin .admin-tools .copy-refinement { margin-left: auto }
+.calculator-admin .editor-panel .admin-work-dialog.admin-owner-dialog { width: min(978px,94vw) }
+.calculator-admin .admin-owner-dialog .admin-dialog-body { padding: 0; line-height: 1.4 }
+.calculator-admin .admin-owner-dialog::backdrop { background: #040608a8; backdrop-filter: blur(3px) }
+.calculator-admin .buff-owner-switcher { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 12px; padding: 16px }
+.calculator-admin .os-list { grid-area: 2/1/3/-1; display: grid; grid-template-columns: repeat(auto-fill,minmax(min(205px,100%),1fr)); gap: 10px; align-content: start; height: min(55dvh,510px); overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; padding: 0 6px 4px 0 }
+.calculator-admin .os-item { display: flex; align-items: center; min-height: 67px; border: 1px solid var(--line); color: var(--ink); background: var(--field); border-radius: 14px; padding: 9px; text-align: left; gap: 10px; min-width: 0 }
+.calculator-admin .os-info { min-width: 0; display: grid; gap: 5px }
+.calculator-admin .os-info strong,.calculator-admin .os-info small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px }
+.calculator-admin .os-info strong { font-size: 15px; font-weight: 850 }
+.calculator-admin .os-item:hover { border-color: var(--ink) }
+.calculator-admin .os-item.is-active { background: var(--accent); color: #111; border-color: #17181a; box-shadow: 0 2px #17181a }
+.calculator-admin .os-item .calculator-avatar { width: 44px; height: 44px; flex: none }
+
+@media(max-width:1160px){
+  .calculator-admin .admin-heading { gap: 12px }
+  .calculator-admin .admin-sections { gap: 2px }
+  .calculator-admin .admin-sections button { font-size: 14px; padding-inline: 6px }
+  .calculator-admin .admin-actions button:is(.submit-btn,.secondary-btn,.danger-btn) { padding-inline: 10px; font-size: 13px; min-width: auto }
+  .calculator-admin .admin-ranks button { padding-inline: 11px }
+}
+@media(max-width:900px){
+  .calculator-admin { flex-direction: column }
+  .calculator-admin .sidebar { flex-direction: row; align-items: center; width: 100%; height: 48px; padding: 5px 48px 5px 10px; gap: 7px; border-bottom: 2px solid #0c0d0e }
+  .calculator-admin .sidebar-title,.calculator-admin .sidebar .nav-btn svg { display: none }
+  .calculator-admin .sidebar-nav { flex-direction: row; overflow: auto; scrollbar-width: none; padding-bottom: 2px }
+  .calculator-admin .sidebar .nav-btn { margin: 0; padding: 6px 9px; font-size: 13px }
+  .calculator-admin .sidebar .back { font-size: 12px; padding: 3px }
+  .calculator-admin .admin-explainer { inset: 112px auto auto 12px }
+  body:has(.calculator-admin) .theme-toggle { left: auto; right: 6px; top: 7px; bottom: auto; padding: 5px }
+  body:has(.calculator-admin) .theme-toggle-text { display: none }
+}
+@media(max-width:750px){
+  .calculator-admin { --gap: 8px }
+  .calculator-admin .admin-heading { height: auto; padding: 8px 9px; flex-wrap: wrap; gap: 5px; justify-content: space-between }
+  .calculator-admin .admin-heading:has(.admin-sections) { padding-bottom: 0 }
+  .calculator-admin .admin-heading h1 { font-size: 17px; gap: 6px }
+  .calculator-admin .admin-heading i { width: 29px; height: 29px }
+  .calculator-admin .admin-actions { gap: 4px }
+  .calculator-admin .admin-actions button:is(.submit-btn,.secondary-btn,.danger-btn) { font-size: 12px; padding-inline: 8px; min-height: 30px }
+  .calculator-admin .admin-sections { order: 1; flex: 1 0 100%; height: 38px }
+  .calculator-admin .admin-sections button { flex: 1 0 auto; padding: 0 4px; font-size: 13px }
+  .calculator-admin .admin-tools { flex-wrap: wrap; gap: 6px; padding: 6px 10px; min-height: 50px }
+  .calculator-admin .admin-buffs .admin-tools { height: 92px; align-content: center }
+  .calculator-admin .admin-buffs .admin-owner { flex: 1; min-width: 0 }
+  .calculator-admin .admin-buffs .admin-ranks { order: 1; flex: 1 0 100%; height: 37px }
+  .calculator-admin .admin-buffs .rank-context { display: block; padding-left: 7px; color: #d8dbdf; font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+  .calculator-admin .admin-buffs .admin-ranks button { flex: 1 0 auto; padding-inline: 6px; font-size: 13px }
+  .calculator-admin .admin-buff-body > .admin-doc { border-radius: 14px; border-width: 2px }
+  .calculator-admin .buff-owner-switcher { padding: 10px; gap: 6px; grid-template-columns: 1fr 1fr }
+  .calculator-admin .os-list { grid-row: 3; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px }
+  .calculator-admin .buff-owner-switcher input { grid-column: 1/-1 }
+  .calculator-admin .os-item { padding: 5px; gap: 6px }
+  .calculator-admin .os-item .calculator-avatar { width: 31px; height: 31px }
+  .calculator-admin .os-info strong { font-size: 13px }
+  .calculator-admin .os-info small { font-size: 12px }
+}
+
+/* 状态标记始终留在按钮内，不参与工具栏排版。 */
+.calculator-admin .admin-buffs .modified { position: relative }
+.calculator-admin .admin-buffs .modified::before {
+  content: ""; position: absolute; right: 2px; top: 3px; width: 6px; height: 6px;
+  background: #ff6729; border-radius: 50%; box-shadow: 0 0 0 1px #191919;
+}
+.calculator-admin .admin-buffs .submit-btn.modified::before { top: 5px; right: 5px }
+.calculator-admin .admin-buffs .draft-guard footer { flex-wrap: wrap; gap: 6px }
+.calculator-admin .admin-buffs .draft-guard footer button { padding-inline: 11px }
+.calculator-admin .admin-buffs .rank-context.disc-context { display: block; color: #d8dbdf; font-size: 13px }
+.calculator-admin .disc-info .admin-doc { padding: 0; overflow: visible }
+.calculator-admin .disc-info footer [role=alert] { color: var(--warning); font-weight: 700 }
+.calculator-admin .disc-info footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; color: var(--sub) }
+.calculator-admin .admin-doc .history-menu {
+  background: #1e2022; padding: 5px; border-radius: 14px; border: 2px solid var(--yellow);
+  box-shadow: 0 8px 20px #0005; color: white; scrollbar-width: thin;
+}
+.calculator-admin .history-item :is(.history-value,.history-delete) { color: white; opacity: 1; font-weight: 700; border-radius: 9px }
+.calculator-admin .history-item .history-value:is(:hover,:focus-visible,[aria-selected=true]) { background: var(--accent); color: #141518 }
+.calculator-admin .history-item .history-delete:is(:hover,:focus-visible) { color: #ffb7a8; background: #51251d }

@@ -38,6 +38,7 @@ const sets = computed(() => {
   const pieces = discBuild?.pieces.length ?? 0
   return [
     { key: 'four', label: fourSet || !extras.length ? '4 件套' : '2 件套', set: fourSet ?? extras[0],
+      extra: fourSet ? undefined : extras[1],
       text: fourSet?.name || extras.map(d => d.name).join(' / ') || (pieces ? '散搭 ' + pieces + ' 件' : '未选') },
     { key: 'two', label: '2 件套', set: byId(two), text: byId(two)?.name || '未选' },
   ] as const
@@ -87,9 +88,14 @@ function changeLevel(key: 'rank' | 'wengineRefine', e: Event) {
           <button v-for="row in sets" :key="row.key" type="button" class="lineup-item" :title="row.label + ' · ' + row.text"
             @click="member.discBuild?.individual || (row.key === 'four' && row.label === '2 件套') ?
               emit('edit', 'panel') : emit('edit', 'disc', row.key)">
-            <CalculatorAvatar v-if="row.set" :avatar-image="row.set.avatar_image" :name="row.set.name" />
+            <CalculatorAvatar v-if="row.set" :avatar-image="row.set.avatar_image" :name="row.set.name" aria-hidden="true" />
             <ArcadeIcon v-else name="plus" />
-            <span>{{ row.label }}</span><b>{{ row.text }}</b><ArcadeIcon name="go" />
+            <span>{{ row.label }}</span>
+            <b>{{ row.set?.name || row.text }}<template v-if="row.key === 'four' && row.extra">
+              / <CalculatorAvatar class="extra-pair" :avatar-image="row.extra.avatar_image" :name="row.extra.name" aria-hidden="true" />
+              {{ row.extra.name }}
+            </template></b>
+            <ArcadeIcon name="go" />
           </button>
         </div>
         <footer class="lineup-actions">

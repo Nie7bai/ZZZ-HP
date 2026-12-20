@@ -1,0 +1,124 @@
+/* 增益维护和 Nanoka 校对共用编辑区、弹窗和下拉选项。 */
+body:has(.calculator-admin, .nanoka-buff-panel) {
+  --nbf-yellow: #ffe324;
+  --nbf-accent: linear-gradient(169deg, #fff897 16%, #ffe327 17% 82%, #ffca0b 83%);
+  --nbf-head: radial-gradient(#ffffff0a 1px,transparent 1.3px) 0 0/4px 4px,
+    linear-gradient(133deg, #383a3c 0 18%, #2a2b2d 18.1% 79%, #202123 79.1%);
+}
+.calculator-admin .nbf-edit .effect-editor { position: relative; min-height: 0; flex: 1; gap: 0; color: var(--ink) }
+.calculator-admin .nbf-edit .editor-toolbar {
+  flex: none; flex-wrap: nowrap; padding: 10px 14px; gap: 10px; background: var(--head); color: white;
+  border-radius: 0; border: 0; border-bottom: 2px solid #0f1012;
+}
+.calculator-admin .nbf-edit .owner-switch { display: none }
+.calculator-admin .nbf-edit .toolbar-stats { color: #f0f0f2; opacity: 1; font-weight: 700 }
+.calculator-admin .nbf-edit .save-state { color: #1a1b1d; background: #f7f5e6; font-weight: 700 }
+.calculator-admin .nbf-edit .editor-toolbar .ghost-btn { flex: none; min-width: 111px; color: white; background: #252629; border-color: #77797b; border-radius: 17px }
+.calculator-admin .nbf-edit .editor-body { flex: 1; min-height: 0; padding: 12px; align-items: stretch; overflow: hidden; gap: 12px }
+.calculator-admin .nbf-edit .block-tree, .calculator-admin .nbf-edit .block-work { min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-gutter: stable; overscroll-behavior: contain; max-height: none; position: static }
+.calculator-admin .nbf-edit .block-tree { background: var(--wash) }
+.calculator-admin .nbf-edit .block-work { min-width: 0 }
+.calculator-admin .nbf-edit .block-card { background: var(--paper); flex: none; min-width: 0 }
+.calculator-admin .nbf-edit .hint {
+  order: 1; flex: none; height: 46px; overflow-y: auto; scrollbar-width: thin; opacity: 1;
+  padding: 12px 14px; border-top: 1px solid var(--line); color: var(--sub);
+}
+.calculator-admin .nbf-edit .effect-editor:has(.merge-block-actions) .hint { padding-right: 170px }
+.calculator-admin .nbf-edit .merge-block-actions { position: absolute; bottom: 5px; right: 11px }
+.calculator-admin .nbf-edit .merge-block-actions button:enabled { background: var(--accent); color: #151618; border-color: #151618 }
+.calculator-admin .nbf-edit .cond-menu { background: #202124; border: 2px solid var(--yellow); border-radius: 14px }
+.calculator-admin .nbf-edit .cond-item { color: white; border-radius: 9px }
+.calculator-admin .nbf-edit .cond-item:enabled:hover { background: #383b3d; color: var(--yellow) }
+.calculator-admin .skill-picker-modal {
+  height: min(540px,94dvh); width: min(840px,96vw); border: 2px solid var(--yellow); border-radius: 18px;
+  overflow: hidden; --eb-muted: var(--sub); --eb-text: var(--ink);
+}
+.calculator-admin .buff-picker-header { height: 154px; overflow: auto }
+.calculator-admin .buff-picker-header .picker-type-hint { margin-top: 10px; color: var(--sub); font-size: 14px }
+.calculator-admin .skill-picker-modal .picker-actions .target-button { padding: 8px 15px; border-radius: 10px }
+.calculator-admin .skill-picker-modal .picker-body { scrollbar-gutter: stable; scrollbar-width: thin }
+.calculator-admin .skill-picker-modal .picker-body:has(.skill-types) { align-content: safe center }
+.calculator-admin .buff-picker-title-row .close-btn { color: white }
+.calculator-admin .buff-picker-title-row {
+  background: var(--head); padding: 10px 16px; margin: -1.1rem -1.3rem 0; --color-heading: white; --eb-text: white;
+}
+.calculator-admin .picker-tab[aria-pressed=true],
+.calculator-admin .picker-actions .primary:enabled { color: #151618; background: var(--accent); border-color: #131416 }
+/* 共用的确认框和属性选择器会传送到 body，样式限当前管理页。 */
+body:has(.calculator-admin) :is(.attribute-dialog,.confirm-dialog) {
+  border-radius: 19px; border: 2px solid var(--nbf-yellow); box-shadow: 0 9px 36px #0008;
+}
+body:has(.calculator-admin) .confirm-dialog {
+  width: min(640px,94vw); max-height: 85dvh; display: flex; flex-direction: column;
+  padding: 0; overflow: hidden;
+}
+body:has(.calculator-admin) :is(.confirm-title,.attribute-dialog header) {
+  background: var(--nbf-head); color: white; padding: 12px 18px; text-align: left; font-weight: 900; font-style: italic;
+}
+body:has(.calculator-admin) .confirm-message {
+  white-space: pre-line; overflow: auto; overflow-wrap: anywhere; line-height: 1.8; text-align: left;
+  margin: 0; padding: 18px; color: var(--color-heading); font-size: 15px;
+}
+body:has(.calculator-admin) .confirm-actions { padding: 0 18px 16px; justify-content: flex-end }
+body:has(.calculator-admin) .confirm-btn { border-radius: 18px; font-weight: 750 }
+body:has(.calculator-admin) .attribute-dialog header { margin: -1rem -1rem 0; --color-text: white; --color-heading: white }
+/* 局外属性的补充提示放在预留的底栏，切换时搜索框和列表不移动。 */
+body:has(.calculator-admin) .attribute-dialog .picker-body {
+  box-sizing: border-box; position: relative; height: min(41rem,88dvh); padding-bottom: 3rem;
+}
+body:has(.calculator-admin) .attribute-dialog .columns { flex: 1; min-height: 0 }
+body:has(.calculator-admin) .attribute-dialog .picker-body > p {
+  position: absolute; inset: auto 1rem .5rem; margin: 0; font-size: 13px; line-height: 1.35;
+}
+body:has(.calculator-admin) .attribute-dialog button[aria-pressed=true] { color: #151618; background: var(--nbf-accent); box-shadow: inset 0 0 0 1px #171819 }
+@supports (appearance: base-select) {
+  .calculator-admin select:not([multiple]), .nbf-modal-mask select {
+    background-image: none;
+    appearance: base-select; white-space: nowrap; align-items: center; overflow: hidden;
+    &::picker(select) {
+      appearance: base-select; border-radius: 14px; padding: 5px;
+      margin-block: 5px; background: #202124; color: white; border: 2px solid var(--yellow);
+      width: max-content; max-width: min(500px,90vw); max-height: 44dvh; scrollbar-width: thin;
+      box-shadow: 0 6px 22px #0006;
+    }
+    & option { padding: 7px 10px; font-size: 14px; white-space: normal; border-radius: 10px }
+    & option:hover { background: #383b3d; color: var(--yellow) }
+    & option:checked { background: var(--accent); color: #161718; font-weight: 800 }
+  }
+}
+@media (max-width: 1250px) {
+  .calculator-admin .nbf-edit .toolbar-stats { display: none }
+}
+@media (max-width: 980px) {
+  .calculator-admin .nbf-edit .editor-body { grid-template-columns: 178px minmax(0,1fr) }
+  .calculator-admin .nbf-edit .editor-toolbar { gap: 5px }
+  .calculator-admin .nbf-edit .tree-block { flex: none }
+  .calculator-admin .nbf-edit .tree-rows { display: flex; flex-direction: column }
+  .calculator-admin .nbf-edit .tree-toggle { display: inline-flex }
+  .calculator-admin .nbf-edit .block-name { display: block }
+  .calculator-admin .nbf-edit .block-initial { display: none }
+  .calculator-admin .nbf-edit .tree-block-btn { flex-direction: row; gap: 5px; padding: 4px }
+}
+@media (max-width: 820px) {
+  .calculator-admin .nbf-edit .save-state { display: none }
+}
+@media (max-width: 740px) {
+  .calculator-admin .nbf-edit .editor-body { grid-template-columns: minmax(0,1fr); grid-template-rows: 115px minmax(0,1fr) }
+}
+@media (max-width: 650px) {
+  .calculator-admin .buff-picker-overlay { padding: 6px }
+  .calculator-admin .skill-picker-modal { height: min(585px,96dvh) }
+  .calculator-admin .buff-picker-header { padding-inline: 10px; height: 159px; padding-bottom: 5px }
+  .calculator-admin .buff-picker-header .picker-type-hint { margin-top: 6px; font-size: 13px }
+  .calculator-admin .skill-picker-modal .picker-tabs { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap }
+  .calculator-admin .buff-picker-title-row { margin-inline: -10px }
+  .calculator-admin .skill-picker-modal .picker-body { padding: 7px }
+  .calculator-admin .skill-picker-modal .picker-tab { padding-inline: 6px; font-size: 13px }
+  .calculator-admin .skill-picker-modal .buff-picker-footer { padding: 8px; gap: 4px; font-size: 13px }
+  .calculator-admin .skill-picker-modal .skill-option { grid-template-columns: auto minmax(0,1fr) auto; gap: 4px 7px }
+  .calculator-admin .skill-picker-modal .skill-option-id { grid-area: 2/2/3/-1; white-space: normal; overflow-wrap: anywhere }
+  .calculator-admin .nbf-edit .editor-body { padding: 6px; gap: 6px }
+  .calculator-admin .nbf-edit .editor-toolbar { padding: 5px; flex-wrap: wrap }
+  .calculator-admin .nbf-edit .editor-toolbar .ghost-btn { min-height: 28px; padding-block: 3px; font-size: 13px }
+  .calculator-admin .nbf-edit .hint { height: 46px; font-size: 12px; padding: 5px 8px }
+}

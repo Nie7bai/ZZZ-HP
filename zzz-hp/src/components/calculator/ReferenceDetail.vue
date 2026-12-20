@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DiscSetText from './DiscSetText.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import ArcadeIcon from './ArcadeIcon.vue'
 import ArcadeLayer from './ArcadeLayer.vue'
@@ -170,12 +171,17 @@ watch([() => props.entry, rank, cumulative, () => props.focusKey], async () => {
     </div>
     <ArcadeLayer v-if="skillList" open kind="sheet" icon="list" class="ref-skill-list"
       title="适用招式与类型" @close="skillList = null">
-      <h4>{{ entry.name }} · {{ skillList.source }}</h4>
+      <h4><DiscSetText v-if="entry.kind === 'disc'" :text="entry.name" /><template v-else>{{ entry.name }}</template> · {{ skillList.source }}</h4>
       <ol><li v-for="(name, index) in skillList.skills" :key="index">{{ name.slice(1, -1) }}</li></ol>
     </ArcadeLayer>
     <ArcadeLayer v-if="noteIndex !== null" class="ref-notes" open kind="sheet" icon="list"
       title="资料注释" @close="noteIndex = null">
-      <template #actions><strong class="ref-notes-name">{{ entry.name }}</strong></template>
+      <template #actions>
+        <strong class="ref-notes-name">
+          <DiscSetText v-if="entry.kind === 'disc'" :text="entry.name" />
+          <template v-else>{{ entry.name }}</template>
+        </strong>
+      </template>
       <div ref="notesBody" class="ref-body ref-notes-body">
         <article v-for="(note, index) in notes" :key="index">
           <h4>{{ note.title }}</h4>

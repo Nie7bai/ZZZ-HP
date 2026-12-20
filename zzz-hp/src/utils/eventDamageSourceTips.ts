@@ -10,7 +10,7 @@ import { createEmptyExternalPanel, type PanelStats } from '@/types/calculatorPan
 import { buildSkillBaseMultNote } from '@/utils/skillTalentLevels'
 import { buildAtkPanelProcessItems, buildDefPanelProcessItems, buildEnemyCombatProcessItems, buildStatSourceGroups, type StatSourceGroup } from '@/utils/statSourceTips'
 import { buildDefenseZoneFormulaItems, buildDefenseZoneSourceGroups, buildMutationZoneTipGroups, buildPierceDmgZoneProcessItems, buildRemielSelfAtkTipGroups, buildRemielSelfMasteryTipGroups, buildRemielSpecialLevelZoneGroups, buildRemielStandardLevelZoneGroups, buildResistanceZoneProcessItems, buildSharpenDmgZoneProcessItems } from '@/utils/zoneSourceTips'
-import { formatZoneDecimal } from '@/utils/calcNumberFormat'
+import { formatZoneDecimal as formatFormulaNumber } from '@/utils/calcNumberFormat'
 import { resolveAnomalyBaseWithMutation } from '@/utils/anomalyFormulaDisplay'
 import { formatSplitProcess, buildDirectBaseChainFactorLabels, buildDirectDamageExpectedProcessItems, buildSharpenCritZoneLines, formatEvaluatedSkillMultiplier, formatDirectDmgMultZoneFormula, formatSettlementDmgMultZoneFormula } from '@/utils/directDamageDisplay'
 import { normalizeDamageEnemyInput, resolveEnemyResistanceForElement } from '@/utils/enemyResistance'
@@ -87,15 +87,6 @@ export type ValueTipsKey =
 
 function formatNumber(v: number) {
   return Math.round(v).toLocaleString('en-US')
-}
-
-function formatFormulaNumber(v: number, precision = 4) {
-  // 乘区统一按指定精度展示；大数不再压成 2 位，避免手算与结果对不上
-  if (!Number.isFinite(v)) return String(v)
-  if (Number.isInteger(v) && Math.abs(v) < 1000) {
-    return v.toLocaleString('en-US')
-  }
-  return formatZoneDecimal(v, precision)
 }
 
 
@@ -261,7 +252,7 @@ const anomalyFormulaParts = (() => {
   const p = props.calcParts
   if (p.remielSelfRadianceActive) {
     return [
-      formatFormulaNumber(p.remielSelfInCombatAtk ?? 0, 4),
+      formatFormulaNumber(p.remielSelfInCombatAtk ?? 0),
       formatFormulaNumber(p.remielSelfInCombatMasteryZone ?? 0),
       formatFormulaNumber(p.remielSelfSpecialLevelZone ?? 1),
       formatFormulaNumber(p.remielSelfMutationZone ?? p.mutationZone),
@@ -437,12 +428,22 @@ const disorderFormulaParts = (() => {
             )
           : pierceBaseDamageTips,
     dmgMultiplier: (() => {
-      const skillBonus = sources.reduce((sum, s) => sum + (s.mods.skillDmgBonus ?? 0), 0)
-      const generalBonus = panel.dmgBonus - skillBonus
+      // 来源数据按正式采用视图拆分，沿用已有分组结构；完整的局外总值不再作为额外一项相加。
+      const parts = d.dmgBonusSources
+      const byStage = (stage: 'external' | 'combat') => parts?.filter(item => item.stage === stage).map(item => ({
+        key: item.effectId ?? item.sourceKey, label: item.label,
+        mods: addStat(createEmptyBuffStatModifiers(), item.stat === 'skillDmgBonus' ? 'skillDmgBonus' : 'dmgBonus', item.amount),
+      }))
+      const bonusSources = byStage('combat') ?? sources
+      const skillBonus = bonusSources.reduce((sum, s) => sum + s.mods.skillDmgBonus, 0)
+      const penalty = parts?.reduce((sum, item) => item.stat === 'dmgPenalty' ? sum + item.amount : sum, 0) ?? 0
+      const effective = panel.dmgBonus + penalty
+      const generalBonus = effective - skillBonus
       const generalGroups = buildStatSourceGroups({
         keys: ['dmgBonus'],
         externalPanel: external,
-        sources,
+        externalSources: byStage('external'),
+        sources: bonusSources,
         finalValues: { dmgBonus: generalBonus },
       }).map((group) => ({
         ...group,
@@ -452,7 +453,7 @@ const disorderFormulaParts = (() => {
         ? buildStatSourceGroups({
             keys: ['skillDmgBonus'],
             externalPanel: external,
-            sources,
+            sources: bonusSources,
             finalValues: { skillDmgBonus: skillBonus },
           }).map((group) => ({
             ...group,
@@ -463,7 +464,7 @@ const disorderFormulaParts = (() => {
         [...generalGroups, ...skillGroups],
         skillBonus
           ? `增伤区 1 + ${formatFormulaNumber(generalBonus, 2)}% + ${formatFormulaNumber(skillBonus, 2)}% = ${formatFormulaNumber(p.dmgMultiplier)}`
-          : `局内增伤 ${formatFormulaNumber(panel.dmgBonus, 2)}% → 增伤区 1 + ${formatFormulaNumber(panel.dmgBonus, 2)}% = ${formatFormulaNumber(p.dmgMultiplier)}`,
+          : `局内增伤 ${formatFormulaNumber(effective, 2)}% → 增伤区 1 + ${formatFormulaNumber(effective, 2)}% = ${formatFormulaNumber(p.dmgMultiplier)}`,
       )
     })(),
     defenseMultiplier: buildDefenseZoneSourceGroups({
@@ -694,7 +695,7 @@ const disorderFormulaParts = (() => {
             finalValues: { critRate: panel.critRate, critDmg: panel.critDmg },
           }),
       p.useSharpenFormula
-        ? `锐爆区 = ${formatFormulaNumber(p.critMultiplier)}（B = ${formatFormulaNumber(p.sharpenCritDmgRatio, 4)}，暴击率上限 200%，不乘常规暴伤）`
+        ? `锐爆区 = ${formatFormulaNumber(p.critMultiplier)}（B = ${formatFormulaNumber(p.sharpenCritDmgRatio)}，暴击率上限 200%，不乘常规暴伤）`
         : `暴击区 1 + ${formatFormulaNumber(p.critRateRatio)} × ${formatFormulaNumber(p.critDmgRatio)} = ${formatFormulaNumber(p.critMultiplier)}`,
     ),
     specialMultZone: withTotal(

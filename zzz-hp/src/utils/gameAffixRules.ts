@@ -1,3 +1,4 @@
+import { AGENT_ELEMENTS, type AgentElement } from '@/constants/agentElements'
 import {
   AFFIX_PRESET_GROUPS,
   createPresetAffixLibraryEntries,
@@ -9,6 +10,20 @@ export const GAME_AFFIX_STORAGE_KEY = 'zzz-hp-game-affix-rules-v1'
 export const GAME_AFFIX_EXTRA_COST_DEFAULT = 1
 export const GAME_PAID_SUBSTAT_TAX = 5
 export const GAME_AFFIX_SUBSTAT_ENTRY_CAP_DEFAULT = 30
+
+export const FIFTH_BONUS_ID = 'main:slot5:dmgBonus'
+export function fifthBonusId(element: AgentElement) {
+  return FIFTH_BONUS_ID + ':' + element
+}
+
+// 词条库的启停开关沿用旧 ID。只在重建配装和读回它的结果时展开，避免生成多个通用面板增量。
+export function expandFifthCandidates(entries: AffixLibraryEntry[], owner?: string, active?: ReadonlySet<AgentElement>) {
+  const elements = AGENT_ELEMENTS.filter(element => !active || active.has(element))
+    .sort((a, b) => Number(b === owner) - Number(a === owner))
+  return entries.flatMap(entry => entry.id === FIFTH_BONUS_ID
+    ? elements.map(element => ({ ...entry, id: fifthBonusId(element), label: element + entry.label }))
+    : [entry])
+}
 
 export function createGameAffixLibraryEntries(): AffixLibraryEntry[] {
   return createPresetAffixLibraryEntries().map((entry) => {

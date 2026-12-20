@@ -10,6 +10,8 @@ import GearAllocationTable from './GearAllocationTable.vue'
 import { visibleAttributeWarnings } from '@/components/calculator/attributeNotices'
 import ArcadeLayer from './ArcadeLayer.vue'
 import ArcadeIcon from './ArcadeIcon.vue'
+import DiscSetText from './DiscSetText.vue'
+import { discChoiceStyle } from '@/components/calculator/discDisplay'
 import type { CalculatorWorkspace } from './calculatorWorkspace'
 import '@/assets/calculatorGear.css'
 import { resourceRecoveryRows } from '@/utils/calculatorUi'
@@ -17,8 +19,14 @@ import AttributeLimitEditor from './AttributeLimitEditor.vue'
 import { resolveAnalysisLibrary } from '@/utils/analysisLibrary'
 import AffixLibraryModal from './AffixLibraryModal.vue'
 import InventorySolver from './InventorySolver.vue'
+import TheoryResultActions from './TheoryResultActions.vue'
+import type { PrepareTheory, TheorySelection } from '@/utils/theoryEquipment'
 import type {InventoryBridge} from '@/utils/inventoryOptimizer'
-import { additionalPairs, hypotheticalDiscBuild } from '@/utils/driveDiscBuild'
+import {
+  additionalPairs, hypotheticalDiscBuild, canonicalMainStats, isDiscElement, trialMainStats,
+  FIFTH_TRIAL_OPTIONS as DRIVE_DISC_SLOT_5_OPTIONS,
+  type FifthChoice, type TrialMainStats,
+} from '@/utils/driveDiscBuild'
 import { attributeWarnings, compareAttributes, withConstraintEvents,
   type AffixAttributeLimit, type AttributeComparison } from '@/utils/affixAttributeLimits'
 import { checkRollLimits, type AffixRollLimit, type RollLimitEditorState } from '@/utils/affixRollLimits'
@@ -66,20 +74,18 @@ import type {
   WengineBuffDoc,
 } from '@/types/calculator'
 import {
-  createDefaultAffixDriveDiscMainStats,
+  createEmptyAffixDriveDiscMainStats,
+  normalizeAffixDriveDiscMainStats,
   createEmptyAffixCounts,
   fillPanelStatsDefaults,
   isPlaceholderExternalPanel,
   type AffixCounts,
-  type AffixDriveDiscMainStats,
   type DriveDiscSlot4StatId,
-  type DriveDiscSlot5StatId,
   type DriveDiscSlot6StatId,
   type PanelStats,
 } from '@/types/calculatorPanel'
 import {
   DRIVE_DISC_SLOT_4_OPTIONS,
-  DRIVE_DISC_SLOT_5_OPTIONS,
   DRIVE_DISC_SLOT_6_OPTIONS,
 } from '@/utils/affixDriveDiscConfig'
 import { computeExternalPanelFromAffixes } from '@/utils/affixPanelCalc'
@@ -133,6 +139,7 @@ import {
 
 } from '@/utils/affixLibrary'
 import {
+  buildAllocationRows,
   formatAffixRollsSummary,
   solveOptimalAffixAllocationAsync,
   AFFIX_SEARCH_PRESET_LABELS,
@@ -149,7 +156,8 @@ import {
   saveAffixSearchSettings,
   type AffixSearchSettings,
 } from '@/utils/affixSearchSettings'
-import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+import { formatCalcDecimal, roundCalc } from '@/utils/calcNumberFormat'
+import { formatStat as formatPanelShowcaseStat } from '@/utils/teamPanelPreview'
 import {
   clampGameExtraCost,
   loadGameAffixRulesSettings,
@@ -174,6 +182,7 @@ const props = defineProps<{
   active?: boolean
   flowGeneration?: number
   inventoryBridge?: InventoryBridge
+  prepareTheory?: PrepareTheory
   optimizerFlows?: { id: string; name: string; current: boolean; resolve: () => Pick<AffixFlow, 'hits' | 'problem'> }[]
   damageKind?: import('@/utils/optimalAffixAlloc').OptimalDamageKind
   anomalySubKind?: AnomalyDamageSubKind
@@ -383,22 +392,23 @@ watch(
  * ① 柱体模式的词条上限规则（`36 − 6×同类主属性数`，用户要求「柱体模式照旧」）；
  * ② 主属性组合试算的相对差（`evaluateMainStatComboDamage`）。
  */
-const driveDiscMainStats = computed<AffixDriveDiscMainStats>(() => ({
-  ...createDefaultAffixDriveDiscMainStats(),
-  ...props.slotPanels?.[mainSlot.value.agentId]?.affixDriveDiscMainStats,
-}))
+const mainAgent = computed(() => props.agents.find((item) => item.id === mainSlot.value.agentId))
+const driveDiscMainStats = computed(() => trialMainStats(
+  normalizeAffixDriveDiscMainStats(props.slotPanels?.[mainSlot.value.agentId]?.affixDriveDiscMainStats),
+  mainSlot.value.discBuild, mainAgent.value?.element,
+))
 
 /**
  * 扫掠柱图独立的 4/5/6 主属性（用户口径 2026-09-15）：
  * 切换到扫掠柱图时默认与导入面板的 456 一致，但可在扫掠柱图内单独调整，
  * 只影响扫掠柱图的计算，不动导入面板、不动词条分析页。
  */
-const sweepMainStats = ref<AffixDriveDiscMainStats>(createDefaultAffixDriveDiscMainStats())
+const sweepMainStats = ref<TrialMainStats>(createEmptyAffixDriveDiscMainStats())
 /** 用户是否手动调整过扫掠 456：调过后不再跟随导入变化，避免覆盖用户选择 */
 const sweepMainStatsTouched = ref(false)
 
 watch(
-  (): [DriveDiscSlot4StatId | '', DriveDiscSlot5StatId | '', DriveDiscSlot6StatId | ''] => [
+  (): [DriveDiscSlot4StatId | '', FifthChoice | '', DriveDiscSlot6StatId | ''] => [
     driveDiscMainStats.value.slot4MainStat,
     driveDiscMainStats.value.slot5MainStat,
     driveDiscMainStats.value.slot6MainStat,
@@ -406,7 +416,7 @@ watch(
   (
     [slot4MainStat, slot5MainStat, slot6MainStat]: [
       DriveDiscSlot4StatId | '',
-      DriveDiscSlot5StatId | '',
+      FifthChoice | '',
       DriveDiscSlot6StatId | '',
     ],
   ) => {
@@ -428,7 +438,7 @@ watch(
  * - 扫掠 + **导入面板**：**固定按导入的 456**（不可改）——导入面板是起点，
  *   不在这条链路上改主属性，避免"改了 456 但面板数字不动"的歧义。
  */
-const activeDriveDiscMainStats = computed<AffixDriveDiscMainStats>(() => {
+const activeDriveDiscMainStats = computed<TrialMainStats>(() => {
   return sectionMode.value === 'sweep' ? sweepBaselineMainStats.value : driveDiscMainStats.value
 })
 const sweepBaselineMainStats = computed(() => {
@@ -457,7 +467,7 @@ function setSweepMainStat(
   const value = (event.target as HTMLSelectElement).value
   const next = { ...sweepMainStats.value }
   if (slot === 'slot4MainStat') next.slot4MainStat = value as DriveDiscSlot4StatId
-  else if (slot === 'slot5MainStat') next.slot5MainStat = value as DriveDiscSlot5StatId
+  else if (slot === 'slot5MainStat') next.slot5MainStat = value as FifthChoice
   else next.slot6MainStat = value as DriveDiscSlot6StatId
   sweepMainStats.value = next
   sweepMainStatsTouched.value = true
@@ -469,7 +479,6 @@ const mainAffixCounts = computed<AffixCounts>(() => ({
   ...props.slotPanels?.[mainSlot.value.agentId]?.affixCounts,
 }))
 
-const mainAgent = computed(() => props.agents.find((item) => item.id === mainSlot.value.agentId))
 
 
 const selectedBangboo = computed(
@@ -546,13 +555,16 @@ const affixLibraryValuePerCount = computed(() =>
 )
 
 function buildAnalysisInput(sweep: boolean) {
+  const mains = sweep ? sweepBaselineMainStats.value : driveDiscMainStats.value
   return {
     isMb: isMb.value,    isFengYu: isFengYu.value,
     teamSlots: sweep && sweepPanelSource.value === 'initial'
       ? props.teamSlots.map((slot, index) => {
-          if (index !== mainSlotIndex.value || !slot.discBuild) return slot
+          if (index !== mainSlotIndex.value) return slot
           const extraPairs = additionalPairs(slot.discBuild)
-          return { ...slot, discBuild: { individual: false, pieces: [], extraPairs } }
+          const discBuild = hypotheticalDiscBuild({ individual: false, pieces: [], extraPairs },
+            mains.slot5MainStat, mainAgent.value?.element)
+          return { ...slot, usesImportedPanel: false, discBuild }
         })
       : props.teamSlots,
     agents: props.agents,
@@ -562,7 +574,7 @@ function buildAnalysisInput(sweep: boolean) {
     driveDiscs: props.driveDiscs,
     mainSlotIndex: mainSlotIndex.value,
     // 扫掠柱图用独立可调的 456，词条分析页用导入面板的 456（两者在 allocation 模式相等）
-    driveDiscMainStats: { ...(sweep ? sweepBaselineMainStats.value : driveDiscMainStats.value) },
+    driveDiscMainStats: canonicalMainStats(mains),
     mainAffixCounts: mainAffixCounts.value,
     enemyInput: { ...enemyInput.value },
     extraGains: extraGains.value.map((item) => ({ ...item })),
@@ -601,10 +613,10 @@ const flatLabel = computed(() => flatStatLabel(isMb.value, isFengYu.value))
 const outLabel = computed(() => outPercentLabel(isMb.value, isFengYu.value))
 
 const directError = computed(() =>
-  validateDirectAlloc(directAlloc, isMb.value, sweepBaselineMainStats.value, isFengYu.value),
+  validateDirectAlloc(directAlloc, isMb.value, canonicalMainStats(sweepBaselineMainStats.value), isFengYu.value),
 )
 const anomalyError = computed(() =>
-  validateAnomalyAlloc(anomalyAlloc, isMb.value, sweepBaselineMainStats.value, isFengYu.value),
+  validateAnomalyAlloc(anomalyAlloc, isMb.value, canonicalMainStats(sweepBaselineMainStats.value), isFengYu.value),
 )
 
 
@@ -747,7 +759,7 @@ function canReuseCurrentDirectSweep(points: DirectSweepPoint[], state: DirectAll
     state,
     isMb.value,
     isFengYu.value,
-    sweepBaselineMainStats.value,
+    canonicalMainStats(sweepBaselineMainStats.value),
   )
 }
 
@@ -1376,21 +1388,6 @@ const barPanelShowcaseFinalFields = computed(() => {
   ]
 })
 
-function formatPanelShowcaseStat(key: keyof PanelStats, value: number | null): string {
-  if (value == null) return '未知'
-  if (
-    key === 'hp' ||
-    key === 'atk' ||
-    key === 'def' ||
-    key === 'pen' ||
-    key === 'mastery' ||
-    key === 'anomalyControl'
-  ) {
-    return Math.round(value).toLocaleString('en-US')
-  }
-  return formatCalcDecimal(value, 2)
-}
-
 /**
  * 直伤模式「距满爆」（2026-10-05 用户口径）：
  * - 满爆基准：面板暴击率 = 100%，**锋御 200%**；
@@ -1427,7 +1424,7 @@ const fullCritRemaining = computed<{
   // 满爆基准：锋御 200%，其余职业 100%（自动匹配）
   const target = fullCritTarget.value
   // 当前暴击率取**当前输入下的主 C 局内面板**（fullCritPanelCrit；不再读会被扫掠快照短路的 displayEval）
-  const panelCrit = Math.round((fullCritPanelCrit.value ?? 0) * 100) / 100
+  const panelCrit = roundCalc(fullCritPanelCrit.value ?? 0)
   const allocatedRolls = Math.max(0, Math.round(directAlloc.critRate))
   const diff = target - panelCrit
   if (diff > 0.05) {
@@ -1807,12 +1804,12 @@ type MainComboRankingRow = {
 
 interface MainComboState {
   /** 试算草稿（4/5/6 主属性） */
-  draft: AffixDriveDiscMainStats
+  draft: TrialMainStats
   /** 试算草稿的 2 件套 */
   twoPieceId: string
   /** 排行候选（4/5/6 各槽位允许的主属性） */
   rankingSlot4Ids: DriveDiscSlot4StatId[]
-  rankingSlot5Ids: DriveDiscSlot5StatId[]
+  rankingSlot5Ids: FifthChoice[]
   rankingSlot6Ids: DriveDiscSlot6StatId[]
   /** 排行试算使用的 2 件套（单选） */
   rankingTwoPieceId: string
@@ -1827,7 +1824,7 @@ interface MainComboState {
 
 function createMainComboState(): MainComboState {
   return {
-    draft: createDefaultAffixDriveDiscMainStats(),
+    draft: createEmptyAffixDriveDiscMainStats(),
     twoPieceId: 'none',
     rankingSlot4Ids: DRIVE_DISC_SLOT_4_OPTIONS.map((item) => item.id),
     rankingSlot5Ids: DRIVE_DISC_SLOT_5_OPTIONS.map((item) => item.id),
@@ -1852,7 +1849,7 @@ const mainCombo = computed<MainComboState>(() =>
 
 /** 以下代理 computed：让模板 / 旧函数继续用既有名字读写「当前模式」那份状态 */
 
-const combinedMainStatDraft = computed<AffixDriveDiscMainStats>(() => mainCombo.value.draft)
+const combinedMainStatDraft = computed<TrialMainStats>(() => mainCombo.value.draft)
 
 const combinedMainStatDraftTwoPieceId = computed<string>({
   get: () => mainCombo.value.twoPieceId,
@@ -1882,7 +1879,7 @@ const rankingSlot4Ids = computed<DriveDiscSlot4StatId[]>({
   },
 })
 
-const rankingSlot5Ids = computed<DriveDiscSlot5StatId[]>({
+const rankingSlot5Ids = computed<FifthChoice[]>({
   get: () => mainCombo.value.rankingSlot5Ids,
   set: (value) => {
     mainCombo.value.rankingSlot5Ids = value
@@ -1929,7 +1926,7 @@ const mainCandidates = computed(() => {
   const ids = new Set(library.value.defaults.map(e => e.id))
   return {
     slot4MainStat: DRIVE_DISC_SLOT_4_OPTIONS.filter(o => ids.has('main:slot4:' + o.id)),
-    slot5MainStat: DRIVE_DISC_SLOT_5_OPTIONS.filter(o => ids.has('main:slot5:' + o.id)),
+    slot5MainStat: DRIVE_DISC_SLOT_5_OPTIONS.filter(o => ids.has('main:slot5:' + (isDiscElement(o.id) ? 'dmgBonus' : o.id))),
     slot6MainStat: DRIVE_DISC_SLOT_6_OPTIONS.filter(o => ids.has('main:slot6:' + o.id)),
   }
 })
@@ -1996,7 +1993,7 @@ function selectRankingTwoPiece(id: string) {
 
 function isRankingSlotOptionSelected(slot: 4 | 5 | 6, id: string) {
   if (slot === 4) return mainCombo.value.rankingSlot4Ids.includes(id as DriveDiscSlot4StatId)
-  if (slot === 5) return mainCombo.value.rankingSlot5Ids.includes(id as DriveDiscSlot5StatId)
+  if (slot === 5) return mainCombo.value.rankingSlot5Ids.includes(id as FifthChoice)
   return mainCombo.value.rankingSlot6Ids.includes(id as DriveDiscSlot6StatId)
 }
 
@@ -2015,7 +2012,7 @@ function toggleRankingSlotOption(slot: 4 | 5 | 6, id: string) {
   }
   if (slot === 5) {
     const next = new Set(mainCombo.value.rankingSlot5Ids)
-    const statId = id as DriveDiscSlot5StatId
+    const statId = id as FifthChoice
     if (next.has(statId)) {
       if (next.size <= 1) return
       next.delete(statId)
@@ -2235,7 +2232,8 @@ if (savedFlowUi) {
     const m = savedFlowUi.sweepMainStats
     sweepMainStats.value = {
       slot4MainStat: (m.slot4MainStat || '') as DriveDiscSlot4StatId,
-      slot5MainStat: (m.slot5MainStat || '') as DriveDiscSlot5StatId,
+      slot5MainStat: m.slot5MainStat === 'dmgBonus' && isDiscElement(mainAgent.value?.element)
+        ? mainAgent.value.element : (m.slot5MainStat || '') as FifthChoice,
       slot6MainStat: (m.slot6MainStat || '') as DriveDiscSlot6StatId,
     }
     sweepMainStatsTouched.value = Boolean(savedFlowUi.sweepMainStatsTouched)
@@ -2441,6 +2439,9 @@ const rollEditor = computed(() => rollEditorFor(mainSlot.value.agentId, solveMod
 // 只有追加词条在条件变化后仍展示上一次的结果。
 const solverReportStale = computed(() => !replacing.value && affixAllocResultStale.value)
 const availableSets = computed(() => library.value.sets)
+function theorySetStyle(id: string) {
+  if (props.workspace) return discChoiceStyle(props.driveDiscs.find(d => d.id === id))
+}
 const ruleName = computed(() => theoryModeNames[solveMode.value] + ' · ' + activeLibrary.value.name)
 const solverFlowLabel = computed(() => {
   const current = props.optimizerFlows?.find(flow => flow.current)?.name || '当前流程'
@@ -2498,6 +2499,30 @@ function startLoadoutSolve() {
 function stopTheory() {
   theoryController?.abort()
 }
+const theorySelection = computed<TheorySelection | null>(() => {
+  if (solverTarget.value !== 'theory' || solverBusy.value || solverIssue.value) return null
+  const mode = solveMode.value
+  const target = { mode, index: mainSlotIndex.value, agentId: mainSlot.value.agentId }
+  if (mode === 'append') {
+    const saved = completedAllocation.value
+    if (!saved?.result.panels || affixAllocResultStale.value || affixAllocError.value) return null
+    return {
+      ...target, ctx: allocationContext.value, after: saved.result.panels.after,
+      rows: buildAllocationRows(saved.entries, saved.result.rollsByEntryId),
+    }
+  }
+  const result = theoryResult.value
+  if (!result || theoryError.value) return null
+  return { ...target, ctx: result.ctx, rows: result.rows, after: result.panels.after }
+})
+
+function clearAppliedTheory() {
+  completedAllocation.value = null
+  discardedAllocation.value = false
+  allocationFailure.value = null
+  resetTheory()
+}
+
 function resetTheory() {
   stopTheory()
   theoryResult.value = null
@@ -2827,7 +2852,7 @@ function mainStatDiffBuilder() {
     const rows = options
       .filter((o) => o.id !== currentId && mainCandidates.value[key].some(candidate => candidate.id === o.id))
       .map((o) => {
-        const nextStats: AffixDriveDiscMainStats = {
+        const nextStats: TrialMainStats = {
           slot4MainStat: currentMains.slot4MainStat,
           slot5MainStat: currentMains.slot5MainStat,
           slot6MainStat: currentMains.slot6MainStat,
@@ -2853,7 +2878,7 @@ function buildCombinedMainStatRankings() {
   if (!comboBaselineReady.value || !comboBaselineCounts.value) return []
   const counts = comboBaselineCounts.value
   const currentMains = activeDriveDiscMainStats.value
-  const currentStats: AffixDriveDiscMainStats = {
+  const currentStats: TrialMainStats = {
     slot4MainStat: currentMains.slot4MainStat,
     slot5MainStat: currentMains.slot5MainStat,
     slot6MainStat: currentMains.slot6MainStat,
@@ -2883,7 +2908,7 @@ function buildCombinedMainStatRankings() {
         ) {
           continue
         }
-        const comboStats: AffixDriveDiscMainStats = {
+        const comboStats: TrialMainStats = {
           slot4MainStat: slot4.id,
           slot5MainStat: slot5.id,
           slot6MainStat: slot6.id,
@@ -3025,7 +3050,7 @@ watch([panelSourceSignature, mainCandidates, () => resolveActivePanelSourceKind(
     if (!trialTwoPieces.value.some(d => d.id === state.rankingTwoPieceId)) state.rankingTwoPieceId = currentTwoPieceId.value
     if (!trialTwoPieces.value.some(d => d.id === state.twoPieceId)) state.twoPieceId = currentTwoPieceId.value
     const current = state === allocationMainCombo ? driveDiscMainStats.value : sweepBaselineMainStats.value
-    function keepAvailable<K extends keyof AffixDriveDiscMainStats>(key: K) {
+    function keepAvailable<K extends keyof TrialMainStats>(key: K) {
       if (!mainCandidates.value[key].some(o => o.id === state.draft[key])) state.draft[key] = current[key]
     }
     for (const { key } of MAIN_STAT_SLOTS) keepAvailable(key)
@@ -3067,13 +3092,14 @@ function resolveMainStatLabel(
   options: readonly { id: string; label: string }[],
   id: string,
 ) {
+  if (!id) return '未选择'
   return options.find((item) => item.id === id)?.label ?? id
 }
 
 /** 把指定模式的草稿同步为「当前主属性 / 当前 2 件套」 */
 function syncMainComboDraftFromCurrent(
   state: MainComboState,
-  mains: AffixDriveDiscMainStats,
+  mains: TrialMainStats,
   twoPieceId: string,
 ) {
   state.draft.slot4MainStat = mains.slot4MainStat
@@ -3144,7 +3170,7 @@ const comboContext = computed(() => withConstraintEvents(evalCtx.value, attribut
 const comboReference = computed(() => comboBaselineCounts.value
   ? evaluateAffixCounts(comboContext.value, comboBaselineCounts.value) : null)
 function evaluateMainStatComboDamage(
-  mainStats: AffixDriveDiscMainStats,
+  mainStats: TrialMainStats,
   counts: AffixCounts,
   twoPieceId?: string,
 ) {
@@ -3155,7 +3181,7 @@ function evaluateMainStatComboDamage(
     const note = describeAttributes({ comparison, warnings: attributeWarnings(baseline, actual) })
     return { damage: resolveAffixMetricDamage(actual), comparison, note }
   }
-  const current = ctx.driveDiscMainStats
+  const current = trialMainStats(ctx.driveDiscMainStats, ctx.driveDiscSelection.discBuild, ctx.mainAgentElement)
   const nextTwoPieceId = twoPieceId ?? ctx.driveDiscSelection.twoPieceDriveDiscId
   if (nextTwoPieceId === ctx.driveDiscSelection.twoPieceDriveDiscId
     && current.slot4MainStat === mainStats.slot4MainStat
@@ -3164,13 +3190,13 @@ function evaluateMainStatComboDamage(
     return assess(baseline)
   }
 
-  const discBuild = hypotheticalDiscBuild(ctx.driveDiscSelection.discBuild, mainStats.slot5MainStat)
+  const discBuild = hypotheticalDiscBuild(ctx.driveDiscSelection.discBuild, mainStats.slot5MainStat, ctx.mainAgentElement)
   const teamSlots = ctx.panelContext.teamSlots.map((slot,index) => index === ctx.panelContext.mainSlotIndex
-    ? { ...slot, discBuild, twoPieceDriveDiscId: nextTwoPieceId } : slot)
+    ? { ...slot, usesImportedPanel: false, discBuild, twoPieceDriveDiscId: nextTwoPieceId } : slot)
   const candidate = {
     ...ctx,
     panelContext: { ...ctx.panelContext, teamSlots },
-    driveDiscMainStats: { ...mainStats },
+    driveDiscMainStats: canonicalMainStats(mainStats),
     driveDiscSelection: { ...ctx.driveDiscSelection, discBuild, twoPieceDriveDiscId: nextTwoPieceId },
   }
   // 初始面板由求值器推导。词条面板先按原副词条重建，选中柱的增量只在求值时加一次。
@@ -3186,12 +3212,12 @@ const combinedMainStatPreview = computed(() => {
   if (!comboBaselineReady.value || !comboBaselineCounts.value) return null
   const counts = comboBaselineCounts.value
   const state = mainCombo.value
-  const currentStats: AffixDriveDiscMainStats = {
+  const currentStats: TrialMainStats = {
     slot4MainStat: activeDriveDiscMainStats.value.slot4MainStat,
     slot5MainStat: activeDriveDiscMainStats.value.slot5MainStat,
     slot6MainStat: activeDriveDiscMainStats.value.slot6MainStat,
   }
-  const draftStats: AffixDriveDiscMainStats = {
+  const draftStats: TrialMainStats = {
     slot4MainStat: state.draft.slot4MainStat,
     slot5MainStat: state.draft.slot5MainStat,
     slot6MainStat: state.draft.slot6MainStat,
@@ -3560,7 +3586,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       </li>
                       <li>
                         <span class="main-stat-slot-badge">2</span>
-                        <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.twoPiece }}</span>
+                        <span class="main-stat-slot-value">
+                          <DiscSetText v-if="workspace" :sets="driveDiscs" :text="combinedMainStatPreview.currentLabels.twoPiece" />
+                          <template v-else>{{ combinedMainStatPreview.currentLabels.twoPiece }}</template>
+                        </span>
                       </li>
                     </ul>
                   </div>
@@ -3571,6 +3600,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     <label>
                       <span class="combined-main-stat-label">4号替换为</span>
                       <select v-model="combinedMainStatDraft.slot4MainStat">
+                        <option value="">未选择（空）</option>
                         <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :disabled="!mainCandidates.slot4MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot4MainStat" :key="`alloc-draft-4-${opt.id}`" :value="opt.id">
                           {{ opt.label }}
                         </option>
@@ -3579,6 +3609,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     <label>
                       <span class="combined-main-stat-label">5号替换为</span>
                       <select v-model="combinedMainStatDraft.slot5MainStat">
+                        <option value="">未选择（空）</option>
                         <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :disabled="!mainCandidates.slot5MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot5MainStat" :key="`alloc-draft-5-${opt.id}`" :value="opt.id">
                           {{ opt.label }}
                         </option>
@@ -3587,6 +3618,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     <label>
                       <span class="combined-main-stat-label">6号替换为</span>
                       <select v-model="combinedMainStatDraft.slot6MainStat">
+                        <option value="">未选择（空）</option>
                         <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :disabled="!mainCandidates.slot6MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot6MainStat" :key="`alloc-draft-6-${opt.id}`" :value="opt.id">
                           {{ opt.label }}
                         </option>
@@ -3827,7 +3859,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               </button>
             </div>
             <span class="hint">{{
-              solverTarget === 'inventory' ? '整队分配真实盘 · 确认后应用' : '当前角色 · 仅试算，不改穿戴'
+              solverTarget === 'inventory' ? '整队分配真实盘 · 确认后应用' : '当前角色 · 求解后可应用或另存'
             }}</span>
           </div>
           <template v-if="solverTarget === 'theory'">
@@ -3838,7 +3870,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <SolverLimitBadge placement="report" :limits="attributeLimits" :editor="rollEditor"
                   :stale="solverReportStale" />
               </template>
-              <template #tools><span class="ag-tag">仅试算</span></template>
+              <template #tools>
+                <TheoryResultActions v-if="prepareTheory" :selection="theorySelection" :prepare="prepareTheory"
+                  :agent-name="mainAgent?.name ?? ''" :arcade="!!workspace" @applied="clearAppliedTheory" />
+              </template>
               <template #help>
                 <GearDisclosure :arcade="!!workspace" help title="求解方式说明" class="mode-help" :data-mode="solveMode">
                   <template #label><span aria-hidden="true">?</span>三种求解方式有什么区别？</template>
@@ -3878,6 +3913,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       重新分配或重建时，若有 2 处冲突，每处占 1 条，最多可分配 30 − 2 × 1 = 28 条。</span>
                   </p>
                   <p v-if="workspace"><strong>求解约束</strong>{{ solverLimitSharing }}</p>
+                  <p v-if="prepareTheory">
+                    <strong>使用结果</strong>
+                    <span>「应用」只改正在编辑的角色。「另存」把结果连同全队配置保存为新方案，保留当前配置。两种操作都不会创建或修改库存盘。</span>
+                  </p>
                 </GearDisclosure>
               </template>
               <template #settings>
@@ -3909,6 +3948,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       <span>{{ kind === 'four' ? '四件套' : '两件套' }}</span>
                       <select
                         :value="kind === 'four' ? theoryFour : theoryTwo"
+                        :style="theorySetStyle(kind === 'four' ? theoryFour : theoryTwo)"
                         :disabled="solverBusy"
                         @change="kind === 'four' ? theoryFour = ($event.target as HTMLSelectElement).value : theoryTwo = ($event.target as HTMLSelectElement).value"
                       >
@@ -3917,6 +3957,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           v-for="d in availableSets[kind]"
                           :key="d.id"
                           :value="d.id"
+                          :style="theorySetStyle(d.id)"
                           :disabled="d.id === (kind === 'four' ? theoryTwo : theoryFour)"
                         >
                           {{ d.name
@@ -3975,7 +4016,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   <div>
                     <b v-if="!workspace">{{ ruleName }}</b>
                     <InfoTip v-else label="求解范围说明" text="冲击力、异常掌控和能量回复变化不会自动调整失衡、异常触发和出手次数。" />
-                    <small v-if="workspace">保留原配装</small>
+                    <small v-if="workspace">确认后应用</small>
                     <p v-if="!workspace" class="hint">冲击力、异常掌控和能量回复变化不会自动调整失衡、异常触发和出手次数。</p>
                   </div>
                   <button
@@ -4040,16 +4081,20 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           <p>
                             四件套 ·
                             <template v-if="!workspace || resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId) !== resolveTwoPieceLabel(theoryResult.four)">
-                              {{ resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId) }} →
+                              <DiscSetText v-if="workspace" :sets="driveDiscs" :text="resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId)" />
+                              <template v-else>{{ resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId) }}</template> →
                             </template>
-                            <b>{{ workspace ? resolveTwoPieceLabel(theoryResult.four) : theoryResult.four }}</b>
+                            <b><DiscSetText v-if="workspace" :sets="driveDiscs" :text="resolveTwoPieceLabel(theoryResult.four)" />
+                              <template v-else>{{ theoryResult.four }}</template></b>
                           </p>
                           <p>
                             两件套 ·
                             <template v-if="!workspace || resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId) !== resolveTwoPieceLabel(theoryResult.two)">
-                              {{ resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId) }} →
+                              <DiscSetText v-if="workspace" :sets="driveDiscs" :text="resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId)" />
+                              <template v-else>{{ resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId) }}</template> →
                             </template>
-                            <b>{{ workspace ? resolveTwoPieceLabel(theoryResult.two) : theoryResult.two }}</b>
+                            <b><DiscSetText v-if="workspace" :sets="driveDiscs" :text="resolveTwoPieceLabel(theoryResult.two)" />
+                              <template v-else>{{ theoryResult.two }}</template></b>
                           </p>
                         </div>
                       </template>
@@ -4220,6 +4265,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       :disabled="!sweepMainStatsEditable"
                       @change="setSweepMainStat('slot4MainStat', $event)"
                     >
+                      <option value="">未选择（空）</option>
                       <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :key="`sweep-4-${opt.id}`" :value="opt.id">
                         {{ opt.label }}
                       </option>
@@ -4232,6 +4278,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       :disabled="!sweepMainStatsEditable"
                       @change="setSweepMainStat('slot5MainStat', $event)"
                     >
+                      <option value="">未选择（空）</option>
                       <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :key="`sweep-5-${opt.id}`" :value="opt.id">
                         {{ opt.label }}
                       </option>
@@ -4244,6 +4291,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       :disabled="!sweepMainStatsEditable"
                       @change="setSweepMainStat('slot6MainStat', $event)"
                     >
+                      <option value="">未选择（空）</option>
                       <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :key="`sweep-6-${opt.id}`" :value="opt.id">
                         {{ opt.label }}
                       </option>
@@ -4846,7 +4894,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                             </li>
                             <li>
                               <span class="main-stat-slot-badge">2</span>
-                              <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.twoPiece }}</span>
+                              <span class="main-stat-slot-value">
+                                <DiscSetText v-if="workspace" :sets="driveDiscs" :text="combinedMainStatPreview.currentLabels.twoPiece" />
+                                <template v-else>{{ combinedMainStatPreview.currentLabels.twoPiece }}</template>
+                              </span>
                             </li>
                           </ul>
                         </div>
@@ -4857,6 +4908,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           <label>
                             <span class="combined-main-stat-label">4号替换为</span>
                             <select v-model="combinedMainStatDraft.slot4MainStat">
+                              <option value="">未选择（空）</option>
                               <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :disabled="!mainCandidates.slot4MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot4MainStat" :key="opt.id" :value="opt.id">
                                 {{ opt.label }}
                               </option>
@@ -4865,6 +4917,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           <label>
                             <span class="combined-main-stat-label">5号替换为</span>
                             <select v-model="combinedMainStatDraft.slot5MainStat">
+                              <option value="">未选择（空）</option>
                               <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :disabled="!mainCandidates.slot5MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot5MainStat" :key="opt.id" :value="opt.id">
                                 {{ opt.label }}
                               </option>
@@ -4873,6 +4926,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           <label>
                             <span class="combined-main-stat-label">6号替换为</span>
                             <select v-model="combinedMainStatDraft.slot6MainStat">
+                              <option value="">未选择（空）</option>
                               <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :disabled="!mainCandidates.slot6MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot6MainStat" :key="opt.id" :value="opt.id">
                                 {{ opt.label }}
                               </option>

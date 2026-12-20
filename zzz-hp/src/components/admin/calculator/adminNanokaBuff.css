@@ -1,10 +1,4 @@
 /* 与其他管理页共用明暗主题。只在本面板和本面板移至 body 的浮层中使用 1E 强调色。 */
-:global(body:has(.nanoka-buff-panel)) {
-  --nbf-yellow: #ffe324;
-  --nbf-accent: linear-gradient(169deg, #fff897 16%, #ffe327 17% 82%, #ffca0b 83%);
-  --nbf-head: radial-gradient(#ffffff0a 1px,transparent 1.3px) 0 0/4px 4px,
-    linear-gradient(133deg, #383a3c 0 18%, #2a2b2d 18.1% 79%, #202123 79.1%);
-}
 .nanoka-buff-panel, .nbf-modal-mask {
   --yellow: var(--nbf-yellow);
   --accent: var(--nbf-accent);
@@ -108,14 +102,6 @@ button svg, h3 svg, h2 svg { flex: none }
   border-radius: 23px; font-size: 14px; font-weight: 650; text-overflow: ellipsis;
 }
 .nbf-selector :deep(.search-input:focus) { outline: 2px solid var(--yellow); box-shadow: none }
-.nbf-selector :deep(.suggest-list) {
-  top: calc(100% + 7px); background: #1e2022; min-width: min(310px,80vw);
-  max-height: min(46dvh,380px); padding: 5px; border: 2px solid var(--yellow);
-  border-radius: 16px; box-shadow: 0 6px 25px #0006; scrollbar-width: thin; color-scheme: dark;
-}
-.nbf-selector :deep(.suggest-item), .nbf-selector :deep(.suggest-empty) { font-size: 14px; color: white; padding: 10px 11px; border-radius: 11px }
-.nbf-selector :deep(.suggest-item:is(:hover,.keyboard-active)) { background: #383b3d; color: var(--yellow) }
-.nbf-selector :deep(.suggest-item.active) { color: #161719; background: var(--accent) }
 .nbf-actions { margin-left: auto; gap: 9px; justify-content: flex-end; min-width: 215px }
 .nbf-footer { height: 43px; background: #17181a; border-top: 1px solid #08090a; justify-content: space-between }
 .nbf-status { flex: 1; justify-content: flex-start; min-width: 0; font-size: 13px; color: #d8dadd; padding: 0 6px }
@@ -235,46 +221,20 @@ button svg, h3 svg, h2 svg { flex: none }
 .nbf-default-mark, .nbf-unable-tag { font-style: normal; margin-left: 4px; font-size: 12px }
 
 /* 阶段二沿用正式编辑器的字段组件与选中态。 */
-.nbf-edit { padding: 0; border-radius: 18px }
-.nbf-edit :deep(.effect-editor) { position: relative; min-height: 0; flex: 1; gap: 0; color: var(--ink) }
-.nbf-edit :deep(.editor-toolbar) {
-  flex: none; flex-wrap: nowrap; padding: 10px 14px; gap: 10px; background: var(--head); color: white;
-  border-radius: 0; border: 0; border-bottom: 2px solid #0f1012;
+.nanoka-buff-panel .nbf-edit { width: auto; max-width: none; align-self: stretch; display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; padding: 0; container: buff-body / inline-size }
+.nbf-draft-bar { display: flex; align-items: center; gap: 12px; flex: none; padding: 4px 9px; background: var(--head); border: 2px solid #101114; border-radius: 15px }
+.nbf-draft-bar .mindscape-tabs { min-width: 0; overflow-x: auto; scrollbar-width: none }
+.nbf-draft-bar .nbf-undo { flex: none; padding: 5px 10px; background: #1c1d20; border: 1px solid #666; color: var(--yellow); font-weight: 800; border-radius: 25px }
+.nbf-draft-bar .nbf-undo:disabled { color: #acafb4; cursor: default }
+.nbf-draft-bar > span { color: #e3e3df; font-size: 13px; margin-left: auto }
+@container buff-body (max-width: 710px) {
+  .nbf-draft-bar > span { display: none }
+  .nbf-draft-bar { padding-inline: 3px; gap: 4px }
+  .nbf-draft-bar .nbf-undo { font-size: 12px; padding-inline: 6px }
+  .nbf-draft-bar .nbf-undo span { display: none }
+  .nbf-draft-bar .mindscape-tabs { flex: 1; justify-content: space-between; gap: 1px }
+  .nbf-draft-bar .mindscape-tabs .mindscape-tab { padding-inline: 5px; font-size: 13px }
 }
-.nbf-edit :deep(.owner-switch) { display: none }
-.nbf-edit :deep(.toolbar-stats) { color: #f0f0f2; opacity: 1; font-weight: 700 }
-.nbf-edit :deep(.save-state) { color: #1a1b1d; background: #f7f5e6; font-weight: 700 }
-.nbf-edit :deep(.editor-toolbar .ghost-btn) { flex: none; min-width: 111px; color: white; background: #252629; border-color: #77797b; border-radius: 17px }
-.nbf-edit :deep(.editor-body) { flex: 1; min-height: 0; padding: 12px; align-items: stretch; overflow: hidden; gap: 12px }
-.nbf-edit :deep(.block-tree), .nbf-edit :deep(.block-work) { min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-gutter: stable; overscroll-behavior: contain; max-height: none; position: static }
-.nbf-edit :deep(.block-tree) { background: var(--wash) }
-.nbf-edit :deep(.block-work) { min-width: 0 }
-.nbf-edit :deep(.block-card) { background: var(--paper); flex: none; min-width: 0 }
-.nbf-edit :deep(.hint) {
-  order: 1; flex: none; height: 46px; overflow-y: auto; scrollbar-width: thin; opacity: 1;
-  padding: 12px 14px; border-top: 1px solid var(--line); color: var(--sub);
-}
-.nbf-edit :deep(.effect-editor:has(.merge-block-actions) .hint) { padding-right: 170px }
-.nbf-edit :deep(.merge-block-actions) { position: absolute; bottom: 5px; right: 11px }
-.nbf-edit :deep(.merge-block-actions button:enabled) { background: var(--accent); color: #151618; border-color: #151618 }
-.nbf-edit :deep(.cond-menu) { background: #202124; border: 2px solid var(--yellow); border-radius: 14px }
-.nbf-edit :deep(.cond-item) { color: white; border-radius: 9px }
-.nbf-edit :deep(.cond-item:enabled:hover) { background: #383b3d; color: var(--yellow) }
-.nanoka-buff-panel :deep(.skill-picker-modal) {
-  height: min(540px,94dvh); width: min(840px,96vw); border: 2px solid var(--yellow); border-radius: 18px;
-  overflow: hidden; --eb-muted: var(--sub); --eb-text: var(--ink);
-}
-.nanoka-buff-panel :deep(.buff-picker-header) { height: 154px; overflow: auto }
-.nanoka-buff-panel :deep(.buff-picker-header .picker-type-hint) { margin-top: 10px; color: var(--sub); font-size: 14px }
-.nanoka-buff-panel :deep(.skill-picker-modal .picker-actions .target-button) { padding: 8px 15px; border-radius: 10px }
-.nanoka-buff-panel :deep(.skill-picker-modal .picker-body) { scrollbar-gutter: stable; scrollbar-width: thin }
-.nanoka-buff-panel :deep(.skill-picker-modal .picker-body:has(.skill-types)) { align-content: safe center }
-.nanoka-buff-panel :deep(.buff-picker-title-row .close-btn) { color: white }
-.nanoka-buff-panel :deep(.buff-picker-title-row) {
-  background: var(--head); padding: 10px 16px; margin: -1.1rem -1.3rem 0; --color-heading: white; --eb-text: white;
-}
-.nanoka-buff-panel :deep(.picker-tab[aria-pressed=true]),
-.nanoka-buff-panel :deep(.picker-actions .primary:enabled) { color: #151618; background: var(--accent); border-color: #131416 }
 .mindscape-tabs { order: -1; overflow-x: auto; min-width: 0; scrollbar-width: none }
 .mindscape-tabs button { color: #eee; padding-inline: 9px }
 .mindscape-tabs small { font-size: 11px; font-weight: 800; opacity: .75 }
@@ -332,39 +292,6 @@ button svg, h3 svg, h2 svg { flex: none }
 .nbf-conflict { margin-top: 10px }
 .nbf-conflict span { margin-right: auto }
 .nbf-status:not(button) { display: block; padding-top: 10px; color: var(--ink) }
-/* 共用的确认框和属性选择器会传送到 body，样式限当前管理页。 */
-:global(body:has(.nanoka-workspace) :is(.attribute-dialog,.confirm-dialog)) {
-  border-radius: 19px; border: 2px solid var(--nbf-yellow); box-shadow: 0 9px 36px #0008;
-}
-:global(body:has(.nanoka-workspace) .confirm-dialog) {
-  width: min(640px,94vw); max-height: 85dvh; display: flex; flex-direction: column;
-  padding: 0; overflow: hidden;
-}
-:global(body:has(.nanoka-workspace) :is(.confirm-title,.attribute-dialog header)) {
-  background: var(--nbf-head); color: white; padding: 12px 18px; text-align: left; font-weight: 900; font-style: italic;
-}
-:global(body:has(.nanoka-workspace) .confirm-message) {
-  white-space: pre-line; overflow: auto; overflow-wrap: anywhere; line-height: 1.8; text-align: left;
-  margin: 0; padding: 18px; color: var(--color-heading); font-size: 15px;
-}
-:global(body:has(.nanoka-workspace) .confirm-actions) { padding: 0 18px 16px; justify-content: flex-end }
-:global(body:has(.nanoka-workspace) .confirm-btn) { border-radius: 18px; font-weight: 750 }
-:global(body:has(.nanoka-workspace) .attribute-dialog header) { margin: -1rem -1rem 0; --color-text: white; --color-heading: white }
-:global(body:has(.nanoka-workspace) .attribute-dialog button[aria-pressed=true]) { color: #151618; background: var(--nbf-accent); box-shadow: inset 0 0 0 1px #171819 }
-@supports (appearance: base-select) {
-  select.nbf-slot-input, .nbf-jump, .nbf-edit :deep(select) {
-    appearance: base-select; white-space: nowrap; align-items: center; overflow: hidden;
-    &::picker(select) {
-      appearance: base-select; border-radius: 14px; padding: 5px;
-      margin-block: 5px; background: #202124; color: white; border: 2px solid var(--yellow);
-      width: max-content; max-width: min(500px,90vw); max-height: 44dvh; scrollbar-width: thin;
-      box-shadow: 0 6px 22px #0006;
-    }
-    & option { padding: 7px 10px; font-size: 14px; white-space: normal; border-radius: 10px }
-    & option:hover { background: #383b3d; color: var(--yellow) }
-    & option:checked { background: var(--accent); color: #161718; font-weight: 800 }
-  }
-}
 
 @media (max-width: 1250px) {
   .nbf-toolbar { gap: 7px }
@@ -372,7 +299,6 @@ button svg, h3 svg, h2 svg { flex: none }
   .nbf-toolbar button, .nbf-professions button { padding-inline: 10px; font-size: 13px }
   .nbf-toolbar button.nbf-fetch { padding-inline: 12px }
   .nbf-card-head { padding-inline: 11px }
-  .nbf-edit :deep(.toolbar-stats) { display: none }
   .nbf-source-bar { gap: 5px }
   .nbf-source-bar button { font-size: 12px; padding-inline: 7px }
 }
@@ -385,16 +311,6 @@ button svg, h3 svg, h2 svg { flex: none }
   .nbf-professions button { padding-inline: 8px }
   .nbf-catalog-list { grid-template-columns: repeat(auto-fill,minmax(210px,1fr)) }
   .nbf-source-bar { flex-wrap: wrap }
-}
-@media (max-width: 980px) {
-  .nbf-edit :deep(.editor-body) { grid-template-columns: 178px minmax(0,1fr) }
-  .nbf-edit :deep(.editor-toolbar) { gap: 5px }
-  .nbf-edit :deep(.tree-block) { flex: none }
-  .nbf-edit :deep(.tree-rows) { display: flex; flex-direction: column }
-  .nbf-edit :deep(.tree-toggle) { display: inline-flex }
-  .nbf-edit :deep(.block-name) { display: block }
-  .nbf-edit :deep(.block-initial) { display: none }
-  .nbf-edit :deep(.tree-block-btn) { flex-direction: row; gap: 5px; padding: 4px }
 }
 @media (max-width: 900px) {
   .nbf-footer { padding-left: 48px }
@@ -416,24 +332,9 @@ button svg, h3 svg, h2 svg { flex: none }
   .nbf-top { gap: 16px }
   .nbf-page-tabs { gap: 4px }
   .nbf-page-tabs button { font-size: 14px; padding-inline: 7px }
-  .nbf-edit :deep(.save-state) { display: none }
   .nbf-catalog .nbf-card-head { flex-wrap: wrap; gap: 6px }
 }
-@media (max-width: 740px) {
-  .nbf-edit :deep(.editor-body) { grid-template-columns: minmax(0,1fr); grid-template-rows: 115px minmax(0,1fr) }
-}
 @media (max-width: 650px) {
-  .nanoka-buff-panel :deep(.buff-picker-overlay) { padding: 6px }
-  .nanoka-buff-panel :deep(.skill-picker-modal) { height: min(585px,96dvh) }
-  .nanoka-buff-panel :deep(.buff-picker-header) { padding-inline: 10px; height: 159px; padding-bottom: 5px }
-  .nanoka-buff-panel :deep(.buff-picker-header .picker-type-hint) { margin-top: 6px; font-size: 13px }
-  .nanoka-buff-panel :deep(.skill-picker-modal .picker-tabs) { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap }
-  .nanoka-buff-panel :deep(.buff-picker-title-row) { margin-inline: -10px }
-  .nanoka-buff-panel :deep(.skill-picker-modal .picker-body) { padding: 7px }
-  .nanoka-buff-panel :deep(.skill-picker-modal .picker-tab) { padding-inline: 6px; font-size: 13px }
-  .nanoka-buff-panel :deep(.skill-picker-modal .buff-picker-footer) { padding: 8px; gap: 4px; font-size: 13px }
-  .nanoka-buff-panel :deep(.skill-picker-modal .skill-option) { grid-template-columns: auto minmax(0,1fr) auto; gap: 4px 7px }
-  .nanoka-buff-panel :deep(.skill-picker-modal .skill-option-id) { grid-area: 2/2/3/-1; white-space: normal; overflow-wrap: anywhere }
   .nanoka-buff-panel,.nbf-modal-mask { --gap: 8px }
   .nbf-top { height: auto; padding-block: 7px 0; flex-wrap: wrap; gap: 2px }
   .nbf-top h2 { font-size: 18px; gap: 6px }
@@ -474,12 +375,8 @@ button svg, h3 svg, h2 svg { flex: none }
   .nbf-modal-head h4 { font-size: 16px }
   .nbf-modal-find { padding: 9px; flex-direction: column; align-items: stretch; gap: 5px }
   .nbf-modal-find input { flex: none; max-width: none }
-  .nbf-edit :deep(.editor-body) { padding: 6px; gap: 6px }
-  .nbf-edit :deep(.editor-toolbar) { padding: 5px; flex-wrap: wrap }
   .mindscape-tabs { max-width: 100% }
   .mindscape-tabs button { min-height: 28px; gap: 3px; font-size: 13px; padding-inline: 8px }
-  .nbf-edit :deep(.editor-toolbar .ghost-btn) { min-height: 28px; padding-block: 3px; font-size: 13px }
-  .nbf-edit :deep(.hint) { height: 46px; font-size: 12px; padding: 5px 8px }
   .nbf-footer { gap: 3px; height: 41px }
   .nbf-count, .nbf-status { font-size: 12px }
 }

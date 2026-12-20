@@ -1,3 +1,5 @@
+import { damageBonusSources, type DamageBonusSource } from './damageBonusSources'
+import { restoreFifthElement } from './driveDiscBuild'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type { ExtraBuffApplySlot, ExtraBuffGain } from '@/types/extraBuff'
 import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
@@ -77,6 +79,7 @@ import {
   collectAllBuffEffects,
   computeFinalPanel,
   hasExternalPanelForSlot,
+  externalForElement,
   resolveCollectedEffectSourceSlot,
   resolveAnomalyReleaseMultEvaluation,
   type BuffSelectionState,
@@ -188,6 +191,7 @@ export interface OptimalEventEvalDetail {
    * 逐效果记录与实际采用（计算链路收敛 Spec §2.2 第 3 项）：只在带记录求值
    * （includeDetails 为 true）时填充，无效果时为空数组；数值模式不生成。
    */
+  dmgBonusSources?: DamageBonusSource[]
   zoneContributions?: Record<string, EventEffectRecord[]>
   effectRecords?: EventEffectRecord[]
   panelStageTraces?: PanelStageTrace[]
@@ -763,7 +767,8 @@ interface EventTraceView {
 
 function hashPanelForView(panel: PanelStats | null | undefined): string {
   if (!panel) return 'null'
-  return JSON.stringify(panel)
+  // 词条面板与补齐默认值后的同一面板键序不同，必须命中同一份来源记录。
+  return JSON.stringify(fillPanelStatsDefaults(panel))
 }
 
 /** viewKey 由完整有效输入与政策派生（不是槽位号/政策名的别名，Spec §3.2 第 4 项）。 */
@@ -803,7 +808,8 @@ function createEventTraceCollector(ctx: OptimalEvalContext, mainPanel: PanelStat
         const agentId = ctx.panelContext.teamSlots[view.slotIndex]?.agentId ?? ''
         const agentName = ctx.panelContext.agents.find(agent => agent.id === agentId)?.name ?? agentId
         return [view.viewKey, { agentName, viewKey: view.viewKey, slotIndex: view.slotIndex, policy: view.policy,
-          externalPanel: view.external, panel: final?.finalPanel ?? pre?.preConvertPanel ?? view.external,
+          externalPanel: final?.externalPanel ?? pre?.externalPanel ?? view.external,
+          panel: final?.finalPanel ?? pre?.preConvertPanel ?? view.external,
           sources: final?.sources ?? pre?.sources ?? [],
           convertValues: view.convertValues,
         }]
@@ -815,14 +821,15 @@ function createEventTraceCollector(ctx: OptimalEvalContext, mainPanel: PanelStat
       agentId: string
       policy: PanelViewPolicyId
       element?: string | null
-      external: PanelStats | null | undefined
+      external: PanelStats
       context?: PanelCalcContext
     }) {
       const context = parts.context ?? buildEventPanelContext(ctx, mainPanel, hit, parts.slotIndex, true)
       const viewKey = buildEventViewKey({ ...parts, context })
       const existing = views.find((item) => item.viewKey === viewKey)
       const view: EventTraceView = existing ?? {
-        external: parts.external!,
+        // 倍率专用视图可能没有独立的面板快照，仍应展示本事件实际可用的局外值。
+        external: externalForElement(parts.external, context, parts.slotIndex),
         useView: parts.useView,
         viewKey,
         slotIndex: parts.slotIndex,
@@ -1351,7 +1358,7 @@ function resolveLuminousTeamModifiersForOptimal(
     mutationZone: computeMutationZone(panel),
     radianceResPen: panel.radianceResPen,
     finalPanel: panel,
-    external: producerExternal,
+    external: breakdown.externalPanel,
     sources: breakdown.sources,
     remielIsMb: agent?.profession === MB_PROFESSION,
   }
@@ -1488,12 +1495,11 @@ export function evaluateOptimalEventDetail(
       // 提供者 = 持有者：复用已算好的持有者面板，并显式填入 producer* 供过程明细展示
       evtTriggerFinalPanel = evtFinalPanel
       evtTriggerPierce = evtPierce
-      producerExternalPanel = ownerExternal
+      producerExternalPanel = evtBreakdown.externalPanel
       producerBreakdown = evtBreakdown
       producerView = ownerView
     } else {
       const tExternal = resolveExternalForAgent(ctx, evtPowerAgentId, tSlotIndex, mainPanel)
-      producerExternalPanel = tExternal
       producerView = trace?.view({
         useView: 'powerProviderPanel',
         slotIndex: tSlotIndex,
@@ -1507,6 +1513,7 @@ export function evaluateOptimalEventDetail(
         buildEventPanelContext(ctx, mainPanel, hit, tSlotIndex, includeDetails),
         producerView?.options ?? panelOpts,
       )
+      producerExternalPanel = producerBreakdown.externalPanel
       // 招式倍率覆写：紊乱/乱流落到强度提供者面板（最终倍率区填写不进面板基础字段）
       evtTriggerFinalPanel = applyEventMultOverrides(producerBreakdown.finalPanel, {
         disorderBaseMult: panelOverrides?.disorderBaseMult,
@@ -1577,7 +1584,7 @@ export function evaluateOptimalEventDetail(
 
   // 属性异常/异放/耀变类型增伤取触发者；紊乱/乱流取持有者；直伤回落 owner
   let anomalyTriggerPanel = evtFinalPanel
-  let bonusExternalPanel = ownerExternal
+  let bonusExternalPanel = evtBreakdown.externalPanel
   let bonusBreakdown: OptimalPanelBreakdown = evtBreakdown
   let triggerView: ReturnType<NonNullable<typeof trace>['view']> | undefined = ownerView
   if (eventNeedsTrigger) {
@@ -1607,7 +1614,7 @@ export function evaluateOptimalEventDetail(
         triggerView?.options ?? panelOpts,
       )
       anomalyTriggerPanel = bonusBreakdown.finalPanel
-      bonusExternalPanel = trigExternal
+      bonusExternalPanel = bonusBreakdown.externalPanel
     }
   }
 
@@ -1691,7 +1698,7 @@ export function evaluateOptimalEventDetail(
     damageType === 'turbulence' ||
     damageType === 'additionalDamage'
   const bonusFinalPanel = usesTriggerBonus ? anomalyTriggerPanel : evtFinalPanel
-  const bonusExternalForTips = usesTriggerBonus ? bonusExternalPanel : ownerExternal
+  const bonusExternalForTips = usesTriggerBonus ? bonusExternalPanel : evtBreakdown.externalPanel
   const bonusBreakdownForTips = usesTriggerBonus ? bonusBreakdown : evtBreakdown
 
   const ownerResistance = resolveDamageCalcResistanceElements(
@@ -1828,7 +1835,7 @@ export function evaluateOptimalEventDetail(
     )
     remielSelfAtkSourceItems = restricted.atkItems
     remielSelfMasterySourceItems = restricted.masteryItems
-    remielSelfExternalPanel = remielExternal
+    remielSelfExternalPanel = selfBreakdown.externalPanel
     remielSelfSources = selfBreakdown.sources
     remielSelfFinalPanel = selfBreakdown.finalPanel
   }
@@ -1877,6 +1884,8 @@ export function evaluateOptimalEventDetail(
     ...(eventRecords
       ? {
           zoneContributions: ownerView ? collectZoneContributions(eventRecords.effectRecords, ownerView.viewKey, ownerSlotIndex) : {},
+          dmgBonusSources: damageBonusSources(ctx.panelContext, viewSnapshots!, eventRecords.damageInputUsages,
+            eventRecords.effectRecords, evtPowerElement, hit.panelMods?.dmgBonus, ownerSlotIndex),
           effectRecords: eventRecords.effectRecords,
           panelStageTraces: eventRecords.panelStageTraces,
           damageInputUsages: eventRecords.damageInputUsages,
@@ -1885,7 +1894,7 @@ export function evaluateOptimalEventDetail(
       : {}),
     finalPanel: evtFinalPanel,
     // 过程明细的「局外面板」必须是招式持有者，不能误用主 C（最优词条）面板
-    external: ownerExternal,
+    external: evtBreakdown.externalPanel,
     breakdown: evtBreakdown,
     piercePower: evtPierce,
     anomalySubKind,
@@ -2571,6 +2580,7 @@ export function clearAffixEvalCache() {
 function getAffixExternalFixedParts(ctx: OptimalEvalContext): AffixExternalFixedParts {
   if (!affixExternalFixedParts) {
     affixExternalFixedParts = buildAffixExternalFixedParts({
+      mainAgentElement: ctx.mainAgentElement,
       agentBase: ctx.agentBase ?? createEmptyAgentBasePanel(),
       wengineBaseAtk: ctx.wengineBaseAtk,
       wengineBaseDef: ctx.wengineBaseDef ?? 0,
@@ -3607,6 +3617,10 @@ export function buildOptimalEvalContext(input: {
 
   const mainSlot = input.teamSlots[input.mainSlotIndex]!
   const mainAgent = input.agents.find((a) => a.id === mainSlot.agentId)
+  // 独立求值也可能直接收到旧配置。只在本次求值的快照里补齐，不改调用方。
+  if (!mainSlot.usesImportedPanel) {
+    mainSlot.discBuild = restoreFifthElement(mainSlot.discBuild, input.driveDiscMainStats?.slot5MainStat, mainAgent?.element)
+  }
   const mainWengine =
     mainSlot.wengineId && mainSlot.wengineId !== 'none'
       ? input.wengines.find((w) => w.id === mainSlot.wengineId)

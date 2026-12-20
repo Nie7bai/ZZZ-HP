@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { useArcadeDialog } from '@/composables/useArcadeDialog'
 import ArcadeIcon from './ArcadeIcon.vue'
+import ArcadeDiscSummary from './ArcadeDiscSummary.vue'
+import ArcadeDiscAdjust from './ArcadeDiscAdjust.vue'
+import DiscSetText from './DiscSetText.vue'
+import { summarizeDiscAffixes } from '@/utils/teamPanelPreview'
 import DiscInventoryPicker from './DiscInventoryPicker.vue'
 import { occupiedBy } from '@/utils/discInventory'
 import DriveDiscEditor from './DriveDiscEditor.vue'
@@ -145,6 +149,7 @@ const selected = ref({
   twoPieceId: 'none',
   fourPieceId: 'none',
 })
+const selectedAgent = computed(() => props.agents.find((a) => a.id === selected.value.agentId))
 
 /**
  * 面板草稿：录入项留空就是 null（「空就是空」）。
@@ -180,6 +185,7 @@ const entryMode = ref<Extract<PanelCalcMode, 'panel' | 'affix'> | null>(
 )
 const buildDraft = ref<DiscBuild>({ individual:false, pieces:[], extraPairs:[] })
 const individual = computed(() => entryMode.value === 'affix' && buildDraft.value.individual)
+const discAffixes = computed(() => summarizeDiscAffixes(buildDraft.value.pieces))
 const discInput = computed(() => {
   const draft = buildDraft.value
   const { twoPieceId, fourPieceId } = selected.value
@@ -193,15 +199,17 @@ const discInput = computed(() => {
   }
   const extraPairs = fourPieceId === 'none' && entryMode.value === 'affix'
     ? draft.extraPairs.filter(id => id && id !== twoPieceId && id !== 'none') : []
-  const element = entryMode.value === 'affix' && draftAffixMains.slot5MainStat === 'dmgBonus' ? draft.element : undefined
+  // 旧方案或识别结果可能只记录了增伤。仅在编辑草稿中补出具体元素，保留手选值。
+  const element = draftAffixMains.slot5MainStat === 'dmgBonus'
+    ? draft.element ?? AGENT_ELEMENTS.find(item => item === selectedAgent.value?.element)
+    : undefined
   return {
     twoPieceDriveDiscId: twoPieceId, fourPieceDriveDiscId: fourPieceId,
     discBuild: extraPairs.length || element ? { individual: false, pieces: [], extraPairs, element } : undefined,
     affixCounts: { ...draftAffixCounts }, affixDriveDiscMainStats: { ...draftAffixMains },
   }
 })
-const discIssue = computed(() => {
-  const build = discInput.value.discBuild
+function validateDiscs(build?: DiscBuild) {
   if (!build) return ''
   const error = discBuildError(build)
   if (error) return error
@@ -210,7 +218,22 @@ const discIssue = computed(() => {
   }
   const ids = build.individual ? build.pieces.map(p=>p.setId) : build.extraPairs
   return ids.some(id => !props.driveDiscs.some(d=>d.id===id)) ? '套装不存在，请重新选择' : ''
-})
+}
+const discIssue = computed(() => validateDiscs(discInput.value.discBuild))
+const editingDiscs = ref<DiscBuild>()
+const editingDiscIssue = computed(() => validateDiscs(editingDiscs.value))
+
+function adjustDiscs() {
+  if (!individual.value) return
+  editingDiscs.value = { individual: true, pieces: JSON.parse(JSON.stringify(buildDraft.value.pieces)), extraPairs: [] }
+}
+
+function finishDiscAdjustment() {
+  if (!editingDiscs.value || editingDiscIssue.value) return
+  // 只合并逐盘草稿，保留用户在汇总模式暂填的套装、元素和词条。
+  buildDraft.value.pieces = editingDiscs.value.pieces
+  editingDiscs.value = undefined
+}
 
 /** 仅用于标记截图识别的来历。 */
 let draftFromRecognition = false
@@ -330,14 +353,12 @@ const draftImportedConvertNotes = computed(() => {
     CHARACTER_ATTR_OPTIONS.find((option) => option.id === attr)?.label ?? attr
   return draftImportedConvertEntries.value.map(
     (entry) =>
-      `${entry.blockName}：${labelOf(entry.stat)}已含 ${labelOf(entry.from)} × ${formatCalcDecimal(
-        entry.ratioPercent,
-        2,
-      )}%（${formatCalcDecimal(entry.amount, 2)}），计算时自动加回`,
+      `${entry.blockName}：${labelOf(entry.stat)}已含 ${labelOf(entry.from)} × ${formatCalcDecimal(entry.ratioPercent)}%（${formatCalcDecimal(entry.amount)}），计算时自动加回`,
   )
 })
 
 function resetDraftPanelFromSlot() {
+  editingDiscs.value = undefined
   const slot = props.teamSlots[props.activeSlot]
   const agentId = selected.value.agentId || slot?.agentId || ''
   /**
@@ -398,6 +419,7 @@ let agentIdRestoredOnOpen: string | null = null
 
 watch(open, (isOpen) => {
   if (!isOpen) {
+    editingDiscs.value = undefined
     // 关闭时清掉，避免标记留到下一次打开
     agentIdRestoredOnOpen = null
     return
@@ -595,7 +617,6 @@ function pickFourPiece(id: string) {
 }
 
 // --- Summary ---
-const selectedAgent = computed(() => props.agents.find((a) => a.id === selected.value.agentId))
 const selectedWengine = computed(() => props.wengines.find((w) => w.id === selected.value.wengineId))
 const selectedTwoPiece = computed(() => props.driveDiscs.find((d) => d.id === discInput.value.twoPieceDriveDiscId))
 const selectedFourPiece = computed(() => props.driveDiscs.find((d) => d.id === discInput.value.fourPieceDriveDiscId))
@@ -672,24 +693,25 @@ const summary = computed(() => {
   for (const id of additionalPairs(discInput.value.discBuild)) {
     discParts.push((props.driveDiscs.find(d=>d.id===id)?.name ?? id) + '（2件）')
   }
-  parts.push(discParts.join(' + ') || (individual.value && buildDraft.value.pieces.length ? '散搭' : '未佩戴驱动盘'))
+  const discs = discParts.join(' + ') || (individual.value && buildDraft.value.pieces.length ? '散搭' : '未佩戴驱动盘')
+  const character = parts.join('  |  ')
+  let detail = ''
   if (!selectedAgent.value) {
-    parts.push('面板暂无')
+    detail = '面板暂无'
   } else if (entryMode.value === null) {
-    parts.push('未选录入方式')
-  } else if (individual.value) {
-    parts.push('已装备 ' + buildDraft.value.pieces.length + ' / 6')
-  } else if (entryMode.value === 'affix') {
-    const total = Object.values(draftAffixCounts).reduce((sum, n) => sum + (Number(n) || 0), 0)
-    parts.push(`词条 ${total} 条`)
+    detail = '未选录入方式'
+  } else if (individual.value || entryMode.value === 'affix') {
+    if (!props.arcade) {
+      detail = individual.value
+        ? '已装备 ' + buildDraft.value.pieces.length + ' / 6'
+        : '词条 ' + Object.values(draftAffixCounts).reduce((sum, n) => sum + (Number(n) || 0), 0) + ' 条'
+    }
   } else if (!committedDraftPanel.value) {
-    parts.push('面板未配置')
+    detail = '面板未配置'
   } else {
-    parts.push(
-      `局外 生命${Math.round(committedDraftPanel.value.hp)} / 攻击${Math.round(committedDraftPanel.value.atk)}`,
-    )
+    detail = `局外 生命${Math.round(committedDraftPanel.value.hp)} / 攻击${Math.round(committedDraftPanel.value.atk)}`
   }
-  return parts.join('  |  ')
+  return { character, discs, detail }
 })
 
 function applyRecognitionToDraft(result: PanelScreenshotRecognition) {
@@ -714,7 +736,7 @@ function applyRecognitionToDraft(result: PanelScreenshotRecognition) {
 }
 
 const trialResult = ref('')
-watch([buildDraft, selected, draftSkillTalentLevels, entryMode, () => props.finalPanelToken], () => {
+watch([buildDraft, editingDiscs, selected, draftSkillTalentLevels, entryMode, () => props.finalPanelToken], () => {
   trialResult.value = ''
 }, { deep:true })
 function compareDraft() {
@@ -730,9 +752,10 @@ function compareDraft() {
     trialResult.value='请先确定角色、影画、技能等级和音擎的改动，再单独试算换盘。'
     return
   }
-  if(!props.trialDiscs||!discInput.value.discBuild)return
+  const build = editingDiscs.value ?? discInput.value.discBuild
+  if(!props.trialDiscs || !build)return
   try{
-    const {before,after}=props.trialDiscs(discInput.value.discBuild)
+    const {before,after}=props.trialDiscs(build)
     const diff=after-before
     trialResult.value='当前流程总伤（角色配置） '+before.toLocaleString()+' → '+after.toLocaleString()+'（'+(diff>0?'+':'')+diff.toLocaleString()+'）'
   }catch(e){trialResult.value=e instanceof Error?e.message:String(e)}
@@ -1018,16 +1041,16 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
               <input v-model="discSearch" type="search" class="search" placeholder="搜索驱动盘…" />
               <div v-if="arcade && !individual" class="disc-target">
                 <button type="button" :aria-pressed="activeDiscSet === 'four'" @click="activeDiscSet = 'four'">
-                  4 件套 · {{ selectedFourPiece?.name || '不佩戴' }}
+                  4 件套 <DiscSetText :sets="driveDiscs" :text="selectedFourPiece?.name || '不佩戴'" />
                 </button>
                 <button type="button" :aria-pressed="activeDiscSet === 'two'" @click="activeDiscSet = 'two'">
-                  2 件套 · {{ selectedTwoPiece?.name || '不佩戴' }}
+                  2 件套 <DiscSetText :sets="driveDiscs" :text="selectedTwoPiece?.name || '不佩戴'" />
                 </button>
               </div>
             </div>
           </div>
           <div class="tab-grid-wrap">
-            <p v-if="individual" class="empty-hint">逐盘录入中，套装由各盘件数决定。请在面板页更换单盘。</p>
+            <p v-if="individual" class="empty-hint">逐盘录入中，套装由各盘件数决定。{{ arcade ? '在「面板」页点「调整驱动盘」即可换盘。' : '请在面板页更换单盘。' }}</p>
             <div v-else class="disc-stack">
               <div v-show="!arcade || activeDiscSet === 'four'" class="disc-col">
                 <header class="disc-col-header">
@@ -1151,6 +1174,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                 :affix-counts="draftAffixCounts"
                 @update:affix-counts="Object.assign(draftAffixCounts, $event)"
                 :affix-drive-disc-main-stats="draftAffixMains"
+                @update:disc-element="buildDraft.element = $event"
                 @update:affix-drive-disc-main-stats="Object.assign(draftAffixMains, $event)"
                 :skill-talent-levels="draftSkillTalentLevels"
                 @update:skill-talent-levels="Object.assign(draftSkillTalentLevels, $event)"
@@ -1172,13 +1196,20 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                 <DiscInventoryPicker v-if="!arcade && individual && open" v-model="buildDraft" :sets="driveDiscs"
                   :team="teamSlots" :active="activeSlot" :agents="agents" />
                 <DriveDiscEditor v-model="buildDraft" :arcade="arcade" :sets="driveDiscs" :four="selected.fourPieceId"
-                  :two="selected.twoPieceId" :elemental="draftAffixMains.slot5MainStat === 'dmgBonus'">
-                  <template v-if="arcade && individual && open" #inventory>
-                    <DiscInventoryPicker v-model="buildDraft" arcade :sets="driveDiscs"
-                      :team="teamSlots" :active="activeSlot" :agents="agents" />
+                  :two="selected.twoPieceId">
+                  <template v-if="arcade && individual" #actions>
+                    <button type="button" class="adjust-discs" @click="adjustDiscs">调整驱动盘</button>
+                  </template>
+                  <template v-if="arcade && individual" #overview>
+                    <ArcadeDiscSummary :pieces="buildDraft.pieces" :sets="driveDiscs" :summary="discAffixes"
+                      :profession="selectedAgent?.profession" />
                   </template>
                 </DriveDiscEditor>
-                <div v-if="individual && trialDiscs">
+                <ArcadeDiscAdjust v-if="arcade && individual && editingDiscs" v-model="editingDiscs"
+                  :sets="driveDiscs" :team="teamSlots" :active="activeSlot" :agents="agents"
+                  :issue="editingDiscIssue" :can-compare="!!trialDiscs" :result="trialResult" :profession="selectedAgent?.profession"
+                  @compare="compareDraft" @close="editingDiscs = undefined" @finish="finishDiscAdjustment" />
+                <div v-if="!arcade && individual && trialDiscs">
                   <button type="button" class="entry-mode-tab" :disabled="!!discIssue" @click="compareDraft">试算换盘</button>
                   <span role="status"> {{trialResult}}</span>
                 </div>
@@ -1191,7 +1222,12 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
         <footer class="modal-footer">
           <div class="footer-summary">
             <p class="summary-title">{{ arcade ? '配置预览' : '导入预览' }}</p>
-            <p class="summary-text">{{ summary }}</p>
+            <p class="summary-text">
+              {{ summary.character }} |
+              <DiscSetText v-if="arcade" :sets="driveDiscs" :text="summary.discs" />
+              <template v-else>{{ summary.discs }}</template>
+              <template v-if="summary.detail"> | {{ summary.detail }}</template>
+            </p>
             <p v-if="discIssue" class="summary-hint">{{ discIssue }}</p>
             <p v-else-if="confirmHint" class="summary-hint">{{ confirmHint }}</p>
           </div>

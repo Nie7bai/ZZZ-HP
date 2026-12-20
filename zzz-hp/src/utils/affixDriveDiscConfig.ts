@@ -48,12 +48,14 @@ export const DRIVE_DISC_SLOT_6_OPTIONS: {
   { id: 'energyRegen', label: '能量恢复 60%', value: 60 },
 ]
 
-/** 换装重建和词条试算都要求主属性确实属于它所在的号位，不能将未知值当成 0。 */
-export function getUnusableAffixDriveDiscMainSlots(mains?: Partial<AffixDriveDiscMainStats> | null): number[] {
+/** 空位不提供主属性。只报告有值、却不属于该号位的配置。 */
+export function getInvalidAffixDriveDiscMainSlots(mains?: Partial<AffixDriveDiscMainStats> | null): number[] {
   const slots: number[] = []
-  if (!DRIVE_DISC_SLOT_4_OPTIONS.some(option => option.id === mains?.slot4MainStat)) slots.push(4)
-  if (!DRIVE_DISC_SLOT_5_OPTIONS.some(option => option.id === mains?.slot5MainStat)) slots.push(5)
-  if (!DRIVE_DISC_SLOT_6_OPTIONS.some(option => option.id === mains?.slot6MainStat)) slots.push(6)
+  const invalid = (id: string | undefined, options: readonly { id: string }[]) =>
+    id != null && id !== '' && !options.some(option => option.id === id)
+  if (invalid(mains?.slot4MainStat, DRIVE_DISC_SLOT_4_OPTIONS)) slots.push(4)
+  if (invalid(mains?.slot5MainStat, DRIVE_DISC_SLOT_5_OPTIONS)) slots.push(5)
+  if (invalid(mains?.slot6MainStat, DRIVE_DISC_SLOT_6_OPTIONS)) slots.push(6)
   return slots
 }
 

@@ -15,6 +15,7 @@ import InfoTip from '@/components/common/InfoTip.vue'
 import type OptimalAffixAllocSection from '@/components/calculator/OptimalAffixAllocSection.vue'
 import ArcadeLayer from '@/components/calculator/ArcadeLayer.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
+import DiscSetText from './DiscSetText.vue'
 import FlowCalculationDetail from '@/components/calculator/FlowCalculationDetail.vue'
 import { AGENT_ROLES, WENGINE_RARITIES } from '@/utils/calculatorUi'
 import {
@@ -730,7 +731,7 @@ function skillSummary(rowId: string) {
                   <InfoTip label="求解设置说明" title="本次试算" :items="solverHelp" />
                   <span>{{ budgetLabel(optStart) }} {{ optBudget || '—' }} · {{ rows.length }} 项</span>
                 </div>
-                <div v-if="optStart === 'rebuild'" class="arc-search-locks">四件套 / 两件套 · {{ optionPreset.locks }}</div>
+                <div v-if="optStart === 'rebuild'" class="arc-search-locks">四件套 / 两件套 · <DiscSetText :text="optionPreset.locks ?? '自动 / 自动'" /></div>
                 <fieldset :disabled="searchEditor.busy">
                   <GearLimits v-if="testRole" :key="selectedAgent"
                     :agent-name="testRole.name" :fields="searchEditor.limitFields" :stale="stale"
@@ -814,7 +815,10 @@ function skillSummary(rowId: string) {
               {{ role.name }}{{ role.tested ? '（对比角色）' : '' }} · {{ role.tested && mode === 'rank' ? '影画按项' : `${role.rank} 影` }}
               · {{ role.tested && mode === 'wengine' ? '音擎按项' : role.weapon }}
               <template v-if="role.tested && reportSettings?.startFrom === 'rebuild'"> · 套装按项</template>
-              <template v-else-if="role.discs.length"> · {{ role.discs.join(' / ') }}</template>
+              <template v-else-if="role.discs.length"> ·
+                <DiscSetText v-if="arcade" :text="role.discs.join(' / ')" />
+                <template v-else>{{ role.discs.join(' / ') }}</template>
+              </template>
             </li>
           </ul>
         </div>
@@ -859,7 +863,10 @@ function skillSummary(rowId: string) {
             <details v-if="allocationFor(row.id) && (!arcade || detailTab === '词条分配')" :open="arcade || undefined" class="report-breakdown">
               <summary>词条分配</summary>
               <p v-if="conditionSummary(allocationFor(row.id))">{{ conditionSummary(allocationFor(row.id)) }}</p>
-              <p v-if="allocationFor(row.id)?.sets">{{ allocationFor(row.id)?.sets }}</p>
+              <p v-if="allocationFor(row.id)?.sets">
+                <DiscSetText v-if="arcade" :text="allocationFor(row.id)?.sets ?? ''" />
+                <template v-else>{{ allocationFor(row.id)?.sets }}</template>
+              </p>
               <p>{{ allocationNames(row.id) || '未分配副词条' }}</p>
             </details>
             <details v-if="!arcade || detailTab === '伤害构成'" :open="arcade || undefined" class="report-breakdown">

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DiscSetText from './DiscSetText.vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import AdminImagePicker from '@/components/admin/AdminImagePicker.vue'
 import InfoTip from '@/components/common/InfoTip.vue'
@@ -328,8 +329,11 @@ async function onUploadTencentOcrJson(event: Event) {
             }}
           </li>
           <li>
-            驱动盘：2件 {{ recognitionResult.twoPieceDriveDiscName ?? '未识别' }} · 4件
-            {{ recognitionResult.fourPieceDriveDiscName ?? '未识别' }}
+            驱动盘：2件
+            <DiscSetText v-if="arcade" :sets="driveDiscs" :text="recognitionResult.twoPieceDriveDiscName ?? '未识别'" />
+            <template v-else>{{ recognitionResult.twoPieceDriveDiscName ?? '未识别' }}</template> · 4件
+            <DiscSetText v-if="arcade" :sets="driveDiscs" :text="recognitionResult.fourPieceDriveDiscName ?? '未识别'" />
+            <template v-else>{{ recognitionResult.fourPieceDriveDiscName ?? '未识别' }}</template>
           </li>
           <li v-if="recognitionResult.externalPanel.hp">
             生命 {{ recognitionResult.externalPanel.hp }} · 攻击

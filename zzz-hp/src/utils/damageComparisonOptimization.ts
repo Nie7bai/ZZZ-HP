@@ -1,4 +1,4 @@
-import { createEmptyAffixDriveDiscMainStats } from '@/types/calculatorPanel'
+import { normalizeAffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import { loadoutProblem, checkTheoryBudget, solveTheoryLoadout, solveReallocation, checkedSubstatRules, type TheoryMode, type TheoryOptions } from './theoryLoadout'
 import type { ExtraBuffApplySlot } from '@/types/extraBuff'
 import {
@@ -49,12 +49,12 @@ export async function optimizeDamageComparisonRow(
   const originalSlot = inputs.context.teamSlots[testSlotIndex]
   if (!originalSlot?.agentId) throw new Error('测试角色不存在，请重新选择')
   const source = inputs.panelSources[originalSlot.agentId]
-  const mains = source?.affixDriveDiscMainStats
+  const mains = normalizeAffixDriveDiscMainStats(source?.affixDriveDiscMainStats)
   // 换音擎会重建试算面板，必须先用原音擎核对已保存的配装。
   if (settings.startFrom !== 'append' || (originalSlot.wengineId || 'none') !== (row.wengineId || 'none')) {
     const original = buildOptimalEvalContext({
       ...inputs.context, mainSlotIndex: testSlotIndex,
-      driveDiscMainStats: mains ?? createEmptyAffixDriveDiscMainStats(),
+      driveDiscMainStats: mains,
     })
     const problem = loadoutProblem(original, source, key => settings.attributeLabels?.[key] ?? key)
     if (problem) throw new Error(problem)
@@ -79,7 +79,7 @@ export async function optimizeDamageComparisonRow(
     ? { ...gain, applySlot: teammateIndex as ExtraBuffApplySlot, effects: gain.effects.map(effect => ({ ...effect, applyTarget: 'self' as const })) }
     : gain) : []
   const context = {
-    ...originalContext, isMb, isFengYu, mainSlotIndex: testSlotIndex, driveDiscMainStats: mains ?? createEmptyAffixDriveDiscMainStats(),
+    ...originalContext, isMb, isFengYu, mainSlotIndex: testSlotIndex, driveDiscMainStats: mains,
     hits: prepared.hits, extraGains: [...(originalContext.extraGains ?? []), ...fixedTeamGains],
     buffSelection: originalContext.slotBuffSelections
       ? resolveBuffSelectionForSlot(originalContext.slotBuffSelections, testSlotIndex)

@@ -57,4 +57,5 @@ export const fixedStatKeys: string[]
 export function registeredFormula(type: string): Formula
 export const CUSTOM_BUFF_STAT_KEY_PATTERN: RegExp
 export const factorKeys: string[]
+export function requiredBuffDamageTypes(stat?: string | null): readonly ['sharpen'] | undefined
 export const anomalyKinds: string[]

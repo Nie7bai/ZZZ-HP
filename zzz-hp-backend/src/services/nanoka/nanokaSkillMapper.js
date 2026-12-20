@@ -1,4 +1,5 @@
 import { parameterFields, parameterSignature } from '../../shared/skillParameters.js'
+import { identifySkillElements } from './nanokaSkillElement.js'
 import { defaultDirectSkillType, isDirectSkillType } from '../../shared/skillDefinition.js'
 
 // 采集身份只区分直伤大类，避免复扫覆盖管理员确认过的公式。
@@ -490,13 +491,14 @@ function buildPendingKey(segment, usedKeys) {
  * @param {Array<Record<string, any>>} [params.existingSkills] 本库全部招式（`listSkills()`）
  * @param {number} [params.level] 技能等级，默认 12
  * @param {Record<string, string>} [params.resolutions] 待确认段 → 人工选定的目标招式 ID
- * @returns {{ create: object[], overwrite: object[], skipSame: object[], existingManual: object[], unmatchedLocal: object[], pending: object[] }}
+ * @returns {{ create: object[], overwrite: object[], skipSame: object[], existingManual: object[], unmatchedLocal: object[], pending: object[], unavailable: object[], elementReviews: object[] }}
  *   - `create`：可直接交给 `upsertSkill` 的完整招式文档（不含旧锚点字段）
  *   - `overwrite`：只改倍率字段；`doc` 是「保留其余字段」的写库载荷（策略 B）
  *   - `skipSame`：倍率与来源都一致，无需动作
  *   - `existingManual`：命中不可覆盖的招式——只提示，不覆盖
  *   - `unmatchedLocal`：本库有、nanoka 没有的招式（只提示，不删）
  *   - `pending`：多候选 / 生成 ID 归属冲突，列出候选和原采集段，等待人工选择
+ *   - `elementReviews`：属性说明有歧义或与已有招式冲突的段，独立于倍率更新清单
  */
 export function planAgentSkillImport({
   agent,
@@ -509,6 +511,8 @@ export function planAgentSkillImport({
   if (!agentId) throw new Error('缺少角色 id，无法生成招式录入计划')
   const agentElement = String(agent?.element ?? '').trim()
   const segments = extractDamageSegments(detail, { level })
+  const elements = identifySkillElements(detail, segments, agentElement, normalizeSkillName)
+  const elementReviews = []
 
   const librarySkills = Array.isArray(existingSkills) ? existingSkills : []
   const agentSkills = librarySkills.filter((skill) => String(skill.agentId ?? '') === agentId)
@@ -546,6 +550,11 @@ export function planAgentSkillImport({
     const norm = normalizeSkillName(seg.displayName)
     const stableId = stableSkillId(agentId, seg.nanokaSkillId, seg.paramName)
     const stableInBatch = (stableIdCounts.get(stableId) ?? 0) === 1
+    const recognition = elements.get(seg)
+    if (recognition?.reason) {
+      elementReviews.push({ name: seg.displayName, reason: recognition.reason,
+        described: recognition.described, indexed: recognition.indexed })
+    }
     const stableSkill = skillsById.get(stableId)
     const stableOwned =
       stableSkill &&
@@ -610,7 +619,14 @@ export function planAgentSkillImport({
 
     const id = existing?.id ?? reserveNanokaSkillId(stableId, usedIds)
     const resolvedSegment = selectedId ? { segmentKey: pendingKey } : {}
-    if (existing) matchedIds.add(existing.id)
+    if (existing) {
+      matchedIds.add(existing.id)
+      // 采集覆盖不改已有元素。明确分段与库值不符时，连同倍率未变的条目一起提示。
+      if (recognition && !recognition.reason && recognition.element !== (existing.element || agentElement)) {
+        elementReviews.push({ name: seg.displayName, reason: '与已有招式元素不一致，保留库值',
+          described: [recognition.element], indexed: recognition.indexed, existing: existing.element || agentElement })
+      }
+    }
     const skillTypes = seg.skillTypes
     const priorParams = existing?.skillParameters
     const mergedParams = {
@@ -673,7 +689,7 @@ export function planAgentSkillImport({
         settlementMult: 0,
         multSource: 'nanoka',
         creationSource: 'nanoka',
-        element: agentElement,
+        element: recognition?.element ?? agentElement,
         ownerGroupId: null,
         note: '',
       }
@@ -692,5 +708,5 @@ export function planAgentSkillImport({
     unmatchedLocal.push({ id: skill.id, name: skill.name, baseMult: skill.baseMult })
   }
 
-  return { create, overwrite, skipSame, existingManual, unmatchedLocal, pending, unavailable }
+  return { create, overwrite, skipSame, existingManual, unmatchedLocal, pending, unavailable, elementReviews }
 }

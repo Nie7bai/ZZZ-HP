@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import type { InventoryBridge } from '@/utils/inventoryOptimizer'
 import { applyDiscTeam, compareEquippedDiscs, type DiscTrial } from '@/utils/discTrial'
-import { additionalPairs } from '@/utils/driveDiscBuild'
+import { buildTheoryEquipment, type PrepareTheory, type TheorySelection } from '@/utils/theoryEquipment'
+import { theoryModeNames } from '@/utils/theoryLoadout'
+import { additionalPairs, restoreFifthElement } from '@/utils/driveDiscBuild'
+import { discCatalogKey } from '@/components/calculator/discDisplay'
 import {
   computed,
   nextTick,
@@ -65,10 +68,9 @@ import type {
 } from '@/types/damageCalcHistory'
 import type { PanelCalcMode, PanelStats } from '@/types/calculatorPanel'
 import {
-  createDefaultAffixDriveDiscMainStats,
   createDefaultExternalPanel,
   createEmptyAffixCounts,
-  createEmptyAffixDriveDiscMainStats,
+  normalizeAffixDriveDiscMainStats,
   fillPanelStatsDefaults,
   resetSchemeExcludedPanelFields,
 } from '@/types/calculatorPanel'
@@ -101,6 +103,7 @@ import {
 } from '@/utils/damageCalcHistory'
 import {
   catalogExpectedFromSnapshot,
+  catalogNameConflictType,
   createCatalogSchemeV4,
   overwriteCatalogSchemeV4,
   readCatalogScheme,
@@ -136,7 +139,7 @@ import {
 } from '@/utils/flowBuffTable'
 import { pruneRecipients, recipientSlot } from '@/utils/singleBuffRecipient'
 import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, isEnvironmentBuffSourceKey, mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
-import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
+import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
 import { MULTI_SLOT_BUFF_SELECTION_KEY } from '@/utils/presetBuffScope'
 import {
   applySchemeEnvironmentBuffChecks,
@@ -206,6 +209,7 @@ const {
   bangboos,
   driveDiscs,
 } = storeToRefs(calculatorBuffStore)
+provide(discCatalogKey, driveDiscs)
 
 const teamSlots = reactive<TeamSlot[]>([
   {
@@ -1150,7 +1154,7 @@ const calculationContextInput = computed(() => ({
   isMb: activeAgent.value?.profession === '命破', isFengYu: activeAgent.value?.profession === '锋御',
   teamSlots, agents: agents.value, wengines: wengines.value, driveDiscs: driveDiscs.value,
   bangboo: selectedBangboo.value, bangbooRefine: bangbooRefine.value, mainSlotIndex: mainSlotIndex.value,
-  driveDiscMainStats: { ...createDefaultAffixDriveDiscMainStats(), ...slotPanels[activeSlotData.value.agentId]?.affixDriveDiscMainStats },
+  driveDiscMainStats: normalizeAffixDriveDiscMainStats(slotPanels[activeSlotData.value.agentId]?.affixDriveDiscMainStats),
   enemyInput: enemyInput.value,
   extraGains: extraGains.value, slotBuffSelections: multiSlotBuffSelection,
   buffSelection: resolveBuffSelectionForSlot(multiSlotBuffSelection, mainSlotIndex.value),
@@ -1203,7 +1207,7 @@ function comparisonInput(flowIds: readonly string[], contextSlot: number): Fixed
   const profession = agents.value.find(item => item.id === agentId)?.profession
   const context = {
     ...pageContext as Omit<typeof calculationContextInput.value, 'hits'>, mainSlotIndex: contextSlot, isMb: profession === '命破', isFengYu: profession === '锋御',
-    driveDiscMainStats: { ...createDefaultAffixDriveDiscMainStats(), ...slotPanels[agentId]?.affixDriveDiscMainStats },
+    driveDiscMainStats: normalizeAffixDriveDiscMainStats(slotPanels[agentId]?.affixDriveDiscMainStats),
     buffSelection: resolveBuffSelectionForSlot(multiSlotBuffSelection, contextSlot),
   }
   const skills: FixedDamageComparisonInputs['skills'] = Object.create(null)
@@ -1834,7 +1838,7 @@ const slotPanelSourceKinds = computed(() =>
 
 watch([slotPanelSourceKinds, () => teamSlots.map(slot => slot.discBuild)], ([kinds]) => {
   teamSlots.forEach((slot, i) => {
-    if (kinds[i] === 'imported' && slot.discBuild) slot.usesImportedPanel = true
+    if (kinds[i] === 'imported') slot.usesImportedPanel = true
     else delete slot.usesImportedPanel
   })
 }, { immediate: true, flush: 'sync' })
@@ -1985,8 +1989,8 @@ function applyTeamSlots(slots: DamageCalcHistoryEntry['teamSlots']) {
 }
 
 /** 两份面板一起深拷贝，并剥掉不进方案的内部字段（异化系数等） */
-function captureSchemeSlotPanels(): Record<string, AgentPanelSources> {
-  const cloned = JSON.parse(JSON.stringify(slotPanels)) as Record<string, AgentPanelSources>
+function captureSchemeSlotPanels(panels = slotPanels): Record<string, AgentPanelSources> {
+  const cloned = JSON.parse(JSON.stringify(panels)) as Record<string, AgentPanelSources>
   for (const sources of Object.values(cloned)) {
     for (const key of ['importedPanel', 'affixDerivedPanel'] as const) {
       const panel = sources[key]
@@ -2010,12 +2014,21 @@ function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
     if (sources.affixCounts) {
       sources.affixCounts = { ...createEmptyAffixCounts(), ...sources.affixCounts }
     }
-    if (sources.affixDriveDiscMainStats) {
-      sources.affixDriveDiscMainStats = {
-        ...createEmptyAffixDriveDiscMainStats(),
-        ...sources.affixDriveDiscMainStats,
-      }
+    if (sources.affixDriveDiscMainStats || (sources.affixDerivedPanel && sources.affixCounts)) {
+      sources.affixDriveDiscMainStats = normalizeAffixDriveDiscMainStats(sources.affixDriveDiscMainStats)
     }
+  }
+  for (const slot of teamSlots) {
+    const sources = cloned[slot.agentId]
+    if (sources?.affixDerivedPanel) {
+      const owner = agents.value.find(agent => agent.id === slot.agentId)
+      slot.discBuild = restoreFifthElement(slot.discBuild, sources.affixDriveDiscMainStats?.slot5MainStat, owner?.element)
+    }
+    if (!sources?.affixDerivedPanel || !sources.affixCounts || !sources.affixDriveDiscMainStats) continue
+    sources.affixDerivedPanel = restoreAffixPanelPrecision({
+      slot, agents: agents.value, wengines: wengines.value, driveDiscs: driveDiscs.value,
+      overrideAffix: { affixCounts: sources.affixCounts, affixDriveDiscMainStats: sources.affixDriveDiscMainStats },
+    }, sources.affixDerivedPanel)
   }
   Object.assign(slotPanels, cloned)
 }
@@ -2514,7 +2527,7 @@ function captureSchemeEntry(fields: {
   name: string
   folder: string
   order: number
-}): DamageCalcHistoryEntry | null {
+}, panels = slotPanels): DamageCalcHistoryEntry | null {
   const panelState = captureSchemePanelState()
   if (!panelState) return null
   const entry: DamageCalcHistoryEntry = {
@@ -2527,7 +2540,7 @@ function captureSchemeEntry(fields: {
     bangbooRefine: bangbooRefine.value,
     panelCalcMode: panelCalcMode.value,
     panelState,
-    slotPanels: captureSchemeSlotPanels(),
+    slotPanels: captureSchemeSlotPanels(panels),
     flowVariants: flowArchiveForStorage(flowArchive.value, flowPreparation.value),
     staggerPhase: staggerPhase.value,
     multiSlotBuffSelection: JSON.parse(JSON.stringify(multiSlotBuffSelection)),
@@ -2546,6 +2559,78 @@ async function refreshCatalogSnapshot(strict = false): Promise<void> {
   } catch (error) {
     historyMessage.value = `方案目录读取失败：${describeStorageFailure(error)}`
     if (strict) throw error
+  }
+}
+
+function prepareTheory(result: TheorySelection): ReturnType<PrepareTheory> {
+  const { index, agentId, mode } = result
+  const originalId = activeHistoryId.value
+  const original = schemeList.value.find(row => row.id === originalId)
+  const folder = original?.folder ?? ''
+  const baseName = original?.name || activeAgent.value?.name || '配装'
+  const taken = (name: string) => catalogNameConflictType(catalogSnapshot.value, folder, name, 'scheme')
+  const proposal = (n: number) => {
+    const suffix = ' · ' + theoryModeNames[mode] + (n > 1 ? '(' + n + ')' : '')
+    return baseName.slice(0, 40 - suffix.length).trimEnd() + suffix
+  }
+  let suggestedName = proposal(1)
+  for (let n = 2; taken(suggestedName); n++) suggestedName = proposal(n)
+  function checkTarget() {
+    if (!draftHydrated || draftSavePaused || restoringWorkingState)
+      throw new Error('当前配置暂时无法保存，请先处理草稿提示。')
+    if (originalId !== activeHistoryId.value || activeSlot.value !== index || teamSlots[index]?.agentId !== agentId)
+      throw new Error('当前角色或方案已切换，请重新求解。')
+  }
+  checkTarget()
+  const patch = buildTheoryEquipment(result, slotPanels[agentId])
+  const convert = teamSlots[index]?.discBuild?.individual && patch.sources.active === 'affixDerived'
+  return {
+    folder, suggestedName,
+    description: patch.description + (convert ? '逐盘配置将转为汇总词条。' : ''),
+    apply() {
+      checkTarget()
+      Object.assign(teamSlots[index]!, patch.gear)
+      slotPanels[agentId] = patch.sources
+      skillFlowPanelSource.value = 'config'
+      nextTick(() => panelCalcSectionRef.value?.syncLivePanelFromCommitted?.())
+    },
+    async saveAs(name) {
+      checkTarget()
+      const snapshot = catalogSnapshot.value
+      if (!snapshot) throw new Error('方案目录尚未就绪，请刷新目录后重试。')
+      if (taken(name)) throw new Error('同一目录中已有该方案，请换一个名称。')
+      // 只修改快照。当前方案标识、草稿及覆盖依据继续指向编辑中的原配置。
+      const entry = captureSchemeEntry({ id: '', name, folder, order: Date.now() },
+        { ...slotPanels, [agentId]: patch.sources })
+      if (!entry) throw new Error('角色面板尚未就绪，请稍后重试。')
+      Object.assign(entry.teamSlots[index]!, patch.gear)
+      entry.panelState.externalPanel = resetSchemeExcludedPanelFields(resolveActivePanel(patch.sources)!)
+      for (const opt of buffPickerSlotOptions.value) {
+        syncBuffDefaultsForSlot(opt.index, entry.teamSlots, entry.multiSlotBuffSelection!)
+      }
+      try {
+        await createCatalogSchemeV4({
+          entry: cloneDraftAsPlainJson(entry), makeCurrent: false,
+          expected: catalogExpectedFromSnapshot(snapshot),
+          expectedFolderRevisions: [{ path: folder, revision: snapshot.folderRevisions[folder] ?? 0 }],
+        })
+      } catch (error) {
+        if (error instanceof StorageVersionConflictError || error instanceof CalculatorV4WriteRejectedError) {
+          await refreshCatalogSnapshot()
+        }
+        if (taken(name) || (error instanceof CalculatorV4WriteRejectedError && error.reason === 'location-conflict'))
+          throw new Error('同一目录中已有该方案，请换一个名称。')
+        if (error instanceof StorageVersionConflictError)
+          throw new Error('方案目录已变化，请确认保存位置后重试。')
+        if (error instanceof CalculatorV4WriteRejectedError && error.reason === 'target-folder-missing')
+          throw new Error('原目录已移走或删除，请关闭弹窗并重新选择另存。')
+        if (/QuotaExceededError/i.test(String(error)))
+          throw new Error('浏览器存储空间不足，未保存。请备份方案并腾出空间后重试。')
+        throw new Error('另存失败，' + describeStorageFailure(error))
+      }
+      const refreshed = await refreshCatalogSnapshot(true).then(() => true, () => false)
+      return refreshed ? '已另存「' + name + '」，当前配置未改变' : '已另存，请在方案库刷新目录'
+    },
   }
 }
 
@@ -3933,6 +4018,7 @@ defineExpose({ scrollToSection })
         class="damage-anchor"
         :optimizer-flows="optimizerFlows"
         :inventory-bridge="inventoryBridge"
+        :prepare-theory="prepareTheory"
         :flow-calculation-runtime="flowCalculationRuntime"
         :active="panelCalcMode === 'optimal'"
         :flow-generation="flowGeneration"

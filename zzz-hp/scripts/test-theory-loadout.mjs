@@ -198,7 +198,8 @@ for (const searchPreset of ['fast', 'balanced', 'fine']) {
   const solved = await solveTheoryLoadout({ ...nearCapInput, searchPreset })
   assert.equal(solved.total, optimum, searchPreset + ' 应当同时调整主属性和副词条')
   assert.equal(solved.used, 30)
-  assert.deepEqual(solved.rolls, { ...commonMains, [critMain]: 1,
+  assert.equal(solved.ctx.driveDiscSelection.discBuild.element, '电')
+  assert.deepEqual(solved.rolls, { 'main:slot5:dmgBonus:电': 1, 'main:slot6:externalAtkPercent': 1, [critMain]: 1,
     'substat:critRate': 12, 'substat:critDmg': 8, 'substat:atkPercent': 8 })
 }
 const limited = await solveTheoryLoadout({ ...nearCapInput,

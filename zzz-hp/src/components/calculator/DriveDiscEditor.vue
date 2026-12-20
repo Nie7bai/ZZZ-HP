@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { newLocalId } from '@/utils/resolvedHit'
 import { AGENT_ELEMENTS } from '@/constants/agentElements'
 import { AFFIX_COUNT_FIELDS } from '@/utils/affixPanelCalc'
+import { commonDiscStat, discChoiceStyle, type DiscSetItem } from '@/components/calculator/discDisplay'
 import {
   discOptions,
   discMainValue,
@@ -10,8 +12,19 @@ import {
   type DriveDiscPiece,
 } from '@/utils/driveDiscBuild'
 
-defineProps<{ arcade?: boolean; single?: boolean; sets: { id: string; name: string }[]; four: string; two: string; elemental: boolean }>()
+const props = defineProps<{
+  arcade?: boolean
+  single?: boolean
+  position?: number
+  sets: DiscSetItem[]
+  profession?: string
+  four: string
+  two: string
+}>()
 const draft = defineModel<DiscBuild>({ required: true })
+const visiblePieces = computed(() => props.position
+  ? draft.value.pieces.filter(p => p.slot === props.position)
+  : draft.value.pieces)
 
 function detach(piece:DriveDiscPiece) {
   piece.id=newLocalId('disc')
@@ -46,50 +59,47 @@ function addSub(p: DriveDiscPiece) {
 </script>
 
 <template>
-  <section class="disc-editor panel-block">
-    <div v-if="!single" class="line">
+  <section class="disc-editor panel-block" :class="{ 'disc-editor-position': position }">
+    <div v-if="!single && !position" class="line disc-modes">
       <strong>驱动盘</strong>
-      <button type="button" :aria-pressed="!draft.individual" @click="draft.individual = false">
-        汇总词条
-      </button>
-      <button type="button" :aria-pressed="draft.individual" @click="draft.individual = true">
-        逐盘录入
-      </button>
+      <div class="disc-mode-switch" role="group" aria-label="驱动盘录入方式">
+        <button type="button" :aria-pressed="!draft.individual" @click="draft.individual = false">
+          汇总词条
+        </button>
+        <button type="button" :aria-pressed="draft.individual" @click="draft.individual = true">
+          逐盘录入
+        </button>
+      </div>
+      <slot v-if="draft.individual" name="actions" />
     </div>
     <template v-if="!draft.individual">
       <p>在驱动盘页选套装。无四件套时可再选两组两件套。</p>
-      <div class="line">
-        <template v-if="four === 'none'">
-          <label v-for="i in [0, 1]" :key="i"
-            >追加两件套 {{ i + 1 }}
-            <select v-model="draft.extraPairs[i]" :aria-label="'追加两件套' + (i + 1)">
-              <option :value="undefined">无</option>
-              <option
-                v-for="item in sets.filter((d) => d.id !== 'none')"
-                :key="item.id"
-                :value="item.id"
-                :disabled="item.id === two || item.id === draft.extraPairs[1 - i]"
-              >
-                {{ item.name }}
-              </option>
-            </select>
-          </label>
-        </template>
-        <label v-if="elemental"
-          >5 号位增伤
-          <select v-model="draft.element">
-            <option :value="undefined">通用</option>
-            <option v-for="el in AGENT_ELEMENTS" :key="el">{{ el }}</option>
+      <div v-if="four === 'none'" class="line">
+        <label v-for="i in [0, 1]" :key="i" class="extra-pair-field"
+          >追加两件套 {{ i + 1 }}
+          <select v-model="draft.extraPairs[i]" :aria-label="'追加两件套' + (i + 1)"
+            :style="arcade ? discChoiceStyle(sets.find(d => d.id === draft.extraPairs[i])) : undefined">
+            <option :value="undefined">无</option>
+            <option
+              v-for="item in sets.filter((d) => d.id !== 'none')"
+              :key="item.id"
+              :value="item.id"
+              :style="arcade ? discChoiceStyle(item) : undefined"
+              :disabled="item.id === two || item.id === draft.extraPairs[1 - i]"
+            >
+              {{ item.name }}
+            </option>
           </select>
         </label>
       </div>
     </template>
+    <slot v-else-if="arcade && !single && !position" name="overview" />
     <template v-else>
-      <p v-if="!single">
+      <p v-if="!single && !position">
         空位不计属性。副属性填强化次数，初始为
         0。未满级请照盘面填写主属性，百分比填百分数。换盘会清空该位置的草稿，{{ arcade ? '点「取消」' : '取消导入' }}可放弃本次改动。
       </p>
-      <div v-if="!single" class="line">
+      <div v-if="!single && !position" class="line">
         <button
           v-for="slot in 6"
           :key="slot"
@@ -101,21 +111,35 @@ function addSub(p: DriveDiscPiece) {
         </button>
       </div>
       <slot name="inventory" />
-      <article v-for="p in draft.pieces" :key="p.id">
-        <div v-if="p.inventory" class="line">
+      <div v-if="position && !visiblePieces.length" class="empty-position">
+        <strong>{{ position }} 号位未装备</strong>
+        <span>从仓库选择一张盘，或手动填写盘面属性。</span>
+        <button type="button" class="ghost" @click="replace(position, true)">手动录入</button>
+      </div>
+      <article v-for="p in visiblePieces" :key="p.id">
+        <div v-if="position" class="line piece-heading">
+          <strong>{{ p.slot }} 号位 · {{ p.inventory ? '仓库快照' : '临时盘' }}</strong>
+          <button v-if="p.inventory" type="button" @click="detach(p)">转为临时盘</button>
+          <button v-else type="button" @click="replace(p.slot, true)">重新录入</button>
+          <button type="button" class="unequip" @click="replace(p.slot, false)">卸下</button>
+        </div>
+        <div v-else-if="p.inventory" class="line">
           <strong>仓库快照</strong>
           <button type="button" @click="detach(p)">转为临时盘</button>
           <button type="button" @click="replace(p.slot, false)">卸下</button>
         </div>
         <fieldset :disabled="p.inventory" style="border:0;padding:0;margin:0;min-width:0;display:grid;gap:10px">
-        <div class="line">
-          <strong>{{ p.slot }} 号位</strong>
-          <select v-model="p.setId" aria-label="套装">
+        <div class="line piece-basics">
+          <span v-if="position">套装</span>
+          <strong v-else>{{ p.slot }} 号位</strong>
+          <select v-model="p.setId" aria-label="套装" :style="arcade ? discChoiceStyle(sets.find(d => d.id === p.setId)) : undefined">
             <option value="">选择套装</option>
-            <option v-for="set in sets.filter((d) => d.id !== 'none')" :key="set.id" :value="set.id">
+            <option v-for="set in sets.filter((d) => d.id !== 'none')" :key="set.id" :value="set.id"
+              :style="arcade ? discChoiceStyle(set) : undefined">
               {{ set.name }}
             </option>
           </select>
+          <span v-if="position">品质</span>
           <select
             v-model="p.rank"
             aria-label="品质"
@@ -132,10 +156,10 @@ function addSub(p: DriveDiscPiece) {
               :max="rankLevels[p.rank]"
               @input="resetMain(p)"
           /></label>
-          <button v-if="!single && !p.inventory" type="button" @click="replace(p.slot, true)">换盘</button>
-          <button v-if="!single && !p.inventory" type="button" @click="replace(p.slot, false)">卸下</button>
+          <button v-if="!single && !position && !p.inventory" type="button" @click="replace(p.slot, true)">换盘</button>
+          <button v-if="!single && !position && !p.inventory" type="button" @click="replace(p.slot, false)">卸下</button>
         </div>
-        <div class="line">
+        <div class="line piece-main">
           <label
             >主属性
             <select v-model="p.main" :disabled="p.slot <= 3" @change="resetMain(p)">
@@ -158,10 +182,10 @@ function addSub(p: DriveDiscPiece) {
             step="any"
           />
           <span v-if="p.slot > 3 && p.main !== 'mastery'">%</span>
-          <button type="button" :disabled="p.subs.length >= 4" @click="addSub(p)">＋ 副属性</button>
+          <button v-if="!position || (!p.inventory && p.subs.length < 4)" type="button" :disabled="p.subs.length >= 4" @click="addSub(p)">＋ 副属性</button>
         </div>
-        <div class="line">
-          <div v-for="(s, i) in p.subs" :key="i" class="sub">
+        <div class="line piece-subs">
+          <div v-for="(s, i) in p.subs" :key="i" class="sub" :class="{ 'common-stat': arcade && commonDiscStat(profession, s.key) }">
             <select v-model="s.key" aria-label="副属性">
               <option v-for="field in AFFIX_COUNT_FIELDS" :key="field.key" :value="field.key">
                 {{ field.label }}
@@ -175,17 +199,18 @@ function addSub(p: DriveDiscPiece) {
               min="0"
               :max="Math.floor(p.level / 3)"
             />
-            <button type="button" aria-label="删除副属性" @click="p.subs.splice(i, 1)">×</button>
+            <button v-if="!position || !p.inventory" type="button" aria-label="删除副属性" @click="p.subs.splice(i, 1)">×</button>
           </div>
         </div>
         </fieldset>
       </article>
     </template>
-    <p v-if="!single">{{ arcade ? '确认时' : '确定导入' }}只保存当前方式。关闭后另一种方式的草稿会清空。</p>
+    <p v-if="!single && !arcade">确定导入只保存当前方式。关闭后另一种方式的草稿会清空。</p>
   </section>
 </template>
 
 <style scoped>
+.disc-mode-switch { display: contents }
 .disc-editor {
   display: grid;
   gap: 12px;

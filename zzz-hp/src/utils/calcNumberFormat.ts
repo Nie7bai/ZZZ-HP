@@ -7,6 +7,12 @@ export function roundCalc(value: number, precision = CALC_NUMBER_PRECISION): num
   return Math.round(value * factor) / factor
 }
 
+/** 面板展示、属性校验与配装写回共用相同的取整边界。未录入的属性不能视作 0。 */
+export function sameCalcValue(a: number | null | undefined, b: number | null | undefined): boolean {
+  if (a == null || b == null) return a == null && b == null
+  return Number.isFinite(a) && Number.isFinite(b) && (a === b || roundCalc(a) === roundCalc(b))
+}
+
 /**
  * 明确展示到指定小数位（默认 4 位）。
  * 整数且绝对值 < 1000 时不补小数位。

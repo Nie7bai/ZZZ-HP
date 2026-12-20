@@ -418,6 +418,13 @@ export function createDamageZoneRegistry({
   return freeze({ stats, nodes, formulas, products, options })
 }
 export const damageZoneRegistry = createDamageZoneRegistry()
+
+// 锐化增伤在收集阶段就要按事件过滤，旧数据或手填条件都不能把它变成通用加成。
+// 其余锁定项仍由各自的公式分支处理，不能统一排除出通用面板。
+export function requiredBuffDamageTypes(stat) {
+  if (stat === 'sharpenDmgBonus') return damageZoneRegistry.stats[stat].option.lockedTypes
+}
+
 export function registeredFormula(type) {
   if (!Object.hasOwn(damageZoneRegistry.formulas, type))
     throw Error('无效的招式伤害类型（原值：' + type + '）')

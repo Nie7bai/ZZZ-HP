@@ -12,6 +12,7 @@ const props = defineProps<{
   agentId?: string
   pendingReview?: boolean
   disabled?: boolean
+  compact?: boolean
 }>()
 const emit = defineEmits<{
   add: [targets: BuffSkillTarget[]]
@@ -32,6 +33,11 @@ const search = ref('')
 const pickedSkillIds = ref<string[]>([])
 const toggleButton = ref<HTMLButtonElement | null>(null)
 const searchInput = ref<HTMLInputElement | null>(null)
+const overlay = ref<HTMLDialogElement>()
+const targetSummary = computed(() => {
+  if (props.pendingReview) return '招式目标待补'
+  return props.targets.map(target => targetLabel(target) + (invalidTarget(target) ? '（无效）' : '')).join('、') || '不限'
+})
 
 const skillsById = computed(() => new Map(skills.value.map((skill) => [skill.id, skill])))
 const agentNames = computed(() => new Map(agents.value.map((agent) => [agent.id, agent.name])))
@@ -140,6 +146,7 @@ function togglePicked(skillId: string) {
 }
 
 function closePicker(restoreFocus = false) {
+  if (props.compact) overlay.value?.close()
   pickerOpen.value = false
   pickedSkillIds.value = []
   if (restoreFocus) void nextTick(() => toggleButton.value?.focus())
@@ -147,7 +154,10 @@ function closePicker(restoreFocus = false) {
 
 function openPicker() {
   pickerOpen.value = true
-  if (mode.value !== 'skillType') void nextTick(() => searchInput.value?.focus())
+  void nextTick(() => {
+    if (props.compact) overlay.value?.showModal()
+    if (mode.value !== 'skillType') searchInput.value?.focus()
+  })
 }
 
 function changeMode(next: PickerMode) {
@@ -174,7 +184,9 @@ function clearTargets() {
 const { onMaskPointerDown, onMaskClick } = useMaskClose(() => closePicker(true))
 
 function onOverlayKeydown(event: KeyboardEvent) {
+  if (props.compact && event.key === 'Enter' && event.target === searchInput.value) event.preventDefault()
   if (event.key !== 'Escape') return
+  event.preventDefault()
   event.stopPropagation()
   closePicker(true)
 }
@@ -186,57 +198,68 @@ watch(hasOwner, (owned) => {
 
 <template>
   <span class="skill-targets">
-    <span v-if="pendingReview" class="target-warning">招式目标待补</span>
-    <span
-      v-for="(target, index) in targets"
-      :key="index"
-      class="skill-chip"
-      :class="{ 'is-invalid': invalidTarget(target) }"
-      :title="target.kind === 'skill' ? target.skillId : undefined"
-    >
-      {{ targetLabel(target) }}<span v-if="invalidTarget(target)">（无效）</span>
+    <button v-if="compact" ref="toggleButton" type="button" class="buff-choice" aria-haspopup="dialog"
+      aria-label="限定招式" :aria-expanded="pickerOpen" :disabled="disabled" :title="targetSummary"
+      :class="{ 'buff-warning': pendingReview || targets.some(invalidTarget) }" @click="openPicker">
+      <span>{{ targetSummary }}</span>
+    </button>
+    <template v-else>
+      <span v-if="pendingReview" class="target-warning">招式目标待补</span>
+      <span
+        v-for="(target, index) in targets"
+        :key="index"
+        class="skill-chip"
+        :class="{ 'is-invalid': invalidTarget(target) }"
+        :title="target.kind === 'skill' ? target.skillId : undefined"
+      >
+        {{ targetLabel(target) }}<span v-if="invalidTarget(target)">（无效）</span>
+        <button
+          type="button"
+          class="chip-remove"
+          :aria-label="`移除${targetLabel(target)}`"
+          :disabled="disabled"
+          @click="emit('remove', index)"
+        >×</button>
+      </span>
       <button
+        ref="toggleButton"
         type="button"
-        class="chip-remove"
-        :aria-label="`移除${targetLabel(target)}`"
+        class="target-button"
+        :aria-expanded="pickerOpen"
         :disabled="disabled"
-        @click="emit('remove', index)"
-      >×</button>
-    </span>
-    <button
-      ref="toggleButton"
-      type="button"
-      class="target-button"
-      :aria-expanded="pickerOpen"
-      :disabled="disabled"
-      @click="openPicker"
-    >＋ 添加</button>
-    <button
-      v-if="pendingReview || targets.length"
-      type="button"
-      class="target-button"
-      :disabled="disabled"
-      @click="clearTargets"
-    >不限招式</button>
+        @click="openPicker"
+      >＋ 添加</button>
+      <button
+        v-if="pendingReview || targets.length"
+        type="button"
+        class="target-button"
+        :disabled="disabled"
+        @click="clearTargets"
+      >不限招式</button>
+    </template>
 
-    <div
+    <component
+      :is="compact ? 'dialog' : 'div'"
       v-if="pickerOpen && !disabled"
+      ref="overlay"
       class="buff-picker-overlay"
-      role="presentation"
+      :role="compact ? undefined : 'presentation'"
+      :aria-label="compact ? '限定招式' : undefined"
+      @cancel.prevent="closePicker(true)"
       @pointerdown="onMaskPointerDown"
       @click="onMaskClick"
       @keydown="onOverlayKeydown"
     >
       <div
         class="buff-picker-modal skill-picker-modal"
-        role="dialog"
-        aria-modal="true"
+        :role="compact ? undefined : 'dialog'"
+        :aria-modal="compact ? undefined : true"
         aria-label="添加招式条件"
       >
         <header class="buff-picker-header">
           <div class="buff-picker-header-main">
             <div class="buff-picker-title-row">
-              <h3>添加招式条件</h3>
+              <h3>{{ compact ? '限定招式' : '添加招式条件' }}</h3>
               <button type="button" class="close-btn" aria-label="关闭" @click="closePicker(true)">×</button>
             </div>
             <p v-if="!typePicker">招式条件只看「这一次结算用的是哪一招」，与招式属于谁无关；可多选，一次加入多条。</p>
@@ -263,6 +286,15 @@ watch(hasOwner, (owned) => {
           <p v-else-if="typePicker" class="picker-type-hint">按本次使用的招式类型匹配，所属角色不限。指定具体招式时可多选。</p>
         </header>
 
+        <div v-if="compact" class="buff-picked">
+          <span v-if="pendingReview" class="target-warning">招式目标待补</span>
+          <span v-else-if="!targets.length">当前不限招式</span>
+          <span v-for="(target, index) in targets" :key="targetKey(target)" class="skill-chip" :class="{ 'is-invalid': invalidTarget(target) }">
+            {{ targetLabel(target) }}{{ invalidTarget(target) ? '（无效）' : '' }}
+            <button type="button" class="chip-remove" :aria-label="'移除' + targetLabel(target)" @click="emit('remove', index)">×</button>
+          </span>
+          <button v-if="targets.length || pendingReview" type="button" class="target-button" @click="clearTargets">不限招式</button>
+        </div>
         <div class="picker-body">
           <component :is="typePicker" v-if="mode === 'skillType' && typePicker" v-model="skillType" />
           <select v-else-if="mode === 'skillType'" v-model="skillType" class="picker-type" aria-label="招式类型">
@@ -294,14 +326,14 @@ watch(hasOwner, (owned) => {
           <span v-if="typePicker && mode === 'skillType'" class="muted">{{ canAdd ? '选择一种招式类型' : '已添加该类型' }}</span>
           <span v-else class="muted">可多选，已选 {{ pendingSkillIds.length }} 条</span>
           <span class="picker-actions">
-            <button type="button" class="target-button" @click="closePicker(true)">取消</button>
+            <button type="button" class="target-button" @click="closePicker(true)">{{ compact ? '关闭' : '取消' }}</button>
             <button type="button" class="primary" :disabled="!canAdd" @click="addTargets">
               {{ addLabel }}
             </button>
           </span>
         </footer>
       </div>
-    </div>
+    </component>
   </span>
 </template>
 

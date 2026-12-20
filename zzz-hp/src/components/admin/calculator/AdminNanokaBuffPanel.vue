@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdminActionPrompt from './AdminActionPrompt.vue'
 import { computed, nextTick, onBeforeUnmount, provide, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
@@ -782,8 +783,9 @@ async function prefill() {
   } finally { filling.value = false }
 }
 
-function manualReview(row: KeywordRow) {
-  if (busy.value || !window.confirm('确认已手动核实这条效果及其全部拆分项？后续按手工编辑处理。')) return
+async function manualReview(row: KeywordRow) {
+  if (busy.value || !await actionPrompt.value?.ask('保留人工核实结果', '已手动核实这条效果及其全部拆分项？后续按手工编辑处理。', '核实并保留', false)) return
+  if (busy.value || !byLearning.value.includes(row)) return
   rememberDraft()
   row.learning = undefined
   row.keywordRevision++
@@ -1489,6 +1491,8 @@ const orderedRows = computed(() =>
 
 const draftSlots = ref<NanokaDraftSlots>({})
 const activeDraftSlot = ref('0')
+const draftEditor = ref<InstanceType<typeof AdminBuffEffectEditor>>()
+watch([page, draftSlots], () => draftEditor.value?.clearRemoval())
 const draftSlotOptions = computed(() => kind.value === 'agent'
   ? Array.from({ length: 7 }, (_, index) => ({ id: String(index), label: `${index}影` }))
   : [{ id: 'fixed', label: '基础' }, ...Array.from({ length: 5 }, (_, index) => ({ id: String(index), label: `精${index + 1}` }))])
@@ -1743,6 +1747,8 @@ const ruleGroups = computed(() => {
       .some(value => value?.toLowerCase().includes(query))),
   })).filter(group => group.items.length)
 })
+
+const actionPrompt = ref<InstanceType<typeof AdminActionPrompt>>()
 </script>
 
 <template>
@@ -2077,8 +2083,17 @@ const ruleGroups = computed(() => {
       <p v-else class="nbf-card empty-hint">没有提取出关键字。<button v-if="wasteCount" class="nbf-mini-btn" type="button" @click="auxiliary = 'waste'">查看未识别原文（{{ wasteCount }} 句）</button></p>
     </div>
 
-    <section v-if="items.length" v-show="page === 'stage2'" class="nbf-card nbf-edit">
-      <AdminBuffEffectEditor hint="数字表示该档效果块数。删除效果或块只取消本次录入，已入库的增益会保留。"
+    <section v-if="items.length" v-show="page === 'stage2'" class="editor-panel nbf-edit">
+      <div class="nbf-draft-bar">
+        <div class="mindscape-tabs">
+          <button v-for="slot in draftSlotOptions" :key="slot.id" type="button" class="mindscape-tab"
+            :aria-pressed="activeDraftSlot === slot.id" @click="activeDraftSlot = slot.id">{{ slot.label }}<small>{{ draftSlots[slot.id]?.length || 0 }}</small></button>
+        </div>
+        <span>数字为效果块数 · 仅编辑本次录入</span>
+        <button type="button" class="nbf-undo" title="撤销本档上一次移除" :disabled="busy || !draftEditor?.restoreRemoval"
+          @click="draftEditor?.restoreRemoval?.()">撤销<span>移除</span></button>
+      </div>
+      <AdminBuffEffectEditor ref="draftEditor" single-detail staging hint="移除仅影响本次录入，已入库的增益会保留。"
         :key="`${kind}-${selectedId}-${activeDraftSlot}`"
         v-model="activeDraftBlocks"
         :agent-id="kind === 'agent' ? selectedId : undefined"
@@ -2086,15 +2101,27 @@ const ruleGroups = computed(() => {
         :owner-label="localName || selectedLocal?.name"
         :default-first-block-name="kind === 'agent' ? `${activeDraftSlot} 影` : activeDraftSlot === 'fixed' ? '基础效果' : `精炼 ${Number(activeDraftSlot) + 1}`"
         :save-state="writing ? 'saving' : writePlan && !writePlan.dryRun && !writePlan.writeError ? 'saved' : 'dirty'"
-      >
-        <template #toolbar-extra>
-          <div class="mindscape-tabs">
-            <button v-for="slot in draftSlotOptions" :key="slot.id" type="button" class="mindscape-tab"
-              :aria-pressed="activeDraftSlot === slot.id" @click="activeDraftSlot = slot.id">{{ slot.label }}<small>{{ draftSlots[slot.id]?.length || 0 }}</small></button>
-          </div>
-        </template>
-      </AdminBuffEffectEditor>
+      />
     </section>
+
+    <NanokaBuffLearning v-if="auxiliary === 'learning'" @close="closeSourceDialog" :key="kind + '/' + selectedId" :kind="kind" :owner-id="selectedId"
+      :name="localName || selectedLocal?.name || ''" :items="items" :rows="rows" :draft="draftSlots"
+      :busy="busy" @reject="(key) => { const row = rows.find((r) => r.key === key); if (row) removeRow(row) }">
+      <section class="nbf-conflicts">
+        <button type="button" class="nbf-mini-btn" :disabled="busy || !items.length" @click="prefill">按已启用规则补齐漏提</button>
+        <div v-for="row in byLearning" :key="'auto-' + row.key">
+          已验证预填 · {{ row.itemSlotLabel }} · {{ row.sentence }} · {{ row.learning?.terms.join(' → ') }}
+          · 版本 {{ row.learning?.version.slice(0, 10) }}
+          <button type="button" class="nbf-mini-btn" :disabled="busy" @click="manualReview(row)">核实后保留为人工录入</button>
+          <button type="button" class="nbf-mini-btn" :disabled="busy" @click="removeRow(row)">移除预填</button>
+        </div>
+        <div v-for="row in rows.filter((r) => r.needsReview)" :key="row.key" class="form-error">
+          原文有变化或对应不唯一，旧效果已暂停录入。{{ row.sentence }}
+          <button type="button" class="nbf-mini-btn" @click="row.needsReview = false; row.blocked = false; row.keywordDirty = false">保留手动效果</button>
+          <button type="button" class="nbf-mini-btn" @click="removeRow(row)">移除旧效果</button>
+        </div>
+      </section>
+    </NanokaBuffLearning>
 
     <footer class="nbf-footer">
       <button type="button" class="nbf-status" :class="{ 'is-error': messageKind === 'err' && message && !busy }"
@@ -2107,7 +2134,7 @@ const ruleGroups = computed(() => {
     </footer>
 
     <Teleport to="body">
-      <dialog v-if="sourceDialog || auxiliary" v-nbf-modal aria-labelledby="nbf-source-title" class="nbf-modal-mask"
+      <dialog v-if="sourceDialog || (auxiliary && auxiliary !== 'learning')" v-nbf-modal aria-labelledby="nbf-source-title" class="nbf-modal-mask"
         @cancel.prevent="closeSourceDialog" @pointerdown="onMaskPointerDown" @click="onMaskClick">
         <div class="nbf-modal">
           <header class="nbf-modal-head">
@@ -2238,24 +2265,6 @@ const ruleGroups = computed(() => {
                 </article>
               </div>
               <p v-if="!shownWasteBlocks.length" class="empty-hint">{{ wasteBlocks.length ? '没有符合筛选的原文。' : '没有未识别的原文。' }}</p>
-            </section>
-
-            <section v-if="auxiliary === 'learning'" class="nbf-conflicts">
-              <button type="button" class="nbf-mini-btn" :disabled="busy || !items.length" @click="prefill">按已启用规则补齐漏提</button>
-            <div v-for="row in byLearning" :key="'auto-' + row.key">
-              已验证预填 · {{ row.itemSlotLabel }} · {{ row.sentence }} · {{ row.learning?.terms.join(' → ') }}
-              · 版本 {{ row.learning?.version.slice(0, 10) }}
-              <button type="button" class="nbf-mini-btn" :disabled="busy" @click="manualReview(row)">核实后保留为人工录入</button>
-              <button type="button" class="nbf-mini-btn" :disabled="busy" @click="removeRow(row)">移除预填</button>
-            </div>
-            <NanokaBuffLearning :key="kind + '/' + selectedId" :kind="kind" :owner-id="selectedId"
-              :name="localName || selectedLocal?.name || ''" :items="items" :rows="rows" :draft="draftSlots"
-              :busy="busy" @reject="(key) => { const row = rows.find((r) => r.key === key); if (row) removeRow(row) }" />
-            <div v-for="row in rows.filter((r) => r.needsReview)" :key="row.key" class="form-error">
-              原文有变化或对应不唯一，旧效果已暂停录入。{{ row.sentence }}
-              <button type="button" class="nbf-mini-btn" @click="row.needsReview = false; row.blocked = false; row.keywordDirty = false">保留手动效果</button>
-              <button type="button" class="nbf-mini-btn" @click="removeRow(row)">移除旧效果</button>
-            </div>
             </section>
 
             <section v-if="auxiliary === 'conflicts'" class="nbf-conflicts">
@@ -2389,6 +2398,7 @@ const ruleGroups = computed(() => {
       @confirm="goRelogin"
       @cancel="authDialogVisible = false"
     />
+    <AdminActionPrompt ref="actionPrompt" />
   </section>
 </template>
 

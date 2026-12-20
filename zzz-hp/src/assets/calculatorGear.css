@@ -79,6 +79,30 @@
     & span { overflow: hidden; text-overflow: ellipsis }
     & select { width: clamp(96px, 10vw, 170px) }
   }
+  /* 求解前后保留同一组操作，按结果栏的可用宽度缩短文案。 */
+  & .ag-report:has(.ag-theory-tools) { container: theory / inline-size }
+  & .ag-head .arc-layer-head h3 { margin-right: auto; flex: 0 1 auto }
+  & .theory-confirm input:focus-visible { outline: 2px solid #e3b000; outline-offset: 2px }
+  & .ag-report .ag-head .ag-theory-tools button[type=button] {
+    gap: 0; height: 31px; min-height: 0; padding: 0 12px; font-size: 13px;
+    &:not(.ag-primary) {
+      background: #202124; color: white; border-color: #88898b; box-shadow: 0 2px #0a0a0a;
+    }
+  }
+  @container theory (max-width: 650px) {
+    & .ag-theory-tools button span { display: none }
+    & .ag-report .ag-head .ag-theory-tools button[type=button] {
+      height: 28px; padding-inline: 9px; font-size: 12px;
+    }
+  }
+  @container theory (max-width: 460px) {
+    & .ag-head .ag-theory-tools { gap: 5px }
+    & .ag-head h3 i { display: none }
+  }
+  @container theory (max-width: 360px) {
+    & .ag-head:has(.ag-limit-badge) .ag-context { display: none }
+    & .ag-head:has(.ag-limit-badge) .ag-theory-tools { margin-left: auto }
+  }
   & .ag-toast {
     z-index: 10; position: absolute; right: 12px; top: 70px; max-width: 80%;
     background: #202124; color: white; border: var(--arc-popup-border); border-radius: 14px;
@@ -637,6 +661,7 @@
     & .ag-settings { flex: 1; border: 0; border-radius: 0; box-shadow: none }
     & .ag-settings .ag-fields { padding-block: 14px }
     & .ag-head { min-height: 43px; padding: 6px 11px }
+    & .ag-report .ag-head .ag-theory-tools button[type=button] { max-height: 29px }
     & .ag-head i { width: 28px; height: 28px }
     & .ag-head h3 { font-size: 15px; gap: 6px }
     & .ag-head .ag-context { font-size: 12px }

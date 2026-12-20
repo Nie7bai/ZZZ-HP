@@ -116,17 +116,51 @@ check('后端只输出新版目标', JSON.stringify(normalizeEffectList([skillEf
 
 const release = JSON.parse(readFileSync(new URL('../../zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json', import.meta.url), 'utf8'))
 const bySkill = (id) => ({ damageKind: 'direct', skillId: id, skillTypes: release.skills.find((skill) => skill.id === id)?.skillTypes ?? [] })
-const effects = release.agents.flatMap((agent) => agent.mindscapeBuffs)
-  .flatMap((pack) => pack.effectBlocks?.flatMap((block) => block.effects) ?? [])
 const burnice = 'sk-burnice-anomalyRelease-mv0mcu8o'
 const kafka = 'sk-avatar_female_size03_kafka_en-disorder-mwxaoeri'
-const convertedType = effects.find((effect) => effect.skillTargets?.some((target) => target.skillType === 'special') && effect.skillTargets.some((target) => target.skillId === burnice))
-check('发布快照经具体 ID 保持柏妮思异放命中', effectMatchesContext(normalizeBuffEffect(convertedType), bySkill(burnice)), true)
+const releaseEffect = (agentId, rank, id) => {
+  const pack = release.agents.find((agent) => agent.id === agentId).mindscapeBuffs[rank]
+  const effect = pack.effectBlocks.flatMap((block) => block.effects).find((e) => e.id === id)
+  assert.ok(effect, agentId + ' ' + id)
+  return effect
+}
+const burniceEffect = releaseEffect('burnice', 4, 'eff-ms4nqytx-u4uma5')
+// 固定历史迁移后的目标，旧配置明确指定的无标签 ID 仍要命中。
+const convertedType = {
+  ...burniceEffect,
+  skillTargets: [
+    { kind: 'skillType', skillType: 'special' },
+    { kind: 'skill', skillId: burnice },
+    { kind: 'skillType', skillType: 'assist' },
+  ],
+}
+check('迁移的旧配置经具体 ID 保持柏妮思异放命中', effectMatchesContext(normalizeBuffEffect(convertedType), bySkill(burnice)), true)
 check('新建纯类型条件只看招式已保存类型', effectMatchesContext(byParentSpecial, bySkill(burnice)), false)
-const retryKafka = release.agents.find((agent) => agent.id === 'avatar_female_size03_kafka_en').mindscapeBuffs[6]
-const kafkaEffect = retryKafka.effectBlocks.flatMap((block) => block.effects).find((effect) => effect.id === 'talent-6#1')
-check('发布快照保留卡芙卡已确认的目标', JSON.stringify(kafkaEffect.skillTargets), JSON.stringify([{ kind: 'skill', skillId: kafka }]))
-check('卡芙卡的目标命中只认原招式 ID', effectMatchesContext(normalizeBuffEffect(kafkaEffect), bySkill(kafka)), true)
+assert.deepEqual(burniceEffect.skillTargets, [
+  { kind: 'skillType', skillType: 'specialEnhanced' },
+  { kind: 'skillType', skillType: 'assist' },
+])
+const matchesId = (effect, id) => {
+  assert.ok(release.skills.some((skill) => skill.id === id), id)
+  return effectMatchesContext(normalizeBuffEffect(effect), bySkill(id))
+}
+check('现行柏妮思 4 影排除独立异放', matchesId(burniceEffect, burnice), false)
+check('现行柏妮思 4 影排除普通特殊技', matchesId(burniceEffect, 'sk-burnice-nk-1171008-main'), false)
+check('现行柏妮思 4 影命中强化特殊技', matchesId(burniceEffect, 'sk-burnice-nk-1171012-持续喷射'), true)
+check('现行柏妮思 4 影命中支援攻击', matchesId(burniceEffect, 'sk-burnice-nk-1171022-main'), true)
+
+const kafkaEffect = releaseEffect('avatar_female_size03_kafka_en', 6, 'talent-6#1')
+const recitative = [
+  'sk-avatar_female_size03_kafka_en-nk-1651008-main',
+  'sk-avatar_female_size03_kafka_en-nk-1651008-末轮',
+  'sk-avatar_female_size03_kafka_en-nk-1651008-额外附加',
+  kafka,
+  kafka + '-additional',
+]
+assert.deepEqual(kafkaEffect.skillTargets, recitative.map((skillId) => ({ kind: 'skill', skillId })))
+for (const id of recitative) check('卡芙卡 6 影命中宣叙及对应掣电 ' + id, matchesId(kafkaEffect, id), true)
+check('卡芙卡 6 影排除咏叹', matchesId(kafkaEffect, 'sk-avatar_female_size03_kafka_en-nk-1651009-main'), false)
+check('卡芙卡 6 影排除普通掣电', matchesId(kafkaEffect, 'sk-avatar_female_size03_kafka_en-disorder-mwx8u61p'), false)
 check('导出不带旧锚点字段', release.skills.some((skill) => Object.hasOwn(skill, 'buffAnchorId')), false)
 
 console.log('=== 12. 待补效果与实际面板、事件求值 ===')

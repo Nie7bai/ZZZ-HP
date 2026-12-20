@@ -1,0 +1,155 @@
+.calculator-admin .editor-panel .admin-work-dialog {
+  width: min(810px,94vw); margin: auto; padding: 0; background: var(--paper); color: var(--ink);
+  border: 2px solid var(--yellow); border-radius: 19px; box-shadow: 0 16px 44px #0008; max-height: 92dvh; overflow: hidden;
+}
+.calculator-admin .admin-work-dialog::backdrop { background: #07080ab5 }
+.calculator-admin .admin-work-dialog > section { display: flex; flex-direction: column; max-height: 90dvh }
+.calculator-admin .admin-dialog-body { padding: max(16px,var(--gap)); overflow: auto; font-size: 15px; line-height: 1.7 }
+.calculator-admin .admin-dialog-body :is(.footnote,.form-error) { margin-top: 14px }
+.calculator-admin .admin-dialog-body .form-error { color: var(--warning) }
+.calculator-admin :is(.nbf-selector,.skill-library,.directory) .suggest-list {
+  top: calc(100% + 7px); background: #1e2022; min-width: min(310px,80vw);
+  max-height: min(46dvh,380px); padding: 5px; border: 2px solid var(--yellow);
+  border-radius: 16px; box-shadow: 0 6px 25px #0006; scrollbar-width: thin; color-scheme: dark;
+}
+.calculator-admin :is(.nbf-selector,.skill-library,.directory) .suggest-item, .calculator-admin :is(.nbf-selector,.skill-library,.directory) .suggest-empty { font-size: 14px; color: white; padding: 10px 11px; border-radius: 11px }
+.calculator-admin :is(.nbf-selector,.skill-library,.directory) .suggest-item:is(:hover,.keyboard-active) { background: #383b3d; color: var(--yellow) }
+.calculator-admin :is(.nbf-selector,.skill-library,.directory) .suggest-item.active { color: #161719; background: var(--accent) }
+.calculator-admin .affix-preset-panel .scheme-bar { margin: 0; background: #1a1b1d; border-radius: 0 }
+.calculator-admin .scheme-bar .scheme-label { flex: 0 0 clamp(222px,26vw,396px); display: flex; align-items: center; gap: 12px; color: white; font-size: 15px; font-weight: 800 }
+.calculator-admin .affix-preset-panel .scheme-bar .danger-lite { color: #ffc1b0 }
+.calculator-admin .preset-heading .save-state { font-size: 13px; font-weight: 750; color: #d2d4d7; font-style: normal }
+.calculator-admin .preset-heading .save-state--dirty { color: var(--yellow) }
+.calculator-admin .affix-body :is(.preset-explainer,.group-cap-row) {
+  display: flex; align-items: center; height: var(--index-tools); flex: none; gap: 9px; flex-wrap: nowrap;
+  color: var(--sub); font-size: 14px; padding-inline: var(--gap); white-space: nowrap; overflow-x: auto;
+  scrollbar-width: thin; background: var(--wash); border-bottom: 1px solid var(--line);
+}
+.calculator-admin .affix-body :is(.preset-explainer,.group-cap-row) strong { color: var(--ink); font-weight: 800 }
+.calculator-admin .affix-body .group-head-cap { padding-right: 12px; border-right: 1px solid var(--line) }
+.calculator-admin .affix-body .group-select-all { margin-left: auto }
+.calculator-admin .affix-body .group-cap-row .group-cap-apply { font-size: 13px; padding-inline: 10px; color: white; background: #292b2f }
+.calculator-admin .affix-body .table-scroll {
+  overflow: auto; flex: 1; min-height: 0; max-height: none; border: 0; border-radius: 0; scrollbar-width: thin;
+  scrollbar-gutter: stable; overscroll-behavior: contain;
+}
+.calculator-admin .affix-body .preset-table--groups { min-width: 680px }
+.calculator-admin .affix-body .preset-table--entries { min-width: 765px }
+/* 让键盘横向切换时，输入框也能避开固定名称列（765px 的 18%）。 */
+.calculator-admin .affix-body .table-scroll:has(.preset-table--entries) { scroll-padding-left: 138px }
+.calculator-admin .affix-body .preset-table--entries th { z-index: 2 }
+.calculator-admin .affix-body .preset-table--entries .col-default { width: 80px }
+.calculator-admin .affix-body .preset-table--entries .col-target { width: auto }
+.calculator-admin .affix-body .preset-table--groups .col-groupexclude { width: 110px }
+.calculator-admin .affix-body .preset-table--groups .col-del { width: 54px }
+.calculator-admin .affix-body .preset-table th { padding-block: 10px; background: var(--paper); color: var(--sub); font-size: 14px; font-weight: 800 }
+.calculator-admin .affix-body .preset-table td { padding: 8px 7px; font-size: 14px; color: var(--ink); border-color: var(--line) }
+.calculator-admin .affix-body .preset-table th.th-admin-only { color: var(--warning) }
+.calculator-admin .affix-body .preset-table--entries td:first-child { text-align: center }
+.calculator-admin .affix-body .preset-table tbody tr:hover { background: var(--wash) }
+.calculator-admin .affix-body .preset-table tr:focus-within { background: var(--index-active) }
+.calculator-admin .affix-preset-panel :is(.preset-table,.group-cap-row,.admin-dialog-body) :is(select,input:not([type=checkbox],[type=radio])) {
+  min-width: 0; min-height: 35px; font-size: 14px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--field); color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.calculator-admin .affix-body .preset-table input[type=text] { font-weight: 750 }
+.calculator-admin .affix-body .preset-table input[type=number] { padding-inline: 4px }
+.calculator-admin .affix-body .preset-table .note-cell { font-size: 13px; color: var(--sub) }
+.calculator-admin .affix-body .inspect-group, .calculator-admin .affix-body :is(.edit-btn,.del-btn) {
+  display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px; border-radius: 18px;
+  font-size: 13px; font-weight: 750; white-space: nowrap; border: 1px solid var(--line); color: var(--ink); background: var(--field);
+}
+.calculator-admin .affix-body .inspect-group { margin-left: 7px; gap: 5px; color: var(--index-ink) }
+.calculator-admin .affix-body .del-btn { color: var(--warning); font-size: 16px; width: 24px; height: 26px; border: 0; background: none }
+.calculator-admin .affix-body :is(.inspect-group,.edit-btn):enabled:hover { color: #17191a; background: var(--accent); border-color: #121314 }
+.calculator-admin .affix-body .del-btn:enabled:hover { background: #b23b26; color: white }
+.calculator-admin .affix-preset-panel .admin-dialog-body { scrollbar-gutter: stable; scrollbar-width: thin }
+.calculator-admin .affix-preset-panel .admin-work-dialog :is(label,.footnote,.legend-note,.type-note) { font-size: 14px; line-height: 1.65; color: var(--sub); opacity: 1 }
+.calculator-admin .affix-preset-panel .admin-work-dialog :is(label>span:first-child,dt) { color: var(--ink); font-weight: 800 }
+.calculator-admin .affix-preset-panel .admin-work-dialog :is(.scheme-new-grid,.add-grid) { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: end; gap: 12px }
+.calculator-admin .affix-preset-panel .scheme-rename .scheme-new-grid { grid-template-columns: minmax(0,1fr) auto auto }
+.calculator-admin .affix-preset-panel .preset-edit {
+  --buff-editor-control-height: 38px; --buff-mint: var(--index-active); --buff-green: var(--index-ink);
+  width: min(980px,95vw);
+}
+.calculator-admin .preset-edit .entry-skill-targets .skill-targets { width: 100%; min-width: 0 }
+.calculator-admin .preset-edit .entry-conditions > * { min-width: 0 }
+.calculator-admin .affix-preset-panel .preset-edit > section { height: min(590px,89dvh) }
+.calculator-admin .preset-edit .entry-fields { grid-template-columns: repeat(6,minmax(0,1fr)); gap: 14px 12px; align-items: end }
+.calculator-admin .preset-edit .entry-fields > label:nth-child(-n+2) { grid-column: span 3 }
+.calculator-admin .preset-edit .entry-fields--hint { font-size: 14px; background: var(--wash); margin: 0; border-left: 3px solid #d4aa00; padding: 7px 10px; color: var(--sub) }
+.calculator-admin .preset-edit .entry-conditions { display: grid; grid-column: 1/-1; grid-template-columns: minmax(130px,1fr) minmax(130px,1fr) minmax(0,2fr); gap: 12px }
+.calculator-admin .preset-edit .entry-conditions .entry-skill-targets { grid-column: auto }
+.calculator-admin .preset-edit .entry-fields--check { align-self: center; align-items: center; justify-content: center; gap: 8px }
+.calculator-admin .preset-edit .entry-fields > .primary-btn { grid-column: -3/-1 }
+.calculator-admin .preset-edit :is(.entry-target,.entry-skill-targets) > span:first-child { font-size: 14px; font-weight: 800; color: var(--ink) }
+.calculator-admin .preset-edit .attribute-trigger { --pick-height: 38px; --pick-size: 15px; background: var(--field); border: 1px solid var(--line); border-radius: 10px; color: var(--ink) }
+.calculator-admin .preset-edit :is(.id-rules,.id-rules code,.type-note code,.field-note) { font-size: 13px; overflow-wrap: anywhere }
+.calculator-admin .preset-edit .type-note p { margin-top: 8px }
+.calculator-admin .affix-preset-panel .scheme-new-grid > label { min-width: 0 }
+.calculator-admin .affix-preset-panel .scheme-new-grid :is(select,input) { height: 38px; text-overflow: ellipsis; white-space: nowrap }
+.calculator-admin .affix-preset-panel .scheme-new-grid input:disabled { background: var(--wash) }
+.calculator-admin .affix-preset-panel .scheme-new .scheme-new-grid > .primary-btn { grid-column: 2 }
+.calculator-admin .affix-body .preset-table--entries .col-label { width: 18% }
+.calculator-admin .affix-body .preset-table--entries .col-group { width: 13% }
+.calculator-admin .affix-body .group-cap-row .group-cap-input { flex: 0 0 72px }
+.calculator-admin .affix-body .group-cap-now { flex: 0 0 auto }
+.calculator-admin .affix-body .preset-table :is(th,td) { vertical-align: middle }
+@media(max-width:970px) {
+  .calculator-admin .preset-edit .entry-fields { grid-template-columns: repeat(3,minmax(0,1fr)) }
+  .calculator-admin .preset-edit .entry-fields > label:nth-child(-n+2) { grid-column: 1/-1 }
+}
+@media(max-width:610px) {
+  .calculator-admin .preset-edit .entry-fields,.calculator-admin .preset-edit .entry-conditions { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .calculator-admin .preset-edit .entry-conditions .entry-skill-targets { grid-column: 1/-1 }
+}
+.calculator-admin .preset-edit .add-entry-notes { background: var(--wash); border-radius: 12px; padding: 12px; font-size: 14px }
+.calculator-admin .preset-edit .add-entry-notes summary { cursor: pointer; font-weight: 800 }
+.calculator-admin .affix-preset-panel .column-legend dd { margin: 2px 0 14px; font-size: 14px; color: var(--sub) }
+@media(max-width:780px) {
+  .calculator-admin .affix-preset-panel .scheme-bar .scheme-label { flex-basis: 200px }
+  .calculator-admin .affix-preset-panel .scheme-new .scheme-new-grid > .primary-btn { grid-column: auto }
+  .calculator-admin .affix-preset-panel .admin-work-dialog :is(.scheme-new-grid,.add-grid) { grid-template-columns: minmax(0,1fr) minmax(0,1fr) }
+  .calculator-admin .affix-preset-panel .admin-work-dialog :is(.scheme-new-grid,.add-grid) label { grid-column: 1/-1 }
+  .calculator-admin .preset-heading .save-state { display: none }
+  .calculator-admin .affix-preset-panel .admin-heading .admin-actions { overflow: auto; max-width: 100% }
+}
+
+.calculator-admin .affix-preset-panel :is(.scheme-more,.preset-group-select) { display: none }
+.calculator-admin .affix-body .preset-table--groups tr > :first-child,
+.calculator-admin .affix-body .preset-table--entries tr > :nth-child(2) {
+  position: sticky; left: 0; z-index: 1; background: var(--paper); box-shadow: 1px 0 var(--line);
+}
+.calculator-admin .affix-body .preset-table--groups tr > th:first-child,
+.calculator-admin .affix-body .preset-table--entries tr > th:nth-child(2) { z-index: 3 }
+.calculator-admin .affix-body .preset-explainer { white-space: normal; line-height: 1.4 }
+@media(max-width:1050px) {
+  .calculator-admin .affix-preset-panel .scheme-bar > :is(button,.stat-spacer) { display: none }
+  .calculator-admin .affix-preset-panel .scheme-bar .scheme-more { display: flex; width: 96px; flex: none; margin-left: auto }
+  .calculator-admin .affix-preset-panel .scheme-bar .scheme-label { flex: 1; min-width: 0; max-width: 420px }
+  .calculator-admin .affix-preset-panel .scheme-bar .scheme-label select { flex: 1; min-width: 0; overflow: hidden }
+}
+@media(max-width:780px) {
+  .calculator-admin .preset-index .preset-nav { display: none }
+  .calculator-admin .affix-preset-panel .preset-group-select {
+    display: flex; align-items: center; background: #1d1e20; font: inherit; font-weight: 800; width: 100%; height: 100%;
+    border: 0; padding: 0 14px; color: var(--yellow); cursor: pointer;
+  }
+  .calculator-admin .affix-body :is(.preset-explainer,.group-cap-row) { font-size: 13px }
+  .calculator-admin .affix-body .group-cap-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; gap: 4px 7px; padding-block: 5px }
+  .calculator-admin .affix-body { --index-tools: 75px }
+  .calculator-admin .affix-body .group-cap-label span { display: none }
+  .calculator-admin .affix-body .group-head-cap { grid-column: span 2; border: none }
+  .calculator-admin .affix-body .group-cap-now { grid-area: 1 / 3 / 2 / 5; overflow: hidden; text-overflow: ellipsis; text-align: right }
+  .calculator-admin .affix-body .group-cap-row .group-cap-input { width: 100%; min-width: 0; padding-inline: 3px }
+  .calculator-admin .affix-preset-panel .affix-body .group-cap-row button.chip,
+  .calculator-admin .affix-preset-panel .affix-body .group-cap-row button.secondary-btn { padding-inline: 5px; font-size: 12px }
+  .calculator-admin .affix-body .preset-table--groups .col-groupname { width: 118px }
+}
+
+@media(max-width: 374px) {
+  .calculator-admin .affix-body .group-cap-row { grid-template-columns: minmax(0,1fr) auto auto; column-gap: 4px }
+  .calculator-admin .affix-body .group-cap-label { display: none }
+  .calculator-admin .affix-body .group-head-cap { grid-column: 1 }
+  .calculator-admin .affix-body .group-cap-now { grid-area: 1/2/2/4 }
+}

@@ -20,6 +20,8 @@ import LoadoutOverview from './LoadoutOverview.vue'
 import LoadoutChanges from './LoadoutChanges.vue'
 import AttributeLimitEditor from './AttributeLimitEditor.vue'
 import DiscInventoryGrid from './DiscInventoryGrid.vue'
+import DiscSetText from './DiscSetText.vue'
+import { commonDiscStat, discChoiceStyle, type DiscSetItem } from '@/components/calculator/discDisplay'
 
 const incompleteMember = ref<string>()
 const props = defineProps<{
@@ -27,8 +29,8 @@ const props = defineProps<{
   visible?: boolean
   bridge: InventoryBridge
   team: TeamSlot[]
-  agents: { id: string; name: string }[]
-  sets: { id: string; name: string }[]
+  agents: { id: string; name: string; profession?: string }[]
+  sets: DiscSetItem[]
   panels?: Record<string, AgentPanelSources>
   limits: Map<string, AffixAttributeLimit[]>
   fields: { key: keyof PanelStats; label: string }[]
@@ -49,6 +51,8 @@ const excluded = ref<string[]>([])
 const members = ref<{ rule: ReturnType<typeof inventoryRule>; id: string; enabled: boolean }[]>([])
 const selected = computed(() => members.value.filter((m) => m.enabled))
 const sets = computed(() => props.sets.filter((d) => d.id !== 'none'))
+const setById = computed(() => new Map(sets.value.map(set => [set.id, set])))
+const profession = (index: number) => props.agents.find(agent => agent.id === props.team[index]?.agentId)?.profession
 const eligible = (id: string) => resolveActivePanelSourceKind(props.panels?.[id]) === 'affixDerived'
 const agentName = (i: number) =>
   props.agents.find((a) => a.id === props.team[i]?.agentId)?.name ?? props.team[i]?.agentId
@@ -221,7 +225,7 @@ async function apply(choice: Report['results'][number]) {
             ><a href="/drive-disc-inventory" target="_blank" rel="noopener">管理仓库 ↗</a>
           </div>
           <GearDisclosure v-if="warehouse?.items.length" :arcade="arcade" wide title="排除指定盘" :summary="excluded.length + ' 张'">
-            <DiscInventoryGrid :sets="sets" :items="warehouse.items" v-slot="{ item }"
+            <DiscInventoryGrid :sets="sets" :arcade="arcade" :items="warehouse.items" v-slot="{ item }"
               ><label
                 ><input v-model="excluded" type="checkbox" :value="item.piece.id" />排除</label
               ></DiscInventoryGrid
@@ -240,16 +244,16 @@ async function apply(choice: Report['results'][number]) {
               <div class="row">
                 <label
                   >四件套
-                  <select v-model="rule.four">
+                  <select v-model="rule.four" class="inventory-set-select" :style="arcade ? discChoiceStyle(setById.get(rule.four)) : undefined">
                     <option value="">不限</option>
-                    <option v-for="d in sets" :key="d.id" :value="d.id">{{ d.name }}</option>
+                    <option v-for="d in sets" :key="d.id" :value="d.id" :style="arcade ? discChoiceStyle(d) : undefined">{{ d.name }}</option>
                   </select></label
                 >
                 <label
                   >两件套
-                  <select v-model="rule.two">
+                  <select v-model="rule.two" class="inventory-set-select" :style="arcade ? discChoiceStyle(setById.get(rule.two)) : undefined">
                     <option value="">不限</option>
-                    <option v-for="d in sets" :key="d.id" :value="d.id">{{ d.name }}</option>
+                    <option v-for="d in sets" :key="d.id" :value="d.id" :style="arcade ? discChoiceStyle(d) : undefined">{{ d.name }}</option>
                   </select></label
                 >
                 <label
@@ -382,8 +386,11 @@ async function apply(choice: Report['results'][number]) {
                 :aria-pressed="memberIndex === j" @click="memberIndex = j">{{ agentName(member.index) }}</button>
             </div>
             <div v-for="(member, j) in result.members" v-show="!arcade || j === memberIndex" :key="member.index" class="member">
-              <strong>{{ agentName(member.index) }}</strong
-              ><span>{{ setsFor(result.assignments[j]!.build.pieces) }}</span>
+              <strong>{{ agentName(member.index) }}</strong>
+              <span>
+                <DiscSetText v-if="arcade" :sets="sets" :text="setsFor(result.assignments[j]!.build.pieces)" />
+                <template v-else>{{ setsFor(result.assignments[j]!.build.pieces) }}</template>
+              </span>
               <GearDisclosure :arcade="arcade" flat :title="agentName(member.index) + ' · 属性变化'">
                 <LoadoutChanges :embedded="arcade" :before="member.before" :after="member.after" :fields="fields" />
               </GearDisclosure>
@@ -401,16 +408,15 @@ async function apply(choice: Report['results'][number]) {
                 {{ warning.unknown ? '数据不足' : '下降' }}
               </p>
               <div v-for="p in result.assignments[j]!.build.pieces" :key="p.id" class="piece">
-                <b>{{ p.slot }} 号 · {{ changes(member.index, p) }}</b> {{ describe(p) }}
-                <small
-                  >{{
-                    p.subs
-                      .map(
-                        (s) => AFFIX_COUNT_FIELDS.find((f) => f.key === s.key)?.label + ' +' + s.upgrades,
-                      )
-                      .join(' / ')
-                  }}（强化次数）</small
-                >
+                <b>{{ p.slot }} 号 · {{ changes(member.index, p) }}</b>
+                <DiscSetText v-if="arcade" :sets="sets" :text="describe(p)" />
+                <template v-else>{{ describe(p) }}</template>
+                <small>
+                  <template v-for="(s, i) in p.subs" :key="s.key">
+                    <template v-if="i"> / </template>
+                    <span :class="{ 'common-stat': arcade && commonDiscStat(profession(member.index), s.key) }">{{ AFFIX_COUNT_FIELDS.find(f => f.key === s.key)?.label }} +{{ s.upgrades }}</span>
+                  </template>（强化次数）
+                </small>
               </div>
             </div>
             <button v-if="!arcade" class="primary" :disabled="busy" @click="confirmChoice(result)">应用整套配装</button>
@@ -418,7 +424,7 @@ async function apply(choice: Report['results'][number]) {
           <ArcadeLayer v-if="arcade && pending" open title="应用整套配装" kind="confirm" icon="grid" @close="pending = undefined">
             <p>第 {{ candidate + 1 }} 套将替换以下角色的逐盘配置和原汇总词条。</p>
             <p v-for="(member, j) in pending.members" :key="member.index">
-              <strong>{{ agentName(member.index) }}</strong> · {{ setsFor(pending.assignments[j]!.build.pieces) }}
+              <strong>{{ agentName(member.index) }}</strong> · <DiscSetText :sets="sets" :text="setsFor(pending.assignments[j]!.build.pieces)" />
             </p>
             <template #footer>
               <button type="button" @click="pending = undefined">取消</button>
@@ -431,6 +437,7 @@ async function apply(choice: Report['results'][number]) {
   </section>
 </template>
 <style scoped>
+.piece .common-stat { color: var(--arc-ink); font-weight: 750; background-color: var(--arc-common-stat-bg) }
 .inventory {min-width:0; overflow-wrap:anywhere}
 .inventory h3{font-size:.95rem;margin:0}
 .inventory p{font-size:.84rem;line-height:1.6}
