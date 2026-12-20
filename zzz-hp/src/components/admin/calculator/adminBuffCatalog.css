@@ -142,29 +142,41 @@
 .calculator-admin .buff-sheet .ghost-btn:hover { border-color: #d7ac04 }
 .calculator-admin .buff-sheet .row-warn { color: var(--warning); flex-wrap: wrap; order: 1 }
 .calculator-admin .buff-sheet .buff-members { font-size: 13px; color: var(--sub) }
-/* 先固定基础参数和生效条件，叠层、转模等附加项向下延伸。 */
+/* 数值参数与条件分区。首行四个控件固定，叠层和转模的附加参数紧随数值。 */
 .calculator-admin .buff-sheet .row-body {
   --field-height: calc(var(--buff-editor-control-height) + 26px);
-  grid-template-rows: var(--field-height) auto;
-  display: grid; grid-template-columns: minmax(0,1.36fr) minmax(0,1fr) minmax(0,.95fr) minmax(0,1.22fr);
-  align-content: start; gap: 11px 14px; align-items: start;
+  --field-gap: 8px;
+  display: flex; flex-direction: column; align-items: stretch; gap: var(--field-gap);
 }
-.calculator-admin .buff-sheet :is(.value-col,.zone-row,.buff-stacks,.convert-block) { display: contents }
+.calculator-admin .buff-sheet .value-col {
+  display: grid; grid-template-columns: minmax(0,1.36fr) minmax(0,1fr) minmax(0,.95fr) minmax(0,1.22fr);
+  padding: 0; border: 0; gap: var(--field-gap) 14px; align-items: start; align-content: start;
+  flex: none; min-height: calc((var(--field-height) + var(--field-gap)) * 2 + var(--buff-editor-control-height));
+}
+.calculator-admin .buff-sheet :is(.zone-row,.buff-stacks,.convert-block) { display: contents }
 .calculator-admin .buff-sheet .value-col :is(.buff-zone,.inline-field,.buff-amount,.buff-stacks label,.conversion-source) {
   min-width: 0; width: auto; display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: auto var(--buff-editor-control-height);
   gap: 6px; align-items: stretch;
 }
 .calculator-admin .buff-sheet .conversion-source { grid-column: 1 / 2; order: 1 }
+.calculator-admin .buff-sheet .buff-stacks label:first-child { grid-column: -3 }
 .calculator-admin .buff-sheet .convert-block > label:not(.buff-ratio) { order: 2 }
 .calculator-admin .buff-sheet .convert-block > label.buff-level { order: 1 }
-.calculator-admin .buff-sheet .convert-block > label.buff-per-level:not(.buff-ratio) {
-  order: 3; grid-column: span 2; grid-template-columns: auto minmax(0,1fr); grid-template-rows: auto; align-items: center;
+.calculator-admin .buff-sheet .buff-growth {
+  order: 3; grid-column: 1/-1; display: grid; align-items: center; gap: 12px;
+  grid-template-columns: minmax(0,1fr) minmax(0,1fr) minmax(0,1.35fr);
+}
+.calculator-admin .buff-sheet .value-col .buff-growth .buff-per-level {
+  grid-template-columns: auto minmax(0,1fr); grid-template-rows: auto; align-items: center;
 }
 .calculator-admin .buff-sheet .value-col :is(.convert-preview,.unit-hint) {
   order: 4; grid-column: 1 / -1; padding: 0; margin: 0; line-height: 21px; min-width: 0; overflow-wrap: anywhere;
   font-size: 13px; background: none; color: var(--sub);
 }
 .calculator-admin .buff-sheet .value-col .unit-hint { color: var(--warning) }
+.calculator-admin .buff-sheet .buff-growth .convert-preview:not(:only-child) {
+  grid-column: auto; line-height: 18px; max-height: var(--buff-editor-control-height); overflow: auto;
+}
 .calculator-admin .buff-sheet :is(.value-col,.buff-rules) :is(.inline-field > span:first-child,.line-sub,.conversion-source > span,.buff-zone > span,h5) {
   font: 550 14px/20px "Microsoft YaHei",sans-serif; color: var(--sub); opacity: 1; white-space: nowrap;
 }
@@ -189,7 +201,7 @@
 .calculator-admin .buff-sheet :is(.value-col select,.attribute-trigger,.num-stepper):hover,
 .calculator-admin .buff-sheet .value-col .num-stepper:focus-within { border-color: #ce9f10 }
 
-.calculator-admin .buff-sheet .buff-rules { grid-column: 1 / -1; grid-row: 2; border-top: 1px solid var(--line); padding: 15px 0 6px }
+.calculator-admin .buff-sheet .buff-rules { border-top: 1px solid var(--line); padding: 12px 0 6px }
 .calculator-admin .buff-rules > header { margin-bottom: 14px }
 .calculator-admin .buff-rules > header h4 { font-size: 17px; border-color: var(--sub); flex: none }
 .calculator-admin .buff-rules > header span { font-size: 14px; color: var(--sub) }
@@ -197,8 +209,11 @@
 .calculator-admin .buff-rule-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 17px }
 .calculator-admin .buff-rule-fields > * { min-width: 0 }
 .calculator-admin :is(.buff-quick,.buff-rule-fields) h5 { margin-bottom: 7px }
-.calculator-admin .buff-rule-fields .buff-damage,.calculator-admin .buff-quick .buff-row-note { grid-column: 1/-1 }
-.calculator-admin .buff-quick .buff-row-note { font-size: 14px; overflow-wrap: anywhere; color: var(--sub); white-space: pre-line }
+.calculator-admin .buff-rule-fields .buff-damage,.calculator-admin .buff-sheet .buff-row-note { grid-column: 1/-1 }
+.calculator-admin .buff-sheet .buff-row-note { font-size: 14px; overflow-wrap: anywhere; color: var(--sub); white-space: pre-line }
+.calculator-admin .buff-sheet .value-col .buff-row-note {
+  margin: 0; padding: 10px 12px; background: var(--wash); border-radius: 9px; line-height: 1.55;
+}
 .calculator-admin .buff-quick {
   display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 14px;
 }
@@ -283,12 +298,12 @@
   .calculator-admin .buff-catalog .buff-heading h2 { font-size: 18px }
 }
 @container buff-detail (max-width: 665px) {
-  /* 两列宽度下，附加参数放在固定的属性、数值和条件之后。 */
-  .calculator-admin .buff-sheet .row-body { grid-template-columns: repeat(2,minmax(0,1fr)); grid-template-rows: auto; gap: 12px 10px }
-  .calculator-admin .buff-sheet .buff-rules { grid-row: 3; border-bottom: 1px solid var(--line); padding-bottom: 15px }
-  .calculator-admin .buff-sheet .convert-block > label.buff-per-level:not(.buff-ratio) {
-    grid-column: auto; grid-template-columns: minmax(0,1fr); grid-template-rows: auto var(--buff-editor-control-height);
+  .calculator-admin .buff-sheet .value-col { grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 10px; min-height: 0 }
+  .calculator-admin .buff-sheet .buff-growth { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 10px }
+  .calculator-admin .buff-sheet .value-col .buff-growth .buff-per-level {
+    grid-template-columns: minmax(0,1fr); grid-template-rows: auto var(--buff-editor-control-height);
   }
+  .calculator-admin .buff-sheet .buff-growth .convert-preview:not(:only-child) { grid-column: 1/-1; max-height: none }
   .calculator-admin .buff-quick { gap: 9px }
   .calculator-admin .buff-catalog .buff-foot { gap: 5px }
   .calculator-admin .buff-catalog .buff-foot button { padding-inline: 10px; font-size: 13px }
@@ -336,8 +351,10 @@
   .calculator-admin .buff-catalog .buff-description { height: 61px; padding-block: 7px }
   .calculator-admin .buff-description p { line-height: 23px; font-size: 13px }
   .calculator-admin .buff-catalog .buff-selected { height: 51px }
-  .calculator-admin .buff-sheet .row-body { row-gap: 8px }
-  .calculator-admin .buff-sheet .buff-rules { padding-top: 10px }
+  .calculator-admin .buff-sheet .row-body { --field-gap: 6px }
+  .calculator-admin .buff-catalog .buff-sheet { padding-bottom: 6px }
+  .calculator-admin .buff-sheet .buff-rules { padding-block: 6px 0 }
+  .calculator-admin .buff-rules > header { margin-bottom: 6px }
 }
 @media (max-height: 600px) {
   .calculator-admin .buff-catalog .buff-description { height: 40px; padding-block: 3px; align-items: center }
@@ -356,11 +373,13 @@
 /* 两套共用目录，新增按钮始终指明归属。 */
 .calculator-admin .buff-catalog .buff-directory .buff-section-actions { padding-inline: 8px; gap: 5px }
 .calculator-admin .buff-directory .buff-section-actions button {
-  flex: 1; padding-inline: 3px; white-space: nowrap; font-size: clamp(13px,1vw,14px);
+  position: relative; flex: 1; padding-inline: 3px; white-space: nowrap; font-size: clamp(13px,1vw,14px);
 }
+.calculator-admin .buff-branch .buff-group-title.set-block { position: relative; padding-right: 14px }
 .calculator-admin .buff-section-dirty {
-  flex: none; width: 7px; height: 7px; background: #ff6729; border-radius: 50%;
+  position: absolute; right: 2px; top: calc(50% - 4px); width: 8px; height: 8px; background: #ff6729; border-radius: 50%;
 }
+.calculator-admin .buff-section-actions .buff-section-dirty { top: 1px; right: 4px }
 .calculator-admin .buff-empty-section {
   display: flex; align-items: center; justify-content: space-between; width: calc(100% - 24px);
   margin: 10px 12px; padding: 12px; color: var(--sub); font-size: 15px;

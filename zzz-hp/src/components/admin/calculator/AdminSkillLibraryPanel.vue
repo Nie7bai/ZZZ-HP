@@ -493,6 +493,13 @@ const panes = computed(() => {
   return [left, paneInfo(data ?? { ...createSkillForm(), name: reference.value.name, id: reference.value.id },
     reference.value, true, !data)]
 })
+// 小屏优先展示段数。只省略两招相同的类型前缀，保留全称供悬停和宽屏查看。
+const comparePrefix = computed(() => {
+  const names = panes.value.map(pane => pane.data.name)
+  const prefix = names[0]?.match(/^[^：:]+[：:]\s*/)?.[0]
+  return prefix && names.length === 2 && names.every(name => name.startsWith(prefix) && name.length > prefix.length)
+    ? prefix : ''
+})
 const difference = computed(() => {
   const [left, right] = panes.value
   if (!left || !right || left.percent == null || right.percent == null || left.final !== right.final) return ''
@@ -1003,14 +1010,14 @@ defineExpose({
       </template>
       <template v-else>
         <button type="button" class="skill-select" :disabled="saving" aria-label="切换编辑招式" @click="openPicker('current')">
-          <b>编辑</b><span>{{ form.name || '新建招式' }}</span><ArcadeIcon name="down" :size="15" />
+          <b>编辑</b><span class="compare-name" :title="form.name"><bdi>{{ form.name || '新建招式' }}</bdi></span><ArcadeIcon name="down" :size="15" />
         </button>
         <button type="button" class="secondary-btn swap" :disabled="!selectedId || !reference || selectedId === referenceId || saving"
           aria-label="互换编辑和对照招式" title="互换编辑和对照招式" @click="reference && pickSkill(reference)">
           <ArcadeIcon name="swap" :size="18" /><span>互换</span>
         </button>
         <button type="button" class="skill-select" aria-label="切换对照招式" @click="openPicker('reference')">
-          <b>只读</b><span>{{ reference?.name || '选择对照招式' }}</span><ArcadeIcon name="down" :size="15" />
+          <b>只读</b><span class="compare-name" :title="reference?.name"><bdi>{{ reference?.name || '选择对照招式' }}</bdi></span><ArcadeIcon name="down" :size="15" />
         </button>
       </template>
       <div v-if="libraryTab === 'skills'" class="level-control">
@@ -1446,7 +1453,13 @@ defineExpose({
 
     <AdminWorkDialog v-if="levelsOpen" title="16 级倍率对照" class="skill-level-dialog" @close="levelsOpen = false">
       <div class="level-table">
-        <header><b>等级</b><strong v-for="pane in panes" :key="pane.readonly ? 'reference' : 'current'" :title="pane.data.name">{{ pane.data.name || '新建招式' }}</strong></header>
+        <header>
+          <b>等级</b>
+          <div v-for="pane in panes" :key="pane.readonly ? 'reference' : 'current'" :title="pane.data.name">
+            <small>{{ pane.readonly ? '对照 · 只读' : '当前编辑' }}</small>
+            <strong class="compare-name"><bdi><span v-if="comparePrefix" class="compare-prefix">{{ comparePrefix }}</span>{{ pane.data.name.slice(comparePrefix.length) || '新建招式' }}</bdi></strong>
+          </div>
+        </header>
         <button v-for="level in 16" :key="level" type="button" :aria-pressed="level === previewLevel" @click="previewLevel = level">
           <span>Lv.{{ level }}</span>
           <strong v-for="pane in panes" :key="pane.readonly ? 'reference' : 'current'">

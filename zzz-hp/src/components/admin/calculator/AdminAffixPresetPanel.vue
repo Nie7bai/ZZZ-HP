@@ -3,7 +3,7 @@ import AdminActionPrompt from './AdminActionPrompt.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import AdminPageHeading from './AdminPageHeading.vue'
 import AdminWorkDialog from './AdminWorkDialog.vue'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
 import { clearAdminAuthenticated } from '@/utils/adminAuth'
@@ -507,15 +507,8 @@ async function discardDraft() {
   draft.value.sortOrder = nextEntrySortOrder()
 }
 
-/**
- * 草稿有变就落暂存（重新登录 / 刷新页面时接回来用）。
- *
- * 直接 watch 整个 `pendingChanges`：它就是「与库里那份的差异数」，
- * 变 0 时顺手把暂存清掉，不用在各处手动维护。
- */
-watch(pendingChanges, () => {
-  writeDraftStash()
-})
+// 同一行连续编辑时差异数可能不变。跟踪写入的词条和分组内容，恢复基线时清掉暂存。
+watchEffect(writeDraftStash)
 
 /**
  * 保存前把草稿检一遍：错误直接说清是第几条的哪个字段。

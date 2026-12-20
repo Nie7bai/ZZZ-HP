@@ -42,7 +42,7 @@ interface BuffEditorOwnerOption {
 
 const props = defineProps<{
   /** 分区仅用于目录展示，model 始终指向当前分区的块列表。 */
-  sections?: { label: string; blocks: BuffEffectBlock[]; modified: boolean }[]
+  sections?: { label: string; blocks: BuffEffectBlock[]; original: BuffEffectBlock[] }[]
   staging?: boolean
   singleDetail?: boolean
   lockApplyTarget?: 'self' | 'team' | null
@@ -250,7 +250,15 @@ function catalogOf(blocks: BuffEffectBlock[]) {
 const catalog = computed(() => catalogOf(orderedBlocks.value))
 const directorySections = computed(() => props.sections?.map(section => {
   const active = section.blocks === model.value
-  return { label: section.label, modified: section.modified, active, catalog: active ? catalog.value : catalogOf(section.blocks) }
+  // 两套可能有同名甚至同 ID 的块，只与本套上次保存的内容比较。
+  const baseline = new Map(section.original.map(block => [block.id, JSON.stringify(block)]))
+  const entries = active ? catalog.value : catalogOf(section.blocks)
+  const items = entries.map(entry => {
+    const modified = baseline.get(entry.block.id) !== JSON.stringify(entry.block)
+    baseline.delete(entry.block.id)
+    return { ...entry, modified }
+  })
+  return { label: section.label, active, catalog: items, removed: baseline.size }
 }))
 const allRows = computed<RowItem[]>(() =>
   catalog.value.flatMap(({ block, rows }) => rows.map(row => ({ block, row }))),

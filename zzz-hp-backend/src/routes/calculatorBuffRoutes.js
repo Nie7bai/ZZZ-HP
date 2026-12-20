@@ -70,12 +70,15 @@ router.put('/agents', requireAdmin, saveAgent)
 router.delete('/agents/:id', requireAdmin, removeAgent)
 
 router.put('/bangboos', requireAdmin, saveBangboo)
+router.put('/bangboos/:id', requireAdmin, saveBangboo)
 router.delete('/bangboos/:id', requireAdmin, removeBangboo)
 
 router.put('/drive-discs', requireAdmin, saveDriveDisc)
+router.put('/drive-discs/:id', requireAdmin, saveDriveDisc)
 router.delete('/drive-discs/:id', requireAdmin, removeDriveDisc)
 
 router.put('/wengines', requireAdmin, saveWengine)
+router.put('/wengines/:id', requireAdmin, saveWengine)
 router.delete('/wengines/:id', requireAdmin, removeWengine)
 
 export default router

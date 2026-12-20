@@ -938,6 +938,7 @@ onBeforeUnmount(() => {
           只对紊乱 / 极性紊乱生效，目标选「全队」才对队友生效。
         </p>
 
+        <p v-if="singleDetail && kind === 'fixed' && first.note" class="buff-row-note">{{ first.note }}</p>
         <div v-if="kind === 'stacked'" class="value-row buff-stacks">
           <label>
             <span class="line-sub">{{ singleDetail ? '最大层数' : '最大' }}</span>
@@ -1001,26 +1002,29 @@ onBeforeUnmount(() => {
               </option>
             </select>
           </label>
-          <label v-if="convert.ratioLevelSource" class="inline-field convert-number-field buff-per-level">
-            <span>每级比例+%</span>
-            <NumberStepper
-              :model-value="convert.ratioPercentPerLevel ?? 0"
-              :min="-9999"
-              :max="9999"
-              :step="0.0001"
-              @update:model-value="patchConvert('ratioPercentPerLevel', $event)"
-            />
-          </label>
-          <label v-if="convert.ratioLevelSource" class="inline-field convert-number-field buff-per-level">
-            <span>每级上限+</span>
-            <NumberStepper
-              :model-value="convert.capPerLevel ?? 0"
-              :min="-999999"
-              :max="999999"
-              :step="0.0001"
-              @update:model-value="patchConvert('capPerLevel', $event)"
-            />
-          </label>
+          <div class="buff-growth">
+            <label v-if="convert.ratioLevelSource" class="inline-field convert-number-field buff-per-level">
+              <span>每级比例+%</span>
+              <NumberStepper
+                :model-value="convert.ratioPercentPerLevel ?? 0"
+                :min="-9999"
+                :max="9999"
+                :step="0.0001"
+                @update:model-value="patchConvert('ratioPercentPerLevel', $event)"
+              />
+            </label>
+            <label v-if="convert.ratioLevelSource" class="inline-field convert-number-field buff-per-level">
+              <span>每级上限+</span>
+              <NumberStepper
+                :model-value="convert.capPerLevel ?? 0"
+                :min="-999999"
+                :max="999999"
+                :step="0.0001"
+                @update:model-value="patchConvert('capPerLevel', $event)"
+              />
+            </label>
+            <p v-if="singleDetail" class="convert-preview" :title="convertPreviewText()">{{ convertPreviewText() }}</p>
+          </div>
           <label class="inline-field convert-number-field">
             <span>{{ singleDetail ? '初始基数' : '初始' }}</span>
             <NumberStepper
@@ -1041,7 +1045,7 @@ onBeforeUnmount(() => {
               @update:model-value="patchConvert('cap', $event > 0 ? $event : null)"
             />
           </label>
-          <p class="convert-preview">{{ convertPreviewText() }}</p>
+          <p v-if="!singleDetail" class="convert-preview">{{ convertPreviewText() }}</p>
         </div>
       </aside>
 
@@ -1073,7 +1077,7 @@ onBeforeUnmount(() => {
             <AdminBuffSkillTargets compact :targets="skillTargetsOf" :agent-id="agentId" :pending-review="skillTargetsPendingReview"
               @add="addSkillTargets" @remove="removeSkillTarget" @clear="resetCondition('skill')" />
           </div>
-          <p v-if="first.note" class="buff-row-note">{{ first.note }}</p>
+          <p v-if="kind !== 'fixed' && first.note" class="buff-row-note">{{ first.note }}</p>
         </div>
         <dialog ref="moreConditions" class="admin-work-dialog buff-edit-dialog" :aria-label="conditionView"
           @pointerdown="onMaskPointerDown" @click="onMaskClick">
@@ -1572,6 +1576,8 @@ onBeforeUnmount(() => {
   grid-template-columns: 3.5rem minmax(0, 11rem);
   width: 100%;
 }
+
+.buff-growth { display: contents }
 
 .convert-preview {
   margin: 0;

@@ -235,11 +235,7 @@ async function saveItem() {
       refinementBuffs: buildRefinementBuffs(),
     }
 
-    if (isEditing && selectedId.value !== id) {
-      await store.deleteWengine(selectedId.value)
-    }
-
-    await store.upsertWengine(doc)
+    await store.upsertWengine(doc, isEditing && selectedId.value !== id ? selectedId.value : undefined)
     selectedId.value = id
     markSaved()
     rememberWenginePanelStats()
@@ -295,7 +291,7 @@ const section = ref('音擎增益')
     v-model="section" subject="音擎" :tabs="['音擎增益', '基础资料', '基础属性']"
     description="固定增益和精炼增益分开编辑。保存会同时提交基础资料、属性和各档增益。"
     :items="ownerItems" :role-options="AGENT_ROLES"
-    :name="form.name" :selected-id="selectedId" :saving="saving" :error="error" :message="message"
+    :name="form.name" :selected-id="selectedId" :draft-id="form.id" :saving="saving" :error="error" :message="message"
     @select="selectItem" @create="createNew"
     :changed-tabs="[
       changed('fixedBuffs') || changed('refinementForm') ? '音擎增益' : '',

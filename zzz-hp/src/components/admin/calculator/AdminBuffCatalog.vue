@@ -10,12 +10,12 @@ import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import AdminWorkDialog from './AdminWorkDialog.vue'
 
-type Catalog = { block: BuffEffectBlock; rows: EffectRow[] }[]
+type Catalog = { block: BuffEffectBlock; rows: EffectRow[]; modified?: boolean }[]
 const props = defineProps<{
   catalog: Catalog
   block: BuffEffectBlock | null
   row?: EffectRow
-  sections?: { label: string; active: boolean; modified: boolean; catalog: Catalog }[]
+  sections?: { label: string; active: boolean; removed: number; catalog: Catalog }[]
   staging?: boolean
   stateText: string
   state: string
@@ -77,12 +77,12 @@ function describe(row: EffectRow) {
 }
 const current = computed(() => props.row && describe(props.row))
 const groups = computed(() => {
-  const sections = props.sections ?? [{ label: '', active: true, modified: false, catalog: props.catalog }]
+  const sections = props.sections ?? [{ label: '', active: true, removed: 0, catalog: props.catalog }]
   return sections.map(({ catalog, ...section }) => ({
     ...section,
-    entries: catalog.map(({ block, rows }) => ({
+    entries: catalog.map(({ block, rows, modified }) => ({
       key: section.label + '/' + block.id,
-      block, ...blockTitle(block, section.label),
+      block, modified, ...blockTitle(block, section.label),
       items: rows.map(row => ({ row, ...describe(row) })),
       warn: rows.some(row => row.issues.length > 0),
     })),
@@ -217,10 +217,11 @@ watch([blockKey, index], ([id], [oldId]) => {
                 :aria-expanded="!collapsed.has(entry.key)" @click="toggle(entry.key)">
                 <ArcadeIcon :name="collapsed.has(entry.key) ? 'go' : 'down'" :size="15" />
               </button>
-              <button type="button" class="buff-group-title" :title="entry.block.name" @click="choose(sectionIndex, entry.block)">
+              <button type="button" class="buff-group-title" :class="{ 'set-block': sections }"
+                :title="entry.block.name + (entry.modified ? ' · 未保存' : '')" @click="choose(sectionIndex, entry.block)">
                 <span v-if="entry.category" class="buff-category">{{ entry.category }}</span>
                 <strong>{{ entry.name }}</strong>
-                <i v-if="group.modified" class="buff-section-dirty" :title="group.label + '有未保存的改动'" />
+                <i v-if="entry.modified" class="buff-section-dirty" role="img" aria-label="该效果块未保存" />
                 <small v-if="entry.warn" class="buff-warning" title="组内不一致">!</small>
                 <small v-if="collapsed.has(entry.key)">{{ entry.items.length }}</small>
               </button>
@@ -249,7 +250,11 @@ watch([blockKey, index], ([id], [oldId]) => {
       </div>
       <footer v-if="sections" class="buff-foot buff-section-actions">
         <button v-for="(group, i) in groups" :key="group.label" type="button" class="secondary-btn"
-          :aria-label="'新增' + group.label + '效果块'" @click="addBlock(i)">＋ {{ group.label }}效果块</button>
+          :aria-label="'新增' + group.label + '效果块'" @click="addBlock(i)">＋ {{ group.label }}效果块
+          <i v-if="group.removed" class="buff-section-dirty" role="img"
+            :aria-label="group.label + '已删除 ' + group.removed + ' 个效果块，尚未保存'"
+            :title="group.label + '已删除 ' + group.removed + ' 个效果块，尚未保存'" />
+        </button>
       </footer>
       <footer v-else class="buff-foot">
         <span :title="'已录入 ' + recorded + ' 个块，共 ' + effectCount + ' 条原始效果'">{{ catalog.length }} 块 · 已录 {{ recorded }}</span>

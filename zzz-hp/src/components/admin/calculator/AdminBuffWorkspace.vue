@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import AdminWorkDialog from './AdminWorkDialog.vue'
+import AdminActionPrompt from './AdminActionPrompt.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import AdminPageHeading from './AdminPageHeading.vue'
@@ -13,6 +14,7 @@ const props = defineProps<{
   items: Array<{ id: string; name: string; meta?: string; profession?: string; avatar_image?: string | null }>
   roleOptions?: readonly string[]
   selectedId: string
+  draftId?: string
   name: string
   saving: boolean
   save: () => Promise<void>
@@ -26,6 +28,29 @@ const emit = defineEmits<{ select: [string]; create: []; remove: [] }>()
 const pickerOpen = ref(false)
 const removalId = ref('')
 const selected = computed(() => props.items.find(x => x.id === props.selectedId))
+const renamePrompt = ref<InstanceType<typeof AdminActionPrompt>>()
+
+async function requestSave() {
+  if (props.saving) return false
+  const previous = props.selectedId
+  const next = props.draftId?.trim()
+  if (previous && next && previous !== next && !props.items.some(item => item.id === next)) {
+    const confirmed = await renamePrompt.value?.ask(
+      '更改' + props.subject + ' ID',
+      `将「${previous}」改为「${next}」。已引用旧 ID 的方案需要单独核对。`,
+      '确认更改并保存',
+    )
+    if (!confirmed || props.selectedId !== previous || props.draftId?.trim() !== next) return false
+  }
+  await props.save()
+  return true
+}
+
+function saveShortcut(event: KeyboardEvent) {
+  // 编辑块、合并等弹窗有自己的草稿，完成前不能提交外层表单。
+  if (event.repeat || event.isComposing || (event.target instanceof Element && event.target.closest('dialog'))) return
+  void requestSave()
+}
 
 function confirmRemoval() {
   if (removalId.value && removalId.value === props.selectedId && !props.saving) emit('remove')
@@ -44,7 +69,7 @@ async function proceed(saveFirst: boolean) {
   if (!action || props.saving) return
   pending.value = undefined
   if (saveFirst) {
-    await props.save()
+    if (!await requestSave()) return
     await nextTick()
     // 校验失败、写入失败或请求期间又编辑时停留在当前对象。
     if (props.error || props.saveState !== 'clean') return
@@ -67,7 +92,7 @@ function choose(id?: string) {
 
 <template>
   <section class="editor-panel admin-buffs">
-    <form class="admin-buff-form" @submit.prevent @keydown.ctrl.s.prevent="!saving && save()">
+    <form class="admin-buff-form" @submit.prevent @keydown.ctrl.s.prevent="saveShortcut">
       <AdminPageHeading :title="subject + '增益'" icon="buff" :description="description">
         <button v-for="value in tabs" :key="value" type="button" :aria-pressed="tab === value" :class="{ modified: changedTabs?.includes(value) }"
           @click="tab = value">{{ value }}</button>
@@ -77,7 +102,7 @@ function choose(id?: string) {
           <button type="button" class="danger-btn" :disabled="!selectedId || saving" aria-haspopup="dialog"
             @click="removalId = selectedId">删除</button>
           <button type="button" class="submit-btn" :disabled="saving" :class="{ modified: saveState === 'dirty' }"
-            :aria-label="saveState === 'dirty' ? '保存全部改动' : '保存'" title="保存全部档位（Ctrl+S）" @click="save()">{{ saving ? '保存中' : '保存' }}</button>
+            :aria-label="saveState === 'dirty' ? '保存全部改动' : '保存'" title="保存全部档位（Ctrl+S）" @click="requestSave">{{ saving ? '保存中' : '保存' }}</button>
         </template>
       </AdminPageHeading>
       <div class="admin-tools">
@@ -102,6 +127,7 @@ function choose(id?: string) {
         <slot name="feedback" :guard="guard" />
       </footer>
     </form>
+    <AdminActionPrompt ref="renamePrompt" />
     <AdminWorkDialog v-if="pending" title="有未保存的改动" class="buff-confirm draft-guard" @close="pending = undefined">
       <p>「{{ name || '新' + subject }}」还有改动。{{ pending.label }}前要保存吗？</p>
       <footer>

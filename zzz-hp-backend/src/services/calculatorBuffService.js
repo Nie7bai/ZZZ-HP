@@ -876,7 +876,49 @@ export async function deleteAgent(id) {
   return { id }
 }
 
-export async function upsertBangboo(input) {
+// 表名只由下面三个写入入口提供。改 ID 时直接更新原行，让主键约束拦住冲突，
+// 同一事务内完成内容写入和读回。不要按新旧 ID 分开发起保存和删除。
+async function saveBuffRow(table, previousId, id, decode, sql, values) {
+  async function write(db) {
+    await db.execute(sql, values)
+    const [[row]] = await db.query(`SELECT * FROM ${table} WHERE id = ?`, [id])
+    return decode(row)
+  }
+  if (previousId === undefined || previousId === id) return write(pool)
+
+  const conn = await pool.getConnection()
+  let started = false
+  let discard = false
+  try {
+    await conn.beginTransaction()
+    started = true
+    // 表的排序规则忽略大小写。旧 ID 必须精确匹配，包括仅改大小写的情况。
+    const [result] = await conn.execute(
+      `UPDATE ${table} SET id = ? WHERE id = ? AND CAST(id AS BINARY) = CAST(? AS BINARY)`,
+      [id, previousId, previousId],
+    )
+    if (result.affectedRows !== 1) throw new Error('原 ID 已变更或不存在，请刷新后重试')
+    const saved = await write(conn)
+    await conn.commit()
+    return saved
+  } catch (err) {
+    if (started) {
+      try {
+        await conn.rollback()
+      } catch (rollbackError) {
+        discard = true
+        throw new AggregateError([err, rollbackError], '更改 ID 失败，无法确认回滚，请刷新核对')
+      }
+    }
+    if (err.code === 'ER_DUP_ENTRY') throw new Error('新 ID 已被占用，请使用其他 ID')
+    throw err
+  } finally {
+    if (discard) conn.destroy()
+    else conn.release()
+  }
+}
+
+export async function upsertBangboo(input, previousId) {
   const doc = prepareCurrentSkillTargetDocument(input, '邦布增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
@@ -886,7 +928,7 @@ export async function upsertBangboo(input) {
 
   const avatar_image = await resolveAvatarImageForUpsert(
     '`bangboo`',
-    id,
+    previousId ?? id,
     doc.avatar_image,
     doc.clearAvatar,
   )
@@ -935,7 +977,7 @@ export async function upsertBangboo(input) {
     })
   }
 
-  await pool.execute(
+  return saveBuffRow('`bangboo`', previousId, id, rowToBangboo,
     `INSERT INTO \`bangboo\`
       (id, name, avatar_image, fixed_mods, refinement_mods, raw_json)
      VALUES (?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))
@@ -954,9 +996,6 @@ export async function upsertBangboo(input) {
       toJson(payload),
     ],
   )
-
-  const [[row]] = await pool.query('SELECT * FROM `bangboo` WHERE id = ?', [id])
-  return rowToBangboo(row)
 }
 
 export async function deleteBangboo(id) {
@@ -967,7 +1006,7 @@ export async function deleteBangboo(id) {
   return { id }
 }
 
-export async function upsertDriveDisc(input) {
+export async function upsertDriveDisc(input, previousId) {
   const doc = prepareCurrentSkillTargetDocument(input, '驱动盘增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
@@ -992,7 +1031,7 @@ export async function upsertDriveDisc(input) {
 
   const avatar_image = await resolveAvatarImageForUpsert(
     '`drive_disc`',
-    id,
+    previousId ?? id,
     doc.avatar_image,
     doc.clearAvatar,
   )
@@ -1011,7 +1050,7 @@ export async function upsertDriveDisc(input) {
     fourPieceBuffs,
   }
 
-  await pool.execute(
+  return saveBuffRow('`drive_disc`', previousId, id, rowToDriveDisc,
     `INSERT INTO \`drive_disc\`
       (id, name, avatar_image, two_piece_note, four_piece_note, two_piece_mods, four_piece_buffs, raw_json)
      VALUES (?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))
@@ -1034,9 +1073,6 @@ export async function upsertDriveDisc(input) {
       toJson(payload),
     ],
   )
-
-  const [[row]] = await pool.query('SELECT * FROM `drive_disc` WHERE id = ?', [id])
-  return rowToDriveDisc(row)
 }
 
 export async function deleteDriveDisc(id) {
@@ -1047,7 +1083,7 @@ export async function deleteDriveDisc(id) {
   return { id }
 }
 
-export async function upsertWengine(input) {
+export async function upsertWengine(input, previousId) {
   const doc = prepareCurrentSkillTargetDocument(input, '音擎增益保存')
   const id = String(doc.id ?? '').trim()
   const name = String(doc.name ?? '').trim()
@@ -1057,7 +1093,7 @@ export async function upsertWengine(input) {
 
   const avatar_image = await resolveAvatarImageForUpsert(
     WENGINE_TABLE,
-    id,
+    previousId ?? id,
     doc.avatar_image,
     doc.clearAvatar,
   )
@@ -1080,7 +1116,7 @@ export async function upsertWengine(input) {
       : [0, 1, 2, 3, 4].map(() => normalizeWengineRefinementBuffs({})),
   }
 
-  await pool.execute(
+  return saveBuffRow(WENGINE_TABLE, previousId, id, rowToWengine,
     `INSERT INTO ${WENGINE_TABLE}
       (id, name, profession, rarity, avatar_image, note, base_atk, base_def, advanced_stats, fixed_buffs, refinement_buffs, raw_json)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON))
@@ -1111,9 +1147,6 @@ export async function upsertWengine(input) {
       toJson(payload),
     ],
   )
-
-  const [[row]] = await pool.query(`SELECT * FROM ${WENGINE_TABLE} WHERE id = ?`, [id])
-  return rowToWengine(row)
 }
 
 export async function deleteWengine(id) {

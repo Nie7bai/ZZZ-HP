@@ -454,8 +454,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  function applyLocalWengine(doc: WengineBuffDoc) {
-    const index = wengines.value.findIndex((item) => item.id === doc.id)
+  function applyLocalWengine(doc: WengineBuffDoc, previousId = doc.id) {
+    const index = wengines.value.findIndex((item) => item.id === previousId)
     if (index >= 0) {
       wengines.value[index] = doc
     } else {
@@ -464,8 +464,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  function applyLocalBangboo(doc: BangbooBuffDoc) {
-    const index = bangboos.value.findIndex((item) => item.id === doc.id)
+  function applyLocalBangboo(doc: BangbooBuffDoc, previousId = doc.id) {
+    const index = bangboos.value.findIndex((item) => item.id === previousId)
     if (index >= 0) {
       bangboos.value[index] = doc
     } else {
@@ -474,8 +474,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  function applyLocalDriveDisc(doc: DriveDiscBuffDoc) {
-    const index = driveDiscs.value.findIndex((item) => item.id === doc.id)
+  function applyLocalDriveDisc(doc: DriveDiscBuffDoc, previousId = doc.id) {
+    const index = driveDiscs.value.findIndex((item) => item.id === previousId)
     if (index >= 0) {
       driveDiscs.value[index] = doc
     } else {
@@ -694,9 +694,9 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  async function upsertWengine(doc: WengineBuffDoc) {
-    const saved = await saveWengineBuff(doc)
-    applyLocalWengine(normalizeWengine(saved as unknown as Record<string, unknown>))
+  async function upsertWengine(doc: WengineBuffDoc, previousId?: string) {
+    const saved = await saveWengineBuff(doc, previousId)
+    applyLocalWengine(normalizeWengine(saved as unknown as Record<string, unknown>), previousId)
     return saved
   }
 
@@ -706,9 +706,9 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  async function upsertBangboo(doc: BangbooBuffDoc) {
-    const saved = await saveBangbooBuff(doc)
-    applyLocalBangboo(normalizeBangboo(saved as unknown as Record<string, unknown>))
+  async function upsertBangboo(doc: BangbooBuffDoc, previousId?: string) {
+    const saved = await saveBangbooBuff(doc, previousId)
+    applyLocalBangboo(normalizeBangboo(saved as unknown as Record<string, unknown>), previousId)
     return saved
   }
 
@@ -718,13 +718,13 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  async function upsertDriveDisc(doc: DriveDiscBuffDoc) {
+  async function upsertDriveDisc(doc: DriveDiscBuffDoc, previousId?: string) {
     const payload: DriveDiscBuffDoc = {
       ...doc,
       twoPieceMods: normalizeTwoPieceMods(doc.twoPieceMods),
     }
-    const saved = await saveDriveDiscBuff(payload)
-    applyLocalDriveDisc(normalizeDriveDisc(saved as unknown as Record<string, unknown>))
+    const saved = await saveDriveDiscBuff(payload, previousId)
+    applyLocalDriveDisc(normalizeDriveDisc(saved as unknown as Record<string, unknown>), previousId)
     return saved
   }
 

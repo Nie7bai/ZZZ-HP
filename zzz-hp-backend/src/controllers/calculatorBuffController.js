@@ -165,7 +165,7 @@ export async function removeAgent(req, res) {
 
 export async function saveBangboo(req, res) {
   try {
-    const data = await upsertBangboo(req.body)
+    const data = await upsertBangboo(req.body, req.params?.id)
     return success(res, data, '邦布保存成功')
   } catch (err) {
     return fail(res, err.message || '邦布保存失败', 400, { error: err.message })
@@ -183,7 +183,7 @@ export async function removeBangboo(req, res) {
 
 export async function saveDriveDisc(req, res) {
   try {
-    const data = await upsertDriveDisc(req.body)
+    const data = await upsertDriveDisc(req.body, req.params?.id)
     return success(res, data, '驱动盘保存成功')
   } catch (err) {
     return fail(res, err.message || '驱动盘保存失败', 400, { error: err.message })
@@ -201,7 +201,7 @@ export async function removeDriveDisc(req, res) {
 
 export async function saveWengine(req, res) {
   try {
-    const data = await upsertWengine(req.body)
+    const data = await upsertWengine(req.body, req.params?.id)
     return success(res, data, '音擎保存成功')
   } catch (err) {
     return fail(res, err.message || '音擎保存失败', 400, { error: err.message })

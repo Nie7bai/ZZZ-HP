@@ -283,8 +283,9 @@ export async function deleteAgentBuff(id: string): Promise<void> {
   })
 }
 
-export async function saveWengineBuff(doc: WengineBuffDoc): Promise<WengineBuffDoc> {
-  return requestJson<WengineBuffDoc>('/api/calculator-buffs/wengines', {
+export async function saveWengineBuff(doc: WengineBuffDoc, previousId?: string): Promise<WengineBuffDoc> {
+  const suffix = previousId ? '/' + encodeURIComponent(previousId) : ''
+  return requestJson<WengineBuffDoc>('/api/calculator-buffs/wengines' + suffix, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(doc),
@@ -297,8 +298,9 @@ export async function deleteWengineBuff(id: string): Promise<void> {
   })
 }
 
-export async function saveBangbooBuff(doc: BangbooBuffDoc): Promise<BangbooBuffDoc> {
-  return requestJson<BangbooBuffDoc>('/api/calculator-buffs/bangboos', {
+export async function saveBangbooBuff(doc: BangbooBuffDoc, previousId?: string): Promise<BangbooBuffDoc> {
+  const suffix = previousId ? '/' + encodeURIComponent(previousId) : ''
+  return requestJson<BangbooBuffDoc>('/api/calculator-buffs/bangboos' + suffix, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(doc),
@@ -311,8 +313,9 @@ export async function deleteBangbooBuff(id: string): Promise<void> {
   })
 }
 
-export async function saveDriveDiscBuff(doc: DriveDiscBuffDoc): Promise<DriveDiscBuffDoc> {
-  return requestJson<DriveDiscBuffDoc>('/api/calculator-buffs/drive-discs', {
+export async function saveDriveDiscBuff(doc: DriveDiscBuffDoc, previousId?: string): Promise<DriveDiscBuffDoc> {
+  const suffix = previousId ? '/' + encodeURIComponent(previousId) : ''
+  return requestJson<DriveDiscBuffDoc>('/api/calculator-buffs/drive-discs' + suffix, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(doc),

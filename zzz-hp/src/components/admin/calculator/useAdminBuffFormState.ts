@@ -29,6 +29,7 @@ export function useAdminBuffFormState<T extends object>(form: Ref<T>, saving: Re
   function markSaved() {
     baseline.value = submitted
     avatarBaseline.value = submittedAvatar
+    return snapshot.value === submitted && !avatarChanged.value
   }
-  return { saveState, markSaved, changed, avatarChanged }
+  return { saveState, markSaved, changed, avatarChanged, original }
 }

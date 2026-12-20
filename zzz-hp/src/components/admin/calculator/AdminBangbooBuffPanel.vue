@@ -193,8 +193,8 @@ async function saveItem() {
   try {
     const previousAvatar =
       bangboos.value.find((item) => item.id === selectedId.value)?.avatar_image ?? null
-    const avatar_image =
-      (await avatarFieldRef.value?.resolveAvatarImageOnSave(id, previousAvatar)) ?? null
+    // 在第一次异步等待前确定本次提交的内容，避免混入等待期间的新输入。
+    const clearAvatar = Boolean(avatarFieldRef.value?.clearedByUser)
     const fixedPack = packFromBlocks(forceTeamBlocks(form.value.fixedBuffs.effectBlocks ?? []))
     const refinementPacks = buildRefinementPacks()
     const effectBlocks = fixedPack.effectBlocks
@@ -207,8 +207,8 @@ async function saveItem() {
     const doc: BangbooBuffDoc & { clearAvatar?: boolean } = {
       id,
       name,
-      avatar_image,
-      clearAvatar: Boolean(avatarFieldRef.value?.clearedByUser),
+      avatar_image: (await avatarFieldRef.value?.resolveAvatarImageOnSave(id, previousAvatar)) ?? null,
+      clearAvatar,
       effectBlocks,
       effects,
       refinementEffectBlocks,
@@ -217,13 +217,12 @@ async function saveItem() {
       refinementMods: refinementEffects.map((list) => effectsToMods(list)),
     }
 
-    if (isEditing && selectedId.value !== id) {
-      await store.deleteBangboo(selectedId.value)
-    }
-
-    await store.upsertBangboo(doc)
+    await store.upsertBangboo(doc, isEditing && selectedId.value !== id ? selectedId.value : undefined)
     selectedId.value = id
-    markSaved()
+    if (!markSaved()) {
+      message.value = '已保存提交时的内容，后续改动仍需保存'
+      return
+    }
     const saved = bangboos.value.find((item) => item.id === id)
     if (saved) loadForm(saved)
     message.value = isEditing ? `已保存邦布「${name}」` : `已新增邦布「${name}」`
@@ -264,7 +263,7 @@ const section = ref('固定增益')
     v-model="section" subject="邦布" :tabs="['固定增益', '精炼增益', '基础资料']"
     description="邦布增益默认作用于全队，包含当前计算槽位。精炼效果块可修改名称和注释。"
     :items="bangboos"
-    :name="form.name" :selected-id="selectedId" :saving="saving" :error="error" :message="message"
+    :name="form.name" :selected-id="selectedId" :draft-id="form.id" :saving="saving" :error="error" :message="message"
     @select="selectItem" @create="createNew"
     :changed-tabs="[
       changed('fixedBuffs') ? '固定增益' : '', changed('refinementForm') ? '精炼增益' : '',

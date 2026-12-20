@@ -36,13 +36,13 @@ const form = ref({
   twoPieceBlocks: [] as BuffEffectBlock[],
   fourPieceBuffs: createEmptySelfTeamBuffs(),
 })
-const { saveState, markSaved, changed, avatarChanged } = useAdminBuffFormState(form, saving, avatarFieldRef)
+const { saveState, markSaved, changed, avatarChanged, original } = useAdminBuffFormState(form, saving, avatarFieldRef)
 
 // 目录同时展示两套，右侧只绑定当前套装。旧数据中的块 ID 可能在两套之间重复。
 const activeSection = ref(0)
 const sections = computed(() => [
-  { label: '2 件套', blocks: form.value.twoPieceBlocks, modified: changed('twoPieceBlocks') },
-  { label: '4 件套', blocks: form.value.fourPieceBuffs.effectBlocks ?? [], modified: changed('fourPieceBuffs') },
+  { label: '2 件套', blocks: form.value.twoPieceBlocks, original: original.value.twoPieceBlocks },
+  { label: '4 件套', blocks: form.value.fourPieceBuffs.effectBlocks ?? [], original: original.value.fourPieceBuffs.effectBlocks ?? [] },
 ])
 const activeBlocks = computed({
   get: () => sections.value[activeSection.value]!.blocks,
@@ -178,11 +178,7 @@ async function saveItem() {
       fourPieceBuffs: packFromBlocks(form.value.fourPieceBuffs.effectBlocks ?? []),
     }
 
-    if (isEditing && selectedId.value !== id) {
-      await store.deleteDriveDisc(selectedId.value)
-    }
-
-    await store.upsertDriveDisc(doc)
+    await store.upsertDriveDisc(doc, isEditing && selectedId.value !== id ? selectedId.value : undefined)
     selectedId.value = id
     markSaved()
     message.value = isEditing ? `已保存驱动盘「${name}」` : `已新增驱动盘「${name}」`
@@ -236,7 +232,7 @@ const infoOpen = ref(false)
     subject="驱动盘" :tabs="[]"
     description="从效果目录中选择 2 件套或 4 件套的增益。2 件套固定作用于自身，4 件套可选择作用目标。两套增益与注释一起保存。"
     :items="driveDiscs"
-    :name="form.name" :selected-id="selectedId" :saving="saving" :error="error" :message="message"
+    :name="form.name" :selected-id="selectedId" :draft-id="form.id" :saving="saving" :error="error" :message="message"
     @select="selectItem" @create="createNew"
     :save-state="saveState" :save="saveItem" @remove="removeItem"
   >
