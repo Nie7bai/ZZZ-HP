@@ -97,4 +97,37 @@ assert.deepEqual(atk(2000), [0, 800, 0])
 assert.deepEqual(atk(3000), [0, 1000, 0])
 chooseRecipient(config.team, group[1].effect, team, 0, 0)
 assert.deepEqual(atk(3000), [1000, 0, 0])
+// 自身已有一份的增益，选择和读回都不能把第二份给本人。普通持有者仍可选本人。
+const paired = normalizeBuffEffect({ ...group[0].effect, singleTeammateOnly: true })
+assert.equal(paired.singleTeammateOnly, true)
+assert.equal(recipientSlot(paired, config.team, team, 0), null, '旧方案中选了本人也不生效')
+chooseRecipient(config.team, paired, team, 0, 0)
+assert.equal(recipientSlot(paired, config.team, team, 0), null)
+chooseRecipient(config.team, paired, team, null, 1)
+assert.equal(recipientSlot(paired, config.team, team, null), null)
+chooseRecipient(config.team, paired, team, 0, 2)
+assert.equal(recipientSlot(paired, config.team, team, 0), 2)
+assert.equal(recipientSlot(paired, config.team, [team[0], team[1], team[0]], 0), null)
+const duoSource = '甲和入场角色的攻击力提升，提升效果等同于甲初始攻击力的20%，最高不超过500点。'
+const duoRaw = extractAgentBuffItems({ detail: { name: '甲', passive: { level: [{ level: 1, desc: [duoSource] }] } },
+  nanokaId: '101', agent: { id: 'leader', name: '甲', profession: '强攻' } })
+const duoEffects = duoRaw.items[0].effects.map(k => normalizeBuffEffect({ ...k.layerC, enabledDefault: true }))
+const choice = createEmptyMultiSlotBuffSelection()
+const pairCtx = makePanelCtx({ teamSlots: team, agents: [testAgent('leader', { mindscapeBuffs: mindscapeWithEffects(duoEffects) }), ...agents.slice(1)],
+  slotBuffSelections: choice })
+const pairItems = collectAllBuffEffects(pairCtx)
+const partner = pairItems.find(i => i.effect.applyTarget === 'single').effect
+assert.ok(partner.singleTeammateOnly)
+mergeDefaultBuffSelectionIntoMulti(choice, 0, pairItems, buildDefaultBuffSelection(pairItems))
+const pairPanel = () => [0, 1, 2].map(mainSlotIndex => collectPanelBuffMods({
+  ...pairCtx, mainSlotIndex, buffSelection: resolveBuffSelectionForSlot(choice, mainSlotIndex),
+  panelSourceValuesBySlot: new Map([[0, { external: { atk: 2000 } }], [1, { external: { atk: 100 } }]]),
+}).atk)
+assert.deepEqual(pairPanel(), [400, 0, 0])
+chooseRecipient(choice.team, partner, team, 0, 0)
+assert.deepEqual(pairPanel(), [400, 0, 0])
+chooseRecipient(choice.team, partner, team, 0, 1)
+assert.deepEqual(pairPanel(), [400, 400, 0])
+chooseRecipient(choice.team, partner, team, 0, 2)
+assert.deepEqual(pairPanel(), [400, 0, 400])
 console.log('单角色增益选择、分组、结算、流程列和恢复通过')

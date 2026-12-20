@@ -8,7 +8,7 @@ import { LearningError } from './nanokaBuffLearningStore.js'
 let version
 export function algorithmVersion() {
   return version ??= digest([RULE_VERSION, ...[
-    'nanokaBuffExtractor.js', 'nanokaBuffSkillContext.js', 'nanokaBuffDamageContext.js', 'nanokaSkillMapper.js', 'nanokaBuffScaling.js', 'nanokaBasicsMapper.js', 'nanokaBuffSamples.js', 'nanokaBuffLearning.js',
+    'nanokaBuffExtractor.js', 'nanokaBuffSkillContext.js', 'nanokaBuffDamageContext.js', 'nanokaBuffMechanics.js', 'nanokaBuffEvidence.js', 'nanokaSkillMapper.js', 'nanokaBuffScaling.js', 'nanokaBasicsMapper.js', 'nanokaBuffSamples.js', 'nanokaBuffLearning.js',
     'nanokaBuffValidation.js', 'nanokaBuffPrefill.js', '../nanokaBuffService.js', '../calculatorBuffService.js',
     '../../utils/buffEffectConditions.js', '../../shared/damageZoneFields.js',
   ].map((file) => readFileSync(new URL(file, import.meta.url), 'utf8').replaceAll('\r\n', '\n'))])

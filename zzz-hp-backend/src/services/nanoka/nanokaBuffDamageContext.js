@@ -133,10 +133,52 @@ export function singleRecipient({ group, before, priorUnit, context }) {
   return null
 }
 
+// 角色称谓和状态可以跨句、跨影画回指。只接受正文明确指定的一个队友，不用触发者代替受益者。
+export function collectRecipientFacts(clause, from, add) {
+  const role = /将(?:初始)?[^，\[\]]{1,12}最[高低]的(?:\[([^\]]+)\])?队友视为\[([^\]]+)\]$/.exec(clause)
+  if (role && !/不会|不能|不再/.test(clause)) add(role[2], { ...from, profession: role[1] })
+  const pair = /^([^，\[\]]+)[和与]\[([^\]]+)\]同时获得\[([^\]]+)\]状态$/.exec(clause)
+  if (pair) add(pair[3], { ...from, actor: pair[1], role: pair[2] })
+}
+
+function own(text, names) {
+  return ['自己', '自身', ...names].includes(text) || names.includes(text.replace(/^「|」$/g, ''))
+}
+
+export function recipientRelation(clause, previous, context, names) {
+  if (!context?.recipientFacts) return null
+  const role = label => {
+    const entries = context.recipientFacts(label)
+    if (!entries.length || entries.some(f => f.actor || f.profession !== entries[0].profession)) return null
+    return { label, teammateOnly: true, profession: entries[0].profession }
+  }
+  const both = /^(?:使|令|为)?(.+?)[与和及](入场角色|入场的代理人|下一位入场角色|一名队友|一位队友|\[[^\]]+\])的?(?:同时)?(?:获得|提升|攻击力|暴击率|暴击伤害|穿透率|防御力|造成的伤害|异常精通)/.exec(clause)
+  if (both && own(both[1], names)) {
+    const partner = both[2].startsWith('[') ? role(both[2].slice(1, -1)) : { teammateOnly: true }
+    if (partner) return { ...partner, both: true }
+  }
+  const addressed = /^提升(\[[^\]]+\]|[^\d]+?)(?=\d+(?:\.\d+)?[%点])/.exec(clause)
+  if (addressed && previous?.includes('使' + addressed[1] + '获得[')) {
+    const who = addressed[1]
+    const recipient = own(who, names) ? { self: true } : who.startsWith('[') && role(who.slice(1, -1))
+    if (recipient) return { ...recipient, rewritten: clause.replace('提升' + who, '提升') }
+  }
+  const shared = /[与和]\[[^\]]+\]同时获得\[([^\]]+)\]状态$/.exec(previous)?.[1] ??
+    /^(?:角色|代理人)\[([^\]]+)\]状态的增益效果生效时$/.exec(previous)?.[1]
+  if (shared && /^(?:该代理人|该角色)?(?:造成的伤害|暴击率|暴击伤害|攻击力|防御力)/.test(clause)) {
+    const grants = context.recipientFacts(shared)
+    if (grants.length !== 1 || !grants[0].actor || !own(grants[0].actor, names)) return null
+    const partner = role(grants[0].role)
+    if (partner) return { ...partner, both: true }
+  }
+  return null
+}
+
 export function tagSingleRecipient(effect, recipient) {
   effect.slots.target = SINGLE_RECIPIENT
   effect.sources.target = 'inherited'
   if (recipient.label) effect.singleGroup = recipient.label
+  if (recipient.teammateOnly) effect.singleTeammateOnly = true
   effect.reviewReasons.push('单角色增益，受益角色在计算页指定，未选时不生效')
 }
 

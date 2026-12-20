@@ -111,7 +111,11 @@ test('普通暴击、强击与泛异常暴击不串项，异放指代只关联�
   assert.equal(usable('敌人受到属性异常伤害时有概率触发暴击，基础暴击率为20%，自身暴击率提升8%。').at(-1).stat, 'critRate')
   assert.equal(effects.filter((e) => e.kind === 'convert').length, 4)
   const physical = usable('对敌人造成的[强击]伤害有概率触发暴击，基础暴击率为40%，每点异常精通会使该效果的暴击率额外提升0.16%。')
-  assert.equal(physical.length, 2)
+  assert.equal(physical.length, 6)
+  for (const kind of ['fixed', 'convert']) {
+    assert.deepEqual(physical.filter(e => e.kind === kind).map(e => e.stat),
+      ['attributeAnomalyCritRate', 'anomalyReleaseCritRate', 'turbulenceCritRate'])
+  }
   assert.deepEqual(physical.at(-1).elementFilter, ['物理'])
   const context = '自身触发[异放]时有概率触发暴击：基础暴击率为25%，暴击伤害为25%；若初始异常掌控大于100点，每超过1点初始异常掌控会使该效果的暴击率额外提升0.5%。'
   assert.equal(usable(context).at(-1).stat, 'anomalyReleaseCritRate')

@@ -141,9 +141,13 @@ test('异常种类按受益对象选取，不让触发词覆盖它，明确并�
   const [anomaly] = mapped(parse({ core: '触发[紊乱]时，全队角色造成的属性异常伤害提升18%。' }).core)
   assert.equal(anomaly.stat, 'attributeAnomalyDmgBonus')
   const hit = mapped(parse({ core: '全队角色造成的[侵蚀]伤害和[侵蚀]状态被结算的[紊乱]伤害提升12%。' }).core)
-  assert.deepEqual(hit.map(e => [e.stat, e.elementFilter]), [['attributeAnomalyDmgBonus', ['以太']], ['disorderDmgBonus', ['以太']]])
+  assert.deepEqual(hit.map(e => [e.stat, e.elementFilter]), [
+    ['attributeAnomalyDmgBonus', ['以太']], ['anomalyReleaseDmgBonus', ['以太']],
+    ['turbulenceDmgBonus', ['以太']], ['disorderDmgBonus', ['以太']],
+  ])
   const both = mapped(parse({ core: '自身造成的[风化]和[乱流]伤害提升15%。' }).core)
-  assert.deepEqual(both.map(e => e.stat), ['attributeAnomalyDmgBonus', 'turbulenceDmgBonus'])
+  assert.deepEqual(both.map(e => e.stat), ['attributeAnomalyDmgBonus', 'anomalyReleaseDmgBonus', 'turbulenceDmgBonus'])
+  assert.deepEqual(both.map(e => e.elementFilter), [['风'], ['风'], 'all'])
 })
 
 test('固定异放倍率和相对原异常比例分开计算，元素或项数冲突时不猜', () => {

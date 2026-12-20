@@ -79,6 +79,7 @@ type Page = 'catalog' | 'stage1' | 'stage2'
 /** 一条「关键字 ↔ 增益」行（一对一；两页共用同一份状态） */
 interface KeywordRow extends LinkedKeyword {
   singleGroup?: string
+  singleTeammateOnly?: boolean
   key: string
   itemKey: string
   itemSlot: string
@@ -195,7 +196,7 @@ const FALLBACK_SLOT_OPTIONS: Record<string, string[]> = {
   unit: ['%', '点', NONE],
   target: [...Object.values(BUFF_APPLY_TARGET_LABELS), NONE, UNABLE],
   conditions: [NONE, '攻击失衡敌人时', '攻击非失衡敌人时', '队伍中存在与自身属性或阵营相同的角色时', '队伍中存在其他异常角色或同阵营角色时', UNABLE],
-  scope: [NONE, '锐化', '属性异常', '紊乱', '乱流', '异放', '耀变', '异化系数'],
+  scope: [NONE, '锐化', '属性异常', '风化伤害', '紊乱', '乱流', '异放', '耀变', '异化系数'],
   stacks: [NONE, UNABLE],
   duration: [NONE, UNABLE],
   object: ['当前招式', '装备者', '敌人', NONE, UNABLE],
@@ -694,6 +695,7 @@ function toRow(effect: NanokaKeywordEffect, item: NanokaBuffItem): KeywordRow {
     key,
     ...predictionIdentity(kind.value + '/' + selectedId.value, item, effect),
     singleGroup: effect.singleGroup,
+    singleTeammateOnly: effect.singleTeammateOnly,
     prediction: effect.layerC ? defaultGain(effect.layerC) : null,
     itemKey: item.slot,
     itemSlot: item.slot,
@@ -1326,6 +1328,7 @@ function keywordPayload() {
     durationSeconds: row.durationSeconds,
     anchors: row.anchors,
     singleGroup: row.singleGroup,
+    singleTeammateOnly: row.singleTeammateOnly,
     rawText: row.sentence,
     origin: row.origin,
   }))

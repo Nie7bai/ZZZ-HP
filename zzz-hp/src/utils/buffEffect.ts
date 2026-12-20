@@ -166,6 +166,7 @@ export function createEmptyBuffEffect(
     id: overrides.id ?? newEffectId(),
     origin: overrides.origin ?? '',
     applyTarget: overrides.applyTarget ?? 'self',
+    ...(overrides.applyTarget === 'single' && overrides.singleTeammateOnly === true ? { singleTeammateOnly: true } : {}),
     ...(overrides.applyTarget === 'single' && overrides.singleGroup ? { singleGroup: overrides.singleGroup } : {}),
     applySituation: overrides.applySituation ?? 'global',
     applyProfession:
@@ -1010,6 +1011,7 @@ export function normalizeBuffEffect(value: unknown, blockNote = ''): BuffEffect 
     scope: legacyScope,
     groupId: typeof entry.groupId === 'string' ? entry.groupId : undefined,
     applyTarget: normalizeApplyTarget(entry.applyTarget),
+    singleTeammateOnly: entry.singleTeammateOnly === true,
     singleGroup: typeof entry.singleGroup === 'string' ? entry.singleGroup.trim() : undefined,
     applySituation: normalizeApplySituation(entry.applySituation),
     applyProfession:

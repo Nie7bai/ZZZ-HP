@@ -30,6 +30,13 @@ function validChoice(choice: RecipientChoice | undefined, team: Team) {
   return Number.isInteger(choice.providerSlot) && !!choice.providerId && team[choice.providerSlot]?.agentId === choice.providerId
 }
 
+// 同一项已同时给自身时，另一份只能选择队友。读取旧方案也要校验归属。
+export function canChooseRecipient(effect: BuffEffect, team: Team, providerSlot: number | null, slot: number) {
+  if (effect.applyTarget !== 'single' || !Number.isInteger(slot) || !team[slot]?.agentId) return false
+  if (!effect.singleTeammateOnly) return true
+  return providerSlot !== null && !!team[providerSlot]?.agentId && team[slot]?.agentId !== team[providerSlot]?.agentId
+}
+
 export function recipientSlot(
   effect: BuffEffect,
   selection: RecipientSelection | null | undefined,
@@ -37,7 +44,8 @@ export function recipientSlot(
   providerSlot: number | null,
 ): number | null {
   const choice = selection?.singleRecipients?.[recipientKey(effect)]
-  return choice && choice.providerSlot === providerSlot && validChoice(choice, team) ? choice.slot : null
+  return choice && choice.providerSlot === providerSlot && validChoice(choice, team) &&
+    canChooseRecipient(effect, team, providerSlot, choice.slot) ? choice.slot : null
 }
 
 export function chooseRecipient(
@@ -52,7 +60,7 @@ export function chooseRecipient(
   const choices = { ...selection.singleRecipients }
   const agentId = slot != null ? team[slot]?.agentId : null
   const providerId = providerSlot != null ? team[providerSlot]?.agentId ?? null : null
-  if (slot != null && Number.isInteger(slot) && agentId && (providerSlot === null || providerId)) {
+  if (slot != null && canChooseRecipient(effect, team, providerSlot, slot) && agentId && (providerSlot === null || providerId)) {
     choices[key] = { slot, agentId, providerSlot, providerId }
   } else delete choices[key]
   selection.singleRecipients = choices

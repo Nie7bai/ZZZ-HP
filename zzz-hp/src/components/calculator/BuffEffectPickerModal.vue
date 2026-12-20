@@ -8,7 +8,7 @@ import ArcadeIcon from './ArcadeIcon.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import BuffRichText from '@/components/calculator/BuffRichText.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
-import { chooseRecipient, recipientSlot } from '@/utils/singleBuffRecipient'
+import { canChooseRecipient, chooseRecipient, recipientSlot } from '@/utils/singleBuffRecipient'
 import { useMaskClose } from '@/composables/useMaskClose'
 import type { CharacterAttrKey } from '@/types/calculator'
 import type {
@@ -88,6 +88,15 @@ function statLabel(stat: string) {
 }
 
 const recipients = computed(() => (props.slotOptions ?? []).filter(opt => props.teamSlots?.[opt.index]?.agentId))
+
+function eligibleRecipients(item: CollectedEffect) {
+  const team = props.teamSlots ?? []
+  return recipients.value.filter(({ index }) => {
+    if (!canChooseRecipient(item.effect, team, item.providerSlot, index)) return false
+    const job = item.effect.applyProfession
+    return !job || props.agents?.find(a => a.id === team[index]?.agentId)?.profession === job
+  })
+}
 
 function selectedRecipient(item: CollectedEffect) {
   return recipientSlot(item.effect, multiSelection.value.team, props.teamSlots ?? [], item.providerSlot)
@@ -429,7 +438,7 @@ watch(() => props.locateEffect, async id => {
           :value="selectedRecipient(item) ?? ''" :aria-label="blockNameText(item) + ' · 单角色增益受益人'"
           :title="recipientTitle(item)" @click.stop @change="changeRecipient(item, $event)">
           <option value="">未指定</option>
-          <option v-for="opt in recipients" :key="opt.index" :value="opt.index">{{ opt.label }}</option>
+          <option v-for="opt in eligibleRecipients(item)" :key="opt.index" :value="opt.index">{{ opt.label }}</option>
         </select>
         <span v-else class="bc-recipient">{{ targetLabel(item) }}</span>
         <button type="button" class="bc-parameter" :class="{ adjustable: isStackable(item) }" @click="detailId = item.effect.id">
@@ -465,7 +474,7 @@ watch(() => props.locateEffect, async id => {
             :value="selectedRecipient(item) ?? ''" :aria-label="blockNameText(item) + ' · 单角色增益受益人'"
             :title="recipientTitle(item)" @click.stop @change="changeRecipient(item, $event)">
             <option value="">未指定</option>
-            <option v-for="opt in recipients" :key="opt.index" :value="opt.index">{{ opt.label }}</option>
+            <option v-for="opt in eligibleRecipients(item)" :key="opt.index" :value="opt.index">{{ opt.label }}</option>
           </select>
         </div>
         <div v-if="isStackable(item)">
@@ -600,7 +609,7 @@ watch(() => props.locateEffect, async id => {
                   :value="selectedRecipient(item) ?? ''" :aria-label="blockNameText(item) + ' · 单角色增益受益人'"
                   :title="recipientTitle(item)" @click.stop @change="changeRecipient(item, $event)">
                   <option value="">未指定</option>
-                  <option v-for="opt in recipients" :key="opt.index" :value="opt.index">{{ opt.label }}</option>
+                  <option v-for="opt in eligibleRecipients(item)" :key="opt.index" :value="opt.index">{{ opt.label }}</option>
                 </select>
                 <label class="buff-effect-check" @click.stop>
                   <input

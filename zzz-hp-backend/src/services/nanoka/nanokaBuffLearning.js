@@ -1,6 +1,7 @@
 import { STAT_LABELS, CONVERT_FROM_OPTIONS, CONVERT_PANEL_SOURCE_OPTIONS, STACK_GATE, planStackClauses, readStackInfo } from './nanokaBuffExtractor.js'
 import { fields as damageFields } from '../../shared/damageZoneFields.js'
 import { planScalingClauses } from './nanokaBuffScaling.js'
+import { buildCaseIndex, relatedCases } from './nanokaBuffEvidence.js'
 import { digest, objectKey, snapshotBlocks, sourceDocument } from './nanokaBuffSamples.js'
 
 export const RULE_VERSION = 'relations-1'
@@ -336,7 +337,7 @@ export function buildLearningIndex(scan, events = []) {
   const samples = [...feedback, ...scan.samples.map((s) => {
     const current = versions.get(JSON.stringify([s.source, s.slot]))
     const retired = current && current !== s.version
-    return { ...s, group: sourceGroup(s.source), ...(retired && s.status === '可对齐'
+    return { ...s, group: sourceGroup(s.source), ...(retired && s.status !== '未标注'
       ? { status: '待核', reason: '旧版原文，仅供对照' } : {}) }
   })]
   const buckets = new Map()
@@ -358,7 +359,7 @@ export function buildLearningIndex(scan, events = []) {
     rules.set(key, rule)
   }
   const version = digest([RULE_VERSION, scan.snapshot, active.map((e) => [e.id, e.fields])])
-  return { scan, samples, rules, version, active, groups, events, feedback }
+  return { scan, samples, rules, version, active, groups, events, feedback, copies, cases: buildCaseIndex(samples) }
 }
 
 function decisionFor(item, events) {
@@ -391,28 +392,16 @@ function matchPoints(doc, index, excluded) {
   return { observed, suggestions }
 }
 
-function rankExamples(index, doc, observed, excluded) {
-  const tokens = (text) => new Set([...text].slice(1).map((_, i) => text.slice(i, i + 2)))
-  const ref = tokens(pattern(doc.fragments.map((f) => f.text).join(''), doc.name))
-  const seen = new Set()
-  const ranked = []
-  for (const s of index.samples) {
-    if (s.group === excluded || s.status === '未标注' || !(s.text || s.context)) continue
-    const match = observed.some((p) => p.label === s.point?.label && p.unit === s.point?.unit)
-    const other = tokens(pattern(normalizeRaw(s.text || s.context), s.name))
-    const score = [...other].filter((part) => ref.has(part)).length / Math.max(1, other.size, ref.size)
-    if (!match && score < 0.4) continue
-    ranked.push({ s, score: score + Number(match) + Number(Boolean(s.feedback)) })
-  }
-  return ranked.sort((a, b) => b.score - a.score).filter(({ s }) => {
-    if (seen.has(s.group)) return false
-    seen.add(s.group)
-    return true
-  }).slice(0, 5).map(({ s }) => proof(s))
-}
-
 export function suggest(index, doc, current = [], excluded, withExamples = true) {
-  const { observed, suggestions } = matchPoints(doc, index, excluded)
+  const own = objectKey(doc)
+  const copy = index.copies.get(digest(mask(normalizeRaw(doc.raw), doc.name)))
+  const group = excluded ?? index.groups.get(own) ?? index.groups.get(copy) ?? copy ?? own
+  const { observed, suggestions } = matchPoints(doc, index, group)
+  const { cases, conflicts } = withExamples ? relatedCases(index, doc, observed, group) : { cases: [], conflicts: [] }
+  const examples = cases.map(({ sample, matched, close }) => ({
+    ...proof(sample), reason: (close ? '机制相似，' + matched.join('、') + '。' : '相似表述。') + sample.reason,
+  }))
+  const warnings = conflicts.map(e => e.label + '的' + FIELDS[e.field] + '在' + e.groups.size + '组同句式历史案例中有分歧')
   const differences = []
   for (const { rule, point, proposed, field } of suggestions) {
     const local = current.filter((e) => e.sourceStart == null || e.sourceStart === point.fragment.start)
@@ -433,8 +422,8 @@ export function suggest(index, doc, current = [], excluded, withExamples = true)
     })
   }
   return { version: index.version, sourceVersion: doc.version, ruleVersion: RULE_VERSION, automatic: false,
-    differences, examples: withExamples ? rankExamples(index, doc, observed, excluded) : [],
-    warnings: uniq(observed.flatMap((p) => p.issues)), numbers: doc.fragments.flatMap((f) => f.numbers) }
+    differences, examples,
+    warnings: uniq([...observed.flatMap((p) => p.issues), ...warnings]), numbers: doc.fragments.flatMap((f) => f.numbers) }
 }
 
 export function reviewBatch(index) {

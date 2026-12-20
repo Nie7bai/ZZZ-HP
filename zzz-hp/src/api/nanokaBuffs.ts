@@ -108,6 +108,7 @@ export type NanokaLayerCEffect = Omit<BuffEffect, 'scope'> & {
 /** 阶段1 的一条关键字效果（层B → 层C） */
 export interface NanokaKeywordEffect {
   singleGroup?: string
+  singleTeammateOnly?: boolean
   id: string
   origin: string
   index: number

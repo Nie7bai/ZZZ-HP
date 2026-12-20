@@ -447,6 +447,7 @@ export interface BuffEffect {
   groupId?: string
   /** 单角色增益的同名状态，缺省按来源效果块关联。具体受益人仅在计算方案中保存。 */
   singleGroup?: string
+  singleTeammateOnly?: boolean
   applyTarget: BuffApplyTarget
   /** 作用情况：全局 / 失衡期 / 非失衡期，默认全局 */
   applySituation?: BuffApplySituation

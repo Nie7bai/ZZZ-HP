@@ -283,7 +283,7 @@ export function prepareSkillText(source, clean, split) {
       const explained = /^[，,](?:该)?(?:提升|增加|提高)(?:数值|效果|量)?(?:为|等同于|相当于)/.test(following)
       // 常量上限也可能以 CAL 表达。只展开有单位且不含等级变量的单个数值。
       if (template.startsWith('{CAL:') && !template.includes('AvatarSkillLevel') &&
-        clause.match(/\uE000/g)?.length === 1 && /(?:不超过|最多|最高|至多)/.test(clause)) {
+        clause.match(/\uE000/g)?.length === 1 && /(?:不超过|最多|最高|至多)|失衡易伤倍率(?:不高于|视为)\uE000%$/.test(clause)) {
         const suffix = /\uE000([%点])/.exec(clause)?.[1]
         const amount = suffix && quantity({ desc: template }, suffix)
         if (amount && !amount.growth) return clause.replace('\uE000', String(amount.flat))
