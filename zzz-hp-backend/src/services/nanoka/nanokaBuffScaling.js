@@ -1,3 +1,5 @@
+import { ELEMENT_CONSTANTS, PROFESSION_ID_LABELS } from './nanokaBasicsMapper.js'
+
 /** 按子句定位来源、每步增量及上限。这里只识别现有连续线性转模可以表达的关系。 */
 const SOURCES = {
   暴击率: 'critRate', 暴击伤害: 'critDmg', 异常精通: 'mastery', 异常掌控: 'anomalyControl',
@@ -48,7 +50,10 @@ function readStep(text, previous) {
   // 「大于 X 时，每 Y」可能是触发条件。只有明确说明超出部分才扣减门槛。
   const threshold = requiresBase && sameSource ? panelValue(source, base.value, base.unit) : null
   const consumePrevious = threshold != null && !inlineBase
-  const sourceText = [consumePrevious ? previous : '', text.slice(0, text.length - tail.length)].join('，')
+  // 条件里明示的面板仍然有效。只有明确写“超过部分”时才把条件数值当作扣减门槛。
+  const head = text.slice(0, text.length - tail.length)
+  const inheritPanel = sameSource && !inlineBase && !/初始|局外|局内|最终|手动/.test(head)
+  const sourceText = [consumePrevious || inheritPanel ? previous : '', head].join('，')
   const percentMismatch = (unit === '%' || (threshold != null && base.unit === '%')) && !RATE_STAT.test(source)
   const relative = excess === '提升' || excess === '增加'
   return { source, sourceText, interval, threshold, tail, consumePrevious, percentMismatch, relative, missingBase: requiresBase && threshold == null }
@@ -140,8 +145,9 @@ function readFraction(text, previous) {
   let target
   let expression
   const pair = /^(?:提升|增加|提高)(?:的)?(?:数值|效果|幅度|量)?(?:等同于|相当于|等于)(.+)$/.exec(text)
+    ?? (/提升效果$/.test(previous) ? /^额外(?:提升|增加|提高)(.+%)$/.exec(text) : null)
   if (pair) {
-    target = previous.replace(/(?:额外)?(?:提升|增加|提高)$/, '')
+    target = previous.replace(/(?:额外)?(?:提升|增加|提高)(?:效果)?$/, '')
     if (target === previous) return null
     expression = pair[1]
     // 「穿透率随自身穿透率提升」中，“随”后面的是来源描述。
@@ -189,6 +195,84 @@ function readLevel(text, previous, fixed) {
   return {
     source: '等级', sourceText: previous, threshold: null, interval: 1,
     tail: fixed.replace(/\d+(?:\.\d+)?[点%]$/, gain[1] + gain[2]), consumePrevious: true, level: true,
+  }
+}
+
+// 能明确配对的分档直接生成独立效果。所有数字必须来自当前文本，倍率常量沿用面板映射。
+const PERCENT_LIST = /\d+(?:\.\d+)?%(?:[/／、]\d+(?:\.\d+)?%)+/g
+const TEAM_COUNT = /^(?:若|当)?(?:队伍中|队伍内|队内)\[?([^\]]{2})\]?(?:角色|代理人)(?:数量|人数)(?:为|是)([123](?:[/／、][123])+)(?:人|名)?时$/
+const SKILL_LEVELS = {
+  普通攻击: 'skillLevelBasic', 特殊技: 'skillLevelSpecial', 闪避: 'skillLevelDodge',
+  支援技: 'skillLevelAssist', 连携技: 'skillLevelChainUltimate', 终结技: 'skillLevelChainUltimate',
+}
+
+function readTieredGrants(text, previous, capText) {
+  const counts = TEAM_COUNT.exec(previous)
+  const rates = text.match(PERCENT_LIST)
+  if (!counts) return null
+  if (!rates || !Object.values(PROFESSION_ID_LABELS).includes(counts[1])) return []
+  const people = counts[2].split(/[/／、]/).map(Number)
+  const fractions = rates[0].split(/[/／、]/)
+  if (rates.length !== 1 || people.length !== fractions.length || new Set(people).size !== people.length) return []
+  const steps = fractions.map((fraction) => readFraction(text.replace(rates[0], fraction), ''))
+  if (steps.some((step) => !step || step.fixedText || !Number.isFinite(step.gain.value))) return []
+  if (/上限|不超过|最多|至多|最高/.test(capText) && !CAP.test(capText)) return []
+  const cap = CAP.exec(capText)
+  if (cap && ((capText.match(GAIN) ?? []).length !== 1 || cap[2] !== steps[0].gain.unit ||
+      (targetName(capText) && targetName(capText) !== targetName(steps[0].tail)))) return []
+  return steps.map((step, i) => ({
+    sourceText: step.sourceText, targetText: step.tail, unit: step.gain.unit,
+    convertFrom: SOURCES[step.source], convertRatio: step.gain.value,
+    convertInitialBase: null, convertDefaultBase: null, convertCap: cap ? Number(cap[1]) : null,
+    tier: { profession: counts[1], count: people[i] },
+  }))
+}
+
+// “每 N 点精通，结算原异常的 R%”→ 每 N 点增加 R/100 × 该元素异常倍率 个百分点。
+// 原文按什么顺序列元素就按什么顺序配值，同一比例的不同元素可以合成一个过滤器。
+function readReleaseTable(clauses, index) {
+  const text = clauses[index]
+  if (!/相对(?:于)?原属性异常伤害的比例为每/.test(text)) return null
+  const lead = clauses.slice(0, index).join('，')
+  const rule = /^相对(?:于)?原属性异常伤害的比例为每(\d+(?:\.\d+)?)点((?:初始|局内|局外|最终面板)?(异常掌控|异常精通))(.+)$/.exec(text)
+  if (!rule || !/触发(?:一次|1次)?\[异放\]/.test(lead) || !(Number(rule[1]) > 0)) return []
+  const names = [...lead.matchAll(/(以太|物理|电|火|冰|风)(?:属性)?异常状态/g)].map((m) => m[1])
+  const values = rule[4].split(/[/／、]/)
+  if (!names.length || names.length !== values.length || names.length !== lead.match(/异常状态/g)?.length ||
+      new Set(names).size !== names.length ||
+      !values.every((v) => /^\d+(?:\.\d+)?%$/.test(v))) return []
+  const groups = new Map()
+  for (const [i, name] of names.entries()) {
+    const base = ELEMENT_CONSTANTS[name]?.attributeAnomalyMult
+    if (!(base > 0)) return []
+    const ratio = precise(base * parseFloat(values[i]) / Number(rule[1]))
+    if (!Number.isFinite(ratio)) return []
+    if (!groups.has(ratio)) groups.set(ratio, {
+      sourceText: rule[2], targetText: '异放比例提升', unit: '%', releaseElements: [],
+      convertFrom: SOURCES[rule[3]], convertRatio: ratio,
+      convertInitialBase: null, convertDefaultBase: null, convertCap: null,
+    })
+    groups.get(ratio).releaseElements.push(name)
+  }
+  return [...groups.values()]
+}
+
+// 独立系数与属性加成共用面板单位。仅识别明示的来源和目标，不能从其他招式推断伤害类型。
+function readCoefficient(text) {
+  const match = /^(?:[^%[\]，]{1,18}的)?\[?异化系数\]?(?:为|等于|等同于)(?:自身|装备者)的?((?:初始|局外|局内|最终面板)?(异常精通|异常掌控|攻击力|生命值|防御力|贯穿力))的?(\d+(?:\.\d+)?)%$/.exec(text)
+  if (!match || /敌人|敌方|目标|队友|其他角色/.test(text)) return null
+  return {
+    source: match[2], sourceText: match[1], threshold: null, interval: 1,
+    tail: '异化系数提升', gain: { value: Number(match[3]), unit: '%' },
+  }
+}
+
+function readSkillLevel(text) {
+  const match = /^(.*?(?:提升|提高|增加))(\d+(?:\.\d+)?)(%|点)[*×](普通攻击|特殊技|闪避|支援技|连携技|终结技)(?:的)?技能等级$/.exec(text)
+  if (!match || !targetName(match[1]) || /倍率|上限|每层|护盾|回复生命/.test(text)) return null
+  return {
+    source: '等级', from: SKILL_LEVELS[match[4]], sourceText: match[4] + '技能等级', threshold: null, interval: 1,
+    tail: match[1] + match[2] + match[3], gain: { value: Number(match[2]), unit: match[3] },
   }
 }
 
@@ -280,8 +364,19 @@ function makeConversion(step, entry, compact, nextSentence, absorbed, unresolved
   const capText = multiple ? entry.capText : inline ?? following
   let cap = capFromText(capText ?? '', { target, gain, step, ratio })
   let maximum = null
+  let grantedToTeam = false
   if (!multiple) {
-    if (cap && !inline) absorbed.add(index + 1)
+    const adjacent = nextSentence.replace(/\s/g, '').replace(/％/g, '%')
+    const trailingTime = compact.slice(index + 1).every((part) => /^(?:效果)?持续[\d.]+秒$|刷新持续时间/.test(part))
+    if (!cap && trailingTime && /^(?:该|此)效果提供的/.test(adjacent) &&
+      !/[，,]/.test(adjacent) && targetName(adjacent) === targetName(target)) {
+      cap = capFromText(adjacent, { target, gain, step, ratio })
+    }
+    if (cap && index + 2 === compact.length && /为全队(?:角色|代理人)?提供/.test(adjacent)) {
+      const end = capFromMaximum(adjacent, target, step, ratio)
+      grantedToTeam = end?.value === cap.value && targetName(target) === targetName(adjacent)
+    }
+    if (cap && !inline && !trailingTime) absorbed.add(index + 1)
     if (!cap && !inline && CAP.test(following) && !following.includes('每')) unresolved.add(index + 1)
     if (!cap) {
       const rest = index === compact.length - 1
@@ -306,7 +401,7 @@ function makeConversion(step, entry, compact, nextSentence, absorbed, unresolved
   const unsupported = (targetName(target) === '冲击力' && gain.unit === '点') ||
     (/^(?:异常掌控|异常精通|贯穿力)$/.test(targetName(target)) && gain.unit === '%')
   return {
-    convertFrom: SOURCES[step.source],
+    convertFrom: step.from ?? SOURCES[step.source],
     convertInitialBase: step.missingBase ? '无法提取' : step.threshold,
     convertDefaultBase: null,
     convertRatio: !Number.isFinite(ratio) || step.interval <= 0 || nonLinear || step.percentMismatch ||
@@ -315,13 +410,37 @@ function makeConversion(step, entry, compact, nextSentence, absorbed, unresolved
     totalCap: total && !invalid ? cap.value : null,
     maximumGain: maximum?.value ?? null,
     targetText: target,
+    ...(grantedToTeam ? { grantedToTeam } : {}),
+    ...(entry.holder ? { holder: entry.holder } : {}),
+    ...(step.namedMultiplier ? { namedMultiplier: step.namedMultiplier } : {}),
     unit: gain.unit,
     sourceText,
   }
 }
 
+// “每 N 点…，非[职业]角色…时，…；[职业]角色…时，…”。
+// 只有互补职业、相同触发条件、两边各自给出数值及上限时，后者才能省略来源和步长。
+const RECIPIENT = /^(非?)\[([^\]]+)\](?:角色|代理人)(造成[^，\d]+伤害时)$/
+function professionBranch(compact, index, prior) {
+  const current = RECIPIENT.exec(compact[index])
+  if (!current || !Object.values(PROFESSION_ID_LABELS).includes(current[2])) return null
+  const target = compact[index + 1] ?? ''
+  const gain = readBenefit(target)
+  if (!gain || !targetName(target) || !CAP.test(compact[index + 2] ?? '')) return null
+  if (!index) {
+    const preceding = RECIPIENT.exec(prior.at(-3) ?? '')
+    if (!preceding || preceding[1] === current[1] || preceding[2] !== current[2] || preceding[3] !== current[3] ||
+      !readBenefit(prior.at(-2)) || !CAP.test(prior.at(-1))) return null
+  }
+  const header = index ? compact[index - 1] : prior.at(-4) ?? ''
+  if (!/为全队(?:角色|代理人)?提供增益效果[：:]/.test(header)) return null
+  const step = readStep(header, '')
+  if (!step || step.tail || step.missingBase) return null
+  return { step, target, gain, profession: current[2], exclude: !!current[1], trigger: current[3] }
+}
+
 /** 以原始子句位置为键，保留多目标次序和原文位置，避免改写原文后再猜条件归属。 */
-export function planScalingClauses(clauses, nextSentence = '') {
+export function planScalingClauses(clauses, nextSentence = '', priorClauses = []) {
   const conversions = new Map()
   const groups = new Map()
   const absorbed = new Set()
@@ -329,9 +448,49 @@ export function planScalingClauses(clauses, nextSentence = '') {
   const compact = clauses.map((clause) => clause.replace(/\s/g, '').replace(/％/g, '%'))
   for (const [i, text] of compact.entries()) {
     if (absorbed.has(i) || conversions.has(i) || unresolved.has(i)) continue
+    if (TEAM_COUNT.test(text)) continue
     const previous = compact[i - 1] ?? ''
-    const step = readStep(text, previous) ?? readFraction(text, previous) ?? readLevel(text, previous, compact[i - 2])
+    const following = compact[i + 1] ?? ''
+    if (/^\[(?:核心被动|额外能力)(?:[：:][^\]]+)?\]/.test(text) && /额外(?:获得|提升|提高|增加).+%/.test(text) &&
+        /(?:上限额外|最多提升至)/.test(following)) {
+      // 增量与改写后的上限必须回查原效果。不能把二者拆成独立的固定加成。
+      unresolved.add(i)
+      absorbed.add(i + 1)
+      continue
+    }
+    const branch = professionBranch(compact, i, priorClauses)
+    if (branch) {
+      const entry = { index: i + 1, target: branch.target, gain: branch.gain }
+      const scale = makeConversion(branch.step, entry, compact, nextSentence, absorbed, unresolved, false)
+      scale.grantedToTeam = true
+      scale.recipient = { profession: branch.profession, exclude: branch.exclude, trigger: branch.trigger }
+      if (!i) scale.continuation = true
+      if (i) absorbed.add(i - 1)
+      absorbed.add(i)
+      conversions.set(i + 1, scale)
+      groups.set(i + 1, [{ text: branch.target, scale }])
+      continue
+    }
+    const tiers = readTieredGrants(text, previous, following)
+    const split = tiers ?? readReleaseTable(compact, i)
+    if (split) {
+      if (tiers) absorbed.add(i - 1)
+      if (tiers && /上限|不超过|最多|至多|最高/.test(following)) absorbed.add(i + 1)
+      if (split.length) {
+        conversions.set(i, split[0])
+        groups.set(i, split.map((scale) => ({ text: scale.targetText, scale })))
+      } else {
+        unresolved.add(i)
+      }
+      continue
+    }
+    const step = readStep(text, previous) ?? readFraction(text, previous) ?? readLevel(text, previous, compact[i - 2]) ??
+      readSkillLevel(text) ?? readCoefficient(text)
     if (!step) {
+      if (/(?:提升|增加|提高).+[*×].*等级|(?:提升|提高|增加)至原本的/.test(text)) {
+        unresolved.add(i)
+        continue
+      }
       // 分档、已损生命/敌方面板等不属于单一连续输入。不能把最后一档或所用比例当成固定增益。
       if (/(?:根据|基于|按照|等同于|相当于).+%/.test(text) &&
         /提升|提高|增加|加成/.test(text) && /[/／]|已损|损失|剩余|敌人|敌方|其他角色|取整|分段/.test(text) &&
@@ -344,8 +503,23 @@ export function planScalingClauses(clauses, nextSentence = '') {
     if (step.consumePrevious && (absorbed.has(i - 1) || conversions.has(i - 1))) continue
     const index = step.tail ? i : i + 1
     const benefit = step.tail || compact[index]
+    const multiplier = /^(?:会使|使)?\[([^\]]+)\]的倍率(?:额外)?(?:提升|提高|增加)(\d+(?:\.\d+)?)%$/.exec(benefit ?? '')
+    if (multiplier) {
+      step.namedMultiplier = multiplier[1]
+      step.gain = { value: Number(multiplier[2]), unit: '%' }
+      step.tail = '直伤比例提升' + multiplier[2] + '%'
+    }
     if (!benefit) continue
-    const entries = readSeries(compact, index, step)
+    let entries = readSeries(compact, index, step)
+    // 前一个目标（例如积蓄效率）没有计算字段时，只有明确接续词、同一步长和成对上限才继续。
+    if (!entries && /积蓄效率|获取效率/.test(benefit) && CAP.test(compact[index + 1] ?? '') &&
+        /^(?:还会|同时|并且)使其/.test(compact[index + 2] ?? '') && CAP.test(compact[index + 3] ?? '')) {
+      const holder = /(?:持有|拥有)\[([^\]]+)\](?:效果|状态)的(?:角色|代理人)/.exec(benefit)?.[1]
+      entries = readSeries(compact, index + 2, { ...step, tail: '' })
+      if (holder && entries) for (const entry of entries) entry.holder = holder
+      unresolved.add(index)
+      unresolved.add(index + 1)
+    }
     if (!entries) {
       if (/提升|提高|增加|无视|转化|转换|转为/.test(benefit) && /\d/.test(benefit)) {
         unresolved.add(index)

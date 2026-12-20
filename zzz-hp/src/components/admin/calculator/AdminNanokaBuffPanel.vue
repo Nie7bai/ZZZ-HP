@@ -1159,6 +1159,7 @@ async function simplifyOne(slot: string) {
       kind: kind.value,
       nanokaId: nanokaId.value,
       corePassiveText: items.value.find((entry) => entry.slot === 'core')?.rawText,
+      extraPassiveText: items.value.find((entry) => entry.slot === 'extra')?.rawText,
       items: [
         {
           slot: item.slot,

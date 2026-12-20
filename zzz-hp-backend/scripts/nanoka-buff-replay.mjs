@@ -109,7 +109,13 @@ export function replay(snapshot, parser = simplifyText) {
     for (const obj of agent ? snapshot.agents : snapshot.wengines) {
       const slots = agent ? obj.mindscapeBuffs : [obj.fixedBuffs, ...obj.refinementBuffs]
       const agentSkills = agent ? skills[obj.id] ?? [] : []
-      const corePassiveText = agent ? originalText(slots[0]?.effectBlocks.find((b) => b.name.includes('核心'))?.note) : ''
+      // 与抓取、单条化简一致，只传唯一的同角色原文。多份同名来源不猜，也不传历史效果。
+      const passiveText = (type) => {
+        const blocks = agent ? slots[0]?.effectBlocks.filter((b) => b.name.includes(type)) ?? [] : []
+        return blocks.length === 1 ? originalText(blocks[0].note) : ''
+      }
+      const corePassiveText = passiveText('核心')
+      const extraPassiveText = passiveText('额外能力')
       slots.forEach((slot, i) => slot.effectBlocks.forEach((block, j) => {
         const id = [type, obj.id, i, j].join('/')
         const exclude = (reason) => {
@@ -130,7 +136,7 @@ export function replay(snapshot, parser = simplifyText) {
           text: body,
           selfNames: agent ? [obj.name] : ['装备者', obj.name],
           agentId: agent ? obj.id : '', skills: agentSkills,
-          emberMarkContext: agent ? { profession: obj.profession, skills: agentSkills, corePassiveText } : {},
+          emberMarkContext: agent ? { profession: obj.profession, skills: agentSkills, corePassiveText, extraPassiveText } : {},
         }
         const result = evaluateBlock({ id, primary, input, block, parser })
         result.object = [type, obj.id].join('/')

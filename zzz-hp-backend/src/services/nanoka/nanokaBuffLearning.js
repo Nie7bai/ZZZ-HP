@@ -50,7 +50,9 @@ export function observe(doc) {
   for (const [fragmentIndex, fragment] of doc.fragments.entries()) {
     const pieces = [...fragment.text.matchAll(/[^，]+/g)]
     const clauses = pieces.map((m) => m[0])
-    const { conversions, groups, absorbed, unresolved } = planScalingClauses(clauses)
+    const { conversions, groups, absorbed, unresolved } = planScalingClauses(
+      clauses, doc.fragments[fragmentIndex + 1]?.text, doc.fragments[fragmentIndex - 1]?.text.split('，'),
+    )
     const stacks = planStackClauses(clauses, doc.fragments[fragmentIndex - 1]?.text.split('，'),
       doc.fragments[fragmentIndex + 1]?.text.split('，'))
     let trigger = ''
@@ -67,6 +69,9 @@ export function observe(doc) {
       // 一段原文对应多条结果时暂不从拆解后的单条反推规则，以免比例、上限或固定值串项。
       if (groups.get(index)?.length > 1) continue
       const scale = conversions.get(index)
+      // 这些转换依赖授予关系、角色职业或招式上下文，不能用局部短语当成独立的学习证据。
+      if (scale?.holder || scale?.recipient || scale?.releaseElements || scale?.namedMultiplier ||
+          scale?.tier || scale?.grantedToTeam || /至原本的|异化系数/.test(text)) continue
       const clause = scale?.targetText ?? text
       const ignore = resistance.exec(clause) ?? defense.exec(clause)
       const debuff = weakened.exec(clause)

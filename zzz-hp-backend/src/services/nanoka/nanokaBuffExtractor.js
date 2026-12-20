@@ -138,6 +138,8 @@ export const KEYWORD_PREFIX = '[关键字]'
 /** 采集词表中的独立乘区属性与正式增益字段。 */
 const EMBER_MARK_SCALING_LABEL = '烬痕积攒量提升'
 const INDEPENDENT_ZONE_PERCENT_STATS = {
+  异化系数: 'mutationCoeff',
+  直伤倍率提升: 'directDmgMult',
   烬痕比例: 'custom:emberMarkRatio',
   [EMBER_MARK_SCALING_LABEL]: 'custom:emberMarkAccumulationBonus',
   最终伤害比例: 'custom:finalDamageRatio',
@@ -181,6 +183,8 @@ export const STAT_LABELS = {
   attributeAnomalyCritDmg: '属性异常暴击伤害',
   attributeAnomalyDmgBonus: '属性异常增伤',
   anomalyReleaseDmgBonus: '异放增伤',
+  anomalyReleaseMult: '异放倍率提升',
+  anomalyReleaseMultFactor: '异放倍率修正',
   disorderDmgBonus: '紊乱增伤',
   turbulenceDmgBonus: '乱流增伤',
   anomalyReleaseCritRate: '异放暴击率',
@@ -217,6 +221,8 @@ export const STAT_OPTIONS = [
   '招式增伤',
   '属性异常增伤',
   '异放增伤',
+  '异放倍率提升',
+  '异放倍率修正',
   '乱流增伤',
   '耀变增伤',
   '紊乱增伤',
@@ -383,6 +389,9 @@ export const DURATION_OPTIONS = [NONE, UNABLE]
 const PROFESSIONS = Object.values(PROFESSION_ID_LABELS)
 const beneficiaryProfessionCondition = (profession) => `仅${profession}代理人`
 const PROFESSION_CONDITION_RE = new RegExp(`^仅(${PROFESSIONS.join('|')})代理人$`)
+const countCondition = ({ profession, count }) => '队内' + profession + '恰好' + count + '人'
+const COUNT_CONDITION_RE = new RegExp('^队内(' + PROFESSIONS.join('|') + ')恰好([123])人$')
+const SINGLE_COUNT = /^(?:若|当)?(?:队伍中|队伍内|队内)\[?([^\]]{2})\]?(?:角色|代理人)(?:数量|人数)(?:为|是)([123])(?:人|名)?时$/
 const LEGACY_MANUAL_STATE_CONDITION = '状态需手动启用'
 const SITUATION_CONDITION_RE =
   /^(?:当|若|在)?(?:攻击(?:处于)?|(?:敌人|目标)处于)?(非失衡|失衡)(?:期|状态下?|状态期间)?(?:的?(?:敌人|目标))?(?:时|期间)?$/
@@ -395,7 +404,7 @@ function readApplySituationCondition(value) {
 }
 
 function isSupportedCondition(value) {
-  return PROFESSION_CONDITION_RE.test(value) || readApplySituationCondition(value) !== null
+  return PROFESSION_CONDITION_RE.test(value) || COUNT_CONDITION_RE.test(value) || readApplySituationCondition(value) !== null
 }
 
 /** 条件列表按正式增益字段提供可编辑选项。 */
@@ -404,6 +413,7 @@ export const CONDITION_OPTIONS = [
   '攻击失衡敌人时',
   '攻击非失衡敌人时',
   ...PROFESSIONS.map(beneficiaryProfessionCondition),
+  ...PROFESSIONS.flatMap((profession) => [1, 2, 3].map((count) => countCondition({ profession, count }))),
   UNABLE,
 ]
 
@@ -644,19 +654,23 @@ export function readDurationInfo(text) {
 
 const CONVERT_VERB_RE = /转化|转换为|换算为|转为/
 
-function scalingParts({ sourceText, ...parts }) {
+function scalingParts({ sourceText, targetText, unit, convertFrom, convertInitialBase, convertDefaultBase,
+  convertRatio, convertCap, totalCap, maximumGain, releaseElements }) {
   return {
-    ...parts,
-    convertPanelSource: readPanelSource(sourceText),
-    fromLabel: CONVERT_FROM_LABELS[parts.convertFrom] ?? '',
+    targetText, unit, convertFrom, convertInitialBase, convertDefaultBase, convertRatio, convertCap, totalCap, maximumGain,
+    ...(releaseElements ? { releaseElements } : {}),
+    convertPanelSource: readPanelSource(sourceText, convertFrom),
+    fromLabel: CONVERT_FROM_LABELS[convertFrom] ?? '',
     reason: '',
   }
 }
 
-function readPanelSource(text) {
+function readPanelSource(text, from) {
   if (/手动|自行设置/.test(text)) return 'manual'
   if (/最终面板|局内|最终值/.test(text)) return /局外|初始/.test(text) ? UNABLE : 'final'
-  return 'external'
+  if (/局外|初始/.test(text) || from === 'level') return 'external'
+  // 未标明的普通属性默认读取局内转模前面板，并在生成效果时提示核对。
+  return 'final'
 }
 
 export function isConvertClause(text) {
@@ -689,7 +703,7 @@ export function readConvertParts(text) {
 
   const convertFrom = readScalingSource(before) ?? UNABLE
 
-  const convertPanelSource = readPanelSource(before)
+  const convertPanelSource = readPanelSource(before, convertFrom)
 
   // 比例：取「转化」后面**第一个**数值（`1点攻击力转化为1.5点生命值` → 1.5）；
   // 「上限 / 基础值」那两个数字不算比例，先剔掉。
@@ -1330,7 +1344,7 @@ function extractThresholds(text) {
 
 /** 条件句判定：阈值句恒为条件；`…时/后/期间` 且（去掉自身名后）无数字时也是条件 */
 function isConditionOnly(text, selfNames = []) {
-  if (STACK_GATE.test(text)) return true
+  if (STACK_GATE.test(text) || SINGLE_COUNT.test(text)) return true
   if (extractThresholds(text).length) return true
   if (!CONDITION_TAIL_RE.test(text) && !TEAMMATE_REQUIREMENT_RE.test(text)) return false
   return gainNumbers(numberSafeText(text, selfNames)).length === 0
@@ -1883,6 +1897,12 @@ export function classifyConditions({ conditions = [], statValue = '', isConvert 
       absorbed.push(text)
       continue
     }
+    const counts = SINGLE_COUNT.exec(text)
+    if (counts && PROFESSIONS.includes(counts[1])) {
+      const label = countCondition({ profession: counts[1], count: counts[2] })
+      if (!kept.includes(label)) kept.push(label)
+      continue
+    }
     if (isSupportedCondition(text)) {
       if (!kept.includes(text)) kept.push(text)
       continue
@@ -1912,6 +1932,9 @@ function stateLabelNames(labels) {
 }
 
 function readStateUse(clause, knownNames) {
+  if (/^(?:该|此)(?:效果|状态)(?:会|将)?提供/.test(clause)) return { names: [], effectText: clause }
+  const providing = /^\[([^\]]+)\](?:效果|状态)(?:会|将)?提供(?:等同于|相当于)/.exec(clause)
+  if (providing && knownNames.has(providing[1])) return { names: [providing[1]], effectText: clause }
   const match = STATE_USE_RE.exec(clause)
   if (!match || (match.groups.plain && !knownNames.has(match.groups.plain))) return null
   const { labels, plain, effectText: remainder } = match.groups
@@ -1953,6 +1976,20 @@ function resolveStateGrant(grants, names, sentenceIndex) {
     return { resolution: 'ambiguous', grant: null }
   }
   return { resolution: 'linked', grant }
+}
+
+// 省略主语的“还会使其…”只能从明确、唯一的同名状态授予中取得受益范围。
+function resolveHolderGrant(name, localGrants, coreText, currentText) {
+  const grants = localGrants.filter((grant) => grant.names.includes(name))
+  if (coreText && coreText !== currentText) {
+    for (const unit of splitUnits(coreText)) {
+      for (const clause of unit.clauses) {
+        const grant = readStateGrant(clause, new Set([name]))
+        if (grant?.names.includes(name)) grants.push(grant)
+      }
+    }
+  }
+  return grants.length === 1 && grants[0].teamTarget ? grants[0] : null
 }
 
 function readInlineSkillTrigger(clause) {
@@ -2448,6 +2485,96 @@ function resolveTotalCaps(effects) {
   }
 }
 
+// “额外获得 X% 的提升，最多提升至 Y”中的 Y 是新总上限。要求相同状态、来源、
+// 取值层、目标和门槛，且只存在一项有上限的转模。任一条件缺失时保留原文待核对。
+function readRaisedCap({ clause, following, context, selfNames, agentId, skills }) {
+  const match = /^\[核心被动(?:[：:][^\]]+)?\]提供的\[([^\]]+)\](?:效果|状态)?(?:将)?额外获得(.+%)的提升$/.exec(clause)
+  const limit = /^(?:该|此)效果提供的(攻击力|防御力|生命值|异常精通|异常掌控|贯穿力)最多提升至(\d+(?:\.\d+)?)点$/.exec(following)
+  const text = context.corePassiveText
+  if (!match || !limit || !text) return []
+  const [step] = planScalingClauses(['提供' + match[2] + '的' + limit[1] + '提升']).conversions.values()
+  if (!step || !(step.convertRatio > 0)) return []
+  const added = scalingParts(step)
+  const units = splitUnits(text)
+  const grants = units.filter((unit) => unit.clauses.some((c) => readStateGrant(c)?.names.includes(match[1])))
+  if (grants.length !== 1) return []
+  const { effects } = extractKeywordEffects({ text, selfNames, agentId, skills })
+  const selected = effects.filter((item) => item.sentence.includes(limit[1]) && item.convert)
+  if (selected.length !== 1) return []
+  const [item] = selected
+  const c = item.convert
+  const ref = units.indexOf(grants[0])
+  if (item.unitIndex !== ref + 1 || !/^(?:该|此)效果提供/.test(item.sentence) ||
+      c.convertFrom !== added.convertFrom || c.convertPanelSource !== added.convertPanelSource ||
+      c.convertInitialBase != null || c.totalCap != null || !Number.isFinite(c.convertCap) ||
+      c.convertCap >= Number(limit[2]) || item.slots.unit !== '点' || !item.recorded ||
+      !item.anchors.ok || item.anchors.skillTargets.length || !mapKeywordsToEffect(item).ok) return []
+  item.convert = { ...added, convertCap: Number((Number(limit[2]) - c.convertCap).toPrecision(12)) }
+  item.reviewReasons.push('仅增加新旧上限的差额，需与同名状态一起启用并核对受益角色')
+  return [item]
+}
+
+// “提升至原本的 X%”只增加差额。引用只读同一份采集中的原文，绝不读取历史增益。
+// 每级最多回查一次：影画 → 额外能力 → 核心被动。核心被动不再向外查找。
+function readPassiveIncrease({ clause, context, selfNames, agentId, skills }) {
+  const match = /^(?:从)?\[(核心被动|额外能力)(?:[：:][^\]]+)?\](?:中)?(.+?)(?:提升|提高|增加)至原本的(\d+(?:\.\d+)?)%$/.exec(clause)
+  if (!match) return null
+  const [, slot, subject, percent] = match
+  const extra = slot === '额外能力'
+  const text = extra ? context.extraPassiveText : context.corePassiveText
+  const delta = (Number(percent) - 100) / 100
+  if (!text || !Number.isFinite(delta) || delta <= 0 || /每层|倍率|上限|持续时间/.test(subject)) return []
+  const combined = /^属性异常伤害(?:和|与|及|、)\[?紊乱\]?伤害(?:增益)?效果$/.test(subject)
+  const generic = /^(?:获得的)?增益效果$/.test(subject)
+  const stat = detectStatKeyword(subject)
+  if (!generic && !combined && (!stat || /[、和与及或\[\]]/.test(subject))) return []
+  const base = extractKeywordEffects({
+    text, selfNames, agentId, skills,
+    emberMarkContext: extra ? { corePassiveText: context.corePassiveText } : {},
+  })
+  const candidates = base.effects.filter((item) => {
+    if (generic) return true
+    if (combined) return /^(?:属性异常|异放|乱流|耀变|紊乱)增伤$/.test(item.slots.stat)
+    return item.slots.stat === stat
+  })
+  // 允许同一效果的固定项与转模项，以及同一合集拆出的独立属性。不同来源或多组同类值不合并。
+  const scales = candidates.filter((item) => item.convert)
+  const ref = scales[0]
+  if (!ref) return []
+  if (combined) {
+    const targets = COLLECTION_FANOUT_RULES.find((rule) => rule.id === 'attribute-damage').targets
+    const expected = new Set([...targets.map((target) => target.stat), '紊乱增伤'])
+    if (scales.length !== expected.size || scales.some((item) => !expected.has(item.slots.stat))) return []
+  } else if (scales.length !== 1) return []
+  const distinctParts = new Set()
+  for (const item of candidates) {
+    const { slots, convert } = item
+    // 没有数值的引导句（“根据生命值提高暴击率”）不产生第二份增量。
+    if (!convert && slots.value === UNABLE && !/\d/.test(item.sentence)) continue
+    const key = [slots.stat, slots.action].join('/')
+    if (distinctParts.has(key) || item.unitIndex !== ref.unitIndex || item.stackMax || slots.stacks !== NONE ||
+        !item.recorded || !item.anchors.ok || item.anchors.skillTargets.length || convert?.tier ||
+        !mapKeywordsToEffect(item).ok || (!convert && (!Number.isFinite(slots.value) || slots.value <= 0)) ||
+        (!combined && slots.stat !== ref.slots.stat)) return []
+    if (['target', 'elements', 'conditions', 'scope', 'teammateProfessions', 'unit'].some((name) =>
+      JSON.stringify(slots[name]) !== JSON.stringify(ref.slots[name]))) return []
+    distinctParts.add(key)
+  }
+  const amount = (value) => Number((value * delta).toPrecision(12))
+  return candidates.filter((item) => item.convert || Number.isFinite(item.slots.value)).map((item) => {
+    const copy = structuredClone(item)
+    if (copy.convert) {
+      const c = copy.convert
+      c.convertRatio = amount(c.convertRatio)
+      if (c.convertCap != null) c.convertCap = amount(c.convertCap)
+      // 原效果已拆分过合计上限，不能在影画里再次扣除固定部分。
+      c.totalCap = c.maximumGain = null
+    } else copy.slots.value = amount(copy.slots.value)
+    copy.reviewReasons.push('仅计算' + slot + '原效果的新增部分，需与原效果一起启用并核对触发条件')
+    return copy
+  })
+}
+
 /** 机制句（**没有数值**时 → 废原文）：无敌 / 抗打断 / 段数衔接 / 状态与次数… */
 const MECHANISM_PATTERNS = [
   /无敌/,
@@ -2525,8 +2652,13 @@ export function extractKeywordEffects({
       return
     }
     const unitText = unit.clauses.join('，')
+    const priorUnit = units[unitIndex - 1]?.text ?? ''
+    let criticalGrant = false
+    let assaultGrant = false
     const clauses = unit.clauses.map((clause) => clause.replace(/％/g, '%').replace(/(\d)\s+(?=[点%秒层])/g, '$1'))
-    const { groups: scalingGroups, absorbed, unresolved } = planScalingClauses(clauses, units[unitIndex + 1]?.text)
+    const { groups: scalingGroups, absorbed, unresolved } = planScalingClauses(
+      clauses, units[unitIndex + 1]?.text, units[unitIndex - 1]?.clauses,
+    )
     const stacks = planStackClauses(clauses, units[unitIndex - 1]?.clauses, units[unitIndex + 1]?.clauses)
     const byClause = new Map()
     const unitEffects = []
@@ -2536,6 +2668,21 @@ export function extractKeywordEffects({
     for (const [clauseIndex, rawClause] of clauses.entries()) {
       if (absorbed.has(clauseIndex) || stacks.absorbed.has(clauseIndex) || STACK_RATE.test(rawClause)) continue
       if (unresolved.has(clauseIndex)) {
+        const reference = { clause: rawClause, following: clauses[clauseIndex + 1], context: emberMarkContext, selfNames, agentId, skills }
+        const increments = readPassiveIncrease(reference) ?? (/额外获得/.test(rawClause) ? readRaisedCap(reference) : null)
+        if (increments) {
+          if (!increments.length) pushWaste(rawClause, '引用原效果不唯一或缺少可核对的转模原文，不能按固定百分比计算')
+          for (const item of increments) {
+            Object.assign(item, { id: origin + '#' + effects.length, index: effects.length, origin,
+              unitIndex, unitText, sentence: rawClause, inherited: null })
+            effects.push(item)
+            unitEffects.push(item)
+            lastEffect = item
+          }
+          if (increments.length) byClause.set(clauseIndex, increments)
+          pending = []
+          continue
+        }
         pushWaste(rawClause, '转模增量、单位或上限无法唯一配对，需人工核对')
         pending = []
         continue
@@ -2545,6 +2692,14 @@ export function extractKeywordEffects({
       let clause = rawClause.trim()
       if (!clause) continue
 
+      const critContext = /(属性异常伤害|\[强击\]伤害)(?:时)?(?:有概率|可以|能够)触发暴击/.exec(clause)
+      if (critContext) {
+        criticalGrant = true
+        assaultGrant = critContext[1].startsWith('[')
+      } else if (criticalGrant && /^(?:此外|另外|同时|若|当|进入|触发|发动|自身|全队)/.test(clause) &&
+        !/大于|高于|超[过出]|该效果/.test(clause)) {
+        criticalGrant = assaultGrant = anomalyContext = false
+      }
       const stateGrant = readStateGrant(clause, referencedStateNames)
       if (stateGrant) {
         const triggerConditions = [prefix, ...pending, stateGrant.trigger].filter(Boolean)
@@ -2556,7 +2711,7 @@ export function extractKeywordEffects({
         stateReferences[unitIndex].push({ kind: 'grant', names, text: rawClause, clauseIndex, trigger })
         prefix = ''
         pending = []
-        anomalyContext = false
+        criticalGrant = assaultGrant = anomalyContext = false
         stateUseContext = null
         continue
       }
@@ -2631,6 +2786,11 @@ export function extractKeywordEffects({
       }
 
       // 5) 强负信号（资源 / 倍率 / 回血 / 周期伤害…）→ 废原文
+      if (!planned && /^\[[^\]]+\](?:最多|至多|最高)使.+(?:提升|提高|增加)[\d.]+[%点]$/.test(clause) &&
+          effects.some((e) => e.perStack && e.unitText.includes(clause.split(']')[0] + ']'))) {
+        pushWaste(rawClause, '已叠层效果的合计上限，不能当作独立固定增益')
+        continue
+      }
       const hardSkip = HARD_SKIP_RULES.find((rule) => rule.re.test(clause))
       if (hardSkip) {
         pushWaste(clause, hardSkip.reason)
@@ -2699,6 +2859,11 @@ export function extractKeywordEffects({
       let emittedInClause = false
 
       for (const { text: group, scale: scaling } of groups) {
+        const release = scaling?.releaseElements
+        const releaseFactor = /^该伤害比例额外(?:提升|增加|提高)\d+(?:\.\d+)?%$/.test(group) &&
+          lastEffect?.unitIndex === unitIndex - 1 && Boolean(lastEffect.convert?.releaseElements)
+        const namedDamage = scaling && /^\[([^\]]+)\]效果造成的伤害(?:额外)?(?:提升|增加|提高)/.exec(group)
+        const combinedAnomaly = scaling && /所有属性异常伤害(?:和|与|及|、)\[?紊乱\]?伤害/.test(group)
         const skillLimits = detectBenefitingSkills(group, pending)
         const contextText = [prefix, ...pending, group].join('，')
         const damageName = group.replace(BRACKETED_SKILL_TITLE_RE, '')
@@ -2706,12 +2871,44 @@ export function extractKeywordEffects({
         const anchorInfo = resolveSkillAnchors({
           limits: skillLimits, agentId, skills, damageType: SCOPE_SLOT_TO_ID[damageName],
         })
+        const namedTarget = scaling?.namedMultiplier ?? namedDamage?.[1]
+        if (namedTarget) {
+          const names = skills.filter((item) => agentId && item.agentId === agentId &&
+            normalizeSkillName(item.name) === normalizeSkillName(namedTarget) && item.damageType === 'normal')
+          if (names.length === 1) {
+            anchorInfo.labels.push(names[0].name)
+            anchorInfo.skillTargets.push({ kind: 'skill', skillId: names[0].id })
+          } else {
+            anchorInfo.ok = false
+            anchorInfo.pendingTargets.push({ name: namedTarget, candidateSkillIds: names.map((item) => item.id) })
+            anchorInfo.reason = '效果对应的伤害招式不唯一，请核对'
+          }
+        }
+        if (release) {
+          // 原文明示一个唯一招式、且该角色同时存在唯一的异放条目时，保留触发招式和对应伤害。
+          const named = detectSkillLimits(unitText).filter((item) => item.title)
+          const local = skills.filter((s) => s.agentId && s.agentId === agentId)
+          const triggers = named.length === 1 ? local.filter((s) =>
+            normalizeSkillName(s.name) === normalizeSkillName(named[0].title) && skillTypesSatisfy(s.skillTypes, named[0].skillType)) : []
+          const releases = local.filter((s) => s.damageType === 'anomalyRelease')
+          if (triggers.length === 1 && releases.length === 1) {
+            for (const skill of [...triggers, ...releases]) {
+              anchorInfo.labels.push(skill.name)
+              anchorInfo.skillTargets.push({ kind: 'skill', skillId: skill.id })
+            }
+          }
+        }
         const groupIsConvert = planned ? Boolean(scaling) : isConvert
         const convertParts = scaling ? scalingParts(scaling) : groupIsConvert ? readConvertParts(contextText) : null
-        const rawStatKeyword = groupIsConvert
-          ? detectStatKeyword(convertParts?.targetText ?? group) || detectStatKeyword(group) ||
-            (scaling && /(?:提升|提高|增加).+伤害$/.test(group) ? '增伤' : '')
-          : detectStatKeyword(group)
+        const rawStatKeyword = release ? '异放倍率提升'
+          : releaseFactor ? '异放倍率修正'
+          : scaling?.namedMultiplier ? '直伤倍率提升'
+          : namedDamage ? '招式增伤'
+          : combinedAnomaly ? '属性异常增伤'
+          : groupIsConvert
+            ? detectStatKeyword(convertParts?.targetText ?? group) || detectStatKeyword(group) ||
+              (scaling && /(?:提升|提高|增加).+伤害$/.test(group) ? '增伤' : '')
+            : detectStatKeyword(group)
         // 「（失衡状态下）受到的伤害提升」：属失衡易伤家族 → 只有在**失衡**在作用域里时才这么判；
         // 否则按「游戏描述坑」当**增伤**（`增伤`）处理（用户 2026-10-16 纠正）。
         const damageTakenPhrase = /(?:受到的伤害|受到伤害)(?:提升|增加|提高|降低|减少|下降)/.test(group)
@@ -2750,7 +2947,7 @@ export function extractKeywordEffects({
         // 异常语境（用户 2026-10-16）：**本句**出现过「（属性）异常伤害 / 异常暴击」（含同句前面的子句，
         // 以及后面用「该效果」指代的情况）→ 暴击率 / 暴击伤害 / 增伤落**异常区**
         // （attributeAnomalyCritRate / attributeAnomalyCritDmg / attributeAnomalyDmgBonus）。
-        const anomalyInScope = anomalyContext || ANOMALY_MARK_RE.test(group)
+        const anomalyInScope = anomalyContext || ANOMALY_MARK_RE.test(group) || criticalGrant
         if (anomalyInScope && ANOMALY_STAT_MAP[stat.value]) {
           stat = { value: ANOMALY_STAT_MAP[stat.value], source: stat.source }
         }
@@ -2769,8 +2966,13 @@ export function extractKeywordEffects({
               }
             : null
         // 招式标题里的词不参与伤害类型判断。
-        const scopeValue = stat.value === SHARPEN_CRIT_DMG_LABEL
-          ? '锐化'
+        const referencedCrit = scaling && /该效果的暴击(?:率|伤害)/.test(group) &&
+          !unitEffects.length && lastEffect?.unitIndex === unitIndex - 1 &&
+          /触发\[异放\]时有概率触发暴击/.test(priorUnit) && /^异放暴击/.test(lastEffect.slots.stat)
+        const dedicated = release || releaseFactor || combinedAnomaly || scaling?.namedMultiplier || stat.value === '异化系数'
+        const scopeValue = dedicated ? NONE
+          : referencedCrit ? '异放'
+          : stat.value === SHARPEN_CRIT_DMG_LABEL ? '锐化'
           : detectScope(contextText.replace(BRACKETED_SKILL_TITLE_RE, ''))
         let scope = {
           value: scopeValue,
@@ -2804,11 +3006,12 @@ export function extractKeywordEffects({
         // 元素**统一走元素槽**（用户 2026-10-16 二次确认）：单元素也写 `属性=增伤 / 元素=火`
         // → `elementFilter=['火']`；不再有「属性=火属性伤害」这第二种写法（旧字样仍能被识别，
         // 见 `STAT_TABLE` 里的别名与下面的 `ELEMENT_STAT_RE` 兜底）。多元素同样只出一条。
-        let elements = detectElements(group)
+        let elements = release ? [...release] : detectElements(group)
         if (!elements.length && stat.source === 'inherited' && BACKREF_RE.test(group)) {
           elements = inheritedSlots?.elements?.filter((element) => ELEMENTS.includes(element)) ?? []
         }
-        if (anomalyInScope && !elements.length && /\[?强击\]?伤害/.test(contextText) && /^属性异常暴击/.test(stat.value)) {
+        if (anomalyInScope && !elements.length && (assaultGrant || /\[?强击\]?伤害/.test(contextText)) &&
+          /^属性异常暴击/.test(stat.value)) {
           elements = ['物理']
         }
         const elementStatMatch = ELEMENT_STAT_RE.exec(String(stat.value))
@@ -2830,7 +3033,13 @@ export function extractKeywordEffects({
           group, selfNames, inherited?.unitIndex === unitIndex || isReference ? inheritedSlots?.target : '',
           stat.value, stateContext ? contextText : unitText, prevTarget,
         )
-        const inheritedGrant = stateContext?.grant
+        // 异化系数在现有计算引擎中作用于全队的异常伤害乘区。
+        if (stat.value === '异化系数') target = { value: '全队', source: 'implicit' }
+        if (scaling?.grantedToTeam && target.source !== 'literal') target = { value: '全队', source: 'inherited' }
+        if (scaling && /^受到的?\[/.test(group) && /(?:敌方|敌人).*(?:被施加|受到)/.test(unitText) &&
+          target.source !== 'literal') target = { value: '全队', source: 'inherited' }
+        const holderGrant = scaling?.holder && resolveHolderGrant(scaling.holder, stateGrants, emberMarkContext.corePassiveText, text)
+        const inheritedGrant = holderGrant || stateContext?.grant
         const inheritsStateTarget = target.source !== 'literal' && inheritedGrant?.teamTarget
         if (inheritsStateTarget) target = { value: '全队', source: 'inherited' }
         if (stateContext && stateContext.resolution !== 'linked' && target.value === NONE) {
@@ -2839,8 +3048,13 @@ export function extractKeywordEffects({
         const object = detectObject(group, action.value, inheritedSlots?.object)
 
         // 条件分类（按句 + 按属性）：同义反复丢弃 / 能表达的保留 / 落不到字段写「无法提取」
+        const recipient = scaling?.recipient
+        const beneficiary = recipient && !recipient.exclude ? recipient.profession : /全队\[([^\]]+)\](?:角色|代理人)/.exec(group)?.[1]
         const conditionInfo = classifyConditions({
           conditions: conditionList([
+            beneficiary && PROFESSIONS.includes(beneficiary) ? beneficiaryProfessionCondition(beneficiary) : '',
+            recipient ? UNABLE : '',
+            scaling?.tier ? countCondition(scaling.tier) : '',
             inheritsStateTarget && inheritedGrant.profession
               ? beneficiaryProfessionCondition(inheritedGrant.profession)
               : '',
@@ -2882,7 +3096,8 @@ export function extractKeywordEffects({
 
         const prior = unitEffects.at(-1)
         // 逐级增长指回紧邻的固定项，不能丢失该项所属的触发条件。
-        if (scaling?.convertFrom === 'level' && scaling.level && prior && !prior.convert &&
+        if ((scaling?.level || (scaling?.totalCap != null && /增伤效果额外|该(?:增益)?效果额外/.test(group))) &&
+          prior && !prior.convert && checkedSlots.target === prior.slots.target &&
           prior.slots.stat === checkedSlots.stat && prior.slots.unit === checkedSlots.unit && !pending.length) {
           for (const key of ['target', 'elements', 'conditions', 'teammateProfessions']) checkedSlots[key] = prior.slots[key]
           target.source = 'inherited'
@@ -2909,9 +3124,26 @@ export function extractKeywordEffects({
         if (/攻击力（局外）/.test(stat.value) && !/局外|初始/.test(group)) {
           reviewReasons.push('百分比攻击力未注明局内外，请核对')
         }
+        if (recipient) {
+          // 选定职业、排除职业及动态元素是不同条件。无法完整模拟的分支不能默认常驻。
+          checkedSlots.enabledDefault = '关闭'
+          reviewReasons.push((recipient.exclude ? '非' : '') + recipient.profession + '角色' + recipient.trigger +
+            '生效，需确认职业和属性后手动启用')
+        }
+        if (scaling && /^(?:该|此)效果提供/.test(rawClause) && /下一位(?:代理人|角色)/.test(priorUnit)) {
+          checkedSlots.enabledDefault = '关闭'
+          reviewReasons.push('仅下一位入场角色获得此增益，请确认受益对象后启用')
+        }
+        if (scaling?.holder) reviewReasons.push(holderGrant
+          ? '沿用同名状态的全队授予范围，请核对状态覆盖情况'
+          : '原文指向状态持有者，缺少唯一的全队授予说明，请核对受益对象')
         if (scaling?.continuation) reviewReasons.push('与前项共用转模来源和步长，请核对作用范围')
-        if (scaling && !/初始|局内|局外|最终|手动/.test(scaling.sourceText)) {
-          reviewReasons.push('转模来源未注明取值层，请核对')
+        if (scaling && stat.value === '异化系数') reviewReasons.push('按全队异常伤害的独立系数计算，请核对适用范围')
+        if (release) reviewReasons.push('按原文元素顺序和公共异常倍率折算，请核对触发招式及独立倍率修正')
+        if (scaling?.tier) reviewReasons.push('仅队内' + scaling.tier.profession + '角色恰好' + scaling.tier.count + '人时生效')
+        if (groupIsConvert && convertParts.convertPanelSource === 'final' &&
+          !/^skillLevel/.test(convertParts.convertFrom) && !/局内|最终/.test(scaling?.sourceText ?? contextText)) {
+          reviewReasons.push('转模来源未注明取值层，默认读取局内转模前面板，请核对')
         }
         if (inheritedGrant?.duration) {
           checkedSlots.duration = formatDuration(inheritedGrant.duration, 'literal')
@@ -2977,13 +3209,22 @@ export function extractKeywordEffects({
         //    合集信息只进抽取结果与界面，**写入库前剔除、不进结算**。
         const fanOut = planCollectionFanOut({
           effect,
-          clauseText: group,
+          clauseText: criticalGrant && !assaultGrant && /^属性异常暴击/.test(stat.value) ? stat.value : group,
           statKeyword: stat.value,
           effectsLength: effects.length,
         })
+        if (combinedAnomaly && fanOut.length > 1) {
+          fanOut.push({
+            ...effect, id: origin + '#' + (effects.length + fanOut.length), index: effects.length + fanOut.length,
+            slots: { ...effect.slots, stat: '紊乱增伤', scope: NONE },
+            sources: { ...effect.sources, stat: 'literal', scope: 'literal' },
+          })
+        }
         if (fanOut.length > 1) {
           let pushedInClause = false
           for (const item of fanOut) {
+            if (item.convert) item.convert = { ...item.convert }
+            item.reviewReasons = [...item.reviewReasons]
             const itemMappable = checkKeywordMappable({
               slots: item.slots,
               text: `${unitText}，${group}`,
@@ -3080,6 +3321,8 @@ const STAT_TABLE = {
   招式增伤: { '%': 'skillDmgBonus', 点: 'skillDmgBonus' },
   属性异常增伤: { '%': 'attributeAnomalyDmgBonus', 点: 'attributeAnomalyDmgBonus' },
   异放增伤: { '%': 'anomalyReleaseDmgBonus', 点: 'anomalyReleaseDmgBonus' },
+  异放倍率提升: { '%': 'anomalyReleaseMult' },
+  异放倍率修正: { '%': 'anomalyReleaseMultFactor' },
   乱流增伤: { '%': 'turbulenceDmgBonus', 点: 'turbulenceDmgBonus' },
   耀变增伤: { '%': 'radianceDmgBonus', 点: 'radianceDmgBonus' },
   紊乱增伤: { '%': 'disorderDmgBonus', 点: 'disorderDmgBonus' },
@@ -3506,6 +3749,10 @@ export function mapKeywordsToEffect(keyword = {}) {
 
   // —— 转模专用槽位
   const convert = isConvert ? (isPlainObject(keyword.convert) ? keyword.convert : {}) : null
+  const tiers = conditionTexts.map((text) => COUNT_CONDITION_RE.exec(text)).filter(Boolean)
+  if (tiers.length > 1) unmapped.push('一条增益只能指定一个队内职业人数档，请拆分或核对')
+  const [tier] = tiers
+  if (tier) steps.push(tier[0] + ' → 仅启用对应人数档')
   const unableConvert = isConvert ? unableConvertSlots(convert) : []
   if (isConvert) {
     if (unableConvert.length) {
@@ -3622,8 +3869,8 @@ export function mapKeywordsToEffect(keyword = {}) {
         applySituation,
         applyProfession,
         teammateProfessions,
-        teamProfession: null,
-        teamProfessionValues: null,
+        teamProfession: tier?.[1] ?? null,
+        teamProfessionValues: tier ? [1, 2, 3].map((n) => n === Number(tier[2]) ? (isConvert ? 0 : effectValue) : null) : null,
         teamProfessionMinCount: null,
         elementFilter,
         kind,
@@ -3844,6 +4091,7 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, agent = nul
   const passive = pickMaxPassiveLevel(detail.passive)
   const emberMarkContext = {
     corePassiveText: cleanNanokaText(passive?.desc?.[0], termNames),
+    extraPassiveText: cleanNanokaText(passive?.desc?.[1], termNames),
     profession: agent?.profession,
     skills,
   }

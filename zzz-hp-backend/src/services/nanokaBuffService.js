@@ -1210,7 +1210,7 @@ export async function extractBuffItems({ kind, nanokaId, meta, detail, termNames
  * 「化简」（阶段一）：把（可能被编辑过的）原文重跑阶段1 → 关键字。
  * 纯计算 + 只读锚点；**不写库、不联网**。
  */
-export async function simplifyBuffTexts({ kind, nanokaId, items = [], corePassiveText = '' } = {}) {
+export async function simplifyBuffTexts({ kind, nanokaId, items = [], corePassiveText = '', extraPassiveText = '' } = {}) {
   const normalizedKind = kind === 'wengine' ? 'wengine' : 'agent'
   const list = Array.isArray(items) ? items : []
   const agentId = normalizedKind === 'agent' ? String(list[0]?.agentId ?? nanokaId ?? '') : ''
@@ -1218,6 +1218,7 @@ export async function simplifyBuffTexts({ kind, nanokaId, items = [], corePassiv
   const agent = (buffs.agents ?? []).find((candidate) => String(candidate.id) === agentId)
   const emberMarkContext = {
     corePassiveText: list.find((item) => item?.slot === 'core')?.rawText ?? corePassiveText,
+    extraPassiveText: list.find((item) => item?.slot === 'extra')?.rawText ?? extraPassiveText,
     profession: agent?.profession,
     skills,
   }

@@ -448,6 +448,7 @@ export async function simplifyNanokaBuffs(payload: {
   kind: NanokaBuffKind
   nanokaId: string
   corePassiveText?: string
+  extraPassiveText?: string
   items: {
     slot: string
     slotLabel?: string

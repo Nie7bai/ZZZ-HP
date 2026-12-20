@@ -277,7 +277,7 @@ test('条件下拉的生效项能落到正式字段，旧的手动状态值兼�
   const base = { stat: '增伤', action: '提升', value: 25, unit: '%' }
   for (const condition of CONDITION_OPTIONS.filter((value) => value !== NONE && value !== UNABLE)) {
     const { effect } = mapKeywordsToEffect({ slots: { ...base, conditions: [condition] } })
-    assert.ok(effect.applyProfession || effect.applySituation !== 'global', condition)
+    assert.ok(effect.applyProfession || effect.teamProfession || effect.applySituation !== 'global', condition)
   }
   assert.ok(!CONDITION_OPTIONS.includes('状态需手动启用'))
   assert.ok(!SLOT_OPTIONS.target.includes('指定阵营'))
@@ -885,7 +885,7 @@ test('转化（转模）走专用槽位；落库 kind=convert 且 value≡0', ()
   assert.equal(mapped.effect.stat, 'critRate')
   assert.deepEqual(
     { ...mapped.effect.convert },
-    { from: 'atk', panelSource: 'external', ratioPercent: 150, cap: 60, defaultBase: null, initialBase: 0 },
+    { from: 'atk', panelSource: 'final', ratioPercent: 150, cap: 60, defaultBase: null, initialBase: 0 },
   )
   // 转模专用槽位都有下拉取值 / 文案（界面用）
   for (const id of CONVERT_SLOT_IDS) {
