@@ -16,7 +16,7 @@ const sorted = (values) => Array.isArray(values) ? distinct(values) : []
 const signature = (value) => createHash('sha256').update(value).digest('hex')
 
 // 不比较原始 id、展示分组、备注、默认层数与开关。旧 scope 与新版条件按正式口径归一。
-function structure(effect, note) {
+export function structure(effect, note) {
   const e = effect
   const c = e.convert ?? {}
   const value = e.kind === 'convert'

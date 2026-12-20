@@ -206,6 +206,26 @@ export const SKILL_LEVELS = {
   支援技: 'skillLevelAssist', 连携技: 'skillLevelChainUltimate', 终结技: 'skillLevelChainUltimate',
 }
 
+// “队伍中存在 1/2 名[职业]角色时，攻击力提升 300/900 点”。按顺序绑定，不取末档。
+function fixedTiers(text, previous) {
+  const counts = /^(?:当|若)?队伍中(?:存在|有)(其他)?([123](?:[/／、][123])+)(?:名|位)\[([^\]]+)\](?:角色|代理人)时$/.exec(previous)
+  if (!counts) return null
+  const [, other, list, profession] = counts
+  const gain = /^([^%，/／\d]*(?:攻击力|防御力|生命值|暴击率|暴击伤害|穿透率|贯穿力|异常精通|异常掌控|伤害)(?:分别)?(?:提升|提高|增加))((?:\d+(?:\.\d+)?[%点]?[/／、])+\d+(?:\.\d+)?)(点|%)$/.exec(text)
+  if (!gain || !Object.values(PROFESSION_ID_LABELS).includes(profession)) return []
+  const people = list.split(/[/／、]/).map(Number)
+  const values = gain[2].split(/[/／、]/)
+  const unit = gain[3]
+  if (values.length !== people.length || new Set(people).size !== people.length ||
+    values.some(v => /[%点]$/.test(v) && !v.endsWith(unit)) ||
+    (unit === '点' && /暴击|穿透率|伤害/.test(gain[1])) ||
+    (unit === '%' && /异常精通|异常掌控|贯穿力/.test(gain[1]))) return []
+  return values.map((v, i) => ({
+    text: gain[1] + v.replace(/[%点]$/, '') + unit,
+    tier: { profession, count: people[i], other: Boolean(other) },
+  }))
+}
+
 function readTieredGrants(text, previous, capText) {
   const counts = TEAM_COUNT.exec(previous)
   const rates = text.match(PERCENT_LIST)
@@ -232,23 +252,27 @@ function readTieredGrants(text, previous, capText) {
 // 原文按什么顺序列元素就按什么顺序配值，同一比例的不同元素可以合成一个过滤器。
 function readReleaseTable(clauses, index) {
   const text = clauses[index]
-  if (!/相对(?:于)?原属性异常伤害的比例为每/.test(text)) return null
+  const absolute = /^倍率为每/.test(text)
+  if (!absolute && !/相对(?:于)?原属性异常伤害的比例为每/.test(text)) return null
   const lead = clauses.slice(0, index).join('，')
-  const rule = /^相对(?:于)?原属性异常伤害的比例为每(\d+(?:\.\d+)?)点((?:初始|局内|局外|最终面板)?(异常掌控|异常精通))(.+)$/.exec(text)
+  if (absolute && !/\[异放\]效果[：:]，?按照固定倍率额外结算一次(?:对应属性的)?属性异常伤害$/.test(lead)) return null
+  const rule = /^(?:相对(?:于)?原属性异常伤害的比例|倍率)为每(\d+(?:\.\d+)?)点((?:初始|局内|局外|最终面板)?(异常掌控|异常精通))(.+)$/.exec(text)
   if (!rule || !/触发(?:一次|1次)?\[异放\]/.test(lead) || !(Number(rule[1]) > 0)) return []
   const names = [...lead.matchAll(/(以太|物理|电|火|冰|风)(?:属性)?异常状态/g)].map((m) => m[1])
-  const values = rule[4].split(/[/／、]/)
+  const rates = rule[4].split(/[/／、]/)
+  // 固定倍率给的是百分点，不再乘以原异常倍率。一个数值对全部明确列举的元素生效。
+  const values = absolute && rates.length === 1 ? names.map(() => rates[0]) : rates
   if (!names.length || names.length !== values.length || names.length !== lead.match(/异常状态/g)?.length ||
       new Set(names).size !== names.length ||
       !values.every((v) => /^\d+(?:\.\d+)?%$/.test(v))) return []
   const groups = new Map()
   for (const [i, name] of names.entries()) {
-    const base = ELEMENT_CONSTANTS[name]?.attributeAnomalyMult
+    const base = absolute ? 100 : ELEMENT_CONSTANTS[name]?.attributeAnomalyMult
     if (!(base > 0)) return []
     const ratio = precise(base * parseFloat(values[i]) / Number(rule[1]))
     if (!Number.isFinite(ratio)) return []
     if (!groups.has(ratio)) groups.set(ratio, {
-      sourceText: rule[2], targetText: '异放比例提升', unit: '%', releaseElements: [],
+      sourceText: rule[2], targetText: '异放比例提升', unit: '%', releaseElements: [], absolute,
       convertFrom: SOURCES[rule[3]], convertRatio: ratio,
       convertInitialBase: null, convertCap: null,
     })
@@ -363,6 +387,15 @@ function makeConversion(step, entry, compact, nextSentence, absorbed, unresolved
   const inline = compact[index].match(INLINE_CAP)?.[0]
   const capText = multiple ? entry.capText : inline ?? following
   let cap = capFromText(capText ?? '', { target, gain, step, ratio })
+  // 省略“值”的生命上限写法。满额点与显式封顶必须由同一个门槛和步长推出。
+  const endpoint = !multiple && !cap && /^当(?:初始|局外|局内)?(?:最大)?(生命值?|攻击力|防御力|异常精通|异常掌控)达到([\d.]+)点?时(?:该)?效果达(?:到)?最大可提升([\d.]+)(%|点)$/.exec(following)
+  if (endpoint) {
+    const [, name, full, limit, unit] = endpoint
+    const expected = precise((Number(full) - (step.threshold ?? 0)) * ratio / 100)
+    const consistent = SOURCES[name === '生命' ? '生命值' : name] === SOURCES[step.source] &&
+      expected > 0 && unit === gain.unit && expected === Number(limit)
+    cap = consistent ? { value: expected } : { uncertain: true }
+  }
   let maximum = null
   let grantedToTeam = false
   if (!multiple) {
@@ -444,7 +477,9 @@ export function planScalingClauses(clauses, nextSentence = '', priorClauses = []
   const groups = new Map()
   const absorbed = new Set()
   const unresolved = new Set()
-  const compact = clauses.map((clause) => clause.replace(/\s/g, '').replace(/％/g, '%'))
+  const compact = clauses.map(clause => clause.replace(/\s/g, '').replace(/％/g, '%')
+    .replace(/^(?:超出|超过)(?:的)?部分每([\d.]+)个?百分点/, '每超过$1%')
+    .replace(/每(超过|超出)?([\d.]+)个?百分点/, '每$1$2%'))
   for (const [i, text] of compact.entries()) {
     if (absorbed.has(i) || conversions.has(i) || unresolved.has(i)) continue
     if (TEAM_COUNT.test(text)) continue
@@ -468,6 +503,13 @@ export function planScalingClauses(clauses, nextSentence = '', priorClauses = []
       absorbed.add(i)
       conversions.set(i + 1, scale)
       groups.set(i + 1, [{ text: branch.target, scale }])
+      continue
+    }
+    const fixed = fixedTiers(text, previous)
+    if (fixed) {
+      absorbed.add(i - 1)
+      if (fixed.length) groups.set(i, fixed)
+      else unresolved.add(i)
       continue
     }
     const tiers = readTieredGrants(text, previous, following)
