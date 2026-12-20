@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
 import AdminCalculatorAvatarField from '@/components/admin/calculator/AdminCalculatorAvatarField.vue'
-import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
+import AdminBuffWorkspace from './AdminBuffWorkspace.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
-import type { DriveDiscBuffEditSectionId } from '@/constants/driveDiscBuffEditNav'
 import type { AgentMindscapeRankBuffs, BuffEffectBlock, DriveDiscBuffDoc } from '@/types/calculator'
 import {
   addStat,
@@ -21,8 +20,7 @@ import { createEmptyBuffStatModifiers, createEmptySelfTeamBuffs } from '@/utils/
 const store = useCalculatorBuffStore()
 const { driveDiscs } = storeToRefs(store)
 
-const search = ref('')
-const selectedId = ref(driveDiscs.value[0]?.id ?? '')
+const selectedId = ref('')
 const message = ref('')
 const error = ref('')
 const saving = ref(false)
@@ -37,11 +35,6 @@ const form = ref({
   fourPieceBuffs: createEmptySelfTeamBuffs(),
 })
 
-const filteredDriveDiscs = computed(() => {
-  const keyword = search.value.trim()
-  if (!keyword) return driveDiscs.value
-  return driveDiscs.value.filter((item) => `${item.name}${item.id}`.includes(keyword))
-})
 
 function cloneSelfTeamBuffs(buffs: AgentMindscapeRankBuffs): AgentMindscapeRankBuffs {
   if (buffs.effectBlocks?.length) {
@@ -208,123 +201,59 @@ watch(
   { immediate: true },
 )
 
-const panelRootRef = ref<HTMLElement | null>(null)
-
-async function scrollToSection(sectionId: DriveDiscBuffEditSectionId) {
-  await nextTick()
-  const target = panelRootRef.value?.querySelector<HTMLElement>(`#${sectionId}`)
-  target?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
-
-defineExpose({ scrollToSection, saveItem, removeItem, selectedId, saving })
+const section = ref('2 件套')
 </script>
 
 <template>
-  <div ref="panelRootRef" class="editor-panel">
-    <header class="panel-header">
-      <h1 class="panel-title">编辑驱动盘增益</h1>
-      <p class="panel-desc">2 件套为全队固定增益；4 件套分自身与队友。</p>
-    </header>
-
-    <div class="editor-layout">
-      <aside id="admin-drive-disc-picker" class="item-list editor-anchor">
-        <label class="field">
-          <span class="field-label">搜索驱动盘</span>
-          <input v-model="search" type="text" class="field-input" placeholder="名称" />
-        </label>
-
-        <button type="button" class="secondary-btn" @click="createNew">+ 新增驱动盘</button>
-
-        <div class="list-scroll">
-          <button
-            v-for="item in filteredDriveDiscs"
-            :key="item.id"
-            type="button"
-            class="list-item"
-            :class="{ active: selectedId === item.id }"
-            @click="selectItem(item.id)"
-          >
-            <CalculatorAvatar :avatar-image="item.avatar_image" :name="item.name" />
-            <span class="list-name">{{ item.name }}</span>
-          </button>
-        </div>
-      </aside>
-
-      <form class="editor-form" @submit.prevent="saveItem">
-        <div id="admin-drive-disc-basic" class="editor-anchor">
-          <div class="field-row">
-            <label class="field">
-              <span class="field-label">ID *</span>
-              <input v-model="form.id" type="text" class="field-input" placeholder="如 woodpecker" />
-            </label>
-            <label class="field">
-              <span class="field-label">名称 *</span>
-              <input v-model="form.name" type="text" class="field-input" placeholder="驱动盘名称" />
-            </label>
-          </div>
-        </div>
-
-        <div id="admin-drive-disc-avatar" class="editor-anchor">
-          <AdminCalculatorAvatarField ref="avatarFieldRef" kind="drive_disc" />
-        </div>
-
-        <section id="admin-drive-disc-two-piece" class="mindscape-section editor-anchor">
-          <header class="mindscape-header">
-            <h3>2 件套增益</h3>
-            <p>局外生命%/局外攻击% 仅参与词条计算；其余增益在词条模式下计入局外面板。</p>
-          </header>
-          <label class="field note-field">
-            <span class="field-label">2 件套注释</span>
-            <textarea
-              v-model="form.twoPieceNote"
-              class="field-textarea"
-              rows="2"
-              placeholder="佩戴该套装 2 件套时显示"
-            />
+  <AdminBuffWorkspace
+    v-model="section" subject="驱动盘" :tabs="['2 件套', '4 件套', '套装注释', '基础资料']"
+    description="佩戴 4 件套时会同时显示 2 件与 4 件的注释。4 件套按自身与队友分开配置。"
+    :items="driveDiscs"
+    :name="form.name" :selected-id="selectedId" :saving="saving" :error="error" :message="message"
+    @select="selectItem" @create="createNew"
+    @save="saveItem" @remove="removeItem"
+  >
+    <AdminBuffEffectEditor v-show="section === '2 件套'" v-model="form.twoPieceBlocks" lock-apply-target="self"
+      hint="局外生命%/局外攻击% 仅参与词条计算；其余增益在词条模式下计入局外面板。" />
+    <AdminBuffEffectEditor v-show="section === '4 件套'" v-model="form.fourPieceBuffs.effectBlocks"
+      allow-teammates-target hint="当前计算槽位取自身增益，队友槽位取队友增益。" />
+    <section v-show="section === '套装注释'" class="admin-doc">
+      <label class="field note-field">
+        <span class="field-label">2 件套注释</span>
+        <textarea
+          v-model="form.twoPieceNote"
+          class="field-textarea"
+          rows="2"
+          placeholder="佩戴该套装 2 件套时显示"
+        />
+      </label>
+      <label class="field note-field">
+        <span class="field-label">4 件套注释</span>
+        <textarea
+          v-model="form.fourPieceNote"
+          class="field-textarea"
+          rows="2"
+          placeholder="佩戴该套装 4 件套时显示"
+        />
+      </label>
+    </section>
+    <section v-show="section === '基础资料'" class="admin-doc">
+      <div id="admin-drive-disc-basic" class="editor-anchor">
+        <div class="field-row">
+          <label class="field">
+            <span class="field-label">ID *</span>
+            <input v-model="form.id" type="text" class="field-input" placeholder="如 woodpecker" />
           </label>
-          <AdminBuffEffectEditor
-            v-model="form.twoPieceBlocks"
-            lock-apply-target="self"
-            hint="2 件套效果；局外生命%/局外攻击% 主要用于词条计算。"
-          />
-        </section>
-
-        <section id="admin-drive-disc-four-piece" class="mindscape-section editor-anchor">
-          <header class="mindscape-header">
-            <h3>4 件套增益</h3>
-            <p>当前计算槽位取自身增益，队友槽位取队友增益。佩戴 4 件套时同时显示本套 2 件与 4 件注释。</p>
-          </header>
-          <label class="field note-field">
-            <span class="field-label">4 件套注释</span>
-            <textarea
-              v-model="form.fourPieceNote"
-              class="field-textarea"
-              rows="2"
-              placeholder="佩戴该套装 4 件套时显示"
-            />
+          <label class="field">
+            <span class="field-label">名称 *</span>
+            <input v-model="form.name" type="text" class="field-input" placeholder="驱动盘名称" />
           </label>
-          <AdminBuffEffectEditor v-model="form.fourPieceBuffs.effectBlocks" allow-teammates-target />
-        </section>
-
-        <p v-if="error" class="form-error">{{ error }}</p>
-        <p v-if="message" class="form-success">{{ message }}</p>
-
-        <div class="actions">
-          <button type="submit" class="submit-btn" :disabled="saving">
-            {{ saving ? '保存中...' : '保存' }}
-          </button>
-          <button v-if="selectedId" type="button" class="danger-btn" @click="removeItem">
-            删除
-          </button>
         </div>
-      </form>
-    </div>
-  </div>
+      </div>
+
+      <div id="admin-drive-disc-avatar" class="editor-anchor">
+        <AdminCalculatorAvatarField ref="avatarFieldRef" kind="drive_disc" />
+      </div>
+    </section>
+  </AdminBuffWorkspace>
 </template>
-
-<style scoped src="./adminCalculatorPanel.css"></style>
-<style scoped>
-.editor-anchor {
-  scroll-margin-top: 1rem;
-}
-</style>

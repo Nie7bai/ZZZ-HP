@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import AdminPageHeading from './AdminPageHeading.vue'
+import AdminWorkDialog from './AdminWorkDialog.vue'
+import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
@@ -81,6 +84,19 @@ const entriesInFolder = computed(() =>
         Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0) ||
         a.name.localeCompare(b.name, 'zh-CN'),
     ),
+)
+
+const recoveryOpen = ref(false)
+const folderSearch = ref('')
+watch(currentFolder, () => { folderSearch.value = '' })
+const query = computed(() => folderSearch.value.trim().toLowerCase())
+const visibleFolders = computed(() =>
+  subFolders.value.filter((dir) => baseNameOf(dir).toLowerCase().includes(query.value)),
+)
+const visibleSchemes = computed(() =>
+  entriesInFolder.value.filter((item) =>
+    [item.name, item.description, item.id].some((s) => String(s ?? '').toLowerCase().includes(query.value)),
+  ),
 )
 
 const breadcrumbSegments = computed(() => {
@@ -224,19 +240,16 @@ onMounted(() => {
 
 <template>
   <section class="editor-panel shared-scheme-panel">
-    <header class="panel-header">
-      <h2 class="panel-title">共用方案</h2>
-      <p class="panel-desc">
-        导入方案库导出的
-        JSON，发布为所有用户可见的只读预设。用户点「使用」会复制一份到自己本机，之后改名/覆盖不影响这里。
-      </p>
-    </header>
-
-    <p v-if="loading && !schemes.length" class="panel-hint">正在读取共用方案…</p>
-    <p v-else-if="error" class="form-error">{{ error }}</p>
-    <p v-if="message" class="panel-hint">{{ message }}</p>
-
-    <div class="import-bar">
+    <AdminPageHeading title="共用方案" icon="folder"
+      description="导入方案库导出的 JSON，发布为所有用户可见的只读预设。用户使用后会复制到本机，修改副本不影响这里。">
+      <template #actions>
+        <button v-if="quarantined.length" class="secondary-btn" type="button" @click="recoveryOpen = true">
+          隔离记录 {{ quarantined.length }}
+        </button>
+        <span class="shared-total">共 {{ schemes.length }} 个方案</span>
+      </template>
+    </AdminPageHeading>
+    <div class="admin-tools import-bar">
       <label class="field">
         <span class="field-label">导入方式</span>
         <select v-model="importMode" class="field-input" :disabled="busy">
@@ -257,86 +270,94 @@ onMounted(() => {
         class="hidden-file"
         @change="onFileChange"
       />
-      <span class="import-hint">
-        上限 8MB / 200 条；「合并」按目录+名称更新，「替换」会清空现有预设。
+      <span class="import-hint" :class="{ warning: importMode === 'replace' }">
+        上限 8 MB / 200 条 · {{ importMode === 'merge' ? '按目录和名称合并更新' : '整份替换会清空现有预设' }}
       </span>
     </div>
 
-    <details v-if="quarantined.length" class="shared-recovery">
-      <summary>已隔离 {{ quarantined.length }} 条共用方案（损坏 · 只读）</summary>
-      <p class="panel-hint">这些方案不能编辑或发布。可导出原始记录，尝试在工具外修复。</p>
-      <ul>
-        <li v-for="item in quarantined" :key="item.id">
-          <strong>{{ item.name }}</strong>
-          <span> · {{ item.sourceKey }} · {{ item.reason }}</span>
-          <button type="button" class="secondary-btn" @click="downloadRecovery(item)">导出追溯 JSON</button>
-        </li>
-      </ul>
-    </details>
+    <AdminWorkDialog v-if="recoveryOpen" title="隔离记录 · 只读" @close="recoveryOpen = false">
+      <div class="shared-recovery">
+        <p class="panel-hint">这些方案不能编辑或发布。可导出原始记录，尝试在工具外修复。</p>
+        <ul>
+          <li v-for="item in quarantined" :key="item.id">
+            <strong>{{ item.name }}</strong>
+            <span> · {{ item.sourceKey }} · {{ item.reason }}</span>
+            <button type="button" class="secondary-btn" @click="downloadRecovery(item)">导出追溯 JSON</button>
+          </li>
+        </ul>
+      </div>
+    </AdminWorkDialog>
 
-    <nav class="shared-breadcrumb" aria-label="共用方案目录路径">
-      <button
-        type="button"
-        class="bc-seg"
-        :class="{ current: currentFolder === '' }"
-        @click="currentFolder = ''"
-      >
-        全部预设
-      </button>
-      <template v-for="seg in breadcrumbSegments" :key="seg.path">
-        <span class="bc-sep">/</span>
-        <button
-          type="button"
-          class="bc-seg"
-          :class="{ current: currentFolder === seg.path }"
-          @click="currentFolder = seg.path"
-        >
-          {{ seg.name }}
-        </button>
-      </template>
-      <span class="bc-count">{{ subFolders.length + entriesInFolder.length }} 项</span>
-    </nav>
-
-    <p v-if="!schemes.length && !loading" class="scheme-empty">
-      还没有共用方案。导入一个 `zzz-hp-schemes` JSON 后，用户端「方案库 → 预设方案」就能看到。
-    </p>
-    <p v-else-if="!subFolders.length && !entriesInFolder.length" class="scheme-empty">
-      此目录暂无共用方案。
-    </p>
-    <ul v-else class="shared-list" role="list">
-      <li v-for="dir in subFolders" :key="dir" class="shared-card shared-dir">
-        <button type="button" class="shared-dir-main" @click="currentFolder = dir">
-          <span class="shared-dir-icon">📁</span>
-          <span class="shared-main">
-            <strong>{{ baseNameOf(dir) }}</strong>
-            <span class="shared-sub">{{ folderSchemeCount(dir) }} 个方案</span>
-          </span>
-        </button>
-      </li>
-      <li v-for="item in entriesInFolder" :key="item.id" class="shared-card">
-        <div class="shared-main">
-          <strong class="shared-name" :title="item.id">{{ item.name }}</strong>
-          <span class="shared-sub">
-            {{ item.description || '—' }} · 更新
-            {{ item.updatedAt ? String(item.updatedAt).replace('T', ' ').slice(0, 19) : '—' }}
-          </span>
-        </div>
-        <div class="shared-actions">
+    <div class="admin-page-body admin-sheet shared-browser">
+      <div class="shared-directory admin-card-title">
+        <nav class="shared-breadcrumb" aria-label="共用方案目录路径">
           <button
             type="button"
-            class="chip"
-            :class="{ active: item.enabled }"
-            :disabled="busy"
-            @click="toggleEnabled(item)"
+            class="bc-seg"
+            :class="{ current: currentFolder === '' }"
+            @click="currentFolder = ''"
           >
-            {{ item.enabled ? '已启用' : '已停用' }}
+            全部预设
           </button>
-          <button type="button" class="danger-btn" :disabled="busy" @click="pendingDelete = item">
-            删除
+          <template v-for="seg in breadcrumbSegments" :key="seg.path">
+            <span class="bc-sep">/</span>
+            <button
+              type="button"
+              class="bc-seg"
+              :class="{ current: currentFolder === seg.path }"
+              @click="currentFolder = seg.path"
+            >
+              {{ seg.name }}
+            </button>
+          </template>
+          <span class="bc-count">{{ visibleFolders.length + visibleSchemes.length }} 项</span>
+        </nav>
+        <input v-model="folderSearch" class="field-input" type="search" aria-label="搜索当前目录" placeholder="搜索当前目录 · 名称、说明或 ID" />
+      </div>
+
+      <p v-if="loading && !schemes.length" class="scheme-empty">正在读取共用方案…</p>
+      <p v-else-if="!schemes.length" class="scheme-empty">暂无共用方案。导入方案库的 JSON 后，可在「方案库 → 预设方案」查看。</p>
+      <p v-else-if="!visibleFolders.length && !visibleSchemes.length" class="scheme-empty">
+        {{ query ? '当前目录没有匹配的方案或文件夹。' : '此目录暂无共用方案。' }}
+      </p>
+      <ul v-else :key="currentFolder" class="shared-list" role="list">
+        <li v-for="dir in visibleFolders" :key="dir" class="shared-card shared-dir">
+          <button type="button" class="shared-dir-main" @click="currentFolder = dir">
+            <ArcadeIcon class="shared-dir-icon" name="folder" :size="23" />
+            <span class="shared-main">
+              <strong>{{ baseNameOf(dir) }}</strong>
+              <span class="shared-sub">{{ folderSchemeCount(dir) }} 个方案</span>
+            </span>
           </button>
-        </div>
-      </li>
-    </ul>
+        </li>
+        <li v-for="item in visibleSchemes" :key="item.id" class="shared-card">
+          <div class="shared-main">
+            <strong class="shared-name" :title="item.id">{{ item.name }}</strong>
+            <span class="shared-sub">
+              {{ item.description || '—' }} · 更新
+              {{ item.updatedAt ? String(item.updatedAt).replace('T', ' ').slice(0, 19) : '—' }}
+            </span>
+          </div>
+          <div class="shared-actions">
+            <button
+              type="button"
+              class="chip"
+              :class="{ active: item.enabled }"
+              :disabled="busy"
+              @click="toggleEnabled(item)"
+            >
+              {{ item.enabled ? '已启用' : '已停用' }}
+            </button>
+            <button type="button" class="danger-btn" :disabled="busy" @click="pendingDelete = item">
+              删除
+            </button>
+          </div>
+        </li>
+      </ul>
+    </div>
+    <footer class="admin-feedback" role="status" :class="{ failed: error }">
+      <span>{{ error || message || (pendingFile ? '已选择 ' + pendingFile.name : '已启用的方案将作为只读预设发布。用户使用后会在本机获得副本。') }}</span>
+    </footer>
 
     <AdminConfirmDialog
       :visible="Boolean(pendingDelete)"

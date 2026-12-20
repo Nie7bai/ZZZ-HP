@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import type { SkillParameters } from '@/types/calculator'
 import { parameterSignature } from '@shared/skillParameters.js'
 import { defaultDirectSkillType } from '@shared/skillDefinition.js'
@@ -218,9 +219,19 @@ const groupForm = ref({
   members: [] as SkillGroupMember[],
 })
 
+const vShowDialog = {
+  mounted(dialog: HTMLDialogElement) { dialog.showModal() },
+  beforeUnmount(dialog: HTMLDialogElement) { dialog.close() },
+}
+
 const memberModalOpen = ref(false)
 const memberLibraryQuery = ref('')
 const privateSkillFormOpen = ref(false)
+const privateSkillPrerequisite = computed(() => {
+  if (!groupForm.value.agentId) return '选择角色并保存技能组后，可在组内新建招式。'
+  if (!selectedId.value) return '保存技能组后，可在组内新建招式。'
+  return ''
+})
 const privateSkillDraft = ref({
   name: '',
   damageType: 'normal' as SkillDamageType,
@@ -481,15 +492,9 @@ function addMemberSkill(skill: Skill) {
   ]
 }
 
-async function createPrivateSkillInGroup() {
-  if (!groupForm.value.agentId) {
-    error.value = '请先为技能组选择角色，再创建组内招式'
-    return
-  }
-  if (!selectedId.value) {
-    error.value = '请先保存技能组，再创建组内招式'
-    return
-  }
+function createPrivateSkillInGroup() {
+  if (privateSkillPrerequisite.value) return
+  error.value = ''
   privateSkillDraft.value = {
     name: '',
     damageType: defaultDirectSkillType(agents.value.find(agent => agent.id === groupForm.value.agentId)?.profession),
@@ -734,45 +739,44 @@ defineExpose({
 </script>
 
 <template>
-  <div class="editor-panel">
-    <header class="panel-header admin-skill-head">
-      <div class="admin-skill-head-row">
-        <h1 class="panel-title">招式库</h1>
-        <div class="tab-row" role="tablist" aria-label="招式库分区">
-          <button
-            type="button"
-            class="tab-btn"
-            :class="{ active: libraryTab === 'skills' }"
-            @click="switchTab('skills')"
-          >
-            招式
-          </button>
-          <button
-            type="button"
-            class="tab-btn"
-            :class="{ active: libraryTab === 'groups' }"
-            @click="switchTab('groups')"
-          >
-            技能组
-          </button>
-        </div>
-      </div>
-      <div class="admin-skill-toolbar">
-        <label class="field admin-skill-filter">
-          <span class="field-label">角色</span>
-          <AgentFuzzySelect v-model="filterAgentId" :agents="agents" empty-label="全部角色" />
-        </label>
-        <label class="field admin-skill-search">
-          <span class="field-label">搜索</span>
-          <input
-            v-model="listQuery"
-            class="field-input"
-            type="search"
-            :placeholder="libraryTab === 'skills' ? '招式名 / 备注 / ID' : '组名 / 备注 / ID'"
-          />
-        </label>
+  <div class="editor-panel skill-library">
+    <header class="admin-heading">
+      <h1><i><ArcadeIcon name="flow" :size="22" /></i>招式库</h1>
+      <div class="admin-sections" aria-label="招式库分区">
+        <button
+          type="button"
+          class="tab-btn"
+          :aria-pressed="libraryTab === 'skills'"
+          @click="switchTab('skills')"
+        >
+          招式
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          :aria-pressed="libraryTab === 'groups'"
+          @click="switchTab('groups')"
+        >
+          技能组
+        </button>
       </div>
     </header>
+    <div class="admin-tools admin-skill-toolbar">
+      <label class="field admin-skill-filter">
+        <span class="field-label">角色</span>
+        <AgentFuzzySelect v-model="filterAgentId" :agents="agents" empty-label="全部角色" />
+      </label>
+      <label class="field admin-skill-search">
+        <span class="field-label">搜索</span>
+        <input
+          v-model="listQuery"
+          class="field-input"
+          type="search"
+          :placeholder="libraryTab === 'skills' ? '招式名 / 备注 / ID' : '组名 / 备注 / ID'"
+        />
+      </label>
+      <strong>{{ libraryTab === 'skills' ? sortedList.length + ' 条招式' : sortedGroups.length + ' 个技能组' }}</strong>
+    </div>
 
     <p v-if="localArchiveStatus === 'needs-confirmation'" class="form-error" role="alert">
       本机还有旧版招式 / 技能组存档，需先到
@@ -785,17 +789,17 @@ defineExpose({
     </p>
     <p v-else-if="localArchiveStatus === 'checking'" class="field-hint">正在读取本机招式存档…</p>
 
-    <div class="editor-layout">
+    <div class="editor-layout admin-page-body">
       <aside class="item-list">
         <button
           v-if="libraryTab === 'skills'"
           type="button"
-          class="secondary-btn"
+          class="primary-btn"
           @click="resetForm"
         >
           + 新建招式
         </button>
-        <button v-else type="button" class="secondary-btn" @click="resetGroupForm">
+        <button v-else type="button" class="primary-btn" @click="resetGroupForm">
           + 新建技能组
         </button>
         <div class="list-scroll">
@@ -852,7 +856,7 @@ defineExpose({
         class="editor-form"
         @submit.prevent="saveItem"
       >
-        <section class="mindscape-section">
+        <section :key="selectedId" class="mindscape-section">
           <header class="mindscape-header skill-editor-header">
             <h3>{{ cloneDraftSource ? '克隆招式' : selectedId ? '编辑招式' : '新建招式' }}</h3>
             <button v-if="canCloneSelected" type="button" class="secondary-btn" :disabled="saving" @click="beginClone">
@@ -1069,8 +1073,10 @@ defineExpose({
 </fieldset>
         </section>
 
-        <p v-if="message" class="form-ok">{{ message }}</p>
-        <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+        <div class="skill-feedback" role="status">
+          <p v-if="message" class="form-ok">{{ message }}</p>
+          <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+        </div>
         <div class="form-actions">
           <button type="submit" class="primary-btn" :disabled="saving || Boolean(cloneDraftSource && !draftRelationMode)">
             {{ saving ? '保存中…' : cloneDraftSource ? '创建副本' : selectedId ? '保存修改' : '创建招式' }}
@@ -1093,7 +1099,7 @@ defineExpose({
       </form>
 
       <form v-else class="editor-form" @submit.prevent="saveGroup">
-        <section class="mindscape-section">
+        <section :key="selectedId" class="mindscape-section">
           <header class="mindscape-header">
             <h3>{{ selectedId ? '编辑技能组' : '新建技能组' }}</h3>
           </header>
@@ -1139,8 +1145,10 @@ defineExpose({
           <p v-else class="field-hint">尚未添加成员。可点「编辑成员」引用招式或创建组内招式。</p>
         </section>
 
-        <p v-if="message" class="form-ok">{{ message }}</p>
-        <p v-if="error" class="form-error">{{ error }}</p>
+        <div class="skill-feedback" role="status">
+          <p v-if="message" class="form-ok">{{ message }}</p>
+          <p v-if="error" class="form-error">{{ error }}</p>
+        </div>
         <div class="form-actions">
           <button type="submit" class="primary-btn" :disabled="saving">
             {{ saving ? '保存中…' : selectedId ? '保存技能组' : '创建技能组' }}
@@ -1165,24 +1173,29 @@ defineExpose({
       </form>
     </div>
 
-    <div
+    <dialog
       v-if="memberModalOpen"
+      v-show-dialog
       class="modal-mask"
+      aria-label="编辑技能组成员"
+      @cancel.prevent="memberModalOpen = false"
       @pointerdown="onMaskPointerDown"
       @click="onMaskClick"
     >
-      <div class="modal-card member-picker" role="dialog" aria-label="编辑技能组成员">
+      <div class="modal-card member-picker">
         <header class="modal-head">
           <h3>编辑成员 · {{ groupForm.name || '未命名组' }}</h3>
           <div class="modal-head-actions">
-            <button type="button" class="secondary-btn" @click="createPrivateSkillInGroup">
+            <button type="button" class="secondary-btn" :disabled="!!privateSkillPrerequisite"
+              :title="privateSkillPrerequisite" @click="createPrivateSkillInGroup">
               组内新建
             </button>
-            <button type="button" class="secondary-btn" @click="memberModalOpen = false">完成</button>
+            <button type="button" class="primary-btn" @click="memberModalOpen = false">完成</button>
           </div>
         </header>
-        <p class="member-picker-hint">
-          仅可选管理端预设招式（不含计算页自建）。同一招式可多次加入；公共属性异常只显示本角色属性。右侧调次数与顺序。
+        <p class="member-picker-hint" role="status">
+          <span v-if="error" class="form-error">{{ error }}</span>
+          <template v-else>{{ privateSkillPrerequisite }}可重复加入预设招式，公共属性异常只显示本角色属性。</template>
         </p>
         <div class="member-picker-grid">
           <section class="member-col">
@@ -1304,22 +1317,28 @@ defineExpose({
           </section>
         </div>
       </div>
-    </div>
+    </dialog>
 
-    <div
+    <dialog
       v-if="privateSkillFormOpen"
+      v-show-dialog
       class="modal-mask"
+      aria-label="组内新建招式"
+      @cancel.prevent="privateSkillFormOpen = false"
       @pointerdown="onPrivateSkillFormMaskPointerDown"
       @click="onPrivateSkillFormMaskClick"
     >
-      <div class="modal-card" role="dialog" aria-label="组内新建招式">
+      <div class="modal-card">
         <header class="modal-head">
           <h3>组内新建招式</h3>
           <button type="button" class="secondary-btn" @click="privateSkillFormOpen = false">
             取消
           </button>
         </header>
-        <p class="member-picker-hint">与普通招式新建相同；保存后自动加入本组并标记为组内私有。</p>
+        <p class="member-picker-hint" role="status">
+          <span v-if="error" class="form-error">{{ error }}</span>
+          <template v-else>保存后自动加入本组并标记为组内私有。</template>
+        </p>
         <div class="private-skill-body">
           <SkillDefinitionForm
             v-model="privateSkillDraft"
@@ -1332,7 +1351,7 @@ defineExpose({
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   </div>
 </template>
 
@@ -1431,7 +1450,7 @@ defineExpose({
   font-size: 0.86rem;
 }
 .skill-relation-warning {
-  color: #a35c19;
+  color: var(--warning);
 }
 .skill-definition-fields,
 .clone-mode {
@@ -1456,7 +1475,7 @@ defineExpose({
   cursor: pointer;
 }
 .clone-mode-option input {
-  accent-color: #008661;
+  accent-color: #d5a400;
 }
 .clone-mode-option small {
   display: block;
@@ -1465,8 +1484,8 @@ defineExpose({
   font-size: 0.78rem;
 }
 .clone-mode-selected {
-  border-color: color-mix(in srgb, #00a474 60%, var(--color-border));
-  background: color-mix(in srgb, #00a474 9%, var(--color-background));
+  border-color: color-mix(in srgb, #d5a400 60%, var(--color-border));
+  background: color-mix(in srgb, #d5a400 9%, var(--color-background));
 }
 .skill-definition-fields .field-row,
 .skill-name-row {
@@ -1518,77 +1537,18 @@ defineExpose({
   font-variant-numeric: tabular-nums;
 }
 .skill-growth-levels .growth-reference-level {
-  border-color: color-mix(in srgb, #00a474 35%, var(--color-border));
-  background: color-mix(in srgb, #00a474 10%, var(--color-background-soft));
+  border-color: color-mix(in srgb, #d5a400 35%, var(--color-border));
+  background: color-mix(in srgb, #d5a400 10%, var(--color-background-soft));
 }
 .field-hint {
   margin: 0.35rem 0 0.6rem;
   font-size: 0.8rem;
-  color: #8b919c;
-}
-.tab-row {
-  display: flex;
-  gap: 0.35rem;
-  align-items: end;
-}
-.tab-btn {
-  border: 1px solid #d0d4dc;
-  background: #fff;
-  border-radius: 6px;
-  padding: 0.35rem 0.75rem;
-  cursor: pointer;
-}
-.tab-btn.active {
-  border-color: #3d7eff;
-  color: #1a4fb8;
-  background: #eef4ff;
-}
-.admin-skill-head {
-  text-align: left;
-  margin-bottom: 0.85rem;
-}
-.admin-skill-head-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.55rem;
-}
-.admin-skill-head .panel-title {
-  margin: 0;
-  font-size: 1.35rem;
-}
-.admin-skill-toolbar {
-  display: grid;
-  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
-  gap: 0.65rem 0.85rem;
-  align-items: end;
-}
-.admin-skill-filter,
-.admin-skill-search {
-  margin: 0;
-}
-@media (max-width: 620px) {
-  .admin-skill-toolbar,
-  .skill-definition-fields .field-row,
-  .skill-name-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .editor-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .item-list {
-    min-height: 0;
-  }
-  .list-scroll {
-    max-height: 12rem;
-  }
+  color: var(--sub);
 }
 .list-empty-hint {
   margin: 0.55rem 0.2rem;
   font-size: 0.8rem;
-  color: #8b919c;
+  color: var(--sub);
   text-align: center;
 }
 .group-badge {
@@ -1597,8 +1557,8 @@ defineExpose({
   padding: 0 0.3rem;
   border-radius: 4px;
   font-size: 0.7rem;
-  background: #e8f0ff;
-  color: #2a5db0;
+  background: var(--wash);
+  color: var(--ink);
   vertical-align: middle;
 }
 .members-head {
@@ -1615,7 +1575,7 @@ defineExpose({
   margin: 0;
   padding-left: 1.1rem;
   font-size: 0.85rem;
-  color: #4a5060;
+  color: var(--sub);
 }
 .member-preview li {
   display: flex;
@@ -1624,14 +1584,14 @@ defineExpose({
   padding: 0.2rem 0;
 }
 .member-preview-line {
-  color: #1f2937;
+  color: var(--ink);
   line-height: 1.35;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .member-preview-note {
   font-size: 0.76rem;
-  color: #8b919c;
+  color: var(--sub);
   line-height: 1.35;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1643,35 +1603,22 @@ defineExpose({
   padding: 0.2rem 0;
 }
 .member-preview-line {
-  color: #1f2937;
+  color: var(--ink);
   line-height: 1.35;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .member-preview-note {
   font-size: 0.76rem;
-  color: #8b919c;
+  color: var(--sub);
   line-height: 1.35;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-.modal-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(20, 24, 32, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 80;
 }
 .modal-card {
-  width: min(1100px, 96vw);
-  max-height: 88vh;
+  max-height: 90dvh;
   overflow: auto;
-  background: #fff;
-  border-radius: 10px;
-  padding: 1rem 1.1rem;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
+  padding: var(--gap);
 }
 .modal-head,
 .modal-foot {
@@ -1692,7 +1639,7 @@ defineExpose({
 .member-picker-hint {
   margin: 0.45rem 0 0.75rem;
   font-size: 0.8rem;
-  color: #6b7280;
+  color: var(--sub);
 }
 .member-picker-grid {
   display: grid;
@@ -1705,9 +1652,9 @@ defineExpose({
   display: flex;
   flex-direction: column;
   min-width: 0;
-  border: 1px solid #e6e8ee;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: #f7f8fa;
+  background: var(--wash);
   overflow: hidden;
 }
 .member-col-head {
@@ -1715,18 +1662,18 @@ defineExpose({
   flex-direction: column;
   gap: 0.35rem;
   padding: 0.7rem 0.75rem 0.55rem;
-  border-bottom: 1px solid #e6e8ee;
-  background: #fff;
+  border-bottom: 1px solid var(--line);
+  background: var(--field);
 }
 .member-col-head h4 {
   margin: 0;
   font-size: 0.92rem;
-  color: #1f2937;
+  color: var(--ink);
 }
 .member-col-desc {
   margin: 0;
   font-size: 0.75rem;
-  color: #8b919c;
+  color: var(--sub);
 }
 .member-card-list {
   list-style: none;
@@ -1744,9 +1691,9 @@ defineExpose({
   justify-content: space-between;
   gap: 0.55rem;
   padding: 0.55rem 0.6rem;
-  border: 1px solid #e6e8ee;
+  border: 1px solid var(--line);
   border-radius: 8px;
-  background: #fff;
+  background: var(--field);
 }
 .member-card--in-group {
   flex-direction: row;
@@ -1766,7 +1713,7 @@ defineExpose({
   width: 100%;
   font-size: 0.86rem;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--ink);
   line-height: 1.35;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -1776,14 +1723,14 @@ defineExpose({
   width: 100%;
   font-size: 0.76rem;
   font-weight: 400;
-  color: #8b919c;
+  color: var(--sub);
   line-height: 1.35;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .member-card-meta {
   font-size: 0.72rem;
-  color: #8b919c;
+  color: var(--sub);
 }
 .member-card--in-group .inline-field {
   margin-top: 0.15rem;
@@ -1811,35 +1758,35 @@ defineExpose({
   align-items: center;
   gap: 0.3rem;
   font-size: 0.78rem;
-  color: #4b5563;
+  color: var(--sub);
 }
 .inline-check {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
   font-size: 0.78rem;
-  color: #4b5563;
+  color: var(--sub);
 }
 .mini-btn {
-  border: 1px solid #d0d4dc;
-  background: #fff;
+  border: 1px solid var(--line);
+  background: var(--field);
   border-radius: 6px;
   padding: 0.22rem 0.5rem;
   font-size: 0.78rem;
   cursor: pointer;
-  color: #1f2937;
+  color: var(--ink);
 }
 .mini-btn:hover {
-  border-color: #3d7eff;
-  color: #1a4fb8;
+  border-color: #d5a400;
+  color: var(--ink);
 }
 .mini-btn.danger {
-  color: #b42318;
+  color: var(--warning);
   border-color: #f0c2bd;
 }
 .order-btn {
-  border: 1px solid #d0d4dc;
-  background: #fff;
+  border: 1px solid var(--line);
+  background: var(--field);
   border-radius: 6px;
   width: 1.7rem;
   height: 1.5rem;
@@ -1856,7 +1803,7 @@ defineExpose({
   padding: 0.75rem 0.4rem;
   text-align: center;
   font-size: 0.8rem;
-  color: #8b919c;
+  color: var(--sub);
 }
 .narrow {
   width: 2.75rem;
@@ -1873,23 +1820,9 @@ defineExpose({
 .private-skill-foot {
   margin-top: 0.85rem;
   padding-top: 0.75rem;
-  border-top: 1px solid #e6e8ee;
+  border-top: 1px solid var(--line);
 }
-.private-skill-save {
-  width: 100%;
-  min-height: 2.2rem;
-  font-weight: 600;
-  font-size: 0.88rem;
-  border: 1px solid #c9d4b8;
-  background: #f3f7ee;
-  color: #3d4f2f;
-  border-radius: 8px;
-}
-.private-skill-save:hover {
-  border-color: #c9a55c;
-  background: #fff8eb;
-  color: #5c4818;
-}
+.private-skill-save { width: 100% }
 @media (max-width: 800px) {
   .member-picker-grid {
     grid-template-columns: minmax(0, 1fr);

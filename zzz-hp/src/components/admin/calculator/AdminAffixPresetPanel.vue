@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AdminPageHeading from './AdminPageHeading.vue'
+import AdminWorkDialog from './AdminWorkDialog.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
@@ -848,8 +850,10 @@ watch(hasUngrouped, (has) => {
  *
  * 只在草稿还没选组时填（`!draft.group`）—— 人家手动选过就尊重人家的选择。
  */
+const editor = ref<'' | 'entry' | 'legend' | 'group'>('')
 watch(activeTab, (tab) => {
   editingKey.value = ''
+  editor.value = ''
   if (tab === 'manage' || tab === UNGROUPED_TAB) return
   if (!draft.value.group) draft.value.group = tab
 })
@@ -1086,14 +1090,12 @@ function closeEdit() {
   editingKey.value = ''
 }
 
-async function toggleEdit(row: EntryRow) {
+function toggleEdit(row: EntryRow) {
   if (editingKey.value === row._key) {
     closeEdit()
     return
   }
   editingKey.value = row._key
-  await nextTick()
-  document.querySelector('.add-entry')?.scrollIntoView({ block: 'nearest' })
 }
 
 function onFormCustom() {
@@ -1234,6 +1236,7 @@ function submitNewGroup() {
   newGroupName.value = ''
   newGroupCap.value = DEFAULT_AFFIX_GROUP_CAP
   newGroupSortOrder.value = nextGroupSortOrder()
+  editor.value = ''
 }
 
 onMounted(() => {
@@ -1243,19 +1246,39 @@ onMounted(() => {
 
 <template>
   <section class="editor-panel affix-preset-panel">
-    <header class="panel-header">
-      <h2 class="panel-title">官方预设词条库</h2>
-      <p class="panel-desc">
-        此处维护旧版预设，保存不会改变配装分析的游戏默认库或自定义库。
-      </p>
-    </header>
+    <AdminPageHeading title="官方预设词条库" icon="book"
+      description="此处维护旧版预设，保存不会改变配装分析的游戏默认库或自定义库。">
+      <template #actions>
+        <template v-if="loaded">
+          <button
+            type="button"
+            class="primary-btn"
+            :disabled="busy || pendingChanges === 0"
+            @click="saveDraft"
+          >
+            {{ busy ? '保存中…' : '保存' }}
+          </button>
+          <button
+            type="button"
+            class="secondary-btn"
+            :disabled="busy || pendingChanges === 0"
+            @click="discardDraft"
+          >
+            放弃改动
+          </button>
+          <button type="button" class="secondary-btn" :disabled="loading || busy" @click="reload">
+            {{ loading ? '读取中…' : '重新读取' }}
+          </button>
+        </template>
+      </template>
+    </AdminPageHeading>
 
     <p v-if="loading && !loaded" class="panel-hint">正在从数据库读取官方预设…</p>
     <p v-else-if="error && !loaded" class="form-error">{{ error }}</p>
 
     <template v-else>
       <!-- 旧版预设 -->
-      <div class="scheme-bar">
+      <div class="scheme-bar admin-tools">
         <span class="scheme-label">方案</span>
         <button
           v-for="item in schemes"
@@ -1328,7 +1351,8 @@ onMounted(() => {
       </div>
 
       <!-- 重命名方案：只改名字，内容一条不动 -->
-      <div v-if="renameOpen" class="scheme-rename">
+      <AdminWorkDialog v-if="renameOpen && !authDialogVisible" class="scheme-rename" title="重命名方案"
+        :busy="schemeBusy" @close="cancelRenameScheme">
         <div class="scheme-new-grid">
           <label>
             <span>新方案名</span>
@@ -1352,10 +1376,12 @@ onMounted(() => {
             取消
           </button>
         </div>
-      </div>
+        <p v-if="error" class="form-error">{{ error }}</p>
+      </AdminWorkDialog>
 
       <!-- 新建方案：名称 + 内容来源（空白 / 复制现有） -->
-      <div v-if="newSchemeOpen" class="scheme-new">
+      <AdminWorkDialog v-if="newSchemeOpen && !authDialogVisible" class="scheme-new" title="新建方案"
+        :busy="schemeBusy" @close="cancelNewScheme">
         <div class="scheme-new-grid">
           <label>
             <span>方案名</span>
@@ -1391,497 +1417,477 @@ onMounted(() => {
         <p class="footnote">
           复制后两套独立。新建的不是默认方案。
         </p>
-      </div>
+        <p v-if="error" class="form-error">{{ error }}</p>
+      </AdminWorkDialog>
 
-      <p v-if="message" class="form-ok">{{ message }}</p>
-      <p v-if="error" class="form-error">{{ error }}</p>
+      <div class="admin-page-body admin-sheet affix-body">
+        <div class="stat-row">
+          <span>条目 <strong>{{ entries.length }}</strong> 条</span>
+          <span>默认启用 <strong>{{ enabledCount }}</strong> 条</span>
+          <span>分组 <strong>{{ groups.length }}</strong> 个</span>
+          <span class="stat-spacer" />
+          <span class="save-state" :class="{ 'save-state--dirty': pendingChanges > 0 }">
+            {{
+              pendingChanges > 0 ? `未保存改动：${pendingSummary}` : '没有未保存的改动'
+            }}
+          </span>
+          <button v-if="activeTab === 'manage'" type="button" class="primary-btn" :disabled="busy" @click="editor = 'group'">＋ 新建分组</button>
+          <template v-else>
+            <button type="button" class="secondary-btn" @click="editor = 'legend'">列说明</button>
+            <button type="button" class="primary-btn" :disabled="busy" @click="editor = 'entry'">＋ 新增词条</button>
+          </template>
+        </div>
 
-      <!--
-        状态行：计数 + 未保存改动 + 保存 / 放弃改动 / 重新读取。
-        保存控件放在「重新读取」**左边**（用户 2026-09-13「把这2个按钮和状态就放到现在
-        重新读取位置 左侧」）—— 一行里管完这一页的读写，不再单独占一条常驻条。
-      -->
-      <div class="stat-row">
-        <span>条目 <strong>{{ entries.length }}</strong> 条</span>
-        <span>默认启用 <strong>{{ enabledCount }}</strong> 条</span>
-        <span>分组 <strong>{{ groups.length }}</strong> 个</span>
-        <span class="stat-spacer" />
-        <span class="save-state" :class="{ 'save-state--dirty': pendingChanges > 0 }">
-          {{
-            pendingChanges > 0 ? `未保存改动：${pendingSummary}` : '没有未保存的改动'
-          }}
-        </span>
-        <button
-          type="button"
-          class="primary-btn"
-          :disabled="busy || pendingChanges === 0"
-          @click="saveDraft"
-        >
-          {{ busy ? '保存中…' : '保存' }}
-        </button>
-        <button
-          type="button"
-          class="secondary-btn"
-          :disabled="busy || pendingChanges === 0"
-          @click="discardDraft"
-        >
-          放弃改动
-        </button>
-        <button type="button" class="secondary-btn" :disabled="loading || busy" @click="reload">
-          {{ loading ? '读取中…' : '重新读取' }}
-        </button>
-      </div>
+        <div class="tab-strip" role="tablist">
+          <button
+            type="button"
+            class="chip"
+            :class="{ active: activeTab === 'manage' }"
+            role="tab"
+            :aria-selected="activeTab === 'manage'"
+            @click="activeTab = 'manage'"
+          >
+            组管理
+          </button>
+          <button
+            v-for="group in groups"
+            :key="group._key"
+            type="button"
+            class="chip"
+            :class="{ active: activeTab === group.name }"
+            role="tab"
+            :aria-selected="activeTab === group.name"
+            @click="activeTab = group.name"
+          >
+            {{ group.name }}
+          </button>
+          <button
+            v-if="hasUngrouped"
+            type="button"
+            class="chip"
+            :class="{ active: activeTab === UNGROUPED_TAB }"
+            role="tab"
+            :aria-selected="activeTab === UNGROUPED_TAB"
+            @click="activeTab = UNGROUPED_TAB"
+          >
+            未分组
+          </button>
+        </div>
 
-      <div class="tab-strip" role="tablist">
-        <button
-          type="button"
-          class="chip"
-          :class="{ active: activeTab === 'manage' }"
-          role="tab"
-          :aria-selected="activeTab === 'manage'"
-          @click="activeTab = 'manage'"
-        >
-          组管理
-        </button>
-        <button
-          v-for="group in groups"
-          :key="group._key"
-          type="button"
-          class="chip"
-          :class="{ active: activeTab === group.name }"
-          role="tab"
-          :aria-selected="activeTab === group.name"
-          @click="activeTab = group.name"
-        >
-          {{ group.name }}
-        </button>
-        <button
-          v-if="hasUngrouped"
-          type="button"
-          class="chip"
-          :class="{ active: activeTab === UNGROUPED_TAB }"
-          role="tab"
-          :aria-selected="activeTab === UNGROUPED_TAB"
-          @click="activeTab = UNGROUPED_TAB"
-        >
-          未分组
-        </button>
-      </div>
+        <!-- 组页首行：组名 + 组额度（额度只在这里显示，改在组管理页） -->
+        <div v-if="activeGroup" class="group-head">
+          <span class="group-head-name">{{ activeGroup.name }}</span>
+          <span class="group-head-cap">
+            组额度：
+            <strong>{{ Number(activeGroup.cap) === 0 ? '不限制' : activeGroup.cap }}</strong>
+          </span>
+          <span class="group-head-hint">
+            {{
+              Number(activeGroup.cap) === 0
+                ? '这几条可以同时用满各自上限'
+                : '组内各条档数之和 ≤ 额度（改额度去「组管理」页）'
+            }}
+          </span>
+          <button
+            type="button"
+            class="chip group-select-all"
+            :disabled="!visibleEntries.length || busy"
+            :title="allVisibleEnabled ? '本页条目全部取消默认启用' : '本页条目全部默认启用'"
+            @click="toggleAllVisible"
+          >
+            {{ allVisibleEnabled ? '全部取消默认' : '全部默认启用' }}
+          </button>
+        </div>
+        <div v-else-if="activeTab === UNGROUPED_TAB" class="group-head">
+          <span class="group-head-name">未分组</span>
+          <span class="group-head-hint">这些条目不属于任何组，彼此不约束</span>
+          <button
+            type="button"
+            class="chip group-select-all"
+            :disabled="!visibleEntries.length || busy"
+            :title="allVisibleEnabled ? '本页条目全部取消默认启用' : '本页条目全部默认启用'"
+            @click="toggleAllVisible"
+          >
+            {{ allVisibleEnabled ? '全部取消默认' : '全部默认启用' }}
+          </button>
+        </div>
 
-      <!-- 组页首行：组名 + 组额度（额度只在这里显示，改在组管理页） -->
-      <div v-if="activeGroup" class="group-head">
-        <span class="group-head-name">{{ activeGroup.name }}</span>
-        <span class="group-head-cap">
-          组额度：
-          <strong>{{ Number(activeGroup.cap) === 0 ? '不限制' : activeGroup.cap }}</strong>
-        </span>
-        <span class="group-head-hint">
-          {{
-            Number(activeGroup.cap) === 0
-              ? '这几条可以同时用满各自上限'
-              : '组内各条档数之和 ≤ 额度（改额度去「组管理」页）'
-          }}
-        </span>
-        <button
-          type="button"
-          class="chip group-select-all"
-          :disabled="!visibleEntries.length || busy"
-          :title="allVisibleEnabled ? '本页条目全部取消默认启用' : '本页条目全部默认启用'"
-          @click="toggleAllVisible"
-        >
-          {{ allVisibleEnabled ? '全部取消默认' : '全部默认启用' }}
-        </button>
-      </div>
-      <div v-else-if="activeTab === UNGROUPED_TAB" class="group-head">
-        <span class="group-head-name">未分组</span>
-        <span class="group-head-hint">这些条目不属于任何组，彼此不约束</span>
-        <button
-          type="button"
-          class="chip group-select-all"
-          :disabled="!visibleEntries.length || busy"
-          :title="allVisibleEnabled ? '本页条目全部取消默认启用' : '本页条目全部默认启用'"
-          @click="toggleAllVisible"
-        >
-          {{ allVisibleEnabled ? '全部取消默认' : '全部默认启用' }}
-        </button>
-      </div>
+        <!-- 批量改本组单词条上限：与用户侧词条库弹窗那一行**同款**（口径见手册 §10.5）
+             输入框故意不预填：它是一次性动作的入参，当前状态由右边「本组当前」说；
+             这里改的是内存草稿，要按「保存」才写库。
+             ⚠️ 这里**不能**用 `v-model.lazy`（2026-09-17 用户真机：填了数字直接点按钮没反应）：
+             lazy 只在失焦/回车时提交 → 按钮处于禁用态 → 禁用按钮既不接收点击、又不会让输入框失焦
+             → 值永远提交不上去，死锁。必须实时绑定，让按钮可用性跟着输入走。 -->
+        <div v-if="activeTab !== 'manage'" class="group-cap-row">
+          <span class="group-cap-label">本组单词条上限统一改成</span>
+          <input
+            v-model="batchEntryCapInput"
+            class="group-cap-input"
+            type="number"
+            min="0"
+            step="1"
+            title="0 = 不限；填好再点右边按钮"
+            :disabled="busy"
+          />
+          <button
+            type="button"
+            class="chip group-cap-apply"
+            :disabled="busy || !visibleEntries.length || batchEntryCapValue == null"
+            :title="
+              batchEntryCapValue == null
+                ? '先填一个上限（0 = 不限）'
+                : `把本组 ${visibleEntries.length} 条的单词条上限都设成 ${batchEntryCapValue}`
+            "
+            @click="applyGroupEntryCaps"
+          >
+            应用到本组 {{ visibleEntries.length }} 条
+          </button>
+          <span class="group-cap-now">
+            本组当前：<strong>{{ entryCapSummary }}</strong>
+          </span>
+        </div>
 
-      <!-- 批量改本组单词条上限：与用户侧词条库弹窗那一行**同款**（口径见手册 §10.5）
-           输入框故意不预填：它是一次性动作的入参，当前状态由右边「本组当前」说；
-           这里改的是内存草稿，要按「保存」才写库。
-           ⚠️ 这里**不能**用 `v-model.lazy`（2026-09-17 用户真机：填了数字直接点按钮没反应）：
-           lazy 只在失焦/回车时提交 → 按钮处于禁用态 → 禁用按钮既不接收点击、又不会让输入框失焦
-           → 值永远提交不上去，死锁。必须实时绑定，让按钮可用性跟着输入走。 -->
-      <div v-if="activeTab !== 'manage'" class="group-cap-row">
-        <span class="group-cap-label">本组单词条上限统一改成</span>
-        <input
-          v-model="batchEntryCapInput"
-          class="group-cap-input"
-          type="number"
-          min="0"
-          step="1"
-          title="0 = 不限；填好再点右边按钮"
-          :disabled="busy"
-        />
-        <button
-          type="button"
-          class="chip group-cap-apply"
-          :disabled="busy || !visibleEntries.length || batchEntryCapValue == null"
-          :title="
-            batchEntryCapValue == null
-              ? '先填一个上限（0 = 不限）'
-              : `把本组 ${visibleEntries.length} 条的单词条上限都设成 ${batchEntryCapValue}`
-          "
-          @click="applyGroupEntryCaps"
-        >
-          应用到本组 {{ visibleEntries.length }} 条
-        </button>
-        <span class="group-cap-now">
-          本组当前：<strong>{{ entryCapSummary }}</strong>
-        </span>
-      </div>
-
-      <!-- 条目页：表内不展示 ID / 每档占用；目标改不完就点「修改」 -->
-      <template v-if="activeTab !== 'manage'">
-        <div class="table-scroll">
-          <table class="preset-table preset-table--entries">
-            <colgroup>
-              <col class="col-default" />
-              <col class="col-label" />
-              <col class="col-target" />
-              <col class="col-perroll" />
-              <col class="col-cap" />
-              <col class="col-group" />
-              <col class="col-sort" />
-              <col class="col-del" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th class="th-admin-only" title="旧版预设内的默认启用状态">
-                  默认启用
-                </th>
-                <th title="给用户看的名字">名称</th>
-                <th title="实际加哪个属性；panel: 局外、gain: 局内">
-                  目标
-                </th>
-                <th title="配 1 档加多少">每档</th>
-                <th title="这条最多几档；0 = 不限">
-                  上限
-                </th>
-                <th title="同组共享额度；0 = 不限">分组</th>
-                <th
-                  class="th-admin-only"
-                  title="小的在前。保存后才重排。不影响数值"
+        <!-- 条目页：表内不展示 ID / 每档占用；目标改不完就点「修改」 -->
+        <template v-if="activeTab !== 'manage'">
+          <div class="table-scroll">
+            <table class="preset-table preset-table--entries">
+              <colgroup>
+                <col class="col-default" />
+                <col class="col-label" />
+                <col class="col-target" />
+                <col class="col-perroll" />
+                <col class="col-cap" />
+                <col class="col-group" />
+                <col class="col-sort" />
+                <col class="col-del" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th class="th-admin-only" title="旧版预设内的默认启用状态">
+                    默认启用
+                  </th>
+                  <th title="给用户看的名字">名称</th>
+                  <th title="实际加哪个属性；panel: 局外、gain: 局内">
+                    目标
+                  </th>
+                  <th title="配 1 档加多少">每档</th>
+                  <th title="这条最多几档；0 = 不限">
+                    上限
+                  </th>
+                  <th title="同组共享额度；0 = 不限">分组</th>
+                  <th
+                    class="th-admin-only"
+                    title="小的在前。保存后才重排。不影响数值"
+                  >
+                    排序
+                  </th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <template v-for="entry in visibleEntries" :key="entry._key">
+                <tr
+                  :class="{
+                    editing: editingKey === entry._key,
+                    disabled: !entry.enabledByDefault,
+                  }"
                 >
-                  排序
-                </th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <template v-for="entry in visibleEntries" :key="entry._key">
-              <tr
-                :class="{
-                  editing: editingKey === entry._key,
-                  disabled: !entry.enabledByDefault,
-                }"
-              >
-                <td>
-                  <input
-                    v-model="entry.enabledByDefault"
-                    type="checkbox"
-                    :disabled="busy"
-                  />
-                </td>
-                <td>
-                  <input v-model="entry.label" class="cell-input" type="text" :disabled="busy" />
-                </td>
-                <td class="target-cell" :title="entry.target">
-                  {{ affixTargetPickerSummary(entry.target) }}
-                </td>
-                <td>
-                  <span class="per-roll-cell">
+                  <td>
                     <input
-                      v-model.number="entry.perRoll"
-                      class="cell-input num"
-                      type="number"
-                      step="0.1"
+                      v-model="entry.enabledByDefault"
+                      type="checkbox"
                       :disabled="busy"
                     />
-                    <span class="unit-hint">{{ perRollUnit(entry.target) }}</span>
-                  </span>
-                </td>
-                <td>
-                  <input
-                    v-model.number="entry.cap"
-                    class="cell-input num"
-                    type="number"
-                    min="0"
-                    step="1"
-                    title="0 表示不设上限"
-                    :disabled="busy"
-                  />
-                </td>
-                <td>
-                  <select v-model="entry.group" class="cell-input" :disabled="busy">
-                    <option value="">（未分组）</option>
-                    <option v-for="group in groups" :key="group._key" :value="group.name">
-                      {{ group.name }}
-                    </option>
-                  </select>
-                </td>
-                <td>
-                  <input
-                    v-model.number="entry.sortOrder"
-                    class="cell-input num"
-                    type="number"
-                    step="1"
-                    title="展示顺序（小的在前）；保存后列表按新顺序排列"
-                    :disabled="busy"
-                  />
-                </td>
-                <td class="actions-cell">
-                  <button
-                    type="button"
-                    class="edit-btn"
-                    :disabled="busy"
-                    :title="editingKey === entry._key ? '取消修改，回到新增' : '用下方表单改这条'"
-                    @click="toggleEdit(entry)"
-                  >
-                    {{ editingKey === entry._key ? '收起' : '修改' }}
-                  </button>
-                  <button
-                    type="button"
-                    class="del-btn"
-                    title="从草稿里删掉这条（点「保存」才写库）"
-                    :disabled="busy"
-                    @click="removeEntry(entry)"
-                  >
-                    ×
-                  </button>
-                </td>
-              </tr>
-              </template>
-              <tr v-if="!visibleEntries.length">
-                <td :colspan="ENTRY_TABLE_COLS" class="empty-cell">这一页没有条目。</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+                  </td>
+                  <td>
+                    <input v-model="entry.label" class="cell-input" type="text" :disabled="busy" />
+                  </td>
+                  <td class="target-cell" :title="entry.target">
+                    {{ affixTargetPickerSummary(entry.target) }}
+                  </td>
+                  <td>
+                    <span class="per-roll-cell">
+                      <input
+                        v-model.number="entry.perRoll"
+                        class="cell-input num"
+                        type="number"
+                        step="0.1"
+                        :disabled="busy"
+                      />
+                      <span class="unit-hint">{{ perRollUnit(entry.target) }}</span>
+                    </span>
+                  </td>
+                  <td>
+                    <input
+                      v-model.number="entry.cap"
+                      class="cell-input num"
+                      type="number"
+                      min="0"
+                      step="1"
+                      title="0 表示不设上限"
+                      :disabled="busy"
+                    />
+                  </td>
+                  <td>
+                    <select v-model="entry.group" class="cell-input" :disabled="busy">
+                      <option value="">（未分组）</option>
+                      <option v-for="group in groups" :key="group._key" :value="group.name">
+                        {{ group.name }}
+                      </option>
+                    </select>
+                  </td>
+                  <td>
+                    <input
+                      v-model.number="entry.sortOrder"
+                      class="cell-input num"
+                      type="number"
+                      step="1"
+                      title="展示顺序（小的在前）；保存后列表按新顺序排列"
+                      :disabled="busy"
+                    />
+                  </td>
+                  <td class="actions-cell">
+                    <button
+                      type="button"
+                      class="edit-btn"
+                      :disabled="busy"
+                      :title="editingKey === entry._key ? '取消修改，回到新增' : '修改这条词条'"
+                      @click="toggleEdit(entry)"
+                    >
+                      {{ editingKey === entry._key ? '收起' : '修改' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="del-btn"
+                      title="从草稿里删掉这条（点「保存」才写库）"
+                      :disabled="busy"
+                      @click="removeEntry(entry)"
+                    >
+                      ×
+                    </button>
+                  </td>
+                </tr>
+                </template>
+                <tr v-if="!visibleEntries.length">
+                  <td :colspan="ENTRY_TABLE_COLS" class="empty-cell">这一页没有条目。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
 
-        <div class="add-entry">
-          <h5>{{ editingKey ? '修改词条' : '新增词条' }}</h5>
-          <AffixLibraryEntryFields
-            :entry="formEntry"
-            :groups="groups"
-            allow-custom
-            :custom-target="formCustomTarget"
-            show-admin-extras
-            :disabled="busy"
-            :id-note="formIdNote"
-            :id-max-length="ENTRY_ID_MAX"
-            :target-hint="formCustomTarget ? targetHint(formEntry.target) : ''"
-            :target-hint-warn="formCustomTarget && !targetRecognized(formEntry.target)"
-            :rule-hint="formEntry.target ? effectRuleHint(formEntry.target, formEntry) : ''"
-            @custom="onFormCustom"
-            @commit-custom="onFormCommitCustom"
-            @id-input="onFormIdInput"
-          >
-            <button type="button" class="primary-btn" :disabled="busy" @click="submitForm">
-              {{ editingKey ? '完成' : '添加' }}
-            </button>
-          </AffixLibraryEntryFields>
-          <p v-if="draftError" class="form-error">{{ draftError }}</p>
+          <AdminWorkDialog v-if="editingKey || editor === 'entry'" class="add-entry"
+            :title="editingKey ? '修改词条' : '新增词条'" :busy="busy" @close="closeEdit(); editor = ''">
+            <AffixLibraryEntryFields
+              :entry="formEntry"
+              :groups="groups"
+              allow-custom
+              :custom-target="formCustomTarget"
+              show-admin-extras
+              :disabled="busy"
+              :id-note="formIdNote"
+              :id-max-length="ENTRY_ID_MAX"
+              :target-hint="formCustomTarget ? targetHint(formEntry.target) : ''"
+              :target-hint-warn="formCustomTarget && !targetRecognized(formEntry.target)"
+              :rule-hint="formEntry.target ? effectRuleHint(formEntry.target, formEntry) : ''"
+              @custom="onFormCustom"
+              @commit-custom="onFormCommitCustom"
+              @id-input="onFormIdInput"
+            >
+              <button type="button" class="primary-btn" :disabled="busy" @click="submitForm">
+                {{ editingKey ? '完成' : '添加' }}
+              </button>
+            </AffixLibraryEntryFields>
+            <p v-if="draftError" class="form-error">{{ draftError }}</p>
+            <p v-else-if="!editingKey" class="footnote">当前草稿共 {{ entries.length }} 条，可连续添加。</p>
 
-          <div class="add-entry-notes">
-            <p class="footnote">
-              新增先进草稿，点「保存」才写库。ID 按分组 / 目标 / 每档自动生成。
-            </p>
-            <ul class="id-rules">
-              <li v-for="rule in ENTRY_ID_RULES" :key="rule.match">
-                <span class="rule-match">{{ rule.match }}</span>
-                <code v-if="rule.format">{{ rule.format }}</code>
-                <span v-if="rule.example" class="rule-example">如 <code>{{ rule.example }}</code></span>
-              </li>
-            </ul>
-            <p class="footnote">
-              撞名接 <code>_2</code>。目标从清单选；没有的用手写，认不出的会标红。
-            </p>
-            <div class="type-note">
-              <p>
-                <code>panel:</code> = 局外。<code>gain:</code> = 局内，不进局外快照。两者只表示加入时机不同。
+            <div class="add-entry-notes">
+              <p class="footnote">
+                新增先进草稿，点「保存」才写库。ID 按分组 / 目标 / 每档自动生成。
               </p>
-              <p>
-                部分独立计算的乘区，比如局内局外的增伤最终都是乘区内相加，因此局内局外不会影响计算结果。但如果涉及转模，则不同，例如局外增伤转模，只匹配局外增伤。
+              <ul class="id-rules">
+                <li v-for="rule in ENTRY_ID_RULES" :key="rule.match">
+                  <span class="rule-match">{{ rule.match }}</span>
+                  <code v-if="rule.format">{{ rule.format }}</code>
+                  <span v-if="rule.example" class="rule-example">如 <code>{{ rule.example }}</code></span>
+                </li>
+              </ul>
+              <p class="footnote">
+                撞名接 <code>_2</code>。目标从清单选；没有的用手写，认不出的会标红。
               </p>
-              <p>
-                局内回能按角色基础加算%，不是乘在局外面板上。例如基础 1.2、局外已经是 1.92，再局内 +0.6 →
-                1.92 + 0.6×1.2 = 2.64，不是 1.92×1.6。局内攻击才是乘局外面板。
-              </p>
-              <p>招式 / 失衡条件只能选 <code>gain:</code>。</p>
+              <div class="type-note">
+                <p>
+                  <code>panel:</code> = 局外。<code>gain:</code> = 局内，不进局外快照。两者只表示加入时机不同。
+                </p>
+                <p>
+                  部分独立计算的乘区，比如局内局外的增伤最终都是乘区内相加，因此局内局外不会影响计算结果。但如果涉及转模，则不同，例如局外增伤转模，只匹配局外增伤。
+                </p>
+                <p>
+                  局内回能按角色基础加算%，不是乘在局外面板上。例如基础 1.2、局外已经是 1.92，再局内 +0.6 →
+                  1.92 + 0.6×1.2 = 2.64，不是 1.92×1.6。局内攻击才是乘局外面板。
+                </p>
+                <p>招式 / 失衡条件只能选 <code>gain:</code>。</p>
+              </div>
             </div>
+          </AdminWorkDialog>
+
+          <AdminWorkDialog v-if="editor === 'legend'" class="column-legend" title="各列是什么意思" @close="editor = ''">
+            <dl>
+              <dt class="legend-admin-only">默认启用</dt>
+              <dd>用户侧拿到这份预设时，默认是否启用。用户侧不能改这里。</dd>
+
+              <dt>名称</dt>
+              <dd>给用户看的名字。用户可改自己那份。</dd>
+
+              <dt>目标</dt>
+              <dd>
+                实际加哪个属性。<code>panel:</code> 局外，<code>gain:</code> 局内。点「修改」改目标与局内规则。
+              </dd>
+
+              <dt>每档</dt>
+              <dd>配 1 档加多少。</dd>
+
+              <dt>上限</dt>
+              <dd>这条最多几档。<strong>0 = 不限</strong>。还受组额度和总预算约束。</dd>
+
+              <dt>分组</dt>
+              <dd>同组共享额度。额度 0 = 不限，只是归类。</dd>
+
+              <dt class="legend-admin-only">排序</dt>
+              <dd>小的在前，同方案不能重复。不影响数值。保存后才重排。</dd>
+            </dl>
+            <p class="legend-note">
+              <span class="legend-swatch" />红字列＝用户侧只能读、不能改，只在管理侧维护。
+            </p>
+          </AdminWorkDialog>
+        </template>
+        <!-- 组管理页：建 / 改名 / 改额度 / 改排序 / 删（额度只在这一处维护） -->
+        <template v-else>
+          <div class="table-scroll">
+            <table class="preset-table preset-table--groups">
+              <colgroup>
+                <col class="col-groupname" />
+                <col class="col-groupcap" />
+                <col class="col-groupexclude" />
+                <col class="col-groupsort" />
+                <col class="col-groupnote" />
+                <col class="col-del" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th title="改名会连同组内条目的分组一起改（保存时一次写库）">组名</th>
+                  <th title="组内各条档数之和的上限；0 = 不限">组额度</th>
+                  <th title="打开后：本组条目的基础占用不计入总词条数；与副词条冲突的额外 x 仍照扣">不占词条数</th>
+                  <th title="分组展示顺序，小的在前；同一套方案里不能重复">排序</th>
+                  <th>说明</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="group in groups" :key="group._key">
+                  <td>
+                    <input
+                      v-model="group.name"
+                      class="cell-input"
+                      type="text"
+                      :disabled="busy"
+                      title="改名会连同组内条目的分组一起改"
+                      @change="onRenameGroup(group)"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      v-model.number="group.cap"
+                      class="cell-input num"
+                      type="number"
+                      min="0"
+                      step="1"
+                      title="组内各条档数之和的上限；0 = 不限"
+                      :disabled="busy"
+                    />
+                  </td>
+                  <td class="group-exclude-cell">
+                    <input
+                      v-model="group.excludedFromTotalRolls"
+                      type="checkbox"
+                      aria-label="不占词条数"
+                      title="打开后：本组条目的基础占用不计入总词条数（买了不占数）；与副词条冲突的额外 x 仍照扣"
+                      :disabled="busy"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      v-model.number="group.sortOrder"
+                      class="cell-input num"
+                      type="number"
+                      step="1"
+                      title="分组展示顺序（小的在前）"
+                      :disabled="busy"
+                    />
+                  </td>
+                  <td class="note-cell">
+                    {{
+                      Number(group.cap) === 0
+                        ? '0 = 不限制（这几条可以同时用满各自上限）'
+                        : '组内各条档数之和 ≤ 额度'
+                    }}
+                    · 组内 {{ entries.filter((entry) => entry.group === group.name).length }} 条
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      class="del-btn"
+                      title="从草稿里删掉这个分组，组内条目会变回未分组（点「保存」才写库）"
+                      :disabled="busy"
+                      @click="removeGroup(group)"
+                    >
+                      ×
+                    </button>
+                  </td>
+                </tr>
+                <tr v-if="!groups.length">
+                  <td colspan="5" class="empty-cell">
+                    还没有分组。分组用来表达「这几条共享一个档数额度」—— 比如 5 号位主属性只能选一个，
+                    就建一个额度 1 的组，把候选条目放进去。
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
-        </div>
 
-        <!--
-          列说明（用户 2026-09-13「这种说明统一移到下面」）：原来只有「上限 / 每档占用」两行、
-          还挂在表格上方；现在统一放表格下面，并把每列的含义与排序规则都写全。
-        -->
-        <section class="column-legend">
-          <h4>各列是什么意思</h4>
-          <dl>
-            <dt class="legend-admin-only">默认启用</dt>
-            <dd>用户侧拿到这份预设时，默认是否启用。用户侧不能改这里。</dd>
-
-            <dt>名称</dt>
-            <dd>给用户看的名字。用户可改自己那份。</dd>
-
-            <dt>目标</dt>
-            <dd>
-              实际加哪个属性。<code>panel:</code> 局外，<code>gain:</code> 局内。点「修改」改目标与局内规则。
-            </dd>
-
-            <dt>每档</dt>
-            <dd>配 1 档加多少。</dd>
-
-            <dt>上限</dt>
-            <dd>这条最多几档。<strong>0 = 不限</strong>。还受组额度和总预算约束。</dd>
-
-            <dt>分组</dt>
-            <dd>同组共享额度。额度 0 = 不限，只是归类。</dd>
-
-            <dt class="legend-admin-only">排序</dt>
-            <dd>小的在前，同方案不能重复。不影响数值。保存后才重排。</dd>
-          </dl>
-          <p class="legend-note">
-            <span class="legend-swatch" />红字列＝用户侧只能读、不能改，只在管理侧维护。
-          </p>
-        </section>
-      </template>
-      <!-- 组管理页：建 / 改名 / 改额度 / 改排序 / 删（额度只在这一处维护） -->
-      <template v-else>
-        <div class="table-scroll">
-          <table class="preset-table preset-table--groups">
-            <colgroup>
-              <col class="col-groupname" />
-              <col class="col-groupcap" />
-              <col class="col-groupexclude" />
-              <col class="col-groupsort" />
-              <col class="col-groupnote" />
-              <col class="col-del" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th title="改名会连同组内条目的分组一起改（保存时一次写库）">组名</th>
-                <th title="组内各条档数之和的上限；0 = 不限">组额度</th>
-                <th title="打开后：本组条目的基础占用不计入总词条数；与副词条冲突的额外 x 仍照扣">不占词条数</th>
-                <th title="分组展示顺序，小的在前；同一套方案里不能重复">排序</th>
-                <th>说明</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="group in groups" :key="group._key">
-                <td>
-                  <input
-                    v-model="group.name"
-                    class="cell-input"
-                    type="text"
-                    :disabled="busy"
-                    title="改名会连同组内条目的分组一起改"
-                    @change="onRenameGroup(group)"
-                  />
-                </td>
-                <td>
-                  <input
-                    v-model.number="group.cap"
-                    class="cell-input num"
-                    type="number"
-                    min="0"
-                    step="1"
-                    title="组内各条档数之和的上限；0 = 不限"
-                    :disabled="busy"
-                  />
-                </td>
-                <td class="group-exclude-cell">
-                  <input
-                    v-model="group.excludedFromTotalRolls"
-                    type="checkbox"
-                    aria-label="不占词条数"
-                    title="打开后：本组条目的基础占用不计入总词条数（买了不占数）；与副词条冲突的额外 x 仍照扣"
-                    :disabled="busy"
-                  />
-                </td>
-                <td>
-                  <input
-                    v-model.number="group.sortOrder"
-                    class="cell-input num"
-                    type="number"
-                    step="1"
-                    title="分组展示顺序（小的在前）"
-                    :disabled="busy"
-                  />
-                </td>
-                <td class="note-cell">
-                  {{
-                    Number(group.cap) === 0
-                      ? '0 = 不限制（这几条可以同时用满各自上限）'
-                      : '组内各条档数之和 ≤ 额度'
-                  }}
-                  · 组内 {{ entries.filter((entry) => entry.group === group.name).length }} 条
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    class="del-btn"
-                    title="从草稿里删掉这个分组，组内条目会变回未分组（点「保存」才写库）"
-                    :disabled="busy"
-                    @click="removeGroup(group)"
-                  >
-                    ×
-                  </button>
-                </td>
-              </tr>
-              <tr v-if="!groups.length">
-                <td colspan="5" class="empty-cell">
-                  还没有分组。分组用来表达「这几条共享一个档数额度」—— 比如 5 号位主属性只能选一个，
-                  就建一个额度 1 的组，把候选条目放进去。
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="add-entry">
-          <h5>新建分组</h5>
-          <div class="add-grid">
-            <label>
-              <span>组名</span>
-              <input v-model="newGroupName" type="text" placeholder="如：5号位主属性" />
-            </label>
-            <label>
-              <span>组额度</span>
-              <input
-                v-model.number="newGroupCap"
-                type="number"
-                min="0"
-                step="1"
-                title="组内各条档数之和的上限；0 = 不限"
-              />
-            </label>
-            <label>
-              <span>排序</span>
-              <input v-model.number="newGroupSortOrder" type="number" step="1" />
-            </label>
-            <button type="button" class="primary-btn" :disabled="busy" @click="submitNewGroup">
-              新增分组
-            </button>
-          </div>
-          <p class="footnote">
-            组额度 = 组内档数之和上限（0 不限）。改名连组内条目一起改。点「保存」才写库。
-          </p>
-        </div>
-      </template>
+          <AdminWorkDialog v-if="editor === 'group'" class="add-entry" title="新建分组" :busy="busy" @close="editor = ''">
+            <p v-if="groupError" class="form-error">{{ groupError }}</p>
+            <div class="add-grid">
+              <label>
+                <span>组名</span>
+                <input v-model="newGroupName" type="text" placeholder="如：5号位主属性" />
+              </label>
+              <label>
+                <span>组额度</span>
+                <input
+                  v-model.number="newGroupCap"
+                  type="number"
+                  min="0"
+                  step="1"
+                  title="组内各条档数之和的上限；0 = 不限"
+                />
+              </label>
+              <label>
+                <span>排序</span>
+                <input v-model.number="newGroupSortOrder" type="number" step="1" />
+              </label>
+              <button type="button" class="primary-btn" :disabled="busy" @click="submitNewGroup">
+                新增分组
+              </button>
+            </div>
+            <p class="footnote">
+              组额度 = 组内档数之和上限（0 不限）。改名连组内条目一起改。点「保存」才写库。
+            </p>
+          </AdminWorkDialog>
+        </template>
+      </div>
+      <footer class="admin-feedback" role="status" :class="{ failed: error || groupError }">
+        <span>{{ error || groupError || message || '此处只维护旧版预设。保存不会改变配装分析的游戏默认库或自定义库。' }}</span>
+      </footer>
     </template>
 
     <!-- 会话过期：写接口被 401 顶回来时给一条明确出路（而不是干瞪着一行红字） -->

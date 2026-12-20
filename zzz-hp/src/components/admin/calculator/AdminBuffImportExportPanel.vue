@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AdminPageHeading from './AdminPageHeading.vue'
+import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import { computed, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
@@ -486,180 +488,165 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
 
 <template>
   <section class="editor-panel import-export-panel">
-    <header class="panel-header">
-      <h2 class="panel-title">增益导入 / 导出</h2>
-      <p class="panel-desc">
-        用于备份和批量维护角色、音擎、邦布、驱动盘、招式小类、招式库、词条库等计算器增益。
-        角色 / 音擎 等 9 类按 ID 新增或覆盖，不会清空文件中没有的条目；
-        <strong>词条库按方案整份替换</strong>（同名方案被覆盖，文件里没有的方案保留不动）。
-      </p>
-    </header>
+    <AdminPageHeading title="增益导入 / 导出" icon="swap"
+      description="完整快照从数据库读取。选择上方分类可切换到自选导出，勾选的条目会跨分类保留。">
+      <template #actions><span class="admin-readonly">已选 {{ selectedCount }} {{ selectedUnit }}</span></template>
+    </AdminPageHeading>
 
-    <div class="count-grid">
+    <div class="admin-tools count-grid" aria-label="选择导出分类">
       <button
         v-for="item in counts"
         :key="item.key"
         type="button"
         class="count-card"
         :class="{ active: exportScope === 'picked' && pickType === item.key }"
+        :aria-pressed="exportScope === 'picked' && pickType === item.key"
         @click="openPickedType(item.key)"
       >
-        <p class="count-label">{{ item.label }}</p>
-        <p class="count-value">{{ item.count }}</p>
+        <span class="count-label">{{ item.label }}</span>
+        <strong class="count-value">{{ item.count }}</strong>
+        <small v-if="selectedIds[item.key].length" :title="'已选 ' + selectedIds[item.key].length + ' 条'">✓</small>
       </button>
     </div>
 
-    <section class="io-card">
-      <h3>导出</h3>
-      <p class="io-hint">完整快照从数据库拉取。要改某几条时，在下方搜索勾选即可，不必去编辑页点选。</p>
-      <div class="io-row">
-        <label class="field">
-          <span>范围</span>
-          <select v-model="exportScope">
-            <option value="picked">自选若干条</option>
-            <option value="all">全部</option>
-            <option value="agents">全部角色</option>
-            <option value="wengines">全部音擎</option>
-            <option value="bangboos">全部邦布</option>
-            <option value="driveDiscs">全部驱动盘</option>
-            <option value="damageEventModes">全部伤害事件模式</option>
-            <option value="skills">全部招式库</option>
-            <option value="affixPresets">全部词条库</option>
-          </select>
-        </label>
-      </div>
-
-      <div v-if="exportScope === 'picked'" class="picker">
-        <div class="picker-tabs">
-          <button
-            v-for="key in SNAPSHOT_KEYS"
-            :key="key"
-            type="button"
-            class="picker-tab"
-            :class="{ active: pickType === key }"
-            @click="pickType = key"
-          >
-            {{ TYPE_LABELS[key] }}
-            <span v-if="selectedIds[key].length" class="tab-count">{{ selectedIds[key].length }}</span>
-          </button>
-        </div>
-        <div class="picker-toolbar">
-          <input
-            v-model="pickQuery"
-            class="search-input"
-            type="search"
-            :placeholder="`搜索${TYPE_LABELS[pickType]}名称或 ID`"
-          />
-          <button type="button" class="secondary-btn compact" @click="selectFiltered">
-            全选当前筛选
-          </button>
-          <button type="button" class="secondary-btn compact" @click="clearCurrentType">清空此类</button>
-          <button type="button" class="secondary-btn compact" @click="clearAllPicked">清空全部</button>
-        </div>
-        <p class="current-note">
-          {{
-            selectedCount
-              ? `已选 ${selectedCount} 条（${selectedSummary}）`
-              : `未勾选。点选上方分类后勾选要导出的${TYPE_LABELS[pickType]}。`
-          }}
-        </p>
-        <div class="pick-list" role="listbox" aria-multiselectable="true">
-          <label v-for="row in filteredPickRows" :key="row.id" class="pick-item">
-            <input type="checkbox" :checked="isPicked(row.id)" @change="togglePicked(row.id)" />
-            <span class="pick-text">
-              <span class="pick-title">{{ row.title }}</span>
-              <span class="pick-hint">{{ row.hint }}</span>
-            </span>
+    <div class="admin-page-body data-split transfer">
+      <section class="admin-sheet io-card export-card">
+        <header class="admin-card-title">
+          <ArcadeIcon name="list" /><h2>导出</h2>
+          <label>范围
+            <select v-model="exportScope" class="field-input">
+              <option value="picked">自选若干条</option>
+              <option value="all">全部</option>
+              <option v-for="key in SNAPSHOT_KEYS" :key="key" :value="key">全部{{ TYPE_LABELS[key] }}</option>
+            </select>
           </label>
-          <p v-if="!filteredPickRows.length" class="empty-hint">没有匹配的条目</p>
+        </header>
+        <div v-if="exportScope === 'picked'" class="picker">
+          <div class="picker-toolbar">
+            <input
+              v-model="pickQuery"
+              class="search-input"
+              type="search"
+              :placeholder="`搜索${TYPE_LABELS[pickType]}名称或 ID`"
+            />
+            <button type="button" class="secondary-btn compact" @click="selectFiltered">
+              全选当前筛选
+            </button>
+            <button type="button" class="secondary-btn compact" @click="clearCurrentType">清空此类</button>
+            <button type="button" class="secondary-btn compact" @click="clearAllPicked">清空全部</button>
+          </div>
+          <p class="current-note">
+            {{
+              selectedCount
+                ? `已选 ${selectedCount} 条（${selectedSummary}）`
+                : `未勾选。点选上方分类后勾选要导出的${TYPE_LABELS[pickType]}。`
+            }}
+          </p>
+          <div :key="pickType" class="pick-list">
+            <label v-for="row in filteredPickRows" :key="row.id" class="pick-item">
+              <input type="checkbox" :checked="isPicked(row.id)" @change="togglePicked(row.id)" />
+              <span class="pick-text">
+                <span class="pick-title">{{ row.title }}</span>
+                <span class="pick-hint">{{ row.hint }}</span>
+              </span>
+            </label>
+            <p v-if="!filteredPickRows.length" class="empty-hint">没有匹配的条目</p>
+          </div>
         </div>
-      </div>
+        <div v-else class="data-empty">
+          <ArcadeIcon name="book" :size="34" />
+          <strong>{{ exportScope === 'all' ? '完整快照' : '全部' + TYPE_LABELS[exportScope] }}</strong>
+          <p>将从数据库读取并导出 JSON。切回自选时保留已勾选的条目。</p>
+        </div>
 
-      <div class="io-actions">
-        <button
-          type="button"
-          class="primary-btn"
-          :disabled="exporting || (exportScope === 'picked' && !selectedCount)"
-          @click="exportSnapshot"
-        >
-          {{
-            exporting
-              ? '导出中...'
-              : exportScope === 'picked'
-                ? `导出已选 ${selectedCount} ${selectedUnit}`
-                : '导出 JSON'
-          }}
-        </button>
-      </div>
-    </section>
-
-    <section class="io-card">
-      <h3>导入</h3>
-      <p class="io-hint">支持完整快照、某一类数组，或单条增益对象。请先导出备份。</p>
-      <input
-        ref="fileInputRef"
-        class="hidden-input"
-        type="file"
-        accept="application/json,.json"
-        @change="onFileChosen"
-      />
-      <div class="io-actions">
-        <button type="button" class="secondary-btn" :disabled="importing" @click="openFilePicker">
-          选择 JSON 文件
-        </button>
-        <button
-          v-if="pendingFile"
-          type="button"
-          class="primary-btn"
-          :disabled="importing"
-          @click="askImportConfirm"
-        >
-          {{ importing ? '导入中...' : `确认导入 ${pendingFile.name}` }}
-        </button>
-        <button v-if="pendingFile" type="button" class="secondary-btn" :disabled="importing" @click="cancelPending">
-          取消
-        </button>
-      </div>
-      <ul v-if="pendingPreview.length" class="preview-list">
-        <li v-for="row in pendingPreview" :key="row.label">{{ row.label }}：{{ row.count }} 条</li>
-      </ul>
-    </section>
-
-    <p v-if="message" class="io-message" :class="messageKind">{{ message }}</p>
-
-    <section v-if="importSummary" class="io-card">
-      <h3>导入结果</h3>
-      <table class="result-table">
-        <thead>
-          <tr>
-            <th>类型</th>
-            <th>新增</th>
-            <th>更新</th>
-            <th>跳过</th>
-            <th>失败</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in summaryRows(importSummary)" :key="row.key">
-            <td>
-              {{ row.label }}
-              <span v-if="row.key === AFFIX_PRESET_KEY" class="unit-tag">（单位：套方案）</span>
-            </td>
-            <td>{{ row.created }}</td>
-            <td>{{ row.updated }}</td>
-            <td>{{ row.skipped }}</td>
-            <td>{{ row.errors.length }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <ul v-if="summaryRows(importSummary).some((row) => row.errors.length)" class="error-list">
-        <template v-for="row in summaryRows(importSummary)" :key="`err-${row.key}`">
-          <li v-for="item in row.errors" :key="`${row.key}-${item.id}`">
-            {{ row.label }} {{ item.id }}：{{ item.message }}
-          </li>
-        </template>
-      </ul>
-    </section>
+        <div class="io-actions">
+          <button
+            type="button"
+            class="primary-btn"
+            :disabled="exporting || (exportScope === 'picked' && !selectedCount)"
+            @click="exportSnapshot"
+          >
+            {{
+              exporting
+                ? '导出中...'
+                : exportScope === 'picked'
+                  ? `导出已选 ${selectedCount} ${selectedUnit}`
+                  : '导出 JSON'
+            }}
+          </button>
+        </div>
+      </section>
+      <section class="admin-sheet io-card import-card">
+        <header class="admin-card-title"><ArcadeIcon name="folder" /><h2>导入</h2></header>
+        <div class="import-body">
+          <p class="io-hint">支持完整快照、某一类数组或单条增益对象。导入前请先备份。</p>
+          <div class="import-rules">
+            <strong>按 ID 新增或覆盖</strong>
+            <p>角色、音擎等数据保留文件中未包含的条目。</p>
+            <strong>词条库按方案整份替换</strong>
+            <p>同名方案会被覆盖，其他方案保持不变。</p>
+          </div>
+          <input
+            ref="fileInputRef"
+            class="hidden-input"
+            type="file"
+            accept="application/json,.json"
+            @change="onFileChosen"
+          />
+          <div class="file-choice">
+            <button type="button" class="secondary-btn" :disabled="importing" @click="openFilePicker">
+              选择 JSON 文件
+            </button>
+            <span :title="pendingFile?.name">{{ pendingFile?.name || '尚未选择文件' }}</span>
+          </div>
+          <ul v-if="pendingPreview.length" class="preview-list">
+            <li v-for="row in pendingPreview" :key="row.label">{{ row.label }}：{{ row.count }} 条</li>
+          </ul>
+          <section v-if="importSummary" class="import-result">
+            <h3>导入结果</h3>
+            <table class="result-table">
+              <thead>
+                <tr>
+                  <th>类型</th>
+                  <th>新增</th>
+                  <th>更新</th>
+                  <th>跳过</th>
+                  <th>失败</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in summaryRows(importSummary)" :key="row.key">
+                  <td>
+                    {{ row.label }}
+                    <span v-if="row.key === AFFIX_PRESET_KEY" class="unit-tag">（单位：套方案）</span>
+                  </td>
+                  <td>{{ row.created }}</td>
+                  <td>{{ row.updated }}</td>
+                  <td>{{ row.skipped }}</td>
+                  <td>{{ row.errors.length }}</td>
+                </tr>
+              </tbody>
+            </table>
+            <ul v-if="summaryRows(importSummary).some((row) => row.errors.length)" class="error-list">
+              <template v-for="row in summaryRows(importSummary)" :key="`err-${row.key}`">
+                <li v-for="item in row.errors" :key="`${row.key}-${item.id}`">
+                  {{ row.label }} {{ item.id }}：{{ item.message }}
+                </li>
+              </template>
+            </ul>
+          </section>
+        </div>
+        <div class="io-actions">
+          <button type="button" class="secondary-btn" :disabled="importing || !pendingFile" @click="cancelPending">取消</button>
+          <button type="button" class="primary-btn" :disabled="importing || !pendingFile" @click="askImportConfirm">
+            {{ importing ? '导入中…' : '确认导入' }}
+          </button>
+        </div>
+      </section>
+    </div>
+    <footer class="admin-feedback" :class="{ failed: message && messageKind === 'err' }" role="status">
+      <span>{{ message || '选择上方分类可跨分类勾选，导出时合并为一份 JSON。完整快照从数据库读取。' }}</span>
+    </footer>
 
     <AdminConfirmDialog
       :visible="importConfirmVisible"
@@ -682,247 +669,3 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
     />
   </section>
 </template>
-
-<style scoped>
-.import-export-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.count-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-
-.count-card {
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-background-soft);
-  padding: 0.85rem 1rem;
-  text-align: left;
-  cursor: pointer;
-  color: inherit;
-}
-
-.count-card:hover,
-.count-card.active {
-  border-color: hsla(160, 100%, 37%, 0.6);
-  background: hsla(160, 100%, 37%, 0.12);
-}
-
-.count-label,
-.count-value {
-  margin: 0;
-}
-
-.count-label {
-  font-size: 0.78rem;
-  color: var(--color-text);
-  opacity: 0.72;
-}
-
-.count-value {
-  margin-top: 0.2rem;
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: var(--color-heading);
-}
-
-.io-card {
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-background-soft);
-  padding: 1rem 1.1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.7rem;
-}
-
-.io-card h3 {
-  margin: 0;
-  font-size: 1rem;
-  color: var(--color-heading);
-}
-
-.io-hint,
-.current-note,
-.empty-hint {
-  margin: 0;
-  font-size: 0.82rem;
-  color: var(--color-text);
-  opacity: 0.75;
-}
-
-.io-row,
-.io-actions,
-.picker-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.7rem;
-  align-items: flex-end;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  font-size: 0.82rem;
-  color: var(--color-text);
-}
-
-.field select,
-.search-input {
-  min-width: 16rem;
-  padding: 0.45rem 0.6rem;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-background);
-  color: var(--color-heading);
-}
-
-.search-input {
-  flex: 1;
-  min-width: 12rem;
-}
-
-.picker {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-}
-
-.picker-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.picker-tab {
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-background);
-  color: var(--color-heading);
-  padding: 0.28rem 0.75rem;
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-
-.picker-tab.active {
-  border-color: hsla(160, 100%, 37%, 0.6);
-  background: hsla(160, 100%, 37%, 0.12);
-  font-weight: 600;
-}
-
-.tab-count {
-  margin-left: 0.25rem;
-  color: hsl(160, 100%, 32%);
-}
-
-.compact {
-  min-width: 0;
-  padding: 0.4rem 0.75rem;
-  font-size: 0.8rem;
-}
-
-.pick-list {
-  max-height: 320px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-background);
-  padding: 0.4rem;
-}
-
-.pick-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.55rem;
-  padding: 0.4rem 0.5rem;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.pick-item:hover {
-  background: var(--color-background-mute);
-}
-
-.pick-text {
-  display: flex;
-  flex-direction: column;
-  gap: 0.1rem;
-  min-width: 0;
-}
-
-.pick-title {
-  font-size: 0.88rem;
-  color: var(--color-heading);
-}
-
-.pick-hint {
-  font-size: 0.75rem;
-  color: var(--color-text);
-  opacity: 0.7;
-}
-
-.hidden-input {
-  display: none;
-}
-
-.preview-list,
-.error-list {
-  margin: 0;
-  padding-left: 1.1rem;
-  font-size: 0.85rem;
-  color: var(--color-text);
-}
-
-.io-message {
-  margin: 0;
-  padding: 0.7rem 0.85rem;
-  border-radius: 10px;
-  font-size: 0.86rem;
-  line-height: 1.55;
-}
-
-.io-message.ok {
-  border: 1px solid color-mix(in srgb, #e8a838 40%, var(--color-border));
-  background: color-mix(in srgb, #e8a838 12%, var(--color-background-soft));
-  color: var(--color-heading);
-}
-
-.io-message.err {
-  border: 1px solid color-mix(in srgb, #e85d4c 35%, var(--color-border));
-  background: color-mix(in srgb, #e85d4c 10%, var(--color-background-soft));
-  color: #c94a3c;
-}
-
-.result-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.85rem;
-}
-
-.result-table th,
-.result-table td {
-  padding: 0.4rem 0.5rem;
-  border-bottom: 1px solid var(--color-border);
-  text-align: left;
-}
-
-.unit-tag {
-  font-size: 0.75rem;
-  color: var(--color-text);
-  opacity: 0.7;
-}
-
-@media (max-width: 900px) {
-  .count-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-</style>

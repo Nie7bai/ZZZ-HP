@@ -3,9 +3,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
 import AdminCalculatorAvatarField from '@/components/admin/calculator/AdminCalculatorAvatarField.vue'
-import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
+import AdminBuffWorkspace from './AdminBuffWorkspace.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
-import type { BangbooBuffEditSectionId } from '@/constants/bangbooBuffEditNav'
 import type {
   AgentMindscapeRankBuffs,
   BangbooBuffDoc,
@@ -33,14 +32,12 @@ import {
 const store = useCalculatorBuffStore()
 const { bangboos } = storeToRefs(store)
 
-const search = ref('')
-const selectedId = ref(bangboos.value[0]?.id ?? '')
+const selectedId = ref('')
 const message = ref('')
 const error = ref('')
 const saving = ref(false)
 const activeRefinementRank = ref(1)
 const avatarFieldRef = ref<InstanceType<typeof AdminCalculatorAvatarField> | null>(null)
-const panelRootRef = ref<HTMLElement | null>(null)
 
 const form = ref({
   id: '',
@@ -49,11 +46,6 @@ const form = ref({
   refinementForm: createEmptyWengineRefinementBuffs(),
 })
 
-const filteredBangboos = computed(() => {
-  const keyword = search.value.trim()
-  if (!keyword) return bangboos.value
-  return bangboos.value.filter((item) => `${item.name}${item.id}`.includes(keyword))
-})
 
 /** 与音擎一致：当前精炼阶的整包增益（含 effectBlocks） */
 const activeRefinementForm = computed(
@@ -248,12 +240,6 @@ async function removeItem() {
   }
 }
 
-async function scrollToSection(sectionId: BangbooBuffEditSectionId) {
-  await nextTick()
-  panelRootRef.value
-    ?.querySelector<HTMLElement>(`#${sectionId}`)
-    ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-}
 
 watch(
   bangboos,
@@ -263,109 +249,43 @@ watch(
   { immediate: true },
 )
 
-defineExpose({ scrollToSection, saveItem, removeItem, selectedId, saving })
+const section = ref('固定增益')
 </script>
 
 <template>
-  <div ref="panelRootRef" class="editor-panel">
-    <header class="panel-header">
-      <h1 class="panel-title">编辑邦布增益</h1>
-      <p class="panel-desc">邦布增益默认作用于全队（含当前计算槽位）。精炼效果块与音擎一致：默认显示「精N」，名称与注释均可修改并保存。</p>
-    </header>
-
-    <div class="editor-layout">
-      <aside id="admin-bangboo-picker" class="item-list editor-anchor">
+  <AdminBuffWorkspace
+    v-model="section" subject="邦布" :tabs="['固定增益', '精炼增益', '基础资料']"
+    description="邦布增益默认作用于全队，包含当前计算槽位。精炼效果块可修改名称和注释。"
+    :items="bangboos"
+    :name="form.name" :selected-id="selectedId" :saving="saving" :error="error" :message="message"
+    @select="selectItem" @create="createNew"
+    @save="saveItem" @remove="removeItem"
+  >
+    <template v-if="section === '精炼增益'" #ranks>
+      <button v-for="rank in REFINEMENT_RANKS" :key="rank" type="button"
+        :aria-pressed="activeRefinementRank === rank" @click="activeRefinementRank = rank">精{{ rank }}</button>
+    </template>
+    <AdminBuffEffectEditor v-show="section === '固定增益'" v-model="form.fixedBuffs.effectBlocks" lock-apply-target="team" />
+    <AdminBuffEffectEditor v-show="section === '精炼增益'"
+      :key="`bangboo-refinement-${activeRefinementRank}`"
+      v-model="activeRefinementForm.effectBlocks"
+      lock-apply-target="team"
+      :default-first-block-name="`精${activeRefinementRank}`"
+    />
+    <section v-show="section === '基础资料'" class="admin-doc">
+      <div class="field-row">
         <label class="field">
-          <span class="field-label">搜索邦布</span>
-          <input v-model="search" type="text" class="field-input" placeholder="名称" />
+          <span class="field-label">ID *</span>
+          <input v-model="form.id" class="field-input" />
         </label>
-        <button type="button" class="secondary-btn" @click="createNew">+ 新增邦布</button>
-        <div class="list-scroll">
-          <button
-            v-for="item in filteredBangboos"
-            :key="item.id"
-            type="button"
-            class="list-item"
-            :class="{ active: selectedId === item.id }"
-            @click="selectItem(item.id)"
-          >
-            <CalculatorAvatar :avatar-image="item.avatar_image" :name="item.name" />
-            <span class="list-name">{{ item.name }}</span>
-          </button>
-        </div>
-      </aside>
-
-      <form class="editor-form" @submit.prevent="saveItem">
-        <section id="admin-bangboo-basic" class="mindscape-section editor-anchor">
-          <header class="mindscape-header">
-            <h3>基础信息</h3>
-          </header>
-          <div class="field-row">
-            <label class="field">
-              <span class="field-label">ID *</span>
-              <input v-model="form.id" class="field-input" />
-            </label>
-            <label class="field">
-              <span class="field-label">名称 *</span>
-              <input v-model="form.name" class="field-input" />
-            </label>
-          </div>
-          <div id="admin-bangboo-avatar" class="editor-anchor">
-            <AdminCalculatorAvatarField ref="avatarFieldRef" kind="bangboo" />
-          </div>
-        </section>
-
-        <section id="admin-bangboo-fixed" class="mindscape-section editor-anchor">
-          <header class="mindscape-header">
-            <h3>固定增益</h3>
-          </header>
-          <AdminBuffEffectEditor v-model="form.fixedBuffs.effectBlocks" lock-apply-target="team" />
-        </section>
-
-        <section id="admin-bangboo-refinement" class="mindscape-section editor-anchor">
-          <header class="mindscape-header">
-            <h3>精炼增益</h3>
-          </header>
-          <div class="mindscape-tabs">
-            <button
-              v-for="rank in REFINEMENT_RANKS"
-              :key="rank"
-              type="button"
-              class="mindscape-tab"
-              :class="{ active: activeRefinementRank === rank }"
-              @click="activeRefinementRank = rank"
-            >
-              精{{ rank }}
-            </button>
-          </div>
-          <p class="mods-section-title">精{{ activeRefinementRank }} · 效果块</p>
-          <AdminBuffEffectEditor
-            :key="`bangboo-refinement-${activeRefinementRank}`"
-            v-model="activeRefinementForm.effectBlocks"
-            lock-apply-target="team"
-            :default-first-block-name="`精${activeRefinementRank}`"
-          />
-        </section>
-
-        <p v-if="error" class="form-error">{{ error }}</p>
-        <p v-if="message" class="form-success">{{ message }}</p>
-
-        <div class="actions">
-          <button type="submit" class="submit-btn" :disabled="saving">
-            {{ saving ? '保存中...' : '保存' }}
-          </button>
-          <button v-if="selectedId" type="button" class="danger-btn" @click="removeItem">
-            删除
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
+        <label class="field">
+          <span class="field-label">名称 *</span>
+          <input v-model="form.name" class="field-input" />
+        </label>
+      </div>
+      <div id="admin-bangboo-avatar" class="editor-anchor">
+        <AdminCalculatorAvatarField ref="avatarFieldRef" kind="bangboo" />
+      </div>
+    </section>
+  </AdminBuffWorkspace>
 </template>
-
-<style scoped src="./adminCalculatorPanel.css"></style>
-<style scoped>
-.editor-anchor {
-  scroll-margin-top: 1rem;
-}
-</style>

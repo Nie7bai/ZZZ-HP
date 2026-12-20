@@ -1,0 +1,119 @@
+.calculator-admin .editor-panel .admin-work-dialog {
+  width: min(810px,94vw); margin: auto; padding: 0; background: var(--paper); color: var(--ink);
+  border: 2px solid var(--yellow); border-radius: 19px; box-shadow: 0 16px 44px #0008; max-height: 92dvh; overflow: hidden;
+}
+.calculator-admin .admin-work-dialog::backdrop { background: #07080ab5 }
+.calculator-admin .admin-work-dialog > section { display: flex; flex-direction: column; max-height: 90dvh }
+.calculator-admin .admin-dialog-body { padding: max(16px,var(--gap)); overflow: auto; font-size: 15px; line-height: 1.7 }
+.calculator-admin .admin-dialog-body :is(.footnote,.form-error) { margin-top: 14px }
+.calculator-admin .admin-dialog-body .form-error { color: var(--warning) }
+.calculator-admin :is(.nbf-selector,.skill-library) .suggest-list {
+  top: calc(100% + 7px); background: #1e2022; min-width: min(310px,80vw);
+  max-height: min(46dvh,380px); padding: 5px; border: 2px solid var(--yellow);
+  border-radius: 16px; box-shadow: 0 6px 25px #0006; scrollbar-width: thin; color-scheme: dark;
+}
+.calculator-admin :is(.nbf-selector,.skill-library) .suggest-item, .calculator-admin :is(.nbf-selector,.skill-library) .suggest-empty { font-size: 14px; color: white; padding: 10px 11px; border-radius: 11px }
+.calculator-admin :is(.nbf-selector,.skill-library) .suggest-item:is(:hover,.keyboard-active) { background: #383b3d; color: var(--yellow) }
+.calculator-admin :is(.nbf-selector,.skill-library) .suggest-item.active { color: #161719; background: var(--accent) }
+.calculator-admin .skill-library .agent-fuzzy-select { min-width: 0; width: 100% }
+.calculator-admin .skill-library .admin-skill-toolbar { display: flex; align-items: center; gap: 18px }
+.calculator-admin .skill-library .admin-skill-toolbar .field { display: flex; flex-direction: row; align-items: center; min-width: 0; gap: 8px }
+.calculator-admin .skill-library .admin-skill-toolbar .field .field-label { color: #e3e5e8; flex: none }
+.calculator-admin .skill-library .admin-skill-filter { flex: 0 1 280px }
+.calculator-admin .skill-library .admin-skill-search { flex: 1; max-width: 540px }
+.calculator-admin .skill-library .admin-skill-toolbar strong { margin-left: auto; color: var(--yellow); white-space: nowrap }
+.calculator-admin .skill-library > :is(.form-error,.field-hint) { padding: 6px 14px; background: var(--paper) }
+.calculator-admin .skill-library .editor-layout {
+  display: grid; align-items: stretch; grid-template-columns: clamp(268px,24vw,460px) minmax(0,1fr); grid-template-rows: minmax(0,1fr); gap: var(--gap);
+}
+.calculator-admin .skill-library .editor-layout > :is(.item-list,.editor-form) {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 0; padding: 0; max-height: none;
+}
+.calculator-admin .skill-library .item-list > button { margin: 12px; flex: none }
+.calculator-admin .skill-library .list-scroll { overflow: auto; max-height: none; min-height: 0; padding: 0 8px 10px; scrollbar-gutter: stable; border-top: 1px solid var(--line) }
+.calculator-admin .skill-library .list-item {
+  width: 100%; display: grid; gap: 4px; background: transparent; border: none; padding: 12px;
+  border-bottom: 1px solid var(--line); border-radius: 0; text-align: left; color: var(--ink); overflow-wrap: anywhere;
+}
+.calculator-admin .skill-library .list-item:hover { background: var(--wash) }
+.calculator-admin .skill-library .list-item.active { border-radius: 11px; background: var(--mark); box-shadow: inset 4px 0 #e1aa00 }
+.calculator-admin .skill-library .list-scroll .list-item { flex: none; padding: 9px 11px; gap: 3px }
+.calculator-admin .skill-library .list-scroll .list-meta { opacity: 1 }
+.calculator-admin .skill-library .list-name { font-weight: 800; font-size: 15px; color: var(--ink) }
+.calculator-admin .skill-library :is(.list-meta,.skill-list-provenance) { color: var(--sub); font-size: 13px }
+.calculator-admin .skill-library .editor-form > .mindscape-section { margin: 0; padding: 0 var(--gap) var(--gap); overflow: auto; flex: 1; min-height: 0; border: 0; background: none }
+.calculator-admin .skill-library .mindscape-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 0 calc(-1 * var(--gap)) 10px;
+  min-height: 54px; padding: 8px var(--gap); background: var(--head); color: white;
+}
+.calculator-admin .skill-library .mindscape-header h3 { margin: 0; color: white; font-size: 18px; font-weight: 850; font-style: italic }
+.calculator-admin .skill-library .field-row { min-width: 0 }
+.calculator-admin .skill-library .editor-form .field { min-width: 0 }
+.calculator-admin .skill-library .skill-feedback { padding-inline: var(--gap); height: 27px; font-size: 14px; overflow: auto; flex: none }
+.calculator-admin .skill-library .skill-feedback p { margin: 0 }
+.calculator-admin .skill-library .form-actions {
+  flex: none; padding: 10px var(--gap); border-top: 1px solid var(--line); margin-top: 0; align-items: center; background: var(--wash);
+}
+.calculator-admin .skill-library .form-actions .danger-btn { margin-left: auto }
+.calculator-admin .skill-library dialog.modal-mask {
+  width: min(1100px,96vw); max-width: none; max-height: 91dvh; color: var(--ink); background: var(--paper); margin: auto;
+  border: 2px solid var(--yellow); padding: 0; border-radius: 20px; box-shadow: 0 15px 42px #0008; overflow: hidden;
+}
+.calculator-admin .skill-library .modal-mask::backdrop { background: #08090ab8 }
+.calculator-admin .skill-library .modal-head {
+  padding: 10px var(--gap); margin: calc(-1 * var(--gap)) calc(-1 * var(--gap)) var(--gap);
+  border-bottom: 2px solid #131416; color: white; background: var(--head);
+}
+.calculator-admin .skill-library .modal-head h3 { color: white; font-size: 18px; font-weight: 850; font-style: italic; overflow-wrap: anywhere }
+.calculator-admin .skill-library .modal-card :is(.custom-form label,.custom-form .type-checks) { color: var(--ink) }
+.calculator-admin .skill-library .modal-card .custom-form :is(select,input:not([type=checkbox])) {
+  background: var(--field); color: var(--ink); border: 1px solid var(--line); min-height: 36px; border-radius: 9px;
+}
+.calculator-admin .skill-library .modal-card .narrow { width: 70px; color: var(--ink); background: var(--field); border: 1px solid var(--line); padding: 5px 7px; border-radius: 9px }
+.calculator-admin .skill-library .modal-card :is(.mini-btn,.order-btn) { border-radius: 15px; min-height: 30px; font-size: 13px; font-weight: 750 }
+.calculator-admin .skill-library .modal-card :is(.mini-btn,.order-btn):enabled:hover { background: var(--mark) }
+.calculator-admin .skill-library .member-col:first-child .mini-btn:not(.danger) { background: var(--accent); border-color: #2f301e; color: #17181b; padding-inline: 13px }
+.calculator-admin .skill-library .member-col-head h4 { font-weight: 850; font-size: 16px }
+.calculator-admin .skill-library .member-card-name { font-size: 14px; font-weight: 800 }
+.calculator-admin .skill-library .member-card--in-group { flex-wrap: wrap }
+.calculator-admin .skill-library .member-card--in-group .member-card-main { flex: 1 1 190px }
+.calculator-admin .skill-library .private-skill-save { background: var(--accent); color: #131416; border-radius: 18px; border-color: #121315 }
+.calculator-admin .affix-preset-panel :is(.scheme-bar,.group-head,.group-cap-row,.stat-row,.tab-strip) {
+  flex: none; overflow: auto; flex-wrap: nowrap; white-space: nowrap; align-items: center; padding: 9px var(--gap); gap: 10px; scrollbar-width: thin;
+}
+.calculator-admin .affix-preset-panel .scheme-bar { background: #191a1c; color: white; border-radius: 0; margin: 0 }
+.calculator-admin .affix-preset-panel .scheme-bar .scheme-label { color: white }
+.calculator-admin .affix-preset-panel .admin-tools .chip.active { color: #17181a; background: var(--accent) }
+.calculator-admin .affix-preset-panel .scheme-bar .danger-lite { color: #ffb3a4 }
+.calculator-admin .affix-preset-panel .affix-body { display: flex; flex-direction: column }
+.calculator-admin .affix-preset-panel .affix-body .stat-row { background: var(--head); color: white; font-size: 14px }
+.calculator-admin .affix-preset-panel .stat-row :is(strong,.save-state) { color: white }
+.calculator-admin .affix-preset-panel .stat-row .save-state--dirty { color: var(--yellow) }
+.calculator-admin .affix-preset-panel :is(.group-head,.tab-strip,.group-cap-row) { border-bottom: 1px solid var(--line); font-size: 14px }
+.calculator-admin .affix-preset-panel .tab-strip { background: var(--wash) }
+.calculator-admin .affix-preset-panel .table-scroll { overflow: auto; flex: 1; min-height: 0; max-height: none; border: 0; border-radius: 0 }
+.calculator-admin .affix-preset-panel .preset-table--groups { min-width: 805px }
+.calculator-admin .affix-preset-panel .preset-table--entries { min-width: 906px }
+.calculator-admin .affix-preset-panel .preset-table th { position: sticky; top: 0; z-index: 1; background: var(--wash); font-size: 14px }
+.calculator-admin .affix-preset-panel .preset-table td { padding-block: 7px; font-size: 14px }
+.calculator-admin .affix-preset-panel .preset-table tbody tr:hover { background: color-mix(in srgb,var(--mark) 45%,var(--paper)) }
+.calculator-admin .affix-preset-panel :is(.preset-table,.admin-dialog-body,.group-cap-row) :is(select,input:not([type=checkbox])) {
+  background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: 9px; min-height: 34px; font-size: 14px;
+}
+.calculator-admin .affix-preset-panel .admin-dialog-body .scheme-new-grid { flex-wrap: wrap }
+@media(max-width: 780px) {
+  .calculator-admin .skill-library .suggest-list { min-width: min(235px,78vw) }
+  .calculator-admin .skill-library .modal-head h3 { font-size: 15px }
+  .calculator-admin .skill-library .modal-head-actions { flex-wrap: nowrap; flex: none }
+  .calculator-admin .skill-library .modal-head-actions button { padding-inline: 8px; font-size: 13px }
+  .calculator-admin .skill-library .admin-skill-toolbar { flex-wrap: nowrap; gap: 6px }
+  .calculator-admin .skill-library .admin-skill-toolbar :is(.field-label,strong) { display: none }
+  .calculator-admin .skill-library .admin-skill-filter { flex: 0 1 40% }
+  .calculator-admin .skill-library .editor-layout { grid-template-columns: minmax(0,1fr); grid-template-rows: 152px minmax(0,1fr) }
+  .calculator-admin .skill-library .item-list > button { margin: 5px 8px }
+  .calculator-admin .skill-library .form-actions { flex-wrap: nowrap; overflow: auto; gap: 5px }
+  .calculator-admin .skill-library .form-actions button { padding-inline: 8px }
+  .calculator-admin .affix-preset-panel .stat-row > span:nth-child(-n+4) { display: none }
+  .calculator-admin .affix-preset-panel .stat-row .save-state { margin-right: auto }
+  .calculator-admin .affix-preset-panel :is(.group-head,.group-cap-row,.stat-row,.tab-strip) { padding-block: 6px }
+}
