@@ -257,7 +257,8 @@ export function prepareSkillText(source, clean, split) {
     const stat = statName(value)
     if (stat && /提升|增加|提高/.test(value)) mentions.set(stat, (mentions.get(stat) ?? 0) + 1)
   }
-  const units = split(masked).map(unit => {
+  const originalUnits = split(masked)
+  const units = originalUnits.map(unit => {
     const originalText = restore(unit.text)
     const notes = new Map(), unresolved = []
     const templates = originalText.match(tokenPattern) ?? []
@@ -295,6 +296,10 @@ export function prepareSkillText(source, clean, split) {
     })
     const parsed = split(text)[0] ?? { text, clauses: [] }
     return { ...parsed, originalText, notes, unresolved }
+  })
+  // 公式展开会重新切分单句，段首门槛以原文分号边界为准。
+  originalUnits.forEach((unit, i) => {
+    if (unit.teamGate) units[i].teamGate = unit.teamGate
   })
   return { rawText, units }
 }

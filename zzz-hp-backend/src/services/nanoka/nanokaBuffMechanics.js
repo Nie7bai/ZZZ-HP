@@ -260,12 +260,58 @@ function passiveGain(c, prev, selfNames, coreText, context) {
   return null
 }
 
+// 只能由另一笔结算结果确定的数值，给出可复核的关系，禁止进入普通增伤、面板或倍率。
+function priorResult(clauses, index) {
+  const c = clauses[index]
+  const previous = clauses[index - 1] ?? ''
+  const accumulated = /^(?:附加量|积攒量|积累量)(?:等同于|相当于|等于)(?:此次|本次|上一次|上次)(\[[^\]]+\])(?:为目标)?(?:积攒|积累|累积)的(\[[^\]]+\])量的(\d+(?:\.\d+)?)%$/.exec(c)
+  if (accumulated) {
+    const [, source, state, ratio] = accumulated
+    if (previous.includes('附加[') && !previous.endsWith(state)) return uncertain('前后附加的状态不同，需要核对来源')
+    return uncertain('需要先结算' + source + '的' + state + '实际积攒量，再取其中的' + ratio + '%，不能作为独立比例')
+  }
+  const decay = /^造成较(?:前一次|上一次)伤害衰减(\d+(?:\.\d+)?)%的(?:\[[^\]]+\])?伤害$/.exec(c)
+  if (!decay) return null
+  const count = /^(?:并)?(?:向周围敌人)?弹射最多(\d+)次$/.exec(clauses[index - 2])?.[1]
+  const remaining = 1 - Number(decay[1]) / 100
+  if (previous !== '每次弹射时' || !(count > 0 && count <= 12 && remaining > 0 && remaining < 1) ||
+      !/^(?:会|将)?记录本次伤害$/.test(clauses[index - 3])) {
+    return uncertain('逐次衰减依赖前一次实际伤害，需要核对记录起点、次数和衰减比例')
+  }
+  const ratios = Array.from({ length: Number(count) }, (_, n) => Number((100 * remaining ** (n + 1)).toFixed(6)) + '%')
+  return uncertain('弹射最多' + count + '次，各次相对记录伤害的比例依次约为' + ratios.join('、') + '，需逐次结算')
+}
+
+const REMAINING_TIME_BASE = /^(?:会)?根据上一次\[([^\]]+)\]的剩余持续时间提升此次\[\1\]的伤害$/
+const REMAINING_TIME_STEP = /^每(\d+(?:\.\d+)?)秒剩余持续时间会使伤害提升(\d+(?:\.\d+)?)%$/
+const REMAINING_TIME_CAP = /^最多提升(\d+(?:\.\d+)?)%$/
+function previousDuration(clauses, index, selfNames, anomalyElements) {
+  const step = REMAINING_TIME_STEP.exec(clauses[index])
+  if (!step) return null
+  const event = REMAINING_TIME_BASE.exec(clauses[index - 1])?.[1]
+  const cap = REMAINING_TIME_CAP.exec(clauses[index + 1])
+  const count = cap && exactSteps(cap[1], step[2])
+  const trigger = /^(?:当)?(.+?)对处于\[([^\]]+)\]状态的敌人再次施加\[\2\]时$/.exec(clauses[index - 2])
+  if (!count || !(Number(step[1]) > 0) || !Object.hasOwn(anomalyElements, event) ||
+      !trigger || trigger[2] !== event || ![...selfNames, '自身', '自己'].includes(trigger[1])) {
+    return uncertain('剩余时间缺少同名异常的再次施加、明确施加者、有效步长或可整除的上限')
+  }
+  const seconds = Number((count * Number(step[1])).toFixed(6))
+  return gain('属性异常增伤', step[2], SELF, '按上次异常剩余时间每' + step[1] + '秒一层，' + seconds + '秒达到上限，只结算此次异常', {
+    count, element: anomalyElements[event],
+  })
+}
+
 export function readMechanic({ clauses, index, priorUnit, context, selfNames, elements, anomalyElements, coreText }) {
   const c = clauses[index]
   const alias = linkedAttack(c, context)
   if (alias) return alias
+  if (REMAINING_TIME_BASE.test(c) && REMAINING_TIME_STEP.test(clauses[index + 1]) ||
+      REMAINING_TIME_CAP.test(c) && REMAINING_TIME_STEP.test(clauses[index - 1])) return { integrated: true }
   if (!c.includes('%')) return null
   const prev = clauses[index - 1]
+  const repeated = priorResult(clauses, index) || previousDuration(clauses, index, selfNames, anomalyElements)
+  if (repeated) return repeated
   const linked = releaseByResource(c, prev, clauses[index - 2], context, selfNames) || energySteps(c, priorUnit) ||
     passiveGain(c, prev, selfNames, coreText, context) || projectileSteps(clauses, index, priorUnit, selfNames) || segmentHits(c, prev)
   if (linked) return linked
@@ -281,16 +327,6 @@ export function readMechanic({ clauses, index, priorUnit, context, selfNames, el
     return gain('紊乱失衡易伤下限', rate.floor, TEAM, '失衡时的最低倍率，不能再叠加同一数值', { scope: '紊乱' })
   }
   if (rate) return rate
-  const dot = /^每(\d+(?:\.\d+)?)秒剩余持续时间会使伤害提升(\d+(?:\.\d+)?)%$/.exec(c)
-  if (dot) {
-    const event = /^会根据上一次\[([^\]]+)\]的剩余持续时间提升此次\[\1\]的伤害$/.exec(prev)?.[1]
-    const cap = /^最多提升(\d+(?:\.\d+)?)%$/.exec(clauses[index + 1])
-    const count = cap && exactSteps(cap[1], dot[2])
-    if (!count || !Object.hasOwn(anomalyElements, event) || !selfNames.some(n => clauses[index - 2]?.startsWith('当' + n + '对处于[' + event + ']'))) {
-      return uncertain('剩余时间缺少同名异常、明确施加者或可整除的上限')
-    }
-    return gain('属性异常增伤', dot[2], SELF, '按上次异常剩余时间每' + dot[1] + '秒一层，只结算此次异常', { count, element: anomalyElements[event] })
-  }
   const other = /^受到的其他属性伤害提升(\d+(?:\.\d+)?)%$/.exec(c)
   if (other) {
     const excluded = /^(?:目标|敌人)的(物理|冰|火|电|以太|风)属性伤害抗性降低[\d.]+%$/.exec(prev)?.[1]

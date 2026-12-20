@@ -97,7 +97,7 @@ export function releaseAnchors({ local, limits, anchor }) {
 // 单角色增益只描述作用范围，同名状态共享选择，具体人选只属于计算方案。
 const SINGLE_RECIPIENT = '单角色增益'
 const NEXT_GRANT = /下(?:一|1)(?:位|名|个)(?:入场|出场)?的?(?:角色|代理人)(?:将|会|可|立即)*(?:获得|进入|获取)\[([^\]]+)\]/
-const ONE_ACTOR = /^(?:使|令|为|给)?(?:(?:该)?(?:护盾)?持有者|持盾[人者]|(?:当前操作中?|当前场上|下(?:一|1)(?:位|名|个)(?:入场|出场)?|通过(?:\[[^\]]+\](?:或|、)?)+入场)的?(?:角色|代理人)|该队友)的?(?:将|会|额外)*(?=获得|提供|提高|提升|增加|攻击力|暴击率|暴击伤害|防御力|穿透|贯穿力|异常精通|异常掌控|所?造成的|无视|增伤)/
+const ONE_ACTOR = /^(?:使|令|为|给)?(?:(?:该)?(?:护盾)?持有者|持盾[人者]|(?:当前操作中?|当前场上|(?:当前)?前场|下(?:一|1)(?:位|名|个)(?:入场|出场)?|通过(?:\[[^\]]+\](?:或|、)?)+入场)的?(?:角色|代理人)|该队友)的?(?:将|会|额外)*(?=获得|提供|提高|提升|增加|攻击力|暴击率|暴击伤害|防御力|穿透|贯穿力|异常精通|异常掌控|能量自动回复|所?造成的|无视|增伤)/
 const HELD_STATE = /^(?:拥有|持有)?\[([^\]]+)\](?:状态|效果)?(?:存在期间|持续期间|期间|时)$/
 
 // 仅识别明确交接给入场者的同一项增益。没有另建第二份增益。
@@ -107,11 +107,15 @@ export function transfersToEntrant(text) {
 export const isSingleRecipient = target => target === SINGLE_RECIPIENT
 
 // 只接受受益主语或具名授予的证据。“持有者附近的敌人”“下一位为某属性”均不能据此指定受益人。
-export function singleRecipient({ group, before, priorUnit, context }) {
+export function singleRecipient({ group, before, priorUnit, context, selfNames = [] }) {
   if (/全队|其他角色|其他代理人|仅队友/.test(group)) return null
   const previous = before.at(-1) ?? ''
   if (ONE_ACTOR.test(group)) {
     const label = HELD_STATE.exec(previous)?.[1] ?? NEXT_GRANT.exec(group)?.[1]
+    const back = /^(?:当)?(.+?)(?:位于|处于)后场时$/.exec(previous)
+    if (back && own(back[1], selfNames) && /^(?:使|令|为|给)?(?:当前)?前场/.test(group)) {
+      return { label, teammateOnly: true }
+    }
     return { label }
   }
   if (/施加的护盾时$/.test(previous) && /^(?:角色|代理人)的/.test(group)) {

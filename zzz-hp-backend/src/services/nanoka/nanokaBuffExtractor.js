@@ -546,30 +546,31 @@ function splitClauseAtColon(clause) {
  * （实例：烬火追魂第 4 句凭空多出「下一次普通换入、快速支援、招架支援换入前场时发动」，
  * 还因此误判出「限定招式：招架支援 + 快速支援」）。
  */
-export function splitUnits(text) {
+export function splitUnits(text, extraAbility = false) {
   const cleaned = cleanNanokaText(text)
   if (!cleaned) return []
-  const raw = cleaned
-    .split(/[。；;\n]/)
-    .map((unit) => unit.trim())
-    .filter(Boolean)
-  const merged = []
-  for (const unit of raw) {
-    const previous = merged[merged.length - 1]
-    if (previous && /[：:]$/.test(previous)) {
-      merged[merged.length - 1] = `${previous}${unit}`
-      continue
+  // 分号是硬边界，连悬空的“时触发：”也不能并入分号后的正文。
+  return cleaned.split(/[；;]/).flatMap(section => {
+    const merged = []
+    for (const part of section.split(/[。\n]/)) {
+      const unit = part.trim()
+      if (!unit) continue
+      const previous = merged.at(-1)
+      if (previous && /[：:]$/.test(previous)) merged[merged.length - 1] += unit
+      else merged.push(unit)
     }
-    merged.push(unit)
-  }
-  return merged.map((unit) => {
-    const clauses = []
-    for (const clause of (unit.match(/(?:\[[^\]]*\]|[^，,\[]|\[(?![^\]]*\]))+/g) ?? [])
-      .map((item) => item.trim())
-      .filter(Boolean)) {
-      clauses.push(...splitClauseAtColon(clause))
-    }
-    return { text: unit, clauses }
+    // 仅额外能力段首明示的编队门槛可以跨句。普通招式、状态与命中条件仍按句解析。
+    const head = extraAbility && /^([^：:，,]+时触发)\s*[：:]/.exec(merged[0])?.[1]
+    const teamGate = head && TEAMMATE_REQUIREMENT_RE.test(head) ? head : null
+    return merged.map(unit => {
+      const clauses = []
+      for (const clause of (unit.match(/(?:\[[^\]]*\]|[^，,\[]|\[(?![^\]]*\]))+/g) ?? [])
+        .map(item => item.trim())
+        .filter(Boolean)) {
+        clauses.push(...splitClauseAtColon(clause))
+      }
+      return { text: unit, clauses, ...(teamGate ? { teamGate } : {}) }
+    })
   })
 }
 
@@ -1197,6 +1198,60 @@ export function resolveSkillAnchors({ limits = [], agentId = '', skills = [], da
 
 // ================================================================== 阶段1：槽位抽取
 
+// 同句里只有伤害相关的那一项可用。先配对再丢弃积蓄项，避免把两个百分比都送入抗穿。
+const BUILDUP_STAT = /异常积蓄(?:效率|值|抗性)/
+const GAIN_EXTENSION = /(?:提升|提高|增加|加成|增益)效果(?:还|会|可|将|再|额外)*(?:维持|持续|延长)[\d.]+秒$/
+const ELEMENT_PREFIX = `(?:全|${ELEMENTS.join('|')})?(?:属性)?`
+const PAIRED_STAT = `暴击率|暴击伤害|攻击力|防御力|穿透率|${ELEMENT_PREFIX}(?:伤害抗性|异常积蓄(?:抗性|效率|值))`
+const SHARED_RESISTANCE_DROP = new RegExp(`^${ELEMENT_PREFIX}异常积蓄抗性降低\\d+(?:\\.\\d+)?%$`)
+const BUILDUP_PAIR = new RegExp(
+  `^(.*?)(${PAIRED_STAT})(?:以及|[和与及、])(${PAIRED_STAT})(分别|均)?(提升|提高|增加|降低|下降)(.+)$`,
+)
+function isolateBuildupPair(clause) {
+  if (!BUILDUP_STAT.test(clause)) return null
+  const ignore = /^(.*?无视(?:目标|敌人)?)([\d.]+%[^%]+?抗性)[和与及、]([\d.]+%[^%]+?抗性)$/.exec(clause)
+  if (ignore && BUILDUP_STAT.test(ignore[2]) !== BUILDUP_STAT.test(ignore[3])) {
+    return ignore[1] + (BUILDUP_STAT.test(ignore[2]) ? ignore[3] : ignore[2])
+  }
+  const actions = /^([^%]+(?:提升|提高|增加|降低|下降)[\d.]+%)(?:以及|[和与及、并])([^%]+(?:提升|提高|增加|降低|下降)[\d.]+%)$/.exec(clause)
+  if (actions && BUILDUP_STAT.test(actions[1]) !== BUILDUP_STAT.test(actions[2])) {
+    if (BUILDUP_STAT.test(actions[2])) return actions[1]
+    // “全队角色积蓄效率提升…和暴击率提升…”的省略主语仍是全队。
+    const subject = /^(?:使|令)?(?:全队|队伍中其他|队伍中所有)(?:\[[^\]]+\])?(?:代理人|角色)?的?/.exec(actions[1])
+    return subject && /^(?:暴击率|暴击伤害|攻击力|防御力|穿透率)/.test(actions[2]) ? subject[0] + actions[2] : actions[2]
+  }
+  const pair = BUILDUP_PAIR.exec(clause)
+  if (!pair || BUILDUP_STAT.test(pair[2]) === BUILDUP_STAT.test(pair[3])) return null
+  const [, prefix, left, right, qualifier, action, tail] = pair
+  const values = tail.split(/以及|[和与及、/／]/)
+  if (!values.every(v => /^\d+(?:\.\d+)?%$/.test(v)) || values.length !== (qualifier === '分别' ? 2 : 1)) return ''
+  const first = !BUILDUP_STAT.test(left)
+  return prefix + (first ? left : right) + action + (first ? values[0] : values.at(-1))
+}
+
+// 先区分数值修饰的对象。异常积蓄与伤害共用一个数值时，仍保留伤害那一项。
+function outsideDamageStats(clause, previous) {
+  if (/异常积蓄抗性/.test(clause) && !/(?:伤害|属性)抗性|抗性穿透/.test(clause)) {
+    return '异常积蓄抗性影响异常积蓄，不能作为伤害抗性穿透'
+  }
+  const buildup = /(?:异常积蓄(?:效率|值)(?:额外)?(?:提升|提高|增加|降低)[\d.]+%|(?:提升|提高|增加)[^，。；%]{0,12}异常积蓄(?:效率|值))$/
+  if (buildup.test(clause) && !/伤害(?:和|与|及|、)|(?:同时|并)(?:额外)?(?:提高|提升|增加)/.test(clause)) {
+    return '异常积蓄效率或积蓄值不计入伤害加成，来源面板和比例只作依据'
+  }
+  if (buildup.test(previous) && /^(?:最多|最高|至多)(?:额外)?(?:提升|增加|提高)[\d.]+%$/.test(clause)) {
+    return '前项的积蓄上限，不单列面板收益'
+  }
+  if (GAIN_EXTENSION.test(clause)) {
+    return '延续已有增益的时长，秒数不能作为属性增量'
+  }
+  if (/^(?:使|令|让)?(?:敌人|敌方(?:目标)?|目标)造成的?伤害(?:降低|减少|下降)[\d.]+%$/.test(clause) ||
+    /^攻击者造成的?伤害(?:降低|减少|下降)[\d.]+%$/.test(clause) &&
+    /(?:格挡|招架|防御|闪避)敌人(?:的)?攻击|受到敌人(?:的)?攻击/.test(previous)) {
+    return '受到攻击后降低敌方输出，不扣减我方造成的伤害'
+  }
+  return ''
+}
+
 /**
  * 强负信号（**有数值也不产增益条**）：这些句子看起来像增益，但仓库里没有对应字段
  * （或属于别的线：招式倍率 / 生命值回复 / 资源点数）。
@@ -1632,10 +1687,29 @@ function readTeammateRequirement(conditionText) {
   const options = list.split(/或者|或|、/).map((item) => item.trim())
   if (options.length > 1 && !list.includes('或')) return null
   const professions = options.map((item) => {
-    const match = TEAMMATE_PROFESSION_RE.exec(item)
+    const match = TEAMMATE_PROFESSION_RE.exec(item.replace(/【([^】]+)】/g, '[$1]').replace(/\s+/g, ''))
     return match?.[1] ?? match?.[2]
   })
   return professions.every(Boolean) ? normalizeTeammateProfessions(professions) : null
+}
+
+// 分号范围内每条效果独立校验，包括提前产出的转模增量与后置拆出的增益。
+function applyTeamGate(effect, gate) {
+  if (!gate) return
+  const { slots } = effect
+  const roles = readTeammateRequirement(gate)
+  if (!roles) {
+    slots.conditions = conditionList([...slots.conditions, UNABLE])
+    effect.reviewReasons.push('队伍门槛含阵营、属性或其他未建模条件，请核对分号前的完整要求')
+    return
+  }
+  const current = (slots.teammateProfessions ?? []).filter(role => role !== NONE)
+  if (!current.length || current.join('/') === roles.join('/')) {
+    slots.teammateProfessions = roles
+  } else {
+    slots.teammateProfessions = [UNABLE]
+    effect.reviewReasons.push('编队门槛与本句另有职业要求，不能合成满足其一，请核对')
+  }
 }
 
 function splitTeammateRequirements(conditions, inherited = []) {
@@ -2266,7 +2340,7 @@ function resolveHolderGrant(name, localGrants, coreText, currentText, sourceCont
 export function prepareAgentSources(sources, termNames) {
   const prepared = sources.map(source => {
     if (!isPlainObject(source)) throw new Error('角色原文格式不正确')
-    const { rawText, units } = prepareSkillText(source, text => cleanNanokaText(text, termNames), splitUnits)
+    const { rawText, units } = prepareSkillText(source, text => cleanNanokaText(text, termNames), text => splitUnits(text, source.slot === 'extra'))
     return { source, rawText, units }
   })
   const hasCore = sources.some(source => source.slot === 'core')
@@ -2862,6 +2936,14 @@ function attachEffectModifiers(clauses, byClause, bindings, previous) {
   let closed = false
   for (const [index, clause] of clauses.entries()) {
     const effects = byClause.get(index)
+    if (!effects && GAIN_EXTENSION.test(clause)) {
+      group = []
+      leading = []
+      continue
+    }
+    // 同一次降抗并列有积蓄抗性时，末尾时长仍适用于前面的伤害抗性。
+    if (!effects && group.length && group.every(e => e.slots.stat === '抗性穿透' && e.slots.action === '降低') &&
+      SHARED_RESISTANCE_DROP.test(clause)) continue
     if (STACK_RATE.test(clause)) {
       for (const item of group) item.reviewReasons.push('获得层数的频率需手动模拟')
       continue
@@ -3142,7 +3224,7 @@ export function extractKeywordEffects({
   emberMarkContext = {},
   sourceContext,
 } = {}) {
-  const units = sourceContext?.units ?? splitUnits(text)
+  const units = sourceContext?.units ?? splitUnits(text, String(origin).endsWith(':passive:extra'))
   const local = (Array.isArray(skills) ? skills : []).filter(s => agentId && s?.agentId === agentId)
   const knownStateNames = new Set(units.flatMap((unit) => unit.clauses.flatMap((clause) =>
     readStateGrant(clause)?.names ?? [],
@@ -3154,7 +3236,7 @@ export function extractKeywordEffects({
   const stateGrants = []
   const effects = []
   const waste = []
-  let prefix = '' // 段落级前缀条件（`…：` 抬头，作用于整段）
+  let prefix = '' // 当前句的抬头条件
   let pending = [] // 子句级条件（作用于紧随其后的那一条，用掉即清）
   let lastEffect = null // 指代继承的来源
   let currentSentence = 0 // 当前句下标（废原文按句归档）
@@ -3171,8 +3253,8 @@ export function extractKeywordEffects({
     currentSentence = unitIndex
     for (const reason of unit.unresolved ?? []) pushWaste(unit.originalText, reason)
     anomalyContext = false // 异常语境**按句重置**
-    // **条件只取本句**（用户 2026-10-16 修 1）：抬头条件（`…：`）只作用于它自己那句
-    // （抬头句已与下一句合并，见 `splitUnits`），**不跨句泄漏**。
+    // 普通抬头条件只管本句。额外能力的编队门槛按分号段在末尾单独处理
+    // 这里不能把上一句的攻击、状态或其他触发条件带入当前句。
     prefix = ''
     pending = []
     const emberMark = extractEmberMarkKeywords({
@@ -3198,6 +3280,11 @@ export function extractKeywordEffects({
     const recipients = new Map()
     const clauses = unit.clauses.map((raw, index) => {
       const clause = raw.replace(/【(强击|风化|感电|侵蚀|霜寒|灼烧)】/g, '[$1]').replace(/％/g, '%').replace(/(\d)\s+(?=[点%秒层])/g, '$1')
+      const paired = isolateBuildupPair(clause)
+      if (paired !== null) {
+        pushWaste(raw, paired ? '仅保留配对的有效属性，异常积蓄项不参与伤害计算' : '异常积蓄与其他属性数值无法一一对应，请核对')
+        return paired
+      }
       const recipient = recipientRelation(clause, unit.clauses[index - 1], sourceContext, selfNames)
       if (recipient) recipients.set(index, recipient)
       if (recipient?.rewritten) return recipient.rewritten
@@ -3238,6 +3325,7 @@ export function extractKeywordEffects({
         (/^提升(?:效果|数值)(?:为|等同于)/.test(rawClause) ? recipients.get(clauseIndex - 1) : null)
       const mechanic = sourceContext && readMechanic({ clauses, index: clauseIndex, priorUnit, coreText: emberMarkContext.corePassiveText,
         context: sourceContext, selfNames, elements: ELEMENTS, anomalyElements: ANOMALY_ELEMENT })
+      if (mechanic?.integrated) continue
       const hit = mechanic || (!scalingGroups.has(clauseIndex) && sourceContext
         ? readDamageClause({ clause: rawClause, before, selfNames, local }) : null)
       const growing = growingStateIncrease(rawClause, sourceContext, selfNames, agentId, skills)
@@ -3247,7 +3335,7 @@ export function extractKeywordEffects({
         if (increments) {
           if (!increments.length) pushWaste(rawClause, '引用原效果不唯一或缺少可核对的转模原文，不能按固定百分比计算')
           for (const item of increments) {
-            const single = sourceContext && singleRecipient({ group: rawClause, before, priorUnit, context: sourceContext })
+            const single = sourceContext && singleRecipient({ group: rawClause, before, priorUnit, context: sourceContext, selfNames })
             if (single) tagSingleRecipient(item, single)
             Object.assign(item, { id: origin + '#' + effects.length, index: effects.length, origin,
               unitIndex, unitText, sentence: rawClause, inherited: null })
@@ -3289,7 +3377,8 @@ export function extractKeywordEffects({
         const triggerConditions = [prefix, ...pending, stateGrant.trigger].filter(Boolean)
         const trigger = triggerConditions.join('，')
         const { names, teamTarget, profession } = stateGrant
-        const { requirements } = splitTeammateRequirements(triggerConditions)
+        // 编队门槛直接按分号段处理，不借同名状态把门槛带到下一段。
+        const { requirements } = splitTeammateRequirements(triggerConditions.filter(c => c.trim() !== unit.teamGate))
         const duration = readDurationInfo(clauses[clauseIndex + 1]).seconds
         stateGrants.push({ names, sentenceIndex: unitIndex, clauseIndex, teamTarget, profession, requirements, duration })
         stateReferences[unitIndex].push({ kind: 'grant', names, text: rawClause, clauseIndex, trigger })
@@ -3357,7 +3446,7 @@ export function extractKeywordEffects({
         }
       }
 
-      // 1) 抬头条件（`…：`）：作用于整段
+      // 1) 抬头条件（`…：`）作用于当前句后续子句
       if (/[：:]$/.test(clause) && !gainNumbers(numberSafeText(clause, selfNames)).length) {
         prefix = clause.replace(/[：:]$/, '')
         continue
@@ -3370,6 +3459,12 @@ export function extractKeywordEffects({
       // 3) 条件句（阈值 / `…时` / `若…`）：**不是独立效果**，进「条件」槽位
       if (!planned && isConditionOnly(clause, selfNames)) {
         pending.push(clause)
+        continue
+      }
+
+      const excluded = !planned && outsideDamageStats(clause, before.at(-1))
+      if (excluded) {
+        pushWaste(rawClause, excluded)
         continue
       }
 
@@ -3930,7 +4025,7 @@ export function extractKeywordEffects({
           dropReason: recorded ? '' : anchorInfo.reason || '招式目标关联不上 → 按 v3 规则这条不录',
         }
         const single = revision?.label ? revision : sourceContext && singleRecipient({
-          group: scaling ? rawClause : group, before, priorUnit, context: sourceContext,
+          group: scaling ? rawClause : group, before, priorUnit, context: sourceContext, selfNames,
         })
         if (pairing?.self || pairing?.both) {
           effect.slots.target = '自身'
@@ -4069,6 +4164,7 @@ export function extractKeywordEffects({
   // —— 末尾兜底：所有条目的槽位再过一次「条件分类 + 白名单硬校验」
   //    （后置追加条件、以及任何漏网的原句片段都在这里被规范成 `无` / `无法提取`）
   for (const effect of effects) {
+    applyTeamGate(effect, units[effect.unitIndex]?.teamGate)
     const info = classifyConditions({
       conditions: effect.slots.conditions,
       statValue: effect.slots.stat,
