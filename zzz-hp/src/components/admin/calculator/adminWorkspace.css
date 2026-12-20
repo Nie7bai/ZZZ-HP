@@ -234,6 +234,7 @@
 .calculator-admin .admin-buffs .draft-guard footer button { padding-inline: 11px }
 .calculator-admin .admin-buffs .rank-context.disc-context { display: block; color: #d8dbdf; font-size: 13px }
 .calculator-admin .disc-info .admin-doc { padding: 0; overflow: visible }
+.calculator-admin .disc-info footer [role=alert] { color: var(--warning); font-weight: 700 }
 .calculator-admin .disc-info footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; color: var(--sub) }
 .calculator-admin .admin-doc .history-menu {
   background: #1e2022; padding: 5px; border-radius: 14px; border: 2px solid var(--yellow);

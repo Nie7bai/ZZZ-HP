@@ -52,6 +52,7 @@ import type { ExtraBuffApplySlot, ExtraBuffSlotIndex } from '@/types/extraBuff'
 const props = defineProps<{
   row: EffectRow
   singleDetail?: boolean
+  blockNote?: string | null
   agentId?: string
   lockApplyTarget?: 'self' | 'team' | null
   allowTeammatesTarget?: boolean
@@ -84,6 +85,10 @@ const calculatorBuffStore = useCalculatorBuffStore()
 const { skills } = storeToRefs(calculatorBuffStore)
 
 const first = computed(() => props.row.effects[0]!)
+const rowNote = computed(() => {
+  const note = first.value.note
+  return note?.trim() && note.trim() !== props.blockNote?.trim() ? note : ''
+})
 /** 额外 Buff 卡片模式：一卡一行，卡片级操作在卡片头部，不在这里 */
 const isExtraMode = computed(() => props.contextMode === 'extra')
 const applySlotModel = computed(() => String(props.applySlot ?? 0))
@@ -938,7 +943,7 @@ onBeforeUnmount(() => {
           只对紊乱 / 极性紊乱生效，目标选「全队」才对队友生效。
         </p>
 
-        <p v-if="singleDetail && kind === 'fixed' && first.note" class="buff-row-note">{{ first.note }}</p>
+        <p v-if="singleDetail && kind === 'fixed' && rowNote" class="buff-row-note">{{ rowNote }}</p>
         <div v-if="kind === 'stacked'" class="value-row buff-stacks">
           <label>
             <span class="line-sub">{{ singleDetail ? '最大层数' : '最大' }}</span>
@@ -1077,7 +1082,6 @@ onBeforeUnmount(() => {
             <AdminBuffSkillTargets compact :targets="skillTargetsOf" :agent-id="agentId" :pending-review="skillTargetsPendingReview"
               @add="addSkillTargets" @remove="removeSkillTarget" @clear="resetCondition('skill')" />
           </div>
-          <p v-if="kind !== 'fixed' && first.note" class="buff-row-note">{{ first.note }}</p>
         </div>
         <dialog ref="moreConditions" class="admin-work-dialog buff-edit-dialog" :aria-label="conditionView"
           @pointerdown="onMaskPointerDown" @click="onMaskClick">
@@ -1142,6 +1146,7 @@ onBeforeUnmount(() => {
           </section>
         </dialog>
       </section>
+      <p v-if="singleDetail && kind !== 'fixed' && rowNote" class="buff-row-note">{{ rowNote }}</p>
     </div>
 
   </article>

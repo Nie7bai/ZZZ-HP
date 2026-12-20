@@ -14,9 +14,11 @@ const props = defineProps<{
   items: Array<{ id: string; name: string; meta?: string; profession?: string; avatar_image?: string | null }>
   roleOptions?: readonly string[]
   selectedId: string
-  draftId?: string
+  draftId: string
   name: string
   saving: boolean
+  removingId: string
+  refreshing?: boolean
   save: () => Promise<void>
   saveState: 'clean' | 'dirty' | 'saving'
   changedTabs?: string[]
@@ -28,19 +30,26 @@ const emit = defineEmits<{ select: [string]; create: []; remove: [] }>()
 const pickerOpen = ref(false)
 const removalId = ref('')
 const selected = computed(() => props.items.find(x => x.id === props.selectedId))
+const removingCurrent = computed(() => !!props.removingId && props.removingId === props.selectedId)
+// 先在上传头像前提示大小写冲突。数据库主键还会处理列表加载后才出现的同名项。
+const duplicateId = computed(() => {
+  const id = props.draftId.trim().toLowerCase()
+  return !!id && props.items.some(item => item.id !== props.selectedId && item.id.toLowerCase() === id)
+})
+const canSave = computed(() => !props.saving && !props.refreshing && !removingCurrent.value && !duplicateId.value)
 const renamePrompt = ref<InstanceType<typeof AdminActionPrompt>>()
 
 async function requestSave() {
-  if (props.saving) return false
+  if (!canSave.value) return false
   const previous = props.selectedId
-  const next = props.draftId?.trim()
-  if (previous && next && previous !== next && !props.items.some(item => item.id === next)) {
+  const next = props.draftId.trim()
+  if (previous && next && previous !== next) {
     const confirmed = await renamePrompt.value?.ask(
       '更改' + props.subject + ' ID',
       `将「${previous}」改为「${next}」。已引用旧 ID 的方案需要单独核对。`,
       '确认更改并保存',
     )
-    if (!confirmed || props.selectedId !== previous || props.draftId?.trim() !== next) return false
+    if (!confirmed || props.selectedId !== previous || props.draftId.trim() !== next || !canSave.value) return false
   }
   await props.save()
   return true
@@ -53,14 +62,14 @@ function saveShortcut(event: KeyboardEvent) {
 }
 
 function confirmRemoval() {
-  if (removalId.value && removalId.value === props.selectedId && !props.saving) emit('remove')
+  if (removalId.value && removalId.value === props.selectedId && !props.saving && !props.removingId && !props.refreshing) emit('remove')
   removalId.value = ''
 }
 
 const pending = ref<{ label: string; run: () => void }>()
 function guard(label: string, run: () => void) {
   if (props.saving) return
-  if (props.saveState === 'dirty') pending.value = { label, run }
+  if (props.saveState === 'dirty' && !removingCurrent.value) pending.value = { label, run }
   else run()
 }
 
@@ -99,9 +108,9 @@ function choose(id?: string) {
         <slot name="sections" />
         <template #actions>
           <slot name="actions" :guard="guard" />
-          <button type="button" class="danger-btn" :disabled="!selectedId || saving" aria-haspopup="dialog"
+          <button type="button" class="danger-btn" :disabled="!selectedId || saving || !!removingId || refreshing" aria-haspopup="dialog"
             @click="removalId = selectedId">删除</button>
-          <button type="button" class="submit-btn" :disabled="saving" :class="{ modified: saveState === 'dirty' }"
+          <button type="button" class="submit-btn" :disabled="!canSave" :class="{ modified: saveState === 'dirty' }"
             :aria-label="saveState === 'dirty' ? '保存全部改动' : '保存'" title="保存全部档位（Ctrl+S）" @click="requestSave">{{ saving ? '保存中' : '保存' }}</button>
         </template>
       </AdminPageHeading>
@@ -119,9 +128,11 @@ function choose(id?: string) {
         </div>
         <slot name="extra" />
       </div>
-      <div class="admin-buff-body"><slot /></div>
-      <footer class="admin-feedback" :class="{ failed: error }" role="status">
-        <span v-if="error">{{ error }}</span>
+      <div class="admin-buff-body" :inert="removingCurrent"><slot :duplicate-id="duplicateId" /></div>
+      <footer class="admin-feedback" :class="{ failed: error || duplicateId }" role="status">
+        <span v-if="removingCurrent">正在删除{{ subject }}「{{ name }}」…</span>
+        <span v-else-if="duplicateId">该 ID 已被其他{{ subject }}占用，请使用不同的 ID（不区分大小写）。</span>
+        <span v-else-if="error">{{ error }}</span>
         <span v-else-if="message">{{ message }}</span>
         <span v-else>{{ selected?.meta || subject }} · {{ selectedId || '新建' }}</span>
         <slot name="feedback" :guard="guard" />
@@ -133,7 +144,7 @@ function choose(id?: string) {
       <footer>
         <button type="button" class="secondary-btn" autofocus @click="pending = undefined">取消</button>
         <button type="button" class="danger-btn" @click="proceed(false)">放弃改动</button>
-        <button type="button" class="primary-btn" @click="proceed(true)">保存并继续</button>
+        <button type="button" class="primary-btn" :disabled="!canSave" @click="proceed(true)">保存并继续</button>
       </footer>
     </AdminWorkDialog>
     <AdminWorkDialog v-if="removalId" class="buff-confirm" :title="'删除' + subject" @close="removalId = ''">
@@ -144,7 +155,7 @@ function choose(id?: string) {
       </footer>
     </AdminWorkDialog>
     <AdminWorkDialog v-if="pickerOpen" class="admin-owner-dialog" :title="'选择' + subject" @close="pickerOpen = false">
-      <AdminBuffOwnerSwitcher :items="items" :selected-id="selectedId" :role-options="roleOptions"
+      <AdminBuffOwnerSwitcher :items="removingId ? items.filter(item => item.id !== removingId) : items" :selected-id="selectedId" :role-options="roleOptions"
         :placeholder="'搜索' + subject + '名称或 ID'" :create-label="'＋ 新增' + subject"
         @select="choose" @create="choose()" />
     </AdminWorkDialog>

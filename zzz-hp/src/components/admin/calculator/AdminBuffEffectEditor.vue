@@ -627,7 +627,7 @@ defineExpose({
     @add-effect="addEffect" @remove-row="removeRow"
   >
     <AdminBuffEffectRow
-      v-if="activeRow" single-detail
+      v-if="activeRow" single-detail :block-note="activeRow.block.note"
       :row="activeRow.row" :agent-id="agentId" :lock-apply-target="lockApplyTarget"
       :allow-teammates-target="allowTeammatesTarget || Boolean(ownerKind || agentId)"
       @change-zone="(zoneId, types) => onChangeZone(activeRow!.block, activeRow!.row, zoneId, types)"

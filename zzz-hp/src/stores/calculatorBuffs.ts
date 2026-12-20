@@ -444,8 +444,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   /** 当前页面目录对应的自建目录版本；旧读取不得覆盖更高版本 */
   let appliedCustomCatalogRevision = -1
 
-  function applyLocalAgent(doc: AgentBuffDoc) {
-    const index = agents.value.findIndex((item) => item.id === doc.id)
+  function applyLocalAgent(doc: AgentBuffDoc, previousId = doc.id) {
+    const index = agents.value.findIndex((item) => item.id === previousId)
     if (index >= 0) {
       agents.value[index] = doc
     } else {
@@ -677,14 +677,14 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     await loadAll(false)
   }
 
-  async function upsertAgent(doc: AgentBuffDoc) {
+  async function upsertAgent(doc: AgentBuffDoc, previousId?: string | null) {
     // 乐观锁：把「加载该行时拿到的 updatedAt」作为 baseUpdatedAt 发给后端；
     // 库里的行已变 → 后端回 409（StaleWriteError），这里原样抛给面板，绝不静默覆盖。
     const payload: AgentBuffSavePayload = { ...doc }
     if (doc.updatedAt) payload.baseUpdatedAt = doc.updatedAt
-    const saved = await saveAgentBuff(payload)
+    const saved = await saveAgentBuff(payload, previousId)
     const normalized = normalizeAgent(saved as unknown as Record<string, unknown>)
-    applyLocalAgent(normalized)
+    applyLocalAgent(normalized, previousId ?? normalized.id)
     return normalized
   }
 
@@ -694,9 +694,9 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  async function upsertWengine(doc: WengineBuffDoc, previousId?: string) {
+  async function upsertWengine(doc: WengineBuffDoc, previousId?: string | null) {
     const saved = await saveWengineBuff(doc, previousId)
-    applyLocalWengine(normalizeWengine(saved as unknown as Record<string, unknown>), previousId)
+    applyLocalWengine(normalizeWengine(saved as unknown as Record<string, unknown>), previousId ?? saved.id)
     return saved
   }
 
@@ -706,9 +706,9 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  async function upsertBangboo(doc: BangbooBuffDoc, previousId?: string) {
+  async function upsertBangboo(doc: BangbooBuffDoc, previousId?: string | null) {
     const saved = await saveBangbooBuff(doc, previousId)
-    applyLocalBangboo(normalizeBangboo(saved as unknown as Record<string, unknown>), previousId)
+    applyLocalBangboo(normalizeBangboo(saved as unknown as Record<string, unknown>), previousId ?? saved.id)
     return saved
   }
 
@@ -718,13 +718,13 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     invalidateBuffCatalogCache()
   }
 
-  async function upsertDriveDisc(doc: DriveDiscBuffDoc, previousId?: string) {
+  async function upsertDriveDisc(doc: DriveDiscBuffDoc, previousId?: string | null) {
     const payload: DriveDiscBuffDoc = {
       ...doc,
       twoPieceMods: normalizeTwoPieceMods(doc.twoPieceMods),
     }
     const saved = await saveDriveDiscBuff(payload, previousId)
-    applyLocalDriveDisc(normalizeDriveDisc(saved as unknown as Record<string, unknown>), previousId)
+    applyLocalDriveDisc(normalizeDriveDisc(saved as unknown as Record<string, unknown>), previousId ?? saved.id)
     return saved
   }
 

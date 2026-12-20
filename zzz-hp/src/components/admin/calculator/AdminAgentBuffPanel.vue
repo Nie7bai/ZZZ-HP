@@ -33,6 +33,7 @@ const selectedId = ref('')
 const message = ref('')
 const error = ref('')
 const saving = ref(false)
+const removingId = ref('')
 const refreshing = ref(false)
 /** 本次保存被并发保护拦下（库里这行已变）：提示刷新，而不是假装保存成功 */
 const staleConflict = ref(false)
@@ -52,7 +53,7 @@ const form = ref({
   mindscapeForm: createEmptyMindscapeBuffs(),
   mindscapeNotes: createEmptyMindscapeNotes(),
 })
-const { saveState, markSaved, changed, avatarChanged } = useAdminBuffFormState(form, saving, avatarFieldRef)
+const { saveState, markSaved, changed, avatarChanged, captureDraft } = useAdminBuffFormState(form, saving, avatarFieldRef)
 
 /** 工具条「当前编辑 ▾」下拉里的角色条目（搜索/职业筛选在 AdminBuffOwnerSwitcher 里） */
 const ownerItems = computed(() =>
@@ -195,14 +196,6 @@ async function saveAgent() {
   }
 
   const isEditing = Boolean(selectedId.value)
-  if (!isEditing && agents.value.some((item) => item.id === id)) {
-    error.value = '该 ID 已存在'
-    return
-  }
-  if (isEditing && selectedId.value !== id && agents.value.some((item) => item.id === id)) {
-    error.value = '新 ID 已被其他角色占用'
-    return
-  }
 
   saving.value = true
   try {
@@ -226,12 +219,7 @@ async function saveAgent() {
       ...(formUpdatedAt.value ? { updatedAt: formUpdatedAt.value } : {}),
     }
 
-    const saved = await store.upsertAgent(doc)
-    // 改 ID 的场景：**保存成功之后**才删旧行。顺序不能反 —— 反了会被 409 拦下时
-    // 已经把旧行删掉，整条角色数据就没了。
-    if (isEditing && selectedId.value !== id && selectedId.value) {
-      await store.deleteAgent(selectedId.value)
-    }
+    const saved = await store.upsertAgent(doc, selectedId.value || null)
     selectedId.value = id
     markSaved()
     formUpdatedAt.value = saved.updatedAt
@@ -256,10 +244,18 @@ async function saveAgent() {
  * 这是「刷新」入口的唯一实现：面板顶部按钮和并发提示里的按钮都走这里。
  */
 async function refreshFromServer() {
+  if (refreshing.value || saving.value || removingId.value) return
+  const current = form.value
+  const unchanged = captureDraft()
+  const targetId = selectedId.value || current.id
   refreshing.value = true
   try {
     await store.loadAll(true)
-    const targetId = selectedId.value || form.value.id
+    if (form.value !== current) return
+    if (!unchanged()) {
+      message.value = '已刷新列表，保留了刷新期间的输入，当前改动仍需保存'
+      return
+    }
     const latest = targetId ? agents.value.find((item) => item.id === targetId) : agents.value[0]
     error.value = ''
     staleConflict.value = false
@@ -278,19 +274,22 @@ async function refreshFromServer() {
     }
     message.value = '已刷新'
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '刷新失败'
+    if (form.value === current) error.value = err instanceof Error ? err.message : '刷新失败'
   } finally {
     refreshing.value = false
   }
 }
 
 async function removeAgent() {
-  if (!selectedId.value) return
+  const id = selectedId.value
+  if (!id || removingId.value || saving.value || refreshing.value) return
   const current = agents.value.find((item) => item.id === selectedId.value)
   if (!current) return
 
+  removingId.value = id
   try {
-    await store.deleteAgent(selectedId.value)
+    await store.deleteAgent(id)
+    if (selectedId.value !== id) return
     const next = agents.value[0]
     if (next) {
       selectAgent(next.id)
@@ -299,7 +298,9 @@ async function removeAgent() {
     }
     message.value = `已删除角色「${current.name}」`
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '删除失败'
+    error.value = `删除「${id}」失败` + (err instanceof Error ? ' · ' + err.message : '')
+  } finally {
+    removingId.value = ''
   }
 }
 
@@ -307,7 +308,7 @@ watch(
   agents,
   (list) => {
     // 其他页面刷新资料库时，保留还在编辑或提交的副本。
-    if (saveState.value !== 'clean') return
+    if (removingId.value || refreshing.value || saveState.value !== 'clean') return
     if (!list.length) {
       resetForm()
       return
@@ -327,7 +328,7 @@ const section = ref('影画增益')
     v-model="section" subject="角色" :tabs="['影画增益', '影画注释', '基础资料', '基础面板']"
     description="主副定位在计算时选择。基础资料包含职业、属性、头像、注释和辅助需求。"
     :items="ownerItems" :role-options="AGENT_ROLES"
-    :name="form.name" :selected-id="selectedId" :saving="saving" :error="error" :message="message"
+    :name="form.name" :selected-id="selectedId" :draft-id="form.id" :saving="saving" :removing-id="removingId" :refreshing="refreshing" :error="error" :message="message"
     @select="selectAgent" @create="createNew"
     :changed-tabs="[
       changed('mindscapeForm') ? '影画增益' : '', changed('mindscapeNotes') ? '影画注释' : '',
@@ -340,7 +341,7 @@ const section = ref('影画增益')
       <button
         type="button"
         class="secondary-btn"
-        :disabled="refreshing || saving"
+        :disabled="refreshing || saving || !!removingId"
         title="从数据库强制重新拉取（丢弃表单里未保存的改动）"
         @click="guard('刷新数据', refreshFromServer)"
       >
@@ -348,7 +349,7 @@ const section = ref('影画增益')
       </button>
     </template>
     <template #feedback="{ guard }">
-      <button v-if="error && staleConflict" type="button" class="secondary-btn" :disabled="refreshing" @click="guard('刷新数据', refreshFromServer)">
+      <button v-if="error && staleConflict" type="button" class="secondary-btn" :disabled="refreshing || saving || !!removingId" @click="guard('刷新数据', refreshFromServer)">
         {{ refreshing ? '刷新中...' : '刷新' }}
       </button>
     </template>

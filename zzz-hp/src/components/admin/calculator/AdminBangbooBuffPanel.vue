@@ -37,6 +37,7 @@ const selectedId = ref('')
 const message = ref('')
 const error = ref('')
 const saving = ref(false)
+const removingId = ref('')
 const activeRefinementRank = ref(1)
 const avatarFieldRef = ref<InstanceType<typeof AdminCalculatorAvatarField> | null>(null)
 
@@ -180,14 +181,6 @@ async function saveItem() {
   }
 
   const isEditing = Boolean(selectedId.value)
-  if (!isEditing && bangboos.value.some((item) => item.id === id)) {
-    error.value = '该 ID 已存在'
-    return
-  }
-  if (isEditing && selectedId.value !== id && bangboos.value.some((item) => item.id === id)) {
-    error.value = '新 ID 已被其他邦布占用'
-    return
-  }
 
   saving.value = true
   try {
@@ -217,7 +210,7 @@ async function saveItem() {
       refinementMods: refinementEffects.map((list) => effectsToMods(list)),
     }
 
-    await store.upsertBangboo(doc, isEditing && selectedId.value !== id ? selectedId.value : undefined)
+    await store.upsertBangboo(doc, selectedId.value || null)
     selectedId.value = id
     if (!markSaved()) {
       message.value = '已保存提交时的内容，后续改动仍需保存'
@@ -234,13 +227,18 @@ async function saveItem() {
 }
 
 async function removeItem() {
-  if (!selectedId.value) return
+  const id = selectedId.value
+  if (!id || removingId.value || saving.value) return
+  removingId.value = id
   try {
-    await store.deleteBangboo(selectedId.value)
+    await store.deleteBangboo(id)
+    if (selectedId.value !== id) return
     message.value = '已删除'
     resetForm()
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '删除失败'
+    error.value = `删除「${id}」失败` + (err instanceof Error ? ' · ' + err.message : '')
+  } finally {
+    removingId.value = ''
   }
 }
 
@@ -249,7 +247,7 @@ watch(
   bangboos,
   (list) => {
     // 其他页面刷新资料库时，保留还在编辑或提交的副本。
-    if (saveState.value !== 'clean') return
+    if (removingId.value || saveState.value !== 'clean') return
     if (!selectedId.value && list[0]) selectItem(list[0].id)
   },
   { immediate: true },
@@ -263,7 +261,7 @@ const section = ref('固定增益')
     v-model="section" subject="邦布" :tabs="['固定增益', '精炼增益', '基础资料']"
     description="邦布增益默认作用于全队，包含当前计算槽位。精炼效果块可修改名称和注释。"
     :items="bangboos"
-    :name="form.name" :selected-id="selectedId" :draft-id="form.id" :saving="saving" :error="error" :message="message"
+    :name="form.name" :selected-id="selectedId" :draft-id="form.id" :saving="saving" :removing-id="removingId" :error="error" :message="message"
     @select="selectItem" @create="createNew"
     :changed-tabs="[
       changed('fixedBuffs') ? '固定增益' : '', changed('refinementForm') ? '精炼增益' : '',

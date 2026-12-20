@@ -1770,6 +1770,7 @@ const vNbfModal = {
 }
 const auxiliary = ref<'learning' | 'waste' | 'conflicts' | 'plan' | 'status' | null>(null)
 const auxiliaryTitle = computed(() => {
+  if (auxiliary.value === 'learning') return '增益学习与复核'
   if (auxiliary.value === 'waste') return '废原文'
   if (auxiliary.value === 'conflicts') return '解析校对'
   if (auxiliary.value === 'plan') return writePlan.value?.dryRun ? '写入预览' : '写入结果'

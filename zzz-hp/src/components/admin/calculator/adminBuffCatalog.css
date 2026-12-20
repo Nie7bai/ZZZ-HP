@@ -304,7 +304,19 @@
     grid-template-columns: minmax(0,1fr); grid-template-rows: auto var(--buff-editor-control-height);
   }
   .calculator-admin .buff-sheet .buff-growth .convert-preview:not(:only-child) { grid-column: 1/-1; max-height: none }
-  .calculator-admin .buff-quick { gap: 9px }
+  /* 双列参数随类型增减。让三个常用条件始终在参数之前，较高的视口中滚动时也能直接修改。 */
+  .calculator-admin .buff-sheet .row-body > .buff-rules {
+    order: -1; flex: none; padding: 0 0 6px; border-top: 0; border-bottom: 1px solid var(--line); background: var(--paper);
+  }
+  @media (min-height: 680px) {
+    .calculator-admin .buff-sheet { scroll-padding-top: 105px }
+    .calculator-admin .buff-sheet .row-body > .buff-rules { position: sticky; top: 0; z-index: 2 }
+  }
+  .calculator-admin .buff-sheet .buff-rules > header { margin-bottom: 4px; gap: 6px }
+  .calculator-admin .buff-rules > header h4 { font-size: 15px }
+  .calculator-admin .buff-quick { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px }
+  .calculator-admin .buff-sheet .buff-quick h5 { font-size: 13px; margin-bottom: 2px }
+  .calculator-admin .buff-sheet .buff-choice { font-size: 13px; gap: 4px; height: 32px; padding-inline: 7px }
   .calculator-admin .buff-catalog .buff-foot { gap: 5px }
   .calculator-admin .buff-catalog .buff-foot button { padding-inline: 10px; font-size: 13px }
   .calculator-admin .buff-selected h3 { font-size: 19px }
@@ -332,8 +344,6 @@
   .calculator-admin .buff-selected > span { font-size: 12px; padding: 3px 5px }
   .calculator-admin .buff-step button,.calculator-admin .buff-expand { min-width: 29px; height: 29px }
   .calculator-admin .buff-step b { font-size: 13px; min-width: 31px }
-  .calculator-admin .buff-quick { grid-template-columns: repeat(2,minmax(0,1fr)) }
-  .calculator-admin .buff-quick > div:last-of-type { grid-column: 1/-1 }
   .calculator-admin .buff-sheet .buff-rule-fields { grid-template-columns: minmax(0,1fr) }
   .calculator-admin .buff-description { height: 65px; padding-block: 8px }
   .calculator-admin .buff-description p { line-height: 23px; font-size: 13px }

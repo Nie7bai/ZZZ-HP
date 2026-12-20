@@ -35,6 +35,9 @@
 }
 .calculator-admin .affix-body .preset-table--groups { min-width: 680px }
 .calculator-admin .affix-body .preset-table--entries { min-width: 765px }
+/* 让键盘横向切换时，输入框也能避开固定名称列（765px 的 18%）。 */
+.calculator-admin .affix-body .table-scroll:has(.preset-table--entries) { scroll-padding-left: 138px }
+.calculator-admin .affix-body .preset-table--entries th { z-index: 2 }
 .calculator-admin .affix-body .preset-table--entries .col-default { width: 80px }
 .calculator-admin .affix-body .preset-table--entries .col-target { width: auto }
 .calculator-admin .affix-body .preset-table--groups .col-groupexclude { width: 110px }
@@ -113,10 +116,12 @@
 }
 
 .calculator-admin .affix-preset-panel :is(.scheme-more,.preset-group-select) { display: none }
-.calculator-admin .affix-body .preset-table--groups tr > :first-child {
+.calculator-admin .affix-body .preset-table--groups tr > :first-child,
+.calculator-admin .affix-body .preset-table--entries tr > :nth-child(2) {
   position: sticky; left: 0; z-index: 1; background: var(--paper); box-shadow: 1px 0 var(--line);
 }
-.calculator-admin .affix-body .preset-table--groups tr > th:first-child { z-index: 3 }
+.calculator-admin .affix-body .preset-table--groups tr > th:first-child,
+.calculator-admin .affix-body .preset-table--entries tr > th:nth-child(2) { z-index: 3 }
 .calculator-admin .affix-body .preset-explainer { white-space: normal; line-height: 1.4 }
 @media(max-width:1050px) {
   .calculator-admin .affix-preset-panel .scheme-bar > :is(button,.stat-spacer) { display: none }

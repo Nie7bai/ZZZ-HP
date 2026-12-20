@@ -37,6 +37,7 @@ const selectedId = ref('')
 const message = ref('')
 const error = ref('')
 const saving = ref(false)
+const removingId = ref('')
 const suggestionRefreshToken = ref(0)
 /** 工作区视图：固定增益，或精炼 1..5 */
 const activeBuffView = ref<'fixed' | number>('fixed')
@@ -205,14 +206,6 @@ async function saveItem() {
   }
 
   const isEditing = Boolean(selectedId.value)
-  if (!isEditing && wengines.value.some((item) => item.id === id)) {
-    error.value = '该 ID 已存在'
-    return
-  }
-  if (isEditing && selectedId.value !== id && wengines.value.some((item) => item.id === id)) {
-    error.value = '新 ID 已被其他音擎占用'
-    return
-  }
 
   saving.value = true
   try {
@@ -235,7 +228,7 @@ async function saveItem() {
       refinementBuffs: buildRefinementBuffs(),
     }
 
-    await store.upsertWengine(doc, isEditing && selectedId.value !== id ? selectedId.value : undefined)
+    await store.upsertWengine(doc, selectedId.value || null)
     selectedId.value = id
     markSaved()
     rememberWenginePanelStats()
@@ -249,12 +242,15 @@ async function saveItem() {
 }
 
 async function removeItem() {
-  if (!selectedId.value) return
+  const id = selectedId.value
+  if (!id || removingId.value || saving.value) return
   const current = wengines.value.find((item) => item.id === selectedId.value)
   if (!current) return
 
+  removingId.value = id
   try {
-    await store.deleteWengine(selectedId.value)
+    await store.deleteWengine(id)
+    if (selectedId.value !== id) return
     const next = wengines.value[0]
     if (next) {
       selectItem(next.id)
@@ -263,7 +259,9 @@ async function removeItem() {
     }
     message.value = `已删除音擎「${current.name}」`
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '删除失败'
+    error.value = `删除「${id}」失败` + (err instanceof Error ? ' · ' + err.message : '')
+  } finally {
+    removingId.value = ''
   }
 }
 
@@ -271,7 +269,7 @@ watch(
   wengines,
   (list) => {
     // 其他页面刷新资料库时，保留还在编辑或提交的副本。
-    if (saveState.value !== 'clean') return
+    if (removingId.value || saveState.value !== 'clean') return
     if (!list.length) {
       resetForm()
       return
@@ -291,7 +289,7 @@ const section = ref('音擎增益')
     v-model="section" subject="音擎" :tabs="['音擎增益', '基础资料', '基础属性']"
     description="固定增益和精炼增益分开编辑。保存会同时提交基础资料、属性和各档增益。"
     :items="ownerItems" :role-options="AGENT_ROLES"
-    :name="form.name" :selected-id="selectedId" :draft-id="form.id" :saving="saving" :error="error" :message="message"
+    :name="form.name" :selected-id="selectedId" :draft-id="form.id" :saving="saving" :removing-id="removingId" :error="error" :message="message"
     @select="selectItem" @create="createNew"
     :changed-tabs="[
       changed('fixedBuffs') || changed('refinementForm') ? '音擎增益' : '',
