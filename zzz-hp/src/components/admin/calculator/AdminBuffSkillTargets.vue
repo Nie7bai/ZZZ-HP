@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, inject, nextTick, ref, watch, type Component } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useMaskClose } from '@/composables/useMaskClose'
@@ -26,6 +26,8 @@ const { agents, skills, skillTargetCatalogReady } = storeToRefs(useCalculatorBuf
 const mode = ref<PickerMode>('skillType')
 const pickerOpen = ref(false)
 const skillType = ref<SkillTypeId>('basic')
+// 宿主页可替换类型单选的呈现方式。两处编辑器仍共用本组件的去重和确认逻辑。
+const typePicker = inject<Component | null>('adminSkillTypePicker', null)
 const search = ref('')
 const pickedSkillIds = ref<string[]>([])
 const toggleButton = ref<HTMLButtonElement | null>(null)
@@ -237,7 +239,7 @@ watch(hasOwner, (owned) => {
               <h3>添加招式条件</h3>
               <button type="button" class="close-btn" aria-label="关闭" @click="closePicker(true)">×</button>
             </div>
-            <p>招式条件只看「这一次结算用的是哪一招」，与招式属于谁无关；可多选，一次加入多条。</p>
+            <p v-if="!typePicker">招式条件只看「这一次结算用的是哪一招」，与招式属于谁无关；可多选，一次加入多条。</p>
           </div>
           <div class="picker-tabs" role="group" aria-label="条件类型">
             <button
@@ -258,10 +260,12 @@ watch(hasOwner, (owned) => {
             aria-label="搜索招式"
             :placeholder="mode === 'teammate' ? '搜索其他角色的招式、角色或 ID' : '搜索招式、角色或 ID'"
           />
+          <p v-else-if="typePicker" class="picker-type-hint">按本次使用的招式类型匹配，所属角色不限。指定具体招式时可多选。</p>
         </header>
 
         <div class="picker-body">
-          <select v-if="mode === 'skillType'" v-model="skillType" class="picker-type" aria-label="招式类型">
+          <component :is="typePicker" v-if="mode === 'skillType' && typePicker" v-model="skillType" />
+          <select v-else-if="mode === 'skillType'" v-model="skillType" class="picker-type" aria-label="招式类型">
             <option v-for="option in SKILL_TYPE_OPTIONS" :key="option.id" :value="option.id">
               {{ option.label }}
             </option>
@@ -287,7 +291,8 @@ watch(hasOwner, (owned) => {
         </div>
 
         <footer class="buff-picker-footer">
-          <span class="muted">可多选，已选 {{ pendingSkillIds.length }} 条</span>
+          <span v-if="typePicker && mode === 'skillType'" class="muted">{{ canAdd ? '选择一种招式类型' : '已添加该类型' }}</span>
+          <span v-else class="muted">可多选，已选 {{ pendingSkillIds.length }} 条</span>
           <span class="picker-actions">
             <button type="button" class="target-button" @click="closePicker(true)">取消</button>
             <button type="button" class="primary" :disabled="!canAdd" @click="addTargets">
