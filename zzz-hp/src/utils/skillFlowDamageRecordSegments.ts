@@ -16,7 +16,6 @@ export interface SkillFlowDamageSnapshotContext {
     disabledBlockIds: string[]
     disabledEffectIds: string[]
     stacksByEffectId: Record<string, number>
-    convertInputsByEffectId: Record<string, number>
   }
 }
 
@@ -74,8 +73,7 @@ export function normalizeSkillFlowDamageSnapshotContext(
   const disabledBlockIds = stringIds(buff?.disabledBlockIds)
   const disabledEffectIds = stringIds(buff?.disabledEffectIds)
   const stacksByEffectId = numericEntries(buff?.stacksByEffectId)
-  const convertInputsByEffectId = numericEntries(buff?.convertInputsByEffectId)
-  if (!disabledBlockIds || !disabledEffectIds || !stacksByEffectId || !convertInputsByEffectId)
+  if (!disabledBlockIds || !disabledEffectIds || !stacksByEffectId)
     return undefined
   return {
     hitId: raw.hitId,
@@ -88,7 +86,6 @@ export function normalizeSkillFlowDamageSnapshotContext(
       disabledBlockIds,
       disabledEffectIds,
       stacksByEffectId,
-      convertInputsByEffectId,
     },
   }
 }

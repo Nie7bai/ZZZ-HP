@@ -110,7 +110,7 @@ test('逐级增加与固定值共享范围，满额是总和，不能推测角�
   assert.deepEqual(fixed.slots.conditions, growing.slots.conditions)
   assert.equal(growing.layerC.applyTarget, 'team')
   const c = growing.layerC.convert
-  assert.deepEqual([c.from, c.ratioPercent, c.cap, c.defaultBase], ['level', 1200, 720, null])
+  assert.deepEqual([c.from, c.ratioPercent, c.cap, c.defaultBase], ['level', 1200, 720, undefined])
 })
 
 test('不把护盾、一次攻击的倍率、消耗或分档序列当成从面板连续换算', () => {

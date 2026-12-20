@@ -4,7 +4,7 @@ import type {
   ExtraBuffGain,
   ExtraBuffSlotIndex,
 } from '@/types/extraBuff'
-import { createEmptyBuffEffect, normalizeBuffEffect } from '@/utils/buffEffect'
+import { cleanConvertSource, createEmptyBuffEffect, normalizeBuffEffect } from '@/utils/buffEffect'
 import { buildEffectRows } from '@/utils/buffEffectRows'
 
 export type { ExtraBuffApplySlot, ExtraBuffGain, ExtraBuffSlotIndex }
@@ -38,7 +38,7 @@ function cloneEffect(effect: BuffEffect): BuffEffect {
     teammateProfessions: effect.teammateProfessions?.slice(),
     skillTargets: effect.skillTargets?.map((item) => ({ ...item })),
     elementFilter: Array.isArray(effect.elementFilter) ? [...effect.elementFilter] : effect.elementFilter,
-    convert: effect.convert ? { ...effect.convert } : undefined,
+    convert: cleanConvertSource(effect.convert, effect.note),
     conditions: effect.conditions?.damageTypes
       ? { damageTypes: [...effect.conditions.damageTypes] }
       : undefined,

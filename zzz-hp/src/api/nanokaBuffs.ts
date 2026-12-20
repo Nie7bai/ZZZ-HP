@@ -45,7 +45,6 @@ export type NanokaConvertSlotId =
   | 'convertPanelSource'
   | 'convertRatio'
   | 'convertInitialBase'
-  | 'convertDefaultBase'
   | 'convertCap'
 
 /** 一条关键字的槽位取值（`无` = 该维度没出现；`无法提取` = 出现了但归不了类） */
@@ -74,10 +73,9 @@ export interface NanokaKeywordConvert {
   convertFrom: string
   convertPanelSource: string
   convertRatio: number | string
-  /** 旧草稿未区分门槛和默认输入。保留原值，待人工确认。 */
+  /** 旧草稿的基础值需要人工核对用途。 */
   convertBase?: number | null
   convertInitialBase?: number | '无法提取' | null
-  convertDefaultBase?: number | null
   convertCap: number | '无法提取' | null
 }
 

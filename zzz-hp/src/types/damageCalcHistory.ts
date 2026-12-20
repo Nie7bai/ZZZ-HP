@@ -22,12 +22,6 @@ export type DamageCalcEnemyInputSnapshot = DamageEnemyInput & {
   resistanceType?: EnemyResistanceType
 }
 
-/** 转模增益角色局外面板（按 agentId 存部分属性） */
-export type DamageCalcConvertSlotPanels = Record<
-  string,
-  Partial<Record<CharacterAttrKey, number>>
->
-
 /** 局外面板的两种来源：面板导入 / 词条导入 */
 export type AgentPanelSourceKind = 'imported' | 'affixDerived'
 
@@ -176,10 +170,6 @@ export interface FlowBuffOverride {
    * 按效果覆盖叠层数（缺省/无该键 = 继承全局层数；2026-10-08 对齐局内增益）
    */
   stacksByEffectId?: Record<string, number> | null
-  /**
-   * 按效果覆盖转模手填输入（缺省/无该键 = 继承全局输入；仅 manual 转模有意义）
-   */
-  convertInputsByEffectId?: Record<string, number> | null
 }
 
 /**
@@ -287,7 +277,6 @@ export interface DamageCalcWorkingDraft extends SchemeFlowStorage {
   anomalySlotPanels?: Record<string, PanelStats>
   /** 每个角色的两份局外面板（面板导入 / 词条导入）与当前激活那份 */
   slotPanels?: Record<string, AgentPanelSources>
-  convertSlotPanels?: DamageCalcConvertSlotPanels
   staggerPhase?: StaggerPhase
   multiSlotBuffSelection?: MultiSlotBuffSelection
   /** 危局/防卫/临界场地 Buff 筛选（跟草稿走，避免返回页面后重置并反写怪物） */
@@ -314,7 +303,6 @@ export function draftFromScheme(entry: DamageCalcHistoryEntry, revision?: number
     panelState: entry.panelState,
     slotPanels: entry.slotPanels,
     anomalySlotPanels: entry.anomalySlotPanels,
-    convertSlotPanels: entry.convertSlotPanels,
     ...(entry.flowVariants !== undefined ? { flowVariants: entry.flowVariants } : { slots: entry.slots }),
     staggerPhase: entry.staggerPhase,
     multiSlotBuffSelection: entry.multiSlotBuffSelection,
@@ -342,8 +330,6 @@ export interface DamageCalcHistoryEntry extends SchemeFlowStorage {
   anomalySlotPanels?: Record<string, PanelStats>
   /** 每个角色的两份局外面板（面板导入 / 词条导入）与当前激活那份 */
   slotPanels?: Record<string, AgentPanelSources>
-  /** 转模增益角色局外面板（按 agentId） */
-  convertSlotPanels?: DamageCalcConvertSlotPanels
   /** @deprecated 3.1.6.4 未上线遗留；v3 迁移时清除 */
   directEvents?: DamageEvent[]
   /** @deprecated 3.1.6.4 未上线遗留；v3 迁移时清除 */

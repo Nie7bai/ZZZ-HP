@@ -10,9 +10,8 @@
  * - **同名标记**：同一分组内第几次出现（只在重名时给）；招式行按全表编号
  * - **灰（不可点）的判据 = 受益者**：这条增益的受益者不在"这一行的受益者集合"里 → 灰
  * - **不参与的角色，其个人增益列不出现**（由页面传入的 items 保证，见 DamageCalcPage）
- * - 行级以**减法**为主（勾选）：与全局一致的不写；叠层 / 自行转模另可按行改数值
- *   （`stacksByEffectId` / `convertInputsByEffectId`，见 `dev-docs/row-buff-override-stacks-convert.md`）；
- *   四个键全空 = `null`（全部继承）
+ * - 行级以**减法**为主（勾选）：与全局一致的不写；叠层可按行改层数
+ *   三个键全空 = `null`（全部继承）
  * - 技能组：组行 = `entry.buffOverrides`，成员行 = `memberOverrides[].buffOverrides`（缺省继承整组）
  */
 import type { SkillGroup } from '@/types/calculator'
@@ -154,11 +153,6 @@ export interface FlowBuffEffectTextOptions {
   attrDefaults?: EffectParameterInputs['attrValues']
   panelSourceValues?: EffectParameterInputs['panelSourceValues']
   panelSourceValuesBySlot?: Record<number, EffectParameterInputs['panelSourceValues']>
-  /**
-   * 全局（「选择局内 Buff」）手填的转模基数，按效果 id 取；缺省/返回 undefined = 按面板或默认值。
-   * 与结算同一份输入：结算把 `BuffSelectionState.convertInputs` 作为覆盖值传给共同参数解析。
-   */
-  convertInputFor?: (effect: CollectedEffect['effect']) => number | undefined
   skillTalentLevelsByAgent?: Record<string, EffectParameterInputs['skillTalentLevels']>
 }
 
@@ -231,7 +225,7 @@ export function effectRecipientNote(
 /**
  * 单条效果的显示文本。
  *
- * `rowOverride` = **这一行**合并后的行级例外（组 + 成员）：叠层取它的层数、转模取它的基数，
+ * `rowOverride` = **这一行**合并后的行级例外（组 + 成员）：叠层取它的层数，转模读取对应面板，
  * 优先于全局选择器与默认值；传 null = 只看全局/面板（列级说明用）。
  */
 export function buildFlowBuffEffectText(
@@ -471,8 +465,7 @@ export function isFlowBuffOverrideEmpty(
   return (
     !override.disabledBlockIds?.length &&
     !override.disabledEffectIds?.length &&
-    !Object.keys(override.stacksByEffectId ?? {}).length &&
-    !Object.keys(override.convertInputsByEffectId ?? {}).length
+    !Object.keys(override.stacksByEffectId ?? {}).length
   )
 }
 
@@ -480,7 +473,7 @@ export function isFlowBuffOverrideEmpty(
  * 整组的例外 + 这一段的例外 → **合并**（2026-10-09 用户口径，取代原来的"整体替换"）。
  *
  * - 关闭项取**并集**：整组关的 + 这一段关的 —— 这一段不能把整组关掉的单独开回来
- * - 层数 / 自行转模**逐效果覆盖**：这一段写了的用这一段的，没写的继续继承整组
+ * - 层数**逐效果覆盖**：这一段写了的用这一段的，没写的继续继承整组
  * - 两边都空 → `null`
  *
  * 为什么要合并：原来"这一段有自己任何一条例外 → 整组那份全部失效"，
@@ -493,10 +486,6 @@ export function mergeFlowBuffOverride(
   if (!group) return isFlowBuffOverrideEmpty(member) ? null : (member ?? null)
   if (!member) return isFlowBuffOverrideEmpty(group) ? null : group
   const stacks = { ...group.stacksByEffectId, ...member.stacksByEffectId }
-  const converts = {
-    ...group.convertInputsByEffectId,
-    ...member.convertInputsByEffectId,
-  }
   const merged: FlowBuffOverride = {
     disabledBlockIds: [
       ...new Set([...(group.disabledBlockIds ?? []), ...(member.disabledBlockIds ?? [])]),
@@ -505,7 +494,6 @@ export function mergeFlowBuffOverride(
       ...new Set([...(group.disabledEffectIds ?? []), ...(member.disabledEffectIds ?? [])]),
     ],
     stacksByEffectId: Object.keys(stacks).length ? stacks : null,
-    convertInputsByEffectId: Object.keys(converts).length ? converts : null,
   }
   return isFlowBuffOverrideEmpty(merged) ? null : merged
 }
@@ -525,10 +513,10 @@ export function effectiveRowOverride(
 }
 
 /**
- * 一份行级例外里有几条「与本行不同」的内容：禁用的块 / 单条 + 层数、转模的行级覆盖。
+ * 一份行级例外里有几条「与本行不同」的内容：禁用的块 / 单条 + 层数的行级覆盖。
  *
  * **界面上的「例外 N」「增益 N」都用它** —— 各数各的最容易数漏，
- * 漏了用户就看不到"这一行/这一段改过"（层数、转模这类新版覆盖尤其容易漏）。
+ * 漏了用户就看不到"这一行/这一段改过"（层数这类新版覆盖尤其容易漏）。
  */
 export function flowBuffOverrideExceptionCount(
   override: FlowBuffOverride | null | undefined,
@@ -537,8 +525,7 @@ export function flowBuffOverrideExceptionCount(
   return (
     (override.disabledBlockIds?.length ?? 0) +
     (override.disabledEffectIds?.length ?? 0) +
-    Object.keys(override.stacksByEffectId ?? {}).length +
-    Object.keys(override.convertInputsByEffectId ?? {}).length
+    Object.keys(override.stacksByEffectId ?? {}).length
   )
 }
 
@@ -671,12 +658,11 @@ export function setFlowBuffEffectDisabled(input: {
     }
   }
 
-  // 层数 / 转模的行级覆盖原样保留：这里是「勾选」那条线，不该顺手把数值覆盖清掉
+  // 层数的行级覆盖原样保留：这里是「勾选」那条线，不该顺手把数值覆盖清掉
   const merged: FlowBuffOverride = {
     disabledBlockIds: [...blocks],
     disabledEffectIds: [...effects],
     stacksByEffectId: current?.stacksByEffectId ?? null,
-    convertInputsByEffectId: current?.convertInputsByEffectId ?? null,
   }
   const value: FlowBuffOverride | null = isFlowBuffOverrideEmpty(merged) ? null : merged
 

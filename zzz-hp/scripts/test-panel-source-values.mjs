@@ -67,7 +67,7 @@ convert.convert.initialBase = -10
 assert.equal(result(blank).source, 'unknown')
 assert.equal(result(blank).base, null)
 assert.equal(result(blank).amount, 0)
-assert.equal(result(blank, 0).amount, 60)
+assert.equal(result(blank, 0).amount, 0)
 assert.equal(result({ ...blank, impact: 0 }).amount, 60)
 console.log('PASS panel values, missing sources, conversions and explicit zero')
 

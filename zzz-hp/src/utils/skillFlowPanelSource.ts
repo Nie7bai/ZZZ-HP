@@ -85,7 +85,6 @@ export function buildSkillFlowPageSignature(input: {
   teamSlots: TeamSlot[]
   slotPanels?: Record<string, AgentPanelSources>
   activeSlotPanels: Record<string, PanelStats>
-  convertSlotPanels?: Record<string, Partial<Record<string, number>>>
   mainSlotIndex: number
   selectedBangbooId: string
   bangbooRefine: number
@@ -101,7 +100,7 @@ export function buildSkillFlowPageSignature(input: {
   return buildSkillFlowHitContextSignature({
     teamSlots: input.teamSlots, mainSlotIndex: input.mainSlotIndex,
     agentElements: input.agentElements, skillTalentLevelsByAgent: input.skillTalentLevelsByAgent,
-    activeSlotPanels: input.activeSlotPanels, convertSlotPanels: input.convertSlotPanels,
+    activeSlotPanels: input.activeSlotPanels,
     slotBuffSelections: input.slotBuffSelections, buffSelection: null,
     extraGains: input.extraGains, sourceExtraGains: [], enemy: input.enemyInput,
     environmentBuffIds: input.environmentBuffIds, bangbooId: input.selectedBangbooId,
@@ -130,7 +129,6 @@ export interface SkillFlowHitContextInput {
   /** 主槽已解析的勾选状态（`resolveBuffSelectionForSlot`） */
   buffSelection: unknown
   slotBuffSelections: unknown
-  convertSlotPanels: unknown
   /** 已解析的激活局外面板（每人一份） */
   activeSlotPanels: unknown
   environmentBuffIds: readonly string[]
@@ -182,7 +180,6 @@ export function buildSkillFlowHitContextSignature(input: SkillFlowHitContextInpu
     sourceExtra: input.sourceExtraGains ?? [],
     // 原文里同一份「激活面板」写了两次（anomaly / participants），合并为一个字段
     panels: input.activeSlotPanels ?? null,
-    convert: input.convertSlotPanels ?? null,
     buffs: input.buffSelection ?? null,
     slotBuffs: input.slotBuffSelections ?? null,
     env: [...input.environmentBuffIds],

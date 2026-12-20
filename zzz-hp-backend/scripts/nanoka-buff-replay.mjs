@@ -3,6 +3,7 @@
  * node scripts/nanoka-buff-replay.mjs [--details] [--compare 上一次的明细.json]
  * --details 结果可重定向到仓库外。相同快照与口径才能比较。
  */
+import { convertPanelSource } from '../src/shared/convertSource.js'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { parseArgs } from 'node:util'
@@ -15,11 +16,11 @@ const sorted = (values) => Array.isArray(values) ? distinct(values) : []
 const signature = (value) => createHash('sha256').update(value).digest('hex')
 
 // 不比较原始 id、展示分组、备注、默认层数与开关。旧 scope 与新版条件按正式口径归一。
-function structure(effect) {
+function structure(effect, note) {
   const e = effect
   const c = e.convert ?? {}
   const value = e.kind === 'convert'
-    ? [c.from, c.panelSource, c.initialBase ?? 0, c.ratioPercent, c.cap ?? null, c.defaultBase ?? null,
+    ? [c.from, convertPanelSource(c.panelSource, c.from, note || e.note), c.initialBase ?? 0, c.ratioPercent, c.cap ?? null,
       c.ratioLevelSource ?? null, c.ratioPercentPerLevel ?? 0, c.capPerLevel ?? 0]
     : e.kind === 'stacked' ? [e.valuePerStack, e.maxStacks] : e.value
   return {
@@ -36,7 +37,7 @@ function structure(effect) {
 }
 
 function evaluateBlock({ block, input, id, primary, parser }) {
-  const expected = block.effects.map(structure)
+  const expected = block.effects.map(effect => structure(effect, input.text))
   let keywords
   try {
     keywords = parser(input, id).effects
@@ -149,7 +150,7 @@ export function replay(snapshot, parser = simplifyText) {
   const primary = rows.filter((r) => r.primary)
   const { objects, groups, duplicates } = groupSources(primary)
   return {
-    protocol: 1, snapshot: signature(JSON.stringify(snapshot)), excluded,
+    protocol: 2, snapshot: signature(JSON.stringify(snapshot)), excluded,
     usage: 'development-regression', holdoutGroups: [],
     all: summarize(rows), primary: { objects, groups, duplicateTexts: duplicates.length, ...summarize(primary) },
     compensation, duplicates, exclusions, rows,

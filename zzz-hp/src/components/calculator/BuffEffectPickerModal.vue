@@ -16,14 +16,13 @@ import type {
   PanelSourceValues,
   ResolvedEffectParameters,
 } from '@/utils/panelBuffCalc'
-import { availableBuffGroupTabs, getBuffEffectConvertInput, getBuffEffectEnabled, isEnvironmentBuffGroup, isEnvironmentBuffSourceKey, resolveEnvironmentBlockItemEnabled, setBuffEffectConvertInput, setBuffEffectEnabled, setBuffEffectStacks, isTeamBuffApplyTarget } from '@/utils/panelBuffCalc'
-import { formatBuffEffectResultText, formatApplySituationLabel } from '@/utils/buffEffect'
+import { availableBuffGroupTabs, getBuffEffectEnabled, isEnvironmentBuffGroup, isEnvironmentBuffSourceKey, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, setBuffEffectStacks } from '@/utils/panelBuffCalc'
+import { formatConvertDetail, formatBuffEffectResultText, formatApplySituationLabel } from '@/utils/buffEffect'
 
 import { formatCalcSigned } from '@/utils/calcNumberFormat'
 import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
 import { buffStatFieldLabel, BUFF_STAT_FIELDS } from '@/utils/calculatorUi'
 import { buffStatLabelOf } from '@/utils/buffStatZones'
-import { CONVERT_FROM_OPTIONS } from '@/types/calculator'
 
 const props = defineProps<{
   arcade?: boolean
@@ -87,21 +86,6 @@ function statLabel(stat: string) {
   return field ? buffStatFieldLabel(field) : buffStatLabelOf(stat)
 }
 
-function attrLabel(from: string) {
-  return CONVERT_FROM_OPTIONS.find((item) => item.id === from)?.label ?? from
-}
-
-function panelSourceLabel(item: CollectedEffect) {
-  const source = item.effect.convert?.panelSource ?? 'external'
-  if (source === 'final') return '局内'
-  if (source === 'manual') return '自行'
-  return '局外'
-}
-
-function isManualConvert(item: CollectedEffect) {
-  return item.effect.convert?.panelSource === 'manual'
-}
-
 function isEnabled(item: CollectedEffect) {
   // 环境 Buff：未写入勾选时一律视为未选（与危局/防卫一致，勿用 enabledDefault）
   const fallback =
@@ -145,68 +129,14 @@ function setStacks(item: CollectedEffect, value: number) {
   )
 }
 
-/**
- * 转模基数（Spec §5.1 第 5–6 项 / §2.3 第 6 项）：**只读共享参数解析的 `convertBase`**。
- *
- * 改造前这里自己按 `panelSource` 选面板、按技能等级查表、按 `defaultBase` 回落 —— 同一件事在
- * 选择器、行级弹窗、结算三处各写一遍。面板/等级/默认值的解析已收进
- * `resolveCollectedEffectParameters`，这里只读共享有效参数。调用方未给参数时显示未解析占位，
- * 不自行读取默认基数、面板或技能等级。
- */
-function convertBase(item: CollectedEffect) { return props.configurationParameters?.[item.effect.id]?.convertBase?.value }
-function hasConvertOverride(item: CollectedEffect) {
-  return (
-    getBuffEffectConvertInput(
-      multiSelection.value,
-      viewSlotIndex.value,
-      item.effect.id,
-      item.effect.applyTarget,
-    ) != null
-  )
+function convertBase(item: CollectedEffect) {
+  return props.configurationParameters?.[item.effect.id]?.convertBase?.value
 }
 
-function convertOverrideModel(item: CollectedEffect) { return convertBase(item) }
-
-function setConvert(item: CollectedEffect, value: number | undefined) {
-  if (value == null) return
-  setBuffEffectConvertInput(
-    multiSelection.value,
-    viewSlotIndex.value,
-    item.effect.id,
-    item.effect.applyTarget,
-    Math.max(0, value),
-  )
+function convertDetail(item: CollectedEffect) {
+  return formatConvertDetail(item.effect, props.configurationParameters?.[item.effect.id])
 }
 
-function clearConvertOverride(item: CollectedEffect) {
-  const id = item.effect.id
-  if (isManualConvert(item)) {
-    const base = convertBase(item)
-    if (base == null) return
-    setBuffEffectConvertInput(
-      multiSelection.value,
-      viewSlotIndex.value,
-      id,
-      item.effect.applyTarget,
-      base,
-    )
-    return
-  }
-  const store = isTeamBuffApplyTarget(item.effect.applyTarget)
-    ? multiSelection.value.team
-    : multiSelection.value.bySlot[viewSlotIndex.value]
-  if (store) delete store.convertInputs[id]
-}
-
-/**
- * 转模折算值（Spec §5.1 第 5–6 项）：**只读共享参数解析的 `amount`**。
- *
- * 改造前这里自己读面板/等级表再算一遍 —— 那正是「界面算 150、结算按 100」这类分叉的来源。
- * 没有共享参数时返回 undefined，由格式化函数显示未解析占位。
- */
-function convertResult(item: CollectedEffect) {
-  return props.configurationParameters?.[item.effect.id]?.amount
-}
 function blockNameText(item: CollectedEffect) {
   return item.blockName?.trim() || '增益'
 }
@@ -440,7 +370,7 @@ watch(() => props.locateEffect, async id => {
       <InfoTip label="局内增益说明" title="局内增益">
         <dl class="arc-tip-guide">
           <dt>查看角色</dt><dd>按受益角色查看。全队效果同步，个人效果独立。切换视角不改变顶部编辑角色。</dd>
-          <dt>默认值</dt><dd>同一方案下的流程共用。点名称可查看整组效果、修改层数或设置转模基数。</dd>
+          <dt>默认值</dt><dd>同一方案下的流程共用。点名称可查看整组效果、修改层数或查看转模来源。</dd>
           <dt>定位</dt><dd>点「流程」查看当前编辑角色的覆盖情况。批量操作只作用于筛选结果。</dd>
         </dl>
       </InfoTip>
@@ -467,7 +397,7 @@ watch(() => props.locateEffect, async id => {
           </span>
         </button>
         <span class="bc-recipient">{{ targetLabel(item) }}</span>
-        <button type="button" class="bc-parameter" :class="{ adjustable: isStackable(item) || isConvert(item) }" @click="detailId = item.effect.id">
+        <button type="button" class="bc-parameter" :class="{ adjustable: isStackable(item) }" @click="detailId = item.effect.id">
           <template v-if="isStackable(item)">{{ stacksModel(item) ?? '—' }} 层</template>
           <template v-else-if="isConvert(item)">基数 {{ convertBase(item) ?? '—' }}</template>
           <template v-else>{{ formatSigned(configurationParameters?.[item.effect.id]?.amount) }}</template>
@@ -499,12 +429,7 @@ watch(() => props.locateEffect, async id => {
           <NumberStepper v-if="stacksModel(item) != null" :model-value="stacksModel(item)!" :min="0" :max="item.effect.maxStacks ?? 99" :step="0.01" :button-step="1" :disabled="!isEnabled(item)" @update:model-value="setStacks(item, $event)" />
         </div>
         <div v-else-if="isConvert(item) && item.effect.convert">
-          <span>{{ panelSourceLabel(item) }} · {{ attrLabel(item.effect.convert.from) }} → {{ configurationParameters?.[item.effect.id]?.convertBase?.source === 'unknown' ? '基数未知，未生效' : formatSigned(convertResult(item)) }}</span>
-          <template v-if="isManualConvert(item) || hasConvertOverride(item)">
-            <NumberStepper v-if="convertOverrideModel(item) != null" :model-value="convertOverrideModel(item)!" :min="0" :max="999999" :step="isManualConvert(item) && item.effect.convert.from === 'level' ? 1 : 10" :disabled="!isEnabled(item)" @update:model-value="setConvert(item, $event)" />
-            <button type="button" class="arc-btn" @click="clearConvertOverride(item)">{{ isManualConvert(item) ? '复位' : '实时' }}</button>
-          </template>
-          <button v-else type="button" class="arc-btn" :disabled="!isEnabled(item)" @click="setConvert(item, convertBase(item) ?? 0)">覆盖</button>
+          <span :title="item.providerName">{{ convertDetail(item) }}</span>
         </div>
       </article>
       <template #footer>
@@ -656,55 +581,7 @@ watch(() => props.locateEffect, async id => {
                   />
                   <span v-else>—</span>
                 </label>
-                <label
-                  v-else-if="isConvert(item) && item.effect.convert"
-                  class="rule-coverage-control convert"
-                  @click.stop
-                >
-                  <span>
-                    {{ panelSourceLabel(item) }}·{{ attrLabel(item.effect.convert.from) }}
-                    → {{ configurationParameters?.[item.effect.id]?.convertBase?.source === 'unknown' ? '基数未知，未生效' : formatSigned(convertResult(item)) }}
-                  </span>
-                  <template
-                    v-if="isManualConvert(item) || hasConvertOverride(item)"
-                  >
-                    <NumberStepper
-                      v-if="convertOverrideModel(item) != null"
-                      :model-value="convertOverrideModel(item)!"
-                      :min="0"
-                      :max="999999"
-                      :step="isManualConvert(item) && item.effect.convert.from === 'level' ? 1 : 10"
-                      :disabled="!isEnabled(item)"
-                      @update:model-value="setConvert(item, $event)"
-                    />
-                    <span v-else>—</span>
-                    <button
-                      v-if="!isManualConvert(item)"
-                      type="button"
-                      class="convert-clear"
-                      @click="clearConvertOverride(item)"
-                    >
-                      实时
-                    </button>
-                    <button
-                      v-else
-                      type="button"
-                      class="convert-clear"
-                      @click="clearConvertOverride(item)"
-                    >
-                      复位
-                    </button>
-                  </template>
-                  <button
-                    v-else
-                    type="button"
-                    class="convert-clear"
-                    :disabled="!isEnabled(item)"
-                    @click="setConvert(item, convertBase(item) ?? 0)"
-                  >
-                    覆盖
-                  </button>
-                </label>
+                <span v-else-if="isConvert(item)" class="rule-coverage-control convert" :title="item.providerName">{{ convertDetail(item) }}</span>
               </div>
             </div>
 
@@ -1052,15 +929,7 @@ watch(() => props.locateEffect, async id => {
   min-width: 8rem;
 }
 
-.convert-clear {
-  border: 1px solid #4a5563;
-  border-radius: 6px;
-  background: #1b2230;
-  color: #9aa3b5;
-  padding: 0.2rem 0.45rem;
-  font-size: 0.72rem;
-  cursor: pointer;
-}
+.rule-coverage-control.convert { white-space: normal; overflow-wrap: anywhere; }
 
 .chip-row {
   display: flex;

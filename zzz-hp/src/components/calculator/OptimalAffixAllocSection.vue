@@ -92,7 +92,6 @@ import { type DamageEnemyInput } from '@/utils/enemyResistance'
 import { ANOMALY_CONSTRAINTS, BENEFIT_CURVE_MAX_ADDED, DIRECT_CONSTRAINTS, buildOptimalEvalContext, canReuseDirectSweepStructure, computeBenefitCurves, computeDiffAnalysis, computeEventAffixImpact, evaluateAffixCounts, evaluateAffixCountsForSweep, clearAffixEvalCache, buildDirectAffixCounts, buildAnomalyAffixCounts, flatStatLabel, outPercentLabel, outPercentFromAffixCounts, sweepAnomalyDamageAsync, sweepDirectDamageAsync, validateAnomalyAlloc, validateDirectAlloc, type AnomalyAllocState, type AnomalySweepPoint, type DirectAllocState, type DirectSweepPoint, type OptimalDamageKind, type OptimalEventAffixImpact, type OptimalEventDamageLine, yieldToMain } from '@/utils/optimalAffixAlloc'
 
 import EquipPickerModal from '@/components/calculator/EquipPickerModal.vue'
-import { type ConvertSlotPanels } from '@/utils/panelBuffCalc'
 
 
 import {
@@ -184,7 +183,6 @@ const props = defineProps<{
   activeSlotPanels?: Record<string, PanelStats>
   /** 原始来源记录：只为读「词条导入」那一路的 4/5/6 主属性（柱体上限规则） */
   slotPanels?: Record<string, AgentPanelSources>
-  convertSlotPanels?: ConvertSlotPanels
   buffSelection?: import('@/utils/panelBuffCalc').BuffSelectionState | null
   slotBuffSelections?: import('@/utils/panelBuffCalc').MultiSlotBuffSelection | null
   staggerPhase?: import('@/types/calculator').StaggerPhase
@@ -481,8 +479,6 @@ const selectedBangboo = computed(
     emptyBangboo,
 )
 
-/** 转模来源统一读各角色完整局外（导入/页级 activeSlotPanels）；旧方案 convertSlotPanels 仅作兜底 */
-const evalConvertSlotPanels = computed((): ConvertSlotPanels => props.convertSlotPanels ?? {})
 
 /**
  * 参与者的局外面板 —— 单一来源：直接读页级「角色配置」（`props.activeSlotPanels`）。
@@ -504,7 +500,7 @@ const effectiveAnomalySlotPanels = computed(() => {
   return merged
 })
 
-/** 每人一份局外（该角色激活那份 / 转模部分面板兜底），供全队转模按来源槽位取值 */
+/** 每人一份局外（该角色激活那份），供全队转模按来源槽位取值 */
 
 
 const isMb = computed(() => mainAgent.value?.profession === MB_PROFESSION)
@@ -582,7 +578,6 @@ function buildAnalysisInput(sweep: boolean) {
     // mainBaseExternalPanel=null 分支），**队友仍用各自录入面板**（用户口径）。
     // 仅影响扫掠柱图：allocation 模式与其它链路仍走导入面板（effectiveAnomalySlotPanels 原样）。
     activeSlotPanels: sweep ? sweepEffectiveSlotPanels.value : effectiveAnomalySlotPanels.value,
-    convertSlotPanels: evalConvertSlotPanels.value,
     triggerAnomalyAgentId: props.triggerAnomalyAgentId,
     hits: props.hits,
     environmentBuffs: props.environmentBuffs,
@@ -1501,7 +1496,6 @@ const panelSourceSignature = computed(() =>
     teamSlots: props.teamSlots,
     slotPanels: props.slotPanels,
     activeSlotPanels: props.activeSlotPanels ?? {},
-    convertSlotPanels: props.convertSlotPanels,
     mainSlotIndex: mainSlotIndex.value,
     selectedBangbooId: props.selectedBangbooId,
     bangbooRefine: props.bangbooRefine,

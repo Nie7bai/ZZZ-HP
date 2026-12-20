@@ -1,3 +1,4 @@
+import { convertPanelSource } from '../shared/convertSource.js'
 import pool from '../config/db.js'
 import { migrateAttributeAnomalyNamingDeep } from '../utils/attributeAnomalyMigration.js'
 import {
@@ -149,7 +150,7 @@ function mergeModsBags(left, right) {
   return merged
 }
 
-function normalizeConvert(value) {
+function normalizeConvert(value, note) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
   const LEGACY = {
     externalHp: { from: 'hp', panelSource: 'external' },
@@ -179,25 +180,10 @@ function normalizeConvert(value) {
   ]
   const rawFrom = value.from
   if (typeof rawFrom !== 'string') return undefined
-  let from = rawFrom
-  let panelSource =
-    value.panelSource === 'final'
-      ? 'final'
-      : value.panelSource === 'manual'
-        ? 'manual'
-        : 'external'
-  if (LEGACY[rawFrom]) {
-    from = LEGACY[rawFrom].from
-    if (
-      value.panelSource !== 'external' &&
-      value.panelSource !== 'final' &&
-      value.panelSource !== 'manual'
-    ) {
-      panelSource = LEGACY[rawFrom].panelSource
-    }
-  } else if (!ATTRS.includes(rawFrom)) {
-    return undefined
-  }
+  const legacy = LEGACY[rawFrom]
+  if (!legacy && !ATTRS.includes(rawFrom)) return undefined
+  const from = legacy?.from ?? rawFrom
+  const panelSource = convertPanelSource(value.panelSource, from, note, legacy?.panelSource)
   const ratioLevelRaw = value.ratioLevelSource
   const readRatioLevelField = (raw) => {
     if (raw == null || raw === '') return null
@@ -223,10 +209,6 @@ function normalizeConvert(value) {
       ? { capPerLevel: readRatioLevelField(value.capPerLevel) }
       : {}),
     cap: value.cap == null || value.cap === '' ? null : readNumber(value.cap),
-    defaultBase:
-      value.defaultBase == null || value.defaultBase === ''
-        ? null
-        : readNumber(value.defaultBase),
     initialBase:
       value.initialBase == null || value.initialBase === ''
         ? 0
@@ -253,7 +235,7 @@ export function normalizeBuffEffectKind(value) {
   return value === 'fixed' || value === 'stacked' || value === 'convert' ? value : null
 }
 
-export function normalizeEffectList(rawValue, hasProvider = true) {
+export function normalizeEffectList(rawValue, hasProvider = true, blockNote = '') {
   // 旧个人/旧备份效果（属性异常字段旧名、旧子类类型值）在白名单校验前转换（Spec §4.4.3，幂等）。
   const value = Array.isArray(rawValue) ? migrateAttributeAnomalyNamingDeep(rawValue) : rawValue
   if (!Array.isArray(value)) return []
@@ -345,7 +327,7 @@ export function normalizeEffectList(rawValue, hasProvider = true) {
           return Math.max(0, n)
         })(),
 
-        convert: normalizeConvert(item.convert),
+        convert: normalizeConvert(item.convert, blockNote || item.note),
         enabledDefault: item.enabledDefault === false ? false : true,
         note: typeof item.note === 'string' ? item.note : '',
       }
@@ -392,7 +374,7 @@ export function normalizeSelfTeamBuffs(value) {
           id: typeof item.id === 'string' && item.id ? item.id : `blk-${index}`,
           name: typeof item.name === 'string' && item.name ? item.name : `效果块 ${index + 1}`,
           note: typeof item.note === 'string' ? item.note : '',
-          effects: normalizeEffectList(item.effects),
+          effects: normalizeEffectList(item.effects, true, item.note),
           enabledDefault: item.enabledDefault === false ? false : true,
         }))
       const effects = effectBlocks.flatMap((block) => block.effects)
@@ -635,7 +617,7 @@ function rowToBangboo(row) {
               ? item.name
               : `效果块 ${index + 1}`,
           note: typeof item.note === 'string' ? item.note : '',
-          effects: normalizeEffectList(item.effects, false),
+          effects: normalizeEffectList(item.effects, false, item.note),
           enabledDefault: item.enabledDefault === false ? false : true,
         }))
     : []
@@ -658,7 +640,7 @@ function rowToBangboo(row) {
                       ? `精${rankIndex + 1}`
                       : `效果块 ${index + 1}`,
                 note: typeof item.note === 'string' ? item.note : '',
-                effects: normalizeEffectList(item.effects, false),
+                effects: normalizeEffectList(item.effects, false, item.note),
                 enabledDefault: item.enabledDefault === false ? false : true,
               }))
           : [],
@@ -724,7 +706,7 @@ function normalizeEffectBlocks(value, hasProvider = true) {
           ? item.name
           : `效果块 ${index + 1}`,
       note: typeof item.note === 'string' ? item.note : '',
-      effects: normalizeEffectList(item.effects, hasProvider),
+      effects: normalizeEffectList(item.effects, hasProvider, item.note),
       enabledDefault: item.enabledDefault === false ? false : true,
     }))
 }

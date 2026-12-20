@@ -87,8 +87,7 @@ const matrix = computed(() => {
   const data = rows.value.map((r, i) => columns.value.map((c, j) => {
     const mode = state(i, j)
     const stacks = own.value[i]?.stacksByEffectId?.[c.key]
-    const base = own.value[i]?.convertInputsByEffectId?.[c.key]
-    const value = mode !== 'on' ? '' : stacks != null ? formatCalcDecimal(stacks) + ' 层' : base != null ? formatCalcDecimal(base) : ''
+    const value = mode !== 'on' ? '' : stacks != null ? formatCalcDecimal(stacks) + ' 层' : ''
     const label = mode === 'na' ? lockReason(i,j) : mode === 'off' ? '已关闭' : value || '继承'
     return { i, j, mode, value, label: step(i) + ' · ' + heading(c) + ' · ' + label,
       before: mode === 'on' && i > 0 && state(i-1,j) === 'on',
@@ -162,7 +161,7 @@ function editNumber() {
   const row = editable.value[0]
   if (!row || !column.value || !tuning.value) return
   const params = props.board.parameters(row, column.value.key)
-  amount.value = (tuning.value.key === 'stacksByEffectId' ? params?.stacks : params?.convertBase?.value) ?? 0
+  amount.value = params?.stacks ?? 0
   dialog.value = 'number'
 }
 function defaults() {
@@ -281,7 +280,7 @@ function resize(e: PointerEvent) {
       <h3 :title="title">{{ title }}</h3>
       <InfoTip label="流程增益表说明" title="流程增益表">
         <dl class="arc-tip-guide">
-          <dt>单击开关</dt><dd>点一下关闭，再点恢复。数字表示自定义的层数或基数，开关保留改值。</dd>
+          <dt>单击开关</dt><dd>点一下关闭，再点恢复。数字表示自定义的层数，开关保留改值。</dd>
           <dt>批量调整</dt><dd>沿一条增益拖选，在底栏调整整段。触屏可先点「区间调整」再拖动。锁定项会跳过。</dd>
           <dt>整条增益</dt><dd>点增益名查看来源和说明，可整条开关或恢复继承。只影响当前流程。</dd>
           <dt>查看</dt><dd>拖动表头左上角右边缘可调整名称列宽。搜索框按回车定位下一项。</dd>
@@ -407,7 +406,7 @@ function resize(e: PointerEvent) {
       <p v-if="dialog === 'locked'">{{ lock === '方案未启用' ? (isField ? '场地效果取决于当前目标和队伍条件。' : '先在方案默认中启用此项。') : lock === '整组已关' ? '该段继承整组的关闭状态。' : '此步的参与角色不适用这项增益。' }}</p>
       <template v-if="dialog === 'number' && tuning">
         <label>{{ range ? pad(start) + ' 至 ' + pad(end) : '全流程' }} · {{ tuning.label }}
-          <NumberStepper v-model="amount" :min="0" :max="tuning.max" :step="tuning.step" :button-step="tuning.step === 10 ? 10 : 1" />
+          <NumberStepper v-model="amount" :min="0" :max="tuning.max" :step="tuning.step" :button-step="1" />
         </label>
       </template>
       <div v-if="dialog === 'column'" class="bt-bulk">

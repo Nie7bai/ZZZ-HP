@@ -73,6 +73,38 @@ const snapshot = (extraGains, enemyInput) => ({
   enemyInput,
 })
 
+console.log('[0] 旧草稿不再携带转模指定值，保留开关、层数、额外效果和导入面板')
+{
+  resetDraftFixture()
+  const legacy = { enabledIds: { e: false }, stacksByEffectId: { s: 3 }, convertInputs: { e: 999 } }
+  const override = { disabledEffectIds: ['d'], stacksByEffectId: { s: 0 }, convertInputsByEffectId: { e: 0 } }
+  const original = draftBase({
+    slotPanels: { a: { active: 'imported', importedPanel: { atk: 1234 } } },
+    convertSlotPanels: { a: { level: 17, atk: 890 } },
+    multiSlotBuffSelection: { team: legacy, bySlot: { 0: legacy } },
+    slots: [{ prepared: [{ id: 'p' }], flow: [{ id: 'f', count: 1, preparedId: 'p',
+      buffOverrides: override, memberOverrides: [{ memberKey: 'm', buffOverrides: override }] }] }],
+    panelState: snapshot([{ id: 'g', applySlot: 0, sourceSlot: 1, effects: [{
+      id: 'e', stat: 'atk', kind: 'convert', convert: { from: 'impact', panelSource: 'manual', defaultBase: 270, initialBase: 170, ratioPercent: 50 },
+    }] }], { level: 30 }),
+  })
+  const before = JSON.stringify(original)
+  await saveDraft(original)
+  const restored = await readDraft()
+  check('保留原件并移除旧转模字段', before === JSON.stringify(original)
+    && !/convertInputs|convertSlotPanels|defaultBase|"manual"/.test(JSON.stringify(restored)))
+  const row = restored.slots[0].flow[0]
+  check('组和成员的启用状态、零层数均保留', [row, row.memberOverrides[0]].every(r =>
+    r.buffOverrides.stacksByEffectId.s === 0 && r.buffOverrides.disabledEffectIds[0] === 'd'))
+  const multi = restored.multiSlotBuffSelection
+  check('保留全局及槽位启停、层数和实际面板', [multi.team, multi.bySlot[0]].every(s =>
+    s.enabledIds.e === false && s.stacksByEffectId.s === 3) && restored.slotPanels.a.importedPanel.atk === 1234)
+  const conversion = restored.panelState.extraGains[0].effects[0].convert
+  check('额外效果转为局内并保留门槛', conversion.panelSource === 'final' && conversion.initialBase === 170)
+  await saveDraft(restored)
+  check('再保存一次结果不变', JSON.stringify(await readDraft()) === JSON.stringify(restored))
+}
+
 console.log('[1] 落盘三态（v4 工作草稿）')
 
 // 1) 无旧草稿 + 不带 panelState：照存，不崩
@@ -560,7 +592,7 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
   const flowPreparation = { value: shared.prepared }
   const { captureWorkingDraft } = bindVueFunctions(
     new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
-    ['captureWorkingDraft', 'cloneDraftAsPlainJson', 'cloneTeamSlots', 'captureSchemeSlotPanels', 'cloneConvertSlotPanels'],
+    ['captureWorkingDraft', 'cloneDraftAsPlainJson', 'cloneTeamSlots', 'captureSchemeSlotPanels'],
     {
       panelCalcSectionRef: { value: { getSnapshot } },
       skillTalentLevelsByAgent: reactive({}),
@@ -584,7 +616,6 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
         { agentId: 'a', rank: 0, wengineId: 'w', wengineRefine: 1, twoPieceDriveDiscId: 'none', fourPieceDriveDiscId: 'none' },
       ]),
       slotPanels: reactive({}),
-      convertSlotPanels: reactive({}),
       resetSchemeExcludedPanelFields,
     },
   )

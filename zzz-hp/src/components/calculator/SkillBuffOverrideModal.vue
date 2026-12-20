@@ -4,7 +4,7 @@
  *
  * 设计（2026-09-20；2026-10-06 起视觉对齐「局内增益」选择器 `BuffEffectPickerModal`）：
  * - **入口与存储都在流程行**：这里改的是 `FlowEntry.buffOverrides`，缺省 = 全部继承全局
- * - 只允许"禁用"（减法语义）：勾掉 = 这一行不吃该增益；叠层/自行转模另可按行覆盖数值
+ * - 只允许"禁用"（减法语义）：勾掉 = 这一行不吃该增益；叠层可按行覆盖层数
  * - 列表只列**该行本来可生效**的效果（由页面传入与全局选择器同一份 `CollectedEffect[]`）
  * - **取值口径与局内增益完全同一套**：效果行文案随层数/转模实时变（`effectResultText`），
  *   转模解析要的面板值由页面按当前编辑槽位传入
@@ -26,7 +26,7 @@ import {
 } from '@/utils/panelBuffCalc'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
 import { buffStatLabelOf } from '@/utils/buffStatZones'
-import { formatBuffEffectResultText } from '@/utils/buffEffect'
+import { formatConvertDetail, formatBuffEffectResultText } from '@/utils/buffEffect'
 import {
   effectRecipientNote as buildEffectRecipientNote,
   flowBuffOverrideExceptionCount,
@@ -34,7 +34,7 @@ import {
   mergeFlowBuffOverride,
 } from '@/utils/flowBuffTable'
 import { formatCalcSigned } from '@/utils/calcNumberFormat'
-import { isSkillConvertFromKey, type SkillTalentLevels } from '@/utils/skillTalentLevels'
+import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
 import type { FlowBuffOverride } from '@/types/damageCalcHistory'
 
 const props = defineProps<{
@@ -44,8 +44,6 @@ const props = defineProps<{
   rowLabel?: string
   /** 全局当前层数（未做行级覆盖时的继承值；缺省按 defaultStacks） */
   globalStacksFor?: (effect: BuffEffect) => number
-  /** 全局当前转模输入（manual 转模未做行级覆盖时的继承值） */
-  globalConvertInput?: (effect: BuffEffect) => number | undefined
   /** 流程区当前编辑槽位（转模面板取值按它取） */
   slotIndex?: number
   /**
@@ -142,7 +140,7 @@ const visibleGroups = computed(() =>
 )
 
 const disabledEffects = computed(() => new Set(override.value?.disabledEffectIds ?? []))
-/** 例外条数（禁用 + 层数 / 转模覆盖）——与流程行、细调成员用的是同一份计数 */
+/** 例外条数（禁用 + 层数覆盖）——与流程行、细调成员用的是同一份计数 */
 const exceptionCount = computed(() => flowBuffOverrideExceptionCount(override.value))
 
 /** 效果 id → 所属块键（与流程增益表同一套 `blockKeyOfCollected`） */
@@ -183,41 +181,20 @@ function setStacks(effect: BuffEffect, value: number) {
   write({ stacksByEffectId: next })
 }
 
-/** 该效果在这条行里能不能改「转模基数」（技能等级来源只有 manual 才手填基数） */
-function isConvertBaseEditable(item: CollectedEffect): boolean {
-  const convert = item.effect.convert
-  if (!convert || item.effect.kind !== 'convert') return false
-  if (!isSkillConvertFromKey(convert.from)) return true
-  return (convert.panelSource ?? 'external') === 'manual'
-}
-
-/**
- * 本行当前生效的转模基数：
- * 本层覆盖 ?? 父组（组行）覆盖 ?? 继承全局手填 ?? 面板/默认 —— 与结算的合并顺序一致。
- */
-function convertBaseModel(item: CollectedEffect) { return resolveInputs.value?.configurationParameters[item.effect.id]?.convertBase?.value }
-
-function setConvertInput(effect: BuffEffect, value: number) {
-  const next = { ...override.value?.convertInputsByEffectId }
-  next[effect.id] = Math.max(0, value)
-  write({ convertInputsByEffectId: next })
+function convertBaseModel(item: CollectedEffect) {
+  return resolveInputs.value?.configurationParameters[item.effect.id]?.convertBase?.value
 }
 
 /** 单条恢复继承：删掉该效果的行级覆盖值 */
 function restoreEffectInherit(effect: BuffEffect) {
   if (!override.value) return
   const stacks = { ...override.value.stacksByEffectId }
-  const converts = { ...override.value.convertInputsByEffectId }
   delete stacks[effect.id]
-  delete converts[effect.id]
-  write({ stacksByEffectId: stacks, convertInputsByEffectId: converts })
+  write({ stacksByEffectId: stacks })
 }
 
 function hasEffectOverride(effect: BuffEffect): boolean {
-  return (
-    override.value?.stacksByEffectId?.[effect.id] != null ||
-    override.value?.convertInputsByEffectId?.[effect.id] != null
-  )
+  return override.value?.stacksByEffectId?.[effect.id] != null
 }
 
 function write(next: Partial<FlowBuffOverride>) {
@@ -225,8 +202,6 @@ function write(next: Partial<FlowBuffOverride>) {
     disabledBlockIds: next.disabledBlockIds ?? override.value?.disabledBlockIds ?? [],
     disabledEffectIds: next.disabledEffectIds ?? override.value?.disabledEffectIds ?? [],
     stacksByEffectId: next.stacksByEffectId ?? override.value?.stacksByEffectId ?? null,
-    convertInputsByEffectId:
-      next.convertInputsByEffectId ?? override.value?.convertInputsByEffectId ?? null,
   }
   // 空 = 回归"全部继承"，写 null（老数据同一口径）；判据与结算那边同一份
   override.value = isFlowBuffOverrideEmpty(merged) ? null : merged
@@ -309,7 +284,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
 
           <InfoTip
             label="行级增益例外说明"
-            text="这里是比全局更高一级的行级调整：勾掉 = 这一行不吃该增益；「层数 / 基数」按行改，覆盖全局，没改的项继承全局。只影响这一行的结算与显示：面板仍按全局值（带招式条件的增益本来就不进面板），不影响其它行。"
+            text="勾掉增益或调整层数只影响这一行。转模按本行生效的面板和等级自动计算。"
           />
           <p v-if="inheritedDisabledCount" class="bo-hint bo-hint-inherit">
             整组还关着 <b>{{ inheritedDisabledCount }}</b> 条 —— 这一段<b>同样不吃</b>，
@@ -397,19 +372,9 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                     />
                     <span v-else>—</span>
                   </label>
-                  <label v-else-if="isConvertBaseEditable(item)" class="bo-effect-control" @click.stop>
-                    <span>基数</span>
-                    <NumberStepper
-                      v-if="convertBaseModel(item) != null"
-                      :model-value="convertBaseModel(item)!"
-                      :min="0"
-                      :max="999999"
-                      :step="10"
-                      :disabled="isEffectOff(item.effect.id)"
-                      @update:model-value="setConvertInput(item.effect, $event)"
-                    />
-                    <span v-else>—</span>
-                  </label>
+                  <span v-else-if="item.effect.kind === 'convert'" class="bo-effect-control" :title="item.providerName + ' · ' + (convertBaseModel(item) ?? '—')">
+                    {{ formatConvertDetail(item.effect, resolveInputs?.configurationParameters[item.effect.id]) }}
+                  </span>
                   <button
                     v-if="hasEffectOverride(item.effect)"
                     type="button"

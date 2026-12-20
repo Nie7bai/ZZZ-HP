@@ -53,7 +53,7 @@ export function setNanokaConvertNumber(convert: NanokaKeywordConvert, slotId: st
   const num = value == null || String(value).trim() === '' ? null : Number(value)
   const optional = num != null && Number.isFinite(num) ? num : null
   if (slotId === 'convertRatio') convert.convertRatio = optional ?? '无法提取'
-  else if (slotId === 'convertInitialBase' || slotId === 'convertDefaultBase' || slotId === 'convertCap') {
+  else if (slotId === 'convertInitialBase' || slotId === 'convertCap') {
     convert[slotId] = optional
   }
 }

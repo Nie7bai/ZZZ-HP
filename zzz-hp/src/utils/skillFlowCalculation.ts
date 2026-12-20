@@ -49,7 +49,7 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
     agentElements: source.agents.map(agent => [agent.id, agent.element]),
     enemy: source.enemyInput, extraGains: source.extraGains, sourceExtraGains: input.sourceExtraGains,
     buffSelection: source.buffSelection, slotBuffSelections: source.slotBuffSelections,
-    convertSlotPanels: source.convertSlotPanels, activeSlotPanels: source.activeSlotPanels,
+    activeSlotPanels: source.activeSlotPanels,
     environmentBuffIds: (source.environmentBuffs ?? []).map(item => item.id),
     bangbooId: source.bangboo.id, bangbooRefine: source.bangbooRefine,
     driveDiscMainStats: source.driveDiscMainStats, skillTalentLevelsByAgent: source.skillTalentLevelsByAgent,

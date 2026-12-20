@@ -15,7 +15,7 @@ function preview(text) {
 }
 
 function amount(effect, from, base) {
-  return resolveConvertValueDetail(effect, {}, null, {
+  return resolveConvertValueDetail(effect, {}, {
     external: { [from]: base }, final: { [from]: 99999 },
   }).amount
 }

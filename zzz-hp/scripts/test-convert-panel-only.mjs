@@ -1,0 +1,67 @@
+/** 旧增益的转模来源升级、只读展示、等级和实时结算。用合成数据，日常改库不改变本测试。 */
+import assert from 'node:assert/strict'
+import { normalizeBuffEffectBlocks, resolveConvertValueDetail, formatConvertDetail } from '../src/utils/buffEffect.ts'
+import { collectAllBuffEffects, collectPanelBuffMods, resolveCollectedEffectParameters } from '../src/utils/panelBuffCalc.ts'
+import { flowTuning, editFlowBuffRange } from '../src/utils/flowBuffEditing.ts'
+import { flowBuffOverrideExceptionCount, mergeFlowBuffOverride } from '../src/utils/flowBuffTable.ts'
+import { normalizeStoredFlows } from '../src/utils/skillFlowVariants.ts'
+import { convertEffect, makePanelCtx, dummyBangboo } from './_effectPipelineHarness.mjs'
+
+const original = (from, ratioPercent = 10) => convertEffect('c', 'atk', {
+  from, ratioPercent, panelSource: 'manual', initialBase: 0, defaultBase: 8000, cap: null,
+})
+for (const [note, from, expected] of [
+  ['取初始攻击力的一部分', 'atk', 'external'],
+  ['取局外面板的攻击力', 'atk', 'external'],
+  ['每0.1点初始能量自动回复', 'energyRegen', 'external'],
+  ['随角色等级提升', 'level', 'external'],
+  ['初始提升与额外提升合计不超过上限，随冲击力变化', 'impact', 'final'],
+  ['取自身穿透率', 'penRate', 'final'],
+  ['基于另一项技能的增益', 'impact', 'final'],
+]) {
+  const blocks = [{ id: 'b', note, effects: [original(from)] }]
+  const [block] = normalizeBuffEffectBlocks(blocks)
+  const [effect] = block.effects
+  assert.equal(effect.convert.panelSource, expected, note)
+  assert.ok(!Object.hasOwn(effect.convert, 'defaultBase'))
+  assert.equal(blocks[0].effects[0].convert.defaultBase, 8000)
+  const panel = { external: { [from]: 20 }, final: { [from]: 40 } }
+  const result = resolveConvertValueDetail(effect, {}, panel)
+  assert.equal(result.amount, expected === 'external' ? 2 : 4, note)
+  assert.equal(result.source, expected)
+  assert.equal(flowTuning({ effect }), undefined)
+}
+
+const legacy = { convertInputsByEffectId: { c: 999 } }
+assert.equal(flowBuffOverrideExceptionCount(legacy), 0)
+assert.equal(mergeFlowBuffOverride(legacy, legacy), null)
+const board = { editable: true, columns: [{ key: 'c' }], effects: new Map([['c', { effect: original('atk') }]]) }
+assert.equal(editFlowBuffRange(board, ['r'], 'c', { key: 'convertInputsByEffectId', value: 4000 }).size, 0)
+const slots = [{ prepared: [{ id: 'p' }], flow: [
+  { id: 'r', count: 1, preparedId: 'p', buffOverrides: legacy, memberOverrides: [{ memberKey: 'm', buffOverrides: legacy }] },
+] }]
+const scheme = { flowVariants: { activeId: 'v', variants: [{ id: 'v', name: '甲', kind: 'editable', slots }] } }
+const cleaned = normalizeStoredFlows(scheme)
+const row = cleaned.flowVariants.variants[0].slots[0].flow[0]
+assert.equal(row.buffOverrides, null)
+assert.equal(row.memberOverrides[0].buffOverrides, null)
+assert.equal(slots[0].flow[0].buffOverrides, legacy)
+assert.deepEqual(normalizeStoredFlows(cleaned), cleaned)
+
+for (const [rank, ratio] of [120, 140, 160, 180, 200].entries()) {
+  const effect = { ...original('level', ratio), applyTarget: 'team' }
+  const bangboo = { ...dummyBangboo(), id: 'provider', name: '测试邦布',
+    refinementEffects: Array.from({ length: 5 }, (_, i) => i === rank ? [effect] : []) }
+  const levels = { external: { level: 23 }, final: { level: 23 } }
+  const ctx = makePanelCtx({ bangboo, bangbooRefine: rank + 1, agentLevel: 23,
+    panelSourceValues: levels, panelSourceValuesBySlot: new Map([[0, levels]]) })
+  const [item] = collectAllBuffEffects(ctx)
+  const expected = 60 * ratio / 100
+  const params = resolveCollectedEffectParameters(item, ctx)
+  assert.equal(params.convertBase.value, 60)
+  assert.match(formatConvertDetail(item.effect, params), /等级 60/)
+  assert.equal(collectPanelBuffMods(ctx).atk, expected)
+  assert.equal(collectPanelBuffMods(ctx).atk, expected)
+  assert.equal(levels.external.level, 23)
+}
+console.log('旧录入和旧方案、流程例外、五档邦布等级、预览及缓存结算通过')

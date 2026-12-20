@@ -87,17 +87,17 @@ for (const mode of ['ordinary', 'extra-team']) {
     assert.equal(p.effectAmounts[id], 500)
     assert.ok(p.effectSummaries[id].recipients.some(r => r.usedViews.includes('convertSourcePanel')))
   })
-  await check(`${mode}: explicit zero overrides and clearing restore the permitted inherited base`, () => {
+  await check(`${mode}: legacy zero and nonzero inputs cannot override the actual source`, () => {
     const f = eventFixture({ mode, damageType: 'normal', effects: [convert('zero-base')] })
     const id = idIn(f, 'zero-base')
     f.context.panelContext.buffSelection = { enabledIds: {}, stacksByEffectId: {}, convertInputs: { [id]: 2000 } }
     const hit = { ...f.hits[0], buffOverride: { convertInputsByEffectId: { [id]: 0 } } }
     const zero = resolveEventBuffPreviewInputs(f.context, null, hit, 0)
-    assert.equal(zero.configurationParameters[id].convertBase.value, 0)
-    assert.equal(zero.effectAmounts[id], 0)
+    assert.equal(zero.configurationParameters[id].convertBase.value, 1000)
+    assert.equal(zero.effectAmounts[id], 100)
     const inherited = resolveEventBuffPreviewInputs(f.context, null, { ...hit, buffOverride: null }, 0)
-    assert.equal(inherited.configurationParameters[id].convertBase.value, mode === 'ordinary' ? 2000 : 1000)
-    assert.equal(inherited.effectAmounts[id], mode === 'ordinary' ? 200 : 100)
+    assert.equal(inherited.configurationParameters[id].convertBase.value, 1000)
+    assert.equal(inherited.effectAmounts[id], 100)
   })
   await check(`${mode}: conversion identity and both raw stages survive numeric warmup`, () => {
     const f = eventFixture({ mode, damageType: 'normal', sourceSlot: 1, effects: [convert('identity')] })
@@ -207,8 +207,8 @@ await check('real PanelCalcSection preview and detail share a complete snapshot 
     assert.ok(c.evaluation.effectRecords.length)
     const effectId = idIn(f, 'component')
     const configured = mounted.vm.getConfigurationParametersForSlot(0, { disabledEffectIds: [effectId], convertInputsByEffectId: { [effectId]: 3000 } })
-    assert.equal(configured[effectId].convertBase.value, 3000)
-    assert.equal(configured[effectId].amount, 300)
+    assert.equal(configured[effectId].convertBase.value, 1000)
+    assert.equal(configured[effectId].amount, 100)
     mounted.props.skillFlowMainExternalOverride = { ...f.panels.owner, atk: 3000 }
     mounted.props.flowCalculationRuntime = createBuffCalculationRuntime(eventRuntimeInput(f,{mainExternal:mounted.props.skillFlowMainExternalOverride}))
     await nextTick()

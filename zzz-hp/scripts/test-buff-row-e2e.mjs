@@ -201,7 +201,7 @@ if (stackId) {
   check('点格后仍按行级层数结算（覆盖确实生效）', afterToggle === stackZeroValue, `${stackZeroValue} / ${afterToggle}`)
 }
 
-console.log('=== 8. 行级自行转模输入要走到伤害数字 ===')
+console.log('=== 8. 旧行级转模输入不能影响实际伤害 ===')
 
 // 用隔离的副本补一条手动转模，确保原方案里没有这类效果时也能覆盖真实结算。
 const agent = structuredClone(mainAgent)
@@ -224,10 +224,9 @@ function manualDamage(input, includeDetails) {
 }
 const base = manualDamage(null, true)
 const increased = manualDamage(500, true)
-check('行级输入从 0 改为 500 时增伤生效', base === dA0 && Number.isFinite(increased) && increased > base,
-  `基准 ${dA0} / 默认 ${base} / 手填 ${increased}`)
-check('页面数字和明细都使用手填输入', manualDamage(500, false) === increased)
-check('恢复全局后两条结算路径都回到原值', manualDamage(null, false) === dA0 && manualDamage(null, true) === dA0)
+check('旧默认 0 和行级 500 都被忽略，转模按真实面板产生增益', base > dA0 && increased === base)
+check('页面数字、明细和零值残留都取同一面板', manualDamage(500, false) === base && manualDamage(0, true) === base)
+check('清除旧输入前后伤害相同', manualDamage(null, false) === base && manualDamage(null, true) === base)
 
 console.log('=== 9. 组成员：整组关掉的增益 + 这一段改层数 → 这一段同样不吃（合并语义） ===')
 

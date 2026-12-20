@@ -289,7 +289,6 @@ console.log('\n[6] 冲击力：转模来源属性（青衣「阳关三叠」口�
   const value = resolveConvertValue(
     qingyiConvert,
     ctx.attrValues ?? {},
-    null,
     record?.[0],
   )
   check(
@@ -305,7 +304,7 @@ console.log('\n[6] 冲击力：转模来源属性（青衣「阳关三叠」口�
   )
   check(
     '冲击力 0 时不产生收益（max(0, 0−120) = 0）',
-    resolveConvertValue(qingyiConvert, {}, null, recordZero?.[0]) === 0,
+    resolveConvertValue(qingyiConvert, {}, recordZero?.[0]) === 0,
   )
 
   // —— 6 号位「冲击力 18%」：词条模式的落点与词条库条目的口径 ——

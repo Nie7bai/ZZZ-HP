@@ -101,11 +101,11 @@ test('新版效果块按 id 入库，保留旧块，名称备注与分组条件�
   assert.equal(local.mindscapeBuffs[0].effectBlocks.length, 1)
 })
 
-test('转模基础值、初始值、上限不同不能误判为重复', () => {
+test('转模门槛、上限不同须分开，退休的手填值不参与判重', () => {
   const base = effect({ kind: 'convert', value: 0, convert: { from: 'mastery', panelSource: 'external', ratioPercent: 10, cap: 100, defaultBase: 0, initialBase: 0 } })
   const patches = [{}, { cap: 200 }, { defaultBase: 100 }, { initialBase: 50 }]
   const rows = patches.map((patch, index) => row(`c${index}`, { effect: { ...base, id: `c${index}`, convert: { ...base.convert, ...patch } } }))
-  assert.equal(plan(rows).updated, 4)
+  assert.equal(plan(rows).updated, 3)
   assert.equal(plan([row('a'), row('b', { effect: effect({ enabledDefault: false }) })]).updated, 2)
 })
 
@@ -148,8 +148,8 @@ test('异常暴击与全队攻击力转模从关键字到再次解析再到写�
     const key = 'scaled'
     const keyword = { ...effects.find((k) => k.convert), key }
     const slots = keyword.convert
-    assert.deepEqual([slots.convertInitialBase, slots.convertDefaultBase, slots.convertRatio, slots.convertCap],
-      [initialBase, null, ratioPercent, cap])
+    assert.deepEqual([slots.convertInitialBase, slots.convertRatio, slots.convertCap],
+      [initialBase, ratioPercent, cap])
     if (stat === 'atk') assert.equal(keyword.durationSeconds, 12)
     const current = row(key, { effect: effect({ id: key }) })
     const { rows: [merged] } = smartMergeParse({ rows: [current], keywords: [keyword] })
@@ -158,30 +158,31 @@ test('异常暴击与全队攻击力转模从关键字到再次解析再到写�
     const preview = plan([row(key, {
       rawText: text, keywordSlots: keyword.slots, convert: slots, effect: again.effect,
     })]).groups[0].blocks[0]
-    assert.match(preview.note, new RegExp('折算门槛=' + initialBase + ' 默认输入值=无'))
+    assert.match(preview.note, new RegExp('折算门槛=' + initialBase))
+    assert.doesNotMatch(preview.note, /默认输入值/)
     for (const actual of [keyword.layerC, merged.effect, again.effect, preview.effects[0]]) {
       assert.equal(actual.stat, stat)
       assert.equal(actual.applyTarget, 'team')
       assert.equal(actual.kind, 'convert')
-      assert.deepEqual({ ...actual.convert }, { from, panelSource: 'external', initialBase, defaultBase: null,
+      assert.deepEqual({ ...actual.convert }, { from, panelSource: 'external', initialBase,
         ratioPercent, cap, ...(Object.hasOwn(actual.convert, 'ratioLevelSource') ? { ratioLevelSource: undefined } : {}) })
     }
   }
 })
 
-test('旧关键字保留数值等待确认，人工门槛与缺省输入能够分开提交预览', () => {
+test('旧关键字保留门槛等待确认，选择面板后不再输出手填值', () => {
   const [parsed] = simplifyText({ text: '每1点异常掌控使暴击率提升0.7%。' }).effects
   const current = row('k', { effect: { ...parsed.layerC, convert: { ...parsed.layerC.convert, defaultBase: 155 } } })
   const legacy = { ...parsed, key: 'k', convert: { convertFrom: 'anomalyControl', convertPanelSource: 'manual',
     convertRatio: 0.7, convertBase: 155, convertCap: 70 } }
   const [blocked] = smartMergeParse({ rows: [current], keywords: [legacy] }).rows
   assert.equal(blocked.blocked, true)
-  assert.match(blocked.blockReason, /155.*门槛.*默认输入值/)
+  assert.match(blocked.blockReason, /155.*门槛/)
   assert.deepEqual(blocked.effect, current.effect)
-  const confirmed = { ...legacy, convert: { ...legacy.convert, convertInitialBase: 155, convertDefaultBase: 205, convertRatio: 70 } }
+  const confirmed = { ...legacy, convert: { ...legacy.convert, convertPanelSource: 'final', convertInitialBase: 155, convertDefaultBase: 205, convertRatio: 70 } }
   const [updated] = smartMergeParse({ rows: [current], keywords: [confirmed] }).rows
   assert.equal(updated.blocked, false)
-  assert.equal(updated.effect.convert.defaultBase, 205)
+  assert.equal(updated.effect.convert.defaultBase, undefined)
   assert.equal(updated.effect.convert.initialBase, 155)
   assert.equal(updated.effect.convert.ratioPercent, 70)
   assert.equal(legacy.convert.convertBase, 155)

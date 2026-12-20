@@ -4,9 +4,8 @@ import {
   isFlowBuffOverrideEmpty, ownRowOverride, setFlowBuffEffectDisabled,
   type FlowBuffTableColumn, type FlowBuffTableRow, type FlowBuffCellState,
 } from '@/utils/flowBuffTable'
-import { isSkillConvertFromKey } from '@/utils/skillTalentLevels'
 
-export type FlowChange = 'on' | 'off' | 'inherit' | { key: 'stacksByEffectId' | 'convertInputsByEffectId'; value: number }
+export type FlowChange = 'on' | 'off' | 'inherit' | { key: 'stacksByEffectId'; value: number }
 export interface FlowBuffBoard {
   rows: FlowBuffTableRow[]
   columns: FlowBuffTableColumn[]
@@ -25,10 +24,6 @@ export function flowTuning(item?: CollectedEffect) {
   if (!effect) return
   if (effect.kind === 'stacked' || effect.stackable) {
     return { key: 'stacksByEffectId', label: '层数', step: 0.01, max: effect.maxStacks ?? 99 } as const
-  }
-  if (effect.kind === 'convert' && effect.convert &&
-    (!isSkillConvertFromKey(effect.convert.from) || effect.convert.panelSource === 'manual')) {
-    return { key: 'convertInputsByEffectId', label: '转模基数', step: 10, max: 999999 } as const
   }
 }
 
@@ -62,10 +57,8 @@ export function editFlowBuffRange(
         disabledBlockIds: current?.disabledBlockIds ?? [],
         disabledEffectIds: current?.disabledEffectIds ?? [],
         stacksByEffectId: { ...current?.stacksByEffectId },
-        convertInputsByEffectId: { ...current?.convertInputsByEffectId },
       }
       delete next.stacksByEffectId![columnKey]
-      delete next.convertInputsByEffectId![columnKey]
       if (typeof action === 'object') next[action.key]![columnKey] = action.value
       const value = isFlowBuffOverrideEmpty(next) ? null : next
       if (!row.memberKey) entry.buffOverrides = value

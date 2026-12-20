@@ -147,7 +147,7 @@ console.log('\n[3] 转模 external / final / manual 与防环')
   )
 
   const manual = computeFinalPanel(panel, mk([convManual]))
-  check('manual 用 defaultBase 40', Math.abs(manual.finalPanel.atk - 2040) < 1e-6, `${manual.finalPanel.atk}`)
+  check('旧手填值 40 不参与，读取实际精通 100', Math.abs(manual.finalPanel.atk - 2100) < 1e-6, `${manual.finalPanel.atk}`)
 
   const selfAtkConvert = convertEffect('cv-atk-atk', 'atk', {
     from: 'atk',

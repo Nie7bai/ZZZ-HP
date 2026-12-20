@@ -92,7 +92,6 @@ export function collectImportedConvertBaked(
     const detail = resolveConvertValueDetail(
       effect,
       panelValues,
-      null,
       { external: panelValues },
       options?.skillTalentLevels,
     )

@@ -691,7 +691,6 @@ function buildPanelContextForSlot(
       slotIndex,
       teamSlots: ctx.panelContext.teamSlots,
       external: externalForSlot,
-      convertSlotPanels: ctx.panelContext.convertSlotPanels,
       agentLevel: ctx.enemyInput.level,
     }),
     ...event,
@@ -1278,7 +1277,7 @@ function hasCrossSlotPanelConversion(ctx: OptimalEvalContext): boolean {
         const { effect } = item
         return resolveCollectedEffectSourceSlot(item) === mainIndex &&
           effect.kind === 'convert' && effect.convert != null &&
-          effect.convert.panelSource !== 'manual' && isEffectEnabled(effect, selection)
+          isEffectEnabled(effect, selection)
       })
   })
 }
@@ -2469,7 +2468,6 @@ function computeAffixEvalContextSignature(ctx: OptimalEvalContext, fingerprints:
     JSON.stringify(ctx.panelContext.skillTalentLevelsByAgent ?? {}),
     JSON.stringify(ctx.extraGains ?? []),
     JSON.stringify(ctx.panelContext.activeSlotPanels ?? {}),
-    JSON.stringify(ctx.panelContext.convertSlotPanels ?? {}),
     events,
     serializeMultiSlotBuffSelection(ctx.slotBuffSelections),
     ctx.triggerAnomalyAgentId ?? '',
@@ -3572,12 +3570,11 @@ export function buildOptimalEvalContext(input: {
   activeSlotPanels?: Record<string, PanelStats>
   /** 主 C「词条导入」那一路的词条数（没有存面板时用来现推局外） */
   mainAffixCounts?: AffixCounts
-  convertSlotPanels?: import('@/utils/panelBuffCalc').ConvertSlotPanels
   /**
    * 各槽位局外面板（`index → PanelStats`），**整份覆盖**默认解析。
    *
    * 为什么需要：默认解析是「激活面板，取不到则按配置推导」（本文件下方 `Object.fromEntries`），
-   * 而面板计算链路取不到时会回落到「转模部分面板 → 默认面板」。两条链路的回落不同，
+   * 而面板计算链路取不到时会回落到「空面板」。两条链路的回落不同，
    * 合并时由调用方把自己那份解析结果传进来，保证逐位一致
    * （见 `dev-docs/calculator/affixes/affix-calc-manual.md` §4；实施见提交「计算链路统一·步骤①」）。
    * 省略 = 保持原有解析。
@@ -3659,7 +3656,6 @@ export function buildOptimalEvalContext(input: {
       resolvedSlotBuffSelections: input.slotBuffSelections ? Object.fromEntries(input.teamSlots.flatMap((slot, index) =>
         slot.agentId ? [[index, resolveBuffSelectionForSlot(input.slotBuffSelections, index)]] : [])) : undefined,
       activeSlotPanels: input.activeSlotPanels,
-      convertSlotPanels: input.convertSlotPanels,
       skillTalentLevelsByAgent: input.skillTalentLevelsByAgent,
       slotExternalPanels:
         input.slotExternalPanels ??

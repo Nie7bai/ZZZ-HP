@@ -223,7 +223,7 @@ function readTieredGrants(text, previous, capText) {
   return steps.map((step, i) => ({
     sourceText: step.sourceText, targetText: step.tail, unit: step.gain.unit,
     convertFrom: SOURCES[step.source], convertRatio: step.gain.value,
-    convertInitialBase: null, convertDefaultBase: null, convertCap: cap ? Number(cap[1]) : null,
+    convertInitialBase: null, convertCap: cap ? Number(cap[1]) : null,
     tier: { profession: counts[1], count: people[i] },
   }))
 }
@@ -250,7 +250,7 @@ function readReleaseTable(clauses, index) {
     if (!groups.has(ratio)) groups.set(ratio, {
       sourceText: rule[2], targetText: '异放比例提升', unit: '%', releaseElements: [],
       convertFrom: SOURCES[rule[3]], convertRatio: ratio,
-      convertInitialBase: null, convertDefaultBase: null, convertCap: null,
+      convertInitialBase: null, convertCap: null,
     })
     groups.get(ratio).releaseElements.push(name)
   }
@@ -403,7 +403,6 @@ function makeConversion(step, entry, compact, nextSentence, absorbed, unresolved
   return {
     convertFrom: step.from ?? SOURCES[step.source],
     convertInitialBase: step.missingBase ? '无法提取' : step.threshold,
-    convertDefaultBase: null,
     convertRatio: !Number.isFinite(ratio) || step.interval <= 0 || nonLinear || step.percentMismatch ||
       step.relative || unsupported ? '无法提取' : ratio,
     convertCap: total || invalid ? '无法提取' : cap?.value ?? null,

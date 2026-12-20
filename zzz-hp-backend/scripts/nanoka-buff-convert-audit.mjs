@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { compare } from './nanoka-buff-replay.mjs'
 
-const conversionFields = ['from', 'panelSource', 'initialBase', 'ratioPercent', 'cap', 'defaultBase',
+const conversionFields = ['from', 'panelSource', 'initialBase', 'ratioPercent', 'cap',
   'ratioLevelSource', 'ratioPercentPerLevel', 'capPerLevel']
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -17,9 +17,8 @@ function differences(expected, actual) {
 }
 
 function reason(fields) {
-  if (fields.length === 1 && fields[0] === 'defaultBase') return '仅默认输入值'
-  if (fields.every((f) => f === 'defaultBase' || f === 'panelSource')) return '取值面板或兼有默认值差异'
-  if (fields.some((f) => conversionFields.includes(f) && f !== 'panelSource' && f !== 'defaultBase')) return '来源、门槛、比例或上限有差异'
+  if (fields.every((f) => f === 'panelSource')) return '取值面板差异'
+  if (fields.some((f) => conversionFields.includes(f) && f !== 'panelSource')) return '来源、门槛、比例或上限有差异'
   return '受益范围或触发条件有差异'
 }
 

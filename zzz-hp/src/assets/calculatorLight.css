@@ -1816,8 +1816,7 @@ body:has(.calculator-page.theme-light) .history-summary-bar .loaded-clear,
 [data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .search,
 [data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .ghost,
 [data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .group-tab,
-[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .count,
-[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .convert-clear {
+[data-theme='light'] .buff-picker-modal:where(:not(.arc-team-effects, .arc-team-effects *)) .count {
   border-color: #d5dae3 !important;
   background: #ffffff !important;
   color: #1c212a !important;

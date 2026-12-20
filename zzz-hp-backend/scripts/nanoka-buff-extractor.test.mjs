@@ -867,7 +867,7 @@ test('转化（转模）走专用槽位；落库 kind=convert 且 value≡0', ()
   assert.equal(mapped.effect.stat, 'critRate')
   assert.deepEqual(
     { ...mapped.effect.convert },
-    { from: 'atk', panelSource: 'final', ratioPercent: 150, cap: 60, defaultBase: null, initialBase: 0 },
+    { from: 'atk', panelSource: 'final', ratioPercent: 150, cap: 60, initialBase: 0 },
   )
   // 转模专用槽位都有下拉取值 / 文案（界面用）
   for (const id of CONVERT_SLOT_IDS) {
@@ -882,7 +882,7 @@ test('转化（转模）走专用槽位；落库 kind=convert 且 value≡0', ()
   assert.equal(CONVERT_SLOT_LABELS.convertCap, '上限')
   assert.match(CONVERT_SLOT_HINTS.convertFrom, /折算比例/)
   assert.ok(CONVERT_FROM_OPTIONS.includes('anomalyControl'))
-  assert.deepEqual(CONVERT_PANEL_SOURCE_OPTIONS, ['external', 'final', 'manual'])
+  assert.deepEqual(CONVERT_PANEL_SOURCE_OPTIONS, ['external', 'final'])
   // 读取属性下拉顺序：常用属性在前 → 角色等级 / 技能等级（特殊技）→ 其余技能类别垫底
   const levelIndex = CONVERT_FROM_OPTIONS.indexOf('level')
   const specialIndex = CONVERT_FROM_OPTIONS.indexOf('skillLevelSpecial')
@@ -920,7 +920,7 @@ test('「每点 X 使得 Y 提升 Z」也算转模（读取属性 / 目标属性
   assert.equal(effect.slots.stat, '暴击率')
 })
 
-test('转模门槛落 initialBase，和手动输入的默认值互不影响', () => {
+test('转模门槛落 initialBase，不生成手动输入值', () => {
   const parts = readConvertParts(
     '若菲欧妮的初始异常掌控大于155点，每点超过的异常掌控会使得该效果的暴击率额外提升0.7%',
   )
@@ -939,7 +939,7 @@ test('转模门槛落 initialBase，和手动输入的默认值互不影响', ()
   })
   assert.equal(mapped.effect.kind, 'convert')
   assert.equal(mapped.effect.convert.initialBase, 155)
-  assert.equal(mapped.effect.convert.defaultBase, null)
+  assert.equal(mapped.effect.convert.defaultBase, undefined)
   assert.equal(mapped.effect.convert.ratioPercent, 70)
 
   // 同类措辞：「超出 X 的部分」/「大于 X 的部分」
@@ -1444,7 +1444,7 @@ test('1641「菲欧妮」：转模条（异常掌控 → 暴击率）与无视�
   assert.equal(convert.layerC.convert.from, 'anomalyControl')
   assert.equal(convert.layerC.convert.ratioPercent, 70)
   assert.equal(convert.layerC.convert.initialBase, 155)
-  assert.equal(convert.layerC.convert.defaultBase, null)
+  assert.equal(convert.layerC.convert.defaultBase, undefined)
 
   // 同句的「基础暴击率为30%」「暴击伤害为25%」也落异常区
   assert.ok(coreEffects.some((effect) => effect.layerC.stat === 'attributeAnomalyCritRate' && effect.layerC.value === 30))

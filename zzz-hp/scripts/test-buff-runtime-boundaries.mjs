@@ -115,8 +115,8 @@ cases.set('K20', async () => {
       deepEqual(section.vm.slotPanelPreviews[0].external,configured.getGlobalPanelStages(0).externalPanel)
     }finally{section.unmount()}
     const partial = runtimeFor(f,{ contextInput:{ activeSlotPanels:{power:f.panels.power},convertSlotPanels:{ owner:{atk:2000} } } })
-    equal(partial.getGlobalPanelStages(0).externalPanel.atk,2000)
-    equal(partial.getGlobalPanelSources(0)[0].external.atk,2000)
+    equal(partial.getGlobalPanelStages(0).externalPanel.atk,0)
+    equal(partial.getGlobalPanelSources(0)[0].external.atk,0)
     const empty = runtimeFor(f,{ contextInput:{activeSlotPanels:{power:f.panels.power}} })
     equal(empty.getGlobalPanelStages(0).externalPanel.atk,0)
     equal(empty.getHitNumbers(f.hits[0]),null)
@@ -145,7 +145,7 @@ cases.set('K20',async()=>{
       convert('atk-convert',{stat:'atk',convert:{from:'atk',panelSource:'manual',defaultBase:5000,ratioPercent:10,initialBase:0,cap:null}}),convert('derived'),
     ]})
     const r=runtimeFor(f),id=collectAllBuffEffects(f.context.panelContext).find(i=>i.effect.id.endsWith('derived')).effect.id
-    equal(r.getGlobalPanelStages(0).finalBreakdown.finalPanel.atk,1500)
+    equal(r.getGlobalPanelStages(0).finalBreakdown.finalPanel.atk,1100)
     equal(r.getGlobalPanelStages(0).preConvertPanel.atk,1000)
     equal(r.getGlobalPanelSources(0)[0].final.atk,1000)
     equal(r.getConfigurationInputs(0,'global').configurationParameters[id].amount,100)
@@ -177,12 +177,13 @@ cases.set('K19', async () => {
     ] })
     const items = collectAllBuffEffects(f.context.panelContext), id=items.find(i=>i.effect.id.endsWith('manual')).effect.id, sid=items.find(i=>i.effect.id.endsWith('stacks')).effect.id
     const selection=createEmptyMultiSlotBuffSelection()
-    selection.team.convertInputs[id]= mode === 'ordinary' ? 3000 : 9999
+    selection.team.convertInputs = { [id]: mode === 'ordinary' ? 3000 : 9999 }
     selection.team.stacksByEffectId[sid]=mode === 'ordinary' ? 2 : 9
     const runtime=runtimeFor(f,{contextInput:{slotBuffSelections:selection}})
     const group={convertInputsByEffectId:{[id]:5000},stacksByEffectId:{[sid]:3}}
     const member={convertInputsByEffectId:{[id]:7000},stacksByEffectId:{[sid]:4}}
-    for(const [overlay,base,stacks] of [[null,3000,2],[group,5000,3],[mergeFlowBuffOverride(group,member),7000,4],[mergeFlowBuffOverride(group,{convertInputsByEffectId:{[id]:0},stacksByEffectId:{[sid]:0}}),0,0],[mergeFlowBuffOverride(group,null),5000,3],[null,3000,2]]){
+    for(const [overlay,stacks] of [[null,2],[group,3],[mergeFlowBuffOverride(group,member),4],[mergeFlowBuffOverride(group,{convertInputsByEffectId:{[id]:0},stacksByEffectId:{[sid]:0}}),0],[mergeFlowBuffOverride(group,null),3],[null,2]]){
+      const base = 1000 + 10 * stacks
       const hit={...f.hits[0],buffOverride:overlay,multOverrides:{directDmgMult:100}}
       const inputs=runtime.getHitBuffPreview(0,hit)
       equal(inputs.configurationParameters[id].convertBase.value,base,mode+' inherited base')
@@ -400,16 +401,15 @@ cases.set('K23', async () => {
     ok(buildFlowBuffEffectText(item,{...options,...group}).includes('整组配置；数值见成员'))
     ok(buildFlowBuffEffectText(item,{...options,...unavailable}).includes('配置参数；当前事件不可结算'))
     ok(buildFlowBuffEffectText(item,{slotIndex:0,selection}).includes('—'))
-    const url=urlFor('SkillBuffOverrideModal'), mounted=mountVueSetup(url,{imports:await loadVueSetupImports(url),expose:['convertBaseModel','effectResultText','setConvertInput','override'],props:{open:true,effects:[item],convertResolveInputs:()=>unavailable}})
+    const url=urlFor('SkillBuffOverrideModal'), mounted=mountVueSetup(url,{imports:await loadVueSetupImports(url),expose:['convertBaseModel','effectResultText','override'],props:{open:true,effects:[item],convertResolveInputs:()=>unavailable}})
     try{
       equal(mounted.vm.convertBaseModel(item),1000)
       ok(mounted.vm.effectResultText(item).includes('当前事件不可结算'))
       mounted.props.convertResolveInputs=()=>group;await nextTick();ok(mounted.vm.effectResultText(item).includes('整组配置'))
       mounted.props.convertResolveInputs=undefined;await nextTick();equal(mounted.vm.convertBaseModel(item),undefined);ok(mounted.vm.effectResultText(item).includes('—'))
-      mounted.vm.setConvertInput(item.effect,0);await nextTick()
-      equal(mounted.vm.override.convertInputsByEffectId[item.effect.id],0,'missing runtime keeps writable draft zero')
+      ok(!mounted.vm.override?.convertInputsByEffectId)
       mounted.props.convertResolveInputs=(slot,row)=>runtime.getHitBuffPreview(slot,f.hits[0],row);await nextTick()
-      equal(mounted.vm.convertBaseModel(item),0,'resolved input catches up with retained draft')
+      equal(mounted.vm.convertBaseModel(item),1000,'resolved input follows the panel')
     }finally{mounted.unmount()}
   }
 })

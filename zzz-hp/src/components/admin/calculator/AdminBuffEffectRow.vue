@@ -34,7 +34,6 @@ import {
   formatTeamProfessionGateLabel,
   getEffectSkillTargets,
   normalizeTeamProfessionValues,
-  resolveConvertValue,
   setEffectSkillTargets,
 } from '@/utils/buffEffect'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
@@ -264,12 +263,10 @@ function ensureConvert(effect: BuffEffect) {
       panelSource: 'external',
       ratioPercent: 0,
       cap: null,
-      defaultBase: null,
       initialBase: 0,
     }
   }
   if (!effect.convert.panelSource) effect.convert.panelSource = 'external'
-  if (effect.convert.defaultBase === undefined) effect.convert.defaultBase = null
   if (effect.convert.initialBase == null || !Number.isFinite(effect.convert.initialBase)) {
     effect.convert.initialBase = 0
   }
@@ -308,25 +305,12 @@ function convertPreviewText() {
   const initial = cv.initialBase ?? 0
   const initialHint =
     initial > 0 ? `，超出初始值 ${formatCalcDecimal(initial)} 的部分参与折算` : ''
-  if (cv.panelSource === 'manual') {
-    const base = cv.defaultBase ?? 0
-    const amount = resolveConvertValue(first.value, {})
-    const uncapped = resolveConvertValue(
-      { ...first.value, convert: { ...cv, cap: null } },
-      {},
-    )
-    const baseExpr =
-      initial > 0
-        ? `max(0, ${formatCalcDecimal(base)} − ${formatCalcDecimal(initial)})`
-        : formatCalcDecimal(base)
-    return `${attrLabel} ${baseExpr} × ${formatCalcDecimal(cv.ratioPercent ?? 0)}% = ${statLabelText} ${amount < 0 ? '' : '+'}${formatCalcDecimal(amount)}${amount !== uncapped ? '（已达上限）' : ''}${initialHint}`
-  }
   const sourceLabel = cv.panelSource === 'final' ? '局内' : '局外'
   const levelHint =
     cv.ratioLevelSource != null
       ? `（L1 ${formatCalcDecimal(cv.ratioPercent ?? 0)}%，每级 +${formatCalcDecimal(cv.ratioPercentPerLevel ?? 0)}%/上限 +${formatCalcDecimal(cv.capPerLevel ?? 0)}）`
       : ''
-  return `${sourceLabel}${attrLabel} × ${formatCalcDecimal(cv.ratioPercent ?? 0)}%${levelHint} → ${statLabelText}，超出初始值部分实时折算${initialHint}`
+  return `${sourceLabel}${attrLabel} × ${formatCalcDecimal(cv.ratioPercent ?? 0)}%${levelHint} → ${statLabelText}${initialHint}`
 }
 
 function onZoneChange(zoneId: string) {
@@ -930,7 +914,7 @@ onBeforeUnmount(() => {
 
         <div v-else-if="kind === 'convert'" class="convert-block">
           <label
-            v-if="isExtraMode && (convert.panelSource ?? 'external') !== 'manual'"
+            v-if="isExtraMode"
             class="inline-field"
           >
             <span>来源槽位</span>
@@ -950,16 +934,6 @@ onBeforeUnmount(() => {
               :convert-source="convert.panelSource ?? 'external'"
               @convert="selectConvertSource" />
           </div>
-          <label v-if="convert.panelSource === 'manual'" class="inline-field convert-number-field">
-            <span>基础</span>
-            <NumberStepper
-              :model-value="convert.defaultBase ?? 0"
-              :min="0"
-              :max="999999"
-              :step="0.0001"
-              @update:model-value="patchConvert('defaultBase', $event)"
-            />
-          </label>
           <label class="inline-field convert-number-field">
             <span>比例%</span>
             <NumberStepper

@@ -36,7 +36,7 @@ dialog:is(.arc-preset,.arc-team-effects) :focus-visible { outline: 3px solid #35
 dialog:is(.arc-preset,.arc-team-effects) :is(.tab-grid-wrap,.slot-panel-entry,.panel-source-stack,.chip-row,.list,.group-tabs,.arc-layer-content) {
   overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #74787c transparent;
 }
-dialog:is(.arc-preset,.arc-team-effects) :is(.footer-actions button,.ghost,.group-tab,.primary,.convert-clear,.chip-row button,.disc-target button,.entry-mode-tab,.panel-source-btn,.disc-editor button,.inventory-picker button:not(.arc-dismiss),.screenshot-tools button,.image-picker-btn,.ocr-json-btn) {
+dialog:is(.arc-preset,.arc-team-effects) :is(.footer-actions button,.ghost,.group-tab,.primary,.chip-row button,.disc-target button,.entry-mode-tab,.panel-source-btn,.disc-editor button,.inventory-picker button:not(.arc-dismiss),.screenshot-tools button,.image-picker-btn,.ocr-json-btn) {
   flex: none; color: white; border: 2px solid #0b0b0c; border-radius: 22px; background: #242628;
   padding: 7px 14px; font-size: 13px; font-weight: 820; line-height: 1.22; min-height: 32px; text-align: center;
   box-shadow: inset 0 1px #fff3,0 2px #0b0b0c; cursor: pointer;

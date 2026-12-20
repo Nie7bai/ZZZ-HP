@@ -154,14 +154,13 @@ check('缺省 override → null', rowBuffSelectionOverlay(null, globalSelection)
 const mergedStacks = rowBuffSelectionOverlay({ stacksByEffectId: { e1: 6 } }, globalSelection)
 check('行级层数叠加在全局之上', mergedStacks?.stacksByEffectId?.e1 === 6, JSON.stringify(mergedStacks))
 check('未覆盖的条目保持全局值', mergedStacks?.stacksByEffectId?.e2 === 4)
-check('只有层数时不动全局转模输入', mergedStacks?.convertInputs?.e1 === 100)
+check('合并只保留层数', !mergedStacks?.convertInputs)
 
 const mergedConvert = rowBuffSelectionOverlay(
   { convertInputsByEffectId: { e1: 2500 } },
   globalSelection,
 )
-check('行级转模输入叠加在全局之上', mergedConvert?.convertInputs?.e1 === 2500)
-check('只有转模时保持全局层数', mergedConvert?.stacksByEffectId?.e1 === 1)
+check('只有废弃转模输入时不产生例外', mergedConvert === null)
 
 console.log('=== 4. 效果行文案（与局内增益共用实现） ===')
 
@@ -249,7 +248,7 @@ setFlowBuffEffectDisabled({
 check(
   '关一条：数值覆盖原样保留',
   overrideEntry.buffOverrides?.stacksByEffectId?.s1 === 3 &&
-    overrideEntry.buffOverrides?.convertInputsByEffectId?.c1 === 800,
+    !overrideEntry.buffOverrides?.convertInputsByEffectId,
   JSON.stringify(overrideEntry.buffOverrides),
 )
 check(
@@ -333,7 +332,7 @@ check(
   }).dmgBonus === 15,
 )
 
-// 转模（自行设置）：`options.convertInputs[effect.id]` → resolveConvertValue 的 overrideBase = 输入 × 比例
+// 旧手动指定的默认值、全局覆盖和单行覆盖都必须失效。
 const manualConvertProbe = {
   id: 'mc1',
   stat: 'dmgBonus',
@@ -342,21 +341,13 @@ const manualConvertProbe = {
   kind: 'convert',
   convert: { from: 'atk', panelSource: 'manual', ratioPercent: 5, defaultBase: 100 },
 }
-const convertMods = (convertInputs) =>
-  resolveEffectsToMods([manualConvertProbe], { applyTargets: ['self'], convertInputs })
-
-check('不给输入 → 走 defaultBase：100 × 5% = 5', convertMods(undefined).dmgBonus === 5, String(convertMods(undefined).dmgBonus))
-check('输入 2000 → 2000 × 5% = 100', convertMods({ mc1: 2000 }).dmgBonus === 100, String(convertMods({ mc1: 2000 }).dmgBonus))
-check(
-  '行级转模输入叠在全局之上（全局 2000、行级 4000） → 4000 × 5% = 200',
-  resolveEffectsToMods([manualConvertProbe], {
-    applyTargets: ['self'],
-    convertInputs: rowBuffSelectionOverlay(
-      { convertInputsByEffectId: { mc1: 4000 } },
-      { convertInputs: { mc1: 2000 } },
-    )?.convertInputs,
-  }).dmgBonus === 200,
-)
+for (const value of [undefined, 0, 2000, 4000]) {
+  const mods = resolveEffectsToMods([manualConvertProbe], {
+    applyTargets: ['self'], convertInputs: { mc1: value },
+    panelSourceValues: { external: { atk: 1000 }, final: { atk: 3000 } },
+  })
+  check('基数只读局内 3000，忽略旧值 ' + value, mods.dmgBonus === 150)
+}
 
 console.log('=== 8. 组成员例外 = 整组 + 本段（合并，本段只叠加） ===')
 
@@ -383,7 +374,7 @@ check(
   '层数逐效果覆盖：本段没写的继承整组、写了的用本段',
   mergedOverride.stacksByEffectId.s1 === 2 && mergedOverride.stacksByEffectId.s2 === 5,
 )
-check('同一效果的转模：本段覆盖整组', mergedOverride.convertInputsByEffectId.c1 === 400)
+check('成员和整组的旧转模数值都不参与', !mergedOverride.convertInputsByEffectId)
 check(
   '本段为空 → 原样继承整组',
   mergeFlowBuffOverride(groupOverride, null) === groupOverride,

@@ -110,7 +110,6 @@ import { AGENT_PANEL_SOURCE_LABELS, AGENT_PANEL_SOURCE_ORDER } from '@/utils/age
 import type { SkillFlowDisplayOption } from '@/utils/skillFlowPanelSource'
 import {
   resolveBuffSelectionForSlot,
-  getBuffEffectConvertInput,
   getBuffEffectStacks,
   type CollectedEffect,
   type ConvertResolveInputs,
@@ -275,18 +274,6 @@ function globalStacksFor(effect: BuffEffect): number {
   )
 }
 
-function globalConvertInput(effect: BuffEffect): number | undefined {
-  if (effect.extraGain) return undefined
-  const multi = props.multiBuffSelection
-  if (!multi) return undefined
-  return getBuffEffectConvertInput(
-    multi,
-    activeSlotIndex.value,
-    effect.id,
-    effect.applyTarget,
-  )
-}
-
 const buffOverrideEffects = computed(() => {  const entry = buffOverrideEntry.value
   if (!entry) return []
   const member = buffOverrideMember.value
@@ -339,7 +326,7 @@ const buffOverrideRowLabel = computed(() => {
 
 /**
  * 组成员编辑时：整组当前关着几条（合并语义下这一段同样不吃、也开不回来）。
- * 只数禁用（块 / 单条）—— 层数、转模是数值覆盖，不会让列表少东西。
+ * 只数禁用（块 / 单条）—— 层数是数值覆盖，不会让列表少东西。
  */
 const buffOverrideInheritedDisabledCount = computed(() => {
   const entry = buffOverrideEntry.value
@@ -2870,7 +2857,7 @@ const tuningFlowRowIndex = computed(() => {
   return currentSlot.value.flow.findIndex((item) => item.id === entry.id) + 1
 })
 
-/** 技能组详情（流程行）里这一段自己的例外条数（层数 / 转模覆盖也算，否则改完看不出是哪一段） */
+/** 技能组详情（流程行）里这一段自己的例外条数（层数覆盖也算，否则改完看不出是哪一段） */
 function memberExceptionCount(entry: FlowEntry, member: { order: number; skillId: string }) {
   return flowBuffOverrideExceptionCount(
     memberOverrideFor(entry, member)?.buffOverrides ?? null,
@@ -4209,7 +4196,6 @@ function scrollToAppend(list: 'flow' | 'prep') {
               :effects="buffOverrideEffects"
               :row-label="buffOverrideRowLabel"
               :global-stacks-for="globalStacksFor"
-              :global-convert-input="globalConvertInput"
               :parent-override="buffOverrideParent"
               :row-key="buffOverrideRowKey"
               :slot-index="activeSlotIndex"

@@ -109,7 +109,7 @@ check(
 )
 
 // ---- 4. 源码契约：解析器都不许再拿「默认面板」当无数据兜底 ----
-// 2026-10-26（计算链路收敛 S1）：槽位局外面板的「激活 → 转模部分 → 空面板」收敛为
+// 2026-10-26（计算链路收敛 S1）：槽位局外面板的「激活 → 空面板」收敛为
 // `utils/panelSourceResolution.ts` 的单一实现，契约断言跟着落到那份实现上，
 // 同时要求面板组件与引擎入口都委托给它（不再各留一份分支）。
 const stripComments = (src) =>
@@ -128,9 +128,9 @@ check(
     !/createDefaultExternalPanel\(\)/.test(sharedResolver),
 )
 check(
-  '面板解析：槽位面板优先读激活面板，其次转模部分面板',
+  '面板解析：槽位面板只读激活面板，缺失时不再采用转模部分面板',
   /activeSlotPanels\?\.\[agentId\]/.test(sharedResolver) &&
-    /convertSlotPartialToExternalPanel\(partial\)/.test(sharedResolver),
+    !/convertSlotPartialToExternalPanel\(partial\)/.test(sharedResolver),
 )
 const slotResolver = panelSection.slice(
   panelSection.indexOf('function resolveExternalPanelForSlotIndex'),

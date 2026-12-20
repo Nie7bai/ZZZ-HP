@@ -1,3 +1,4 @@
+import { convertPanelSource } from '@shared/convertSource.js'
 import type { DamageEventCritMode, StaggerPhase } from '@/types/calculator'
 import { AGENT_ELEMENTS } from '@/constants/agentElements'
 import type {
@@ -24,9 +25,8 @@ function usableBuffOverride(value: unknown): boolean {
   if (!record(value)) return false
   return ['disabledBlockIds', 'disabledEffectIds'].every(key =>
     value[key] == null || (Array.isArray(value[key]) && (value[key] as unknown[]).every(id => typeof id === 'string')),
-  ) && ['stacksByEffectId', 'convertInputsByEffectId'].every(key =>
-    value[key] == null || (record(value[key]) && Object.values(value[key]).every(n => typeof n === 'number' && Number.isFinite(n))),
-  )
+  ) && (value.stacksByEffectId == null || (record(value.stacksByEffectId)
+    && Object.values(value.stacksByEffectId).every(finiteNumber)))
 }
 
 const finiteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
@@ -200,11 +200,47 @@ export function allEditableSchemeSlots(value: SchemeFlowStorage | null | undefin
     : value.slots ?? []
 }
 
-// 校验后仅去掉表示自动/继承的空元素，绝不把非法值清成默认值。
-function omitAutomaticElement<T extends { elementOverride?: unknown }>(item: T): T {
-  if (item.elementOverride != null || !Object.hasOwn(item, 'elementOverride')) return item
+// 只清理旧方案中的转模指定值，保留同名自定义数据、面板、层数、启停和隔离原文。
+function cleanStoredConversionFields(rest: Record<string, unknown>) {
+  delete rest.convertSlotPanels
+  function selection(value: unknown) {
+    if (!record(value)) return value
+    const { convertInputs: _discard, ...state } = value
+    return state
+  }
+  const multi = rest.multiSlotBuffSelection
+  if (record(multi)) {
+    const cleaned = { ...multi }
+    if (multi.team) cleaned.team = selection(multi.team)
+    if (record(multi.bySlot)) {
+      cleaned.bySlot = Object.fromEntries(Object.entries(multi.bySlot).map(([id, state]) => [id, selection(state)]))
+    }
+    rest.multiSlotBuffSelection = cleaned
+  }
+  const panel = rest.panelState
+  if (record(panel) && Array.isArray(panel.extraGains)) {
+    const extraGains = panel.extraGains.map(card => {
+      if (!record(card) || !Array.isArray(card.effects)) return card
+      const effects = card.effects.map(effect => {
+        if (!record(effect) || !record(effect.convert)) return effect
+        const { defaultBase: _discard, ...convert } = effect.convert
+        if (convert.panelSource === 'manual') convert.panelSource = convertPanelSource('manual', convert.from, String(effect.note ?? ''))
+        return { ...effect, convert }
+      })
+      return { ...card, effects }
+    })
+    rest.panelState = { ...panel, extraGains }
+  }
+}
+
+// 校验后再移除退役的覆盖和表示自动/继承的空元素。
+function normalizeRow<T extends { elementOverride?: unknown; buffOverrides?: unknown }>(item: T): T {
   const copy = { ...item }
-  delete copy.elementOverride
+  if (item.elementOverride == null) delete copy.elementOverride
+  if (record(item.buffOverrides) && Object.hasOwn(item.buffOverrides, 'convertInputsByEffectId')) {
+    const { convertInputsByEffectId: _discard, ...override } = item.buffOverrides
+    copy.buffOverrides = Object.keys(override).length ? override : null
+  }
   return copy
 }
 
@@ -214,13 +250,14 @@ export function normalizeStoredFlows<T extends SchemeFlowStorage>(
   rewrite?: (slots: SchemeSlot[]) => SchemeSlot[],
 ): T {
   const { slots, flowVariants, ...rest } = isolateInvalidLegacyFlowOptions(value)
+  cleanStoredConversionFields(rest)
   function normalizeSlots(input: SchemeSlot[]) {
     const normalized = input.map(slot => ({
       ...slot,
       flow: (slot.flow ?? []).map(row => {
-        const clean = omitAutomaticElement(row)
+        const clean = normalizeRow(row)
         return clean.memberOverrides
-          ? { ...clean, memberOverrides: clean.memberOverrides.map(omitAutomaticElement) }
+          ? { ...clean, memberOverrides: clean.memberOverrides.map(normalizeRow) }
           : clean
       }),
     }))

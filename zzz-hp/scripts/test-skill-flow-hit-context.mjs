@@ -95,7 +95,6 @@ console.log('== 字段敏感度：任一输入变化 → 签名变化 ==')
         },
       },
     ],
-    ['convertSlotPanels', { convertSlotPanels: { piper: { atk: 10 } } }],
     ['activeSlotPanels', { activeSlotPanels: { velina: { atk: 2001 } } }],
     ['environmentBuffIds', { environmentBuffIds: ['env-1'] }],
     ['bangbooId', { bangbooId: 'bangboo-a' }],

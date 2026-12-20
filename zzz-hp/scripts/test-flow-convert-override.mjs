@@ -1,24 +1,10 @@
-/**
- * 转模基数的「全局 / 行级」两级 + 显示与结算一致性（2026-10-23 修 bug 的回归）。
- *
- * 背景（用户 2026-10-23 报）：
- * - 「选择局内 Buff」里手填的转模基数，结算用了，但流程增益表 / 本行例外弹窗仍按面板显示；
- * - 「本行例外」原来只给「自行设置」转模输入框，读局外/局内的转模在行级改不了基数。
- *
- * 断言（都走真实取值函数，不自己造公式）：
- * 1. 无手填：结算与表格文本都按面板值；
- * 2. 全局手填：结算 = 表格文本 = 手填值（`buildFlowBuffEffectTexts` 的 `convertInputFor`）；
- * 3. 行级手填覆盖全局：结算按行级（`rowBuffOverride.convertInputsByEffectId` > `buffSelection.convertInputs`）；
- * 4. 面板口径（不带行级例外）只反映全局值，不被行级影响。
- *
- * 用法：npx vite-node scripts/test-flow-convert-override.mjs
- */
+/** 旧方案的全局、行级、组与成员转模数值全部失效，显示和结算必须同源。 */
+import { flowTuning } from '../src/utils/flowBuffEditing.ts'
 import {
   collectAllBuffEffects,
   collectPanelBuffMods,
   resolveCollectedEffectParameters,
   invalidateBuffCatalogCache,
-  isTeamBuffApplyTarget,
 } from '../src/utils/panelBuffCalc.ts'
 import { buildFlowBuffEffectText, buildFlowBuffEffectTexts, mergeFlowBuffOverride } from '../src/utils/flowBuffTable.ts'
 import { resolveConvertValue } from '../src/utils/buffEffect.ts'
@@ -78,7 +64,7 @@ function buildCtx(extra = {}) {
   })
 }
 
-function textOf(ctx, id, convertInputFor) {
+function textOf(ctx, id) {
   const texts = buildFlowBuffEffectTexts(collectAllBuffEffects(ctx), {
     selection: null,
     contextKind: 'global',
@@ -86,7 +72,6 @@ function textOf(ctx, id, convertInputFor) {
     slotIndex: 0,
     attrDefaults: { atk: 2000 },
     panelSourceValues: ctx.panelSourceValues,
-    convertInputFor,
   })
   return texts[id] ?? ''
 }
@@ -99,11 +84,11 @@ console.log('\n[1] 无手填：结算与表格文本都按面板值')
   check('收集到转模条目', Boolean(id), String(id))
   const atk = collectPanelBuffMods(ctx).atk
   check('结算 atk=200', atk === 200, `实际 ${atk}`)
-  const text = textOf(ctx, id, undefined)
+  const text = textOf(ctx, id)
   check('表格文本含 200', text.includes('200'), text)
 }
 
-console.log('\n[2] 全局手填 3000：结算与表格文本都按 3000')
+console.log('\n[2] 旧全局值 3000 被忽略，取面板 2000')
 {
   invalidateBuffCatalogCache()
   const probe = buildCtx()
@@ -117,12 +102,12 @@ console.log('\n[2] 全局手填 3000：结算与表格文本都按 3000')
   invalidateBuffCatalogCache()
   const ctx = buildCtx({ buffSelection: globalSelection })
   const atk = collectPanelBuffMods(ctx).atk
-  check('结算 atk=300', atk === 300, `实际 ${atk}`)
-  const text = textOf(ctx, id, (effect) => globalSelection.convertInputs[effect.id])
-  check('表格文本含 300（修前恒按面板 200）', text.includes('300'), text)
+  check('结算 atk=200', atk === 200, String(atk))
+  const text = textOf(ctx, id)
+  check('表格文本同样取面板', text.includes('200'), text)
 }
 
-console.log('\n[3] 行级手填 5000 覆盖全局 3000')
+console.log('\n[3] 旧行值 5000 和旧全局值 3000 都不生效')
 {
   invalidateBuffCatalogCache()
   const probe = buildCtx()
@@ -139,12 +124,12 @@ console.log('\n[3] 行级手填 5000 覆盖全局 3000')
     rowBuffOverride: { convertInputsByEffectId: { [id]: 5000 } },
   })
   const rowAtk = collectPanelBuffMods(rowCtx).atk
-  check('行级结算 atk=500', rowAtk === 500, `实际 ${rowAtk}`)
+  check('行级结算 atk=200', rowAtk === 200, String(rowAtk))
 
   invalidateBuffCatalogCache()
   const panelCtx = buildCtx({ buffSelection: globalSelection })
   const panelAtk = collectPanelBuffMods(panelCtx).atk
-  check('面板口径仍只反映全局（300），不被行级影响', panelAtk === 300, `实际 ${panelAtk}`)
+  check('行级残留不污染面板', panelAtk === 200, String(panelAtk))
 }
 
 console.log('\n[4] 技能等级来源：手填基数不生效（共享函数忽略）')
@@ -204,15 +189,13 @@ console.log('\n[5] G1 单元格按行取事件值（列级说明保留全局）'
     slotIndex: 0,
     attrDefaults: { atk: 2000 },
     panelSourceValues: ctx.panelSourceValues,
-    convertInputFor: (effect) => globalSelection.convertInputs[effect.id],
   }
   const item = items.find((entry) => entry.effect.id === id)
   const columnText = buildFlowBuffEffectTexts(items, textOptions)[id]
   const rowOverride = {convertInputsByEffectId:{[id]:5000}}
   const rowText = buildFlowBuffEffectText(item, {...textOptions, contextKind:'event',effectAmounts:{[id]:collectPanelBuffMods({...ctx,rowBuffOverride:rowOverride}).atk}}, rowOverride)
-  check('列级说明仍是全局 300', columnText.includes('300'), columnText)
-  check('单元格按行取 500', rowText.includes('500'), rowText)
-  check('两者不相等（不得用列级冒充事件值）', columnText !== rowText)
+  check('列级说明按面板', columnText.includes('200'), columnText)
+  check('行级事件按面板', rowText.includes('200'), rowText)
 }
 
 console.log('\n[6] G2 成员读父组数值、写回只写本层')
@@ -222,14 +205,14 @@ console.log('\n[6] G2 成员读父组数值、写回只写本层')
   const memberOwn = { convertInputsByEffectId: { conv: 7000 }, stacksByEffectId: { stk: 1 } }
   const mergedInherit = mergeFlowBuffOverride(group, memberEmpty)
   const mergedOwn = mergeFlowBuffOverride(group, memberOwn)
-  check('成员无覆盖 → 合并后取父组基数', mergedInherit?.convertInputsByEffectId?.conv === 5000)
+  check('仅含父组旧基数时等价于没有例外', mergeFlowBuffOverride({convertInputsByEffectId: {conv: 5000}}, null) === null)
   check('成员无覆盖 → 合并后取父组层数', mergedInherit?.stacksByEffectId?.stk === 4)
-  check('成员有覆盖 → 基数取成员', mergedOwn?.convertInputsByEffectId?.conv === 7000)
+  check('成员手填值也被忽略', !mergedOwn?.convertInputsByEffectId)
   check('成员有覆盖 → 层数取成员', mergedOwn?.stacksByEffectId?.stk === 1)
   check('父组记录未被改动', group.convertInputsByEffectId.conv === 5000 && group.stacksByEffectId.stk === 4)
 }
 
-console.log('\n[7] G4 manual 技能等级转模接受手填基数；非 manual 忽略')
+console.log('\n[7] 旧手动来源与面板来源都读实际技能等级')
 {
   const effect = convertEffect('conv-level-manual', 'dmgBonus', {
     from: 'skillLevelBasic',
@@ -239,8 +222,8 @@ console.log('\n[7] G4 manual 技能等级转模接受手填基数；非 manual �
     cap: null,
     defaultBase: 30,
   })
-  const manualValue = resolveConvertValue(effect, {}, 50, undefined, null)
-  check('manual 基数 50 × 10% = 5', Math.abs(manualValue - 5) < 1e-6, `实际 ${manualValue}`)
+  const manualValue = resolveConvertValue(effect, {}, undefined, { basic: 12 })
+  check('旧技能等级转模也取 12 级', Math.abs(manualValue - 1.2) < 1e-6, String(manualValue))
   const nonManual = convertEffect('conv-level-ext', 'dmgBonus', {
     from: 'skillLevelBasic',
     panelSource: 'external',
@@ -249,7 +232,7 @@ console.log('\n[7] G4 manual 技能等级转模接受手填基数；非 manual �
     cap: null,
     defaultBase: null,
   })
-  const levelValue = resolveConvertValue(nonManual, {}, 50, undefined, { basic: 12 })
+  const levelValue = resolveConvertValue(nonManual, {}, undefined, { basic: 12 })
   check('非 manual 仍按等级 12 × 10% = 1.2（忽略手填）', Math.abs(levelValue - 1.2) < 1e-6, `实际 ${levelValue}`)
 }
 
@@ -322,13 +305,13 @@ console.log('\n[七类修复 R4–R6] 真实成员组件及预览边界')
   const item = { effect, sourceKey: 'agent-0-0', blockId: 'component-block', blockName: '测', group: '角色', providerSlot: 0, applicableSlots: [0] }
   const parent = { convertInputsByEffectId: { [effect.id]: 5000 }, stacksByEffectId: { [stacked.id]: 4 } }
   const parametersForDraft = rowOverride => {
-    const ctx=makePanelCtx({rowBuffOverride:rowOverride})
+    const ctx=makePanelCtx({rowBuffOverride:rowOverride, panelSourceValues: { final: { atk: 2300 } }})
     return Object.fromEntries([item,{...item,effect:stacked}].map(i=>[i.effect.id,resolveCollectedEffectParameters(i,ctx)]))
   }
   const mounted = mountVueSetup(new URL('../src/components/calculator/SkillBuffOverrideModal.vue', import.meta.url), {
     imports, expose: ['stacksModel', 'convertBaseModel', 'convertResult', 'effectResultText', 'restoreEffectInherit'],
     props: { effects: [item], open: true, override: null, parentOverride: parent,
-      globalConvertInput: () => 3000, globalStacksFor: () => 2,
+      globalStacksFor: () => 2,
       // 真实页面会给的「待选配置参数」：本夹具用共享解析器按草稿 override 现算（不是 UI 自算）
       convertResolveInputs: (_slotIndex, rowOverride) => ({
         contextKind: 'global',
@@ -337,22 +320,22 @@ console.log('\n[七类修复 R4–R6] 真实成员组件及预览边界')
       }) },
   })
   try {
-    check('R4 真实组件输入继承父组 5000', mounted.vm.convertBaseModel(item) === 5000)
-    check('R4 真实组件结果继承父组 500', mounted.vm.convertResult(item) === 500)
+    check('R4 父组手填值不生效', mounted.vm.convertBaseModel(item) === 2300)
+    check('R4 组件结果来自面板', mounted.vm.convertResult(item) === 230)
     check('R4 真实组件层数继承父组 4', mounted.vm.stacksModel(stacked) === 4)
     check('R4 真实组件叠层摘要显示 40', mounted.vm.effectResultText({ ...item, effect: stacked }).includes('40'))
     mounted.props.override = { convertInputsByEffectId: { [effect.id]: 7000 } }
     await nextTick()
-    check('R4 成员自己的模型覆盖为 700', mounted.vm.convertResult(item) === 700)
+    check('R4 成员旧值不影响面板', mounted.vm.convertResult(item) === 230)
     mounted.vm.restoreEffectInherit(effect)
     await nextTick()
-    check('R4 恢复继承后回到 500', mounted.vm.convertResult(item) === 500)
+    check('R4 恢复继承后仍为 230', mounted.vm.convertResult(item) === 230)
     check('R4 恢复没有改写父组记录', parent.convertInputsByEffectId[effect.id] === 5000)
   } finally { mounted.unmount() }
   const extraMounted = mountVueSetup(new URL('../src/components/calculator/SkillBuffOverrideModal.vue', import.meta.url), {
     imports, expose: ['stacksModel', 'convertBaseModel', 'convertResult', 'effectResultText'],
     props: { effects: [], open: true, override: null, parentOverride: parent,
-      globalConvertInput: () => 9000, globalStacksFor: () => 9,
+      globalStacksFor: () => 9,
       // 真实页面会给的「待选配置参数」：本夹具用共享解析器按草稿 override 现算（不是 UI 自算）
       convertResolveInputs: (_slotIndex, rowOverride) => ({
         contextKind: 'global',
@@ -362,7 +345,7 @@ console.log('\n[七类修复 R4–R6] 真实成员组件及预览边界')
   })
   try {
     const extra = { ...item, effect: { ...effect, extraGain: true } }
-    check('R4 额外 Buff 成员输入及结果继承父组', extraMounted.vm.convertBaseModel(extra) === 5000 && extraMounted.vm.convertResult(extra) === 500)
+    check('R4 额外 Buff 成员也取面板', extraMounted.vm.convertBaseModel(extra) === 2300 && extraMounted.vm.convertResult(extra) === 230)
     check('R4 额外 Buff 层数和摘要继承父组', extraMounted.vm.stacksModel({ ...stacked, extraGain: true }) === 4 && extraMounted.vm.effectResultText({ ...item, effect: { ...stacked, extraGain: true } }) === '攻击力（数值） + 40')
     extraMounted.props.override = { stacksByEffectId: { [stacked.id]: 8 } }
     await nextTick()
@@ -371,7 +354,7 @@ console.log('\n[七类修复 R4–R6] 真实成员组件及预览边界')
   const extraItem = { ...item, effect: { ...effect, extraGain: true }, sourceKey: 'extra-component', extraGainSourceSlot: 1 }
   const previewContext=makePanelCtx({buffSelection:{enabledIds:{},stacksByEffectId:{},convertInputs:{[effect.id]:9000}},attrValues:{atk:1000}})
   const configOptions=i=>({contextKind:'global',selection:null,slotIndex:0,configurationParameters:{[i.effect.id]:resolveCollectedEffectParameters(i,previewContext)}})
-  check('R2 预览忽略额外 Buff 的选择器残留', buildFlowBuffEffectText(extraItem, configOptions(extraItem)).replace(/\s+/g, '').includes('+300'))
+  check('R2 预览忽略额外 Buff 的选择器残留', buildFlowBuffEffectText(extraItem, configOptions(extraItem)).replace(/\s+/g, '').endsWith('0'))
   const emptySource = { ...extraItem, effect: { ...extraItem.effect, convert: { ...effect.convert, panelSource: 'external' } } }
   check('R5 空来源不能回落受益者攻击', buildFlowBuffEffectText(emptySource, configOptions(emptySource)).endsWith(' 0'))
   for (const [stacks, expected] of [[8, 50], [1.33, 13.3], [0, 0]]) {
@@ -393,24 +376,12 @@ console.log('\n[七类修复 R2/R5] 页面默认同步与事件来源面板的�
   const buff = await import('../src/utils/buffEffect.ts')
   const { buildSkillContextFromHit, resolveEventElement } = await import('../src/utils/resolvedHit.ts')
   const pageUrl = new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url)
-  const blankSelection = () => ({ enabledIds: {}, stacksByEffectId: {}, convertInputs: {}, manualTouchedIds: {} })
-  const state = { team: blankSelection(), bySlot: [blankSelection()] }
+  const state = core.createEmptyMultiSlotBuffSelection()
   const normal = convertEffect('sync-normal', 'atk', { from: 'atk', panelSource: 'manual', ratioPercent: 10, defaultBase: 1000 })
-  const extra = { ...normal, convert: { ...normal.convert }, id: 'sync-extra', extraGain: true }
-  const teammatesOnly = { ...normal, id: 'sync-teammates', applyTarget: 'teammates' }
-  const sync = bindVueFunctions(pageUrl, ['syncManualConvertDefaults'], {
-    restoringWorkingState: false, buffPickerSlotOptions: ref([{ index: 0 }]),
-    buildBuffCollectContext: () => ({}),
-    collectAllBuffEffects: () => [normal, extra, teammatesOnly].map((effect) => ({ effect })),
-    multiSlotBuffSelection: state,
-    isTeamBuffApplyTarget,
-  })
-  sync.syncManualConvertDefaults()
-  extra.convert.defaultBase = 2000
-  sync.syncManualConvertDefaults()
-  check('R2 真实默认同步保留普通默认值', state.bySlot[0].convertInputs[normal.id] === 1000)
-  check('仅队友转模的默认基数写入共享设置', state.team.convertInputs[teammatesOnly.id] === 1000)
-  check('R2 真实默认同步不写额外 Buff，改默认后也不写', !Object.hasOwn(state.bySlot[0].convertInputs, extra.id))
+  const effects = [normal, { ...normal, id: 'extra', extraGain: true }, { ...normal, id: 'teammates', applyTarget: 'teammates' }].map(effect => ({ effect, sourceKey: 'agent-0-0' }))
+  core.mergeDefaultBuffSelectionIntoMulti(state, 0, effects, core.buildDefaultBuffSelection(effects))
+  check('旧默认值不会写入全局或任一角色槽位', !JSON.stringify(state).includes('convertInputs'))
+  check('层数之外的输入动作被拒绝', !flowTuning({ effect: normal }))
 
   const { r5Fixture, eventRuntimeInput } = await import('./_eventElementHarness.mjs')
   const { resolveEventBuffPreviewInputs, resolveConfigurationParameters } = await import('../src/utils/optimalAffixAlloc.ts')
@@ -466,7 +437,7 @@ console.log('\n[七类修复 R2/R5] 页面默认同步与事件来源面板的�
       const eid = convertItem.effect.id
       mounted.props.override = { ...override, convertInputsByEffectId: { [eid]: 0 } }
       await nextTick()
-      check(`R5 ${mode} ${damageType} 显式零值`, mounted.vm.convertResult(convertItem) === 0 && evaluateSkillFlowHit(context, null, { ...hit, buffOverride: mounted.props.override }, true).breakdown.totalMods[convertItem.effect.stat] === 0)
+      check(`R5 ${mode} ${damageType} 忽略旧零值`, mounted.vm.convertResult(convertItem) === 100 && evaluateSkillFlowHit(context, null, { ...hit, buffOverride: mounted.props.override }, true).breakdown.totalMods[convertItem.effect.stat] === 100)
     } finally { mounted.unmount() }
   }
 

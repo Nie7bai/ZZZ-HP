@@ -75,7 +75,7 @@ check('B2 等级区不随编辑槽变化', () => {
   }
 })
 
-check('B2 等级转模只采用来源自己的等级覆盖，其他槽沿用环境等级', () => {
+check('B2 等级转模采用实际等级，旧转模面板不影响任一槽位', () => {
   for (const mode of ['ordinary', 'extra']) {
     const f = fixture('normal', {
       mode, prepared, sourceSlot: 1,
@@ -91,10 +91,10 @@ check('B2 等级转模只采用来源自己的等级覆盖，其他槽沿用环�
           convertSlotPanels: { owner: { level: 20 }, power },
         }
         const runtime = createBuffCalculationRuntime(input(f, slot, opts))
-        const expected = power ? 1.3 : 1.4
+        const expected = 1.4
         assert.equal(runtime.getHitNumbers(f.hits[0]).result.dmgMultiplier, expected)
         assert.equal(runtime.getHitDetail(f.hits[0]).evaluation.result.dmgMultiplier, expected)
-        assert.equal(runtime.getGlobalPanelSources(0)[1].external.level, power?.level ?? 40)
+        assert.equal(runtime.getGlobalPanelSources(0)[1].external.level, 40)
       }
     }
   }

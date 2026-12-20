@@ -44,7 +44,6 @@ function effectsOf(rows) {
       out[key] = value
     }
     // 缺省输入只保留原值以供回查，不允许当作门槛或参与投票。
-    if (out.convert && Number.isFinite(row.convert?.defaultBase)) out.convert.defaultBase = row.convert.defaultBase
     if (row.elementFilter === 'all') out.elementFilter = 'all'
     if (row.skillTargetsPendingReview) out.skillTargetsPendingReview = true
     if (row.conditions?.damageTypes?.length) {

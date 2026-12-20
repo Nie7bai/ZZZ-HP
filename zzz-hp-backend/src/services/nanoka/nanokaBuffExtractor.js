@@ -289,7 +289,6 @@ export const CONVERT_SLOT_IDS = [
   'convertPanelSource',
   'convertRatio',
   'convertInitialBase',
-  'convertDefaultBase',
   'convertCap',
 ]
 
@@ -299,17 +298,15 @@ export const CONVERT_SLOT_LABELS = {
   convertPanelSource: '取哪一层', // convert.panelSource
   convertRatio: '折算比例', // convert.ratioPercent
   convertInitialBase: '折算门槛',
-  convertDefaultBase: '默认输入值',
   convertCap: '上限', // convert.cap
 }
 
 /** 转模槽位的悬浮提示（界面直接显示，字典唯一来源在这里） */
 export const CONVERT_SLOT_HINTS = {
   convertFrom: '读取属性：超过折算门槛的部分 × 折算比例 = 本条增益',
-  convertPanelSource: '取哪一层：进战外面板 / 最终面板 / 手动值',
+  convertPanelSource: '取哪一层：局外面板 / 局内转模前面板',
   convertRatio: '折算比例：百分数填法（150 = 150%）',
   convertInitialBase: '只折算超过门槛的部分，留空按零计算',
-  convertDefaultBase: '手动取值时的缺省输入，不从面板扣除',
   convertCap: '上限：折算结果的绝对值上限（cap）',
 }
 
@@ -361,13 +358,12 @@ export const CONVERT_FROM_LABELS = {
 }
 
 /** 取哪一层（`convert.panelSource`） */
-export const CONVERT_PANEL_SOURCE_OPTIONS = ['external', 'final', 'manual']
+export const CONVERT_PANEL_SOURCE_OPTIONS = ['external', 'final']
 
 /** 取哪一层中文名 */
 export const CONVERT_PANEL_SOURCE_LABELS = {
   external: '进战外面板',
   final: '最终面板',
-  manual: '手动值',
 }
 
 /** 目标槽位：`无` = 默认自身（规格 §二） */
@@ -440,7 +436,6 @@ export const SLOT_OPTIONS = {
   convertPanelSource: CONVERT_PANEL_SOURCE_OPTIONS,
   convertRatio: 'number',
   convertInitialBase: 'number',
-  convertDefaultBase: 'number',
   convertCap: 'number',
 }
 
@@ -654,10 +649,10 @@ export function readDurationInfo(text) {
 
 const CONVERT_VERB_RE = /转化|转换为|换算为|转为/
 
-function scalingParts({ sourceText, targetText, unit, convertFrom, convertInitialBase, convertDefaultBase,
+function scalingParts({ sourceText, targetText, unit, convertFrom, convertInitialBase,
   convertRatio, convertCap, totalCap, maximumGain, releaseElements }) {
   return {
-    targetText, unit, convertFrom, convertInitialBase, convertDefaultBase, convertRatio, convertCap, totalCap, maximumGain,
+    targetText, unit, convertFrom, convertInitialBase, convertRatio, convertCap, totalCap, maximumGain,
     ...(releaseElements ? { releaseElements } : {}),
     convertPanelSource: readPanelSource(sourceText, convertFrom),
     fromLabel: CONVERT_FROM_LABELS[convertFrom] ?? '',
@@ -666,7 +661,6 @@ function scalingParts({ sourceText, targetText, unit, convertFrom, convertInitia
 }
 
 function readPanelSource(text, from) {
-  if (/手动|自行设置/.test(text)) return 'manual'
   if (/最终面板|局内|最终值/.test(text)) return /局外|初始/.test(text) ? UNABLE : 'final'
   if (/局外|初始/.test(text) || from === 'level') return 'external'
   // 未标明的普通属性默认读取局内转模前面板，并在生成效果时提示核对。
@@ -679,7 +673,7 @@ export function isConvertClause(text) {
 }
 
 /**
- * 读「转模」（动作=`转化`）的专用槽位：来源属性 / 取值层 / 比例% / 折算门槛 / 默认输入值 / 上限。
+ * 读「转模」（动作=`转化`）的专用槽位：来源属性 / 取值层 / 比例% / 折算门槛 / 上限。
  * 读不出的槽位一律 `无法提取`（**不许拿 `无` 糊过去**；那条进阶段二等用户补）。
  *
  * 两种句式都认：
@@ -688,7 +682,7 @@ export function isConvertClause(text) {
  *
  * @param {string} text 该条关键字所在的完整文本（本子句 + 条件前缀）
  * @returns {{ convertFrom:string, convertPanelSource:string, convertRatio:number|string,
- *   convertInitialBase:number|string|null, convertDefaultBase:number|null, convertCap:number|string|null, fromLabel:string, targetText:string, reason:string }}
+ *   convertInitialBase:number|string|null, convertCap:number|string|null, fromLabel:string, targetText:string, reason:string }}
  */
 export function readConvertParts(text) {
   const source = String(text ?? '').replace(/％/g, '%')
@@ -726,7 +720,6 @@ export function readConvertParts(text) {
     convertPanelSource,
     convertRatio,
     convertInitialBase: explicitBase ? Number(explicitBase[1]) : exceedBase ? Number(exceedBase[1]) : null,
-    convertDefaultBase: null,
     convertCap: capMatch ? Number(capMatch[1]) : null,
     fromLabel: CONVERT_FROM_LABELS[convertFrom] ?? '',
     targetText,
@@ -750,7 +743,7 @@ export function formatDuration(seconds, value) {
 
 /**
  * 关键字 → 一行人类可读文本：`属性=… 动作=… 数值=… 单位=… 目标=… 条件=… 层数=… 时长=… 对象=…`
- * 动作=`转化` 时，后面再补**转模专用槽位**（来源属性 / 取值层 / 比例% / 折算门槛 / 默认输入值 / 上限）。
+ * 动作=`转化` 时，后面再补**转模专用槽位**（来源属性 / 取值层 / 比例% / 折算门槛 / 上限）。
  */
 export function formatKeywordSlots(slots, convert = null) {
   const show = (value) => {
@@ -3499,7 +3492,7 @@ function isPercentUnit(unit) {
 function unableConvertSlots(convert) {
   const out = []
   for (const id of CONVERT_SLOT_IDS) {
-    if (['convertInitialBase', 'convertDefaultBase', 'convertCap'].includes(id) && convert?.[id] == null) continue
+    if (['convertInitialBase', 'convertCap'].includes(id) && convert?.[id] == null) continue
     if (isUnable(convert?.[id])) out.push(id)
   }
   return out
@@ -3761,7 +3754,7 @@ export function mapKeywordsToEffect(keyword = {}) {
       )
     }
     if (convert.convertBase != null && convert.convertInitialBase === undefined) {
-      unmapped.push(`旧关键字基础值 ${convert.convertBase} 的用途不明确，请核对折算门槛、默认输入值和比例`)
+      unmapped.push(`旧关键字基础值 ${convert.convertBase} 的用途不明确，请核对折算门槛和比例`)
     }
     if (!CONVERT_FROM_OPTIONS.includes(convert.convertFrom) && !isUnable(convert.convertFrom)) {
       unmapped.push('请确认转模读取属性')
@@ -3772,7 +3765,7 @@ export function mapKeywordsToEffect(keyword = {}) {
     if (convert.convertRatio == null || String(convert.convertRatio).trim() === '' || !Number.isFinite(ratio)) {
       unmapped.push('转模「折算比例」不是数字')
     }
-    for (const id of ['convertInitialBase', 'convertDefaultBase', 'convertCap']) {
+    for (const id of ['convertInitialBase', 'convertCap']) {
       if (convert[id] != null && !isUnable(convert[id]) && !Number.isFinite(convert[id])) {
         unmapped.push(`转模「${CONVERT_SLOT_LABELS[id]}」不是数字`)
       }
@@ -3780,7 +3773,7 @@ export function mapKeywordsToEffect(keyword = {}) {
     steps.push(
       `动作=转化（转模）→ kind=convert / value≡0 / 读取属性=${convert?.convertFrom ?? UNABLE}` +
         ` / 取哪一层=${convert?.convertPanelSource ?? 'external'} / 折算比例=${convert?.convertRatio ?? UNABLE}` +
-        ` / 上限=${convert?.convertCap ?? '不限'} / 折算门槛=${convert?.convertInitialBase ?? '未填'} / 默认输入值=${convert?.convertDefaultBase ?? '未填'}`,
+        ` / 上限=${convert?.convertCap ?? '不限'} / 折算门槛=${convert?.convertInitialBase ?? '未填'}`,
     )
     if (Number.isFinite(Number(convert?.convertRatio))) {
       // 校验比例是数字（转模比例是「百分比」，如 150 = 150%）
@@ -3892,7 +3885,6 @@ export function mapKeywordsToEffect(keyword = {}) {
               panelSource: convert?.convertPanelSource ?? 'external',
               ratioPercent: Number(convert?.convertRatio),
               cap: convert?.convertCap ?? null,
-              defaultBase: convert?.convertDefaultBase ?? null,
               initialBase: convert?.convertInitialBase ?? 0,
             }
           : undefined,

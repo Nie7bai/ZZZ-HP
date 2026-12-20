@@ -131,7 +131,7 @@ for (const representation of ['effectBlocks', 'effects']) {
 
 const conversion = {
   id: 'test-signed-cap', kind: 'convert', scope: 'general', applyTarget: 'self', stat: 'atk',
-  convert: { from: 'atk', panelSource: 'manual', ratioPercent: 35, cap: 1200 },
+  convert: { from: 'atk', panelSource: 'external', ratioPercent: 35, cap: 1200 },
 }
 for (const [ratioPercent, cap, base, expected] of [
   [35, 1200, 3000, 1050],
@@ -146,7 +146,7 @@ for (const [ratioPercent, cap, base, expected] of [
 ]) {
   const effect = { ...conversion, convert: { ...conversion.convert, ratioPercent, cap } }
   check(`通用转模 ratio=${ratioPercent} cap=${cap} base=${base}`,
-    resolveConvertValue(effect, {}, base), expected)
+    resolveConvertValue(effect, { atk: base }), expected)
 }
 
 console.log(`buff conversions: ${passed} passed, ${failed} failed`)

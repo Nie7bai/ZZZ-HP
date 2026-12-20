@@ -134,7 +134,7 @@ import {
   buildFlowBuffEffectTexts,
   type FlowBuffEffectTextOptions,
 } from '@/utils/flowBuffTable'
-import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, isEnvironmentBuffSourceKey, isTeamBuffApplyTarget, mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertSlotPanels, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
+import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, isEnvironmentBuffSourceKey, mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
 import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
 import { MULTI_SLOT_BUFF_SELECTION_KEY } from '@/utils/presetBuffScope'
 import {
@@ -318,7 +318,6 @@ const activeSlotPanels = computed<Record<string, PanelStats>>(() => {
   }
   return map
 })
-const convertSlotPanels = reactive<ConvertSlotPanels>({})
 const skillTalentLevelsByAgent = reactive<Record<string, SkillTalentLevels>>({})
 const extraGains = ref<ExtraBuffGain[]>([])
 const flowArchive = ref<SkillFlowVariantArchive>(normalizeLegacyFlowSlots(undefined))
@@ -743,7 +742,6 @@ const skillFlowPageSignature = computed(() =>
     teamSlots,
     slotPanels,
     activeSlotPanels: activeSlotPanels.value,
-    convertSlotPanels,
     mainSlotIndex: activeSlot.value,
     selectedBangbooId: selectedBangbooId.value,
     bangbooRefine: bangbooRefine.value,
@@ -1039,10 +1037,6 @@ function clearEnvironmentBuffSelections() {
       if (!isEnvironmentBuffSourceKey(id)) continue
       delete store.stacksByEffectId[id]
     }
-    for (const id of Object.keys(store.convertInputs)) {
-      if (!isEnvironmentBuffSourceKey(id)) continue
-      delete store.convertInputs[id]
-    }
     if (store.manualTouchedIds) {
       for (const id of Object.keys(store.manualTouchedIds)) {
         if (!isEnvironmentBuffSourceKey(id)) continue
@@ -1159,7 +1153,7 @@ const calculationContextInput = computed(() => ({
   enemyInput: enemyInput.value,
   extraGains: extraGains.value, slotBuffSelections: multiSlotBuffSelection,
   buffSelection: resolveBuffSelectionForSlot(multiSlotBuffSelection, mainSlotIndex.value),
-  activeSlotPanels: activeSlotPanels.value, convertSlotPanels, skillTalentLevelsByAgent,
+  activeSlotPanels: activeSlotPanels.value, skillTalentLevelsByAgent,
   hits: hits.value, triggerAnomalyAgentId: triggerAnomalyAgentId.value,
   environmentBuffs: activeEnvironmentBuffs.value,
 }))
@@ -1486,11 +1480,7 @@ const convertSlotIndexes = computed(() => {
 
 function syncBuffDefaultsForSlot(slotIndex: number, team = teamSlots, selections = multiSlotBuffSelection) {
   const effects = collectAllBuffEffects({ ...buildBuffCollectContext(slotIndex), teamSlots: team })
-  const attrDefaults =
-    panelCalcSectionRef.value?.getAttrDefaultsForSlot?.(slotIndex) ??
-    panelCalcSectionRef.value?.convertAttrDefaults ??
-    {}
-  const defaults = buildDefaultBuffSelection(effects, attrDefaults)
+  const defaults = buildDefaultBuffSelection(effects)
   mergeDefaultBuffSelectionIntoMulti(selections, slotIndex, effects, defaults)
   syncTeamProfessionAutoEnabled(selections, slotIndex, effects, team, agents.value)
 }
@@ -1575,34 +1565,6 @@ watch(
     }
     if (props.arcade && linkedTarget.value) syncTargetEffects()
   },
-)
-
-function syncManualConvertDefaults() {
-  if (restoringWorkingState) return
-  for (const opt of buffPickerSlotOptions.value) {
-    const effects = collectAllBuffEffects(buildBuffCollectContext(opt.index))
-    for (const item of effects) {
-      if (item.effect.extraGain) continue
-      if (item.effect.kind !== 'convert' || !item.effect.convert) continue
-      const source = item.effect.convert.panelSource ?? 'external'
-      if (source !== 'manual') continue
-      const store =
-        isTeamBuffApplyTarget(item.effect.applyTarget)
-          ? multiSlotBuffSelection.team
-          : multiSlotBuffSelection.bySlot[opt.index]
-      if (!store) continue
-      const id = item.effect.id
-      if (id in store.convertInputs) continue
-      const configured = item.effect.convert.defaultBase
-      store.convertInputs[id] =
-        configured != null && Number.isFinite(configured) ? configured : 0
-    }
-  }
-}
-
-watch(
-  () => panelCalcSectionRef.value?.convertAttrDefaults,
-  syncManualConvertDefaults,
 )
 
 watch(
@@ -1775,7 +1737,6 @@ function clearSlot(index: number) {
   if (oldId && !teamSlots.some((item) => item.agentId === oldId)) {
     // 两份面板都随角色一起清掉（角色不在队里了，留着没意义）
     delete slotPanels[oldId]
-    delete convertSlotPanels[oldId]
   }
 }
 
@@ -1811,7 +1772,6 @@ const stickySlotPanelPreviews = computed(() => {
   void activeEnvironmentBuffs.value
   void panelCalcMode.value
   void slotPanels
-  void convertSlotPanels
   void teamSlots.map((s) => [
     s.agentId,
     s.wengineId,
@@ -2027,10 +1987,6 @@ function captureSchemeSlotPanels(): Record<string, AgentPanelSources> {
   return cloned
 }
 
-function cloneConvertSlotPanels(): ConvertSlotPanels {
-  return JSON.parse(JSON.stringify(convertSlotPanels)) as ConvertSlotPanels
-}
-
 function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
   for (const key of Object.keys(slotPanels)) {
     delete slotPanels[key]
@@ -2053,14 +2009,6 @@ function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
     }
   }
   Object.assign(slotPanels, cloned)
-}
-
-function applyConvertSlotPanels(panels?: ConvertSlotPanels) {
-  for (const key of Object.keys(convertSlotPanels)) {
-    delete convertSlotPanels[key]
-  }
-  if (!panels) return
-  Object.assign(convertSlotPanels, JSON.parse(JSON.stringify(panels)))
 }
 
 function pickSlotsToRestore(entry: { slots?: SchemeSlot[] }, fallbackSlots?: SchemeSlot[]) {
@@ -2093,7 +2041,6 @@ function applyWorkingState(entry: {
   slotPanels?: Record<string, AgentPanelSources>
   /** @deprecated 老草稿：一份面板（读取时按 panelCalcMode 归位） */
   anomalySlotPanels?: Record<string, PanelStats>
-  convertSlotPanels?: ConvertSlotPanels
   slots?: SchemeSlot[]
   flowVariants?: SkillFlowVariantArchive
   loadedSchemeId?: string
@@ -2142,7 +2089,6 @@ function applyWorkingState(entry: {
       skillTalentLevelsByAgent: entry.panelState?.skillTalentLevelsByAgent,
     }),
   )
-  applyConvertSlotPanels(entry.convertSlotPanels)
   flowSwitchGeneration++
   finishFlowSwitch()
   flowSwitchNotice.value = ''
@@ -2280,7 +2226,6 @@ function captureWorkingDraft(): DamageCalcWorkingDraft | null {
         }
       : {}),
     slotPanels: captureSchemeSlotPanels(),
-    convertSlotPanels: cloneConvertSlotPanels(),
     flowVariants: flowArchiveForStorage(flowArchive.value, flowPreparation.value),
     staggerPhase: staggerPhase.value,
     multiSlotBuffSelection,
@@ -2526,8 +2471,6 @@ async function performRestoreWorkingState(generation: number): Promise<void> {
   // 只等两个 nextTick 会与 applyWorkingState 内部同一拍竞争，面板可能还没就位。
   await restoreApplied
   if (generation !== draftRestoreGeneration) return
-  // 恢复时面板的侦听器跳过了默认转模输入。先补齐已有默认值，再采集自动保存的比较基准。
-  syncManualConvertDefaults()
   await nextTick()
   if (generation !== draftRestoreGeneration) return
   // 读草稿后先等渲染，再用当时页面采集值建立本地比较基准：
@@ -2575,7 +2518,6 @@ function captureSchemeEntry(fields: {
     panelCalcMode: panelCalcMode.value,
     panelState,
     slotPanels: captureSchemeSlotPanels(),
-    convertSlotPanels: cloneConvertSlotPanels(),
     flowVariants: flowArchiveForStorage(flowArchive.value, flowPreparation.value),
     staggerPhase: staggerPhase.value,
     multiSlotBuffSelection: JSON.parse(JSON.stringify(multiSlotBuffSelection)),
@@ -2989,7 +2931,6 @@ async function applyEmptySchemeState(): Promise<void> {
     bangbooRefine: 1,
     panelCalcMode: 'panel',
     slotPanels: {},
-    convertSlotPanels: {},
     slots: ensureSchemeSlots([], 3),
     staggerPhase: 'stagger',
     multiSlotBuffSelection: createEmptyMultiSlotBuffSelection(),
@@ -3190,7 +3131,6 @@ watch(
     extraGains,
     enemyInput,
     slotPanels,
-    convertSlotPanels,
     multiSlotBuffSelection,
     // 环境筛选（危局 / 防卫 / 临界）也在草稿里，别只等 pagehide / 失活才落盘
     envBuffMode,
@@ -3954,7 +3894,6 @@ defineExpose({ scrollToSection })
       :anomaly-sub-kind="anomalySubKind"
       :trigger-anomaly-agent-id="triggerAnomalyAgentId"
       :slot-panels="slotPanels"
-      :convert-slot-panels="convertSlotPanels"
       :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
       :slot-buff-selections="multiSlotBuffSelection"
       :stagger-phase="staggerPhase"
@@ -3966,7 +3905,6 @@ defineExpose({ scrollToSection })
       v-model:enemy-input="enemyInput"
       v-model:extra-gains="extraGains"
       @update:slot-panels="applySlotPanelPatch"
-      @update:convert-slot-panels="Object.assign(convertSlotPanels, $event)"
       @update:hit-damages="hitDamages = $event"
       @update:hit-calc-results="updateFlowResults"
     />
@@ -4012,7 +3950,6 @@ defineExpose({ scrollToSection })
         :skill-talent-levels-by-agent="skillTalentLevelsByAgent"
         v-model:enemy-input="enemyInput"
         v-model:extra-gains="extraGains"
-        :convert-slot-panels="convertSlotPanels"
         @update:hit-damages="hitDamages = $event"
         @update:hit-calc-results="updateFlowResults"
         @update:panel-source-options="skillFlowPanelOptions = $event"

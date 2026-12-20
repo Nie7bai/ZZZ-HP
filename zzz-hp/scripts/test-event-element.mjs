@@ -231,12 +231,12 @@ check('E6 luminous keeps existing filter semantics', effectMatchesElement(create
   const eid = f.items.find(item => item.effect.id.endsWith('self-atk')).effect.id
   const hit = { ...f.hits[0], elementOverride: '火', buffOverride: { convertInputsByEffectId: { [eid]: 3000 } } }
   const actual = evaluateSkillFlowHit(f.context, null, hit, true)
-  check('E5 self radiance real row convert input', actual.result.remielSelfInCombatAtk, 1300)
-  check('E5 self radiance row detail explains same contribution', actual.remielSelfAtkSourceItems.some(text => text.includes('+300')), true)
+  check('E5 self radiance ignores legacy input', actual.result.remielSelfInCombatAtk, 1100)
+  check('E5 self radiance row detail explains same contribution', actual.remielSelfAtkSourceItems.some(text => text.includes('+100')), true)
 }
 // Real SFC model writers preserve other overrides; clearing only removes the current element field.
 {
-  const entry = { id: 'ui-group', preparedId: 'p', count: 1, memberOverrides: [{ memberKey: '0:event-skill', skillId: 'event-skill', buffOverrides: { convertInputsByEffectId: { example: 0 } } }] }
+  const entry = { id: 'ui-group', preparedId: 'p', count: 1, memberOverrides: [{ memberKey: '0:event-skill', skillId: 'event-skill', buffOverrides: { stacksByEffectId: { example: 0 } } }] }
   const member = { order: 0, skillId: 'event-skill', count: 1 }
   const ui = bindVueFunctions(new URL('../src/components/calculator/SkillFlowSection.vue', import.meta.url),
     ['setFlowElement', 'setMemberElement', 'setMemberOverride'], {
@@ -246,7 +246,7 @@ check('E6 luminous keeps existing filter semantics', effectMatchesElement(create
   ui.setMemberElement(entry.id, member, '冰')
   check('E3 real UI stores only own settings', [entry.elementOverride, entry.memberOverrides[0].elementOverride], ['火', '冰'])
   ui.setMemberOverride(entry.id, member, { count: 2 })
-  check('E3 real UI count edit preserves element/buff', [entry.memberOverrides[0].elementOverride, entry.memberOverrides[0].buffOverrides.convertInputsByEffectId.example], ['冰', 0])
+  check('E3 real UI count edit preserves element/buff', [entry.memberOverrides[0].elementOverride, entry.memberOverrides[0].buffOverrides.stacksByEffectId.example], ['冰', 0])
   ui.setMemberElement(entry.id, member, '')
   check('E3 real UI clear member does not store inherited fire', Object.hasOwn(entry.memberOverrides[0], 'elementOverride'), false)
   check('E3 real UI clear member preserves group/other fields', [entry.elementOverride, entry.memberOverrides[0].count], ['火', 2])

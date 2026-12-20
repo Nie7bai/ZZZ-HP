@@ -88,7 +88,7 @@ const CONVERT_FROM_VALUES = new Set([
   'skillLevelSpecial',
   'skillLevelChainUltimate',
 ])
-const CONVERT_PANEL_SOURCES = new Set(['external', 'final', 'manual'])
+const CONVERT_PANEL_SOURCES = new Set(['external', 'final'])
 const STAT_KEY_SET = new Set(BUFF_STAT_KEYS)
 
 // ================================================================== 小工具
@@ -249,9 +249,12 @@ export function sanitizeEffect(input, index = 0) {
     if (!CONVERT_FROM_VALUES.has(from)) {
       throw new Error(`第 ${index + 1} 条转模效果的「来源属性」不合法：${from || '(空)'}`)
     }
+    if (convert.panelSource != null && !CONVERT_PANEL_SOURCES.has(convert.panelSource)) {
+      throw new Error(`第 ${index + 1} 条转模请重新选择局外或局内属性`)
+    }
     effect.convert = {
       from,
-      panelSource: CONVERT_PANEL_SOURCES.has(convert.panelSource) ? convert.panelSource : 'external',
+      panelSource: convert.panelSource ?? 'external',
       ratioPercent: toNumber(convert.ratioPercent),
       ratioLevelSource: CONVERT_FROM_VALUES.has(String(convert.ratioLevelSource ?? ''))
         ? String(convert.ratioLevelSource)
@@ -267,10 +270,6 @@ export function sanitizeEffect(input, index = 0) {
         ? { capPerLevel: toNumber(convert.capPerLevel) }
         : {}),
       cap: convert.cap == null || convert.cap === '' ? null : toNumber(convert.cap),
-      defaultBase:
-        convert.defaultBase == null || convert.defaultBase === ''
-          ? null
-          : toNumber(convert.defaultBase),
       initialBase: convert.initialBase == null || convert.initialBase === '' ? 0 : toNumber(convert.initialBase),
     }
   } else {
@@ -676,7 +675,6 @@ export const CONVERT_FIELD_LIST = [
   { id: 'convert.from', label: '来源属性' },
   { id: 'convert.panelSource', label: '取值层' },
   { id: 'convert.ratioPercent', label: '比例%' },
-  { id: 'convert.defaultBase', label: '默认输入值' },
   { id: 'convert.initialBase', label: '折算门槛' },
   { id: 'convert.cap', label: '上限' },
 ]

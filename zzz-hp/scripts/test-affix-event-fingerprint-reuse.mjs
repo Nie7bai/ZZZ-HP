@@ -130,7 +130,7 @@ function buildCtx(options = {}) {
   })
   const ctx = fixture.context
   if (options.skillLevels) ctx.panelContext.skillTalentLevelsByAgent = options.skillLevels
-  if (options.convertSlotPanels) ctx.panelContext.convertSlotPanels = options.convertSlotPanels
+  if (options.level) ctx.enemyInput.level = options.level
   if (options.valuePerCount) ctx.valuePerCount = options.valuePerCount
   if (options.environmentBuffs) {
     ctx.panelContext.environmentBuffs = options.environmentBuffs
@@ -575,15 +575,15 @@ console.log('== A6 空事件与配置轴：不跨配置串值 ==')
       values: [false, true],
     },
     {
-      name: '转模面板',
+      name: '角色实际等级',
       options: (level) => ({
         effects: [levelConvertEffect()],
         sourceSlot: 1,
         panels: { owner: makePanel({ atk: 1000 }), power: makePanel({ atk: 2000 }) },
-        convertSlotPanels: { power: { level } },
+        level,
         flow: singleFlow(1),
       }),
-      values: [60, 80],
+      values: [40, 60],
     },
     {
       name: '每档值',

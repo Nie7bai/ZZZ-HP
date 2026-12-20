@@ -117,20 +117,19 @@ for (const { text, from, inputs, expected } of convertCases) {
   const [preview] = nanokaDraftApplyRows('agent', draft, current)
   assert.equal(preview.effect.convert.from, from)
   assert.equal(preview.effect.convert.initialBase, parsed.convert.convertInitialBase)
-  assert.equal(preview.effect.convert.defaultBase, null)
-  assert.deepEqual(inputs.map((base) => fixed + resolveConvertValueDetail(preview.effect, {}, null, {
+  assert.equal(preview.effect.convert.defaultBase, undefined)
+  assert.deepEqual(inputs.map((base) => fixed + resolveConvertValueDetail(preview.effect, {}, {
     external: { [from]: base }, final: { [from]: 9999 },
   }).amount), expected)
 
   const edited = draft['0'][0].effects[0].convert
-  edited.panelSource = 'manual'
-  edited.defaultBase = inputs[2]
+  edited.panelSource = 'final'
   rememberNanokaDraftEdits(draft, current)
   current[0].gain = normalizeBuffEffect(parsed.layerC)
   refreshNanokaBuffDraft('agent', draft, current)
   const [again] = nanokaDraftApplyRows('agent', draft, current)
-  assert.equal(fixed + resolveConvertValueDetail(again.effect, {}).amount, expected[2])
-  assert.equal(fixed + resolveConvertValueDetail(again.effect, {}, inputs[0]).amount, expected[0])
+  assert.equal(fixed + resolveConvertValueDetail(again.effect, {}, { final: { [from]: inputs[2] } }).amount, expected[2])
+  assert.equal(fixed + resolveConvertValueDetail(again.effect, {}, { final: { [from]: inputs[0] } }).amount, expected[0])
 }
 
 const conversion = { convertCap: 70, convertBase: 155 }
@@ -139,7 +138,7 @@ setNanokaConvertNumber(conversion, 'convertDefaultBase', '0')
 setNanokaConvertNumber(conversion, 'convertInitialBase', '100.5')
 setNanokaConvertNumber(conversion, 'convertRatio', '')
 assert.deepEqual(conversion, {
-  convertCap: null, convertBase: 155, convertInitialBase: 100.5, convertDefaultBase: 0, convertRatio: '无法提取',
+  convertCap: null, convertBase: 155, convertInitialBase: 100.5, convertRatio: '无法提取',
 })
 
 console.log('nanoka 采集编辑草稿回归通过')

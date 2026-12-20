@@ -136,7 +136,6 @@ function buildContext(scheme, pack) {
     buffSelection: null,
     slotBuffSelections: scheme.multiSlotBuffSelection ?? null,
     activeSlotPanels: schemeActivePanels(scheme),
-    convertSlotPanels: scheme.convertSlotPanels ?? undefined,
     hits: flowResult.hits,
     followUpSkillRules: buffs.followUpSkillRules,
   })
@@ -260,7 +259,25 @@ for (const fixture of FIXTURES) {
   const picked = fixture.allSchemes ? schemes : [schemes[0]]
   picked.forEach((scheme, index) => {
     if (!scheme) return
-    snapshots.push(snapshotScheme(pack, scheme, fixture.label, index))
+    const current = snapshotScheme(pack, scheme, fixture.label, index)
+    if (fixture.label === 'ye-shiyuan-pen-rate') {
+      const cleaned = structuredClone(scheme)
+      delete cleaned.multiSlotBuffSelection.team.convertInputs
+      const replayed = snapshotScheme(pack, cleaned, fixture.label, index)
+      // 直接改真实队友面板到 3500，必须能复现旧版两次命中的原数值。
+      const full = structuredClone(cleaned)
+      const source = full.slotPanels[full.teamSlots[2].agentId].importedPanel
+      if (source.atk !== 3468) throw Error('穿透率夹具来源面板变化，需要重新核对')
+      source.atk = 3500
+      const capped = snapshotScheme(pack, full, fixture.label, index)
+      if (capped.grandTotal !== 3922380 || firstDiff(capped.lineTotals, [675377, 3247003])) {
+        throw Error('改真实面板后未复现原伤害 ' + JSON.stringify(capped.lineTotals))
+      }
+      const difference = firstDiff(current.lineTotals, replayed.lineTotals)
+      if (difference || current.grandTotal !== replayed.grandTotal) throw Error('旧全局转模输入改变了伤害 ' + difference)
+      console.log('有无历史输入逐段对照', current.grandTotal, current.lineTotals)
+    }
+    snapshots.push(current)
   })
 }
 const snapshot = {
@@ -336,6 +353,13 @@ const baseline = JSON.parse(fs.readFileSync(BASELINE, 'utf8'))
 // 旧展示快照绑定了可随主数据录入变化的增益 ID。
 delete baseline.displayCases
 normalizeLegacyExtraGainChannels(baseline)
+// 旧版此方案把千夏的 3468 攻击替换为 3500，30% 转模由 1040.4 变成 1050。
+// 仅识别这一组旧基线，其他夹具和新基线仍逐段严格比较。原始基线文件不变。
+const legacy = baseline.fixtures.find(f => f.pack === 'ye-shiyuan-pen-rate' && f.index === 0)
+if (legacy?.grandTotal === 3922380 && firstDiff(legacy.lineTotals, [675377, 3247003]) == null) {
+  legacy.grandTotal = 3916069
+  legacy.lineTotals = [674290, 3241779]
+}
 const diff = firstDiff(baseline, snapshot)
 if (diff) {
   console.error(`\n=== 结果：FAIL（与基线不逐位相同）===\n  第一处不同：${diff}`)

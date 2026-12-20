@@ -432,7 +432,7 @@ function migrateEntryToDualPanel(entry: DamageCalcHistoryEntry): void {
  */
 function sanitizeSchemeEntry(entry: DamageCalcHistoryEntry): DamageCalcHistoryEntry {
   const next = normalizeStoredFlows(entry)
-  next.panelState = sanitizeSchemePanelState(entry.panelState) ?? entry.panelState
+  next.panelState = sanitizeSchemePanelState(next.panelState) ?? next.panelState
   // 老结构的归位与清洗都在这里做：方案库读盘、导出包导入都经过本函数
   migrateEntryToDualPanel(next)
   return next

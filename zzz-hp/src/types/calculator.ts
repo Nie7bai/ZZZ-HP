@@ -160,8 +160,8 @@ export type AnomalyDamageSubKind =
   | 'radiance'
   | 'additionalDamage'
 export type StaggerPhase = 'normal' | 'stagger'
-/** 转模读取局外/局内面板，或自行设置基础值 */
-export type ConvertPanelSource = 'external' | 'final' | 'manual'
+/** 转模读取局外/局内面板 */
+export type ConvertPanelSource = 'external' | 'final'
 
 export type SkillCategoryId =
   | 'basic'
@@ -183,7 +183,7 @@ export const SKILL_CATEGORY_OPTIONS: { id: SkillCategoryId; label: string }[] = 
   { id: 'other', label: '其他（无对应招式类型）' },
 ]
 
-/** 转模来源属性（配合 panelSource；自行设置时仅作展示标签） */
+/** 转模来源属性（配合 panelSource） */
 export type CharacterAttrKey =
   | 'hp'
   | 'atk'
@@ -406,13 +406,11 @@ export type CustomBuffStatKey = `custom:${string}`
 
 export interface BuffEffectConvert {
   from: ConvertFromKey
-  /** external/final 读面板；manual 自行设置基础值（不看面板） */
+  /** external 读局外面板，final 读局内转模前面板 */
   panelSource?: ConvertPanelSource
   ratioPercent: number
   /** 转换结果的绝对值上限；负向转换保留负号，null/缺省表示不限幅 */
   cap?: number | null
-  /** 自行设置时的默认基础值；局外/局内模式下仅作兼容旧数据预填 */
-  defaultBase?: number | null
   /** 转模初始值：仅超出该值的部分参与折算，默认 0（旧数据缺省同 0） */
   initialBase?: number | null
   /**

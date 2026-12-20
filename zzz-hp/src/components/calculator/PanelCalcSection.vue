@@ -15,7 +15,7 @@ import type {
   WengineBuffDoc,
 } from '@/types/calculator'
 import type { DamageCalcPanelSnapshot, DamageCalcSchemePanelSnapshot, FlowBuffOverride } from '@/types/damageCalcHistory'
-import { applyAgentBaseToPanelStats, createDefaultExternalPanel, createEmptyAffixCounts, createEmptyAffixDriveDiscMainStats, createExternalPanelFromAgentBase, fillPanelStatsDefaults, type AffixCounts, type AffixDriveDiscMainStats, type PanelCalcMode, type PanelStats } from '@/types/calculatorPanel'
+import { createDefaultExternalPanel, createEmptyAffixCounts, createEmptyAffixDriveDiscMainStats, fillPanelStatsDefaults, type AffixCounts, type AffixDriveDiscMainStats, type PanelCalcMode, type PanelStats } from '@/types/calculatorPanel'
 import {
   panelOfSource,
   resolveActivePanel,
@@ -26,7 +26,7 @@ import {
   createEmptyBuffStatModifiers,
   createEmptyRefinementMods,
 } from '@/utils/calculatorUi'
-import { applyConvertPartialToExternalPanel, resolveBuffSelectionForSlot, type ConvertSlotPanels, type MultiSlotBuffSelection, type ResolvedEffectParameters } from '@/utils/panelBuffCalc'
+import { resolveBuffSelectionForSlot, type MultiSlotBuffSelection, type ResolvedEffectParameters } from '@/utils/panelBuffCalc'
 import { resolveSlotExternalPanel } from '@/utils/panelSourceResolution'
 
 import type { DamageCalcResult } from '@/utils/damageCalc'
@@ -91,7 +91,6 @@ const props = defineProps<{
    */
   slotPanels?: Record<string, AgentPanelSources>
   /** 转模增益角色局外面板（仅转模来源属性），key = agentId */
-  convertSlotPanels?: ConvertSlotPanels
   slotBuffSelections?: MultiSlotBuffSelection | null
   staggerPhase?: import('@/types/calculator').StaggerPhase
   /** 流程展开后的结算列表，来自 resolveFlow */
@@ -119,11 +118,6 @@ const extraGains = defineModel<ExtraBuffGain[]>('extraGains', { default: () => [
 const emit = defineEmits<{
   /** 只传变化的那些 agentId（补丁），页级按 key 合并。**当前组件内无 emit 点**，保留声明以对齐页级接线 */
   'update:slotPanels': [patch: Record<string, AgentPanelSources>]
-  /**
-   * 当前组件内已无 emit 点（换人自动刷新转模面板已删除——面板只有「确定导入」能写，
-   * 见 dev-docs/calculator/affixes/affix-calc-manual.md §1.2；旧数据经页级接线读回），保留声明以对齐页级接线。
-   */
-  'update:convertSlotPanels': [value: ConvertSlotPanels]
   'update:hitDamages': [value: Record<string, number>]
   'update:hitCalcResults': [value: Record<string, DamageCalcResult>]
 }>()
@@ -223,7 +217,7 @@ const resolvedActiveSlotPanels = computed<Record<string, PanelStats>>(() => {
 const isAffixMode = computed(() => props.calcMode === 'affix')
 
 /**
- * 当前角色**没有面板**（两份都没数据，也没有转模部分面板）。
+ * 当前角色**没有面板**（两份都没数据）。
  *
  * 这时计算拿到的是一份空面板（全 0）→ 不出伤害。给界面一句提示，别让人对着 0 猜
  * （「没点导入就没有面板」+「没有面板就没有伤害」= 所有者口径 2026-09-12）。
@@ -231,8 +225,7 @@ const isAffixMode = computed(() => props.calcMode === 'affix')
 const mainPanelMissing = computed(() => {
   const id = mainAgent.value?.id
   if (!id) return false
-  if (resolveActivePanel(props.slotPanels?.[id])) return false
-  return !props.convertSlotPanels?.[id]
+  return !resolveActivePanel(props.slotPanels?.[id])
 })
 
 const isMbMainAgent = computed(() => mainAgent.value?.profession === MB_PROFESSION)
@@ -254,7 +247,6 @@ const convertAttrDefaults = computed<Partial<Record<CharacterAttrKey, number>>>(
  *
  * 没有面板记录时给**空面板**（全 0），不给占位毕业面板、也不拿 live 编辑器顶替：
  * 没有面板就不该算出伤害（所有者口径 2026-09-12）。
- * 转模角色走 `convertSlotPanels`（转模面板维持现状，不属于「面板导入」那条线）。
  *
  * 解析顺序已收敛到 `utils/panelSourceResolution.ts`（计算链路收敛 Spec §2.1），
  * 这里只负责从响应式来源取值，不再维护第二份分支。
@@ -263,9 +255,8 @@ function resolveExternalPanelForSlotIndex(slotIndex: number): PanelStats {
   return resolveSlotExternalPanel({
     slotIndex,
     teamSlots: props.teamSlots,
-    // 来源已由 `resolvedActiveSlotPanels` 解完：这里只按「激活 → 转模部分 → 空」取
+    // 来源已由 `resolvedActiveSlotPanels` 解完：这里只按「激活 → 空」取
     activeSlotPanels: resolvedActiveSlotPanels.value,
-    convertSlotPanels: props.convertSlotPanels,
   })
 }
 
@@ -332,13 +323,6 @@ function getEventBuffPreviewInputs(slotIndex: number, hit: ResolvedHit, rowOverr
  * 凭空造一份会让用户以为面板已经配好，还会被当成真数据写盘。
  */
 
-function applyAgentBaseToExternalPanel(base: PanelStats | AgentBuffDoc['basePanel']) {
-  applyAgentBaseToPanelStats(externalPanel, base)
-}
-
-
-
-
 const slotBuffSelectionsSignature = computed(() =>
   JSON.stringify(props.slotBuffSelections ?? {}),
 )
@@ -403,12 +387,6 @@ watch(
         Object.assign(externalPanel, createDefaultExternalPanel(), savedAnomaly)
         return
       }
-      const savedConvert = props.convertSlotPanels?.[newId]
-      if (savedConvert && Object.keys(savedConvert).length > 0) {
-        applyAgentBaseToExternalPanel(mainAgent.value.basePanel)
-        applyConvertPartialToExternalPanel(savedConvert, externalPanel)
-        return
-      }
       // 没有任何存着的面板：保持空（不拿角色基础面板充数，界面提示去录入）
       return
     }
@@ -419,12 +397,6 @@ watch(
       return
     }
 
-    const savedConvert = props.convertSlotPanels?.[newId]
-    if (savedConvert && Object.keys(savedConvert).length > 0) {
-      Object.assign(externalPanel, createExternalPanelFromAgentBase(mainAgent.value.basePanel))
-      applyConvertPartialToExternalPanel(savedConvert, externalPanel)
-      return
-    }
 
     // 换到的人没有任何面板：清空，等用户去「导入」录入
     Object.assign(externalPanel, createDefaultExternalPanel())
@@ -456,8 +428,7 @@ const calculationContextInput = computed(() => ({
     buffSelection: resolveBuffSelectionForSlot(props.slotBuffSelections, mainSlotIndex.value),
     slotBuffSelections: props.slotBuffSelections,
     activeSlotPanels: resolvedActiveSlotPanels.value,
-    convertSlotPanels: props.convertSlotPanels,
-    // 非当前编辑槽位沿用本组件那份解析（激活面板 → 转模部分面板 → 空面板），
+    // 非当前编辑槽位沿用本组件那份解析（激活面板 → 空面板），
     // 与改造前逐位一致（引擎默认解析的回落不同，不能让它接管）
     hits: props.hits,
     triggerAnomalyAgentId: props.triggerAnomalyAgentId,
@@ -702,7 +673,6 @@ defineExpose({
     void slotExternalPanelsMap.value
     void resolvedActiveSlotPanels.value
     void props.slotPanels
-    void props.convertSlotPanels
     void extraGains.value
     void props.bangbooRefine
     void selectedBangboo.value.id

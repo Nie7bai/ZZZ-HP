@@ -21,7 +21,7 @@ test('普通属性的取值层从原文确定，未明示时读局内并提示�
   for (const [source, expected] of [['初始', 'external'], ['局外', 'external'], ['局内', 'final'], ['', 'final']]) {
     const [k] = parse('每100点' + source + '攻击力使暴击率提升1%，最多提升20%。')
     assert.deepEqual(summary(k.layerC), ['critRate', 'atk', expected, 0, 1, 20])
-    assert.equal(k.layerC.convert.defaultBase, null)
+    assert.equal(k.layerC.convert.defaultBase, undefined)
     assert.equal(k.reviewReasons.some((reason) => reason.includes('默认读取局内')), !source)
   }
   const [condition] = usable('若初始攻击力大于500点时，每100点攻击力会使暴击率提升1%。')
@@ -202,9 +202,9 @@ test('诊断只在同一快照内逐条配对，原本已严格命中的预测�
   const after = replay(snapshot)
   const audit = auditConversions(before, after)
   assert.equal(audit.total, 4)
-  assert.equal(audit.after['一致'], 1)
-  assert.equal(audit.after['仅默认输入值'], 1)
+  assert.equal(audit.after['一致'], 2)
+  assert.equal(audit.after['仅默认输入值'], undefined)
   assert.equal(audit.after['没有可配对的同属性转模'], 2)
-  assert.equal(after.all.matched, 1)
+  assert.equal(after.all.matched, 2)
   assert.throws(() => auditConversions({ ...before, snapshot: 'different' }, after), /快照/)
 })

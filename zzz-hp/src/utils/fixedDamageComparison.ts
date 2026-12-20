@@ -84,7 +84,6 @@ export function prepareFixedDamageComparison(
         for (const id of replacedWeaponEffects) {
           delete state.enabledIds[id]
           delete state.stacksByEffectId[id]
-          delete state.convertInputs[id]
           if (state.manualTouchedIds) delete state.manualTouchedIds[id]
         }
       }
@@ -132,7 +131,7 @@ export function prepareFixedDamageComparison(
         ...context, mainSlotIndex: index,
         skillContext: buildGenericPanelSkillContext({ element: agent?.element, staggerPhase: inputs.staggerPhase ?? 'stagger' }),
       })
-      mergeDefaultBuffSelectionIntoMulti(selections, index, effects, buildDefaultBuffSelection(effects, {}))
+      mergeDefaultBuffSelectionIntoMulti(selections, index, effects, buildDefaultBuffSelection(effects))
       syncTeamProfessionAutoEnabled(selections, index, effects, context.teamSlots, context.agents)
     })
     context.slotBuffSelections = selections
@@ -159,7 +158,6 @@ export function prepareFixedDamageComparison(
         disabledBlockIds: override.disabledBlockIds?.filter(id => !replacedWeaponBlocks.has(id)) ?? override.disabledBlockIds,
         disabledEffectIds: override.disabledEffectIds?.filter(id => !replacedWeaponEffects.has(id)) ?? override.disabledEffectIds,
         stacksByEffectId: removeReplacedValues(override.stacksByEffectId),
-        convertInputsByEffectId: removeReplacedValues(override.convertInputsByEffectId),
       } satisfies FlowBuffOverride
     }
   }

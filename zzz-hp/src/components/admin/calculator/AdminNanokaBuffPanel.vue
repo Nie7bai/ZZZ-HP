@@ -198,7 +198,7 @@ const FALLBACK_SLOT_OPTIONS: Record<string, string[]> = {
   duration: [NONE, UNABLE],
   object: ['当前招式', '装备者', '敌人', NONE, UNABLE],
   convertFrom: ['hp', 'atk', 'def', 'critRate', 'critDmg', 'mastery', 'anomalyControl', 'energyRegen', 'penRate', 'impact', 'pierce', 'level', UNABLE],
-  convertPanelSource: ['external', 'final', 'manual'],
+  convertPanelSource: ['external', 'final'],
 }
 
 const SLOT_ORDER = [
@@ -236,7 +236,6 @@ const SLOT_LABELS: Record<string, string> = {
   convertPanelSource: '取哪一层', // convert.panelSource
   convertRatio: '折算比例', // convert.ratioPercent
   convertInitialBase: '折算门槛',
-  convertDefaultBase: '默认输入值',
   convertCap: '上限', // convert.cap
 }
 
@@ -245,17 +244,15 @@ const CONVERT_SLOT_ORDER = [
   'convertPanelSource',
   'convertRatio',
   'convertInitialBase',
-  'convertDefaultBase',
   'convertCap',
 ] as const
 
 /** 转模槽位悬浮提示（后端 meta 优先，下面这份是兜底） */
 const FALLBACK_CONVERT_HINTS: Record<string, string> = {
   convertFrom: '读取属性：超过折算门槛的部分 × 折算比例 = 本条增益',
-  convertPanelSource: '取哪一层：进战外面板 / 最终面板 / 手动值',
+  convertPanelSource: '取哪一层：局外面板 / 局内转模前面板',
   convertRatio: '折算比例：百分数填法（150 = 150%）',
   convertInitialBase: '只有超出门槛的部分参与折算',
-  convertDefaultBase: '手动取值时的缺省输入，不从面板扣除',
   convertCap: '上限：折算结果的绝对值上限',
 }
 
@@ -282,7 +279,6 @@ const CONVERT_FROM_LABELS: Record<string, string> = {
 const CONVERT_PANEL_SOURCE_LABELS: Record<string, string> = {
   external: '进战外面板',
   final: '最终面板',
-  manual: '手动值',
 }
 
 function optionsOf(slotId: string): string[] {
@@ -350,7 +346,7 @@ function isEmptyKeywordSkillSlot(row: KeywordRow): boolean {
 }
 
 /** 数字槽位（渲染成 `type=number`，不走下拉） */
-const NUMBER_SLOT_IDS = ['value', 'convertRatio', 'convertInitialBase', 'convertDefaultBase', 'convertCap']
+const NUMBER_SLOT_IDS = ['value', 'convertRatio', 'convertInitialBase', 'convertCap']
 
 /** 单值文本槽位（下拉 / 输入框直接写回 `row.slots[id]`） */
 const SINGLE_TEXT_SLOT_IDS = ['stat', 'action', 'unit', 'target', 'scope', 'stacks', 'enabledDefault']
@@ -1698,7 +1694,7 @@ let keywordTop = 0
 const review = computed(() => visibleItems.value.flatMap(item =>
   keywordSentences(item).map((sentence, index) => {
     const entries = rowsForSentence(item.slot, sentence.sentenceIndex)
-    const attention = entries.some(row => !row.anchors.ok || row.blocked || row.conflicts.length
+    const attention = entries.some(row => !row.anchors.ok || row.blocked || row.reviewReasons.length || row.conflicts.length
       || row.unableSlots.some(isHardUnable))
     return {
       item, sentence, entries, attention, first: index === 0,

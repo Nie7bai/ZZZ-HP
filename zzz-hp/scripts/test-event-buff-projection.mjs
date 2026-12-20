@@ -381,9 +381,9 @@ console.log('== K4 配置参数路径（未启用也能解析；基数与折算�
   const effectId = fixture.items.find((item) => item.effect.id.endsWith('manual-convert')).effect.id
   const params = resolveConfigurationParameters(fixture.context, hit, 0)
   const shared = params[effectId]
-  check('K4 手动转模：配置基数 = defaultBase 1000', near(shared?.convertBase?.value ?? -1, 1000),
+  check('K4 旧手动转模取面板 1000', near(shared?.convertBase?.value ?? -1, 1000),
     JSON.stringify(shared))
-  check('K4 手动转模：配置折算值 = 100（不是基数）', near(shared?.amount ?? -1, 100), String(shared?.amount))
+  check('K4 实际面板：配置折算值 = 100（不是基数）', near(shared?.amount ?? -1, 100), String(shared?.amount))
 
   // 未启用：事件侧不产生贡献，但配置参数照样可解析
   const disabled = evaluateSkillFlowHit(fixture.context, null, {
@@ -529,7 +529,7 @@ console.log('== K4 真实 SFC 输入模型（行级弹窗读共享参数） ==')
     check('K4 能绑定弹窗真实函数', false, String(error?.message ?? error))
   }
   if (model) {
-    check('K4 弹窗输入框基数读共享 convertBase（2500，不是 UI 自算）', model.convertBaseModel(item) === 2500,
+    check('K4 弹窗只读基数读共享 convertBase（2500，不是 UI 自算）', model.convertBaseModel(item) === 2500,
       String(model.convertBaseModel(item)))
     check('K4 弹窗结果文本读 summary.amount（250）',
       model.effectResultText(item).includes('250'), model.effectResultText(item))
@@ -584,8 +584,8 @@ console.log('== K4 真实 SFC 输入模型（行级弹窗读共享参数） ==')
     ...dh,
     buffOverride: { disabledEffectIds: [did] },
   }, 0)
-  check('K4 行级禁用后配置参数仍在（基数 800）',
-    near(preview.configurationParameters?.[did]?.convertBase?.value ?? -1, 800),
+  check('K4 行级禁用后配置读面板 1000，忽略旧默认 800',
+    near(preview.configurationParameters?.[did]?.convertBase?.value ?? -1, 1000),
     JSON.stringify(preview.configurationParameters?.[did]))
   // 不可结算：异常事件的触发者在队伍里不存在 → 正式求值返回 null，只给配置参数
   const { fixture: anomalyFixture, hit: anomalyHit } = k1Fixture('ordinary')

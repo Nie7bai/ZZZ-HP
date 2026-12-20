@@ -106,10 +106,10 @@ console.log('\n[2] extra 专属控件只在 extra 模式出现')
   )
   const sourceSlotBlock = linesAround('<span>来源槽位</span>', 8, 4)
   check(
-    '「来源槽位」被 isExtraMode 关住且要求非 manual 来源',
+    '「来源槽位」只在额外增益中显示，所有转模均可选来源槽位',
     !!sourceSlotBlock &&
       sourceSlotBlock.includes('v-if="isExtraMode') &&
-      sourceSlotBlock.includes("!== 'manual'"),
+      !sourceSlotBlock.includes("manual"),
     sourceSlotBlock ? '' : '未取到片段',
   )
 

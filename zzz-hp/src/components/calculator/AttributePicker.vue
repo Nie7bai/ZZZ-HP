@@ -16,8 +16,7 @@ const props = defineProps<{
 const emit = defineEmits<{ pick: [id: string]; custom: []; convert: [id: string, source: ConvertPanelSource] }>()
 const selected = computed(() => props.groups.find(group => group.options.some(o => o.id === props.modelValue)))
 const current = computed(() => selected.value?.options.find(o => o.id === props.modelValue))
-const manual = { id: 'manual', label: '自行设置', source: 'manual' } as const
-const timings = computed(() => props.convertSource ? [...attributeTimings, manual] : attributeTimings)
+const timings = computed(() => attributeTimings)
 const selectedTiming = computed(() => props.convertSource
   ? timings.value.find(t => t.source === props.convertSource)?.id ?? 'panel'
   : attributeTiming(props.modelValue))
@@ -29,7 +28,7 @@ const displayLabel = computed(() => {
   return prefix && !label.startsWith(prefix) ? [prefix, label].join(' · ') : label
 })
 const timing = ref(selectedTiming.value)
-const visibleGroups = computed(() => props.convertSource || timing.value === 'manual'
+const visibleGroups = computed(() => props.convertSource
   ? props.groups : groupsForTiming(props.groups, timing.value))
 const dialog = ref<HTMLDialogElement>()
 const search = ref<HTMLInputElement>()
