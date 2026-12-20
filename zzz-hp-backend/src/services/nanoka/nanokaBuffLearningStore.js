@@ -142,5 +142,12 @@ export function createLearningStore({ directory, singleWriter, validate, beforeR
     })
   }
 
-  return { load, commit, recover }
+  // 和启停、撤销共用同一队列。确认在检查有效版本后直到正式操作结束都不穿插学习变更。
+  // 只读预览和确认均不创建目录、文件或学习事件。
+  function withCurrent(operation) {
+    const work = queue.then(operation)
+    queue = work.catch(() => {})
+    return work
+  }
+  return { load, commit, recover, withCurrent }
 }

@@ -4,6 +4,7 @@ import { formatSkillTargetBracket, normalizeBuffEffect } from '@/utils/buffEffec
 
 /** 关键字负责来源与解析，效果草稿沿用正式库的 BuffEffect / BuffEffectBlock。 */
 export interface NanokaDraftKeyword {
+  learning?: NanokaApplyRow['learning']
   key: string
   itemSlot: string
   itemSlotLabel: string
@@ -147,6 +148,7 @@ export function nanokaDraftApplyRows(kind: NanokaBuffKind, slots: NanokaDraftSlo
     if (row && (row.blocked || !row.recorded || !row.anchors.ok || row.anchors.pendingTargets?.length)) return []
     return [{
       key: effect.id,
+      ...(row?.learning ? { learning: row.learning } : {}),
       slot: row?.itemSlot ?? `manual-${slot}`,
       slotLabel: row?.itemSlotLabel ?? (slot === 'fixed' ? '基础效果' : kind === 'agent' ? `${slot} 影` : `精炼 ${Number(slot) + 1}`),
       source: slot === 'fixed' ? 'fixed' : row?.source ?? (kind === 'agent' ? 'talent' : 'refinement'),

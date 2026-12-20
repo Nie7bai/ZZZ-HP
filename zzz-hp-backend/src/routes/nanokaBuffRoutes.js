@@ -29,6 +29,9 @@ router.post('/learning/suggest', requireAdmin, learningHandler('suggest'))
 router.post('/learning/feedback', requireAdmin, learningHandler('feedback'))
 router.post('/learning/revoke', requireAdmin, learningHandler('revoke'))
 router.post('/learning/review', requireAdmin, learningHandler('review'))
+router.post('/learning/validate', requireAdmin, learningHandler('validate'))
+router.post('/learning/release', requireAdmin, learningHandler('release'))
+router.post('/learning/prefill', requireAdmin, learningHandler('prefill'))
 router.post('/learning/recover', requireAdmin, learningHandler('recover'))
 
 export default router

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NanokaBuffValidation from './NanokaBuffValidation.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { nanokaLearning, NanokaBuffsApiError, type NanokaBuffItem, type NanokaBuffKind,
   type NanokaEvidence, type NanokaReviewBatch, type NanokaSuggestions } from '@/api/nanokaBuffs'
@@ -25,7 +26,8 @@ const entry = computed(() => batch.value?.entries.find((e) => e.key === entryKey
 const verdict = ref('暂缓')
 const action = ref<'correct' | 'miss' | 'false' | 'special'>('correct')
 const actionLabels: Record<string, string> = { correct: '确认纠正', miss: '补录漏提', false: '标记误提',
-  special: '特殊处理', revoke: '撤销', review: '复核' }
+  special: '特殊处理', revoke: '撤销', review: '复核', validate: '独立验收', release: '规则版本',
+  enable: '启用', disable: '停用', rollback: '回退', close: '全部关闭' }
 const numberLabels: Record<string, string> = {
   amount: '数值', duration: '持续或间隔', name: '名称', count: '次数', layer: '层数', maxStacks: '层数上限',
   multiplier: '倍率', threshold: '门槛', step: '步长', cap: '上限', resource: '资源',
@@ -49,6 +51,7 @@ const available = computed(() => {
   if (!target) return []
   const key = target.source === 'fixed' ? 'fixed' : String(target.containerIndex ?? 0)
   return (props.draft[key] ?? []).flatMap((block) => block.effects).filter((effect) => {
+    if (props.rows.some((r) => r.learning && r.key === effect.origin)) return false
     if (action.value === 'special') return true
     if (action.value === 'miss') {
       const linked = props.rows.find((r) => r.key === effect.origin)
@@ -109,7 +112,7 @@ function sourcePayload() {
     before: sourceRows.value.map((r) => project(r.prediction!, duplicate.value ? r.key : r.identity)) }
 }
 
-type Operation = 'feedback' | 'review' | 'revoke' | 'recover'
+type Operation = 'feedback' | 'review' | 'revoke' | 'recover' | 'validate' | 'release'
 interface Attempt { op: Operation; data: Record<string, unknown>; stamp: string; rejectKey?: string }
 const retry = ref<Attempt | null>(null)
 
@@ -314,11 +317,13 @@ function recover() {
         <div class="actions">
           <select v-model="entryKey" aria-label="复核项目">
             <option v-for="e in batch.entries" :key="e.key" :value="e.key">
-              {{ e.review?.verdict || '待核' }} · {{ e.reason }} · {{ batch.fields[e.field ?? ''] }} {{ e.scope?.[1] }} · {{ e.affected }} 个对象
+              {{ blind ? '待盲评' : e.review?.verdict || '待核' }} · {{ blind ? '' : e.reason }} · {{ batch.fields[e.field ?? ''] }} {{ e.scope?.[1] }} · {{ e.affected }} 个对象
             </option>
           </select>
           <label><input v-model="blind" type="checkbox" />先隐藏预测</label>
         </div>
+        <NanokaBuffValidation v-if="batch.cards" :batch="batch" :entry-key="entryKey" :blind="blind"
+          :busy="saving || busy || !!retry" @send="(op, input) => submit(op, input)" />
         <div v-if="entry">
           <p>{{ entry.reason }} · {{ entry.sources }} 个来源 · {{ entry.version.slice(0, 10) }}</p>
           <p v-if="!blind && entry.field">{{ batch.fields[entry.field] }} · {{ entry.alternatives?.join(' / ') }}
@@ -330,7 +335,7 @@ function recover() {
             反例 · {{ ex.name }} · {{ ex.context }} <span v-if="!blind">{{ evidenceText(ex) }} · {{ ex.reason }}</span>
           </p>
           <p v-if="entry.review">{{ entry.review.verdict }} · {{ entry.review.reason }}</p>
-          <div v-if="batch.writable" class="actions">
+          <div v-if="batch.writable && !blind" class="actions">
             <select v-model="verdict" aria-label="复核结论">
               <option v-for="v in ['暂缓', '通过', '缩小范围', '旧标签疑点', '特殊处理']" :key="v">{{ v }}</option>
             </select>
@@ -342,7 +347,7 @@ function recover() {
         <details>
           <summary>反馈与复核记录（{{ batch.history.length }}）</summary>
           <p v-for="e in batch.history" :key="e.id">
-            {{ e.archived ? '仅存档 · ' : '' }}{{ actionLabels[e.action] }} {{ e.name }} · {{ e.slot }} {{ e.fragment }}
+            {{ e.archived ? '仅存档 · ' : '' }}{{ actionLabels[e.action] }} {{ actionLabels[e.mode ?? ''] }} {{ e.name }} · {{ e.slot }} {{ e.fragment }}
             {{ e.fields?.map((f) => batch?.fields[f] ?? f).join('、') }} {{ e.verdict }} {{ e.reason }} · {{ e.time }}
             <button v-if="e.active && batch.writable" type="button" :disabled="saving || !!retry"
               @click="submit('revoke', { target: e.id })">撤销证据</button>

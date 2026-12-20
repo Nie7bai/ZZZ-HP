@@ -1,3 +1,5 @@
+import { createPreviewGuard, prefillBatch } from './nanokaBuffPrefill.js'
+import { releaseChange, sourceAddress, unrestricted, validateCandidate, validationCatalog } from './nanokaBuffValidation.js'
 import { readFile } from 'node:fs/promises'
 import { normalizeNewBuffSkillTarget } from '../../shared/skillTargets.js'
 import { digest, sourceDocument } from './nanokaBuffSamples.js'
@@ -94,6 +96,13 @@ function feedback(input) {
 function validEvent(e) {
   if (!isId(e?.id) || !string(e.model) || !string(e.hash) || !string(e.time) || e.actor !== 'admin') return false
   if (e.action === 'revoke') return isId(e.target)
+  if (e.action === 'release') return ['enable', 'disable', 'rollback', 'close'].includes(e.mode) &&
+    string(e.reason, 500) && Array.isArray(e.choices) && e.choices.every((c) =>
+      string(c.target) && string(c.slot) && isId(c.validation))
+  if (e.action === 'validate') return string(e.target) && string(e.ruleVersion) && string(e.slot) &&
+    string(e.basis) && Array.isArray(e.votes) && e.votes.length >= 3 &&
+    Array.isArray(e.cases) && e.cases.every((c) => string(c.doc?.raw, 1500) && string(c.doc.objectId) &&
+      string(c.doc.name) && string(c.origin) && string(c.reason, 500)) && typeof e.report?.passed === 'boolean'
   if (e.action === 'review') return string(e.target) && string(e.ruleVersion) && verdicts.includes(e.verdict) && string(e.reason, 500)
   feedback(e)
   return true
@@ -105,6 +114,7 @@ async function loadSnapshot() {
 }
 
 export function createLearningService({ directory, singleWriter, snapshot = loadSnapshot, beforeReplace } = {}) {
+  const previews = createPreviewGuard()
   const store = createLearningStore({ directory, singleWriter, beforeReplace, validate: validEvent })
   let scan
   let cached
@@ -118,13 +128,14 @@ export function createLearningService({ directory, singleWriter, snapshot = load
     const state = await store.load()
     const data = await catalog()
     if (cached?.revision !== state.revision) {
-      cached = { revision: state.revision, index: buildLearningIndex(data, state.events) }
+      const index = buildLearningIndex(data, state.events)
+      cached = { revision: state.revision, index, catalog: validationCatalog(index) }
     }
     const index = cached.index
     const { writable, message, revision, degraded, recovery } = state
     const meta = { writable, message, revision, degraded, recovery, version: index.version, source: data.snapshot,
       groups: data.grouping.groups, ruleVersion: RULE_VERSION, automatic: false, fields: FIELDS }
-    return { index, meta }
+    return { index, meta, releases: cached.catalog }
   }
 
   async function query(input) {
@@ -141,24 +152,67 @@ export function createLearningService({ directory, singleWriter, snapshot = load
   }
 
   async function batch() {
-    const { index, meta } = await read()
+    const { index, meta, releases } = await read()
     const active = new Set(index.active.map((e) => e.id))
     const history = index.events.map((e) => ({
-      id: e.id, time: e.time, action: e.action, target: e.target, fields: e.fields,
+      id: e.id, time: e.time, action: e.action, target: e.target, fields: e.fields, mode: e.mode,
       name: e.doc?.name, slot: e.doc?.slot, fragment: e.fragment, reason: e.reason, verdict: e.verdict,
       active: active.has(e.id), archived: Boolean(e.archived), model: e.model, ruleVersion: e.ruleVersion,
     })).reverse()
-    return { ...meta, history, entries: reviewBatch(index) }
+    return { ...meta, history, entries: reviewBatch(index), cards: releases.cards,
+      suspended: releases.suspended, impacts: previews.impacts(releases), enabled: releases.active.size }
+  }
+
+  async function prefill(input) {
+    const { releases, meta } = await read()
+    return { ...meta, predictions: meta.writable ? prefillBatch(releases, input) : [] }
+  }
+
+  function withApply(input, run) {
+    return store.withCurrent(async () => {
+      const { releases, meta } = await read()
+      if (!meta.writable) throw new LearningError('学习资料不可用，无法核对预填。请保留草稿后重新预览', 409)
+      return previews.apply(releases, input, run)
+    })
   }
 
   async function change(type, input) {
     checked(isId(input.id) && string(input.revision) && string(input.version), '请求编号或版本缺失')
     const data = await catalog()
     const hash = digest([type, input])
+    // 只有显式验收才加载实际的再次解析和预览规划函数，均不执行持久化。
+    const planner = type === 'validate' ? await import('../nanokaBuffService.js') : null
     return store.commit({ id: input.id, revision: input.revision, hash }, (events) => {
       const index = buildLearningIndex(data, events)
       if (index.version !== input.version) throw new LearningError('候选版本已变化，请重新核对', 409)
+      const event = record(index)
+      if (type !== 'release' && events.some((e) => e.action === 'release')) {
+        // 将失效事实写入同一事件。后续撤销反例或重新批准，也不能自动恢复旧版。
+        const next = buildLearningIndex(data, [...events, { ...event, id: input.id }])
+        const current = validationCatalog(next).active
+        event.invalidates = [...validationCatalog(index).active].filter(([key]) => !current.has(key))
+          .map(([key, grant]) => [key, grant.epoch])
+      }
+      return event
+    })
+
+    function record(index) {
       const common = { model: index.version, snapshot: data.snapshot, parser: RULE_VERSION }
+      if (type === 'release') return { ...common, ...releaseChange(index, input) }
+      if (type === 'validate') return { ...common, ...validateCandidate(index, input, (doc, keyword) => {
+        const key = 'standalone'
+        const merge = planner.smartMergeParse({ rows: [{ key, effect: {}, dirty: {} }], keywords: [{ ...keyword, key }] })
+        const parsed = merge.rows[0]?.effect
+        if (merge.blocked || merge.conflicts.length || merge.rows.length !== 1 || !unrestricted(parsed)) return false
+        const plan = planner.planBuffApply({ kind: doc.kind, local: {}, rows: [{
+          key, slot: doc.slot, ...sourceAddress(doc), rawText: doc.raw, effect: { ...parsed, id: key },
+          block: { id: 'test', name: '原文', note: doc.raw, enabledDefault: true },
+        }] })
+        const group = plan.groups[0]
+        const result = group?.blocks[0]?.effects[0]
+        return group?.ok && group.added === 1 && !plan.failed && unrestricted(result) &&
+          ['stat', 'kind', 'value', 'applyTarget'].every((f) => result[f] === keyword.layerC[f])
+      }) }
       if (type === 'review') {
         const item = reviewBatch(index).find((r) => r.key === input.target)
         if (!item || item.version !== input.ruleVersion) throw new LearningError('复核对象已变化', 409)
@@ -174,9 +228,9 @@ export function createLearningService({ directory, singleWriter, snapshot = load
       const result = feedback(input)
       checked(sourceDocument(result.doc).version === input.sourceVersion, '原文版本变化，请重新核对')
       return { ...common, ...result }
-    })
+    }
   }
-  return { query, batch, change, recover: store.recover, status: async () => (await read()).meta }
+  return { query, batch, change, prefill, withApply, recover: store.recover, status: async () => (await read()).meta }
 }
 
 let instance

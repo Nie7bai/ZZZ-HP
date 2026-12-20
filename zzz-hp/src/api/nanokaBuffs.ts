@@ -304,6 +304,7 @@ export interface NanokaParseResult {
 
 /** `POST /apply` 提交的一行 = 一条最终效果；可携带来源关键字和明确的效果块。 */
 export interface NanokaApplyRow {
+  learning?: NanokaPrefillProof
   key: string
   slot: string
   slotLabel: string
@@ -359,6 +360,7 @@ export interface NanokaApplySkillDetail {
 }
 
 export interface NanokaApplyResult {
+  learningPreview?: string
   kind: NanokaBuffKind
   id: string
   name: string
@@ -496,6 +498,7 @@ export async function parseNanokaBuffs(payload: {
 
 /** 写入：只写确认过的行（`dryRun: true` 只算不写） */
 export async function applyNanokaBuffs(payload: {
+  learningPreview?: string
   kind: NanokaBuffKind
   id: string
   rows: NanokaApplyRow[]
@@ -615,13 +618,52 @@ export interface NanokaSuggestions extends NanokaLearningMeta {
   warnings: string[]
   numbers: { start: number; end: number; role: string; value: number; unit: string }[]
 }
+export interface NanokaPrefillProof {
+  epoch: string
+  validation: string
+  rule: string
+  basis: string
+  version: string
+  source: string
+  name: string
+  terms: [string, string]
+}
+export interface NanokaPrefillResult extends NanokaLearningMeta {
+  predictions: { slot: string; keyword: NanokaKeywordEffect; proof: NanokaPrefillProof }[]
+}
+interface NanokaFixedScores {
+  expected: number; correct: number; wrong: number; missing: number; pending: number; exact: number; net: number
+  precision: number | null; recall: number | null; fieldRate: number | null; blockRate: number | null; edits: number
+}
+export interface NanokaValidation {
+  id: string
+  time: string
+  enabled: boolean
+  eligible: boolean
+  rollback: boolean
+  stale: boolean
+  report: {
+    passed: boolean; positives: number; negatives: number; before: NanokaFixedScores; after: NanokaFixedScores
+    boundary: { risk: string; passed: boolean }[]
+    changes: { object: string; change: string; through: boolean; passed: boolean }[]
+    changed: string[]
+    regressions: string[]
+  }
+}
 export interface NanokaReviewBatch extends NanokaLearningMeta {
+  enabled: number
+  suspended: string[]
+  impacts: { object: string; slot: string; validation: string; stat: string; time: string; confirmed: boolean; invalid: boolean }[]
+  cards: {
+    key: string; field: string; version: string; slot: string; scope: (string | number | null)[]
+    sources: number; verified: number; status: string; ready: boolean; approved: boolean; history: NanokaValidation[]
+  }[]
   entries: NanokaRelation[]
-  history: { id: string; name?: string; slot?: string; fragment?: string; action: string;
+  history: { id: string; name?: string; slot?: string; fragment?: string; action: string; mode?: string;
     fields?: string[]; reason?: string; verdict?: string; active: boolean; archived: boolean; time: string }[]
 }
 export async function nanokaLearning<T>(
-  operation: 'batch' | 'suggest' | 'feedback' | 'review' | 'revoke' | 'recover',
+  operation: 'batch' | 'suggest' | 'feedback' | 'review' | 'revoke' | 'recover' | 'prefill' | 'validate' | 'release',
   payload?: object,
 ) {
   const response = await requestApi<T>('/api/admin/nanoka-buffs/learning/' + operation,

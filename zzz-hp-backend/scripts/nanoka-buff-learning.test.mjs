@@ -158,6 +158,6 @@ test('快照归纳的回能门槛和比例用于新原文，数值不能照抄�
 
 test('全部学习操作复用管理员鉴权，不挂接正式写入路由', () => {
   const layers = router.stack.filter((r) => r.route.path.startsWith('/learning/'))
-  assert.equal(layers.length, 7)
+  assert.equal(layers.length, 10)
   for (const item of layers) assert.equal(item.route.stack[0].handle, requireAdmin)
 })

@@ -100,8 +100,8 @@ export async function parseNanokaBuffsHandler(req, res) {
 /** POST /api/admin/nanoka-buffs/apply —— 按槽位下标写入（`dryRun` 只算不写） */
 export async function applyNanokaBuffsHandler(req, res) {
   try {
-    const { kind, id, rows, dryRun } = req.body ?? {}
-    const data = await applyBuffItems({ kind, id, rows, dryRun: dryRun === true })
+    const { kind, id, rows, dryRun, learningPreview } = req.body ?? {}
+    const data = await applyBuffItems({ kind, id, rows, dryRun: dryRun === true, learningPreview })
     const head = `${KIND_LABELS[data.kind] ?? data.kind}「${data.name || data.id}」`
     let message = data.dryRun
       ? `${head}：预览（未写入）——将新增 ${data.updated} 条 / 重复跳过 ${data.skipped} / 失败 ${data.failed}`
@@ -109,6 +109,7 @@ export async function applyNanokaBuffsHandler(req, res) {
     if (data.writeError) message = `${head}：写库失败 —— ${data.writeError}`
     return success(res, data, message)
   } catch (err) {
+    if (err.status === 409) return fail(res, err.message, 409, { affected: err.affected ?? [] })
     return fail(res, err.message || '增益写入失败', 400, { error: err.message })
   }
 }

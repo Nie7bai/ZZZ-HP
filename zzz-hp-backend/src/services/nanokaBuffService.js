@@ -1266,7 +1266,15 @@ export async function simplifyBuffTexts({ kind, nanokaId, items = [], corePassiv
  *
  * `rows` 是阶段二确认过的最终效果行；新版调用携带明确的 block，可由一个来源拆分出多条。
  */
-export async function applyBuffItems({ kind, id, rows = [], dryRun = false } = {}) {
+export async function applyBuffItems(input = {}) {
+  if (input.learningPreview != null || input.rows?.some?.((row) => row?.learning !== undefined)) {
+    const { learningService } = await import('./nanoka/nanokaBuffLearningService.js')
+    return learningService().withApply(input, (verify) => applyWithPlan(input, verify))
+  }
+  return applyWithPlan(input)
+}
+
+async function applyWithPlan({ kind, id, rows = [], dryRun = false }, verify) {
   const normalizedKind = kind === 'wengine' ? 'wengine' : kind === 'agent' ? 'agent' : ''
   if (!normalizedKind) throw new Error(`未知的增益来源类型：${kind ?? '(空)'}`)
   const localId = String(id ?? '').trim()
@@ -1286,6 +1294,7 @@ export async function applyBuffItems({ kind, id, rows = [], dryRun = false } = {
     row.effect.skillTargets.some((target) => target?.kind === 'skill')))
   const skills = needsSkills ? await listSkills() : []
   const plan = planBuffApply({ kind: normalizedKind, local, rows, skills })
+  verify?.(local, plan)
 
   const result = {
     kind: normalizedKind,

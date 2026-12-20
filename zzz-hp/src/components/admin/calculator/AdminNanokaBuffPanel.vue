@@ -4,6 +4,8 @@ import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import {
   applyNanokaBuffs,
+  nanokaLearning,
+  type NanokaPrefillResult,
   extractNanokaBuffs,
   fetchNanokaEmptyTargets,
   fetchNanokaRules,
@@ -34,6 +36,7 @@ import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useMaskClose } from '@/composables/useMaskClose'
 import { clearAdminAuthenticated } from '@/utils/adminAuth'
 import NanokaBuffLearning from './NanokaBuffLearning.vue'
+import { availableForPrefill, prefillRows, stalePrefill } from '@/utils/nanokaBuffPrefill'
 import { predictionIdentity, reconcileKeywords, type LinkedKeyword } from '@/utils/nanokaBuffSource'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
 import AdminBuffSkillTargets from '@/components/admin/calculator/AdminBuffSkillTargets.vue'
@@ -143,7 +146,9 @@ const extracting = ref(false)
 const simplifying = ref(false)
 const parsing = ref(false)
 const writing = ref(false)
-const busy = computed(() => fetching.value || extracting.value || simplifying.value || parsing.value || writing.value)
+const filling = ref(false)
+const byLearning = computed(() => rows.value.filter((r) => r.learning && r.included))
+const busy = computed(() => filling.value || fetching.value || extracting.value || simplifying.value || parsing.value || writing.value)
 
 const message = ref('')
 const messageKind = ref<'ok' | 'err'>('ok')
@@ -463,7 +468,12 @@ function isHardUnable(slotId: string): boolean {
 
 /** 左侧主视图只显示**产出过关键字**的句子（用户 2026-10-16） */
 function keywordSentences(item: NanokaBuffItem): NanokaBuffSentence[] {
-  return (item.sentences ?? []).filter((sentence) => sentence.hasKeywords)
+  return (item.sentences ?? []).filter((sentence) => hasKeywords(item, sentence))
+}
+
+function hasKeywords(item: NanokaBuffItem, sentence: NanokaBuffSentence) {
+  return sentence.hasKeywords || rowsForSentence(item.slot, sentence.sentenceIndex)
+    .some((row) => row.included && !row.needsReview && row.gain)
 }
 
 /** 某句（某来源块内）的关键字行 —— 左右按句配对 */
@@ -687,9 +697,9 @@ const wasteBlocks = computed<WasteBlockRow[]>(() => {
   for (const item of items.value) {
     // **整块 0 条关键字 → 直接不显示**（既不在主视图、也不在废原文区）：
     // 例「招式文本（支援技）· 快速支援：急救」整块都是机制描述，一条增益都产不出。
-    if (!(item.sentences ?? []).some((sentence) => sentence.hasKeywords)) continue
+    if (!keywordSentences(item).length) continue
     const wasteSentences = (item.sentences ?? [])
-      .filter((sentence) => !sentence.hasKeywords)
+      .filter((sentence) => !hasKeywords(item, sentence))
       .map((sentence) => ({
         sentenceIndex: sentence.sentenceIndex,
         text: sentence.rawSentence,
@@ -811,6 +821,58 @@ function toRow(effect: NanokaKeywordEffect, item: NanokaBuffItem): KeywordRow {
   }
 }
 
+async function prefill() {
+  if (busy.value || !selectedId.value) return
+  const candidates = availableForPrefill(items.value, rows.value, draftSlots.value)
+  const original = new Map(candidates.map((i) => [i.slot, i.rawText]))
+  const identity = owner.value
+  filling.value = true
+  try {
+    const result = await nanokaLearning<NanokaPrefillResult>('prefill', {
+      kind: kind.value, objectId: selectedId.value, name: localName.value || selectedLocal.value?.name,
+      items: candidates.map((i) => ({ slot: i.slot, raw: i.rawText })),
+    })
+    if (owner.value !== identity) return
+    const extra = prefillRows(original, result, items.value, rows.value, draftSlots.value, removedPredictions, toRow)
+    if (extra.length) {
+      // 仅追加独立新块，不能用自动更新其它行的方式覆盖编辑器中的未提交值。
+      const additions = createNanokaBuffDraft(kind.value, extra)
+      for (const [slot, blocks] of Object.entries(additions)) {
+        const existing = (draftSlots.value[slot] ??= [])
+        existing.push(...blocks)
+      }
+      rows.value.push(...extra)
+    }
+    messageKind.value = 'ok'
+    message.value = extra.length ? '已预填 ' + extra.length + ' 条漏提，仍需到阶段二核对。'
+      : result.message || '本批没有可安全补齐的已启用关系，草稿未变。'
+  } catch (err) {
+    handleError(err, '预填不可用，手工录入仍可用')
+  } finally { filling.value = false }
+}
+
+function manualReview(row: KeywordRow) {
+  if (busy.value || !window.confirm('确认已手动核实这条效果及其全部拆分项？后续按手工编辑处理。')) return
+  rememberDraft()
+  row.learning = undefined
+  row.keywordRevision++
+  row.keywordDirty = false
+  row.needsReview = false
+  row.blocked = false
+  writePlan.value = null
+  confirmVisible.value = false
+}
+
+function keepFixedBatch(previous: KeywordRow[], fresh: KeywordRow[]) {
+  // 同一批次重算不换规则。旧原文不再对应时仍交给 reconcileKeywords 保护手工修改。
+  for (const row of previous) {
+    if (row.learning && row.included && !row.needsReview && !fresh.some((r) => r.itemSlot === row.itemSlot) &&
+        items.value.some((i) => i.slot === row.itemSlot && !i.effects.length && i.rawText === row.rawText)) {
+      fresh.push(row)
+    }
+  }
+}
+
 function applyExtractResult(result: NanokaExtractResult) {
   const saved = parked.get(owner.value)
   if (saved) {
@@ -826,6 +888,7 @@ function applyExtractResult(result: NanokaExtractResult) {
   const fresh = result.items.flatMap((item) => item.effects.map((effect) => toRow(effect, item)))
   if (rows.value.length || Object.keys(draftSlots.value).length) {
     rememberDraft()
+    keepFixedBatch(rows.value, fresh)
     rows.value = reconcileKeywords(rows.value, fresh, draftSlots.value, removedPredictions)
     refreshNanokaBuffDraft(kind.value, draftSlots.value, rows.value)
   } else {
@@ -1078,6 +1141,7 @@ function mergeSimplified(
   rememberDraft()
   const previous = rows.value.filter((row) => row.itemKey === slot)
   const incoming = simplified.effects.map((effect) => toRow(effect, item))
+  keepFixedBatch(previous, incoming)
   const reconciled = reconcileKeywords(previous, incoming, draftSlots.value, removedPredictions)
   rows.value = [...rows.value.filter((row) => row.itemKey !== slot), ...reconciled]
   refreshNanokaBuffDraft(kind.value, draftSlots.value, rows.value)
@@ -1514,6 +1578,12 @@ watch(draftSlots, () => {
   writeMessage.value = ''
   confirmVisible.value = false
 }, { deep: true })
+watch(() => items.value.map((item) => item.rawText), () => {
+  if (byLearning.value.length) {
+    writePlan.value = null
+    confirmVisible.value = false
+  }
+})
 watch(owner, (_, previous) => {
   if (items.value.length) {
     rememberDraft()
@@ -1537,6 +1607,13 @@ async function runApply(dryRun: boolean) {
     return
   }
   rememberDraft()
+  const stale = stalePrefill(items.value, rows.value)
+  if (stale) {
+    messageKind.value = 'err'
+    message.value = stale.itemSlotLabel + '原文已变化，请重新化简或核实后转为手动。'
+    confirmVisible.value = false
+    return
+  }
   const validation = Object.values(draftSlots.value).flatMap((blocks) => validateEffectGroups(blocks).errors)
   if (validation.length || conflictRows.value.some((row) => row.conflicts.length)) {
     messageKind.value = 'err'
@@ -1556,6 +1633,7 @@ async function runApply(dryRun: boolean) {
       id: selectedId.value,
       rows: buildApplyRows(),
       dryRun,
+      learningPreview: dryRun ? undefined : writePlan.value?.learningPreview,
     })
     writePlan.value = result
     const labelByKey = new Map<string, string>()
@@ -1579,6 +1657,10 @@ async function runApply(dryRun: boolean) {
       }
     }
   } catch (err) {
+    if (byLearning.value.length) {
+      confirmVisible.value = false
+      writePlan.value = null
+    }
     handleError(err, '写入失败')
   } finally {
     writing.value = false
@@ -1675,6 +1757,16 @@ const wasteCount = computed(() =>
       <button type="button" class="secondary-btn" @click="openRules">解析规则</button>
     </div>
 
+    <div v-if="items.length" class="nbf-toolbar">
+      <button type="button" class="secondary-btn" :disabled="busy" @click="prefill">按已启用规则补齐漏提</button>
+      <span v-if="filling">正在核对本批原文…</span>
+    </div>
+    <div v-for="row in byLearning" :key="'auto-' + row.key">
+      已验证预填 · {{ row.itemSlotLabel }} · {{ row.sentence }} · {{ row.learning?.terms.join(' → ') }}
+      · 版本 {{ row.learning?.version.slice(0, 10) }}
+      <button type="button" class="nbf-mini-btn" :disabled="busy" @click="manualReview(row)">核实后转为手动</button>
+      <button type="button" class="nbf-mini-btn" :disabled="busy" @click="removeRow(row)">移除预填</button>
+    </div>
     <NanokaBuffLearning :key="kind + '/' + selectedId" :kind="kind" :owner-id="selectedId"
       :name="localName || selectedLocal?.name || ''" :items="items" :rows="rows" :draft="draftSlots"
       :busy="busy" @reject="(key) => { const row = rows.find((r) => r.key === key); if (row) removeRow(row) }" />

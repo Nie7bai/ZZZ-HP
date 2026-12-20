@@ -199,7 +199,7 @@ export function activeFeedback(events) {
   const active = new Map()
   const versions = new Map()
   for (const e of events) {
-    if (e.archived || e.action === 'review') continue
+    if (e.archived || ['review', 'validate', 'release'].includes(e.action)) continue
     if (e.action === 'revoke') { active.delete(e.target); continue }
     const source = [objectKey(e.doc), e.doc.slot].join('/')
     const version = digest(e.doc.raw)
