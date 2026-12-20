@@ -78,15 +78,45 @@ for (const n of ['一', '二', '三', '四']) {
   assert.equal(automatic(skills.find(s => s.name === '普通攻击：伏特速攻·' + n + '段')), n === '四' ? '电' : '物理')
 }
 function setup(gear, imported = false, definition = skill, effects = []) {
-  const owner = testAgent('owner', { ...agents.find(a => a.id === 'sunbringer'), id: 'owner' })
+  const owner = testAgent('owner', { ...agents.find(a => a.id === gear.agentId), id: 'owner' })
   const fixture = eventFixture({
     agents: [owner, testAgent('power', { element: '冰' })], damageType: definition.damageType, effects,
     panels: { owner: panel(gear), power: makePanel({ atk: 1500, mastery: 190 }) },
     skillDefinition: { ...definition, agentId: 'owner', source: 'custom' },
   })
   fixture.teamSlots[0] = { ...gear, agentId: 'owner', usesImportedPanel: imported }
-  const args = eventRuntimeInput(fixture, { contextInput: { driveDiscs, driveDiscMainStats: mains, isFengYu: true } })
+  const args = eventRuntimeInput(fixture, { contextInput: {
+    driveDiscs, driveDiscMainStats: mains, isFengYu: owner.profession === '锋御',
+  } })
   return { args, ctx: buildOptimalEvalContext(args.contextInput), hit: fixture.hits[0] }
+}
+
+{
+  // 旧方案没有指定五号盘元素，按朱鸢的以太增伤 30% 处理。物理段只吃獠牙两件的 10%。
+  const gear = { ...slot(phys, 'none'), agentId: 'zhuyuan' }
+  const shots = skills.filter(s => s.agentId === 'zhuyuan' && /^(普通攻击：请勿抵抗|冲刺攻击：火力压制)·/.test(s.name))
+  assert.equal(shots.length, 8)
+  for (const shot of shots) {
+    const expected = shot.name.endsWith('（物理）') ? '物理' : '以太'
+    const { args, ctx, hit } = setup(gear, false, shot)
+    const runtime = createBuffCalculationRuntime(args)
+    const auto = runtime.getHitDetail(hit).evaluation
+    assert.equal(auto.eventElement, expected, shot.name)
+    assert.equal(auto.external.dmgBonus, expected === '物理' ? 10 : 30, shot.name)
+    const manual = ['物理', '以太'].map(elementOverride => {
+      const event = { ...hit, elementOverride }
+      const detail = runtime.getHitDetail(event).evaluation
+      assert.equal(detail.eventElement, elementOverride)
+      assert.equal(detail.perHit, runtime.getHitNumbers(event).perHit)
+      return detail.perHit
+    })
+    assert.ok(manual[1] > manual[0] && manual[0] > 0)
+    assert.equal(auto.perHit, manual[expected === '物理' ? 0 : 1])
+    assert.equal(runtime.getHitNumbers(hit).perHit, auto.perHit)
+    ctx.hits = [hit]
+    const solved = evaluateAffixCountsWithCacheInfo(ctx, createEmptyAffixCounts()).value
+    assert.equal(solved.eventLines[0].perHit, auto.perHit, shot.name)
+  }
 }
 
 {

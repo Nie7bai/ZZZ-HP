@@ -57,9 +57,13 @@ test('预设库的 26 名角色、57 个物理段保留原 ID 与归属，混合
 })
 
 function plan(desc, labels = [''], index, agentElement = '电', existingSkills = []) {
+  return planParams(desc, labels.map(label => label + '伤害倍率'), index, agentElement, existingSkills)
+}
+
+function planParams(desc, names, index, agentElement = '电', existingSkills = []) {
   const name = '普通攻击：测试'
-  const param = labels.map((label, i) => ({
-    name: label + '伤害倍率', param: { [101 + i]: { damage_percentage: 2000, damage_percentage_growth: 100 } },
+  const param = names.map((paramName, i) => ({
+    name: paramName, param: { [101 + i]: { damage_percentage: 2000, damage_percentage_growth: 100 } },
   }))
   return planAgentSkillImport({
     agent: { id: 'sample', element: agentElement }, existingSkills,
@@ -72,6 +76,81 @@ function plan(desc, labels = [''], index, agentElement = '电', existingSkills =
 }
 const four = ['一段', '二段', '三段', '四段']
 const elements = result => result.create.map(s => s.element)
+test('朱鸢的八条独立倍率按名称标注结算，保留原招式 ID 和物理、以太两种形态', () => {
+  const { skills } = JSON.parse(readFileSync(new URL('./data/zzz-hp-calculator-buffs.json', import.meta.url), 'utf8'))
+  const byId = new Map(skills.map(s => [s.id, s]))
+  for (const [title, stage, physical, ether] of [
+    ['普通攻击：请勿抵抗', '一段', 1241006, 1241010],
+    ['普通攻击：请勿抵抗', '二段', 1241007, 1241011],
+    ['普通攻击：请勿抵抗', '三段', 1241008, 1241012],
+    ['冲刺攻击：火力压制', '', 1241018, 1241019],
+  ]) {
+    for (const [code, element] of [[physical, '物理'], [ether, '以太']]) {
+      const id = `sk-zhuyuan-nk-${code}-${stage}伤害倍率-${element}`
+      const skill = byId.get(id)
+      assert.equal(skill?.agentId, 'zhuyuan', id)
+      assert.equal(skill.name, `${title}·${stage}伤害倍率（${element}）`)
+      assert.equal(skill.element, element, id)
+    }
+  }
+  // 额外检查全库，避免在固定名单以外再次漏掉带标注的直伤。
+  for (const s of skills) {
+    if (!['normal', 'pierce', 'sharpen'].includes(s.damageType)) continue
+    const tag = /伤害倍率[（(](物理|电|火|冰|风|以太|流明)(?:属性)?[）)]/.exec(s.name)
+    if (tag) assert.equal(s.element, tag[1], s.name)
+  }
+})
+
+test('同一招式同段号的元素标签优先于整招说明和索引，不按参数顺序猜测', () => {
+  const desc = '使用霰弹枪造成物理伤害，消耗强化霰弹时造成大量以太伤害。'
+  const result = planParams(desc, ['一段伤害倍率（以太）', '一段伤害倍率（物理）',
+    '伤害倍率 ( 物理属性 )', '伤害倍率（以太）', '二段伤害倍率'], 205, '以太')
+  assert.deepEqual(elements(result), ['以太', '物理', '物理', '以太', '以太'])
+  assert.deepEqual(result.elementReviews.map(r => r.name), ['普通攻击：测试·二段'])
+  const single = planParams('造成以太伤害', ['伤害倍率（物理）'], 205, '以太')
+  assert.deepEqual(elements(single), ['物理'])
+  assert.deepEqual(single.elementReviews, [])
+})
+
+test('无整招说明时仍识别倍率中的明确元素，动作词、形态名和异常类不作元素标注', () => {
+  const result = planParams('', [
+    '伤害倍率（烈霜）', '伤害倍率（玄墨）', '伤害倍率（凛刃）', '伤害倍率（燎源）',
+    '[广域气旋]风属性单次攻击伤害倍率', '物理伤害倍率', '伤害倍率（流明）',
+    '站姿开火伤害倍率', '蹲姿开火伤害倍率', '[以太帷幕·涌泉]中伤害倍率', '玄墨极阵总伤害倍率',
+    '异放伤害倍率（物理）',
+  ])
+  assert.deepEqual(elements(result), ['冰', '以太', '物理', '火', '风', '物理', '流明', '电', '电', '电', '电', '电'])
+  assert.equal(result.create.at(-1).damageType, 'anomalyRelease')
+  assert.deepEqual(result.elementReviews, [])
+})
+
+test('同一倍率有冲突的标注时单独待核对，未标注段仍可用完整段号说明', () => {
+  const mixed = planParams('前三段造成物理伤害，第四段造成电属性伤害。', [
+    '一段伤害倍率（冰）', '二段伤害倍率', '三段伤害倍率', '四段伤害倍率',
+  ])
+  assert.deepEqual(elements(mixed), ['冰', '物理', '物理', '电'])
+  assert.deepEqual(mixed.elementReviews, [])
+  const conflict = planParams('', ['伤害倍率（物理）（以太）', '伤害倍率（冰）'])
+  assert.deepEqual(elements(conflict), ['电', '冰'])
+  assert.deepEqual(conflict.elementReviews.map(r => r.name), ['普通攻击：测试·伤害倍率（物理）（以太）'])
+})
+
+test('复采显式元素不改人工值，冲突可见，已修正和保护记录仍走原规则', () => {
+  const collect = existing => planParams('造成以太伤害', ['伤害倍率（物理）'], 205, '以太', existing)
+  const [corrected] = collect().create
+  assert.equal(corrected.element, '物理')
+  assert.deepEqual(collect([corrected]).elementReviews, [])
+  const manual = { ...corrected, element: '火' }
+  const conflict = collect([manual])
+  assert.equal(conflict.skipSame.length, 1)
+  assert.deepEqual(conflict.elementReviews[0].described, ['物理'])
+  assert.equal(conflict.elementReviews[0].existing, '火')
+  assert.equal(collect([{ ...manual, baseMult: 1 }]).overwrite[0].doc.element, '火')
+  const protectedPlan = collect([{ ...manual, nanokaProtected: true }])
+  assert.equal(protectedPlan.existingManual.length, 1)
+  assert.equal(protectedPlan.overwrite.length + protectedPlan.create.length, 0)
+})
+
 test('采集整招以原文及同名条目为准，无说明跟随角色，索引独自出现不改属性', () => {
   assert.deepEqual(elements(plan('造成<color=#fff>物理伤害</color>。', undefined, 200)), ['物理'])
   assert.deepEqual(elements(plan('造成大量物理属性伤害', undefined, '200')), ['物理'])

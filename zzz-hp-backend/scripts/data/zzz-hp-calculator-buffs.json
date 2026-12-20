@@ -313914,7 +313914,7 @@
       "multSource": "nanoka",
       "damagePercentage": 5370,
       "damagePercentageGrowth": 490,
-      "element": "以太",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -313924,7 +313924,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-a930f0906d5fd2b910956742",
+      "definitionRevision": "skdef-cd2f92e77e43eb10c5f1ab11",
       "cloneSourceRevision": null
     },
     {
@@ -314213,7 +314213,7 @@
       "multSource": "nanoka",
       "damagePercentage": 5370,
       "damagePercentageGrowth": 490,
-      "element": "以太",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -314223,7 +314223,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-2bd0c357e7cb6f08ed8205f2",
+      "definitionRevision": "skdef-0d4415ab23f8bca42f5620b2",
       "cloneSourceRevision": null
     },
     {
@@ -314267,7 +314267,7 @@
       "multSource": "nanoka",
       "damagePercentage": 16090,
       "damagePercentageGrowth": 1470,
-      "element": "以太",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -314277,7 +314277,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-781bbb1dddfe66fb279ebec8",
+      "definitionRevision": "skdef-9334b55697af8be3c7134877",
       "cloneSourceRevision": null
     },
     {
@@ -314321,7 +314321,7 @@
       "multSource": "nanoka",
       "damagePercentage": 5370,
       "damagePercentageGrowth": 490,
-      "element": "以太",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -314331,7 +314331,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-53ad7b13b29cbe448e86f0ba",
+      "definitionRevision": "skdef-5686df1f54cb22fbd9346bd2",
       "cloneSourceRevision": null
     },
     {
