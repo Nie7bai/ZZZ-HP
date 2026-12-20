@@ -30,7 +30,7 @@ import { normalizeNewBuffSkillTarget, skillTypesSatisfy } from '../../shared/ski
 import { normalizeTeammateProfessions } from '../../utils/buffEffectConditions.js'
 import { PROFESSION_ID_LABELS } from './nanokaBasicsMapper.js'
 import { normalizeSkillName } from './nanokaSkillMapper.js'
-import { planScalingClauses, readScalingSource } from './nanokaBuffScaling.js'
+import { planScalingClauses, readScalingSource, splitParallelStats } from './nanokaBuffScaling.js'
 
 // ================================================================== 槽位定义
 
@@ -587,21 +587,41 @@ function gainNumbers(text) {
  * 层数：**`层` 不是单位**（规格 §二硬规则 1）。
  * 只认「叠层」语义（`最多(叠加) N 层` / `每层`）；`充能 / 资源层数` 不算（走「不产条」）。
  */
+// “每秒最多获得一层”限制获取频率，“达到三层时”限制触发，两者都不是总层数。
+const STACK_COUNT = '(?:\\d+|[一二两三四五六七八九十]{1,3})'
+const STACK_LIMIT = new RegExp(
+  '(?:(?:最多|至多|最高|上限(?:为|是)?)(?:可|可以)?(?:被)?(?:叠加|叠|拥有|持有|累积|累计)?(?:至|到)?|叠加(?:至|到)?|可叠至)' +
+  '\\s*(' + STACK_COUNT + ')\\s*(层|次)',
+)
+const STACK_RATE = /(?:秒内|每[\d.]+秒|每名|每个|每种|每次|同一(?:个)?招式|单次)[^，。；]*(?:最多|至多)[^，。；]*(?:获得|提供|叠加|累积|累计|施加)[一二两三四五六七八九十\d]+层/
+export const STACK_GATE = /(?:叠满|满层|达到层数上限|叠加(?:至|到)(?:最大层数|层数上限)|(?:拥有|持有|达到|叠加到|叠加至|叠至|满|层数大于等于)[一二两三四五六七八九十\d]+层(?:该|此)?(?:\[[^\]]+\])?(?:增益)?(?:效果)?)(?:后|时|期间)/
+const LAYER = /每(?:拥有|有|持有|获得|叠加|累积|累计)?(?<amount>[一二两三四五六七八九十\d]+)?层(?!充能|资源|(?:增益)?(?:效果)?(?:单独|独立)结算)(?<name>\[[^\]]+\])?/
+const PERIODIC_INCREMENT = /^每(?:隔)?\d+(?:\.\d+)?秒(?=(?:该|此)(?:增益)?效果额外(?:提升|提高|增加))/
+const STACK_TOTAL = /^(?:该(?:增益)?效果)?(?:最多|至多|最高)(?:额外)?(?:提升|增加|提高)(\d+(?:\.\d+)?)(点|%)$/
+const STACK_BENEFIT = /提升|增加|提高|降低|减少|无视|转化|转换/
+const STACK_GRANT = /(?:获得|施加|获取|提供|累积|累计)(?:了)?(?:[一二两三四五六七八九十\d/]+层)?(\[[^\]]+\])(?:效果|状态)?(?:[（(].*)?$/
+
+function stackCount(text) {
+  if (/^\d+$/.test(text)) return Number(text)
+  const digits = '零一二三四五六七八九'
+  const [tens, ones] = text.replace('两', '二').split('十')
+  if (ones == null) return digits.indexOf(tens)
+  return (tens ? digits.indexOf(tens) : 1) * 10 + digits.indexOf(ones)
+}
+
 export function readStackInfo(text) {
-  const source = String(text ?? '')
-  if (/(?:层|所有)(?:充能|资源)/.test(source) || /^(?:拥有|达到|叠加到|叠加至)\d+层(?:效果|增益效果)?时/.test(source)) {
-    return { maxStacks: null, perStack: false, mentioned: false }
-  }
-  let maxStacks = null
+  const limits = new Set()
   let perStack = false
-  const maxMatch = /(?:最多|至多|上限)(?:可)?(?:叠加(?:至|到)?)?\s*(\d+)\s*层|(?:最多|至多)(?:可)?叠加\s*(\d+)\s*次/.exec(source)
-  if (maxMatch) maxStacks = Number(maxMatch[1] ?? maxMatch[2])
-  if (maxStacks === null) {
-    const plain = /叠加\s*(\d+)\s*层/.exec(source)
-    if (plain) maxStacks = Number(plain[1])
+  for (const clause of String(text ?? '').split(/[，,。；]/)) {
+    if (/(?:层|所有)(?:充能|资源)/.test(clause) || STACK_GATE.test(clause) || STACK_RATE.test(clause)) continue
+    const match = STACK_LIMIT.exec(clause)
+    if (match && !clause.slice(0, match.index).endsWith('每') && (match[2] === '层' || /叠加/.test(match[0]))) {
+      const count = stackCount(match[1])
+      if (Number.isSafeInteger(count) && count > 0) limits.add(count)
+    }
+    if (LAYER.test(clause) || PERIODIC_INCREMENT.test(clause)) perStack = true
   }
-  if (/每层(?!效果?(?:单独|独立)结算)/.test(source)) perStack = true
-  return { maxStacks, perStack, mentioned: maxStacks !== null || perStack }
+  return { maxStacks: limits.size === 1 ? [...limits][0] : null, perStack, mentioned: limits.size > 0 || perStack }
 }
 
 /**
@@ -1310,7 +1330,7 @@ function extractThresholds(text) {
 
 /** 条件句判定：阈值句恒为条件；`…时/后/期间` 且（去掉自身名后）无数字时也是条件 */
 function isConditionOnly(text, selfNames = []) {
-  if (/^(?:当|若)?(?:拥有|达到|叠加至|叠加到)\d+层(?:增益)?(?:效果)?(?:时|后)$/.test(text)) return true
+  if (STACK_GATE.test(text)) return true
   if (extractThresholds(text).length) return true
   if (!CONDITION_TAIL_RE.test(text) && !TEAMMATE_REQUIREMENT_RE.test(text)) return false
   return gainNumbers(numberSafeText(text, selfNames)).length === 0
@@ -1977,7 +1997,9 @@ function detectTarget(clauseText, selfNames, inherited, statValue = '', unitText
   if (/(?:全队|队伍中)(?:的)?其他(?:角色|代理人)|除(?:自身|自己|装备者)以外的(?:所有|其他)?(?:角色|代理人)|仅队友/.test(text)) {
     return { value: '仅队友', source: 'literal' }
   }
-  if (TEAM_RE.test(text)) return { value: '全队', source: 'literal' }
+  if (TEAM_RE.test(text) || /^(?:我方)?友方(?:单位|角色|代理人)的/.test(text)) {
+    return { value: '全队', source: 'literal' }
+  }
   // 敌人削弱族（减防 / 抗穿 / 易伤家族）：先分**动作**再定目标（用户 2026-10-17 修正）——
   //   ① 明确写「自身 / 自己 / 装备者」→ 自身；
   //   ② **「无视…抗性 / 无视…防御」= 施放者自己的穿透属性**（动作是无视，不是给敌人挂 debuff）
@@ -2172,29 +2194,6 @@ function splitClauseIntoGroups(clause) {
   return merged.map((text) => text.trim()).filter(Boolean)
 }
 
-// 只拆有明确共同谓语的属性列表。招式列表、元素列表仍是同一项的多个限制。
-const PARALLEL_STAT = '异常掌控|异常精通|暴击率|暴击伤害|攻击力|防御力|冲击力|穿透率|贯穿力|最大生命值|生命值|能量自动回复'
-const STAT_LIST = new RegExp(
-  `^(.*?)(?<!属性异常伤害的)((?:${PARALLEL_STAT})(?:(?:以及|[、和与及])(?:${PARALLEL_STAT}))+)(分别|均|同时)?(额外)?(提升|提高|增加)(.+)$`,
-)
-
-function splitParallelStats(clause) {
-  const match = STAT_LIST.exec(clause)
-  if (!match) return null
-  const [, subject, list, qualifier, extra, action, tail] = match
-  const stats = list.split(/以及|[、和与及]/)
-  const values = tail.split(/以及|[、和与及/／]/)
-  if (values.some((value) => !/^\d+(?:\.\d+)?(?:点|%)?$/.test(value))) return []
-  if (values.length !== stats.length && (values.length !== 1 || qualifier === '分别')) return []
-  if (values.length === 1 && (/%$/.test(tail) && stats.some((s) => /异常精通|贯穿力/.test(s)) ||
-    /点$/.test(tail) && stats.some((s) => /暴击|穿透率/.test(s)))) return []
-  const unit = /[点%]$/.exec(tail)?.[0] ?? ''
-  return stats.map((stat, i) => {
-    const value = values[i] ?? values[0]
-    return `${subject}${stat}${extra ?? ''}${action}${value}${/[点%]$/.test(value) ? '' : unit}`
-  })
-}
-
 function detectElements(text) {
   const withoutTitles = text.replace(BRACKETED_SKILL_TITLE_RE, '')
   const matches = withoutTitles.matchAll(/((?:(?:物理|以太|火|冰|电|风)(?:属性)?(?:[、和与及或]|以及))*(?:物理|以太|火|冰|电|风))(?:属性)?(?:贯穿)?(?:伤害|抗性)/g)
@@ -2205,27 +2204,184 @@ function detectElements(text) {
   return ELEMENTS.filter((element) => hits.has(element))
 }
 
+function stackLimitName(clause) {
+  return /\[[^\]]+\](?=(?:效果)?(?:最多|最高|至多|上限|可叠|层数))/.exec(clause)?.[0] ??
+    /层(\[[^\]]+\])/.exec(clause)?.[1]
+}
+
+/** 只在相邻原文中按完整状态名对照层数。招式标题和“满层后”不构成授予。 */
+function collectStackFacts(clauses) {
+  const facts = new Map()
+  let current = null
+  for (const clause of clauses) {
+    if (STACK_RATE.test(clause)) continue
+    if (STACK_GATE.test(clause)) {
+      current = null
+      continue
+    }
+    const grant = STACK_GRANT.exec(clause)?.[1]
+    const layer = LAYER.exec(clause)
+    const { maxStacks } = readStackInfo(clause)
+    const namedLimit = maxStacks && stackLimitName(clause)
+    const name = namedLimit || layer?.groups.name || grant
+    if (name) {
+      if (!facts.has(name)) facts.set(name, { limits: [], durations: [], targets: [] })
+      current = facts.get(name)
+      if (grant && /全队(?:角色|代理人)?(?:获得|获取)|为全队(?:角色|代理人)?提供/.test(clause)) current.targets.push('全队')
+      if (grant && /(?:自身|装备者)(?:获得|获取)/.test(clause)) current.targets.push('自身')
+    } else if (!maxStacks && !/持续|刷新|触发一次/.test(clause) &&
+      (CONDITION_TAIL_RE.test(clause) || BUFF_VERB_RE.test(clause) || /获得|施加|提供/.test(clause))) {
+      current = null
+    }
+    if (!current) continue
+    if (maxStacks) current.limits.push(maxStacks)
+    const duration = readDurationInfo(clause).seconds
+    if (duration) current.durations.push(duration)
+  }
+  return facts
+}
+
+function uniqueValue(values) {
+  return new Set(values).size === 1 ? values[0] : null
+}
+
+/** 将前置“每拥有一层”、同名状态和后置的增益上限对应到原子句，不跨越新的触发条件。 */
+export function planStackClauses(clauses, previous = [], next = []) {
+  const bindings = new Map()
+  const absorbed = new Set()
+  if (!clauses.some((text) => LAYER.test(text) || PERIODIC_INCREMENT.test(text) || STACK_GRANT.test(text))) {
+    return { bindings, absorbed }
+  }
+  const facts = [previous, clauses, next.slice(0, 1)].map(collectStackFacts)
+  let pending = null
+  for (const [i, text] of clauses.entries()) {
+    if (STACK_GATE.test(text) || STACK_RATE.test(text)) {
+      pending = null
+      continue
+    }
+    const layer = LAYER.exec(text)
+    const timed = PERIODIC_INCREMENT.test(text)
+    const grant = STACK_GRANT.exec(text)?.[1]
+    if (layer || timed || grant) {
+      const name = layer?.groups.name ?? grant
+      const refs = name ? facts.map((part) => part.get(name)).filter(Boolean) : []
+      const limits = refs.flatMap((part) => part.limits)
+      const directGrant = grant && !layer
+      // “获得一层[X]，使…；[X]最多叠加…”也能明确回指。不将普通状态授予扩展到下一项。
+      if (directGrant && (!limits.length || !/层\[/.test(text) || !/^使/.test(clauses[i + 1] ?? ''))) {
+        pending = null
+        continue
+      }
+      pending = {
+        name, cue: text, timed, limits,
+        grouped: Boolean(layer?.groups.amount && stackCount(layer.groups.amount) !== 1),
+        seconds: uniqueValue(refs.flatMap((part) => part.durations)),
+        target: uniqueValue(refs.flatMap((part) => part.targets)),
+        teamAttack: /(?:目标|敌人)每/.test(text) && /(?:我方|队伍中任意角色)攻击/.test(clauses[i - 1] ?? ''),
+      }
+      if (!STACK_BENEFIT.test(text) || directGrant) {
+        if (!directGrant) absorbed.add(i)
+        continue
+      }
+    } else if (pending) {
+      const boundary = /^(?:若|当|每|满|达到|此外|另外)|(?<!同)时|后|最多|最高|至多/.test(text)
+      const newSubject = bindings.has(i - 1) && /^(?:使)?(?:自身|全队|装备者|其他角色|队伍)/.test(text)
+      if (!STACK_BENEFIT.test(text) || boundary || newSubject) pending = null
+    }
+    if (!pending) continue
+    const cap = STACK_TOTAL.exec(clauses[i + 1] ?? '')
+    if (cap) absorbed.add(i + 1)
+    for (let j = i + (cap ? 2 : 1); j < clauses.length; j++) {
+      const limit = readStackInfo(clauses[j]).maxStacks
+      const label = stackLimitName(clauses[j])
+      if (limit && (!label || label === pending.name)) pending.limits.push(limit)
+      else if (!/持续|刷新/.test(clauses[j]) && !STACK_RATE.test(clauses[j])) break
+    }
+    bindings.set(i, { ...pending, cap, inline: pending.cue === text })
+    if (cap || timed || !pending.name) pending = null
+  }
+  return { bindings, absorbed }
+}
+
+function applyStackBinding(effects, binding) {
+  const { limits, cap, seconds, target, teamAttack } = binding
+  for (const effect of effects) {
+    const value = Number(effect.slots.value)
+    const count = cap && cap[2] === effect.slots.unit && value > 0 ? Number(cap[1]) / value : 0
+    const inferred = Math.round(count) > 0 && Number.isSafeInteger(Math.round(count)) &&
+      Math.abs(count - Math.round(count)) < 1e-8 ? Math.round(count) : null
+    const candidates = [...limits, effect.stackMax, inferred].filter(Boolean)
+    const max = binding.grouped || (cap && (!inferred || effects.length !== 1)) ? null : uniqueValue(candidates)
+    effect.perStack = true
+    effect.stackMax = max
+    effect.slots.stacks = max ? formatStacks(max, 'literal') : UNABLE
+    effect.sources.stacks = max ? (limits.length || !inferred ? 'literal' : 'inherited') : 'unable'
+    if (binding.grouped) effect.reviewReasons.push('每多层触发一次，需核对每次增加的数值和实际生效次数')
+    else if (!max) effect.reviewReasons.push('每层增益缺少唯一有效的层数上限，请核对')
+    if (binding.timed) effect.reviewReasons.push('按时间累积，需手动选择层数')
+    if (inferred && max && !limits.length) effect.reviewReasons.push('层数由增益上限与每层数值推算，请核对')
+    if (seconds && !effect.durationSeconds) {
+      effect.durationSeconds = seconds
+      effect.slots.duration = formatDuration(seconds, 'literal')
+      effect.sources.duration = 'inherited'
+    }
+    if (effect.slots.target === NONE && (target || teamAttack)) {
+      effect.slots.target = target ?? '全队'
+      effect.sources.target = 'inherited'
+    }
+    if (binding.cue !== effect.sentence) {
+      const cue = LAYER.exec(binding.cue)?.[0] ?? binding.cue
+      effect.sentence = binding.inline ? binding.cue : cue + '，' + effect.sentence
+    }
+  }
+}
+
 /** 连续效果共享后置说明。遇到下一段条件或已带说明的新效果时重新分组。 */
-function attachEffectModifiers(clauses, byClause, previousUnit) {
+function attachEffectModifiers(clauses, byClause, bindings, previous) {
   let group = []
   let leading = []
   let closed = false
   for (const [index, clause] of clauses.entries()) {
     const effects = byClause.get(index)
+    if (STACK_RATE.test(clause)) {
+      for (const item of group) item.reviewReasons.push('获得层数的频率需手动模拟')
+      continue
+    }
+    const layer = LAYER.exec(clause)
+    const gate = STACK_GATE.test(clause)
+    const grant = !effects && STACK_GRANT.test(clause)
+    if (gate || grant || layer || PERIODIC_INCREMENT.test(clause)) {
+      group = []
+      // 命名状态只沿用同名的前置说明。无名的“最多叠加…，每层…”仍由临近说明限定。
+      if (gate || grant || layer?.groups.name || !layer) leading = []
+      if (!effects) continue
+    }
     if (effects?.length) {
-      const previous = group.at(-1)
+      const prior = group.at(-1)
       // 同一次触发下可以既给全队又给自身，只有没有共同触发的独立主语才断开。
       const sharedTrigger = /(?:每次|触发|发动|命中|释放).*(?:时|后)$/.test(clauses[index - 2] ?? '')
-      const targetChanged = !sharedTrigger && previous && effects[0].slots.target !== previous.slots.target
+      const targetChanged = !sharedTrigger && prior && effects[0].slots.target !== prior.slots.target
       if (closed || targetChanged || !byClause.has(index - 1) || /^(?:当|若|拥有|达到|满\d+层)/.test(clause)) group = []
       group.push(...effects)
       closed = false
     }
     const stack = readStackInfo(clause)
+    const limitName = !effects && stack.maxStacks && stackLimitName(clause)
+    if (limitName) {
+      // “消耗该效果…，[X]至多叠加…”需与邻句唯一的授予对应。其他命名上限按同名引用配对。
+      const grants = (previous?.clauses ?? []).map((part) => STACK_GRANT.exec(part)?.[1]).filter(Boolean)
+      const consumed = clauses.slice(0, index).some((part) => /消耗(?:该|此)效果/.test(part))
+      if (!consumed || uniqueValue(grants) !== limitName || group.some((item) => item.perStack)) {
+        group = []
+        leading = []
+        continue
+      }
+    }
     if (TRAILING_LIMIT_RE.test(clause) && /最多触发|冷却/.test(clause)) {
       for (const item of group) item.reviewReasons.push('触发次数或冷却需手动模拟')
     }
     const duration = readDurationInfo(clause)
+    if (!effects && STACK_TOTAL.test(clause)) continue
     if (!stack.mentioned && !duration.mentioned && !effects?.length) {
       // 条件、未建模的增益或新主语终止前一组。刷新、持续时间说明仍归原组。
       if (!/刷新|持续时间|触发一次/.test(clause) && (CONDITION_TAIL_RE.test(clause) || BUFF_VERB_RE.test(clause))) {
@@ -2234,17 +2390,10 @@ function attachEffectModifiers(clauses, byClause, previousUnit) {
       }
       continue
     }
-    if (!group.length || (!effects && /^每层/.test(clauses[index + 1] ?? ''))) {
+    if (!group.length || (!effects && LAYER.test(clauses[index + 1] ?? ''))) {
       if (!effects && /^(?:拥有|达到|叠加到|叠加至)\d+层/.test(clause)) leading = []
       else leading.push(clause)
       continue
-    }
-    if (stack.perStack && !stack.maxStacks && previousUnit) {
-      const name = /每层(\[[^\]]+\])/.exec(clause)?.[1]
-      if (name && previousUnit.text.includes(name)) {
-        const limits = previousUnit.clauses.filter((item) => readStackInfo(item).maxStacks)
-        if (limits.length === 1 && limits[0].includes(name)) leading.push(previousUnit.text)
-      }
     }
     const context = [...leading, clause].join('，')
     leading = []
@@ -2264,6 +2413,18 @@ function attachEffectModifiers(clauses, byClause, previousUnit) {
       }
     }
     if (!effects) closed = true
+  }
+  for (const [index, binding] of bindings) {
+    const effects = byClause.get(index)
+    if (effects) applyStackBinding(effects, binding)
+  }
+  for (const effects of byClause.values()) {
+    for (const effect of effects) {
+      if (effect.convert && effect.slots.stacks !== NONE) {
+        effect.convert.convertRatio = UNABLE
+        effect.reviewReasons.push('同时涉及转模和叠层，当前效果无法同时结算，请核对比例和层数')
+      }
+    }
   }
 }
 
@@ -2365,20 +2526,21 @@ export function extractKeywordEffects({
     }
     const unitText = unit.clauses.join('，')
     const clauses = unit.clauses.map((clause) => clause.replace(/％/g, '%').replace(/(\d)\s+(?=[点%秒层])/g, '$1'))
-    const { conversions, absorbed, unresolved } = planScalingClauses(clauses, units[unitIndex + 1]?.text)
+    const { groups: scalingGroups, absorbed, unresolved } = planScalingClauses(clauses, units[unitIndex + 1]?.text)
+    const stacks = planStackClauses(clauses, units[unitIndex - 1]?.clauses, units[unitIndex + 1]?.clauses)
     const byClause = new Map()
     const unitEffects = []
     const firstGrantIndex = stateGrants.length
     let stateUseContext = null
 
     for (const [clauseIndex, rawClause] of clauses.entries()) {
-      if (absorbed.has(clauseIndex)) continue
+      if (absorbed.has(clauseIndex) || stacks.absorbed.has(clauseIndex) || STACK_RATE.test(rawClause)) continue
       if (unresolved.has(clauseIndex)) {
         pushWaste(rawClause, '转模增量、单位或上限无法唯一配对，需人工核对')
         pending = []
         continue
       }
-      const scaling = conversions.get(clauseIndex)
+      const planned = scalingGroups.get(clauseIndex)
       const firstEffectIndex = unitEffects.length
       let clause = rawClause.trim()
       if (!clause) continue
@@ -2415,13 +2577,14 @@ export function extractKeywordEffects({
         if (!clause) continue
       }
 
-      if (scaling) {
-        clause = scaling.targetText
-        if (splitParallelStats(clause)) {
-          pushWaste(rawClause, '同一转模对应多个目标，需分别核对比例和上限')
-          pending = []
-          continue
-        }
+      if (planned) clause = planned[0].text
+      else if (stacks.bindings.has(clauseIndex)) {
+        clause = clause.replace(PERIODIC_INCREMENT, '').replace(/每(?:拥有|持有|有|获得|叠加|累积|累计)?[一二两三四五六七八九十\d]+层/, '每层')
+      }
+      const gate = STACK_GATE.exec(clause)
+      if (gate && gate.index + gate[0].length < clause.length && !planned) {
+        pending.push(clause.slice(0, gate.index + gate[0].length))
+        clause = clause.slice(gate.index + gate[0].length)
       }
       const inlineTrigger = readInlineSkillTrigger(clause)
       if (inlineTrigger) {
@@ -2448,10 +2611,11 @@ export function extractKeywordEffects({
       }
 
       // 2) 结构句（层数 / 时长 / 刷新）：不产效果
-      if (STRUCTURAL_RE.test(clause)) continue
+      if (STRUCTURAL_RE.test(clause) ||
+        (readStackInfo(clause).maxStacks && !/(?:提升|增加|提高|降低|无视|触发|造成)/.test(clause))) continue
 
       // 3) 条件句（阈值 / `…时` / `若…`）：**不是独立效果**，进「条件」槽位
-      if (!scaling && isConditionOnly(clause, selfNames)) {
+      if (!planned && isConditionOnly(clause, selfNames)) {
         pending.push(clause)
         continue
       }
@@ -2481,7 +2645,7 @@ export function extractKeywordEffects({
       }
 
       const clauseAction = detectAction(clause)
-      const isConvert = Boolean(scaling) || CONVERT_VERB_RE.test(clause)
+      const isConvert = Boolean(planned) || CONVERT_VERB_RE.test(clause)
 
       // 7) 与增益无关的描述句（没命中属性词典，也没转模，且没有数值 / 没有动作）
       if (
@@ -2513,8 +2677,8 @@ export function extractKeywordEffects({
       }
 
       // 8) 拆条：一条子句里出现多个「属性 + 数值」→ N 条效果（规格 §二硬规则 3）。
-      //    转模句（动作=转化）**不拆**：`每1点攻击力转化为1.5点暴击率` 是一个效果。
-      const groups = isConvert ? [clause] : splitClauseIntoGroups(clause)
+      //    转模只按已配对的目标拆分，绝不将门槛或上限当成独立增益。
+      const groups = planned ?? (isConvert ? [clause] : splitClauseIntoGroups(clause)).map((text) => ({ text }))
       if (!groups.length) {
         pushWaste(rawClause, '并列属性的单位或数值数量不匹配，需人工配对')
         pending = []
@@ -2534,7 +2698,7 @@ export function extractKeywordEffects({
       const teammateProfessions = requirements.length > 1 ? [UNABLE] : requirements[0]
       let emittedInClause = false
 
-      for (const group of groups) {
+      for (const { text: group, scale: scaling } of groups) {
         const skillLimits = detectBenefitingSkills(group, pending)
         const contextText = [prefix, ...pending, group].join('，')
         const damageName = group.replace(BRACKETED_SKILL_TITLE_RE, '')
@@ -2542,10 +2706,11 @@ export function extractKeywordEffects({
         const anchorInfo = resolveSkillAnchors({
           limits: skillLimits, agentId, skills, damageType: SCOPE_SLOT_TO_ID[damageName],
         })
-        const groupIsConvert = isConvert
+        const groupIsConvert = planned ? Boolean(scaling) : isConvert
         const convertParts = scaling ? scalingParts(scaling) : groupIsConvert ? readConvertParts(contextText) : null
         const rawStatKeyword = groupIsConvert
-          ? detectStatKeyword(convertParts?.targetText ?? group) || detectStatKeyword(group)
+          ? detectStatKeyword(convertParts?.targetText ?? group) || detectStatKeyword(group) ||
+            (scaling && /(?:提升|提高|增加).+伤害$/.test(group) ? '增伤' : '')
           : detectStatKeyword(group)
         // 「（失衡状态下）受到的伤害提升」：属失衡易伤家族 → 只有在**失衡**在作用域里时才这么判；
         // 否则按「游戏描述坑」当**增伤**（`增伤`）处理（用户 2026-10-16 纠正）。
@@ -2715,8 +2880,14 @@ export function extractKeywordEffects({
           }),
         )
 
-        // 「额外无视」省略的受益者和元素，只从紧邻的同一无视效果继承。
         const prior = unitEffects.at(-1)
+        // 逐级增长指回紧邻的固定项，不能丢失该项所属的触发条件。
+        if (scaling?.convertFrom === 'level' && scaling.level && prior && !prior.convert &&
+          prior.slots.stat === checkedSlots.stat && prior.slots.unit === checkedSlots.unit && !pending.length) {
+          for (const key of ['target', 'elements', 'conditions', 'teammateProfessions']) checkedSlots[key] = prior.slots[key]
+          target.source = 'inherited'
+        }
+        // 「额外无视」省略的受益者和元素，只从紧邻的同一无视效果继承。
         if (scaling && /^额外无视/.test(group) && prior?.slots.action === '无视' &&
           prior.slots.stat === checkedSlots.stat && prior.slots.unit === checkedSlots.unit &&
           !pending.length && !elements.length && prior.slots.scope === NONE && !prior.anchors.skillTargets.length) {
@@ -2732,12 +2903,13 @@ export function extractKeywordEffects({
         } else if (conditionInfo.unable.length) {
           reviewReasons.push('触发条件未完全映射，需手动模拟')
         }
-        if (pending.some((item) => /叠满|满层|(?:拥有|达到|叠加至)\d+层/.test(item))) {
+        if (pending.some((item) => STACK_GATE.test(item))) {
           reviewReasons.push('满层后单独启用此效果')
         }
         if (/攻击力（局外）/.test(stat.value) && !/局外|初始/.test(group)) {
           reviewReasons.push('百分比攻击力未注明局内外，请核对')
         }
+        if (scaling?.continuation) reviewReasons.push('与前项共用转模来源和步长，请核对作用范围')
         if (scaling && !/初始|局内|局外|最终|手动/.test(scaling.sourceText)) {
           reviewReasons.push('转模来源未注明取值层，请核对')
         }
@@ -2751,7 +2923,7 @@ export function extractKeywordEffects({
           index: effects.length,
           unitIndex,
           unitText,
-          sentence: scaling ? rawClause : group,
+          sentence: planned ? rawClause : group,
           slots: checkedSlots,
           sources: createSources({
             stat,
@@ -2843,7 +3015,7 @@ export function extractKeywordEffects({
       }
     }
 
-    attachEffectModifiers(clauses, byClause, units[unitIndex - 1])
+    attachEffectModifiers(clauses, byClause, stacks.bindings, units[unitIndex - 1])
   })
 
   // —— 末尾兜底：所有条目的槽位再过一次「条件分类 + 白名单硬校验」
@@ -3135,8 +3307,10 @@ export function mapKeywordsToEffect(keyword = {}) {
   const unmapped = []
   const notices = []
   const unableSlots = SLOT_IDS.filter((id) => isUnable(slots[id]))
-  const hardUnable = unableSlots.filter((id) => HARD_UNABLE_SLOTS.includes(id))
-  const softUnable = unableSlots.filter((id) => SOFT_UNABLE_SLOTS.includes(id))
+  // 明说“每层”的数值不能回退成常驻固定值。普通缺失的软槽位仍按原有约定处理。
+  const missingStackLimit = readStackInfo(keyword.rawText).perStack && !(Number(keyword.stackMax) > 0)
+  const hardUnable = unableSlots.filter((id) => HARD_UNABLE_SLOTS.includes(id) || (id === 'stacks' && missingStackLimit))
+  const softUnable = unableSlots.filter((id) => !hardUnable.includes(id))
 
   // 硬槽位标了「无法提取」→ 阻断该条自动映射（界面标红待补）
   if (hardUnable.length) {

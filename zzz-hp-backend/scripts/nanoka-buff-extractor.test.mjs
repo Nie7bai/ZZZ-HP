@@ -2682,8 +2682,12 @@ test('满额描述不能越过其他增益配对，转化多目标不能冒充�
   const rates = simplifyText({ text: '暴击率和暴击伤害分别提升10%/20%。' })
   assert.deepEqual(rates.effects.map((k) => k.layerC.value), [10, 20])
   const multi = simplifyText({ text: '每100点初始攻击力使暴击率和暴击伤害分别提升1%和2%，异常精通提升10点。' })
-  assert.deepEqual(multi.effects.map((k) => k.layerC.stat), ['mastery'])
-  assert.ok(multi.waste.some((item) => /人工核对/.test(item.reason)))
+  assert.deepEqual(multi.effects.map(({ layerC: e }) => [e.stat, e.kind, e.convert?.ratioPercent ?? e.value]), [
+    ['critRate', 'convert', 1], ['critDmg', 'convert', 2], ['mastery', 'fixed', 10],
+  ])
+  const unclear = simplifyText({ text: '每100点初始攻击力使暴击率和暴击伤害分别提升1%，异常精通提升10点。' })
+  assert.deepEqual(unclear.effects.map((k) => k.layerC.stat), ['mastery'])
+  assert.ok(unclear.waste.some((item) => /人工核对/.test(item.reason)))
   const [relative] = simplifyText({ text: '每提升1点异常掌控，造成的伤害提升0.1%。' }).effects
   assert.equal(relative.blocked, true)
   assert.equal(relative.layerC, null)

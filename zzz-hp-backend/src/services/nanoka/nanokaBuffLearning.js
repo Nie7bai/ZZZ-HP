@@ -1,4 +1,4 @@
-import { STAT_LABELS, CONVERT_FROM_OPTIONS, CONVERT_PANEL_SOURCE_OPTIONS, readStackInfo } from './nanokaBuffExtractor.js'
+import { STAT_LABELS, CONVERT_FROM_OPTIONS, CONVERT_PANEL_SOURCE_OPTIONS, STACK_GATE, planStackClauses, readStackInfo } from './nanokaBuffExtractor.js'
 import { fields as damageFields } from '../../shared/damageZoneFields.js'
 import { planScalingClauses } from './nanokaBuffScaling.js'
 import { digest, objectKey, snapshotBlocks, sourceDocument } from './nanokaBuffSamples.js'
@@ -36,7 +36,7 @@ const forbidden = /倍率|失衡值|护盾|积蓄|消耗|回复生命|单次伤�
 const resistance = /无视(?:敌人|目标|其)?(\d+(?:\.\d+)?)%的?(全|物理|以太|火|冰|电|风)(?:属性)?(?:伤害)?抗性$/
 const defense = /无视(?:敌人|目标|其)?(\d+(?:\.\d+)?)%的?防御力$/
 const weakened = /(?:目标|敌人)的?(?:(全|物理|以太|火|冰|电|风)(?:属性)?(?:伤害)?抗性|防御力)(降低|下降)(\d+(?:\.\d+)?)%$/
-const full = /(?:拥有|达到|叠加至|叠加到)\d+层(?:增益)?(?:效果)?(?:时|后)|满层|叠满/
+const full = new RegExp(STACK_GATE.source + '|满层|叠满')
 const special = /强击|贯穿伤害|异放|紊乱|异常伤害|耀变|锐化|乱流|烬痕/
 const targetOf = (text) => /(?:队伍中|全队)的?其他|仅队友/.test(text) ? 'teammates'
   : /全队|我方所有|所有友方|队伍中所有|队伍全体/.test(text) ? 'team'
@@ -47,21 +47,25 @@ const pattern = (s, name) => mask(s, name).replace(/\d+(?:\.\d+)?/g, '#')
 // 只构造有限的、可复算的关系。来源名、命名招式与状态只参与定位，不能成为模板常量。
 export function observe(doc) {
   const output = []
-  for (const fragment of doc.fragments) {
+  for (const [fragmentIndex, fragment] of doc.fragments.entries()) {
     const pieces = [...fragment.text.matchAll(/[^，]+/g)]
     const clauses = pieces.map((m) => m[0])
-    const { conversions, absorbed, unresolved } = planScalingClauses(clauses)
+    const { conversions, groups, absorbed, unresolved } = planScalingClauses(clauses)
+    const stacks = planStackClauses(clauses, doc.fragments[fragmentIndex - 1]?.text.split('，'),
+      doc.fragments[fragmentIndex + 1]?.text.split('，'))
     let trigger = ''
     let pending = ''
     const offset = doc.offsets.indexOf(fragment.start)
     for (const [index, part] of pieces.entries()) {
       const text = part[0]
-      if (absorbed.has(index) || unresolved.has(index)) continue
+      if (absorbed.has(index) || unresolved.has(index) || stacks.absorbed.has(index)) continue
       if (/(时|后|期间|状态下|触发)$/.test(text)) {
         trigger = full.test(text) ? 'full' : /发动|释放|命中/.test(text) ? 'trigger' : 'state'
         pending = text
         continue
       }
+      // 一段原文对应多条结果时暂不从拆解后的单条反推规则，以免比例、上限或固定值串项。
+      if (groups.get(index)?.length > 1) continue
       const scale = conversions.get(index)
       const clause = scale?.targetText ?? text
       const ignore = resistance.exec(clause) ?? defense.exec(clause)
@@ -83,13 +87,21 @@ export function observe(doc) {
       const shared = trigger === 'trigger' && tailLimit === 0 && action.test(next[0]) &&
         !full.test(next[0]) && readStackInfo(next[1]).maxStacks
       const stack = readStackInfo([text, ...next.slice(0, shared ? 2 : tailLimit < 0 ? next.length : tailLimit)].join('，'))
+      const binding = stacks.bindings.get(index)
+      if (binding) {
+        const limits = new Set([...binding.limits, stack.maxStacks].filter(Boolean))
+        stack.mentioned = true
+        stack.maxStacks = limits.size === 1 ? [...limits][0] : null
+      }
       const activation = trigger === 'full' || full.test(text) ? 'full' : stack.mentioned ? 'perStack' : trigger
       const triggerRole = trigger === 'trigger' ? '招式触发' : ''
-      const layout = labels.length === 1 ? 'single' : amounts.length === 1 ? 'shared' : 'paired'
+      const layout = scale?.continuation ? 'shared-step' : labels.length === 1 ? 'single' : amounts.length === 1 ? 'shared' : 'paired'
       const target = debuff ? null : targetOf(prefix)
       const start = doc.offsets[offset + part.index]
       const end = doc.offsets[offset + part.index + text.length - 1] + 1
       const risks = []
+      if (binding && (!stack.maxStacks || binding.cap || binding.grouped || scale)) risks.push('层数、数值上限或叠层转模需核对')
+      if (scale && [scale.convertCap, scale.convertInitialBase].includes('无法提取')) risks.push('上限或门槛无法确定')
       if (/该招式|本次招式|当前招式|限定招式|专属/.test(clause)) risks.push('受益招式需核对')
       if (target === 'teammates') risks.push('仅队友与全队补偿')
       if (/强击/.test(pending + clause)) risks.push('强击限定')
