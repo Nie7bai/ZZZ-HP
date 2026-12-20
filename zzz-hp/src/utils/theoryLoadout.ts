@@ -183,13 +183,18 @@ function activeFifthElements(ctx: OptimalEvalContext) {
   return elements
 }
 
+// 初筛和穿透补算都只比较同一配装下实测的增量，保留并列项。
+function belowFifthThreshold(gain: number, peak: number, threshold: number) {
+  return peak > 0 && gain < peak * threshold
+}
+
 // 同成本的元素盘互相比，不与攻击、穿透等主属性共用门槛。无正收益或采样不全时不淘汰。
 function screenFifthBonuses(ids: string[], gains: ReadonlyMap<string, number>, threshold: number) {
   if (ids.some(id => !Number.isFinite(gains.get(id)))) return
   const peak = Math.max(...ids.map(id => gains.get(id)!))
   const strongest = ids.find(id => gains.get(id) === peak)
-  if (!strongest || peak <= 0) return
-  const deferred = new Set(ids.filter(id => gains.get(id)! < peak * threshold))
+  if (!strongest) return
+  const deferred = new Set(ids.filter(id => belowFifthThreshold(gains.get(id)!, peak, threshold)))
   if (deferred.size) return { strongest, deferred }
 }
 
@@ -365,6 +370,9 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   comparePairs: for (const pair of pairs) {
     const resolveMains = mainStatsForPair()
     const checked = new Map<string, ReturnType<typeof score>>()
+    // 只沿用同一套装对的实测记录，新套装完整补算。
+    const screen = flatPen.length && screens.size ? screens.get(JSON.stringify(pair)) : undefined
+    let bestElemental: { id: string; row: Rolls; rating: ReturnType<typeof score> } | undefined
     if (pair === winner.pair) checked.set(canonicalRollsKey(source), best)
     async function probe(rolls: Rolls, sample = false) {
       check()
@@ -375,16 +383,19 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
         checked.set(key, rated)
         if (++searchStats.defenseChecks % 4 === 0) await yieldToMain()
       }
-      if (!sample && meetsRollLimits(rolls) && compareRank(rated, best) < 0) best = { pair, ...rated }
+      if (!sample && meetsRollLimits(rolls)) {
+        if (compareRank(rated, best) < 0) best = { pair, ...rated }
+        if (screen && (!bestElemental || compareRank(rated, bestElemental.rating) < 0)) {
+          const id = fifthIds.find(id => rolls[id])
+          if (id) bestElemental = { id, row: rolls, rating: rated }
+        }
+      }
       return rated
     }
-    // 只沿用这一对套装的筛选。新套装完整补算，旧套装也先在最终词条上核对收益。
-    const screen = flatPen.length && screens.size ? screens.get(JSON.stringify(pair)) : undefined
     for (const row of variants) {
       if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
       const rated = await probe(row)
-      // 不同出手的剩余防御不同时，穿透可改变元素间的相对收益，保留所有临界点。
-      if (screen && row !== source && rated.defenses.length === 1 && compareRank(rated, best) > 0) {
+      if (screen && row !== source && compareRank(rated, best) > 0) {
         const weak = fifthIds.find(id => row[id] && screen.deferred.has(id))
         if (weak) {
           const empty = { ...row, [weak]: 0 }
@@ -395,7 +406,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
           const base = flowObjectiveValue(neutral.flowScore, neutral.totalDamage)
           const gain = flowObjectiveValue(rated.flowScore, rated.totalDamage) - base
           const other = flowObjectiveValue(rival.flowScore, rival.totalDamage) - base
-          if (other > 0 && gain < other * params.initialCandidateThreshold) continue
+          if (belowFifthThreshold(gain, other, params.initialCandidateThreshold)) continue
         }
       }
       for (const pen of flatPen) {
@@ -405,6 +416,19 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
           if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
           await probe(next)
         }
+      }
+    }
+    // 穿透重新分配后，按本套装最好的元素配装实测换盘。原分配下已试过的组合无需再算。
+    if (screen && bestElemental && (pair !== winner.pair || bestElemental.row !== source)) {
+      const { row, id } = bestElemental
+      for (const alternative of screen.deferred) {
+        if (alternative === id) continue
+        const next = { ...row, [id]: 0, [alternative]: 1 }
+        if (searchStats.defenseChecks >= checkLimit && !checked.has(canonicalRollsKey(next))) {
+          truncated = true
+          break comparePairs
+        }
+        await probe(next)
       }
     }
   }

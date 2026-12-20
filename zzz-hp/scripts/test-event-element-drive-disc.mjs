@@ -391,8 +391,9 @@ async function compareFifthSearch(input) {
   assert.equal(best.rolls['main:slot5:penRate'], 1)
   assert.equal(best.searchStats.fifthDeferrals, 1)
   assert.deepEqual(best.rolls, kept.rolls)
-  // 火段忽略了部分防御，临界点不同，要完整保留两条穿透路径。
-  assert.equal(best.searchStats.defenseChecks, kept.searchStats.defenseChecks)
+  // 各段临界点不同也按实测收益筛选，保留胜出配装并减少低收益分支的补算。
+  assert.equal(best.total, kept.total)
+  assert.ok(best.searchStats.defenseChecks < kept.searchStats.defenseChecks)
   const same = { ...config, ctx: { ...ctx, hits: [{ ...hit, count: 20, elementOverride: '电' }, ctx.hits[1]] } }
   const reduced = await compareFifthSearch(same)
   const both = await solveTheoryLoadout({ ...same, initialCandidateThreshold: 0 })
