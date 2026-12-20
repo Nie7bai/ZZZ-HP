@@ -864,7 +864,7 @@ test('转化（转模）走专用槽位；落库 kind=convert 且 value≡0', ()
   assert.equal(isConvertClause('每1点攻击力转化为1.5点暴击率（上限60%）'), true)
   const parts = readConvertParts('每1点攻击力转化为1.5点暴击率（上限60%）')
   assert.equal(parts.convertFrom, 'atk')
-  assert.equal(parts.convertRatio, 1.5)
+  assert.equal(parts.convertRatio, 150, '每点 1.5 个百分点，比例参数为 150')
   assert.equal(parts.convertCap, 60)
 
   const { effect } = firstEffect('每1点攻击力转化为1.5点暴击率（上限60%）')
@@ -885,7 +885,7 @@ test('转化（转模）走专用槽位；落库 kind=convert 且 value≡0', ()
   assert.equal(mapped.effect.stat, 'critRate')
   assert.deepEqual(
     { ...mapped.effect.convert },
-    { from: 'atk', panelSource: 'external', ratioPercent: 1.5, cap: 60, defaultBase: null, initialBase: 0 },
+    { from: 'atk', panelSource: 'external', ratioPercent: 150, cap: 60, defaultBase: null, initialBase: 0 },
   )
   // 转模专用槽位都有下拉取值 / 文案（界面用）
   for (const id of CONVERT_SLOT_IDS) {
@@ -920,18 +920,17 @@ test('「每点 X 使得 Y 提升 Z」也算转模（读取属性 / 目标属性
   assert.equal(effect.slots.stat, '暴击率')
 })
 
-test('转模**基础值**：「每点超过 X」/「大于 X 的部分」 → defaultBase = X（否则会多折算 X）', () => {
-  // 用户 2026-10-16 报的坑：基础值不落 → 阶段2 把全部来源值都折算进去
+test('转模门槛落 initialBase，和手动输入的默认值互不影响', () => {
   const parts = readConvertParts(
     '若菲欧妮的初始异常掌控大于155点，每点超过的异常掌控会使得该效果的暴击率额外提升0.7%',
   )
-  assert.equal(parts.convertBase, 155)
-  assert.equal(parts.convertRatio, 0.7)
+  assert.equal(parts.convertInitialBase, 155)
+  assert.equal(parts.convertRatio, 70)
 
   const { effect } = firstEffect(
     '若初始异常掌控大于155点，每点超过的异常掌控会使得该效果的暴击率额外提升0.7%',
   )
-  assert.equal(effect.convert.convertBase, 155)
+  assert.equal(effect.convert.convertInitialBase, 155)
   const mapped = mapKeywordsToEffect({
     slots: effect.slots,
     convert: effect.convert,
@@ -939,14 +938,15 @@ test('转模**基础值**：「每点超过 X」/「大于 X 的部分」 → de
     origin: 'test',
   })
   assert.equal(mapped.effect.kind, 'convert')
-  assert.equal(mapped.effect.convert.defaultBase, 155)
-  assert.equal(mapped.effect.convert.ratioPercent, 0.7)
+  assert.equal(mapped.effect.convert.initialBase, 155)
+  assert.equal(mapped.effect.convert.defaultBase, null)
+  assert.equal(mapped.effect.convert.ratioPercent, 70)
 
   // 同类措辞：「超出 X 的部分」/「大于 X 的部分」
-  assert.equal(readConvertParts('超出100点攻击力的部分转化为暴击率，比例1%').convertBase, 100)
-  assert.equal(readConvertParts('大于200点的部分转化为增伤').convertBase, 200)
+  assert.equal(readConvertParts('超出100点攻击力的部分转化为暴击率，比例1%').convertInitialBase, 100)
+  assert.equal(readConvertParts('大于200点的部分转化为增伤').convertInitialBase, 200)
   // 没有基准值时基础值仍留空（不瞎填）
-  assert.equal(readConvertParts('每1点攻击力转化为1.5点暴击率').convertBase, null)
+  assert.equal(readConvertParts('每1点攻击力转化为1.5点暴击率').convertInitialBase, null)
 })
 
 test('异常语境：「属性异常伤害」句里的暴击率 / 暴击伤害 / 增伤落**异常区**', () => {
@@ -1442,8 +1442,9 @@ test('1641「菲欧妮」：转模条（异常掌控 → 暴击率）与无视�
   assert.equal(convert.layerC.stat, 'attributeAnomalyCritRate')
   assert.equal(convert.layerC.value, 0)
   assert.equal(convert.layerC.convert.from, 'anomalyControl')
-  assert.equal(convert.layerC.convert.ratioPercent, 0.7)
-  assert.equal(convert.layerC.convert.defaultBase, 155, '「每点超过 155」的 155 要落基础值')
+  assert.equal(convert.layerC.convert.ratioPercent, 70)
+  assert.equal(convert.layerC.convert.initialBase, 155)
+  assert.equal(convert.layerC.convert.defaultBase, null)
 
   // 同句的「基础暴击率为30%」「暴击伤害为25%」也落异常区
   assert.ok(coreEffects.some((effect) => effect.layerC.stat === 'attributeAnomalyCritRate' && effect.layerC.value === 30))
@@ -2289,7 +2290,7 @@ test('smartMergeParse：转模条回填 kind=convert（value 归零）', () => {
   assert.equal(row.effect.kind, 'convert')
   assert.equal(row.effect.value, 0)
   assert.equal(row.effect.convert.from, 'anomalyControl')
-  assert.equal(row.effect.convert.ratioPercent, 0.7)
+  assert.equal(row.effect.convert.ratioPercent, 0.7, '已经是比例参数的手动输入不再乘 100')
   assert.ok(MERGE_FIELD_LIST.some((field) => field.id === 'convert'))
 })
 
@@ -2557,4 +2558,133 @@ test('旧 scope 兼容（词条库仍用）：数组口径归一 / 写库前迁�
     scope: 'attributeAnomaly',
   })
   assert.deepEqual(template?.spec?.conditions?.scope, ['attributeAnomaly'])
+})
+
+// 批次一使用内嵌原文，不依赖本机 nanoka 缓存。只对已经核对的语义字段做断言。
+test('共享数值、分别配对与不完整的并列关系', () => {
+  const stats = (text) => simplifyText({ text }).effects.map((k) =>
+    [k.layerC.stat, k.layerC.value, k.layerC.applyTarget, k.durationSeconds])
+  assert.deepEqual(stats('全队角色异常掌控和异常精通提升10点，持续10秒，20秒内最多触发一次。'), [
+    ['anomalyControl', 10, 'team', 10], ['mastery', 10, 'team', 10],
+  ])
+  assert.deepEqual(stats('全队角色异常精通与异常掌控分别提升20点和10点。'), [
+    ['mastery', 20, 'team', null], ['anomalyControl', 10, 'team', null],
+  ])
+  const bad = simplifyText({ text: '暴击率和暴击伤害分别提升10%，异常精通提升20点。' })
+  assert.deepEqual(bad.effects.map((k) => k.layerC.stat), ['mastery'])
+  assert.ok(bad.waste.some((w) => /人工配对/.test(w.reason)))
+})
+
+test('每层全队加成和满层自身奖励分别归属，触发次数和时长不当层数', () => {
+  const { effects: [stack, reward] } = simplifyText({
+    text: '每层效果使全队角色造成的伤害提升15%，持续40秒，最多叠加2层，同一招式内最多触发一次，拥有2层效果时，装备者的异常精通额外提升60点。',
+  })
+  assert.equal(stack.layerC.applyTarget, 'team')
+  assert.equal(stack.layerC.kind, 'stacked')
+  assert.equal(stack.layerC.maxStacks, 2)
+  assert.equal(stack.layerC.valuePerStack, 15)
+  assert.equal(stack.durationSeconds, 40)
+  assert.ok(stack.reviewReasons.some((s) => s.includes('触发次数')))
+  assert.equal(reward.layerC.kind, 'fixed')
+  assert.equal(reward.layerC.applyTarget, 'self')
+  assert.equal(reward.layerC.value, 60)
+  assert.equal(reward.durationSeconds, null)
+  assert.ok(reward.reviewReasons.some((s) => s.includes('满层')))
+  const kinds = (text) => simplifyText({ text }).effects.map((k) => k.layerC.kind)
+  assert.deepEqual(kinds('自身攻击力提升10%，全队暴击率提升5%，最多叠加2层。'), ['fixed', 'stacked'])
+  assert.deepEqual(kinds('每次释放[普通攻击]时，全队造成的伤害提升7%，自身的异常掌控提升6点，至多叠加3层。'),
+    ['stacked', 'stacked'])
+})
+
+test('不同打击范围、抗性、贯穿和倍率独立识别，不能用历史错标替代文本', () => {
+  const effect = (text) => simplifyText({ text }).effects[0].layerC
+  const assault = effect('当[强击]伤害触发暴击时，其暴击伤害额外提升50%。')
+  assert.equal(assault.stat, 'attributeAnomalyCritDmg')
+  assert.deepEqual(assault.elementFilter, ['物理'])
+  const res = effect('冰属性伤害抗性和火属性伤害抗性将额外降低10%。')
+  assert.deepEqual([res.stat, res.value, res.applyTarget, res.elementFilter], ['resPen', 10, 'team', ['火', '冰']])
+  const fire = effect('火属性贯穿伤害提升10.35%。')
+  assert.deepEqual([fire.stat, fire.value, fire.elementFilter], ['pierceDmgBonus', 10.35, ['火']])
+  const defense = effect('无视敌人29%防御力。')
+  assert.deepEqual([defense.stat, defense.value], ['reduceDefense', 29])
+  const hit = simplifyText({ text: '[强化特殊技：甲]和[终结技：乙]最后一击额外造成1500%攻击力的物理伤害。' })
+  assert.equal(hit.effects.length, 0)
+  assert.ok(hit.waste.length)
+  for (const prefix of ['全队其他角色', '队伍中其他角色']) {
+    assert.equal(effect(prefix + '造成的伤害提升20%。').applyTarget, 'teammates')
+  }
+})
+
+test('转模上限按同一属性、受益者和单位核对，来源达到满额点时扣除固定项', () => {
+  const text = '角色甲发动[合唱]时，为全队角色施加[破暗]状态；[破暗]状态下，贯穿力提升12点，角色甲每拥有200点初始最大生命值，可使贯穿力额外提升7.4点，[破暗]状态最多可提升900点贯穿力，状态持续20秒，重复触发时刷新持续时间，当角色甲的初始最大生命值达到24000点时，上述增益效果达到最大值。'
+  for (const name of ['角色甲', '另一名代理人']) {
+    const [fixed, more] = simplifyText({ text: text.replaceAll('角色甲', name), selfNames: [name] }).effects
+    assert.equal(fixed.layerC.value, 12)
+    assert.equal(more.layerC.applyTarget, 'team')
+    assert.equal(more.layerC.convert.ratioPercent, 3.7)
+    assert.equal(more.layerC.convert.cap, 888)
+  }
+  const [, conflict] = simplifyText({ text: text.replace('24000', '23000'), selfNames: ['角色甲'] }).effects
+  assert.equal(conflict.convert.convertCap, UNABLE)
+  assert.equal(conflict.layerC, null)
+  const [base, added] = simplifyText({
+    text: '拥有[毒素]时，使全队角色对敌人造成的电属性伤害无视敌人6%防御力，初始能量自动回复大于1.4时，超过部分每超过0.12，额外无视敌人1%防御力，至多无视敌人25%防御力。',
+  }).effects
+  assert.equal(base.layerC.value, 6)
+  assert.deepEqual(added.layerC.elementFilter, ['电'])
+  assert.equal(added.layerC.applyTarget, 'team')
+  assert.equal(added.layerC.convert.initialBase, 140)
+  assert.equal(added.layerC.convert.cap, 19)
+  assert.ok(Math.abs(added.layerC.convert.ratioPercent - 100 / 12) < 1e-8)
+})
+
+test('不带步长单位的来源上限、点数上限和转化结果单位', () => {
+  for (const [text, from, threshold, ratio, cap] of [
+    ['若异常精通高于120点，每超过1点异常精通会使自身的攻击力提升2点，通过这种方式最多使自身的攻击力提升600点', 'mastery', 120, 200, 600],
+    ['若冲击力高于120点，每超过1点冲击力会使自身的攻击力提升6点，通过这种方式最多使自身的攻击力提升600点', 'impact', 120, 600, 600],
+    ['每拥有1%暴击率，会使自身的攻击力提升8.5点，最多计入100%暴击率', 'critRate', 0, 850, 850],
+  ]) {
+    const [item] = simplifyText({ text }).effects
+    const c = item.layerC.convert
+    assert.equal(item.layerC.stat, 'atk')
+    assert.deepEqual([c.from, c.initialBase, c.ratioPercent, c.cap], [from, threshold, ratio, cap])
+    assert.ok(item.reviewReasons.some((s) => s.includes('取值层')))
+  }
+})
+
+test('缺失门槛、离散步长、缺少固定项或面板冲突单独阻断，其他子句仍可编辑', () => {
+  for (const [text, slot] of [
+    ['每点超过的异常掌控使暴击率提升0.7%', 'convertInitialBase'],
+    ['初始攻击力每满100点，暴击率提升5%', 'convertRatio'],
+    ['每0点攻击力使暴击率提升5%', 'convertRatio'],
+    ['每100点初始生命值，暴击率提升2%，初始提升与额外提升总共不超过60%', 'convertCap'],
+    ['若初始攻击力高于155点，每超过1点局内攻击力使暴击率提升0.7%', 'convertPanelSource'],
+  ]) {
+    const result = simplifyText({ text: text + '，异常精通提升30点。' })
+    const [unknown, known] = result.effects
+    assert.equal(unknown.convert[slot], UNABLE, text)
+    assert.equal(unknown.layerC, null, text)
+    assert.ok(unknown.unableSlots.includes(slot))
+    assert.equal(known.layerC.value, 30, text)
+    assert.ok(result.rawText.includes(text))
+  }
+  const [item] = simplifyText({ text: '每100点局内攻击力使暴击率提升1%。' }).effects
+  assert.equal(item.layerC.convert.panelSource, 'final')
+})
+
+test('满额描述不能越过其他增益配对，转化多目标不能冒充固定加成', () => {
+  const { effects } = simplifyText({
+    text: '每100点攻击力，暴击率提升1%，暴击伤害提升20%，当攻击力达到2000点时暴击率达到最大值。',
+  })
+  assert.equal(effects[0].layerC.convert.cap, null)
+  assert.equal(effects[1].layerC.stat, 'critDmg')
+  assert.equal(effects[1].layerC.value, 20)
+  const rates = simplifyText({ text: '暴击率和暴击伤害分别提升10%/20%。' })
+  assert.deepEqual(rates.effects.map((k) => k.layerC.value), [10, 20])
+  const multi = simplifyText({ text: '每100点初始攻击力使暴击率和暴击伤害分别提升1%和2%，异常精通提升10点。' })
+  assert.deepEqual(multi.effects.map((k) => k.layerC.stat), ['mastery'])
+  assert.ok(multi.waste.some((item) => /人工核对/.test(item.reason)))
+  const [relative] = simplifyText({ text: '每提升1点异常掌控，造成的伤害提升0.1%。' }).effects
+  assert.equal(relative.blocked, true)
+  assert.equal(relative.layerC, null)
 })

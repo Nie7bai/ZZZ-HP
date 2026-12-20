@@ -676,8 +676,8 @@ export const CONVERT_FIELD_LIST = [
   { id: 'convert.from', label: '来源属性' },
   { id: 'convert.panelSource', label: '取值层' },
   { id: 'convert.ratioPercent', label: '比例%' },
-  { id: 'convert.defaultBase', label: '基础值' },
-  { id: 'convert.initialBase', label: '初始值' },
+  { id: 'convert.defaultBase', label: '默认输入值' },
+  { id: 'convert.initialBase', label: '折算门槛' },
   { id: 'convert.cap', label: '上限' },
 ]
 

@@ -44,7 +44,8 @@ export type NanokaConvertSlotId =
   | 'convertFrom'
   | 'convertPanelSource'
   | 'convertRatio'
-  | 'convertBase'
+  | 'convertInitialBase'
+  | 'convertDefaultBase'
   | 'convertCap'
 
 /** 一条关键字的槽位取值（`无` = 该维度没出现；`无法提取` = 出现了但归不了类） */
@@ -73,8 +74,11 @@ export interface NanokaKeywordConvert {
   convertFrom: string
   convertPanelSource: string
   convertRatio: number | string
-  convertBase: number | null
-  convertCap: number | null
+  /** 旧草稿未区分门槛和默认输入。保留原值，待人工确认。 */
+  convertBase?: number | null
+  convertInitialBase?: number | '无法提取' | null
+  convertDefaultBase?: number | null
+  convertCap: number | '无法提取' | null
 }
 
 /** 待人工确认的招式原文与候选 Skill.id（与预览行同一组目标） */
@@ -122,6 +126,8 @@ export interface NanokaKeywordEffect {
   inherited: { from: string; fields: string[]; label: string } | null
   /** 同义反复被忽略的条件原文（界面标淡色提示；**不入库**） */
   tautologyDropped: string[]
+  /** 只用于提示需要复核或手动模拟的限制。 */
+  reviewReasons?: string[]
   /** 被槽位白名单硬校验改写成「无法提取」的槽位（界面用；**不入库**） */
   unmappableSlots: { slot: string; value: string; reason: string }[]
   /**

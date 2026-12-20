@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { simplifyText } from '../src/services/nanoka/nanokaBuffExtractor.js'
 import {
   buildLocalDoc,
   nanokaRulesTable,
@@ -128,4 +129,60 @@ test('智能解析使用新版条件字段，人工条件不会被静默覆盖',
   assert.ok(result.rows[0].conflicts.some((conflict) => conflict.field === 'conditions'))
   assert.equal(sanitizeEffect({ ...current, scope: 'general' }).conditions.damageTypes[0], 'pierce')
   assert.ok(nanokaRulesTable().groups.length > 0)
+})
+
+test('异常暴击与全队攻击力转模从关键字到再次解析再到写入预览保持一致', () => {
+  for (const [text, stat, fixed, from, initialBase, ratioPercent, cap] of [
+    [
+      '[灼蚀]状态下的敌人受到属性异常伤害时有概率触发暴击，基础暴击率为30%，暴击伤害为25%，若初始异常掌控大于155点，每点超过的异常掌控会使得该效果的暴击率额外提升0.7%。当初始异常掌控达到255点时，[灼蚀]状态下的敌人受到属性异常伤害的暴击率达到最大值。',
+      'attributeAnomalyCritRate', 30, 'anomalyControl', 155, 70, 70,
+    ],
+    [
+      '命中敌人时，使全队角色获得[准星聚焦]效果，持续12秒，重复触发时刷新持续时间，代理人拥有[准星聚焦]效果时，攻击力提升280点，当初始能量自动回复大于等于1.6点时，超过的部分每拥有0.1点初始能量自动回复，攻击力额外提升20点，初始提升与额外提升总共不超过700点。',
+      'atk', 280, 'energyRegen', 160, 200, 420,
+    ],
+  ]) {
+    const { effects } = simplifyText({ text })
+    assert.ok(effects.some((k) => k.layerC.stat === stat && k.layerC.value === fixed))
+    assert.ok(!effects.some((k) => k.layerC.stat === 'critRate'))
+    const key = 'scaled'
+    const keyword = { ...effects.find((k) => k.convert), key }
+    const slots = keyword.convert
+    assert.deepEqual([slots.convertInitialBase, slots.convertDefaultBase, slots.convertRatio, slots.convertCap],
+      [initialBase, null, ratioPercent, cap])
+    if (stat === 'atk') assert.equal(keyword.durationSeconds, 12)
+    const current = row(key, { effect: effect({ id: key }) })
+    const { rows: [merged] } = smartMergeParse({ rows: [current], keywords: [keyword] })
+    assert.equal(merged.blocked, false)
+    const { rows: [again] } = smartMergeParse({ rows: [merged], keywords: [keyword] })
+    const preview = plan([row(key, {
+      rawText: text, keywordSlots: keyword.slots, convert: slots, effect: again.effect,
+    })]).groups[0].blocks[0]
+    assert.match(preview.note, new RegExp('折算门槛=' + initialBase + ' 默认输入值=无'))
+    for (const actual of [keyword.layerC, merged.effect, again.effect, preview.effects[0]]) {
+      assert.equal(actual.stat, stat)
+      assert.equal(actual.applyTarget, 'team')
+      assert.equal(actual.kind, 'convert')
+      assert.deepEqual({ ...actual.convert }, { from, panelSource: 'external', initialBase, defaultBase: null,
+        ratioPercent, cap, ...(Object.hasOwn(actual.convert, 'ratioLevelSource') ? { ratioLevelSource: undefined } : {}) })
+    }
+  }
+})
+
+test('旧关键字保留数值等待确认，人工门槛与缺省输入能够分开提交预览', () => {
+  const [parsed] = simplifyText({ text: '每1点异常掌控使暴击率提升0.7%。' }).effects
+  const current = row('k', { effect: { ...parsed.layerC, convert: { ...parsed.layerC.convert, defaultBase: 155 } } })
+  const legacy = { ...parsed, key: 'k', convert: { convertFrom: 'anomalyControl', convertPanelSource: 'manual',
+    convertRatio: 0.7, convertBase: 155, convertCap: 70 } }
+  const [blocked] = smartMergeParse({ rows: [current], keywords: [legacy] }).rows
+  assert.equal(blocked.blocked, true)
+  assert.match(blocked.blockReason, /155.*门槛.*默认输入值/)
+  assert.deepEqual(blocked.effect, current.effect)
+  const confirmed = { ...legacy, convert: { ...legacy.convert, convertInitialBase: 155, convertDefaultBase: 205, convertRatio: 70 } }
+  const [updated] = smartMergeParse({ rows: [current], keywords: [confirmed] }).rows
+  assert.equal(updated.blocked, false)
+  assert.equal(updated.effect.convert.defaultBase, 205)
+  assert.equal(updated.effect.convert.initialBase, 155)
+  assert.equal(updated.effect.convert.ratioPercent, 70)
+  assert.equal(legacy.convert.convertBase, 155)
 })

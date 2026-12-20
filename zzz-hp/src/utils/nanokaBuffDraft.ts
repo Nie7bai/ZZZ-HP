@@ -45,6 +45,16 @@ export function replaceNanokaKeywordSkillTargets(
   row.recorded = true
 }
 
+/** 数字输入框返回字符串。留空表示不设限或未提供，手动输入的 0 必须保留。 */
+export function setNanokaConvertNumber(convert: NanokaKeywordConvert, slotId: string, value: unknown) {
+  const num = value == null || String(value).trim() === '' ? null : Number(value)
+  const optional = num != null && Number.isFinite(num) ? num : null
+  if (slotId === 'convertRatio') convert.convertRatio = optional ?? '无法提取'
+  else if (slotId === 'convertInitialBase' || slotId === 'convertDefaultBase' || slotId === 'convertCap') {
+    convert[slotId] = optional
+  }
+}
+
 export function nanokaDraftSlot(kind: NanokaBuffKind, row: Pick<NanokaDraftKeyword, 'source' | 'containerIndex'>): string {
   return kind === 'wengine' && row.source === 'fixed' ? 'fixed' : String(row.containerIndex ?? 0)
 }

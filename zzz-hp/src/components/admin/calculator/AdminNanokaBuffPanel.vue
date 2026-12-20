@@ -40,7 +40,7 @@ import type { BuffEffect, BuffEffectBlock, BuffSkillTarget } from '@/types/calcu
 import { BUFF_APPLY_TARGET_LABELS } from '@/types/calculator'
 import { normalizeBuffEffect } from '@/utils/buffEffect'
 import { validateEffectGroups } from '@/utils/buffEffectRows'
-import { createNanokaBuffDraft, nanokaDraftApplyRows, refreshNanokaBuffDraft, rememberNanokaDraftEdits, replaceNanokaKeywordSkillTargets, type NanokaDraftSlots } from '@/utils/nanokaBuffDraft'
+import { createNanokaBuffDraft, nanokaDraftApplyRows, refreshNanokaBuffDraft, rememberNanokaDraftEdits, replaceNanokaKeywordSkillTargets, setNanokaConvertNumber, type NanokaDraftSlots } from '@/utils/nanokaBuffDraft'
 
 /**
  * nanoka 增益：阶段一校对原文/关键字，阶段二复用正式库的效果块编辑器。
@@ -92,6 +92,7 @@ interface KeywordRow {
   inherited: { from: string; fields: string[]; label: string } | null
   /** 同义反复被忽略的条件原文（界面标淡色提示，不入库） */
   tautologyDropped: string[]
+  reviewReasons: string[]
   /** 合集扇出来源（**界面提示用，不入库**）：{ id, title, note, targetStat } */
   collection?: { id: string; title: string; note: string; targetStat: string }
   /** 槽位取值来源（`default-team` / `default-team-enemy-status` = 目标按规则兜底成全队） */
@@ -229,7 +230,8 @@ const SLOT_LABELS: Record<string, string> = {
   convertFrom: '读取属性', // convert.from
   convertPanelSource: '取哪一层', // convert.panelSource
   convertRatio: '折算比例', // convert.ratioPercent
-  convertBase: '基础值', // convert.defaultBase
+  convertInitialBase: '折算门槛',
+  convertDefaultBase: '默认输入值',
   convertCap: '上限', // convert.cap
 }
 
@@ -237,16 +239,18 @@ const CONVERT_SLOT_ORDER = [
   'convertFrom',
   'convertPanelSource',
   'convertRatio',
-  'convertBase',
+  'convertInitialBase',
+  'convertDefaultBase',
   'convertCap',
 ] as const
 
 /** 转模槽位悬浮提示（后端 meta 优先，下面这份是兜底） */
 const FALLBACK_CONVERT_HINTS: Record<string, string> = {
-  convertFrom: '读取属性：它的值 × 折算比例 = 本条增益',
+  convertFrom: '读取属性：超过折算门槛的部分 × 折算比例 = 本条增益',
   convertPanelSource: '取哪一层：进战外面板 / 最终面板 / 手动值',
   convertRatio: '折算比例：百分数填法（150 = 150%）',
-  convertBase: '基础值：只有超出它的部分参与折算',
+  convertInitialBase: '只有超出门槛的部分参与折算',
+  convertDefaultBase: '手动取值时的缺省输入，不从面板扣除',
   convertCap: '上限：折算结果的绝对值上限',
 }
 
@@ -329,7 +333,7 @@ function isEmptyKeywordSkillSlot(row: KeywordRow): boolean {
 }
 
 /** 数字槽位（渲染成 `type=number`，不走下拉） */
-const NUMBER_SLOT_IDS = ['value', 'convertRatio', 'convertBase', 'convertCap']
+const NUMBER_SLOT_IDS = ['value', 'convertRatio', 'convertInitialBase', 'convertDefaultBase', 'convertCap']
 
 /** 单值文本槽位（下拉 / 输入框直接写回 `row.slots[id]`） */
 const SINGLE_TEXT_SLOT_IDS = ['stat', 'action', 'unit', 'target', 'scope', 'stacks', 'enabledDefault']
@@ -382,7 +386,7 @@ function slotLockReason(row: KeywordRow, slotId: string): string {
     return `锁定：${row.dropReason || '请先确认招式目标'}`
   }
   if (row.blocked && !isHardUnable(slotId)) {
-    return '锁定：这条被阻断（属性 / 动作 / 数值待补），先补硬槽位'
+    return '请先补齐属性、动作、数值或转模字段'
   }
   return ''
 }
@@ -397,7 +401,7 @@ function slotBuckets(row: KeywordRow) {
   const hidden: { id: string; label: string; value: unknown; unable: boolean }[] = []
   const unable: { id: string; label: string; value: unknown; unable: boolean }[] = []
   for (const id of SLOT_ORDER) {
-    if (row.slots.action === '转化' && (id === 'value' || id === 'unit')) continue
+    if (row.slots.action === '转化' && id === 'value') continue
     const value = row.slots[id]
     const entry = { id, label: slotLabel(id), value, unable: isUnableValue(value) }
     if (entry.unable) unable.push(entry)
@@ -445,12 +449,12 @@ function isUnableValue(value: unknown): boolean {
 
 /**
  * `无法提取` 分软硬（用户 2026-10-16）：`属性 / 动作 / 数值` 缺失 → **阻断待补**；
- * 其余槽位缺失 → **按「无」处理**（红字提示 + 淡色「按无处理」，不阻断）。
+ * 转模依赖字段缺失也要补齐。其余槽位按「无」处理。
  */
 const HARD_UNABLE_SLOT_IDS = ['stat', 'action', 'value']
 
 function isHardUnable(slotId: string): boolean {
-  return HARD_UNABLE_SLOT_IDS.includes(slotId)
+  return HARD_UNABLE_SLOT_IDS.includes(slotId) || slotId.startsWith('convert')
 }
 
 // ---------------------------------------------------------------- 按句配对（v3.24）
@@ -771,6 +775,7 @@ function toRow(effect: NanokaKeywordEffect, item: NanokaBuffItem, index: number)
     pendingSkillChoices: [],
     inherited: effect.inherited ?? null,
     tautologyDropped: Array.isArray(effect.tautologyDropped) ? [...effect.tautologyDropped] : [],
+    reviewReasons: effect.reviewReasons ?? [],
     collection: effect.collection ? { ...effect.collection } : undefined,
     sources: { ...effect.sources },
     recorded: effect.recorded,
@@ -1213,14 +1218,10 @@ function addKeywordSkillTargets(row: KeywordRow, targets: BuffSkillTarget[]) {
 
 function setSlot(row: KeywordRow, slotId: string, value: unknown) {
   if (isNumberSlot(slotId)) {
-    const num = Number(value)
-    const numeric = Number.isFinite(num) ? num : String(value)
-    if (slotId === 'value') row.slots.value = numeric
-    else if (row.convert) {
-      if (slotId === 'convertRatio') row.convert.convertRatio = numeric
-      if (slotId === 'convertBase') row.convert.convertBase = Number.isFinite(num) ? num : null
-      if (slotId === 'convertCap') row.convert.convertCap = Number.isFinite(num) ? num : null
-    }
+    if (slotId === 'value') {
+      const num = Number(value)
+      row.slots.value = Number.isFinite(num) ? num : String(value)
+    } else if (row.convert) setNanokaConvertNumber(row.convert, slotId, value)
   } else if (slotId === 'convertFrom' && row.convert) {
     row.convert.convertFrom = String(value)
   } else if (slotId === 'convertPanelSource' && row.convert) {
@@ -1238,7 +1239,8 @@ function setSlot(row: KeywordRow, slotId: string, value: unknown) {
     // 没接的槽位 id **必须炸出来**：用户 2026-10-21 报的「条件改了不保存」就是这里少了分支、被静默吞掉
     throw new Error(`setSlot: 槽位 ${slotId} 没有写入分支`)
   }
-  syncUnableSlot(row, slotId, (row.slots as unknown as Record<string, unknown>)[slotId])
+  const slots = slotId.startsWith('convert') ? row.convert : row.slots
+  syncUnableSlot(row, slotId, (slots as unknown as Record<string, unknown> | null)?.[slotId])
   markKeywordDirty(row)
 }
 
@@ -1761,6 +1763,10 @@ const wasteCount = computed(() =>
                   <button type="button" class="nbf-mini-btn nbf-danger" @click="removeRow(row)">删</button>
                 </header>
 
+                <p v-if="row.reviewReasons.length" class="form-hint">{{ row.reviewReasons.join(' · ') }}</p>
+                <p v-if="row.convert?.convertBase != null && row.convert.convertInitialBase === undefined" class="form-error">
+                  旧基础值 {{ row.convert.convertBase }} 用途不明确，请核对门槛、默认输入和比例。
+                </p>
                 <div class="nbf-slots">
                   <!--
                     槽位格子（用户 2026-10-21 报的 bug 修法）：
@@ -1854,7 +1860,9 @@ const wasteCount = computed(() =>
                       v-else-if="isNumberSlot(entry.id)"
                       type="number"
                       class="field-input nbf-slot-input"
-                      :value="entry.value"
+                      step="any"
+                      :value="entry.unable ? '' : entry.value"
+                      :placeholder="entry.unable ? UNABLE : undefined"
                       @change="setSlot(row, entry.id, ($event.target as HTMLInputElement).value)"
                     />
 
