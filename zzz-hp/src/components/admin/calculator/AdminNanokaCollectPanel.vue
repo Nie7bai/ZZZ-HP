@@ -27,6 +27,7 @@ import {
   type NanokaSkillPendingReason,
   type NanokaSkillPayload,
   type NanokaSkillPlanManual,
+  type NanokaSkillElementReview,
 } from '@/api/nanokaBasics'
 import {
   createNanokaPendingSkillReview,
@@ -112,6 +113,7 @@ interface SkillGapRow {
   pendingEntries: NanokaPendingSkillReviewEntry[]
   unavailable: Array<{ name: string; reason: string }>
   protectedEntries: NanokaSkillPlanManual[]
+  elementReviews: NanokaSkillElementReview[]
 }
 
 const SKILL_PENDING_REASON_LABELS: Record<NanokaSkillPendingReason, string> = {
@@ -300,7 +302,7 @@ const hiddenSelectedCount = computed(
 const activeScanning = computed(() => scanning.value || listingSkillGaps.value)
 const skillReviewRows = computed(() =>
   skillRows.value.filter((row) => row.payload
-    && (row.reviewEntries.length || row.pendingEntries.length || row.unavailable.length || row.protectedEntries.length)),
+    && (row.reviewEntries.length || row.pendingEntries.length || row.unavailable.length || row.protectedEntries.length || row.elementReviews.length)),
 )
 const overlay = ref<'' | 'backup' | 'guide'>('')
 const hasReview = computed(() =>
@@ -1185,6 +1187,7 @@ async function runListSkillGaps() {
       pendingEntries: [],
       unavailable: [],
       protectedEntries: [],
+      elementReviews: [],
     }))
     skillGapsLoaded.value = true
     messageKind.value = 'ok'
@@ -1233,6 +1236,7 @@ async function collectSkillRow(row: SkillGapRow, signal: AbortSignal) {
   row.pendingEntries = []
   row.unavailable = []
   row.protectedEntries = []
+  row.elementReviews = []
   updateSkillNote(row)
   try {
     if (!skillIndexReady.value) await ensureSkillIndex(signal)
@@ -1266,7 +1270,7 @@ async function collectSkillRow(row: SkillGapRow, signal: AbortSignal) {
           ['SP', params.spRecovery, params.spRecoveryGrowth],
           ['RP', params.rpRecovery, params.rpRecoveryGrowth],
         ].map(([label, base, growth]) => label + ' ' + (base ?? '未知') + ' / ' + (growth ?? '未知')).join(' · ') + (params.status === 'missing' ? ' · 参数不全' : '')) : ''
-      if (!overwrite) return { ...entry, multiplierInfo: after + suffix }
+      if (!overwrite) return { ...entry, multiplierInfo: after + suffix + (incoming.element ? ' · 元素 ' + incoming.element : '') }
       const before = previewMultiplierInfo(overwrite.previousMultiplierMode, overwrite.previousMultiplierTalentLevelKey,
         overwrite.expect.damagePercentage, overwrite.expect.damagePercentageGrowth)
       return { ...entry, multiplierInfo: before + ' → ' + after + suffix }
@@ -1274,7 +1278,9 @@ async function collectSkillRow(row: SkillGapRow, signal: AbortSignal) {
     row.pendingEntries = createNanokaPendingSkillReview(result.plan)
     row.unavailable = result.plan.unavailable ?? []
     row.protectedEntries = result.plan.existingManual
+    row.elementReviews = result.plan.elementReviews ?? []
     row.result = `新增 ${result.plan.create.length} / 参数变化 ${result.plan.overwrite.length} / 已一致 ${result.plan.skipSame.length} / 受保护 ${row.protectedEntries.length}`
+    if (row.elementReviews.length) row.result += ` / 元素待核对 ${row.elementReviews.length}`
     if (row.pendingEntries.length) row.result += ` / 待确认 ${row.pendingEntries.length}`
     row.status = 'done'
   } catch (err) {
@@ -1323,6 +1329,7 @@ async function startSkillCollect() {
     row.pendingEntries = []
     row.unavailable = []
     row.protectedEntries = []
+    row.elementReviews = []
   }
   collectingSkills.value = true
   skillCancelled.value = false
@@ -1850,6 +1857,13 @@ async function retrySkillRow(row: SkillGapRow) {
             <div v-for="row in skillReviewRows" :key="row.key" class="skill-review-group"
               :data-review-key="row.key" :class="{ located: jumpTarget === row.key }">
               <h4>{{ row.name }}</h4>
+              <details v-if="row.elementReviews.length" class="io-hint">
+                <summary>元素待核对 {{ row.elementReviews.length }} 段 · 新建暂用角色属性，已有招式保留库值</summary>
+                <p v-for="item in row.elementReviews" :key="item.name">
+                  {{ item.name }} · {{ item.reason }} · 说明 {{ item.described.join(' / ') }}
+                  · 索引 {{ item.indexed.join(' / ') || '缺失' }}{{ item.existing ? ' · 库值 ' + item.existing : '' }}
+                </p>
+              </details>
               <p v-for="item in row.unavailable" :key="item.name" class="io-hint">
                 {{ item.name }} · {{ item.reason === 'multiple' ? '多组参数' : '缺少倍率' }}，无法采集。已有招式保留原值，新招式需人工建立。
               </p>

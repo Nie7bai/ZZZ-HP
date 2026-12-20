@@ -3186,7 +3186,7 @@ function evaluateMainStatComboDamage(
 
   const discBuild = hypotheticalDiscBuild(ctx.driveDiscSelection.discBuild, mainStats.slot5MainStat)
   const teamSlots = ctx.panelContext.teamSlots.map((slot,index) => index === ctx.panelContext.mainSlotIndex
-    ? { ...slot, discBuild, twoPieceDriveDiscId: nextTwoPieceId } : slot)
+    ? { ...slot, usesImportedPanel: false, discBuild, twoPieceDriveDiscId: nextTwoPieceId } : slot)
   const candidate = {
     ...ctx,
     panelContext: { ...ctx.panelContext, teamSlots },

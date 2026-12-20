@@ -1829,7 +1829,7 @@ const slotPanelSourceKinds = computed(() =>
 
 watch([slotPanelSourceKinds, () => teamSlots.map(slot => slot.discBuild)], ([kinds]) => {
   teamSlots.forEach((slot, i) => {
-    if (kinds[i] === 'imported' && slot.discBuild) slot.usesImportedPanel = true
+    if (kinds[i] === 'imported') slot.usesImportedPanel = true
     else delete slot.usesImportedPanel
   })
 }, { immediate: true, flush: 'sync' })

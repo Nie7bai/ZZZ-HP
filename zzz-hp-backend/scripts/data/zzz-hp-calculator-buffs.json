@@ -276013,7 +276013,7 @@
       "multSource": "nanoka",
       "damagePercentage": 10500,
       "damagePercentageGrowth": 960,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -276023,7 +276023,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-d6408a811d3d1a8a9563dca9",
+      "definitionRevision": "skdef-8b162cabfb04632f70ce8fe2",
       "cloneSourceRevision": null
     },
     {
@@ -277013,7 +277013,7 @@
       "multSource": "nanoka",
       "damagePercentage": 5670,
       "damagePercentageGrowth": 520,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -277023,7 +277023,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-52314d6c6355854e53977fbd",
+      "definitionRevision": "skdef-814e6ef4695a00adb946340a",
       "cloneSourceRevision": null
     },
     {
@@ -277122,7 +277122,7 @@
       "multSource": "nanoka",
       "damagePercentage": 3120,
       "damagePercentageGrowth": 290,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -277132,7 +277132,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-450eda2634a68ec0ecb786ae",
+      "definitionRevision": "skdef-8b709c681cb705fa901a3180",
       "cloneSourceRevision": null
     },
     {
@@ -277149,7 +277149,7 @@
       "multSource": "nanoka",
       "damagePercentage": 11360,
       "damagePercentageGrowth": 1040,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -277159,7 +277159,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-f2bea79ebae8831a6ddd975a",
+      "definitionRevision": "skdef-d35ce2ccbbeaf91b250ff0b3",
       "cloneSourceRevision": null
     },
     {
@@ -277176,7 +277176,7 @@
       "multSource": "nanoka",
       "damagePercentage": 3370,
       "damagePercentageGrowth": 310,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -277186,7 +277186,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-dedb94365db34f332ac3652b",
+      "definitionRevision": "skdef-23ff9c8015ac9641694eb2b9",
       "cloneSourceRevision": null
     },
     {
@@ -277394,7 +277394,7 @@
       "multSource": "nanoka",
       "damagePercentage": 6840,
       "damagePercentageGrowth": 630,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -277404,7 +277404,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-8a2073381a2492d3af4e37e3",
+      "definitionRevision": "skdef-30269a38542aab896c688dad",
       "cloneSourceRevision": null
     },
     {
@@ -277449,7 +277449,7 @@
       "multSource": "nanoka",
       "damagePercentage": 26340,
       "damagePercentageGrowth": 2400,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -277459,7 +277459,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-9b68ccaa1c9576bfccef6cee",
+      "definitionRevision": "skdef-0a937ef78a21317329134bd8",
       "cloneSourceRevision": null
     },
     {
@@ -277533,7 +277533,7 @@
       "multSource": "nanoka",
       "damagePercentage": 6780,
       "damagePercentageGrowth": 620,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -277543,7 +277543,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-ae560b76763d6354c94e56d4",
+      "definitionRevision": "skdef-f049eaa0366431f6d2d47296",
       "cloneSourceRevision": null
     },
     {
@@ -277560,7 +277560,7 @@
       "multSource": "nanoka",
       "damagePercentage": 10980,
       "damagePercentageGrowth": 1000,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -277570,7 +277570,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-08af46f4c3c63f6b040cf0b0",
+      "definitionRevision": "skdef-8149ac8a2df050177dea2370",
       "cloneSourceRevision": null
     },
     {
@@ -277587,7 +277587,7 @@
       "multSource": "nanoka",
       "damagePercentage": 9230,
       "damagePercentageGrowth": 840,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -277597,7 +277597,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-25b511d5911de7d57e41b5d8",
+      "definitionRevision": "skdef-c20bbf6a8d81401d3017f63a",
       "cloneSourceRevision": null
     },
     {
@@ -277614,7 +277614,7 @@
       "multSource": "nanoka",
       "damagePercentage": 22910,
       "damagePercentageGrowth": 2090,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -277624,7 +277624,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-aec663550bdd99910dd240b5",
+      "definitionRevision": "skdef-1d9b8b4e6b48cbff98a3f544",
       "cloneSourceRevision": null
     },
     {
@@ -277842,7 +277842,7 @@
       "multSource": "nanoka",
       "damagePercentage": 27120,
       "damagePercentageGrowth": 2470,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -277852,7 +277852,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-d178bdf2ca45325481ad7f4c",
+      "definitionRevision": "skdef-1109d5db7ae844717507e857",
       "cloneSourceRevision": null
     },
     {
@@ -280938,7 +280938,7 @@
       "multSource": "nanoka",
       "damagePercentage": 13840,
       "damagePercentageGrowth": 1260,
-      "element": "火",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -280948,7 +280948,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-bd1728685091aa2bfa674c5e",
+      "definitionRevision": "skdef-7c56deb24e5b1b0dee4379ca",
       "cloneSourceRevision": null
     },
     {
@@ -281131,7 +281131,7 @@
       "multSource": "nanoka",
       "damagePercentage": 6590,
       "damagePercentageGrowth": 600,
-      "element": "火",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -281141,7 +281141,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-59f1386af80291a37e2bd259",
+      "definitionRevision": "skdef-60af0ef80e3e2cd5fab1afc1",
       "cloneSourceRevision": null
     },
     {
@@ -281158,7 +281158,7 @@
       "multSource": "nanoka",
       "damagePercentage": 34830,
       "damagePercentageGrowth": 3170,
-      "element": "火",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -281168,7 +281168,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-4c8291e45dfa11b2b530b1c6",
+      "definitionRevision": "skdef-9c4f041ca3f2cb2d80c95843",
       "cloneSourceRevision": null
     },
     {
@@ -281185,7 +281185,7 @@
       "multSource": "nanoka",
       "damagePercentage": 18900,
       "damagePercentageGrowth": 1720,
-      "element": "火",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -281195,7 +281195,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-8145dd4ede31b090a86bbc36",
+      "definitionRevision": "skdef-fe60589a9fe8fe1ed6a1e5ff",
       "cloneSourceRevision": null
     },
     {
@@ -281213,7 +281213,7 @@
       "multSource": "nanoka",
       "damagePercentage": 4170,
       "damagePercentageGrowth": 380,
-      "element": "火",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -281223,7 +281223,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-a2e05b7b3262456954332f08",
+      "definitionRevision": "skdef-841040ab12454cf4c8cf8b07",
       "cloneSourceRevision": null
     },
     {
@@ -281241,7 +281241,7 @@
       "multSource": "nanoka",
       "damagePercentage": 23340,
       "damagePercentageGrowth": 2130,
-      "element": "火",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -281251,7 +281251,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-74beae9628b76ed31406a86a",
+      "definitionRevision": "skdef-4ed6a2f2d015ae686f05611a",
       "cloneSourceRevision": null
     },
     {
@@ -285399,7 +285399,7 @@
       "multSource": "nanoka",
       "damagePercentage": 7700,
       "damagePercentageGrowth": 700,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -285409,7 +285409,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-ad3f9d67f689cbb4c915a717",
+      "definitionRevision": "skdef-d4a9dcb6beeaa0a67554df54",
       "cloneSourceRevision": null
     },
     {
@@ -285596,7 +285596,7 @@
       "multSource": "nanoka",
       "damagePercentage": 4880,
       "damagePercentageGrowth": 450,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -285606,7 +285606,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-d515b765501e65dc5e7839a3",
+      "definitionRevision": "skdef-8f4131439dd04fabd02162f5",
       "cloneSourceRevision": null
     },
     {
@@ -285623,7 +285623,7 @@
       "multSource": "nanoka",
       "damagePercentage": 29730,
       "damagePercentageGrowth": 2710,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -285633,7 +285633,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-73164f54e95d1515856351ff",
+      "definitionRevision": "skdef-23279b66813f50c3b024cb5f",
       "cloneSourceRevision": null
     },
     {
@@ -285650,7 +285650,7 @@
       "multSource": "nanoka",
       "damagePercentage": 11110,
       "damagePercentageGrowth": 1010,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -285660,7 +285660,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-fb1e8ffd15014ff3b1d1c9c8",
+      "definitionRevision": "skdef-2183743c4c53eb86dd23ff8b",
       "cloneSourceRevision": null
     },
     {
@@ -285991,7 +285991,7 @@
       "multSource": "nanoka",
       "damagePercentage": 6050,
       "damagePercentageGrowth": 550,
-      "element": "火",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -286001,7 +286001,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-c515d14a42e763177b1df14c",
+      "definitionRevision": "skdef-6cfc2801f72dfecdc264d620",
       "cloneSourceRevision": null
     },
     {
@@ -286530,7 +286530,7 @@
       "multSource": "nanoka",
       "damagePercentage": 3330,
       "damagePercentageGrowth": 310,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -286540,7 +286540,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-231ef7fd7c9e133feaf129c7",
+      "definitionRevision": "skdef-69aac0dcf522fe2e1168f46b",
       "cloneSourceRevision": null
     },
     {
@@ -286992,7 +286992,7 @@
       "multSource": "nanoka",
       "damagePercentage": 8070,
       "damagePercentageGrowth": 740,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -287002,7 +287002,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-547dc87b95dc968a0c73cbd2",
+      "definitionRevision": "skdef-59fd269e0b558470fc742170",
       "cloneSourceRevision": null
     },
     {
@@ -287629,7 +287629,7 @@
       "multSource": "nanoka",
       "damagePercentage": 9350,
       "damagePercentageGrowth": 850,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -287639,7 +287639,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-813190d4c1173dd36b7cf6fb",
+      "definitionRevision": "skdef-4d429a791802d10c926c441d",
       "cloneSourceRevision": null
     },
     {
@@ -288938,7 +288938,7 @@
       "multSource": "nanoka",
       "damagePercentage": 3680,
       "damagePercentageGrowth": 340,
-      "element": "火",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -288948,7 +288948,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-38622ebec65de8f40808bcaa",
+      "definitionRevision": "skdef-62e388be403db64c9e7aa9ea",
       "cloneSourceRevision": null
     },
     {
@@ -289343,7 +289343,7 @@
       "multSource": "nanoka",
       "damagePercentage": 5610,
       "damagePercentageGrowth": 510,
-      "element": "火",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -289353,7 +289353,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-e3eb0001cfec405bf4438f2b",
+      "definitionRevision": "skdef-5e461ce88bd3839d409a3648",
       "cloneSourceRevision": null
     },
     {
@@ -289914,7 +289914,7 @@
       "multSource": "nanoka",
       "damagePercentage": 8990,
       "damagePercentageGrowth": 820,
-      "element": "火",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -289924,7 +289924,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-140df0ce1d4d3437869ea7fd",
+      "definitionRevision": "skdef-f6c320dde24eb59d677a86ee",
       "cloneSourceRevision": null
     },
     {
@@ -291359,7 +291359,7 @@
       "multSource": "nanoka",
       "damagePercentage": 7840,
       "damagePercentageGrowth": 720,
-      "element": "火",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -291369,7 +291369,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-b861433017ff52201e040641",
+      "definitionRevision": "skdef-905bf98bf915302e1d862ff1",
       "cloneSourceRevision": null
     },
     {
@@ -291793,7 +291793,7 @@
       "multSource": "nanoka",
       "damagePercentage": 4730,
       "damagePercentageGrowth": 430,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -291803,7 +291803,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-02b2c7be8a730120101c1f21",
+      "definitionRevision": "skdef-12efcc4d39e4b6b7609e4469",
       "cloneSourceRevision": null
     },
     {
@@ -292416,7 +292416,7 @@
       "multSource": "nanoka",
       "damagePercentage": 5870,
       "damagePercentageGrowth": 540,
-      "element": "火",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -292426,7 +292426,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-1f4c6cac1f156b902bde4b5f",
+      "definitionRevision": "skdef-810d267980a8d41259e4b528",
       "cloneSourceRevision": null
     },
     {
@@ -293023,7 +293023,7 @@
       "multSource": "nanoka",
       "damagePercentage": 2580,
       "damagePercentageGrowth": 240,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -293033,7 +293033,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-7a3f676b360b5e18e8031065",
+      "definitionRevision": "skdef-791dc837802697e09a4cac39",
       "cloneSourceRevision": null
     },
     {
@@ -293253,7 +293253,7 @@
       "multSource": "nanoka",
       "damagePercentage": 2690,
       "damagePercentageGrowth": 250,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -293263,7 +293263,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-285a1e1148fcd2ac84e048ad",
+      "definitionRevision": "skdef-cff3c9c24dcac4781a00b630",
       "cloneSourceRevision": null
     },
     {
@@ -293313,7 +293313,7 @@
       "multSource": "nanoka",
       "damagePercentage": 2960,
       "damagePercentageGrowth": 270,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -293323,7 +293323,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-03ea1b194f5807254d14aaa2",
+      "definitionRevision": "skdef-b90d01be73c055d622d8af87",
       "cloneSourceRevision": null
     },
     {
@@ -299109,7 +299109,7 @@
       "multSource": "nanoka",
       "damagePercentage": 4950,
       "damagePercentageGrowth": 450,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -299119,7 +299119,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-29a44e9b8c009c60d899e4c0",
+      "definitionRevision": "skdef-83eaba5b814387c9ddc0ba43",
       "cloneSourceRevision": null
     },
     {
@@ -301788,7 +301788,7 @@
       "multSource": "nanoka",
       "damagePercentage": 6420,
       "damagePercentageGrowth": 590,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -301798,7 +301798,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-e3a84e90411ebaf9346b3050",
+      "definitionRevision": "skdef-0c74cfa1e98b52e2beb49bef",
       "cloneSourceRevision": null
     },
     {
@@ -302009,7 +302009,7 @@
       "multSource": "nanoka",
       "damagePercentage": 4650,
       "damagePercentageGrowth": 430,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -302019,7 +302019,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-7d403af247bd1e3c783e9105",
+      "definitionRevision": "skdef-a7815f79de407a8956b0e860",
       "cloneSourceRevision": null
     },
     {
@@ -302063,7 +302063,7 @@
       "multSource": "nanoka",
       "damagePercentage": 12410,
       "damagePercentageGrowth": 1130,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -302073,7 +302073,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-c3c0b55c65011582e505110b",
+      "definitionRevision": "skdef-1fb9711ec2ba287b54f443cb",
       "cloneSourceRevision": null
     },
     {
@@ -302251,7 +302251,7 @@
       "multSource": "nanoka",
       "damagePercentage": 11000,
       "damagePercentageGrowth": 1000,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -302261,7 +302261,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-53fe6877a63ddb31f4ad8b49",
+      "definitionRevision": "skdef-6d77100035cf58c45049fec7",
       "cloneSourceRevision": null
     },
     {
@@ -303182,7 +303182,7 @@
       "multSource": "nanoka",
       "damagePercentage": 6830,
       "damagePercentageGrowth": 630,
-      "element": "火",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -303192,7 +303192,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-7ce202be3268e41fcfdd4704",
+      "definitionRevision": "skdef-2be63ac09beaa8baed7def53",
       "cloneSourceRevision": null
     },
     {
@@ -303749,7 +303749,7 @@
       "multSource": "nanoka",
       "damagePercentage": 7670,
       "damagePercentageGrowth": 700,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -303759,7 +303759,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-84e5530542b424089f478f59",
+      "definitionRevision": "skdef-c4b65d3637546ad1b15599c4",
       "cloneSourceRevision": null
     },
     {
@@ -303914,7 +303914,7 @@
       "multSource": "nanoka",
       "damagePercentage": 6620,
       "damagePercentageGrowth": 610,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -303924,7 +303924,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-c3be9cbc4b52b3694fdc704d",
+      "definitionRevision": "skdef-bfa669f8c4b85087e9b89551",
       "cloneSourceRevision": null
     },
     {
@@ -303941,7 +303941,7 @@
       "multSource": "nanoka",
       "damagePercentage": 29310,
       "damagePercentageGrowth": 2670,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -303951,7 +303951,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-17cd2467b37589ff7906614a",
+      "definitionRevision": "skdef-fc15d05d72219a533321208a",
       "cloneSourceRevision": null
     },
     {
@@ -303968,7 +303968,7 @@
       "multSource": "nanoka",
       "damagePercentage": 21630,
       "damagePercentageGrowth": 1970,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -303978,7 +303978,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-fcbb99164a5bca52affe3dfe",
+      "definitionRevision": "skdef-594c40afb600bee92b6c802d",
       "cloneSourceRevision": null
     },
     {
@@ -305934,7 +305934,7 @@
       "multSource": "nanoka",
       "damagePercentage": 5140,
       "damagePercentageGrowth": 470,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -305944,7 +305944,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-3b17d69a36302026c3964a8b",
+      "definitionRevision": "skdef-c1ad5f30e0ee8de4edd8445d",
       "cloneSourceRevision": null
     },
     {
@@ -306043,7 +306043,7 @@
       "multSource": "nanoka",
       "damagePercentage": 3450,
       "damagePercentageGrowth": 320,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -306053,7 +306053,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-2ef6d6407e203637d27c3bc8",
+      "definitionRevision": "skdef-e23499dbe80521da7a78b7fb",
       "cloneSourceRevision": null
     },
     {
@@ -306070,7 +306070,7 @@
       "multSource": "nanoka",
       "damagePercentage": 11090,
       "damagePercentageGrowth": 1010,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -306080,7 +306080,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-a8bbd6632339fcf6502c3eb7",
+      "definitionRevision": "skdef-80de16b2195816447efd8504",
       "cloneSourceRevision": null
     },
     {
@@ -306097,7 +306097,7 @@
       "multSource": "nanoka",
       "damagePercentage": 5690,
       "damagePercentageGrowth": 520,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -306107,7 +306107,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-1d05884d0b4823f41691b18b",
+      "definitionRevision": "skdef-7f1f81a3f552c783f2b3f8a4",
       "cloneSourceRevision": null
     },
     {
@@ -307110,7 +307110,7 @@
       "multSource": "nanoka",
       "damagePercentage": 4960,
       "damagePercentageGrowth": 460,
-      "element": "以太",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -307120,7 +307120,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-8ae8453b6f8994faccb6d545",
+      "definitionRevision": "skdef-6aa3289fc46677eaa9f889d9",
       "cloneSourceRevision": null
     },
     {
@@ -307548,7 +307548,7 @@
       "multSource": "nanoka",
       "damagePercentage": 11900,
       "damagePercentageGrowth": 1090,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -307558,7 +307558,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-774dc2650ddbc7ce4f0a40ca",
+      "definitionRevision": "skdef-70eca7b001d1677bee6c58b6",
       "cloneSourceRevision": null
     },
     {
@@ -308008,7 +308008,7 @@
       "multSource": "nanoka",
       "damagePercentage": 5040,
       "damagePercentageGrowth": 460,
-      "element": "电",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -308018,7 +308018,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-861aad7930162825ca31fd3f",
+      "definitionRevision": "skdef-cdabd07bfb68cd56b27b73a3",
       "cloneSourceRevision": null
     },
     {
@@ -311542,7 +311542,7 @@
       "multSource": "nanoka",
       "damagePercentage": 7340,
       "damagePercentageGrowth": 670,
-      "element": "冰",
+      "element": "物理",
       "ownerGroupId": null,
       "note": "",
       "creationSource": "nanoka",
@@ -311552,7 +311552,7 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-9621ab347ab2af7600403afd",
+      "definitionRevision": "skdef-f8ab39b760c9baff3e03e1ab",
       "cloneSourceRevision": null
     },
     {

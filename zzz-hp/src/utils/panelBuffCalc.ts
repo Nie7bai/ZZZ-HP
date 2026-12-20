@@ -1,4 +1,5 @@
-import { additionalPairs, discMainValue, maxElementBonus, type DiscBuild } from './driveDiscBuild'
+import { additionalPairs, type DiscBuild } from './driveDiscBuild'
+import { isElementalPairBonus, projectDiscElement } from './discElementBonus'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import { toRaw } from 'vue'
 import {
@@ -582,12 +583,21 @@ function resolveConvertAttrExtras(ctx: PanelCalcContext) {
   return { level: ctx.agentLevel ?? ctx.attrValues?.level ?? 60 }
 }
 
+export function externalForElement(panel: PanelStats, ctx: PanelCalcContext, slotIndex: number): PanelStats {
+  const slot = ctx.teamSlots[slotIndex]
+  const event = ctx.skillContext?.generic ? undefined : ctx.skillContext?.element
+  if (!slot || slot.usesImportedPanel || (!event && !slot.discBuild)) return panel
+  const owner = ctx.agents.find(agent => agent.id === slot.agentId)?.element
+  return projectDiscElement(panel, slot, ctx.driveDiscs, owner, event)
+}
+
 function buildPanelSourceValuesForSlot(
   slotIndex: number,
   ctx: PanelCalcContext,
   currentSlotExternalPanel: PanelStats,
 ): PanelSourceValues {
-  const externalPanel = resolveExternalPanelForSlot(slotIndex, ctx, currentSlotExternalPanel)
+  const raw = resolveExternalPanelForSlot(slotIndex, ctx, currentSlotExternalPanel)
+  const externalPanel = externalForElement(raw, ctx, slotIndex)
   const slotCtx: PanelCalcContext = {
     ...ctx,
     mainSlotIndex: slotIndex,
@@ -619,7 +629,7 @@ function buildPanelSourceValuesForSlot(
     traceExcluded: undefined,
     traceStage: undefined,
   }
-  const sourceTrace = ctx.trace?.resolveView?.(externalPanel, slotCtx, 'convertSourcePanel', ctx.trace.policy)
+  const sourceTrace = ctx.trace?.resolveView?.(raw, slotCtx, 'convertSourcePanel', ctx.trace.policy)
   if (sourceTrace) slotCtx.trace = sourceTrace
   const baseAnomalyControl = resolveBaseAnomalyControl(slotCtx)
   const baseEnergyRegen = resolveBaseEnergyRegen(slotCtx)
@@ -961,6 +971,8 @@ export interface CombatBuffMods {
 }
 
 export interface PanelBuffBreakdown {
+  /** 与本次结算及来源追踪一致的局外面板。 */
+  externalPanel: PanelStats
   totalMods: BuffStatModifiers
   combatMods: CombatBuffMods
   finalPanel: PanelStats
@@ -1535,7 +1547,7 @@ export function collectSlotDriveDiscEffects(
 
   function pushTwoPiece(disc: DriveDiscBuffDoc) {
     for (const entry of collectTwoPieceBlockEntries(disc)) {
-      // 2 件套默认不参与面板 Buff 结算，需用户自行勾选；词条/最优仍走 twoPieceMods
+      // 手填面板可自行勾选。词条面板内的固定限定增伤由套装按事件属性结算。
       effects.push(
         ...entry.effects.map((effect) => ({
           ...effect,
@@ -1765,10 +1777,13 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
 
     // 2 件套按口径只应有「自身」类效果（2026-09-24 实测数据：30 个盘 / 54 条 self / team 0 条）——
     // 因此**不再按"这一趟的归属槽位"筛**：统一走 `applicableSlots`（自身 → [该槽位]），结果不变且少一个特例。
+    // 词条面板已在局外按事件计入限定增伤，旧方案里重复勾选的效果不能再加一次。
+    const includePairEffect = (effect: BuffEffect) =>
+      matchesTarget(effect) && (slot.usesImportedPanel || !isElementalPairBonus(effect))
     if (fourDisc) {
       const twoKey = `${sourceKey}-4set-2pc`
       for (const entry of collectTwoPieceBlockEntries(fourDisc)) {
-        for (const effect of entry.effects.filter(matchesTarget)) {
+        for (const effect of entry.effects.filter(includePairEffect)) {
           collected.push({
             effect: {
               ...cloneEffectInstance(effect, twoKey, entry.blockId),
@@ -1809,7 +1824,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
       if (!twoDisc || id === 'none' || id === fourDisc?.id) continue
       const twoKey = sourceKey + '-2set' + (id === selection.twoPieceId ? '' : '-' + id)
       for (const entry of collectTwoPieceBlockEntries(twoDisc)) {
-        for (const effect of entry.effects.filter(matchesTarget)) {
+        for (const effect of entry.effects.filter(includePairEffect)) {
           collected.push({
             effect: {
               ...cloneEffectInstance(effect, twoKey, entry.blockId),
@@ -3120,9 +3135,11 @@ function computeTracedPanelStages(
   ctx: PanelCalcContext,
   options?: ComputeFinalPanelOptions,
 ): PanelStages {
-  const externalPanel = fillPanelStatsDefaults(rawExternalPanel)
+  // 视图身份统一由原面板和事件元素生成，避免扣除或加上套装后再建第二份视图。
+  const raw = fillPanelStatsDefaults(rawExternalPanel)
+  const externalPanel = externalForElement(raw, ctx, ctx.mainSlotIndex)
   const parentTrace = (options?.trace ?? ctx.trace)!
-  const trace = parentTrace.resolveView?.(externalPanel, ctx, 'ownerPanel', parentTrace.policy) ?? parentTrace
+  const trace = parentTrace.resolveView?.(raw, ctx, 'ownerPanel', parentTrace.policy) ?? parentTrace
   const contributions: BuffEffectContribution[] = []
   const sourceCtx: PanelCalcContext = { ...ctx, trace: {
     ...trace,
@@ -3131,7 +3148,7 @@ function computeTracedPanelStages(
   const pre = resolvePreConvertSnapshot(externalPanel, sourceCtx)
   if (!contributions.length) contributions.push(...pre.effectContributions ?? [])
   // 命中阶段缓存时原始记录已留在事件收集器；局部快照仍保留该阶段的身份。
-  const panelSourceValuesBySlot = buildPanelSourceValuesBySlotMap(sourceCtx, externalPanel)
+  const panelSourceValuesBySlot = buildPanelSourceValuesBySlotMap(sourceCtx, rawExternalPanel)
   const extras = resolveConvertAttrExtras(ctx)
   const fullCtx: PanelCalcContext = {
     ...sourceCtx,
@@ -3174,6 +3191,7 @@ function computeTracedPanelStages(
     preConvertPanel: pre.preConvertPanel,
     panelSourceValuesBySlot,
     finalBreakdown: {
+      externalPanel,
       totalMods,
       combatMods,
       finalPanel: { ...finalPanel, sharpenCritDmgBonus: combatMods.sharpenCritDmgBonus },
@@ -3188,28 +3206,19 @@ export function computePanelStages(
   ctx: PanelCalcContext,
   options?: ComputeFinalPanelOptions,
 ): PanelStages {
-  const slot = ctx.teamSlots[ctx.mainSlotIndex]
-  const build = slot?.usesImportedPanel ? undefined : slot?.discBuild
-  if (build) {
-    const fifth = build.individual ? build.pieces.find(p => p.slot === 5 && p.main === 'dmgBonus') : undefined
-    const element = fifth?.element ?? build.element
-    if (element && element !== (ctx.skillContext?.element || resolveBeneficiaryElement(ctx))) {
-      rawExternalPanel = { ...rawExternalPanel, dmgBonus: rawExternalPanel.dmgBonus - (fifth ? discMainValue(fifth) : maxElementBonus) }
-    }
-  }
   if (options?.trace ?? ctx.trace) return computeTracedPanelStages(rawExternalPanel, ctx, options)
-  const externalPanel = fillPanelStatsDefaults(rawExternalPanel)
+  const externalPanel = fillPanelStatsDefaults(externalForElement(rawExternalPanel, ctx, ctx.mainSlotIndex))
   const includeDetails = options?.includeDetails !== false
   const liveIndex = resolveLiveExternalSlotIndex(ctx)
   const ctxForSources: PanelCalcContext = {
     ...ctx,
     mainExternalPanel:
       ctx.mainExternalPanel ??
-      (ctx.mainSlotIndex === liveIndex ? externalPanel : undefined),
+      (ctx.mainSlotIndex === liveIndex ? rawExternalPanel : undefined),
     // 追踪只在带记录的一侧生效：数值模式（includeDetails=false）由调用方不传 trace 保证零分配
     trace: options?.trace ?? ctx.trace,
   }
-  const panelSourceValuesBySlot = buildAllPanelSourceValuesBySlot(ctxForSources, externalPanel)
+  const panelSourceValuesBySlot = buildAllPanelSourceValuesBySlot(ctxForSources, rawExternalPanel)
   const mainPanelSources = panelSourceValuesBySlot.get(ctx.mainSlotIndex)
 
   // 先叠非转模，再用局外/局内面板实时折算转模，避免环依赖
@@ -3274,6 +3283,7 @@ export function computePanelStages(
     preConvertPanel,
     panelSourceValuesBySlot,
     finalBreakdown: {
+      externalPanel,
       totalMods,
       combatMods,
       finalPanel: {

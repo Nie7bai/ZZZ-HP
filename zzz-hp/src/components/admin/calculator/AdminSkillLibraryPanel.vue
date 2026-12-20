@@ -27,6 +27,7 @@ import type {
 } from '@/types/calculator'
 import { DAMAGE_EVENT_KIND_OPTIONS } from '@/utils/damageEvent'
 import { PUBLIC_ANOMALY_ELEMENTS } from '@/utils/publicAnomalySkills'
+import { AGENT_ELEMENTS } from '@/constants/agentElements'
 import { skillNeedsDualAgents } from '@/utils/resolvedHit'
 
 import { isCustomSkillGroup, sortSkillGroupMembers } from '@/utils/skillGroup'
@@ -1145,8 +1146,8 @@ defineExpose({
                   <label class="field" :class="{ different: differs('element') }">
                     <span>元素</span>
                     <select v-model="pane.data.element" class="field-input">
-                      <option value="">不限定</option>
-                      <option v-for="el in PUBLIC_ANOMALY_ELEMENTS" :key="el" :value="el">{{ el }}</option>
+                      <option value="">{{ skillNeedsDualAgents(pane.data.damageType) ? '不限定' : '跟随角色' }}</option>
+                      <option v-for="el in skillNeedsDualAgents(pane.data.damageType) ? PUBLIC_ANOMALY_ELEMENTS : AGENT_ELEMENTS" :key="el" :value="el">{{ el }}</option>
                     </select>
                   </label>
                 </div>

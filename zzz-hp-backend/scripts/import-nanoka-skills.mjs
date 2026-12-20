@@ -147,6 +147,7 @@ function buildCliReport(plan) {
       existingManual: plan.existingManual,
       unmatchedLocal: plan.unmatchedLocal,
       unavailable: plan.unavailable,
+      elementReviews: plan.elementReviews,
       pending: plan.pending,
     },
     planned: [
@@ -164,6 +165,10 @@ export function planAgentImport({ agent, detail, existingSkills, level }) {
 export { planAgentSkillImport, sameSkillTypes, sameOptionalNumber }
 
 function printDetailReport(report, { verbose }) {
+  for (const item of report.elementReviews) {
+    console.log('  ? 元素待核对：' + item.name + ' · ' + item.reason + ' · 说明 ' + item.described.join('/') +
+      ' · 索引 ' + (item.indexed.join('/') || '缺失') + (item.existing ? ' · 库值 ' + item.existing : ''))
+  }
   for (const item of report.unavailable) console.log('  ! 无法采集，待核对：' + item.name + ' (' + item.reason + ')')
   const printRows = (title, rows, fmt) => {
     console.log(`\n=== ${title} (${rows.length}) ===`)
@@ -292,6 +297,7 @@ async function main() {
     const line = `## ${agent.name} (${agent.id})  nanoka=${resolved.nanokaId}/${detail?.code_name || '?'}  segs=${segments.length}  +${report.create.length} ~${report.overwrite.length} =${report.skipSame.length} !${report.unmatchedLocal.length} ?${report.pending.length}  el=${agentElement || '-'}`
     console.log(`\n${line}`)
     if (verbose) printDetailReport(report, { verbose: true })
+    else if (report.elementReviews.length) console.log(agent.name + ' · 元素待核对：' + report.elementReviews.map(r => r.name).join('、'))
   }
 
   console.log('\n========== 汇总 ==========')

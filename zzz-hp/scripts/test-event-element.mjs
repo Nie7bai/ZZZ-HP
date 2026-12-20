@@ -45,11 +45,15 @@ for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['normal
     check(`R5 ${mode} ${damageType} ${hit.id} independent detail`, value(resolveSkillFlowCalculationDetail(fixture.context, null, hit)?.evaluation), expected)
   }
 }
-for (const damageType of ['normal', 'sharpen', 'attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance']) {
+for (const damageType of ['normal', 'pierce', 'sharpen', 'attributeAnomaly', 'anomalyRelease', 'disorder', 'turbulence', 'radiance', 'additionalDamage']) {
   const hit = { skill: { damageType, element: '物理' }, ownerAgentId: 'owner', anomalyPowerAgentId: 'power', elementOverride: null }
   const agents = [testAgent('owner', { element: '冰' }), testAgent('power', { element: '电' })]
-  const expected = ['normal', 'sharpen'].includes(damageType) ? '冰' : '电'
-  check(`E1 ${damageType} auto ignores Skill.element`, resolveEventElement(hit, agents), expected)
+  const direct = ['normal', 'pierce', 'sharpen'].includes(damageType)
+  check(`E1 ${damageType} auto resolves skill or power`, resolveEventElement(hit, agents), direct ? '物理' : '电')
+  for (const element of ['', undefined, null, '非法', '  ']) {
+    check(`E1 ${damageType} missing or invalid skill element ${element}`,
+      resolveEventElement({ ...hit, skill: { damageType, element } }, agents), direct ? '冰' : '电')
+  }
   check(`E2 ${damageType} manual wins`, resolveEventElement({ ...hit, elementOverride: '火' }, agents), '火')
   check(`E1 ${damageType} missing role has no fallback`, resolveEventElement(hit, []), undefined)
 }

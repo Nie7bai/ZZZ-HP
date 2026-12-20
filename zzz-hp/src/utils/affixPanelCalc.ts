@@ -1,6 +1,7 @@
 import type { BuffStatModifiers, DriveDiscBuffDoc } from '@/types/calculator'
 import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
 import { roundCalc, sameCalcValue } from './calcNumberFormat'
+import { pairDamageBonus } from './discElementBonus'
 import {
   normalizeAffixDriveDiscMainStats,
   createEmptyAffixCounts,
@@ -37,6 +38,7 @@ export function firstPanelDifference(computed: PanelStats, saved: PanelStats) {
 }
 
 export interface AffixPanelCalcInput {
+  mainAgentElement?: string
   agentBase: AgentBasePanel
   wengineBaseAtk: number
   /** 音擎基础防御力。锋御音擎的基础属性为防御力，计入局内防御力基数 */
@@ -66,12 +68,17 @@ export function readTwoPieceExternalPercents(mods: BuffStatModifiers) {
 export function collectAffixTwoPieceMods(
   driveDiscs: DriveDiscBuffDoc[],
   selection: AffixDriveDiscSelection,
+  element?: string,
+  legacyTotals = false,
 ): BuffStatModifiers {
   let total = createEmptyBuffStatModifiers()
 
   for (const id of allPairIds(selection.fourPieceDriveDiscId, selection.twoPieceDriveDiscId, selection.discBuild)) {
     const disc = driveDiscs.find(item => item.id === id)
-    if (disc) total = mergeBuffStatModifiers(total, normalizeTwoPieceMods(disc.twoPieceMods))
+    if (!disc) continue
+    const mods = normalizeTwoPieceMods(disc.twoPieceMods)
+    if (!legacyTotals) mods.dmgBonus = pairDamageBonus(disc, element)
+    total = mergeBuffStatModifiers(total, mods)
   }
   return total
 }
@@ -116,7 +123,7 @@ export type TeamSlotAffixPanelInput = {
 
 type TeamSlotPanelInput = {
   slot: TeamSlotAffixPanelInput
-  agents: Array<{ id: string; basePanel: AgentBasePanel }>
+  agents: Array<{ id: string; basePanel: AgentBasePanel; element?: string }>
   wengines: Array<{
     id: string
     baseAtk: number
@@ -144,6 +151,7 @@ function teamSlotAffixInput(input: TeamSlotPanelInput): AffixPanelCalcInput {
       ? input.wengines.find((item) => item.id === wengineId)
       : undefined
   return {
+    mainAgentElement: agent?.element,
     agentBase: agent?.basePanel ?? createEmptyAgentBasePanel(),
     wengineBaseAtk: wengine?.baseAtk ?? 0,
     wengineBaseDef: wengine?.baseDef ?? 0,
@@ -214,10 +222,11 @@ export type AffixExternalFixedParts = {
 
 export function buildAffixExternalFixedParts(
   input: Omit<AffixPanelCalcInput, 'affixCounts'>,
+  legacyTotals = false,
 ): AffixExternalFixedParts {
   const agentBase = input.agentBase ?? createEmptyAgentBasePanel()
   const wengineAdvanced = input.wengineAdvanced ?? createEmptyWengineAdvancedStats()
-  const twoPieceMods = collectAffixTwoPieceMods(input.driveDiscs, input.driveDiscSelection)
+  const twoPieceMods = collectAffixTwoPieceMods(input.driveDiscs, input.driveDiscSelection, input.mainAgentElement, legacyTotals)
   const build = input.driveDiscSelection.discBuild
   const individual = build?.individual ? sumDiscs(build.pieces, input.driveDiscMainStats) : null
   const sub = individual?.subs ?? createEmptyAffixCounts()
@@ -390,11 +399,12 @@ export function computeExternalPanelFromAffixes(input: AffixPanelCalcInput): Pan
   return applyAffixCountsToFixedParts(buildAffixExternalFixedParts(fixedInput), affixCounts)
 }
 
-// 只有历史词条面板曾在生成时保留两位。按当时的原始输入重放，不能对已舍入的新面板二次取整。
+// 旧方案把各套装增伤全部写进局外面板。必须用原始输入重放旧精度和现行精度，逐字段核对。
 export function matchesLegacyAffixPanel(input: AffixPanelCalcInput, saved: PanelStats): boolean {
-  const legacy = projectAffixPanel(buildAffixExternalFixedParts(input), input.affixCounts,
-    AFFIX_VALUE_PER_COUNT, value => roundCalc(value, 2))
-  return !firstPanelDifference(legacy, saved)
+  const legacy = buildAffixExternalFixedParts(input, true)
+  return !firstPanelDifference(projectAffixPanel(legacy, input.affixCounts, AFFIX_VALUE_PER_COUNT, roundCalc), saved)
+    || !firstPanelDifference(projectAffixPanel(legacy, input.affixCounts,
+      AFFIX_VALUE_PER_COUNT, value => roundCalc(value, 2)), saved)
 }
 
 /** 在读取副本时恢复精度。缺资料或有任一属性不符都保留原值，不从面板反推词条。 */
@@ -408,8 +418,9 @@ export function restoreAffixPanelPrecision(input: TeamSlotPanelInput, saved: Pan
   const { fourPieceDriveDiscId, twoPieceDriveDiscId, discBuild } = config.driveDiscSelection
   if (allPairIds(fourPieceDriveDiscId, twoPieceDriveDiscId, discBuild)
     .some(id => !driveDiscs.some(d => d.id === id))) return saved
-  if (!matchesLegacyAffixPanel(config, saved)) return saved
-  return computeExternalPanelFromAffixes(config)
+  const current = computeExternalPanelFromAffixes(config)
+  if (!firstPanelDifference(current, saved)) return saved
+  return matchesLegacyAffixPanel(config, saved) ? current : saved
 }
 
 /** 百分比词条折算所用的基础值：角色基础 + 音擎基础，不含任何词条。 */

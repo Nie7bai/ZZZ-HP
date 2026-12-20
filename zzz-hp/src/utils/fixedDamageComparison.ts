@@ -1,7 +1,7 @@
 import type { AgentPanelSources, FlowBuffOverride, SchemeSlot } from '@/types/damageCalcHistory'
 import { normalizeAffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import { getInvalidAffixDriveDiscMainSlots } from '@/utils/affixDriveDiscConfig'
-import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
+import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
 import { isWengineProfessionMatch } from '@/utils/calculatorUi'
 import { AGENT_PANEL_SOURCE_LABELS, resolveActivePanelSourceKind } from '@/utils/agentPanelSources'
 import {
@@ -48,6 +48,21 @@ export function prepareFixedDamageComparison(
   const context = {
     ...inputs.context, teamSlots: snapshotCalculationInput(inputs.context.teamSlots),
     slotBuffSelections: snapshotCalculationInput(inputs.context.slotBuffSelections),
+  }
+  // 独立对比可直接读取未在计算页打开过的旧方案。先按原装备核对副本，再换音擎或试算。
+  for (const member of context.teamSlots) {
+    const source = inputs.panelSources[member.agentId]
+    const kind = resolveActivePanelSourceKind(source)
+    if (kind) member.usesImportedPanel = kind === 'imported'
+    const saved = context.activeSlotPanels?.[member.agentId]
+    if (kind !== 'affixDerived' || !saved || !source?.affixCounts) continue
+    const restored = restoreAffixPanelPrecision({
+      ...context, slot: member, overrideAffix: {
+        affixCounts: source.affixCounts,
+        affixDriveDiscMainStats: normalizeAffixDriveDiscMainStats(source.affixDriveDiscMainStats),
+      },
+    }, saved)
+    if (restored !== saved) context.activeSlotPanels = { ...context.activeSlotPanels, [member.agentId]: restored }
   }
   const slot = context.teamSlots[testSlotIndex]
   const originalId = slot?.agentId
