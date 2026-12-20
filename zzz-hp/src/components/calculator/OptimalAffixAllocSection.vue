@@ -10,6 +10,8 @@ import GearAllocationTable from './GearAllocationTable.vue'
 import { visibleAttributeWarnings } from '@/components/calculator/attributeNotices'
 import ArcadeLayer from './ArcadeLayer.vue'
 import ArcadeIcon from './ArcadeIcon.vue'
+import DiscSetText from './DiscSetText.vue'
+import { discChoiceStyle } from '@/components/calculator/discDisplay'
 import type { CalculatorWorkspace } from './calculatorWorkspace'
 import '@/assets/calculatorGear.css'
 import { resourceRecoveryRows } from '@/utils/calculatorUi'
@@ -2431,6 +2433,9 @@ const rollEditor = computed(() => rollEditorFor(mainSlot.value.agentId, solveMod
 // 只有追加词条在条件变化后仍展示上一次的结果。
 const solverReportStale = computed(() => !replacing.value && affixAllocResultStale.value)
 const availableSets = computed(() => library.value.sets)
+function theorySetStyle(id: string) {
+  if (props.workspace) return discChoiceStyle(props.driveDiscs.find(d => d.id === id))
+}
 const ruleName = computed(() => theoryModeNames[solveMode.value] + ' · ' + activeLibrary.value.name)
 const solverFlowLabel = computed(() => {
   const current = props.optimizerFlows?.find(flow => flow.current)?.name || '当前流程'
@@ -3575,7 +3580,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       </li>
                       <li>
                         <span class="main-stat-slot-badge">2</span>
-                        <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.twoPiece }}</span>
+                        <span class="main-stat-slot-value">
+                          <DiscSetText v-if="workspace" :sets="driveDiscs" :text="combinedMainStatPreview.currentLabels.twoPiece" />
+                          <template v-else>{{ combinedMainStatPreview.currentLabels.twoPiece }}</template>
+                        </span>
                       </li>
                     </ul>
                   </div>
@@ -3934,6 +3942,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       <span>{{ kind === 'four' ? '四件套' : '两件套' }}</span>
                       <select
                         :value="kind === 'four' ? theoryFour : theoryTwo"
+                        :style="theorySetStyle(kind === 'four' ? theoryFour : theoryTwo)"
                         :disabled="solverBusy"
                         @change="kind === 'four' ? theoryFour = ($event.target as HTMLSelectElement).value : theoryTwo = ($event.target as HTMLSelectElement).value"
                       >
@@ -3942,6 +3951,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           v-for="d in availableSets[kind]"
                           :key="d.id"
                           :value="d.id"
+                          :style="theorySetStyle(d.id)"
                           :disabled="d.id === (kind === 'four' ? theoryTwo : theoryFour)"
                         >
                           {{ d.name
@@ -4065,16 +4075,20 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           <p>
                             四件套 ·
                             <template v-if="!workspace || resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId) !== resolveTwoPieceLabel(theoryResult.four)">
-                              {{ resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId) }} →
+                              <DiscSetText v-if="workspace" :sets="driveDiscs" :text="resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId)" />
+                              <template v-else>{{ resolveTwoPieceLabel(mainSlot.fourPieceDriveDiscId) }}</template> →
                             </template>
-                            <b>{{ workspace ? resolveTwoPieceLabel(theoryResult.four) : theoryResult.four }}</b>
+                            <b><DiscSetText v-if="workspace" :sets="driveDiscs" :text="resolveTwoPieceLabel(theoryResult.four)" />
+                              <template v-else>{{ theoryResult.four }}</template></b>
                           </p>
                           <p>
                             两件套 ·
                             <template v-if="!workspace || resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId) !== resolveTwoPieceLabel(theoryResult.two)">
-                              {{ resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId) }} →
+                              <DiscSetText v-if="workspace" :sets="driveDiscs" :text="resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId)" />
+                              <template v-else>{{ resolveTwoPieceLabel(mainSlot.twoPieceDriveDiscId) }}</template> →
                             </template>
-                            <b>{{ workspace ? resolveTwoPieceLabel(theoryResult.two) : theoryResult.two }}</b>
+                            <b><DiscSetText v-if="workspace" :sets="driveDiscs" :text="resolveTwoPieceLabel(theoryResult.two)" />
+                              <template v-else>{{ theoryResult.two }}</template></b>
                           </p>
                         </div>
                       </template>
@@ -4874,7 +4888,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                             </li>
                             <li>
                               <span class="main-stat-slot-badge">2</span>
-                              <span class="main-stat-slot-value">{{ combinedMainStatPreview.currentLabels.twoPiece }}</span>
+                              <span class="main-stat-slot-value">
+                                <DiscSetText v-if="workspace" :sets="driveDiscs" :text="combinedMainStatPreview.currentLabels.twoPiece" />
+                                <template v-else>{{ combinedMainStatPreview.currentLabels.twoPiece }}</template>
+                              </span>
                             </li>
                           </ul>
                         </div>

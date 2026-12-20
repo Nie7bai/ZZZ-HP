@@ -3,6 +3,7 @@ import { resourceRecoveryRows } from '@/utils/calculatorUi'
 import { additionalPairs } from '@/utils/driveDiscBuild'
 import { computed, onUnmounted, ref } from 'vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
+import DiscSetText from './DiscSetText.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
 import type { AgentPanelSourceKind } from '@/types/damageCalcHistory'
@@ -353,7 +354,8 @@ const identityChips = computed<IdentityChip[]>(() => {
               v-for="(line, lineIndex) in identityLinesOf(index)"
               :key="`identity-${index}-${lineIndex}`"
             >
-              {{ line }}
+              <DiscSetText v-if="arcade && lineIndex === 2" :text="line" :sets="driveDiscs" />
+              <template v-else>{{ line }}</template>
             </p>
           </div>
           <div class="panel-hover-head">
@@ -421,7 +423,10 @@ const identityChips = computed<IdentityChip[]>(() => {
               :title="chip.hint"
             >
               <em class="chip-tag">{{ chip.tag }}</em>
-              <span class="chip-text">{{ chip.text }}</span>
+              <span class="chip-text">
+                <DiscSetText v-if="arcade && chip.kind === 'disc'" :text="chip.text" :sets="driveDiscs" />
+                <template v-else>{{ chip.text }}</template>
+              </span>
             </span>
           </span>
         </div>

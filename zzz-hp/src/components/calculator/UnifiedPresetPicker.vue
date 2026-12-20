@@ -3,6 +3,7 @@ import { useArcadeDialog } from '@/composables/useArcadeDialog'
 import ArcadeIcon from './ArcadeIcon.vue'
 import ArcadeDiscSummary from './ArcadeDiscSummary.vue'
 import ArcadeDiscAdjust from './ArcadeDiscAdjust.vue'
+import DiscSetText from './DiscSetText.vue'
 import { summarizeDiscAffixes } from '@/utils/teamPanelPreview'
 import DiscInventoryPicker from './DiscInventoryPicker.vue'
 import { occupiedBy } from '@/utils/discInventory'
@@ -689,25 +690,25 @@ const summary = computed(() => {
   for (const id of additionalPairs(discInput.value.discBuild)) {
     discParts.push((props.driveDiscs.find(d=>d.id===id)?.name ?? id) + '（2件）')
   }
-  parts.push(discParts.join(' + ') || (individual.value && buildDraft.value.pieces.length ? '散搭' : '未佩戴驱动盘'))
+  const discs = discParts.join(' + ') || (individual.value && buildDraft.value.pieces.length ? '散搭' : '未佩戴驱动盘')
+  const character = parts.join('  |  ')
+  let detail = ''
   if (!selectedAgent.value) {
-    parts.push('面板暂无')
+    detail = '面板暂无'
   } else if (entryMode.value === null) {
-    parts.push('未选录入方式')
-  } else if (individual.value) {
-    if (props.arcade) parts.push('词条 ' + discAffixes.value.total + ' 条')
-    else parts.push('已装备 ' + buildDraft.value.pieces.length + ' / 6')
-  } else if (entryMode.value === 'affix') {
-    const total = Object.values(draftAffixCounts).reduce((sum, n) => sum + (Number(n) || 0), 0)
-    parts.push(`词条 ${total} 条`)
+    detail = '未选录入方式'
+  } else if (individual.value || entryMode.value === 'affix') {
+    if (!props.arcade) {
+      detail = individual.value
+        ? '已装备 ' + buildDraft.value.pieces.length + ' / 6'
+        : '词条 ' + Object.values(draftAffixCounts).reduce((sum, n) => sum + (Number(n) || 0), 0) + ' 条'
+    }
   } else if (!committedDraftPanel.value) {
-    parts.push('面板未配置')
+    detail = '面板未配置'
   } else {
-    parts.push(
-      `局外 生命${Math.round(committedDraftPanel.value.hp)} / 攻击${Math.round(committedDraftPanel.value.atk)}`,
-    )
+    detail = `局外 生命${Math.round(committedDraftPanel.value.hp)} / 攻击${Math.round(committedDraftPanel.value.atk)}`
   }
-  return parts.join('  |  ')
+  return { character, discs, detail }
 })
 
 function applyRecognitionToDraft(result: PanelScreenshotRecognition) {
@@ -1037,10 +1038,10 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
               <input v-model="discSearch" type="search" class="search" placeholder="搜索驱动盘…" />
               <div v-if="arcade && !individual" class="disc-target">
                 <button type="button" :aria-pressed="activeDiscSet === 'four'" @click="activeDiscSet = 'four'">
-                  4 件套 · {{ selectedFourPiece?.name || '不佩戴' }}
+                  4 件套 <DiscSetText :sets="driveDiscs" :text="selectedFourPiece?.name || '不佩戴'" />
                 </button>
                 <button type="button" :aria-pressed="activeDiscSet === 'two'" @click="activeDiscSet = 'two'">
-                  2 件套 · {{ selectedTwoPiece?.name || '不佩戴' }}
+                  2 件套 <DiscSetText :sets="driveDiscs" :text="selectedTwoPiece?.name || '不佩戴'" />
                 </button>
               </div>
             </div>
@@ -1196,12 +1197,13 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                     <button type="button" class="adjust-discs" @click="adjustDiscs">调整驱动盘</button>
                   </template>
                   <template v-if="arcade && individual" #overview>
-                    <ArcadeDiscSummary :pieces="buildDraft.pieces" :sets="driveDiscs" :summary="discAffixes" />
+                    <ArcadeDiscSummary :pieces="buildDraft.pieces" :sets="driveDiscs" :summary="discAffixes"
+                      :profession="selectedAgent?.profession" />
                   </template>
                 </DriveDiscEditor>
                 <ArcadeDiscAdjust v-if="arcade && individual && editingDiscs" v-model="editingDiscs"
                   :sets="driveDiscs" :team="teamSlots" :active="activeSlot" :agents="agents"
-                  :issue="editingDiscIssue" :can-compare="!!trialDiscs" :result="trialResult"
+                  :issue="editingDiscIssue" :can-compare="!!trialDiscs" :result="trialResult" :profession="selectedAgent?.profession"
                   @compare="compareDraft" @close="editingDiscs = undefined" @finish="finishDiscAdjustment" />
                 <div v-if="!arcade && individual && trialDiscs">
                   <button type="button" class="entry-mode-tab" :disabled="!!discIssue" @click="compareDraft">试算换盘</button>
@@ -1216,7 +1218,12 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
         <footer class="modal-footer">
           <div class="footer-summary">
             <p class="summary-title">{{ arcade ? '配置预览' : '导入预览' }}</p>
-            <p class="summary-text">{{ summary }}</p>
+            <p class="summary-text">
+              {{ summary.character }} |
+              <DiscSetText v-if="arcade" :sets="driveDiscs" :text="summary.discs" />
+              <template v-else>{{ summary.discs }}</template>
+              <template v-if="summary.detail"> | {{ summary.detail }}</template>
+            </p>
             <p v-if="discIssue" class="summary-hint">{{ discIssue }}</p>
             <p v-else-if="confirmHint" class="summary-hint">{{ confirmHint }}</p>
           </div>

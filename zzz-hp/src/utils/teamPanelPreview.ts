@@ -6,16 +6,14 @@ import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 export function summarizeDiscAffixes(pieces: DriveDiscPiece[]) {
   const counts = createEmptyAffixCounts()
   const bonuses = createEmptyAffixCounts()
-  let total = 0
   for (const piece of pieces) {
     for (const { key, upgrades } of piece.subs) {
       const rolls = 1 + upgrades
       counts[key] += rolls
       bonuses[key] += rolls * discRollValues[piece.rank][key]
-      total += rolls
     }
   }
-  return { counts, bonuses, total }
+  return { counts, bonuses }
 }
 
 // 全队对照、单人面板和顶部悬停预览共用字段顺序与显示精度。

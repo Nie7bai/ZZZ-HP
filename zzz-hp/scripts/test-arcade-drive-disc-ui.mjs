@@ -48,7 +48,7 @@ try {
   globalThis.Document = window.Document
   view = await mountCalculatorComponent('UnifiedPresetPicker', {
     arcade: true, initialTab: 'panel', open: false, agents: [testAgent('owner')], wengines: [],
-    driveDiscs: [{ id: 'set', name: '测试套装', twoPieceMods: createEmptyBuffStatModifiers() }],
+    driveDiscs: [{ id: 'set', name: '测试套装', avatar_image: '/drive_disc/test.webp', twoPieceMods: createEmptyBuffStatModifiers() }],
     teamSlots: [slot], activeSlot: 0,
     slotPanels: { owner: { active: 'affixDerived', affixCounts: { ...createEmptyAffixCounts(), pen: 99 } } },
     onConfirm: value => confirmations.push(value),
@@ -63,21 +63,37 @@ try {
   assert.match(one('.equipped-discs li:nth-child(2)').textContent, /攻击力\+28/)
   assert.match(one('.equipped-discs li:nth-child(5)').textContent, /火增伤\+30%/)
   assert.equal(all('.disc-rolls dt').length, 10)
-  assert.match(one('.roll-total').textContent, /9 条/)
-  assert.match(one('.summary-text').textContent, /词条 9 条/)
+  assert.equal(one('.roll-total'), null)
+  assert.doesNotMatch(one('.disc-overview').textContent, /总词条数|有效词条/)
+  assert.doesNotMatch(one('.summary-text').textContent, /词条\s*\d+\s*条/)
+  assert.match(one('.summary-text .disc-set-icon img').src, /test.webp/)
+  const highlighted = () => all('.disc-rolls .common-stat dt').map(dt => dt.textContent)
+  assert.deepEqual(highlighted(), ['局外大攻击', '暴击', '爆伤'])
+  for (const [profession, expected] of [
+    ['异常', ['局外大攻击', '精通']], ['锋御', ['局外大防御', '暴击', '爆伤']],
+    ['命破', ['局外大生命', '暴击', '爆伤']], ['击破', ['局外大攻击', '暴击', '爆伤']],
+    ['支援', ['攻击力', '局外大攻击']], ['防护', ['局外大生命', '局外大防御']],
+    ['未定', []], ['强攻', ['局外大攻击', '暴击', '爆伤']],
+  ]) {
+    await view.setProps({ agents: [testAgent('owner', { profession })] })
+    assert.deepEqual(highlighted(), expected, profession)
+  }
   const modeHeading = one('.disc-modes').textContent
   assert.doesNotMatch(modeHeading + one('.summary-text').textContent, /\d\s*\/\s*6/)
   assert.match(one('.disc-rolls').textContent, /暴击4 条\s*\+8%/)
   assert.match(one('.disc-rolls').textContent, /攻击力2 条\s*\+38/)
   assert.equal(one('.disc-overview :is(input,select), .disc-editor article, .inventory-picker'), null)
   await press('调整驱动盘')
+  assert.equal(all('.disc-positions img').length, 2)
   await press('手动录入')
   assert.ok(one('.disc-adjust .primary').disabled)
   await press('取消')
-  assert.match(one('.roll-total').textContent, /9 条/)
+  assert.match(one('.disc-rolls').textContent, /暴击4 条/)
   await press('调整驱动盘')
   await click('.disc-positions button:nth-child(2)')
   assert.equal(all('.disc-editor article').length, 1)
+  assert.match(one('.disc-editor-position [aria-label="套装"]').getAttribute('style'), /test.webp/)
+  assert.equal(all('.piece-subs .common-stat').length, 1)
   assert.equal(one('[aria-label="仓库位置"]'), null)
   await press('卸下')
   await press('试算换盘')
@@ -96,18 +112,19 @@ try {
   await click('.disc-positions button:nth-child(5)')
   await press('卸下')
   await press('完成调整')
-  assert.match(one('.roll-total').textContent, /1 条/)
+  assert.match(one('.disc-rolls').textContent, /暴击1 条/)
   assert.equal(confirmations.length, 0)
   assert.equal(JSON.stringify(pieces), original)
   await press('汇总词条')
   assert.equal(one('.disc-modes strong').textContent, '驱动盘')
   assert.equal(one('.disc-overview'), null)
   assert.equal(all('.disc-editor ~ .panel-block input[type=number]:enabled').length, 10)
-  assert.match(one('.summary-text').textContent, /词条 99 条/)
+  assert.doesNotMatch(one('.summary-text').textContent, /词条\s*\d+\s*条/)
+  assert.equal(all('.slot-panel-entry .field.common-stat').length, 3)
   await press('逐盘录入')
   assert.equal(one('.disc-modes').textContent, modeHeading)
   assert.doesNotMatch(one('.summary-text').textContent, /\d\s*\/\s*6/)
-  assert.match(one('.roll-total').textContent, /1 条/)
+  assert.match(one('.disc-rolls').textContent, /暴击1 条/)
   await press('确认修改')
   assert.deepEqual(confirmations[0].discBuild.pieces, [{ ...pieces[0], inventory: true }])
   assert.deepEqual(confirmations[0].affixCounts, createEmptyAffixCounts())

@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import CalculatorAvatar from './CalculatorAvatar.vue'
+import { commonDiscStat } from '@/components/calculator/discDisplay'
 import type { DriveDiscBuffDoc } from '@/types/calculator'
 import type { summarizeDiscAffixes } from '@/utils/teamPanelPreview'
 import { AFFIX_COUNT_FIELDS } from '@/utils/affixPanelCalc'
@@ -12,6 +13,7 @@ const props = defineProps<{
   pieces: DriveDiscPiece[]
   sets: DriveDiscBuffDoc[]
   summary: ReturnType<typeof summarizeDiscAffixes>
+  profession?: string
 }>()
 const labels = new Map(AFFIX_COUNT_FIELDS.map(field => [field.key, field.label]))
 
@@ -39,11 +41,12 @@ const slots = computed(() => Array.from({ length: 6 }, (_, i) => {
       <li v-for="item in slots" :key="item.position" :class="{ vacant: !item.piece }">
         <span class="position">{{ item.position }} 号</span>
         <template v-if="item.piece">
-          <CalculatorAvatar :avatar-image="item.set?.avatar_image" :name="item.name" />
+          <CalculatorAvatar :avatar-image="item.set?.avatar_image" :name="item.name" aria-hidden="true" />
           <strong :title="item.name">{{ item.name }}</strong>
           <small>{{ item.piece.rank }} · Lv.{{ item.piece.level }} · {{ item.piece.inventory ? '仓库' : '临时' }}</small>
-          <InfoTip :label="item.position + ' 号盘详情'" :title="item.position + ' 号 · ' + item.name">
+          <InfoTip :label="item.position + ' 号盘详情'" :title="item.position + ' 号盘详情'">
             <dl class="arc-tip-guide">
+              <dt>套装</dt><dd><CalculatorAvatar class="tip-disc" :avatar-image="item.set?.avatar_image" :name="item.name" aria-hidden="true" />{{ item.name }}</dd>
               <dt>{{ item.piece.inventory ? '仓库盘' : '临时盘' }}</dt><dd>{{ item.piece.id }}</dd>
               <dt>主属性</dt><dd>{{ item.main }} {{ item.value }}</dd>
               <template v-for="sub in item.piece.subs" :key="sub.key">
@@ -60,18 +63,19 @@ const slots = computed(() => Array.from({ length: 6 }, (_, i) => {
     <section aria-label="副词条汇总">
       <header class="panel-block-header">
         <h3>副词条汇总
-          <InfoTip label="总词条数说明" title="总词条数">
+          <InfoTip label="副词条汇总说明" title="副词条汇总">
             <dl class="arc-tip-guide">
+              <dt>深色</dt><dd>当前职业常用的副词条。仅按职业标记，实际收益视角色和配装而定。</dd>
               <dt>条数</dt><dd>每项副属性初始算 1 条，每强化一次多算 1 条。主属性不计入。</dd>
               <dt>加成</dt><dd>按每张盘的实际品质汇总副属性数值。</dd>
             </dl>
           </InfoTip>
           <small>只读</small>
         </h3>
-        <span class="roll-total">总词条数 <b>{{ summary.total }}</b> 条</span>
       </header>
       <dl class="disc-rolls">
-        <div v-for="{ key, label } in AFFIX_COUNT_FIELDS" :key="key" :class="{ zero: !summary.counts[key] }">
+        <div v-for="{ key, label } in AFFIX_COUNT_FIELDS" :key="key"
+          :class="{ zero: !summary.counts[key], 'common-stat': commonDiscStat(profession, key) }">
           <dt>{{ label }}</dt>
           <dd><b>{{ summary.counts[key] }}</b> 条 <span>{{ summary.counts[key] ? bonus(key, summary.bonuses[key]) : '—' }}</span></dd>
         </div>
@@ -85,18 +89,14 @@ const slots = computed(() => Array.from({ length: 6 }, (_, i) => {
   min-width: 0; display: grid; gap: 12px; container-type: inline-size; isolation: isolate;
   font-variant-numeric: tabular-nums;
 }
-.panel-block-header, h3, .main-stat, dd, .roll-total {
+.panel-block-header, h3, .main-stat, .disc-rolls dd {
   display: flex; align-items: center; gap: 6px; margin: 0;
 }
 .panel-block-header, .main-stat { justify-content: space-between }
 small, dt, .main-stat span, .disc-rolls dd span, .empty-slot {
   color: var(--arc-secondary); font-weight: 650; font-size: 12px;
 }
-.roll-total {
-  border-radius: 16px; padding: 3px 10px; font-size: 12px;
-  background: var(--arc-ink); color: white; font-weight: 750; gap: 4px;
-}
-.roll-total b { color: var(--arc-yellow); font-size: 16px; line-height: 1.3 }
+.tip-disc { width: 20px; height: 20px; vertical-align: middle; margin-right: 5px }
 .equipped-discs, .disc-rolls {
   display: grid; margin: 0; padding: 0; gap: 8px; list-style: none;
   grid-template-columns: repeat(3, minmax(0,1fr));
@@ -113,7 +113,7 @@ small, dt, .main-stat span, .disc-rolls dd span, .empty-slot {
   font-size: 11px; font-weight: 900; color: var(--arc-ink); background: var(--arc-yellow);
   border-radius: 8px; line-height: 15px; border: 1px solid var(--arc-ink);
 }
-.calculator-avatar { grid-area: 1/1/3/2; align-self: start; justify-self: center }
+.equipped-discs .calculator-avatar { grid-area: 1/1/3/2; align-self: start; justify-self: center }
 .equipped-discs strong { grid-area: 1/2; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .equipped-discs small { grid-area: 2/2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 .equipped-discs :deep(.info-tip-host) { grid-area: 1/3/3/4 }
@@ -127,6 +127,11 @@ small, dt, .main-stat span, .disc-rolls dd span, .empty-slot {
 .disc-rolls dd b { font-size: 16px }
 .disc-rolls dd span { margin-left: auto }
 .disc-rolls .zero { color: var(--arc-secondary); background: transparent }
+.disc-rolls .common-stat { color: #f9f9f6; background: #292b2e; border-color: var(--arc-ink) }
+.disc-rolls .common-stat dt { color: var(--arc-yellow); font-weight: 850 }
+.disc-rolls .common-stat dd span { color: #f5f5f2 }
+.disc-rolls .common-stat.zero { background: #e0e1dc; color: var(--arc-ink); border-color: #abada6 }
+.disc-rolls .common-stat.zero :is(dt,dd span) { color: inherit }
 @container (max-width: 668px) {
   .disc-rolls { grid-template-columns: repeat(3,minmax(0,1fr)) }
   .equipped-discs { grid-template-columns: repeat(2,minmax(0,1fr)) }

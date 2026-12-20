@@ -4,6 +4,7 @@ import { applyDiscTeam, compareEquippedDiscs, type DiscTrial } from '@/utils/dis
 import { buildTheoryEquipment, type PrepareTheory } from '@/utils/theoryEquipment'
 import { theoryModeNames } from '@/utils/theoryLoadout'
 import { additionalPairs } from '@/utils/driveDiscBuild'
+import { discCatalogKey } from '@/components/calculator/discDisplay'
 import {
   computed,
   nextTick,
@@ -207,6 +208,7 @@ const {
   bangboos,
   driveDiscs,
 } = storeToRefs(calculatorBuffStore)
+provide(discCatalogKey, driveDiscs)
 
 const teamSlots = reactive<TeamSlot[]>([
   {

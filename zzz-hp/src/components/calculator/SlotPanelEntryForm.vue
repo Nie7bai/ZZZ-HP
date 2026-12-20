@@ -3,6 +3,8 @@ import { resourceRecoveryRows } from '@/utils/calculatorUi'
 import { additionalPairs, discInputs } from '@/utils/driveDiscBuild'
 import { computed, watch } from 'vue'
 import InfoTip from '@/components/common/InfoTip.vue'
+import DiscSetText from './DiscSetText.vue'
+import { commonDiscStat } from '@/components/calculator/discDisplay'
 import type { AgentBuffDoc, CharacterAttrKey, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
 import { CHARACTER_ATTR_OPTIONS } from '@/types/calculator'
 import {
@@ -272,7 +274,9 @@ const visibleFinalFields = computed(() => {
       <header class="panel-block-header">
         <h3>驱动盘主属性</h3>
         <p>
-          {{ driveDiscSummary }} · 1 号盘固定生命 {{ AFFIX_DRIVE_DISC_SLOT_1_HP }}，2 号盘固定攻击
+          <DiscSetText v-if="arcade" :sets="driveDiscs" :text="driveDiscSummary" />
+          <template v-else>{{ driveDiscSummary }}</template>
+          · 1 号盘固定生命 {{ AFFIX_DRIVE_DISC_SLOT_1_HP }}，2 号盘固定攻击
           {{ AFFIX_DRIVE_DISC_SLOT_2_ATK }}
           <template v-if="!isAffixMode">
             · 面板导入也可填写；不参与局外数字计算，写入后供词条分析（上限 / 组合试算）使用，可留空
@@ -317,6 +321,7 @@ const visibleFinalFields = computed(() => {
           <InfoTip v-if="arcade" label="词条数说明" title="词条数">
             <dl class="arc-tip-guide">
               <dt>填写</dt><dd>填副词条的条数，每条按输入框下方的数值折算。</dd>
+              <dt>深色</dt><dd>当前职业常用的副词条，仅供参考。</dd>
               <dt>预览</dt><dd>局外面板包含角色基础面板、音擎和驱动盘属性。</dd>
             </dl>
           </InfoTip>
@@ -328,7 +333,8 @@ const visibleFinalFields = computed(() => {
       </header>
       <p v-if="!agent" class="hint">请先在「角色」Tab 选择代理人。</p>
       <div class="grid four">
-        <label v-for="field in AFFIX_COUNT_FIELDS" :key="field.key" class="field">
+        <label v-for="field in AFFIX_COUNT_FIELDS" :key="field.key" class="field"
+          :class="{ 'common-stat': arcade && commonDiscStat(agent?.profession, field.key) }">
           <span>{{ field.label }}（{{ field.unitLabel }}）</span>
           <input
             v-model.lazy.number="affixCounts[field.key]"

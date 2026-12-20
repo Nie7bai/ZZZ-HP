@@ -3,9 +3,13 @@ import { computed, ref, watch } from 'vue'
 import { discOptions, discMainValue, discRollValues, type DriveDiscPiece } from '@/utils/driveDiscBuild'
 import { AFFIX_COUNT_FIELDS } from '@/utils/affixPanelCalc'
 import type { InventoryItem } from '@/utils/discInventory'
+import { commonDiscStat, discChoiceStyle, type DiscSetItem } from '@/components/calculator/discDisplay'
+import CalculatorAvatar from './CalculatorAvatar.vue'
 const props = defineProps<{
   items: InventoryItem[]
-  sets: { id: string; name: string }[]
+  sets: DiscSetItem[]
+  arcade?: boolean
+  profession?: string
   position?: number
 }>()
 const set = ref(''),
@@ -15,7 +19,7 @@ const set = ref(''),
   sub = ref(''),
   order = ref('new'),
   limit = ref(48)
-const names = computed(() => new Map(props.sets.map((d) => [d.id, d.name])))
+const byId = computed(() => new Map(props.sets.map((d) => [d.id, d])))
 const options = new Map(
   [1, 2, 3, 4, 5, 6].flatMap((i) => discOptions(i, 'S').map((o) => [o.id, o.label] as const)),
 )
@@ -48,9 +52,10 @@ watch(filtered, () => (limit.value = 48))
 </script>
 <template>
   <div class="filters">
-    <select v-model="set" aria-label="筛选套装">
+    <select v-model="set" aria-label="筛选套装" class="inventory-set-select" :style="arcade ? discChoiceStyle(byId.get(set)) : undefined">
       <option value="">全部套装</option>
-      <option v-for="d in sets.filter((s) => s.id !== 'none')" :key="d.id" :value="d.id">
+      <option v-for="d in sets.filter((s) => s.id !== 'none')" :key="d.id" :value="d.id"
+        :style="arcade ? discChoiceStyle(d) : undefined">
         {{ d.name }}
       </option>
     </select>
@@ -87,10 +92,11 @@ watch(filtered, () => (limit.value = 48))
   <div class="cards">
     <article v-for="item in filtered.slice(0, limit)" :key="item.piece.id" :data-rank="item.piece.rank">
       <header>
-        <b
-          >{{ item.piece.slot }} 号 ·
-          {{ names.get(item.piece.setId) ?? '未知套装 ' + item.piece.setId }}</b
-        >
+        <b>
+          <CalculatorAvatar v-if="arcade && byId.has(item.piece.setId)" class="inventory-disc-icon" aria-hidden="true"
+            :avatar-image="byId.get(item.piece.setId)?.avatar_image" :name="byId.get(item.piece.setId)?.name || '盘'" />
+          {{ item.piece.slot }} 号 · {{ byId.get(item.piece.setId)?.name ?? '未知套装 ' + item.piece.setId }}
+        </b>
         <span>{{ item.piece.rank }} · Lv.{{ item.piece.level }}</span>
       </header>
       <strong
@@ -98,7 +104,7 @@ watch(filtered, () => (limit.value = 48))
         }}{{ unit(item.piece.main) }}</strong
       >
       <div class="stats">
-        <span v-for="s in item.piece.subs" :key="s.key"
+        <span v-for="s in item.piece.subs" :key="s.key" :class="{ 'common-stat': arcade && commonDiscStat(profession, s.key) }"
           >{{ labels.get(s.key) }} +{{ value(item.piece, s.key) }}{{ unit(s.key) }}</span
         >
       </div>
@@ -109,6 +115,8 @@ watch(filtered, () => (limit.value = 48))
   <button v-if="filtered.length > limit" type="button" @click="limit += 48">显示更多</button>
 </template>
 <style scoped>
+.inventory-disc-icon { width: 23px; height: 23px; vertical-align: middle; margin-right: 3px }
+.stats .common-stat { font-weight: 800; color: var(--arc-ink); background: var(--arc-selected) }
 .filters,
 header,
 footer {

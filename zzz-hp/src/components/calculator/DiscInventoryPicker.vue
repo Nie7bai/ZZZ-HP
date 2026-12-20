@@ -5,13 +5,15 @@ import { discBuildError, type DiscBuild, type DriveDiscPiece } from '@/utils/dri
 import { discSignature, equipDisc, mergeInventory, occupiedBy } from '@/utils/discInventory'
 import { useDiscInventory } from '@/utils/useDiscInventory'
 import DiscInventoryGrid from './DiscInventoryGrid.vue'
+import type { DiscSetItem } from '@/components/calculator/discDisplay'
 import ArcadeLayer from './ArcadeLayer.vue'
 const props = defineProps<{
   arcade?: boolean
   fixedPosition?: number
   team: TeamSlot[]
   active: number
-  sets: { id: string; name: string }[]
+  sets: DiscSetItem[]
+  profession?: string
   agents: { id: string; name: string }[]
 }>()
 const draft = defineModel<DiscBuild>({ required: true })
@@ -135,7 +137,7 @@ async function collect(piece: DriveDiscPiece, confirmed = false) {
           <span role="status">{{ message }}</span>
         </div>
         <p>选盘只替换草稿中的同一位置。队友占用时请先在队友配置里卸下并确认。</p>
-        <DiscInventoryGrid :items="current.items" :sets="sets" :position="position" v-slot="{ item }">
+        <DiscInventoryGrid :items="current.items" :sets="sets" :position="position" :arcade="arcade" :profession="profession" v-slot="{ item }">
           <button
             type="button"
             :disabled="!!owner(item.piece.id) || !sets.some((d) => d.id === item.piece.setId)"

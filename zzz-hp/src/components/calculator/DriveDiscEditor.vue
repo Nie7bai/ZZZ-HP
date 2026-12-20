@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { newLocalId } from '@/utils/resolvedHit'
 import { AGENT_ELEMENTS } from '@/constants/agentElements'
 import { AFFIX_COUNT_FIELDS } from '@/utils/affixPanelCalc'
+import { commonDiscStat, discChoiceStyle, type DiscSetItem } from '@/components/calculator/discDisplay'
 import {
   discOptions,
   discMainValue,
@@ -15,7 +16,8 @@ const props = defineProps<{
   arcade?: boolean
   single?: boolean
   position?: number
-  sets: { id: string; name: string }[]
+  sets: DiscSetItem[]
+  profession?: string
   four: string
   two: string
   elemental: boolean
@@ -75,14 +77,16 @@ function addSub(p: DriveDiscPiece) {
       <p>在驱动盘页选套装。无四件套时可再选两组两件套。</p>
       <div class="line">
         <template v-if="four === 'none'">
-          <label v-for="i in [0, 1]" :key="i"
+          <label v-for="i in [0, 1]" :key="i" class="extra-pair-field"
             >追加两件套 {{ i + 1 }}
-            <select v-model="draft.extraPairs[i]" :aria-label="'追加两件套' + (i + 1)">
+            <select v-model="draft.extraPairs[i]" :aria-label="'追加两件套' + (i + 1)"
+              :style="arcade ? discChoiceStyle(sets.find(d => d.id === draft.extraPairs[i])) : undefined">
               <option :value="undefined">无</option>
               <option
                 v-for="item in sets.filter((d) => d.id !== 'none')"
                 :key="item.id"
                 :value="item.id"
+                :style="arcade ? discChoiceStyle(item) : undefined"
                 :disabled="item.id === two || item.id === draft.extraPairs[1 - i]"
               >
                 {{ item.name }}
@@ -138,9 +142,10 @@ function addSub(p: DriveDiscPiece) {
         <div class="line piece-basics">
           <span v-if="position">套装</span>
           <strong v-else>{{ p.slot }} 号位</strong>
-          <select v-model="p.setId" aria-label="套装">
+          <select v-model="p.setId" aria-label="套装" :style="arcade ? discChoiceStyle(sets.find(d => d.id === p.setId)) : undefined">
             <option value="">选择套装</option>
-            <option v-for="set in sets.filter((d) => d.id !== 'none')" :key="set.id" :value="set.id">
+            <option v-for="set in sets.filter((d) => d.id !== 'none')" :key="set.id" :value="set.id"
+              :style="arcade ? discChoiceStyle(set) : undefined">
               {{ set.name }}
             </option>
           </select>
@@ -190,7 +195,7 @@ function addSub(p: DriveDiscPiece) {
           <button v-if="!position || (!p.inventory && p.subs.length < 4)" type="button" :disabled="p.subs.length >= 4" @click="addSub(p)">＋ 副属性</button>
         </div>
         <div class="line piece-subs">
-          <div v-for="(s, i) in p.subs" :key="i" class="sub">
+          <div v-for="(s, i) in p.subs" :key="i" class="sub" :class="{ 'common-stat': arcade && commonDiscStat(profession, s.key) }">
             <select v-model="s.key" aria-label="副属性">
               <option v-for="field in AFFIX_COUNT_FIELDS" :key="field.key" :value="field.key">
                 {{ field.label }}

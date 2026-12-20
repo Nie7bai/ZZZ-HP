@@ -49,6 +49,8 @@
 - **图标**　操作图标复用 [ArcadeIcon][icon] 的 `currentColor` 线条图形，纯图标按钮由按钮自身提供 `aria-label`。招式图标用 [skillTypeIcon][skillIcon] 与 [FlowSkillEmblem][emblem]。分类沿用伤害构成的招式类型，特殊技可细分普通与强化，连携技和终结技各自用图，异常图标跟随招式元素。
 - **头像**　角色默认使用 [CalculatorAvatar][avatar] 的圆形裁切。战斗条件里的怪物使用 [ArcadeEnemyAvatar][enemyAvatar]，方形黑边，圆角 `min(12px, 18%)`。图片加载前后和加载失败时保持外框尺寸。竖版海报有文字遮挡时在头像组件内针对该素材调整取景。
 - **业务颜色**　失衡、伤害构成、收益正负等沿用所属模块的颜色与图例。状态还要有名称、正负号、勾选或图形，避免仅凭颜色区分状态。
+- **驱动盘**　套装图标和名称同时显示。已有套装数据的卡片用 [CalculatorAvatar][avatar]，组合名称和历史记录用 [DiscSetText](../../zzz-hp/src/components/calculator/DiscSetText.vue)。下拉框用 [discChoiceStyle](../../zzz-hp/src/components/calculator/discDisplay.ts)，保留选中底色，系统原生菜单可回退到文字。缺少图片时保留名称。
+- **副词条**　调整窗口每行两组，窄屏把强化次数放在名称下方。汇总按项展示条数与加成，汇总标题和配置预览均不显示合计条数。深色只提示职业常用项，由 [commonDiscStat](../../zzz-hp/src/components/calculator/discDisplay.ts) 统一判断，保留原顺序和尺寸。求解预算和收益分析独立展示。
 
 ## 控件怎样组合
 

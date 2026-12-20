@@ -6,12 +6,14 @@ import type { TeamSlot } from './DamageCalcPage.vue'
 import ArcadeLayer from './ArcadeLayer.vue'
 import DriveDiscEditor from './DriveDiscEditor.vue'
 import DiscInventoryPicker from './DiscInventoryPicker.vue'
+import CalculatorAvatar from './CalculatorAvatar.vue'
 
 const props = defineProps<{
   sets: DriveDiscBuffDoc[]
   team: TeamSlot[]
   active: number
   agents: { id: string; name: string }[]
+  profession?: string
   issue: string
   canCompare: boolean
   result: string
@@ -21,23 +23,29 @@ const emit = defineEmits<{ close: []; compare: []; finish: [] }>()
 const position = ref(1)
 const slots = computed(() => Array.from({ length: 6 }, (_, i) => {
   const piece = draft.value.pieces.find(p => p.slot === i + 1)
-  return piece ? props.sets.find(s => s.id === piece.setId)?.name || '待补全' : '未装备'
+  const set = piece && props.sets.find(s => s.id === piece.setId)
+  return { set, name: piece ? set?.name || '未选套装' : '未装备' }
 }))
 </script>
 
 <template>
   <ArcadeLayer open title="调整驱动盘" kind="sheet" icon="swap" class="disc-adjust" @close="emit('close')">
     <nav class="disc-positions" aria-label="驱动盘位置">
-      <button v-for="(name, i) in slots" :key="i" type="button" :aria-pressed="position === i + 1"
+      <button v-for="({ name, set }, i) in slots" :key="i" type="button" :aria-pressed="position === i + 1"
         :aria-label="(i + 1) + ' 号位 · ' + name"
         :title="name" @click="position = i + 1">
-        <b>{{ i + 1 }} 号位</b><span>{{ name }}</span>
+        <b>{{ i + 1 }} 号位</b>
+        <span class="position-set">
+          <CalculatorAvatar v-if="set" :avatar-image="set.avatar_image" :name="name" aria-hidden="true" />
+          <span>{{ name }}</span>
+        </span>
       </button>
     </nav>
-    <DriveDiscEditor v-model="draft" arcade :position="position" :sets="sets" four="none" two="none" :elemental="false">
+    <DriveDiscEditor v-model="draft" arcade :position="position" :sets="sets" four="none" two="none" :elemental="false"
+      :profession="profession">
       <template #inventory>
         <DiscInventoryPicker v-model="draft" arcade :sets="sets" :team="team" :active="active" :agents="agents"
-          :fixed-position="position" />
+          :fixed-position="position" :profession="profession" />
       </template>
     </DriveDiscEditor>
     <p class="disc-adjust-note">副属性后的数字为强化次数，初始为 0。未满级盘填写当前主属性值。重新录入会清空该位置的草稿。</p>
@@ -67,7 +75,9 @@ const slots = computed(() => Array.from({ length: 6 }, (_, i) => {
   background: var(--arc-solid); border-color: #101112; box-shadow: 0 2px #101112;
 }
 .disc-positions button:hover { border-color: #775800 }
-.disc-positions span {
+.position-set { display: flex; align-items: center; min-width: 0; gap: 4px; height: 20px }
+.position-set .calculator-avatar { width: 19px; height: 19px; box-sizing: border-box }
+.position-set > span:last-child {
   font-size: 12px; min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
 }
 .disc-adjust-note { font-size: 13px; color: var(--arc-secondary); margin: 12px 0 0 }
@@ -83,5 +93,8 @@ const slots = computed(() => Array.from({ length: 6 }, (_, i) => {
   dialog.disc-adjust :deep(> .arc-layer-foot) { flex-wrap: wrap; gap: 6px; justify-content: end; padding: 7px 9px 11px }
   .disc-adjust-status { flex: 1 0 100%; font-size: 12px }
   dialog.disc-adjust :deep(> .arc-layer-foot button) { font-size: 12px; padding-inline: 8px }
+}
+@media (max-width: 410px) {
+  .disc-positions { grid-template-columns: repeat(2,minmax(0,1fr)) }
 }
 </style>

@@ -61,6 +61,9 @@ body:has(.calc-arcade) .variant-menu button:is(:hover, :focus-visible):not(:disa
 .calc-arcade .calculator-workspace .preset-combo__menu li.is-active { color: var(--arc-popup-selected-text) !important; background: var(--arc-solid) !important }
 body:has(.calc-arcade) .variant-menu .variant-danger { color: #ffadad }
 
+/* 为套装图和长名称预留位置，选盘前后保持筛选栏宽度。 */
+body:has(.calc-arcade) select.inventory-set-select { width: min(100%,164px); box-sizing: border-box }
+
 /* 仅定制单选下拉框。保留浏览器的定位、键盘操作和不支持时的系统菜单。 */
 @supports (appearance: base-select) {
   /* 覆盖 base-select 的默认最小高度和内边距，各模块自己的尺寸优先。 */
@@ -90,7 +93,7 @@ body:has(.calc-arcade) .variant-menu .variant-danger { color: #ffadad }
     }
     & option::checkmark { order: 1; margin-left: auto; font-weight: 900 }
     & option:is(:hover,:focus-visible) { background: var(--arc-popup-hover); outline: 1px solid var(--arc-yellow); outline-offset: -2px; box-shadow: none }
-    & option:checked { background: var(--arc-solid); color: var(--arc-popup-selected-text) }
+    & option:checked { --disc-choice-bg: var(--arc-solid); background: var(--arc-solid); color: var(--arc-popup-selected-text) }
     & option:disabled { color: #979b9f; background: #26282b; cursor: default }
   }
 }

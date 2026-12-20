@@ -161,6 +161,7 @@
 }
 .lineup-item { font-size: inherit; padding: 0; white-space: nowrap; border: none; background: none; color: inherit; text-align: left }
 .lineup-item b { overflow: hidden; text-overflow: ellipsis; flex: 1 }
+.lineup-item b .extra-pair { width: 1.4em; height: 1.4em; vertical-align: middle }
 .lineup-item > svg:last-child { width: 1em; height: 1em; color: #62656b; flex: none }
 .lineup-engine .lineup-item { font-size: 1.1em }
 .lineup-engine:has(button:hover), .lineup-discs .lineup-item:hover { background: #fff6be }
