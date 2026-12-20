@@ -846,7 +846,7 @@ test('转化（转模）走专用槽位；落库 kind=convert 且 value≡0', ()
   assert.equal(isConvertClause('每1点攻击力转化为1.5点暴击率（上限60%）'), true)
   const parts = readConvertParts('每1点攻击力转化为1.5点暴击率（上限60%）')
   assert.equal(parts.convertFrom, 'atk')
-  assert.equal(parts.convertRatio, 1.5)
+  assert.equal(parts.convertRatio, 150, '每 1 点产生 1.5 点，折算比例按百分数存储')
   assert.equal(parts.convertCap, 60)
 
   const { effect } = firstEffect('每1点攻击力转化为1.5点暴击率（上限60%）')
@@ -867,7 +867,7 @@ test('转化（转模）走专用槽位；落库 kind=convert 且 value≡0', ()
   assert.equal(mapped.effect.stat, 'critRate')
   assert.deepEqual(
     { ...mapped.effect.convert },
-    { from: 'atk', panelSource: 'external', ratioPercent: 1.5, cap: 60, defaultBase: null, initialBase: 0 },
+    { from: 'atk', panelSource: 'external', ratioPercent: 150, cap: 60, defaultBase: null, initialBase: 0 },
   )
   // 转模专用槽位都有下拉取值 / 文案（界面用）
   for (const id of CONVERT_SLOT_IDS) {
@@ -893,6 +893,24 @@ test('转化（转模）走专用槽位；落库 kind=convert 且 value≡0', ()
   }
 })
 
+test('转模上限只取对应属性和单位，来源上限要先折算', () => {
+  const clause = '每10点攻击力使暴击率提升1.5%'
+  for (const [suffix, expected] of [
+    ['（上限60%）', 60],
+    ['，最高60%', 60],
+    ['，暴击率最高提升60%', 60],
+    ['，最多计入200点攻击力', 30],
+    ['，最高增加30点攻击力', null],
+    ['，暴击伤害最高提升60%', null],
+    ['', null],
+  ]) {
+    const parts = readConvertParts(clause + suffix)
+    assert.equal(parts.convertRatio, 15, suffix)
+    assert.equal(parts.convertCap, expected, suffix)
+  }
+  assert.equal(readConvertParts('每1点攻击力转化为1.5点生命值（上限60%）').convertCap, null)
+})
+
 test('「每点 X 使得 Y 提升 Z」也算转模（读取属性 / 目标属性分得开）', () => {
   const parts = readConvertParts('若初始异常掌控大于155点，每点超过的异常掌控会使得该效果的暴击率额外提升0.7%')
   assert.equal(parts.convertFrom, 'anomalyControl')
@@ -902,13 +920,13 @@ test('「每点 X 使得 Y 提升 Z」也算转模（读取属性 / 目标属性
   assert.equal(effect.slots.stat, '暴击率')
 })
 
-test('转模**基础值**：「每点超过 X」/「大于 X 的部分」 → defaultBase = X（否则会多折算 X）', () => {
+test('转模基础值：「每点超过 X」只折算超过 initialBase 的部分，手动输入默认值留空', () => {
   // 用户 2026-10-16 报的坑：基础值不落 → 阶段2 把全部来源值都折算进去
   const parts = readConvertParts(
     '若菲欧妮的初始异常掌控大于155点，每点超过的异常掌控会使得该效果的暴击率额外提升0.7%',
   )
   assert.equal(parts.convertBase, 155)
-  assert.equal(parts.convertRatio, 0.7)
+  assert.equal(parts.convertRatio, 70, '每超过 1 点增加 0.7 个百分点')
 
   const { effect } = firstEffect(
     '若初始异常掌控大于155点，每点超过的异常掌控会使得该效果的暴击率额外提升0.7%',
@@ -921,8 +939,9 @@ test('转模**基础值**：「每点超过 X」/「大于 X 的部分」 → de
     origin: 'test',
   })
   assert.equal(mapped.effect.kind, 'convert')
-  assert.equal(mapped.effect.convert.defaultBase, 155)
-  assert.equal(mapped.effect.convert.ratioPercent, 0.7)
+  assert.equal(mapped.effect.convert.initialBase, 155)
+  assert.equal(mapped.effect.convert.defaultBase, null)
+  assert.equal(mapped.effect.convert.ratioPercent, 70)
 
   // 同类措辞：「超出 X 的部分」/「大于 X 的部分」
   assert.equal(readConvertParts('超出100点攻击力的部分转化为暴击率，比例1%').convertBase, 100)
@@ -1424,8 +1443,9 @@ test('1641「菲欧妮」：转模条（异常掌控 → 暴击率）与无视�
   assert.equal(convert.layerC.stat, 'attributeAnomalyCritRate')
   assert.equal(convert.layerC.value, 0)
   assert.equal(convert.layerC.convert.from, 'anomalyControl')
-  assert.equal(convert.layerC.convert.ratioPercent, 0.7)
-  assert.equal(convert.layerC.convert.defaultBase, 155, '「每点超过 155」的 155 要落基础值')
+  assert.equal(convert.layerC.convert.ratioPercent, 70)
+  assert.equal(convert.layerC.convert.initialBase, 155, '「每点超过 155」的 155 要落基础值')
+  assert.equal(convert.layerC.convert.defaultBase, null)
 
   // 同句的「基础暴击率为30%」「暴击伤害为25%」也落异常区
   assert.ok(coreEffects.some((effect) => effect.layerC.stat === 'attributeAnomalyCritRate' && effect.layerC.value === 30))

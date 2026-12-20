@@ -30,6 +30,7 @@ import { normalizeNewBuffSkillTarget, skillTypesSatisfy } from '../../shared/ski
 import { normalizeTeammateProfessions } from '../../utils/buffEffectConditions.js'
 import { PROFESSION_ID_LABELS } from './nanokaBasicsMapper.js'
 import { normalizeSkillName } from './nanokaSkillMapper.js'
+import { planScalingClauses, readScalingSource } from './nanokaBuffScaling.js'
 
 // ================================================================== 槽位定义
 
@@ -193,8 +194,8 @@ export const STAT_LABELS = {
   disorderCritDmg: '紊乱暴击伤害',
   directVulnerable: '直伤易伤',
   anomalyVulnerable: '异常易伤',
-  pierce: '穿透值',
-  pierceDmgBonus: '穿透增伤',
+  pierce: '贯穿力',
+  pierceDmgBonus: '贯穿增伤',
   special: '特殊',
 }
 
@@ -244,6 +245,8 @@ export const STAT_OPTIONS = [
   '抗性穿透',
   '穿透率',
   '穿透',
+  '贯穿力',
+  '贯穿增伤',
   '冲击力',
   '易伤',
   '失衡易伤',
@@ -288,16 +291,16 @@ export const CONVERT_SLOT_LABELS = {
   convertFrom: '读取属性', // convert.from
   convertPanelSource: '取哪一层', // convert.panelSource
   convertRatio: '折算比例', // convert.ratioPercent
-  convertBase: '基础值', // convert.defaultBase
+  convertBase: '基础值', // convert.initialBase
   convertCap: '上限', // convert.cap
 }
 
 /** 转模槽位的悬浮提示（界面直接显示，字典唯一来源在这里） */
 export const CONVERT_SLOT_HINTS = {
-  convertFrom: '读取属性：它的值 × 折算比例 = 本条增益（如 特殊技等级 ×150% → 增伤）',
+  convertFrom: '读取属性：超过基础值的部分 × 折算比例 = 本条增益',
   convertPanelSource: '取哪一层：进战外面板 / 最终面板 / 手动值',
   convertRatio: '折算比例：百分数填法（150 = 150%）',
-  convertBase: '基础值：只有超出它的部分参与折算（defaultBase）',
+  convertBase: '基础值：只有超出它的部分参与折算（initialBase）',
   convertCap: '上限：折算结果的绝对值上限（cap）',
 }
 
@@ -523,7 +526,7 @@ export function splitUnits(text) {
   const cleaned = cleanNanokaText(text)
   if (!cleaned) return []
   const raw = cleaned
-    .split(/[。；\n]/)
+    .split(/[。；;\n]/)
     .map((unit) => unit.trim())
     .filter(Boolean)
   const merged = []
@@ -537,8 +540,7 @@ export function splitUnits(text) {
   }
   return merged.map((unit) => {
     const clauses = []
-    for (const clause of unit
-      .split(/[，,]/)
+    for (const clause of (unit.match(/(?:\[[^\]]*\]|[^，,\[]|\[(?![^\]]*\]))+/g) ?? [])
       .map((item) => item.trim())
       .filter(Boolean)) {
       clauses.push(...splitClauseAtColon(clause))
@@ -572,7 +574,7 @@ function gainNumbers(text) {
     const percent = raw.endsWith('%')
     const value = Number(percent ? raw.slice(0, -1) : raw)
     if (!Number.isFinite(value)) continue
-    out.push({ value, unit: percent ? '%' : '点', percent, index: match.index })
+    out.push({ value, unit: percent ? '%' : '点', percent, index: match.index, end: re.lastIndex })
   }
   return out
 }
@@ -583,18 +585,18 @@ function gainNumbers(text) {
  */
 export function readStackInfo(text) {
   const source = String(text ?? '')
-  if (/充能|资源/.test(source)) {
+  if (/(?:层|所有)(?:充能|资源)/.test(source)) {
     return { maxStacks: null, perStack: false, mentioned: false }
   }
   let maxStacks = null
   let perStack = false
-  const maxMatch = /(?:最多|至多|上限)(?:叠加)?\s*(\d+)\s*层/.exec(source)
-  if (maxMatch) maxStacks = Number(maxMatch[1])
+  const maxMatch = /(?:最多|至多|上限)(?:可)?(?:叠加(?:至|到)?)?\s*(\d+)\s*层|(?:最多|至多)(?:可)?叠加\s*(\d+)\s*次/.exec(source)
+  if (maxMatch) maxStacks = Number(maxMatch[1] ?? maxMatch[2])
   if (maxStacks === null) {
     const plain = /叠加\s*(\d+)\s*层/.exec(source)
     if (plain) maxStacks = Number(plain[1])
   }
-  if (/每层/.test(source)) perStack = true
+  if (/每层(?!效果?(?:单独|独立)结算)/.test(source)) perStack = true
   return { maxStacks, perStack, mentioned: maxStacks !== null || perStack }
 }
 
@@ -605,7 +607,7 @@ export function readStackInfo(text) {
  */
 export function readDurationInfo(text) {
   const source = String(text ?? '').replace(/\d+\s*秒内最多触发[^，。；]*/g, '')
-  const match = /持续(?:时间)?\s*(\d+(?:\.\d+)?)\s*秒/.exec(source)
+  const match = /持续(?:时间)?(?:为)?\s*(\d+(?:\.\d+)?)\s*秒/.exec(source)
   const durationAsStat = /持续时间(?:提升|增加|延长|缩短|降低|减少)/.test(source)
   const vague = /持续(?:时间)?\s*(?:一段|数|若干)?\s*(?:秒|时间)/.test(source)
   const mentioned =
@@ -616,40 +618,26 @@ export function readDurationInfo(text) {
   }
 }
 
-/**
- * 来源属性词典（`convert.from`）：**顺序即优先级**（`攻击力` 之类长的先认）。
- * 只认 `normalizeConvert` 的 ATTRS 里的键，不自创。
- */
-const CONVERT_FROM_RULES = [
-  { from: 'critRate', re: /暴击率/ },
-  { from: 'critDmg', re: /暴击伤害/ },
-  { from: 'mastery', re: /异常精通/ },
-  { from: 'anomalyControl', re: /异常掌控/ },
-  { from: 'energyRegen', re: /能量(?:自动)?回复|回能/ },
-  { from: 'penRate', re: /穿透率/ },
-  { from: 'pierce', re: /穿透值/ },
-  { from: 'impact', re: /冲击力/ },
-  { from: 'atk', re: /攻击力/ },
-  { from: 'hp', re: /生命值|生命上限/ },
-  { from: 'def', re: /防御力/ },
-  { from: 'level', re: /等级/ },
-]
-
-/**
- * 「转化」句判定（动作=`转化` = 转模）：
- *   1. 显式转化动词；2. 「每点 X 使得/提升 Y」这类**按点转模**（句子动词可能是「提升」，语义是转模）。
- */
 const CONVERT_VERB_RE = /转化|转换为|换算为|转为/
-const CONVERT_PER_POINT_RE =
-  /每\s*(?:1|一)?\s*点[^，。；]{0,20}?(?:会?使得|转化为|换算为|提升|增加|提高)/
 
-/** 按点转模的起手（`每点` / `每1点`） */
-const CONVERT_PER_POINT_HEAD_RE = /每\s*(?:1|一)?\s*点/
+function scalingParts({ sourceText, ...parts }) {
+  return {
+    ...parts,
+    convertPanelSource: readPanelSource(sourceText),
+    fromLabel: CONVERT_FROM_LABELS[parts.convertFrom] ?? '',
+    reason: '',
+  }
+}
 
-/** 这条子句是不是转模（动作=`转化`） */
+function readPanelSource(text) {
+  if (/手动|自行设置/.test(text)) return 'manual'
+  if (/最终面板|局内|最终值/.test(text)) return 'final'
+  return 'external'
+}
+
 export function isConvertClause(text) {
   const source = String(text ?? '')
-  return CONVERT_VERB_RE.test(source) || CONVERT_PER_POINT_RE.test(source)
+  return CONVERT_VERB_RE.test(source) || planScalingClauses(source.split(/[，,]/)).conversions.size > 0
 }
 
 /**
@@ -666,22 +654,18 @@ export function isConvertClause(text) {
  */
 export function readConvertParts(text) {
   const source = String(text ?? '')
-  // 显式转化动词优先；没有时按「每点 X（使得/提升）Y」的起手切
-  const verbMatch = CONVERT_VERB_RE.exec(source)
-  const marker = verbMatch ?? CONVERT_PER_POINT_HEAD_RE.exec(source)
+  const [scaling] = planScalingClauses(source.split(/[，,]/)).conversions.values()
+  if (scaling) return scalingParts(scaling)
+  const marker = CONVERT_VERB_RE.exec(source)
   const before = marker ? source.slice(0, marker.index) : source
   const after = marker ? source.slice(marker.index + marker[0].length) : source
   // 「…会使得/使/令 X 提升 Y」：转模的目标属性在「使得」之后
   const pivot = /(?:会?使得|令|使)/.exec(after)
   const targetText = pivot ? after.slice(pivot.index + pivot[0].length) : after
 
-  const fromHit = CONVERT_FROM_RULES.find((rule) => rule.re.test(before))
-  const convertFrom = fromHit?.from ?? UNABLE
+  const convertFrom = readScalingSource(before) ?? UNABLE
 
-  let convertPanelSource = 'external'
-  if (/手动|自行设置/.test(source)) convertPanelSource = 'manual'
-  else if (/最终面板|局内面板|最终值/.test(source)) convertPanelSource = 'final'
-  else if (/局外|战外面板|局外面板|面板/.test(source)) convertPanelSource = 'external'
+  const convertPanelSource = readPanelSource(source)
 
   // 比例：取「转化」后面**第一个**数值（`1点攻击力转化为1.5点生命值` → 1.5）；
   // 「上限 / 基础值」那两个数字不算比例，先剔掉。
@@ -943,7 +927,10 @@ const HARD_SKIP_RULES = [
     reason: '周期伤害（归招式 / 异常线）',
   },
   { re: /(?:达到|为)最(?:大|小)值/, reason: '阈值说明（无新增数值）' },
-  { re: /倍率/, reason: '倍率（归招式线）' },
+  { re: /(?<!失衡易伤)倍率/, reason: '倍率（归招式线）' },
+  { re: /失衡易伤倍率(?:视为|提升至|提升效果提升)|特殊失衡易伤倍率/, reason: '改写已有易伤或特殊倍率，不能作为新增易伤' },
+  { re: /(?:提供|获得|获取|持有)\d+层|每层(?:充能|资源)/, reason: '获得或消耗层数，不是增益数值' },
+  { re: /(?:提供|获得|施加)[^，。；]*\d+(?:\.\d+)?%[^，。；]*护盾/, reason: '护盾量不是面板加成' },
   { re: /获得\d+(?:\.\d+)?点|消耗\d+(?:\.\d+)?点|最多拥有\d+(?:\.\d+)?点/, reason: '资源点数（仓库无对应字段）' },
   { re: /(?:获得|消耗|上限(?:为)?)\s*\d+(?:\.\d+)?\s*次/,
     reason: '状态 / 次数（仓库无对应字段）' },
@@ -956,7 +943,7 @@ const HARD_SKIP_RULES = [
 
 /** 结构句：只描述层数 / 时长 / 刷新，本身不产效果（由 unit 级后处理消费） */
 const STRUCTURAL_RE =
-  /^(?:最多|至多|上限)?(?:叠加)?\d+层(?:效果)?$|^每层(?:效果)?|^持续\d+(?:\.\d+)?秒$|^(?:重复触发)?刷新|^\d+秒内最多触发/
+  /^(?:最多|至多|上限)?(?:叠加)?\d+层(?:效果)?$|每层(?:效果)?(?:单独|独立)结算|^持续\d+(?:\.\d+)?秒$|^(?:重复触发)?刷新|^\d+(?:\.\d+)?秒内最多触发|(?:效果|提升)(?:全队唯一|不可叠加)$/
 
 /** 触发上限 / 冷却尾巴（跟在增益句后面 → 补进该条的「条件」槽位） */
 const TRAILING_LIMIT_RE = /\d+\s*秒内最多触发|最多触发(?:一次|\d+次)|冷却时间|内置冷却|刷新持续时间/
@@ -990,7 +977,7 @@ const ANOMALY_STAT_MAP = {
 }
 
 /** 队伍 / 自身 指代 */
-const TEAM_RE = /全队|队伍全体|我方全体|我方所有|队伍中所有|队伍中全体/
+const TEAM_RE = /全队|队伍全体|我方全体|我方所有|队伍中所有|队伍中全体|所有(?:友方)?单位|友方全体/
 const SELF_RE = /自身|自己|装备者|本角色|当前操作角色/
 
 /**
@@ -1070,7 +1057,9 @@ const STAT_RULES_INTERNAL = [
   },
   // ④ 减防 / 抗性穿透（无视 / 降低 的落法）
   { keyword: '减防', re: /(?:无视|降低|减少)[^，。；]{0,8}防御力|防御力(?:降低|减少|下降)/ },
-  { keyword: '抗性穿透', test: (t) => /抗性/.test(t) && /无视|降低|减少|穿透/.test(t) },
+  { keyword: '抗性穿透', re: /(?:无视|降低|减少|削减)[^，。；]*抗性|抗性(?:穿透|降低|减少|下降)/ },
+  { keyword: '贯穿力', re: /贯穿力/ },
+  { keyword: '贯穿增伤', re: /贯穿伤害(?:额外)?(?:提升|增加|提高|加成)|贯穿增伤/ },
   { keyword: '招式增伤', re: /招式(?:造成的)?伤害|招式增伤|技能(?:造成的)?伤害|技能伤害/ },
   { keyword: '属性异常暴击伤害', re: /属性异常伤害(?:的)?暴击伤害|异常伤害(?:的)?暴击伤害|异常暴击伤害/ },
   { keyword: '属性异常暴击率', re: /属性异常伤害(?:的)?暴击率|异常伤害(?:的)?暴击率|异常暴击率/ },
@@ -1097,7 +1086,7 @@ const STAT_RULES_INTERNAL = [
   { keyword: '持续时间', re: /持续时间(?:提升|增加|延长|缩短|降低|减少)/ },
   { keyword: '技能等级', re: /技能等级/ },
   // ⑤ 兜底增伤（最泛的「造成的伤害提升 / 增伤」）
-  { keyword: '增伤', re: /造成的伤害|伤害(?:提升|增加|提高|加成)|增伤/ },
+  { keyword: '增伤', re: /造成的伤害|伤害(?:额外)?(?:提升|增加|提高|加成)|增伤/ },
 ]
 
 /**
@@ -1674,7 +1663,7 @@ export function buildRulesTable() {
       items: [
         ...CONVERT_SLOT_IDS.map((id) => items(CONVERT_SLOT_HINTS[id] ?? '', CONVERT_SLOT_LABELS[id], '', '')),
         ...ABSORBED_CONDITION_RULES.map((rule) =>
-          items(reText(rule.re), `条件被吸收 → ${rule.absorbed}`, 'convert.defaultBase', '不写「无法提取」'),
+          items(reText(rule.re), `条件被吸收 → ${rule.absorbed}`, 'convert.initialBase', '只折算超过门槛的部分'),
         ),
       ],
     },
@@ -1811,7 +1800,7 @@ const INTRINSIC_PREMISE_RULES = [
 /**
  * **被专用字段吸收的条件**（用户 2026-10-16）：条件本身没有对应字段，但它的**信息已经落到别的槽位**了
  * —— 那就不该再标 `无法提取`（也不是同义反复，是「已吸收」）：
- *   - 转模的「初始值 > X」阈值 → `基础值(defaultBase)`（`每点超过155点…`）。
+ *   - 转模的「初始值 > X」阈值 → `基础值(initialBase)`（`每点超过155点…`）。
  */
 const ABSORBED_CONDITION_RULES = [
   { absorbed: '基础值', re: /(?:超过|大于|高于|超出|多于)\s*\d+(?:\.\d+)?/ },
@@ -2149,12 +2138,14 @@ function createSources({ stat, elements, action, value, unit, target, conditions
  * （避免把「[普通攻击]、[冲刺攻击]造成的伤害提升3%」这类定语拆错）。
  */
 function splitClauseIntoGroups(clause) {
+  const parallel = splitParallelStats(clause)
+  if (parallel) return parallel
   const numbers = gainNumbers(clause)
   if (numbers.length <= 1) return [clause]
   const segments = []
   let start = 0
   for (const token of numbers) {
-    const end = token.index + String(token.value).length + (token.percent ? 1 : 0)
+    const end = token.end
     segments.push(clause.slice(start, end))
     start = end
   }
@@ -2167,6 +2158,84 @@ function splitClauseIntoGroups(clause) {
     else merged.push(segment)
   }
   return merged.map((text) => text.trim()).filter(Boolean)
+}
+
+// 只拆有明确共同谓语的属性列表。招式列表、元素列表仍是同一项的多个限制。
+const PARALLEL_STAT = '异常掌控|异常精通|暴击率|暴击伤害|攻击力|防御力|冲击力|穿透率|贯穿力|最大生命值|生命值|能量自动回复'
+const STAT_LIST = new RegExp(
+  `^(.*?)(?<!属性异常伤害的)((?:${PARALLEL_STAT})(?:(?:以及|[、和与及])(?:${PARALLEL_STAT}))+)(分别|均|同时)?(额外)?(提升|提高|增加)(.+)$`,
+)
+
+function splitParallelStats(clause) {
+  const match = STAT_LIST.exec(clause)
+  if (!match) return null
+  const [, subject, list, qualifier, extra, action, tail] = match
+  const stats = list.split(/以及|[、和与及]/)
+  const values = tail.split(/以及|[、和与及]/)
+  if (values.some((value) => !/^\d+(?:\.\d+)?(?:点|%)?$/.test(value))) return null
+  if (values.length !== stats.length && (values.length !== 1 || qualifier === '分别')) return null
+  const unit = /[点%]$/.exec(tail)?.[0] ?? ''
+  return stats.map((stat, i) => {
+    const value = values[i] ?? values[0]
+    return `${subject}${stat}${extra ?? ''}${action}${value}${/[点%]$/.test(value) ? '' : unit}`
+  })
+}
+
+function detectElements(text) {
+  const withoutTitles = text.replace(BRACKETED_SKILL_TITLE_RE, '')
+  const matches = withoutTitles.matchAll(/((?:(?:物理|以太|火|冰|电|风)(?:属性)?(?:[、和与及或]|以及))*(?:物理|以太|火|冰|电|风))(?:属性)?(?:贯穿)?(?:伤害|抗性)/g)
+  const hits = new Set()
+  for (const [, list] of matches) {
+    for (const element of list.match(/物理|以太|火|冰|电|风/g)) hits.add(element)
+  }
+  return ELEMENTS.filter((element) => hits.has(element))
+}
+
+/** 连续效果共享后置说明。遇到下一段条件或已带说明的新效果时重新分组。 */
+function attachEffectModifiers(clauses, byClause, previousUnit) {
+  let group = []
+  let leading = []
+  let closed = false
+  for (const [index, clause] of clauses.entries()) {
+    const effects = byClause.get(index)
+    if (effects?.length) {
+      if (closed || !byClause.has(index - 1)) group = []
+      group.push(...effects)
+      closed = false
+    }
+    const stack = readStackInfo(clause)
+    const duration = readDurationInfo(clause)
+    if (!stack.mentioned && !duration.mentioned && !effects?.length) continue
+    if (!group.length || (!effects && /^每层/.test(clauses[index + 1] ?? ''))) {
+      leading.push(clause)
+      continue
+    }
+    if (stack.perStack && !stack.maxStacks && previousUnit) {
+      const name = /每层(\[[^\]]+\])/.exec(clause)?.[1]
+      if (name && previousUnit.text.includes(name)) {
+        const limits = previousUnit.clauses.filter((item) => readStackInfo(item).maxStacks)
+        if (limits.length === 1 && limits[0].includes(name)) leading.push(previousUnit.text)
+      }
+    }
+    const context = [...leading, clause].join('，')
+    leading = []
+    const { maxStacks, perStack, mentioned } = readStackInfo(context)
+    const time = readDurationInfo(context)
+    for (const effect of group) {
+      if (mentioned && !effect.stackMax) {
+        effect.stackMax = maxStacks
+        effect.perStack ||= perStack
+        effect.slots.stacks = maxStacks ? formatStacks(maxStacks, 'literal') : UNABLE
+        effect.sources.stacks = maxStacks ? 'literal' : 'unable'
+      }
+      if (time.mentioned && !effect.durationSeconds) {
+        effect.durationSeconds = time.seconds
+        effect.slots.duration = time.seconds ? formatDuration(time.seconds, 'literal') : UNABLE
+        effect.sources.duration = time.seconds ? 'literal' : 'unable'
+      }
+    }
+    if (!effects) closed = true
+  }
 }
 
 /** 机制句（**没有数值**时 → 废原文）：无敌 / 抗打断 / 段数衔接 / 状态与次数… */
@@ -2246,13 +2315,17 @@ export function extractKeywordEffects({
       return
     }
     const unitText = unit.clauses.join('，')
-    const stack = readStackInfo(unitText)
-    const duration = readDurationInfo(unitText)
+    const clauses = unit.clauses.map((clause) => clause.replace(/％/g, '%').replace(/(\d)\s+(?=[点%秒层])/g, '$1'))
+    const { conversions, absorbed } = planScalingClauses(clauses, units[unitIndex + 1]?.text)
+    const byClause = new Map()
     const unitEffects = []
     const firstGrantIndex = stateGrants.length
     let stateUseContext = null
 
-    for (const [clauseIndex, rawClause] of unit.clauses.entries()) {
+    for (const [clauseIndex, rawClause] of clauses.entries()) {
+      if (absorbed.has(clauseIndex)) continue
+      const scaling = conversions.get(clauseIndex)
+      const firstEffectIndex = unitEffects.length
       let clause = rawClause.trim()
       if (!clause) continue
 
@@ -2287,6 +2360,7 @@ export function extractKeywordEffects({
         if (!clause) continue
       }
 
+      if (scaling) clause = scaling.targetText
       const inlineTrigger = readInlineSkillTrigger(clause)
       if (inlineTrigger) {
         pending.push(inlineTrigger.trigger)
@@ -2315,7 +2389,7 @@ export function extractKeywordEffects({
       if (STRUCTURAL_RE.test(clause)) continue
 
       // 3) 条件句（阈值 / `…时` / `若…`）：**不是独立效果**，进「条件」槽位
-      if (isConditionOnly(clause, selfNames)) {
+      if (!scaling && isConditionOnly(clause, selfNames)) {
         pending.push(clause)
         continue
       }
@@ -2345,7 +2419,7 @@ export function extractKeywordEffects({
       }
 
       const clauseAction = detectAction(clause)
-      const isConvert = isConvertClause(clause)
+      const isConvert = Boolean(scaling) || CONVERT_VERB_RE.test(clause)
 
       // 7) 与增益无关的描述句（没命中属性词典，也没转模，且没有数值 / 没有动作）
       if (
@@ -2401,8 +2475,8 @@ export function extractKeywordEffects({
         const anchorInfo = resolveSkillAnchors({
           limits: skillLimits, agentId, skills, damageType: SCOPE_SLOT_TO_ID[damageName],
         })
-        const groupIsConvert = isConvertClause(group) || isConvert
-        const convertParts = groupIsConvert ? readConvertParts(contextText) : null
+        const groupIsConvert = isConvert
+        const convertParts = scaling ? scalingParts(scaling) : groupIsConvert ? readConvertParts(contextText) : null
         const rawStatKeyword = groupIsConvert
           ? detectStatKeyword(convertParts?.targetText ?? group) || detectStatKeyword(group)
           : detectStatKeyword(group)
@@ -2411,11 +2485,11 @@ export function extractKeywordEffects({
         const damageTakenPhrase = /(?:受到的伤害|受到伤害)(?:提升|增加|提高|降低|减少|下降)/.test(group)
         const scopeText = stateContext ? contextText : `${prefix}，${pending.join('，')}，${unitText}`
         const imbalanceInScope = /失衡/.test(scopeText)
-        const globalImbalance = /(?:均|全局|常驻|非失衡期)[^，。；]{0,10}(?:生效|存在|计入)|均受到|都受到/.test(
+        const globalImbalance = /(?:均|全局|常驻|非失衡期|未进入失衡状态)[^，。；]{0,10}(?:生效|存在|计入)|均受到|都受到/.test(
           scopeText,
         )
         const statKeyword =
-          damageTakenPhrase &&
+          (damageTakenPhrase || rawStatKeyword === '失衡易伤') &&
           imbalanceInScope &&
           rawStatKeyword !== '直伤易伤' &&
           rawStatKeyword !== '异常易伤'
@@ -2472,11 +2546,11 @@ export function extractKeywordEffects({
         }
 
         // 数值 / 单位（**层数、时长不进数值**；阈值不进数值；`技能等级+2` 这类纯数写 `无`）
-        // 转模条：数值 / 单位**不适用**（比例% 走专用槽位），显式写 `无`（不是「无法提取」）。
+        // 转模数值由专用槽位计算，点数型目标仍要保留单位以便区分固定值和百分比。
         const valueTokens = gainNumbers(group)
         const plusOnly = /[+＋]\s*\d/.test(group) && !/%/.test(group)
         const unit = groupIsConvert
-          ? { value: NONE, source: 'default' }
+          ? { value: convertParts.unit ?? NONE, source: convertParts.unit ? 'literal' : 'default' }
           : valueTokens.length
             ? {
                 value: plusOnly ? NONE : valueTokens[valueTokens.length - 1].unit,
@@ -2498,8 +2572,10 @@ export function extractKeywordEffects({
         // 元素**统一走元素槽**（用户 2026-10-16 二次确认）：单元素也写 `属性=增伤 / 元素=火`
         // → `elementFilter=['火']`；不再有「属性=火属性伤害」这第二种写法（旧字样仍能被识别，
         // 见 `STAT_TABLE` 里的别名与下面的 `ELEMENT_STAT_RE` 兜底）。多元素同样只出一条。
-        const elementHits = ELEMENTS.filter((element) => group.includes(`${element}属性伤害`))
-        let elements = elementHits
+        let elements = detectElements(group)
+        if (!elements.length && stat.source === 'inherited' && BACKREF_RE.test(group)) {
+          elements = inheritedSlots?.elements?.filter((element) => ELEMENTS.includes(element)) ?? []
+        }
         const elementStatMatch = ELEMENT_STAT_RE.exec(String(stat.value))
         if (elementStatMatch) {
           stat = { value: '增伤', source: stat.source }
@@ -2575,7 +2651,7 @@ export function extractKeywordEffects({
           index: effects.length,
           unitIndex,
           unitText,
-          sentence: group,
+          sentence: scaling ? rawClause : group,
           slots: checkedSlots,
           sources: createSources({
             stat,
@@ -2660,26 +2736,13 @@ export function extractKeywordEffects({
         emittedInClause = true
       }
 
-      if (emittedInClause) pending = []
+      if (emittedInClause) {
+        byClause.set(clauseIndex, unitEffects.slice(firstEffectIndex))
+        pending = []
+      }
     }
 
-    // unit 级后处理：层数 / 时长挂到本 unit 最后一条效果（**层、秒都不是单位**）
-    const targetEffect = unitEffects[unitEffects.length - 1]
-    if (targetEffect) {
-      if (stack.mentioned) {
-        targetEffect.stackMax = stack.maxStacks
-        targetEffect.perStack = stack.perStack
-        targetEffect.slots.stacks = stack.maxStacks ? formatStacks(stack.maxStacks, 'literal') : UNABLE
-        targetEffect.sources.stacks = stack.maxStacks ? 'literal' : 'unable'
-      }
-      if (duration.mentioned) {
-        targetEffect.durationSeconds = duration.seconds
-        targetEffect.slots.duration = duration.seconds
-          ? formatDuration(duration.seconds, 'literal')
-          : UNABLE
-        targetEffect.sources.duration = duration.seconds ? 'literal' : 'unable'
-      }
-    }
+    attachEffectModifiers(clauses, byClause, units[unitIndex - 1])
   })
 
   // —— 末尾兜底：所有条目的槽位再过一次「条件分类 + 白名单硬校验」
@@ -2768,6 +2831,8 @@ const STAT_TABLE = {
   抗性穿透: { '%': 'resPen', 点: 'resPen' },
   穿透率: { '%': 'penRate', 点: 'penRate' },
   穿透: { 点: 'pierce', '%': 'pierce' },
+  贯穿力: { 点: 'pierce' },
+  贯穿增伤: { '%': 'pierceDmgBonus' },
   易伤: { '%': 'vulnerable', 点: 'vulnerable' }, // **只供手动**（抽取器不主动产出，见上面的「游戏描述坑」）
   失衡易伤: { '%': 'staggerVulnerable', 点: 'staggerVulnerable' },
   '失衡易伤（全局）': { '%': 'globalStaggerVulnerable', 点: 'globalStaggerVulnerable' },
@@ -2776,7 +2841,7 @@ const STAT_TABLE = {
   // 我方减伤在阶段1 已进废原文；这里保留取值只为**手动补词**（界面下拉里还在）
   受到伤害降低: { '%': 'dmgReduction', 点: 'dmgReduction' },
   冲击力: { '%': 'impactPercent' },
-  能量自动回复: { '%': 'energyRegen', 点: 'energyRegen' },
+  能量自动回复: { '%': 'energyRegen', 点: 'energyRegenFlat' },
   // —— 旧取值别名（老关键字 / 手填内容仍能映射）
   伤害加成: { '%': 'dmgBonus', 点: 'dmgBonus' },
   招式伤害: { '%': 'skillDmgBonus', 点: 'skillDmgBonus' },
@@ -2839,10 +2904,7 @@ export function resolveStatField({ stat, action, unit = '%', conditions = [], te
       if (isCustomBuffStatKey(percentStat)) {
         return key === '%' && (act === '提升' || act === '降低') ? percentStat : ''
       }
-      field =
-        act === '转化'
-          ? (table['%'] ?? Object.values(table)[0] ?? '')
-          : (table[key] ?? table['%'] ?? Object.values(table)[0] ?? '')
+      field = table[key] ?? table['%'] ?? Object.values(table)[0] ?? ''
     }
   }
   if (!field) return ''
@@ -3290,8 +3352,8 @@ export function mapKeywordsToEffect(keyword = {}) {
               panelSource: convert?.convertPanelSource ?? 'external',
               ratioPercent: Number(convert?.convertRatio),
               cap: convert?.convertCap ?? null,
-              defaultBase: convert?.convertBase ?? null,
-              initialBase: 0,
+              defaultBase: null,
+              initialBase: convert?.convertBase ?? 0,
             }
           : undefined,
         keywords: {
