@@ -695,8 +695,8 @@ const summary = computed(() => {
   } else if (entryMode.value === null) {
     parts.push('未选录入方式')
   } else if (individual.value) {
-    parts.push('已装备 ' + buildDraft.value.pieces.length + ' / 6')
     if (props.arcade) parts.push('词条 ' + discAffixes.value.total + ' 条')
+    else parts.push('已装备 ' + buildDraft.value.pieces.length + ' / 6')
   } else if (entryMode.value === 'affix') {
     const total = Object.values(draftAffixCounts).reduce((sum, n) => sum + (Number(n) || 0), 0)
     parts.push(`词条 ${total} 条`)

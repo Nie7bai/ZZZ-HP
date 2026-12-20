@@ -1,6 +1,5 @@
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import { resolveActivePanelSourceKind } from './agentPanelSources'
-import { getUnusableAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
 import { computeExternalPanelFromAffixes, firstPanelDifference, matchesLegacyAffixPanel } from './affixPanelCalc'
 import { formatCalcDecimal } from './calcNumberFormat'
 import { allPairIds, withoutDiscSubs } from './driveDiscBuild'
@@ -8,7 +7,7 @@ import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import type { RateFlows } from './affixFlowObjective'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
 import { attributeWarnings, compareAttributes, compareRank, withConstraintEvents, type AffixAttributeLimit } from './affixAttributeLimits'
-import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS } from './affixDriveDiscConfig'
+import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS, getInvalidAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
 import { evaluateAffixCounts, isolateAffixCandidate, yieldToMain, type OptimalEvalContext } from './optimalAffixAlloc'
 import { MAIN_GROUPS, SET_GROUPS, entryCap } from './analysisLibrary'
 import { createDefaultAffixLibrary } from './affixLibrary'
@@ -79,8 +78,8 @@ export function loadoutProblem(
   label: (key: keyof NonNullable<OptimalEvalContext['mainBaseExternalPanel']>) => string = String,
   initial = false,
 ) {
-  const missing = getUnusableAffixDriveDiscMainSlots(initial ? ctx.driveDiscMainStats : source?.affixDriveDiscMainStats)
-  if (missing.length) return '请补全 ' + missing.join('、') + ' 号位主属性后再试算。'
+  const invalid = getInvalidAffixDriveDiscMainSlots(initial ? ctx.driveDiscMainStats : source?.affixDriveDiscMainStats)
+  if (invalid.length) return '驱动盘 ' + invalid.join('、') + ' 号位主属性无效，请重新选择或留空。'
   if (!initial && resolveActivePanelSourceKind(source) !== 'affixDerived') {
     return '缺少当前生效的词条导入面板，请在角色配置中启用词条导入。'
   }

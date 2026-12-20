@@ -2,7 +2,7 @@ import type { BuffStatModifiers, DriveDiscBuffDoc } from '@/types/calculator'
 import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
 import { roundCalc, sameCalcValue } from './calcNumberFormat'
 import {
-  createDefaultAffixDriveDiscMainStats,
+  normalizeAffixDriveDiscMainStats,
   createEmptyAffixCounts,
 } from '@/types/calculatorPanel'
 import type { AgentBasePanel, WengineAdvancedStats } from '@/types/calculator'
@@ -11,7 +11,7 @@ import {
   AFFIX_DRIVE_DISC_SLOT_2_ATK,
   AFFIX_DRIVE_DISC_SLOT_3_DEF,
   collectAffixDriveDiscMainStatContribution,
-  getUnusableAffixDriveDiscMainSlots,
+  getInvalidAffixDriveDiscMainSlots,
   type AffixDriveDiscMainStatContribution,
 } from '@/utils/affixDriveDiscConfig'
 import {
@@ -157,10 +157,10 @@ function teamSlotAffixInput(input: TeamSlotPanelInput): AffixPanelCalcInput {
       twoPieceDriveDiscId: slot.twoPieceDriveDiscId ?? 'none',
       fourPieceDriveDiscId: slot.fourPieceDriveDiscId ?? 'none',
     },
-    driveDiscMainStats: {
-      ...createDefaultAffixDriveDiscMainStats(),
-      ...(input.overrideAffix?.affixDriveDiscMainStats ?? (slot.discBuild?.individual ? discInputs(slot.discBuild.pieces) : slot.affixDriveDiscMainStats) ?? undefined),
-    },
+    driveDiscMainStats: normalizeAffixDriveDiscMainStats(
+      input.overrideAffix?.affixDriveDiscMainStats ??
+        (slot.discBuild?.individual ? discInputs(slot.discBuild.pieces) : slot.affixDriveDiscMainStats),
+    ),
     driveDiscs: input.driveDiscs,
   }
 }
@@ -400,7 +400,7 @@ export function matchesLegacyAffixPanel(input: AffixPanelCalcInput, saved: Panel
 /** 在读取副本时恢复精度。缺资料或有任一属性不符都保留原值，不从面板反推词条。 */
 export function restoreAffixPanelPrecision(input: TeamSlotPanelInput, saved: PanelStats): PanelStats {
   const { slot, agents, wengines, driveDiscs, overrideAffix } = input
-  if (!overrideAffix || getUnusableAffixDriveDiscMainSlots(overrideAffix.affixDriveDiscMainStats).length ||
+  if (!overrideAffix || getInvalidAffixDriveDiscMainSlots(overrideAffix.affixDriveDiscMainStats).length ||
       Object.values(overrideAffix.affixCounts).some(n => !Number.isFinite(n) || n < 0)) return saved
   if (!agents.some(a => a.id === slot.agentId) ||
       (slot.wengineId && slot.wengineId !== 'none' && !wengines.some(w => w.id === slot.wengineId))) return saved

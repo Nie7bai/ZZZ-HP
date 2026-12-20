@@ -140,7 +140,7 @@ const driveDiscSummary = computed(() => {
     const disc = props.driveDiscs.find(d => d.id === id)
     if (disc) parts.push('2件：' + disc.name)
   }
-  return parts.length ? parts.join(' · ') : '未选择驱动盘（请先在「驱动盘」Tab 选择）'
+  return parts.length ? parts.join(' · ') : '未选择套装，4～6 号位主属性可留空'
 })
 
 const convertAttrs = computed(() => {

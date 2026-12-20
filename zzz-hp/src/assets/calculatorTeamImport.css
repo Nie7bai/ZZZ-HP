@@ -231,7 +231,6 @@ dialog.arc-preset .screenshot-tools .warning { color: #ffd78e; background: #5824
 /* 逐盘预览共用面板滚动区，调整窗口一次编辑一张盘。 */
 .arc-preset .disc-editor .disc-modes { gap: 6px }
 .arc-preset .disc-modes strong { font-size: 15px; margin-right: 6px }
-.arc-preset .disc-modes small { color: var(--arc-secondary); margin-left: 4px }
 .arc-preset .disc-editor .disc-mode-switch {
   display: inline-flex; padding: 2px; background: #e4e5e1; border-radius: 22px;
 }

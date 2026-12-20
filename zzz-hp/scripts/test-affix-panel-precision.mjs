@@ -58,7 +58,8 @@ assert.equal(restoreAffixPanelPrecision({ ...inputs, wengines: [] }, old), old)
 assert.equal(restoreAffixPanelPrecision({ ...inputs, driveDiscs: [] }, old), old)
 assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: undefined }, old), old)
 const partial = { ...inputs.overrideAffix, affixDriveDiscMainStats: { ...mains, slot5MainStat: '' } }
-assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: partial }, { ...old, dmgBonus: 10 }).def, old.def)
+assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: partial }, { ...old, dmgBonus: 10 }).def, computed.def)
+assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: partial }, old), old, '空位不能补出旧面板里的增伤')
 // 1.29496 直接保留两位为 1.29。先保留四位得到 1.295，再转两位会误判旧值。
 const boundary = { ...inputs, agents: [{ id: slot.agentId, basePanel: { ...basePanel, energyRegen: 1.29496 } }] }
 const oldBoundary = { ...old, energyRegen: 1.29 }

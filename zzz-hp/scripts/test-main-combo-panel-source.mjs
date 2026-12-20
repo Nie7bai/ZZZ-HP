@@ -9,7 +9,7 @@ import { loadVueSetupImports, mountVueSetup } from './_vueSetupHarness.mjs'
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import { createEmptyBuffStatModifiers } from '../src/utils/calculatorUi.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
-import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
+import { createEmptyAffixCounts, createEmptyAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
 import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
 
 const url = new URL('../src/components/calculator/OptimalAffixAllocSection.vue', import.meta.url)
@@ -155,6 +155,40 @@ for (const mode of ['ordinary', 'extra-team', 'extra-slot']) {
     } finally { unmount() }
   })
 }
+await check('4～6 号位全空时可直接求解、试换单个位置并重置，空位不自动填值', async () => {
+  const f = fixture('ordinary', [])
+  const empty = createEmptyAffixDriveDiscMainStats()
+  f.panels.owner = rebuild(f, empty)
+  const { vm, props, unmount } = await mount(f, {
+    active: 'affixDerived', affixDerivedPanel: f.panels.owner, affixCounts: counts, affixDriveDiscMainStats: undefined,
+  })
+  try {
+    props.driveDiscs = ['d1', 'd2'].map(id => ({
+      id, name: id, twoPieceMods: createEmptyBuffStatModifiers(), twoPieceEffects: [],
+    }))
+    vm.showAnalysisTab('solve')
+    vm.affixAllocTotalRolls = 8
+    for (const mode of ['append', 'reallocate', 'rebuild']) {
+      vm.solveMode = mode
+      await nextTick()
+      assert.equal(vm.solverIssue, '')
+      await vm.startLoadoutSolve()
+      if (mode === 'append') assert.ok(vm.affixAllocResult, vm.affixAllocError)
+      else assert.ok(vm.theoryResult, vm.theoryError)
+    }
+    assert.deepEqual(vm.combinedMainStatDraft, empty)
+    assert.equal(vm.combinedMainStatPreview.currentLabels.slot4, '未选择')
+    vm.combinedMainStatDraft.slot5MainStat = 'penRate'
+    assert.equal(vm.combinedMainStatPreview.unchanged, false)
+    vm.resetCombinedMainStatDraft()
+    assert.equal(vm.combinedMainStatPreview.unchanged, true)
+    await sweep(vm, 'initial')
+    assert.equal(vm.comboUnavailableReason, '')
+    assert.deepEqual(vm.sweepMainStats, empty)
+    assert.ok(vm.combinedMainStatPreview)
+    assert.equal(props.slotPanels.owner.affixDriveDiscMainStats, undefined)
+  } finally { unmount() }
+})
 await check('incomplete or stale affix data cannot replace current gear', async () => {
   const f = fixture('ordinary', [])
   f.panels.owner = rebuild(f)

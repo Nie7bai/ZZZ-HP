@@ -60,7 +60,7 @@ function addSub(p: DriveDiscPiece) {
 <template>
   <section class="disc-editor panel-block" :class="{ 'disc-editor-position': position }">
     <div v-if="!single && !position" class="line disc-modes">
-      <strong>驱动盘<small v-if="arcade && draft.individual"> {{ draft.pieces.length }} / 6</small></strong>
+      <strong>驱动盘</strong>
       <div class="disc-mode-switch" role="group" aria-label="驱动盘录入方式">
         <button type="button" :aria-pressed="!draft.individual" @click="draft.individual = false">
           汇总词条

@@ -67,10 +67,9 @@ import type {
 } from '@/types/damageCalcHistory'
 import type { PanelCalcMode, PanelStats } from '@/types/calculatorPanel'
 import {
-  createDefaultAffixDriveDiscMainStats,
   createDefaultExternalPanel,
   createEmptyAffixCounts,
-  createEmptyAffixDriveDiscMainStats,
+  normalizeAffixDriveDiscMainStats,
   fillPanelStatsDefaults,
   resetSchemeExcludedPanelFields,
 } from '@/types/calculatorPanel'
@@ -1152,7 +1151,7 @@ const calculationContextInput = computed(() => ({
   isMb: activeAgent.value?.profession === '命破', isFengYu: activeAgent.value?.profession === '锋御',
   teamSlots, agents: agents.value, wengines: wengines.value, driveDiscs: driveDiscs.value,
   bangboo: selectedBangboo.value, bangbooRefine: bangbooRefine.value, mainSlotIndex: mainSlotIndex.value,
-  driveDiscMainStats: { ...createDefaultAffixDriveDiscMainStats(), ...slotPanels[activeSlotData.value.agentId]?.affixDriveDiscMainStats },
+  driveDiscMainStats: normalizeAffixDriveDiscMainStats(slotPanels[activeSlotData.value.agentId]?.affixDriveDiscMainStats),
   enemyInput: enemyInput.value,
   extraGains: extraGains.value, slotBuffSelections: multiSlotBuffSelection,
   buffSelection: resolveBuffSelectionForSlot(multiSlotBuffSelection, mainSlotIndex.value),
@@ -1205,7 +1204,7 @@ function comparisonInput(flowIds: readonly string[], contextSlot: number): Fixed
   const profession = agents.value.find(item => item.id === agentId)?.profession
   const context = {
     ...pageContext as Omit<typeof calculationContextInput.value, 'hits'>, mainSlotIndex: contextSlot, isMb: profession === '命破', isFengYu: profession === '锋御',
-    driveDiscMainStats: { ...createDefaultAffixDriveDiscMainStats(), ...slotPanels[agentId]?.affixDriveDiscMainStats },
+    driveDiscMainStats: normalizeAffixDriveDiscMainStats(slotPanels[agentId]?.affixDriveDiscMainStats),
     buffSelection: resolveBuffSelectionForSlot(multiSlotBuffSelection, contextSlot),
   }
   const skills: FixedDamageComparisonInputs['skills'] = Object.create(null)
@@ -2004,11 +2003,8 @@ function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
     if (sources.affixCounts) {
       sources.affixCounts = { ...createEmptyAffixCounts(), ...sources.affixCounts }
     }
-    if (sources.affixDriveDiscMainStats) {
-      sources.affixDriveDiscMainStats = {
-        ...createEmptyAffixDriveDiscMainStats(),
-        ...sources.affixDriveDiscMainStats,
-      }
+    if (sources.affixDriveDiscMainStats || (sources.affixDerivedPanel && sources.affixCounts)) {
+      sources.affixDriveDiscMainStats = normalizeAffixDriveDiscMainStats(sources.affixDriveDiscMainStats)
     }
   }
   for (const slot of teamSlots) {

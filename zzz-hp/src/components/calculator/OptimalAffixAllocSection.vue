@@ -68,7 +68,8 @@ import type {
   WengineBuffDoc,
 } from '@/types/calculator'
 import {
-  createDefaultAffixDriveDiscMainStats,
+  createEmptyAffixDriveDiscMainStats,
+  normalizeAffixDriveDiscMainStats,
   createEmptyAffixCounts,
   fillPanelStatsDefaults,
   isPlaceholderExternalPanel,
@@ -388,17 +389,16 @@ watch(
  * ① 柱体模式的词条上限规则（`36 − 6×同类主属性数`，用户要求「柱体模式照旧」）；
  * ② 主属性组合试算的相对差（`evaluateMainStatComboDamage`）。
  */
-const driveDiscMainStats = computed<AffixDriveDiscMainStats>(() => ({
-  ...createDefaultAffixDriveDiscMainStats(),
-  ...props.slotPanels?.[mainSlot.value.agentId]?.affixDriveDiscMainStats,
-}))
+const driveDiscMainStats = computed(() =>
+  normalizeAffixDriveDiscMainStats(props.slotPanels?.[mainSlot.value.agentId]?.affixDriveDiscMainStats),
+)
 
 /**
  * 扫掠柱图独立的 4/5/6 主属性（用户口径 2026-09-15）：
  * 切换到扫掠柱图时默认与导入面板的 456 一致，但可在扫掠柱图内单独调整，
  * 只影响扫掠柱图的计算，不动导入面板、不动词条分析页。
  */
-const sweepMainStats = ref<AffixDriveDiscMainStats>(createDefaultAffixDriveDiscMainStats())
+const sweepMainStats = ref<AffixDriveDiscMainStats>(createEmptyAffixDriveDiscMainStats())
 /** 用户是否手动调整过扫掠 456：调过后不再跟随导入变化，避免覆盖用户选择 */
 const sweepMainStatsTouched = ref(false)
 
@@ -1817,7 +1817,7 @@ interface MainComboState {
 
 function createMainComboState(): MainComboState {
   return {
-    draft: createDefaultAffixDriveDiscMainStats(),
+    draft: createEmptyAffixDriveDiscMainStats(),
     twoPieceId: 'none',
     rankingSlot4Ids: DRIVE_DISC_SLOT_4_OPTIONS.map((item) => item.id),
     rankingSlot5Ids: DRIVE_DISC_SLOT_5_OPTIONS.map((item) => item.id),
@@ -3081,6 +3081,7 @@ function resolveMainStatLabel(
   options: readonly { id: string; label: string }[],
   id: string,
 ) {
+  if (!id) return '未选择'
   return options.find((item) => item.id === id)?.label ?? id
 }
 
@@ -3585,6 +3586,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     <label>
                       <span class="combined-main-stat-label">4号替换为</span>
                       <select v-model="combinedMainStatDraft.slot4MainStat">
+                        <option value="">未选择（空）</option>
                         <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :disabled="!mainCandidates.slot4MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot4MainStat" :key="`alloc-draft-4-${opt.id}`" :value="opt.id">
                           {{ opt.label }}
                         </option>
@@ -3593,6 +3595,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     <label>
                       <span class="combined-main-stat-label">5号替换为</span>
                       <select v-model="combinedMainStatDraft.slot5MainStat">
+                        <option value="">未选择（空）</option>
                         <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :disabled="!mainCandidates.slot5MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot5MainStat" :key="`alloc-draft-5-${opt.id}`" :value="opt.id">
                           {{ opt.label }}
                         </option>
@@ -3601,6 +3604,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     <label>
                       <span class="combined-main-stat-label">6号替换为</span>
                       <select v-model="combinedMainStatDraft.slot6MainStat">
+                        <option value="">未选择（空）</option>
                         <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :disabled="!mainCandidates.slot6MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot6MainStat" :key="`alloc-draft-6-${opt.id}`" :value="opt.id">
                           {{ opt.label }}
                         </option>
@@ -4241,6 +4245,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       :disabled="!sweepMainStatsEditable"
                       @change="setSweepMainStat('slot4MainStat', $event)"
                     >
+                      <option value="">未选择（空）</option>
                       <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :key="`sweep-4-${opt.id}`" :value="opt.id">
                         {{ opt.label }}
                       </option>
@@ -4253,6 +4258,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       :disabled="!sweepMainStatsEditable"
                       @change="setSweepMainStat('slot5MainStat', $event)"
                     >
+                      <option value="">未选择（空）</option>
                       <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :key="`sweep-5-${opt.id}`" :value="opt.id">
                         {{ opt.label }}
                       </option>
@@ -4265,6 +4271,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       :disabled="!sweepMainStatsEditable"
                       @change="setSweepMainStat('slot6MainStat', $event)"
                     >
+                      <option value="">未选择（空）</option>
                       <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :key="`sweep-6-${opt.id}`" :value="opt.id">
                         {{ opt.label }}
                       </option>
@@ -4878,6 +4885,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           <label>
                             <span class="combined-main-stat-label">4号替换为</span>
                             <select v-model="combinedMainStatDraft.slot4MainStat">
+                              <option value="">未选择（空）</option>
                               <option v-for="opt in DRIVE_DISC_SLOT_4_OPTIONS" :disabled="!mainCandidates.slot4MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot4MainStat" :key="opt.id" :value="opt.id">
                                 {{ opt.label }}
                               </option>
@@ -4886,6 +4894,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           <label>
                             <span class="combined-main-stat-label">5号替换为</span>
                             <select v-model="combinedMainStatDraft.slot5MainStat">
+                              <option value="">未选择（空）</option>
                               <option v-for="opt in DRIVE_DISC_SLOT_5_OPTIONS" :disabled="!mainCandidates.slot5MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot5MainStat" :key="opt.id" :value="opt.id">
                                 {{ opt.label }}
                               </option>
@@ -4894,6 +4903,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           <label>
                             <span class="combined-main-stat-label">6号替换为</span>
                             <select v-model="combinedMainStatDraft.slot6MainStat">
+                              <option value="">未选择（空）</option>
                               <option v-for="opt in DRIVE_DISC_SLOT_6_OPTIONS" :disabled="!mainCandidates.slot6MainStat.some(o => o.id === opt.id) && opt.id !== activeDriveDiscMainStats.slot6MainStat" :key="opt.id" :value="opt.id">
                                 {{ opt.label }}
                               </option>

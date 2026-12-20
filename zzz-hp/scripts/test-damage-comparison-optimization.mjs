@@ -2,8 +2,9 @@ import { createEmptySelfTeamBuffs, createEmptyWengineAdvancedStats } from '../sr
 import { extraGainFromLibraryEntry } from '../src/utils/affixLibrary.ts'
 import assert from 'node:assert/strict'
 import {
-  createDefaultAffixDriveDiscMainStats, createEmptyAffixDriveDiscMainStats, createEmptyAffixCounts,
+  createDefaultAffixDriveDiscMainStats, createEmptyAffixDriveDiscMainStats, createEmptyAffixCounts, normalizeAffixDriveDiscMainStats,
 } from '../src/types/calculatorPanel.ts'
+import { decodeLegacySchemeStore } from '../src/utils/damageCalcHistory.ts'
 import { bindVueFunctions } from './_vueSetupHarness.mjs'
 import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
@@ -53,7 +54,7 @@ function fixture(rowCount) {
   }
   return { inputs, f, flowA, flowB }
 }
-function equipped(count) {
+function equipped(count, stats = mains) {
   const { inputs } = fixture(count)
   const context = inputs.context
   context.driveDiscs = ['A', 'B', 'C'].map(id => ({
@@ -62,7 +63,7 @@ function equipped(count) {
   }))
   const slot = context.teamSlots[0]
   Object.assign(slot, { fourPieceDriveDiscId: 'A', twoPieceDriveDiscId: 'C' })
-  const source = { active: 'affixDerived', affixCounts: { ...createEmptyAffixCounts(), atkFlat: 4 }, affixDriveDiscMainStats: mains }
+  const source = { active: 'affixDerived', affixCounts: { ...createEmptyAffixCounts(), atkFlat: 4 }, affixDriveDiscMainStats: stats }
   source.affixDerivedPanel = computeExternalPanelFromTeamSlot({ ...context, slot, overrideAffix: source })
   inputs.panelSources.owner = source
   context.activeSlotPanels = { ...context.activeSlotPanels, owner: source.affixDerivedPanel }
@@ -152,34 +153,38 @@ for (const startFrom of ['append', 'reallocate', 'rebuild']) {
 await assert.rejects(optimizeDamageComparisonRow(gear, 0, row(), { ...af, budget: 4, rollLimits: twoCrit },
   { signal: new AbortController().signal }), /预算/)
 assert.equal(JSON.stringify(inputs), original, 'trial leaves original config untouched')
-for (const [key, slot] of [['slot4MainStat', 4], ['slot5MainStat', 5], ['slot6MainStat', 6]]) {
-  const incompleteMains = { ...mains, [key]: '' }
-  const incomplete = { ...inputs, panelSources: {
-    owner: { ...inputs.panelSources.owner, affixDriveDiscMainStats: incompleteMains },
-  } }
-  for (const rules of [{ ...af, startFrom: 'rebuild' }, af]) {
-    await assert.rejects(optimizeDamageComparisonRow(incomplete, 0, row(), rules, {
-      signal: new AbortController().signal,
-      onProgress: () => assert.fail('a missing main stat must be detected before starting the solver'),
-    }), new RegExp(slot + ' 号位'))
+for (const stats of [createEmptyAffixDriveDiscMainStats(), { slot4MainStat: mains.slot4MainStat },
+  ...Object.keys(mains).map(key => ({ ...mains, [key]: '' })), undefined]) {
+  const candidate = equipped(1, stats ?? createEmptyAffixDriveDiscMainStats())
+  if (!stats) delete candidate.panelSources.owner.affixDriveDiscMainStats
+  const before = JSON.stringify(candidate)
+  for (const startFrom of ['reallocate', 'rebuild']) {
+    const result = await optimizeDamageComparisonRow(candidate, 0, row(), {
+      ...af, startFrom, budget: 8, searchPreset: 'fast', fourId: 'A', twoId: 'C',
+    }, { signal: new AbortController().signal })
+    assert.ok(result.allocation)
+    if (startFrom === 'reallocate') {
+      assert.equal(result.fixedMainExtraCost, Object.values(stats ?? {}).filter(Boolean).length)
+    }
   }
+  assert.equal(JSON.stringify(candidate), before)
 }
 const noMains = { ...inputs, panelSources: {
   owner: { ...inputs.panelSources.owner, affixDriveDiscMainStats: undefined },
 } }
 await assert.rejects(optimizeDamageComparisonRow(noMains, 0, row(), af, {
   signal: new AbortController().signal,
-}), /4、5、6 号位/)
+}), /缺少当前生效的词条导入面板/)
 assert.equal((await optimizeDamageComparisonRow(noMains, 0, row(), config, { signal: new AbortController().signal })).analysis.total, ordinary.analysis.total)
 const fixedWithUnknownMains = await calculateFixedDamageComparisonRowAsync(noMains, 0, row(), new AbortController().signal)
 assert.equal(fixedWithUnknownMains.analysis.total, (await calculateFixedDamageComparisonRowAsync(inputs, 0, row(), new AbortController().signal)).analysis.total,
   'non-optimized comparison can still use an imported panel without inferring drive-disc mains')
-console.log('PASS incomplete mains are diagnosed by slot before starting the optimizer')
+console.log('PASS 未选择的主属性不阻止试算、不占主副冲突预算，也不改动原配置')
 
 const restoredPanels = {}
 const { applySlotPanels } = bindVueFunctions(
   new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['applySlotPanels'], {
-    slotPanels: restoredPanels, createDefaultAffixDriveDiscMainStats, createEmptyAffixDriveDiscMainStats, createEmptyAffixCounts,
+    slotPanels: restoredPanels, normalizeAffixDriveDiscMainStats, createEmptyAffixCounts,
     teamSlots: gear.context.teamSlots, agents: { value: gear.context.agents },
     wengines: { value: gear.context.wengines }, driveDiscs: { value: gear.context.driveDiscs }, restoreAffixPanelPrecision,
     fillPanelStatsDefaults: panel => panel, resetSchemeExcludedPanelFields: panel => panel,
@@ -191,13 +196,20 @@ const legacyPanels = {
   other: { ...inputs.panelSources.owner, affixDriveDiscMainStats: { ...mains } },
 }
 const originalLegacyPanels = JSON.stringify(legacyPanels)
+const legacy = decodeLegacySchemeStore(JSON.stringify([{
+  name: '空位', id: 'test', savedAt: 1, panelState: {}, slotPanels: legacyPanels,
+  teamSlots: [{ agentId: 'owner' }, { agentId: 'old', affixDriveDiscMainStats: { slot5MainStat } }],
+}]), null)
+const decoded = Object.values(legacy.store.schemes)[0]
+assert.equal(decoded.slotPanels.owner.affixDriveDiscMainStats.slot6MainStat, '')
+assert.deepEqual(decoded.slotPanels.old.affixDriveDiscMainStats, { ...createEmptyAffixDriveDiscMainStats(), slot5MainStat })
 applySlotPanels(legacyPanels)
 assert.equal(restoredPanels.owner.affixDriveDiscMainStats.slot6MainStat, '', 'restore must not invent an equipped main')
 assert.deepEqual(JSON.parse(JSON.stringify(restoredPanels.other.affixDriveDiscMainStats)), mains)
 assert.equal(JSON.stringify(legacyPanels), originalLegacyPanels, 'restoring the scheme does not mutate its stored source')
 await assert.rejects(optimizeDamageComparisonRow({ ...inputs, panelSources: restoredPanels }, 0, row(), af, {
   signal: new AbortController().signal,
-}), /6 号位/)
+}), /缺少当前生效的词条导入面板/)
 for (const [key, value, slot] of [
   ['slot4MainStat', 'energyRegen', 4], ['slot5MainStat', 'anomalyControl', 5], ['slot6MainStat', 'critRate', 6],
   ['slot6MainStat', 'unknown-legacy-stat', 6],
@@ -244,6 +256,11 @@ const swapOnly = { ...inputs, context: { ...inputs.context, wengines: [{
   advancedStats: createEmptyWengineAdvancedStats(), fixedBuffs: createEmptySelfTeamBuffs(), refinementBuffs: [],
 }] } }
 const swapRow = { ...row(), wengineId: 'weapon-for-reallocation' }
+const blankGear = equipped(1, createEmptyAffixDriveDiscMainStats())
+blankGear.context.wengines = swapOnly.context.wengines
+delete blankGear.panelSources.owner.affixDriveDiscMainStats
+assert.ok((await calculateFixedDamageComparisonRowAsync(blankGear, 0, swapRow, new AbortController().signal)).analysis)
+assert.ok((await optimizeDamageComparisonRow(blankGear, 0, swapRow, config, { signal: new AbortController().signal })).allocation)
 await assert.rejects(optimizeDamageComparisonRow(swapOnly, 0, swapRow, config, {
   signal: new AbortController().signal,
 }), /缺少当前生效的词条/)

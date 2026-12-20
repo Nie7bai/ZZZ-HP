@@ -159,10 +159,17 @@ export interface AffixDriveDiscMainStats {
  * 那是**别人的配置**，凭空塞进来会让人以为「已经配好了」。
  */
 export function createEmptyAffixDriveDiscMainStats(): AffixDriveDiscMainStats {
+  return normalizeAffixDriveDiscMainStats()
+}
+
+/** 旧方案缺字段和主动留空都按未选择处理。保留非空原值，由号位校验识别错误。 */
+export function normalizeAffixDriveDiscMainStats(
+  mains?: Partial<AffixDriveDiscMainStats> | null,
+): AffixDriveDiscMainStats {
   return {
-    slot4MainStat: '',
-    slot5MainStat: '',
-    slot6MainStat: '',
+    slot4MainStat: mains?.slot4MainStat ?? '',
+    slot5MainStat: mains?.slot5MainStat ?? '',
+    slot6MainStat: mains?.slot6MainStat ?? '',
   }
 }
 
