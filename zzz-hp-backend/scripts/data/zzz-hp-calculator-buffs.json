@@ -65,12 +65,36 @@
                   "teamProfessionMinCount": null,
                   "skillTargets": [
                     {
-                      "kind": "skillType",
-                      "skillType": "basic"
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041013-main"
                     },
                     {
-                      "kind": "skillType",
-                      "skillType": "dash"
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041002-一段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041006-三段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041004-二段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041024-五段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041008-四段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041025-强化普攻第五段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041026-强化普攻第五段额外"
                     }
                   ],
                   "elementFilter": "all",
@@ -152,12 +176,36 @@
               "teamProfessionMinCount": null,
               "skillTargets": [
                 {
-                  "kind": "skillType",
-                  "skillType": "basic"
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041013-main"
                 },
                 {
-                  "kind": "skillType",
-                  "skillType": "dash"
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041002-一段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041006-三段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041004-二段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041024-五段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041008-四段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041025-强化普攻第五段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041026-强化普攻第五段额外"
                 }
               ],
               "elementFilter": "all",
@@ -1261,15 +1309,41 @@
                   "teamProfessionMinCount": null,
                   "skillTargets": [
                     {
-                      "kind": "skillType",
-                      "skillType": "basic"
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041013-main"
                     },
                     {
-                      "kind": "skillType",
-                      "skillType": "dodge"
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041002-一段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041006-三段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041004-二段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041024-五段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041008-四段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041025-强化普攻第五段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soldier11-nk-1041026-强化普攻第五段额外"
                     }
                   ],
-                  "elementFilter": "all",
+                  "elementFilter": [
+                    "火"
+                  ],
                   "kind": "fixed",
                   "stat": "resPen",
                   "value": 25,
@@ -1296,15 +1370,41 @@
               "teamProfessionMinCount": null,
               "skillTargets": [
                 {
-                  "kind": "skillType",
-                  "skillType": "basic"
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041013-main"
                 },
                 {
-                  "kind": "skillType",
-                  "skillType": "dodge"
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041002-一段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041006-三段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041004-二段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041024-五段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041008-四段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041025-强化普攻第五段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soldier11-nk-1041026-强化普攻第五段额外"
                 }
               ],
-              "elementFilter": "all",
+              "elementFilter": [
+                "火"
+              ],
               "kind": "fixed",
               "stat": "resPen",
               "value": 25,
@@ -2988,7 +3088,6 @@
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
                   "elementFilter": [
-                    "以太",
                     "电"
                   ],
                   "kind": "fixed",
@@ -3016,7 +3115,6 @@
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
               "elementFilter": [
-                "以太",
                 "电"
               ],
               "kind": "fixed",
@@ -5301,7 +5399,9 @@
                       "skillType": "specialEnhanced"
                     }
                   ],
-                  "elementFilter": "all",
+                  "elementFilter": [
+                    "冰"
+                  ],
                   "kind": "fixed",
                   "stat": "resPen",
                   "value": 20,
@@ -5336,7 +5436,9 @@
                   "skillType": "specialEnhanced"
                 }
               ],
-              "elementFilter": "all",
+              "elementFilter": [
+                "冰"
+              ],
               "kind": "fixed",
               "stat": "resPen",
               "value": 20,
@@ -9914,7 +10016,7 @@
                   ],
                   "elementFilter": "all",
                   "kind": "fixed",
-                  "stat": "skillDmgBonus",
+                  "stat": "directDmgMultFactor",
                   "value": 30,
                   "stackable": false,
                   "maxStacks": 1,
@@ -9945,7 +10047,7 @@
               ],
               "elementFilter": "all",
               "kind": "fixed",
-              "stat": "skillDmgBonus",
+              "stat": "directDmgMultFactor",
               "value": 30,
               "stackable": false,
               "maxStacks": 1,
@@ -10491,7 +10593,7 @@
             {
               "id": "blk-mtseebl3-k0eoh9",
               "name": "影画4",
-              "note": "[普通攻击：血华誓·锻星]第三段招式发动期间，连续斩击的可延长时间增加；[普通攻击：血华誓·锻星]第三段、[连携技：血华誓·血契共鸣]、[终结技：血华誓·千锤百炼]造成的伤害提升20%\n###未完成",
+              "note": "[普通攻击：血华誓·锻星]第三段招式发动期间，连续斩击的可延长时间增加；[普通攻击：血华誓·锻星]第三段、[连携技：血华誓·血契共鸣]、[终结技：血华誓·千锤百炼]造成的伤害提升20%\n",
               "effects": [
                 {
                   "id": "eff-mtseebl3-6j53ci",
@@ -10510,6 +10612,14 @@
                     {
                       "kind": "skill",
                       "skillId": "sk-claret-nk-1611021-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-claret-nk-1611029-三段下砸"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-claret-nk-1611007-三段连续斩击"
                     }
                   ],
                   "elementFilter": "all",
@@ -10545,6 +10655,14 @@
                 {
                   "kind": "skill",
                   "skillId": "sk-claret-nk-1611021-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-claret-nk-1611029-三段下砸"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-claret-nk-1611007-三段连续斩击"
                 }
               ],
               "elementFilter": "all",
@@ -17440,7 +17558,23 @@
                   "skillTargets": [
                     {
                       "kind": "skill",
+                      "skillId": "sk-avatar_female_size03_kafka_en-nk-1651008-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-avatar_female_size03_kafka_en-nk-1651008-末轮"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-avatar_female_size03_kafka_en-nk-1651008-额外附加"
+                    },
+                    {
+                      "kind": "skill",
                       "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoeri"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoeri-additional"
                     }
                   ],
                   "elementFilter": "all",
@@ -17471,7 +17605,23 @@
               "skillTargets": [
                 {
                   "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-nk-1651008-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-nk-1651008-末轮"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-nk-1651008-额外附加"
+                },
+                {
+                  "kind": "skill",
                   "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoeri"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-avatar_female_size03_kafka_en-disorder-mwxaoeri-additional"
                 }
               ],
               "elementFilter": "all",
@@ -22978,18 +23128,26 @@
                   "skillTargets": [
                     {
                       "kind": "skill",
-                      "skillId": "sk-orphie&magus-nk-1301008-main"
+                      "skillId": "sk-orphie&magus-nk-1301010-main"
                     },
                     {
-                      "kind": "skillType",
-                      "skillType": "specialEnhanced"
+                      "kind": "skill",
+                      "skillId": "sk-orphie&magus-nk-1301022-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-orphie&magus-nk-1301011-激光最大"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-orphie&magus-nk-1301008-main"
                     }
                   ],
                   "elementFilter": [
                     "火"
                   ],
                   "kind": "fixed",
-                  "stat": "skillDmgBonus",
+                  "stat": "resPen",
                   "value": 15,
                   "stackable": false,
                   "maxStacks": 1,
@@ -23035,18 +23193,26 @@
               "skillTargets": [
                 {
                   "kind": "skill",
-                  "skillId": "sk-orphie&magus-nk-1301008-main"
+                  "skillId": "sk-orphie&magus-nk-1301010-main"
                 },
                 {
-                  "kind": "skillType",
-                  "skillType": "specialEnhanced"
+                  "kind": "skill",
+                  "skillId": "sk-orphie&magus-nk-1301022-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-orphie&magus-nk-1301011-激光最大"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-orphie&magus-nk-1301008-main"
                 }
               ],
               "elementFilter": [
                 "火"
               ],
               "kind": "fixed",
-              "stat": "skillDmgBonus",
+              "stat": "resPen",
               "value": 15,
               "stackable": false,
               "maxStacks": 1,
@@ -27462,13 +27628,13 @@
             {
               "id": "blk-mindscapeBuffs-2-1",
               "name": "2 影",
-              "note": "原文：[普通攻击：落雷]命中处于失衡状态下的敌人时，招式造成的伤害提升30%；[强化特殊技]命中未处于失衡状态下的敌人时，招式造成的失衡值提升10%。\n[关键字] 属性=招式增伤 元素=无 动作=提升 数值=30 单位=% 目标=全队 条件=无法提取 作用域=招式 层数=无 时长=无 对象=无",
+              "note": "原文：[普通攻击：落雷]命中处于失衡状态下的敌人时，招式造成的伤害提升30%；[强化特殊技]命中未处于失衡状态下的敌人时，招式造成的失衡值提升10%。\n[关键字] 属性=招式增伤 元素=无 动作=提升 数值=30 单位=% 目标=自身 条件=目标处于失衡状态 作用域=招式 层数=无 时长=无 对象=无",
               "effects": [
                 {
                   "id": "eff-0-3",
                   "origin": "",
-                  "applyTarget": "team",
-                  "applySituation": "global",
+                  "applyTarget": "self",
+                  "applySituation": "stagger",
                   "applyProfession": null,
                   "teamProfession": null,
                   "teamProfessionValues": null,
@@ -27498,8 +27664,8 @@
             {
               "id": "eff-0-3",
               "origin": "",
-              "applyTarget": "team",
-              "applySituation": "global",
+              "applyTarget": "self",
+              "applySituation": "stagger",
               "applyProfession": null,
               "teamProfession": null,
               "teamProfessionValues": null,
@@ -30271,8 +30437,20 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [],
-                  "skillTargetsPendingReview": true,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-xigelide-nk-1591007-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-xigelide-nk-1591022-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-xigelide-nk-1591008-main"
+                    }
+                  ],
                   "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "skillDmgBonus",
@@ -30422,8 +30600,20 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [],
-              "skillTargetsPendingReview": true,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-xigelide-nk-1591007-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-xigelide-nk-1591022-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-xigelide-nk-1591008-main"
+                }
+              ],
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "skillDmgBonus",
@@ -30984,7 +31174,49 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": ""
+                  "note": "",
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-xigelide-nk-1591007-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-xigelide-nk-1591022-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-xigelide-nk-1591008-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-xigelide-nk-1591011-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-xigelide-nk-1591012-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-xigelide-nk-1591021-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-xigelide-nk-1591005-四段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-xigelide-nk-1591016-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-xigelide-nk-1591015-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-xigelide-nk-1591014-main"
+                    }
+                  ]
                 }
               ],
               "enabledDefault": true
@@ -31009,7 +31241,49 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": ""
+              "note": "",
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-xigelide-nk-1591007-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-xigelide-nk-1591022-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-xigelide-nk-1591008-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-xigelide-nk-1591011-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-xigelide-nk-1591012-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-xigelide-nk-1591021-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-xigelide-nk-1591005-四段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-xigelide-nk-1591016-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-xigelide-nk-1591015-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-xigelide-nk-1591014-main"
+                }
+              ]
             }
           ],
           "selfMods": {
@@ -31025,7 +31299,7 @@
             "dmgBonus": 0,
             "critRate": 0,
             "critDmg": 0,
-            "penRate": 24,
+            "penRate": 0,
             "reduceDefense": 0,
             "resPen": 0,
             "mastery": 0,
@@ -32067,6 +32341,14 @@
                     {
                       "kind": "skillType",
                       "skillType": "ultimate"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-seed-nk-1461007-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-seed-nk-1461008-main"
                     }
                   ],
                   "elementFilter": "all",
@@ -32097,6 +32379,14 @@
                     {
                       "kind": "skillType",
                       "skillType": "ultimate"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-seed-nk-1461007-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-seed-nk-1461008-main"
                     }
                   ],
                   "elementFilter": [
@@ -32194,6 +32484,14 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-seed-nk-1461007-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-seed-nk-1461008-main"
                 }
               ],
               "elementFilter": "all",
@@ -32224,6 +32522,14 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-seed-nk-1461007-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-seed-nk-1461008-main"
                 }
               ],
               "elementFilter": [
@@ -32413,8 +32719,16 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [],
-                  "skillTargetsPendingReview": true,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-seed-nk-1461007-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-seed-nk-1461008-main"
+                    }
+                  ],
                   "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "critDmg",
@@ -32440,8 +32754,16 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [],
-              "skillTargetsPendingReview": true,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-seed-nk-1461007-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-seed-nk-1461008-main"
+                }
+              ],
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "critDmg",
@@ -40263,8 +40585,70 @@
           }
         },
         {
-          "effectBlocks": [],
-          "effects": [],
+          "effectBlocks": [
+            {
+              "id": "blk-miyabi-m4-frostburn",
+              "name": "影画4",
+              "note": "[霜灼·破]造成的伤害提升30%。",
+              "effects": [
+                {
+                  "id": "eff-miyabi-m4-frostburn",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-miyabi-direct-muz2i0us"
+                    }
+                  ],
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "skillDmgBonus",
+                  "value": 30,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": ""
+                }
+              ],
+              "enabledDefault": true
+            }
+          ],
+          "effects": [
+            {
+              "id": "eff-miyabi-m4-frostburn",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-miyabi-direct-muz2i0us"
+                }
+              ],
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "skillDmgBonus",
+              "value": 30,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": ""
+            }
+          ],
           "selfMods": {
             "hp": 0,
             "inCombatHpPercent": 0,
@@ -40826,7 +41210,7 @@
         "",
         "对[普通攻击：风花]和[闪避反击]有30%增伤，有需要请自行添加。",
         "",
-        "对[霜灼·破]有30%增伤，有需要请自行添加。",
+        "",
         "",
         "30%增伤仅对 [普通攻击：霜月]（蓄力拔刀）生效。"
       ]
@@ -42486,7 +42870,10 @@
                   "note": "",
                   "conditions": {
                     "damageTypes": [
-                      "attributeAnomaly"
+                      "attributeAnomaly",
+                      "turbulence",
+                      "radiance",
+                      "anomalyRelease"
                     ]
                   }
                 },
@@ -42571,7 +42958,10 @@
               "note": "",
               "conditions": {
                 "damageTypes": [
-                  "attributeAnomaly"
+                  "attributeAnomaly",
+                  "turbulence",
+                  "radiance",
+                  "anomalyRelease"
                 ]
               }
             },
@@ -44122,8 +44512,24 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [],
-                  "skillTargetsPendingReview": true,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241019-伤害倍率-以太"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241010-一段伤害倍率-以太"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241012-三段伤害倍率-以太"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241011-二段伤害倍率-以太"
+                    }
+                  ],
                   "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "skillDmgBonus",
@@ -44144,8 +44550,24 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [],
-                  "skillTargetsPendingReview": true,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241019-伤害倍率-以太"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241010-一段伤害倍率-以太"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241012-三段伤害倍率-以太"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241011-二段伤害倍率-以太"
+                    }
+                  ],
                   "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "skillDmgBonus",
@@ -44199,8 +44621,24 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [],
-              "skillTargetsPendingReview": true,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241019-伤害倍率-以太"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241010-一段伤害倍率-以太"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241012-三段伤害倍率-以太"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241011-二段伤害倍率-以太"
+                }
+              ],
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "skillDmgBonus",
@@ -44221,8 +44659,24 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [],
-              "skillTargetsPendingReview": true,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241019-伤害倍率-以太"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241010-一段伤害倍率-以太"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241012-三段伤害倍率-以太"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241011-二段伤害倍率-以太"
+                }
+              ],
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "skillDmgBonus",
@@ -44588,8 +45042,24 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [],
-                  "skillTargetsPendingReview": true,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241019-伤害倍率-以太"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241010-一段伤害倍率-以太"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241012-三段伤害倍率-以太"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241011-二段伤害倍率-以太"
+                    }
+                  ],
                   "elementFilter": [
                     "以太"
                   ],
@@ -44617,8 +45087,24 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [],
-              "skillTargetsPendingReview": true,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241019-伤害倍率-以太"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241010-一段伤害倍率-以太"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241012-三段伤害倍率-以太"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241011-二段伤害倍率-以太"
+                }
+              ],
               "elementFilter": [
                 "以太"
               ],
@@ -44966,8 +45452,24 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [],
-                  "skillTargetsPendingReview": true,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241019-伤害倍率-以太"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241010-一段伤害倍率-以太"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241012-三段伤害倍率-以太"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-zhuyuan-nk-1241011-二段伤害倍率-以太"
+                    }
+                  ],
                   "elementFilter": [
                     "以太"
                   ],
@@ -44995,8 +45497,24 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [],
-              "skillTargetsPendingReview": true,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241019-伤害倍率-以太"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241010-一段伤害倍率-以太"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241012-三段伤害倍率-以太"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-zhuyuan-nk-1241011-二段伤害倍率-以太"
+                }
+              ],
               "elementFilter": [
                 "以太"
               ],
@@ -46833,11 +47351,7 @@
                   "skillTargets": [
                     {
                       "kind": "skillType",
-                      "skillType": "special"
-                    },
-                    {
-                      "kind": "skill",
-                      "skillId": "sk-burnice-anomalyRelease-mv0mcu8o"
+                      "skillType": "specialEnhanced"
                     },
                     {
                       "kind": "skillType",
@@ -46872,11 +47386,7 @@
               "skillTargets": [
                 {
                   "kind": "skillType",
-                  "skillType": "special"
-                },
-                {
-                  "kind": "skill",
-                  "skillId": "sk-burnice-anomalyRelease-mv0mcu8o"
+                  "skillType": "specialEnhanced"
                 },
                 {
                   "kind": "skillType",
@@ -55867,7 +56377,7 @@
                   ],
                   "elementFilter": "all",
                   "kind": "stacked",
-                  "stat": "skillDmgBonus",
+                  "stat": "critRate",
                   "value": 0,
                   "stackable": false,
                   "maxStacks": 32,
@@ -55898,7 +56408,7 @@
               ],
               "elementFilter": "all",
               "kind": "stacked",
-              "stat": "skillDmgBonus",
+              "stat": "critRate",
               "value": 0,
               "stackable": false,
               "maxStacks": 32,
@@ -60227,8 +60737,24 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [],
-                  "skillTargetsPendingReview": true,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-piper-nk-1281009-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-piper-nk-1281006-一级蓄力"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-piper-nk-1281008-三级蓄力"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-piper-nk-1281007-二级蓄力"
+                    }
+                  ],
                   "elementFilter": [
                     "物理"
                   ],
@@ -60251,8 +60777,24 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [],
-                  "skillTargetsPendingReview": true,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-piper-nk-1281009-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-piper-nk-1281006-一级蓄力"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-piper-nk-1281008-三级蓄力"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-piper-nk-1281007-二级蓄力"
+                    }
+                  ],
                   "elementFilter": [
                     "物理"
                   ],
@@ -60280,8 +60822,24 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [],
-              "skillTargetsPendingReview": true,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-piper-nk-1281009-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-piper-nk-1281006-一级蓄力"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-piper-nk-1281008-三级蓄力"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-piper-nk-1281007-二级蓄力"
+                }
+              ],
               "elementFilter": [
                 "物理"
               ],
@@ -60304,8 +60862,24 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [],
-              "skillTargetsPendingReview": true,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-piper-nk-1281009-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-piper-nk-1281006-一级蓄力"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-piper-nk-1281008-三级蓄力"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-piper-nk-1281007-二级蓄力"
+                }
+              ],
               "elementFilter": [
                 "物理"
               ],
@@ -68651,6 +69225,9 @@
                   "note": "",
                   "conditions": {
                     "damageTypes": [
+                      "normal",
+                      "pierce",
+                      "sharpen",
                       "anomalyRelease"
                     ]
                   }
@@ -68676,6 +69253,9 @@
                   "note": "",
                   "conditions": {
                     "damageTypes": [
+                      "normal",
+                      "pierce",
+                      "sharpen",
                       "anomalyRelease"
                     ]
                   }
@@ -68706,6 +69286,9 @@
               "note": "",
               "conditions": {
                 "damageTypes": [
+                  "normal",
+                  "pierce",
+                  "sharpen",
                   "anomalyRelease"
                 ]
               }
@@ -68731,6 +69314,9 @@
               "note": "",
               "conditions": {
                 "damageTypes": [
+                  "normal",
+                  "pierce",
+                  "sharpen",
                   "anomalyRelease"
                 ]
               }
@@ -69393,6 +69979,14 @@
                     {
                       "kind": "skillType",
                       "skillType": "ultimate"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-aria-nk-1501008-强化蓄力攻击"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-aria-nk-1501008-强化蓄力攻击伤害倍率-协同"
                     }
                   ],
                   "elementFilter": [
@@ -69426,6 +70020,14 @@
                 {
                   "kind": "skillType",
                   "skillType": "ultimate"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-aria-nk-1501008-强化蓄力攻击"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-aria-nk-1501008-强化蓄力攻击伤害倍率-协同"
                 }
               ],
               "elementFilter": [
@@ -76597,7 +77199,6 @@
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
                   "skillTargets": [],
-                  "skillTargetsPendingReview": true,
                   "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "resPen",
@@ -76607,7 +77208,7 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": "作用域：招式，时长：20 秒"
+                  "note": "追加攻击触发后全队生效，持续20秒"
                 }
               ],
               "enabledDefault": true
@@ -76624,7 +77225,6 @@
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
               "skillTargets": [],
-              "skillTargetsPendingReview": true,
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "resPen",
@@ -76634,7 +77234,7 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": "作用域：招式，时长：20 秒"
+              "note": "追加攻击触发后全队生效，持续20秒"
             }
           ],
           "selfMods": {
@@ -76730,7 +77330,7 @@
             "critDmg": 0,
             "penRate": 0,
             "reduceDefense": 0,
-            "resPen": 0,
+            "resPen": 15,
             "mastery": 0,
             "anomalyControl": 0,
             "anomalyControlPercent": 0,
@@ -79008,6 +79608,33 @@
                   "enabledDefault": true,
                   "note": "",
                   "groupId": "grp-mvhhrv27-j"
+                },
+                {
+                  "id": "eff-jane-m2-self-direct-defense",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "reduceDefense",
+                  "value": 15,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "简本人攻击命中处于[啮咬]状态下的敌人",
+                  "conditions": {
+                    "damageTypes": [
+                      "normal",
+                      "pierce",
+                      "sharpen"
+                    ]
+                  }
                 }
               ],
               "enabledDefault": true
@@ -79111,6 +79738,33 @@
               "enabledDefault": true,
               "note": "",
               "groupId": "grp-mvhhrv27-j"
+            },
+            {
+              "id": "eff-jane-m2-self-direct-defense",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "reduceDefense",
+              "value": 15,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "简本人攻击命中处于[啮咬]状态下的敌人",
+              "conditions": {
+                "damageTypes": [
+                  "normal",
+                  "pierce",
+                  "sharpen"
+                ]
+              }
             }
           ],
           "selfMods": {
@@ -83589,15 +84243,11 @@
                   "skillTargets": [
                     {
                       "kind": "skill",
-                      "skillId": "sk-astrayao-nk-1311001-一段"
+                      "skillId": "sk-astrayao-nk-1311008-追加震音"
                     },
                     {
                       "kind": "skill",
-                      "skillId": "sk-astrayao-nk-1311002-二段"
-                    },
-                    {
-                      "kind": "skill",
-                      "skillId": "sk-astrayao-nk-1311003-三段最小"
+                      "skillId": "sk-astrayao-nk-1311009-追加音簇"
                     },
                     {
                       "kind": "skill",
@@ -83624,8 +84274,16 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [],
-                  "skillTargetsPendingReview": true,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-astrayao-nk-1311008-追加震音"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-astrayao-nk-1311009-追加音簇"
+                    }
+                  ],
                   "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "directDmgMultFactor",
@@ -83654,15 +84312,11 @@
               "skillTargets": [
                 {
                   "kind": "skill",
-                  "skillId": "sk-astrayao-nk-1311001-一段"
+                  "skillId": "sk-astrayao-nk-1311008-追加震音"
                 },
                 {
                   "kind": "skill",
-                  "skillId": "sk-astrayao-nk-1311002-二段"
-                },
-                {
-                  "kind": "skill",
-                  "skillId": "sk-astrayao-nk-1311003-三段最小"
+                  "skillId": "sk-astrayao-nk-1311009-追加音簇"
                 },
                 {
                   "kind": "skill",
@@ -83689,8 +84343,16 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [],
-              "skillTargetsPendingReview": true,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-astrayao-nk-1311008-追加震音"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-astrayao-nk-1311009-追加音簇"
+                }
+              ],
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "directDmgMultFactor",
@@ -85737,14 +86399,6 @@
                   "skillTargets": [
                     {
                       "kind": "skill",
-                      "skillId": "sk-ellen-nk-1191007-回旋斩击"
-                    },
-                    {
-                      "kind": "skill",
-                      "skillId": "sk-ellen-nk-1191008-快速剪击"
-                    },
-                    {
-                      "kind": "skill",
                       "skillId": "sk-ellen-nk-1191009-蓄力剪击"
                     },
                     {
@@ -85894,14 +86548,6 @@
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
               "skillTargets": [
-                {
-                  "kind": "skill",
-                  "skillId": "sk-ellen-nk-1191007-回旋斩击"
-                },
-                {
-                  "kind": "skill",
-                  "skillId": "sk-ellen-nk-1191008-快速剪击"
-                },
                 {
                   "kind": "skill",
                   "skillId": "sk-ellen-nk-1191009-蓄力剪击"
@@ -88624,8 +89270,24 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [],
-                  "skillTargetsPendingReview": true,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soukaku-nk-1131016-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soukaku-nk-1131004-一段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soukaku-nk-1131006-三段"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-soukaku-nk-1131005-二段"
+                    }
+                  ],
                   "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "skillDmgBonus",
@@ -88651,8 +89313,24 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [],
-              "skillTargetsPendingReview": true,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soukaku-nk-1131016-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soukaku-nk-1131004-一段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soukaku-nk-1131006-三段"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-soukaku-nk-1131005-二段"
+                }
+              ],
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "skillDmgBonus",
@@ -90633,8 +91311,12 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [],
-                  "skillTargetsPendingReview": true,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-lighter-nk-1161025-五段强力终结伤害倍率-士气喷发状态"
+                    }
+                  ],
                   "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "skillDmgBonus",
@@ -90683,8 +91365,12 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [],
-              "skillTargetsPendingReview": true,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-lighter-nk-1161025-五段强力终结伤害倍率-士气喷发状态"
+                }
+              ],
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "skillDmgBonus",
@@ -95516,7 +96202,7 @@
                   "origin": "",
                   "applyTarget": "team",
                   "applySituation": "global",
-                  "applyProfession": null,
+                  "applyProfession": "异常",
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
@@ -95529,7 +96215,15 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": ""
+                  "note": "",
+                  "conditions": {
+                    "damageTypes": [
+                      "attributeAnomaly",
+                      "turbulence",
+                      "radiance",
+                      "anomalyRelease"
+                    ]
+                  }
                 }
               ],
               "enabledDefault": true
@@ -95561,7 +96255,7 @@
               "origin": "",
               "applyTarget": "team",
               "applySituation": "global",
-              "applyProfession": null,
+              "applyProfession": "异常",
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
@@ -95574,7 +96268,15 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": ""
+              "note": "",
+              "conditions": {
+                "damageTypes": [
+                  "attributeAnomaly",
+                  "turbulence",
+                  "radiance",
+                  "anomalyRelease"
+                ]
+              }
             }
           ],
           "selfMods": {
@@ -95669,7 +96371,7 @@
             "critRate": 0,
             "critDmg": 0,
             "penRate": 0,
-            "reduceDefense": 15,
+            "reduceDefense": 0,
             "resPen": 0,
             "mastery": 0,
             "anomalyControl": 0,
@@ -97512,7 +98214,7 @@
           "effectBlocks": [
             {
               "id": "blk-legacy",
-              "name": "影画2",
+              "name": "影画1",
               "note": "处于[薇薇安的预言]下的目标受到的所有属性异常伤害和[紊乱]伤害提升16%。",
               "effects": [
                 {
@@ -97590,6 +98292,27 @@
                   "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "anomalyReleaseDmgBonus",
+                  "value": 16,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-vivian-m1-01"
+                },
+                {
+                  "id": "gk-vivian-m1-01-radianceDmgBonus",
+                  "origin": "",
+                  "applyTarget": "team",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "radianceDmgBonus",
                   "value": 16,
                   "stackable": false,
                   "maxStacks": 1,
@@ -97679,6 +98402,27 @@
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "anomalyReleaseDmgBonus",
+              "value": 16,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-vivian-m1-01"
+            },
+            {
+              "id": "gk-vivian-m1-01-radianceDmgBonus",
+              "origin": "",
+              "applyTarget": "team",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "radianceDmgBonus",
               "value": 16,
               "stackable": false,
               "maxStacks": 1,
@@ -97830,7 +98574,7 @@
             "disorderDmgBonus": 16,
             "turbulenceDmgBonus": 16,
             "radianceMult": 0,
-            "radianceDmgBonus": 0,
+            "radianceDmgBonus": 16,
             "radianceResPen": 0,
             "specialMult": 0,
             "mutationCoeff": 0,
@@ -100458,8 +101202,20 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [],
-                  "skillTargetsPendingReview": true,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-norma-nk-1571012-延长射击高爆弹头每秒"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-norma-nk-1571009-高爆弹头"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-norma-nk-1571015-额外高爆弹头"
+                    }
+                  ],
                   "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "skillDmgBonus",
@@ -100505,8 +101261,20 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [],
-              "skillTargetsPendingReview": true,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-norma-nk-1571012-延长射击高爆弹头每秒"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-norma-nk-1571009-高爆弹头"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-norma-nk-1571015-额外高爆弹头"
+                }
+              ],
               "elementFilter": "all",
               "kind": "fixed",
               "stat": "skillDmgBonus",
@@ -138667,9 +139435,7 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": [
-                    "冰"
-                  ],
+                  "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "reduceDefense",
                   "value": 25,
@@ -138714,9 +139480,7 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": [
-                "冰"
-              ],
+              "elementFilter": "all",
               "kind": "fixed",
               "stat": "reduceDefense",
               "value": 25,
@@ -138921,9 +139685,7 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": [
-                    "冰"
-                  ],
+                  "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "reduceDefense",
                   "value": 28.75,
@@ -138968,9 +139730,7 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": [
-                "冰"
-              ],
+              "elementFilter": "all",
               "kind": "fixed",
               "stat": "reduceDefense",
               "value": 28.75,
@@ -139175,9 +139935,7 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": [
-                    "冰"
-                  ],
+                  "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "reduceDefense",
                   "value": 32.5,
@@ -139222,9 +139980,7 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": [
-                "冰"
-              ],
+              "elementFilter": "all",
               "kind": "fixed",
               "stat": "reduceDefense",
               "value": 32.5,
@@ -139429,9 +140185,7 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": [
-                    "冰"
-                  ],
+                  "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "reduceDefense",
                   "value": 36.25,
@@ -139476,9 +140230,7 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": [
-                "冰"
-              ],
+              "elementFilter": "all",
               "kind": "fixed",
               "stat": "reduceDefense",
               "value": 36.25,
@@ -139683,9 +140435,7 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": [
-                    "冰"
-                  ],
+                  "elementFilter": "all",
                   "kind": "fixed",
                   "stat": "reduceDefense",
                   "value": 40,
@@ -139730,9 +140480,7 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": [
-                "冰"
-              ],
+              "elementFilter": "all",
               "kind": "fixed",
               "stat": "reduceDefense",
               "value": 40,
@@ -148738,15 +149486,8 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [
-                    {
-                      "kind": "skillType",
-                      "skillType": "followUp"
-                    }
-                  ],
-                  "elementFilter": [
-                    "火"
-                  ],
+                  "skillTargets": [],
+                  "elementFilter": "all",
                   "kind": "stacked",
                   "stat": "reduceDefense",
                   "value": 0,
@@ -148791,15 +149532,8 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [
-                {
-                  "kind": "skillType",
-                  "skillType": "followUp"
-                }
-              ],
-              "elementFilter": [
-                "火"
-              ],
+              "skillTargets": [],
+              "elementFilter": "all",
               "kind": "stacked",
               "stat": "reduceDefense",
               "value": 0,
@@ -149004,15 +149738,8 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [
-                    {
-                      "kind": "skillType",
-                      "skillType": "followUp"
-                    }
-                  ],
-                  "elementFilter": [
-                    "火"
-                  ],
+                  "skillTargets": [],
+                  "elementFilter": "all",
                   "kind": "stacked",
                   "stat": "reduceDefense",
                   "value": 0,
@@ -149057,15 +149784,8 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [
-                {
-                  "kind": "skillType",
-                  "skillType": "followUp"
-                }
-              ],
-              "elementFilter": [
-                "火"
-              ],
+              "skillTargets": [],
+              "elementFilter": "all",
               "kind": "stacked",
               "stat": "reduceDefense",
               "value": 0,
@@ -149270,15 +149990,8 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [
-                    {
-                      "kind": "skillType",
-                      "skillType": "followUp"
-                    }
-                  ],
-                  "elementFilter": [
-                    "火"
-                  ],
+                  "skillTargets": [],
+                  "elementFilter": "all",
                   "kind": "stacked",
                   "stat": "reduceDefense",
                   "value": 0,
@@ -149323,15 +150036,8 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [
-                {
-                  "kind": "skillType",
-                  "skillType": "followUp"
-                }
-              ],
-              "elementFilter": [
-                "火"
-              ],
+              "skillTargets": [],
+              "elementFilter": "all",
               "kind": "stacked",
               "stat": "reduceDefense",
               "value": 0,
@@ -149536,15 +150242,8 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [
-                    {
-                      "kind": "skillType",
-                      "skillType": "followUp"
-                    }
-                  ],
-                  "elementFilter": [
-                    "火"
-                  ],
+                  "skillTargets": [],
+                  "elementFilter": "all",
                   "kind": "stacked",
                   "stat": "reduceDefense",
                   "value": 0,
@@ -149589,15 +150288,8 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [
-                {
-                  "kind": "skillType",
-                  "skillType": "followUp"
-                }
-              ],
-              "elementFilter": [
-                "火"
-              ],
+              "skillTargets": [],
+              "elementFilter": "all",
               "kind": "stacked",
               "stat": "reduceDefense",
               "value": 0,
@@ -149802,15 +150494,8 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "skillTargets": [
-                    {
-                      "kind": "skillType",
-                      "skillType": "followUp"
-                    }
-                  ],
-                  "elementFilter": [
-                    "火"
-                  ],
+                  "skillTargets": [],
+                  "elementFilter": "all",
                   "kind": "stacked",
                   "stat": "reduceDefense",
                   "value": 0,
@@ -149855,15 +150540,8 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "skillTargets": [
-                {
-                  "kind": "skillType",
-                  "skillType": "followUp"
-                }
-              ],
-              "elementFilter": [
-                "火"
-              ],
+              "skillTargets": [],
+              "elementFilter": "all",
               "kind": "stacked",
               "stat": "reduceDefense",
               "value": 0,
@@ -150303,6 +150981,69 @@
                   "enabledDefault": true,
                   "note": "",
                   "groupId": "gk-Angel_In_The_Shell-r1-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r1-01-turbulenceDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "turbulenceDmgBonus",
+                  "value": 10,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r1-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r1-01-radianceDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "radianceDmgBonus",
+                  "value": 10,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r1-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r1-01-anomalyReleaseDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "anomalyReleaseDmgBonus",
+                  "value": 10,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r1-01"
                 }
               ],
               "enabledDefault": true
@@ -150390,6 +151131,69 @@
               "enabledDefault": true,
               "note": "",
               "groupId": "gk-Angel_In_The_Shell-r1-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r1-01-turbulenceDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "turbulenceDmgBonus",
+              "value": 10,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r1-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r1-01-radianceDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "radianceDmgBonus",
+              "value": 10,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r1-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r1-01-anomalyReleaseDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "anomalyReleaseDmgBonus",
+              "value": 10,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r1-01"
             }
           ],
           "selfMods": {
@@ -150434,7 +151238,7 @@
             "attributeAnomalyCritRate": 0,
             "attributeAnomalyCritDmg": 0,
             "attributeAnomalyDmgBonus": 10,
-            "anomalyReleaseDmgBonus": 0,
+            "anomalyReleaseDmgBonus": 10,
             "anomalyReleaseCritRate": 0,
             "anomalyReleaseCritDmg": 0,
             "turbulenceCritRate": 0,
@@ -150453,9 +151257,9 @@
             "turbulenceBaseMult": 0,
             "turbulenceCompMult": 0,
             "disorderDmgBonus": 10,
-            "turbulenceDmgBonus": 0,
+            "turbulenceDmgBonus": 10,
             "radianceMult": 0,
-            "radianceDmgBonus": 0,
+            "radianceDmgBonus": 10,
             "radianceResPen": 0,
             "specialMult": 0,
             "mutationCoeff": 0,
@@ -150637,6 +151441,69 @@
                   "enabledDefault": true,
                   "note": "",
                   "groupId": "gk-Angel_In_The_Shell-r2-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r2-01-turbulenceDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "turbulenceDmgBonus",
+                  "value": 11.5,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r2-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r2-01-radianceDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "radianceDmgBonus",
+                  "value": 11.5,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r2-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r2-01-anomalyReleaseDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "anomalyReleaseDmgBonus",
+                  "value": 11.5,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r2-01"
                 }
               ],
               "enabledDefault": true
@@ -150724,6 +151591,69 @@
               "enabledDefault": true,
               "note": "",
               "groupId": "gk-Angel_In_The_Shell-r2-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r2-01-turbulenceDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "turbulenceDmgBonus",
+              "value": 11.5,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r2-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r2-01-radianceDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "radianceDmgBonus",
+              "value": 11.5,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r2-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r2-01-anomalyReleaseDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "anomalyReleaseDmgBonus",
+              "value": 11.5,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r2-01"
             }
           ],
           "selfMods": {
@@ -150768,7 +151698,7 @@
             "attributeAnomalyCritRate": 0,
             "attributeAnomalyCritDmg": 0,
             "attributeAnomalyDmgBonus": 11.5,
-            "anomalyReleaseDmgBonus": 0,
+            "anomalyReleaseDmgBonus": 11.5,
             "anomalyReleaseCritRate": 0,
             "anomalyReleaseCritDmg": 0,
             "turbulenceCritRate": 0,
@@ -150787,9 +151717,9 @@
             "turbulenceBaseMult": 0,
             "turbulenceCompMult": 0,
             "disorderDmgBonus": 11.5,
-            "turbulenceDmgBonus": 0,
+            "turbulenceDmgBonus": 11.5,
             "radianceMult": 0,
-            "radianceDmgBonus": 0,
+            "radianceDmgBonus": 11.5,
             "radianceResPen": 0,
             "specialMult": 0,
             "mutationCoeff": 0,
@@ -150971,6 +151901,69 @@
                   "enabledDefault": true,
                   "note": "",
                   "groupId": "gk-Angel_In_The_Shell-r3-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r3-01-turbulenceDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "turbulenceDmgBonus",
+                  "value": 13,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r3-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r3-01-radianceDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "radianceDmgBonus",
+                  "value": 13,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r3-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r3-01-anomalyReleaseDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "anomalyReleaseDmgBonus",
+                  "value": 13,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r3-01"
                 }
               ],
               "enabledDefault": true
@@ -151058,6 +152051,69 @@
               "enabledDefault": true,
               "note": "",
               "groupId": "gk-Angel_In_The_Shell-r3-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r3-01-turbulenceDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "turbulenceDmgBonus",
+              "value": 13,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r3-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r3-01-radianceDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "radianceDmgBonus",
+              "value": 13,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r3-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r3-01-anomalyReleaseDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "anomalyReleaseDmgBonus",
+              "value": 13,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r3-01"
             }
           ],
           "selfMods": {
@@ -151102,7 +152158,7 @@
             "attributeAnomalyCritRate": 0,
             "attributeAnomalyCritDmg": 0,
             "attributeAnomalyDmgBonus": 13,
-            "anomalyReleaseDmgBonus": 0,
+            "anomalyReleaseDmgBonus": 13,
             "anomalyReleaseCritRate": 0,
             "anomalyReleaseCritDmg": 0,
             "turbulenceCritRate": 0,
@@ -151121,9 +152177,9 @@
             "turbulenceBaseMult": 0,
             "turbulenceCompMult": 0,
             "disorderDmgBonus": 13,
-            "turbulenceDmgBonus": 0,
+            "turbulenceDmgBonus": 13,
             "radianceMult": 0,
-            "radianceDmgBonus": 0,
+            "radianceDmgBonus": 13,
             "radianceResPen": 0,
             "specialMult": 0,
             "mutationCoeff": 0,
@@ -151305,6 +152361,69 @@
                   "enabledDefault": true,
                   "note": "",
                   "groupId": "gk-Angel_In_The_Shell-r4-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r4-01-turbulenceDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "turbulenceDmgBonus",
+                  "value": 14.5,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r4-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r4-01-radianceDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "radianceDmgBonus",
+                  "value": 14.5,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r4-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r4-01-anomalyReleaseDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "anomalyReleaseDmgBonus",
+                  "value": 14.5,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r4-01"
                 }
               ],
               "enabledDefault": true
@@ -151392,6 +152511,69 @@
               "enabledDefault": true,
               "note": "",
               "groupId": "gk-Angel_In_The_Shell-r4-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r4-01-turbulenceDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "turbulenceDmgBonus",
+              "value": 14.5,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r4-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r4-01-radianceDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "radianceDmgBonus",
+              "value": 14.5,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r4-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r4-01-anomalyReleaseDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "anomalyReleaseDmgBonus",
+              "value": 14.5,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r4-01"
             }
           ],
           "selfMods": {
@@ -151436,7 +152618,7 @@
             "attributeAnomalyCritRate": 0,
             "attributeAnomalyCritDmg": 0,
             "attributeAnomalyDmgBonus": 14.5,
-            "anomalyReleaseDmgBonus": 0,
+            "anomalyReleaseDmgBonus": 14.5,
             "anomalyReleaseCritRate": 0,
             "anomalyReleaseCritDmg": 0,
             "turbulenceCritRate": 0,
@@ -151455,9 +152637,9 @@
             "turbulenceBaseMult": 0,
             "turbulenceCompMult": 0,
             "disorderDmgBonus": 14.5,
-            "turbulenceDmgBonus": 0,
+            "turbulenceDmgBonus": 14.5,
             "radianceMult": 0,
-            "radianceDmgBonus": 0,
+            "radianceDmgBonus": 14.5,
             "radianceResPen": 0,
             "specialMult": 0,
             "mutationCoeff": 0,
@@ -151639,6 +152821,69 @@
                   "enabledDefault": true,
                   "note": "",
                   "groupId": "gk-Angel_In_The_Shell-r5-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r5-01-turbulenceDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "turbulenceDmgBonus",
+                  "value": 16,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r5-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r5-01-radianceDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "radianceDmgBonus",
+                  "value": 16,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r5-01"
+                },
+                {
+                  "id": "gk-Angel_In_The_Shell-r5-01-anomalyReleaseDmgBonus",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "anomalyReleaseDmgBonus",
+                  "value": 16,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": "",
+                  "groupId": "gk-Angel_In_The_Shell-r5-01"
                 }
               ],
               "enabledDefault": true
@@ -151726,6 +152971,69 @@
               "enabledDefault": true,
               "note": "",
               "groupId": "gk-Angel_In_The_Shell-r5-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r5-01-turbulenceDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "turbulenceDmgBonus",
+              "value": 16,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r5-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r5-01-radianceDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "radianceDmgBonus",
+              "value": 16,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r5-01"
+            },
+            {
+              "id": "gk-Angel_In_The_Shell-r5-01-anomalyReleaseDmgBonus",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "anomalyReleaseDmgBonus",
+              "value": 16,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": "",
+              "groupId": "gk-Angel_In_The_Shell-r5-01"
             }
           ],
           "selfMods": {
@@ -151770,7 +153078,7 @@
             "attributeAnomalyCritRate": 0,
             "attributeAnomalyCritDmg": 0,
             "attributeAnomalyDmgBonus": 16,
-            "anomalyReleaseDmgBonus": 0,
+            "anomalyReleaseDmgBonus": 16,
             "anomalyReleaseCritRate": 0,
             "anomalyReleaseCritDmg": 0,
             "turbulenceCritRate": 0,
@@ -151789,9 +153097,9 @@
             "turbulenceBaseMult": 0,
             "turbulenceCompMult": 0,
             "disorderDmgBonus": 16,
-            "turbulenceDmgBonus": 0,
+            "turbulenceDmgBonus": 16,
             "radianceMult": 0,
-            "radianceDmgBonus": 0,
+            "radianceDmgBonus": 16,
             "radianceResPen": 0,
             "specialMult": 0,
             "mutationCoeff": 0,
@@ -164565,7 +165873,7 @@
                     "火"
                   ],
                   "kind": "stacked",
-                  "stat": "turbulenceDmgBonus",
+                  "stat": "pierceDmgBonus",
                   "value": 0,
                   "stackable": false,
                   "maxStacks": 2,
@@ -164612,7 +165920,7 @@
                 "火"
               ],
               "kind": "stacked",
-              "stat": "turbulenceDmgBonus",
+              "stat": "pierceDmgBonus",
               "value": 0,
               "stackable": false,
               "maxStacks": 2,
@@ -167363,11 +168671,65 @@
               "id": "blk-ms1zomhx-8rwa93",
               "name": "精1",
               "note": "攻击命中敌人时，[普通攻击]造成的伤害和失衡值提升6%，最多叠加5层，持续8秒，同一招式内最多触发一次，每层效果单独结算持续时间。",
-              "effects": [],
+              "effects": [
+                {
+                  "id": "eff-blk-ms1zomhx-8rwa93-skill-dmg",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "skillTargets": [
+                    {
+                      "kind": "skillType",
+                      "skillType": "basic"
+                    }
+                  ],
+                  "elementFilter": "all",
+                  "kind": "stacked",
+                  "stat": "skillDmgBonus",
+                  "value": 0,
+                  "stackable": false,
+                  "maxStacks": 5,
+                  "valuePerStack": 6,
+                  "defaultStacks": 5,
+                  "enabledDefault": true,
+                  "note": ""
+                }
+              ],
               "enabledDefault": true
             }
           ],
-          "effects": [],
+          "effects": [
+            {
+              "id": "eff-blk-ms1zomhx-8rwa93-skill-dmg",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "skillTargets": [
+                {
+                  "kind": "skillType",
+                  "skillType": "basic"
+                }
+              ],
+              "elementFilter": "all",
+              "kind": "stacked",
+              "stat": "skillDmgBonus",
+              "value": 0,
+              "stackable": false,
+              "maxStacks": 5,
+              "valuePerStack": 6,
+              "defaultStacks": 5,
+              "enabledDefault": true,
+              "note": ""
+            }
+          ],
           "selfMods": {
             "hp": 0,
             "inCombatHpPercent": 0,
@@ -167531,11 +168893,65 @@
               "id": "blk-ms1zorhy-x5atfr",
               "name": "精2",
               "note": "攻击命中敌人时，[普通攻击]造成的伤害和失衡值提升7.5%，最多叠加5层，持续8秒，同一招式内最多触发一次，每层效果单独结算持续时间。",
-              "effects": [],
+              "effects": [
+                {
+                  "id": "eff-blk-ms1zorhy-x5atfr-skill-dmg",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "skillTargets": [
+                    {
+                      "kind": "skillType",
+                      "skillType": "basic"
+                    }
+                  ],
+                  "elementFilter": "all",
+                  "kind": "stacked",
+                  "stat": "skillDmgBonus",
+                  "value": 0,
+                  "stackable": false,
+                  "maxStacks": 5,
+                  "valuePerStack": 7.5,
+                  "defaultStacks": 5,
+                  "enabledDefault": true,
+                  "note": ""
+                }
+              ],
               "enabledDefault": true
             }
           ],
-          "effects": [],
+          "effects": [
+            {
+              "id": "eff-blk-ms1zorhy-x5atfr-skill-dmg",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "skillTargets": [
+                {
+                  "kind": "skillType",
+                  "skillType": "basic"
+                }
+              ],
+              "elementFilter": "all",
+              "kind": "stacked",
+              "stat": "skillDmgBonus",
+              "value": 0,
+              "stackable": false,
+              "maxStacks": 5,
+              "valuePerStack": 7.5,
+              "defaultStacks": 5,
+              "enabledDefault": true,
+              "note": ""
+            }
+          ],
           "selfMods": {
             "hp": 0,
             "inCombatHpPercent": 0,
@@ -167699,11 +169115,65 @@
               "id": "blk-ms1zowy3-99thfq",
               "name": "精3",
               "note": "攻击命中敌人时，[普通攻击]造成的伤害和失衡值提升9%，最多叠加5层，持续8秒，同一招式内最多触发一次，每层效果单独结算持续时间。",
-              "effects": [],
+              "effects": [
+                {
+                  "id": "eff-blk-ms1zowy3-99thfq-skill-dmg",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "skillTargets": [
+                    {
+                      "kind": "skillType",
+                      "skillType": "basic"
+                    }
+                  ],
+                  "elementFilter": "all",
+                  "kind": "stacked",
+                  "stat": "skillDmgBonus",
+                  "value": 0,
+                  "stackable": false,
+                  "maxStacks": 5,
+                  "valuePerStack": 9,
+                  "defaultStacks": 5,
+                  "enabledDefault": true,
+                  "note": ""
+                }
+              ],
               "enabledDefault": true
             }
           ],
-          "effects": [],
+          "effects": [
+            {
+              "id": "eff-blk-ms1zowy3-99thfq-skill-dmg",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "skillTargets": [
+                {
+                  "kind": "skillType",
+                  "skillType": "basic"
+                }
+              ],
+              "elementFilter": "all",
+              "kind": "stacked",
+              "stat": "skillDmgBonus",
+              "value": 0,
+              "stackable": false,
+              "maxStacks": 5,
+              "valuePerStack": 9,
+              "defaultStacks": 5,
+              "enabledDefault": true,
+              "note": ""
+            }
+          ],
           "selfMods": {
             "hp": 0,
             "inCombatHpPercent": 0,
@@ -167867,11 +169337,65 @@
               "id": "blk-ms1zp1jy-nxrsz2",
               "name": "精4",
               "note": "攻击命中敌人时，[普通攻击]造成的伤害和失衡值提升10.5%，最多叠加5层，持续8秒，同一招式内最多触发一次，每层效果单独结算持续时间。",
-              "effects": [],
+              "effects": [
+                {
+                  "id": "eff-blk-ms1zp1jy-nxrsz2-skill-dmg",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "skillTargets": [
+                    {
+                      "kind": "skillType",
+                      "skillType": "basic"
+                    }
+                  ],
+                  "elementFilter": "all",
+                  "kind": "stacked",
+                  "stat": "skillDmgBonus",
+                  "value": 0,
+                  "stackable": false,
+                  "maxStacks": 5,
+                  "valuePerStack": 10.5,
+                  "defaultStacks": 5,
+                  "enabledDefault": true,
+                  "note": ""
+                }
+              ],
               "enabledDefault": true
             }
           ],
-          "effects": [],
+          "effects": [
+            {
+              "id": "eff-blk-ms1zp1jy-nxrsz2-skill-dmg",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "skillTargets": [
+                {
+                  "kind": "skillType",
+                  "skillType": "basic"
+                }
+              ],
+              "elementFilter": "all",
+              "kind": "stacked",
+              "stat": "skillDmgBonus",
+              "value": 0,
+              "stackable": false,
+              "maxStacks": 5,
+              "valuePerStack": 10.5,
+              "defaultStacks": 5,
+              "enabledDefault": true,
+              "note": ""
+            }
+          ],
           "selfMods": {
             "hp": 0,
             "inCombatHpPercent": 0,
@@ -168035,11 +169559,65 @@
               "id": "blk-ms1zp622-4rits6",
               "name": "精5",
               "note": "攻击命中敌人时，[普通攻击]造成的伤害和失衡值提升12%，最多叠加5层，持续8秒，同一招式内最多触发一次，每层效果单独结算持续时间。",
-              "effects": [],
+              "effects": [
+                {
+                  "id": "eff-blk-ms1zp622-4rits6-skill-dmg",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "skillTargets": [
+                    {
+                      "kind": "skillType",
+                      "skillType": "basic"
+                    }
+                  ],
+                  "elementFilter": "all",
+                  "kind": "stacked",
+                  "stat": "skillDmgBonus",
+                  "value": 0,
+                  "stackable": false,
+                  "maxStacks": 5,
+                  "valuePerStack": 12,
+                  "defaultStacks": 5,
+                  "enabledDefault": true,
+                  "note": ""
+                }
+              ],
               "enabledDefault": true
             }
           ],
-          "effects": [],
+          "effects": [
+            {
+              "id": "eff-blk-ms1zp622-4rits6-skill-dmg",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "skillTargets": [
+                {
+                  "kind": "skillType",
+                  "skillType": "basic"
+                }
+              ],
+              "elementFilter": "all",
+              "kind": "stacked",
+              "stat": "skillDmgBonus",
+              "value": 0,
+              "stackable": false,
+              "maxStacks": 5,
+              "valuePerStack": 12,
+              "defaultStacks": 5,
+              "enabledDefault": true,
+              "note": ""
+            }
+          ],
           "selfMods": {
             "hp": 0,
             "inCombatHpPercent": 0,
@@ -168386,11 +169964,77 @@
               "id": "blk-7523a0f1-d2f946",
               "name": "精1",
               "note": "发动[强化特殊技]或[连携技]时，[普通攻击]和[冲刺攻击]造成的电属性伤害提升50%，持续10秒，15秒内最多触发一次。",
-              "effects": [],
+              "effects": [
+                {
+                  "id": "eff-blk-7523a0f1-d2f946-skill-dmg",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "skillTargets": [
+                    {
+                      "kind": "skillType",
+                      "skillType": "basic"
+                    },
+                    {
+                      "kind": "skillType",
+                      "skillType": "dash"
+                    }
+                  ],
+                  "elementFilter": [
+                    "电"
+                  ],
+                  "kind": "fixed",
+                  "stat": "skillDmgBonus",
+                  "value": 50,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": ""
+                }
+              ],
               "enabledDefault": true
             }
           ],
-          "effects": [],
+          "effects": [
+            {
+              "id": "eff-blk-7523a0f1-d2f946-skill-dmg",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "skillTargets": [
+                {
+                  "kind": "skillType",
+                  "skillType": "basic"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
+                }
+              ],
+              "elementFilter": [
+                "电"
+              ],
+              "kind": "fixed",
+              "stat": "skillDmgBonus",
+              "value": 50,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": ""
+            }
+          ],
           "selfMods": {
             "hp": 0,
             "inCombatHpPercent": 0,
@@ -168554,11 +170198,77 @@
               "id": "blk-e380768a-b295fc",
               "name": "精2",
               "note": "发动[强化特殊技]或[连携技]时，[普通攻击]和[冲刺攻击]造成的电属性伤害提升57.5%，持续10秒，15秒内最多触发一次。",
-              "effects": [],
+              "effects": [
+                {
+                  "id": "eff-blk-e380768a-b295fc-skill-dmg",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "skillTargets": [
+                    {
+                      "kind": "skillType",
+                      "skillType": "basic"
+                    },
+                    {
+                      "kind": "skillType",
+                      "skillType": "dash"
+                    }
+                  ],
+                  "elementFilter": [
+                    "电"
+                  ],
+                  "kind": "fixed",
+                  "stat": "skillDmgBonus",
+                  "value": 57.5,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": ""
+                }
+              ],
               "enabledDefault": true
             }
           ],
-          "effects": [],
+          "effects": [
+            {
+              "id": "eff-blk-e380768a-b295fc-skill-dmg",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "skillTargets": [
+                {
+                  "kind": "skillType",
+                  "skillType": "basic"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
+                }
+              ],
+              "elementFilter": [
+                "电"
+              ],
+              "kind": "fixed",
+              "stat": "skillDmgBonus",
+              "value": 57.5,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": ""
+            }
+          ],
           "selfMods": {
             "hp": 0,
             "inCombatHpPercent": 0,
@@ -168722,11 +170432,77 @@
               "id": "blk-03a0b36a-d0bad9",
               "name": "精3",
               "note": "发动[强化特殊技]或[连携技]时，[普通攻击]和[冲刺攻击]造成的电属性伤害提升65%，持续10秒，15秒内最多触发一次。",
-              "effects": [],
+              "effects": [
+                {
+                  "id": "eff-blk-03a0b36a-d0bad9-skill-dmg",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "skillTargets": [
+                    {
+                      "kind": "skillType",
+                      "skillType": "basic"
+                    },
+                    {
+                      "kind": "skillType",
+                      "skillType": "dash"
+                    }
+                  ],
+                  "elementFilter": [
+                    "电"
+                  ],
+                  "kind": "fixed",
+                  "stat": "skillDmgBonus",
+                  "value": 65,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": ""
+                }
+              ],
               "enabledDefault": true
             }
           ],
-          "effects": [],
+          "effects": [
+            {
+              "id": "eff-blk-03a0b36a-d0bad9-skill-dmg",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "skillTargets": [
+                {
+                  "kind": "skillType",
+                  "skillType": "basic"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
+                }
+              ],
+              "elementFilter": [
+                "电"
+              ],
+              "kind": "fixed",
+              "stat": "skillDmgBonus",
+              "value": 65,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": ""
+            }
+          ],
           "selfMods": {
             "hp": 0,
             "inCombatHpPercent": 0,
@@ -168890,11 +170666,77 @@
               "id": "blk-e0576ee4-ae1758",
               "name": "精4",
               "note": "发动[强化特殊技]或[连携技]时，[普通攻击]和[冲刺攻击]造成的电属性伤害提升72.5%，持续10秒，15秒内最多触发一次。",
-              "effects": [],
+              "effects": [
+                {
+                  "id": "eff-blk-e0576ee4-ae1758-skill-dmg",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "skillTargets": [
+                    {
+                      "kind": "skillType",
+                      "skillType": "basic"
+                    },
+                    {
+                      "kind": "skillType",
+                      "skillType": "dash"
+                    }
+                  ],
+                  "elementFilter": [
+                    "电"
+                  ],
+                  "kind": "fixed",
+                  "stat": "skillDmgBonus",
+                  "value": 72.5,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": ""
+                }
+              ],
               "enabledDefault": true
             }
           ],
-          "effects": [],
+          "effects": [
+            {
+              "id": "eff-blk-e0576ee4-ae1758-skill-dmg",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "skillTargets": [
+                {
+                  "kind": "skillType",
+                  "skillType": "basic"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
+                }
+              ],
+              "elementFilter": [
+                "电"
+              ],
+              "kind": "fixed",
+              "stat": "skillDmgBonus",
+              "value": 72.5,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": ""
+            }
+          ],
           "selfMods": {
             "hp": 0,
             "inCombatHpPercent": 0,
@@ -169058,11 +170900,77 @@
               "id": "blk-dc7ebb26-4e0b63",
               "name": "精5",
               "note": "发动[强化特殊技]或[连携技]时，[普通攻击]和[冲刺攻击]造成的电属性伤害提升80%，持续10秒，15秒内最多触发一次。",
-              "effects": [],
+              "effects": [
+                {
+                  "id": "eff-blk-dc7ebb26-4e0b63-skill-dmg",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "skillTargets": [
+                    {
+                      "kind": "skillType",
+                      "skillType": "basic"
+                    },
+                    {
+                      "kind": "skillType",
+                      "skillType": "dash"
+                    }
+                  ],
+                  "elementFilter": [
+                    "电"
+                  ],
+                  "kind": "fixed",
+                  "stat": "skillDmgBonus",
+                  "value": 80,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": true,
+                  "note": ""
+                }
+              ],
               "enabledDefault": true
             }
           ],
-          "effects": [],
+          "effects": [
+            {
+              "id": "eff-blk-dc7ebb26-4e0b63-skill-dmg",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "skillTargets": [
+                {
+                  "kind": "skillType",
+                  "skillType": "basic"
+                },
+                {
+                  "kind": "skillType",
+                  "skillType": "dash"
+                }
+              ],
+              "elementFilter": [
+                "电"
+              ],
+              "kind": "fixed",
+              "stat": "skillDmgBonus",
+              "value": 80,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": true,
+              "note": ""
+            }
+          ],
           "selfMods": {
             "hp": 0,
             "inCombatHpPercent": 0,
@@ -182096,7 +184004,7 @@
                   ],
                   "elementFilter": "all",
                   "kind": "fixed",
-                  "stat": "skillDmgBonus",
+                  "stat": "reduceDefense",
                   "value": 29,
                   "stackable": false,
                   "maxStacks": 1,
@@ -182225,7 +184133,7 @@
               ],
               "elementFilter": "all",
               "kind": "fixed",
-              "stat": "skillDmgBonus",
+              "stat": "reduceDefense",
               "value": 29,
               "stackable": false,
               "maxStacks": 1,
@@ -185308,7 +187216,7 @@
                   "teamProfessionMinCount": null,
                   "elementFilter": "all",
                   "kind": "stacked",
-                  "stat": "dmgBonus",
+                  "stat": "critRate",
                   "value": 0,
                   "stackable": false,
                   "maxStacks": 2,
@@ -185361,7 +187269,7 @@
               "teamProfessionMinCount": null,
               "elementFilter": "all",
               "kind": "stacked",
-              "stat": "dmgBonus",
+              "stat": "critRate",
               "value": 0,
               "stackable": false,
               "maxStacks": 2,
@@ -197641,7 +199549,7 @@
                     "冰"
                   ],
                   "kind": "stacked",
-                  "stat": "dmgBonus",
+                  "stat": "critDmg",
                   "value": 0,
                   "stackable": false,
                   "maxStacks": 20,
@@ -197669,7 +199577,7 @@
                 "冰"
               ],
               "kind": "stacked",
-              "stat": "dmgBonus",
+              "stat": "critDmg",
               "value": 0,
               "stackable": false,
               "maxStacks": 20,
@@ -201919,7 +203827,7 @@
                   "teamProfessionMinCount": null,
                   "elementFilter": "all",
                   "kind": "stacked",
-                  "stat": "dmgBonus",
+                  "stat": "critDmg",
                   "value": 0,
                   "stackable": false,
                   "maxStacks": 3,
@@ -201986,7 +203894,7 @@
               "teamProfessionMinCount": null,
               "elementFilter": "all",
               "kind": "stacked",
-              "stat": "dmgBonus",
+              "stat": "critDmg",
               "value": 0,
               "stackable": false,
               "maxStacks": 3,
@@ -253297,9 +255205,7 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": [
-                    "以太"
-                  ],
+                  "elementFilter": "all",
                   "kind": "stacked",
                   "stat": "mastery",
                   "value": 0,
@@ -253324,9 +255230,7 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": [
-                "以太"
-              ],
+              "elementFilter": "all",
               "kind": "stacked",
               "stat": "mastery",
               "value": 0,
@@ -253511,9 +255415,7 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": [
-                    "以太"
-                  ],
+                  "elementFilter": "all",
                   "kind": "stacked",
                   "stat": "mastery",
                   "value": 0,
@@ -253538,9 +255440,7 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": [
-                "以太"
-              ],
+              "elementFilter": "all",
               "kind": "stacked",
               "stat": "mastery",
               "value": 0,
@@ -253725,9 +255625,7 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": [
-                    "以太"
-                  ],
+                  "elementFilter": "all",
                   "kind": "stacked",
                   "stat": "mastery",
                   "value": 0,
@@ -253752,9 +255650,7 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": [
-                "以太"
-              ],
+              "elementFilter": "all",
               "kind": "stacked",
               "stat": "mastery",
               "value": 0,
@@ -253939,9 +255835,7 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": [
-                    "以太"
-                  ],
+                  "elementFilter": "all",
                   "kind": "stacked",
                   "stat": "mastery",
                   "value": 0,
@@ -253966,9 +255860,7 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": [
-                "以太"
-              ],
+              "elementFilter": "all",
               "kind": "stacked",
               "stat": "mastery",
               "value": 0,
@@ -254153,9 +256045,7 @@
                   "teamProfession": null,
                   "teamProfessionValues": null,
                   "teamProfessionMinCount": null,
-                  "elementFilter": [
-                    "以太"
-                  ],
+                  "elementFilter": "all",
                   "kind": "stacked",
                   "stat": "mastery",
                   "value": 0,
@@ -254180,9 +256070,7 @@
               "teamProfession": null,
               "teamProfessionValues": null,
               "teamProfessionMinCount": null,
-              "elementFilter": [
-                "以太"
-              ],
+              "elementFilter": "all",
               "kind": "stacked",
               "stat": "mastery",
               "value": 0,
