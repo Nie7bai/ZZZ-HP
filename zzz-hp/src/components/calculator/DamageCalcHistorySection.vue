@@ -292,6 +292,7 @@ watch(
 
 // 整理模式
 const manageMode = ref(false)
+const arcadeManaging = computed(() => props.arcade && manageMode.value)
 const selectedItems = ref<CatalogItemTarget[]>([])
 const clipboard = ref<{
   op: 'copy' | 'cut'
@@ -1547,6 +1548,7 @@ defineExpose({
         </details>
         <!-- 工具栏 -->
         <div class="scheme-toolbar">
+          <span v-if="arcadeManaging" class="arc-selection-count" aria-live="polite">已选 {{ selectedItems.length }} 项</span>
           <input
             :value="searchQuery"
             type="text"
@@ -1554,32 +1556,46 @@ defineExpose({
             placeholder="搜索方案名 / 目录名…"
             @input="onSearchInput"
           />
-          <button
-            type="button"
-            class="save-btn scheme-mkdir"
-            :disabled="creatingItem || !catalogSnapshot"
-            @click="startNewFolder"
-          >新建目录</button>
-          <button
-            ref="saveNewSchemeButton"
-            type="button"
-            class="save-btn scheme-save-new"
-            :disabled="(arcade ? saving : creatingItem) || !catalogSnapshot"
-            @click="saveCurrent"
-          >保存为新方案</button>
-          <button v-if="arcade" type="button" class="save-btn scheme-update"
-            :disabled="saving || !activeEntryId" :title="activeEntryId ? quickSaveTitle : '请先加载或保存方案'"
-            @click="saveActiveScheme">更新当前方案</button>
+          <template v-if="arcadeManaging">
+            <button type="button" class="save-btn" title="全选或取消选择当前目录" @click="selectAllInFolder">全选</button>
+            <button type="button" class="save-btn" :disabled="!selectedItems.length" @click="batchCopy">复制</button>
+            <button type="button" class="save-btn" :disabled="!selectedItems.length" @click="batchCut">剪切</button>
+          </template>
+          <template v-else>
+            <button
+              type="button"
+              class="save-btn scheme-mkdir"
+              :disabled="creatingItem || !catalogSnapshot"
+              @click="startNewFolder"
+            >新建目录</button>
+            <button
+              ref="saveNewSchemeButton"
+              type="button"
+              class="save-btn scheme-save-new"
+              :disabled="(arcade ? saving : creatingItem) || !catalogSnapshot"
+              @click="saveCurrent"
+            >保存为新方案</button>
+            <button v-if="arcade" type="button" class="save-btn scheme-update"
+              :disabled="saving || !activeEntryId" :title="activeEntryId ? quickSaveTitle : '请先加载或保存方案'"
+              @click="saveActiveScheme">更新当前方案</button>
+          </template>
           <button type="button" class="save-btn scheme-manage" :class="{ active: manageMode }" @click="toolbarMenu?.removeAttribute('open'); toggleManage()">
             {{ manageMode ? '退出整理模式' : '整理模式' }}
           </button>
-          <button type="button" class="save-btn scheme-refresh" @click="toolbarMenu?.removeAttribute('open'); refreshCatalogFromDisplay()">刷新目录</button>
+          <button v-if="arcadeManaging" type="button" class="save-btn" :disabled="!clipboard" @click="paste">粘贴</button>
+          <button v-else type="button" class="save-btn scheme-refresh" @click="toolbarMenu?.removeAttribute('open'); refreshCatalogFromDisplay()">刷新目录</button>
           <details ref="toolbarMenu" class="scheme-toolbar-menu">
             <summary class="save-btn">更多</summary>
             <div class="scheme-toolbar-menu-panel">
-              <button type="button" class="save-btn scheme-export" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); exportAll()">导出全部</button>
-              <button type="button" class="save-btn scheme-import" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); triggerImport()">导入全部</button>
-              <button type="button" class="save-btn scheme-merge" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); triggerMergeImport()">合并导入</button>
+              <template v-if="arcadeManaging">
+                <button type="button" class="save-btn" :disabled="packBusy || !selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); exportSelected()">导出所选</button>
+                <button type="button" class="save-btn batch-bdel" :disabled="!selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); batchDelete()">删除所选</button>
+              </template>
+              <template v-else>
+                <button type="button" class="save-btn scheme-export" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); exportAll()">导出全部</button>
+                <button type="button" class="save-btn scheme-import" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); triggerImport()">导入全部</button>
+                <button type="button" class="save-btn scheme-merge" :disabled="packBusy" @click="toolbarMenu?.removeAttribute('open'); triggerMergeImport()">合并导入</button>
+              </template>
               <label
                 class="scheme-lock"
                 :class="{ on: confirmEnabled }"
@@ -1601,7 +1617,7 @@ defineExpose({
         </div>
 
         <!-- 整理模式批量栏 -->
-        <div v-if="manageMode" class="scheme-batch">
+        <div v-if="manageMode && !arcade" class="scheme-batch">
           <span class="batch-count">已选 {{ selectedItems.length }} 项</span>
           <button type="button" class="batch-btn" @click="selectAllInFolder">全部选择</button>
           <button

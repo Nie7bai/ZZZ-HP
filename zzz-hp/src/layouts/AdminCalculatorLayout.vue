@@ -158,7 +158,7 @@ async function handleSkillLibraryAction(actionId: 'save' | 'delete') {
 </script>
 
 <template>
-  <div class="admin-layout">
+  <div class="admin-layout" :class="{ 'nanoka-workspace': activePanel === 'nanoka-buffs' }">
     <AdminCalculatorSidebar
       :active-panel="activePanel"
       title="角色计算器"
@@ -219,6 +219,54 @@ async function handleSkillLibraryAction(actionId: 'save' | 'delete') {
   min-height: 0;
   padding: 1.5rem 1rem;
   overflow-y: auto;
+}
+
+/* 仅在 Nanoka 增益页让列表和编辑器各自滚动。 */
+.nanoka-workspace {
+  height: 100dvh;
+  background: radial-gradient(#ffffff09 1px, transparent 1.4px) 0 0 / 5px 5px, #232527;
+}
+.nanoka-workspace .admin-content { min-width: 0; display: flex; flex-direction: column; padding: 0 }
+.nanoka-workspace :deep(.sidebar) {
+  width: clamp(172px, 14vw, 224px);
+  padding: 20px 12px 78px;
+  gap: 18px;
+  background: linear-gradient(165deg, #303235, #131416 80%);
+  border-color: #060708;
+  scrollbar-width: thin;
+  --color-heading: white;
+  --color-text: #f1f2f4;
+}
+.nanoka-workspace :deep(.sidebar-title) { padding-left: 7px; font-weight: 900; font-style: italic; border-color: #ffffff28 }
+.nanoka-workspace :deep(.sidebar-nav) { gap: 4px; overflow-y: auto; min-height: 0; scrollbar-width: thin; padding-bottom: 4px }
+.nanoka-workspace :deep(.sidebar-nav-group) { flex: none }
+.nanoka-workspace :deep(.nav-btn) {
+  border: 1px solid transparent; border-radius: 12px; color: #cacccf; background: none;
+  font-size: .9rem; font-weight: 650; padding: .64rem .74rem;
+}
+.nanoka-workspace :deep(.nav-btn:hover) { color: #fff; background: #ffffff12 }
+.nanoka-workspace :deep(.nav-btn.active) {
+  color: #131416; font-weight: 900;
+  background: linear-gradient(169deg,#fff68a 18%,#ffe529 19% 81%,#ffc904 82%);
+  border-color: #090a0b; box-shadow: 0 2px #08090a;
+}
+@media (min-width: 901px) and (max-height: 795px) {
+  .nanoka-workspace :deep(.sidebar) { gap: 10px; padding-top: 12px; padding-bottom: 65px }
+  .nanoka-workspace :deep(.nav-btn) { padding-block: .42rem }
+}
+@media (max-width: 900px) {
+  .nanoka-workspace { flex-direction: column }
+  .nanoka-workspace :deep(.sidebar) {
+    flex-direction: row; align-items: center; width: 100%; height: 48px;
+    padding: 5px 10px; gap: 10px; border-bottom: 1px solid #070809;
+  }
+  .nanoka-workspace :deep(.sidebar-title), .nanoka-workspace :deep(.panel-subnav-wrap) { display: none }
+  .nanoka-workspace :deep(.back) { flex: none; font-size: .75rem }
+  .nanoka-workspace :deep(.sidebar-nav) { flex-direction: row; overflow: auto; scrollbar-width: none }
+  .nanoka-workspace :deep(.sidebar-nav-group:has(.active)) { order: -1 }
+  .nanoka-workspace :deep(.nav-btn) { font-size: .79rem; padding: 5px 8px }
+  :global(body:has(.nanoka-workspace) .theme-toggle) { left: 6px; bottom: 6px; padding: 5px }
+  :global(body:has(.nanoka-workspace) .theme-toggle-text) { display: none }
 }
 
 .load-hint,

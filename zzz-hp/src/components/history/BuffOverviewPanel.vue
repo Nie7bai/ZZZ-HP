@@ -154,8 +154,7 @@ async function loadPhases() {
     loadError.value = error instanceof Error ? error.message : '加载失败'
     phases.value = []
   } finally {
-    if (!phasesLoadEpoch.isCurrent(token)) return
-    loading.value = false
+    if (phasesLoadEpoch.isCurrent(token)) loading.value = false
   }
 }
 

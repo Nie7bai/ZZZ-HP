@@ -304,8 +304,7 @@ async function loadBossList() {
     bossList.value = []
     selectedBoss.value = ''
   } finally {
-    if (!bossListLoadEpoch.isCurrent(token)) return
-    listLoading.value = false
+    if (bossListLoadEpoch.isCurrent(token)) listLoading.value = false
   }
 }
 
@@ -335,8 +334,7 @@ async function loadBossChart() {
     chartError.value = error instanceof Error ? error.message : '加载折线图失败'
     points.value = []
   } finally {
-    if (!bossChartLoadEpoch.isCurrent(token)) return
-    chartLoading.value = false
+    if (bossChartLoadEpoch.isCurrent(token)) chartLoading.value = false
   }
 }
 

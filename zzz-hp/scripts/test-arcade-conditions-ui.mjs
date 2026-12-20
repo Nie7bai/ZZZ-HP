@@ -25,6 +25,27 @@ function period(id) {
   }
 }
 try {
+  const namedCard = '/boss_image/秽息妖鬼·名可名.png'
+  view = await mountCalculatorComponent('ArcadeEnemyAvatar', { image: namedCard })
+  const avatar = () => view.one('.bc-emblem img')
+  assert.equal(avatar().getAttribute('src'), encodeURI(namedCard))
+  avatar().dispatchEvent(new window.Event('error'))
+  await view.settle()
+  assert.equal(avatar().getAttribute('src'), '/boss_image/10.png')
+  Object.defineProperties(avatar(), { naturalWidth: { value: 484 }, naturalHeight: { value: 668 } })
+  avatar().dispatchEvent(new window.Event('load'))
+  await view.settle()
+  assert.ok(avatar().classList.contains('bc-poster-crop'))
+  await view.setProps({ image: '/boss_image/other.png' })
+  assert.ok(!avatar().classList.contains('bc-poster-crop'))
+  avatar().dispatchEvent(new window.Event('error'))
+  await view.settle()
+  assert.ok(view.one('.bc-emblem svg'))
+  await view.setProps({ image: namedCard })
+  assert.equal(avatar().getAttribute('src'), encodeURI(namedCard))
+  view.unmount()
+  view = null
+
   globalThis.fetch = async () => Response.json({ code: 200, data: {
     items: [{ boss_name: '基础', id: 33 }], total: 1,
   } })

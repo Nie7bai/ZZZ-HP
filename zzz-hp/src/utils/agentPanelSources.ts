@@ -171,7 +171,7 @@ export function writePanelSource(
   },
 ): AgentPanelSources {
   const base = sources ?? createAgentPanelSources()
-  const provenance = { ...(base.provenance ?? {}) }
+  const provenance = { ...base.provenance }
   // 只有真的发生「导入」才记时间：按角色基础面板兜底生成的那份不盖时间戳
   if (meta?.importedAt) {
     if (kind === 'imported') provenance.importedAt = meta.importedAt

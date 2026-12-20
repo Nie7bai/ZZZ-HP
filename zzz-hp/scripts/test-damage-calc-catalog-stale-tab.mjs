@@ -23,7 +23,6 @@ const {
   deleteCatalogItems,
   deleteCatalogFolder,
   pasteCatalogItems,
-  renameCatalogScheme,
 } = await import('../src/utils/damageCalcCatalog.ts')
 
 let passed = 0

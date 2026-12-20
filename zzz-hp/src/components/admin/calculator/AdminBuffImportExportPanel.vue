@@ -307,7 +307,7 @@ function filterSnapshotByPicks(snapshot: CalculatorBuffData): CalculatorBuffData
     if (key === AFFIX_PRESET_KEY) {
       // 词条库这边勾的是**方案名**（不是条目 id），整份方案一起进出
       empty.affixPresets = {
-        ...(snapshot.affixPresets ?? {}),
+        ...snapshot.affixPresets,
         kind: snapshot.affixPresets?.kind ?? AFFIX_PRESET_KIND,
         schemes: (snapshot.affixPresets?.schemes ?? []).filter((item) => ids.has(item.name)),
       }

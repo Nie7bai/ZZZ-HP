@@ -3,20 +3,14 @@
  *
  * 运行：node --test scripts/nanoka-basics-mapper.test.mjs
  *
- * 夹具：开发目录缓存的 **nanoka 真实响应**（不联网）：
- *   D:/WB_agent_out/ZZZ-HP/artifacts/nanoka-probe/cache/char-<tag>-<id>.json
- *   D:/WB_agent_out/ZZZ-HP/artifacts/nanoka-probe/cache/weapon-<tag>-<id>.json
- *   D:/WB_agent_out/ZZZ-HP/artifacts/nanoka-probe/cache/character-index-<tag>.json
- * 缓存目录不存在时，依赖夹具的用例会跳过（可用 `NANOKA_CACHE` 指定目录）；纯函数用例恒跑。
+ * 真实响应的固定版本样本见 scripts/fixtures/nanoka，缺失时测试失败。
  *
  * 断言里的数值已人工核对，必须逐位相符（口径见 tools/nanoka-scan.mjs）。
  */
 import { normalizeAgentBasePanel, normalizeWengineAdvancedStats } from '../src/utils/calculatorBuffFields.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readCharIndex, readFixture } from './fixtures/nanoka/index.mjs'
 import {
   ADV_MAP,
   ELEMENT_CONSTANTS,
@@ -31,7 +25,7 @@ import {
   stripTags,
   suggestWengineId,
 } from '../src/services/nanoka/nanokaBasicsMapper.js'
-import { collectNanokaEntry, previewCandidateEntries } from '../src/services/nanokaBasicsService.js'
+import { collectNanokaEntry, previewCandidateEntries, resolveLocalAgentForNanoka } from '../src/services/nanokaBasicsService.js'
 import nanokaBasicsRoutes from '../src/routes/nanokaBasicsRoutes.js'
 import { requireAdmin } from '../src/middleware/requireAdmin.js'
 
@@ -59,31 +53,6 @@ test('已有角色按本地 ID 核对，三种回复独立且保留零值', () =
   agent.basePanel = panel
   assert.deepEqual(preview(panel).entries, [])
 })
-
-const here = path.dirname(fileURLToPath(import.meta.url))
-const CACHE =
-  process.env.NANOKA_CACHE ?? path.resolve(here, '../../../../ZZZ-HP/artifacts/nanoka-probe/cache')
-
-const cacheNames = fs.existsSync(CACHE) ? fs.readdirSync(CACHE) : []
-const SKIP = cacheNames.length ? false : `未找到 nanoka 缓存夹具：${CACHE}`
-
-/** 夹具文件名带 build tag（`char-3.3.12_19566749-1041.json`），tag 会变，所以按前缀 + id 找 */
-function findFixture(prefix, id) {
-  const name = cacheNames.find((f) => f.startsWith(`${prefix}-`) && f.endsWith(`-${id}.json`))
-  return name ? path.join(CACHE, name) : null
-}
-
-function readFixture(prefix, id) {
-  const file = findFixture(prefix, id)
-  assert.ok(file, `缺少夹具 ${prefix}-*-${id}.json（${CACHE}）`)
-  return JSON.parse(fs.readFileSync(file, 'utf8'))
-}
-
-function readCharIndex() {
-  const name = cacheNames.find((f) => f.startsWith('character-index-') && f.endsWith('.json'))
-  assert.ok(name, `缺少夹具 character-index-*.json（${CACHE}）`)
-  return JSON.parse(fs.readFileSync(path.join(CACHE, name), 'utf8'))
-}
 
 // ---------------------------------------------------------------- 纯函数
 
@@ -192,9 +161,9 @@ test('diffNanokaIndexAgainstLocal：索引缺失直接报错', () => {
   assert.throws(() => diffNanokaIndexAgainstLocal({ charIndex: {} }), /weapon\.json/)
 })
 
-// ---------------------------------------------------------------- 角色面板（本地缓存夹具）
+// ---------------------------------------------------------------- 角色面板（固定样本）
 
-test('角色面板 Lv60 满突破：1041「11号」', { skip: SKIP }, () => {
+test('角色面板 Lv60 满突破：1041「11号」', () => {
   const detail = readFixture('char', '1041')
   const indexMeta = readCharIndex()['1041']
   const entry = mapAgentDetail({ detail, nanokaId: '1041', indexMeta })
@@ -212,14 +181,14 @@ test('角色面板 Lv60 满突破：1041「11号」', { skip: SKIP }, () => {
   assert.equal(entry.basePanel.energyRegen, 120) // 120（游戏基准）+ extra 0
 })
 
-test('角色面板 energyRegen：120 + extra(能量自动回复)（1031 妮可 = 156）', { skip: SKIP }, () => {
+test('角色面板 energyRegen：120 + extra(能量自动回复)（1031 妮可 = 156）', () => {
   const detail = readFixture('char', '1031')
   const entry = mapAgentDetail({ detail, nanokaId: '1031', indexMeta: readCharIndex()['1031'] })
   assert.equal(entry.id, 'nicole')
   assert.equal(entry.basePanel.energyRegen, 156)
 })
 
-test('角色面板 Lv60 满突破：1611 克拉蕾（含初始锐爆伤害）', { skip: SKIP }, () => {
+test('角色面板 Lv60 满突破：1611 克拉蕾（含初始锐爆伤害）', () => {
   const detail = readFixture('char', '1611')
   const entry = mapAgentDetail({ detail, nanokaId: '1611', indexMeta: readCharIndex()['1611'] })
   assert.equal(entry.id, 'claret')
@@ -234,7 +203,7 @@ test('角色面板 Lv60 满突破：1611 克拉蕾（含初始锐爆伤害）', 
   assert.equal(entry.basePanel.sharpenCritDmgBonus, 150)
 })
 
-test('角色面板 Lv60 满突破：1631 赛维里安（高暴伤）', { skip: SKIP }, () => {
+test('角色面板 Lv60 满突破：1631 赛维里安（高暴伤）', () => {
   const detail = readFixture('char', '1631')
   const entry = mapAgentDetail({ detail, nanokaId: '1631', indexMeta: readCharIndex()['1631'] })
   assert.equal(entry.id, 'severian')
@@ -248,10 +217,10 @@ test('角色面板 Lv60 满突破：1631 赛维里安（高暴伤）', { skip: S
   assert.equal(entry.basePanel.anomalyControl, 91)
 })
 
-test('角色面板 Lv60 满突破：1641 菲欧妮（高精通 / 高掌控）', { skip: SKIP }, () => {
+test('角色面板 Lv60 满突破：1641 菲欧妮（高精通 / 高掌控）', () => {
   const detail = readFixture('char', '1641')
   const entry = mapAgentDetail({ detail, nanokaId: '1641', indexMeta: readCharIndex()['1641'] })
-  assert.equal(entry.id, 'pheony')
+  assert.equal(entry.id, 'phoenix')
   assert.equal(entry.element, '火')
   assert.equal(entry.basePanel.hp, 7673)
   assert.equal(entry.basePanel.atk, 872)
@@ -260,7 +229,21 @@ test('角色面板 Lv60 满突破：1641 菲欧妮（高精通 / 高掌控）', 
   assert.equal(entry.basePanel.anomalyControl, 152)
 })
 
-test('角色面板：逐元素常量按 element 查表，未收录元素标注人工定', { skip: SKIP }, () => {
+test('菲欧妮改名：新旧代号映射到同一本地角色，面板保持一致', () => {
+  const detail = readFixture('char', '1641')
+  const meta = readCharIndex()['1641']
+  const legacy = { ...meta, code: 'Pheony' }
+  const map = indexMeta => mapAgentDetail({ detail, nanokaId: '1641', indexMeta })
+  assert.equal(meta.code, 'Phoenix')
+  assert.equal(map(legacy).id, 'pheony')
+  assert.deepEqual(map(legacy).basePanel, map(meta).basePanel)
+  const agents = [{ id: 'pheony', name: '菲欧妮' }]
+  for (const indexMeta of [legacy, meta]) {
+    assert.equal(resolveLocalAgentForNanoka({ agents, meta: indexMeta, detail })?.id, 'pheony')
+  }
+})
+
+test('角色面板：逐元素常量按 element 查表，未收录元素标注人工定', () => {
   const detail = readFixture('char', '1011')
   const entry = mapAgentDetail({ detail, nanokaId: '1011', indexMeta: readCharIndex()['1011'] })
   assert.equal(entry.element, '电')
@@ -268,18 +251,20 @@ test('角色面板：逐元素常量按 element 查表，未收录元素标注�
   assert.equal(entry.basePanel.turbulenceCompMult, ELEMENT_CONSTANTS['电'].turbulenceCompMult)
   assert.equal(entry.basePanel.mutationCoeff, 0)
   assert.match(entry.constantsSource, /按元素 电 查表/)
+  const unknown = mapAgentDetail({ detail: { ...detail, element_type: { 999: '测试属性' } }, nanokaId: '1011' })
+  assert.equal(unknown.constantsSource, '未收录该元素，需人工定')
 })
 
-test('角色冲击力读取基础和突破附加', { skip: SKIP }, () => {
+test('角色冲击力读取基础和突破附加', () => {
   const detail = readFixture('char', '1011')
   const entry = mapAgentDetail({ detail, nanokaId: '1011', indexMeta: readCharIndex()['1011'] })
   assert.equal(entry.basePanel.impact, detail.stats.break_stun + 18)
   assert.deepEqual(collectAgentUnsupported(detail), [])
 })
 
-// ---------------------------------------------------------------- 音擎（本地缓存夹具）
+// ---------------------------------------------------------------- 音擎（固定样本）
 
-test('音擎满级：13022 烛光诡计（主属性防御 → baseDef，baseAtk 记 0）', { skip: SKIP }, () => {
+test('音擎满级：13022 烛光诡计（主属性防御 → baseDef，baseAtk 记 0）', () => {
   const detail = readFixture('weapon', '13022')
   const entry = mapWengineDetail({
     detail,
@@ -298,7 +283,7 @@ test('音擎满级：13022 烛光诡计（主属性防御 → baseDef，baseAtk 
   assert.match(entry.refinementTexts[0], /强化特殊技/)
 })
 
-test('音擎满级：14164 涅槃初翎（S 级，异常掌控 30）', { skip: SKIP }, () => {
+test('音擎满级：14164 涅槃初翎（S 级，异常掌控 30）', () => {
   const detail = readFixture('weapon', '14164')
   const entry = mapWengineDetail({
     detail,
@@ -312,7 +297,7 @@ test('音擎满级：14164 涅槃初翎（S 级，异常掌控 30）', { skip: S
   assert.deepEqual(entry.advancedStats, { impactPercent: 0, anomalyControlPercent: 30 })
 })
 
-test('音擎满级：13005 人为刀俎（能量自动回复 50）', { skip: SKIP }, () => {
+test('音擎满级：13005 人为刀俎（能量自动回复 50）', () => {
   const detail = readFixture('weapon', '13005')
   const entry = mapWengineDetail({
     detail,
@@ -325,7 +310,7 @@ test('音擎满级：13005 人为刀俎（能量自动回复 50）', { skip: SKI
   assert.deepEqual(entry.advancedStats, { impactPercent: 0, energyRegen: 50 })
 })
 
-test('音擎满级：14001 加农转子（暴击率 20）', { skip: SKIP }, () => {
+test('音擎满级：14001 加农转子（暴击率 20）', () => {
   const detail = readFixture('weapon', '14001')
   const entry = mapWengineDetail({
     detail,
@@ -341,8 +326,9 @@ test('音擎满级：14001 加农转子（暴击率 20）', { skip: SKIP }, () =
 
 // ---------------------------------------------------------------- 索引夹具整体比对（不连库）
 
-test('真实 character-index 夹具：已收录角色不再算缺失', { skip: SKIP }, () => {
+test('真实 character-index 夹具：已收录角色不再算缺失', () => {
   const charIndex = readCharIndex()
+  assert.ok(Object.keys(charIndex).length >= 65, '索引不应少于 3.4 版本的 65 个角色')
   const diff = diffNanokaIndexAgainstLocal({
     charIndex,
     weaponIndex: {},
@@ -377,7 +363,7 @@ test('nanoka 四个接口的首个中间件都必须是 requireAdmin', () => {
   }
 })
 
-test('collectNanokaEntry：吃详情 → { entry, unsupported }（不连库）', { skip: SKIP }, () => {
+test('collectNanokaEntry：吃详情 → { entry, unsupported }（不连库）', () => {
   const detail = readFixture('char', '1611')
   const result = collectNanokaEntry({
     kind: 'agent',

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import type { BuffStatModifiers } from '@/types/calculator'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
 
 const props = defineProps<{
   mods: BuffStatModifiers
+  arcade?: boolean
 }>()
 
 const visibleFields = computed(() =>
@@ -17,7 +19,7 @@ const visibleFields = computed(() =>
   <ul v-else class="mods-list">
     <li v-for="field in visibleFields" :key="field.key">
       <span>{{ buffStatFieldLabel(field) }}</span>
-      <strong>{{ mods[field.key] }}</strong>
+      <strong>{{ arcade ? formatCalcDecimal(mods[field.key]) : mods[field.key] }}</strong>
     </li>
   </ul>
 </template>

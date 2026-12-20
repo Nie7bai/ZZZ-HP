@@ -544,8 +544,9 @@ async function v4PasteCopy(
       })
     }
   }
-  const guards = [
-    ...Object.keys(snapshot.directories).filter(path => folderItems.some(folder => v4IsInside(path, folder)))]
+  const guards = Object.keys(snapshot.directories).filter(path =>
+    folderItems.some(folder => v4IsInside(path, folder)),
+  )
   const result = await storage.commitSchemeIdentityBatchV4({
     directories: puts.length ? { put: puts } : undefined,
     createSchemes: creates,

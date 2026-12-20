@@ -3,23 +3,17 @@
  *
  * 运行：node --test scripts/nanoka-skill-mapper.test.mjs
  *
- * 夹具：开发目录缓存的 **nanoka 真实响应**（不联网）：
- *   D:/WB_agent_out/ZZZ-HP/artifacts/nanoka-probe/cache/char-<tag>-<id>.json
- * 缓存目录不存在时，依赖夹具的用例会跳过（可用 `NANOKA_CACHE` 指定目录）；纯函数用例恒跑。
+ * 真实响应的固定版本样本见 scripts/fixtures/nanoka，缺失时测试失败。
  *
  * 断言里的 segment 数与 baseMult 已与参照实现的 dry-run 逐条对齐：
  *   node scripts/import-nanoka-skills.mjs --agent soldier11   → segs=21
  *   node scripts/import-nanoka-skills.mjs --agent claret      → segs=25
- * 缓存夹具的 build tag（`3.3.12_19566749`）比 dry-run 时的线上 build（`3.3.12+19629936`）旧，
- * 但同一个角色的倍率逐位相同（该字段是游戏常量，不随 build 变）。
  *
  * 本文件**不连库、不写库**：`planAgentSkillImport` 是纯函数，`existingSkills` 由用例自己造。
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { readFixture } from './fixtures/nanoka/index.mjs'
 import {
   buildDisplayName,
   computeBaseMultPercent,
@@ -40,20 +34,6 @@ import { resolveLocalAgentForNanoka } from '../src/services/nanokaBasicsService.
 import { resolveSkillTalentLevelKey } from '../src/shared/skillDefinition.js'
 import nanokaBasicsRoutes from '../src/routes/nanokaBasicsRoutes.js'
 import { requireAdmin } from '../src/middleware/requireAdmin.js'
-
-const here = path.dirname(fileURLToPath(import.meta.url))
-const CACHE =
-  process.env.NANOKA_CACHE ?? path.resolve(here, '../../../../ZZZ-HP/artifacts/nanoka-probe/cache')
-
-const cacheNames = fs.existsSync(CACHE) ? fs.readdirSync(CACHE) : []
-const SKIP = cacheNames.length ? false : `未找到 nanoka 缓存夹具：${CACHE}`
-
-/** 夹具文件名带 build tag（`char-3.3.12_19566749-1041.json`），tag 会变，所以按前缀 + id 找 */
-function readFixture(prefix, id) {
-  const name = cacheNames.find((f) => f.startsWith(`${prefix}-`) && f.endsWith(`-${id}.json`))
-  assert.ok(name, `缺少夹具 ${prefix}-*-${id}.json（${CACHE}）`)
-  return JSON.parse(fs.readFileSync(path.join(CACHE, name), 'utf8'))
-}
 
 /** 段列表 → { displayName: baseMult }，便于按名字取断言值 */
 function baseMultByName(segments) {
@@ -347,9 +327,9 @@ test('planAgentSkillImport：异常段不覆盖人工行；缺失时按类型新
   assert.equal(doc.radianceTalentKey, 'basic')
 })
 
-// ---------------------------------------------------------------- 段抽取（本地缓存夹具）
+// ---------------------------------------------------------------- 段抽取（固定样本）
 
-test('extractDamageSegments：1041「11号」21 段，倍率与 CLI dry-run 逐条对齐', { skip: SKIP }, () => {
+test('extractDamageSegments：1041「11号」21 段，倍率与 CLI dry-run 逐条对齐', () => {
   const segments = extractDamageSegments(readFixture('char', '1041'), { level: 12 })
   // CLI：`--agent soldier11` → segs=21
   assert.equal(segments.length, 21)
@@ -376,7 +356,7 @@ test('extractDamageSegments：1041「11号」21 段，倍率与 CLI dry-run 逐�
   assert.equal(first.titleCore, '热身火花')
 })
 
-test('extractDamageSegments：只取「伤害倍率」且跳过失衡；同名段去重保留首条', { skip: SKIP }, () => {
+test('extractDamageSegments：只取「伤害倍率」且跳过失衡；同名段去重保留首条', () => {
   const segments = extractDamageSegments(readFixture('char', '1041'), { level: 12 })
   for (const seg of segments) {
     assert.ok(seg.paramName.includes('伤害倍率'), `${seg.paramName} 应含「伤害倍率」`)
@@ -384,9 +364,18 @@ test('extractDamageSegments：只取「伤害倍率」且跳过失衡；同名�
   }
   const names = segments.map((seg) => normalizeSkillName(seg.displayName))
   assert.equal(new Set(names).size, names.length, 'displayName 归一化后不应重复')
+
+  // 构造同名但倍率不同的两段，防止仅靠“没有重复”误放行保留末条的实现。
+  const param = (name, value) => ({ name, param: { 1001: { damage_percentage: value } } })
+  const detail = { skill: { basic: { description: [{
+    name: '普通攻击：测试',
+    param: [param('伤害倍率', 3200), param('失衡倍率', 800), param('伤害倍率', 9900)],
+  }] } } }
+  const plan = planAgentSkillImport({ agent: { id: 'sample' }, detail, existingSkills: [] })
+  assert.deepEqual(plan.create.map(doc => [doc.name, doc.baseMult]), [['普通攻击：测试', 32]])
 })
 
-test('extractDamageSegments：1611 克拉蕾 25 段（与 CLI dry-run 一致）', { skip: SKIP }, () => {
+test('extractDamageSegments：1611 克拉蕾 25 段（与 CLI dry-run 一致）', () => {
   const segments = extractDamageSegments(readFixture('char', '1611'), { level: 12 })
   assert.equal(segments.length, 25)
   const byName = baseMultByName(segments)
@@ -398,7 +387,7 @@ test('extractDamageSegments：1611 克拉蕾 25 段（与 CLI dry-run 一致）'
   assert.equal(byName.get('支援突击：血华誓·琢形'), 1713.2)
 })
 
-test('extractDamageSegments：赛维里安 17 段 / 菲欧妮 19 段（含 2 条异放）', { skip: SKIP }, () => {
+test('extractDamageSegments：赛维里安 17 段 / 菲欧妮 19 段（含 2 条异放）', () => {
   const severian = extractDamageSegments(readFixture('char', '1631'), { level: 12 })
   assert.equal(severian.length, 17)
   const sevByName = baseMultByName(severian)
@@ -429,7 +418,7 @@ test('extractDamageSegments：detail 缺失 / 空对象返回空数组（不抛�
 
 // ---------------------------------------------------------------- planAgentSkillImport
 
-test('planAgentSkillImport：本地 0 条的 severian → 全新建、不覆盖', { skip: SKIP }, () => {
+test('planAgentSkillImport：本地 0 条的 severian → 全新建、不覆盖', () => {
   const detail = readFixture('char', '1631')
   const plan = planAgentSkillImport({
     agent: { id: 'severian', name: '赛维里安', element: '风' },
@@ -468,7 +457,7 @@ test('planAgentSkillImport：本地 0 条的 severian → 全新建、不覆盖'
   for (const item of plan.create) assert.match(item.id, /^sk-severian-nk-\d+-/)
 })
 
-test('planAgentSkillImport：覆盖只改倍率，overwrite 项不带 element（保护手工修正）', { skip: SKIP }, () => {
+test('planAgentSkillImport：覆盖只改倍率，overwrite 项不带 element（保护手工修正）', () => {
   const detail = readFixture('char', '1041')
   // 造一条既有招式：名字与 nanoka 段一致，但倍率是旧的、element 是人工改过的「电」
   // （真实本地 element 是「火」——这里就是要验证不会被 agent.element 冲掉）
@@ -540,7 +529,7 @@ test('planAgentSkillImport：覆盖只改倍率，overwrite 项不带 element（
   assert.equal(doc.multiplierTalentLevelKey, 'basic')
 })
 
-test('planAgentSkillImport：倍率与来源都一致 → skipSame；本库残留进 unmatchedLocal', { skip: SKIP }, () => {
+test('planAgentSkillImport：倍率与来源都一致 → skipSame；本库残留进 unmatchedLocal', () => {
   const detail = readFixture('char', '1041')
   const segments = extractDamageSegments(detail, { level: 12 })
   const existingSkills = segments.map((seg) => ({
@@ -587,19 +576,17 @@ test('planAgentSkillImport：倍率与来源都一致 → skipSame；本库残�
   ])
 })
 
-test('planAgentSkillImport：新增招式不再自动挂载已有小类', { skip: SKIP }, () => {
+test('planAgentSkillImport：新增招式不再自动挂载已有小类', () => {
   const detail = readFixture('char', '1641')
   const plan = planAgentSkillImport({
     agent: { id: 'pheony', name: '菲欧妮', element: '火' },
     detail,
     existingSkills: [],
   })
-  const hit = plan.create.find((doc) => doc.name === '强化特殊技：坠阳')
-  assert.ok(hit, '应包含「强化特殊技：坠阳」')
-  assert.ok(!Object.hasOwn(hit, 'buffAnchorId'))
-  // 别的角色的小类不会被借用
-  for (const doc of plan.create) {
-    if (doc.name === '强化特殊技：眩焰') assert.ok(!Object.hasOwn(doc, 'buffAnchorId'))
+  for (const name of ['强化特殊技：坠阳', '强化特殊技：眩焰']) {
+    const hit = plan.create.find(doc => doc.name === name)
+    assert.ok(hit, `应包含「${name}」`)
+    assert.ok(!Object.hasOwn(hit, 'buffAnchorId'))
   }
 })
 

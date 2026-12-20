@@ -143,8 +143,10 @@
     & :is(.solve-actions,.calc-commit-row) {
       margin: 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap;
       width: 100%; padding: 0; border: 0; gap: 6px; background: none;
-      & button { flex: none; order: 2 }
-      & > div { display: flex; flex: 1; align-items: center; gap: 6px }
+      & > button { flex: none; width: auto; order: 2 }
+      & .info-tip-dot { flex: none; width: 18px; height: 18px; min-width: 18px; padding: 0 }
+      & > div { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0 }
+      & small { white-space: nowrap }
     }
   }
   & .ag-empty {
@@ -173,8 +175,8 @@
     display: inline-flex; align-items: center; justify-content: center;
     text-align: center; gap: 5px; padding: 6px 12px; min-height: 32px; min-width: 0; margin: 0;
     font-size: 13px; font-weight: 800; line-height: 1.35; white-space: nowrap;
-    color: white; background: #242629; border: 1px solid #0c0d0e; border-radius: 20px;
-    cursor: pointer; box-shadow: 0 2px #101112; transition: background-color .12s;
+    color: var(--arc-ink); background: var(--arc-control); border: 1px solid var(--arc-control-border); border-radius: 20px;
+    cursor: pointer; box-shadow: var(--arc-control-shadow); transition: background-color .12s;
     &:is(.active,.ag-primary,.solve-primary,.calc-run-btn,[aria-pressed=true],[aria-selected=true]) {
       background: var(--arc-solid); color: var(--arc-ink); border-color: #0b0b0c; box-shadow: 0 2px #0b0b0c, inset 0 1px white, inset 0 -2px #efa600;
     }
@@ -246,7 +248,21 @@
   & .arc-layer .arc-layer-head h3 { color: white }
   & .arc-layer .arc-layer-foot { justify-content: flex-end; align-items: center; gap: 10px }
   & .arc-layer .arc-layer-foot > span { margin-right: auto }
-  & .ag-options.mode-help { overflow-x: auto; & table { min-width: 590px } }
+  & .ag-options.mode-help {
+    & table { margin-top: 0 }
+    & table :is(th,td) { padding-block: 8px }
+    & table span { display: inline-block }
+    & p { display: flex; gap: 12px; font-size: 13px; font-weight: 550; line-height: 1.6; margin: 12px 0 0 }
+    & p strong { flex: none; font-weight: 900; color: var(--arc-ink) }
+    @media (max-width: 680px) {
+      & table { font-size: 12px }
+      & table :is(th,td) { padding: 6px 3px; line-height: 1.4; text-align: center; text-wrap: balance; white-space: normal }
+      & table th:first-child { width: 25% }
+      & table td span { display: block }
+      & p { display: block; font-size: 12px }
+      & p strong { margin-right: 8px }
+    }
+  }
   & .ag-options > .ag-disclose { width: 100%; margin-bottom: 8px !important }
   & :is(.ag-content,.ag-options,.ag-benefits) {
     & .table-wrap { background: transparent; border: 0; border-radius: 0; overflow: auto; max-width: 100% }
@@ -457,7 +473,7 @@
   }
   & .combined-rankings-action { margin-block: 8px; color: var(--calc-muted); font-size: 13px }
   & .combined-main-stat-table {
-    min-height: 0; max-height: none; margin-top: 0;
+    min-height: 0; max-height: none; margin-top: 0; container-type: inline-size;
     & table { counter-reset: combination; min-width: 460px; width: 100% }
     & :is(td,th):first-child { min-width: 125px; width: auto; white-space: normal; overflow-wrap: anywhere }
     & :is(td,th):not(:first-child) { width: 1%; padding-inline: 8px }
@@ -469,6 +485,24 @@
     & th { position: sticky; top: 0; z-index: 1 }
     & tr.ag-picked { background: #ffe76587; box-shadow: inset 4px 0 #f4c500 }
     & button { min-height: 26px; font-size: 12px }
+    /* 保持表格语义。组合名称独占首行，后面三列始终在同一视野内。 */
+    @container (max-width: 459px) {
+      & table, & thead, & tbody { display: block; min-width: 0; width: 100% }
+      & thead { position: sticky; top: 0; z-index: 2; background: #dedfdb }
+      & tr {
+        display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr) 84px;
+        align-items: center; padding-inline: 6px; border-bottom: 1px solid var(--arc-rule);
+      }
+      & thead th:first-child { position: absolute; clip-path: inset(50%); width: 1px; min-width: 0; height: 1px; padding: 0 }
+      & tbody td:first-child { grid-column: 1/-1; padding: 9px 4px 2px; border: 0 }
+      & tr :is(th,td):not(:first-child) {
+        width: auto; min-width: 0; padding: 5px 4px; font-size: 12px; border: 0;
+        white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+      }
+      & tr :is(th,td):nth-child(2) { text-align: left }
+      & tr th:last-child { text-align: center }
+      & .chip { width: 100%; min-height: 30px }
+    }
   }
   & .ag-content:has(.ag-trial-info) {
     display: flex; flex-direction: column; scrollbar-gutter: auto; padding-bottom: 0;
@@ -522,7 +556,7 @@
   & .chart-event-filter-head button { flex: none; margin-left: auto !important }
   & .chart-event-chip {
     background: white; border: 1px solid #acafb3; color: var(--arc-ink); border-radius: 12px;
-    &.active { border-color: #332b04; background: #ffe869 }
+    &.active { border-color: var(--arc-selected-border); background: var(--arc-selected) }
     & :is(.chart-event-name,.chart-event-kind,.chart-event-meta) { color: var(--arc-ink) }
   }
   & .ag-content .empty { color: var(--calc-muted); font-size: 14px; padding-block: 20px; margin: 0 }
@@ -540,11 +574,14 @@
     & .bar-tip__diff { color: var(--arc-yellow) }
   }
   & .bar-panel-showcase-item { background: #ffffffb0; border: 1px solid var(--arc-rule); border-radius: 10px }
-  & .bar-panel-showcase-item :is(dd,dt) { color: var(--arc-ink) }
+  & .bar-panel-showcase-item :is(dd,dt) { color: var(--arc-ink); font-size: var(--arc-label-size); line-height: 1.6; padding-block: 3px }
+  & .bar-panel-showcase-item dt { font-weight: 700 }
+  & .bar-panel-showcase-item dd { font-weight: 850; font-variant-numeric: tabular-nums }
 }
 
 .ag-library.affix-library-overlay {
-  background: #07080b99; backdrop-filter: blur(2px);
+  background: transparent; border: 0; padding: 0; max-width: none; max-height: none; width: 100%; height: 100%; margin: 0;
+  &::backdrop { background: #07080b99; backdrop-filter: blur(2px) }
   & .affix-library-modal {
     --library-line: #c1c3c7; --library-muted: #545a63; --library-field: white; --library-soft: #ecece9;
     --library-accent: #1b1c1f; --library-tint: #ffea70;
@@ -552,9 +589,9 @@
     box-shadow: 0 5px #090909, 0 20px 60px #0006; color: #17191c; font-size: 14px;
     & header { color: white; background: linear-gradient(120deg,#303236 64%,#262729 64%); border-bottom: 2px solid #101113 }
     & h2 { font-style: italic; color: white; font-weight: 900 }
-    & button.close-btn { color: white; width: 34px; height: 34px; padding: 0; border-radius: 50% }
+    & header button.close-btn { color: white !important; background: #131416; flex: none; width: 34px; height: 34px; padding: 0; border: 1px solid #797a7d; border-radius: 50% }
     & button {
-      color: white; border: 1px solid black; background: #242527; box-shadow: 0 2px #101112;
+      color: #17191c; border: 1px solid var(--arc-control-border); background: var(--arc-control); box-shadow: var(--arc-control-shadow);
       border-radius: 20px; padding: 7px 13px; font-weight: 800;
       &:is(.primary,[aria-pressed=true]) { color: #161719; background: var(--arc-solid) }
       &:hover:enabled { outline: 2px solid #fbd319 }
@@ -691,4 +728,73 @@
 @media (max-height: 580px) {
   .calc-arcade .calculator-workspace-scroll[data-section="gear"] { overflow: auto }
   .calc-arcade #damage-panel.arc-gear { min-height: 450px }
+}
+
+/* 求解前和求解后共用同一块报告区域，条件区不跟随结果高度变化。 */
+.calc-arcade #damage-panel.arc-gear {
+  & .ag-empty.ag-ready {
+    min-height: 0; align-items: start; text-align: left; overflow-wrap: anywhere;
+    gap: 8px; margin-top: var(--ag-pad); padding: 18px 20px;
+    background: #fffefaad; border-left: 4px solid #f3c408; border-radius: 3px 14px 14px 3px;
+    font-size: 14px; color: var(--arc-secondary);
+    & strong { display: flex; align-items: center; gap: 8px; font-weight: 900; font-style: italic }
+    & span { font-weight: 700 }
+    & p { margin: 0 }
+    & a { color: var(--arc-ink); text-decoration: underline 2px #d3a711; text-underline-offset: 4px; font-weight: 850 }
+  }
+  & .ag-options .main-stat-current strong { color: var(--arc-ink); background: var(--arc-selected); font-weight: 850; border-radius: 5px; padding: 2px 6px }
+  & .ag-options .sweep-main-stats .filter-label { display: inline-flex; align-items: center; gap: 6px }
+  & .ag-options .sweep-main-stats select:disabled { color: #42464d; opacity: 1; -webkit-text-fill-color: currentColor }
+  & .ag-inspect .ag-combo-hint { flex: 1 1 12em; min-width: 0; color: var(--arc-secondary); font-size: var(--arc-caption-size) }
+  & .ag-options .event-affix-impact table:has(.ag-impact-event) {
+    min-width: 0; width: 100%;
+    & :is(td,th):first-child { white-space: normal; overflow-wrap: anywhere; min-width: 8em }
+    & :is(td,th):nth-child(2), & :is(td,th):nth-child(3) { text-align: right; font-variant-numeric: tabular-nums }
+    & :is(td,th):last-child { text-align: center }
+  }
+  & .chart-event-picker-toolbar { min-height: 34px }
+  & .chart-event-chip { position: relative; padding-right: 30px; text-align: left }
+  & .chart-event-chip::after { content: ''; position: absolute; top: 9px; right: 8px; border-radius: 4px;
+    display: grid; place-items: center; width: 15px; height: 15px; line-height: 1; border: 1px solid #95989b; background: white }
+  & .chart-event-chip.active::after { content: '✓'; background: #27292c; color: var(--arc-yellow); border-color: #27292c; font-weight: 900 }
+  & .arc-layer .ranking-slot-filter-row .chip[aria-pressed] {
+    box-shadow: var(--arc-control-shadow); font-size: var(--arc-label-size);
+    &::before { content: '✓'; visibility: hidden; font-weight: 950 }
+    &[aria-pressed=true] { border-color: var(--arc-selected-border); background: var(--arc-selected); color: var(--arc-ink) }
+    &[aria-pressed=true]::before { visibility: visible }
+  }
+  & .arc-layer.ag-advanced[data-kind=sheet] { width: min(710px,96vw) }
+}
+.ag-library.affix-library-overlay .affix-library-modal {
+  & header { flex: none; padding-block: 12px }
+  & header h2 { font-size: var(--arc-heading-size) }
+  & nav { flex: none; padding: 10px 16px; gap: 6px; background: #e8e8e4 }
+  & .content { scrollbar-gutter: stable; overscroll-behavior: contain }
+  @media (max-width: 600px) {
+    & header { padding: 9px; gap: 6px }
+    & header h2 { font-size: 15px; flex: none }
+    & .libraries { gap: 4px }
+    & .libraries button { font-size: 12px; padding-inline: 8px }
+    & nav { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 8px 10px }
+    & nav button { white-space: nowrap; padding: 7px 0 }
+  }
+}
+/* 统计与配装共用的求解参数表单。 */
+.calc-arcade :is(#damage-panel.arc-gear, #flow-records .fixed-comparison) .arc-layer .arc-search-fields {
+  & .modal-body { padding: 0; overflow: visible; gap: 14px }
+  & .modal-body h3 { font-size: var(--arc-heading-size); font-weight: 900; font-style: italic; margin: 0; color: var(--arc-ink) }
+  & .field-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(165px,100%),1fr)); gap: 12px }
+  & .field-grid .field { font-size: var(--arc-label-size); font-weight: 750; color: var(--arc-ink); gap: 5px; margin: 0; min-width: 0 }
+  & .field-grid .field input[type="number"] {
+    width: 100%; max-width: none; height: 37px; padding: 6px 12px; background: var(--arc-control);
+    border: 1px solid var(--arc-control-border); border-radius: 12px; color: var(--arc-ink);
+    font-size: 14px; font-weight: 750; box-shadow: none;
+  }
+  & .field-grid .field .field-input-with-suffix:has(.field-suffix) input[type="number"] { padding-right: 34px }
+  & .field-suffix { color: #44474a; right: 13px; font-weight: 900 }
+  & .modal-body section + section { border-top: 1px solid var(--arc-rule); padding-top: 12px }
+  @media (max-width: 480px) {
+    & .field-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px }
+    & .field-grid .field { white-space: normal }
+  }
 }

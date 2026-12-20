@@ -128,7 +128,7 @@ assertNoStale('count 变化不影响缓存正确性', (target) => { target.count
 assertNoStale('coords 变化不影响缓存正确性', (target) => { target.coords = [...target.coords, { category: 'dodge', subcategoryId: null }] })
 assertNoStale('isFollowUp 变化不影响缓存正确性', (target) => { target.isFollowUp = !target.isFollowUp })
 assertNoStale('directSubKind 变化不影响缓存正确性', (target) => { target.directSubKind = 'pierce' })
-assertNoStale('multOverrides 变化不影响缓存正确性', (target) => { target.multOverrides = { ...(target.multOverrides ?? {}), directDmgMult: 150 } })
+assertNoStale('multOverrides 变化不影响缓存正确性', (target) => { target.multOverrides = { ...target.multOverrides, directDmgMult: 150 } })
 assertNoStale('buffOverride 变化不影响缓存正确性', (target) => { target.buffOverride = { disabledEffectIds: ['team-bonus'] } })
 
 console.log('[4] 反向验证：内容不变时必须命中缓存（否则每次都在白算）')

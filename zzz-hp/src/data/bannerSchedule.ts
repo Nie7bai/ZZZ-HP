@@ -438,7 +438,6 @@ export interface BannerSpan {
 }
 
 const BANNER_DATE_PATTERN = /^(\d{4})[-.](\d{1,2})[-.](\d{1,2})$/
-const DAY_MS = 24 * 60 * 60 * 1000
 
 /** 归一到 YYYY-MM-DD；无法识别时返回 null */
 export function normalizeBannerDate(value?: string | null): string | null {

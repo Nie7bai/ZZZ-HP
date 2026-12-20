@@ -12,7 +12,6 @@ import { createPinia } from 'pinia'
 import { mountVueSetup } from './_vueSetupHarness.mjs'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
-import { testAgent } from './_effectPipelineHarness.mjs'
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import {
   buildHitEvalFingerprint,

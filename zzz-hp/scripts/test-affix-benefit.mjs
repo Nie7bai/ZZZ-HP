@@ -328,21 +328,19 @@ console.log('\n[4.1] 条目贡献的折算口径')
 // ---------- 5. 词条库启用状态 ----------
 console.log('\n[5] 词条库启用/禁用')
 const state = createDefaultAffixLibraryState()
-const resolved = resolveAffixLibrary(state)
-const presetEnabled = createPresetAffixLibraryEntries().filter((e) => e.enabledByDefault)
-check(
-  `默认参与 = 预设里默认启用的条数（${presetEnabled.length}）`,
-  resolved.length === presetEnabled.length,
-  `实际 ${resolved.length}`,
-)
-const disabled = setAffixLibraryEntryEnabled(state, 'substat:critRate', false)
-check('禁用暴击率后少 1 条', resolveAffixLibrary(disabled).length === resolved.length - 1,
-  `实际 ${resolveAffixLibrary(disabled).length}`)
+const enabledIds = state => resolveAffixLibrary(state).map(entry => entry.id).sort()
+const presetIds = createPresetAffixLibraryEntries().filter(entry => entry.enabledByDefault).map(entry => entry.id).sort()
+const resolved = enabledIds(state)
+check('默认启用的词条数量和 ID 与预设逐项一致', JSON.stringify(resolved) === JSON.stringify(presetIds))
+const disabled = enabledIds(setAffixLibraryEntryEnabled(state, 'substat:critRate', false))
+check('禁用暴击率只移除对应词条，其余 ID 保持一致',
+  disabled.length === resolved.length - 1 &&
+    JSON.stringify(disabled) === JSON.stringify(resolved.filter(id => id !== 'substat:critRate')))
 
 // ---------- 6. 词条库整改验收（每档可覆盖 / 单位 / 类型合并 / 迁移 / 柱图不变） ----------
 console.log('\n[6] 词条库整改验收')
 {
-  const { updateAffixLibraryEntry, isAffixLibraryEntryEnabled } = await import(
+  const { updateAffixLibraryEntry } = await import(
     '../src/utils/affixLibrary.ts'
   )
   const state0 = createDefaultAffixLibraryState()

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, provide, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import {
@@ -31,6 +31,8 @@ import {
   type NanokaPendingSkillTarget,
   type NanokaRulesTable,
 } from '@/api/nanokaBuffs'
+import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
+import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useMaskClose } from '@/composables/useMaskClose'
@@ -40,6 +42,7 @@ import { availableForPrefill, prefillRows, stalePrefill } from '@/utils/nanokaBu
 import { predictionIdentity, reconcileKeywords, type LinkedKeyword } from '@/utils/nanokaBuffSource'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
 import AdminBuffSkillTargets from '@/components/admin/calculator/AdminBuffSkillTargets.vue'
+import NanokaSkillTypePicker from './NanokaSkillTypePicker.vue'
 import AgentFuzzySelect from '@/components/admin/calculator/AgentFuzzySelect.vue'
 import type { BuffEffect, BuffEffectBlock, BuffSkillTarget } from '@/types/calculator'
 import { BUFF_APPLY_TARGET_LABELS } from '@/types/calculator'
@@ -70,7 +73,7 @@ const NANOKA_NETWORK_HINT =
 const UNABLE = '无法提取'
 const NONE = '无'
 
-type Page = 'stage1' | 'stage2'
+type Page = 'catalog' | 'stage1' | 'stage2'
 
 /** 一条「关键字 ↔ 增益」行（一对一；两页共用同一份状态） */
 interface KeywordRow extends LinkedKeyword {
@@ -106,8 +109,6 @@ interface KeywordRow extends LinkedKeyword {
   dropReason: string
   unableSlots: string[]
   skillDesc: NanokaBuffItem['skillDesc']
-  /** 面板状态（不入库） */
-  detailOpen: boolean
   /** 阶段二：是否加入（默认加入；取消勾选 → 标灰、不参与写入准备） */
   included: boolean
   keywordDirty: boolean
@@ -132,7 +133,8 @@ const kind = ref<NanokaBuffKind>('agent')
 const selectedId = ref('')
 const localSelectorId = useId()
 
-const page = ref<Page>('stage1')
+provide('adminSkillTypePicker', NanokaSkillTypePicker)
+const page = ref<Page>('catalog')
 const meta = ref<NanokaExtractorMeta | null>(null)
 const items = ref<NanokaBuffItem[]>([])
 const rows = ref<KeywordRow[]>([])
@@ -161,25 +163,21 @@ const confirmVisible = ref(false)
 
 const kindLabel = computed(() => (kind.value === 'agent' ? '角色' : '音擎'))
 
-interface LocalOption {
-  id: string
-  name: string
-  meta: string
-}
-
-const localOptions = computed<LocalOption[]>(() => {
-  if (kind.value === 'agent') {
-    return agents.value.map((agent) => ({
-      id: agent.id,
-      name: agent.name,
-      meta: [agent.element, agent.profession].filter(Boolean).join(' · '),
-    }))
-  }
-  return wengines.value.map((wengine) => ({
-    id: wengine.id,
-    name: wengine.name,
-    meta: [wengine.rarity, wengine.profession].filter(Boolean).join(' · '),
-  }))
+// 目录、搜索和空增益名单共用一份本地计数，备注不算增益。
+const localOptions = computed(() => {
+  const docs = kind.value === 'agent' ? agents.value : wengines.value
+  return docs.map(doc => {
+    const isAgent = 'mindscapeBuffs' in doc
+    const containers = isAgent ? doc.mindscapeBuffs : [doc.fixedBuffs, ...doc.refinementBuffs]
+    const element = isAgent ? doc.element : ''
+    const rarity = isAgent ? null : doc.rarity
+    const profession = doc.profession ?? ''
+    return {
+      id: doc.id, name: doc.name, profession, element, rarity, avatar: doc.avatar_image,
+      meta: [element, rarity, profession].filter(Boolean).join(' · '),
+      effectCount: containers.reduce((sum, container) => sum + countLocalEffects(container), 0),
+    }
+  })
 })
 
 const selectedLocal = computed(
@@ -321,10 +319,22 @@ function displaySlotValue(slotId: string, value: unknown): string {
 
 function formatKeywordSummary(row: KeywordRow): string {
   const { stat, action, value, unit } = row.slots
-  const valueSummary = action === '转化'
-    ? '转模'
-    : `数值=${value ?? ''}${unit === NONE ? '' : unit ?? ''}`
-  return `属性=${displaySlotValue('stat', stat)} · 动作=${action ?? ''} · ${valueSummary}`
+  const amount = isEmptySlotValue(value) ? '' : `${value}${unit === NONE ? '' : unit ?? ''}`
+  const change = action === '转化' ? '转模' : [action, amount].filter(part => !isEmptySlotValue(part)).join(' ')
+  return [displaySlotValue('stat', stat), change].filter(Boolean).join(' · ')
+}
+
+function sourceTitle(item: NanokaBuffItem) {
+  const title = item.title?.trim()
+  if (!title || title.startsWith(item.slotLabel)) return title || item.slotLabel
+  return `${item.slotLabel} · ${title}`
+}
+
+function landingTitle({ container, index, label }: NonNullable<NanokaBuffItem['landing']>) {
+  if (container === 'fixedBuffs') return '基础效果'
+  if (container === 'refinementBuffs' && index !== null) return `精炼 ${index + 1}`
+  if (container === 'mindscapeBuffs' && index !== null) return index ? `影画 ${index}` : '0 影（核心被动 / 额外能力）'
+  return label
 }
 
 /** 该槽位是不是「无值」（`无` / 空）——`无` 默认隐藏（v3.1） */
@@ -442,7 +452,7 @@ function slotEntries(row: KeywordRow): SlotEntry[] {
     ...buckets.unable.map((entry) => ({ ...entry, hidden: false })),
     ...buckets.visible.map((entry) => ({ ...entry, hidden: false })),
   ]
-  if (row.detailOpen) {
+  if (detailKey.value === row.key) {
     entries.push(...buckets.hidden.map((entry) => ({ ...entry, hidden: true })))
   }
   return entries
@@ -507,10 +517,6 @@ const keywordOverview = computed(() => {
   }))
 })
 
-const firstKeywordSentenceIndex = computed(() =>
-  keywordOverview.value.find((sentence) => sentence.keywordCount > 0)?.sentenceIndex,
-)
-
 const comparisonKeywordRows = computed(() => {
   const dialog = sourceDialog.value
   return dialog?.view === 'comparison'
@@ -544,6 +550,7 @@ const rules = ref<NanokaRulesTable | null>(null)
 const rulesMessage = ref('')
 
 async function openRules() {
+  rulesQuery.value = ''
   rulesVisible.value = true
   if (rules.value || rulesLoading.value) return
   rulesLoading.value = true
@@ -575,66 +582,33 @@ function countLocalEffects(container: unknown): number {
   )
 }
 
-const localEmptyTargets = computed<NanokaEmptyTarget[]>(() => {
-  if (kind.value === 'wengine') {
-    return wengines.value
-      .map((doc) => {
-        const items = (doc as { refinementBuffs?: unknown[] }).refinementBuffs ?? []
-        const count =
-          countLocalEffects((doc as { fixedBuffs?: unknown }).fixedBuffs) +
-          items.reduce<number>((total, container) => total + countLocalEffects(container), 0)
-        return {
-          id: String(doc.id),
-          name: String(doc.name ?? ''),
-          element: '',
-          profession: String((doc as { profession?: string }).profession ?? ''),
-          rarity: (doc as { rarity?: string | number }).rarity ?? null,
-          effectCount: count,
-        }
-      })
-      .filter((row) => row.effectCount === 0)
-  }
-  return agents.value
-    .map((doc) => {
-      const items = (doc as { mindscapeBuffs?: unknown[] }).mindscapeBuffs ?? []
-      const count = items.reduce<number>((total, container) => total + countLocalEffects(container), 0)
-      return {
-        id: String(doc.id),
-        name: String(doc.name ?? ''),
-        element: String((doc as { element?: string }).element ?? ''),
-        profession: String((doc as { profession?: string }).profession ?? ''),
-        rarity: null,
-        effectCount: count,
-      }
-    })
-    .filter((row) => row.effectCount === 0)
-})
+const localEmptyTargets = computed(() => localOptions.value.filter(doc => !doc.effectCount))
 
 const emptyButtonLabel = computed(() => {
   if (emptyLoading.value) return '查询中…'
   const count = (emptyData.value?.empty ?? localEmptyTargets.value).length
-  return `列出 0 增益的${kindLabel.value}（${count}）`
+  return `0 增益${kindLabel.value}（${count}）`
 })
 
-const emptyRows = computed(() => {
-  const list = emptyData.value?.empty ?? localEmptyTargets.value
+function matchesTarget(row: { name: string; id: string }) {
   const query = emptyQuery.value.trim().toLowerCase()
-  if (!query) return list
-  return list.filter(
-    (row) => row.name.toLowerCase().includes(query) || row.id.toLowerCase().includes(query),
-  )
-})
+  return !query || row.name.toLowerCase().includes(query) || row.id.toLowerCase().includes(query)
+}
 
-const emptyFewRows = computed(() => emptyData.value?.few ?? [])
+const emptyRows = computed(() => (emptyData.value?.empty ?? localEmptyTargets.value).filter(matchesTarget))
+const emptyFewRows = computed(() => (emptyData.value?.few ?? []).filter(matchesTarget))
 
 /** 拉一次 0 增益列表（**只读**；每次打开都重新查，处理完（写入后）的条目自然会消失） */
 async function loadEmptyTargets() {
+  const requestedKind = kind.value
   emptyLoading.value = true
   try {
-    const { result, message: serverMessage } = await fetchNanokaEmptyTargets(kind.value)
+    const { result, message: serverMessage } = await fetchNanokaEmptyTargets(requestedKind)
+    if (kind.value !== requestedKind) return
     emptyData.value = result
     emptyMessage.value = serverMessage
   } catch (err) {
+    if (kind.value !== requestedKind) return
     // 后端不可用时退回本地口径（同一规则，界面照常能用）
     emptyData.value = null
     emptyMessage.value = `${describeError(err)}（已退回本地口径：${localEmptyTargets.value.length} 条）`
@@ -653,12 +627,11 @@ async function openEmptyTargets() {
 function pickEmptyTarget(row: NanokaEmptyTarget) {
   selectedId.value = row.id
   emptyVisible.value = false
-  messageKind.value = 'ok'
-  message.value = `已选中${kindLabel.value}「${row.name}」（ID ${row.id}）—— 现在可以直接点 [抓取增益]`
 }
 
 function closeSourceDialog() {
   sourceDialog.value = null
+  auxiliary.value = null
 }
 
 // 遮罩点击关闭：只有「按下 + 松开都在遮罩上」才关，拖选文字出界松手不误关。
@@ -805,7 +778,6 @@ function toRow(effect: NanokaKeywordEffect, item: NanokaBuffItem): KeywordRow {
     dropReason: effect.dropReason,
     unableSlots: [...(effect.unableSlots ?? [])],
     skillDesc: item.skillDesc,
-    detailOpen: false,
     // 默认全部加入（可写条目全勾选）；用户可在阶段二把不想加入的去掉
     included: true,
     keywordDirty: false,
@@ -880,6 +852,8 @@ function applyExtractResult(result: NanokaExtractResult) {
     draftSlots.value = saved.slots
     parked.delete(owner.value)
   }
+  selectedSentence.value = ''
+  if (sentenceList.value) sentenceList.value.scrollTop = 0
   items.value = result.items
   meta.value = result.meta
   localName.value = result.localName
@@ -896,7 +870,7 @@ function applyExtractResult(result: NanokaExtractResult) {
     draftSlots.value = createNanokaBuffDraft(kind.value, rows.value)
   }
   activeDraftSlot.value = kind.value === 'agent' ? '0' : 'fixed'
-  page.value = 'stage1'
+  page.value = items.value.length ? 'stage1' : 'catalog'
   writePlan.value = null
   writeMessage.value = ''
 }
@@ -913,7 +887,7 @@ function resetAll() {
   nanokaId.value = ''
   writePlan.value = null
   writeMessage.value = ''
-  page.value = 'stage1'
+  page.value = 'catalog'
   message.value = ''
   statusLine.value = ''
 }
@@ -1115,7 +1089,9 @@ async function fetchAndExtract() {
   }
 }
 
-function onKindChange() {
+function switchKind(next: NanokaBuffKind) {
+  if (kind.value === next || busy.value) return
+  kind.value = next
   selectedId.value = ''
   indexMap = {}
   indexKind = ''
@@ -1387,6 +1363,7 @@ function removeMulti(row: KeywordRow, slotId: string, index: number) {
 
 function removeRow(row: KeywordRow) {
   removedPredictions.add(row.identity)
+  if (detailKey.value === row.key) toggleDetail('')
   rows.value = rows.value.filter((entry) => entry.key !== row.key)
   for (const blocks of Object.values(draftSlots.value)) {
     for (const block of blocks) block.effects = block.effects.filter((effect) => effect.origin !== row.key)
@@ -1500,6 +1477,11 @@ async function runParse() {
  */
 async function switchPage(next: Page) {
   page.value = next
+  if (next === 'catalog') {
+    await nextTick()
+    revealSelection(catalogList.value, '[aria-pressed="true"]')
+    return
+  }
   if (next !== 'stage2') return
   if (rows.value.some((row) => row.keywordDirty)) await runParse()
 }
@@ -1680,7 +1662,7 @@ const confirmMessage = computed(() => {
     .filter((detail) => detail.ok)
     .map(
       (detail) =>
-        `${detail.container}[${detail.containerIndex ?? '-'}] · 块「${detail.blockName ?? ''}」：新增 ${detail.added} / 重复跳过 ${detail.duplicates}`,
+        `${writeDestination(detail)} · 块「${detail.blockName ?? ''}」：新增 ${detail.added} / 重复跳过 ${detail.duplicates}`,
     )
   const skills = plan.skillDescs.map(
     (item) =>
@@ -1691,572 +1673,719 @@ const confirmMessage = computed(() => {
     .join('\n')
 })
 
-const canWrite = computed(() => !busy.value && !rows.value.some((row) => row.keywordDirty) && buildApplyRows().length > 0)
+const canWrite = computed(() => !busy.value && !rows.value.some((row) => row.keywordDirty) && applyCount.value > 0)
 
-const wasteOpen = ref(true)
+function writeDestination({ container, containerIndex }: { container: string; containerIndex: number | null }) {
+  return landingTitle({ container, index: containerIndex, label: containerIndex === null ? container : `${container}[${containerIndex}]` })
+}
+
 const wasteCount = computed(() =>
   wasteBlocks.value.reduce((total, block) => total + block.wasteSentences.length, 0),
 )
+
+// 只记录查阅位置。提取、重解析和写入仍处理全部来源，不受当前句影响。
+const profession = ref('')
+const professions = computed(() => [...new Set(localOptions.value.map(option => option.profession).filter(Boolean))])
+const catalog = computed(() => localOptions.value.filter(option => !profession.value || option.profession === profession.value))
+const selectedSentence = ref('')
+const detailKey = ref('')
+const sentenceList = ref<HTMLElement>()
+const keywordList = ref<HTMLElement>()
+const originalText = ref<HTMLElement>()
+const catalogList = ref<HTMLElement>()
+let keywordTop = 0
+
+const review = computed(() => visibleItems.value.flatMap(item =>
+  keywordSentences(item).map((sentence, index) => {
+    const entries = rowsForSentence(item.slot, sentence.sentenceIndex)
+    const attention = entries.some(row => !row.anchors.ok || row.blocked || row.conflicts.length
+      || row.unableSlots.some(isHardUnable))
+    return {
+      item, sentence, entries, attention, first: index === 0,
+      id: item.slot + '/' + sentence.sentenceIndex,
+    }
+  }),
+))
+const currentIndex = computed(() => Math.max(0, review.value.findIndex(line => line.id === selectedSentence.value)))
+const current = computed(() => review.value[currentIndex.value])
+const activeItem = computed(() => current.value?.item)
+const activeSentence = computed(() => current.value?.sentence)
+const needsReview = computed(() => review.value.filter(line => line.attention))
+const applyCount = computed(() => buildApplyRows().length)
+
+function revealSelection(list: HTMLElement | undefined, selector: string) {
+  const button = list?.querySelector(selector)
+  if (!list || !button) return
+  const area = list.getBoundingClientRect()
+  const target = button.getBoundingClientRect()
+  if (target.top < area.top || target.bottom > area.bottom) {
+    list.scrollTop += target.top - area.top - (list.clientHeight - target.height) / 2
+  }
+}
+
+watch(selectedId, (id) => {
+  if (profession.value && !catalog.value.some(option => option.id === id)) profession.value = ''
+  void nextTick(() => revealSelection(catalogList.value, '[aria-pressed="true"]'))
+})
+
+function goToSentence(index: number) {
+  const line = review.value[index]
+  if (!line) return
+  selectedSentence.value = line.id
+  detailKey.value = ''
+  void nextTick(() => revealSelection(sentenceList.value, '[aria-current="true"]'))
+}
+
+function nextIssue() {
+  const later = review.value.findIndex((line, index) => index > currentIndex.value && line.attention)
+  goToSentence(later < 0 ? review.value.findIndex(line => line.attention) : later)
+}
+
+function toggleDetail(key: string) {
+  if (key) keywordTop = keywordList.value?.scrollTop ?? 0
+  detailKey.value = key
+  void nextTick(() => {
+    if (keywordList.value) keywordList.value.scrollTop = key ? 0 : keywordTop
+  })
+}
+
+watch(() => current.value?.sentence, () => {
+  detailKey.value = ''
+  if (keywordList.value) keywordList.value.scrollTop = 0
+  if (originalText.value) originalText.value.scrollTop = 0
+})
+watch([kind, profession], () => {
+  if (catalogList.value) catalogList.value.scrollTop = 0
+})
+watch(kind, () => {
+  profession.value = ''
+  emptyData.value = null
+  emptyMessage.value = ''
+})
+
+// 原生 dialog 负责焦点约束和返回，按下与抬起都在遮罩上才关闭。
+const vNbfModal = {
+  mounted: (el: HTMLDialogElement) => el.showModal(),
+  beforeUnmount: (el: HTMLDialogElement) => el.close(),
+}
+const auxiliary = ref<'learning' | 'waste' | 'conflicts' | 'plan' | 'status' | null>(null)
+const auxiliaryTitle = computed(() => {
+  if (auxiliary.value === 'learning') return '增益学习与复核'
+  if (auxiliary.value === 'waste') return '废原文'
+  if (auxiliary.value === 'conflicts') return '解析校对'
+  if (auxiliary.value === 'plan') return writePlan.value?.dryRun ? '写入预览' : '写入结果'
+  return '操作信息'
+})
+const statusText = computed(() => {
+  if (busy.value) {
+    if (fetching.value || extracting.value) return statusLine.value || '正在抓取 Nanoka 资料…'
+    if (simplifying.value) return '正在化简关键字…'
+    if (parsing.value) return '正在按修改后的关键字解析…'
+    return '正在处理写入请求…'
+  }
+  if (messageKind.value === 'err' && message.value) return message.value
+  if (page.value === 'catalog' && items.value.length) return '当前草稿已保留，切回校对或编辑即可继续。更换对象或重新抓取会重置草稿。'
+  if (message.value) return message.value
+  if (items.value.length) return statusLine.value
+  if (selectedLocal.value) return '已选中' + kindLabel.value + '「' + selectedLocal.value.name + '」，点击「抓取增益」开始校对'
+  return '选择本地' + kindLabel.value + '后点击「抓取增益」，确认写入前不会修改增益库'
+})
+
+const rulesQuery = ref('')
+const ruleGroups = computed(() => {
+  const query = rulesQuery.value.trim().toLowerCase()
+  const groups = rules.value?.groups ?? []
+  if (!query) return groups
+  return groups.map(group => ({
+    ...group,
+    items: group.items.filter(rule => [group.title, rule.game, rule.slot, rule.field, rule.note]
+      .some(value => value?.toLowerCase().includes(query))),
+  })).filter(group => group.items.length)
+})
 </script>
 
 <template>
-  <section class="editor-panel nanoka-buff-panel">
-    <header class="panel-header">
-      <h2 class="panel-title">nanoka 增益（关键字 → 增益块）</h2>
-      <p class="panel-desc">
-        阶段一：校对原文与关键字。阶段二：按效果块编辑实际增益，录入方式与正式增益库一致。
-        抓取在浏览器里做，写入只在点「确认写入」时发生；`无法提取` 是槽位级标记，废原文整条不入库。
-      </p>
+  <section class="nanoka-buff-panel" aria-label="Nanoka 增益">
+    <header class="nbf-top">
+      <h2><i><ArcadeIcon name="buff" :size="23" /></i>Nanoka 增益</h2>
+      <nav class="nbf-page-tabs" aria-label="增益录入阶段">
+        <button type="button" :aria-pressed="page === 'catalog'" @click="switchPage('catalog')">
+          <ArcadeIcon name="grid" :size="16" />本地目录
+        </button>
+        <button type="button" :aria-pressed="page === 'stage1'" :disabled="!items.length" @click="switchPage('stage1')">
+          <em>01</em> 关键字校对
+        </button>
+        <button type="button" :aria-pressed="page === 'stage2'" :disabled="!items.length"
+          @click="switchPage('stage2')"><em>02</em> 增益编辑</button>
+      </nav>
+      <button type="button" class="nbf-guide" @click="openRules"><ArcadeIcon name="book" :size="18" />解析规则</button>
     </header>
 
     <div class="nbf-toolbar">
       <div class="nbf-kind-tabs">
-        <button
-          type="button"
-          class="nbf-tab"
-          :disabled="busy"
-          :class="{ active: kind === 'agent' }"
-          @click="kind = 'agent'; onKindChange()"
-        >
-          角色
-        </button>
-        <button
-          type="button"
-          class="nbf-tab"
-          :disabled="busy"
-          :class="{ active: kind === 'wengine' }"
-          @click="kind = 'wengine'; onKindChange()"
-        >
-          音擎
-        </button>
+        <button v-for="(label, id) in { agent: '角色', wengine: '音擎' }" :key="id" type="button"
+          :disabled="busy" :aria-pressed="kind === id" @click="switchKind(id)">{{ label }}</button>
       </div>
-      <div class="field nbf-field nbf-field-wide">
-        <label class="field-label" :for="localSelectorId">本地{{ kindLabel }}</label>
-        <AgentFuzzySelect
-          :key="kind"
-          v-model="selectedId"
-          :agents="localOptions"
-          :input-id="localSelectorId"
-          empty-label="请选择…"
-          placeholder="输入名称或 ID…"
-          :no-match-label="`无匹配${kindLabel}`"
-          :disabled="busy"
-        />
+      <div class="nbf-selector">
+        <label :for="localSelectorId">本地{{ kindLabel }}</label>
+        <AgentFuzzySelect :key="kind" v-model="selectedId" :agents="localOptions" :input-id="localSelectorId"
+          :empty-label="'搜索' + kindLabel + '名称或 ID'" placeholder="输入名称或 ID" :no-match-label="'无匹配' + kindLabel" :disabled="busy" />
       </div>
-      <button type="button" class="primary-btn" :disabled="busy || !selectedId" @click="fetchAndExtract">
-        {{ fetching ? '抓取中…' : extracting ? '抽取中…' : '抓取增益' }}
+      <button type="button" class="nbf-fetch" :class="{ 'is-secondary': page === 'stage2' }" :disabled="busy || !selectedId" @click="fetchAndExtract">
+        <ArcadeIcon name="swap" :size="16" />{{ fetching ? '抓取中…' : extracting ? '抽取中…' : '抓取增益' }}
       </button>
-      <!-- 「找空活干」：列出 0 增益的目标，点一项直接选中（不自动抓取，避免误触） -->
-      <button
-        type="button"
-        class="secondary-btn nbf-empty-btn"
-        :disabled="emptyLoading"
-        @click="openEmptyTargets"
-      >
+      <button type="button" class="nbf-empty-btn" :disabled="busy || emptyLoading" @click="openEmptyTargets">
         {{ emptyButtonLabel }}
       </button>
-      <button type="button" class="secondary-btn" @click="openRules">解析规则</button>
-    </div>
-
-    <div v-if="items.length" class="nbf-toolbar">
-      <button type="button" class="secondary-btn" :disabled="busy" @click="prefill">按已启用规则补齐漏提</button>
-      <span v-if="filling">正在核对本批原文…</span>
-    </div>
-    <div v-for="row in byLearning" :key="'auto-' + row.key">
-      已验证预填 · {{ row.itemSlotLabel }} · {{ row.sentence }} · {{ row.learning?.terms.join(' → ') }}
-      · 版本 {{ row.learning?.version.slice(0, 10) }}
-      <button type="button" class="nbf-mini-btn" :disabled="busy" @click="manualReview(row)">核实后转为手动</button>
-      <button type="button" class="nbf-mini-btn" :disabled="busy" @click="removeRow(row)">移除预填</button>
-    </div>
-    <NanokaBuffLearning :key="kind + '/' + selectedId" :kind="kind" :owner-id="selectedId"
-      :name="localName || selectedLocal?.name || ''" :items="items" :rows="rows" :draft="draftSlots"
-      :busy="busy" @reject="(key) => { const row = rows.find((r) => r.key === key); if (row) removeRow(row) }" />
-    <div v-for="row in rows.filter((r) => r.needsReview)" :key="row.key" class="form-error">
-      原文有变化或对应不唯一，旧效果已暂停录入。{{ row.sentence }}
-      <button type="button" class="nbf-mini-btn" @click="row.needsReview = false; row.blocked = false; row.keywordDirty = false">保留手动效果</button>
-      <button type="button" class="nbf-mini-btn" @click="removeRow(row)">移除旧效果</button>
-    </div>
-    <p v-if="statusLine" class="nbf-status">{{ statusLine }}</p>
-    <p v-if="message" :class="messageKind === 'ok' ? 'form-success' : 'form-error'">{{ message }}</p>
-
-    <div v-if="items.length" class="nbf-page-tabs">
-      <button
-        type="button"
-        class="nbf-tab"
-        :class="{ active: page === 'stage1' }"
-        @click="switchPage('stage1')"
-      >
-        阶段一 · 原文 → 关键字
-      </button>
-      <button
-        type="button"
-        class="nbf-tab"
-        :class="{ active: page === 'stage2' }"
-        @click="switchPage('stage2')"
-      >
-        阶段二 · 关键字 → 增益
-      </button>
-      <span class="nbf-count">
-        关键字 {{ rows.length }} 条 · 待录入 {{ buildApplyRows().length }} 条 ·
-        废句 {{ wasteCount }} 句（{{ wasteBlocks.length }} 个有增益的块）
-      </span>
-    </div>
-
-    <!-- ============================================================ 阶段一 -->
-    <div v-show="page === 'stage1'" class="nbf-stage">
-      <header class="nbf-stage-head">
-        <h3>阶段一 · 原文 → 关键字</h3>
-        <div class="nbf-stage-actions">
-          <button
-            type="button"
-            class="secondary-btn"
-            :disabled="busy || !items.length"
-            @click="simplifyAll"
-          >
-            {{ simplifying ? '化简中…' : '全部化简' }}
+      <div class="nbf-actions">
+        <template v-if="page !== 'stage2'">
+          <button type="button" :disabled="page === 'catalog' || busy" @click="auxiliary = 'waste'">废原文 {{ wasteCount }}</button>
+          <button type="button" :disabled="page === 'catalog' || busy" @click="simplifyAll">{{ simplifying ? '化简中…' : '全部化简' }}</button>
+        </template>
+        <template v-else>
+          <button type="button" :class="{ 'nbf-warning': conflictRows.length }" :disabled="!conflictRows.length"
+            @click="auxiliary = 'conflicts'">解析校对 {{ conflictRows.length }}</button>
+          <button type="button" class="nbf-fetch" :disabled="!canWrite" @click="runApply(true)">
+            {{ writing ? '处理中…' : '预览写入' }}
           </button>
+        </template>
+      </div>
+    </div>
+
+    <section v-if="page === 'catalog'" class="nbf-card nbf-catalog">
+      <header class="nbf-card-head">
+        <h3><ArcadeIcon name="grid" :size="18" />本地{{ kindLabel }}<span class="nbf-number">{{ catalog.length }}</span></h3>
+        <div class="nbf-professions">
+          <button v-for="value in ['', ...professions]" :key="value" type="button" :aria-pressed="profession === value"
+            @click="profession = profession === value ? '' : value">{{ value || '全部' }}</button>
         </div>
       </header>
+      <div ref="catalogList" class="nbf-catalog-list nbf-scroll">
+        <button v-for="option in catalog" :key="option.id" type="button" class="nbf-object" :disabled="busy"
+          :title="option.name + ' · ' + option.id" :aria-pressed="option.id === selectedId" @click="selectedId = option.id">
+          <CalculatorAvatar :name="option.name" :avatar-image="option.avatar" />
+          <span><strong>{{ option.name }}</strong><small>{{ option.meta }}</small></span>
+          <b :class="{ 'is-zero': !option.effectCount }">{{ option.effectCount }} 条</b>
+        </button>
+        <p v-if="!catalog.length" class="empty-hint">暂无匹配的{{ kindLabel }}</p>
+      </div>
+    </section>
 
-      <!-- 一句原文 ↔ 该句的关键字：按句配对（v3.24）。抽不出关键字的句子不进这里，只在底部废原文区 -->
-      <p v-if="!items.length" class="empty-hint">还没有抽取结果：先选本地记录 → [抓取增益]。</p>
-      <p v-else-if="!visibleItems.length" class="empty-hint">
-        这次抽取没有任何句子产出关键字（全部进了底部「废原文」）。
-      </p>
-      <article v-for="item in visibleItems" :key="item.slot" class="nbf-item">
-        <header class="nbf-item-head">
-          <span class="nbf-chip">{{ item.slotLabel }}</span>
-          <span class="nbf-item-title">{{ item.title }}</span>
-          <span class="nbf-badge nbf-badge-ok">有增益 {{ keywordSentences(item).length }} 句</span>
-          <span v-if="item.landing" class="nbf-sub">写入槽位：{{ item.landing.label }}</span>
-          <button type="button" class="nbf-mini-btn" @click="sourceDialog = { view: 'keywords', item }">
-            {{ sourceDialogTitles.keywords }}
-          </button>
-          <button type="button" class="nbf-mini-btn" @click="sourceDialog = { view: 'original', item }">
-            {{ sourceDialogTitles.original }}
-          </button>
-          <button type="button" class="nbf-mini-btn" :disabled="busy" @click="simplifyOne(item.slot)">
-            化简
-          </button>
+    <div v-if="items.length" v-show="page === 'stage1'" class="nbf-review">
+      <aside class="nbf-card nbf-directory">
+        <header class="nbf-card-head">
+          <h3><ArcadeIcon name="list" :size="18" />原句<span class="nbf-number">{{ review.length }}</span></h3>
+          <button type="button" :disabled="!needsReview.length" :class="{ 'nbf-warning': needsReview.length }"
+            title="定位下一条待核对的原句" @click="nextIssue">待核对 {{ needsReview.length }}</button>
         </header>
-        <p v-if="item.skillDesc" class="nbf-sub">
-          技能「描述」落点：{{ item.skillDesc.skillName }}
-        </p>
-
-        <!-- 左侧展示切句后的文本，右侧编辑这一句的关键字。 -->
-        <div
-          v-for="sentence in keywordSentences(item)"
-          :key="`${item.slot}-${sentence.sentenceIndex}`"
-          class="nbf-pair"
-        >
-          <div class="nbf-pair-raw">
-            <div class="nbf-pair-raw-head">
-              <span class="nbf-chip">第 {{ sentence.sentenceIndex + 1 }} 句</span>
-              <button
-                type="button"
-                class="nbf-mini-btn"
-                @click="sourceDialog = { view: 'comparison', item, sentence }"
-              >
-                {{ sourceDialogTitles.comparison }}
-              </button>
-            </div>
-            <p class="nbf-raw-text">{{ sentence.rawSentence }}</p>
-          </div>
-          <div class="nbf-pair-kw">
-            <div
-              v-for="(row, rowIndex) in rowsForSentence(item.slot, sentence.sentenceIndex)"
-              :key="row.key"
-              class="nbf-kw-row"
-              :class="{ 'nbf-kw-row-off': !row.recorded && row.anchors.ok }"
-            >
-                <header class="nbf-kw-head">
-                  <span class="nbf-kw-index">B{{ rowIndex + 1 }}</span>
-                  <span class="nbf-kw-summary">{{ formatKeywordSummary(row) }}</span>
-                  <span v-if="row.tautologyDropped.length" class="nbf-badge nbf-badge-muted">
-                    同义反复已忽略
-                  </span>
-                  <!-- 合集扇出：只标来源（抽取层），不入库、不进结算 -->
-                  <span
-                    v-if="row.collection"
-                    class="nbf-badge nbf-badge-collection"
-                    :title="row.collection.note"
-                  >
-                    合集：{{ row.collection.title }}
-                  </span>
-                  <span v-if="row.inherited" class="nbf-badge nbf-badge-inherit">
-                    {{ row.inherited.label }}
-                  </span>
-                  <span v-if="!row.anchors.ok" class="nbf-badge nbf-badge-warn">
-                    招式目标待确认
-                  </span>
-                  <span v-else-if="!row.recorded" class="nbf-badge nbf-badge-drop">
-                    这条不录 · {{ row.dropReason }}
-                  </span>
-                  <span v-if="row.keywordDirty" class="nbf-badge nbf-badge-warn">已改，正在按新关键字重算…</span>
-                  <button type="button" class="nbf-mini-btn" @click="row.detailOpen = !row.detailOpen">
-                    {{ row.detailOpen ? '收起' : '详情' }}
-                  </button>
-                  <button type="button" class="nbf-mini-btn nbf-danger" @click="removeRow(row)">删</button>
-                </header>
-
-                <p v-if="row.reviewReasons.length" class="form-hint">{{ row.reviewReasons.join(' · ') }}</p>
-                <p v-if="row.convert?.convertBase != null && row.convert.convertInitialBase === undefined" class="form-error">
-                  旧基础值 {{ row.convert.convertBase }} 用途不明确，请核对门槛、默认输入和比例。
-                </p>
-                <div class="nbf-slots">
-                  <!--
-                    槽位格子（用户 2026-10-21 报的 bug 修法）：
-                    `无法提取` / `无` / 遗留旧值**一律有下拉**，选项里包含当前值 → 不再出现「请选择…」；
-                    不录 / 被阻断的条显示**锁定态（禁用 + 当前值）**。
-                    `无值` 槽位仍默认隐藏，[详情] 才铺开。
-                  -->
-                  <div
-                    v-for="entry in slotEntries(row)"
-                    :key="`s-${entry.id}`"
-                    class="nbf-slot"
-                    :class="{
-                      'nbf-slot-unable': entry.unable,
-                      'nbf-slot-empty': entry.hidden,
-                      'nbf-slot-locked': isSlotLocked(row, entry.id),
-                    }"
-                    :title="isSlotLocked(row, entry.id) ? slotLockReason(row, entry.id) : slotHint(entry.id)"
-                  >
-                    <span class="nbf-slot-label" :title="slotHint(entry.id)">
-                      <template v-if="entry.unable">⚠X {{ entry.label }}</template>
-                      <template v-else>{{ entry.label }}</template>
-                      <!-- 敌人削弱族的目标默认值是「全队」（原文没写明给谁）→ 淡色「默认」提示，方便一眼改 -->
-                      <em
-                        v-if="!entry.unable && String(row.sources[entry.id] ?? '').startsWith('default-team')"
-                        class="nbf-default-mark"
-                        >默认</em
-                      >
-                    </span>
-                    <em v-if="entry.unable" class="nbf-unable-tag" :class="isHardUnable(entry.id) ? 'is-hard' : 'is-soft'">
-                      {{ isHardUnable(entry.id) ? '待补（阻断）' : '按无处理' }}
-                    </em>
-
-                    <!-- 锁定态：禁用下拉，只显示当前值（不是「请选择…」） -->
-                    <select
-                      v-if="isSlotLocked(row, entry.id)"
-                      class="field-input nbf-slot-input"
-                      disabled
-                      :title="slotLockReason(row, entry.id)"
-                    >
-                      <option :value="slotEditValue(entry)">{{ displaySlotValue(entry.id, slotEditValue(entry)) }}</option>
-                    </select>
-
-                    <div v-else-if="entry.id === 'teammateProfessions'" class="nbf-teammate-options">
-                      <label
-                        v-for="profession in optionsOf(entry.id).filter((option) => option !== NONE && option !== UNABLE)"
-                        :key="profession"
-                        class="nbf-chip"
-                      >
-                        <input
-                          type="checkbox"
-                          :checked="row.slots.teammateProfessions?.includes(profession)"
-                          @change="setKeywordTeammateProfession(row, profession, ($event.target as HTMLInputElement).checked)"
-                        />
-                        {{ profession }}
-                      </label>
-                    </div>
-
-                    <!-- 条件与元素按各自的合法选项编辑。 -->
-                    <template v-else-if="MULTI_SLOT_IDS.includes(entry.id)">
-                      <div class="nbf-conditions">
-                        <div
-                          v-for="(value, valueIndex) in multiValues(row, entry.id)"
-                          :key="`m-${valueIndex}`"
-                          class="nbf-condition"
-                        >
-                          <select
-                            class="field-input nbf-slot-input"
-                            :value="value"
-                            @change="setMulti(row, entry.id, valueIndex, ($event.target as HTMLSelectElement).value)"
-                          >
-                            <option v-for="option in slotOptionsFor(entry.id, value)" :key="option" :value="option">
-                              {{ displaySlotValue(entry.id, option) }}
-                            </option>
-                          </select>
-                          <button
-                            type="button"
-                            class="nbf-mini-btn nbf-danger"
-                            @click="removeMulti(row, entry.id, valueIndex)"
-                          >
-                            ×
-                          </button>
-                        </div>
-                        <button type="button" class="nbf-multi-add" @click="addMulti(row, entry.id)">
-                          ＋ 再加一条{{ entry.label }}（{{ entry.label }}可多选）
-                        </button>
-                      </div>
-                    </template>
-
-                    <!-- 数字槽位 -->
-                    <input
-                      v-else-if="isNumberSlot(entry.id)"
-                      type="number"
-                      class="field-input nbf-slot-input"
-                      step="any"
-                      :value="entry.unable ? '' : entry.value"
-                      :placeholder="entry.unable ? UNABLE : undefined"
-                      @change="setSlot(row, entry.id, ($event.target as HTMLInputElement).value)"
-                    />
-
-                    <!-- 单值下拉：选项 = 白名单 + 当前值（`无法提取` / `无` / 遗留旧值都能显示、能改） -->
-                    <select
-                      v-else
-                      class="field-input nbf-slot-input"
-                      :value="slotEditValue(entry)"
-                      @change="setSlot(row, entry.id, ($event.target as HTMLSelectElement).value)"
-                    >
-                      <option
-                        v-for="option in slotOptionsFor(entry.id, entry.value)"
-                        :key="option"
-                        :value="option"
-                      >
-                        {{ displaySlotValue(entry.id, option) }}
-                      </option>
-                    </select>
-                  </div>
-                </div>
-                <div
-                  v-if="row.detailOpen || !isEmptyKeywordSkillSlot(row)"
-                  class="nbf-slot nbf-skill-slot"
-                  :class="{ 'nbf-slot-empty': isEmptyKeywordSkillSlot(row) }"
-                >
-                  <span class="nbf-slot-label">限定招式</span>
-                  <div v-if="!row.anchors.ok" class="nbf-skill-confirm">
-                    <p v-if="row.anchors.reason" class="nbf-sub">{{ row.anchors.reason }}</p>
-                    <AdminBuffSkillTargets v-if="row.anchors.skillTargets.length" :targets="row.anchors.skillTargets" disabled />
-                    <label
-                      v-for="(target, targetIndex) in pendingKeywordSkillTargets(row)"
-                      :key="targetIndex"
-                      class="nbf-skill-candidate"
-                    >
-                      <span>{{ target.name }}</span>
-                      <select
-                        v-if="candidateSkillIds(target).length"
-                        v-model="row.pendingSkillChoices[targetIndex]"
-                        class="nbf-slot-input"
-                        :disabled="busy"
-                      >
-                        <option value="">请选择招式</option>
-                        <option v-for="id in candidateSkillIds(target)" :key="id" :value="id">
-                          {{ skillNames.has(id) ? skillNames.get(id) + ' · ' : '' }}{{ id }}
-                        </option>
-                      </select>
-                      <span v-else class="nbf-sub">当前无可选招式</span>
-                    </label>
-                    <button
-                      type="button"
-                      class="nbf-mini-btn"
-                      :disabled="busy || !canConfirmKeywordSkillTargets(row)"
-                      @click="confirmKeywordSkillTargets(row)"
-                    >确认招式目标</button>
-                  </div>
-                  <AdminBuffSkillTargets
-                    v-else
-                    :targets="row.anchors.skillTargets"
-                    :agent-id="kind === 'agent' ? selectedId : undefined"
-                    :disabled="busy"
-                    @add="addKeywordSkillTargets(row, $event)"
-                    @remove="setKeywordSkillTargets(row, row.anchors.skillTargets.filter((_, index) => index !== $event))"
-                    @clear="setKeywordSkillTargets(row, [])"
-                  />
-                </div>
-                <p v-if="!isEmptySlotValue(row.slots.duration) && row.slots.duration !== UNABLE" class="nbf-sub">
-                  增益备注记录时长 {{ row.slots.duration }}
-                </p>
-              </div>
-          </div>
+        <div ref="sentenceList" class="nbf-scroll">
+          <template v-for="(line, index) in review" :key="line.id">
+            <h4 v-if="line.first" :title="sourceTitle(line.item)">{{ sourceTitle(line.item) }}</h4>
+            <button type="button" class="nbf-sentence" :aria-current="index === currentIndex"
+              :title="line.sentence.rawSentence" @click="goToSentence(index)">
+              <b>{{ String(line.sentence.sentenceIndex + 1).padStart(2, '0') }}</b>
+              <span>{{ line.sentence.rawSentence }}</span>
+              <small :class="{ 'nbf-warning': line.attention }">{{ line.attention ? '!' : line.entries.length }}</small>
+            </button>
+          </template>
+          <p v-if="!review.length" class="empty-hint">没有提取出关键字</p>
         </div>
-      </article>
+      </aside>
 
-      <section class="nbf-waste">
-        <header class="nbf-stage-head">
-          <h3>
-            废原文（{{ wasteCount }} 句 · 来自 {{ wasteBlocks.length }} 个有增益的来源块 · 不入库）
-          </h3>
-          <div class="nbf-waste-actions">
-            <div class="nbf-toggle">
-              <button
-                type="button"
-                class="nbf-mini-btn"
-                :class="{ active: !wasteOnlySentences }"
-                @click="wasteOnlySentences = false"
-              >
-                整段
-              </button>
-              <button
-                type="button"
-                class="nbf-mini-btn"
-                :class="{ active: wasteOnlySentences }"
-                @click="wasteOnlySentences = true"
-              >
-                只看废句
-              </button>
-            </div>
-            <button type="button" class="nbf-mini-btn" @click="wasteOpen = !wasteOpen">
-              {{ wasteOpen ? '收起' : '展开' }}
+      <section v-if="current && activeItem && activeSentence" class="nbf-card nbf-item">
+        <header class="nbf-card-head">
+          <label class="nbf-jump-box">
+            <span aria-hidden="true">{{ sourceTitle(activeItem) }}</span>
+            <ArcadeIcon name="go" :size="15" />
+            <select class="nbf-jump" aria-label="选择原句" :value="currentIndex"
+              @change="goToSentence(Number(($event.target as HTMLSelectElement).value))">
+              <option v-for="(line, index) in review" :key="line.id" :value="index">
+                {{ line.attention ? '待核对 · ' : '' }}{{ line.item.slotLabel }} · 第 {{ line.sentence.sentenceIndex + 1 }} 句 · {{ line.sentence.rawSentence.slice(0, 26) }}
+              </option>
+            </select>
+          </label>
+          <h3 class="nbf-item-title" :title="sourceTitle(activeItem)">{{ sourceTitle(activeItem) }}</h3>
+          <div class="nbf-paging">
+            <button aria-label="上一句" type="button" :disabled="!currentIndex" @click="goToSentence(currentIndex - 1)">
+              <ArcadeIcon name="go" :size="17" />
+            </button>
+            <span>{{ currentIndex + 1 }} / {{ review.length }}</span>
+            <button aria-label="下一句" type="button" :disabled="currentIndex + 1 === review.length" @click="goToSentence(currentIndex + 1)">
+              <ArcadeIcon name="go" :size="17" />
             </button>
           </div>
         </header>
-        <div v-if="wasteOpen" class="nbf-waste-blocks">
-          <article v-for="block in wasteBlocks" :key="`wb-${block.itemKey}`" class="nbf-waste-block">
-            <header class="nbf-waste-block-head">
-              <span class="nbf-chip">{{ block.sourceTag }}</span>
-              <span class="nbf-sub">{{ block.wasteSentences.length }} 句解析不出</span>
-            </header>
-            <!-- 整段：原封不动；解析不出的句子只做淡色 + 下划线标记（不删字、不拆条） -->
-            <p v-if="!wasteOnlySentences" class="nbf-waste-raw">
-              <template v-for="(segment, index) in block.segments" :key="`seg-${index}`">
-                <span :class="{ 'nbf-waste-mark': segment.waste }">{{ segment.text }}</span>
-              </template>
-            </p>
-            <!-- 只看废句：逐句列出（默认折叠原因） -->
-            <ul v-else class="nbf-waste-lines">
-              <li v-for="sentence in block.wasteSentences" :key="`wl-${sentence.sentenceIndex}`">
-                <span class="nbf-chip">第 {{ sentence.sentenceIndex + 1 }} 句</span>
-                <span class="nbf-waste-mark">{{ sentence.text }}</span>
-              </li>
-            </ul>
-            <details v-if="block.wasteSentences.some((sentence) => sentence.reasons.length)" class="nbf-waste-reasons">
-              <summary>丢弃原因（{{ block.wasteSentences.length }} 句）</summary>
-              <ul>
-                <li v-for="sentence in block.wasteSentences" :key="`wr-${sentence.sentenceIndex}`">
-                  <span class="nbf-sub">第 {{ sentence.sentenceIndex + 1 }} 句</span>
-                  <span class="nbf-waste-reason">{{ sentence.reasons.join(' / ') || '没抓到可量的增益' }}</span>
-                </li>
-              </ul>
-            </details>
-          </article>
+        <div class="nbf-source-bar">
+          <b>第 {{ activeSentence.sentenceIndex + 1 }} 句</b>
+          <button type="button" @click="sourceDialog = { view: 'comparison', item: activeItem, sentence: activeSentence }">对比原文</button>
+          <button type="button" @click="sourceDialog = { view: 'original', item: activeItem }">展示原文</button>
+          <button type="button" @click="sourceDialog = { view: 'keywords', item: activeItem }">关键字一览</button>
+          <button type="button" :disabled="busy" @click="simplifyOne(activeItem.slot)">化简本块</button>
         </div>
-        <p v-if="wasteOpen && !wasteBlocks.length" class="empty-hint">没有废原文。</p>
-      </section>
-
-      <!-- Teleport 到 body，避免面板外层的 transform / overflow 裁掉弹窗。 -->
-      <Teleport to="body">
-        <div
-          v-if="sourceDialog"
-          class="nbf-modal-mask"
-          @pointerdown="onMaskPointerDown"
-          @click="onMaskClick"
-        >
-          <div class="nbf-modal" role="dialog" aria-modal="true" aria-labelledby="nbf-source-dialog-title">
-            <header class="nbf-modal-head">
-              <h4 id="nbf-source-dialog-title">
-                {{ sourceDialog.item.slotLabel }} · {{ sourceDialog.item.title || '（无标题）' }} ·
-                {{ sourceDialogTitles[sourceDialog.view] }}
-                <template v-if="sourceDialog.view === 'comparison'">
-                  · 第 {{ sourceDialog.sentence.sentenceIndex + 1 }} 句
-                </template>
-              </h4>
-              <button type="button" class="nbf-mini-btn" @click="closeSourceDialog">关闭</button>
-            </header>
-            <template v-if="sourceDialog.view === 'keywords'">
-              <p class="nbf-sub">
-                写入槽位 {{ sourceDialog.item.landing?.label ?? '—' }} ·
-                共 {{ keywordOverview.length }} 句，淡色为无关键字的句子
-              </p>
-              <ol class="nbf-original-list">
-                <li
-                  v-for="sentence in keywordOverview"
-                  :key="sentence.sentenceIndex"
-                  :class="{
-                    'nbf-original-current': sentence.sentenceIndex === firstKeywordSentenceIndex,
-                    'nbf-original-nokw': sentence.keywordCount === 0,
-                  }"
-                >
-                  <span class="nbf-chip">第 {{ sentence.sentenceIndex + 1 }} 句</span>
-                  <span class="nbf-original-text">{{ sentence.rawSentence }}</span>
-                  <span class="nbf-sub">
-                    {{ sentence.keywordCount > 0 ? `${sentence.keywordCount} 条关键字` : '无关键字' }}
-                  </span>
-                </li>
-              </ol>
-            </template>
-            <div v-else-if="sourceDialog.view === 'comparison'" class="nbf-source-comparison">
-              <section>
-                <h5>{{ originalComparisonSentence === null ? '整段原文' : '原文' }}</h5>
-                <p class="nbf-source-text">{{ originalComparisonSentence ?? sourceDialog.item.rawText }}</p>
-              </section>
-              <section>
-                <h5>提取出的关键字</h5>
-                <ul v-if="comparisonKeywordRows.length" class="nbf-source-text nbf-source-keywords">
-                  <li v-for="(row, rowIndex) in comparisonKeywordRows" :key="row.key">
-                    <span class="nbf-kw-index">B{{ rowIndex + 1 }}</span>
-                    <span>{{ formatKeywordSummary(row) }}</span>
-                  </li>
-                </ul>
-                <p v-else class="nbf-source-text">这句话目前没有关键字。</p>
-              </section>
-            </div>
-            <p v-else class="nbf-source-text">
+        <div ref="originalText" class="nbf-raw-text">{{ activeSentence.rawSentence }}</div>
+        <div class="nbf-landing">
+          <b>关键字 {{ current.entries.length }}</b>
+          <span v-if="activeItem.landing" :title="activeItem.landing.label">写入 {{ landingTitle(activeItem.landing) }}</span>
+          <span v-if="activeItem.skillDesc" :title="activeItem.skillDesc.skillName">招式描述 · {{ activeItem.skillDesc.skillName }}</span>
+        </div>
+        <div ref="keywordList" class="nbf-scroll nbf-keys" @keydown.esc="detailKey && toggleDetail('')">
+          <div v-for="(row, rowIndex) in current.entries" v-show="!detailKey || detailKey === row.key"
+            :key="row.key" class="nbf-kw-row" :class="{ 'nbf-kw-row-off': !row.recorded && row.anchors.ok }">
+            <p v-if="row.reviewReasons.length" class="nbf-warning">{{ row.reviewReasons.join(' · ') }}</p>
+            <header class="nbf-kw-head">
+              <span class="nbf-kw-index" :class="{ 'is-pending': row.keywordDirty }" :title="row.keywordDirty ? '待重解析' : undefined">B{{ rowIndex + 1 }}</span>
+              <span class="nbf-kw-summary">{{ formatKeywordSummary(row) }}</span>
+              <span v-if="row.tautologyDropped.length" class="nbf-badge nbf-badge-muted">
+                同义反复已忽略
+              </span>
+              <!-- 合集扇出：只标来源（抽取层），不入库、不进结算 -->
               <span
-                v-for="(segment, index) in originalSourceSegments"
-                :key="index"
-                :class="{ 'nbf-waste-mark': segment.waste }"
-              >{{ segment.text }}</span>
+                v-if="row.collection"
+                class="nbf-badge nbf-badge-collection"
+                :title="row.collection.note"
+              >
+                合集：{{ row.collection.title }}
+              </span>
+              <span v-if="row.inherited" class="nbf-badge nbf-badge-inherit">
+                {{ row.inherited.label }}
+              </span>
+              <span v-if="!row.anchors.ok" class="nbf-badge nbf-badge-warn">
+                招式目标待确认
+              </span>
+              <span v-else-if="!row.recorded" class="nbf-badge nbf-badge-drop">
+                这条不录 · {{ row.dropReason }}
+              </span>
+              <button type="button" class="nbf-mini-btn" @click="toggleDetail(detailKey ? '' : row.key)">
+                {{ detailKey ? '返回' : '详情' }}
+              </button>
+              <button type="button" class="nbf-mini-btn nbf-danger" @click="removeRow(row)" :disabled="busy">删除</button>
+            </header>
+
+            <div class="nbf-slots">
+              <!--
+                槽位格子（用户 2026-10-21 报的 bug 修法）：
+                `无法提取` / `无` / 遗留旧值**一律有下拉**，选项里包含当前值 → 不再出现「请选择…」；
+                不录 / 被阻断的条显示**锁定态（禁用 + 当前值）**。
+                `无值` 槽位仍默认隐藏，[详情] 才铺开。
+              -->
+              <div
+                v-for="entry in slotEntries(row)"
+                :key="`s-${entry.id}`"
+                class="nbf-slot" :data-slot="entry.id"
+                :class="{
+                  'nbf-slot-unable': entry.unable,
+                  'nbf-slot-empty': entry.hidden,
+                  'nbf-slot-locked': isSlotLocked(row, entry.id),
+                }"
+                :title="isSlotLocked(row, entry.id) ? slotLockReason(row, entry.id) : slotHint(entry.id)"
+              >
+                <span class="nbf-slot-label" :title="slotHint(entry.id)">
+                  <template v-if="entry.unable">{{ entry.label }}</template>
+                  <template v-else>{{ entry.label }}</template>
+                  <!-- 敌人削弱族的目标默认值是「全队」（原文没写明给谁）→ 淡色「默认」提示，方便一眼改 -->
+                  <em
+                    v-if="!entry.unable && String(row.sources[entry.id] ?? '').startsWith('default-team')"
+                    class="nbf-default-mark"
+                    >默认</em
+                  >
+                </span>
+                <em v-if="entry.unable" class="nbf-unable-tag" :class="isHardUnable(entry.id) ? 'is-hard' : 'is-soft'">
+                  {{ isHardUnable(entry.id) ? '待补（阻断）' : '按无处理' }}
+                </em>
+
+                <!-- 锁定态：禁用下拉，只显示当前值（不是「请选择…」） -->
+                <select
+                  v-if="isSlotLocked(row, entry.id)"
+                  class="nbf-slot-input" :aria-label="entry.label"
+                  disabled
+                  :title="slotLockReason(row, entry.id)"
+                >
+                  <option :value="slotEditValue(entry)">{{ displaySlotValue(entry.id, slotEditValue(entry)) }}</option>
+                </select>
+
+                <div v-else-if="entry.id === 'teammateProfessions'" class="nbf-teammate-options">
+                  <label
+                    v-for="profession in optionsOf(entry.id).filter((option) => option !== NONE && option !== UNABLE)"
+                    :key="profession"
+                    class="nbf-chip"
+                  >
+                    <input
+                      type="checkbox"
+                      :checked="row.slots.teammateProfessions?.includes(profession)"
+                      @change="setKeywordTeammateProfession(row, profession, ($event.target as HTMLInputElement).checked)"
+                    />
+                    {{ profession }}
+                  </label>
+                </div>
+
+                <!-- 条件与元素按各自的合法选项编辑。 -->
+                <template v-else-if="MULTI_SLOT_IDS.includes(entry.id)">
+                  <div class="nbf-conditions">
+                    <div
+                      v-for="(value, valueIndex) in multiValues(row, entry.id)"
+                      :key="`m-${valueIndex}`"
+                      class="nbf-condition"
+                    >
+                      <select
+                        class="nbf-slot-input" :aria-label="entry.label"
+                        :value="value"
+                        @change="setMulti(row, entry.id, valueIndex, ($event.target as HTMLSelectElement).value)"
+                      >
+                        <option v-for="option in slotOptionsFor(entry.id, value)" :key="option" :value="option">
+                          {{ displaySlotValue(entry.id, option) }}
+                        </option>
+                      </select>
+                      <button
+                        type="button"
+                        class="nbf-mini-btn nbf-danger"
+                        @click="removeMulti(row, entry.id, valueIndex)"
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <button type="button" class="nbf-multi-add" @click="addMulti(row, entry.id)">
+                      ＋ 添加{{ entry.label }}
+                    </button>
+                  </div>
+                </template>
+
+                <!-- 数字槽位 -->
+                <input
+                  v-else-if="isNumberSlot(entry.id)"
+                  type="number"
+                  class="nbf-slot-input" :aria-label="entry.label"
+                  :value="entry.value"
+                  @change="setSlot(row, entry.id, ($event.target as HTMLInputElement).value)"
+                />
+
+                <!-- 单值下拉：选项 = 白名单 + 当前值（`无法提取` / `无` / 遗留旧值都能显示、能改） -->
+                <select
+                  v-else
+                  class="nbf-slot-input" :aria-label="entry.label"
+                  :value="slotEditValue(entry)"
+                  @change="setSlot(row, entry.id, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option
+                    v-for="option in slotOptionsFor(entry.id, entry.value)"
+                    :key="option"
+                    :value="option"
+                  >
+                    {{ displaySlotValue(entry.id, option) }}
+                  </option>
+                </select>
+              </div>
+            </div>
+            <div
+              v-if="detailKey === row.key || !isEmptyKeywordSkillSlot(row)"
+              class="nbf-slot nbf-skill-slot"
+              :class="{ 'nbf-slot-empty': isEmptyKeywordSkillSlot(row) }"
+            >
+              <span class="nbf-slot-label">限定招式</span>
+              <div v-if="!row.anchors.ok" class="nbf-skill-confirm">
+                <p v-if="row.anchors.reason" class="nbf-sub">{{ row.anchors.reason }}</p>
+                <AdminBuffSkillTargets v-if="row.anchors.skillTargets.length" :targets="row.anchors.skillTargets" disabled />
+                <label
+                  v-for="(target, targetIndex) in pendingKeywordSkillTargets(row)"
+                  :key="targetIndex"
+                  class="nbf-skill-candidate"
+                >
+                  <span>{{ target.name }}</span>
+                  <select
+                    v-if="candidateSkillIds(target).length"
+                    v-model="row.pendingSkillChoices[targetIndex]"
+                    class="nbf-slot-input"
+                    :disabled="busy"
+                  >
+                    <option value="">请选择招式</option>
+                    <option v-for="id in candidateSkillIds(target)" :key="id" :value="id">
+                      {{ skillNames.has(id) ? skillNames.get(id) + ' · ' : '' }}{{ id }}
+                    </option>
+                  </select>
+                  <span v-else class="nbf-sub">当前无可选招式</span>
+                </label>
+                <button
+                  type="button"
+                  class="nbf-mini-btn"
+                  :disabled="busy || !canConfirmKeywordSkillTargets(row)"
+                  @click="confirmKeywordSkillTargets(row)"
+                >确认招式目标</button>
+              </div>
+              <AdminBuffSkillTargets
+                v-else
+                :targets="row.anchors.skillTargets"
+                :agent-id="kind === 'agent' ? selectedId : undefined"
+                :disabled="busy"
+                @add="addKeywordSkillTargets(row, $event)"
+                @remove="setKeywordSkillTargets(row, row.anchors.skillTargets.filter((_, index) => index !== $event))"
+                @clear="setKeywordSkillTargets(row, [])"
+              />
+            </div>
+            <p v-if="!isEmptySlotValue(row.slots.duration) && row.slots.duration !== UNABLE" class="nbf-sub">
+              增益备注记录时长 {{ row.slots.duration }}
             </p>
           </div>
+          <p v-if="!current.entries.length" class="empty-hint">这句的关键字已删除，可重新化简本块。</p>
         </div>
+      </section>
+      <p v-else class="nbf-card empty-hint">当前没有带关键字的原句，可重新抓取或切到增益编辑。</p>
+    </div>
 
-        <!-- 「解析规则」弹窗：数据全部来自后端 `/rules`（抽取器词表自动导出），界面不手写 -->
-        <div
-          v-if="rulesVisible"
-          class="nbf-modal-mask"
-          @pointerdown="onRulesMaskPointerDown"
-          @click="onRulesMaskClick"
-        >
-          <div class="nbf-modal nbf-rules-modal">
-            <header class="nbf-modal-head">
-              <h4>解析规则对照表{{ rules ? ` · v${rules.version}` : '' }}</h4>
-              <button type="button" class="nbf-mini-btn" @click="rulesVisible = false">关闭</button>
-            </header>
-            <p class="nbf-sub">
-              {{ rulesLoading ? '读取中…' : rulesMessage }}
-              · 由后端从抽取器词表**自动导出**（单一事实来源），界面不手写
-            </p>
-            <section v-for="group in rules?.groups ?? []" :key="group.id" class="nbf-rules-group">
-              <h5>{{ group.title }}（{{ group.items.length }} 条）</h5>
+    <section v-if="items.length" v-show="page === 'stage2'" class="nbf-card nbf-edit">
+      <AdminBuffEffectEditor hint="数字表示该档效果块数。删除效果或块只取消本次录入，已入库的增益会保留。"
+        :key="`${kind}-${selectedId}-${activeDraftSlot}`"
+        v-model="activeDraftBlocks"
+        :agent-id="kind === 'agent' ? selectedId : undefined"
+        :owner-kind="kind"
+        :owner-label="localName || selectedLocal?.name"
+        :default-first-block-name="kind === 'agent' ? `${activeDraftSlot} 影` : activeDraftSlot === 'fixed' ? '基础效果' : `精炼 ${Number(activeDraftSlot) + 1}`"
+        :save-state="writing ? 'saving' : writePlan && !writePlan.dryRun && !writePlan.writeError ? 'saved' : 'dirty'"
+      >
+        <template #toolbar-extra>
+          <div class="mindscape-tabs">
+            <button v-for="slot in draftSlotOptions" :key="slot.id" type="button" class="mindscape-tab"
+              :aria-pressed="activeDraftSlot === slot.id" @click="activeDraftSlot = slot.id">{{ slot.label }}<small>{{ draftSlots[slot.id]?.length || 0 }}</small></button>
+          </div>
+        </template>
+      </AdminBuffEffectEditor>
+    </section>
+
+    <footer class="nbf-footer">
+      <button type="button" class="nbf-status" :class="{ 'is-error': messageKind === 'err' && message && !busy }"
+        :title="statusText" @click="auxiliary = 'status'">
+        <span role="status">{{ statusText }}</span><ArcadeIcon name="upRight" :size="14" />
+      </button>
+      <button v-if="writePlan" class="nbf-plan-btn" type="button" @click="auxiliary = 'plan'">{{ writePlan.dryRun ? '查看预览' : '写入结果' }}</button>
+      <button type="button" class="nbf-plan-btn" @click="auxiliary = 'learning'">学习与复核 {{ rows.filter(r => r.needsReview || r.learning).length || '' }}</button>
+      <span v-if="items.length" class="nbf-count">关键字 <b>{{ rows.length }}</b>　待录入 <b>{{ applyCount }}</b></span>
+    </footer>
+
+    <Teleport to="body">
+      <dialog v-if="sourceDialog || auxiliary" v-nbf-modal aria-labelledby="nbf-source-title" class="nbf-modal-mask"
+        @cancel.prevent="closeSourceDialog" @pointerdown="onMaskPointerDown" @click="onMaskClick">
+        <div class="nbf-modal">
+          <header class="nbf-modal-head">
+            <h4 id="nbf-source-title">{{ sourceDialog ? sourceDialogTitles[sourceDialog.view] : auxiliaryTitle }}</h4>
+            <button type="button" aria-label="关闭" @click="closeSourceDialog"><ArcadeIcon name="x" /></button>
+          </header>
+          <div class="nbf-scroll nbf-modal-body">
+            <template v-if="sourceDialog">
+              <h5>{{ sourceTitle(sourceDialog.item) }}
+                <template v-if="sourceDialog.view === 'comparison'"> · 第 {{ sourceDialog.sentence.sentenceIndex + 1 }} 句</template>
+              </h5>
+              <template v-if="sourceDialog.view === 'keywords'">
+                <p class="nbf-sub">
+                  写入槽位 {{ sourceDialog.item.landing ? landingTitle(sourceDialog.item.landing) : '—' }} ·
+                  共 {{ keywordOverview.length }} 句，淡色为无关键字的句子
+                </p>
+                <ol class="nbf-original-list">
+                  <li
+                    v-for="sentence in keywordOverview"
+                    :key="sentence.sentenceIndex"
+                    :class="{
+                      'nbf-original-current': sentence.sentenceIndex === activeSentence?.sentenceIndex,
+                      'nbf-original-nokw': sentence.keywordCount === 0,
+                    }"
+                  >
+                    <span class="nbf-chip">第 {{ sentence.sentenceIndex + 1 }} 句</span>
+                    <span class="nbf-original-text">{{ sentence.rawSentence }}</span>
+                    <span class="nbf-sub">
+                      {{ sentence.keywordCount > 0 ? `${sentence.keywordCount} 条关键字` : '无关键字' }}
+                    </span>
+                  </li>
+                </ol>
+              </template>
+              <div v-else-if="sourceDialog.view === 'comparison'" class="nbf-source-comparison">
+                <section>
+                  <h5>{{ originalComparisonSentence === null ? '整段原文' : '原文' }}</h5>
+                  <p class="nbf-source-text">{{ originalComparisonSentence ?? sourceDialog.item.rawText }}</p>
+                </section>
+                <section>
+                  <h5>提取出的关键字</h5>
+                  <ul v-if="comparisonKeywordRows.length" class="nbf-source-text nbf-source-keywords">
+                    <li v-for="(row, rowIndex) in comparisonKeywordRows" :key="row.key">
+                      <span class="nbf-kw-index">B{{ rowIndex + 1 }}</span>
+                      <span>{{ formatKeywordSummary(row) }}</span>
+                    </li>
+                  </ul>
+                  <p v-else class="nbf-source-text">这句话目前没有关键字。</p>
+                </section>
+              </div>
+              <p v-else class="nbf-source-text">
+                <span
+                  v-for="(segment, index) in originalSourceSegments"
+                  :key="index"
+                  :class="{ 'nbf-waste-mark': segment.waste }"
+                >{{ segment.text }}</span>
+              </p>
+
+            </template>
+            <section v-if="auxiliary === 'status'" class="nbf-details">
+              <h5>当前状态</h5>
+              <p>{{ statusText }}</p>
+              <p v-if="statusLine && statusLine !== statusText">{{ statusLine }}</p>
+              <h5>关键字校对</h5>
+              <p>抓取在本机浏览器中完成。按原句检查关键字，用「详情」补齐隐藏字段。缺少属性、动作或数值的条目需先补齐。「废原文」可查看未单独提取为增益的句子。</p>
+              <h5>增益编辑</h5>
+              <p>切换影画或精炼编辑各档效果。预览涵盖全部档位，只有点击「确认写入」才会写入增益库。</p>
+            </section>
+            <section v-if="auxiliary === 'waste'" class="nbf-waste">
+              <header class="nbf-stage-head">
+                <h3>
+                  {{ wasteCount }} 句 · 来自 {{ wasteBlocks.length }} 个来源块 · 不入库
+                </h3>
+                <div class="nbf-waste-actions">
+                  <div class="nbf-toggle">
+                    <button
+                      type="button"
+                      class="nbf-mini-btn"
+                      :class="{ active: !wasteOnlySentences }"
+                      @click="wasteOnlySentences = false"
+                    >
+                      整段
+                    </button>
+                    <button
+                      type="button"
+                      class="nbf-mini-btn"
+                      :class="{ active: wasteOnlySentences }"
+                      @click="wasteOnlySentences = true"
+                    >
+                      只看废句
+                    </button>
+                  </div>
+
+                </div>
+              </header>
+              <div class="nbf-waste-blocks">
+                <article v-for="block in wasteBlocks" :key="`wb-${block.itemKey}`" class="nbf-waste-block">
+                  <header class="nbf-waste-block-head">
+                    <span class="nbf-chip">{{ block.sourceTag }}</span>
+                    <span class="nbf-sub">{{ block.wasteSentences.length }} 句解析不出</span>
+                  </header>
+                  <!-- 整段：原封不动；解析不出的句子只做淡色 + 下划线标记（不删字、不拆条） -->
+                  <p v-if="!wasteOnlySentences" class="nbf-waste-raw">
+                    <template v-for="(segment, index) in block.segments" :key="`seg-${index}`">
+                      <span :class="{ 'nbf-waste-mark': segment.waste }">{{ segment.text }}</span>
+                    </template>
+                  </p>
+                  <!-- 只看废句：逐句列出（默认折叠原因） -->
+                  <ul v-else class="nbf-waste-lines">
+                    <li v-for="sentence in block.wasteSentences" :key="`wl-${sentence.sentenceIndex}`">
+                      <span class="nbf-chip">第 {{ sentence.sentenceIndex + 1 }} 句</span>
+                      <span class="nbf-waste-mark">{{ sentence.text }}</span>
+                    </li>
+                  </ul>
+                  <details v-if="block.wasteSentences.some((sentence) => sentence.reasons.length)" class="nbf-waste-reasons">
+                    <summary>丢弃原因（{{ block.wasteSentences.length }} 句）</summary>
+                    <ul>
+                      <li v-for="sentence in block.wasteSentences" :key="`wr-${sentence.sentenceIndex}`">
+                        <span class="nbf-sub">第 {{ sentence.sentenceIndex + 1 }} 句</span>
+                        <span class="nbf-waste-reason">{{ sentence.reasons.join(' / ') || '没抓到可量的增益' }}</span>
+                      </li>
+                    </ul>
+                  </details>
+                </article>
+              </div>
+              <p v-if="!wasteBlocks.length" class="empty-hint">没有废原文。</p>
+            </section>
+
+            <section v-if="auxiliary === 'learning'" class="nbf-conflicts">
+              <button type="button" class="nbf-mini-btn" :disabled="busy || !items.length" @click="prefill">按已启用规则补齐漏提</button>
+            <div v-for="row in byLearning" :key="'auto-' + row.key">
+              已验证预填 · {{ row.itemSlotLabel }} · {{ row.sentence }} · {{ row.learning?.terms.join(' → ') }}
+              · 版本 {{ row.learning?.version.slice(0, 10) }}
+              <button type="button" class="nbf-mini-btn" :disabled="busy" @click="manualReview(row)">核实后保留为人工录入</button>
+              <button type="button" class="nbf-mini-btn" :disabled="busy" @click="removeRow(row)">移除预填</button>
+            </div>
+            <NanokaBuffLearning :key="kind + '/' + selectedId" :kind="kind" :owner-id="selectedId"
+              :name="localName || selectedLocal?.name || ''" :items="items" :rows="rows" :draft="draftSlots"
+              :busy="busy" @reject="(key) => { const row = rows.find((r) => r.key === key); if (row) removeRow(row) }" />
+            <div v-for="row in rows.filter((r) => r.needsReview)" :key="row.key" class="form-error">
+              原文有变化或对应不唯一，旧效果已暂停录入。{{ row.sentence }}
+              <button type="button" class="nbf-mini-btn" @click="row.needsReview = false; row.blocked = false; row.keywordDirty = false">保留手动效果</button>
+              <button type="button" class="nbf-mini-btn" @click="removeRow(row)">移除旧效果</button>
+            </div>
+            </section>
+
+            <section v-if="auxiliary === 'conflicts'" class="nbf-conflicts">
+              <p v-if="!conflictRows.length" class="empty-hint">已完成校对</p>
+              <div v-for="row in conflictRows" :key="row.key">
+                <p>{{ row.itemSlotLabel }} · {{ row.sentence }}</p>
+                <p v-if="row.blocked" class="form-error">{{ row.blockReason }}</p>
+                <div v-for="conflict in row.conflicts" :key="conflict.field" class="nbf-conflict">
+                  <span>{{ conflict.label }}：我的 {{ conflict.mine ?? '（空）' }} · 新解析 {{ conflict.theirs ?? '（空）' }}</span>
+                  <button type="button" class="nbf-mini-btn" @click="resolveConflict(row, conflict, 'mine')">保留我的</button>
+                  <button type="button" class="nbf-mini-btn" @click="resolveConflict(row, conflict, 'theirs')">用新解析</button>
+                </div>
+              </div>
+            </section>
+
+            <section v-if="auxiliary === 'plan' && writePlan" class="nbf-plan">
+              <h4 class="nbf-col-title">{{ writePlan.dryRun ? '准备完成 · 尚未写入' : writePlan.writeError ? '写入未完成' : '已写入' }}</h4>
+              <ul class="nbf-plan-list">
+                <li v-for="(detail, index) in writePlan.details" :key="`d-${index}`">
+                  <span class="nbf-chip">{{ detail.slotLabel }}</span>
+                  <span>{{ writeDestination(detail) }} · 块「{{ detail.blockName }}」</span>
+                  <span class="nbf-sub">新增 {{ detail.added }} / 重复跳过 {{ detail.duplicates }}</span>
+                  <span v-if="detail.reason" class="nbf-waste-reason">{{ detail.reason }}</span>
+                </li>
+                <li v-for="(item, index) in writePlan.invalid" :key="`invalid-${index}`">
+                  <span class="nbf-chip">未写入</span>
+                  <span>{{ item.key }}</span>
+                  <span class="nbf-waste-reason">{{ item.reason }}</span>
+                </li>
+                <li v-for="(skill, index) in writePlan.skillDescs" :key="`sd-${index}`">
+                  <span class="nbf-chip">技能描述</span>
+                  <span>{{ skill.skillName }}：{{ skill.appended ? '追加' : skill.duplicate ? '已含' : '未改' }}</span>
+                  <span v-if="skill.reason" class="nbf-waste-reason">{{ skill.reason }}</span>
+                </li>
+              </ul>
+              <p v-if="writeMessage" class="nbf-status">{{ writeMessage }}</p>
+            </section>
+
+          </div>
+        </div>
+      </dialog>
+
+      <dialog v-if="rulesVisible" v-nbf-modal aria-labelledby="nbf-rules-title" class="nbf-modal-mask"
+        @cancel.prevent="rulesVisible = false" @pointerdown="onRulesMaskPointerDown" @click="onRulesMaskClick">
+        <div class="nbf-modal nbf-rules-modal">
+          <header class="nbf-modal-head">
+            <h4 id="nbf-rules-title">解析规则{{ rules ? ' · v' + rules.version : '' }}</h4>
+            <button type="button" aria-label="关闭" @click="rulesVisible = false"><ArcadeIcon name="x" /></button>
+          </header>
+          <div class="nbf-modal-find">
+            <input v-model="rulesQuery" type="search" autofocus aria-label="搜索规则" placeholder="搜索原文、关键字或字段" />
+            <span>{{ rulesLoading ? '读取中…' : rulesMessage || '当前提取器词表' }}</span>
+          </div>
+          <div :key="rulesQuery" class="nbf-scroll nbf-modal-body">
+            <section v-for="group in ruleGroups" :key="group.id" class="nbf-rules-group">
+              <h5>{{ group.title.replaceAll('**', '') }} · {{ group.items.length }} 条</h5>
               <ul class="nbf-rules-list">
-                <li v-for="(item, index) in group.items.slice(0, 40)" :key="`r-${group.id}-${index}`">
-                  <code>{{ item.game }}</code>
-                  <span class="nbf-rules-arrow">→</span>
-                  <span>{{ item.slot }}</span>
-                  <template v-if="item.field">
-                    <span class="nbf-rules-arrow">→</span>
-                    <code>{{ item.field }}</code>
-                  </template>
+                <li v-for="(item, index) in group.items" :key="index">
+                  <code>{{ item.game }}</code><ArcadeIcon name="go" :size="14" /><span>{{ item.slot }}</span>
+                  <code v-if="item.field">{{ item.field }}</code>
                   <span v-if="item.note" class="nbf-sub">{{ item.note }}</span>
                 </li>
               </ul>
-              <p v-if="group.items.length > 40" class="nbf-sub">…还有 {{ group.items.length - 40 }} 条（完整清单见 dev-docs 导出的 md）</p>
             </section>
+            <p v-if="!rulesLoading && !ruleGroups.length" class="empty-hint">{{ rules ? '没有匹配的规则' : rulesMessage }}</p>
           </div>
         </div>
+      </dialog>
 
-        <!-- 「找空活干」弹窗：0 增益的角色 / 音擎；点一项 = 直接选中（不自动抓取） -->
-        <div
-          v-if="emptyVisible"
-          class="nbf-modal-mask"
-          @pointerdown="onEmptyMaskPointerDown"
-          @click="onEmptyMaskClick"
-        >
-          <div class="nbf-modal nbf-empty-modal">
-            <header class="nbf-modal-head">
-              <h4>0 增益的{{ kindLabel }}（{{ emptyRows.length }} / {{ emptyData?.empty.length ?? localEmptyTargets.length }}）</h4>
-              <button type="button" class="nbf-mini-btn" @click="emptyVisible = false">关闭</button>
-            </header>
-            <p class="nbf-sub">
-              {{ emptyLoading ? '查询中…' : emptyMessage }}
-              · 口径：该{{ kindLabel }}**所有增益容器里 effect 条数 = 0**（只数增益条，note / 原文不算）
-              · 点一项 = 直接选中（不自动抓取）
-            </p>
-            <label class="field nbf-field">
-              <span class="field-label">搜索</span>
-              <input v-model="emptyQuery" type="text" class="field-input" placeholder="名称 / ID" />
-            </label>
+      <dialog v-if="emptyVisible" v-nbf-modal class="nbf-modal-mask" aria-labelledby="nbf-empty-title"
+        @cancel.prevent="emptyVisible = false" @pointerdown="onEmptyMaskPointerDown" @click="onEmptyMaskClick">
+        <div class="nbf-modal nbf-empty-modal">
+          <header class="nbf-modal-head">
+            <h4 id="nbf-empty-title">0 增益{{ kindLabel }} · {{ emptyRows.length }} / {{ emptyData?.empty.length ?? localEmptyTargets.length }}</h4>
+            <button type="button" aria-label="关闭" @click="emptyVisible = false"><ArcadeIcon name="x" /></button>
+          </header>
+          <div class="nbf-modal-find">
+            <input v-model="emptyQuery" type="search" autofocus aria-label="筛选零增益名单" placeholder="搜索名称或 ID" />
+            <span>只统计增益条目。选择后不会自动抓取。</span>
+          </div>
+          <div class="nbf-scroll nbf-modal-body">
+            <p v-if="emptyLoading || emptyMessage" class="nbf-sub">{{ emptyLoading ? '查询中…' : emptyMessage }}</p>
             <ul v-if="emptyRows.length" class="nbf-empty-list">
               <li v-for="row in emptyRows" :key="`et-${row.id}`">
                 <button type="button" class="nbf-empty-item" @click="pickEmptyTarget(row)">
@@ -2270,10 +2399,10 @@ const wasteCount = computed(() =>
               </li>
             </ul>
             <p v-else class="empty-hint">
-              {{ emptyLoading ? '查询中…' : `没有 0 增益的${kindLabel}了（这个列表里的都处理完了）。` }}
+              {{ emptyLoading ? '查询中…' : emptyQuery ? '没有匹配的空增益对象' : '没有 0 增益的' + kindLabel }}
             </p>
             <details v-if="emptyFewRows.length" class="nbf-empty-few">
-              <summary>增益条很少的（≤ {{ emptyData?.fewThreshold ?? 2 }} 条 · {{ emptyFewRows.length }} 个，供参考）</summary>
+              <summary>增益较少（≤ {{ emptyData?.fewThreshold ?? 2 }} 条） · {{ emptyFewRows.length }} 个</summary>
               <ul class="nbf-empty-list">
                 <li v-for="row in emptyFewRows" :key="`ef-${row.id}`">
                   <button type="button" class="nbf-empty-item" @click="pickEmptyTarget(row)">
@@ -2286,78 +2415,12 @@ const wasteCount = computed(() =>
             </details>
           </div>
         </div>
-      </Teleport>
-    </div>
-
-    <!-- ============================================================ 阶段二 -->
-    <div v-show="page === 'stage2'" class="nbf-stage">
-      <header class="nbf-stage-head">
-        <h3>阶段二 · 关键字 → 实际增益</h3>
-        <div class="nbf-stage-actions">
-          <button type="button" class="secondary-btn" @click="switchPage('stage1')">← 退回阶段一</button>
-          <button type="button" class="primary-btn" :disabled="!canWrite" @click="runApply(true)">
-            {{ writing ? '准备中…' : '写入（准备）' }}
-          </button>
-        </div>
-      </header>
-
-      <AdminBuffEffectEditor
-        :key="`${kind}-${selectedId}-${activeDraftSlot}`"
-        v-model="activeDraftBlocks"
-        :agent-id="kind === 'agent' ? selectedId : undefined"
-        :owner-kind="kind"
-        :owner-label="localName || selectedLocal?.name"
-        :default-first-block-name="kind === 'agent' ? `${activeDraftSlot} 影` : activeDraftSlot === 'fixed' ? '基础效果' : `精炼 ${Number(activeDraftSlot) + 1}`"
-        :save-state="writing ? 'saving' : writePlan && !writePlan.dryRun && !writePlan.writeError ? 'saved' : 'dirty'"
-      >
-        <template #toolbar-extra>
-          <div class="mindscape-tabs">
-            <button v-for="slot in draftSlotOptions" :key="slot.id" type="button" class="mindscape-tab"
-              :class="{ active: activeDraftSlot === slot.id }" @click="activeDraftSlot = slot.id">{{ slot.label }}</button>
-          </div>
-        </template>
-      </AdminBuffEffectEditor>
-      <p class="nbf-sub">删除效果或块即取消本次录入；已有增益保持保留。确认写入前可在上方切换影画／精炼检查各槽。</p>
-      <section v-if="conflictRows.length" class="nbf-conflicts">
-        <h4 class="nbf-col-title">解析校对</h4>
-        <div v-for="row in conflictRows" :key="row.key">
-          <p>{{ row.itemSlotLabel }} · {{ row.sentence }}</p>
-          <p v-if="row.blocked" class="form-error">{{ row.blockReason }}</p>
-          <div v-for="conflict in row.conflicts" :key="conflict.field" class="nbf-conflict">
-            <span>{{ conflict.label }}：我的 {{ conflict.mine ?? '（空）' }} · 新解析 {{ conflict.theirs ?? '（空）' }}</span>
-            <button type="button" class="nbf-mini-btn" @click="resolveConflict(row, conflict, 'mine')">保留我的</button>
-            <button type="button" class="nbf-mini-btn" @click="resolveConflict(row, conflict, 'theirs')">用新解析</button>
-          </div>
-        </div>
-      </section>
-
-      <section v-if="writePlan" class="nbf-plan">
-        <h4 class="nbf-col-title">{{ writePlan.dryRun ? '写入（准备）结果 —— 未写入' : writePlan.writeError ? '写入未完成' : '写入结果 —— 已写入' }}</h4>
-        <ul class="nbf-plan-list">
-          <li v-for="(detail, index) in writePlan.details" :key="`d-${index}`">
-            <span class="nbf-chip">{{ detail.slotLabel }}</span>
-            <span>{{ detail.container }}[{{ detail.containerIndex ?? '-' }}] · 块「{{ detail.blockName }}」</span>
-            <span class="nbf-sub">新增 {{ detail.added }} / 重复跳过 {{ detail.duplicates }}</span>
-            <span v-if="detail.reason" class="nbf-waste-reason">{{ detail.reason }}</span>
-          </li>
-          <li v-for="(item, index) in writePlan.invalid" :key="`invalid-${index}`">
-            <span class="nbf-chip">未写入</span>
-            <span>{{ item.key }}</span>
-            <span class="nbf-waste-reason">{{ item.reason }}</span>
-          </li>
-          <li v-for="(skill, index) in writePlan.skillDescs" :key="`sd-${index}`">
-            <span class="nbf-chip">技能描述</span>
-            <span>{{ skill.skillName }}：{{ skill.appended ? '追加' : skill.duplicate ? '已含' : '未改' }}</span>
-            <span v-if="skill.reason" class="nbf-waste-reason">{{ skill.reason }}</span>
-          </li>
-        </ul>
-        <p v-if="writeMessage" class="nbf-status">{{ writeMessage }}</p>
-      </section>
-    </div>
+      </dialog>
+    </Teleport>
 
     <AdminConfirmDialog
       :visible="confirmVisible"
-      title="确认写入 nanoka 增益"
+      title="确认写入 Nanoka 增益"
       :message="confirmMessage"
       confirm-text="确认写入"
       :danger="true"
@@ -2377,1033 +2440,4 @@ const wasteCount = computed(() =>
   </section>
 </template>
 
-<style scoped src="./adminCalculatorPanel.css"></style>
-<style scoped>
-.nanoka-buff-panel {
-  max-width: none;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.nbf-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.75rem;
-}
-
-.nbf-field {
-  min-width: 12rem;
-}
-
-.nbf-field-wide {
-  min-width: 100%;
-}
-
-.nbf-kind-tabs,
-.nbf-page-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.nbf-tab {
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-background);
-  color: var(--color-heading);
-  padding: 0.5rem 0.9rem;
-  font-size: 0.88rem;
-  cursor: pointer;
-}
-
-.nbf-tab.active {
-  border-color: hsla(160, 100%, 37%, 0.6);
-  background: hsla(160, 100%, 37%, 0.12);
-  font-weight: 600;
-}
-
-.nbf-status {
-  margin: 0;
-  font-size: 0.82rem;
-  color: var(--color-text);
-  opacity: 0.8;
-}
-
-.nbf-count {
-  font-size: 0.82rem;
-  opacity: 0.75;
-}
-
-.nbf-stage {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.nbf-stage-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.nbf-stage-head h3 {
-  margin: 0;
-  font-size: 1rem;
-  color: var(--color-heading);
-}
-
-.nbf-stage-actions {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.nbf-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 1rem;
-}
-
-@media (max-width: 1200px) {
-  .nbf-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.nbf-col {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  min-width: 0;
-}
-
-.nbf-col-title {
-  margin: 0;
-  font-size: 0.85rem;
-  letter-spacing: 0.04em;
-  color: var(--color-heading);
-  opacity: 0.85;
-}
-
-/* 按句配对：左 = 该句原文（约 1/3），右 = 该句关键字（约 2/3）；**每对独立成块**，行高按较长一侧撑开 */
-.nbf-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: 0.75rem;
-  align-items: stretch;
-  margin-top: 0.5rem;
-  padding: 0.55rem 0.7rem;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-background-soft, rgba(250, 248, 242, 0.6));
-}
-
-.nbf-pair + .nbf-pair {
-  margin-top: 0.7rem;
-}
-
-@media (max-width: 1100px) {
-  .nbf-pair {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.nbf-pair-raw {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.nbf-pair-raw-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem;
-}
-
-.nbf-pair-kw {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-/* 原文与关键字弹窗 */
-.nbf-modal-mask {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2rem;
-  background: rgba(20, 18, 12, 0.42);
-}
-
-.nbf-modal {
-  width: min(920px, 100%);
-  max-height: 78vh;
-  overflow: auto;
-  padding: 1rem 1.1rem;
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  background: var(--color-background);
-  box-shadow: 0 18px 48px rgba(20, 18, 12, 0.28);
-}
-
-.nbf-modal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  margin-bottom: 0.4rem;
-}
-
-.nbf-modal-head h4 {
-  margin: 0;
-  font-size: 0.95rem;
-  color: var(--color-heading);
-}
-
-.nbf-original-list {
-  margin: 0.6rem 0 0;
-  padding-left: 1.1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.nbf-original-list li {
-  padding: 0.35rem 0.45rem;
-  border-radius: 8px;
-  line-height: 1.5;
-}
-
-.nbf-original-current {
-  border: 1px solid var(--color-border-hover);
-  background: var(--color-background-mute, rgba(232, 229, 218, 0.7));
-  font-weight: 600;
-}
-
-.nbf-original-text {
-  margin: 0 0.4rem;
-}
-
-/* 没抽出关键字的句子：淡色（仍要显示 —— 用户 2026-10-17：整块原文一句不删） */
-.nbf-original-nokw > .nbf-original-text {
-  color: var(--color-text-muted, rgba(90, 88, 78, 0.62));
-}
-
-.nbf-source-comparison {
-  display: grid;
-  gap: 0.65rem;
-  margin-top: 0.65rem;
-}
-
-.nbf-source-comparison > section {
-  min-width: 0;
-  padding: 0.55rem 0.65rem;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-background-soft);
-}
-
-.nbf-source-comparison h5 {
-  margin: 0 0 0.3rem;
-  color: var(--color-heading);
-  font-size: 0.8rem;
-}
-
-.nbf-source-text {
-  margin: 0;
-  font-size: 1rem;
-  line-height: 1.65;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.nbf-source-keywords {
-  display: grid;
-  gap: 0.3rem;
-  padding: 0;
-  list-style: none;
-}
-
-.nbf-source-keywords > li {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-}
-
-/* 阶段二：左选右看（左侧窄 = 选择器 + 详情，右侧宽 = 当前这条的实际增益） */
-.nbf-master {
-  display: grid;
-  grid-template-columns: minmax(0, 340px) minmax(0, 1fr);
-  gap: 0.9rem;
-  align-items: start;
-}
-
-@media (max-width: 1100px) {
-  .nbf-master {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.nbf-master-left {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  min-width: 0;
-  padding: 0.6rem 0.7rem;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-background-soft, rgba(250, 248, 242, 0.6));
-}
-
-.nbf-master-right {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.nbf-master-select {
-  width: 100%;
-}
-
-.nbf-include {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.82rem;
-}
-
-.nbf-include-title {
-  margin-top: 0.5rem;
-}
-
-.nbf-include-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  max-height: 24rem;
-  overflow: auto;
-  font-size: 0.78rem;
-}
-
-/* 条目：统一行高 / 缩进 / 分隔；三种状态各不一样（选中 / hover / 不加入） */
-.nbf-list-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.4rem;
-  padding: 0.35rem 0.45rem 0.35rem 0.5rem;
-  border: 1px solid var(--color-border);
-  border-left: 3px solid transparent;
-  border-radius: 8px;
-  background: var(--color-background-soft, #fff);
-  cursor: pointer;
-  transition: border-color 0.12s ease, background 0.12s ease;
-}
-
-.nbf-list-item + .nbf-list-item {
-  margin-top: 0.2rem;
-}
-
-.nbf-list-item:hover {
-  border-color: var(--color-border-hover);
-}
-
-.nbf-list-item:focus-visible {
-  outline: 2px solid #b8860b;
-  outline-offset: 1px;
-}
-
-/* 选中态：白底 + 强调色左边框 + 极浅底色（不做大面积金/棕底，避免糊成一片） */
-.nbf-list-item.is-current {
-  border-color: var(--color-border-hover);
-  border-left-color: #b8860b;
-  background: #fffdf7;
-  box-shadow: inset 0 0 0 1px rgba(184, 134, 11, 0.14);
-}
-
-.nbf-list-check {
-  margin-top: 0.15rem;
-  cursor: pointer;
-}
-
-.nbf-list-label {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.4rem;
-}
-
-.nbf-list-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  min-width: 0;
-  cursor: pointer;
-}
-
-.nbf-list-line1 {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  font-size: 0.72rem;
-  opacity: 0.8;
-}
-
-.nbf-list-item.is-current .nbf-list-line1 {
-  opacity: 1;
-  font-weight: 700;
-}
-
-.nbf-list-current {
-  padding: 0 0.25rem;
-  border: 1px solid rgba(184, 134, 11, 0.55);
-  border-radius: 4px;
-  background: #fff;
-  color: #8a5a12;
-  font-size: 0.66rem;
-  font-weight: 700;
-}
-
-.nbf-list-off-tag {
-  padding: 0 0.25rem;
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  font-size: 0.66rem;
-}
-
-.nbf-list-line2 {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  flex-wrap: wrap;
-}
-
-.nbf-chip-stat,
-.nbf-chip-value {
-  padding: 0.05rem 0.3rem;
-  border-radius: 6px;
-  font-size: 0.74rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.nbf-chip-stat {
-  background: rgba(60, 90, 150, 0.16);
-  color: #2f4c86;
-}
-
-.nbf-chip-value {
-  background: rgba(30, 120, 80, 0.16);
-  color: #1f6b4a;
-}
-
-/* 第三行：动作 / 作用域 / 条件，超长省略号 + 悬浮显示全文 */
-.nbf-list-line3 {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 0.7rem;
-  opacity: 0.7;
-}
-
-/* 不加入：文字标灰划掉（与「选中」并存时仍保留强调色左边框） */
-.nbf-include-off .nbf-list-body {
-  opacity: 0.5;
-  text-decoration: line-through;
-}
-
-.nbf-include-off .nbf-chip-stat,
-.nbf-include-off .nbf-chip-value {
-  filter: grayscale(1);
-  opacity: 0.75;
-}
-
-.nbf-link-btn {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.nbf-link-btn:hover {
-  text-decoration: underline;
-}
-
-.nbf-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.5rem 0.55rem;
-  border: 1px dashed var(--color-border);
-  border-radius: 8px;
-}
-
-.nbf-detail-sentence {
-  margin: 0;
-  font-size: 0.78rem;
-  line-height: 1.5;
-}
-
-.nbf-detail-slots {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  font-size: 0.78rem;
-}
-
-.nbf-detail-slots li {
-  display: flex;
-  gap: 0.4rem;
-}
-
-.nbf-detail-slots .nbf-slot-label {
-  flex: 0 0 4.6rem;
-}
-
-.nbf-detail-value {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.nbf-detail-unable {
-  color: #b23b2e;
-  font-weight: 600;
-}
-
-.nbf-excluded {
-  padding: 0.5rem 0.6rem;
-  border: 1px dashed var(--color-border-hover);
-  border-radius: 8px;
-  font-size: 0.82rem;
-  opacity: 0.85;
-}
-
-.nbf-badge-inherit {
-  border-color: rgba(150, 110, 30, 0.45);
-  color: #8a5a12;
-}
-
-/* 废原文：按来源块整段展示（解析不出的句子只做淡色 + 下划线标记，不删字不拆条） */
-.nbf-waste-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.nbf-toggle {
-  display: inline-flex;
-  gap: 0.2rem;
-}
-
-.nbf-toggle .nbf-mini-btn.active {
-  border-color: #b8860b;
-  color: #8a5a12;
-  font-weight: 700;
-}
-
-.nbf-waste-blocks {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  margin-top: 0.4rem;
-}
-
-.nbf-waste-block {
-  padding: 0.5rem 0.6rem;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-background-soft, rgba(250, 248, 242, 0.6));
-}
-
-.nbf-waste-block-head {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin-bottom: 0.3rem;
-}
-
-.nbf-waste-raw {
-  margin: 0;
-  font-size: 0.8rem;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.nbf-waste-mark {
-  color: var(--color-text);
-  opacity: 0.55;
-  text-decoration: underline dotted;
-}
-
-.nbf-waste-lines {
-  margin: 0;
-  padding-left: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  font-size: 0.8rem;
-}
-
-.nbf-waste-reasons {
-  margin-top: 0.35rem;
-  font-size: 0.76rem;
-}
-
-.nbf-waste-reasons summary {
-  cursor: pointer;
-  opacity: 0.8;
-}
-
-.nbf-waste-reasons ul {
-  margin: 0.25rem 0 0;
-  padding-left: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-
-/* 无法提取的两种状态：软（按无处理）vs 硬（待补 · 阻断） */
-.nbf-unable-tag {
-  padding: 0 0.25rem;
-  border-radius: 4px;
-  font-size: 0.66rem;
-  font-style: normal;
-}
-
-.nbf-unable-tag.is-soft {
-  background: rgba(120, 120, 100, 0.16);
-  color: var(--color-text);
-  opacity: 0.85;
-}
-
-.nbf-unable-tag.is-hard {
-  background: rgba(178, 59, 46, 0.16);
-  color: #b23b2e;
-  font-weight: 700;
-}
-
-/* 「找空活干」：0 增益列表 */
-.nbf-empty-modal {
-  width: min(760px, 94vw);
-  max-height: 82vh;
-  overflow: auto;
-}
-
-.nbf-empty-list {
-  margin: 0.4rem 0 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.nbf-empty-item {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  width: 100%;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-background-soft, #fff);
-  text-align: left;
-  cursor: pointer;
-}
-
-.nbf-empty-item:hover {
-  border-color: var(--color-border-hover);
-}
-
-.nbf-empty-name {
-  font-weight: 600;
-}
-
-.nbf-empty-few {
-  margin-top: 0.5rem;
-  font-size: 0.8rem;
-}
-
-.nbf-empty-few summary {
-  cursor: pointer;
-  opacity: 0.85;
-}
-
-.nbf-empty-btn {
-  white-space: nowrap;
-}
-
-/* 淡色「默认」标记：目标值是按规则兜底的（敌人削弱族 → 全队），一眼能改 */
-.nbf-default-mark {
-  margin-left: 0.3rem;
-  padding: 0 0.25rem;
-  font-size: 0.68rem;
-  font-style: normal;
-  border-radius: 4px;
-  background: rgba(120, 120, 100, 0.16);
-  color: var(--color-text);
-  opacity: 0.75;
-}
-
-.nbf-badge-collection {
-  border-color: rgba(120, 90, 160, 0.45);
-  color: #6b4f96;
-}
-
-.nbf-badge-muted {
-  border-color: rgba(120, 120, 100, 0.35);
-  color: var(--color-text);
-  opacity: 0.8;
-}
-
-/* 「解析规则」弹窗 */
-.nbf-rules-modal {
-  width: min(1080px, 100%);
-}
-
-.nbf-rules-group {
-  margin-top: 0.7rem;
-}
-
-.nbf-rules-group h5 {
-  margin: 0 0 0.3rem;
-  font-size: 0.85rem;
-  color: var(--color-heading);
-}
-
-.nbf-rules-list {
-  margin: 0;
-  padding-left: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.8rem;
-}
-
-.nbf-rules-list code {
-  padding: 0 0.2rem;
-  border-radius: 4px;
-  background: var(--color-background-mute, rgba(232, 229, 218, 0.7));
-}
-
-.nbf-rules-arrow {
-  margin: 0 0.3rem;
-  opacity: 0.6;
-}
-
-.nbf-item,
-.nbf-kw-row,
-.nbf-gain,
-.nbf-plan {
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-background-soft);
-  padding: 0.6rem 0.75rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.nbf-item-head,
-.nbf-kw-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.nbf-item-title {
-  font-size: 0.85rem;
-  color: var(--color-heading);
-}
-
-.nbf-chip {
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  padding: 0.05rem 0.5rem;
-  font-size: 0.72rem;
-  opacity: 0.85;
-}
-
-.nbf-badge {
-  border-radius: 999px;
-  padding: 0.05rem 0.5rem;
-  font-size: 0.72rem;
-}
-
-.nbf-badge-ok {
-  background: hsla(160, 100%, 37%, 0.16);
-}
-
-.nbf-badge-waste,
-.nbf-badge-warn {
-  background: hsla(45, 90%, 50%, 0.18);
-}
-
-.nbf-badge-drop {
-  background: hsla(0, 70%, 50%, 0.2);
-}
-
-.nbf-sub {
-  font-size: 0.75rem;
-  opacity: 0.7;
-}
-
-.nbf-raw-text {
-  margin: 0;
-  white-space: pre-wrap;
-  font-size: 0.82rem;
-  line-height: 1.55;
-}
-
-.nbf-kw-group-head {
-  margin: 0.5rem 0 0.25rem;
-  font-size: 0.8rem;
-  color: var(--color-heading);
-}
-
-.nbf-kw-row-off {
-  opacity: 0.55;
-}
-
-.nbf-kw-index {
-  font-size: 0.72rem;
-  opacity: 0.7;
-}
-
-.nbf-kw-summary {
-  font-size: 0.8rem;
-}
-
-.nbf-kw-sentence {
-  margin: 0;
-  font-size: 0.75rem;
-  opacity: 0.7;
-}
-
-.nbf-slots {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-
-.nbf-slot {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  padding: 0.2rem 0.4rem;
-  background: var(--color-background);
-}
-
-.nbf-skill-slot {
-  flex-wrap: wrap;
-}
-
-.nbf-skill-confirm {
-  display: grid;
-  flex: 1 1 100%;
-  gap: 0.45rem;
-  min-width: 0;
-  padding-block: 0.25rem;
-  justify-items: start;
-}
-
-.nbf-skill-confirm p {
-  margin: 0;
-}
-
-.nbf-skill-candidate {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-  max-width: 100%;
-}
-
-.nbf-skill-candidate select {
-  max-width: 100%;
-}
-
-.nbf-slot-label {
-  font-size: 0.72rem;
-  opacity: 0.8;
-  white-space: nowrap;
-}
-
-.nbf-slot-input {
-  min-width: 7rem;
-  padding: 0.15rem 0.35rem;
-  font-size: 0.78rem;
-}
-
-.nbf-slot-unable {
-  border-color: hsla(0, 70%, 50%, 0.5);
-}
-
-.nbf-slot-empty {
-  opacity: 0.6;
-}
-
-/* 锁定态（这条不录 / 被阻断）：禁用下拉 + 当前值，鼠标提示写原因 */
-.nbf-slot-locked {
-  border-style: dashed;
-  opacity: 0.75;
-}
-
-.nbf-slot-locked .nbf-slot-input {
-  cursor: not-allowed;
-}
-
-.nbf-teammate-options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.nbf-conditions {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.nbf-condition {
-  display: flex;
-  gap: 0.2rem;
-}
-
-/* 条件 / 元素：多选入口做成整行虚线按钮，一眼能看出"还能再加"（用户 2026-10-17） */
-.nbf-multi-add {
-  margin-top: 0.15rem;
-  width: 100%;
-  border: 1px dashed var(--color-border-hover, #c9c4b6);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-text-muted, rgba(90, 88, 78, 0.75));
-  font-size: 0.72rem;
-  padding: 0.15rem 0.4rem;
-  cursor: pointer;
-  text-align: left;
-}
-.nbf-multi-add:hover {
-  color: var(--color-heading);
-  border-color: var(--color-heading);
-}
-
-.nbf-mini-btn {
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--color-text);
-  font-size: 0.72rem;
-  padding: 0.1rem 0.4rem;
-  cursor: pointer;
-}
-
-.nbf-mini-btn.nbf-danger {
-  color: #c45c5c;
-}
-
-.nbf-waste {
-  border: 1px dashed var(--color-border);
-  border-radius: 10px;
-  padding: 0.6rem 0.75rem;
-}
-
-.nbf-waste-list {
-  margin: 0.4rem 0 0;
-  padding-left: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.78rem;
-}
-
-.nbf-waste-text {
-  margin-right: 0.4rem;
-}
-
-.nbf-waste-reason {
-  color: #c98a3a;
-  font-size: 0.74rem;
-}
-
-.nbf-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.nbf-fields .nbf-field {
-  min-width: 9rem;
-  flex: 1 1 9rem;
-}
-
-.nbf-target {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.3rem;
-}
-
-.nbf-conflicts {
-  border: 1px solid hsla(45, 90%, 50%, 0.5);
-  border-radius: 8px;
-  padding: 0.4rem 0.5rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.nbf-conflict {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.78rem;
-}
-
-.nbf-mine {
-  color: hsl(160, 100%, 40%);
-}
-
-.nbf-theirs {
-  color: #c98a3a;
-}
-
-.nbf-write-label {
-  font-size: 0.75rem;
-  color: hsl(160, 100%, 42%);
-}
-
-.nbf-plan-list {
-  margin: 0.4rem 0 0;
-  padding-left: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  font-size: 0.78rem;
-}
-</style>
-
+<style scoped src="./adminNanokaBuff.css"></style>

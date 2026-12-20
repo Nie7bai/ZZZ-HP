@@ -22,7 +22,7 @@ export function createGameAffixGroups(maxTotalRolls: number): AffixLibraryGroup[
     if (group.name === '副词条') return { ...group, cap: substatCap }
     // 2 件套 / 4 / 5 / 6 号位：额度锁 1，且**不消耗总词条数**（2026-09-18 用户方案「给 2456 都加上」）——
     // 用户只看副词条数，主属性 / 套装买了不该从那个数里扣；冲突条目的额外 x 仍照扣（见 affixLibrary 的字段注释）。
-    if (group.name === '2件套' || /号位$/.test(group.name)) {
+    if (group.name === '2件套' || group.name.endsWith('号位')) {
       return { ...group, cap: 1, excludedFromTotalRolls: true }
     }
     return { ...group }

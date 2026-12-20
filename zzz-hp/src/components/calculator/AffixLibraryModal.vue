@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useArcadeDialog } from '@/composables/useArcadeDialog'
 import { useMaskClose } from '@/composables/useMaskClose'
 import { computed, inject, nextTick, ref, watch } from 'vue'
 import { affixLibrarySessionKey, createAffixLibrarySession } from '@/composables/useAffixLibrarySession'
@@ -23,6 +24,10 @@ const storage = inject(affixLibrarySessionKey, createAffixLibrarySession, true)
 const { busy, error, snapshot } = storage
 const activeSet = computed(() => activeAffixLibrarySet(snapshot.value.store))
 const editable = computed(() => activeSet.value.id === CUSTOM_LIBRARY_ID)
+const libraryMask = useArcadeDialog(computed({
+  get: () => props.open,
+  set: open => { if (!open) emit('close') },
+}))
 const group = ref('副词条')
 const current = computed(() => props.defaults.find(g => g.name === group.value))
 const additions = computed(() => activeSet.value.state.customEntries.filter(e => e.group === group.value))
@@ -185,8 +190,10 @@ async function submitForm() {
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="affix-library-overlay" :class="{ 'ag-library': arcade }" @pointerdown="onMaskPointerDown" @click="onMaskClick">
-      <section class="affix-library-modal" role="dialog" aria-modal="true" aria-label="词条库">
+    <component :is="arcade ? 'dialog' : 'div'" v-if="open" ref="libraryMask" class="affix-library-overlay"
+      :class="{ 'ag-library': arcade }" :aria-label="arcade ? '词条库' : undefined"
+      @cancel.self.prevent="emit('close')" @pointerdown="onMaskPointerDown" @click="onMaskClick">
+      <section class="affix-library-modal" :role="arcade ? undefined : 'dialog'" :aria-modal="arcade ? undefined : true" aria-label="词条库">
         <header>
           <h2>词条库</h2>
           <div class="libraries">
@@ -234,7 +241,7 @@ async function submitForm() {
           </div>
         </div>
       </section>
-    </div>
+    </component>
   </Teleport>
 </template>
 

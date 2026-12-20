@@ -1,0 +1,482 @@
+/* 与其他管理页共用明暗主题。只在本面板和本面板移至 body 的浮层中使用 1E 强调色。 */
+:global(body:has(.nanoka-buff-panel)) {
+  --nbf-yellow: #ffe324;
+  --nbf-accent: linear-gradient(169deg, #fff897 16%, #ffe327 17% 82%, #ffca0b 83%);
+  --nbf-head: radial-gradient(#ffffff0a 1px,transparent 1.3px) 0 0/4px 4px,
+    linear-gradient(133deg, #383a3c 0 18%, #2a2b2d 18.1% 79%, #202123 79.1%);
+}
+.nanoka-buff-panel, .nbf-modal-mask {
+  --yellow: var(--nbf-yellow);
+  --accent: var(--nbf-accent);
+  --paper: var(--color-background-soft);
+  --ink: var(--color-heading);
+  --sub: color-mix(in srgb,var(--ink) 71%,var(--paper));
+  --line: color-mix(in srgb,var(--ink) 18%,var(--paper));
+  --field: color-mix(in srgb,var(--paper) 48%,white);
+  --wash: color-mix(in srgb,var(--paper) 94%,var(--ink));
+  --mark: color-mix(in srgb,var(--paper) 65%,var(--yellow));
+  --danger: #b03219;
+  --warn: #925100;
+  --head: var(--nbf-head);
+  --gap: clamp(12px,1.25vw,23px);
+  font: 550 15px/1.48 Inter,"Microsoft YaHei","PingFang SC",sans-serif;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+[data-theme=dark] .nanoka-buff-panel, [data-theme=dark] .nbf-modal-mask {
+  --paper: #242629; --field: #17191c; --ink: #f2f2ef; --danger: #ff9d8b; --warn: #ffd65e;
+  --mark: #504618; color-scheme: dark;
+}
+.nanoka-buff-panel {
+  display: flex; flex: 1; flex-direction: column; min-height: 520px; min-width: 0;
+  background: linear-gradient(18deg,transparent 23%,#ecc311 23.1% 23.6%,transparent 23.7% 24.2%,#ffe324 24.3% 24.8%,transparent 24.9%);
+}
+:where(h2,h3,h4,h5,b,strong) { font-weight: 850 }
+:where(button,input,select) { font: inherit; min-width: 0; color: inherit }
+button {
+  display: inline-flex; align-items: center; justify-content: center; flex: none; gap: 6px;
+  cursor: pointer; background: none; border: 1px solid transparent; border-radius: 9px;
+  padding: 5px 11px; min-height: 32px; white-space: nowrap;
+  font-size: 14px; font-weight: 700; line-height: 1.35;
+}
+button:disabled { cursor: default; opacity: .48 }
+button:not(:disabled):hover { background-color: var(--wash); border-color: var(--line) }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; box-shadow: 0 0 0 2px var(--yellow) }
+button svg, h3 svg, h2 svg { flex: none }
+.nbf-scroll, .nbf-raw-text {
+  min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-gutter: stable;
+  overscroll-behavior: contain; overflow-anchor: none; scrollbar-color: #84878c98 transparent;
+}
+.nbf-scroll { flex: 1 }
+.empty-hint { color: var(--sub); text-align: center; padding: 2rem 1rem; justify-content: center; grid-column: 1/-1 }
+.nbf-number, .nbf-kw-index {
+  display: inline-flex; align-items: center; min-height: 22px; border-radius: 8px;
+  padding: 1px 8px; font-size: 13px; font-weight: 900; color: var(--yellow); background: #111214;
+}
+
+/* 固定操作区与状态区。状态详情再长也不占用编辑器。 */
+.nbf-top, .nbf-toolbar, .nbf-footer, .nbf-card-head, .nbf-modal-head, .nbf-stage-head {
+  flex: none; display: flex; align-items: center; gap: 12px;
+}
+.nbf-top, .nbf-toolbar, .nbf-footer { padding-inline: var(--gap); color: #f7f7f5 }
+.nbf-top {
+  height: clamp(58px,7.4vh,76px); gap: clamp(19px,3.3vw,63px); border-bottom: 2px solid #090a0b;
+  background: linear-gradient(130deg,transparent 71%,#ffe52013 71.1% 73%,transparent 73.1% 73.6%,#ffe52010 73.7% 77%,transparent 77.1%),
+    linear-gradient(#333537,#242528);
+}
+.nbf-top h2, .nbf-card-head h3, .nbf-modal-head h4 { display: flex; align-items: center; gap: 10px; font-weight: 900; font-style: italic }
+.nbf-top h2 { flex: none; font-size: clamp(20px,1.62vw,28px); text-shadow: 0 2px #08090a }
+.nbf-top i {
+  width: 36px; height: 36px; display: grid; place-items: center;
+  background: var(--accent); border: 2px solid #0a0b0c; border-radius: 50%; color: #161719; box-shadow: 0 2px #09090a;
+}
+.nbf-page-tabs, .nbf-kind-tabs, .nbf-actions, .nbf-professions, .nbf-paging, .mindscape-tabs, .nbf-toggle {
+  display: flex; align-items: center; gap: 6px;
+}
+.nbf-page-tabs { height: 100%; gap: 14px }
+.nbf-page-tabs button { position: relative; height: 100%; color: #c9ccd0; font-weight: 850; font-size: 16px }
+.nbf-page-tabs em { font-weight: 950; font-size: .84em; opacity: .73 }
+.nbf-page-tabs button[aria-pressed=true], .nbf-page-tabs button:enabled:hover { color: var(--yellow); background: none; border-color: transparent }
+.nbf-page-tabs button[aria-pressed=true]::after { content: ''; position: absolute; inset: auto 5px -1px; height: 5px; transform: skew(-33deg); background: var(--yellow) }
+.nbf-guide { margin-left: auto }
+.nbf-toolbar {
+  position: relative; z-index: 3; min-height: 62px; padding-block: 10px;
+  background: #191a1c; border-bottom: 2px solid #0a0b0d; gap: 10px;
+}
+.nbf-toolbar button, .nbf-guide, .nbf-card-head button, .nbf-modal-head button {
+  color: #f4f4f4; background: #292b2e; border-color: #535559; border-radius: 18px;
+}
+.nbf-toolbar button, .nbf-guide { min-height: 36px; padding-inline: 14px }
+:is(.nbf-toolbar,.nbf-top,.nbf-card-head,.nbf-modal-head) button:enabled:is(:hover,:focus-visible) {
+  background-color: #35373a; border-color: var(--yellow); color: var(--yellow); outline: none;
+}
+.nbf-kind-tabs, .mindscape-tabs, .nbf-professions, .nbf-toggle {
+  background: #101113; color: #f1f2f3; border-radius: 22px; padding: 3px; gap: 2px;
+}
+.nbf-kind-tabs button, .mindscape-tabs button, .nbf-professions button, .nbf-toggle button {
+  background: transparent; border-color: transparent; min-height: 30px; border-radius: 20px;
+}
+.nbf-toolbar button.nbf-fetch:not(.is-secondary), :is(.nbf-kind-tabs,.nbf-professions,.mindscape-tabs,.nbf-toggle) button[aria-pressed=true],
+.nbf-toggle button.active { background: var(--accent); color: #131416; font-weight: 850; border-color: #121315 }
+.nbf-toolbar button.nbf-fetch { box-shadow: 0 2px #070809; padding-inline: 18px }
+.nbf-toolbar button.nbf-fetch:not(.is-secondary):hover, .nbf-kind-tabs button[aria-pressed=true]:hover { color: #111; filter: brightness(1.06) }
+.nbf-selector { flex: 1; min-width: 120px; max-width: 395px; position: relative; --color-text: #18191b; color-scheme: light }
+.nbf-selector label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.nbf-selector :deep(.agent-fuzzy-select) { min-width: 0; max-width: none; width: 100% }
+.nbf-selector :deep(.search-input) {
+  background-color: #fbfaf6; color: #171819; height: 37px; border: 2px solid #0d0e0f; padding-left: 16px;
+  border-radius: 23px; font-size: 14px; font-weight: 650; text-overflow: ellipsis;
+}
+.nbf-selector :deep(.search-input:focus) { outline: 2px solid var(--yellow); box-shadow: none }
+.nbf-selector :deep(.suggest-list) {
+  top: calc(100% + 7px); background: #1e2022; min-width: min(310px,80vw);
+  max-height: min(46dvh,380px); padding: 5px; border: 2px solid var(--yellow);
+  border-radius: 16px; box-shadow: 0 6px 25px #0006; scrollbar-width: thin; color-scheme: dark;
+}
+.nbf-selector :deep(.suggest-item), .nbf-selector :deep(.suggest-empty) { font-size: 14px; color: white; padding: 10px 11px; border-radius: 11px }
+.nbf-selector :deep(.suggest-item:is(:hover,.keyboard-active)) { background: #383b3d; color: var(--yellow) }
+.nbf-selector :deep(.suggest-item.active) { color: #161719; background: var(--accent) }
+.nbf-actions { margin-left: auto; gap: 9px; justify-content: flex-end; min-width: 215px }
+.nbf-footer { height: 43px; background: #17181a; border-top: 1px solid #08090a; justify-content: space-between }
+.nbf-status { flex: 1; justify-content: flex-start; min-width: 0; font-size: 13px; color: #d8dadd; padding: 0 6px }
+.nbf-status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--yellow); flex: none }
+.nbf-status.is-error { color: #ffb19b }
+.nbf-status.is-error::before { background: #ff7955 }
+.nbf-status span, .nbf-object :is(small,strong), .nbf-directory h4, .nbf-card-head .nbf-item-title, .nbf-landing span {
+  text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
+}
+.nbf-status:enabled:hover { background: #ffffff0c; border-color: #ffffff24 }
+.nbf-footer .nbf-plan-btn { color: var(--yellow); padding: 0 7px; font-size: 13px }
+.nbf-footer .nbf-plan-btn:hover { text-decoration: underline }
+.nbf-count { white-space: nowrap; font-size: 13px }
+.nbf-count b { color: var(--yellow); font-weight: 900 }
+
+/* 本地目录，照片和计数均来自当前管理端。 */
+.nbf-card, .nbf-modal {
+  min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+  background: var(--paper); box-shadow: 0 4px #0d0e0f; border: 3px solid #0e0f11; border-radius: 22px;
+}
+.nbf-catalog,.nbf-review,.nbf-edit { flex: 1; margin: var(--gap) var(--gap) calc(var(--gap) + 4px) }
+.nbf-card-head, .nbf-modal-head {
+  min-height: 57px; padding: 8px 16px; color: #fff; justify-content: space-between;
+  background: var(--head); border-bottom: 2px solid #0d0e0f; box-shadow: inset 0 1px #ffffff33;
+}
+.nbf-card-head h3, .nbf-modal-head h4 { font-size: 18px; text-shadow: 0 2px #101112; white-space: nowrap }
+.nbf-card-head h3 svg { color: var(--yellow) }
+.nbf-professions { overflow-x: auto; scrollbar-width: none }
+.nbf-professions button { font-size: 13px }
+.nbf-catalog-list {
+  display: grid; grid-template-columns: repeat(auto-fill,minmax(min(235px,100%),1fr));
+  grid-auto-rows: max-content;
+  align-content: start; gap: 11px; padding: var(--gap) calc(var(--gap) - 5px) var(--gap) var(--gap);
+}
+.nbf-object {
+  min-height: 68px; text-align: left; gap: 12px; padding: 11px 13px; border-radius: 15px; border: 1px solid var(--line);
+  background: var(--field); box-shadow: 0 2px color-mix(in srgb,var(--line) 60%,transparent);
+}
+.nbf-object :deep(.calculator-avatar) { width: clamp(39px,3.25vw,59px); height: clamp(39px,3.25vw,59px); flex: none; border: 2px solid #212224; background: #36373b; color: #fff }
+.nbf-object > span:nth-child(2) { display: grid; flex: 1; min-width: 0; gap: 5px }
+.nbf-object strong { font-size: 16px; font-weight: 850 }
+.nbf-object small { font-size: 13px; color: var(--sub) }
+.nbf-object b { border-radius: 9px; color: var(--sub); background: var(--wash); padding: 4px 7px; font-size: 12px }
+.nbf-object b.is-zero { color: var(--warn); background: var(--mark) }
+.nbf-object:enabled:hover { border-color: var(--ink) }
+.nbf-object[aria-pressed=true] { color: #151619; border-color: #161719; background: var(--accent); box-shadow: 0 2px #0e1012,inset 0 0 0 1px #17181b }
+.nbf-object[aria-pressed=true] small { color: #594a0d }
+.nbf-object[aria-pressed=true] b { color: var(--yellow); background: #191a1d }
+
+/* 阶段一，来源句和多条关键字分开滚动。 */
+.nbf-review { display: grid; grid-template-columns: clamp(262px,29%,480px) minmax(0,1fr); gap: var(--gap); min-height: 0 }
+.nbf-directory .nbf-scroll { padding: 0 6px 16px 12px }
+.nbf-directory h4 {
+  color: var(--sub); margin: 15px 0 6px; font-size: 13px;
+  padding-left: 9px; border-left: 4px solid #d8b500;
+}
+.nbf-sentence {
+  width: 100%; display: grid; grid-template-columns: 23px minmax(0,1fr) 23px; text-align: left;
+  gap: 7px; height: 65px; padding: 7px; border-bottom: 1px solid var(--line); white-space: normal;
+}
+.nbf-sentence span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.55; font-weight: 600; overflow-wrap: anywhere }
+.nbf-sentence b { color: var(--sub); font-size: 13px; font-style: italic; font-weight: 900 }
+.nbf-sentence small { text-align: center; border-radius: 7px; background: var(--wash); line-height: 22px; font-weight: 800 }
+.nbf-sentence[aria-current=true] { background: var(--accent); color: #131417; border-color: #161719; box-shadow: 0 2px #151618 }
+.nbf-sentence[aria-current=true] b { color: #695608 }
+.nbf-sentence[aria-current=true] small { background: #1b1c1e; color: #fff }
+.nbf-kw-head .nbf-badge-warn, .nbf-sentence small.nbf-warning, button.nbf-warning { background: #b53a18; border-color: #b53a18; color: white }
+.nbf-card-head .nbf-item-title { display: block; min-width: 0 }
+.nbf-paging { white-space: nowrap; gap: 6px; font-size: 13px }
+.nbf-paging button { padding: 4px; width: 32px }
+.nbf-paging button:first-child svg { transform: rotate(180deg) }
+.nbf-paging span { min-width: 55px; text-align: center; font-weight: 800 }
+.nbf-jump-box { display: none }
+.nbf-source-bar, .nbf-landing, .nbf-kw-head, .nbf-waste-block-head, .nbf-conflict, .nbf-plan-list li {
+  display: flex; align-items: center; gap: 8px;
+}
+.nbf-source-bar { flex: none; padding: 9px var(--gap) 5px; overflow-x: auto; scrollbar-width: thin }
+.nbf-source-bar b { flex: none; margin-right: auto; font-weight: 850; font-size: 16px }
+.nbf-source-bar button, .nbf-mini-btn, .nbf-multi-add { background: var(--field); border-color: var(--line); font-size: 13px; border-radius: 16px; padding: 5px 10px; min-height: 29px }
+.nbf-raw-text {
+  flex: none; height: clamp(83px,13dvh,165px); margin: 4px 0 0;
+  padding: 3px var(--gap) 12px; line-height: 1.8; font-size: 16px; white-space: pre-line; overflow-wrap: anywhere;
+}
+.nbf-landing { height: 40px; flex: none; padding: 0 var(--gap); border-block: 1px solid var(--line); background: var(--wash); font-size: 13px; color: var(--sub) }
+.nbf-landing b { flex: none; color: var(--ink); font-size: 14px; font-weight: 850; margin-right: auto }
+.nbf-keys { padding: 0 calc(var(--gap) - 6px) var(--gap) var(--gap) }
+.nbf-kw-row { padding-block: 14px; border-bottom: 1px solid var(--line) }
+.nbf-kw-row:last-child { border: none }
+.nbf-kw-row-off { color: var(--sub) }
+.nbf-kw-head { flex-wrap: wrap; margin-bottom: 10px }
+.nbf-kw-index.is-pending { background: #9b4a09; color: white }
+.nbf-kw-summary { margin-right: auto; font-size: 15px; font-weight: 800; overflow-wrap: anywhere }
+.nbf-danger, .form-error, .nbf-waste-reason, .nbf-unable-tag.is-hard { color: var(--danger) }
+.nbf-danger:hover { border-color: var(--danger) }
+.nbf-chip, .nbf-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; font-size: 13px; background: var(--wash); border-radius: 7px }
+.nbf-badge-drop, .nbf-default-mark, .nbf-slot-unable .nbf-slot-label, .nbf-unable-tag.is-soft { color: var(--warn) }
+.nbf-slots { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(130px,100%),1fr)); gap: 11px 9px; align-items: start }
+.nbf-slot { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-width: 0 }
+.nbf-slot:is([data-slot=conditions],[data-slot=elements],[data-slot=teammateProfessions]) { grid-column: 1/-1 }
+.nbf-slot-label, .nbf-sub, .nbf-unable-tag { color: var(--sub); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere }
+.nbf-slot-label { font-weight: 700; font-size: 14px }
+.nbf-slot-input, .nbf-modal-find input, .nbf-jump {
+  border-radius: 9px; background: var(--field); border: 1px solid var(--line); height: 36px;
+  line-height: 1.4; width: 100%; padding-inline: 9px; font-weight: 600; text-overflow: ellipsis; font-size: 14px;
+}
+.nbf-slot-input:enabled:hover, .nbf-modal-find input:hover { border-color: var(--sub) }
+.nbf-slot-input:disabled { color: var(--sub); background: var(--wash); cursor: not-allowed }
+.nbf-slot-unable .nbf-slot-input { border-color: #d48d1c }
+.nbf-slot-empty .nbf-slot-input { border-style: dashed }
+.nbf-skill-slot { margin-block: 10px }
+.nbf-teammate-options, .nbf-conditions { width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 7px }
+.nbf-teammate-options .nbf-chip { cursor: pointer }
+.nbf-condition { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1 1 200px; max-width: 100% }
+.nbf-skill-confirm { display: grid; gap: 8px; width: 100%; padding: 12px; border-radius: 10px; background: var(--mark) }
+.nbf-skill-candidate { display: flex; gap: 9px; align-items: center; min-width: 0; flex-wrap: wrap }
+.nbf-skill-candidate select { flex: 1 1 200px }
+.nbf-default-mark, .nbf-unable-tag { font-style: normal; margin-left: 4px; font-size: 12px }
+
+/* 阶段二沿用正式编辑器的字段组件与选中态。 */
+.nbf-edit { padding: 0; border-radius: 18px }
+.nbf-edit :deep(.effect-editor) { position: relative; min-height: 0; flex: 1; gap: 0; color: var(--ink) }
+.nbf-edit :deep(.editor-toolbar) {
+  flex: none; flex-wrap: nowrap; padding: 10px 14px; gap: 10px; background: var(--head); color: white;
+  border-radius: 0; border: 0; border-bottom: 2px solid #0f1012;
+}
+.nbf-edit :deep(.owner-switch) { display: none }
+.nbf-edit :deep(.toolbar-stats) { color: #f0f0f2; opacity: 1; font-weight: 700 }
+.nbf-edit :deep(.save-state) { color: #1a1b1d; background: #f7f5e6; font-weight: 700 }
+.nbf-edit :deep(.editor-toolbar .ghost-btn) { flex: none; min-width: 111px; color: white; background: #252629; border-color: #77797b; border-radius: 17px }
+.nbf-edit :deep(.editor-body) { flex: 1; min-height: 0; padding: 12px; align-items: stretch; overflow: hidden; gap: 12px }
+.nbf-edit :deep(.block-tree), .nbf-edit :deep(.block-work) { min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-gutter: stable; overscroll-behavior: contain; max-height: none; position: static }
+.nbf-edit :deep(.block-tree) { background: var(--wash) }
+.nbf-edit :deep(.block-work) { min-width: 0 }
+.nbf-edit :deep(.block-card) { background: var(--paper); flex: none; min-width: 0 }
+.nbf-edit :deep(.hint) {
+  order: 1; flex: none; height: 46px; overflow-y: auto; scrollbar-width: thin; opacity: 1;
+  padding: 12px 14px; border-top: 1px solid var(--line); color: var(--sub);
+}
+.nbf-edit :deep(.effect-editor:has(.merge-block-actions) .hint) { padding-right: 170px }
+.nbf-edit :deep(.merge-block-actions) { position: absolute; bottom: 5px; right: 11px }
+.nbf-edit :deep(.merge-block-actions button:enabled) { background: var(--accent); color: #151618; border-color: #151618 }
+.nbf-edit :deep(.cond-menu) { background: #202124; border: 2px solid var(--yellow); border-radius: 14px }
+.nbf-edit :deep(.cond-item) { color: white; border-radius: 9px }
+.nbf-edit :deep(.cond-item:enabled:hover) { background: #383b3d; color: var(--yellow) }
+.nanoka-buff-panel :deep(.skill-picker-modal) {
+  height: min(540px,94dvh); width: min(840px,96vw); border: 2px solid var(--yellow); border-radius: 18px;
+  overflow: hidden; --eb-muted: var(--sub); --eb-text: var(--ink);
+}
+.nanoka-buff-panel :deep(.buff-picker-header) { height: 154px; overflow: auto }
+.nanoka-buff-panel :deep(.buff-picker-header .picker-type-hint) { margin-top: 10px; color: var(--sub); font-size: 14px }
+.nanoka-buff-panel :deep(.skill-picker-modal .picker-actions .target-button) { padding: 8px 15px; border-radius: 10px }
+.nanoka-buff-panel :deep(.skill-picker-modal .picker-body) { scrollbar-gutter: stable; scrollbar-width: thin }
+.nanoka-buff-panel :deep(.skill-picker-modal .picker-body:has(.skill-types)) { align-content: safe center }
+.nanoka-buff-panel :deep(.buff-picker-title-row .close-btn) { color: white }
+.nanoka-buff-panel :deep(.buff-picker-title-row) {
+  background: var(--head); padding: 10px 16px; margin: -1.1rem -1.3rem 0; --color-heading: white; --eb-text: white;
+}
+.nanoka-buff-panel :deep(.picker-tab[aria-pressed=true]),
+.nanoka-buff-panel :deep(.picker-actions .primary:enabled) { color: #151618; background: var(--accent); border-color: #131416 }
+.mindscape-tabs { order: -1; overflow-x: auto; min-width: 0; scrollbar-width: none }
+.mindscape-tabs button { color: #eee; padding-inline: 9px }
+.mindscape-tabs small { font-size: 11px; font-weight: 800; opacity: .75 }
+.mindscape-tabs button:not([aria-pressed=true]):hover { background: #363739 }
+
+/* 浮层只滚动正文。遮罩放在原生 dialog 上，拖选原文时仍由 useMaskClose 判定。 */
+.nbf-modal-mask {
+  position: fixed; inset: 0; margin: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  padding: 10px; border: 0; background: transparent; overflow: hidden;
+}
+.nbf-modal-mask[open] { display: grid; place-items: center }
+.nbf-modal-mask::backdrop { background: #060708a8; backdrop-filter: blur(3px) }
+.nbf-modal {
+  width: min(850px,100%); max-height: min(84dvh,880px); border-color: var(--yellow);
+  box-shadow: 0 10px 36px #0009,0 0 0 3px #101112; overflow-wrap: anywhere;
+}
+.nbf-modal-head button { width: 34px; height: 34px; padding: 0; background: #131416 }
+.nbf-modal-head h4 { white-space: normal }
+.nbf-rules-modal, .nbf-empty-modal { height: min(80dvh,750px) }
+.nbf-modal-body { flex: 1 1 auto; padding: 16px 14px 20px 20px }
+.nbf-modal-body h5, .nbf-stage-head h3, .nbf-col-title { font-size: 16px; font-weight: 850 }
+.nbf-modal-body h5 { margin-bottom: 8px }
+.nbf-modal-body ul, .nbf-modal-body ol { list-style: none; padding: 0 }
+.nbf-original-list li, .nbf-rules-list li, .nbf-empty-item, .nbf-plan-list li, .nbf-waste-lines li, .nbf-source-keywords li {
+  display: flex; align-items: baseline; gap: 10px; border-bottom: 1px solid var(--line); padding: 10px 0;
+}
+.nbf-original-list .nbf-chip, .nbf-waste-lines .nbf-chip { white-space: nowrap }
+.nbf-original-text { flex: 1; min-width: 0 }
+.nbf-original-nokw, .nbf-waste-mark { color: var(--sub) }
+.nbf-original-current { background: var(--mark) }
+.nbf-source-text, .nbf-waste-raw, .nbf-details p { line-height: 1.9; white-space: pre-wrap }
+.nbf-source-comparison { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px }
+.nbf-source-comparison section, .nbf-waste-block, .nbf-conflicts > div { padding: 14px; background: var(--field); border-radius: 14px; border: 1px solid var(--line); min-width: 0 }
+.nbf-modal-find { display: flex; align-items: center; gap: 15px; border-bottom: 1px solid var(--line); padding: 12px 18px; color: var(--sub); font-size: 13px }
+.nbf-modal-find input { max-width: 330px; flex: 1; color: var(--ink) }
+.nbf-rules-group + .nbf-rules-group, .nbf-details p + h5, .nbf-empty-few, .nbf-waste-block, .nbf-conflicts > div { margin-top: 16px }
+.nbf-rules-list li { flex-wrap: wrap; font-size: 14px }
+.nbf-rules-list code { color: var(--ink); font-size: 14px; background: var(--wash); border-radius: 5px; padding: 2px 6px }
+.nbf-rules-list .nbf-sub { flex: 1 1 200px }
+.nbf-empty-item { width: 100%; text-align: left; padding: 12px; flex-wrap: wrap; justify-content: flex-start; align-items: center; white-space: normal }
+.nbf-empty-name { font-size: 16px; font-weight: 850; margin-right: auto }
+.nbf-modal-body summary { cursor: pointer; font-weight: 750 }
+.nbf-stage-head { justify-content: space-between; flex-wrap: wrap }
+.nbf-waste-block-head { margin-bottom: 6px }
+.nbf-waste-mark { text-decoration: underline; text-decoration-color: #928674; text-underline-offset: 4px }
+.nbf-waste-reasons { margin-top: 10px; font-size: 14px }
+.nbf-waste-reasons li { display: flex; gap: 8px; padding: 4px }
+.nbf-plan-list li, .nbf-conflict { flex-wrap: wrap }
+.nbf-conflict { margin-top: 10px }
+.nbf-conflict span { margin-right: auto }
+.nbf-status:not(button) { display: block; padding-top: 10px; color: var(--ink) }
+/* 共用的确认框和属性选择器会传送到 body，样式限当前管理页。 */
+:global(body:has(.nanoka-workspace) :is(.attribute-dialog,.confirm-dialog)) {
+  border-radius: 19px; border: 2px solid var(--nbf-yellow); box-shadow: 0 9px 36px #0008;
+}
+:global(body:has(.nanoka-workspace) .confirm-dialog) {
+  width: min(640px,94vw); max-height: 85dvh; display: flex; flex-direction: column;
+  padding: 0; overflow: hidden;
+}
+:global(body:has(.nanoka-workspace) :is(.confirm-title,.attribute-dialog header)) {
+  background: var(--nbf-head); color: white; padding: 12px 18px; text-align: left; font-weight: 900; font-style: italic;
+}
+:global(body:has(.nanoka-workspace) .confirm-message) {
+  white-space: pre-line; overflow: auto; overflow-wrap: anywhere; line-height: 1.8; text-align: left;
+  margin: 0; padding: 18px; color: var(--color-heading); font-size: 15px;
+}
+:global(body:has(.nanoka-workspace) .confirm-actions) { padding: 0 18px 16px; justify-content: flex-end }
+:global(body:has(.nanoka-workspace) .confirm-btn) { border-radius: 18px; font-weight: 750 }
+:global(body:has(.nanoka-workspace) .attribute-dialog header) { margin: -1rem -1rem 0; --color-text: white; --color-heading: white }
+:global(body:has(.nanoka-workspace) .attribute-dialog button[aria-pressed=true]) { color: #151618; background: var(--nbf-accent); box-shadow: inset 0 0 0 1px #171819 }
+@supports (appearance: base-select) {
+  select.nbf-slot-input, .nbf-jump, .nbf-edit :deep(select) {
+    appearance: base-select; white-space: nowrap; align-items: center; overflow: hidden;
+    &::picker(select) {
+      appearance: base-select; border-radius: 14px; padding: 5px;
+      margin-block: 5px; background: #202124; color: white; border: 2px solid var(--yellow);
+      width: max-content; max-width: min(500px,90vw); max-height: 44dvh; scrollbar-width: thin;
+      box-shadow: 0 6px 22px #0006;
+    }
+    & option { padding: 7px 10px; font-size: 14px; white-space: normal; border-radius: 10px }
+    & option:hover { background: #383b3d; color: var(--yellow) }
+    & option:checked { background: var(--accent); color: #161718; font-weight: 800 }
+  }
+}
+
+@media (max-width: 1250px) {
+  .nbf-toolbar { gap: 7px }
+  .nbf-actions { min-width: 195px }
+  .nbf-toolbar button, .nbf-professions button { padding-inline: 10px; font-size: 13px }
+  .nbf-toolbar button.nbf-fetch { padding-inline: 12px }
+  .nbf-card-head { padding-inline: 11px }
+  .nbf-edit :deep(.toolbar-stats) { display: none }
+  .nbf-source-bar { gap: 5px }
+  .nbf-source-bar button { font-size: 12px; padding-inline: 7px }
+}
+@media (max-width: 1050px) {
+  .nbf-top { gap: 20px }
+  .nbf-page-tabs { gap: 6px }
+  .nbf-page-tabs button { padding-inline: 7px; font-size: 15px }
+  .nbf-toolbar .nbf-empty-btn { font-size: 12px; padding-inline: 7px }
+  .nbf-toolbar .nbf-fetch svg { display: none }
+  .nbf-professions button { padding-inline: 8px }
+  .nbf-catalog-list { grid-template-columns: repeat(auto-fill,minmax(210px,1fr)) }
+  .nbf-source-bar { flex-wrap: wrap }
+}
+@media (max-width: 980px) {
+  .nbf-edit :deep(.editor-body) { grid-template-columns: 178px minmax(0,1fr) }
+  .nbf-edit :deep(.editor-toolbar) { gap: 5px }
+  .nbf-edit :deep(.tree-block) { flex: none }
+  .nbf-edit :deep(.tree-rows) { display: flex; flex-direction: column }
+  .nbf-edit :deep(.tree-toggle) { display: inline-flex }
+  .nbf-edit :deep(.block-name) { display: block }
+  .nbf-edit :deep(.block-initial) { display: none }
+  .nbf-edit :deep(.tree-block-btn) { flex-direction: row; gap: 5px; padding: 4px }
+}
+@media (max-width: 900px) {
+  .nbf-footer { padding-left: 48px }
+}
+@media (max-width: 820px) {
+  .nbf-review { grid-template-columns: minmax(0,1fr) }
+  .nbf-directory, .nbf-card-head .nbf-item-title { display: none }
+  .nbf-jump-box {
+    display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; position: relative; height: 36px;
+    background: var(--field); border-radius: 10px; color: var(--ink); font-size: 14px; padding-inline: 10px;
+  }
+  .nbf-jump-box:focus-within { outline: 2px solid var(--yellow) }
+  .nbf-jump-box span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: auto }
+  .nbf-jump-box svg { flex: none; transform: rotate(90deg) }
+  .nbf-jump-box .nbf-jump { position: absolute; inset: 0; opacity: 0; cursor: pointer }
+  .nbf-toolbar { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto }
+  .nbf-actions { grid-column: 1/-1; margin-left: 0; min-width: 0 }
+  .nbf-actions button { min-height: 29px }
+  .nbf-top { gap: 16px }
+  .nbf-page-tabs { gap: 4px }
+  .nbf-page-tabs button { font-size: 14px; padding-inline: 7px }
+  .nbf-edit :deep(.save-state) { display: none }
+  .nbf-catalog .nbf-card-head { flex-wrap: wrap; gap: 6px }
+}
+@media (max-width: 740px) {
+  .nbf-edit :deep(.editor-body) { grid-template-columns: minmax(0,1fr); grid-template-rows: 115px minmax(0,1fr) }
+}
+@media (max-width: 650px) {
+  .nanoka-buff-panel :deep(.buff-picker-overlay) { padding: 6px }
+  .nanoka-buff-panel :deep(.skill-picker-modal) { height: min(585px,96dvh) }
+  .nanoka-buff-panel :deep(.buff-picker-header) { padding-inline: 10px; height: 159px; padding-bottom: 5px }
+  .nanoka-buff-panel :deep(.buff-picker-header .picker-type-hint) { margin-top: 6px; font-size: 13px }
+  .nanoka-buff-panel :deep(.skill-picker-modal .picker-tabs) { flex-wrap: nowrap; overflow-x: auto; white-space: nowrap }
+  .nanoka-buff-panel :deep(.buff-picker-title-row) { margin-inline: -10px }
+  .nanoka-buff-panel :deep(.skill-picker-modal .picker-body) { padding: 7px }
+  .nanoka-buff-panel :deep(.skill-picker-modal .picker-tab) { padding-inline: 6px; font-size: 13px }
+  .nanoka-buff-panel :deep(.skill-picker-modal .buff-picker-footer) { padding: 8px; gap: 4px; font-size: 13px }
+  .nanoka-buff-panel :deep(.skill-picker-modal .skill-option) { grid-template-columns: auto minmax(0,1fr) auto; gap: 4px 7px }
+  .nanoka-buff-panel :deep(.skill-picker-modal .skill-option-id) { grid-area: 2/2/3/-1; white-space: normal; overflow-wrap: anywhere }
+  .nanoka-buff-panel,.nbf-modal-mask { --gap: 8px }
+  .nbf-top { height: auto; padding-block: 7px 0; flex-wrap: wrap; gap: 2px }
+  .nbf-top h2 { font-size: 18px; gap: 6px }
+  .nbf-top i { width: 29px; height: 29px }
+  .nbf-guide { font-size: 12px; min-height: 31px }
+  .nbf-page-tabs { order: 1; width: 100%; height: 39px }
+  .nbf-page-tabs button { flex: 1 }
+  .nbf-toolbar { grid-template-columns: auto minmax(0,1fr) auto; padding-block: 6px; gap: 6px }
+  .nbf-selector { min-width: 0 }
+  .nbf-selector :deep(.search-input) { font-size: 13px; padding-left: 8px }
+  .nbf-selector :deep(.suggest-list) { left: 50%; transform: translateX(-50%); min-width: min(300px,82vw) }
+  .nbf-toolbar button { min-height: 30px; padding-inline: 8px; font-size: 12px }
+  .nbf-toolbar button.nbf-fetch { padding-inline: 9px }
+  .nbf-actions { grid-column: 2/-1; overflow-x: auto; justify-content: flex-start; margin-left: auto; max-width: 100%; scrollbar-width: thin; gap: 4px }
+  .nbf-card { border-radius: 15px; border-width: 2px }
+  .nbf-card-head { min-height: 45px; padding: 6px 9px }
+  .nbf-card-head h3 { font-size: 15px }
+  .nbf-professions { max-width: 100% }
+  .nbf-professions button { font-size: 12px; padding: 3px 7px; min-height: 26px }
+  .nbf-catalog-list { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 6px; padding: 7px 2px 10px 7px }
+  .nbf-object { min-height: 58px; padding: 8px; gap: 6px; border-radius: 10px }
+  .nbf-object :deep(.calculator-avatar) { width: 33px; height: 33px }
+  .nbf-object strong { font-size: 14px }
+  .nbf-object small { font-size: 12px }
+  .nbf-object b { display: none }
+  .nbf-raw-text { height: clamp(70px,12dvh,120px); font-size: 14px }
+  .nbf-source-bar { flex-wrap: nowrap; gap: 4px; padding-block: 6px 2px; scrollbar-width: none }
+  .nbf-source-bar b { font-size: 13px }
+  .nbf-source-bar button { padding-inline: 5px; min-height: 27px; font-size: 12px }
+  .nbf-landing { height: 33px }
+  .nbf-kw-head { gap: 5px }
+  .nbf-kw-summary { font-size: 14px; flex: 1 1 130px }
+  .nbf-slot-input { font-size: 14px }
+  .nbf-slots { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .nbf-modal .nbf-source-comparison { grid-template-columns: 1fr }
+  .nbf-modal-body { padding: 12px 7px 12px 12px }
+  .nbf-modal-head { min-height: 49px; padding: 6px 11px }
+  .nbf-modal-head h4 { font-size: 16px }
+  .nbf-modal-find { padding: 9px; flex-direction: column; align-items: stretch; gap: 5px }
+  .nbf-modal-find input { flex: none; max-width: none }
+  .nbf-edit :deep(.editor-body) { padding: 6px; gap: 6px }
+  .nbf-edit :deep(.editor-toolbar) { padding: 5px; flex-wrap: wrap }
+  .mindscape-tabs { max-width: 100% }
+  .mindscape-tabs button { min-height: 28px; gap: 3px; font-size: 13px; padding-inline: 8px }
+  .nbf-edit :deep(.editor-toolbar .ghost-btn) { min-height: 28px; padding-block: 3px; font-size: 13px }
+  .nbf-edit :deep(.hint) { height: 46px; font-size: 12px; padding: 5px 8px }
+  .nbf-footer { gap: 3px; height: 41px }
+  .nbf-count, .nbf-status { font-size: 12px }
+}
+@media (max-width: 410px) {
+  .nbf-page-tabs button { padding-inline: 1px; gap: 3px; font-size: 13px }
+}

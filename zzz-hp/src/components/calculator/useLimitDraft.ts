@@ -1,25 +1,28 @@
 import { computed, onBeforeUnmount, shallowRef } from 'vue'
 
-/** 未填完的列表随弹窗关闭而丢弃。完整的修改仍按原有约定即时共享。 */
+/** 输入中或未通过校验的列表只留在当前弹窗，确认有效的修改才共享。 */
 export function useLimitDraft<T>(
   current: () => readonly T[],
-  missing: (rule: T) => boolean,
+  validate: (rules: readonly T[]) => string,
   save: (rules: T[]) => void,
-  setIncomplete: (value: boolean) => void,
+  setIssue: (message: string | undefined) => void,
 ) {
   const draft = shallowRef<T[]>()
   const rules = computed(() => draft.value ?? current())
-  function change(next: T[]) {
-    const incomplete = next.some(missing)
-    draft.value = incomplete ? next : undefined
-    setIncomplete(incomplete)
-    if (incomplete) return
+  function change(next: T[], editing = false) {
+    const issue = validate(next)
+    draft.value = issue || editing ? next : undefined
+    setIssue(draft.value ? issue : undefined)
+    if (draft.value) return
     // 添加空行后直接移除，不应让上一次求解结果过期。
     const saved = current()
     if (next.length !== saved.length || next.some((rule, i) => rule !== saved[i])) save(next)
   }
   onBeforeUnmount(() => {
-    if (draft.value) setIncomplete(false)
+    if (draft.value) setIssue(undefined)
   })
-  return { rules, change, draft }
+  function finishInput() {
+    if (draft.value) change(draft.value)
+  }
+  return { rules, change, finishInput }
 }

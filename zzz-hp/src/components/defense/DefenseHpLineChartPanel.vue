@@ -98,8 +98,7 @@ async function loadSeasons() {
     seasons.value = []
     points.value = []
   } finally {
-    if (!seasonsLoadEpoch.isCurrent(token)) return
-    seasonsLoading.value = false
+    if (seasonsLoadEpoch.isCurrent(token)) seasonsLoading.value = false
   }
 }
 

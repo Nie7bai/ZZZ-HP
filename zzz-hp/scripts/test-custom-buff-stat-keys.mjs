@@ -81,11 +81,11 @@ check('custom 键不影响内部内置键计数', () => {
 
 console.log('[3] 自定义乘区注册')
 
-const builtinZoneCount = BUFF_STAT_ZONES.length
 
 check('注册后 BUFF_STAT_ZONES 包含自定义乘区', () => {
   const zone = findBuffStatZoneById('zone:custom:finalDamageRatio')
   assert.ok(zone, '未找到自定义乘区')
+  assert.deepEqual(BUFF_STAT_ZONES.filter(item => item.id === zone.id), [zone], '乘区列表只登记一次且与查询结果一致')
   assert.deepEqual(
     { label: zone.label, tier: zone.tier, stat: zone.stat },
     { label: '最终伤害比例', tier: 3, stat: 'custom:finalDamageRatio' },

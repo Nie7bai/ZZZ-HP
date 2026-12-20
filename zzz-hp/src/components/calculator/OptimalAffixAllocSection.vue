@@ -2,6 +2,8 @@
 import GearLayout from './GearLayout.vue'
 import GearFlowWeights from './GearFlowWeights.vue'
 import GearLimits from './GearLimits.vue'
+import SolverLimitBadge from '@/components/calculator/SolverLimitBadge.vue'
+import { rollLimitScope, solverLimitSharing } from '@/components/calculator/solverHelp'
 import GearDisclosure from './GearDisclosure.vue'
 import GearOutcome from './GearOutcome.vue'
 import GearAllocationTable from './GearAllocationTable.vue'
@@ -19,7 +21,7 @@ import type {InventoryBridge} from '@/utils/inventoryOptimizer'
 import { additionalPairs, hypotheticalDiscBuild } from '@/utils/driveDiscBuild'
 import { attributeWarnings, compareAttributes, withConstraintEvents,
   type AffixAttributeLimit, type AttributeComparison } from '@/utils/affixAttributeLimits'
-import { resolveRollBounds, type AffixRollLimit, type RollLimitEditorState } from '@/utils/affixRollLimits'
+import { checkRollLimits, type AffixRollLimit, type RollLimitEditorState } from '@/utils/affixRollLimits'
 import { prepareFlowObjective, type AffixFlow } from '@/utils/affixFlowObjective'
 import LoadoutOverview from './LoadoutOverview.vue'
 import LoadoutChanges from './LoadoutChanges.vue'
@@ -385,7 +387,7 @@ watch(
  */
 const driveDiscMainStats = computed<AffixDriveDiscMainStats>(() => ({
   ...createDefaultAffixDriveDiscMainStats(),
-  ...(props.slotPanels?.[mainSlot.value.agentId]?.affixDriveDiscMainStats ?? {}),
+  ...props.slotPanels?.[mainSlot.value.agentId]?.affixDriveDiscMainStats,
 }))
 
 /**
@@ -466,7 +468,7 @@ function setSweepMainStat(
 /** 当前编辑角色「词条导入」那一路的词条数（没有存面板时用来现推局外） */
 const mainAffixCounts = computed<AffixCounts>(() => ({
   ...createEmptyAffixCounts(),
-  ...(props.slotPanels?.[mainSlot.value.agentId]?.affixCounts ?? {}),
+  ...props.slotPanels?.[mainSlot.value.agentId]?.affixCounts,
 }))
 
 const mainAgent = computed(() => props.agents.find((item) => item.id === mainSlot.value.agentId))
@@ -905,11 +907,12 @@ const chartEventOptions = computed(() => {
     const refLine = referenceLines.find((item) => item.eventId === line.eventId)
     const total = refLine?.total ?? line.total
     const perHit = refLine?.perHit ?? line.perHit
-    const metaParts: string[] = [kindLabel]
+    const metaParts: string[] = props.workspace ? [] : [kindLabel]
     if (hit) {
       const producer = resolveChartEventProducerLabel(hit)
       if (producer) metaParts.push(producer)
-      metaParts.push(resolveChartEventCritLabel(hit.critMode))
+      const critLabel = resolveChartEventCritLabel(hit.critMode)
+      if (!props.workspace || critLabel !== '期望') metaParts.push(critLabel)
       if (hit.count > 1) metaParts.push(`×${hit.count}`)
       metaParts.push(`期望 ${formatNumber(total)}`)
       if (hit.count > 1) metaParts.push(`单次 ${formatNumber(perHit)}`)
@@ -2051,6 +2054,7 @@ const MAIN_STAT_SLOTS = [
   { key: 'slot6MainStat', title: '6号位', options: DRIVE_DISC_SLOT_6_OPTIONS },
 ] as const
 
+const diffPending = ref(false)
 const diffAnalysis = ref<ReturnType<typeof computeDiffAnalysis> | null>(null)
 const mainStatDiff = ref<ReturnType<typeof mainStatDiffBuilder> | null>(null)
 const showMainStatDiff = ref(false)
@@ -2421,25 +2425,33 @@ const allocationEntries = computed(() => library.value.append)
 function rollEditorFor(agentId: string, mode: TheoryMode, budget: number | ''): RollLimitEditorState {
   const rules = rollRules(agentId, mode)
   const editor: RollLimitEditorState = {
-    entries: allocationEntries.value, rules, mode, reserved: 0, issue: '',
+    entries: allocationEntries.value, rules, mode, issue: '',
     available: budget !== '' && Number.isInteger(budget) && budget >= 1 && budget <= 60 ? budget : '',
   }
-  try {
-    if (mode === 'reallocate' && editor.available !== '') {
+  if (mode === 'reallocate' && editor.available !== '') {
+    try {
       const mains = props.slotPanels?.[agentId]?.affixDriveDiscMainStats
       const plan = checkedSubstatRules(allocationEntries.value, editor.available, mains, gameAffixSettings.value.extraCost)
       editor.available = plan.availableRolls
       editor.entries = plan.entries
+    } catch (error) {
+      // 固定主属性本身已经超出预算时，新建第一行也要拦截。
+      editor.available = 0
+      editor.budgetIssue = error instanceof Error ? error.message : String(error)
     }
-    editor.reserved = resolveRollBounds(editor.entries, rules, editor.available === '' ? 60 : editor.available).reserved
-  } catch (error) {
-    if (rules.length) editor.issue = error instanceof Error ? error.message : String(error)
   }
+  editor.issue = checkRollLimits(editor, rules).issue
   return editor
 }
 const rollEditor = computed(() => rollEditorFor(mainSlot.value.agentId, solveMode.value, affixAllocTotalRolls.value))
+// 只有追加词条在条件变化后仍展示上一次的结果。
+const solverReportStale = computed(() => !replacing.value && affixAllocResultStale.value)
 const availableSets = computed(() => library.value.sets)
 const ruleName = computed(() => theoryModeNames[solveMode.value] + ' · ' + activeLibrary.value.name)
+const solverFlowLabel = computed(() => {
+  const current = props.optimizerFlows?.find(flow => flow.current)?.name || '当前流程'
+  return extraFlowIds.value.length ? current + ' 等 ' + (extraFlowIds.value.length + 1) + ' 条流程' : current
+})
 watch(availableSets, sets => {
   if (!sets.four.some(d => d.id === theoryFour.value)) theoryFour.value = ''
   if (!sets.two.some(d => d.id === theoryTwo.value)) theoryTwo.value = ''
@@ -2942,7 +2954,14 @@ function loadMainStatDiff() {
 function scheduleDiffRecompute() {
   if (diffTimer) clearTimeout(diffTimer)
   const delay = hasEventMode.value ? DIFF_EVENT_DEBOUNCE_MS : DIFF_DEBOUNCE_MS
-  diffTimer = setTimeout(recomputeDiffAnalysis, delay)
+  diffPending.value = true
+  diffTimer = setTimeout(() => {
+    try {
+      recomputeDiffAnalysis()
+    } finally {
+      diffPending.value = false
+    }
+  }, delay)
 }
 
 function recomputeBenefitData() {
@@ -3229,7 +3248,7 @@ function formatNumber(v: number) {
 
 function formatDelta(v: number, digits = 3) {
   const sign = v > 0 ? '+' : ''
-  return `${sign}${v.toFixed(digits)}`
+  return sign + (props.workspace ? formatCalcDecimal(v, digits) : v.toFixed(digits))
 }
 
 function formatPercent(v: number) {
@@ -3648,7 +3667,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           :key="`alloc-rank-4-${opt.id}`"
                           type="button"
                           class="chip chip--compact"
-                          :class="{ active: isRankingSlotOptionSelected(4, opt.id) }"
+                          :class="{ active: isRankingSlotOptionSelected(4, opt.id) }" :aria-pressed="isRankingSlotOptionSelected(4, opt.id)"
                           @click="toggleRankingSlotOption(4, opt.id)"
                         >
                           {{ opt.label }}
@@ -3662,7 +3681,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           :key="`alloc-rank-5-${opt.id}`"
                           type="button"
                           class="chip chip--compact"
-                          :class="{ active: isRankingSlotOptionSelected(5, opt.id) }"
+                          :class="{ active: isRankingSlotOptionSelected(5, opt.id) }" :aria-pressed="isRankingSlotOptionSelected(5, opt.id)"
                           @click="toggleRankingSlotOption(5, opt.id)"
                         >
                           {{ opt.label }}
@@ -3676,7 +3695,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           :key="`alloc-rank-6-${opt.id}`"
                           type="button"
                           class="chip chip--compact"
-                          :class="{ active: isRankingSlotOptionSelected(6, opt.id) }"
+                          :class="{ active: isRankingSlotOptionSelected(6, opt.id) }" :aria-pressed="isRankingSlotOptionSelected(6, opt.id)"
                           @click="toggleRankingSlotOption(6, opt.id)"
                         >
                           {{ opt.label }}
@@ -3821,6 +3840,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
             <GearLayout v-model:drawer="solverDrawer" :arcade="!!workspace" settings="求解条件" title="理论求解结果" :busy="solverBusy"
               :context="mainAgent?.name + ' · ' + theoryModeNames[solveMode]" :target="inventoryBridge ? 'theory' : undefined"
               :summary="theoryModeNames[solveMode] + ' · ' + affixAllocTotalRolls + ' 条'" @switch="solverTarget = $event">
+              <template #status>
+                <SolverLimitBadge placement="report" :limits="attributeLimits" :editor="rollEditor"
+                  :stale="solverReportStale" />
+              </template>
               <template #tools><span class="ag-tag">仅试算</span></template>
               <template #help>
                 <GearDisclosure :arcade="!!workspace" help title="求解方式说明" class="mode-help" :data-mode="solveMode">
@@ -3834,15 +3857,33 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     </thead>
                     <tbody>
                       <tr><th scope="row">套装</th><td>保留</td><td>保留</td><td>重选或锁定</td></tr>
-                      <tr><th scope="row">4 / 5 / 6 号位主属性</th><td>保留</td><td>保留</td><td>重选</td></tr>
+                      <tr><th scope="row">4–6 号位<span>主属性</span></th><td>保留</td><td>保留</td><td>重选</td></tr>
                       <tr><th scope="row">副词条</th><td>保留并追加</td><td>全部重分</td><td>全部重分</td></tr>
-                      <tr><th scope="row">总词条数</th><td>新增预算</td><td>全部预算</td><td>全部预算</td></tr>
-                      <tr><th scope="row">主副属性冲突</th><td>不扣预算</td><td>按设置扣除</td><td>按设置扣除</td></tr>
+                      <tr><th scope="row">输入的词条数</th><td>新增预算</td><td>总预算</td><td>总预算</td></tr>
+                      <tr>
+                        <th scope="row"><span>主副冲突</span>占用</th>
+                        <td>不扣预算</td>
+                        <td>原主属性 <span>每处扣 {{ gameAffixSettings.extraCost }} 条</span></td>
+                        <td>重选后 <span>每处扣 {{ gameAffixSettings.extraCost }} 条</span></td>
+                      </tr>
+                      <tr v-if="workspace">
+                        <th scope="row"><span>面板属性</span>约束</th>
+                        <td>追加后<span>局外面板</span></td><td>重分后<span>局外面板</span></td><td>重建后<span>局外面板</span></td>
+                      </tr>
+                      <tr v-if="workspace">
+                        <th scope="row"><span>词条数量</span>约束</th>
+                        <td v-for="(_, mode) in theoryModeNames" :key="mode">{{ rollLimitScope[mode] }}</td>
+                      </tr>
                       <tr><th scope="row">音擎</th><td>保留</td><td>保留</td><td>保留</td></tr>
                       <tr><th scope="row">仅导入面板</th><td>可用</td><td>不可用</td><td>不可用</td></tr>
                     </tbody>
                   </table>
-                  <p>例如已有 25 条副词条，填 30 时，追加词条会保留这 25 条，再分配 30 条。另两种方式从 30 条里扣除冲突占用，再分配剩余的副词条。</p>
+                  <p>
+                    <strong>预算示例</strong>
+                    <span>已有 25 条副词条，输入 30。追加会保留原有的 25 条，最多再加 30 条。<br>
+                      重新分配或重建时，若有 2 处冲突，每处占 1 条，最多可分配 30 − 2 × 1 = 28 条。</span>
+                  </p>
+                  <p v-if="workspace"><strong>求解约束</strong>{{ solverLimitSharing }}</p>
                 </GearDisclosure>
               </template>
               <template #settings>
@@ -3932,7 +3973,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <GearFlowWeights v-model="extraFlowIds" :flows="optimizerFlows" :weights="flowWeights"
                   :busy="solverBusy" :arcade="!!workspace" @weight="setWeight" />
                 <GearLimits v-if="workspace" v-model="attributeLimits" :agent-name="mainAgent?.name"
-                  :fields="limitFields" :disabled="solverBusy" :roll-editor="rollEditor"
+                  :fields="limitFields" :disabled="solverBusy" :roll-editor="rollEditor" :stale="solverReportStale"
                   @update:roll-limits="setRollLimits(mainSlot.agentId, solveMode, $event)" />
               </template>
               <template #actions>
@@ -3969,10 +4010,15 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   <button v-if="!solverBusy && replacing && comboUnavailableReason" type="button" class="ag-primary" @click="emit('open-import', mainSlotIndex)">编辑角色</button>
                 </div>
                 <p v-else-if="solverIssue" class="hint" role="status">{{ solverIssue }}</p>
+                <div v-if="workspace && !solverIssue && (replacing ? !theoryRunning && !theoryError && !theoryResult : !showAllocationResult)"
+                  class="ag-empty ag-ready">
+                  <strong><ArcadeIcon name="gear" :size="20" />{{ mainAgent?.name }} · {{ theoryModeNames[solveMode] }}</strong>
+                  <span>{{ solverFlowLabel }}　/　{{ replacing ? '预算' : '新增' }} {{ affixAllocTotalRolls }} 条</span>
+                  <p>确认求解条件后，点「开始求解」查看{{ replacing ? '推荐配装' : '分配明细' }}。</p>
+                </div>
                 <template v-if="replacing">
                   <p v-if="theoryRunning" role="status">正在求解{{ theoryModeNames[solveMode] }}…</p>
                   <p v-if="theoryError" class="err">{{ theoryError }}</p>
-                  <p v-if="workspace && !solverIssue && !theoryRunning && !theoryError && !theoryResult" class="ag-empty">设定预算后，点「开始求解」查看推荐配装。</p>
                   <section v-if="theoryResult" class="loadout-result">
                     <h3 v-if="!workspace">
                       求解结果 <span>{{ ruleName }} · {{ theoryResult.used }} 档</span>
@@ -3981,7 +4027,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       :baseline="theoryResult.baseline" :damage="theoryResult.total" :score="theoryResult.flowScore">
                       <template #notice>
                         <p v-if="theoryResult.truncated" class="hint">预算内最佳，搜索未完成</p>
-                        <p class="hint">{{ describeAttributes(theoryResult) }}</p>
+                        <p v-if="!workspace" class="hint">{{ describeAttributes(theoryResult) }}</p>
                       </template>
                       <template #search v-if="theoryResult.searchStats">
                         <p v-if="theoryResult.searchStats" class="hint">
@@ -3992,7 +4038,8 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                         </p>
                       </template>
                       <template #changes>
-                        <LoadoutChanges v-bind="theoryResult.panels" :fields="limitFields" :embedded="!!workspace" />
+                        <LoadoutChanges v-bind="theoryResult.panels" :fields="limitFields" :embedded="!!workspace" :events="limitEvents"
+                          :comparison="theoryResult.comparison" :warnings="theoryResult.warnings" />
                       </template>
                       <template #equipment>
                         <div :class="workspace ? 'ag-sets' : 'ag-contents'">
@@ -4012,7 +4059,8 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           </p>
                         </div>
                       </template>
-                      <GearAllocationTable v-if="workspace" :rows="theoryResult.rows" :used="theoryResult.used" />
+                      <GearAllocationTable v-if="workspace" :rows="theoryResult.rows" :used="theoryResult.used"
+                        :total-budget="affixAllocTotalRolls" :cost-per-conflict="gameAffixSettings.extraCost" />
                       <div v-else class="loadout-rows">
                         <div v-for="row in theoryResult.rows" :key="row.entry.id">
                           <small>{{ row.entry.group }}</small
@@ -4043,11 +4091,12 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     :elapsed-ms="affixAllocElapsedMs"
                     :live-ms="affixAllocLoading ? affixAllocTickMs : null"
                   >
-                    <template v-if="affixAllocResult && !affixAllocResultStale">
+                    <template v-if="!workspace && affixAllocResult && !affixAllocResultStale">
                       <p class="hint">{{ describeAttributes(affixAllocResult) }}</p>
                     </template>
                     <template #changes v-if="affixAllocResult?.panels && !affixAllocResultStale">
-                      <LoadoutChanges v-bind="affixAllocResult.panels" :fields="limitFields" :embedded="!!workspace" />
+                      <LoadoutChanges v-bind="affixAllocResult.panels" :fields="limitFields" :embedded="!!workspace" :events="limitEvents"
+                        :comparison="affixAllocResult.comparison" :warnings="affixAllocResult.warnings" />
                     </template>
                     <template #curve>
                       <template v-if="affixAllocDetailTab === 'curve'">
@@ -4072,11 +4121,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     </template>
                   </AffixAllocationResult>
                 </template>
-                <p v-else-if="workspace && !solverIssue" class="ag-empty">设定新增词条数，点「开始求解」查看分配明细。</p>
               </template>
             </GearLayout>
             <ArcadeLayer :inline="!workspace" :open="affixSearchAdvancedOpen" title="搜索高级设置"
-              icon="gear" kind="wide" @close="affixSearchAdvancedOpen = false">
+              icon="gear" kind="sheet" class="ag-advanced" @close="affixSearchAdvancedOpen = false">
               <AffixSearchAdvancedModal :inline="!!workspace"
                 :open="affixSearchAdvancedOpen"
                 :params="affixSearchParams"
@@ -4154,7 +4202,12 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
             <GearDisclosure :arcade="!!workspace" flat title="主属性" :summary="sweepMainStatsEditable ? '4 / 5 / 6 号位' : '沿用导入'">
               <div class="sweep-main-stats">
                 <div class="sweep-main-stats-head">
-                  <span class="filter-label">{{ workspace ? '试算主属性' : '4/5/6 号主属性（扫掠专用）' }}</span>
+                  <span class="filter-label">{{ workspace ? '试算主属性' : '4/5/6 号主属性（扫掠专用）' }}
+                    <InfoTip v-if="workspace" label="面板口径说明" title="试算主属性"
+                      :items="sweepMainStatsEditable
+                        ? ['4、5、6 号位用于推导配比、差异、曲线和组合试算。', '不影响导入面板和词条分析。修改后请重新开始计算。']
+                        : ['当前沿用导入面板的 4、5、6 号位。', '切换到初始面板后可以调整主属性。']" />
+                  </span>
                   <button
                     type="button"
                     class="ghost-btn"
@@ -4203,8 +4256,9 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     </select>
                   </label>
                 </div>
+                <p v-if="workspace" class="hint">{{ sweepMainStatsEditable ? '修改后请重新开始计算。' : '沿用导入，切换至初始面板后可修改。' }}</p>
                 <InfoTip
-                  v-if="sweepMainStatsEditable"
+                  v-else-if="sweepMainStatsEditable"
                   label="面板口径说明"
                   text="初始面板口径：这里的 4/5/6 决定面板推导（词条上限 / 柱图 / 差异 / 曲线 / 组合试算），不改动导入面板与词条分析页。改完需重新点「开始计算」。"
                 />
@@ -4386,7 +4440,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     :key="opt.id"
                     type="button"
                     class="chart-event-chip"
-                    :class="{ active: isChartEventSelected(opt.id) }"
+                    :class="{ active: isChartEventSelected(opt.id) }" :aria-pressed="isChartEventSelected(opt.id)"
                     :title="opt.metaText"
                     @click="toggleChartEvent(opt.id)"
                   >
@@ -4417,9 +4471,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   </template>
                   <div class="chart-event-picker">
                     <div class="chart-event-picker-toolbar">
-                      <span class="hint">勾选参与柱状图统计的事件；默认全选 = 总伤害。</span>
+                      <span class="hint">勾选参与统计的事件，全选时显示总伤害。</span>
                       <button
-                        v-if="selectedChartEventIds.length !== chartEventOptions.length"
+                        v-if="workspace || selectedChartEventIds.length !== chartEventOptions.length"
+                        :disabled="selectedChartEventIds.length === chartEventOptions.length"
                         type="button"
                         class="ghost-btn"
                         @click="selectAllChartEvents"
@@ -4433,7 +4488,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                         :key="opt.id"
                         type="button"
                         class="chart-event-chip"
-                        :class="{ active: isChartEventSelected(opt.id) }"
+                        :class="{ active: isChartEventSelected(opt.id) }" :aria-pressed="isChartEventSelected(opt.id)"
                         :title="opt.metaText"
                         @click="toggleChartEvent(opt.id)"
                       >
@@ -4580,11 +4635,11 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                         <table>
                           <thead>
                             <tr>
-                              <th>伤害事件</th>
+                              <th :class="{ 'ag-impact-event': workspace }">伤害事件</th>
                               <th>当前期望</th>
                               <th>词条最大变化</th>
-                              <th>是否受当前角色词条影响</th>
-                              <th>说明</th>
+                              <th>{{ workspace ? '词条影响' : '是否受当前角色词条影响' }}</th>
+                              <th v-if="!workspace">说明</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -4598,8 +4653,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                               <td :class="row.maxAffixDelta > 0 ? 'pos' : ''">
                                 {{ row.maxAffixDelta > 0 ? formatDelta(row.maxAffixDelta) : '0' }}
                               </td>
-                              <td>{{ row.affixSensitive ? '受影响' : '不受影响' }}</td>
-                              <td class="impact-reason">{{ row.reason }}</td>
+                              <td>{{ row.affixSensitive ? '受影响' : '不受影响' }}
+                                <InfoTip v-if="workspace && !row.affixSensitive" label="不受影响的原因" :text="row.reason" />
+                              </td>
+                              <td v-if="!workspace" class="impact-reason">{{ row.reason }}</td>
                             </tr>
                           </tbody>
                         </table>
@@ -4755,7 +4812,8 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 </div>
 
                 <div :class="workspace ? 'ag-inspect' : 'ag-contents'">
-                  <GearDisclosure :arcade="!!workspace" flat wide title="按当前配比试算主属性组合">
+                  <GearDisclosure :arcade="!!workspace" flat wide title="按当前配比试算主属性组合"
+                    :disabled="!comboBaselineReady || sweepComputing">
                     <p v-if="comboUnavailableReason" class="hint">{{ comboUnavailableReason }}</p>
                     <template v-else-if="combinedMainStatPreview">
                       <header class="main-stat-section-heading">
@@ -4895,7 +4953,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                               :key="`rank-4-${opt.id}`"
                               type="button"
                               class="chip chip--compact"
-                              :class="{ active: isRankingSlotOptionSelected(4, opt.id) }"
+                              :class="{ active: isRankingSlotOptionSelected(4, opt.id) }" :aria-pressed="isRankingSlotOptionSelected(4, opt.id)"
                               @click="toggleRankingSlotOption(4, opt.id)"
                             >
                               {{ opt.label }}
@@ -4909,7 +4967,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                               :key="`rank-5-${opt.id}`"
                               type="button"
                               class="chip chip--compact"
-                              :class="{ active: isRankingSlotOptionSelected(5, opt.id) }"
+                              :class="{ active: isRankingSlotOptionSelected(5, opt.id) }" :aria-pressed="isRankingSlotOptionSelected(5, opt.id)"
                               @click="toggleRankingSlotOption(5, opt.id)"
                             >
                               {{ opt.label }}
@@ -4923,7 +4981,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                               :key="`rank-6-${opt.id}`"
                               type="button"
                               class="chip chip--compact"
-                              :class="{ active: isRankingSlotOptionSelected(6, opt.id) }"
+                              :class="{ active: isRankingSlotOptionSelected(6, opt.id) }" :aria-pressed="isRankingSlotOptionSelected(6, opt.id)"
                               @click="toggleRankingSlotOption(6, opt.id)"
                             >
                               {{ opt.label }}
@@ -5000,8 +5058,9 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                         </table>
                       </div>
                     </template>
+                    <p v-else-if="workspace" class="hint" role="status">请先开始计算，生成当前配比。</p>
                   </GearDisclosure>
-                  <GearDisclosure :arcade="!!workspace" flat wide title="主属性单槽替换" :disabled="!comboBaselineReady">
+                  <GearDisclosure :arcade="!!workspace" flat wide title="主属性单槽替换" :disabled="!comboBaselineReady || sweepComputing">
                     <div class="main-stat-diff-toolbar">
                       <button
                         v-if="!showMainStatDiff"
@@ -5041,11 +5100,17 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                         </div>
                       </div>
                     </template>
+                    <p v-else-if="workspace && !comboBaselineReady" class="hint" role="status">{{ comboUnavailableReason || '请先开始计算，生成当前配比。' }}</p>
                   </GearDisclosure>
+                  <small v-if="workspace" class="ag-combo-hint" role="status">
+                    {{ sweepComputing ? '正在生成配比…' : comboBaselineReady ? '按当前配比试算' : comboUnavailableReason || '请先开始计算，生成配比' }}
+                  </small>
                 </div>
               </template>
 
-              <p v-if="detailTab === 'diff'" class="hint">词条差异计算中…若长时间无结果，请再点一次「开始计算」。</p>
+              <p v-else-if="detailTab === 'diff'" class="hint" role="status">
+                {{ diffPending || sweepComputing ? '词条差异计算中…' : '暂无词条差异，请检查配比条件后再开始计算。' }}
+              </p>
 
               <template v-if="detailTab === 'curve' && benefitData">
                 <div class="curve-title-row">

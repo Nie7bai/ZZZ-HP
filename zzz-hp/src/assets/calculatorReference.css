@@ -141,18 +141,35 @@
 .ref-note-btn:hover:not(:disabled), .ref-value:hover span, .ref-reset:hover { text-decoration: underline; text-underline-offset: 3px }
 .ref-effects { padding: 0 calc(var(--ref-pad) - 6px) 15px var(--ref-pad) }
 .ref-block { border-top: 1px solid var(--arc-rule); padding: .78em .4em }
-.ref-block-title,.ref-effect,.ref-criteria,.ref-criteria b,.ref-value { display: flex; align-items: center; gap: .6em }
+.ref-block-title,.ref-criteria,.ref-target,.ref-value { display: flex; align-items: center; gap: .6em }
 .ref-block-title strong { overflow-wrap: anywhere; font-size: 1.04em }
 .ref-block-title > span { flex: none; padding: 3px 7px; font-size: var(--ref-small); color: white; background: #222326; border-radius: 6px }
 .ref-block-title .ref-note-btn { font-size: var(--ref-small); font-weight: 600 }
-.ref-effect { flex-wrap: wrap; gap: 3px 12px; min-height: 33px; padding: 4px 2px }
-.ref-criteria { flex: 1 1 50%; font-size: var(--ref-small); font-weight: 560; line-height: 1.55; color: var(--arc-secondary); overflow-wrap: anywhere }
-.ref-criteria b { color: #303337; white-space: nowrap; flex: none; border-right: 1px solid #90919677; padding-right: 9px; gap: 4px }
+.ref-effect {
+  display: grid; align-items: center; grid-template-columns: 5.3em minmax(0,14em) minmax(0,1fr);
+  gap: 3px 14px; padding: 6px 4px; min-height: 36px;
+}
+.ref-effect + .ref-effect { border-top: 1px solid #1c1e2016 }
+.ref-effect small { grid-column: 2 / -1 }
+.ref-block-title { position: sticky; top: 0; z-index: 1; background: #f1f0eb; padding: 4px 0 }
+.ref-effects { container-type: inline-size }
+.ref-criteria .ref-range {
+  display: inline-flex; align-items: center; flex: none; white-space: nowrap;
+  padding: 3px 7px; color: var(--arc-ink); background: var(--arc-control);
+  border: 1px solid var(--arc-control-border); border-radius: 16px;
+}
+.ref-criteria .ref-range:hover { background: var(--arc-yellow) }
+.calc-arcade #damage-reference .arc-layer.ref-skill-list { width: min(495px,95vw); --arc-sheet-height: min(480px,82dvh) }
+.ref-skill-list ol { padding-left: 1.7em; margin-bottom: 0 }
+.ref-skill-list li { padding: 9px 4px; border-bottom: 1px solid var(--arc-rule); overflow-wrap: anywhere }
+.ref-skill-list li::marker { font-weight: 850; color: var(--arc-secondary) }
+.ref-criteria { flex-wrap: wrap; gap: 3px 8px; font-size: var(--ref-small); font-weight: 560; line-height: 1.55; color: var(--arc-secondary); overflow-wrap: anywhere }
+.ref-target { font-size: var(--ref-small); color: #303337; white-space: nowrap; flex: none; border-right: 1px solid #90919677; padding-right: 9px; gap: 4px }
 .ref-effect small, .ref-only-note { width: 100%; font-size: var(--ref-small); line-height: 1.6; color: var(--arc-secondary); overflow-wrap: anywhere }
 .ref-only-note { margin-top: 6px }
-.ref-value { font-size: var(--ref-small); text-align: right; justify-content: end; margin-left: auto; max-width: 100% }
+.ref-value { font-size: var(--ref-small); text-align: left; justify-content: space-between; max-width: 100% }
 .ref-value span { overflow-wrap: anywhere }
-.ref-value strong { font-family: var(--arc-display); font-size: 1.25em; white-space: nowrap; min-width: 4.4em; padding: 0 4px; font-style: italic; background: linear-gradient(transparent 65%,var(--arc-yellow) 65% 90%,transparent 90%) }
+.ref-value strong { text-align: right; font-family: var(--arc-display); font-size: 1.25em; white-space: nowrap; min-width: 4.4em; padding: 0 4px; font-style: italic; background: linear-gradient(transparent 65%,var(--arc-yellow) 65% 90%,transparent 90%) }
 .ref-source-layer .ref-effect { padding: 7px 10px }
 .ref-match { background: linear-gradient(105deg,#ffed86,#fff7cf); border-radius: 9px; box-shadow: inset 4px 0 #efb811 }
 .ref-match .ref-value strong { background: transparent }
@@ -254,7 +271,6 @@
   .ref-track button { padding: 0 7px; min-width: 23px }
   .ref-hero { gap: 12px; padding-inline: 16px; --portrait: 55px }
   .ref-id { max-width: calc(70% - var(--portrait)) }
-  .ref-criteria { flex-basis: 43% }
   .ref-fields { padding-inline: 9px 4px }
   .ref-columns { grid-template-columns: minmax(0,1.15fr) minmax(0,1fr) 5.8em minmax(0,.95fr) 12px; grid-template-rows: auto auto; gap: 2px 8px; padding-inline: 9px }
   .ref-columns > :is(:first-child,:nth-child(2),:nth-child(3),:last-child) { grid-row: 1/3 }
@@ -277,8 +293,6 @@
   .ref-toolbar .ref-lookup { margin-left: 0 }
   .ref-toolbar .ref-lookup::before,.ref-toolbar .ref-lookup svg { display: none }
   .ref-results .ref-head input { background-image: none; padding-left: 9px }
-  .ref-effect { flex-direction: column; align-items: stretch; gap: 6px }
-  .ref-value { justify-content: flex-start; margin-left: 0 }
   .ref-value strong { min-width: unset }
 }
 @media (max-width: 670px) {
@@ -332,7 +346,6 @@
 }
 @media (max-width: 670px) and (max-height: 750px) {
   #damage-reference { min-height: 488px }
-  .ref-layout:not(.ref-search) { grid-template-rows: 154px minmax(0,1fr) }
   .ref-hero { height: 66px; --portrait: 43px }
   .ref-id h3 { font-size: 15px }
   .ref-id small { padding-block: 1px }
@@ -346,4 +359,110 @@
   .ref-results .ref-head { gap: 4px }
   .ref-quick button:not(.arc-btn), .arc-reference .ref-quick .arc-btn { padding-inline: 5px; font-size: 11px }
   .ref-hit > strong { font-size: 12px }
+}
+
+@container (max-width: 510px) {
+  .ref-effect { grid-template-columns: auto minmax(0,1fr); gap: 4px 8px }
+  .ref-criteria, .ref-effect small { grid-column: 1 / -1 }
+  .ref-target { padding-right: 6px }
+  .ref-value { gap: 4px }
+}
+.ref-quick .ref-selected-filters:not(.arc-btn) {
+  min-width: 0; display: flex; align-items: center; gap: 4px;
+  border: 0; box-shadow: none; background: none; padding: 0;
+}
+.ref-selected-filters span {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; background: #fff1a9;
+  border: 1px solid #e2ba35; border-radius: 16px; padding: 4px 7px;
+}
+
+/* 短屏目录沿用同一个滚动列表，使用浏览器顶层，打开时不改变阅读区尺寸。 */
+#damage-reference:has(.ref-compact) { min-height: 0 }
+.arc-reference .ref-layout.ref-compact { grid-template: minmax(0,1fr) / minmax(0,1fr) }
+.ref-compact .ref-index[popover] {
+  width: min(410px,94vw); height: min(560px,92dvh); margin: auto;
+  padding: 0; color: var(--arc-ink); border: var(--arc-popup-border); box-shadow: var(--arc-popup-shadow);
+}
+.ref-compact .ref-index[popover]:not(:popover-open) { display: none }
+.ref-compact .ref-index::backdrop { background: #0c0d1080 }
+.ref-index .arc-dismiss { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #171819 }
+.ref-compact .ref-hero .ref-open-index { margin-left: auto; flex: none; padding-inline: 10px; min-height: 31px; font-size: 12px; gap: 4px }
+.ref-compact .ref-hero { gap: 9px; padding-inline: 11px }
+.ref-compact .ref-id { flex: 1; max-width: none }
+@media (max-height: 540px) {
+  #damage-reference { --ref-gap: 5px }
+  .ref-compact .ref-hero { --portrait: 31px; height: 48px }
+  .ref-compact .ref-portrait { box-shadow: 0 0 0 1px var(--arc-yellow) }
+  .ref-compact .ref-id { display: flex; align-items: center; gap: 6px; font-size: 11px }
+  .ref-compact .ref-id h3 { font-size: 14px }
+  .ref-compact .ref-id > span { display: none }
+  .ref-compact .ref-id small { flex: none; padding: 2px 5px }
+  .ref-compact .ref-id small .ref-equipped-label { display: none }
+  .ref-compact .ref-subhead, .ref-compact .ref-overview { height: 30px; padding-inline: 9px }
+  .ref-compact .ref-ranks { min-height: 40px; padding-block: 3px }
+  .ref-compact .ref-block { padding-block: 1px }
+  .ref-compact .ref-effect { padding-block: 3px; min-height: 29px }
+  .ref-compact .ref-index .ref-find { padding: 4px 10px }
+  .ref-compact .ref-index .ref-head { height: 41px }
+}
+@media (max-height: 540px) and (min-width: 550px) {
+  .ref-compact .ref-reader { display: grid; grid-template: 39px 26px minmax(0,1fr) / minmax(0, 43%) minmax(0,1fr) }
+  .ref-compact .ref-hero { height: 39px }
+  .ref-compact :is(.ref-overview,.ref-subhead) { height: 26px }
+  .ref-compact .ref-block-title { padding-block: 0 }
+  .ref-compact .ref-block-title > span { padding-block: 1px }
+  .ref-compact .ref-effect { column-gap: 9px; grid-template-columns: 5em 12.5em minmax(0,1fr) }
+  .ref-compact .ref-effect:has(small) { grid-template-columns: 5em 12.5em auto minmax(0,1fr) }
+  .ref-compact .ref-effect small { grid-column: 4 }
+  .ref-compact .ref-ranks { min-height: 39px; justify-content: center; font-size: 12px; padding-inline: 6px }
+  .ref-compact .ref-track button { min-width: 21px; padding-inline: 4px }
+  .ref-compact .ref-overview { border: 0 }
+  .ref-compact .ref-effects { grid-column: 1 / -1 }
+}
+/* 矮屏上检索仍要留出结果区，标题和筛选可以并排时共用一行。 */
+@media (max-height: 540px) {
+  #damage-reference:has(.ref-compact) { min-height: 179px }
+  .arc-reference .ref-toolbar { height: 39px; min-height: 39px }
+  .ref-search .ref-head { height: 38px }
+  .ref-results .ref-head input { height: 29px }
+  .ref-results .ref-captions { min-height: 22px }
+  .ref-results-footer { padding-block: 0 }
+  .ref-hit { min-height: 49px; padding-block: 3px }
+  .ref-facets > .arc-btn { margin-block: 3px }
+}
+@media (max-height: 430px) {
+  .ref-results .ref-captions { display: none }
+}
+@media (max-height: 540px) and (min-width: 550px) and (max-width: 670px) {
+  .ref-results { display: grid; grid-template: 38px minmax(0,1fr) 27px / minmax(0,1fr) 285px }
+  .ref-results .ref-quick { padding: 4px 8px; background: var(--arc-head) }
+  .ref-results .ref-captions { display: none }
+  .ref-hits, .ref-results-footer { grid-column: 1/-1 }
+  .ref-results .ref-hit { grid-template-rows: auto auto; row-gap: 1px }
+}
+/* 小横屏保留顶栏，目录与预览放在左边，右侧从效果标题开始。 */
+@media (min-width: 550px) and (max-width: 750px) and (max-height: 359px) {
+  #damage-reference:has(.ref-compact) { --ref-gap: 2px; min-height: 132px }
+  .arc-reference .ref-toolbar { height: 34px; min-height: 34px }
+  .ref-compact .ref-reader { grid-template: 25px 8px 31px minmax(20px,1fr) / 250px minmax(0,1fr) }
+  .ref-compact .ref-hero { grid-area: 1/1/3; height: 33px; --portrait: 25px; padding-inline: 7px }
+  .ref-compact .ref-ranks { grid-area: 3/1; min-height: 31px; padding: 0 4px; gap: 4px }
+  .ref-compact .ref-track { gap: 0; padding: 1px }
+  .ref-compact .ref-overview { grid-area: 4/1; height: 20px }
+  .ref-compact .ref-subhead { grid-area: 1/2; height: 25px }
+  .ref-compact .ref-effects { grid-area: 2/2/-1; padding-inline: 5px }
+  .ref-compact .ref-effect, .ref-compact .ref-effect:has(small) { grid-template-columns: auto minmax(0,1fr) }
+  .ref-compact .ref-effect :is(small,.ref-criteria) { grid-column: 1/-1 }
+  .ref-results { position: relative; grid-template-rows: 33px minmax(0,1fr) }
+  .ref-results .ref-head { height: 33px; padding-left: 85px }
+  .ref-results .ref-head :is(h3,i), .ref-results-footer > span { display: none }
+  .ref-results .ref-head input { flex: 1 }
+  .ref-results-footer { position: absolute; top: 2px; left: 0; border: none; padding: 0 8px }
+  .ref-results-footer .ref-note-btn { color: white }
+  .ref-results .ref-hit { min-height: 45px; padding-block: 1px; line-height: 1.15 }
+  .ref-results .ref-hit .ref-lines { gap: 0 }
+  .ref-results .ref-hit > .ref-source { gap: 4px }
+}
+@media (max-height: 450px) and (max-width: 549px) {
+  #damage-reference:has(.ref-compact) { min-height: 280px }
 }

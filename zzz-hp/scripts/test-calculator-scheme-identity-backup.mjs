@@ -28,7 +28,6 @@ const {
   META_SCHEME_IDENTITY,
   CALCULATOR_SCHEME_IDENTITY_VERSION,
   isLocalSchemeIdentityId,
-  deterministicSchemeIdentityId,
   openCalculatorStorageForSchemeIdentityUpgrade,
 } = await import('../src/utils/calculatorSchemeIdentityMigration.ts')
 const { schemeKey } = await import('../src/utils/damageCalcHistory.ts')

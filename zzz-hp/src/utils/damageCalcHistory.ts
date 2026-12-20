@@ -1,6 +1,5 @@
 import { legacyFormulaBatch } from './legacySkillFormulas'
 import { normalizeStoredFlows } from './skillFlowVariants'
-import { draftFromScheme } from '@/types/damageCalcHistory'
 import { projectLocalSchemesForExchange } from './calculatorSchemeExchangeProjection'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import {
@@ -49,7 +48,6 @@ import { containsRetiredSkillData, RETIRED_SKILL_DATA_MESSAGE, stripInertRetired
 import {
   getDefaultCalculatorStorage,
   type CalculatorStorage,
-  type CalculatorStorageChanges,
   type CalculatorStorageSnapshot,
   type CalculatorV4BatchCommitInput,
   type CalculatorV4BatchCreateSchemeInput,
@@ -1474,7 +1472,7 @@ function parseImportPackData(
     return { error: emptyImportResult(['文件类型错误：不是 zzz-hp-schemes 方案库文件'], mode) }
   }
 
-  const incomingDirs = { ...(data.dirs || {}) }
+  const incomingDirs = { ...data.dirs }
   let incomingSchemes: Record<string, DamageCalcHistoryEntry> = data.schemes || {}
   if (Array.isArray(data.entries)) {
     const migrated = migrateFromLegacyArray(data.entries)

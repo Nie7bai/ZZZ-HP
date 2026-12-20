@@ -73,7 +73,13 @@ const results = computed(() => attribute.value
   : matches.value)
 const sourceCount = computed(() => new Set(results.value.map(row => row.entry)).size)
 const highlight = computed(() => results.value[rowIndex.value])
-const filterCount = computed(() => [source.value, target.value, attribute.value, situation.value, rank.value].filter(Boolean).length)
+const activeFilters = computed(() => [
+  attribute.value && attributeName(attribute.value),
+  target.value && BUFF_APPLY_TARGET_LABELS[target.value],
+  source.value && sourceTypes[source.value],
+  situation.value && situations[situation.value],
+  rank.value ? '精 ' + rank.value : '',
+].filter(Boolean))
 const batch = 60
 const limit = ref(batch)
 watch(results, () => {
@@ -177,10 +183,17 @@ defineExpose({ lookup })
       </header>
       <div class="ref-mobile ref-quick">
         <button ref="filterButton" type="button" class="arc-btn" :aria-expanded="filtersOpen" @click="toggleFilters(true)">
-          <ArcadeIcon name="gear" :size="15" />筛选 {{ filterCount || '' }}
+          <ArcadeIcon name="gear" :size="15" />筛选 {{ activeFilters.length || '' }}
         </button>
-        <button v-for="stat in popular.slice(0, 2)" :key="stat" type="button" :aria-pressed="attribute === stat"
-          @click="attribute = attribute === stat ? '' : stat">{{ attributeName(stat) }}</button>
+        <button v-if="activeFilters.length" class="ref-selected-filters" type="button"
+          :aria-label="'已选筛选条件，' + activeFilters.join('、')" @click="toggleFilters(true)">
+          <span v-for="label in activeFilters.slice(0, 2)" :key="label">{{ label }}</span>
+          <b v-if="activeFilters.length > 2">+{{ activeFilters.length - 2 }}</b>
+        </button>
+        <template v-else>
+          <button v-for="stat in popular.slice(0, 2)" :key="stat" type="button"
+            @click="attribute = stat">{{ attributeName(stat) }}</button>
+        </template>
         <button type="button" @click="reset">重置</button>
       </div>
       <div class="ref-columns ref-captions">

@@ -5,10 +5,12 @@ import type { AffixRollLimit, RollLimitEditorState } from '@/utils/affixRollLimi
 import AttributeLimitEditor from './AttributeLimitEditor.vue'
 import RollLimitEditor from './RollLimitEditor.vue'
 import GearDisclosure from './GearDisclosure.vue'
+import SolverLimitBadge from '@/components/calculator/SolverLimitBadge.vue'
 
 const props = defineProps<{
   modelValue: readonly AffixAttributeLimit[]
   rollEditor?: RollLimitEditorState
+  stale?: boolean
   agentName?: string
   fields: { key: string; label: string }[]
   disabled?: boolean
@@ -19,12 +21,14 @@ const emit = defineEmits<{
 }>()
 const selectedTab = ref<'panel' | 'count'>()
 const missingPanel = ref(false)
-const missingCount = ref(false)
+const draftIssue = ref<string>()
+const countIssue = computed(() => draftIssue.value ?? props.rollEditor?.issue)
 const completionIssue = computed(() => {
-  if (missingPanel.value && missingCount.value) return '请填写属性限值和词条档数'
+  if (missingPanel.value && countIssue.value) {
+    return countIssue.value === '请填写词条档数' ? '请填写属性限值和词条档数' : '属性限值未填。' + countIssue.value
+  }
   if (missingPanel.value) return '请填写属性限值'
-  if (missingCount.value) return '请填写词条档数'
-  return ''
+  return countIssue.value
 })
 const showCounts = computed(() => selectedTab.value ? selectedTab.value === 'count'
   : !!props.rollEditor?.rules.length && (!props.modelValue.length || !!props.rollEditor.issue))
@@ -47,12 +51,15 @@ const summary = computed(() => {
     :completion-issue="completionIssue"
     :summary="summary"
   >
+    <template v-if="rollEditor" #badge>
+      <SolverLimitBadge placement="entry" :limits="modelValue" :editor="rollEditor" :stale="stale" />
+    </template>
     <div v-if="rollEditor" class="ag-limit-tabs" role="group" aria-label="约束类型">
       <button type="button" :aria-pressed="!showCounts" @click="selectedTab = 'panel'">
         面板属性 <b>{{ missingPanel ? '!' : modelValue.length }}</b>
       </button>
       <button type="button" :aria-pressed="showCounts" @click="selectedTab = 'count'">
-        词条数量 <b>{{ missingCount || rollEditor.issue ? '!' : rollEditor.rules.length }}</b>
+        词条数量 <b>{{ countIssue ? '!' : rollEditor.rules.length }}</b>
       </button>
     </div>
     <!-- 切换页签保留未填完的输入，关闭整个弹窗才丢弃。 -->
@@ -61,7 +68,7 @@ const summary = computed(() => {
         v-if="rollEditor && showCounts"
         :agent-name="agentName"
         :editor="rollEditor"
-        @incomplete="missingCount = $event"
+        @issue="draftIssue = $event"
         @update="selectedTab = 'count'; emit('update:rollLimits', $event)"
       />
       <AttributeLimitEditor
@@ -111,7 +118,12 @@ const summary = computed(() => {
   }
   & .ag-limit-row .ag-roll-input input[type=number] { padding-right: 30px }
   & > .arc-layer-foot { justify-content: flex-end }
+  & > .arc-layer-foot .ag-completion-issue {
+    min-width: 0; max-height: 38px; overflow: auto; overflow-wrap: anywhere;
+    font-size: 13px; line-height: 18px; color: #973815;
+  }
   & > .arc-layer-foot button.ag-primary {
+    flex: none;
     background: var(--arc-solid); color: var(--arc-ink); font-size: 14px;
     padding: 7px 20px; min-height: 38px; box-shadow: 0 2px #0b0b0c, inset 0 1px white, inset 0 -2px #efa600;
   }

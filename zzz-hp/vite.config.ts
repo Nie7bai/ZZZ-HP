@@ -1,11 +1,7 @@
-import { fileURLToPath, URL } from 'node:url'
-
 import { defineConfig, searchForWorkspaceRoot } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
-
-const frontendRoot = fileURLToPath(new URL('.', import.meta.url))
-const sharedSource = fileURLToPath(new URL('../zzz-hp-backend/src/shared', import.meta.url))
+import { alias, frontendRoot, sharedSource } from './vite.paths'
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -26,12 +22,7 @@ export default defineConfig({
     exclude: ['vue'],
     include: ['vue-router', 'pinia'],
   },
-  resolve: {
-    alias: {
-      '@': fileURLToPath(new URL('./src', import.meta.url)),
-      '@shared': sharedSource,
-    },
-  },
+  resolve: { alias },
   server: {
     fs: {
       allow: [searchForWorkspaceRoot(frontendRoot), sharedSource],

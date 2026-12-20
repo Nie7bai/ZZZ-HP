@@ -294,8 +294,10 @@
   .lineup-identity { display: flex; gap: 12px; align-items: center; max-width: calc(100% - 113px) }
   .lineup-identity span { flex: none; margin-top: 0 }
   .arc-lineup .lineup-badge { top: 50%; transform: translateY(-50%) }
-  .lineup-kit { padding: 4px 7px 9px; grid-template-columns: minmax(0,1.05fr) minmax(0,1fr); gap: 4px 7px; grid-template-rows: 30px 1fr }
+  .lineup-kit { padding: 4px 7px 9px; grid-template-columns: minmax(0,1.05fr) minmax(0,1fr); gap: 4px 7px; grid-template-rows: 34px 1fr }
   .lineup-actions { grid-area: 1 / 2; border: 0; justify-content: end }
+  .calc-arcade .lineup-actions .arc-btn { min-height: 32px; font-size: 12px; padding-inline: clamp(6px,2vw,12px) }
+  .lineup-actions .lineup-remove { width: 30px; height: 32px; margin-left: 2px }
   .lineup-actions span { display: none }
   .lineup-engine { --engine: 23px; padding: 0 6px; border-radius: 11px }
   .lineup-engine .lineup-item { position: relative; padding-left: 28px; font-size: 1em }

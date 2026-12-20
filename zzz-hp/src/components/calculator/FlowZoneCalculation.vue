@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { inject, type Ref, computed, ref } from 'vue'
+import { inject, type Ref, computed } from 'vue'
+import { useZoneTip } from '@/composables/useZoneTip'
 import { buildEventZoneDisplay, type EventZoneDisplayRow } from '@/utils/eventDamageSourceTips'
 import { DISORDER_SECTION_META, disorderSectionOf, disorderTermOrder, skillCalcZoneGroup, splitZoneTailRows } from '@/utils/skillCalcZones'
 import type { SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
@@ -100,61 +101,12 @@ const zoneSplit = computed(() => {
   }
 })
 
-interface ZoneTipState {
-  label: string
-  groups: StatSourceGroup[]
-  x: number
-  y: number
-  transform: string
-}
-
-const zoneTip = ref<ZoneTipState | null>(null)
-let zoneTipHideTimer: ReturnType<typeof setTimeout> | null = null
-
-function clearZoneTipHideTimer() {
-  if (zoneTipHideTimer == null) return
-  clearTimeout(zoneTipHideTimer)
-  zoneTipHideTimer = null
-}
-
+const { zoneTip, zoneTipEl, showZoneTip, cancelZoneTipHide, scheduleZoneTipHide } = useZoneTip(zoneTipGroups)
 
 function zoneTipGroups(row: EventZoneDisplayRow): StatSourceGroup[] {
   const projected = rows.value.find((item) => item.label === row.label && item.zoneKey === row.zoneKey)
   if (!projected) return []
   return [{ label: row.sourceLabel, items: [`${row.label} ${row.value}`] }, ...projected.groups]
-}
-
-/** 悬停即显示；定位贴着对应格子，并按上下空间自动翻转 */
-function showZoneTip(row: EventZoneDisplayRow, event: Event) {
-  clearZoneTipHideTimer()
-  const el = event.currentTarget as HTMLElement | null
-  if (!el) return
-  const rect = el.getBoundingClientRect()
-  const width = 400
-  const left = Math.min(
-    Math.max(8, rect.left + rect.width / 2 - width / 2),
-    window.innerWidth - width - 8,
-  )
-  const below = rect.top < 260
-  zoneTip.value = {
-    label: row.label,
-    groups: zoneTipGroups(row),
-    x: left,
-    y: below ? rect.bottom + 8 : rect.top - 8,
-    transform: below ? 'none' : 'translateY(-100%)',
-  }
-}
-
-function scheduleZoneTipHide() {
-  clearZoneTipHideTimer()
-  zoneTipHideTimer = setTimeout(() => {
-    zoneTip.value = null
-    zoneTipHideTimer = null
-  }, 120)
-}
-
-function cancelZoneTipHide() {
-  clearZoneTipHideTimer()
 }
 
 function formatDamageNumber(value: number) {
@@ -364,12 +316,8 @@ const arcadeTipHost = inject<Ref<HTMLElement | null> | null>('arcadeTipHost', nu
     <Teleport :to="arcadeTipHost || 'body'">
       <div
         v-if="zoneTip"
+        ref="zoneTipEl"
         class="zone-tip stat-value-tip"
-        :style="{
-          left: `${zoneTip.x}px`,
-          top: `${zoneTip.y}px`,
-          transform: zoneTip.transform,
-        }"
         @pointerenter="cancelZoneTipHide"
         @pointerleave="scheduleZoneTipHide"
       >

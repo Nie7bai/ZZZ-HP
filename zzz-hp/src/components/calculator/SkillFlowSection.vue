@@ -5,6 +5,7 @@ import { buildEventZoneDisplay, describeEventSkillMultiplier } from '@/utils/eve
 import { skillCalcZoneGroup } from '@/utils/skillCalcZones'
 import InfoTip from '@/components/common/InfoTip.vue'
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch, watchEffect } from 'vue'
+import { useZoneTip } from '@/composables/useZoneTip'
 import ArcadeIcon from './ArcadeIcon.vue'
 import ArcadeLayer from './ArcadeLayer.vue'
 import CalculatorAvatar from './CalculatorAvatar.vue'
@@ -1732,23 +1733,7 @@ const detailGroupedResultRows = computed(() =>
     : [],
 )
 
-interface ZoneTipState {
-  label: string
-  value: string
-  groups: StatSourceGroup[]
-  x: number
-  y: number
-  transform: string
-}
-
-const zoneTip = ref<ZoneTipState | null>(null)
-let zoneTipHideTimer: ReturnType<typeof setTimeout> | null = null
-
-function clearZoneTipHideTimer() {
-  if (zoneTipHideTimer == null) return
-  clearTimeout(zoneTipHideTimer)
-  zoneTipHideTimer = null
-}
+const { zoneTip, zoneTipEl, showZoneTip, cancelZoneTipHide, scheduleZoneTipHide } = useZoneTip(zoneTipGroups)
 
 const detailZoneCalc = computed(() => {
   const key = detailCalcKey.value
@@ -1802,38 +1787,6 @@ function zoneTipGroupLabel(label: string, zoneKey?: string): string {
 function zoneTipGroups(row: SkillCalcZoneRow): StatSourceGroup[] {
   const projected=detailZoneDisplay.value.find(item=>item.label===row.label&&item.zoneKey===row.zoneKey)
   return projected ? [{label:zoneTipGroupLabel(row.label, row.zoneKey),items:[row.label+' '+row.value]},...projected.groups] : []
-}
-
-/** 悬停即显示；定位贴着对应格子，并按上下空间自动翻转 */
-function windowHeight() { return window.innerHeight }
-function showZoneTip(row: SkillCalcZoneRow, event: Event) {
-  clearZoneTipHideTimer()
-  const el = event.currentTarget as HTMLElement | null
-  if (!el) return
-  const rect = el.getBoundingClientRect()
-  const width = props.workspace ? Math.min(400, window.innerWidth - 16) : 400
-  const left = Math.min(Math.max(8, rect.left + rect.width / 2 - width / 2), window.innerWidth - width - 8)
-  const below = props.workspace ? rect.top < window.innerHeight / 2 : rect.top < 260
-  zoneTip.value = {
-    label: row.label,
-    value: row.value,
-    groups: zoneTipGroups(row),
-    x: left,
-    y: below ? rect.bottom + 8 : rect.top - 8,
-    transform: below ? 'none' : 'translateY(-100%)',
-  }
-}
-
-function scheduleZoneTipHide() {
-  clearZoneTipHideTimer()
-  zoneTipHideTimer = setTimeout(() => {
-    zoneTip.value = null
-    zoneTipHideTimer = null
-  }, 120)
-}
-
-function cancelZoneTipHide() {
-  clearZoneTipHideTimer()
 }
 
 /** 详情实际倍率只读取本次结算；无结算结果时仅展示招式定义。 */
@@ -3127,6 +3080,9 @@ defineExpose({ expand, flowBoard })
 /** 三选项的展示态：可用性由页级判定（数据算过且未过期） */
 const panelSourceOptions = computed(() => {
   const availability = props.panelSourceAvailability
+  const reason = (text?: string | null) => props.workspace && text
+    ? text.replace('配装分析 · 最优求解', '配装 → 最优求解').replace('配装分析 · 词条配比分析', '配装 → 词条配比')
+    : text ?? null
   return [
     {
       mode: 'config' as const,
@@ -3134,23 +3090,23 @@ const panelSourceOptions = computed(() => {
       enabled: availability?.config?.enabled ?? true,
       reason: availability?.config?.reason ?? null,
       detail: availability?.config?.detail ?? null,
-      help: '用「代理人 → 导入」里录入的激活面板',
+      help: props.workspace ? '使用「队伍 → 编辑 → 面板」中选用的面板' : '用「代理人 → 导入」里录入的激活面板',
     },
     {
       mode: 'allocation' as const,
-      label: '词条分析 · 最优分配',
+      label: props.workspace ? '配装 · 最优求解' : '词条分析 · 最优分配',
       enabled: availability?.allocation?.enabled ?? false,
-      reason: availability?.allocation?.reason ?? null,
+      reason: reason(availability?.allocation?.reason),
       detail: availability?.allocation?.detail ?? null,
       help: '用求解出的词条数叠加在基准面板上',
     },
     {
       mode: 'sweep' as const,
-      label: '词条分析 · 当前点击柱',
+      label: props.workspace ? '配装 · 词条配比 · 已选分配' : '词条分析 · 当前点击柱',
       enabled: availability?.sweep?.enabled ?? false,
-      reason: availability?.sweep?.reason ?? null,
+      reason: reason(availability?.sweep?.reason),
       detail: availability?.sweep?.detail ?? null,
-      help: '用柱图上当前点击那根柱的词条数叠加',
+      help: props.workspace ? '使用词条配比图中选中的分配' : '用柱图上当前点击那根柱的词条数叠加',
     },
   ]
 })
@@ -3276,6 +3232,25 @@ const { focused: flowFocused, rows: flowRows, damageMode, cycleDamageMode } = us
   () => props.workspace?.section === 'flow', scrollKey, () => props.workspace?.schemeId,
   flowListEl, libraryList,
 )
+// 密度档位是目标数。受最小行高限制时，在已有说明中报告真实容量，含空白行。
+const flowCapacity = ref(0)
+watch([flowListEl, flowRows, flowFocused, () => currentSlot.value.flow.length > 0, () => props.workspace?.section],
+  ([list], _, onCleanup) => {
+    flowCapacity.value = 0
+    if (!list || props.workspace?.section !== 'flow' || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      const height = list.querySelector('[data-row="flow"],[data-row="blank"]')?.getBoundingClientRect().height
+      flowCapacity.value = height ? Math.floor((list.clientHeight + 0.5) / height) : 0
+    }
+    const observer = new ResizeObserver(measure)
+    observer.observe(list)
+    onCleanup(() => observer.disconnect())
+  }, { flush: 'post' })
+const flowDensityHint = computed(() => {
+  const target = '每屏目标 ' + flowRows.value + ' 行，空白行也占一行。'
+  if (!flowCapacity.value || flowCapacity.value >= flowRows.value) return target
+  return target + '当前可完整显示 ' + flowCapacity.value + ' 行。' + (flowFocused.value ? '' : '进入专注编排可增加可用高度。')
+})
 watch([activeSlotIndex, currentAgentId, () => props.workspace?.schemeId], () => {
   if (props.workspace && prepListEl.value) prepListEl.value.scrollTop = 0
 })
@@ -3527,7 +3502,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
           </button>
           <slot name="flow-variants" :viewing="modalTab === 'flow'" :open-flow="() => { modalTab = 'flow' }" />
           <div v-if="workspace" class="af-tools">
-            <div class="af-density" role="group" aria-label="流程编排每屏行数"
+            <div class="af-density" role="group" aria-label="流程编排每屏行数" :title="flowDensityHint"
               :class="{ 'af-density-hidden': modalTab !== 'flow' }">
               <span>编排</span>
               <button v-for="n in flowRowOptions" :key="n" type="button"
@@ -4015,6 +3990,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                 <header class="af-head">
                   <i><ArcadeIcon name="flow" /></i><h3>流程编排</h3><b>{{ currentSlot.flow.length }}</b>
                   <InfoTip label="流程编排说明" :items="[
+                    flowDensityHint,
                     '点击名称查看详情或设置事件元素。拖动序号排序，点击序号指定位置。',
                     '空白行加在末尾，可独立拖动，点击留白写备注。空白行不占招式编号。',
                     '列表设置中可切换行伤害。单次指执行一次招式或整组，按次数显示本行合计。',
@@ -5083,13 +5059,8 @@ function scrollToAppend(list: 'flow' | 'prep') {
               <Teleport to="body" :disabled="!!workspace">
                 <div
                   v-if="zoneTip"
+                  ref="zoneTipEl"
                   class="zone-tip stat-value-tip"
-                  :style="{
-                    left: `${zoneTip.x}px`,
-                    maxHeight: workspace ? (zoneTip.transform === 'none' ? Math.max(90, windowHeight() - zoneTip.y - 10) : zoneTip.y - 10) + 'px' : undefined,
-                    top: `${zoneTip.y}px`,
-                    transform: zoneTip.transform,
-                  }"
                   @pointerenter="cancelZoneTipHide"
                   @pointerleave="scheduleZoneTipHide"
                 >

@@ -44,6 +44,7 @@ import PanelCalcSection from '@/components/calculator/PanelCalcSection.vue'
 import ExtraBuffGainModal from '@/components/calculator/ExtraBuffGainModal.vue'
 import type { ExtraBuffGain } from '@/types/extraBuff'
 import EnemyEnvironmentSection from '@/components/calculator/EnemyEnvironmentSection.vue'
+import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import BuffModSourcesDisplay from '@/components/calculator/BuffModSourcesDisplay.vue'
 import ArcadeTeam from '@/components/calculator/ArcadeTeam.vue'
 import TeamBuilderSection from '@/components/calculator/TeamBuilderSection.vue'
@@ -3769,10 +3770,10 @@ defineExpose({ scrollToSection })
           <ul class="bc-totals">
             <li v-for="field in BUFF_STAT_FIELDS" :key="field.key">
               <span>{{ buffStatFieldLabel(field) }}</span>
-              <strong>{{ combatBuffBreakdown.totalMods[field.key] }}</strong>
+              <strong>{{ formatCalcDecimal(combatBuffBreakdown.totalMods[field.key]) }}</strong>
             </li>
           </ul>
-          <BuffModSourcesDisplay :sources="combatBuffBreakdown.sources" />
+          <BuffModSourcesDisplay arcade :sources="combatBuffBreakdown.sources" />
         </template>
         <p v-else class="bc-empty">当前角色暂无增益汇总</p>
       </template>

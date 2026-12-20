@@ -158,8 +158,7 @@ async function loadBossChartPoints() {
     chartError.value = error instanceof Error ? error.message : '加载折线图失败'
     points.value = []
   } finally {
-    if (!chartLoadEpoch.isCurrent(token)) return
-    chartLoading.value = false
+    if (chartLoadEpoch.isCurrent(token)) chartLoading.value = false
   }
 }
 

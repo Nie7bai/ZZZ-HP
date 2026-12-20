@@ -10,7 +10,7 @@ import { createEmptyBuffEffect, normalizeBuffEffects } from '../src/utils/buffEf
 import { BUFF_STAT_ZONES, buffStatZoneOf } from '../src/utils/buffStatZones.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
-import { testAgent, testSlot, makePanel, mindscapeWithEffects } from './_effectPipelineHarness.mjs'
+import { testAgent, testSlot, makePanel } from './_effectPipelineHarness.mjs'
 import { buildPipelineStageRows, customZoneLabel } from '../src/zones/display.ts'
 import { mapKeywordsToEffect, STAT_OPTIONS } from '../../zzz-hp-backend/src/services/nanoka/nanokaBuffExtractor.js'
 

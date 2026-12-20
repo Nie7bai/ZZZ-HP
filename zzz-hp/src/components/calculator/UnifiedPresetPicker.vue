@@ -1122,13 +1122,14 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                     type="button"
                     class="panel-source-btn"
                     :class="{ active: item.active }"
-                    :title="item.active ? '当前使用这份' : '切换为这份'"
+                    :aria-pressed="item.active"
+                    :title="(item.active ? '当前使用这份' : '切换为这份') + (arcade && item.importedAt ? ' · ' + formatPanelImportedAt(item.importedAt) : '')"
                     @click="switchActivePanelSource(item.kind)"
                   >
-                    <template v-if="item.active">当前 · </template>{{ item.label }}
-                    <template v-if="item.importedAt">
+                    <span v-if="item.active" class="panel-source-current">当前 · </span>{{ item.label }}
+                    <span v-if="item.importedAt" class="panel-source-time">
                       · {{ formatPanelImportedAt(item.importedAt) }}
-                    </template>
+                    </span>
                   </button>
                   <span v-if="!switchablePanelSources.length" class="panel-source-empty">
                     还没有面板数据 —— 请在下方录入或截图识别后点「{{ confirmLabel }}」

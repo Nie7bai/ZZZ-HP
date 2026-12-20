@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import ArcadeLayer from './ArcadeLayer.vue'
+import ArcadeBuffNote from './ArcadeBuffNote.vue'
 import { useArcadeDialog } from '@/composables/useArcadeDialog'
 import ArcadeIcon from './ArcadeIcon.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
@@ -483,10 +484,12 @@ watch(() => props.locateEffect, async id => {
     <ArcadeLayer v-if="detail" :open="true" class="bc-detail" icon="buff" kind="sheet" title="方案默认增益" @close="detailId = ''">
       <div class="bc-detail-title">
         <CalculatorAvatar :avatar-image="detail.providerAvatar" :name="detail.providerName" />
-        <div><h4>{{ detail.blockName }}</h4><small>{{ detail.providerName }} · {{ detail.group }}</small></div>
+        <div><h4>{{ detail.blockName }}</h4><small>{{ detail.providerName }} · {{ detail.group }}</small>
+          <ArcadeBuffNote v-if="detail.note && detail.note.length > 80" :title="detail.blockName" :note="detail.note" />
+        </div>
         <button type="button" class="arc-btn" @click="toggleCard(detail)">{{ cardSelected(detail) ? '整组关闭' : '整组启用' }}</button>
       </div>
-      <p v-if="detail.note" class="bt-note"><BuffRichText :text="detail.note" /></p>
+      <p v-if="detail.note && detail.note.length <= 80" class="bt-note"><BuffRichText :text="detail.note" /></p>
       <article v-for="item in detail.items" :key="item.effect.id" class="bc-edit" :class="{ 'bc-revealed': item.effect.id === detailId }">
         <div><strong><BuffRichText :text="effectResultText(item)" /></strong>
           <button type="button" class="bc-toggle" role="switch" :aria-checked="isEnabled(item)" :aria-label="statLabel(item.effect.stat)" @click="toggleEffect(item)" />
@@ -614,11 +617,12 @@ watch(() => props.locateEffect, async id => {
                     <span class="title-sep">|</span>
                     {{ card.blockName }}
                   </strong>
-                  <small v-if="card.note" :title="card.note">
+                  <small v-if="card.note && (!arcade || card.note.length <= 80)" :title="card.note">
                     <BuffRichText :text="card.note" />
                   </small>
                 </span>
               </button>
+              <ArcadeBuffNote v-if="arcade && card.note && card.note.length > 80" :title="card.blockName" :note="card.note" />
             </div>
 
             <div class="buff-effect-lines">

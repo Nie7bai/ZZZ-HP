@@ -662,7 +662,7 @@ export function applyOwnerGroupMap(
   groupIdMap: Record<string, string>,
   onlySkillIds?: Iterable<string>,
 ): Skill[] {
-  const allow = onlySkillIds ? new Set([...onlySkillIds]) : null
+  const allow = onlySkillIds ? new Set(onlySkillIds) : null
   return skills.map((skill) => {
     if (allow && !allow.has(skill.id)) return skill
     const owner = skill.ownerGroupId

@@ -313,7 +313,7 @@ function bumpEntryDeltas(
   if (isGainTarget(entry.target)) return deltas
   const field = panelFieldOfTarget(entry.target) ?? statKeyOfTarget(entry.target)
   if (!field) return deltas
-  const next: AffixDeltaMap = { ...(deltas ?? {}) }
+  const next: AffixDeltaMap = { ...deltas }
   next[field] = (next[field] ?? 0) + step * entry.perRoll
   return next
 }
@@ -358,7 +358,7 @@ export function rollsToEvalInput(
       valuePerCount: input.valuePerCount,
     }
   }
-  const panelDeltas: AffixDeltaMap = { ...(basePanelDeltas ?? {}) }
+  const panelDeltas: AffixDeltaMap = { ...basePanelDeltas }
   for (const key of deltaKeys) {
     panelDeltas[key] = (panelDeltas[key] ?? 0) + (input.deltas[key] ?? 0)
   }

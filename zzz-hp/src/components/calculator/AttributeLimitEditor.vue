@@ -20,9 +20,9 @@ const needsThreshold = (rule: AffixAttributeLimit) => !props.limitEvents && rule
 const missingThreshold = (rule: AffixAttributeLimit) => needsThreshold(rule) && rule.threshold === ''
 const { rules, change } = useLimitDraft(
   () => props.modelValue,
-  missingThreshold,
+  rows => rows.some(missingThreshold) ? '请填写属性限值' : '',
   next => emit('update:modelValue', next),
-  missing => emit('incomplete', missing),
+  issue => emit('incomplete', !!issue),
 )
 
 async function add() {
@@ -150,7 +150,7 @@ function setThreshold(index: number, input: HTMLInputElement) {
 <style>
 /* 数量与面板共用输入行，切换页签时保持操作列的位置。 */
 .calc-arcade :is(#flow-records, #damage-panel.arc-gear) dialog.arc-layer[data-kind]
-  .arc-layer-content .ag-options .ag-limit-row input[type=number][aria-invalid=true] {
+  .arc-layer-content .ag-options .ag-limit-row :is(input[type=number],select)[aria-invalid=true] {
   border-color: #b74420 !important;
   background: #fff4e7 !important;
 }

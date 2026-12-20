@@ -54,7 +54,7 @@ assert.equal((await confirmCalculatorStorageMigration({
 })).alreadyCompleted, true)
 // 未登记完成标记却已有 v4 写入：必须可见失败并保留原数据，不能清库或用旧键覆盖。
 const conflictStorage = make('zzz-identity-v4-initial-conflict')
-const { id: ignoredKeepId, ...keepEntry } = mkEntry('K')
+const { id: _ignoredKeepId, ...keepEntry } = mkEntry('K')
 const kept = await conflictStorage.createSchemeV4({ entry: { ...keepEntry, name: 'K' } })
 let conflictError = null
 try {

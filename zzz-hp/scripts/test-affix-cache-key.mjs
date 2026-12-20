@@ -36,7 +36,7 @@ const { hits } = resolveFlow({
   slots: [{ prepared: [{id:'p', skillId:'def'}], flow: [{id:'f', preparedId:'p', count:1, critMode:'expected', staggerPhase:'stagger'}] }],
   findSkill: () => ({id:'def',name:'防御回归',agentId:'fengyu',damageType:'sharpen',skillTypes:['basic'],multiplierMode:'fixed',baseMult:100}),
 })
-const ctx = buildOptimalEvalContext({
+const smallInput = {
   isMb: false,
   // 锋御：直伤基础伤害取防御力，defFlat/defPercent 直接影响伤害
   isFengYu: true,
@@ -87,7 +87,8 @@ const ctx = buildOptimalEvalContext({
 
   skillContext: { element: '电', staggerPhase: 'stagger', damageKind: 'direct' },
   hits,
-})
+}
+const ctx = buildOptimalEvalContext(smallInput)
 
 console.log('\n[锋御防御副词条缓存键]')
 
@@ -173,63 +174,15 @@ const fillerAgents = Array.from({ length: 1500 }, (_, i) => ({
   basePanel: { ...createEmptyAgentBasePanel(), hp: 9000 + i, atk: 800 + i },
   extraPadding: 'x'.repeat(200),
 }))
-const fengyuDoc = {
-  id: 'fengyu',
-  name: '锋御测试',
-  element: '电',
-  profession: '锋御',
-  basePanel: {
-    ...createEmptyAgentBasePanel(),
-    hp: 9000,
-    atk: 800,
-    def: 700,
-    critRate: 5,
-    critDmg: 50,
-    anomalyControl: 100,
-    energyRegen: 120,
-    directDmgMult: 100,
-  },
-}
-const noBangboo = {
-  id: 'none',
-  name: '未选择',
-  avatar_image: null,
-  effects: [],
-  refinementEffects: [],
-  fixedMods: {},
-  refinementMods: [],
-}
-const enemyStub = {
-  level: 60,
-  defense: 952.8,
-  resistanceType: 'normal',
-  vulnerableMultiplier: 1,
-  staggerMultiplier: 1.5,
-  specialMultiplier: 1,
-}
 const ctxBig = buildOptimalEvalContext({
-  isMb: false,
-  isFengYu: true,
-  teamSlots: [
-    { agentId: 'fengyu', wengineId: 'none', twoPieceDriveDiscId: 'none', fourPieceDriveDiscId: 'none' },
-  ],
-  agents: [fengyuDoc, ...fillerAgents],
-  wengines: [],
-  bangboo: noBangboo,
-  bangbooRefine: 1,
-  driveDiscs: [],
-  mainSlotIndex: 0,
-  driveDiscMainStats: createDefaultAffixDriveDiscMainStats(),
-  enemyInput: enemyStub,
-
-  skillContext: { element: '电', staggerPhase: 'stagger', damageKind: 'direct' },
-  hits,
+  ...smallInput,
+  agents: [...smallInput.agents, ...fillerAgents],
 })
 
 /**
  * 判据用「大文档 / 小文档」的**相对**开销，而不是绝对毫秒：
  * 文档大 1500 倍时，若每次评估都要把签名拼进键，开销会跟着一起涨；
- * 换成短 id 后两边都是常数，比值接近 1。绝对阈值会随机器波动，比值不会。
+ * 换成短 id 后两边都是常数，比值接近 1。交替测量并取中位数，减少调度或 GC 对单轮计时的影响。
  */
 function perCallMsOf(ctxToMeasure) {
   const counts = { ...createEmptyAffixCounts(), defPercent: 7 }
@@ -240,8 +193,16 @@ function perCallMsOf(ctxToMeasure) {
   return (performance.now() - t) / calls
 }
 
-const perCallSmall = perCallMsOf(ctx)
-const perCallBig = perCallMsOf(ctxBig)
+const smallSamples = []
+const bigSamples = []
+for (let round = 0; round < 5; round++) {
+  if (round % 2 === 0) smallSamples.push(perCallMsOf(ctx))
+  bigSamples.push(perCallMsOf(ctxBig))
+  if (round % 2 === 1) smallSamples.push(perCallMsOf(ctx))
+}
+const median = samples => samples.sort((a, b) => a - b)[Math.floor(samples.length / 2)]
+const perCallSmall = median(smallSamples)
+const perCallBig = median(bigSamples)
 const ratio = perCallBig / Math.max(perCallSmall, 1e-6)
 
 check(

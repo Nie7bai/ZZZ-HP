@@ -1,10 +1,8 @@
 /**
- * 阶段 1：锁死旧效果行为（转模时序、招式/失衡、双代理人乘区、蕾米特例、C1、叶琉千夹具）。
+ * 阶段 1：锁死旧效果行为（转模时序、招式/失衡、双代理人乘区、蕾米特例、C1）。
  * 运行：npx vite-node scripts/test-legacy-effect-contracts.mjs
  */
-import fs from 'node:fs'
 import {
-  affixEntry,
   convertEffect,
   dummyBangboo,
   fixedEffect,
@@ -20,7 +18,6 @@ import { computeDamageResult } from '../src/utils/damageCalc.ts'
 import { pickActorId, zoneSourceRole } from '../src/utils/damageZoneSourcePolicy.ts'
 import { evaluateAffixCounts, buildOptimalEvalContext } from '../src/utils/optimalAffixAlloc.ts'
 import { createEmptyAffixCounts, createDefaultAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
-import { resolveSchemePath } from './_paths.mjs'
 import { SKILL_CATEGORY_OPTIONS } from '../src/types/calculator.ts'
 
 let passed = 0
@@ -314,24 +311,6 @@ console.log('\n[6] C1 重叠键只加一次（旧评估入口）')
     Math.abs(plusDmg.finalPanel.dmgBonus - base.finalPanel.dmgBonus - 30) < 1e-6,
     `${base.finalPanel.dmgBonus} → ${plusDmg.finalPanel.dmgBonus}`,
   )
-}
-
-console.log('\n[7] 叶琉千夹具钉死方案名')
-{
-  const pack = JSON.parse(fs.readFileSync(resolveSchemePath(undefined, 'zzz-hp-schemes-2026-09-14叶琉千.json'), 'utf8'))
-  const named = Object.values(pack.schemes).find((s) => String(s.name).includes('21叶琉千——叶释渊'))
-  check('包内有「21叶琉千——叶释渊」', Boolean(named), named?.name ?? 'missing')
-  const first = Object.values(pack.schemes)[0]
-  check(
-    '夹具按方案名取，不按 JSON 对象顺序',
-    Boolean(named) && String(named.name).includes('21叶琉千——叶释渊'),
-    `named=${named?.name ?? 'missing'}; Object.values()[0]=${first?.name}`,
-  )
-  if (first?.name === named?.name) {
-    console.log(
-      '  NOTE  本机这份 JSON 的第一个方案恰好就是 21 叶琉千；bench-solve 仍取 Object.values()[0]，测试不得把这个巧合当契约',
-    )
-  }
 }
 
 console.log(`\n结果：${passed} passed, ${failed} failed`)

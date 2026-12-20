@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from 'vue'
 import type { AgentBuffDoc, WengineBuffDoc, BangbooBuffDoc, DriveDiscBuffDoc } from '@/types/calculator'
 import InfoTip from '@/components/common/InfoTip.vue'
 import type { TeamSlot } from './DamageCalcPage.vue'
@@ -31,6 +31,8 @@ const hasSearched = ref(false)
 const search = ref<InstanceType<typeof ReferenceSearch>>()
 const scroll = ref<HTMLElement>()
 const filters = ref<HTMLDivElement>()
+const directory = ref<HTMLElement>()
+const compact = ref(false)
 const makeFilter = () => ({ query: '', profession: '', element: '', rarity: '', selected: '', scroll: null as number | null })
 const saved = reactive({ agent: makeFilter(), wengine: makeFilter(), bangboo: makeFilter(), disc: makeFilter() })
 const filter = computed(() => saved[category.value])
@@ -88,10 +90,14 @@ function reset() {
 function closeFilters() {
   filters.value?.hidePopover?.()
 }
-onDeactivated(closeFilters)
+function closeDirectory() {
+  closeFilters()
+  if (compact.value) directory.value?.hidePopover?.()
+}
+onDeactivated(closeDirectory)
 
 function switchTab(kind?: SourceType) {
-  closeFilters()
+  closeDirectory()
   if (!searching.value && scroll.value) filter.value.scroll = scroll.value.scrollTop
   if (kind) category.value = kind
   else hasSearched.value = true
@@ -110,15 +116,61 @@ function revealSelected() {
   const box = body.getBoundingClientRect()
   if (item.top < box.top || item.bottom > box.bottom) body.scrollTop += item.top - box.top - 4
 }
-onMounted(revealSelected)
+// 只跟随原本可见的选中项，手动浏览到其它位置后不抢回目录。
+let followSelection = true
+let previousWidth = 0
+let previousHeight = 0
+function rememberVisibility() {
+  const body = scroll.value
+  if (!body || !body.clientHeight || body.clientWidth !== previousWidth || body.clientHeight !== previousHeight) return
+  const item = body.querySelector('[aria-pressed="true"]')?.getBoundingClientRect()
+  const area = body.getBoundingClientRect()
+  followSelection = !!item && item.bottom > area.top && item.top < area.bottom
+}
+function resizeDirectory() {
+  const body = scroll.value
+  if (!body?.clientHeight) return
+  previousWidth = body.clientWidth
+  previousHeight = body.clientHeight
+  if (followSelection) revealSelected()
+  rememberVisibility()
+}
+function pickEntry(id: string) {
+  filter.value.selected = id
+  followSelection = true
+  closeDirectory()
+}
+
+let observer: ResizeObserver | undefined
+let shortScreen: MediaQueryList | undefined
+function syncLayout() {
+  closeDirectory()
+  compact.value = !!shortScreen?.matches
+}
+onMounted(() => {
+  shortScreen = window.matchMedia?.('(max-width: 670px) and (max-height: 750px), (max-height: 540px)')
+  syncLayout()
+  shortScreen?.addEventListener('change', syncLayout)
+  if (scroll.value && typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(resizeDirectory)
+    observer.observe(scroll.value)
+  }
+  revealSelected()
+})
+onBeforeUnmount(() => {
+  shortScreen?.removeEventListener('change', syncLayout)
+  observer?.disconnect()
+})
 watch(() => props.active, revealSelected, { flush: 'post' })
 watch([category, searching, filtered], ([kind, inSearch], [previous, wasSearching]) => {
   if (inSearch || !scroll.value) return
   const savedTop = filter.value.scroll
   if ((kind !== previous || wasSearching) && savedTop !== null) {
     scroll.value.scrollTop = savedTop
+    rememberVisibility()
     return
   }
+  followSelection = true
   scroll.value.scrollTop = 0
   revealSelected()
 }, { flush: 'post' })
@@ -152,14 +204,18 @@ watch(scope, () => {
       </button>
     </header>
 
-    <div v-show="!searching" class="ref-layout">
-      <div class="ref-panel ref-index">
+    <div v-show="!searching" class="ref-layout" :class="{ 'ref-compact': compact }">
+      <div id="ref-directory" ref="directory" class="ref-panel ref-index" :popover="compact ? 'auto' : undefined"
+        @toggle="resizeDirectory">
         <header class="ref-head">
           <h3><i><ArcadeIcon name="list" /></i>{{ sourceTypes[category] }}目录</h3>
           <span class="ref-count">{{ filtered.length }}</span>
           <button v-if="filterOptions.length" type="button" class="arc-btn"
             :class="{ 'arc-primary': filterOptions.some(g => filter[g.key]) }" popovertarget="ref-filters">
             <ArcadeIcon name="gear" :size="16" />筛选
+          </button>
+          <button v-if="compact" class="arc-dismiss" type="button" aria-label="关闭目录" @click="closeDirectory">
+            <ArcadeIcon name="x" :size="16" />
           </button>
         </header>
         <div id="ref-filters" ref="filters" class="ref-popover" popover="auto">
@@ -179,9 +235,9 @@ watch(scope, () => {
           <input v-model="filter.query" type="search" :aria-label="'搜索' + sourceTypes[category]"
             :placeholder="category === 'agent' ? '搜索角色、属性或特性' : '搜索' + sourceTypes[category] + '名称'" />
         </div>
-        <div ref="scroll" class="ref-body ref-entries">
+        <div ref="scroll" class="ref-body ref-entries" @scroll="rememberVisibility">
           <button v-for="entry in filtered" :key="entry.kind + entry.id" type="button" class="ref-item"
-            :aria-pressed="entry.id === selected?.id" :title="entry.name" @click="filter.selected = entry.id">
+            :aria-pressed="entry.id === selected?.id" :title="entry.name" @click="pickEntry(entry.id)">
             <CalculatorAvatar :avatar-image="entry.avatar" :name="entry.name" />
             <span class="ref-lines"><strong>{{ entry.name }}</strong><small>{{ entry.meta }}</small></span>
             <span v-if="team[entry.kind].has(entry.id)" class="ref-count ref-owned">
@@ -197,8 +253,17 @@ watch(scope, () => {
       </div>
       <div class="ref-panel">
         <ReferenceDetail v-if="selected" v-model:rank="preview" v-model:cumulative="cumulative" :entry="selected"
-          :equipped="team[category].get(selected.id)" @lookup="lookup" />
-        <div v-else class="ref-empty"><ArcadeIcon name="book" :size="34" />暂无可查阅的资料</div>
+          :equipped="team[category].get(selected.id)" @lookup="lookup">
+          <template v-if="compact" #directory>
+            <button type="button" class="arc-btn ref-open-index" popovertarget="ref-directory">
+              {{ sourceTypes[category] }}目录 <ArcadeIcon name="go" :size="15" />
+            </button>
+          </template>
+        </ReferenceDetail>
+        <div v-else class="ref-empty">
+          <ArcadeIcon name="book" :size="34" />暂无可查阅的资料
+          <button v-if="compact" type="button" class="arc-btn" popovertarget="ref-directory">打开目录</button>
+        </div>
       </div>
     </div>
 
