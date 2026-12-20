@@ -1,7 +1,8 @@
 import { normalizeSkillName } from './nanokaSkillMapper.js'
+import { baseElement, elementName } from './nanokaSkillElement.js'
 
 // 只读明确的额外伤害和固定结算。普通攻击描述、既有倍率、逐级成长和转模由各自的解析器处理。
-const DIRECT_HIT = /^(?<prefix>.*)额外(?:对(?:目标|敌人))?(?:造成|附加)(?:等同于|等于|相当于)?(?<owner>[^\d%]{0,24}?)(?<percent>\d+(?:\.\d+)?)%的?(?<basis>攻击力|贯穿力)的(?:(?<element>物理|火|冰|以太|电|风)(?:属性)?)?伤害$/
+const DIRECT_HIT = new RegExp(String.raw`^(?<prefix>.*)额外(?:对(?:目标|敌人))?(?:造成|附加)(?:等同于|等于|相当于)?(?<owner>[^\d%]{0,24}?)(?<percent>\d+(?:\.\d+)?)%的?(?<basis>攻击力|贯穿力)的(?:(?<element>${elementName})(?:属性)?)?伤害$`)
 const DIRECT_RATE = /^(?<prefix>.+?)(?:的)?伤害倍率(?:固定|额外)?(?:提升|提高|增加)(?<relative>至原本的)?(?<percent>\d+(?:\.\d+)?)%$/
 const RELEASE_RATE = /^(?:固定结算|结算(?:一|1)次)(?<percent>\d+(?:\.\d+)?)%倍率的(?:(?<element>物理|火|冰|以太|电|风)属性异常|对应属性的属性异常)伤害$/
 const RELEASE_EVENT = /(?:触发|造成)(?:一|1)次(?:特殊的)?\[异放\](?:效果|伤害)/
@@ -74,7 +75,7 @@ export function readDamageClause({ clause, before, selfNames, local }) {
   if (rate && !/\]$|招式(?:的(?:终结|最后)一击)?$/.test(prefix)) return null
   const value = relative ? Number((Number(percent) - 100).toFixed(8)) : Number(percent)
   if (!(value > 0) || (relative && value === 1)) return { skip: '倍率变化无法按现有修正字段安全表达' }
-  return { count: count?.count, damageType: basis === '贯穿力' ? 'pierce' : basis ? 'normal' : '', stat: relative ? '直伤倍率修正' : '直伤倍率提升', value, element, prefix,
+  return { count: count?.count, damageType: basis === '贯穿力' ? 'pierce' : basis ? 'normal' : '', stat: relative ? '直伤倍率修正' : '直伤倍率提升', value, element: baseElement(element), prefix,
     note: relative ? '相对于原倍率的增幅，已扣除原有的100%，请核对招式' :
       basis ? '额外伤害按' + basis + '比例提取，请核对面板来源、命中次数及招式是否已包含此段' :
         '按原文增加直伤倍率，请核对命中段和触发条件' }

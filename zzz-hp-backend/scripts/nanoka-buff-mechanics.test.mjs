@@ -184,7 +184,7 @@ test('并列无视抗性按招式和异常拆开，不让未确认的本体退�
   assert.deepEqual(read(core, moves).map(e => structure(e).damage), [['attributeAnomaly']])
   assert.deepEqual(read(core.replace('火属性', '风属性'), skills), [])
   const other = read('测试员造成的属性异常伤害、[紊乱]伤害无视敌人15%全属性伤害抗性。')
-  assert.deepEqual(other.map(e => structure(e).damage), [['attributeAnomaly'], ['disorder']])
+  assert.deepEqual(other.map(e => structure(e).damage), [['anomalyRelease', 'attributeAnomaly', 'radiance', 'turbulence'], ['disorder']])
 })
 
 test('每枚伤害必须有一一对应的发射数量与伤害类型，忽略持有上限', () => {

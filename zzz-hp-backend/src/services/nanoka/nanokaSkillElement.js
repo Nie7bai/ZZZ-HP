@@ -3,17 +3,17 @@ const elements = new Map([
   [200, '物理'], [201, '火'], [202, '冰'], [203, '电'], [204, '风'], [205, '以太'], [300, '流明'],
 ])
 const equivalent = new Map([['烈霜', '冰'], ['燎源', '火'], ['凛刃', '物理'], ['玄墨', '以太']])
-const baseElement = value => equivalent.get(value) ?? value
+export const baseElement = value => equivalent.get(value) ?? value
 const numbers = '零一二三四五六七八九十'
 const ordinal = value => value === '两' ? 2 : /^\d+$/.test(value) ? Number(value) : numbers.indexOf(value)
-const elementName = '(物理|火|电|冰|风|以太|流明|烈霜|燎源|凛刃|玄墨)'
+export const elementName = '(物理|火|电|冰|风|以太|流明|烈霜|燎源|凛刃|玄墨)'
 const damage = elementName + '(?:属性)?伤害'
 const tag = new RegExp('\\(' + elementName + '(?:属性)?(?:伤害)?\\)', 'g')
 const attributeMultiplier = new RegExp(elementName + '属性(?:单次攻击)?伤害倍率')
 const directMultiplier = new RegExp('^(?:第?(?:[一二三四五六七八九十]|\\d+)段)?' + elementName + '伤害倍率$')
 
 // 只读倍率参数。动作词（如「站姿开火」）和招式标题中的元素字样都不能单独定性。
-function readMultiplierName(name) {
+export function readMultiplierName(name) {
   const labels = new Set()
   const plain = name.replace(tag, (_, label) => {
     labels.add(baseElement(label))

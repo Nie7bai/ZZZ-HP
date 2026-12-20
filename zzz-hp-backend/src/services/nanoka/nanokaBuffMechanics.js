@@ -302,6 +302,24 @@ function previousDuration(clauses, index, selfNames, anomalyElements) {
   })
 }
 
+// 无视防御只限定原文明确列出的受益事件。状态名、本人和队伍路径必须能独立对齐。
+function defenseBranches(clause, previous, first, selfNames) {
+  const pair = /^(.*?)攻击[和与及]触发\[异放\]时(?:额外)?无视(?:目标|敌人)(\d+(?:\.\d+)?)%的?防御力$/.exec(clause)
+  if (pair && (!pair[1] || selfNames.includes(pair[1]) || pair[1] === SELF)) {
+    return gain('减防', pair[2], SELF, '仅本人直接攻击与异放享受无视防御', { scope: '直接攻击和异放', action: '无视' })
+  }
+  const ignore = /^(?:将会|会|将)?无视(?:其|目标|敌人)(\d+(?:\.\d+)?)%的?防御力$/.exec(clause)
+  if (!ignore) return null
+  const hit = /^(.+?)攻击命中处于\[([^\]]+)\]状态下的敌人$/.exec(first)
+  const assault = /^或队伍中任意角色对处于\[([^\]]+)\]状态下的敌人触发\[强击\]时$/.exec(previous)
+  if (!hit || !assault || hit[2] !== assault[1] || !(selfNames.includes(hit[1]) || hit[1] === SELF)) return null
+  const condition = '仅对处于[' + hit[2] + ']的目标生效，'
+  return { variants: [
+    gain('减防', ignore[1], SELF, condition + '本人直接攻击', { scope: '直接攻击', action: '无视' }),
+    gain('减防', ignore[1], TEAM, condition + '全队强击及对应异放、乱流', { scope: '强击伤害', action: '无视', element: '物理' }),
+  ] }
+}
+
 export function readMechanic({ clauses, index, priorUnit, context, selfNames, elements, anomalyElements, coreText }) {
   const c = clauses[index]
   const alias = linkedAttack(c, context)
@@ -310,6 +328,8 @@ export function readMechanic({ clauses, index, priorUnit, context, selfNames, el
       REMAINING_TIME_CAP.test(c) && REMAINING_TIME_STEP.test(clauses[index - 1])) return { integrated: true }
   if (!c.includes('%')) return null
   const prev = clauses[index - 1]
+  const defense = defenseBranches(c, prev, clauses[index - 2], selfNames)
+  if (defense) return defense
   const repeated = priorResult(clauses, index) || previousDuration(clauses, index, selfNames, anomalyElements)
   if (repeated) return repeated
   const linked = releaseByResource(c, prev, clauses[index - 2], context, selfNames) || energySteps(c, priorUnit) ||
@@ -346,7 +366,7 @@ export function readMechanic({ clauses, index, priorUnit, context, selfNames, el
   }
   const parallel = /^(.+?)造成的属性异常伤害[、和与及]\[紊乱\]伤害无视(?:目标|敌人)(\d+(?:\.\d+)?)%全属性伤害抗性$/.exec(c)
   if (parallel && selfNames.includes(parallel[1])) {
-    return { variants: ['属性异常', '紊乱'].map(scope =>
+    return { variants: ['属性异常类伤害', '紊乱'].map(scope =>
       gain('抗性穿透', parallel[2], SELF, '按原文并列的伤害类型分别保留，请核对范围', { scope })) }
   }
   const pen = /^无视目标(\d+(?:\.\d+)?)%的全属性伤害抗性$/.exec(c)

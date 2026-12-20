@@ -3,10 +3,12 @@
  * 伤害段倍率、失衡与资源字段由招式导入器处理，不能当作效果数值。
  */
 import { parseCalFormula } from './nanokaSkillMapper.js'
+import { baseElement, elementName } from './nanokaSkillElement.js'
 import { SKILL_LEVELS } from './nanokaBuffScaling.js'
 
 export const SKILL_SLOT_LABELS = { basic: '普通攻击', dodge: '闪避', special: '特殊技', chain: '连携技', assist: '支援技' }
-const statPattern = /暴击伤害|暴击率|攻击力|防御力|生命值|穿透率|贯穿力|异常精通|异常掌控|冲击力|能量自动回复|(?:物理|火|冰|电|以太)属性伤害|伤害加成|造成的伤害|增伤/g
+const statPattern = new RegExp('暴击伤害|暴击率|攻击力|防御力|生命值|穿透率|贯穿力|异常精通|异常掌控|冲击力|能量自动回复|' +
+  elementName + '属性伤害|锐化伤害|伤害加成|造成的伤害|增伤', 'g')
 const ignored = /倍率|消耗|冷却|间隔|次数|失衡值|回复量|恢复量|持续|减伤|受到的伤害|削韧|积蓄|伤害值/
 const tokenPattern = /\{(?:CAL|Skill):[^{}]*\}/g
 const skillRef = /^\{Skill:\s*(\d+)\s*,\s*Prop:\s*(\d+)\s*\}([%点]?)$/
@@ -19,7 +21,8 @@ function statName(value) {
   const text = String(value ?? '').replace('生命值上限', '生命值')
   if (ignored.test(text)) return ''
   const matches = text.match(statPattern) ?? []
-  return matches.length === 1 ? matches[0] : ''
+  if (matches.length !== 1) return ''
+  return matches[0].replace(/^(.+)属性伤害$/, (_, element) => baseElement(element) + '属性伤害')
 }
 
 // 留下可重新化简的最小输入，不把完整伤害段表或计算过的增益回传给解析器。

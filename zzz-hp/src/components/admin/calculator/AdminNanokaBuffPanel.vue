@@ -192,12 +192,12 @@ const selectedLocal = computed(
 
 const FALLBACK_SLOT_OPTIONS: Record<string, string[]> = {
   stat: ['增伤', '招式增伤', '属性异常增伤', '属性异常暴击率', '属性异常暴击伤害', '异常精通', '异常掌控', '暴击率', '暴击伤害', '攻击力（局外）', '攻击力（固定）', '生命值', '防御力', '减防', '抗性穿透', '穿透率', '穿透', '失衡易伤', '失衡易伤（全局）', '能量自动回复', NONE, UNABLE],
-  elements: ['物理', '火', '冰', '电', '以太', '风', NONE],
+  elements: ['物理', '火', '冰', '电', '以太', '风', '流明', NONE],
   action: ['提升', '降低', '无视', '转化', UNABLE],
   unit: ['%', '点', NONE],
   target: [...Object.values(BUFF_APPLY_TARGET_LABELS), NONE, UNABLE],
   conditions: [NONE, '攻击失衡敌人时', '攻击非失衡敌人时', '队伍中存在与自身属性或阵营相同的角色时', '队伍中存在其他异常角色或同阵营角色时', UNABLE],
-  scope: [NONE, '锐化', '属性异常', '风化伤害', '紊乱', '乱流', '异放', '耀变', '异化系数'],
+  scope: [NONE, '锐化', '直接攻击', '直接攻击和异放', '属性异常类伤害', '强击伤害', '风化伤害', '属性异常', '紊乱', '乱流', '异放', '耀变', '异化系数'],
   stacks: [NONE, UNABLE],
   duration: [NONE, UNABLE],
   object: ['当前招式', '装备者', '敌人', NONE, UNABLE],
