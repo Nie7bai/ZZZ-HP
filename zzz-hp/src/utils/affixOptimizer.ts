@@ -1,3 +1,4 @@
+import { expandFifthCandidates, FIFTH_BONUS_ID } from './gameAffixRules'
 import { flowObjectiveValue, type FlowScore, type RateFlows } from './affixFlowObjective'
 import { isFixedPenetration, penetrationVariants, remainingDefenses } from './affixDefenseSearch'
 import { resolveRollBounds, type AffixRollLimit } from './affixRollLimits'
@@ -1019,7 +1020,10 @@ export function buildAllocationRows(
   rollsByEntryId: Record<string, number>,
 ): { entry: AffixLibraryEntry; rolls: number; totalValue: number }[] {
   const rows: { entry: AffixLibraryEntry; rolls: number; totalValue: number }[] = []
-  for (const entry of entries) {
+  // 对比页可能拿的是未展开的词条库。按结果的元素 ID 恢复五号位那一行。
+  const resolved = Object.keys(rollsByEntryId).some(id => id.startsWith(FIFTH_BONUS_ID + ':'))
+    ? expandFifthCandidates(entries) : entries
+  for (const entry of resolved) {
     const rolls = rollsByEntryId[entry.id] ?? 0
     if (rolls <= 0) continue
     rows.push({ entry, rolls, totalValue: rolls * entry.perRoll })

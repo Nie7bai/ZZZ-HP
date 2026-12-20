@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { BUFFS_JSON } from './_paths.mjs'
+import { AGENT_ELEMENTS } from '../src/constants/agentElements.ts'
+import { buildAllocationRows } from '../src/utils/affixOptimizer.ts'
+import { buildEventValueTips } from '../src/utils/eventDamageSourceTips.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { makePanel, testAgent } from './_effectPipelineHarness.mjs'
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
@@ -99,10 +102,12 @@ function setup(gear, imported = false, definition = skill, effects = []) {
   assert.ok(flame[0] > base[0])
 }
 for (const [gear, expected] of [
-  [slot(wind), [30, 40, 30, 30]],
-  [slot(fire), [40, 30, 30, 30]],
-  [slot('none', wind), [30, 40, 30, 30]],
-  [slot(wind, 'none', summary), [40, 40, 40, 30]],
+  // 旧汇总档有五号增伤但没写元素，挽昼的五号盘只对火生效。
+  [slot(wind), [30, 10, 0, 0]],
+  [slot(fire), [40, 0, 0, 0]],
+  [slot('none', wind), [30, 10, 0, 0]],
+  [slot(wind, 'none', summary), [40, 10, 10, 0]],
+  [slot(fire, star, { ...summary, extraPairs: [], element: '冰' }), [10, 0, 30, 0]],
   [slot(fire, wind, { ...summary, extraPairs: [], element: '火' }), [40, 10, 0, 0]],
 ]) {
   const { args, hit } = setup(gear)
@@ -130,7 +135,7 @@ for (const [gear, expected] of [
   const dual = setup(slot(ice), false, { damageType: 'anomalyRelease', element: '物理' })
   const release = evaluateSkillFlowHit(dual.ctx, null, dual.hit, true)
   assert.equal(release.eventElement, '冰')
-  assert.equal(release.bonusExternalPanel.dmgBonus, 40)
+  assert.equal(release.bonusExternalPanel.dmgBonus, 10)
   assert.equal(evaluateSkillFlowHit(dual.ctx, null, { ...dual.hit, elementOverride: '火' }).bonusExternalPanel.dmgBonus, 30)
 }
 {
@@ -139,12 +144,12 @@ for (const [gear, expected] of [
   ])
   ctx.hits = [hit]
   const first = evaluateAffixCountsWithCacheInfo(ctx, createEmptyAffixCounts())
-  assert.equal(evaluateSkillFlowHit(ctx, null, hit).finalPanel.dmgBonus, 47)
+  assert.equal(evaluateSkillFlowHit(ctx, null, hit).finalPanel.dmgBonus, 17)
   assert.equal(evaluateAffixCountsWithCacheInfo(ctx, createEmptyAffixCounts()).cacheHit, true)
   hit.skill.element = '火'
   const second = evaluateAffixCountsWithCacheInfo(ctx, createEmptyAffixCounts())
   assert.equal(second.cacheHit, false)
-  assert.ok(first.value.grandTotal > second.value.grandTotal)
+  assert.ok(first.value.grandTotal < second.value.grandTotal)
   assert.equal(evaluateSkillFlowHit(ctx, null, hit).finalPanel.dmgBonus, 30)
 }
 {
@@ -176,7 +181,10 @@ for (const [gear, expected] of [
     const runtime = createBuffCalculationRuntime(args)
     assert.deepEqual([null, '冰'].map(elementOverride =>
       runtime.getHitDetail({ ...hit, elementOverride }).evaluation.finalPanel.dmgBonus),
-      imported ? [31, 21] : [40, 30])
+      imported ? [31, 21] : [40, 0])
+    const pairs = runtime.getHitDetail(hit).evaluation.dmgBonusSources.filter(s => s.kind === 'twoPiece')
+    assert.deepEqual(pairs.map(s => [s.stage, s.discId, s.element, s.amount]),
+      [[imported ? 'combat' : 'external', fire, '火', 10]])
   }
 }
 {
@@ -248,4 +256,76 @@ for (const order of [[wind, ice, fire], [fire, ice, wind]]) {
   assert.equal(optimized.sets, '星之碑 / 炎狱重金属')
   assert.equal(optimized.detail('A').evaluation.external.dmgBonus, 40)
 }
-console.log('PASS 招式元素、10 套限定增伤、逐盘和 2+2+2、旧方案、详情、缓存、求解与伤害对比')
+// 五号盘按招式元素独立竞争。保留词条库总开关，结果行与求解上下文必须能还原同一块盘。
+for (const element of AGENT_ELEMENTS) {
+  const { ctx, hit } = setup(slot(fire))
+  ctx.hits = [{ ...hit, elementOverride: element, count: 5 }]
+  const best = await solveTheoryLoadout({ ...options, ctx, twoIds: [fire] })
+  assert.equal(best.ctx.driveDiscSelection.discBuild.element, element)
+  assert.equal(best.ctx.panelContext.teamSlots[0].discBuild.element, element)
+  assert.equal(best.rolls['main:slot5:dmgBonus:' + element], 1)
+  const fifth = buildAllocationRows(entries, best.rolls).filter(r => r.entry.group === '5号位')
+  assert.deepEqual(fifth.map(r => [r.entry.label, r.totalValue]), [[element + '增伤 30%', 30]])
+  assert.equal(ctx.driveDiscSelection.discBuild.element, '火', '候选不能污染原配置')
+  if (element === '冰') {
+    const selection = best.ctx.driveDiscSelection
+    const request = { ...best, mode: 'rebuild', after: best.panels.after }
+    const withBuild = discBuild => buildTheoryEquipment({ ...request,
+      ctx: { ...best.ctx, driveDiscSelection: { ...selection, discBuild } } })
+    assert.equal(withBuild(undefined).gear.discBuild.element, '冰', '可从胜出行恢复元素')
+    assert.throws(() => withBuild({ ...selection.discBuild, element: '火' }), /增伤元素与求解结果不一致/)
+  }
+}
+{
+  const { ctx } = setup(slot(fire))
+  const allowed = [...entries.filter(e => e.group !== '5号位'),
+    createGameAffixLibraryEntries().find(e => e.id === 'main:slot5:penRate')]
+  const best = await solveTheoryLoadout({ ...options, ctx, entries: allowed, twoIds: [fire] })
+  assert.equal(best.ctx.driveDiscMainStats.slot5MainStat, 'penRate')
+  assert.equal(best.ctx.driveDiscSelection.discBuild?.element, undefined)
+  assert.equal(best.panels.after.dmgBonus, 10)
+}
+{
+  const { args, hit } = setup(slot(fire, star, { ...summary, extraPairs: [], element: '冰' }))
+  const runtime = createBuffCalculationRuntime(args)
+  const rows = ['火', '冰', '电'].map(elementOverride => runtime.getHitDetail({ ...hit, elementOverride }).evaluation)
+  assert.deepEqual(rows.map(r => r.result.dmgMultiplier), [1.1, 1.3, 1])
+  assert.deepEqual(rows.map(r => r.dmgBonusSources.map(s => [s.kind, s.amount, s.element])),
+    [[['twoPiece', 10, '火']], [['slot5', 30, '冰']], []])
+}
+{
+  const gear = slot(fire, wind, { ...summary, extraPairs: [], element: '火' })
+  const effects = [['dmgBonus', 15], ['skillDmgBonus', 5], ['dmgPenalty', 2]].map(([stat, value]) =>
+    createEmptyBuffEffect({ id: 'test-' + stat, stat, kind: 'fixed', value, enabledDefault: true }))
+  const { args, hit } = setup(gear, false, skill, effects)
+  const runtime = createBuffCalculationRuntime(args)
+  const detail = runtime.getHitDetail(hit)
+  const { result, dmgBonusSources: sources } = detail.evaluation
+  assert.equal(result.dmgMultiplier, 1.76)
+  assert.equal(sources.reduce((sum, s) => sum + s.amount, 0), 76)
+  assert.deepEqual(sources.filter(s => s.stage === 'external').map(s => [s.kind, s.amount, s.discId, s.fromFourPiece]),
+    [['slot5', 30, undefined, undefined], ['twoPiece', 10, fire, false]])
+  assert.deepEqual(sources.filter(s => s.kind === 'agent').map(s => [s.stat, s.amount]).sort(),
+    [['dmgBonus', 15], ['dmgPenalty', -2], ['skillDmgBonus', 5]])
+  assert.deepEqual(sources.filter(s => s.kind === 'fourPiece').map(s => [s.discId, s.amount]), [[wind, 18]])
+  const tips = buildEventValueTips(detail).dmgMultiplier
+  assert.deepEqual(tips.find(g => g.label.includes('5 号盘')).items, ['增伤% +30'])
+  assert.deepEqual(tips.find(g => g.label.includes('炎狱重金属')).items, ['增伤% +10'])
+  assert.ok(!tips.some(g => g.label.includes('局外面板')))
+  const prepared = runtime.getHitDetail({ ...hit, panelMods: { dmgBonus: 9 } }).evaluation
+  assert.deepEqual(prepared.dmgBonusSources.filter(s => s.kind === 'prepared').map(s => s.amount), [9])
+  assert.equal(prepared.dmgBonusSources.reduce((sum, s) => sum + s.amount, 0), 85)
+  const air = runtime.getHitDetail({ ...hit, elementOverride: '风' }).evaluation
+  assert.deepEqual(air.dmgBonusSources.filter(s => s.kind === 'twoPiece').map(s => [s.discId, s.fromFourPiece, s.amount]),
+    [[wind, true, 10]])
+  const dual = setup(gear, false, { damageType: 'anomalyRelease', element: '物理' }, effects)
+  dual.args.contextInput.teamSlots[1].discBuild = { ...summary, extraPairs: [], element: '冰' }
+  dual.args.contextInput.activeSlotPanels.power.dmgBonus = 30
+  const release = createBuffCalculationRuntime(dual.args).getHitDetail(dual.hit).evaluation
+  assert.deepEqual(release.dmgBonusSources.map(s => [s.slotIndex, s.kind, s.amount]), [[1, 'slot5', 30]])
+  const manual = setup(slot(fire), true)
+  manual.args.contextInput.activeSlotPanels.owner.dmgBonus = 21
+  const imported = createBuffCalculationRuntime(manual.args).getHitDetail(manual.hit).evaluation
+  assert.deepEqual(imported.dmgBonusSources.map(s => [s.kind, s.amount]), [['imported', 21]])
+}
+console.log('PASS 七种五号盘与来源、招式元素、10 套限定增伤、逐盘和 2+2+2、旧方案、详情、缓存、求解与伤害对比')

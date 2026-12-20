@@ -22,7 +22,7 @@ const driveDiscs = [
 ]
 const driveDiscSelection = { fourPieceDriveDiscId: driveDiscs[0].id, twoPieceDriveDiscId: driveDiscs[1].id }
 const mains = { slot4MainStat: 'externalDefPercent', slot5MainStat: 'dmgBonus', slot6MainStat: 'externalDefPercent' }
-const ctx = { agentBase: basePanel, wengineBaseAtk: 0, wengineBaseDef: 446, wengineAdvanced: advancedStats,
+const ctx = { mainAgentElement: '火', agentBase: basePanel, wengineBaseAtk: 0, wengineBaseDef: 446, wengineAdvanced: advancedStats,
   driveDiscs, driveDiscMainStats: mains, driveDiscSelection }
 const base = computeExternalPanelFromAffixes({ ...ctx, affixCounts: createEmptyAffixCounts() })
 const counts = { ...createEmptyAffixCounts(), critRate: 25, defPercent: 9 }
@@ -38,6 +38,8 @@ const rows = buildAllocationRows(createGameAffixLibraryEntries(), {
 })
 const request = { ctx, rows, after, mode: 'rebuild' }
 const patch = buildTheoryEquipment(request)
+assert.equal(patch.gear.discBuild.element, '火')
+assert.throws(() => buildTheoryEquipment({ ...request, ctx: { ...ctx, mainAgentElement: '' } }), /缺少增伤元素/)
 assert.equal(patch.sources.affixDerivedPanel.def, 2873.384)
 assert.deepEqual(patch.sources.affixCounts, counts)
 assert.throws(() => buildTheoryEquipment({ ...request, after: { ...after, def: 2873.38 } }),

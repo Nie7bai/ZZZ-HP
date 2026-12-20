@@ -22,7 +22,11 @@ import InventorySolver from './InventorySolver.vue'
 import TheoryResultActions from './TheoryResultActions.vue'
 import type { PrepareTheory, TheorySelection } from '@/utils/theoryEquipment'
 import type {InventoryBridge} from '@/utils/inventoryOptimizer'
-import { additionalPairs, hypotheticalDiscBuild } from '@/utils/driveDiscBuild'
+import {
+  additionalPairs, hypotheticalDiscBuild, canonicalMainStats, isDiscElement, trialMainStats,
+  FIFTH_TRIAL_OPTIONS as DRIVE_DISC_SLOT_5_OPTIONS,
+  type FifthChoice, type TrialMainStats,
+} from '@/utils/driveDiscBuild'
 import { attributeWarnings, compareAttributes, withConstraintEvents,
   type AffixAttributeLimit, type AttributeComparison } from '@/utils/affixAttributeLimits'
 import { checkRollLimits, type AffixRollLimit, type RollLimitEditorState } from '@/utils/affixRollLimits'
@@ -76,15 +80,12 @@ import {
   fillPanelStatsDefaults,
   isPlaceholderExternalPanel,
   type AffixCounts,
-  type AffixDriveDiscMainStats,
   type DriveDiscSlot4StatId,
-  type DriveDiscSlot5StatId,
   type DriveDiscSlot6StatId,
   type PanelStats,
 } from '@/types/calculatorPanel'
 import {
   DRIVE_DISC_SLOT_4_OPTIONS,
-  DRIVE_DISC_SLOT_5_OPTIONS,
   DRIVE_DISC_SLOT_6_OPTIONS,
 } from '@/utils/affixDriveDiscConfig'
 import { computeExternalPanelFromAffixes } from '@/utils/affixPanelCalc'
@@ -391,21 +392,23 @@ watch(
  * ① 柱体模式的词条上限规则（`36 − 6×同类主属性数`，用户要求「柱体模式照旧」）；
  * ② 主属性组合试算的相对差（`evaluateMainStatComboDamage`）。
  */
-const driveDiscMainStats = computed(() =>
+const mainAgent = computed(() => props.agents.find((item) => item.id === mainSlot.value.agentId))
+const driveDiscMainStats = computed(() => trialMainStats(
   normalizeAffixDriveDiscMainStats(props.slotPanels?.[mainSlot.value.agentId]?.affixDriveDiscMainStats),
-)
+  mainSlot.value.discBuild, mainAgent.value?.element,
+))
 
 /**
  * 扫掠柱图独立的 4/5/6 主属性（用户口径 2026-09-15）：
  * 切换到扫掠柱图时默认与导入面板的 456 一致，但可在扫掠柱图内单独调整，
  * 只影响扫掠柱图的计算，不动导入面板、不动词条分析页。
  */
-const sweepMainStats = ref<AffixDriveDiscMainStats>(createEmptyAffixDriveDiscMainStats())
+const sweepMainStats = ref<TrialMainStats>(createEmptyAffixDriveDiscMainStats())
 /** 用户是否手动调整过扫掠 456：调过后不再跟随导入变化，避免覆盖用户选择 */
 const sweepMainStatsTouched = ref(false)
 
 watch(
-  (): [DriveDiscSlot4StatId | '', DriveDiscSlot5StatId | '', DriveDiscSlot6StatId | ''] => [
+  (): [DriveDiscSlot4StatId | '', FifthChoice | '', DriveDiscSlot6StatId | ''] => [
     driveDiscMainStats.value.slot4MainStat,
     driveDiscMainStats.value.slot5MainStat,
     driveDiscMainStats.value.slot6MainStat,
@@ -413,7 +416,7 @@ watch(
   (
     [slot4MainStat, slot5MainStat, slot6MainStat]: [
       DriveDiscSlot4StatId | '',
-      DriveDiscSlot5StatId | '',
+      FifthChoice | '',
       DriveDiscSlot6StatId | '',
     ],
   ) => {
@@ -435,7 +438,7 @@ watch(
  * - 扫掠 + **导入面板**：**固定按导入的 456**（不可改）——导入面板是起点，
  *   不在这条链路上改主属性，避免"改了 456 但面板数字不动"的歧义。
  */
-const activeDriveDiscMainStats = computed<AffixDriveDiscMainStats>(() => {
+const activeDriveDiscMainStats = computed<TrialMainStats>(() => {
   return sectionMode.value === 'sweep' ? sweepBaselineMainStats.value : driveDiscMainStats.value
 })
 const sweepBaselineMainStats = computed(() => {
@@ -464,7 +467,7 @@ function setSweepMainStat(
   const value = (event.target as HTMLSelectElement).value
   const next = { ...sweepMainStats.value }
   if (slot === 'slot4MainStat') next.slot4MainStat = value as DriveDiscSlot4StatId
-  else if (slot === 'slot5MainStat') next.slot5MainStat = value as DriveDiscSlot5StatId
+  else if (slot === 'slot5MainStat') next.slot5MainStat = value as FifthChoice
   else next.slot6MainStat = value as DriveDiscSlot6StatId
   sweepMainStats.value = next
   sweepMainStatsTouched.value = true
@@ -476,7 +479,6 @@ const mainAffixCounts = computed<AffixCounts>(() => ({
   ...props.slotPanels?.[mainSlot.value.agentId]?.affixCounts,
 }))
 
-const mainAgent = computed(() => props.agents.find((item) => item.id === mainSlot.value.agentId))
 
 
 const selectedBangboo = computed(
@@ -553,13 +555,16 @@ const affixLibraryValuePerCount = computed(() =>
 )
 
 function buildAnalysisInput(sweep: boolean) {
+  const mains = sweep ? sweepBaselineMainStats.value : driveDiscMainStats.value
   return {
     isMb: isMb.value,    isFengYu: isFengYu.value,
     teamSlots: sweep && sweepPanelSource.value === 'initial'
       ? props.teamSlots.map((slot, index) => {
-          if (index !== mainSlotIndex.value || !slot.discBuild) return slot
+          if (index !== mainSlotIndex.value) return slot
           const extraPairs = additionalPairs(slot.discBuild)
-          return { ...slot, discBuild: { individual: false, pieces: [], extraPairs } }
+          const discBuild = hypotheticalDiscBuild({ individual: false, pieces: [], extraPairs },
+            mains.slot5MainStat, mainAgent.value?.element)
+          return { ...slot, usesImportedPanel: false, discBuild }
         })
       : props.teamSlots,
     agents: props.agents,
@@ -569,7 +574,7 @@ function buildAnalysisInput(sweep: boolean) {
     driveDiscs: props.driveDiscs,
     mainSlotIndex: mainSlotIndex.value,
     // 扫掠柱图用独立可调的 456，词条分析页用导入面板的 456（两者在 allocation 模式相等）
-    driveDiscMainStats: { ...(sweep ? sweepBaselineMainStats.value : driveDiscMainStats.value) },
+    driveDiscMainStats: canonicalMainStats(mains),
     mainAffixCounts: mainAffixCounts.value,
     enemyInput: { ...enemyInput.value },
     extraGains: extraGains.value.map((item) => ({ ...item })),
@@ -608,10 +613,10 @@ const flatLabel = computed(() => flatStatLabel(isMb.value, isFengYu.value))
 const outLabel = computed(() => outPercentLabel(isMb.value, isFengYu.value))
 
 const directError = computed(() =>
-  validateDirectAlloc(directAlloc, isMb.value, sweepBaselineMainStats.value, isFengYu.value),
+  validateDirectAlloc(directAlloc, isMb.value, canonicalMainStats(sweepBaselineMainStats.value), isFengYu.value),
 )
 const anomalyError = computed(() =>
-  validateAnomalyAlloc(anomalyAlloc, isMb.value, sweepBaselineMainStats.value, isFengYu.value),
+  validateAnomalyAlloc(anomalyAlloc, isMb.value, canonicalMainStats(sweepBaselineMainStats.value), isFengYu.value),
 )
 
 
@@ -754,7 +759,7 @@ function canReuseCurrentDirectSweep(points: DirectSweepPoint[], state: DirectAll
     state,
     isMb.value,
     isFengYu.value,
-    sweepBaselineMainStats.value,
+    canonicalMainStats(sweepBaselineMainStats.value),
   )
 }
 
@@ -1799,12 +1804,12 @@ type MainComboRankingRow = {
 
 interface MainComboState {
   /** 试算草稿（4/5/6 主属性） */
-  draft: AffixDriveDiscMainStats
+  draft: TrialMainStats
   /** 试算草稿的 2 件套 */
   twoPieceId: string
   /** 排行候选（4/5/6 各槽位允许的主属性） */
   rankingSlot4Ids: DriveDiscSlot4StatId[]
-  rankingSlot5Ids: DriveDiscSlot5StatId[]
+  rankingSlot5Ids: FifthChoice[]
   rankingSlot6Ids: DriveDiscSlot6StatId[]
   /** 排行试算使用的 2 件套（单选） */
   rankingTwoPieceId: string
@@ -1844,7 +1849,7 @@ const mainCombo = computed<MainComboState>(() =>
 
 /** 以下代理 computed：让模板 / 旧函数继续用既有名字读写「当前模式」那份状态 */
 
-const combinedMainStatDraft = computed<AffixDriveDiscMainStats>(() => mainCombo.value.draft)
+const combinedMainStatDraft = computed<TrialMainStats>(() => mainCombo.value.draft)
 
 const combinedMainStatDraftTwoPieceId = computed<string>({
   get: () => mainCombo.value.twoPieceId,
@@ -1874,7 +1879,7 @@ const rankingSlot4Ids = computed<DriveDiscSlot4StatId[]>({
   },
 })
 
-const rankingSlot5Ids = computed<DriveDiscSlot5StatId[]>({
+const rankingSlot5Ids = computed<FifthChoice[]>({
   get: () => mainCombo.value.rankingSlot5Ids,
   set: (value) => {
     mainCombo.value.rankingSlot5Ids = value
@@ -1921,7 +1926,7 @@ const mainCandidates = computed(() => {
   const ids = new Set(library.value.defaults.map(e => e.id))
   return {
     slot4MainStat: DRIVE_DISC_SLOT_4_OPTIONS.filter(o => ids.has('main:slot4:' + o.id)),
-    slot5MainStat: DRIVE_DISC_SLOT_5_OPTIONS.filter(o => ids.has('main:slot5:' + o.id)),
+    slot5MainStat: DRIVE_DISC_SLOT_5_OPTIONS.filter(o => ids.has('main:slot5:' + (isDiscElement(o.id) ? 'dmgBonus' : o.id))),
     slot6MainStat: DRIVE_DISC_SLOT_6_OPTIONS.filter(o => ids.has('main:slot6:' + o.id)),
   }
 })
@@ -1988,7 +1993,7 @@ function selectRankingTwoPiece(id: string) {
 
 function isRankingSlotOptionSelected(slot: 4 | 5 | 6, id: string) {
   if (slot === 4) return mainCombo.value.rankingSlot4Ids.includes(id as DriveDiscSlot4StatId)
-  if (slot === 5) return mainCombo.value.rankingSlot5Ids.includes(id as DriveDiscSlot5StatId)
+  if (slot === 5) return mainCombo.value.rankingSlot5Ids.includes(id as FifthChoice)
   return mainCombo.value.rankingSlot6Ids.includes(id as DriveDiscSlot6StatId)
 }
 
@@ -2007,7 +2012,7 @@ function toggleRankingSlotOption(slot: 4 | 5 | 6, id: string) {
   }
   if (slot === 5) {
     const next = new Set(mainCombo.value.rankingSlot5Ids)
-    const statId = id as DriveDiscSlot5StatId
+    const statId = id as FifthChoice
     if (next.has(statId)) {
       if (next.size <= 1) return
       next.delete(statId)
@@ -2227,7 +2232,8 @@ if (savedFlowUi) {
     const m = savedFlowUi.sweepMainStats
     sweepMainStats.value = {
       slot4MainStat: (m.slot4MainStat || '') as DriveDiscSlot4StatId,
-      slot5MainStat: (m.slot5MainStat || '') as DriveDiscSlot5StatId,
+      slot5MainStat: m.slot5MainStat === 'dmgBonus' && isDiscElement(mainAgent.value?.element)
+        ? mainAgent.value.element : (m.slot5MainStat || '') as FifthChoice,
       slot6MainStat: (m.slot6MainStat || '') as DriveDiscSlot6StatId,
     }
     sweepMainStatsTouched.value = Boolean(savedFlowUi.sweepMainStatsTouched)
@@ -2846,7 +2852,7 @@ function mainStatDiffBuilder() {
     const rows = options
       .filter((o) => o.id !== currentId && mainCandidates.value[key].some(candidate => candidate.id === o.id))
       .map((o) => {
-        const nextStats: AffixDriveDiscMainStats = {
+        const nextStats: TrialMainStats = {
           slot4MainStat: currentMains.slot4MainStat,
           slot5MainStat: currentMains.slot5MainStat,
           slot6MainStat: currentMains.slot6MainStat,
@@ -2872,7 +2878,7 @@ function buildCombinedMainStatRankings() {
   if (!comboBaselineReady.value || !comboBaselineCounts.value) return []
   const counts = comboBaselineCounts.value
   const currentMains = activeDriveDiscMainStats.value
-  const currentStats: AffixDriveDiscMainStats = {
+  const currentStats: TrialMainStats = {
     slot4MainStat: currentMains.slot4MainStat,
     slot5MainStat: currentMains.slot5MainStat,
     slot6MainStat: currentMains.slot6MainStat,
@@ -2902,7 +2908,7 @@ function buildCombinedMainStatRankings() {
         ) {
           continue
         }
-        const comboStats: AffixDriveDiscMainStats = {
+        const comboStats: TrialMainStats = {
           slot4MainStat: slot4.id,
           slot5MainStat: slot5.id,
           slot6MainStat: slot6.id,
@@ -3044,7 +3050,7 @@ watch([panelSourceSignature, mainCandidates, () => resolveActivePanelSourceKind(
     if (!trialTwoPieces.value.some(d => d.id === state.rankingTwoPieceId)) state.rankingTwoPieceId = currentTwoPieceId.value
     if (!trialTwoPieces.value.some(d => d.id === state.twoPieceId)) state.twoPieceId = currentTwoPieceId.value
     const current = state === allocationMainCombo ? driveDiscMainStats.value : sweepBaselineMainStats.value
-    function keepAvailable<K extends keyof AffixDriveDiscMainStats>(key: K) {
+    function keepAvailable<K extends keyof TrialMainStats>(key: K) {
       if (!mainCandidates.value[key].some(o => o.id === state.draft[key])) state.draft[key] = current[key]
     }
     for (const { key } of MAIN_STAT_SLOTS) keepAvailable(key)
@@ -3093,7 +3099,7 @@ function resolveMainStatLabel(
 /** 把指定模式的草稿同步为「当前主属性 / 当前 2 件套」 */
 function syncMainComboDraftFromCurrent(
   state: MainComboState,
-  mains: AffixDriveDiscMainStats,
+  mains: TrialMainStats,
   twoPieceId: string,
 ) {
   state.draft.slot4MainStat = mains.slot4MainStat
@@ -3164,7 +3170,7 @@ const comboContext = computed(() => withConstraintEvents(evalCtx.value, attribut
 const comboReference = computed(() => comboBaselineCounts.value
   ? evaluateAffixCounts(comboContext.value, comboBaselineCounts.value) : null)
 function evaluateMainStatComboDamage(
-  mainStats: AffixDriveDiscMainStats,
+  mainStats: TrialMainStats,
   counts: AffixCounts,
   twoPieceId?: string,
 ) {
@@ -3175,7 +3181,7 @@ function evaluateMainStatComboDamage(
     const note = describeAttributes({ comparison, warnings: attributeWarnings(baseline, actual) })
     return { damage: resolveAffixMetricDamage(actual), comparison, note }
   }
-  const current = ctx.driveDiscMainStats
+  const current = trialMainStats(ctx.driveDiscMainStats, ctx.driveDiscSelection.discBuild, ctx.mainAgentElement)
   const nextTwoPieceId = twoPieceId ?? ctx.driveDiscSelection.twoPieceDriveDiscId
   if (nextTwoPieceId === ctx.driveDiscSelection.twoPieceDriveDiscId
     && current.slot4MainStat === mainStats.slot4MainStat
@@ -3184,13 +3190,13 @@ function evaluateMainStatComboDamage(
     return assess(baseline)
   }
 
-  const discBuild = hypotheticalDiscBuild(ctx.driveDiscSelection.discBuild, mainStats.slot5MainStat)
+  const discBuild = hypotheticalDiscBuild(ctx.driveDiscSelection.discBuild, mainStats.slot5MainStat, ctx.mainAgentElement)
   const teamSlots = ctx.panelContext.teamSlots.map((slot,index) => index === ctx.panelContext.mainSlotIndex
     ? { ...slot, usesImportedPanel: false, discBuild, twoPieceDriveDiscId: nextTwoPieceId } : slot)
   const candidate = {
     ...ctx,
     panelContext: { ...ctx.panelContext, teamSlots },
-    driveDiscMainStats: { ...mainStats },
+    driveDiscMainStats: canonicalMainStats(mainStats),
     driveDiscSelection: { ...ctx.driveDiscSelection, discBuild, twoPieceDriveDiscId: nextTwoPieceId },
   }
   // 初始面板由求值器推导。词条面板先按原副词条重建，选中柱的增量只在求值时加一次。
@@ -3206,12 +3212,12 @@ const combinedMainStatPreview = computed(() => {
   if (!comboBaselineReady.value || !comboBaselineCounts.value) return null
   const counts = comboBaselineCounts.value
   const state = mainCombo.value
-  const currentStats: AffixDriveDiscMainStats = {
+  const currentStats: TrialMainStats = {
     slot4MainStat: activeDriveDiscMainStats.value.slot4MainStat,
     slot5MainStat: activeDriveDiscMainStats.value.slot5MainStat,
     slot6MainStat: activeDriveDiscMainStats.value.slot6MainStat,
   }
-  const draftStats: AffixDriveDiscMainStats = {
+  const draftStats: TrialMainStats = {
     slot4MainStat: state.draft.slot4MainStat,
     slot5MainStat: state.draft.slot5MainStat,
     slot6MainStat: state.draft.slot6MainStat,

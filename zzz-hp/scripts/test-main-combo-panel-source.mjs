@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { AGENT_ELEMENTS } from '../src/constants/agentElements.ts'
 import { checkResolvedFlow, resolveFlow } from '../src/utils/resolvedHit.ts'
 import { nextTick } from 'vue'
 import { createPinia } from 'pinia'
@@ -81,6 +82,44 @@ function blocked(vm) {
   assert.deepEqual(vm.buildCombinedMainStatRankings(), [])
   assert.equal(vm.mainStatDiffBuilder(), null)
 }
+await check('配装试算、单项差值与组合排行按招式元素分开，不改写实装五号盘', async () => {
+  const f = fixture('ordinary', [])
+  f.agents[0].element = '火'
+  f.hits[0].elementOverride = '冰'
+  f.teamSlots[0].discBuild = { individual: false, pieces: [], extraPairs: [], element: '火' }
+  const selected = { ...mains, slot5MainStat: 'dmgBonus' }
+  f.panels.owner = rebuild(f, selected)
+  const { vm, unmount } = await mount(f, {
+    active: 'affixDerived', affixDerivedPanel: f.panels.owner, affixCounts: counts, affixDriveDiscMainStats: selected,
+  })
+  try {
+    vm.showAnalysisTab('trial')
+    await nextTick()
+    vm.resetCombinedMainStatDraft()
+    assert.equal(vm.combinedMainStatDraft.slot5MainStat, '火')
+    const base = vm.combinedMainStatPreview.baseDamage
+    assert.ok(base > 0)
+    vm.combinedMainStatDraft.slot5MainStat = '冰'
+    const boosted = vm.combinedMainStatPreview.proposedDamage
+    assert.ok(boosted > base)
+    vm.combinedMainStatDraft.slot5MainStat = '电'
+    assert.equal(vm.combinedMainStatPreview.proposedDamage, base)
+    const fifth = vm.mainStatDiffBuilder().find(group => group.key === 'slot5MainStat')
+    assert.match(fifth.currentLabel, /火增伤/)
+    assert.ok(!fifth.rows.some(r => r.id === 'dmgBonus' || r.id === '火'))
+    assert.equal(fifth.rows.find(r => r.id === '冰').damageDelta, boosted - base)
+    Object.assign(vm.mainCombo, {
+      rankingSlot4Ids: [mains.slot4MainStat], rankingSlot5Ids: [...AGENT_ELEMENTS], rankingSlot6Ids: [mains.slot6MainStat],
+    })
+    const ranking = vm.buildCombinedMainStatRankings()
+    assert.deepEqual(ranking.map(row => row.slot5).sort(), AGENT_ELEMENTS.filter(e => e !== '火').sort())
+    assert.equal(ranking[0].slot5, '冰')
+    assert.equal(ranking[0].damageDelta, boosted - base)
+    assert.ok(ranking.slice(1).every(r => r.damageDelta === 0))
+    assert.equal(f.teamSlots[0].discBuild.element, '火')
+    assert.equal(selected.slot5MainStat, 'dmgBonus')
+  } finally { unmount() }
+})
 await check('imported panel — no reverse calculation, explicit initial mode still works', async () => {
   const f = fixture('ordinary', [])
   const { vm, unmount } = await mount(f, { affixDerivedPanel: rebuild(f), affixCounts: counts })

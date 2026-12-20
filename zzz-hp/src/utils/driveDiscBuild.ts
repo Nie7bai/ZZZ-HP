@@ -2,6 +2,7 @@ import { AGENT_ELEMENTS, type AgentElement } from '@/constants/agentElements'
 import {
   createEmptyAffixCounts,
   type AffixCounts,
+  type DriveDiscSlot5StatId,
   type AffixDriveDiscMainStats,
 } from '@/types/calculatorPanel'
 import {
@@ -266,12 +267,55 @@ export function sumDiscs(pieces: DriveDiscPiece[], mains: AffixDriveDiscMainStat
   return { stats, subs }
 }
 
-export function hypotheticalDiscBuild(build: DiscBuild | undefined, fifth: string) {
-  if (!build || fifth === 'dmgBonus') return build
+/** 构建候选时用元素区分五号盘。落盘仍存 dmgBonus 和原来的 element 字段。 */
+export type FifthChoice = DriveDiscSlot5StatId | AgentElement
+export type TrialMainStats = Omit<AffixDriveDiscMainStats, 'slot5MainStat'> & { slot5MainStat: FifthChoice | '' }
+export const FIFTH_TRIAL_OPTIONS = DRIVE_DISC_SLOT_5_OPTIONS.flatMap<{ id: FifthChoice; value: number; label: string }>(
+  option => option.id === 'dmgBonus'
+    ? AGENT_ELEMENTS.map(id => ({ ...option, id, label: id + option.label }))
+    : [option],
+)
+
+export function isDiscElement(id?: string): id is AgentElement {
+  return AGENT_ELEMENTS.some(element => element === id)
+}
+
+export function fifthElement(build?: DiscBuild) {
+  return build?.individual ? build.pieces.find(p => p.slot === 5 && p.main === 'dmgBonus')?.element ?? build.element
+    : build?.element
+}
+
+/** 只补有增伤主属性的旧记录。无主属性、仅有面板数值和已指定的异属性都不能据角色重写。 */
+export function restoreFifthElement(build: DiscBuild | undefined, fifth?: string, owner?: string): DiscBuild | undefined {
+  if (fifth !== 'dmgBonus' || !isDiscElement(owner) || fifthElement(build)) return build
+  if (build?.individual) {
+    if (!build.pieces.some(p => p.slot === 5 && p.main === 'dmgBonus')) return build
+    return { ...build, pieces: build.pieces.map(p => p.slot === 5 ? { ...p, element: owner } : p) }
+  }
+  return { individual: false, pieces: [], extraPairs: [], ...build, element: owner }
+}
+
+export function trialMainStats(mains: AffixDriveDiscMainStats, build?: DiscBuild, owner?: string): TrialMainStats {
+  if (mains.slot5MainStat !== 'dmgBonus') return mains
+  return { ...mains, slot5MainStat: fifthElement(build) ?? (isDiscElement(owner) ? owner : 'dmgBonus') }
+}
+
+export function canonicalMainStats(mains: TrialMainStats): AffixDriveDiscMainStats {
+  const fifth = mains.slot5MainStat
+  return { ...mains, slot5MainStat: isDiscElement(fifth) ? 'dmgBonus' : fifth }
+}
+
+export function hypotheticalDiscBuild(build: DiscBuild | undefined, fifth: string, owner?: string): DiscBuild | undefined {
+  if (fifth === 'dmgBonus') return restoreFifthElement(build, fifth, owner)
+  const element = isDiscElement(fifth) ? fifth : undefined
+  if (!build) return element ? { individual: false, pieces: [], extraPairs: [], element } : undefined
+  if (!build.individual) return { ...build, element }
+  // 逐盘试算保留实际盘的等级和数值。原盘不是增伤或该位为空时，sumDiscs 使用满级假设值。
+  const hasBonus = build.pieces.some(p => p.slot === 5 && p.main === 'dmgBonus')
   return {
     ...build,
-    element: undefined,
-    pieces: build.pieces.map((p) => (p.slot === 5 ? { ...p, element: undefined } : p)),
+    element: hasBonus ? undefined : element,
+    pieces: build.pieces.map(p => p.slot === 5 && hasBonus ? { ...p, element } : p),
   }
 }
 

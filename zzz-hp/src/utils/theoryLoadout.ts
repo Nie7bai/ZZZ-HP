@@ -2,7 +2,8 @@ import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import { resolveActivePanelSourceKind } from './agentPanelSources'
 import { computeExternalPanelFromAffixes, firstPanelDifference, matchesLegacyAffixPanel } from './affixPanelCalc'
 import { formatCalcDecimal } from './calcNumberFormat'
-import { allPairIds, withoutDiscSubs } from './driveDiscBuild'
+import { AGENT_ELEMENTS } from '@/constants/agentElements'
+import { allPairIds, hypotheticalDiscBuild, withoutDiscSubs } from './driveDiscBuild'
 import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import type { RateFlows } from './affixFlowObjective'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
@@ -13,7 +14,7 @@ import { MAIN_GROUPS, SET_GROUPS, entryCap } from './analysisLibrary'
 import { createDefaultAffixLibrary } from './affixLibrary'
 import { defenseMainVariants, defenseSetPairs, isFixedPenetration, penetrationVariants, remainingDefenses } from './affixDefenseSearch'
 import { rollsToEvalInput } from './affixBenefitAnalysis'
-import { createGameAffixLibraryEntries, gameAffixGroupCaps, GAME_PAID_SUBSTAT_TAX, clampGameExtraCost } from './gameAffixRules'
+import { expandFifthCandidates, fifthBonusId, createGameAffixLibraryEntries, gameAffixGroupCaps, GAME_PAID_SUBSTAT_TAX, clampGameExtraCost } from './gameAffixRules'
 import { buildAllocationRows, canonicalRollsKey, createAffixRollLimits, DEFAULT_WORK_BUDGET, normalizeRolls,
   solveOptimalAffixAllocationAsync, workPricePerEval,
   type AffixOptimizerAsyncOptions, resolveAffixSearchParams, type AffixSearchOptions } from './affixOptimizer'
@@ -54,11 +55,21 @@ export function theoryContext(ctx: OptimalEvalContext, pair: Pair): OptimalEvalC
 }
 
 export function withTheoryMains(ctx: OptimalEvalContext, rolls: Record<string, number>): OptimalEvalContext {
-  return isolateAffixCandidate({ ...ctx, driveDiscMainStats: {
-    slot4MainStat: DRIVE_DISC_SLOT_4_OPTIONS.find(o => rolls['main:slot4:' + o.id])?.id ?? '',
-    slot5MainStat: DRIVE_DISC_SLOT_5_OPTIONS.find(o => rolls['main:slot5:' + o.id])?.id ?? '',
-    slot6MainStat: DRIVE_DISC_SLOT_6_OPTIONS.find(o => rolls['main:slot6:' + o.id])?.id ?? '',
-  } })
+  const element = AGENT_ELEMENTS.find(e => rolls[fifthBonusId(e)])
+  const slot5MainStat = element ? 'dmgBonus' : DRIVE_DISC_SLOT_5_OPTIONS.find(o => rolls['main:slot5:' + o.id])?.id ?? ''
+  const discBuild = hypotheticalDiscBuild(undefined, element ?? slot5MainStat, ctx.mainAgentElement)
+  const panel = ctx.panelContext
+  const teamSlots = panel.teamSlots.map((slot, index) =>
+    index === panel.mainSlotIndex ? { ...slot, usesImportedPanel: false, discBuild } : slot)
+  return isolateAffixCandidate({
+    ...ctx, panelContext: { ...panel, teamSlots },
+    driveDiscSelection: { ...ctx.driveDiscSelection, discBuild },
+    driveDiscMainStats: {
+      slot4MainStat: DRIVE_DISC_SLOT_4_OPTIONS.find(o => rolls['main:slot4:' + o.id])?.id ?? '',
+      slot5MainStat,
+      slot6MainStat: DRIVE_DISC_SLOT_6_OPTIONS.find(o => rolls['main:slot6:' + o.id])?.id ?? '',
+    },
+  })
 }
 
 // 每一对套装独立创建。只更换副词条时沿用同一个主属性上下文和事件缓存。
@@ -180,7 +191,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   if (!initialFour || !initialTwo) throw new Error('四件套和两件套需要两个不同的可用套装。')
 
   // 保持原搜索的候选次序，同分或工作量耗尽时也沿用原先的优先顺序。
-  const standard = input.entries.filter(e => e.group !== '2件套')
+  const standard = expandFifthCandidates(input.entries.filter(e => e.group !== '2件套'), ctx.mainAgentElement)
   const standardTargets = substatTargets([])
   const order = (e: AffixLibraryEntry) => standardTargets.has(e.target) ? 0
     : e.group === '6号位' ? 1 : e.group === '5号位' ? 2 : 0

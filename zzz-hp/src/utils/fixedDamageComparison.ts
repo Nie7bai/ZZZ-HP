@@ -1,3 +1,4 @@
+import { restoreFifthElement } from './driveDiscBuild'
 import type { AgentPanelSources, FlowBuffOverride, SchemeSlot } from '@/types/damageCalcHistory'
 import { normalizeAffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import { getInvalidAffixDriveDiscMainSlots } from '@/utils/affixDriveDiscConfig'
@@ -54,6 +55,10 @@ export function prepareFixedDamageComparison(
     const source = inputs.panelSources[member.agentId]
     const kind = resolveActivePanelSourceKind(source)
     if (kind) member.usesImportedPanel = kind === 'imported'
+    if (kind === 'affixDerived') {
+      const owner = context.agents.find(agent => agent.id === member.agentId)
+      member.discBuild = restoreFifthElement(member.discBuild, source?.affixDriveDiscMainStats?.slot5MainStat, owner?.element)
+    }
     const saved = context.activeSlotPanels?.[member.agentId]
     if (kind !== 'affixDerived' || !saved || !source?.affixCounts) continue
     const restored = restoreAffixPanelPrecision({

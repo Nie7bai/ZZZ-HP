@@ -1,3 +1,5 @@
+import { AGENT_ELEMENTS } from '@/constants/agentElements'
+import { fifthBonusId } from './gameAffixRules'
 import type { AffixCounts, PanelStats } from '@/types/calculatorPanel'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
@@ -6,7 +8,7 @@ import type { buildAllocationRows } from './affixOptimizer'
 import { computeExternalPanelFromAffixes, firstPanelDifference, type AffixPanelCalcInput } from './affixPanelCalc'
 import { formatCalcDecimal, roundCalc, sameCalcValue } from './calcNumberFormat'
 import { FINAL_PREVIEW_FIELDS } from './teamPanelPreview'
-import { additionalPairs, AFFIX_VALUE_PER_COUNT, type DiscBuild } from './driveDiscBuild'
+import { additionalPairs, restoreFifthElement, AFFIX_VALUE_PER_COUNT, type DiscBuild } from './driveDiscBuild'
 import { restoreImportedConvertForDisplay } from './panelImportConvertBaked'
 import type { TheoryMode } from './theoryLoadout'
 
@@ -83,9 +85,16 @@ export function buildTheoryEquipment(result: TheorySelection, source?: AgentPane
       description: '将新增属性计入「面板导入」的总值，保留原有的「词条导入」数据。',
     }
   }
-  const gear = {
-    fourPieceDriveDiscId, twoPieceDriveDiscId, discBuild: rebuild ? undefined : summaryBuild(discBuild),
+  // 重建的套装和主属性都来自胜出上下文。逐盘转汇总时保留原盘元素。
+  const selected = rebuild ? AGENT_ELEMENTS.find(element => rows.some(r => r.entry.id === fifthBonusId(element))) : undefined
+  const build = restoreFifthElement(summaryBuild(discBuild), mains.slot5MainStat, selected ?? ctx.mainAgentElement)
+  if (selected && (mains.slot5MainStat !== 'dmgBonus' || selected !== build?.element)) {
+    throw new Error('五号盘增伤元素与求解结果不一致，未更改配置。请重新求解。')
   }
+  if (mains.slot5MainStat === 'dmgBonus' && !build?.element) {
+    throw new Error('五号盘缺少增伤元素，无法写入。请确认角色属性后重新求解。')
+  }
+  const gear = { fourPieceDriveDiscId, twoPieceDriveDiscId, discBuild: build }
   const panel = computeExternalPanelFromAffixes({ ...ctx, driveDiscSelection: gear, affixCounts: counts })
   const diff = firstPanelDifference(panel, after)
   if (diff) {

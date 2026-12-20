@@ -6,6 +6,7 @@ import {
 } from '../src/types/calculatorPanel.ts'
 import { decodeLegacySchemeStore } from '../src/utils/damageCalcHistory.ts'
 import { bindVueFunctions } from './_vueSetupHarness.mjs'
+import { restoreFifthElement } from '../src/utils/driveDiscBuild.ts'
 import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
@@ -184,7 +185,7 @@ console.log('PASS 未选择的主属性不阻止试算、不占主副冲突预�
 const restoredPanels = {}
 const { applySlotPanels } = bindVueFunctions(
   new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['applySlotPanels'], {
-    slotPanels: restoredPanels, normalizeAffixDriveDiscMainStats, createEmptyAffixCounts,
+    slotPanels: restoredPanels, normalizeAffixDriveDiscMainStats, createEmptyAffixCounts, restoreFifthElement,
     teamSlots: gear.context.teamSlots, agents: { value: gear.context.agents },
     wengines: { value: gear.context.wengines }, driveDiscs: { value: gear.context.driveDiscs }, restoreAffixPanelPrecision,
     fillPanelStatsDefaults: panel => panel, resetSchemeExcludedPanelFields: panel => panel,

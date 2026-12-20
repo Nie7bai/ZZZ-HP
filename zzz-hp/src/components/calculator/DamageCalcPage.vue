@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { InventoryBridge } from '@/utils/inventoryOptimizer'
 import { applyDiscTeam, compareEquippedDiscs, type DiscTrial } from '@/utils/discTrial'
-import { buildTheoryEquipment, type PrepareTheory } from '@/utils/theoryEquipment'
+import { buildTheoryEquipment, type PrepareTheory, type TheorySelection } from '@/utils/theoryEquipment'
 import { theoryModeNames } from '@/utils/theoryLoadout'
-import { additionalPairs } from '@/utils/driveDiscBuild'
+import { additionalPairs, restoreFifthElement } from '@/utils/driveDiscBuild'
 import { discCatalogKey } from '@/components/calculator/discDisplay'
 import {
   computed,
@@ -2011,6 +2011,10 @@ function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
   }
   for (const slot of teamSlots) {
     const sources = cloned[slot.agentId]
+    if (sources?.affixDerivedPanel) {
+      const owner = agents.value.find(agent => agent.id === slot.agentId)
+      slot.discBuild = restoreFifthElement(slot.discBuild, sources.affixDriveDiscMainStats?.slot5MainStat, owner?.element)
+    }
     if (!sources?.affixDerivedPanel || !sources.affixCounts || !sources.affixDriveDiscMainStats) continue
     sources.affixDerivedPanel = restoreAffixPanelPrecision({
       slot, agents: agents.value, wengines: wengines.value, driveDiscs: driveDiscs.value,
@@ -2548,7 +2552,7 @@ async function refreshCatalogSnapshot(strict = false): Promise<void> {
   }
 }
 
-const prepareTheory: PrepareTheory = (result) => {
+function prepareTheory(result: TheorySelection): ReturnType<PrepareTheory> {
   const { index, agentId, mode } = result
   const originalId = activeHistoryId.value
   const original = schemeList.value.find(row => row.id === originalId)

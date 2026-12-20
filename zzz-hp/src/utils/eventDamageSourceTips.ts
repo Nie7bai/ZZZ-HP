@@ -428,12 +428,22 @@ const disorderFormulaParts = (() => {
             )
           : pierceBaseDamageTips,
     dmgMultiplier: (() => {
-      const skillBonus = sources.reduce((sum, s) => sum + (s.mods.skillDmgBonus ?? 0), 0)
-      const generalBonus = panel.dmgBonus - skillBonus
+      // 来源数据按正式采用视图拆分，沿用已有分组结构；完整的局外总值不再作为额外一项相加。
+      const parts = d.dmgBonusSources
+      const byStage = (stage: 'external' | 'combat') => parts?.filter(item => item.stage === stage).map(item => ({
+        key: item.effectId ?? item.sourceKey, label: item.label,
+        mods: addStat(createEmptyBuffStatModifiers(), item.stat === 'skillDmgBonus' ? 'skillDmgBonus' : 'dmgBonus', item.amount),
+      }))
+      const bonusSources = byStage('combat') ?? sources
+      const skillBonus = bonusSources.reduce((sum, s) => sum + s.mods.skillDmgBonus, 0)
+      const penalty = parts?.reduce((sum, item) => item.stat === 'dmgPenalty' ? sum + item.amount : sum, 0) ?? 0
+      const effective = panel.dmgBonus + penalty
+      const generalBonus = effective - skillBonus
       const generalGroups = buildStatSourceGroups({
         keys: ['dmgBonus'],
         externalPanel: external,
-        sources,
+        externalSources: byStage('external'),
+        sources: bonusSources,
         finalValues: { dmgBonus: generalBonus },
       }).map((group) => ({
         ...group,
@@ -443,7 +453,7 @@ const disorderFormulaParts = (() => {
         ? buildStatSourceGroups({
             keys: ['skillDmgBonus'],
             externalPanel: external,
-            sources,
+            sources: bonusSources,
             finalValues: { skillDmgBonus: skillBonus },
           }).map((group) => ({
             ...group,
@@ -454,7 +464,7 @@ const disorderFormulaParts = (() => {
         [...generalGroups, ...skillGroups],
         skillBonus
           ? `增伤区 1 + ${formatFormulaNumber(generalBonus, 2)}% + ${formatFormulaNumber(skillBonus, 2)}% = ${formatFormulaNumber(p.dmgMultiplier)}`
-          : `局内增伤 ${formatFormulaNumber(panel.dmgBonus, 2)}% → 增伤区 1 + ${formatFormulaNumber(panel.dmgBonus, 2)}% = ${formatFormulaNumber(p.dmgMultiplier)}`,
+          : `局内增伤 ${formatFormulaNumber(effective, 2)}% → 增伤区 1 + ${formatFormulaNumber(effective, 2)}% = ${formatFormulaNumber(p.dmgMultiplier)}`,
       )
     })(),
     defenseMultiplier: buildDefenseZoneSourceGroups({

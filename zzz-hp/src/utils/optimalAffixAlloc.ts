@@ -1,3 +1,5 @@
+import { damageBonusSources, type DamageBonusSource } from './damageBonusSources'
+import { restoreFifthElement } from './driveDiscBuild'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type { ExtraBuffApplySlot, ExtraBuffGain } from '@/types/extraBuff'
 import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
@@ -189,6 +191,7 @@ export interface OptimalEventEvalDetail {
    * 逐效果记录与实际采用（计算链路收敛 Spec §2.2 第 3 项）：只在带记录求值
    * （includeDetails 为 true）时填充，无效果时为空数组；数值模式不生成。
    */
+  dmgBonusSources?: DamageBonusSource[]
   zoneContributions?: Record<string, EventEffectRecord[]>
   effectRecords?: EventEffectRecord[]
   panelStageTraces?: PanelStageTrace[]
@@ -1881,6 +1884,8 @@ export function evaluateOptimalEventDetail(
     ...(eventRecords
       ? {
           zoneContributions: ownerView ? collectZoneContributions(eventRecords.effectRecords, ownerView.viewKey, ownerSlotIndex) : {},
+          dmgBonusSources: damageBonusSources(ctx.panelContext, viewSnapshots!, eventRecords.damageInputUsages,
+            eventRecords.effectRecords, evtPowerElement, hit.panelMods?.dmgBonus, ownerSlotIndex),
           effectRecords: eventRecords.effectRecords,
           panelStageTraces: eventRecords.panelStageTraces,
           damageInputUsages: eventRecords.damageInputUsages,
@@ -3611,6 +3616,10 @@ export function buildOptimalEvalContext(input: {
 
   const mainSlot = input.teamSlots[input.mainSlotIndex]!
   const mainAgent = input.agents.find((a) => a.id === mainSlot.agentId)
+  // 独立求值也可能直接收到旧配置。只在本次求值的快照里补齐，不改调用方。
+  if (!mainSlot.usesImportedPanel) {
+    mainSlot.discBuild = restoreFifthElement(mainSlot.discBuild, input.driveDiscMainStats?.slot5MainStat, mainAgent?.element)
+  }
   const mainWengine =
     mainSlot.wengineId && mainSlot.wengineId !== 'none'
       ? input.wengines.find((w) => w.id === mainSlot.wengineId)

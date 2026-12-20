@@ -2,7 +2,7 @@ import type { BuffEffect, DriveDiscBuffDoc } from '@/types/calculator'
 import type { PanelStats } from '@/types/calculatorPanel'
 import { effectMatchesElement } from './buffEffect'
 import { roundCalc } from './calcNumberFormat'
-import { allPairIds, discMainValue, maxElementBonus, type DiscBuild } from './driveDiscBuild'
+import { allPairIds, discMainValue, fifthElement, maxElementBonus, type DiscBuild } from './driveDiscBuild'
 
 interface DiscSelection {
   fourPieceDriveDiscId: string
@@ -30,6 +30,11 @@ export function pairDamageBonus(disc: DriveDiscBuffDoc, element: string | undefi
   return bonus
 }
 
+export function fifthDamageBonus(build?: DiscBuild) {
+  const piece = build?.individual ? build.pieces.find(p => p.slot === 5 && p.main === 'dmgBonus') : undefined
+  return piece ? discMainValue(piece) : maxElementBonus
+}
+
 /** 词条面板按持有者展示。逐击只置换套装里与元素有关的部分，保留其余面板和词条增量。 */
 export function projectDiscElement(
   panel: PanelStats,
@@ -47,9 +52,8 @@ export function projectDiscElement(
       if (disc) delta += pairDamageBonus(disc, event) - pairDamageBonus(disc, owner)
     }
   }
-  // 五号位沿用原存档约定：面板已含主属性的完整值，未指定元素为通用。
-  const fifth = build?.individual ? build.pieces.find(p => p.slot === 5 && p.main === 'dmgBonus') : undefined
-  const element = build?.individual ? fifth?.element : build?.element
-  if (element && element !== (event || owner)) delta -= fifth ? discMainValue(fifth) : maxElementBonus
+  // 词条面板已含完整主属性。旧汇总档的缺省元素在进入求值上下文时按该角色补齐。
+  const element = fifthElement(build)
+  if (element && element !== (event || owner)) delta -= fifthDamageBonus(build)
   return delta ? { ...panel, dmgBonus: roundCalc(panel.dmgBonus + delta) } : panel
 }
