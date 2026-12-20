@@ -8,6 +8,8 @@
  * - 属性 → 字段固定映射，conditions 只写条件、从不改写字段。
  */
 
+import { requiredBuffDamageTypes } from '../shared/damageZoneRegistry.js'
+
 /** 第二级伤害类型（按界面顺序：直伤 3 + 异常 5 + 附加伤害 1） */
 export const BUFF_DAMAGE_TYPES = [
   'normal',
@@ -127,6 +129,8 @@ export function normalizeEffectConditions(value, legacyScope) {
  * （属性 → 字段固定映射；这里只做「字段已表达类型」的去冗余。）
  */
 export function normalizeEffectConditionsForStat(value, legacyScope, stat) {
+  const required = requiredBuffDamageTypes(stat)
+  if (required) return { damageTypes: [...required] }
   if (ANOMALY_SUBTYPE_STATS.has(stat)) return undefined
   return normalizeEffectConditions(value, legacyScope)
 }
@@ -155,6 +159,7 @@ export function normalizeEffectApplyTarget(value) {
  * 用于派生 selfMods / teamMods（兼容旧扁平结构），与旧 `scope=['general']` 等价。
  */
 export function effectHasGenericConditions(effect) {
+  if (requiredBuffDamageTypes(effect?.stat)) return false
   if (effect?.teammateProfessions?.length) return false
   const types = normalizeDamageTypes(effect?.conditions?.damageTypes)
   if (types.length) return false

@@ -80,7 +80,18 @@ console.log('\n[2] 每个可配字段都能通过效果解析生效')
 {
   const bad = []
   for (const key of fieldKeys) {
-    const mods = resolveEffectsToMods([fixedEffect(`eff-${key}`, key, 30)], {})
+    const effects = [fixedEffect(`eff-${key}`, key, 30)]
+    const options = key === 'sharpenDmgBonus'
+      ? { ctx: { damageKind: 'direct', directSubKind: 'sharpen' } }
+      : {}
+    const mods = resolveEffectsToMods(effects, options)
+    if (key === 'sharpenDmgBonus') {
+      assert.equal(resolveEffectsToMods(effects, {})[key], 0, '锐化增伤不能写入通用面板')
+      for (const directSubKind of ['normal', 'pierce']) {
+        const other = resolveEffectsToMods(effects, { ctx: { damageKind: 'direct', directSubKind } })
+        assert.equal(other[key], 0, `锐化增伤不能写入 ${directSubKind}`)
+      }
+    }
     if (mods[key] !== 30) bad.push(`${key}=${mods[key]}`)
   }
   check('每个字段都能被 fixed 效果写入 30', bad.length === 0, bad.join(', ') || '全部命中')

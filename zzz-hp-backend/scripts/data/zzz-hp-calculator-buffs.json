@@ -77349,7 +77349,12 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": ""
+                  "note": "",
+                  "conditions": {
+                    "damageTypes": [
+                      "sharpen"
+                    ]
+                  }
                 },
                 {
                   "id": "eff-mwxb2uf3-wz75d2",
@@ -77400,7 +77405,12 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": ""
+              "note": "",
+              "conditions": {
+                "damageTypes": [
+                  "sharpen"
+                ]
+              }
             },
             {
               "id": "eff-mwxb2uf3-wz75d2",
@@ -77532,7 +77542,7 @@
             "pierceDmgBonus": 0,
             "imbueDmgBonus": 0,
             "finalDmgBonus": 0,
-            "sharpenDmgBonus": 15,
+            "sharpenDmgBonus": 0,
             "sharpenCritDmgBonus": 0,
             "dmgPenalty": 0,
             "vulnerable": 0,
@@ -203850,7 +203860,12 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": ""
+                  "note": "",
+                  "conditions": {
+                    "damageTypes": [
+                      "sharpen"
+                    ]
+                  }
                 }
               ],
               "enabledDefault": true
@@ -203919,7 +203934,12 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": ""
+              "note": "",
+              "conditions": {
+                "damageTypes": [
+                  "sharpen"
+                ]
+              }
             }
           ],
           "selfMods": {
@@ -203947,7 +203967,7 @@
             "pierceDmgBonus": 0,
             "imbueDmgBonus": 0,
             "finalDmgBonus": 0,
-            "sharpenDmgBonus": 10,
+            "sharpenDmgBonus": 0,
             "sharpenCritDmgBonus": 0,
             "dmgPenalty": 0,
             "vulnerable": 0,
@@ -204148,7 +204168,12 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": ""
+                  "note": "",
+                  "conditions": {
+                    "damageTypes": [
+                      "sharpen"
+                    ]
+                  }
                 }
               ],
               "enabledDefault": true
@@ -204217,7 +204242,12 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": ""
+              "note": "",
+              "conditions": {
+                "damageTypes": [
+                  "sharpen"
+                ]
+              }
             }
           ],
           "selfMods": {
@@ -204245,7 +204275,7 @@
             "pierceDmgBonus": 0,
             "imbueDmgBonus": 0,
             "finalDmgBonus": 0,
-            "sharpenDmgBonus": 11.5,
+            "sharpenDmgBonus": 0,
             "sharpenCritDmgBonus": 0,
             "dmgPenalty": 0,
             "vulnerable": 0,
@@ -204446,7 +204476,12 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": ""
+                  "note": "",
+                  "conditions": {
+                    "damageTypes": [
+                      "sharpen"
+                    ]
+                  }
                 }
               ],
               "enabledDefault": true
@@ -204515,7 +204550,12 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": ""
+              "note": "",
+              "conditions": {
+                "damageTypes": [
+                  "sharpen"
+                ]
+              }
             }
           ],
           "selfMods": {
@@ -204543,7 +204583,7 @@
             "pierceDmgBonus": 0,
             "imbueDmgBonus": 0,
             "finalDmgBonus": 0,
-            "sharpenDmgBonus": 13,
+            "sharpenDmgBonus": 0,
             "sharpenCritDmgBonus": 0,
             "dmgPenalty": 0,
             "vulnerable": 0,
@@ -204744,7 +204784,12 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": ""
+                  "note": "",
+                  "conditions": {
+                    "damageTypes": [
+                      "sharpen"
+                    ]
+                  }
                 }
               ],
               "enabledDefault": true
@@ -204813,7 +204858,12 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": ""
+              "note": "",
+              "conditions": {
+                "damageTypes": [
+                  "sharpen"
+                ]
+              }
             }
           ],
           "selfMods": {
@@ -204841,7 +204891,7 @@
             "pierceDmgBonus": 0,
             "imbueDmgBonus": 0,
             "finalDmgBonus": 0,
-            "sharpenDmgBonus": 14.5,
+            "sharpenDmgBonus": 0,
             "sharpenCritDmgBonus": 0,
             "dmgPenalty": 0,
             "vulnerable": 0,
@@ -205042,7 +205092,12 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": ""
+                  "note": "",
+                  "conditions": {
+                    "damageTypes": [
+                      "sharpen"
+                    ]
+                  }
                 }
               ],
               "enabledDefault": true
@@ -205111,7 +205166,12 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": ""
+              "note": "",
+              "conditions": {
+                "damageTypes": [
+                  "sharpen"
+                ]
+              }
             }
           ],
           "selfMods": {
@@ -205139,7 +205199,7 @@
             "pierceDmgBonus": 0,
             "imbueDmgBonus": 0,
             "finalDmgBonus": 0,
-            "sharpenDmgBonus": 16,
+            "sharpenDmgBonus": 0,
             "sharpenCritDmgBonus": 0,
             "dmgPenalty": 0,
             "vulnerable": 0,
@@ -225143,7 +225203,12 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": "时长：25 秒"
+                  "note": "时长：25 秒",
+                  "conditions": {
+                    "damageTypes": [
+                      "sharpen"
+                    ]
+                  }
                 }
               ],
               "enabledDefault": true
@@ -225212,7 +225277,12 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": "时长：25 秒"
+              "note": "时长：25 秒",
+              "conditions": {
+                "damageTypes": [
+                  "sharpen"
+                ]
+              }
             }
           ],
           "selfMods": {
@@ -225240,7 +225310,7 @@
             "pierceDmgBonus": 0,
             "imbueDmgBonus": 0,
             "finalDmgBonus": 0,
-            "sharpenDmgBonus": 10,
+            "sharpenDmgBonus": 0,
             "sharpenCritDmgBonus": 0,
             "dmgPenalty": 0,
             "vulnerable": 0,
@@ -225441,7 +225511,12 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": "时长：25 秒"
+                  "note": "时长：25 秒",
+                  "conditions": {
+                    "damageTypes": [
+                      "sharpen"
+                    ]
+                  }
                 }
               ],
               "enabledDefault": true
@@ -225510,7 +225585,12 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": "时长：25 秒"
+              "note": "时长：25 秒",
+              "conditions": {
+                "damageTypes": [
+                  "sharpen"
+                ]
+              }
             }
           ],
           "selfMods": {
@@ -225538,7 +225618,7 @@
             "pierceDmgBonus": 0,
             "imbueDmgBonus": 0,
             "finalDmgBonus": 0,
-            "sharpenDmgBonus": 11.5,
+            "sharpenDmgBonus": 0,
             "sharpenCritDmgBonus": 0,
             "dmgPenalty": 0,
             "vulnerable": 0,
@@ -225739,7 +225819,12 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": "时长：25 秒"
+                  "note": "时长：25 秒",
+                  "conditions": {
+                    "damageTypes": [
+                      "sharpen"
+                    ]
+                  }
                 }
               ],
               "enabledDefault": true
@@ -225808,7 +225893,12 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": "时长：25 秒"
+              "note": "时长：25 秒",
+              "conditions": {
+                "damageTypes": [
+                  "sharpen"
+                ]
+              }
             }
           ],
           "selfMods": {
@@ -225836,7 +225926,7 @@
             "pierceDmgBonus": 0,
             "imbueDmgBonus": 0,
             "finalDmgBonus": 0,
-            "sharpenDmgBonus": 13,
+            "sharpenDmgBonus": 0,
             "sharpenCritDmgBonus": 0,
             "dmgPenalty": 0,
             "vulnerable": 0,
@@ -226037,7 +226127,12 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": "时长：25 秒"
+                  "note": "时长：25 秒",
+                  "conditions": {
+                    "damageTypes": [
+                      "sharpen"
+                    ]
+                  }
                 }
               ],
               "enabledDefault": true
@@ -226106,7 +226201,12 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": "时长：25 秒"
+              "note": "时长：25 秒",
+              "conditions": {
+                "damageTypes": [
+                  "sharpen"
+                ]
+              }
             }
           ],
           "selfMods": {
@@ -226134,7 +226234,7 @@
             "pierceDmgBonus": 0,
             "imbueDmgBonus": 0,
             "finalDmgBonus": 0,
-            "sharpenDmgBonus": 14.5,
+            "sharpenDmgBonus": 0,
             "sharpenCritDmgBonus": 0,
             "dmgPenalty": 0,
             "vulnerable": 0,
@@ -226335,7 +226435,12 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": "时长：25 秒"
+                  "note": "时长：25 秒",
+                  "conditions": {
+                    "damageTypes": [
+                      "sharpen"
+                    ]
+                  }
                 }
               ],
               "enabledDefault": true
@@ -226404,7 +226509,12 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": "时长：25 秒"
+              "note": "时长：25 秒",
+              "conditions": {
+                "damageTypes": [
+                  "sharpen"
+                ]
+              }
             }
           ],
           "selfMods": {
@@ -226432,7 +226542,7 @@
             "pierceDmgBonus": 0,
             "imbueDmgBonus": 0,
             "finalDmgBonus": 0,
-            "sharpenDmgBonus": 16,
+            "sharpenDmgBonus": 0,
             "sharpenCritDmgBonus": 0,
             "dmgPenalty": 0,
             "vulnerable": 0,
@@ -267848,7 +267958,12 @@
                 "valuePerStack": 0,
                 "defaultStacks": 1,
                 "enabledDefault": true,
-                "note": ""
+                "note": "",
+                "conditions": {
+                  "damageTypes": [
+                    "sharpen"
+                  ]
+                }
               }
             ],
             "enabledDefault": true
@@ -267895,7 +268010,12 @@
             "valuePerStack": 0,
             "defaultStacks": 1,
             "enabledDefault": true,
-            "note": ""
+            "note": "",
+            "conditions": {
+              "damageTypes": [
+                "sharpen"
+              ]
+            }
           }
         ],
         "selfMods": {
@@ -267912,7 +268032,7 @@
           "critRate": 12,
           "critDmg": 0,
           "penRate": 0,
-          "reduceDefense": 20,
+          "reduceDefense": 0,
           "resPen": 0,
           "mastery": 0,
           "anomalyControl": 0,
@@ -274166,7 +274286,12 @@
                 "valuePerStack": 0,
                 "defaultStacks": 1,
                 "enabledDefault": true,
-                "note": ""
+                "note": "",
+                "conditions": {
+                  "damageTypes": [
+                    "sharpen"
+                  ]
+                }
               }
             ],
             "enabledDefault": true
@@ -274211,7 +274336,12 @@
             "valuePerStack": 0,
             "defaultStacks": 1,
             "enabledDefault": true,
-            "note": ""
+            "note": "",
+            "conditions": {
+              "damageTypes": [
+                "sharpen"
+              ]
+            }
           }
         ],
         "selfMods": {
@@ -274317,7 +274447,7 @@
           "pierceDmgBonus": 0,
           "imbueDmgBonus": 0,
           "finalDmgBonus": 0,
-          "sharpenDmgBonus": 8,
+          "sharpenDmgBonus": 0,
           "sharpenCritDmgBonus": 0,
           "dmgPenalty": 0,
           "vulnerable": 0,

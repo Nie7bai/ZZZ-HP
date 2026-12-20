@@ -84,8 +84,10 @@ export function flatModsToEffects(mods, applyTarget) {
       value = normalizeBuffMultFactorDelta(value)
     }
     if (!value) continue
+    const conditions = normalizeEffectConditionsForStat(undefined, undefined, key)
     effects.push({
       id: `legacy-${applyTarget}-${key}`,
+      ...(conditions ? { conditions } : {}),
       applyTarget,
       kind: 'fixed',
       stat: key,
@@ -421,8 +423,8 @@ export function normalizeSelfTeamBuffs(value) {
           ]
         : [],
       effects,
-      selfMods,
-      teamMods,
+      selfMods: effectsToFlatMods(effects, 'self'),
+      teamMods: effectsToFlatMods(effects, 'team'),
     }
   }
   return {

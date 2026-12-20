@@ -19,6 +19,7 @@ import {
   BUFF_DAMAGE_TYPE_IDS,
   damageTypesOf,
   normalizeDamageTypes,
+  normalizeEffectConditionsForStat,
   normalizeGroupId,
   sameDamageTypes,
 } from '@/utils/buffDamageTypes'
@@ -408,7 +409,9 @@ export function changeRowZone(
   effect.stat = zone.stat ?? base.stat
   delete effect.groupId
   if (zone.tier === 1) {
-    delete effect.conditions
+    const conditions = normalizeEffectConditionsForStat(undefined, undefined, effect.stat)
+    if (conditions) effect.conditions = conditions
+    else delete effect.conditions
   } else {
     const picked = normalizeDamageTypes(selectedTypes)
     if (picked.length) effect.conditions = { damageTypes: picked }
