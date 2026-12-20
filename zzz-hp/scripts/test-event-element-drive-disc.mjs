@@ -5,10 +5,11 @@ import { AGENT_ELEMENTS } from '../src/constants/agentElements.ts'
 import { buildAllocationRows } from '../src/utils/affixOptimizer.ts'
 import { buildEventValueTips } from '../src/utils/eventDamageSourceTips.ts'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
-import { makePanel, testAgent } from './_effectPipelineHarness.mjs'
+import { makePanel, mindscapeWithEffects, testAgent } from './_effectPipelineHarness.mjs'
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '../src/utils/affixPanelCalc.ts'
-import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
+import { createGameAffixLibraryEntries, expandFifthCandidates } from '../src/utils/gameAffixRules.ts'
+import { prepareFlowObjective } from '../src/utils/affixFlowObjective.ts'
 import { solveTheoryLoadout } from '../src/utils/theoryLoadout.ts'
 import { buildTheoryEquipment } from '../src/utils/theoryEquipment.ts'
 import { buildDiscTeam } from '../src/utils/discTrial.ts'
@@ -261,6 +262,7 @@ for (const element of AGENT_ELEMENTS) {
   const { ctx, hit } = setup(slot(fire))
   ctx.hits = [{ ...hit, elementOverride: element, count: 5 }]
   const best = await solveTheoryLoadout({ ...options, ctx, twoIds: [fire] })
+  assert.equal(best.searchStats.fifthCandidates, 1)
   assert.equal(best.ctx.driveDiscSelection.discBuild.element, element)
   assert.equal(best.ctx.panelContext.teamSlots[0].discBuild.element, element)
   assert.equal(best.rolls['main:slot5:dmgBonus:' + element], 1)
@@ -281,9 +283,129 @@ for (const element of AGENT_ELEMENTS) {
   const allowed = [...entries.filter(e => e.group !== '5号位'),
     createGameAffixLibraryEntries().find(e => e.id === 'main:slot5:penRate')]
   const best = await solveTheoryLoadout({ ...options, ctx, entries: allowed, twoIds: [fire] })
+  assert.equal(best.searchStats.fifthCandidates, 0)
   assert.equal(best.ctx.driveDiscMainStats.slot5MainStat, 'penRate')
   assert.equal(best.ctx.driveDiscSelection.discBuild?.element, undefined)
   assert.equal(best.panels.after.dmgBonus, 10)
+}
+
+// 显式列出七块盘作为不剪枝的对照。保留套装和每一档副词条，不能只看总伤。
+async function compareFifthSearch(input) {
+  const result = await solveTheoryLoadout(input)
+  const full = await solveTheoryLoadout({ ...input, entries: expandFifthCandidates(input.entries, input.ctx.mainAgentElement) })
+  assert.equal(full.searchStats.fifthCandidates, 7)
+  assert.equal(full.searchStats.fifthDeferrals, 0)
+  for (const row of [result, full]) assert.equal(row.truncated, false)
+  for (const key of ['total', 'pair', 'rolls', 'used', 'flowScore', 'comparison']) assert.deepEqual(result[key], full[key], key)
+  return result
+}
+{
+  const { ctx, hit } = setup(slot(fire))
+  const main = { ...hit, count: 20 }
+  const minor = { ...hit, id: 'B', count: 1, elementOverride: '物理' }
+  ctx.hits = [main, minor]
+  const config = { ...options, ctx, twoIds: [fire] }
+  const low = await compareFifthSearch(config)
+  assert.equal(low.searchStats.fifthCandidates, 2)
+  assert.equal(low.searchStats.fifthDeferrals, 1)
+  assert.equal(low.rolls['main:slot5:dmgBonus:火'], 1)
+  const unfiltered = await solveTheoryLoadout({ ...config, initialCandidateThreshold: 0 })
+  assert.equal(unfiltered.searchStats.fifthDeferrals, 0)
+  assert.deepEqual(unfiltered.rolls, low.rolls)
+  const close = await compareFifthSearch({ ...config, ctx: { ...ctx, hits: [main, { ...minor, count: 19 }] } })
+  assert.equal(close.searchStats.fifthDeferrals, 0)
+  // 少数出手所在流程权重更高时应由物理盘胜出，不能按出手数或第一条流程排序。
+  const joint = prepareFlowObjective(ctx, [
+    { id: 'f', name: '火', weight: 1, hits: [main] }, { id: 'p', name: '物理', weight: 20, hits: [minor] },
+  ])
+  const weighted = await compareFifthSearch({ ...config, ...joint })
+  assert.equal(weighted.searchStats.fifthDeferrals, 1)
+  assert.equal(weighted.rolls['main:slot5:dmgBonus:物理'], 1)
+  // 约束可要求低收益盘，甚至要求当前元素不吃增伤。
+  const constrained = await compareFifthSearch({ ...config, ctx: { ...ctx, hits: [main] },
+    attributeLimits: [{ key: 'dmgBonus', eventId: main.id, mode: 'max', threshold: 10 }] })
+  assert.equal(constrained.searchStats.fifthCandidates, 7)
+  assert.equal(constrained.comparison.passed, true)
+  assert.notEqual(constrained.ctx.driveDiscSelection.discBuild.element, '火')
+  const unknown = setup(slot(fire), false, { ...skill, element: undefined })
+  unknown.ctx.panelContext.agents[0].element = ''
+  assert.equal(resolveEventElement(unknown.hit, unknown.ctx.panelContext.agents), undefined)
+  const fallback = await solveTheoryLoadout({ ...config, ctx: unknown.ctx })
+  assert.equal(fallback.searchStats.fifthCandidates, 7)
+  assert.equal(fallback.searchStats.fifthDeferrals, 0)
+}
+{
+  const { ctx, hit } = setup(slot(fire), false, { damageType: 'anomalyRelease', element: '物理' })
+  ctx.hits = [{ ...hit, anomalyPowerAgentId: 'owner', triggerAgentId: 'power' }]
+  const best = await compareFifthSearch({ ...options, ctx, twoIds: [fire] })
+  assert.equal(best.searchStats.fifthCandidates, 1)
+  assert.equal(best.rolls['main:slot5:dmgBonus:火'], 1, '异常招式按强度提供者筛选')
+}
+{
+  // 第二套仅在物理出手时增加防御，令起步时收益很低的物理五号盘反超。
+  const { ctx, hit } = setup(slot(fire))
+  const effect = createEmptyBuffEffect({ id: 'boost', stat: 'def', value: 50000,
+    kind: 'fixed', enabledDefault: true, elementFilter: ['物理'] })
+  const boost = { ...driveDiscs.find(d => d.id === star), id: 'boost', name: '物理强化',
+    fourPieceBuffs: mindscapeWithEffects([effect])[0] }
+  ctx.panelContext.driveDiscs = ctx.driveDiscs = [...driveDiscs.filter(d => [star, fire].includes(d.id)), boost]
+  ctx.hits = [{ ...hit, count: 5 }, { ...hit, id: 'B', elementOverride: '物理' }]
+  const config = { ...options, ctx, searchPreset: 'balanced', twoIds: [fire] }
+  const start = await solveTheoryLoadout(config)
+  assert.equal(start.searchStats.fifthDeferrals, 1)
+  assert.equal(start.rolls['main:slot5:dmgBonus:火'], 1)
+  const swapped = await compareFifthSearch({ ...config, fourId: undefined, fourIds: [star, boost.id] })
+  assert.equal(swapped.pair.fourPieceDriveDiscId, boost.id)
+  assert.equal(swapped.rolls['main:slot5:dmgBonus:物理'], 1)
+  assert.ok(swapped.total > start.total)
+}
+{
+  // 火段不暴击，物理段吃暴击。即使关闭精修，也要在装上暴伤和暴击率后复核首轮落后的盘。
+  const { ctx, hit } = setup(slot(fire), false, { ...skill, damageType: 'normal' })
+  ctx.hits = [{ ...hit, count: 3, critMode: 'noCrit' }, { ...hit, id: 'B', count: 2, elementOverride: '物理' }]
+  const best = await compareFifthSearch({ ...options, ctx, twoIds: [fire], initialCandidateThreshold: 0.9,
+    maxTotalRolls: 32, polishPasses: 0 })
+  assert.equal(best.searchStats.fifthDeferrals, 1)
+  assert.equal(best.rolls['main:slot5:dmgBonus:物理'], 1)
+}
+{
+  // 穿透率胜出后还要回看增伤盘，低收益分支不应把七种盘全部带回固定穿透补算。
+  const { ctx, hit } = setup(slot(fire), false, skill, [
+    createEmptyBuffEffect({ id: 'damage', stat: 'dmgBonus', value: 1200, enabledDefault: true }),
+  ])
+  ctx.hits = [{ ...hit, count: 20 }, { ...hit, id: 'B', elementOverride: '物理' }]
+  const withPen = [...entries, ...createGameAffixLibraryEntries().filter(e => ['main:slot5:penRate', 'substat:pen'].includes(e.id))]
+  ctx.enemyInput = { ...ctx.enemyInput, defense: 180 }
+  // 固定敌人和同一招锐化，只开关星之碑四件套的火属性限定效果。
+  const starDefense = collectAllBuffEffects(ctx.panelContext).find(item =>
+    item.providerName === '星之碑' && ['ignoreDefense', 'reduceDefense'].includes(item.effect.stat))
+  assert.ok(starDefense)
+  assert.equal(hit.skill.damageType, 'sharpen')
+  const defenses = buffOverride => ['火', '物理'].map(elementOverride =>
+    evaluateSkillFlowHit(ctx, null, { ...hit, elementOverride, buffOverride }).result.effectiveDefense)
+  assert.deepEqual(defenses({ disabledEffectIds: [starDefense.effect.id] }), [180, 180])
+  assert.deepEqual(defenses(), [144, 180])
+  const config = { ...options, ctx, entries: withPen, twoIds: [fire], maxTotalRolls: 30 }
+  const best = await compareFifthSearch(config)
+  const kept = await solveTheoryLoadout({ ...config, initialCandidateThreshold: 0 })
+  assert.equal(best.rolls['main:slot5:penRate'], 1)
+  assert.equal(best.searchStats.fifthDeferrals, 1)
+  assert.deepEqual(best.rolls, kept.rolls)
+  // 火段忽略了部分防御，临界点不同，要完整保留两条穿透路径。
+  assert.equal(best.searchStats.defenseChecks, kept.searchStats.defenseChecks)
+  const same = { ...config, ctx: { ...ctx, hits: [{ ...hit, count: 20, elementOverride: '电' }, ctx.hits[1]] } }
+  const reduced = await compareFifthSearch(same)
+  const both = await solveTheoryLoadout({ ...same, initialCandidateThreshold: 0 })
+  assert.equal(reduced.rolls['main:slot5:penRate'], 1)
+  assert.deepEqual(reduced.rolls, both.rolls)
+  assert.ok(reduced.searchStats.defenseChecks < both.searchStats.defenseChecks)
+  // 只有穿透端点可达时，复核所需的实算次数也不能高于直接比较端点。
+  const endpoints = { ...same, ctx: { ...same.ctx, enemyInput: { ...ctx.enemyInput, defense: 953 } }, maxTotalRolls: 8 }
+  const simple = await solveTheoryLoadout(endpoints)
+  const all = await solveTheoryLoadout({ ...endpoints, initialCandidateThreshold: 0 })
+  assert.equal(simple.total, all.total)
+  assert.deepEqual(simple.rolls, all.rolls)
+  assert.ok(simple.searchStats.defenseChecks <= all.searchStats.defenseChecks)
 }
 {
   const { args, hit } = setup(slot(fire, star, { ...summary, extraPairs: [], element: '冰' }))
@@ -328,4 +450,4 @@ for (const element of AGENT_ELEMENTS) {
   const imported = createBuffCalculationRuntime(manual.args).getHitDetail(manual.hit).evaluation
   assert.deepEqual(imported.dmgBonusSources.map(s => [s.kind, s.amount]), [['imported', 21]])
 }
-console.log('PASS 七种五号盘与来源、招式元素、10 套限定增伤、逐盘和 2+2+2、旧方案、详情、缓存、求解与伤害对比')
+console.log('PASS 七种五号盘与来源、招式元素、10 套限定增伤、逐盘和 2+2+2、旧方案、详情、缓存、候选筛选与反超、求解与伤害对比')

@@ -133,6 +133,8 @@ export interface AffixOptimizerInput extends AffixSearchOptions {
   maxTotalRolls?: number
   // 理论配装将主属性送入基础面板，在属性取整前生效。
   withMainStats?: (ctx: OptimalEvalContext, rolls: Rolls) => OptimalEvalContext
+  // 同槽、同成本主属性可暂缓参与拟合，完整配装仍会逐项复核。
+  deferMainStats?: (gains: ReadonlyMap<string, number>) => ReadonlySet<string> | undefined
   requiredGroups?: string[]
   maxWorkUnits?: number
   maxEngineCalls?: number
@@ -690,10 +692,12 @@ function* solveSearch(
       return start == null || row.after == null ? 0 : row.after - start
     }))
   }
+  const deferred = truncated ? undefined : input.deferMainStats?.(initialGain)
   const layouts = new Map<string, AffixLibraryEntry[]>()
   const pool: AffixLibraryEntry[] = []
   let floorSaved = 0
   for (const e of eligible) {
+    if (deferred?.has(e.id)) continue
     const gain = initialGain.get(e.id) ?? 0
     const peers = eligible.filter(x => x.group === e.group).map(x => initialGain.get(x.id) ?? 0)
     const special = changes.get(e.id)?.some(delta => delta !== 0) || isDefenseZoneAffixTarget(e.target) || required.includes(e.group)
@@ -881,6 +885,18 @@ function* solveSearch(
   }
   if (!truncated && polishPasses) phasesCompleted.push('逐档精修')
   if (!best) throw new Error('预算不足，未得到完整配装')
+  // 主副词条联动可能改变首轮排名。短拟合即使不做精修，也要在同一份配装上实测换盘。
+  if (deferred?.size && !truncated) {
+    const finalist = best.rolls
+    for (const next of eligible) {
+      if (truncated) break
+      if (!deferred.has(next.id)) continue
+      const current = pool.find(e => e.group === next.group && finalist[e.id] && !fixedRolls[e.id])
+      if (!current) continue
+      const row = { ...finalist, [current.id]: 0 }
+      if (allowed(row, next) > 0) yield* exact({ ...row, [next.id]: 1 })
+    }
+  }
   const source = best.rolls
   for (const pen of flatPen) {
     if (truncated) break

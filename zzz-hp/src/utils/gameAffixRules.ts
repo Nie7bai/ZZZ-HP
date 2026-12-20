@@ -17,8 +17,9 @@ export function fifthBonusId(element: AgentElement) {
 }
 
 // 词条库的启停开关沿用旧 ID。只在重建配装和读回它的结果时展开，避免生成多个通用面板增量。
-export function expandFifthCandidates(entries: AffixLibraryEntry[], owner?: string) {
-  const elements = [...AGENT_ELEMENTS].sort((a, b) => Number(b === owner) - Number(a === owner))
+export function expandFifthCandidates(entries: AffixLibraryEntry[], owner?: string, active?: ReadonlySet<AgentElement>) {
+  const elements = AGENT_ELEMENTS.filter(element => !active || active.has(element))
+    .sort((a, b) => Number(b === owner) - Number(a === owner))
   return entries.flatMap(entry => entry.id === FIFTH_BONUS_ID
     ? elements.map(element => ({ ...entry, id: fifthBonusId(element), label: element + entry.label }))
     : [entry])

@@ -2,10 +2,11 @@ import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import { resolveActivePanelSourceKind } from './agentPanelSources'
 import { computeExternalPanelFromAffixes, firstPanelDifference, matchesLegacyAffixPanel } from './affixPanelCalc'
 import { formatCalcDecimal } from './calcNumberFormat'
-import { AGENT_ELEMENTS } from '@/constants/agentElements'
+import { AGENT_ELEMENTS, type AgentElement } from '@/constants/agentElements'
+import { resolveEventElement } from './resolvedHit'
 import { allPairIds, hypotheticalDiscBuild, withoutDiscSubs } from './driveDiscBuild'
 import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
-import type { RateFlows } from './affixFlowObjective'
+import { flowObjectiveValue, type RateFlows } from './affixFlowObjective'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
 import { attributeWarnings, compareAttributes, compareRank, withConstraintEvents, type AffixAttributeLimit } from './affixAttributeLimits'
 import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS, getInvalidAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
@@ -14,7 +15,7 @@ import { MAIN_GROUPS, SET_GROUPS, entryCap } from './analysisLibrary'
 import { createDefaultAffixLibrary } from './affixLibrary'
 import { defenseMainVariants, defenseSetPairs, isFixedPenetration, penetrationVariants, remainingDefenses } from './affixDefenseSearch'
 import { rollsToEvalInput } from './affixBenefitAnalysis'
-import { expandFifthCandidates, fifthBonusId, createGameAffixLibraryEntries, gameAffixGroupCaps, GAME_PAID_SUBSTAT_TAX, clampGameExtraCost } from './gameAffixRules'
+import { expandFifthCandidates, FIFTH_BONUS_ID, fifthBonusId, createGameAffixLibraryEntries, gameAffixGroupCaps, GAME_PAID_SUBSTAT_TAX, clampGameExtraCost } from './gameAffixRules'
 import { buildAllocationRows, canonicalRollsKey, createAffixRollLimits, DEFAULT_WORK_BUDGET, normalizeRolls,
   solveOptimalAffixAllocationAsync, workPricePerEval,
   type AffixOptimizerAsyncOptions, resolveAffixSearchParams, type AffixSearchOptions } from './affixOptimizer'
@@ -169,6 +170,29 @@ export async function solveReallocation(input: TheoryOptions, options: AffixOpti
     rolls: allocation.rollsByEntryId, truncated: allocation.truncated }
 }
 
+// 多流程已合并到 hits。换套可改变跨角色转模，保留队友事件，不能只看主角色的招式表。
+// 未解析的事件可能按持有者元素结算，事件上限也可能需要一块不生效的盘。
+function activeFifthElements(ctx: OptimalEvalContext) {
+  if (!ctx.hits?.length || ctx.constraintEventIds?.length) return
+  const elements = new Set<AgentElement>()
+  for (const hit of ctx.hits) {
+    const element = resolveEventElement(hit, ctx.panelContext.agents)
+    if (!element) return
+    elements.add(element)
+  }
+  return elements
+}
+
+// 同成本的元素盘互相比，不与攻击、穿透等主属性共用门槛。无正收益或采样不全时不淘汰。
+function screenFifthBonuses(ids: string[], gains: ReadonlyMap<string, number>, threshold: number) {
+  if (ids.some(id => !Number.isFinite(gains.get(id)))) return
+  const peak = Math.max(...ids.map(id => gains.get(id)!))
+  const strongest = ids.find(id => gains.get(id) === peak)
+  if (!strongest || peak <= 0) return
+  const deferred = new Set(ids.filter(id => gains.get(id)! < peak * threshold))
+  if (deferred.size) return { strongest, deferred }
+}
+
 export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOptimizerAsyncOptions = {}) {
   const { attributeLimits = [], maxTotalRolls, extraCost, custom = [] } = input
   const ctx = withConstraintEvents(input.ctx, attributeLimits)
@@ -191,7 +215,9 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   if (!initialFour || !initialTwo) throw new Error('四件套和两件套需要两个不同的可用套装。')
 
   // 保持原搜索的候选次序，同分或工作量耗尽时也沿用原先的优先顺序。
-  const standard = expandFifthCandidates(input.entries.filter(e => e.group !== '2件套'), ctx.mainAgentElement)
+  const active = input.entries.some(e => e.id === FIFTH_BONUS_ID) ? activeFifthElements(ctx) : undefined
+  const standard = expandFifthCandidates(input.entries.filter(e => e.group !== '2件套'), ctx.mainAgentElement, active)
+  const fifthIds = standard.filter(e => e.id.startsWith(FIFTH_BONUS_ID + ':')).map(e => e.id)
   const standardTargets = substatTargets([])
   const order = (e: AffixLibraryEntry) => standardTargets.has(e.target) ? 0
     : e.group === '6号位' ? 1 : e.group === '5号位' ? 2 : 0
@@ -229,7 +255,10 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   }
   const params = resolveAffixSearchParams(input)
-  const searchStats = { setRounds: 0, crossPairs: 0, refits: 0, maxFitRounds: 0, polishPasses: 0, defenseChecks: 0 }
+  const searchStats = { setRounds: 0, crossPairs: 0, refits: 0, maxFitRounds: 0, polishPasses: 0, defenseChecks: 0,
+    fifthCandidates: fifthIds.length, fifthDeferrals: 0 }
+  const screenFifths = active && !attributeLimits.length && fifthIds.length > 1 && params.initialCandidateThreshold > 0
+  const screens = new Map<string, ReturnType<typeof screenFifthBonuses>>()
   let truncated = false
   const optimize = async (pair: Pair, short = false) => {
     check()
@@ -238,6 +267,13 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       entries: [...entries, ...selected(pair)], fixedRollsByEntryId: fixed(pair),
       ...rules, maxWorkUnits: input.maxWorkUnits,
       withMainStats: mainStatsForPair(),
+      // 复用本轮的单档实测，包含各流程权重和预留副词条。换套后重新比较。
+      deferMainStats: screenFifths ? gains => {
+        const screen = screenFifthBonuses(fifthIds, gains, params.initialCandidateThreshold)
+        screens.set(JSON.stringify(pair), screen)
+        searchStats.fifthDeferrals += screen?.deferred.size ?? 0
+        return screen?.deferred
+      } : undefined,
       ...params,
       ...(short ? { fitRounds: 1, polishPasses: 0 } : {}),
     }, options)
@@ -342,9 +378,26 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       if (!sample && meetsRollLimits(rolls) && compareRank(rated, best) < 0) best = { pair, ...rated }
       return rated
     }
+    // 只沿用这一对套装的筛选。新套装完整补算，旧套装也先在最终词条上核对收益。
+    const screen = flatPen.length && screens.size ? screens.get(JSON.stringify(pair)) : undefined
     for (const row of variants) {
       if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
-      await probe(row)
+      const rated = await probe(row)
+      // 不同出手的剩余防御不同时，穿透可改变元素间的相对收益，保留所有临界点。
+      if (screen && row !== source && rated.defenses.length === 1 && compareRank(rated, best) > 0) {
+        const weak = fifthIds.find(id => row[id] && screen.deferred.has(id))
+        if (weak) {
+          const empty = { ...row, [weak]: 0 }
+          if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
+          const neutral = await probe(empty, true)
+          if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
+          const rival = await probe({ ...empty, [screen.strongest]: 1 })
+          const base = flowObjectiveValue(neutral.flowScore, neutral.totalDamage)
+          const gain = flowObjectiveValue(rated.flowScore, rated.totalDamage) - base
+          const other = flowObjectiveValue(rival.flowScore, rival.totalDamage) - base
+          if (other > 0 && gain < other * params.initialCandidateThreshold) continue
+        }
+      }
       for (const pen of flatPen) {
         if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
         const neutral = await probe({ ...row, [pen.id]: fixedRolls[pen.id] ?? 0 }, true)
