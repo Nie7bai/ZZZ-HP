@@ -141,7 +141,7 @@ function revealCurrent() {
   if (rect.top < box.top) area.scrollTop += rect.top - box.top - 6
   else if (rect.bottom > box.bottom) area.scrollTop += rect.bottom - box.bottom + 6
 }
-watch([() => props.block?.id, () => props.row?.key], ([id], [oldId]) => {
+watch([() => props.block?.id, index], ([id], [oldId]) => {
   if (id) collapsed.value.delete(id)
   if (id !== oldId) {
     dialog.value = null
@@ -223,7 +223,8 @@ watch([() => props.block?.id, () => props.row?.key], ([id], [oldId]) => {
         </div>
       </header>
       <div ref="sheet" class="buff-sheet">
-        <slot v-if="row" />
+        <!-- 单条与组之间切换时行 key 会变化，同一个位置的编辑器和多选弹窗应保持挂载。 -->
+        <slot v-if="row" :key="block.id + ':' + index" />
         <p v-else class="buff-empty">这个块还没有效果，点击「添加效果」开始编辑。</p>
       </div>
       <footer class="buff-foot">

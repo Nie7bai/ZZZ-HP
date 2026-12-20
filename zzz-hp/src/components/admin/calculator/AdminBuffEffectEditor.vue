@@ -464,6 +464,17 @@ function removeRow(block: BuffEffectBlock, row: EffectRow) {
   else selectBlockOnly(block)
 }
 
+// 换属性、勾选伤害类型都在原位替换一行，但可能把单条改成组，重建行 key。
+// 新版保留正在编辑的位置，避免按旧属性回退到另一条同名增益。
+function replaceEditedRow(block: BuffEffectBlock, row: EffectRow, effects: BuffEffect[]) {
+  const index = props.singleDetail ? rowsOf(block).findIndex(item => item.key === row.key) : -1
+  block.effects = effects
+  clearSuppressed(block.id, row.effects)
+  if (index < 0) return
+  const updated = rowsOf(block)[index]
+  if (updated && updated.key !== row.key) applySelection({ block, row: updated })
+}
+
 function onChangeZone(
   block: BuffEffectBlock,
   row: EffectRow,
@@ -472,8 +483,7 @@ function onChangeZone(
 ) {
   const zone = findBuffStatZoneById(zoneId)
   if (!zone) return
-  block.effects = changeRowZone(block.effects, row, zone, types)
-  clearSuppressed(block.id, row.effects)
+  replaceEditedRow(block, row, changeRowZone(block.effects, row, zone, types))
 }
 
 function onToggleType(
@@ -482,8 +492,7 @@ function onToggleType(
   type: BuffDamageType,
   checked: boolean,
 ) {
-  block.effects = toggleRowDamageType(block.effects, row, type, checked)
-  clearSuppressed(block.id, row.effects)
+  replaceEditedRow(block, row, toggleRowDamageType(block.effects, row, type, checked))
 }
 
 function onSplit(block: BuffEffectBlock, row: EffectRow) {
@@ -558,7 +567,7 @@ defineExpose({
     @add-effect="addEffect" @remove-row="removeRow"
   >
     <AdminBuffEffectRow
-      v-if="activeRow" :key="activeRow.row.key" single-detail
+      v-if="activeRow" single-detail
       :row="activeRow.row" :agent-id="agentId" :lock-apply-target="lockApplyTarget"
       :allow-teammates-target="allowTeammatesTarget || Boolean(ownerKind || agentId)"
       @change-zone="(zoneId, types) => onChangeZone(activeRow!.block, activeRow!.row, zoneId, types)"

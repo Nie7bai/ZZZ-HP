@@ -11,7 +11,7 @@ const pinia = createPinia()
 const scope = effectScope()
 let view
 async function click(selector) {
-  const target = view.one(selector)
+  const target = document.querySelector(selector)
   assert.ok(target, selector)
   target.click()
   await view.settle()
@@ -76,6 +76,29 @@ try {
   view.state.modelValue[0].note = '穿透率12%，上限12%。'
   await view.settle()
   assert.equal(view.one('.buff-description mark'), null, '同值有歧义时不高亮')
+
+  // 两条原属性相同。第一条改成多成员属性后，下一步操作仍应作用于第一条。
+  await click('.zone-picker .attribute-trigger')
+  await click('.attribute-dialog button[value="zone:anomalyDmg"]')
+  assert.match(view.one('.buff-selected h3').textContent, /异常类增伤/)
+  assert.equal(view.one('.buff-leaf[aria-current=true]'), view.one('.buff-leaf'))
+  await click('.effect-actions button:last-child')
+  await click('.buff-leaf:nth-child(2)')
+  await click('.buff-choice[aria-label="伤害类型"]')
+  const dialog = view.one('dialog[open]')
+  const sheet = view.one('.buff-sheet')
+  sheet.scrollTop = 80
+  await click('dialog[open] .buff-choices button:nth-child(3)')
+  assert.ok(view.one('dialog[open]') === dialog, '拆开后重新多选要保留原弹窗')
+  assert.equal(sheet.scrollTop, 80, '分组变化不重置详情区滚动位置')
+  await click('dialog[open] .buff-choices button:nth-child(4)')
+  assert.equal(view.all('dialog[open] .buff-choices [aria-pressed=true]').length, 3)
+  await click('dialog[open] .primary-btn')
+  assert.equal(view.one('.buff-leaf[aria-current=true]'), view.all('.buff-leaf')[1])
+  assert.match(view.one('.buff-choice[aria-label="伤害类型"]').textContent, /乱流、紊乱、耀变/)
+  await click('.buff-leaf:last-child')
+  assert.match(view.one('.buff-selected').textContent, /转模/)
+  assert.equal(sheet.scrollTop, 0, '切换至其他行才复位滚动位置')
   console.log('管理端单条增益编辑、条件、备注和未保存提示通过')
 } finally {
   view?.unmount()
