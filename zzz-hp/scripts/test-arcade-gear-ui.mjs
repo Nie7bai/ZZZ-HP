@@ -397,16 +397,56 @@ try {
   await view.setProps({ rows: [single, { entry: flat, rolls: 2, totalValue: 18 }], used: 3, addedBudget: 3 })
   assert.equal(view.all('.ag-track').length, 2)
   assert.equal(labels('tbody td').at(-1), '+18')
+  assert.equal(view.one('.roll-budget'), null)
+  view.unmount()
+
+  const stat = { ...defense, rollCost: 1 }
+  const subs = { entry: stat, rolls: 34, totalValue: 163.2 }
+  view = await mountCalculatorComponent('GearAllocationTable', {
+    rows: [subs], used: 36, totalBudget: 36, costPerConflict: 1,
+  })
+  assert.match(view.one('.ag-result-title').textContent, /总预算\s*36 档/)
+  assert.match(view.one('.budget-items').textContent, /副词条已分配\s*34 档.*主副冲突占用\s*2 档.*2 处 × 1 档/)
+  assert.equal(view.one('.budget-items .unused'), null)
+  // 重建时主属性行不算副词条，没花完的预算不能计入冲突。
+  const main = { ...single, entry: { ...defense, id: 'slot6', group: '6号位', rollCost: 3 } }
+  await view.setProps({ rows: [main, subs], costPerConflict: 2, totalBudget: 40 })
+  assert.match(view.one('.budget-items').textContent, /34 档.*2 档.*1 处 × 2 档.*剩余\s*4 档/)
+  await view.setProps({ rows: [subs], costPerConflict: 0, used: 34 })
+  assert.equal(view.one('.budget-items .conflict'), null)
+  assert.match(view.one('.budget-items .unused').textContent, /6 档/)
+  await view.setProps({ rows: [], costPerConflict: 1, used: 2, totalBudget: 2 })
+  assert.match(view.one('.budget-items').textContent, /已分配\s*0 档.*主副冲突占用\s*2 档/)
+  assert.equal(view.one('.hint'), null)
   view.unmount()
 
   view = await mountCalculatorComponent('LoadoutChanges', {
     embedded: true,
-    fields: [{ key: 'def', label: '防御力' }, { key: 'critRate', label: '暴击率%' }, { key: 'impact', label: '冲击力' }],
+    fields: [{ key: 'atk', label: '攻击力' }, { key: 'def', label: '防御力' },
+      { key: 'critRate', label: '暴击率%' }, { key: 'impact', label: '冲击力' }],
     before: { def: 2000, critRate: 10 },
     after: { def: 2010, critRate: 12, impact: null },
   })
   assert.deepEqual(labels('tbody th'), ['防御力', '暴击率'])
   assert.deepEqual(labels('tbody td'), ['2,000', '2,010', '+10', '10%', '12%', '+2%'])
+  assert.equal(view.one('.attribute-checks'), null)
+  await view.setProps({
+    before: { atk: 942, critRate: 10 },
+    after: { atk: 942, critRate: 12 },
+    comparison: { rows: [
+      { key: 'atk', mode: 'min', target: 900, before: 942, after: 942, gap: 0 },
+      { key: 'critRate', mode: 'max', target: 15, before: 10, after: 12, gap: 0 },
+      { key: 'critRate', mode: 'maintain', target: 10, before: 10, after: 12, gap: 0 },
+    ] },
+    warnings: [missing],
+  })
+  assert.deepEqual(labels('tbody th'), ['暴击率'])
+  const checks = labels('.check-row')
+  assert.match(checks[0], /攻击力 ≥ 900.*实际 942.*达标/)
+  assert.match(checks[1], /暴击率 ≤ 15%.*实际 12%.*达标/)
+  assert.match(checks[2], /不低于原值 10%.*实际 12%.*达标/)
+  await view.setProps({ embedded: false })
+  assert.equal(view.one('.attribute-checks'), null)
   view.unmount()
 
   const entries = [defense, { ...flat, group: '其他' }]

@@ -4001,7 +4001,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       :baseline="theoryResult.baseline" :damage="theoryResult.total" :score="theoryResult.flowScore">
                       <template #notice>
                         <p v-if="theoryResult.truncated" class="hint">预算内最佳，搜索未完成</p>
-                        <p class="hint">{{ describeAttributes(theoryResult) }}</p>
+                        <p v-if="!workspace" class="hint">{{ describeAttributes(theoryResult) }}</p>
                       </template>
                       <template #search v-if="theoryResult.searchStats">
                         <p v-if="theoryResult.searchStats" class="hint">
@@ -4012,7 +4012,8 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                         </p>
                       </template>
                       <template #changes>
-                        <LoadoutChanges v-bind="theoryResult.panels" :fields="limitFields" :embedded="!!workspace" />
+                        <LoadoutChanges v-bind="theoryResult.panels" :fields="limitFields" :embedded="!!workspace" :events="limitEvents"
+                          :comparison="theoryResult.comparison" :warnings="theoryResult.warnings" />
                       </template>
                       <template #equipment>
                         <div :class="workspace ? 'ag-sets' : 'ag-contents'">
@@ -4032,7 +4033,8 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           </p>
                         </div>
                       </template>
-                      <GearAllocationTable v-if="workspace" :rows="theoryResult.rows" :used="theoryResult.used" />
+                      <GearAllocationTable v-if="workspace" :rows="theoryResult.rows" :used="theoryResult.used"
+                        :total-budget="affixAllocTotalRolls" :cost-per-conflict="gameAffixSettings.extraCost" />
                       <div v-else class="loadout-rows">
                         <div v-for="row in theoryResult.rows" :key="row.entry.id">
                           <small>{{ row.entry.group }}</small
@@ -4063,11 +4065,12 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     :elapsed-ms="affixAllocElapsedMs"
                     :live-ms="affixAllocLoading ? affixAllocTickMs : null"
                   >
-                    <template v-if="affixAllocResult && !affixAllocResultStale">
+                    <template v-if="!workspace && affixAllocResult && !affixAllocResultStale">
                       <p class="hint">{{ describeAttributes(affixAllocResult) }}</p>
                     </template>
                     <template #changes v-if="affixAllocResult?.panels && !affixAllocResultStale">
-                      <LoadoutChanges v-bind="affixAllocResult.panels" :fields="limitFields" :embedded="!!workspace" />
+                      <LoadoutChanges v-bind="affixAllocResult.panels" :fields="limitFields" :embedded="!!workspace" :events="limitEvents"
+                        :comparison="affixAllocResult.comparison" :warnings="affixAllocResult.warnings" />
                     </template>
                     <template #curve>
                       <template v-if="affixAllocDetailTab === 'curve'">
