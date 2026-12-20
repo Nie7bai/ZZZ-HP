@@ -178,7 +178,7 @@ for (const scheme of schemes) {
   log(`   总伤=${evalZero.grandTotal.toFixed(0)}   锐爆加成B=${evalZero.breakdown.combatMods.sharpenCritDmgBonus ?? 0}`)
 
   // 用户当前配置（槽位里已有的词条）
-  const cur = { ...zero, ...(mainSlot.affixCounts ?? {}) }
+  const cur = { ...zero, ...mainSlot.affixCounts }
   clearAffixEvalCache()
   const evalCur = evaluateAffixCounts(ctx, cur)
   log('')

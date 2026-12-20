@@ -35,7 +35,6 @@ import {
 import {
   type AgentElement,
   createEmptyAgentBasePanel,
-  createEmptyBuffStatModifiers,
   createEmptyWengineAdvancedStats,
 } from '@/utils/calculatorUi'
 import { resolveSkillDamageFormula } from '@shared/skillDefinition.js'
@@ -86,7 +85,6 @@ import {
   type ConvertResolveInputs,
   resolveBuffSelectionForSlot,
   resolvePanelBuffSelectionForSlot,
-  panelToConvertAttrValues,
   buildPanelSourceValuesBySlotMap,
   collectEventCandidateEffects,
   resolveCollectedEffectParameters,
@@ -2383,7 +2381,7 @@ export function isolateAffixCandidate(ctx: OptimalEvalContext): OptimalEvalConte
 function affixEvalContextSignature(ctx: OptimalEvalContext): string {
   affixEventIdentityDebug.batches += 1
   const hits = ctx.hits ?? []
-  const fingerprints: string[] = new Array(hits.length)
+  const fingerprints: string[] = []
   for (let index = 0; index < hits.length; index += 1) {
     const reused = buildHitEvalFingerprintReused(hits[index]!)
     if (reused.reused) affixEventIdentityDebug.reusedFingerprints += 1

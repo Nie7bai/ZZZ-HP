@@ -405,7 +405,7 @@ function assembleDraft(
   // 只有元数据、没有正文与 slots 表示草稿已被显式清空：返回 null，
   // 版本号保留在元数据里继续递增，避免陈旧标签以旧版本覆写。
   if (!bodyRecord && !slotsRecord) return null
-  const draft = { ...(bodyRecord?.body ?? {}), savedAt: metaRecord?.savedAt ?? 0 } as DamageCalcWorkingDraft
+  const draft = { ...bodyRecord?.body, savedAt: metaRecord?.savedAt ?? 0 } as DamageCalcWorkingDraft
   if (slotsRecord?.present) {
     if (slotsRecord.flowVariants !== undefined) draft.flowVariants = slotsRecord.flowVariants
     else draft.slots = slotsRecord.slots
@@ -984,9 +984,10 @@ function createSchemeInV4Transaction(
     }
     const storeRevision = await readStoreRevision(tx)
     const nextStoreRevision = storeRevision + 1
-    const insertOptions = input.generateId
-      ? { generateId: input.generateId, ...(input.maxIdAttempts != null ? { maxAttempts: input.maxIdAttempts } : {}) }
-      : { ...(input.maxIdAttempts != null ? { maxAttempts: input.maxIdAttempts } : {}) }
+    const insertOptions = {
+      ...(input.generateId ? { generateId: input.generateId } : {}),
+      ...(input.maxIdAttempts != null ? { maxAttempts: input.maxIdAttempts } : {}),
+    }
     const location = { parentId: (await readTree(tx)).require(folder).id, locationRevision: nextStoreRevision }
     const record = await identity.insertNewSchemeWithIdentity(
       tx.objectStore('schemes'),

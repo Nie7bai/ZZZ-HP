@@ -399,7 +399,7 @@ export function mergeBuffStatModifiers(
     if (Number.isFinite(value)) result[field.key] += value
   }
   // 自定义乘区增益键（Phase 3b）：按 key 加算，非法值忽略
-  const custom = { ...(target.custom ?? {}) }
+  const custom = { ...target.custom }
   for (const [key, value] of Object.entries(source.custom ?? {})) {
     const amount = Number(value)
     if (!Number.isFinite(amount)) continue

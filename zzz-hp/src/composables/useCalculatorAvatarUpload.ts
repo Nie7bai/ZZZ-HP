@@ -17,7 +17,8 @@ const FIXED_AVATAR_PREFIX: Record<CalculatorPublicAvatarKind, string> = {
 
 /** 与后端 calculatorAvatarFileBaseName 对齐：ID 可含 `&`，文件名不能直接用 */
 export function calculatorAvatarFileBaseName(entityId: string) {
-  return entityId.trim().replace(/[&<>:"/\\|?*\u0000-\u001f]/g, '_')
+  // 只允许 U+0020 及以上的字符，另排除文件名保留符号。
+  return entityId.trim().replace(/[^\x20-\uFFFF]|[&<>:"/\\|?*]/g, '_')
 }
 
 function isFixedAvatarUrl(kind: CalculatorPublicAvatarKind, url: string, entityId: string) {

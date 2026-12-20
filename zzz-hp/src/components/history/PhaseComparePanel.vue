@@ -203,8 +203,7 @@ async function loadChartData() {
     loadError.value = error instanceof Error ? error.message : '加载失败'
     allPoints.value = []
   } finally {
-    if (!chartLoadEpoch.isCurrent(token)) return
-    loading.value = false
+    if (chartLoadEpoch.isCurrent(token)) loading.value = false
   }
 }
 

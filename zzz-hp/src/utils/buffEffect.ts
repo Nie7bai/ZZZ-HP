@@ -329,7 +329,7 @@ export function addStat(
   const customField = customBuffStatFieldOf(stat)
   if (customField) {
     // 自定义乘区：写 `custom[key]`（百分点加总），缺失时初始化
-    const custom = { ...(mods.custom ?? {}) }
+    const custom = { ...mods.custom }
     const customBase = Number(custom[customField])
     custom[customField] = (Number.isFinite(customBase) ? customBase : 0) + amount
     return { ...mods, custom }

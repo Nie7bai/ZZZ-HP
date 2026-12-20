@@ -27,7 +27,6 @@ import type {
   AgentBuffDoc,
   AgentMindscapeRankBuffs,
   BangbooBuffDoc,
-  BuffEffect,
   DamageEvent,
   DamageEventMode,
   DriveDiscBuffDoc,

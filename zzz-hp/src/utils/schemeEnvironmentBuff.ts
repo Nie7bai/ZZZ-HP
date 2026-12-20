@@ -210,7 +210,7 @@ function applyStore(
         continue
       }
       store.enabledIds[target.id] = true
-      store.manualTouchedIds = { ...(store.manualTouchedIds ?? {}), [target.id]: true }
+      store.manualTouchedIds = { ...store.manualTouchedIds, [target.id]: true }
       if (remapped) result.remapped += 1
       else result.applied += 1
     }

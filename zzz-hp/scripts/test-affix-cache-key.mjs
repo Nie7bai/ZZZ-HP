@@ -36,7 +36,7 @@ const { hits } = resolveFlow({
   slots: [{ prepared: [{id:'p', skillId:'def'}], flow: [{id:'f', preparedId:'p', count:1, critMode:'expected', staggerPhase:'stagger'}] }],
   findSkill: () => ({id:'def',name:'防御回归',agentId:'fengyu',damageType:'sharpen',skillTypes:['basic'],multiplierMode:'fixed',baseMult:100}),
 })
-const ctx = buildOptimalEvalContext({
+const smallInput = {
   isMb: false,
   // 锋御：直伤基础伤害取防御力，defFlat/defPercent 直接影响伤害
   isFengYu: true,
@@ -87,7 +87,8 @@ const ctx = buildOptimalEvalContext({
 
   skillContext: { element: '电', staggerPhase: 'stagger', damageKind: 'direct' },
   hits,
-})
+}
+const ctx = buildOptimalEvalContext(smallInput)
 
 console.log('\n[锋御防御副词条缓存键]')
 
@@ -173,57 +174,9 @@ const fillerAgents = Array.from({ length: 1500 }, (_, i) => ({
   basePanel: { ...createEmptyAgentBasePanel(), hp: 9000 + i, atk: 800 + i },
   extraPadding: 'x'.repeat(200),
 }))
-const fengyuDoc = {
-  id: 'fengyu',
-  name: '锋御测试',
-  element: '电',
-  profession: '锋御',
-  basePanel: {
-    ...createEmptyAgentBasePanel(),
-    hp: 9000,
-    atk: 800,
-    def: 700,
-    critRate: 5,
-    critDmg: 50,
-    anomalyControl: 100,
-    energyRegen: 120,
-    directDmgMult: 100,
-  },
-}
-const noBangboo = {
-  id: 'none',
-  name: '未选择',
-  avatar_image: null,
-  effects: [],
-  refinementEffects: [],
-  fixedMods: {},
-  refinementMods: [],
-}
-const enemyStub = {
-  level: 60,
-  defense: 952.8,
-  resistanceType: 'normal',
-  vulnerableMultiplier: 1,
-  staggerMultiplier: 1.5,
-  specialMultiplier: 1,
-}
 const ctxBig = buildOptimalEvalContext({
-  isMb: false,
-  isFengYu: true,
-  teamSlots: [
-    { agentId: 'fengyu', wengineId: 'none', twoPieceDriveDiscId: 'none', fourPieceDriveDiscId: 'none' },
-  ],
-  agents: [fengyuDoc, ...fillerAgents],
-  wengines: [],
-  bangboo: noBangboo,
-  bangbooRefine: 1,
-  driveDiscs: [],
-  mainSlotIndex: 0,
-  driveDiscMainStats: createDefaultAffixDriveDiscMainStats(),
-  enemyInput: enemyStub,
-
-  skillContext: { element: '电', staggerPhase: 'stagger', damageKind: 'direct' },
-  hits,
+  ...smallInput,
+  agents: [...smallInput.agents, ...fillerAgents],
 })
 
 /**

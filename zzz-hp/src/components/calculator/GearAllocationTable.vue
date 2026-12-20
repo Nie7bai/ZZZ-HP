@@ -17,7 +17,7 @@ const showGroup = computed(() => props.rows.some(({ entry }) => entry.group && e
 const maxRolls = computed(() => Math.max(1, ...props.rows.map((row) => row.rolls)))
 // 重新分配和重建的 used 都已包含冲突占用。主属性行不算副词条，未使用的预算也不能算成冲突。
 const budget = computed(() => {
-  if (props.totalBudget == null) return
+  if (props.totalBudget == null) return undefined
   const subs = props.rows.filter(row => row.entry.group === '副词条')
   const rolls = subs.reduce((sum, row) => sum + row.rolls, 0)
   const cost = subs.reduce((sum, row) => sum + row.rolls * Math.max(1, row.entry.rollCost), 0)

@@ -492,10 +492,10 @@ export function mergeFlowBuffOverride(
 ): FlowBuffOverride | null {
   if (!group) return isFlowBuffOverrideEmpty(member) ? null : (member ?? null)
   if (!member) return isFlowBuffOverrideEmpty(group) ? null : group
-  const stacks = { ...(group.stacksByEffectId ?? {}), ...(member.stacksByEffectId ?? {}) }
+  const stacks = { ...group.stacksByEffectId, ...member.stacksByEffectId }
   const converts = {
-    ...(group.convertInputsByEffectId ?? {}),
-    ...(member.convertInputsByEffectId ?? {}),
+    ...group.convertInputsByEffectId,
+    ...member.convertInputsByEffectId,
   }
   const merged: FlowBuffOverride = {
     disabledBlockIds: [

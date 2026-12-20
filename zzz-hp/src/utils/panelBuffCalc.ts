@@ -25,7 +25,6 @@ import type { DamageCalcInput, DamageCalcResult } from '@/utils/damageCalc'
 import type { DamageZoneId } from '@/utils/damageZoneSourcePolicy'
 import type { PanelViewPolicyId } from '@/utils/panelViewPolicy'
 import type { RemielSelfRadianceCalcInput } from '@/utils/remielUtils'
-import { damageTypesOf } from '@/utils/buffDamageTypes'
 import {
   createEmptyExternalPanel,
   fillPanelStatsDefaults,
@@ -2784,7 +2783,7 @@ function collectPanelBuffModSourcesUncached(
     const excludedEffects = traceOptions?.excludedByGroupKey?.get(key)?.effects
     const sourceOptions =
       excludedEffects?.length
-        ? { ...(baseOptions ?? {}), traceExcludedEffects: excludedEffects }
+        ? { ...baseOptions, traceExcludedEffects: excludedEffects }
         : baseOptions
     const mods = resolvePackModsViaEffectSpec(
       effects,
@@ -3101,7 +3100,7 @@ export function extractCombatMods(mods: BuffStatModifiers): CombatBuffMods {
     sharpenDmgBonus: mods.sharpenDmgBonus,
     sharpenCritDmgBonus: mods.sharpenCritDmgBonus,
     dmgPenalty: mods.dmgPenalty,
-    custom: { ...(mods.custom ?? {}) },
+    custom: { ...mods.custom },
   }
 }
 

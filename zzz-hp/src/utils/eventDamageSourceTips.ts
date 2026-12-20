@@ -228,14 +228,13 @@ export function buildEventValueTips(calculation: SkillFlowCalculationDetail): Re
   const finalDmgActive = Math.abs(p.finalDmgMultiplier - 1) > 1e-9
   const finalDmgZoneLine = `最终伤害区 ${formatFormulaNumber(p.finalDmgMultiplier)}（所有伤害最后乘一次）`
   const sub = d.anomalySubKind
-  const ownerPanel = owner.panel, ownerExternal = owner.external, ownerSources = owner.sources
+  const ownerExternal = owner.external, ownerSources = owner.sources
   const panel = base.panel, external = base.external, sources = base.sources
   const pierceMod = d.breakdown.totalMods.pierce
   const enemy = calculation.enemyInput
   const resistanceView = resistance
   const multPanel = mult.panel, multExternal = mult.external, multSources = mult.sources
   const usesProducerBase = baseUsages.some(u => u.usedView === 'powerProviderPanel')
-  const usesProducerMult = multUsages.some(u => u.usedView === 'powerProviderPanel')
   const producerExtraGroup = usesProducerBase ? [{ label: d.producerAgentLabel ?? '正式采用面板', items: ['本条来源按正式采用的字段及视图列出。'] }] : []
   const bonusPanel = bonus.panel, bonusExternal = bonus.external, bonusSources = bonus.sources
   const defTrigPanel = defense.panel, defTrigExternal = defense.external, defTrigSources = defense.sources

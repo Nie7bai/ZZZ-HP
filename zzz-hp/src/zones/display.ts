@@ -1,5 +1,5 @@
 import { formatCalcDecimal, formatZoneDecimal } from '@/utils/calcNumberFormat'
-import { ZONE_DEFINITION_BY_KEY, ZONE_DEFINITIONS } from './catalog'
+import { ZONE_DEFINITION_BY_KEY } from './catalog'
 import type { ZoneResult } from './types'
 
 /**

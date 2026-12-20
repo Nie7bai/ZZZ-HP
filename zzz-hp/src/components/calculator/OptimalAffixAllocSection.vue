@@ -385,7 +385,7 @@ watch(
  */
 const driveDiscMainStats = computed<AffixDriveDiscMainStats>(() => ({
   ...createDefaultAffixDriveDiscMainStats(),
-  ...(props.slotPanels?.[mainSlot.value.agentId]?.affixDriveDiscMainStats ?? {}),
+  ...props.slotPanels?.[mainSlot.value.agentId]?.affixDriveDiscMainStats,
 }))
 
 /**
@@ -466,7 +466,7 @@ function setSweepMainStat(
 /** 当前编辑角色「词条导入」那一路的词条数（没有存面板时用来现推局外） */
 const mainAffixCounts = computed<AffixCounts>(() => ({
   ...createEmptyAffixCounts(),
-  ...(props.slotPanels?.[mainSlot.value.agentId]?.affixCounts ?? {}),
+  ...props.slotPanels?.[mainSlot.value.agentId]?.affixCounts,
 }))
 
 const mainAgent = computed(() => props.agents.find((item) => item.id === mainSlot.value.agentId))
