@@ -1,6 +1,6 @@
 import type { BuffStatModifiers, DriveDiscBuffDoc } from '@/types/calculator'
 import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
-import { sameCalcValue } from './calcNumberFormat'
+import { roundCalc, sameCalcValue } from './calcNumberFormat'
 import {
   createDefaultAffixDriveDiscMainStats,
   createEmptyAffixCounts,
@@ -11,6 +11,7 @@ import {
   AFFIX_DRIVE_DISC_SLOT_2_ATK,
   AFFIX_DRIVE_DISC_SLOT_3_DEF,
   collectAffixDriveDiscMainStatContribution,
+  getUnusableAffixDriveDiscMainSlots,
   type AffixDriveDiscMainStatContribution,
 } from '@/utils/affixDriveDiscConfig'
 import {
@@ -52,9 +53,7 @@ function affixStatTotal(count: number, perCount: number) {
   return safeCount * perCount
 }
 
-export function roundPanelValue(value: number) {
-  return Math.round(value * 100) / 100
-}
+export { roundCalc as roundPanelValue }
 
 export function readTwoPieceExternalPercents(mods: BuffStatModifiers) {
   return {
@@ -115,8 +114,7 @@ export type TeamSlotAffixPanelInput = {
   affixDriveDiscMainStats?: AffixDriveDiscMainStats | null
 }
 
-/** 按编队槽位自己的角色 / 音擎 / 2+4 / 词条算出局外。全队转模必须按来源槽位取这份面板。 */
-export function computeExternalPanelFromTeamSlot(input: {
+type TeamSlotPanelInput = {
   slot: TeamSlotAffixPanelInput
   agents: Array<{ id: string; basePanel: AgentBasePanel }>
   wengines: Array<{
@@ -130,7 +128,14 @@ export function computeExternalPanelFromTeamSlot(input: {
     affixCounts: AffixCounts
     affixDriveDiscMainStats: AffixDriveDiscMainStats
   }
-}): PanelStats {
+}
+
+/** 按编队槽位自己的角色 / 音擎 / 2+4 / 词条算出局外。全队转模必须按来源槽位取这份面板。 */
+export function computeExternalPanelFromTeamSlot(input: TeamSlotPanelInput): PanelStats {
+  return computeExternalPanelFromAffixes(teamSlotAffixInput(input))
+}
+
+function teamSlotAffixInput(input: TeamSlotPanelInput): AffixPanelCalcInput {
   const { slot } = input
   const agent = slot.agentId ? input.agents.find((item) => item.id === slot.agentId) : undefined
   const wengineId = slot.wengineId
@@ -138,7 +143,7 @@ export function computeExternalPanelFromTeamSlot(input: {
     wengineId && wengineId !== 'none'
       ? input.wengines.find((item) => item.id === wengineId)
       : undefined
-  return computeExternalPanelFromAffixes({
+  return {
     agentBase: agent?.basePanel ?? createEmptyAgentBasePanel(),
     wengineBaseAtk: wengine?.baseAtk ?? 0,
     wengineBaseDef: wengine?.baseDef ?? 0,
@@ -157,7 +162,7 @@ export function computeExternalPanelFromTeamSlot(input: {
       ...(input.overrideAffix?.affixDriveDiscMainStats ?? (slot.discBuild?.individual ? discInputs(slot.discBuild.pieces) : slot.affixDriveDiscMainStats) ?? undefined),
     },
     driveDiscs: input.driveDiscs,
-  })
+  }
 }
 
 /** 局外里不随词条数变化的部分。改词条时只再套 `applyAffixCountsToFixedParts`。 */
@@ -289,6 +294,15 @@ export function applyAffixCountsToFixedParts(
   counts: AffixCounts,
   valuePerCount: Record<keyof AffixCounts, number> = AFFIX_VALUE_PER_COUNT,
 ): PanelStats {
+  return projectAffixPanel(parts, counts, valuePerCount, roundCalc)
+}
+
+function projectAffixPanel(
+  parts: AffixExternalFixedParts,
+  counts: AffixCounts,
+  valuePerCount: Record<keyof AffixCounts, number>,
+  roundPanelValue: (value: number) => number,
+): PanelStats {
   const hpPercent = parts.fixedHpPercent + affixStatTotal(counts.hpPercent, valuePerCount.hpPercent)
   const atkPercent =
     parts.fixedAtkPercent + affixStatTotal(counts.atkPercent, valuePerCount.atkPercent)
@@ -327,7 +341,7 @@ export function applyAffixCountsToFixedParts(
       parts.mastery + affixStatTotal(counts.mastery, valuePerCount.mastery),
     ),
     // 异常掌控是**唯一保留整数**的属性（游戏口径：初始 × 百分比后**舍弃小数**，不是四舍五入）。
-    // 其它属性都按 roundPanelValue 保留两位；这里必须 floor，否则小数会流进转模，
+    // 其它属性使用计算器统一精度。这里必须 floor，否则小数会流进转模，
     // 算出 68.332 这种不可能的暴击率（2026-10-18 用户指出）。
     anomalyControl: parts.anomalyControl == null ? null : Math.floor(parts.anomalyControl),
     energyRegen: parts.energyRegen == null ? null : roundPanelValue(parts.energyRegen),
@@ -376,6 +390,28 @@ export function computeExternalPanelFromAffixes(input: AffixPanelCalcInput): Pan
   return applyAffixCountsToFixedParts(buildAffixExternalFixedParts(fixedInput), affixCounts)
 }
 
+// 只有历史词条面板曾在生成时保留两位。按当时的原始输入重放，不能对已舍入的新面板二次取整。
+export function matchesLegacyAffixPanel(input: AffixPanelCalcInput, saved: PanelStats): boolean {
+  const legacy = projectAffixPanel(buildAffixExternalFixedParts(input), input.affixCounts,
+    AFFIX_VALUE_PER_COUNT, value => roundCalc(value, 2))
+  return !firstPanelDifference(legacy, saved)
+}
+
+/** 在读取副本时恢复精度。缺资料或有任一属性不符都保留原值，不从面板反推词条。 */
+export function restoreAffixPanelPrecision(input: TeamSlotPanelInput, saved: PanelStats): PanelStats {
+  const { slot, agents, wengines, driveDiscs, overrideAffix } = input
+  if (!overrideAffix || getUnusableAffixDriveDiscMainSlots(overrideAffix.affixDriveDiscMainStats).length ||
+      Object.values(overrideAffix.affixCounts).some(n => !Number.isFinite(n) || n < 0)) return saved
+  if (!agents.some(a => a.id === slot.agentId) ||
+      (slot.wengineId && slot.wengineId !== 'none' && !wengines.some(w => w.id === slot.wengineId))) return saved
+  const config = teamSlotAffixInput(input)
+  const { fourPieceDriveDiscId, twoPieceDriveDiscId, discBuild } = config.driveDiscSelection
+  if (allPairIds(fourPieceDriveDiscId, twoPieceDriveDiscId, discBuild)
+    .some(id => !driveDiscs.some(d => d.id === id))) return saved
+  if (!matchesLegacyAffixPanel(config, saved)) return saved
+  return computeExternalPanelFromAffixes(config)
+}
+
 /** 百分比词条折算所用的基础值：角色基础 + 音擎基础，不含任何词条。 */
 export type AffixPercentBases = {
   hp: number
@@ -410,29 +446,29 @@ export function applyAffixCountsOntoExternalPanel(
   const defPercent = affixStatTotal(counts.defPercent, valuePerCount.defPercent)
   return {
     ...base,
-    hp: roundPanelValue(
+    hp: roundCalc(
       base.hp +
         (bases.hp * hpPercent) / 100 +
         affixStatTotal(counts.hpFlat, valuePerCount.hpFlat),
     ),
-    atk: roundPanelValue(
+    atk: roundCalc(
       base.atk +
         (bases.atk * atkPercent) / 100 +
         affixStatTotal(counts.atkFlat, valuePerCount.atkFlat),
     ),
-    def: roundPanelValue(
+    def: roundCalc(
       base.def +
         (bases.def * defPercent) / 100 +
         affixStatTotal(counts.defFlat, valuePerCount.defFlat),
     ),
-    critRate: roundPanelValue(
+    critRate: roundCalc(
       base.critRate + affixStatTotal(counts.critRate, valuePerCount.critRate),
     ),
-    critDmg: roundPanelValue(
+    critDmg: roundCalc(
       base.critDmg + affixStatTotal(counts.critDmg, valuePerCount.critDmg),
     ),
-    pen: roundPanelValue(base.pen + affixStatTotal(counts.pen, valuePerCount.pen)),
-    mastery: roundPanelValue(
+    pen: roundCalc(base.pen + affixStatTotal(counts.pen, valuePerCount.pen)),
+    mastery: roundCalc(
       base.mastery + affixStatTotal(counts.mastery, valuePerCount.mastery),
     ),
   }

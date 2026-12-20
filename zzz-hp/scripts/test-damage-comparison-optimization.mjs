@@ -16,7 +16,7 @@ import {
 } from '../src/utils/damageComparisonOptimization.ts'
 
 import { fixedSubstatRules, solveTheoryLoadout, solveReallocation } from '../src/utils/theoryLoadout.ts'
-import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
+import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '../src/utils/affixPanelCalc.ts'
 import { createEmptyBuffStatModifiers } from '../src/utils/calculatorUi.ts'
 import { buildOptimalEvalContext } from '../src/utils/optimalAffixAlloc.ts'
 const mains = createDefaultAffixDriveDiscMainStats()
@@ -180,6 +180,8 @@ const restoredPanels = {}
 const { applySlotPanels } = bindVueFunctions(
   new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['applySlotPanels'], {
     slotPanels: restoredPanels, createDefaultAffixDriveDiscMainStats, createEmptyAffixDriveDiscMainStats, createEmptyAffixCounts,
+    teamSlots: gear.context.teamSlots, agents: { value: gear.context.agents },
+    wengines: { value: gear.context.wengines }, driveDiscs: { value: gear.context.driveDiscs }, restoreAffixPanelPrecision,
     fillPanelStatsDefaults: panel => panel, resetSchemeExcludedPanelFields: panel => panel,
   },
 )

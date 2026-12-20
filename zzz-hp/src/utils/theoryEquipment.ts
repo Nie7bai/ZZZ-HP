@@ -4,7 +4,8 @@ import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import { resolveActivePanelSourceKind, writeAffixInputsIntoSource, writePanelSource } from './agentPanelSources'
 import type { buildAllocationRows } from './affixOptimizer'
 import { computeExternalPanelFromAffixes, firstPanelDifference, type AffixPanelCalcInput } from './affixPanelCalc'
-import { roundCalc, sameCalcValue } from './calcNumberFormat'
+import { formatCalcDecimal, roundCalc, sameCalcValue } from './calcNumberFormat'
+import { FINAL_PREVIEW_FIELDS } from './teamPanelPreview'
 import { additionalPairs, AFFIX_VALUE_PER_COUNT, type DiscBuild } from './driveDiscBuild'
 import { restoreImportedConvertForDisplay } from './panelImportConvertBaked'
 import type { TheoryMode } from './theoryLoadout'
@@ -86,8 +87,11 @@ export function buildTheoryEquipment(result: TheorySelection, source?: AgentPane
     fourPieceDriveDiscId, twoPieceDriveDiscId, discBuild: rebuild ? undefined : summaryBuild(discBuild),
   }
   const panel = computeExternalPanelFromAffixes({ ...ctx, driveDiscSelection: gear, affixCounts: counts })
-  if (firstPanelDifference(panel, after)) {
-    throw new Error('当前面板无法用这组汇总词条完整还原。请核对原配装和主属性后重新求解。')
+  const diff = firstPanelDifference(panel, after)
+  if (diff) {
+    const label = FINAL_PREVIEW_FIELDS.find(field => field.key === diff)?.label ?? diff
+    const show = (value: number | null) => value == null ? '未知' : formatCalcDecimal(value)
+    throw new Error(`汇总词条无法完整还原${label}，求解值为 ${show(after[diff])}，写入值为 ${show(panel[diff])}。未更改配置。`)
   }
   const sources = writeAffixInputsIntoSource(
     writePanelSource(source, 'affixDerived', panel, { source: 'affix', importedAt: Date.now() }),

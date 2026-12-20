@@ -138,7 +138,7 @@ import {
   type FlowBuffEffectTextOptions,
 } from '@/utils/flowBuffTable'
 import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, isEnvironmentBuffSourceKey, mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
-import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
+import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
 import { MULTI_SLOT_BUFF_SELECTION_KEY } from '@/utils/presetBuffScope'
 import {
   applySchemeEnvironmentBuffChecks,
@@ -2010,6 +2010,14 @@ function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
         ...sources.affixDriveDiscMainStats,
       }
     }
+  }
+  for (const slot of teamSlots) {
+    const sources = cloned[slot.agentId]
+    if (!sources?.affixDerivedPanel || !sources.affixCounts || !sources.affixDriveDiscMainStats) continue
+    sources.affixDerivedPanel = restoreAffixPanelPrecision({
+      slot, agents: agents.value, wengines: wengines.value, driveDiscs: driveDiscs.value,
+      overrideAffix: { affixCounts: sources.affixCounts, affixDriveDiscMainStats: sources.affixDriveDiscMainStats },
+    }, sources.affixDerivedPanel)
   }
   Object.assign(slotPanels, cloned)
 }

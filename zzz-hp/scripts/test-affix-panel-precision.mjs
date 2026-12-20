@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
+import { createEmptyAgentBasePanel, createEmptyWengineAdvancedStats } from '../src/utils/calculatorUi.ts'
+import { applyPanelDeltas } from '../src/utils/affixLibrary.ts'
+import { buildAllocationRows } from '../src/utils/affixOptimizer.ts'
+import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
+import { buildTheoryEquipment } from '../src/utils/theoryEquipment.ts'
+import { loadoutProblem } from '../src/utils/theoryLoadout.ts'
+import {
+  applyAffixCountsOntoExternalPanel, computeExternalPanelFromAffixes, firstPanelDifference,
+  restoreAffixPanelPrecision, roundPanelValue,
+} from '../src/utils/affixPanelCalc.ts'
+import { roundCalc } from '../src/utils/calcNumberFormat.ts'
+
+// 挽昼、蜃炎梦火、星之碑 + 呼啸沙龙。复现 36 档重建结果 2873.384 被错误拦截。
+const basePanel = { ...createEmptyAgentBasePanel(), def: 441, critRate: 33.8, critDmg: 50, anomalyControl: 78 }
+const advancedStats = { ...createEmptyWengineAdvancedStats(), externalDefPercent: 48 }
+const wengine = { id: 'Dragonfire_Mirage', baseAtk: 0, baseDef: 446, advancedStats }
+const driveDiscs = [
+  { id: 'Monument_of_the_Star', twoPieceMods: { externalDefPercent: 16 } },
+  { id: 'SuitWutheringSalon', twoPieceMods: { dmgBonus: 10 } },
+]
+const driveDiscSelection = { fourPieceDriveDiscId: driveDiscs[0].id, twoPieceDriveDiscId: driveDiscs[1].id }
+const mains = { slot4MainStat: 'externalDefPercent', slot5MainStat: 'dmgBonus', slot6MainStat: 'externalDefPercent' }
+const ctx = { agentBase: basePanel, wengineBaseAtk: 0, wengineBaseDef: 446, wengineAdvanced: advancedStats,
+  driveDiscs, driveDiscMainStats: mains, driveDiscSelection }
+const base = computeExternalPanelFromAffixes({ ...ctx, affixCounts: createEmptyAffixCounts() })
+const counts = { ...createEmptyAffixCounts(), critRate: 25, defPercent: 9 }
+const after = applyPanelDeltas(base, { critRate: 60, defPercent: 43.2 }, { def: 887 })
+const computed = computeExternalPanelFromAffixes({ ...ctx, affixCounts: counts })
+assert.equal(after.def, 2873.384)
+assert.equal(after.critRate, 93.8)
+assert.equal(firstPanelDifference(computed, after), undefined)
+assert.deepEqual(applyAffixCountsOntoExternalPanel(base, counts, { hp: 0, atk: 0, def: 887 }), computed)
+const rows = buildAllocationRows(createGameAffixLibraryEntries(), {
+  'main:slot4:externalDefPercent': 1, 'main:slot5:dmgBonus': 1, 'main:slot6:externalDefPercent': 1,
+  'substat:critRate': 25, 'substat:defPercent': 9,
+})
+const request = { ctx, rows, after, mode: 'rebuild' }
+const patch = buildTheoryEquipment(request)
+assert.equal(patch.sources.affixDerivedPanel.def, 2873.384)
+assert.deepEqual(patch.sources.affixCounts, counts)
+assert.throws(() => buildTheoryEquipment({ ...request, after: { ...after, def: 2873.38 } }),
+  /防御力.*2,873\.38.*2,873\.384/, '新结果不允许用旧精度放宽校验')
+
+const slot = { agentId: 'sunbringer', wengineId: wengine.id, ...driveDiscSelection }
+const inputs = {
+  agents: [{ id: slot.agentId, basePanel }], wengines: [wengine], driveDiscs, slot,
+  overrideAffix: { affixCounts: counts, affixDriveDiscMainStats: mains },
+}
+const old = Object.freeze({ ...computed, def: 2873.38 })
+const restored = restoreAffixPanelPrecision(inputs, old)
+assert.deepEqual(restored, computed)
+assert.equal(old.def, 2873.38, '只恢复副本，原记录不变')
+const inconsistent = { ...old, critDmg: computed.critDmg + 0.0001 }
+assert.equal(restoreAffixPanelPrecision(inputs, inconsistent), inconsistent, '另一项不符时不修正任何字段')
+assert.equal(restoreAffixPanelPrecision({ ...inputs, wengines: [] }, old), old)
+assert.equal(restoreAffixPanelPrecision({ ...inputs, driveDiscs: [] }, old), old)
+assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: undefined }, old), old)
+const partial = { ...inputs.overrideAffix, affixDriveDiscMainStats: { ...mains, slot5MainStat: '' } }
+assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: partial }, { ...old, dmgBonus: 10 }).def, old.def)
+// 1.29496 直接保留两位为 1.29。先保留四位得到 1.295，再转两位会误判旧值。
+const boundary = { ...inputs, agents: [{ id: slot.agentId, basePanel: { ...basePanel, energyRegen: 1.29496 } }] }
+const oldBoundary = { ...old, energyRegen: 1.29 }
+assert.equal(restoreAffixPanelPrecision(boundary, oldBoundary).energyRegen, 1.295)
+const doubleRounded = { ...old, energyRegen: 1.3 }
+assert.equal(restoreAffixPanelPrecision(boundary, doubleRounded), doubleRounded)
+const source = { ...inputs.overrideAffix, active: 'affixDerived', affixDerivedPanel: old }
+const panelContext = { ...inputs, teamSlots: [slot], mainSlotIndex: 0 }
+assert.equal(loadoutProblem({ ...ctx, panelContext, mainBaseExternalPanel: old }, source), '')
+assert.match(loadoutProblem({ ...ctx, panelContext, mainBaseExternalPanel: inconsistent },
+  { ...source, affixDerivedPanel: inconsistent }), /不一致/)
+
+// 主属性与游戏截断保留原语义，不能把接近下一整数的异常掌控上舍。
+assert.equal(applyPanelDeltas({ ...base, anomalyControl: 99.99996 }, { anomalyControl: 1 }, { anomalyControl: 0 }).anomalyControl, 99)
+assert.equal(roundPanelValue(99.123456), roundCalc(99.123456))
+assert.equal(applyPanelDeltas({ ...base, def: 10 }, { defPercent: 1.23456 }, { def: 100 }).def, 11.2346)
+console.log('PASS 词条四位精度、重建防御、旧面板恢复、真实差异拦截和异常掌控截断')

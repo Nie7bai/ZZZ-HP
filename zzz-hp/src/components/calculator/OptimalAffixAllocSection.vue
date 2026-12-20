@@ -152,7 +152,7 @@ import {
   saveAffixSearchSettings,
   type AffixSearchSettings,
 } from '@/utils/affixSearchSettings'
-import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+import { formatCalcDecimal, roundCalc } from '@/utils/calcNumberFormat'
 import { formatStat as formatPanelShowcaseStat } from '@/utils/teamPanelPreview'
 import {
   clampGameExtraCost,
@@ -1417,7 +1417,7 @@ const fullCritRemaining = computed<{
   // 满爆基准：锋御 200%，其余职业 100%（自动匹配）
   const target = fullCritTarget.value
   // 当前暴击率取**当前输入下的主 C 局内面板**（fullCritPanelCrit；不再读会被扫掠快照短路的 displayEval）
-  const panelCrit = Math.round((fullCritPanelCrit.value ?? 0) * 100) / 100
+  const panelCrit = roundCalc(fullCritPanelCrit.value ?? 0)
   const allocatedRolls = Math.max(0, Math.round(directAlloc.critRate))
   const diff = target - panelCrit
   if (diff > 0.05) {

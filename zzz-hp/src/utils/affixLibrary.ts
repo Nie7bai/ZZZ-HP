@@ -10,6 +10,7 @@ import type {
 } from '@/types/calculator'
 import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS } from './affixDriveDiscConfig'
 import { AFFIX_VALUE_PER_COUNT } from '@/utils/affixPanelCalc'
+import { roundCalc } from './calcNumberFormat'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
 import type { ExtraBuffGain } from '@/types/extraBuff'
@@ -2274,10 +2275,15 @@ export function applyPanelDeltas(
     if (isPercentOfBaseField(key)) {
       const base = bases[key]
       const current = next[key]
-      next[key] = base == null || current == null ? null : current + (base * delta) / 100
+      if (base == null || current == null) next[key] = null
+      else {
+        const value = current + (base * delta) / 100
+        // 异常掌控按游戏规则直接舍弃小数，不先四舍五入。
+        next[key] = key === 'anomalyControl' ? Math.floor(value) : roundCalc(value)
+      }
       continue
     }
-    next[key] = (next[key] ?? 0) + delta
+    next[key] = roundCalc((next[key] ?? 0) + delta)
   }
   const hpPercent = Number(deltas.hpPercent) || 0
   const atkPercent = Number(deltas.atkPercent) || 0
@@ -2289,22 +2295,17 @@ export function applyPanelDeltas(
   const critDmg = Number(deltas.critDmg) || 0
   const pen = Number(deltas.pen) || 0
   if (hpPercent || hpFlat) {
-    next.hp = next.hp + ((bases.hp ?? 0) * hpPercent) / 100 + hpFlat
+    next.hp = roundCalc(next.hp + ((bases.hp ?? 0) * hpPercent) / 100 + hpFlat)
   }
   if (atkPercent || atkFlat) {
-    next.atk = next.atk + ((bases.atk ?? 0) * atkPercent) / 100 + atkFlat
+    next.atk = roundCalc(next.atk + ((bases.atk ?? 0) * atkPercent) / 100 + atkFlat)
   }
   if (defPercent || defFlat) {
-    next.def = next.def + ((bases.def ?? 0) * defPercent) / 100 + defFlat
+    next.def = roundCalc(next.def + ((bases.def ?? 0) * defPercent) / 100 + defFlat)
   }
-  if (critRate) next.critRate = next.critRate + critRate
-  if (critDmg) next.critDmg = next.critDmg + critDmg
-  if (pen) next.pen = next.pen + pen
-  // 异常掌控是唯一保留整数的属性：百分比档（如 6号位 30%）折算后**舍弃小数**，
-  // 与 `affixPanelCalc` / `panelBuffCalc` 同口径（2026-10-18 用户口径）。
-  if (Number(deltas.anomalyControl) && next.anomalyControl != null) {
-    next.anomalyControl = Math.floor(next.anomalyControl)
-  }
+  if (critRate) next.critRate = roundCalc(next.critRate + critRate)
+  if (critDmg) next.critDmg = roundCalc(next.critDmg + critDmg)
+  if (pen) next.pen = roundCalc(next.pen + pen)
   return next
 }
 

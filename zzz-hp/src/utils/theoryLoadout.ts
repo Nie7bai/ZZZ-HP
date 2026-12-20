@@ -1,7 +1,7 @@
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import { resolveActivePanelSourceKind } from './agentPanelSources'
 import { getUnusableAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
-import { computeExternalPanelFromAffixes, firstPanelDifference } from './affixPanelCalc'
+import { computeExternalPanelFromAffixes, firstPanelDifference, matchesLegacyAffixPanel } from './affixPanelCalc'
 import { formatCalcDecimal } from './calcNumberFormat'
 import { allPairIds, withoutDiscSubs } from './driveDiscBuild'
 import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
@@ -95,8 +95,11 @@ export function loadoutProblem(
     .some(key => !Number.isFinite(counts[key]) || counts[key] < 0)) return '原配装的副词条不完整，请重新确认词条导入。'
   const base = ctx.mainBaseExternalPanel
   if (!base) return '缺少已保存面板，请重新确认词条导入。'
-  const original = computeExternalPanelFromAffixes({ ...ctx, affixCounts: counts })
+  const input = { ...ctx, affixCounts: counts }
+  const original = computeExternalPanelFromAffixes(input)
   const diff = firstPanelDifference(original, base)
+  // 独立对比也可能直接读入尚未在计算器页面打开过的旧方案。
+  if (diff && matchesLegacyAffixPanel(input, base)) return ''
   const show = (value: number | null) => value == null ? '未知' : formatCalcDecimal(value)
   return diff ? '当前配装与已保存面板不一致，' + label(diff) + '按配装为 ' + show(original[diff]) + '，已保存为 ' + show(base[diff]) + '。请核对装备并重新确认词条导入。' : ''
 }
