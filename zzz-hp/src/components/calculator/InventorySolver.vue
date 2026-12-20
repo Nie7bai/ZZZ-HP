@@ -437,7 +437,7 @@ async function apply(choice: Report['results'][number]) {
   </section>
 </template>
 <style scoped>
-.piece .common-stat { color: var(--arc-ink); font-weight: 850; background: var(--arc-selected) }
+.piece .common-stat { color: var(--arc-ink); font-weight: 750; background-color: var(--arc-common-stat-bg) }
 .inventory {min-width:0; overflow-wrap:anywhere}
 .inventory h3{font-size:.95rem;margin:0}
 .inventory p{font-size:.84rem;line-height:1.6}

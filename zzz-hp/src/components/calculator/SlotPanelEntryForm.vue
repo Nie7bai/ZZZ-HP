@@ -321,7 +321,7 @@ const visibleFinalFields = computed(() => {
           <InfoTip v-if="arcade" label="词条数说明" title="词条数">
             <dl class="arc-tip-guide">
               <dt>填写</dt><dd>填副词条的条数，每条按输入框下方的数值折算。</dd>
-              <dt>深色</dt><dd>当前职业常用的副词条，仅供参考。</dd>
+              <dt>底色</dt><dd>底色稍深的是当前职业常用的副词条，仅供参考。</dd>
               <dt>预览</dt><dd>局外面板包含角色基础面板、音擎和驱动盘属性。</dd>
             </dl>
           </InfoTip>

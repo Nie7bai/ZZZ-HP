@@ -65,7 +65,7 @@ const slots = computed(() => Array.from({ length: 6 }, (_, i) => {
         <h3>副词条汇总
           <InfoTip label="副词条汇总说明" title="副词条汇总">
             <dl class="arc-tip-guide">
-              <dt>深色</dt><dd>当前职业常用的副词条。仅按职业标记，实际收益视角色和配装而定。</dd>
+              <dt>底色</dt><dd>底色稍深的是当前职业常用的副词条。实际收益视角色和配装而定。</dd>
               <dt>条数</dt><dd>每项副属性初始算 1 条，每强化一次多算 1 条。主属性不计入。</dd>
               <dt>加成</dt><dd>按每张盘的实际品质汇总副属性数值。</dd>
             </dl>
@@ -75,7 +75,7 @@ const slots = computed(() => Array.from({ length: 6 }, (_, i) => {
       </header>
       <dl class="disc-rolls">
         <div v-for="{ key, label } in AFFIX_COUNT_FIELDS" :key="key"
-          :class="{ zero: !summary.counts[key], 'common-stat': commonDiscStat(profession, key) }">
+          :class="{ 'common-stat': commonDiscStat(profession, key) }">
           <dt>{{ label }}</dt>
           <dd><b>{{ summary.counts[key] }}</b> 条 <span>{{ summary.counts[key] ? bonus(key, summary.bonuses[key]) : '—' }}</span></dd>
         </div>
@@ -126,12 +126,8 @@ small, dt, .main-stat span, .disc-rolls dd span, .empty-slot {
 .disc-rolls dd { font-size: 12px; gap: 3px; white-space: nowrap }
 .disc-rolls dd b { font-size: 16px }
 .disc-rolls dd span { margin-left: auto }
-.disc-rolls .zero { color: var(--arc-secondary); background: transparent }
-.disc-rolls .common-stat { color: #f9f9f6; background: #292b2e; border-color: var(--arc-ink) }
-.disc-rolls .common-stat dt { color: var(--arc-yellow); font-weight: 850 }
-.disc-rolls .common-stat dd span { color: #f5f5f2 }
-.disc-rolls .common-stat.zero { background: #e0e1dc; color: var(--arc-ink); border-color: #abada6 }
-.disc-rolls .common-stat.zero :is(dt,dd span) { color: inherit }
+.disc-rolls .common-stat { background-color: var(--arc-common-stat-bg) }
+.disc-rolls .common-stat dt { color: var(--arc-ink); font-weight: 750 }
 @container (max-width: 668px) {
   .disc-rolls { grid-template-columns: repeat(3,minmax(0,1fr)) }
   .equipped-discs { grid-template-columns: repeat(2,minmax(0,1fr)) }

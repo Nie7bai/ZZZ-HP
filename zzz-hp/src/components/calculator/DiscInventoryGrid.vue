@@ -116,7 +116,7 @@ watch(filtered, () => (limit.value = 48))
 </template>
 <style scoped>
 .inventory-disc-icon { width: 23px; height: 23px; vertical-align: middle; margin-right: 3px }
-.stats .common-stat { font-weight: 800; color: var(--arc-ink); background: var(--arc-selected) }
+.stats .common-stat { font-weight: 750; color: var(--arc-ink); background-color: var(--arc-common-stat-bg) }
 .filters,
 header,
 footer {

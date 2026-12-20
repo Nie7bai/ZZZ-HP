@@ -216,8 +216,8 @@ dialog.arc-preset .screenshot-tools .warning { color: #ffd78e; background: #5824
   border: 1px solid #797c7e; background: #fff; font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums;
 }
 .arc-preset .slot-panel-entry .field input:read-only { background: #e7e8e4; border-color: var(--arc-rule); opacity: 1 }
-.arc-preset .slot-panel-entry .field.common-stat > span:first-child { color: var(--arc-ink); font-weight: 850 }
-.arc-preset .slot-panel-entry .field.common-stat input { border-color: #65686b; background-color: #e7e8e4; font-weight: 800 }
+.arc-preset .slot-panel-entry .field.common-stat > span:first-child { color: var(--arc-ink) }
+.arc-preset .slot-panel-entry .field.common-stat input { background-color: var(--arc-common-stat-bg) }
 .arc-preset .panel-block :is(.is-convert-source,.is-convert-source-via-final) :is(input, input:read-only) { border-color: #53843d; background: #eff8dd }
 .arc-preset .panel-block .is-convert-source-via-final :is(input,input:read-only) { border-style: dashed }
 .arc-preset .panel-block :is(.is-convert-source,.is-convert-source-via-final) > span,
@@ -282,10 +282,10 @@ dialog.arc-preset .disc-adjust .arc-layer-foot .ghost {
 .arc-preset .disc-editor-position fieldset :is(input,select):disabled {
   background: #e4e5e1; border-color: var(--arc-rule); appearance: none; -webkit-text-fill-color: currentColor;
 }
-.arc-preset .disc-editor-position fieldset .sub.common-stat select,
-.arc-preset .disc-editor-position fieldset .sub.common-stat select:disabled {
-  background-color: #292b2e; color: var(--arc-yellow); border-color: var(--arc-ink); font-weight: 800;
+.arc-preset .disc-editor-position fieldset .sub.common-stat select {
+  background-color: var(--arc-common-stat-bg); color: var(--arc-ink); font-weight: 750;
 }
+.arc-preset .disc-editor-position fieldset .sub.common-stat select:disabled { border-color: var(--arc-control-border) }
 .arc-preset .disc-editor-position .empty-position {
   display: grid; gap: 10px; place-content: center; justify-items: center; min-height: 205px;
   text-align: center; font-size: 13px; color: var(--arc-secondary);

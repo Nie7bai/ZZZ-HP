@@ -24,6 +24,8 @@
   --arc-control-shadow: 0 1px #16181c30;
   --arc-selected: #fff3b2;
   --arc-selected-border: #ae840c;
+  /* 职业常用副词条只加深一档，条数变化不切换样式。 */
+  --arc-common-stat-bg: #e6e4d8;
   --arc-heading-size: 18px;
   --arc-label-size: 13px;
   --arc-caption-size: 12px;
