@@ -1,4 +1,5 @@
 import { flowObjectiveValue, type FlowScore } from './affixFlowObjective'
+import { sameCalcValue } from './calcNumberFormat'
 import type { PanelStats } from '@/types/calculatorPanel'
 import type { OptimalEvalContext, AffixCountsEvalResult } from './optimalAffixAlloc'
 
@@ -24,7 +25,8 @@ function read(value: Reading, rule: AffixAttributeLimit) {
 export function deficit(mode: AffixAttributeLimit['mode'], target?: number, value?: number) {
   if (target == null || value == null) return 1e9
   const missing = mode === 'max' ? value - target : target - value
-  return Math.max(0, missing) / Math.max(1, Math.abs(target))
+  if (missing <= 0 || sameCalcValue(target, value)) return 0
+  return missing / Math.max(1, Math.abs(target))
 }
 
 export function compareAttributes(limits: readonly AffixAttributeLimit[], original: Reading, candidate: Reading) {

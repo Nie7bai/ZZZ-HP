@@ -103,7 +103,7 @@ import {
 } from '@/utils/skillTalentLevels'
 
 import { teamSlotDisplayLabel } from '@/utils/teamSlotLabel'
-import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+import { formatStat as formatPanelStat } from '@/utils/teamPanelPreview'
 import type { PanelStats } from '@/types/calculatorPanel'
 import type { AgentPanelSourceKind } from '@/types/damageCalcHistory'
 import { AGENT_PANEL_SOURCE_LABELS, AGENT_PANEL_SOURCE_ORDER } from '@/utils/agentPanelSources'
@@ -3158,21 +3158,6 @@ const showcaseFinalFields = computed(() => {
     ...FINAL_EXTRA_PREVIEW_FIELDS.filter((field) => field.key !== 'sharpenCritDmgBonus'),
   ]
 })
-
-function formatPanelStat(key: keyof PanelStats, value: number | null): string {
-  if (value == null) return '未知'
-  if (
-    key === 'hp' ||
-    key === 'atk' ||
-    key === 'def' ||
-    key === 'pen' ||
-    key === 'mastery' ||
-    key === 'anomalyControl'
-  ) {
-    return Math.round(value).toLocaleString('en-US')
-  }
-  return formatCalcDecimal(value, 2)
-}
 
 /** 面板展示开关：三选项下方的「查看面板」按钮控制 */
 const panelShowcaseOpen = ref(false)

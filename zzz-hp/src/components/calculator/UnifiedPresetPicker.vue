@@ -330,10 +330,7 @@ const draftImportedConvertNotes = computed(() => {
     CHARACTER_ATTR_OPTIONS.find((option) => option.id === attr)?.label ?? attr
   return draftImportedConvertEntries.value.map(
     (entry) =>
-      `${entry.blockName}：${labelOf(entry.stat)}已含 ${labelOf(entry.from)} × ${formatCalcDecimal(
-        entry.ratioPercent,
-        2,
-      )}%（${formatCalcDecimal(entry.amount, 2)}），计算时自动加回`,
+      `${entry.blockName}：${labelOf(entry.stat)}已含 ${labelOf(entry.from)} × ${formatCalcDecimal(entry.ratioPercent)}%（${formatCalcDecimal(entry.amount)}），计算时自动加回`,
   )
 })
 

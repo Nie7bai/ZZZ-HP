@@ -46,7 +46,7 @@ watch(
 <template>
   <!-- 经典版保持原有顺序，条件、草稿与结果都由原组件持有。 -->
   <template v-if="!arcade">
-    <slot name="help" /><slot name="settings" :close="closeDrawer" /><slot name="actions" /><slot />
+    <slot name="help" /><slot name="settings" :close="closeDrawer" /><slot name="actions" /><slot name="tools" /><slot />
   </template>
   <div v-else class="ag-split">
     <div v-if="narrow" class="ag-mobile">

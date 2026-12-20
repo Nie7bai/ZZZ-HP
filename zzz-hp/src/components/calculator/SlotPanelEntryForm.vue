@@ -23,7 +23,7 @@ import {
   DRIVE_DISC_SLOT_6_OPTIONS,
 } from '@/utils/affixDriveDiscConfig'
 import { AFFIX_COUNT_FIELDS, computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
-import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+import { formatStat as formatValue } from '@/utils/teamPanelPreview'
 import {
   CONVERT_SOURCE_ATTRS_OFF_PANEL,
   externalConvertFieldClass,
@@ -204,21 +204,6 @@ const visibleFinalFields = computed(() => {
   return FINAL_FIELDS.filter((field) => field.key !== 'sharpenCritDmgBonus')
 })
 
-function formatValue(key: keyof PanelStats, value: number | null) {
-  if (value == null) return '未知'
-  if (
-    key === 'hp' ||
-    key === 'atk' ||
-    key === 'def' ||
-    key === 'pen' ||
-    key === 'mastery' ||
-    key === 'anomalyControl' ||
-    key === 'anomalyDuration'
-  ) {
-    return Math.round(value).toLocaleString('en-US')
-  }
-  return formatCalcDecimal(value, 4)
-}
 </script>
 
 <template>

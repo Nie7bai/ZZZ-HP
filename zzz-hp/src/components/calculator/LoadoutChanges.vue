@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { PanelStats } from '@/types/calculatorPanel'
+import { formatCalcDecimal, roundCalc, sameCalcValue } from '@/utils/calcNumberFormat'
 import type { AttributeComparison } from '@/utils/affixAttributeLimits'
 import { visibleAttributeWarnings } from '@/components/calculator/attributeNotices'
 
@@ -18,14 +19,15 @@ const rows = computed(() =>
   props.fields.flatMap(({ key, label }) => {
     const a = props.before[key]
     const b = props.after[key]
-    if (a === b || (a == null && b == null)) return []
+    if (sameCalcValue(a, b)) return []
     const unit = props.embedded && label.endsWith('%') ? '%' : ''
     const warning = props.embedded ? warnings.value.find(row => row.key === key) : undefined
-    return [{ key, label: unit ? label.slice(0, -1) : label, unit, a, b, warning, delta: a == null || b == null ? null : b - a }]
+    const delta = a == null || b == null ? null : roundCalc(b) - roundCalc(a)
+    return [{ key, label: unit ? label.slice(0, -1) : label, unit, a, b, warning, delta }]
   }),
 )
 const show = (v: number | null | undefined, unit: string) =>
-  v == null ? '未知' : v.toLocaleString('zh-CN', { maximumFractionDigits: 4 }) + unit
+  v == null ? '未知' : formatCalcDecimal(v) + unit
 
 // 即使属性没有变化，也保留用户指定的目标和本次求解的实际值。
 const checks = computed(() => (props.comparison?.rows ?? []).map(row => {

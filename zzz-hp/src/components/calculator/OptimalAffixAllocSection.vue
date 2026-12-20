@@ -17,6 +17,8 @@ import AttributeLimitEditor from './AttributeLimitEditor.vue'
 import { resolveAnalysisLibrary } from '@/utils/analysisLibrary'
 import AffixLibraryModal from './AffixLibraryModal.vue'
 import InventorySolver from './InventorySolver.vue'
+import TheoryResultActions from './TheoryResultActions.vue'
+import type { PrepareTheory, TheorySelection } from '@/utils/theoryEquipment'
 import type {InventoryBridge} from '@/utils/inventoryOptimizer'
 import { additionalPairs, hypotheticalDiscBuild } from '@/utils/driveDiscBuild'
 import { attributeWarnings, compareAttributes, withConstraintEvents,
@@ -133,6 +135,7 @@ import {
 
 } from '@/utils/affixLibrary'
 import {
+  buildAllocationRows,
   formatAffixRollsSummary,
   solveOptimalAffixAllocationAsync,
   AFFIX_SEARCH_PRESET_LABELS,
@@ -150,6 +153,7 @@ import {
   type AffixSearchSettings,
 } from '@/utils/affixSearchSettings'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
+import { formatStat as formatPanelShowcaseStat } from '@/utils/teamPanelPreview'
 import {
   clampGameExtraCost,
   loadGameAffixRulesSettings,
@@ -174,6 +178,7 @@ const props = defineProps<{
   active?: boolean
   flowGeneration?: number
   inventoryBridge?: InventoryBridge
+  prepareTheory?: PrepareTheory
   optimizerFlows?: { id: string; name: string; current: boolean; resolve: () => Pick<AffixFlow, 'hits' | 'problem'> }[]
   damageKind?: import('@/utils/optimalAffixAlloc').OptimalDamageKind
   anomalySubKind?: AnomalyDamageSubKind
@@ -1376,21 +1381,6 @@ const barPanelShowcaseFinalFields = computed(() => {
   ]
 })
 
-function formatPanelShowcaseStat(key: keyof PanelStats, value: number | null): string {
-  if (value == null) return '未知'
-  if (
-    key === 'hp' ||
-    key === 'atk' ||
-    key === 'def' ||
-    key === 'pen' ||
-    key === 'mastery' ||
-    key === 'anomalyControl'
-  ) {
-    return Math.round(value).toLocaleString('en-US')
-  }
-  return formatCalcDecimal(value, 2)
-}
-
 /**
  * 直伤模式「距满爆」（2026-10-05 用户口径）：
  * - 满爆基准：面板暴击率 = 100%，**锋御 200%**；
@@ -2498,6 +2488,30 @@ function startLoadoutSolve() {
 function stopTheory() {
   theoryController?.abort()
 }
+const theorySelection = computed<TheorySelection | null>(() => {
+  if (solverTarget.value !== 'theory' || solverBusy.value || solverIssue.value) return null
+  const mode = solveMode.value
+  const target = { mode, index: mainSlotIndex.value, agentId: mainSlot.value.agentId }
+  if (mode === 'append') {
+    const saved = completedAllocation.value
+    if (!saved?.result.panels || affixAllocResultStale.value || affixAllocError.value) return null
+    return {
+      ...target, ctx: allocationContext.value, after: saved.result.panels.after,
+      rows: buildAllocationRows(saved.entries, saved.result.rollsByEntryId),
+    }
+  }
+  const result = theoryResult.value
+  if (!result || theoryError.value) return null
+  return { ...target, ctx: result.ctx, rows: result.rows, after: result.panels.after }
+})
+
+function clearAppliedTheory() {
+  completedAllocation.value = null
+  discardedAllocation.value = false
+  allocationFailure.value = null
+  resetTheory()
+}
+
 function resetTheory() {
   stopTheory()
   theoryResult.value = null
@@ -3827,7 +3841,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               </button>
             </div>
             <span class="hint">{{
-              solverTarget === 'inventory' ? '整队分配真实盘 · 确认后应用' : '当前角色 · 仅试算，不改穿戴'
+              solverTarget === 'inventory' ? '整队分配真实盘 · 确认后应用' : '当前角色 · 求解后可应用或另存'
             }}</span>
           </div>
           <template v-if="solverTarget === 'theory'">
@@ -3838,7 +3852,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <SolverLimitBadge placement="report" :limits="attributeLimits" :editor="rollEditor"
                   :stale="solverReportStale" />
               </template>
-              <template #tools><span class="ag-tag">仅试算</span></template>
+              <template #tools>
+                <TheoryResultActions v-if="prepareTheory" :selection="theorySelection" :prepare="prepareTheory"
+                  :agent-name="mainAgent?.name ?? ''" :arcade="!!workspace" @applied="clearAppliedTheory" />
+              </template>
               <template #help>
                 <GearDisclosure :arcade="!!workspace" help title="求解方式说明" class="mode-help" :data-mode="solveMode">
                   <template #label><span aria-hidden="true">?</span>三种求解方式有什么区别？</template>
@@ -3878,6 +3895,10 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       重新分配或重建时，若有 2 处冲突，每处占 1 条，最多可分配 30 − 2 × 1 = 28 条。</span>
                   </p>
                   <p v-if="workspace"><strong>求解约束</strong>{{ solverLimitSharing }}</p>
+                  <p v-if="prepareTheory">
+                    <strong>使用结果</strong>
+                    <span>「应用」只改正在编辑的角色。「另存」把结果连同全队配置保存为新方案，保留当前配置。两种操作都不会创建或修改库存盘。</span>
+                  </p>
                 </GearDisclosure>
               </template>
               <template #settings>
@@ -3975,7 +3996,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                   <div>
                     <b v-if="!workspace">{{ ruleName }}</b>
                     <InfoTip v-else label="求解范围说明" text="冲击力、异常掌控和能量回复变化不会自动调整失衡、异常触发和出手次数。" />
-                    <small v-if="workspace">保留原配装</small>
+                    <small v-if="workspace">确认后应用</small>
                     <p v-if="!workspace" class="hint">冲击力、异常掌控和能量回复变化不会自动调整失衡、异常触发和出手次数。</p>
                   </div>
                   <button

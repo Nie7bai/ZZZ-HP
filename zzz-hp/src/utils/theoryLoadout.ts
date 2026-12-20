@@ -1,7 +1,8 @@
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import { resolveActivePanelSourceKind } from './agentPanelSources'
 import { getUnusableAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
-import { computeExternalPanelFromAffixes } from './affixPanelCalc'
+import { computeExternalPanelFromAffixes, firstPanelDifference } from './affixPanelCalc'
+import { formatCalcDecimal } from './calcNumberFormat'
 import { allPairIds, withoutDiscSubs } from './driveDiscBuild'
 import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import type { RateFlows } from './affixFlowObjective'
@@ -95,8 +96,9 @@ export function loadoutProblem(
   const base = ctx.mainBaseExternalPanel
   if (!base) return '缺少已保存面板，请重新确认词条导入。'
   const original = computeExternalPanelFromAffixes({ ...ctx, affixCounts: counts })
-  const diff = (Object.keys(original) as (keyof typeof original)[]).find(key => original[key] !== base[key])
-  return diff ? '当前配装与已保存面板不一致，' + label(diff) + '按配装为 ' + (original[diff] ?? '未知') + '，已保存为 ' + (base[diff] ?? '未知') + '。请核对装备并重新确认词条导入。' : ''
+  const diff = firstPanelDifference(original, base)
+  const show = (value: number | null) => value == null ? '未知' : formatCalcDecimal(value)
+  return diff ? '当前配装与已保存面板不一致，' + label(diff) + '按配装为 ' + show(original[diff]) + '，已保存为 ' + show(base[diff]) + '。请核对装备并重新确认词条导入。' : ''
 }
 
 export function checkTheoryBudget(budget: number) {

@@ -10,7 +10,7 @@ import { createEmptyExternalPanel, type PanelStats } from '@/types/calculatorPan
 import { buildSkillBaseMultNote } from '@/utils/skillTalentLevels'
 import { buildAtkPanelProcessItems, buildDefPanelProcessItems, buildEnemyCombatProcessItems, buildStatSourceGroups, type StatSourceGroup } from '@/utils/statSourceTips'
 import { buildDefenseZoneFormulaItems, buildDefenseZoneSourceGroups, buildMutationZoneTipGroups, buildPierceDmgZoneProcessItems, buildRemielSelfAtkTipGroups, buildRemielSelfMasteryTipGroups, buildRemielSpecialLevelZoneGroups, buildRemielStandardLevelZoneGroups, buildResistanceZoneProcessItems, buildSharpenDmgZoneProcessItems } from '@/utils/zoneSourceTips'
-import { formatZoneDecimal } from '@/utils/calcNumberFormat'
+import { formatZoneDecimal as formatFormulaNumber } from '@/utils/calcNumberFormat'
 import { resolveAnomalyBaseWithMutation } from '@/utils/anomalyFormulaDisplay'
 import { formatSplitProcess, buildDirectBaseChainFactorLabels, buildDirectDamageExpectedProcessItems, buildSharpenCritZoneLines, formatEvaluatedSkillMultiplier, formatDirectDmgMultZoneFormula, formatSettlementDmgMultZoneFormula } from '@/utils/directDamageDisplay'
 import { normalizeDamageEnemyInput, resolveEnemyResistanceForElement } from '@/utils/enemyResistance'
@@ -87,15 +87,6 @@ export type ValueTipsKey =
 
 function formatNumber(v: number) {
   return Math.round(v).toLocaleString('en-US')
-}
-
-function formatFormulaNumber(v: number, precision = 4) {
-  // 乘区统一按指定精度展示；大数不再压成 2 位，避免手算与结果对不上
-  if (!Number.isFinite(v)) return String(v)
-  if (Number.isInteger(v) && Math.abs(v) < 1000) {
-    return v.toLocaleString('en-US')
-  }
-  return formatZoneDecimal(v, precision)
 }
 
 
@@ -261,7 +252,7 @@ const anomalyFormulaParts = (() => {
   const p = props.calcParts
   if (p.remielSelfRadianceActive) {
     return [
-      formatFormulaNumber(p.remielSelfInCombatAtk ?? 0, 4),
+      formatFormulaNumber(p.remielSelfInCombatAtk ?? 0),
       formatFormulaNumber(p.remielSelfInCombatMasteryZone ?? 0),
       formatFormulaNumber(p.remielSelfSpecialLevelZone ?? 1),
       formatFormulaNumber(p.remielSelfMutationZone ?? p.mutationZone),
@@ -694,7 +685,7 @@ const disorderFormulaParts = (() => {
             finalValues: { critRate: panel.critRate, critDmg: panel.critDmg },
           }),
       p.useSharpenFormula
-        ? `锐爆区 = ${formatFormulaNumber(p.critMultiplier)}（B = ${formatFormulaNumber(p.sharpenCritDmgRatio, 4)}，暴击率上限 200%，不乘常规暴伤）`
+        ? `锐爆区 = ${formatFormulaNumber(p.critMultiplier)}（B = ${formatFormulaNumber(p.sharpenCritDmgRatio)}，暴击率上限 200%，不乘常规暴伤）`
         : `暴击区 1 + ${formatFormulaNumber(p.critRateRatio)} × ${formatFormulaNumber(p.critDmgRatio)} = ${formatFormulaNumber(p.critMultiplier)}`,
     ),
     specialMultZone: withTotal(

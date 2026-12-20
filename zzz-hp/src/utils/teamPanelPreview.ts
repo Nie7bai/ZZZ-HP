@@ -36,9 +36,10 @@ export function formatStat(key: keyof PanelStats, value: number | null) {
     key === 'def' ||
     key === 'pen' ||
     key === 'mastery' ||
-    key === 'anomalyControl'
+    key === 'anomalyControl' ||
+    key === 'anomalyDuration'
   ) {
     return Math.round(value).toLocaleString('en-US')
   }
-  return formatCalcDecimal(value, 2)
+  return formatCalcDecimal(value)
 }

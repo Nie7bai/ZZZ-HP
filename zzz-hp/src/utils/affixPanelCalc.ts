@@ -1,5 +1,6 @@
 import type { BuffStatModifiers, DriveDiscBuffDoc } from '@/types/calculator'
 import type { AffixCounts, AffixDriveDiscMainStats, PanelStats } from '@/types/calculatorPanel'
+import { sameCalcValue } from './calcNumberFormat'
 import {
   createDefaultAffixDriveDiscMainStats,
   createEmptyAffixCounts,
@@ -28,6 +29,10 @@ export interface AffixDriveDiscSelection {
   discBuild?: DiscBuild
   twoPieceDriveDiscId: string
   fourPieceDriveDiscId: string
+}
+
+export function firstPanelDifference(computed: PanelStats, saved: PanelStats) {
+  return (Object.keys(computed) as (keyof PanelStats)[]).find(key => !sameCalcValue(computed[key], saved[key]))
 }
 
 export interface AffixPanelCalcInput {

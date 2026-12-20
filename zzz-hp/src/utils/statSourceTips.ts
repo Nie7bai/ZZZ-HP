@@ -3,6 +3,7 @@ import type { PanelStats } from '@/types/calculatorPanel'
 import type { BuffModSource } from '@/utils/panelBuffCalc'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
 import { buffStatLabelOf } from '@/utils/buffStatZones'
+import { CALC_NUMBER_PRECISION, roundCalc } from '@/utils/calcNumberFormat'
 
 export interface StatSourceGroup {
   label: string
@@ -16,11 +17,10 @@ function formatSigned(value: number) {
   return String(value)
 }
 
-function formatProcessNumber(value: number, precision = 4) {
+function formatProcessNumber(value: number, precision = CALC_NUMBER_PRECISION) {
   if (!Number.isFinite(value)) return String(value)
   if (Number.isInteger(value)) return String(value)
-  const text = Math.round(value * 10 ** precision) / 10 ** precision
-  return text.toFixed(precision)
+  return roundCalc(value, precision).toFixed(precision)
 }
 
 function fieldLabel(key: BuffStatKey) {
