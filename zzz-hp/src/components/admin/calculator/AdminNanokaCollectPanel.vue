@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import AdminWorkDialog from './AdminWorkDialog.vue'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   applyNanokaCandidates,
@@ -342,8 +342,31 @@ const selectedWriteCount = computed(() =>
     : selectedSkillEntries.value.length,
 )
 
+// 跳转只控制核对区的滚动，不缩小批量勾选或录入范围。
+const reviewBody = ref<HTMLElement>()
+const mobilePane = ref<'pick' | 'review'>('pick')
+const jumpTarget = ref('')
+const reviewTargets = computed(() => collectionContent.value === 'skills'
+  ? skillReviewRows.value.map(row => ({ key: row.key, name: row.name }))
+  : groupedEntries.value.flatMap(group => group.rows.map(row => ({
+      key: String(row.index), name: group.title + ' · ' + (row.entry.name || row.entry.id),
+    }))))
+
+function locateReview(target: string) {
+  const container = reviewBody.value
+  if (!container) return
+  jumpTarget.value = target
+  const item = Array.from(container.querySelectorAll<HTMLElement>('[data-review-key]'))
+    .find(node => node.dataset.reviewKey === target)
+  container.scrollTop = item
+    ? container.scrollTop + item.getBoundingClientRect().top - container.getBoundingClientRect().top - 8
+    : 0
+}
+
+watch([collectionContent, preview, applySummary], () => locateReview(''), { flush: 'post' })
 function changeContent(content: 'panels' | 'skills') {
   if (busy.value) return
+  mobilePane.value = 'pick'
   collectionContent.value = content
   searchText.value = ''
   message.value = ''
@@ -367,6 +390,7 @@ function setVisibleChecked(checked: boolean) {
 }
 
 function clearActiveResults() {
+  mobilePane.value = 'pick'
   if (collectionContent.value === 'panels') {
     clearScanRows()
     clearAll()
@@ -437,6 +461,10 @@ const groupedEntries = computed(() =>
     rows: allEntryRows.value.filter((row) => row.entry.action === group.action),
   })),
 )
+
+watch(reviewTargets, targets => {
+  if (jumpTarget.value && !targets.some(target => target.key === jumpTarget.value)) jumpTarget.value = ''
+})
 
 const statRows = computed(() => {
   const counts = preview.value?.counts
@@ -601,7 +629,10 @@ async function runPreview(doc: unknown, label: string, options: { silent?: boole
   try {
     const data = await previewNanokaCandidates(doc)
     preview.value = data
-    if (overlay.value === 'backup') overlay.value = ''
+    if (overlay.value === 'backup') {
+      overlay.value = ''
+      mobilePane.value = 'review'
+    }
     parsedDoc.value = doc
     docLabel.value = label
     selectDefaultChecks()
@@ -1450,7 +1481,7 @@ async function retrySkillRow(row: SkillGapRow) {
         {{ activeCollecting ? '采集中…' : '采集并预览（' + activeSelectedCount + '）' }}
       </button>
       <button
-        v-show="activeCollecting"
+        :disabled="!activeCollecting"
         type="button"
         class="secondary-btn"
         @click="cancelActiveCollection"
@@ -1483,17 +1514,16 @@ async function retrySkillRow(row: SkillGapRow) {
         清空结果
       </button>
     </div>
-    <div class="admin-page-body data-split collection-body">
+    <nav class="pair-switch" aria-label="采集与核对">
+      <button type="button" :aria-pressed="mobilePane === 'pick'" @click="mobilePane = 'pick'">对象 · {{ activeSelectedCount }}</button>
+      <button type="button" :aria-pressed="mobilePane === 'review'" @click="mobilePane = 'review'">核对 · {{ reviewTargets.length }}</button>
+    </nav>
+    <div class="admin-page-body data-split collection-body" :class="{ 'second-pane': mobilePane === 'review' }">
       <section class="admin-sheet collect-card">
         <header class="admin-card-title"><ArcadeIcon name="list" /><h2>采集对象</h2>
-          <small>已选 {{ activeSelectedCount }}</small>
+          <small>可见 {{ activeRows.length }} · 已选 {{ activeSelectedCount }}</small>
         </header>
         <div class="list-heading">
-          <span class="io-hint">{{
-            collectionContent === 'panels'
-              ? '扫描尚未收录的角色、音擎'
-              : '列出本地角色，检查招式新增与参数变化'
-          }}</span>
           <input
             v-model="searchText"
             class="collection-search search-input"
@@ -1504,6 +1534,11 @@ async function retrySkillRow(row: SkillGapRow) {
           />
         </div>
         <div class="collect-body" :key="collectionContent">
+          <p class="io-hint">{{
+            collectionContent === 'panels'
+              ? '核对已有角色，补录缺失角色和音擎'
+              : '列出本地角色，检查招式新增与参数变化'
+          }}</p>
           <p v-if="hiddenSelectedCount" class="hint-line">
             另有 {{ hiddenSelectedCount }} 个已选对象被筛选隐藏，采集时会一起处理。
           </p>
@@ -1656,9 +1691,22 @@ async function retrySkillRow(row: SkillGapRow) {
       <section class="admin-sheet review-column">
         <header class="admin-card-title"><ArcadeIcon name="book" />
           <h2>{{ collectionContent === 'panels' ? '核对面板数据' : '核对招式倍率' }}</h2>
-          <small>{{ hasReview ? '候选预览' : '等待采集' }}</small>
+          <small>{{ hasReview ? '候选 ' + reviewTargets.length : '等待采集' }}</small>
         </header>
-        <div :key="collectionContent" class="review-body">
+        <div class="review-tools">
+          <select class="field-input" aria-label="定位核对对象" :value="jumpTarget" :disabled="!reviewTargets.length"
+            @change="locateReview(($event.target as HTMLSelectElement).value)">
+            <option value="">{{ jumpTarget ? '返回概览' : '定位核对对象' }}</option>
+            <option v-for="target in reviewTargets" :key="target.key" :value="target.key">{{ target.name }}</option>
+          </select>
+          <button type="button" class="secondary-btn" :disabled="busy || !hasReview"
+            @click="collectionContent === 'panels' ? selectDefaultChecks() : selectSkillDefaults()">
+            {{ collectionContent === 'panels' ? '全选新增 / 补空缺' : '勾选全部新增' }}
+          </button>
+          <button type="button" class="secondary-btn" :disabled="busy || !hasReview"
+            @click="collectionContent === 'panels' ? clearChecks() : clearSkillChecks()">清空勾选</button>
+        </div>
+        <div ref="reviewBody" :key="collectionContent" class="review-body">
           <div v-if="!hasReview && !(collectionContent === 'panels' && applySummary)" class="data-empty">
             <ArcadeIcon name="list" :size="34" />
             <strong>{{ activeCollecting ? '正在采集…' : activeScanning ? '正在扫描…' : '等待核对' }}</strong>
@@ -1715,22 +1763,6 @@ async function retrySkillRow(row: SkillGapRow) {
               </div>
             </div>
 
-            <div class="picker-toolbar">
-              <button
-                type="button"
-                class="secondary-btn compact"
-                :disabled="busy"
-                @click="selectDefaultChecks"
-              >
-                全选新增 / 补空缺
-              </button>
-              <button type="button" class="secondary-btn compact" :disabled="busy" @click="clearChecks">
-                清空勾选
-              </button>
-              <span class="current-note">
-                已勾选新增 {{ pendingInsertCount }} 条 / 更新 {{ pendingFieldCount }} 项字段
-              </span>
-            </div>
 
             <div
               v-for="group in groupedEntries.filter((item) => item.rows.length)"
@@ -1750,6 +1782,7 @@ async function retrySkillRow(row: SkillGapRow) {
                 v-for="row in group.rows"
                 :key="`${row.entry.kind}-${row.index}-${row.entry.id}`"
                 class="entry-row"
+                :data-review-key="String(row.index)" :class="{ located: jumpTarget === String(row.index) }"
               >
                 <label class="entry-head">
                   <input
@@ -1814,28 +1847,8 @@ async function retrySkillRow(row: SkillGapRow) {
           <section v-if="collectionContent === 'skills' && skillReviewRows.length" class="io-card">
 
             <p class="io-hint">失衡、SP、RP 按一级值 / 每级增量显示，均为原始值。</p>
-            <div class="picker-toolbar">
-              <button
-                type="button"
-                class="secondary-btn compact"
-                :disabled="busy"
-                @click="selectSkillDefaults"
-              >
-                勾选全部新增
-              </button>
-              <button
-                type="button"
-                class="secondary-btn compact"
-                :disabled="busy"
-                @click="clearSkillChecks"
-              >
-                清空勾选
-              </button>
-              <span class="current-note"
-                >已勾选 {{ selectedSkillEntries.length }} 条；参数变化需逐条勾选</span
-              >
-            </div>
-            <div v-for="row in skillReviewRows" :key="row.key" class="skill-review-group">
+            <div v-for="row in skillReviewRows" :key="row.key" class="skill-review-group"
+              :data-review-key="row.key" :class="{ located: jumpTarget === row.key }">
               <h4>{{ row.name }}</h4>
               <p v-for="item in row.unavailable" :key="item.name" class="io-hint">
                 {{ item.name }} · {{ item.reason === 'multiple' ? '多组参数' : '缺少倍率' }}，无法采集。已有招式保留原值，新招式需人工建立。
@@ -1914,7 +1927,8 @@ async function retrySkillRow(row: SkillGapRow) {
           </section>
         </div>
         <div class="apply-toolbar">
-          <span class="io-hint">新增默认勾选，覆盖需手动确认。</span>
+          <span class="io-hint" v-if="collectionContent === 'panels'">已选新增 {{ pendingInsertCount }} 条 · 更新 {{ pendingFieldCount }} 项字段</span>
+          <span class="io-hint" v-else>已勾选 {{ selectedSkillEntries.length }} 条，参数变化需逐条勾选</span>
           <button
             type="button"
             class="primary-btn"
@@ -1970,7 +1984,7 @@ async function retrySkillRow(row: SkillGapRow) {
           扫描和采集只生成预览，确认「录入勾选内容」后才写入数据库。取消采集会保留已完成的结果，失败项可单独重试。
         </li>
         <li>
-          面板扫描只查尚未收录的角色、音擎；新增为整条记录，已有记录的空值与变化可通过候选 JSON
+          面板扫描可核对已有角色，查找缺失的角色和音擎。新增为整条记录，已有记录的空值与变化可通过候选 JSON
           复核。
         </li>
         <li>
@@ -2397,7 +2411,6 @@ section.io-card {
 .field-values {
   font-size: 0.8rem;
   color: var(--color-text);
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2728,24 +2741,9 @@ section.io-card {
   .toolbar-spacer {
     display: none;
   }
-  .skill-review-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .skill-multiplier {
-    grid-column: 1 / -1;
-  }
   .collection-search {
     width: 100%;
   }
-  .field-row {
-    grid-template-columns: 1.5rem minmax(0, 1fr);
-    row-gap: 0.15rem;
-  }
-
-  .field-row.whole-entry-field {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .collect-row {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0.2rem;

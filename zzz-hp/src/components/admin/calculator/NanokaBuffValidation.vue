@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdminActionPrompt from './AdminActionPrompt.vue'
 import { computed, ref, watch } from 'vue'
 import type { NanokaReviewBatch } from '@/api/nanokaBuffs'
 
@@ -49,17 +50,19 @@ function validate(card: NanokaReviewBatch['cards'][number]) {
     })),
   })
 }
-function release(mode: string, ids: string[]) {
+async function release(mode: string, ids: string[]) {
   if (!rationale.value.trim()) return
   const action = ({ enable: '启用', disable: '停用', rollback: '回退', close: '全部关闭' } as Record<string, string>)[mode]
-  if (window.confirm('确认' + action + (ids.length ? ' ' + ids.length + ' 个版本' : '') + '？已有正式增益不会改写。')) {
+  if (await actionPrompt.value?.ask('版本管理', '确认' + action + (ids.length ? ' ' + ids.length + ' 个版本' : '') + '？已有正式增益不会改写。', action)) {
     emit('send', 'release', { mode, ids: [...ids], reason: rationale.value.trim() })
   }
 }
+
+const actionPrompt = ref<InstanceType<typeof AdminActionPrompt>>()
 </script>
 
 <template>
-  <section>
+  <section class="learning-validation">
     <p>当前启用 {{ batch.enabled }} 项 · 已失效 {{ batch.suspended.length }} 项 · {{ counts.join(' · ') }}</p>
     <p>只补齐原文和受益者明确、基础解析漏掉的单句固定效果。录入和启用都需要管理员确认。</p>
     <div v-for="card in cards" :key="card.key + card.slot">
@@ -134,6 +137,7 @@ function release(mode: string, ids: string[]) {
       <p v-for="(impact, i) in batch.impacts" :key="i">{{ impact.object }} · {{ impact.slot }} · {{ impact.stat }}
         · {{ impact.confirmed ? '已确认' : '预览' }} · {{ impact.invalid ? '版本失效，请核对' : '有效' }}</p>
     </details>
+    <AdminActionPrompt ref="actionPrompt" />
   </section>
 </template>
 

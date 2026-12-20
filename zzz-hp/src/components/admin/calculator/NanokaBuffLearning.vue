@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AdminActionPrompt from './AdminActionPrompt.vue'
+import AdminWorkDialog from './AdminWorkDialog.vue'
 import NanokaBuffValidation from './NanokaBuffValidation.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { nanokaLearning, NanokaBuffsApiError, type NanokaBuffItem, type NanokaBuffKind,
@@ -195,12 +197,14 @@ function submit(op: Operation, extra: Record<string, unknown>, rejectKey?: strin
   const data = JSON.parse(JSON.stringify({ ...extra, id, revision: meta.value.revision, version: meta.value.version }))
   void send({ op, rejectKey, stamp: stamp.value, data })
 }
-function confirmFeedback() {
+async function confirmFeedback() {
   const data = sourcePayload()
   if (!data || duplicate.value || !suggestions.value?.writable) return
   const reject = action.value === 'false'
   const child = action.value === 'miss' ? 'manual-' + focus.value : chosen.value?.identity
-  if (reject && !window.confirm('确认记录误提，并移除本次草稿中这条预测及其拆分项？')) return
+  const source = suggestions.value
+  if (reject && !await actionPrompt.value?.ask('记录误提', '确认记录误提，并移除本次草稿中这条预测及其拆分项？', '记录并移除')) return
+  if (source !== suggestions.value || !ready.value) return
   submit('feedback', { ...data, sourceVersion: suggestions.value.sourceVersion, action: action.value,
     child: child || 'group-' + focus.value, focus: focus.value,
     fields: fields.value, reason: reason.value.trim(), activation: activation.value,
@@ -212,149 +216,154 @@ const ready = computed(() => !props.busy && !saving.value && !retry.value && rea
   (action.value !== 'correct' && action.value !== 'false' || chosen.value) &&
   (action.value === 'false' || corrected.value) && (action.value === 'special' || fields.value.length) &&
   (!fields.value.includes('activation') || activation.value))
-function recover() {
-  if (window.confirm('将保留损坏的原件并恢复上一版历史。最近一次修改可能丢失，旧证据须重新核实才会计票。继续恢复？')) {
+async function recover() {
+  if (await actionPrompt.value?.ask('恢复上版学习资料', '将保留损坏的原件并恢复上一版历史。最近一次修改可能丢失，旧证据须重新核实才会计票。继续恢复？', '恢复')) {
     submit('recover', { recovery: meta.value?.recovery })
   }
 }
+
+const actionPrompt = ref<InstanceType<typeof AdminActionPrompt>>()
 </script>
 <template>
   <section class="learning">
     <button type="button" class="secondary-btn" :aria-expanded="open" @click="open = !open">
       {{ open ? '收起学习复核' : '学习建议与复核' }}
     </button>
-    <div v-if="open">
-      <div class="actions">
-        <button type="button" :disabled="saving || panel === 'suggest'" @click="panel = 'suggest'">原文与纠正</button>
-        <button type="button" :disabled="saving || panel === 'batch'" @click="panel = 'batch'">批次复核与撤销</button>
-        <button type="button" :disabled="reading || saving" @click="retry = null; resetSelection(); load()">重新查询</button>
-        <span v-if="reading">查询中…</span>
-        <span v-else-if="meta">版本 {{ meta.version.slice(0, 10) }} · 仅作建议，不自动录入</span>
-      </div>
-      <p v-if="warning" class="form-error">{{ warning }}</p>
-      <p v-if="message" class="form-success">{{ message }}</p>
-      <p v-if="meta?.message">{{ meta.message }}</p>
-      <button v-if="meta?.recovery" type="button" :disabled="saving" @click="recover">恢复上版学习资料</button>
-      <button v-if="retry" type="button" :disabled="saving" @click="send(retry)">重试上一次学习操作</button>
-
-      <template v-if="panel === 'suggest'">
-        <p v-if="!item">抓取后可查看原文建议，历史清单可直接在批次复核中查看。</p>
-        <div v-else class="actions">
-          <select :value="item.slot" aria-label="学习来源" :disabled="saving"
-            @change="slot = ($event.target as HTMLSelectElement).value; start = -1">
-            <option v-for="i in items" :key="i.slot" :value="i.slot">{{ i.slotLabel }} · {{ i.title }}</option>
-          </select>
-          <select v-if="range" :value="range.start" aria-label="原文片段" :disabled="saving"
-            @change="start = Number(($event.target as HTMLSelectElement).value)">
-            <option v-for="r in ranges" :key="r.start" :value="r.start">{{ r.fragment }}</option>
-          </select>
-          <span v-else>没有可定位的原句，请先化简。</span>
+    <div v-if="open" class="editor-panel learning-host">
+      <AdminWorkDialog title="学习建议与复核" class="learning-dialog" :busy="saving" @close="open = false">
+        <div class="actions learning-nav">
+          <button type="button" :aria-pressed="panel === 'suggest'" :disabled="saving || panel === 'suggest'" @click="panel = 'suggest'">原文与纠正</button>
+          <button type="button" :aria-pressed="panel === 'batch'" :disabled="saving || panel === 'batch'" @click="panel = 'batch'">批次复核与撤销</button>
+          <button type="button" :disabled="reading || saving" @click="retry = null; resetSelection(); load()">重新查询</button>
+          <span v-if="reading">查询中…</span>
+          <span v-else-if="meta">版本 {{ meta.version.slice(0, 10) }} · 仅作建议，不自动录入</span>
         </div>
-        <template v-if="suggestions">
-          <p>{{ range?.fragment }}</p>
-          <details v-if="suggestions.numbers.length">
-            <summary>核对数字出处（{{ suggestions.numbers.length }}）</summary>
-            <span v-for="n in suggestions.numbers" :key="n.start">
-              {{ item?.rawText.slice(n.start, n.end) }} · {{ numberLabels[n.role] ?? n.role }}（位置 {{ n.start }}–{{ n.end }}）
-            </span>
-          </details>
-          <p v-for="issue in suggestions.warnings" :key="issue" class="form-error">{{ issue }}，需要单独核对。</p>
-          <p v-if="!suggestions.differences.length">尚无符合条件的字段建议。需至少两个独立来源支持同一关系。</p>
-          <p v-else>建议只适用于列出的字段。请对照原文核实受益范围、持续时间及限制。</p>
-          <details v-for="(d, i) in suggestions.differences" :key="i">
-            <summary>{{ suggestions.fields[d.field!] }} · {{ display(d.old) }} → {{ display(d.proposed) }}
-              · {{ d.state }} · {{ d.sources }} 个来源（已核实 {{ d.verified }}）</summary>
-            <p>{{ d.text }}（位置 {{ d.start }}–{{ d.end }}） · {{ d.reason }} · {{ d.version.slice(0, 10) }}</p>
-            <p v-for="(ex, n) in [...d.examples, ...d.counterexamples]" :key="n">
-              {{ ex.status }} · {{ ex.name }} · {{ ex.context }} · {{ evidenceText(ex) }}
-            </p>
-          </details>
-          <details v-if="suggestions.examples.length">
-            <summary>相似原文（{{ suggestions.examples.length }}）</summary>
-            <p v-for="(ex, i) in suggestions.examples" :key="i">
-              {{ ex.name }} · {{ ex.slot }} · {{ ex.status }} · {{ ex.context }} · {{ evidenceText(ex) }} · {{ ex.reason }}
-            </p>
-          </details>
-          <p v-if="duplicate" class="form-error">当前片段有无法区分的重复项，仅可查看。请先核对原文和子项。</p>
-          <fieldset v-if="suggestions.writable && !duplicate" :disabled="saving || busy || !!retry">
-            <legend>只确认本次核实的字段，普通保存不会学习</legend>
-            <div class="actions">
-              <select v-model="action" aria-label="反馈类型">
-                <option v-for="key in ['correct', 'miss', 'false', 'special']" :key="key" :value="key">{{ actionLabels[key] }}</option>
-              </select>
-              <select v-if="action !== 'miss'" v-model="original" aria-label="原预测">
-                <option value="">选择原预测</option>
-                <option v-for="row in sourceRows" :key="row.key" :value="row.key">{{ title(row.prediction) }}</option>
-              </select>
-              <select v-if="action !== 'false'" v-model="focus" aria-label="草稿效果">
-                <option value="">选择关联的草稿效果</option>
-                <option v-for="effect in available" :key="effect.id" :value="effect.id">{{ title(effect) }}</option>
-              </select>
-            </div>
-            <p v-if="action === 'miss' && !available.length">可先到阶段二手工补录，再返回此处关联原句。</p>
-            <div v-if="action !== 'special'" class="actions">
-              <label v-for="[key, label] in relevantFields" :key="key">
-                <input v-model="fields" type="checkbox" :value="key" />{{ label }}
-                <template v-if="key !== 'activation'">{{ display(read(chosen?.prediction, key)) }} → {{ display(read(corrected, key)) }}</template>
-              </label>
-              <select v-if="fields.includes('activation')" v-model="activation" aria-label="触发条件">
-                <option value="">选择触发条件</option><option value="full">满层</option>
-                <option value="perStack">每层</option><option value="trigger">招式触发</option>
-              </select>
-            </div>
-            <div v-if="action !== 'false' && available.length > 1" class="actions">关联其他子项
-              <label v-for="e in available.filter((v) => v.id !== focus)" :key="e.id">
-                <input v-model="related" type="checkbox" :value="e.id" />{{ title(e) }}
-              </label>
-            </div>
-            <textarea v-model="reason" rows="2" maxlength="500" placeholder="核实依据、错误原因或特殊处理的整体结算方式" />
-            <button type="button" class="secondary-btn" :disabled="!ready" @click="confirmFeedback">{{ actionLabels[action] }}</button>
-          </fieldset>
-        </template>
-      </template>
+        <p v-if="warning" class="form-error">{{ warning }}</p>
+        <p v-if="message" class="form-success">{{ message }}</p>
+        <p v-if="meta?.message">{{ meta.message }}</p>
+        <button v-if="meta?.recovery" type="button" :disabled="saving" @click="recover">恢复上版学习资料</button>
+        <button v-if="retry" type="button" :disabled="saving" @click="send(retry)">重试上一次学习操作</button>
 
-      <template v-if="panel === 'batch' && batch">
-        <div class="actions">
-          <select v-model="entryKey" aria-label="复核项目">
-            <option v-for="e in batch.entries" :key="e.key" :value="e.key">
-              {{ blind ? '待盲评' : e.review?.verdict || '待核' }} · {{ blind ? '' : e.reason }} · {{ batch.fields[e.field ?? ''] }} {{ e.scope?.[1] }} · {{ e.affected }} 个对象
-            </option>
-          </select>
-          <label><input v-model="blind" type="checkbox" />先隐藏预测</label>
-        </div>
-        <NanokaBuffValidation v-if="batch.cards" :batch="batch" :entry-key="entryKey" :blind="blind"
-          :busy="saving || busy || !!retry" @send="(op, input) => submit(op, input)" />
-        <div v-if="entry">
-          <p>{{ entry.reason }} · {{ entry.sources }} 个来源 · {{ entry.version.slice(0, 10) }}</p>
-          <p v-if="!blind && entry.field">{{ batch.fields[entry.field] }} · {{ entry.alternatives?.join(' / ') }}
-            · 适用范围 {{ entry.scope?.filter(Boolean).join(' · ') }}</p>
-          <p v-for="(ex, i) in entry.examples" :key="i">{{ ex.name }} · {{ ex.slot }} · {{ ex.context }}
-            <span v-if="!blind">{{ evidenceText(ex) }} · {{ ex.reason }}</span>
-          </p>
-          <p v-for="(ex, i) in entry.counterexamples" :key="'c' + i" class="form-error">
-            反例 · {{ ex.name }} · {{ ex.context }} <span v-if="!blind">{{ evidenceText(ex) }} · {{ ex.reason }}</span>
-          </p>
-          <p v-if="entry.review">{{ entry.review.verdict }} · {{ entry.review.reason }}</p>
-          <div v-if="batch.writable && !blind" class="actions">
-            <select v-model="verdict" aria-label="复核结论">
-              <option v-for="v in ['暂缓', '通过', '缩小范围', '旧标签疑点', '特殊处理']" :key="v">{{ v }}</option>
+        <template v-if="panel === 'suggest'">
+          <p v-if="!item">抓取后可查看原文建议，历史清单可直接在批次复核中查看。</p>
+          <div v-else class="actions">
+            <select :value="item.slot" aria-label="学习来源" :disabled="saving"
+              @change="slot = ($event.target as HTMLSelectElement).value; start = -1">
+              <option v-for="i in items" :key="i.slot" :value="i.slot">{{ i.slotLabel }} · {{ i.title }}</option>
             </select>
-            <input v-model="reason" maxlength="500" placeholder="复核依据" />
-            <button type="button" :disabled="saving || !!retry || !reason.trim()"
-              @click="submit('review', { target: entry.key, ruleVersion: entry.version, verdict, reason })">记录结论</button>
+            <select v-if="range" :value="range.start" aria-label="原文片段" :disabled="saving"
+              @change="start = Number(($event.target as HTMLSelectElement).value)">
+              <option v-for="r in ranges" :key="r.start" :value="r.start">{{ r.fragment }}</option>
+            </select>
+            <span v-else>没有可定位的原句，请先化简。</span>
           </div>
-        </div>
-        <details>
-          <summary>反馈与复核记录（{{ batch.history.length }}）</summary>
-          <p v-for="e in batch.history" :key="e.id">
-            {{ e.archived ? '仅存档 · ' : '' }}{{ actionLabels[e.action] }} {{ actionLabels[e.mode ?? ''] }} {{ e.name }} · {{ e.slot }} {{ e.fragment }}
-            {{ e.fields?.map((f) => batch?.fields[f] ?? f).join('、') }} {{ e.verdict }} {{ e.reason }} · {{ e.time }}
-            <button v-if="e.active && batch.writable" type="button" :disabled="saving || !!retry"
-              @click="submit('revoke', { target: e.id })">撤销证据</button>
-          </p>
-        </details>
-      </template>
+          <template v-if="suggestions">
+            <p>{{ range?.fragment }}</p>
+            <details v-if="suggestions.numbers.length">
+              <summary>核对数字出处（{{ suggestions.numbers.length }}）</summary>
+              <span v-for="n in suggestions.numbers" :key="n.start">
+                {{ item?.rawText.slice(n.start, n.end) }} · {{ numberLabels[n.role] ?? n.role }}（位置 {{ n.start }}–{{ n.end }}）
+              </span>
+            </details>
+            <p v-for="issue in suggestions.warnings" :key="issue" class="form-error">{{ issue }}，需要单独核对。</p>
+            <p v-if="!suggestions.differences.length">尚无符合条件的字段建议。需至少两个独立来源支持同一关系。</p>
+            <p v-else>建议只适用于列出的字段。请对照原文核实受益范围、持续时间及限制。</p>
+            <details v-for="(d, i) in suggestions.differences" :key="i">
+              <summary>{{ suggestions.fields[d.field!] }} · {{ display(d.old) }} → {{ display(d.proposed) }}
+                · {{ d.state }} · {{ d.sources }} 个来源（已核实 {{ d.verified }}）</summary>
+              <p>{{ d.text }}（位置 {{ d.start }}–{{ d.end }}） · {{ d.reason }} · {{ d.version.slice(0, 10) }}</p>
+              <p v-for="(ex, n) in [...d.examples, ...d.counterexamples]" :key="n">
+                {{ ex.status }} · {{ ex.name }} · {{ ex.context }} · {{ evidenceText(ex) }}
+              </p>
+            </details>
+            <details v-if="suggestions.examples.length">
+              <summary>相似原文（{{ suggestions.examples.length }}）</summary>
+              <p v-for="(ex, i) in suggestions.examples" :key="i">
+                {{ ex.name }} · {{ ex.slot }} · {{ ex.status }} · {{ ex.context }} · {{ evidenceText(ex) }} · {{ ex.reason }}
+              </p>
+            </details>
+            <p v-if="duplicate" class="form-error">当前片段有无法区分的重复项，仅可查看。请先核对原文和子项。</p>
+            <fieldset v-if="suggestions.writable && !duplicate" :disabled="saving || busy || !!retry">
+              <legend>只确认本次核实的字段，普通保存不会学习</legend>
+              <div class="actions">
+                <select v-model="action" aria-label="反馈类型">
+                  <option v-for="key in ['correct', 'miss', 'false', 'special']" :key="key" :value="key">{{ actionLabels[key] }}</option>
+                </select>
+                <select v-if="action !== 'miss'" v-model="original" aria-label="原预测">
+                  <option value="">选择原预测</option>
+                  <option v-for="row in sourceRows" :key="row.key" :value="row.key">{{ title(row.prediction) }}</option>
+                </select>
+                <select v-if="action !== 'false'" v-model="focus" aria-label="草稿效果">
+                  <option value="">选择关联的草稿效果</option>
+                  <option v-for="effect in available" :key="effect.id" :value="effect.id">{{ title(effect) }}</option>
+                </select>
+              </div>
+              <p v-if="action === 'miss' && !available.length">可先到阶段二手工补录，再返回此处关联原句。</p>
+              <div v-if="action !== 'special'" class="actions">
+                <label v-for="[key, label] in relevantFields" :key="key">
+                  <input v-model="fields" type="checkbox" :value="key" />{{ label }}
+                  <template v-if="key !== 'activation'">{{ display(read(chosen?.prediction, key)) }} → {{ display(read(corrected, key)) }}</template>
+                </label>
+                <select v-if="fields.includes('activation')" v-model="activation" aria-label="触发条件">
+                  <option value="">选择触发条件</option><option value="full">满层</option>
+                  <option value="perStack">每层</option><option value="trigger">招式触发</option>
+                </select>
+              </div>
+              <div v-if="action !== 'false' && available.length > 1" class="actions">关联其他子项
+                <label v-for="e in available.filter((v) => v.id !== focus)" :key="e.id">
+                  <input v-model="related" type="checkbox" :value="e.id" />{{ title(e) }}
+                </label>
+              </div>
+              <textarea v-model="reason" rows="2" maxlength="500" placeholder="核实依据、错误原因或特殊处理的整体结算方式" />
+              <button type="button" class="secondary-btn" :disabled="!ready" @click="confirmFeedback">{{ actionLabels[action] }}</button>
+            </fieldset>
+          </template>
+        </template>
+
+        <template v-if="panel === 'batch' && batch">
+          <div class="actions">
+            <select v-model="entryKey" aria-label="复核项目">
+              <option v-for="e in batch.entries" :key="e.key" :value="e.key">
+                {{ blind ? '待盲评' : e.review?.verdict || '待核' }} · {{ blind ? '' : e.reason }} · {{ batch.fields[e.field ?? ''] }} {{ e.scope?.[1] }} · {{ e.affected }} 个对象
+              </option>
+            </select>
+            <label><input v-model="blind" type="checkbox" />先隐藏预测</label>
+          </div>
+          <NanokaBuffValidation v-if="batch.cards" :batch="batch" :entry-key="entryKey" :blind="blind"
+            :busy="saving || busy || !!retry" @send="(op, input) => submit(op, input)" />
+          <div v-if="entry">
+            <p>{{ entry.reason }} · {{ entry.sources }} 个来源 · {{ entry.version.slice(0, 10) }}</p>
+            <p v-if="!blind && entry.field">{{ batch.fields[entry.field] }} · {{ entry.alternatives?.join(' / ') }}
+              · 适用范围 {{ entry.scope?.filter(Boolean).join(' · ') }}</p>
+            <p v-for="(ex, i) in entry.examples" :key="i">{{ ex.name }} · {{ ex.slot }} · {{ ex.context }}
+              <span v-if="!blind">{{ evidenceText(ex) }} · {{ ex.reason }}</span>
+            </p>
+            <p v-for="(ex, i) in entry.counterexamples" :key="'c' + i" class="form-error">
+              反例 · {{ ex.name }} · {{ ex.context }} <span v-if="!blind">{{ evidenceText(ex) }} · {{ ex.reason }}</span>
+            </p>
+            <p v-if="entry.review">{{ entry.review.verdict }} · {{ entry.review.reason }}</p>
+            <div v-if="batch.writable && !blind" class="actions">
+              <select v-model="verdict" aria-label="复核结论">
+                <option v-for="v in ['暂缓', '通过', '缩小范围', '旧标签疑点', '特殊处理']" :key="v">{{ v }}</option>
+              </select>
+              <input v-model="reason" maxlength="500" placeholder="复核依据" />
+              <button type="button" :disabled="saving || !!retry || !reason.trim()"
+                @click="submit('review', { target: entry.key, ruleVersion: entry.version, verdict, reason })">记录结论</button>
+            </div>
+          </div>
+          <details>
+            <summary>反馈与复核记录（{{ batch.history.length }}）</summary>
+            <p v-for="e in batch.history" :key="e.id">
+              {{ e.archived ? '仅存档 · ' : '' }}{{ actionLabels[e.action] }} {{ actionLabels[e.mode ?? ''] }} {{ e.name }} · {{ e.slot }} {{ e.fragment }}
+              {{ e.fields?.map((f) => batch?.fields[f] ?? f).join('、') }} {{ e.verdict }} {{ e.reason }} · {{ e.time }}
+              <button v-if="e.active && batch.writable" type="button" :disabled="saving || !!retry"
+                @click="submit('revoke', { target: e.id })">撤销证据</button>
+            </p>
+          </details>
+        </template>
+      </AdminWorkDialog>
     </div>
+    <AdminActionPrompt ref="actionPrompt" />
   </section>
 </template>
 

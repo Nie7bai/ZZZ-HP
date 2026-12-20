@@ -178,6 +178,7 @@ function applyPickedTarget(target: string) {
       <div class="entry-fields--target entry-skill-targets">
         <span>招式</span>
         <AdminBuffSkillTargets
+          :compact="showAdminExtras"
           :targets="targets.skillTargets"
           :pending-review="targets.skillTargetsPendingReview"
           :disabled="disabled"

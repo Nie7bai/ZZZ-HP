@@ -1,8 +1,6 @@
 .calculator-admin .data-split {
   display: grid; grid-template-rows: minmax(0,1fr); grid-template-columns: minmax(0,1.28fr) minmax(0,1fr); gap: var(--gap);
 }
-.calculator-admin .data-split .admin-sheet { display: flex; flex-direction: column; min-width: 0; min-height: 0 }
-.calculator-admin .data-split .admin-card-title h2 { margin: 0; font-size: 18px; font-weight: 850; white-space: nowrap }
 .calculator-admin .data-split .admin-card-title :is(small,label) { color: var(--yellow); font-size: 14px; font-style: normal; margin-left: auto }
 .calculator-admin .data-split .admin-card-title label { display: flex; flex: none; align-items: center; gap: 10px; color: white; white-space: nowrap }
 .calculator-admin .data-split .admin-card-title .field-input { width: auto; min-width: 142px }
@@ -59,9 +57,8 @@
 .calculator-admin .transfer .error-list { color: var(--warning) }
 .calculator-admin .nanoka-panel > .io-actions button:nth-child(2) { min-width: 166px }
 .calculator-admin .nanoka-panel .collection-body { grid-template-columns: minmax(314px,32%) minmax(0,1fr) }
-.calculator-admin .nanoka-panel .list-heading { padding: 12px var(--gap); gap: 8px; flex-direction: column; align-items: stretch; border-bottom: 1px solid var(--line) }
 .calculator-admin .nanoka-panel .list-heading .collection-search { width: 100%; flex: none; max-width: none }
-.calculator-admin .nanoka-panel :is(.collect-body,.review-body) { overflow: auto; flex: 1; padding: var(--gap); min-height: 0; overflow-wrap: anywhere }
+.calculator-admin .nanoka-panel :is(.collect-body,.review-body) { overflow: auto; flex: 1; padding: var(--gap); min-height: 0; overflow-wrap: anywhere; scrollbar-gutter: stable; scrollbar-width: thin; overscroll-behavior: contain }
 .calculator-admin .nanoka-panel .collect-list { max-height: none; overflow: visible }
 .calculator-admin .nanoka-panel .collect-row { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 5px 10px; padding: 10px; border-radius: 10px; font-size: 14px }
 .calculator-admin .nanoka-panel .collect-row:has(.collect-head input:checked) { border-color: #d5a400; background: var(--mark) }
@@ -75,23 +72,107 @@
 .calculator-admin .nanoka-panel .legend li + li { margin-top: 8px }
 .calculator-admin .nanoka-panel .empty-hint { padding: 16px 0 }
 .calculator-admin .nanoka-panel .skill-review-row { padding: 10px; border-color: var(--line); font-size: 14px }
-.calculator-admin .nanoka-panel .review-body .picker-toolbar { align-items: center; background: var(--wash); padding: 10px; border-radius: 12px }
 .calculator-admin .nanoka-panel .review-body .entry-title { font-size: 16px; font-weight: 800 }
-.calculator-admin .nanoka-panel .review-body .field-row { min-height: 38px; font-size: 14px }
+.calculator-admin .nanoka-panel .review-body { container: candidate-review / inline-size }
+.calculator-admin .nanoka-panel .review-body .field-row {
+  grid-template-columns: 16px minmax(0,1fr) minmax(0,.85fr) auto;
+  min-height: 38px; font-size: 14px; background: var(--wash);
+}
+.calculator-admin .nanoka-panel .review-body .field-row.whole-entry-field { grid-template-columns: minmax(0,1fr) minmax(0,.85fr) auto }
+.calculator-admin .nanoka-panel .field-row .field-label { color: var(--ink); flex-wrap: wrap; gap: 2px 8px }
+.calculator-admin .nanoka-panel .field-row .field-values { color: var(--ink); white-space: normal; text-align: right; font-size: 14px; overflow-wrap: anywhere }
+.calculator-admin .nanoka-panel .review-body :is(.group-hint,.field-code) { font-size: 13px; color: var(--sub); opacity: 1 }
+.calculator-admin .nanoka-panel .review-body .field-status { justify-self: end; border: 0; background: var(--paper); color: var(--sub); font-size: 13px }
+.calculator-admin .nanoka-panel .review-body .field-status:is(.status-fill,.status-insert) { background: var(--index-active); color: var(--index-ink) }
+.calculator-admin .nanoka-panel .review-body .field-status:is(.status-conflict,.status-stale,.status-exists) { background: color-mix(in srgb,var(--warning) 11%,var(--paper)); color: var(--warning) }
+@container candidate-review (max-width: 500px) {
+  .calculator-admin .nanoka-panel .review-body .field-row { grid-template-columns: 16px minmax(0,1fr) auto; gap: 4px 7px; padding-block: 8px }
+  .calculator-admin .nanoka-panel .review-body .field-row.whole-entry-field { grid-template-columns: minmax(0,1fr) auto }
+  .calculator-admin .nanoka-panel .field-row .field-values { grid-column: -3; grid-row: 2; text-align: left }
+  .calculator-admin .nanoka-panel .field-row .field-status { grid-column: -2; grid-row: 1 / 3 }
+  .calculator-admin .nanoka-panel .skill-review-row { grid-template-columns: minmax(0,1fr) auto; gap: 5px 10px }
+  .calculator-admin .nanoka-panel .skill-review-row .skill-multiplier { grid-column: 1/-1; text-align: left }
+}
 .calculator-admin .nanoka-panel .review-body .field-row:has(input:checked) { background: var(--mark) }
 .calculator-admin .nanoka-panel .admin-dialog-body .doc-textarea { padding: 12px; min-height: 230px; border: 1px solid var(--line); background: var(--field); color: var(--ink) }
-@media(max-width: 1160px) {
+
+.calculator-admin .pair-switch { display: none }
+.calculator-admin .import-export-panel .selection-count { min-width: 130px; font-variant-numeric: tabular-nums }
+.calculator-admin .transfer .current-note { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.calculator-admin .transfer .inline-link {
+  display: inline-flex; gap: 4px; padding: 4px; font-weight: 800; background: none; color: var(--index-ink); align-items: center; border: 0;
+}
+.calculator-admin .transfer .inline-link:enabled:hover { text-decoration: underline }
+.calculator-admin .transfer .pick-list { scrollbar-width: thin; overscroll-behavior: contain }
+.calculator-admin .pick-item > svg { flex: none; color: var(--sub) }
+.calculator-admin .transfer .io-actions small { color: var(--sub); margin-right: auto; font-size: 14px; white-space: nowrap }
+.calculator-admin .transfer .export-scope { overflow: auto; padding: var(--gap); flex: 1; line-height: 1.75 }
+.calculator-admin .export-scope > svg { padding: 6px; background: var(--accent); color: #161719; border-radius: 50%; vertical-align: middle; margin-right: 10px }
+.calculator-admin .export-scope > strong { font-size: 19px; font-weight: 900; vertical-align: middle }
+.calculator-admin .export-scope p { color: var(--sub); margin-block: 14px }
+.calculator-admin .transfer .preview-list { display: grid; gap: 8px; padding: 0; grid-template-columns: repeat(auto-fit,minmax(min(195px,100%),1fr)) }
+.calculator-admin .preview-list li { display: flex; justify-content: space-between; padding: 9px 13px; background: var(--wash); border-radius: 10px; gap: 6px }
+.calculator-admin .preview-list li strong { font-weight: 850; margin: 0; color: var(--index-ink); white-space: nowrap }
+.calculator-admin .transfer .file-choice { padding: 0 0 12px; border-bottom: 1px solid var(--line) }
+.calculator-admin .transfer .import-body { scrollbar-gutter: stable; scrollbar-width: thin }
+.calculator-admin .transfer .import-result { overflow-wrap: anywhere }
+.calculator-admin .selection-dialog .admin-dialog-body { display: flex; flex-direction: column; padding: 0; height: min(580px,68dvh) }
+.calculator-admin .selection-scroll h3 { position: sticky; top: 0; display: block; background: var(--wash); color: var(--ink); font-weight: 850; padding: 9px var(--gap); margin: 0; font-size: 16px }
+.calculator-admin .selection-dialog :is(.selection-line,footer) { display: flex; align-items: center; justify-content: space-between; padding: 12px var(--gap); gap: 15px }
+.calculator-admin .selection-dialog .selection-line { border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.calculator-admin .selection-line > span { font-weight: 750 }
+.calculator-admin .selection-line small { display: block; color: var(--sub); font-size: 13px }
+.calculator-admin .selection-dialog footer { border-top: 1px solid var(--line); background: var(--wash) }
+.calculator-admin .selection-dialog .empty-hint { text-align: center; margin: 24px 0 }
+
+/* 采集和写入分栏，核对工具与提交按钮不随候选滚动。 */
+.calculator-admin .nanoka-panel :is(.list-heading,.review-tools) {
+  display: flex; flex: none; align-items: center; padding: 10px var(--gap); gap: 8px;
+  height: var(--index-tools); border-bottom: 1px solid var(--line); background: var(--wash);
+}
+.calculator-admin .review-tools select { flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap }
+.calculator-admin .nanoka-panel .review-body .located { outline: 2px solid #d6a500; outline-offset: 2px; scroll-margin-block: 10px }
+.calculator-admin .nanoka-panel .collect-list { margin-top: 8px; gap: 8px }
+.calculator-admin .nanoka-panel .collect-row { color: var(--ink); border-color: var(--line); padding: 11px; gap: 6px; background: var(--field) }
+.calculator-admin .nanoka-panel .collect-row .collect-head { flex: 1 1 auto; gap: 8px; min-width: 0; align-items: center }
+.calculator-admin .nanoka-panel .collect-title { font-size: 15px; color: var(--ink) }
+.calculator-admin .nanoka-panel .collect-meta { order: 2; color: var(--sub); opacity: 1 }
+.calculator-admin .nanoka-panel :is(.collect-status,.entry-tag,.empty-skill-badge,.field-status) { padding: 2px 8px; font-size: 12px; font-weight: 750; border-radius: 14px }
+.calculator-admin .nanoka-panel .review-body :is(.entry-row,.skill-review-group) { padding: 13px; border: 1px solid var(--line); border-radius: 13px; background: var(--field) }
+.calculator-admin .nanoka-panel .group-header h4,.calculator-admin .nanoka-panel .skill-review-group :is(h3,h4) { margin: 0; font-weight: 850; font-size: 17px }
+.calculator-admin .nanoka-panel .skill-review-row:has(input:checked) { background: var(--mark) }
+.calculator-admin .nanoka-panel .review-body .skill-review-definition { font-size: 13px; color: var(--sub); opacity: 1 }
+.calculator-admin .nanoka-panel .stat-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(94px,1fr)); gap: 9px }
+.calculator-admin .nanoka-panel .stat-card { background: var(--wash); padding: 12px; border-radius: 12px; border: none }
+.calculator-admin .nanoka-panel .stat-value { font-size: 21px; font-weight: 900; color: var(--ink) }
+.calculator-admin .nanoka-panel .stat-label { font-size: 13px; color: var(--sub); opacity: 1 }
+.calculator-admin .nanoka-panel .admin-dialog-body .io-actions { margin-block: 12px }
+.calculator-admin .nanoka-panel .admin-dialog-body .legend { padding-left: 18px }
+.calculator-admin .nanoka-panel .skill-pending-controls select { background: var(--field); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; min-width: 0; max-width: 100%; padding: 6px 11px }
+@media(max-width: 1240px) {
   .calculator-admin .transfer .picker-toolbar .search-input { flex-basis: 100% }
   .calculator-admin .transfer .picker-toolbar .compact { padding-inline: 8px; font-size: 13px }
   .calculator-admin .data-split .apply-toolbar .io-hint { font-size: 12px }
+  .calculator-admin .nanoka-panel .review-tools .secondary-btn { padding-inline: 8px; font-size: 13px }
+}
+@media(max-width: 1010px) {
+  .calculator-admin .nanoka-panel .collection-body { grid-template-columns: minmax(245px,34%) minmax(0,1fr) }
+  .calculator-admin .transfer .io-actions small { display: none }
 }
 @media(max-width: 780px) {
-  .calculator-admin .editor-panel .data-split {
-    grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(390px,65vh) minmax(390px,68vh);
-    overflow: auto; padding-bottom: 6px; align-content: start;
-  }
-  .calculator-admin .nanoka-panel .collection-body { grid-template-rows: minmax(260px,38vh) minmax(390px,68vh) }
+  .calculator-admin .pair-switch { display: flex; flex: none; background: #1a1b1d; padding: 4px 10px 8px; gap: 8px }
+  .calculator-admin .pair-switch button { flex: 1; font-size: 14px; font-weight: 800; padding: 6px; color: white; border: 1px solid #ffffff45; border-radius: 20px; background: #27282a }
+  .calculator-admin .pair-switch button[aria-pressed=true] { background: var(--accent); color: #141517; border-color: #121315 }
+  .calculator-admin .editor-panel .data-split { grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr) }
+  .calculator-admin .data-split:not(.second-pane) > section:nth-child(2),
+  .calculator-admin .data-split.second-pane > section:first-child { display: none }
   .calculator-admin .transfer .picker-toolbar .compact { font-size: 12px; padding-inline: 6px }
-  .calculator-admin .nanoka-panel .apply-toolbar { flex-wrap: wrap }
-  .calculator-admin .data-split .admin-card-title { gap: 7px; min-height: 46px }
+  .calculator-admin .transfer .current-note { font-size: 12px }
+  .calculator-admin .nanoka-panel .apply-toolbar { gap: 4px }
+  .calculator-admin .data-split .admin-card-title label { gap: 4px }
+  .calculator-admin .data-split .admin-card-title .field-input { min-width: 0; width: 124px }
+}
+@media(max-width: 470px) {
+  .calculator-admin .nanoka-panel .review-tools { height: 90px; flex-wrap: wrap; gap: 5px; padding-block: 7px }
+  .calculator-admin .nanoka-panel .review-tools select { flex-basis: 100% }
 }

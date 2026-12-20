@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdminWorkDialog from './AdminWorkDialog.vue'
 import AdminPageHeading from './AdminPageHeading.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import { computed, onMounted, ref } from 'vue'
@@ -76,7 +77,7 @@ const SNAPSHOT_KEYS = Object.keys(TYPE_LABELS) as SnapshotKey[]
  * 2. 写入是**整份替换同名方案**，不是按 id 增量。
  *
  * 声明成字面量（而不是 `: SnapshotKey`）是必要的：各处的
- * `if (key === AFFIX_PRESET_KEY) …continue` 靠它把 key 收窄成其余 9 类的数组类型，
+ * `if (key === AFFIX_PRESET_KEY) …continue` 靠它把 key 收窄成其余各类的数组类型，
  * 否则 `snapshot[key].filter(...)` 这类访问过不了类型检查。
  */
 const AFFIX_PRESET_KEY = 'affixPresets' as const
@@ -84,6 +85,8 @@ const AFFIX_PRESET_KEY = 'affixPresets' as const
 /** 快照 `kind` 标记，与后端 / `scripts/export-affix-preset.mjs` 同值 */
 const AFFIX_PRESET_KIND = 'zzz-hp-affix-preset'
 
+const showSelection = ref(false)
+const mobileSide = ref<'export' | 'import'>('export')
 const exportScope = ref<ExportScope>('picked')
 const pickType = ref<SnapshotKey>('agents')
 const pickQuery = ref('')
@@ -98,7 +101,7 @@ const selectedIds = ref<Record<SnapshotKey, string[]>>({
   affixPresets: [],
 })
 
-/** 词条库的方案清单（供自选 picker 列行）；拉不到就空着，不影响其他 9 类 */
+/** 词条库的方案清单（供自选 picker 列行）；拉不到就空着，不影响其他分类 */
 const affixSchemeRows = ref<AffixPresetSchemeDoc[]>([])
 
 onMounted(async () => {
@@ -212,6 +215,17 @@ const selectedUnit = computed(() =>
     : '条',
 )
 
+const selectedRows = computed(() => SNAPSHOT_KEYS.map(key => {
+  const catalog = new Map(pickLists.value[key].map(item => [item.id, item]))
+  return {
+    key, title: TYPE_LABELS[key],
+    items: selectedIds.value[key].map(id => catalog.get(id) ?? { id, title: id, hint: '此条目已不在当前列表' }),
+  }
+}).filter(group => group.items.length))
+
+function unpick(key: SnapshotKey, id: string) {
+  selectedIds.value[key] = selectedIds.value[key].filter(item => item !== id)
+}
 function isPicked(id: string) {
   return selectedIds.value[pickType.value].includes(id)
 }
@@ -238,6 +252,7 @@ function clearAllPicked() {
 }
 
 function openPickedType(key: SnapshotKey) {
+  mobileSide.value = 'export'
   exportScope.value = 'picked'
   pickType.value = key
   pickQuery.value = ''
@@ -381,6 +396,7 @@ async function onFileChosen(event: Event) {
   pendingPreview.value = []
   try {
     const text = await file.text()
+    if (pendingFile.value !== file) return
     const raw = JSON.parse(text.replace(/^\uFEFF/, '')) as Record<string, unknown>
     const data = (raw.data && typeof raw.data === 'object' ? raw.data : raw) as Record<string, unknown>
     pendingPreview.value = SNAPSHOT_KEYS.map((key) => ({
@@ -405,10 +421,11 @@ async function onFileChosen(event: Event) {
     }
     messageKind.value = 'ok'
     message.value =
-      previewCount(data, AFFIX_PRESET_KEY) > 0
+      previewCount(data, AFFIX_PRESET_KEY) > 0 || Array.isArray(data.schemes) || Array.isArray(data.entries) || Array.isArray(data.groups)
         ? `已读取 ${file.name}，确认后写入数据库（词条库按方案整份替换，其余按 ID 更新、不删除未出现的条目）`
         : `已读取 ${file.name}，确认后写入数据库（按 ID 更新，不删除未出现的条目）`
   } catch (err) {
+    if (pendingFile.value !== file) return
     pendingFile.value = null
     pendingPreview.value = []
     messageKind.value = 'err'
@@ -417,6 +434,7 @@ async function onFileChosen(event: Event) {
 }
 
 function cancelPending() {
+  message.value = ''
   pendingFile.value = null
   pendingPreview.value = []
 }
@@ -490,7 +508,11 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
   <section class="editor-panel import-export-panel">
     <AdminPageHeading title="增益导入 / 导出" icon="swap"
       description="完整快照从数据库读取。选择上方分类可切换到自选导出，勾选的条目会跨分类保留。">
-      <template #actions><span class="admin-readonly">已选 {{ selectedCount }} {{ selectedUnit }}</span></template>
+      <template #actions>
+        <button type="button" class="secondary-btn selection-count" :disabled="!selectedCount" @click="showSelection = true">
+          已选清单 · {{ selectedCount }} {{ selectedUnit }}
+        </button>
+      </template>
     </AdminPageHeading>
 
     <div class="admin-tools count-grid" aria-label="选择导出分类">
@@ -509,10 +531,14 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
       </button>
     </div>
 
-    <div class="admin-page-body data-split transfer">
+    <nav class="pair-switch" aria-label="数据操作">
+      <button type="button" :aria-pressed="mobileSide === 'export'" @click="mobileSide = 'export'">导出</button>
+      <button type="button" :aria-pressed="mobileSide === 'import'" @click="mobileSide = 'import'">导入{{ pendingFile ? ' · 已选文件' : '' }}</button>
+    </nav>
+    <div class="admin-page-body data-split transfer" :class="{ 'second-pane': mobileSide === 'import' }">
       <section class="admin-sheet io-card export-card">
         <header class="admin-card-title">
-          <ArcadeIcon name="list" /><h2>导出</h2>
+          <ArcadeIcon name="list" /><h2>{{ exportScope === 'picked' ? TYPE_LABELS[pickType] : '数据导出' }}</h2>
           <label>范围
             <select v-model="exportScope" class="field-input">
               <option value="picked">自选若干条</option>
@@ -535,15 +561,14 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
             <button type="button" class="secondary-btn compact" @click="clearCurrentType">清空此类</button>
             <button type="button" class="secondary-btn compact" @click="clearAllPicked">清空全部</button>
           </div>
-          <p class="current-note">
-            {{
-              selectedCount
-                ? `已选 ${selectedCount} 条（${selectedSummary}）`
-                : `未勾选。点选上方分类后勾选要导出的${TYPE_LABELS[pickType]}。`
-            }}
-          </p>
+          <div class="current-note">
+            <span>筛选 {{ filteredPickRows.length }} 项 · 本类已选 {{ selectedIds[pickType].length }}</span>
+            <button type="button" class="inline-link" :disabled="!selectedCount"
+              :title="selectedSummary" @click="showSelection = true">查看已选清单 <ArcadeIcon name="upRight" :size="14" /></button>
+          </div>
           <div :key="pickType" class="pick-list">
             <label v-for="row in filteredPickRows" :key="row.id" class="pick-item">
+              <ArcadeIcon :name="pickType === 'skills' || pickType === 'skillGroups' ? 'flow' : pickType === 'agents' ? 'team' : 'book'" :size="18" />
               <input type="checkbox" :checked="isPicked(row.id)" @change="togglePicked(row.id)" />
               <span class="pick-text">
                 <span class="pick-title">{{ row.title }}</span>
@@ -553,13 +578,19 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
             <p v-if="!filteredPickRows.length" class="empty-hint">没有匹配的条目</p>
           </div>
         </div>
-        <div v-else class="data-empty">
+        <div v-else class="export-scope">
           <ArcadeIcon name="book" :size="34" />
           <strong>{{ exportScope === 'all' ? '完整快照' : '全部' + TYPE_LABELS[exportScope] }}</strong>
-          <p>将从数据库读取并导出 JSON。切回自选时保留已勾选的条目。</p>
+          <p>导出时从数据库读取最新数据。以下为当前页面的参考数量，切回自选保留先前勾选。</p>
+          <ul class="preview-list">
+            <li v-for="row in counts.filter(row => exportScope === 'all' || row.key === exportScope)" :key="row.key">
+              {{ row.label }}<strong>{{ row.count }} {{ row.key === AFFIX_PRESET_KEY ? '套' : '条' }}</strong>
+            </li>
+          </ul>
         </div>
 
         <div class="io-actions">
+          <small>{{ exportScope === 'picked' ? '跨分类保留勾选' : '按范围导出' }}</small>
           <button
             type="button"
             class="primary-btn"
@@ -579,13 +610,6 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
       <section class="admin-sheet io-card import-card">
         <header class="admin-card-title"><ArcadeIcon name="folder" /><h2>导入</h2></header>
         <div class="import-body">
-          <p class="io-hint">支持完整快照、某一类数组或单条增益对象。导入前请先备份。</p>
-          <div class="import-rules">
-            <strong>按 ID 新增或覆盖</strong>
-            <p>角色、音擎等数据保留文件中未包含的条目。</p>
-            <strong>词条库按方案整份替换</strong>
-            <p>同名方案会被覆盖，其他方案保持不变。</p>
-          </div>
           <input
             ref="fileInputRef"
             class="hidden-input"
@@ -593,15 +617,28 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
             accept="application/json,.json"
             @change="onFileChosen"
           />
-          <div class="file-choice">
+          <div class="file-choice" :class="{ ready: pendingFile }">
+            <ArcadeIcon name="folder" :size="26" />
             <button type="button" class="secondary-btn" :disabled="importing" @click="openFilePicker">
               选择 JSON 文件
             </button>
             <span :title="pendingFile?.name">{{ pendingFile?.name || '尚未选择文件' }}</span>
           </div>
-          <ul v-if="pendingPreview.length" class="preview-list">
-            <li v-for="row in pendingPreview" :key="row.label">{{ row.label }}：{{ row.count }} 条</li>
-          </ul>
+          <template v-if="pendingPreview.length">
+            <h3>文件预览</h3>
+            <ul class="preview-list">
+              <li v-for="row in pendingPreview" :key="row.label">
+                <span>{{ row.label }}</span><strong>{{ row.count }} {{ row.label.startsWith(TYPE_LABELS[AFFIX_PRESET_KEY]) ? '套' : '条' }}</strong>
+              </li>
+            </ul>
+          </template>
+          <p class="io-hint">支持完整快照、某一类数组或单条增益对象。导入前请先备份。</p>
+          <div class="import-rules">
+            <strong>按 ID 新增或覆盖</strong>
+            <p>角色、音擎等数据保留文件中未包含的条目。</p>
+            <strong>词条库按方案整份替换</strong>
+            <p>同名方案会被覆盖，其他方案保持不变。</p>
+          </div>
           <section v-if="importSummary" class="import-result">
             <h3>导入结果</h3>
             <table class="result-table">
@@ -638,7 +675,7 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
         </div>
         <div class="io-actions">
           <button type="button" class="secondary-btn" :disabled="importing || !pendingFile" @click="cancelPending">取消</button>
-          <button type="button" class="primary-btn" :disabled="importing || !pendingFile" @click="askImportConfirm">
+          <button type="button" class="primary-btn" :disabled="importing || !pendingFile || !pendingPreview.length" @click="askImportConfirm">
             {{ importing ? '导入中…' : '确认导入' }}
           </button>
         </div>
@@ -648,10 +685,26 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
       <span>{{ message || '选择上方分类可跨分类勾选，导出时合并为一份 JSON。完整快照从数据库读取。' }}</span>
     </footer>
 
+    <AdminWorkDialog v-if="showSelection" class="selection-dialog" title="自选导出清单" @close="showSelection = false">
+      <div class="selection-scroll">
+        <section v-for="group in selectedRows" :key="group.key">
+          <h3>{{ group.title }} · {{ group.items.length }}</h3>
+          <div v-for="item in group.items" :key="item.id" class="selection-line">
+            <span>{{ item.title }}<small>{{ item.hint }}</small></span>
+            <button type="button" class="secondary-btn" :aria-label="'移除 ' + item.title"
+              :disabled="exporting" @click="unpick(group.key, item.id)">移除</button>
+          </div>
+        </section>
+        <p v-if="!selectedCount" class="empty-hint">已清空自选清单</p>
+      </div>
+      <footer><strong>已选 {{ selectedCount }} {{ selectedUnit }}</strong>
+        <button type="button" class="primary-btn" @click="showSelection = false">完成</button>
+      </footer>
+    </AdminWorkDialog>
     <AdminConfirmDialog
       :visible="importConfirmVisible"
       title="确认导入增益"
-      message="角色 / 音擎等 9 类按 ID 新增或覆盖，不会删除文件中没有的条目；词条库按方案整份替换同名方案，文件里没有的方案保留不动。导入前建议先导出备份。"
+      message="角色、音擎等按 ID 新增或覆盖，不会删除文件中没有的条目；词条库按方案整份替换同名方案，文件里没有的方案保留不动。导入前建议先导出备份。"
       confirm-text="导入"
       :danger="true"
       :loading="importing"

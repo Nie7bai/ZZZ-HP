@@ -203,18 +203,18 @@
   display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 14px;
 }
 .calculator-admin .buff-quick > div { min-width: 0 }
-.calculator-admin .buff-quick .buff-choice {
+.calculator-admin :is(.buff-quick,.preset-edit) .buff-choice {
   display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 8px;
   height: var(--buff-editor-control-height); border: 1px solid var(--line); border-radius: 10px;
   color: var(--ink); padding: 0 12px; background: var(--field); font-size: 15px;
 }
-.calculator-admin .buff-quick .buff-choice:disabled { color: var(--sub); background: var(--wash); opacity: 1 }
-.calculator-admin .buff-quick .buff-choice span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-weight: 650 }
-.calculator-admin .buff-quick .buff-choice:enabled::after {
+.calculator-admin :is(.buff-quick,.preset-edit) .buff-choice:disabled { color: var(--sub); background: var(--wash); opacity: 1 }
+.calculator-admin :is(.buff-quick,.preset-edit) .buff-choice span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-weight: 650 }
+.calculator-admin :is(.buff-quick,.preset-edit) .buff-choice:enabled::after {
   content: ''; width: 7px; height: 7px; flex: none; border: solid currentColor; border-width: 0 2px 2px 0;
   transform: translateY(-2px) rotate(45deg);
 }
-.calculator-admin .buff-quick .buff-choice:enabled:hover { border-color: #c9a107 }
+.calculator-admin :is(.buff-quick,.preset-edit) .buff-choice:enabled:hover { border-color: #c9a107 }
 .calculator-admin .buff-edit-dialog .admin-card-title button { font-size: 21px; line-height: 1; height: 33px; width: 33px; flex: none }
 .calculator-admin .buff-edit-dialog .buff-choices { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(130px,100%),1fr)); gap: 10px }
 .calculator-admin .buff-edit-dialog .buff-choices button { border-radius: 11px; height: 46px; font-size: 15px }
@@ -228,25 +228,25 @@
 }
 .calculator-admin .buff-chips button:hover:enabled, .calculator-admin .buff-sheet .buff-picked .target-button:hover { border-color: #c9a107 }
 .calculator-admin .buff-chips button[aria-pressed=true] { background: #242629; border-color: #0e0f11; color: var(--yellow); box-shadow: inset 0 -2px #dfb800 }
-.calculator-admin .buff-sheet .skill-targets { display: flex; align-items: flex-start; gap: 6px }
-.calculator-admin .buff-sheet .buff-picked .skill-chip { background: var(--buff-mint); color: var(--buff-green); padding: 4px 8px; font-size: 14px; border-color: transparent; min-height: 34px; max-width: 100% }
-.calculator-admin .buff-sheet .buff-picked .skill-chip.is-invalid { color: var(--warning); background: var(--wash); border-color: var(--warning) }
-.calculator-admin .buff-sheet .skill-targets .chip-remove { padding: 0 4px; font-size: 18px; font-weight: 800 }
-.calculator-admin .buff-sheet dialog.buff-picker-overlay {
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-targets { display: flex; align-items: flex-start; gap: 6px }
+.calculator-admin :is(.buff-sheet,.preset-edit) .buff-picked .skill-chip { background: var(--buff-mint); color: var(--buff-green); padding: 4px 8px; font-size: 14px; border-color: transparent; min-height: 34px; max-width: 100% }
+.calculator-admin :is(.buff-sheet,.preset-edit) .buff-picked .skill-chip.is-invalid { color: var(--warning); background: var(--wash); border-color: var(--warning) }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-targets .chip-remove { padding: 0 4px; font-size: 18px; font-weight: 800 }
+.calculator-admin :is(.buff-sheet,.preset-edit) dialog.buff-picker-overlay {
   margin: 0; width: 100vw; max-width: none; height: 100dvh; max-height: none; border: none; color: var(--ink);
 }
-.calculator-admin .buff-sheet .buff-picked {
+.calculator-admin :is(.buff-sheet,.preset-edit) .buff-picked {
   display: flex; align-items: center; gap: 8px; padding: 6px 16px; background: var(--wash); font-size: 14px;
   height: 57px; overflow-x: auto; scrollbar-width: thin; flex: none; border-bottom: 1px solid var(--line);
 }
-.calculator-admin .buff-sheet .buff-picked > * { white-space: nowrap; flex: none }
-.calculator-admin .buff-sheet .buff-picked .target-button { margin-left: auto; min-height: 32px; order: -1 }
-.calculator-admin .buff-sheet .skill-picker-modal { height: min(608px,94dvh) }
-.calculator-admin .buff-sheet .skill-picker-modal { background: var(--paper); --eb-surface-2: var(--field); --eb-border: var(--line) }
-.calculator-admin .buff-sheet .skill-picker-modal .skill-option.is-picked { background: var(--buff-mint); color: var(--buff-green) }
-.calculator-admin .buff-sheet .skill-picker-modal .skill-option { border-radius: 9px; font-size: 15px }
-.calculator-admin .buff-sheet .skill-picker-modal .buff-picker-title-row h3 { font-size: 18px; font-weight: 850; font-style: italic }
-.calculator-admin .buff-sheet .skill-picker-modal .picker-actions > button { min-height: 36px; font-size: 14px; border-radius: 19px; padding-inline: 16px; font-weight: 750 }
+.calculator-admin :is(.buff-sheet,.preset-edit) .buff-picked > * { white-space: nowrap; flex: none }
+.calculator-admin :is(.buff-sheet,.preset-edit) .buff-picked .target-button { margin-left: auto; min-height: 32px; order: -1 }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-picker-modal { height: min(608px,94dvh) }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-picker-modal { background: var(--paper); --eb-surface-2: var(--field); --eb-border: var(--line) }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-picker-modal .skill-option.is-picked { background: var(--buff-mint); color: var(--buff-green) }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-picker-modal .skill-option { border-radius: 9px; font-size: 15px }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-picker-modal .buff-picker-title-row h3 { font-size: 18px; font-weight: 850; font-style: italic }
+.calculator-admin :is(.buff-sheet,.preset-edit) .skill-picker-modal .picker-actions > button { min-height: 36px; font-size: 14px; border-radius: 19px; padding-inline: 16px; font-weight: 750 }
 .calculator-admin .buff-catalog input[type=checkbox] { accent-color: var(--yellow); flex: none; width: 17px; height: 17px; cursor: pointer }
 
 .calculator-admin .editor-panel .admin-work-dialog.buff-edit-dialog { width: min(660px,94vw) }

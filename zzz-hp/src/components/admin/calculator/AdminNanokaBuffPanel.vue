@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdminActionPrompt from './AdminActionPrompt.vue'
 import { computed, nextTick, onBeforeUnmount, provide, ref, useId, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
@@ -819,8 +820,9 @@ async function prefill() {
   } finally { filling.value = false }
 }
 
-function manualReview(row: KeywordRow) {
-  if (busy.value || !window.confirm('确认已手动核实这条效果及其全部拆分项？后续按手工编辑处理。')) return
+async function manualReview(row: KeywordRow) {
+  if (busy.value || !await actionPrompt.value?.ask('保留人工核实结果', '已手动核实这条效果及其全部拆分项？后续按手工编辑处理。', '核实并保留', false)) return
+  if (busy.value || !byLearning.value.includes(row)) return
   rememberDraft()
   row.learning = undefined
   row.keywordRevision++
@@ -1798,6 +1800,8 @@ const ruleGroups = computed(() => {
       .some(value => value?.toLowerCase().includes(query))),
   })).filter(group => group.items.length)
 })
+
+const actionPrompt = ref<InstanceType<typeof AdminActionPrompt>>()
 </script>
 
 <template>
@@ -2286,20 +2290,23 @@ const ruleGroups = computed(() => {
 
             <section v-if="auxiliary === 'learning'" class="nbf-conflicts">
               <button type="button" class="nbf-mini-btn" :disabled="busy || !items.length" @click="prefill">按已启用规则补齐漏提</button>
-            <div v-for="row in byLearning" :key="'auto-' + row.key">
-              已验证预填 · {{ row.itemSlotLabel }} · {{ row.sentence }} · {{ row.learning?.terms.join(' → ') }}
-              · 版本 {{ row.learning?.version.slice(0, 10) }}
-              <button type="button" class="nbf-mini-btn" :disabled="busy" @click="manualReview(row)">核实后保留为人工录入</button>
-              <button type="button" class="nbf-mini-btn" :disabled="busy" @click="removeRow(row)">移除预填</button>
-            </div>
-            <NanokaBuffLearning :key="kind + '/' + selectedId" :kind="kind" :owner-id="selectedId"
-              :name="localName || selectedLocal?.name || ''" :items="items" :rows="rows" :draft="draftSlots"
-              :busy="busy" @reject="(key) => { const row = rows.find((r) => r.key === key); if (row) removeRow(row) }" />
-            <div v-for="row in rows.filter((r) => r.needsReview)" :key="row.key" class="form-error">
-              原文有变化或对应不唯一，旧效果已暂停录入。{{ row.sentence }}
-              <button type="button" class="nbf-mini-btn" @click="row.needsReview = false; row.blocked = false; row.keywordDirty = false">保留手动效果</button>
-              <button type="button" class="nbf-mini-btn" @click="removeRow(row)">移除旧效果</button>
-            </div>
+              <div v-for="row in byLearning" :key="'auto-' + row.key">
+                已验证预填 · {{ row.itemSlotLabel }} · {{ row.sentence }} · {{ row.learning?.terms.join(' → ') }}
+                · 版本 {{ row.learning?.version.slice(0, 10) }}
+                <button type="button" class="nbf-mini-btn" :disabled="busy" @click="manualReview(row)">核实后保留为人工录入</button>
+                <button type="button" class="nbf-mini-btn" :disabled="busy" @click="removeRow(row)">移除预填</button>
+              </div>
+              <!-- 复核弹窗传送到 body 后，在此恢复管理端主题。 -->
+              <div class="calculator-admin learning-scope">
+                <NanokaBuffLearning :key="kind + '/' + selectedId" :kind="kind" :owner-id="selectedId"
+                  :name="localName || selectedLocal?.name || ''" :items="items" :rows="rows" :draft="draftSlots"
+                  :busy="busy" @reject="(key) => { const row = rows.find((r) => r.key === key); if (row) removeRow(row) }" />
+              </div>
+              <div v-for="row in rows.filter((r) => r.needsReview)" :key="row.key" class="form-error">
+                原文有变化或对应不唯一，旧效果已暂停录入。{{ row.sentence }}
+                <button type="button" class="nbf-mini-btn" @click="row.needsReview = false; row.blocked = false; row.keywordDirty = false">保留手动效果</button>
+                <button type="button" class="nbf-mini-btn" @click="removeRow(row)">移除旧效果</button>
+              </div>
             </section>
 
             <section v-if="auxiliary === 'conflicts'" class="nbf-conflicts">
@@ -2433,6 +2440,7 @@ const ruleGroups = computed(() => {
       @confirm="goRelogin"
       @cancel="authDialogVisible = false"
     />
+    <AdminActionPrompt ref="actionPrompt" />
   </section>
 </template>
 

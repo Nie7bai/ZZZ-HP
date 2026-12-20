@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AgentFuzzySelect from './AgentFuzzySelect.vue'
 import AdminPageHeading from './AdminPageHeading.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
@@ -13,6 +14,7 @@ const type = ref('normal')
 const skills = computed(() =>
   store.skills.filter((s) => !agent.value || !s.agentId || s.agentId === agent.value),
 )
+const skillOptions = computed(() => skills.value.map(({ name, id }) => ({ name, id, meta: id })))
 const selected = computed(() => skills.value.find((s) => s.id === skill.value))
 function selectType(event: Event) {
   type.value = (event.target as HTMLSelectElement).value
@@ -26,18 +28,15 @@ function selectType(event: Event) {
       <template #actions><span class="admin-readonly">只读规则</span></template>
     </AdminPageHeading>
     <div class="admin-tools filters">
-      <label>角色
-        <select v-model="agent" @change="skill = ''">
-          <option value="">全部角色</option>
-          <option v-for="a in store.agents" :key="a.id" :value="a.id">{{ a.name }}</option>
-        </select>
-      </label>
-      <label>招式
-        <select v-model="skill">
-          <option value="">按伤害类型查看</option>
-          <option v-for="s in skills" :key="s.id" :value="s.id">{{ s.name }} · {{ s.id }}</option>
-        </select>
-      </label>
+      <div class="zone-filter">
+        <label for="zone-agent">角色</label>
+        <AgentFuzzySelect input-id="zone-agent" v-model="agent" :agents="store.agents" @update:model-value="skill = ''" />
+      </div>
+      <div class="zone-filter">
+        <label for="zone-skill">招式</label>
+        <AgentFuzzySelect input-id="zone-skill" v-model="skill" :agents="skillOptions" placeholder="搜索招式名称或 ID"
+          empty-label="按伤害类型查看" no-match-label="没有匹配的招式" />
+      </div>
       <label>伤害类型
         <select
           :value="selected?.damageType ?? type"

@@ -9,52 +9,95 @@
 .calculator-admin .shared-browser .bc-seg { color: white; font-size: 16px; font-weight: 800; opacity: 1; background: none }
 .calculator-admin .shared-browser .bc-seg:is(.current,:hover) { color: var(--yellow) }
 .calculator-admin .shared-browser .bc-count { margin: 0 5px; color: #d3d5d8; font-style: normal; opacity: 1 }
-.calculator-admin .shared-browser .shared-directory .field-input { flex: 0 1 335px }
-.calculator-admin .shared-browser .shared-list { display: flex; flex-direction: column; padding: 0 var(--gap); gap: 0; overflow: auto }
-.calculator-admin .shared-browser .shared-card { padding: 12px 4px; align-items: center; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: var(--ink) }
+.calculator-admin .shared-file { flex: 0 0 clamp(130px,15vw,285px); color: #dedfe1; text-overflow: ellipsis; overflow: hidden; font-size: 14px }
+.calculator-admin .shared-filters {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px var(--gap);
+  background: var(--wash); border-bottom: 1px solid var(--line); flex: none;
+}
+.calculator-admin .shared-filters .admin-ranks { flex: none }
+.calculator-admin .shared-filters .field-input { flex: 0 1 380px }
+.calculator-admin .shared-browser .shared-list { display: block; padding: 0 var(--gap) }
+.calculator-admin .shared-browser .shared-card { padding: 0 4px; align-items: center; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: none; color: var(--ink) }
 .calculator-admin .shared-browser .shared-card:hover { background: var(--wash) }
-.calculator-admin .shared-browser .shared-dir { padding-block: 0 }
-.calculator-admin .shared-browser .shared-dir-main { padding: 11px 0; gap: 13px }
-.calculator-admin .shared-browser .shared-main strong { color: var(--ink); font-size: 16px; font-weight: 800 }
-.calculator-admin .shared-browser .shared-sub { white-space: normal; overflow-wrap: anywhere; font-size: 14px; color: var(--sub); opacity: 1 }
-.calculator-admin .shared-browser .shared-dir-icon { width: 38px; height: 38px; padding: 7px; color: #191a1c; background: var(--accent); border-radius: 12px; flex: none }
+.calculator-admin .shared-browser :is(.shared-open,.shared-dir-main) {
+  display: flex; flex: 1; gap: 13px; align-items: center; text-align: left; min-width: 0; padding: 13px 0;
+  border: 0; color: inherit; background: transparent;
+}
+.calculator-admin .shared-browser .shared-main { flex: 1; gap: 4px }
+.calculator-admin .shared-browser .shared-main strong { color: var(--ink); font-size: 16px; font-weight: 800; text-overflow: ellipsis; overflow: hidden; white-space: nowrap }
+.calculator-admin .shared-browser :is(.shared-sub,time) { font-size: 14px; color: var(--sub); opacity: 1 }
+.calculator-admin .shared-browser time { font-variant-numeric: tabular-nums; margin-right: var(--gap) }
+.calculator-admin .shared-browser .shared-dir-icon { width: 38px; height: 38px; padding: 7px; color: var(--ink); background: var(--wash); border-radius: 12px; flex: none }
+.calculator-admin .shared-dir .shared-dir-icon { background: var(--accent); color: #17181b }
 .calculator-admin .shared-recovery li { margin: 12px 0; overflow-wrap: anywhere }
-.calculator-admin .directory .filters { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,2fr) minmax(0,1fr); gap: 16px }
-.calculator-admin .directory .filters label { display: flex; align-items: center; gap: 10px; white-space: nowrap; min-width: 0; font-weight: 700; font-size: 14px }
-.calculator-admin .directory :is(select,input[type=search]) {
-  font: inherit; color: var(--ink); width: 100%; min-width: 0; border-radius: 10px; background: var(--field);
-  padding: 7px 10px; min-height: 36px; border: 1px solid var(--line);
+.calculator-admin .shared-scheme-panel .scheme-info { width: min(560px,94vw); overflow-wrap: anywhere }
+.calculator-admin .scheme-info h3 { font-size: 21px; font-weight: 900; margin: 0 0 6px }
+.calculator-admin .scheme-info p { white-space: pre-wrap; color: var(--sub); margin: 0 0 16px }
+.calculator-admin .scheme-info dl { display: grid; grid-template-columns: auto minmax(0,1fr); padding: 15px; gap: 12px 22px; background: var(--wash); border-radius: 12px; margin: 0 }
+.calculator-admin .scheme-info dt { color: var(--sub) }
+.calculator-admin .scheme-info dd { margin: 0; font-weight: 750 }
+
+/* 乘区节点导航和公式详情 */
+.calculator-admin .directory .filters { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.65fr) minmax(210px,1fr); gap: 16px }
+.calculator-admin .directory .filters :is(.zone-filter,label) { display: flex; align-items: center; gap: 10px; white-space: nowrap; min-width: 0; font-weight: 700; font-size: 14px }
+.calculator-admin .directory .filters :is(.agent-fuzzy-select,select) { flex: 1; width: 100%; min-width: 0 }
+.calculator-admin .directory .filters .agent-fuzzy-select::after { color: #ebedf0 }
+.calculator-admin .directory .filters .agent-fuzzy-select .search-input { padding-right: 32px }
+.calculator-admin .directory .filters .suggest-item { white-space: normal; overflow-wrap: anywhere }
+.calculator-admin .directory .inspector { grid-template-columns: clamp(255px,29%,378px) minmax(0,1fr); overflow-wrap: anywhere }
+.calculator-admin .zone-query { padding: 10px var(--gap); background: var(--wash); border-bottom: 1px solid var(--line) }
+.calculator-admin .zone-list .preset-nav { display: block; overflow: visible }
+.calculator-admin .zone-list .preset-nav b { color: var(--sub); font-size: 14px }
+.calculator-admin .zone-list :is(.zone-stat,.self-toggle,.zone-caption) { padding: 12px var(--gap); border-bottom: 1px solid var(--line); font-size: 14px }
+.calculator-admin .zone-list .self-toggle { display: flex; gap: 9px; align-items: center; font-weight: 750 }
+.calculator-admin .zone-list .zone-caption { line-height: 1.7; color: var(--sub); border: none; margin: 0 }
+.calculator-admin .inspector h3 { font-weight: 900; margin: 22px 0 8px; font-size: 18px }
+.calculator-admin .inspector h3 small { margin-left: 8px; color: var(--sub); font-size: 14px }
+.calculator-admin .zone-list h3 { padding: 10px var(--gap); font-size: 14px; background: var(--wash); margin: 0 }
+.calculator-admin .zone-detail .zone-scroll { padding: var(--gap) }
+.calculator-admin .zone-detail .formula-card { background: #232427; color: #f4f4ed; padding: 16px 20px; border-radius: 13px; border-left: 5px solid var(--yellow) }
+.calculator-admin .formula-card code { color: var(--yellow); font: 700 15px Consolas,monospace }
+.calculator-admin .formula-card p { font-size: 14px; color: #d4d5da; margin: 6px 0 0; line-height: 1.75; white-space: pre-line }
+.calculator-admin .formula-card p:first-of-type { font-size: 17px; font-weight: 800; color: white }
+.calculator-admin .zone-input { border-bottom: 1px solid var(--line); font-size: 15px }
+.calculator-admin .zone-input > * { display: flex; align-items: center; gap: 6px 14px; width: 100%; padding: 12px 10px }
+.calculator-admin .zone-input button { text-align: left; background: transparent; border: 0; color: inherit; font-size: inherit }
+.calculator-admin .zone-input button:hover { background: var(--mark) }
+.calculator-admin .zone-input svg { margin-left: auto; flex: none }
+.calculator-admin .zone-input div { flex-wrap: wrap }
+.calculator-admin .zone-input :is(code,span,p) { color: var(--sub); font-size: 14px }
+.calculator-admin .zone-input p { flex-basis: 100%; margin: 0 }
+.calculator-admin .inspector :is(.zone-input,.zone-stat) strong { font-weight: 800 }
+.calculator-admin .inspector .zone-links { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px }
+.calculator-admin .zone-links button {
+  display: flex; align-items: center; gap: 7px; border: 1px solid var(--line); padding: 7px 11px; min-height: 36px;
+  background: var(--field); color: var(--ink); text-align: left; font-size: 14px; font-weight: 700; border-radius: 17px;
 }
-.calculator-admin .directory .inspector {
-  flex: 1; display: grid; min-height: 0; margin: var(--gap) var(--gap) calc(var(--gap) + 4px);
-  grid-template-columns: minmax(290px,32%) minmax(0,1fr); grid-template-rows: minmax(0,1fr); gap: var(--gap);
+.calculator-admin .zone-links button:hover { border-color: #d5a700 }
+.calculator-admin .zone-links button[aria-pressed=true] { background: var(--accent); color: #17181a; border-color: #101113 }
+@media(max-width: 1160px) {
+  .calculator-admin .shared-browser time { display: none }
+  .calculator-admin .shared-filters .admin-ranks button { padding-inline: 9px }
 }
-.calculator-admin .directory .inspector > :is(div,article) {
-  background: var(--paper); border: 3px solid #0e0f11; border-radius: 19px; box-shadow: var(--shadow);
-  padding: var(--gap); min-width: 0; overflow: auto; color: var(--ink); overflow-wrap: anywhere;
+@media(max-width: 880px) {
+  .calculator-admin .shared-work { grid-template-columns: minmax(0,1fr) }
+  .calculator-admin .shared-work .shared-folders { display: none }
+  .calculator-admin .directory .filters { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 6px }
+  .calculator-admin .directory .zone-filter:nth-child(2) { order: 1; grid-column: 1/-1 }
+  .calculator-admin .zone-detail .admin-card-title small { display: none }
 }
-.calculator-admin .directory .inspector article > small {
-  display: flex; align-items: center; min-height: 54px; padding-inline: var(--gap); color: white; font-weight: 800;
-  font-size: 17px; font-style: italic; background: var(--head); opacity: 1; margin: calc(-1 * var(--gap)) calc(-1 * var(--gap)) var(--gap);
-}
-.calculator-admin .directory .inspector :is(h3,h4) { font-weight: 850; color: var(--ink); font-size: 17px; margin: 14px 0 6px }
-.calculator-admin .directory .inspector article h3 { font-size: 22px; margin-bottom: 0 }
-.calculator-admin .directory .inspector :is(code,p) { font-size: 14px; line-height: 1.75; color: var(--sub); margin: 6px 0 14px; opacity: 1 }
-.calculator-admin .directory .inspector article code + p { color: var(--ink); background: var(--wash); border-left: 4px solid #e5b000; padding: 14px; margin-block: 18px; font-size: 16px; white-space: pre-line }
-.calculator-admin .directory .inspector .links { display: grid; gap: 6px }
-.calculator-admin .directory .inspector button { border: 1px solid var(--line); padding: 8px 13px; min-height: 36px; background: var(--field); color: var(--ink); text-align: left; font-size: 14px; font-weight: 700; border-radius: 12px }
-.calculator-admin .directory .inspector button:hover { border-color: #d5a700 }
-.calculator-admin .directory .inspector button[aria-pressed=true] { background: var(--accent); color: #17181a; border-color: #101113; box-shadow: 0 2px #101113 }
-.calculator-admin .directory .inspector .line { border-top: 1px solid var(--line); padding-block: 10px }
-@media(max-width: 780px) {
-  .calculator-admin .directory .filters { grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 5px }
-  .calculator-admin .directory .filters label:nth-child(2) { order: 1; grid-column: 1/-1 }
-  .calculator-admin .directory .inspector { grid-template-columns: minmax(0,1fr); grid-template-rows: 36% minmax(0,1fr) }
-  .calculator-admin .directory .inspector .links { display: flex; flex-wrap: wrap }
-  .calculator-admin .shared-browser .shared-directory { display: grid; padding-block: 9px; gap: 8px; grid-template-columns: minmax(0,1fr) }
+@media(max-width: 660px) {
+  .calculator-admin .directory .inspector { grid-template-columns: minmax(0,1fr); grid-template-rows: 38% minmax(0,1fr); gap: 9px }
+  .calculator-admin .directory .filters :is(.zone-filter,label) { gap: 4px; font-size: 13px }
+  .calculator-admin .directory .filters .agent-fuzzy-select .suggest-list { min-width: 78vw }
+  .calculator-admin .zone-input button { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px }
+  .calculator-admin .zone-input svg { grid-area: 1/2/3/3 }
+  .calculator-admin .shared-filters { flex-wrap: wrap; gap: 6px; padding-block: 7px }
+  .calculator-admin .shared-filters .field-input { flex: 1 0 100% }
   .calculator-admin .shared-browser .shared-actions button { min-height: 32px; padding: 4px 8px; font-size: 13px }
-  .calculator-admin .shared-scheme-panel .import-bar { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 6px }
-  .calculator-admin .shared-scheme-panel .import-bar .field-label { display: none }
-  .calculator-admin .shared-scheme-panel .import-bar button { padding-inline: 8px; font-size: 13px }
-  .calculator-admin .shared-scheme-panel .import-hint { grid-column: 1/-1; margin: 0; font-size: 13px }
+  .calculator-admin .shared-scheme-panel .import-bar { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 7px }
+  .calculator-admin .shared-scheme-panel .import-bar :is(.field-label,.shared-file) { display: none }
+  .calculator-admin .shared-scheme-panel .import-bar .field .field-input { padding-inline: 6px; font-size: 13px; min-height: 32px; white-space: nowrap }
+  .calculator-admin .shared-scheme-panel .import-bar .import-hint { grid-column: 1/-1; margin-left: 0; font-size: 12px }
+  .calculator-admin .shared-browser .shared-open .shared-dir-icon { display: none }
 }

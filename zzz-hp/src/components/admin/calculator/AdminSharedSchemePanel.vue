@@ -88,13 +88,25 @@ const entriesInFolder = computed(() =>
 
 const recoveryOpen = ref(false)
 const folderSearch = ref('')
-watch(currentFolder, () => { folderSearch.value = '' })
+const schemeDetail = ref<SharedSchemeDoc>()
+const availability = ref<'all' | 'enabled' | 'disabled'>('all')
+const views = [
+  { id: 'all', label: '全部' }, { id: 'enabled', label: '已启用' }, { id: 'disabled', label: '已停用' },
+] as const
+const enabledCount = computed(() => schemes.value.filter(item => item.enabled).length)
+const directoryOptions = computed(() => ['', ...allFolders.value].map(path => ({
+  path,
+  name: path ? baseNameOf(path) : '根目录',
+  depth: path.split('/').filter(Boolean).length,
+  count: path ? folderSchemeCount(path) : schemes.value.length,
+})))
+watch(currentFolder, () => { folderSearch.value = ''; availability.value = 'all' })
 const query = computed(() => folderSearch.value.trim().toLowerCase())
 const visibleFolders = computed(() =>
   subFolders.value.filter((dir) => baseNameOf(dir).toLowerCase().includes(query.value)),
 )
 const visibleSchemes = computed(() =>
-  entriesInFolder.value.filter((item) =>
+  entriesInFolder.value.filter(item => availability.value === 'all' || item.enabled === (availability.value === 'enabled')).filter((item) =>
     [item.name, item.description, item.id].some((s) => String(s ?? '').toLowerCase().includes(query.value)),
   ),
 )
@@ -260,6 +272,7 @@ onMounted(() => {
       <button type="button" class="secondary-btn" :disabled="busy" @click="chooseFile">
         选择 JSON
       </button>
+      <span class="shared-file" :title="pendingFile?.name">{{ pendingFile?.name || '未选择文件' }}</span>
       <button type="button" class="primary-btn" :disabled="busy || !pendingFile" @click="upload">
         {{ busy ? '导入中…' : '导入并发布' }}
       </button>
@@ -288,7 +301,20 @@ onMounted(() => {
       </div>
     </AdminWorkDialog>
 
-    <div class="admin-page-body admin-sheet shared-browser">
+    <div class="admin-page-body shared-work">
+      <aside class="admin-sheet shared-folders">
+        <header class="admin-card-title"><ArcadeIcon name="folder" />方案目录</header>
+        <nav class="preset-nav" aria-label="跳转到方案目录">
+          <button v-for="folder in directoryOptions" :key="folder.path" type="button"
+            :aria-pressed="currentFolder === folder.path" :title="folder.path || '根目录'"
+            :style="{ '--indent': Math.min(folder.depth, 5) }" @click="currentFolder = folder.path">
+            <ArcadeIcon name="folder" :size="18" />
+            <span><strong>{{ folder.name }}</strong></span><b>{{ folder.count }}</b>
+          </button>
+        </nav>
+        <footer>已启用 {{ enabledCount }} · 已停用 {{ schemes.length - enabledCount }}</footer>
+      </aside>
+      <section class="admin-sheet shared-browser">
       <div class="shared-directory admin-card-title">
         <nav class="shared-breadcrumb" aria-label="共用方案目录路径">
           <button
@@ -312,15 +338,21 @@ onMounted(() => {
           </template>
           <span class="bc-count">{{ visibleFolders.length + visibleSchemes.length }} 项</span>
         </nav>
+      </div>
+      <div class="shared-filters">
+        <div class="admin-ranks" aria-label="方案状态">
+          <button v-for="view in views" :key="view.id" type="button"
+            :aria-pressed="availability === view.id" @click="availability = view.id">{{ view.label }}</button>
+        </div>
         <input v-model="folderSearch" class="field-input" type="search" aria-label="搜索当前目录" placeholder="搜索当前目录 · 名称、说明或 ID" />
       </div>
 
       <p v-if="loading && !schemes.length" class="scheme-empty">正在读取共用方案…</p>
       <p v-else-if="!schemes.length" class="scheme-empty">暂无共用方案。导入方案库的 JSON 后，可在「方案库 → 预设方案」查看。</p>
       <p v-else-if="!visibleFolders.length && !visibleSchemes.length" class="scheme-empty">
-        {{ query ? '当前目录没有匹配的方案或文件夹。' : '此目录暂无共用方案。' }}
+        {{ query || availability !== 'all' ? '当前目录没有符合筛选条件的方案。' : '此目录暂无共用方案。' }}
       </p>
-      <ul v-else :key="currentFolder" class="shared-list" role="list">
+      <ul v-else :key="currentFolder + availability" class="shared-list" role="list">
         <li v-for="dir in visibleFolders" :key="dir" class="shared-card shared-dir">
           <button type="button" class="shared-dir-main" @click="currentFolder = dir">
             <ArcadeIcon class="shared-dir-icon" name="folder" :size="23" />
@@ -331,13 +363,14 @@ onMounted(() => {
           </button>
         </li>
         <li v-for="item in visibleSchemes" :key="item.id" class="shared-card">
-          <div class="shared-main">
-            <strong class="shared-name" :title="item.id">{{ item.name }}</strong>
-            <span class="shared-sub">
-              {{ item.description || '—' }} · 更新
-              {{ item.updatedAt ? String(item.updatedAt).replace('T', ' ').slice(0, 19) : '—' }}
+          <button type="button" class="shared-open" :title="'查看方案详情 · ' + item.name" @click="schemeDetail = item">
+            <ArcadeIcon class="shared-dir-icon" name="book" :size="23" />
+            <span class="shared-main">
+              <strong class="shared-name">{{ item.name }}</strong>
+              <span class="shared-sub">{{ item.description || item.id }}</span>
             </span>
-          </div>
+            <time>{{ item.updatedAt ? String(item.updatedAt).replace('T', ' ').slice(0, 16) : '—' }}</time>
+          </button>
           <div class="shared-actions">
             <button
               type="button"
@@ -354,7 +387,19 @@ onMounted(() => {
           </div>
         </li>
       </ul>
+      </section>
     </div>
+    <AdminWorkDialog v-if="schemeDetail" title="方案详情" class="scheme-info" @close="schemeDetail = undefined">
+      <h3>{{ schemeDetail.name }}</h3>
+      <p>{{ schemeDetail.description || '暂无说明' }}</p>
+      <dl>
+        <dt>发布状态</dt><dd>{{ schemeDetail.enabled ? '已启用' : '已停用' }}</dd>
+        <dt>目录</dt><dd>{{ schemeDetail.folder || '根目录' }}</dd>
+        <dt>方案 ID</dt><dd>{{ schemeDetail.id }}</dd>
+        <dt>排序</dt><dd>{{ schemeDetail.sortOrder }}</dd>
+        <dt>更新时间</dt><dd>{{ schemeDetail.updatedAt ? String(schemeDetail.updatedAt).replace('T', ' ').slice(0, 19) : '—' }}</dd>
+      </dl>
+    </AdminWorkDialog>
     <footer class="admin-feedback" role="status" :class="{ failed: error }">
       <span>{{ error || message || (pendingFile ? '已选择 ' + pendingFile.name : '已启用的方案将作为只读预设发布。用户使用后会在本机获得副本。') }}</span>
     </footer>
