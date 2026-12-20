@@ -3,7 +3,7 @@ import AdminActionPrompt from './AdminActionPrompt.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import AdminPageHeading from './AdminPageHeading.vue'
 import AdminWorkDialog from './AdminWorkDialog.vue'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
 import { clearAdminAuthenticated } from '@/utils/adminAuth'
@@ -424,11 +424,16 @@ async function loadScheme(name?: string) {
   loading.value = true
   error.value = ''
   try {
+    // 只在新快照读取成功时丢弃已确认放弃的暂存。读取失败仍保留当前草稿。
+    const discarded = loaded.value && pendingChanges.value ? activeScheme.value : ''
     const data = await fetchAffixPreset(name)
+    if (discarded) clearDraftStash(discarded)
+    if (loaded.value) resetEntryDraft()
+    message.value = ''
     adoptSnapshot(data)
     loaded.value = true
     activeTab.value = 'manage'
-    restoreStashedDraft(data.scheme)
+    if (data.scheme !== discarded) restoreStashedDraft(data.scheme)
   } catch (err) {
     error.value = err instanceof Error ? err.message : '加载失败'
   } finally {
@@ -498,17 +503,12 @@ async function discardDraft() {
   error.value = ''
   message.value = ''
   clearDraftStash(activeScheme.value)
+  resetEntryDraft(activeGroupName.value || '')
+  draft.value.sortOrder = nextEntrySortOrder()
 }
 
-/**
- * 草稿有变就落暂存（重新登录 / 刷新页面时接回来用）。
- *
- * 直接 watch 整个 `pendingChanges`：它就是「与库里那份的差异数」，
- * 变 0 时顺手把暂存清掉，不用在各处手动维护。
- */
-watch(pendingChanges, () => {
-  writeDraftStash()
-})
+// 同一行连续编辑时差异数可能不变。跟踪写入的词条和分组内容，恢复基线时清掉暂存。
+watchEffect(writeDraftStash)
 
 /**
  * 保存前把草稿检一遍：错误直接说清是第几条的哪个字段。
@@ -861,15 +861,16 @@ watch(hasUngrouped, (has) => {
 /**
  * 切进某个组页时，新增表单的「分组」跟着预选该组。
  *
- * 只在草稿还没选组时填（`!draft.group`）—— 人家手动选过就尊重人家的选择。
+ * 自动预选的分组会跟着当前页切换，手动指定的分组留给正在填写的草稿。
  */
 const editor = ref<'' | 'entry' | 'legend' | 'group'>('')
 watch(activeTab, (tab) => {
   batchEntryCapInput.value = ''
   editingKey.value = ''
   editor.value = ''
-  if (tab === 'manage' || tab === UNGROUPED_TAB) return
-  if (!draft.value.group) draft.value.group = tab
+  if (tab === 'manage') return
+  if (draft.value.group && !groups.value.some(group => group.name === draft.value.group)) draftGroupTouched.value = false
+  if (!draftGroupTouched.value) draft.value.group = tab === UNGROUPED_TAB ? '' : tab
 })
 
 function nextEntrySortOrder(): number {
@@ -1013,6 +1014,26 @@ const draftError = ref<string | null>(null)
  * 改过之后不再覆盖 —— 手写的意图优先于生成器。
  */
 const draftIdTouched = ref(false)
+const draftGroupTouched = ref(false)
+
+function resetEntryDraft(group = '') {
+  draftIdTouched.value = false
+  draftGroupTouched.value = false
+  draftError.value = null
+  draftTargetCustom.value = false
+  draft.value = { ...createDraft(), group }
+  draft.value.id = suggestedDraftId.value
+}
+
+function schemeAction(event: Event) {
+  const menu = event.target as HTMLSelectElement
+  const action = menu.value
+  menu.value = ''
+  if (action === 'new') openNewScheme()
+  if (action === 'copy') openCopyScheme()
+  if (action === 'rename') openRenameScheme()
+  if (action === 'delete') void removeActiveScheme()
+}
 
 /**
  * 按规范推一个 id。
@@ -1195,7 +1216,7 @@ function submitDraft() {
    * 而当前页反倒空着。人所处的位置本身就是最强的意图信号。
    */
   const fallbackGroup = activeGroupName.value || ''
-  const group = draft.value.group || fallbackGroup
+  const group = draftGroupTouched.value ? draft.value.group : draft.value.group || fallbackGroup
   entries.value = [
     ...entries.value,
     {
@@ -1214,9 +1235,8 @@ function submitDraft() {
     },
   ]
   // 表单复位：分组留着（常连着加同组的几条），其余清掉
-  draft.value = { ...createDraft(), group }
+  resetEntryDraft(group)
   draft.value.sortOrder = nextEntrySortOrder()
-  draftIdTouched.value = false
 }
 
 // ---------- 新增分组（进草稿） ----------
@@ -1358,6 +1378,13 @@ const actionPrompt = ref<InstanceType<typeof AdminActionPrompt>>()
         >
           删除方案
         </button>
+        <select class="field-input scheme-more" aria-label="更多方案操作" :disabled="busy || schemeBusy || loading" @change="schemeAction">
+          <option value="" disabled selected>更多</option>
+          <option value="new">新建方案</option>
+          <option value="copy" :disabled="!activeScheme">复制当前方案</option>
+          <option value="rename" :disabled="!activeScheme">重命名</option>
+          <option value="delete" :disabled="isDefaultScheme">删除方案</option>
+        </select>
       </div>
 
       <!-- 重命名方案：只改名字，内容一条不动 -->
@@ -1434,6 +1461,13 @@ const actionPrompt = ref<InstanceType<typeof AdminActionPrompt>>()
       <div class="admin-page-body preset-work">
         <aside class="admin-sheet preset-index">
           <header class="admin-card-title"><ArcadeIcon name="list" />词条分组<small>{{ groups.length }} 组</small></header>
+          <select v-model="activeTab" class="preset-group-select" aria-label="切换词条分组">
+            <option value="manage">组管理 · {{ groups.length }} 组</option>
+            <option v-for="group in groups" :key="group._key" :value="group.name">
+              {{ group.name }} · {{ groupCounts.get(group.name) ?? 0 }} 条
+            </option>
+            <option v-if="hasUngrouped" :value="UNGROUPED_TAB">未分组 · {{ groupCounts.get('') }} 条</option>
+          </select>
           <nav class="preset-nav" aria-label="词条分组">
             <button type="button" :aria-pressed="activeTab === 'manage'" @click="activeTab = 'manage'">
               <span><strong>组管理</strong><small>额度与排序</small></span><ArcadeIcon name="gear" :size="18" />
@@ -1467,15 +1501,15 @@ const actionPrompt = ref<InstanceType<typeof AdminActionPrompt>>()
             </div>
           </header>
           <div v-if="activeTab === 'manage'" class="preset-explainer">
-            <strong>组额度</strong>限制组内档数之和，填 0 则不限。改名会同步更新组内条目，保存后生效。
+            <span><strong>组额度</strong> 限制组内总档数，0 为不限。保存后，组名变更同步到组内词条。</span>
           </div>
           <!-- 实时绑定，输入数字后即可应用。本行只影响当前分组的草稿。 -->
           <div v-if="activeTab !== 'manage'" class="group-cap-row">
             <span class="group-head-cap">组额度 <strong>{{ Number(activeGroup?.cap || 0) === 0 ? '不限' : activeGroup?.cap }}</strong></span>
-            <span class="group-cap-label">本组单词条上限统一改成</span>
+            <label class="group-cap-label" for="entry-batch-cap"><span>本组</span>单词条上限<span>统一改成</span></label>
             <input
-              v-model="batchEntryCapInput" aria-label="本组单词条上限"
-              class="group-cap-input"
+              id="entry-batch-cap" v-model="batchEntryCapInput" aria-label="本组单词条上限统一改成"
+              class="group-cap-input" placeholder="上限"
               type="number"
               min="0"
               step="1"
@@ -1631,7 +1665,7 @@ const actionPrompt = ref<InstanceType<typeof AdminActionPrompt>>()
             </div>
 
             <AdminWorkDialog v-if="editingKey || editor === 'entry'" class="add-entry preset-edit"
-              :title="editingKey ? '修改词条' : '新增词条'" :busy="busy" @close="closeEdit(); editor = ''">
+              :title="editingKey ? '修改词条' : '新增词条 · ' + (draft.group || '未分组')" :busy="busy" @close="closeEdit(); editor = ''">
               <AffixLibraryEntryFields
                 :entry="formEntry"
                 :groups="groups"
@@ -1647,6 +1681,7 @@ const actionPrompt = ref<InstanceType<typeof AdminActionPrompt>>()
                 @custom="onFormCustom"
                 @commit-custom="onFormCommitCustom"
                 @id-input="onFormIdInput"
+                @group-input="!editingKey && (draftGroupTouched = true)"
               >
                 <button type="button" class="primary-btn" :disabled="busy" @click="submitForm">
                   {{ editingKey ? '完成' : '添加' }}

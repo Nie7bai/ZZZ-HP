@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
 import AdminCalculatorAvatarField from '@/components/admin/calculator/AdminCalculatorAvatarField.vue'
 import { useAdminBuffFormState } from '@/components/admin/calculator/useAdminBuffFormState'
+import AdminWorkDialog from './AdminWorkDialog.vue'
 import AdminBuffWorkspace from './AdminBuffWorkspace.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import type { AgentMindscapeRankBuffs, BuffEffectBlock, DriveDiscBuffDoc } from '@/types/calculator'
@@ -25,6 +26,7 @@ const selectedId = ref('')
 const message = ref('')
 const error = ref('')
 const saving = ref(false)
+const removingId = ref('')
 const avatarFieldRef = ref<InstanceType<typeof AdminCalculatorAvatarField> | null>(null)
 
 const form = ref({
@@ -35,8 +37,21 @@ const form = ref({
   twoPieceBlocks: [] as BuffEffectBlock[],
   fourPieceBuffs: createEmptySelfTeamBuffs(),
 })
-const { saveState, markSaved } = useAdminBuffFormState(form, saving)
+const { saveState, markSaved, changed, avatarChanged, original } = useAdminBuffFormState(form, saving, avatarFieldRef)
 
+// 目录同时展示两套，右侧只绑定当前套装。旧数据中的块 ID 可能在两套之间重复。
+const activeSection = ref(0)
+const sections = computed(() => [
+  { label: '2 件套', blocks: form.value.twoPieceBlocks, original: original.value.twoPieceBlocks },
+  { label: '4 件套', blocks: form.value.fourPieceBuffs.effectBlocks ?? [], original: original.value.fourPieceBuffs.effectBlocks ?? [] },
+])
+const activeBlocks = computed({
+  get: () => sections.value[activeSection.value]!.blocks,
+  set: (blocks: BuffEffectBlock[]) => {
+    if (activeSection.value === 0) form.value.twoPieceBlocks = blocks
+    else form.value.fourPieceBuffs.effectBlocks = blocks
+  },
+})
 
 function cloneSelfTeamBuffs(buffs: AgentMindscapeRankBuffs): AgentMindscapeRankBuffs {
   if (buffs.effectBlocks?.length) {
@@ -80,12 +95,16 @@ function loadForm(doc: DriveDiscBuffDoc) {
     twoPieceBlocks,
     fourPieceBuffs: cloneSelfTeamBuffs(doc.fourPieceBuffs),
   }
+  if (!activeBlocks.value.length) {
+    activeSection.value = !twoPieceBlocks.length && form.value.fourPieceBuffs.effectBlocks?.length ? 1 : 0
+  }
   void nextTick(() => {
     avatarFieldRef.value?.setAvatarImage(doc.avatar_image)
   })
 }
 
 function resetForm() {
+  activeSection.value = 0
   form.value = {
     id: '',
     name: '',
@@ -99,13 +118,18 @@ function resetForm() {
 }
 
 function selectItem(id: string) {
+  error.value = ''
+  message.value = ''
   selectedId.value = id
   const doc = driveDiscs.value.find((item) => item.id === id)
   if (doc) loadForm(doc)
 }
 
 function createNew() {
+  error.value = ''
+  message.value = ''
   resetForm()
+  infoOpen.value = true
 }
 
 async function saveItem() {
@@ -120,14 +144,6 @@ async function saveItem() {
   }
 
   const isEditing = Boolean(selectedId.value)
-  if (!isEditing && driveDiscs.value.some((item) => item.id === id)) {
-    error.value = '该 ID 已存在'
-    return
-  }
-  if (isEditing && selectedId.value !== id && driveDiscs.value.some((item) => item.id === id)) {
-    error.value = '新 ID 已被其他驱动盘占用'
-    return
-  }
 
   saving.value = true
   try {
@@ -155,11 +171,7 @@ async function saveItem() {
       fourPieceBuffs: packFromBlocks(form.value.fourPieceBuffs.effectBlocks ?? []),
     }
 
-    if (isEditing && selectedId.value !== id) {
-      await store.deleteDriveDisc(selectedId.value)
-    }
-
-    await store.upsertDriveDisc(doc)
+    await store.upsertDriveDisc(doc, selectedId.value || null)
     selectedId.value = id
     markSaved()
     message.value = isEditing ? `已保存驱动盘「${name}」` : `已新增驱动盘「${name}」`
@@ -171,27 +183,34 @@ async function saveItem() {
 }
 
 async function removeItem() {
-  if (!selectedId.value) return
+  const id = selectedId.value
+  if (!id || removingId.value || saving.value) return
   const current = driveDiscs.value.find((item) => item.id === selectedId.value)
   if (!current) return
 
+  removingId.value = id
   try {
-    await store.deleteDriveDisc(selectedId.value)
-    message.value = `已删除驱动盘「${current.name}」`
+    await store.deleteDriveDisc(id)
+    if (selectedId.value !== id) return
     const next = driveDiscs.value[0]
     if (next) {
       selectItem(next.id)
     } else {
       resetForm()
     }
+    message.value = `已删除驱动盘「${current.name}」`
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '删除失败'
+    error.value = `删除「${id}」失败` + (err instanceof Error ? ' · ' + err.message : '')
+  } finally {
+    removingId.value = ''
   }
 }
 
 watch(
   driveDiscs,
   (list) => {
+    // 其他页面刷新资料库时，保留还在编辑或提交的副本。
+    if (removingId.value || saveState.value !== 'clean') return
     if (!list.length) {
       resetForm()
       return
@@ -203,59 +222,76 @@ watch(
   { immediate: true },
 )
 
-const section = ref('2 件套')
+const infoOpen = ref(false)
 </script>
 
 <template>
   <AdminBuffWorkspace
-    v-model="section" subject="驱动盘" :tabs="['2 件套', '4 件套', '套装注释', '基础资料']"
-    description="佩戴 4 件套时会同时显示 2 件与 4 件的注释。4 件套按自身与队友分开配置。"
+    subject="驱动盘" :tabs="[]"
+    description="从效果目录中选择 2 件套或 4 件套的增益。2 件套固定作用于自身，4 件套可选择作用目标。两套增益与注释一起保存。"
     :items="driveDiscs"
-    :name="form.name" :selected-id="selectedId" :saving="saving" :error="error" :message="message"
+    :name="form.name" :selected-id="selectedId" :draft-id="form.id" :saving="saving" :removing-id="removingId" :error="error" :message="message"
     @select="selectItem" @create="createNew"
-    @save="saveItem" @remove="removeItem"
+    :save-state="saveState" :save="saveItem" @remove="removeItem"
   >
-    <AdminBuffEffectEditor single-detail :save-state="saveState" v-show="section === '2 件套'" v-model="form.twoPieceBlocks" lock-apply-target="self"
-      hint="局外生命%/局外攻击% 仅参与词条计算；其余增益在词条模式下计入局外面板。" />
-    <AdminBuffEffectEditor single-detail :save-state="saveState" v-show="section === '4 件套'" v-model="form.fourPieceBuffs.effectBlocks"
-      allow-teammates-target hint="当前计算槽位取自身增益，队友槽位取队友增益。" />
-    <section v-show="section === '套装注释'" class="admin-doc">
-      <label class="field note-field">
-        <span class="field-label">2 件套注释</span>
-        <textarea
-          v-model="form.twoPieceNote"
-          class="field-textarea"
-          rows="2"
-          placeholder="佩戴该套装 2 件套时显示"
-        />
-      </label>
-      <label class="field note-field">
-        <span class="field-label">4 件套注释</span>
-        <textarea
-          v-model="form.fourPieceNote"
-          class="field-textarea"
-          rows="2"
-          placeholder="佩戴该套装 4 件套时显示"
-        />
-      </label>
-    </section>
-    <section v-show="section === '基础资料'" class="admin-doc">
-      <div id="admin-drive-disc-basic" class="editor-anchor">
-        <div class="field-row">
-          <label class="field">
-            <span class="field-label">ID *</span>
-            <input v-model="form.id" type="text" class="field-input" placeholder="如 woodpecker" />
-          </label>
-          <label class="field">
-            <span class="field-label">名称 *</span>
-            <input v-model="form.name" type="text" class="field-input" placeholder="驱动盘名称" />
-          </label>
-        </div>
-      </div>
+    <template #sections>
+      <button type="button" aria-haspopup="dialog" :disabled="!!removingId && removingId === selectedId" :class="{ modified: changed('name') || changed('id') || changed('twoPieceNote') || changed('fourPieceNote') || avatarChanged }"
+        @click="infoOpen = true">套装资料与注释</button>
+    </template>
+    <template #ranks><span class="rank-context disc-context">2 件套与 4 件套一起保存</span></template>
+    <template #default="{ duplicateId }">
+      <AdminBuffEffectEditor :key="selectedId" v-model="activeBlocks" single-detail
+        :sections="sections" @switch-section="activeSection = $event"
+        :default-first-block-name="sections[activeSection]!.label"
+        :save-state="saveState" :lock-apply-target="activeSection === 0 ? 'self' : null"
+        :allow-teammates-target="activeSection === 1"
+        :hint="activeSection === 0
+          ? '局外生命%/局外攻击% 仅参与词条计算；其余增益在词条模式下计入局外面板。'
+          : '当前计算槽位取自身增益，队友槽位取队友增益。'" />
+      <AdminWorkDialog :open="infoOpen" :title="selectedId ? '套装资料与注释' : '新增驱动盘'" class="disc-info" @close="infoOpen = false">
+        <section class="admin-doc">
+          <div id="admin-drive-disc-basic" class="editor-anchor">
+            <div class="field-row">
+              <label class="field">
+                <span class="field-label">ID *</span>
+                <input v-model="form.id" type="text" class="field-input" :aria-invalid="duplicateId" placeholder="如 woodpecker" />
+              </label>
+              <label class="field">
+                <span class="field-label">名称 *</span>
+                <input v-model="form.name" type="text" class="field-input" placeholder="驱动盘名称" />
+              </label>
+            </div>
+          </div>
 
-      <div id="admin-drive-disc-avatar" class="editor-anchor">
-        <AdminCalculatorAvatarField ref="avatarFieldRef" kind="drive_disc" />
-      </div>
-    </section>
+          <div id="admin-drive-disc-avatar" class="editor-anchor">
+            <AdminCalculatorAvatarField ref="avatarFieldRef" kind="drive_disc" />
+          </div>
+
+          <label class="field note-field">
+            <span class="field-label">2 件套注释</span>
+            <textarea
+              v-model="form.twoPieceNote"
+              class="field-textarea"
+              rows="2"
+              placeholder="佩戴该套装 2 件套时显示"
+            />
+          </label>
+          <label class="field note-field">
+            <span class="field-label">4 件套注释</span>
+            <textarea
+              v-model="form.fourPieceNote"
+              class="field-textarea"
+              rows="2"
+              placeholder="佩戴该套装 4 件套时显示"
+            />
+          </label>
+        </section>
+        <footer>
+          <span v-if="duplicateId" role="alert">ID 已被占用，请修改</span>
+          <span v-else>与套装增益一起保存</span>
+          <button type="button" class="primary-btn" @click="infoOpen = false">完成</button>
+        </footer>
+      </AdminWorkDialog>
+    </template>
   </AdminBuffWorkspace>
 </template>

@@ -149,15 +149,21 @@ export async function fetchCalculatorBuffs(): Promise<CalculatorBuffData> {
   return data
 }
 
-/** 保存角色时的请求体：`baseUpdatedAt` = 加载该行时拿到的 `updatedAt`（乐观锁基准） */
-export type AgentBuffSavePayload = AgentBuffDoc & { baseUpdatedAt?: string }
-
-export async function saveAgentBuff(doc: AgentBuffSavePayload): Promise<AgentBuffDoc> {
-  return requestJson<AgentBuffDoc>('/api/calculator-buffs/agents', {
-    method: 'PUT',
+// 原 ID 为空值 null 表示只新增。省略原 ID 时保留旧调用的 PUT 语义。
+function saveBuff<T>(kind: string, doc: { id: string }, previousId?: string | null) {
+  const suffix = previousId && previousId !== doc.id ? '/' + encodeURIComponent(previousId) : ''
+  return requestJson<T>('/api/calculator-buffs/' + kind + suffix, {
+    method: previousId === null ? 'POST' : 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(doc),
   })
+}
+
+/** 保存角色时的请求体：`baseUpdatedAt` = 加载该行时拿到的 `updatedAt`（乐观锁基准） */
+export type AgentBuffSavePayload = AgentBuffDoc & { baseUpdatedAt?: string }
+
+export function saveAgentBuff(doc: AgentBuffSavePayload, previousId?: string | null) {
+  return saveBuff<AgentBuffDoc>('agents', doc, previousId)
 }
 
 export const SKILL_LIBRARY_MIGRATION_REQUIRED_CODE = 'SKILL_MIGRATION_REQUIRED'
@@ -283,12 +289,8 @@ export async function deleteAgentBuff(id: string): Promise<void> {
   })
 }
 
-export async function saveWengineBuff(doc: WengineBuffDoc): Promise<WengineBuffDoc> {
-  return requestJson<WengineBuffDoc>('/api/calculator-buffs/wengines', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(doc),
-  })
+export function saveWengineBuff(doc: WengineBuffDoc, previousId?: string | null) {
+  return saveBuff<WengineBuffDoc>('wengines', doc, previousId)
 }
 
 export async function deleteWengineBuff(id: string): Promise<void> {
@@ -297,12 +299,8 @@ export async function deleteWengineBuff(id: string): Promise<void> {
   })
 }
 
-export async function saveBangbooBuff(doc: BangbooBuffDoc): Promise<BangbooBuffDoc> {
-  return requestJson<BangbooBuffDoc>('/api/calculator-buffs/bangboos', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(doc),
-  })
+export function saveBangbooBuff(doc: BangbooBuffDoc, previousId?: string | null) {
+  return saveBuff<BangbooBuffDoc>('bangboos', doc, previousId)
 }
 
 export async function deleteBangbooBuff(id: string): Promise<void> {
@@ -311,12 +309,8 @@ export async function deleteBangbooBuff(id: string): Promise<void> {
   })
 }
 
-export async function saveDriveDiscBuff(doc: DriveDiscBuffDoc): Promise<DriveDiscBuffDoc> {
-  return requestJson<DriveDiscBuffDoc>('/api/calculator-buffs/drive-discs', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(doc),
-  })
+export function saveDriveDiscBuff(doc: DriveDiscBuffDoc, previousId?: string | null) {
+  return saveBuff<DriveDiscBuffDoc>('drive-discs', doc, previousId)
 }
 
 export async function deleteDriveDiscBuff(id: string): Promise<void> {

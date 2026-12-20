@@ -176,3 +176,24 @@
   .calculator-admin .nanoka-panel .review-tools { height: 90px; flex-wrap: wrap; gap: 5px; padding-block: 7px }
   .calculator-admin .nanoka-panel .review-tools select { flex-basis: 100% }
 }
+
+.calculator-admin .editor-panel :is(.transfer-types,.collection-more) { display: none }
+.calculator-admin .nanoka-panel .review-warning summary { color: var(--warning); font-weight: 850; cursor: pointer }
+@media(max-width: 1140px) {
+  .calculator-admin .import-export-panel .count-grid .count-card,
+  .calculator-admin .nanoka-panel > .io-actions :is(.compact,.toolbar-spacer) { display: none }
+  .calculator-admin .import-export-panel .count-grid .transfer-types,
+  .calculator-admin .nanoka-panel > .io-actions .collection-more {
+    display: flex; align-items: center; color: white; padding: 6px 10px; border: 1px solid #666;
+    background: #303135; border-radius: 20px; font: inherit; font-size: 14px; font-weight: 750; min-height: 34px;
+  }
+  .calculator-admin .import-export-panel .count-grid .transfer-types { width: min(440px,100%) }
+  .calculator-admin .nanoka-panel > .io-actions .collection-more { margin-left: auto; width: 90px; flex: none }
+}
+@media(max-width: 520px) {
+  .calculator-admin .nanoka-panel > .io-actions button:nth-child(3):not(.active-cancel),
+  .calculator-admin .nanoka-panel > .io-actions:has(.active-cancel) > :is(.primary-btn,.collection-more) { display: none }
+  .calculator-admin .nanoka-panel > .io-actions button:nth-child(2) { min-width: 0 }
+  .calculator-admin .nanoka-panel > .io-actions button:is(.secondary-btn,.primary-btn),
+  .calculator-admin .nanoka-panel > .io-actions .collection-more { width: auto; font-size: 13px; padding-inline: 8px }
+}

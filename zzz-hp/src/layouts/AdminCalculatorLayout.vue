@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, provide, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import AdminCalculatorSidebar from '@/components/admin/calculator/AdminCalculatorSidebar.vue'
 import AdminAgentBuffPanel from '@/components/admin/calculator/AdminAgentBuffPanel.vue'
@@ -28,6 +28,25 @@ const activePanel = computed<AdminCalculatorPanel>(() => {
   if (isAdminCalculatorPanelId(fromRoute)) return fromRoute
   return 'agent'
 })
+
+// 浏览器前进/后退可以绕过遮罩。面板由 v-show 或 KeepAlive 保留，
+// 隐藏前须走与 Esc 一样的取消逻辑，避免不可见的原生模态框锁住新页面。
+const removePanelGuard = useRouter().beforeResolve(async (to, from) => {
+  if (!isAdminCalculatorPanelId(to.meta.sidebarPanelId) || to.meta.sidebarPanelId === from.meta.sidebarPanelId) return
+  const dialogs = Array.from(document.querySelectorAll<HTMLDialogElement>(
+    '.calculator-admin dialog[open], body > dialog.nbf-modal-mask[open], body > dialog.confirm-overlay[open]',
+  ))
+  for (const dialog of dialogs.reverse()) {
+    if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close()
+    await nextTick()
+    // 正在提交的弹窗拒绝关闭时留在原页。
+    if (dialog.isConnected && dialog.open) return false
+  }
+  for (const menu of document.querySelectorAll<HTMLElement>('.calculator-admin [popover]')) {
+    menu.hidePopover?.()
+  }
+})
+onBeforeUnmount(removePanelGuard)
 
 const calculatorBuffStore = useCalculatorBuffStore()
 const { loading, loaded, error } = storeToRefs(calculatorBuffStore)
@@ -69,8 +88,10 @@ watch(
         <AdminDriveDiscBuffPanel v-show="activePanel === 'drive-disc'" />
         <AdminSkillLibraryPanel v-show="activePanel === 'skill-library'" />
         <AdminAffixPresetPanel v-show="activePanel === 'affix-preset'" />
-        <AdminSharedSchemePanel v-if="activePanel === 'shared-schemes'" />
-        <AdminZoneSchemePanel v-if="activePanel === 'zones'" />
+        <KeepAlive>
+          <AdminSharedSchemePanel v-if="activePanel === 'shared-schemes'" />
+          <AdminZoneSchemePanel v-else-if="activePanel === 'zones'" />
+        </KeepAlive>
         <AdminBuffImportExportPanel v-show="activePanel === 'import-export'" />
         <AdminNanokaCollectPanel v-show="activePanel === 'nanoka'" />
         <AdminNanokaBuffPanel v-show="activePanel === 'nanoka-buffs'" />

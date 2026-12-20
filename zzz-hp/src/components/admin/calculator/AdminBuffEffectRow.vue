@@ -52,6 +52,7 @@ import type { ExtraBuffApplySlot, ExtraBuffSlotIndex } from '@/types/extraBuff'
 const props = defineProps<{
   row: EffectRow
   singleDetail?: boolean
+  blockNote?: string | null
   agentId?: string
   lockApplyTarget?: 'self' | 'team' | null
   allowTeammatesTarget?: boolean
@@ -84,6 +85,10 @@ const calculatorBuffStore = useCalculatorBuffStore()
 const { skills } = storeToRefs(calculatorBuffStore)
 
 const first = computed(() => props.row.effects[0]!)
+const rowNote = computed(() => {
+  const note = first.value.note
+  return note?.trim() && note.trim() !== props.blockNote?.trim() ? note : ''
+})
 /** 额外 Buff 卡片模式：一卡一行，卡片级操作在卡片头部，不在这里 */
 const isExtraMode = computed(() => props.contextMode === 'extra')
 const applySlotModel = computed(() => String(props.applySlot ?? 0))
@@ -938,6 +943,7 @@ onBeforeUnmount(() => {
           只对紊乱 / 极性紊乱生效，目标选「全队」才对队友生效。
         </p>
 
+        <p v-if="singleDetail && kind === 'fixed' && rowNote" class="buff-row-note">{{ rowNote }}</p>
         <div v-if="kind === 'stacked'" class="value-row buff-stacks">
           <label>
             <span class="line-sub">{{ singleDetail ? '最大层数' : '最大' }}</span>
@@ -1001,26 +1007,29 @@ onBeforeUnmount(() => {
               </option>
             </select>
           </label>
-          <label v-if="convert.ratioLevelSource" class="inline-field convert-number-field buff-per-level">
-            <span>每级比例+%</span>
-            <NumberStepper
-              :model-value="convert.ratioPercentPerLevel ?? 0"
-              :min="-9999"
-              :max="9999"
-              :step="0.0001"
-              @update:model-value="patchConvert('ratioPercentPerLevel', $event)"
-            />
-          </label>
-          <label v-if="convert.ratioLevelSource" class="inline-field convert-number-field buff-per-level">
-            <span>每级上限+</span>
-            <NumberStepper
-              :model-value="convert.capPerLevel ?? 0"
-              :min="-999999"
-              :max="999999"
-              :step="0.0001"
-              @update:model-value="patchConvert('capPerLevel', $event)"
-            />
-          </label>
+          <div class="buff-growth">
+            <label v-if="convert.ratioLevelSource" class="inline-field convert-number-field buff-per-level">
+              <span>每级比例+%</span>
+              <NumberStepper
+                :model-value="convert.ratioPercentPerLevel ?? 0"
+                :min="-9999"
+                :max="9999"
+                :step="0.0001"
+                @update:model-value="patchConvert('ratioPercentPerLevel', $event)"
+              />
+            </label>
+            <label v-if="convert.ratioLevelSource" class="inline-field convert-number-field buff-per-level">
+              <span>每级上限+</span>
+              <NumberStepper
+                :model-value="convert.capPerLevel ?? 0"
+                :min="-999999"
+                :max="999999"
+                :step="0.0001"
+                @update:model-value="patchConvert('capPerLevel', $event)"
+              />
+            </label>
+            <p v-if="singleDetail" class="convert-preview" :title="convertPreviewText()">{{ convertPreviewText() }}</p>
+          </div>
           <label class="inline-field convert-number-field">
             <span>{{ singleDetail ? '初始基数' : '初始' }}</span>
             <NumberStepper
@@ -1041,7 +1050,7 @@ onBeforeUnmount(() => {
               @update:model-value="patchConvert('cap', $event > 0 ? $event : null)"
             />
           </label>
-          <p class="convert-preview">{{ convertPreviewText() }}</p>
+          <p v-if="!singleDetail" class="convert-preview">{{ convertPreviewText() }}</p>
         </div>
       </aside>
 
@@ -1073,7 +1082,6 @@ onBeforeUnmount(() => {
             <AdminBuffSkillTargets compact :targets="skillTargetsOf" :agent-id="agentId" :pending-review="skillTargetsPendingReview"
               @add="addSkillTargets" @remove="removeSkillTarget" @clear="resetCondition('skill')" />
           </div>
-          <p v-if="first.note" class="buff-row-note">{{ first.note }}</p>
         </div>
         <dialog ref="moreConditions" class="admin-work-dialog buff-edit-dialog" :aria-label="conditionView"
           @pointerdown="onMaskPointerDown" @click="onMaskClick">
@@ -1138,6 +1146,7 @@ onBeforeUnmount(() => {
           </section>
         </dialog>
       </section>
+      <p v-if="singleDetail && kind !== 'fixed' && rowNote" class="buff-row-note">{{ rowNote }}</p>
     </div>
 
   </article>
@@ -1572,6 +1581,8 @@ onBeforeUnmount(() => {
   grid-template-columns: 3.5rem minmax(0, 11rem);
   width: 100%;
 }
+
+.buff-growth { display: contents }
 
 .convert-preview {
   margin: 0;

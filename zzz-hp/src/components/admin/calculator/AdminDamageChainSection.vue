@@ -18,6 +18,7 @@ const matches = (item: { label: string; key: string }) =>
 const matchedNodes = computed(() => Object.values(nodes).filter(matches))
 const visited = ref<string[]>([])
 const definition = ref<HTMLElement>()
+const trail = computed(() => [...visited.value.slice(-3), key.value].map(id => label(id)).join(' › '))
 function inspect(id: string) {
   if (key.value === id) return
   visited.value.push(key.value)
@@ -99,9 +100,9 @@ const inputs = computed(() =>
     <article class="admin-sheet zone-detail">
       <header class="admin-card-title">
         <ArcadeIcon name="grid" /><h2 :title="label(key)">{{ label(key) }}</h2>
-        <small>{{ finals.includes(key) ? '当前公式 · 最终乘区' : '节点定义' }}</small>
+        <small class="zone-trail" :title="trail">{{ visited.length ? trail : finals.includes(key) ? '当前公式 · 最终乘区' : '节点定义' }}</small>
         <div class="admin-actions">
-          <button type="button" class="secondary-btn" :disabled="!visited.length" @click="goBack">返回上一步</button>
+          <button type="button" class="secondary-btn" :disabled="!visited.length" :title="trail" @click="goBack">返回上一步</button>
         </div>
       </header>
       <div ref="definition" class="zone-scroll">
