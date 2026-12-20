@@ -38,6 +38,7 @@ import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useMaskClose } from '@/composables/useMaskClose'
 import { clearAdminAuthenticated } from '@/utils/adminAuth'
 import NanokaBuffLearning from './NanokaBuffLearning.vue'
+import { simplifySources, unrecognizedSources } from '@/utils/nanokaBuffReview'
 import { availableForPrefill, prefillRows, stalePrefill } from '@/utils/nanokaBuffPrefill'
 import { predictionIdentity, reconcileKeywords, type LinkedKeyword } from '@/utils/nanokaBuffSource'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
@@ -125,7 +126,7 @@ interface KeywordRow extends LinkedKeyword {
 }
 
 /** 「增益块」全字段（阶段二右栏的控件直接绑这些） */
-/** 底部「废原文」区（按来源块 · 整段原文；解析不出的句子只做淡色/下划线标记） */
+/** 未识别原文按来源块展示，包含没有提取到任何关键字的招式。 */
 
 // ---------------------------------------------------------------- 顶部选择 / 状态
 
@@ -489,7 +490,7 @@ function rowsForSentence(itemKey: string, sentenceIndex: number): KeywordRow[] {
   )
 }
 
-/** 左侧要显示哪些来源块（整块抽不出关键字 → 不显示，只在废原文区出现） */
+/** 主列表只显示带关键字的句子，完整与局部漏提都在未识别原文中。 */
 const visibleItems = computed(() => items.value.filter((item) => keywordSentences(item).length > 0))
 
 type SourceDialog =
@@ -644,63 +645,21 @@ const { onMaskPointerDown: onEmptyMaskPointerDown, onMaskClick: onEmptyMaskClick
   },
 )
 
-// ---------------------------------------------------------------- 废原文（按来源块 · 整段原文）
-
-/**
- * 底部「废原文」区（用户 2026-10-16 改造）：**按来源块展示原封不动的整块原文**，
- * 不删字、不逐句拆条；解析不出的句子只做**淡色 / 下划线**标记，可切「整段 / 仅废句」。
- * 排序与主视图一致（核心被动 → 额外能力 → 招式文本 → 影画 1..6；音擎：基础 → 精炼 1..5）。
- */
-const wasteOnlySentences = ref(false) // false = 整段（默认）；true = 只看废句
-
-interface WasteBlockRow {
-  itemKey: string
-  sourceTag: string
-  rawText: string
-  wasteSentences: { sentenceIndex: number; text: string; reasons: string[] }[]
-  segments: { text: string; waste: boolean }[]
-}
-
-const wasteBlocks = computed<WasteBlockRow[]>(() => {
-  const blocks: WasteBlockRow[] = []
-  for (const item of items.value) {
-    // **整块 0 条关键字 → 直接不显示**（既不在主视图、也不在废原文区）：
-    // 例「招式文本（支援技）· 快速支援：急救」整块都是机制描述，一条增益都产不出。
-    if (!keywordSentences(item).length) continue
-    const wasteSentences = (item.sentences ?? [])
-      .filter((sentence) => !hasKeywords(item, sentence))
-      .map((sentence) => ({
-        sentenceIndex: sentence.sentenceIndex,
-        text: sentence.rawSentence,
-        reasons: [...new Set(sentence.waste.map((entry) => entry.reason))],
-      }))
-    if (!wasteSentences.length) continue
-    // 在整块原文里给「废句」打标（顺序扫描，避免重复文本错位）
-    const segments: { text: string; waste: boolean }[] = []
-    let cursor = 0
-    for (const sentence of wasteSentences) {
-      const index = item.rawText.indexOf(sentence.text, cursor)
-      if (index < 0) continue
-      if (index > cursor) segments.push({ text: item.rawText.slice(cursor, index), waste: false })
-      segments.push({ text: sentence.text, waste: true })
-      cursor = index + sentence.text.length
-    }
-    if (cursor < item.rawText.length) segments.push({ text: item.rawText.slice(cursor), waste: false })
-    blocks.push({
-      itemKey: item.slot,
-      sourceTag: item.title ? `${item.slotLabel} · ${item.title}` : item.slotLabel,
-      rawText: item.rawText,
-      wasteSentences,
-      segments: segments.length ? segments : [{ text: item.rawText, waste: false }],
-    })
-  }
-  return blocks.sort((left, right) => {
-    const a = slotSortKey(left.itemKey)
-    const b = slotSortKey(right.itemKey)
-    if (a[0] !== b[0]) return a[0] - b[0]
-    if (a[1] !== b[1]) return a[1] - b[1]
-    return a[2].localeCompare(b[2])
-  })
+// ---------------------------------------------------------------- 未识别原文
+const wasteOnlySentences = ref(false)
+const onlyEmpty = ref(false)
+const sourceQuery = ref('')
+const wasteBlocks = computed(() => unrecognizedSources(items.value, hasKeywords).sort((left, right) => {
+  const a = slotSortKey(left.itemKey)
+  const b = slotSortKey(right.itemKey)
+  return a[0] - b[0] || a[1] - b[1] || a[2].localeCompare(b[2])
+}))
+const emptySourceCount = computed(() => wasteBlocks.value.filter(b => b.empty).length)
+const shownWasteBlocks = computed(() => {
+  const query = sourceQuery.value.trim().toLowerCase()
+  return wasteBlocks.value.filter(block => (!onlyEmpty.value || block.empty)
+    && (!query || [block.sourceTag, block.rawText, ...block.parameters.map(p => p.name),
+      ...block.wasteSentences.flatMap(s => s.reasons)].some(text => text.toLowerCase().includes(query))))
 })
 
 const originalSourceSegments = computed(() => {
@@ -851,6 +810,8 @@ function applyExtractResult(result: NanokaExtractResult) {
   selectedSentence.value = ''
   if (sentenceList.value) sentenceList.value.scrollTop = 0
   items.value = result.items
+  sourceQuery.value = ''
+  onlyEmpty.value = false
   meta.value = result.meta
   localName.value = result.localName
   nanokaName.value = result.name
@@ -1123,31 +1084,19 @@ async function simplifyOne(slot: string) {
   if (busy.value) return
   const item = items.value.find((entry) => entry.slot === slot)
   if (!item) return
-  const requestedText = item.rawText
+  const requestedItems = items.value
+  const texts = requestedItems.map(i => i.rawText)
   simplifying.value = true
   message.value = ''
   try {
     const { result, message: serverMessage } = await simplifyNanokaBuffs({
       kind: kind.value,
       nanokaId: nanokaId.value,
-      corePassiveText: items.value.find((entry) => entry.slot === 'core')?.rawText,
-      extraPassiveText: items.value.find((entry) => entry.slot === 'extra')?.rawText,
-      items: [
-        {
-          slot: item.slot,
-          slotLabel: item.slotLabel,
-          source: item.source,
-          containerIndex: item.containerIndex,
-          rawText: item.rawText,
-          origin: `nanoka:${nanokaId.value}:resimplify:${item.slot}`,
-          agentId: kind.value === 'agent' ? selectedId.value : '',
-          landing: item.landing,
-          skillDesc: item.skillDesc,
-        },
-      ],
+      focusSlot: slot,
+      items: simplifySources(requestedItems, nanokaId.value, kind.value === 'agent' ? selectedId.value : ''),
     })
-    if (!items.value.includes(item) || requestedText !== item.rawText) return
-    const simplified = result.items[0]
+    if (requestedItems !== items.value || requestedItems.some((i, index) => i.rawText !== texts[index])) return
+    const simplified = result.items.find(entry => entry.slot === slot)
     if (simplified) {
       mergeSimplified(slot, {
         effects: simplified.effects,
@@ -1174,17 +1123,7 @@ async function simplifyAll() {
     const { result, message: serverMessage } = await simplifyNanokaBuffs({
       kind: kind.value,
       nanokaId: nanokaId.value,
-      items: items.value.map((item) => ({
-        slot: item.slot,
-        slotLabel: item.slotLabel,
-        source: item.source,
-        containerIndex: item.containerIndex,
-        rawText: item.rawText,
-        origin: `nanoka:${nanokaId.value}:resimplify:${item.slot}`,
-        agentId: kind.value === 'agent' ? selectedId.value : '',
-        landing: item.landing,
-        skillDesc: item.skillDesc,
-      })),
+      items: simplifySources(requestedItems, nanokaId.value, kind.value === 'agent' ? selectedId.value : ''),
     })
     if (requestedItems !== items.value || requestedItems.some((item, i) => item.rawText !== texts[i])) return
     for (const simplified of result.items) {
@@ -1767,7 +1706,7 @@ const vNbfModal = {
 const auxiliary = ref<'learning' | 'waste' | 'conflicts' | 'plan' | 'status' | null>(null)
 const auxiliaryTitle = computed(() => {
   if (auxiliary.value === 'learning') return '增益学习与复核'
-  if (auxiliary.value === 'waste') return '废原文'
+  if (auxiliary.value === 'waste') return '未识别原文'
   if (auxiliary.value === 'conflicts') return '解析校对'
   if (auxiliary.value === 'plan') return writePlan.value?.dryRun ? '写入预览' : '写入结果'
   return '操作信息'
@@ -1835,7 +1774,7 @@ const ruleGroups = computed(() => {
       </button>
       <div class="nbf-actions">
         <template v-if="page !== 'stage2'">
-          <button type="button" :disabled="page === 'catalog' || busy" @click="auxiliary = 'waste'">废原文 {{ wasteCount }}</button>
+          <button type="button" :disabled="page === 'catalog' || busy" @click="auxiliary = 'waste'">未识别原文 {{ wasteCount }}</button>
           <button type="button" :disabled="page === 'catalog' || busy" @click="simplifyAll">{{ simplifying ? '化简中…' : '全部化简' }}</button>
         </template>
         <template v-else>
@@ -1919,6 +1858,12 @@ const ruleGroups = computed(() => {
           <button type="button" :disabled="busy" @click="simplifyOne(activeItem.slot)">化简本块</button>
         </div>
         <div ref="originalText" class="nbf-raw-text">{{ activeSentence.rawSentence }}</div>
+        <template v-for="reference in activeSentence.stateReferences" :key="reference.clauseIndex">
+          <details v-if="reference.kind === 'reference' && reference.grant?.slot" class="nbf-linked-source">
+            <summary>关联状态 · {{ reference.names.join('、') }} · {{ reference.grant.title }} 第 {{ reference.grant.sentenceIndex + 1 }} 句</summary>
+            <p>{{ reference.grant.raw }}</p>
+          </details>
+        </template>
         <div class="nbf-landing">
           <b>关键字 {{ current.entries.length }}</b>
           <span v-if="activeItem.landing" :title="activeItem.landing.label">写入 {{ landingTitle(activeItem.landing) }}</span>
@@ -2123,7 +2068,7 @@ const ruleGroups = computed(() => {
           <p v-if="!current.entries.length" class="empty-hint">这句的关键字已删除，可重新化简本块。</p>
         </div>
       </section>
-      <p v-else class="nbf-card empty-hint">当前没有带关键字的原句，可重新抓取或切到增益编辑。</p>
+      <p v-else class="nbf-card empty-hint">没有提取出关键字。<button v-if="wasteCount" class="nbf-mini-btn" type="button" @click="auxiliary = 'waste'">查看未识别原文（{{ wasteCount }} 句）</button></p>
     </div>
 
     <section v-if="items.length" v-show="page === 'stage2'" class="nbf-card nbf-edit">
@@ -2220,14 +2165,14 @@ const ruleGroups = computed(() => {
               <p>{{ statusText }}</p>
               <p v-if="statusLine && statusLine !== statusText">{{ statusLine }}</p>
               <h5>关键字校对</h5>
-              <p>抓取在本机浏览器中完成。按原句检查关键字，用「详情」补齐隐藏字段。缺少属性、动作或数值的条目需先补齐。「废原文」可查看未单独提取为增益的句子。</p>
+              <p>抓取在本机浏览器中完成。按原句检查关键字，用「详情」补齐隐藏字段。缺少属性、动作或数值的条目需先补齐。「未识别原文」可查看整段未提取、局部漏提及需要核对的原句。</p>
               <h5>增益编辑</h5>
               <p>切换影画或精炼编辑各档效果。预览涵盖全部档位，只有点击「确认写入」才会写入增益库。</p>
             </section>
             <section v-if="auxiliary === 'waste'" class="nbf-waste">
               <header class="nbf-stage-head">
                 <h3>
-                  {{ wasteCount }} 句 · 来自 {{ wasteBlocks.length }} 个来源块 · 不入库
+                  {{ wasteCount }} 句 · {{ shownWasteBlocks.length }} / {{ wasteBlocks.length }} 个来源块
                 </h3>
                 <div class="nbf-waste-actions">
                   <div class="nbf-toggle">
@@ -2245,17 +2190,21 @@ const ruleGroups = computed(() => {
                       :class="{ active: wasteOnlySentences }"
                       @click="wasteOnlySentences = true"
                     >
-                      只看废句
+                      只看未识别句
                     </button>
                   </div>
 
                 </div>
               </header>
+              <div class="nbf-actions nbf-source-filters">
+                <input v-model="sourceQuery" type="search" aria-label="搜索未识别原文" placeholder="搜招式、状态、原文或原因" />
+                <label><input type="checkbox" v-model="onlyEmpty" /> 仅看整段未提取（{{ emptySourceCount }}）</label>
+              </div>
               <div class="nbf-waste-blocks">
-                <article v-for="block in wasteBlocks" :key="`wb-${block.itemKey}`" class="nbf-waste-block">
+                <article v-for="block in shownWasteBlocks" :key="`wb-${block.itemKey}`" class="nbf-waste-block">
                   <header class="nbf-waste-block-head">
                     <span class="nbf-chip">{{ block.sourceTag }}</span>
-                    <span class="nbf-sub">{{ block.wasteSentences.length }} 句解析不出</span>
+                    <span class="nbf-sub">{{ block.empty ? '整段未提取' : '部分待核对' }} · {{ block.wasteSentences.length }} 句</span>
                   </header>
                   <!-- 整段：原封不动；解析不出的句子只做淡色 + 下划线标记（不删字、不拆条） -->
                   <p v-if="!wasteOnlySentences" class="nbf-waste-raw">
@@ -2263,7 +2212,7 @@ const ruleGroups = computed(() => {
                       <span :class="{ 'nbf-waste-mark': segment.waste }">{{ segment.text }}</span>
                     </template>
                   </p>
-                  <!-- 只看废句：逐句列出（默认折叠原因） -->
+                  <!-- 按句显示，保留原句序号。 -->
                   <ul v-else class="nbf-waste-lines">
                     <li v-for="sentence in block.wasteSentences" :key="`wl-${sentence.sentenceIndex}`">
                       <span class="nbf-chip">第 {{ sentence.sentenceIndex + 1 }} 句</span>
@@ -2271,7 +2220,8 @@ const ruleGroups = computed(() => {
                     </li>
                   </ul>
                   <details v-if="block.wasteSentences.some((sentence) => sentence.reasons.length)" class="nbf-waste-reasons">
-                    <summary>丢弃原因（{{ block.wasteSentences.length }} 句）</summary>
+                    <summary>查看原因（{{ block.wasteSentences.length }} 句）</summary>
+                    <p v-for="(p, idx) in block.parameters" :key="idx">招式参数 · {{ p.name }} {{ p.desc }}<template v-if="p.main != null">（原始值 {{ p.main }}，成长 {{ p.growth }}）</template></p>
                     <ul>
                       <li v-for="sentence in block.wasteSentences" :key="`wr-${sentence.sentenceIndex}`">
                         <span class="nbf-sub">第 {{ sentence.sentenceIndex + 1 }} 句</span>
@@ -2281,7 +2231,7 @@ const ruleGroups = computed(() => {
                   </details>
                 </article>
               </div>
-              <p v-if="!wasteBlocks.length" class="empty-hint">没有废原文。</p>
+              <p v-if="!shownWasteBlocks.length" class="empty-hint">{{ wasteBlocks.length ? '没有符合筛选的原文。' : '没有未识别的原文。' }}</p>
             </section>
 
             <section v-if="auxiliary === 'learning'" class="nbf-conflicts">

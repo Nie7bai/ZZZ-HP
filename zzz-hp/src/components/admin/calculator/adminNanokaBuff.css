@@ -318,7 +318,13 @@ button svg, h3 svg, h2 svg { flex: none }
 .nbf-empty-name { font-size: 16px; font-weight: 850; margin-right: auto }
 .nbf-modal-body summary { cursor: pointer; font-weight: 750 }
 .nbf-stage-head { justify-content: space-between; flex-wrap: wrap }
-.nbf-waste-block-head { margin-bottom: 6px }
+.nbf-source-filters { margin-top: 10px; flex-wrap: wrap }
+.nbf-source-filters input[type=search] { min-width: 0; flex: 1 1 225px }
+.nbf-source-filters label { display: flex; align-items: center; gap: 5px }
+.nbf-linked-source { margin: 0 var(--gap) 6px; max-height: 16vh; overflow: auto; flex: none; font-size: 14px }
+.nbf-linked-source summary { cursor: pointer }
+.nbf-linked-source p { white-space: pre-wrap }
+.nbf-waste-block-head { margin-bottom: 6px; flex-wrap: wrap }
 .nbf-waste-mark { text-decoration: underline; text-decoration-color: #928674; text-underline-offset: 4px }
 .nbf-waste-reasons { margin-top: 10px; font-size: 14px }
 .nbf-waste-reasons li { display: flex; gap: 8px; padding: 4px }

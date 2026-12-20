@@ -201,7 +201,7 @@ function readLevel(text, previous, fixed) {
 // 能明确配对的分档直接生成独立效果。所有数字必须来自当前文本，倍率常量沿用面板映射。
 const PERCENT_LIST = /\d+(?:\.\d+)?%(?:[/／、]\d+(?:\.\d+)?%)+/g
 const TEAM_COUNT = /^(?:若|当)?(?:队伍中|队伍内|队内)\[?([^\]]{2})\]?(?:角色|代理人)(?:数量|人数)(?:为|是)([123](?:[/／、][123])+)(?:人|名)?时$/
-const SKILL_LEVELS = {
+export const SKILL_LEVELS = {
   普通攻击: 'skillLevelBasic', 特殊技: 'skillLevelSpecial', 闪避: 'skillLevelDodge',
   支援技: 'skillLevelAssist', 连携技: 'skillLevelChainUltimate', 终结技: 'skillLevelChainUltimate',
 }

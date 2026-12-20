@@ -73,6 +73,9 @@ export interface NanokaKeywordConvert {
   convertFrom: string
   convertPanelSource: string
   convertRatio: number | string
+  ratioLevelSource?: string
+  ratioPercentPerLevel?: number
+  capPerLevel?: number
   /** 旧草稿的基础值需要人工核对用途。 */
   convertBase?: number | null
   convertInitialBase?: number | '无法提取' | null
@@ -162,7 +165,7 @@ export type NanokaStateReference = NanokaStateMention & (
   | {
       kind: 'reference'
       resolution: 'linked' | 'ambiguous' | 'unresolved'
-      grant: { sentenceIndex: number; clauseIndex: number } | null
+      grant: { sentenceIndex: number; clauseIndex: number; slot?: string; title?: string; raw?: string } | null
     }
 )
 
@@ -201,6 +204,13 @@ export interface NanokaBuffItem {
     blockHint?: string
   } | null
   skillDesc: { agentId: string; skillName: string; category: string } | null
+  /** 仅用于本次招式参数复核和重新化简。 */
+  skillData?: {
+    potential: string
+    ambiguous?: boolean
+    parameterOnly?: boolean
+    parameters: { name: string; desc: string; main?: number; growth?: number; format?: string }[]
+  }
   verdict: 'buff' | 'waste'
   verdictReason: string
   localId?: string
@@ -443,6 +453,7 @@ export async function extractNanokaBuffs(payload: {
 
 /** 化简：阶段一按段重跑阶段1（`items` 里的原文可以是界面上编辑过的） */
 export async function simplifyNanokaBuffs(payload: {
+  focusSlot?: string
   kind: NanokaBuffKind
   nanokaId: string
   corePassiveText?: string
@@ -456,6 +467,8 @@ export async function simplifyNanokaBuffs(payload: {
     origin?: string
     agentId?: string
     selfNames?: string[]
+    title?: string
+    skillData?: NanokaBuffItem['skillData']
     landing?: NanokaBuffItem['landing']
     skillDesc?: NanokaBuffItem['skillDesc']
   }[]

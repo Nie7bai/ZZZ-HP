@@ -37,6 +37,7 @@ import {
   CONVERT_SLOT_HINTS,
   CONVERT_SLOT_LABELS,
   extractAgentBuffItems,
+  prepareAgentSources,
   extractWengineBuffItems,
   formatSourceBlock,
   mapKeywordsToEffect,
@@ -1208,10 +1209,14 @@ export async function extractBuffItems({ kind, nanokaId, meta, detail, termNames
  * 「化简」（阶段一）：把（可能被编辑过的）原文重跑阶段1 → 关键字。
  * 纯计算 + 只读锚点；**不写库、不联网**。
  */
-export async function simplifyBuffTexts({ kind, nanokaId, items = [], corePassiveText = '', extraPassiveText = '' } = {}) {
+export async function simplifyBuffTexts({ kind, nanokaId, items = [], focusSlot, corePassiveText = '', extraPassiveText = '' } = {}) {
   const normalizedKind = kind === 'wengine' ? 'wengine' : 'agent'
   const list = Array.isArray(items) ? items : []
   const agentId = normalizedKind === 'agent' ? String(list[0]?.agentId ?? nanokaId ?? '') : ''
+  if (normalizedKind === 'agent' && list.some(item => item?.agentId && String(item.agentId) !== agentId)) {
+    throw new Error('化简时不能混用不同角色的原文')
+  }
+  const sources = normalizedKind === 'agent' ? prepareAgentSources(list) : list
   const [buffs, skills] = await Promise.all([listCalculatorBuffs(), listAgentSkills(agentId)])
   const agent = (buffs.agents ?? []).find((candidate) => String(candidate.id) === agentId)
   const emberMarkContext = {
@@ -1222,8 +1227,9 @@ export async function simplifyBuffTexts({ kind, nanokaId, items = [], corePassiv
   }
   return {
     kind: normalizedKind,
-    items: list.map((item) => {
+    items: sources.filter(item => !focusSlot || item?.slot === focusSlot).map((item) => {
       const simplified = simplifyText({
+        sourceContext: normalizedKind === 'agent' ? item.sourceContext : undefined,
         text: item?.rawText ?? '',
         origin: String(item?.origin ?? ''),
         selfNames: Array.isArray(item?.selfNames) ? item.selfNames : agent?.name ? [agent.name] : [],

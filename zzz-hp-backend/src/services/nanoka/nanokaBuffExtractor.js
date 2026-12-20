@@ -30,6 +30,7 @@ import { normalizeNewBuffSkillTarget, skillTypesSatisfy } from '../../shared/ski
 import { normalizeTeammateProfessions } from '../../utils/buffEffectConditions.js'
 import { PROFESSION_ID_LABELS } from './nanokaBasicsMapper.js'
 import { normalizeSkillName } from './nanokaSkillMapper.js'
+import { prepareSkillText, skillEvidence, SKILL_SLOT_LABELS } from './nanokaBuffSkillContext.js'
 import { planScalingClauses, readScalingSource, splitParallelStats } from './nanokaBuffScaling.js'
 
 // ================================================================== 槽位定义
@@ -1928,6 +1929,14 @@ function readStateUse(clause, knownNames) {
   if (/^(?:该|此)(?:效果|状态)(?:会|将)?提供/.test(clause)) return { names: [], effectText: clause }
   const providing = /^\[([^\]]+)\](?:效果|状态)(?:会|将)?提供(?:等同于|相当于)/.exec(clause)
   if (providing && knownNames.has(providing[1])) return { names: [providing[1]], effectText: clause }
+  const holder = /^(?:处于|在)?\[([^\]]+)\](?:(?:状态|效果)下的(?:角色|代理人)|生效期间)(.*)$/.exec(clause)
+  if (holder && knownNames.has(holder[1]) && (!holder[2] || BUFF_VERB_RE.test(holder[2]))) {
+    return { names: [holder[1]], effectText: holder[2] }
+  }
+  const named = /^(?:当|若)?(?:处于|拥有|持有|在)\[([^\]]+)\](?:的角色|期间|时|下)(.*)$/.exec(clause)
+  if (named && knownNames.has(named[1]) && (!named[2] || BUFF_VERB_RE.test(named[2]))) {
+    return { names: [named[1]], effectText: named[2] }
+  }
   const match = STATE_USE_RE.exec(clause)
   if (!match || (match.groups.plain && !knownNames.has(match.groups.plain))) return null
   const { labels, plain, effectText: remainder } = match.groups
@@ -1972,9 +1981,10 @@ function resolveStateGrant(grants, names, sentenceIndex) {
 }
 
 // 省略主语的“还会使其…”只能从明确、唯一的同名状态授予中取得受益范围。
-function resolveHolderGrant(name, localGrants, coreText, currentText) {
+function resolveHolderGrant(name, localGrants, coreText, currentText, sourceContext) {
   const grants = localGrants.filter((grant) => grant.names.includes(name))
-  if (coreText && coreText !== currentText) {
+  if (sourceContext) grants.push(...sourceContext.namedGrants(name))
+  if (!sourceContext?.hasCore && coreText && coreText !== currentText) {
     for (const unit of splitUnits(coreText)) {
       for (const clause of unit.clauses) {
         const grant = readStateGrant(clause, new Set([name]))
@@ -1983,6 +1993,83 @@ function resolveHolderGrant(name, localGrants, coreText, currentText) {
     }
   }
   return grants.length === 1 && grants[0].teamTarget ? grants[0] : null
+}
+
+// 只在一次采集内建索引。严格按状态名、影画与潜能分隔，禁止匿名指代跨块。
+export function prepareAgentSources(sources, termNames) {
+  const prepared = sources.map(source => {
+    if (!isPlainObject(source)) throw new Error('角色原文格式不正确')
+    const { rawText, units } = prepareSkillText(source, text => cleanNanokaText(text, termNames), splitUnits)
+    return { source, rawText, units }
+  })
+  const hasCore = sources.some(source => source.slot === 'core')
+  const named = new Map()
+  const stacks = new Map()
+  function add(index, name, value) {
+    if (!name || /[：:]/.test(name)) return
+    if (!index.has(name)) index.set(name, [])
+    index.get(name).push(value)
+  }
+  for (const { source, units } of prepared) {
+    const location = {
+      slot: source.slot, title: cleanNanokaText(source.title || source.skillDesc?.skillName || source.slotLabel),
+      potential: source.skillData?.potential || '', rank: source.containerIndex || 0,
+    }
+    for (const [sentenceIndex, unit] of units.entries()) {
+      const from = { ...location, sentenceIndex, raw: unit.originalText ?? unit.text }
+      for (const [name, facts] of collectStackFacts(unit.clauses)) {
+        if (facts.limits.length || facts.targets.length || facts.durations.length) add(stacks, name, { ...from, ...facts })
+      }
+      for (const [clauseIndex, clause] of unit.clauses.entries()) {
+        const labels = stateLabelNames(clause)
+        const grant = readStateGrant(clause, new Set(labels))
+        if (!grant || grant.names.length !== 1 || /(?:敌人|敌方|目标)(?:身上)?(?:施加|获得|进入)/.test(clause)) continue
+        const { requirements } = splitTeammateRequirements(unit.clauses.slice(0, clauseIndex).concat(grant.trigger).filter(Boolean))
+        const duration = readDurationInfo(unit.clauses[clauseIndex + 1]).seconds
+        const selfTarget = /(?:自身|自己|装备者)(?:获得|获取|进入)/.test(clause) || /^进入/.test(clause)
+        add(named, grant.names[0], { ...grant, ...from, clauseIndex, duration, requirements, selfTarget })
+      }
+    }
+  }
+  return prepared.map(({ source, rawText, units }) => {
+    const potential = source.skillData?.potential || ''
+    const allowed = fact => fact.slot !== source.slot && !fact.rank &&
+      (!fact.potential || fact.potential === potential || (!potential && fact.potential === '0'))
+    const find = (index, name) => (index.get(name) ?? []).filter(allowed)
+    const namedGrants = name => find(named, name)
+    const stackInfo = name => find(stacks, name)
+    const names = [...named.keys()].filter(name => namedGrants(name).length)
+    return { ...source, sourceContext: { rawText, units, hasCore, namedGrants, stackInfo, names } }
+  })
+}
+
+function resolveNamedState(context, local, names) {
+  if (!context || local.resolution !== 'unresolved' || names.length !== 1) return local
+  const candidates = context.namedGrants(names[0])
+  if (candidates.length === 1) return { resolution: 'linked', grant: candidates[0] }
+  return candidates.length ? { resolution: 'ambiguous', grant: null } : local
+}
+
+function describeSource(source) {
+  return (source.title || source.slot) + ' 第' + (source.sentenceIndex + 1) + '句'
+}
+
+function linkStackSources(bindings, context) {
+  if (!context) return
+  for (const binding of bindings.values()) {
+    if (!binding.name || binding.limits.length) continue
+    const candidates = context.stackInfo(binding.name)
+    if (!candidates.length) continue
+    const limits = candidates.flatMap(fact => fact.limits)
+    if (!limits.length) continue
+    binding.external = candidates
+    // 互相矛盾的上限继续交给 applyStackBinding 判为无法提取。
+    binding.limits = limits
+    if (candidates.length === 1 && uniqueValue(limits)) {
+      binding.seconds ??= uniqueValue(candidates[0].durations)
+      binding.target ??= uniqueValue(candidates[0].targets)
+    }
+  }
 }
 
 function readInlineSkillTrigger(clause) {
@@ -2336,6 +2423,10 @@ export function planStackClauses(clauses, previous = [], next = []) {
 function applyStackBinding(effects, binding) {
   const { limits, cap, seconds, target, teamAttack } = binding
   for (const effect of effects) {
+    if (binding.external) {
+      effect.slots.enabledDefault = '关闭'
+      effect.reviewReasons.push('层数依据为' + binding.external.map(describeSource).join('、') + '，请核对后启用')
+    }
     const value = Number(effect.slots.value)
     const count = cap && cap[2] === effect.slots.unit && value > 0 ? Number(cap[1]) / value : 0
     const inferred = Math.round(count) > 0 && Number.isSafeInteger(Math.round(count)) &&
@@ -2605,11 +2696,13 @@ export function extractKeywordEffects({
   agentId = '',
   skills = [],
   emberMarkContext = {},
+  sourceContext,
 } = {}) {
-  const units = splitUnits(text)
+  const units = sourceContext?.units ?? splitUnits(text)
   const knownStateNames = new Set(units.flatMap((unit) => unit.clauses.flatMap((clause) =>
     readStateGrant(clause)?.names ?? [],
   )))
+  for (const name of sourceContext?.names ?? []) knownStateNames.add(name)
   const stateUses = units.map((unit) => unit.clauses.map((clause) => readStateUse(clause, knownStateNames)))
   const referencedStateNames = new Set(stateUses.flat().flatMap((use) => use?.names ?? []))
   const stateReferences = units.map(() => [])
@@ -2631,6 +2724,7 @@ export function extractKeywordEffects({
 
   units.forEach((unit, unitIndex) => {
     currentSentence = unitIndex
+    for (const reason of unit.unresolved ?? []) pushWaste(unit.originalText, reason)
     anomalyContext = false // 异常语境**按句重置**
     // **条件只取本句**（用户 2026-10-16 修 1）：抬头条件（`…：`）只作用于它自己那句
     // （抬头句已与下一句合并，见 `splitUnits`），**不跨句泄漏**。
@@ -2645,6 +2739,13 @@ export function extractKeywordEffects({
       return
     }
     const unitText = unit.clauses.join('，')
+    // 计时窗口和延长时长不是属性值，避免把 0.5 秒、剩余时间 0 当作两条效果。
+    if (/(?:延长|刷新|重置).{0,26}持续时间/.test(unitText) &&
+        !unit.clauses.some(c => /提升|增加|提高|降低|无视|减少/.test(c) && detectStatKeyword(c))) {
+      pushWaste(unit.text, '状态的延长或刷新条件，不单独产生数值增益')
+      lastEffect = null
+      return
+    }
     const priorUnit = units[unitIndex - 1]?.text ?? ''
     let criticalGrant = false
     let assaultGrant = false
@@ -2653,6 +2754,7 @@ export function extractKeywordEffects({
       clauses, units[unitIndex + 1]?.text, units[unitIndex - 1]?.clauses,
     )
     const stacks = planStackClauses(clauses, units[unitIndex - 1]?.clauses, units[unitIndex + 1]?.clauses)
+    linkStackSources(stacks.bindings, sourceContext)
     const byClause = new Map()
     const unitEffects = []
     const firstGrantIndex = stateGrants.length
@@ -2711,7 +2813,7 @@ export function extractKeywordEffects({
 
       const stateUse = stateUses[unitIndex][clauseIndex]
       if (stateUse) {
-        stateUseContext = resolveStateGrant(stateGrants, stateUse.names, unitIndex)
+        stateUseContext = resolveNamedState(sourceContext, resolveStateGrant(stateGrants, stateUse.names, unitIndex), stateUse.names)
         const { grant, resolution } = stateUseContext
         stateReferences[unitIndex].push({
           kind: 'reference',
@@ -2719,7 +2821,8 @@ export function extractKeywordEffects({
           text: rawClause,
           clauseIndex,
           resolution,
-          grant: grant ? { sentenceIndex: grant.sentenceIndex, clauseIndex: grant.clauseIndex } : null,
+          grant: grant ? { sentenceIndex: grant.sentenceIndex, clauseIndex: grant.clauseIndex,
+            ...(grant.slot ? { slot: grant.slot, title: grant.title, raw: grant.raw } : {}) } : null,
         })
         clause = stateUse.effectText
         if (!clause) continue
@@ -3031,10 +3134,11 @@ export function extractKeywordEffects({
         if (scaling?.grantedToTeam && target.source !== 'literal') target = { value: '全队', source: 'inherited' }
         if (scaling && /^受到的?\[/.test(group) && /(?:敌方|敌人).*(?:被施加|受到)/.test(unitText) &&
           target.source !== 'literal') target = { value: '全队', source: 'inherited' }
-        const holderGrant = scaling?.holder && resolveHolderGrant(scaling.holder, stateGrants, emberMarkContext.corePassiveText, text)
+        const holderGrant = scaling?.holder && resolveHolderGrant(scaling.holder, stateGrants, emberMarkContext.corePassiveText, text, sourceContext)
         const inheritedGrant = holderGrant || stateContext?.grant
         const inheritsStateTarget = target.source !== 'literal' && inheritedGrant?.teamTarget
         if (inheritsStateTarget) target = { value: '全队', source: 'inherited' }
+        if (inheritedGrant?.selfTarget && target.value === NONE) target = { value: '自身', source: 'inherited' }
         if (stateContext && stateContext.resolution !== 'linked' && target.value === NONE) {
           target = { value: UNABLE, source: 'unable' }
         }
@@ -3106,6 +3210,16 @@ export function extractKeywordEffects({
         }
         // 可表达的条件已有对应字段。时长和刷新仅作说明，其余限制随原文交给管理员核对。
         const reviewReasons = []
+        const evidence = units[unitIndex].notes?.get(rawClause)
+        if (evidence) {
+          reviewReasons.push(evidence)
+          checkedSlots.enabledDefault = '关闭'
+        }
+        if (stateContext && sourceContext && stateContext.resolution !== 'linked') checkedSlots.enabledDefault = '关闭'
+        if (inheritedGrant?.slot) {
+          checkedSlots.enabledDefault = '关闭'
+          reviewReasons.push('状态来源为' + describeSource(inheritedGrant) + '，请核对后启用')
+        }
         if (stateContext) {
           reviewReasons.push(stateContext.resolution === 'linked' ? '状态生效期间需手动模拟' : '状态来源不唯一，请核对受益者')
         } else if (conditionInfo.unable.length) {
@@ -3138,9 +3252,10 @@ export function extractKeywordEffects({
           !/^skillLevel/.test(convertParts.convertFrom) && !/局内|最终/.test(scaling?.sourceText ?? contextText)) {
           reviewReasons.push('转模来源未注明取值层，默认读取局内转模前面板，请核对')
         }
-        if (inheritedGrant?.duration) {
-          checkedSlots.duration = formatDuration(inheritedGrant.duration, 'literal')
-        }
+        // 当前增益有自己的时长时，不能被另一招式授予的状态时长覆盖。
+        const inheritedDuration = inheritedGrant?.slot && readDurationInfo(unitText).mentioned
+          ? null : inheritedGrant?.duration
+        if (inheritedDuration) checkedSlots.duration = formatDuration(inheritedDuration, 'literal')
         const recorded = !(skillLimits.length && anchorInfo.ok !== true)
         const effect = {
           id: `${origin}#${effects.length}`,
@@ -3160,12 +3275,12 @@ export function extractKeywordEffects({
             conditions: { source: 'literal' },
             scope,
             stacks: { source: 'default' },
-            duration: { source: inheritedGrant?.duration ? 'inherited' : 'default' },
+            duration: { source: inheritedDuration ? 'inherited' : 'default' },
             object,
           }),
           convert: convertParts,
           stackMax: null,
-          durationSeconds: inheritedGrant?.duration ?? null,
+          durationSeconds: inheritedDuration ?? null,
           reviewReasons,
           perStack: false,
           skillLimits,
@@ -3250,6 +3365,25 @@ export function extractKeywordEffects({
     }
 
     attachEffectModifiers(clauses, byClause, stacks.bindings, units[unitIndex - 1])
+    if (unit.step) {
+      const { ratio, cap, ratioLevelSource, ratioPercentPerLevel, capPerLevel } = unit.step
+      const matches = unitEffects.filter(e => e.convert &&
+        Math.abs(e.convert.convertRatio - ratio) < 1e-7 && e.convert.convertCap === cap &&
+        (unit.step.threshold == null || e.convert.convertInitialBase === unit.step.threshold))
+      if (matches.length === 1) {
+        matches[0].slots.enabledDefault = '关闭'
+        matches[0].reviewReasons.push(unit.step.note)
+        if (ratioPercentPerLevel || capPerLevel) {
+          Object.assign(matches[0].convert, { ratioLevelSource, ratioPercentPerLevel, capPerLevel })
+        }
+      } else {
+        pushWaste(unit.originalText, '转模比例与参数不一致，无法确认成长数值')
+        for (const effect of unitEffects) {
+          if (effect.convert) effect.convert.convertRatio = UNABLE
+          else effect.slots.value = UNABLE
+        }
+      }
+    }
   })
 
   // —— 末尾兜底：所有条目的槽位再过一次「条件分类 + 白名单硬校验」
@@ -3277,7 +3411,7 @@ export function extractKeywordEffects({
     resolveTotalCaps(keywords)
     return {
       sentenceIndex: index,
-      rawSentence: unit.text,
+      rawSentence: unit.originalText ?? unit.text,
       ...(stateReferences[index].length ? { stateReferences: stateReferences[index] } : {}),
       keywords,
       waste: waste.filter((item) => item.sentenceIndex === index),
@@ -3761,6 +3895,11 @@ export function mapKeywordsToEffect(keyword = {}) {
     }
     if (convert.convertPanelSource != null && !CONVERT_PANEL_SOURCE_OPTIONS.includes(convert.convertPanelSource) &&
       !isUnable(convert.convertPanelSource)) unmapped.push('请确认转模取值层')
+    if (convert.ratioLevelSource != null && (!CONVERT_FROM_OPTIONS.includes(convert.ratioLevelSource) ||
+        !/^skillLevel/.test(convert.ratioLevelSource) ||
+        ![convert.ratioPercentPerLevel, convert.capPerLevel].every(v => Number.isFinite(v) && v >= 0))) {
+      unmapped.push('请核对转模比例和上限的技能等级成长')
+    }
     const ratio = Number(convert.convertRatio)
     if (convert.convertRatio == null || String(convert.convertRatio).trim() === '' || !Number.isFinite(ratio)) {
       unmapped.push('转模「折算比例」不是数字')
@@ -3884,6 +4023,11 @@ export function mapKeywordsToEffect(keyword = {}) {
               from: convert?.convertFrom,
               panelSource: convert?.convertPanelSource ?? 'external',
               ratioPercent: Number(convert?.convertRatio),
+              ...(convert?.ratioLevelSource ? {
+                ratioLevelSource: convert.ratioLevelSource,
+                ratioPercentPerLevel: convert.ratioPercentPerLevel,
+                capPerLevel: convert.capPerLevel,
+              } : {}),
               cap: convert?.convertCap ?? null,
               initialBase: convert?.convertInitialBase ?? 0,
             }
@@ -3947,8 +4091,8 @@ function decorateEffect(effect, rawText) {
  * 一段原文（阶段1 的公开入口）：原文 → 关键字效果（层B/C）+ 废原文。
  * `化简` 按钮、`buildItem`、单测都走这里，保证同源。
  */
-export function simplifyText({ text, termNames, origin = '', selfNames = [], agentId = '', skills = [], emberMarkContext } = {}) {
-  const rawText = cleanNanokaText(text, termNames)
+export function simplifyText({ text, termNames, origin = '', selfNames = [], agentId = '', skills = [], emberMarkContext, sourceContext } = {}) {
+  const rawText = sourceContext?.rawText ?? cleanNanokaText(text, termNames)
   if (!rawText) return { rawText: '', effects: [], waste: [], sentences: [] }
   const { effects, waste, sentences } = extractKeywordEffects({
     text: rawText,
@@ -3957,6 +4101,7 @@ export function simplifyText({ text, termNames, origin = '', selfNames = [], age
     agentId,
     skills,
     emberMarkContext,
+    sourceContext,
   })
   return {
     rawText,
@@ -3991,8 +4136,10 @@ function buildItem({
   skills = [],
   emberMarkContext,
   skillDesc,
+  skillData,
+  sourceContext,
 }) {
-  const simplified = simplifyText({ text, termNames, origin, selfNames, agentId, skills, emberMarkContext })
+  const simplified = simplifyText({ text, termNames, origin, selfNames, agentId, skills, emberMarkContext, sourceContext })
   const rawText = simplified.rawText
   if (!rawText) return null
   const decorated = simplified.effects
@@ -4014,7 +4161,7 @@ function buildItem({
     source,
     title: title ? cleanNanokaText(title, termNames) : '',
     rawText,
-    numbers: extractNumbers(rawText).map((item) => item.value),
+    numbers: extractNumbers(rawText.replace(/\{(?:CAL|Skill):[^{}]*\}/g, '')).map((item) => item.value),
     effects: decorated,
     /** 按句配对视图（界面用；左侧只显示 hasKeywords 的句子） */
     sentences,
@@ -4023,6 +4170,7 @@ function buildItem({
     landing: landing ?? null,
     /** 招式文本专用：原文 + 关键字还要写进该技能的「描述」字段（`calculator_skills.note`） */
     skillDesc: skillDesc ?? null,
+    ...(skillData ? { skillData } : {}),
     verdict: recordable.length ? 'buff' : 'waste',
     verdictReason: recordable.length
       ? ''
@@ -4041,14 +4189,6 @@ function pickMaxPassiveLevel(passive) {
   return entries.reduce((best, item) =>
     Number(item.level ?? 0) >= Number(best.level ?? 0) ? item : best,
   )
-}
-
-const SKILL_SLOT_LABELS = {
-  basic: '普通攻击',
-  dodge: '闪避',
-  special: '特殊技',
-  chain: '连携技',
-  assist: '支援技',
 }
 
 /**
@@ -4076,7 +4216,7 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, agent = nul
   const slot0Landing = {
     container: 'mindscapeBuffs',
     index: 0,
-    label: 'mindscapeBuffs[0]（核心被动 / 额外能力）',
+    label: 'mindscapeBuffs[0]（核心被动 / 额外能力 / 招式）',
   }
 
   // 来源 2：核心被动 + 额外能力（取满级）→ mindscapeBuffs[0]（复用该槽位已有的块）
@@ -4090,7 +4230,7 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, agent = nul
   if (passive) {
     const names = Array.isArray(passive.name) ? passive.name : []
     const descs = Array.isArray(passive.desc) ? passive.desc : []
-    const core = buildItem({
+    items.push({
       slot: 'core',
       slotLabel: '核心被动',
       containerIndex: 0,
@@ -4105,8 +4245,8 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, agent = nul
       emberMarkContext,
       landing: { ...slot0Landing, blockHint: '核心被动' },
     })
-    if (core) items.push(core)
-    const extra = buildItem({
+
+    items.push({
       slot: 'extra',
       slotLabel: '额外能力',
       containerIndex: 0,
@@ -4121,7 +4261,6 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, agent = nul
       emberMarkContext,
       landing: { ...slot0Landing, blockHint: '额外能力' },
     })
-    if (extra) items.push(extra)
   }
 
   // 来源 3：影画 1–6 → mindscapeBuffs[i]
@@ -4133,7 +4272,7 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, agent = nul
   talents.forEach((talent, index) => {
     if (!isPlainObject(talent)) return
     const rank = index + 1
-    const item = buildItem({
+    items.push({
       slot: `talent-${rank}`,
       slotLabel: `影画 ${rank}`,
       containerIndex: rank,
@@ -4152,7 +4291,6 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, agent = nul
         label: `mindscapeBuffs[${rank}]（影画 ${rank}）`,
       },
     })
-    if (item) items.push(item)
   })
 
   // 来源 1：招式文本 → 角色增益块（槽位 0）+ 该技能「描述」字段
@@ -4163,9 +4301,13 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, agent = nul
     const descriptions = Array.isArray(block.description) ? block.description : []
     descriptions.forEach((entry, index) => {
       if (!isPlainObject(entry)) return
-      const text = entry.desc ?? entry.description ?? ''
+      const skillData = skillEvidence(descriptions, entry, value => cleanNanokaText(value, termNames))
+      if (!skillData) return
+      const text = skillData.parameterOnly
+        ? skillData.parameters.map(p => p.name + ' ' + p.desc).join('\n')
+        : entry.desc ?? entry.description ?? ''
       const skillName = cleanNanokaText(entry.name ?? label)
-      const item = buildItem({
+      items.push({
         slot: `skill-${key}-${index}`,
         slotLabel: `招式文本（${label}）`,
         containerIndex: 0,
@@ -4180,12 +4322,13 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, agent = nul
         emberMarkContext,
         landing: { ...slot0Landing, blockHint: '核心被动' },
         skillDesc: { agentId, skillName, category: key },
+        skillData,
       })
-      if (item) items.push(item)
     })
   }
 
-  return { kind: 'agent', nanokaId: id, name, items }
+  return { kind: 'agent', nanokaId: id, name,
+    items: prepareAgentSources(items.filter(item => item.text), termNames).map(buildItem).filter(Boolean) }
 }
 
 /**
