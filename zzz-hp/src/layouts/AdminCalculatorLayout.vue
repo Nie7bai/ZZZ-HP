@@ -69,8 +69,10 @@ watch(
         <AdminDriveDiscBuffPanel v-show="activePanel === 'drive-disc'" />
         <AdminSkillLibraryPanel v-show="activePanel === 'skill-library'" />
         <AdminAffixPresetPanel v-show="activePanel === 'affix-preset'" />
-        <AdminSharedSchemePanel v-if="activePanel === 'shared-schemes'" />
-        <AdminZoneSchemePanel v-if="activePanel === 'zones'" />
+        <KeepAlive>
+          <AdminSharedSchemePanel v-if="activePanel === 'shared-schemes'" />
+          <AdminZoneSchemePanel v-else-if="activePanel === 'zones'" />
+        </KeepAlive>
         <AdminBuffImportExportPanel v-show="activePanel === 'import-export'" />
         <AdminNanokaCollectPanel v-show="activePanel === 'nanoka'" />
         <AdminNanokaBuffPanel v-show="activePanel === 'nanoka-buffs'" />

@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, ref, watchEffect } from 'vue'
 import { useMaskClose } from '@/composables/useMaskClose'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 
-const props = defineProps<{ title: string; busy?: boolean }>()
+const props = withDefaults(defineProps<{ title: string; busy?: boolean; open?: boolean }>(), { open: true })
 const emit = defineEmits<{ close: [] }>()
 const panel = ref<HTMLDialogElement>()
 function dismiss() {
   if (!props.busy) emit('close')
 }
 const { onMaskPointerDown, onMaskClick } = useMaskClose(dismiss)
-onMounted(() => panel.value?.showModal())
+watchEffect(() => {
+  if (!panel.value) return
+  if (props.open && !panel.value.open) panel.value.showModal()
+  else if (!props.open && panel.value.open) panel.value.close()
+}, { flush: 'post' })
 onBeforeUnmount(() => panel.value?.close())
 </script>
 

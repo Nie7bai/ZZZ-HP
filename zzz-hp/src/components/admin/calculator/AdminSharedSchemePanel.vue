@@ -2,7 +2,7 @@
 import AdminPageHeading from './AdminPageHeading.vue'
 import AdminWorkDialog from './AdminWorkDialog.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
 import {
@@ -245,8 +245,13 @@ async function confirmDelete() {
   }
 }
 
-onMounted(() => {
-  void load()
+// 保留筛选与文件，返回本页时重新读取发布列表，避免沿用旧的替换数量。
+let returning = false
+onMounted(() => { void load() })
+onDeactivated(() => { returning = true })
+onActivated(() => {
+  if (returning && !loading.value && !busy.value) void load()
+  returning = false
 })
 </script>
 
@@ -264,7 +269,7 @@ onMounted(() => {
     <div class="admin-tools import-bar">
       <label class="field">
         <span class="field-label">导入方式</span>
-        <select v-model="importMode" class="field-input" :disabled="busy">
+        <select v-model="importMode" aria-label="导入方式" class="field-input" :disabled="busy">
           <option value="merge">合并（推荐）</option>
           <option value="replace">整份替换</option>
         </select>
@@ -273,7 +278,7 @@ onMounted(() => {
         选择 JSON
       </button>
       <span class="shared-file" :title="pendingFile?.name">{{ pendingFile?.name || '未选择文件' }}</span>
-      <button type="button" class="primary-btn" :disabled="busy || !pendingFile" @click="upload">
+      <button type="button" class="primary-btn" :disabled="busy || loading || !pendingFile" @click="upload">
         {{ busy ? '导入中…' : '导入并发布' }}
       </button>
       <input
@@ -416,7 +421,7 @@ onMounted(() => {
     <AdminConfirmDialog
       :visible="replaceConfirmVisible"
       title="整份替换共用方案"
-      message="将清空现有全部共用方案，再写入这份文件。用户已经复制到本机的副本不受影响。确认继续？"
+      :message="`将用「${pendingFile?.name}」替换全部 ${schemes.length} 个共用方案。用户已复制的本地副本不受影响。确认继续？`"
       confirm-text="替换"
       danger
       @confirm="confirmReplace"

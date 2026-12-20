@@ -349,10 +349,26 @@ const reviewBody = ref<HTMLElement>()
 const mobilePane = ref<'pick' | 'review'>('pick')
 const jumpTarget = ref('')
 const reviewTargets = computed(() => collectionContent.value === 'skills'
-  ? skillReviewRows.value.map(row => ({ key: row.key, name: row.name }))
+  ? skillReviewRows.value.map(row => ({ key: row.key, name: row.name + (row.elementReviews.length ? ' · 元素待核对 ' + row.elementReviews.length : '') }))
   : groupedEntries.value.flatMap(group => group.rows.map(row => ({
       key: String(row.index), name: group.title + ' · ' + (row.entry.name || row.entry.id),
     }))))
+
+function clearOffscreenTarget() {
+  const container = reviewBody.value
+  if (!jumpTarget.value || !container) return
+  const bounds = container.getBoundingClientRect()
+  const entry = container.querySelector('.located')?.getBoundingClientRect()
+  if (!entry || entry.bottom <= bounds.top || entry.top >= bounds.bottom) jumpTarget.value = ''
+}
+
+function collectionAction(event: Event) {
+  const menu = event.target as HTMLSelectElement
+  const action = menu.value
+  menu.value = ''
+  if (action === 'all' || action === 'none') setVisibleChecked(action === 'all')
+  if (action === 'clear') clearActiveResults()
+}
 
 function locateReview(target: string) {
   const container = reviewBody.value
@@ -1489,6 +1505,7 @@ async function retrySkillRow(row: SkillGapRow) {
       </button>
       <button
         :disabled="!activeCollecting"
+        :class="{ 'active-cancel': activeCollecting }"
         type="button"
         class="secondary-btn"
         @click="cancelActiveCollection"
@@ -1520,6 +1537,12 @@ async function retrySkillRow(row: SkillGapRow) {
       >
         清空结果
       </button>
+      <select class="field-input collection-more" :disabled="busy" aria-label="更多采集操作" @change="collectionAction">
+        <option value="" disabled selected>更多</option>
+        <option value="all" :disabled="!activeRows.length">全选当前列表</option>
+        <option value="none" :disabled="!activeRows.length">全不选</option>
+        <option value="clear">清空结果</option>
+      </select>
     </div>
     <nav class="pair-switch" aria-label="采集与核对">
       <button type="button" :aria-pressed="mobilePane === 'pick'" @click="mobilePane = 'pick'">对象 · {{ activeSelectedCount }}</button>
@@ -1528,7 +1551,7 @@ async function retrySkillRow(row: SkillGapRow) {
     <div class="admin-page-body data-split collection-body" :class="{ 'second-pane': mobilePane === 'review' }">
       <section class="admin-sheet collect-card">
         <header class="admin-card-title"><ArcadeIcon name="list" /><h2>采集对象</h2>
-          <small>可见 {{ activeRows.length }} · 已选 {{ activeSelectedCount }}</small>
+          <small>可见 {{ activeRows.length }} · 全批已选 {{ activeSelectedCount }}</small>
         </header>
         <div class="list-heading">
           <input
@@ -1713,7 +1736,7 @@ async function retrySkillRow(row: SkillGapRow) {
           <button type="button" class="secondary-btn" :disabled="busy || !hasReview"
             @click="collectionContent === 'panels' ? clearChecks() : clearSkillChecks()">清空勾选</button>
         </div>
-        <div ref="reviewBody" :key="collectionContent" class="review-body">
+        <div ref="reviewBody" :key="collectionContent" class="review-body" @scroll="clearOffscreenTarget">
           <div v-if="!hasReview && !(collectionContent === 'panels' && applySummary)" class="data-empty">
             <ArcadeIcon name="list" :size="34" />
             <strong>{{ activeCollecting ? '正在采集…' : activeScanning ? '正在扫描…' : '等待核对' }}</strong>
@@ -1857,7 +1880,7 @@ async function retrySkillRow(row: SkillGapRow) {
             <div v-for="row in skillReviewRows" :key="row.key" class="skill-review-group"
               :data-review-key="row.key" :class="{ located: jumpTarget === row.key }">
               <h4>{{ row.name }}</h4>
-              <details v-if="row.elementReviews.length" class="io-hint">
+              <details v-if="row.elementReviews.length" class="io-hint review-warning">
                 <summary>元素待核对 {{ row.elementReviews.length }} 段 · 新建暂用角色属性，已有招式保留库值</summary>
                 <p v-for="item in row.elementReviews" :key="item.name">
                   {{ item.name }} · {{ item.reason }} · 说明 {{ item.described.join(' / ') }}
@@ -1941,8 +1964,8 @@ async function retrySkillRow(row: SkillGapRow) {
           </section>
         </div>
         <div class="apply-toolbar">
-          <span class="io-hint" v-if="collectionContent === 'panels'">已选新增 {{ pendingInsertCount }} 条 · 更新 {{ pendingFieldCount }} 项字段</span>
-          <span class="io-hint" v-else>已勾选 {{ selectedSkillEntries.length }} 条，参数变化需逐条勾选</span>
+          <span class="io-hint" v-if="collectionContent === 'panels'">全批已选 · 新增 {{ pendingInsertCount }} 条 · 更新 {{ pendingFieldCount }} 项</span>
+          <span class="io-hint" v-else>全批已选 {{ selectedSkillEntries.length }} 条 · 参数变化需逐条勾选</span>
           <button
             type="button"
             class="primary-btn"

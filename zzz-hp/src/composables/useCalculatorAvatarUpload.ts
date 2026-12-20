@@ -4,7 +4,7 @@ import {
   uploadCalculatorPublicImage,
   type CalculatorPublicAvatarKind,
 } from '@/api/admin'
-import AdminImagePicker from '@/components/admin/AdminImagePicker.vue'
+import type AdminImagePicker from '@/components/admin/AdminImagePicker.vue'
 import { calculatorEntityIdError } from '@/utils/calculatorEntityId'
 import { resolveAssetUrl } from '@/utils/gameData'
 

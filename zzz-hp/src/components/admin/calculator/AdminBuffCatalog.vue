@@ -5,7 +5,7 @@ import { BUFF_APPLY_TARGET_LABELS } from '@/types/calculator'
 import { attributeName } from '@/utils/attributeCategories'
 import { buffStatLabelOf, buffStatUnitOf } from '@/utils/buffStatZones'
 import { convertSummaryLabel } from '@/utils/buffEffect'
-import type { EffectRow } from '@/utils/buffEffectRows'
+import { mergeRows as checkMerge, type EffectRow } from '@/utils/buffEffectRows'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import AdminWorkDialog from './AdminWorkDialog.vue'
@@ -14,6 +14,8 @@ const props = defineProps<{
   catalog: { block: BuffEffectBlock; rows: EffectRow[] }[]
   block: BuffEffectBlock | null
   row?: EffectRow
+  label?: string
+  staging?: boolean
   stateText: string
   state: string
   hint?: string
@@ -60,7 +62,8 @@ function describe(row: EffectRow) {
   const amount = first.kind === 'convert' ? formatCalcDecimal(first.convert?.ratioPercent ?? 0) + '%'
     : first.kind === 'stacked' ? formatCalcDecimal(first.valuePerStack ?? 0) + suffix + ' × ' + (first.maxStacks ?? 1)
     : (fixed > 0 && unit !== 'factor' ? '+' : '') + formatCalcDecimal(fixed) + suffix
-  const meta = type + ' · ' + BUFF_APPLY_TARGET_LABELS[first.applyTarget ?? 'self']
+  const situation = first.applySituation === 'stagger' ? ' · 失衡期' : first.applySituation === 'non_stagger' ? ' · 非失衡期' : ''
+  const meta = type + ' · ' + BUFF_APPLY_TARGET_LABELS[first.applyTarget ?? 'self'] + situation
   const detail = first.kind === 'convert' ? convertSummaryLabel(first.convert) : amount
   return { stat, type, amount, meta, detail: [stat, meta, detail].join(' · ') }
 }
@@ -115,10 +118,25 @@ function applyBlock() {
   dialog.value = null
 }
 function startMerge() {
-  selected.value = props.row ? [props.row.key] : []
+  selected.value = props.row && !props.row.groupId && props.row.effects.length === 1 ? [props.row.key] : []
   error.value = ''
   dialog.value = 'merge'
 }
+// 预选与实际合并共用校验。不生成真实分组 ID，不写入表单。
+const mergeWarnings = computed(() => {
+  const warnings = new Map<string, string>()
+  if (dialog.value !== 'merge') return warnings
+  const first = rows.value.find(item => selected.value.includes(item.key))
+  for (const item of rows.value) {
+    if (selected.value.includes(item.key)) continue
+    if (item.groupId || item.effects.length !== 1) warnings.set(item.key, '请先拆开已合并的效果')
+    else if (first) {
+      const result = checkMerge([], [first, item], () => 'preview')
+      if (!result.ok) warnings.set(item.key, result.error || '当前行不能合并')
+    }
+  }
+  return warnings
+})
 function merge() {
   if (!props.block) return
   error.value = props.mergeRows(props.block, selected.value)
@@ -153,14 +171,15 @@ watch([() => props.block?.id, index], ([id], [oldId]) => {
 </script>
 
 <template>
-  <div class="buff-catalog">
+  <div class="buff-catalog" :class="{ paired: label }">
     <button type="button" class="buff-open-index" @click="directory?.showPopover()">
+      <strong v-if="label">{{ label }}</strong>
       <ArcadeIcon name="list" :size="17" />效果目录 · {{ total }}
       <span>{{ stateText }}</span><ArcadeIcon name="down" :size="16" />
     </button>
     <nav ref="directory" class="buff-directory" popover="auto" aria-label="效果目录" @toggle="revealCurrent">
       <header class="buff-heading">
-        <ArcadeIcon name="list" :size="19" /><h2>效果目录</h2>
+        <ArcadeIcon name="list" :size="19" /><h2>{{ label }}效果目录</h2>
         <b class="buff-count">{{ total }}</b>
         <button type="button" class="buff-close-index" aria-label="关闭目录" @click="closeDirectory"><ArcadeIcon name="x" /></button>
       </header>
@@ -230,7 +249,7 @@ watch([() => props.block?.id, index], ([id], [oldId]) => {
       <footer class="buff-foot">
         <span v-if="hint" class="buff-hint" :title="hint">{{ hint }}</span>
         <span v-else>本块共 {{ rows.length }} 条效果</span>
-        <button v-if="row" type="button" class="danger-btn" aria-haspopup="dialog" @click="dialog = 'remove-row'">删除效果</button>
+        <button v-if="row" type="button" class="danger-btn" aria-haspopup="dialog" @click="dialog = 'remove-row'">{{ staging ? '移除效果' : '删除效果' }}</button>
         <button type="button" class="secondary-btn" :disabled="rows.length < 2" aria-haspopup="dialog" @click="startMerge">合并行</button>
         <button type="button" class="primary-btn" @click="emit('add-effect', block)">＋ 添加效果</button>
       </footer>
@@ -246,7 +265,7 @@ watch([() => props.block?.id, index], ([id], [oldId]) => {
         @keydown.enter.prevent="!$event.isComposing && applyBlock()" /></label>
       <label>块备注 / 注释<textarea v-model="draft.note" class="field-textarea" placeholder="说明、触发条件等" rows="7" /></label>
       <footer>
-        <button type="button" class="danger-btn" @click="dialog = 'remove-block'">删除块</button>
+        <button type="button" class="danger-btn" @click="dialog = 'remove-block'">{{ staging ? '移除块' : '删除块' }}</button>
         <button type="button" class="secondary-btn" @click="dialog = null">取消</button>
         <button type="button" class="primary-btn" @click="applyBlock">完成</button>
       </footer>
@@ -256,9 +275,10 @@ watch([() => props.block?.id, index], ([id], [oldId]) => {
       <p>选择同一块中同类、同值的行。合并后整组同步修改数值、目标和条件。</p>
       <div class="buff-merge-list">
         <label v-for="item in rows" :key="item.key">
-          <input v-model="selected" type="checkbox" :value="item.key" @change="error = ''" />
+          <input v-model="selected" type="checkbox" :value="item.key" :disabled="mergeWarnings.has(item.key)" @change="error = ''" />
           <strong>{{ describe(item).stat }}</strong><span>{{ describe(item).meta }}</span>
           <b>{{ describe(item).amount }}</b>
+          <small v-if="mergeWarnings.has(item.key)">{{ mergeWarnings.get(item.key) }}</small>
         </label>
       </div>
       <p class="buff-warning" role="alert">{{ error }}</p>
@@ -272,13 +292,14 @@ watch([() => props.block?.id, index], ([id], [oldId]) => {
       <p class="buff-full-note">{{ block?.note || '暂无备注' }}</p>
       <p v-if="hint">{{ hint }}</p>
     </AdminWorkDialog>
-    <AdminWorkDialog v-else-if="dialog" class="buff-confirm" :title="dialog === 'remove-block' ? '删除效果块' : '删除效果'"
+    <AdminWorkDialog v-else-if="dialog" class="buff-confirm" :title="staging ? '从本次录入移除' : dialog === 'remove-block' ? '删除效果块' : '删除效果'"
       @close="dialog = dialog === 'remove-block' ? 'edit' : null">
-      <p v-if="dialog === 'remove-block'">删除「{{ block?.name }}」及块内全部效果？</p>
+      <p v-if="staging">只移除本次草稿中的{{ dialog === 'remove-block' ? '效果块「' + block?.name + '」及全部效果' : '效果「' + current?.detail + '」' }}，已入库的增益会保留。</p>
+      <p v-else-if="dialog === 'remove-block'">删除「{{ block?.name }}」及块内全部效果？</p>
       <p v-else>从「{{ block?.name }}」删除「{{ current?.detail }}」{{ (row?.effects.length ?? 0) > 1 ? '及组内全部效果' : '' }}？</p>
       <footer>
         <button type="button" class="secondary-btn" @click="dialog = dialog === 'remove-block' ? 'edit' : null">取消</button>
-        <button type="button" class="danger-btn" @click="remove">确认删除</button>
+        <button type="button" class="danger-btn" @click="remove">{{ staging ? '确认移除' : '确认删除' }}</button>
       </footer>
     </AdminWorkDialog>
   </div>

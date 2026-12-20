@@ -52,7 +52,7 @@ const form = ref({
   mindscapeForm: createEmptyMindscapeBuffs(),
   mindscapeNotes: createEmptyMindscapeNotes(),
 })
-const { saveState, markSaved } = useAdminBuffFormState(form, saving)
+const { saveState, markSaved, changed, avatarChanged } = useAdminBuffFormState(form, saving, avatarFieldRef)
 
 /** 工具条「当前编辑 ▾」下拉里的角色条目（搜索/职业筛选在 AdminBuffOwnerSwitcher 里） */
 const ownerItems = computed(() =>
@@ -116,7 +116,6 @@ function loadForm(agent: AgentBuffDoc) {
   }
   // 记住这份副本是「哪一版」：保存时据此判断库里有没有被别的东西改过
   formUpdatedAt.value = agent.updatedAt
-  activeMindscapeRank.value = 0
   void nextTick(() => {
     avatarFieldRef.value?.setAvatarImage(agent.avatar_image)
   })
@@ -141,12 +140,18 @@ function resetForm() {
 }
 
 function selectAgent(id: string) {
+  error.value = ''
+  message.value = ''
+  staleConflict.value = false
   selectedId.value = id
   const agent = agents.value.find((item) => item.id === id)
   if (agent) loadForm(agent)
 }
 
 function createNew() {
+  error.value = ''
+  message.value = ''
+  staleConflict.value = false
   resetForm()
 }
 
@@ -286,13 +291,13 @@ async function removeAgent() {
 
   try {
     await store.deleteAgent(selectedId.value)
-    message.value = `已删除角色「${current.name}」`
     const next = agents.value[0]
     if (next) {
       selectAgent(next.id)
     } else {
       resetForm()
     }
+    message.value = `已删除角色「${current.name}」`
   } catch (err) {
     error.value = err instanceof Error ? err.message : '删除失败'
   }
@@ -301,6 +306,8 @@ async function removeAgent() {
 watch(
   agents,
   (list) => {
+    // 其他页面刷新资料库时，保留还在编辑或提交的副本。
+    if (saveState.value !== 'clean') return
     if (!list.length) {
       resetForm()
       return
@@ -322,27 +329,33 @@ const section = ref('影画增益')
     :items="ownerItems" :role-options="AGENT_ROLES"
     :name="form.name" :selected-id="selectedId" :saving="saving" :error="error" :message="message"
     @select="selectAgent" @create="createNew"
-    @save="saveAgent" @remove="removeAgent"
+    :changed-tabs="[
+      changed('mindscapeForm') ? '影画增益' : '', changed('mindscapeNotes') ? '影画注释' : '',
+      changed('basePanel') ? '基础面板' : '',
+      changed('id') || changed('name') || changed('profession') || changed('element') || changed('note') || changed('supportNeeds') || avatarChanged ? '基础资料' : '',
+    ]"
+    :save-state="saveState" :save="saveAgent" @remove="removeAgent"
   >
-    <template #actions>
+    <template #actions="{ guard }">
       <button
         type="button"
         class="secondary-btn"
         :disabled="refreshing || saving"
         title="从数据库强制重新拉取（丢弃表单里未保存的改动）"
-        @click="refreshFromServer"
+        @click="guard('刷新数据', refreshFromServer)"
       >
         {{ refreshing ? '刷新中...' : '刷新数据' }}
       </button>
     </template>
-    <template #feedback>
-      <button v-if="error && staleConflict" type="button" class="secondary-btn" :disabled="refreshing" @click="refreshFromServer">
+    <template #feedback="{ guard }">
+      <button v-if="error && staleConflict" type="button" class="secondary-btn" :disabled="refreshing" @click="guard('刷新数据', refreshFromServer)">
         {{ refreshing ? '刷新中...' : '刷新' }}
       </button>
     </template>
     <template v-if="section.startsWith('影画')" #ranks>
       <button v-for="rank in AGENT_MINDSCAPE_RANKS" :key="rank"
-        type="button" :aria-pressed="activeMindscapeRank === rank" @click="activeMindscapeRank = rank">{{ rank }}影</button>
+        type="button" :class="{ modified: changed('mindscapeForm', rank) || changed('mindscapeNotes', rank) }"
+        :aria-pressed="activeMindscapeRank === rank" @click="activeMindscapeRank = rank">{{ rank }}影</button>
     </template>
     <AdminBuffEffectEditor single-detail :save-state="saveState"
       v-show="section === '影画增益'"

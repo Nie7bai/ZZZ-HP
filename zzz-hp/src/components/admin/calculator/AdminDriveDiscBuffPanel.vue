@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
 import AdminCalculatorAvatarField from '@/components/admin/calculator/AdminCalculatorAvatarField.vue'
 import { useAdminBuffFormState } from '@/components/admin/calculator/useAdminBuffFormState'
+import AdminWorkDialog from './AdminWorkDialog.vue'
 import AdminBuffWorkspace from './AdminBuffWorkspace.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import type { AgentMindscapeRankBuffs, BuffEffectBlock, DriveDiscBuffDoc } from '@/types/calculator'
@@ -35,8 +36,7 @@ const form = ref({
   twoPieceBlocks: [] as BuffEffectBlock[],
   fourPieceBuffs: createEmptySelfTeamBuffs(),
 })
-const { saveState, markSaved } = useAdminBuffFormState(form, saving)
-
+const { saveState, markSaved, changed, avatarChanged } = useAdminBuffFormState(form, saving, avatarFieldRef)
 
 function cloneSelfTeamBuffs(buffs: AgentMindscapeRankBuffs): AgentMindscapeRankBuffs {
   if (buffs.effectBlocks?.length) {
@@ -99,13 +99,18 @@ function resetForm() {
 }
 
 function selectItem(id: string) {
+  error.value = ''
+  message.value = ''
   selectedId.value = id
   const doc = driveDiscs.value.find((item) => item.id === id)
   if (doc) loadForm(doc)
 }
 
 function createNew() {
+  error.value = ''
+  message.value = ''
   resetForm()
+  infoOpen.value = true
 }
 
 async function saveItem() {
@@ -177,13 +182,13 @@ async function removeItem() {
 
   try {
     await store.deleteDriveDisc(selectedId.value)
-    message.value = `已删除驱动盘「${current.name}」`
     const next = driveDiscs.value[0]
     if (next) {
       selectItem(next.id)
     } else {
       resetForm()
     }
+    message.value = `已删除驱动盘「${current.name}」`
   } catch (err) {
     error.value = err instanceof Error ? err.message : '删除失败'
   }
@@ -192,6 +197,8 @@ async function removeItem() {
 watch(
   driveDiscs,
   (list) => {
+    // 其他页面刷新资料库时，保留还在编辑或提交的副本。
+    if (saveState.value !== 'clean') return
     if (!list.length) {
       resetForm()
       return
@@ -203,59 +210,75 @@ watch(
   { immediate: true },
 )
 
-const section = ref('2 件套')
+const infoOpen = ref(false)
 </script>
 
 <template>
   <AdminBuffWorkspace
-    v-model="section" subject="驱动盘" :tabs="['2 件套', '4 件套', '套装注释', '基础资料']"
+    subject="驱动盘" :tabs="[]"
     description="佩戴 4 件套时会同时显示 2 件与 4 件的注释。4 件套按自身与队友分开配置。"
     :items="driveDiscs"
     :name="form.name" :selected-id="selectedId" :saving="saving" :error="error" :message="message"
     @select="selectItem" @create="createNew"
-    @save="saveItem" @remove="removeItem"
+    :save-state="saveState" :save="saveItem" @remove="removeItem"
   >
-    <AdminBuffEffectEditor single-detail :save-state="saveState" v-show="section === '2 件套'" v-model="form.twoPieceBlocks" lock-apply-target="self"
-      hint="局外生命%/局外攻击% 仅参与词条计算；其余增益在词条模式下计入局外面板。" />
-    <AdminBuffEffectEditor single-detail :save-state="saveState" v-show="section === '4 件套'" v-model="form.fourPieceBuffs.effectBlocks"
-      allow-teammates-target hint="当前计算槽位取自身增益，队友槽位取队友增益。" />
-    <section v-show="section === '套装注释'" class="admin-doc">
-      <label class="field note-field">
-        <span class="field-label">2 件套注释</span>
-        <textarea
-          v-model="form.twoPieceNote"
-          class="field-textarea"
-          rows="2"
-          placeholder="佩戴该套装 2 件套时显示"
-        />
-      </label>
-      <label class="field note-field">
-        <span class="field-label">4 件套注释</span>
-        <textarea
-          v-model="form.fourPieceNote"
-          class="field-textarea"
-          rows="2"
-          placeholder="佩戴该套装 4 件套时显示"
-        />
-      </label>
-    </section>
-    <section v-show="section === '基础资料'" class="admin-doc">
-      <div id="admin-drive-disc-basic" class="editor-anchor">
-        <div class="field-row">
-          <label class="field">
-            <span class="field-label">ID *</span>
-            <input v-model="form.id" type="text" class="field-input" placeholder="如 woodpecker" />
-          </label>
-          <label class="field">
-            <span class="field-label">名称 *</span>
-            <input v-model="form.name" type="text" class="field-input" placeholder="驱动盘名称" />
-          </label>
+    <template #sections>
+      <button type="button" aria-haspopup="dialog" :class="{ modified: changed('name') || changed('id') || changed('twoPieceNote') || changed('fourPieceNote') || avatarChanged }"
+        @click="infoOpen = true">套装资料与注释</button>
+    </template>
+    <template #ranks><span class="rank-context disc-context">2 件套与 4 件套一起保存</span></template>
+    <div class="disc-editors">
+      <AdminBuffEffectEditor single-detail catalog-label="2 件套" default-first-block-name="2 件套"
+        :save-state="saving ? 'saving' : changed('twoPieceBlocks') ? 'dirty' : 'clean'"
+        v-model="form.twoPieceBlocks" lock-apply-target="self"
+        hint="局外生命%/局外攻击% 仅参与词条计算；其余增益在词条模式下计入局外面板。" />
+      <AdminBuffEffectEditor single-detail catalog-label="4 件套" default-first-block-name="4 件套"
+        :save-state="saving ? 'saving' : changed('fourPieceBuffs') ? 'dirty' : 'clean'"
+        v-model="form.fourPieceBuffs.effectBlocks" allow-teammates-target
+        hint="当前计算槽位取自身增益，队友槽位取队友增益。" />
+    </div>
+    <AdminWorkDialog :open="infoOpen" :title="selectedId ? '套装资料与注释' : '新增驱动盘'" class="disc-info" @close="infoOpen = false">
+      <section class="admin-doc">
+        <div id="admin-drive-disc-basic" class="editor-anchor">
+          <div class="field-row">
+            <label class="field">
+              <span class="field-label">ID *</span>
+              <input v-model="form.id" type="text" class="field-input" placeholder="如 woodpecker" />
+            </label>
+            <label class="field">
+              <span class="field-label">名称 *</span>
+              <input v-model="form.name" type="text" class="field-input" placeholder="驱动盘名称" />
+            </label>
+          </div>
         </div>
-      </div>
 
-      <div id="admin-drive-disc-avatar" class="editor-anchor">
-        <AdminCalculatorAvatarField ref="avatarFieldRef" kind="drive_disc" />
-      </div>
-    </section>
+        <div id="admin-drive-disc-avatar" class="editor-anchor">
+          <AdminCalculatorAvatarField ref="avatarFieldRef" kind="drive_disc" />
+        </div>
+
+        <label class="field note-field">
+          <span class="field-label">2 件套注释</span>
+          <textarea
+            v-model="form.twoPieceNote"
+            class="field-textarea"
+            rows="2"
+            placeholder="佩戴该套装 2 件套时显示"
+          />
+        </label>
+        <label class="field note-field">
+          <span class="field-label">4 件套注释</span>
+          <textarea
+            v-model="form.fourPieceNote"
+            class="field-textarea"
+            rows="2"
+            placeholder="佩戴该套装 4 件套时显示"
+          />
+        </label>
+      </section>
+      <footer>
+        <span>与套装增益一起保存</span>
+        <button type="button" class="primary-btn" @click="infoOpen = false">完成</button>
+      </footer>
+    </AdminWorkDialog>
   </AdminBuffWorkspace>
 </template>

@@ -46,7 +46,7 @@ const form = ref({
   fixedBuffs: createEmptySelfTeamBuffs(),
   refinementForm: createEmptyWengineRefinementBuffs(),
 })
-const { saveState, markSaved } = useAdminBuffFormState(form, saving)
+const { saveState, markSaved, changed, avatarChanged } = useAdminBuffFormState(form, saving, avatarFieldRef)
 
 
 /** 与音擎一致：当前精炼阶的整包增益（含 effectBlocks） */
@@ -117,7 +117,6 @@ function loadForm(doc: BangbooBuffDoc) {
     fixedBuffs: loadFixedBuffs(doc),
     refinementForm: loadRefinementForm(doc),
   }
-  activeRefinementRank.value = 1
   void nextTick(() => {
     avatarFieldRef.value?.setAvatarImage(doc.avatar_image)
   })
@@ -136,12 +135,16 @@ function resetForm() {
 }
 
 function selectItem(id: string) {
+  error.value = ''
+  message.value = ''
   selectedId.value = id
   const doc = bangboos.value.find((item) => item.id === id)
   if (doc) loadForm(doc)
 }
 
 function createNew() {
+  error.value = ''
+  message.value = ''
   resetForm()
 }
 
@@ -246,6 +249,8 @@ async function removeItem() {
 watch(
   bangboos,
   (list) => {
+    // 其他页面刷新资料库时，保留还在编辑或提交的副本。
+    if (saveState.value !== 'clean') return
     if (!selectedId.value && list[0]) selectItem(list[0].id)
   },
   { immediate: true },
@@ -261,11 +266,15 @@ const section = ref('固定增益')
     :items="bangboos"
     :name="form.name" :selected-id="selectedId" :saving="saving" :error="error" :message="message"
     @select="selectItem" @create="createNew"
-    @save="saveItem" @remove="removeItem"
+    :changed-tabs="[
+      changed('fixedBuffs') ? '固定增益' : '', changed('refinementForm') ? '精炼增益' : '',
+      changed('id') || changed('name') || avatarChanged ? '基础资料' : '',
+    ]"
+    :save-state="saveState" :save="saveItem" @remove="removeItem"
   >
     <template v-if="section === '精炼增益'" #ranks>
       <button v-for="rank in REFINEMENT_RANKS" :key="rank" type="button"
-        :aria-pressed="activeRefinementRank === rank" @click="activeRefinementRank = rank">精{{ rank }}</button>
+        :class="{ modified: changed('refinementForm', rank - 1) }" :aria-pressed="activeRefinementRank === rank" @click="activeRefinementRank = rank">精{{ rank }}</button>
     </template>
     <AdminBuffEffectEditor single-detail :save-state="saveState" v-show="section === '固定增益'" v-model="form.fixedBuffs.effectBlocks" lock-apply-target="team" />
     <AdminBuffEffectEditor single-detail :save-state="saveState" v-show="section === '精炼增益'"

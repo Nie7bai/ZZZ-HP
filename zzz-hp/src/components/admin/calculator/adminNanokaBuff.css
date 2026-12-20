@@ -221,7 +221,20 @@ button svg, h3 svg, h2 svg { flex: none }
 .nbf-default-mark, .nbf-unable-tag { font-style: normal; margin-left: 4px; font-size: 12px }
 
 /* 阶段二沿用正式编辑器的字段组件与选中态。 */
-.nbf-edit { padding: 0; border-radius: 18px }
+.nanoka-buff-panel .nbf-edit { width: auto; max-width: none; align-self: stretch; display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; padding: 0; container: buff-body / inline-size }
+.nbf-draft-bar { display: flex; align-items: center; gap: 12px; flex: none; padding: 4px 9px; background: var(--head); border: 2px solid #101114; border-radius: 15px }
+.nbf-draft-bar .mindscape-tabs { min-width: 0; overflow-x: auto; scrollbar-width: none }
+.nbf-draft-bar .nbf-undo { flex: none; padding: 5px 10px; background: #1c1d20; border: 1px solid #666; color: var(--yellow); font-weight: 800; border-radius: 25px }
+.nbf-draft-bar .nbf-undo:disabled { color: #acafb4; cursor: default }
+.nbf-draft-bar > span { color: #e3e3df; font-size: 13px; margin-left: auto }
+@container buff-body (max-width: 710px) {
+  .nbf-draft-bar > span { display: none }
+  .nbf-draft-bar { padding-inline: 3px; gap: 4px }
+  .nbf-draft-bar .nbf-undo { font-size: 12px; padding-inline: 6px }
+  .nbf-draft-bar .nbf-undo span { display: none }
+  .nbf-draft-bar .mindscape-tabs { flex: 1; justify-content: space-between; gap: 1px }
+  .nbf-draft-bar .mindscape-tabs .mindscape-tab { padding-inline: 5px; font-size: 13px }
+}
 .mindscape-tabs { order: -1; overflow-x: auto; min-width: 0; scrollbar-width: none }
 .mindscape-tabs button { color: #eee; padding-inline: 9px }
 .mindscape-tabs small { font-size: 11px; font-weight: 800; opacity: .75 }

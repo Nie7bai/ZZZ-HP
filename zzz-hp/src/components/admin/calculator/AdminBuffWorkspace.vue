@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import AdminWorkDialog from './AdminWorkDialog.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
@@ -15,11 +15,14 @@ const props = defineProps<{
   selectedId: string
   name: string
   saving: boolean
+  save: () => Promise<void>
+  saveState: 'clean' | 'dirty' | 'saving'
+  changedTabs?: string[]
   error: string
   message: string
 }>()
-const tab = defineModel<string>({ required: true })
-const emit = defineEmits<{ select: [string]; create: []; save: []; remove: [] }>()
+const tab = defineModel<string>()
+const emit = defineEmits<{ select: [string]; create: []; remove: [] }>()
 const pickerOpen = ref(false)
 const removalId = ref('')
 const selected = computed(() => props.items.find(x => x.id === props.selectedId))
@@ -29,28 +32,52 @@ function confirmRemoval() {
   removalId.value = ''
 }
 
+const pending = ref<{ label: string; run: () => void }>()
+function guard(label: string, run: () => void) {
+  if (props.saving) return
+  if (props.saveState === 'dirty') pending.value = { label, run }
+  else run()
+}
+
+async function proceed(saveFirst: boolean) {
+  const action = pending.value
+  if (!action || props.saving) return
+  pending.value = undefined
+  if (saveFirst) {
+    await props.save()
+    await nextTick()
+    // 校验失败、写入失败或请求期间又编辑时停留在当前对象。
+    if (props.error || props.saveState !== 'clean') return
+  }
+  action.run()
+}
+
 function choose(id?: string) {
   pickerOpen.value = false
   if (id !== undefined) {
-    if (props.selectedId !== id) emit('select', id)
+    if (props.selectedId !== id) guard('切换' + props.subject, () => emit('select', id))
   } else {
-    emit('create')
-    tab.value = '基础资料'
+    guard('新建' + props.subject, () => {
+      emit('create')
+      if (props.tabs.includes('基础资料')) tab.value = '基础资料'
+    })
   }
 }
 </script>
 
 <template>
   <section class="editor-panel admin-buffs">
-    <form class="admin-buff-form" @submit.prevent="emit('save')">
+    <form class="admin-buff-form" @submit.prevent @keydown.ctrl.s.prevent="!saving && save()">
       <AdminPageHeading :title="subject + '增益'" icon="buff" :description="description">
-        <button v-for="value in tabs" :key="value" type="button" :aria-pressed="tab === value"
+        <button v-for="value in tabs" :key="value" type="button" :aria-pressed="tab === value" :class="{ modified: changedTabs?.includes(value) }"
           @click="tab = value">{{ value }}</button>
+        <slot name="sections" />
         <template #actions>
-          <slot name="actions" />
+          <slot name="actions" :guard="guard" />
           <button type="button" class="danger-btn" :disabled="!selectedId || saving" aria-haspopup="dialog"
             @click="removalId = selectedId">删除</button>
-          <button type="submit" class="submit-btn" :disabled="saving">{{ saving ? '保存中' : '保存' }}</button>
+          <button type="button" class="submit-btn" :disabled="saving" :class="{ modified: saveState === 'dirty' }"
+            :aria-label="saveState === 'dirty' ? '保存全部改动' : '保存'" title="保存全部档位（Ctrl+S）" @click="save()">{{ saving ? '保存中' : '保存' }}</button>
         </template>
       </AdminPageHeading>
       <div class="admin-tools">
@@ -72,9 +99,17 @@ function choose(id?: string) {
         <span v-if="error">{{ error }}</span>
         <span v-else-if="message">{{ message }}</span>
         <span v-else>{{ selected?.meta || subject }} · {{ selectedId || '新建' }}</span>
-        <slot name="feedback" />
+        <slot name="feedback" :guard="guard" />
       </footer>
     </form>
+    <AdminWorkDialog v-if="pending" title="有未保存的改动" class="buff-confirm draft-guard" @close="pending = undefined">
+      <p>「{{ name || '新' + subject }}」还有改动。{{ pending.label }}前要保存吗？</p>
+      <footer>
+        <button type="button" class="secondary-btn" autofocus @click="pending = undefined">取消</button>
+        <button type="button" class="danger-btn" @click="proceed(false)">放弃改动</button>
+        <button type="button" class="primary-btn" @click="proceed(true)">保存并继续</button>
+      </footer>
+    </AdminWorkDialog>
     <AdminWorkDialog v-if="removalId" class="buff-confirm" :title="'删除' + subject" @close="removalId = ''">
       <p>确定从资料库删除{{ subject }}「{{ selected?.name || name || removalId }}」及其增益配置吗？</p>
       <footer>

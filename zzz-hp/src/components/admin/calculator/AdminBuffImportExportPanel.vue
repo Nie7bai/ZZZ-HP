@@ -2,7 +2,7 @@
 import AdminWorkDialog from './AdminWorkDialog.vue'
 import AdminPageHeading from './AdminPageHeading.vue'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
 import {
@@ -117,6 +117,8 @@ const exporting = ref(false)
 const importing = ref(false)
 const message = ref('')
 const messageKind = ref<'ok' | 'err'>('ok')
+const importBody = ref<HTMLElement>()
+const importedFileName = ref('')
 const importSummary = ref<CalculatorBuffImportSummary | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const pendingFile = ref<File | null>(null)
@@ -382,8 +384,6 @@ async function exportSnapshot() {
 }
 
 function openFilePicker() {
-  importSummary.value = null
-  message.value = ''
   fileInputRef.value?.click()
 }
 
@@ -392,6 +392,8 @@ async function onFileChosen(event: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
+  importSummary.value = null
+  message.value = ''
   pendingFile.value = file
   pendingPreview.value = []
   try {
@@ -470,7 +472,9 @@ async function confirmImport() {
   message.value = ''
   try {
     const summary = await importCalculatorBuffSnapshotFile(pendingFile.value)
+    importedFileName.value = pendingFile.value.name
     importSummary.value = summary
+    void nextTick(() => { if (importBody.value) importBody.value.scrollTop = 0 })
     pendingFile.value = null
     pendingPreview.value = []
     importConfirmVisible.value = false
@@ -529,6 +533,13 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
         <strong class="count-value">{{ item.count }}</strong>
         <small v-if="selectedIds[item.key].length" :title="'已选 ' + selectedIds[item.key].length + ' 条'">✓</small>
       </button>
+      <select class="transfer-types field-input" aria-label="选择自选导出分类" :value="exportScope === 'picked' ? pickType : ''"
+        @change="openPickedType(($event.target as HTMLSelectElement).value as SnapshotKey)">
+        <option value="" disabled>选择分类 · 自选导出</option>
+        <option v-for="item in counts" :key="item.key" :value="item.key">
+          {{ item.label }} · {{ item.count }}{{ selectedIds[item.key].length ? ' · 已选 ' + selectedIds[item.key].length : '' }}
+        </option>
+      </select>
     </div>
 
     <nav class="pair-switch" aria-label="数据操作">
@@ -609,7 +620,7 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
       </section>
       <section class="admin-sheet io-card import-card">
         <header class="admin-card-title"><ArcadeIcon name="folder" /><h2>导入</h2></header>
-        <div class="import-body">
+        <div ref="importBody" class="import-body">
           <input
             ref="fileInputRef"
             class="hidden-input"
@@ -622,7 +633,7 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
             <button type="button" class="secondary-btn" :disabled="importing" @click="openFilePicker">
               选择 JSON 文件
             </button>
-            <span :title="pendingFile?.name">{{ pendingFile?.name || '尚未选择文件' }}</span>
+            <span :title="pendingFile?.name || (importSummary ? importedFileName : '')">{{ pendingFile?.name || (importSummary ? importedFileName : '尚未选择文件') }}</span>
           </div>
           <template v-if="pendingPreview.length">
             <h3>文件预览</h3>
@@ -632,8 +643,8 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
               </li>
             </ul>
           </template>
-          <p class="io-hint">支持完整快照、某一类数组或单条增益对象。导入前请先备份。</p>
-          <div class="import-rules">
+          <p v-if="!importSummary" class="io-hint">支持完整快照、某一类数组或单条增益对象。导入前请先备份。</p>
+          <div v-if="!importSummary" class="import-rules">
             <strong>按 ID 新增或覆盖</strong>
             <p>角色、音擎等数据保留文件中未包含的条目。</p>
             <strong>词条库按方案整份替换</strong>
@@ -641,6 +652,13 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
           </div>
           <section v-if="importSummary" class="import-result">
             <h3>导入结果</h3>
+            <ul v-if="summaryRows(importSummary).some((row) => row.errors.length)" class="error-list" aria-label="导入失败条目">
+              <template v-for="row in summaryRows(importSummary)" :key="`err-${row.key}`">
+                <li v-for="item in row.errors" :key="`${row.key}-${item.id}`">
+                  {{ row.label }} {{ item.id }}：{{ item.message }}
+                </li>
+              </template>
+            </ul>
             <table class="result-table">
               <thead>
                 <tr>
@@ -664,13 +682,6 @@ function summaryRows(summary: CalculatorBuffImportSummary) {
                 </tr>
               </tbody>
             </table>
-            <ul v-if="summaryRows(importSummary).some((row) => row.errors.length)" class="error-list">
-              <template v-for="row in summaryRows(importSummary)" :key="`err-${row.key}`">
-                <li v-for="item in row.errors" :key="`${row.key}-${item.id}`">
-                  {{ row.label }} {{ item.id }}：{{ item.message }}
-                </li>
-              </template>
-            </ul>
           </section>
         </div>
         <div class="io-actions">

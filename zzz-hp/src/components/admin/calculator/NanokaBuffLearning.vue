@@ -13,8 +13,7 @@ const props = defineProps<{
   kind: NanokaBuffKind; ownerId: string; name: string; items: NanokaBuffItem[]
   rows: LinkedKeyword[]; draft: NanokaDraftSlots; busy: boolean
 }>()
-const emit = defineEmits<{ reject: [key: string] }>()
-const open = ref(false)
+const emit = defineEmits<{ reject: [key: string]; close: [] }>()
 const panel = ref<'suggest' | 'batch'>('suggest')
 const reading = ref(false)
 const saving = ref(false)
@@ -154,13 +153,12 @@ async function load() {
     if (id === sequence) reading.value = false
   }
 }
-watch([open, panel, stamp], () => {
+watch([panel, stamp], () => {
   resetSelection()
   retry.value = null
   message.value = ''
-  if (open.value) void load()
-  else sequence++
-})
+  void load()
+}, { immediate: true })
 watch(action, () => resetSelection())
 watch(original, () => { focus.value = '' })
 watch([original, focus, entryKey], () => {
@@ -226,11 +224,8 @@ const actionPrompt = ref<InstanceType<typeof AdminActionPrompt>>()
 </script>
 <template>
   <section class="learning">
-    <button type="button" class="secondary-btn" :aria-expanded="open" @click="open = !open">
-      {{ open ? '收起学习复核' : '学习建议与复核' }}
-    </button>
-    <div v-if="open" class="editor-panel learning-host">
-      <AdminWorkDialog title="学习建议与复核" class="learning-dialog" :busy="saving" @close="open = false">
+    <div class="editor-panel learning-host">
+      <AdminWorkDialog title="学习建议与复核" class="learning-dialog" :busy="saving" @close="emit('close')">
         <div class="actions learning-nav">
           <button type="button" :aria-pressed="panel === 'suggest'" :disabled="saving || panel === 'suggest'" @click="panel = 'suggest'">原文与纠正</button>
           <button type="button" :aria-pressed="panel === 'batch'" :disabled="saving || panel === 'batch'" @click="panel = 'batch'">批次复核与撤销</button>
@@ -238,6 +233,7 @@ const actionPrompt = ref<InstanceType<typeof AdminActionPrompt>>()
           <span v-if="reading">查询中…</span>
           <span v-else-if="meta">版本 {{ meta.version.slice(0, 10) }} · 仅作建议，不自动录入</span>
         </div>
+        <slot v-if="panel === 'suggest'" />
         <p v-if="warning" class="form-error">{{ warning }}</p>
         <p v-if="message" class="form-success">{{ message }}</p>
         <p v-if="meta?.message">{{ meta.message }}</p>

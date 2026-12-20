@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
 import { useAdminBuffFormState } from '@/components/admin/calculator/useAdminBuffFormState'
+import AdminActionPrompt from './AdminActionPrompt.vue'
 import AdminBuffWorkspace from './AdminBuffWorkspace.vue'
 import AdminCalculatorAvatarField from '@/components/admin/calculator/AdminCalculatorAvatarField.vue'
 import AdminRememberedNumberField from '@/components/admin/calculator/AdminRememberedNumberField.vue'
@@ -37,19 +38,10 @@ const message = ref('')
 const error = ref('')
 const saving = ref(false)
 const suggestionRefreshToken = ref(0)
-const activeRefinementRank = ref(1)
 /** 工作区视图：固定增益，或精炼 1..5 */
 const activeBuffView = ref<'fixed' | number>('fixed')
+const activeRefinementRank = computed(() => activeBuffView.value === 'fixed' ? 1 : activeBuffView.value)
 const avatarFieldRef = ref<InstanceType<typeof AdminCalculatorAvatarField> | null>(null)
-
-function selectBuffView(view: 'fixed' | number) {
-  if (view === 'fixed') {
-    activeBuffView.value = 'fixed'
-    return
-  }
-  activeRefinementRank.value = Number(view)
-  activeBuffView.value = Number(view)
-}
 
 const form = ref({
   id: '',
@@ -63,7 +55,7 @@ const form = ref({
   fixedBuffs: createEmptySelfTeamBuffs(),
   refinementForm: createEmptyWengineRefinementBuffs(),
 })
-const { saveState, markSaved } = useAdminBuffFormState(form, saving)
+const { saveState, markSaved, changed, avatarChanged } = useAdminBuffFormState(form, saving, avatarFieldRef)
 
 /** 工具条「当前编辑 ▾」下拉里的音擎条目（搜索/职业筛选在 AdminBuffOwnerSwitcher 里） */
 const ownerItems = computed(() =>
@@ -129,7 +121,6 @@ function loadForm(doc: WengineBuffDoc) {
     fixedBuffs: cloneSelfTeamBuffs(doc.fixedBuffs),
     refinementForm: loadRefinementForm(doc.refinementBuffs),
   }
-  activeRefinementRank.value = 1
   void nextTick(() => {
     avatarFieldRef.value?.setAvatarImage(doc.avatar_image)
   })
@@ -148,18 +139,22 @@ function resetForm() {
     fixedBuffs: createEmptySelfTeamBuffs(),
     refinementForm: createEmptyWengineRefinementBuffs(),
   }
-  activeRefinementRank.value = 1
+  activeBuffView.value = 'fixed'
   selectedId.value = ''
   avatarFieldRef.value?.clearAvatarImage()
 }
 
 function selectItem(id: string) {
+  error.value = ''
+  message.value = ''
   selectedId.value = id
   const doc = wengines.value.find((item) => item.id === id)
   if (doc) loadForm(doc)
 }
 
 function createNew() {
+  error.value = ''
+  message.value = ''
   resetForm()
 }
 
@@ -171,16 +166,21 @@ function buildRefinementBuffs() {
   )
 }
 
-function copyRefinementFrom(sourceRank: number) {
+const copyPrompt = ref<InstanceType<typeof AdminActionPrompt>>()
+async function copyRefinementFrom(sourceRank: number) {
+  const rank = activeRefinementRank.value
   const source = form.value.refinementForm[sourceRank - 1]
   const target = form.value.refinementForm[activeRefinementRank.value - 1]
   if (!source || !target) return
-  // 深拷贝，避免精2~精5与精1共享同一批 effect 对象
-  target.effectBlocks = cloneSelfTeamBuffs(source).effectBlocks
+  if (!await copyPrompt.value?.ask('替换精' + rank + '的增益？',
+    `将用精${sourceRank}的 ${source.effectBlocks?.length || 0} 个效果块替换精${rank}的全部增益。保存音擎后生效。`, '确认替换')) return
+  if (saving.value || target !== activeRefinementForm.value) return
+  const blocks = cloneSelfTeamBuffs(source).effectBlocks ?? []
+  if (blocks[0]?.name?.trim() === `精${sourceRank}`) blocks[0].name = `精${rank}`
+  target.effectBlocks = ensureRefinementFirstBlockName(blocks, rank)
   message.value = `已把精${sourceRank}的配置复制到精${activeRefinementRank.value}，请修改数值`
   error.value = ''
 }
-
 
 function rememberWenginePanelStats() {
   rememberWengineStatValue(WENGINE_BASE_ATK_FIELD_KEY, form.value.baseAtk)
@@ -259,13 +259,13 @@ async function removeItem() {
 
   try {
     await store.deleteWengine(selectedId.value)
-    message.value = `已删除音擎「${current.name}」`
     const next = wengines.value[0]
     if (next) {
       selectItem(next.id)
     } else {
       resetForm()
     }
+    message.value = `已删除音擎「${current.name}」`
   } catch (err) {
     error.value = err instanceof Error ? err.message : '删除失败'
   }
@@ -274,6 +274,8 @@ async function removeItem() {
 watch(
   wengines,
   (list) => {
+    // 其他页面刷新资料库时，保留还在编辑或提交的副本。
+    if (saveState.value !== 'clean') return
     if (!list.length) {
       resetForm()
       return
@@ -295,16 +297,22 @@ const section = ref('音擎增益')
     :items="ownerItems" :role-options="AGENT_ROLES"
     :name="form.name" :selected-id="selectedId" :saving="saving" :error="error" :message="message"
     @select="selectItem" @create="createNew"
-    @save="saveItem" @remove="removeItem"
+    :changed-tabs="[
+      changed('fixedBuffs') || changed('refinementForm') ? '音擎增益' : '',
+      changed('baseAtk') || changed('baseDef') || changed('advancedStats') ? '基础属性' : '',
+      changed('id') || changed('name') || changed('profession') || changed('rarity') || changed('note') || avatarChanged ? '基础资料' : '',
+    ]"
+    :save-state="saveState" :save="saveItem" @remove="removeItem"
   >
     <template v-if="section === '音擎增益'" #ranks>
-      <button type="button" :aria-pressed="activeBuffView === 'fixed'" @click="selectBuffView('fixed')">固定</button>
+      <button type="button" :class="{ modified: changed('fixedBuffs') }" :aria-pressed="activeBuffView === 'fixed'" @click="activeBuffView = 'fixed'">固定</button>
       <button v-for="rank in REFINEMENT_RANKS" :key="rank" type="button"
-        :aria-pressed="activeBuffView === rank" @click="selectBuffView(rank)">精{{ rank }}</button>
+        :class="{ modified: changed('refinementForm', rank - 1) }" :aria-pressed="activeBuffView === rank" @click="activeBuffView = rank">精{{ rank }}</button>
     </template>
     <template #extra>
+      <AdminActionPrompt ref="copyPrompt" />
       <button v-if="section === '音擎增益'" type="button" class="secondary-btn copy-refinement"
-        :disabled="activeBuffView === 'fixed' || activeRefinementRank <= 1"
+        :disabled="saving || activeBuffView === 'fixed' || activeRefinementRank <= 1"
         title="用精 1 的增益替换当前档，再调整数值" @click="copyRefinementFrom(1)">从精1复制</button>
     </template>
     <AdminBuffEffectEditor single-detail :save-state="saveState"

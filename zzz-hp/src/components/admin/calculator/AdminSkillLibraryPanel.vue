@@ -1165,6 +1165,9 @@ defineExpose({
                     <span>{{ pane.data.multiplierMode === 'growth' ? 'Lv.' + previewLevel + ' · ' : '' }}{{ pane.final ? '最终倍率' : '基础倍率' }}</span>
                     <strong>{{ pane.data.multiplierMode === 'event' ? '按事件计算' : pane.percent == null ? '待填写' : pane.percent + '%' }}</strong>
                   </div>
+                  <b v-if="comparing && difference && !pane.readonly" class="rate-difference" title="当前编辑值减去对照值">
+                    <small>对照 {{ panes[1]?.percent }}%</small>{{ difference }}
+                  </b>
                   <span>{{ agentName(pane.data.agentId) }} · {{ damageTypeLabel(pane.data.damageType) }}{{ pane.data.element ? ' · ' + pane.data.element : '' }}</span>
                 </div>
                 <div class="rate-settings">

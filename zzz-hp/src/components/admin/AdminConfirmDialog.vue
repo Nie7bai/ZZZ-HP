@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, watch } from 'vue'
+import type { Directive } from 'vue'
 import { useMaskClose } from '@/composables/useMaskClose'
 
 const props = withDefaults(
@@ -31,44 +31,44 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
   if (!props.loading) emit('cancel')
 })
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && props.visible && !props.loading) {
-    emit('cancel')
-  }
+// 原生模态层使背景 inert，并在关闭时把焦点交还给调用按钮。
+const vModal: Directive<HTMLDialogElement> = {
+  mounted(panel) {
+    if (typeof panel.showModal === 'function') panel.showModal()
+    else {
+      panel.open = true
+      panel.querySelector<HTMLButtonElement>('[autofocus]')?.focus()
+    }
+  },
+  beforeUnmount(panel) { panel.close?.() },
 }
 
-watch(
-  () => props.visible,
-  (isVisible) => {
-    document.body.style.overflow = isVisible ? 'hidden' : ''
-  },
-)
-
-onMounted(() => {
-  window.addEventListener('keydown', onKeydown)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('keydown', onKeydown)
-  document.body.style.overflow = ''
-})
+function cycleActions(event: KeyboardEvent) {
+  const actions = (event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('button:enabled')
+  if (actions.length) (document.activeElement === actions[0] ? actions[1] : actions[0])?.focus()
+}
 </script>
 
 <template>
   <Teleport to="body">
-    <div
+    <dialog
       v-if="visible"
+      v-modal
+      :aria-label="title"
+      @cancel.prevent="!loading && emit('cancel')"
+      @keydown.tab.prevent="cycleActions"
+      @keydown.esc.stop
       class="confirm-overlay"
       @pointerdown="onMaskPointerDown"
       @click="onMaskClick"
     >
-      <div class="confirm-dialog" role="dialog" aria-modal="true" :aria-label="title">
+      <div class="confirm-dialog">
         <h3 class="confirm-title">{{ title }}</h3>
         <p class="confirm-message">{{ message }}</p>
         <div class="confirm-actions">
           <button
             type="button"
-            class="confirm-btn cancel-btn"
+            class="confirm-btn cancel-btn" autofocus
             :disabled="loading"
             @click="emit('cancel')"
           >
@@ -85,12 +85,22 @@ onUnmounted(() => {
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   </Teleport>
 </template>
 
 <style scoped>
-.confirm-overlay {
+.confirm-overlay::backdrop { background: transparent }
+:global(body:has(.confirm-overlay[open])) { overflow: hidden }
+.confirm-overlay[open] {
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  color: inherit;
   position: fixed;
   inset: 0;
   z-index: 2000;
@@ -104,6 +114,10 @@ onUnmounted(() => {
 }
 
 .confirm-dialog {
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
   width: min(420px, 100%);
   padding: 1.35rem 1.25rem 1.1rem;
   border: 1px solid var(--color-border);

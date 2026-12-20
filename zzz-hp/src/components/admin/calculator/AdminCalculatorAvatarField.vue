@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import AdminImagePicker from '@/components/admin/AdminImagePicker.vue'
 import { useCalculatorAvatarUpload } from '@/composables/useCalculatorAvatarUpload'
 import type { CalculatorPublicAvatarKind } from '@/api/admin'
@@ -19,7 +20,9 @@ const {
   resolveAvatarImageOnSave,
 } = useCalculatorAvatarUpload(props.kind)
 
+const revision = ref(0)
 defineExpose({
+  revision,
   avatarImage,
   clearedByUser,
   setAvatarImage,
@@ -31,10 +34,10 @@ defineExpose({
 <template>
   <div class="field">
     <span class="field-label">{{ label ?? '头像图片' }}</span>
-    <AdminImagePicker ref="imagePickerRef" button-text="上传头像" @change="onImageChange" />
+    <AdminImagePicker ref="imagePickerRef" button-text="上传头像" @change="file => { onImageChange(file); revision++ }" />
     <div v-if="imagePreview" class="avatar-preview-wrap">
       <img :src="imagePreview" alt="头像预览" class="avatar-preview" />
-      <button type="button" class="clear-btn" @click="clearAvatarImage">清除头像</button>
+      <button type="button" class="clear-btn" @click="clearAvatarImage(); revision++">清除头像</button>
     </div>
     <p v-if="avatarImage" class="avatar-path">当前：{{ avatarImage }}</p>
     <p v-else class="avatar-hint">

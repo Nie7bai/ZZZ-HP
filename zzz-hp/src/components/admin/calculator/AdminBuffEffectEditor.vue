@@ -41,7 +41,9 @@ interface BuffEditorOwnerOption {
 }
 
 const props = defineProps<{
-  /** 四个资料库管理页用单条编辑布局，采集校对沿用嵌入式工具栏。 */
+  /** 并排编辑时将目录收进各自的标题栏。 */
+  catalogLabel?: string
+  staging?: boolean
   singleDetail?: boolean
   lockApplyTarget?: 'self' | 'team' | null
   /** 受益对象可按穿戴者所在槽位排除自身。 */
@@ -414,6 +416,11 @@ function addBlock() {
   else selectedBlockId.value = block.id
 }
 
+// 采集阶段可撤销当前档的最后一次移除，只复原移除项，保留后续的其他编辑。
+const restoreRemoval = ref<(() => void) | null>(null)
+function clearRemoval() { restoreRemoval.value = null }
+watch(() => props.saveState, state => { if (state === 'saved') clearRemoval() })
+
 function removeBlock(block: BuffEffectBlock) {
   const index = model.value.findIndex((item) => item.id === block.id)
   if (index < 0) return
@@ -423,6 +430,18 @@ function removeBlock(block: BuffEffectBlock) {
     orderedBlocks.value.findIndex((item) => item.id === block.id),
   )
   const wasActive = activeCardBlock.value?.id === block.id
+  if (props.staging) {
+    const suppressed = suppressedByBlock.value[block.id]
+    restoreRemoval.value = () => {
+      clearRemoval()
+      if (model.value.some(item => item.id === block.id)) return
+      if (suppressed) suppressedByBlock.value[block.id] = suppressed
+      const blocks = [...model.value]
+      blocks.splice(index, 0, block)
+      model.value = blocks
+      focusBlock(block)
+    }
+  }
   delete suppressedByBlock.value[block.id]
   model.value = model.value.filter((_, i) => i !== index)
   if (!wasActive) return
@@ -453,6 +472,18 @@ function removeRow(block: BuffEffectBlock, row: EffectRow) {
   const rowsBefore = rowsOf(block)
   const removedIndex = rowsBefore.findIndex((item) => item.key === row.key)
   const ids = new Set(row.effects.map((effect) => effect.id))
+  if (props.staging) {
+    const removed = block.effects.map((effect, index) => ({ effect, index })).filter(item => ids.has(item.effect.id))
+    const suppressed = suppressedByBlock.value[block.id]?.filter(id => ids.has(id)) ?? []
+    restoreRemoval.value = () => {
+      clearRemoval()
+      if (!model.value.includes(block) || block.effects.some(effect => ids.has(effect.id))) return
+      suppressedByBlock.value[block.id] = [...(suppressedByBlock.value[block.id] ?? []), ...suppressed]
+      for (const { effect, index } of removed) block.effects.splice(index, 0, effect)
+      const restored = rowsOf(block).find(item => item.effects.some(effect => ids.has(effect.id)))
+      if (restored) selectRow(block, restored)
+    }
+  }
   block.effects = block.effects.filter((effect) => !ids.has(effect.id))
   clearSuppressed(block.id, row.effects)
   selectedRowKeys.value = selectedRowKeys.value.filter((key) => key !== row.key)
@@ -508,6 +539,8 @@ function onSplit(block: BuffEffectBlock, row: EffectRow) {
     block.id,
     splitIds.map((id) => next.find((effect) => effect.id === id)).filter(Boolean) as BuffEffect[],
   )
+  const first = rowsOf(block).find(item => item.effects.some(effect => effect.id === oldIds[0]))
+  if (first) applySelection({ block, row: first })
 }
 
 function onConfirmMerge(block: BuffEffectBlock, row: EffectRow) {
@@ -536,6 +569,8 @@ function mergeBlockRows(block: BuffEffectBlock, keys: string[]) {
   const result = mergeRows(block.effects, rows)
   if (!result.ok || !result.effects) return result.error ?? '合并失败'
   block.effects = result.effects
+  const merged = rowsOf(block).find(row => row.groupId === result.groupId)
+  if (merged) applySelection({ block, row: merged })
   return ''
 }
 
@@ -545,6 +580,8 @@ function mergeSelected(block: BuffEffectBlock) {
 }
 
 defineExpose({
+  restoreRemoval,
+  clearRemoval,
   syncPack: () => {
     const validation = validateEffectGroups(model.value)
     if (!validation.ok) {
@@ -560,7 +597,7 @@ defineExpose({
 
 <template>
   <AdminBuffCatalog v-if="singleDetail"
-    :catalog="catalog" :block="activeCardBlock" :row="activeRow?.row" :hint="hint"
+    :catalog="catalog" :label="catalogLabel" :staging="staging" :block="activeCardBlock" :row="activeRow?.row" :hint="hint"
     :state-text="saveStateText" :state="saveStateResolved" :merge-rows="mergeBlockRows"
     @choose="selectRow" @focus-block="selectBlock" @add-block="addBlock" @remove-block="removeBlock"
     @edit-block="(block, fields) => Object.assign(block, fields)"

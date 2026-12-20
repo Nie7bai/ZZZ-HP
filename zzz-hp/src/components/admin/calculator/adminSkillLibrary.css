@@ -343,3 +343,11 @@
   .skill-library .skill-picker .list-item { gap: 6px; padding-inline: 10px; --mark-size: 26px }
   .skill-library .skill-picker .list-item > strong { font-size: 13px }
 }
+
+.skill-library .rate-difference { display: none }
+@media(max-width: 1150px) {
+  .skill-library .skill-tabs strong { display: none }
+  .skill-library .rate-banner .rate-difference { display: block; color: var(--yellow); font-size: 13px; max-width: 49%; text-align: right; overflow-wrap: anywhere }
+  .skill-library .rate-difference small { display: block; color: #f4f4f4; font-size: 13px }
+  .skill-library .rate-banner:has(.rate-difference) > span { display: none }
+}

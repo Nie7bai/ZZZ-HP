@@ -6,9 +6,9 @@
 .calculator-admin .shared-scheme-panel .import-hint.warning { color: #ffb7a7; font-weight: 800 }
 .calculator-admin .shared-browser { display: flex; flex-direction: column }
 .calculator-admin .shared-browser .shared-breadcrumb { flex: 1; flex-wrap: nowrap; white-space: nowrap; overflow: auto; margin: 0; scrollbar-width: thin; min-width: 0 }
-.calculator-admin .shared-browser .bc-seg { color: white; font-size: 16px; font-weight: 800; opacity: 1; background: none }
-.calculator-admin .shared-browser .bc-seg:is(.current,:hover) { color: var(--yellow) }
-.calculator-admin .shared-browser .bc-count { margin: 0 5px; color: #d3d5d8; font-style: normal; opacity: 1 }
+.calculator-admin .shared-browser .bc-seg { color: white !important; font-size: 16px; font-weight: 800; opacity: 1; background: none }
+.calculator-admin .shared-browser .bc-seg:is(.current,:hover) { color: var(--yellow) !important }
+.calculator-admin .shared-browser .bc-count { margin: 0 5px; color: #d3d5d8 !important; font-style: normal; opacity: 1 }
 .calculator-admin .shared-file { flex: 0 0 clamp(130px,15vw,285px); color: #dedfe1; text-overflow: ellipsis; overflow: hidden; font-size: 14px }
 .calculator-admin .shared-filters {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px var(--gap);
@@ -100,4 +100,19 @@
   .calculator-admin .shared-scheme-panel .import-bar .field .field-input { padding-inline: 6px; font-size: 13px; min-height: 32px; white-space: nowrap }
   .calculator-admin .shared-scheme-panel .import-bar .import-hint { grid-column: 1/-1; margin-left: 0; font-size: 12px }
   .calculator-admin .shared-browser .shared-open .shared-dir-icon { display: none }
+}
+
+.calculator-admin .shared-scheme-panel .import-bar button { flex: none }
+.calculator-admin .zone-detail .zone-trail { white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis }
+@media (max-width: 1270px) {
+  .calculator-admin .shared-scheme-panel .import-bar {
+    display: grid; grid-template-columns: auto auto minmax(0,1fr) auto; gap: 4px 10px;
+  }
+  .calculator-admin .shared-scheme-panel .import-bar .import-hint { grid-column: 1/-1; margin-left: 0; font-size: 13px }
+}
+@media (max-width: 660px) {
+  .calculator-admin .shared-scheme-panel .import-bar { grid-template-columns: minmax(0,1fr) auto auto; gap: 5px }
+  .calculator-admin .shared-scheme-panel .import-bar .shared-file { display: block; grid-area: 2/1/3/4; font-size: 12px; min-width: 0 }
+  .calculator-admin .shared-scheme-panel .import-bar .import-hint { font-size: 12px; white-space: normal }
+  .calculator-admin .shared-scheme-panel .import-bar .field .field-input { width: 100%; min-width: 0; overflow: hidden }
 }

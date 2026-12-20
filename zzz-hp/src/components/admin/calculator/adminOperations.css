@@ -91,7 +91,7 @@
 }
 
 /* 增益学习嵌在传送到 body 的复核弹窗内。 */
-.nbf-conflicts .calculator-admin.learning-scope, .calculator-admin .learning .learning-host { display: contents }
+.calculator-admin .nanoka-buff-panel .learning, .calculator-admin .learning .learning-host { display: contents }
 .calculator-admin .learning > .secondary-btn { border-radius: 20px; color: #141517; padding: 7px 16px; font-weight: 800; background: var(--accent); border: 1px solid #151617; box-shadow: 0 2px #111214 }
 .calculator-admin .learning .editor-panel .learning-dialog { width: min(970px,94vw) }
 .calculator-admin .learning-dialog > section { height: min(87dvh,810px) }
