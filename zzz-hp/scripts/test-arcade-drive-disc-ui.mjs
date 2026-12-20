@@ -4,6 +4,7 @@ import { disposeStatsDomHarness, mountCalculatorComponent } from './_skillFlowSt
 const { testAgent, testSlot } = await import('./_effectPipelineHarness.mjs')
 const { createPinia } = await import('pinia')
 const { createEmptyAffixCounts } = await import('../src/types/calculatorPanel.ts')
+const { AGENT_ELEMENTS } = await import('../src/constants/agentElements.ts')
 const { createEmptyBuffStatModifiers } = await import('../src/utils/calculatorUi.ts')
 const { IDBFactory } = await import('fake-indexeddb')
 const prototype = window.HTMLDialogElement.prototype
@@ -24,6 +25,14 @@ const confirmations = []
 const trials = []
 const one = selector => document.querySelector(selector)
 const all = selector => [...document.querySelectorAll(selector)]
+const fifth = () => all('.slot-panel-entry label').find(label => label.textContent.includes('5 号盘主属性')).querySelector('select')
+async function chooseFifth(value) {
+  const field = fifth()
+  field.value = value
+  assert.equal(field.value, value)
+  field.dispatchEvent(new window.Event('change', { bubbles: true }))
+  await view.settle()
+}
 let view
 async function click(selector) {
   const el = one(selector)
@@ -129,6 +138,39 @@ try {
   assert.deepEqual(confirmations[0].discBuild.pieces, [{ ...pieces[0], inventory: true }])
   assert.deepEqual(confirmations[0].affixCounts, createEmptyAffixCounts())
   assert.equal(JSON.stringify(pieces), original)
+
+  async function reopenSummary(stat, discBuild) {
+    await view.setProps({ open: false })
+    const sources = { active: 'affixDerived', affixDriveDiscMainStats: { slot5MainStat: stat } }
+    await view.setProps({ teamSlots: [{ ...slot, discBuild }], slotPanels: { owner: sources }, open: true })
+  }
+  await reopenSummary('', undefined)
+  assert.equal(fifth().value, '')
+  assert.deepEqual([...fifth().options].map(o => o.text.trim()).filter(text => text.includes('增伤')),
+    AGENT_ELEMENTS.map(e => e + '增伤 30%'))
+  const selectCount = all('.slot-panel-entry select').length
+  await chooseFifth('火')
+  await chooseFifth('冰')
+  assert.equal(all('.slot-panel-entry select').length, selectCount)
+  assert.doesNotMatch(one('.disc-editor').textContent, /5 号位增伤|通用/)
+  await press('逐盘录入')
+  await press('汇总词条')
+  assert.equal(fifth().value, '冰')
+  await press('确认修改')
+  assert.equal(confirmations[1].affixDriveDiscMainStats.slot5MainStat, 'dmgBonus')
+  assert.deepEqual(confirmations[1].discBuild, { individual: false, pieces: [], extraPairs: [], element: '冰' })
+  await reopenSummary('dmgBonus', confirmations[1].discBuild)
+  assert.equal(fifth().value, '冰')
+  await chooseFifth('penRate')
+  await press('确认修改')
+  assert.equal(confirmations[2].affixDriveDiscMainStats.slot5MainStat, 'penRate')
+  assert.equal(confirmations[2].discBuild, undefined)
+  assert.equal(confirmations[1].discBuild.element, '冰')
+  await reopenSummary('dmgBonus', undefined)
+  assert.equal(fifth().value, '电')
+  await press('确认修改')
+  assert.equal(confirmations[3].discBuild.element, '电')
+  console.log('PASS 5 号盘在同一下拉框选具体元素，兼容旧值、切换、清除和回显')
   console.log('PASS 逐盘只读汇总、混合品质、单盘调整、试算、取消、入库与角色草稿隔离')
 } finally {
   if (previousDb) globalThis.indexedDB = previousDb

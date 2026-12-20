@@ -41,7 +41,7 @@ const slots = computed(() => Array.from({ length: 6 }, (_, i) => {
         </span>
       </button>
     </nav>
-    <DriveDiscEditor v-model="draft" arcade :position="position" :sets="sets" four="none" two="none" :elemental="false"
+    <DriveDiscEditor v-model="draft" arcade :position="position" :sets="sets" four="none" two="none"
       :profession="profession">
       <template #inventory>
         <DiscInventoryPicker v-model="draft" arcade :sets="sets" :team="team" :active="active" :agents="agents"

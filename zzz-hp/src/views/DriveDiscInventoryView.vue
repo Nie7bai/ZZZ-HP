@@ -298,7 +298,6 @@ async function accept() {
         :sets="sets"
         four="none"
         two="none"
-        :elemental="false"
       />
       <p role="status">{{ problem || message }}</p>
       <div class="tools">

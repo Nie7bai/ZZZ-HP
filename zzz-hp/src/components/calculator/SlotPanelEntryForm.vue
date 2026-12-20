@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { resourceRecoveryRows } from '@/utils/calculatorUi'
 import { additionalPairs, discInputs } from '@/utils/driveDiscBuild'
+import { AGENT_ELEMENTS, type AgentElement } from '@/constants/agentElements'
 import { computed, watch } from 'vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import DiscSetText from './DiscSetText.vue'
@@ -80,8 +81,29 @@ const affixCounts = defineModel<AffixCounts>('affixCounts', { required: true })
 const affixDriveDiscMainStats = defineModel<AffixDriveDiscMainStats>('affixDriveDiscMainStats', {
   required: true,
 })
+const emit = defineEmits<{ 'update:discElement': [element: AgentElement | undefined] }>()
 const skillTalentLevels = defineModel<SkillTalentLevels>('skillTalentLevels', {
   default: () => createDefaultSkillTalentLevels(),
+})
+
+// 下拉框只展示具体增伤，存档仍分开记录主属性 ID 和元素。
+const slot5Options = DRIVE_DISC_SLOT_5_OPTIONS.flatMap<{ id: string; label: string }>(option =>
+  option.id === 'dmgBonus'
+    ? AGENT_ELEMENTS.map(element => ({ id: element, label: element + option.label }))
+    : [option],
+)
+const slot5Main = computed<string>({
+  get() {
+    const stat = affixDriveDiscMainStats.value.slot5MainStat
+    return stat === 'dmgBonus' ? props.discBuild?.element ?? '' : stat
+  },
+  set(value) {
+    const element = AGENT_ELEMENTS.find(item => item === value)
+    emit('update:discElement', element)
+    affixDriveDiscMainStats.value.slot5MainStat = element
+      ? 'dmgBonus'
+      : DRIVE_DISC_SLOT_5_OPTIONS.find(item => item.id === value)?.id ?? ''
+  },
 })
 
 const talentBounds = computed(() => skillTalentLevelBoundsForRank(props.agentRank))
@@ -295,9 +317,9 @@ const visibleFinalFields = computed(() => {
         </label>
         <label class="field">
           <span>5 号盘主属性</span>
-          <select v-model="affixDriveDiscMainStats.slot5MainStat" :disabled="disabled">
+          <select v-model="slot5Main" :disabled="disabled">
             <option value="">{{ MAIN_STAT_EMPTY_LABEL }}</option>
-            <option v-for="option in DRIVE_DISC_SLOT_5_OPTIONS" :key="option.id" :value="option.id">
+            <option v-for="option in slot5Options" :key="option.id" :value="option.id">
               {{ option.label }}
             </option>
           </select>

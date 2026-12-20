@@ -20,7 +20,6 @@ const props = defineProps<{
   profession?: string
   four: string
   two: string
-  elemental: boolean
 }>()
 const draft = defineModel<DiscBuild>({ required: true })
 const visiblePieces = computed(() => props.position
@@ -75,30 +74,21 @@ function addSub(p: DriveDiscPiece) {
     </div>
     <template v-if="!draft.individual">
       <p>在驱动盘页选套装。无四件套时可再选两组两件套。</p>
-      <div class="line">
-        <template v-if="four === 'none'">
-          <label v-for="i in [0, 1]" :key="i" class="extra-pair-field"
-            >追加两件套 {{ i + 1 }}
-            <select v-model="draft.extraPairs[i]" :aria-label="'追加两件套' + (i + 1)"
-              :style="arcade ? discChoiceStyle(sets.find(d => d.id === draft.extraPairs[i])) : undefined">
-              <option :value="undefined">无</option>
-              <option
-                v-for="item in sets.filter((d) => d.id !== 'none')"
-                :key="item.id"
-                :value="item.id"
-                :style="arcade ? discChoiceStyle(item) : undefined"
-                :disabled="item.id === two || item.id === draft.extraPairs[1 - i]"
-              >
-                {{ item.name }}
-              </option>
-            </select>
-          </label>
-        </template>
-        <label v-if="elemental"
-          >5 号位增伤
-          <select v-model="draft.element">
-            <option :value="undefined">通用</option>
-            <option v-for="el in AGENT_ELEMENTS" :key="el">{{ el }}</option>
+      <div v-if="four === 'none'" class="line">
+        <label v-for="i in [0, 1]" :key="i" class="extra-pair-field"
+          >追加两件套 {{ i + 1 }}
+          <select v-model="draft.extraPairs[i]" :aria-label="'追加两件套' + (i + 1)"
+            :style="arcade ? discChoiceStyle(sets.find(d => d.id === draft.extraPairs[i])) : undefined">
+            <option :value="undefined">无</option>
+            <option
+              v-for="item in sets.filter((d) => d.id !== 'none')"
+              :key="item.id"
+              :value="item.id"
+              :style="arcade ? discChoiceStyle(item) : undefined"
+              :disabled="item.id === two || item.id === draft.extraPairs[1 - i]"
+            >
+              {{ item.name }}
+            </option>
           </select>
         </label>
       </div>

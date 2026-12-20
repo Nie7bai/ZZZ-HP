@@ -149,6 +149,7 @@ const selected = ref({
   twoPieceId: 'none',
   fourPieceId: 'none',
 })
+const selectedAgent = computed(() => props.agents.find((a) => a.id === selected.value.agentId))
 
 /**
  * 面板草稿：录入项留空就是 null（「空就是空」）。
@@ -198,7 +199,10 @@ const discInput = computed(() => {
   }
   const extraPairs = fourPieceId === 'none' && entryMode.value === 'affix'
     ? draft.extraPairs.filter(id => id && id !== twoPieceId && id !== 'none') : []
-  const element = entryMode.value === 'affix' && draftAffixMains.slot5MainStat === 'dmgBonus' ? draft.element : undefined
+  // 旧方案或识别结果可能只记录了增伤。仅在编辑草稿中补出具体元素，保留手选值。
+  const element = draftAffixMains.slot5MainStat === 'dmgBonus'
+    ? draft.element ?? AGENT_ELEMENTS.find(item => item === selectedAgent.value?.element)
+    : undefined
   return {
     twoPieceDriveDiscId: twoPieceId, fourPieceDriveDiscId: fourPieceId,
     discBuild: extraPairs.length || element ? { individual: false, pieces: [], extraPairs, element } : undefined,
@@ -613,7 +617,6 @@ function pickFourPiece(id: string) {
 }
 
 // --- Summary ---
-const selectedAgent = computed(() => props.agents.find((a) => a.id === selected.value.agentId))
 const selectedWengine = computed(() => props.wengines.find((w) => w.id === selected.value.wengineId))
 const selectedTwoPiece = computed(() => props.driveDiscs.find((d) => d.id === discInput.value.twoPieceDriveDiscId))
 const selectedFourPiece = computed(() => props.driveDiscs.find((d) => d.id === discInput.value.fourPieceDriveDiscId))
@@ -1171,6 +1174,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                 :affix-counts="draftAffixCounts"
                 @update:affix-counts="Object.assign(draftAffixCounts, $event)"
                 :affix-drive-disc-main-stats="draftAffixMains"
+                @update:disc-element="buildDraft.element = $event"
                 @update:affix-drive-disc-main-stats="Object.assign(draftAffixMains, $event)"
                 :skill-talent-levels="draftSkillTalentLevels"
                 @update:skill-talent-levels="Object.assign(draftSkillTalentLevels, $event)"
@@ -1192,7 +1196,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                 <DiscInventoryPicker v-if="!arcade && individual && open" v-model="buildDraft" :sets="driveDiscs"
                   :team="teamSlots" :active="activeSlot" :agents="agents" />
                 <DriveDiscEditor v-model="buildDraft" :arcade="arcade" :sets="driveDiscs" :four="selected.fourPieceId"
-                  :two="selected.twoPieceId" :elemental="draftAffixMains.slot5MainStat === 'dmgBonus'">
+                  :two="selected.twoPieceId">
                   <template v-if="arcade && individual" #actions>
                     <button type="button" class="adjust-discs" @click="adjustDiscs">调整驱动盘</button>
                   </template>
