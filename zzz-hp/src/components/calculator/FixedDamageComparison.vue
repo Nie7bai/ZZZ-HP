@@ -10,6 +10,7 @@ import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import AffixSearchAdvancedModal from '@/components/calculator/AffixSearchAdvancedModal.vue'
 import GearLimits from '@/components/calculator/GearLimits.vue'
 import SolverLimitBadge from '@/components/calculator/SolverLimitBadge.vue'
+import { rollLimitScope, solverLimitSharing } from '@/components/calculator/solverHelp'
 import InfoTip from '@/components/common/InfoTip.vue'
 import type OptimalAffixAllocSection from '@/components/calculator/OptimalAffixAllocSection.vue'
 import ArcadeLayer from '@/components/calculator/ArcadeLayer.vue'
@@ -90,10 +91,14 @@ const useOptimization = computed(() => optimizationOpen.value)
 const optionPreset = computed(() => useOptimization.value ? props.affixPreset?.(selectedAgent.value, optStart.value) : null)
 const solverHelp = computed(() => [
   modeHelp[optStart.value],
-  ...(optStart.value === 'append' ? [] : [`每处主副属性冲突先从总预算扣除 ${optionPreset.value?.extraCost ?? 1} 条。`]),
+  optStart.value === 'append'
+    ? '只填新增词条数，主副冲突不扣预算。'
+    : `按${optStart.value === 'reallocate' ? '原有' : '重选的'}主属性计算冲突，每处从总预算扣除 ${optionPreset.value?.extraCost ?? 1} 条。`,
+  `面板约束检查试算后的局外面板。选定副词条后，可限制${rollLimitScope[optStart.value]}。`,
   '每项只调整对比角色，以所选流程的全队总伤害为目标。结果仅用于本次报告。',
   '词条库和搜索设置与配装共享，修改自动保存。',
-  '求解约束按角色共享，切换当前流程或载入方案后清空。',
+  solverLimitSharing,
+  '切换当前流程或载入方案后清空约束。',
 ])
 const validBudget = computed(() => {
   const value = optBudget.value

@@ -248,7 +248,21 @@
   & .arc-layer .arc-layer-head h3 { color: white }
   & .arc-layer .arc-layer-foot { justify-content: flex-end; align-items: center; gap: 10px }
   & .arc-layer .arc-layer-foot > span { margin-right: auto }
-  & .ag-options.mode-help { overflow-x: auto; & table { min-width: 590px } }
+  & .ag-options.mode-help {
+    & table { margin-top: 0 }
+    & table :is(th,td) { padding-block: 8px }
+    & table span { display: inline-block }
+    & p { display: flex; gap: 12px; font-size: 13px; font-weight: 550; line-height: 1.6; margin: 12px 0 0 }
+    & p strong { flex: none; font-weight: 900; color: var(--arc-ink) }
+    @media (max-width: 680px) {
+      & table { font-size: 12px }
+      & table :is(th,td) { padding: 6px 3px; line-height: 1.4; text-align: center; text-wrap: balance; white-space: normal }
+      & table th:first-child { width: 25% }
+      & table td span { display: block }
+      & p { display: block; font-size: 12px }
+      & p strong { margin-right: 8px }
+    }
+  }
   & .ag-options > .ag-disclose { width: 100%; margin-bottom: 8px !important }
   & :is(.ag-content,.ag-options,.ag-benefits) {
     & .table-wrap { background: transparent; border: 0; border-radius: 0; overflow: auto; max-width: 100% }

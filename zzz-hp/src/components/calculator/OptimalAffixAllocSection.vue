@@ -3,6 +3,7 @@ import GearLayout from './GearLayout.vue'
 import GearFlowWeights from './GearFlowWeights.vue'
 import GearLimits from './GearLimits.vue'
 import SolverLimitBadge from '@/components/calculator/SolverLimitBadge.vue'
+import { rollLimitScope, solverLimitSharing } from '@/components/calculator/solverHelp'
 import GearDisclosure from './GearDisclosure.vue'
 import GearOutcome from './GearOutcome.vue'
 import GearAllocationTable from './GearAllocationTable.vue'
@@ -3856,15 +3857,33 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                     </thead>
                     <tbody>
                       <tr><th scope="row">套装</th><td>保留</td><td>保留</td><td>重选或锁定</td></tr>
-                      <tr><th scope="row">4 / 5 / 6 号位主属性</th><td>保留</td><td>保留</td><td>重选</td></tr>
+                      <tr><th scope="row">4–6 号位<span>主属性</span></th><td>保留</td><td>保留</td><td>重选</td></tr>
                       <tr><th scope="row">副词条</th><td>保留并追加</td><td>全部重分</td><td>全部重分</td></tr>
-                      <tr><th scope="row">总词条数</th><td>新增预算</td><td>全部预算</td><td>全部预算</td></tr>
-                      <tr><th scope="row">主副属性冲突</th><td>不扣预算</td><td>按设置扣除</td><td>按设置扣除</td></tr>
+                      <tr><th scope="row">输入的词条数</th><td>新增预算</td><td>总预算</td><td>总预算</td></tr>
+                      <tr>
+                        <th scope="row"><span>主副冲突</span>占用</th>
+                        <td>不扣预算</td>
+                        <td>原主属性 <span>每处扣 {{ gameAffixSettings.extraCost }} 条</span></td>
+                        <td>重选后 <span>每处扣 {{ gameAffixSettings.extraCost }} 条</span></td>
+                      </tr>
+                      <tr v-if="workspace">
+                        <th scope="row"><span>面板属性</span>约束</th>
+                        <td>追加后<span>局外面板</span></td><td>重分后<span>局外面板</span></td><td>重建后<span>局外面板</span></td>
+                      </tr>
+                      <tr v-if="workspace">
+                        <th scope="row"><span>词条数量</span>约束</th>
+                        <td v-for="(_, mode) in theoryModeNames" :key="mode">{{ rollLimitScope[mode] }}</td>
+                      </tr>
                       <tr><th scope="row">音擎</th><td>保留</td><td>保留</td><td>保留</td></tr>
                       <tr><th scope="row">仅导入面板</th><td>可用</td><td>不可用</td><td>不可用</td></tr>
                     </tbody>
                   </table>
-                  <p>例如已有 25 条副词条，填 30 时，追加词条会保留这 25 条，再分配 30 条。另两种方式从 30 条里扣除冲突占用，再分配剩余的副词条。</p>
+                  <p>
+                    <strong>预算示例</strong>
+                    <span>已有 25 条副词条，输入 30。追加会保留原有的 25 条，最多再加 30 条。<br>
+                      重新分配或重建时，若有 2 处冲突，每处占 1 条，最多可分配 30 − 2 × 1 = 28 条。</span>
+                  </p>
+                  <p v-if="workspace"><strong>求解约束</strong>{{ solverLimitSharing }}</p>
                 </GearDisclosure>
               </template>
               <template #settings>
