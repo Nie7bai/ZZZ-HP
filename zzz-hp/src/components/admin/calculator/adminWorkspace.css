@@ -235,18 +235,6 @@
 .calculator-admin .admin-buffs .rank-context.disc-context { display: block; color: #d8dbdf; font-size: 13px }
 .calculator-admin .disc-info .admin-doc { padding: 0; overflow: visible }
 .calculator-admin .disc-info footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; color: var(--sub) }
-.calculator-admin .disc-editors {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0,1fr);
-  min-height: 0; flex: 1; gap: var(--gap);
-}
-@container buff-body (max-width: 835px) {
-  .calculator-admin .disc-editors {
-    grid-template-columns: minmax(0,1fr); grid-template-rows: repeat(2,clamp(455px,86%,680px));
-    overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; padding-bottom: 5px;
-  }
-  /* 触到当前表单边缘后继续滚动，允许直接浏览另一套效果。 */
-  .calculator-admin .disc-editors .buff-sheet { overscroll-behavior-y: auto }
-}
 .calculator-admin .admin-doc .history-menu {
   background: #1e2022; padding: 5px; border-radius: 14px; border: 2px solid var(--yellow);
   box-shadow: 0 8px 20px #0005; color: white; scrollbar-width: thin;

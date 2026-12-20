@@ -41,8 +41,8 @@ interface BuffEditorOwnerOption {
 }
 
 const props = defineProps<{
-  /** 并排编辑时将目录收进各自的标题栏。 */
-  catalogLabel?: string
+  /** 分区仅用于目录展示，model 始终指向当前分区的块列表。 */
+  sections?: { label: string; blocks: BuffEffectBlock[]; modified: boolean }[]
   staging?: boolean
   singleDetail?: boolean
   lockApplyTarget?: 'self' | 'team' | null
@@ -75,6 +75,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'switch-owner': [id: string]
+  'switch-section': [index: number]
 }>()
 
 const slots = useSlots()
@@ -99,8 +100,13 @@ if (!props.singleDetail) {
   watch(model, () => { localDirty.value = true }, { deep: true })
 }
 
+function suppressionKey(block: BuffEffectBlock) {
+  if (!props.sections) return block.id
+  return props.sections.findIndex(section => section.blocks.includes(block)) + '/' + block.id
+}
+
 function rowsOf(block: BuffEffectBlock): EffectRow[] {
-  const suppressed = new Set(suppressedByBlock.value[block.id] ?? [])
+  const suppressed = new Set(suppressedByBlock.value[suppressionKey(block)] ?? [])
   return buildEffectRows(block.effects, { suppressHeuristicIds: suppressed })
 }
 
@@ -169,6 +175,7 @@ function blockOrderKey(name: string, kind: 'agent' | 'wengine'): BlockOrderKey {
 }
 
 const orderedBlocks = computed(() => {
+  if (props.sections) return model.value
   const kind = editorKind.value
   return model.value
     .map((block, index) => ({ block, index, key: blockOrderKey(block.name ?? '', kind) }))
@@ -237,7 +244,14 @@ function toggleBlock(blockId: string) {
 }
 
 /** 所有行（按块展示顺序展开），右列只渲染选中的那一行 */
-const catalog = computed(() => orderedBlocks.value.map(block => ({ block, rows: rowsOf(block) })))
+function catalogOf(blocks: BuffEffectBlock[]) {
+  return blocks.map(block => ({ block, rows: rowsOf(block) }))
+}
+const catalog = computed(() => catalogOf(orderedBlocks.value))
+const directorySections = computed(() => props.sections?.map(section => {
+  const active = section.blocks === model.value
+  return { label: section.label, modified: section.modified, active, catalog: active ? catalog.value : catalogOf(section.blocks) }
+}))
 const allRows = computed<RowItem[]>(() =>
   catalog.value.flatMap(({ block, rows }) => rows.map(row => ({ block, row }))),
 )
@@ -431,18 +445,18 @@ function removeBlock(block: BuffEffectBlock) {
   )
   const wasActive = activeCardBlock.value?.id === block.id
   if (props.staging) {
-    const suppressed = suppressedByBlock.value[block.id]
+    const suppressed = suppressedByBlock.value[suppressionKey(block)]
     restoreRemoval.value = () => {
       clearRemoval()
       if (model.value.some(item => item.id === block.id)) return
-      if (suppressed) suppressedByBlock.value[block.id] = suppressed
+      if (suppressed) suppressedByBlock.value[suppressionKey(block)] = suppressed
       const blocks = [...model.value]
       blocks.splice(index, 0, block)
       model.value = blocks
       focusBlock(block)
     }
   }
-  delete suppressedByBlock.value[block.id]
+  delete suppressedByBlock.value[suppressionKey(block)]
   model.value = model.value.filter((_, i) => i !== index)
   if (!wasActive) return
 
@@ -474,18 +488,18 @@ function removeRow(block: BuffEffectBlock, row: EffectRow) {
   const ids = new Set(row.effects.map((effect) => effect.id))
   if (props.staging) {
     const removed = block.effects.map((effect, index) => ({ effect, index })).filter(item => ids.has(item.effect.id))
-    const suppressed = suppressedByBlock.value[block.id]?.filter(id => ids.has(id)) ?? []
+    const suppressed = suppressedByBlock.value[suppressionKey(block)]?.filter(id => ids.has(id)) ?? []
     restoreRemoval.value = () => {
       clearRemoval()
       if (!model.value.includes(block) || block.effects.some(effect => ids.has(effect.id))) return
-      suppressedByBlock.value[block.id] = [...(suppressedByBlock.value[block.id] ?? []), ...suppressed]
+      suppressedByBlock.value[suppressionKey(block)] = [...(suppressedByBlock.value[suppressionKey(block)] ?? []), ...suppressed]
       for (const { effect, index } of removed) block.effects.splice(index, 0, effect)
       const restored = rowsOf(block).find(item => item.effects.some(effect => ids.has(effect.id)))
       if (restored) selectRow(block, restored)
     }
   }
   block.effects = block.effects.filter((effect) => !ids.has(effect.id))
-  clearSuppressed(block.id, row.effects)
+  clearSuppressed(suppressionKey(block), row.effects)
   selectedRowKeys.value = selectedRowKeys.value.filter((key) => key !== row.key)
 
   // 删完这块的最后一行时，选中态留在「块」上（否则右列无处显示块名 / 删除块 / 加效果）
@@ -500,7 +514,7 @@ function removeRow(block: BuffEffectBlock, row: EffectRow) {
 function replaceEditedRow(block: BuffEffectBlock, row: EffectRow, effects: BuffEffect[]) {
   const index = props.singleDetail ? rowsOf(block).findIndex(item => item.key === row.key) : -1
   block.effects = effects
-  clearSuppressed(block.id, row.effects)
+  clearSuppressed(suppressionKey(block), row.effects)
   if (index < 0) return
   const updated = rowsOf(block)[index]
   if (updated && updated.key !== row.key) applySelection({ block, row: updated })
@@ -536,7 +550,7 @@ function onSplit(block: BuffEffectBlock, row: EffectRow) {
       ? oldIds
       : [...oldIds, ...next.filter((effect) => !beforeIds.has(effect.id)).map((effect) => effect.id)]
   rememberSuppressed(
-    block.id,
+    suppressionKey(block),
     splitIds.map((id) => next.find((effect) => effect.id === id)).filter(Boolean) as BuffEffect[],
   )
   const first = rowsOf(block).find(item => item.effects.some(effect => effect.id === oldIds[0]))
@@ -597,7 +611,8 @@ defineExpose({
 
 <template>
   <AdminBuffCatalog v-if="singleDetail"
-    :catalog="catalog" :label="catalogLabel" :staging="staging" :block="activeCardBlock" :row="activeRow?.row" :hint="hint"
+    :catalog="catalog" :sections="directorySections" @switch-section="emit('switch-section', $event)"
+    :staging="staging" :block="activeCardBlock" :row="activeRow?.row" :hint="hint"
     :state-text="saveStateText" :state="saveStateResolved" :merge-rows="mergeBlockRows"
     @choose="selectRow" @focus-block="selectBlock" @add-block="addBlock" @remove-block="removeBlock"
     @edit-block="(block, fields) => Object.assign(block, fields)"

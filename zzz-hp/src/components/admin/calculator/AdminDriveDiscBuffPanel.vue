@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
 import AdminCalculatorAvatarField from '@/components/admin/calculator/AdminCalculatorAvatarField.vue'
@@ -37,6 +37,20 @@ const form = ref({
   fourPieceBuffs: createEmptySelfTeamBuffs(),
 })
 const { saveState, markSaved, changed, avatarChanged } = useAdminBuffFormState(form, saving, avatarFieldRef)
+
+// 目录同时展示两套，右侧只绑定当前套装。旧数据中的块 ID 可能在两套之间重复。
+const activeSection = ref(0)
+const sections = computed(() => [
+  { label: '2 件套', blocks: form.value.twoPieceBlocks, modified: changed('twoPieceBlocks') },
+  { label: '4 件套', blocks: form.value.fourPieceBuffs.effectBlocks ?? [], modified: changed('fourPieceBuffs') },
+])
+const activeBlocks = computed({
+  get: () => sections.value[activeSection.value]!.blocks,
+  set: (blocks: BuffEffectBlock[]) => {
+    if (activeSection.value === 0) form.value.twoPieceBlocks = blocks
+    else form.value.fourPieceBuffs.effectBlocks = blocks
+  },
+})
 
 function cloneSelfTeamBuffs(buffs: AgentMindscapeRankBuffs): AgentMindscapeRankBuffs {
   if (buffs.effectBlocks?.length) {
@@ -80,12 +94,16 @@ function loadForm(doc: DriveDiscBuffDoc) {
     twoPieceBlocks,
     fourPieceBuffs: cloneSelfTeamBuffs(doc.fourPieceBuffs),
   }
+  if (!activeBlocks.value.length) {
+    activeSection.value = !twoPieceBlocks.length && form.value.fourPieceBuffs.effectBlocks?.length ? 1 : 0
+  }
   void nextTick(() => {
     avatarFieldRef.value?.setAvatarImage(doc.avatar_image)
   })
 }
 
 function resetForm() {
+  activeSection.value = 0
   form.value = {
     id: '',
     name: '',
@@ -216,7 +234,7 @@ const infoOpen = ref(false)
 <template>
   <AdminBuffWorkspace
     subject="驱动盘" :tabs="[]"
-    description="佩戴 4 件套时会同时显示 2 件与 4 件的注释。4 件套按自身与队友分开配置。"
+    description="从效果目录中选择 2 件套或 4 件套的增益。2 件套固定作用于自身，4 件套可选择作用目标。两套增益与注释一起保存。"
     :items="driveDiscs"
     :name="form.name" :selected-id="selectedId" :saving="saving" :error="error" :message="message"
     @select="selectItem" @create="createNew"
@@ -227,16 +245,14 @@ const infoOpen = ref(false)
         @click="infoOpen = true">套装资料与注释</button>
     </template>
     <template #ranks><span class="rank-context disc-context">2 件套与 4 件套一起保存</span></template>
-    <div class="disc-editors">
-      <AdminBuffEffectEditor single-detail catalog-label="2 件套" default-first-block-name="2 件套"
-        :save-state="saving ? 'saving' : changed('twoPieceBlocks') ? 'dirty' : 'clean'"
-        v-model="form.twoPieceBlocks" lock-apply-target="self"
-        hint="局外生命%/局外攻击% 仅参与词条计算；其余增益在词条模式下计入局外面板。" />
-      <AdminBuffEffectEditor single-detail catalog-label="4 件套" default-first-block-name="4 件套"
-        :save-state="saving ? 'saving' : changed('fourPieceBuffs') ? 'dirty' : 'clean'"
-        v-model="form.fourPieceBuffs.effectBlocks" allow-teammates-target
-        hint="当前计算槽位取自身增益，队友槽位取队友增益。" />
-    </div>
+    <AdminBuffEffectEditor :key="selectedId" v-model="activeBlocks" single-detail
+      :sections="sections" @switch-section="activeSection = $event"
+      :default-first-block-name="sections[activeSection]!.label"
+      :save-state="saveState" :lock-apply-target="activeSection === 0 ? 'self' : null"
+      :allow-teammates-target="activeSection === 1"
+      :hint="activeSection === 0
+        ? '局外生命%/局外攻击% 仅参与词条计算；其余增益在词条模式下计入局外面板。'
+        : '当前计算槽位取自身增益，队友槽位取队友增益。'" />
     <AdminWorkDialog :open="infoOpen" :title="selectedId ? '套装资料与注释' : '新增驱动盘'" class="disc-info" @close="infoOpen = false">
       <section class="admin-doc">
         <div id="admin-drive-disc-basic" class="editor-anchor">

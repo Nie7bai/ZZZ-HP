@@ -53,20 +53,39 @@ try {
     return Response.json({ code: 200, data: snapshot })
   }
 
+  // 旧资料可能重复使用相同的块 ID 和效果 ID，两套仍须各自编辑和保存。
+  const setBlock = (name, value) => {
+    const item = block(name, value)
+    item.id = 'blk-legacy'
+    item.effects[0].id = 'effect-legacy'
+    return item
+  }
   store.driveDiscs = ['甲', '乙'].map(name => ({
-    name, id: name, twoPieceNote: '', fourPieceNote: '', twoPieceEffectBlocks: [block('两件', 10)],
-    fourPieceBuffs: packFromBlocks([block('四件', 20)]),
+    name, id: name, twoPieceNote: '', fourPieceNote: '', twoPieceEffectBlocks: [setBlock('2件套', 10)],
+    fourPieceBuffs: packFromBlocks([setBlock('4件套', 20)]),
   }))
   const saved = []
   store.upsertDriveDisc = async doc => { saved.push(doc) }
   await mount('AdminDriveDiscBuffPanel')
-  assert.deepEqual(view.all('.disc-editors .buff-open-index strong').map(e => e.textContent), ['2 件套', '4 件套'])
-  assert.equal(view.all('.disc-editors .effect-row').length, 2)
-  assert.match(view.one('.disc-editors .buff-locked').textContent, /自身/)
-  const two = '.disc-editors > :first-child .buff-amount input'
-  const four = '.disc-editors > :last-child .buff-amount input'
-  await input(two, '11')
-  assert.equal(view.one(four).value, '20')
+  const amount = '.buff-detail .buff-amount input'
+  const two = '.buff-entries section:first-child .buff-leaf'
+  const four = '.buff-entries section:nth-child(2) .buff-leaf'
+  assert.equal(view.all('.buff-directory').length, 1)
+  assert.equal(view.all('.effect-row').length, 1)
+  assert.deepEqual(view.all('.buff-group-title strong').map(e => e.textContent), ['2 件套', '4 件套'])
+  assert.match(view.one('.buff-locked').textContent, /自身/)
+  await input(amount, '11')
+  await click(four)
+  assert.equal(view.all('.buff-leaf[aria-current=true]').length, 1)
+  assert.equal(view.one(four).getAttribute('aria-current'), 'true')
+  assert.equal(view.one(amount).value, '20')
+  assert.equal(view.one('.buff-locked'), null)
+  assert.ok(view.one('.value-col option[value="teammates"]'))
+  await input(amount, '23')
+  assert.equal(view.all('.buff-section-dirty').length, 2)
+  await click(two)
+  assert.match(view.one('.buff-locked').textContent, /自身/)
+  assert.equal(view.one(amount).value, '11')
   await click('.admin-sections button', '套装资料与注释')
   await input('.disc-info textarea', '两件备注')
   await click('.disc-info .primary-btn')
@@ -74,16 +93,50 @@ try {
   await click('.admin-owner')
   await click('.os-item:nth-child(2)')
   await click('.draft-guard button', '取消')
-  assert.equal(view.one(two).value, '11')
+  assert.equal(view.one(amount).value, '11')
   await click('.admin-owner')
   await click('.os-item:nth-child(2)')
   await click('.draft-guard button', '保存并继续')
   assert.equal(saved.length, 1)
   assert.equal(saved[0].twoPieceNote, '两件备注')
   assert.equal(saved[0].twoPieceEffects[0].value, 11)
-  assert.equal(saved[0].fourPieceBuffs.effectBlocks[0].effects[0].value, 20)
+  assert.equal(saved[0].fourPieceBuffs.effectBlocks[0].effects[0].value, 23)
+  assert.equal(saved[0].twoPieceEffectBlocks[0].id, 'blk-legacy')
+  assert.equal(saved[0].fourPieceBuffs.effectBlocks[0].id, 'blk-legacy')
   assert.equal(view.one('.admin-owner strong').textContent, '乙')
-  assert.equal(view.one(two).value, '10')
+  assert.equal(view.one(amount).value, '10')
+  assert.equal(view.all('.buff-section-dirty').length, 0)
+  await click('[aria-label="新增4 件套效果块"]')
+  assert.equal(view.all('.buff-entries section').length, 3)
+  assert.equal(view.one('.buff-locked'), null)
+  assert.equal(view.one('.buff-detail .buff-category').textContent, '4 件套')
+  await click('[aria-label="新增2 件套效果块"]')
+  assert.equal(view.all('.buff-entries section').length, 4)
+  assert.match(view.one('.buff-locked').textContent, /自身/)
+  await click('.buff-detail .buff-heading button')
+  await click('dialog[open] .danger-btn', '删除块')
+  await click('dialog[open] .danger-btn', '确认删除')
+  assert.equal(view.all('.buff-entries section').length, 3)
+  assert.equal(view.one(amount).value, '10')
+  await click(four)
+  assert.equal(view.one(amount).value, '20')
+
+  await click('.admin-owner')
+  await click('.os-create')
+  await click('.draft-guard button', '放弃改动')
+  await click('.disc-info .primary-btn')
+  assert.equal(view.all('.buff-empty-section').length, 2)
+  await click('[aria-label="新增4 件套效果块"]')
+  assert.equal(view.one('.buff-detail h2').textContent, '4 件套')
+  assert.equal(view.one('.buff-locked'), null)
+  await input(amount, '18')
+  await click('.buff-empty-section')
+  assert.match(view.one('.buff-detail h3').textContent, /2 件套/)
+  await click('.buff-empty .primary-btn')
+  assert.match(view.one('.buff-locked').textContent, /自身/)
+  await click(four)
+  assert.equal(view.one(amount).value, '18')
+  assert.equal(saved.length, 1)
 
   store.wengines = ['甲', '乙'].map((name, index) => ({
     id: name, name, baseAtk: 1, fixedBuffs: packFromBlocks([]),
@@ -146,7 +199,7 @@ try {
   assert.equal(view.one('.save-state').textContent, '无改动')
   assert.equal(window.sessionStorage.length, 0)
   assert.deepEqual(requests, ['GET', 'GET'])
-  console.log('驱动盘同页双栏、未保存保护、音擎档位与复制确认、同名效果合并拆开定位、词条跟组及放弃暂存通过')
+  console.log('驱动盘单目录和分套编辑、未保存保护、音擎档位与复制确认、同名效果合并拆开定位、词条跟组及放弃暂存通过')
 } finally {
   view?.unmount()
   disposePinia(pinia)

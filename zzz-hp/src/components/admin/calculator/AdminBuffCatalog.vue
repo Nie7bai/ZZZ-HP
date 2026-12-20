@@ -10,11 +10,12 @@ import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import ArcadeIcon from '@/components/calculator/ArcadeIcon.vue'
 import AdminWorkDialog from './AdminWorkDialog.vue'
 
+type Catalog = { block: BuffEffectBlock; rows: EffectRow[] }[]
 const props = defineProps<{
-  catalog: { block: BuffEffectBlock; rows: EffectRow[] }[]
+  catalog: Catalog
   block: BuffEffectBlock | null
   row?: EffectRow
-  label?: string
+  sections?: { label: string; active: boolean; modified: boolean; catalog: Catalog }[]
   staging?: boolean
   stateText: string
   state: string
@@ -24,6 +25,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   choose: [block: BuffEffectBlock, row: EffectRow]
   'focus-block': [block: BuffEffectBlock]
+  'switch-section': [index: number]
   'add-block': []
   'edit-block': [block: BuffEffectBlock, fields: { name: string; note: string }]
   'remove-block': [block: BuffEffectBlock]
@@ -41,16 +43,22 @@ const selected = ref<string[]>([])
 const error = ref('')
 const rows = computed(() => props.catalog.find(group => group.block.id === props.block?.id)?.rows ?? [])
 const index = computed(() => rows.value.findIndex(row => row.key === props.row?.key))
-const total = computed(() => props.catalog.reduce((n, group) => n + group.rows.length, 0))
+const sectionLabel = computed(() => props.sections?.find(section => section.active)?.label)
+const total = computed(() => groups.value.reduce((sum, group) =>
+  sum + group.entries.reduce((n, entry) => n + entry.items.length, 0), 0))
 const recorded = computed(() => props.catalog.filter(group => group.rows.length).length)
 const effectCount = computed(() => props.catalog.reduce((n, group) => n + group.block.effects.length, 0))
 
-function blockTitle(block: BuffEffectBlock) {
+function blockTitle(block: BuffEffectBlock, section?: string) {
   const full = block.name.trim() || '未命名块'
+  if (section) {
+    const isDefault = full.replaceAll(' ', '') === section.replaceAll(' ', '')
+    return isDefault ? { name: section, category: undefined } : { name: full, category: section }
+  }
   const match = /^([^：:]{1,9})[：:]\s*(.+)$/.exec(full)
   return { category: match?.[1], name: match?.[2] || full }
 }
-const title = computed(() => props.block && blockTitle(props.block))
+const title = computed(() => props.block && blockTitle(props.block, sectionLabel.value))
 
 function describe(row: EffectRow) {
   const first = row.effects[0]!
@@ -68,11 +76,18 @@ function describe(row: EffectRow) {
   return { stat, type, amount, meta, detail: [stat, meta, detail].join(' · ') }
 }
 const current = computed(() => props.row && describe(props.row))
-const entries = computed(() => props.catalog.map(({ block, rows }) => ({
-  block, ...blockTitle(block),
-  items: rows.map(row => ({ row, ...describe(row) })),
-  warn: rows.some(row => row.issues.length > 0),
-})))
+const groups = computed(() => {
+  const sections = props.sections ?? [{ label: '', active: true, modified: false, catalog: props.catalog }]
+  return sections.map(({ catalog, ...section }) => ({
+    ...section,
+    entries: catalog.map(({ block, rows }) => ({
+      key: section.label + '/' + block.id,
+      block, ...blockTitle(block, section.label),
+      items: rows.map(row => ({ row, ...describe(row) })),
+      warn: rows.some(row => row.issues.length > 0),
+    })),
+  }))
+})
 
 // 只提示原文中与当前行精确且唯一匹配的百分数，避免把同值、上限或层数当成依据。
 const excerpt = computed(() => {
@@ -97,11 +112,22 @@ function step(direction: number) {
 function closeDirectory() {
   directory.value?.hidePopover?.()
 }
-function choose(block: BuffEffectBlock, row?: EffectRow) {
-  collapsed.value.delete(block.id)
+function choose(sectionIndex: number, block: BuffEffectBlock, row?: EffectRow) {
+  const section = groups.value[sectionIndex]!
+  collapsed.value.delete(section.label + '/' + block.id)
+  if (!section.active) emit('switch-section', sectionIndex)
   if (row) emit('choose', block, row)
   else emit('focus-block', block)
   closeDirectory()
+}
+async function addBlock(sectionIndex?: number) {
+  closeDirectory()
+  if (sectionIndex != null && !groups.value[sectionIndex]?.active) {
+    emit('switch-section', sectionIndex)
+    // 待右侧绑定到目标分区后再创建，避免追加到原分区。
+    await nextTick()
+  }
+  emit('add-block')
 }
 function toggle(id: string) {
   if (collapsed.value.has(id)) collapsed.value.delete(id)
@@ -159,7 +185,8 @@ function revealCurrent() {
   if (rect.top < box.top) area.scrollTop += rect.top - box.top - 6
   else if (rect.bottom > box.bottom) area.scrollTop += rect.bottom - box.bottom + 6
 }
-watch([() => props.block?.id, index], ([id], [oldId]) => {
+const blockKey = computed(() => props.block && (sectionLabel.value || '') + '/' + props.block.id)
+watch([blockKey, index], ([id], [oldId]) => {
   if (id) collapsed.value.delete(id)
   if (id !== oldId) {
     dialog.value = null
@@ -171,52 +198,62 @@ watch([() => props.block?.id, index], ([id], [oldId]) => {
 </script>
 
 <template>
-  <div class="buff-catalog" :class="{ paired: label }">
+  <div class="buff-catalog">
     <button type="button" class="buff-open-index" @click="directory?.showPopover()">
-      <strong v-if="label">{{ label }}</strong>
       <ArcadeIcon name="list" :size="17" />效果目录 · {{ total }}
       <span>{{ stateText }}</span><ArcadeIcon name="down" :size="16" />
     </button>
     <nav ref="directory" class="buff-directory" popover="auto" aria-label="效果目录" @toggle="revealCurrent">
       <header class="buff-heading">
-        <ArcadeIcon name="list" :size="19" /><h2>{{ label }}效果目录</h2>
+        <ArcadeIcon name="list" :size="19" /><h2>效果目录</h2>
         <b class="buff-count">{{ total }}</b>
         <button type="button" class="buff-close-index" aria-label="关闭目录" @click="closeDirectory"><ArcadeIcon name="x" /></button>
       </header>
       <div class="buff-entries">
-        <section v-for="entry in entries" :key="entry.block.id" :class="{ 'is-current': entry.block.id === block?.id }">
-          <div class="buff-branch">
-            <button type="button" :aria-label="(collapsed.has(entry.block.id) ? '展开' : '折叠') + entry.name"
-              :aria-expanded="!collapsed.has(entry.block.id)" @click="toggle(entry.block.id)">
-              <ArcadeIcon :name="collapsed.has(entry.block.id) ? 'go' : 'down'" :size="15" />
-            </button>
-            <button type="button" class="buff-group-title" :title="entry.block.name" @click="choose(entry.block)">
-              <span v-if="entry.category" class="buff-category">{{ entry.category }}</span>
-              <strong>{{ entry.name }}</strong>
-              <small v-if="entry.warn" class="buff-warning" title="组内不一致">!</small>
-              <small v-if="collapsed.has(entry.block.id)">{{ entry.items.length }}</small>
-            </button>
-          </div>
-          <div v-if="!collapsed.has(entry.block.id)" class="buff-leaves">
-            <button v-for="item in entry.items" :key="item.row.key" type="button" class="buff-leaf"
-              :title="item.detail" :aria-current="item.row.key === row?.key && entry.block.id === block?.id"
-              @click="choose(entry.block, item.row)">
-              <span><strong>{{ item.stat }}</strong><small>{{ item.meta }}
-                <em v-if="item.row.issues.length" class="buff-warning">不一致</em>
-                <em v-else-if="item.row.heuristic && !item.row.groupId">未分组</em>
-                <em v-else-if="item.row.effects.length > 1">{{ item.row.effects.length }} 条</em>
-              </small></span>
-              <b>{{ item.amount }}</b>
-            </button>
-            <button v-if="!entry.items.length" type="button" class="buff-leaf"
-              :aria-current="entry.block.id === block?.id" @click="choose(entry.block)">暂无效果</button>
-          </div>
-        </section>
-        <p v-if="!entries.length" class="buff-empty">当前档位暂无效果块</p>
+        <template v-for="(group, sectionIndex) in groups" :key="group.label">
+          <section v-for="entry in group.entries" :key="entry.key" :class="{ 'is-current': group.active && entry.block.id === block?.id }">
+            <div class="buff-branch">
+              <button type="button" :aria-label="(collapsed.has(entry.key) ? '展开' : '折叠') + entry.name"
+                :aria-expanded="!collapsed.has(entry.key)" @click="toggle(entry.key)">
+                <ArcadeIcon :name="collapsed.has(entry.key) ? 'go' : 'down'" :size="15" />
+              </button>
+              <button type="button" class="buff-group-title" :title="entry.block.name" @click="choose(sectionIndex, entry.block)">
+                <span v-if="entry.category" class="buff-category">{{ entry.category }}</span>
+                <strong>{{ entry.name }}</strong>
+                <i v-if="group.modified" class="buff-section-dirty" :title="group.label + '有未保存的改动'" />
+                <small v-if="entry.warn" class="buff-warning" title="组内不一致">!</small>
+                <small v-if="collapsed.has(entry.key)">{{ entry.items.length }}</small>
+              </button>
+            </div>
+            <div v-if="!collapsed.has(entry.key)" class="buff-leaves">
+              <button v-for="item in entry.items" :key="item.row.key" type="button" class="buff-leaf"
+                :title="item.detail" :aria-current="group.active && item.row.key === row?.key && entry.block.id === block?.id"
+                @click="choose(sectionIndex, entry.block, item.row)">
+                <span><strong>{{ item.stat }}</strong><small>{{ item.meta }}
+                  <em v-if="item.row.issues.length" class="buff-warning">不一致</em>
+                  <em v-else-if="item.row.heuristic && !item.row.groupId">未分组</em>
+                  <em v-else-if="item.row.effects.length > 1">{{ item.row.effects.length }} 条</em>
+                </small></span>
+                <b>{{ item.amount }}</b>
+              </button>
+              <button v-if="!entry.items.length" type="button" class="buff-leaf"
+                :aria-current="group.active && entry.block.id === block?.id" @click="choose(sectionIndex, entry.block)">暂无效果</button>
+            </div>
+          </section>
+          <button v-if="!group.entries.length && group.label" type="button" class="buff-empty-section"
+            :aria-current="group.active" @click="emit('switch-section', sectionIndex); closeDirectory()">
+            <strong>{{ group.label }}</strong><small>暂无效果块</small>
+          </button>
+          <p v-else-if="!group.entries.length" class="buff-empty">当前档位暂无效果块</p>
+        </template>
       </div>
-      <footer class="buff-foot">
+      <footer v-if="sections" class="buff-foot buff-section-actions">
+        <button v-for="(group, i) in groups" :key="group.label" type="button" class="secondary-btn"
+          :aria-label="'新增' + group.label + '效果块'" @click="addBlock(i)">＋ {{ group.label }}效果块</button>
+      </footer>
+      <footer v-else class="buff-foot">
         <span :title="'已录入 ' + recorded + ' 个块，共 ' + effectCount + ' 条原始效果'">{{ catalog.length }} 块 · 已录 {{ recorded }}</span>
-        <button type="button" class="secondary-btn" @click="closeDirectory(); emit('add-block')">＋ 新增块</button>
+        <button type="button" class="secondary-btn" @click="addBlock()">＋ 新增块</button>
       </footer>
     </nav>
 
@@ -243,7 +280,7 @@ watch([() => props.block?.id, index], ([id], [oldId]) => {
       </header>
       <div ref="sheet" class="buff-sheet">
         <!-- 单条与组之间切换时行 key 会变化，同一个位置的编辑器和多选弹窗应保持挂载。 -->
-        <slot v-if="row" :key="block.id + ':' + index" />
+        <slot v-if="row" :key="blockKey + ':' + index" />
         <p v-else class="buff-empty">这个块还没有效果，点击「添加效果」开始编辑。</p>
       </div>
       <footer class="buff-foot">
@@ -256,7 +293,7 @@ watch([() => props.block?.id, index], ([id], [oldId]) => {
     </section>
     <div v-else class="buff-detail buff-empty">
       <ArcadeIcon name="folder" :size="36" />
-      <h3>还没有效果块</h3>
+      <h3>{{ sectionLabel }}还没有效果块</h3>
       <button type="button" class="primary-btn" @click="emit('add-block')">＋ 新增效果块</button>
     </div>
 

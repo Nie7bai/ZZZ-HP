@@ -353,30 +353,20 @@
   .calculator-admin .buff-edit-dialog footer button { font-size: 13px; padding-inline: 10px }
 }
 
-/* 驱动盘每套独立编排，共用相同的目录和编辑弹窗。 */
-.calculator-admin .buff-catalog.paired {
-  grid-template-columns: minmax(0,1fr); grid-template-rows: auto minmax(0,1fr);
-  gap: 7px; --buff-pad: clamp(11px,1vw,20px); --buff-head-height: 47px; --buff-foot-height: 53px;
+/* 两套共用目录，新增按钮始终指明归属。 */
+.calculator-admin .buff-catalog .buff-directory .buff-section-actions { padding-inline: 8px; gap: 5px }
+.calculator-admin .buff-directory .buff-section-actions button {
+  flex: 1; padding-inline: 3px; white-space: nowrap; font-size: clamp(13px,1vw,14px);
 }
-.calculator-admin .buff-catalog.paired .buff-open-index {
-  display: flex; min-height: 42px; gap: 9px; padding: 4px 12px 4px 6px; border-radius: 15px;
-  background: var(--head); border: 2px solid #101114; color: white;
+.calculator-admin .buff-section-dirty {
+  flex: none; width: 7px; height: 7px; background: #ff6729; border-radius: 50%;
 }
-.calculator-admin .paired .buff-open-index strong {
-  color: #151618; background: var(--accent); padding: 4px 14px; line-height: 1.35;
-  font-size: 16px; font-weight: 900; font-style: italic; border-radius: 10px;
+.calculator-admin .buff-empty-section {
+  display: flex; align-items: center; justify-content: space-between; width: calc(100% - 24px);
+  margin: 10px 12px; padding: 12px; color: var(--sub); font-size: 15px;
+  font-weight: 750; background: var(--wash); border: 1px dashed var(--line); border-radius: 10px;
 }
-.calculator-admin .paired .buff-open-index span { margin-left: auto; font-size: 13px; color: var(--yellow) }
-.calculator-admin .buff-catalog.paired .buff-directory:not(:popover-open),.calculator-admin .paired .buff-status { display: none }
-.calculator-admin .buff-catalog.paired .buff-directory:popover-open {
-  position: fixed; inset: 0; margin: auto; height: min(82dvh,730px); width: min(92vw,460px); border: 2px solid var(--yellow)
-}
-.calculator-admin .paired .buff-directory::backdrop { background: #080a0ca6 }
-.calculator-admin .buff-catalog.paired .buff-close-index { display: flex; padding: 5px }
-.calculator-admin .buff-catalog.paired .buff-selected { height: 50px }
-.calculator-admin .buff-catalog.paired .buff-description { height: 64px; padding-block: 7px }
-.calculator-admin .buff-catalog.paired .buff-detail .buff-foot { gap: 6px }
-.calculator-admin .buff-catalog.paired .buff-foot button { padding-inline: 9px }
+.calculator-admin .buff-empty-section:is(:hover,[aria-current=true]) { background: var(--buff-mint); color: var(--buff-green) }
 
 .calculator-admin .buff-merge-list label:has(:disabled) { background: var(--wash); color: var(--sub); cursor: default }
 .calculator-admin .buff-merge-list label small { grid-column: 2/-1; color: var(--warning); font-size: 13px }
