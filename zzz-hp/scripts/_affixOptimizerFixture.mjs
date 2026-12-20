@@ -82,12 +82,17 @@ export function makeHits(n, ownerAgentId = 'a') {
 export function makePenRateFixture() {
   const fixturePath = path.join(FRONTEND_ROOT, 'fixtures/pen-rate-alloc/ye-shiyuan-pen-rate.json')
   const fixtureName = '21叶琉千——叶释渊--测试不带东西'
-  const buffs = readJson(BUFFS_JSON)
   const pack = readJson(fixturePath)
   const scheme = Object.values(pack.schemes ?? {}).find((s) => s.name === fixtureName)
+  if (!scheme) throw new Error('缺少方案：' + fixtureName)
+  return makeSchemeFixture(pack, scheme, 'atk')
+}
+
+export function makeSchemeFixture(pack, scheme, baseDamageSource) {
+  const buffs = readJson(BUFFS_JSON)
   const mainSlot = scheme?.teamSlots?.[Number(scheme.activeSlot ?? 0)]
   const mainAgent = buffs.agents?.find((a) => a.id === mainSlot?.agentId)
-  if (!scheme || !mainAgent) throw new Error('缺少方案或主槽角色：' + fixtureName)
+  if (!mainAgent) throw new Error('缺少方案或主槽角色：' + (scheme?.name ?? '未选择'))
   const skillById = new Map(
     [...(buffs.skills ?? []), ...(pack.customSkills ?? [])].map((s) => [s.id, s]),
   )
@@ -128,7 +133,8 @@ export function makePenRateFixture() {
       slot6MainStat: 'externalHpPercent',
     },
     enemyInput,
-    baseDamageSource: 'atk',
+    baseDamageSource: baseDamageSource ??
+      (mainAgent.profession === '命破' ? 'pierce' : mainAgent.profession === '锋御' ? 'def' : 'atk'),
     skillContext: buildGenericPanelSkillContext({
       element: mainAgent.element,
       staggerPhase: scheme.staggerPhase ?? 'stagger',

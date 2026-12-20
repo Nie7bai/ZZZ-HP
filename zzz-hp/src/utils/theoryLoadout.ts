@@ -7,6 +7,7 @@ import { resolveEventElement } from './resolvedHit'
 import { allPairIds, hypotheticalDiscBuild, withoutDiscSubs } from './driveDiscBuild'
 import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import { flowObjectiveValue, type RateFlows } from './affixFlowObjective'
+import { recoverAffixBudget } from './affixRecovery'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
 import { attributeWarnings, compareAttributes, compareRank, withConstraintEvents, type AffixAttributeLimit } from './affixAttributeLimits'
 import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS, getInvalidAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
@@ -261,7 +262,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   }
   const params = resolveAffixSearchParams(input)
   const searchStats = { setRounds: 0, crossPairs: 0, refits: 0, maxFitRounds: 0, polishPasses: 0, defenseChecks: 0,
-    fifthCandidates: fifthIds.length, fifthDeferrals: 0 }
+    fifthCandidates: fifthIds.length, fifthDeferrals: 0, recoveryChecks: 0 }
   const screenFifths = active && !attributeLimits.length && fifthIds.length > 1 && params.initialCandidateThreshold > 0
   const screens = new Map<string, ReturnType<typeof screenFifthBonuses>>()
   let truncated = false
@@ -286,7 +287,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     if (short) searchStats.refits++
     searchStats.maxFitRounds = Math.max(searchStats.maxFitRounds, result.fitRounds)
     searchStats.polishPasses += result.polishPasses
-    return { pair, result }
+    return { pair, result, optimized: true }
   }
   let winner = await optimize(pairOf(initialFour, initialTwo))
   const deltaEntries = entries.filter(e => !e.id.startsWith('main:slot'))
@@ -308,6 +309,9 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       defenses: remainingDefenses(actual.eventLines),
       comparison: attributeLimits.length ? compareAttributes(attributeLimits, attributeBaseline, actual) : undefined }
   }
+  type Rated = Parameters<typeof compareRank>[0] & { rollsByEntryId: Rolls }
+  const compareLoadouts = (a: Rated, b: Rated) =>
+    compareRank(a, b) || cost(a.rollsByEntryId) - cost(b.rollsByEntryId)
   let rankedFours: string[] = []
   let rankedTwos: string[] = []
   for (let pass = 0; pass < params.setRounds; pass++) {
@@ -347,13 +351,13 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       pair.fourPieceDriveDiscId !== four || pair.twoPieceDriveDiscId !== two)
       .sort(compareRank)
     for (const { pair, ...rating } of challengers.slice(0, params.setRefits)) {
-      if (compareRank(rating, winner.result) < 0) winner = { pair, result: { ...origin.result, ...rating } }
+      if (compareLoadouts(rating, winner.result) < 0) winner = { pair, result: { ...origin.result, ...rating }, optimized: false }
       const refit = await optimize(pair, true)
-      if (compareRank(refit.result, winner.result) < 0) winner = refit
+      if (compareLoadouts(refit.result, winner.result) < 0) winner = refit
     }
     if (winner === origin) break
     const refined = await optimize(winner.pair)
-    if (compareRank(refined.result, winner.result) < 0) winner = refined
+    if (compareLoadouts(refined.result, winner.result) < 0) winner = refined
     fours = [...new Set([...rankedFours.slice(0, 6), ...fourTop])]
     twos = [...new Set([...rankedTwos.slice(0, 6), ...twoTop])]
   }
@@ -364,6 +368,8 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const flatPen = subs.filter(isFixedPenetration)
   const source = winner.result.rollsByEntryId
   let best = { pair: winner.pair, ...score(winner.pair, source) }
+  const initialBest = best
+  let bestChecks = new Map<string, ReturnType<typeof score>>()
   // 补算使用独立上限，避免自定义条目较多时无限展开，也不挤占原搜索的预算。
   const checkLimit = Math.floor((input.maxWorkUnits ?? DEFAULT_WORK_BUDGET) / workPricePerEval(ctx))
   const variants = [...defenseMainVariants(source, mainEntries, subs, allowed, fixedRolls)]
@@ -384,7 +390,10 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
         if (++searchStats.defenseChecks % 4 === 0) await yieldToMain()
       }
       if (!sample && meetsRollLimits(rolls)) {
-        if (compareRank(rated, best) < 0) best = { pair, ...rated }
+        if (compareLoadouts(rated, best) < 0) {
+          best = { pair, ...rated }
+          bestChecks = checked
+        }
         if (screen && (!bestElemental || compareRank(rated, bestElemental.rating) < 0)) {
           const id = fifthIds.find(id => rolls[id])
           if (id) bestElemental = { id, row: rolls, rating: rated }
@@ -434,6 +443,29 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   }
   check()
   const name = (id: string) => setNames.get(id) ?? ctx.driveDiscs.find(d => d.id === id)!.name
+  // 只重查换套沿用原分配或穿透补算改选的胜者。普通分配已在求解器内核实。
+  const resolveFinal = mainStatsForPair()
+  const objective = (r: Rated) => ({ total: flowObjectiveValue(r.flowScore, r.totalDamage), comparison: r.comparison })
+  while (!truncated && (!winner.optimized || best !== initialBest)) {
+    const start = best
+    const search = recoverAffixBudget({ ...objective(start), rolls: start.rollsByEntryId }, subs, fixedRolls, allowed)
+    let step = search.next()
+    while (!step.done) {
+      check()
+      const key = canonicalRollsKey(step.value)
+      let rated = bestChecks.get(key)
+      if (!rated) {
+        if (searchStats.defenseChecks + searchStats.recoveryChecks >= checkLimit) { truncated = true; break }
+        rated = score(start.pair, step.value, resolveFinal)
+        bestChecks.set(key, rated)
+        if (++searchStats.recoveryChecks % 4 === 0) await yieldToMain()
+      }
+      if (compareLoadouts(rated, best) < 0) best = { pair: start.pair, ...rated }
+      step = search.next(objective(rated))
+    }
+    if (best === start) break
+  }
+  check()
   const { pair, ...rating } = best
   return { truncated, ctx: withTheoryMains(contextFor(pair), rating.rollsByEntryId),
     values: valuesFor(pair, rating.rollsByEntryId).values, searchStats, pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),

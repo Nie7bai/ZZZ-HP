@@ -2,6 +2,7 @@ import { expandFifthCandidates, FIFTH_BONUS_ID } from './gameAffixRules'
 import { flowObjectiveValue, type FlowScore, type RateFlows } from './affixFlowObjective'
 import { isFixedPenetration, penetrationVariants, remainingDefenses } from './affixDefenseSearch'
 import { resolveRollBounds, type AffixRollLimit } from './affixRollLimits'
+import { compareAffixScore, recoverAffixBudget } from './affixRecovery'
 import { compareAttributes, deficit, withConstraintEvents, attributeWarnings,
   type AffixAttributeLimit, type AttributeComparison } from './affixAttributeLimits'
 import { evaluateAffixCounts, type AffixCountsEvalResult } from './optimalAffixAlloc'
@@ -638,6 +639,9 @@ function* solveSearch(
 
   const complete = (r: Rolls) => meetsRollLimits(r) && required.every(group => groupRollsUsed(entries, r, group) === 1)
   const memo = new Map<string, Candidate>()
+  const countRolls = (r: Rolls) => Object.values(r).reduce((sum, n) => sum + n, 0)
+  const rank = (a: Candidate, b: Candidate) => compareAffixScore(a, b) || a.budgetUsed - b.budgetUsed ||
+    countRolls(a.rolls) - countRolls(b.rolls)
   let best: Candidate | undefined
   function* exact(rolls: Rolls, sample = false): Generator<AffixOptimizerProgress, number, void> {
     const key = canonicalRollsKey(rolls)
@@ -651,8 +655,7 @@ function* solveSearch(
       memo.set(key, candidate)
       yield snapshot()
     }
-    if (!sample && complete(rolls) && (!best ||
-      ((best.comparison?.distance ?? 0) - (candidate.comparison?.distance ?? 0) || candidate.total - best.total) > 0)) {
+    if (!sample && complete(rolls) && (!best || rank(candidate, best) < 0)) {
       best = candidate
       if (candidate.comparison?.passed !== false) bestTotalSoFar = candidate.total
     }
@@ -737,6 +740,8 @@ function* solveSearch(
   if (!start) throw new Error('词条数量与可用主属性或冲突占用不兼容，请调整数量、预算或词条库。')
   yield* exact(start)
   const combos = [...layouts.entries()]
+  const verified = new Set<Candidate>()
+  const roundLeaders = new Set<Candidate>()
   const maxRounds = params.fitRounds
   for (let round = 0; round < maxRounds && !truncated; round++) {
     rounds++
@@ -814,15 +819,79 @@ function* solveSearch(
     liveSurvived = count
     survivedRoutes += count
     phase = 'verify'
+    let leader: Candidate | undefined
     for (const candidate of ranked.slice(0, count)) {
       yield* exact(candidate.rolls)
       if (truncated) break
+      const rated = memo.get(canonicalRollsKey(candidate.rolls))!
+      if (!complete(rated.rolls)) continue
+      verified.add(rated)
+      if (!leader || rank(rated, leader) < 0) leader = rated
     }
+    if (leader) roundLeaders.add(leader)
     if (best === before) break
     phase = 'measure'
   }
   if (!truncated) phasesCompleted.push('预测与复算')
   phase = 'polish'
+  // 候选沿用原有初筛。必选号位不能退回，固定值和最低档数由 fixedRolls 保护。
+  const adjustable = pool.filter(e => !required.includes(e.group))
+  // 补算可能带入初筛池外的条目，可以回收，但不能借回收重新放宽初筛。
+  const removable = entries.filter(e => !required.includes(e.group))
+  const checked = new Set<Candidate>()
+  function* recover(source: Candidate) {
+    if (checked.has(source) || truncated) return
+    checked.add(source)
+    const search = recoverAffixBudget(source, adjustable, fixedRolls, allowed, removable)
+    let step = search.next()
+    let recovered = source
+    while (!step.done) {
+      yield* exact(step.value)
+      if (truncated) return
+      const rated = memo.get(canonicalRollsKey(step.value))!
+      if (rank(rated, recovered) < 0) recovered = rated
+      step = search.next(rated)
+    }
+    // 重新分配可能反转主属性排名。先在每条发生变化的路线上复核同成本替代项，
+    // 不能只拿最终第一名的副词条去比较，否则另一条路线上的优胜组合会丢失。
+    if (recovered === source) return
+    for (const options of layouts.values()) {
+      const current = options.find(e => recovered.rolls[e.id] && !fixedRolls[e.id])
+      if (!current) continue
+      const base = { ...recovered.rolls, [current.id]: 0 }
+      for (const next of options) {
+        if (next === current || next.rollCost !== current.rollCost || !allowed(base, next)) continue
+        yield* exact({ ...base, [next.id]: 1 })
+        if (truncated) return
+      }
+    }
+  }
+  // 在真实复算入围的分配中保留多条路线，优先覆盖不同的主属性组合。
+  // 只在出现可回收预算时展开再分配，不把每条路线都跑一轮完整精修。
+  if (best && !truncated) {
+    const ranked = [...verified].sort(rank)
+    const leaders = new Set<Candidate>()
+    const mainIds = [...layouts.values()].flat().map(e => e.id)
+    const mainKeys = new Set<string>()
+    for (const row of [best, ...ranked]) {
+      if (leaders.size >= params.minRetainedRoutes) break
+      const key = JSON.stringify(mainIds.filter(id => row.rolls[id]))
+      if (mainKeys.has(key)) continue
+      mainKeys.add(key)
+      leaders.add(row)
+    }
+    for (const row of ranked) {
+      if (leaders.size >= params.minRetainedRoutes) break
+      leaders.add(row)
+    }
+    // 相邻两轮的拟合可能分别选出两种相反的投入方式。按轮保留实算优胜者，
+    // 避免同一分配换几个主属性就占满名额。总数仍受路线设置限制。
+    for (const row of [...roundLeaders].sort(rank)) {
+      if (leaders.size >= params.maxRetainedRoutes) break
+      leaders.add(row)
+    }
+    for (const route of leaders) yield* recover(route)
+  }
   // 哪些副词条与主属性冲突沿用配装规则，只在通过筛选的条目间调配。
   const linkedSubs = (main: AffixLibraryEntry) => variables.filter(sub =>
     capTaxes.some(tax => tax.whenEntryId === main.id && tax.targetEntryId === sub.id))
@@ -908,6 +977,8 @@ function* solveSearch(
       if (truncated) break
     }
   }
+  // 精修、换盘和穿透补算后的胜者也可能产生新的无效档数。
+  while (!truncated && !checked.has(best)) yield* recover(best)
   const bestState = best
   phase = 'done'
   return {
