@@ -21,6 +21,8 @@ export interface NanokaDraftKeyword {
   included: boolean
   blocked: boolean
   dirty: Record<string, boolean>
+  /** 一条预测可能拆出多项。保存全部子项及各自改动，避免代表行覆盖其余值。 */
+  children?: { effect: BuffEffect; dirty: string[] }[]
 }
 
 export type NanokaDraftSlots = Record<string, BuffEffectBlock[]>
@@ -85,17 +87,24 @@ export function rememberNanokaDraftEdits(slots: NanokaDraftSlots, rows: NanokaDr
   const effects = Object.values(slots).flatMap((blocks) => blocks.flatMap((block) => block.effects))
   for (const row of rows) {
     const matches = effects.filter((effect) => effect.origin === row.key)
+    const previous = row.children ?? []
+    row.children = matches.map((effect) => {
+      const dirty = new Set(previous.find((item) => item.effect.id === effect.id)?.dirty)
+      for (const field of new Set([...Object.keys(row.gain ?? {}), ...Object.keys(effect)])) {
+        if (field === 'id' || field === 'origin') continue
+        const key = field as keyof BuffEffect
+        if (!same(row.gain?.[key], effect[key])) dirty.add(field)
+      }
+      return { effect: clone(effect), dirty: [...dirty] }
+    })
     if (!matches.length) {
       if (row.gain && row.recorded && !row.blocked) row.included = false
       continue
     }
-    for (const effect of matches) {
-      for (const field of new Set([...Object.keys(row.gain ?? {}), ...Object.keys(effect)])) {
-        if (field === 'id' || field === 'origin') continue
-        if (!same(row.gain?.[field as keyof BuffEffect], effect[field as keyof BuffEffect])) row.dirty[field] = true
-      }
-    }
     const representative = matches.find((effect) => effect.id === row.key) ?? matches[0]!
+    for (const name of row.children.find((item) => item.effect.id === representative.id)?.dirty ?? []) {
+      row.dirty[name] = true
+    }
     row.gain = { ...clone(representative), id: row.key, origin: row.origin }
   }
 }
@@ -108,11 +117,12 @@ export function refreshNanokaBuffDraft(kind: NanokaBuffKind, slots: NanokaDraftS
     for (const block of blocks) {
       block.effects = block.effects.map((effect) => {
         const row = byKey.get(effect.origin ?? '')
-        if (!row?.gain) return effect
+        if (!row?.gain || row.blocked) return effect
         represented.add(row.key)
+        const child = row.children?.find((item) => item.effect.id === effect.id)
         const next = { ...effect } as Record<string, unknown>
         for (const field of new Set([...Object.keys(effect), ...Object.keys(row.gain)])) {
-          if (['id', 'origin', 'groupId'].includes(field) || row.dirty[field]) continue
+          if (['id', 'origin', 'groupId'].includes(field) || (child ? child.dirty.includes(field) : row.dirty[field])) continue
           next[field] = clone(row.gain[field as keyof BuffEffect])
         }
         return normalizeBuffEffect(next) ?? effect
@@ -147,7 +157,8 @@ export function nanokaDraftApplyRows(kind: NanokaBuffKind, slots: NanokaDraftSlo
       effect: { ...clone(effect), origin: row?.origin ?? '' },
       block: { id: block.id, name: block.name, note: block.note ?? '', enabledDefault: block.enabledDefault !== false },
       // 权威目标来自最终效果，保留解析信息用于写入前检查。
-      anchors: row && !row.dirty.skillTargets ? row.anchors : null,
+      anchors: row && !row.dirty.skillTargets &&
+        !row.children?.some((child) => child.effect.id === effect.id && child.dirty.includes('skillTargets')) ? row.anchors : null,
       skillDesc: row?.skillDesc,
     }]
   })))

@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { parseArgs } from 'node:util'
+import { groupSources, textPattern } from '../src/services/nanoka/nanokaBuffSamples.js'
 import { simplifyText } from '../src/services/nanoka/nanokaBuffExtractor.js'
 import { normalizeEffectApplyTarget, normalizeEffectConditionsForStat } from '../src/utils/buffEffectConditions.js'
 
@@ -38,7 +39,7 @@ function evaluateBlock({ block, input, id, primary, parser }) {
   const expected = block.effects.map(structure)
   let keywords
   try {
-    keywords = parser(input).effects
+    keywords = parser(input, id).effects
   } catch (error) {
     return { id, primary, expected, error: error.message, actual: [], matches: [] }
   }
@@ -72,24 +73,6 @@ function summarize(rows) {
     byKind,
     errors: rows.filter((r) => r.error).map(({ id, error }) => ({ id, error })),
   }
-}
-
-// 仅在主对照集内合并同对象、换名换数值后正文相同的来源。不能按效果条数投票。
-function groupSources(rows) {
-  const parent = new Map(rows.map((r) => [r.object, r.object]))
-  const first = new Map()
-  const root = (id) => parent.get(id) === id ? id : root(parent.get(id))
-  const duplicates = []
-  for (const row of rows) {
-    const prior = first.get(row.textPattern)
-    if (!prior) first.set(row.textPattern, row)
-    else {
-      duplicates.push([prior.id, row.id])
-      parent.set(root(row.object), root(prior.object))
-    }
-  }
-  for (const row of rows) row.group = root(row.object)
-  return { objects: parent.size, groups: new Set(rows.map((r) => r.group)).size, duplicates }
 }
 
 // 只列出同块、限制完全相同的全队正值和自身等额反向项。保持原始结构得分不变。
@@ -151,8 +134,7 @@ export function replay(snapshot, parser = simplifyText) {
         }
         const result = evaluateBlock({ id, primary, input, block, parser })
         result.object = [type, obj.id].join('/')
-        result.textPattern = signature(body.split(obj.name).join('主体')
-          .replace(/[\s，；·。！？：、「」,;!?“”【】‘’"']/g, '').replace(/\d+(?:\.\d+)?/g, '#'))
+        result.textPattern = textPattern(body, obj.name)
         for (const check of checkCompensation(result)) compensation.push({ id, ...check })
         rows.push(result)
       }))

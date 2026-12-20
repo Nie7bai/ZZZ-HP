@@ -33,6 +33,8 @@ import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useMaskClose } from '@/composables/useMaskClose'
 import { clearAdminAuthenticated } from '@/utils/adminAuth'
+import NanokaBuffLearning from './NanokaBuffLearning.vue'
+import { predictionIdentity, reconcileKeywords, type LinkedKeyword } from '@/utils/nanokaBuffSource'
 import AdminBuffEffectEditor from '@/components/admin/calculator/AdminBuffEffectEditor.vue'
 import AdminBuffSkillTargets from '@/components/admin/calculator/AdminBuffSkillTargets.vue'
 import AgentFuzzySelect from '@/components/admin/calculator/AgentFuzzySelect.vue'
@@ -68,7 +70,7 @@ const NONE = '无'
 type Page = 'stage1' | 'stage2'
 
 /** 一条「关键字 ↔ 增益」行（一对一；两页共用同一份状态） */
-interface KeywordRow {
+interface KeywordRow extends LinkedKeyword {
   key: string
   itemKey: string
   itemSlot: string
@@ -735,13 +737,24 @@ function defaultGain(effect: NanokaLayerCEffect): BuffEffect | null {
   return normalizeBuffEffect(effect)
 }
 
-function toRow(effect: NanokaKeywordEffect, item: NanokaBuffItem, index: number): KeywordRow {
-  const key = `${item.slot}#${index}`
+let nextRow = 0
+const removedPredictions = new Set<string>()
+// 只留在当前面板内。切回原对象并重新抓取时，依照新原文重新核对，不能把旧草稿交给另一个对象。
+const parked = new Map<string, { rows: KeywordRow[]; slots: NanokaDraftSlots }>()
+const owner = computed(() => kind.value + '/' + selectedId.value)
+function rememberDraft() {
+  rememberNanokaDraftEdits(draftSlots.value, rows.value)
+  for (const row of rows.value) if (!row.included) removedPredictions.add(row.identity)
+}
+function toRow(effect: NanokaKeywordEffect, item: NanokaBuffItem): KeywordRow {
+  const key = item.slot + '#' + ++nextRow
   const conditionValues = Array.isArray(effect.slots.conditions) ? effect.slots.conditions : []
   const legacyManualState = conditionValues.includes('状态需手动启用')
   const conditions = conditionValues.filter((condition) => condition !== '状态需手动启用')
   return {
     key,
+    ...predictionIdentity(kind.value + '/' + selectedId.value, item, effect),
+    prediction: effect.layerC ? defaultGain(effect.layerC) : null,
     itemKey: item.slot,
     itemSlot: item.slot,
     itemSlotLabel: item.slotLabel,
@@ -799,15 +812,26 @@ function toRow(effect: NanokaKeywordEffect, item: NanokaBuffItem, index: number)
 }
 
 function applyExtractResult(result: NanokaExtractResult) {
+  const saved = parked.get(owner.value)
+  if (saved) {
+    rows.value = saved.rows
+    draftSlots.value = saved.slots
+    parked.delete(owner.value)
+  }
   items.value = result.items
   meta.value = result.meta
   localName.value = result.localName
   nanokaName.value = result.name
   nanokaId.value = result.nanokaId
-  rows.value = result.items.flatMap((item) =>
-    item.effects.map((effect, index) => toRow(effect, item, index)),
-  )
-  draftSlots.value = createNanokaBuffDraft(kind.value, rows.value)
+  const fresh = result.items.flatMap((item) => item.effects.map((effect) => toRow(effect, item)))
+  if (rows.value.length || Object.keys(draftSlots.value).length) {
+    rememberDraft()
+    rows.value = reconcileKeywords(rows.value, fresh, draftSlots.value, removedPredictions)
+    refreshNanokaBuffDraft(kind.value, draftSlots.value, rows.value)
+  } else {
+    rows.value = fresh.filter((row) => !removedPredictions.has(row.identity))
+    draftSlots.value = createNanokaBuffDraft(kind.value, rows.value)
+  }
   activeDraftSlot.value = kind.value === 'agent' ? '0' : 'fixed'
   page.value = 'stage1'
   writePlan.value = null
@@ -979,6 +1003,7 @@ async function fetchAndExtract() {
     message.value = `请先选一个本地${kindLabel.value}`
     return
   }
+  const requestedOwner = owner.value
   fetching.value = true
   message.value = ''
   statusLine.value = ''
@@ -1008,6 +1033,7 @@ async function fetchAndExtract() {
       detail,
       termNames,
     })
+    if (requestedOwner !== owner.value) return
     applyExtractResult(result)
     messageKind.value = 'ok'
     message.value = serverMessage + termWarning
@@ -1031,7 +1057,6 @@ function onKindChange() {
   indexMap = {}
   indexKind = ''
   buildTag.value = ''
-  resetAll()
 }
 
 // ---------------------------------------------------------------- [化简]（阶段一）
@@ -1049,25 +1074,20 @@ function mergeSimplified(
   item.effects = simplified.effects
   item.waste = simplified.waste
   item.verdict = simplified.effects.some((effect) => effect.recorded) ? 'buff' : 'waste'
-  rows.value = rows.value.filter((row) => row.itemKey !== slot)
-  simplified.effects.forEach((effect, index) => {
-    rows.value.push(toRow(effect, item, index))
-  })
-  for (const blocks of Object.values(draftSlots.value)) {
-    const index = blocks.findIndex((block) => block.id === `nanoka-${slot}`)
-    if (index >= 0) blocks.splice(index, 1)
-  }
-  refreshNanokaBuffDraft(kind.value, draftSlots.value, rows.value)
-  // 按句配对视图跟着刷新（废原文区由 wasteSentences 计算，不必另存）
   item.sentences = simplified.sentences ?? []
-  item.waste = simplified.waste ?? []
-  item.effects = simplified.effects
+  rememberDraft()
+  const previous = rows.value.filter((row) => row.itemKey === slot)
+  const incoming = simplified.effects.map((effect) => toRow(effect, item))
+  const reconciled = reconcileKeywords(previous, incoming, draftSlots.value, removedPredictions)
+  rows.value = [...rows.value.filter((row) => row.itemKey !== slot), ...reconciled]
+  refreshNanokaBuffDraft(kind.value, draftSlots.value, rows.value)
 }
 
 async function simplifyOne(slot: string) {
   if (busy.value) return
   const item = items.value.find((entry) => entry.slot === slot)
   if (!item) return
+  const requestedText = item.rawText
   simplifying.value = true
   message.value = ''
   try {
@@ -1089,6 +1109,7 @@ async function simplifyOne(slot: string) {
         },
       ],
     })
+    if (!items.value.includes(item) || requestedText !== item.rawText) return
     const simplified = result.items[0]
     if (simplified) {
       mergeSimplified(slot, {
@@ -1108,6 +1129,8 @@ async function simplifyOne(slot: string) {
 
 async function simplifyAll() {
   if (busy.value || !items.value.length) return
+  const requestedItems = items.value
+  const texts = requestedItems.map((item) => item.rawText)
   simplifying.value = true
   message.value = ''
   try {
@@ -1126,6 +1149,7 @@ async function simplifyAll() {
         skillDesc: item.skillDesc,
       })),
     })
+    if (requestedItems !== items.value || requestedItems.some((item, i) => item.rawText !== texts[i])) return
     for (const simplified of result.items) {
       mergeSimplified(simplified.slot, {
         effects: simplified.effects,
@@ -1297,6 +1321,7 @@ function removeMulti(row: KeywordRow, slotId: string, index: number) {
 }
 
 function removeRow(row: KeywordRow) {
+  removedPredictions.add(row.identity)
   rows.value = rows.value.filter((entry) => entry.key !== row.key)
   for (const blocks of Object.values(draftSlots.value)) {
     for (const block of blocks) block.effects = block.effects.filter((effect) => effect.origin !== row.key)
@@ -1370,10 +1395,10 @@ function mergeParseRows(parsed: NanokaParseResultRow[]) {
 
 async function runParse() {
   if (busy.value) return
-  const selectedRows = rows.value.filter((row) => row.keywordDirty)
+  const selectedRows = rows.value.filter((row) => row.keywordDirty && !row.needsReview)
   if (!selectedRows.length) return
   const revisions = new Map(selectedRows.map((row) => [row.key, row.keywordRevision]))
-  rememberNanokaDraftEdits(draftSlots.value, rows.value)
+  rememberDraft()
   parsing.value = true
   message.value = ''
   try {
@@ -1428,7 +1453,11 @@ function resolveConflict(row: KeywordRow, conflict: NanokaParseConflict, choice:
     for (const blocks of Object.values(draftSlots.value)) {
       for (const block of blocks) {
         for (const effect of block.effects) {
-          if (effect.origin === row.key) Object.assign(effect, { [conflict.field]: conflict.theirs })
+          if (effect.origin === row.key && (effect.id === row.key || row.children?.length === 1)) {
+            Object.assign(effect, { [conflict.field]: conflict.theirs })
+            const child = row.children?.find((item) => item.effect.id === effect.id)
+            if (child) child.dirty = child.dirty.filter((field) => field !== conflict.field)
+          }
         }
       }
     }
@@ -1485,7 +1514,13 @@ watch(draftSlots, () => {
   writeMessage.value = ''
   confirmVisible.value = false
 }, { deep: true })
-watch(selectedId, () => resetAll())
+watch(owner, (_, previous) => {
+  if (items.value.length) {
+    rememberDraft()
+    parked.set(previous, { rows: rows.value, slots: draftSlots.value })
+  }
+  resetAll()
+})
 onBeforeUnmount(() => { if (autoParseTimer) clearTimeout(autoParseTimer) })
 
 // ---------------------------------------------------------------- 写入（准备 → 确认写入）
@@ -1501,7 +1536,7 @@ async function runApply(dryRun: boolean) {
     message.value = `请先选一个本地${kindLabel.value}`
     return
   }
-  rememberNanokaDraftEdits(draftSlots.value, rows.value)
+  rememberDraft()
   const validation = Object.values(draftSlots.value).flatMap((blocks) => validateEffectGroups(blocks).errors)
   if (validation.length || conflictRows.value.some((row) => row.conflicts.length)) {
     messageKind.value = 'err'
@@ -1640,6 +1675,14 @@ const wasteCount = computed(() =>
       <button type="button" class="secondary-btn" @click="openRules">解析规则</button>
     </div>
 
+    <NanokaBuffLearning :key="kind + '/' + selectedId" :kind="kind" :owner-id="selectedId"
+      :name="localName || selectedLocal?.name || ''" :items="items" :rows="rows" :draft="draftSlots"
+      :busy="busy" @reject="(key) => { const row = rows.find((r) => r.key === key); if (row) removeRow(row) }" />
+    <div v-for="row in rows.filter((r) => r.needsReview)" :key="row.key" class="form-error">
+      原文有变化或对应不唯一，旧效果已暂停录入。{{ row.sentence }}
+      <button type="button" class="nbf-mini-btn" @click="row.needsReview = false; row.blocked = false; row.keywordDirty = false">保留手动效果</button>
+      <button type="button" class="nbf-mini-btn" @click="removeRow(row)">移除旧效果</button>
+    </div>
     <p v-if="statusLine" class="nbf-status">{{ statusLine }}</p>
     <p v-if="message" :class="messageKind === 'ok' ? 'form-success' : 'form-error'">{{ message }}</p>
 

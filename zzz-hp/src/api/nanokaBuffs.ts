@@ -562,3 +562,69 @@ export async function fetchNanokaEmptyTargets(
   )
   return { result: data, message }
 }
+
+/** 学习资料和正式增益分开请求。调用方只能显式提交学习操作。 */
+export interface NanokaEvidence {
+  source: string
+  name: string
+  slot: string
+  start?: number
+  end?: number
+  text?: string
+  context: string
+  status: string
+  reason: string
+  selected: Record<string, unknown>
+  previous?: Record<string, unknown>
+  historical?: Record<string, unknown>
+  related?: Record<string, unknown>[]
+}
+export interface NanokaRelation {
+  key: string
+  version: string
+  field?: string
+  state?: string
+  sources: number
+  verified?: number
+  reason: string
+  affected?: number
+  examples: NanokaEvidence[]
+  counterexamples: NanokaEvidence[]
+  old?: unknown
+  proposed?: unknown
+  output?: unknown
+  text?: string
+  start?: number
+  end?: number
+  scope?: (string | number | null)[]
+  alternatives?: unknown[]
+  review?: { verdict: string; reason: string }
+}
+interface NanokaLearningMeta {
+  revision: string
+  version: string
+  writable: boolean
+  message: string
+  recovery?: string
+  fields: Record<string, string>
+}
+export interface NanokaSuggestions extends NanokaLearningMeta {
+  sourceVersion: string
+  examples: NanokaEvidence[]
+  differences: NanokaRelation[]
+  warnings: string[]
+  numbers: { start: number; end: number; role: string; value: number; unit: string }[]
+}
+export interface NanokaReviewBatch extends NanokaLearningMeta {
+  entries: NanokaRelation[]
+  history: { id: string; name?: string; slot?: string; fragment?: string; action: string;
+    fields?: string[]; reason?: string; verdict?: string; active: boolean; archived: boolean; time: string }[]
+}
+export async function nanokaLearning<T>(
+  operation: 'batch' | 'suggest' | 'feedback' | 'review' | 'revoke' | 'recover',
+  payload?: object,
+) {
+  const response = await requestApi<T>('/api/admin/nanoka-buffs/learning/' + operation,
+    payload ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) } : {})
+  return response.data
+}
