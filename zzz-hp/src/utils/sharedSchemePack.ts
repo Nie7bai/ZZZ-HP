@@ -32,6 +32,7 @@ export function buildSharedSchemePack(preset: SharedSchemePackInput): DamageCalc
     schemes: {
       [key]: {
         ...payload,
+        id: payload.id ?? key,
         name,
         folder,
       },

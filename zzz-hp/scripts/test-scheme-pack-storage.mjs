@@ -736,6 +736,22 @@ for (const agentId of ['yixuan', 'ellen']) {
   storage.close()
 }
 
+{
+  const storage = makeStorage()
+  const payload = scheme('无内部编号')
+  delete payload.id
+  const preset = { id: 'server-only', name: payload.name, folder: '/公开', payload }
+  const first = await useSharedSchemeIntoStorage(preset, { storage })
+  const next = await useSharedSchemeIntoStorage(preset, { storage })
+  const snap = await storage.readFullSnapshot()
+  check('外层有 ID 的共用方案可直接使用，重复使用复用本地副本',
+    first.added === 1 && next.reusedExisting && first.loadedId === next.loadedId && first.loadedId !== preset.id &&
+    snap.store.schemes[first.loadedId]?.sharedPresetId === preset.id && !Object.hasOwn(payload, 'id'))
+  const broken = await useSharedSchemeIntoStorage({ ...preset, payload: { ...payload, panelState: null } }, { storage })
+  check('补内部编号不绕过实际正文校验', broken.added === 0 && broken.errors.length > 0)
+  storage.close()
+}
+
 console.log('[8] 共用方案：标记与选中随正文同次提交，重复使用不复制')
 {
   const storage = makeStorage()
