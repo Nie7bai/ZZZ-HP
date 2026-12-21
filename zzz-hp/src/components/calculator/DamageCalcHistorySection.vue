@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import InfoTip from '@/components/common/InfoTip.vue'
 import SchemeTeamDetails from '@/components/calculator/SchemeTeamDetails.vue'
+import SchemeAffixUpgradeDialog from '@/components/calculator/SchemeAffixUpgradeDialog.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
 import { summarizeSchemeTeam } from '@/utils/schemeTeamSummary'
@@ -101,6 +102,14 @@ const buffStore = useCalculatorBuffStore()
 const importMode = ref<'replace' | 'merge'>('replace')
 /** 导出 / 导入 / 共用方案同一时段只跑一个，按钮真的开始后才置忙并防重复 */
 const packBusy = ref(false)
+const upgradingAffixes = ref(false)
+
+async function finishAffixUpgrade(count: number) {
+  upgradingAffixes.value = false
+  if (!count) return
+  const refreshed = await reloadCatalogSnapshot()
+  reportAction(`已另存 ${count} 份新版方案。` + (refreshed ? '请加载原目录中带「新配装」的副本。' : '请刷新目录查看。'))
+}
 
 // ============ 2次确认锁 + 自定义弹窗（替代浏览器原生 confirm / prompt） ============
 const CONFIRM_KEY = 'zzz-hp-scheme-confirm'
@@ -1333,7 +1342,7 @@ function dirStats(path: string) {
 
 // ============ 键盘 ============
 function onKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape') return
+  if (event.key !== 'Escape' || upgradingAffixes.value) return
   if (pendingConfirm.value) {
     closeConfirm()
     return
@@ -1587,6 +1596,8 @@ defineExpose({
           <details ref="toolbarMenu" class="scheme-toolbar-menu">
             <summary class="save-btn">更多</summary>
             <div class="scheme-toolbar-menu-panel">
+              <button v-if="!manageMode" type="button" class="save-btn" :disabled="saving || !catalogSnapshot"
+                @click="toolbarMenu?.removeAttribute('open'); upgradingAffixes = true">转换旧配装</button>
               <template v-if="arcadeManaging">
                 <button type="button" class="save-btn" :disabled="packBusy || !selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); exportSelected()">导出所选</button>
                 <button type="button" class="save-btn batch-bdel" :disabled="!selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); batchDelete()">删除所选</button>
@@ -1922,6 +1933,9 @@ defineExpose({
       </div>
     </div>
   </Teleport>
+
+  <SchemeAffixUpgradeDialog v-if="upgradingAffixes" :agents="agents" :wengines="wengines"
+    :drive-discs="driveDiscs" @close="finishAffixUpgrade" />
 
   <!-- 顶栏与队伍卡片也可独立唤起确认，不需要打开方案库。 -->
   <Teleport to="body">

@@ -4,7 +4,7 @@ import type {
   AgentPanelSourceKind,
 } from '@/types/damageCalcHistory'
 import type { CharacterAttrKey } from '@/types/calculator'
-import type { PanelStats } from '@/types/calculatorPanel'
+import type { AffixCounts, PanelStats } from '@/types/calculatorPanel'
 import { fillPanelStatsDefaults, isPlaceholderExternalPanel } from '@/types/calculatorPanel'
 import { applyImportedConvertBaked } from '@/utils/panelImportConvertBaked'
 
@@ -202,6 +202,16 @@ export function setActivePanelSource(
   return { ...base, active: kind }
 }
 
+/** 数字输入框清空时 Vue 给出空串，预览按 0 档计算。缺失键和非空非法值不在此补齐。 */
+export function normalizeBlankAffixCounts(counts: AffixCounts): AffixCounts {
+  const result = { ...counts }
+  for (const key of Object.keys(counts) as (keyof AffixCounts)[]) {
+    const value: unknown = counts[key]
+    if (value === '') result[key] = 0
+  }
+  return result
+}
+
 /** 词条数 / 4-5-6 主属性：只服务「词条导入」这一路，跟着那份来源存 */
 export function writeAffixInputsIntoSource(
   sources: AgentPanelSources | undefined,
@@ -209,7 +219,7 @@ export function writeAffixInputsIntoSource(
 ): AgentPanelSources {
   const base = sources ?? createAgentPanelSources()
   const next: AgentPanelSources = { ...base }
-  if (inputs.affixCounts) next.affixCounts = inputs.affixCounts
+  if (inputs.affixCounts) next.affixCounts = normalizeBlankAffixCounts(inputs.affixCounts)
   if (inputs.affixDriveDiscMainStats) next.affixDriveDiscMainStats = inputs.affixDriveDiscMainStats
   return next
 }
