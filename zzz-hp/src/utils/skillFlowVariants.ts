@@ -101,7 +101,7 @@ function normalizeRow<T extends { elementOverride?: unknown; buffOverrides?: unk
 /** 草稿、方案和方案包共用。先隔离，再标准化可编辑数据，最后才允许改写招式引用。 */
 export function normalizeStoredFlows<T extends SchemeFlowStorage>(
   value: T,
-  rewrite?: (slots: SchemeSlot[]) => SchemeSlot[],
+  references?: 'beforeFormulaCheck' | { skillIdMap: Record<string, string>; groupIdMap: Record<string, string> },
 ): T {
   const { slots, flowVariants, ...rest } = isolateInvalidLegacyFlowOptions(value)
   cleanStoredConversionFields(rest)
@@ -116,7 +116,7 @@ export function normalizeStoredFlows<T extends SchemeFlowStorage>(
           : clean
       }),
     }))
-    return rewrite ? rewrite(normalizeSlotSkillReferences(normalized)) : normalized
+    return references === 'beforeFormulaCheck' ? normalized : normalizeSlotSkillReferences(normalized, references)
   }
   if (flowVariants === undefined) {
     // 缺失的草稿流程需从命名方案恢复，不能写成显式空流程。
@@ -158,12 +158,17 @@ export function duplicateFlowSlots(slots: SchemeSlot[]): SchemeSlot[] {
 // 编辑态只持有一份准备招式。存储仍输出兼容 v5 的快照，旧版读取也不会丢依赖。
 export type SharedPreparation = SchemeSlot['prepared'][]
 
-export function splitSharedPreparation(archive: SkillFlowVariantArchive): {
+export function splitSharedPreparation(
+  archive: SkillFlowVariantArchive,
+  findSkillGroup?: (id: string) => import('@/types/calculator').SkillGroup | null | undefined,
+): {
   archive: SkillFlowVariantArchive
   prepared: SharedPreparation
 } {
   const prepared: SharedPreparation = [[], [], []]
-  const editable = archive.variants.filter(isEditableFlow)
+  const normalized = archive.variants.map(row => isEditableFlow(row)
+    ? { ...row, slots: normalizeSlotSkillReferences(row.slots, { findSkillGroup }) as SchemeSlot[] } : row)
+  const editable = normalized.filter(isEditableFlow)
 
   // 保留正常 ID；改号只能使用未被其他条目或尚未解析的引用占用的 ID。
   const taken = prepared.map((_, index) => new Set(editable.flatMap(row => {
@@ -201,7 +206,7 @@ export function splitSharedPreparation(archive: SkillFlowVariantArchive): {
   })]))
 
   const missing = prepared.map(() => new Map<string, string>())
-  const variants = archive.variants.map(row => isEditableFlow(row)
+  const variants = normalized.map(row => isEditableFlow(row)
     ? { ...row, slots: prepared.map((_, index): SchemeSlot => {
         const remap = mappings.get(row.id)?.[index]
         const flow = (row.slots[index]?.flow ?? []).map(item => {

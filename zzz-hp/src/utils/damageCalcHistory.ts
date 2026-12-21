@@ -395,8 +395,8 @@ export function materializeSchemePanels(entry: DamageCalcHistoryEntry): void {
  * - panelState.baseDamageSource
  * - 所有方案面板容器里的 mutationCoeff / mutationCoeffFactor（重置为 0 / 100，不 delete）
  */
-function sanitizeSchemeEntry(entry: DamageCalcHistoryEntry): DamageCalcHistoryEntry {
-  const next = normalizeStoredFlows(entry)
+function sanitizeSchemeEntry(entry: DamageCalcHistoryEntry, stage?: 'beforeFormulaCheck'): DamageCalcHistoryEntry {
+  const next = normalizeStoredFlows(entry, stage)
   next.panelState = sanitizeSchemePanelState(next.panelState) ?? next.panelState
   next.slotPanels = sanitizeSchemeSlotPanels(next.slotPanels)
   next.anomalySlotPanels = sanitizeSchemeAnomalySlotPanels(next.anomalySlotPanels)
@@ -685,7 +685,7 @@ function decodeSchemeStoreCore(
   for (const key of Object.keys(store.schemes)) {
     const entry = store.schemes[key]!
     if (keysAlreadyNormalized) {
-      store.schemes[key] = sanitizeSchemeEntry(entry)
+      store.schemes[key] = sanitizeSchemeEntry(entry, 'beforeFormulaCheck')
       continue
     }
     const { folder, name, key: correctKey } = normalizedLegacySchemeLocation(key, entry)
@@ -807,7 +807,7 @@ export function decodeLegacyWorkingDraft(raw: string | null): DamageCalcWorkingD
   if (issues.length) {
     throw new LegacyStorageDecodeError('draft', formatLegacyDecodeIssues(issues), issues)
   }
-  return normalizeStoredFlows(draft)
+  return normalizeStoredFlows(draft, 'beforeFormulaCheck')
 }
 
 /** 旧键容错只读入口，用于迁移前的回归核对。 */

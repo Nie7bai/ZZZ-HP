@@ -1,4 +1,4 @@
-import { skillReferenceId } from '@shared/skillFlowArchive.js'
+import { skillReferenceId, skillGroupMemberKey as referenceKey } from '@shared/skillFlowArchive.js'
 import {
   formatLegacyDecodeIssues,
   LegacyStorageDecodeError,
@@ -18,7 +18,7 @@ const CUSTOM_GROUPS_KEY = 'zzz-hp-skill-groups-custom'
 
 /** 组成员稳定键，供流程覆盖与结算对齐 */
 export function skillGroupMemberKey(member: Pick<SkillGroupMember, 'order' | 'skillId'>): string {
-  return `${Number(member.order) || 0}:${String(member.skillId)}`
+  return referenceKey(member)
 }
 
 export function sortSkillGroupMembers(members: SkillGroupMember[]): SkillGroupMember[] {
@@ -27,32 +27,28 @@ export function sortSkillGroupMembers(members: SkillGroupMember[]): SkillGroupMe
   )
 }
 
+function findGroupMember<T extends { memberKey?: string; skillId: string }>(
+  rows: T[] | null | undefined,
+  member: SkillGroupMember,
+): T | null {
+  const key = skillGroupMemberKey(member)
+  return rows?.find(item => item.memberKey === key)
+    ?? rows?.find(item => !item.memberKey && skillReferenceId(item.skillId) === skillReferenceId(member.skillId))
+    ?? null
+}
+
 export function findMemberOverride(
   overrides: FlowGroupMemberOverride[] | null | undefined,
   member: SkillGroupMember,
 ): FlowGroupMemberOverride | null {
-  const key = skillGroupMemberKey(member)
-  return (
-    (overrides ?? []).find(
-      (item) =>
-        item.memberKey === key ||
-        (item.skillId === member.skillId && !item.memberKey),
-    ) ?? null
-  )
+  return findGroupMember(overrides, member)
 }
 
 export function findMemberAgents(
   agents: PreparedGroupMemberAgents[] | null | undefined,
   member: SkillGroupMember,
 ): PreparedGroupMemberAgents | null {
-  const key = skillGroupMemberKey(member)
-  return (
-    (agents ?? []).find(
-      (item) =>
-        item.memberKey === key ||
-        (item.skillId === member.skillId && !item.memberKey),
-    ) ?? null
-  )
+  return findGroupMember(agents, member)
 }
 
 export function normalizeSkillGroup(raw: Record<string, unknown>): SkillGroup | null {

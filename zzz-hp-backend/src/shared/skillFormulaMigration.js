@@ -15,6 +15,7 @@ export function migrateSkillFormula(skill, professions) {
 
 /** 旧文件、旧浏览器存档和数据库共用。只检查事件实际使用的旧定义，保留同方案内其他流程。 */
 export function createLegacyFlowFormulaCheck({ customSkills, skillGroups, converted, invalid = new Map(), professions }) {
+  const checkFormulas = converted.size > 0 || invalid.size > 0
   const members = new Map()
   for (const group of normalizeGroupSkillReferences(Array.isArray(skillGroups) ? skillGroups : [])) {
     if (group?.id && Array.isArray(group.members)) members.set(skillReferenceId(group.id), group.members.map(item => item?.skillId))
@@ -23,6 +24,8 @@ export function createLegacyFlowFormulaCheck({ customSkills, skillGroups, conver
     if (entry.flowVariants === undefined && entry.slots == null) return entry
     const legacy = entry.flowVariants === undefined
     const source = legacy ? normalizeLegacyFlowSlots(entry.slots) : normalizeFlowVariantArchive(entry.flowVariants)
+    // 旧单流程允许缺省字段。无需核对旧公式时，保持原先的容错与原文，交给单流程读取端处理。
+    if (legacy && !checkFormulas && source.variants[0].kind === 'isolated') return entry
     let changed = false
     const variants = source.variants.map((variant, index) => {
       if (variant.kind === 'isolated') {
@@ -32,7 +35,7 @@ export function createLegacyFlowFormulaCheck({ customSkills, skillGroups, conver
       }
       const slots = normalizeSlotSkillReferences(variant.slots)
       const reasons = []
-      slots.forEach((slot, index) => {
+      if (checkFormulas) slots.forEach((slot, index) => {
         const prepared = new Map((slot.prepared ?? []).map(item => [item.id, item]))
         const events = slot.flow ?? []
         events.forEach((row, line) => {

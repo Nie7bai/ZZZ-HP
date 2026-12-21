@@ -2113,7 +2113,7 @@ function applyWorkingState(entry: {
   const archive = entry.flowVariants !== undefined
     ? normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
     : normalizeLegacyFlowSlots(pickSlotsToRestore(entry, entry.fallbackSlots))
-  const restored = splitSharedPreparation(archive)
+  const restored = splitSharedPreparation(archive, id => calculatorBuffStore.findSkillGroup(id))
   flowPreparation.value = restored.prepared
   flowArchive.value = restored.archive
   staggerPhase.value = entry.staggerPhase ?? 'stagger'

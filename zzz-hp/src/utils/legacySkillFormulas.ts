@@ -37,11 +37,10 @@ export function legacyFormulaBatch(raw: unknown, groups: unknown) {
   const valid = records.flatMap(record => 'value' in record ? [record.value] : [])
   const check = createLegacyFlowFormulaCheck({ customSkills: raw, skillGroups: groups, converted, invalid, professions })
   function upgrade<T extends SchemeFlowStorage>(entry: T, label: string): T {
-    if (!invalid.size && !converted.size) return entry
     return check(entry, label) as T
   }
   function upgradeDraft<T extends SchemeFlowStorage>(draft: T, source?: SchemeFlowStorage): T {
-    if (!invalid.size && !converted.size) return draft
+    if (!invalid.size && !converted.size) return upgrade(draft, '草稿')
     const effective = inheritMissingDraftFlows(draft, source)
     const result = upgrade(effective, '草稿')
     // 任一方需隔离时，把草稿自己的结果写实，避免重开时继承另一方的判断。

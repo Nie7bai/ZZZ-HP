@@ -12,10 +12,6 @@ import {
 import type { BuffEffect, Skill, SkillGroup, SkillGroupMember } from '@/types/calculator'
 import type {
   DamageCalcHistoryEntry,
-  FlowEntry,
-  SchemeSlot,
-  FlowGroupMemberOverride,
-  PreparedSkill,
   SchemeFolderMeta,
   SchemeStore,
 } from '@/types/damageCalcHistory'
@@ -421,49 +417,6 @@ function mapId(map: Record<string, string>, id: string | null | undefined): stri
   return map[raw] || raw
 }
 
-function rewriteMemberKey(memberKey: string | undefined, skillId: string): string {
-  const order = String(memberKey ?? '').split(':')[0] || '0'
-  return `${Number(order) || 0}:${skillId}`
-}
-
-function rewritePrepared(prepared: PreparedSkill, skillIdMap: Record<string, string>, groupIdMap: Record<string, string>): PreparedSkill {
-  return {
-    ...prepared,
-    skillId: prepared.skillId ? mapId(skillIdMap, prepared.skillId) : prepared.skillId,
-    skillGroupId: prepared.skillGroupId ? mapId(groupIdMap, prepared.skillGroupId) : prepared.skillGroupId,
-    memberAgents: prepared.memberAgents
-      ? prepared.memberAgents.map((item) => {
-          const skillId = mapId(skillIdMap, item.skillId)
-          return {
-            ...item,
-            skillId,
-            memberKey: rewriteMemberKey(item.memberKey, skillId),
-          }
-        })
-      : prepared.memberAgents,
-  }
-}
-
-function rewriteOverride(
-  override: FlowGroupMemberOverride,
-  skillIdMap: Record<string, string>,
-): FlowGroupMemberOverride {
-  const skillId = mapId(skillIdMap, override.skillId)
-  return {
-    ...override,
-    skillId,
-    memberKey: rewriteMemberKey(override.memberKey, skillId),
-  }
-}
-
-function rewriteFlow(flow: FlowEntry, skillIdMap: Record<string, string>): FlowEntry {
-  return {
-    ...flow,
-    memberOverrides: flow.memberOverrides
-      ? flow.memberOverrides.map((item) => rewriteOverride(item, skillIdMap))
-      : flow.memberOverrides,
-  }
-}
 function rewriteEffectSkillTargets(
   effect: BuffEffect,
   skillIdMap: Record<string, string>,
@@ -512,11 +465,7 @@ export function rewriteScheme(
   skillIdMap: Record<string, string>,
   groupIdMap: Record<string, string>,
 ): DamageCalcHistoryEntry {
-  const rewriteSlots = (slots: SchemeSlot[]) => slots.map((slot) => ({
-    prepared: (slot.prepared ?? []).map((item) => rewritePrepared(item, skillIdMap, groupIdMap)),
-    flow: (slot.flow ?? []).map((item) => rewriteFlow(item, skillIdMap)),
-  }))
-  const scheme = normalizeStoredFlows(entry, rewriteSlots)
+  const scheme = normalizeStoredFlows(entry, { skillIdMap, groupIdMap })
   if (scheme.flowVariants === undefined) scheme.slots ??= []
   scheme.panelState = rewritePanelExtraGains(entry.panelState, skillIdMap)
   return scheme

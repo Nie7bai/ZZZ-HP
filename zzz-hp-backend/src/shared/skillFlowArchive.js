@@ -166,13 +166,36 @@ export function skillReferenceId(value) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-function normalizeReference(row) {
+function mappedId(value, map) {
+  const id = skillReferenceId(value)
+  return id && map && Object.hasOwn(map, id) ? map[id] : id
+}
+
+export function skillGroupMemberKey(member) {
+  return `${Number(member.order) || 0}:${skillReferenceId(member.skillId)}`
+}
+
+// 顺序由组定义提供。旧档没有键时按招式匹配，不能凭空指定第 0 段。
+function memberReferenceKey(value, skillIdMap) {
+  const key = skillReferenceId(value)
+  const split = key.indexOf(':')
+  const order = key.slice(0, split).trim()
+  const skillId = mappedId(key.slice(split + 1), skillIdMap)
+  if (split <= 0 || !order || !Number.isFinite(Number(order)) || !skillId) return key
+  return skillGroupMemberKey({ order, skillId })
+}
+
+function normalizeReference(row, maps) {
   if (!record(row)) return row
   let result = row
   for (const key of ['skillId', 'skillGroupId']) {
     if (typeof row[key] !== 'string') continue
-    const id = skillReferenceId(row[key])
+    const id = mappedId(row[key], key === 'skillId' ? maps?.skillIdMap : maps?.groupIdMap)
     if (id !== row[key]) result = { ...result, [key]: id }
+  }
+  if (typeof row.memberKey === 'string') {
+    const memberKey = memberReferenceKey(row.memberKey, maps?.skillIdMap)
+    if (memberKey !== row.memberKey) result = { ...result, memberKey }
   }
   return result
 }
@@ -189,8 +212,26 @@ function mapChanged(rows, transform) {
   return next
 }
 
-function withNormalizedMembers(row, key) {
-  const members = mapChanged(row?.[key], normalizeReference)
+function withNormalizedMembers(row, key, maps, groupId) {
+  let members = mapChanged(row?.[key], item => normalizeReference(item, maps))
+  // 进入编辑器时才拿得到完整组定义。将旧的按招式配置展开到实际段，保留已有的逐段设置。
+  if (groupId && maps?.findSkillGroup && Array.isArray(members) && members.some(m => m?.skillId && !m.memberKey)) {
+    const definition = maps.findSkillGroup(groupId)?.members
+    if (Array.isArray(definition)) {
+      const taken = new Set(members.map(m => m?.memberKey).filter(Boolean))
+      members = members.flatMap(item => {
+        if (item?.memberKey || !item?.skillId) return [item]
+        const matches = definition.filter(m => skillReferenceId(m.skillId) === item.skillId)
+        if (!matches.length) return [item]
+        return matches.flatMap(member => {
+          const memberKey = skillGroupMemberKey(member)
+          if (taken.has(memberKey)) return []
+          taken.add(memberKey)
+          return [{ ...item, memberKey }]
+        })
+      })
+    }
+  }
   return members === row?.[key] ? row : { ...row, [key]: members }
 }
 
@@ -198,10 +239,17 @@ export function normalizeGroupSkillReferences(groups) {
   return mapChanged(groups, group => withNormalizedMembers(group, 'members'))
 }
 
-export function normalizeSlotSkillReferences(slots) {
+export function normalizeSlotSkillReferences(slots, maps) {
   return mapChanged(slots, slot => {
-    const prepared = mapChanged(slot?.prepared, item => withNormalizedMembers(normalizeReference(item), 'memberAgents'))
-    const flow = mapChanged(slot?.flow, row => withNormalizedMembers(row, 'memberOverrides'))
+    const prepared = mapChanged(slot?.prepared, item => {
+      const ref = normalizeReference(item, maps)
+      return withNormalizedMembers(ref, 'memberAgents', maps, ref?.skillGroupId)
+    })
+    const flow = mapChanged(slot?.flow, row => {
+      const groupId = maps?.findSkillGroup && row?.memberOverrides?.length && Array.isArray(prepared)
+        ? prepared.find(item => item?.id === row.preparedId)?.skillGroupId : undefined
+      return withNormalizedMembers(row, 'memberOverrides', maps, groupId)
+    })
     return prepared === slot?.prepared && flow === slot?.flow ? slot : { ...slot, prepared, flow }
   })
 }
