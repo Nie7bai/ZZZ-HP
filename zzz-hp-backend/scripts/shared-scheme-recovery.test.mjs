@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { createLegacyFlowFormulaCheck } from '../src/shared/skillFormulaMigration.js'
 import pool from '../src/config/db.js'
 import {
   buildSharedSchemeRows, importSharedSchemes, listSharedSchemes, listAdminSharedSchemes,
@@ -176,4 +177,80 @@ test('只有管理员访问追溯数据，公开路由不挂该处理器', async
   const route = await readFile(new URL('../src/routes/sharedSchemeRoutes.js', import.meta.url), 'utf8')
   assert.match(route, /router\.get\('\/admin\/recovery\/:id', requireAdmin, getSharedSchemeRecovery\)/)
   assert.match(route, /router\.get\('\/', getSharedSchemes\)/)
+})
+
+test('跨持有者冲突只留本流程实际引用的旧定义，含技能组成员', () => {
+  const skill = { id: 'public', agentId: '', damageType: 'direct' }
+  const group = { id: 'old', members: [{ skillId: ' public ' }] }
+  const other = { ...bSkill, note: '不相关的个人备注' }
+  const original = { prepared: [{ id: 'prep', skillGroupId: ' old ' }],
+    flow: [{ id: 'row', preparedId: 'prep', count: 1, ownerAgentId: 'yixuan' }] }
+  const check = createLegacyFlowFormulaCheck({ customSkills: [skill, other], skillGroups: [group, bGroup],
+    converted: new Map([['public', 'normal']]), professions: new Map([['yixuan', '命破']]) })
+  const result = check({ teamSlots: [{ agentId: 'yixuan' }], slots: [original] }, '测试')
+  const recovery = JSON.parse(result.flowVariants.variants[0].rawJson)
+  assert.deepEqual(recovery.variant.slots, [original])
+  assert.deepEqual(recovery.customSkills, [skill])
+  assert.deepEqual(recovery.skillGroups, [group])
+})
+
+test('公开读取新旧多流程时剔除隔离原文和多余依赖，原文仍能在管理侧追溯', async t => {
+  fakeDb(t, { legacyBad: false })
+  const secret = 'PRIVATE-UNRELATED'
+  const old = { id: 'old', name: '旧', kind: 'isolated', reason: '公式冲突',
+    rawJson: JSON.stringify({ customSkills: [{ id: 'x', note: secret }] }) }
+  const broken = { id: 'bad', kind: 'editable', name: '损坏', slots: [
+    { prepared: [{ id: 'b', skillId: 'x' }], flow: null, note: secret }] }
+  const healthy = { id: 'ok', name: '可用', kind: 'editable',
+    slots: [{ prepared: [{ id: 'a', skillGroupId: 'group-b' }], flow: [] }] }
+  const mixed = { ...good('混合'), slots: [{ note: secret }], flowVariants: { activeId: 'old', variants: [old, broken, healthy] } }
+  const all = { ...good('全部隔离'), flowVariants: { activeId: 'old', variants: [old] } }
+  const input = pack({ mixed, all })
+  input.customSkills.push({ ...bSkill, id: 'x', note: secret })
+  await importSharedSchemes(input, { mode: 'replace' })
+  const publicRows = await listSharedSchemes()
+  assert.equal(JSON.stringify(publicRows).includes(secret), false)
+  assert.deepEqual(publicRows.map(row => row.name), ['混合'])
+  assert.deepEqual(publicRows[0].payload.flowVariants, { activeId: 'ok', variants: [healthy] })
+  assert.equal(Object.hasOwn(publicRows[0].payload, 'slots'), false)
+  assert.deepEqual(publicRows[0].dependencies, { customSkills: [bSkill], skillGroups: [bGroup] })
+  assert.deepEqual((await listSharedSchemes({ includePayload: false })).map(row => row.name), ['混合'])
+  const admin = await listAdminSharedSchemes()
+  assert.deepEqual(admin.schemes.map(row => row.name), ['混合'])
+  for (const item of [mixed, all]) {
+    const record = admin.quarantined.find(row => row.name === item.name)
+    const recovery = await readSharedSchemeRecovery(record.id)
+    assert.deepEqual(recovery.entries[0].raw.flowVariants, item.flowVariants)
+  }
+})
+
+test('存量共用方案无需重新发布即可保护隔离资料，合并覆盖后仍能追溯', async t => {
+  fakeDb(t, { legacyBad: false })
+  const raw = { ...good('旧正常'), flowVariants: { activeId: 'bad', variants: [
+    { id: 'bad', name: '停用', kind: 'isolated', rawJson: '{"private":"PRIVATE"}', reason: '旧数据' },
+    { id: 'a', name: '新', kind: 'editable', slots: [] },
+  ] } }
+  const data = { ...pack({ x: raw }), version: 5 }
+  await importSharedSchemes(data, { mode: 'replace' })
+  const [stored] = (await listAdminSharedSchemes()).quarantined
+  assert.ok(stored.id.startsWith('existing:'))
+  await importSharedSchemes(pack({ x: good('旧正常') }), { mode: 'merge' })
+  const [retained] = (await listAdminSharedSchemes()).quarantined
+  assert.ok(!retained.id.startsWith('existing:'))
+  assert.deepEqual((await readSharedSchemeRecovery(retained.id)).entries[0].raw, raw)
+  assert.deepEqual((await listSharedSchemes())[0].payload, good('旧正常'))
+})
+
+test('数据库已有的整库快照和全隔离行不能绕过公开过滤', async t => {
+  const ok = { id: 'v', kind: 'editable', name: '主流程', slots: [] }
+  const missing = { id: 'bad', kind: 'isolated', name: '旧流程', reason: '旧', rawJson: 'PRIVATE' }
+  const rows = [[missing, ok], [missing]].map((variants, i) => ({
+    id: String(i), name: '存量' + i, enabled: 1, dependencies: JSON.stringify(recoveredDeps),
+    payload: JSON.stringify({ teamSlots: [], flowVariants: { activeId: 'bad', variants }, rawJson: 'PRIVATE' }),
+  }))
+  t.mock.method(pool, 'query', async sql => /CREATE TABLE/.test(sql) ? [[]] : [rows])
+  const result = await listSharedSchemes()
+  assert.deepEqual(result.map(x => x.id), ['0'])
+  assert.deepEqual(result[0].dependencies, { customSkills: [], skillGroups: [] })
+  assert.deepEqual(result[0].payload, { teamSlots: [], flowVariants: { activeId: 'v', variants: [ok] } })
 })

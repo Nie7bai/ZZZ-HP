@@ -291,3 +291,17 @@ export function collectSchemeRefs(schemes, { includePresets = true } = {}) {
   }
   return { skillIds, groupIds }
 }
+
+/** 个人库只取这一份内容实际引用的定义。技能组的成员也属于其依赖。 */
+export function referencedSchemeDependencies(pack, entry) {
+  const { skillIds, groupIds } = collectSchemeRefs({ entry }, { includePresets: false })
+  const skillGroups = array(pack?.skillGroups).filter(group => groupIds.has(skillReferenceId(group?.id)))
+  for (const group of skillGroups) {
+    for (const member of array(group.members)) {
+      const id = skillReferenceId(member?.skillId)
+      if (id) skillIds.add(id)
+    }
+  }
+  const customSkills = array(pack?.customSkills).filter(skill => skillIds.has(skillReferenceId(skill?.id)))
+  return { customSkills, skillGroups }
+}

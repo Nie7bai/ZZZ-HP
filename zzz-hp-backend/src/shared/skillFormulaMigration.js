@@ -1,5 +1,5 @@
 import { normalizeFlowVariantArchive, normalizeLegacyFlowSlots, normalizeSlotSkillReferences,
-  normalizeGroupSkillReferences, skillReferenceId } from './skillFlowArchive.js'
+  normalizeGroupSkillReferences, referencedSchemeDependencies, skillReferenceId } from './skillFlowArchive.js'
 import { defaultDirectSkillType, isSkillDamageType } from './skillDefinition.js'
 
 /** 仅供旧文件、离线切换和浏览器版本升级。运行时不按职业推导。 */
@@ -59,7 +59,7 @@ export function createLegacyFlowFormulaCheck({ customSkills, skillGroups, conver
       }
       changed = true
       return { id: variant.id, name: variant.name, kind: 'isolated', reason: reasons.join('、'),
-        rawJson: JSON.stringify({ variant, customSkills, skillGroups }) }
+        rawJson: JSON.stringify({ variant, ...referencedSchemeDependencies({ customSkills, skillGroups }, variant) }) }
     })
     if (!changed) return entry
     if (legacy && variants[0].kind === 'editable') return { ...entry, slots: variants[0].slots }

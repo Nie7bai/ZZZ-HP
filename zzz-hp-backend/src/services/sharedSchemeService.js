@@ -1,4 +1,4 @@
-import { collectSchemeRefs } from '../shared/skillFlowArchive.js'
+import { normalizeFlowVariantArchive, referencedSchemeDependencies } from '../shared/skillFlowArchive.js'
 import { requireSkillDamageType } from '../shared/skillDefinition.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import crypto from 'node:crypto'
@@ -99,29 +99,6 @@ export function sharedSchemeId(folder, name) {
   return `schv1-${hash}`
 }
 
-function buildDependencies(pack, entry) {
-  const { skillIds, groupIds } = collectSchemeRefs({ entry }, { includePresets: false })
-  const customSkills = Array.isArray(pack.customSkills) ? pack.customSkills : []
-  const skillGroups = Array.isArray(pack.skillGroups) ? pack.skillGroups : []
-  const groups = skillGroups.filter((group) => {
-    const id = readString(group?.id)
-    return id && groupIds.has(id)
-  })
-  for (const group of groups) {
-    for (const member of Array.isArray(group?.members) ? group.members : []) {
-      const skillId = readString(member?.skillId)
-      if (skillId) skillIds.add(skillId)
-    }
-  }
-  return {
-    customSkills: customSkills.filter((skill) => {
-      const id = readString(skill?.id)
-      return id && skillIds.has(id)
-    }),
-    skillGroups: groups,
-  }
-}
-
 function recordList(value, allowEmptySlots = false) {
   return value == null || (Array.isArray(value) && value.every(
     (item) => (allowEmptySlots && item == null) || isPlainObject(item),
@@ -141,6 +118,23 @@ function getSchemeIssue(entry) {
   ))) return '招式流程格式无效'
   if (!Array.isArray(entry.teamSlots) && !Array.isArray(entry.slots)) return '缺少队伍及招式流程'
   return ''
+}
+
+// 旧发布记录也必须经过同一个公开边界。管理员追溯时仍读取原件。
+function inspectSharedPayload(entry) {
+  const issue = getSchemeIssue(entry)
+  if (issue) return { reason: issue }
+  const config = { ...entry }
+  delete config.rawJson
+  delete config.customSkills
+  delete config.skillGroups
+  if (config.flowVariants === undefined) return { payload: config }
+  const archive = normalizeFlowVariantArchive(config.flowVariants)
+  const variants = archive.variants.filter(row => row.kind === 'editable')
+  if (!variants.length) return { reason: '没有可公开的流程' }
+  delete config.slots
+  config.flowVariants = { activeId: archive.activeId, variants }
+  return { payload: config, reason: variants.length === archive.variants.length ? '' : '部分流程已隔离' }
 }
 
 function collectRecoveryDependencies(pack, raw) {
@@ -197,12 +191,12 @@ export function buildSharedSchemeRows(rawPack) {
   const rows = []
   const quarantined = []
   entries.forEach(([key, original], index) => {
-    const rawDependencies = buildDependencies(rawPack, original)
+    const rawDependencies = referencedSchemeDependencies(rawPack, original)
     const preserve = (reason) => quarantined.push(
       archivedScheme(key, original, collectRecoveryDependencies(rawPack, original), reason),
     )
-    const issue = getSchemeIssue(original)
-    if (issue) { preserve(issue); return }
+    const { payload, reason } = inspectSharedPayload(original)
+    if (!payload) { preserve(reason); return }
     const name = readString(original.name || key.split('/').pop(), MAX_NAME_LENGTH)
     if (!name) { preserve('方案名为空'); return }
     if (Buffer.byteLength(JSON.stringify(original), 'utf8') > MAX_SCHEME_BYTES) {
@@ -275,8 +269,8 @@ async function ensureTable() {
   ensured = true
 }
 
-function mapRow(row, includePayload) {
-  const item = {
+function mapRow(row) {
+  return {
     id: row.id,
     name: row.name,
     folder: row.folder || '',
@@ -285,11 +279,6 @@ function mapRow(row, includePayload) {
     enabled: Boolean(row.enabled),
     updatedAt: row.updated_at,
   }
-  if (includePayload) {
-    item.payload = parseJson(row.payload, null)
-    item.dependencies = parseJson(row.dependencies, { customSkills: [], skillGroups: [] })
-  }
-  return item
 }
 
 async function writeRecoveryRow(conn, item) {
@@ -324,7 +313,7 @@ export async function importSharedSchemes(pack, options = {}) {
       `, mode === 'merge' ? ids : [])
       for (const row of existing) {
         const raw = parseJson(row.payload_json, row.payload_json)
-        const issue = getSchemeIssue(raw)
+        const { reason: issue } = inspectSharedPayload(raw)
         if (!issue) continue
         const entry = archivedScheme(row.id, raw, parseJson(row.dependencies_json, null), issue)
         await writeRecoveryRow(conn, { ...entry, name: row.name || entry.name })
@@ -391,17 +380,23 @@ async function readSharedRows(enabledOnly) {
 
 export async function listSharedSchemes(options = {}) {
   const rows = await readSharedRows(options.enabledOnly !== false)
-  return rows
-    .filter((row) => !getSchemeIssue(parseJson(row.payload, null)))
-    .map((row) => mapRow(row, options.includePayload !== false))
+  return rows.flatMap(row => {
+    const { payload } = inspectSharedPayload(parseJson(row.payload, null))
+    if (!payload) return []
+    const item = mapRow(row)
+    if (options.includePayload !== false) {
+      item.payload = payload
+      item.dependencies = referencedSchemeDependencies(parseJson(row.dependencies, null), payload)
+    }
+    return [item]
+  })
 }
 
 function mapRecoverySummary(row) {
   return { id: row.id, sourceKey: row.source_key, name: row.name, reason: row.reason, firstSeenAt: row.first_seen_at }
 }
 
-function publishedRecoverySummary(row) {
-  const reason = getSchemeIssue(parseJson(row.payload, null))
+function publishedRecoverySummary(row, reason) {
   if (!reason) return null
   return { id: 'existing:' + row.id, sourceKey: row.id, name: row.name, reason, firstSeenAt: row.updated_at }
 }
@@ -413,10 +408,14 @@ export async function listAdminSharedSchemes() {
     `SELECT id, source_key, name, reason, first_seen_at FROM ${RECOVERY_TABLE}
      ORDER BY first_seen_at DESC, id ASC`,
   )
-  return {
-    schemes: rows.filter((row) => !publishedRecoverySummary(row)).map((row) => mapRow(row, false)),
-    quarantined: [...rows.map(publishedRecoverySummary).filter(Boolean), ...archived.map(mapRecoverySummary)],
+  const schemes = []
+  const quarantined = []
+  for (const row of rows) {
+    const { payload, reason } = inspectSharedPayload(parseJson(row.payload, null))
+    if (payload) schemes.push(mapRow(row))
+    if (reason) quarantined.push(publishedRecoverySummary(row, reason))
   }
+  return { schemes, quarantined: [...quarantined, ...archived.map(mapRecoverySummary)] }
 }
 
 export async function readSharedSchemeRecovery(id) {
@@ -431,7 +430,7 @@ export async function readSharedSchemeRecovery(id) {
        FROM ${TABLE} WHERE id = ? LIMIT 1`, [key.slice('existing:'.length)],
     )
     if (!row) return null
-    const summary = publishedRecoverySummary(row)
+    const summary = publishedRecoverySummary(row, inspectSharedPayload(parseJson(row.payload, null)).reason)
     if (!summary) return null
     entry = { ...summary, raw: parseJson(row.payload_json, row.payload_json), dependencies: parseJson(row.dependencies_json, null) }
   } else {
@@ -452,7 +451,7 @@ export async function readSharedSchemeRecovery(id) {
 async function assertWritableSharedScheme(key) {
   const [[existing]] = await pool.query(`SELECT payload FROM ${TABLE} WHERE id = ? LIMIT 1`, [key])
   if (!existing) return false
-  if (getSchemeIssue(parseJson(existing.payload, null))) throw invalid('损坏方案只读，请导出追溯文件')
+  if (!inspectSharedPayload(parseJson(existing.payload, null)).payload) throw invalid('损坏方案只读，请导出追溯文件')
   return true
 }
 
@@ -490,7 +489,7 @@ export async function updateSharedScheme(id, patch = {}) {
      FROM ${TABLE} WHERE id = ? LIMIT 1`,
     [key],
   )
-  return rows[0] ? mapRow(rows[0], false) : null
+  return rows[0] ? mapRow(rows[0]) : null
 }
 
 export async function deleteSharedScheme(id) {
