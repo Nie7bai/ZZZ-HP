@@ -1,3 +1,4 @@
+import { skillReferenceId } from '@shared/skillFlowArchive.js'
 import { restoreFifthElement } from './driveDiscBuild'
 import type { AgentPanelSources, FlowBuffOverride, SchemeSlot } from '@/types/damageCalcHistory'
 import { normalizeAffixDriveDiscMainStats } from '@/types/calculatorPanel'
@@ -10,7 +11,7 @@ import {
   mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, syncTeamProfessionAutoEnabled,
 } from '@/utils/panelBuffCalc'
 import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
-import { buildGenericPanelSkillContext, checkResolvedFlow, resolveFlow } from '@/utils/resolvedHit'
+import { type ResolveFlowOptions, buildGenericPanelSkillContext, checkResolvedFlow, resolveFlow } from '@/utils/resolvedHit'
 import { createBuffCalculationRuntime, type BuffCalculationRuntimeInput } from '@/utils/skillFlowCalculation'
 import { buildSkillFlowDamageAnalysis } from '@/utils/skillFlowDamageAnalysis'
 import { clampSkillTalentLevel, fillSkillTalentLevels, SKILL_TALENT_LEVEL_KEYS, skillTalentLevelBoundsForRank } from '@/utils/skillTalentLevels'
@@ -41,6 +42,30 @@ export interface FixedDamageComparisonInputs {
   globalDamageKind: BuffCalculationRuntimeInput['globalDamageKind']
   skills: Record<string, NonNullable<ReturnType<Parameters<typeof resolveFlow>[0]['findSkill']>>>
   skillGroups: Record<string, NonNullable<ReturnType<NonNullable<Parameters<typeof resolveFlow>[0]['findSkillGroup']>>>>
+}
+
+export function captureComparisonSkills(
+  flows: FixedDamageComparisonFlow[],
+  directory: Required<Pick<ResolveFlowOptions, 'findSkill' | 'findSkillGroup'>>,
+) {
+  const skills: FixedDamageComparisonInputs['skills'] = Object.create(null)
+  const skillGroups: FixedDamageComparisonInputs['skillGroups'] = Object.create(null)
+  function captureSkill(value: string | null | undefined) {
+    const id = skillReferenceId(value)
+    if (!id || Object.hasOwn(skills, id)) return
+    const skill = directory.findSkill(id)
+    if (skill) skills[id] = skill
+  }
+  for (const flow of flows) for (const slot of flow.slots) for (const prepared of slot.prepared) {
+    captureSkill(prepared.skillId)
+    const groupId = skillReferenceId(prepared.skillGroupId)
+    if (!groupId || Object.hasOwn(skillGroups, groupId)) continue
+    const group = directory.findSkillGroup(groupId)
+    if (!group) continue
+    skillGroups[group.id] = group
+    for (const member of group.members) captureSkill(member.skillId)
+  }
+  return { skills, skillGroups }
 }
 
 export function prepareFixedDamageComparison(

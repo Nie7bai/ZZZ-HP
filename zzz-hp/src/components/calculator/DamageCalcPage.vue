@@ -186,7 +186,7 @@ import {
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import { createBuffCalculationRuntime, type SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import FixedDamageComparison from '@/components/calculator/FixedDamageComparison.vue'
-import type { FixedDamageComparisonInputs } from '@/utils/fixedDamageComparison'
+import { captureComparisonSkills, type FixedDamageComparisonInputs } from '@/utils/fixedDamageComparison'
 import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
 import { buffMasterDataVersion } from '@/utils/panelBuffCalc'
 
@@ -1210,26 +1210,11 @@ function comparisonInput(flowIds: readonly string[], contextSlot: number): Fixed
     driveDiscMainStats: normalizeAffixDriveDiscMainStats(slotPanels[agentId]?.affixDriveDiscMainStats),
     buffSelection: resolveBuffSelectionForSlot(multiSlotBuffSelection, contextSlot),
   }
-  const skills: FixedDamageComparisonInputs['skills'] = Object.create(null)
-  const skillGroups: FixedDamageComparisonInputs['skillGroups'] = Object.create(null)
-  function captureSkill(id: string | null | undefined) {
-    if (!id || Object.hasOwn(skills, id)) return
-    const skill = calculatorBuffStore.findSkill(id)
-    if (skill) skills[id] = skill
-  }
   const flows: FixedDamageComparisonInputs['flows'] = comparisonFlows.value.filter(flow => flowIds.includes(flow.id)).map(flow => {
     const flowSlots = slotsWithSharedPreparation(flow.slots, flowPreparation.value).map(slot => {
       const referenced = new Set(slot.flow.map(entry => entry.preparedId))
       return { ...slot, prepared: slot.prepared.filter(entry => referenced.has(entry.id)) }
     })
-    for (const slot of flowSlots) for (const prepared of slot.prepared) {
-      captureSkill(prepared.skillId)
-      if (!prepared.skillGroupId) continue
-      const group = calculatorBuffStore.findSkillGroup(prepared.skillGroupId)
-      if (!group) continue
-      skillGroups[group.id] = group
-      for (const member of group.members) captureSkill(member.skillId)
-    }
     const sameFlow = flow.id === flowArchive.value.activeId && contextSlot === activeSlot.value
     const source = sameFlow ? skillFlowPanelResolved.value : null
     return {
@@ -1240,7 +1225,7 @@ function comparisonInput(flowIds: readonly string[], contextSlot: number): Fixed
     }
   })
   return { context, panelSources: slotPanels, flows, staggerPhase: staggerPhase.value,
-    globalDamageKind: damageKind.value, skills, skillGroups }
+    globalDamageKind: damageKind.value, ...captureComparisonSkills(flows, calculatorBuffStore) }
 }
 function captureComparisonInputs(flowIds: readonly string[], contextSlot: number) {
   return snapshotCalculationInput(comparisonInput(flowIds, contextSlot))

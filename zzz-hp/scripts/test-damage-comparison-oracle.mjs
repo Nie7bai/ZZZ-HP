@@ -1,7 +1,7 @@
 import { createEmptyBuffEffect, packFromBlocks } from '../src/utils/buffEffect.ts'
 import { blockKeyOfCollected, collectAllBuffEffects, createEmptyMultiSlotBuffSelection, setBuffEffectEnabled } from '../src/utils/panelBuffCalc.ts'
 import { createEmptySelfTeamBuffs, createEmptyWengineAdvancedStats } from '../src/utils/calculatorUi.ts'
-import { calculateFixedDamageComparisonRow, calculateFixedDamageComparisonRowAsync, damageComparisonDelta } from '../src/utils/fixedDamageComparison.ts'
+import { captureComparisonSkills, calculateFixedDamageComparisonRow, calculateFixedDamageComparisonRowAsync, damageComparisonDelta } from '../src/utils/fixedDamageComparison.ts'
 import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
 import { createDefaultAffixDriveDiscMainStats, createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 
@@ -58,6 +58,24 @@ const comparison = {
     { id: 'bad', name: '坏流程', slots: makeSlots([{ ...flowA[0], preparedId: 'absent' }]) },
   ],
 }
+// 固定对比必须从页面引用找到招式与组，不能预填已解析的字典掩盖查找失败。
+for (const reference of [{ skillId: ' event-skill ' }, { skillGroupId: ' group ' }]) {
+  const group = { id: 'group', members: [{ order: 1, skillId: fixture.skill.id, count: 1 }] }
+  const lookup = {
+    findSkill: id => id === fixture.skill.id ? fixture.skill : null,
+    findSkillGroup: id => id === group.id ? group : null,
+  }
+  const slots = [{ prepared: [{ id: 'shared', skillSource: 'preset', ...reference }], flow: flowA }]
+  const flows = [{ id: 'a', name: 'A', slots }]
+  const { hits } = resolveFlow({ slots, teamSlots: context.teamSlots, ...lookup })
+  assert.equal(hits.length, 1)
+  const captured = captureComparisonSkills(flows, lookup)
+  const result = calculateFixedDamageComparisonRow({ ...comparison, ...captured, flows }, 0,
+    { id: 'test', rank: 0, comparisonMode: 'rank', wengineId: 'none', refine: 1, flowId: 'a' })
+  assert.equal(result.analysis.lines[0].total, oracle[0][0].total)
+  assert.equal(result.detail(hits[0].id).evaluation.total, oracle[0][0].total)
+}
+
 const serialized = JSON.stringify(comparison)
 for (const rank of [6, 0, 1, 2, 3, 4, 5, 6]) {
   const result = calculateFixedDamageComparisonRow(comparison, 0, {
