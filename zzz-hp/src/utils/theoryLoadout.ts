@@ -9,7 +9,7 @@ import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import { flowObjectiveValue, type RateFlows } from './affixFlowObjective'
 import { recoverAffixBudget } from './affixRecovery'
 import { searchSubstatRoutes } from './affixBeamSearch'
-import { createEmptyAffixCounts } from '@/types/calculatorPanel'
+import { createEmptyAffixCounts, hasCompleteAffixCounts } from '@/types/calculatorPanel'
 import { attributeWarnings, compareAttributes, compareRank, rebalanceForLimits, withConstraintEvents,
   type AffixAttributeLimit, type AttributeComparison } from './affixAttributeLimits'
 import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS, getInvalidAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
@@ -109,8 +109,7 @@ export function loadoutProblem(
       .some(id => id !== 'none' && !driveDiscs.some(d => d.id === id))) return '角色、音擎或驱动盘套装数据缺失，请确认配装。'
   if (initial) return ''
   const counts = source?.affixCounts
-  if (!counts || (Object.keys(createEmptyAffixCounts()) as (keyof typeof counts)[])
-    .some(key => !Number.isFinite(counts[key]) || counts[key] < 0)) return '原配装的副词条不完整，请重新确认词条导入。'
+  if (!hasCompleteAffixCounts(counts)) return '原配装的副词条不完整，请重新确认词条导入。'
   const base = ctx.mainBaseExternalPanel
   if (!base) return '缺少已保存面板，请重新确认词条导入。'
   const input = { ...ctx, affixCounts: counts }

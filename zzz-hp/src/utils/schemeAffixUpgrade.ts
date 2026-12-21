@@ -1,7 +1,7 @@
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
 import {
-  createEmptyAffixCounts, fillPanelStatsDefaults, normalizeAffixDriveDiscMainStats,
+  hasCompleteAffixCounts, fillPanelStatsDefaults, normalizeAffixDriveDiscMainStats,
   resetSchemeExcludedPanelFields, type PanelStats,
 } from '@/types/calculatorPanel'
 import { materializeSchemePanels } from './damageCalcHistory'
@@ -42,8 +42,7 @@ function convertTeam(entry: DamageCalcHistoryEntry, catalog: Catalog, changes: C
     if (slot.wengineId && slot.wengineId !== 'none' && !catalog.wengines.some(w => w.id === slot.wengineId))
       return owner + ' 缺少音擎资料'
     const counts = source.affixCounts && normalizeBlankAffixCounts(source.affixCounts)
-    if (!counts || (Object.keys(createEmptyAffixCounts()) as (keyof typeof counts)[])
-      .some(key => !Number.isFinite(counts[key]) || counts[key] < 0)) return owner + ' 副词条不完整'
+    if (!hasCompleteAffixCounts(counts)) return owner + ' 副词条不完整'
     if (Object.keys(counts).some(key => counts[key as keyof typeof counts] !== source.affixCounts?.[key as keyof typeof counts])) {
       notes.push(owner + ' 空白副词条按 0 档保存')
     }

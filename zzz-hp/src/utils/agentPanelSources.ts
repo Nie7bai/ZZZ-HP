@@ -6,7 +6,7 @@ import type {
 import type { CharacterAttrKey } from '@/types/calculator'
 import type { AffixCounts, PanelStats } from '@/types/calculatorPanel'
 import {
-  createEmptyAffixCounts, fillPanelStatsDefaults, isPlaceholderExternalPanel,
+  fillPanelStatsDefaults, isPlaceholderExternalPanel,
   normalizeAffixDriveDiscMainStats,
 } from '@/types/calculatorPanel'
 import { applyImportedConvertBaked } from '@/utils/panelImportConvertBaked'
@@ -269,7 +269,7 @@ export function migrateLegacyPanelsToSources(input: {
     if (!agentId || (!slot.affixCounts && !slot.affixDriveDiscMainStats)) continue
     const { affixCounts, affixDriveDiscMainStats } = affixInputsForAgent(next, agentId, slot)
     next[agentId] = writeAffixInputsIntoSource(next[agentId], {
-      affixCounts: affixCounts && { ...createEmptyAffixCounts(), ...affixCounts },
+      affixCounts,
       affixDriveDiscMainStats: affixDriveDiscMainStats && normalizeAffixDriveDiscMainStats(affixDriveDiscMainStats),
     })
   }

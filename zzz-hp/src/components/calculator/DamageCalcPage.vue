@@ -69,7 +69,6 @@ import type {
 import type { PanelCalcMode, PanelStats } from '@/types/calculatorPanel'
 import {
   createDefaultExternalPanel,
-  createEmptyAffixCounts,
   normalizeAffixDriveDiscMainStats,
   fillPanelStatsDefaults,
   resetSchemeExcludedPanelFields,
@@ -1995,9 +1994,6 @@ function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
     for (const key of ['importedPanel', 'affixDerivedPanel'] as const) {
       const panel = sources[key]
       if (panel) sources[key] = resetSchemeExcludedPanelFields(fillPanelStatsDefaults(panel))
-    }
-    if (sources.affixCounts) {
-      sources.affixCounts = { ...createEmptyAffixCounts(), ...sources.affixCounts }
     }
     if (sources.affixDriveDiscMainStats || (sources.affixDerivedPanel && sources.affixCounts)) {
       sources.affixDriveDiscMainStats = normalizeAffixDriveDiscMainStats(sources.affixDriveDiscMainStats)

@@ -1,3 +1,4 @@
+import { hasCompleteAffixCounts } from '@/types/calculatorPanel'
 import { skillReferenceId } from '@shared/skillFlowArchive.js'
 import { restoreFifthElement } from './driveDiscBuild'
 import type { AgentPanelSources, FlowBuffOverride, SchemeSlot } from '@/types/damageCalcHistory'
@@ -5,7 +6,7 @@ import { normalizeAffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import { getInvalidAffixDriveDiscMainSlots } from '@/utils/affixDriveDiscConfig'
 import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
 import { isWengineProfessionMatch } from '@/utils/calculatorUi'
-import { AGENT_PANEL_SOURCE_LABELS, resolveActivePanelSourceKind } from '@/utils/agentPanelSources'
+import { AGENT_PANEL_SOURCE_LABELS, normalizeBlankAffixCounts, resolveActivePanelSourceKind } from '@/utils/agentPanelSources'
 import {
   blockKeyOfCollected, buildDefaultBuffSelection, collectAllBuffEffects, createEmptyMultiSlotBuffSelection,
   mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, syncTeamProfessionAutoEnabled,
@@ -150,6 +151,10 @@ export function prepareFixedDamageComparison(
     if (baseSourceKind !== 'affixDerived' || !source?.affixCounts) {
       throw new Error('缺少当前生效的词条导入面板，无法换音擎。请在角色配置中启用词条导入。')
     }
+    const counts = normalizeBlankAffixCounts(source.affixCounts)
+    if (!hasCompleteAffixCounts(counts)) {
+      throw new Error('原配装的副词条不完整，无法换音擎。请重新确认词条导入。')
+    }
     const mains = normalizeAffixDriveDiscMainStats(source.affixDriveDiscMainStats)
     const invalid = getInvalidAffixDriveDiscMainSlots(mains)
     if (invalid.length) {
@@ -157,7 +162,7 @@ export function prepareFixedDamageComparison(
     }
     const changedPanel = computeExternalPanelFromTeamSlot({
       slot, agents: context.agents, wengines: context.wengines, driveDiscs: context.driveDiscs,
-      overrideAffix: { affixCounts: source.affixCounts, affixDriveDiscMainStats: mains },
+      overrideAffix: { affixCounts: counts, affixDriveDiscMainStats: mains },
     })
     context.activeSlotPanels = { ...context.activeSlotPanels, [originalId]: changedPanel }
   }

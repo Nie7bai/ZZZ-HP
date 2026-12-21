@@ -122,6 +122,16 @@ for (const [wengineId, refine] of [['alpha', 1], ['bravo', 5]]) {
 assert.throws(() => calculateFixedDamageComparisonRow({
   ...weaponComparison, panelSources: comparison.panelSources,
 }, 0, { id: 'bravo', rank: 0, wengineId: 'bravo', refine: 5, flowId: 'a' }), /缺少当前生效的词条/)
+const compareWeapon = hpFlat => calculateFixedDamageComparisonRow({
+  ...weaponComparison, panelSources: { owner: { ...weaponComparison.panelSources.owner, affixCounts: { ...affixCounts, hpFlat, pen: 3 } } },
+}, 0, { id: 'bravo', rank: 0, wengineId: 'bravo', refine: 5, flowId: 'a' })
+assert.equal(compareWeapon('').analysis.total, compareWeapon(0).analysis.total)
+const partialSource = structuredClone(weaponComparison.panelSources)
+partialSource.owner.affixDerivedPanel.pen = 27
+delete partialSource.owner.affixCounts.pen
+assert.throws(() => calculateFixedDamageComparisonRow({
+  ...weaponComparison, panelSources: partialSource,
+}, 0, { id: 'bravo', rank: 0, wengineId: 'bravo', refine: 5, flowId: 'a' }), /副词条不完整/)
 assert.equal(damageComparisonDelta(0, 0), '0.00%')
 assert.equal(damageComparisonDelta(10, 0), '从 0 增加')
 assert.equal(damageComparisonDelta(0, 10), '-100.00%')

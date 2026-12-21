@@ -196,6 +196,13 @@ export function createEmptyAffixCounts(): AffixCounts {
   }
 }
 
+const requiredAffixKeys = Object.keys(createEmptyAffixCounts()) as (keyof AffixCounts)[]
+
+/** 缺失档数不能按零档重算；已保存面板仍可直接使用。 */
+export function hasCompleteAffixCounts(counts: AffixCounts | undefined | null): counts is AffixCounts {
+  return !!counts && requiredAffixKeys.every(key => Number.isFinite(counts[key]) && counts[key] >= 0)
+}
+
 /** 方案不持久化的乘区入口；缺字段时必须补成数字，否则 `undefined + convert` 会变成 NaN。 */
 export const SCHEME_EXCLUDED_PANEL_DEFAULTS: Pick<
   PanelStats,

@@ -4,7 +4,7 @@ import { roundCalc, sameCalcValue } from './calcNumberFormat'
 import { pairDamageBonus } from './discElementBonus'
 import {
   normalizeAffixDriveDiscMainStats,
-  createEmptyAffixCounts,
+  createEmptyAffixCounts, hasCompleteAffixCounts,
 } from '@/types/calculatorPanel'
 import type { AgentBasePanel, WengineAdvancedStats } from '@/types/calculator'
 import {
@@ -411,7 +411,7 @@ export function matchesLegacyAffixPanel(input: AffixPanelCalcInput, saved: Panel
 export function restoreAffixPanelPrecision(input: TeamSlotPanelInput, saved: PanelStats): PanelStats {
   const { slot, agents, wengines, driveDiscs, overrideAffix } = input
   if (!overrideAffix || getInvalidAffixDriveDiscMainSlots(overrideAffix.affixDriveDiscMainStats).length ||
-      Object.values(overrideAffix.affixCounts).some(n => !Number.isFinite(n) || n < 0)) return saved
+      !hasCompleteAffixCounts(overrideAffix.affixCounts)) return saved
   if (!agents.some(a => a.id === slot.agentId) ||
       (slot.wengineId && slot.wengineId !== 'none' && !wengines.some(w => w.id === slot.wengineId))) return saved
   const config = teamSlotAffixInput(input)

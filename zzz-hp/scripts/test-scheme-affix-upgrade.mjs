@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
-import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
+import { bindVueFunctions } from './_vueSetupHarness.mjs'
+import { restoreFifthElement } from '../src/utils/driveDiscBuild.ts'
+import { fillPanelStatsDefaults, normalizeAffixDriveDiscMainStats, resetSchemeExcludedPanelFields, createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { createEmptyAgentBasePanel, createEmptyWengineAdvancedStats } from '../src/utils/calculatorUi.ts'
 import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '../src/utils/affixPanelCalc.ts'
 import { loadoutProblem } from '../src/utils/theoryLoadout.ts'
@@ -142,3 +144,32 @@ peer.close()
 db.close()
 other.close()
 console.log('通过旧配装转换、应用、跨页冲突、整批回滚、重开与方案包往返')
+
+const partial = structuredClone(mixed)
+partial.anomalySlotPanels.a.pen = 27
+delete partial.slotPanels.a.affixCounts.pen
+for (const mode of ['merge', 'replace']) {
+  const storage = open('partial-' + mode)
+  await importDamageCalcHistoryIntoStorage(JSON.stringify({ type: 'zzz-hp-schemes', version: 4, dirs: {},
+    schemes: { [partial.id]: partial } }), { storage, mode })
+  storage.close()
+  const restored = open('partial-' + mode)
+  const preview = await previewAffixUpgrades(restored, catalog)
+  assert.equal(preview.candidates.length, 0, '缺少穿透词条不能按 0 档重算')
+  assert.match(preview.skipped[0].reason, /副词条不完整/)
+  assert.equal(Object.values((await restored.readFullSnapshot()).store.schemes)[0].slotPanels.a.affixDerivedPanel.pen, 27)
+  const loaded = Object.values((await restored.readFullSnapshot()).store.schemes)[0]
+  const slotPanels = {}
+  const { applySlotPanels } = bindVueFunctions(
+    new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url), ['applySlotPanels'],
+    { slotPanels, teamSlots: loaded.teamSlots, fillPanelStatsDefaults, normalizeAffixDriveDiscMainStats,
+      resetSchemeExcludedPanelFields, createEmptyAffixCounts, restoreFifthElement, restoreAffixPanelPrecision,
+      agents: { value: catalog.agents }, wengines: { value: catalog.wengines }, driveDiscs: { value: catalog.driveDiscs } },
+  )
+  applySlotPanels(loaded.slotPanels)
+  assert.equal(Object.hasOwn(slotPanels.a.affixCounts, 'pen'), false, '页面恢复时不能把未知穿透档数变成 0')
+  await importDamageCalcHistoryIntoStorage(JSON.stringify({ type: 'zzz-hp-schemes', version: 4,
+    schemes: { [loaded.id]: { ...loaded, slotPanels } } }), { storage: restored, mode: 'replace' })
+  assert.equal((await previewAffixUpgrades(restored, catalog)).candidates.length, 0)
+  restored.close()
+}
