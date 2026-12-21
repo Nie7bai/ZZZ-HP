@@ -109,6 +109,7 @@ function formatDuration(ms: number) {
           <p v-if="result.truncated" class="hint warn">
             搜索达到计算量上限，结果可能不是全局最优。可减少参与词条、调小预算，或改用更快的搜索预设。
           </p>
+          <p v-else class="hint">{{ result.exhaustive ? '已穷举，当前范围内最优' : '本次搜索找到的最佳分配' }}</p>
         </template>
         <template #changes><slot name="changes" /></template>
         <template #curve><slot name="curve" /></template>
@@ -130,8 +131,9 @@ function formatDuration(ms: number) {
             <div class="budget-row">
               <div class="budget-item">
                 <span class="budget-label">理论求解</span>
-                <strong class="budget-value">复算 {{ result.survivedRoutes }} 条</strong>
-                <span class="budget-hint">
+                <strong v-if="result.exhaustive" class="budget-value">穷举 {{ result.expandedRoutes }} 种分配</strong>
+                <strong v-else class="budget-value">复算 {{ result.survivedRoutes }} 条</strong>
+                <span v-if="!result.exhaustive" class="budget-hint">
                   预测 {{ result.fitRounds }} 轮 · 精修 {{ result.polishPasses }} 轮 ·
                   每轮复算设置 {{ result.searchParams.minRetainedRoutes }}–{{ result.searchParams.maxRetainedRoutes }} 条<template
                     v-if="result.routeFloorSaved > 0"

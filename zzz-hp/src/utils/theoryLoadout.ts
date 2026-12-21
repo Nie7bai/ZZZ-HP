@@ -11,14 +11,16 @@ import { recoverAffixBudget } from './affixRecovery'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
 import { attributeWarnings, compareAttributes, compareRank, rebalanceForLimits, withConstraintEvents, type AffixAttributeLimit } from './affixAttributeLimits'
 import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS, getInvalidAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
-import { evaluateAffixCounts, isolateAffixCandidate, yieldToMain, type OptimalEvalContext } from './optimalAffixAlloc'
+import { evaluateAffixCounts, evaluateAffixCountsWithCacheInfo, evaluateAffixExternalPanel,
+  isolateAffixCandidate, yieldToMain, type OptimalEvalContext } from './optimalAffixAlloc'
+import { exhaustiveEvaluationLimit, MAX_PANEL_CHECKS, smallRollSpace } from './affixExhaustiveSearch'
 import { MAIN_GROUPS, SET_GROUPS, entryCap } from './analysisLibrary'
-import { createDefaultAffixLibrary } from './affixLibrary'
-import { defenseMainVariants, defenseSetPairs, isFixedPenetration, penetrationVariants, remainingDefenses } from './affixDefenseSearch'
+import { AFFIX_CRIT_FIELDS, createDefaultAffixLibrary, criticalAffixField, isDefenseZoneAffixTarget } from './affixLibrary'
+import { defenseMainVariants, defenseSetPairs, isFixedPenetration, penetrationVariants, remainingDefenses, setsAffecting } from './affixDefenseSearch'
 import { rollsToEvalInput } from './affixBenefitAnalysis'
 import { expandFifthCandidates, FIFTH_BONUS_ID, fifthBonusId, createGameAffixLibraryEntries, gameAffixGroupCaps, GAME_PAID_SUBSTAT_TAX, clampGameExtraCost } from './gameAffixRules'
 import { buildAllocationRows, canonicalRollsKey, createAffixRollLimits, DEFAULT_WORK_BUDGET, normalizeRolls,
-  solveOptimalAffixAllocationAsync, workPricePerEval,
+  solveOptimalAffixAllocationAsync, usesFineSearch, workPricePerEval,
   type AffixOptimizerAsyncOptions, resolveAffixSearchParams, type AffixSearchOptions } from './affixOptimizer'
 import type { AffixLibraryEntry } from './affixLibrary'
 import type { AffixRollLimit } from './affixRollLimits'
@@ -168,7 +170,7 @@ export async function solveReallocation(input: TheoryOptions, options: AffixOpti
     baseline: allocation.flowScore?.rows[0]?.baseline ?? baseline.grandTotal,
     flowScore: allocation.flowScore, total: allocation.totalDamage, comparison: allocation.comparison, warnings: allocation.warnings,
     rows: buildAllocationRows(entries, allocation.rollsByEntryId), used: allocation.usedRolls + fixedMainExtraCost,
-    rolls: allocation.rollsByEntryId, truncated: allocation.truncated }
+    rolls: allocation.rollsByEntryId, truncated: allocation.truncated, exhaustive: allocation.exhaustive }
 }
 
 // 多流程已合并到 hits。换套可改变跨角色转模，保留队友事件，不能只看主角色的招式表。
@@ -200,6 +202,10 @@ function screenFifthBonuses(ids: string[], gains: ReadonlyMap<string, number>, t
 }
 
 export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOptimizerAsyncOptions = {}) {
+  const check = () => {
+    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+  }
+  check()
   const { attributeLimits = [], maxTotalRolls, extraCost, custom = [] } = input
   const ctx = withConstraintEvents(input.ctx, attributeLimits)
   const attributeBaseline = evaluateAffixCounts(ctx, createEmptyAffixCounts())
@@ -257,17 +263,16 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     setNames.has(pair.twoPieceDriveDiscId) ? 'none' : pair.twoPieceDriveDiscId,
   ))
   const fixed = (pair: Pair) => Object.fromEntries(selected(pair).map(e => [e.id, 1]))
-  const check = () => {
-    if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
-  }
   const params = resolveAffixSearchParams(input)
+  const fine = usesFineSearch(params, true)
   const searchStats = { setRounds: 0, crossPairs: 0, refits: 0, maxFitRounds: 0, polishPasses: 0, defenseChecks: 0,
-    fifthCandidates: fifthIds.length, fifthDeferrals: 0, recoveryChecks: 0 }
+    fifthCandidates: fifthIds.length, fifthDeferrals: 0, recoveryChecks: 0, enumerated: 0, screened: 0,
+    jointRefits: 0, jointRefinements: 0 }
   const screenFifths = active && !attributeLimits.length && fifthIds.length > 1 && params.initialCandidateThreshold > 0
   const screens = new Map<string, ReturnType<typeof screenFifthBonuses>>()
   let attributeSamples: ReadonlyMap<string, readonly number[]> | undefined
   let truncated = false
-  const optimize = async (pair: Pair, short = false) => {
+  const runAllocation = async (pair: Pair, short: boolean) => {
     check()
     const result = await solveOptimalAffixAllocationAsync({
       rateFlows: input.rateFlows, attributeLimits, attributeBaseline, ctx: contextFor(pair),
@@ -283,7 +288,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
         return screen?.deferred
       } : undefined,
       ...params,
-      ...(short ? { fitRounds: 1, polishPasses: 0 } : {}),
+      quickRefit: short,
     }, options)
     truncated ||= result.truncated
     if (short) searchStats.refits++
@@ -291,7 +296,19 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     searchStats.polishPasses += result.polishPasses
     return { pair, result, optimized: true }
   }
-  let winner = await optimize(pairOf(initialFour, initialTwo))
+  // 同一轮求解中，一对套装的试分配和完整分配分别只算一次。换套排名不会改变分配输入。
+  type Allocated = Awaited<ReturnType<typeof runAllocation>>
+  const trials = new Map<string, Allocated>()
+  const refinements = new Map<string, Allocated>()
+  async function optimize(pair: Pair, short = false) {
+    check()
+    const cache = short ? trials : refinements
+    const key = JSON.stringify(pair)
+    if (fine && cache.has(key)) return cache.get(key)!
+    const allocation = await runAllocation(pair, short)
+    if (fine) cache.set(key, allocation)
+    return allocation
+  }
   const deltaEntries = entries.filter(e => !e.id.startsWith('main:slot'))
   const valuesFor = (pair: Pair, source: Rolls) => {
     const rolls = normalizeRolls(source)
@@ -302,18 +319,108 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   }
   const score = (pair: Pair, source: Rolls, resolveMains = withTheoryMains) => {
     const { rolls, values } = valuesFor(pair, source)
-    const actual = evaluateAffixCounts(
+    const { value: actual, cacheHit } = evaluateAffixCountsWithCacheInfo(
       resolveMains(contextFor(pair), rolls),
       values.counts, values.panelDeltas, values.valuePerCount, values.extraGains,
     )
     const flowScore = input.rateFlows?.(actual)
-    return { rollsByEntryId: rolls, external: actual.external, flowScore, totalDamage: flowScore?.rows[0]?.damage ?? actual.grandTotal, warnings: attributeWarnings(attributeBaseline, actual),
+    return { rollsByEntryId: rolls, external: actual.external, flowScore, cacheHit,
+      totalDamage: flowScore?.rows[0]?.damage ?? actual.grandTotal, warnings: attributeWarnings(attributeBaseline, actual),
       defenses: remainingDefenses(actual.eventLines),
       comparison: attributeLimits.length ? compareAttributes(attributeLimits, attributeBaseline, actual) : undefined }
   }
   type Rated = Parameters<typeof compareRank>[0] & { rollsByEntryId: Rolls }
   const compareLoadouts = (a: Rated, b: Rated) =>
     compareRank(a, b) || cost(a.rollsByEntryId) - cost(b.rollsByEntryId)
+  const name = (id: string) => setNames.get(id) ?? ctx.driveDiscs.find(d => d.id === id)!.name
+  type ScoredLoadout = ReturnType<typeof score> & { pair: Pair }
+  function finish({ pair, ...rating }: ScoredLoadout, exhaustive = false) {
+    return { truncated, exhaustive, ctx: withTheoryMains(contextFor(pair), rating.rollsByEntryId),
+      values: valuesFor(pair, rating.rollsByEntryId).values, searchStats, pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),
+      panels: { before: attributeBaseline.external, after: rating.external },
+      baseline: rating.flowScore?.rows[0]?.baseline ?? attributeBaseline.grandTotal,
+      flowScore: rating.flowScore, total: rating.totalDamage, comparison: rating.comparison, warnings: rating.warnings, rows: buildAllocationRows(entries, rating.rollsByEntryId),
+      used: cost(rating.rollsByEntryId), rolls: rating.rollsByEntryId }
+  }
+
+  async function tryExhaustive() {
+    const price = workPricePerEval(ctx)
+    const workBudget = input.maxWorkUnits ?? DEFAULT_WORK_BUDGET
+    const limit = exhaustiveEvaluationLimit(workBudget, price)
+    if (limit < 1) return
+    const externalLimits = attributeLimits.filter(rule => !rule.eventId)
+    const pairCount = fours.length * twos.length - fours.filter(id => twos.includes(id)).length
+    const maxRows = Math.floor((externalLimits.length ? MAX_PANEL_CHECKS : limit) / pairCount)
+    const rows = smallRollSpace(entries, requiredGroups, { fixedRolls, allowed }, maxRows)
+    if (!rows) return
+    // 先判定能否完整算完。超过上限时不把只遍历过的前几套当成穷举结果。
+    const batches: { pair: Pair; candidates: Rolls[] }[] = []
+    let count = 0
+    let closest: { pair: Pair; row: Rolls; gap: number } | undefined
+    const sliceBudget = Math.max(1, options.sliceBudgetMs ?? 8)
+    const chunkSize = Math.max(1, options.chunkSize ?? 24)
+    let sliceStart = performance.now()
+    for (const four of fours) for (const two of twos) {
+      if (four === two) continue
+      const pair = pairOf(four, two)
+      const candidates: Rolls[] = []
+      const resolveMains = mainStatsForPair()
+      const base = contextFor(pair)
+      for (const row of rows) {
+        if (performance.now() - sliceStart >= sliceBudget) {
+          await yieldToMain()
+          check()
+          sliceStart = performance.now()
+        }
+        if (externalLimits.length) {
+          const { values } = valuesFor(pair, row)
+          const external = evaluateAffixExternalPanel(resolveMains(base, row), values.counts, values.panelDeltas, values.valuePerCount)
+          const comparison = compareAttributes(externalLimits, attributeBaseline, { external, eventLines: [] })
+          if (!comparison.passed && !comparison.rows.some(r => r.unknown)) {
+            if (!closest || comparison.distance < closest.gap) closest = { pair, row, gap: comparison.distance }
+            continue
+          }
+        }
+        if (++count > limit) return
+        candidates.push(row)
+      }
+      if (candidates.length) batches.push({ pair, candidates })
+    }
+    // 所有分配都违反局外限制时，仍用完整引擎返回一条真实的诊断结果。
+    if (!count && closest) batches.push({ pair: closest.pair, candidates: [closest.row] })
+    let best: ScoredLoadout | undefined
+    let unknown = false
+    let engineCalls = 0, cacheHits = 0, sinceYield = 0
+    searchStats.enumerated = pairCount * rows.length
+    searchStats.screened = searchStats.enumerated - count
+    for (const { pair, candidates } of batches) {
+      const resolveMains = mainStatsForPair()
+      for (const row of candidates) {
+        check()
+        const rated = score(pair, row, resolveMains)
+        if (rated.comparison?.rows.some(rule => rule.unknown)) unknown = true
+        if (!best || compareLoadouts(rated, best) < 0) best = { pair, ...rated }
+        if (rated.cacheHit) cacheHits++
+        else engineCalls++
+        if (++sinceYield >= chunkSize || performance.now() - sliceStart >= sliceBudget) {
+          options.onProgress?.({ phase: 'verify', engineCalls, cacheHits, workUsed: engineCalls * price, workBudget,
+            bestTotal: best.comparison?.passed === false ? 0 : flowObjectiveValue(best.flowScore, best.totalDamage),
+            baselineDamage: attributeBaseline.grandTotal, joint: Boolean(input.rateFlows) })
+          await yieldToMain()
+          sinceYield = 0
+          sliceStart = performance.now()
+        }
+      }
+    }
+    check()
+    if (best) return finish(best, !unknown)
+  }
+  if (fine) {
+    const result = await tryExhaustive()
+    if (result) return result
+  }
+  let winner = await optimize(pairOf(initialFour, initialTwo))
+  const pending = new Map<string, ScoredLoadout>()
   let rankedFours: string[] = []
   let rankedTwos: string[] = []
   for (let pass = 0; pass < params.setRounds; pass++) {
@@ -341,6 +448,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
             }
           }
           seen.set(key, rated)
+          if (fine && rated.comparison && !rated.comparison.passed) pending.set(key, rated)
           if (seen.size % 4 === 0) await yieldToMain()
         }
         list.push(rated)
@@ -371,6 +479,48 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     if (compareLoadouts(refined.result, winner.result) < 0) winner = refined
     fours = [...new Set([...rankedFours.slice(0, 6), ...fourTop])]
     twos = [...new Set([...rankedTwos.slice(0, 6), ...twoTop])]
+  }
+  if (fine && !truncated) {
+    // 沿用当前主副词条初评时，一类套装可能全落在试分配名额之外。
+    // 让每种方向各自选主属性、重排副词条。先考虑当前最优四件套，再反向尝试四件套。
+    const families = [isDefenseZoneAffixTarget, ...AFFIX_CRIT_FIELDS.map(field =>
+      (target: string) => criticalAffixField(target) === field)]
+      .map(matches => setsAffecting(ctx.driveDiscs, setEntries, matches))
+    const four = winner.pair.fourPieceDriveDiscId
+    const two = winner.pair.twoPieceDriveDiscId
+    const alternatives = new Map<string, Pair>()
+    function retain(pair: Pair) {
+      const key = JSON.stringify(pair)
+      if (!trials.has(key) && !refinements.has(key)) alternatives.set(key, pair)
+    }
+    const byTwo = new Set([...rankedTwos, ...allowedTwos])
+    const byFour = new Set([...rankedFours, ...allowedFours])
+    // 只换副词条仍未达标的套装，可能需要同时更换主属性。给约束缺口最小的未试配组合一次机会。
+    const challenger = [...pending.values()].sort(compareRank)
+      .find(({ pair }) => !trials.has(JSON.stringify(pair)) && !refinements.has(JSON.stringify(pair)))
+    if (challenger) retain(challenger.pair)
+    for (const family of families) {
+      const alternative = [...byTwo].find(id => id !== four && family.two.has(id))
+      if (alternative) retain(pairOf(four, alternative))
+    }
+    for (const family of families) {
+      const alternative = [...byFour].find(id => id !== two && family.four.has(id))
+      if (alternative) retain(pairOf(alternative, two))
+    }
+    for (const pair of alternatives.values()) {
+      if (truncated || searchStats.jointRefits >= params.setRefits) break
+      const trial = await optimize(pair, true)
+      searchStats.jointRefits++
+      if (compareLoadouts(trial.result, winner.result) < 0) winner = trial
+    }
+    // 一轮预测的首名不一定能在完整精修后胜出。保留不同套装的实算领先者。
+    const leaders = [...trials.values()].sort((a, b) => compareLoadouts(a.result, b.result))
+    for (const trial of leaders.slice(0, 2)) {
+      if (truncated || refinements.has(JSON.stringify(trial.pair))) continue
+      const refined = await optimize(trial.pair)
+      searchStats.jointRefinements++
+      if (compareLoadouts(refined.result, winner.result) < 0) winner = refined
+    }
   }
   check()
   const pairs = defenseSetPairs(winner.pair, ctx.driveDiscs, setEntries,
@@ -455,7 +605,6 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     }
   }
   check()
-  const name = (id: string) => setNames.get(id) ?? ctx.driveDiscs.find(d => d.id === id)!.name
   // 只重查换套沿用原分配或穿透补算改选的胜者。普通分配已在求解器内核实。
   const resolveFinal = mainStatsForPair()
   const objective = (r: Rated) => ({ total: flowObjectiveValue(r.flowScore, r.totalDamage), comparison: r.comparison })
@@ -482,11 +631,5 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     if (best === start) break
   }
   check()
-  const { pair, ...rating } = best
-  return { truncated, ctx: withTheoryMains(contextFor(pair), rating.rollsByEntryId),
-    values: valuesFor(pair, rating.rollsByEntryId).values, searchStats, pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),
-    panels: { before: attributeBaseline.external, after: rating.external },
-    baseline: rating.flowScore?.rows[0]?.baseline ?? attributeBaseline.grandTotal,
-    flowScore: rating.flowScore, total: rating.totalDamage, comparison: rating.comparison, warnings: rating.warnings, rows: buildAllocationRows(entries, rating.rollsByEntryId),
-    used: cost(rating.rollsByEntryId), rolls: rating.rollsByEntryId }
+  return finish(best)
 }

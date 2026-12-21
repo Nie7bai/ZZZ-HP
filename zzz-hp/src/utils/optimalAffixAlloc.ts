@@ -2593,6 +2593,17 @@ function getAffixExternalFixedParts(ctx: OptimalEvalContext): AffixExternalFixed
   return affixExternalFixedParts
 }
 
+/** 配装穷举只用局外约束排除不合格项。切换套装和主属性时与完整求值共用缓存失效规则。 */
+export function evaluateAffixExternalPanel(
+  ctx: OptimalEvalContext,
+  counts: AffixCounts,
+  panelDeltas?: AffixDeltaMap,
+  valuePerCount?: AffixValuePerCount,
+) {
+  resetAffixEvalCacheIfNeeded(ctx)
+  return computeExternalForEval(ctx, counts, panelDeltas, valuePerCount)
+}
+
 /**
  * 本次评估用的主 C 局外面板 —— 求解 / 扫掠 / 收益表唯一的「取面板」入口。
  *

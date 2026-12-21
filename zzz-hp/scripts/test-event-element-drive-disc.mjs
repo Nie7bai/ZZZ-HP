@@ -321,12 +321,26 @@ for (const element of AGENT_ELEMENTS) {
 
 // 显式列出七块盘作为不剪枝的对照。保留套装和每一档副词条，不能只看总伤。
 async function compareFifthSearch(input) {
-  const result = await solveTheoryLoadout(input)
+  // 只剩一对固定套装时，缩小套装交叉数量不改变可选配装。借此单测常规筛选，同时保留精细档穷举对照。
+  const testBoth = input.searchPreset === 'fine' && input.fourId && input.twoIds?.length === 1
+    && input.initialCandidateThreshold == null
+  const result = await solveTheoryLoadout(testBoth ? { ...input, setTop: 1 } : input)
   const full = await solveTheoryLoadout({ ...input, entries: expandFifthCandidates(input.entries, input.ctx.mainAgentElement) })
   assert.equal(full.searchStats.fifthCandidates, 7)
   assert.equal(full.searchStats.fifthDeferrals, 0)
-  for (const row of [result, full]) assert.equal(row.truncated, false)
-  for (const key of ['total', 'pair', 'rolls', 'used', 'flowScore', 'comparison']) assert.deepEqual(result[key], full[key], key)
+  const variants = [full]
+  if (testBoth) {
+    const fine = await solveTheoryLoadout(input)
+    assert.equal(result.exhaustive, false)
+    assert.equal(fine.exhaustive, true)
+    assert.equal(fine.searchStats.fifthDeferrals, 0)
+    variants.push(fine)
+  }
+  assert.equal(result.truncated, false)
+  for (const variant of variants) {
+    assert.equal(variant.truncated, false)
+    for (const key of ['total', 'pair', 'rolls', 'used', 'flowScore', 'comparison']) assert.deepEqual(result[key], variant[key], key)
+  }
   return result
 }
 {

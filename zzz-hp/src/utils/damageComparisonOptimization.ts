@@ -15,6 +15,7 @@ import { resolveSlotExternalPanel } from '@/utils/panelSourceResolution'
 import { resolveBuffSelectionForSlot } from '@/utils/panelBuffCalc'
 import { buildGenericPanelSkillContext } from '@/utils/resolvedHit'
 import { createBuffCalculationRuntime } from '@/utils/skillFlowCalculation'
+import { unsatisfiedLoadoutReason } from './affixAttributeLimits'
 
 export type DamageComparisonOptimizationSettings = Omit<TheoryOptions, 'ctx' | 'rateFlows' | 'maxTotalRolls' | 'extraCost'> & {
   startFrom: TheoryMode
@@ -26,7 +27,7 @@ export type DamageComparisonOptimizationSettings = Omit<TheoryOptions, 'ctx' | '
   locks?: string
 }
 
-type Allocation = Pick<AffixOptimizerResult, 'rollsByEntryId' | 'usedRolls' | 'totalDamage' | 'truncated' | 'extraGains' | 'counts' | 'panelDeltas' | 'valuePerCount' | 'comparison' | 'warnings'>
+type Allocation = Pick<AffixOptimizerResult, 'rollsByEntryId' | 'usedRolls' | 'totalDamage' | 'truncated' | 'exhaustive' | 'extraGains' | 'counts' | 'panelDeltas' | 'valuePerCount' | 'comparison' | 'warnings'>
 
 export type OptimizedDamageComparisonResult = FixedDamageComparisonResult & {
   allocation: Allocation
@@ -140,7 +141,8 @@ export async function optimizeDamageComparisonRow(
       winning = result.ctx
       sets = result.four + ' / ' + result.two
       allocation = { ...result.values, rollsByEntryId: result.rolls, totalDamage: result.total,
-        comparison: result.comparison, warnings: result.warnings, usedRolls: result.used, truncated: result.truncated }
+        comparison: result.comparison, warnings: result.warnings, usedRolls: result.used, truncated: result.truncated,
+        exhaustive: result.exhaustive }
     } else if (settings.startFrom === 'reallocate') {
       const result = await solveReallocation(common, options)
       winning = result.ctx
@@ -159,8 +161,7 @@ export async function optimizeDamageComparisonRow(
   }
   if (options.signal.aborted) return null
   if (allocation.comparison?.passed === false) {
-    const reason = allocation.comparison.rows.some(r => r.unknown) ? '约束数据不足' : '未找到满足全部限制的配装'
-    throw new Error(reason + (allocation.truncated ? '，搜索未完成' : ''))
+    throw new Error(unsatisfiedLoadoutReason(allocation))
   }
   const checked = evaluateAffixCounts(winning, allocation.counts, allocation.panelDeltas, allocation.valuePerCount, allocation.extraGains)
   const finalContext = { ...context, teamSlots: winning.panelContext.teamSlots,

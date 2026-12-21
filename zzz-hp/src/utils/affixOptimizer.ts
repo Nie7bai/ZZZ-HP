@@ -1,6 +1,7 @@
 import { expandFifthCandidates, FIFTH_BONUS_ID } from './gameAffixRules'
 import { flowObjectiveValue, type FlowScore, type RateFlows } from './affixFlowObjective'
 import { isFixedPenetration, penetrationVariants, remainingDefenses } from './affixDefenseSearch'
+import { exhaustiveEvaluationLimit, smallRollSpace } from './affixExhaustiveSearch'
 import { resolveRollBounds, type AffixRollLimit } from './affixRollLimits'
 import { compareAffixScore, recoverAffixBudget } from './affixRecovery'
 import { compareAttributes, deficit, withConstraintEvents, attributeWarnings,
@@ -10,6 +11,8 @@ import type { AffixCounts } from '@/types/calculatorPanel'
 import { rollsToEvalInput } from '@/utils/affixBenefitAnalysis'
 import {
   affixValuePerCountFromEntries,
+  AFFIX_CRIT_FIELDS,
+  criticalAffixField,
   isDefenseZoneAffixTarget,
   type AffixDeltaMap,
   type AffixLibraryEntry,
@@ -78,6 +81,12 @@ export function clampAffixMaxRetainedRoutes(value: number | undefined, fallback 
 
 export type AffixSearchOptions = Partial<AffixSearchParams> & { searchPreset?: AffixSearchPresetId }
 
+// 页面和逐项试算可能只传展开后的参数。用户手动缩小搜索范围时仍按原参数执行。
+export function usesFineSearch(params: AffixSearchParams, includeSets: boolean) {
+  return (Object.keys(AFFIX_SEARCH_PRESETS.fine) as (keyof AffixSearchParams)[])
+    .every(key => (!includeSets && key.startsWith('set')) || params[key] === AFFIX_SEARCH_PRESETS.fine[key])
+}
+
 export function resolveAffixSearchParams(input: AffixSearchOptions): AffixSearchParams {
   const preset = input.searchPreset ?? DEFAULT_AFFIX_SEARCH_PRESET
   const base = AFFIX_SEARCH_PRESETS[preset === 'custom' ? 'balanced' : preset]
@@ -130,6 +139,8 @@ export interface AffixOptimizerInput extends AffixSearchOptions {
   entries: AffixLibraryEntry[]
 
   fixedRollsByEntryId?: Record<string, number>
+  // 套装试分配只跑一轮，但仍使用所选预设的候选保护规则。
+  quickRefit?: boolean
 
   maxTotalRolls?: number
   // 理论配装将主属性送入基础面板，在属性取整前生效。
@@ -160,6 +171,7 @@ export interface AffixEntryCapTax {
 }
 
 export interface AffixOptimizerResult {
+  exhaustive?: boolean
   panels?: { before: SolveState['external']; after: SolveState['external'] }
   flowScore?: FlowScore
   comparison?: AttributeComparison
@@ -458,6 +470,7 @@ type Candidate = SolveState & {
 }
 
 interface SearchOutcome {
+  exhaustive?: boolean
   rollsByEntryId: Record<string, number>
   original: SolveState['external']
   state: SolveState
@@ -485,7 +498,7 @@ function correlated(a: AffixLibraryEntry, b: AffixLibraryEntry) {
   if (isDefenseZoneAffixTarget(a.target) && isDefenseZoneAffixTarget(b.target)) return true
   if (a.target === b.target) return true
   const fields = [a.target.split(':')[1], b.target.split(':')[1]]
-  return [['critRate','critDmg'], ['atkPercent','atkFlat'], ['hpPercent','hpFlat'], ['defPercent','defFlat']]
+  return [AFFIX_CRIT_FIELDS, ['atkPercent','atkFlat'], ['hpPercent','hpFlat'], ['defPercent','defFlat']]
     .some(([x, y]) => fields.includes(x) && fields.includes(y))
 }
 
@@ -493,9 +506,10 @@ function correlated(a: AffixLibraryEntry, b: AffixLibraryEntry) {
 function* fitAffixModel(
   pool: AffixLibraryEntry[], center: Rolls, fixed: Rolls,
   exact: (row: Rolls, sample: boolean) => Generator<AffixOptimizerProgress, number, void>,
-  stopped: () => boolean,
+  stopped: () => boolean, protectCrit: boolean,
 ) {
   const base = yield* exact(center, true)
+  const jointStarts: [AffixLibraryEntry, AffixLibraryEntry][] = []
   const axes = new Map<string, { step: number; delta: number; linear: number; square: number; cross: Map<string, number> }>()
   for (const entry of pool) {
     if (stopped()) break
@@ -523,11 +537,20 @@ function* fitAffixModel(
     for (const b of pool.slice(i + 1)) {
       if (a.group === b.group && /^(4号位|5号位|6号位|2件套)$/.test(a.group)) continue
       const y = axes.get(b.id)
-      if (!y || stopped() || (!x.delta && !y.delta) || !correlated(a,b)) continue
+      if (!y || stopped()) continue
+      const bothFlat = !x.delta && !y.delta
+      if (bothFlat) {
+        if (!protectCrit) continue
+        const first = criticalAffixField(a.target)
+        const second = criticalAffixField(b.target)
+        if (!first || !second || first === second) continue
+      } else if (!correlated(a, b)) continue
       const both = yield* exact({ ...center,
         [a.id]: (center[a.id] ?? 0) + x.step, [b.id]: (center[b.id] ?? 0) + y.step,
       }, true)
       const v = (both - base - x.delta - y.delta) / (x.step * y.step)
+      // 两项单加都无收益时，逐档分配无法起步。只给联合实测有收益的副词条增加共同起点。
+      if (bothFlat && v > 0 && a.group === '副词条' && b.group === '副词条') jointStarts.push([a, b])
       x.cross.set(b.id, v)
       y.cross.set(a.id, v)
     }
@@ -549,7 +572,7 @@ function* fitAffixModel(
     }
     return total
   }
-  return { gain, score }
+  return { gain, score, jointStarts }
 }
 function* solveSearch(
   input: AffixOptimizerInput,
@@ -560,6 +583,11 @@ function* solveSearch(
   const groupCaps = input.groupCaps ?? {}
   const capTaxes = input.entryCapTaxes ?? []
   const params = resolveAffixSearchParams(input)
+  const fine = usesFineSearch(params, false)
+  if (input.quickRefit) {
+    params.fitRounds = 1
+    params.polishPasses = 0
+  }
   const pricePerEval = workPricePerEval(ctx)
   const workBudget: number | null = resolveSearchWorkBudget(input)
   const { cost, allowed, freeRollGroups, fixedRolls, meetsRollLimits, bounds } = createAffixRollLimits(input)
@@ -672,6 +700,29 @@ function* solveSearch(
   if (!baselineState) throw new Error('搜索预算不足，未能验证词条数量限制。')
   baselineDamage = originalState.total
   phasesCompleted.push('基准')
+  // 追加与重新分配只在固定装备上枚举副词条。重建由外层统一判断所有套装的规模。
+  if (fine && !required.length && entries.every(e => e.group === '副词条')) {
+    const rows = smallRollSpace(entries, required, { fixedRolls, allowed },
+      exhaustiveEvaluationLimit(remainingWork(), pricePerEval))
+    if (rows) {
+      phase = 'verify'
+      for (const row of rows) {
+        yield* exact(row)
+        if (truncated) break
+      }
+      if (best && !truncated) {
+        phasesCompleted.push('穷举')
+        return {
+          rollsByEntryId: best.rolls, original: (reference ?? originalState).external,
+          state: best, baselineDamage, engineCalls, cacheHits, workUsed, workBudget,
+          truncated, phasesCompleted, exhaustive: ![...memo.values()].some(c => c.comparison?.rows.some(r => r.unknown)),
+          searchParams: params, fitRounds: 0, polishPasses: 0,
+          survivedRoutes: 0, expandedRoutes: rows.length, initialDropped: 0, initialFloorSaved: 0,
+          layerRatioDropped: 0, routeFloorSaved: 0, routeCapDropped: 0,
+        }
+      }
+    }
+  }
   phase = 'measure'
   const initialGain = new Map<string, number>()
   const changes = new Map<string, number[]>()
@@ -701,12 +752,14 @@ function* solveSearch(
   const deferred = truncated ? undefined : input.deferMainStats?.(initialGain)
   const layouts = new Map<string, AffixLibraryEntry[]>()
   const pool: AffixLibraryEntry[] = []
+  const protectCrit = fine && AFFIX_CRIT_FIELDS.every(field => eligible.some(e => criticalAffixField(e.target) === field))
   let floorSaved = 0
   for (const e of eligible) {
     if (deferred?.has(e.id)) continue
     const gain = initialGain.get(e.id) ?? 0
     const peers = eligible.filter(x => x.group === e.group).map(x => initialGain.get(x.id) ?? 0)
     const special = changes.get(e.id)?.some(delta => delta !== 0) || isDefenseZoneAffixTarget(e.target) || required.includes(e.group)
+      || (protectCrit && criticalAffixField(e.target))
       || /^(4号位|5号位|6号位|2件套)$/.test(e.group)
     if (!special && gain < Math.max(0, ...peers) * params.initialCandidateThreshold) {
       if (gain <= 0 || peers.filter(x => x > gain).length >= params.initialCandidateFloor) continue
@@ -753,7 +806,7 @@ function* solveSearch(
     const anchor = { ...center }
     // 同槽备选从共同空位测量，不允许在拟合样本中同时装备同槽两个主属性。
     for (const [, choices] of layouts) for (const e of choices) if (!fixedRolls[e.id]) delete anchor[e.id]
-    const model = yield* fitAffixModel(pool, anchor, fixedRolls, exact, () => truncated)
+    const model = yield* fitAffixModel(pool, anchor, fixedRolls, exact, () => truncated, protectCrit)
     if (truncated) break
     phase = 'predict'
     const predictions = new Map<string, { rolls: Rolls; distance: number; score: number }>()
@@ -804,6 +857,12 @@ function* solveSearch(
     // 高曲率属性的起步收益可能偏低，额外从其可用上限出发。
     const seed = { ...fixedRolls }
     for (const [, options] of combos) for (const e of options) if (center[e.id]) seed[e.id] = 1
+    for (const [a, b] of model.jointStarts) {
+      const first = Math.ceil(allowed(seed, a) / 2)
+      const row = { ...seed, [a.id]: (seed[a.id] ?? 0) + first }
+      const second = allowed(row, b)
+      if (first && second) allocate({ ...row, [b.id]: (row[b.id] ?? 0) + second })
+    }
     for (const e of variables) {
       const n = allowed(seed, e, cost(seed))
       if (n > 0) {
@@ -1026,6 +1085,7 @@ function toResult(input: AffixOptimizerInput, outcome: SearchOutcome): AffixOpti
 
   return {
     panels: { before: input.attributeBaseline?.external ?? outcome.original, after: state.external },
+    exhaustive: outcome.exhaustive,
     rollsByEntryId: outcome.rollsByEntryId,
     counts: state.counts,
     panelDeltas: state.panelDeltas,

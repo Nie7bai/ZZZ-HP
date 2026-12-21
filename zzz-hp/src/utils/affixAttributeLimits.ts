@@ -44,6 +44,14 @@ export function compareAttributes(limits: readonly AffixAttributeLimit[], origin
 }
 export type AttributeComparison = ReturnType<typeof compareAttributes>
 
+export function unsatisfiedLoadoutReason(result: {
+  comparison?: AttributeComparison; exhaustive?: boolean; truncated?: boolean
+}) {
+  if (result.comparison?.rows.some(row => row.unknown)) return '约束数据不足，无法判断是否达标'
+  if (result.exhaustive) return '已穷举，当前范围内没有满足全部限制的配装'
+  return '本次未找到满足全部限制的配装' + (result.truncated ? '，搜索未完成' : '')
+}
+
 type Rolls = Record<string, number>
 
 /** 换套后只拿单档变化试排一份分配。每步缩小总缺口，是否达标仍由实算决定。 */

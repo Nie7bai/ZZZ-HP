@@ -208,6 +208,12 @@ export function isDefenseZoneAffixTarget(target: string): boolean {
   return (AFFIX_DEFENSE_ZONE_FIELDS as readonly string[]).includes(field)
 }
 
+export const AFFIX_CRIT_FIELDS = ['critRate', 'critDmg'] as const
+export function criticalAffixField(target: string) {
+  const field = target.slice(target.indexOf(':') + 1)
+  return AFFIX_CRIT_FIELDS.find(key => key === field)
+}
+
 export const AFFIX_SUBSTAT_KEY_LABELS: Record<keyof AffixCounts, string> = substatLabels
 
 const AFFIX_STAT_KEYS = Object.keys(AFFIX_SUBSTAT_KEY_LABELS) as (keyof AffixCounts)[]

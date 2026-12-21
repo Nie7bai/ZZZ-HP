@@ -7,22 +7,27 @@ type Rolls = Record<string, number>
 type Allowance = (rolls: Rolls, entry: AffixLibraryEntry) => number
 type Pair = OptimalEvalContext['driveDiscSelection']
 
-/** 从允许选择的完整清单识别防御区套装。四件套同时获得本套的两件效果。 */
+/** 跟随套装实际属性识别候选，四件套同时获得本套的两件效果。 */
+export function setsAffecting(
+  discs: OptimalEvalContext['driveDiscs'], custom: AffixLibraryEntry[], matches: (target: string) => boolean,
+) {
+  const two = new Set(custom.filter(e => matches(e.target)).map(e => e.id))
+  const four = new Set<string>()
+  for (const disc of discs) {
+    const effects = collectEffectsFromPack({ effectBlocks: disc.twoPieceEffectBlocks, effects: disc.twoPieceEffects })
+    if (Object.entries(disc.twoPieceMods).some(([key, value]) => value && matches(key)) ||
+        effects.some(effect => matches(effect.stat))) two.add(disc.id)
+    if (collectEffectsFromPack(disc.fourPieceBuffs).some(effect => matches(effect.stat))) four.add(disc.id)
+  }
+  return { two, four: new Set([...two, ...four]) }
+}
+
 export function* defenseSetPairs(
   winner: Pair, discs: OptimalEvalContext['driveDiscs'], custom: AffixLibraryEntry[],
   fourIds: string[], twoIds: string[], rankedFours: string[], rankedTwos: string[],
 ) {
-  const defenseTwo = new Set(custom.filter(e => isDefenseZoneAffixTarget(e.target)).map(e => e.id))
-  const defenseFour = new Set<string>()
-  for (const disc of discs) {
-    const effects = collectEffectsFromPack({ effectBlocks: disc.twoPieceEffectBlocks, effects: disc.twoPieceEffects })
-    if (Object.entries(disc.twoPieceMods).some(([key, value]) => value && isDefenseZoneAffixTarget(key)) ||
-        effects.some(effect => isDefenseZoneAffixTarget(effect.stat))) defenseTwo.add(disc.id)
-    if (collectEffectsFromPack(disc.fourPieceBuffs).some(effect => isDefenseZoneAffixTarget(effect.stat))) {
-      defenseFour.add(disc.id)
-    }
-  }
-  const fours = fourIds.filter(id => defenseFour.has(id) || defenseTwo.has(id))
+  const { two: defenseTwo, four: defenseFour } = setsAffecting(discs, custom, isDefenseZoneAffixTarget)
+  const fours = fourIds.filter(id => defenseFour.has(id))
   const twos = twoIds.filter(id => defenseTwo.has(id))
   const { fourPieceDriveDiscId: bestFour, twoPieceDriveDiscId: bestTwo } = winner
   const regular = [...rankedTwos, ...twoIds].filter(id => !defenseTwo.has(id))

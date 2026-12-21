@@ -27,7 +27,7 @@ import {
   FIFTH_TRIAL_OPTIONS as DRIVE_DISC_SLOT_5_OPTIONS,
   type FifthChoice, type TrialMainStats,
 } from '@/utils/driveDiscBuild'
-import { attributeWarnings, compareAttributes, withConstraintEvents,
+import { attributeWarnings, compareAttributes, unsatisfiedLoadoutReason, withConstraintEvents,
   type AffixAttributeLimit, type AttributeComparison } from '@/utils/affixAttributeLimits'
 import { checkRollLimits, type AffixRollLimit, type RollLimitEditorState } from '@/utils/affixRollLimits'
 import { prepareFlowObjective, type AffixFlow } from '@/utils/affixFlowObjective'
@@ -2394,8 +2394,8 @@ function describeAttributes(result: { comparison?: AttributeComparison; warnings
     return `${label} ${values}（${state}）`
   }).join(' · ')
 }
-function verifiedResult<T extends { comparison?: AttributeComparison }>(result: T) {
-  if (result.comparison?.passed === false) throw new Error('本次未找到满足全部限制的配装。' + describeAttributes(result))
+function verifiedResult<T extends { comparison?: AttributeComparison; exhaustive?: boolean; truncated?: boolean }>(result: T) {
+  if (result.comparison?.passed === false) throw new Error(unsatisfiedLoadoutReason(result) + '。' + describeAttributes(result))
   return result
 }
 const theoryFour = ref('')
@@ -4062,13 +4062,19 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       :baseline="theoryResult.baseline" :damage="theoryResult.total" :score="theoryResult.flowScore">
                       <template #notice>
                         <p v-if="theoryResult.truncated" class="hint">预算内最佳，搜索未完成</p>
+                        <p v-else class="hint">{{ theoryResult.exhaustive ? '已穷举，当前范围内最优' : '本次搜索找到的最佳配装' }}</p>
                         <p v-if="!workspace" class="hint">{{ describeAttributes(theoryResult) }}</p>
                       </template>
                       <template #search v-if="theoryResult.searchStats">
-                        <p v-if="theoryResult.searchStats" class="hint">
+                        <p v-if="theoryResult.searchStats.enumerated" class="hint">
+                          检查 {{ theoryResult.searchStats.enumerated }} 种分配 ·
+                          局外属性不达标 {{ theoryResult.searchStats.screened }} 种
+                        </p>
+                        <p v-else class="hint">
                           套装优化 {{ theoryResult.searchStats.setRounds }} 轮 ·
                           交叉比较 {{ theoryResult.searchStats.crossPairs }} 组次 ·
                           试分配 {{ theoryResult.searchStats.refits }} 次 ·
+                          <template v-if="theoryResult.searchStats.jointRefits">其中联合补算 {{ theoryResult.searchStats.jointRefits }} 次 · </template>
                           累计精修 {{ theoryResult.searchStats.polishPasses }} 轮
                         </p>
                       </template>
