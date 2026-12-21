@@ -78,6 +78,8 @@
 
 ## 开发指南
 
+- [跨机器开发与业务数据库同步](./guides/database-sync.md) · 拉取、推送、差异确认和回退。
+
 - [招式参数采集与保护](./guides/skill-parameters.md)
 
 - [方案库目录身份、并发操作和恢复](./specs/scheme-pack.md#目录身份与并发操作)

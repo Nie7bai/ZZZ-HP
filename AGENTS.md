@@ -13,6 +13,8 @@
 
 ## 项目红线（动手前先看）
 
+- **拉取必须同步业务库**。按[跨机器开发与业务数据库同步](./docs/guides/database-sync.md)执行。即便没有新提交也要对库，推送前同样必须通过对账。未对齐、未执行或失败须明确告知，不能把 Git 成功当作数据同步成功。
+
 - **服务启停只有用户能做**：不自行启动 dev server（`npm run dev` / `vite` / `node src/app.js`），不 kill 进程，不改启动脚本 —— 除非当次明确要求。规则与事故记录见 `dev-docs/operations/dev-server-ops.md`。
 - **本地改动改完即 commit**：不必等指示、不必逐次汇报；一件事一个提交，保持每个提交可独立回滚。**push 分级：备份远端（Gitee）可自行判断、必要时推；权威仓库（GitHub）只在用户明确要求时推**。见 `.cursor/rules/git-workflow.mdc`。
 - **PR / 分支都要先问**：不私自开 PR、不私自合并 PR、不私自新建或删除（含远程）分支；需要时先提出需求、等用户确认。用户未指定顺序时按 PR 先后合并；合并前发现还有未合并的旧 PR，先告知用户由其判断。见 `.cursor/rules/git-workflow.mdc`。
