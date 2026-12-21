@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { upgradeSchemeFolder } from './scheme-file-upgrade.mjs'
@@ -138,6 +138,43 @@ try {
     assert.equal(source.affixCounts?.pen, 5, '旧槽位词条必须进入可编辑的角色面板')
     assert.deepEqual(source.affixDriveDiscMainStats, mains)
     assert.equal(restored.teamSlots[1].agentId, '')
+  }
+  const owners = join(input, 'owners')
+  mkdirSync(owners)
+  const data = file({ first, good: { ...entry('good', ''), slots: [] } }, [{ ...skill, agentId: 'removed-owner' }], [group])
+  writeFileSync(join(owners, 'owner.json'), JSON.stringify(data))
+  const ownersRun = await upgradeSchemeFolder({ input: owners, out: join(owners, 'out') })
+  const [ownerReport] = JSON.parse(readFileSync(ownersRun.report, 'utf8')).results
+  assert.deepEqual(ownerReport.converted.map(r => r.key), ['good'])
+  assert.match(JSON.stringify(ownerReport.failed), /removed-owner/)
+  assert.equal(ownerReport.failed[0].key, 'first')
+  assert.deepEqual(JSON.parse(readFileSync(join(owners, 'owner.json'), 'utf8')), data)
+  const archived = JSON.parse(readFileSync(join(owners, 'out', 'converted', 'owner.json'), 'utf8'))
+  const dependency = join(input, 'dependent-group')
+  mkdirSync(dependency)
+  const reliesOnGroup = { ...entry('uses', ''), slots: slots({ skillGroupId: group.id }) }
+  const orphan = { ...group, id: 'orphan', members: [{ skillId: 'gone', order: 0, count: 1 }] }
+  writeFileSync(join(dependency, 'a.json'), JSON.stringify(file({ good: { ...first, slots: [] }, reliesOnGroup }, [], [group, orphan])))
+  writeFileSync(join(dependency, 'b.json'), JSON.stringify(data))
+  const linked = await upgradeSchemeFolder({ input: dependency, out: join(dependency, 'out') })
+  const isolatedGroups = JSON.parse(readFileSync(join(dependency, 'out', 'converted', 'a.json'), 'utf8')).skillGroups
+  assert.deepEqual(isolatedGroups, [], '跨文件缺失和无效招式都不能留下悬空组')
+  const [aReport] = JSON.parse(readFileSync(linked.report, 'utf8')).results
+  assert.deepEqual(aReport.failed.filter(record => record.field === 'skillGroups').map(r => r.id).sort(), ['group', 'orphan'])
+  const oldNames = join(input, 'old-names')
+  mkdirSync(oldNames)
+  const invalidCount = entry('bad', 'old')
+  invalidCount.slots[0].flow[0].count = 'bad'
+  writeFileSync(join(oldNames, 'a.json'), JSON.stringify(file({ first, bad: invalidCount }, [{ ...skill, damageType: 'anomaly' }])))
+  writeFileSync(join(oldNames, 'b.json'), JSON.stringify(file({ first })))
+  const naming = await upgradeSchemeFolder({ input: oldNames, out: join(oldNames, 'out') })
+  const reports = JSON.parse(readFileSync(naming.report, 'utf8')).results
+  assert.deepEqual([archived.skillGroups.map(g => g.id), ...reports.map(r => r.converted.map(c => c.key))],
+    [[], ['first'], ['first']], JSON.stringify(reports))
+  assert.equal(reports[0].failed[0].key, 'bad')
+  for (const name of ['a.json', 'b.json']) {
+    const converted = JSON.parse(readFileSync(join(oldNames, 'out', 'converted', name), 'utf8'))
+    assert.equal(converted.customSkills[0].damageType, 'attributeAnomaly')
   }
 } finally {
   rmSync(input, { recursive: true, force: true })

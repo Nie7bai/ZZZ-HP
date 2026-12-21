@@ -5,12 +5,13 @@ import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { collectSchemeRefs, groupFingerprint } from '../src/utils/schemePack.ts'
-import { normalizeGroupSkillReferences } from '../../zzz-hp-backend/src/shared/skillFlowArchive.js'
+import { normalizeGroupSkillReferences, normalizeLegacyFlowSlots, normalizeFlowVariantArchive } from '../../zzz-hp-backend/src/shared/skillFlowArchive.js'
 import { normalizeSkillGroup } from '../src/utils/skillGroup.ts'
 import { allEditableSchemeSlots } from '../src/utils/skillFlowVariants.ts'
 import { affixInputsForAgent, normalizeBlankAffixCounts, schemeSlotPanels } from '../src/utils/agentPanelSources.ts'
 import { migrateAttributeAnomalyNamingDeep } from '../src/utils/attributeAnomalyMigration.ts'
-import { createEmptyAffixCounts, normalizeAffixDriveDiscMainStats, resetSchemeExcludedPanelFields } from '../src/types/calculatorPanel.ts'
+import { legacyFormulaBatch } from '../src/utils/legacySkillFormulas.ts'
+import { normalizeAffixDriveDiscMainStats, resetSchemeExcludedPanelFields } from '../src/types/calculatorPanel.ts'
 import { MULTI_FLOW_SCHEME_PACK_VERSION } from '../src/types/damageCalcHistory.ts'
 import { classifySkillDefinitionFormat, precheckSchemeConversion } from '../../zzz-hp-backend/scripts/skill-multiplier-offline-conversion.mjs'
 import { REPO_ROOT } from './_paths.mjs'
@@ -26,6 +27,7 @@ function readPack(text) {
     if (!Object.hasOwn(pack, field)) pack[field] = []
     if (!Array.isArray(pack[field]) || pack[field].some(item => typeof item?.id !== 'string' || !item.id.trim())) throw Error(field + ' 无效')
   }
+  pack.customSkills = migrateAttributeAnomalyNamingDeep(pack.customSkills)
   pack.skillGroups = normalizeGroupSkillReferences(pack.skillGroups)
   for (const group of pack.skillGroups) {
     const normalized = normalizeSkillGroup(group)
@@ -50,9 +52,13 @@ function donorIndex(files, field) {
   return index
 }
 
-function dependencies(entry, pack, sources) {
+function dependencies(entry, pack, sources, invalidSkills, reportedSkills) {
   const additions = []
   const errors = []
+  const archive = entry.flowVariants === undefined
+    ? normalizeLegacyFlowSlots(entry.slots) : normalizeFlowVariantArchive(entry.flowVariants)
+  const damaged = archive.variants.find(variant => variant.kind === 'isolated')
+  if (damaged) throw Error('存在隔离流程 ' + damaged.name + ' ' + damaged.reason)
   const { skillIds, groupIds } = collectSchemeRefs({ entry })
   const forcedCustom = new Set()
   const forcedPreset = new Set()
@@ -88,7 +94,16 @@ function dependencies(entry, pack, sources) {
   for (const id of skillIds) {
     const preset = sources.skills.get(id)
     if (!preset && forcedPreset.has(id)) errors.push({ field: 'preset', id, reason: '当前库缺少预设招式' })
-    else find('customSkills', id, !forcedCustom.has(id) && preset)
+    else {
+      const selected = find('customSkills', id, !forcedCustom.has(id) && preset)
+      if (!selected || selected === preset) continue
+      const reason = invalidSkills.get(id) ?? (pack.customSkills.includes(selected)
+        ? undefined : legacyFormulaBatch([selected], []).invalid.get(id))
+      if (reason) {
+        reportedSkills.add(id)
+        errors.push({ field: 'customSkills', id, reason })
+      }
+    }
   }
   return { additions, errors }
 }
@@ -127,7 +142,7 @@ function schemeStructure(pack) {
     const team = (entry.teamSlots ?? []).map(slot => {
       if (!slot?.agentId) return null
       const { affixCounts, affixDriveDiscMainStats } = affixInputsForAgent(entry.slotPanels, slot.agentId, slot)
-      const counts = affixCounts && normalizeBlankAffixCounts({ ...createEmptyAffixCounts(), ...affixCounts })
+      const counts = affixCounts && normalizeBlankAffixCounts(affixCounts)
       return [slot.agentId, counts && Object.entries(counts).sort(), affixDriveDiscMainStats &&
         normalizeAffixDriveDiscMainStats(affixDriveDiscMainStats)]
     })
@@ -142,7 +157,7 @@ async function roundTrip(pack, catalogue, mode) {
   const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'scheme-upgrade' })
   try {
     const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), {
-      mode, storage, presetGroupIds: catalogue.skillGroups.map(g => g.id),
+      mode, storage, presetGroups: catalogue.skillGroups, presetGroupIds: catalogue.skillGroups.map(g => g.id),
     })
     if (result.pendingSkillTargetCount) throw Error('有增益的招式条件待人工核对')
     if (result.missingSkillCount || result.missingGroupCount) throw Error('导入后仍有缺失的招式或技能组')
@@ -158,22 +173,39 @@ async function roundTrip(pack, catalogue, mode) {
 
 async function convertFile(pack, sources, catalogue, report) {
   const entries = []
+  const { invalid } = legacyFormulaBatch(pack.customSkills, pack.skillGroups)
+  const reported = new Set()
   for (const [key, entry] of Object.entries(pack.schemes)) {
     try {
-      const { additions, errors } = dependencies(entry, pack, sources)
+      const { additions, errors } = dependencies(entry, pack, sources, invalid, reported)
       if (errors.length) report.failed.push({ key, errors })
       else entries.push({ key, additions })
     } catch (error) { report.failed.push({ key, reason: error.message }) }
   }
+  // 健康定义照常随包保留。损坏的定义留在原文件，依赖它的方案按 ID 报告。
+  for (const [id, reason] of invalid) {
+    if (!reported.has(id)) report.failed.push({ field: 'customSkills', id, reason })
+  }
+  const validPack = { ...pack, customSkills: pack.customSkills.filter(skill => !invalid.has(skill.id.trim())) }
   async function convert(selected) {
-    const output = await roundTrip(preparePack(pack, selected, catalogue), catalogue, 'replace')
+    const candidate = preparePack(validPack, selected, catalogue)
+    // 以实际输出的定义为准，含本次通过校验的跨文件补缺，不把失败方案带来的悬空组留给本机同号招式。
+    const available = new Set([...sources.skills.keys(), ...candidate.customSkills.map(skill => skill.id.trim())])
+    const rejectedGroups = []
+    candidate.skillGroups = candidate.skillGroups.filter(group => {
+      const missing = group.members.map(member => member.skillId).filter(id => !available.has(id) || invalid.has(id))
+      if (!missing.length) return true
+      rejectedGroups.push({ field: 'skillGroups', id: group.id, reason: '成员招式无法转换：' + missing.join('、') })
+      return false
+    })
+    const output = await roundTrip(candidate, catalogue, 'replace')
     await roundTrip(output, catalogue, 'merge')
-    return output
+    return { output, rejectedGroups }
   }
   if (!entries.length) return
-  let output
+  let result
   try {
-    output = await convert(entries)
+    result = await convert(entries)
   } catch (error) {
     if (entries.length === 1) {
       report.failed.push({ key: entries[0].key, reason: error.message })
@@ -186,13 +218,14 @@ async function convertFile(pack, sources, catalogue, report) {
       catch (cause) { report.failed.push({ key: item.key, reason: cause.message }) }
     }
     if (!accepted.length) return
-    output = await convert(accepted)
+    result = await convert(accepted)
     entries.splice(0, entries.length, ...accepted)
   }
+  report.failed.push(...result.rejectedGroups)
   report.converted = entries.map(({ key, additions }) => ({
     key, restored: additions.map(({ field, id, from }) => ({ field, id, from })),
   }))
-  return output
+  return result.output
 }
 
 export async function upgradeSchemeFolder({ input, out }) {
