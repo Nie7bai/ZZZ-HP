@@ -228,6 +228,24 @@ export function slotsWithSharedPreparation(slots: SchemeSlot[], prepared: Shared
   return prepared.map((items, index) => ({ prepared: items, flow: slots[index]?.flow ?? [] }))
 }
 
+/** 资料后到时只补齐缺少的成员键，保留活动流程、未保存编辑和准备项 ID。 */
+export function refreshFlowMemberReferences(
+  archive: SkillFlowVariantArchive,
+  prepared: SharedPreparation,
+  findSkillGroup: (id: string) => import('@/types/calculator').SkillGroup | null | undefined,
+): void {
+  for (const variant of archive.variants) {
+    if (!isEditableFlow(variant)) continue
+    const slots = slotsWithSharedPreparation(variant.slots, prepared)
+    const normalized = normalizeSlotSkillReferences(slots, { findSkillGroup }) as SchemeSlot[]
+    normalized.forEach((slot, index) => {
+      if (slot.prepared !== prepared[index]) prepared[index] = slot.prepared
+      const live = variant.slots[index]
+      if (live && live.flow !== slot.flow) live.flow = slot.flow
+    })
+  }
+}
+
 export function flowArchiveForStorage(
   archive: SkillFlowVariantArchive, prepared: SharedPreparation,
 ): SkillFlowVariantArchive {

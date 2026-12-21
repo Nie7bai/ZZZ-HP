@@ -1102,7 +1102,12 @@ function clearLoadedScheme() {
 
 // ============ 导出 / 导入 ============
 function pendingImportHint(result: DamageCalcHistoryImportResult): string {
-  return result.pendingSkillTargetCount ? `。${result.pendingSkillTargetCount} 条增益的招式目标待补` : ''
+  const pending: string[] = []
+  if (result.pendingSkillTargetCount) pending.push(result.pendingSkillTargetCount + ' 条增益的招式目标待补')
+  if (result.missingSkillCount) pending.push('方案库有 ' + result.missingSkillCount + ' 处自建招式引用待补')
+  if (result.missingGroupCount) pending.push('方案库有 ' + result.missingGroupCount + ' 处技能组引用待补')
+  if (result.missingGroupCount || result.missingSkillCount) pending.push('请将原方案与对应的招式、技能组一起导入')
+  return pending.length ? '。' + pending.join('。') : ''
 }
 
 function formatImportResult(result: DamageCalcHistoryImportResult): string {
@@ -1116,11 +1121,7 @@ function formatImportResult(result: DamageCalcHistoryImportResult): string {
     return `已合并 ${result.added} 个方案${renameHint}；自建招式 +${result.customSkillCount}，技能组 +${result.customGroupCount}，招式换号 ${result.remappedSkills}${pendingHint}`
   }
   const legacyHint = result.legacyPack ? '（旧文件不含自建招式，流程可能显示招式已删除）' : ''
-  const miss: string[] = []
-  if (result.missingSkillCount) miss.push(`${result.missingSkillCount} 条招式已删除`)
-  if (result.missingGroupCount) miss.push(`${result.missingGroupCount} 个技能组已删除`)
-  const missHint = miss.length ? `；${miss.join(' / ')}` : ''
-  return `已覆盖导入 ${result.added} 个方案、${result.customSkillCount} 条自建招式、${result.customGroupCount} 个技能组${legacyHint}${missHint}${pendingHint}`
+  return `已覆盖导入 ${result.added} 个方案、${result.customSkillCount} 条自建招式、${result.customGroupCount} 个技能组${legacyHint}${pendingHint}`
 }
 
 function describePackFailure(error: unknown): string {

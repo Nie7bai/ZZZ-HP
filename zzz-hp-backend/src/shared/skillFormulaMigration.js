@@ -20,7 +20,7 @@ export function createLegacyFlowFormulaCheck({ customSkills, skillGroups, conver
   for (const group of normalizeGroupSkillReferences(Array.isArray(skillGroups) ? skillGroups : [])) {
     if (group?.id && Array.isArray(group.members)) members.set(skillReferenceId(group.id), group.members.map(item => item?.skillId))
   }
-  return (entry, label) => {
+  return (entry, label, groupIssue = (_id) => '') => {
     if (entry.flowVariants === undefined && entry.slots == null) return entry
     const legacy = entry.flowVariants === undefined
     const source = legacy ? normalizeLegacyFlowSlots(entry.slots) : normalizeFlowVariantArchive(entry.flowVariants)
@@ -35,12 +35,22 @@ export function createLegacyFlowFormulaCheck({ customSkills, skillGroups, conver
       }
       const slots = normalizeSlotSkillReferences(variant.slots)
       const reasons = []
-      if (checkFormulas) slots.forEach((slot, index) => {
+      // 先隔离损坏的流程，再检查可编辑流程。缺少组定义时无法验证旧公式，不能等补组后静默套用。
+      const checkedGroups = new Set()
+      slots.forEach((slot, index) => {
         const prepared = new Map((slot.prepared ?? []).map(item => [item.id, item]))
         const events = slot.flow ?? []
         events.forEach((row, line) => {
           const prep = prepared.get(row.preparedId)
           if (!prep) return
+          const groupId = prep.skillGroupId
+          if (groupId && !checkedGroups.has(groupId)) {
+            checkedGroups.add(groupId)
+            const issue = groupIssue(groupId)
+            if (issue) reasons.push(issue)
+            else if (checkFormulas && !members.has(groupId)) reasons.push('请同时提供技能组 ' + groupId + ' 以核对旧招式公式')
+          }
+          if (!checkFormulas) return
           const profession = professions.get(entry.teamSlots?.[index]?.agentId || row.ownerAgentId)
           const ids = prep.skillGroupId ? members.get(prep.skillGroupId) ?? [] : [prep.skillId]
           ids.forEach((id, member) => {

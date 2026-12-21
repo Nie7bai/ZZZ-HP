@@ -36,8 +36,8 @@ export function legacyFormulaBatch(raw: unknown, groups: unknown) {
   })
   const valid = records.flatMap(record => 'value' in record ? [record.value] : [])
   const check = createLegacyFlowFormulaCheck({ customSkills: raw, skillGroups: groups, converted, invalid, professions })
-  function upgrade<T extends SchemeFlowStorage>(entry: T, label: string): T {
-    return check(entry, label) as T
+  function upgrade<T extends SchemeFlowStorage>(entry: T, label: string, groupIssue?: (id: string) => string): T {
+    return check(entry, label, groupIssue) as T
   }
   function upgradeDraft<T extends SchemeFlowStorage>(draft: T, source?: SchemeFlowStorage): T {
     if (!invalid.size && !converted.size) return upgrade(draft, '草稿')

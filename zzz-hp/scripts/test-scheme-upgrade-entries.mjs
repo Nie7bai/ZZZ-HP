@@ -2,14 +2,15 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { bindVueFunctions } from './_vueSetupHarness.mjs'
 import { IDBFactory } from 'fake-indexeddb'
 import { upgradeSchemeFolder } from './scheme-file-upgrade.mjs'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { confirmCalculatorStorageMigration, CALCULATOR_LEGACY_STORAGE_KEYS as keys } from '../src/utils/calculatorStorageMigration.ts'
 import { importDamageCalcHistoryIntoStorage, useSharedSchemeIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { legacyFormulaBatch } from '../src/utils/legacySkillFormulas.ts'
-import { normalizeStoredFlows, splitSharedPreparation } from '../src/utils/skillFlowVariants.ts'
-import { ownRowOverride } from '../src/utils/flowBuffTable.ts'
+import { flowArchiveForStorage, normalizeStoredFlows, splitSharedPreparation, slotsWithSharedPreparation, refreshFlowMemberReferences } from '../src/utils/skillFlowVariants.ts'
+import { ownRowOverride, setFlowBuffEffectDisabled } from '../src/utils/flowBuffTable.ts'
 import { findMemberAgents } from '../src/utils/skillGroup.ts'
 import { rewriteScheme } from '../src/utils/schemePack.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
@@ -171,3 +172,152 @@ const restored = open()
 const local = (await restored.readScheme(saved.entry.id)).entry
 restored.close()
 assert.equal(local.flowVariants.variants[0].slots[0].flow[0].memberOverrides[0].memberKey, '0:own', '本机新建后重开')
+
+// 同页打开缺组方案，后续合并使定义出现。活动和后台流程均应与重新打开一致。
+const defs = { ...group('later', 'own'), members: [1, 3].map(order => ({ order, count: 2, skillId: 'own' })) }
+const lateFlow = id => {
+  const flow = variant(id, { skillGroupId: 'later', memberAgents: [{ skillId: 'own', triggerAgentId: 'yixuan' }] })
+  flow.slots[0].flow[0].memberOverrides = [
+    { skillId: 'own', count: 7, staggerPhase: 'stagger', buffOverrides: { disabledEffectIds: ['A'] } },
+    { skillId: 'own', memberKey: '3:own', count: 11, buffOverrides: { disabledEffectIds: ['B'] } },
+  ]
+  return flow
+}
+const incomplete = { ...entry, flowVariants: { activeId: 'first', variants: [lateFlow('first'), lateFlow('second')] } }
+const latePack = { ...pack, customSkills: [current], skillGroups: [], schemes: { [entry.id]: incomplete } }
+const load = (storage, pack, mode = 'merge') => importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { storage, mode })
+const later = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'late' })
+const initial = await load(later, latePack, 'replace')
+assert.equal(initial.missingGroupCount, 2)
+const existing = Object.values((await later.readFullSnapshot()).store.schemes)[0]
+const page = splitSharedPreparation(existing.flowVariants, () => null)
+const pageSlots = n => slotsWithSharedPreparation(page.archive.variants[n].slots, page.prepared)
+const edit = pageSlots(0)[0].flow[0]
+edit.memberOverrides[0].count = 8
+assert.deepEqual((await load(later, { ...latePack, schemes: {}, skillGroups: [defs] })).errors, [])
+const afterMerge = await later.readFullSnapshot()
+const findGroup = id => afterMerge.customGroups.find(g => g.id === id)
+refreshFlowMemberReferences(page.archive, page.prepared, findGroup)
+const actual = index => resolveFlow({
+  slots: pageSlots(index), teamSlots: existing.teamSlots, findSkillGroup: findGroup,
+  findSkill: id => afterMerge.customSkills.find(s => s.id === id),
+}).hits.map(h => [h.count, h.staggerPhase ?? null, h.buffOverride?.disabledEffectIds])
+assert.deepEqual(actual(0), [[8, 'stagger', ['A']], [11, null, ['B']]])
+setFlowBuffEffectDisabled({ entry: pageSlots(0)[0].flow[0], effectId: 'C', blockKey: 'C', siblingEffectIds: ['C'],
+  disabled: true, memberKey: '1:own', skillId: 'own' })
+assert.deepEqual(actual(0), [[8, 'stagger', ['A', 'C']], [11, null, ['B']]], '仅禁 C 不能丢掉既有编辑')
+assert.deepEqual(ownRowOverride(pageSlots(1)[0].flow[0], '1:own').disabledEffectIds, ['A'])
+assert.deepEqual(page.prepared[0][0].memberAgents.map(m => m.memberKey), ['1:own', '3:own'])
+later.close()
+
+for (const mode of ['merge', '共用']) {
+  const d = createCalculatorStorage({ factory: new IDBFactory(), databaseName: mode })
+  await load(d, { ...latePack, schemes: {}, skillGroups: [defs], customSkills: [{ ...current, baseMult: 888 }] }, 'replace')
+  const result = mode === 'merge' ? await load(d, latePack) :
+    await useSharedSchemeIntoStorage({ id: 's', name: entry.name, payload: incomplete, dependencies: latePack }, { storage: d })
+  assert.match(result.errors.join(''), /技能组.*later/, '不能把换号的招式绑到本机同号组')
+  assert.equal(Object.keys((await d.readFullSnapshot()).store.schemes).length, 0)
+  const good = { ...entry, id: 's:/健康', name: '健康', flowVariants: { activeId: 'good', variants: [variant('good', { skillId: 'own' })] } }
+  const result2 = await load(d, { ...latePack, schemes: { ...latePack.schemes, [good.id]: good } })
+  assert.deepEqual([result2.added, result2.quarantinedCount], [1, 1])
+  assert.equal(Object.values((await d.readFullSnapshot()).store.schemes)[0].name, '健康')
+  d.close()
+}
+for (const mode of ['merge', 'replace', '共用']) {
+  const d = createCalculatorStorage({ factory: new IDBFactory(), databaseName: mode })
+  await load(d, { ...pack, schemes: {}, skillGroups: [group('g', 'pub')], customSkills: [] }, 'replace')
+  const raw = { ...entry, flowVariants: { activeId: 'b', variants: [variants[1]] } }
+  const data = { ...pack, customSkills: [customSkills[0]], schemes: { [entry.id]: raw } }
+  delete data.skillGroups
+  const result = mode === '共用'
+    ? await useSharedSchemeIntoStorage({ id: 's', name: entry.name, payload: raw, dependencies: data }, { storage: d })
+    : await load(d, data, mode)
+  assert.deepEqual(result.errors, [])
+  const migrated = Object.values((await d.readFullSnapshot()).store.schemes)[0]
+  assert.match(migrated.flowVariants.variants[0].reason, /跨持有者公式冲突/, mode)
+  d.close()
+}
+
+const numericPack = { ...latePack, customSkills: [{ ...customSkills[0], id: '123' }],
+  skillGroups: [group('later', 123)] }
+for (const mode of modes) {
+  const { archive } = await reopenScheme(numericPack, mode)
+  assert.match(archive.variants[0].reason, /跨持有者公式冲突/, mode)
+}
+
+for (const type of ['damaged', 'late-collision', 'late-legacy']) {
+  const d = createCalculatorStorage({ factory: new IDBFactory(), databaseName: type })
+  const prior = type === 'late-legacy' ? [] : [{ ...current, baseMult: 888 }]
+  await load(d, { ...latePack, schemes: {}, customSkills: prior, skillGroups: type === 'damaged' ? [defs] : [] }, 'replace')
+  const missing = lateFlow('unknown')
+  const keep = variant('keep', { skillId: 'own' })
+  if (type === 'damaged') missing.slots[0].flow[0].count = 'bad'
+  const owner = type === 'late-legacy' ? [{ ...current, agentId: '', damageType: 'direct' }] : [current]
+  const data = { ...latePack, customSkills: owner, schemes: { [entry.id]: { ...entry, flowVariants: {
+    activeId: 'unknown', variants: [missing, ...(type === 'late-legacy' ? [] : [keep])],
+  } } } }
+  const result = await load(d, data)
+  if (type !== 'damaged') await load(d, { ...latePack, schemes: {}, customSkills: [], skillGroups: [defs] })
+  const stored = Object.values((await d.readFullSnapshot()).store.schemes)[0]
+  if (type !== 'late-legacy') {
+    assert.equal(result.added, 1, type + ' 不能隔离健康流程')
+    assert.equal(stored.flowVariants.activeId, 'keep')
+    assert.equal(stored.flowVariants.variants[0].kind, 'isolated')
+    assert.equal(stored.flowVariants.variants[1].kind, 'editable')
+  } else {
+    assert.ok(result.quarantinedCount || stored.flowVariants.activeId === null, '无定义时不能提前放行未知公式')
+  }
+  d.close()
+}
+
+// 真实保存结构会让每套流程携带全部准备项，只有使用冲突组的流程应被隔离。
+for (const conflict of ['换号', '旧公式']) {
+  const d = createCalculatorStorage({ factory: new IDBFactory(), databaseName: conflict })
+  const base = conflict === '换号' ? [{ ...current, baseMult: 888 }] : []
+  await load(d, { ...latePack, schemes: {}, customSkills: base }, 'replace')
+  const safe = variant('safe', { skillId: 'own' })
+  const bad = lateFlow('bad')
+  const shared = splitSharedPreparation({ activeId: 'bad', variants: [safe, bad] }, () => null)
+  const flowVariants = flowArchiveForStorage(shared.archive, shared.prepared)
+  assert.equal(flowVariants.variants[0].slots[0].prepared.length, 2)
+  const result = await load(d, { ...latePack, schemes: { [entry.id]: { ...entry, flowVariants } },
+    customSkills: conflict === '换号' ? [current] : [current, customSkills[0]] })
+  assert.equal(result.added, 1, conflict)
+  const stored = Object.values((await d.readFullSnapshot()).store.schemes)[0]
+  assert.equal(stored.flowVariants.activeId, 'safe', conflict)
+  assert.deepEqual(stored.flowVariants.variants.map(v => v.kind), ['editable', 'isolated'])
+  d.close()
+}
+
+// 本机尚未补齐的旧引用不能被已改号的组占用。原包重新合并时保留新旧两套独立记录。
+for (const remap of [true, false]) {
+  const d = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'reverse-' + remap })
+  const prior = [{ ...current, baseMult: remap ? 888 : 123 }]
+  const seed = { ...latePack, customSkills: prior, skillGroups: [{ ...defs, id: 'other' }] }
+  await load(d, seed, 'replace')
+  const extra = { ...latePack, skillGroups: [defs], schemes: {} }
+  const second = await load(d, extra)
+  assert.deepEqual(second.errors, [])
+  assert.equal(second.missingGroupCount, remap ? 2 : 0, '不能把已换号组占用到先前未绑定的 ID 上')
+  const formMessage = { value: '' }
+  const { applyPackOutcome } = bindVueFunctions(
+    new URL('../src/components/calculator/DamageCalcHistorySection.vue', import.meta.url),
+    ['applyPackOutcome', 'formatImportResult', 'pendingImportHint'], { formMessage, libraryTab: { value: 'mine' } },
+  )
+  for (const kind of ['import', 'shared']) {
+    applyPackOutcome({ kind, ok: true, report: second }, kind)
+    assert.equal(formMessage.value.includes('2 处技能组引用待补'), remap, kind + ' 缺组时说明仍需补齐')
+  }
+  const third = await load(d, { ...latePack, skillGroups: [defs] })
+  assert.deepEqual(third.errors, [])
+  const snapshot = await d.readFullSnapshot()
+  const lookup = id => snapshot.customGroups.find(g => g.id === id)
+  assert.equal(!!lookup('later'), !remap)
+  const target = Object.values(snapshot.store.schemes).find(e => lookup(e.flowVariants.variants[0].slots[0].prepared[0].skillGroupId))
+  const active = splitSharedPreparation(target.flowVariants, lookup)
+  const hits = resolveFlow({ slots: slotsWithSharedPreparation(active.archive.variants[0].slots, active.prepared),
+    teamSlots: entry.teamSlots, findSkillGroup: lookup, findSkill: id => snapshot.customSkills.find(s => s.id === id) }).hits
+  assert.deepEqual(hits.map(h => [h.skill.baseMult, h.count, h.buffOverride?.disabledEffectIds]),
+    [[123, 7, ['A']], [123, 11, ['B']]])
+  d.close()
+}

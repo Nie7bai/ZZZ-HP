@@ -301,6 +301,7 @@ function rewriteGroupMembers(group: SkillGroup, skillIdMap: Record<string, strin
 export function mergeCustomGroups(input: {
   local: SkillGroup[]
   incoming: SkillGroup[]
+  referencedGroupIds?: Set<string>
   skillIdMap: Record<string, string>
   presetIds: Set<string>
 }): { groups: SkillGroup[]; idMap: Record<string, string>; added: number; remapped: number } {
@@ -324,11 +325,14 @@ export function mergeCustomGroups(input: {
     const group = rewriteGroupMembers(raw, input.skillIdMap)
     const fp = groupFingerprint(group)
     const existingFpId = byFp.get(fp)
-    if (existingFpId) {
+    // 缺组的旧方案只认原成员 ID。换号组必须另存，旧方案仍提示缺组，避免静默丢掉逐段覆盖。
+    const requestedByLocal = !used.has(incomingId) && input.referencedGroupIds?.has(incomingId)
+    const memberChanged = requestedByLocal && raw.members.some((member, i) => member.skillId !== group.members[i]?.skillId)
+    if (existingFpId && (!requestedByLocal || memberChanged)) {
       idMap[incomingId] = existingFpId
       continue
     }
-    if (byId.has(incomingId) || used.has(incomingId)) {
+    if (byId.has(incomingId) || used.has(incomingId) || memberChanged) {
       const newId = mintGroupId(group.agentId, used)
       const written = { ...group, id: newId, source: 'custom' as const }
       next.push(written)

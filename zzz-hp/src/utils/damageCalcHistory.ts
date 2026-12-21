@@ -35,6 +35,7 @@ import {
   applyOwnerGroupMap,
   buildExportedSkillGroups,
   collectExportWarnings,
+  collectSchemeRefs,
   countMissingCustomRefs,
   dedupeIncomingCustomSkills,
   groupsForCustomStore,
@@ -924,10 +925,10 @@ type CustomSkillList = Skill[]
 
 interface ReplacedStorePreparationInput {
   store: SchemeStore
-  customRaw: unknown
+  incomingSkills: Skill[]
   legacyPack: boolean
   requestedId: string | null | undefined
-  groupRaw: unknown
+  incomingGroups: SkillGroup[]
   hasGroups: boolean
   presetGroupIds: Set<string>
   /** 本机现有技能组；覆盖包不带 skillGroups 时沿用这份 */
@@ -951,12 +952,10 @@ interface ReplacedStorePreparation {
 function prepareReplacedStore(
   input: ReplacedStorePreparationInput,
 ): ReplacedStorePreparation | { error: DamageCalcHistoryImportResult } {
-  const incoming = readImportedSkills(input.customRaw)
-  if ('error' in incoming) return { error: emptyImportResult([incoming.error]) }
   // 先校验完整自建招式批次，任何写入（方案、组、草稿、招式）都在校验通过之后。
   let skills: CustomSkillList
   try {
-    skills = normalizeCustomSkillBatchForWrite(incoming.skills)
+    skills = normalizeCustomSkillBatchForWrite(input.incomingSkills)
   } catch (error) {
     if (error instanceof CustomSkillValidationError) {
       return {
@@ -967,14 +966,9 @@ function prepareReplacedStore(
     }
     throw error
   }
-  let groups: SkillGroup[] = input.readLocalGroups()
-  if (input.hasGroups) {
-    const parsedGroups = parseSkillGroupList(input.groupRaw)
-    if (parsedGroups == null) {
-      return { error: emptyImportResult(['技能组数据格式错误，未改动本机数据']) }
-    }
-    groups = groupsForCustomStore(parsedGroups, input.presetGroupIds)
-  }
+  const groups = input.hasGroups
+    ? groupsForCustomStore(input.incomingGroups, input.presetGroupIds)
+    : input.readLocalGroups()
   const store = input.store
   ensureOrders(store)
   store.version = SCHEME_STORE_VERSION
@@ -1095,6 +1089,7 @@ export async function exportDamageCalcHistoryFromStorage(
 export interface ImportDamageCalcHistoryOptions {
   mode?: SchemePackImportMode
   presetGroupIds?: Iterable<string>
+  presetGroups?: SkillGroup[]
 }
 
 function readImportedSkills(
@@ -1134,12 +1129,13 @@ function countPendingSchemeSkillTargets(schemes: Record<string, DamageCalcHistor
 
 interface MergedPackPreparationInput {
   localStore: SchemeStore
+  localDraft: CalculatorStorageSnapshot['draft']
   currentSchemeId: string | null
-  data: Partial<DamageCalcHistoryExport>
+  incomingGroups: SkillGroup[]
   incomingSchemes: Record<string, DamageCalcHistoryEntry>
   incomingDirs: Record<string, SchemeFolderMeta>
   presetGroupIds: Set<string>
-  localSkills: CustomSkillList
+  skillMerge: ReturnType<typeof mergeCustomSkills>
   localGroups: SkillGroup[]
 }
 
@@ -1159,16 +1155,13 @@ interface MergedCatalogPreparation {
 function prepareMergedCatalog(
   input: MergedPackPreparationInput,
 ): MergedCatalogPreparation | { error: DamageCalcHistoryImportResult } {
-  const incoming = readImportedSkills(input.data.customSkills)
-  if ('error' in incoming) return { error: emptyImportResult([incoming.error], 'merge') }
-  const incomingGroups = parseSkillGroupList(input.data.skillGroups)
-  if (incomingGroups == null) {
-    return { error: emptyImportResult(['技能组数据格式错误，未改动本机数据'], 'merge') }
-  }
-  const skillMerge = mergeCustomSkills(input.localSkills, incoming.skills)
+  const { skillMerge } = input
   const groupMerge = mergeCustomGroups({
     local: input.localGroups,
-    incoming: incomingGroups,
+    incoming: input.incomingGroups,
+    referencedGroupIds: collectSchemeRefs(input.localDraft
+      ? { ...input.localStore.schemes, draft: input.localDraft }
+      : input.localStore.schemes).groupIds,
     skillIdMap: skillMerge.idMap,
     presetIds: input.presetGroupIds,
   })
@@ -1377,7 +1370,7 @@ function v4BatchHasMutations(changes: CalculatorV4BatchCommitInput): boolean {
 }
 
 interface ParsedImportPack {
-  data: Partial<DamageCalcHistoryExport>
+  incomingGroups: SkillGroup[]
   schemes: Record<string, DamageCalcHistoryEntry>
   dirs: Record<string, SchemeFolderMeta>
   legacyPack: boolean
@@ -1403,6 +1396,7 @@ function schemePackFormatError(data: Record<string, unknown>): string | undefine
 
 function parseImportPackData(
   parsed: unknown,
+  incomingGroups: SkillGroup[],
   mode: SchemePackImportMode,
 ): ParsedImportPack | { error: DamageCalcHistoryImportResult } {
   if (containsRetiredSkillData(parsed)) {
@@ -1412,7 +1406,7 @@ function parseImportPackData(
   if (Array.isArray(parsed)) {
     const migrated = migrateFromLegacyArray(parsed)
     return {
-      data: {},
+      incomingGroups,
       schemes: migrated.schemes,
       dirs: migrated.dirs,
       legacyPack: true,
@@ -1443,7 +1437,7 @@ function parseImportPackData(
   }
 
   return {
-    data,
+    incomingGroups,
     schemes: incomingSchemes,
     dirs: incomingDirs,
     legacyPack: !Object.prototype.hasOwnProperty.call(data, 'customSkills'),
@@ -1509,7 +1503,10 @@ interface RejectedImportScheme {
 function parseIndexedDbImportPack(
   json: string,
   mode: SchemePackImportMode,
-): (ParsedImportPack & { rejected: RejectedImportScheme[]; original: Record<string, unknown> }) |
+  snapshot: CalculatorStorageSnapshot,
+  presetGroups: SkillGroup[] = [],
+): (ParsedImportPack & { rejected: RejectedImportScheme[]; original: Record<string, unknown>
+  incomingSkills: Skill[]; skillMerge?: ReturnType<typeof mergeCustomSkills> }) |
   { error: DamageCalcHistoryImportResult } {
   let root: unknown
   try {
@@ -1529,7 +1526,28 @@ function parseIndexedDbImportPack(
     return { error: emptyImportResult(['文件目录结构损坏，未改动本机数据'], mode) }
   }
   const rejected: RejectedImportScheme[] = []
-  const formulas = legacyFormulaBatch(migrateAttributeAnomalyNamingDeep(original.customSkills), original.skillGroups)
+  // 先确定最终会使用的组，再按同一份定义核对旧公式、换号和存储。
+  const supplied = parseSkillGroupList(migrateAttributeAnomalyNamingDeep(original.skillGroups))
+  if (!supplied) return { error: emptyImportResult(['技能组数据格式错误，未改动本机数据'], mode) }
+  const useLocal = mode === 'merge' || !Object.hasOwn(original, 'skillGroups')
+  const groups = new Map((useLocal ? snapshot.customGroups : []).map(group => [group.id, group]))
+  for (const group of supplied) groups.set(group.id, group)
+  for (const group of presetGroups) groups.set(group.id, group)
+  const formulas = legacyFormulaBatch(migrateAttributeAnomalyNamingDeep(original.customSkills), [...groups.values()])
+  const incoming = readImportedSkills(Array.isArray(original.customSkills) ? formulas.valid : original.customSkills)
+  if ('error' in incoming) return { error: emptyImportResult([incoming.error], mode) }
+  const skillMerge = mode === 'merge' ? mergeCustomSkills(snapshot.customSkills, incoming.skills) : undefined
+  const groupConflicts = new Set<string>()
+  if (skillMerge?.remapped) {
+    const rewritable = new Set(supplied.map(g => g.id))
+    for (const group of presetGroups) rewritable.delete(group.id)
+    for (const group of groups.values()) {
+      if (rewritable.has(group.id)) continue
+      if (group.members.some(({ skillId }) => skillMerge.idMap[skillId] && skillMerge.idMap[skillId] !== skillId)) {
+        groupConflicts.add(group.id)
+      }
+    }
+  }
   for (const [id, message] of formulas.invalid) {
     rejected.push({ sourceKey: message, raw: { id, customSkills: original.customSkills }, reason: 'invalid-record' })
   }
@@ -1548,7 +1566,19 @@ function parseIndexedDbImportPack(
       continue
     }
     try {
-      const entry = formulas.upgrade(migrateAttributeAnomalyNamingDeep(candidate) as DamageCalcHistoryEntry, sourceKey)
+      let conflict = ''
+      const entry = formulas.upgrade(
+        migrateAttributeAnomalyNamingDeep(candidate) as DamageCalcHistoryEntry, sourceKey,
+        (id) => {
+          if (!groupConflicts.has(id) && (!skillMerge?.remapped || groups.has(id))) return ''
+          conflict ||= id
+          return '请同时提供技能组 ' + id + ' 以核对换号后的招式'
+        },
+      )
+      if (conflict && !entry.flowVariants?.variants.some(variant => variant.kind === 'editable')) {
+        rejected.push({ sourceKey: sourceKey + ' 技能组 ' + conflict, raw, reason: 'skill-group-conflict' })
+        continue
+      }
       if (legacy) {
         if (!Object.keys(migrateFromLegacyArray([entry]).schemes).length) {
           rejected.push({ sourceKey, raw, reason: 'invalid-record' })
@@ -1578,9 +1608,9 @@ function parseIndexedDbImportPack(
     ...(Array.isArray(original.customSkills) ? { customSkills: formulas.valid } : {}),
     ...(legacy ? { entries: legacyEntries, schemes: undefined } : { schemes: Object.fromEntries(modernEntries) }),
   }
-  const parsed = parseImportPackData(migrateAttributeAnomalyNamingDeep(filtered), mode)
+  const parsed = parseImportPackData(filtered, supplied, mode)
   if ('error' in parsed) return parsed
-  return { ...parsed, sourceSchemeCount: entries.length, rejected, original }
+  return { ...parsed, sourceSchemeCount: entries.length, rejected, original, incomingSkills: incoming.skills, skillMerge }
 }
 
 function quarantineRecordsForImport(
@@ -1623,17 +1653,18 @@ export async function importDamageCalcHistoryIntoStorage(
   const presetGroupIds = new Set(
     [...(options.presetGroupIds ?? [])].map((id) => String(id).trim()).filter(Boolean),
   )
-  const parsed = parseIndexedDbImportPack(json, mode)
-  if ('error' in parsed) return parsed.error
-
   const storage = options.storage ?? getDefaultCalculatorStorage()
   const snapshot = await storage.readFullSnapshot()
+  const parsed = parseIndexedDbImportPack(json, mode, snapshot, options.presetGroups)
+  if ('error' in parsed) return parsed.error
   const quarantine = quarantineRecordsForImport(parsed, snapshot)
   const quarantinedCount = quarantine.length || undefined
   if (quarantine.length && Object.keys(parsed.schemes).length === 0) {
     const expected = packExpectedVersions(snapshot, options.expected, mode)
     await storage.commitSchemeIdentityBatchV4({ quarantine, expected })
-    const detail = parsed.rejected.every(({ reason }) => reason === 'retired-skill-data')
+    const conflict = parsed.rejected.find(item => item.reason === 'skill-group-conflict')
+    const detail = conflict ? '；' + conflict.sourceKey + ' ' + schemeQuarantineReasonLabel(conflict.reason)
+      : parsed.rejected.every(({ reason }) => reason === 'retired-skill-data')
       ? `；${RETIRED_SKILL_DATA_MESSAGE}` : ''
     return {
       ...emptyImportResult([`文件中没有可用方案，原方案库和草稿未改动${detail}`], mode),
@@ -1641,15 +1672,16 @@ export async function importDamageCalcHistoryIntoStorage(
     }
   }
 
-  if (mode === 'merge') {
+  if (parsed.skillMerge) {
     const prepared = prepareMergedPackV4({
       localStore: snapshot.store,
+      localDraft: snapshot.draft,
       currentSchemeId: snapshot.currentSchemeId,
-      data: parsed.data,
+      incomingGroups: parsed.incomingGroups,
       incomingSchemes: parsed.schemes,
       incomingDirs: parsed.dirs,
       presetGroupIds,
-      localSkills: snapshot.customSkills,
+      skillMerge: parsed.skillMerge,
       localGroups: snapshot.customGroups,
     })
     if ('error' in prepared) return prepared.error
@@ -1673,10 +1705,10 @@ export async function importDamageCalcHistoryIntoStorage(
   }
   const prepared = prepareReplacedStore({
     store: next,
-    customRaw: parsed.legacyPack ? [] : parsed.data.customSkills,
+    incomingSkills: parsed.incomingSkills,
     legacyPack: parsed.legacyPack,
     requestedId: parsed.currentId,
-    groupRaw: parsed.data.skillGroups,
+    incomingGroups: parsed.incomingGroups,
     hasGroups: parsed.hasGroups,
     presetGroupIds,
     readLocalGroups: () => snapshot.customGroups,
@@ -1741,6 +1773,7 @@ export async function importDamageCalcHistoryIntoStorage(
 async function useSharedSchemeIntoStorageV4(input: {
   preset: SharedSchemePackInput
   pack: ParsedImportPack
+  skillMerge: ReturnType<typeof mergeCustomSkills>
   storage: CalculatorStorage
   snapshot: CalculatorStorageSnapshot
   presetGroupIds: Set<string>
@@ -1749,12 +1782,13 @@ async function useSharedSchemeIntoStorageV4(input: {
   const { preset, pack, storage, snapshot, presetGroupIds, options } = input
   const prepared = prepareMergedPackV4({
     localStore: snapshot.store,
+    localDraft: snapshot.draft,
     currentSchemeId: snapshot.currentSchemeId,
-    data: pack.data,
+    incomingGroups: pack.incomingGroups,
     incomingSchemes: pack.schemes,
     incomingDirs: pack.dirs,
     presetGroupIds,
-    localSkills: snapshot.customSkills,
+    skillMerge: input.skillMerge,
     localGroups: snapshot.customGroups,
   })
   if ('error' in prepared) {
@@ -1810,6 +1844,7 @@ async function useSharedSchemeIntoStorageV4(input: {
 export interface DamageCalcHistorySharedSchemeOptions {
   storage?: CalculatorStorage
   presetGroupIds?: Iterable<string>
+  presetGroups?: SkillGroup[]
   /** 页面冲突后按用户看到的版本明确重试 */
   expected?: ExpectedStorageVersions
 }
@@ -1831,15 +1866,17 @@ export async function useSharedSchemeIntoStorage(
     [...(options.presetGroupIds ?? [])].map((id) => String(id).trim()).filter(Boolean),
   )
   // 共用方案来自 Vue 响应式列表；沿用原导入路径的 JSON 边界，去掉嵌套代理后再交给 IndexedDB。
-  const pack = parseIndexedDbImportPack(JSON.stringify(buildSharedSchemePack(preset)), 'merge')
+  const storage = options.storage ?? getDefaultCalculatorStorage()
+  const snapshot = await storage.readFullSnapshot()
+  const pack = parseIndexedDbImportPack(JSON.stringify(buildSharedSchemePack(preset)), 'merge', snapshot, options.presetGroups)
   if ('error' in pack) return { ...pack.error, reusedExisting: false }
   if (pack.rejected.length) {
     const errors = pack.rejected.map(row => row.sourceKey + ' ' + schemeQuarantineReasonLabel(row.reason))
     return { ...emptyImportResult(errors, 'merge'), reusedExisting: false }
   }
-  const storage = options.storage ?? getDefaultCalculatorStorage()
-  const snapshot = await storage.readFullSnapshot()
+  if (!pack.skillMerge) throw new Error('共用方案缺少合并结果')
   return useSharedSchemeIntoStorageV4({
+    skillMerge: pack.skillMerge,
     preset, pack, storage, snapshot, presetGroupIds, options,
   })
 }

@@ -31,7 +31,7 @@ import SkillFlowSection from '@/components/calculator/SkillFlowSection.vue'
 import SkillFlowVariantControls from '@/components/calculator/SkillFlowVariantControls.vue'
 import {
   activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile, inheritMissingDraftFlows, isEditableFlow,
-  flowArchiveForStorage, normalizeFlowVariantArchive, normalizeLegacyFlowSlots, slotsWithSharedPreparation, splitSharedPreparation,
+  flowArchiveForStorage, normalizeFlowVariantArchive, normalizeLegacyFlowSlots, slotsWithSharedPreparation, splitSharedPreparation, refreshFlowMemberReferences,
   uniqueFlowName, type IsolatedSkillFlowVariant, type SharedPreparation,
 } from '@/utils/skillFlowVariants'
 import type { FlowBlankRow, SkillFlowVariantArchive } from '@/types/damageCalcHistory'
@@ -326,6 +326,9 @@ const skillTalentLevelsByAgent = reactive<Record<string, SkillTalentLevels>>({})
 const extraGains = ref<ExtraBuffGain[]>([])
 const flowArchive = ref<SkillFlowVariantArchive>(normalizeLegacyFlowSlots(undefined))
 const flowPreparation = ref<SharedPreparation>([[], [], []])
+watch(() => calculatorBuffStore.skillGroups, () => {
+  refreshFlowMemberReferences(flowArchive.value, flowPreparation.value, id => calculatorBuffStore.findSkillGroup(id))
+})
 const currentFlow = computed(() => activeFlowVariant(flowArchive.value))
 function setFlowBlankRows(rows: FlowBlankRow[]) {
   const variant = currentFlow.value
@@ -2898,10 +2901,9 @@ async function retrySchemeSaveConflict(): Promise<SchemeSaveOutcome> {
 }
 
 /** 导入 / 共用方案时用于识别预设自建组，交给数据层保持既有重映射口径 */
-function presetGroupIdsForPack(): string[] {
-  return calculatorBuffStore.skillGroups
-    .filter((item) => !isCustomSkillGroup(item))
-    .map((item) => item.id)
+function presetGroupsForPack() {
+  const presetGroups = calculatorBuffStore.skillGroups.filter(item => !isCustomSkillGroup(item))
+  return { presetGroups, presetGroupIds: presetGroups.map(item => item.id) }
 }
 
 /** 页面所见版本：目录快照版本 + 最近一次成功落盘的草稿版本 */
@@ -3108,7 +3110,7 @@ async function executeSchemePackAction(
     if (action.kind === 'import') {
       const report = await importDamageCalcHistoryIntoStorage(action.json ?? '', {
         mode: action.mode,
-        presetGroupIds: presetGroupIdsForPack(),
+        ...presetGroupsForPack(),
         expected,
       })
       if (report.errors.length) {
@@ -3121,7 +3123,7 @@ async function executeSchemePackAction(
       committedSchemePack.value = { outcome: { ok: true, report, kind: 'import' }, restoreTarget: action.mode !== 'merge' }
     } else {
       const report = await useSharedSchemeIntoStorage(action.preset as SharedSchemeDoc, {
-        presetGroupIds: presetGroupIdsForPack(),
+        ...presetGroupsForPack(),
         expected,
       })
       const outcome = {
