@@ -73,7 +73,7 @@ const categories: [string, string, string[]][] = [
   ['anomalyClass', '异常类伤害', ['anomalyDmg', 'attributeAnomalyCritRate', 'attributeAnomalyCritDmg']],
   ['anomaly', '属性异常', ['attributeAnomalyDmgBonus', 'attributeAnomalyMult', 'attributeAnomalyMultFactor', 'anomalyDuration']],
   ['anomalyRelease', '异放', ['anomalyReleaseDmgBonus', 'anomalyReleaseCritRate', 'anomalyReleaseCritDmg', 'anomalyReleaseMult', 'anomalyReleaseMultFactor']],
-  ['disorder', '紊乱', ['disorderDmgBonus', 'disorderCritRate', 'disorderCritDmg', 'disorderBaseMult', 'disorderBaseMultFactor', 'disorderCompMult', 'disorderStaggerFloor']],
+  ['disorder', '紊乱', ['disorderDmgBonus', 'disorderCritRate', 'disorderCritDmg', 'disorderBaseMult', 'disorderBaseMultFactor', 'custom:disorderSkillCorrectionBonus', 'disorderCompMult', 'disorderStaggerFloor']],
   ['turbulence', '乱流', ['turbulenceDmgBonus', 'turbulenceCritRate', 'turbulenceCritDmg', 'turbulenceBaseMult', 'turbulenceBaseMultFactor', 'turbulenceCompMult']],
   ['radiance', '耀变', ['radianceDmgBonus', 'radianceCritRate', 'radianceCritDmg', 'radianceMult', 'radianceMultFactor']],
   ['profession', '职业专属', ['pierce', 'pierceDmgBonus', 'sharpenDmgBonus', 'sharpenCritDmgBonus', 'imbueDmgBonus']],

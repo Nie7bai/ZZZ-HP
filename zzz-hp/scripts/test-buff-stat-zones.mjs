@@ -1,6 +1,6 @@
 import { damageZoneRegistry } from '@shared/damageZoneRegistry.js'
 /**
- * 管理侧乘区目录：69 项 / 3 类 / 类型约束。
+ * 管理侧乘区目录与类型约束。
  * 运行：npx vite-node scripts/test-buff-stat-zones.mjs
  */
 import {
@@ -31,8 +31,8 @@ function check(name, ok, detail = '') {
   }
 }
 
-console.log('\n[1] 63 项，覆盖全部 74 个字段')
-check('共 69 个乘区选项', BUFF_STAT_ZONES.length === 69, `${BUFF_STAT_ZONES.length}`)
+console.log('\n[1] 目录覆盖全部登记字段')
+check('共 70 个乘区选项', BUFF_STAT_ZONES.length === 70, `${BUFF_STAT_ZONES.length}`)
 const covered = new Set()
 for (const zone of BUFF_STAT_ZONES) {
   if (zone.stat) covered.add(zone.stat)
@@ -98,7 +98,15 @@ check(
 console.log('\n[4] 类3 都可选；不改字段')
 const class3 = BUFF_STAT_ZONES.filter((zone) => zone.tier === 3)
 check('冲击力按百分比录入', findBuffStatZoneById('zone:impactPercent')?.label === '冲击力%')
-check('类3 共 62 项', class3.length === 62, `${class3.length}`)
+check('类3 共 63 项', class3.length === 63, `${class3.length}`)
+const disorderCorrection = 'custom:disorderSkillCorrectionBonus'
+check(
+  '紊乱招式修正加值按百分比录入，仅作为紊乱倍率区的输入',
+  buffStatZoneOf(disorderCorrection)?.tier === 3 &&
+    buffStatDisplayLabel(disorderCorrection) === '紊乱招式修正加值%' &&
+    damageZoneRegistry.nodes.disorderZone.inputs.skillCorrectionBonus.key === disorderCorrection &&
+    !damageZoneRegistry.products.some(zone => Object.values(zone.inputs).some(input => input.key === disorderCorrection)),
+)
 check(
   '异常掌控（固定）带「（数值）」',
   findBuffStatZoneById('zone:anomalyControl')?.label === '异常掌控（数值）',

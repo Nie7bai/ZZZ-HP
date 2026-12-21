@@ -1768,6 +1768,7 @@ export function evaluateOptimalEventDetail(
     triggerAgentElement: eventNeedsTrigger ? evtPowerElement : undefined,
     triggerPiercePower: evtTriggerPierce,
     intrinsicMultipliers: effectiveIntrinsic,
+    combatCustom: evtBreakdown.combatMods.custom,
     skillMultiplierCorrectionPercent: hit.skill.multiplierCorrectionPercent,
     isPolarDisorder: hit.skill.isPolarDisorder === true,
     skillMultiplierSource: resolveHitSkillMultiplierSource(hit),

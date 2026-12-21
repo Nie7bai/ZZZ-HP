@@ -50970,13 +50970,13 @@
                   "teamProfessionMinCount": null,
                   "skillTargets": [
                     {
-                      "kind": "skillType",
-                      "skillType": "specialEnhanced"
+                      "kind": "skill",
+                      "skillId": "sk-yanagi-disorder-mv0l7pqa"
                     }
                   ],
                   "elementFilter": "all",
                   "kind": "fixed",
-                  "stat": "disorderBaseMultFactor",
+                  "stat": "custom:disorderSkillCorrectionBonus",
                   "value": 5,
                   "stackable": false,
                   "maxStacks": 1,
@@ -50996,20 +50996,20 @@
                   "teamProfessionMinCount": null,
                   "skillTargets": [
                     {
-                      "kind": "skillType",
-                      "skillType": "specialEnhanced"
+                      "kind": "skill",
+                      "skillId": "sk-yanagi-disorder-mv0l7pqa"
                     }
                   ],
                   "elementFilter": "all",
                   "kind": "stacked",
-                  "stat": "turbulenceBaseMultFactor",
+                  "stat": "custom:disorderSkillCorrectionBonus",
                   "value": 0,
                   "stackable": false,
                   "maxStacks": 2,
                   "valuePerStack": 15,
                   "defaultStacks": 2,
                   "enabledDefault": true,
-                  "note": ""
+                  "note": "额外突刺第 1、2 次，每次增加 15 个百分点。"
                 }
               ],
               "enabledDefault": true
@@ -51027,13 +51027,13 @@
               "teamProfessionMinCount": null,
               "skillTargets": [
                 {
-                  "kind": "skillType",
-                  "skillType": "specialEnhanced"
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l7pqa"
                 }
               ],
               "elementFilter": "all",
               "kind": "fixed",
-              "stat": "disorderBaseMultFactor",
+              "stat": "custom:disorderSkillCorrectionBonus",
               "value": 5,
               "stackable": false,
               "maxStacks": 1,
@@ -51053,20 +51053,20 @@
               "teamProfessionMinCount": null,
               "skillTargets": [
                 {
-                  "kind": "skillType",
-                  "skillType": "specialEnhanced"
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l7pqa"
                 }
               ],
               "elementFilter": "all",
               "kind": "stacked",
-              "stat": "turbulenceBaseMultFactor",
+              "stat": "custom:disorderSkillCorrectionBonus",
               "value": 0,
               "stackable": false,
               "maxStacks": 2,
               "valuePerStack": 15,
               "defaultStacks": 2,
               "enabledDefault": true,
-              "note": ""
+              "note": "额外突刺第 1、2 次，每次增加 15 个百分点。"
             }
           ],
           "selfMods": {
@@ -51800,20 +51800,20 @@
                   "teamProfessionMinCount": null,
                   "skillTargets": [
                     {
-                      "kind": "skillType",
-                      "skillType": "specialEnhanced"
+                      "kind": "skill",
+                      "skillId": "sk-yanagi-disorder-mv0l7pqa"
                     }
                   ],
                   "elementFilter": "all",
                   "kind": "stacked",
-                  "stat": "disorderBaseMultFactor",
+                  "stat": "custom:disorderSkillCorrectionBonus",
                   "value": 0,
                   "stackable": false,
                   "maxStacks": 2,
                   "valuePerStack": 15,
                   "defaultStacks": 2,
                   "enabledDefault": true,
-                  "note": ""
+                  "note": "额外突刺第 3、4 次，每次增加 15 个百分点。"
                 }
               ],
               "enabledDefault": true
@@ -51857,20 +51857,20 @@
               "teamProfessionMinCount": null,
               "skillTargets": [
                 {
-                  "kind": "skillType",
-                  "skillType": "specialEnhanced"
+                  "kind": "skill",
+                  "skillId": "sk-yanagi-disorder-mv0l7pqa"
                 }
               ],
               "elementFilter": "all",
               "kind": "stacked",
-              "stat": "disorderBaseMultFactor",
+              "stat": "custom:disorderSkillCorrectionBonus",
               "value": 0,
               "stackable": false,
               "maxStacks": 2,
               "valuePerStack": 15,
               "defaultStacks": 2,
               "enabledDefault": true,
-              "note": ""
+              "note": "额外突刺第 3、4 次，每次增加 15 个百分点。"
             }
           ],
           "selfMods": {
@@ -53425,11 +53425,73 @@
               "id": "blk-ms4oag6c-pzzlxs",
               "name": "影画6",
               "note": "消耗所有[电能]发动[特殊技]或[强化特殊技]时，能够强化招式效果，额外投掷一颗手雷，并使每颗手雷造成的伤害提升至原本的200%。",
-              "effects": [],
+              "effects": [
+                {
+                  "id": "grace-6-full-energy-grenade",
+                  "origin": "",
+                  "applyTarget": "self",
+                  "applySituation": "global",
+                  "applyProfession": null,
+                  "teamProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null,
+                  "skillTargets": [
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-grace-nk-1181005-main"
+                    },
+                    {
+                      "kind": "skill",
+                      "skillId": "sk-grace-nk-1181006-main"
+                    }
+                  ],
+                  "elementFilter": "all",
+                  "kind": "fixed",
+                  "stat": "directDmgMultFactor",
+                  "value": 100,
+                  "stackable": false,
+                  "maxStacks": 1,
+                  "valuePerStack": 0,
+                  "defaultStacks": 1,
+                  "enabledDefault": false,
+                  "note": "消耗全部电能时手动启用。单颗手雷按原倍率的 200% 计算，额外一颗按实际命中次数加入流程。"
+                }
+              ],
               "enabledDefault": true
             }
           ],
-          "effects": [],
+          "effects": [
+            {
+              "id": "grace-6-full-energy-grenade",
+              "origin": "",
+              "applyTarget": "self",
+              "applySituation": "global",
+              "applyProfession": null,
+              "teamProfession": null,
+              "teamProfessionValues": null,
+              "teamProfessionMinCount": null,
+              "skillTargets": [
+                {
+                  "kind": "skill",
+                  "skillId": "sk-grace-nk-1181005-main"
+                },
+                {
+                  "kind": "skill",
+                  "skillId": "sk-grace-nk-1181006-main"
+                }
+              ],
+              "elementFilter": "all",
+              "kind": "fixed",
+              "stat": "directDmgMultFactor",
+              "value": 100,
+              "stackable": false,
+              "maxStacks": 1,
+              "valuePerStack": 0,
+              "defaultStacks": 1,
+              "enabledDefault": false,
+              "note": "消耗全部电能时手动启用。单颗手雷按原倍率的 200% 计算，额外一颗按实际命中次数加入流程。"
+            }
+          ],
           "selfMods": {
             "hp": 0,
             "inCombatHpPercent": 0,
@@ -235029,7 +235091,7 @@
             {
               "id": "blk-legacy",
               "name": "精5",
-              "note": "发动[追加攻击]时，装备者造成的物理伤害提升21.8%，造成的失衡值提升14.5%，持续10秒。",
+              "note": "发动[追加攻击]时，装备者造成的物理伤害提升24%，造成的失衡值提升16%，持续10秒。",
               "effects": [
                 {
                   "id": "legacy-self-dmgBonus",
@@ -283515,11 +283577,11 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 550,
+      "baseMult": 633.1,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 27500,
-      "damagePercentageGrowth": 2500,
+      "damagePercentage": 31630,
+      "damagePercentageGrowth": 2880,
       "element": "以太",
       "ownerGroupId": null,
       "note": "",
@@ -283530,10 +283592,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-2461a90d5158284c3cc3ed26",
+      "definitionRevision": "skrev-mxx72hh4-da71acc2-08d",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -283623,11 +283685,11 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 642.1,
+      "baseMult": 725.2,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 32090,
-      "damagePercentageGrowth": 2920,
+      "damagePercentage": 36220,
+      "damagePercentageGrowth": 3300,
       "element": "以太",
       "ownerGroupId": null,
       "note": "",
@@ -283638,10 +283700,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-2585b29b39b81b9e00fcd7ea",
+      "definitionRevision": "skrev-mxx72hh4-1b533bde-ae7",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -285283,11 +285345,11 @@
         "special",
         "specialEnhanced"
       ],
-      "baseMult": 476.8,
+      "baseMult": 755.9,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 23810,
-      "damagePercentageGrowth": 2170,
+      "damagePercentage": 37750,
+      "damagePercentageGrowth": 3440,
       "element": "电",
       "ownerGroupId": null,
       "note": "",
@@ -285298,10 +285360,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-76df937acea3d54b95b69c96",
+      "definitionRevision": "skrev-mxx72hh4-da297c33-12b",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -285357,11 +285419,11 @@
         "special",
         "specialEnhanced"
       ],
-      "baseMult": 838.1,
+      "baseMult": 1124,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 41900,
-      "damagePercentageGrowth": 3810,
+      "damagePercentage": 56190,
+      "damagePercentageGrowth": 5110,
       "element": "电",
       "ownerGroupId": null,
       "note": "",
@@ -285372,10 +285434,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-ce1c2fe4e8726bbcba804d5e",
+      "definitionRevision": "skrev-mxx72hh4-228a19c9-4a3",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -289830,11 +289892,11 @@
         "special",
         "specialEnhanced"
       ],
-      "baseMult": 401.7,
+      "baseMult": 1339,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 20040,
-      "damagePercentageGrowth": 1830,
+      "damagePercentage": 66800,
+      "damagePercentageGrowth": 6100,
       "element": "电",
       "ownerGroupId": null,
       "note": "",
@@ -289845,10 +289907,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-81ab0c5f887d4c28ece3af32",
+      "definitionRevision": "skrev-mxx72hh4-a50e044e-93c",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -291470,11 +291532,11 @@
       "skillTypes": [
         "assist"
       ],
-      "baseMult": 263.7,
+      "baseMult": 430.6,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 13170,
-      "damagePercentageGrowth": 1200,
+      "damagePercentage": 21500,
+      "damagePercentageGrowth": 1960,
       "element": "物理",
       "ownerGroupId": null,
       "note": "",
@@ -291485,10 +291547,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-af03322c389a514868ac2f7c",
+      "definitionRevision": "skrev-mxx72hh4-a452275b-1ba",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -291906,11 +291968,11 @@
         "dodge",
         "dodgeCounter"
       ],
-      "baseMult": 272,
+      "baseMult": 544,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 13560,
-      "damagePercentageGrowth": 1240,
+      "damagePercentage": 27120,
+      "damagePercentageGrowth": 2480,
       "element": "物理",
       "ownerGroupId": null,
       "note": "",
@@ -291921,10 +291983,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-31e23f94de9ae6f449549985",
+      "definitionRevision": "skrev-mxx72hh4-447b0e25-b4a",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -293322,14 +293384,14 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 120.9,
+      "baseMult": 441.3,
       "settlementMult": 0,
       "intrinsicMultipliers": {
         "settlementDmgMult": 0
       },
       "multSource": "nanoka",
-      "damagePercentage": 6040,
-      "damagePercentageGrowth": 550,
+      "damagePercentage": 22020,
+      "damagePercentageGrowth": 2010,
       "element": "冰",
       "ownerGroupId": null,
       "note": "",
@@ -293340,10 +293402,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-c76119cde9cae0edb7594199",
+      "definitionRevision": "skrev-mxx72hh4-8675a61f-4ec",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -293361,14 +293423,14 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 120.9,
+      "baseMult": 519.9,
       "settlementMult": 0,
       "intrinsicMultipliers": {
         "settlementDmgMult": 0
       },
       "multSource": "nanoka",
-      "damagePercentage": 6040,
-      "damagePercentageGrowth": 550,
+      "damagePercentage": 25920,
+      "damagePercentageGrowth": 2370,
       "element": "冰",
       "ownerGroupId": null,
       "note": "",
@@ -293379,10 +293441,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-768ccce7bb60fddd9ae9fb75",
+      "definitionRevision": "skrev-mxx72hh4-d89b962d-c7b",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -295789,14 +295851,14 @@
         "special",
         "specialEnhanced"
       ],
-      "baseMult": 37.4,
+      "baseMult": 747.2,
       "settlementMult": 0,
       "intrinsicMultipliers": {
         "settlementDmgMult": 0
       },
       "multSource": "nanoka",
-      "damagePercentage": 1870,
-      "damagePercentageGrowth": 170,
+      "damagePercentage": 37320,
+      "damagePercentageGrowth": 3400,
       "element": "冰",
       "ownerGroupId": null,
       "note": "",
@@ -295807,10 +295869,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-793e37e82a9d1fb2c9025e72",
+      "definitionRevision": "skrev-mxx72hh4-bc1aa78a-0b5",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -301267,11 +301329,11 @@
         "special",
         "specialEnhanced"
       ],
-      "baseMult": 505.4,
+      "baseMult": 1070,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 25240,
-      "damagePercentageGrowth": 2300,
+      "damagePercentage": 53430,
+      "damagePercentageGrowth": 4870,
       "element": "冰",
       "ownerGroupId": null,
       "note": "",
@@ -301282,10 +301344,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-f9cbbca9ac967365a9afcaf5",
+      "definitionRevision": "skrev-mxx72hh4-a1e194dc-beb",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -301304,11 +301366,11 @@
         "special",
         "specialEnhanced"
       ],
-      "baseMult": 505.4,
+      "baseMult": 1580.4,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 25240,
-      "damagePercentageGrowth": 2300,
+      "damagePercentage": 78950,
+      "damagePercentageGrowth": 7190,
       "element": "冰",
       "ownerGroupId": null,
       "note": "",
@@ -301319,10 +301381,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-7078cdc233204c17e35e92f1",
+      "definitionRevision": "skrev-mxx72hh4-c3bea6f7-466",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -301845,11 +301907,11 @@
         "special",
         "specialBasic"
       ],
-      "baseMult": 45.9,
+      "baseMult": 155.2,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 2280,
-      "damagePercentageGrowth": 210,
+      "damagePercentage": 7710,
+      "damagePercentageGrowth": 710,
       "element": "冰",
       "ownerGroupId": null,
       "note": "",
@@ -301860,10 +301922,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-eeed290b0cacf902fc69c080",
+      "definitionRevision": "skrev-mxx72hh4-46e09973-43f",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -301882,11 +301944,11 @@
         "special",
         "specialBasic"
       ],
-      "baseMult": 45.9,
+      "baseMult": 267.3,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 2280,
-      "damagePercentageGrowth": 210,
+      "damagePercentage": 13310,
+      "damagePercentageGrowth": 1220,
       "element": "冰",
       "ownerGroupId": null,
       "note": "",
@@ -301897,10 +301959,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-9b937aa038612a0750c13b16",
+      "definitionRevision": "skrev-mxx72hh4-ed912509-226",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -302232,11 +302294,11 @@
       "skillTypes": [
         "assist"
       ],
-      "baseMult": 333.9,
+      "baseMult": 1141,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 16670,
-      "damagePercentageGrowth": 1520,
+      "damagePercentage": 57010,
+      "damagePercentageGrowth": 5190,
       "element": "火",
       "ownerGroupId": null,
       "note": "",
@@ -302247,10 +302309,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-df837f85b95b3d2338317fa4",
+      "definitionRevision": "skrev-mxx72hh4-f4ad78f8-c16",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -302460,11 +302522,11 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 58.4,
+      "baseMult": 128,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 2870,
-      "damagePercentageGrowth": 270,
+      "damagePercentage": 6310,
+      "damagePercentageGrowth": 590,
       "element": "火",
       "ownerGroupId": null,
       "note": "",
@@ -302475,10 +302537,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-afd6d239f30f0a5fe4a72c5d",
+      "definitionRevision": "skrev-mxx72hh4-be02a327-5d8",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -302496,11 +302558,11 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 120.5,
+      "baseMult": 269.9,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 6000,
-      "damagePercentageGrowth": 550,
+      "damagePercentage": 13460,
+      "damagePercentageGrowth": 1230,
       "element": "火",
       "ownerGroupId": null,
       "note": "",
@@ -302511,10 +302573,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-e8cf2bf547cb7c523da4e6c7",
+      "definitionRevision": "skrev-mxx72hh4-1b3119bf-782",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -302532,11 +302594,11 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 120.5,
+      "baseMult": 287.4,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 6000,
-      "damagePercentageGrowth": 550,
+      "damagePercentage": 14330,
+      "damagePercentageGrowth": 1310,
       "element": "火",
       "ownerGroupId": null,
       "note": "",
@@ -302547,10 +302609,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-240782403113934dfe071d8b",
+      "definitionRevision": "skrev-mxx72hh4-8e3077b1-55a",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -302568,11 +302630,11 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 76.7,
+      "baseMult": 166.3,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 3820,
-      "damagePercentageGrowth": 350,
+      "damagePercentage": 8270,
+      "damagePercentageGrowth": 760,
       "element": "火",
       "ownerGroupId": null,
       "note": "",
@@ -302583,10 +302645,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-b77a88d79e0054ac5556b342",
+      "definitionRevision": "skrev-mxx72hh4-37c34ed8-f7e",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -302604,11 +302666,11 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 76.7,
+      "baseMult": 192.3,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 3820,
-      "damagePercentageGrowth": 350,
+      "damagePercentage": 9550,
+      "damagePercentageGrowth": 880,
       "element": "火",
       "ownerGroupId": null,
       "note": "",
@@ -302619,10 +302681,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-9f757ce069643f8fe21fc7d6",
+      "definitionRevision": "skrev-mxx72hh4-37c97b82-918",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -302884,11 +302946,11 @@
         "special",
         "specialEnhanced"
       ],
-      "baseMult": 315.8,
+      "baseMult": 788.3,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 15740,
-      "damagePercentageGrowth": 1440,
+      "damagePercentage": 39340,
+      "damagePercentageGrowth": 3590,
       "element": "冰",
       "ownerGroupId": null,
       "note": "一段e",
@@ -302899,10 +302961,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-828ae99b795762a79c12dcab",
+      "definitionRevision": "skrev-mxx72hh4-2576ad89-76d",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -302921,11 +302983,11 @@
         "special",
         "specialEnhanced"
       ],
-      "baseMult": 386.9,
+      "baseMult": 967.2,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 19330,
-      "damagePercentageGrowth": 1760,
+      "damagePercentage": 48320,
+      "damagePercentageGrowth": 4400,
       "element": "冰",
       "ownerGroupId": null,
       "note": "二段e",
@@ -302936,10 +302998,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-d9d922e66f5633b65e07856f",
+      "definitionRevision": "skrev-mxx72hh4-a4c091f8-390",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -303414,11 +303476,11 @@
       "skillTypes": [
         "chain"
       ],
-      "baseMult": 377.6,
+      "baseMult": 1258.3,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 18840,
-      "damagePercentageGrowth": 1720,
+      "damagePercentage": 62800,
+      "damagePercentageGrowth": 5730,
       "element": "冰",
       "ownerGroupId": null,
       "note": "",
@@ -303429,10 +303491,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-a2ad753345b45cc48f74b280",
+      "definitionRevision": "skrev-mxx72hh4-95565354-0cd",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -303783,14 +303845,14 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 1022.3,
+      "baseMult": 1176,
       "settlementMult": 0,
       "intrinsicMultipliers": {
         "settlementDmgMult": 0
       },
       "multSource": "nanoka",
-      "damagePercentage": 51080,
-      "damagePercentageGrowth": 4650,
+      "damagePercentage": 58750,
+      "damagePercentageGrowth": 5350,
       "element": "以太",
       "ownerGroupId": null,
       "note": "",
@@ -303801,10 +303863,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-c6c9392dd75621ed1c03b356",
+      "definitionRevision": "skrev-mxx72hh4-dd5ab72b-01e",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -304733,11 +304795,11 @@
         "dodge",
         "dash"
       ],
-      "baseMult": 83,
+      "baseMult": 318,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 4120,
-      "damagePercentageGrowth": 380,
+      "damagePercentage": 15850,
+      "damagePercentageGrowth": 1450,
       "element": "以太",
       "ownerGroupId": null,
       "note": "",
@@ -304748,10 +304810,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-3b14c16f98960c914c5a8327",
+      "definitionRevision": "skrev-mxx72hh4-13e7503b-b01",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -304807,11 +304869,11 @@
         "special",
         "specialEnhanced"
       ],
-      "baseMult": 215.3,
+      "baseMult": 430.6,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 10750,
-      "damagePercentageGrowth": 980,
+      "damagePercentage": 21500,
+      "damagePercentageGrowth": 1960,
       "element": "以太",
       "ownerGroupId": null,
       "note": "",
@@ -304822,10 +304884,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-b6ab4188b57ca644d69830be",
+      "definitionRevision": "skrev-mxx72hh4-785b525b-e67",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -304917,11 +304979,11 @@
       "skillTypes": [
         "assist"
       ],
-      "baseMult": 63.6,
+      "baseMult": 127.2,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 3170,
-      "damagePercentageGrowth": 290,
+      "damagePercentage": 6340,
+      "damagePercentageGrowth": 580,
       "element": "以太",
       "ownerGroupId": null,
       "note": "",
@@ -304932,10 +304994,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-299d03e71b54273183d37cee",
+      "definitionRevision": "skrev-mxx72hh4-31455069-0d7",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -304989,11 +305051,11 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 78.5,
+      "baseMult": 177.4,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 3890,
-      "damagePercentageGrowth": 360,
+      "damagePercentage": 8830,
+      "damagePercentageGrowth": 810,
       "element": "以太",
       "ownerGroupId": null,
       "note": "",
@@ -305004,10 +305066,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-0be79250cc8e03aa28a25795",
+      "definitionRevision": "skrev-mxx72hh3-54cf2533-47f",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -305025,11 +305087,11 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 248.6,
+      "baseMult": 907.6,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 12430,
-      "damagePercentageGrowth": 1130,
+      "damagePercentage": 45330,
+      "damagePercentageGrowth": 4130,
       "element": "以太",
       "ownerGroupId": null,
       "note": "",
@@ -305040,10 +305102,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-059f550d156b3f4bc35fe9ce",
+      "definitionRevision": "skrev-mxx72hh4-5089ad96-14e",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -305061,11 +305123,11 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 71.6,
+      "baseMult": 203.4,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 3530,
-      "damagePercentageGrowth": 330,
+      "damagePercentage": 10110,
+      "damagePercentageGrowth": 930,
       "element": "以太",
       "ownerGroupId": null,
       "note": "",
@@ -305076,10 +305138,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-ad9341f3e6d3f987d8ec1cec",
+      "definitionRevision": "skrev-mxx72hh4-a7aa0689-7ae",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -305098,11 +305160,11 @@
         "special",
         "specialBasic"
       ],
-      "baseMult": 52.7,
+      "baseMult": 105.4,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 2630,
-      "damagePercentageGrowth": 240,
+      "damagePercentage": 5260,
+      "damagePercentageGrowth": 480,
       "element": "以太",
       "ownerGroupId": null,
       "note": "",
@@ -305113,10 +305175,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-b7ff55a7abc76fb4c7e4d956",
+      "definitionRevision": "skrev-mxx72hh4-f1ad280e-eea",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -305206,11 +305268,11 @@
       "skillTypes": [
         "chain"
       ],
-      "baseMult": 210.4,
+      "baseMult": 420.8,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 10480,
-      "damagePercentageGrowth": 960,
+      "damagePercentage": 20960,
+      "damagePercentageGrowth": 1920,
       "element": "以太",
       "ownerGroupId": null,
       "note": "",
@@ -305221,10 +305283,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-2ef67143e60abdff75b01da8",
+      "definitionRevision": "skrev-mxx72hh4-76443679-98d",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -305279,11 +305341,11 @@
         "dodge",
         "dodgeCounter"
       ],
-      "baseMult": 182.5,
+      "baseMult": 365,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 9120,
-      "damagePercentageGrowth": 830,
+      "damagePercentage": 18240,
+      "damagePercentageGrowth": 1660,
       "element": "以太",
       "ownerGroupId": null,
       "note": "",
@@ -305294,10 +305356,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-89b3314a6e9997693c19bf1b",
+      "definitionRevision": "skrev-mxx72hh4-f2c0636c-709",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -310816,11 +310878,11 @@
         "special",
         "specialEnhanced"
       ],
-      "baseMult": 301.4,
+      "baseMult": 1206.7,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 15070,
-      "damagePercentageGrowth": 1370,
+      "damagePercentage": 60280,
+      "damagePercentageGrowth": 5490,
       "element": "电",
       "ownerGroupId": null,
       "note": "",
@@ -310831,10 +310893,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-7391f67a78162c04e3f5aa4c",
+      "definitionRevision": "skrev-mxx72hh4-02e80ebd-70b",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -317061,11 +317123,11 @@
       "skillTypes": [
         "assist"
       ],
-      "baseMult": 528,
+      "baseMult": 754.5,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 26400,
-      "damagePercentageGrowth": 2400,
+      "damagePercentage": 37720,
+      "damagePercentageGrowth": 3430,
       "element": "冰",
       "ownerGroupId": null,
       "note": "",
@@ -317076,10 +317138,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-600e584cb3cd7e41fb02643f",
+      "definitionRevision": "skrev-mxx72hh4-b344bc46-28c",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -319197,11 +319259,11 @@
         "special",
         "specialEnhanced"
       ],
-      "baseMult": 1588.3,
+      "baseMult": 1827.4,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 79410,
-      "damagePercentageGrowth": 7220,
+      "damagePercentage": 91330,
+      "damagePercentageGrowth": 8310,
       "element": "物理",
       "ownerGroupId": null,
       "note": "",
@@ -319212,10 +319274,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-3e412db46190e1b9363bd36f",
+      "definitionRevision": "skrev-mxx72hh4-bf16dda1-447",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -319271,11 +319333,11 @@
         "special",
         "specialEnhanced"
       ],
-      "baseMult": 1656.4,
+      "baseMult": 1905,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 82810,
-      "damagePercentageGrowth": 7530,
+      "damagePercentage": 95240,
+      "damagePercentageGrowth": 8660,
       "element": "物理",
       "ownerGroupId": null,
       "note": "",
@@ -319286,10 +319348,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-ba2d1095589a1e51076fae3c",
+      "definitionRevision": "skrev-mxx72hh4-25611d07-d94",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -327128,11 +327190,11 @@
       "skillTypes": [
         "basic"
       ],
-      "baseMult": 618.2,
+      "baseMult": 773.6,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 30910,
-      "damagePercentageGrowth": 2810,
+      "damagePercentage": 38640,
+      "damagePercentageGrowth": 3520,
       "element": "冰",
       "ownerGroupId": null,
       "note": "",
@@ -327143,10 +327205,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-5c0cc62a53946808abb91b91",
+      "definitionRevision": "skrev-mxx72hh4-b01dc6d8-910",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,
@@ -327312,11 +327374,11 @@
       "skillTypes": [
         "ultimate"
       ],
-      "baseMult": 3499.9,
+      "baseMult": 4375.2,
       "settlementMult": 0,
       "multSource": "nanoka",
-      "damagePercentage": 174980,
-      "damagePercentageGrowth": 15910,
+      "damagePercentage": 218730,
+      "damagePercentageGrowth": 19890,
       "element": "冰",
       "ownerGroupId": null,
       "note": "",
@@ -327327,10 +327389,10 @@
       "multiplierCorrectionPercent": 100,
       "isPolarDisorder": false,
       "cloneRelationMode": "none",
-      "definitionRevision": "skdef-4abdf1980afc9558808177f8",
+      "definitionRevision": "skrev-mxx72hh4-f6818e23-3a7",
       "cloneSourceRevision": null,
       "skillParameters": {
-        "status": "multiple",
+        "status": "manual",
         "stunRatio": null,
         "stunRatioGrowth": null,
         "spRecovery": null,

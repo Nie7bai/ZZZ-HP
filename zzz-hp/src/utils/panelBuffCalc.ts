@@ -1069,7 +1069,7 @@ export type EventEffectUseView =
 
 export interface DamageInputUsage {
   inputKey: Exclude<keyof DamageCalcInput, 'onInputUsed' | 'eventDamageType' | 'eventCritMode'>
-  field: keyof PanelStats | BuffStatKey | keyof RemielSelfRadianceCalcInput
+  field: keyof PanelStats | BuffStatKey | CustomBuffStatKey | keyof RemielSelfRadianceCalcInput
   resultKey: keyof DamageCalcResult
   usedZones: DamageZoneId[]
 }

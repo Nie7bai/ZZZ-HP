@@ -180,6 +180,7 @@ for (const kind of anomalyKinds) {
     )
   else inputs[kind + 'MultZone'] = terms(kind + 'Mult', kind + 'MultFactor')
 }
+inputs.disorderZone.skillCorrectionBonus = stat('custom:disorderSkillCorrectionBonus')
 const curtain = {
   agentId: 'yeshunguang',
   keyword: '明心境',
@@ -290,6 +291,7 @@ const formulaRows = Object.entries(families).map(([key, keys]) => ({
 
 // 百分比条目在效果中使用完整键，存量修饰字典沿用短键。
 const registeredStats = [
+  ['disorderSkillCorrectionBonus', '紊乱招式修正加值'],
   ['emberMarkRatio', '烬痕比例'],
   ['emberMarkAccumulationBonus', '烬痕积攒量提升'],
   ['finalDamageRatio', '最终伤害比例'],

@@ -772,14 +772,14 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
   const bonusPanel = pickZonePanel(zonePanels, 'anomalyTypeBonus', zoneRoutingKind)
 
   /** 招式倍率修正（Spec §3.2 第 1 项）：缺省 100，直接 ÷100 作为招式因子。 */
-  const correctionFactor = resolveSkillMultiplierCorrectionFactor(
-    input.skillMultiplierCorrectionPercent,
-  )
+  const baseCorrectionFactor = resolveSkillMultiplierCorrectionFactor(input.skillMultiplierCorrectionPercent)
   /**
    * 本事件实际伤害类型（Spec §3.1、§3.2 第 2 项）：招式因子只进入它的倍率区。
    * 缺省按既有路由推断：异常类取子类，其余按直伤。
    */
   const eventKind: SkillDamageType = input.eventDamageType ?? (useTriggerBase ? subKind : 'normal')
+  const correctionBonus = eventKind === 'disorder' ? input.combatCustom?.disorderSkillCorrectionBonus ?? 0 : 0
+  const correctionFactor = Math.max(0, baseCorrectionFactor + correctionBonus / 100)
   /** 并行求值的非活动类型不乘招式因子。 */
   const zoneSkillFactor = (kind: SkillDamageType): number =>
     eventKind === kind ? correctionFactor : 1
@@ -1169,6 +1169,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
         if (skillMults.sources?.anomalyRelease.usesPanelBase) markUse(bonusPanel, 'anomalyReleaseMult', 'anomalyReleaseMultZone', ['anomalyTypeBonus'])
         markUse(bonusPanel, 'anomalyReleaseMultFactor', 'anomalyReleaseMultZone', ['anomalyTypeBonus'])
       } else if (eventKind === 'disorder' || eventKind === 'turbulence') {
+        if (correctionBonus !== 0) markCombat('combatCustom', 'custom:disorderSkillCorrectionBonus', 'disorderZone')
         const overridden = eventKind === 'disorder' ? input.disorderZoneMultOverride != null : input.turbulenceZoneMultOverride != null
         if (!overridden) {
           if (eventKind !== 'disorder' || skillMults.sources?.disorderFromPanel) {
@@ -1319,10 +1320,7 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
             : {}),
       },
     } : {}),
-    skillMultiplierCorrectionPercent: round(
-      input.skillMultiplierCorrectionPercent ?? 100,
-      4,
-    ),
+    skillMultiplierCorrectionPercent: round(correctionFactor * 100, 4),
     skillMultiplierCorrectionRatio: correctionFactor,
     settlementDmgMultZone: round(useSharpenFormula ? 0 : settlementDmgMultZone, 4),
     masteryZone: round(triggerParts.masteryZone, 4),
