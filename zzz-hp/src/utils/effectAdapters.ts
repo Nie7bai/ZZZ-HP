@@ -84,6 +84,7 @@ export function instantiateBuffEffect(
     buffKind: effect.kind,
     legacyBuffEffect: effect,
     extraGain: effect.extraGain,
+    sharedApplicationId: effect.sharedApplicationId,
   }
 }
 
@@ -120,6 +121,7 @@ export function effectInstanceToBuffEffect(instance: EffectInstance): BuffEffect
     enabledDefault: instance.enabledDefault,
     // 运行期额外 Buff 标记必须过往返（Spec §5.1 第 8 项）
     extraGain: instance.extraGain,
+    sharedApplicationId: instance.sharedApplicationId,
   })
 }
 

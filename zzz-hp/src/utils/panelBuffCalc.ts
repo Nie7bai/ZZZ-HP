@@ -182,13 +182,40 @@ function pairEffectEnabledByDefault(effect: BuffEffect) {
   return effect.stat === 'skillDmgBonus' && effect.enabledDefault !== false
 }
 
+// 同一条招式加成在旧方案中按目标保存了两个独立开关。只映射历史编号，数值、条件仍取自套装。
+const pairTargetSwitches = {
+  followUp: 'legacy-self-skillDmgBonus',
+  dash: 'eff-ms0dofiv-t59ar0',
+} as const
+
+function resolvePairTargetSwitches(discId: string, blockId: string, effects: BuffEffect[]): BuffEffect[] {
+  if (discId !== 'SuitShadow' || blockId !== 'blk-ms0codb9-lx4iit') return effects
+  const byTarget = (tag: keyof typeof pairTargetSwitches) => effects.find(effect =>
+    effect.id === pairTargetSwitches[tag] && effect.stat === 'skillDmgBonus' && effect.kind === 'fixed'
+    && effect.skillTargets?.some(target => target.kind === 'skillType' && target.skillType === tag))
+  const main = byTarget('followUp')
+  if (!main) return effects
+  const dash = byTarget('dash')
+  if (dash && dash.value === main.value && main.skillTargets?.length === 1 && dash.skillTargets?.length === 1) {
+    return effects.map(effect => effect === main || effect === dash
+      ? { ...effect, sharedApplicationId: main.id } : effect)
+  }
+  if (effects.some(effect => effect.id === pairTargetSwitches.dash) || main.skillTargets?.length !== 2 ||
+    !main.skillTargets.some(target => target.kind === 'skillType' && target.skillType === 'dash')) return effects
+  return effects.flatMap(effect => effect !== main ? [effect] :
+    (['followUp', 'dash'] as const).map(skillType => ({
+      ...effect, id: pairTargetSwitches[skillType], sharedApplicationId: main.id,
+      skillTargets: [{ kind: 'skillType' as const, skillType }],
+    })))
+}
+
 /** 2 件套：优先按效果块（保留名称/注释），否则回退扁平效果 */
 function collectTwoPieceBlockEntries(disc: DriveDiscBuffDoc) {
   if (disc.twoPieceEffectBlocks?.length) {
     return collectBlockEntriesFromPack({
       effectBlocks: disc.twoPieceEffectBlocks,
       effects: disc.twoPieceEffects,
-    })
+    }).map(entry => ({ ...entry, effects: resolvePairTargetSwitches(disc.id, entry.blockId, entry.effects) }))
   }
   const effects = disc.twoPieceEffects?.length
     ? disc.twoPieceEffects
@@ -998,6 +1025,7 @@ export interface PanelBuffBreakdown {
 /** 一条效果在本次判定里的终态（计算链路收敛 Spec §3.1）。 */
 export type BuffEffectApplyStatus =
   | 'applied'
+  | 'already-applied'
   | 'zero'
   | 'disabled'
   | 'source-excluded'

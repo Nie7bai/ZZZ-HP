@@ -207,6 +207,7 @@ export function createEmptyBuffEffect(
     enabledDefault: overrides.enabledDefault ?? true,
     note: overrides.note ?? '',
     extraGain: overrides.extraGain,
+    sharedApplicationId: overrides.sharedApplicationId,
   }
   const conditions = normalizeEffectConditionsForStat(overrides.conditions, overrides.scope, stat)
   if (conditions) effect.conditions = conditions
@@ -301,6 +302,7 @@ export function cloneEffectInstance(
   return {
     ...effect,
     id: effectInstanceId(sourceKey, blockId, effect.id),
+    sharedApplicationId: effect.sharedApplicationId && effectInstanceId(sourceKey, blockId, effect.sharedApplicationId),
     teammateProfessions: effect.teammateProfessions?.slice(),
     skillTargets: effect.skillTargets?.map((item) => ({ ...item })),
     elementFilter: Array.isArray(effect.elementFilter)
@@ -754,6 +756,7 @@ export function resolveEffectsToMods(
 ): BuffStatModifiers {
   let total = emptyMods()
   const report = options.onEffectResolved
+  let applied: Set<string> | undefined
   for (const effect of effects) {
     const emit = (
       status: BuffEffectApplyStatus,
@@ -837,6 +840,11 @@ export function resolveEffectsToMods(
       continue
     }
 
+    // 全局开关、行级禁用及目标条件判定后，才允许某个分支占用本次加成。
+    if (effect.sharedApplicationId && applied?.has(effect.sharedApplicationId)) {
+      emit('already-applied', undefined, matchElement)
+      continue
+    }
     const parameters = resolveBuffEffectParameters(effect, {
       stacks: options.stacksByEffectId?.[effect.id] ?? effect.defaultStacks ?? 1,
       attrValues: options.attrValues,
@@ -844,6 +852,10 @@ export function resolveEffectsToMods(
       skillTalentLevels: options.skillTalentLevels,
     })
     const amount = parameters.amount
+    if (effect.sharedApplicationId && amount) {
+      applied ??= new Set()
+      applied.add(effect.sharedApplicationId)
+    }
     if (isBuffMultFactorKey(effect.stat)) {
       if (!Number.isFinite(amount) || Math.abs(amount) < 1e-12) {
         emit('zero', parameters, matchElement)

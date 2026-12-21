@@ -7,13 +7,16 @@ import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { buildOptimalEvalContext, evaluateAffixCounts } from '../src/utils/optimalAffixAlloc.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
+import { IDBFactory } from 'fake-indexeddb'
+import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import {
   buildDefaultBuffSelection, collectAllBuffEffects, createEmptyMultiSlotBuffSelection,
   mergeDefaultBuffSelectionIntoMulti,
 } from '../src/utils/panelBuffCalc.ts'
 
 const { driveDiscs } = JSON.parse(readFileSync(join(REPO_ROOT, 'zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json'), 'utf8'))
-function checkPair(skillType, pairId, position, enabled = true) {
+function checkPair(skillType, pairId, position, enabled = true, stored) {
   const fixture = eventFixture({ damageType: 'normal', effects: [],
     skillDefinition: { multiplierMode: 'fixed', baseMult: 100, skillTypes: [skillType].flat() } })
   const slot = {
@@ -30,7 +33,8 @@ function checkPair(skillType, pairId, position, enabled = true) {
   for (const { sourceKey, effect } of effects) {
     if (sourceKey.endsWith('-4set') || !enabled) defaults.enabledIds[effect.id] = false
   }
-  const selections = createEmptyMultiSlotBuffSelection()
+  const selections = structuredClone(stored?.multiSlotBuffSelection ?? createEmptyMultiSlotBuffSelection())
+  if (stored) fixture.hits[0].buffOverride = stored.slots[0].flow[0].buffOverrides
   mergeDefaultBuffSelectionIntoMulti(selections, 0, effects, defaults)
   contextInput.slotBuffSelections = selections
   const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture, { contextInput }))
@@ -38,7 +42,7 @@ function checkPair(skillType, pairId, position, enabled = true) {
   const details = runtime.getHitDetail(hit).evaluation
   const total = evaluateAffixCounts(buildOptimalEvalContext(contextInput), createEmptyAffixCounts()).grandTotal
   assert.equal(runtime.getHitNumbers(hit).total, details.total)
-  assert.equal(total, 2 * details.total)
+  assert.equal(total, fixture.hits.reduce((sum, item) => sum + runtime.getHitNumbers(item).total, 0))
   return [details.finalPanel.dmgBonus, total]
 }
 
@@ -50,3 +54,33 @@ for (const position of ['second', 'first', 'four']) {
   assert.deepEqual(checkPair(['dash', 'followUp'], 'SuitShadow', position), [15, 4964], position)
   assert.deepEqual(checkPair(['dash', 'followUp'], 'SuitShadow', position, false), [0, 4316])
 }
+
+// 老版本有两个独立选择，测试真实存档经过导入、刷新和默认勾选同步后的效果。
+const observed = []
+for (const [disabled, firstOnly] of [['dash'], ['followUp'], [null, 'dash'], ['both']]) {
+  const key = 'drive-disc-0-2set::blk-ms0codb9-lx4iit::'
+  const ids = { followUp: key + 'legacy-self-skillDmgBonus', dash: key + 'eff-ms0dofiv-t59ar0' }
+  const selection = createEmptyMultiSlotBuffSelection()
+  const mine = selection.bySlot[0] = structuredClone(selection.team)
+  for (const [tag, id] of Object.entries(ids)) {
+    mine.enabledIds[id] = tag !== disabled && disabled !== 'both'
+    if (!mine.enabledIds[id]) mine.manualTouchedIds[id] = true
+  }
+  const entry = { id: 's:/A', name: 'A', savedAt: 1, panelState: {}, multiSlotBuffSelection: selection,
+    teamSlots: [{ agentId: 'owner', twoPieceDriveDiscId: 'SuitShadow', fourPieceDriveDiscId: 'none' }],
+    slots: [{ prepared: [{ id: 'p', skillId: 'event-skill', skillSource: 'preset' }],
+      flow: [{ id: 'r', preparedId: 'p', count: 1,
+        ...(firstOnly ? { buffOverrides: { disabledEffectIds: [ids[firstOnly]] } } : {}) }] }] }
+  const factory = new IDBFactory()
+  const open = () => createCalculatorStorage({ factory, databaseName: 'shadow' })
+  const storage = open()
+  const result = await importDamageCalcHistoryIntoStorage(JSON.stringify({ type: 'zzz-hp-schemes', version: 4,
+    schemes: { [entry.id]: entry }, dirs: {}, customSkills: [], skillGroups: [] }), { storage, mode: 'merge' })
+  assert.equal(result.added, 1)
+  storage.close()
+  const reopened = open()
+  const saved = Object.values((await reopened.readFullSnapshot()).store.schemes)[0]
+  observed.push(['dash', 'followUp', ['dash', 'followUp']].map(type => checkPair(type, 'SuitShadow', 'first', true, saved)[1]))
+  reopened.close()
+}
+assert.deepEqual(observed, [[4316, 4964, 4964], [4964, 4316, 4964], [4640, 4964, 4964], [4316, 4316, 4316]])

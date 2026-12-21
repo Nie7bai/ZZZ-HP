@@ -495,6 +495,8 @@ export interface BuffEffect {
    * 它没有勾选状态 —— **加入即已勾选**：`isEffectEnabled` 见到这个标志直接返回 true。
    */
   extraGain?: boolean
+  /** 同一效果拆出的多个目标开关。仅在运行时使用，按来源实例区分。 */
+  sharedApplicationId?: string
   enabledDefault?: boolean
   /** @deprecated 已改用效果块备注，仅兼容旧数据 */
   note?: string
