@@ -1,7 +1,7 @@
 import { projectEventEffectRecords, yieldToMain } from './optimalAffixAlloc'
 import type { BuffCalculationRuntime } from './skillFlowCalculation'
 import type { SkillFlowDamageLine } from './skillFlowDamageAnalysis'
-import type { EventEffectSummary } from './panelBuffCalc'
+import type { EventEffectRecord, EventEffectSummary } from './panelBuffCalc'
 
 export interface BuffAnalysisScope {
   lines: readonly SkillFlowDamageLine[]
@@ -30,8 +30,19 @@ async function visitScope(scope: BuffAnalysisScope, signal: AbortSignal,
   signal.throwIfAborted()
 }
 
+function sharedHits(records: EventEffectRecord[]) {
+  const shared: { applied: string; duplicate: string }[] = []
+  for (const record of records) {
+    if (record.status === 'already-applied' && record.alreadyAppliedByEffectId) {
+      shared.push({ applied: record.alreadyAppliedByEffectId, duplicate: record.effectId })
+    }
+  }
+  return shared
+}
+
 export async function analyzeBuffCoverage(scope: BuffAnalysisScope, runtime: BuffCalculationRuntime, signal: AbortSignal) {
   const byEffect = new Map<string, BuffCoverageRow>()
+  const sharedByHit = new Map<SkillFlowDamageLine['hit'], ReturnType<typeof sharedHits>>()
   let total = 0
   let count = 0
   await visitScope(scope, signal, line => {
@@ -39,6 +50,8 @@ export async function analyzeBuffCoverage(scope: BuffAnalysisScope, runtime: Buf
     if (!detail?.effectRecords || detail.total !== line.total) {
       throw new Error(`「${line.hit.skill.name}」的伤害与详情尚未同步，请在计算完成后重试。`)
     }
+    const shared = sharedHits(detail.effectRecords)
+    if (shared.length) sharedByHit.set(line.hit, shared)
     const damage = scope.single ? detail.perHit : line.total
     const times = scope.single ? 1 : line.hit.count
     total += damage
@@ -65,15 +78,22 @@ export async function analyzeBuffCoverage(scope: BuffAnalysisScope, runtime: Buf
   })
   const rows = [...byEffect.values()].sort((a, b) => b.damage - a.damage || b.count - a.count)
   for (const row of rows) row.coverage = total > 0 ? row.damage / total : null
-  return { rows, total, count }
+  return { rows, total, count, sharedByHit }
 }
 
 export async function simulateEffectRemoval(scope: BuffAnalysisScope, runtime: BuffCalculationRuntime,
-  effectIds: readonly string[], signal: AbortSignal) {
+  effectIds: readonly string[], signal: AbortSignal, report?: Awaited<ReturnType<typeof analyzeBuffCoverage>>) {
+  const selected = new Set(effectIds)
   let without = 0
   await visitScope(scope, signal, ({ hit }) => {
     const prior = hit.buffOverride
-    const disabledEffectIds = [...new Set([...(prior?.disabledEffectIds ?? []), ...effectIds])]
+    const disabled = new Set([...(prior?.disabledEffectIds ?? []), ...selected])
+    // 使用本击实际去重关系，不能把同套装的其他开关在整个流程里一并关闭。
+    const shared = report ? report.sharedByHit.get(hit) : sharedHits(runtime.getHitDetail?.(hit)?.evaluation.effectRecords ?? [])
+    for (const { applied, duplicate } of shared ?? []) {
+      if (selected.has(applied)) disabled.add(duplicate)
+    }
+    const disabledEffectIds = [...disabled]
     const result = runtime.getHitNumbers({ ...hit, buffOverride: { ...prior, disabledEffectIds } })
     const damage = scope.single ? result?.perHit : result?.total
     if (damage == null || !Number.isFinite(damage)) {

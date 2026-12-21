@@ -204,6 +204,7 @@ export function effectRecipientNote(
     if (candidates.some((item) => item.status === 'applied' || item.status === 'zero')) {
       return '未被本事件采用'
     }
+    if (candidates.some(item => item.status === 'already-applied')) return '已命中，同一增益只计一次'
     return '未命中生效条件'
   }
   const sameSlotMultipleViews =

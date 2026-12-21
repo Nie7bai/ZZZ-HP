@@ -1066,6 +1066,8 @@ export interface ResolvedEffectRecord extends ResolvedEffectParameters {
   effectId: string
   stat: BuffStatKey | CustomBuffStatKey
   status: BuffEffectApplyStatus
+  /** 同次判定中已计入这一份加成的效果，仅去重记录携带。 */
+  alreadyAppliedByEffectId?: string
   matchElement?: string | null
 }
 

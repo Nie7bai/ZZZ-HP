@@ -756,7 +756,7 @@ export function resolveEffectsToMods(
 ): BuffStatModifiers {
   let total = emptyMods()
   const report = options.onEffectResolved
-  let applied: Set<string> | undefined
+  let applied: Map<string, string> | undefined
   for (const effect of effects) {
     const emit = (
       status: BuffEffectApplyStatus,
@@ -768,6 +768,8 @@ export function resolveEffectsToMods(
         effectId: effect.id,
         stat: effect.stat,
         status,
+        ...(status === 'already-applied' && effect.sharedApplicationId
+          ? { alreadyAppliedByEffectId: applied?.get(effect.sharedApplicationId) } : {}),
         amount: parameters?.amount ?? 0,
         stacks: parameters?.stacks,
         convertBase: parameters?.convertBase,
@@ -853,8 +855,8 @@ export function resolveEffectsToMods(
     })
     const amount = parameters.amount
     if (effect.sharedApplicationId && amount) {
-      applied ??= new Set()
-      applied.add(effect.sharedApplicationId)
+      applied ??= new Map()
+      applied.set(effect.sharedApplicationId, effect.id)
     }
     if (isBuffMultFactorKey(effect.stat)) {
       if (!Number.isFinite(amount) || Math.abs(amount) < 1e-12) {

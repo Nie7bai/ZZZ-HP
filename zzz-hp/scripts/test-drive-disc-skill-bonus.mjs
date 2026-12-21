@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
+import { nextTick } from 'vue'
+import { loadVueSetupImports, mountVueSetup } from './_vueSetupHarness.mjs'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { REPO_ROOT } from './_paths.mjs'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
-import { buildOptimalEvalContext, evaluateAffixCounts } from '../src/utils/optimalAffixAlloc.ts'
+import { analyzeBuffCoverage, simulateEffectRemoval } from '../src/utils/flowBuffAnalysis.ts'
+import { effectRecipientNote } from '../src/utils/flowBuffTable.ts'
+import { buildOptimalEvalContext, evaluateAffixCounts, projectEventEffectRecords } from '../src/utils/optimalAffixAlloc.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
 import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
@@ -16,7 +20,7 @@ import {
 } from '../src/utils/panelBuffCalc.ts'
 
 const { driveDiscs } = JSON.parse(readFileSync(join(REPO_ROOT, 'zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json'), 'utf8'))
-function checkPair(skillType, pairId, position, enabled = true, stored) {
+function evaluatePair(skillType, pairId, position, enabled = true, stored) {
   const fixture = eventFixture({ damageType: 'normal', effects: [],
     skillDefinition: { multiplierMode: 'fixed', baseMult: 100, skillTypes: [skillType].flat() } })
   const slot = {
@@ -43,6 +47,11 @@ function checkPair(skillType, pairId, position, enabled = true, stored) {
   const total = evaluateAffixCounts(buildOptimalEvalContext(contextInput), createEmptyAffixCounts()).grandTotal
   assert.equal(runtime.getHitNumbers(hit).total, details.total)
   assert.equal(total, fixture.hits.reduce((sum, item) => sum + runtime.getHitNumbers(item).total, 0))
+  return { details, runtime, hit, total }
+}
+
+function checkPair(...args) {
+  const { details, total } = evaluatePair(...args)
   return [details.finalPanel.dmgBonus, total]
 }
 
@@ -84,3 +93,72 @@ for (const [disabled, firstOnly] of [['dash'], ['followUp'], [null, 'dash'], ['b
   reopened.close()
 }
 assert.deepEqual(observed, [[4316, 4964, 4964], [4964, 4316, 4964], [4640, 4964, 4964], [4316, 4316, 4316]])
+
+for (const position of ['first', 'second', 'four']) {
+  const { runtime, hit, details } = evaluatePair(['dash', 'followUp'], 'SuitShadow', position)
+  const signal = new AbortController().signal
+  const scope = { single: true, lines: [{ hit, total: details.total }] }
+  const report = await analyzeBuffCoverage(scope, runtime, signal)
+  assert.equal(report.total, 2482)
+  assert.equal(report.rows.length, 1, '同次冲刺与追加只统计实际采用的加成')
+  const winner = report.rows[0].effectId
+  const other = details.effectRecords.find(record => record.status === 'already-applied').effectId
+  const summaries = projectEventEffectRecords(details.effectRecords)
+  assert.equal(effectRecipientNote(summaries[winner], 0), '')
+  assert.equal(effectRecipientNote(summaries[other], 0), '已命中，同一增益只计一次')
+  const single = evaluatePair('followUp', 'SuitShadow', position)
+  const missed = projectEventEffectRecords(single.details.effectRecords)[other]
+  assert.equal(effectRecipientNote(missed, 0), '未命中生效条件')
+  const remove = ids => simulateEffectRemoval(scope, runtime, ids, signal)
+  assert.equal(await remove([other]), 2482)
+  assert.equal(await remove([winner, other]), 2158)
+  assert.equal(await remove([winner]), 2158, position + ' 移除该击唯一计入的加成')
+
+  // 第二击仍可单独启用另一条。第一击的去重关系不能跨事件扩散。
+  const second = { ...hit, id: 'other', buffOverride: { disabledEffectIds: [winner] } }
+  const mixed = { single: false, lines: [...scope.lines, { hit: second, total: runtime.getHitNumbers(second).total }] }
+  const before = JSON.stringify(mixed)
+  const both = await analyzeBuffCoverage(mixed, runtime, signal)
+  assert.equal(both.total, 4964)
+  assert.equal(both.rows.length, 2)
+  assert.equal(await simulateEffectRemoval(mixed, runtime, [winner], signal, both), 2158 + 2482)
+  assert.equal(await simulateEffectRemoval(mixed, runtime, [other], signal, both), 2482 + 2158)
+  assert.equal(await simulateEffectRemoval(mixed, runtime, [winner, other], signal, both), 4316)
+  assert.equal(JSON.stringify(mixed), before)
+}
+
+// 点选列表中唯一的效果。试算只能复用这次分析的命中关系，不再逐击取详情。
+{
+  const { hit, details, runtime } = evaluatePair(['dash', 'followUp'], 'SuitShadow', 'first')
+  const url = new URL('../src/components/calculator/FlowBuffAnalysis.vue', import.meta.url)
+  let reads = 0
+  const view = mountVueSetup(url, {
+    imports: await loadVueSetupImports(url),
+    props: {
+      analysis: { slots: [], lines: [{ hit, total: details.total }] },
+      runtime: {
+        getHitDetail(item) { reads++; return runtime.getHitDetail(item) },
+        getHitNumbers: item => runtime.getHitNumbers(item),
+      },
+    },
+    expose: ['open', 'report', 'toggleSelection', 'without', 'pending', 'error'],
+  })
+  async function settle() {
+    await nextTick()
+    for (let i = 0; view.vm.pending && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 5))
+    assert.equal(view.vm.pending, '')
+    assert.equal(view.vm.error, '')
+  }
+  try {
+    view.vm.open = true
+    await settle()
+    const [selected] = view.vm.report.rows
+    view.vm.toggleSelection(selected.effectId)
+    await settle()
+    assert.equal(view.vm.without, 2158)
+    assert.equal(reads, 1)
+    view.vm.toggleSelection(selected.effectId)
+    await settle()
+    assert.equal(view.vm.without, undefined)
+  } finally { view.unmount() }
+}

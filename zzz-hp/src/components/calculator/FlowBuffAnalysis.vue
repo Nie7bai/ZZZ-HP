@@ -186,7 +186,7 @@ async function run(kind: 'coverage' | 'removal') {
     const range = scope.value
     const runtime = props.runtime
     if (kind === 'removal') {
-      const total = await simulateEffectRemoval(range, runtime, selected.value, task.signal)
+      const total = await simulateEffectRemoval(range, runtime, selected.value, task.signal, report.value)
       if (!task.signal.aborted) without.value = total
     } else {
       const data = await analyzeBuffCoverage(range, runtime, task.signal)
