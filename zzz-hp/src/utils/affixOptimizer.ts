@@ -1,6 +1,6 @@
 import { expandFifthCandidates, FIFTH_BONUS_ID } from './gameAffixRules'
 import { flowObjectiveValue, type FlowScore, type RateFlows } from './affixFlowObjective'
-import { isFixedPenetration, penetrationVariants, remainingDefenses } from './affixDefenseSearch'
+import { isFixedPenetration, isProportionalDefense, penetrationVariants, remainingDefenses } from './affixDefenseSearch'
 import { exhaustiveEvaluationLimit, smallRollSpace } from './affixExhaustiveSearch'
 import { resolveRollBounds, type AffixRollLimit } from './affixRollLimits'
 import { compareAffixScore, recoverAffixBudget } from './affixRecovery'
@@ -598,6 +598,7 @@ function* solveSearch(
   // 重建配装在套装比较结束后统一补算，避免在每次短拟合里重复展开。
   const subs = required.length ? [] : entries.filter(e => e.group === '副词条')
   const flatPen = subs.filter(isFixedPenetration)
+  const trackDefenseByEvent = params.beamWidth > 1 && subs.some(isProportionalDefense)
 
   const emptyCounts = emptyAffixCounts()
   const reference = input.attributeBaseline ?? (limits.length ? evaluateAffixCounts(ctx, emptyCounts) : undefined)
@@ -661,8 +662,8 @@ function* solveSearch(
       comparison: limits.length && reference ? compareAttributes(limits, reference, value) : undefined,
       rolls: normalizeRolls(rolls),
       budgetUsed: cost(rolls),
-      defenses: flatPen.some(e => (rolls[e.id] ?? 0) === (fixedRolls[e.id] ?? 0))
-        ? remainingDefenses(value.eventLines) : undefined,
+      defenses: trackDefenseByEvent || flatPen.some(e => (rolls[e.id] ?? 0) === (fixedRolls[e.id] ?? 0))
+        ? remainingDefenses(value.eventLines, trackDefenseByEvent) : undefined,
       total,
       counts,
       panelDeltas,

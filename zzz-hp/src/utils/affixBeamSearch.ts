@@ -1,5 +1,5 @@
 import { criticalAffixField, isDefenseZoneAffixTarget, type AffixLibraryEntry } from './affixLibrary'
-import { isFixedPenetration, penetrationBreakpoints } from './affixDefenseSearch'
+import { isFixedPenetration, isProportionalDefense, penetrationBreakpoints } from './affixDefenseSearch'
 import { compareAffixScore } from './affixRecovery'
 
 type Rolls = Record<string, number>
@@ -7,24 +7,60 @@ type Rating = { total: number; comparison?: { distance: number }; defenses?: rea
 type Route = Rating & { rolls: Rolls }
 type Allowance = (rolls: Rolls, entry: AffixLibraryEntry) => number
 
-/**
- * 固定穿透的收益可能先低后高，逐档排名会提前淘汰这条路线。
- * 保持其余分配，每个临界档分别试双暴的不同分法，不能只从一项挪出穿透预算。
- */
+// 减防、无视防御和穿透率的每档效果随事件而变。对每行查找首次达到最低防御的档位，
+// 包括穿透率达到上限但仍有剩余防御的情形。探测和最终候选都由调用方按同一预算实算。
+function* proportionalBreakpoints(
+  base: Rolls, entry: AffixLibraryEntry, max: number,
+): Generator<Rolls, Set<number>, Rating> {
+  const points = new Set<number>()
+  if (!max) return points
+  const samples = new Map<number, readonly number[]>()
+  function* sample(n: number): Generator<Rolls, readonly number[], Rating> {
+    const known = samples.get(n)
+    if (known) return known
+    const row = { ...base, [entry.id]: (base[entry.id] ?? 0) + n }
+    const { defenses = [] } = yield row
+    samples.set(n, defenses)
+    return defenses
+  }
+  const start = yield* sample(0)
+  const end = yield* sample(max)
+  for (const [i, defense] of start.entries()) {
+    const floor = end[i]
+    if (floor == null || defense <= floor) continue
+    points.add(0)
+    points.add(max)
+    let lo = 0, hi = max
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2)
+      if (((yield* sample(mid))[i] ?? defense) > floor) lo = mid
+      else hi = mid
+    }
+    points.add(lo)
+    points.add(hi)
+  }
+  return points
+}
+
+/** 防御收益可能先低后高。每个临界档都重新分配双暴，避免从单一条目扣出全部预算。 */
 function* redistributeCritAtBreakpoints(
   source: Rolls, choices: AffixLibraryEntry[], fixed: Rolls, allowed: Allowance,
 ): Generator<Rolls, void, Rating> {
   const rates = choices.filter(e => criticalAffixField(e.target) === 'critRate')
   const damages = choices.filter(e => criticalAffixField(e.target) === 'critDmg')
   if (!rates.length || !damages.length) return
-  for (const pen of choices.filter(isFixedPenetration)) {
-    const held = fixed[pen.id] ?? 0
-    const neutral = { ...source, [pen.id]: held }
-    const { defenses = [] } = yield neutral
+  for (const entry of choices.filter(e => isFixedPenetration(e) || isProportionalDefense(e))) {
+    const held = fixed[entry.id] ?? 0
+    const neutral = { ...source, [entry.id]: held }
+    const flat = isFixedPenetration(entry)
+    const defenses = flat ? (yield neutral).defenses ?? [] : []
     for (const rate of rates) for (const damage of damages) {
       const base = { ...neutral, [rate.id]: fixed[rate.id] ?? 0, [damage.id]: fixed[damage.id] ?? 0 }
-      for (const point of penetrationBreakpoints(defenses, pen.perRoll, allowed(base, pen))) {
-        const row = { ...base, [pen.id]: held + point }
+      const max = allowed(base, entry)
+      const points = flat ? penetrationBreakpoints(defenses, entry.perRoll, max)
+        : yield* proportionalBreakpoints(base, entry, max)
+      for (const point of points) {
+        const row = { ...base, [entry.id]: held + point }
         const maxRate = allowed(row, rate)
         for (let c = 0; c <= maxRate; c++) {
           const next = { ...row, [rate.id]: (fixed[rate.id] ?? 0) + c }

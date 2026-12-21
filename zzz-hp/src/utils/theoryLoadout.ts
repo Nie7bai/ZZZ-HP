@@ -10,14 +10,16 @@ import { flowObjectiveValue, type RateFlows } from './affixFlowObjective'
 import { recoverAffixBudget } from './affixRecovery'
 import { searchSubstatRoutes } from './affixBeamSearch'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
-import { attributeWarnings, compareAttributes, compareRank, rebalanceForLimits, withConstraintEvents, type AffixAttributeLimit } from './affixAttributeLimits'
+import { attributeWarnings, compareAttributes, compareRank, rebalanceForLimits, withConstraintEvents,
+  type AffixAttributeLimit, type AttributeComparison } from './affixAttributeLimits'
 import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS, getInvalidAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
 import { evaluateAffixCounts, evaluateAffixCountsWithCacheInfo, evaluateAffixExternalPanel,
   isolateAffixCandidate, yieldToMain, type OptimalEvalContext } from './optimalAffixAlloc'
 import { exhaustiveEvaluationLimit, MAX_PANEL_CHECKS, smallRollSpace } from './affixExhaustiveSearch'
 import { MAIN_GROUPS, SET_GROUPS, entryCap } from './analysisLibrary'
 import { AFFIX_CRIT_FIELDS, createDefaultAffixLibrary, criticalAffixField, isDefenseZoneAffixTarget } from './affixLibrary'
-import { defenseMainVariants, defenseSetPairs, isFixedPenetration, penetrationVariants, remainingDefenses, setsAffecting } from './affixDefenseSearch'
+import { defenseMainVariants, defenseSetPairs, isFixedPenetration, isProportionalDefense, penetrationVariants,
+  remainingDefenses, setsAffecting, swapMainStat } from './affixDefenseSearch'
 import { rollsToEvalInput } from './affixBenefitAnalysis'
 import { expandFifthCandidates, FIFTH_BONUS_ID, fifthBonusId, createGameAffixLibraryEntries, gameAffixGroupCaps, GAME_PAID_SUBSTAT_TAX, clampGameExtraCost } from './gameAffixRules'
 import { buildAllocationRows, canonicalRollsKey, createAffixRollLimits, DEFAULT_WORK_BUDGET, normalizeRolls,
@@ -202,6 +204,26 @@ function screenFifthBonuses(ids: string[], gains: ReadonlyMap<string, number>, t
   if (deferred.size) return { strongest, deferred }
 }
 
+// 单档测量只用来判断换哪个主属性有机会缩小缺口。是否达标由换套后的真实面板决定。
+function* mainSwapsForLimits(
+  source: Rolls, comparison: AttributeComparison, samples: ReadonlyMap<string, readonly number[]>,
+  mains: AffixLibraryEntry[], subs: AffixLibraryEntry[], limits: ReturnType<typeof createAffixRollLimits>,
+) {
+  for (const current of mains) {
+    if (!source[current.id] || limits.fixedRolls[current.id]) continue
+    const loss = samples.get(current.id)
+    for (const next of mains) {
+      if (current.group !== next.group || current === next) continue
+      const gain = samples.get(next.id)
+      const helps = comparison.rows.some((rule, i) => {
+        const delta = (gain?.[i] ?? 0) - (loss?.[i] ?? 0)
+        return rule.gap > 0 && (rule.mode === 'max' ? delta < 0 : delta > 0)
+      })
+      if (helps) yield* swapMainStat(source, current, next, subs, limits.allowed, limits.fixedRolls)
+    }
+  }
+}
+
 export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOptimizerAsyncOptions = {}) {
   const check = () => {
     if (options.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
@@ -253,7 +275,8 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const groupCaps = gameAffixGroupCaps(maxTotalRolls)
   const freeRollGroups = [...requiredGroups, SET_GROUPS.two, SET_GROUPS.four]
   const rules = { maxTotalRolls, groupCaps, freeRollGroups, requiredGroups, entryCapTaxes: taxes, rollLimits: input.rollLimits }
-  const { cost, allowed, fixedRolls, meetsRollLimits } = createAffixRollLimits({ ctx, entries, ...rules })
+  const limits = createAffixRollLimits({ ctx, entries, ...rules })
+  const { cost, allowed, fixedRolls, meetsRollLimits } = limits
   const pairOf = (fourPieceDriveDiscId: string, twoPieceDriveDiscId: string) =>
     ({ fourPieceDriveDiscId, twoPieceDriveDiscId })
   // 假设套装只贡献自身条目，不能再套用被换下的真实套装。
@@ -266,9 +289,10 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const fixed = (pair: Pair) => Object.fromEntries(selected(pair).map(e => [e.id, 1]))
   const params = resolveAffixSearchParams(input)
   const fine = usesFineSearch(params, true)
+  const trackDefenseByEvent = params.beamWidth > 1 && subs.some(isProportionalDefense)
   const searchStats = { setRounds: 0, crossPairs: 0, refits: 0, maxFitRounds: 0, polishPasses: 0, defenseChecks: 0,
     fifthCandidates: fifthIds.length, fifthDeferrals: 0, recoveryChecks: 0, enumerated: 0, screened: 0,
-    jointRefits: 0, jointRefinements: 0, beamChecks: 0 }
+    jointRefits: 0, jointRefinements: 0, mainChecks: 0, beamChecks: 0 }
   const screenFifths = active && !attributeLimits.length && fifthIds.length > 1 && params.initialCandidateThreshold > 0
   const screens = new Map<string, ReturnType<typeof screenFifthBonuses>>()
   let attributeSamples: ReadonlyMap<string, readonly number[]> | undefined
@@ -327,7 +351,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     const flowScore = input.rateFlows?.(actual)
     return { rollsByEntryId: rolls, external: actual.external, flowScore, cacheHit,
       totalDamage: flowScore?.rows[0]?.damage ?? actual.grandTotal, warnings: attributeWarnings(attributeBaseline, actual),
-      defenses: remainingDefenses(actual.eventLines),
+      defenses: remainingDefenses(actual.eventLines, trackDefenseByEvent),
       comparison: attributeLimits.length ? compareAttributes(attributeLimits, attributeBaseline, actual) : undefined }
   }
   type Rated = Parameters<typeof compareRank>[0] & { rollsByEntryId: Rolls }
@@ -335,6 +359,12 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     compareRank(a, b) || cost(a.rollsByEntryId) - cost(b.rollsByEntryId)
   const name = (id: string) => setNames.get(id) ?? ctx.driveDiscs.find(d => d.id === id)!.name
   type ScoredLoadout = ReturnType<typeof score> & { pair: Pair }
+  function adjustSubs(rated: ReturnType<typeof score>) {
+    if (attributeSamples && rated.comparison && !rated.comparison.passed) {
+      return rebalanceForLimits(rated.rollsByEntryId, rated.comparison, attributeSamples,
+        subs, fixedRolls, allowed, maxTotalRolls)
+    }
+  }
   function finish({ pair, ...rating }: ScoredLoadout, exhaustive = false) {
     return { truncated, exhaustive, ctx: withTheoryMains(contextFor(pair), rating.rollsByEntryId),
       values: valuesFor(pair, rating.rollsByEntryId).values, searchStats, pair, four: name(pair.fourPieceDriveDiscId), two: name(pair.twoPieceDriveDiscId),
@@ -440,13 +470,10 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
         if (!rated) {
           const resolveMains = attributeSamples ? mainStatsForPair() : withTheoryMains
           rated = { pair, ...score(pair, origin.result.rollsByEntryId, resolveMains) }
-          if (attributeSamples && rated.comparison && !rated.comparison.passed) {
-            const rolls = rebalanceForLimits(rated.rollsByEntryId, rated.comparison, attributeSamples,
-              subs, fixedRolls, allowed, maxTotalRolls)
-            if (rolls) {
-              const adjusted = score(pair, rolls, resolveMains)
-              if (compareLoadouts(adjusted, rated) < 0) rated = { pair, ...adjusted }
-            }
+          const rolls = adjustSubs(rated)
+          if (rolls) {
+            const adjusted = score(pair, rolls, resolveMains)
+            if (compareLoadouts(adjusted, rated) < 0) rated = { pair, ...adjusted }
           }
           seen.set(key, rated)
           if (fine && rated.comparison && !rated.comparison.passed) pending.set(key, rated)
@@ -540,6 +567,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   let bestChecks = new Map<string, ReturnType<typeof score>>()
   // 补算使用独立上限，避免自定义条目较多时无限展开，也不挤占原搜索的预算。
   const checkLimit = Math.floor((input.maxWorkUnits ?? DEFAULT_WORK_BUDGET) / workPricePerEval(ctx))
+  const checksUsed = () => searchStats.defenseChecks + searchStats.mainChecks + searchStats.beamChecks + searchStats.recoveryChecks
   const variants = [...defenseMainVariants(source, mainEntries, subs, allowed, fixedRolls)]
   comparePairs: for (const pair of pairs) {
     const resolveMains = mainStatsForPair()
@@ -611,8 +639,35 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       }
     }
   }
+  // 旧主属性下未达标的套装可能根本没有拿到试分配名额。按单档实测找到能补缺的
+  // 同号位替换，直接比较整套实算，不挤掉原有的换套路线，也不为每套重跑求解器。
+  if (attributeSamples && !truncated) {
+    repair: for (const { pair, comparison, rollsByEntryId } of pending.values()) {
+      if (!comparison || comparison.rows.some(r => r.unknown)) continue
+      const resolveMains = mainStatsForPair()
+      const checked = new Map<string, ReturnType<typeof score>>()
+      for (const swap of mainSwapsForLimits(rollsByEntryId, comparison, attributeSamples, mainEntries, subs, limits)) {
+        // 换主属性可能让另一项约束不达标，沿用换套时的副词条重排，最多再实算一次。
+        let row: Rolls | undefined = swap
+        for (let attempt = 0; row && attempt < 2; attempt++) {
+          check()
+          const key = canonicalRollsKey(row)
+          if (checked.has(key) || !meetsRollLimits(row)) break
+          if (checksUsed() >= checkLimit) { truncated = true; break repair }
+          const rated = score(pair, row, resolveMains)
+          checked.set(key, rated)
+          if (compareLoadouts(rated, best) < 0) {
+            best = { pair, ...rated }
+            bestChecks = checked
+          }
+          if (attempt === 0) row = adjustSubs(rated)
+          if (++searchStats.mainChecks % 4 === 0) await yieldToMain()
+        }
+      }
+    }
+  }
   check()
-  // 最终配装只改变副词条。沿用防御区已核实的同套装结果、实际评分和剩余补算额度。
+  // 最终配装只改变副词条。沿用同套装结果、实际评分和剩余补算额度。
   const resolveFinal = mainStatsForPair()
   const objective = (r: ReturnType<typeof score>) => ({
     total: flowObjectiveValue(r.flowScore, r.totalDamage), comparison: r.comparison, defenses: r.defenses,
@@ -627,7 +682,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       const key = canonicalRollsKey(step.value)
       let rated = bestChecks.get(key)
       if (!rated) {
-        if (searchStats.defenseChecks + searchStats.beamChecks + searchStats.recoveryChecks >= checkLimit) {
+        if (checksUsed() >= checkLimit) {
           truncated = true
           break
         }

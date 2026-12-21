@@ -49,7 +49,9 @@ export function* defenseSetPairs(
   }
 }
 
-export function remainingDefenses(lines: readonly OptimalEventDamageLine[]) {
+export function remainingDefenses(lines: readonly OptimalEventDamageLine[], byEvent = false) {
+  // 比例属性每档降低的防御量随事件变化。对照不同档数时不能去重或跳过零防御的行。
+  if (byEvent) return lines.map(line => line.effectiveDefense ?? 0)
   const values = new Set<number>()
   for (const line of lines) {
     if (line.total > 0 && line.effectiveDefense != null) values.add(line.effectiveDefense)
@@ -59,6 +61,11 @@ export function remainingDefenses(lines: readonly OptimalEventDamageLine[]) {
 
 export function isFixedPenetration(entry: AffixLibraryEntry) {
   return entry.perRoll > 0 && deltaFieldOfTarget(entry.target) === 'pen'
+}
+
+export function isProportionalDefense(entry: AffixLibraryEntry) {
+  const field = deltaFieldOfTarget(entry.target)
+  return entry.perRoll > 0 && field != null && field !== 'pen' && isDefenseZoneAffixTarget(field)
 }
 
 // 先还原已有分配，再分配换主属性或减少穿透后腾出的档数。每次放回都检查冲突和预算。
@@ -92,6 +99,18 @@ function withoutVariableRolls(source: Rolls, entries: AffixLibraryEntry[], locke
   return row
 }
 
+/** 换主属性时先保留锁定档数，再按新主属性对应的占用和数量上限放回副词条。 */
+export function* swapMainStat(
+  source: Rolls, current: AffixLibraryEntry, alternative: AffixLibraryEntry,
+  subs: AffixLibraryEntry[], room: Allowance, locked: Rolls,
+) {
+  const base = withoutVariableRolls(source, subs, locked)
+  base[current.id] = 0
+  if (room(base, alternative) < 1) return
+  base[alternative.id] = 1
+  yield* refill(base, source, subs, room)
+}
+
 /** 只交换涉及防御区的主属性。保留原主属性和免费替代项，避免穿透率胜出后无法回看增伤。 */
 export function* defenseMainVariants(
   source: Rolls, mains: AffixLibraryEntry[], subs: AffixLibraryEntry[], room: Allowance,
@@ -107,11 +126,7 @@ export function* defenseMainVariants(
       defense.push(...(free.length ? free : regular))
     }
     for (const alternative of defense) {
-      const base = withoutVariableRolls(source, subs, locked)
-      base[current.id] = 0
-      if (room(base, alternative) < 1) continue
-      base[alternative.id] = 1
-      yield* refill(base, source, subs, room)
+      yield* swapMainStat(source, current, alternative, subs, room, locked)
     }
   }
 }
