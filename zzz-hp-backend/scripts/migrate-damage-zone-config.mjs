@@ -70,6 +70,26 @@ export function convertSnapshot(data) {
   return out
 }
 
+export async function legacyZoneTables(conn) {
+  const names = Object.values(tables)
+  const [found] = await conn.query(
+    'SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN (?)',
+    [names],
+  )
+  if (!found.length) return []
+  if (found.length !== names.length) throw Error('旧表不完整 ' + JSON.stringify(found))
+  return names
+}
+
+export async function checkLegacyZones(conn) {
+  const config = {}
+  for (const [key, table] of Object.entries(tables)) {
+    const [rows] = await conn.query('SELECT * FROM ' + table)
+    config[key] = rows.map(normalizeRow)
+  }
+  convertSnapshot(config)
+}
+
 async function migrateDatabase(database, apply) {
   const { default: pool } = await import('../src/config/db.js')
   try {
@@ -77,22 +97,12 @@ async function migrateDatabase(database, apply) {
     try {
       const [[{ name }]] = await conn.query('SELECT DATABASE() AS name')
       if (name !== database) throw Error('连接库与指定库不一致')
-      const names = Object.values(tables)
-      const [found] = await conn.query(
-        'SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN (?)',
-        [names],
-      )
-      if (!found.length) return '无旧表'
-      if (found.length !== names.length) throw Error('旧表不完整 ' + JSON.stringify(found))
+      const names = await legacyZoneTables(conn)
+      if (!names.length) return '无旧表'
       // 同一连接锁住三张旧表，避免核对与删除之间旧服务改写规则。
       await conn.query('LOCK TABLES ' + names.map((t) => t + ' WRITE').join(','))
       try {
-        const config = {}
-        for (const [key, table] of Object.entries(tables)) {
-          const [rows] = await conn.query('SELECT * FROM ' + table)
-          config[key] = rows.map(normalizeRow)
-        }
-        convertSnapshot(config)
+        await checkLegacyZones(conn)
         if (apply) await conn.query('DROP TABLE ' + names.join(','))
         return (apply ? '已退役 ' : '预检通过 ') + names.join(',')
       } finally {

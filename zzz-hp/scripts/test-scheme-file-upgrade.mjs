@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { upgradeSchemeFolder } from './scheme-file-upgrade.mjs'
+
+const input = mkdtempSync(join(tmpdir(), 'zzz-hp-scheme-upgrade-'))
+const out = join(input, 'result')
+const original = new Map()
+function save(file, pack) {
+  const text = typeof pack === 'string' ? pack : JSON.stringify(pack)
+  original.set(file, text)
+  writeFileSync(join(input, file), text)
+}
+const skill = {
+  id: 'old', agentId: 'yixuan', name: '旧招式', source: 'custom',
+  damageType: 'direct', baseMult: 123, skillTypes: [],
+}
+const group = {
+  id: 'group', name: '测试技能组', agentId: 'yixuan', source: 'custom',
+  members: [{ skillId: 'old', order: 0, count: 2 }],
+}
+const slots = item => [{
+  prepared: [{ id: 'p', skillSource: 'custom', ...item }],
+  flow: [{ id: 'row', preparedId: 'p', count: 3 }],
+}, { prepared: [], flow: [] }, { prepared: [], flow: [] }]
+const entry = (id, skillId) => ({
+  id, name: id, savedAt: 1, teamSlots: [{ agentId: 'yixuan' }],
+  slots: slots({ skillId }), panelState: {},
+})
+const file = (schemes, customSkills = [], skillGroups = []) => ({
+  type: 'zzz-hp-schemes', version: 4, currentId: null, schemes, customSkills, skillGroups, dirs: {},
+})
+const first = entry('first', 'old')
+const flow = { id: 'one', name: '主流程', kind: 'editable', slots: first.slots }
+const grouped = { id: 'two', name: '另一流程', kind: 'editable', slots: slots({ skillGroupId: group.id }) }
+const multi = { ...first, slots: undefined, flowVariants: { activeId: 'two', variants: [flow, grouped] } }
+
+try {
+  const donor = { ...file({ first }, [skill], [group]), version: 3 }
+  save('a.json', donor)
+  save('b.json', donor)
+  save('c.json', { ...file({ multi, missing: entry('lost', 'lost-skill') }), version: 5 })
+  save('d.json', file({ first }, [{ ...skill, multSource: null }]))
+  save('e.json', file({ conflict: entry('conflict', 'ambiguous') }))
+  save('f.json', file({ first }, [skill, { ...skill, id: 'ambiguous' }]))
+  save('g.json', file({ first }, [skill, { ...skill, id: 'ambiguous', baseMult: 999 }]))
+  save('h.json', file({ first, damaged: { ...multi, name: '坏流程', flowVariants: {
+    activeId: 'one', variants: [flow, { ...grouped, kind: 'isolated', reason: '缺损', rawJson: 'null' }],
+  } } }, [skill]))
+  save('i.json', '{')
+  save('j.json', { ...donor, version: 100 })
+  save('k.json', file({ missing: { ...first, slots: slots({ skillSource: 'preset', skillId: 'old' }) } }, [skill]))
+  const dangling = entry('dangling', 'old')
+  dangling.slots[0].flow[0].preparedId = 'removed'
+  save('l.json', file({ dangling }, [skill]))
+  const result = await upgradeSchemeFolder({ input, out })
+  const report = JSON.parse(readFileSync(result.report, 'utf8'))
+  const find = filename => report.results.find(r => r.file === filename)
+  assert.equal(result.duplicates, 1)
+  assert.equal(find('b.json').duplicateOf, 'a.json')
+  assert.equal(find('c.json').failed[0].errors[0].id, 'lost-skill')
+  assert.deepEqual(find('c.json').converted[0].restored.map(x => x.id).sort(), ['group', 'old'])
+  assert.match(find('e.json').failed[0].errors[0].reason, /冲突/)
+  assert.equal(find('h.json').converted.length, 1)
+  assert.equal(find('h.json').failed[0].key, 'damaged')
+  assert.equal(find('i.json').failed.length, 1)
+  assert.equal(find('j.json').failed.length, 1)
+  assert.match(find('k.json').failed[0].errors[0].reason, /预设/)
+  assert.equal(find('l.json').failed[0].errors[0].id, 'removed')
+  assert.equal(result.failed, 7, JSON.stringify(report.results))
+  const converted = JSON.parse(readFileSync(join(out, 'converted', 'c.json'), 'utf8'))
+  assert.equal(converted.customSkills[0].damageType, 'pierce')
+  assert.equal(converted.customSkills[0].multiplierMode, 'fixed')
+  assert.equal(converted.customSkills[0].baseMult, 123)
+  assert.equal(converted.skillGroups[0].members[0].count, 2)
+  const [saved] = Object.values(converted.schemes)
+  assert.equal(saved.flowVariants.activeId, 'two')
+  assert.equal(saved.flowVariants.variants[1].slots[0].flow[0].count, 3)
+  assert.equal(saved.flowVariants.variants[1].slots[0].prepared[0].skillGroupId, 'group')
+  await assert.rejects(upgradeSchemeFolder({ input, out }), /EEXIST/)
+  for (const [file, text] of original) assert.equal(readFileSync(join(input, file), 'utf8'), text)
+  const again = await upgradeSchemeFolder({ input: join(out, 'converted'), out: join(input, 'again') })
+  assert.equal(again.failed, 0)
+  assert.equal(again.converted, result.converted)
+} finally {
+  rmSync(input, { recursive: true, force: true })
+}
+console.log('PASS 历史方案批量转换、补齐、冲突、隔离、跨流程和重复导入')

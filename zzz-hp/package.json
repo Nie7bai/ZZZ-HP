@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "upgrade:schemes": "vite-node --config scripts/_testViteConfig.mjs scripts/upgrade-scheme-files.mjs --",
     "test:skill-flow-variants": "npx vite-node scripts/test-skill-flow-variants.mjs",
     "test:affix-search-settings": "npx vite-node --config scripts/_skillFlowInteractionsViteConfig.mjs scripts/test-affix-search-settings.mjs",
     "test:attribute-picker": "npx vite-node --config scripts/_skillFlowInteractionsViteConfig.mjs scripts/test-attribute-picker.mjs",

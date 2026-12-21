@@ -9,7 +9,7 @@ const plural = values => values.map(() => '??').join(', ')
 const encode = v => typeof v === 'object' && v !== null ? JSON.stringify(v) : v
 const sum = bytes => createHash('sha256').update(bytes).digest('hex')
 
-async function schemaPlan(connection) {
+export async function schemaPlan(connection) {
   const [columns] = await connection.query(
     'SELECT c.TABLE_NAME AS t, c.COLUMN_NAME AS k, c.COLUMN_TYPE AS typ, t.ENGINE AS engine ' +
     'FROM information_schema.COLUMNS c JOIN information_schema.TABLES t USING (TABLE_SCHEMA, TABLE_NAME) ' +
@@ -48,7 +48,7 @@ async function schemaPlan(connection) {
   return { plan, present, structures }
 }
 
-async function readTables(connection, present, lock = false) {
+export async function readTables(connection, present, lock = false) {
   const rows = {}
   for (const name of names) {
     rows[name] = present.has(name)
@@ -60,7 +60,7 @@ async function readTables(connection, present, lock = false) {
   return rows
 }
 
-function saveBackup(dir, info) {
+export function saveBackup(dir, info) {
   mkdirSync(dir, { recursive: true })
   const folder = mkdtempSync(join(dir, 'before-'))
   const file = join(folder, 'before.json')

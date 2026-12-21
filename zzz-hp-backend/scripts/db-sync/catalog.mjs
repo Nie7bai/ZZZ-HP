@@ -46,7 +46,7 @@ function fromDocument(table, doc, extra = {}) {
     [k, Object.hasOwn(extra, k) ? extra[k] : (doc[k] ?? doc[camel(k)] ?? null)]))
 }
 
-function calculatorRows(calc) {
+export function calculatorRows(calc) {
   assertCurrentCalculatorSnapshot(calc)
   assertCurrentSkillTargetDocument(calc, '计算器快照')
   assertValidSkillSnapshotDocuments(calc.skills)
