@@ -1,6 +1,7 @@
 import { createLegacyFlowFormulaCheck, migrateSkillFormula } from '@shared/skillFormulaMigration.js'
 import type { SchemeFlowStorage } from '@/types/damageCalcHistory'
-import { inheritMissingDraftFlows, normalizeFlowVariantArchive, normalizeLegacyFlowSlots } from './skillFlowVariants'
+import { normalizeGroupSkillReferences, skillReferenceId } from '@shared/skillFlowArchive.js'
+import { inheritMissingDraftFlows } from './skillFlowVariants'
 import { makeQuarantineRecord, summarizeQuarantine, isSchemeRecord } from './schemeQuarantine'
 import owners from './legacyFormulaOwners.json'
 
@@ -26,10 +27,10 @@ export function legacyFormulaBatch(raw: unknown, groups: unknown) {
     if (!isSchemeRecord(skill) || !skill.id) return { value: skill }
     try {
       const next = convertOldSkill(skill)
-      if (next !== skill) converted.set(String(skill.id), String(next.damageType))
+      if (next !== skill) converted.set(skillReferenceId(skill.id), String(next.damageType))
       return { value: next }
     } catch (error) {
-      invalid.set(String(skill.id), String(error))
+      invalid.set(skillReferenceId(skill.id), String(error))
       return { error: String(error) }
     }
   })
@@ -37,9 +38,7 @@ export function legacyFormulaBatch(raw: unknown, groups: unknown) {
   const check = createLegacyFlowFormulaCheck({ customSkills: raw, skillGroups: groups, converted, invalid, professions })
   function upgrade<T extends SchemeFlowStorage>(entry: T, label: string): T {
     if (!invalid.size && !converted.size) return entry
-    const archive = entry.flowVariants === undefined
-      ? normalizeLegacyFlowSlots(entry.slots) : normalizeFlowVariantArchive(entry.flowVariants)
-    return check(entry, label, archive)
+    return check(entry, label) as T
   }
   function upgradeDraft<T extends SchemeFlowStorage>(draft: T, source?: SchemeFlowStorage): T {
     if (!invalid.size && !converted.size) return draft
@@ -62,15 +61,19 @@ export async function upgradeBrowserFormulas(tx: IDBTransaction) {
     all('customSkills'), all('customGroups'), all('schemes'), all('draft'), all('meta'),
   ])
   const batch = legacyFormulaBatch(skills, groups)
-  for (const skill of skills) {
-    const reason = batch.invalid.get(String(skill.id))
+  for (const [index, group] of normalizeGroupSkillReferences(groups).entries()) {
+    if (group !== groups[index]) tx.objectStore('customGroups').put(group)
+  }
+  // 引用可去空白，IndexedDB 主键不可改。按原记录取本批唯一一次转换的结果。
+  for (const [index, skill] of skills.entries()) {
+    const { error: reason, value } = batch.records[index]!
     if (reason) {
       const record = makeQuarantineRecord({ id: 't40:' + skill.id, sourceKey: reason, source: 'storage',
         reason: 'invalid-record', raw: skill })
       tx.objectStore('schemeQuarantine').add(record)
       tx.objectStore('schemeQuarantineList').add(summarizeQuarantine(record))
-      tx.objectStore('customSkills').delete(String(skill.id))
-    } else if (skill.damageType === 'direct') tx.objectStore('customSkills').put(convertOldSkill(skill))
+      tx.objectStore('customSkills').delete(skill.id as IDBValidKey)
+    } else if (value !== skill) tx.objectStore('customSkills').put(value)
   }
   function cleanPanel(value: Record<string, unknown>) {
     if (isSchemeRecord(value.panelState)) delete value.panelState.baseDamageSource

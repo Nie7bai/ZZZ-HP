@@ -234,6 +234,13 @@ test('共用方案：合并导入不清空旧库，全部写完再提交并释�
   assert.deepEqual(calls, ['acquire', 'begin', 'lock merge targets', 'insert 甲', 'insert 乙', 'commit', 'release'])
 })
 
+test('共用旧方案保留缺省来源的自建招式，显式预设不携带同名个人定义', () => {
+  const slots = [{ prepared: [{ id: 'a', skillId: ' custom-a ' }, { id: 'b', skillSource: 'preset', skillId: 'custom-b' }], flow: [] }]
+  const { rows } = buildSharedSchemeRows(packWith({ '/旧版': { name: '旧版', slots } }))
+  assert.deepEqual(rows[0].dependencies.customSkills.map(skill => skill.id), ['custom-a'])
+  assert.deepEqual(rows[0].payload.slots, slots)
+})
+
 test('共用多流程方案：非当前套的依赖一同收集，隔离原文不被改写', () => {
   const rawJson = '{"anomalyMult":8,"flow":[null]}'
   const flowVariants = {

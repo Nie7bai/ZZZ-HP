@@ -1,3 +1,4 @@
+import { collectSchemeRefs as collectReferences } from '@shared/skillFlowArchive.js'
 import { allEditableSchemeSlots, normalizeStoredFlows } from './skillFlowVariants'
 import {
   migrateAttributeAnomalyNamingDeep,
@@ -196,40 +197,7 @@ export function collectSchemeRefs(schemes: Record<string, DamageCalcHistoryEntry
   skillIds: Set<string>
   groupIds: Set<string>
 } {
-  const skillIds = new Set<string>()
-  const groupIds = new Set<string>()
-  for (const entry of Object.values(schemes)) {
-    for (const slot of allEditableSchemeSlots(entry)) {
-      for (const prepared of slot.prepared ?? []) {
-        const skillId = String(prepared.skillId ?? '').trim()
-        const groupId = String(prepared.skillGroupId ?? '').trim()
-        if (skillId) skillIds.add(skillId)
-        if (groupId) groupIds.add(groupId)
-        for (const member of prepared.memberAgents ?? []) {
-          const memberSkillId = String(member.skillId ?? '').trim()
-          if (memberSkillId) skillIds.add(memberSkillId)
-        }
-      }
-      for (const flow of slot.flow ?? []) {
-        for (const override of flow.memberOverrides ?? []) {
-          const skillId = String(override.skillId ?? '').trim()
-          if (skillId) skillIds.add(skillId)
-        }
-      }
-    }
-    const extraGains = entry.panelState?.extraGains
-    for (const gain of Array.isArray(extraGains) ? extraGains : []) {
-      for (const effect of Array.isArray(gain?.effects) ? gain.effects : []) {
-        for (const target of Array.isArray(effect?.skillTargets) ? effect.skillTargets : []) {
-          const record = target as { kind?: unknown; skillId?: unknown }
-          if (record?.kind !== 'skill') continue
-          const skillId = String(record.skillId ?? '').trim()
-          if (skillId) skillIds.add(skillId)
-        }
-      }
-    }
-  }
-  return { skillIds, groupIds }
+  return collectReferences(schemes)
 }
 
 export function collectExportWarnings(input: {

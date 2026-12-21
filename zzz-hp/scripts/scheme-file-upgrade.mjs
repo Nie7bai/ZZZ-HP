@@ -5,6 +5,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { collectSchemeRefs, groupFingerprint } from '../src/utils/schemePack.ts'
+import { normalizeGroupSkillReferences } from '../../zzz-hp-backend/src/shared/skillFlowArchive.js'
 import { normalizeSkillGroup } from '../src/utils/skillGroup.ts'
 import { allEditableSchemeSlots } from '../src/utils/skillFlowVariants.ts'
 import { affixInputsForAgent, normalizeBlankAffixCounts, schemeSlotPanels } from '../src/utils/agentPanelSources.ts'
@@ -25,6 +26,7 @@ function readPack(text) {
     if (!Object.hasOwn(pack, field)) pack[field] = []
     if (!Array.isArray(pack[field]) || pack[field].some(item => typeof item?.id !== 'string' || !item.id.trim())) throw Error(field + ' 无效')
   }
+  pack.skillGroups = normalizeGroupSkillReferences(pack.skillGroups)
   for (const group of pack.skillGroups) {
     const normalized = normalizeSkillGroup(group)
     if (!normalized || !Array.isArray(group.members) || normalized.members.length !== group.members.length) {

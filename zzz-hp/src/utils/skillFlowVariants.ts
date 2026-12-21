@@ -1,162 +1,22 @@
 import { convertPanelSource } from '@shared/convertSource.js'
-import type { DamageEventCritMode, StaggerPhase } from '@/types/calculator'
-import { AGENT_ELEMENTS } from '@/constants/agentElements'
+import {
+  invalidFlowOption, normalizeSlotSkillReferences, normalizeFlowVariantArchive as readArchive, normalizeLegacyFlowSlots as readLegacySlots,
+} from '@shared/skillFlowArchive.js'
 import type {
-  FlowBlankRow,
   SchemeFlowStorage,
   SchemeSlot,
   SkillFlowVariant,
   SkillFlowVariantArchive,
 } from '@/types/damageCalcHistory'
-import { containsRetiredSkillData } from './retiredSkillFormat'
 
 export type EditableSkillFlowVariant = Extract<SkillFlowVariant, { kind: 'editable' }>
 export type IsolatedSkillFlowVariant = Extract<SkillFlowVariant, { kind: 'isolated' }>
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value != null && typeof value === 'object' && !Array.isArray(value)
-const stringFields = (value: Record<string, unknown>, fields: string[]) =>
-  fields.every(key => value[key] == null || typeof value[key] === 'string')
-const list = (value: unknown, check: (item: Record<string, unknown>) => boolean) =>
-  value == null || (Array.isArray(value) && value.every(item => record(item) && check(item)))
 
-function usableBuffOverride(value: unknown): boolean {
-  if (value == null) return true
-  if (!record(value)) return false
-  return ['disabledBlockIds', 'disabledEffectIds'].every(key =>
-    value[key] == null || (Array.isArray(value[key]) && (value[key] as unknown[]).every(id => typeof id === 'string')),
-  ) && (value.stacksByEffectId == null || (record(value.stacksByEffectId)
-    && Object.values(value.stacksByEffectId).every(finiteNumber)))
-}
-
-const finiteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
-function usablePreparedExtraMods(value: unknown): boolean {
-  if (value == null) return true
-  if (!record(value)) return false
-  const fields = ['baseMult', 'settlementMult', 'dmgBonus', 'critRate', 'critDmg'] as const
-  return fields.every(key => value[key] == null || finiteNumber(value[key]))
-}
-
-const flowRowOptions = [
-  ['staggerPhase', '失衡状态', ['normal', 'stagger'] satisfies StaggerPhase[]],
-  ['elementOverride', '元素指定', AGENT_ELEMENTS],
-  ['critMode', '暴击模式', ['expected', 'noCrit', 'fullCrit'] satisfies DamageEventCritMode[]],
-] as const
-
-function invalidFlowRowOption(row: unknown): string | undefined {
-  if (!record(row)) return undefined
-  for (const [key, title, allowed] of flowRowOptions) {
-    const value = row[key]
-    if (value != null && !(allowed as readonly unknown[]).includes(value)) return title
-  }
-  return undefined
-}
-
-/** 普通行和组内段使用同一合法值口径；不把非法值悄悄降级成继承。 */
-function invalidFlowOption(slots: unknown): string | undefined {
-  if (!Array.isArray(slots)) return undefined
-  for (const [slotIndex, slot] of slots.entries()) {
-    if (!record(slot) || !Array.isArray(slot.flow)) continue
-    for (const [rowIndex, row] of slot.flow.entries()) {
-      if (!record(row)) continue
-      const position = `槽位 ${slotIndex + 1} 第 ${rowIndex + 1} 行`
-      const option = invalidFlowRowOption(row)
-      if (option) return `${position}的${option}无效`
-      if (!Array.isArray(row.memberOverrides)) continue
-      for (const member of row.memberOverrides) {
-        if (!record(member)) continue
-        const memberOption = invalidFlowRowOption(member)
-        if (!memberOption) continue
-        const identity = [member.memberKey, member.skillId].find(key => typeof key === 'string' && key.trim())
-        return `${position}技能组招式${identity ? `（${identity}）` : ''}的${memberOption}无效`
-      }
-    }
-  }
-  return undefined
-}
-
-const agentKeys = ['anomalyPowerAgentId', 'triggerAgentId']
-const validMember = (row: Record<string, unknown>) =>
-  stringFields(row, ['memberKey', 'skillId', ...agentKeys])
-
-/** 校验编辑器会直接使用的结构，缺失的招式引用仍是可以在编辑器里处理的。 */
-function usableSlots(value: unknown): value is SchemeSlot[] {
-  return Array.isArray(value) && value.length <= 3 && value.every(slot =>
-    record(slot) &&
-    Array.isArray(slot.prepared) &&
-    Array.isArray(slot.flow) &&
-    list(slot.prepared, row =>
-      typeof row.id === 'string' && stringFields(row, ['skillId', 'skillGroupId', 'alias', 'skillSource', ...agentKeys])
-      && usablePreparedExtraMods(row.extraMods) && list(row.memberAgents, validMember),
-    ) &&
-    list(slot.flow, row =>
-      typeof row.id === 'string' && typeof row.preparedId === 'string' && finiteNumber(row.count) &&
-      stringFields(row, ['ownerAgentId', ...agentKeys])
-      && usableBuffOverride(row.buffOverrides)
-      && list(row.memberOverrides, member => validMember(member)
-        && (member.count == null || finiteNumber(member.count)) && usableBuffOverride(member.buffOverrides)),
-    ) &&
-    new Set(slot.prepared.map(row => row.id)).size === slot.prepared.length &&
-    new Set(slot.flow.map(row => row.id)).size === slot.flow.length,
-  ) && new Set(value.flatMap(slot => slot.flow.map((row: { id: string }) => row.id))).size
-    === value.reduce((count, slot) => count + slot.flow.length, 0)
-}
-
-function usableBlankRows(value: unknown, slots: SchemeSlot[]): value is FlowBlankRow[] {
-  if (!Array.isArray(value)) return false
-  const ids = new Set(slots.flatMap(slot => slot.flow.map(entry => entry.id)))
-  for (const item of value) {
-    if (!record(item) || typeof item.id !== 'string' || !item.id || ids.has(item.id) ||
-      typeof item.note !== 'string' || typeof item.slotIndex !== 'number' || !Number.isInteger(item.slotIndex) ||
-      item.slotIndex < 0 || item.slotIndex >= 3 ||
-      typeof item.after !== 'number' || !Number.isSafeInteger(item.after) || item.after < 0) return false
-    ids.add(item.id)
-  }
-  return true
-}
-
-function isolated(raw: unknown, id: string, name: string, reason: string): IsolatedSkillFlowVariant {
-  return { id, name, kind: 'isolated', reason, rawJson: JSON.stringify(raw) ?? 'null' }
-}
-
-/** 每条独立解析，隔离项的 JSON 字符串不受旧字段转换、导出清洗、合并映射影响。 */
-export function normalizeFlowVariantArchive(value: unknown): SkillFlowVariantArchive {
-  if (!record(value) || !Array.isArray(value.variants) || value.variants.length === 0) {
-    return { activeId: null, variants: [isolated(value, 'isolated-1', '损坏的流程存档', '流程列表结构无效')] }
-  }
-  const ids = new Set<string>()
-  const reserved = new Set(value.variants.flatMap(item => record(item) && typeof item.id === 'string' ? [item.id] : []))
-  const variants = value.variants.map((raw, index): SkillFlowVariant => {
-    const item = record(raw) ? raw : null
-    const preferredId = typeof item?.id === 'string' && item.id.trim() ? item.id : null
-    const name = typeof item?.name === 'string' && item.name.trim() ? item.name : `流程 ${index + 1}`
-    let id = preferredId
-    if (!id || ids.has(id)) {
-      let suffix = index + 1
-      while (reserved.has(`isolated-${suffix}`) || ids.has(`isolated-${suffix}`)) suffix++
-      id = `isolated-${suffix}`
-      ids.add(id)
-      return isolated(raw, id, name, preferredId ? '流程编号重复' : '缺少流程编号')
-    }
-    ids.add(id)
-    if (item?.kind === 'isolated' && typeof item.rawJson === 'string' && typeof item.reason === 'string') {
-      return { id, name, kind: 'isolated', rawJson: item.rawJson, reason: item.reason }
-    }
-    const invalidOption = item?.kind === 'editable' ? invalidFlowOption(item.slots) : undefined
-    if (invalidOption) return isolated(raw, id, name, invalidOption)
-    if (item?.kind !== 'editable' || !usableSlots(item.slots)) {
-      return isolated(raw, id, name, '准备阶段或流程结构无效')
-    }
-    if (containsRetiredSkillData(item.slots)) return isolated(raw, id, name, '使用已退役的招式数据')
-    if (item.blankRows != null && !usableBlankRows(item.blankRows, item.slots)) {
-      return isolated(raw, id, name, '流程空白行格式无效')
-    }
-    return { id, name, kind: 'editable', slots: item.slots,
-      ...(item.blankRows?.length ? { blankRows: item.blankRows } : {}) }
-  })
-  const editable = variants.filter(row => row.kind === 'editable')
-  return { activeId: editable.find(row => row.id === value.activeId)?.id ?? editable[0]?.id ?? null, variants }
-}
+export const normalizeFlowVariantArchive = readArchive as (value: unknown) => SkillFlowVariantArchive
+export const normalizeLegacyFlowSlots = readLegacySlots as (slots: unknown) => SkillFlowVariantArchive
 
 /** 恢复与迁移共用。仅缺省时继承，显式清空的流程属于草稿。 */
 export function inheritMissingDraftFlows<T extends SchemeFlowStorage>(draft: T, scheme?: SchemeFlowStorage | null): T {
@@ -164,21 +24,6 @@ export function inheritMissingDraftFlows<T extends SchemeFlowStorage>(draft: T, 
   if (scheme.flowVariants !== undefined) return { ...draft, flowVariants: scheme.flowVariants }
   if (scheme.slots !== undefined) return { ...draft, slots: scheme.slots }
   return draft
-}
-
-/** 老存档允许略去空数组，仍按同一套编排规则校验；损坏时保留补齐前的原文。 */
-export function normalizeLegacyFlowSlots(slots: unknown): SkillFlowVariantArchive {
-  const variant = { id: 'initial', name: '流程 1', kind: 'editable', slots }
-  const filled = slots == null ? [] : Array.isArray(slots)
-    ? slots.map(slot => record(slot) ? { ...slot, prepared: slot.prepared ?? [], flow: slot.flow ?? [] } : slot)
-    : slots
-  const normalized = normalizeFlowVariantArchive({
-    activeId: variant.id,
-    variants: [{ ...variant, slots: filled }],
-  })
-  const initial = normalized.variants[0]
-  if (initial?.kind === 'isolated') initial.rawJson = JSON.stringify(variant)
-  return normalized
 }
 
 /** 旧单流程先保留原文再进入旧字段清洗；健康旧格式不改写。 */
@@ -203,9 +48,10 @@ export function activeSchemeSlots(value: SchemeFlowStorage): SchemeSlot[] | unde
 /** 列表摘要只数当前套，依赖收集则遍历所有健康套。 */
 export function allEditableSchemeSlots(value: SchemeFlowStorage | null | undefined): SchemeSlot[] {
   if (!value) return []
-  return value.flowVariants !== undefined
+  const slots = value.flowVariants !== undefined
     ? normalizeFlowVariantArchive(value.flowVariants).variants.filter(isEditableFlow).flatMap(row => row.slots)
     : value.slots ?? []
+  return normalizeSlotSkillReferences(slots) as SchemeSlot[]
 }
 
 // 只清理旧方案中的转模指定值，保留同名自定义数据、面板、层数、启停和隔离原文。
@@ -260,6 +106,7 @@ export function normalizeStoredFlows<T extends SchemeFlowStorage>(
   const { slots, flowVariants, ...rest } = isolateInvalidLegacyFlowOptions(value)
   cleanStoredConversionFields(rest)
   function normalizeSlots(input: SchemeSlot[]) {
+    // 初次解码仍须保留原始引用，公式校验后才可将正常流程的编号写实。
     const normalized = input.map(slot => ({
       ...slot,
       flow: (slot.flow ?? []).map(row => {
@@ -269,7 +116,7 @@ export function normalizeStoredFlows<T extends SchemeFlowStorage>(
           : clean
       }),
     }))
-    return rewrite ? rewrite(normalized) : normalized
+    return rewrite ? rewrite(normalizeSlotSkillReferences(normalized)) : normalized
   }
   if (flowVariants === undefined) {
     // 缺失的草稿流程需从命名方案恢复，不能写成显式空流程。

@@ -497,6 +497,36 @@ for (const [from, to, explicit] of [['ellen', 'yixuan'], ['yixuan', 'ellen'], ['
   }
 }
 
+{
+  const factory = new IDBFactory()
+  const old = await openV3Database(factory)
+  const databaseName = old.name
+  const id = 's:/A'
+  const slot = { prepared: [{ id: 'p', skillGroupId: ' g ' }],
+    flow: [{ id: 'r', preparedId: 'p', count: 1 }] }
+  await seedStores(old, {
+    schemes: [{ id, revision: 1, entry: { ...entry({ name: 'A' }), id, teamSlots: [teamSlot('yixuan')], slots: [slot] } }],
+    customSkills: [{ id: 'pub', agentId: '', damageType: 'direct', name: '公共', source: 'custom' },
+      { id: ' unknown ', agentId: 'missing-agent', damageType: 'direct', name: '缺少所属角色', source: 'custom' }],
+    customGroups: [{ id: 'g', name: '旧组', members: [{ skillId: ' pub ', order: 0, count: 1 }] }],
+    directories: [{ path: '', createdAt: 0, order: 0, revision: 1 }],
+    meta: [{ key: 'currentSchemeId', value: id }, { key: 'migration', completed: true, completedAt: 1 }],
+  })
+  old.close()
+  const { createCalculatorStorage } = await import('../src/utils/calculatorStorage.ts')
+  for (const phase of ['升级', '重开']) {
+    const storage = createCalculatorStorage({ factory, databaseName })
+    const state = await storage.readRestoreSnapshot()
+    const isolated = state.scheme?.flowVariants?.variants[0]
+    check(phase + '时损坏定义按原主键隔离，不影响其他记录',
+      (await storage.readQuarantineRecord('t40: unknown '))?.raw?.id === ' unknown ')
+    check(phase + '时组和成员两处空格不应绕过旧直伤按实际持有者隔离',
+      isolated?.kind === 'isolated' && isolated.reason.includes('跨持有者公式冲突')
+      && JSON.parse(isolated.rawJson).variant.slots[0].prepared[0].skillGroupId === ' g ')
+    storage.close()
+  }
+}
+
 for (const reference of ['s:/A', '/A', 's:s:/A']) {
   const factory = new IDBFactory()
   const old = await openV3Database(factory)

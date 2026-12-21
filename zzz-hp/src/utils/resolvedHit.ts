@@ -1,3 +1,4 @@
+import { skillReferenceId } from '@shared/skillFlowArchive.js'
 import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
@@ -270,7 +271,8 @@ export function flowReferenceProblem(
   for (const [index, slot] of slots.entries()) {
     for (const row of slot.flow) {
       const source = slot.prepared.find(p => p.id === row.preparedId)
-      const valid = source?.skillGroupId ? findSkillGroup?.(source.skillGroupId)?.members.length : source?.skillId?.trim()
+      const groupId = skillReferenceId(source?.skillGroupId)
+      const valid = groupId ? findSkillGroup?.(groupId)?.members.length : skillReferenceId(source?.skillId)
       if (!teamSlots[index]?.agentId || !valid) {
         return '槽位 ' + (index + 1) + ' 的流程行「' + row.id + '」缺少角色或准备招式'
       }
@@ -418,7 +420,7 @@ export function resolveFlow(options: ResolveFlowOptions): ResolveFlowResult {
       const prepared = preparedById.get(entry.preparedId)
       if (!prepared) continue
 
-      const groupId = prepared.skillGroupId?.trim() || ''
+      const groupId = skillReferenceId(prepared.skillGroupId)
       if (groupId) {
         const group = options.findSkillGroup?.(groupId) ?? null
         if (!group) {
@@ -464,7 +466,7 @@ export function resolveFlow(options: ResolveFlowOptions): ResolveFlowResult {
         continue
       }
 
-      const skillId = prepared.skillId?.trim() || ''
+      const skillId = skillReferenceId(prepared.skillId)
       if (!skillId) continue
       const skill = options.findSkill(skillId)
       if (!skill) {
@@ -512,7 +514,7 @@ export function resolveSkillPreviews(options: ResolveFlowOptions): ResolvedHit[]
     if (!ownerAgentId) return
 
     for (const prepared of slot.prepared) {
-      const groupId = prepared.skillGroupId?.trim() || ''
+      const groupId = skillReferenceId(prepared.skillGroupId)
       if (groupId) {
         const group = options.findSkillGroup?.(groupId) ?? null
         if (!group) continue
@@ -542,7 +544,7 @@ export function resolveSkillPreviews(options: ResolveFlowOptions): ResolvedHit[]
         })
         continue
       }
-      const skillId = prepared.skillId?.trim() || ''
+      const skillId = skillReferenceId(prepared.skillId)
       if (!skillId) continue
       const skill = options.findSkill(skillId)
       if (!skill || !isSkillDamageType(skill.damageType)) continue

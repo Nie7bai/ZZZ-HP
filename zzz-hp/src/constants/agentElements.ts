@@ -1,2 +1,3 @@
-export const AGENT_ELEMENTS = ['风', '火', '电', '物理', '以太', '冰', '流明'] as const
+import { AGENT_ELEMENTS } from '@shared/agentElements.js'
+export { AGENT_ELEMENTS }
 export type AgentElement = (typeof AGENT_ELEMENTS)[number]

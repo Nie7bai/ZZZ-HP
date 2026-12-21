@@ -11,6 +11,7 @@ import mysql from 'mysql2/promise'
 import pool from '../../src/config/db.js'
 import { upsertAgent } from '../../src/services/calculatorBuffService.js'
 import { upsertDamageEventMode } from '../../src/services/damageEventModeService.js'
+import { buildSharedSchemeRows } from '../../src/services/sharedSchemeService.js'
 import { migrateSkillCatalogue } from '../../src/shared/skillFormulaMigration.js'
 import { convertSnapshot } from '../migrate-damage-zone-config.mjs'
 import { upgradeCalculatorDatabase } from '../upgrade-calculator-db.mjs'
@@ -133,6 +134,62 @@ test('共用方案在改写依赖前按实际持有者隔离冲突，保留正�
   assert.deepEqual((await run(false)).pending, [])
   for (const statement of readFileSync(result.rollback, 'utf8').trim().split(';\n')) await db.query(statement)
   assert.deepEqual(await read(), before)
+}, { allowSwitch: true }))
+
+async function seedSharedSchemes(db, schemes, dependencies) {
+  const { rows, quarantined } = buildSharedSchemeRows({ type: 'zzz-hp-schemes', schemes, ...dependencies })
+  assert.deepEqual(quarantined, [])
+  await db.query('CREATE TABLE calculator_shared_scheme (id VARCHAR(64) PRIMARY KEY, dependencies JSON, payload JSON, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)')
+  for (const row of rows) {
+    await db.query('INSERT INTO calculator_shared_scheme(id,dependencies,payload) VALUES (?,?,?)',
+      [row.id, JSON.stringify(row.dependencies), JSON.stringify(row.payload)])
+  }
+  return async () => (await db.query('SELECT payload,dependencies FROM calculator_shared_scheme ORDER BY id'))[0]
+}
+
+const sharedSlot = ref => ({
+  prepared: [{ id: 'p', skillSource: 'custom', ...ref }],
+  flow: [{ id: 'r', preparedId: 'p', count: 1 }],
+})
+const sharedEntry = { name: '预设', savedAt: 1, panelState: {}, teamSlots: [{ agentId: 'yixuan' }] }
+const oldSkills = [{ id: 'own', name: '自用', agentId: 'yixuan', damageType: 'direct' },
+  { id: 'pub', name: '公共', agentId: '', damageType: 'direct' }]
+const sharedVariant = (id, ref) => ({ id, name: id, kind: 'editable', slots: [sharedSlot(ref)] })
+
+test('真实共用方案的损坏套单独保留，正常套继续转换，可以完整回退', t => withUpgradeFixture(async (db, _, run) => {
+  useTestConnection(t, db)
+  await upsertAgent({ id: 'yixuan', name: '仪玄', profession: '命破' }, null)
+  const ok = sharedVariant('ok', { skillId: 'own' })
+  const bad = [{ kind: 'editable', id: 'bad', name: '坏', slots: null }, null,
+    { ...ok, id: 'broken', slots: [{ prepared: [null], flow: [] }] }]
+  const read = await seedSharedSchemes(db, { A: { ...sharedEntry,
+    flowVariants: { activeId: 'bad', variants: [ok, ...bad] } } }, { customSkills: oldSkills })
+  const original = await read()
+  const result = await run(true)
+  const [{ payload, dependencies }] = await read()
+  assert.equal(dependencies.customSkills[0].damageType, 'pierce')
+  assert.equal(payload.flowVariants.activeId, 'ok')
+  assert.deepEqual(payload.flowVariants.variants[0], ok)
+  assert.deepEqual(payload.flowVariants.variants.slice(1).map(v => JSON.parse(v.rawJson)), bad)
+  assert.deepEqual((await run(false)).pending, [])
+  for (const s of readFileSync(result.rollback, 'utf8').trim().split(';\n')) await db.query(s)
+  assert.deepEqual(await read(), original)
+}, { allowSwitch: true }))
+
+test('共用方案按去空格后的招式、技能组和组成员判定公式冲突', t => withUpgradeFixture(async (db, _, run) => {
+  useTestConnection(t, db)
+  await upsertAgent({ id: 'yixuan', name: '仪玄', profession: '命破' }, null)
+  const variants = [sharedVariant('direct', { skillId: ' pub ' }), sharedVariant('group', { skillGroupId: ' g ' }),
+    sharedVariant('member', { skillGroupId: 'padded' }), sharedVariant('safe', { skillId: ' own ' })]
+  const read = await seedSharedSchemes(db, { A: { ...sharedEntry, flowVariants: { activeId: 'direct', variants } } },
+    { customSkills: oldSkills, skillGroups: [{ id: 'g', members: [{ skillId: 'pub' }] },
+      { id: 'padded', members: [{ skillId: ' pub ' }] }] })
+  await run(true)
+  const [{ payload: { flowVariants } }] = await read()
+  assert.deepEqual(flowVariants.variants.map(v => v.kind), ['isolated', 'isolated', 'isolated', 'editable'])
+  assert.equal(flowVariants.activeId, 'safe')
+  assert.equal(flowVariants.variants[3].slots[0].prepared[0].skillId, 'own')
+  assert.deepEqual(JSON.parse(flowVariants.variants[0].rawJson).variant, variants[0])
 }, { allowSwitch: true }))
 
 test('切换候选表保留已经删去的最大自增序号', () => withUpgradeFixture(async (db, _, run) => {

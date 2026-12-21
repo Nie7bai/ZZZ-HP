@@ -4,6 +4,7 @@
  * 切换前停写并备份。目标连接必须显式指定，不加载 .env。
  */
 import fs from 'node:fs'
+import { normalizeGroupSkillReferences, skillReferenceId } from '../src/shared/skillFlowArchive.js'
 import mysql from 'mysql2/promise'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
@@ -77,12 +78,12 @@ export async function planSkillFormulas(db) {
         assertSafeUpgradeNumbers(deps, label + '.dependencies')
         assertSafeUpgradeNumbers(payload, label + '.payload')
         const converted = new Map(next.flatMap((skill, i) =>
-          deps.customSkills[i].damageType === 'direct' ? [[skill.id, skill.damageType]] : []))
+          deps.customSkills[i].damageType === 'direct' ? [[skillReferenceId(skill.id), skill.damageType]] : []))
         const check = createLegacyFlowFormulaCheck({
           customSkills: deps.customSkills, skillGroups: deps.skillGroups, converted, professions,
         })
         const checked = payload && check(payload, label)
-        const fields = { dependencies: JSON.stringify({ ...deps, customSkills: next }) }
+        const fields = { dependencies: JSON.stringify({ ...deps, customSkills: next, skillGroups: normalizeGroupSkillReferences(deps.skillGroups) }) }
         if (checked !== payload) fields.payload = JSON.stringify(checked)
         updates.push({ id: row.id, fields })
       }

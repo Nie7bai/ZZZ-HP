@@ -1,3 +1,5 @@
+import { normalizeFlowVariantArchive, normalizeLegacyFlowSlots, normalizeSlotSkillReferences,
+  normalizeGroupSkillReferences, skillReferenceId } from './skillFlowArchive.js'
 import { defaultDirectSkillType, isSkillDamageType } from './skillDefinition.js'
 
 /** 仅供旧文件、离线切换和浏览器版本升级。运行时不按职业推导。 */
@@ -14,20 +16,23 @@ export function migrateSkillFormula(skill, professions) {
 /** 旧文件、旧浏览器存档和数据库共用。只检查事件实际使用的旧定义，保留同方案内其他流程。 */
 export function createLegacyFlowFormulaCheck({ customSkills, skillGroups, converted, invalid = new Map(), professions }) {
   const members = new Map()
-  for (const group of Array.isArray(skillGroups) ? skillGroups : []) {
-    if (group?.id && Array.isArray(group.members)) members.set(group.id, group.members.map(item => item?.skillId))
+  for (const group of normalizeGroupSkillReferences(Array.isArray(skillGroups) ? skillGroups : [])) {
+    if (group?.id && Array.isArray(group.members)) members.set(skillReferenceId(group.id), group.members.map(item => item?.skillId))
   }
-  return (entry, label, archive = entry.flowVariants) => {
-    if (!converted.size && !invalid.size) return entry
-    if (!archive && !entry.slots) return entry
-    const source = archive ?? { activeId: 'initial', variants: [
-      { id: 'initial', name: '流程 1', kind: 'editable', slots: entry.slots },
-    ] }
+  return (entry, label) => {
+    if (entry.flowVariants === undefined && entry.slots == null) return entry
+    const legacy = entry.flowVariants === undefined
+    const source = legacy ? normalizeLegacyFlowSlots(entry.slots) : normalizeFlowVariantArchive(entry.flowVariants)
     let changed = false
-    const variants = source.variants.map(variant => {
-      if (variant.kind === 'isolated') return variant
+    const variants = source.variants.map((variant, index) => {
+      if (variant.kind === 'isolated') {
+        const prior = entry.flowVariants?.variants?.[index]
+        if (prior?.kind !== 'isolated' || prior.rawJson !== variant.rawJson) changed = true
+        return variant
+      }
+      const slots = normalizeSlotSkillReferences(variant.slots)
       const reasons = []
-      variant.slots.forEach((slot, index) => {
+      slots.forEach((slot, index) => {
         const prepared = new Map((slot.prepared ?? []).map(item => [item.id, item]))
         const events = slot.flow ?? []
         events.forEach((row, line) => {
@@ -44,12 +49,17 @@ export function createLegacyFlowFormulaCheck({ customSkills, skillGroups, conver
           })
         })
       })
-      if (!reasons.length) return variant
+      if (!reasons.length) {
+        if (slots === variant.slots) return variant
+        changed = true
+        return { ...variant, slots }
+      }
       changed = true
       return { id: variant.id, name: variant.name, kind: 'isolated', reason: reasons.join('、'),
         rawJson: JSON.stringify({ variant, customSkills, skillGroups }) }
     })
     if (!changed) return entry
+    if (legacy && variants[0].kind === 'editable') return { ...entry, slots: variants[0].slots }
     const editable = variants.filter(item => item.kind === 'editable')
     const activeId = editable.find(item => item.id === source.activeId)?.id ?? editable[0]?.id ?? null
     const { slots: _slots, ...rest } = entry

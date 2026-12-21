@@ -1,3 +1,4 @@
+import { collectSchemeRefs } from '../shared/skillFlowArchive.js'
 import { requireSkillDamageType } from '../shared/skillDefinition.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import crypto from 'node:crypto'
@@ -63,49 +64,8 @@ export function sharedSchemeId(folder, name) {
   return `schv1-${hash}`
 }
 
-function collectSchemeRefs(entry) {
-  const skillIds = new Set()
-  const groupIds = new Set()
-  const slots = entry?.flowVariants === undefined
-    ? (Array.isArray(entry?.slots) ? entry.slots : [])
-    : (Array.isArray(entry.flowVariants?.variants) ? entry.flowVariants.variants : [])
-      .filter((variant) => variant?.kind === 'editable' && Array.isArray(variant.slots))
-      .flatMap((variant) => variant.slots)
-  for (const slot of slots) {
-    for (const prepared of Array.isArray(slot?.prepared) ? slot.prepared : []) {
-      if (prepared?.skillSource === 'custom') {
-        const skillId = readString(prepared.skillId)
-        if (skillId) skillIds.add(skillId)
-      }
-      const groupId = readString(prepared?.skillGroupId)
-      if (groupId) groupIds.add(groupId)
-      for (const member of Array.isArray(prepared?.memberAgents) ? prepared.memberAgents : []) {
-        const skillId = readString(member?.skillId)
-        if (skillId) skillIds.add(skillId)
-      }
-    }
-    for (const flow of Array.isArray(slot?.flow) ? slot.flow : []) {
-      for (const override of Array.isArray(flow?.memberOverrides) ? flow.memberOverrides : []) {
-        const skillId = readString(override?.skillId)
-        if (skillId) skillIds.add(skillId)
-      }
-    }
-  }
-  const extraGains = entry?.panelState?.extraGains
-  for (const gain of Array.isArray(extraGains) ? extraGains : []) {
-    for (const effect of Array.isArray(gain?.effects) ? gain.effects : []) {
-      for (const target of Array.isArray(effect?.skillTargets) ? effect.skillTargets : []) {
-        if (target?.kind !== 'skill') continue
-        const skillId = readString(target.skillId)
-        if (skillId) skillIds.add(skillId)
-      }
-    }
-  }
-  return { skillIds, groupIds }
-}
-
 function buildDependencies(pack, entry) {
-  const { skillIds, groupIds } = collectSchemeRefs(entry)
+  const { skillIds, groupIds } = collectSchemeRefs({ entry }, { includePresets: false })
   const customSkills = Array.isArray(pack.customSkills) ? pack.customSkills : []
   const skillGroups = Array.isArray(pack.skillGroups) ? pack.skillGroups : []
   const groups = skillGroups.filter((group) => {
