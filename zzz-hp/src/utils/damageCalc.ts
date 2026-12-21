@@ -1195,6 +1195,10 @@ export function computeDamageResult(input: DamageCalcInput): DamageCalcResult {
     eventKind,
     input.combatCustom,
     input.zoneInputs,
+    undefined,
+    reportUse ? (key, zoneProviders) => reportUse({
+      inputKey: 'zoneInputs', field: key as DamageInputUsage['field'], resultKey: 'zones', usedZones: [], zoneProviders,
+    }) : undefined,
   )
   const zoneProduct = zoneFactors.reduce((product, factor) => product * factor.value, 1)
   const damageValues = {

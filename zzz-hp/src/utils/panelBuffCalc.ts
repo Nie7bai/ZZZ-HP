@@ -177,6 +177,11 @@ function mapEnvBuffBlockDisplayName(
   return block.name?.trim() || '增益'
 }
 
+// 常驻属性由局外面板承担。招式限定增伤只在事件里判定，沿用该效果自身的开关。
+function pairEffectEnabledByDefault(effect: BuffEffect) {
+  return effect.stat === 'skillDmgBonus' && effect.enabledDefault !== false
+}
+
 /** 2 件套：优先按效果块（保留名称/注释），否则回退扁平效果 */
 function collectTwoPieceBlockEntries(disc: DriveDiscBuffDoc) {
   if (disc.twoPieceEffectBlocks?.length) {
@@ -1068,6 +1073,7 @@ export type EventEffectUseView =
   | 'convertSourcePanel'
 
 export interface DamageInputUsage {
+  zoneProviders?: import('@/zones/customZones').ZoneProviderMode
   inputKey: Exclude<keyof DamageCalcInput, 'onInputUsed' | 'eventDamageType' | 'eventCritMode'>
   field: keyof PanelStats | BuffStatKey | CustomBuffStatKey | keyof RemielSelfRadianceCalcInput
   resultKey: keyof DamageCalcResult
@@ -1561,7 +1567,7 @@ export function collectSlotDriveDiscEffects(
       effects.push(
         ...entry.effects.map((effect) => ({
           ...effect,
-          enabledDefault: false,
+          enabledDefault: pairEffectEnabledByDefault(effect),
         })),
       )
     }
@@ -1798,7 +1804,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
           collected.push({
             effect: {
               ...cloneEffectInstance(effect, twoKey, entry.blockId),
-              enabledDefault: false,
+              enabledDefault: pairEffectEnabledByDefault(effect),
             },
             sourceKey: twoKey,
             sourceLabel: `${roleLabel} · ${agent.name} · 驱动盘 · ${fourDisc.name}（2件）`,
@@ -1839,7 +1845,7 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
           collected.push({
             effect: {
               ...cloneEffectInstance(effect, twoKey, entry.blockId),
-              enabledDefault: false,
+              enabledDefault: pairEffectEnabledByDefault(effect),
             },
             sourceKey: twoKey,
             sourceLabel: `${roleLabel} · ${agent.name} · 驱动盘 · ${twoDisc.name}（2件）`,

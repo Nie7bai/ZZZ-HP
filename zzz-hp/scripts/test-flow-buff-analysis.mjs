@@ -22,6 +22,26 @@ function setup(mode, effects) {
   assert.equal(analysis.lines.length, 3)
   return { runtime, analysis, hits, items: f.items, scope: { lines: analysis.lines, single: false } }
 }
+for (const mode of ['ordinary', 'extra-team']) {
+  for (const [stat, zone] of [
+    ['custom:emberMarkRatio', 'custom:emberMark'],
+    ['custom:finalDamageRatio', 'custom:finalDamage'],
+    ['custom:bangbooMightRatio', 'custom:bangbooMight'],
+  ]) {
+    const { runtime, hits, items, scope } = setup(mode, [effect('product', stat, 60)])
+    const id = items.find(item => item.effect.stat === stat).effect.id
+    const detail = runtime.getHitDetail(hits[0]).evaluation
+    assert.equal(detail.total, 1491)
+    assert.equal(detail.zoneContributions[zone][0].effectId, id)
+    const single = { ...scope, lines: [scope.lines[0]] }
+    assert.equal(await simulateEffectRemoval(single, runtime, [id], signal), 932)
+    const coverage = await analyzeBuffCoverage(single, runtime, signal)
+    assert.deepEqual(coverage.rows.map(r => [r.effectId, r.coverage]), [[id, 1]], mode + ' ' + stat)
+    const disabled = { ...hits[0], id: 'disabled', buffOverride: { disabledEffectIds: [id] } }
+    const report = await analyzeBuffCoverage({ ...single, lines: [{ hit: disabled, total: 932 }] }, runtime, signal)
+    assert.deepEqual(report.rows, [])
+  }
+}
 for (const mode of ['ordinary', 'extra-team', 'extra-slot']) {
   const { runtime, analysis, hits, items, scope } = setup(mode, [fixed, converted, effect('unused', 'def', 50)])
   const before = JSON.stringify(hits)

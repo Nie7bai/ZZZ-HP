@@ -110,7 +110,7 @@ import { resolveSlotAttrValues, resolveSlotExternalPanel } from '@/utils/panelSo
 import { formatAnomalyFormulaAgentLabel } from '@/utils/anomalyFormulaDisplay'
 import { buildHitEvalFingerprintReused, resetHitEvalFingerprintReuseState } from '@/utils/hitEvalCache'
 import { resolveCurtainCap } from '@/zones/scheme'
-import { collectZoneContributions, buildZoneInputs, zoneSchemeNeedsProviderTracking } from '@/zones/customZones'
+import { collectZoneContributions, buildZoneInputs, matchesZoneProvider, zoneSchemeNeedsProviderTracking } from '@/zones/customZones'
 
 /** 扫掠 / 流程总伤只要面板数字，不拼「增益来自哪」明细 */
 const PANEL_NUMBERS_ONLY = { includeDetails: false } as const
@@ -974,7 +974,8 @@ function buildEventEffectRecords(
       const overwritten = hit.multOverrides?.[overriddenField as keyof NonNullable<ResolvedHit['multOverrides']>] != null
       const skillReleaseIncrement = contribution.stat === 'anomalyReleaseMult' && contribution.convertBase != null && contribution.stage === 'releaseMult'
       const contributionRecords = appliedStatus(contribution) && (!overwritten || skillReleaseIncrement)
-        ? viewUsages.filter((usage) => recordUsesField(contribution.stat, String(usage.field)))
+        ? viewUsages.filter((usage) => recordUsesField(contribution.stat, String(usage.field))
+          && (!usage.zoneProviders || matchesZoneProvider(usage.zoneProviders, contribution, view.slotIndex)))
         : []
       const providerSlot = contribution.providerSlot ?? contribution.sourceSlot
       const provider =
@@ -3719,8 +3720,6 @@ export function buildOptimalEvalContext(input: {
             ]
           }),
         ),
-      baseAnomalyControl: mainAgent?.basePanel.anomalyControl ?? undefined,
-      baseEnergyRegen: mainAgent?.basePanel.energyRegen ?? undefined,
       environmentBuffs: input.environmentBuffs,
       extraGains: input.extraGains,
     },

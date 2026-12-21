@@ -48,6 +48,14 @@ function providerScopes(slot: number, ownerSlot: number): ZoneProviderMode[] {
   return slot === ownerSlot ? ['team', 'owner'] : ['team']
 }
 
+export function matchesZoneProvider(
+  mode: ZoneProviderMode, source: Pick<EventEffectRecord, 'sourceKey' | 'sourceSlot'>, ownerSlot: number,
+) {
+  if (mode === 'all') return true
+  const slot = providerSlot(source.sourceKey, source.sourceSlot)
+  return slot != null && providerScopes(slot, ownerSlot).includes(mode)
+}
+
 /** 只在详情读取本次事件已经判定的效果。按实际取值视图和提供者归属投影，保留不同效果的身份。 */
 export function collectZoneContributions(
   records: readonly EventEffectRecord[],
@@ -61,9 +69,8 @@ export function collectZoneContributions(
     if (record.viewKey !== viewKey || record.status !== 'applied' || !record.amount) continue
     const nodes = index.get(record.stat)
     if (!nodes) continue
-    const slot = providerSlot(record.sourceKey, record.sourceSlot)
     for (const node of nodes) {
-      if (node.providers !== 'all' && (slot == null || !providerScopes(slot, ownerSlot).includes(node.providers))) continue
+      if (!matchesZoneProvider(node.providers, record, ownerSlot)) continue
       ;(byZone[node.key] ??= []).push(record)
     }
   }
@@ -116,6 +123,7 @@ export function evaluateZoneProducts(
   aggregate: Record<string, number> = {},
   byProvider?: ZoneInputs | null,
   registry = damageZoneRegistry,
+  onStatRead?: (key: string, providers: ZoneProviderMode) => void,
 ): ZoneFactor[] {
   const products = registry.formulas[type]?.products
   if (!products) throw new Error('未知伤害公式 ' + type)
@@ -133,6 +141,7 @@ export function evaluateZoneProducts(
         ref.kind === 'node'
           ? evaluate(ref.key).value
           : (mods[ref.key] ?? mods[field.storageKey ?? ref.key] ?? field.defaultValue)
+      if (ref.kind === 'stat') onStatRead?.(ref.key, n.providers)
       if (name.startsWith('scale')) scalingPercent += v
       else basePercent += v
     }
