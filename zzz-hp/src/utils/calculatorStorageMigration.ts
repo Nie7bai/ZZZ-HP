@@ -1,3 +1,4 @@
+import type { SchemeQuarantineRecord } from './schemeQuarantine'
 /**
  * 计算页旧浏览器存档的一次性迁移编排（P3）
  *
@@ -153,8 +154,9 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
   const customGroups: SkillGroup[] = decodeLegacyCustomSkillGroups(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkillGroups],
   )
+  const skillQuarantine: SchemeQuarantineRecord[] = []
   const { skills: customSkills, upgrade, upgradeDraft } = decodeLegacySkillBatch(
-    snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkills], customGroups,
+    snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkills], customGroups, skillQuarantine,
   )
   const loadedId = snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.loadedSchemeId]
   const schemes = decodeLegacySchemesForMigration(
@@ -176,7 +178,7 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
     renamedSchemes: schemes.renamedSchemes,
     needsSchemeSelection: schemes.renamedSchemes.length > 0 &&
       (remappedDraftId === '' || (loadedId != null && schemes.resolveCollisionReference(loadedId) === '')),
-    quarantine: schemes.quarantine,
+    quarantine: [...schemes.quarantine, ...skillQuarantine],
     draft,
     // 当前方案 ID 与草稿内的 loadedSchemeId 各自保留原语义；空串按「未选中」写入 null
     loadedSchemeId: schemes.loadedId && Object.hasOwn(schemes.store.schemes, schemes.loadedId)

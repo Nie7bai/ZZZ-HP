@@ -1,6 +1,7 @@
 import {
   normalizePersonalSkill, personalSkillBaseFields, readOptionalCloneFields, readOptionalFinite,
 } from '@shared/personalSkill.js'
+import { makeQuarantineRecord, type SchemeQuarantineRecord } from './schemeQuarantine'
 import { convertOldSkill, legacyFormulaBatch } from './legacySkillFormulas'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import {
@@ -431,7 +432,11 @@ export function decodeLegacyCustomSkills(raw: string | null): Skill[] {
 }
 
 /** 旧招式与引用它的流程必须共用转换前的伤害类型。 */
-export function decodeLegacySkillBatch(raw: string | null, groups: readonly unknown[]) {
+export function decodeLegacySkillBatch(
+  raw: string | null,
+  groups: readonly unknown[],
+  quarantine?: SchemeQuarantineRecord[],
+) {
   if (raw === '') {
     throw new LegacyStorageDecodeError(
       'customSkills',
@@ -447,7 +452,15 @@ export function decodeLegacySkillBatch(raw: string | null, groups: readonly unkn
   const formulas = legacyFormulaBatch(parsed, groups)
   formulas.records.forEach(({ value: current, error }, index) => {
     if (error) {
-      issues.push({ index, id: String(parsed[index].id), message: error })
+      const original = parsed[index]
+      if (quarantine && original.damageType === 'direct' && typeof original.id === 'string' && original.id.trim()) {
+        quarantine.push(makeQuarantineRecord({
+          id: 'legacy-skill:' + index + ':' + original.id, sourceKey: error,
+          source: 'storage', reason: 'invalid-record', raw: original,
+        }))
+        return
+      }
+      issues.push({ index, id: String(original.id), message: error })
       return
     }
     if (!isPlainSkillRecord(current)) {

@@ -694,7 +694,7 @@ for (const standardFirst of [false, true]) {
 for (const reverse of [true, false]) {
   const first = schemeFixture({ id: 's:/A', name: 'A', savedAt: 1 })
   const second = { ...first, id: 's:s:/A', savedAt: 2 }
-  for (const ref of ['/A', first.id, second.id]) {
+  for (const ref of ['/A', 's:/A (2)', '/A (2)', first.id, second.id]) {
     const { storage } = makeStorage()
     const source = JSON.stringify(reverse ? [second, first] : [first, second])
     const memory = createLegacyMemory({ [historyKey]: source, [loadedKey]: ref,
@@ -704,7 +704,7 @@ for (const reverse of [true, false]) {
     const names = Object.values((await storage.readFullSnapshot()).store.schemes).sort((a,b) => a.savedAt - b.savedAt)
     check('旧数组同名按原 ID 关联，别名不猜 ' + reverse + ref, names[0]?.name === 'A' && names[1]?.name === 'A (2)'
       && status.renamedSchemes.length === 1 && memory.getLegacyItem(historyKey) === source &&
-      (ref === '/A' ? status.needsSchemeSelection && !state.currentSchemeId && !state.scheme && !state.draft.loadedSchemeId
+      (![first.id, second.id].includes(ref) ? status.needsSchemeSelection && !state.currentSchemeId && !state.scheme && !state.draft.loadedSchemeId
         : !status.needsSchemeSelection && state.scheme?.savedAt === (ref === first.id ? 1 : 2)
           && state.draft.loadedSchemeId === state.currentSchemeId))
     storage.close()
@@ -779,6 +779,28 @@ for (const agentId of ['yixuan', 'claret', 'ellen']) {
       : isolated?.reason.includes('跨持有者公式冲突') && JSON.parse(isolated.rawJson).customSkills[0].damageType === 'direct')
   }
   reopened.close()
+}
+
+{
+  const { storage } = makeStorage()
+  const skill = { id: 'missing-owner', name: '已下架', agentId: 'unknown-agent', source: 'custom',
+    damageType: 'direct', baseMult: 123, multiplierMode: 'fixed', skillTypes: [] }
+  const bad = schemeFixture({ id: 's:/B', name: 'B', slots: [{
+    prepared: [{ id: 'p', skillId: skill.id, skillSource: 'custom' }],
+    flow: [{ id: 'r', preparedId: 'p', count: 1 }],
+  }] })
+  const memory = createLegacyMemory({ [historyKey]: JSON.stringify([schemeFixture({ id: 's:/A', name: 'A' }), bad]),
+    [skillsKey]: JSON.stringify([skill]), [loadedKey]: 's:/A' })
+  const original = memory.snapshotJson()
+  await confirmCalculatorStorageMigration({ storage, getLegacyItem: memory.getLegacyItem })
+  const catalog = await storage.readCatalogSnapshot()
+  const recovery = await storage.readQuarantineRecord(catalog.quarantinedSchemes[0].id)
+  const b = (await storage.readScheme(await migratedId(storage, bad.id))).entry
+  check('未知职业的招式及引用它的流程隔离，不影响其他方案和旧键',
+    catalog.currentSchemeId === await migratedId(storage, 's:/A') && recovery.raw.id === skill.id &&
+    b.flowVariants.activeId === null && b.flowVariants.variants[0].reason.includes(skill.id) &&
+    memory.snapshotJson() === original)
+  storage.close()
 }
 
 console.log(`结果：${passed} 通过 / ${failed} 失败`)

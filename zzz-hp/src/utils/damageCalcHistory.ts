@@ -498,6 +498,7 @@ function preserveLegacySchemes(entries: [string, DamageCalcHistoryEntry][], from
   const aliases = new Map<string, string>()
   const ambiguous = new Set<string>()
   const collisionAliases = new Set<string>()
+  const generatedPaths = new Set<string>()
   const renamedSchemes: { oldPath: string; newPath: string }[] = []
   // 原有的标准路径优先保留；其余按旧档的顺序分配，且不抢占别的方案原有名称。
   const ordered = candidates.filter(({ sourceKey, key }) => sourceKey === key)
@@ -514,7 +515,10 @@ function preserveLegacySchemes(entries: [string, DamageCalcHistoryEntry][], from
     if (aliases.has(entry.id)) ambiguous.add(entry.id)
     aliases.set(entry.id, newKey)
     if (collisionKeys.has(key)) collisionAliases.add(entry.id)
-    if (newKey !== key) renamedSchemes.push({ oldPath: schemePath(folder, name), newPath: schemePath(folder, newName) })
+    if (newKey !== key) {
+      generatedPaths.add(newKey)
+      renamedSchemes.push({ oldPath: schemePath(folder, name), newPath: schemePath(folder, newName) })
+    }
     Object.assign(entry, { id: newKey, folder, name: newName })
   }
   return {
@@ -524,7 +528,9 @@ function preserveLegacySchemes(entries: [string, DamageCalcHistoryEntry][], from
       if (exact.has(id)) return exact.get(id)
       if (collisionAliases.has(id)) return ambiguous.has(id) ? '' : aliases.get(id)
       const path = schemeKeyToPath(id)
-      return collisionKeys.has(schemeKey(parentFolder(path), baseName(path))) ? '' : undefined
+      const key = schemeKey(parentFolder(path), baseName(path))
+      // 本次才生成的名字不能接管旧档中的悬空引用。
+      return collisionKeys.has(key) || generatedPaths.has(key) ? '' : undefined
     },
   }
 }
