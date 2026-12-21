@@ -767,7 +767,7 @@ function skillSummary(rowId: string) {
               <details v-if="optionPreset && !(arcade && searchEditor)" class="report-breakdown">
                 <summary>查看求解设置</summary>
                 <p>在配装分析中修改。初筛 {{ optionPreset.initialCandidateThreshold }}，每组保底 {{ optionPreset.initialCandidateFloor }}，路线保留比例 {{ optionPreset.routeRetentionRatio }}，保留 {{ optionPreset.minRetainedRoutes }}～{{ optionPreset.maxRetainedRoutes }} 条。</p>
-                <p>拟合 {{ optionPreset.fitRounds }} 轮，精修 {{ optionPreset.polishPasses }} 轮。<template v-if="optStart !== 'append'">每个冲突占用 {{ optionPreset.extraCost }} 档。</template></p>
+                <p>拟合 {{ optionPreset.fitRounds }} 轮，精修 {{ optionPreset.polishPasses }} 轮。<template v-if="optionPreset.beamWidth">逐档搜索每档最多保留 {{ optionPreset.beamWidth }} 条。</template><template v-if="optStart !== 'append'">每个冲突占用 {{ optionPreset.extraCost }} 档。</template></p>
                 <p v-if="optStart === 'rebuild'">套装优化 {{ optionPreset.setRounds }} 轮，交叉比较前 {{ optionPreset.setTop }} 名，试分配 {{ optionPreset.setRefits }} 组。</p>
               </details>
             </ArcadeLayer>

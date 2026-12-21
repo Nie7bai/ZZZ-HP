@@ -135,6 +135,7 @@ function formatDuration(ms: number) {
                 <strong v-else class="budget-value">复算 {{ result.survivedRoutes }} 条</strong>
                 <span v-if="!result.exhaustive" class="budget-hint">
                   预测 {{ result.fitRounds }} 轮 · 精修 {{ result.polishPasses }} 轮 ·
+                  <template v-if="result.phasesCompleted.includes('逐档搜索')">逐档搜索每档最多保留 {{ result.searchParams.beamWidth }} 条 · </template>
                   每轮复算设置 {{ result.searchParams.minRetainedRoutes }}–{{ result.searchParams.maxRetainedRoutes }} 条<template
                     v-if="result.routeFloorSaved > 0"
                     >（下限补足 {{ result.routeFloorSaved }} 条）</template><template

@@ -4,6 +4,7 @@ import { isFixedPenetration, penetrationVariants, remainingDefenses } from './af
 import { exhaustiveEvaluationLimit, smallRollSpace } from './affixExhaustiveSearch'
 import { resolveRollBounds, type AffixRollLimit } from './affixRollLimits'
 import { compareAffixScore, recoverAffixBudget } from './affixRecovery'
+import { searchSubstatRoutes } from './affixBeamSearch'
 import { compareAttributes, deficit, withConstraintEvents, attributeWarnings,
   type AffixAttributeLimit, type AttributeComparison } from './affixAttributeLimits'
 import { evaluateAffixCounts, type AffixCountsEvalResult } from './optimalAffixAlloc'
@@ -26,6 +27,7 @@ import {
 } from '@/utils/optimalAffixAlloc'
 export type AffixSearchPresetId = 'fast' | 'balanced' | 'fine' | 'custom'
 export const searchDepthBounds = {
+  beamWidth: [0, 8],
   fitRounds: [1, 8],
   polishPasses: [0, 32],
   setRounds: [1, 6],
@@ -48,11 +50,11 @@ export function clampAffixCandidateFloor(value: unknown, fallback = 0): number {
 
 export const AFFIX_SEARCH_PRESETS: Record<Exclude<AffixSearchPresetId, 'custom'>, AffixSearchParams> = {
   fast: { initialCandidateThreshold: 0.8, initialCandidateFloor: 5, routeRetentionRatio: 0.95, minRetainedRoutes: 1, maxRetainedRoutes: 2,
-    fitRounds: 2, polishPasses: 4, setRounds: 1, setTop: 2, setRefits: 1 },
+    fitRounds: 2, polishPasses: 4, setRounds: 1, setTop: 2, setRefits: 1, beamWidth: 0 },
   balanced: { initialCandidateThreshold: 0.5, initialCandidateFloor: 5, routeRetentionRatio: 0.9, minRetainedRoutes: 2, maxRetainedRoutes: 5,
-    fitRounds: 3, polishPasses: 12, setRounds: 2, setTop: 3, setRefits: 2 },
+    fitRounds: 3, polishPasses: 12, setRounds: 2, setTop: 3, setRefits: 2, beamWidth: 1 },
   fine: { initialCandidateThreshold: 0.2, initialCandidateFloor: 5, routeRetentionRatio: 0.5, minRetainedRoutes: 4, maxRetainedRoutes: 8,
-    fitRounds: 5, polishPasses: 20, setRounds: 3, setTop: 5, setRefits: 4 },
+    fitRounds: 5, polishPasses: 20, setRounds: 3, setTop: 5, setRefits: 4, beamWidth: 2 },
 }
 
 export const AFFIX_SEARCH_PRESET_LABELS: Record<AffixSearchPresetId, string> = {
@@ -84,7 +86,7 @@ export type AffixSearchOptions = Partial<AffixSearchParams> & { searchPreset?: A
 // 页面和逐项试算可能只传展开后的参数。用户手动缩小搜索范围时仍按原参数执行。
 export function usesFineSearch(params: AffixSearchParams, includeSets: boolean) {
   return (Object.keys(AFFIX_SEARCH_PRESETS.fine) as (keyof AffixSearchParams)[])
-    .every(key => (!includeSets && key.startsWith('set')) || params[key] === AFFIX_SEARCH_PRESETS.fine[key])
+    .every(key => key === 'beamWidth' || (!includeSets && key.startsWith('set')) || params[key] === AFFIX_SEARCH_PRESETS.fine[key])
 }
 
 export function resolveAffixSearchParams(input: AffixSearchOptions): AffixSearchParams {
@@ -95,6 +97,7 @@ export function resolveAffixSearchParams(input: AffixSearchOptions): AffixSearch
     return value != null && Number.isFinite(value) ? clampInt(value, searchDepthBounds[key][0], searchDepthBounds[key][1]) : base[key]
   }
   return {
+    beamWidth: depth('beamWidth'),
     fitRounds: depth('fitRounds'),
     polishPasses: depth('polishPasses'),
     setRounds: depth('setRounds'),
@@ -1048,6 +1051,20 @@ function* solveSearch(
   while (!truncated && !checked.has(best)) {
     yield* recover(best, exchangesLeft > 0)
     if (exchangesLeft > 0) exchangesLeft--
+  }
+  // 保留预测与补算的胜者。重建只在外层对选出的配装运行一次，换套试分配不重复展开。
+  if (!truncated && !required.length && params.beamWidth) {
+    const previous = best
+    const search = searchSubstatRoutes(best.rolls, pool, fixedRolls, allowed, params.beamWidth)
+    let step = search.next()
+    const started = !step.done
+    while (!step.done) {
+      yield* exact(step.value)
+      if (truncated) break
+      step = search.next(memo.get(canonicalRollsKey(step.value))!)
+    }
+    if (!truncated && previous !== best) yield* recover(best, params.polishPasses > 0)
+    if (started && !truncated) phasesCompleted.push('逐档搜索')
   }
   const bestState = best
   phase = 'done'

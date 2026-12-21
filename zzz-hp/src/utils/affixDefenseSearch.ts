@@ -116,6 +116,20 @@ export function* defenseMainVariants(
   }
 }
 
+/** 各次实际出手的固定穿透临界档和相邻档。max 指预留档数之外还能新增的上限。 */
+export function penetrationBreakpoints(defenses: readonly number[], perRoll: number, max: number) {
+  const points = new Set<number>()
+  for (const defense of defenses) {
+    const n = Math.ceil(defense / perRoll)
+    if (n <= 0 || n > max) continue
+    points.add(n - 1)
+    points.add(n)
+    // 引擎展示的剩余防御保留两位小数，正好在整档时也核对后一档。
+    if (n < max && defense === n * perRoll) points.add(n + 1)
+  }
+  return points
+}
+
 /** 从去掉可调固定穿透后的实际出手读临界点。已经溢出的面板只显示 0，无法反推要退几档。 */
 export function* penetrationVariants(
   source: Rolls, pen: AffixLibraryEntry, subs: AffixLibraryEntry[], locked: Rolls,
@@ -125,15 +139,7 @@ export function* penetrationVariants(
   if (!comparison && (!defenses.length || (!defenses.some(d => d > 0) && !source[pen.id]))) return
   const base = withoutVariableRolls(source, subs, locked)
   const max = room(base, pen)
-  const points = new Set([0, max])
-  for (const defense of defenses) {
-    const n = Math.ceil(defense / pen.perRoll)
-    if (n <= 0 || n > max) continue
-    points.add(n - 1)
-    points.add(n)
-    // 引擎展示的剩余防御保留两位小数，正好在整档时也核对后一档。
-    if (n < max && defense === n * pen.perRoll) points.add(n + 1)
-  }
+  const points = new Set([0, max, ...penetrationBreakpoints(defenses, pen.perRoll, max)])
   const rest = subs.filter(e => e !== pen)
   const active = rest.filter(e => (source[e.id] ?? 0) > (locked[e.id] ?? 0))
   const original = (source[pen.id] ?? 0) - held

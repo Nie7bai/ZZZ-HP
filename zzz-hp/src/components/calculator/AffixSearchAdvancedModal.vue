@@ -24,13 +24,14 @@ const sections: { title: string; notes: string[]; fields: Field[]; sets?: boolea
   },
   {
     title: '词条组合求解',
-    notes: ['每轮按预测提升筛选组合，再用实际流程复算。', '精修时逐档试换，重建配装还会一起调整主副词条。填 0 跳过精修。'],
+    notes: ['每轮按预测提升筛选组合，再用实际流程复算。', '逐档搜索每加一档就实算，保留的路线越多，耗时越长。保留 2 条及以上时，还会在固定穿透临界档重配双暴。填 0 关闭逐档搜索。', '精修时逐档试换，重建配装还会一起调整主副词条。填 0 跳过精修。'],
     fields: [
       ['fitRounds', '最多预测轮数', ...searchDepthBounds.fitRounds],
       ['routeRetentionRatio', '复算门槛', 0, 100, '%'],
       ['minRetainedRoutes', '每轮最少复算数', 1, 64],
       ['maxRetainedRoutes', '每轮最多复算数', 1, 64],
       ['polishPasses', '最多精修轮数', ...searchDepthBounds.polishPasses],
+      ['beamWidth', '逐档搜索保留路线数', ...searchDepthBounds.beamWidth],
     ],
   },
   {

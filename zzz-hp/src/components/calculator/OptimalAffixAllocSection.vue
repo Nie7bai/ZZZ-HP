@@ -4076,6 +4076,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                           试分配 {{ theoryResult.searchStats.refits }} 次 ·
                           <template v-if="theoryResult.searchStats.jointRefits">其中联合补算 {{ theoryResult.searchStats.jointRefits }} 次 · </template>
                           累计精修 {{ theoryResult.searchStats.polishPasses }} 轮
+                          <template v-if="theoryResult.searchStats.beamChecks"> · 逐档搜索补算 {{ theoryResult.searchStats.beamChecks }} 次</template>
                         </p>
                       </template>
                       <template #changes>

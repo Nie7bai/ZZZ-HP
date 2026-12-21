@@ -421,7 +421,7 @@ await check('高级设置传到追加和重建，单独修改套装参数不影�
   try {
     vm.showAnalysisTab('solve')
     vm.affixAllocTotalRolls = 10
-    vm.setAffixSearchCustom({ initialCandidateFloor: 7, fitRounds: 1, polishPasses: 0, setTop: 2, setRefits: 3, setRounds: 4 })
+    vm.setAffixSearchCustom({ initialCandidateFloor: 7, fitRounds: 1, polishPasses: 0, beamWidth: 3, setTop: 2, setRefits: 3, setRounds: 4 })
     await nextTick()
     assert.equal(vm.affixSearchParams.initialCandidateFloor, 7)
     for (const rebuildMode of [false, true]) {
@@ -430,6 +430,7 @@ await check('高级设置传到追加和重建，单独修改套装参数不影�
       assert.ok(vm.affixAllocResult, vm.affixAllocError)
       const { method, input } = calls.at(-1)
       assert.equal(method, rebuildMode ? 'solveTheoryLoadout' : 'solveOptimalAffixAllocationAsync')
+      assert.equal(input.beamWidth, 3)
       for (const [key, value] of Object.entries(vm.affixSearchParams)) {
         assert.equal(input[key], !rebuildMode && key.startsWith('set') ? undefined : value, key)
       }

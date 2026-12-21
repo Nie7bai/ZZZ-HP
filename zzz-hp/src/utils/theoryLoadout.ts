@@ -8,6 +8,7 @@ import { allPairIds, hypotheticalDiscBuild, withoutDiscSubs } from './driveDiscB
 import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import { flowObjectiveValue, type RateFlows } from './affixFlowObjective'
 import { recoverAffixBudget } from './affixRecovery'
+import { searchSubstatRoutes } from './affixBeamSearch'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
 import { attributeWarnings, compareAttributes, compareRank, rebalanceForLimits, withConstraintEvents, type AffixAttributeLimit } from './affixAttributeLimits'
 import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS, getInvalidAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
@@ -267,7 +268,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const fine = usesFineSearch(params, true)
   const searchStats = { setRounds: 0, crossPairs: 0, refits: 0, maxFitRounds: 0, polishPasses: 0, defenseChecks: 0,
     fifthCandidates: fifthIds.length, fifthDeferrals: 0, recoveryChecks: 0, enumerated: 0, screened: 0,
-    jointRefits: 0, jointRefinements: 0 }
+    jointRefits: 0, jointRefinements: 0, beamChecks: 0 }
   const screenFifths = active && !attributeLimits.length && fifthIds.length > 1 && params.initialCandidateThreshold > 0
   const screens = new Map<string, ReturnType<typeof screenFifthBonuses>>()
   let attributeSamples: ReadonlyMap<string, readonly number[]> | undefined
@@ -496,8 +497,9 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     const byTwo = new Set([...rankedTwos, ...allowedTwos])
     const byFour = new Set([...rankedFours, ...allowedFours])
     // 只换副词条仍未达标的套装，可能需要同时更换主属性。给约束缺口最小的未试配组合一次机会。
-    const challenger = [...pending.values()].sort(compareRank)
-      .find(({ pair }) => !trials.has(JSON.stringify(pair)) && !refinements.has(JSON.stringify(pair)))
+    const untested = [...pending.values()].sort(compareRank)
+      .filter(({ pair }) => !trials.has(JSON.stringify(pair)) && !refinements.has(JSON.stringify(pair)))
+    const challenger = untested[0]
     if (challenger) retain(challenger.pair)
     for (const family of families) {
       const alternative = [...byTwo].find(id => id !== four && family.two.has(id))
@@ -506,6 +508,11 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     for (const family of families) {
       const alternative = [...byFour].find(id => id !== two && family.four.has(id))
       if (alternative) retain(pairOf(alternative, two))
+    }
+    // 旧主属性下的缺口不能决定换主属性后的排名。用剩余名额试配其他尚未达标的组合。
+    for (const { pair } of untested) {
+      if (alternatives.size >= params.setRefits) break
+      retain(pair)
     }
     for (const pair of alternatives.values()) {
       if (truncated || searchStats.jointRefits >= params.setRefits) break
@@ -536,7 +543,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   const variants = [...defenseMainVariants(source, mainEntries, subs, allowed, fixedRolls)]
   comparePairs: for (const pair of pairs) {
     const resolveMains = mainStatsForPair()
-    const checked = new Map<string, ReturnType<typeof score>>()
+    const checked = pair === winner.pair ? bestChecks : new Map<string, ReturnType<typeof score>>()
     // 只沿用同一套装对的实测记录，新套装完整补算。
     const screen = flatPen.length && screens.size ? screens.get(JSON.stringify(pair)) : undefined
     let bestElemental: { id: string; row: Rolls; rating: ReturnType<typeof score> } | undefined
@@ -605,30 +612,48 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     }
   }
   check()
-  // 只重查换套沿用原分配或穿透补算改选的胜者。普通分配已在求解器内核实。
+  // 最终配装只改变副词条。沿用防御区已核实的同套装结果、实际评分和剩余补算额度。
   const resolveFinal = mainStatsForPair()
-  const objective = (r: Rated) => ({ total: flowObjectiveValue(r.flowScore, r.totalDamage), comparison: r.comparison })
-  let exchangesLeft = attributeLimits.length ? params.polishPasses : 0
-  while (!truncated && (!winner.optimized || best !== initialBest)) {
-    const start = best
-    const search = recoverAffixBudget({ ...objective(start), rolls: start.rollsByEntryId },
-      subs, fixedRolls, allowed, subs, exchangesLeft > 0)
-    if (exchangesLeft > 0) exchangesLeft--
+  const objective = (r: ReturnType<typeof score>) => ({
+    total: flowObjectiveValue(r.flowScore, r.totalDamage), comparison: r.comparison, defenses: r.defenses,
+  })
+  async function evaluateFinal(
+    search: ReturnType<typeof searchSubstatRoutes> | ReturnType<typeof recoverAffixBudget>,
+    counter: 'beamChecks' | 'recoveryChecks',
+  ) {
     let step = search.next()
     while (!step.done) {
       check()
       const key = canonicalRollsKey(step.value)
       let rated = bestChecks.get(key)
       if (!rated) {
-        if (searchStats.defenseChecks + searchStats.recoveryChecks >= checkLimit) { truncated = true; break }
-        rated = score(start.pair, step.value, resolveFinal)
+        if (searchStats.defenseChecks + searchStats.beamChecks + searchStats.recoveryChecks >= checkLimit) {
+          truncated = true
+          break
+        }
+        rated = score(best.pair, step.value, resolveFinal)
         bestChecks.set(key, rated)
-        if (++searchStats.recoveryChecks % 4 === 0) await yieldToMain()
+        if (++searchStats[counter] % 4 === 0) await yieldToMain()
       }
-      if (compareLoadouts(rated, best) < 0) best = { pair: start.pair, ...rated }
+      if (compareLoadouts(rated, best) < 0) best = { pair: best.pair, ...rated }
       step = search.next(objective(rated))
     }
-    if (best === start) break
+  }
+  async function recover(exchangesLeft: number) {
+    while (!truncated) {
+      const start = best
+      await evaluateFinal(recoverAffixBudget({ ...objective(start), rolls: start.rollsByEntryId },
+        subs, fixedRolls, allowed, subs, exchangesLeft > 0), 'recoveryChecks')
+      if (best === start) break
+      if (exchangesLeft > 0) exchangesLeft--
+    }
+  }
+  if (!winner.optimized || best !== initialBest) await recover(attributeLimits.length ? params.polishPasses : 0)
+  // 保留上一阶段的实算胜者，重建只在最终套装与主属性上额外逐档搜索一次。
+  if (!truncated && params.beamWidth) {
+    const start = best
+    await evaluateFinal(searchSubstatRoutes(start.rollsByEntryId, subs, fixedRolls, allowed, params.beamWidth), 'beamChecks')
+    if (best !== start) await recover(params.polishPasses)
   }
   check()
   return finish(best)
