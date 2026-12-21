@@ -269952,29 +269952,7 @@
                 {
                   "kind": "skillType",
                   "skillType": "followUp"
-                }
-              ],
-              "elementFilter": "all",
-              "kind": "fixed",
-              "stat": "skillDmgBonus",
-              "value": 15,
-              "stackable": false,
-              "maxStacks": 1,
-              "valuePerStack": 0,
-              "defaultStacks": 1,
-              "enabledDefault": true,
-              "note": ""
-            },
-            {
-              "id": "eff-ms0dofiv-t59ar0",
-              "origin": "",
-              "applyTarget": "self",
-              "applySituation": "global",
-              "applyProfession": null,
-              "teamProfession": null,
-              "teamProfessionValues": null,
-              "teamProfessionMinCount": null,
-              "skillTargets": [
+                },
                 {
                   "kind": "skillType",
                   "skillType": "dash"
@@ -270009,29 +269987,7 @@
             {
               "kind": "skillType",
               "skillType": "followUp"
-            }
-          ],
-          "elementFilter": "all",
-          "kind": "fixed",
-          "stat": "skillDmgBonus",
-          "value": 15,
-          "stackable": false,
-          "maxStacks": 1,
-          "valuePerStack": 0,
-          "defaultStacks": 1,
-          "enabledDefault": true,
-          "note": ""
-        },
-        {
-          "id": "eff-ms0dofiv-t59ar0",
-          "origin": "",
-          "applyTarget": "self",
-          "applySituation": "global",
-          "applyProfession": null,
-          "teamProfession": null,
-          "teamProfessionValues": null,
-          "teamProfessionMinCount": null,
-          "skillTargets": [
+            },
             {
               "kind": "skillType",
               "skillType": "dash"

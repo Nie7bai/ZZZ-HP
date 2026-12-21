@@ -15,7 +15,7 @@ import {
 const { driveDiscs } = JSON.parse(readFileSync(join(REPO_ROOT, 'zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json'), 'utf8'))
 function checkPair(skillType, pairId, position, enabled = true) {
   const fixture = eventFixture({ damageType: 'normal', effects: [],
-    skillDefinition: { multiplierMode: 'fixed', baseMult: 100, skillTypes: [skillType] } })
+    skillDefinition: { multiplierMode: 'fixed', baseMult: 100, skillTypes: [skillType].flat() } })
   const slot = {
     ...fixture.teamSlots[0], usesImportedPanel: false,
     fourPieceDriveDiscId: position === 'four' ? pairId : 'none',
@@ -47,4 +47,6 @@ for (const position of ['second', 'first', 'four']) {
   assert.deepEqual(checkPair('basic', 'SuitDawnsBloom', position, false), [0, 4316])
   assert.deepEqual(checkPair('basic', 'SuitShadow', position), [0, 4316])
   for (const type of ['dash', 'followUp']) assert.deepEqual(checkPair(type, 'SuitShadow', position), [15, 4964])
+  assert.deepEqual(checkPair(['dash', 'followUp'], 'SuitShadow', position), [15, 4964], position)
+  assert.deepEqual(checkPair(['dash', 'followUp'], 'SuitShadow', position, false), [0, 4316])
 }
