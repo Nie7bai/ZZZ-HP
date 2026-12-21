@@ -114,13 +114,12 @@ export function prepareFixedDamageComparison(
 
   const source = inputs.panelSources[originalId]
   const baseSourceKind = resolveActivePanelSourceKind(source)
-  let panelNotice = flow.panelNotice || ''
-  let mainExternal = flow.panelOverride?.mainExternal ?? null
-  let sourceExtraGains = flow.panelOverride?.sourceExtraGains ?? []
+  // 固定配装的所有对比项都用角色配置，不能只给原档位套用流程页候选。
+  const candidate = mode === 'fixed' ? undefined : flow.panelOverride
+  let panelNotice = mode === 'fixed' ? '' : flow.panelNotice || ''
+  let mainExternal = candidate?.mainExternal ?? null
+  let sourceExtraGains = candidate?.sourceExtraGains ?? []
   if (weaponChanged) {
-    if (mode === 'fixed' && (mainExternal || sourceExtraGains.length) && context.mainSlotIndex === testSlotIndex) {
-      throw new Error('现用词条结果不能按当前数据换音擎；请切回角色配置面板后重算')
-    }
     if (baseSourceKind !== 'affixDerived' || !source?.affixCounts) {
       throw new Error('缺少当前生效的词条导入面板，无法换音擎。请在角色配置中启用词条导入。')
     }

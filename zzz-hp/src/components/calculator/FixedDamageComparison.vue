@@ -409,13 +409,7 @@ async function start() {
   })
   const flowIds = [...new Set(pending.map(row => row.flowId))]
   const key = props.fingerprint(flowIds, contextSlot)
-  const current = props.capture(flowIds, contextSlot)
-  // A cached affix result may be reusable only for the originally equipped refinement.
-  // All five rows must use the same configured panels, including the unchanged refinement.
-  const captured = refinementOnly ? {
-    ...current,
-    flows: current.flows.map(flow => ({ ...flow, panelOverride: undefined, panelNotice: undefined })),
-  } : current
+  const captured = props.capture(flowIds, contextSlot)
   const enemy = captured.context.enemyInput
   reportContext.value = {
     enemy: [enemy.bossName || `敌人 Lv.${enemy.level}`, ...(captured.context.environmentBuffs ?? []).map(buff => buff.name)].join(' · '),

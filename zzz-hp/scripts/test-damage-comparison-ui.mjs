@@ -283,7 +283,24 @@ try {
     affixPreset: () => ({ libraryName: '游戏默认', entries, budget: 1, extraCost: 2, searchPreset: 'fast' }),
   })
   try {
-    for (const box of trial.all('.rank-selector input').slice(1)) box.click()
+    // 0/1 影技能与增益相同，当前档位也不能单独使用 9999 攻击的候选面板。
+    assert.equal(equipped.flows[0].panelOverride.mainExternal.atk, 9999)
+    const rankBoxes = trial.all('.rank-selector input')
+    for (const [rank, box] of rankBoxes.entries()) if (box.checked !== (rank <= 1)) box.click()
+    await trial.settle()
+    trial.one('.primary').click()
+    for (let i = 0; i < 200 && trial.all('.result-numbers').length < 2; i++) {
+      await new Promise(resolve => setTimeout(resolve, 10))
+      await trial.settle()
+    }
+    const totals = trial.all('.result-numbers strong').map(node => node.textContent)
+    assert.equal(totals.length, 2)
+    assert.equal(totals[0], totals[1], '固定配装不能只给原档位使用候选面板')
+    if (trial.state.arcade) {
+      trial.one('.arc-trial-switch').click()
+      await trial.settle()
+    }
+    for (const box of trial.all('.rank-selector input').slice(1)) if (box.checked) box.click()
     trial.one('.comparison-affix-options input').click()
     await trial.settle()
     async function calculate() {
