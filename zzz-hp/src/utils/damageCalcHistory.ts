@@ -2,6 +2,7 @@ import { legacyFormulaBatch } from './legacySkillFormulas'
 import { normalizeStoredFlows } from './skillFlowVariants'
 import { projectLocalSchemesForExchange } from './calculatorSchemeExchangeProjection'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
+import { damagedSchemeReferenceGuard, legacySchemePathFromKey as schemeKeyToPath } from './legacySchemeReference'
 import {
   formatLegacyDecodeIssues,
   LegacyStorageDecodeError,
@@ -58,6 +59,7 @@ import {
   makeQuarantineRecord,
   normalizeLegacyEmptyTeamSlots,
   schemeQuarantineReason,
+  schemeQuarantineReasonLabel,
   type SchemeQuarantineReason,
   type SchemeQuarantineRecord,
 } from '@/utils/schemeQuarantine'
@@ -70,9 +72,7 @@ import {
   resetSchemeExcludedPanelFields,
 } from '@/types/calculatorPanel'
 import {
-  createAgentPanelSources,
-  migrateLegacyPanelIntoSource,
-  writeAffixInputsIntoSource,
+  schemeSlotPanels,
 } from '@/utils/agentPanelSources'
 
 const STORAGE_KEY = 'zzz-hp-damage-calc-history'
@@ -101,15 +101,6 @@ const SCHEME_KEY_PREFIX = 's:'
 /** 旧版存储及交换格式的路径键，不是 v4 的本机方案身份；保留目录与方案同名规则。 */
 export function schemeKey(folder: string, name: string): string {
   return SCHEME_KEY_PREFIX + schemePath(folder, name)
-}
-
-/** 把带前缀的 scheme key 还原为路径（兼容多层 s: 前缀污染，用于导入/旧数据迁移） */
-function schemeKeyToPath(key: string): string {
-  let p = key || ''
-  while (p.startsWith(SCHEME_KEY_PREFIX)) p = p.slice(SCHEME_KEY_PREFIX.length)
-  // 清掉路径中因历史污染残留的 s: 段（如 /s:/父/名 -> /父/名）
-  p = p.replace(/\/?s:\/?/g, '/')
-  return p
 }
 
 function parentFolder(path: string): string {
@@ -383,30 +374,15 @@ function sanitizeSchemeSlotPanels(
  * 槽位上的词条数与 4/5/6 主属性一并搬进该来源记录，随后清掉老字段。
  */
 function migrateEntryToDualPanel(entry: DamageCalcHistoryEntry): void {
-  const sources = sanitizeSchemeSlotPanels(entry.slotPanels) ?? {}
-  const legacyPanels = sanitizeSchemeAnomalySlotPanels(entry.anomalySlotPanels)
-  if (legacyPanels) {
-    for (const [agentId, panel] of Object.entries(legacyPanels)) {
-      if (sources[agentId]) continue
-      sources[agentId] = migrateLegacyPanelIntoSource(
-        undefined,
-        panel as PanelStats,
-        entry.panelCalcMode,
-      )
-    }
-  }
+  const sources = schemeSlotPanels({
+    ...entry,
+    slotPanels: sanitizeSchemeSlotPanels(entry.slotPanels),
+    anomalySlotPanels: sanitizeSchemeAnomalySlotPanels(entry.anomalySlotPanels),
+  })
   // 预检和正式导入可能共用输入，迁出旧字段时只替换当前副本中的槽位。
   entry.teamSlots = (entry.teamSlots ?? []).map(slot => {
-    const agentId = slot?.agentId
-    if (!agentId || (!slot.affixCounts && !slot.affixDriveDiscMainStats)) return slot
-    const { affixCounts: legacyCounts, affixDriveDiscMainStats: legacyMains, ...rest } = slot
-    const current = sources[agentId] ?? createAgentPanelSources()
-    sources[agentId] = writeAffixInputsIntoSource(current, {
-      affixCounts: legacyCounts
-        ? { ...createEmptyAffixCounts(), ...legacyCounts }
-        : undefined,
-      affixDriveDiscMainStats: legacyMains ? normalizeAffixDriveDiscMainStats(legacyMains) : undefined,
-    })
+    if (!slot?.agentId || (!slot.affixCounts && !slot.affixDriveDiscMainStats)) return slot
+    const { affixCounts: _counts, affixDriveDiscMainStats: _mains, ...rest } = slot
     return rest
   })
   if (Object.keys(sources).length) entry.slotPanels = sources
@@ -444,7 +420,7 @@ function isValidEntry(item: unknown): item is DamageCalcHistoryEntry {
   )
 }
 
-function migrateFromLegacyArray(list: unknown[]): SchemeStore {
+function migrateFromLegacyArray(list: unknown[], sourceIds?: Map<string, string>): SchemeStore {
   const store = createEmptyStore()
   for (const raw of list) {
     if (!isValidEntry(raw)) continue
@@ -468,6 +444,7 @@ function migrateFromLegacyArray(list: unknown[]): SchemeStore {
       order: 0,
     }
     store.schemes[key] = sanitizeSchemeEntry(entry)
+    if (sourceIds && raw.id) sourceIds.set(raw.id, sourceIds.has(raw.id) ? '' : key)
   }
   ensureOrders(store)
   return store
@@ -512,7 +489,6 @@ function preserveLegacyObjectSchemes(entries: [string, unknown][]) {
     const entry = value as DamageCalcHistoryEntry // 调用方已剔除不可读取的记录
     return { sourceKey, entry, ...normalizedLegacySchemeLocation(sourceKey, entry) }
   })
-  const candidatesBySource = new Map(candidates.map(({ sourceKey, key }) => [sourceKey, key]))
   const reserved = new Set(candidates.map(({ key }) => key))
   const occupied = new Set<string>()
   const counts = new Map<string, number>()
@@ -545,9 +521,7 @@ function preserveLegacyObjectSchemes(entries: [string, unknown][]) {
     schemes: Object.fromEntries(candidates.map(({ entry }) => [entry.id, entry])),
     renamedSchemes,
     resolveCollisionReference(id: string) {
-      if (exact.has(id)) {
-        return collisionKeys.has(candidatesBySource.get(id)!) ? exact.get(id) : undefined
-      }
+      if (exact.has(id)) return exact.get(id)
       if (collisionAliases.has(id)) return ambiguous.has(id) ? '' : aliases.get(id)
       const path = schemeKeyToPath(id)
       return collisionKeys.has(schemeKey(parentFolder(path), baseName(path))) ? '' : undefined
@@ -566,22 +540,20 @@ export function decodeLegacySchemesForMigration(
   skillGroups: unknown,
 ): DecodedLegacySchemeStore & {
   quarantine: SchemeQuarantineRecord[]
-  damagedIds: Set<string>
   renamedSchemes: { oldPath: string; newPath: string }[]
   resolveCollisionReference: (id: string) => string | undefined
 } {
   const quarantine: SchemeQuarantineRecord[] = []
   const damagedIds = new Set<string>()
-  const damagedSourceKeys = new Set<string>()
   const noCollisions = { renamedSchemes: [], resolveCollisionReference: () => undefined }
   if (raw === null || raw === '') {
-    return { ...decodeLegacySchemeStore(raw, loadedId), quarantine, damagedIds, ...noCollisions }
+    return { ...decodeLegacySchemeStore(raw, loadedId), quarantine, ...noCollisions }
   }
   const parsed = parseLegacyStorageJson(raw, 'schemes')
   const object = isSchemeRecord(parsed) ? parsed : null
   const list = Array.isArray(parsed) ? parsed : null
   if (!list && (!object || !isSchemeRecord(object.schemes))) {
-    return { ...decodeLegacySchemeStore(raw, loadedId), quarantine, damagedIds, ...noCollisions }
+    return { ...decodeLegacySchemeStore(raw, loadedId), quarantine, ...noCollisions }
   }
   const entries: [string, unknown][] = list
     ? list.map((entry, index) => [`旧方案 #${index + 1}`, entry])
@@ -600,7 +572,6 @@ export function decodeLegacySchemesForMigration(
       }
     }
     if (reason) {
-      damagedSourceKeys.add(sourceKey)
       damagedIds.add(sourceKey)
       if (isSchemeRecord(entry) && typeof entry.id === 'string') damagedIds.add(entry.id)
       quarantine.push(makeQuarantineRecord({
@@ -612,20 +583,24 @@ export function decodeLegacySchemesForMigration(
     }
   }
   if (list) {
-    const filtered = healthy.map(([, entry]) => entry)
-    const decoded = decodeLegacySchemeStore(quarantine.length || normalizedSlots ? JSON.stringify(filtered) : raw, loadedId)
-    return { ...decoded, quarantine, damagedIds, ...noCollisions }
+    const filtered = healthy.map(([, entry]) => entry as DamageCalcHistoryEntry)
+    const exact = new Map<string, string>()
+    const decoded = decodeSchemeStoreCore(quarantine.length || normalizedSlots ? JSON.stringify(filtered) : raw,
+      loadedId, 'strict', false, exact)
+    const blocked = damagedSchemeReferenceGuard(damagedIds, exact.keys())
+    const resolveReference = (id: string) => {
+      if (damagedIds.has(id) || blocked(id)) return ''
+      return exact.get(id)
+    }
+    if (loadedId) decoded.loadedId = resolveReference(loadedId) ?? decoded.loadedId
+    return { ...decoded, quarantine, renamedSchemes: [], resolveCollisionReference: resolveReference }
   }
+  const blocked = damagedSchemeReferenceGuard(damagedIds, healthy.map(([key]) => key))
   const { schemes, renamedSchemes, resolveCollisionReference } = preserveLegacyObjectSchemes(healthy)
-  const resolveReference = (id: string) => {
-    if (damagedSourceKeys.has(id)) return ''
-    const remapped = resolveCollisionReference(id)
-    if (remapped !== undefined && damagedIds.has(id) && !Object.hasOwn(object?.schemes ?? {}, id)) return ''
-    return remapped
-  }
+  const resolveReference = (id: string) => blocked(id) ? '' : resolveCollisionReference(id)
   const remapped = loadedId ? resolveReference(loadedId) : undefined
   const decoded = decodeSchemeStoreCore(JSON.stringify({ ...object, schemes }), remapped ?? loadedId, 'strict', true)
-  return { ...decoded, quarantine, damagedIds, renamedSchemes, resolveCollisionReference: resolveReference }
+  return { ...decoded, quarantine, renamedSchemes, resolveCollisionReference: resolveReference }
 }
 
 /** 旧方案数组记录的定位信息：能取到字符串 id 时一并带上 */
@@ -648,6 +623,7 @@ function decodeSchemeStoreCore(
   loadedId: string | null,
   mode: LegacyDecodeMode,
   keysAlreadyNormalized = false,
+  sourceIds?: Map<string, string>,
 ): DecodedLegacySchemeStore {
   const strict = mode === 'strict'
   if (raw == null) {
@@ -670,7 +646,7 @@ function decodeSchemeStoreCore(
     }
     // 旧方案数组 → 新结构：同路径加后缀、顺序补全；宽松模式沿用原规则跳过无效记录
     return {
-      store: migrateFromLegacyArray(parsed),
+      store: migrateFromLegacyArray(parsed, sourceIds),
       loadedId: loadedId ?? '',
       legacyArray: true,
     }
@@ -1773,7 +1749,7 @@ export async function importDamageCalcHistoryIntoStorage(
 
 async function useSharedSchemeIntoStorageV4(input: {
   preset: SharedSchemePackInput
-  pack: ReturnType<typeof buildSharedSchemePack>
+  pack: ParsedImportPack
   storage: CalculatorStorage
   snapshot: CalculatorStorageSnapshot
   presetGroupIds: Set<string>
@@ -1783,7 +1759,7 @@ async function useSharedSchemeIntoStorageV4(input: {
   const prepared = prepareMergedPackV4({
     localStore: snapshot.store,
     currentSchemeId: snapshot.currentSchemeId,
-    data: pack as Partial<DamageCalcHistoryExport>,
+    data: pack.data,
     incomingSchemes: pack.schemes,
     incomingDirs: pack.dirs,
     presetGroupIds,
@@ -1864,7 +1840,12 @@ export async function useSharedSchemeIntoStorage(
     [...(options.presetGroupIds ?? [])].map((id) => String(id).trim()).filter(Boolean),
   )
   // 共用方案来自 Vue 响应式列表；沿用原导入路径的 JSON 边界，去掉嵌套代理后再交给 IndexedDB。
-  const pack = JSON.parse(JSON.stringify(buildSharedSchemePack(preset))) as ReturnType<typeof buildSharedSchemePack>
+  const pack = parseIndexedDbImportPack(JSON.stringify(buildSharedSchemePack(preset)), 'merge')
+  if ('error' in pack) return { ...pack.error, reusedExisting: false }
+  if (pack.rejected.length) {
+    const errors = pack.rejected.map(row => row.sourceKey + ' ' + schemeQuarantineReasonLabel(row.reason))
+    return { ...emptyImportResult(errors, 'merge'), reusedExisting: false }
+  }
   const storage = options.storage ?? getDefaultCalculatorStorage()
   const snapshot = await storage.readFullSnapshot()
   return useSharedSchemeIntoStorageV4({

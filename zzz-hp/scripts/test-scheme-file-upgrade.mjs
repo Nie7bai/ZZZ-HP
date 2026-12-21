@@ -3,6 +3,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { upgradeSchemeFolder } from './scheme-file-upgrade.mjs'
+import { IDBFactory } from 'fake-indexeddb'
+import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
 
 const input = mkdtempSync(join(tmpdir(), 'zzz-hp-scheme-upgrade-'))
 const out = join(input, 'result')
@@ -55,6 +58,19 @@ try {
   dangling.slots[0].flow[0].preparedId = 'removed'
   save('l.json', file({ dangling }, [skill]))
   const mains = { slot4MainStat: 'critRate', slot5MainStat: 'penRate', slot6MainStat: 'anomalyControl' }
+  const newer = { active: 'affixDerived', affixCounts: { pen: 7 },
+    affixDriveDiscMainStats: { ...mains, slot4MainStat: 'critDmg' } }
+  const mixed = { ...file({}), version: 3, schemes: {
+    both: { ...entry('both', 'old'), slots: [], panelCalcMode: 'panel',
+      anomalySlotPanels: { yixuan: { atk: 1200 } },
+      slotPanels: { yixuan: { ...newer, affixDerivedPanel: { atk: 1800 } } } },
+    supplement: { ...entry('supplement', 'old'), slots: [], panelCalcMode: 'affix',
+      anomalySlotPanels: { yixuan: { atk: 1300 } }, slotPanels: { yixuan: newer } },
+    conflict: { ...entry('conflict', 'old'), slots: [], panelCalcMode: 'affix',
+      teamSlots: [{ agentId: 'yixuan', affixCounts: { pen: 3 }, affixDriveDiscMainStats: mains }],
+      slotPanels: { yixuan: { ...newer, affixDerivedPanel: { atk: 1700 } } } },
+  } }
+  save('mixed.json', mixed)
   save('inputs-only.json', { ...donor, schemes: { first: {
     ...first, teamSlots: [{ agentId: 'yixuan', affixCounts: { pen: 7 } }],
   } } })
@@ -65,6 +81,27 @@ try {
   const result = await upgradeSchemeFolder({ input, out })
   const report = JSON.parse(readFileSync(result.report, 'utf8'))
   const find = filename => report.results.find(r => r.file === filename)
+  const checks = {}
+  function inspect(label, schemes) {
+    const both = Object.values(schemes).find(e => e.name === 'both')?.slotPanels?.yixuan
+    assert.deepEqual([both.active, both.importedPanel.atk, both.affixDerivedPanel.atk], ['affixDerived', 1200, 1800], label)
+    for (const name of ['supplement', 'conflict']) {
+      const p = Object.values(schemes).find(e => e.name === name)?.slotPanels?.yixuan
+      checks[label + name] = [p?.affixDerivedPanel?.atk, p?.affixCounts?.pen, p?.affixDriveDiscMainStats?.slot4MainStat]
+    }
+  }
+  for (const mode of ['merge', 'replace']) {
+    const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: mode })
+    try {
+      const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(mixed), { storage, mode })
+      assert.equal(result.added, 3, JSON.stringify(result))
+      inspect(mode, (await storage.readFullSnapshot()).store.schemes)
+    } finally { storage.close() }
+  }
+  inspect('cli', JSON.parse(readFileSync(join(out, 'converted', 'mixed.json'), 'utf8')).schemes)
+  assert.deepEqual(checks, Object.fromEntries(['merge', 'replace', 'cli'].flatMap(m => [
+    [m + 'supplement', [1300, 7, 'critDmg']], [m + 'conflict', [1700, 7, 'critDmg']],
+  ])))
   assert.equal(result.duplicates, 1)
   assert.equal(find('b.json').duplicateOf, 'a.json')
   assert.equal(find('c.json').failed[0].errors[0].id, 'lost-skill')

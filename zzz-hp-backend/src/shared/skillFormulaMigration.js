@@ -11,6 +11,52 @@ export function migrateSkillFormula(skill, professions) {
   return { ...skill, damageType: defaultDirectSkillType(profession) }
 }
 
+/** 旧文件、旧浏览器存档和数据库共用。只检查事件实际使用的旧定义，保留同方案内其他流程。 */
+export function createLegacyFlowFormulaCheck({ customSkills, skillGroups, converted, invalid = new Map(), professions }) {
+  const members = new Map()
+  for (const group of Array.isArray(skillGroups) ? skillGroups : []) {
+    if (group?.id && Array.isArray(group.members)) members.set(group.id, group.members.map(item => item?.skillId))
+  }
+  return (entry, label, archive = entry.flowVariants) => {
+    if (!converted.size && !invalid.size) return entry
+    if (!archive && !entry.slots) return entry
+    const source = archive ?? { activeId: 'initial', variants: [
+      { id: 'initial', name: '流程 1', kind: 'editable', slots: entry.slots },
+    ] }
+    let changed = false
+    const variants = source.variants.map(variant => {
+      if (variant.kind === 'isolated') return variant
+      const reasons = []
+      variant.slots.forEach((slot, index) => {
+        const prepared = new Map((slot.prepared ?? []).map(item => [item.id, item]))
+        const events = slot.flow ?? []
+        events.forEach((row, line) => {
+          const prep = prepared.get(row.preparedId)
+          if (!prep) return
+          const profession = professions.get(entry.teamSlots?.[index]?.agentId || row.ownerAgentId)
+          const ids = prep.skillGroupId ? members.get(prep.skillGroupId) ?? [] : [prep.skillId]
+          ids.forEach((id, member) => {
+            if (!id) return
+            const conflict = profession && converted.has(id) && converted.get(id) !== defaultDirectSkillType(profession)
+            if (invalid.has(id) || conflict) reasons.push(
+              label + ' / ' + variant.name + ' 槽' + (index + 1) + ' 行' + (line + 1) + ' 成员' + (member + 1) + ' ' +
+              (invalid.get(id) ?? id + ' 跨持有者公式冲突'))
+          })
+        })
+      })
+      if (!reasons.length) return variant
+      changed = true
+      return { id: variant.id, name: variant.name, kind: 'isolated', reason: reasons.join('、'),
+        rawJson: JSON.stringify({ variant, customSkills, skillGroups }) }
+    })
+    if (!changed) return entry
+    const editable = variants.filter(item => item.kind === 'editable')
+    const activeId = editable.find(item => item.id === source.activeId)?.id ?? editable[0]?.id ?? null
+    const { slots: _slots, ...rest } = entry
+    return { ...rest, flowVariants: { ...source, activeId, variants } }
+  }
+}
+
 export function migrateSkillCatalogue(skills, professions) {
   const byId = new Map()
   for (const skill of skills) {

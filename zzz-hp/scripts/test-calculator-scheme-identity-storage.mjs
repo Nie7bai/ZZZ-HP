@@ -468,7 +468,36 @@ console.log('\n[5] 按主键只新增：冲突返回 exists 或重新分配 ID�
   db.close()
 }
 
-{
+for (const [from, to, explicit] of [['ellen', 'yixuan'], ['yixuan', 'ellen'], ['ellen', 'yixuan', true]]) {
+  const factory = new IDBFactory()
+  const old = await openV3Database(factory)
+  const databaseName = old.name
+  const id = 's:/A'
+  const slot = { prepared: [{ id: 'p', skillId: 'p1', skillSource: 'custom' }],
+    flow: [{ id: 'r', ownerAgentId: from, preparedId: 'p', count: 1 }] }
+  await seedStores(old, {
+    schemes: [{ id, revision: 1, entry: { ...entry({ name: 'A' }), id, teamSlots: [teamSlot(from)], slots: [slot] } }],
+    customSkills: [{ id: 'p1', agentId: '', damageType: 'direct', name: '公共', source: 'custom' }],
+    directories: [{ path: '', createdAt: 0, order: 0, revision: 1 }],
+    draft: [{ part: 'body', body: { loadedSchemeId: id, teamSlots: [teamSlot(to)] } }, draftMetaRecord,
+      ...(explicit ? [{ part: 'slots', present: true, slots: [] }] : [])],
+    meta: [{ key: 'currentSchemeId', value: id }, { key: 'migration', completed: true, completedAt: 1 }],
+  })
+  old.close()
+  const { createCalculatorStorage } = await import('../src/utils/calculatorStorage.ts')
+  for (const phase of ['升级', '重开']) {
+    const storage = createCalculatorStorage({ factory, databaseName })
+    const { scheme, draft } = await storage.readRestoreSnapshot()
+    check(phase + '草稿使用自身持有者 ' + from + '→' + to + (explicit ? '显式清空' : '继承'),
+      scheme && (scheme.flowVariants?.variants[0]?.kind === 'isolated') === (from === 'yixuan') &&
+      (explicit ? draft.slots?.length === 0 : to === 'yixuan'
+        ? draft.flowVariants?.variants[0]?.reason?.includes('跨持有者公式冲突')
+        : draft.slots?.[0]?.flow[0]?.count === 1))
+    storage.close()
+  }
+}
+
+for (const reference of ['s:/A', '/A', 's:s:/A']) {
   const factory = new IDBFactory()
   const old = await openV3Database(factory)
   const databaseName = old.name
@@ -480,8 +509,8 @@ console.log('\n[5] 按主键只新增：冲突返回 exists 或重新分配 ID�
       { id: good, revision: 2, entry: { ...entry({ name: 'A' }), id: good } },
     ],
     directories: [{ path: '', createdAt: 0, order: 0, revision: 1 }],
-    draft: [{ part: 'body', body: { loadedSchemeId: bad, teamSlots: [teamSlot('b')] } }, draftMetaRecord],
-    meta: [{ key: 'currentSchemeId', value: bad }, { key: 'migration', completed: true, completedAt: 1 }],
+    draft: [{ part: 'body', body: { loadedSchemeId: reference, teamSlots: [teamSlot('b')] } }, draftMetaRecord],
+    meta: [{ key: 'currentSchemeId', value: reference }, { key: 'migration', completed: true, completedAt: 1 }],
   })
   old.close()
   const { createCalculatorStorage } = await import('../src/utils/calculatorStorage.ts')
@@ -489,9 +518,11 @@ console.log('\n[5] 按主键只新增：冲突返回 exists 或重新分配 ID�
     const storage = createCalculatorStorage({ factory, databaseName })
     const snapshot = await storage.readRestoreSnapshot()
     const full = await storage.readFullSnapshot()
-    check(phase + '损坏的精确主键不能错绑到同名健康方案', snapshot.currentSchemeId === null
-      && snapshot.draft?.loadedSchemeId === '' && snapshot.scheme === null
-      && snapshot.draft.teamSlots[0].agentId === 'b' && Object.keys(full.store.schemes).length === 1)
+    const expected = reference === good ? Object.keys(full.store.schemes)[0] : null
+    check(phase + '损坏主键及路径别名不能错绑，健康精确主键可用 ' + reference,
+      snapshot.currentSchemeId === expected && snapshot.draft?.loadedSchemeId === (expected ?? '')
+      && (snapshot.scheme?.id ?? null) === expected && snapshot.draft.teamSlots[0].agentId === 'b'
+      && Object.keys(full.store.schemes).length === 1)
     storage.close()
   }
 }

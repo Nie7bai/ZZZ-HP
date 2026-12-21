@@ -1,4 +1,5 @@
 import { upgradeBrowserFormulas } from './legacySkillFormulas'
+import { damagedSchemeReferenceGuard, legacySchemeMatches, legacySchemePathKey } from './legacySchemeReference'
 import { encodeBody, migrationOrders, upgradeDirectories, type Location, type StoredBody } from './calculatorDirectory'
 /**
  * 计算页本机方案稳定身份与 v3 → v4 数据升级核心（方案身份改造单元二）
@@ -20,6 +21,7 @@ import {
   type StoredSchemeRecord,
 } from './calculatorStorage'
 import {
+  isSchemeRecord,
   isUsableScheme,
   makeQuarantineRecord,
   normalizeLegacyEmptyTeamSlots,
@@ -116,27 +118,7 @@ export function deterministicSchemeIdentityId(legacyKey: string): string {
   return toUuidV4Hex(hex)
 }
 
-/** 旧目录字段规范化：统一斜杠并带前导 `/`，根目录为空串 */
-function normalizeLegacyFolder(folder: string): string {
-  const trimmed = String(folder ?? '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
-  return trimmed ? `/${trimmed}` : ''
-}
-
-/** v3 记录的存储键：`s:` + 路径；与 `schemeKey()` 保持同一口径（不反向依赖业务模块） */
-export function legacySchemePathKey(folder: string, name: string): string {
-  const normalizedFolder = normalizeLegacyFolder(folder)
-  const trimmedName = String(name ?? '').trim()
-  return normalizedFolder === '' ? `s:/${trimmedName}` : `s:${normalizedFolder}/${trimmedName}`
-}
-
-/** 旧 ID / 旧路径键 → 规范化路径（兼容多层 `s:` 前缀污染） */
-export function legacySchemePathFromKey(value: string): string {
-  let path = String(value ?? '').trim()
-  while (path.startsWith('s:')) path = path.slice(2)
-  path = path.replace(/\/?s:\/?/g, '/')
-  if (!path.startsWith('/')) path = `/${path}`
-  return path.replace(/\/{2,}/g, '/')
-}
+export { legacySchemePathFromKey, legacySchemePathKey } from './legacySchemeReference'
 
 /**
  * 为一批旧方案 ID 建立确定的「旧 ID → 本机 ID」映射。
@@ -235,17 +217,13 @@ export function createLegacyReferenceResolver(
   identityByLegacyId: Record<string, string>,
   damagedIds: ReadonlySet<string> = new Set(),
 ) {
+  const blocked = damagedSchemeReferenceGuard(damagedIds, healthy.map(row => row.legacyId))
   return (value: unknown): SchemeIdentityReferenceResolution => {
     if (value == null) return { legacyId: null, identityId: null, status: 'none' }
     if (typeof value !== 'string') return { legacyId: null, identityId: null, status: 'none' }
     if (value === '') return { legacyId: '', identityId: null, status: 'none' }
-    if (damagedIds.has(value)) return { legacyId: value, identityId: null, status: 'unlinked-missing' }
-    const mapped = Object.hasOwn(identityByLegacyId, value) ? identityByLegacyId[value] : undefined
-    if (mapped) return { legacyId: value, identityId: mapped, status: 'remapped' }
-    // 旧库里可能是路径 ID 的变体（缺前缀、历史多前缀），只在能唯一认领时迁移
-    const candidatePath = legacySchemePathFromKey(value)
-    const matches = healthy.filter(({ entry }) =>
-      legacySchemePathFromKey(legacySchemePathKey(entry.folder, entry.name)) === candidatePath)
+    if (blocked(value)) return { legacyId: value, identityId: null, status: 'unlinked-missing' }
+    const matches = legacySchemeMatches(healthy, value)
     const [uniqueMatch] = matches
     if (matches.length === 1 && uniqueMatch) {
       return {
@@ -325,8 +303,11 @@ export function buildCalculatorSchemeIdentityPlan(
     .map(({ legacyId }) => legacyId)
     .sort()
 
-  const resolveReference = createLegacyReferenceResolver(healthy, identityByLegacyId,
-    new Set(damaged.map(record => record.legacyId)))
+  const damagedIds = new Set(damaged.map(record => record.legacyId))
+  for (const { raw } of damaged) {
+    if (isSchemeRecord(raw) && isSchemeRecord(raw.entry) && typeof raw.entry.id === 'string') damagedIds.add(raw.entry.id)
+  }
+  const resolveReference = createLegacyReferenceResolver(healthy, identityByLegacyId, damagedIds)
   const draftBody = input.draftBody ?? null
   let draftSourceChange: SchemeIdentityReferenceChange | null = null
   let nextDraftBody: DraftBodyRecordLike | null = null

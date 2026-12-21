@@ -691,6 +691,42 @@ for (const standardFirst of [false, true]) {
     && snapshot.draft?.loadedSchemeId === '' && snapshot.draft?.savedAt === 2000)
 }
 
+for (const ref of ['s:/A', '/A', 's:s:/A']) {
+  const { storage } = makeStorage()
+  const history = [{ id: 's:/A', name: 'A', savedAt: 1 }, schemeFixture({ id: 's:s:/A', name: 'A' })]
+  const memory = createLegacyMemory({ [historyKey]: JSON.stringify(history), [loadedKey]: ref,
+    [draftKey]: JSON.stringify(draftFixture({ loadedSchemeId: ref, teamSlots: [teamSlot('ellen')] })) })
+  await confirmCalculatorStorageMigration({ storage, getLegacyItem: memory.getLegacyItem })
+  const state = await storage.readRestoreSnapshot()
+  const expectedId = ref === 's:s:/A' ? await migratedId(storage, 's:/A') : null
+  check('旧数组的损坏别名解除关联且健康原始 ID 仍然可读 ' + ref, state.currentSchemeId === expectedId &&
+    state.draft?.loadedSchemeId === (expectedId ?? '') && (state.scheme?.id ?? null) === expectedId &&
+    state.draft.teamSlots[0].agentId === 'ellen')
+  storage.close()
+}
+
+for (const [from, to, explicit] of [['ellen', 'yixuan'], ['yixuan', 'ellen'], ['ellen', 'yixuan', true]]) {
+  const { storage, factory, databaseName } = makeStorage()
+  const skill = { id: 'old-public', name: '公用', agentId: '', source: 'custom', damageType: 'direct',
+    baseMult: 123, multiplierMode: 'fixed', skillTypes: [] }
+  const launch = { prepared: [{ id: 'p', skillId: skill.id, skillSource: 'custom' }],
+    flow: [{ id: 'r', preparedId: 'p', ownerAgentId: from, count: 1 }] }
+  const scheme = schemeFixture({ id: 's:/A', name: 'A', teamSlots: [teamSlot(from)], slots: [launch] })
+  const draft = draftFixture({ loadedSchemeId: scheme.id, teamSlots: [teamSlot(to)], ...(explicit ? { slots: [] } : {}) })
+  const memory = createLegacyMemory({ [historyKey]: historyRaw({ [scheme.id]: scheme }), [loadedKey]: scheme.id,
+    [draftKey]: JSON.stringify(draft), [skillsKey]: JSON.stringify([skill]) })
+  await confirmCalculatorStorageMigration({ storage, getLegacyItem: memory.getLegacyItem })
+  storage.close()
+  const reopened = createCalculatorStorage({ factory, databaseName })
+  const state = await reopened.readRestoreSnapshot()
+  const key = '缺流程草稿按恢复后的出手者核对 ' + from + '→' + to
+  check(key + ' 原方案', !!state.scheme && (state.scheme.flowVariants?.variants[0]?.kind === 'isolated') === (from === 'yixuan'))
+  check(key + (explicit ? ' 显式清空' : ' 继承'), explicit ? state.draft.slots?.length === 0
+    : to === 'yixuan' ? state.draft.flowVariants?.variants[0]?.reason?.includes('跨持有者公式冲突')
+      : state.draft.slots?.[0]?.flow[0]?.count === 1)
+  reopened.close()
+}
+
 for (const agentId of ['yixuan', 'claret', 'ellen']) {
   const { storage, factory, databaseName } = makeStorage()
   const skill = { id: 'public', name: '公用', agentId: '', source: 'custom', damageType: 'direct',

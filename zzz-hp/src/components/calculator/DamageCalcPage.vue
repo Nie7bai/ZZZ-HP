@@ -30,11 +30,11 @@ import DamageCalcHistorySection from '@/components/calculator/DamageCalcHistoryS
 import SkillFlowSection from '@/components/calculator/SkillFlowSection.vue'
 import SkillFlowVariantControls from '@/components/calculator/SkillFlowVariantControls.vue'
 import {
-  activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile, isEditableFlow,
+  activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile, inheritMissingDraftFlows, isEditableFlow,
   flowArchiveForStorage, normalizeFlowVariantArchive, normalizeLegacyFlowSlots, slotsWithSharedPreparation, splitSharedPreparation,
   uniqueFlowName, type IsolatedSkillFlowVariant, type SharedPreparation,
 } from '@/utils/skillFlowVariants'
-import type { FlowBlankRow, SkillFlowVariantArchive, SchemeFlowStorage } from '@/types/damageCalcHistory'
+import type { FlowBlankRow, SkillFlowVariantArchive } from '@/types/damageCalcHistory'
 import {
   buildSkillFlowPageSignature,
   resolveSkillFlowPanelSource,
@@ -148,7 +148,7 @@ import {
   type SchemeEnvironmentBuffChecks,
 } from '@/utils/schemeEnvironmentBuff'
 import {
-  migrateLegacyPanelsToSources,
+  schemeSlotPanels,
   panelSourceKindsWithData,
   resolveActivePanel,
   resolveActivePanelSourceKind,
@@ -2092,14 +2092,7 @@ function applyWorkingState(entry: {
   bangbooRefine.value = entry.bangbooRefine
   // 计算方式恒为「最优词条分配」（2026-09-13 起常驻）：方案加载不再改动它。
 
-  // 新结构直接用；老草稿（单份面板 + 槽位级词条数）按 panelCalcMode 归位
-  const restoredSlotPanels =
-    entry.slotPanels ??
-    migrateLegacyPanelsToSources({
-      legacyPanels: entry.anomalySlotPanels,
-      panelCalcMode: entry.panelCalcMode,
-      teamSlots: entry.teamSlots,
-    })
+  const restoredSlotPanels = schemeSlotPanels(entry)
   // 老数据的「面板导入」没记过折算：按当前角色文档补算一次，避免旧方案继续二次转模
   applySlotPanels(
     backfillImportedConvertBaked({
@@ -2398,16 +2391,9 @@ function fillDraftFromScheme(
   scheme: DamageCalcHistoryEntry | null,
 ): DamageCalcWorkingDraft {
   if (!scheme) return draft
-  const merged: Record<string, unknown> = { ...draft }
-  const storedFlows: SchemeFlowStorage = draft
-  if (storedFlows.slots === undefined && storedFlows.flowVariants === undefined) {
-    if (scheme.flowVariants !== undefined) merged.flowVariants = scheme.flowVariants
-    else if (scheme.slots !== undefined) merged.slots = scheme.slots
-  }
-  if ((merged.panelState === undefined || merged.panelState === null) && scheme.panelState != null) {
-    merged.panelState = scheme.panelState
-  }
-  return merged as unknown as DamageCalcWorkingDraft
+  const merged = inheritMissingDraftFlows(draft, scheme)
+  if (merged.panelState == null && scheme.panelState != null) return { ...merged, panelState: scheme.panelState }
+  return merged
 }
 
 /** 恢复草稿 / 当前方案：挂起调度、清旧定时器、等在途事务结束后读同一事务快照并应用 */

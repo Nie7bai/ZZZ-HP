@@ -579,7 +579,7 @@ export function decodeLegacySkillBatch(raw: string | null, groups: readonly unkn
       issues,
     )
   }
-  return { skills, upgrade: formulas.upgrade }
+  return { skills, upgrade: formulas.upgrade, upgradeDraft: formulas.upgradeDraft }
 }
 
 export function loadCustomSkills(): Skill[] {

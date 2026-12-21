@@ -531,8 +531,8 @@ console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不�
   )
   check(
     '源码：恢复只从命名方案补流程与 panelState',
-    /storedFlows\.slots === undefined && storedFlows\.flowVariants === undefined/.test(page) &&
-      /merged\.panelState === undefined \|\| merged\.panelState === null/.test(page),
+    page.includes('inheritMissingDraftFlows(draft, scheme)') &&
+      page.includes('merged.panelState == null && scheme.panelState != null'),
   )
   check(
     '源码：读取失败不置 draftHydrated（暂停写入、保留编辑）',

@@ -158,6 +158,14 @@ export function normalizeFlowVariantArchive(value: unknown): SkillFlowVariantArc
   return { activeId: editable.find(row => row.id === value.activeId)?.id ?? editable[0]?.id ?? null, variants }
 }
 
+/** 恢复与迁移共用。仅缺省时继承，显式清空的流程属于草稿。 */
+export function inheritMissingDraftFlows<T extends SchemeFlowStorage>(draft: T, scheme?: SchemeFlowStorage | null): T {
+  if (!scheme || draft.slots !== undefined || draft.flowVariants !== undefined) return draft
+  if (scheme.flowVariants !== undefined) return { ...draft, flowVariants: scheme.flowVariants }
+  if (scheme.slots !== undefined) return { ...draft, slots: scheme.slots }
+  return draft
+}
+
 /** 老存档允许略去空数组，仍按同一套编排规则校验；损坏时保留补齐前的原文。 */
 export function normalizeLegacyFlowSlots(slots: unknown): SkillFlowVariantArchive {
   const variant = { id: 'initial', name: '流程 1', kind: 'editable', slots }

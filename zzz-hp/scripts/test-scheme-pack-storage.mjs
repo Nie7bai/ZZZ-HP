@@ -714,6 +714,28 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
   )
 }
 
+for (const agentId of ['yixuan', 'ellen']) {
+  const storage = makeStorage()
+  const preset = {
+    id: 'old-preset', name: '旧版共用',
+    payload: { ...scheme('旧版共用'), teamSlots: [teamSlot(agentId)], slots: [{
+      prepared: [{ id: 'p', skillId: 'old-public', skillSource: 'custom' }],
+      flow: [{ id: 'r', ownerAgentId: agentId, preparedId: 'p', count: 1 }],
+    }] },
+    dependencies: { customSkills: [{ ...skill('old-public', { agentId: '' }), damageType: 'direct' }] },
+  }
+  const result = await useSharedSchemeIntoStorage(reactive(preset), { storage })
+  const snapshot = await storage.readFullSnapshot()
+  const saved = snapshot.store.schemes[result.loadedId]
+  const first = saved?.flowVariants?.variants[0]
+  check('共用方案直接使用时也按实际持有者核对旧直伤 ' + agentId,
+    !result.errors.length && snapshot.customSkills[0]?.damageType === 'normal' &&
+    (agentId === 'ellen' ? saved?.slots?.[0].flow[0].count === 1
+      : first?.kind === 'isolated' && first.reason.includes('跨持有者公式冲突')
+        && JSON.parse(first.rawJson).customSkills[0].damageType === 'direct'), JSON.stringify(result.errors))
+  storage.close()
+}
+
 console.log('[8] 共用方案：标记与选中随正文同次提交，重复使用不复制')
 {
   const storage = makeStorage()

@@ -19,6 +19,7 @@ import { getDefaultCalculatorStorage } from './calculatorStorage'
 import type { CalculatorStorage, CalculatorStorageMigrationData } from './calculatorStorage'
 import { decodeLegacySchemesForMigration, decodeLegacyWorkingDraft } from './damageCalcHistory'
 import { decodeLegacySkillBatch } from './skillLibrary'
+import { legacySchemeMatches } from './legacySchemeReference'
 import { decodeLegacyCustomSkillGroups } from './skillGroup'
 
 /** 五个旧浏览器键；顺序固定，复核与错误提示共用 */
@@ -152,10 +153,9 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
   const customGroups: SkillGroup[] = decodeLegacyCustomSkillGroups(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkillGroups],
   )
-  const { skills: customSkills, upgrade } = decodeLegacySkillBatch(
+  const { skills: customSkills, upgrade, upgradeDraft } = decodeLegacySkillBatch(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkills], customGroups,
   )
-  const draft = decodedDraft && upgrade(decodedDraft, '草稿')
   const loadedId = snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.loadedSchemeId]
   const schemes = decodeLegacySchemesForMigration(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.schemeStore],
@@ -163,22 +163,21 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
     customSkills,
     customGroups,
   )
-  for (const [key, entry] of Object.entries(schemes.store.schemes)) {
-    schemes.store.schemes[key] = upgrade(entry, key)
-  }
-  const draftId = draft?.loadedSchemeId
+  const draftId = decodedDraft?.loadedSchemeId
   const remappedDraftId = draftId ? schemes.resolveCollisionReference(draftId) : undefined
+  const reference = remappedDraftId ?? draftId ?? schemes.loadedId
+  const entries = schemes.store.schemes
+  const matches = legacySchemeMatches(Object.entries(entries).map(([legacyId, entry]) => ({ legacyId, entry })), reference)
+  const source = matches.length === 1 ? matches[0] : undefined
+  const draft = decodedDraft && upgradeDraft({ ...decodedDraft, loadedSchemeId: source?.legacyId ?? '' }, source?.entry)
+  for (const [key, entry] of Object.entries(entries)) entries[key] = upgrade(entry, key)
   return {
     store: schemes.store,
     renamedSchemes: schemes.renamedSchemes,
     needsSchemeSelection: schemes.renamedSchemes.length > 0 &&
       (remappedDraftId === '' || (loadedId != null && schemes.resolveCollisionReference(loadedId) === '')),
     quarantine: schemes.quarantine,
-    draft: draft && remappedDraftId !== undefined
-      ? { ...draft, loadedSchemeId: remappedDraftId }
-      : draft && draftId && schemes.damagedIds.has(draftId) && !Object.hasOwn(schemes.store.schemes, draftId)
-        ? { ...draft, loadedSchemeId: '' }
-        : draft,
+    draft,
     // 当前方案 ID 与草稿内的 loadedSchemeId 各自保留原语义；空串按「未选中」写入 null
     loadedSchemeId: schemes.loadedId && Object.hasOwn(schemes.store.schemes, schemes.loadedId)
       ? schemes.loadedId : null,
