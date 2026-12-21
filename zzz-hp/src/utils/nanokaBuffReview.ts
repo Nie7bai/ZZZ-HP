@@ -2,8 +2,8 @@ import type { NanokaBuffItem, NanokaBuffSentence } from '@/api/nanokaBuffs'
 
 /** 单块与全量化简使用同一批上下文。不传预测、草稿及手动值。 */
 export function simplifySources(items: NanokaBuffItem[], nanokaId: string, agentId: string) {
-  return items.map(({ slot, slotLabel, source, title, containerIndex, rawText, landing, skillDesc, skillData }) => ({
-    slot, slotLabel, source, title, containerIndex, rawText, landing, skillDesc, skillData,
+  return items.map(({ slot, slotLabel, source, title, containerIndex, rawText, selfNames, landing, skillDesc, skillData }) => ({
+    slot, slotLabel, source, title, containerIndex, rawText, selfNames, landing, skillDesc, skillData,
     agentId, origin: 'nanoka:' + nanokaId + ':resimplify:' + slot,
   }))
 }

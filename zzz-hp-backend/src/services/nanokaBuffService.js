@@ -32,6 +32,7 @@ import {
 } from '../utils/buffEffectConditions.js'
 import {
   buildRulesTable,
+  buffSelfNames,
   CONVERT_FROM_LABELS,
   CONVERT_PANEL_SOURCE_LABELS,
   CONVERT_SLOT_HINTS,
@@ -1235,11 +1236,13 @@ export async function simplifyBuffTexts({ kind, nanokaId, items = [], focusSlot,
   return {
     kind: normalizedKind,
     items: sources.filter(item => !focusSlot || item?.slot === focusSlot).map((item) => {
+      const aliases = Array.isArray(item?.selfNames) ? item.selfNames : []
+      const selfNames = buffSelfNames(normalizedKind, aliases.length ? aliases : [agent?.name])
       const simplified = simplifyText({
         sourceContext: normalizedKind === 'agent' ? item.sourceContext : undefined,
         text: item?.rawText ?? '',
         origin: String(item?.origin ?? ''),
-        selfNames: Array.isArray(item?.selfNames) ? item.selfNames : agent?.name ? [agent.name] : [],
+        selfNames,
         agentId: String(item?.agentId ?? agentId ?? ''),
         skills,
         emberMarkContext,
@@ -1250,6 +1253,7 @@ export async function simplifyBuffTexts({ kind, nanokaId, items = [], focusSlot,
         slotLabel: String(item?.slotLabel ?? ''),
         source: String(item?.source ?? ''),
         containerIndex: item?.containerIndex ?? null,
+        selfNames,
         rawText: simplified.rawText,
         effects: simplified.effects,
         /** 按句配对视图（界面左侧只显示 hasKeywords 的句子） */

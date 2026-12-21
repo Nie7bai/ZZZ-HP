@@ -189,6 +189,8 @@ export interface NanokaBuffSentence {
 
 /** 一个「原文项」（四类来源之一段；**入库单位**是整块） */
 export interface NanokaBuffItem {
+  /** 首次抽取使用的原文称谓，重新化简时沿用。 */
+  selfNames?: string[]
   slot: string
   slotLabel: string
   containerIndex: number | null

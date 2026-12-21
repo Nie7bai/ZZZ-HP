@@ -4987,6 +4987,11 @@ export function simplifyText({ text, termNames, origin = '', selfNames = [], age
   }
 }
 
+export function buffSelfNames(kind, names) {
+  const aliases = names.filter(name => typeof name === 'string').map(name => name.trim()).filter(Boolean)
+  return [...new Set(kind === 'wengine' ? ['装备者', ...aliases] : aliases)]
+}
+
 /**
  * 组装一个「原文项」：落点 + 原文 + **关键字效果（层B→层C）** + **废原文**清单。
  *
@@ -5036,6 +5041,7 @@ function buildItem({
     containerIndex,
     source,
     title: title ? cleanNanokaText(title, termNames) : '',
+    selfNames,
     rawText,
     numbers: extractNumbers(rawText.replace(/\{(?:CAL|Skill):[^{}]*\}/g, '')).map((item) => item.value),
     effects: decorated,
@@ -5087,7 +5093,7 @@ export function extractAgentBuffItems({ detail, nanokaId, termNames, agent = nul
   const id = nanokaId === null || nanokaId === undefined ? '' : String(nanokaId)
   const agentId = String(agent?.id || id)
   const name = cleanNanokaText(detail.name)
-  const selfNames = [name, cleanNanokaText(detail.code_name)].filter(Boolean)
+  const selfNames = buffSelfNames('agent', [name, cleanNanokaText(detail.code_name)])
   const items = []
   const slot0Landing = {
     container: 'mindscapeBuffs',
@@ -5216,7 +5222,7 @@ export function extractWengineBuffItems({ detail, nanokaId, termNames } = {}) {
   if (!isPlainObject(detail)) throw new Error('缺少音擎详情 JSON')
   const id = nanokaId === null || nanokaId === undefined ? '' : String(nanokaId)
   const name = cleanNanokaText(detail.name)
-  const selfNames = ['装备者', name].filter(Boolean)
+  const selfNames = buffSelfNames('wengine', [name])
   const talents = isPlainObject(detail.talents) ? detail.talents : {}
   const items = []
 
