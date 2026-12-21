@@ -338,7 +338,6 @@ function sanitizeAgentPanelSources(value: unknown): AgentPanelSources | null {
   const raw = value as Partial<AgentPanelSources> & Record<string, unknown>
   const importedPanel = sanitizeSchemePanelLike(raw.importedPanel) as PanelStats | null
   const affixDerivedPanel = sanitizeSchemePanelLike(raw.affixDerivedPanel) as PanelStats | null
-  if (!importedPanel && !affixDerivedPanel) return null
   const next: AgentPanelSources = {
     active: raw.active === 'affixDerived' ? 'affixDerived' : 'imported',
   }
@@ -350,6 +349,7 @@ function sanitizeAgentPanelSources(value: unknown): AgentPanelSources | null {
   if (raw.affixDriveDiscMainStats && typeof raw.affixDriveDiscMainStats === 'object') {
     next.affixDriveDiscMainStats = normalizeAffixDriveDiscMainStats(raw.affixDriveDiscMainStats)
   }
+  if (!importedPanel && !affixDerivedPanel && !next.affixCounts && !next.affixDriveDiscMainStats) return null
   const provenance = raw.provenance as AgentPanelProvenance | undefined
   if (provenance && typeof provenance === 'object') next.provenance = { ...provenance }
   const baked = raw.importedConvertBaked
@@ -395,12 +395,11 @@ function migrateEntryToDualPanel(entry: DamageCalcHistoryEntry): void {
       )
     }
   }
-  for (const slot of entry.teamSlots ?? []) {
+  // 预检和正式导入可能共用输入，迁出旧字段时只替换当前副本中的槽位。
+  entry.teamSlots = (entry.teamSlots ?? []).map(slot => {
     const agentId = slot?.agentId
-    if (!agentId) continue
-    const legacyCounts = slot.affixCounts
-    const legacyMains = slot.affixDriveDiscMainStats
-    if (!legacyCounts && !legacyMains) continue
+    if (!agentId || (!slot.affixCounts && !slot.affixDriveDiscMainStats)) return slot
+    const { affixCounts: legacyCounts, affixDriveDiscMainStats: legacyMains, ...rest } = slot
     const current = sources[agentId] ?? createAgentPanelSources()
     sources[agentId] = writeAffixInputsIntoSource(current, {
       affixCounts: legacyCounts
@@ -408,9 +407,8 @@ function migrateEntryToDualPanel(entry: DamageCalcHistoryEntry): void {
         : undefined,
       affixDriveDiscMainStats: legacyMains ? normalizeAffixDriveDiscMainStats(legacyMains) : undefined,
     })
-    delete slot.affixCounts
-    delete slot.affixDriveDiscMainStats
-  }
+    return rest
+  })
   if (Object.keys(sources).length) entry.slotPanels = sources
   else delete entry.slotPanels
   delete entry.anomalySlotPanels

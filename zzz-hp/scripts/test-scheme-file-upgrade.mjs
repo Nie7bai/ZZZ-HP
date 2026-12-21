@@ -54,6 +54,14 @@ try {
   const dangling = entry('dangling', 'old')
   dangling.slots[0].flow[0].preparedId = 'removed'
   save('l.json', file({ dangling }, [skill]))
+  const mains = { slot4MainStat: 'critRate', slot5MainStat: 'penRate', slot6MainStat: 'anomalyControl' }
+  save('inputs-only.json', { ...donor, schemes: { first: {
+    ...first, teamSlots: [{ agentId: 'yixuan', affixCounts: { pen: 7 } }],
+  } } })
+  save('old-panel.json', { ...donor, schemes: { first: {
+    ...first, panelCalcMode: 'affix', anomalySlotPanels: { yixuan: { atk: 1300 } },
+    teamSlots: [{ agentId: 'yixuan', affixCounts: { pen: 5 }, affixDriveDiscMainStats: mains }, null],
+  } } })
   const result = await upgradeSchemeFolder({ input, out })
   const report = JSON.parse(readFileSync(result.report, 'utf8'))
   const find = filename => report.results.find(r => r.file === filename)
@@ -83,6 +91,17 @@ try {
   const again = await upgradeSchemeFolder({ input: join(out, 'converted'), out: join(input, 'again') })
   assert.equal(again.failed, 0)
   assert.equal(again.converted, result.converted)
+  for (const folder of [out, join(input, 'again')]) {
+    const inputs = JSON.parse(readFileSync(join(folder, 'converted', 'inputs-only.json'), 'utf8'))
+    assert.equal(Object.values(inputs.schemes)[0].slotPanels?.yixuan.affixCounts.pen, 7, '无面板快照也保留词条输入')
+    const pack = JSON.parse(readFileSync(join(folder, 'converted', 'old-panel.json'), 'utf8'))
+    const restored = Object.values(pack.schemes)[0]
+    const source = restored.slotPanels.yixuan
+    assert.equal(source.affixDerivedPanel.atk, 1300)
+    assert.equal(source.affixCounts?.pen, 5, '旧槽位词条必须进入可编辑的角色面板')
+    assert.deepEqual(source.affixDriveDiscMainStats, mains)
+    assert.equal(restored.teamSlots[1].agentId, '')
+  }
 } finally {
   rmSync(input, { recursive: true, force: true })
 }

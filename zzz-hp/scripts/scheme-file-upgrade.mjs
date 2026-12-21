@@ -7,6 +7,8 @@ import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage 
 import { collectSchemeRefs, groupFingerprint } from '../src/utils/schemePack.ts'
 import { normalizeSkillGroup } from '../src/utils/skillGroup.ts'
 import { allEditableSchemeSlots } from '../src/utils/skillFlowVariants.ts'
+import { affixInputsForAgent, normalizeBlankAffixCounts } from '../src/utils/agentPanelSources.ts'
+import { createEmptyAffixCounts, normalizeAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
 import { MULTI_FLOW_SCHEME_PACK_VERSION } from '../src/types/damageCalcHistory.ts'
 import { classifySkillDefinitionFormat, precheckSchemeConversion } from '../../zzz-hp-backend/scripts/skill-multiplier-offline-conversion.mjs'
 import { REPO_ROOT } from './_paths.mjs'
@@ -111,7 +113,7 @@ function preparePack(pack, entries, catalogue) {
   return candidate
 }
 
-function flowStructure(pack) {
+function schemeStructure(pack) {
   return Object.values(pack.schemes).map(entry => {
     const isolated = entry.flowVariants?.variants?.find(row => row.kind === 'isolated')
     if (isolated) throw Error('存在隔离流程 ' + isolated.name + ' ' + isolated.reason)
@@ -119,7 +121,14 @@ function flowStructure(pack) {
       (slot.prepared ?? []).map(item => [item.id, item.skillId || null, item.skillGroupId || null]),
       (slot.flow ?? []).map(row => [row.id, row.preparedId, row.count]),
     ])
-    return JSON.stringify([entry.flowVariants?.variants?.length ?? 1, slots])
+    const team = (entry.teamSlots ?? []).map(slot => {
+      if (!slot?.agentId) return null
+      const { affixCounts, affixDriveDiscMainStats } = affixInputsForAgent(entry.slotPanels, slot.agentId, slot)
+      const counts = affixCounts && normalizeBlankAffixCounts({ ...createEmptyAffixCounts(), ...affixCounts })
+      return [slot.agentId, counts && Object.entries(counts).sort(), affixDriveDiscMainStats &&
+        normalizeAffixDriveDiscMainStats(affixDriveDiscMainStats)]
+    })
+    return JSON.stringify([entry.flowVariants?.variants?.length ?? 1, slots, team])
   }).sort()
 }
 
@@ -136,7 +145,7 @@ async function roundTrip(pack, catalogue, mode) {
     }
     const output = JSON.parse(await exportDamageCalcHistoryFromStorage(catalogue.skillGroups, { storage }))
     if (output.warnings?.length) throw Error(output.warnings.join(' / '))
-    if (!isDeepStrictEqual(flowStructure(pack), flowStructure(output))) throw Error('流程、准备项引用或事件次数改变')
+    if (!isDeepStrictEqual(schemeStructure(pack), schemeStructure(output))) throw Error('流程、准备项引用、事件次数或角色词条配置改变')
     return output
   } finally { storage.close() }
 }

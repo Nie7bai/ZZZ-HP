@@ -233,11 +233,13 @@ function healthyRecordOf(raw: unknown): { legacyId: string; revision: number; en
 export function createLegacyReferenceResolver(
   healthy: readonly { legacyId: string; entry: DamageCalcHistoryEntry }[],
   identityByLegacyId: Record<string, string>,
+  damagedIds: ReadonlySet<string> = new Set(),
 ) {
   return (value: unknown): SchemeIdentityReferenceResolution => {
     if (value == null) return { legacyId: null, identityId: null, status: 'none' }
     if (typeof value !== 'string') return { legacyId: null, identityId: null, status: 'none' }
     if (value === '') return { legacyId: '', identityId: null, status: 'none' }
+    if (damagedIds.has(value)) return { legacyId: value, identityId: null, status: 'unlinked-missing' }
     const mapped = Object.hasOwn(identityByLegacyId, value) ? identityByLegacyId[value] : undefined
     if (mapped) return { legacyId: value, identityId: mapped, status: 'remapped' }
     // 旧库里可能是路径 ID 的变体（缺前缀、历史多前缀），只在能唯一认领时迁移
@@ -323,7 +325,8 @@ export function buildCalculatorSchemeIdentityPlan(
     .map(({ legacyId }) => legacyId)
     .sort()
 
-  const resolveReference = createLegacyReferenceResolver(healthy, identityByLegacyId)
+  const resolveReference = createLegacyReferenceResolver(healthy, identityByLegacyId,
+    new Set(damaged.map(record => record.legacyId)))
   const draftBody = input.draftBody ?? null
   let draftSourceChange: SchemeIdentityReferenceChange | null = null
   let nextDraftBody: DraftBodyRecordLike | null = null

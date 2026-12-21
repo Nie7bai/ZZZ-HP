@@ -21,22 +21,20 @@ export function convertOldSkill(raw: Record<string, unknown>) {
 }
 
 export function legacyFormulaBatch(raw: unknown, groups: unknown) {
-  const valid: unknown[] = []
   const invalid = new Map<string, string>()
   const converted = new Map<string, string>()
-  for (const skill of Array.isArray(raw) ? raw : []) {
-    if (!isSchemeRecord(skill) || !skill.id) {
-      valid.push(skill)
-      continue
-    }
+  const records = (Array.isArray(raw) ? raw : []).map((skill: unknown) => {
+    if (!isSchemeRecord(skill) || !skill.id) return { value: skill }
     try {
       const next = convertOldSkill(skill)
-      valid.push(next)
       if (next !== skill) converted.set(String(skill.id), String(next.damageType))
+      return { value: next }
     } catch (error) {
       invalid.set(String(skill.id), String(error))
+      return { error: String(error) }
     }
-  }
+  })
+  const valid = records.flatMap(record => 'value' in record ? [record.value] : [])
   const groupMembers = new Map<string, string[]>()
   if (Array.isArray(groups)) for (const g of groups) {
     if (Array.isArray(g?.members)) groupMembers.set(g.id, g.members.map((m: {skillId?: string}) => m?.skillId))
@@ -76,7 +74,7 @@ export function legacyFormulaBatch(raw: unknown, groups: unknown) {
     delete result.slots
     return result
   }
-  return { valid, invalid, upgrade }
+  return { records, valid, invalid, upgrade }
 }
 
 export async function upgradeBrowserFormulas(tx: IDBTransaction) {

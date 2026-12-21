@@ -468,5 +468,33 @@ console.log('\n[5] 按主键只新增：冲突返回 exists 或重新分配 ID�
   db.close()
 }
 
+{
+  const factory = new IDBFactory()
+  const old = await openV3Database(factory)
+  const databaseName = old.name
+  const bad = 's:/A'
+  const good = 's:s:/A'
+  await seedStores(old, {
+    schemes: [
+      { id: bad, revision: 1, entry: { id: bad, name: 'A', savedAt: 2 } },
+      { id: good, revision: 2, entry: { ...entry({ name: 'A' }), id: good } },
+    ],
+    directories: [{ path: '', createdAt: 0, order: 0, revision: 1 }],
+    draft: [{ part: 'body', body: { loadedSchemeId: bad, teamSlots: [teamSlot('b')] } }, draftMetaRecord],
+    meta: [{ key: 'currentSchemeId', value: bad }, { key: 'migration', completed: true, completedAt: 1 }],
+  })
+  old.close()
+  const { createCalculatorStorage } = await import('../src/utils/calculatorStorage.ts')
+  for (const phase of ['升级', '重开']) {
+    const storage = createCalculatorStorage({ factory, databaseName })
+    const snapshot = await storage.readRestoreSnapshot()
+    const full = await storage.readFullSnapshot()
+    check(phase + '损坏的精确主键不能错绑到同名健康方案', snapshot.currentSchemeId === null
+      && snapshot.draft?.loadedSchemeId === '' && snapshot.scheme === null
+      && snapshot.draft.teamSlots[0].agentId === 'b' && Object.keys(full.store.schemes).length === 1)
+    storage.close()
+  }
+}
+
 console.log(`\n结果：${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

@@ -1,5 +1,5 @@
 import { isSkillDamageType } from '@shared/skillDefinition.js'
-import { convertOldSkill } from './legacySkillFormulas'
+import { convertOldSkill, legacyFormulaBatch } from './legacySkillFormulas'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import {
   formatLegacyDecodeIssues,
@@ -519,36 +519,41 @@ export function migrateLegacyCustomSkills(): CustomSkillMigrationResult {
  *   调用方据此保留原始键值并报告。
  */
 export function decodeLegacyCustomSkills(raw: string | null): Skill[] {
-  if (raw == null) return []
+  return decodeLegacySkillBatch(raw, []).skills
+}
+
+/** 旧招式与引用它的流程必须共用转换前的伤害类型。 */
+export function decodeLegacySkillBatch(raw: string | null, groups: readonly unknown[]) {
   if (raw === '') {
     throw new LegacyStorageDecodeError(
       'customSkills',
       '已存在的值为空字符串，无法解释为个人招式列表',
     )
   }
-  const parsed = migrateAttributeAnomalyNamingDeep(parseLegacyStorageJson(raw, 'customSkills'))
+  const parsed = raw == null ? [] : migrateAttributeAnomalyNamingDeep(parseLegacyStorageJson(raw, 'customSkills'))
   if (!Array.isArray(parsed)) {
     throw new LegacyStorageDecodeError('customSkills', '个人招式存储不是数组')
   }
   const skills: Skill[] = []
   const issues: LegacyStorageDecodeIssue[] = []
-  parsed.forEach((rawRecord, index) => {
-    if (!isPlainSkillRecord(rawRecord)) {
+  const formulas = legacyFormulaBatch(parsed, groups)
+  formulas.records.forEach(({ value: current, error }, index) => {
+    if (error) {
+      issues.push({ index, id: String(parsed[index].id), message: error })
+      return
+    }
+    if (!isPlainSkillRecord(current)) {
       issues.push({ index, message: '招式记录必须是对象' })
       return
     }
-    const id = String(rawRecord.id ?? '').trim()
-    try { rawRecord = convertOldSkill(rawRecord) } catch (error) {
-      issues.push({ index, id, message: String(error) })
-      return
-    }
-    const conversion = convertLegacyStoredSkill(rawRecord)
+    const id = String(current.id ?? '').trim()
+    const conversion = convertLegacyStoredSkill(current)
     if (conversion.status === 'blocked') {
       issues.push({ index, id: id || undefined, message: conversion.reason ?? '无法折算' })
       return
     }
     try {
-      skills.push(normalizeSkillForWrite(conversion.skill ?? rawRecord, null, index))
+      skills.push(normalizeSkillForWrite(conversion.skill ?? current, null, index))
     } catch (error) {
       if (error instanceof CustomSkillValidationError) {
         issues.push(
@@ -574,7 +579,7 @@ export function decodeLegacyCustomSkills(raw: string | null): Skill[] {
       issues,
     )
   }
-  return skills
+  return { skills, upgrade: formulas.upgrade }
 }
 
 export function loadCustomSkills(): Skill[] {

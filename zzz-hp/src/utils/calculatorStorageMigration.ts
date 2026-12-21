@@ -13,12 +13,12 @@
  * `LegacyStorageDecodeError`（带来源键与记录定位），读取异常统一包装为
  * `LegacyStorageReadError`（带键名与原因）。所有 IndexedDB 异常原样抛给 UI。
  */
-import type { Skill, SkillGroup } from '@/types/calculator'
+import type { SkillGroup } from '@/types/calculator'
 import type { DamageCalcWorkingDraft } from '@/types/damageCalcHistory'
 import { getDefaultCalculatorStorage } from './calculatorStorage'
 import type { CalculatorStorage, CalculatorStorageMigrationData } from './calculatorStorage'
 import { decodeLegacySchemesForMigration, decodeLegacyWorkingDraft } from './damageCalcHistory'
-import { decodeLegacyCustomSkills } from './skillLibrary'
+import { decodeLegacySkillBatch } from './skillLibrary'
 import { decodeLegacyCustomSkillGroups } from './skillGroup'
 
 /** 五个旧浏览器键；顺序固定，复核与错误提示共用 */
@@ -146,15 +146,16 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
   renamedSchemes: CalculatorStorageMigrationConfirmResult['renamedSchemes']
   needsSchemeSelection: boolean
 } {
-  const draft: DamageCalcWorkingDraft | null = decodeLegacyWorkingDraft(
+  const decodedDraft: DamageCalcWorkingDraft | null = decodeLegacyWorkingDraft(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.workingDraft],
-  )
-  const customSkills: Skill[] = decodeLegacyCustomSkills(
-    snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkills],
   )
   const customGroups: SkillGroup[] = decodeLegacyCustomSkillGroups(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkillGroups],
   )
+  const { skills: customSkills, upgrade } = decodeLegacySkillBatch(
+    snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkills], customGroups,
+  )
+  const draft = decodedDraft && upgrade(decodedDraft, '草稿')
   const loadedId = snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.loadedSchemeId]
   const schemes = decodeLegacySchemesForMigration(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.schemeStore],
@@ -162,6 +163,9 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
     customSkills,
     customGroups,
   )
+  for (const [key, entry] of Object.entries(schemes.store.schemes)) {
+    schemes.store.schemes[key] = upgrade(entry, key)
+  }
   const draftId = draft?.loadedSchemeId
   const remappedDraftId = draftId ? schemes.resolveCollisionReference(draftId) : undefined
   return {

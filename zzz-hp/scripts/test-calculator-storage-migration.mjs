@@ -691,5 +691,39 @@ for (const standardFirst of [false, true]) {
     && snapshot.draft?.loadedSchemeId === '' && snapshot.draft?.savedAt === 2000)
 }
 
+for (const agentId of ['yixuan', 'claret', 'ellen']) {
+  const { storage, factory, databaseName } = makeStorage()
+  const skill = { id: 'public', name: '公用', agentId: '', source: 'custom', damageType: 'direct',
+    baseMult: 123, multiplierMode: 'fixed', skillTypes: [] }
+  const group = legacyGroupFixture({ members: [{ skillId: skill.id, order: 0, count: 1 }] })
+  const member = { ...teamSlot(agentId), affixCounts: { pen: 5 },
+    affixDriveDiscMainStats: { slot4MainStat: 'critRate' } }
+  const slots = [{ prepared: [{ id: 'p', skillId: skill.id, skillSource: 'custom' }],
+    flow: [{ id: 'r', preparedId: 'p', ownerAgentId: agentId, count: 1 }] }]
+  const scheme = schemeFixture({ teamSlots: [member], slots, panelCalcMode: 'affix' })
+  const draft = draftFixture({ teamSlots: [member], slots: [{ ...slots[0],
+    prepared: [{ id: 'p', skillGroupId: group.id, skillSource: 'custom' }] }] })
+  const memory = createLegacyMemory({
+    [historyKey]: historyRaw({ [scheme.id]: scheme }), [loadedKey]: scheme.id,
+    [draftKey]: JSON.stringify(draft), [skillsKey]: JSON.stringify([skill]), [groupsKey]: JSON.stringify([group]),
+  })
+  const before = memory.snapshotJson()
+  await confirmCalculatorStorageMigration({ storage, getLegacyItem: memory.getLegacyItem })
+  storage.close()
+  const reopened = createCalculatorStorage({ factory, databaseName })
+  const snapshot = await reopened.readFullSnapshot()
+  const saved = Object.values(snapshot.store.schemes)[0]
+  check(agentId + ' 首迁保留旧键和角色词条主属性', memory.snapshotJson() === before
+    && saved.slotPanels?.[agentId]?.affixCounts?.pen === 5
+    && saved.slotPanels[agentId].affixDriveDiscMainStats.slot4MainStat === 'critRate')
+  for (const [label, record] of [['方案', saved], ['草稿技能组', snapshot.draft]]) {
+    const isolated = record.flowVariants?.variants.find(v => v.kind === 'isolated')
+    check(agentId + label + ' 旧招式公式冲突按实际持有者判断', agentId === 'ellen'
+      ? !isolated && record.slots?.[0].flow[0].count === 1
+      : isolated?.reason.includes('跨持有者公式冲突') && JSON.parse(isolated.rawJson).customSkills[0].damageType === 'direct')
+  }
+  reopened.close()
+}
+
 console.log(`结果：${passed} 通过 / ${failed} 失败`)
 if (failed > 0) process.exitCode = 1
