@@ -26,6 +26,10 @@ function transaction(t, { duplicate = false, version = baseUpdatedAt, dependency
       if (duplicate) throw Object.assign(new Error(), { code: 'ER_DUP_ENTRY' })
     },
     async query(sql, values) {
+      if (sql.includes('calculator_shared_scheme')) {
+        assert.match(sql, /FOR UPDATE$/)
+        return [dependency === 'calculator_shared_scheme' ? [{ id: 's', payload: { teamSlots: [{ agentId: 'abc' }] } }] : []]
+      }
       if (sql.includes('agent_id')) {
         assert.match(sql, /FOR UPDATE$/)
         assert.deepEqual(values, sql.includes('calculator_damage_event_modes') ? ['abc', 'abc', 'abc'] : ['abc'])
@@ -75,7 +79,7 @@ test('角色版本过期时保留原 ID 和其他人的数据', async t => {
   assert.deepEqual(operations, ['begin', 'lock', 'rollback', 'release'])
 })
 
-for (const dependency of ['calculator_skills', 'calculator_skill_groups', 'calculator_damage_event_modes']) {
+for (const dependency of ['calculator_skills', 'calculator_skill_groups', 'calculator_damage_event_modes', 'calculator_shared_scheme']) {
   test('角色 ID 被 ' + dependency + ' 引用时不能改名或留下失联记录', async t => {
     const operations = transaction(t, { dependency })
     await assert.rejects(upsertAgent({ ...doc, baseUpdatedAt }, 'abc'), /引用.*ID/)

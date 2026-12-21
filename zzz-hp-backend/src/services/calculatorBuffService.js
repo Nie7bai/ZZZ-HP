@@ -1,4 +1,5 @@
 import { convertPanelSource } from '../shared/convertSource.js'
+import { assertSharedSchemesAllowAgentRename } from './sharedSchemeService.js'
 import pool from '../config/db.js'
 import { migrateAttributeAnomalyNamingDeep } from '../utils/attributeAnomalyMigration.js'
 import {
@@ -900,6 +901,7 @@ async function assertAgentIdUnused(conn, previousId) {
       if (error.code !== 'ER_NO_SUCH_TABLE') throw error
     }
   }
+  await assertSharedSchemesAllowAgentRename(conn, previousId)
 }
 
 // previousId 为 null 时只允许新增，字符串表示原 ID。未传时保留已有 PUT 和内部调用的写入语义。

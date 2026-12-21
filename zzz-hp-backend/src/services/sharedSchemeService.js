@@ -48,6 +48,41 @@ function parseJson(value, fallback) {
   }
 }
 
+const agentIdFields = new Set(['agentId', 'ownerAgentId', 'triggerAgentId', 'anomalyPowerAgentId'])
+const agentKeyedMaps = new Set(['slotPanels', 'anomalySlotPanels', 'skillTalentLevelsByAgent'])
+
+// 角色改名时检查整个发布记录，覆盖旧单流程、所有可编辑套和组内覆盖。原文字符串和说明文字不参与匹配。
+function referencesAgent(value, id) {
+  const pending = [value]
+  while (pending.length) {
+    const node = pending.pop()
+    if (!node || typeof node !== 'object') continue
+    for (const [key, child] of Object.entries(node)) {
+      if (agentIdFields.has(key) && typeof child === 'string' && child.trim() === id) return true
+      if (!child || typeof child !== 'object') continue
+      if (agentKeyedMaps.has(key) && Object.hasOwn(child, id)) return true
+      pending.push(child)
+    }
+  }
+  return false
+}
+
+export async function assertSharedSchemesAllowAgentRename(conn, id) {
+  let rows
+  try {
+    // 早期发布表只有依赖列。使用改名事务的连接，不能在这里按需建表。
+    rows = (await conn.query(`SELECT * FROM \`${TABLE}\` FOR UPDATE`))[0]
+  } catch (error) {
+    if (error.code === 'ER_NO_SUCH_TABLE') return
+    throw error
+  }
+  for (const row of rows) {
+    if (referencesAgent(parseJson(row.payload, null), id) || referencesAgent(parseJson(row.dependencies, null), id)) {
+      throw new Error(`共用方案 ${row.name || row.id} 仍引用此角色，无法修改角色 ID`)
+    }
+  }
+}
+
 function normalizeFolder(value) {
   const text = readString(value, MAX_FOLDER_LENGTH).replace(/\\/g, '/')
   if (!text || text === '/') return ''

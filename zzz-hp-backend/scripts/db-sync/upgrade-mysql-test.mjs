@@ -192,6 +192,24 @@ test('共用方案按去空格后的招式、技能组和组成员判定公式�
   assert.deepEqual(JSON.parse(flowVariants.variants[0].rawJson).variant, variants[0])
 }, { allowSwitch: true }))
 
+test('角色 ID 改名前检查共用方案队伍、招式、技能组和事件中的引用，不匹配普通文字', t => withUpgradeFixture(async db => {
+  useTestConnection(t, db)
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) await upsertAgent({ id, name: id, profession: '强攻' }, null)
+  const slot = sharedSlot({ skillGroupId: 'g' })
+  Object.assign(slot.flow[0], { triggerAgentId: 'd', memberOverrides: [{ skillId: 's', anomalyPowerAgentId: 'e' }] })
+  const read = await seedSharedSchemes(db, { A: { ...sharedEntry, name: 'f', teamSlots: [{ agentId: 'a' }],
+    flowVariants: { activeId: 'v', variants: [{ id: 'v', kind: 'editable', slots: [slot] }] } } },
+  { customSkills: [{ id: 's', agentId: 'b', damageType: 'normal' }],
+    skillGroups: [{ id: 'g', agentId: 'c', members: [{ skillId: 's' }] }] })
+  const before = await read()
+  for (const id of ['a', 'b', 'c', 'd', 'e']) {
+    await assert.rejects(upsertAgent({ id: id+'2', name: id }, id), /共用方案.*引用.*ID/)
+  }
+  await upsertAgent({ id: 'f2', name: 'f' }, 'f')
+  assert.deepEqual((await db.query('SELECT id FROM `character` ORDER BY id'))[0].map(row => row.id), ['a','b','c','d','e','f2'])
+  assert.deepEqual(await read(), before)
+}))
+
 test('切换候选表保留已经删去的最大自增序号', () => withUpgradeFixture(async (db, _, run) => {
   await db.query(tables.boss.ddl)
   await db.query('ALTER TABLE boss MODIFY COLUMN defense INT NOT NULL DEFAULT 0')
