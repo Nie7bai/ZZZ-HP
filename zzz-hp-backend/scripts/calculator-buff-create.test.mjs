@@ -28,7 +28,7 @@ function transaction(t, { duplicate = false, version = baseUpdatedAt, dependency
     async query(sql, values) {
       if (sql.includes('agent_id')) {
         assert.match(sql, /FOR UPDATE$/)
-        assert.deepEqual(values, ['abc'])
+        assert.deepEqual(values, sql.includes('calculator_damage_event_modes') ? ['abc', 'abc', 'abc'] : ['abc'])
         return [dependency && sql.includes(dependency) ? [{ id: 'in-use' }] : []]
       }
       if (sql.startsWith('SELECT updated_at')) {

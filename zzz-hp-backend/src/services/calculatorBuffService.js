@@ -885,8 +885,14 @@ async function assertAgentIdUnused(conn, previousId) {
     ['calculator_damage_event_modes', '伤害事件模式'],
   ]) {
     try {
+      const references = ['agent_id = ?']
+      if (table === 'calculator_damage_event_modes') {
+        references.push("JSON_CONTAINS(events_json, JSON_OBJECT('ownerAgentId', ?))",
+          "JSON_CONTAINS(events_json, JSON_OBJECT('triggerAgentId', ?))")
+      }
       const [rows] = await conn.query(
-        `SELECT id FROM \`${table}\` WHERE agent_id = ? LIMIT 1 FOR UPDATE`, [previousId],
+        `SELECT id FROM \`${table}\` WHERE ${references.join(' OR ')} LIMIT 1 FOR UPDATE`,
+        references.map(() => previousId),
       )
       if (rows.length) throw new Error(`${label} ${rows[0].id} 仍引用此角色，无法修改角色 ID`)
     } catch (error) {
