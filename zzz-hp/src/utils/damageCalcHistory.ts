@@ -373,12 +373,8 @@ function sanitizeSchemeSlotPanels(
  * `affix` → 词条导入那份；其他 → 面板导入那份。不扫描、不校验、不标注「旧数据」。
  * 槽位上的词条数与 4/5/6 主属性一并搬进该来源记录，随后清掉老字段。
  */
-function migrateEntryToDualPanel(entry: DamageCalcHistoryEntry): void {
-  const sources = schemeSlotPanels({
-    ...entry,
-    slotPanels: sanitizeSchemeSlotPanels(entry.slotPanels),
-    anomalySlotPanels: sanitizeSchemeAnomalySlotPanels(entry.anomalySlotPanels),
-  })
+export function materializeSchemePanels(entry: DamageCalcHistoryEntry): void {
+  const sources = schemeSlotPanels(entry)
   // 预检和正式导入可能共用输入，迁出旧字段时只替换当前副本中的槽位。
   entry.teamSlots = (entry.teamSlots ?? []).map(slot => {
     if (!slot?.agentId || (!slot.affixCounts && !slot.affixDriveDiscMainStats)) return slot
@@ -402,8 +398,9 @@ function migrateEntryToDualPanel(entry: DamageCalcHistoryEntry): void {
 function sanitizeSchemeEntry(entry: DamageCalcHistoryEntry): DamageCalcHistoryEntry {
   const next = normalizeStoredFlows(entry)
   next.panelState = sanitizeSchemePanelState(next.panelState) ?? next.panelState
-  // 老结构的归位与清洗都在这里做：方案库读盘、导出包导入都经过本函数
-  migrateEntryToDualPanel(next)
+  next.slotPanels = sanitizeSchemeSlotPanels(next.slotPanels)
+  next.anomalySlotPanels = sanitizeSchemeAnomalySlotPanels(next.anomalySlotPanels)
+  materializeSchemePanels(next)
   return next
 }
 

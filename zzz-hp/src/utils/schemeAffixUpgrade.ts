@@ -4,6 +4,7 @@ import {
   createEmptyAffixCounts, fillPanelStatsDefaults, normalizeAffixDriveDiscMainStats,
   resetSchemeExcludedPanelFields, type PanelStats,
 } from '@/types/calculatorPanel'
+import { materializeSchemePanels } from './damageCalcHistory'
 import { computeExternalPanelFromTeamSlot } from './affixPanelCalc'
 import { getInvalidAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
 import { normalizeBlankAffixCounts, resolveActivePanelSourceKind } from './agentPanelSources'
@@ -24,6 +25,8 @@ export interface AffixUpgradePreview {
 
 // 只用于用户明确发起的转换。正常载入与求解写回仍严格比对保存值。
 function convertTeam(entry: DamageCalcHistoryEntry, catalog: Catalog, changes: Change[], notes: string[]) {
+  // 在独立副本上统一归位，保留原始词条供下面的完整性检查。
+  materializeSchemePanels(entry)
   const seen = new Set<string>()
   let hasAffix = false
   for (const [index, slot] of entry.teamSlots.entries()) {
