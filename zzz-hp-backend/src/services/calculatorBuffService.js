@@ -878,6 +878,24 @@ export async function deleteAgent(id) {
   return { id }
 }
 
+async function assertAgentIdUnused(conn, previousId) {
+  for (const [table, label] of [
+    ['calculator_skills', '招式'],
+    ['calculator_skill_groups', '技能组'],
+    ['calculator_damage_event_modes', '伤害事件模式'],
+  ]) {
+    try {
+      const [rows] = await conn.query(
+        `SELECT id FROM \`${table}\` WHERE agent_id = ? LIMIT 1 FOR UPDATE`, [previousId],
+      )
+      if (rows.length) throw new Error(`${label} ${rows[0].id} 仍引用此角色，无法修改角色 ID`)
+    } catch (error) {
+      // 旧库按首次使用建表，尚未创建的表没有引用。
+      if (error.code !== 'ER_NO_SUCH_TABLE') throw error
+    }
+  }
+}
+
 // previousId 为 null 时只允许新增，字符串表示原 ID。未传时保留已有 PUT 和内部调用的写入语义。
 // 表名和 SQL 片段只由四个增益入口提供。新增由数据库主键判重，不能回退为覆盖已有行。
 async function saveBuffRow(table, previousId, id, decode, insert, update, values, baseUpdatedAt) {
@@ -902,6 +920,7 @@ async function saveBuffRow(table, previousId, id, decode, insert, update, values
           conn.query(query + ' FOR UPDATE', params),
         )
       }
+      if (table === '`character`') await assertAgentIdUnused(conn, previousId)
       // 表的排序规则忽略大小写，旧 ID 必须精确匹配。
       const [result] = await conn.execute(
         `UPDATE ${table} SET id = ? WHERE id = ? AND CAST(id AS BINARY) = CAST(? AS BINARY)`,

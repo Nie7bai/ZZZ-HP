@@ -6,7 +6,7 @@ import { upsertAgent, upsertBangboo, upsertDriveDisc, upsertWengine } from '../s
 const baseUpdatedAt = '2026-11-12T05:00:00.000Z'
 const doc = { id: 'ABC', name: '新名称', avatar_image: '/test.webp' }
 
-function transaction(t, { duplicate = false, version = baseUpdatedAt } = {}) {
+function transaction(t, { duplicate = false, version = baseUpdatedAt, dependency } = {}) {
   const operations = []
   const outside = () => assert.fail('不能绕过事务')
   t.mock.method(pool, 'query', outside)
@@ -26,6 +26,11 @@ function transaction(t, { duplicate = false, version = baseUpdatedAt } = {}) {
       if (duplicate) throw Object.assign(new Error(), { code: 'ER_DUP_ENTRY' })
     },
     async query(sql, values) {
+      if (sql.includes('agent_id')) {
+        assert.match(sql, /FOR UPDATE$/)
+        assert.deepEqual(values, ['abc'])
+        return [dependency && sql.includes(dependency) ? [{ id: 'in-use' }] : []]
+      }
       if (sql.startsWith('SELECT updated_at')) {
         operations.push('lock')
         assert.match(sql, /FOR UPDATE$/)
@@ -69,3 +74,11 @@ test('角色版本过期时保留原 ID 和其他人的数据', async t => {
   await assert.rejects(upsertAgent({ ...doc, baseUpdatedAt }, 'abc'), { code: 'STALE_WRITE' })
   assert.deepEqual(operations, ['begin', 'lock', 'rollback', 'release'])
 })
+
+for (const dependency of ['calculator_skills', 'calculator_skill_groups', 'calculator_damage_event_modes']) {
+  test('角色 ID 被 ' + dependency + ' 引用时不能改名或留下失联记录', async t => {
+    const operations = transaction(t, { dependency })
+    await assert.rejects(upsertAgent({ ...doc, baseUpdatedAt }, 'abc'), /引用.*ID/)
+    assert.deepEqual(operations, ['begin', 'lock', 'rollback', 'release'])
+  })
+}
