@@ -4,6 +4,7 @@ import { listDamageEventModes, upsertDamageEventMode } from './damageEventModeSe
 import { importSkillSnapshotBatch, listSkills } from './skillLibraryService.js'
 import { listSkillGroups, upsertSkillGroup } from './skillGroupService.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
+import { assertCurrentCalculatorSnapshot } from '../utils/calculatorConfigSnapshot.js'
 import {
   DEFAULT_AFFIX_PRESET_SCHEME,
   listAffixPreset,
@@ -145,6 +146,7 @@ export function coerceCalculatorBuffSnapshot(input) {
     throw new Error('请使用对象格式的增益快照，而不是数组')
   }
   if (typeof raw !== 'object') throw new Error('JSON 须为对象')
+  assertCurrentCalculatorSnapshot(raw)
 
   const hasKnownKey = SNAPSHOT_KEYS.some((key) => Array.isArray(raw[key]))
   if (hasKnownKey || hasAffixPresets(raw[AFFIX_PRESET_KEY])) return raw

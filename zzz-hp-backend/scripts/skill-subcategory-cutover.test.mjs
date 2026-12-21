@@ -13,6 +13,7 @@ import pool from '../src/config/db.js'
 import { upsertAgent } from '../src/services/calculatorBuffService.js'
 import { coerceCalculatorBuffSnapshot, importCalculatorBuffSnapshot } from '../src/services/calculatorBuffSnapshotService.js'
 import { importCalculatorBuffs } from '../src/controllers/calculatorBuffController.js'
+import { assertCurrentCalculatorSnapshot } from '../src/utils/calculatorConfigSnapshot.js'
 import { importBuffTableHandler } from '../src/controllers/buffTableSnapshotController.js'
 import { rulesNanokaBuffsHandler } from '../src/controllers/nanokaBuffController.js'
 import { importSeasonSnapshot } from '../src/services/seasonSnapshotService.js'
@@ -35,6 +36,25 @@ test('计算器接口只保留新版快照和招式入口', () => {
   assert.equal(paths.has('/follow-up-rules'), false)
   assert.equal(paths.has('/skills'), true)
   assert.equal(paths.has('/import'), true)
+})
+
+test('网页导入和命令行在写角色前整包拒绝旧乘区配置', async t => {
+  let dbCalls = 0
+  for (const method of ['query', 'execute', 'getConnection']) {
+    t.mock.method(pool, method, async () => { dbCalls++; throw Error('不应访问数据库') })
+  }
+  const current = { agents: [{ id: 'soldier11', name: 'Demo', basePanel: { atk: 100 } }] }
+  for (const key of ['zoneDefinitions', 'zoneSchemes', 'damageChains']) {
+    const old = { ...current, [key]: [{ zoneKey: 'custom' }] }
+    assert.throws(() => assertCurrentCalculatorSnapshot(old), new RegExp(key))
+    for (const payload of [old, { data: old }]) {
+      const response = await uploadSnapshot(importCalculatorBuffs, payload)
+      assert.equal(response.status, 400)
+      assert.match(JSON.stringify(response.body), new RegExp(key + ' 已退役'))
+    }
+  }
+  assert.equal(dbCalls, 0)
+  assert.deepEqual(coerceCalculatorBuffSnapshot(current), current)
 })
 
 test('旧快照在导入之前拒绝，新版保持具体招式目标', () => {
