@@ -8,6 +8,9 @@ import { join, resolve } from 'node:path'
 import test from 'node:test'
 import dotenv from 'dotenv'
 import mysql from 'mysql2/promise'
+import pool from '../../src/config/db.js'
+import { upsertAgent } from '../../src/services/calculatorBuffService.js'
+import { upsertDamageEventMode } from '../../src/services/damageEventModeService.js'
 import { migrateSkillCatalogue } from '../../src/shared/skillFormulaMigration.js'
 import { convertSnapshot } from '../migrate-damage-zone-config.mjs'
 import { upgradeCalculatorDatabase } from '../upgrade-calculator-db.mjs'
@@ -51,7 +54,7 @@ async function loadOldDatabase(db, connect, directory) {
   return migrated.skills
 }
 
-async function withUpgradeFixture(check) {
+async function withUpgradeFixture(check, { allowSwitch = false } = {}) {
   const database = 'zzz_upgrade_test_' + randomUUID().replaceAll('-', '')
   const env = { ...dotenv.parse(readFileSync(join(root, '.env'))), ...process.env }
   const options = { host: '127.0.0.1', port: Number(env.DB_PORT || 3306),
@@ -69,6 +72,7 @@ async function withUpgradeFixture(check) {
       await db.query("ALTER TABLE calculator_skills ALTER COLUMN damage_type SET DEFAULT 'direct'")
       const run = apply => upgradeCalculatorDatabase(db, { database, apply, backup })
       await check(db, database, run)
+      if (allowSwitch) return
       assert.deepEqual(readdirSync(backup), [], '拒绝升级时不应留下失真的备份或回退脚本')
       const [leftovers] = await db.query('SHOW TABLES')
       assert.ok(leftovers.every(row => !/_(t40_next|upgrade_before)$/.test(Object.values(row)[0])))
@@ -79,6 +83,76 @@ async function withUpgradeFixture(check) {
     rmSync(backup, { recursive: true, force: true })
   }
 }
+
+function useTestConnection(t, db) {
+  for (const name of ['query', 'execute']) t.mock.method(pool, name, (...args) => db[name](...args))
+  t.mock.method(pool, 'getConnection', async () => Object.assign(db, { release() {} }))
+}
+
+test('公共伤害模式的事件持有者和触发者都阻止角色改 ID', t => withUpgradeFixture(async db => {
+  useTestConnection(t, db)
+  const agent = id => ({ id, name: id, profession: '强攻' })
+  for (const id of ['a', 'b', 'c']) await upsertAgent(agent(id), null)
+  await upsertDamageEventMode({ id: 'public', name: '公共', agentId: '',
+    events: [{ kind: 'direct' }, { kind: 'attributeAnomaly', ownerAgentId: 'a', triggerAgentId: 'b' }] })
+  for (const id of ['a', 'b']) await assert.rejects(upsertAgent(agent(id+'2'), id), /伤害事件模式.*引用.*ID/)
+  await upsertAgent(agent('c2'), 'c')
+  assert.deepEqual((await db.query('SELECT id FROM `character` ORDER BY id'))[0].map(x => x.id), ['a','b','c2'])
+}))
+
+test('共用方案在改写依赖前按实际持有者隔离冲突，保留正常流程及回退原件', t => withUpgradeFixture(async (db, _, run) => {
+  useTestConnection(t, db)
+  await upsertAgent({ id: 'yixuan', name: '仪玄', profession: '命破' }, null)
+  await db.query('CREATE TABLE calculator_shared_scheme (id VARCHAR(64) PRIMARY KEY, dependencies JSON, payload JSON, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)')
+  const deps = { customSkills: [{ id: 'p1', agentId: '', damageType: 'direct' }],
+    skillGroups: [{ id: 'g', members: [{ skillId: 'p1' }] }] }
+  const slot = { prepared: [{ id: 'p', skillId: 'p1', skillSource: 'custom' }],
+    flow: [{ id: 'r', ownerAgentId: '', preparedId: 'p', count: 1 }] }
+  const teamSlots = [{ agentId: 'yixuan' }]
+  const group = { ...slot, prepared: [{ id: 'p', skillGroupId: 'g' }] }
+  const variants = [{ kind: 'editable', id: 'g', name: '冲突', slots: [group] },
+    { kind: 'editable', id: 'safe', name: '保留', slots: [] }]
+  const payloads = [{ teamSlots, slots: [slot] }, { teamSlots, flowVariants: { activeId: 'g', variants } }]
+  for (const [i, payload] of payloads.entries()) await db.query('INSERT INTO calculator_shared_scheme(id,dependencies,payload) VALUES (?,?,?)',
+    [String(i), JSON.stringify(deps), JSON.stringify(payload)])
+  const read = async () => (await db.query('SELECT * FROM calculator_shared_scheme ORDER BY id'))[0]
+  const before = await read()
+  const result = await run(true)
+  const after = await read()
+  for (const [i, row] of after.entries()) {
+    assert.equal(row.dependencies.customSkills[0].damageType, 'normal')
+    assert.equal(row.updated_at, before[i].updated_at)
+    assert.equal(row.payload.slots, undefined)
+    const archive = row.payload.flowVariants
+    assert.equal(archive.activeId, i ? 'safe' : null)
+    assert.equal(archive.variants[0].kind, 'isolated')
+    assert.match(archive.variants[0].reason, /跨持有者公式冲突/)
+    assert.deepEqual(JSON.parse(archive.variants[0].rawJson).customSkills, deps.customSkills)
+    if (i) assert.deepEqual(archive.variants[1], variants[1])
+  }
+  assert.deepEqual((await run(false)).pending, [])
+  for (const statement of readFileSync(result.rollback, 'utf8').trim().split(';\n')) await db.query(statement)
+  assert.deepEqual(await read(), before)
+}, { allowSwitch: true }))
+
+test('切换候选表保留已经删去的最大自增序号', () => withUpgradeFixture(async (db, _, run) => {
+  await db.query(tables.boss.ddl)
+  await db.query('ALTER TABLE boss MODIFY COLUMN defense INT NOT NULL DEFAULT 0')
+  const insert = i => db.query("INSERT INTO boss (version, phase, boss_name) VALUES ('v','1',?)", ['boss'+i])
+  for (const i of [1,2,3]) await insert(i)
+  await db.query('DELETE FROM boss WHERE id IN (2,3)')
+  await run(true)
+  assert.equal((await insert(4))[0].insertId, 4)
+}, { allowSwitch: true }))
+
+test('非严格 SQL 模式也要在备份和切换前拒绝防御值溢出', () => withUpgradeFixture(async (db, _, run) => {
+  await db.query(tables.boss.ddl)
+  await db.query('ALTER TABLE boss MODIFY COLUMN defense INT NOT NULL DEFAULT 0')
+  await db.query("INSERT INTO boss (version,phase,boss_name,defense) VALUES ('v','1','boss',10000000)")
+  await db.query("SET SESSION sql_mode=''")
+  for (const apply of [false, true]) await assert.rejects(run(apply), /boss.*defense/)
+  assert.equal((await db.query('SELECT defense FROM boss'))[0][0].defense, 10000000)
+}))
 
 test('共用方案中的非安全整数不能被四舍五入后写进备份或新表', () => withUpgradeFixture(async (db, _, run) => {
   await db.query('CREATE TABLE calculator_shared_scheme (id VARCHAR(64) PRIMARY KEY, dependencies JSON, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)')

@@ -39,6 +39,12 @@ export async function schemaPlan(connection) {
         plan.push({ name, sql: 'ALTER TABLE ?? ADD COLUMN ?? ' + type, args: [name, key], reason: '新增 ' + column })
       } else if (['boss.defense', 'boss_info.defense'].includes(column) && !/^decimal\(\d+,[1-9]/i.test(fields.get(key))) {
         if (!/^int/i.test(fields.get(key))) throw new Error('无法安全升级 ' + column)
+        const decimal = /^decimal\((\d+),(\d+)\)/i.exec(type)
+        if (!decimal) throw new Error('无法确定目标精度 ' + column)
+        const limit = 10 ** (Number(decimal[1]) - Number(decimal[2]))
+        const [overflow] = await connection.query('SELECT 1 FROM ?? WHERE ?? <= ? OR ?? >= ? LIMIT 1',
+          [name, key, -limit, key, limit])
+        if (overflow.length) throw new Error(column + ' 超出 ' + decimal[0] + ' 范围，停止升级')
         plan.push({ name, sql: 'ALTER TABLE ?? MODIFY COLUMN ?? ' + type, args: [name, key], reason: '修正防御精度 ' + column })
       }
     }

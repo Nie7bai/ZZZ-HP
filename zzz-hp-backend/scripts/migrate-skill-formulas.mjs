@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import mysql from 'mysql2/promise'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
-import { migrateSkillCatalogue } from '../src/shared/skillFormulaMigration.js'
+import { createLegacyFlowFormulaCheck, migrateSkillCatalogue } from '../src/shared/skillFormulaMigration.js'
 
 function convert(items, professions, location, report) {
   const result = migrateSkillCatalogue(items, professions)
@@ -45,9 +45,13 @@ export async function assertCanReplaceTable(db, table) {
 
 export async function stageUpgradeTable(db, table) {
   await assertCanReplaceTable(db, table)
+  // CREATE LIKE 不复制已删除行留下的序号。直接取 DDL 中的十进制串，避免缓存统计和 JS 数值舍入。
+  const [[ddl]] = await db.query('SHOW CREATE TABLE ??', [table])
+  const counter = ddl['Create Table'].match(/\) ENGINE=\w+.*?\bAUTO_INCREMENT=(\d+)\b/)?.[1]
   const next = table + '_t40_next'
   await db.query('CREATE TABLE ?? LIKE ??', [next, table])
   await db.query('INSERT INTO ?? SELECT * FROM ??', [next, table])
+  if (counter) await db.query('ALTER TABLE ?? AUTO_INCREMENT=' + counter, [next])
   return next
 }
 
@@ -61,14 +65,26 @@ export async function planSkillFormulas(db) {
   const [tables] = await db.query("SELECT TABLE_NAME FROM information_schema.tables WHERE table_schema = DATABASE() AND TABLE_NAME = 'calculator_shared_scheme'")
   const updates = []
   if (tables.length) {
-    const [shared] = await db.query('SELECT id, dependencies FROM calculator_shared_scheme')
+    // 早期表可能只有 dependencies，读取已存在的列并只回写变化的字段。
+    const [shared] = await db.query('SELECT * FROM calculator_shared_scheme')
     for (const row of shared) {
       const deps = typeof row.dependencies === 'string' ? JSON.parse(row.dependencies) : row.dependencies
       if (!deps?.customSkills) continue
       const next = convert(deps.customSkills, professions, 'calculator_shared_scheme/' + row.id, report)
       if (next.some((item, i) => item !== deps.customSkills[i])) {
-        assertSafeUpgradeNumbers(deps, 'calculator_shared_scheme/' + row.id + '.dependencies')
-        updates.push([JSON.stringify({ ...deps, customSkills: next }), row.id])
+        const label = 'calculator_shared_scheme/' + row.id
+        const payload = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload
+        assertSafeUpgradeNumbers(deps, label + '.dependencies')
+        assertSafeUpgradeNumbers(payload, label + '.payload')
+        const converted = new Map(next.flatMap((skill, i) =>
+          deps.customSkills[i].damageType === 'direct' ? [[skill.id, skill.damageType]] : []))
+        const check = createLegacyFlowFormulaCheck({
+          customSkills: deps.customSkills, skillGroups: deps.skillGroups, converted, professions,
+        })
+        const checked = payload && check(payload, label)
+        const fields = { dependencies: JSON.stringify({ ...deps, customSkills: next }) }
+        if (checked !== payload) fields.payload = JSON.stringify(checked)
+        updates.push({ id: row.id, fields })
       }
     }
   }
@@ -88,8 +104,8 @@ export async function writeSkillFormulas(db, target, { rows, skills }) {
 }
 
 export async function writeSharedFormulas(db, shared, { updates }) {
-  for (const [deps, id] of updates) {
-    const [result] = await db.query('UPDATE ?? SET dependencies=?, updated_at=updated_at WHERE id=?', [shared, deps, id])
+  for (const { fields, id } of updates) {
+    const [result] = await db.query('UPDATE ?? SET ?, updated_at=updated_at WHERE id=?', [shared, fields, id])
     if (result.affectedRows !== 1) throw new Error('共用方案迁移失败：' + id)
   }
 }
@@ -109,6 +125,7 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   if (values.file && !values.database && !values['offline-write']) {
     const original = fs.readFileSync(values.file,'utf8')
     const input = JSON.parse(original.replace(/^\uFEFF/,''))
+    assertSafeUpgradeNumbers(input, values.file)
     input.skills = convert(input.skills, new Map(input.agents.map(a => [a.id,a.profession])), values.file, report)
     if (values.out) fs.writeFileSync(values.out, JSON.stringify(input,null,2) + (original.endsWith('\n') ? '\n' : ''), {flag:'wx'})
   } else if (values.database && !values.file && !values.out) {
