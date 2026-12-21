@@ -263,6 +263,45 @@ try {
   assert.equal(view.all('.rank-selector input').length, 7)
   console.log('PASS real comparison component: fixed weapon and flow, all 5 refinements vs refine 1, numeric parity, safe mode switches')
 
+  // 只给没出手的队友追加自身攻击，流程临时面板不应改变音擎精炼提升。
+  const partner = { ...role, slot: 1, id: teamSlots[1].agentId }
+  const support = structuredClone(weapon)
+  for (const pack of support.refinementBuffs) for (const effect of pack.effects) effect.applyTarget = 'team'
+  const supportInput = structuredClone(inputs)
+  supportInput.context.wengines = [support]
+  supportInput.context.teamSlots[0].wengineId = 'none'
+  Object.assign(supportInput.context.teamSlots[1], { rank: 0, wengineId: support.id, wengineRefine: 3 })
+  supportInput.panelSources[partner.id] = { active: 'imported', importedPanel: f.panels[partner.id] }
+  supportInput.flows[0].panelOverride.mainExternal.atk = 2000
+  const refineTest = await mountCalculatorComponent('FixedDamageComparison', {
+    open: true, session: 1, suspended: false, activeSlot: 0, activeFlow: 'a',
+    roles: [{ ...role, wengineId: 'none' }, partner], wengines: [support], flows: [{ id: 'a', name: '原版' }],
+    fingerprint: () => 'refine', capture: () => supportInput,
+    affixPreset: () => ({ entries: [{ id: 'attack', group: '副词条', label: '固定攻击',
+      target: 'panel:atkFlat', perRoll: 19, rollCost: 1, cap: 0, enabledByDefault: true }],
+      rollLimits: [{ entryId: 'attack', mode: 'fixed', count: 1 }], budget: 1, libraryName: '测试' }),
+  })
+  try {
+    async function setOption(control, value) {
+      control.value = value
+      control.dispatchEvent(new Event('change', { bubbles: true }))
+      await refineTest.settle()
+    }
+    await setOption(refineTest.all('.comparison-controls > label > select')[0], '1')
+    await setOption(refineTest.all('.comparison-controls > label > select')[1], 'refine')
+    refineTest.one('.comparison-affix-options input').click()
+    await refineTest.settle()
+    await setOption(refineTest.one('.comparison-affix-options select'), 'append')
+    refineTest.one('.primary').click()
+    for (let i = 0; i < 200 && refineTest.all('.result-numbers').length !== 5; i++) {
+      await new Promise(resolve => setTimeout(resolve, 10))
+      await refineTest.settle()
+    }
+    const totals = refineTest.all('.result-numbers strong').map(n => Number(n.textContent.replaceAll(',', '')))
+    assert.deepEqual(totals, [941, 960, 978, 997, 1016])
+    assert.match(refineTest.text(), /7\.97%/)
+  } finally { refineTest.unmount() }
+
   const equipped = structuredClone(inputs)
   const ctx = equipped.context
   ctx.driveDiscs = ['A', 'B'].map(id => ({

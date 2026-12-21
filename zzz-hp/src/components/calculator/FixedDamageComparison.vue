@@ -49,7 +49,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [] }>()
 type Status = { kind: 'done'; result: ReportResult } | { kind: 'failed'; reason: string } | { kind: 'stopped' }
-const mode = ref<'rank' | 'wengine' | 'refine'>('rank')
+const mode = ref<FixedDamageComparisonRow['comparisonMode']>('rank')
 const weaponPickerOpen = ref(false)
 const weaponRoleFilter = ref('')
 const weaponRarityFilter = ref('')
@@ -228,7 +228,7 @@ function resetRows() {
 }
 
 function newRow(rank: number, wengineId: string, refine: number): FixedDamageComparisonRow {
-  return { id: String(++nextId), rank, wengineId, refine, flowId: defaultFlow.value }
+  return { id: String(++nextId), comparisonMode: mode.value, rank, wengineId, refine, flowId: defaultFlow.value }
 }
 
 function stop() {

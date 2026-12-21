@@ -17,6 +17,7 @@ import { clampSkillTalentLevel, fillSkillTalentLevels, SKILL_TALENT_LEVEL_KEYS, 
 
 export interface FixedDamageComparisonRow {
   id: string
+  comparisonMode: 'rank' | 'wengine' | 'refine'
   rank: number
   wengineId: string
   refine: number
@@ -114,9 +115,10 @@ export function prepareFixedDamageComparison(
 
   const source = inputs.panelSources[originalId]
   const baseSourceKind = resolveActivePanelSourceKind(source)
-  // 固定配装的所有对比项都用角色配置，不能只给原档位套用流程页候选。
-  const candidate = mode === 'fixed' ? undefined : flow.panelOverride
-  let panelNotice = mode === 'fixed' ? '' : flow.panelNotice || ''
+  // 固定配装和精炼对比始终从角色配置开始。精炼试算只优化测试角色。
+  const useFlowCandidate = mode !== 'fixed' && row.comparisonMode !== 'refine'
+  const candidate = useFlowCandidate ? flow.panelOverride : undefined
+  let panelNotice = useFlowCandidate ? flow.panelNotice || '' : ''
   let mainExternal = candidate?.mainExternal ?? null
   let sourceExtraGains = candidate?.sourceExtraGains ?? []
   if (weaponChanged) {
