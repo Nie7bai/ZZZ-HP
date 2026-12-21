@@ -11,11 +11,13 @@ function packWith(schemes, extra = {}) {
   return {
     type: 'zzz-hp-schemes',
     version: 4,
-    schemes,
+    schemes: Object.fromEntries(Object.entries(schemes).map(([key, entry]) => [key, {
+      id: key, teamSlots: [], panelState: {}, savedAt: 1, ...entry,
+    }])),
     customSkills: [
-      { id: 'custom-a', name: '测试招式A', damageType: 'normal', source: 'custom' },
-      { id: 'custom-b', name: '测试招式B', damageType: 'normal', source: 'custom' },
-      { id: 'custom-unused', name: '未引用', damageType: 'normal', source: 'custom' },
+      { id: 'custom-a', name: '测试招式A', damageType: 'normal', multiplierMode: 'fixed', baseMult: 1, source: 'custom' },
+      { id: 'custom-b', name: '测试招式B', damageType: 'normal', multiplierMode: 'fixed', baseMult: 1, source: 'custom' },
+      { id: 'custom-unused', name: '未引用', damageType: 'normal', multiplierMode: 'fixed', baseMult: 1, source: 'custom' },
     ],
     skillGroups: [
       { id: 'grp-a', name: '测试组', members: [{ skillId: 'custom-a', order: 0, count: 1 }] },
@@ -37,7 +39,7 @@ test('共用方案：稳定 id + 只带该方案引用的依赖', () => {
             { id: 'p1', skillId: 'custom-a', skillSource: 'custom', skillGroupId: 'grp-a' },
             { id: 'p2', skillId: 'lib-skill', skillSource: 'preset' },
           ],
-          flow: [{ memberOverrides: [{ skillId: 'custom-b' }] }],
+          flow: [{ id: 'r', preparedId: 'p1', count: 1, memberOverrides: [{ skillId: 'custom-b' }] }],
         },
       ],
     },
@@ -99,7 +101,7 @@ test('共用方案（2026-10-30）：旧个人方案包入库前转成属性异�
           id: 'custom-old',
           name: '属性异常招式',
           source: 'custom',
-          damageType: 'anomaly',
+          damageType: 'anomaly', multiplierMode: 'fixed', baseMult: 1,
           note: '原文：属性异常伤害提升30%。\n[关键字] 属性=异常增伤 元素=无 动作=提升 数值=30 单位=%',
         },
       ],
@@ -116,7 +118,10 @@ test('共用方案（2026-10-30）：旧个人方案包入库前转成属性异�
       },
     },
   })
+  oldPack.customSkills = oldPack.schemes['/旧/方案'].customSkills
+  oldPack.schemes['/旧/方案'].slots[0].prepared.push({ id: 'p', skillId: 'custom-old' })
   const { rows } = buildSharedSchemeRows(oldPack)
+  assert.ok(!Object.hasOwn(rows[0].payload, 'customSkills'))
   assert.equal(rows.length, 1)
   const text = JSON.stringify(rows[0])
   // 旧字段名 / 旧类型值 / 旧生成行属性槽位都不得入库
@@ -128,8 +133,8 @@ test('共用方案（2026-10-30）：旧个人方案包入库前转成属性异�
   // 新名与新槽位都在，且数值不变
   assert.equal(rows[0].payload.panelState.externalPanel.attributeAnomalyDmgBonus, 30)
   assert.equal(rows[0].payload.panelState.externalPanel.attributeAnomalyMult, 100)
-  assert.equal(rows[0].payload.customSkills[0].damageType, 'attributeAnomaly')
-  assert.ok(rows[0].payload.customSkills[0].note.includes('属性=属性异常增伤'))
+  assert.equal(rows[0].dependencies.customSkills[0].damageType, 'attributeAnomaly')
+  assert.ok(rows[0].dependencies.customSkills[0].note.includes('属性=属性异常增伤'))
   assert.equal(rows[0].payload.panelState.extraGains[0].effects[0].stat, 'attributeAnomalyDmgBonus')
   assert.ok(text.includes('"attributeAnomalyDmgBonus"'))
 })
@@ -150,9 +155,8 @@ test('共用方案（2026-10-30）：已转换的包再入库不变（幂等）'
 })
 test('共用方案保留仅经额外 Buff 引用的完整自建招式依赖', () => {
   const id = 'custom-a'
-  const customSkill = { id, name: '仅被 Buff 限定', intrinsicMultipliers: {
-    directDmgMult: 100, settlementDmgMult: 0, directDmgMultFactor: 100,
-    anomalyReleaseMult: 0, anomalyReleaseMultFactor: 100, disorderMult: 0, disorderMultFactor: 3,
+  const customSkill = { id, damageType: 'normal', name: '仅被 Buff 限定', multiplierMode: 'fixed', baseMult: 1, intrinsicMultipliers: {
+    settlementDmgMult: 60,
   } }
   const pack = packWith({
     '/仅 Buff': { id: '/仅 Buff', name: '仅 Buff', slots: [], panelState: { extraGains: [{
@@ -174,7 +178,7 @@ function spyOnImportTransaction(t, { failOnInsert = 0 } = {}) {
     async query(sql, params) {
       if (/\bFROM calculator_shared_scheme FOR UPDATE\s*$/.test(sql)) {
         calls.push('lock old schemes')
-        return [[{ id: 'old', name: 'old', payload_json: '{"name":"old","slots":[]}' }]]
+        return [[{ id: 'old', name: 'old', payload_json: '{"name":"old","slots":[],"teamSlots":[],"panelState":{},"savedAt":1}' }]]
       }
       if (/FROM calculator_shared_scheme WHERE id IN \(\?, \?\) FOR UPDATE/.test(sql)) {
         assert.deepEqual(params, [...params].sort())
@@ -247,14 +251,15 @@ test('共用多流程方案：非当前套的依赖一同收集，隔离原文�
     activeId: 'a',
     variants: [
       { id: 'a', name: '主方案', kind: 'editable', slots: [{ prepared: [], flow: [] }] },
-      { id: 'b', name: '试验', kind: 'editable', slots: [{ prepared: [{ skillId: 'custom-b', skillSource: 'custom' }], flow: [] }] },
+      { id: 'b', name: '试验', kind: 'editable', slots: [{ prepared: [{ id: 'pb', skillId: 'custom-b', skillSource: 'custom' }], flow: [] }] },
       { id: 'c', name: '损坏', kind: 'isolated', reason: '无效', rawJson },
     ],
   }
-  const { rows, skipped } = buildSharedSchemeRows(packWith({
+  const { rows, skipped, quarantined } = buildSharedSchemeRows(packWith({
     '/测试': { name: '测试', teamSlots: [], flowVariants },
   }, { version: 5 }))
   assert.equal(skipped, 0)
-  assert.deepEqual(rows[0].payload.flowVariants, flowVariants)
+  assert.deepEqual(rows[0].payload.flowVariants, { activeId: 'a', variants: flowVariants.variants.slice(0, 2) })
+  assert.deepEqual(quarantined[0].raw.flowVariants, flowVariants)
   assert.deepEqual(rows[0].dependencies.customSkills.map(skill => skill.id), ['custom-b'])
 })

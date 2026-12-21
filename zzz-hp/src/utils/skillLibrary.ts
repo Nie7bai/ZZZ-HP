@@ -1,4 +1,6 @@
-import { isSkillDamageType } from '@shared/skillDefinition.js'
+import {
+  normalizePersonalSkill, personalSkillBaseFields, readOptionalCloneFields, readOptionalFinite,
+} from '@shared/personalSkill.js'
 import { convertOldSkill, legacyFormulaBatch } from './legacySkillFormulas'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import {
@@ -12,13 +14,11 @@ import type {
   SkillDamageType,
   SkillTypeId,
 } from '@/types/calculator'
-import { mapEventKindToCalc } from '@/utils/damageEvent'
 import {
   DEFAULT_SKILL_MULTIPLIER_CORRECTION_PERCENT,
   findIncompatibleSkillMultiplierFields,
   isLegacyFixedZeroSkillDefinition,
   normalizeSkillIntrinsicMultipliers,
-  normalizeSkillMultiplierDefinition,
   resolveSkillMultiplierDefinition,
   resolveSkillTalentLevelKey,
   SKILL_TALENT_LEVEL_KEYS,
@@ -83,12 +83,6 @@ export function formatCustomSkillValidationIssues(issues: CustomSkillValidationI
     .join('；')
 }
 
-function readOptionalFinite(value: unknown): number | undefined {
-  if (value == null || value === '') return undefined
-  const num = Number(value)
-  return Number.isFinite(num) ? num : undefined
-}
-
 interface SkillBaseFields {
   id: string
   name: string
@@ -103,34 +97,7 @@ interface SkillBaseFields {
 }
 
 function readSkillBaseFields(raw: Record<string, unknown>): SkillBaseFields | null {
-  const id = String(raw.id ?? '').trim()
-  if (!id) return null
-  const damageType = String(raw.damageType) as SkillDamageType
-  if (!isSkillDamageType(raw.damageType)) return null
-  const isAnomaly = mapEventKindToCalc(damageType).damageKind === 'anomaly'
-  const skillTypes = Array.isArray(raw.skillTypes)
-    ? raw.skillTypes.map((item) => String(item) as SkillTypeId)
-    : []
-  return {
-    id,
-    name: String(raw.name ?? '').trim() || '未命名招式',
-    agentId: String(raw.agentId ?? ''),
-    damageType,
-    skillTypes: isAnomaly ? [] : skillTypes,
-    ownerGroupId:
-      raw.ownerGroupId == null || raw.ownerGroupId === '' ? null : String(raw.ownerGroupId),
-    multSource: raw.multSource === 'nanoka' ? 'nanoka' : null,
-    radianceTalentKey:
-      raw.radianceTalentKey === 'basic' ||
-      raw.radianceTalentKey === 'dodge' ||
-      raw.radianceTalentKey === 'assist' ||
-      raw.radianceTalentKey === 'special' ||
-      raw.radianceTalentKey === 'chainUltimate'
-        ? raw.radianceTalentKey
-        : null,
-    element: raw.element == null || raw.element === '' ? '' : String(raw.element),
-    note: typeof raw.note === 'string' ? raw.note.trim() : '',
-  }
+  return personalSkillBaseFields(raw) as SkillBaseFields | null
 }
 
 function readStoredMultiplierMode(raw: Record<string, unknown>): Skill['multiplierMode'] | null {
@@ -182,81 +149,22 @@ function normalizeStoredSkill(raw: Record<string, unknown>): Skill | null {
   }
 }
 
-function readOptionalCloneFields(raw: Record<string, unknown>): Partial<Skill> {
-  const fields: Partial<Skill> = {}
-  if (raw.creationSource === 'nanoka' || raw.creationSource === 'manual' || raw.creationSource === 'clone') {
-    fields.creationSource = raw.creationSource
-  } else if (raw.creationSource === null) {
-    fields.creationSource = null
-  }
-  if (raw.cloneRelationMode === 'none' || raw.cloneRelationMode === 'follow' || raw.cloneRelationMode === 'snapshot') {
-    fields.cloneRelationMode = raw.cloneRelationMode
-  }
-  if (raw.clonedFromSkillId === null || typeof raw.clonedFromSkillId === 'string') {
-    fields.clonedFromSkillId = raw.clonedFromSkillId
-  }
-  if (typeof raw.definitionRevision === 'string') fields.definitionRevision = raw.definitionRevision
-  if (raw.cloneSourceRevision === null || typeof raw.cloneSourceRevision === 'string') {
-    fields.cloneSourceRevision = raw.cloneSourceRevision
-  }
-  return fields
-}
-
 /** 严格规范化一条现行格式个人招式；`previous` 存在时按局部保存沿用省略字段。 */
 export function normalizeSkillForWrite(
   raw: Record<string, unknown>,
   previous: Skill | null,
   index: number,
+  importing = false,
 ): Skill {
-  if (!isSkillDamageType(raw.damageType)) throw new CustomSkillValidationError([
-    { index, id: String(raw.id ?? ''), field: 'damageType', message: '伤害类型无效（原值：' + String(raw.damageType) + '）' },
-  ])
-  const base = readSkillBaseFields(raw)
-  if (!base) {
-    throw new CustomSkillValidationError([
-      { index, id: String(raw.id ?? '').trim(), field: 'id', message: '招式 ID 不能为空' },
-    ])
-  }
-  let definition
   try {
-    definition = normalizeSkillMultiplierDefinition(
-      raw,
-      previous
-        ? { previous: previous as unknown as Record<string, unknown>, damageType: base.damageType }
-        : { damageType: base.damageType },
-    )
+    return normalizePersonalSkill(raw, previous, importing) as Skill
   } catch (error) {
     if (error instanceof SkillMultiplierValidationError) {
-      throw new CustomSkillValidationError([
-        { index, id: base.id, field: error.field || 'skill', message: error.message },
-      ])
+      throw new CustomSkillValidationError([{
+        index, id: String(raw.id ?? '').trim(), field: error.field || 'skill', message: error.message,
+      }])
     }
     throw error
-  }
-  // 局部保存：请求省略决算/结算倍率时沿用已存值；显式 null 才关闭并清除。
-  const intrinsicMultipliers = Object.prototype.hasOwnProperty.call(raw, 'intrinsicMultipliers')
-    ? normalizeSkillIntrinsicMultipliers(raw.intrinsicMultipliers)
-    : normalizeSkillIntrinsicMultipliers(previous?.intrinsicMultipliers)
-  const settlementMult = Object.prototype.hasOwnProperty.call(raw, 'settlementMult')
-    ? readOptionalFinite(raw.settlementMult)
-    : readOptionalFinite(previous?.settlementMult)
-  return {
-    ...base,
-    source: 'custom',
-    baseMult: definition.baseMult,
-    ...(settlementMult !== undefined ? { settlementMult } : {}),
-    ...(intrinsicMultipliers ? { intrinsicMultipliers } : {}),
-    ...(definition.multiplierMode === 'growth'
-      ? {
-          damagePercentage: definition.damagePercentage ?? 0,
-          damagePercentageGrowth: definition.damagePercentageGrowth ?? 0,
-        }
-      : {}),
-    multiplierMode: definition.multiplierMode,
-    multiplierTalentLevelKey: definition.multiplierTalentLevelKey,
-    multiplierCorrectionPercent: definition.multiplierCorrectionPercent,
-    isPolarDisorder: definition.isPolarDisorder,
-    ...readOptionalCloneFields(raw),
   }
 }
 
@@ -606,15 +514,8 @@ export function normalizeCustomSkillBatchForWrite(records: unknown[]): Skill[] {
       issues.push({ index, id: '', field: 'skill', message: '招式记录必须是对象' })
       return
     }
-    if (isLegacyFixedZeroSkillDefinition(raw)) {
-      issues.push({
-        index, id: String(raw.id ?? '').trim(), field: 'baseMult',
-        message: '旧格式零倍率需要一次性迁移后导入',
-      })
-      return
-    }
     try {
-      skills.push(normalizeSkillForWrite(raw, null, index))
+      skills.push(normalizeSkillForWrite(raw, null, index, true))
     } catch (error) {
       if (error instanceof CustomSkillValidationError) {
         issues.push(...error.issues)

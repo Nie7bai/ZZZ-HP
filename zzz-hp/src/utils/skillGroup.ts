@@ -1,4 +1,4 @@
-import { skillReferenceId, skillGroupMemberKey as referenceKey } from '@shared/skillFlowArchive.js'
+import { groupMemberSkillId, skillReferenceId, skillGroupMemberKey as referenceKey } from '@shared/skillFlowArchive.js'
 import {
   formatLegacyDecodeIssues,
   LegacyStorageDecodeError,
@@ -60,7 +60,7 @@ export function normalizeSkillGroup(raw: Record<string, unknown>): SkillGroup | 
   membersRaw.forEach((item, index) => {
     if (!item || typeof item !== 'object') return
     const row = item as Record<string, unknown>
-    const skillId = skillReferenceId(String(row.skillId ?? ''))
+    const skillId = groupMemberSkillId(row.skillId)
     if (!skillId) return
     members.push({
       skillId,

@@ -11,7 +11,7 @@ import mysql from 'mysql2/promise'
 import pool from '../../src/config/db.js'
 import { upsertAgent } from '../../src/services/calculatorBuffService.js'
 import { upsertDamageEventMode } from '../../src/services/damageEventModeService.js'
-import { buildSharedSchemeRows } from '../../src/services/sharedSchemeService.js'
+import { referencedSchemeDependencies } from '../../src/shared/skillFlowArchive.js'
 import { migrateSkillCatalogue } from '../../src/shared/skillFormulaMigration.js'
 import { convertSnapshot } from '../migrate-damage-zone-config.mjs'
 import { upgradeCalculatorDatabase } from '../upgrade-calculator-db.mjs'
@@ -137,8 +137,10 @@ test('共用方案在改写依赖前按实际持有者隔离冲突，保留正�
 }, { allowSwitch: true }))
 
 async function seedSharedSchemes(db, schemes, dependencies) {
-  const { rows, quarantined } = buildSharedSchemeRows({ type: 'zzz-hp-schemes', schemes, ...dependencies })
-  assert.deepEqual(quarantined, [])
+  // 旧库夹具必须保留升级前的公式和坏流程，不能通过新版发布器预先隔离。
+  const rows = Object.entries(schemes).map(([id, payload]) => ({
+    id, payload, dependencies: referencedSchemeDependencies(dependencies, payload),
+  }))
   await db.query('CREATE TABLE calculator_shared_scheme (id VARCHAR(64) PRIMARY KEY, dependencies JSON, payload JSON, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)')
   for (const row of rows) {
     await db.query('INSERT INTO calculator_shared_scheme(id,dependencies,payload) VALUES (?,?,?)',

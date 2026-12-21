@@ -5,47 +5,17 @@ import type {
   DriveDiscSlot6StatId,
 } from '@/types/calculatorPanel'
 
-export const AFFIX_DRIVE_DISC_SLOT_1_HP = 2200
-export const AFFIX_DRIVE_DISC_SLOT_2_ATK = 316
-/** S 级满级 3 号位固定防御力 */
-export const AFFIX_DRIVE_DISC_SLOT_3_DEF = 184
+export { AFFIX_DRIVE_DISC_SLOT_1_HP, AFFIX_DRIVE_DISC_SLOT_2_ATK, AFFIX_DRIVE_DISC_SLOT_3_DEF } from '@shared/driveDiscRules.js'
+import * as discRules from '@shared/driveDiscRules.js'
 
-export const DRIVE_DISC_SLOT_4_OPTIONS: {
-  id: DriveDiscSlot4StatId
-  label: string
-  value: number
-}[] = [
-  { id: 'critDmg', label: '爆伤 48%', value: 48 },
-  { id: 'critRate', label: '暴击 24%', value: 24 },
-  { id: 'externalAtkPercent', label: '局外攻击力 30%', value: 30 },
-  { id: 'externalHpPercent', label: '局外生命值 30%', value: 30 },
-  { id: 'mastery', label: '精通 92', value: 92 },
-  { id: 'externalDefPercent', label: '局外防御力 48%', value: 48 },
+export const DRIVE_DISC_SLOT_4_OPTIONS: { id: DriveDiscSlot4StatId; label: string; value: number }[] = [
+  ...discRules.DRIVE_DISC_SLOT_4_OPTIONS,
 ]
-
-export const DRIVE_DISC_SLOT_5_OPTIONS: {
-  id: DriveDiscSlot5StatId
-  label: string
-  value: number
-}[] = [
-  { id: 'externalAtkPercent', label: '局外攻击力 30%', value: 30 },
-  { id: 'externalHpPercent', label: '局外生命值 30%', value: 30 },
-  { id: 'externalDefPercent', label: '局外防御力 48%', value: 48 },
-  { id: 'penRate', label: '穿透率 24%', value: 24 },
-  { id: 'dmgBonus', label: '增伤 30%', value: 30 },
+export const DRIVE_DISC_SLOT_5_OPTIONS: { id: DriveDiscSlot5StatId; label: string; value: number }[] = [
+  ...discRules.DRIVE_DISC_SLOT_5_OPTIONS,
 ]
-
-export const DRIVE_DISC_SLOT_6_OPTIONS: {
-  id: DriveDiscSlot6StatId
-  label: string
-  value: number
-}[] = [
-  { id: 'externalAtkPercent', label: '局外攻击力 30%', value: 30 },
-  { id: 'externalHpPercent', label: '局外生命值 30%', value: 30 },
-  { id: 'externalDefPercent', label: '局外防御力 48%', value: 48 },
-  { id: 'anomalyControl', label: '异常掌控 30%', value: 30 },
-  { id: 'impact', label: '冲击力 18%', value: 18 },
-  { id: 'energyRegen', label: '能量恢复 60%', value: 60 },
+export const DRIVE_DISC_SLOT_6_OPTIONS: { id: DriveDiscSlot6StatId; label: string; value: number }[] = [
+  ...discRules.DRIVE_DISC_SLOT_6_OPTIONS,
 ]
 
 /** 空位不提供主属性。只报告有值、却不属于该号位的配置。 */

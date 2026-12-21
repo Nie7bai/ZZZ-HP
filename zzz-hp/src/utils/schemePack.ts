@@ -12,10 +12,11 @@ import {
 import type { BuffEffect, Skill, SkillGroup, SkillGroupMember } from '@/types/calculator'
 import type {
   DamageCalcHistoryEntry,
+  DamageCalcWorkingDraft,
   SchemeFolderMeta,
   SchemeStore,
 } from '@/types/damageCalcHistory'
-import { normalizeSkillIntrinsicMultipliers } from '@shared/skillDefinition.js'
+import { deduplicatePersonalSkills, personalSkillFingerprint, stableJson } from '@shared/personalSkill.js'
 import { createCustomSkillGroupId, normalizeSkillGroup } from '@/utils/skillGroup'
 
 const SCHEME_KEY_PREFIX = 's:'
@@ -56,31 +57,6 @@ function baseName(path: string): string {
   return i >= 0 ? path.slice(i + 1) : path
 }
 
-function stableJson(value: unknown): string {
-  if (value == null || typeof value !== 'object') return JSON.stringify(value ?? null)
-  if (Array.isArray(value)) return `[${value.map((item) => stableJson(item)).join(',')}]`
-  const record = value as Record<string, unknown>
-  // 显式 undefined 与 JSON 落盘后的缺失键等价：否则同一份方案重读后指纹会变，重导被当成新方案。
-  const keys = Object.keys(record).filter((key) => record[key] !== undefined).sort()
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(',')}}`
-}
-
-function normalizedOptionalNumber(value: unknown): number | null {
-  if (value == null) return null
-  const num = Number(value)
-  return Number.isFinite(num) ? num : null
-}
-
-function normalizedPositiveNumber(value: unknown): number | null {
-  const num = normalizedOptionalNumber(value)
-  return num != null && num > 0 ? num : null
-}
-
-function intrinsicMultipliersFingerprint(value: Skill['intrinsicMultipliers']): unknown {
-  const normalized = normalizeSkillIntrinsicMultipliers(value)
-  return normalized ?? null
-}
-
 /**
  * 招式定义身份（Spec v0.10 §3.4.1）：不含 `id`、来源、归属组与旧锚点。
  * 同定义不同 ID 仍是不同招式；全默认 `intrinsicMultipliers` 与省略不同。
@@ -107,25 +83,10 @@ export function skillFingerprint(
     | 'isPolarDisorder'
   >,
 ): string {
-  const types = [...new Set((skill.skillTypes ?? []).map(String))].sort()
-  return stableJson({
-    name: String(skill.name ?? '').trim(),
-    agentId: String(skill.agentId ?? ''),
-    element: String(skill.element ?? ''),
-    damageType: String(migrateAttributeAnomalyTypeValue(skill.damageType)),
-    skillTypes: types,
+  return personalSkillFingerprint({
+    ...skill,
+    damageType: migrateAttributeAnomalyTypeValue(skill.damageType),
     note: migrateAttributeAnomalyNoteText(String(skill.note ?? '').trim()),
-    baseMult: Number(skill.baseMult) || 0,
-    settlementMult: normalizedOptionalNumber(skill.settlementMult),
-    intrinsicMultipliers: intrinsicMultipliersFingerprint(skill.intrinsicMultipliers),
-    multSource: skill.multSource ?? null,
-    damagePercentage: normalizedOptionalNumber(skill.damagePercentage),
-    damagePercentageGrowth: normalizedOptionalNumber(skill.damagePercentageGrowth),
-    radianceTalentKey: skill.radianceTalentKey ?? null,
-    multiplierMode: skill.multiplierMode ?? null,
-    multiplierTalentLevelKey: skill.multiplierMode === 'growth' ? skill.multiplierTalentLevelKey ?? null : null,
-    multiplierCorrectionPercent: normalizedPositiveNumber(skill.multiplierCorrectionPercent) ?? 100,
-    isPolarDisorder: skill.isPolarDisorder === true,
   })
 }
 
@@ -144,11 +105,6 @@ function remapCandidateSkillId(incomingId: string, fingerprint: string, attempt:
   const first = fnv1a32(seed).toString(36)
   const second = fnv1a32(`${seed}\n${attempt}`).toString(36)
   return `skill-${first}-${second}`
-}
-
-function normalizedOwnerGroupId(value: unknown): string | null {
-  const text = value == null ? '' : String(value).trim()
-  return text ? text : null
 }
 
 export function groupFingerprint(group: SkillGroup): string {
@@ -189,7 +145,7 @@ export function parseSkillGroupList(raw: unknown): SkillGroup[] | null {
     .filter((item): item is SkillGroup => item != null)
 }
 
-export function collectSchemeRefs(schemes: Record<string, DamageCalcHistoryEntry>): {
+export function collectSchemeRefs(schemes: Record<string, DamageCalcHistoryEntry | DamageCalcWorkingDraft>): {
   skillIds: Set<string>
   groupIds: Set<string>
 } {
@@ -260,24 +216,7 @@ export function dedupeIncomingCustomSkills(incoming: Skill[]): {
   skills: Skill[]
   conflictIds: string[]
 } {
-  const byId = new Map<string, Skill>()
-  const skills: Skill[] = []
-  const conflictIds: string[] = []
-  for (const skill of incoming) {
-    const id = String(skill.id ?? '').trim()
-    if (!id) continue
-    const existing = byId.get(id)
-    if (!existing) {
-      byId.set(id, skill)
-      skills.push(skill)
-      continue
-    }
-    const sameDefinition = skillFingerprint(existing) === skillFingerprint(skill)
-    const sameOwner =
-      normalizedOwnerGroupId(existing.ownerGroupId) === normalizedOwnerGroupId(skill.ownerGroupId)
-    if (!sameDefinition || !sameOwner) conflictIds.push(id)
-  }
-  return { skills, conflictIds: [...new Set(conflictIds)] }
+  return deduplicatePersonalSkills(incoming, skillFingerprint)
 }
 
 function selectRemappedSkillId(

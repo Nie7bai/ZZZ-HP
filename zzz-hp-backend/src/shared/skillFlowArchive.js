@@ -166,6 +166,11 @@ export function skillReferenceId(value) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+// 旧技能组允许数字成员 ID。只在组成员位置接受，普通事件仍按字符串契约校验。
+export function groupMemberSkillId(value) {
+  return Number.isSafeInteger(value) ? String(value) : skillReferenceId(value)
+}
+
 function mappedId(value, map) {
   const id = skillReferenceId(value)
   return id && map && Object.hasOwn(map, id) ? map[id] : id
@@ -213,7 +218,12 @@ function mapChanged(rows, transform) {
 }
 
 function withNormalizedMembers(row, key, maps, groupId) {
-  let members = mapChanged(row?.[key], item => normalizeReference(item, maps))
+  let members = mapChanged(row?.[key], item => {
+    if (key === 'members' && record(item) && Number.isSafeInteger(item.skillId)) {
+      return { ...item, skillId: groupMemberSkillId(item.skillId) }
+    }
+    return normalizeReference(item, maps)
+  })
   // 进入编辑器时才拿得到完整组定义。将旧的按招式配置展开到实际段，保留已有的逐段设置。
   if (groupId && maps?.findSkillGroup && Array.isArray(members) && members.some(m => m?.skillId && !m.memberKey)) {
     const definition = maps.findSkillGroup(groupId)?.members
@@ -298,7 +308,7 @@ export function referencedSchemeDependencies(pack, entry) {
   const skillGroups = array(pack?.skillGroups).filter(group => groupIds.has(skillReferenceId(group?.id)))
   for (const group of skillGroups) {
     for (const member of array(group.members)) {
-      const id = skillReferenceId(member?.skillId)
+      const id = groupMemberSkillId(member?.skillId)
       if (id) skillIds.add(id)
     }
   }

@@ -1,3 +1,4 @@
+import * as discRules from '@shared/driveDiscRules.js'
 import { discBuildError, type DriveDiscPiece, type DiscBuild } from './driveDiscBuild'
 
 export interface InventoryItem {
@@ -11,15 +12,10 @@ export interface InventorySnapshot {
 }
 type Equipped = { discBuild?: DiscBuild }
 export function occupiedBy(team: readonly Equipped[], active: number, id: string) {
-  return team.findIndex(
-    (slot, index) => index !== active && slot?.discBuild?.pieces.some((p) => p.id === id),
-  )
+  return discRules.occupiedBy(team, active, id)
 }
 export function uniqueEquippedDiscs(team: readonly Equipped[]) {
-  return team.every(
-    (slot, index) =>
-      !slot?.discBuild?.pieces.some((p) => p.inventory && occupiedBy(team, index, p.id) >= 0),
-  )
+  return discRules.uniqueEquippedDiscs(team)
 }
 export function equipDisc(build: DiscBuild, piece: DriveDiscPiece): DiscBuild {
   if (!build.individual) throw Error('请先切换到逐盘录入')
