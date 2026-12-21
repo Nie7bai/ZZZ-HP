@@ -15,10 +15,32 @@ function convert(items, professions, location, report) {
   return result
 }
 
+export function assertSafeUpgradeNumbers(value, location) {
+  if (typeof value === 'number' && (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value)))) {
+    throw new Error(location + ' 存在非有限数值或超出安全整数范围的值，停止升级')
+  }
+  if (value && typeof value === 'object') {
+    for (const [key, child] of Object.entries(value)) assertSafeUpgradeNumbers(child, location + '.' + key)
+  }
+}
+
 export async function assertCanReplaceTable(db, table) {
-  const [refs] = await db.query('SELECT TABLE_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND (REFERENCED_TABLE_NAME = ? OR (TABLE_NAME = ? AND REFERENCED_TABLE_NAME IS NOT NULL))', [table, table])
+  const [refs] = await db.query(
+    `SELECT TABLE_NAME FROM information_schema.KEY_COLUMN_USAGE
+     WHERE (REFERENCED_TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = ?)
+        OR (TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND REFERENCED_TABLE_NAME IS NOT NULL)`,
+    [table, table],
+  )
   const [triggers] = await db.query('SELECT TRIGGER_NAME FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND EVENT_OBJECT_TABLE = ?', [table])
   if (refs.length || triggers.length) throw new Error(table + ' 存在外键或触发器，停止切换')
+  const [autoColumns] = await db.query(
+    "SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND EXTRA LIKE '%auto_increment%'",
+    [table],
+  )
+  for (const column of autoColumns) {
+    const [zeros] = await db.query('SELECT 1 FROM ?? WHERE ?? = 0 LIMIT 1', [table, column.name])
+    if (zeros.length) throw new Error(table + '.' + column.name + ' 自增列中存在 0，复制时可能被重新编号，停止切换')
+  }
 }
 
 export async function stageUpgradeTable(db, table) {
@@ -44,7 +66,10 @@ export async function planSkillFormulas(db) {
       const deps = typeof row.dependencies === 'string' ? JSON.parse(row.dependencies) : row.dependencies
       if (!deps?.customSkills) continue
       const next = convert(deps.customSkills, professions, 'calculator_shared_scheme/' + row.id, report)
-      if (next.some((item, i) => item !== deps.customSkills[i])) updates.push([JSON.stringify({ ...deps, customSkills: next }), row.id])
+      if (next.some((item, i) => item !== deps.customSkills[i])) {
+        assertSafeUpgradeNumbers(deps, 'calculator_shared_scheme/' + row.id + '.dependencies')
+        updates.push([JSON.stringify({ ...deps, customSkills: next }), row.id])
+      }
     }
   }
   const changeSkills = columns[0].Default !== 'normal' || skills.some((s, i) => s.damageType !== rows[i].damageType)

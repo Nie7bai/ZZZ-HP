@@ -8,7 +8,7 @@ import { digest, inspect } from './db-sync/compare.mjs'
 import { readTables, saveBackup, schemaPlan } from './db-sync/synchronize.mjs'
 import { checkLegacyZones, legacyZoneTables } from './migrate-damage-zone-config.mjs'
 import {
-  assertCanReplaceTable, databaseOptions, planSkillFormulas, stageUpgradeTable,
+  assertCanReplaceTable, assertSafeUpgradeNumbers, databaseOptions, planSkillFormulas, stageUpgradeTable,
   writeSharedFormulas, writeSkillFormulas,
 } from './migrate-skill-formulas.mjs'
 
@@ -48,6 +48,7 @@ async function preflight(db, database, catalog) {
       tables[name] = (await db.query('SELECT * FROM ??', [name]))[0]
     }
   }
+  if (affected.length) assertSafeUpgradeNumbers(tables, 'tables')
   const summary = {
     database: identity, pending: affected, columns: columns.map(step => step.reason),
     skills: formulas.skills.length, converted: formulas.report.filter(r => r.before !== r.after).length,
