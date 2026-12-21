@@ -417,7 +417,7 @@ function isValidEntry(item: unknown): item is DamageCalcHistoryEntry {
   )
 }
 
-function migrateFromLegacyArray(list: unknown[], sourceIds?: Map<string, string>): SchemeStore {
+function migrateFromLegacyArray(list: unknown[]): SchemeStore {
   const store = createEmptyStore()
   for (const raw of list) {
     if (!isValidEntry(raw)) continue
@@ -441,7 +441,6 @@ function migrateFromLegacyArray(list: unknown[], sourceIds?: Map<string, string>
       order: 0,
     }
     store.schemes[key] = sanitizeSchemeEntry(entry)
-    if (sourceIds && raw.id) sourceIds.set(raw.id, sourceIds.has(raw.id) ? '' : key)
   }
   ensureOrders(store)
   return store
@@ -473,7 +472,12 @@ export function decodeLegacySchemeStore(
   return decodeSchemeStoreCore(raw, loadedId, 'strict')
 }
 
-function normalizedLegacySchemeLocation(key: string, entry: DamageCalcHistoryEntry) {
+function normalizedLegacySchemeLocation(key: string, entry: DamageCalcHistoryEntry, fromArray = false) {
+  if (fromArray) {
+    const folder = normFolder(entry.folder || '')
+    const name = entry.name.trim() || baseName(entry.id)
+    return { folder, name, key: schemeKey(folder, name) }
+  }
   const path = schemeKeyToPath(key)
   const folderContaminated = /^\/?s:($|\/)/.test(entry.folder || '')
   const folder = normFolder(folderContaminated ? parentFolder(path) : entry.folder || parentFolder(path))
@@ -481,10 +485,10 @@ function normalizedLegacySchemeLocation(key: string, entry: DamageCalcHistoryEnt
   return { folder, name, key: schemeKey(folder, name) }
 }
 
-function preserveLegacyObjectSchemes(entries: [string, unknown][]) {
-  const candidates = entries.map(([sourceKey, value]) => {
-    const entry = value as DamageCalcHistoryEntry // 调用方已剔除不可读取的记录
-    return { sourceKey, entry, ...normalizedLegacySchemeLocation(sourceKey, entry) }
+function preserveLegacySchemes(entries: [string, DamageCalcHistoryEntry][], fromArray: boolean) {
+  const candidates = entries.map(([sourceKey, entry]) => {
+    // 数组没有独立的外层键；仅用原始 ID 解析旧引用。
+    return { sourceKey: fromArray ? entry.id : sourceKey, entry, ...normalizedLegacySchemeLocation(sourceKey, entry, fromArray) }
   })
   const reserved = new Set(candidates.map(({ key }) => key))
   const occupied = new Set<string>()
@@ -507,7 +511,7 @@ function preserveLegacyObjectSchemes(entries: [string, unknown][]) {
       newKey = schemeKey(folder, newName)
     }
     occupied.add(newKey)
-    exact.set(sourceKey, newKey)
+    exact.set(sourceKey, exact.has(sourceKey) ? '' : newKey)
     if (aliases.has(entry.id)) ambiguous.add(entry.id)
     aliases.set(entry.id, newKey)
     if (collisionKeys.has(key)) collisionAliases.add(entry.id)
@@ -555,11 +559,9 @@ export function decodeLegacySchemesForMigration(
   const entries: [string, unknown][] = list
     ? list.map((entry, index) => [`旧方案 #${index + 1}`, entry])
     : Object.entries(object?.schemes ?? {})
-  const healthy: [string, unknown][] = []
-  let normalizedSlots = false
+  const healthy: [string, DamageCalcHistoryEntry][] = []
   for (const [sourceKey, entry] of entries) {
     const normalized = normalizeLegacyEmptyTeamSlots(entry)
-    normalizedSlots ||= normalized !== entry
     let reason = schemeQuarantineReason(normalized)
     if (!reason) {
       try {
@@ -576,28 +578,16 @@ export function decodeLegacySchemesForMigration(
         raw: entry, customSkills, skillGroups,
       }))
     } else {
-      healthy.push([sourceKey, normalized])
+      healthy.push([sourceKey, normalized as DamageCalcHistoryEntry])
     }
   }
-  if (list) {
-    const filtered = healthy.map(([, entry]) => entry as DamageCalcHistoryEntry)
-    const exact = new Map<string, string>()
-    const decoded = decodeSchemeStoreCore(quarantine.length || normalizedSlots ? JSON.stringify(filtered) : raw,
-      loadedId, 'strict', false, exact)
-    const blocked = damagedSchemeReferenceGuard(damagedIds, exact.keys())
-    const resolveReference = (id: string) => {
-      if (damagedIds.has(id) || blocked(id)) return ''
-      return exact.get(id)
-    }
-    if (loadedId) decoded.loadedId = resolveReference(loadedId) ?? decoded.loadedId
-    return { ...decoded, quarantine, renamedSchemes: [], resolveCollisionReference: resolveReference }
-  }
-  const blocked = damagedSchemeReferenceGuard(damagedIds, healthy.map(([key]) => key))
-  const { schemes, renamedSchemes, resolveCollisionReference } = preserveLegacyObjectSchemes(healthy)
-  const resolveReference = (id: string) => blocked(id) ? '' : resolveCollisionReference(id)
+  const healthyKeys = healthy.map(([key, entry]) => list ? entry.id : key)
+  const blocked = damagedSchemeReferenceGuard(damagedIds, healthyKeys)
+  const { schemes, renamedSchemes, resolveCollisionReference } = preserveLegacySchemes(healthy, Boolean(list))
+  const resolveReference = (id: string) => blocked(id) || (list && damagedIds.has(id)) ? '' : resolveCollisionReference(id)
   const remapped = loadedId ? resolveReference(loadedId) : undefined
   const decoded = decodeSchemeStoreCore(JSON.stringify({ ...object, schemes }), remapped ?? loadedId, 'strict', true)
-  return { ...decoded, quarantine, renamedSchemes, resolveCollisionReference: resolveReference }
+  return { ...decoded, legacyArray: Boolean(list), quarantine, renamedSchemes, resolveCollisionReference: resolveReference }
 }
 
 /** 旧方案数组记录的定位信息：能取到字符串 id 时一并带上 */
@@ -620,7 +610,6 @@ function decodeSchemeStoreCore(
   loadedId: string | null,
   mode: LegacyDecodeMode,
   keysAlreadyNormalized = false,
-  sourceIds?: Map<string, string>,
 ): DecodedLegacySchemeStore {
   const strict = mode === 'strict'
   if (raw == null) {
@@ -643,7 +632,7 @@ function decodeSchemeStoreCore(
     }
     // 旧方案数组 → 新结构：同路径加后缀、顺序补全；宽松模式沿用原规则跳过无效记录
     return {
-      store: migrateFromLegacyArray(parsed, sourceIds),
+      store: migrateFromLegacyArray(parsed),
       loadedId: loadedId ?? '',
       legacyArray: true,
     }

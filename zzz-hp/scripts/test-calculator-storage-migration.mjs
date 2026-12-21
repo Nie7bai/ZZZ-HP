@@ -691,6 +691,26 @@ for (const standardFirst of [false, true]) {
     && snapshot.draft?.loadedSchemeId === '' && snapshot.draft?.savedAt === 2000)
 }
 
+for (const reverse of [true, false]) {
+  const first = schemeFixture({ id: 's:/A', name: 'A', savedAt: 1 })
+  const second = { ...first, id: 's:s:/A', savedAt: 2 }
+  for (const ref of ['/A', first.id, second.id]) {
+    const { storage } = makeStorage()
+    const source = JSON.stringify(reverse ? [second, first] : [first, second])
+    const memory = createLegacyMemory({ [historyKey]: source, [loadedKey]: ref,
+      [draftKey]: JSON.stringify(draftFixture({ loadedSchemeId: ref })) })
+    const status = await confirmCalculatorStorageMigration({ storage, getLegacyItem: memory.getLegacyItem })
+    const state = await storage.readRestoreSnapshot()
+    const names = Object.values((await storage.readFullSnapshot()).store.schemes).sort((a,b) => a.savedAt - b.savedAt)
+    check('旧数组同名按原 ID 关联，别名不猜 ' + reverse + ref, names[0]?.name === 'A' && names[1]?.name === 'A (2)'
+      && status.renamedSchemes.length === 1 && memory.getLegacyItem(historyKey) === source &&
+      (ref === '/A' ? status.needsSchemeSelection && !state.currentSchemeId && !state.scheme && !state.draft.loadedSchemeId
+        : !status.needsSchemeSelection && state.scheme?.savedAt === (ref === first.id ? 1 : 2)
+          && state.draft.loadedSchemeId === state.currentSchemeId))
+    storage.close()
+  }
+}
+
 for (const ref of ['s:/A', '/A', 's:s:/A']) {
   const { storage } = makeStorage()
   const history = [{ id: 's:/A', name: 'A', savedAt: 1 }, schemeFixture({ id: 's:s:/A', name: 'A' })]
