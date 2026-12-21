@@ -16,7 +16,20 @@ export function compareAffixScore(a: Score, b: Score) {
  */
 export function* recoverAffixBudget(
   source: Route, entries: AffixLibraryEntry[], fixed: Rolls, room: Room, removable = entries,
+  checkExchanges = false,
 ): Generator<Rolls, void, Score> {
+  // 补算胜者可能没有经过逐档精修。单独扣一档会降伤，也要比较同成本的一进一出。
+  if (checkExchanges) {
+    for (const from of removable) {
+      const count = source.rolls[from.id] ?? 0
+      if (from.group !== '副词条' || count <= (fixed[from.id] ?? 0)) continue
+      const base = { ...source.rolls, [from.id]: count - 1 }
+      for (const to of entries) {
+        if (to.group !== '副词条' || to.id === from.id || to.rollCost !== from.rollCost || room(base, to) < 1) continue
+        yield { ...base, [to.id]: (base[to.id] ?? 0) + 1 }
+      }
+    }
+  }
   let current = source
   // 减一档确认有无损失。遇到连续无收益区间，二分查找可退回的档数。
   // 不按面板字段设置上限。不同条件、转模和多流程均以每次实算为准。

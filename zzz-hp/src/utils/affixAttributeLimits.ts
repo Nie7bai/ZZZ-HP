@@ -1,6 +1,7 @@
 import { flowObjectiveValue, type FlowScore } from './affixFlowObjective'
 import { sameCalcValue } from './calcNumberFormat'
 import type { PanelStats } from '@/types/calculatorPanel'
+import type { AffixLibraryEntry } from './affixLibrary'
 import type { OptimalEvalContext, AffixCountsEvalResult } from './optimalAffixAlloc'
 
 export interface AffixAttributeLimit {
@@ -42,6 +43,44 @@ export function compareAttributes(limits: readonly AffixAttributeLimit[], origin
   return { rows, distance, passed: distance === 0 }
 }
 export type AttributeComparison = ReturnType<typeof compareAttributes>
+
+type Rolls = Record<string, number>
+
+/** 换套后只拿单档变化试排一份分配。每步缩小总缺口，是否达标仍由实算决定。 */
+export function rebalanceForLimits(
+  source: Rolls, comparison: AttributeComparison, changes: ReadonlyMap<string, readonly number[]>,
+  subs: AffixLibraryEntry[], fixed: Rolls, allowed: (rolls: Rolls, entry: AffixLibraryEntry) => number,
+  budget: number,
+) {
+  if (comparison.passed || comparison.rows.some(row => row.unknown)) return
+  let rolls = source
+  let distance = comparison.distance
+  let values = comparison.rows.map(row => row.after!)
+  // 空来源可用剩余预算，空去向允许为满足上限而退回一档。
+  const donors = [undefined, ...subs]
+  const receivers = [...subs, undefined]
+  for (let step = 0; step < budget && distance > 0; step++) {
+    let best: { rolls: Rolls; values: number[] } | undefined
+    for (const from of donors) {
+      if (from && (rolls[from.id] ?? 0) <= (fixed[from.id] ?? 0)) continue
+      const base = from ? { ...rolls, [from.id]: rolls[from.id]! - 1 } : rolls
+      const loss = from && changes.get(from.id)
+      for (const to of receivers) {
+        if (from === to) continue
+        const gain = to && changes.get(to.id)
+        const next = values.map((value, i) => value + (gain?.[i] ?? 0) - (loss?.[i] ?? 0))
+        const gap = comparison.rows.reduce((sum, rule, i) => sum + deficit(rule.mode, rule.target, next[i]), 0)
+        if (gap >= distance || (to && allowed(base, to) < 1)) continue
+        distance = gap
+        best = { rolls: to ? { ...base, [to.id]: (base[to.id] ?? 0) + 1 } : base, values: next }
+      }
+    }
+    if (!best) return
+    rolls = best.rolls
+    values = best.values
+  }
+  if (distance === 0) return rolls
+}
 
 export function compareRank(a: {comparison?: AttributeComparison; totalDamage: number; flowScore?: FlowScore},
   b: {comparison?: AttributeComparison; totalDamage: number; flowScore?: FlowScore}) {

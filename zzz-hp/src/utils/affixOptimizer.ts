@@ -134,6 +134,8 @@ export interface AffixOptimizerInput extends AffixSearchOptions {
   maxTotalRolls?: number
   // 理论配装将主属性送入基础面板，在属性取整前生效。
   withMainStats?: (ctx: OptimalEvalContext, rolls: Rolls) => OptimalEvalContext
+  // 复用首轮单档采样，供换套时试排满足属性约束的副词条。
+  onAttributeSamples?: (changes: ReadonlyMap<string, readonly number[]>) => void
   // 同槽、同成本主属性可暂缓参与拟合，完整配装仍会逐项复核。
   deferMainStats?: (gains: ReadonlyMap<string, number>) => ReadonlySet<string> | undefined
   requiredGroups?: string[]
@@ -695,6 +697,7 @@ function* solveSearch(
       return start == null || row.after == null ? 0 : row.after - start
     }))
   }
+  if (limits.length && !truncated) input.onAttributeSamples?.(changes)
   const deferred = truncated ? undefined : input.deferMainStats?.(initialGain)
   const layouts = new Map<string, AffixLibraryEntry[]>()
   const pool: AffixLibraryEntry[] = []
@@ -839,10 +842,10 @@ function* solveSearch(
   // 补算可能带入初筛池外的条目，可以回收，但不能借回收重新放宽初筛。
   const removable = entries.filter(e => !required.includes(e.group))
   const checked = new Set<Candidate>()
-  function* recover(source: Candidate) {
+  function* recover(source: Candidate, checkExchanges = false) {
     if (checked.has(source) || truncated) return
     checked.add(source)
-    const search = recoverAffixBudget(source, adjustable, fixedRolls, allowed, removable)
+    const search = recoverAffixBudget(source, adjustable, fixedRolls, allowed, removable, checkExchanges)
     let step = search.next()
     let recovered = source
     while (!step.done) {
@@ -967,18 +970,26 @@ function* solveSearch(
     }
   }
   const source = best.rolls
+  const sourceComparison = best.comparison
   for (const pen of flatPen) {
     if (truncated) break
     const neutral = { ...source, [pen.id]: fixedRolls[pen.id] ?? 0 }
     yield* exact(neutral, true)
     const defenses = memo.get(canonicalRollsKey(neutral))?.defenses ?? []
-    for (const row of penetrationVariants(source, pen, subs, fixedRolls, allowed, defenses)) {
-      yield* exact(row)
+    const search = penetrationVariants(source, pen, subs, fixedRolls, allowed, defenses, sourceComparison)
+    let step = search.next()
+    while (!step.done) {
+      yield* exact(step.value)
       if (truncated) break
+      step = search.next(sourceComparison && memo.get(canonicalRollsKey(step.value))?.comparison)
     }
   }
   // 精修、换盘和穿透补算后的胜者也可能产生新的无效档数。
-  while (!truncated && !checked.has(best)) yield* recover(best)
+  let exchangesLeft = sourceComparison && source !== best.rolls ? params.polishPasses : 0
+  while (!truncated && !checked.has(best)) {
+    yield* recover(best, exchangesLeft > 0)
+    if (exchangesLeft > 0) exchangesLeft--
+  }
   const bestState = best
   phase = 'done'
   return {

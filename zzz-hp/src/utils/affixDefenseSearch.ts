@@ -1,5 +1,6 @@
 import { deltaFieldOfTarget, isDefenseZoneAffixTarget, type AffixLibraryEntry } from './affixLibrary'
 import { collectEffectsFromPack } from './buffEffect'
+import type { AttributeComparison } from './affixAttributeLimits'
 import type { OptimalEvalContext, OptimalEventDamageLine } from './optimalAffixAlloc'
 
 type Rolls = Record<string, number>
@@ -113,10 +114,10 @@ export function* defenseMainVariants(
 /** 从去掉可调固定穿透后的实际出手读临界点。已经溢出的面板只显示 0，无法反推要退几档。 */
 export function* penetrationVariants(
   source: Rolls, pen: AffixLibraryEntry, subs: AffixLibraryEntry[], locked: Rolls,
-  room: Allowance, defenses: readonly number[],
-) {
+  room: Allowance, defenses: readonly number[], comparison?: AttributeComparison,
+): Generator<Rolls, void, AttributeComparison | undefined> {
   const held = locked[pen.id] ?? 0
-  if (!defenses.length || (!defenses.some(d => d > 0) && !source[pen.id])) return
+  if (!comparison && (!defenses.length || (!defenses.some(d => d > 0) && !source[pen.id]))) return
   const base = withoutVariableRolls(source, subs, locked)
   const max = room(base, pen)
   const points = new Set([0, max])
@@ -130,20 +131,37 @@ export function* penetrationVariants(
   }
   const rest = subs.filter(e => e !== pen)
   const active = rest.filter(e => (source[e.id] ?? 0) > (locked[e.id] ?? 0))
+  const original = (source[pen.id] ?? 0) - held
+  // 两次实测跨过某个属性限制时，补试交界两侧的整数档。只用插值选点，
+  // 新点走同一次遍历、档数限制和实际事件计分，Set 保证每个穿透档位只展开一次。
+  function* probe(row: Rolls): Generator<Rolls, void, AttributeComparison | undefined> {
+    const result = yield row
+    if (!comparison || !result) return
+    const end = (row[pen.id] ?? 0) - held
+    for (const [index, rule] of comparison.rows.entries()) {
+      const other = result.rows[index]
+      if (!other || (rule.gap === 0) === (other.gap === 0) || rule.target == null ||
+        rule.after == null || other.after == null || rule.after === other.after) continue
+      const crossing = original + (end - original) * (rule.target - rule.after) / (other.after - rule.after)
+      for (const n of [Math.floor(crossing), Math.ceil(crossing)]) {
+        if (n >= 0 && n <= max) points.add(n)
+      }
+    }
+  }
   for (const n of points) {
     if (held + n === (source[pen.id] ?? 0)) continue
     const start = { ...base, [pen.id]: held + n }
     // 多个副词条可以供出预算时，分别试让每个条目最后放回，避免由词条表顺序决定取舍。
     if (held + n > (source[pen.id] ?? 0) && active.length > 1 && active.some(e => room(start, e))) {
       for (const donor of active) {
-        yield* refill(start, source, [...rest.filter(e => e !== donor), donor], room)
+        for (const row of refill(start, source, [...rest.filter(e => e !== donor), donor], room)) yield* probe(row)
       }
     } else {
       for (const row of refill(start, source, rest, room)) {
         // 其他条目已到上限时，满预算的最低固定穿透可能大于零。
         const unused = room(row, pen)
         if (unused > 0) row[pen.id] = held + n + unused
-        yield row
+        yield* probe(row)
       }
     }
   }

@@ -9,7 +9,7 @@ import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import { flowObjectiveValue, type RateFlows } from './affixFlowObjective'
 import { recoverAffixBudget } from './affixRecovery'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
-import { attributeWarnings, compareAttributes, compareRank, withConstraintEvents, type AffixAttributeLimit } from './affixAttributeLimits'
+import { attributeWarnings, compareAttributes, compareRank, rebalanceForLimits, withConstraintEvents, type AffixAttributeLimit } from './affixAttributeLimits'
 import { DRIVE_DISC_SLOT_4_OPTIONS, DRIVE_DISC_SLOT_5_OPTIONS, DRIVE_DISC_SLOT_6_OPTIONS, getInvalidAffixDriveDiscMainSlots } from './affixDriveDiscConfig'
 import { evaluateAffixCounts, isolateAffixCandidate, yieldToMain, type OptimalEvalContext } from './optimalAffixAlloc'
 import { MAIN_GROUPS, SET_GROUPS, entryCap } from './analysisLibrary'
@@ -265,6 +265,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     fifthCandidates: fifthIds.length, fifthDeferrals: 0, recoveryChecks: 0 }
   const screenFifths = active && !attributeLimits.length && fifthIds.length > 1 && params.initialCandidateThreshold > 0
   const screens = new Map<string, ReturnType<typeof screenFifthBonuses>>()
+  let attributeSamples: ReadonlyMap<string, readonly number[]> | undefined
   let truncated = false
   const optimize = async (pair: Pair, short = false) => {
     check()
@@ -273,6 +274,7 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       entries: [...entries, ...selected(pair)], fixedRollsByEntryId: fixed(pair),
       ...rules, maxWorkUnits: input.maxWorkUnits,
       withMainStats: mainStatsForPair(),
+      onAttributeSamples: samples => { attributeSamples ??= samples },
       // 复用本轮的单档实测，包含各流程权重和预留副词条。换套后重新比较。
       deferMainStats: screenFifths ? gains => {
         const screen = screenFifthBonuses(fifthIds, gains, params.initialCandidateThreshold)
@@ -328,7 +330,16 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
         const key = JSON.stringify(pair)
         let rated = seen.get(key)
         if (!rated) {
-          rated = { pair, ...score(pair, origin.result.rollsByEntryId) }
+          const resolveMains = attributeSamples ? mainStatsForPair() : withTheoryMains
+          rated = { pair, ...score(pair, origin.result.rollsByEntryId, resolveMains) }
+          if (attributeSamples && rated.comparison && !rated.comparison.passed) {
+            const rolls = rebalanceForLimits(rated.rollsByEntryId, rated.comparison, attributeSamples,
+              subs, fixedRolls, allowed, maxTotalRolls)
+            if (rolls) {
+              const adjusted = score(pair, rolls, resolveMains)
+              if (compareLoadouts(adjusted, rated) < 0) rated = { pair, ...adjusted }
+            }
+          }
           seen.set(key, rated)
           if (seen.size % 4 === 0) await yieldToMain()
         }
@@ -421,9 +432,11 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
       for (const pen of flatPen) {
         if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
         const neutral = await probe({ ...row, [pen.id]: fixedRolls[pen.id] ?? 0 }, true)
-        for (const next of penetrationVariants(row, pen, subs, fixedRolls, allowed, neutral.defenses)) {
+        const search = penetrationVariants(row, pen, subs, fixedRolls, allowed, neutral.defenses, rated.comparison)
+        let step = search.next()
+        while (!step.done) {
           if (searchStats.defenseChecks >= checkLimit) { truncated = true; break comparePairs }
-          await probe(next)
+          step = search.next((await probe(step.value)).comparison)
         }
       }
     }
@@ -446,9 +459,12 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
   // 只重查换套沿用原分配或穿透补算改选的胜者。普通分配已在求解器内核实。
   const resolveFinal = mainStatsForPair()
   const objective = (r: Rated) => ({ total: flowObjectiveValue(r.flowScore, r.totalDamage), comparison: r.comparison })
+  let exchangesLeft = attributeLimits.length ? params.polishPasses : 0
   while (!truncated && (!winner.optimized || best !== initialBest)) {
     const start = best
-    const search = recoverAffixBudget({ ...objective(start), rolls: start.rollsByEntryId }, subs, fixedRolls, allowed)
+    const search = recoverAffixBudget({ ...objective(start), rolls: start.rollsByEntryId },
+      subs, fixedRolls, allowed, subs, exchangesLeft > 0)
+    if (exchangesLeft > 0) exchangesLeft--
     let step = search.next()
     while (!step.done) {
       check()
