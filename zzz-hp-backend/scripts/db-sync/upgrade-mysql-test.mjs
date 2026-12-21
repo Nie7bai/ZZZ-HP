@@ -212,6 +212,35 @@ test('角色 ID 改名前检查共用方案队伍、招式、技能组和事件�
   assert.deepEqual(await read(), before)
 }))
 
+test('旧版按需列缺失时只在候选表补列，保留原值且能回退', () => withUpgradeFixture(async (db, _, run) => {
+  const names = ['boss', 'boss_info', 'deduction_node']
+  const ddl = baseline('init_schema.sql')
+  for (const name of names) {
+    const start = ddl.indexOf('CREATE TABLE IF NOT EXISTS ' + name + ' (')
+    assert.notEqual(start, -1)
+    await db.query(ddl.slice(start, ddl.indexOf(';', ddl.indexOf('ENGINE=', start))))
+  }
+  await db.query("INSERT INTO boss (version,phase,boss_name) VALUES ('keep','1','test')")
+  await db.query("INSERT INTO boss_info (boss_name) VALUES ('keep-boss')")
+  await db.query("INSERT INTO deduction_node (version,node_id) VALUES ('keep','keep-node')")
+  const read = async () => Promise.all(names.map(async name =>
+    (await db.query('SELECT * FROM ??', [name]))[0][0]))
+  const before = await read()
+  const preview = await run(false)
+  assert.ok(preview.columns.some(s => s.includes('weakness_sets')))
+  assert.ok(preview.columns.some(s => s.includes('story_options_json')))
+  assert.deepEqual(await read(), before)
+  const output = await run(true)
+  assert.deepEqual(await read(), [
+    { ...before[0], weakness_set_id: null, scoring_note: null, scoring_note_set_id: null },
+    { ...before[1], weakness_sets: null, scoring_note: null, scoring_note_sets: null },
+    { ...before[2], story_options_json: null },
+  ])
+  assert.deepEqual((await run(false)).pending, [])
+  for (const sql of readFileSync(output.rollback, 'utf8').trim().split(';\n')) await db.query(sql)
+  assert.deepEqual(await read(), before)
+}, { allowSwitch: true }))
+
 test('切换候选表保留已经删去的最大自增序号', () => withUpgradeFixture(async (db, _, run) => {
   await db.query(tables.boss.ddl)
   await db.query('ALTER TABLE boss MODIFY COLUMN defense INT NOT NULL DEFAULT 0')

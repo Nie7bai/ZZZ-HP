@@ -9,6 +9,14 @@ const plural = values => values.map(() => '??').join(', ')
 const encode = v => typeof v === 'object' && v !== null ? JSON.stringify(v) : v
 const sum = bytes => createHash('sha256').update(bytes).digest('hex')
 
+// 仅列出旧版会延迟创建、且可按现行表定义无损补齐的列。
+const optionalLegacyColumns = new Set([
+  'calculator_skills.skill_parameters', 'calculator_skills.nanoka_protected',
+  'boss_info.weakness_sets', 'boss_info.scoring_note', 'boss_info.scoring_note_sets',
+  'boss.weakness_set_id', 'boss.scoring_note', 'boss.scoring_note_set_id',
+  'deduction_node.story_options_json',
+])
+
 export async function schemaPlan(connection) {
   const [columns] = await connection.query(
     'SELECT c.TABLE_NAME AS t, c.COLUMN_NAME AS k, c.COLUMN_TYPE AS typ, t.ENGINE AS engine ' +
@@ -33,7 +41,7 @@ export async function schemaPlan(connection) {
     for (const [key, type] of Object.entries(schema.fields)) {
       const column = name + '.' + key
       if (!fields.has(key)) {
-        if (!['calculator_skills.skill_parameters', 'calculator_skills.nanoka_protected'].includes(column)) {
+        if (!optionalLegacyColumns.has(column)) {
           throw new Error('缺少必需列，请先完成结构迁移 ' + column)
         }
         plan.push({ name, sql: 'ALTER TABLE ?? ADD COLUMN ?? ' + type, args: [name, key], reason: '新增 ' + column })
