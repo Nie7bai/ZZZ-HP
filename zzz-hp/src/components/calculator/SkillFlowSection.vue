@@ -503,7 +503,8 @@ const {
   groups, picked, pick, clearSelection, groupSelection, leaveGroup, dissolveGroup, moveGroup, groupNotice,
 } = useFlowSequence(() => currentSlot.value.flow, activeSlotIndex, blankRows, () => !!props.workspace)
 
-watch([activeSlotIndex, () => props.flowGeneration, () => props.flowArchive, modalTab, () => props.workspace?.section],
+const currentAgentId = computed(() => props.teamSlots[activeSlotIndex.value]?.agentId ?? '')
+watch([activeSlotIndex, currentAgentId, () => props.flowGeneration, () => props.flowArchive, modalTab, () => props.workspace?.section],
   () => { clearSelection(); onFlowDragEnd() })
 
 function needsAgents(row: FlowEntry) {
@@ -534,7 +535,6 @@ const prepInsertIndex = computed(() => {
   if (drop === from || drop === from + 1) return null
   return drop
 })
-const currentAgentId = computed(() => props.teamSlots[activeSlotIndex.value]?.agentId ?? '')
 const currentAgent = computed(
   () => props.agents.find((item) => item.id === currentAgentId.value) ?? null,
 )
@@ -1273,17 +1273,14 @@ function nearestSeamIndexInList(
     }
     return n
   }
-  const seamY = (i: number) => {
-    if (i <= 0) return cards[0]!.getBoundingClientRect().top
-    if (i >= n) return cards[n - 1]!.getBoundingClientRect().bottom
-    const prev = cards[i - 1]!.getBoundingClientRect()
-    const next = cards[i]!.getBoundingClientRect()
-    return (prev.bottom + next.top) / 2
-  }
+  // 组栏可换行，插入线在组栏上方。高亮和放下均以实际插入线为准。
+  const seams = list.querySelectorAll<HTMLElement>(':scope > .sf-insert-slot')
+  if (!seams.length) return null
   let best = 0
   let bestDist = Infinity
-  for (let i = 0; i <= n; i += 1) {
-    const dist = Math.abs(clientY - seamY(i))
+  for (const [i, seam] of seams.entries()) {
+    const rect = seam.getBoundingClientRect()
+    const dist = Math.abs(clientY - (rect.top + rect.bottom) / 2)
     if (dist < bestDist) {
       bestDist = dist
       best = i

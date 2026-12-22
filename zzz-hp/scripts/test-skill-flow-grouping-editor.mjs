@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import test from 'node:test'
 import { disposeStatsDomHarness, mountCalculatorComponent } from './_skillFlowStatsDomHarness.mjs'
 
 const { createPinia, disposePinia } = await import('pinia')
@@ -193,20 +194,25 @@ async function invalidCounts() {
   console.log('PASS K3 次数 0、2 及混选的成组与追加原子拒绝，重复出招可成组，删除后勾选和末组清理')
 }
 
-async function drag(groupIndex, seam) {
+async function drag(groupIndex, seam, groupHeight = 0, gap = 0) {
   const grip = groups()[groupIndex].querySelector('.flow-group-grip')
   assert.equal(grip.draggable, true)
   const list = view.one('.sf-list--flow')
+  let top = 0
+  for (const el of list.children) {
+    const height = el.matches('.sf-card') ? 30 : el.matches('.flow-editor-group') ? groupHeight : gap
+    const rect = { top, bottom: top + height, height }
+    el.getBoundingClientRect = () => rect
+    top += height
+  }
+  const target = list.querySelectorAll('.sf-insert-slot')[seam]
   const dispatch = (node, type) => node.dispatchEvent(new MouseEvent(type,
-    { bubbles: true, cancelable: true, clientY: 30 * seam }))
-  ;[...list.querySelectorAll('.sf-card')].forEach((el, i) => {
-    el.getBoundingClientRect = () => ({ top: i * 30, bottom: (i + 1) * 30 })
-  })
+    { bubbles: true, cancelable: true, clientY: target.getBoundingClientRect().top + gap / 2 }))
   assert.equal(dispatch(grip, 'dragstart'), true)
   await view.settle()
   assert.equal(dispatch(list, 'dragover'), false)
   await view.settle()
-  assert.ok(list.querySelector('.sf-insert-slot.is-active'))
+  assert.ok(target.classList.contains('is-active'), '高亮必须跟随真实插入缝')
   assert.equal(dispatch(list, 'drop'), false)
   dispatch(grip, 'dragend')
   await view.settle()
@@ -315,6 +321,26 @@ try {
   await moveAndCopy()
   await separateGroups()
   await unavailableFlows()
+  for (const arcade of [true, false]) {
+    await test('组栏换行后按真实缝定位 ' + arcade, async () => {
+      const member = (id, editorGroupId) => row(id, { editorGroupId, preparedId: 'x' })
+      await mount(slotsFor([row('A'), row('B'), member('G1', 'g'), member('G2', 'g'),
+        member('M1', 'm'), member('M2', 'm')]), arcade)
+      await drag(1, 2, 110, arcade ? 0 : 8)
+      assert.deepEqual(rows().map(r => r.id), ['A','B','M1','M2','G1','G2'])
+    })
+    await test('同槽换人清除临时勾选，已建组不变 ' + arcade, async () => {
+      await mount(slotsFor([row('A'), row('B'), row('C'), row('D', { editorGroupId: 'g' })]), arcade)
+      await select(0)
+      await view.setProps({ teamSlots: [{ agentId: 'd' }, ...teamSlots.slice(1)],
+        agents: [...agents, { id: 'd', name: '丁', element: '风' }] })
+      await select(1, 2)
+      await create()
+      assert.equal(rows()[0].editorGroupId, undefined)
+      assert.ok(rows()[1].editorGroupId && rows()[1].editorGroupId === rows()[2].editorGroupId)
+      assert.equal(rows()[3].editorGroupId, 'g')
+    })
+  }
 } finally {
   view?.unmount()
   disposePinia(pinia)
