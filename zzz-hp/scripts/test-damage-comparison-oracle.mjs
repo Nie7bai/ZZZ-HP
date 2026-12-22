@@ -203,11 +203,11 @@ const swap = { id: 'bravo', comparisonMode: 'wengine', rank: 0, wengineId: 'brav
 const append = input => optimizeDamageComparisonRow(input, 0, swap, { startFrom: 'append', budget: 1,
   entries: createGameAffixLibraryEntries().filter(e => e.id === 'substat:pen') }, { signal: new AbortController().signal })
 
-async function restorePanel(panelSources, discs = [], singleSource = false) {
+async function restorePanel(panelSources, discs = [], singleSource = false, original = originalSlot) {
   const slots = comparison.flows[0].slots
   const owner = panelSources.owner
-  const slot = { ...originalSlot, twoPieceDriveDiscId: discs[0]?.id ?? 'none' }
-  if (singleSource) Object.assign(slot, { affixCounts: owner.affixCounts, affixDriveDiscMainStats: driveDiscMainStats })
+  const slot = { ...original, twoPieceDriveDiscId: discs[0]?.id ?? 'none' }
+  if (singleSource) Object.assign(slot, { affixCounts: owner.affixCounts, affixDriveDiscMainStats: owner.affixDriveDiscMainStats })
   const entry = { id: 's:/A', name: 'A', folder: '', savedAt: 1, panelState: {}, teamSlots: [slot, teamSlots[1]], slots,
     ...(singleSource ? { panelCalcMode: 'affix', anomalySlotPanels: { owner: owner.affixDerivedPanel } } : { slotPanels: panelSources }) }
   const factory = new IDBFactory()
@@ -300,4 +300,62 @@ await test('旧词条存在缺档时仅改影画不能静默清零，补上原�
     view.vm.confirm()
     assert.deepEqual([received.rank, received.affixCounts.pen, received.externalPanel.pen], [1, 3, 27])
   } finally { view.unmount() }
+})
+
+await test('旧小数掌控不影响冰套增伤修正，单来源、双来源、固定、详情一致', async () => {
+  const mains = { ...driveDiscMainStats, slot6MainStat: 'anomalyControl' }
+  const counts = { ...affixCounts, pen: 3 }
+  const expectedPanel = computeExternalPanelFromTeamSlot({
+    slot: { ...originalSlot, twoPieceDriveDiscId: 'polar' }, agents: context.agents, wengines: weapons,
+    driveDiscs: polar, overrideAffix: { affixCounts: counts, affixDriveDiscMainStats: mains },
+  })
+  assert.equal(expectedPanel.anomalyControl, 122)
+  for (const hpFlat of [0, '', undefined]) for (const single of [true, false]) {
+    const owner = { ...weaponComparison.panelSources.owner, affixCounts: { ...counts, hpFlat }, affixDriveDiscMainStats: mains,
+      affixDerivedPanel: { ...expectedPanel, anomalyControl: 122.2, dmgBonus: 10 } }
+    const input = await restorePanel({ owner }, polar, single)
+    const restored = input.panelSources.owner.affixDerivedPanel
+    assert.equal(restored.pen, 27)
+    assert.equal(restored.anomalyControl, 122.2)
+    for (const [elementOverride, expected] of [['电', 6266], ['冰', 6893]]) {
+      const slots = input.flows[0].slots
+      slots[0].flow[0].elementOverride = elementOverride
+      const { hits } = resolveFlow({ slots, teamSlots: input.context.teamSlots, findSkill: () => fixture.skill,
+        skillTalentLevelsByAgent: input.context.skillTalentLevelsByAgent })
+      const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture, { contextInput: { ...input.context, hits } }))
+      const row = { ...swap, wengineId: 'alpha', refine: 1 }
+      const fixed = calculateFixedDamageComparisonRow(input, 0, row)
+      const asyncRow = await calculateFixedDamageComparisonRowAsync(input, 0, row, new AbortController().signal)
+      assert.deepEqual([runtime.getHitNumbers(hits[0]).total, runtime.getHitDetail(hits[0]).evaluation.total,
+        fixed.analysis.total, asyncRow.analysis.total], Array(4).fill(expected))
+    }
+  }
+  for (const overrides of [{ atk: expectedPanel.atk + 1 }, { anomalyControl: 122.3 }]) {
+    const inconsistent = { ...expectedPanel, anomalyControl: 122.2, dmgBonus: 10, ...overrides }
+    assert.equal(restoreAffixPanelPrecision({ slot: { ...originalSlot, twoPieceDriveDiscId: 'polar' },
+      agents: context.agents, wengines: weapons, driveDiscs: polar, overrideAffix: { affixCounts: counts, affixDriveDiscMainStats: mains } },
+    inconsistent), inconsistent)
+  }
+  const different = { ...expectedPanel, anomalyControl: 122.2, dmgBonus: 14 }
+  assert.deepEqual(restoreAffixPanelPrecision({ slot: { ...originalSlot, twoPieceDriveDiscId: 'polar' },
+    agents: context.agents, wengines: weapons, driveDiscs: polar, overrideAffix: { affixCounts: counts, affixDriveDiscMainStats: mains } },
+  different), different)
+})
+
+await test('未装备音擎的三种写法都可换装，真实缺少的型号仍拒绝', async () => {
+  for (const wengineId of ['none', '', undefined, 'missing-engine']) {
+    const source = structuredClone(weaponComparison.panelSources)
+    source.owner.affixDerivedPanel = takePanel({ ...originalSlot, wengineId: 'none' })
+    const input = await restorePanel(source, [], false, { ...originalSlot, wengineId })
+    const sync = () => calculateFixedDamageComparisonRow(input, 0, swap)
+    const asyncRow = () => calculateFixedDamageComparisonRowAsync(input, 0, swap, new AbortController().signal)
+    if (wengineId === 'missing-engine') {
+      assert.throws(sync, /缺失/)
+      await assert.rejects(asyncRow(), /缺失/)
+      await assert.rejects(append(input), /缺失/)
+    } else {
+      assert.deepEqual([sync().analysis.total, (await asyncRow()).analysis.total, (await append(input)).analysis.total],
+        [7792, 7792, 7833])
+    }
+  }
 })

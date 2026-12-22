@@ -400,14 +400,23 @@ export function computeExternalPanelFromAffixes(input: AffixPanelCalcInput): Pan
 }
 
 // 旧方案把各套装增伤全部写进局外面板。必须用原始输入重放旧精度和现行精度，逐字段核对。
-export function matchesLegacyAffixPanel(input: AffixPanelCalcInput, saved: PanelStats): boolean {
+function legacyAffixPanelMatch(input: AffixPanelCalcInput, saved: PanelStats) {
   const legacy = buildAffixExternalFixedParts(input, true)
-  return !firstPanelDifference(projectAffixPanel(legacy, input.affixCounts, AFFIX_VALUE_PER_COUNT, roundCalc), saved)
-    || !firstPanelDifference(projectAffixPanel(legacy, input.affixCounts,
-      AFFIX_VALUE_PER_COUNT, value => roundCalc(value, 2)), saved)
+  for (const round of [roundCalc, (value: number) => roundCalc(value, 2)]) {
+    const projected = projectAffixPanel(legacy, input.affixCounts, AFFIX_VALUE_PER_COUNT, round)
+    if (!firstPanelDifference(projected, saved)) return 'complete'
+    // 旧版掌控可能保留截断前的小数。只认按原装备精确重放的值，保留旧掌控供手动核对。
+    if (legacy.anomalyControl != null && sameCalcValue(round(legacy.anomalyControl), saved.anomalyControl) &&
+        !firstPanelDifference({ ...projected, anomalyControl: saved.anomalyControl }, saved)) return 'fractional-control'
+  }
+  return null
 }
 
-/** 增伤只取决于角色、套装和主属性。缺少副词条时只校正可确认的旧套装增伤。 */
+export function matchesLegacyAffixPanel(input: AffixPanelCalcInput, saved: PanelStats): boolean {
+  return legacyAffixPanelMatch(input, saved) === 'complete'
+}
+
+/** 增伤只取决于角色、套装和主属性。无法整盘还原时只校正可确认的旧套装增伤。 */
 function restoreLegacySetBonus(config: AffixPanelCalcInput, saved: PanelStats): PanelStats {
   const current = roundCalc(buildAffixExternalFixedParts(config).dmgBonus)
   if (sameCalcValue(saved.dmgBonus, current)) return saved
@@ -417,22 +426,32 @@ function restoreLegacySetBonus(config: AffixPanelCalcInput, saved: PanelStats): 
     ? { ...saved, dmgBonus: current } : saved
 }
 
+/** 未装备与引用了不存在的装备必须分开处理。 */
+export function hasAvailableAffixEquipment(slot: TeamSlotAffixPanelInput, wengines: readonly { id: string }[],
+  driveDiscs: readonly { id: string }[]): boolean {
+  const weapon = slot.wengineId || 'none'
+  return (weapon === 'none' || wengines.some(item => item.id === weapon)) &&
+    allPairIds(slot.fourPieceDriveDiscId ?? 'none', slot.twoPieceDriveDiscId ?? 'none', slot.discBuild)
+      .every(id => driveDiscs.some(item => item.id === id))
+}
+
 /** 在读取副本时恢复精度。不从面板反推词条。 */
 export function restoreAffixPanelPrecision(input: TeamSlotPanelInput, saved: PanelStats): PanelStats {
   const { slot, agents, wengines, driveDiscs, overrideAffix } = input
   if (!overrideAffix || getInvalidAffixDriveDiscMainSlots(overrideAffix.affixDriveDiscMainStats).length) return saved
-  if (!agents.some(a => a.id === slot.agentId) ||
-      (slot.wengineId && slot.wengineId !== 'none' && !wengines.some(w => w.id === slot.wengineId))) return saved
+  if (!agents.some(a => a.id === slot.agentId) || !hasAvailableAffixEquipment(slot, wengines, driveDiscs)) return saved
   const config = teamSlotAffixInput(input)
-  const { fourPieceDriveDiscId, twoPieceDriveDiscId, discBuild } = config.driveDiscSelection
-  if (allPairIds(fourPieceDriveDiscId, twoPieceDriveDiscId, discBuild)
-    .some(id => !driveDiscs.some(d => d.id === id))) return saved
   const counts = overrideAffix.affixCounts && normalizeBlankAffixCounts(overrideAffix.affixCounts)
   if (!hasCompleteAffixCounts(counts)) return restoreLegacySetBonus(config, saved)
   config.affixCounts = counts
   const current = computeExternalPanelFromAffixes(config)
   if (!firstPanelDifference(current, saved)) return saved
-  return matchesLegacyAffixPanel(config, saved) ? current : saved
+  const match = legacyAffixPanelMatch(config, saved)
+  if (match === 'complete') return current
+  if (match === 'fractional-control' && !sameCalcValue(current.dmgBonus, saved.dmgBonus)) {
+    return { ...saved, dmgBonus: current.dmgBonus }
+  }
+  return saved
 }
 
 /** 百分比词条折算所用的基础值：角色基础 + 音擎基础，不含任何词条。 */
