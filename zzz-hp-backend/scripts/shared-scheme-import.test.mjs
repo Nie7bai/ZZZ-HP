@@ -176,6 +176,7 @@ function spyOnImportTransaction(t, { failOnInsert = 0 } = {}) {
   const conn = {
     async beginTransaction() { calls.push('begin') },
     async query(sql, params) {
+      if (/^SELECT .* FROM calculator_(skills|skill_groups) WHERE id IN/.test(sql)) return [[]]
       if (/\bFROM calculator_shared_scheme FOR UPDATE\s*$/.test(sql)) {
         calls.push('lock old schemes')
         return [[{ id: 'old', name: 'old', payload_json: '{"name":"old","slots":[],"teamSlots":[],"panelState":{},"savedAt":1}' }]]

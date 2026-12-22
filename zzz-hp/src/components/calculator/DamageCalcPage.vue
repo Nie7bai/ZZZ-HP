@@ -112,7 +112,6 @@ import {
 } from '@/utils/damageCalcCatalog'
 import { draftFromScheme, type DamageCalcHistoryImportResult } from '@/types/damageCalcHistory'
 import type { SharedSchemeDoc } from '@/api/sharedSchemes'
-import { isCustomSkillGroup } from '@/utils/skillGroup'
 import type {
   SchemeSaveConflictView,
   SchemeSaveOutcome,
@@ -2901,9 +2900,8 @@ async function retrySchemeSaveConflict(): Promise<SchemeSaveOutcome> {
 }
 
 /** 导入 / 共用方案时用于识别预设自建组，交给数据层保持既有重映射口径 */
-function presetGroupsForPack() {
-  const presetGroups = calculatorBuffStore.skillGroups.filter(item => !isCustomSkillGroup(item))
-  return { presetGroups, presetGroupIds: presetGroups.map(item => item.id) }
+function presetsForPack() {
+  return { presetGroups: calculatorBuffStore.presetSkillGroups, presetSkills: calculatorBuffStore.presetSkills }
 }
 
 /** 页面所见版本：目录快照版本 + 最近一次成功落盘的草稿版本 */
@@ -3110,7 +3108,7 @@ async function executeSchemePackAction(
     if (action.kind === 'import') {
       const report = await importDamageCalcHistoryIntoStorage(action.json ?? '', {
         mode: action.mode,
-        ...presetGroupsForPack(),
+        ...presetsForPack(),
         expected,
       })
       if (report.errors.length) {
@@ -3123,7 +3121,7 @@ async function executeSchemePackAction(
       committedSchemePack.value = { outcome: { ok: true, report, kind: 'import' }, restoreTarget: action.mode !== 'merge' }
     } else {
       const report = await useSharedSchemeIntoStorage(action.preset as SharedSchemeDoc, {
-        ...presetGroupsForPack(),
+        ...presetsForPack(),
         expected,
       })
       const outcome = {

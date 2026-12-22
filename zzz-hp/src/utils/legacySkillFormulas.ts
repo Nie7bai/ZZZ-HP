@@ -3,7 +3,7 @@ import type { SchemeFlowStorage } from '@/types/damageCalcHistory'
 import { inspectSchemeDefinitions } from '@shared/schemeValidation.js'
 import { definitionId } from '@shared/skillFlowArchive.js'
 import { inheritMissingDraftFlows } from './skillFlowVariants'
-import { makeQuarantineRecord, summarizeQuarantine, isSchemeRecord } from './schemeQuarantine'
+import { makeQuarantineRecord, summarizeQuarantine, isSchemeRecord, recoveryDefinitions } from './schemeQuarantine'
 import owners from './legacyFormulaOwners.json'
 import presetMembers from './legacyFormulaGroupMembers.json'
 
@@ -35,7 +35,7 @@ export function convertOldSkill(raw: Record<string, unknown>) {
   return migrateSkillFormula(raw, professions) as Record<string, unknown>
 }
 
-export function legacyFormulaBatch(raw: unknown, groups: unknown) {
+export function legacyFormulaBatch(raw: unknown, groups: unknown, originals?: { customSkills?: unknown; skillGroups?: unknown }) {
   const invalid = new Map<string, string>()
   const converted = new Map<string, string>()
   const records = (Array.isArray(raw) ? raw : []).map((skill: unknown) => {
@@ -51,8 +51,13 @@ export function legacyFormulaBatch(raw: unknown, groups: unknown) {
   })
   const valid = records.flatMap(record => 'value' in record ? [record.value] : [])
   const supplied = Array.isArray(groups) ? groups : []
-  const skillGroups = converted.size || invalid.size ? [...fallbackGroups, ...supplied] : supplied
-  const check = createLegacyFlowFormulaCheck({ customSkills: raw, skillGroups, converted, invalid, professions })
+  const skillGroups = converted.size || invalid.size ? recoveryDefinitions(supplied, fallbackGroups) : supplied
+  const check = createLegacyFlowFormulaCheck({
+    customSkills: raw, skillGroups, converted, invalid, professions,
+    originals: originals && {
+      customSkills: originals.customSkills ?? raw, skillGroups: recoveryDefinitions(originals.skillGroups, skillGroups),
+    },
+  })
   function upgrade<T extends SchemeFlowStorage>(entry: T, label: string, groupIssue?: (id: string) => string): T {
     return check(entry, label, groupIssue) as T
   }
@@ -82,7 +87,7 @@ export async function upgradeBrowserFormulas(tx: IDBTransaction, upgradeFormulas
   const [skills, groups] = await Promise.all([all('customSkills'), all('customGroups')])
   const definitions = inspectSchemeDefinitions({ customSkills: skills, skillGroups: groups }, { allowUnnamedGroups: true })
   if (definitions.issue || definitions.skillConflict) throw new Error(definitions.issue || definitions.skillConflict)
-  const batch = upgradeFormulas ? legacyFormulaBatch(skills, groups) : undefined
+  const batch = upgradeFormulas ? legacyFormulaBatch(definitions.customSkills, definitions.skillGroups, { customSkills: skills, skillGroups: groups }) : undefined
   const archive = (record: ReturnType<typeof makeQuarantineRecord>) => {
     tx.objectStore('schemeQuarantine').add(record)
     tx.objectStore('schemeQuarantineList').add(summarizeQuarantine(record))
@@ -102,10 +107,10 @@ export async function upgradeBrowserFormulas(tx: IDBTransaction, upgradeFormulas
       tx.objectStore('customGroups').delete(group.id)
     } else if (group !== original) tx.objectStore('customGroups').put(group)
   }
-  for (const skill of definitions.customSkills) {
+  for (const [position, skill] of definitions.customSkills.entries()) {
     const index = definitions.originalSkillIndices.get(skill.id)
     const original = skills[index]!
-    const result = batch?.records[index]
+    const result = batch?.records[position]
     if (result?.error) {
       archive(makeQuarantineRecord({ id: 't40:' + original.id, sourceKey: result.error, source: 'storage',
         reason: 'invalid-record', raw: original }))

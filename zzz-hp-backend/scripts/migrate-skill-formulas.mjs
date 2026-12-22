@@ -4,7 +4,8 @@
  * 切换前停写并备份。目标连接必须显式指定，不加载 .env。
  */
 import fs from 'node:fs'
-import { inspectSchemeDefinitions } from '../src/shared/schemeValidation.js'
+import { readSchemePresets } from '../src/services/schemePresets.js'
+import { inspectSchemeDefinitions, presetDefinitionIssue } from '../src/shared/schemeValidation.js'
 import mysql from 'mysql2/promise'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
@@ -68,12 +69,15 @@ export async function planSkillFormulas(db) {
   if (tables.length) {
     // 早期表可能只有 dependencies，读取已存在的列并只回写变化的字段。
     const [shared] = await db.query('SELECT * FROM calculator_shared_scheme')
-    for (const row of shared) {
-      const deps = typeof row.dependencies === 'string' ? JSON.parse(row.dependencies) : row.dependencies
+    const dependencies = shared.map(row => typeof row.dependencies === 'string' ? JSON.parse(row.dependencies) : row.dependencies)
+    const presets = await readSchemePresets(db, dependencies)
+    for (const [index, row] of shared.entries()) {
+      const deps = dependencies[index]
       if (!deps) continue
       const label = 'calculator_shared_scheme/' + row.id
       const normalized = inspectSchemeDefinitions(deps, { allowUnnamedGroups: true })
-      if (normalized.issue || normalized.skillConflict) throw new Error(label + ' ' + (normalized.issue || normalized.skillConflict))
+      const issue = normalized.issue || normalized.skillConflict || presetDefinitionIssue(normalized, presets)
+      if (issue) throw new Error(label + ' ' + issue)
       const skills = normalized.customSkills ?? []
       const next = convert(skills, professions, label, report)
       if (normalized.customSkills !== deps.customSkills || normalized.skillGroups !== deps.skillGroups ||

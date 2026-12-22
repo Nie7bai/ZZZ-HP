@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { groupMemberCount } from '@shared/skillFlowArchive.js'
 import { resourceRecoveryRows } from '@/utils/calculatorUi'
 import { isDirectSkillType, defaultDirectSkillType } from '@shared/skillDefinition.js'
 import { buildEventZoneDisplay, describeEventSkillMultiplier } from '@/utils/eventDamageSourceTips'
@@ -998,7 +999,7 @@ function groupMemberEffectiveCount(
   options?: { entry?: FlowEntry | null },
 ): number {
   if (options?.entry) return memberTuneCount(options.entry, member)
-  return Math.max(0, Number(member.count) || 0)
+  return groupMemberCount(member.count)
 }
 
 /**
@@ -2912,7 +2913,7 @@ function memberTuneCount(
 ) {
   const ov = memberOverrideFor(entry, member)
   if (ov?.count != null && Number.isFinite(Number(ov.count))) return Math.max(0, Number(ov.count))
-  return Math.max(0, Number(member.count) || 0)
+  return groupMemberCount(member.count)
 }
 
 /** 流程行生效的提供者配置（行级优先，缺省继承准备条目）——胶囊 / 提示展示用 */

@@ -1,4 +1,4 @@
-import { skillReferenceId } from '@shared/skillFlowArchive.js'
+import { groupMemberCount, skillReferenceId } from '@shared/skillFlowArchive.js'
 import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
@@ -371,7 +371,7 @@ export function resolveFlowMemberCount(
   member: SkillGroupMember,
   override?: { count?: number | null } | null,
 ): number {
-  return Math.max(0, Number(override?.count ?? member.count) || 0) * resolveFlowEntryCount(entry)
+  return groupMemberCount(override?.count ?? member.count) * resolveFlowEntryCount(entry)
 }
 
 /**
@@ -534,7 +534,7 @@ export function resolveSkillPreviews(options: ResolveFlowOptions): ResolvedHit[]
               ownerAgentId,
               options,
               {
-                count: Math.max(0, Number(member.count) || 0),
+                count: groupMemberCount(member.count),
                 hitId: `${prepared.id}#preview:${memberIndex}:${member.skillId}`,
                 ...(power ? { anomalyPowerAgentId: power } : {}),
                 ...(trigger ? { triggerAgentId: trigger } : {}),

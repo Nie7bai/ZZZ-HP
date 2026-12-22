@@ -30,7 +30,7 @@ export function personalSkillBaseFields(raw) {
     damageType,
     skillTypes: isAnomaly ? [] : skillTypes,
     ownerGroupId:
-      raw.ownerGroupId == null || raw.ownerGroupId === '' ? null : String(raw.ownerGroupId),
+      definitionId(raw.ownerGroupId) || null,
     multSource: raw.multSource === 'nanoka' ? 'nanoka' : null,
     radianceTalentKey:
       raw.radianceTalentKey === 'basic' ||
@@ -56,7 +56,7 @@ export function readOptionalCloneFields(raw) {
     fields.cloneRelationMode = raw.cloneRelationMode
   }
   if (raw.clonedFromSkillId === null || typeof raw.clonedFromSkillId === 'string') {
-    fields.clonedFromSkillId = raw.clonedFromSkillId
+    fields.clonedFromSkillId = definitionId(raw.clonedFromSkillId) || null
   }
   if (typeof raw.definitionRevision === 'string') fields.definitionRevision = raw.definitionRevision
   if (raw.cloneSourceRevision === null || typeof raw.cloneSourceRevision === 'string') {

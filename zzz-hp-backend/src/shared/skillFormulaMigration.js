@@ -14,7 +14,9 @@ export function migrateSkillFormula(skill, professions) {
 }
 
 /** 旧文件、旧浏览器存档和数据库共用。只检查事件实际使用的旧定义，保留同方案内其他流程。 */
-export function createLegacyFlowFormulaCheck({ customSkills, skillGroups, converted, invalid = new Map(), professions }) {
+export function createLegacyFlowFormulaCheck({
+  customSkills, skillGroups, converted, invalid = new Map(), professions, originals = { customSkills, skillGroups },
+}) {
   const checkFormulas = converted.size > 0 || invalid.size > 0
   const members = new Map()
   for (const group of normalizeGroupSkillReferences(Array.isArray(skillGroups) ? skillGroups : [])) {
@@ -70,7 +72,7 @@ export function createLegacyFlowFormulaCheck({ customSkills, skillGroups, conver
       }
       changed = true
       return { id: variant.id, name: variant.name, kind: 'isolated', reason: reasons.join('、'),
-        rawJson: JSON.stringify({ variant, ...referencedSchemeDependencies({ customSkills, skillGroups }, variant) }) }
+        rawJson: JSON.stringify({ variant, ...referencedSchemeDependencies(originals, variant) }) }
     })
     if (!changed) return entry
     if (legacy && variants[0].kind === 'editable') return { ...entry, slots: variants[0].slots }

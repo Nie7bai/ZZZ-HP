@@ -56,7 +56,11 @@ for (const id of ['42', 42]) {
     const pkg = packet([scheme('冲突')], [{ ...own, id, agentId: '', damageType: 'direct' }],
       [{ ...group, members: [{ skillId: 42, count: 1, order: 0 }] }])
     const { entries } = await reopen(new IDBFactory(), { ...pkg, version: 4 }, 'replace')
-    assert.match(entries[0].flowVariants?.variants[0].reason ?? '', /42 跨持有者公式冲突/)
+    const flow = entries[0].flowVariants?.variants[0]
+    assert.match(flow?.reason ?? '', /42 跨持有者公式冲突/)
+    const raw = JSON.parse(flow.rawJson)
+    assert.deepEqual(raw.customSkills, pkg.customSkills)
+    assert.deepEqual(raw.skillGroups, pkg.skillGroups)
   })
 }
 
@@ -133,7 +137,8 @@ async function seedPhysical(factory, version, skill = unused, groups = [], recor
   const request = factory.open('entries', version)
   request.onupgradeneeded = () => {
     for (const [name, { keyPath }] of Object.entries(CALCULATOR_STORAGE_SCHEMA.stores)) {
-      request.result.createObjectStore(name, { keyPath })
+      const store = request.result.createObjectStore(name, { keyPath })
+      if (version >= 5 && name === 'schemes') store.createIndex('parentId', 'parentId')
     }
   }
   const db = await new Promise((resolve, reject) => {
@@ -372,5 +377,190 @@ for (const version of [4, 5]) {
       const output = JSON.parse(readFileSync(join(out, 'converted/in.json'), 'utf8'))
       assert.deepEqual(Object.keys(output.schemes).sort(), ['s:/A', 's:/B', 's:/C'])
     } finally { rmSync(input, { recursive: true, force: true }) }
+  })
+}
+
+const presetOptions = { presetGroups: catalogue.skillGroups, presetSkills: catalogue.skills }
+const groupOfCount = (id, count) => ({ ...group, id, members: [{ skillId: own.id, count, order: 0 }] })
+const countCollision = [groupOfCount(7, 0), groupOfCount('7', 1)]
+const duplicatePresetSkill = { ...own, id: preset.members[0].skillId, agentId: preset.agentId }
+const copiedPreset = { ...preset, members: [{ ...preset.members[0], count: 9 }] }
+const conflictCases = [
+  [withConflict(countCollision), /技能组.*7/],
+  [packet([saved], [], [copiedPreset]), /预设.*技能组/],
+  [packet([scheme('同号', { skillId: duplicatePresetSkill.id }, preset.agentId)], [duplicatePresetSkill], []), /预设.*招式/],
+]
+async function importOne(storage, pack, mode, catalog = presetOptions) {
+  const options = { storage, ...catalog, mode }
+  return mode === 'shared'
+    ? useSharedSchemeIntoStorage({ id: 'ref', name: '外部', dependencies: pack,
+        payload: Object.values(pack.schemes)[0] }, options)
+    : importDamageCalcHistoryIntoStorage(JSON.stringify(pack), options)
+}
+for (const [pack, error] of conflictCases) {
+  for (const mode of ['merge', 'replace', 'shared']) {
+    await test('拒绝有歧义的引用并保持本机数据 ' + mode + error, async () => {
+      const factory = new IDBFactory()
+      const { snap } = await reopen(factory, packet([scheme('本机')]))
+      const storage = open(factory)
+      const result = await importOne(storage, pack, mode)
+      storage.close()
+      const reader = open(factory)
+      try {
+        assert.match(result.errors.join(), error)
+        assert.deepEqual(await reader.readFullSnapshot(), snap)
+      } finally { reader.close() }
+    })
+  }
+  await test('文件转换拒绝相同的冲突 ' + error, async () => {
+    const { output, failed } = await convertInFolder(pack)
+    assert.equal(output, null)
+    assert.match(JSON.stringify(failed), error)
+  })
+}
+for (const mode of ['merge', 'shared']) {
+  await test('无关导入不删除与新预设同号的本机组 ' + mode, async () => {
+    const factory = new IDBFactory()
+    const { snap } = await reopen(factory, packet([saved], [], [{ ...copiedPreset, source: 'custom' }]))
+    const storage = open(factory)
+    const result = await importOne(storage, packet([scheme('其他')]), mode)
+    const after = await storage.readFullSnapshot()
+    storage.close()
+    assert.deepEqual(after.customGroups.filter(g => g.id === preset.id), snap.customGroups)
+    if (result.errors.length) assert.match(result.errors.join(), /预设.*技能组/)
+  })
+  await test('同名同倍率的跟随副本保留关系和独立引用 ' + mode, async () => {
+    const factory = new IDBFactory()
+    await reopen(factory, packet([scheme('本机', { skillId: own.id })], [own], []))
+    const storage = open(factory)
+    const follow = { ...own, creationSource: 'clone', cloneRelationMode: 'follow',
+      clonedFromSkillId: 'sk-yixuan-nk-1371010-main' }
+    const incoming = { ...scheme('外部', { skillId: own.id }), panelState: { enemyInput: { level: 70 } } }
+    const pack = packet([incoming], [follow], [])
+    const result = await importOne(storage, pack, mode)
+    assert.deepEqual(result.errors, [])
+    assert.equal(result.remappedSkills, 1)
+    await importOne(storage, pack, mode)
+    storage.close()
+    const reader = open(factory)
+    const snap = await reader.readFullSnapshot()
+    reader.close()
+    const refs = Object.values(snap.store.schemes).map(e => e.slots[0].prepared[0].skillId)
+    assert.equal(new Set(refs).size, 2)
+    assert.equal(snap.customSkills.length, 2)
+    const clone = snap.customSkills.find(s => s.id !== own.id)
+    assert.ok(refs.includes(clone.id))
+    assert.equal(clone.clonedFromSkillId, follow.clonedFromSkillId)
+  })
+}
+
+await test('次数 0 保持不出手，旧直伤的空倍率来源可折叠', async () => {
+  const a = { ...unused, id: 42 }
+  const b = { ...a, id: '42', multSource: null }
+  const g = { ...group, members: [{ skillId: 42, count: 0, order: 1 }] }
+  const { snap, entries } = await reopen(new IDBFactory(), packet([scheme('零次')], [a, b], [g]))
+  const { hits } = resolveFlow({ ...entries[0], findSkill: () => snap.customSkills[0],
+    findSkillGroup: () => snap.customGroups[0] })
+  assert.equal(snap.customSkills.length, 1)
+  assert.equal(hits[0].count, 0)
+})
+for (const version of [2, 3, 6]) {
+  await test('同号 0 次与 1 次不可合并，事务回退 v' + version, async () => {
+    const factory = new IDBFactory()
+    await seedPhysical(factory, version, own, countCollision, scheme('A', { skillGroupId: '7' }))
+    const storage = open(factory)
+    try { await assert.rejects(storage.readFullSnapshot(), /技能组.*7/) } finally { storage.close() }
+    assert.equal((await factory.databases())[0].version, version)
+  })
+  await test('旧主键、私有招式所属组和成员引用一同整理 v' + version, async () => {
+    const factory = new IDBFactory()
+    await seedPhysical(factory, version, { ...own, ownerGroupId: ' g ' }, [{ ...group, id: ' g ' }], scheme('A'))
+    const store = open(factory)
+    const snap = await store.readFullSnapshot()
+    store.close()
+    assert.equal(snap.customSkills[0].ownerGroupId, snap.customGroups[0].id)
+  })
+}
+await test('首次迁移单独追溯损坏方案也保留实际引用的旧组和原始招式', async () => {
+  const factory = new IDBFactory(), storage = open(factory)
+  const s = { ...unused, id: 42, agentId: 'unknown' }
+  const g = { ...group, members: [{ skillId: 42, count: 1, order: 0, includeInFlow: false }] }
+  const bad = { ...scheme('B'), panelState: null }
+  const data = { [keys.schemeStore]: JSON.stringify({ ...packet([{ ...scheme('A'), slots: [] }, bad]), version: 3 }),
+    [keys.customSkills]: JSON.stringify([s]), [keys.customSkillGroups]: JSON.stringify([g]) }
+  await confirmCalculatorStorageMigration({ storage, getLegacyItem: k => data[k] ?? null })
+  storage.close()
+  const reader = open(factory)
+  const rows = (await reader.readCatalogSnapshot()).quarantinedSchemes
+  const records = await Promise.all(rows.map(q => reader.readQuarantineRecord(q.id)))
+  reader.close()
+  const archived = records.find(q => q.raw.id === bad.id)
+  assert.deepEqual(archived.dependencies.customSkills, [s])
+  assert.deepEqual(archived.dependencies.skillGroups, [g])
+})
+
+await test('浏览器旧库的招式 ID 去空格后与预设冲突，不能接管 999% 的自建招式', async () => {
+  const { createPinia, disposePinia } = await import('pinia')
+  const { useCalculatorBuffStore } = await import('../src/stores/calculatorBuffs.ts')
+  const factory = new IDBFactory(), pinia = createPinia()
+  const original = { ...own, id: ' sk-yixuan-nk-1371010-main ', baseMult: 999 }
+  const g = { ...group, members: [{ skillId: original.id, count: 1, order: 0 }] }
+  await seedPhysical(factory, 6, original, [g], scheme('A'))
+  const storage = open(factory)
+  try {
+    const snap = await storage.readFullSnapshot()
+    const store = useCalculatorBuffStore(pinia)
+    store.customSkills = snap.customSkills
+    store.localArchiveStatus = 'ready'
+    assert.equal(store.findSkill(original.id.trim()).baseMult, 999)
+    store.presetSkills = catalogue.skills
+    assert.equal(store.findSkill(original.id.trim()), null)
+    assert.equal(store.localArchiveReady, true)
+    assert.equal(store.findSkill(duplicatePresetSkill.id)?.id, duplicatePresetSkill.id)
+    assert.ok(!store.availableSkills.some(s => s.id === original.id.trim()))
+    assert.ok(store.localArchiveConflict.includes(original.id.trim()))
+    assert.equal((await storage.readFullSnapshot()).customSkills[0].baseMult, 999)
+  } finally { storage.close(); disposePinia(pinia) }
+})
+
+for (const mode of ['merge', 'shared']) {
+  await test('私有招式的所属组撞号时拒绝改挂，原库和重复导入均安全 ' + mode, async () => {
+    const factory = new IDBFactory()
+    const skill = { ...own, ownerGroupId: group.id }
+    const local = packet([scheme('原组')], [skill], [{ ...group, name: '本地组' }])
+    const { snap } = await reopen(factory, local)
+    const storage = open(factory)
+    const incoming = packet([scheme('外部')], [skill], [group])
+    for (let i = 0; i < 2; i++) {
+      const result = await importOne(storage, incoming, mode)
+      assert.match(result.errors.join(), /私有招式.*g/)
+      assert.deepEqual(await storage.readFullSnapshot(), snap)
+    }
+    storage.close()
+    const { entries } = await reopen(factory, { ...incoming, skillGroups: local.skillGroups })
+    assert.equal(entries.length, 1)
+  })
+}
+
+for (const version of [0, 3]) {
+  await test('隔离旧流程时可单独取回原始招式和组的数字编号 ' + (version || 'localStorage'), async () => {
+    const factory = new IDBFactory()
+    const s = { ...unused, id: 42, agentId: 'unknown' }
+    const g = { ...group, id: 7, members: [{ skillId: 42, count: 1, order: 0, includeInFlow: false }] }
+    const record = scheme('A', { skillGroupId: '7' })
+    if (version) await seedPhysical(factory, version, s, [g], record)
+    else {
+      const storage = open(factory)
+      const data = { [keys.schemeStore]: JSON.stringify({ ...packet([record]), version: 3 }),
+        [keys.customSkills]: JSON.stringify([s]), [keys.customSkillGroups]: JSON.stringify([g]) }
+      await confirmCalculatorStorageMigration({ storage, getLegacyItem: k => data[k] ?? null })
+      storage.close()
+    }
+    const reader = open(factory)
+    const { store } = await reader.readFullSnapshot()
+    reader.close()
+    const raw = JSON.parse(Object.values(store.schemes)[0].flowVariants.variants[0].rawJson)
+    assert.deepEqual(raw.customSkills, [s])
+    assert.deepEqual(raw.skillGroups, [g])
   })
 }

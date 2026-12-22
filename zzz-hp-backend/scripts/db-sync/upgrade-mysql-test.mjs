@@ -136,6 +136,30 @@ test('共用方案在改写依赖前按实际持有者隔离冲突，保留正�
   assert.deepEqual(await read(), before)
 }, { allowSwitch: true }))
 
+test('数据库预检拒绝同号零次和一次的技能组，保留旧定义和引用', () => withUpgradeFixture(async (db, _, run) => {
+  const slots = [sharedSlot({ skillGroupId: '7' })]
+  const skillGroups = [7, '7'].map((id, count) => ({ id, name: '同号', members: [{ skillId: 'a', order: 0, count }] }))
+  const read = await seedSharedSchemes(db, { a: { ...sharedEntry, slots } }, { skillGroups })
+  const before = await read()
+  assert.equal(before[0].dependencies.skillGroups.length, 2)
+  for (const apply of [false, true]) {
+    await assert.rejects(run(apply), /技能组.*7/)
+    assert.deepEqual(await read(), before)
+  }
+}))
+
+test('历史库预设组与共用组逐条比较，预设为 0 次不能覆盖 1 次', () => withUpgradeFixture(async (db, _, run) => {
+  await db.query(tables.calculator_skill_groups.ddl)
+  const members = [{ skillId: 'own', order: 0, count: 0 }]
+  await db.query('INSERT INTO calculator_skill_groups(id, name, members) VALUES (?,?,?)', ['g', '组', JSON.stringify(members)])
+  const slots = [sharedSlot({ skillGroupId: 'g' })]
+  const read = await seedSharedSchemes(db, { a: { ...sharedEntry, slots } },
+    { skillGroups: [{ id: 'g', name: '组', members: [{ ...members[0], count: 1 }] }] })
+  const before = await read()
+  await assert.rejects(run(true), /预设技能组.*g/)
+  assert.deepEqual(await read(), before)
+}))
+
 async function seedSharedSchemes(db, schemes, dependencies) {
   // 旧库夹具必须保留升级前的公式和坏流程，不能通过新版发布器预先隔离。
   const rows = Object.entries(schemes).map(([id, payload]) => ({

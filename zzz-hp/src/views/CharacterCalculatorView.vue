@@ -47,6 +47,7 @@ const {
   localArchiveStatus,
   localArchiveUpgradeBlocked,
   localArchiveReady,
+  localArchiveConflict,
   localArchiveError,
   localArchiveRenames,
   localArchiveNeedsSchemeSelection,
@@ -408,6 +409,9 @@ const filteredDriveDiscDocs = computed(() =>
           <button type="button" class="archive-action" @click="requestLocalArchiveRetry">重试</button>
         </template>
       </section>
+      <p v-if="activePage === 'damage' && localArchiveConflict" class="load-error" role="alert">
+        {{ localArchiveConflict }}。这些编号已停用，引用它们的流程伤害不完整。请导出方案备份，核对并修正冲突编号及引用。
+      </p>
       <p v-if="localArchiveReady && localArchiveNeedsSchemeSelection" class="load-hint" role="status">
         有旧引用无法确认对应哪条方案，已保留草稿内容；需要时可在方案库重新选择。
       </p>

@@ -16,8 +16,8 @@ import type {
   SchemeFolderMeta,
   SchemeStore,
 } from '@/types/damageCalcHistory'
-import { groupFingerprint } from '@shared/schemeValidation.js'
-import { personalSkillFingerprint, stableJson } from '@shared/personalSkill.js'
+import { groupFingerprint, skillDefinitionFingerprint } from '@shared/schemeValidation.js'
+import { stableJson } from '@shared/personalSkill.js'
 import { createCustomSkillGroupId, normalizeSkillGroup } from '@/utils/skillGroup'
 
 const SCHEME_KEY_PREFIX = 's:'
@@ -62,29 +62,8 @@ function baseName(path: string): string {
  * 招式定义身份（Spec v0.10 §3.4.1）：不含 `id`、来源、归属组与旧锚点。
  * 同定义不同 ID 仍是不同招式；全默认 `intrinsicMultipliers` 与省略不同。
  */
-export function skillFingerprint(
-  skill: Pick<
-    Skill,
-    | 'name'
-    | 'agentId'
-    | 'element'
-    | 'damageType'
-    | 'skillTypes'
-    | 'note'
-    | 'baseMult'
-    | 'settlementMult'
-    | 'intrinsicMultipliers'
-    | 'multSource'
-    | 'damagePercentage'
-    | 'damagePercentageGrowth'
-    | 'radianceTalentKey'
-    | 'multiplierMode'
-    | 'multiplierTalentLevelKey'
-    | 'multiplierCorrectionPercent'
-    | 'isPolarDisorder'
-  >,
-): string {
-  return personalSkillFingerprint({
+export function skillFingerprint(skill: Skill): string {
+  return skillDefinitionFingerprint({
     ...skill,
     damageType: migrateAttributeAnomalyTypeValue(skill.damageType),
     note: migrateAttributeAnomalyNoteText(String(skill.note ?? '').trim()),
@@ -222,24 +201,26 @@ function selectRemappedSkillId(
 export function mergeCustomSkills(
   local: Skill[],
   incoming: Skill[],
+  presetIds: ReadonlySet<string> = new Set(),
 ): {
   skills: Skill[]
   idMap: Record<string, string>
   added: number
   remapped: number
-  writtenIds: string[]
+  privateGroupIds: Set<string>
 } {
   const idMap: Record<string, string> = Object.create(null) as Record<string, string>
   const byId = new Map(local.map((item) => [item.id, item]))
-  const reservedIds = new Set(incoming.map((skill) => skill.id.trim()))
+  const reservedIds = new Set([...presetIds, ...incoming.map((skill) => skill.id.trim())])
   const selectedIds = new Set<string>()
   const next = [...local]
-  const writtenIds: string[] = []
+  const privateGroupIds = new Set<string>()
   let added = 0
   let remapped = 0
   for (const skill of incoming) {
     const incomingId = String(skill.id ?? '').trim()
     if (!incomingId) continue
+    if (skill.ownerGroupId) privateGroupIds.add(skill.ownerGroupId)
     const fingerprint = skillFingerprint(skill)
     const occupant = byId.get(incomingId)
     if (occupant) {
@@ -255,7 +236,6 @@ export function mergeCustomSkills(
       const written = { ...skill, id: newId, source: 'custom' as const }
       next.push(written)
       byId.set(newId, written)
-      writtenIds.push(newId)
       added++
       continue
     }
@@ -263,10 +243,9 @@ export function mergeCustomSkills(
     next.push(written)
     byId.set(incomingId, written)
     idMap[incomingId] = incomingId
-    writtenIds.push(incomingId)
     added++
   }
-  return { skills: next, idMap, added, remapped, writtenIds }
+  return { skills: next, idMap, added, remapped, privateGroupIds }
 }
 
 function rewriteGroupMembers(group: SkillGroup, skillIdMap: Record<string, string>): SkillGroup {
@@ -284,14 +263,13 @@ export function mergeCustomGroups(input: {
   skillIdMap: Record<string, string>
   presetIds: Set<string>
 }): { groups: SkillGroup[]; idMap: Record<string, string>; added: number; remapped: number } {
-  const idMap: Record<string, string> = {}
+  const idMap: Record<string, string> = Object.create(null)
   const used = new Set([...input.local.map((item) => item.id), ...input.presetIds])
-  const localOnly = input.local.filter((item) => !input.presetIds.has(item.id))
   const byFp = new Map<string, string>()
-  const byId = new Map(localOnly.map((item) => [item.id, item]))
-  for (const group of localOnly) byFp.set(groupFingerprint(group), group.id)
+  const byId = new Map(input.local.map((item) => [item.id, item]))
+  for (const group of input.local) byFp.set(groupFingerprint(group), group.id)
   for (const presetId of input.presetIds) idMap[presetId] = presetId
-  const next = [...localOnly]
+  const next = [...input.local]
   let added = 0
   let remapped = 0
   for (const raw of input.incoming) {
@@ -499,22 +477,6 @@ export function mergeSchemeStores(input: {
     added++
   }
   return { store, added, renamed, skippedIdentical, skippedInvalid, matchesByIncomingKey }
-}
-
-export function applyOwnerGroupMap(
-  skills: Skill[],
-  groupIdMap: Record<string, string>,
-  onlySkillIds?: Iterable<string>,
-): Skill[] {
-  const allow = onlySkillIds ? new Set(onlySkillIds) : null
-  return skills.map((skill) => {
-    if (allow && !allow.has(skill.id)) return skill
-    const owner = skill.ownerGroupId
-    if (!owner) return skill
-    const mapped = groupIdMap[owner]
-    if (!mapped || mapped === owner) return skill
-    return { ...skill, ownerGroupId: mapped }
-  })
 }
 
 export function groupsForCustomStore(groups: SkillGroup[], presetIds: Set<string>): SkillGroup[] {

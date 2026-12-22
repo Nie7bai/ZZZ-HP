@@ -1,3 +1,4 @@
+import { definitionId } from '@shared/skillFlowArchive.js'
 import { collectRecoveryDependencies, schemeStructureIssue } from '@shared/schemeValidation.js'
 export { normalizeLegacyEmptyTeamSlots } from '@shared/schemeValidation.js'
 import { normalizeFlowVariantArchive } from './skillFlowVariants'
@@ -26,6 +27,13 @@ export interface SchemeQuarantineRecord extends SchemeQuarantineSummary {
 
 export function isSchemeRecord(value: unknown): value is Record<string, unknown> {
   return value != null && typeof value === 'object' && !Array.isArray(value)
+}
+
+/** 留档优先保存输入原文。仅在输入未提供该编号时才补入实际参与检查的定义。 */
+export function recoveryDefinitions(original: unknown, fallback: unknown[]) {
+  const records = Array.isArray(original) ? original.filter(isSchemeRecord) : []
+  const ids = new Set(records.map(record => definitionId(record.id)))
+  return [...records, ...fallback.filter(row => isSchemeRecord(row) && !ids.has(definitionId(row.id)))]
 }
 
 export function isUsableScheme(value: unknown): value is DamageCalcHistoryEntry {

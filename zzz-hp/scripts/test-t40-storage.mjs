@@ -64,7 +64,7 @@ for (const damageType of [undefined,'bad','direct']) {
 }
 const storage = createCalculatorStorage({factory,databaseName:'import-t40'})
 const pack = {type:'zzz-hp-schemes',version:4,dirs:{},customSkills:skills,schemes:{'s:/test':entry}}
-const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack),{mode:'replace',storage,presetGroupIds:[]})
+const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack),{mode:'replace',storage})
 assert.deepEqual(result.errors,[])
 const snap = await storage.readFullSnapshot()
 const [saved] = Object.values(snap.store.schemes)

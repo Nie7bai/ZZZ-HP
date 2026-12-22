@@ -1,5 +1,6 @@
 import { normalizePersonalSkill, personalSkillFingerprint, readOptionalCloneFields, stableJson } from './personalSkill.js'
-import { definitionId, groupMemberSkillId, normalizeSchemeDefinitions } from './skillFlowArchive.js'
+import { findRetiredSkillField } from './skillTargets.js'
+import { definitionId, groupMemberCount, groupMemberSkillId, normalizeSchemeDefinitions } from './skillFlowArchive.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
 const isSchemeRecord = value => value != null && typeof value === 'object' && !Array.isArray(value)
@@ -43,13 +44,13 @@ export function compareGroupMembers(a, b) {
   return a.order - b.order || a.skillId.localeCompare(b.skillId)
 }
 
-export function normalizedGroupMembers(rows) {
+export function normalizedGroupMembers(rows, preserveIncludeInFlow = false) {
   if (!Array.isArray(rows)) return []
   return rows.flatMap((member, index) => {
     const skillId = groupMemberSkillId(member?.skillId)
     if (!skillId) return []
     return [{ skillId, order: Number.isFinite(Number(member.order)) ? Number(member.order) : index,
-      count: Math.max(0, Number(member.count) || 1) }]
+      count: groupMemberCount(member.count), ...(preserveIncludeInFlow && { includeInFlow: member.includeInFlow !== false }) }]
   }).sort(compareGroupMembers)
 }
 
@@ -77,14 +78,48 @@ function collapseDefinitions(rows, fingerprint) {
   return { items, originalIndices, conflicts: [...conflicts] }
 }
 
-function skillDefinitionFingerprint(row) {
+export function skillDefinitionFingerprint(row) {
+  // 不能先折叠掉一条待迁移定义，让发布校验的结果取决于输入顺序。
+  const original = () => stableJson({ multSource: null, ...row })
+  if (findRetiredSkillField(row)) return original()
   // 旧直伤尚未转换，不能用当前默认值覆盖原始定义。
   try {
     const skill = normalizePersonalSkill(row, null, true)
     return stableJson([personalSkillFingerprint(skill), skill.ownerGroupId ?? '', readOptionalCloneFields(row)])
   } catch {
-    return stableJson(row)
+    return original()
   }
+}
+
+/** 预设招式只通过引用使用。包内允许携带预设组的等价副本。 */
+export function schemePresetIndex(skills = [], groups = []) {
+  return {
+    skills: new Set(skills.map(skill => definitionId(skill.id))),
+    groups: new Map(groups.map(group => [definitionId(group.id), group])),
+  }
+}
+
+export function presetDefinitionConflicts(definitions, presets) {
+  const skills = new Set()
+  const groups = new Set()
+  for (const skill of definitions?.customSkills ?? []) {
+    const id = definitionId(skill.id)
+    if (presets.skills.has(id)) skills.add(id)
+  }
+  for (const group of definitions?.skillGroups ?? []) {
+    const id = definitionId(group.id)
+    const preset = presets.groups.get(id)
+    if (preset && groupFingerprint(preset) !== groupFingerprint(group)) groups.add(id)
+  }
+  const issue = [
+    skills.size && '自建招式与预设招式编号冲突：' + [...skills].join('、'),
+    groups.size && '与当前预设技能组定义冲突：' + [...groups].join('、'),
+  ].filter(Boolean).join('。')
+  return { skills, groups, issue }
+}
+
+export function presetDefinitionIssue(definitions, presets) {
+  return presetDefinitionConflicts(definitions, presets).issue
 }
 
 function invalidDefinitions(issue) {

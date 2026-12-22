@@ -68,6 +68,7 @@ import {
   registerSkillNameLookup,
 } from '@/utils/buffEffect'
 import { invalidateBuffCatalogCache } from '@/utils/panelBuffCalc'
+import { presetDefinitionConflicts, schemePresetIndex } from '@shared/schemeValidation.js'
 import { getDefaultCalculatorStorage, type CalculatorStorageChanges } from '@/utils/calculatorStorage'
 import {
   checkCalculatorStorage,
@@ -424,7 +425,6 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   const customSkillGroups = ref<SkillGroup[]>([])
   const customSkills = ref<Skill[]>([])
   const skillTargetCatalogReady = ref(false)
-  const skillGroups = computed(() => [...presetSkillGroups.value, ...customSkillGroups.value])
   const loading = ref(true)
   const loaded = ref(false)
   const error = ref('')
@@ -434,7 +434,17 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   const localArchiveRenames = ref<{ oldPath: string; newPath: string }[]>([])
   const localArchiveNeedsSchemeSelection = ref(false)
   const localArchiveLegacyKeys = ref<CalculatorLegacyStorageKey[]>([])
+  // 预设和个人库可按任意顺序到达。合并前与已落盘数据使用同一套判断。
+  const presets = computed(() => schemePresetIndex(presetSkills.value, presetSkillGroups.value))
+  const conflicts = computed(() => presetDefinitionConflicts({
+    customSkills: customSkills.value, skillGroups: customSkillGroups.value,
+  }, presets.value))
+  const localArchiveConflict = computed(() => conflicts.value.issue)
   const localArchiveReady = computed(() => localArchiveStatus.value === 'ready')
+  const skillGroups = computed(() => [
+    ...presetSkillGroups.value.filter(group => !conflicts.value.groups.has(group.id)),
+    ...customSkillGroups.value.filter(group => !presets.value.groups.has(group.id)),
+  ])
 
   let loadPromise: Promise<void> | null = null
   let localArchiveTask: Promise<void> | null = null
@@ -766,6 +776,8 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
         available.set(item.id, item)
       }
     }
+    // 仍可查看预设记录和导出原档，候选、事件和换装只能读无歧义的定义。
+    for (const id of conflicts.value.skills) available.delete(id)
     return { records, available, relation }
   })
   const skills = computed<Skill[]>(() => [...skillDirectory.value.records.values()])
@@ -1107,6 +1119,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     driveDiscs,
     damageEventModes,
     presetSkills,
+    presetSkillGroups,
     skillTargetCatalogReady,
     skillGroups,
     customSkills,
@@ -1134,6 +1147,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     localArchiveStatus,
     localArchiveUpgradeBlocked,
     localArchiveReady,
+    localArchiveConflict,
     localArchiveError,
     localArchiveRenames,
     localArchiveNeedsSchemeSelection,

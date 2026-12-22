@@ -11,7 +11,7 @@ import { affixInputsForAgent, normalizeBlankAffixCounts, schemeSlotPanels } from
 import { migrateAttributeAnomalyNamingDeep } from '../src/utils/attributeAnomalyMigration.ts'
 import { legacyFormulaBatch, unavailableGroupMembers } from '../src/utils/legacySkillFormulas.ts'
 import { normalizeAffixDriveDiscMainStats, resetSchemeExcludedPanelFields } from '../src/types/calculatorPanel.ts'
-import { inspectSchemePack, schemeEntryForVersion, schemeStructureIssue } from '../../zzz-hp-backend/src/shared/schemeValidation.js'
+import { skillDefinitionFingerprint, presetDefinitionIssue, inspectSchemePack, schemeEntryForVersion, schemeStructureIssue } from '../../zzz-hp-backend/src/shared/schemeValidation.js'
 import { classifySkillDefinitionFormat, precheckSchemeConversion } from '../../zzz-hp-backend/scripts/skill-multiplier-offline-conversion.mjs'
 import { REPO_ROOT } from './_paths.mjs'
 
@@ -31,13 +31,14 @@ function readPack(text) {
 
 // 只允许用同 ID 且内容一致的备份补缺。旧版的空 multSource 有省略和 null 两种写法。
 function donorIndex(files, field) {
+  const fingerprint = field === 'customSkills' ? skillDefinitionFingerprint : groupFingerprint
   const index = new Map()
   for (const { file, pack } of files) {
     for (const item of pack[field]) {
-      const value = field === 'customSkills' ? { multSource: null, ...item } : item
+      const value = item
       const prior = index.get(item.id)
       if (!prior) index.set(item.id, { file, value })
-      else if (!isDeepStrictEqual(prior.value, value)) prior.conflict = true
+      else if (fingerprint(prior.value) !== fingerprint(value)) prior.conflict = true
     }
   }
   return index
@@ -77,9 +78,8 @@ function dependencies(entry, pack, sources, invalidSkills, reportedSkills) {
   for (const id of groupIds) {
     const preset = sources.groups.get(id)
     const group = find('skillGroups', id, preset)
-    if (preset && group !== preset && groupFingerprint(group) !== groupFingerprint(preset)) {
-      errors.push({ field: 'skillGroups', id, reason: '文件与当前预设技能组定义冲突' })
-    }
+    const issue = group && presetDefinitionIssue({ skillGroups: [group] }, sources)
+    if (issue) errors.push({ field: 'skillGroups', id, reason: issue })
     for (const member of group?.members ?? []) skillIds.add(member.skillId)
   }
   for (const id of skillIds) {
@@ -88,7 +88,7 @@ function dependencies(entry, pack, sources, invalidSkills, reportedSkills) {
     else {
       const selected = find('customSkills', id, !forcedCustom.has(id) && preset)
       if (!selected || selected === preset) continue
-      const reason = invalidSkills.get(id) ?? (pack.customSkills.includes(selected)
+      const reason = presetDefinitionIssue({ customSkills: [selected] }, sources) || invalidSkills.get(id) || (pack.customSkills.includes(selected)
         ? undefined : legacyFormulaBatch([selected], []).invalid.get(id))
       if (reason) {
         reportedSkills.add(id)
@@ -149,8 +149,9 @@ async function roundTrip(pack, catalogue, mode) {
   try {
     const json = JSON.stringify(pack)
     const all = Object.values(pack.schemes)
-    const expected = mode === 'merge' ? previewSchemeMerge(json, await storage.readFullSnapshot(), catalogue.skillGroups) : all
-    const result = await importDamageCalcHistoryIntoStorage(json, { mode, storage, presetGroups: catalogue.skillGroups })
+    const options = { mode, storage, presetGroups: catalogue.skillGroups, presetSkills: catalogue.skills }
+    const expected = mode === 'merge' ? previewSchemeMerge(json, await storage.readFullSnapshot(), options) : all
+    const result = await importDamageCalcHistoryIntoStorage(json, options)
     if (result.pendingSkillTargetCount) throw Error('有增益的招式条件待人工核对')
     if (result.missingSkillCount || result.missingGroupCount) throw Error('导入后仍有缺失的招式或技能组')
     // 覆盖输出必须逐份保留。空库合并按应用的内容去重规则验收，不能把任意跳过当作成功。

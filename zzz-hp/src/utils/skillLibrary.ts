@@ -452,7 +452,7 @@ export function decodeLegacySkillBatch(
   const skills: Skill[] = []
   const issues: LegacyStorageDecodeIssue[] = []
   const parsed = migrateAttributeAnomalyNamingDeep(originals)
-  const formulas = legacyFormulaBatch(parsed, groups)
+  const formulas = legacyFormulaBatch(parsed, groups, { customSkills: originals, skillGroups: groups })
   formulas.records.forEach(({ value: current, error }, index) => {
     if (error) {
       const original = originals[index]

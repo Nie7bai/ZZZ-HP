@@ -173,13 +173,24 @@ export function definitionId(value) {
 
 export const groupMemberSkillId = definitionId
 
+export function groupMemberCount(value) {
+  const count = Number(value)
+  return Number.isFinite(count) ? Math.max(0, count) : 0
+}
+
 export function normalizeSchemeDefinitions(pack) {
   const normalizeId = item => {
     const id = definitionId(item?.id)
     return id && item.id !== id ? { ...item, id } : item
   }
   return {
-    customSkills: mapChanged(pack?.customSkills, normalizeId),
+    customSkills: mapChanged(pack?.customSkills, row => {
+      const skill = normalizeId(row)
+      const owner = definitionId(skill.ownerGroupId)
+      const source = definitionId(skill.clonedFromSkillId)
+      if ((!owner || owner === skill.ownerGroupId) && (!source || source === skill.clonedFromSkillId)) return skill
+      return { ...skill, ...(owner && { ownerGroupId: owner }), ...(source && { clonedFromSkillId: source }) }
+    }),
     skillGroups: normalizeGroupSkillReferences(mapChanged(pack?.skillGroups, normalizeId)),
   }
 }

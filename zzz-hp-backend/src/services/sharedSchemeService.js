@@ -1,4 +1,5 @@
-import { inspectSchemePack, inspectSchemeDefinitions, collectRecoveryDependencies, schemeEntryForVersion, schemeStructureIssue } from '../shared/schemeValidation.js'
+import { readSchemePresets } from './schemePresets.js'
+import { presetDefinitionIssue, inspectSchemePack, inspectSchemeDefinitions, collectRecoveryDependencies, schemeEntryForVersion, schemeStructureIssue } from '../shared/schemeValidation.js'
 import { normalizeFlowVariantArchive, normalizeLegacyFlowSlots, referencedSchemeDependencies } from '../shared/skillFlowArchive.js'
 import { normalizePersonalSkill } from '../shared/personalSkill.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
@@ -176,11 +177,15 @@ function inspectSharedPayload(entry, pack, identity) {
   }
 }
 
-function inspectStoredScheme(row) {
+function storedDependencies(row) {
+  return parseJson(row.dependencies_json ?? row.dependencies, row.dependencies_json ?? row.dependencies)
+}
+
+function inspectStoredScheme(row, presets) {
   const raw = parseJson(row.payload_json ?? row.payload, row.payload_json ?? row.payload)
-  const originalDependencies = parseJson(row.dependencies_json ?? row.dependencies, row.dependencies_json ?? row.dependencies)
+  const originalDependencies = storedDependencies(row)
   const definitions = inspectSchemeDefinitions(originalDependencies)
-  const reason = definitions.issue
+  const reason = definitions.issue || presetDefinitionIssue(definitions, presets)
   if (reason) return { reason, raw, originalDependencies }
   return { ...inspectSharedPayload(raw, definitions, row), raw, originalDependencies }
 }
@@ -328,8 +333,9 @@ async function protectStoredSchemes(conn, ids, deleting = false) {
            CAST(dependencies AS CHAR CHARACTER SET utf8mb4) AS dependencies_json
     FROM ${TABLE}${where} FOR UPDATE
   `, ids ?? [])
+  const presets = await readSchemePresets(conn, existing.map(storedDependencies))
   for (const row of existing) {
-    const { raw, originalDependencies, reason, payload } = inspectStoredScheme(row)
+    const { raw, originalDependencies, reason, payload } = inspectStoredScheme(row, presets)
     if (deleting && !payload) throw invalid('损坏方案只读，请导出追溯文件')
     if (!reason) continue
     const entry = archivedScheme(row.id, raw, originalDependencies, reason)
@@ -346,6 +352,9 @@ export async function importSharedSchemes(pack, options = {}) {
 
   await runSharedSchemeWrite(async conn => {
     if (rows.length) {
+      const presets = await readSchemePresets(conn, [pack])
+      const conflict = presetDefinitionIssue(pack, presets)
+      if (conflict) throw invalid(conflict)
       // 合并只锁定本次会覆盖的旧行，替换则检查整库；旧坏行须先留档。
       const ids = rows.map((row) => row.id).sort()
       await protectStoredSchemes(conn, mode === 'merge' ? ids : null)
@@ -397,8 +406,9 @@ async function readSharedRows(enabledOnly) {
 
 export async function listSharedSchemes(options = {}) {
   const rows = await readSharedRows(options.enabledOnly !== false)
+  const presets = await readSchemePresets(pool, rows.map(storedDependencies))
   return rows.flatMap(row => {
-    const { payload, dependencies } = inspectStoredScheme(row)
+    const { payload, dependencies } = inspectStoredScheme(row, presets)
     if (!payload) return []
     const item = mapRow(row)
     if (options.includePayload !== false) {
@@ -420,6 +430,7 @@ function publishedRecoverySummary(row, reason) {
 
 export async function listAdminSharedSchemes() {
   const rows = await readSharedRows(false)
+  const presets = await readSchemePresets(pool, rows.map(storedDependencies))
   await ensureRecoveryTable()
   const [archived] = await pool.query(
     `SELECT id, source_key, name, reason, first_seen_at FROM ${RECOVERY_TABLE}
@@ -428,7 +439,7 @@ export async function listAdminSharedSchemes() {
   const schemes = []
   const quarantined = []
   for (const row of rows) {
-    const { payload, reason } = inspectStoredScheme(row)
+    const { payload, reason } = inspectStoredScheme(row, presets)
     if (payload) schemes.push(mapRow(row))
     if (reason) quarantined.push(publishedRecoverySummary(row, reason))
   }
@@ -447,7 +458,7 @@ export async function readSharedSchemeRecovery(id) {
        FROM ${TABLE} WHERE id = ? LIMIT 1`, [key.slice('existing:'.length)],
     )
     if (!row) return null
-    const summary = publishedRecoverySummary(row, inspectStoredScheme(row).reason)
+    const summary = publishedRecoverySummary(row, inspectStoredScheme(row, await readSchemePresets(pool, [storedDependencies(row)])).reason)
     if (!summary) return null
     entry = { ...summary, raw: parseJson(row.payload_json, row.payload_json), dependencies: parseJson(row.dependencies_json, null) }
   } else {
@@ -468,7 +479,8 @@ export async function readSharedSchemeRecovery(id) {
 async function assertWritableSharedScheme(key) {
   const [[existing]] = await pool.query(`SELECT id, name, payload, dependencies FROM ${TABLE} WHERE id = ? LIMIT 1`, [key])
   if (!existing) return false
-  if (!inspectStoredScheme(existing).payload) throw invalid('损坏方案只读，请导出追溯文件')
+  const presets = await readSchemePresets(pool, [storedDependencies(existing)])
+  if (!inspectStoredScheme(existing, presets).payload) throw invalid('损坏方案只读，请导出追溯文件')
   return true
 }
 

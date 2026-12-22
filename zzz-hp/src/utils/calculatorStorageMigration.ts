@@ -158,7 +158,7 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
   )
   const skillQuarantine: SchemeQuarantineRecord[] = []
   const { skills: customSkills, originals, invalid, upgrade, upgradeDraft } = decodeLegacySkillBatch(
-    snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkills], customGroups, skillQuarantine,
+    snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkills], [...originalGroups.values()], skillQuarantine,
   )
   const usableGroups = customGroups.filter((group, index) => {
     const unavailable = unavailableGroupMembers(group, invalid)
@@ -172,8 +172,8 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
   const schemes = decodeLegacySchemesForMigration(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.schemeStore],
     loadedId,
-    customSkills,
-    customGroups,
+    originals,
+    [...originalGroups.values()],
   )
   const draftId = decodedDraft?.loadedSchemeId
   const remappedDraftId = draftId ? schemes.resolveCollisionReference(draftId) : undefined

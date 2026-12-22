@@ -17,7 +17,7 @@ function save(file, pack) {
 }
 const skill = {
   id: 'old', agentId: 'yixuan', name: '旧招式', source: 'custom',
-  damageType: 'direct', baseMult: 123, skillTypes: [],
+  damageType: 'direct', baseMult: 123, skillTypes: [], buffAnchorId: 'old-anchor',
 }
 const group = {
   id: 'group', name: '测试技能组', agentId: 'yixuan', source: 'custom',

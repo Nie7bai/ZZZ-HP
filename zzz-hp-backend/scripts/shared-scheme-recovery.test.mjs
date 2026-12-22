@@ -29,7 +29,7 @@ test('逐条校验：A、C 发布，结构坏及有退役条件的单条留原�
   assert.match(quarantined[1].reason, /迁移/)
 })
 
-function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = false, failRollback = false } = {}) {
+function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = false, failRollback = false, presetSkills = [], presetGroups = [] } = {}) {
   const damagedId = namedCollision ? sharedSchemeId('', 'B') : 'old-bad'
   let live = new Map([
     ['old-good',{ id: 'old-good', name: '旧正常', payload: good('旧正常'), dependencies: {}, enabled: 1 }],
@@ -46,6 +46,7 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
   const lookup = (rows, key) => [...rows.values()].filter((item) => !key || item.id === key)
   t.mock.method(pool, 'query', async (sql, params = []) => {
     if (/CREATE TABLE/.test(sql)) { assert.equal(pending, undefined); return [[]] }
+    if (/FROM calculator_(skills|skill_groups)\b/.test(sql)) return [sql.includes('calculator_skills') ? presetSkills : presetGroups]
     if (/FROM calculator_shared_scheme_recovery/.test(sql)) return [lookup(archive, params[0])]
     if (/FROM calculator_shared_scheme\b/.test(sql)) {
       return [lookup(live, params[0]).map((r) => ({ ...r, payload_json: JSON.stringify(r.payload),
@@ -56,6 +57,7 @@ function fakeDb(t, { failArchive = false, legacyBad = true, namedCollision = fal
   t.mock.method(pool, 'getConnection', async () => ({
     async beginTransaction() { pending = new Map(live); pendingArchive = new Map(archive); trace.push('begin') },
     async query(sql, args) {
+      if (/FROM calculator_(skills|skill_groups)\b/.test(sql)) return [sql.includes('calculator_skills') ? presetSkills : presetGroups]
       if (/FOR UPDATE/.test(sql)) {
         assert.ok(pending)
         const merge = /WHERE id IN/.test(sql)
@@ -469,3 +471,49 @@ for (const isolated of [false, true]) {
     }
   })
 }
+
+test('共用方案的零次与一次不可折叠，旧字段不能靠排序绕过发布校验', () => {
+  const payload = { ...good('冲突'), slots: [singleSlot()] }
+  const custom = { ...bSkill, id: 'x' }
+  const invalid = { ...custom, skillSubcategoryId: 'retired' }
+  for (const customSkills of [[custom, invalid], [invalid, custom]]) {
+    const result = buildSharedSchemeRows({ ...pack({ payload }), customSkills })
+    assert.equal(result.rows.length, 0)
+    assert.equal(result.quarantined.length, 1)
+  }
+  const skillGroups = [0, 1].map(count => ({ ...bGroup, members: [{ skillId: 'x', count }] }))
+  assert.throws(() => buildSharedSchemeRows({ ...pack({ payload }), skillGroups }), /技能组.*group-b/)
+})
+
+test('共用方案发布、存量读取和数据库预检都拒绝预设同号的自建招式', async t => {
+  const { seed, trace } = fakeDb(t, { legacyBad: false, presetSkills: [{ id: 'x' }] })
+  const payload = { ...good('冲突'), slots: [singleSlot()] }
+  const deps = { customSkills: [{ ...bSkill, id: 'x' }] }
+  seed('shadow', payload, deps)
+  await assert.rejects(importSharedSchemes({ ...pack({ payload }), ...deps }, { mode: 'replace' }), /预设.*招式.*x/)
+  assert.deepEqual(trace, ['begin', 'rollback', 'release'])
+  assert.ok(!(await listSharedSchemes()).some(s => s.id === 'shadow'))
+  const { planSkillFormulas } = await import('./migrate-skill-formulas.mjs')
+  const db = { query: async sql => {
+    if (sql.includes('information_schema.tables')) return [[{ TABLE_NAME: 'calculator_shared_scheme' }]]
+    if (sql.startsWith('SHOW COLUMNS')) return [[{ Default: 'normal' }]]
+    if (sql.includes('FROM calculator_skills')) return [[{ id: 'x', damageType: 'normal' }]]
+    if (sql.includes('FROM calculator_shared_scheme')) return [[{ id: 'shadow', dependencies: deps, payload }]]
+    return [[]]
+  } }
+  await assert.rejects(planSkillFormulas(db), /预设.*招式.*x/)
+})
+
+test('随包组与实际预设逐段比对，等价可用、次数不同不得覆盖', async t => {
+  const preset = { id: 'g', name: '预设', members: JSON.stringify([{ skillId: 'a', count: 0 }]) }
+  const { seed } = fakeDb(t, { legacyBad: false, presetGroups: [preset] })
+  const payload = { ...good('预设'), slots: [{ ...singleSlot(), prepared: [{ id: 'p', skillGroupId: 'g' }] }] }
+  const withCount = count => ({ skillGroups: [{ ...preset, members: [{ skillId: 'a', count }] }] })
+  seed('same', payload, withCount(0))
+  seed('changed', payload, withCount(1))
+  const rows = await listSharedSchemes()
+  assert.ok(rows.some(s => s.id === 'same'))
+  assert.ok(!rows.some(s => s.id === 'changed'))
+  await assert.rejects(importSharedSchemes({ ...pack({ payload }), ...withCount(1) }, { mode: 'replace' }), /预设技能组.*g/)
+  assert.ok((await listSharedSchemes()).some(s => s.id === 'same'))
+})

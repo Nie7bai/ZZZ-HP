@@ -225,15 +225,20 @@ check('目录：持续跟随继承源、快照独立、缺源状态与候选', (
   assert.ok(store.skills.some(skill => skill.id === b.id))
 })
 
-check('目录：presetSkills 可直接赋值，preset 优先于同 ID custom', () => {
+check('目录：同号预设仍可管理，计算和选择不得误用，冲突解除后恢复', () => {
   const store = makeStore()
   const preset = sourceSkill({ id: 'p3-dup', name: '预设' })
   const custom = sourceSkill({ id: 'p3-dup', name: '自建', source: 'custom' })
   store.presetSkills = [preset]
   store.customSkills = [custom]
-  assert.equal(store.findSkill('p3-dup')?.name, '预设')
+  assert.equal(store.findSkill('p3-dup'), null)
+  assert.match(store.localArchiveConflict, /p3-dup/)
+  assert.ok(!store.availableSkills.some(skill => skill.id === preset.id))
   assert.equal(store.findSkillRecord('p3-dup')?.name, '预设')
   assert.equal(store.skills.filter(skill => skill.id === 'p3-dup').length, 1)
+  store.customSkills = []
+  assert.equal(store.findSkill('p3-dup')?.name, '预设')
+  assert.equal(store.localArchiveConflict, '')
 })
 
 check('publicAnomaly：成功读库保留来源/定义/版本，兜底不冒用版本', () => {

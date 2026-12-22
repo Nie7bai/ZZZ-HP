@@ -186,7 +186,7 @@ const overwrite = (await importDamageCalcHistory(
       group('sg-preset-1', { name: '预设连段', source: 'preset' }),
     ],
   }),
-  { presetGroupIds: ['sg-preset-1'] },
+  { presetGroups: [group('sg-preset-1', { name: '预设连段', source: 'preset' })] },
 ))
 check('覆盖导入成功', overwrite.errors, [])
 check(
