@@ -46,6 +46,7 @@ export function prepareFlowObjective(ctx: OptimalEvalContext, flows: AffixFlow[]
     if (!Number.isFinite(weight) || weight <= 0) throw new Error(`「${name}」的权重必须大于 0。`)
     const start = hits.length
     for (const hit of source) {
+      if (hit.count === 0) continue
       if (!index) hits.push(hit)
       else {
         let key = JSON.stringify([id, hit.id, hits.length - start])
@@ -54,6 +55,7 @@ export function prepareFlowObjective(ctx: OptimalEvalContext, flows: AffixFlow[]
         hits.push({ ...hit, id: key })
       }
     }
+    if (hits.length === start) throw new Error(`「${name}」没有正次数出招，无法计算。`)
     return { id, name, weight, start, end: hits.length }
   })
   const combined = { ...ctx, hits }

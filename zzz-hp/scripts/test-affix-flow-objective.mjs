@@ -44,4 +44,22 @@ assert.throws(() => solve(a, { ...b, hits: [{ ...b.hits[0], count: 0 }] }), /短
 const zero = eventFixture({ effects: [], damageType: 'normal', skillDefinition: { multiplierMode: 'fixed', baseMult: 0 } })
 assert.throws(() => solve(a, { ...b, hits: zero.hits }), /短流程.*基准总伤/)
 assert.throws(() => joint.rateFlows({ eventLines: [] }), /长流程.*无法计算/)
+// 组外保留的零次出招不会产生伤害行。前、中、后均不得挤占下一套流程的索引。
+for (const index of [0, 1, 2]) {
+  const row = { preparedId: 'prepared', ownerAgentId: 'owner', staggerPhase: 'normal' }
+  const flow = ['r', 'r#0:y'].map(id => ({ ...row, id, count: 1, editorGroupId: 'g' }))
+  flow.splice(index, 0, { ...row, id: 'unused', count: 0 })
+  const { hits } = eventFixture({ effects: [], damageType: 'normal', flow,
+    skillDefinition: { multiplierMode: 'fixed', baseMult: 100 } })
+  const mixed = { ...a, hits }
+  const counts = createEmptyAffixCounts()
+  for (const flows of [[mixed, b], [b, mixed]]) {
+    const objective = prepareFlowObjective({ ...ctx, hits: flows[0].hits }, flows)
+    const score = objective.rateFlows(evaluateAffixCounts(objective.ctx, counts))
+    assert.deepEqual(score.rows.map(r => r.damage),
+      flows.map(flow => evaluateAffixCounts({ ...ctx, hits: flow.hits }, counts).grandTotal))
+    assert.deepEqual(objective.ctx.hits.slice(0, -1).map(h => h.count), [1, 1])
+  }
+  assert.equal(hits[index].count, 0)
+}
 console.log('PASS 单流程、联合选优、权重、同 ID、事件限制、独立复算和缺失事件')
