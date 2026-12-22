@@ -26,7 +26,7 @@ import {
   DRIVE_DISC_SLOT_6_OPTIONS,
 } from '@/utils/affixDriveDiscConfig'
 import { hasCompleteAffixCounts, normalizeBlankAffixCounts } from '@/types/calculatorPanel'
-import { AFFIX_COUNT_FIELDS, computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
+import { AFFIX_COUNT_FIELDS, computeExternalPanelFromTeamSlot, hasAvailableWengine } from '@/utils/affixPanelCalc'
 import { formatStat as formatValue } from '@/utils/teamPanelPreview'
 import {
   CONVERT_SOURCE_ATTRS_OFF_PANEL,
@@ -134,6 +134,7 @@ const wengine = computed(() =>
 )
 
 const derivedExternal = computed(() => {
+  if (!hasAvailableWengine(props.wengineId, props.wengines)) return null
   const counts = props.discBuild?.individual ? undefined : normalizeBlankAffixCounts(affixCounts.value)
   if (counts && !hasCompleteAffixCounts(counts)) return null
   return computeExternalPanelFromTeamSlot({

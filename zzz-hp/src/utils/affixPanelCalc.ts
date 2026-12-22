@@ -434,10 +434,13 @@ function restoreLegacySetBonus(config: AffixPanelCalcInput, saved: PanelStats): 
 }
 
 /** 未装备与引用了不存在的装备必须分开处理。 */
+export function hasAvailableWengine(id: string | null | undefined, wengines: readonly { id: string }[]) {
+  return !id || id === 'none' || wengines.some(item => item.id === id)
+}
+
 export function hasAvailableAffixEquipment(slot: TeamSlotAffixPanelInput, wengines: readonly { id: string }[],
   driveDiscs: readonly { id: string }[]): boolean {
-  const weapon = slot.wengineId || 'none'
-  return (weapon === 'none' || wengines.some(item => item.id === weapon)) &&
+  return hasAvailableWengine(slot.wengineId, wengines) &&
     allPairIds(slot.fourPieceDriveDiscId ?? 'none', slot.twoPieceDriveDiscId ?? 'none', slot.discBuild)
       .every(id => driveDiscs.some(item => item.id === id))
 }

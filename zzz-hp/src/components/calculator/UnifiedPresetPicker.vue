@@ -36,7 +36,7 @@ import {
   type PanelCalcMode,
   type PanelStats,
 } from '@/types/calculatorPanel'
-import { AFFIX_COUNT_FIELDS, computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
+import { AFFIX_COUNT_FIELDS, computeExternalPanelFromTeamSlot, hasAvailableWengine } from '@/utils/affixPanelCalc'
 import {
   describePanelSources,
   formatPanelImportedAt,
@@ -255,7 +255,9 @@ const committedDraftPanel = computed(() =>
 )
 
 const normalizedDraftCounts = computed(() => normalizeBlankAffixCounts(discInput.value.affixCounts))
+const missingWengine = computed(() => !hasAvailableWengine(selected.value.wengineId, props.wengines))
 const affixIssue = computed(() => {
+  if (missingWengine.value) return '音擎 ' + selected.value.wengineId + ' 不在当前库中，请重新选择或明确卸下。'
   if (entryMode.value !== 'affix' || individual.value) return ''
   const missing = missingAffixCountKeys(normalizedDraftCounts.value)
   if (!missing.length) return ''
@@ -690,7 +692,9 @@ const panelTabFilled = computed(() => false)
 const summary = computed(() => {
   const parts: string[] = []
   if (selectedAgent.value) parts.push(`${selectedAgent.value.name}（${selected.value.rank}影）`)
-  if (selectedWengine.value && selectedWengine.value.id !== 'none') {
+  if (missingWengine.value) {
+    parts.push('缺少音擎 ' + selected.value.wengineId)
+  } else if (selectedWengine.value && selectedWengine.value.id !== 'none') {
     const refineLabel = wengineProfessionMatch.value
       ? `精${selected.value.wengineRefine}`
       : '异职·仅基础'
@@ -794,11 +798,10 @@ function confirm() {
     return
   }
   // 限制：必须有**这次导入的内容**才写盘 —— 否则会凭空生成一份没有数据的面板
-  if (discIssue.value) return
+  if (discIssue.value || affixIssue.value) return
   let external: PanelStats
   let panelSource: AgentPanelSourceKind
   if (entryMode.value === 'affix') {
-    if (affixIssue.value) return
     if (!individual.value) Object.assign(draftAffixCounts, normalizedDraftCounts.value)
     // 4/5/6 主属性允许空：空就是不提供该主属性（按 0 计入），不挡写盘（所有者口径 2026-09-12）
     external = computeExternalPanelFromTeamSlot({
@@ -846,7 +849,7 @@ function confirm() {
   open.value = false
 }
 
-const canConfirm = computed(() => !!selected.value.agentId)
+const canConfirm = computed(() => !!selected.value.agentId && !missingWengine.value)
 
 // 遮罩点击关闭：只有「按下 + 松开都在遮罩上」才关，拖选文字/拖滑块出界松手不误关
 const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {

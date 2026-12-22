@@ -386,3 +386,32 @@ await test('缺少穿透档数打开即提示并停用预览，补齐后立即�
     assert.equal(partialSource.owner.affixDerivedPanel.pen, 27)
   } finally { view.unmount() }
 })
+
+await test('角色配置不可把缺失型号默认为未装备，主动卸下可恢复预览和保存', async () => {
+  const path = new URL('../src/components/calculator/UnifiedPresetPicker.vue', import.meta.url)
+  const slot = { ...originalSlot, wengineId: 'missing-engine' }
+  for (const single of [true, false]) {
+    let received
+    const input = await restorePanel(weaponComparison.panelSources, [], single, slot)
+    const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
+      expose: ['selected', 'confirm', 'confirmHint', 'liveFinalPanel', 'summary'],
+      props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots: input.context.teamSlots,
+        activeSlot: 0, slotPanels: input.panelSources, open: false, resolveFinalPanel: p => p, onConfirm: v => { received = v } } })
+    try {
+      view.props.open = true
+      await nextTick()
+      view.vm.selected.rank = 1
+      await nextTick()
+      view.vm.confirm()
+      assert.equal(received?.externalPanel?.atk, undefined)
+      assert.equal(view.vm.liveFinalPanel, null)
+      assert.match(view.vm.confirmHint, /音擎/)
+      assert.match(view.vm.summary.character, /missing-engine/)
+      view.vm.selected.wengineId = 'none'
+      await nextTick()
+      view.vm.confirm()
+      assert.equal(received.wengineId, 'none')
+      assert.equal(received.externalPanel.atk, takePanel({ ...slot, wengineId: 'none' }).atk)
+    } finally { view.unmount() }
+  }
+})
