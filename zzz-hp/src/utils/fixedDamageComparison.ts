@@ -1,9 +1,9 @@
-import { hasCompleteAffixCounts } from '@/types/calculatorPanel'
+import { buildOptimalEvalContext } from './optimalAffixAlloc'
+import { loadoutProblem } from './theoryLoadout'
 import { skillReferenceId } from '@shared/skillFlowArchive.js'
 import { restoreFifthElement } from './driveDiscBuild'
 import type { AgentPanelSources, FlowBuffOverride, SchemeSlot } from '@/types/damageCalcHistory'
 import { normalizeAffixDriveDiscMainStats } from '@/types/calculatorPanel'
-import { getInvalidAffixDriveDiscMainSlots } from '@/utils/affixDriveDiscConfig'
 import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
 import { isWengineProfessionMatch } from '@/utils/calculatorUi'
 import { AGENT_PANEL_SOURCE_LABELS, normalizeBlankAffixCounts, resolveActivePanelSourceKind } from '@/utils/agentPanelSources'
@@ -72,6 +72,7 @@ export function captureComparisonSkills(
 export function prepareFixedDamageComparison(
   inputs: FixedDamageComparisonInputs, testSlotIndex: number, row: FixedDamageComparisonRow,
   mode: 'fixed' | 'append' | 'reallocate' | 'rebuild' = 'fixed',
+  attributeLabels?: Record<string, string>,
 ) {
   const context = {
     ...inputs.context, teamSlots: snapshotCalculationInput(inputs.context.teamSlots),
@@ -87,7 +88,7 @@ export function prepareFixedDamageComparison(
       member.discBuild = restoreFifthElement(member.discBuild, source?.affixDriveDiscMainStats?.slot5MainStat, owner?.element)
     }
     const saved = context.activeSlotPanels?.[member.agentId]
-    if (kind !== 'affixDerived' || !saved || !source?.affixCounts) continue
+    if (kind !== 'affixDerived' || !saved || !source) continue
     const restored = restoreAffixPanelPrecision({
       ...context, slot: member, overrideAffix: {
         affixCounts: source.affixCounts,
@@ -109,6 +110,15 @@ export function prepareFixedDamageComparison(
   if (weaponId !== 'none' && (!Number.isInteger(row.refine) || row.refine < 1 || row.refine > 5)) throw new Error('无效精炼档位')
   const rankChanged = slot.rank !== row.rank
   const weaponChanged = (slot.wengineId || 'none') !== weaponId
+  const source = inputs.panelSources[originalId]
+  const baseSourceKind = resolveActivePanelSourceKind(source)
+  const mains = normalizeAffixDriveDiscMainStats(source?.affixDriveDiscMainStats)
+  // 换音擎和重配都先用原装备核对已存面板。只改影画、精炼或追加词条无需重建原配装。
+  if (weaponChanged || mode === 'reallocate' || mode === 'rebuild') {
+    const original = buildOptimalEvalContext({ ...context, mainSlotIndex: testSlotIndex, driveDiscMainStats: mains })
+    const problem = loadoutProblem(original, source, key => attributeLabels?.[key] ?? key)
+    if (problem) throw new Error(weaponChanged ? problem + '本次无法换音擎。' : problem)
+  }
   const newRefine = weaponId === 'none' ? 1 : row.refine
   const refineChanged = weaponId !== 'none' && slot.wengineRefine !== newRefine
   const levels = fillSkillTalentLevels(context.skillTalentLevelsByAgent?.[originalId], slot.rank)
@@ -139,8 +149,6 @@ export function prepareFixedDamageComparison(
   }
   Object.assign(slot, { rank: row.rank, wengineId: weaponId, wengineRefine: newRefine })
 
-  const source = inputs.panelSources[originalId]
-  const baseSourceKind = resolveActivePanelSourceKind(source)
   // 固定配装和精炼对比始终从角色配置开始。精炼试算只优化测试角色。
   const useFlowCandidate = mode !== 'fixed' && row.comparisonMode !== 'refine'
   const candidate = useFlowCandidate ? flow.panelOverride : undefined
@@ -148,18 +156,7 @@ export function prepareFixedDamageComparison(
   let mainExternal = candidate?.mainExternal ?? null
   let sourceExtraGains = candidate?.sourceExtraGains ?? []
   if (weaponChanged) {
-    if (baseSourceKind !== 'affixDerived' || !source?.affixCounts) {
-      throw new Error('缺少当前生效的词条导入面板，无法换音擎。请在角色配置中启用词条导入。')
-    }
-    const counts = normalizeBlankAffixCounts(source.affixCounts)
-    if (!hasCompleteAffixCounts(counts)) {
-      throw new Error('原配装的副词条不完整，无法换音擎。请重新确认词条导入。')
-    }
-    const mains = normalizeAffixDriveDiscMainStats(source.affixDriveDiscMainStats)
-    const invalid = getInvalidAffixDriveDiscMainSlots(mains)
-    if (invalid.length) {
-      throw new Error(`驱动盘 ${invalid.join('、')} 号位主属性无效，无法换音擎。请重新选择或留空。`)
-    }
+    const counts = normalizeBlankAffixCounts(source!.affixCounts!)
     const changedPanel = computeExternalPanelFromTeamSlot({
       slot, agents: context.agents, wengines: context.wengines, driveDiscs: context.driveDiscs,
       overrideAffix: { affixCounts: counts, affixDriveDiscMainStats: mains },

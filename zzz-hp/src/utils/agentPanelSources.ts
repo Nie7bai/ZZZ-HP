@@ -6,7 +6,7 @@ import type {
 import type { CharacterAttrKey } from '@/types/calculator'
 import type { AffixCounts, PanelStats } from '@/types/calculatorPanel'
 import {
-  fillPanelStatsDefaults, isPlaceholderExternalPanel,
+  fillPanelStatsDefaults, isPlaceholderExternalPanel, normalizeBlankAffixCounts,
   normalizeAffixDriveDiscMainStats,
 } from '@/types/calculatorPanel'
 import { applyImportedConvertBaked } from '@/utils/panelImportConvertBaked'
@@ -205,15 +205,7 @@ export function setActivePanelSource(
   return { ...base, active: kind }
 }
 
-/** 数字输入框清空时 Vue 给出空串，预览按 0 档计算。缺失键和非空非法值不在此补齐。 */
-export function normalizeBlankAffixCounts(counts: AffixCounts): AffixCounts {
-  const result = { ...counts }
-  for (const key of Object.keys(counts) as (keyof AffixCounts)[]) {
-    const value: unknown = counts[key]
-    if (value === '') result[key] = 0
-  }
-  return result
-}
+export { normalizeBlankAffixCounts } from '@/types/calculatorPanel'
 
 /** 词条数 / 4-5-6 主属性：只服务「词条导入」这一路，跟着那份来源存 */
 export function writeAffixInputsIntoSource(

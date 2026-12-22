@@ -123,7 +123,7 @@ assert.throws(() => calculateFixedDamageComparisonRow({
   ...weaponComparison, panelSources: comparison.panelSources,
 }, 0, { id: 'bravo', rank: 0, wengineId: 'bravo', refine: 5, flowId: 'a' }), /缺少当前生效的词条/)
 const compareWeapon = hpFlat => calculateFixedDamageComparisonRow({
-  ...weaponComparison, panelSources: { owner: { ...weaponComparison.panelSources.owner, affixCounts: { ...affixCounts, hpFlat, pen: 3 } } },
+  ...weaponComparison, panelSources: { owner: { ...weaponComparison.panelSources.owner, affixCounts: { ...affixCounts, hpFlat } } },
 }, 0, { id: 'bravo', rank: 0, wengineId: 'bravo', refine: 5, flowId: 'a' })
 assert.equal(compareWeapon('').analysis.total, compareWeapon(0).analysis.total)
 const partialSource = structuredClone(weaponComparison.panelSources)
@@ -180,3 +180,124 @@ console.log('PASS batch parity: 7 ranks, 2 weapons, retained formal details, inv
   assert.ok(mismatched.analysis.total < expected)
   console.log('PASS weapon identity: reused IDs do not inherit old weapon state; refine level affects damage; abort safe')
 }
+
+// 从真实存档和选择器确认路径进入，防止各处在测试前自行补齐档数。
+const { default: test } = await import('node:test')
+const { IDBFactory } = await import('fake-indexeddb')
+const { createCalculatorStorage } = await import('../src/utils/calculatorStorage.ts')
+const { importDamageCalcHistoryIntoStorage } = await import('../src/utils/damageCalcHistory.ts')
+const { optimizeDamageComparisonRow } = await import('../src/utils/damageComparisonOptimization.ts')
+const { createGameAffixLibraryEntries } = await import('../src/utils/gameAffixRules.ts')
+const { mountVueSetup, loadVueSetupImports, bindVueFunctions } = await import('./_vueSetupHarness.mjs')
+const { nextTick } = await import('vue')
+const { restoreFifthElement } = await import('../src/utils/driveDiscBuild.ts')
+const { fillPanelStatsDefaults, normalizeAffixDriveDiscMainStats, resetSchemeExcludedPanelFields } = await import('../src/types/calculatorPanel.ts')
+const { restoreAffixPanelPrecision } = await import('../src/utils/affixPanelCalc.ts')
+const { readFileSync } = await import('node:fs')
+const { join } = await import('node:path')
+const { REPO_ROOT } = await import('./_paths.mjs')
+const catalogue = JSON.parse(readFileSync(join(REPO_ROOT, 'zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json'), 'utf8'))
+const polar = catalogue.driveDiscs.filter(d => d.id === 'polar')
+assert.equal(polar.length, 1)
+const swap = { id: 'bravo', comparisonMode: 'wengine', rank: 0, wengineId: 'bravo', refine: 5, flowId: 'a' }
+const append = input => optimizeDamageComparisonRow(input, 0, swap, { startFrom: 'append', budget: 1,
+  entries: createGameAffixLibraryEntries().filter(e => e.id === 'substat:pen') }, { signal: new AbortController().signal })
+
+async function restorePanel(panelSources, discs = [], singleSource = false) {
+  const slots = comparison.flows[0].slots
+  const owner = panelSources.owner
+  const slot = { ...originalSlot, twoPieceDriveDiscId: discs[0]?.id ?? 'none' }
+  if (singleSource) Object.assign(slot, { affixCounts: owner.affixCounts, affixDriveDiscMainStats: driveDiscMainStats })
+  const entry = { id: 's:/A', name: 'A', folder: '', savedAt: 1, panelState: {}, teamSlots: [slot, teamSlots[1]], slots,
+    ...(singleSource ? { panelCalcMode: 'affix', anomalySlotPanels: { owner: owner.affixDerivedPanel } } : { slotPanels: panelSources }) }
+  const factory = new IDBFactory()
+  const storage = createCalculatorStorage({ factory })
+  const report = await importDamageCalcHistoryIntoStorage(JSON.stringify({ type: 'zzz-hp-schemes', version: 4,
+    schemes: { a: entry } }), { mode: 'merge', storage })
+  storage.close()
+  assert.deepEqual(report.errors, [])
+  const reopened = createCalculatorStorage({ factory })
+  const loaded = Object.values((await reopened.readFullSnapshot()).store.schemes)[0]
+  reopened.close()
+  const slotPanels = {}
+  const { applySlotPanels } = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPage.vue', import.meta.url),
+    ['applySlotPanels'], { slotPanels, teamSlots: loaded.teamSlots, fillPanelStatsDefaults, normalizeAffixDriveDiscMainStats,
+      resetSchemeExcludedPanelFields, createEmptyAffixCounts, restoreFifthElement, restoreAffixPanelPrecision,
+      agents: { value: context.agents }, wengines: { value: weapons }, driveDiscs: { value: discs } })
+  applySlotPanels(loaded.slotPanels)
+  const ctx = { ...weaponComparison.context, teamSlots: loaded.teamSlots, driveDiscs: discs,
+    activeSlotPanels: { ...context.activeSlotPanels, owner: slotPanels.owner.affixDerivedPanel } }
+  return { ...weaponComparison, panelSources: slotPanels, context: ctx, flows: [{ id: 'a', name: 'A', slots: loaded.slots }] }
+}
+
+await test('原配装与面板冲突时固定换装、异步对比和优化都要求核对，修正后可算', async () => {
+  const source = structuredClone(partialSource)
+  source.owner.affixCounts.pen = 0
+  const input = await restorePanel(source)
+  await assert.rejects(append(input), /面板不一致/)
+  assert.throws(() => calculateFixedDamageComparisonRow(input, 0, swap), /面板不一致/)
+  await assert.rejects(calculateFixedDamageComparisonRowAsync(input, 0, swap, new AbortController().signal), /面板不一致/)
+  source.owner.affixCounts.pen = 3
+  const valid = await restorePanel(source)
+  assert.equal(calculateFixedDamageComparisonRow(valid, 0, swap).analysis.total, 7915)
+  assert.equal((await append(valid)).analysis.total, 7956)
+})
+
+await test('双来源显式清空与零档在固定和优化中相同', async () => {
+  for (const hpFlat of ['', 0]) {
+    const source = structuredClone(weaponComparison.panelSources)
+    source.owner.affixCounts.hpFlat = hpFlat
+    const input = await restorePanel(source)
+    assert.equal(calculateFixedDamageComparisonRow(input, 0, swap).analysis.total, 7792)
+    assert.equal((await append(input)).analysis.total, 7833)
+  }
+})
+
+for (const hpFlat of ['absent', undefined, '', 0]) {
+  await test('旧冰套增伤只按事件计一次，生命档数=' + JSON.stringify(hpFlat), async () => {
+    const source = structuredClone(weaponComparison.panelSources)
+    Object.assign(source.owner.affixCounts, { hpFlat, pen: 3 })
+    if (hpFlat === 'absent') delete source.owner.affixCounts
+    Object.assign(source.owner.affixDerivedPanel, { pen: 27, dmgBonus: 10 })
+    for (const single of [false, true]) {
+      const input = await restorePanel(source, polar, single)
+      const owner = input.panelSources.owner
+      assert.equal(owner.affixDerivedPanel.pen, 27)
+      if (hpFlat === 'absent') assert.equal(owner.affixCounts, undefined)
+      if (hpFlat === undefined) assert.ok(!Object.hasOwn(owner.affixCounts, 'hpFlat'))
+      for (const [elementOverride, expected] of [['电',6266], ['冰',6893]]) {
+        const slots = input.flows[0].slots
+        slots[0].flow[0].elementOverride = elementOverride
+        const { hits } = resolveFlow({ slots, teamSlots: input.context.teamSlots, findSkill: () => fixture.skill,
+          skillTalentLevelsByAgent: input.context.skillTalentLevelsByAgent })
+        const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture, { contextInput: { ...input.context, hits } }))
+        const fixed = calculateFixedDamageComparisonRow(input, 0, { ...swap, wengineId: 'alpha', refine: 1 })
+        assert.deepEqual([runtime.getHitNumbers(hits[0]).total, runtime.getHitDetail(hits[0]).evaluation.total,
+          fixed.analysis.total], [expected, expected, expected])
+      }
+    }
+  })
+}
+
+await test('旧词条存在缺档时仅改影画不能静默清零，补上原档可确认', async () => {
+  const path = new URL('../src/components/calculator/UnifiedPresetPicker.vue', import.meta.url)
+  let received
+  const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
+    expose: ['selected', 'draftAffixCounts', 'confirm', 'confirmHint'],
+    props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots, activeSlot: 0,
+      slotPanels: partialSource, open: false, onConfirm: value => { received = value } } })
+  try {
+    view.props.open = true
+    await nextTick()
+    view.vm.selected.rank = 1
+    await nextTick()
+    view.vm.confirm()
+    assert.equal(received, undefined)
+    assert.match(view.vm.confirmHint, /缺|不完整/)
+    assert.equal(partialSource.owner.affixDerivedPanel.pen, 27)
+    view.vm.draftAffixCounts.pen = 3
+    await nextTick()
+    view.vm.confirm()
+    assert.deepEqual([received.rank, received.affixCounts.pen, received.externalPanel.pen], [1, 3, 27])
+  } finally { view.unmount() }
+})

@@ -4,7 +4,7 @@ import { roundCalc, sameCalcValue } from './calcNumberFormat'
 import { pairDamageBonus } from './discElementBonus'
 import {
   normalizeAffixDriveDiscMainStats,
-  createEmptyAffixCounts, hasCompleteAffixCounts,
+  createEmptyAffixCounts, hasCompleteAffixCounts, normalizeBlankAffixCounts,
 } from '@/types/calculatorPanel'
 import type { AgentBasePanel, WengineAdvancedStats } from '@/types/calculator'
 import {
@@ -132,7 +132,7 @@ type TeamSlotPanelInput = {
   }>
   driveDiscs: DriveDiscBuffDoc[]
   overrideAffix?: {
-    affixCounts: AffixCounts
+    affixCounts?: AffixCounts
     affixDriveDiscMainStats: AffixDriveDiscMainStats
   }
 }
@@ -407,17 +407,29 @@ export function matchesLegacyAffixPanel(input: AffixPanelCalcInput, saved: Panel
       AFFIX_VALUE_PER_COUNT, value => roundCalc(value, 2)), saved)
 }
 
-/** 在读取副本时恢复精度。缺资料或有任一属性不符都保留原值，不从面板反推词条。 */
+/** 增伤只取决于角色、套装和主属性。缺少副词条时只校正可确认的旧套装增伤。 */
+function restoreLegacySetBonus(config: AffixPanelCalcInput, saved: PanelStats): PanelStats {
+  const current = roundCalc(buildAffixExternalFixedParts(config).dmgBonus)
+  if (sameCalcValue(saved.dmgBonus, current)) return saved
+  const old = buildAffixExternalFixedParts(config, true).dmgBonus
+  if (sameCalcValue(old, current)) return saved
+  return sameCalcValue(saved.dmgBonus, roundCalc(old)) || sameCalcValue(saved.dmgBonus, roundCalc(old, 2))
+    ? { ...saved, dmgBonus: current } : saved
+}
+
+/** 在读取副本时恢复精度。不从面板反推词条。 */
 export function restoreAffixPanelPrecision(input: TeamSlotPanelInput, saved: PanelStats): PanelStats {
   const { slot, agents, wengines, driveDiscs, overrideAffix } = input
-  if (!overrideAffix || getInvalidAffixDriveDiscMainSlots(overrideAffix.affixDriveDiscMainStats).length ||
-      !hasCompleteAffixCounts(overrideAffix.affixCounts)) return saved
+  if (!overrideAffix || getInvalidAffixDriveDiscMainSlots(overrideAffix.affixDriveDiscMainStats).length) return saved
   if (!agents.some(a => a.id === slot.agentId) ||
       (slot.wengineId && slot.wengineId !== 'none' && !wengines.some(w => w.id === slot.wengineId))) return saved
   const config = teamSlotAffixInput(input)
   const { fourPieceDriveDiscId, twoPieceDriveDiscId, discBuild } = config.driveDiscSelection
   if (allPairIds(fourPieceDriveDiscId, twoPieceDriveDiscId, discBuild)
     .some(id => !driveDiscs.some(d => d.id === id))) return saved
+  const counts = overrideAffix.affixCounts && normalizeBlankAffixCounts(overrideAffix.affixCounts)
+  if (!hasCompleteAffixCounts(counts)) return restoreLegacySetBonus(config, saved)
+  config.affixCounts = counts
   const current = computeExternalPanelFromAffixes(config)
   if (!firstPanelDifference(current, saved)) return saved
   return matchesLegacyAffixPanel(config, saved) ? current : saved

@@ -2008,10 +2008,10 @@ function applySlotPanels(panels?: Record<string, AgentPanelSources>) {
       const owner = agents.value.find(agent => agent.id === slot.agentId)
       slot.discBuild = restoreFifthElement(slot.discBuild, sources.affixDriveDiscMainStats?.slot5MainStat, owner?.element)
     }
-    if (!sources?.affixDerivedPanel || !sources.affixCounts || !sources.affixDriveDiscMainStats) continue
+    if (!sources?.affixDerivedPanel) continue
     sources.affixDerivedPanel = restoreAffixPanelPrecision({
       slot, agents: agents.value, wengines: wengines.value, driveDiscs: driveDiscs.value,
-      overrideAffix: { affixCounts: sources.affixCounts, affixDriveDiscMainStats: sources.affixDriveDiscMainStats },
+      overrideAffix: { affixCounts: sources.affixCounts, affixDriveDiscMainStats: normalizeAffixDriveDiscMainStats(sources.affixDriveDiscMainStats) },
     }, sources.affixDerivedPanel)
   }
   Object.assign(slotPanels, cloned)

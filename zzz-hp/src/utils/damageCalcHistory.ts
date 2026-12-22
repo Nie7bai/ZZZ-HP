@@ -70,7 +70,7 @@ import { buildSharedSchemePack, type SharedSchemePackInput } from '@/utils/share
 import { MULTI_FLOW_SCHEME_PACK_VERSION, SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
 import type { AffixCounts, PanelStats } from '@/types/calculatorPanel'
 import {
-  normalizeAffixDriveDiscMainStats,
+  normalizeAffixDriveDiscMainStats, normalizeBlankAffixCounts,
   resetSchemeExcludedPanelFields,
 } from '@/types/calculatorPanel'
 import {
@@ -337,7 +337,7 @@ function sanitizeAgentPanelSources(value: unknown): AgentPanelSources | null {
   if (importedPanel) next.importedPanel = importedPanel
   if (affixDerivedPanel) next.affixDerivedPanel = affixDerivedPanel
   if (raw.affixCounts && typeof raw.affixCounts === 'object') {
-    next.affixCounts = { ...(raw.affixCounts as AffixCounts) }
+    next.affixCounts = normalizeBlankAffixCounts(raw.affixCounts as AffixCounts)
   }
   if (raw.affixDriveDiscMainStats && typeof raw.affixDriveDiscMainStats === 'object') {
     next.affixDriveDiscMainStats = normalizeAffixDriveDiscMainStats(raw.affixDriveDiscMainStats)

@@ -271,8 +271,8 @@ const rebuiltSource = { ...swapOnly, panelSources: { owner: {
 } } }
 await assert.rejects(calculateFixedDamageComparisonRowAsync(rebuiltSource, 0, swapRow, new AbortController().signal), /6 号位.*无法换音擎/)
 rebuiltSource.panelSources.owner.affixDriveDiscMainStats.slot6MainStat = mains.slot6MainStat
-const correctedSwap = await calculateFixedDamageComparisonRowAsync(rebuiltSource, 0, swapRow, new AbortController().signal)
-assert.ok(correctedSwap.analysis.total > 0, 'correcting the main stat allows the old scheme to be used again')
+await assert.rejects(calculateFixedDamageComparisonRowAsync(rebuiltSource, 0, swapRow, new AbortController().signal),
+  /已保存面板不一致/, '纠正主属性后仍要核对原始面板')
 for (const startFrom of ['reallocate', 'rebuild', 'append']) {
   await assert.rejects(optimizeDamageComparisonRow(rebuiltSource, 0, swapRow, { ...config, startFrom, budget: 5 }, {
     signal: new AbortController().signal,
@@ -282,6 +282,8 @@ const originalPanel = computeExternalPanelFromTeamSlot({ ...rebuiltSource.contex
   slot: rebuiltSource.context.teamSlots[0], overrideAffix: rebuiltSource.panelSources.owner })
 rebuiltSource.panelSources.owner.affixDerivedPanel = originalPanel
 rebuiltSource.context = { ...rebuiltSource.context, activeSlotPanels: { ...rebuiltSource.context.activeSlotPanels, owner: originalPanel } }
+const correctedSwap = await calculateFixedDamageComparisonRowAsync(rebuiltSource, 0, swapRow, new AbortController().signal)
+assert.ok(correctedSwap.analysis.total > 0, '原始配装、面板一致后允许换音擎')
 const upgraded = await optimizeDamageComparisonRow(rebuiltSource, 0, swapRow, { ...config, budget: 5, startFrom: 'reallocate' }, {
   signal: new AbortController().signal,
 })

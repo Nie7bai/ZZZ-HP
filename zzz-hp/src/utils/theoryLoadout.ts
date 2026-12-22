@@ -1,5 +1,5 @@
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
-import { resolveActivePanelSourceKind } from './agentPanelSources'
+import { normalizeBlankAffixCounts, resolveActivePanelSourceKind } from './agentPanelSources'
 import { computeExternalPanelFromAffixes, firstPanelDifference, matchesLegacyAffixPanel } from './affixPanelCalc'
 import { formatCalcDecimal } from './calcNumberFormat'
 import { AGENT_ELEMENTS, type AgentElement } from '@/constants/agentElements'
@@ -108,7 +108,7 @@ export function loadoutProblem(
     || allPairIds(slot.fourPieceDriveDiscId, slot.twoPieceDriveDiscId, slot.discBuild)
       .some(id => id !== 'none' && !driveDiscs.some(d => d.id === id))) return '角色、音擎或驱动盘套装数据缺失，请确认配装。'
   if (initial) return ''
-  const counts = source?.affixCounts
+  const counts = source?.affixCounts && normalizeBlankAffixCounts(source.affixCounts)
   if (!hasCompleteAffixCounts(counts)) return '原配装的副词条不完整，请重新确认词条导入。'
   const base = ctx.mainBaseExternalPanel
   if (!base) return '缺少已保存面板，请重新确认词条导入。'

@@ -23,7 +23,7 @@ import type {
 } from '@/types/calculator'
 import type { PanelScreenshotRecognition } from '@/types/panelScreenshot'
 import {
-  createEmptyAffixCounts,
+  createEmptyAffixCounts, hasCompleteAffixCounts, normalizeBlankAffixCounts,
   createEmptyAffixDriveDiscMainStats,
   createEmptyExternalPanelDraft,
   fillPanelStatsDefaults,
@@ -36,7 +36,7 @@ import {
   type PanelCalcMode,
   type PanelStats,
 } from '@/types/calculatorPanel'
-import { computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
+import { AFFIX_COUNT_FIELDS, computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
 import {
   describePanelSources,
   formatPanelImportedAt,
@@ -374,7 +374,10 @@ function resetDraftPanelFromSlot() {
     selected.value.fourPieceId = 'none'
   }
   const sources = agentId ? props.slotPanels?.[agentId] : undefined
-  Object.assign(draftAffixCounts, createEmptyAffixCounts(), sources?.affixCounts)
+  // 切换角色时清空上一个人的输入。旧面板未记录的档数保持空缺，只有新配置默认零档。
+  for (const field of AFFIX_COUNT_FIELDS) Reflect.deleteProperty(draftAffixCounts, field.key)
+  Object.assign(draftAffixCounts, sources?.affixDerivedPanel ? {} : createEmptyAffixCounts(),
+    sources?.affixCounts && normalizeBlankAffixCounts(sources.affixCounts))
   Object.assign(
     draftAffixMains,
     createEmptyAffixDriveDiscMainStats(),
@@ -784,6 +787,13 @@ function confirm() {
   let external: PanelStats
   let panelSource: AgentPanelSourceKind
   if (entryMode.value === 'affix') {
+    const counts = normalizeBlankAffixCounts(discInput.value.affixCounts)
+    if (!hasCompleteAffixCounts(counts)) {
+      const missing = AFFIX_COUNT_FIELDS.filter(({ key }) => !Number.isFinite(counts[key]) || counts[key] < 0)
+      confirmHint.value = '副词条不完整，请补齐档数（没有请填 0）' + missing.map(field => field.label).join('、')
+      return
+    }
+    if (!individual.value) Object.assign(draftAffixCounts, counts)
     // 4/5/6 主属性允许空：空就是不提供该主属性（按 0 计入），不挡写盘（所有者口径 2026-09-12）
     external = computeExternalPanelFromTeamSlot({
       slot: {

@@ -196,6 +196,16 @@ export function createEmptyAffixCounts(): AffixCounts {
   }
 }
 
+/** 数字输入框清空时 Vue 给出空串，预览按 0 档计算。缺失键和非空非法值不在此补齐。 */
+export function normalizeBlankAffixCounts(counts: AffixCounts): AffixCounts {
+  const result = { ...counts }
+  for (const key of Object.keys(counts) as (keyof AffixCounts)[]) {
+    const value: unknown = counts[key]
+    if (value === '') result[key] = 0
+  }
+  return result
+}
+
 const requiredAffixKeys = Object.keys(createEmptyAffixCounts()) as (keyof AffixCounts)[]
 
 /** 缺失档数不能按零档重算；已保存面板仍可直接使用。 */

@@ -1,5 +1,5 @@
 import { normalizeAffixDriveDiscMainStats } from '@/types/calculatorPanel'
-import { loadoutProblem, checkTheoryBudget, solveTheoryLoadout, solveReallocation, checkedSubstatRules, type TheoryMode, type TheoryOptions } from './theoryLoadout'
+import { checkTheoryBudget, solveTheoryLoadout, solveReallocation, checkedSubstatRules, type TheoryMode, type TheoryOptions } from './theoryLoadout'
 import type { ExtraBuffApplySlot } from '@/types/extraBuff'
 import {
   solveOptimalAffixAllocationAsync, resolveAffixSearchParams, type AffixOptimizerAsyncOptions,
@@ -51,16 +51,7 @@ export async function optimizeDamageComparisonRow(
   if (!originalSlot?.agentId) throw new Error('测试角色不存在，请重新选择')
   const source = inputs.panelSources[originalSlot.agentId]
   const mains = normalizeAffixDriveDiscMainStats(source?.affixDriveDiscMainStats)
-  // 换音擎会重建试算面板，必须先用原音擎核对已保存的配装。
-  if (settings.startFrom !== 'append' || (originalSlot.wengineId || 'none') !== (row.wengineId || 'none')) {
-    const original = buildOptimalEvalContext({
-      ...inputs.context, mainSlotIndex: testSlotIndex,
-      driveDiscMainStats: mains,
-    })
-    const problem = loadoutProblem(original, source, key => settings.attributeLabels?.[key] ?? key)
-    if (problem) throw new Error(problem)
-  }
-  const prepared = prepareFixedDamageComparison(inputs, testSlotIndex, row, settings.startFrom)
+  const prepared = prepareFixedDamageComparison(inputs, testSlotIndex, row, settings.startFrom, settings.attributeLabels)
   const originalContext = prepared.context
   const slot = originalContext.teamSlots[testSlotIndex]!
   const agent = originalContext.agents.find(item => item.id === slot.agentId)!
