@@ -18,6 +18,21 @@ const entry = { id: 'source', name: '示例', teamSlots: [], savedAt: 1, panelSt
 const pack = { type: 'zzz-hp-schemes', version: 5, schemes: { source: entry }, customSkills: [skill, { ...skill, id: 'private', ownerGroupId: 'g' }],
   skillGroups: [{ id: 'g', name: '原组', members: [{ skillId: 'private' }] }] }
 
+test('实际发布不得剥离额外增益所引用的私有招式归属并保留悬空引用', () => {
+  const payload = { ...entry, flowVariants: { activeId: 'a', variants: [
+    { ...a, slots: [{ ...a.slots[0], prepared: [prepared[0]] }] },
+  ] },
+    panelState: { extraGains: [{ id: 'gain', name: '增伤', sourceSlot: 0, applySlot: 0, effects: [
+      { id: 'fx', kind: 'fixed', stat: 'dmgBonus', value: 1, skillTargets: [{ kind: 'skill', skillId: 'private' }] },
+    ] }] } }
+  const { rows, quarantined } = buildSharedSchemeRows({ ...pack, schemes: { source: payload } })
+  assert.equal(rows.length, 0)
+  assert.match(quarantined[0].reason, /私有招式.*private.*g/)
+  assert.deepEqual(quarantined[0].raw, payload)
+  assert.deepEqual(quarantined[0].dependencies.skillGroups, pack.skillGroups)
+  assert.deepEqual(quarantined[0].dependencies.customSkills, pack.customSkills)
+})
+
 for (const supplied of [true, false]) {
   test('只公开健康流程与普通准备依赖，管理员仍可取回原组，组定义存在=' + supplied, () => {
     const input = supplied ? pack : { ...pack, skillGroups: [] }

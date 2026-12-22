@@ -122,6 +122,16 @@ export function presetDefinitionIssue(definitions, presets) {
   return presetDefinitionConflicts(definitions, presets).issue
 }
 
+/** 只能由本次实际携带的定义证明私有归属，不能借用接收方的同号组。 */
+export function privateSkillOwnerIssue(customSkills, skillGroups) {
+  const owners = new Set(skillGroups.map(group => definitionId(group.id)))
+  for (const skill of customSkills) {
+    const owner = definitionId(skill.ownerGroupId)
+    if (owner && !owners.has(owner)) return `私有招式 ${skill.id} 缺少所属技能组 ${owner} 的定义，请核对原文件`
+  }
+  return ''
+}
+
 function invalidDefinitions(issue) {
   return { issue, skillConflict: '', customSkills: undefined, skillGroups: undefined,
     originalGroupIndices: new Map(), originalSkillIndices: new Map() }
@@ -220,6 +230,9 @@ export function collectRecoveryDependencies(pack, raw) {
     }
   }
   const records = (value) => Array.isArray(value) ? value.filter(isSchemeRecord) : []
+  for (const skill of records(pack.customSkills)) {
+    if (skillIds.has(definitionId(skill.id))) readId(definitionId(skill.ownerGroupId), groupIds)
+  }
   const groups = records(pack.skillGroups).filter((item) => groupIds.has(definitionId(item.id)))
   for (const group of groups) {
     for (const member of records(group.members)) readId(groupMemberSkillId(member.skillId), skillIds)

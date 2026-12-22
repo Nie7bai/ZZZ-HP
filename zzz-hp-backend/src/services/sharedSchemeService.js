@@ -1,5 +1,5 @@
 import { readSchemePresets } from './schemePresets.js'
-import { presetDefinitionIssue, inspectSchemePack, inspectSchemeDefinitions, collectRecoveryDependencies, schemeEntryForVersion, schemeStructureIssue } from '../shared/schemeValidation.js'
+import { presetDefinitionIssue, privateSkillOwnerIssue, inspectSchemePack, inspectSchemeDefinitions, collectRecoveryDependencies, schemeEntryForVersion, schemeStructureIssue } from '../shared/schemeValidation.js'
 import { normalizeFlowVariantArchive, normalizeLegacyFlowSlots, referencedSchemeDependencies } from '../shared/skillFlowArchive.js'
 import { normalizePersonalSkill } from '../shared/personalSkill.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
@@ -108,6 +108,8 @@ function publicDependencies(pack, entry) {
   )
   const checked = inspectSchemeDefinitions(dependencies)
   if (checked.issue || checked.skillConflict) throw invalid(checked.issue || checked.skillConflict)
+  const ownerIssue = privateSkillOwnerIssue(checked.customSkills, checked.skillGroups)
+  if (ownerIssue) throw invalid(ownerIssue)
   for (const skill of checked.customSkills) normalizePersonalSkill(skill, null, true)
   return { customSkills: checked.customSkills, skillGroups: checked.skillGroups }
 }

@@ -405,6 +405,20 @@ async function importOne(storage, pack, mode, catalog = presetOptions) {
         payload: Object.values(pack.schemes)[0] }, options)
     : importDamageCalcHistoryIntoStorage(JSON.stringify(pack), options)
 }
+for (const mode of ['merge', 'replace', 'shared']) {
+  await test('缺少私有归属依据时拒绝导入，不能接到本机同号组 ' + mode, async () => {
+    const factory = new IDBFactory()
+    const { snap } = await reopen(factory, packet([scheme('本机')]))
+    const storage = open(factory)
+    try {
+      const incoming = packet([scheme('外部', { skillId: 'secret' })],
+        [{ ...own, id: 'secret', ownerGroupId: 'g' }], [])
+      const result = await importOne(storage, incoming, mode)
+      assert.match(result.errors.join(), /私有招式.*secret.*g/)
+      assert.deepEqual(await storage.readFullSnapshot(), snap)
+    } finally { storage.close() }
+  })
+}
 for (const [pack, error] of conflictCases) {
   for (const mode of ['merge', 'replace', 'shared']) {
     await test('拒绝有歧义的引用并保持本机数据 ' + mode + error, async () => {

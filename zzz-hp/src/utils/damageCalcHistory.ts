@@ -1,5 +1,5 @@
 import { definitionId } from '@shared/skillFlowArchive.js'
-import { presetDefinitionIssue, schemePresetIndex, inspectSchemeDefinitions, inspectSchemePack, schemeEntryForVersion } from '@shared/schemeValidation.js'
+import { presetDefinitionIssue, privateSkillOwnerIssue, schemePresetIndex, inspectSchemeDefinitions, inspectSchemePack, schemeEntryForVersion } from '@shared/schemeValidation.js'
 import { legacyFormulaBatch, unavailableGroupMembers } from './legacySkillFormulas'
 import { inspectStoredFlows, normalizeStoredFlows } from './skillFlowVariants'
 import { projectLocalSchemesForExchange } from './calculatorSchemeExchangeProjection'
@@ -1599,6 +1599,8 @@ function parseIndexedDbImportPack(
   }
   const parsed = parseImportPackData(filtered, usableGroups, mode)
   if ('error' in parsed) return parsed
+  const dependencyIssue = privateSkillOwnerIssue(incoming.skills, usableGroups)
+  if (dependencyIssue) return { error: emptyImportResult([dependencyIssue + '，未改动本机数据'], mode) }
   return { ...parsed, sourceSchemeCount: entries.length, rejected, original, incomingSkills: incoming.skills, skillMerge }
 }
 
