@@ -216,6 +216,23 @@ try {
     assert.equal(loaded.lines[0].total, 10)
     assert.ok(loaded.lines[1].context)
   })
+  check('空号或缺号的历史片段保存读回后不与自身配对，同招式的健康行仍匹配', () => {
+    for (const key of ['flowEntryId', 'hitId']) {
+      for (const value of ['', '  ', undefined]) {
+        const damaged = structuredClone(before)
+        damaged.snapshot.lines[0].context[key] = value
+        saveSkillFlowDamageRecords([damaged])
+        const [loaded] = loadSkillFlowDamageRecords()
+        assert.equal(loaded.snapshot.lines[0].total, 10)
+        assert.equal(loaded.snapshot.lines[0].context, undefined)
+        const segments = compareSkillFlowDamageRecords(loaded, loaded).skill.find(
+          (row) => row.id === JSON.stringify(['a', 'direct']),
+        ).skill.segments
+        assert.deepEqual(segments.map(({ baseline, comparison }) => [baseline?.index, comparison?.index]),
+          [[0, undefined], [1, 1], [undefined, 0]])
+      }
+    }
+  })
   check('同名同状态但身份不同或重复时保留两侧，避免按数值硬配', () => {
     const unrelated = structuredClone(before)
     unrelated.snapshot.lines[0].context.hitId = 'different'

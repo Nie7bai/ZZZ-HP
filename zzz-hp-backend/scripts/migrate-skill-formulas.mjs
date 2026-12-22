@@ -4,6 +4,7 @@
  * 切换前停写并备份。目标连接必须显式指定，不加载 .env。
  */
 import fs from 'node:fs'
+import { collectSchemeRefs, skillReferenceSourceConflicts } from '../src/shared/skillFlowArchive.js'
 import { readSchemePresets } from '../src/services/schemePresets.js'
 import { inspectSchemeDefinitions, presetDefinitionIssue } from '../src/shared/schemeValidation.js'
 import mysql from 'mysql2/promise'
@@ -70,19 +71,25 @@ export async function planSkillFormulas(db) {
     // 早期表可能只有 dependencies，读取已存在的列并只回写变化的字段。
     const [shared] = await db.query('SELECT * FROM calculator_shared_scheme')
     const dependencies = shared.map(row => typeof row.dependencies === 'string' ? JSON.parse(row.dependencies) : row.dependencies)
-    const presets = await readSchemePresets(db, dependencies)
+    const payloads = shared.map(row => typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload)
+    const presets = await readSchemePresets(db, dependencies, payloads, { historical: true })
     for (const [index, row] of shared.entries()) {
       const deps = dependencies[index]
-      if (!deps) continue
+      const payload = payloads[index]
       const label = 'calculator_shared_scheme/' + row.id
       const normalized = inspectSchemeDefinitions(deps, { allowUnnamedGroups: true })
       const issue = normalized.issue || normalized.skillConflict || presetDefinitionIssue(normalized, presets)
       if (issue) throw new Error(label + ' ' + issue)
       const skills = normalized.customSkills ?? []
+      if (payload) {
+        const refs = collectSchemeRefs([payload], { usedOnly: true })
+        const [conflict] = skillReferenceSourceConflicts(refs, skills, presets.skills, { requireAvailable: true })
+        if (conflict) throw new Error(label + ' ' + conflict.reason)
+      }
+      if (!deps) continue
       const next = convert(skills, professions, label, report)
       if (normalized.customSkills !== deps.customSkills || normalized.skillGroups !== deps.skillGroups ||
           next.some((item, i) => item !== skills[i])) {
-        const payload = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload
         assertSafeUpgradeNumbers(deps, label + '.dependencies')
         assertSafeUpgradeNumbers(payload, label + '.payload')
         const converted = new Map(next.flatMap((skill, i) =>

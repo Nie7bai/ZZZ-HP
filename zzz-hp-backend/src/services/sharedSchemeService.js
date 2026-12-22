@@ -101,8 +101,8 @@ export function sharedSchemeId(folder, name) {
   return `schv1-${hash}`
 }
 
-function publicDependencies(pack, entry) {
-  const referenced = referencedSchemeDependencies(pack, entry)
+function publicDependencies(pack, entry, presets) {
+  const referenced = referencedSchemeDependencies(pack, entry, presets)
   const dependencies = migrateAttributeAnomalyNamingDeep(
     prepareCurrentSkillTargetDocument(referenced, '共用方案依赖'),
   )
@@ -116,13 +116,13 @@ function publicDependencies(pack, entry) {
 
 // 分套存档会复制整份准备列表。判断一条坏依赖是否阻断本套只看本套出手，
 // 不解析已隔离原文，也不要求另一套先通过结构校验。合法的备用准备项仍保留。
-function omitBrokenSharedPreparations(pack, variant) {
+function omitBrokenSharedPreparations(pack, variant, presets) {
   return variant.slots.map(slot => {
     const active = new Set(slot.flow.map(row => row.preparedId))
     const prepared = slot.prepared.filter(item => {
       if (active.has(item.id)) return true
       try {
-        publicDependencies(pack, { slots: [{ prepared: [item], flow: [] }] })
+        publicDependencies(pack, { slots: [{ prepared: [item], flow: [] }] }, presets)
         return true
       } catch {
         return false
@@ -133,7 +133,7 @@ function omitBrokenSharedPreparations(pack, variant) {
 }
 
 // 发布和存量读取共用同一投影。损坏流程只参与管理员追溯，不参与公开依赖校验。
-function inspectSharedPayload(entry, pack, identity) {
+function inspectSharedPayload(entry, pack, identity, presets) {
   const candidate = isPlainObject(entry) ? { id: identity.id, name: identity.name, ...entry } : entry
   const issue = schemeStructureIssue(candidate)
   if (issue) return { reason: issue }
@@ -148,15 +148,14 @@ function inspectSharedPayload(entry, pack, identity) {
       continue
     }
     try {
-      publicDependencies(pack, { slots: variant.slots })
+      publicDependencies(pack, variant, presets)
       variants.push(variant)
     } catch (error) {
-      reason ||= error.message || '流程依赖无效'
-      if (archive.variants.length < 2) continue
-      const projected = omitBrokenSharedPreparations(pack, variant)
+      reason ||= variant.name + ' ' + (error.message || '流程依赖无效')
+      const projected = omitBrokenSharedPreparations(pack, variant, presets)
       if (projected.every((slot, i) => slot.prepared.length === variant.slots[i].prepared.length)) continue
       try {
-        publicDependencies(pack, { slots: projected })
+        publicDependencies(pack, { slots: projected }, presets)
         variants.push({ ...variant, slots: projected })
       } catch {
         // 本套仍依赖损坏的定义，原文只留在追溯记录。
@@ -172,24 +171,28 @@ function inspectSharedPayload(entry, pack, identity) {
       const activeId = variants.find(v => v.id === archive.activeId)?.id ?? variants[0].id
       payload.flowVariants = { activeId, variants }
     }
-    const dependencies = publicDependencies(pack, payload)
+    const dependencies = publicDependencies(pack, payload, presets)
     return { payload, dependencies, reason: reason ? readString('部分流程已隔离：' + reason, 500) : '' }
   } catch (error) {
     return { reason: readString(error.message, 500) || '方案或依赖校验失败' }
   }
 }
 
-function storedDependencies(row) {
-  return parseJson(row.dependencies_json ?? row.dependencies, row.dependencies_json ?? row.dependencies)
+async function inspectStoredSchemes(db, rows) {
+  const originals = rows.map(row => {
+    const payload = row.payload_json ?? row.payload
+    const dependencies = row.dependencies_json ?? row.dependencies
+    return { row, raw: parseJson(payload, payload), originalDependencies: parseJson(dependencies, dependencies) }
+  })
+  const presets = await readSchemePresets(db, originals.map(s => s.originalDependencies), originals.map(s => s.raw))
+  return originals.map(original => ({ ...original, ...inspectStoredScheme(original, presets) }))
 }
 
-function inspectStoredScheme(row, presets) {
-  const raw = parseJson(row.payload_json ?? row.payload, row.payload_json ?? row.payload)
-  const originalDependencies = storedDependencies(row)
+function inspectStoredScheme({ row, raw, originalDependencies }, presets) {
   const definitions = inspectSchemeDefinitions(originalDependencies)
   const reason = definitions.issue || presetDefinitionIssue(definitions, presets)
-  if (reason) return { reason, raw, originalDependencies }
-  return { ...inspectSharedPayload(raw, definitions, row), raw, originalDependencies }
+  if (reason) return { reason }
+  return inspectSharedPayload(raw, definitions, row, presets)
 }
 
 function archivedScheme(sourceKey, raw, dependencies, reason) {
@@ -199,7 +202,7 @@ function archivedScheme(sourceKey, raw, dependencies, reason) {
 }
 
 /** 只处理可解析的方案包；逐条校验，不把损坏条目交给发布路径。 */
-export function buildSharedSchemeRows(rawPack) {
+function checkSharedSchemePack(rawPack) {
   const definitions = inspectSchemePack(rawPack)
   if (definitions.issue) throw invalid(definitions.issue)
   if (rawPack.type !== 'zzz-hp-schemes' || !isPlainObject(rawPack.schemes)) {
@@ -212,6 +215,14 @@ export function buildSharedSchemeRows(rawPack) {
     throw invalid('方案包过大（上限 8MB）')
   }
 
+  return { rawPack, definitions, entries }
+}
+
+export function buildSharedSchemeRows(rawPack) {
+  return projectSharedSchemeRows(checkSharedSchemePack(rawPack))
+}
+
+function projectSharedSchemeRows({ rawPack, definitions, entries }, presets) {
   const usedIds = new Set()
   const rows = []
   const quarantined = []
@@ -226,7 +237,7 @@ export function buildSharedSchemeRows(rawPack) {
       return
     }
     const candidate = schemeEntryForVersion(original, rawPack.version)
-    const { payload: entry, dependencies, reason } = inspectSharedPayload(candidate, definitions, { id: key, name })
+    const { payload: entry, dependencies, reason } = inspectSharedPayload(candidate, definitions, { id: key, name }, presets)
     if (reason) preserve(reason)
     if (!entry) return
     const folder = normalizeFolder(entry.folder)
@@ -335,9 +346,7 @@ async function protectStoredSchemes(conn, ids, deleting = false) {
            CAST(dependencies AS CHAR CHARACTER SET utf8mb4) AS dependencies_json
     FROM ${TABLE}${where} FOR UPDATE
   `, ids ?? [])
-  const presets = await readSchemePresets(conn, existing.map(storedDependencies))
-  for (const row of existing) {
-    const { raw, originalDependencies, reason, payload } = inspectStoredScheme(row, presets)
+  for (const { row, raw, originalDependencies, reason, payload } of await inspectStoredSchemes(conn, existing)) {
     if (deleting && !payload) throw invalid('损坏方案只读，请导出追溯文件')
     if (!reason) continue
     const entry = archivedScheme(row.id, raw, originalDependencies, reason)
@@ -348,15 +357,16 @@ async function protectStoredSchemes(conn, ids, deleting = false) {
 
 export async function importSharedSchemes(pack, options = {}) {
   const mode = options.mode === 'replace' ? 'replace' : 'merge'
-  const { rows, skipped, quarantined } = buildSharedSchemeRows(pack)
+  const checked = checkSharedSchemePack(pack)
   await ensureTable()
-  if (quarantined.length || rows.length) await ensureRecoveryTable()
+  await ensureRecoveryTable()
 
-  await runSharedSchemeWrite(async conn => {
+  return runSharedSchemeWrite(async conn => {
+    const presets = await readSchemePresets(conn, [pack], pack.schemes)
+    const conflict = presetDefinitionIssue(checked.definitions, presets)
+    if (conflict) throw invalid(conflict)
+    const { rows, skipped, quarantined } = projectSharedSchemeRows(checked, presets)
     if (rows.length) {
-      const presets = await readSchemePresets(conn, [pack])
-      const conflict = presetDefinitionIssue(pack, presets)
-      if (conflict) throw invalid(conflict)
       // 合并只锁定本次会覆盖的旧行，替换则检查整库；旧坏行须先留档。
       const ids = rows.map((row) => row.id).sort()
       await protectStoredSchemes(conn, mode === 'merge' ? ids : null)
@@ -386,13 +396,12 @@ export async function importSharedSchemes(pack, options = {}) {
       )
     }
     for (const item of quarantined) await writeRecoveryRow(conn, item)
+    return {
+      mode, imported: rows.length, skipped, ids: rows.map((row) => row.id),
+      quarantined: quarantined.length,
+      replaced: mode === 'replace' && rows.length > 0,
+    }
   })
-
-  return {
-    mode, imported: rows.length, skipped, ids: rows.map((row) => row.id),
-    quarantined: quarantined.length,
-    replaced: mode === 'replace' && rows.length > 0,
-  }
 }
 
 async function readSharedRows(enabledOnly) {
@@ -408,9 +417,8 @@ async function readSharedRows(enabledOnly) {
 
 export async function listSharedSchemes(options = {}) {
   const rows = await readSharedRows(options.enabledOnly !== false)
-  const presets = await readSchemePresets(pool, rows.map(storedDependencies))
-  return rows.flatMap(row => {
-    const { payload, dependencies } = inspectStoredScheme(row, presets)
+  const inspected = await inspectStoredSchemes(pool, rows)
+  return inspected.flatMap(({ row, payload, dependencies }) => {
     if (!payload) return []
     const item = mapRow(row)
     if (options.includePayload !== false) {
@@ -432,7 +440,7 @@ function publishedRecoverySummary(row, reason) {
 
 export async function listAdminSharedSchemes() {
   const rows = await readSharedRows(false)
-  const presets = await readSchemePresets(pool, rows.map(storedDependencies))
+  const inspected = await inspectStoredSchemes(pool, rows)
   await ensureRecoveryTable()
   const [archived] = await pool.query(
     `SELECT id, source_key, name, reason, first_seen_at FROM ${RECOVERY_TABLE}
@@ -440,8 +448,7 @@ export async function listAdminSharedSchemes() {
   )
   const schemes = []
   const quarantined = []
-  for (const row of rows) {
-    const { payload, reason } = inspectStoredScheme(row, presets)
+  for (const { row, payload, reason } of inspected) {
     if (payload) schemes.push(mapRow(row))
     if (reason) quarantined.push(publishedRecoverySummary(row, reason))
   }
@@ -460,9 +467,10 @@ export async function readSharedSchemeRecovery(id) {
        FROM ${TABLE} WHERE id = ? LIMIT 1`, [key.slice('existing:'.length)],
     )
     if (!row) return null
-    const summary = publishedRecoverySummary(row, inspectStoredScheme(row, await readSchemePresets(pool, [storedDependencies(row)])).reason)
+    const [{ reason, raw }] = await inspectStoredSchemes(pool, [row])
+    const summary = publishedRecoverySummary(row, reason)
     if (!summary) return null
-    entry = { ...summary, raw: parseJson(row.payload_json, row.payload_json), dependencies: parseJson(row.dependencies_json, null) }
+    entry = { ...summary, raw, dependencies: parseJson(row.dependencies_json, null) }
   } else {
     if (!/^[a-f0-9]{64}$/.test(key)) return null
     await ensureRecoveryTable()
@@ -481,8 +489,8 @@ export async function readSharedSchemeRecovery(id) {
 async function assertWritableSharedScheme(key) {
   const [[existing]] = await pool.query(`SELECT id, name, payload, dependencies FROM ${TABLE} WHERE id = ? LIMIT 1`, [key])
   if (!existing) return false
-  const presets = await readSchemePresets(pool, [storedDependencies(existing)])
-  if (!inspectStoredScheme(existing, presets).payload) throw invalid('损坏方案只读，请导出追溯文件')
+  const [inspected] = await inspectStoredSchemes(pool, [existing])
+  if (!inspected.payload) throw invalid('损坏方案只读，请导出追溯文件')
   return true
 }
 

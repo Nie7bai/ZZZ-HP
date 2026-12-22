@@ -68,7 +68,7 @@ import {
   registerSkillNameLookup,
 } from '@/utils/buffEffect'
 import { invalidateBuffCatalogCache } from '@/utils/panelBuffCalc'
-import { presetDefinitionConflicts, schemePresetIndex } from '@shared/schemeValidation.js'
+import { presetDefinitionConflicts, privateSkillOwnerConflicts, schemePresetIndex } from '@shared/schemeValidation.js'
 import { getDefaultCalculatorStorage, type CalculatorStorageChanges } from '@/utils/calculatorStorage'
 import {
   checkCalculatorStorage,
@@ -436,14 +436,19 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   const localArchiveLegacyKeys = ref<CalculatorLegacyStorageKey[]>([])
   // 预设和个人库可按任意顺序到达。合并前与已落盘数据使用同一套判断。
   const presets = computed(() => schemePresetIndex(presetSkills.value, presetSkillGroups.value))
-  const conflicts = computed(() => presetDefinitionConflicts({
-    customSkills: customSkills.value, skillGroups: customSkillGroups.value,
-  }, presets.value))
+  const conflicts = computed(() => {
+    const catalog = { customSkills: customSkills.value, skillGroups: customSkillGroups.value }
+    const conflicts = presetDefinitionConflicts(catalog, presets.value)
+    const ownership = privateSkillOwnerConflicts(catalog.customSkills, catalog.skillGroups, presets.value.groups)
+    for (const id of ownership.skills.keys()) conflicts.skills.add(id)
+    for (const id of ownership.groups.keys()) conflicts.groups.add(id)
+    return { ...conflicts, issue: [conflicts.issue, ownership.issue].filter(Boolean).join('。') }
+  })
   const localArchiveConflict = computed(() => conflicts.value.issue)
   const localArchiveReady = computed(() => localArchiveStatus.value === 'ready')
   const skillGroups = computed(() => [
     ...presetSkillGroups.value.filter(group => !conflicts.value.groups.has(group.id)),
-    ...customSkillGroups.value.filter(group => !presets.value.groups.has(group.id)),
+    ...customSkillGroups.value.filter(group => !presets.value.groups.has(group.id) && !conflicts.value.groups.has(group.id)),
   ])
 
   let loadPromise: Promise<void> | null = null
@@ -933,12 +938,40 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     )
   }
 
+  type CatalogSnapshot = Awaited<ReturnType<typeof readCustomCatalogFromIndexedDb>>
+  type CatalogChange = Pick<CalculatorStorageChanges, 'customSkills' | 'customGroups' | 'quarantine'>
+
+  function validateCatalogChange(previous: CatalogSnapshot, changes: CatalogChange) {
+    function updated<T extends { id: string }>(rows: T[], edits?: { put?: T[]; delete?: string[] }) {
+      const next = new Map(rows.map(row => [row.id, row]))
+      for (const id of edits?.delete ?? []) next.delete(id)
+      for (const item of edits?.put ?? []) next.set(item.id, item)
+      return [...next.values()]
+    }
+    const skills = updated(previous.customSkills, changes.customSkills)
+    const groups = updated(previous.customGroups, changes.customGroups)
+    const before = privateSkillOwnerConflicts(previous.customSkills, previous.customGroups, presets.value.groups)
+    const after = privateSkillOwnerConflicts(skills, groups, presets.value.groups)
+    for (const skill of skills) {
+      const prior = before.skills.get(skill.id)
+      const current = after.skills.get(skill.id)
+      if (prior !== current || (prior && changes.customSkills?.put?.some(item => item.id === skill.id))) {
+        throw new Error(current || prior)
+      }
+    }
+    for (const [id, reason] of after.groups) {
+      if (!before.groups.has(id) || changes.customGroups?.put?.some(item => item.id === id)) throw new Error(reason)
+    }
+  }
+
   async function commitCustomCatalog(
-    changes: Pick<CalculatorStorageChanges, 'customSkills' | 'customGroups' | 'quarantine'>,
-    expectedCustomCatalogRevision: number,
+    changes: CatalogChange,
+    previous: CatalogSnapshot,
     committedDeletion?: { customSkills: Skill[]; customGroups: SkillGroup[] },
   ): Promise<void> {
     const storage = getDefaultCalculatorStorage()
+    validateCatalogChange(previous, changes)
+    const expectedCustomCatalogRevision = previous.customCatalogRevision
     const expected = { customCatalogRevision: expectedCustomCatalogRevision }
     await storage.commitCustomCatalogV4({ ...changes, expected })
     // 事务成功后才让进行中的只读刷新失效；失败的并发尝试不能使已提交删除的读回失效。
@@ -970,7 +1003,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     }
     await commitCustomCatalog(
       { customGroups: { put: [toPlainStorageRecord(normalized)] } },
-      latest.customCatalogRevision,
+      latest,
     )
     return normalized
   }
@@ -985,7 +1018,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
         customSkills: removedSkillIds.length ? { delete: removedSkillIds } : undefined,
         customGroups: { delete: [id] },
       },
-      latest.customCatalogRevision,
+      latest,
       {
         customSkills: latest.customSkills.filter(item => item.ownerGroupId !== id),
         customGroups: latest.customGroups.filter(item => item.id !== id),
@@ -1005,7 +1038,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     )
     await commitCustomCatalog(
       { customSkills: { put: [toPlainStorageRecord(normalized)] } },
-      latest.customCatalogRevision,
+      latest,
     )
     return normalized
   }
@@ -1014,7 +1047,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     const latest = await readCustomCatalogFromIndexedDb()
     await commitCustomCatalog(
       { customSkills: { delete: [id] } },
-      latest.customCatalogRevision,
+      latest,
     )
   }
 
@@ -1052,7 +1085,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
           ? { customGroups: { put: [toPlainStorageRecord(committedGroup)] } }
           : {}),
       },
-      latest.customCatalogRevision,
+      latest,
     )
     return normalized
   }
@@ -1078,7 +1111,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
           ? { customGroups: { put: [toPlainStorageRecord(committedGroup)] } }
           : {}),
       },
-      latest.customCatalogRevision,
+      latest,
     )
   }
   async function reloadCustomSkillsFromStorage(): Promise<void> {

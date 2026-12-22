@@ -1,6 +1,6 @@
 import { createLegacyFlowFormulaCheck, migrateSkillFormula } from '@shared/skillFormulaMigration.js'
 import type { SchemeFlowStorage } from '@/types/damageCalcHistory'
-import { inspectSchemeDefinitions } from '@shared/schemeValidation.js'
+import { inspectStoredSchemeDefinitions, privateSkillOwnerConflicts } from '@shared/schemeValidation.js'
 import { definitionId } from '@shared/skillFlowArchive.js'
 import { inheritMissingDraftFlows } from './skillFlowVariants'
 import { makeQuarantineRecord, summarizeQuarantine, isSchemeRecord } from './schemeQuarantine'
@@ -11,6 +11,14 @@ export function unavailableGroupMembers(group: { members?: unknown }, invalid: R
   if (!Array.isArray(group.members)) return []
   return group.members.map(member => definitionId(member?.skillId))
     .filter(id => invalid.has(id) || (available && !available.has(id)))
+}
+
+export function groupRecoveryIssues(group: { id: string; members?: unknown }, invalid: ReadonlyMap<string, string>,
+  ownershipIssues: ReadonlyMap<string, string>) {
+  const issues = unavailableGroupMembers(group, invalid)
+  const unauthorized = ownershipIssues.get(group.id)
+  if (unauthorized) issues.push(unauthorized)
+  return issues
 }
 
 // T40 切换时的职业快照，仅用于历史定义。不依赖当前页面是否已加载角色。
@@ -28,19 +36,29 @@ export function convertOldSkill(raw: Record<string, unknown>) {
   return migrateSkillFormula(raw, professions) as Record<string, unknown>
 }
 
-export function legacyFormulaBatch(raw: unknown, groups: unknown, originals?: { customSkills?: unknown; skillGroups?: unknown }) {
+export function legacyFormulaBatch(raw: unknown, groups: unknown, originals?: { customSkills?: unknown; skillGroups?: unknown },
+  { upgradeFormulas = true } = {}) {
   const invalid = new Map<string, string>()
   const converted = new Map<string, string>()
-  const records = (Array.isArray(raw) ? raw : []).map((skill: unknown) => {
+  const skills: unknown[] = Array.isArray(raw) ? raw : []
+  const records = skills.map((skill: unknown) => {
     if (!isSchemeRecord(skill) || !definitionId(skill.id)) return { value: skill }
     try {
-      const next = convertOldSkill(skill)
+      const next = upgradeFormulas ? convertOldSkill(skill) : skill
       if (next !== skill) converted.set(definitionId(skill.id), String(next.damageType))
       return { value: next }
     } catch (error) {
       invalid.set(definitionId(skill.id), String(error))
       return { error: String(error) }
     }
+  })
+  const usableGroups = (Array.isArray(groups) ? groups : []).filter(group =>
+    isSchemeRecord(group) && !unavailableGroupMembers(group, invalid).length)
+  const ownership = privateSkillOwnerConflicts(skills.filter(isSchemeRecord), usableGroups)
+  for (const [id, reason] of ownership.skills) if (!invalid.has(id)) invalid.set(id, reason)
+  skills.forEach((skill, index) => {
+    const reason = isSchemeRecord(skill) && invalid.get(definitionId(skill.id))
+    if (reason) records[index] = { error: reason }
   })
   const valid = records.flatMap(record => 'value' in record ? [record.value] : [])
   const check = createLegacyFlowFormulaCheck({
@@ -58,7 +76,7 @@ export function legacyFormulaBatch(raw: unknown, groups: unknown, originals?: { 
     if (result !== effective || (source && effective !== draft && upgrade(source, '方案') !== source)) return result
     return draft
   }
-  return { records, valid, invalid, upgrade, upgradeDraft }
+  return { records, valid, invalid, ownership, upgrade, upgradeDraft }
 }
 
 export function quarantineUnavailableGroup(id: string, unavailable: string[], raw: unknown, customSkills: unknown[]) {
@@ -74,9 +92,10 @@ export async function upgradeBrowserFormulas(tx: IDBTransaction, upgradeFormulas
     req.onerror = () => reject(req.error)
   })
   const [skills, groups] = await Promise.all([all('customSkills'), all('customGroups')])
-  const definitions = inspectSchemeDefinitions({ customSkills: skills, skillGroups: groups }, { allowUnnamedGroups: true })
+  const definitions = inspectStoredSchemeDefinitions({ customSkills: skills, skillGroups: groups }, { allowUnnamedGroups: true })
   if (definitions.issue || definitions.skillConflict) throw new Error(definitions.issue || definitions.skillConflict)
-  const batch = upgradeFormulas ? legacyFormulaBatch(definitions.customSkills, definitions.skillGroups, { customSkills: skills, skillGroups: groups }) : undefined
+  const batch = legacyFormulaBatch(definitions.customSkills, definitions.skillGroups,
+    { customSkills: skills, skillGroups: groups }, { upgradeFormulas })
   const archive = (record: ReturnType<typeof makeQuarantineRecord>) => {
     tx.objectStore('schemeQuarantine').add(record)
     tx.objectStore('schemeQuarantineList').add(summarizeQuarantine(record))
@@ -90,7 +109,7 @@ export async function upgradeBrowserFormulas(tx: IDBTransaction, upgradeFormulas
   removeOldKeys('customGroups', groups)
   for (const group of definitions.skillGroups) {
     const original = groups[definitions.originalGroupIndices.get(group.id)]!
-    const unavailable = batch ? unavailableGroupMembers(group, batch.invalid) : []
+    const unavailable = groupRecoveryIssues(group, batch.invalid, batch.ownership.groups)
     if (unavailable.length) {
       archive(quarantineUnavailableGroup('t40-group:' + group.id, unavailable, original, skills))
       tx.objectStore('customGroups').delete(group.id)
@@ -99,7 +118,7 @@ export async function upgradeBrowserFormulas(tx: IDBTransaction, upgradeFormulas
   for (const [position, skill] of definitions.customSkills.entries()) {
     const index = definitions.originalSkillIndices.get(skill.id)
     const original = skills[index]!
-    const result = batch?.records[position]
+    const result = batch.records[position]
     if (result?.error) {
       archive(makeQuarantineRecord({ id: 't40:' + original.id, sourceKey: result.error, source: 'storage',
         reason: 'invalid-record', raw: original }))
@@ -109,10 +128,10 @@ export async function upgradeBrowserFormulas(tx: IDBTransaction, upgradeFormulas
       tx.objectStore('customSkills').put({ ...converted, id: skill.id })
     }
   }
-  if (!batch) return
+  if (!upgradeFormulas && !batch.invalid.size) return
   const [schemes, draft, meta] = await Promise.all([all('schemes'), all('draft'), all('meta')])
   function cleanPanel(value: Record<string, unknown>) {
-    if (isSchemeRecord(value.panelState)) delete value.panelState.baseDamageSource
+    if (upgradeFormulas && isSchemeRecord(value.panelState)) delete value.panelState.baseDamageSource
   }
   const bodyRecord = draft.find(row => row.part === 'body')
   if (bodyRecord && isSchemeRecord(bodyRecord.body)) {

@@ -969,6 +969,8 @@ function prepareReplacedStore(
   const groups = input.hasGroups
     ? groupsForCustomStore(input.incomingGroups, input.presetGroupIds)
     : input.readLocalGroups()
+  const ownerIssue = privateSkillOwnerIssue(skills, groups, input.presetGroupIds)
+  if (ownerIssue) return { error: emptyImportResult([ownerIssue], 'replace') }
   const store = input.store
   ensureOrders(store)
   store.version = SCHEME_STORE_VERSION
@@ -1167,6 +1169,8 @@ function prepareMergedCatalog(
     }
     throw error
   }
+  const ownerIssue = privateSkillOwnerIssue(skills, groupMerge.groups, input.presetGroupIds)
+  if (ownerIssue) return { error: emptyImportResult([ownerIssue], 'merge') }
   const cleanedSchemes: Record<string, DamageCalcHistoryEntry> = {}
   for (const [key, entry] of Object.entries(input.incomingSchemes)) {
     if (!entry || typeof entry !== 'object') {
@@ -1500,6 +1504,7 @@ function parseIndexedDbImportPack(
   const presets = schemePresetIndex(presetSkills, presetGroups)
   const formatError = definitions.issue || definitions.skillConflict || presetDefinitionIssue(definitions, presets)
     || (mode === 'merge' && presetDefinitionIssue({ customSkills: snapshot.customSkills, skillGroups: snapshot.customGroups }, presets))
+    || (mode === 'merge' && privateSkillOwnerIssue(snapshot.customSkills, snapshot.customGroups, presets.groups))
   if (formatError) return { error: emptyImportResult([formatError + '，未改动本机数据'], mode) }
   if (!legacy && !modern) {
     return { error: emptyImportResult(['文件缺少有效的方案列表，未改动本机数据'], mode) }
@@ -1508,6 +1513,7 @@ function parseIndexedDbImportPack(
   const supplied = parseSkillGroupList(migrateAttributeAnomalyNamingDeep(definitions.skillGroups))
   if (!supplied) return { error: emptyImportResult(['技能组数据格式错误，未改动本机数据'], mode) }
   const formulas = legacyFormulaBatch(migrateAttributeAnomalyNamingDeep(definitions.customSkills), supplied, original)
+  if (formulas.ownership.issue) return { error: emptyImportResult([formulas.ownership.issue], mode) }
   const incoming = readImportedSkills(Array.isArray(original.customSkills) ? formulas.valid : original.customSkills)
   if ('error' in incoming) return { error: emptyImportResult([incoming.error], mode) }
   const skillMerge = mode === 'merge' ? mergeCustomSkills(snapshot.customSkills, incoming.skills, presets.skills) : undefined
@@ -1566,8 +1572,17 @@ function parseIndexedDbImportPack(
   }
   const parsed = parseImportPackData(filtered, usableGroups, mode)
   if ('error' in parsed) return parsed
-  const dependencyIssue = privateSkillOwnerIssue(incoming.skills, usableGroups)
-    || skillReferenceSourceConflicts(collectSchemeRefs(parsed.schemes), skillMerge?.skills ?? incoming.skills, presets.skills)[0]?.reason
+  const refs = collectSchemeRefs(parsed.schemes)
+  if (skillMerge) {
+    const suppliedIds = new Set(incoming.skills.map(skill => skill.id))
+    for (const skill of snapshot.customSkills) {
+      if (!skill.ownerGroupId || suppliedIds.has(skill.id) || !refs.skillIds.has(skill.id)) continue
+      const where = refs.usedSkills.get(skill.id) ?? '方案准备项或增益'
+      return { error: emptyImportResult([`${where} 缺少私有招式 ${skill.id} 的原始定义，不能借用本机同号招式`], mode) }
+    }
+  }
+  const dependencyIssue = privateSkillOwnerIssue(incoming.skills, usableGroups, presets.groups)
+    || skillReferenceSourceConflicts(refs, skillMerge?.skills ?? incoming.skills, presets.skills)[0]?.reason
   if (dependencyIssue) return { error: emptyImportResult([dependencyIssue + '，未改动本机数据'], mode) }
   return { ...parsed, sourceSchemeCount: entries.length, rejected, original, incomingSkills: incoming.skills, skillMerge }
 }

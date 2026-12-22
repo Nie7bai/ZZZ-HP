@@ -518,7 +518,7 @@ test('共用方案发布、存量读取和数据库预检都拒绝预设同号�
 
 test('随包组与实际预设逐段比对，等价可用、次数不同不得覆盖', async t => {
   const preset = { id: 'g', name: '预设', members: JSON.stringify([{ skillId: 'a', count: 0 }]) }
-  const { seed } = fakeDb(t, { legacyBad: false, presetGroups: [preset] })
+  const { seed } = fakeDb(t, { legacyBad: false, presetGroups: [preset], presetSkills: [{ id: 'a' }] })
   const payload = { ...good('预设'), slots: [{ ...singleSlot(), prepared: [{ id: 'p', skillId: 'a' }, { id: 'old', skillGroupId: 'g' }] }] }
   const withCount = count => ({ skillGroups: [{ ...preset, members: [{ skillId: 'a', count }] }] })
   seed('same', payload, withCount(0))
@@ -529,3 +529,80 @@ test('随包组与实际预设逐段比对，等价可用、次数不同不得�
   await assert.rejects(importSharedSchemes({ ...pack({ payload }), ...withCount(1) }, { mode: 'replace' }), /预设技能组.*g/)
   assert.ok((await listSharedSchemes()).some(s => s.id === 'same'))
 })
+
+for (const invalid of [{ id: 'g' }, ['g'], false, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+  test('不能在定义折叠时抹掉损坏的所属组 ' + JSON.stringify(invalid), () => {
+    const bad = { ...bSkill, ownerGroupId: invalid }
+    for (const rows of [[bad], [bad, bSkill], [bSkill, bad]]) {
+      const data = structuredClone(rows)
+      assert.match(inspectSchemeDefinitions({ customSkills: data }).issue, /私有招式.*skill-b/)
+      assert.deepEqual(data, rows)
+    }
+  })
+}
+
+const presetId = 'sk-yixuan-nk-1371010-main'
+for (const [id, source, supplied] of [[presetId, 'custom', false], ['own', 'preset', true], ['lost', 'preset', false]]) {
+  const label = source + '/' + id
+  const presetSkills = id === presetId ? [{ id, damageType: 'normal' }] : []
+  const deps = { customSkills: supplied ? [{ ...bSkill, id }] : [], skillGroups: [] }
+  const slot = { ...singleSlot(), prepared: [{ id: 'p', skillId: id, skillSource: source }] }
+  const mixed = mixedEntry({ ...brokenFlow, slots: [slot] })
+  const row = { ...good('单套'), slots: [slot] }
+
+  for (const existing of [false, true]) {
+    test((existing ? '存量读取' : '新发布') + '在裁剪前检查实际引用的招式来源 ' + label, async t => {
+      const { seed } = fakeDb(t, { legacyBad: false, presetSkills })
+      if (existing) seed('stored', mixed, deps)
+      else {
+        const result = await importSharedSchemes({ ...pack({ mixed }), ...deps })
+        assert.equal(result.imported, 1)
+      }
+      const exposed = (await listSharedSchemes()).find(item => item.name === '混合')
+      assert.equal(exposed.payload.flowVariants.activeId, 'ok')
+      assert.deepEqual(exposed.payload.flowVariants.variants.map(item => item.id), ['ok'])
+      const [archived] = (await listAdminSharedSchemes()).quarantined
+      assert.ok(archived.reason.includes(id), archived.reason)
+      const [original] = (await readSharedSchemeRecovery(archived.id)).entries
+      assert.deepEqual(original.raw, mixed)
+      assert.deepEqual(original.dependencies.customSkills, deps.customSkills)
+    })
+  }
+
+  test('错误来源单套不得清空原库 ' + label, async t => {
+    fakeDb(t, { legacyBad: false, presetSkills })
+    const result = await importSharedSchemes({ ...pack({ row }), ...deps }, { mode: 'replace' })
+    assert.equal(result.imported, 0)
+    assert.deepEqual((await listSharedSchemes()).map(item => item.name), ['旧正常'])
+  })
+
+  test('倍率不变时数据库预检也应检查正文实际使用的来源 ' + label, async () => {
+    const { planSkillFormulas } = await import('./migrate-skill-formulas.mjs')
+    const db = { query: async sql => {
+      assert.match(sql, /^(SELECT|SHOW)/)
+      if (sql.includes('information_schema.tables')) return [[{ TABLE_NAME: 'calculator_shared_scheme' }]]
+      if (sql.startsWith('SHOW COLUMNS')) return [[{ Default: 'normal' }]]
+      if (sql.includes('FROM calculator_skills')) return [presetSkills]
+      if (sql.includes('FROM calculator_shared_scheme')) return [[{ id: 'sample', dependencies: supplied ? deps : null, payload: JSON.stringify(mixed) }]]
+      return [[]]
+    } }
+    await assert.rejects(planSkillFormulas(db), new RegExp('sample.*' + id))
+  })
+}
+
+for (const [reason, prepared] of [['找不到准备项', []], ['准备项缺少招式', [{ id: 'p' }]]]) {
+  for (const existing of [false, true]) {
+    test((existing ? '存量读取' : '新发布') + '仅隔离出招' + reason + '的流程', async t => {
+      const { seed } = fakeDb(t, { legacyBad: false })
+      const mixed = mixedEntry({ ...brokenFlow, slots: [{ ...singleSlot(), prepared }] })
+      if (existing) seed('stored', mixed, {})
+      else await importSharedSchemes(pack({ mixed }))
+      const row = (await listSharedSchemes()).find(item => item.name === mixed.name)
+      assert.deepEqual(row.payload.flowVariants.variants.map(item => item.id), ['ok'])
+      assert.equal(row.payload.flowVariants.activeId, 'ok')
+      const [record] = (await listAdminSharedSchemes()).quarantined
+      assert.match(record.reason, /准备项.*p/)
+      assert.deepEqual((await readSharedSchemeRecovery(record.id)).entries[0].raw, mixed)
+    })
+  }
+}

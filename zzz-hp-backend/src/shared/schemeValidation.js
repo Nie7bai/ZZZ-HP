@@ -1,4 +1,4 @@
-import { normalizePersonalSkill, personalSkillFingerprint, readOptionalCloneFields, stableJson } from './personalSkill.js'
+import { invalidPrivateOwner, normalizePersonalSkill, personalSkillFingerprint, readOptionalCloneFields, stableJson } from './personalSkill.js'
 import { findRetiredSkillField } from './skillTargets.js'
 import { definitionId, groupMemberCount, groupMemberSkillId, isLegacyGroupPreparation, normalizeSchemeDefinitions } from './skillFlowArchive.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
@@ -122,14 +122,41 @@ export function presetDefinitionIssue(definitions, presets) {
   return presetDefinitionConflicts(definitions, presets).issue
 }
 
-/** 只能由本次实际携带的定义证明私有归属，不能借用接收方的同号组。 */
-export function privateSkillOwnerIssue(customSkills, skillGroups) {
-  const owners = new Set(skillGroups.map(group => definitionId(group.id)))
+const invalidOwnerIssue = skill => `私有招式 ${skill.id} 所属技能组编号无效，请核对原文件`
+
+/** 只在同一来源的目录内核对。已被过滤的组与同号预设均不能证明归属。 */
+export function privateSkillOwnerConflicts(customSkills, skillGroups, presetGroups) {
+  const skills = new Map()
+  const groups = new Map()
+  const owners = new Map()
   for (const skill of customSkills) {
+    const id = definitionId(skill.id)
+    if (invalidPrivateOwner(skill.ownerGroupId)) skills.set(id, invalidOwnerIssue(skill))
     const owner = definitionId(skill.ownerGroupId)
-    if (owner && !owners.has(owner)) return `私有招式 ${skill.id} 缺少所属技能组 ${owner} 的定义，请核对原文件`
+    if (owner) owners.set(id, owner)
   }
-  return ''
+  const available = new Set()
+  for (const group of skillGroups) {
+    const id = definitionId(group.id)
+    if (presetGroups?.has(id)) continue
+    for (const member of group.members ?? []) {
+      const skill = definitionId(member.skillId)
+      const owner = owners.get(skill)
+      if (skills.has(skill) || (owner && owner !== id)) {
+        groups.set(id, skills.get(skill) || `私有招式 ${skill} 属于技能组 ${owner}，不能挂到 ${id}`)
+        break
+      }
+    }
+    if (!groups.has(id)) available.add(id)
+  }
+  for (const [id, owner] of owners) {
+    if (!available.has(owner)) skills.set(id, `私有招式 ${id} 缺少所属技能组 ${owner} 的定义，请核对原文件`)
+  }
+  return { skills, groups, issue: groups.values().next().value || skills.values().next().value || '' }
+}
+
+export function privateSkillOwnerIssue(customSkills, skillGroups, presetGroups) {
+  return privateSkillOwnerConflicts(customSkills, skillGroups, presetGroups).issue
 }
 
 function invalidDefinitions(issue) {
@@ -137,7 +164,16 @@ function invalidDefinitions(issue) {
     originalGroupIndices: new Map(), originalSkillIndices: new Map() }
 }
 
-export function inspectSchemeDefinitions(data, { allowUnnamedGroups = false } = {}) {
+export function inspectSchemeDefinitions(data, options = {}) {
+  if (Array.isArray(data?.customSkills)) {
+    const invalid = data.customSkills.find(skill => invalidPrivateOwner(skill?.ownerGroupId))
+    if (invalid) return invalidDefinitions(invalidOwnerIssue(invalid))
+  }
+  return inspectStoredSchemeDefinitions(data, options)
+}
+
+/** 本机旧库先排除结构与同号冲突，再由 legacyFormulaBatch 按条隔离错误归属。 */
+export function inspectStoredSchemeDefinitions(data, { allowUnnamedGroups = false } = {}) {
   const issue = schemeDependenciesIssue(data, allowUnnamedGroups)
   if (issue) return invalidDefinitions(issue)
   const normalized = normalizeSchemeDefinitions(data)

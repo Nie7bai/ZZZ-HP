@@ -168,6 +168,39 @@ try {
   assert.deepEqual(isolatedGroups, [], '跨文件缺失和无效招式都不能留下悬空组')
   const [aReport] = JSON.parse(readFileSync(linked.report, 'utf8')).results
   assert.deepEqual(aReport.failed.filter(record => record.field === 'skillGroups').map(r => r.id).sort(), ['group', 'orphan'])
+  for (const [donor, target, groupPresent] of [['a', 'b', true], ['b', 'a', true], ['c', 'a', false]]) {
+    const folder = join(input, 'private-' + donor)
+    mkdirSync(folder)
+    const own = { ...skill, ownerGroupId: group.id, baseMult: 999 }
+    const sourcePack = file({ first }, [own], groupPresent ? [group] : [])
+    const targetPack = file({ first, healthy: { ...first, id: 'healthy', name: '独立', slots: [] } }, [],
+      [{ ...group, name: '同号的另一组' }])
+    for (const [key, pack] of [[target, targetPack], [donor, sourcePack]]) {
+      writeFileSync(join(folder, key + '.json'), JSON.stringify(pack))
+    }
+    const run = await upgradeSchemeFolder({ input: folder, out: join(folder, 'out') })
+    const results = JSON.parse(readFileSync(run.report, 'utf8')).results
+    const report = results.find(item => item.file === target + '.json')
+    assert.deepEqual(report.converted.map(row => row.key), ['healthy'])
+    assert.match(JSON.stringify(report.failed.find(row => row.key === 'first')), /old/)
+    const from = results.find(item => item.file === donor + '.json')
+    assert.equal(from.converted.length, groupPresent ? 1 : 0)
+  }
+
+  for (const firstIsPrivate of [false, true]) {
+    const folder = join(input, 'mixed-private-' + firstIsPrivate)
+    mkdirSync(folder)
+    const donors = [file({ first }, [skill]), file({ first }, [{ ...skill, ownerGroupId: group.id }], [group])]
+    if (firstIsPrivate) donors.reverse()
+    for (const [i, data] of [...donors, file({ first })].entries()) {
+      writeFileSync(join(folder, i + '.json'), JSON.stringify(data))
+    }
+    const run = await upgradeSchemeFolder({ input: folder, out: join(folder, 'out') })
+    const target = JSON.parse(readFileSync(run.report, 'utf8')).results.find(r => r.file === '2.json')
+    assert.equal(target.converted.length, 0)
+    assert.match(target.failed.find(row => row.key === 'first').errors[0].reason, /同 ID 定义冲突/)
+  }
+
   const oldNames = join(input, 'old-names')
   mkdirSync(oldNames)
   const invalidCount = entry('bad', 'old')

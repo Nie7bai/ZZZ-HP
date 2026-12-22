@@ -1,5 +1,5 @@
 import { definitionId } from '@shared/skillFlowArchive.js'
-import { inspectSchemeDefinitions } from '@shared/schemeValidation.js'
+import { inspectStoredSchemeDefinitions } from '@shared/schemeValidation.js'
 import {
   normalizePersonalSkill, personalSkillBaseFields, readOptionalCloneFields, readOptionalFinite,
 } from '@shared/personalSkill.js'
@@ -456,7 +456,8 @@ export function decodeLegacySkillBatch(
   formulas.records.forEach(({ value: current, error }, index) => {
     if (error) {
       const original = originals[index]
-      if (quarantine && original.damageType === 'direct' && definitionId(original.id)) {
+      if (quarantine && definitionId(original.id) &&
+          (original.damageType === 'direct' || formulas.ownership.skills.has(definitionId(original.id)))) {
         quarantine.push(makeQuarantineRecord({
           id: 'legacy-skill:' + index + ':' + original.id, sourceKey: error,
           source: 'storage', reason: 'invalid-record', raw: original,
@@ -503,12 +504,13 @@ export function decodeLegacySkillBatch(
       issues,
     )
   }
-  const definitions = inspectSchemeDefinitions({ customSkills: originals })
+  const definitions = inspectStoredSchemeDefinitions({ customSkills: originals })
   if (definitions.issue || definitions.skillConflict) {
     throw new LegacyStorageDecodeError('customSkills', definitions.issue || definitions.skillConflict)
   }
   return { skills: [...new Map(skills.map(skill => [skill.id, skill])).values()], originals,
-    invalid: formulas.invalid, upgrade: formulas.upgrade, upgradeDraft: formulas.upgradeDraft }
+    invalid: formulas.invalid, invalidGroups: formulas.ownership.groups,
+    upgrade: formulas.upgrade, upgradeDraft: formulas.upgradeDraft }
 }
 
 export function loadCustomSkills(): Skill[] {

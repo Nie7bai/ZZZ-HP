@@ -431,6 +431,29 @@ console.log('[8] 成功删除后延迟返回的旧快照不覆盖新目录')
     && !store.findSkillGroup(groupId) && !store.findSkill(memberId))
 }
 
+// 同版本重开不能靠写入新组为原来没有归属依据的私有招式补证。
+{
+  const orphan = skillDoc({ id: 'dangling', baseMult: 999, ownerGroupId: 'gone' })
+  await defaultStorage.commitCustomCatalogV4({ customSkills: { put: [orphan] } })
+  const fresh = useCalculatorBuffStore(createPinia())
+  await fresh.initializeLocalArchive()
+  check('初始化仅可追溯孤立私有招式', !fresh.findSkill(orphan.id) && fresh.localArchiveConflict.includes(orphan.id))
+  await fresh.upsertCustomSkillDoc(skillDoc({ id: 'normal-independent' }))
+  check('保存健康定义后孤立私有招式仍不可用', !!fresh.findSkill('normal-independent') && !fresh.findSkill(orphan.id))
+  await fresh.reloadCustomSkillsFromStorage()
+  check('同页刷新仍不可用', !fresh.findSkill(orphan.id))
+  let refused = false
+  try { await fresh.upsertCustomSkillGroupDoc(groupDoc({ id: orphan.ownerGroupId })) }
+  catch (error) { refused = String(error).includes(orphan.id) }
+  check('重建同号组不能接管孤立招式', refused)
+  const copy = useCalculatorBuffStore(createPinia())
+  await copy.initializeLocalArchive()
+  const saved = await defaultStorage.readCustomSkillsAndGroups()
+  check('重新初始化后原文保留且不会激活', !copy.findSkill(orphan.id)
+    && saved.customSkills.some(item => item.id === orphan.id && item.baseMult === 999)
+    && !saved.customGroups.some(item => item.id === orphan.ownerGroupId))
+}
+
 console.log('')
 console.log(`结果：${passed} 通过 / ${failed} 失败`)
 process.exitCode = failed > 0 ? 1 : 0

@@ -67,7 +67,23 @@ for (const memberOverrides of [null, [], undefined]) {
   const input = variant('X', [row('x', { memberOverrides })])
   assert.equal(normalizeLegacyFlowSlots(input.slots).activeId, 'initial')
 }
+const missingRowId = variant('X', [row('x'), row('')])
+const repeatedAcrossSlots = variant('X', [row('x')])
+repeatedAcrossSlots.slots.push({ prepared: [prepared[0]], flow: [row('x')] })
+for (const [invalid, reason] of [
+  [variant('X', [row('x'), row('  ')]), /槽位 1 第 2 行.*行号.*空/],
+  [variant('X', [row('x'), { preparedId: 'p', count: 1 }]), /槽位 1 第 2 行.*行号.*无效/],
+  [variant('X', [row('x'), row(0)]), /槽位 1 第 2 行.*行号.*无效/],
+  [variant('X', [row('x'), row('x')]), /槽位 1 第 2 行.*行号.*重复/],
+  [repeatedAcrossSlots, /槽位 2 第 1 行.*行号.*重复/],
+]) {
+  const restored = normalizeLegacyFlowSlots(invalid.slots)
+  assert.equal(restored.activeId, null)
+  assert.match(restored.variants[0].reason, reason)
+  assert.deepEqual(JSON.parse(restored.variants[0].rawJson).slots, invalid.slots)
+}
 for (const invalid of [
+  missingRowId,
   variant('X', [row('x', { memberOverrides: [{ skillId: 'mem' }] })]),
   variant('X', [row('x', { memberOverrides: { skillId: 'mem' } })]),
   variant('X', [row('x')], [{ id: 'p', skillId: 'own', skillGroupId: 'old-g' }]),
@@ -81,7 +97,12 @@ for (const invalid of [
   const [isolated] = result.flowVariants.variants
   assert.equal(result.flowVariants.activeId, 'A')
   assert.deepEqual(JSON.parse(isolated.rawJson), invalid)
-  assert.match(isolated.reason, invalid.slots[0].flow[0].editorGroupId != null ? /分组/ : /旧.*自行重建/)
+  if (invalid === missingRowId) {
+    assert.match(isolated.reason, /槽位 1 第 2 行.*(行号|编号).*(空|缺失|无效)/)
+    const recovered = decodeLegacyWorkingDraft(JSON.stringify({ ...base, slots: invalid.slots }))
+    assert.equal(recovered.flowVariants.activeId, null)
+    assert.deepEqual(JSON.parse(flowVariantRecoveryFile(recovered.flowVariants.variants[0])).raw.slots, invalid.slots)
+  } else assert.match(isolated.reason, invalid.slots[0].flow[0].editorGroupId != null ? /分组/ : /旧.*自行重建/)
   if (invalid.slots[0].flow[0].memberOverrides) assert.match(isolated.reason, /mem/)
   if (invalid.slots[0].prepared[0].skillGroupId === 'old-g') {
     assert.match(isolated.reason, /own/)
@@ -96,11 +117,13 @@ for (const invalid of [
       activeId: 'X', variants: [invalid, a],
     } }), { mode, storage })
     assert.equal(report.added, 1)
+    if (invalid === missingRowId) assert.match(report.isolatedFlowWarnings.join(), /示例.*流程X.*槽位 1 第 2 行.*行号/)
     storage.close()
     const reader = reopen()
     const [restored] = Object.values((await reader.readFullSnapshot()).store.schemes)
     assert.equal(restored.flowVariants.activeId, 'A')
     assert.deepEqual(JSON.parse(restored.flowVariants.variants[0].rawJson), invalid)
+    assert.deepEqual(restored.flowVariants.variants[1], a)
     reader.close()
   }
 }
@@ -114,6 +137,7 @@ const evidence = { kind: 'isolated', id: 'archived', name: '旧原文', reason: 
 assert.equal(JSON.parse(flowVariantRecoveryFile(evidence)).rawJson, evidence.rawJson)
 const opaqueIds = variant('ok', [
   row('anomalyMult', { preparedId: 'anomalyMult', editorGroupId: 'anomalyMult' }),
+  row(' anomalyMult ', { preparedId: 'anomalyMult' }),
   row('attributeAnomalyMult', { preparedId: 'anomalyMult', editorGroupId: 'attributeAnomalyMult' }),
 ], [{ id: 'anomalyMult', skillId: 'own' }])
 const opaque = decodeLegacyWorkingDraft(JSON.stringify({ ...draft, flowVariants: { activeId: 'ok', variants: [opaqueIds, evidence] } }))
@@ -217,10 +241,10 @@ for (const source of [edited.scheme, edited.draft]) {
 console.log('K5 同版本本机原档和草稿只读恢复、健康流程保存重开通过')
 
 const grouped = variant('A', [
-  row('a', { staggerPhase: 'stagger', buffOverrides: { disabledEffectIds: ['off'] } }),
-  row('b', { staggerPhase: 'stagger' }), row('c'), row('d'),
+  row('__v_raw', { staggerPhase: 'stagger', buffOverrides: { disabledEffectIds: ['off'] } }),
+  row('hasOwnProperty', { staggerPhase: 'stagger' }), row('r'), row('r#0:y'),
 ])
-grouped.slots.push({ prepared: [prepared[0]], flow: [row('e', { staggerPhase: 'stagger' }), row('f')] })
+grouped.slots.push({ prepared: [prepared[0]], flow: [row('__proto__', { staggerPhase: 'stagger' }), row('constructor')] })
 const ungrouped = { activeId: 'A', variants: [structuredClone(grouped)] }
 for (const slot of grouped.slots) for (const [index, item] of slot.flow.entries()) item.editorGroupId = index < 2 ? 'g' : 'h'
 const groupedArchive = { activeId: 'A', variants: [grouped] }
@@ -265,14 +289,14 @@ for (const mode of ['merge', 'replace', 'shared']) {
   if (mode === 'shared') assert.deepEqual(stored.draft.flowVariants, checked.scheme.flowVariants)
 }
 const before = await open().readFullSnapshot()
-for (const invalid of [b, variant('X', [row('x', { editorGroupId: 'g', count: 2 })])]) {
+for (const invalid of [b, missingRowId, variant('X', [row('x', { editorGroupId: 'g', count: 2 })])]) {
   const payload = { ...base, slots: invalid.slots }
   const storage = open()
   const replaced = await importDamageCalcHistoryIntoStorage(pack(payload), { mode: 'replace', storage })
   const shared = await useSharedSchemeIntoStorage({ id: 'bad', name: base.name, payload }, { storage })
   for (const report of [replaced, shared]) {
     assert.equal(report.added, 0)
-    assert.match(report.errors.join(), /示例.*(旧技能组|分组).*原件/)
+    assert.match(report.errors.join(), /示例.*(旧技能组|分组|行号).*原件/)
   }
   storage.close()
   const reopened = open()

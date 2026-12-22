@@ -1,4 +1,4 @@
-import { definitionId } from '../shared/skillFlowArchive.js'
+import { collectSchemeRefs, definitionId } from '../shared/skillFlowArchive.js'
 import { normalizedGroupMembers, schemePresetIndex } from '../shared/schemeValidation.js'
 
 export function parseMembers(raw) {
@@ -20,10 +20,9 @@ export function skillGroupFromRow(row) {
   }
 }
 
-// 一批方案只读取可能撞号的预设。历史库尚未建表时没有对应的预设，不在预检中建表。
-export async function readSchemePresets(db, packs) {
+export async function readSchemePresets(db, packs, entries, { historical = false } = {}) {
   async function lookup(field, sql) {
-    const ids = new Set()
+    const ids = field === 'customSkills' ? collectSchemeRefs(entries).skillIds : new Set()
     for (const pack of packs) {
       if (!Array.isArray(pack?.[field])) continue
       for (const row of pack[field]) {
@@ -36,7 +35,7 @@ export async function readSchemePresets(db, packs) {
       const [rows] = await db.query(sql, [[...ids]])
       return rows
     } catch (error) {
-      if (error.code === 'ER_NO_SUCH_TABLE') return []
+      if (historical && field === 'skillGroups' && error.code === 'ER_NO_SUCH_TABLE') return []
       throw error
     }
   }

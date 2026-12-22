@@ -1,5 +1,6 @@
 import { normalizeFlowVariantArchive, normalizeLegacyFlowSlots, normalizeSlotSkillReferences,
-  invalidFlowOption, referencedSchemeDependencies } from './skillFlowArchive.js'
+  invalidFlowOption } from './skillFlowArchive.js'
+import { collectRecoveryDependencies } from './schemeValidation.js'
 import { defaultDirectSkillType, isSkillDamageType } from './skillDefinition.js'
 
 /** 仅供旧文件、离线切换和浏览器版本升级。运行时不按职业推导。 */
@@ -54,8 +55,9 @@ export function createLegacyFlowFormulaCheck({
         return { ...variant, slots }
       }
       changed = true
+      const { customSkills, skillGroups } = collectRecoveryDependencies(originals, variant)
       return { id: variant.id, name: variant.name, kind: 'isolated', reason: reasons.join('、'),
-        rawJson: JSON.stringify({ variant, ...referencedSchemeDependencies(originals, variant) }) }
+        rawJson: JSON.stringify({ variant, customSkills, skillGroups }) }
     })
     if (!changed) return entry
     if (legacy && variants[0].kind === 'editable') return { ...entry, slots: variants[0].slots }

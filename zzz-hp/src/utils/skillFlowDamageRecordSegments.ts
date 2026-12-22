@@ -1,3 +1,4 @@
+import { readFlowRowId } from '@shared/skillFlowArchive.js'
 import type { DamageEventCritMode } from '@/types/calculator'
 import type { SkillFlowDamageLine } from '@/utils/skillFlowDamageAnalysis'
 import type {
@@ -54,11 +55,11 @@ export function normalizeSkillFlowDamageSnapshotContext(
 ): SkillFlowDamageSnapshotContext | undefined {
   if (!value || typeof value !== 'object') return undefined
   const raw = value as Partial<SkillFlowDamageSnapshotContext>
+  const hitId = readFlowRowId(raw.hitId)
+  const flowEntryId = readFlowRowId(raw.flowEntryId)
   if (
-    typeof raw.hitId !== 'string' ||
-    !raw.hitId ||
-    typeof raw.flowEntryId !== 'string' ||
-    !raw.flowEntryId ||
+    !hitId ||
+    !flowEntryId ||
     !Number.isInteger(raw.flowEntryIndex) ||
     !(Number(raw.flowEntryIndex) >= 0) ||
     typeof raw.critMode !== 'string' ||
@@ -76,8 +77,8 @@ export function normalizeSkillFlowDamageSnapshotContext(
   if (!disabledBlockIds || !disabledEffectIds || !stacksByEffectId)
     return undefined
   return {
-    hitId: raw.hitId,
-    flowEntryId: raw.flowEntryId,
+    hitId,
+    flowEntryId,
     flowEntryIndex: Number(raw.flowEntryIndex),
     critMode: raw.critMode,
     anomalyPowerAgentId: raw.anomalyPowerAgentId,
@@ -103,7 +104,9 @@ export function captureSkillFlowDamageSnapshotContext(line: SkillFlowDamageLine)
 }
 
 function segmentIdentity(line: SkillFlowDamageSnapshotLine) {
-  return line.context ? JSON.stringify([line.context.flowEntryId, line.context.hitId]) : null
+  const context = line.context
+  if (!context || !readFlowRowId(context.flowEntryId) || !readFlowRowId(context.hitId)) return null
+  return JSON.stringify([context.flowEntryId, context.hitId])
 }
 
 function segmentSide(line: SkillFlowDamageSnapshotLine, index: number): SkillFlowDamageSegmentSide {

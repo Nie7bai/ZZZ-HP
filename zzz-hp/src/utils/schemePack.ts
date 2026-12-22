@@ -94,7 +94,8 @@ export function collectSchemeRefs(schemes: Record<string, DamageCalcHistoryEntry
   customSkillIds: Set<string>
   presetSkillIds: Set<string>
 } {
-  return collectReferences(schemes)
+  const { skillIds, customSkillIds, presetSkillIds } = collectReferences(schemes)
+  return { skillIds, customSkillIds, presetSkillIds }
 }
 
 export function collectExportWarnings(input: {

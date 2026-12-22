@@ -14,9 +14,13 @@ export function readOptionalFinite(value) {
   return Number.isFinite(num) ? num : undefined
 }
 
+export function invalidPrivateOwner(value) {
+  return value != null && value !== '' && !definitionId(value)
+}
+
 export function personalSkillBaseFields(raw) {
   const id = definitionId(raw.id)
-  if (!id) return null
+  if (!id || invalidPrivateOwner(raw.ownerGroupId)) return null
   const damageType = String(raw.damageType)
   if (!isSkillDamageType(raw.damageType)) return null
   const isAnomaly = resolveSkillDamageFormula(damageType).damageKind === 'anomaly'

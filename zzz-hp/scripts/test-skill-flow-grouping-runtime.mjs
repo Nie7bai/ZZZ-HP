@@ -28,18 +28,22 @@ function input(flow, items = prepared) {
     findSkillGroup: () => assert.fail('不得查询旧组定义') }
 }
 const amounts = { r: 10, 'r#0:y': 20 }
-for (const [id, phase] of [['legacy', undefined], ['hasOwnProperty', 'normal'], ['__v_raw', 'normal']]) {
+for (const [id, phase] of [['legacy', undefined], ['hasOwnProperty', 'normal'], ['__proto__', 'normal'],
+  ['constructor', 'normal'], ['__v_raw', 'normal']]) {
   await test('从伤害上报到统计和记录重开 ' + id, () => {
     const options = input([{ ...first, id, staggerPhase: phase }, { ...first, id: 'ordinary' }])
     const { hits } = resolveFlow(options)
     const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture, { contextInput: { hits } }))
     const maps = ref(evaluateFlowHitMaps(runtime, hits)).value
+    assert.ok(Object.isFrozen(maps.map) && Object.isFrozen(maps.results))
     const stats = buildSkillFlowDamageAnalysis({ slots: options.slots, slotCount: 2, hits, hitDamages: maps.map })
     assert.equal(stats.total, phase ? 932 : 1398)
     assert.deepEqual(maps.results[id], runtime.getHitNumbers(hits[0]).result)
     const saved = captureSkillFlowDamageSnapshot(stats, fixture.teamSlots.map(s => s.agentId))
     const reopened = normalizeSkillFlowDamageSnapshot(JSON.parse(JSON.stringify(saved)), stats.total)
     assert.deepEqual(reopened?.lines.map(line => line.staggerPhase), [phase ?? 'stagger', 'normal'])
+    assert.deepEqual(reopened.lines.map(line => [line.context.flowEntryId, line.context.hitId, line.total]),
+      [[id, id, phase ? 466 : 932], ['ordinary', 'ordinary', 466]])
   })
 }
 assert.equal(sumHitDamagesForEntry(amounts, 'r'), 10, '短编号不能计入另一行的伤害')
@@ -59,14 +63,25 @@ for (const source of ['preset', 'custom']) {
     assert.equal(resolveFlow(options).hits[0].effectiveBaseMult, 100)
   })
 }
-const analysis = buildSkillFlowDamageAnalysis({ ...pair, slotCount: 1, hits: resolveFlow(pair).hits, hitDamages: amounts })
-assert.equal(analysis.total, 30)
-assert.deepEqual(analysis.lines.map(line => [line.flowEntryId, line.flowEntryIndex, line.total]), [['r', 0, 10], [second.id, 1, 20]])
+for (const options of [pair, input(plain([first, second]))]) {
+  const analysis = buildSkillFlowDamageAnalysis({ ...options, slotCount: 1, hits: resolveFlow(options).hits, hitDamages: amounts })
+  assert.equal(analysis.total, 30)
+  assert.deepEqual(analysis.lines.map(line => [line.flowEntryId, line.flowEntryIndex, line.total]), [['r', 0, 10], [second.id, 1, 20]])
+  const saved = captureSkillFlowDamageSnapshot(analysis, ['owner'])
+  const reopened = normalizeSkillFlowDamageSnapshot(JSON.parse(JSON.stringify(saved)), 30)
+  assert.deepEqual(reopened.lines.map(line => [line.context.flowEntryId, line.context.hitId, line.total]),
+    [['r', 'r', 10], [second.id, second.id, 20]])
+}
 const snapshot = (flowEntryId, hitId) => ({ context: { flowEntryId, hitId }, total: 10, count: 1 })
 const current = [snapshot('r','r'), snapshot(second.id, second.id)]
 const compared = compareSkillFlowDamageSegments([current[0], snapshot('r', second.id)], current)
 assert.deepEqual(compared.map(row => [!!row.baseline, !!row.comparison]), [[true,true],[true,false],[false,true]])
 assert.equal(compareSkillFlowDamageSegments([current[0], current[0]], current).some(row => row.baseline && row.comparison), false)
+for (const incomplete of [snapshot('', 'r'), snapshot('r', ' '), snapshot('r', undefined)]) {
+  const history = [incomplete, current[1]]
+  const segments = compareSkillFlowDamageSegments(history, history)
+  assert.deepEqual(segments.map(row => [row.baseline?.index, row.comparison?.index]), [[0, undefined], [1, 1], [undefined, 0]])
+}
 console.log('PASS K4/K8 编号碰撞、逐行归属、唯一历史编号对')
 
 function compare(f, options) {

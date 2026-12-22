@@ -26,12 +26,18 @@ check(
   schemeStats({
     teamSlots: [{ agentId: 'alice' }, { agentId: '' }, { agentId: 'carol' }],
     slots: [
-      { prepared: [], flow: [{}, {}] },
+      { prepared: [], flow: [{ id: 'a' }, { id: 'b' }] },
       { prepared: [], flow: [] },
-      { prepared: [], flow: [{}] },
+      { prepared: [], flow: [{ id: 'c' }] },
     ],
   }),
   { charN: 2, skillN: 3 },
+)
+
+check(
+  '编号无法追溯的旧流程不混入可用出招统计',
+  schemeStats({ teamSlots: [{ agentId: 'alice' }], slots: [{ prepared: [], flow: [{ id: 'a' }, {}] }] }),
+  { charN: 1, skillN: 0 },
 )
 
 check(

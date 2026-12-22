@@ -155,7 +155,7 @@ async function seedPhysical(factory, version, skill = unused, groups = [], recor
   if (version >= 5) tx.objectStore('directories').put(newRoot(1))
   tx.objectStore('schemes').put({ id, revision: 1, entry: record, ...location })
   tx.objectStore('schemeList').put({ id, name, ...location, savedAt: 1, revision: 1, order: 0 })
-  tx.objectStore('customSkills').put(skill)
+  for (const row of [skill].flat()) tx.objectStore('customSkills').put(row)
   for (const item of groups) tx.objectStore('customGroups').put(item)
   tx.objectStore('draft').put({ part: 'body', body: { ...body, loadedSchemeId: id } })
   tx.objectStore('draft').put({ part: 'slots', present: true, slots })
@@ -606,5 +606,108 @@ for (const version of [0, 3]) {
     assert.deepEqual(raw.slots, record.slots)
     assert.deepEqual(recovery.dependencies.customSkills, [s])
     assert.deepEqual(recovery.raw, g)
+  })
+}
+
+const privateOwn = { ...own, baseMult: 999, ownerGroupId: group.id }
+for (const mode of ['merge', 'replace', 'shared']) {
+  for (const [label, skill, groups] of [
+    ['非法所属编号', { ...privateOwn, ownerGroupId: { id: group.id } }, [group]],
+    ['去重后只剩预设组', { ...privateOwn, agentId: preset.agentId, ownerGroupId: preset.id }, [preset]],
+  ]) {
+    await test('写入前核实私有招式的有效自建归属 ' + mode + label, async () => {
+      const factory = new IDBFactory()
+      const { snap } = await reopen(factory, packet([scheme('本机')], [], []))
+      const storage = open(factory)
+      try {
+        const data = packet([scheme('外部', { skillId: 'own' }, skill.agentId)], [skill], groups)
+        const result = await importOne(storage, data, mode)
+        assert.match(result.errors.join(), /私有招式.*own/)
+      } finally { storage.close() }
+      const reader = open(factory)
+      try { assert.deepEqual(await reader.readFullSnapshot(), snap) } finally { reader.close() }
+    })
+  }
+  if (mode !== 'replace') {
+    await test('不同文件的同号私有招式不能替来件补缺 ' + mode, async () => {
+      const factory = new IDBFactory()
+      const { snap } = await reopen(factory, packet([scheme('本机')], [privateOwn], [group]))
+      const storage = open(factory)
+      try {
+        for (const source of ['custom', undefined]) {
+          const data = packet([scheme('外部', { skillId: own.id, skillSource: source })], [], [])
+          const result = await importOne(storage, data, mode)
+          assert.match(result.errors.join(), /私有招式.*own/)
+          assert.deepEqual(await storage.readFullSnapshot(), snap)
+        }
+      } finally { storage.close() }
+    })
+  }
+}
+
+for (const version of [0, 3, 5, 6]) {
+  await test('组被剔除后只隔离失去归属的私有招式和出招 ' + (version || 'localStorage'), async () => {
+    const factory = new IDBFactory()
+    const broken = { ...own, id: 'bad', agentId: 'unknown', damageType: 'direct' }
+    const skills = version === 6 ? [privateOwn] : [privateOwn, broken]
+    const groups = version === 6 ? [] : [{ ...group, members: [...group.members, { skillId: 'bad', order: 2, count: 1 }] }]
+    const record = scheme('私有')
+    if (version) await seedPhysical(factory, version, skills, groups, record)
+    else {
+      const storage = open(factory)
+      const data = { [keys.schemeStore]: JSON.stringify({ ...packet([record, { ...scheme('正常'), slots: [] }]), version: 3 }),
+        [keys.customSkills]: JSON.stringify(skills), [keys.customSkillGroups]: JSON.stringify(groups) }
+      try { await confirmCalculatorStorageMigration({ storage, getLegacyItem: k => data[k] ?? null }) }
+      finally { storage.close() }
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const storage = open(factory)
+      try {
+        const snap = await storage.readFullSnapshot()
+        assert.deepEqual(snap.customGroups, [])
+        assert.deepEqual(snap.customSkills.map(s => s.id), [])
+        const list = (await storage.readCatalogSnapshot()).quarantinedSchemes
+        const entries = await Promise.all(list.map(q => storage.readQuarantineRecord(q.id)))
+        assert.ok(entries.some(q => q.raw.id === 'own' && q.raw.baseMult === 999 && q.raw.ownerGroupId === 'g'))
+        const saved = Object.values(snap.store.schemes).find(s => s.name === record.name)
+        assert.equal(saved.flowVariants.activeId, null)
+        assert.match(saved.flowVariants.variants[0].rawJson, /own/)
+        if (!version) assert.ok(Object.values(snap.store.schemes).some(s => s.name === '正常'))
+      } finally { storage.close() }
+    }
+  })
+}
+
+for (const version of [0, 3, 5, 6]) {
+  await test('所属编号损坏不应阻断健康招式的转存和重开 ' + (version || 'localStorage'), async () => {
+    const factory = new IDBFactory()
+    const broken = { ...privateOwn, ownerGroupId: { id: 'g' } }
+    const good = { ...own, id: 'healthy' }
+    const record = scheme('受影响')
+    const skills = [broken, good]
+    if (version) await seedPhysical(factory, version, skills, [group], record)
+    else {
+      const storage = open(factory)
+      const data = { [keys.schemeStore]: JSON.stringify({ ...packet([record, scheme('健康', { skillId: good.id })]), version: 3 }),
+        [keys.customSkills]: JSON.stringify(skills), [keys.customSkillGroups]: JSON.stringify([group]) }
+      try { await confirmCalculatorStorageMigration({ storage, getLegacyItem: k => data[k] ?? null }) }
+      finally { storage.close() }
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const storage = open(factory)
+      try {
+        const snap = await storage.readFullSnapshot()
+        assert.deepEqual(snap.customSkills.map(s => s.id), [good.id])
+        assert.deepEqual(snap.customGroups, [])
+        const list = (await storage.readCatalogSnapshot()).quarantinedSchemes
+        const entries = await Promise.all(list.map(q => storage.readQuarantineRecord(q.id)))
+        assert.deepEqual(entries.find(q => q.raw.id === own.id)?.raw, broken)
+        const all = Object.values(snap.store.schemes)
+        const affected = all.find(s => s.name === record.name).flowVariants
+        assert.equal(affected.activeId, null)
+        assert.match(affected.variants[0].rawJson, /own/)
+        if (!version) assert.ok(all.some(s => s.name === '健康' && s.flowVariants?.activeId !== null))
+      } finally { storage.close() }
+    }
   })
 }

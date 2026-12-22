@@ -55,10 +55,16 @@ function referenceLabel(value) {
   return typeof value === 'string' && value.trim() ? value : Number.isSafeInteger(value) ? String(value) : '编号缺失或无效'
 }
 
+/** 流程与历史片段都按原值配对，只用 trim 判断编号是否全为空白。 */
+export function readFlowRowId(value) {
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
 /** 先以原始准备项和行识别退役引用，保留同一流程已有的逐项错误提示。 */
 export function invalidFlowOption(slots) {
   if (!Array.isArray(slots)) return undefined
   const retired = []
+  const rowPositions = new Map()
   let issue
   for (const [slotIndex, slot] of slots.entries()) {
     if (!record(slot) || !Array.isArray(slot.flow)) continue
@@ -66,6 +72,12 @@ export function invalidFlowOption(slots) {
     for (const [rowIndex, row] of slot.flow.entries()) {
       if (!record(row)) continue
       const position = `槽位 ${slotIndex + 1} 第 ${rowIndex + 1} 行`
+      const rowId = readFlowRowId(row.id)
+      if (rowId === null) {
+        issue ??= `${position}的行号为空或无效，请导出原文核对`
+      } else if (rowPositions.has(rowId)) {
+        issue ??= `${position}的行号「${rowId}」与${rowPositions.get(rowId)}重复，请导出原文核对`
+      } else rowPositions.set(rowId, position)
       const group = groups.get(row.preparedId)
       if (group || hasLegacyMemberOverrides(row)) {
         const ids = [`行 ${referenceLabel(row.id)}`, `准备项 ${referenceLabel(row.preparedId)}`]
@@ -106,7 +118,6 @@ const agentKeys = ['anomalyPowerAgentId', 'triggerAgentId']
 const validMember = (row) =>
   stringFields(row, ['memberKey', 'skillId', ...agentKeys])
 
-/** 校验编辑器会直接使用的结构，缺失的招式引用仍是可以在编辑器里处理的。 */
 function usableSlots(value) {
   return Array.isArray(value) && value.length <= 3 && value.every(slot =>
     record(slot) &&
@@ -119,14 +130,12 @@ function usableSlots(value) {
       )
     )) &&
     list(slot.flow, row =>
-      typeof row.id === 'string' && typeof row.preparedId === 'string' && finiteNumber(row.count) &&
+      typeof row.preparedId === 'string' && finiteNumber(row.count) &&
       stringFields(row, ['ownerAgentId', ...agentKeys])
       && usableBuffOverride(row.buffOverrides),
     ) &&
-    new Set(slot.prepared.map(row => row.id)).size === slot.prepared.length &&
-    new Set(slot.flow.map(row => row.id)).size === slot.flow.length,
-  ) && new Set(value.flatMap(slot => slot.flow.map((row) => row.id))).size
-    === value.reduce((count, slot) => count + slot.flow.length, 0)
+    new Set(slot.prepared.map(row => row.id)).size === slot.prepared.length,
+  )
 }
 
 function usableBlankRows(value, slots) {
@@ -282,25 +291,47 @@ export function ordinaryFlowSlots(slots) {
     ? { ...slot, prepared: slot.prepared.filter(item => !isLegacyGroupPreparation(item)) } : slot)
 }
 
-function referenceSlots(entry) {
-  const slots = entry?.flowVariants === undefined
-    ? (invalidFlowOption(entry?.slots) ? [] : array(entry?.slots))
-    : normalizeFlowVariantArchive(entry.flowVariants).variants.flatMap(row => row.kind === 'editable' ? row.slots : [])
-  return ordinaryFlowSlots(slots)
+function* referenceSlots(entry) {
+  const variants = entry?.flowVariants === undefined
+    ? (invalidFlowOption(entry?.slots) ? [] : [{ kind: 'editable', slots: array(entry?.slots) }])
+    : normalizeFlowVariantArchive(entry.flowVariants).variants
+  for (const variant of variants) {
+    if (variant.kind !== 'editable') continue
+    const name = [entry?.name, variant.name].filter(Boolean).join(' / ')
+    for (const [index, slot] of ordinaryFlowSlots(variant.slots).entries()) {
+      yield { slot, location: `${name} 槽${index + 1}`.trim() }
+    }
+  }
 }
 
 /** 方案导出、共用发布和文件升级共用。旧档未标来源的引用也要尝试在个人定义中查找。 */
-export function collectSchemeRefs(schemes, { includePresets = true } = {}) {
+export function collectSchemeRefs(schemes, { includePresets = true, usedOnly = false } = {}) {
   const skillIds = new Set()
   const customSkillIds = new Set()
   const presetSkillIds = new Set()
+  const usedSkills = new Map()
+  const missingPreparations = []
   function add(ids, value) {
     const id = skillReferenceId(value)
     if (id) ids.add(id)
   }
-  for (const entry of Object.values(schemes)) {
-    for (const slot of referenceSlots(entry)) {
+  for (const entry of Object.values(schemes ?? {})) {
+    for (const { slot, location } of referenceSlots(entry)) {
+      const prepared = new Map(array(slot?.prepared).map(item => [item?.id, item]))
+      const active = usedOnly ? new Set() : null
+      for (const [line, row] of array(slot?.flow).entries()) {
+        active?.add(row?.preparedId)
+        const source = prepared.get(row?.preparedId)
+        const id = skillReferenceId(source?.skillId)
+        if (!id) {
+          missingPreparations.push({ field: 'preparedId', id: row?.preparedId,
+            reason: `${location} 行${line + 1} 准备项「${referenceLabel(row?.preparedId)}」${source ? '缺少招式编号' : '不存在'}` })
+        } else if (!usedSkills.has(id)) {
+          usedSkills.set(id, `${location} 行${line + 1}`)
+        }
+      }
       for (const item of array(slot?.prepared)) {
+        if (active && !active.has(item?.id)) continue
         if (includePresets || item?.skillSource !== 'preset') add(skillIds, item?.skillId)
         if (item?.skillSource === 'custom') add(customSkillIds, item.skillId)
         if (item?.skillSource === 'preset') add(presetSkillIds, item.skillId)
@@ -314,12 +345,12 @@ export function collectSchemeRefs(schemes, { includePresets = true } = {}) {
       }
     }
   }
-  return { skillIds, customSkillIds, presetSkillIds }
+  return { skillIds, customSkillIds, presetSkillIds, usedSkills, missingPreparations }
 }
 
 /** 先按原编号检查明确的来源，再允许对自建招式改号。未标来源的旧引用保留原语义。 */
-export function skillReferenceSourceConflicts(refs, customSkills, presetIds = new Set()) {
-  const conflicts = []
+export function skillReferenceSourceConflicts(refs, customSkills, presetIds = new Set(), { requireAvailable = false, requirePrepared = requireAvailable } = {}) {
+  const conflicts = requirePrepared ? [...refs.missingPreparations] : []
   const customIds = new Set(customSkills.map(skill => definitionId(skill.id)))
   for (const id of refs.presetSkillIds) {
     if (customIds.has(id) || refs.customSkillIds.has(id)) {
@@ -331,14 +362,23 @@ export function skillReferenceSourceConflicts(refs, customSkills, presetIds = ne
       conflicts.push({ field: 'customSkills', id, reason: `招式 ${id} 来源冲突，不能用同号预设招式代替自建招式` })
     }
   }
+  if (requireAvailable) {
+    for (const [id, location] of refs.usedSkills) {
+      if (!customIds.has(id) && !presetIds.has(id)) {
+        conflicts.push({ field: 'skillId', id, reason: `${location} 招式 ${id} 缺少定义，请核对原文件` })
+      }
+    }
+  }
   return conflicts
 }
 
 /** 公开依赖只含普通准备项和额外增益目标。旧组和成员由只读追溯入口收集。 */
-export function referencedSchemeDependencies(pack, entry) {
+export function referencedSchemeDependencies(pack, entry, presets) {
   const refs = collectSchemeRefs({ entry }, { includePresets: false })
-  const customSkills = array(pack?.customSkills).filter(skill => refs.skillIds.has(definitionId(skill?.id)))
-  const [conflict] = skillReferenceSourceConflicts(refs, customSkills)
+  const supplied = array(pack?.customSkills)
+  const active = presets ? refs : collectSchemeRefs([entry], { usedOnly: true })
+  const [conflict] = skillReferenceSourceConflicts(active, supplied, presets?.skills, { requireAvailable: !!presets, requirePrepared: true })
   if (conflict) throw new Error(conflict.reason)
+  const customSkills = supplied.filter(skill => refs.skillIds.has(definitionId(skill?.id)))
   return { customSkills, skillGroups: [] }
 }

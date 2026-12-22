@@ -49,20 +49,18 @@ function dependencies(entry, pack, sources, invalidSkills, reportedSkills) {
   const damaged = archive.variants.find(variant => variant.kind === 'isolated')
   if (damaged) throw Error('存在隔离流程 ' + damaged.name + ' ' + damaged.reason)
   const refs = collectSchemeRefs({ entry })
-  const errors = skillReferenceSourceConflicts(refs, pack.customSkills, sources.skills)
+  const errors = skillReferenceSourceConflicts(refs, pack.customSkills, sources.skills, { requirePrepared: true })
   if (errors.length) return { additions, errors }
-  for (const slot of allEditableSchemeSlots(entry)) {
-    const preparedIds = new Set((slot.prepared ?? []).map(item => item.id))
-    for (const row of slot.flow ?? []) {
-      if (!preparedIds.has(row.preparedId)) errors.push({ field: 'preparedId', id: row.preparedId, reason: '流程缺少准备项' })
-    }
-  }
   function findCustomSkill(id) {
     const local = pack.customSkills.find(item => item.id === id)
     if (local) return local
     const donor = sources.customSkills.get(id)
     if (!donor || donor.conflict) {
       errors.push({ field: 'customSkills', id, reason: donor ? '同 ID 定义冲突' : '缺少定义' })
+      return
+    }
+    if (donor.value.ownerGroupId) {
+      errors.push({ field: 'customSkills', id, reason: '缺少私有招式原始定义，不能从其他文件借用' })
       return
     }
     additions.push({ field: 'customSkills', id, from: donor.file, value: donor.value })

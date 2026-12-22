@@ -1,4 +1,4 @@
-import { quarantineUnavailableGroup, unavailableGroupMembers } from './legacySkillFormulas'
+import { quarantineUnavailableGroup, groupRecoveryIssues } from './legacySkillFormulas'
 import type { SchemeQuarantineRecord } from './schemeQuarantine'
 /**
  * 计算页旧浏览器存档的一次性迁移编排（P3）
@@ -157,11 +157,11 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkillGroups], originalGroups,
   )
   const skillQuarantine: SchemeQuarantineRecord[] = []
-  const { skills: customSkills, originals, invalid, upgrade, upgradeDraft } = decodeLegacySkillBatch(
+  const { skills: customSkills, originals, invalid, invalidGroups, upgrade, upgradeDraft } = decodeLegacySkillBatch(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkills], [...originalGroups.values()], skillQuarantine,
   )
   const usableGroups = customGroups.filter((group, index) => {
-    const unavailable = unavailableGroupMembers(group, invalid)
+    const unavailable = groupRecoveryIssues(group, invalid, invalidGroups)
     if (!unavailable.length) return true
     skillQuarantine.push(quarantineUnavailableGroup(
       'legacy-group:' + index + ':' + group.id, unavailable, originalGroups.get(group.id), originals,
