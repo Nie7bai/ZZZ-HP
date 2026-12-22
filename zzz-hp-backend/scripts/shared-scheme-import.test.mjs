@@ -36,10 +36,13 @@ test('共用方案：稳定 id + 只带该方案引用的依赖', () => {
       slots: [
         {
           prepared: [
-            { id: 'p1', skillId: 'custom-a', skillSource: 'custom', skillGroupId: 'grp-a' },
+            { id: 'p1', skillId: 'custom-a', skillSource: 'custom' },
+            { id: 'p3', skillId: 'custom-b', skillSource: 'custom' },
+            { id: 'old', skillGroupId: 'grp-a' },
             { id: 'p2', skillId: 'lib-skill', skillSource: 'preset' },
           ],
-          flow: [{ id: 'r', preparedId: 'p1', count: 1, memberOverrides: [{ skillId: 'custom-b' }] }],
+          flow: [{ id: 'r', preparedId: 'p1', count: 1, editorGroupId: 'g' },
+            { id: 'r2', preparedId: 'p3', count: 1, editorGroupId: 'g' }],
         },
       ],
     },
@@ -62,7 +65,8 @@ test('共用方案：稳定 id + 只带该方案引用的依赖', () => {
     a.dependencies.customSkills.map((item) => item.id).sort(),
     ['custom-a', 'custom-b'],
   )
-  assert.deepEqual(a.dependencies.skillGroups.map((item) => item.id), ['grp-a'])
+  assert.deepEqual(a.dependencies.skillGroups, [])
+  assert.deepEqual(a.payload.slots[0], pack.schemes['/测试/方案A'].slots[0])
 
   const b = rows.find((row) => row.name === '方案B')
   assert.equal(b.dependencies.customSkills.length, 0)

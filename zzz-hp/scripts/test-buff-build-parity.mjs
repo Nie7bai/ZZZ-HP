@@ -17,10 +17,14 @@ import { migrateSkillFormula } from '../../zzz-hp-backend/src/shared/skillFormul
  * 用法：
  *   npx vite-node scripts/test-buff-build-parity.mjs [--write]
  */
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { isLegacyGroupPreparation } from '@shared/skillFlowArchive.js'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
+import { flowVariantRecoveryFile } from '../src/utils/skillFlowVariants.ts'
 import {
   buildOptimalEvalContext,
   clearAffixEvalCache,
@@ -68,13 +72,15 @@ function normalizeLegacyExtraGainChannels(baseline) {
   extra.channel = extra.channel.map(line => aliases.get(line) ?? line).sort()
 }
 
+const PEN_RATE_FIXTURE = {
+  label: 'ye-shiyuan-pen-rate',
+  file: path.join(FRONTEND_ROOT, 'fixtures', 'pen-rate-alloc', 'ye-shiyuan-pen-rate.json'),
+  allSchemes: false,
+}
+
 const FIXTURES = [
   { label: 'scheme-dan', file: resolveSchemePath(undefined), allSchemes: false },
-  {
-    label: 'ye-shiyuan-pen-rate',
-    file: path.join(FRONTEND_ROOT, 'fixtures', 'pen-rate-alloc', 'ye-shiyuan-pen-rate.json'),
-    allSchemes: false,
-  },
+  PEN_RATE_FIXTURE,
   // 覆盖面靠这个大包（方案库导出，逐个方案快照）
   {
     label: 'schemes-2026-09-10',
@@ -82,6 +88,63 @@ const FIXTURES = [
     allSchemes: true,
   },
 ]
+
+// 历史快照只记录第一套方案的第 11、13 行。固定行、准备实例和招式三层身份。
+const PEN_RATE_ACTIONS = [
+  { line: 11, id: 'flow-mtvpujvy-3mcpa', preparedId: 'prep-mtuvhdtx-9vlg7', skillId: 'sk-yeshunguang-direct-mtsgty6b' },
+  { line: 13, id: 'flow-mtvpur3w-y8nzg', preparedId: 'prep-mtuvhizp-igbz2', skillId: 'sk-yeshunguang-nk-1431025-main' },
+]
+
+function assertPenRateIsolation(original, migrated) {
+  assert.equal(migrated.slots, undefined)
+  assert.equal(migrated.flowVariants.activeId, null)
+  assert.deepEqual(migrated.flowVariants.variants.map(item => item.kind), ['isolated'])
+  const [isolated] = migrated.flowVariants.variants
+  assert.match(isolated.reason, /旧技能组.*自行重建/)
+  assert.deepEqual(JSON.parse(flowVariantRecoveryFile(isolated)).raw.slots, original.slots)
+
+  assert.deepEqual(original.slots.map(slot => slot.flow.length), [14, 0, 0])
+  const { prepared, flow } = original.slots[0]
+  const byId = new Map(prepared.map(item => [item.id, item]))
+  assert.equal(byId.size, prepared.length)
+  assert.equal(new Set(flow.map(row => row.id)).size, flow.length)
+  const legacyReferences = []
+  for (const [index, row] of flow.entries()) {
+    if (PEN_RATE_ACTIONS.some(action => action.line === index + 1)) continue
+    const source = byId.get(row.preparedId)
+    assert.ok(isLegacyGroupPreparation(source), `第 ${index + 1} 行应引用旧技能组`)
+    legacyReferences.push([row.id, row.preparedId, source.skillGroupId])
+    for (const locator of [`槽位 1 第 ${index + 1} 行`, row.id, row.preparedId, source.skillGroupId]) {
+      assert.ok(isolated.reason.includes(locator), `旧组隔离缺少定位信息 ${locator}`)
+    }
+  }
+  // 固定原方案及 12 次旧组引用的身份和顺序，避免在测试代码中抄录方案路径。
+  assert.equal(
+    createHash('sha256').update(JSON.stringify([original.id, legacyReferences])).digest('hex'),
+    '6fea46da4cf049ad97c03dc4d0fd1c3d75289ded020b9b900d209ed51cab3912',
+    '穿透率夹具的方案或旧组引用已变更',
+  )
+}
+
+// 单独构造普通流程，只复用方案的面板和增益等设置。隔离原文不进入求值。
+function makePenRateSnapshotScheme(original, migrated) {
+  const { flowVariants: _isolated, ...settings } = migrated
+  assert.equal(settings.activeSlot, 0)
+  assert.deepEqual(settings.teamSlots.map(slot => slot.agentId), ['yeshunguang', 'dialyn', 'sunna'])
+  const slots = settings.teamSlots.map(() => ({ prepared: [], flow: [] }))
+  for (const { line, id, preparedId, skillId } of PEN_RATE_ACTIONS) {
+    const row = { id, ownerAgentId: 'yeshunguang', preparedId, count: 1, staggerPhase: 'stagger', critMode: 'expected' }
+    const prepared = {
+      id: preparedId, skillId, skillSource: 'preset', skillGroupId: null,
+      anomalyPowerAgentId: null, triggerAgentId: null, extraMods: null,
+    }
+    assert.deepEqual(original.slots[0].flow[line - 1], row, `穿透率夹具第 ${line} 行变化`)
+    assert.deepEqual(original.slots[0].prepared.find(item => item.id === preparedId), prepared)
+    slots[0].prepared.push(prepared)
+    slots[0].flow.push(row)
+  }
+  return { ...settings, slots }
+}
 
 const buffs = JSON.parse(fs.readFileSync(BUFFS_JSON, 'utf8'))
 
@@ -145,6 +208,9 @@ function buildContext(scheme, pack) {
 /** 一个方案的快照：总伤 + 每行数字（按 eventLines 顺序） */
 function snapshotScheme(pack, scheme, packLabel, index) {
   const { ctx, hits } = buildContext(scheme, pack)
+  if (packLabel === PEN_RATE_FIXTURE.label) {
+    assert.deepEqual(hits.map(hit => [hit.id, hit.skill.id]), PEN_RATE_ACTIONS.map(row => [row.id, row.skillId]))
+  }
   clearAffixEvalCache()
   const { grandTotal, eventLines } = evaluateAffixCounts(ctx, FIXED_COUNTS)
   return {
@@ -249,19 +315,29 @@ function snapshotExtraGainsCase(evalCtx) {
 
 const snapshots = []
 for (const fixture of FIXTURES) {
-  if (!fs.existsSync(fixture.file)) {
+  if (fixture !== PEN_RATE_FIXTURE && !fs.existsSync(fixture.file)) {
     console.log(`  [skip] 夹具不存在（跳过）：${fixture.file}`)
     continue
   }
   // 旧个人方案包：与 App 读取入口一致，先做属性异常改名转换再参与结算
-  const pack = migrateAttributeAnomalyNamingDeep(JSON.parse(fs.readFileSync(fixture.file, 'utf8')))
+  const originalPack = JSON.parse(fs.readFileSync(fixture.file, 'utf8'))
+  const pack = migrateAttributeAnomalyNamingDeep(originalPack)
   const schemes = Object.values(pack.schemes ?? {})
+  if (fixture === PEN_RATE_FIXTURE) {
+    const original = Object.values(originalPack.schemes)[0]
+    assert.ok(original && original.id === originalPack.currentId && originalPack.schemes[original.id] === original)
+    assertPenRateIsolation(original, schemes[0])
+    schemes[0] = makePenRateSnapshotScheme(original, schemes[0])
+  }
   const picked = fixture.allSchemes ? schemes : [schemes[0]]
   picked.forEach((scheme, index) => {
     if (!scheme) return
     const current = snapshotScheme(pack, scheme, fixture.label, index)
-    if (fixture.label === 'ye-shiyuan-pen-rate') {
+    if (fixture === PEN_RATE_FIXTURE) {
+      assert.equal(current.grandTotal, 3916069)
+      assert.deepEqual(current.lineTotals, [674290, 3241779])
       const cleaned = structuredClone(scheme)
+      assert.ok(Object.keys(cleaned.multiSlotBuffSelection.team.convertInputs).length > 0, '缺少旧全局转模输入')
       delete cleaned.multiSlotBuffSelection.team.convertInputs
       const replayed = snapshotScheme(pack, cleaned, fixture.label, index)
       // 直接改真实队友面板到 3500，必须能复现旧版两次命中的原数值。

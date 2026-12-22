@@ -123,31 +123,17 @@ export function collectExportWarnings(input: {
   customSkills: Skill[]
   knownGroups: SkillGroup[]
 }): string[] {
-  const { skillIds, groupIds } = collectSchemeRefs(input.schemes)
   const customIds = new Set(input.customSkills.map((item) => item.id))
-  const groupById = new Map(input.knownGroups.map((item) => [item.id, item]))
   const warnings: string[] = []
   for (const [path, entry] of Object.entries(input.schemes)) {
     const label = entry?.name || path
     for (const slot of allEditableSchemeSlots(entry)) {
       for (const prepared of slot.prepared ?? []) {
         const skillId = String(prepared.skillId ?? '').trim()
-        const groupId = String(prepared.skillGroupId ?? '').trim()
         if (prepared.skillSource === 'custom' && skillId && !customIds.has(skillId)) {
           warnings.push(`方案「${label}」引用自建招式 ${skillId}，本机库没有`)
         }
-        if (groupId && !groupById.has(groupId)) {
-          warnings.push(`方案「${label}」引用技能组 ${groupId}，本机找不到组文档`)
-        }
       }
-    }
-  }
-  for (const groupId of groupIds) {
-    const group = groupById.get(groupId)
-    if (!group) continue
-    for (const member of group.members ?? []) {
-      const skillId = String(member.skillId ?? '').trim()
-      if (skillId) skillIds.add(skillId)
     }
   }
   return [...new Set(warnings)]
@@ -158,12 +144,8 @@ export function buildExportedSkillGroups(input: {
   knownGroups: SkillGroup[]
   schemes: Record<string, DamageCalcHistoryEntry>
 }): SkillGroup[] {
-  const { groupIds } = collectSchemeRefs(input.schemes)
   const byId = new Map<string, SkillGroup>()
   for (const group of input.customGroups) byId.set(group.id, group)
-  for (const group of input.knownGroups) {
-    if (groupIds.has(group.id) && !byId.has(group.id)) byId.set(group.id, group)
-  }
   return [...byId.values()]
 }
 
@@ -259,7 +241,6 @@ function rewriteGroupMembers(group: SkillGroup, skillIdMap: Record<string, strin
 export function mergeCustomGroups(input: {
   local: SkillGroup[]
   incoming: SkillGroup[]
-  referencedGroupIds?: Set<string>
   skillIdMap: Record<string, string>
   presetIds: Set<string>
 }): { groups: SkillGroup[]; idMap: Record<string, string>; added: number; remapped: number } {
@@ -287,14 +268,11 @@ export function mergeCustomGroups(input: {
       continue
     }
     const existingFpId = byFp.get(fp)
-    // 缺组的旧方案只认原成员 ID。换号组必须另存，旧方案仍提示缺组，避免静默丢掉逐段覆盖。
-    const requestedByLocal = !used.has(incomingId) && input.referencedGroupIds?.has(incomingId)
-    const memberChanged = requestedByLocal && raw.members.some((member, i) => member.skillId !== group.members[i]?.skillId)
-    if (existingFpId && (!requestedByLocal || memberChanged)) {
+    if (existingFpId) {
       idMap[incomingId] = existingFpId
       continue
     }
-    if (byId.has(incomingId) || used.has(incomingId) || memberChanged) {
+    if (used.has(incomingId)) {
       const newId = mintGroupId(group.agentId, used)
       const written = { ...group, id: newId, source: 'custom' as const }
       next.push(written)
@@ -492,18 +470,15 @@ export function countMissingCustomRefs(input: {
   presetGroupIds: Set<string>
 }): { missingSkillCount: number; missingGroupCount: number } {
   const skillIds = new Set(input.customSkills.map((item) => item.id))
-  const groupIds = new Set([...input.groups.map((item) => item.id), ...input.presetGroupIds])
   let missingSkillCount = 0
-  let missingGroupCount = 0
   for (const entry of Object.values(input.schemes)) {
     for (const slot of allEditableSchemeSlots(entry)) {
       for (const prepared of slot.prepared ?? []) {
         const skillId = String(prepared.skillId ?? '').trim()
-        const groupId = String(prepared.skillGroupId ?? '').trim()
         if (prepared.skillSource === 'custom' && skillId && !skillIds.has(skillId)) missingSkillCount++
-        if (groupId && !groupIds.has(groupId)) missingGroupCount++
       }
     }
   }
-  return { missingSkillCount, missingGroupCount }
+  // 旧组只存在于追溯资料中，健康流程不要求补组。保留导入报告的字段。
+  return { missingSkillCount, missingGroupCount: 0 }
 }

@@ -774,6 +774,12 @@ for (const agentId of ['yixuan', 'claret', 'ellen']) {
     && saved.slotPanels[agentId].affixDriveDiscMainStats.slot4MainStat === 'critRate')
   for (const [label, record] of [['方案', saved], ['草稿技能组', snapshot.draft]]) {
     const isolated = record.flowVariants?.variants.find(v => v.kind === 'isolated')
+    if (record === snapshot.draft) {
+      check(agentId + label + ' 持有者不影响旧组退役，草稿保留原文与原组',
+        isolated?.reason.includes('自行重建') && JSON.parse(isolated.rawJson).slots[0].prepared[0].skillGroupId === group.id
+        && snapshot.customGroups[0].members[0].skillId === skill.id)
+      continue
+    }
     check(agentId + label + ' 旧招式公式冲突按实际持有者判断', agentId === 'ellen'
       ? !isolated && record.slots?.[0].flow[0].count === 1
       : isolated?.reason.includes('跨持有者公式冲突') && JSON.parse(isolated.rawJson).customSkills[0].damageType === 'direct')

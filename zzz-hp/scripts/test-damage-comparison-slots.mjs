@@ -30,7 +30,7 @@ for (const mode of ['ordinary', 'extra']) {
     context: eventRuntimeInput(f).contextInput,
     flows: [{ id: 'a', name: 'A', slots: [{ prepared, flow }, { prepared: [], flow: [] }] }],
     panelSources: Object.fromEntries(f.agents.map(({ id }) => [id, { active: 'imported', importedPanel: f.panels[id] }])),
-    skills: { [f.skill.id]: f.skill }, skillGroups: {},
+    skills: { [f.skill.id]: f.skill },
   }
   const fixed = calculateFixedDamageComparisonRow(inputs, 1, row)
   const optimized = await optimizeDamageComparisonRow(inputs, 1, row, {

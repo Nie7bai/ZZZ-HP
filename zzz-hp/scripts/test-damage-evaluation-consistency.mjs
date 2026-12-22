@@ -115,7 +115,7 @@ check('B3 无关编辑槽缺面板不丢事件，必要角色仍须有面板', (
 check('B3 固定对比可在无关的空编辑槽下读取同一击', () => {
   const f = fixture('normal', { prepared })
   const result = calculateFixedDamageComparisonRow({
-    context: input(f, 2).contextInput, skills: { [f.skill.id]: f.skill }, skillGroups: {},
+    context: input(f, 2).contextInput, skills: { [f.skill.id]: f.skill },
     panelSources: { owner: { active: 'imported', importedPanel: panels.owner } },
     flows: [{ id: 'a', name: 'A', slots: [{ prepared, flow }, { prepared: [], flow: [] }, { prepared: [], flow: [] }] }],
   }, 0, { id: 'row', rank: 0, wengineId: 'none', refine: 1, flowId: 'a' })

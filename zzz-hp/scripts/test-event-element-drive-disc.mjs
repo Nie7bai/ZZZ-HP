@@ -271,7 +271,7 @@ for (const order of [[wind, ice, fire], [fire, ice, wind]]) {
   context.activeSlotPanels.owner = old
   const inputs = {
     context, panelSources: { owner: { active: 'affixDerived', affixDerivedPanel: old, affixCounts: counts, affixDriveDiscMainStats: mains } },
-    skills: { [hit.skill.id]: hit.skill }, skillGroups: {},
+    skills: { [hit.skill.id]: hit.skill },
     flows: [{ id: 'flow', name: '挽昼', slots: [{
       prepared: [{ id: 'p', skillId: hit.skill.id, skillSource: 'custom' }],
       flow: [{ id: 'A', ownerAgentId: 'owner', preparedId: 'p', count: 1, staggerPhase: 'stagger', critMode: 'expected' }],

@@ -1,4 +1,4 @@
-import { groupMemberCount, skillReferenceId } from '@shared/skillFlowArchive.js'
+import { hasLegacyMemberOverrides, isLegacyGroupPreparation, skillReferenceId } from '@shared/skillFlowArchive.js'
 import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
@@ -7,14 +7,11 @@ import type {
   DamageEventMultOverrides,
   Skill,
   SkillCalcContext,
-  SkillGroup,
-  SkillGroupMember,
   StaggerPhase,
 } from '@/types/calculator'
 import type {
   FlowBuffOverride,
   FlowEntry,
-  PreparedGroupMemberAgents,
   PreparedSkill,
   PreparedSkillExtraMods,
   SchemeSlot,
@@ -35,14 +32,7 @@ import {
   isLegacyAnomalyEventKind,
   isLuminousAgent,
 } from '@/utils/remielUtils'
-import {
-  findMemberAgents,
-  findMemberOverride,
-  skillGroupMemberKey,
-  sortSkillGroupMembers,
-} from '@/utils/skillGroup'
 import { skillTypesIncludeFollowUp } from '@/utils/skillTypes'
-import { mergeFlowBuffOverride } from '@/utils/flowBuffTable'
 import { AGENT_ELEMENTS, type AgentElement } from '@/constants/agentElements'
 import {
   resolveEffectiveBaseMult,
@@ -92,27 +82,6 @@ export function defaultAnomalyAgents(
   return { anomalyPowerAgentId: ownerAgentId, triggerAgentId: ownerAgentId }
 }
 
-/** 为组内异常段生成默认双代理人（加入准备时） */
-export function buildDefaultMemberAgents(
-  group: SkillGroup,
-  ownerAgentId: string,
-  findSkill: (id: string) => Skill | null | undefined,
-): PreparedGroupMemberAgents[] {
-  const rows: PreparedGroupMemberAgents[] = []
-  for (const member of sortSkillGroupMembers(group.members)) {
-    const skill = findSkill(member.skillId)
-    if (!skill || !skillNeedsDualAgents(skill.damageType)) continue
-    const defaults = defaultAnomalyAgents(skill.damageType, ownerAgentId)
-    rows.push({
-      memberKey: skillGroupMemberKey(member),
-      skillId: member.skillId,
-      anomalyPowerAgentId: defaults.anomalyPowerAgentId,
-      triggerAgentId: defaults.triggerAgentId,
-    })
-  }
-  return rows
-}
-
 /**
  * 一次结算单元：流程里的一条，连同它引用的招式与准备阶段参数，全部解开摊平。
  *
@@ -125,7 +94,6 @@ export interface ResolvedHit {
   id: string
   /**
    * 该行的增益例外（原始覆盖；缺省/空 = 全部继承全局）。
-   * 组行成员 = **整行覆盖 + 成员覆盖合并**（2026-10-09 起：成员只叠加，关闭项取并集）。
    * 块 → 效果的展开在消费循环前做。
    */
   buffOverride?: FlowBuffOverride | null
@@ -250,7 +218,6 @@ export interface ResolveFlowOptions {
   slots: SchemeSlot[]
   teamSlots: Array<{ agentId: string; rank?: number }>
   findSkill: (skillId: string) => Skill | null
-  findSkillGroup?: (groupId: string) => SkillGroup | null
   /** 每人五大类技能等级；缺省按 L12，并按该槽影画上下限钳制 */
   skillTalentLevelsByAgent?: Record<string, SkillTalentLevels | Partial<SkillTalentLevels> | null>
 }
@@ -263,20 +230,31 @@ export interface ResolveFlowResult {
 }
 
 export function flowReferenceProblem(
-  { slots, teamSlots, findSkillGroup }: Pick<ResolveFlowOptions, 'slots' | 'teamSlots' | 'findSkillGroup'>,
+  { slots, teamSlots }: Pick<ResolveFlowOptions, 'slots' | 'teamSlots'>,
   result: ResolveFlowResult,
 ) {
-  if (result.invalidSkillTypes.length) return result.invalidSkillTypes.join('；')
-  if (result.missingSkillIds.length) return '缺少招式或技能组：' + result.missingSkillIds.join('、')
+  const hits = new Set(result.hits.map(hit => hit.id))
   for (const [index, slot] of slots.entries()) {
+    const prepared = new Map(slot.prepared.map(item => [item.id, item]))
     for (const row of slot.flow) {
-      const source = slot.prepared.find(p => p.id === row.preparedId)
-      const groupId = skillReferenceId(source?.skillGroupId)
-      const valid = groupId ? findSkillGroup?.(groupId)?.members.length : skillReferenceId(source?.skillId)
-      if (!teamSlots[index]?.agentId || !valid) {
-        return '槽位 ' + (index + 1) + ' 的流程行「' + row.id + '」缺少角色或准备招式'
+      const source = prepared.get(row.preparedId)
+      const position = `槽位 ${index + 1} 的流程行「${row.id}」（准备项 ${row.preparedId}）`
+      if (isLegacyGroupPreparation(source) || hasLegacyMemberOverrides(row)) {
+        const group = source?.skillGroupId ? '旧组 ' + source.skillGroupId : '旧成员覆盖，组编号未知'
+        const skill = source?.skillId ? '，招式 ' + source.skillId : ''
+        return `新版无法直接使用旧技能组，请自行重建。${position}，${group}${skill}`
+      }
+      if (!teamSlots[index]?.agentId || !skillReferenceId(source?.skillId)) {
+        return position + '缺少角色或准备招式'
       }
     }
+  }
+  if (result.invalidSkillTypes.length) return result.invalidSkillTypes.join('；')
+  if (result.missingSkillIds.length) return '缺少招式：' + result.missingSkillIds.join('、')
+  if (hits.size !== result.hits.length) return '流程存在重复的事件编号'
+  for (const slot of slots) {
+    const unresolved = slot.flow.find(row => !hits.has(row.id))
+    if (unresolved) return '流程行「' + unresolved.id + '」缺少对应的招式事件'
   }
   return ''
 }
@@ -284,8 +262,7 @@ export function flowReferenceProblem(
 export function checkResolvedFlow(options: Parameters<typeof flowReferenceProblem>[0], result: ResolveFlowResult) {
   const problem = flowReferenceProblem(options, result)
   if (problem) return problem
-  if (!result.hits.some(hit => hit.count > 0)) return '没有可计算事件'
-  return new Set(result.hits.map(hit => hit.id)).size !== result.hits.length ? '流程存在重复的事件编号' : ''
+  return result.hits.some(hit => hit.count > 0) ? '' : '没有可计算事件'
 }
 
 /** 直伤第二级：取招式的三种直伤叶子，其余按普通直伤处理（职业不参与） */
@@ -301,32 +278,11 @@ function resolveOne(
   skill: Skill,
   ownerAgentId: string,
   options: ResolveFlowOptions,
-  overrides?: {
-    count?: number
-    staggerPhase?: StaggerPhase
-    critMode?: DamageEventCritMode
-    hitId?: string
-    anomalyPowerAgentId?: string | null
-    triggerAgentId?: string | null
-    buffOverride?: FlowBuffOverride | null
-    elementOverride?: AgentElement | null
-  },
 ): ResolvedHit {
   const { damageKind, anomalySubKind } = mapEventKindToCalc(skill.damageType)
   const defaults = defaultAnomalyAgents(skill.damageType, ownerAgentId)
-  const stagger = overrides?.staggerPhase ?? entry.staggerPhase
-  const count =
-    overrides?.count != null
-      ? Math.max(0, Number(overrides.count) || 0)
-      : Math.max(0, Number(entry.count) || 0)
-  const powerRaw =
-    overrides && 'anomalyPowerAgentId' in overrides
-      ? overrides.anomalyPowerAgentId
-      : prepared.anomalyPowerAgentId
-  const triggerRaw =
-    overrides && 'triggerAgentId' in overrides
-      ? overrides.triggerAgentId
-      : prepared.triggerAgentId
+  const power = entry.anomalyPowerAgentId?.trim() || prepared.anomalyPowerAgentId?.trim()
+  const trigger = entry.triggerAgentId?.trim() || prepared.triggerAgentId?.trim()
   const levels = options.skillTalentLevelsByAgent?.[ownerAgentId]
   const ownerRank =
     options.teamSlots.find((slot) => slot.agentId === ownerAgentId)?.rank ?? 0
@@ -337,17 +293,15 @@ function resolveOne(
   )
   const directSubKind = resolveDirectSubKind(skill)
   return {
-    id: overrides?.hitId ?? entry.id,
-    elementOverride: normalizeEventElement(overrides?.elementOverride)
-      ?? normalizeEventElement(entry.elementOverride) ?? null,
-    buffOverride:
-      overrides && 'buffOverride' in overrides ? overrides.buffOverride : entry.buffOverrides,
+    id: entry.id,
+    elementOverride: normalizeEventElement(entry.elementOverride) ?? null,
+    buffOverride: entry.buffOverrides,
     skill,
     ownerAgentId,
-    anomalyPowerAgentId: powerRaw?.trim() || defaults.anomalyPowerAgentId,
-    triggerAgentId: triggerRaw?.trim() || defaults.triggerAgentId,
-    count,
-    staggerPhase: stagger,
+    anomalyPowerAgentId: power || defaults.anomalyPowerAgentId,
+    triggerAgentId: trigger || defaults.triggerAgentId,
+    count: resolveFlowEntryCount(entry),
+    staggerPhase: entry.staggerPhase,
     critMode: resolveFlowHitCritMode(),
     damageKind,
     anomalySubKind,
@@ -360,18 +314,9 @@ function resolveOne(
   }
 }
 
-/** 流程整行次数（普通行 / 技能组行共用） */
+/** 普通出招次数，允许为 0。 */
 export function resolveFlowEntryCount(entry: FlowEntry): number {
   return Math.max(0, Number(entry.count) || 0)
-}
-
-/** 技能组内某段的次数 = (成员覆盖 > 成员定义) × 整行次数（与 resolveFlow 完全同口径） */
-export function resolveFlowMemberCount(
-  entry: FlowEntry,
-  member: SkillGroupMember,
-  override?: { count?: number | null } | null,
-): number {
-  return groupMemberCount(override?.count ?? member.count) * resolveFlowEntryCount(entry)
 }
 
 /**
@@ -394,11 +339,7 @@ export function summarizeFlowHit(
   return { count: safeCount, perHit, total: perHit * safeCount }
 }
 
-/**
- * 展开方案的三条流程为一份扁平结算列表。
- *
- * 技能组流程行在内部按 members 展开为多段 ResolvedHit（UI 仍一行）。
- */
+/** 每条有效出招对应一个同号事件，预览和未使用的准备项不计入。 */
 export function resolveFlow(options: ResolveFlowOptions): ResolveFlowResult {
   const hits: ResolvedHit[] = []
   const missing = new Set<string>()
@@ -411,61 +352,8 @@ export function resolveFlow(options: ResolveFlowOptions): ResolveFlowResult {
     const preparedById = new Map(slot.prepared.map((item) => [item.id, item]))
 
     for (const [row, entry] of slot.flow.entries()) {
-      function invalid(skill: Skill, member?: number) {
-        if (isSkillDamageType(skill.damageType)) return false
-        const location = member === undefined ? "" : "，成员 " + (member + 1)
-        invalidSkillTypes.push(`槽位 ${index + 1}，第 ${row + 1} 行${location}「${skill.name}」(${skill.id}) 伤害类型无效（${String(skill.damageType)}）`)
-        return true
-      }
       const prepared = preparedById.get(entry.preparedId)
-      if (!prepared) continue
-
-      const groupId = skillReferenceId(prepared.skillGroupId)
-      if (groupId) {
-        const group = options.findSkillGroup?.(groupId) ?? null
-        if (!group) {
-          missing.add(groupId)
-          continue
-        }
-        const members = sortSkillGroupMembers(group.members)
-        members.forEach((member, memberIndex) => {
-          const skill = options.findSkill(member.skillId)
-          if (!skill) {
-            missing.add(member.skillId)
-            return
-          }
-          if (invalid(skill, memberIndex)) return
-          const ov = findMemberOverride(entry.memberOverrides, member)
-          const ma = findMemberAgents(prepared.memberAgents, member)
-          const segmentCount = resolveFlowMemberCount(entry, member, ov)
-          // 组内异常段：本行成员覆盖 > 准备条目成员配置 > 整行/当前角色默认
-          const power =
-            ov?.anomalyPowerAgentId?.trim() ||
-            ma?.anomalyPowerAgentId?.trim() ||
-            prepared.anomalyPowerAgentId?.trim() ||
-            null
-          const trigger =
-            ov?.triggerAgentId?.trim() ||
-            ma?.triggerAgentId?.trim() ||
-            prepared.triggerAgentId?.trim() ||
-            null
-          hits.push(
-            resolveOne(entry, prepared, skill, ownerAgentId, options, {
-              count: segmentCount,
-              staggerPhase: ov?.staggerPhase ?? entry.staggerPhase,
-              critMode: entry.critMode,
-              elementOverride: ov?.elementOverride,
-              hitId: `${entry.id}#${memberIndex}:${member.skillId}`,
-              // 这一段生效的例外 = 整组 + 本段**合并**（本段只叠加；不能把整组关掉的放回来）
-              buffOverride: mergeFlowBuffOverride(entry.buffOverrides, ov?.buffOverrides),
-              ...(power ? { anomalyPowerAgentId: power } : {}),
-              ...(trigger ? { triggerAgentId: trigger } : {}),
-            }),
-          )
-        })
-        continue
-      }
-
+      if (!prepared || isLegacyGroupPreparation(prepared) || hasLegacyMemberOverrides(entry)) continue
       const skillId = skillReferenceId(prepared.skillId)
       if (!skillId) continue
       const skill = options.findSkill(skillId)
@@ -473,17 +361,11 @@ export function resolveFlow(options: ResolveFlowOptions): ResolveFlowResult {
         missing.add(skillId)
         continue
       }
-      if (invalid(skill)) continue
-      // 行级配置优先，缺省继承准备条目（准备与流程解耦）
-      const rowProvider =
-        entry.anomalyPowerAgentId?.trim() || prepared.anomalyPowerAgentId?.trim() || null
-      const rowTrigger =
-        entry.triggerAgentId?.trim() || prepared.triggerAgentId?.trim() || null
-      const rowAgents = {
-        ...(rowProvider ? { anomalyPowerAgentId: rowProvider } : {}),
-        ...(rowTrigger ? { triggerAgentId: rowTrigger } : {}),
+      if (!isSkillDamageType(skill.damageType)) {
+        invalidSkillTypes.push(`槽位 ${index + 1}，第 ${row + 1} 行「${skill.name}」(${skill.id}) 伤害类型无效（${String(skill.damageType)}）`)
+        continue
       }
-      hits.push(resolveOne(entry, prepared, skill, ownerAgentId, options, rowAgents))
+      hits.push(resolveOne(entry, prepared, skill, ownerAgentId, options))
     }
   })
 
@@ -514,36 +396,7 @@ export function resolveSkillPreviews(options: ResolveFlowOptions): ResolvedHit[]
     if (!ownerAgentId) return
 
     for (const prepared of slot.prepared) {
-      const groupId = skillReferenceId(prepared.skillGroupId)
-      if (groupId) {
-        const group = options.findSkillGroup?.(groupId) ?? null
-        if (!group) continue
-        const members = sortSkillGroupMembers(group.members)
-        members.forEach((member, memberIndex) => {
-          const skill = options.findSkill(member.skillId)
-          if (!skill || !isSkillDamageType(skill.damageType)) return
-          const ma = findMemberAgents(prepared.memberAgents, member)
-          const power =
-            ma?.anomalyPowerAgentId?.trim() || prepared.anomalyPowerAgentId?.trim() || null
-          const trigger = ma?.triggerAgentId?.trim() || prepared.triggerAgentId?.trim() || null
-          hits.push(
-            resolveOne(
-              previewFlowEntry(prepared.id, ownerAgentId, prepared.id),
-              prepared,
-              skill,
-              ownerAgentId,
-              options,
-              {
-                count: groupMemberCount(member.count),
-                hitId: `${prepared.id}#preview:${memberIndex}:${member.skillId}`,
-                ...(power ? { anomalyPowerAgentId: power } : {}),
-                ...(trigger ? { triggerAgentId: trigger } : {}),
-              },
-            ),
-          )
-        })
-        continue
-      }
+      if (isLegacyGroupPreparation(prepared)) continue
       const skillId = skillReferenceId(prepared.skillId)
       if (!skillId) continue
       const skill = options.findSkill(skillId)

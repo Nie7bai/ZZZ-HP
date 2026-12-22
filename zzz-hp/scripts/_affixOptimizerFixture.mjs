@@ -1,7 +1,7 @@
 import { createDefaultAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
 import { createEmptyAgentBasePanel } from '../src/utils/calculatorUi.ts'
 import { buildOptimalEvalContext } from '../src/utils/optimalAffixAlloc.ts'
-import { resolveFlow, buildGenericPanelSkillContext } from '../src/utils/resolvedHit.ts'
+import { resolveFlow, checkResolvedFlow, buildGenericPanelSkillContext } from '../src/utils/resolvedHit.ts'
 import { schemeActivePanels, schemeAffixInputs } from '../src/utils/agentPanelSources.ts'
 import { FRONTEND_ROOT, BUFFS_JSON, readJson } from './_paths.mjs'
 import path from 'node:path'
@@ -78,14 +78,30 @@ export function makeHits(n, ownerAgentId = 'a') {
   return hits
 }
 
-// 与校准共用同一套真实输入，回归只求解有明确预期的场景。
-export function makePenRateFixture() {
+export function readPenRateFixture() {
   const fixturePath = path.join(FRONTEND_ROOT, 'fixtures/pen-rate-alloc/ye-shiyuan-pen-rate.json')
   const fixtureName = '21叶琉千——叶释渊--测试不带东西'
   const pack = readJson(fixturePath)
   const scheme = Object.values(pack.schemes ?? {}).find((s) => s.name === fixtureName)
   if (!scheme) throw new Error('缺少方案：' + fixtureName)
-  return makeSchemeFixture(pack, scheme, 'atk')
+  return { pack, scheme }
+}
+
+// 复用原有角色、空盘与增益条件。独立指定普通出招，不读取或转换旧组内容。
+export function makePenRateFixture() {
+  const { pack, scheme } = readPenRateFixture()
+  const prepared = [
+    { id: 'a', skillId: 'sk-yeshunguang-direct-mtsgty6b', skillSource: 'preset' },
+    { id: 'b', skillId: 'sk-yeshunguang-nk-1431025-main', skillSource: 'preset' },
+    { id: 'c', skillId: 'sk-yeshunguang-nk-1431027-main', skillSource: 'preset' },
+  ]
+  const flow = ['a', 'b', 'c', 'a', 'b', 'a', 'b', 'c', 'a', 'b', 'a', 'c', 'b', 'c']
+    .map((preparedId, index) => ({
+      id: 'pen-' + index, ownerAgentId: 'yeshunguang', preparedId, count: 1,
+      staggerPhase: 'stagger', critMode: 'expected',
+    }))
+  const slots = scheme.teamSlots.map((_, index) => index === 0 ? { prepared, flow } : { prepared: [], flow: [] })
+  return makeSchemeFixture(pack, { ...scheme, slots }, 'atk')
 }
 
 export function makeSchemeFixture(pack, scheme, baseDamageSource) {
@@ -96,14 +112,14 @@ export function makeSchemeFixture(pack, scheme, baseDamageSource) {
   const skillById = new Map(
     [...(buffs.skills ?? []), ...(pack.customSkills ?? [])].map((s) => [s.id, s]),
   )
-  const groupById = new Map((buffs.skillGroups ?? []).map((g) => [g.id, g]))
-  const flow = resolveFlow({
+  const flowOptions = {
     slots: scheme.slots,
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId })),
     findSkill: (id) => skillById.get(id) ?? null,
-    findSkillGroup: (id) => groupById.get(id) ?? null,
-    skillSubcategories: buffs.skillSubcategories,
-  })
+  }
+  const flow = resolveFlow(flowOptions)
+  const problem = checkResolvedFlow(flowOptions, flow)
+  if (problem) throw new Error(problem)
   const affixInputs = schemeAffixInputs(scheme, mainSlot.agentId)
   const enemyInput = scheme.panelState?.enemyInput ?? {
     level: 60, defense: 953, resistanceType: 'normal',

@@ -3923,70 +3923,15 @@ body:has(.calculator-page.theme-light) .preset-preview li,
   color: #5c4818 !important;
 }
 
-/* 技能组详情 / 组内细调（Teleport 到 body，须用 [data-theme] + !important） */
+/* 招式详情弹窗 */
 [data-theme='light'] .skill-detail-body {
   background: #ffffff !important;
   color: #1c212a !important;
 }
 [data-theme='light'] .skill-detail-panel .muted,
 [data-theme='light'] .skill-detail-panel .empty-hint,
-[data-theme='light'] .skill-detail-panel .col-desc,
-[data-theme='light'] .group-tune-panel .col-desc {
+[data-theme='light'] .skill-detail-panel .col-desc {
   color: #5c6570 !important;
-}
-[data-theme='light'] .calc-member-col {
-  border-color: #d5dae3 !important;
-  background: #f5f7fa !important;
-}
-[data-theme='light'] .calc-member-col-head {
-  border-color: #eef1f5 !important;
-  background: #ffffff !important;
-}
-[data-theme='light'] .calc-member-col-head h4,
-[data-theme='light'] .calc-member-main strong,
-[data-theme='light'] .calc-member-name {
-  color: #1c212a !important;
-}
-[data-theme='light'] .calc-member-count,
-[data-theme='light'] .calc-member-controls,
-[data-theme='light'] .calc-member-main .muted {
-  color: #5c6570 !important;
-}
-[data-theme='light'] .calc-member-card {
-  border-color: #d5dae3 !important;
-  background: #ffffff !important;
-}
-[data-theme='light'] .skill-detail-panel .order-btn,
-[data-theme='light'] .group-tune-panel .order-btn {
-  border-color: #d5dae3 !important;
-  background: #ffffff !important;
-  color: #1c212a !important;
-}
-[data-theme='light'] .group-tune-panel .sf-card {
-  border-color: #d5dae3 !important;
-  background: #ffffff !important;
-}
-[data-theme='light'] .group-tune-panel .sf-card .sf-name {
-  color: #1c212a !important;
-}
-[data-theme='light'] .skill-detail-panel .group-member-detail {
-  border-color: #d5dae3 !important;
-  background: #f5f7fa !important;
-}
-[data-theme='light'] .skill-detail-panel .group-note-banner {
-  border-color: #9a7318 !important;
-  background: transparent !important;
-  color: #12161d !important;
-  font-weight: 700 !important;
-}
-[data-theme='light'] .skill-detail-panel .group-total-mult {
-  color: #3a4250 !important;
-}
-[data-theme='light'] .skill-detail-panel .group-total-mult strong {
-  color: #12161d !important;
-}
-[data-theme='light'] .skill-detail-panel .group-total-mult .muted {
-  color: #5a6575 !important;
 }
 [data-theme='light'] .skill-detail-panel .field-block {
   color: #1c212a !important;

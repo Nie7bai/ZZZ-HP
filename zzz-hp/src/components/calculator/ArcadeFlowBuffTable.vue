@@ -7,7 +7,7 @@ import CalculatorAvatar from './CalculatorAvatar.vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
 import { flowTuning, type FlowBuffBoard, type FlowChange } from '@/utils/flowBuffEditing'
-import { flowBuffColumnMatchesName, ownRowOverride, type FlowBuffTableColumn } from '@/utils/flowBuffTable'
+import { flowBuffColumnMatchesName, type FlowBuffTableColumn } from '@/utils/flowBuffTable'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
 import { isEnvironmentBuffSourceKey } from '@/utils/panelBuffCalc'
 
@@ -45,7 +45,7 @@ const groups = computed(() => {
   }
   return out
 })
-const own = computed(() => rows.value.map(r => ownRowOverride(props.board.entries.get(r.entryId), r.memberKey)))
+const own = computed(() => rows.value.map(r => props.board.entries.get(r.entryId)?.buffOverrides))
 const tuning = computed(() => flowTuning(props.board.effects.get(column.value?.key ?? '')))
 const start = computed(() => Math.min(range.value?.anchor ?? 0, range.value?.to ?? 0))
 const end = computed(() => Math.max(range.value?.anchor ?? 0, range.value?.to ?? 0))
@@ -73,22 +73,19 @@ function effectLabel(c: FlowBuffTableColumn) {
 }
 function step(i: number) {
   const r = rows.value[i]!
-  return (r.kind === 'member' ? '↳ ' : '') + r.label + (r.badge ? ' · ' + r.badge : '')
+  return r.label + (r.badge ? ' · ' + r.badge : '')
 }
-function lockReason(i: number, j: number) {
-  const c = columns.value[j]!, r = rows.value[i]!
-  if (!props.board.enabled.has(c.key)) return '方案未启用'
-  const parent = props.board.entries.get(r.entryId)?.buffOverrides
-  if (r.kind === 'member' && (parent?.disabledBlockIds?.includes(c.blockKey) || parent?.disabledEffectIds?.includes(c.key))) return '整组已关'
+function lockReason(j: number) {
+  if (!props.board.enabled.has(columns.value[j]!.key)) return '方案未启用'
   return '受益者不匹配'
 }
-const lock = computed(() => column.value && rows.value.length ? lockReason(currentRow.value, currentColumn.value) : '')
+const lock = computed(() => column.value && rows.value.length ? lockReason(currentColumn.value) : '')
 const matrix = computed(() => {
   const data = rows.value.map((r, i) => columns.value.map((c, j) => {
     const mode = state(i, j)
     const stacks = own.value[i]?.stacksByEffectId?.[c.key]
     const value = mode !== 'on' ? '' : stacks != null ? formatCalcDecimal(stacks) + ' 层' : ''
-    const label = mode === 'na' ? lockReason(i,j) : mode === 'off' ? '已关闭' : value || '继承'
+    const label = mode === 'na' ? lockReason(j) : mode === 'off' ? '已关闭' : value || '继承'
     return { i, j, mode, value, label: step(i) + ' · ' + heading(c) + ' · ' + label,
       before: mode === 'on' && i > 0 && state(i-1,j) === 'on',
       after: mode === 'on' && i < rows.value.length-1 && state(i+1,j) === 'on' }
@@ -172,12 +169,6 @@ function defaults() {
   else if (c.groupKey === 'extra') emit('extra', c.key)
   else emit('defaults', c.key)
 }
-function goToParent() {
-  const r = rows.value[currentRow.value]
-  if (r) rowKey.value = r.entryId
-  dialog.value = null
-  void reveal()
-}
 const tip = shallowRef<{ title: string; lines: string[]; x: number; top: number; maxHeight: number; above: boolean; cell: boolean } | null>(null)
 let timer: ReturnType<typeof setTimeout> | undefined
 function hideTip() {
@@ -215,7 +206,7 @@ function hover(event: MouseEvent, j: number, i?: number) {
       if (value) lines[0] = value
       const note = props.board.cellNote(r.key, c.key)
       if (note) lines.push(note)
-      if (state(i,j) === 'na') lines.unshift(lockReason(i,j))
+      if (state(i,j) === 'na') lines.unshift(lockReason(j))
     }
     tip.value = {
       x, top: cell ? top : Math.max(8, Math.min(innerHeight - limit - 10, top)),
@@ -337,7 +328,7 @@ function resize(e: PointerEvent) {
         </thead>
         <tbody>
           <tr v-for="(line,n) in matrix" :key="horizontal ? columns[n]!.key : rows[n]!.key"
-            :class="{ active: n === (horizontal ? currentColumn : currentRow), group: !horizontal && rows[n]!.kind === 'group' }">
+            :class="{ active: n === (horizontal ? currentColumn : currentRow) }">
             <th v-if="horizontal" :data-provider="columns[n]!.providerSlotIndex">
               <button type="button" @click="selectColumn(n)" @mouseenter="hover($event,n)" @mouseleave="leaveTip">
                 <CalculatorAvatar :avatar-image="columns[n]!.providerSlotIndex != null ? members[columns[n]!.providerSlotIndex!]?.avatar : null" :name="columns[n]!.groupLabel" />
@@ -346,7 +337,6 @@ function resize(e: PointerEvent) {
             </th>
             <th v-else>
               <button type="button" :title="step(n)" @click="selectRow(n)"><em>{{ pad(n) }}</em><b>{{ step(n) }}</b>
-                <small v-if="rows[n]!.kind === 'group'">整组</small>
               </button>
             </th>
             <td v-for="cell in line" :key="horizontal ? cell.i : cell.j"
@@ -403,7 +393,7 @@ function resize(e: PointerEvent) {
       <p v-for="(detail, i) in column.details?.flatMap(effectLines)" :key="i">{{ detail }}</p>
       <ArcadeBuffNote v-if="column.note && column.note.length > 80" :title="fullHeading(column)" :note="column.note" />
       <p v-else-if="column.note" class="bt-note">{{ column.note }}</p>
-      <p v-if="dialog === 'locked'">{{ lock === '方案未启用' ? (isField ? '场地效果取决于当前目标和队伍条件。' : '先在方案默认中启用此项。') : lock === '整组已关' ? '该段继承整组的关闭状态。' : '此步的参与角色不适用这项增益。' }}</p>
+      <p v-if="dialog === 'locked'">{{ lock === '方案未启用' ? (isField ? '场地效果取决于当前目标和队伍条件。' : '先在方案默认中启用此项。') : '此步的参与角色不适用这项增益。' }}</p>
       <template v-if="dialog === 'number' && tuning">
         <label>{{ range ? pad(start) + ' 至 ' + pad(end) : '全流程' }} · {{ tuning.label }}
           <NumberStepper v-model="amount" :min="0" :max="tuning.max" :step="tuning.step" :button-step="1" />
@@ -420,7 +410,6 @@ function resize(e: PointerEvent) {
           <button type="button" class="arc-btn" @click="dialog = null">取消</button>
           <button type="button" class="arc-btn arc-primary" @click="apply({ key:tuning.key, value:amount })">应用</button>
         </template>
-        <button v-else-if="dialog === 'locked' && lock === '整组已关'" type="button" class="arc-btn arc-primary" @click="goToParent">定位整组</button>
         <button v-else type="button" class="arc-btn" @click="defaults">{{ isField ? '查看场地' : column.groupKey === 'extra' ? '编辑额外增益' : '查看方案默认' }}</button>
       </template>
     </ArcadeLayer>

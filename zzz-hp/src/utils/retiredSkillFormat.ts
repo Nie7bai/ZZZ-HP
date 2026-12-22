@@ -1,5 +1,6 @@
 export { containsRetiredSkillData } from '@shared/skillTargets.js'
 import { carriesSkillConditions, findRetiredSkillField } from '@shared/skillTargets.js'
+import { isLegacyGroupPreparation } from '@shared/skillFlowArchive.js'
 
 export const RETIRED_SKILL_DATA_MESSAGE = '文件包含已退役的招式小类数据。请先离线转换，再导入。'
 
@@ -14,15 +15,16 @@ export const RETIRED_SKILL_DATA_MESSAGE = '文件包含已退役的招式小类�
  * 不把真正的旧数据洗成看似合法的数据。
  */
 export function stripInertRetiredSkillFields<T>(value: T): T {
-  const walk = (node: unknown): unknown => {
-    if (Array.isArray(node)) return node.map(walk)
+  const walk = (node: unknown, key?: string): unknown => {
+    if (Array.isArray(node)) return node.map(child => walk(child, key))
     if (!node || typeof node !== 'object') return node
+    if (key === 'prepared' && isLegacyGroupPreparation(node)) return node
     const record = node as Record<string, unknown>
     const keepRetired = carriesSkillConditions(record)
     const out: Record<string, unknown> = {}
     for (const [field, child] of Object.entries(record)) {
       if (!keepRetired && findRetiredSkillField({ [field]: child }) != null) continue
-      out[field] = walk(child)
+      out[field] = walk(child, field)
     }
     return out
   }

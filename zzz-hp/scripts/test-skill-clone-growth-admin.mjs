@@ -85,15 +85,16 @@ try {
   const owner = 'clone-dom-agent'
   const teamSlots = [testSlot(owner)]
   const skillTalentLevelsByAgent = { [owner]: { basic: 12 } }
-  function settleFlow(skillIds, group = null) {
+  function settleFlow(skillIds, repeatedIds = []) {
     const prepared = skillIds.map(skillId => ({ id: 'prepare-' + skillId, skillId }))
-    if (group) prepared.push({ id: 'prepare-group', skillGroupId: group.id })
     const flow = prepared.map(item => ({
       id: 'flow-' + item.id, preparedId: item.id, count: 1, staggerPhase: 'normal',
     }))
+    for (const id of repeatedIds) {
+      flow.push({ id: 'repeat-' + id, preparedId: 'prepare-' + id, count: 1, staggerPhase: 'normal', editorGroupId: 'mixed-clones' })
+    }
     const { hits, missingSkillIds } = resolveFlow({
       slots: [{ prepared, flow }], teamSlots, skillTalentLevelsByAgent, findSkill: store.findSkill,
-      findSkillGroup: id => id === group?.id ? group : null,
     })
     const runtime = createBuffCalculationRuntime({
       contextInput: {
@@ -271,11 +272,8 @@ try {
   assert.equal(follower.cloneRelationMode, 'follow')
   assert.equal(follower.cloneSourceRevision, null)
   assert.equal(findButton('克隆为新招式'), undefined)
-  const group = {
-    id: 'mixed-clones', name: '两种副本同组', agentId: owner, source: 'preset',
-    members: [follower, clone].map((skill, order) => ({ skillId: skill.id, order, count: 1, includeInFlow: true })),
-  }
-  const flowBeforeDelete = settleFlow([primary.id, follower.id, clone.id], group)
+  const repeats = [follower.id, clone.id]
+  const flowBeforeDelete = settleFlow([primary.id, follower.id, clone.id], repeats)
   assert.deepEqual(flowBeforeDelete.events.map(event => event.baseMult), [335, 335, 332, 335, 332])
 
   await selectSkill(primary.name)
@@ -289,11 +287,11 @@ try {
   approve = true
   await save('删除')
   assert.equal(store.presetSkills.length, 3)
-  const flowAfterDelete = settleFlow([primary.id, follower.id, clone.id], group)
+  const flowAfterDelete = settleFlow([primary.id, follower.id, clone.id], repeats)
   assert.deepEqual(flowAfterDelete.missingSkillIds, [primary.id, follower.id])
   assert.deepEqual(flowAfterDelete.events, flowBeforeDelete.events.filter(event => event.skillId === clone.id))
   assert.ok(!store.skillsForAgent(owner).some(skill => skill.id === follower.id))
-  assert.ok(!store.skillsSelectableForGroup(owner, group.id).some(skill => skill.id === follower.id))
+  assert.ok(!store.skillsSelectableForGroup(owner, 'mixed-clones').some(skill => skill.id === follower.id))
   await selectSkill(follower.name)
   assert.match(panelNode().textContent, /源招式缺失，暂不可用/)
   assert.equal(levels().length, 0)
@@ -317,7 +315,7 @@ try {
   assert.match(panelNode().textContent, /源招式缺失/)
   assert.equal(store.presetSkills.find(skill => skill.id === clone.id).baseMult, 275)
   assert.equal(store.presetSkills.find(skill => skill.id === clone.id).cloneSourceRevision, 'before')
-  assert.deepEqual(settleFlow([follower.id, clone.id], group).events.map(event => event.baseMult), [275, 275])
+  assert.deepEqual(settleFlow([follower.id, clone.id], repeats).events.map(event => event.baseMult), [275, 275])
   console.log('K1/K3/K4/K6/K10/K11 实际 Vue 交互、请求、读回、提示和流程结算通过')
 
   app.unmount()

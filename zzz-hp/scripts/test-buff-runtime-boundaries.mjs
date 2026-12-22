@@ -6,7 +6,7 @@ import { nextTick, reactive, computed } from 'vue'
 import { createPinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { mountVueSetup, loadVueSetupImports } from './_vueSetupHarness.mjs'
-import { mergeFlowBuffOverride, buildFlowBuffEffectText } from '../src/utils/flowBuffTable.ts'
+import { buildFlowBuffEffectText } from '../src/utils/flowBuffTable.ts'
 import { buildEventValueTips, buildEventZoneDisplay } from '../src/utils/eventDamageSourceTips.ts'
 import { clearHitEvalCache, hitEvalCacheDebugStats } from '../src/utils/hitEvalCache.ts'
 import { useCalculatorBuffStore } from '../src/stores/calculatorBuffs.ts'
@@ -180,9 +180,10 @@ cases.set('K19', async () => {
     selection.team.convertInputs = { [id]: mode === 'ordinary' ? 3000 : 9999 }
     selection.team.stacksByEffectId[sid]=mode === 'ordinary' ? 2 : 9
     const runtime=runtimeFor(f,{contextInput:{slotBuffSelections:selection}})
-    const group={convertInputsByEffectId:{[id]:5000},stacksByEffectId:{[sid]:3}}
-    const member={convertInputsByEffectId:{[id]:7000},stacksByEffectId:{[sid]:4}}
-    for(const [overlay,stacks] of [[null,2],[group,3],[mergeFlowBuffOverride(group,member),4],[mergeFlowBuffOverride(group,{convertInputsByEffectId:{[id]:0},stacksByEffectId:{[sid]:0}}),0],[mergeFlowBuffOverride(group,null),3],[null,2]]){
+    const first={convertInputsByEffectId:{[id]:5000},stacksByEffectId:{[sid]:3}}
+    const second={convertInputsByEffectId:{[id]:7000},stacksByEffectId:{[sid]:4}}
+    const zero={convertInputsByEffectId:{[id]:0},stacksByEffectId:{[sid]:0}}
+    for(const [overlay,stacks] of [[null,2],[first,3],[second,4],[zero,0],[first,3],[null,2]]){
       const base = 1000 + 10 * stacks
       const hit={...f.hits[0],buffOverride:overlay,multOverrides:{directDmgMult:100}}
       const inputs=runtime.getHitBuffPreview(0,hit)
@@ -204,7 +205,7 @@ cases.set('K19', async () => {
         ok(modal.vm.effectResultText(items.find(i=>i.effect.id===id)).includes(base===0?' 0':'+ '+base/10))
       }finally{modal.unmount()}
     }
-    const off=mergeFlowBuffOverride({disabledEffectIds:[id]}, {convertInputsByEffectId:{[id]:7000}})
+    const off={disabledEffectIds:[id], convertInputsByEffectId:{[id]:7000}}
     equal(runtime.getHitBuffPreview(0,{...f.hits[0],buffOverride:off}).effectAmounts[id],0)
     const level=eventFixture({mode,damageType:'normal',sourceSlot:1,effects:[convert('level',{convert:{from:'skillLevelBasic',panelSource:'external',ratioPercent:100,initialBase:0,cap:null}})]})
     const lid=collectAllBuffEffects(level.context.panelContext)[0].effect.id
@@ -248,11 +249,12 @@ async function checkRealPageRouting(mode='ordinary') {
   globalThis.document={addEventListener(){},removeEventListener(){},visibilityState:'visible'}
   const f=eventFixture({mode,damageType:'normal',effects:[fixed('page-global','dmgBonus',25)]}),pinia=createPinia(),store=useCalculatorBuffStore(pinia)
   store.agents=f.agents;store.wengines=[];store.driveDiscs=[];store.bangboos=[f.context.panelContext.bangboo];store.loaded=true;store.customSkills=[{...f.skill,baseMult:100}]
+  store.findSkillGroup=()=>assert.fail('流程求值、预览和比较不能读取旧组定义')
   const url=urlFor('DamageCalcPage'),imports=await loadVueSetupImports(url)
   imports['@/api/crisisAssault']={...imports['@/api/crisisAssault'],fetchCrisisAssaultPhases:async()=>[]}
   imports['@/api/defense']={...imports['@/api/defense'],fetchDefenseSeasons:async()=>[]}
   imports['@/api/deduction']={...imports['@/api/deduction'],fetchDeductionPhases:async()=>[]}
-  const mounted=mountVueSetup(url,{imports,plugins:[pinia],expose:['teamSlots','slotPanels','schemeSlots','extraGains','skillFlowPanelSource','skillFlowPanelOptions','skillFlowPageSignature','flowCalculationRuntime','configurationCalculationRuntime','panelCalcMode','hits','buffConvertResolveInputsForSlot','resolveFlowCalculationDetail']})
+  const mounted=mountVueSetup(url,{imports,plugins:[pinia],expose:['teamSlots','slotPanels','schemeSlots','extraGains','skillFlowPanelSource','skillFlowPanelOptions','skillFlowPageSignature','flowCalculationRuntime','configurationCalculationRuntime','panelCalcMode','hits','buffConvertResolveInputsForSlot','resolveFlowCalculationDetail','referenceProblem','optimizerFlows','captureComparisonInputs','fingerprintComparisonInputs','previewResults','flowArchive','flowPreparation','discCalculationSource']})
   try{
     await nextTick();await nextTick()
     for(let i=0;i<f.teamSlots.length;i++)Object.assign(mounted.vm.teamSlots[i],f.teamSlots[i])
@@ -302,11 +304,57 @@ async function checkRealPageRouting(mode='ordinary') {
     mounted.vm.skillFlowPanelOptions={allocation:{mode:'allocation',mainExternal:{...f.panels.owner,atk:9999},signature:'stale',label:'old',baseDamageSource:'atk',extraGains:attached}}
     await nextTick();equal(mounted.vm.flowCalculationRuntime.getHitDetail(mounted.vm.hits[0]).evaluation.external.atk,1000,'stale candidate falls back to config')
     mounted.vm.skillFlowPanelOptions={};await nextTick();equal(mounted.vm.flowCalculationRuntime.getHitDetail(mounted.vm.hits[0]).evaluation.finalPanel.dmgBonus,25,'missing candidate does not retain attached gains')
+    const vm=mounted.vm
+    const id=vm.flowArchive.activeId
+    const source=vm.schemeSlots[0].flow[0]
+    const input=vm.captureComparisonInputs([id],0)
+    const fingerprint=vm.fingerprintComparisonInputs([id],0)
+    const signature=vm.skillFlowPageSignature
+    const optimizer=vm.optimizerFlows.find(flow=>flow.current)
+    const before=optimizer.resolve()
+    equal(before.problem,'')
+    source.editorGroupId='a'
+    await nextTick()
+    deepEqual(vm.captureComparisonInputs([id],0),input)
+    equal(vm.fingerprintComparisonInputs([id],0),fingerprint)
+    equal(vm.skillFlowPageSignature,signature)
+    deepEqual(optimizer.resolve(),before)
+    const retained={id:'legacy',skillGroupId:'unused',memberAgents:[{skillId:'private'}]}
+    vm.flowArchive.variants.find(flow=>flow.id===id).slots[0].prepared=[retained]
+    const {flowArchiveForStorage}=await import('../src/utils/skillFlowVariants.ts')
+    vm.schemeSlots=[{prepared:vm.schemeSlots[0].prepared,
+      flow:[{...source,id:'prepared',count:2,editorGroupId:undefined}]}]
+    await nextTick()
+    const stored=flowArchiveForStorage(vm.flowArchive,vm.flowPreparation)
+    deepEqual(stored.variants.find(flow=>flow.id===id).slots[0].prepared.at(-1),retained)
+    const hit=vm.hits[0]
+    equal(hit.id,'prepared')
+    ok(vm.previewResults.map.prepared>0)
+    ok(vm.flowCalculationRuntime.getHitNumbers(hit).total>vm.previewResults.map.prepared)
+    for (const preparedId of ['missing-prepared','missing-skill']) {
+      vm.schemeSlots=[{prepared:[vm.schemeSlots[0].prepared[0],{id:'missing-skill',skillId:'absent'}],
+        flow:[source,{...source,id:'other',preparedId}]}]
+      await nextTick()
+      ok(vm.referenceProblem.includes('缺少'))
+      equal(vm.hits.length,1)
+      ok(vm.resolveFlowCalculationDetail(source.id).evaluation.total>0)
+      assert.throws(()=>vm.discCalculationSource(),/缺少/)
+      const blocked=vm.optimizerFlows.find(flow=>flow.current).resolve()
+      equal(blocked.problem,vm.referenceProblem)
+      deepEqual(blocked.hits,[])
+    }
     store.customSkillGroups=[{id:'runtime-group',name:'group',agentId:'owner',source:'custom',members:[{skillId:f.skill.id,count:1,order:0}]}]
     mounted.vm.schemeSlots=[{prepared:[{id:'group-prepared',skillGroupId:'runtime-group',skillSource:'custom'}],flow:[{id:'group-row',preparedId:'group-prepared',ownerAgentId:'owner',count:1,staggerPhase:'stagger',critMode:'expected'}]}]
     await nextTick()
     const group=mounted.vm.buffConvertResolveInputsForSlot(0,null,'group-row')
-    equal(group.contextKind,'group');equal(group.effectSummaries,undefined)
+    equal(group.contextKind,'unavailable');equal(group.effectSummaries,undefined)
+    ok(vm.referenceProblem.includes('旧技能组') && vm.referenceProblem.includes('自行重建'))
+    equal(vm.hits.length,0)
+    assert.throws(()=>vm.discCalculationSource(),/旧技能组.*自行重建/)
+    store.customSkillGroups=[]
+    await nextTick()
+    ok(vm.referenceProblem.includes('runtime-group'))
+    equal(vm.hits.length,0)
     equal(mounted.vm.buffConvertResolveInputsForSlot(0,null,'missing-event').contextKind,'unavailable')
 
   }finally{mounted.unmount();globalThis.window=previousWindow;globalThis.document=previousDocument}
@@ -390,22 +438,22 @@ cases.set('K23', async () => {
     const item=collectAllBuffEffects(f.context.panelContext)[0], selection=createEmptyMultiSlotBuffSelection()
     selection.team.enabledIds[item.effect.id]=false
     const runtime=runtimeFor(f,{contextInput:{slotBuffSelections:selection}})
-    const global=runtime.getConfigurationInputs(0,'global'),group=runtime.getConfigurationInputs(0,'group'),event=runtime.getHitBuffPreview(0,f.hits[0]),unavailable=runtime.getHitBuffPreview(0,null)
-    for(const [value,kind] of [[global,'global'],[group,'group'],[event,'event'],[unavailable,'unavailable']]){
+    const global=runtime.getConfigurationInputs(0,'global'),event=runtime.getHitBuffPreview(0,f.hits[0]),unavailable=runtime.getHitBuffPreview(0,null)
+    for(const [value,kind] of [[global,'global'],[event,'event'],[unavailable,'unavailable']]){
       equal(value.contextKind,kind);equal(value.configurationOnly,kind!=='event');equal(value.configurationParameters[item.effect.id].amount,100)
       if(kind!=='event'){equal(value.effectAmounts,undefined);equal(value.effectSummaries,undefined)}
     }
     equal(event.effectAmounts[item.effect.id],mode==='ordinary'?0:100)
     const options={slotIndex:0,selection,...global}
     ok(buildFlowBuffEffectText(item,options).includes('+ 100'),buildFlowBuffEffectText(item,options))
-    ok(buildFlowBuffEffectText(item,{...options,...group}).includes('整组配置；数值见成员'))
+    ok(!buildFlowBuffEffectText(item,{...options,...unavailable}).includes('整组配置'))
     ok(buildFlowBuffEffectText(item,{...options,...unavailable}).includes('配置参数；当前事件不可结算'))
     ok(buildFlowBuffEffectText(item,{slotIndex:0,selection}).includes('—'))
     const url=urlFor('SkillBuffOverrideModal'), mounted=mountVueSetup(url,{imports:await loadVueSetupImports(url),expose:['convertBaseModel','effectResultText','override'],props:{open:true,effects:[item],convertResolveInputs:()=>unavailable}})
     try{
       equal(mounted.vm.convertBaseModel(item),1000)
       ok(mounted.vm.effectResultText(item).includes('当前事件不可结算'))
-      mounted.props.convertResolveInputs=()=>group;await nextTick();ok(mounted.vm.effectResultText(item).includes('整组配置'))
+      mounted.props.convertResolveInputs=()=>global;await nextTick();ok(mounted.vm.effectResultText(item).includes('+ 100'))
       mounted.props.convertResolveInputs=undefined;await nextTick();equal(mounted.vm.convertBaseModel(item),undefined);ok(mounted.vm.effectResultText(item).includes('—'))
       ok(!mounted.vm.override?.convertInputsByEffectId)
       mounted.props.convertResolveInputs=(slot,row)=>runtime.getHitBuffPreview(slot,f.hits[0],row);await nextTick()

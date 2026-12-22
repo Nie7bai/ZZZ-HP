@@ -58,26 +58,22 @@ for (const isGroup of [false, true]) {
   }
   for (const count of [0, 3]) {
     const parsed = normalizeFlowVariantArchive({ activeId: 'B', variants: [a, withRowCount(count, isGroup), c] })
-    assert.equal(activeFlowVariant(parsed).slots[0].flow[0].count, count)
+    if (isGroup) {
+      assert.equal(parsed.activeId, 'A')
+      assert.equal(JSON.parse(parsed.variants[1].rawJson).slots[0].flow[0].count, count)
+    } else assert.equal(activeFlowVariant(parsed).slots[0].flow[0].count, count)
   }
 }
 
-const groupSkill = { id: 'two', name: 'two', baseMult: 100, multiplierMode: 'fixed', damageType: 'normal', skillTypes: ['basic'] }
 for (const count of [undefined, null, 0, 4, '3', { toString: null }, Infinity, NaN]) {
   const groupFlow = withRowCount(2, true)
   const slot = groupFlow.slots[0]
   slot.prepared[0].memberAgents = [{ memberKey: '1:two', skillId: 'two' }]
   slot.flow[0].memberOverrides = [{ memberKey: '1:two', skillId: 'two', ...(count === undefined ? {} : { count }) }]
   const parsed = normalizeFlowVariantArchive({ activeId: 'B', variants: [a, groupFlow, c] })
-  if (count != null && !Number.isFinite(count)) {
-    assert.equal(parsed.variants[1].kind, 'isolated')
-    continue
-  }
-  const hits = resolveFlow({
-    slots: activeFlowVariant(parsed).slots, teamSlots, findSkill: () => groupSkill,
-    findSkillGroup: () => ({ id: 'group', name: 'group', members: [{ skillId: 'two', order: 1, count: 3 }] }),
-  }).hits
-  assert.equal(hits.reduce((sum, hit) => sum + hit.count, 0), 2 * (count ?? 3))
+  assert.equal(parsed.variants[1].kind, 'isolated')
+  assert.match(parsed.variants[1].reason, /旧技能组.*自行重建/)
+  assert.deepEqual(JSON.parse(parsed.variants[1].rawJson), JSON.parse(JSON.stringify(groupFlow)))
 }
 
 const badOptions = [
@@ -103,7 +99,8 @@ for (const earlier of [[], [{ memberKey: '5:other', skillId: 'other', elementOve
   ]) {
     row.memberOverrides = [...earlier, { ...identity, elementOverride: { toString: null } }]
     const [bad] = normalizeFlowVariantArchive({ activeId: 'B', variants: [variant] }).variants
-    assert.equal(bad.reason, '槽位 1 第 1 行' + expected + '的元素指定无效')
+    assert.ok(bad.reason.includes('槽位 1 第 1 行' + expected + '的元素指定无效'))
+    assert.match(bad.reason, /旧技能组.*自行重建/)
     assert.deepEqual(JSON.parse(bad.rawJson), variant)
   }
 }
@@ -125,8 +122,13 @@ for (const [field, label, invalidValues] of badOptions) {
     for (const value of [undefined, null]) {
       const b = optionVariant(field, value, isMember)
       const checked = normalizeFlowVariantArchive({ activeId: 'B', variants: [b] })
-      assert.equal(checked.activeId, 'B')
-      assert.deepEqual(checked.variants[0], b)
+      if (isMember) {
+        assert.equal(checked.activeId, null)
+        assert.deepEqual(JSON.parse(checked.variants[0].rawJson), JSON.parse(JSON.stringify(b)))
+      } else {
+        assert.equal(checked.activeId, 'B')
+        assert.deepEqual(checked.variants[0], b)
+      }
     }
   }
 }
@@ -252,28 +254,21 @@ assert.equal(damageFor('second'), aDamage * 2)
 assert.equal(damageFor('first'), aDamage)
 
 const flatSkill = { ...hitFixture.skill, baseMult: 100, multiplierMode: 'fixed' }
-const grouped = optionVariant('staggerPhase', null, true)
-const row = grouped.slots[0].flow[0]
-row.count = 2
-row.staggerPhase = 'stagger'
-row.elementOverride = '火'
-row.memberOverrides = [
-  { memberKey: '1:two', skillId: 'two', staggerPhase: 'normal', elementOverride: '冰', critMode: 'expected' },
-  { memberKey: '2:three', skillId: 'three', staggerPhase: null, elementOverride: null, critMode: null },
-]
-const members = [{ skillId: 'two', order: 1, count: 1 }, { skillId: 'three', order: 2, count: 2 }]
+const row = optionVariant('staggerPhase', null, false).slots[0].flow[0]
 const flat = { id: 'flat', name: 'flat', kind: 'editable', slots: [{
   prepared: [{ id: 'p1', skillId: 'two' }, { id: 'p2', skillId: 'three' }],
   flow: [
-    { ...row, id: 'direct-1', preparedId: 'p1', count: 2, staggerPhase: 'normal', elementOverride: '冰', memberOverrides: undefined },
-    { ...row, id: 'direct-2', preparedId: 'p2', count: 4, staggerPhase: 'stagger', elementOverride: '火', memberOverrides: undefined },
+    { ...row, id: 'direct-1', preparedId: 'p1', count: 1, staggerPhase: 'normal', elementOverride: '冰' },
+    { ...row, id: 'direct-2', preparedId: 'p2', count: 1, staggerPhase: 'stagger', elementOverride: '火' },
   ],
 }] }
+const grouped = { ...flat, id: 'B', slots: duplicateFlowSlots(flat.slots) }
+for (const event of grouped.slots[0].flow) event.editorGroupId = 'g'
 const comparison = normalizeFlowVariantArchive({ activeId: 'B', variants: [grouped, flat] })
 assert.deepEqual(comparison.variants.map(item => item.kind), ['editable', 'editable'])
 function eventResults(variant) {
   const { hits } = resolveFlow({ slots: variant.slots, teamSlots: hitFixture.teamSlots,
-    findSkill: id => ({ ...flatSkill, id }), findSkillGroup: () => ({ id: 'group', name: 'group', members }),
+    findSkill: id => ({ ...flatSkill, id }), findSkillGroup: () => assert.fail('普通行不查组定义'),
   })
   const runtime = createBuffCalculationRuntime(eventRuntimeInput(hitFixture, { contextInput: { hits } }))
   return hits.map(hit => ({
@@ -283,7 +278,10 @@ function eventResults(variant) {
 }
 const [groupedEvents, flatEvents] = comparison.variants.map(eventResults)
 assert.deepEqual(groupedEvents, flatEvents)
-assert.deepEqual(groupedEvents.map(({ count, stagger, element }) => [count, stagger, element]), [[2, 'normal', '冰'], [4, 'stagger', '火']])
+assert.deepEqual(groupedEvents.map(({ count, stagger, element }) => [count, stagger, element]), [[1, 'normal', '冰'], [1, 'stagger', '火']])
+flat.slots[0].flow[0].count = 2
+flat.slots[0].flow[1].count = 4
+assert.deepEqual(eventResults(flat).map(({ count, stagger, element }) => [count, stagger, element]), [[2, 'normal', '冰'], [4, 'stagger', '火']])
 assert.ok(groupedEvents.every(event => event.damage > 0))
 const totalDamage = events => events.reduce((sum, event) => sum + event.damage, 0)
 assert.equal(totalDamage(groupedEvents), totalDamage(flatEvents))

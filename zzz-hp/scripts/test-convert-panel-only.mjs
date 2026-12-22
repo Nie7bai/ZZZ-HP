@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { normalizeBuffEffectBlocks, resolveConvertValueDetail, formatConvertDetail } from '../src/utils/buffEffect.ts'
 import { collectAllBuffEffects, collectPanelBuffMods, resolveCollectedEffectParameters } from '../src/utils/panelBuffCalc.ts'
 import { flowTuning, editFlowBuffRange } from '../src/utils/flowBuffEditing.ts'
-import { flowBuffOverrideExceptionCount, mergeFlowBuffOverride } from '../src/utils/flowBuffTable.ts'
+import { flowBuffOverrideExceptionCount, isFlowBuffOverrideEmpty } from '../src/utils/flowBuffTable.ts'
 import { normalizeStoredFlows } from '../src/utils/skillFlowVariants.ts'
 import { convertEffect, makePanelCtx, dummyBangboo } from './_effectPipelineHarness.mjs'
 
@@ -34,19 +34,25 @@ for (const [note, from, expected] of [
 
 const legacy = { convertInputsByEffectId: { c: 999 } }
 assert.equal(flowBuffOverrideExceptionCount(legacy), 0)
-assert.equal(mergeFlowBuffOverride(legacy, legacy), null)
+assert.equal(isFlowBuffOverrideEmpty(legacy), true)
 const board = { editable: true, columns: [{ key: 'c' }], effects: new Map([['c', { effect: original('atk') }]]) }
 assert.equal(editFlowBuffRange(board, ['r'], 'c', { key: 'convertInputsByEffectId', value: 4000 }).size, 0)
 const slots = [{ prepared: [{ id: 'p' }], flow: [
-  { id: 'r', count: 1, preparedId: 'p', buffOverrides: legacy, memberOverrides: [{ memberKey: 'm', buffOverrides: legacy }] },
+  { id: 'r', count: 1, preparedId: 'p', editorGroupId: 'g', buffOverrides: legacy },
+  { id: 'm', count: 1, preparedId: 'p', editorGroupId: 'g', buffOverrides: legacy },
 ] }]
 const scheme = { flowVariants: { activeId: 'v', variants: [{ id: 'v', name: '甲', kind: 'editable', slots }] } }
 const cleaned = normalizeStoredFlows(scheme)
 const row = cleaned.flowVariants.variants[0].slots[0].flow[0]
 assert.equal(row.buffOverrides, null)
-assert.equal(row.memberOverrides[0].buffOverrides, null)
+assert.equal(cleaned.flowVariants.variants[0].slots[0].flow[1].buffOverrides, null)
 assert.equal(slots[0].flow[0].buffOverrides, legacy)
 assert.deepEqual(normalizeStoredFlows(cleaned), cleaned)
+const retired = structuredClone(scheme)
+retired.flowVariants.variants[0].slots[0].flow[0].memberOverrides = [{ memberKey: 'm', buffOverrides: legacy }]
+const [isolated] = normalizeStoredFlows(retired).flowVariants.variants
+assert.equal(isolated.kind, 'isolated')
+assert.deepEqual(JSON.parse(isolated.rawJson), retired.flowVariants.variants[0])
 
 for (const [rank, ratio] of [120, 140, 160, 180, 200].entries()) {
   const effect = { ...original('level', ratio), applyTarget: 'team' }

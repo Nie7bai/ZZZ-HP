@@ -1,7 +1,7 @@
 import { definitionId } from '@shared/skillFlowArchive.js'
 import { presetDefinitionIssue, schemePresetIndex, inspectSchemeDefinitions, inspectSchemePack, schemeEntryForVersion } from '@shared/schemeValidation.js'
 import { legacyFormulaBatch, unavailableGroupMembers } from './legacySkillFormulas'
-import { normalizeStoredFlows } from './skillFlowVariants'
+import { inspectStoredFlows, normalizeStoredFlows } from './skillFlowVariants'
 import { projectLocalSchemesForExchange } from './calculatorSchemeExchangeProjection'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
 import { damagedSchemeReferenceGuard, legacySchemePathFromKey as schemeKeyToPath } from './legacySchemeReference'
@@ -36,7 +36,6 @@ import type {
 import {
   buildExportedSkillGroups,
   collectExportWarnings,
-  collectSchemeRefs,
   countMissingCustomRefs,
   groupsForCustomStore,
   mergeCustomGroups,
@@ -905,6 +904,25 @@ function resolveImportedLoadedId(store: SchemeStore, requested?: string | null):
   return Object.values(store.schemes)[0]?.id ?? ''
 }
 
+/** 按导入后的名称提示；不把本机方案名写进可复制、可改名的隔离原文。 */
+function isolatedFlowWarnings(entries: DamageCalcHistoryEntry[]) {
+  const warnings: string[] = []
+  for (const entry of entries) {
+    for (const variant of entry.flowVariants?.variants ?? []) {
+      if (variant.kind !== 'isolated') continue
+      const reason = variant.reason || '原因未知，请导出原文核对'
+      warnings.push(`方案「${schemePath(entry.folder, entry.name)}」的流程「${variant.name}」已隔离。${reason}`)
+    }
+  }
+  return warnings
+}
+
+function unusableFlowImport(entries: DamageCalcHistoryEntry[]): string | undefined {
+  if (!entries.length || entries.some(entry => entry.flowVariants?.activeId !== null)) return
+  const [warning] = isolatedFlowWarnings(entries)
+  return `${warning} 输入中没有可用流程，未改动本机数据，请保留原件`
+}
+
 function attachMissingCounts(
   result: DamageCalcHistoryImportResult,
   schemes: Record<string, DamageCalcHistoryEntry>,
@@ -990,6 +1008,8 @@ function prepareReplacedStore(
     loadedId: resolveImportedLoadedId(store, input.requestedId),
   }
   attachMissingCounts(report, store.schemes, { customSkills: skills, customGroups: groups }, input.presetGroupIds)
+  const warnings = isolatedFlowWarnings(Object.values(store.schemes))
+  if (warnings.length) report.isolatedFlowWarnings = warnings
   return { store, skills, groups, replaceGroups: input.hasGroups, loadedId: report.loadedId, report }
 }
 
@@ -1034,6 +1054,7 @@ export function buildDamageCalcHistoryPack(input: {
       ? Object.fromEntries(Object.entries(store.schemes).filter(([id]) => selectedIds.has(id)))
       : store.schemes
   const { schemes, currentId, renamed } = projectLocalSchemesForExchange(selected, input.currentSchemeId, schemeKey)
+  for (const [key, entry] of Object.entries(schemes)) schemes[key] = inspectStoredFlows(entry)
   const dirs = selectedIds.size > 0 ? pruneDirsForSchemes(store.dirs, schemes) : store.dirs
   const skillGroups = buildExportedSkillGroups({
     customGroups: input.customGroups,
@@ -1126,7 +1147,6 @@ function countPendingSchemeSkillTargets(schemes: Record<string, DamageCalcHistor
 
 interface MergedPackPreparationInput {
   localStore: SchemeStore
-  localDraft: CalculatorStorageSnapshot['draft']
   currentSchemeId: string | null
   incomingGroups: SkillGroup[]
   incomingSchemes: Record<string, DamageCalcHistoryEntry>
@@ -1156,9 +1176,6 @@ function prepareMergedCatalog(
   const groupMerge = mergeCustomGroups({
     local: input.localGroups,
     incoming: input.incomingGroups,
-    referencedGroupIds: collectSchemeRefs(input.localDraft
-      ? { ...input.localStore.schemes, draft: input.localDraft }
-      : input.localStore.schemes).groupIds,
     skillIdMap: skillMerge.idMap,
     presetIds: input.presetGroupIds,
   })
@@ -1328,6 +1345,8 @@ function prepareMergedPackV4(
   attachMissingCounts(report, { ...localSchemes, ...plannedSchemes }, {
     customSkills: catalog.skills, customGroups: catalog.groups,
   }, input.presetGroupIds)
+  const warnings = isolatedFlowWarnings(createdSchemes.map(item => item.entry))
+  if (warnings.length) report.isolatedFlowWarnings = warnings
   return {
     createdSchemes,
     directoryPuts,
@@ -1386,7 +1405,10 @@ function parseImportPackData(
   incomingGroups: SkillGroup[],
   mode: SchemePackImportMode,
 ): ParsedImportPack | { error: DamageCalcHistoryImportResult } {
-  if (containsRetiredSkillData(parsed)) {
+  // 方案已由 schemeQuarantineReason 逐条检查。这里只核对包外层和整库定义，
+  // 避免重新进入只供追溯的旧组资料，把一套流程的问题升级为整包错误。
+  const { schemes: _schemes, entries: _entries, ...metadata } = isSchemeRecord(parsed) ? parsed : {}
+  if (containsRetiredSkillData(metadata)) {
     return { error: emptyImportResult([RETIRED_SKILL_DATA_MESSAGE], mode) }
   }
 
@@ -1516,28 +1538,12 @@ function parseIndexedDbImportPack(
     return { error: emptyImportResult(['文件缺少有效的方案列表，未改动本机数据'], mode) }
   }
   const rejected: RejectedImportScheme[] = []
-  // 先确定最终会使用的组，再按同一份定义核对旧公式、换号和存储。
   const supplied = parseSkillGroupList(migrateAttributeAnomalyNamingDeep(definitions.skillGroups))
   if (!supplied) return { error: emptyImportResult(['技能组数据格式错误，未改动本机数据'], mode) }
-  const useLocal = mode === 'merge' || !Object.hasOwn(original, 'skillGroups')
-  const groups = new Map((useLocal ? snapshot.customGroups : []).map(group => [group.id, group]))
-  for (const group of supplied) groups.set(group.id, group)
-  for (const group of presetGroups) groups.set(group.id, group)
-  const formulas = legacyFormulaBatch(migrateAttributeAnomalyNamingDeep(definitions.customSkills), [...groups.values()], original)
+  const formulas = legacyFormulaBatch(migrateAttributeAnomalyNamingDeep(definitions.customSkills), supplied, original)
   const incoming = readImportedSkills(Array.isArray(original.customSkills) ? formulas.valid : original.customSkills)
   if ('error' in incoming) return { error: emptyImportResult([incoming.error], mode) }
   const skillMerge = mode === 'merge' ? mergeCustomSkills(snapshot.customSkills, incoming.skills, presets.skills) : undefined
-  const groupConflicts = new Set<string>()
-  if (skillMerge?.remapped) {
-    const rewritable = new Set(supplied.map(g => g.id))
-    for (const group of presetGroups) rewritable.delete(group.id)
-    for (const group of groups.values()) {
-      if (rewritable.has(group.id)) continue
-      if (group.members.some(({ skillId }) => skillMerge.idMap[skillId] && skillMerge.idMap[skillId] !== skillId)) {
-        groupConflicts.add(group.id)
-      }
-    }
-  }
   for (const [id, message] of formulas.invalid) {
     rejected.push({ sourceKey: message, raw: { id, customSkills: original.customSkills }, reason: 'invalid-record' })
   }
@@ -1564,19 +1570,7 @@ function parseIndexedDbImportPack(
       continue
     }
     try {
-      let conflict = ''
-      const entry = formulas.upgrade(
-        migrateAttributeAnomalyNamingDeep(candidate) as DamageCalcHistoryEntry, sourceKey,
-        (id) => {
-          if (!groupConflicts.has(id) && (!skillMerge?.remapped || groups.has(id))) return ''
-          conflict ||= id
-          return '请同时提供技能组 ' + id + ' 以核对换号后的招式'
-        },
-      )
-      if (conflict && !entry.flowVariants?.variants.some(variant => variant.kind === 'editable')) {
-        rejected.push({ sourceKey: sourceKey + ' 技能组 ' + conflict, raw, reason: 'skill-group-conflict' })
-        continue
-      }
+      const entry = formulas.upgrade(migrateAttributeAnomalyNamingDeep(candidate) as DamageCalcHistoryEntry, sourceKey)
       if (legacy) {
         if (!Object.keys(migrateFromLegacyArray([entry]).schemes).length) {
           rejected.push({ sourceKey, raw, reason: 'invalid-record' })
@@ -1616,7 +1610,6 @@ function prepareIncomingMerge(pack: ParsedImportPack, skillMerge: ReturnType<typ
   snapshot: CalculatorStorageSnapshot, presetGroupIds: Set<string>) {
   return prepareMergedPackV4({
     localStore: snapshot.store,
-    localDraft: snapshot.draft,
     currentSchemeId: snapshot.currentSchemeId,
     incomingGroups: pack.incomingGroups,
     incomingSchemes: pack.schemes,
@@ -1674,14 +1667,18 @@ export async function importDamageCalcHistoryIntoStorage(
   const snapshot = await storage.readFullSnapshot()
   const parsed = parseIndexedDbImportPack(json, mode, snapshot, options)
   if ('error' in parsed) return parsed.error
+  // 仍允许在空库取回仅有隔离流程的原件，也允许用户明确导入空列表。
+  if (mode === 'replace' && (snapshot.draft || Object.keys(snapshot.store.schemes).length ||
+    Object.keys(snapshot.store.dirs).length || snapshot.customSkills.length || snapshot.customGroups.length)) {
+    const issue = unusableFlowImport(Object.values(parsed.schemes))
+    if (issue) return emptyImportResult([issue], mode)
+  }
   const quarantine = quarantineRecordsForImport(parsed, snapshot)
   const quarantinedCount = quarantine.length || undefined
   if (quarantine.length && Object.keys(parsed.schemes).length === 0) {
     const expected = packExpectedVersions(snapshot, options.expected, mode)
     await storage.commitSchemeIdentityBatchV4({ quarantine, expected })
-    const conflict = parsed.rejected.find(item => item.reason === 'skill-group-conflict')
-    const detail = conflict ? '；' + conflict.sourceKey + ' ' + schemeQuarantineReasonLabel(conflict.reason)
-      : parsed.rejected.every(({ reason }) => reason === 'retired-skill-data')
+    const detail = parsed.rejected.every(({ reason }) => reason === 'retired-skill-data')
       ? `；${RETIRED_SKILL_DATA_MESSAGE}` : ''
     return {
       ...emptyImportResult([`文件中没有可用方案，原方案库和草稿未改动${detail}`], mode),
@@ -1867,6 +1864,11 @@ export async function useSharedSchemeIntoStorage(
   const snapshot = await storage.readFullSnapshot()
   const pack = parseIndexedDbImportPack(JSON.stringify(buildSharedSchemePack(preset)), 'merge', snapshot, options)
   if ('error' in pack) return { ...pack.error, reusedExisting: false }
+  // 共用方案同时切换当前项和草稿。没有健康流程时保住原先的编辑现场。
+  if (snapshot.currentSchemeId || snapshot.draft) {
+    const unavailable = unusableFlowImport(Object.values(pack.schemes))
+    if (unavailable) return { ...emptyImportResult([unavailable], 'merge'), reusedExisting: false }
+  }
   if (pack.rejected.length) {
     const errors = pack.rejected.map(row => row.sourceKey + ' ' + schemeQuarantineReasonLabel(row.reason))
     return { ...emptyImportResult(errors, 'merge'), reusedExisting: false }

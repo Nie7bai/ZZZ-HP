@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { createBuffCalculationRuntime, type BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
+import { createBuffCalculationRuntime, evaluateFlowHitMaps, type BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
 import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { type ExtraBuffGain } from '@/types/extraBuff'
 import InfoTip from '@/components/common/InfoTip.vue'
@@ -34,13 +34,7 @@ import {
   normalizeDamageEnemyInput,
   type DamageEnemyInput,
 } from '@/utils/enemyResistance'
-import {
-  DAMAGE_EVENT_KIND_OPTIONS,
-  disorderLabelFromResult,
-} from '@/utils/damageEvent'
-import { type HitLine, type ResolvedHit } from '@/utils/resolvedHit'
-
-import { type HitEvalCacheEntry } from '@/utils/hitEvalCache'
+import type { ResolvedHit } from '@/utils/resolvedHit'
 
 import {
   normalizeExtraGains,
@@ -93,10 +87,8 @@ const props = defineProps<{
   /** 转模增益角色局外面板（仅转模来源属性），key = agentId */
   slotBuffSelections?: MultiSlotBuffSelection | null
   staggerPhase?: import('@/types/calculator').StaggerPhase
-  /** 流程展开后的结算列表，来自 resolveFlow */
+  /** 正式出招事件，来自 resolveFlow */
   hits?: ResolvedHit[]
-  /** 准备招式的单次预览，不计入流程总伤 */
-  previewHits?: ResolvedHit[]
   /** 为 true 时跳过伤害事件汇总等非必要重算（如最优词条模式） */
   calcSuspended?: boolean
   /** 环境 / 场地 Buff（危局全局、Boss 场地、防卫房间） */
@@ -122,7 +114,6 @@ const emit = defineEmits<{
   'update:hitCalcResults': [value: Record<string, DamageCalcResult>]
 }>()
 
-const damageEventSummary = ref<{ lines: HitLine[]; grandTotal: number } | null>(null)
 const HIT_RESULT_DEBOUNCE_MS = 80
 let hitSummarySyncTimer: ReturnType<typeof setTimeout> | null = null
 /**
@@ -289,7 +280,7 @@ function displayExternalPanelForSlot(slotIndex: number): PanelStats {
  * 用全局 PanelCalcContext（行级例外恒为 null）解析，不产出任何实际贡献。
  */
 function getConfigurationParametersForSlot(slotIndex: number, rowOverride?: FlowBuffOverride | null): Record<string, ResolvedEffectParameters> {
-  return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, rowOverride ? 'group' : 'global', rowOverride).configurationParameters
+  return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, rowOverride ? 'unavailable' : 'global', rowOverride).configurationParameters
 }
 
 function getAttrDefaultsForSlot(slotIndex: number) {
@@ -308,7 +299,7 @@ function getPanelSourceValuesBySlot(
 ) {
   if (hit) return getEventBuffPreviewInputs(slotIndex, hit, rowOverride).panelSourceValuesBySlot ?? {}
   void skillContext
-  return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, rowOverride ? 'group' : 'global', rowOverride).panelSourceValuesBySlot ?? {}
+  return globalCalculationRuntime.value.getConfigurationInputs(slotIndex, rowOverride ? 'unavailable' : 'global', rowOverride).panelSourceValuesBySlot ?? {}
 }
 
 function getEventBuffPreviewInputs(slotIndex: number, hit: ResolvedHit, rowOverride?: FlowBuffOverride | null) {
@@ -441,74 +432,10 @@ const globalCalculationRuntime = computed(() => props.configurationCalculationRu
   staggerPhase: props.staggerPhase, globalDamageKind: props.damageKind,
 }))
 const hitCalcGlobalSignature = computed(() => props.flowCalculationRuntime?.signature ?? '')
-/** 准备招式的单次预览行（只用于上报，不参与流程总伤） */
-const previewHitLineById: Record<string, HitLine> = {}
-
-function buildHitLine(
-  hit: ResolvedHit,
-  entry: HitEvalCacheEntry,
-  resolveOwnerName?: (hit: ResolvedHit) => string | undefined,
-): HitLine {
-  const kindLabel =
-    DAMAGE_EVENT_KIND_OPTIONS.find((item) => item.id === hit.skill.damageType)?.label ??
-    hit.skill.damageType
-  const suffix =
-    hit.skill.damageType === 'disorder'
-      ? `（${disorderLabelFromResult(entry.result)}）`
-      : ''
-  const ownerName = resolveOwnerName?.(hit)
-  return {
-    hit,
-    perHit: entry.perHit,
-    total: entry.total,
-    label: `${kindLabel}${suffix}`,
-    displayName: `${ownerName ? `${ownerName} · ` : ''}${hit.skill.name}${suffix}`,
-    result: entry.result,
-  }
-}
-
-function syncHitSummary(
-  hits: ResolvedHit[] | undefined,
-  resolveOwnerName?: (hit: ResolvedHit) => string | undefined,
-  options?: { usePerHit?: boolean },
-) {
-  const list = hits ?? []
-  const lines: HitLine[] = []
-  let grandTotal = 0
-
-  for (const hit of list) {
-    const entry = props.flowCalculationRuntime?.getHitNumbers(hit)
-    if (!entry) continue
-
-    const line = buildHitLine(hit, entry, resolveOwnerName)
-    lines.push(line)
-    grandTotal += options?.usePerHit ? line.perHit : line.total
-  }
-
-  return { lines, grandTotal }
-}
-
-function emitHitMaps() {
-  if (props.calcSuspended || !damageCalcEnabled.value) return
-  const map: Record<string, number> = {}
-  const results: Record<string, DamageCalcResult> = {}
-  // 流程 hit 计入总伤；准备招式只发单次预览，不进伤害结果汇总
-  for (const line of damageEventSummary.value?.lines ?? []) {
-    map[line.hit.id] = line.total
-    results[line.hit.id] = line.result
-  }
-  for (const line of Object.values(previewHitLineById)) {
-    map[line.hit.id] = line.perHit
-    results[line.hit.id] = line.result
-  }
-  emit('update:hitDamages', map)
-  emit('update:hitCalcResults', results)
-}
 
 watch(
   [
     () => props.hits,
-    () => props.previewHits,
     hitCalcGlobalSignature,
     // 招式流程三选项切换：换面板必须重算（缓存键里含面板，换来源即换键）
     () => props.skillFlowMainExternalOverride,
@@ -531,25 +458,9 @@ watch(
     hitSummarySyncTimer = setTimeout(() => {
       hitSummarySyncTimer = null
       if (props.calcSuspended || !damageCalcEnabled.value) return
-      const hits = props.hits
-      damageEventSummary.value = hits?.length
-        ? syncHitSummary(
-            hits,
-            (hit) => props.agents.find((item) => item.id === hit.ownerAgentId)?.name,
-          )
-        : { lines: [], grandTotal: 0 }
-      const previewHits = props.previewHits
-      for (const key of Object.keys(previewHitLineById)) delete previewHitLineById[key]
-      if (previewHits?.length) {
-        for (const line of syncHitSummary(
-          previewHits,
-          (hit) => props.agents.find((item) => item.id === hit.ownerAgentId)?.name,
-          { usePerHit: true },
-        ).lines) {
-          previewHitLineById[line.hit.id] = line
-        }
-      }
-      emitHitMaps()
+      const { map, results } = evaluateFlowHitMaps(props.flowCalculationRuntime, props.hits)
+      emit('update:hitDamages', map)
+      emit('update:hitCalcResults', results)
     }, HIT_RESULT_DEBOUNCE_MS)
   },
   { immediate: true },

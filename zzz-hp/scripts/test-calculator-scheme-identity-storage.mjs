@@ -520,9 +520,10 @@ for (const [from, to, explicit] of [['ellen', 'yixuan'], ['yixuan', 'ellen'], ['
     const isolated = state.scheme?.flowVariants?.variants[0]
     check(phase + '时损坏定义按原主键隔离，不影响其他记录',
       (await storage.readQuarantineRecord('t40: unknown '))?.raw?.id === ' unknown ')
-    check(phase + '时组和成员两处空格不应绕过旧直伤按实际持有者隔离',
-      isolated?.kind === 'isolated' && isolated.reason.includes('跨持有者公式冲突')
-      && JSON.parse(isolated.rawJson).variant.slots[0].prepared[0].skillGroupId === ' g ')
+    check(phase + '时组和成员两处空格不能绕过旧组隔离',
+      isolated?.kind === 'isolated' && isolated.reason.includes('自行重建')
+      && JSON.parse(isolated.rawJson).slots[0].prepared[0].skillGroupId === ' g '
+      && (await storage.readFullSnapshot()).customGroups[0].members[0].skillId === 'pub')
     storage.close()
   }
 }

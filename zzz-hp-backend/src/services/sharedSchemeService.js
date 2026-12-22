@@ -11,8 +11,8 @@ import { migrateAttributeAnomalyNamingDeep } from '../utils/attributeAnomalyMigr
  * 共用方案（服务端预设方案）。
  *
  * - 管理端导入现有方案库导出包（`zzz-hp-schemes`），每个方案一行；
- * - 用户侧只读，复制到本机 localStorage 后才是「自己的方案」；
- * - 每条方案只带它真正引用的自建招式 / 技能组，避免把别人的整库带出去。
+ * - 用户侧只读，复制到本机 IndexedDB 后才是「自己的方案」；
+ * - 公开依赖仅含可用流程和额外增益用到的自建招式。旧组定义仅供管理追溯。
  */
 
 const TABLE = 'calculator_shared_scheme'

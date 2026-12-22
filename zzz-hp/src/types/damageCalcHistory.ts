@@ -126,10 +126,7 @@ export interface PreparedSkillExtraMods {
   critDmg?: number | null
 }
 
-/**
- * 准备阶段技能组内某一段的双代理人（与普通准备招式同语义）。
- * memberKey = `${order}:${skillId}`，与流程细调对齐。
- */
+/** 原始旧组成员的双代理人设置，保留供追溯。 */
 export interface PreparedGroupMemberAgents {
   memberKey: string
   skillId: string
@@ -139,23 +136,23 @@ export interface PreparedGroupMemberAgents {
 
 /**
  * 准备阶段的一条记录（用户仍称之为「招式」，此名仅存盘用）。
- * 普通招式绑 `skillId`；技能组绑 `skillGroupId`（二者互斥）。
+ * 普通招式绑 `skillId`。旧组资料仅供追溯，不能用于新增出招。
  */
 export interface PreparedSkill {
   /** 本方案内实例 id；流程引用它，而非直接引用招式库 */
   id: string
   /** 普通招式 id；与 skillGroupId 互斥 */
   skillId?: string | null
-  /** 技能组 id；与 skillId 互斥 */
+  /** 旧组编号。实际使用此准备项的流程需隔离。 */
   skillGroupId?: string | null
   skillSource: SkillSource
-  /** 本方案内的显示名称覆盖；留空用招式/技能组原名（允许同名招式重复加入准备） */
+  /** 本方案内的显示名称覆盖，留空用招式原名。 */
   alias?: string | null
-  /** 异常强度提供者（agentId）。普通招式用；技能组优先看 memberAgents */
+  /** 当前准备实例的默认异常强度提供者（agentId） */
   anomalyPowerAgentId?: string | null
-  /** 异常类触发者（agentId）。普通招式用；技能组优先看 memberAgents */
+  /** 当前准备实例的默认异常类触发者（agentId） */
   triggerAgentId?: string | null
-  /** 技能组：按段配置双代理人；缺省段在结算时回落 defaultAnomalyAgents */
+  /** 旧组的成员设置，仅供追溯 */
   memberAgents?: PreparedGroupMemberAgents[] | null
   extraMods?: PreparedSkillExtraMods | null
 }
@@ -173,7 +170,7 @@ export interface FlowBuffOverride {
 }
 
 /**
- * 流程组行上的成员覆盖（仅该方案实例；缺省 = 继承整组 FlowEntry + 组定义）。
+ * 旧版流程组行的成员覆盖，仅用于识别历史输入。
  */
 export interface FlowGroupMemberOverride {
   elementOverride?: AgentElement | null
@@ -191,33 +188,32 @@ export interface FlowGroupMemberOverride {
   triggerAgentId?: string | null
 }
 
-/** 流程里的一条编排（普通招式或整组各占一行） */
+/** 流程中一次普通招式编排。 */
 export interface FlowEntry {
   elementOverride?: AgentElement | null
   id: string
+  /** 仅在本流程、本槽位内标识编排分组。成员次数必须为 1。 */
+  editorGroupId?: string
   /** 该流程所属角色；为将来三条流程合并显示预留 */
   ownerAgentId: string
   /** 指向准备阶段的某条 */
   preparedId: string
-  /** 普通招式 = 次数；技能组 = 整组乘数（× 成员 count） */
+  /** 本行次数 */
   count: number
-  /** 整组默认失衡；成员可 override */
   staggerPhase: StaggerPhase
-  /** 整组默认暴击；成员可 override */
   critMode: DamageEventCritMode
-  /** 仅准备为技能组时有意义 */
+  /** 非空表示退役的旧组覆盖，整套流程仅供追溯 */
   memberOverrides?: FlowGroupMemberOverride[] | null
   /**
    * 本行的 buff 例外（仅该方案实例；缺省/空 = 全部继承全局勾选）。
    * 只允许"禁用"（减法语义）：与全局一致的一律不写，老数据读到即继承。
-   * 技能组行：整组用本字段；逐成员用 memberOverrides[].buffOverrides。
    */
   buffOverrides?: FlowBuffOverride | null
   /**
    * **行级**异常强度提供者 / 触发者（缺省 = 继承准备条目上那一份）。
    *
    * 准备条目与流程行因此解耦：同一条准备招式被两行引用时，两行可以各配各的
-   * （用户口径 2026-10-06）。技能组行逐成员仍走 `memberOverrides[]`。
+   * （用户口径 2026-10-06）。
    */
   anomalyPowerAgentId?: string | null
   triggerAgentId?: string | null
@@ -398,9 +394,9 @@ export interface DamageCalcHistoryExport {
   currentId?: string | null
   /** 浏览器自建招式库全文。与方案里的 skillId 成套，导入时整包覆盖。 */
   customSkills?: import('@/types/calculator').Skill[]
-  /** 自建组全文 ∪ 方案引用到的组文档（含预设组抄本） */
+  /** 自建组库备份，独立于流程编排 */
   skillGroups?: import('@/types/calculator').SkillGroup[]
-  /** 导出时方案引用了但本机找不到的招式/组 */
+  /** 导出时的缺失招式及重名提醒 */
   warnings?: string[]
 }
 
@@ -411,6 +407,8 @@ export interface DamageCalcHistoryImportResult {
   added: number
   skipped: number
   quarantinedCount?: number
+  /** 方案内隔离流程的位置及原因，与整条方案隔离分开提示 */
+  isolatedFlowWarnings?: string[]
   errors: string[]
   customSkillCount: number
   customGroupCount: number

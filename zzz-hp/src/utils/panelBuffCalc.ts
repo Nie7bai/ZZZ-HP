@@ -114,7 +114,7 @@ export function availableBuffGroupTabs(
  * 局内增益选择器与本行增益例外弹窗共用这一份形状（页面按槽位现给，见 `SkillBuffOverrideModal`）。
  */
 export interface ConvertResolveInputs {
-  contextKind: 'global' | 'group' | 'event' | 'unavailable'
+  contextKind: 'global' | 'event' | 'unavailable'
   effectAmounts?: Record<string, number>
   /**
    * 逐效果投影（计算链路收敛 Spec §2.2 第 2 项 / §3.5）：按 effect id 给出

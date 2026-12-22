@@ -36,7 +36,7 @@ const inputs = {
     { id: 'b', name: '试验版', slots: makeSlots(2) },
   ],
   panelSources: { owner: { active: 'imported', importedPanel: f.panels.owner } },
-  skills: { [f.skill.id]: f.skill }, skillGroups: {},
+  skills: { [f.skill.id]: f.skill },
 }
 const original = JSON.stringify(inputs)
 const role = { slot: 0, id: 'owner', name: '示例角色', rank: 0, wengineId: weapon.id, refine: 3, profession: '强攻' }

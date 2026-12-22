@@ -51,7 +51,7 @@ function fixture(rowCount) {
     context, flows: [flowA, flowB], panelSources: {
       owner: { active: 'imported', importedPanel: f.panels.owner, affixDriveDiscMainStats: mains },
     },
-    skills: { [f.skill.id]: f.skill }, skillGroups: {},
+    skills: { [f.skill.id]: f.skill },
   }
   return { inputs, f, flowA, flowB }
 }

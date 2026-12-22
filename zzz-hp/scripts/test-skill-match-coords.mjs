@@ -182,11 +182,11 @@ console.log('=== 同名招式、技能组和行级禁用走真实事件入口 ==
 const source = { id:'a', name:'同名招式', agentId:'owner', source:'custom', damageType:'normal',
   skillTypes:['basic'], multiplierMode:'event', baseMult:0 }
 const row = (id,preparedId, buffOverrides) => ({id,preparedId, ownerAgentId:'owner',count:1,staggerPhase:'stagger',critMode:'expected',buffOverrides})
-function hits(fixture, skills, prepared, flow, group) {
+function hits(fixture, skills, prepared, flow) {
   const byId=new Map(skills.map(skill=>[skill.id,skill]))
   const result = resolveFlow({
     teamSlots:fixture.teamSlots, slots:[{prepared,flow}],
-    findSkill:id=>byId.get(id),findSkillGroup:id=>group?.id===id?group:null,
+    findSkill:id=>byId.get(id),
   })
   assert.deepEqual(result.missingSkillIds,[])
   return result.hits
@@ -214,10 +214,10 @@ for(const mode of ['ordinary','extra-slot','extra-team','environment']){
     f.context.panelContext.slotBuffSelections = selection
   }
   const a=source,b={...source,id:'b'}
-  const group={id:'group',name:'双段',agentId:'owner',members:[a,b].map((skill,order)=>({skillId:skill.id,order,count:1,includeInFlow:true}))}
-  const prepared=[{id:'pa',skillId:a.id},{id:'pb',skillId:b.id},{id:'pg',skillGroupId:group.id}]
-  const flow=[row('a1','pa'),row('b1','pb'),row('a2','pa',{disabledEffectIds:[item.effect.id]}),row('g1','pg')]
-  const resolved=hits(f,[a,b],prepared,flow,group)
+  const prepared=[{id:'pa',skillId:a.id},{id:'pb',skillId:b.id}]
+  const flow=[row('a1','pa'),row('b1','pb'),row('a2','pa',{disabledEffectIds:[item.effect.id]}),
+    {...row('g1','pa'),editorGroupId:'g'}, {...row('g2','pb'),editorGroupId:'g'}]
+  const resolved=hits(f,[a,b],prepared,flow)
   assert.equal(resolved.length,5)
   const r=runtime(f,resolved)
   const detail=resolved.map(hit=>r.getHitDetail(hit)?.evaluation.finalPanel.dmgBonus)

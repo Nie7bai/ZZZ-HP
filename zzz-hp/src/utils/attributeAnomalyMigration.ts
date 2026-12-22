@@ -14,6 +14,7 @@
  *   游戏原文、条目名、招式名、用户自由备注一律不动。
  */
 import type { BuffDamageType } from '@/types/calculator'
+import { isLegacyGroupPreparation } from '@shared/skillFlowArchive.js'
 import { isolateInvalidLegacyFlowOptions, normalizeFlowVariantArchive } from './skillFlowVariants'
 import type { SchemeFlowStorage } from '@/types/damageCalcHistory'
 
@@ -121,6 +122,7 @@ export function migrateAttributeAnomalyNamingDeep<T>(value: T): T {
 }
 
 function migrateNode(value: unknown, parentKey: string | null): unknown {
+  if (parentKey === 'prepared' && isLegacyGroupPreparation(value)) return value
   if (typeof value === 'string') return migrateString(value, parentKey)
   if (Array.isArray(value)) {
     let changed = false
@@ -141,7 +143,10 @@ function migrateNode(value: unknown, parentKey: string | null): unknown {
       const renamedKey = OLD_FIELD_NAMES.has(key)
         ? ATTRIBUTE_ANOMALY_FIELD_RENAMES[key]!
         : key
-      const migrated = migrateNode(key === 'flowVariants' ? normalizeFlowVariantArchive(item) : item, key)
+      // 编排标识可能与历史字段同名，按原字符串匹配。隔离信封的原文也不可改写。
+      const identity = key === 'rawJson' || key === 'editorGroupId' || key === 'preparedId' ||
+        (key === 'id' && (parentKey === 'flow' || parentKey === 'prepared'))
+      const migrated = identity ? item : migrateNode(key === 'flowVariants' ? normalizeFlowVariantArchive(item) : item, key)
       if (renamedKey !== key) changed = true
       if (migrated !== item) changed = true
       if (renamedKey !== key && hasOwn(source, renamedKey)) {

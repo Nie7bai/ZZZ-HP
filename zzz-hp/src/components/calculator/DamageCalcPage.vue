@@ -31,7 +31,7 @@ import SkillFlowSection from '@/components/calculator/SkillFlowSection.vue'
 import SkillFlowVariantControls from '@/components/calculator/SkillFlowVariantControls.vue'
 import {
   activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile, inheritMissingDraftFlows, isEditableFlow,
-  flowArchiveForStorage, normalizeFlowVariantArchive, normalizeLegacyFlowSlots, slotsWithSharedPreparation, splitSharedPreparation, refreshFlowMemberReferences,
+  flowArchiveForStorage, normalizeFlowVariantArchive, normalizeLegacyFlowSlots, slotsWithSharedPreparation, splitSharedPreparation,
   uniqueFlowName, type IsolatedSkillFlowVariant, type SharedPreparation,
 } from '@/utils/skillFlowVariants'
 import type { FlowBlankRow, SkillFlowVariantArchive } from '@/types/damageCalcHistory'
@@ -99,6 +99,7 @@ import {
   importDamageCalcHistoryIntoStorage,
   type DamageCalcHistoryIndexedDbImportResult,
   useSharedSchemeIntoStorage,
+  schemePath,
 } from '@/utils/damageCalcHistory'
 import {
   catalogExpectedFromSnapshot,
@@ -182,7 +183,7 @@ import {
   newLocalId,
 } from '@/utils/resolvedHit'
 import type { DamageCalcResult } from '@/utils/damageCalc'
-import { createBuffCalculationRuntime, type SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
+import { createBuffCalculationRuntime, evaluateFlowHitMaps, type SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import FixedDamageComparison from '@/components/calculator/FixedDamageComparison.vue'
 import { captureComparisonSkills, type FixedDamageComparisonInputs } from '@/utils/fixedDamageComparison'
 import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
@@ -325,9 +326,6 @@ const skillTalentLevelsByAgent = reactive<Record<string, SkillTalentLevels>>({})
 const extraGains = ref<ExtraBuffGain[]>([])
 const flowArchive = ref<SkillFlowVariantArchive>(normalizeLegacyFlowSlots(undefined))
 const flowPreparation = ref<SharedPreparation>([[], [], []])
-watch(() => calculatorBuffStore.skillGroups, () => {
-  refreshFlowMemberReferences(flowArchive.value, flowPreparation.value, id => calculatorBuffStore.findSkillGroup(id))
-})
 const currentFlow = computed(() => activeFlowVariant(flowArchive.value))
 function setFlowBlankRows(rows: FlowBlankRow[]) {
   const variant = currentFlow.value
@@ -344,10 +342,12 @@ const usedPreparedIds = computed(() => flowPreparation.value.map((_, index) =>
 const schemeSlots = computed({
   get: () => slotsWithSharedPreparation(currentFlow.value?.slots ?? [], flowPreparation.value),
   set: (slots: SchemeSlot[]) => {
-    if (!currentFlow.value) return
+    const variant = currentFlow.value
+    if (!variant) return
     const next = ensureSchemeSlots(slots)
     flowPreparation.value = next.map(slot => slot.prepared)
-    currentFlow.value.slots = next.map(slot => ({ prepared: [], flow: slot.flow }))
+    // 每套槽位的 prepared 仅保留未使用的旧准备原文。普通准备项由 flowPreparation 共享。
+    variant.slots = next.map((slot, index) => ({ prepared: variant.slots[index]?.prepared ?? [], flow: slot.flow }))
   },
 })
 const flowGeneration = ref(0)
@@ -438,8 +438,16 @@ function removeFlow(id: string) {
   else remove()
 }
 
+const flowRecoverySource = computed(() => {
+  const id = activeHistoryId.value
+  if (!id) return '本机工作草稿（未关联方案）'
+  const entry = schemeList.value.find(row => row.id === id)
+  return entry ? `当前方案「${schemePath(entry.folder, entry.name)}」（编号 ${id}）的工作草稿`
+    : `本机工作草稿（当前方案编号 ${id}，名称与位置未知）`
+})
 function exportFlowRecovery(variant: IsolatedSkillFlowVariant) {
-  const url = URL.createObjectURL(new Blob([flowVariantRecoveryFile(variant)], { type: 'application/json' }))
+  if (!flowArchive.value.variants.includes(variant)) return
+  const url = URL.createObjectURL(new Blob([flowVariantRecoveryFile(variant, flowRecoverySource.value)], { type: 'application/json' }))
   const anchor = document.createElement('a')
   anchor.href = url
   anchor.download = `zzz-hp-流程追溯-${Date.now()}.json`
@@ -467,7 +475,6 @@ function resolveCalculatorFlow(slots: SchemeSlot[]) {
     slots,
     teamSlots,
     findSkill: (id) => calculatorBuffStore.findSkill(id),
-    findSkillGroup: (id) => calculatorBuffStore.findSkillGroup(id),
     skillTalentLevelsByAgent,
   })
 }
@@ -494,7 +501,6 @@ const previewHits = computed(() =>
     slots: schemeSlots.value,
     teamSlots,
     findSkill: (id) => calculatorBuffStore.findSkill(id),
-    findSkillGroup: (id) => calculatorBuffStore.findSkillGroup(id),
     skillTalentLevelsByAgent,
   }),
 )
@@ -1185,20 +1191,23 @@ const comparisonWeapons = computed(() => [
     ({ id, name, profession, rarity, avatar_image })),
 ])
 const comparisonFlows = computed(() => flowArchive.value.variants.filter(isEditableFlow))
-function flowReferences(slots: SchemeSlot[]) {
-  return { slots, teamSlots, findSkillGroup: (id: string) => calculatorBuffStore.findSkillGroup(id) }
-}
+const referenceProblem = computed(() => {
+  if (!currentFlow.value) return '没有可用流程，请从流程列表导出原文并自行重建。'
+  return flowReferenceProblem({ slots: schemeSlots.value, teamSlots }, resolvedFlow.value)
+})
 function currentFlowProblem() {
-  return flowReferenceProblem(flowReferences(schemeSlots.value), resolvedFlow.value)
+  return referenceProblem.value
 }
+const previewResults = computed(() => evaluateFlowHitMaps(flowCalculationRuntime.value,
+  previewHits.value.filter(hit => hit.ownerAgentId === activeSlotData.value.agentId)))
 const optimizerFlows = computed(() => comparisonFlows.value.map(flow => ({
   id: flow.id, name: flow.name, current: flow.id === flowArchive.value.activeId,
   resolve() {
     const active = flow.id === flowArchive.value.activeId
     const slots = active ? schemeSlots.value : slotsWithSharedPreparation(flow.slots, flowPreparation.value)
     const result = active ? resolvedFlow.value : resolveCalculatorFlow(slots)
-    const problem = checkResolvedFlow(flowReferences(slots), result)
-    return { hits: result.hits, problem }
+    const problem = checkResolvedFlow({ slots, teamSlots }, result)
+    return { hits: problem ? [] : result.hits, problem }
   },
 })))
 function comparisonInput(flowIds: readonly string[], contextSlot: number): FixedDamageComparisonInputs {
@@ -1214,7 +1223,17 @@ function comparisonInput(flowIds: readonly string[], contextSlot: number): Fixed
   const flows: FixedDamageComparisonInputs['flows'] = comparisonFlows.value.filter(flow => flowIds.includes(flow.id)).map(flow => {
     const flowSlots = slotsWithSharedPreparation(flow.slots, flowPreparation.value).map(slot => {
       const referenced = new Set(slot.flow.map(entry => entry.preparedId))
-      return { ...slot, prepared: slot.prepared.filter(entry => referenced.has(entry.id)) }
+      // 固定比较的快照和失效判断只包含出招输入及需拦截的旧引用。
+      return {
+        prepared: slot.prepared.filter(entry => referenced.has(entry.id)),
+        flow: slot.flow.map(row => ({
+          id: row.id, ownerAgentId: row.ownerAgentId, preparedId: row.preparedId,
+          count: row.count, staggerPhase: row.staggerPhase, critMode: row.critMode,
+          elementOverride: row.elementOverride, anomalyPowerAgentId: row.anomalyPowerAgentId,
+          triggerAgentId: row.triggerAgentId, buffOverrides: row.buffOverrides,
+          memberOverrides: row.memberOverrides,
+        })),
+      }
     })
     const sameFlow = flow.id === flowArchive.value.activeId && contextSlot === activeSlot.value
     const source = sameFlow ? skillFlowPanelResolved.value : null
@@ -1391,7 +1410,7 @@ const flowBuffEffectTexts = computed(() =>
   buildFlowBuffEffectTexts(collectedEffectsForFlowTable.value, flowBuffTextOptions.value),
 )
 
-/** 单元格文本：按**该行合并后的例外**取事件值（组 + 成员，成员优先） */
+/** 单元格文本按当前出招的例外取事件值。 */
 function flowBuffEffectTextFor(
   effectId: string,
   rowOverride: FlowBuffOverride | null,
@@ -1428,19 +1447,14 @@ function flowBuffRecipientNoteFor(
 /**
  * 本行增益例外弹窗的转模解析输入（属性默认值 / 面板取值 / 全槽位取值表）。
  *
- * 用当前事件与合并后的行级例外构建来源面板；弹窗内修改例外时同样重新求值。
+ * 用当前事件与行级例外构建来源面板；弹窗内修改例外时同样重新求值。
  */
 function buffConvertResolveInputsForSlot(slotIndex: number, rowOverride?: FlowBuffOverride | null, rowKey?: string | null): ConvertResolveInputs {
   if (rowKey) {
     const hit = hits.value.find(item => item.id === rowKey) ?? null
-    const groupRow = !hit && schemeSlots.value.some(slot => {
-      const entry = slot.flow.find(item => item.id === rowKey)
-      return entry && slot.prepared.some(prepared => prepared.id === entry.preparedId && prepared.skillGroupId)
-    })
-    if (groupRow) return configurationCalculationRuntime.value.getConfigurationInputs(slotIndex, 'group', rowOverride)
     return flowCalculationRuntime.value.getHitBuffPreview(slotIndex, hit, rowOverride)
   }
-  return configurationCalculationRuntime.value.getConfigurationInputs(slotIndex, rowOverride !== undefined ? 'group' : 'global', rowOverride)
+  return configurationCalculationRuntime.value.getConfigurationInputs(slotIndex, 'global')
 }
 
 const mainSlotBuffSelection = computed(() =>
@@ -2096,7 +2110,7 @@ function applyWorkingState(entry: {
   const archive = entry.flowVariants !== undefined
     ? normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
     : normalizeLegacyFlowSlots(pickSlotsToRestore(entry, entry.fallbackSlots))
-  const restored = splitSharedPreparation(archive, id => calculatorBuffStore.findSkillGroup(id))
+  const restored = splitSharedPreparation(archive)
   flowPreparation.value = restored.prepared
   flowArchive.value = restored.archive
   staggerPhase.value = entry.staggerPhase ?? 'stagger'
@@ -3874,7 +3888,7 @@ defineExpose({ scrollToSection })
       @open-flow-buffs="openFlowBuffs"
       :team-slots="teamSlots"
       :agents="agents"
-      :invalid-skill-types="resolvedFlow.invalidSkillTypes"
+      :preview-results="previewResults"
       :hits="hits"
       :hit-damages="hitDamages"
       :hit-calc-results="hitCalcResults"
@@ -3921,6 +3935,7 @@ defineExpose({ scrollToSection })
       <template #flow-variants="{ viewing, openFlow }">
         <SkillFlowVariantControls
           :archive="flowArchive"
+          :source="flowRecoverySource"
           :arcade="arcade"
           :busy="flowSwitching"
           :viewing="viewing" @select="openFlow(); switchFlow($event)"
@@ -3941,7 +3956,7 @@ defineExpose({ scrollToSection })
       ref="panelCalcSectionRef"
       :flow-calculation-runtime="flowCalculationRuntime"
       :configuration-calculation-runtime="configurationCalculationRuntime"
-      :calc-suspended="panelCalcMode === 'optimal'"
+      :calc-suspended="panelCalcMode === 'optimal' && !referenceProblem"
       :section-id="panelCalcMode !== 'optimal' ? 'damage-panel' : undefined"
       :team-slots="teamSlots"
       :agents="agents"
@@ -3960,7 +3975,6 @@ defineExpose({ scrollToSection })
       :slot-buff-selections="multiSlotBuffSelection"
       :stagger-phase="staggerPhase"
       :hits="hits"
-      :preview-hits="previewHits"
       :environment-buffs="activeEnvironmentBuffs"
       :skill-flow-main-external-override="skillFlowMainExternalOverride"
       :skill-flow-source-extra-gains="skillFlowSourceExtraGains"
@@ -3971,14 +3985,14 @@ defineExpose({ scrollToSection })
       @update:hit-calc-results="updateFlowResults"
     />
 
-    <p v-if="resolvedFlow.invalidSkillTypes.length && panelCalcMode === 'optimal'" v-show="!arcade || workspaceSection === 'gear'" role="alert" id="damage-panel">
-      当前流程有无效的招式伤害类型，修正后可进行词条分析。
+    <p v-if="referenceProblem && panelCalcMode === 'optimal'" v-show="!arcade || workspaceSection === 'gear'" role="alert" id="damage-panel">
+      {{ referenceProblem }}。修正后可进行词条分析。
     </p>
     <KeepAlive>
       <OptimalAffixAllocSection
         :workspace="workspace"
         @open-import="openTeamPresetPicker"
-        v-if="panelCalcMode === 'optimal' && !resolvedFlow.invalidSkillTypes.length"
+        v-if="panelCalcMode === 'optimal' && !referenceProblem"
         v-show="!arcade || workspaceSection === 'gear'"
         ref="optimalAffixSectionRef"
         id="damage-panel"
@@ -4006,7 +4020,6 @@ defineExpose({ scrollToSection })
         :slot-buff-selections="multiSlotBuffSelection"
         :stagger-phase="staggerPhase"
         :hits="hits"
-        :preview-hits="previewHits"
         :environment-buffs="activeEnvironmentBuffs"
         :skill-flow-main-external-override="skillFlowMainExternalOverride"
         :skill-flow-source-extra-gains="skillFlowSourceExtraGains"

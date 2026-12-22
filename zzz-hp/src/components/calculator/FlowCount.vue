@@ -10,7 +10,8 @@ function setCount(event: Event) {
 </script>
 
 <template>
-  <span class="af-step" @click.stop>
+  <slot v-if="$slots.default" />
+  <span v-else class="af-step" @click.stop>
     <button type="button" :aria-label="'减少' + label + '次数'" :disabled="!count" @click="emit('count', count - 1)">−</button>
     <input class="sf-count" type="number" min="0" :value="count" :aria-label="label + '次数'"
       @change="setCount" @keydown.enter="($event.target as HTMLInputElement).blur()" />

@@ -129,10 +129,11 @@ const exported = JSON.parse(
   ])),
 )
 check(
-  '导出包含被引用的预设组文档',
+  '未使用的旧准备不要求导出预设组文档',
   exported.skillGroups?.some((item) => item.id === 'sg-preset-1' && item.name === '预设连段'),
-  true,
+  false,
 )
+check('导出保留原始预设组编号', exported.schemes['s:/叶琉千/标准轴'].slots[0].prepared[0].skillGroupId, 'sg-preset-1')
 
 reset()
 ; (await importDamageCalcHistory(
@@ -304,7 +305,8 @@ const remapped = (await importDamageCalcHistory(
             count: 1,
             staggerPhase: 'normal',
             critMode: 'expected',
-            memberOverrides: [{ memberKey: '0:skill-same', skillId: 'skill-same' }],
+            editorGroupId: 'skill-same',
+            buffOverrides: { disabledEffectIds: ['x'] },
           },
         ],
       }),
@@ -318,11 +320,11 @@ const incomingPreparedId = (await listAllDamageCalcHistory())
   ?.slots?.[0]?.prepared?.[0]?.skillId
 const incomingOverride = (await listAllDamageCalcHistory())
   .find((item) => item.name === '外来')
-  ?.slots?.[0]?.flow?.[0]?.memberOverrides?.[0]
+  ?.slots?.[0]?.flow?.[0]
 check('同 id 不同内容的招式换号', remapped.remappedSkills, 1)
 check('换号后准备行跟着改', incomingPreparedId !== 'skill-same' && Boolean(incomingPreparedId), true)
-check('换号后流程覆盖跟着改', incomingOverride?.skillId === incomingPreparedId, true)
-check('换号后 memberKey 跟着改', incomingOverride?.memberKey === `0:${incomingPreparedId}`, true)
+check('换号后准备实例和行覆盖不变', [incomingOverride?.preparedId, incomingOverride?.buffOverrides?.disabledEffectIds], ['prep-2', ['x']])
+check('换号不改编排组编号', incomingOverride?.editorGroupId, 'skill-same')
 check('本机原招式仍在', (await loadCustomSkills()).some((item) => item.id === 'skill-same' && item.baseMult === 10), true)
 
 // ---------- 额外 Buff 随方案包往返（Spec §6 第 1 项、§7.2 第 19 项） ----------
@@ -400,17 +402,21 @@ check('本机原招式仍在', (await loadCustomSkills()).some((item) => item.id
 {
   reset()
   const { rewriteScheme } = await import('../src/utils/schemePack.ts')
-  const source = scheme('元素往返', { slots: [{ prepared: [], flow: [{ id: 'A', elementOverride: '火', memberOverrides: [{ memberKey: '0:old', skillId: 'old', elementOverride: '冰' }] }, { id: 'auto', elementOverride: null }] }] })
+  const source = scheme('元素往返', { slots: [{ prepared: [{ id: 'p', skillId: 'old' }], flow: [
+    { id: 'A', count: 1, preparedId: 'p', editorGroupId: 'g', elementOverride: '火' },
+    { id: 'B', count: 1, preparedId: 'p', editorGroupId: 'g', elementOverride: '冰' },
+    { id: 'auto', count: 1, preparedId: 'p', elementOverride: null },
+  ] }] })
   await storage.createSchemeV4({ entry: source })
   const exported = (await exportDamageCalcHistory([]))
   reset()
   ; (await importDamageCalcHistory(exported, { mode: 'replace' }))
   const restored = (await listAllDamageCalcHistory()).find(item => item.name === '元素往返')
   check('E7 real export/import keeps group/manual', restored?.slots?.[0]?.flow?.[0]?.elementOverride, '火')
-  check('E7 real export/import keeps member/manual', restored?.slots?.[0]?.flow?.[0]?.memberOverrides?.[0]?.elementOverride, '冰')
-  check('E7 imported automatic field absent', Object.hasOwn(restored.slots[0].flow[1], 'elementOverride'), false)
+  check('E7 real export/import keeps member/manual', restored?.slots?.[0]?.flow?.[1]?.elementOverride, '冰')
+  check('E7 imported automatic field absent', Object.hasOwn(restored.slots[0].flow[2], 'elementOverride'), false)
   const rewritten = rewriteScheme(restored, { old: 'new' }, {})
-  check('E7 rewrite keeps element and remaps member', [rewritten.slots[0].flow[0].memberOverrides[0].skillId, rewritten.slots[0].flow[0].memberOverrides[0].elementOverride], ['new', '冰'])
+  check('E7 rewrite keeps element and remaps preparation', [rewritten.slots[0].prepared[0].skillId, rewritten.slots[0].flow[1].elementOverride], ['new', '冰'])
 }
 
 // ---------- R9：方案明确指定的 Buff 目标跟随换号，重复导入不新增 ----------

@@ -31,7 +31,7 @@ import {
   effectRecipientNote as buildEffectRecipientNote,
   flowBuffOverrideExceptionCount,
   isFlowBuffOverrideEmpty,
-  mergeFlowBuffOverride,
+  setFlowBuffEffectDisabled,
 } from '@/utils/flowBuffTable'
 import { formatCalcSigned } from '@/utils/calcNumberFormat'
 import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
@@ -40,7 +40,7 @@ import type { FlowBuffOverride } from '@/types/damageCalcHistory'
 const props = defineProps<{
   /** 该行可生效的效果（与全局增益选择器同一份列表） */
   effects: CollectedEffect[]
-  /** 行标题（招式名 / 组名），仅展示 */
+  /** 本次出招的显示名 */
   rowLabel?: string
   /** 全局当前层数（未做行级覆盖时的继承值；缺省按 defaultStacks） */
   globalStacksFor?: (effect: BuffEffect) => number
@@ -56,29 +56,17 @@ const props = defineProps<{
   skillTalentLevelsByAgent?: Record<string, Partial<SkillTalentLevels> | null>
   /** 队伍槽位（技能等级转模按效果所属槽位取角色） */
   teamSlots?: Array<{ agentId?: string | null }>
-  /** 招式目标括号用（与局内增益选择器同一份） */
-  /**
-   * 整组当前关着几条（组成员编辑时用）：合并语义下这一段**同样不吃**，
-   * 也从这里开不回来 —— 不说明的话用户只会看到"列表里少了几条"。
-   */
-  inheritedDisabledCount?: number
-  /**
-   * 父级（整组）这一层的例外：成员行编辑时传入。
-   * 父级关掉的块/效果在这里同样显示为关闭，且不能从这一段单独开回来（与流程增益表同一套规则）。
-   */
-  parentOverride?: FlowBuffOverride | null
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
 const override = defineModel<FlowBuffOverride | null>('override', { default: null })
-const effectiveOverride = computed(() => mergeFlowBuffOverride(props.parentOverride, override.value))
 
 /**
  * 转模解析输入：打开期间跟踪有效行配置，避免禁用来源增益后仍使用全局面板。
  */
 const resolveInputs = computed<ConvertResolveInputs | null>(() =>
   open.value
-    ? (props.convertResolveInputs?.(props.slotIndex ?? 0, effectiveOverride.value, props.rowKey) ?? null)
+    ? (props.convertResolveInputs?.(props.slotIndex ?? 0, override.value, props.rowKey) ?? null)
     : null,
 )
 
@@ -140,7 +128,7 @@ const visibleGroups = computed(() =>
 )
 
 const disabledEffects = computed(() => new Set(override.value?.disabledEffectIds ?? []))
-/** 例外条数（禁用 + 层数覆盖）——与流程行、细调成员用的是同一份计数 */
+/** 例外条数与流程行使用同一份计数。 */
 const exceptionCount = computed(() => flowBuffOverrideExceptionCount(override.value))
 
 /** 效果 id → 所属块键（与流程增益表同一套 `blockKeyOfCollected`） */
@@ -149,23 +137,9 @@ const blockKeyByEffectId = computed(() => {
   for (const item of props.effects) map.set(item.effect.id, blockKeyOfCollected(item))
   return map
 })
-/** 父级（整组）这一层关掉的效果 / 块：成员行同样不吃，且不能从这里开回来 */
-const parentDisabledEffectIds = computed(
-  () => new Set(props.parentOverride?.disabledEffectIds ?? []),
-)
-const parentDisabledBlockKeys = computed(
-  () => new Set(props.parentOverride?.disabledBlockIds ?? []),
-)
-
-/** 是否被父级整组关掉（流程增益表里对应格子也是这种状态：灰、不可单独开） */
-function isEffectOffByParent(id: string): boolean {
-  if (parentDisabledEffectIds.value.has(id)) return true
-  const blockKey = blockKeyByEffectId.value.get(id)
-  return blockKey != null && parentDisabledBlockKeys.value.has(blockKey)
-}
-
 function isEffectOff(id: string): boolean {
-  return disabledEffects.value.has(id) || isEffectOffByParent(id)
+  const blockKey = blockKeyByEffectId.value.get(id)
+  return disabledEffects.value.has(id) || Boolean(blockKey && override.value?.disabledBlockIds?.includes(blockKey))
 }
 
 function isStackable(effect: BuffEffect): boolean {
@@ -208,10 +182,14 @@ function write(next: Partial<FlowBuffOverride>) {
 }
 
 function toggleEffect(id: string) {
-  const set = new Set(override.value?.disabledEffectIds ?? [])
-  if (set.has(id)) set.delete(id)
-  else set.add(id)
-  write({ disabledEffectIds: [...set] })
+  const blockKey = blockKeyByEffectId.value.get(id)
+  if (blockKey == null) return
+  const entry = { buffOverrides: override.value }
+  const siblingEffectIds = [...blockKeyByEffectId.value]
+    .filter(([other, key]) => key === blockKey && other !== id)
+    .map(([other]) => other)
+  setFlowBuffEffectDisabled({ entry, effectId: id, blockKey, siblingEffectIds, disabled: !isEffectOff(id) })
+  override.value = entry.buffOverrides
 }
 
 function restoreGlobal() {
@@ -242,7 +220,6 @@ function effectResultText(item: CollectedEffect): string {
   const effect = item.effect
   const inputs = resolveInputs.value
   if (!inputs) return statLabel(effect.stat) + ' —'
-  if (inputs.contextKind === 'group') return statLabel(effect.stat) + '（整组配置；数值见成员）'
   if (inputs.contextKind === 'unavailable') return statLabel(effect.stat) + '（配置参数；当前事件不可结算）'
   const summary = inputs.effectSummaries?.[effect.id]
   if (summary?.state === 'multiple') return statLabel(effect.stat) + '（多受益角色，见来源）'
@@ -286,10 +263,6 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
             label="行级增益例外说明"
             text="勾掉增益或调整层数只影响这一行。转模按本行生效的面板和等级自动计算。"
           />
-          <p v-if="inheritedDisabledCount" class="bo-hint bo-hint-inherit">
-            整组还关着 <b>{{ inheritedDisabledCount }}</b> 条 —— 这一段<b>同样不吃</b>，
-            在组内开不回来（要放开请到整组的「增益」里改）。
-          </p>
         </header>
 
         <div class="bo-toolbar">
@@ -345,7 +318,6 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                       type="checkbox"
                       class="bo-check"
                       :checked="!isEffectOff(item.effect.id)"
-                      :disabled="isEffectOffByParent(item.effect.id)"
                       @change="toggleEffect(item.effect.id)"
                     />
                     <span class="bo-effect-text">
@@ -355,9 +327,6 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                       </small>
                     </span>
                   </label>
-                  <span v-if="isEffectOffByParent(item.effect.id)" class="bo-tag bo-tag-parent">
-                    整组已关闭
-                  </span>
                   <label v-if="isStackable(item.effect)" class="bo-effect-control" @click.stop>
                     <span>层数</span>
                     <NumberStepper
@@ -436,7 +405,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
   margin: 0;
   font-size: 1.1rem;
 }
-/* 标题里带上「改的是哪一行 / 哪一段」—— 同一技能组可能被放进流程多次，光看组名分不清 */
+/* 同名出招用行号区分 */
 .bo-title-row-label {
   font-size: 0.85rem;
   font-weight: 400;
@@ -454,10 +423,6 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
   margin: 0.45rem 0 0;
   font-size: 0.82rem;
   color: #9aa3b5;
-}
-/* 组成员编辑时说明「整组关着的这一段同样不吃」（合并语义，开不回来） */
-.bo-hint-inherit {
-  color: #c9a55c;
 }
 .bo-toolbar {
   display: flex;
@@ -480,18 +445,6 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
   border-radius: 999px;
   font-size: 0.8rem;
   color: #ffd479;
-}
-.bo-tag {
-  flex-shrink: 0;
-  padding: 0.15rem 0.45rem;
-  border-radius: 999px;
-  font-size: 0.74rem;
-  border: 1px solid #4a5563;
-  color: #9aa3b5;
-}
-.bo-tag-parent {
-  border-color: #6b4a4a;
-  color: #d79a9a;
 }
 .bo-spacer {
   flex: 1;

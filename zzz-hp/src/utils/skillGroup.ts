@@ -1,5 +1,5 @@
 import { compareGroupMembers, inspectSchemeDefinitions, normalizedGroupMembers } from '@shared/schemeValidation.js'
-import { definitionId, skillReferenceId, skillGroupMemberKey as referenceKey } from '@shared/skillFlowArchive.js'
+import { definitionId, skillGroupMemberKey as referenceKey } from '@shared/skillFlowArchive.js'
 import {
   formatLegacyDecodeIssues,
   LegacyStorageDecodeError,
@@ -10,44 +10,16 @@ import type {
   LegacyStorageDecodeIssue,
 } from '@/utils/legacyStorageDecode'
 import type { SkillGroup, SkillGroupMember, SkillSource } from '@/types/calculator'
-import type {
-  FlowGroupMemberOverride,
-  PreparedGroupMemberAgents,
-} from '@/types/damageCalcHistory'
 
 const CUSTOM_GROUPS_KEY = 'zzz-hp-skill-groups-custom'
 
-/** 组成员稳定键，供流程覆盖与结算对齐 */
+/** 旧库成员的稳定键，供管理和追溯使用。 */
 export function skillGroupMemberKey(member: Pick<SkillGroupMember, 'order' | 'skillId'>): string {
   return referenceKey(member)
 }
 
 export function sortSkillGroupMembers(members: SkillGroupMember[]): SkillGroupMember[] {
   return [...members].sort(compareGroupMembers)
-}
-
-function findGroupMember<T extends { memberKey?: string; skillId: string }>(
-  rows: T[] | null | undefined,
-  member: SkillGroupMember,
-): T | null {
-  const key = skillGroupMemberKey(member)
-  return rows?.find(item => item.memberKey === key)
-    ?? rows?.find(item => !item.memberKey && skillReferenceId(item.skillId) === skillReferenceId(member.skillId))
-    ?? null
-}
-
-export function findMemberOverride(
-  overrides: FlowGroupMemberOverride[] | null | undefined,
-  member: SkillGroupMember,
-): FlowGroupMemberOverride | null {
-  return findGroupMember(overrides, member)
-}
-
-export function findMemberAgents(
-  agents: PreparedGroupMemberAgents[] | null | undefined,
-  member: SkillGroupMember,
-): PreparedGroupMemberAgents | null {
-  return findGroupMember(agents, member)
 }
 
 export function normalizeSkillGroup(raw: Record<string, unknown>): SkillGroup | null {
@@ -199,28 +171,16 @@ export function removeCustomSkillGroup(id: string): SkillGroup[] {
   return next
 }
 
-/**
- * 流程行的招式总伤害：**行键本身 + 它派生的所有子段**（技能组成员段 `#i:skillId`）求和。
- *
- * 早期实现在命中行键时直接 return（普通招式只有一条 hit，看不出问题），
- * 与「每行显示招式总伤害」口径对齐后改为一律求和；无数据返回 null。
- */
+/** 一行只对应同号命中。保留真实的零伤，缺失结果返回 null。 */
 export function sumHitDamagesForEntry(
   hitDamages: Record<string, number> | null | undefined,
   entryId: string,
 ): number | null {
-  const map = hitDamages ?? {}
-  const prefix = `${entryId}#`
-  let sum = 0
-  let found = false
-  for (const [id, value] of Object.entries(map)) {
-    if (id !== entryId && !id.startsWith(prefix)) continue
-    found = true
-    sum += Number(value) || 0
-  }
-  return found ? sum : null
+  if (!hitDamages || !Object.hasOwn(hitDamages, entryId)) return null
+  const amount = hitDamages[entryId]
+  return amount != null && Number.isFinite(amount) && amount >= 0 ? amount : null
 }
 
 export function hitBelongsToFlowEntry(hitId: string, entryId: string): boolean {
-  return hitId === entryId || hitId.startsWith(`${entryId}#`)
+  return hitId === entryId
 }

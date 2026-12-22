@@ -268,8 +268,11 @@ check(
 )
 check('每处遮罩在同一个元素上绑定同一组按下与点击处理器', !mismatches.length, mismatches.join('、'))
 check('已接入的弹窗均保留双落点判断', !requiredMasks.size, [...requiredMasks].join('、'))
-for (const close of ['closeFlowGroupTune', 'closeDetail', 'closeCustomForm', 'closeCustomGroupForm', 'closeConfirm']) {
+for (const close of ['closeDetail', 'closeCustomForm', 'closeConfirm']) {
   check(`招式流程的弹窗接入关闭事件 ${close}`, flowClosers.has(close))
+}
+for (const close of ['closeFlowGroupTune', 'closeCustomGroupForm']) {
+  check(`计算页已移除旧组弹窗 ${close}`, !flowClosers.has(close))
 }
 check('流程弹窗的经典遮罩与原生对话框均有双落点判断', flowMasks.has('div') && flowMasks.has('dialog'))
 check('ArcadeLayer 原生弹窗接入双落点判断', layerMask)

@@ -2,8 +2,7 @@
 import assert from 'node:assert/strict'
 import { buildOptimalEvalContext, withAffixLibraryExtraGains } from '../src/utils/optimalAffixAlloc.ts'
 import { evaluateSkillFlowHit, resolveSkillFlowCalculationDetail } from '../src/utils/skillFlowCalculation.ts'
-import { resolveFlow, resolveFlowEntryCount, resolveFlowMemberCount, summarizeFlowHit } from '../src/utils/resolvedHit.ts'
-import { findMemberOverride, sortSkillGroupMembers } from '../src/utils/skillGroup.ts'
+import { resolveFlow, resolveFlowEntryCount, summarizeFlowHit } from '../src/utils/resolvedHit.ts'
 import { buildAlignedDirectFormulaGroup } from '../src/utils/directDamageDisplay.ts'
 import { buildAlignedAnomalyFormulaGroups } from '../src/utils/anomalyFormulaDisplay.ts'
 import { pickEventDamage } from '../src/utils/damageEvent.ts'
@@ -49,23 +48,18 @@ const flow = types.map((type) => ({
   id: `flow-${type}`, ownerAgentId: 'a', preparedId: `prep-${type}`,
   count: 3, staggerPhase: 'stagger', critMode: 'expected',
 }))
-const group = {
-  id: 'group', name: '重复招式技能组', agentId: 'a', source: 'custom',
-  members: [
-    { skillId: 'direct', order: 0, count: 2, includeInFlow: true },
-    { skillId: 'direct', order: 1, count: 4, includeInFlow: true },
-  ],
-}
+const repeated = [4, 8].map(count => ({
+  id: 'repeat-' + count, ownerAgentId: 'a', preparedId: 'prep-direct', count, staggerPhase: 'normal', critMode: 'noCrit',
+}))
 const slots = [{
-  prepared: [...prepared.filter((item) => item.skillId !== 'radiance'), { id: 'prep-group', skillGroupId: group.id, skillSource: 'custom' }],
-  flow: [...flow.filter((item) => item.preparedId !== 'prep-radiance'), { id: 'flow-group', ownerAgentId: 'a', preparedId: 'prep-group', count: 2, staggerPhase: 'normal', critMode: 'noCrit' }],
+  prepared: prepared.filter((item) => item.skillId !== 'radiance'),
+  flow: [...flow.filter((item) => item.preparedId !== 'prep-radiance'), ...repeated],
 }, { prepared: [], flow: [] }, {
   prepared: prepared.filter((item) => item.skillId === 'radiance'),
   flow: flow.filter((item) => item.preparedId === 'prep-radiance').map((item) => ({ ...item, ownerAgentId: 'remiel' })),
 }]
 const hits = resolveFlow({
-  slots, teamSlots, findSkill: (id) => skills[id], findSkillGroup: () => group,
-
+  slots, teamSlots, findSkill: (id) => skills[id],
 }).hits
 const gain = extraCard(
   'allocated-dmg',
@@ -101,7 +95,7 @@ for (const source of ['config', 'allocation', 'sweep']) {
 }
 
 const ctx = context()
-for (const hit of hits.filter((hit) => !hit.id.startsWith('flow-group#'))) {
+for (const hit of hits) {
   const detail = resolveSkillFlowCalculationDetail(ctx, null, hit)?.evaluation
   assert.ok(detail)
   for (const mode of ['expected', 'noCrit', 'fullCrit']) {
@@ -123,8 +117,8 @@ for (const hit of hits.filter((hit) => !hit.id.startsWith('flow-group#'))) {
   }
 }
 
-check('组内同名招式保留独立事件、成员次数乘整组次数', () => {
-  const members = hits.filter((hit) => hit.id.startsWith('flow-group#'))
+check('重复招式保留独立事件和各自次数', () => {
+  const members = repeated.map(row => hits.find(hit => hit.id === row.id))
   assert.equal(members.length, 2)
   assert.notEqual(members[0].id, members[1].id)
   assert.deepEqual(members.map((hit) => hit.count), [4, 8])
@@ -132,7 +126,7 @@ check('组内同名招式保留独立事件、成员次数乘整组次数', () =
   const second = resolveSkillFlowCalculationDetail(context(), null, members[1]).evaluation
   assert.equal(second.total, first.total * 2)
 })
-check('轻量合计：单次 × 次数 与结算 total 一致（含技能组各段）', () => {
+check('轻量合计：单次 × 次数 与结算 total 一致（含重复出招）', () => {
   const evalCtx = context()
   for (const hit of hits) {
     const numeric = evaluateSkillFlowHit(evalCtx, null, hit)
@@ -144,48 +138,17 @@ check('轻量合计：单次 × 次数 与结算 total 一致（含技能组各�
     })
   }
 })
-check('合计次数来源：普通行按整行，技能组段按 成员覆盖 > 成员定义 × 整行', () => {
-  const members = sortSkillGroupMembers(group.members)
+check('合计次数仅取当前行，旧成员覆盖不能参与计算', () => {
   for (const entry of slots.flatMap((slot) => slot.flow)) {
-    if (entry.id === 'flow-group') {
-      members.forEach((member, memberIndex) => {
-        const hit = hits.find((item) => item.id === `${entry.id}#${memberIndex}:${member.skillId}`)
-        assert.ok(hit)
-        assert.equal(
-          resolveFlowMemberCount(entry, member, findMemberOverride(entry.memberOverrides, member)),
-          hit.count,
-        )
-      })
-      continue
-    }
     const hit = hits.find((item) => item.id === entry.id)
     assert.ok(hit)
     assert.equal(resolveFlowEntryCount(entry), hit.count)
   }
 
-  const overrideEntry = {
-    id: 'flow-override', ownerAgentId: 'a', preparedId: 'prep-group',
-    count: 5, staggerPhase: 'normal', critMode: 'expected',
-    memberOverrides: [{ memberKey: '1:direct', skillId: 'direct', count: 3 }],
-  }
-  const overrideHits = resolveFlow({
-    slots: [
-      { prepared: [{ id: 'prep-group', skillGroupId: group.id, skillSource: 'custom' }], flow: [overrideEntry] },
-      { prepared: [], flow: [] },
-      { prepared: [], flow: [] },
-    ],
-    teamSlots,
-    findSkill: (id) => skills[id],
-    findSkillGroup: () => group,
-
-  }).hits
-  assert.deepEqual(overrideHits.map((hit) => hit.count), [10, 15])
-  members.forEach((member, memberIndex) => {
-    assert.equal(
-      resolveFlowMemberCount(overrideEntry, member, findMemberOverride(overrideEntry.memberOverrides, member)),
-      overrideHits[memberIndex].count,
-    )
-  })
+  const retired = { ...repeated[0], memberOverrides: [{ memberKey: '1:direct', skillId: 'direct', count: 3 }] }
+  const resolved = resolveFlow({ slots: [{ prepared, flow: [retired, repeated[1]] }], teamSlots, findSkill: id => skills[id] })
+  assert.deepEqual(resolved.hits.map(hit => [hit.id, hit.count]), [[repeated[1].id, 8]])
+  assert.equal(retired.memberOverrides[0].count, 3)
 })
 check('合计缺数据时不显示：无结算结果 / 次数 0 / 非法单次伤害', () => {
   const numeric = evaluateSkillFlowHit(context(), null, hits[0])

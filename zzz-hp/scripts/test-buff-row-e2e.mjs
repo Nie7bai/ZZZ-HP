@@ -228,59 +228,28 @@ check('旧默认 0 和行级 500 都被忽略，转模按真实面板产生增�
 check('页面数字、明细和零值残留都取同一面板', manualDamage(500, false) === base && manualDamage(0, true) === base)
 check('清除旧输入前后伤害相同', manualDamage(null, false) === base && manualDamage(null, true) === base)
 
-console.log('=== 9. 组成员：整组关掉的增益 + 这一段改层数 → 这一段同样不吃（合并语义） ===')
-
-// fixture 里没有技能组流程行 → 用真实招式现造一行（owner 与 A 行同槽，ctx 直接可用）
+console.log('=== 9. 同组普通出招保留各自的禁用块与层数 ===')
 const slot0 = scheme.slots[0]
 const srcEntry = (slot0.flow ?? []).find((item) => item.id === hitA.id)
 const srcPrepared = (slot0.prepared ?? []).find((item) => item.id === srcEntry?.preparedId)
-const groupMemberSkills = [...new Set(flowResult.hits.map((h) => h.skill.id))].slice(0, 2)
-const e2eGroupId = 'e2e-skill-group'
-const e2eGroupEntryId = 'e2e-group-row'
-const e2eGroupPreparedId = 'e2e-group-prepared'
-
-if (!srcPrepared || groupMemberSkills.length < 2) {
-  if (process.argv[2]) console.log('  （自选方案缺少可用招式，跳过）')
-  else check('默认方案必须能构造技能组', false)
-} else {
-  const groupDef = {
-    id: e2eGroupId,
-    name: 'e2e 技能组',
-    members: groupMemberSkills.map((skillId, order) => ({ order, skillId, count: 1 })),
-  }
-  const groupPrepared = {
-    ...srcPrepared,
-    id: e2eGroupPreparedId,
-    skillId: '',
-    skillGroupId: e2eGroupId,
-  }
-  const groupEntry = {
-    ...srcEntry,
-    id: e2eGroupEntryId,
-    preparedId: e2eGroupPreparedId,
-    count: 1,
-    buffOverrides: { disabledBlockIds: [foundKey ?? blockKeys[0]] },
-    memberOverrides: [
-      {
-        memberKey: `0:${groupMemberSkills[0]}`,
-        skillId: groupMemberSkills[0],
-        buffOverrides: stackId ? { stacksByEffectId: { [stackId]: 0 } } : { disabledEffectIds: [] },
-      },
-    ],
-  }
+const disabledKey = foundKey ?? blockKeys[0]
+check('同组样本可以复用原行准备项', Boolean(srcPrepared))
+{
+  const rows = ['first', 'second'].map((id, index) => ({
+    ...srcEntry, id, count: 1, editorGroupId: 'g',
+    buffOverrides: { disabledBlockIds: [disabledKey],
+      ...(index === 0 && stackId ? { stacksByEffectId: { [stackId]: 0 } } : {}) },
+  }))
   const groupResult = resolveFlow({
-    slots: [{ prepared: [...(slot0.prepared ?? []), groupPrepared], flow: [groupEntry] }, ...scheme.slots.slice(1)],
+    slots: [{ prepared: [srcPrepared], flow: rows }],
     teamSlots: scheme.teamSlots.map((s) => ({ agentId: s.agentId, rank: s.rank })),
     findSkill: (id) => skillById.get(id) ?? null,
-    findSkillGroup: (id) => (id === e2eGroupId ? groupDef : null),
     skillSubcategories: buffs.skillSubcategories,
   })
-  const seg0 = groupResult.hits.find((h) => h.id.startsWith(`${e2eGroupEntryId}#0:`))
-  const seg1 = groupResult.hits.find((h) => h.id.startsWith(`${e2eGroupEntryId}#1:`))
-  const disabledKey = foundKey ?? blockKeys[0]
-  check('组行展开出两段命中', Boolean(seg0 && seg1), groupResult.hits.map((h) => h.id).join(' | '))
+  const [seg0, seg1] = groupResult.hits
+  check('同组两行按原编号结算', seg0?.id === 'first' && seg1?.id === 'second')
   check(
-    '改过层数的那一段：整组关掉的块仍在禁用名单里（没有被"整体替换"放回来）',
+    '第一行禁用和层数同时生效',
     Boolean(seg0?.buffOverride?.disabledBlockIds?.includes(disabledKey)),
     JSON.stringify(seg0?.buffOverride),
   )
@@ -292,8 +261,8 @@ if (!srcPrepared || groupMemberSkills.length < 2) {
     )
   }
   check(
-    '没改的那一段：只继承整组（同样关着）',
-    Boolean(seg1?.buffOverride?.disabledBlockIds?.includes(disabledKey)),
+    '第二行保留自身禁用块，不受第一行层数影响',
+    Boolean(seg1?.buffOverride?.disabledBlockIds?.includes(disabledKey) && !seg1.buffOverride.stacksByEffectId),
     JSON.stringify(seg1?.buffOverride),
   )
   if (seg0) {
@@ -305,7 +274,7 @@ if (!srcPrepared || groupMemberSkills.length < 2) {
         : null,
     })
     check(
-      '数字层面：这一段改过层数，整组关掉的那块依然在减伤',
+      '数字层面：修改层数后同一行禁用的块依然在减伤',
       withDisable != null && withoutDisable != null && withDisable < withoutDisable,
       `关着 ${withDisable} / 放开 ${withoutDisable}`,
     )

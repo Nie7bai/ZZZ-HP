@@ -47,7 +47,7 @@ function basePanels({ mastery = 400, powerAtk = 2000, powerMastery = 100, critRa
     power: makePanel({ atk: powerAtk, mastery: powerMastery, disorderBaseMult: 450, disorderCompMult: 125, anomalyDuration: 4 }),
   }
 }
-function buildEvent({ skills, prepared, flow, effects = [], agents = baseAgents(), panels = basePanels(), enemyInput, group = null }) {
+function buildEvent({ skills, prepared, flow, effects = [], agents = baseAgents(), panels = basePanels(), enemyInput }) {
   const skillMap = new Map(skills.map((skill) => [skill.id, skill]))
   agents[0].mindscapeBuffs = mindscapeWithEffects(effects)
   const teamSlots = agents.map((agent) => testSlot(agent.id))
@@ -56,15 +56,15 @@ function buildEvent({ skills, prepared, flow, effects = [], agents = baseAgents(
   const items = collectAllBuffEffects(panelContext)
   const finalFlow = typeof flow === 'function' ? flow(items) : flow
   const resolvedFlow = resolveFlow({ teamSlots, slots: [{ prepared, flow: finalFlow }],
-    findSkill: (id) => skillMap.get(id) ?? null, findSkillGroup: () => group })
+    findSkill: (id) => skillMap.get(id) ?? null })
   const context = buildOptimalEvalContext({ isMb: false, teamSlots, agents, wengines: [], bangboo: dummyBangboo(), bangbooRefine: 1,
     driveDiscs: [], mainSlotIndex: 0, driveDiscMainStats: createDefaultAffixDriveDiscMainStats(), baseDamageSource: 'atk',
     enemyInput: { level: 60, defense: 953, resistanceType: 'normal', vulnerableMultiplier: 1, staggerMultiplier: 1, specialMultiplier: 1, ...enemyInput },
     activeSlotPanels: panels, hits: resolvedFlow.hits, extraGains: [], skillTalentLevelsByAgent: { power: { basic: 12 } } })
   return { context, hits: resolvedFlow.hits, items, panelContext }
 }
-function run({ skills, prepared, flow, effects = [], agents = baseAgents(), panels = basePanels(), enemyInput, group = null }) {
-  const fixture = buildEvent({ skills, prepared, flow, effects, agents, panels, enemyInput, group })
+function run({ skills, prepared, flow, effects = [], agents = baseAgents(), panels = basePanels(), enemyInput }) {
+  const fixture = buildEvent({ skills, prepared, flow, effects, agents, panels, enemyInput })
   const rows = fixture.hits.map((hit) => {
     const numeric = evaluateSkillFlowHit(fixture.context, null, hit)
     const detail = evaluateSkillFlowHit(fixture.context, null, hit, true)
@@ -99,7 +99,7 @@ function buildDirectCase(powerProfession, mainSlotIndex) {
   }
   const teamSlots = agents.map((agent) => testSlot(agent.id))
   const resolved = resolveFlow({ teamSlots, slots: [{ prepared: [directPrepared], flow: directFlow }],
-    findSkill: (id) => (id === directSkill.id ? directSkill : null), findSkillGroup: () => null })
+    findSkill: (id) => (id === directSkill.id ? directSkill : null) })
   const editor = agents[mainSlotIndex]
   const isMb = editor.profession === '命破'
   const isFengYu = editor.profession === '锋御'

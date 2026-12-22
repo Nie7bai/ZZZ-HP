@@ -1105,8 +1105,10 @@ function pendingImportHint(result: DamageCalcHistoryImportResult): string {
   const pending: string[] = []
   if (result.pendingSkillTargetCount) pending.push(result.pendingSkillTargetCount + ' 条增益的招式目标待补')
   if (result.missingSkillCount) pending.push('方案库有 ' + result.missingSkillCount + ' 处自建招式引用待补')
-  if (result.missingGroupCount) pending.push('方案库有 ' + result.missingGroupCount + ' 处技能组引用待补')
-  if (result.missingGroupCount || result.missingSkillCount) pending.push('请将原方案与对应的招式、技能组一起导入')
+  if (result.missingSkillCount) pending.push('请将原方案与对应的自建招式一起导入')
+  if (result.isolatedFlowWarnings?.length) {
+    pending.unshift(...result.isolatedFlowWarnings, '载入对应方案，在流程列表的「不可用」处导出原文并自行重建')
+  }
   return pending.length ? '。' + pending.join('。') : ''
 }
 

@@ -150,13 +150,12 @@ try {
   assert.equal(slot().prepared.length, 2)
   assert.equal(view.one('.af-library .af-foot button').disabled, true)
 
-  for (const index of [0, 1]) {
-    await click('.af-library .af-circle')
-    await click('.af-popup button', index)
-    await click('.af-mask .primary-btn')
-    assert.ok(view.one('.af-mask[open] .foot-hint'), '校验失败保留弹窗')
-    await cancel()
-  }
+  await click('.af-library .af-circle')
+  assert.deepEqual(view.all('.af-popup button').map(button => button.textContent.trim()), ['新建招式'], '计算页仅保留普通招式创建')
+  await click('.af-popup button')
+  await click('.af-mask .primary-btn')
+  assert.ok(view.one('.af-mask[open] .foot-hint'), '校验失败保留弹窗')
+  await cancel()
   await click('.af-prepared .af-pill')
   assert.equal(view.one('.af-sequence .sf-list').scrollTop, 65)
   await click('.af-prepared .mini-btn', 1)

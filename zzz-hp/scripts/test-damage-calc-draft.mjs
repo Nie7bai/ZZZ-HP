@@ -83,7 +83,8 @@ console.log('[0] 旧草稿不再携带转模指定值，保留开关、层数、
     convertSlotPanels: { a: { level: 17, atk: 890 } },
     multiSlotBuffSelection: { team: legacy, bySlot: { 0: legacy } },
     slots: [{ prepared: [{ id: 'p' }], flow: [{ id: 'f', count: 1, preparedId: 'p',
-      buffOverrides: override, memberOverrides: [{ memberKey: 'm', buffOverrides: override }] }] }],
+      buffOverrides: override, editorGroupId: 'g' }, { id: 'g', count: 1, preparedId: 'p',
+      buffOverrides: override, editorGroupId: 'g' }] }],
     panelState: snapshot([{ id: 'g', applySlot: 0, sourceSlot: 1, effects: [{
       id: 'e', stat: 'atk', kind: 'convert', convert: { from: 'impact', panelSource: 'manual', defaultBase: 270, initialBase: 170, ratioPercent: 50 },
     }] }], { level: 30 }),
@@ -93,8 +94,7 @@ console.log('[0] 旧草稿不再携带转模指定值，保留开关、层数、
   const restored = await readDraft()
   check('保留原件并移除旧转模字段', before === JSON.stringify(original)
     && !/convertInputs|convertSlotPanels|defaultBase|"manual"/.test(JSON.stringify(restored)))
-  const row = restored.slots[0].flow[0]
-  check('组和成员的启用状态、零层数均保留', [row, row.memberOverrides[0]].every(r =>
+  check('分组成员的启用状态、零层数均保留', restored.slots[0].flow.length === 2 && restored.slots[0].flow.every(r =>
     r.buffOverrides.stacksByEffectId.s === 0 && r.buffOverrides.disabledEffectIds[0] === 'd'))
   const multi = restored.multiSlotBuffSelection
   check('保留全局及槽位启停、层数和实际面板', [multi.team, multi.bySlot[0]].every(s =>
@@ -103,6 +103,12 @@ console.log('[0] 旧草稿不再携带转模指定值，保留开关、层数、
   check('额外效果转为局内并保留门槛', conversion.panelSource === 'final' && conversion.initialBase === 170)
   await saveDraft(restored)
   check('再保存一次结果不变', JSON.stringify(await readDraft()) === JSON.stringify(restored))
+  const retired = structuredClone(original)
+  retired.slots[0].flow[0].memberOverrides = [{ memberKey: 'm', buffOverrides: override }]
+  await saveDraft(retired)
+  const isolated = (await readDraft()).flowVariants.variants[0]
+  check('旧成员覆盖在转模清洗前隔离并保留原文', isolated.kind === 'isolated'
+    && JSON.stringify(JSON.parse(isolated.rawJson).slots) === JSON.stringify(retired.slots))
 }
 
 console.log('[1] 落盘三态（v4 工作草稿）')
@@ -473,16 +479,17 @@ console.log('\n[七类修复 R7] 真实 loadSnapshot 的加载/重放/关闭生�
 
 {
   resetDraftFixture()
-  const flow = [{ id: 'A', elementOverride: '火', memberOverrides: [{ skillId: 's', memberKey: '0:s', elementOverride: '冰' }] }, { id: 'auto', elementOverride: null }]
-  const current = draftBase({ slots: [{ prepared: [], flow }], panelState: snapshot([], {}) })
+  const flow = ['火', '冰', null].map((elementOverride, i) =>
+    ({ id: 'r' + i, count: 1, preparedId: 'p', editorGroupId: 'g', elementOverride }))
+  const current = draftBase({ slots: [{ prepared: [{ id: 'p', skillId: 's' }], flow }], panelState: snapshot([], {}) })
   check('E7 event element draft save', (await saveDraft(current)).draftRevision > 0)
   const restored = (await readDraft()).slots[0].flow
-  check('E7 draft preserves own group/member element', restored[0].elementOverride === '火' && restored[0].memberOverrides[0].elementOverride === '冰')
-  check('E7 draft treats explicit null as automatic', restored.length === 2 && !Object.hasOwn(restored[1], 'elementOverride'))
+  check('E7 draft preserves own group/member element', restored[0].elementOverride === '火' && restored[1].elementOverride === '冰')
+  check('E7 draft treats explicit null as automatic', restored.length === 3 && !Object.hasOwn(restored[2], 'elementOverride'))
   const created = await fixture.createSchemeV4({ entry: { ...current, id: '', name: '事件元素', folder: '', order: 0 } })
   const scheme = await fixturePeer.readScheme(created.entry.id)
-  check('E7 actual scheme save/read preserves own fields', scheme.entry.slots[0].flow[0].memberOverrides[0].elementOverride === '冰')
-  check('E7 scheme null remains automatic', scheme.entry.slots[0].flow.length === 2 && !Object.hasOwn(scheme.entry.slots[0].flow[1], 'elementOverride'))
+  check('E7 actual scheme save/read preserves own fields', scheme.entry.slots[0].flow[1].elementOverride === '冰')
+  check('E7 scheme null remains automatic', scheme.entry.slots[0].flow.length === 3 && !Object.hasOwn(scheme.entry.slots[0].flow[2], 'elementOverride'))
 }
 fixture.close()
 fixturePeer.close()

@@ -5,7 +5,7 @@
  * 设计（2026-09-21 用户方案）：
  * - **只改增益开关**：次数 / 失衡 / 代理人一律不在这里动
  * - **表格形态**：左列（流程招式）与表头（增益）双向固定，中间横向滚动
- * - **左列 = 流程招式**：与流程列表同源、同顺序、同条数；**技能组显示为「组标题行 + 成员缩进」**
+ * - **左列 = 流程招式**：与流程列表同源、同顺序、同条数。
  * - **列 = 增益**：按**效果块**聚合（一块一列）
  * - **行级只做减法**：全局未启用的增益，格子置灰不可点（避免"关了却没关"）
  * - 同名招式在流程里可多次出现 → 行名后带「第 x 次」小标签
@@ -153,14 +153,13 @@ function hideTip() {
   tip.value = null
 }
 
-/** 行标题的悬停内容（同名第几次 / 技能组） */
+/** 行标题的悬停内容（同名第几次） */
 function showTitleTip(event: MouseEvent, row: FlowBuffTableRow) {
   showTipParts(
     event,
     [{ text: row.label, badge: row.badge ?? null }],
     [
       row.badge ? `同名招式第 ${row.badge} 次出现` : '',
-      row.kind === 'group' ? '技能组（成员逐行）' : '',
     ],
   )
 }
@@ -499,7 +498,6 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
               v-for="row in rows"
               :key="row.key"
               class="fbt-row"
-              :class="{ 'is-group': row.kind === 'group', 'is-member': row.kind === 'member' }"
             >
               <th
                 class="fbt-td-name"
@@ -507,11 +505,10 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                 @mousemove="moveTip"
                 @mouseleave="hideTip"
               >
-                <span class="fbt-name-text" :class="{ 'is-indent': row.kind === 'member' }">
+                <span class="fbt-name-text">
                   {{ row.label }}
                 </span>
                 <span v-if="row.badge" class="fbt-badge is-circle">{{ row.badge }}</span>
-                <span v-if="row.kind === 'group'" class="fbt-group-tag">技能组</span>
               </th>
               <td
                 v-for="column in columns"
@@ -970,18 +967,6 @@ thead th {
   background: rgba(76, 141, 255, 0.2);
   box-shadow: inset 0 0 0 1px rgba(76, 141, 255, 0.6);
 }
-.fbt-row.is-group .fbt-td-name {
-  background: #1b2230;
-}
-.fbt-row.is-group .fbt-name-text {
-  font-weight: 600;
-}
-.fbt-row.is-member .fbt-td-name {
-  background: #151a22;
-}
-.fbt-name-text.is-indent {
-  padding-left: 1rem;
-}
 .fbt-name-text {
   display: inline-block;
   max-width: 11rem;
@@ -997,14 +982,6 @@ thead th {
   border-radius: 999px;
   font-size: 0.7rem;
   color: #9fb0c6;
-}
-.fbt-group-tag {
-  margin-left: 0.3rem;
-  padding: 0 0.3rem;
-  border: 1px solid #3f5a7a;
-  border-radius: 3px;
-  font-size: 0.7rem;
-  color: #8fb7e6;
 }
 .fbt-td-cell {
   padding: 0.15rem 0.2rem;
@@ -1085,12 +1062,6 @@ thead th {
   background: #f1f4f8;
   border-color: #e4e7ec;
 }
-:global([data-theme='light'] .fbt-row.is-group .fbt-td-name) {
-  background: #e8eef7;
-}
-:global([data-theme='light'] .fbt-row.is-member .fbt-td-name) {
-  background: #f7f9fc;
-}
 :global([data-theme='light'] .fbt-th-block) {
   color: #364152;
 }
@@ -1100,10 +1071,6 @@ thead th {
 :global([data-theme='light'] .fbt-badge) {
   border-color: #cfd6e0;
   color: #5b6573;
-}
-:global([data-theme='light'] .fbt-group-tag) {
-  border-color: #b9cde6;
-  color: #2f5c94;
 }
 :global([data-theme='light'] .fbt-cell) {
   border-color: #cfd6e0;

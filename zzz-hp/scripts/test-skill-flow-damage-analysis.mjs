@@ -173,7 +173,7 @@ check('同槽同招式合并，同名不同 id/不同槽位不合并，明细保
   assert.equal(rows[0].lines[1].hit.buffOverride, override)
 })
 
-check('真实 resolveFlow 技能组：同招式多段合并，成员次数×整组次数仅计一次', () => {
+check('真实 resolveFlow：同招式重复出招合并，次数只计一次', () => {
   const skill = {
     id: 'skill',
     name: '组内招式',
@@ -183,28 +183,14 @@ check('真实 resolveFlow 技能组：同招式多段合并，成员次数×整�
     skillTypes: [],
     baseMult: 100,
   }
-  const group = {
-    id: 'group',
-    agentId: 'a',
-    name: '组合',
-    members: [
-      { skillId: skill.id, order: 0, count: 2 },
-      { skillId: skill.id, order: 1, count: 4 },
-    ],
-  }
-  const slots = [
-    {
-      prepared: [{ id: 'prep', skillGroupId: group.id }],
-      flow: [
-        { id: 'flow', ownerAgentId: 'a', preparedId: 'prep', count: 2, staggerPhase: 'normal' },
-      ],
-    },
-  ]
+  const slots = [{
+    prepared: [{ id: 'prep', skillId: skill.id }],
+    flow: [4, 8].map(count => ({ id: 'flow-' + count, ownerAgentId: 'a', preparedId: 'prep', count, staggerPhase: 'normal' })),
+  }]
   const hits = resolveFlow({
     slots,
     teamSlots: [{ agentId: 'a' }],
     findSkill: () => skill,
-    findSkillGroup: () => group,
   }).hits
   assert.deepEqual(
     hits.map((item) => item.count),
@@ -220,19 +206,21 @@ check('真实 resolveFlow 技能组：同招式多段合并，成员次数×整�
   assert.ok(rows[0].lines.every((line) => line.perHit === 10))
 })
 
-check('提供者拆段 id 均属于同一流程行，伤害和次数各计一次', () => {
+check('带旧段号特征的普通出招只归属本行，不能猜配给较短的编号', () => {
   const hits = [
     hit('split#0:skill@producer-a', 'turbulence', { skillId: 'skill', count: 1.5 }),
     hit('split#0:skill@producer-b', 'turbulence', { skillId: 'skill', count: 2.5 }),
   ]
   const result = buildSkillFlowDamageAnalysis({
     slotCount: 1,
-    slots: [flowSlot('split')],
+    slots: [flowSlot('split', ...hits.map(hit => hit.id))],
     hits,
     hitDamages: { [hits[0].id]: 15, [hits[1].id]: 50 },
   })
   const row = skillFlowSkillContributions(result, 0)[0]
   assert.equal(result.total, 65)
+  assert.deepEqual(row.lines.map(line => line.flowEntryId), hits.map(hit => hit.id))
+  assert.equal(result.slots[0].uncomputedCount, 1)
   assert.equal(row.count, 4)
   assert.deepEqual(
     row.lines.map((line) => line.perHit),
@@ -284,7 +272,7 @@ check('缺失/非法伤害单独计数，不生成 NaN、Infinity 或负占比',
   const result = buildSkillFlowDamageAnalysis({
     slotCount: 1,
     slots: [flowSlot(...ids)],
-    hits: ids.map((id) => hit(id, 'normal', { count: 0 })),
+    hits: ids.map((id) => hit(id, 'normal')),
     hitDamages: { nan: NaN, infinite: Infinity, negative: -1, zero: 0 },
   })
   assert.equal(result.total, 0)
@@ -296,6 +284,11 @@ check('缺失/非法伤害单独计数，不生成 NaN、Infinity 或负占比',
   const row = skillFlowSkillContributions(result, null)[0]
   assert.equal(row.personalRatio, 0)
   assert.equal(row.teamRatio, 0)
+  const zero = buildSkillFlowDamageAnalysis({ slotCount: 1, slots: [flowSlot('zero')],
+    hits: [hit('zero', 'normal', { count: 0 })], hitDamages: { zero: 100 } })
+  assert.equal(zero.total, 0)
+  assert.deepEqual(zero.lines, [])
+  assert.equal(zero.slots[0].uncomputedCount, 0)
 })
 
 check('空槽/空流程/数据未就绪与无效个人范围都有稳定空态', () => {

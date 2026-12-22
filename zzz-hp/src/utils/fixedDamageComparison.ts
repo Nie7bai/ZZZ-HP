@@ -1,6 +1,6 @@
 import { buildOptimalEvalContext } from './optimalAffixAlloc'
 import { loadoutProblem } from './theoryLoadout'
-import { skillReferenceId } from '@shared/skillFlowArchive.js'
+import { isLegacyGroupPreparation, skillReferenceId } from '@shared/skillFlowArchive.js'
 import { restoreFifthElement } from './driveDiscBuild'
 import type { AgentPanelSources, FlowBuffOverride, SchemeSlot } from '@/types/damageCalcHistory'
 import { normalizeAffixDriveDiscMainStats } from '@/types/calculatorPanel'
@@ -42,31 +42,26 @@ export interface FixedDamageComparisonInputs {
   staggerPhase: BuffCalculationRuntimeInput['staggerPhase']
   globalDamageKind: BuffCalculationRuntimeInput['globalDamageKind']
   skills: Record<string, NonNullable<ReturnType<Parameters<typeof resolveFlow>[0]['findSkill']>>>
-  skillGroups: Record<string, NonNullable<ReturnType<NonNullable<Parameters<typeof resolveFlow>[0]['findSkillGroup']>>>>
 }
 
 export function captureComparisonSkills(
   flows: FixedDamageComparisonFlow[],
-  directory: Required<Pick<ResolveFlowOptions, 'findSkill' | 'findSkillGroup'>>,
+  directory: Pick<ResolveFlowOptions, 'findSkill'>,
 ) {
   const skills: FixedDamageComparisonInputs['skills'] = Object.create(null)
-  const skillGroups: FixedDamageComparisonInputs['skillGroups'] = Object.create(null)
   function captureSkill(value: string | null | undefined) {
     const id = skillReferenceId(value)
     if (!id || Object.hasOwn(skills, id)) return
     const skill = directory.findSkill(id)
     if (skill) skills[id] = skill
   }
-  for (const flow of flows) for (const slot of flow.slots) for (const prepared of slot.prepared) {
-    captureSkill(prepared.skillId)
-    const groupId = skillReferenceId(prepared.skillGroupId)
-    if (!groupId || Object.hasOwn(skillGroups, groupId)) continue
-    const group = directory.findSkillGroup(groupId)
-    if (!group) continue
-    skillGroups[group.id] = group
-    for (const member of group.members) captureSkill(member.skillId)
+  for (const flow of flows) for (const slot of flow.slots) {
+    const referenced = new Set(slot.flow.map(entry => entry.preparedId))
+    for (const prepared of slot.prepared) {
+      if (referenced.has(prepared.id) && !isLegacyGroupPreparation(prepared)) captureSkill(prepared.skillId)
+    }
   }
-  return { skills, skillGroups }
+  return { skills }
 }
 
 export function prepareFixedDamageComparison(
@@ -189,7 +184,7 @@ export function prepareFixedDamageComparison(
 
   const flowOptions = {
     slots: flow.slots, teamSlots: context.teamSlots, skillTalentLevelsByAgent: context.skillTalentLevelsByAgent,
-    findSkill: (id: string) => inputs.skills[id] ?? null, findSkillGroup: (id: string) => inputs.skillGroups[id] ?? null,
+    findSkill: (id: string) => Object.hasOwn(inputs.skills, id) ? inputs.skills[id] ?? null : null,
   }
   const resolved = resolveFlow(flowOptions)
   const problem = checkResolvedFlow(flowOptions, resolved)
@@ -232,7 +227,7 @@ function* evaluateFixedDamageEvents(prepared: ReturnType<typeof prepareFixedDama
   const eventDetails = new Map<string, NonNullable<ReturnType<typeof runtime.getHitDetail>>>()
   for (const hit of hits) {
     yield
-    if (hit.count === 0) { totals[hit.id] = 0; perHits[hit.id] = 0; continue }
+    if (hit.count === 0) continue
     const nums = runtime.getHitNumbers(hit)
     if (!nums || !Number.isFinite(nums.total) || !Number.isFinite(nums.perHit) || nums.total < 0 || nums.perHit < 0) {
       throw new Error(`事件「${hit.skill.name}」未能结算，请检查面板和招式`)
@@ -246,7 +241,7 @@ function* evaluateFixedDamageEvents(prepared: ReturnType<typeof prepareFixedDama
     eventDetails.set(hit.id, detail)
   }
   const analysis = buildSkillFlowDamageAnalysis({ slotCount: context.teamSlots.length, slots: flow.slots, hits, hitDamages: totals })
-  if (analysis.lines.length !== hits.length) throw new Error('部分事件无法归入报告，未发布不完整合计')
+  if (analysis.lines.length !== hits.filter(hit => hit.count > 0).length) throw new Error('部分事件无法归入报告，未发布不完整合计')
   function detail(hitId: string) { return eventDetails.get(hitId) ?? null }
   return { flowName: flow.name, analysis, perHits, detail, sourceLabel: prepared.sourceLabel, panelNotice: prepared.panelNotice }
 }

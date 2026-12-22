@@ -16,9 +16,6 @@ import {
 } from '../src/utils/buffEffect.ts'
 import { availableBuffGroupTabs, rowBuffSelectionOverlay } from '../src/utils/panelBuffCalc.ts'
 import {
-  effectiveRowOverride,
-  mergeFlowBuffOverride,
-  ownRowOverride,
   setFlowBuffEffectDisabled,
 } from '../src/utils/flowBuffTable.ts'
 import { buildHitEvalFingerprint } from '../src/utils/hitEvalCache.ts'
@@ -285,9 +282,8 @@ check('没有数值覆盖 → 清空后仍是 null（老口径不变）', plainE
 
 const groupEntry = {
   id: 'flow-3',
-  memberOverrides: [
-    { memberKey: 'k1', skillId: 'sk', buffOverrides: { stacksByEffectId: { s2: 5 } } },
-  ],
+  editorGroupId: 'g', count: 1, preparedId: 'p',
+  buffOverrides: { stacksByEffectId: { s2: 5 } },
 }
 setFlowBuffEffectDisabled({
   entry: groupEntry,
@@ -295,13 +291,11 @@ setFlowBuffEffectDisabled({
   blockKey: 'src-a-b1',
   siblingEffectIds: ['e5'],
   disabled: true,
-  memberKey: 'k1',
-  skillId: 'sk',
 })
 check(
   '组成员行：数值覆盖原样保留',
-  groupEntry.memberOverrides[0].buffOverrides?.stacksByEffectId?.s2 === 5,
-  JSON.stringify(groupEntry.memberOverrides[0].buffOverrides),
+  groupEntry.buffOverrides?.stacksByEffectId?.s2 === 5,
+  JSON.stringify(groupEntry.buffOverrides),
 )
 
 console.log('=== 7. 行级覆盖 → 结算 mods（层数 / 转模这两跳的护栏） ===')
@@ -349,97 +343,40 @@ for (const value of [undefined, 0, 2000, 4000]) {
   check('基数只读局内 3000，忽略旧值 ' + value, mods.dmgBonus === 150)
 }
 
-console.log('=== 8. 组成员例外 = 整组 + 本段（合并，本段只叠加） ===')
+console.log('=== 8. 编排分组中每行独立保留自己的禁用和层数 ===')
 
-const groupOverride = {
+const firstOverride = {
   disabledBlockIds: ['blk-g'],
   disabledEffectIds: ['eg'],
   stacksByEffectId: { s1: 2 },
   convertInputsByEffectId: { c1: 100 },
 }
-const memberOverride = {
+const secondOverride = {
   disabledEffectIds: ['em'],
   stacksByEffectId: { s2: 5 },
   convertInputsByEffectId: { c1: 400 },
 }
-const mergedOverride = mergeFlowBuffOverride(groupOverride, memberOverride)
-
-check(
-  '关闭项取并集（整组 + 本段）',
-  mergedOverride.disabledEffectIds.join(',') === 'eg,em' &&
-    mergedOverride.disabledBlockIds.join(',') === 'blk-g',
-  JSON.stringify(mergedOverride),
-)
-check(
-  '层数逐效果覆盖：本段没写的继承整组、写了的用本段',
-  mergedOverride.stacksByEffectId.s1 === 2 && mergedOverride.stacksByEffectId.s2 === 5,
-)
-check('成员和整组的旧转模数值都不参与', !mergedOverride.convertInputsByEffectId)
-check(
-  '本段为空 → 原样继承整组',
-  mergeFlowBuffOverride(groupOverride, null) === groupOverride,
-)
-check(
-  '整组为空 → 用本段',
-  mergeFlowBuffOverride(null, memberOverride) === memberOverride,
-)
-check('两边都空 → null（全部继承）', mergeFlowBuffOverride(null, null) === null)
-
-// 读 / 写两个基准不能混：读用合并，写只动本段自己那份
-const mergeEntry = {
-  id: 'f1',
-  buffOverrides: groupOverride,
-  memberOverrides: [{ memberKey: '0:s1', skillId: 's1', buffOverrides: memberOverride }],
-}
-check(
-  'effectiveRowOverride（读）= 合并结果',
-  effectiveRowOverride(mergeEntry, '0:s1')?.disabledEffectIds.join(',') === 'eg,em',
-  JSON.stringify(effectiveRowOverride(mergeEntry, '0:s1')),
-)
-check(
-  'ownRowOverride（写基准）= 只有本段自己那份',
-  ownRowOverride(mergeEntry, '0:s1')?.disabledEffectIds.join(',') === 'em',
-)
-check(
-  '本轮修的就是这个：整组关 eg + 本段只改层数 → eg 仍关着、层数按本段',
-  (() => {
-    const entry = {
-      id: 'f3',
-      buffOverrides: { disabledEffectIds: ['eg'] },
-      memberOverrides: [{ memberKey: '0:s1', skillId: 's1', buffOverrides: { stacksByEffectId: { s1: 3 } } }],
-    }
-    const eff = effectiveRowOverride(entry, '0:s1')
-    return eff?.disabledEffectIds?.includes('eg') === true && eff.stacksByEffectId.s1 === 3
-  })(),
-)
-
-const memberWriteEntry = {
-  id: 'f2',
-  buffOverrides: { disabledEffectIds: ['eg'] },
-  memberOverrides: [{ memberKey: '0:s1', skillId: 's1', buffOverrides: null }],
-}
-setFlowBuffEffectDisabled({
-  entry: memberWriteEntry,
-  effectId: 'em',
-  blockKey: 'blk-m',
-  siblingEffectIds: ['em'],
-  disabled: true,
-  memberKey: '0:s1',
-  skillId: 's1',
-})
-check(
-  '成员写回只写自己那份（不把继承的整组内容实体化进来）',
-  memberWriteEntry.memberOverrides[0].buffOverrides?.disabledEffectIds?.join(',') === 'em',
-  JSON.stringify(memberWriteEntry.memberOverrides[0].buffOverrides),
-)
-check(
-  '整组那份原样不动',
-  memberWriteEntry.buffOverrides?.disabledEffectIds?.join(',') === 'eg',
-)
-check(
-  '读出来是合并结果（整组 eg + 本段 em）',
-  effectiveRowOverride(memberWriteEntry, '0:s1')?.disabledEffectIds.sort().join(',') === 'eg,em',
-)
+const entries = [firstOverride, secondOverride, null].map((buffOverrides, i) => ({
+  id: 'row-' + i, editorGroupId: 'g', preparedId: 'p', count: 1, buffOverrides,
+}))
+const resolveRows = () => resolveFlow({
+  slots: [{ prepared: [{ id: 'p', skillId: testSkill.id }], flow: entries }],
+  teamSlots: [{ agentId: testSkill.agentId }], findSkill: () => testSkill,
+}).hits
+const [first, second, third] = resolveRows()
+check('同组三次出招各自解析', resolveRows().length === 3)
+check('第一行保留块和效果禁用', first.buffOverride.disabledBlockIds[0] === 'blk-g' && first.buffOverride.disabledEffectIds[0] === 'eg')
+check('第二行只关闭自己指定的效果', second.buffOverride.disabledEffectIds.join(',') === 'em')
+check('两行不互相继承层数', first.buffOverride.stacksByEffectId.s2 === undefined && second.buffOverride.stacksByEffectId.s1 === undefined)
+check('第三行继承全局', third.buffOverride === null)
+setFlowBuffEffectDisabled({ entry: entries[1], effectId: 'em', blockKey: 'blk-g', siblingEffectIds: ['eg'], disabled: false })
+const updated = resolveRows()
+check('开回第二行后保留其层数', updated[1].buffOverride.stacksByEffectId.s2 === 5)
+check('切换单格不带入其它禁用', !updated[1].buffOverride.disabledEffectIds.length && !updated[1].buffOverride.disabledBlockIds.length)
+check('写回不复制退役转模参数', !updated[1].buffOverride.convertInputsByEffectId)
+check('第一行原始例外和层数不变', updated[0].buffOverride === firstOverride && firstOverride.stacksByEffectId.s1 === 2)
+check('其它行仍继承全局', updated[2].buffOverride === null)
+check('不生成旧成员覆盖', entries.every(row => !Object.hasOwn(row, 'memberOverrides')))
 
 console.log('')
 console.log(`=== 结果：passed = ${passed}, failed = ${failed} ===`)

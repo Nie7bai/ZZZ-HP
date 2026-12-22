@@ -6,7 +6,7 @@ import {
   resolveCollectedEffectParameters,
   invalidateBuffCatalogCache,
 } from '../src/utils/panelBuffCalc.ts'
-import { buildFlowBuffEffectText, buildFlowBuffEffectTexts, mergeFlowBuffOverride } from '../src/utils/flowBuffTable.ts'
+import { buildFlowBuffEffectText, buildFlowBuffEffectTexts, isFlowBuffOverrideEmpty, setFlowBuffEffectDisabled } from '../src/utils/flowBuffTable.ts'
 import { resolveConvertValue } from '../src/utils/buffEffect.ts'
 import { convertEffect, dummyBangboo, makePanelCtx, testAgent, testSlot } from './_effectPipelineHarness.mjs'
 
@@ -198,18 +198,16 @@ console.log('\n[5] G1 单元格按行取事件值（列级说明保留全局）'
   check('行级事件按面板', rowText.includes('200'), rowText)
 }
 
-console.log('\n[6] G2 成员读父组数值、写回只写本层')
+console.log('\n[6] G2 单独写回同组行，忽略旧手填基数')
 {
-  const group = { convertInputsByEffectId: { conv: 5000 }, stacksByEffectId: { stk: 4 } }
-  const memberEmpty = null
-  const memberOwn = { convertInputsByEffectId: { conv: 7000 }, stacksByEffectId: { stk: 1 } }
-  const mergedInherit = mergeFlowBuffOverride(group, memberEmpty)
-  const mergedOwn = mergeFlowBuffOverride(group, memberOwn)
-  check('仅含父组旧基数时等价于没有例外', mergeFlowBuffOverride({convertInputsByEffectId: {conv: 5000}}, null) === null)
-  check('成员无覆盖 → 合并后取父组层数', mergedInherit?.stacksByEffectId?.stk === 4)
-  check('成员手填值也被忽略', !mergedOwn?.convertInputsByEffectId)
-  check('成员有覆盖 → 层数取成员', mergedOwn?.stacksByEffectId?.stk === 1)
-  check('父组记录未被改动', group.convertInputsByEffectId.conv === 5000 && group.stacksByEffectId.stk === 4)
+  const first = { editorGroupId: 'g', count: 1, buffOverrides: { convertInputsByEffectId: { conv: 5000 }, stacksByEffectId: { stk: 4 } } }
+  const second = { editorGroupId: 'g', count: 1, buffOverrides: { convertInputsByEffectId: { conv: 7000 }, stacksByEffectId: { stk: 1 } } }
+  check('仅含旧基数时等价于没有例外', isFlowBuffOverrideEmpty({convertInputsByEffectId: {conv: 5000}}))
+  setFlowBuffEffectDisabled({ entry: second, effectId: 'conv', blockKey: 'block', siblingEffectIds: [], disabled: true })
+  check('第一行保留自己的层数', first.buffOverrides.stacksByEffectId.stk === 4)
+  check('写回不复制旧手填值', !second.buffOverrides.convertInputsByEffectId)
+  check('第二行保留自己的层数', second.buffOverrides.stacksByEffectId.stk === 1)
+  check('写回没有改动第一行原始记录', first.buffOverrides.convertInputsByEffectId.conv === 5000 && !first.buffOverrides.disabledEffectIds)
 }
 
 console.log('\n[7] 旧手动来源与面板来源都读实际技能等级')
@@ -303,14 +301,14 @@ console.log('\n[七类修复 R4–R6] 真实成员组件及预览边界')
   const effect = convertEffect('component-convert', 'atk', { from: 'atk', panelSource: 'manual', ratioPercent: 10, defaultBase: 3000, initialBase: 0, cap: null })
   const stacked = imports['@/utils/buffEffect'].createEmptyBuffEffect({ id: 'component-stack', stat: 'atk', kind: 'stacked', valuePerStack: 10, defaultStacks: 2, maxStacks: 5, enabledDefault: true })
   const item = { effect, sourceKey: 'agent-0-0', blockId: 'component-block', blockName: '测', group: '角色', providerSlot: 0, applicableSlots: [0] }
-  const parent = { convertInputsByEffectId: { [effect.id]: 5000 }, stacksByEffectId: { [stacked.id]: 4 } }
+  const initial = { convertInputsByEffectId: { [effect.id]: 5000 }, stacksByEffectId: { [stacked.id]: 4 } }
   const parametersForDraft = rowOverride => {
     const ctx=makePanelCtx({rowBuffOverride:rowOverride, panelSourceValues: { final: { atk: 2300 } }})
     return Object.fromEntries([item,{...item,effect:stacked}].map(i=>[i.effect.id,resolveCollectedEffectParameters(i,ctx)]))
   }
   const mounted = mountVueSetup(new URL('../src/components/calculator/SkillBuffOverrideModal.vue', import.meta.url), {
     imports, expose: ['stacksModel', 'convertBaseModel', 'convertResult', 'effectResultText', 'restoreEffectInherit'],
-    props: { effects: [item], open: true, override: null, parentOverride: parent,
+    props: { effects: [item], open: true, override: initial,
       globalStacksFor: () => 2,
       // 真实页面会给的「待选配置参数」：本夹具用共享解析器按草稿 override 现算（不是 UI 自算）
       convertResolveInputs: (_slotIndex, rowOverride) => ({
@@ -320,9 +318,9 @@ console.log('\n[七类修复 R4–R6] 真实成员组件及预览边界')
       }) },
   })
   try {
-    check('R4 父组手填值不生效', mounted.vm.convertBaseModel(item) === 2300)
+    check('R4 原行手填值不生效', mounted.vm.convertBaseModel(item) === 2300)
     check('R4 组件结果来自面板', mounted.vm.convertResult(item) === 230)
-    check('R4 真实组件层数继承父组 4', mounted.vm.stacksModel(stacked) === 4)
+    check('R4 真实组件层数取本行 4', mounted.vm.stacksModel(stacked) === 4)
     check('R4 真实组件叠层摘要显示 40', mounted.vm.effectResultText({ ...item, effect: stacked }).includes('40'))
     mounted.props.override = { convertInputsByEffectId: { [effect.id]: 7000 } }
     await nextTick()
@@ -330,11 +328,11 @@ console.log('\n[七类修复 R4–R6] 真实成员组件及预览边界')
     mounted.vm.restoreEffectInherit(effect)
     await nextTick()
     check('R4 恢复继承后仍为 230', mounted.vm.convertResult(item) === 230)
-    check('R4 恢复没有改写父组记录', parent.convertInputsByEffectId[effect.id] === 5000)
+    check('R4 恢复没有改写原始记录', initial.convertInputsByEffectId[effect.id] === 5000)
   } finally { mounted.unmount() }
   const extraMounted = mountVueSetup(new URL('../src/components/calculator/SkillBuffOverrideModal.vue', import.meta.url), {
     imports, expose: ['stacksModel', 'convertBaseModel', 'convertResult', 'effectResultText'],
-    props: { effects: [], open: true, override: null, parentOverride: parent,
+    props: { effects: [], open: true, override: initial,
       globalStacksFor: () => 9,
       // 真实页面会给的「待选配置参数」：本夹具用共享解析器按草稿 override 现算（不是 UI 自算）
       convertResolveInputs: (_slotIndex, rowOverride) => ({
@@ -346,7 +344,7 @@ console.log('\n[七类修复 R4–R6] 真实成员组件及预览边界')
   try {
     const extra = { ...item, effect: { ...effect, extraGain: true } }
     check('R4 额外 Buff 成员也取面板', extraMounted.vm.convertBaseModel(extra) === 2300 && extraMounted.vm.convertResult(extra) === 230)
-    check('R4 额外 Buff 层数和摘要继承父组', extraMounted.vm.stacksModel({ ...stacked, extraGain: true }) === 4 && extraMounted.vm.effectResultText({ ...item, effect: { ...stacked, extraGain: true } }) === '攻击力（数值） + 40')
+    check('R4 额外 Buff 层数和摘要取本行', extraMounted.vm.stacksModel({ ...stacked, extraGain: true }) === 4 && extraMounted.vm.effectResultText({ ...item, effect: { ...stacked, extraGain: true } }) === '攻击力（数值） + 40')
     extraMounted.props.override = { stacksByEffectId: { [stacked.id]: 8 } }
     await nextTick()
     check('R6 真实弹窗摘要按最大层数夹紧', extraMounted.vm.effectResultText({ ...item, effect: { ...stacked, extraGain: true } }) === '攻击力（数值） + 50')
@@ -415,7 +413,7 @@ console.log('\n[七类修复 R2/R5] 页面默认同步与事件来源面板的�
     check(`R5 ${mode} ${damageType} 详情与计算同源`, JSON.stringify(actual.result) === JSON.stringify(detailed.result))
     check(`R5 ${mode} ${damageType} 真实页面 A 文本为100`, page.flowBuffEffectTextFor(convertItem.effect.id, override, hit.id).replace(/\s+/g, '').endsWith('+100'))
     check(`R5 ${mode} ${damageType} 真实页面 B 文本为150`, page.flowBuffEffectTextFor(convertItem.effect.id, null, hits[1].id).replace(/\s+/g, '').endsWith('+150'))
-    check(`R5 ${mode} ${damageType} 组头无伪造数值`, page.flowBuffEffectTextFor(convertItem.effect.id, {}, null).includes('数值见成员'))
+    check(`R5 ${mode} ${damageType} 缺事件不冒充有效行`, page.flowBuffEffectTextFor(convertItem.effect.id, {}, 'missing-event').includes('当前事件不可结算'))
     const imports = {
       '@/utils/panelBuffCalc': core, '@/utils/buffEffect': buff,
       '@/utils/flowBuffTable': await import('../src/utils/flowBuffTable.ts'),

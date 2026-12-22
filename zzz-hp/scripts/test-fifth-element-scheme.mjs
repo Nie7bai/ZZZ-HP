@@ -89,7 +89,7 @@ const page = bindVueFunctions(new URL('../src/components/calculator/DamageCalcPa
 
 function calculate(slots = initial) {
   const src = slotPanels.owner
-  const { hits } = resolveFlow({ teamSlots, slots, findSkill: id => id === skill.id ? skill : null, findSkillGroup: () => null })
+  const { hits } = resolveFlow({ teamSlots, slots, findSkill: id => id === skill.id ? skill : null })
   assert.equal(hits.length, elements.length)
   const runtime = createBuffCalculationRuntime({ ...args, contextInput: {
     ...contextInput, teamSlots, hits, driveDiscMainStats: src.affixDriveDiscMainStats,
@@ -146,7 +146,7 @@ try {
     const { archive, prepared: shared } = splitSharedPreparation(normalizeLegacyFlowSlots(slots))
     flowArchive.value = archive
     flowPreparation.value = shared
-    const hits = resolveFlow({ teamSlots, slots, findSkill: () => skill, findSkillGroup: () => null }).hits
+    const hits = resolveFlow({ teamSlots, slots, findSkill: () => skill }).hits
     const best = await solveTheoryLoadout({ ...settings, ctx: buildOptimalEvalContext({ ...contextInput, hits }) })
     assert.equal(best.ctx.driveDiscSelection.discBuild.element, expected)
     assert.equal(best.rolls['main:slot5:dmgBonus:' + expected], 1)

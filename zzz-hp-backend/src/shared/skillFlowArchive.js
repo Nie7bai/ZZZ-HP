@@ -3,6 +3,7 @@ import { AGENT_ELEMENTS } from './agentElements.js'
 
 const record = (value) =>
   value != null && typeof value === 'object' && !Array.isArray(value)
+const array = value => Array.isArray(value) ? value : []
 const stringFields = (value, fields) =>
   fields.every(key => value[key] == null || typeof value[key] === 'string')
 const list = (value, check) =>
@@ -40,27 +41,65 @@ function invalidFlowRowOption(row) {
   return undefined
 }
 
-/** 普通行和组内段使用同一合法值口径；不把非法值悄悄降级成继承。 */
+/** 旧字段即使类型损坏也不能回退成普通招式。准备实例编号始终精确匹配。 */
+export function isLegacyGroupPreparation(item) {
+  return item?.skillGroupId != null && item.skillGroupId !== ''
+}
+
+export function hasLegacyMemberOverrides(row) {
+  const value = row?.memberOverrides
+  return value != null && (!Array.isArray(value) || value.length !== 0)
+}
+
+function referenceLabel(value) {
+  return typeof value === 'string' && value.trim() ? value : Number.isSafeInteger(value) ? String(value) : '编号缺失或无效'
+}
+
+/** 先以原始准备项和行识别退役引用，保留同一流程已有的逐项错误提示。 */
 export function invalidFlowOption(slots) {
   if (!Array.isArray(slots)) return undefined
+  const retired = []
+  let issue
   for (const [slotIndex, slot] of slots.entries()) {
     if (!record(slot) || !Array.isArray(slot.flow)) continue
+    const groups = new Map(array(slot.prepared).filter(isLegacyGroupPreparation).map(item => [item.id, item]))
     for (const [rowIndex, row] of slot.flow.entries()) {
       if (!record(row)) continue
       const position = `槽位 ${slotIndex + 1} 第 ${rowIndex + 1} 行`
+      const group = groups.get(row.preparedId)
+      if (group || hasLegacyMemberOverrides(row)) {
+        const ids = [`行 ${referenceLabel(row.id)}`, `准备项 ${referenceLabel(row.preparedId)}`]
+        if (group?.skillId != null) ids.push('招式 ' + referenceLabel(group.skillId))
+        ids.push(group ? '旧组 ' + referenceLabel(group.skillGroupId) : '旧成员覆盖，组编号未知')
+        const overrides = Array.isArray(row.memberOverrides) ? row.memberOverrides : [row.memberOverrides]
+        const members = overrides.flatMap(member => [member?.memberKey, member?.skillId])
+          .filter(id => definitionId(id)).map(referenceLabel)
+        if (members.length) ids.push('旧成员 ' + [...new Set(members)].join('、'))
+        retired.push(position + '（' + ids.join('，') + '）')
+      }
+      if (row.editorGroupId !== undefined) {
+        if (typeof row.editorGroupId !== 'string' || !row.editorGroupId.trim()) {
+          issue ??= position + '（行 ' + referenceLabel(row.id) + '）的编排分组编号无效，请导出原文核对'
+        } else if (row.count !== 1) {
+          issue ??= position + '（行 ' + referenceLabel(row.id) + '）的编排分组 ' + row.editorGroupId + ' 要求次数为 1，请导出原文核对'
+        }
+      }
       const option = invalidFlowRowOption(row)
-      if (option) return `${position}的${option}无效`
+      if (option) issue ??= `${position}的${option}无效`
       if (!Array.isArray(row.memberOverrides)) continue
       for (const member of row.memberOverrides) {
         if (!record(member)) continue
         const memberOption = invalidFlowRowOption(member)
         if (!memberOption) continue
         const identity = [member.memberKey, member.skillId].find(key => typeof key === 'string' && key.trim())
-        return `${position}技能组招式${identity ? `（${identity}）` : ''}的${memberOption}无效`
+        issue ??= `${position}技能组招式${identity ? `（${identity}）` : ''}的${memberOption}无效`
       }
     }
   }
-  return undefined
+  if (retired.length) {
+    return '新版无法直接使用旧技能组，请导出流程原文并自行重建。' + retired.join('、') + (issue ? '。' + issue : '')
+  }
+  return issue
 }
 
 const agentKeys = ['anomalyPowerAgentId', 'triggerAgentId']
@@ -73,16 +112,16 @@ function usableSlots(value) {
     record(slot) &&
     Array.isArray(slot.prepared) &&
     Array.isArray(slot.flow) &&
-    list(slot.prepared, row =>
-      typeof row.id === 'string' && stringFields(row, ['skillId', 'skillGroupId', 'alias', 'skillSource', ...agentKeys])
-      && usablePreparedExtraMods(row.extraMods) && list(row.memberAgents, validMember),
-    ) &&
+    list(slot.prepared, row => typeof row.id === 'string' && (
+      isLegacyGroupPreparation(row) || (
+        stringFields(row, ['skillId', 'alias', 'skillSource', ...agentKeys]) &&
+        usablePreparedExtraMods(row.extraMods) && list(row.memberAgents, validMember)
+      )
+    )) &&
     list(slot.flow, row =>
       typeof row.id === 'string' && typeof row.preparedId === 'string' && finiteNumber(row.count) &&
       stringFields(row, ['ownerAgentId', ...agentKeys])
-      && usableBuffOverride(row.buffOverrides)
-      && list(row.memberOverrides, member => validMember(member)
-        && (member.count == null || finiteNumber(member.count)) && usableBuffOverride(member.buffOverrides)),
+      && usableBuffOverride(row.buffOverrides),
     ) &&
     new Set(slot.prepared.map(row => row.id)).size === slot.prepared.length &&
     new Set(slot.flow.map(row => row.id)).size === slot.flow.length,
@@ -118,24 +157,25 @@ export function normalizeFlowVariantArchive(value) {
     const item = record(raw) ? raw : null
     const preferredId = typeof item?.id === 'string' && item.id.trim() ? item.id : null
     const name = typeof item?.name === 'string' && item.name.trim() ? item.name : `流程 ${index + 1}`
+    const invalidOption = item?.kind === 'editable' ? invalidFlowOption(item.slots) : undefined
     let id = preferredId
     if (!id || ids.has(id)) {
       let suffix = index + 1
       while (reserved.has(`isolated-${suffix}`) || ids.has(`isolated-${suffix}`)) suffix++
       id = `isolated-${suffix}`
       ids.add(id)
-      return isolated(raw, id, name, preferredId ? '流程编号重复' : '缺少流程编号')
+      const issue = preferredId ? '流程编号重复' : '缺少流程编号'
+      return isolated(raw, id, name, invalidOption ? issue + '。' + invalidOption : issue)
     }
     ids.add(id)
     if (item?.kind === 'isolated' && typeof item.rawJson === 'string' && typeof item.reason === 'string') {
       return { id, name, kind: 'isolated', rawJson: item.rawJson, reason: item.reason }
     }
-    const invalidOption = item?.kind === 'editable' ? invalidFlowOption(item.slots) : undefined
-    if (invalidOption) return isolated(raw, id, name, invalidOption)
+    if (invalidOption) return isolated(raw, id, name, `流程「${name}」（${id}）${invalidOption}`)
     if (item?.kind !== 'editable' || !usableSlots(item.slots)) {
       return isolated(raw, id, name, '准备阶段或流程结构无效')
     }
-    if (containsRetiredSkillData(item.slots)) return isolated(raw, id, name, '使用已退役的招式数据')
+    if (containsRetiredSkillData(ordinaryFlowSlots(item.slots))) return isolated(raw, id, name, '使用已退役的招式数据')
     if (item.blankRows != null && !usableBlankRows(item.blankRows, item.slots)) {
       return isolated(raw, id, name, '流程空白行格式无效')
     }
@@ -204,29 +244,10 @@ export function skillGroupMemberKey(member) {
   return `${Number(member.order) || 0}:${skillReferenceId(member.skillId)}`
 }
 
-// 顺序由组定义提供。旧档没有键时按招式匹配，不能凭空指定第 0 段。
-function memberReferenceKey(value, skillIdMap) {
-  const key = skillReferenceId(value)
-  const split = key.indexOf(':')
-  const order = key.slice(0, split).trim()
-  const skillId = mappedId(key.slice(split + 1), skillIdMap)
-  if (split <= 0 || !order || !Number.isFinite(Number(order)) || !skillId) return key
-  return skillGroupMemberKey({ order, skillId })
-}
-
 function normalizeReference(row, maps) {
-  if (!record(row)) return row
-  let result = row
-  for (const key of ['skillId', 'skillGroupId']) {
-    if (typeof row[key] !== 'string') continue
-    const id = mappedId(row[key], key === 'skillId' ? maps?.skillIdMap : maps?.groupIdMap)
-    if (id !== row[key]) result = { ...result, [key]: id }
-  }
-  if (typeof row.memberKey === 'string') {
-    const memberKey = memberReferenceKey(row.memberKey, maps?.skillIdMap)
-    if (memberKey !== row.memberKey) result = { ...result, memberKey }
-  }
-  return result
+  if (!record(row) || typeof row.skillId !== 'string') return row
+  const skillId = mappedId(row.skillId, maps?.skillIdMap)
+  return skillId === row.skillId ? row : { ...row, skillId }
 }
 
 function mapChanged(rows, transform) {
@@ -241,59 +262,35 @@ function mapChanged(rows, transform) {
   return next
 }
 
-function withNormalizedMembers(row, key, maps, groupId) {
-  let members = mapChanged(row?.[key], item => {
-    if (key === 'members' && record(item) && Number.isSafeInteger(item.skillId)) {
-      return { ...item, skillId: groupMemberSkillId(item.skillId) }
-    }
-    return normalizeReference(item, maps)
-  })
-  // 进入编辑器时才拿得到完整组定义。将旧的按招式配置展开到实际段，保留已有的逐段设置。
-  if (groupId && maps?.findSkillGroup && Array.isArray(members) && members.some(m => m?.skillId && !m.memberKey)) {
-    const definition = maps.findSkillGroup(groupId)?.members
-    if (Array.isArray(definition)) {
-      const taken = new Set(members.map(m => m?.memberKey).filter(Boolean))
-      members = members.flatMap(item => {
-        if (item?.memberKey || !item?.skillId) return [item]
-        const matches = definition.filter(m => skillReferenceId(m.skillId) === item.skillId)
-        if (!matches.length) return [item]
-        return matches.flatMap(member => {
-          const memberKey = skillGroupMemberKey(member)
-          if (taken.has(memberKey)) return []
-          taken.add(memberKey)
-          return [{ ...item, memberKey }]
-        })
-      })
-    }
-  }
-  return members === row?.[key] ? row : { ...row, [key]: members }
-}
-
 export function normalizeGroupSkillReferences(groups) {
-  return mapChanged(groups, group => withNormalizedMembers(group, 'members'))
+  return mapChanged(groups, group => {
+    const members = mapChanged(group?.members, member => {
+      const skillId = groupMemberSkillId(member?.skillId)
+      return skillId && skillId !== member.skillId ? { ...member, skillId } : member
+    })
+    return members === group?.members ? group : { ...group, members }
+  })
 }
 
 export function normalizeSlotSkillReferences(slots, maps) {
   return mapChanged(slots, slot => {
-    const prepared = mapChanged(slot?.prepared, item => {
-      const ref = normalizeReference(item, maps)
-      return withNormalizedMembers(ref, 'memberAgents', maps, ref?.skillGroupId)
-    })
-    const flow = mapChanged(slot?.flow, row => {
-      const groupId = maps?.findSkillGroup && row?.memberOverrides?.length && Array.isArray(prepared)
-        ? prepared.find(item => item?.id === row.preparedId)?.skillGroupId : undefined
-      return withNormalizedMembers(row, 'memberOverrides', maps, groupId)
-    })
-    return prepared === slot?.prepared && flow === slot?.flow ? slot : { ...slot, prepared, flow }
+    const prepared = mapChanged(slot?.prepared, item =>
+      isLegacyGroupPreparation(item) ? item : normalizeReference(item, maps))
+    return prepared === slot?.prepared ? slot : { ...slot, prepared }
   })
 }
 
-const array = value => Array.isArray(value) ? value : []
+/** 未调用的旧准备资料只随原档保存，不能充当运行依赖或加入编排。 */
+export function ordinaryFlowSlots(slots) {
+  return mapChanged(slots, slot => Array.isArray(slot?.prepared) && slot.prepared.some(isLegacyGroupPreparation)
+    ? { ...slot, prepared: slot.prepared.filter(item => !isLegacyGroupPreparation(item)) } : slot)
+}
 
-/** 发布时保留可辨认的依赖供后续恢复，已隔离的原文不再解析。 */
 function referenceSlots(entry) {
-  return entry?.flowVariants === undefined ? array(entry?.slots)
-    : array(entry.flowVariants?.variants).flatMap(row => row?.kind === 'editable' ? array(row.slots) : [])
+  const slots = entry?.flowVariants === undefined
+    ? (invalidFlowOption(entry?.slots) ? [] : array(entry?.slots))
+    : normalizeFlowVariantArchive(entry.flowVariants).variants.flatMap(row => row.kind === 'editable' ? row.slots : [])
+  return ordinaryFlowSlots(slots)
 }
 
 /** 方案导出、共用发布和文件升级共用。旧档未标来源的引用也要尝试在个人定义中查找。 */
@@ -308,11 +305,6 @@ export function collectSchemeRefs(schemes, { includePresets = true } = {}) {
     for (const slot of referenceSlots(entry)) {
       for (const item of array(slot?.prepared)) {
         if (includePresets || item?.skillSource !== 'preset') add(skillIds, item?.skillId)
-        add(groupIds, item?.skillGroupId)
-        for (const member of array(item?.memberAgents)) add(skillIds, member?.skillId)
-      }
-      for (const row of array(slot?.flow)) {
-        for (const member of array(row?.memberOverrides)) add(skillIds, member?.skillId)
       }
     }
     for (const gain of array(entry?.panelState?.extraGains)) {
@@ -326,16 +318,9 @@ export function collectSchemeRefs(schemes, { includePresets = true } = {}) {
   return { skillIds, groupIds }
 }
 
-/** 个人库只取这一份内容实际引用的定义。技能组的成员也属于其依赖。 */
+/** 公开依赖只含普通准备项和额外增益目标。旧组和成员由只读追溯入口收集。 */
 export function referencedSchemeDependencies(pack, entry) {
-  const { skillIds, groupIds } = collectSchemeRefs({ entry }, { includePresets: false })
-  const skillGroups = array(pack?.skillGroups).filter(group => groupIds.has(definitionId(group?.id)))
-  for (const group of skillGroups) {
-    for (const member of array(group.members)) {
-      const id = groupMemberSkillId(member?.skillId)
-      if (id) skillIds.add(id)
-    }
-  }
+  const { skillIds } = collectSchemeRefs({ entry }, { includePresets: false })
   const customSkills = array(pack?.customSkills).filter(skill => skillIds.has(definitionId(skill?.id)))
-  return { customSkills, skillGroups }
+  return { customSkills, skillGroups: [] }
 }

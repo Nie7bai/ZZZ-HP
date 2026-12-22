@@ -1,7 +1,7 @@
 import type { FlowEntry, FlowBuffOverride } from '@/types/damageCalcHistory'
 import type { CollectedEffect, ResolvedEffectParameters } from '@/utils/panelBuffCalc'
 import {
-  isFlowBuffOverrideEmpty, ownRowOverride, setFlowBuffEffectDisabled,
+  isFlowBuffOverrideEmpty, setFlowBuffEffectDisabled,
   type FlowBuffTableColumn, type FlowBuffTableRow, type FlowBuffCellState,
 } from '@/utils/flowBuffTable'
 
@@ -27,7 +27,7 @@ export function flowTuning(item?: CollectedEffect) {
   }
 }
 
-// 批量写回只换一次 slots 引用。保持经典表格的同块开关、整组继承与灰格限制。
+// 批量写回只换一次 slots 引用，沿用同块开关与灰格限制。
 export function editFlowBuffRange(
   board: FlowBuffBoard, keys: string[], columnKey: string, action: FlowChange,
 ): Map<string, FlowEntry> {
@@ -44,15 +44,13 @@ export function editFlowBuffRange(
     if (!selected.has(row.key) || (state !== 'on' && state !== 'off')) continue
     const original = board.entries.get(row.entryId)
     if (!original) continue
-    const entry = changed.get(row.entryId) ?? { ...original }
-    if (row.kind === 'member' && selected.has(row.entryId) && action === 'off'
-      && board.states[row.entryId + '|' + columnKey] === 'on') continue
+    const entry = { ...original }
     setFlowBuffEffectDisabled({
       entry, effectId: columnKey, blockKey: column.blockKey, siblingEffectIds,
-      disabled: action === 'off', memberKey: row.memberKey, skillId: row.skillId,
+      disabled: action === 'off',
     })
     if (action === 'inherit' || typeof action === 'object') {
-      const current = ownRowOverride(entry, row.memberKey)
+      const current = entry.buffOverrides
       const next: FlowBuffOverride = {
         disabledBlockIds: current?.disabledBlockIds ?? [],
         disabledEffectIds: current?.disabledEffectIds ?? [],
@@ -60,12 +58,7 @@ export function editFlowBuffRange(
       }
       delete next.stacksByEffectId![columnKey]
       if (typeof action === 'object') next[action.key]![columnKey] = action.value
-      const value = isFlowBuffOverrideEmpty(next) ? null : next
-      if (!row.memberKey) entry.buffOverrides = value
-      else {
-        const member = entry.memberOverrides?.find(m => m.memberKey === row.memberKey)
-        if (member) member.buffOverrides = value
-      }
+      entry.buffOverrides = isFlowBuffOverrideEmpty(next) ? null : next
     }
     changed.set(entry.id, entry)
   }

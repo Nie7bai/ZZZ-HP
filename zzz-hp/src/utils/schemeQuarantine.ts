@@ -1,7 +1,7 @@
-import { definitionId } from '@shared/skillFlowArchive.js'
+import { definitionId, ordinaryFlowSlots } from '@shared/skillFlowArchive.js'
 import { collectRecoveryDependencies, schemeStructureIssue } from '@shared/schemeValidation.js'
 export { normalizeLegacyEmptyTeamSlots } from '@shared/schemeValidation.js'
-import { normalizeFlowVariantArchive } from './skillFlowVariants'
+import { inspectStoredFlows } from './skillFlowVariants'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
 import { containsRetiredSkillData } from './retiredSkillFormat'
 
@@ -42,9 +42,11 @@ export function isUsableScheme(value: unknown): value is DamageCalcHistoryEntry 
 
 export function schemeQuarantineReason(value: unknown): SchemeQuarantineReason | null {
   if (!isUsableScheme(value)) return 'invalid-record'
-  const { slots: _slots, flowVariants, ...scheme } = value
-  const live = flowVariants === undefined ? value : { ...scheme, flowVariants: normalizeFlowVariantArchive(flowVariants) }
-  return containsRetiredSkillData(live) ? 'retired-skill-data' : null
+  const { slots, flowVariants, ...scheme } = inspectStoredFlows(value)
+  // 退役条件检查只扫描会被使用的正文，不读取旧准备项内仅供追溯的字段。
+  const flows = flowVariants?.variants.map(row => row.kind === 'editable'
+    ? { ...row, slots: ordinaryFlowSlots(row.slots) } : row) ?? ordinaryFlowSlots(slots)
+  return containsRetiredSkillData([scheme, flows]) ? 'retired-skill-data' : null
 }
 
 export function summarizeQuarantine(record: SchemeQuarantineRecord): SchemeQuarantineSummary {
@@ -77,7 +79,7 @@ export function makeQuarantineRecord(input: {
 
 export function schemeQuarantineReasonLabel(reason: SchemeQuarantineReason): string {
   switch (reason) {
-    case 'skill-group-conflict': return '同号技能组与招式定义冲突，需补回原技能组'
+    case 'skill-group-conflict': return '同号技能组与招式定义冲突。新版无法直接使用旧技能组，请导出原件并自行重建'
     case 'duplicate-path': return '原始路径冲突'
     case 'retired-skill-data': return '含已退役的招式条件，需离线迁移'
     case 'invalid-record': return '方案结构损坏'

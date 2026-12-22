@@ -48,7 +48,7 @@
   border-bottom: 3px solid #0a0b0c;
 }
 #skill-flow.arc-flow .af-toolbar::before { left: 44%; width: 13%; z-index: -1 }
-.af-title,.af-tools,.af-head,.af-foot,.af-labels,.af-agent,.af-group-controls,.af-position {
+.af-title,.af-tools,.af-head,.af-foot,.af-labels,.af-agent,.af-position {
   display: flex; align-items: center; gap: var(--af-space); min-width: 0;
 }
 #skill-flow.arc-flow .af-title { flex: none; white-space: nowrap; font: italic 950 clamp(17px,1.32vw,23px)/1.2 var(--arc-display); color: var(--arc-yellow); text-shadow: 1px 2px #090a0b }
@@ -314,6 +314,12 @@ body:has(.calc-arcade) .af-variant-menu .variant-confirm-actions .variant-danger
   box-shadow: inset 0 -.33em var(--arc-yellow);
 }
 #skill-flow.arc-flow .af-sequence .sf-list--flow { container-type: size }
+#skill-flow.arc-flow .flow-group-leave {
+  width: var(--af-step); height: var(--af-control);
+  font-size: min(12px,calc(var(--af-step) / 5.5)); line-height: 1; padding: 0;
+}
+#skill-flow.arc-flow .sf-card:has(.flow-pick:checked) { background: #b9eee7 !important }
+#skill-flow.arc-flow .flow-group-toolbar { padding: 5px var(--af-pad); line-height: 1.35 }
 #skill-flow.arc-flow .af-sequence :is([data-row=flow],[data-row=blank]) {
   /* 矮窗口仍给三个档位留出不同的操作空间。 */
   --af-row: max(24px, calc((max(100cqh,416px) - .5px) / var(--af-target)));
@@ -400,7 +406,6 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
   background: var(--arc-paper) !important; border: var(--arc-edge) !important; border-radius: 23px; box-shadow: var(--arc-shadow); color: var(--arc-ink);
 }
 #skill-flow.arc-flow .af-mask .skill-detail-panel { height: min(86dvh,810px) }
-#skill-flow.arc-flow .skill-detail-panel:has(.calc-member-picker) { width: min(1110px,100%) }
 #skill-flow.arc-flow .af-mask[aria-label="新建技能组"] .skill-detail-panel { width: min(455px,100%); height: min(292px,100%) }
 #skill-flow.arc-flow .af-mask[aria-label="新建招式"] .skill-detail-panel { width: min(740px,100%); height: min(730px,94dvh) }
 #skill-flow.arc-flow .af-mask .scheme-confirm { width: min(468px,100%) }
@@ -454,7 +459,7 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
   background: #cc3925 !important; color: white !important; box-shadow: inset 0 -2px #b02312,0 2px #0a0b0b;
 }
 #skill-flow.arc-flow .af-mask :is(.skill-detail-foot,.scheme-confirm-btns) button { height: 37px; font-size: 1em; padding-inline: 1.25em }
-#skill-flow.arc-flow .af-mask :is(.skill-detail-foot,.scheme-confirm-btns,.calc-member-picker) button:not(:disabled):hover { filter: brightness(1.14) }
+#skill-flow.arc-flow .af-mask :is(.skill-detail-foot,.scheme-confirm-btns) button:not(:disabled):hover { filter: brightness(1.14) }
 #skill-flow.arc-flow .af-mask .primary-btn { order: 2; width: auto; font-weight: 850 !important; box-shadow: inset 0 -2px #e29b00,0 2px #101113 !important }
 #skill-flow.arc-flow .af-mask .foot-hint {
   margin-right: auto; order: -1; flex: 0 1 auto; padding: 0; max-height: 3.2em; overflow: auto; text-align: left;
@@ -477,11 +482,11 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
   color: var(--arc-ink); font-size: 1em; font-weight: 750; min-width: 0;
 }
 #skill-flow.arc-flow .af-mask :is(.custom-form,.agent-row,.detail-alias,.field-block,.intrinsic-multipliers) :is(label,span:not(.chip),legend),
-#skill-flow.arc-flow .af-mask :is(.detail-unit-toggle,.detail-element-label,.sf-event-element,.calc-member-count) {
+#skill-flow.arc-flow .af-mask :is(.detail-unit-toggle,.detail-element-label) {
   font-size: inherit; color: var(--arc-ink) !important; font-weight: 720;
 }
 #skill-flow.arc-flow .af-mask :is(.custom-form > label:last-child,.intrinsic-multipliers,.type-checks,.multiplier-source) { grid-column: 1/-1 }
-#skill-flow.arc-flow .af-mask :is(.intrinsic-multipliers,.chip-row,.detail-section-head,.detail-element-row,.sf-event-element) {
+#skill-flow.arc-flow .af-mask :is(.intrinsic-multipliers,.chip-row,.detail-section-head,.detail-element-row) {
   display: flex; gap: 9px; align-items: center; flex-wrap: wrap; margin: 0;
 }
 #skill-flow.arc-flow .af-mask .intrinsic-multipliers { min-width: 0; color: var(--arc-ink); padding: 10px 14px; border: 1px solid var(--arc-rule); background: #14151807; border-radius: 14px }
@@ -500,63 +505,7 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
 #skill-flow.arc-flow .af-mask output { display: flex; align-items: center }
 #skill-flow.arc-flow :is(.af-mask,.arc-layer) input::placeholder { color: #73777c; font-weight: 550 }
 #skill-flow.arc-flow .af-mask select { cursor: pointer }
-#skill-flow.arc-flow .af-mask .sf-event-element select { width: 8em; height: 31px }
-#skill-flow.arc-flow .af-mask .sf-event-element span { color: var(--arc-secondary) }
 #skill-flow.arc-flow .af-mask .detail-section-head { justify-content: space-between; border-top: 1px solid var(--arc-rule); padding-top: 16px }
-#skill-flow.arc-flow .af-mask :is(.group-total-mult,.group-note-banner) {
-  background: #16181b0c; padding: 12px 15px; border: 1px solid var(--arc-rule);
-  color: var(--arc-ink); border-radius: 13px; margin: 0; font-size: 1em; line-height: 1.5;
-}
-#skill-flow.arc-flow .af-mask .group-total-mult strong { color: var(--arc-ink); background: #ffe84c; border-radius: 8px; padding: 3px 8px }
-#skill-flow.arc-flow .af-group-controls { gap: 10px; flex-wrap: wrap }
-.af-group-controls .sf-event-element { margin-left: auto !important }
-#skill-flow.arc-flow .af-mask :is(.group-tune-list,.group-member-list) {
-  padding: 0; list-style: none; gap: 0; margin: 0; overflow: visible; height: auto; max-height: none; min-height: 0;
-  border: var(--arc-panel-edge); border-radius: 16px; background: #fff9;
-}
-#skill-flow.arc-flow .af-mask .group-tune-list [data-row] { height: auto; flex-wrap: wrap; row-gap: 6px; padding-block: 12px }
-#skill-flow.arc-flow .af-mask .group-tune-list [data-row] .af-name { flex: 1 1 0 }
-#skill-flow.arc-flow .af-mask .group-tune-list .af-times { text-align: right; width: 5.4em }
-#skill-flow.arc-flow .af-mask .sf-card-parameters { flex: none; width: 100%; padding: 0 0 0 calc(var(--af-idx) + var(--af-space)); margin: 0 }
-#skill-flow.arc-flow .af-mask [data-row=member]:last-child { border-bottom: 0 !important }
-#skill-flow.arc-flow .af-mask [data-row=member] .sf-card-actions .mini-btn[title] {
-  border-color: #111 !important; background: #fff !important; color: var(--arc-ink) !important; padding: 0;
-}
-#skill-flow.arc-flow .af-mask [data-row=member] .sf-card-actions .mini-btn[title]:has(span) { color: var(--arc-yellow) !important; background: var(--af-dark) !important }
-
-/* 组内编辑的候选、已选名单各自滚动。 */
-#skill-flow.arc-flow .af-mask [data-row=member] .af-index { height: auto }
-#skill-flow.arc-flow .af-mask .calc-member-picker {
-  display: grid; grid-template-columns: minmax(0,.91fr) minmax(0,1.09fr); gap: 14px; flex: 1 0 240px;
-  height: auto; margin: 0; max-height: none; min-height: 240px;
-}
-#skill-flow.arc-flow .af-mask .calc-member-col {
-  min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 0;
-  border-radius: 17px; background: #fffc !important; border: var(--arc-panel-edge) !important;
-}
-#skill-flow.arc-flow .af-mask .calc-member-col-head {
-  flex: none; height: 58px; gap: 8px; display: flex; align-items: center; flex-flow: row nowrap;
-  padding: 8px 12px; background: var(--arc-head) !important; color: white; border-bottom: 2px solid #111 !important;
-}
-#skill-flow.arc-flow .af-mask .calc-member-col-head h4 { font-style: italic; font-size: 1.1em; color: white !important; white-space: nowrap }
-#skill-flow.arc-flow .af-mask .calc-member-col-head input { flex: 1; width: 0; font-size: .95em; height: 32px }
-#skill-flow.arc-flow .af-mask .calc-member-col-head .muted { margin-left: auto; color: #dcdde0 !important }
-#skill-flow.arc-flow .af-mask .calc-member-list {
-  display: flex; flex-direction: column; flex: 1; min-height: 0; max-height: none; gap: 0; list-style: none;
-  padding: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-gutter: stable; overscroll-behavior: contain;
-}
-#skill-flow.arc-flow .af-mask .calc-member-card {
-  display: flex; align-items: center; flex: none; gap: 8px; padding: 10px; min-width: 0; font-size: inherit;
-  background: none !important; border: 0 !important; border-bottom: 1px solid var(--arc-rule) !important; border-radius: 0;
-}
-#skill-flow.arc-flow .af-mask .calc-member-main { flex: 1; display: grid; grid-template-columns: minmax(0,1fr); min-width: 0; gap: 4px; overflow-wrap: anywhere }
-#skill-flow.arc-flow .af-mask .calc-member-main strong { min-width: 0; width: auto; max-width: 100%; color: var(--arc-ink) !important; font-size: 1em; line-height: 1.5 }
-#skill-flow.arc-flow .af-mask .calc-member-main .af-emblem { display: inline-grid; width: 22px; height: 22px; vertical-align: middle; margin-right: 5px }
-#skill-flow.arc-flow .af-mask .calc-member-actions { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; justify-content: flex-end; max-width: 51% }
-#skill-flow.arc-flow .af-mask .calc-member-count input { width: 5em; padding-inline: 7px; height: 29px }
-#skill-flow.arc-flow .af-mask .calc-member-actions button { height: 29px; min-width: 28px; padding: 0 .62em }
-#skill-flow.arc-flow .af-mask :is(.calc-member-col-head,.calc-member-card:not(.calc-member-card--in)) .mini-btn:not(.danger) { color: #18191b !important; background: var(--arc-solid) !important }
-
 /* 乘区与来源面板 */
 #skill-flow.arc-flow .af-mask .zone-box {
   min-width: 0; padding: 12px; background: #ffffff91 !important; border: 1px solid var(--arc-rule) !important; border-radius: 16px;
@@ -712,8 +661,6 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
   #skill-flow.arc-flow .af-prepared .is-active + [data-row] { box-shadow: inset 4px 0 #e5ad00 }
   #skill-flow.arc-flow .af-prepared [data-row]:has(+ .is-active:last-child) { box-shadow: inset -4px 0 #e5ad00 }
   #skill-flow.arc-flow .af-prepared .af-index { width: 15px; margin-left: -5px }
-  #skill-flow.arc-flow .af-mask .calc-member-picker { grid-template-columns: minmax(0,1fr); grid-template-rows: repeat(2,minmax(175px,1fr)); min-height: 370px; gap: 10px }
-  #skill-flow.arc-flow .af-mask .calc-member-col-head { height: 46px; padding: 6px 8px }
 }
 @media (max-width: 600px) {
   #skill-flow.arc-flow {
@@ -753,17 +700,6 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
   #skill-flow.arc-flow .af-mask .skill-detail-foot button { height: 34px; font-size: 12px; padding-inline: .84em }
   #skill-flow.arc-flow .af-mask :is(.zone-display-grid,.zone-split),#skill-flow.arc-flow .af-preview .sf-panel-showcase-grid { grid-template-columns: repeat(auto-fit,minmax(min(123px,100%),1fr)) }
   #skill-flow.arc-flow .af-mask .zone-split { grid-template-columns: minmax(0,1fr) }
-  #skill-flow.arc-flow .af-mask .sf-card-parameters { padding: 0 }
-  #skill-flow.arc-flow .af-mask .af-group-controls { gap: 5px }
-  #skill-flow.arc-flow .af-mask .sf-event-element select { width: 7em; padding-inline: 6px }
-  #skill-flow.arc-flow .af-mask .group-tune-list .af-times { display: none }
-  #skill-flow.arc-flow .af-mask .group-tune-list .sf-card-actions button { height: 29px; padding: 0 6px; font-size: 11px }
-  #skill-flow.arc-flow .af-mask .calc-member-card { flex-wrap: wrap; padding: 8px; gap: 5px }
-  #skill-flow.arc-flow .af-mask .calc-member-main strong { white-space: normal }
-  #skill-flow.arc-flow .af-mask .calc-member-col-head .mini-btn { height: 29px; padding-inline: .69em }
-  #skill-flow.arc-flow .af-mask .calc-member-count { white-space: nowrap }
-  #skill-flow.arc-flow .af-mask .calc-member-actions { max-width: 46% }
-  #skill-flow.arc-flow .af-mask .calc-member-col-head h4 { font-size: 1em }
 }
 @media (max-width: 465px) {
   .af-sequence .af-foot b { display: none }
@@ -796,6 +732,12 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
   #skill-flow.arc-flow .sf-card[data-row=flow] .af-row-damage {
     grid-area: 2 / 3; align-self: start; width: 100%; text-align: left; line-height: 1.1;
   }
+  #skill-flow.arc-flow .sf-card[data-row=flow]:has(.af-row-damage):has(.flow-pick) {
+    grid-template-columns: 1rem var(--af-idx) var(--af-mark) minmax(0,1fr) var(--af-step) var(--af-phase) max-content;
+  }
+  #skill-flow.arc-flow .sf-card[data-row=flow]:has(.af-row-damage):has(.flow-pick) :is(.af-name,.af-row-damage) {
+    grid-column: 4;
+  }
 }
 @media (max-width: 365px) {
   #skill-flow.arc-flow { --af-mark: 17px; --af-idx: 19px; --af-space: 3px; --af-step: 58px; --af-x: 18px }
@@ -807,8 +749,6 @@ body:has(.calc-arcade) .af-name-tip :is(.sf-name-pop-note,.sf-name-pop-mult-labe
   #skill-flow.arc-flow .af-prepared .af-index::before { display: block }
   #skill-flow.arc-flow .af-title { font-size: 14px !important }
   #skill-flow.arc-flow .af-mask .custom-form { grid-template-columns: minmax(0,1fr) }
-  #skill-flow.arc-flow .af-mask .group-tune-list .af-index { display: none }
-  #skill-flow.arc-flow .af-mask .group-tune-list .af-name { min-width: 60% }
 }
 @media (max-height: 650px) {
   #skill-flow.arc-flow { --af-head: 41px; --af-row: 45px; --af-foot: 31px }

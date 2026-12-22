@@ -36,7 +36,7 @@ import LoadoutChanges from './LoadoutChanges.vue'
 import { shallowRef } from 'vue'
 import { theoryModeNames, type TheoryMode, loadoutProblem, checkTheoryBudget, checkedSubstatRules, solveReallocation, solveTheoryLoadout } from '@/utils/theoryLoadout'
 import { ADDITIONAL_DAMAGE_LABEL } from '@shared/skillDefinition.js'
-import { createBuffCalculationRuntime, type BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
+import { createBuffCalculationRuntime, evaluateFlowHitMaps, type BuffCalculationRuntime } from '@/utils/skillFlowCalculation'
 import {
   computed,
   onActivated,
@@ -196,8 +196,6 @@ const props = defineProps<{
   slotBuffSelections?: import('@/utils/panelBuffCalc').MultiSlotBuffSelection | null
   staggerPhase?: import('@/types/calculator').StaggerPhase
   hits?: import('@/utils/resolvedHit').ResolvedHit[]
-  /** 准备招式单次预览（与面板计算共用，用于技能卡伤害数字） */
-  previewHits?: import('@/utils/resolvedHit').ResolvedHit[]
   environmentBuffs?: import('@/utils/environmentBuffCalc').EnvironmentBuffEntry[]
   /**
    * 招式流程「用哪份面板」的覆盖值（三选项的 ②③）。
@@ -1638,12 +1636,7 @@ const AFFIX_SOURCE_LABELS: Record<string, string> = {
   resPen: '抗性穿透',
 }
 
-/** 用最优词条面板重算流程/准备招式预览伤害，供招式流程展示（防抖 + per-hit 缓存） */
-const skillFlowHitMapState = ref<{
-  map: Record<string, number>
-  results: Record<string, DamageCalcResult>
-}>({ map: {}, results: {} })
-
+const skillFlowHitMapState = ref<ReturnType<typeof evaluateFlowHitMaps>>({ map: {}, results: {} })
 let pendingSkillFlowEmit = false
 
 /**
@@ -1661,32 +1654,13 @@ const skillFlowHitFingerprint = computed(() => {
     context: skillFlowContextFingerprint.value,
     flowGeneration: props.flowGeneration,
     hits: (props.hits ?? []).map(buildHitEvalFingerprint),
-    previews: (props.previewHits ?? []).map(buildHitEvalFingerprint),
   })
 })
 
 function recomputeSkillFlowHitMaps() {
-  if (!isSectionActive.value) {
-    skillFlowHitMapState.value = { map: {}, results: {} }
-    return
-  }
-  const map: Record<string, number> = {}
-  const results: Record<string, DamageCalcResult> = {}
-  const runtime = props.flowCalculationRuntime
-  if (!runtime) { skillFlowHitMapState.value = { map, results }; return }
-  const resolveLine = (hit: import('@/utils/resolvedHit').ResolvedHit, usePerHit: boolean) => {
-    const entry = runtime.getHitNumbers(hit)
-    if (!entry) return
-    // 准备招式（预览）走独立键：按单次伤害展示，不进总伤（总伤只汇总流程事件）
-    const mapKey = usePerHit ? `preview:${hit.id}` : hit.id
-    map[mapKey] = usePerHit ? entry.perHit : entry.total
-    results[hit.id] = entry.result
-  }
-
-  for (const hit of props.hits ?? []) resolveLine(hit, false)
-  for (const hit of props.previewHits ?? []) resolveLine(hit, true)
-
-  skillFlowHitMapState.value = { map, results }
+  skillFlowHitMapState.value = isSectionActive.value
+    ? evaluateFlowHitMaps(props.flowCalculationRuntime, props.hits)
+    : { map: {}, results: {} }
 }
 
 function emitSkillFlowHitMaps() {
@@ -1697,8 +1671,9 @@ function emitSkillFlowHitMaps() {
   }
   pendingSkillFlowEmit = false
   recomputeSkillFlowHitMaps()
-  emit('update:hitDamages', skillFlowHitMapState.value.map)
-  emit('update:hitCalcResults', skillFlowHitMapState.value.results)
+  const { map, results } = skillFlowHitMapState.value
+  emit('update:hitDamages', map)
+  emit('update:hitCalcResults', results)
 }
 
 watch(

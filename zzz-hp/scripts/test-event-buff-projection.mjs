@@ -494,7 +494,6 @@ console.log('== K4 真实 SFC 输入模型（行级弹窗读共享参数） ==')
   const props = { slotIndex: 0, skillSubcategories: [], globalConvertInput: () => undefined }
   const bindings = {
     props,
-    effectiveOverride: vue.ref(null),
     resolveInputs: vue.ref({
       contextKind: 'event',
       attrDefaults: {},
@@ -537,13 +536,12 @@ console.log('== K4 真实 SFC 输入模型（行级弹窗读共享参数） ==')
       typeof model.effectRecipientNote(item) === 'string', model.effectRecipientNote(item))
   }
 
-  // 整组配置：没有唯一事件值 → 只给「整组配置；数值见成员」，不伪造成员值
-  const groupModel = (() => {
+  // 未找到对应事件时明确提示不可结算。
+  const unavailableModel = (() => {
     try {
       return bindVueFunctions(modalUrl, ['effectResultText'], {
         props: { slotIndex: 0, skillSubcategories: [], globalConvertInput: () => undefined },
-        effectiveOverride: vue.ref(null),
-        resolveInputs: vue.ref({ contextKind: 'group', attrDefaults: {}, configurationParameters: {}, configurationOnly: true }),
+        resolveInputs: vue.ref({ contextKind: 'unavailable', attrDefaults: {}, configurationParameters: {}, configurationOnly: true }),
         statLabel: (stat) => String(stat),
         formatBuffEffectResultText,
         formatCalcSigned,
@@ -553,15 +551,15 @@ console.log('== K4 真实 SFC 输入模型（行级弹窗读共享参数） ==')
         buildEffectRecipientNote: effectRecipientNote,
       })
     } catch (error) {
-      check('K4 能绑定整组配置场景', false, String(error?.message ?? error))
+      check('K4 能绑定配置参数场景', false, String(error?.message ?? error))
       return null
     }
   })()
-  if (groupModel) {
-    check('K4 整组配置：文案指向成员、不给伪造数值',
-      groupModel.effectResultText(item).includes('整组配置') &&
-        groupModel.effectResultText(item).includes('数值见成员'),
-      groupModel.effectResultText(item))
+  if (unavailableModel) {
+    check('K4 配置参数：说明无法结算、不给伪造数值',
+      unavailableModel.effectResultText(item).includes('配置参数') &&
+        unavailableModel.effectResultText(item).includes('当前事件不可结算'),
+      unavailableModel.effectResultText(item))
   }
   // 禁用行：配置参数仍可解析（行级禁用不得把配置参数一起过滤掉）
   const disabledFixture = eventFixture({

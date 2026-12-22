@@ -115,6 +115,7 @@ const oldPack = {
     members: [{ skillId: mainSkillId, order: 0, count: 1, includeInFlow: true }],
   }],
   schemes: {
+    ...flatPack.schemes,
     [schemeId]: {
       id: schemeId, name: 'T38 隔离方案', folder: '', savedAt: 1,
       teamSlots: [{ agentId: 'yanagi' }], activeSlot: 0, slots: [{ prepared, flow }],
@@ -131,9 +132,13 @@ const oldPack = {
   },
 }
 const t38Import = (await importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'replace' }))
-check('T38 隔离方案正常导入', t38Import.errors.length === 0, JSON.stringify(t38Import.errors))
+check('T38 与健康方案同时导入并提示旧组', t38Import.errors.length === 0 && t38Import.added === 2
+  && t38Import.isolatedFlowWarnings?.[0].includes('自行重建'), JSON.stringify(t38Import.errors))
 const t38Export = JSON.parse((await exportDamageCalcHistory([])))
-const t38Restored = t38Export.schemes[schemeId]
+const archived = t38Export.schemes[schemeId]
+const retired = archived.flowVariants.variants[0]
+check('T38 旧组不可直接使用', archived.flowVariants.activeId === null && retired.reason.includes('自行重建'))
+const t38Restored = { ...archived, slots: JSON.parse(retired.rawJson).slots }
 // 与 PanelCalcSection.loadSnapshot 一致，打开方案时沿现有入口归一化。
 const restoredEffects = normalizeExtraGains(t38Restored?.panelState?.extraGains).gains[0]?.effects ?? []
 check('T38 仅保留同卡的合法固定效果', restoredEffects.length === 1 &&

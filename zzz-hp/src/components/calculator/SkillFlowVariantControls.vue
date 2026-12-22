@@ -4,7 +4,7 @@ import ArcadeLayer from './ArcadeLayer.vue'
 import type { SkillFlowVariantArchive } from '@/types/damageCalcHistory'
 import { activeFlowVariant, isEditableFlow, type IsolatedSkillFlowVariant } from '@/utils/skillFlowVariants'
 
-const props = defineProps<{ archive: SkillFlowVariantArchive; busy: boolean; viewing: boolean; arcade?: boolean }>()
+const props = defineProps<{ archive: SkillFlowVariantArchive; busy: boolean; viewing: boolean; arcade?: boolean; source?: string }>()
 const emit = defineEmits<{
   select: [id: string]
   create: [sourceId?: string]
@@ -241,7 +241,7 @@ function submitRemove() {
         @click="openMenu(active.id, $event)"
       >⋯</button>
       <button v-if="arcade && isolated.length" type="button" class="variant-icon af-recovery"
-        aria-label="导出已隔离的损坏流程" @click="recoveryOpen = true">! {{ isolated.length }}</button>
+        :title="isolated.map(row => row.reason).join('。')" @click="recoveryOpen = true">{{ isolated.length }} 套不可用</button>
     </div>
     <Teleport to="body">
       <div
@@ -282,12 +282,13 @@ function submitRemove() {
     </form>
     </ArcadeLayer>
     <ArcadeLayer v-if="isolated.length && (!arcade || recoveryOpen)" :inline="!arcade" :open="true"
-      title="已隔离的损坏流程" icon="history" kind="sheet" @close="recoveryOpen = false">
+      title="不可用流程 · 导出原文并自行重建" icon="history" kind="sheet" @close="recoveryOpen = false">
     <component :is="arcade ? 'div' : 'details'" class="variant-isolated">
-      <summary v-if="!arcade">已隔离 {{ isolated.length }} 套损坏流程</summary>
+      <summary v-if="!arcade">{{ isolated.length }} 套不可用 · 导出原文并自行重建</summary>
+      <p>{{ source || '方案或草稿来源未知' }}</p>
       <ul>
         <li v-for="row in isolated" :key="row.id">
-          <span>{{ row.name }}：{{ row.reason }}</span>
+          <span>{{ row.name }}（{{ row.id }}）· {{ row.reason || '原因未知，请导出原文核对' }}</span>
           <button class="chip" type="button" @click="emit('recover', row)">导出原始数据</button>
         </li>
       </ul>

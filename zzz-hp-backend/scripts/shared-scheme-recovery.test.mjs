@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createLegacyFlowFormulaCheck } from '../src/shared/skillFormulaMigration.js'
+import { collectRecoveryDependencies, inspectSchemeDefinitions } from '../src/shared/schemeValidation.js'
 import pool from '../src/config/db.js'
 import {
   buildSharedSchemeRows, importSharedSchemes, listSharedSchemes, listAdminSharedSchemes,
@@ -184,7 +185,7 @@ test('只有管理员访问追溯数据，公开路由不挂该处理器', async
   assert.match(route, /router\.get\('\/', getSharedSchemes\)/)
 })
 
-test('跨持有者冲突只留本流程实际引用的旧定义，含技能组成员', () => {
+test('普通行跨持有者冲突仍保留原定义，旧组按原编号追溯成员', () => {
   const skill = { id: 'public', agentId: '', damageType: 'direct' }
   const group = { id: 'old', members: [{ skillId: ' public ' }] }
   const other = { ...bSkill, note: '不相关的个人备注' }
@@ -193,10 +194,19 @@ test('跨持有者冲突只留本流程实际引用的旧定义，含技能组�
   const check = createLegacyFlowFormulaCheck({ customSkills: [skill, other], skillGroups: [group, bGroup],
     converted: new Map([['public', 'normal']]), professions: new Map([['yixuan', '命破']]) })
   const result = check({ teamSlots: [{ agentId: 'yixuan' }], slots: [original] }, '测试')
-  const recovery = JSON.parse(result.flowVariants.variants[0].rawJson)
-  assert.deepEqual(recovery.variant.slots, [original])
+  const retired = result.flowVariants.variants[0]
+  assert.match(retired.reason, /旧技能组.*自行重建/)
+  assert.deepEqual(JSON.parse(retired.rawJson).slots, [original])
+  const recovery = collectRecoveryDependencies({ customSkills: [skill, other], skillGroups: [group, bGroup] }, retired)
   assert.deepEqual(recovery.customSkills, [skill])
   assert.deepEqual(recovery.skillGroups, [group])
+  const ordinary = { ...original, prepared: [{ id: 'prep', skillId: ' public ' }] }
+  const conflict = check({ teamSlots: [{ agentId: 'yixuan' }], slots: [ordinary] }, '测试').flowVariants.variants[0]
+  assert.match(conflict.reason, /跨持有者公式冲突/)
+  const raw = JSON.parse(conflict.rawJson)
+  assert.deepEqual(raw.variant.slots, [ordinary])
+  assert.deepEqual(raw.customSkills, [skill])
+  assert.deepEqual(raw.skillGroups, [])
 })
 
 test('公开读取新旧多流程时剔除隔离原文和多余依赖，原文仍能在管理侧追溯', async t => {
@@ -218,7 +228,7 @@ test('公开读取新旧多流程时剔除隔离原文和多余依赖，原文�
   assert.deepEqual(publicRows.map(row => row.name), ['混合'])
   assert.deepEqual(publicRows[0].payload.flowVariants, { activeId: 'ok', variants: [healthy] })
   assert.equal(Object.hasOwn(publicRows[0].payload, 'slots'), false)
-  assert.deepEqual(publicRows[0].dependencies, { customSkills: [bSkill], skillGroups: [bGroup] })
+  assert.deepEqual(publicRows[0].dependencies, { customSkills: [], skillGroups: [] })
   assert.deepEqual((await listSharedSchemes({ includePayload: false })).map(row => row.name), ['混合'])
   const admin = await listAdminSharedSchemes()
   assert.deepEqual(admin.schemes.map(row => row.name), ['混合'])
@@ -358,16 +368,17 @@ test('发布、存量读取和替换都拒绝同号异义组，同号同义依�
   assert.deepEqual(trace, [])
 })
 
-test('数字和字符串的同一招式及同一组只发布一份', async t => {
+test('数字和字符串定义归一后只发布普通招式一次', async t => {
   const { seed } = fakeDb(t, { legacyBad: false })
-  const payload = { ...good('重复'), slots: [{ ...singleSlot(), prepared: [{ id: 'p', skillGroupId: '7' }] }] }
+  const payload = { ...good('重复'), slots: [{ ...singleSlot(), prepared: [{ id: 'p', skillId: '42' }, { id: 'old', skillGroupId: '7' }] }] }
   const data = { skillGroups: [7, '7'].map(id => ({ id, name: '重复组', members: [{ skillId: id === 7 ? 42 : '42' }] })),
     customSkills: [42, '42'].map(id => ({ ...bSkill, id })) }
   seed('double', payload, data)
+  assert.deepEqual(inspectSchemeDefinitions(data).skillGroups.map(g => g.id), ['7'])
   const { rows } = buildSharedSchemeRows({ ...pack({ payload }), ...data })
   for (const row of [rows[0], (await listSharedSchemes()).find(r => r.id === 'double')]) {
     assert.deepEqual(row.dependencies.customSkills.map(s => s.id), ['42'])
-    assert.deepEqual(row.dependencies.skillGroups.map(g => g.id), ['7'])
+    assert.deepEqual(row.dependencies.skillGroups, [])
   }
 })
 
@@ -437,16 +448,17 @@ test('损坏的技能组不能被当作空组覆盖或作为可用依赖公开',
   assert.deepEqual(trace, [])
 })
 
-test('数字招式编号经组引用后发布及存量读取都必须携带原定义', async t => {
+test('数字招式编号经旧组引用后保留原定义供管理追溯，发布和存量读取不公开', async t => {
   const { seed } = fakeDb(t, { legacyBad: false })
   const payload = { ...good('组'), slots: [{ ...singleSlot(), prepared: [{ id: 'p', skillGroupId: bGroup.id }] }] }
   const deps = { customSkills: [{ ...bSkill, id: 42 }], skillGroups: [{ ...bGroup, members: [{ skillId: 42 }] }] }
   seed('existing', payload, deps)
-  const { rows } = buildSharedSchemeRows({ ...pack({ payload }), ...deps })
-  for (const row of [rows[0], (await listSharedSchemes()).find(r => r.id === 'existing')]) {
-    assert.deepEqual(row.dependencies.customSkills.map(s => [s.id, s.baseMult]), [['42', 123]])
-    assert.equal(row.dependencies.skillGroups[0].members[0].skillId, '42')
-  }
+  const { rows, quarantined } = buildSharedSchemeRows({ ...pack({ payload }), ...deps })
+  assert.equal(rows.length, 0)
+  assert.ok(!(await listSharedSchemes()).some(r => r.id === 'existing'))
+  assert.deepEqual(quarantined[0].dependencies.customSkills.map(s => [s.id, s.baseMult]), [[42, 123]])
+  assert.equal(quarantined[0].dependencies.skillGroups[0].members[0].skillId, 42)
+  assert.deepEqual(quarantined[0].dependencies.referencedSkillIds, ['42'])
 })
 
 for (const isolated of [false, true]) {
@@ -507,7 +519,7 @@ test('共用方案发布、存量读取和数据库预检都拒绝预设同号�
 test('随包组与实际预设逐段比对，等价可用、次数不同不得覆盖', async t => {
   const preset = { id: 'g', name: '预设', members: JSON.stringify([{ skillId: 'a', count: 0 }]) }
   const { seed } = fakeDb(t, { legacyBad: false, presetGroups: [preset] })
-  const payload = { ...good('预设'), slots: [{ ...singleSlot(), prepared: [{ id: 'p', skillGroupId: 'g' }] }] }
+  const payload = { ...good('预设'), slots: [{ ...singleSlot(), prepared: [{ id: 'p', skillId: 'a' }, { id: 'old', skillGroupId: 'g' }] }] }
   const withCount = count => ({ skillGroups: [{ ...preset, members: [{ skillId: 'a', count }] }] })
   seed('same', payload, withCount(0))
   seed('changed', payload, withCount(1))

@@ -317,7 +317,7 @@ check('热缓存：源写入后同一 store 重新取得事件，副本 ID/详�
   function calculate() {
     return resolveFlow({
       slots: [{ prepared, flow }], teamSlots: [testSlot(owner, 6)],
-      findSkill: store.findSkill, findSkillGroup: () => null,
+      findSkill: store.findSkill,
       skillTalentLevelsByAgent: { [owner]: { basic: 12 } },
     })
   }

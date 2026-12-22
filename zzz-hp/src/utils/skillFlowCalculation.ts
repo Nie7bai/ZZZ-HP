@@ -34,10 +34,24 @@ export interface BuffCalculationRuntime {
   readonly signature: string
   getGlobalPanelStages(slotIndex: number): Readonly<ReturnType<typeof computePanelStages>>
   getGlobalPanelSources(slotIndex: number): Readonly<Record<number, PanelSourceValues>>
-  getConfigurationInputs(slotIndex: number, scope: 'global' | 'group', rowOverride?: FlowBuffOverride | null): ConvertResolveInputs
+  getConfigurationInputs(slotIndex: number, scope: 'global' | 'unavailable', rowOverride?: FlowBuffOverride | null): ConvertResolveInputs
   getHitNumbers(hit: ResolvedHit): HitEvalCacheEntry | null
   getHitDetail(hit: ResolvedHit): SkillFlowCalculationDetail | null
   getHitBuffPreview(slotIndex: number, hit: ResolvedHit | null, rowOverride?: FlowBuffOverride | null): ConvertResolveInputs
+}
+
+/** 一次只收集一种来源。准备实例编号和流程行编号可以相同。 */
+export function evaluateFlowHitMaps(runtime: BuffCalculationRuntime | undefined, hits: ResolvedHit[] = []) {
+  const map: Record<string, number> = Object.create(null)
+  const results: Record<string, HitEvalCacheEntry['result']> = Object.create(null)
+  if (runtime) for (const hit of hits) {
+    if (hit.count <= 0) continue
+    const evaluated = runtime.getHitNumbers(hit)
+    if (!evaluated) continue
+    map[hit.id] = evaluated.total
+    results[hit.id] = evaluated.result
+  }
+  return { map, results }
 }
 
 /** 同一份捕获输入同时决定身份与求值；组件只消费本运行期，不再另配 key/context。 */
@@ -93,13 +107,13 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
     const ctx = buildGlobalPanelContext(context, mainExternal, slotIndex)
     if (!rowOverride) return ctx
     const changed = { ...ctx, rowBuffOverride: snapshotCalculationInput(rowOverride) }
-    // 组覆盖只属于本次配置查询，不能复用未覆盖的惰性来源地图。
+    // 行级例外只属于本次配置查询，不能复用未覆盖的惰性来源地图。
     changed.panelSourceValuesBySlot = undefined
     changed.panelSourceValues = undefined
     return changed
   }
-  function configuration(slotIndex: number, scope: 'global' | 'group', rowOverride?: FlowBuffOverride | null): ConvertResolveInputs {
-    const ctx = globalContext(slotIndex, scope === 'group' ? rowOverride ?? null : null)
+  function configuration(slotIndex: number, scope: 'global' | 'unavailable', rowOverride?: FlowBuffOverride | null): ConvertResolveInputs {
+    const ctx = globalContext(slotIndex, scope === 'unavailable' ? rowOverride ?? null : null)
     const external = context.panelContext.slotExternalPanels?.[slotIndex] ?? mainPanel
     const sources = scope === 'global'
       ? Object.fromEntries(stagesForSlot(slotIndex).panelSourceValuesBySlot)
@@ -135,7 +149,7 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
     },
     getHitDetail: detail,
     getHitBuffPreview(slotIndex: number, hit: ResolvedHit | null, rowOverride?: FlowBuffOverride | null) {
-      if (!hit || !isSkillDamageType(hit.skill.damageType)) return { ...configuration(slotIndex, 'group', rowOverride), contextKind: 'unavailable' as const }
+      if (!hit || !isSkillDamageType(hit.skill.damageType)) return configuration(slotIndex, 'unavailable', rowOverride)
       const effectiveHit = rowOverride === undefined ? snapshotCalculationInput(hit) : { ...snapshotCalculationInput(hit), buffOverride: snapshotCalculationInput(rowOverride) }
       const key = `${slotIndex}|${token}|${buildHitEvalFingerprint(effectiveHit)}`
       const cached = previews.get(key)

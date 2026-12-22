@@ -319,7 +319,7 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
             <InfoTip v-if="arcade" label="招式对比说明" title="招式对比">
               <dl class="arc-tip-guide">
                 <dt>单次伤害</dt><dd>按使用次数计算加权平均值。即使平均值相同，各段也可能有变化。没有有效次数时显示「—」。</dd>
-                <dt>使用次数</dt><dd>只统计已计入伤害的招式。同一角色的同一招式合并统计，技能组按展开的子招式计数。</dd>
+                <dt>使用次数</dt><dd>只统计已计入伤害的招式。同一角色的同一招式合并统计，使用次数按各行累加。</dd>
                 <dt>累计贡献</dt><dd>查看每个招式的总伤害及其在两次记录之间的变化。</dd>
               </dl>
             </InfoTip>
@@ -354,7 +354,7 @@ function optionLabel(record: SkillFlowDamageRecord, index: number) {
           <InfoTip
             v-if="!arcade && countView"
             label="数量统计说明"
-            text="数量按已计入伤害的招式统计；同角色的同一招式合并为一种，技能组按展开的子招式累计次数。"
+            text="数量按已计入伤害的招式统计。同角色的同一招式合并为一种，使用次数按各行累加。"
           />
           <template v-if="dimension === 'skill' && skillView === 'single'">
 

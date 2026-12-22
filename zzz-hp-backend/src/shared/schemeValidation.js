@@ -1,6 +1,6 @@
 import { normalizePersonalSkill, personalSkillFingerprint, readOptionalCloneFields, stableJson } from './personalSkill.js'
 import { findRetiredSkillField } from './skillTargets.js'
-import { definitionId, groupMemberCount, groupMemberSkillId, normalizeSchemeDefinitions } from './skillFlowArchive.js'
+import { definitionId, groupMemberCount, groupMemberSkillId, isLegacyGroupPreparation, normalizeSchemeDefinitions } from './skillFlowArchive.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
 const isSchemeRecord = value => value != null && typeof value === 'object' && !Array.isArray(value)
@@ -170,12 +170,11 @@ function invalidObjects(value) {
 }
 
 function usableLegacyFlowSlots(value) {
+  // 非空 memberOverrides（包括类型损坏的值）在流程层连同原行隔离。
   return !invalidObjects(value) && (!Array.isArray(value) || value.every(slot =>
     !invalidObjects(slot.prepared) && !invalidObjects(slot.flow)
     && (!Array.isArray(slot.prepared) || slot.prepared.every((item) =>
-      !invalidObjects(item.memberAgents)))
-    && (!Array.isArray(slot.flow) || slot.flow.every((item) =>
-      !invalidObjects(item.memberOverrides)))))
+      isLegacyGroupPreparation(item) || !invalidObjects(item.memberAgents)))))
 }
 
 /** 方案外层只在这里定义。多流程按套隔离，旧单流程允许省略空数组。 */
@@ -215,7 +214,7 @@ export function collectRecoveryDependencies(pack, raw) {
         }
       }
       readId(groupMemberSkillId(node.skillId), skillIds)
-      readId(node.skillGroupId, groupIds)
+      readId(definitionId(node.skillGroupId), groupIds)
       readId(node.groupId, groupIds)
       for (const child of Object.values(node)) queue.push(child)
     }

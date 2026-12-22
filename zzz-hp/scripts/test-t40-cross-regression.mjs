@@ -22,7 +22,7 @@ function buildDirectCase(powerProfession, mainSlotIndex, ownerProfession) {
   }
   const teamSlots = agents.map((agent) => testSlot(agent.id))
   const resolved = resolveFlow({ teamSlots, slots: [{ prepared: [directPrepared], flow: directFlow }],
-    findSkill: (id) => (id === directSkill.id ? directSkill : null), findSkillGroup: () => null })
+    findSkill: (id) => (id === directSkill.id ? directSkill : null) })
   const editor = agents[mainSlotIndex]
   const isMb = editor.profession === '命破'
   const isFengYu = editor.profession === '锋御'

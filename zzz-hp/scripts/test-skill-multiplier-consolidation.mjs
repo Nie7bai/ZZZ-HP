@@ -739,8 +739,13 @@ await check('K9 离线转换后的个人方案经正常导入、重开和导出�
     teamSlots: [testSlot(skill.agentId)], panelState: {},
     slots: [{ prepared: [prepared], flow: [{ id: 'k9-flow', preparedId: prepared.id, count: 1 }] }],
   }
+  const ordinaryId = schemeStorageKey('', '普通出招')
+  const ordinary = { ...scheme, id: ordinaryId, name: '普通出招', slots: [{
+    prepared: [{ id: 'ordinary', skillId: skill.id, skillSource: 'custom' }],
+    flow: [{ id: 'strike', preparedId: 'ordinary', count: 1 }],
+  }] }
   const oldFile = JSON.stringify({ type: 'zzz-hp-schemes',
-    schemes: { [id]: scheme }, customSkills: [skill], skillGroups: [group] })
+    schemes: { [id]: scheme, [ordinaryId]: ordinary }, customSkills: [skill], skillGroups: [group] })
   const before = await io.storage.readFullSnapshot()
   const early = (await io.load(oldFile, 'merge'))
   assert.equal(early.added, 0)
@@ -769,27 +774,33 @@ await check('K9 离线转换后的个人方案经正常导入、重开和导出�
     const candidate = readFileSync(output, 'utf8')
     const imported = (await io.load(candidate, 'merge'))
     assert.deepEqual(imported.errors, [])
-    assert.equal(imported.added, 1)
+    assert.equal(imported.added, 2)
     assert.equal(imported.remappedSkills, 0)
     const [local] = (await io.storage.readCatalogSnapshot()).schemeList.filter(row => row.name === name)
     io.storage.close()
     const reopened = (await io.storage.readScheme(local.id))?.entry
     assert.ok(reopened, '按保存的方案 ID 重开')
+    assert.equal(reopened.flowVariants.activeId, null)
+    const [isolated] = reopened.flowVariants.variants
+    assert.match(isolated.reason, /旧技能组.*自行重建/)
+    assert.deepEqual(JSON.parse(isolated.rawJson).slots, scheme.slots)
+    const editable = Object.values((await io.storage.readFullSnapshot()).store.schemes).find(item => item.name === ordinary.name)
     const skillAfter = (await io.storage.readFullSnapshot()).customSkills[0]
     const groupAfter = (await io.storage.readFullSnapshot()).customGroups[0]
     assert.equal(skillAfter.id, skill.id)
     assert.equal(groupAfter.id, group.id)
     const { hits, missingSkillIds } = resolveFlow({
-      slots: reopened.slots, teamSlots: reopened.teamSlots,
+      slots: editable.slots, teamSlots: editable.teamSlots,
       findSkill: id => id === skillAfter.id ? skillAfter : null,
-      findSkillGroup: id => id === groupAfter.id ? groupAfter : null,
     })
     assert.deepEqual(missingSkillIds, [])
     assert.deepEqual(hits.map(hit => [hit.skill.id, hit.effectiveBaseMult]), [[skill.id, 250]])
     assert.equal(evaluate(skillAfter).directDmgMultZone, 2.5)
     const exported = JSON.parse((await io.dump()))
     const exportedScheme = Object.values(exported.schemes).find(item => item.id === id)
-    assert.equal(exportedScheme?.slots[0].prepared[0].skillGroupId, group.id)
+    assert.equal(exportedScheme.flowVariants.variants[0].rawJson, isolated.rawJson)
+    assert.equal(JSON.parse(isolated.rawJson).slots[0].prepared[0].skillGroupId, group.id)
+    assert.equal(exported.schemes[ordinaryId].slots[0].prepared[0].skillId, skill.id)
     assert.equal(exported.skillGroups[0].members[0].skillId, skill.id)
     assert.equal(exported.customSkills[0].multiplierMode, 'fixed')
     assert.equal(Object.hasOwn(exported.customSkills[0], 'baseMultFactor'), false)
@@ -797,7 +808,7 @@ await check('K9 离线转换后的个人方案经正常导入、重开和导出�
     await io.storage.commitSchemeIdentityBatchV4({ customSkills: { put: [skill] } })
     const replacement = (await io.load(candidate))
     assert.deepEqual(replacement.errors, [])
-    assert.equal(replacement.added, 1)
+    assert.equal(replacement.added, 2)
     assert.equal((await io.storage.readFullSnapshot()).customSkills[0].id, skill.id)
     assert.ok((await io.storage.readCatalogSnapshot()).schemeList.some(row => row.name === name))
   } finally {

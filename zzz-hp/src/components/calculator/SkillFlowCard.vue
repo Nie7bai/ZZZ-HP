@@ -9,7 +9,7 @@ const props = withDefaults(
   defineProps<{
     name: string
     typeIcon?: SkillTypeIconInfo
-    arcade?: 'library' | 'prepared' | 'flow' | 'member'
+    arcade?: 'library' | 'prepared' | 'flow'
     referenceCount?: number
     preserveName?: boolean
     context?: string
@@ -21,8 +21,6 @@ const props = withDefaults(
     popMultLabel?: string
     popMultSource?: string
     count?: number | null
-    /** 仅展示次数，不可改（技能组详情只读列表） */
-    countReadonly?: boolean
     /** 流程行：缩短名称、去掉「次数」字样，腾出空间 */
     compact?: boolean
     stagger?: boolean
@@ -50,7 +48,6 @@ const props = withDefaults(
   {
     canOpen: true,
     agentsClickable: true,
-    countReadonly: false,
     compact: false,
     nameTooltipEnabled: true,
   },
@@ -70,7 +67,7 @@ const nameWrapRef = ref<HTMLElement | null>(null)
 const namePopVisible = ref(false)
 const namePopStyle = ref<Record<string, string>>({})
 
-/** 弹层里的倍率：技能组等行上不显示倍率格时由 popMult 传入 */
+/** 行上不显示倍率格时由 popMult 传入 */
 const popMultText = computed(() => (props.popMult ?? props.mult ?? '').trim())
 const popMultLabelText = computed(() => props.popMultLabel?.trim() || '倍率')
 
@@ -79,9 +76,9 @@ const summary = computed(() => [
   props.agentPair || props.stypes?.join(' / ') || props.typeIcon?.label || props.dtype,
   props.context,
 ].filter(Boolean).join(' · '))
-// 流程行由图标表示类别，准备栏保留类型副标题。招式库、用户起的名字和技能组保留原文。
+// 流程行由图标表示类别，准备栏保留类型副标题。招式库、用户起的名字保留原文。
 const namePrefix = computed(() => {
-  if (props.preserveName || props.arcade === 'library' || props.typeIcon?.key === 'group') return ''
+  if (props.preserveName || props.arcade === 'library') return ''
   return props.name.match(/^(?:普通攻击|闪避反击|冲刺攻击|快速支援|招架支援|反制支援|反击支援|支援突击|特殊技|强化特殊技|连携技|终结技)：(?=.)/u)?.[0] ?? ''
 })
 let pending: ReturnType<typeof setTimeout> | undefined
@@ -180,7 +177,6 @@ function emitCount(event: Event) {
       'sf-card--draggable': rowDraggable,
       'sf-card--dragging': dragging,
       'sf-card--compact': compact,
-      'sf-card--parameters': Boolean($slots.parameters),
       'sf-card--association-highlighted': associationHighlighted,
     }"
     :data-row="arcade"
@@ -193,6 +189,7 @@ function emitCount(event: Event) {
     @pointerleave="emit('association-hover', false)"
     @click="onCardClick"
   >
+    <slot name="selection" />
     <template v-if="arcade">
       <span v-if="index != null || arcade === 'prepared'" class="af-index"
         :class="{ 'is-grip': rowDraggable }" :role="rowDraggable ? 'button' : undefined"
@@ -220,10 +217,10 @@ function emitCount(event: Event) {
       <span v-if="arcade === 'flow' && rowDamage" class="af-row-damage" :title="rowDamage.title" :aria-label="rowDamage.title">
         <span>{{ rowDamage.text }}</span><span>{{ rowDamage.short }}</span>
       </span>
-      <FlowCount v-if="count != null && !countReadonly" :count="count" :stagger="stagger" :label="name"
-        @count="emit('update:count', $event)" @stagger="emit('update:stagger', $event)" />
-      <span v-if="count != null && countReadonly" class="af-times">×{{ count }}</span>
-      <span v-if="arcade === 'member' && mult" class="af-times">{{ mult }}</span>
+      <FlowCount v-if="count != null" :count="count" :stagger="stagger" :label="name"
+        @count="emit('update:count', $event)" @stagger="emit('update:stagger', $event)">
+        <template v-if="$slots.group" #default><slot name="group" /></template>
+      </FlowCount>
     </template>
     <div v-else class="sf-lead">
       <span v-if="index != null" class="sf-index">{{ index }}</span>
@@ -244,9 +241,7 @@ function emitCount(event: Event) {
       <span v-if="mult" class="sf-mult" :title="mult">{{ mult }}</span>
       <template v-if="count != null">
         <span v-if="!compact" class="sf-mult-label">次数</span>
-        <span v-if="countReadonly" class="sf-count is-readonly" :title="`次数 ${count}`">{{
-          count
-        }}</span>
+        <slot v-if="$slots.group" name="group" />
         <input
           v-else
           class="sf-count"
@@ -260,7 +255,7 @@ function emitCount(event: Event) {
           @click.stop
           @input="emitCount"
         />
-        <label v-if="!countReadonly" class="sf-stagger" draggable="false" @click.stop>
+        <label class="sf-stagger" draggable="false" @click.stop>
           <input
             type="checkbox"
             :checked="stagger"
@@ -317,9 +312,6 @@ function emitCount(event: Event) {
     <div class="sf-card-actions">
       <slot name="actions" />
     </div>
-    <div v-if="$slots.parameters" class="sf-card-parameters">
-      <slot name="parameters" />
-    </div>
   </li>
 </template>
 
@@ -352,18 +344,6 @@ function emitCount(event: Event) {
 }
 .sf-card:not(.sf-card--draggable) .sf-name[role='button'] {
   cursor: pointer;
-}
-.sf-card--parameters {
-  height: auto;
-  min-height: 2.15rem;
-  flex-wrap: wrap;
-  padding-top: 0.3rem;
-  padding-bottom: 0.3rem;
-}
-.sf-card-parameters {
-  flex: 0 0 100%;
-  min-width: 0;
-  order: 1;
 }
 .sf-card--dragging {
   opacity: 0.35;
@@ -591,12 +571,6 @@ function emitCount(event: Event) {
   font: inherit;
   font-size: 0.76rem;
   font-weight: 700;
-}
-.sf-count.is-readonly {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  pointer-events: none;
 }
 .sf-stagger {
   flex: 0 0 auto;

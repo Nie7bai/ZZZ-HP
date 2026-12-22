@@ -1,6 +1,5 @@
 import { requireSkillDamageType } from '@shared/skillDefinition.js'
-import { normalizeStoredFlows } from './skillFlowVariants'
-import { allEditableSchemeSlots } from './skillFlowVariants'
+import { allEditableSchemeSlots, inspectStoredFlows, normalizeStoredFlows } from './skillFlowVariants'
 /**
  * 计算页共享 IndexedDB 存档模块（P2）
  *
@@ -410,7 +409,7 @@ function assembleDraft(
     if (slotsRecord.flowVariants !== undefined) draft.flowVariants = slotsRecord.flowVariants
     else draft.slots = slotsRecord.slots
   }
-  return draft
+  return inspectStoredFlows(draft)
 }
 
 async function readDraftRecords(tx: IDBTransaction): Promise<WorkingDraftReadResult> {
@@ -1509,7 +1508,7 @@ function commitV4IdentityBatchInTransaction(
         throw new CalculatorV4WriteRejectedError(
           'location-conflict', `位置 ${folder || '/'} / ${name} 已被占用，未写入`)
       }
-      const entry: DamageCalcHistoryEntry = { ...item.entry, id: item.schemeId, folder, name }
+      const entry: DamageCalcHistoryEntry = { ...inspectStoredFlows(item.entry), id: item.schemeId, folder, name }
       const schemeRevision = nextRevision(existing.revision)
       await putBody(tx, { id: item.schemeId, revision: schemeRevision, entry },
         folder !== existing.entry.folder || name !== existing.entry.name ? nextStoreRevision : undefined)
@@ -1539,7 +1538,7 @@ function commitV4IdentityBatchInTransaction(
       const location = { parentId: (await readTree(tx)).require(folder).id, locationRevision: nextStoreRevision }
       const record = await identity.insertNewSchemeWithIdentity(
         schemeStore,
-        { ...item.entry, id: '', folder, name },
+        { ...inspectStoredFlows(item.entry), id: '', folder, name },
         { ...insertOptions, location },
       )
       listStore.add(encodeList(buildSchemeListEntry(record.entry, record.revision), location))
@@ -1941,11 +1940,12 @@ export class CalculatorStorage {
       return records.filter((record) => record !== undefined)
     }
     const records = await this.runTransaction(['schemes'], 'readonly', read)
-    if (!records.some(storedSchemeReason)) return records
+    const inspect = (record: StoredSchemeRecord) => ({ ...record, entry: inspectStoredFlows(record.entry) })
+    if (!records.some(storedSchemeReason)) return records.map(inspect)
     return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', async (tx) => {
       const current = await read(tx)
       const isolated = await isolateDamagedStoredSchemes(tx, current)
-      return current.filter((record) => !isolated.has(record.id))
+      return current.filter((record) => !isolated.has(record.id)).map(inspect)
     })
   }
 
@@ -2000,7 +2000,7 @@ export class CalculatorStorage {
           draftRead = await readDraftRecords(tx)
           currentSchemeId = await readCurrentSchemeId(tx)
         } else if (record) {
-          scheme = record.entry
+          scheme = inspectStoredFlows(record.entry)
           schemeRevision = record.revision
         }
       }
@@ -2052,7 +2052,7 @@ export class CalculatorStorage {
       }
       const schemes: Record<string, DamageCalcHistoryEntry> = {}
       for (const record of schemeRecords) {
-        if (!isolated.has(record.id)) schemes[record.id] = record.entry
+        if (!isolated.has(record.id)) schemes[record.id] = inspectStoredFlows(record.entry)
       }
       return {
         store: { version: SCHEME_STORE_VERSION, dirs, schemes },

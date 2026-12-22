@@ -36,14 +36,17 @@ const file = (schemes, customSkills = [], skillGroups = []) => ({
 })
 const first = entry('first', 'old')
 const flow = { id: 'one', name: '主流程', kind: 'editable', slots: first.slots }
-const grouped = { id: 'two', name: '另一流程', kind: 'editable', slots: slots({ skillGroupId: group.id }) }
+const grouped = { id: 'two', name: '另一流程', kind: 'editable', slots: slots({ skillId: 'old' }) }
+grouped.slots[0].prepared.push({ id: 'unused', skillGroupId: group.id })
+grouped.slots[0].flow.push(...['a', 'b'].map(id => ({ id, count: 1, preparedId: 'p', editorGroupId: 'g' })))
 const multi = { ...first, slots: undefined, flowVariants: { activeId: 'two', variants: [flow, grouped] } }
 
 try {
   const donor = { ...file({ first }, [skill], [group]), version: 3 }
   save('a.json', donor)
   save('b.json', donor)
-  save('c.json', { ...file({ multi, missing: entry('lost', 'lost-skill') }), version: 5 })
+  save('c.json', { ...file({ multi, missing: entry('lost', 'lost-skill'),
+    retired: { ...entry('retired', ''), slots: slots({ skillGroupId: group.id }) } }), version: 5 })
   save('d.json', file({ first }, [{ ...skill, multSource: null }]))
   save('e.json', file({ conflict: entry('conflict', 'ambiguous') }))
   save('f.json', file({ first }, [skill, { ...skill, id: 'ambiguous' }]))
@@ -105,7 +108,8 @@ try {
   assert.equal(result.duplicates, 1)
   assert.equal(find('b.json').duplicateOf, 'a.json')
   assert.equal(find('c.json').failed[0].errors[0].id, 'lost-skill')
-  assert.deepEqual(find('c.json').converted[0].restored.map(x => x.id).sort(), ['group', 'old'])
+  assert.match(find('c.json').failed.find(r => r.key === 'retired').reason, /旧技能组.*自行重建.*group/)
+  assert.deepEqual(find('c.json').converted[0].restored.map(x => x.id), ['old'])
   assert.match(find('e.json').failed[0].errors[0].reason, /冲突/)
   assert.equal(find('h.json').converted.length, 1)
   assert.equal(find('h.json').failed[0].key, 'damaged')
@@ -113,16 +117,18 @@ try {
   assert.equal(find('j.json').failed.length, 1)
   assert.match(find('k.json').failed[0].errors[0].reason, /预设/)
   assert.equal(find('l.json').failed[0].errors[0].id, 'removed')
-  assert.equal(result.failed, 7, JSON.stringify(report.results))
+  assert.equal(result.failed, 8, JSON.stringify(report.results))
   const converted = JSON.parse(readFileSync(join(out, 'converted', 'c.json'), 'utf8'))
   assert.equal(converted.customSkills[0].damageType, 'pierce')
   assert.equal(converted.customSkills[0].multiplierMode, 'fixed')
   assert.equal(converted.customSkills[0].baseMult, 123)
-  assert.equal(converted.skillGroups[0].members[0].count, 2)
+  assert.equal(converted.skillGroups.length, 0)
+  assert.equal(JSON.parse(readFileSync(join(out, 'converted', 'a.json'), 'utf8')).skillGroups[0].members[0].count, 2)
   const [saved] = Object.values(converted.schemes)
   assert.equal(saved.flowVariants.activeId, 'two')
   assert.equal(saved.flowVariants.variants[1].slots[0].flow[0].count, 3)
-  assert.equal(saved.flowVariants.variants[1].slots[0].prepared[0].skillGroupId, 'group')
+  assert.equal(saved.flowVariants.variants[1].slots[0].prepared[1].skillGroupId, 'group')
+  assert.deepEqual(saved.flowVariants.variants[1].slots[0].flow.slice(1), grouped.slots[0].flow.slice(1))
   await assert.rejects(upgradeSchemeFolder({ input, out }), /EEXIST/)
   for (const [file, text] of original) assert.equal(readFileSync(join(input, file), 'utf8'), text)
   const again = await upgradeSchemeFolder({ input: join(out, 'converted'), out: join(input, 'again') })

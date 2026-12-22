@@ -95,143 +95,55 @@ async function menuAndRename() {
   }
 }
 
-const group = { id: 'group-g', source: 'custom', agentId: 'alice', name: '测试组 G', members: [] }
-const groupH = { ...group, id: 'group-h', name: '测试组 H' }
-const g = { id: 'prep-g', skillGroupId: group.id }
-const h = { id: 'prep-h', skillGroupId: groupH.id }
-const hitH = { id: 'hit-h', ownerAgentId: 'alice', preparedId: h.id, count: 1, staggerPhase: 'normal', critMode: 'expected' }
-
-async function groupDeletion() {
+async function retiredGroupSafety() {
   const storage = getDefaultCalculatorStorage()
+  const group = { id: 'group-g', source: 'custom', agentId: 'alice', name: '测试组 G', members: [] }
   await storage.initializeMigration({ data: {
-    store: { version: 4, dirs: {}, schemes: {} },
-    customSkills: [], customGroups: [group, groupH],
+    store: { version: 4, dirs: {}, schemes: {} }, customSkills: [], customGroups: [group],
   } })
   const pinia = createPinia()
   const catalog = useCalculatorBuffStore(pinia)
   await catalog.initializeLocalArchive()
-  const remove = catalog.removeCustomSkillGroupDoc
-  let pending
+  const skill = { id: 's', name: '普通招式', agentId: 'alice', source: 'preset', damageType: 'normal',
+    skillTypes: ['basic'], multiplierMode: 'fixed', baseMult: 100 }
+  catalog.presetSkills = [skill, { ...skill, id: 'private', name: '私有招式', ownerGroupId: group.id }]
+  const prep = { id: 'p', skillId: skill.id }
+  const hit = { id: 'r', preparedId: 'p', count: 1, ownerAgentId: 'alice', staggerPhase: 'normal', editorGroupId: 'g' }
   let calls = 0
-  catalog.removeCustomSkillGroupDoc = async id => {
-    calls += 1
-    await new Promise((resolve, reject) => { pending = { resolve, reject } })
-    return remove(id)
-  }
-  const archive = draftArchive('编排 A')
+  catalog.removeCustomSkillGroupDoc = async () => { calls++ }
   const view = await mountCalculatorComponent('SkillFlowSection', {
-    flowGeneration: 1, flowArchive: archive, flowEditable: true,
-    slots: [slot([g, h], [hitH]), slot([g]), slot()],
+    flowGeneration: 1, flowArchive: draftArchive('甲'), flowEditable: true,
+    slots: [slot([prep], [hit]), slot(), slot()],
     teamSlots: [{ agentId: 'alice' }, { agentId: 'bob' }, { agentId: '' }],
     agents: [{ id: 'alice', name: '角色甲' }, { id: 'bob', name: '角色乙' }],
-    usedPreparedIds: [new Set(), new Set(), new Set()],
+    usedPreparedIds: [new Set(['p']), new Set(), new Set()],
     'onUpdate:slots': slots => { view.state.slots = slots },
   }, pinia, { 'flow-variants': ({ openFlow }) => node('button', { onClick: openFlow }, '切换流程') })
-  const groupCard = id => view.all('.tab-prep .sf-card').find(el => el.textContent.includes(id)
-    && [...el.querySelectorAll('button')].some(btn => btn.textContent.trim() === '加入'))
-  const del = () => button(groupCard(group.name), 'button', '删除')
   try {
+    await click(view, '.flow-group-dissolve')
+    await click(view, '.sf-list--flow .mini-btn.danger')
     await click(view, 'button', '准备阶段')
-    for (const used of [[new Set([g.id]), new Set(), new Set()], [new Set(), new Set([g.id]), new Set()]]) {
-      await view.setProps({ usedPreparedIds: used })
-      del().click()
-      await view.settle()
-      assert.match(view.text(), /请先移除编排引用/)
-      assert.equal(calls, 0)
-    }
-    await view.setProps({ usedPreparedIds: [new Set(), new Set(), new Set()] })
-    del().click()
-    await view.settle()
-    assert.ok(document.querySelector('.scheme-confirm-ok'), document.body.textContent.slice(-310))
-    await view.setProps({ usedPreparedIds: [new Set(), new Set([g.id]), new Set()] })
-    await click(view, '.scheme-confirm-ok')
-    assert.equal(calls, 0)
-    await view.setProps({ usedPreparedIds: [new Set(), new Set(), new Set()] })
-    del().click()
-    await view.settle()
-    await click(view, '.scheme-confirm-ok')
-    assert.equal(calls, 1)
-    assert.ok(del().disabled)
-    assert.ok(button(groupCard(group.name), 'button', '加入').disabled)
-    assert.ok(!button(groupCard(groupH.name), 'button', '加入').disabled)
-    const staleLibraryAdd = button(groupCard(group.name), 'button', '加入')
+    assert.doesNotMatch(view.text(), /测试组 G|私有招式|新建技能组/)
+    assert.match(view.text(), /普通招式/)
+    await click(view, '.af-prepared .sf-card .danger')
+    assert.match(view.text(), /仍被流程引用/)
+    assert.equal(view.state.slots[0].prepared.length, 1)
     await click(view, 'button', '切换流程')
-    const groupPrepCard = view.all('.sf-card').find(el => el.textContent.includes(group.name)
-      && [...el.querySelectorAll('button')].some(btn => btn.textContent.trim() === '加入流程'))
-    const stalePreparedAddFlow = button(groupPrepCard, 'button', '加入流程')
-    assert.ok(stalePreparedAddFlow.disabled)
-    await view.setProps({ flowGeneration: 2, slots: [slot([g, h], [{ ...hitH, count: 4 }]), slot([g]), slot()] })
-    pending.resolve()
-    for (let i = 0; i < 30 && catalog.findSkillGroup(group.id); i++) await view.settle()
+    await click(view, 'button', '加入流程')
+    const stale = button(view.host, 'button', '再加一条')
+    const next = [slot([{ ...prep, id: 'other' }], [{ ...hit, preparedId: 'other', count: 4 }]), slot(), slot()]
+    await view.setProps({ flowGeneration: 2, slots: next })
+    stale.click()
     await view.settle()
-    assert.equal(catalog.findSkillGroup(group.id), null)
-    assert.equal(calls, 1)
-    assert.deepEqual(view.state.slots.map(s => s.prepared.map(x => x.id)), [[h.id], [], []])
+    assert.equal(view.state.slots[0].flow.length, 1)
     assert.equal(view.state.slots[0].flow[0].count, 4)
-    // 已删除组的旧准备项与旧编排行仍可见，但不能继续新增引用
-    const preparedIdsBeforeStaleClick = view.state.slots[0].prepared.map(item => item.id)
-    staleLibraryAdd.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    stalePreparedAddFlow.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await view.settle()
-    assert.deepEqual(view.state.slots[0].prepared.map(item => item.id), preparedIdsBeforeStaleClick)
-    assert.equal(view.state.slots[0].flow.length, 1)
-    const missingSlots = [slot([g, h], [{ ...hitH, id: 'hit-missing', preparedId: g.id, count: 2 }]), slot(), slot()]
-    await view.setProps({ slots: missingSlots })
-    assert.match(view.text(), /技能组已删除/)
-    const missingFlowCard = view.all('.sf-list--flow .sf-card').find(el => el.textContent.includes('技能组已删除'))
-    assert.ok(missingFlowCard)
-    const countInput = missingFlowCard.querySelector('input.sf-count')
-    assert.ok(countInput)
-    countInput.value = '3'
-    countInput.dispatchEvent(new Event('input', { bubbles: true }))
-    await view.settle()
-    assert.equal(view.state.slots[0].flow[0].count, 3)
-    const missingPrepCard = view.all('.sf-list .sf-card').find(el => el.textContent.includes('技能组已删除')
-      && [...el.querySelectorAll('button')].some(btn => btn.textContent.trim() === '再加一条'))
-    assert.ok(missingPrepCard)
-    const missingAddFlow = button(missingPrepCard, 'button', '再加一条')
-    assert.ok(missingAddFlow.disabled)
-    missingAddFlow.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await view.settle()
-    assert.equal(view.state.slots[0].prepared.length, 2)
-    assert.equal(view.state.slots[0].flow.length, 1)
-    button(missingFlowCard, 'button', '移除').click()
-    await view.settle()
-    assert.equal(view.state.slots[0].flow.length, 0)
-    await click(view, 'button', '准备阶段')
-    button(groupCard(groupH.name), 'button', '加入').click()
-    await view.settle()
-    assert.equal(view.state.slots[0].prepared.length, 3)
-    const invalidPrepCard = view.all('.tab-prep .sf-card').find(el => el.textContent.includes('技能组已删除'))
-    assert.ok(invalidPrepCard)
-    button(invalidPrepCard, 'button', '移除').click()
-    await view.settle()
-    assert.deepEqual(view.state.slots[0].prepared.map(item => item.skillGroupId), [groupH.id, groupH.id])
-    await catalog.upsertCustomSkillGroupDoc(group)
-    await click(view, 'button', '准备阶段')
-    await view.setProps({ slots: [slot([g, h]), slot(), slot()] })
-    del().click()
-    await view.settle()
-    await click(view, '.scheme-confirm-ok')
-    pending.reject(new Error('测试目录写入失败'))
-    await view.settle()
-    assert.match(view.text(), /测试目录写入失败/)
+    assert.equal(calls, 0)
     assert.ok(catalog.findSkillGroup(group.id))
-    assert.equal(view.state.slots[0].prepared[0].id, g.id)
-    assert.ok(!del().disabled)
-    del().click()
-    await view.settle()
-    await click(view, '.scheme-confirm-ok')
-    const newSlots = [slot([g], [hitH]), slot(), slot()]
-    await view.setProps({ flowArchive: draftArchive('另一份方案'), flowGeneration: 3, slots: newSlots })
-    pending.resolve()
-    for (let i = 0; i < 30 && catalog.findSkillGroup(group.id); i++) await view.settle()
-    await view.settle()
-    assert.equal(catalog.findSkillGroup(group.id), null)
-    assert.deepEqual(view.state.slots, newSlots)
-    assert.equal(calls, 3)
+    assert.equal(catalog.findSkill('private').ownerGroupId, group.id)
+    assert.ok(!catalog.skillsForAgent('alice').some(item => item.id === 'private'))
+    assert.ok(catalog.skillsSelectableForGroup('alice', group.id).some(item => item.id === 'private'))
+    assert.equal((await storage.readCustomSkillsAndGroups()).customGroups[0].id, group.id)
   } finally {
-    pending?.resolve()
     view.unmount()
     disposePinia(pinia)
     storage.close()
@@ -240,8 +152,8 @@ async function groupDeletion() {
 
 try {
   await menuAndRename()
-  await groupDeletion()
-  console.log('多流程真实组件：菜单、改名、删除中的交错操作通过')
+  await retiredGroupSafety()
+  console.log('多流程真实组件：菜单、改名、删除、组库保护与跨流程引用通过')
 } finally {
   await disposeStatsDomHarness()
 }

@@ -67,7 +67,7 @@ import {
   buildPanelSourceValuesBySlotMap,
   invalidateBuffCatalogCache,
 } from '../src/utils/panelBuffCalc.ts'
-import { makeCtx, makeHits, makePenRateFixture } from './_affixOptimizerFixture.mjs'
+import { makeCtx, makeHits, makePenRateFixture, readPenRateFixture, makeSchemeFixture } from './_affixOptimizerFixture.mjs'
 
 let failed = 0
 let passed = 0
@@ -1972,7 +1972,16 @@ console.log('\n[防御交叉] 24+8、固穿重测、初始门槛、B 截顶、�
       `${Math.round(sharedBudget.workUsed)} = ${price} × ${sharedBudget.engineCalls}`)
   }
 
+  const legacy = readPenRateFixture()
+  let rejectedReason = ''
+  try {
+    makeSchemeFixture(legacy.pack, legacy.scheme, 'atk')
+  } catch (error) {
+    rejectedReason = error.message
+  }
+  check('旧出招组不可用时不对剩余普通行求解', /旧技能组.*自行重建.*sg-yeshunguang/.test(rejectedReason), rejectedReason)
   const { fixtureCtx, flow } = makePenRateFixture()
+  check('普通流程的十四行全部参与词条求解', flow.hits.length === 14 && flow.hits.every((hit, i) => hit.id === 'pen-' + i))
   clearAffixEvalCache()
   const fixtureT0 = Date.now()
   const fixtureSolved = solveOptimalAffixAllocation({

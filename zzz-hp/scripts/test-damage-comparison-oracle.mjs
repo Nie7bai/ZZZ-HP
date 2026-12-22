@@ -50,7 +50,7 @@ const context = eventRuntimeInput(fixture, { contextInput: {
   skillTalentLevelsByAgent: { owner: { basic: 8 }, power: { basic: 7 } },
 } }).contextInput
 const comparison = {
-  context, skills: { [fixture.skill.id]: fixture.skill }, skillGroups: {},
+  context, skills: { [fixture.skill.id]: fixture.skill },
   panelSources: { owner: { active: 'imported', importedPanel: fixture.panels.owner } },
   flows: [
     { id: 'a', name: '测试流程 A', slots: makeSlots(flowA) },
@@ -58,20 +58,25 @@ const comparison = {
     { id: 'bad', name: '坏流程', slots: makeSlots([{ ...flowA[0], preparedId: 'absent' }]) },
   ],
 }
-// 固定对比必须从页面引用找到招式与组，不能预填已解析的字典掩盖查找失败。
+// 固定对比从普通准备项捕获定义。旧准备项即使同号定义存在仍不可用。
 for (const reference of [{ skillId: ' event-skill ' }, { skillGroupId: ' group ' }]) {
-  const group = { id: 'group', members: [{ order: 1, skillId: fixture.skill.id, count: 1 }] }
   const lookup = {
     findSkill: id => id === fixture.skill.id ? fixture.skill : null,
-    findSkillGroup: id => id === group.id ? group : null,
+    findSkillGroup: () => assert.fail('固定比较不得访问旧组定义'),
   }
   const slots = [{ prepared: [{ id: 'shared', skillSource: 'preset', ...reference }], flow: flowA }]
   const flows = [{ id: 'a', name: 'A', slots }]
   const { hits } = resolveFlow({ slots, teamSlots: context.teamSlots, ...lookup })
-  assert.equal(hits.length, 1)
   const captured = captureComparisonSkills(flows, lookup)
-  const result = calculateFixedDamageComparisonRow({ ...comparison, ...captured, flows }, 0,
+  const calculate = () => calculateFixedDamageComparisonRow({ ...comparison, ...captured, flows }, 0,
     { id: 'test', rank: 0, comparisonMode: 'rank', wengineId: 'none', refine: 1, flowId: 'a' })
+  if (reference.skillGroupId) {
+    assert.deepEqual(hits, [])
+    assert.throws(calculate, /旧技能组.*自行重建.*group/)
+    continue
+  }
+  assert.equal(hits.length, 1)
+  const result = calculate()
   assert.equal(result.analysis.lines[0].total, oracle[0][0].total)
   assert.equal(result.detail(hits[0].id).evaluation.total, oracle[0][0].total)
 }

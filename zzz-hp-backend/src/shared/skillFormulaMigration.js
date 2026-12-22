@@ -1,5 +1,5 @@
 import { normalizeFlowVariantArchive, normalizeLegacyFlowSlots, normalizeSlotSkillReferences,
-  normalizeGroupSkillReferences, referencedSchemeDependencies, definitionId } from './skillFlowArchive.js'
+  invalidFlowOption, referencedSchemeDependencies } from './skillFlowArchive.js'
 import { defaultDirectSkillType, isSkillDamageType } from './skillDefinition.js'
 
 /** 仅供旧文件、离线切换和浏览器版本升级。运行时不按职业推导。 */
@@ -18,17 +18,12 @@ export function createLegacyFlowFormulaCheck({
   customSkills, skillGroups, converted, invalid = new Map(), professions, originals = { customSkills, skillGroups },
 }) {
   const checkFormulas = converted.size > 0 || invalid.size > 0
-  const members = new Map()
-  for (const group of normalizeGroupSkillReferences(Array.isArray(skillGroups) ? skillGroups : [])) {
-    const id = definitionId(group?.id)
-    if (id && Array.isArray(group.members)) members.set(id, group.members.map(item => item?.skillId))
-  }
-  return (entry, label, groupIssue = (_id) => '') => {
+  return (entry, label) => {
     if (entry.flowVariants === undefined && entry.slots == null) return entry
     const legacy = entry.flowVariants === undefined
     const source = legacy ? normalizeLegacyFlowSlots(entry.slots) : normalizeFlowVariantArchive(entry.flowVariants)
     // 旧单流程允许缺省字段。无需核对旧公式时，保持原先的容错与原文，交给单流程读取端处理。
-    if (legacy && !checkFormulas && source.variants[0].kind === 'isolated') return entry
+    if (legacy && !checkFormulas && source.variants[0].kind === 'isolated' && !invalidFlowOption(entry.slots)) return entry
     let changed = false
     const variants = source.variants.map((variant, index) => {
       if (variant.kind === 'isolated') {
@@ -38,31 +33,19 @@ export function createLegacyFlowFormulaCheck({
       }
       const slots = normalizeSlotSkillReferences(variant.slots)
       const reasons = []
-      // 先隔离损坏的流程，再检查可编辑流程。缺少组定义时无法验证旧公式，不能等补组后静默套用。
-      const checkedGroups = new Set()
+      // 旧组实际出招已在原档识别时隔离。公式检查只核对普通行。
       slots.forEach((slot, index) => {
         const prepared = new Map((slot.prepared ?? []).map(item => [item.id, item]))
         const events = slot.flow ?? []
         events.forEach((row, line) => {
           const prep = prepared.get(row.preparedId)
-          if (!prep) return
-          const groupId = prep.skillGroupId
-          if (groupId && !checkedGroups.has(groupId)) {
-            checkedGroups.add(groupId)
-            const issue = groupIssue(groupId)
-            if (issue) reasons.push(issue)
-            else if (checkFormulas && !members.has(groupId)) reasons.push('请同时提供技能组 ' + groupId + ' 以核对旧招式公式')
-          }
-          if (!checkFormulas) return
+          if (!checkFormulas || !prep?.skillId) return
           const profession = professions.get(entry.teamSlots?.[index]?.agentId || row.ownerAgentId)
-          const ids = prep.skillGroupId ? members.get(prep.skillGroupId) ?? [] : [prep.skillId]
-          ids.forEach((id, member) => {
-            if (!id) return
-            const conflict = profession && converted.has(id) && converted.get(id) !== defaultDirectSkillType(profession)
-            if (invalid.has(id) || conflict) reasons.push(
-              label + ' / ' + variant.name + ' 槽' + (index + 1) + ' 行' + (line + 1) + ' 成员' + (member + 1) + ' ' +
-              (invalid.get(id) ?? id + ' 跨持有者公式冲突'))
-          })
+          const id = prep.skillId
+          const conflict = profession && converted.has(id) && converted.get(id) !== defaultDirectSkillType(profession)
+          if (invalid.has(id) || conflict) reasons.push(
+            label + ' / ' + variant.name + ' 槽' + (index + 1) + ' 行' + (line + 1) + ' 成员1 ' +
+            (invalid.get(id) ?? id + ' 跨持有者公式冲突'))
         })
       })
       if (!reasons.length) {

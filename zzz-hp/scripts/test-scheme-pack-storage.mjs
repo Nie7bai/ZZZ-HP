@@ -439,9 +439,10 @@ console.log('[3] 合并导入：保留草稿/未选数据，换号重映射且�
   check('同 ID 不同内容组换号', Boolean(remappedGroupId))
   const mergedEntry = byPath(afterFirst, 's:/外来')
   check(
-    '准备行与组引用跟随换号',
+    '普通准备行和库中组成员跟随换号，未用旧组原编号不变',
     mergedEntry?.slots?.[0]?.prepared?.[0]?.skillId === remappedSkillId &&
-      mergedEntry?.slots?.[0]?.prepared?.[1]?.skillGroupId === remappedGroupId,
+      mergedEntry?.slots?.[0]?.prepared?.[1]?.skillGroupId === 'g-dup' &&
+      afterFirst.customGroups.find(item => item.id === remappedGroupId).members[0].skillId === remappedSkillId,
     JSON.stringify(mergedEntry?.slots?.[0]?.prepared),
   )
   check('本机草稿保留', afterFirst.draft?.slots?.[0]?.flow?.[0]?.id === 'draft-flow')
@@ -612,7 +613,8 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
         slots: [
           {
             prepared: [
-              { id: 'pa', skillId: 'custom-a', skillSource: 'custom', skillGroupId: 'group-a', extraMods: { dmgBonus: 12 } },
+              { id: 'pa', skillId: 'custom-a', skillSource: 'custom', extraMods: { dmgBonus: 12 } },
+              { id: 'old', skillGroupId: 'group-a', skillSource: 'custom' },
             ],
             flow: [
               {
@@ -840,7 +842,7 @@ console.log('[9] 同名预设：由重映射后的实际匹配决定选中项')
   check('同名首次复制且依赖各换号一次', first.errors.length === 0 && first.loadedId !== localId &&
     first.remappedSkills === 1 && first.remappedGroups === 1 &&
     copy?.slots?.[0]?.prepared?.[0]?.skillId === remappedSkill?.id &&
-    copy?.slots?.[0]?.prepared?.[1]?.skillGroupId === remappedGroup?.id)
+    copy?.slots?.[0]?.prepared?.[1]?.skillGroupId === 'same-group' && remappedGroup?.members[0].skillId === remappedSkill?.id)
   const second = await useSharedSchemeIntoStorage(preset, { storage })
   const afterSecond = await storage.readFullSnapshot()
   check('同名第二次仍选中正确副本且不重复复制', second.errors.length === 0 && second.reusedExisting &&

@@ -13,6 +13,7 @@
  */
 import {
   buildFlowBuffTableColumns,
+  buildFlowBuffTableRows,
   buildFlowBuffTableStates,
   flowBuffColumnBulkState,
   flowBuffColumnMatchesName,
@@ -179,14 +180,12 @@ check(
 )
 
 console.log('')
-console.log('--- 单元格三态：成员覆盖与整行覆盖的关系 ---')
+console.log('--- 单元格三态：同组不同出招互不影响 ---')
 {
   const effect = { id: 'e1', stat: 'dmgBonus', value: 10, applyTarget: 'team' }
   const column = { key: 'e1', blockKey: 'blk', label: '增益', beneficiarySlots: [0, 1] }
-  const rows = [
-    { key: 'f1', entryId: 'f1', label: '组', kind: 'group' },
-    { key: 'f1#0:s1', entryId: 'f1', label: '段1', kind: 'member', memberKey: '0:s1', skillId: 's1' },
-  ]
+  const flow = ['f1', 'f1#0:s1'].map(id => ({ id, preparedId: 'p1', editorGroupId: 'g', count: 1 }))
+  const rows = buildFlowBuffTableRows({ flow, preparedName: () => '同名' })
   const base = {
     rows,
     columns: [column],
@@ -207,54 +206,21 @@ console.log('--- 单元格三态：成员覆盖与整行覆盖的关系 ---')
     beneficiarySlotsOf: () => [0, 1],
   }
 
-  const rowOff = buildFlowBuffTableStates({
-    ...base,
-    flow: [{ id: 'f1', ownerAgentId: 'a0', preparedId: 'p1', count: 1, staggerPhase: 'normal', critMode: 'expected', buffOverrides: { disabledEffectIds: ['e1'] } }],
-  })
-  check('整行关掉：整行 on→off，成员行继承 → na（不可点）',
-    rowOff['f1|e1'] === 'off' && rowOff['f1#0:s1|e1'] === 'na',
-    JSON.stringify(rowOff))
-
-  // 2026-10-09 用户口径 B：成员例外**合并**（只叠加、不接管）——
-  // 以前"成员有自己覆盖 → 整组的关闭全失效"，于是"整组关了某条 + 这一段只改了层数"
-  // 会把那条增益放回来。现在成员行只能加、不能翻案。
-  const memberOwnNumeric = buildFlowBuffTableStates({
-    ...base,
-    flow: [{
-      id: 'f1', ownerAgentId: 'a0', preparedId: 'p1', count: 1, staggerPhase: 'normal', critMode: 'expected',
-      buffOverrides: { disabledEffectIds: ['e1'] },
-      memberOverrides: [{
-        memberKey: '0:s1',
-        skillId: 's1',
-        buffOverrides: { disabledEffectIds: ['e9'], stacksByEffectId: { e1: 3 } },
-      }],
-    }],
-  })
-  check('成员有自己覆盖（含层数）：整组关掉的这条仍是 na（不因"有例外"就放回来）',
-    memberOwnNumeric['f1#0:s1|e1'] === 'na',
-    JSON.stringify(memberOwnNumeric))
-
-  const memberOwnDisabledOther = buildFlowBuffTableStates({
-    ...base,
-    flow: [{
-      id: 'f1', ownerAgentId: 'a0', preparedId: 'p1', count: 1, staggerPhase: 'normal', critMode: 'expected',
-      memberOverrides: [{ memberKey: '0:s1', skillId: 's1', buffOverrides: { disabledEffectIds: ['e9'] } }],
-    }],
-  })
-  check('成员关的是别的条 → 这一条照旧 on（合并只看交集/并集，不互相牵连）',
-    memberOwnDisabledOther['f1#0:s1|e1'] === 'on',
-    JSON.stringify(memberOwnDisabledOther))
-
-  const memberOff = buildFlowBuffTableStates({
-    ...base,
-    flow: [{
-      id: 'f1', ownerAgentId: 'a0', preparedId: 'p1', count: 1, staggerPhase: 'normal', critMode: 'expected',
-      memberOverrides: [{ memberKey: '0:s1', skillId: 's1', buffOverrides: { disabledEffectIds: ['e1'] } }],
-    }],
-  })
-  check('成员自己关掉：成员行 off',
-    memberOff['f1#0:s1|e1'] === 'off',
-    JSON.stringify(memberOff))
+  function states(first, second, extras = {}) {
+    return buildFlowBuffTableStates({ ...base, ...extras,
+      flow: [{ ...flow[0], buffOverrides: first }, { ...flow[1], buffOverrides: second }] })
+  }
+  const off = { disabledEffectIds: ['e1'] }
+  const rowOff = states(off, null)
+  check('第一行关闭不锁定第二行', rowOff['f1|e1'] === 'off' && rowOff['f1#0:s1|e1'] === 'on')
+  const numeric = states(off, { stacksByEffectId: { e1: 2 } })
+  check('第二行单独改层数不影响第一行禁用', numeric['f1|e1'] === 'off' && numeric['f1#0:s1|e1'] === 'on')
+  const other = states(null, { disabledEffectIds: ['e9'] })
+  check('关闭其它效果不影响当前效果', other['f1#0:s1|e1'] === 'on')
+  const own = states(null, off)
+  check('第二行关闭不改变第一行', own['f1#0:s1|e1'] === 'off' && own['f1|e1'] === 'on')
+  const locked = states(null, null, { beneficiarySlotsOf: () => [2] })
+  check('受益者不匹配仍不可点击', locked['f1#0:s1|e1'] === 'na')
 }
 
 console.log('')

@@ -10,7 +10,7 @@ import { isDirectSkillType, isSkillDamageType } from '@shared/skillDefinition.js
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 import type { SchemeSlot } from '@/types/damageCalcHistory'
 import type { ResolvedHit } from '@/utils/resolvedHit'
-import { hitBelongsToFlowEntry } from '@/utils/skillGroup'
+import { sumHitDamagesForEntry } from '@/utils/skillGroup'
 
 /** 颜色按类型固定，个人/全队、饼图/堆叠图共用，不按出现顺序分配。 */
 const DAMAGE_TYPE_COLORS: Record<BuffDamageType, string> = {
@@ -219,35 +219,29 @@ export function buildSkillFlowDamageAnalysis(input: {
     lines: [],
     uncomputedCount: 0,
   }))
-  const entries = slots.flatMap((slot) =>
-    (input.slots?.[slot.slotIndex]?.flow ?? []).map((entry, flowEntryIndex) => ({
-      slot,
-      entryId: entry.id,
-      flowEntryIndex,
-    })),
-  )
-  const seen = new Set<string>()
-  for (const hit of input.hits ?? []) {
-    if (seen.has(hit.id)) continue
-    seen.add(hit.id)
-    const entry = entries.find((item) => hitBelongsToFlowEntry(hit.id, item.entryId))
-    if (!entry) continue
-    const total = input.hitDamages?.[hit.id]
-    if (total == null || !Number.isFinite(total) || total < 0) {
-      entry.slot.uncomputedCount += 1
-      continue
+  const hits = new Map((input.hits ?? []).map(hit => [hit.id, hit]))
+  for (const slot of slots) {
+    const flow = input.slots?.[slot.slotIndex]?.flow ?? []
+    for (const [flowEntryIndex, entry] of flow.entries()) {
+      const hit = hits.get(entry.id)
+      const total = sumHitDamagesForEntry(input.hitDamages, entry.id)
+      if (!hit || total == null) {
+        if (!hit || hit.count > 0) slot.uncomputedCount++
+        continue
+      }
+      if (hit.count <= 0) continue
+      hits.delete(entry.id)
+      slot.lines.push({
+        hit,
+        slotIndex: slot.slotIndex,
+        flowEntryId: entry.id,
+        flowEntryIndex,
+        total,
+        perHit: total / hit.count,
+        damageType: hit.damageKind === 'direct' ? hit.directSubKind : hit.anomalySubKind,
+      })
+      slot.total += total
     }
-    const damageType = hit.damageKind === 'direct' ? hit.directSubKind : hit.anomalySubKind
-    entry.slot.lines.push({
-      hit,
-      slotIndex: entry.slot.slotIndex,
-      flowEntryId: entry.entryId,
-      flowEntryIndex: entry.flowEntryIndex,
-      total,
-      perHit: hit.count > 0 ? total / hit.count : 0,
-      damageType,
-    })
-    entry.slot.total += total
   }
   return {
     total: slots.reduce((sum, slot) => sum + slot.total, 0),
@@ -301,7 +295,7 @@ export function skillFlowDamageSlices(
     .filter((slice) => slice.total > 0)
 }
 
-/** 同槽位同招式 id 合并；不同状态、技能组成员与提供者拆段仍留在 lines 里。 */
+/** 同槽位同招式 id 合并，不同出招仍逐行保留在 lines 里。 */
 export function skillFlowSkillContributions(
   analysis: SkillFlowDamageAnalysis,
   slotIndex: number | null,
