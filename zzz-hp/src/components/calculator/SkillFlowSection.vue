@@ -96,7 +96,7 @@ import type { AgentPanelSourceKind } from '@/types/damageCalcHistory'
 import { AGENT_PANEL_SOURCE_LABELS, AGENT_PANEL_SOURCE_ORDER } from '@/utils/agentPanelSources'
 import type { SkillFlowDisplayOption } from '@/utils/skillFlowPanelSource'
 import {
-  resolveBuffSelectionForSlot,
+  enabledFlowEffectIds,
   getBuffEffectStacks,
   type CollectedEffect,
   type ConvertResolveInputs,
@@ -105,7 +105,6 @@ import {
 import type { FlowBuffOverride } from '@/types/damageCalcHistory'
 import SkillBuffOverrideModal from '@/components/calculator/SkillBuffOverrideModal.vue'
 import FlowBuffTableModal from '@/components/calculator/FlowBuffTableModal.vue'
-import { isEffectEnabled } from '@/utils/buffEffect'
 import { editFlowBuffRange, type FlowBuffBoard } from '@/utils/flowBuffEditing'
 import {
   buildFlowBuffTableColumns,
@@ -274,13 +273,15 @@ const flowBuffRowBeneficiarySlots = computed(() =>
   resolveRowBeneficiarySlots({ hits: props.hits ?? [], teamSlots: props.teamSlots }),
 )
 
+const enabledEffects = computed(() =>
+  enabledFlowEffectIds(props.buffEffects ?? [], props.multiBuffSelection, activeSlotIndex.value),
+)
 const flowBuffTableStates = computed(() =>
   buildFlowBuffTableStates({
     rows: flowBuffTableRows.value,
     columns: flowBuffTableColumns.value,
-    items: props.buffEffects ?? [],
     flow: currentSlot.value?.flow ?? [],
-    selection: resolveBuffSelectionForSlot(props.multiBuffSelection ?? null, activeSlotIndex.value),
+    enabled: enabledEffects.value,
     beneficiarySlotsOf: (rowKey) =>
       flowBuffRowBeneficiarySlots.value.get(rowKey) ?? [activeSlotIndex.value],
   }),
@@ -1761,13 +1762,12 @@ onMounted(() => window.addEventListener('keydown', onModalKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onModalKeydown))
 
 const flowBoard = computed<FlowBuffBoard>(() => {
-  const selection = resolveBuffSelectionForSlot(props.multiBuffSelection ?? null, activeSlotIndex.value)
   const entries = new Map(currentSlot.value.flow.map(entry => [entry.id, entry]))
   const items = props.buffEffects ?? []
   return {
     rows: flowBuffTableRows.value, columns: flowBuffTableColumns.value, states: flowBuffTableStates.value,
     entries, effects: new Map(items.map(item => [item.effect.id, item])),
-    enabled: new Set(items.filter(item => isEffectEnabled(item.effect, selection)).map(item => item.effect.id)),
+    enabled: enabledEffects.value,
     editable: props.flowEditable !== false && !props.flowSwitching,
     cellText: flowBuffCellText, cellNote: flowBuffCellNote,
     parameters(row, effectId) {

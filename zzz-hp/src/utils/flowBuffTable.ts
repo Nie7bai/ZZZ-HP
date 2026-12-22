@@ -15,12 +15,11 @@
  */
 import { recipientSlot, type RecipientSelection } from '@/utils/singleBuffRecipient'
 import type { FlowBuffOverride, FlowEntry } from '@/types/damageCalcHistory'
-import { isEffectEnabled, formatBuffEffectResultText } from '@/utils/buffEffect'
+import { formatBuffEffectResultText } from '@/utils/buffEffect'
 import {
   blockKeyOfCollected,
   getBuffEffectStacks,
   resolveCollectedEffectSourceSlot,
-  type BuffSelectionState,
   type CollectedEffect,
 } from '@/utils/panelBuffCalc'
 import { BUFF_STAT_FIELDS, buffStatFieldLabel } from '@/utils/calculatorUi'
@@ -489,15 +488,11 @@ export function resolveRowBeneficiarySlots(input: {
 export function buildFlowBuffTableStates(input: {
   rows: FlowBuffTableRow[]
   columns: FlowBuffTableColumn[]
-  items: CollectedEffect[] | null | undefined
   flow: FlowEntry[]
-  selection: BuffSelectionState | null | undefined
+  enabled: ReadonlySet<string>
   /** 每一行的受益者槽位集合（持有者 / 强度提供者 / 触发者），按**行键**取 */
   beneficiarySlotsOf: (rowKey: string) => number[]
 }): Record<string, FlowBuffCellState> {
-  const itemByEffectId = new Map<string, CollectedEffect>()
-  for (const item of input.items ?? []) itemByEffectId.set(item.effect.id, item)
-
   const entryById = new Map(input.flow.map((entry) => [entry.id, entry]))
   const out: Record<string, FlowBuffCellState> = {}
   for (const row of input.rows) {
@@ -506,8 +501,7 @@ export function buildFlowBuffTableStates(input: {
     const beneficiaries = input.beneficiarySlotsOf(row.key)
     for (const column of input.columns) {
       const cellKey = `${row.key}|${column.key}`
-      const item = itemByEffectId.get(column.key)
-      if (!item || !isEffectEnabled(item.effect, input.selection ?? null)) {
+      if (!input.enabled.has(column.key)) {
         out[cellKey] = 'na'
         continue
       }

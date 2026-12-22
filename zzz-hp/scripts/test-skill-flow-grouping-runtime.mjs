@@ -121,7 +121,7 @@ for (const mode of ['ordinary', 'extra-team']) {
   const board = { rows, columns, editable: true, entries: new Map(repeated.map(row => [row.id, row])),
     effects: new Map(f.items.map(item => [item.effect.id, item])) }
   function change(ids, effect, action) {
-    board.states = buildFlowBuffTableStates({ rows, columns, items: f.items, flow: [...board.entries.values()],
+    board.states = buildFlowBuffTableStates({ rows, columns, enabled: new Set(board.effects.keys()), flow: [...board.entries.values()],
       beneficiarySlotsOf: () => [0] })
     const edits = editFlowBuffRange(board, ids, effect, action)
     assert.deepEqual([...edits.keys()], ids)

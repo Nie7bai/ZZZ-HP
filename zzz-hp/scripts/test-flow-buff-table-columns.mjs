@@ -202,7 +202,7 @@ console.log('--- 单元格三态：同组不同出招互不影响 ---')
         providerSlot: 0,
       },
     ],
-    selection: null,
+    enabled: new Set(['e1']),
     beneficiarySlotsOf: () => [0, 1],
   }
 

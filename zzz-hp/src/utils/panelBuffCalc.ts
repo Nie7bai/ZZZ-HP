@@ -2271,6 +2271,22 @@ export function resolveCollectedEffectSourceSlot(item: CollectedEffect): number 
   return parseSourceKeySlotIndex(item.sourceKey)
 }
 
+/** 一张流程表可同时出现出手者、强度提供者和触发者的自身效果。 */
+export function enabledFlowEffectIds(
+  items: readonly CollectedEffect[],
+  multi: MultiSlotBuffSelection | null | undefined,
+  activeSlot: number,
+): Set<string> {
+  const enabled = new Set<string>()
+  const selections = new Map<number, BuffSelectionState | null>()
+  for (const item of items) {
+    const slot = resolveCollectedEffectSourceSlot(item) ?? item.providerSlot ?? activeSlot
+    if (!selections.has(slot)) selections.set(slot, resolveBuffSelectionForSlot(multi, slot))
+    if (isEffectEnabled(item.effect, selections.get(slot))) enabled.add(item.effect.id)
+  }
+  return enabled
+}
+
 /**
  * 局内 Buff 选择器只列普通增益（Spec §4.3 第 3 项、§5.1 第 6 项）：
  * 额外 Buff 由自己的模块管理，不进选择器列表（流程表仍按同一收集走）。
