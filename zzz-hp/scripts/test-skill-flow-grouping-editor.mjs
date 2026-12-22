@@ -349,6 +349,18 @@ try {
       assert.ok(rows()[1].editorGroupId && rows()[1].editorGroupId === rows()[2].editorGroupId)
       assert.equal(rows()[3].editorGroupId, 'g')
     })
+    await test('旧行沿用历史失衡口径，单行编辑和组栏能看出差异 ' + arcade, async () => {
+      const { normalizeLegacyFlowSlots } = await import('@/utils/skillFlowVariants')
+      const original = [row('A'), row('B')]
+      delete original[0].staggerPhase
+      await mount(normalizeLegacyFlowSlots(slotsFor(original)).variants[0].slots, arcade)
+      await select(0, 1)
+      await create()
+      assert.ok(mixed('staggerPhase'))
+      assert.deepEqual(hits().map(h => h.staggerPhase), ['stagger', 'normal'])
+      await set(field('staggerPhase'), 'normal')
+      assert.deepEqual(hits().map(h => h.staggerPhase), ['normal', 'normal'])
+    })
   }
 } finally {
   view?.unmount()

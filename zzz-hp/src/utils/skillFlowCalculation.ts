@@ -51,7 +51,8 @@ export function evaluateFlowHitMaps(runtime: BuffCalculationRuntime | undefined,
     map[hit.id] = evaluated.total
     results[hit.id] = evaluated.result
   }
-  return { map, results }
+  // 结果整批替换。避免 Vue 深层代理拦截与其内部属性同名的合法行号。
+  return { map: Object.freeze(map), results: Object.freeze(results) }
 }
 
 /** 同一份捕获输入同时决定身份与求值；组件只消费本运行期，不再另配 key/context。 */

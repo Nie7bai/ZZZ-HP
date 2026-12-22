@@ -51,6 +51,7 @@ import {
   getHitSkipReason,
   newLocalId,
   resolveFlowEntryCount,
+  resolveFlowStaggerPhase,
   resolvePreparedSkill,
   skillNeedsDualAgents,
   summarizeFlowHit,
@@ -1941,7 +1942,7 @@ const references = computed(() => {
   for (const { preparedId } of currentSlot.value.flow) counts.set(preparedId, (counts.get(preparedId) ?? 0) + 1)
   return counts
 })
-const staggered = computed(() => currentSlot.value.flow.filter(item => item.staggerPhase === 'stagger').length)
+const staggered = computed(() => currentSlot.value.flow.filter(item => resolveFlowStaggerPhase(item) === 'stagger').length)
 
 // 与统计页共用已结算的正式流程，排除准备区的预览值。
 const flowAnalysis = computed(() => buildSkillFlowDamageAnalysis({
@@ -2664,7 +2665,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     :pop-mult-source="flowSkill(entry) ? skillMultSourceText(flowSkill(entry)!, hitCalcResults?.[id]) : undefined"
                     :warn="flowSkill(entry) ? anomalyTriggerMultHint(flowSkill(entry)!, entry.triggerAgentId || flowPrepared(entry)?.triggerAgentId) : null"
                     :count="entry.count"
-                    :stagger="entry.staggerPhase === 'stagger'"
+                    :stagger="resolveFlowStaggerPhase(entry) === 'stagger'"
                     :dtype="flowSkill(entry) ? damageTypeLabel(flowSkill(entry)!.damageType) : ''"
                     :dtype-kind="flowSkill(entry) ? dtypeKind(flowSkill(entry)!.damageType) : 'direct'"
                     :agent-pair="

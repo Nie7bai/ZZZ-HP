@@ -272,6 +272,11 @@ function resolveDirectSubKind(skill: Skill): 'normal' | 'pierce' | 'sharpen' {
   return 'normal'
 }
 
+/** 旧行缺省时沿用原有伤害公式的失衡期。新建行显式写入常态。 */
+export function resolveFlowStaggerPhase(entry: FlowEntry): StaggerPhase {
+  return entry.staggerPhase ?? 'stagger'
+}
+
 export function resolvePreparedSkill(prepared: PreparedSkill, findSkill: ResolveFlowOptions['findSkill']): Skill | null {
   if (isLegacyGroupPreparation(prepared)) return null
   const id = skillReferenceId(prepared.skillId)
@@ -309,7 +314,7 @@ function resolveOne(
     anomalyPowerAgentId: power || defaults.anomalyPowerAgentId,
     triggerAgentId: trigger || defaults.triggerAgentId,
     count: resolveFlowEntryCount(entry),
-    staggerPhase: entry.staggerPhase,
+    staggerPhase: resolveFlowStaggerPhase(entry),
     critMode: resolveFlowHitCritMode(),
     damageKind,
     anomalySubKind,

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { AGENT_ELEMENTS } from '@/constants/agentElements'
 import type { FlowEditField, FlowEditorGroup } from '@/composables/useFlowSequence'
 import type { FlowEntry } from '@/types/damageCalcHistory'
+import { resolveFlowStaggerPhase } from '@/utils/resolvedHit'
 
 const props = defineProps<{
   group: FlowEditorGroup
@@ -24,7 +25,7 @@ const phases = [{ id: 'normal', name: '常态' }, { id: 'stagger', name: '失衡
 const elements = [{ id: '', name: '自动' }, ...AGENT_ELEMENTS.map(id => ({ id, name: id }))]
 function control(members: FlowEntry[], key: FlowEditField, label: string, options: Option[]) {
   const inputs = new Set(members.map(row => key === 'staggerPhase'
-    ? row.staggerPhase ?? 'normal' : row[key]?.trim() || ''))
+    ? resolveFlowStaggerPhase(row) : row[key]?.trim() || ''))
   const value = inputs.size === 1 ? [...inputs][0] : undefined
   return { key, members, label, value, options }
 }

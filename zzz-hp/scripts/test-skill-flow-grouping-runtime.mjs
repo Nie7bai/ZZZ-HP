@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { ref } from 'vue'
 import test from 'node:test'
+import { captureSkillFlowDamageSnapshot, normalizeSkillFlowDamageSnapshot } from '../src/utils/skillFlowDamageRecordComparison.ts'
 import { resolveFlow, resolveSkillPreviews, checkResolvedFlow, flowReferenceProblem, summarizeFlowHit } from '../src/utils/resolvedHit.ts'
 import { sumHitDamagesForEntry, hitBelongsToFlowEntry } from '../src/utils/skillGroup.ts'
 import { buildSkillFlowDamageAnalysis } from '../src/utils/skillFlowDamageAnalysis.ts'
@@ -27,6 +29,20 @@ function input(flow, items = prepared) {
     findSkillGroup: () => assert.fail('不得查询旧组定义') }
 }
 const amounts = { r: 10, 'r#0:y': 20 }
+for (const [id, phase] of [['legacy', undefined], ['hasOwnProperty', 'normal'], ['__v_raw', 'normal']]) {
+  await test('从伤害上报到统计和记录重开 ' + id, () => {
+    const options = input([{ ...first, id, staggerPhase: phase }, { ...first, id: 'ordinary' }])
+    const { hits } = resolveFlow(options)
+    const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture, { contextInput: { hits } }))
+    const maps = ref(evaluateFlowHitMaps(runtime, hits)).value
+    const stats = buildSkillFlowDamageAnalysis({ slots: options.slots, slotCount: 2, hits, hitDamages: maps.map })
+    assert.equal(stats.total, phase ? 932 : 1398)
+    assert.deepEqual(maps.results[id], runtime.getHitNumbers(hits[0]).result)
+    const saved = captureSkillFlowDamageSnapshot(stats, fixture.teamSlots.map(s => s.agentId))
+    const reopened = normalizeSkillFlowDamageSnapshot(JSON.parse(JSON.stringify(saved)), stats.total)
+    assert.deepEqual(reopened?.lines.map(line => line.staggerPhase), [phase ?? 'stagger', 'normal'])
+  })
+}
 assert.equal(sumHitDamagesForEntry(amounts, 'r'), 10, '短编号不能计入另一行的伤害')
 assert.equal(sumHitDamagesForEntry(amounts, second.id), 20)
 assert.equal(sumHitDamagesForEntry({ r: 0 }, 'r'), 0)
