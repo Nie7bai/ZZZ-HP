@@ -25,6 +25,7 @@ import {
   DRIVE_DISC_SLOT_5_OPTIONS,
   DRIVE_DISC_SLOT_6_OPTIONS,
 } from '@/utils/affixDriveDiscConfig'
+import { hasCompleteAffixCounts, normalizeBlankAffixCounts } from '@/types/calculatorPanel'
 import { AFFIX_COUNT_FIELDS, computeExternalPanelFromTeamSlot } from '@/utils/affixPanelCalc'
 import { formatStat as formatValue } from '@/utils/teamPanelPreview'
 import {
@@ -132,22 +133,24 @@ const wengine = computed(() =>
     : undefined,
 )
 
-const derivedExternal = computed(() =>
-  computeExternalPanelFromTeamSlot({
+const derivedExternal = computed(() => {
+  const counts = props.discBuild?.individual ? undefined : normalizeBlankAffixCounts(affixCounts.value)
+  if (counts && !hasCompleteAffixCounts(counts)) return null
+  return computeExternalPanelFromTeamSlot({
     slot: {
       agentId: props.agentId,
       wengineId: props.wengineId,
       discBuild: props.discBuild,
       twoPieceDriveDiscId: props.twoPieceId,
       fourPieceDriveDiscId: props.fourPieceId,
-      affixCounts: props.discBuild?.individual ? undefined : affixCounts.value,
+      affixCounts: counts,
       affixDriveDiscMainStats: props.discBuild?.individual ? discInputs(props.discBuild.pieces) : affixDriveDiscMainStats.value,
     },
     agents: props.agents,
     wengines: props.wengines,
     driveDiscs: props.driveDiscs,
-  }),
-)
+  })
+})
 
 /** 录入项留空（清空输入框）= null，不是 0 —— 「没填」和「填了 0」是两回事 */
 function onExternalPanelInput(key: ExternalPanelInputKey, raw: string) {
@@ -417,7 +420,7 @@ const visibleFinalFields = computed(() => {
           />
           <input
             v-else
-            :value="formatValue(field.key, derivedExternal[field.key])"
+            :value="derivedExternal ? formatValue(field.key, derivedExternal[field.key]) : '—'"
             type="text"
             readonly
             :disabled="disabled"

@@ -359,3 +359,23 @@ await test('未装备音擎的三种写法都可换装，真实缺少的型号�
     }
   }
 })
+
+await test('缺少穿透档数打开即提示并停用预览，补齐后立即恢复', async () => {
+  const path = new URL('../src/components/calculator/UnifiedPresetPicker.vue', import.meta.url)
+  const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
+    expose: ['draftAffixCounts', 'confirm', 'confirmHint', 'liveFinalPanel'],
+    props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots, activeSlot: 0,
+      slotPanels: partialSource, open: false, resolveFinalPanel: p => p } })
+  try {
+    view.props.open = true
+    await nextTick()
+    assert.equal(view.vm.liveFinalPanel, null)
+    assert.match(view.vm.confirmHint, /穿透/)
+    view.vm.confirm()
+    view.vm.draftAffixCounts.pen = 3
+    await nextTick()
+    assert.equal(view.vm.liveFinalPanel.pen, 27)
+    assert.equal(view.vm.confirmHint, '')
+    assert.equal(partialSource.owner.affixDerivedPanel.pen, 27)
+  } finally { view.unmount() }
+})

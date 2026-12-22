@@ -23,7 +23,7 @@ import type {
 } from '@/types/calculator'
 import type { PanelScreenshotRecognition } from '@/types/panelScreenshot'
 import {
-  createEmptyAffixCounts, hasCompleteAffixCounts, normalizeBlankAffixCounts,
+  createEmptyAffixCounts, missingAffixCountKeys, normalizeBlankAffixCounts,
   createEmptyAffixDriveDiscMainStats,
   createEmptyExternalPanelDraft,
   fillPanelStatsDefaults,
@@ -254,8 +254,18 @@ const committedDraftPanel = computed(() =>
   resolveExternalPanelDraft(draftExternalPanel, selectedAgent.value?.basePanel ?? null),
 )
 
+const normalizedDraftCounts = computed(() => normalizeBlankAffixCounts(discInput.value.affixCounts))
+const affixIssue = computed(() => {
+  if (entryMode.value !== 'affix' || individual.value) return ''
+  const missing = missingAffixCountKeys(normalizedDraftCounts.value)
+  if (!missing.length) return ''
+  const labels = AFFIX_COUNT_FIELDS.filter(field => missing.includes(field.key)).map(field => field.label)
+  return '副词条不完整，请补齐档数（没有请填 0）' + labels.join('、')
+})
+
 /** 导入区局内：草稿局外/词条推导 + 当前增益实时结算（对齐改前内嵌面板） */
 const liveFinalPanel = computed(() => {
+  if (affixIssue.value) return null
   void props.finalPanelToken
   void entryMode.value
   void JSON.stringify(draftExternalPanel)
@@ -764,22 +774,23 @@ function compareDraft() {
   }catch(e){trialResult.value=e instanceof Error?e.message:String(e)}
 }
 /** 点「确定导入」时的校验提示（空就是空：没有实际内容就不写盘、不生成面板） */
-const confirmHint = ref('')
+const confirmError = ref('')
+const confirmHint = computed(() => affixIssue.value || confirmError.value)
 
 // 草稿补齐后提示就该消失 —— 否则会一边写着「还缺 12 项」一边已经填满
 watch(
   [() => committedDraftPanel.value, () => JSON.stringify(draftAffixMains)],
   () => {
-    confirmHint.value = ''
+    confirmError.value = ''
   },
 )
 
 function confirm() {
   if (!selected.value.agentId) return
-  confirmHint.value = ''
+  confirmError.value = ''
   // 「没导入过就是没有」：还没选录入方式时不写盘，也不替他猜是哪一份
   if (entryMode.value == null) {
-    confirmHint.value = '先选一种录入方式：面板导入 / 词条导入'
+    confirmError.value = '先选一种录入方式：面板导入 / 词条导入'
     return
   }
   // 限制：必须有**这次导入的内容**才写盘 —— 否则会凭空生成一份没有数据的面板
@@ -787,13 +798,8 @@ function confirm() {
   let external: PanelStats
   let panelSource: AgentPanelSourceKind
   if (entryMode.value === 'affix') {
-    const counts = normalizeBlankAffixCounts(discInput.value.affixCounts)
-    if (!hasCompleteAffixCounts(counts)) {
-      const missing = AFFIX_COUNT_FIELDS.filter(({ key }) => !Number.isFinite(counts[key]) || counts[key] < 0)
-      confirmHint.value = '副词条不完整，请补齐档数（没有请填 0）' + missing.map(field => field.label).join('、')
-      return
-    }
-    if (!individual.value) Object.assign(draftAffixCounts, counts)
+    if (affixIssue.value) return
+    if (!individual.value) Object.assign(draftAffixCounts, normalizedDraftCounts.value)
     // 4/5/6 主属性允许空：空就是不提供该主属性（按 0 计入），不挡写盘（所有者口径 2026-09-12）
     external = computeExternalPanelFromTeamSlot({
       slot: {
@@ -811,13 +817,13 @@ function confirm() {
     if (!panel) {
       // 兜底：选不到角色文档时拿不到初始面板回落（正常操作不会走到这里）
       const missing = missingExternalPanelInputs(draftExternalPanel)
-      confirmHint.value = `面板还缺 ${missing.length} 项没填：${missing
+      confirmError.value = `面板还缺 ${missing.length} 项没填：${missing
         .map((item) => item.label)
         .join('、')}`
       return
     }
     if (isPlaceholderExternalPanel(panel)) {
-      confirmHint.value = `请先填写或识别面板，再${confirmLabel.value}`
+      confirmError.value = `请先填写或识别面板，再${confirmLabel.value}`
       return
     }
     external = panel
