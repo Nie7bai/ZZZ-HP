@@ -200,7 +200,7 @@ console.log('[1] 覆盖导入：整库替换、清空草稿与当前方案')
   check('当前方案切到包内方案', snapshot.currentSchemeId === byPath(snapshot, 's:/新/包方案').id)
   check('报告 loadedId 同步', result.loadedId === snapshot.currentSchemeId)
   const restored = makeStorage()
-  const exported = await exportDamageCalcHistoryFromStorage([], { storage })
+  const exported = await exportDamageCalcHistoryFromStorage({ storage })
   const merged = await importDamageCalcHistoryIntoStorage(exported, { mode: 'merge', storage: restored })
   const panels = byPath(await restored.readFullSnapshot(), 's:/新/包方案')?.slotPanels?.alice
   check('覆盖导入、导出、合并后保留未知、0 和小数', !merged.errors.length &&
@@ -378,7 +378,7 @@ for (const mode of ['replace', 'merge']) {
     && recovery.entries[0].dependencies.skillGroups[0]?.id === 'forensic-group')
   check(mode + '：追溯文件不能直接导入且普通导出不含 B',
     !!exportText && (await importDamageCalcHistoryIntoStorage(exportText, { mode, storage })).errors.length > 0
-    && !Object.hasOwn(JSON.parse(await exportDamageCalcHistoryFromStorage([], { storage })).schemes, 's:/B'))
+    && !Object.hasOwn(JSON.parse(await exportDamageCalcHistoryFromStorage({ storage })).schemes, 's:/B'))
   await importDamageCalcHistoryIntoStorage(pack(), { mode: 'replace', storage })
   check(mode + '：后续覆盖导入不清除原隔离记录', !!isolated && !!await storage.readQuarantineRecord(isolated.id))
 }
@@ -660,13 +660,13 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
   const seeded = await importDamageCalcHistoryIntoStorage(fixture, { mode: 'replace', storage: source })
   check('夹具按现行导入归一化落库', seeded.errors.length === 0, JSON.stringify(seeded.errors))
 
-  const full = JSON.parse(await exportDamageCalcHistoryFromStorage([], { storage: source }))
+  const full = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage: source }))
   check('导出类型与版本', full.type === 'zzz-hp-schemes' && full.version === 4)
   check('导出含全部方案', Object.keys(full.schemes).sort().join(',') === 's:/乙/乙方案,s:/甲/甲方案')
   check('导出含自建招式与组', full.customSkills.length === 1 && full.skillGroups.length === 1)
   check('导出当前方案', full.currentId === 's:/乙/乙方案')
   const subset = JSON.parse(
-    await exportDamageCalcHistoryFromStorage([], { storage: source, schemeIds: [byPath(await source.readFullSnapshot(), 's:/甲/甲方案').id] }),
+    await exportDamageCalcHistoryFromStorage({ storage: source, schemeIds: [byPath(await source.readFullSnapshot(), 's:/甲/甲方案').id] }),
   )
   check('只导出所选方案', Object.keys(subset.schemes).join(',') === 's:/甲/甲方案')
   check('目录按所选方案裁剪', Object.keys(subset.dirs).join(',') === '/甲')

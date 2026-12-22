@@ -128,7 +128,7 @@ for (const mode of modes) {
     assert.equal(snap.customGroups.find(g => g.id === original.id).members[0].order, memberCases[index].order)
   }
 }
-const mapped = rewriteScheme(memberPack.schemes[entry.id], { own: 'new:own' }, { padded: 'new-group' })
+const mapped = rewriteScheme(memberPack.schemes[entry.id], { own: 'new:own' })
 for (const [index, original] of members.entries()) {
   assert.equal(mapped.flowVariants.variants[index].rawJson, JSON.stringify(original))
 }
@@ -182,7 +182,7 @@ const latePack = { ...pack, customSkills: [current], skillGroups: [], schemes: {
 const load = (storage, pack, mode = 'merge') => importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { storage, mode })
 const later = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'late' })
 const initial = await load(later, latePack, 'replace')
-assert.equal(initial.missingGroupCount, 0)
+assert.equal(initial.missingSkillCount, 0)
 const existing = Object.values((await later.readFullSnapshot()).store.schemes)[0]
 const page = splitSharedPreparation(existing.flowVariants)
 const edit = slotsWithSharedPreparation(page.archive.variants[2].slots, page.prepared)[0].flow[0]
@@ -295,7 +295,7 @@ for (const remap of [true, false]) {
   const extra = { ...latePack, skillGroups: [defs], schemes: {} }
   const second = await load(d, extra)
   assert.deepEqual(second.errors, [])
-  assert.equal(second.missingGroupCount, 0, '不能把旧组列为必需依赖')
+  assert.equal(second.missingSkillCount, 0, '不能把旧组列为必需依赖')
   const formMessage = { value: '' }
   const { applyPackOutcome } = bindVueFunctions(
     new URL('../src/components/calculator/DamageCalcHistorySection.vue', import.meta.url),

@@ -29,7 +29,6 @@ import {
 import { StorageVersionConflictError, getDefaultCalculatorStorage, CalculatorV4WriteRejectedError } from '@/utils/calculatorStorage'
 import type { CatalogDraftUnlink, ExpectedStorageVersions, SchemeListEntry } from '@/utils/calculatorStorage'
 import type { SchemeSaveConflictView, SchemeSaveOutcome } from '@/types/schemeLibraryBridge'
-import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useMaskClose } from '@/composables/useMaskClose'
 import {
   baseName,
@@ -98,7 +97,6 @@ const emit = defineEmits<{
   'catalog-items-deleted': [ids: readonly string[], unlink?: CatalogDraftUnlink]
 }>()
 
-const buffStore = useCalculatorBuffStore()
 const importMode = ref<'replace' | 'merge'>('replace')
 /** 导出 / 导入 / 共用方案同一时段只跑一个，按钮真的开始后才置忙并防重复 */
 const packBusy = ref(false)
@@ -1175,7 +1173,7 @@ function exportAll() {
       packBusy.value = true
       formMessage.value = '正在导出全部方案…'
       try {
-        const json = await exportDamageCalcHistoryFromStorage(buffStore.skillGroups)
+        const json = await exportDamageCalcHistoryFromStorage()
         downloadJsonFile(json, exportFileName())
         const parsed = JSON.parse(json) as { warnings?: string[] }
         const n = parsed.warnings?.length ?? 0
@@ -1222,7 +1220,7 @@ function exportSelected() {
       packBusy.value = true
       formMessage.value = `正在导出所选 ${ids.length} 个方案…`
       try {
-        const json = await exportDamageCalcHistoryFromStorage(buffStore.skillGroups, {
+        const json = await exportDamageCalcHistoryFromStorage({
           schemeIds: ids,
         })
         downloadJsonFile(json, exportFileName('schemes-selected'))

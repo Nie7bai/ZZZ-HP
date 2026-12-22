@@ -22,7 +22,7 @@ function packFixture() {
   return {
     storage,
     load: (text, mode = 'replace') => importDamageCalcHistoryIntoStorage(text, { storage, mode }),
-    dump: () => exportDamageCalcHistoryFromStorage([], { storage }),
+    dump: () => exportDamageCalcHistoryFromStorage({ storage }),
   }
 }
 import { schemeStorageKey } from '../src/utils/schemePack.ts'

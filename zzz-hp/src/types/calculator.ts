@@ -721,7 +721,7 @@ export interface SkillGroupMember {
 }
 
 /**
- * 技能组：招式库内的编排包。准备/流程里仍是一条，结算时按 members 内部展开。
+ * 招式库管理和旧档追溯使用的组定义，不参与流程编排或计算。
  */
 export interface SkillGroup {
   id: string

@@ -95,7 +95,7 @@ assert.ok(isLocalSchemeIdentityId(result.currentSchemeId))
 assert.equal(result.currentSchemeId, replaced.loadedId)
 assert.equal(result.store.schemes[result.currentSchemeId].name, '新库')
 assert.equal(result.draft, null)
-const exported = JSON.parse(await exportDamageCalcHistoryFromStorage([], { storage }))
+const exported = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage }))
 assert.deepEqual(Object.keys(exported.schemes), ['s:/新库'])
 assert.equal(exported.currentId, 's:/新库')
 for (const mode of ['merge', 'replace']) {

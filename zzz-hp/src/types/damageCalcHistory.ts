@@ -126,14 +126,6 @@ export interface PreparedSkillExtraMods {
   critDmg?: number | null
 }
 
-/** 原始旧组成员的双代理人设置，保留供追溯。 */
-export interface PreparedGroupMemberAgents {
-  memberKey: string
-  skillId: string
-  anomalyPowerAgentId?: string | null
-  triggerAgentId?: string | null
-}
-
 /**
  * 准备阶段的一条记录（用户仍称之为「招式」，此名仅存盘用）。
  * 普通招式绑 `skillId`。旧组资料仅供追溯，不能用于新增出招。
@@ -153,7 +145,7 @@ export interface PreparedSkill {
   /** 当前准备实例的默认异常类触发者（agentId） */
   triggerAgentId?: string | null
   /** 旧组的成员设置，仅供追溯 */
-  memberAgents?: PreparedGroupMemberAgents[] | null
+  memberAgents?: unknown
   extraMods?: PreparedSkillExtraMods | null
 }
 
@@ -167,25 +159,6 @@ export interface FlowBuffOverride {
    * 按效果覆盖叠层数（缺省/无该键 = 继承全局层数；2026-10-08 对齐局内增益）
    */
   stacksByEffectId?: Record<string, number> | null
-}
-
-/**
- * 旧版流程组行的成员覆盖，仅用于识别历史输入。
- */
-export interface FlowGroupMemberOverride {
-  elementOverride?: AgentElement | null
-  /** 稳定键：`${order}:${skillId}` */
-  memberKey: string
-  skillId: string
-  /** 若填：替代成员定义 count，再 × FlowEntry.count */
-  count?: number | null
-  staggerPhase?: StaggerPhase | null
-  critMode?: DamageEventCritMode | null
-  /** 该成员的 buff 例外（缺省 = 继承整行 FlowEntry.buffOverrides） */
-  buffOverrides?: FlowBuffOverride | null
-  /** 本行这一段的强度提供者 / 触发者（缺省 = 继承准备条目成员配置） */
-  anomalyPowerAgentId?: string | null
-  triggerAgentId?: string | null
 }
 
 /** 流程中一次普通招式编排。 */
@@ -203,7 +176,7 @@ export interface FlowEntry {
   staggerPhase: StaggerPhase
   critMode: DamageEventCritMode
   /** 非空表示退役的旧组覆盖，整套流程仅供追溯 */
-  memberOverrides?: FlowGroupMemberOverride[] | null
+  memberOverrides?: unknown
   /**
    * 本行的 buff 例外（仅该方案实例；缺省/空 = 全部继承全局勾选）。
    * 只允许"禁用"（减法语义）：与全局一致的一律不写，老数据读到即继承。
@@ -416,7 +389,6 @@ export interface DamageCalcHistoryImportResult {
   remappedSkills: number
   remappedGroups: number
   missingSkillCount: number
-  missingGroupCount: number
   pendingSkillTargetCount?: number
   mode: SchemePackImportMode
   /** 旧导出包没有自建招式字段，覆盖后流程可能变成「招式已删除」 */

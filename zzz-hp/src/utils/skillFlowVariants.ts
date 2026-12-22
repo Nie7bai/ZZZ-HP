@@ -112,7 +112,7 @@ function normalizeRow<T extends { elementOverride?: unknown; buffOverrides?: unk
 /** 草稿、方案和方案包共用。先隔离，再标准化可编辑数据，最后才允许改写招式引用。 */
 export function normalizeStoredFlows<T extends SchemeFlowStorage>(
   value: T,
-  references?: 'beforeFormulaCheck' | { skillIdMap: Record<string, string>; groupIdMap: Record<string, string> },
+  references?: 'beforeFormulaCheck' | { skillIdMap: Record<string, string> },
 ): T {
   const { slots, flowVariants, ...rest } = inspectStoredFlows(value)
   cleanStoredConversionFields(rest)

@@ -3,8 +3,7 @@ import { ref } from 'vue'
 import test from 'node:test'
 import { captureSkillFlowDamageSnapshot, normalizeSkillFlowDamageSnapshot } from '../src/utils/skillFlowDamageRecordComparison.ts'
 import { resolveFlow, resolveSkillPreviews, checkResolvedFlow, flowReferenceProblem, summarizeFlowHit } from '../src/utils/resolvedHit.ts'
-import { sumHitDamagesForEntry, hitBelongsToFlowEntry } from '../src/utils/skillGroup.ts'
-import { buildSkillFlowDamageAnalysis } from '../src/utils/skillFlowDamageAnalysis.ts'
+import { sumHitDamagesForEntry, buildSkillFlowDamageAnalysis } from '../src/utils/skillFlowDamageAnalysis.ts'
 import { compareSkillFlowDamageSegments } from '../src/utils/skillFlowDamageRecordSegments.ts'
 import { buildFlowBuffTableRows, buildFlowBuffTableStates, buildFlowBuffTableColumns } from '../src/utils/flowBuffTable.ts'
 import { editFlowBuffRange } from '../src/utils/flowBuffEditing.ts'
@@ -47,7 +46,6 @@ assert.equal(sumHitDamagesForEntry(amounts, 'r'), 10, '短编号不能计入另�
 assert.equal(sumHitDamagesForEntry(amounts, second.id), 20)
 assert.equal(sumHitDamagesForEntry({ r: 0 }, 'r'), 0)
 assert.equal(sumHitDamagesForEntry({ 'r#0:y': 20 }, 'r'), null)
-assert.equal(hitBelongsToFlowEntry(second.id, 'r'), false)
 const pair = input([first, second])
 for (const source of ['preset', 'custom']) {
   await test('正式出招和预览都不能用同号的其他来源招式 ' + source, () => {

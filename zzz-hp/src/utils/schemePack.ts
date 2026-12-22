@@ -13,8 +13,6 @@ import type { BuffEffect, Skill, SkillGroup, SkillGroupMember } from '@/types/ca
 import type {
   DamageCalcHistoryEntry,
   DamageCalcWorkingDraft,
-  SchemeFolderMeta,
-  SchemeStore,
 } from '@/types/damageCalcHistory'
 import { groupFingerprint, skillDefinitionFingerprint } from '@shared/schemeValidation.js'
 import { stableJson } from '@shared/personalSkill.js'
@@ -41,27 +39,7 @@ export function schemeStorageKey(folder: string, name: string): string {
   return SCHEME_KEY_PREFIX + schemePath(folder, name)
 }
 
-function schemeKeyToPath(key: string): string {
-  let path = key || ''
-  while (path.startsWith(SCHEME_KEY_PREFIX)) path = path.slice(SCHEME_KEY_PREFIX.length)
-  return path.replace(/\/?s:\/?/g, '/')
-}
-
-function parentFolder(path: string): string {
-  const i = String(path || '').lastIndexOf('/')
-  if (i <= 0) return ''
-  return path.slice(0, i)
-}
-
-function baseName(path: string): string {
-  const i = String(path || '').lastIndexOf('/')
-  return i >= 0 ? path.slice(i + 1) : path
-}
-
-/**
- * 招式定义身份（Spec v0.10 §3.4.1）：不含 `id`、来源、归属组与旧锚点。
- * 同定义不同 ID 仍是不同招式；全默认 `intrinsicMultipliers` 与省略不同。
- */
+/** 自建招式比较复用方案校验的定义指纹，包含私有归属。 */
 export function skillFingerprint(skill: Skill): string {
   return skillDefinitionFingerprint({
     ...skill,
@@ -122,7 +100,6 @@ export function collectSchemeRefs(schemes: Record<string, DamageCalcHistoryEntry
 export function collectExportWarnings(input: {
   schemes: Record<string, DamageCalcHistoryEntry>
   customSkills: Skill[]
-  knownGroups: SkillGroup[]
 }): string[] {
   const customIds = new Set(input.customSkills.map((item) => item.id))
   const warnings: string[] = []
@@ -138,16 +115,6 @@ export function collectExportWarnings(input: {
     }
   }
   return [...new Set(warnings)]
-}
-
-export function buildExportedSkillGroups(input: {
-  customGroups: SkillGroup[]
-  knownGroups: SkillGroup[]
-  schemes: Record<string, DamageCalcHistoryEntry>
-}): SkillGroup[] {
-  const byId = new Map<string, SkillGroup>()
-  for (const group of input.customGroups) byId.set(group.id, group)
-  return [...byId.values()]
 }
 
 function mintGroupId(agentId: string, used: Set<string>): string {
@@ -347,9 +314,8 @@ function rewritePanelExtraGains(
 export function rewriteScheme(
   entry: DamageCalcHistoryEntry,
   skillIdMap: Record<string, string>,
-  groupIdMap: Record<string, string>,
 ): DamageCalcHistoryEntry {
-  const scheme = normalizeStoredFlows(entry, { skillIdMap, groupIdMap })
+  const scheme = normalizeStoredFlows(entry, { skillIdMap })
   if (scheme.flowVariants === undefined) scheme.slots ??= []
   scheme.panelState = rewritePanelExtraGains(entry.panelState, skillIdMap)
   return scheme
@@ -368,96 +334,6 @@ export function uniqueSchemeName(existing: Set<string>, desired: string): string
   return candidate
 }
 
-export type SchemeMergeMatch =
-  | { kind: 'added'; id: string }
-  | { kind: 'identical'; ids: string[] }
-
-export function mergeSchemeStores(input: {
-  local: SchemeStore
-  incomingDirs: Record<string, SchemeFolderMeta>
-  incomingSchemes: Record<string, DamageCalcHistoryEntry>
-  skillIdMap: Record<string, string>
-  groupIdMap: Record<string, string>
-}): {
-  store: SchemeStore
-  added: number
-  renamed: number
-  skippedIdentical: number
-  skippedInvalid: number
-  matchesByIncomingKey: Map<string, SchemeMergeMatch>
-} {
-  const store: SchemeStore = {
-    version: input.local.version,
-    dirs: { ...input.local.dirs },
-    schemes: { ...input.local.schemes },
-  }
-  for (const [path, meta] of Object.entries(input.incomingDirs)) {
-    const folder = normFolder(path)
-    if (!folder) continue
-    if (!store.dirs[folder]) store.dirs[folder] = meta
-  }
-  const namesByFolder = new Map<string, Set<string>>()
-  const namesIn = (folder: string) => {
-    let set = namesByFolder.get(folder)
-    if (!set) {
-      set = new Set(
-        Object.values(store.schemes)
-          .filter((item) => (item.folder || '') === folder)
-          .map((item) => item.name),
-      )
-      namesByFolder.set(folder, set)
-    }
-    return set
-  }
-  let added = 0
-  let renamed = 0
-  let skippedIdentical = 0
-  let skippedInvalid = 0
-  const matchesByIncomingKey = new Map<string, SchemeMergeMatch>()
-  for (const [rawKey, raw] of Object.entries(input.incomingSchemes)) {
-    if (!raw || typeof raw !== 'object') {
-      skippedInvalid++
-      continue
-    }
-    const rewritten = rewriteScheme(raw, input.skillIdMap, input.groupIdMap)
-    const path = schemeKeyToPath(rawKey)
-    const folder = normFolder(rewritten.folder || parentFolder(path))
-    let name = (rewritten.name || baseName(path)).trim()
-    if (!name) {
-      skippedInvalid++
-      continue
-    }
-    const names = namesIn(folder)
-    let key = schemeStorageKey(folder, name)
-    const occupant = store.schemes[key]
-    const incomingFp = schemeContentFingerprint({ ...rewritten, folder })
-    const identicalIds = Object.values(store.schemes)
-      .filter((item) => (item.folder || '') === folder && schemeContentFingerprint(item) === incomingFp)
-      .map(item => item.id)
-    if (identicalIds.length) {
-      matchesByIncomingKey.set(rawKey, { kind: 'identical', ids: identicalIds })
-      skippedIdentical++
-      continue
-    }
-    if (occupant) {
-      name = uniqueSchemeName(names, name)
-      key = schemeStorageKey(folder, name)
-      renamed++
-    }
-    store.schemes[key] = {
-      ...rewritten,
-      id: key,
-      folder,
-      name,
-      order: typeof rewritten.order === 'number' ? rewritten.order : 0,
-    }
-    names.add(name)
-    matchesByIncomingKey.set(rawKey, { kind: 'added', id: key })
-    added++
-  }
-  return { store, added, renamed, skippedIdentical, skippedInvalid, matchesByIncomingKey }
-}
-
 export function groupsForCustomStore(groups: SkillGroup[], presetIds: Set<string>): SkillGroup[] {
   return groups
     .filter((item) => !presetIds.has(item.id))
@@ -467,9 +343,7 @@ export function groupsForCustomStore(groups: SkillGroup[], presetIds: Set<string
 export function countMissingCustomRefs(input: {
   schemes: Record<string, DamageCalcHistoryEntry>
   customSkills: Skill[]
-  groups: SkillGroup[]
-  presetGroupIds: Set<string>
-}): { missingSkillCount: number; missingGroupCount: number } {
+}) {
   const skillIds = new Set(input.customSkills.map((item) => item.id))
   let missingSkillCount = 0
   for (const entry of Object.values(input.schemes)) {
@@ -480,6 +354,5 @@ export function countMissingCustomRefs(input: {
       }
     }
   }
-  // 旧组只存在于追溯资料中，健康流程不要求补组。保留导入报告的字段。
-  return { missingSkillCount, missingGroupCount: 0 }
+  return missingSkillCount
 }

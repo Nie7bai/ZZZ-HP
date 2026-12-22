@@ -65,7 +65,7 @@ await storage.saveWorkingDraftV4({ draft: updated, writeMode: 'slots-only',
 assert.deepEqual((await open('blank-draft').readWorkingDraft()).draft.flowVariants, updated.flowVariants)
 
 await storage.createSchemeV4({ entry: { ...base, id: 's:/空白行', name: '空白行', order: 0, folder: '', flowVariants: archive } })
-const pack = await exportDamageCalcHistoryFromStorage([], { storage })
+const pack = await exportDamageCalcHistoryFromStorage({ storage })
 for (const mode of ['merge', 'replace']) {
   const dest = open('blank-' + mode)
   assert.equal((await importDamageCalcHistoryIntoStorage(pack, { storage: dest, mode })).added, 1)

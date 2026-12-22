@@ -94,10 +94,10 @@ await test('本机另有同内容的组，重复导入不改旧准备编号、�
   delete a.slots
   a.flowVariants = { activeId: 'x', variants: [variant] }
   const before = await reopen(factory, packet([a], [own], [{ ...group, id: 'other' }]), 'replace')
-  assert.equal(before.report.missingGroupCount, 0)
+  assert.equal(before.report.missingSkillCount, 0)
   for (let i = 0; i < 3; i++) {
     const { report, entries } = await reopen(factory, packet([a]))
-    assert.deepEqual([report.added, report.skipped, report.missingGroupCount, entries.length], [0, 1, 0, 1])
+    assert.deepEqual([report.added, report.skipped, report.missingSkillCount, entries.length], [0, 1, 0, 1])
     assert.equal(entries[0].flowVariants.variants[0].slots[0].prepared[1].skillGroupId, 'g')
   }
 })
@@ -110,7 +110,7 @@ await test('未知角色的旧招式被隔离，不能留下能误绑本机同�
   assert.equal(entries.length, 2)
   assert.equal(snap.customSkills[0].baseMult, 888)
   assert.deepEqual(snap.customGroups, [])
-  assert.equal(report.missingGroupCount, 0)
+  assert.equal(report.missingSkillCount, 0)
   assert.ok(report.quarantinedCount)
 })
 
@@ -243,7 +243,7 @@ await test('合并去重不能误伤覆盖输出中的原组编号和两份方�
     await reopen(factory, packet([a], [own], [{ ...group, id: other }]), 'replace')
     await reopen(factory, packet([a]))
     const storage = open(factory)
-    const pack = JSON.parse(await exportDamageCalcHistoryFromStorage([], { storage }))
+    const pack = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage }))
     storage.close()
     assert.deepEqual(pack.warnings ?? [], [])
     pack.schemes['s:/B'] = { ...scheme('B'), slots: structuredClone(a.slots) }

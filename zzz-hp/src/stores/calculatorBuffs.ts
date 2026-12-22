@@ -828,13 +828,6 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     return skillsForAgent(agentId, elementHint)
   }
 
-  function skillGroupsForAgent(agentId: string): SkillGroup[] {
-    return skillGroups.value
-      .filter((item) => !item.agentId || item.agentId === agentId)
-      .slice()
-      .sort((a, b) => a.name.localeCompare(b.name, 'zh') || a.id.localeCompare(b.id))
-  }
-
   function findSkillGroup(id: string): SkillGroup | null {
     return skillGroups.value.find((item) => item.id === id) ?? null
   }
@@ -1131,7 +1124,6 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     findSkillGroup,
     skillsForAgent,
     librarySkillsForAgent,
-    skillGroupsForAgent,
     skillsSelectableForGroup,
     upsertPresetSkillDoc,
     removePresetSkillDoc,

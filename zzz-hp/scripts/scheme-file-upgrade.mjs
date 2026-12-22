@@ -139,13 +139,13 @@ async function roundTrip(pack, catalogue, mode) {
     const expected = mode === 'merge' ? previewSchemeMerge(json, await storage.readFullSnapshot(), options) : all
     const result = await importDamageCalcHistoryIntoStorage(json, options)
     if (result.pendingSkillTargetCount) throw Error('有增益的招式条件待人工核对')
-    if (result.missingSkillCount || result.missingGroupCount) throw Error('导入后仍有缺失的招式或技能组')
+    if (result.missingSkillCount) throw Error('导入后仍有缺失的招式')
     // 覆盖输出必须逐份保留。空库合并按应用的内容去重规则验收，不能把任意跳过当作成功。
     if (result.errors.length || result.quarantinedCount || result.skipped !== all.length - expected.length ||
         result.added !== expected.length) {
       throw Error(result.errors.join(' / ') || '导入时存在跳过或隔离的方案')
     }
-    const output = JSON.parse(await exportDamageCalcHistoryFromStorage(catalogue.skillGroups, { storage }))
+    const output = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage }))
     if (output.warnings?.length) throw Error(output.warnings.join(' / '))
     if (!isDeepStrictEqual(schemeStructure({ schemes: expected }), schemeStructure(output))) throw Error('流程、准备项引用、事件次数、面板或角色词条配置改变')
     return output

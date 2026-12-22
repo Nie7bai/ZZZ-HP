@@ -105,9 +105,8 @@ for (const invalid of [
   }
 }
 assert.deepEqual(collectSchemeRefs({ entry }), { skillIds: new Set(['own']), customSkillIds: new Set(['own']), presetSkillIds: new Set() })
-assert.deepEqual(countMissingCustomRefs({ schemes: { entry }, customSkills: [skill], groups: [], presetGroupIds: new Set() }),
-  { missingSkillCount: 0, missingGroupCount: 0 })
-const remapped = rewriteScheme(entry, { own: 'changed', private: 'wrong' }, { 'old-g': 'wrong' })
+assert.deepEqual(countMissingCustomRefs({ schemes: { entry }, customSkills: [skill] }), 0)
+const remapped = rewriteScheme(entry, { own: 'changed', private: 'wrong' })
 assert.deepEqual(remapped.flowVariants.variants[0].slots[0].prepared[1], old)
 assert.equal(remapped.flowVariants.variants[0].slots[0].prepared[0].skillId, 'changed')
 assert.deepEqual(JSON.parse(remapped.flowVariants.variants[1].rawJson), b)
@@ -130,7 +129,6 @@ for (const mode of ['merge', 'replace', 'shared']) {
       ? await useSharedSchemeIntoStorage({ payload: entry, id: 'shared', name: base.name, dependencies: deps }, { storage })
       : await importDamageCalcHistoryIntoStorage(pack(entry, deps), { mode, storage })
     assert.deepEqual(report.errors, [])
-    assert.equal(report.missingGroupCount, 0)
     assert.equal(report.missingSkillCount, 0)
     assert.equal(report.isolatedFlowWarnings.length, 1)
     assert.match(report.isolatedFlowWarnings[0], /示例.*流程B.*自行重建.*old-row.*old-g/)
@@ -140,7 +138,7 @@ for (const mode of ['merge', 'replace', 'shared']) {
     const [loaded] = Object.values(snapshot.store.schemes)
     verifyMixed(loaded.flowVariants)
     if (mode === 'shared') verifyMixed(snapshot.draft.flowVariants)
-    const exported = JSON.parse(await exportDamageCalcHistoryFromStorage([], { storage: reopened }))
+    const exported = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage: reopened }))
     assert.deepEqual(exported.warnings, [])
     assert.deepEqual(exported.skillGroups.map(g => g.id), withGroup ? [group.id] : [])
     if (withGroup) assert.equal(exported.customSkills.find(s => s.id === 'private').ownerGroupId, group.id)
@@ -205,7 +203,7 @@ verifyMixed(restore.scheme.flowVariants)
 verifyMixed(restore.draft.flowVariants)
 verifyMixed((await reader.readWorkingDraft()).draft.flowVariants)
 verifyMixed((await reader.readScheme(saved.id)).entry.flowVariants)
-verifyMixed(Object.values(JSON.parse(await exportDamageCalcHistoryFromStorage([], { storage: reader })).schemes)[0].flowVariants)
+verifyMixed(Object.values(JSON.parse(await exportDamageCalcHistoryFromStorage({ storage: reader })).schemes)[0].flowVariants)
 await inspectSource(false)
 for (const source of [restore.scheme, restore.draft]) source.flowVariants.variants[0].slots[0].flow[0].count = 3
 await reader.overwriteSchemeV4({ schemeId: saved.id, expectedSchemeRevision: restore.schemeRevision, entry: restore.scheme,
@@ -251,7 +249,7 @@ checked.scheme.flowVariants.variants.push(copy)
 for (const item of checked.scheme.flowVariants.variants[0].slots[0].flow.slice(0, 2)) delete item.editorGroupId
 assert.deepEqual(copy.slots, grouped.slots)
 await latest.createSchemeV4({ entry: { ...checked.scheme, name: '另存' } })
-const exported = await exportDamageCalcHistoryFromStorage([], { storage: latest })
+const exported = await exportDamageCalcHistoryFromStorage({ storage: latest })
 latest.close()
 for (const mode of ['merge', 'replace', 'shared']) {
   const reopen = storageFactory()

@@ -34,7 +34,6 @@ import type {
   SchemeStore,
 } from '@/types/damageCalcHistory'
 import {
-  buildExportedSkillGroups,
   collectExportWarnings,
   countMissingCustomRefs,
   groupsForCustomStore,
@@ -856,7 +855,6 @@ function emptyImportResult(
     remappedSkills: 0,
     remappedGroups: 0,
     missingSkillCount: 0,
-    missingGroupCount: 0,
     mode,
     legacyPack: false,
     loadedId: '',
@@ -923,23 +921,6 @@ function unusableFlowImport(entries: DamageCalcHistoryEntry[]): string | undefin
   return `${warning} 输入中没有可用流程，未改动本机数据，请保留原件`
 }
 
-function attachMissingCounts(
-  result: DamageCalcHistoryImportResult,
-  schemes: Record<string, DamageCalcHistoryEntry>,
-  snapshot: { customSkills: Skill[]; customGroups: SkillGroup[] },
-  presetGroupIds: Set<string>,
-): DamageCalcHistoryImportResult {
-  const missing = countMissingCustomRefs({
-    schemes,
-    customSkills: snapshot.customSkills,
-    groups: snapshot.customGroups,
-    presetGroupIds,
-  })
-  result.missingSkillCount = missing.missingSkillCount
-  result.missingGroupCount = missing.missingGroupCount
-  return result
-}
-
 type CustomSkillList = Skill[]
 
 interface ReplacedStorePreparationInput {
@@ -1000,14 +981,12 @@ function prepareReplacedStore(
     renamed: 0,
     remappedSkills: 0,
     remappedGroups: 0,
-    missingSkillCount: 0,
-    missingGroupCount: 0,
+    missingSkillCount: countMissingCustomRefs({ schemes: store.schemes, customSkills: skills }),
     pendingSkillTargetCount: countPendingSchemeSkillTargets(store.schemes) || undefined,
     mode: 'replace',
     legacyPack: input.legacyPack,
     loadedId: resolveImportedLoadedId(store, input.requestedId),
   }
-  attachMissingCounts(report, store.schemes, { customSkills: skills, customGroups: groups }, input.presetGroupIds)
   const warnings = isolatedFlowWarnings(Object.values(store.schemes))
   if (warnings.length) report.isolatedFlowWarnings = warnings
   return { store, skills, groups, replaceGroups: input.hasGroups, loadedId: report.loadedId, report }
@@ -1041,11 +1020,9 @@ export function buildDamageCalcHistoryPack(input: {
   currentSchemeId: string | null
   customSkills: CustomSkillList
   customGroups: SkillGroup[]
-  knownGroups?: SkillGroup[]
   schemeIds?: string[]
 }): DamageCalcHistoryExport {
   const store = input.store
-  const knownGroups = input.knownGroups ?? []
   const selectedIds = new Set(
     (input.schemeIds ?? []).map((id) => String(id ?? '').trim()).filter(Boolean),
   )
@@ -1056,15 +1033,10 @@ export function buildDamageCalcHistoryPack(input: {
   const { schemes, currentId, renamed } = projectLocalSchemesForExchange(selected, input.currentSchemeId, schemeKey)
   for (const [key, entry] of Object.entries(schemes)) schemes[key] = inspectStoredFlows(entry)
   const dirs = selectedIds.size > 0 ? pruneDirsForSchemes(store.dirs, schemes) : store.dirs
-  const skillGroups = buildExportedSkillGroups({
-    customGroups: input.customGroups,
-    knownGroups,
-    schemes,
-  })
+  const skillGroups = input.customGroups
   const warnings = collectExportWarnings({
     schemes,
     customSkills: input.customSkills,
-    knownGroups: [...input.customGroups, ...knownGroups],
   })
   for (const { folder, name, exportedName } of renamed) {
     warnings.push(`同一位置的同名方案「${name}」（${folder || '/'}）在导出文件中另存为「${exportedName}」；未改动本机方案。`)
@@ -1092,7 +1064,6 @@ export interface ExportDamageCalcHistoryStorageOptions extends ExportDamageCalcH
  * 自建招式与组，输出与原方案包同口径。
  */
 export async function exportDamageCalcHistoryFromStorage(
-  knownGroups: SkillGroup[] = [],
   options: ExportDamageCalcHistoryStorageOptions = {},
 ): Promise<string> {
   const storage = options.storage ?? getDefaultCalculatorStorage()
@@ -1102,7 +1073,6 @@ export async function exportDamageCalcHistoryFromStorage(
     currentSchemeId: snapshot.currentSchemeId,
     customSkills: snapshot.customSkills,
     customGroups: snapshot.customGroups,
-    knownGroups,
     schemeIds: options.schemeIds,
   })
   return JSON.stringify(stripInertRetiredSkillFields(payload), null, 2)
@@ -1163,7 +1133,6 @@ interface MergedCatalogPreparation {
   skillAdded: number
   groupAdded: number
   skillIdMap: Record<string, string>
-  groupIdMap: Record<string, string>
   remappedSkills: number
   remappedGroups: number
 }
@@ -1213,7 +1182,6 @@ function prepareMergedCatalog(
     skillAdded: skillMerge.added,
     groupAdded: groupMerge.added,
     skillIdMap: skillMerge.idMap,
-    groupIdMap: groupMerge.idMap,
     remappedSkills: skillMerge.remapped,
     remappedGroups: groupMerge.remapped,
   }
@@ -1286,7 +1254,7 @@ function prepareMergedPackV4(
       skippedInvalid++
       continue
     }
-    const rewritten = rewriteScheme(raw, catalog.skillIdMap, catalog.groupIdMap)
+    const rewritten = rewriteScheme(raw, catalog.skillIdMap)
     const path = schemeKeyToPath(rawKey)
     const folder = normFolder(rewritten.folder || parentFolder(path))
     let name = (rewritten.name || baseName(path)).trim()
@@ -1336,15 +1304,14 @@ function prepareMergedPackV4(
     remappedSkills: catalog.remappedSkills,
     remappedGroups: catalog.remappedGroups,
     missingSkillCount: 0,
-    missingGroupCount: 0,
     pendingSkillTargetCount: countPendingSchemeSkillTargets(catalog.cleanedSchemes) || undefined,
     mode: 'merge',
     legacyPack: false,
     loadedId: input.currentSchemeId ?? '',
   }
-  attachMissingCounts(report, { ...localSchemes, ...plannedSchemes }, {
-    customSkills: catalog.skills, customGroups: catalog.groups,
-  }, input.presetGroupIds)
+  report.missingSkillCount = countMissingCustomRefs({
+    schemes: { ...localSchemes, ...plannedSchemes }, customSkills: catalog.skills,
+  })
   const warnings = isolatedFlowWarnings(createdSchemes.map(item => item.entry))
   if (warnings.length) report.isolatedFlowWarnings = warnings
   return {

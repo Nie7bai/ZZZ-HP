@@ -136,7 +136,7 @@ check('K5 自建招式成长类别随个人方案往返，同 ID 异定义换号
   assert.ok(newId && newId !== skill.id)
   const rewritten = rewriteScheme({ slots: [{
     prepared: [{ id: 'prepare', skillId: skill.id, skillSource: 'custom' }], flow: [],
-  }] }, merged.idMap, {})
+  }] }, merged.idMap)
   assert.equal(rewritten.slots[0].prepared[0].skillId, newId)
   const byId = new Map(merged.skills.map(item => [item.id, item]))
   assert.equal(byId.get(newId).multiplierTalentLevelKey, 'special')

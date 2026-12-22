@@ -15,7 +15,7 @@ function reset() {
   storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'scheme-pack-merge-' + (++seq) })
 }
 const importDamageCalcHistory = (file, options = {}) => importDamageCalcHistoryIntoStorage(file, { storage, mode: 'replace', ...options })
-const exportDamageCalcHistory = (groups = [], options = {}) => exportDamageCalcHistoryFromStorage(groups, { storage, ...options })
+const exportDamageCalcHistory = (options = {}) => exportDamageCalcHistoryFromStorage({ storage, ...options })
 const readSchemeStore = async () => (await storage.readFullSnapshot()).store
 const listAllDamageCalcHistory = async () => Object.values((await readSchemeStore()).schemes)
 const loadCustomSkills = async () => (await storage.readFullSnapshot()).customSkills
@@ -123,11 +123,7 @@ reset()
     },
   }),
 ))
-const exported = JSON.parse(
-  (await exportDamageCalcHistory([
-    group('sg-preset-1', { name: '预设连段', source: 'preset', memberSkillId: 'dev-1' }),
-  ])),
-)
+const exported = JSON.parse(await exportDamageCalcHistory())
 check(
   '未使用的旧准备不要求导出预设组文档',
   exported.skillGroups?.some((item) => item.id === 'sg-preset-1' && item.name === '预设连段'),
@@ -169,7 +165,7 @@ reset()
 ))
 const selectedId = (await storage.readCatalogSnapshot()).schemeList.find(row => row.name === '选中').id
 const subset = JSON.parse(
-  (await exportDamageCalcHistory([], { schemeIds: [selectedId] })),
+  (await exportDamageCalcHistory({ schemeIds: [selectedId] })),
 )
 check('只导出所选方案', Object.keys(subset.schemes), ['s:/甲/选中'])
 check('目录按所选方案裁剪', Object.keys(subset.dirs), ['/甲'])
@@ -391,7 +387,7 @@ check('本机原招式仍在', (await loadCustomSkills()).some((item) => item.id
   check('导入后结构与包内一致', stable(afterImport), stable(expected))
   check('导入后归一化不丢卡', normalizeExtraGains(afterImport).discardedCount, 0)
 
-  const exportedWithExtras = JSON.parse((await exportDamageCalcHistory([])))
+  const exportedWithExtras = JSON.parse((await exportDamageCalcHistory()))
   const exportedScheme =
     Object.values(exportedWithExtras.schemes ?? {}).find((item) => item?.name === '带额外') ?? null
   const exportedCards = exportedScheme?.panelState?.extraGains ?? []
@@ -408,14 +404,14 @@ check('本机原招式仍在', (await loadCustomSkills()).some((item) => item.id
     { id: 'auto', count: 1, preparedId: 'p', elementOverride: null },
   ] }] })
   await storage.createSchemeV4({ entry: source })
-  const exported = (await exportDamageCalcHistory([]))
+  const exported = (await exportDamageCalcHistory())
   reset()
   ; (await importDamageCalcHistory(exported, { mode: 'replace' }))
   const restored = (await listAllDamageCalcHistory()).find(item => item.name === '元素往返')
   check('E7 real export/import keeps group/manual', restored?.slots?.[0]?.flow?.[0]?.elementOverride, '火')
   check('E7 real export/import keeps member/manual', restored?.slots?.[0]?.flow?.[1]?.elementOverride, '冰')
   check('E7 imported automatic field absent', Object.hasOwn(restored.slots[0].flow[2], 'elementOverride'), false)
-  const rewritten = rewriteScheme(restored, { old: 'new' }, {})
+  const rewritten = rewriteScheme(restored, { old: 'new' })
   check('E7 rewrite keeps element and remaps preparation', [rewritten.slots[0].prepared[0].skillId, rewritten.slots[0].flow[1].elementOverride], ['new', '冰'])
 }
 
@@ -479,7 +475,7 @@ reset()
       schemes: { 's:/旧扁平': scheme('旧扁平', { panelState: schemaPanelState }) },
     }),
   ))
-  const packOut = JSON.parse((await exportDamageCalcHistory([])))
+  const packOut = JSON.parse((await exportDamageCalcHistory()))
   const flat = packOut.schemes['s:/旧扁平'].panelState.extraGains[0]
   check('导出剥掉不承载条件的退役字段', [
     Object.hasOwn(flat, 'skillCategory'), Object.hasOwn(flat, 'skillSubcategoryId'),

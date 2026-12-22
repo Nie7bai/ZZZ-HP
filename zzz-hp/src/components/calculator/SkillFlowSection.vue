@@ -15,7 +15,7 @@ import FlowBlankLine from './FlowBlankLine.vue'
 import FlowEditorGroupBar from './FlowEditorGroupBar.vue'
 import { editFlowField, useFlowSequence, type FlowEditField } from '@/composables/useFlowSequence'
 import { flowDamageLabels, flowRowOptions, useFlowLayout } from '@/composables/useFlowLayout'
-import { buildSkillFlowDamageAnalysis } from '@/utils/skillFlowDamageAnalysis'
+import { buildSkillFlowDamageAnalysis, sumHitDamagesForEntry } from '@/utils/skillFlowDamageAnalysis'
 import FlowPopover from './FlowPopover.vue'
 import SkillFlowDialog from './SkillFlowDialog.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
@@ -77,7 +77,6 @@ import {
   resolveSkillNote,
   setSkillNoteOverride,
 } from '@/utils/skillNoteOverrides'
-import { sumHitDamagesForEntry } from '@/utils/skillGroup'
 import {
   normalizeSkillIntrinsicMultipliers as normalizeIntrinsicMultipliers,
   normalizeSkillMultiplierDefinition,

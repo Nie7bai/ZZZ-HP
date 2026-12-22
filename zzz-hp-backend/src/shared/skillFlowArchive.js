@@ -240,10 +240,6 @@ function mappedId(value, map) {
   return id && map && Object.hasOwn(map, id) ? map[id] : id
 }
 
-export function skillGroupMemberKey(member) {
-  return `${Number(member.order) || 0}:${skillReferenceId(member.skillId)}`
-}
-
 function normalizeReference(row, maps) {
   if (!record(row) || typeof row.skillId !== 'string') return row
   const skillId = mappedId(row.skillId, row.skillSource === 'preset' ? undefined : maps?.skillIdMap)

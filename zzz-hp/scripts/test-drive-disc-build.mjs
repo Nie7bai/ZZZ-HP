@@ -196,12 +196,12 @@ const pack = JSON.stringify({
 })
 const imported = await importDamageCalcHistoryIntoStorage(pack, { mode: 'replace', storage })
 assert.deepEqual(imported.errors, [])
-const exported = await exportDamageCalcHistoryFromStorage([], { storage })
+const exported = await exportDamageCalcHistoryFromStorage({ storage })
 const restored = store()
 await importDamageCalcHistoryIntoStorage(exported, { mode: 'replace', storage: restored })
 const [row] = await restored.readSchemeList()
 assert.deepEqual(row.teamSlots[0].discBuild, discBuild)
-const saved = JSON.parse(await exportDamageCalcHistoryFromStorage([], { storage: restored })).schemes[
+const saved = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage: restored })).schemes[
   's:/disc'
 ]
 assert.deepEqual(saved.teamSlots[0].discBuild, discBuild)
@@ -224,7 +224,7 @@ const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(mixed), {
 })
 assert.equal(result.quarantinedCount, 1)
 assert.equal((await target.readSchemeList()).length, 2)
-const clean = JSON.parse(await exportDamageCalcHistoryFromStorage([], { storage: target })).schemes
+const clean = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage: target })).schemes
 assert.ok(!clean['s:/old'].teamSlots[0].discBuild)
 assert.deepEqual(clean['s:/disc'].teamSlots[0].discBuild, discBuild)
 const { computeExternalPanelFromTeamSlot } = await import('../src/utils/affixPanelCalc.ts')

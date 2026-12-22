@@ -10,7 +10,6 @@ import { isDirectSkillType, isSkillDamageType } from '@shared/skillDefinition.js
 import { SKILL_TYPE_OPTIONS } from '@/utils/skillTypes'
 import type { SchemeSlot } from '@/types/damageCalcHistory'
 import type { ResolvedHit } from '@/utils/resolvedHit'
-import { sumHitDamagesForEntry } from '@/utils/skillGroup'
 
 /** 颜色按类型固定，个人/全队、饼图/堆叠图共用，不按出现顺序分配。 */
 const DAMAGE_TYPE_COLORS: Record<BuffDamageType, string> = {
@@ -202,9 +201,19 @@ export function skillFlowSliceAtPoint(
   return slices[slices.length - 1] ?? null
 }
 
+/** 一行只对应同号命中。保留真实的零伤，缺失结果返回 null。 */
+export function sumHitDamagesForEntry(
+  hitDamages: Record<string, number> | null | undefined,
+  entryId: string,
+): number | null {
+  if (!hitDamages || !Object.hasOwn(hitDamages, entryId)) return null
+  const amount = hitDamages[entryId]
+  return amount != null && Number.isFinite(amount) && amount >= 0 ? amount : null
+}
+
 /**
  * 只读取正式流程中的已结算段。hitDamages 已包含段次数，不能再乘 count；
- * 同一映射里还有准备区预览值，不能直接累加 Object.values(hitDamages)。
+ * 按流程行号读取本次出招的结果。
  * 归属按流程所在槽位，不按异常强度提供者或触发者重新分账。
  */
 export function buildSkillFlowDamageAnalysis(input: {

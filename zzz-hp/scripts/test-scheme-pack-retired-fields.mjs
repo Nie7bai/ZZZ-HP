@@ -9,7 +9,7 @@ import { importDamageCalcHistoryIntoStorage, exportDamageCalcHistoryFromStorage 
 
 const store = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'retired-fields-import-v4' })
 const importDamageCalcHistory = (text, options = {}) => importDamageCalcHistoryIntoStorage(text, { storage: store, mode: 'replace', ...options })
-const exportDamageCalcHistory = () => exportDamageCalcHistoryFromStorage([], { storage: store })
+const exportDamageCalcHistory = () => exportDamageCalcHistoryFromStorage({ storage: store })
 const { containsRetiredSkillData } = await import('../src/utils/retiredSkillFormat.ts')
 const { normalizeExtraGains } = await import('../src/utils/extraBuffCalc.ts')
 

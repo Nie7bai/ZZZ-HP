@@ -4,8 +4,7 @@
  *
  * 覆盖：旧方案数组、目录与方案 ID 归位、当前方案、草稿缺字段与显式空槽、
  * 可折算旧自建招式与有效自建技能组；并与公开旧入口（loadWorkingDraft、
- * listAllDamageCalcHistory、migrateLegacyCustomSkills + loadCustomSkills、
- * loadCustomSkillGroups）比对。
+ * listAllDamageCalcHistory、migrateLegacyCustomSkills + loadCustomSkills）比对。
  *
  * 校验修正（Spec v0.2 §3.1、§3.3）：
  * - 只有 null 表示键缺失；已存在的空字符串、无法解释的错误容器、无效记录在纯入口
@@ -64,7 +63,7 @@ const {
   migrateLegacyCustomSkills,
   CustomSkillMigrationRequiredError,
 } = await import('../src/utils/skillLibrary.ts')
-const { decodeLegacyCustomSkillGroups, loadCustomSkillGroups } = await import(
+const { decodeLegacyCustomSkillGroups } = await import(
   '../src/utils/skillGroup.ts'
 )
 const { LegacyStorageDecodeError } = await import('../src/utils/legacyStorageDecode.ts')
@@ -73,7 +72,6 @@ const SCHEME_KEY = 'zzz-hp-damage-calc-history'
 const LOADED_KEY = 'zzz-hp-scheme-loaded'
 const DRAFT_KEY = 'zzz-hp-damage-calc-draft'
 const SKILL_KEY = 'zzz-hp-skill-library-custom'
-const GROUP_KEY = 'zzz-hp-skill-groups-custom'
 
 let passed = 0
 let failed = 0
@@ -405,7 +403,7 @@ check(
   canon(loadedAfterMigration) === canon(decodedSkills),
   loadedAfterMigration.map((skill) => skill.id).join(','),
 )
-console.log('[6] 自建技能组：有效记录、坏记录与公开旧入口容错')
+console.log('[6] 自建技能组：有效记录、坏记录与原文保留')
 const validGroup = {
   id: 'sg-custom-a-1',
   name: '组A',
@@ -427,9 +425,9 @@ check(
     decodedGroups[0].members[1].count === 2 &&
     decodedGroups[0].members[0].includeInFlow === true,
 )
-memory.clear()
-memory.set(GROUP_KEY, groupRaw)
-check('公开旧入口与纯转换相等', canon(loadCustomSkillGroups()) === canon(decodedGroups))
+const originals = new Map()
+check('迁移保留原始组以便追溯', canon(decodeLegacyCustomSkillGroups(groupRaw, originals)) === canon(decodedGroups)
+  && canon(originals.get(validGroup.id)) === canon(validGroup))
 
 const groupsWithBadRecords = JSON.stringify([validGroup, { name: '缺少 ID 的组' }, 7])
 const badGroupError = checkThrows(
@@ -443,14 +441,6 @@ check(
     badGroupError.issues.some((issue) => issue.index === 1) &&
     badGroupError.issues.some((issue) => issue.index === 2),
   badGroupError?.issues.map((issue) => `#${issue.index}:${issue.id ?? '-'}`).join(' '),
-)
-memory.clear()
-memory.set(GROUP_KEY, groupsWithBadRecords)
-const tolerantGroups = loadCustomSkillGroups()
-check(
-  '公开旧入口跳过坏记录并保留有效组',
-  tolerantGroups.length === 1 && tolerantGroups[0].id === 'sg-custom-a-1',
-  tolerantGroups.map((group) => group.id).join(','),
 )
 
 console.log('[7] 空串、损坏 JSON、无效容器、无效记录与无法折算')
@@ -495,9 +485,7 @@ check(
     const draftEmpty = loadWorkingDraft() === null
     memory.set(SKILL_KEY, '{oops')
     const skillsEmpty = loadCustomSkills().length === 0
-    memory.set(GROUP_KEY, '{oops')
-    const groupsEmpty = loadCustomSkillGroups().length === 0
-    return schemeEmpty && draftEmpty && skillsEmpty && groupsEmpty
+    return schemeEmpty && draftEmpty && skillsEmpty
   })(),
 )
 check(
@@ -510,9 +498,7 @@ check(
     const draftEmpty = loadWorkingDraft() === null
     memory.set(SKILL_KEY, '')
     const skillsEmpty = loadCustomSkills().length === 0
-    memory.set(GROUP_KEY, '')
-    const groupsEmpty = loadCustomSkillGroups().length === 0
-    return schemeEmpty && draftEmpty && skillsEmpty && groupsEmpty
+    return schemeEmpty && draftEmpty && skillsEmpty
   })(),
 )
 
