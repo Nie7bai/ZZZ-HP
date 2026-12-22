@@ -309,7 +309,6 @@ console.log('\n[七类修复 R4–R6] 真实成员组件及预览边界')
   const mounted = mountVueSetup(new URL('../src/components/calculator/SkillBuffOverrideModal.vue', import.meta.url), {
     imports, expose: ['stacksModel', 'convertBaseModel', 'convertResult', 'effectResultText', 'restoreEffectInherit'],
     props: { effects: [item], open: true, override: initial,
-      globalStacksFor: () => 2,
       // 真实页面会给的「待选配置参数」：本夹具用共享解析器按草稿 override 现算（不是 UI 自算）
       convertResolveInputs: (_slotIndex, rowOverride) => ({
         contextKind: 'global',
@@ -333,7 +332,6 @@ console.log('\n[七类修复 R4–R6] 真实成员组件及预览边界')
   const extraMounted = mountVueSetup(new URL('../src/components/calculator/SkillBuffOverrideModal.vue', import.meta.url), {
     imports, expose: ['stacksModel', 'convertBaseModel', 'convertResult', 'effectResultText'],
     props: { effects: [], open: true, override: initial,
-      globalStacksFor: () => 9,
       // 真实页面会给的「待选配置参数」：本夹具用共享解析器按草稿 override 现算（不是 UI 自算）
       convertResolveInputs: (_slotIndex, rowOverride) => ({
         contextKind: 'global',

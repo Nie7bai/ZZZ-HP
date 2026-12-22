@@ -21,7 +21,6 @@ import SkillFlowDialog from './SkillFlowDialog.vue'
 import type { TeamSlot } from '@/components/calculator/DamageCalcPage.vue'
 import type {
   AgentBuffDoc,
-  BuffEffect,
   Skill,
   SkillDamageType,
   SkillTypeId,
@@ -98,7 +97,6 @@ import { AGENT_PANEL_SOURCE_LABELS, AGENT_PANEL_SOURCE_ORDER } from '@/utils/age
 import type { SkillFlowDisplayOption } from '@/utils/skillFlowPanelSource'
 import {
   enabledFlowEffectIds,
-  getBuffEffectStacks,
   type CollectedEffect,
   type ConvertResolveInputs,
   type MultiSlotBuffSelection,
@@ -199,22 +197,6 @@ const buffOverrideModel = computed<FlowBuffOverride | null>({
     updateFlow(entry.id, { buffOverrides: value })
   },
 })
-
-/** 本行弹窗的「继承全局」读取函数：与局内增益同一份按槽合并的勾选状态（multi → 槽位合并） */
-function globalStacksFor(effect: BuffEffect): number {
-  if (effect.extraGain) return effect.defaultStacks ?? 1
-  const multi = props.multiBuffSelection
-  if (!multi) return effect.defaultStacks ?? 1
-  return (
-    getBuffEffectStacks(
-      multi,
-      activeSlotIndex.value,
-      effect.id,
-      effect.applyTarget,
-      effect.defaultStacks ?? 1,
-    ) || 0
-  )
-}
 
 const buffOverrideEffects = computed(() => {
   const entry = buffOverrideEntry.value
@@ -2789,7 +2771,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
               v-model:override="buffOverrideModel"
               :effects="buffOverrideEffects"
               :row-label="buffOverrideRowLabel"
-              :global-stacks-for="globalStacksFor"
+              @toggle-effect="buffOverrideEntryId != null && toggleFlowBuffCell(buffOverrideEntryId, $event)"
               :row-key="buffOverrideEntryId"
               :slot-index="activeSlotIndex"
               :convert-resolve-inputs="convertResolveInputs"

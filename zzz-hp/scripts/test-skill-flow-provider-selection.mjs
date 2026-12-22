@@ -10,6 +10,7 @@ import {
   blockKeyOfCollected, collectAllBuffEffects, createEmptyMultiSlotBuffSelection,
   invalidateBuffCatalogCache, resolveBuffSelectionForSlot, setBuffEffectEnabled, toTeammateView,
 } from '@/utils/panelBuffCalc'
+import { editFlowBuffRange } from '@/utils/flowBuffEditing'
 
 const { createPinia, disposePinia } = await import('pinia')
 const { useCalculatorBuffStore } = await import('@/stores/calculatorBuffs')
@@ -85,6 +86,20 @@ try {
         assert.equal(view.state.slots[0].flow[1].buffOverrides, undefined)
       } finally { table.unmount() }
       assert.equal(damage(await toggle()), 1136)
+    })
+  })
+
+  await test('旧块禁用只恢复选中的一项，全局重新启用同块其他项时保留行例外', async () => {
+    const effects = ['atk', 'dmgBonus'].map(stat => createEmptyBuffEffect({
+      id: stat, stat, applyTarget: 'self', kind: 'fixed', value: 100, enabledDefault: true,
+    }))
+    await mountFlow(0, effects, async ({ section, ids: [a,b], toggle, selection, damage }) => {
+      const table = editFlowBuffRange(section.flowBoard, ['r'], a, 'on').get('r')
+      const modal = await toggle()
+      setBuffEffectEnabled(selection, 0, b, 'self', true)
+      assert.equal(damage(table), 512)
+      assert.equal(damage(modal), 512)
+      assert.deepEqual(modal.buffOverrides.disabledEffectIds, [b])
     })
   })
 } finally { await disposeStatsDomHarness() }

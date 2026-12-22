@@ -59,7 +59,7 @@
 
 行级配置只修改选中的出招。同名招式在流程中出现两次，属于两个事件。成组与解散都不改变任何一行的增益设置。
 
-恢复本行时清除对应例外，重新继承全局设置。自身效果按提供者所在槽位读取勾选，包括其他角色提供异常强度或触发异常的情况。共享效果沿用队伍设置。行级开关不能强制启用全局未启用的普通增益，也不能越过受益对象或生效条件。流程表显示开启表示该行允许生效，实际命中仍要满足条件。
+恢复本行时清除对应例外，重新继承全局设置。自身效果按提供者所在槽位读取勾选，包括其他角色提供异常强度或触发异常的情况。共享效果沿用队伍设置。行级开关不能强制启用全局未启用的普通增益，也不能越过受益对象或生效条件。流程表显示开启表示该行允许生效，实际命中仍要满足条件。恢复旧版整块禁用中的一项时，同块其他项仍然禁用，包括暂时未显示的项。
 
 普通增益与额外 Buff 共用上述规则。编辑器中多效果合并显示，不改变底层效果身份，也不自动改变流程表列粒度；额外 Buff 不增加专属的合列或整卡禁用规则。
 
@@ -125,7 +125,7 @@
 
 - [DamageCalcPage.vue](../../zzz-hp/src/components/calculator/DamageCalcPage.vue)：全局状态、选择器入口和流程文本输入。
 - [SkillFlowSection.vue](../../zzz-hp/src/components/calculator/SkillFlowSection.vue)：两个行级入口及其配置写回。
-- [flowBuffTable.ts](../../zzz-hp/src/utils/flowBuffTable.ts)：流程开关、`mergeFlowBuffOverride`、`effectiveRowOverride` 和展示文本。
+- [flowBuffTable.ts](../../zzz-hp/src/utils/flowBuffTable.ts) 生成单元格状态和展示文本。[flowBuffEditing.ts](../../zzz-hp/src/utils/flowBuffEditing.ts) 统一写回行级开关。
 - [panelBuffCalc.ts](../../zzz-hp/src/utils/panelBuffCalc.ts)：效果收集、`rowBuffSelectionOverlay`、贡献来源和面板计算。
 - [buffEffect.ts](../../zzz-hp/src/utils/buffEffect.ts)：统一条件匹配及 `resolveConvertValue`。
 - [skillFlowCalculation.ts](../../zzz-hp/src/utils/skillFlowCalculation.ts)：事件数值与详情的共同求值入口。

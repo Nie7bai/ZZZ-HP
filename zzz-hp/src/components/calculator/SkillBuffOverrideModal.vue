@@ -31,7 +31,6 @@ import {
   effectRecipientNote as buildEffectRecipientNote,
   flowBuffOverrideExceptionCount,
   isFlowBuffOverrideEmpty,
-  setFlowBuffEffectDisabled,
 } from '@/utils/flowBuffTable'
 import { formatCalcSigned } from '@/utils/calcNumberFormat'
 import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
@@ -42,8 +41,6 @@ const props = defineProps<{
   effects: CollectedEffect[]
   /** 本次出招的显示名 */
   rowLabel?: string
-  /** 全局当前层数（未做行级覆盖时的继承值；缺省按 defaultStacks） */
-  globalStacksFor?: (effect: BuffEffect) => number
   /** 流程区当前编辑槽位（转模面板取值按它取） */
   slotIndex?: number
   /**
@@ -58,6 +55,7 @@ const props = defineProps<{
   teamSlots?: Array<{ agentId?: string | null }>
 }>()
 
+const emit = defineEmits<{ 'toggle-effect': [effectId: string] }>()
 const open = defineModel<boolean>('open', { default: false })
 const override = defineModel<FlowBuffOverride | null>('override', { default: null })
 
@@ -179,17 +177,6 @@ function write(next: Partial<FlowBuffOverride>) {
   }
   // 空 = 回归"全部继承"，写 null（老数据同一口径）；判据与结算那边同一份
   override.value = isFlowBuffOverrideEmpty(merged) ? null : merged
-}
-
-function toggleEffect(id: string) {
-  const blockKey = blockKeyByEffectId.value.get(id)
-  if (blockKey == null) return
-  const entry = { buffOverrides: override.value }
-  const siblingEffectIds = [...blockKeyByEffectId.value]
-    .filter(([other, key]) => key === blockKey && other !== id)
-    .map(([other]) => other)
-  setFlowBuffEffectDisabled({ entry, effectId: id, blockKey, siblingEffectIds, disabled: !isEffectOff(id) })
-  override.value = entry.buffOverrides
 }
 
 function restoreGlobal() {
@@ -318,7 +305,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                       type="checkbox"
                       class="bo-check"
                       :checked="!isEffectOff(item.effect.id)"
-                      @change="toggleEffect(item.effect.id)"
+                      @change="emit('toggle-effect', item.effect.id)"
                     />
                     <span class="bo-effect-text">
                       <BuffRichText :text="effectResultText(item)" />
