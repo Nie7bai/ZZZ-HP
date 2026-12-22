@@ -166,9 +166,22 @@ export function skillReferenceId(value) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-// 旧技能组允许数字成员 ID。只在组成员位置接受，普通事件仍按字符串契约校验。
-export function groupMemberSkillId(value) {
+// 旧定义及组成员允许安全整数。普通事件与准备项自身的编号仍遵守字符串契约。
+export function definitionId(value) {
   return Number.isSafeInteger(value) ? String(value) : skillReferenceId(value)
+}
+
+export const groupMemberSkillId = definitionId
+
+export function normalizeSchemeDefinitions(pack) {
+  const normalizeId = item => {
+    const id = definitionId(item?.id)
+    return id && item.id !== id ? { ...item, id } : item
+  }
+  return {
+    customSkills: mapChanged(pack?.customSkills, normalizeId),
+    skillGroups: normalizeGroupSkillReferences(mapChanged(pack?.skillGroups, normalizeId)),
+  }
 }
 
 function mappedId(value, map) {
@@ -305,13 +318,13 @@ export function collectSchemeRefs(schemes, { includePresets = true } = {}) {
 /** 个人库只取这一份内容实际引用的定义。技能组的成员也属于其依赖。 */
 export function referencedSchemeDependencies(pack, entry) {
   const { skillIds, groupIds } = collectSchemeRefs({ entry }, { includePresets: false })
-  const skillGroups = array(pack?.skillGroups).filter(group => groupIds.has(skillReferenceId(group?.id)))
+  const skillGroups = array(pack?.skillGroups).filter(group => groupIds.has(definitionId(group?.id)))
   for (const group of skillGroups) {
     for (const member of array(group.members)) {
       const id = groupMemberSkillId(member?.skillId)
       if (id) skillIds.add(id)
     }
   }
-  const customSkills = array(pack?.customSkills).filter(skill => skillIds.has(skillReferenceId(skill?.id)))
+  const customSkills = array(pack?.customSkills).filter(skill => skillIds.has(definitionId(skill?.id)))
   return { customSkills, skillGroups }
 }

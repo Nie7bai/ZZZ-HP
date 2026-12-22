@@ -4,6 +4,12 @@
 > **代码**：`zzz-hp/src/utils/schemePack.ts`（指纹、收集引用、改写、并入），`zzz-hp/src/utils/damageCalcHistory.ts`（方案包入口）、`zzz-hp/src/utils/calculatorStorage.ts`（IndexedDB 事务），页面按钮在 `DamageCalcHistorySection.vue`。
 > **测试**：`zzz-hp/scripts/test-scheme-pack-merge.mjs`（挂在 `npm test`）。
 
+## 导入前检查
+
+个人库、上传共用方案和文件升级先由 `schemeValidation.js` 检查包格式。目录或依赖列表损坏、版本未知、同时声明两份方案列表时拒绝整包，不发起替换。仅个人库继续接收旧数组或 `entries`。旧定义和组成员中的安全整数编号与等值字符串指向同一招式，普通流程行编号仍按字符串校验。
+
+同一技能组编号和内容都匹配时保留原编号，再考虑复用其他同内容组。旧招式无法转换时，一起隔离包含它的传入组，不能用本机同号招式填补。浏览器离线升级按切换时的预设组成员核对旧引用。
+
 ## 招式公式切换
 
 升级前保存未落盘的编辑并导出旧方案，关闭旧页。浏览器库从 v5 升到 v6，方案包版本保持原值。新页被旧连接阻塞时等待关闭旧页。失败后保留原库，修复后重试。旧版页面手动指定的基础属性已取消，方案没有记录的手动选择无法还原。

@@ -324,6 +324,11 @@ export function mergeCustomGroups(input: {
     }
     const group = rewriteGroupMembers(raw, input.skillIdMap)
     const fp = groupFingerprint(group)
+    const occupant = byId.get(incomingId)
+    if (occupant && groupFingerprint(occupant) === fp) {
+      idMap[incomingId] = incomingId
+      continue
+    }
     const existingFpId = byFp.get(fp)
     // 缺组的旧方案只认原成员 ID。换号组必须另存，旧方案仍提示缺组，避免静默丢掉逐段覆盖。
     const requestedByLocal = !used.has(incomingId) && input.referencedGroupIds?.has(incomingId)

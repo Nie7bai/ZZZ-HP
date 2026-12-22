@@ -1,6 +1,6 @@
 import { createLegacyFlowFormulaCheck, migrateSkillFormula } from '@shared/skillFormulaMigration.js'
 import type { SchemeFlowStorage } from '@/types/damageCalcHistory'
-import { normalizeGroupSkillReferences, skillReferenceId } from '@shared/skillFlowArchive.js'
+import { normalizeGroupSkillReferences, definitionId } from '@shared/skillFlowArchive.js'
 import { inheritMissingDraftFlows } from './skillFlowVariants'
 import { makeQuarantineRecord, summarizeQuarantine, isSchemeRecord } from './schemeQuarantine'
 import owners from './legacyFormulaOwners.json'
@@ -24,13 +24,13 @@ export function legacyFormulaBatch(raw: unknown, groups: unknown) {
   const invalid = new Map<string, string>()
   const converted = new Map<string, string>()
   const records = (Array.isArray(raw) ? raw : []).map((skill: unknown) => {
-    if (!isSchemeRecord(skill) || !skill.id) return { value: skill }
+    if (!isSchemeRecord(skill) || !definitionId(skill.id)) return { value: skill }
     try {
       const next = convertOldSkill(skill)
-      if (next !== skill) converted.set(skillReferenceId(skill.id), String(next.damageType))
+      if (next !== skill) converted.set(definitionId(skill.id), String(next.damageType))
       return { value: next }
     } catch (error) {
-      invalid.set(skillReferenceId(skill.id), String(error))
+      invalid.set(definitionId(skill.id), String(error))
       return { error: String(error) }
     }
   })

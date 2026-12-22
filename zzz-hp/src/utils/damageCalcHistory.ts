@@ -1,3 +1,5 @@
+import { schemeDependenciesIssue, schemePackFormatError } from '@shared/schemeValidation.js'
+import { normalizeSchemeDefinitions } from '@shared/skillFlowArchive.js'
 import { legacyFormulaBatch } from './legacySkillFormulas'
 import { normalizeStoredFlows } from './skillFlowVariants'
 import { projectLocalSchemesForExchange } from './calculatorSchemeExchangeProjection'
@@ -1380,20 +1382,6 @@ interface ParsedImportPack {
   sourceSchemeCount: number | null
 }
 
-function schemePackFormatError(data: Record<string, unknown>): string | undefined {
-  if (data.type === 'zzz-hp-scheme-recovery' || data.type === 'zzz-hp-skill-flow-recovery') return '追溯文件不能作为方案库导入'
-  if (Object.hasOwn(data, 'type') && data.type !== 'zzz-hp-schemes') {
-    return '文件类型错误：不是 zzz-hp-schemes 方案库文件'
-  }
-  if (Object.hasOwn(data, 'version')) {
-    const version = data.version
-    if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > MULTI_FLOW_SCHEME_PACK_VERSION) {
-      return '不支持这个方案库文件版本，未改动本机数据'
-    }
-  }
-  return undefined
-}
-
 function parseImportPackData(
   parsed: unknown,
   incomingGroups: SkillGroup[],
@@ -1419,8 +1407,6 @@ function parseImportPackData(
   if (!parsed || typeof parsed !== 'object') {
     return { error: emptyImportResult(['文件类型错误：不是 zzz-hp-schemes 方案库文件'], mode) }
   }
-  const formatError = schemePackFormatError(parsed as Record<string, unknown>)
-  if (formatError) return { error: emptyImportResult([formatError], mode) }
   const data = parsed as Partial<DamageCalcHistoryExport> & { entries?: unknown[] }
   if (data.type !== 'zzz-hp-schemes' && !Array.isArray(data.entries) && !data.schemes) {
     return { error: emptyImportResult(['文件类型错误：不是 zzz-hp-schemes 方案库文件'], mode) }
@@ -1518,22 +1504,20 @@ function parseIndexedDbImportPack(
   const legacy = Array.isArray(root) ? root : Array.isArray(original.entries) ? original.entries : null
   const modern = legacy === null && isSchemeRecord(original.schemes) ? original.schemes : null
   const formatError = schemePackFormatError(original)
-  if (formatError) return { error: emptyImportResult([formatError], mode) }
+  if (formatError) return { error: emptyImportResult([formatError + '，未改动本机数据'], mode) }
   if (!legacy && !modern) {
     return { error: emptyImportResult(['文件缺少有效的方案列表，未改动本机数据'], mode) }
   }
-  if (original.dirs != null && (!isSchemeRecord(original.dirs) || !Object.values(original.dirs).every(isSchemeRecord))) {
-    return { error: emptyImportResult(['文件目录结构损坏，未改动本机数据'], mode) }
-  }
+  const definitions = normalizeSchemeDefinitions(original)
   const rejected: RejectedImportScheme[] = []
   // 先确定最终会使用的组，再按同一份定义核对旧公式、换号和存储。
-  const supplied = parseSkillGroupList(migrateAttributeAnomalyNamingDeep(original.skillGroups))
+  const supplied = parseSkillGroupList(migrateAttributeAnomalyNamingDeep(definitions.skillGroups))
   if (!supplied) return { error: emptyImportResult(['技能组数据格式错误，未改动本机数据'], mode) }
   const useLocal = mode === 'merge' || !Object.hasOwn(original, 'skillGroups')
   const groups = new Map((useLocal ? snapshot.customGroups : []).map(group => [group.id, group]))
   for (const group of supplied) groups.set(group.id, group)
   for (const group of presetGroups) groups.set(group.id, group)
-  const formulas = legacyFormulaBatch(migrateAttributeAnomalyNamingDeep(original.customSkills), [...groups.values()])
+  const formulas = legacyFormulaBatch(migrateAttributeAnomalyNamingDeep(definitions.customSkills), [...groups.values()])
   const incoming = readImportedSkills(Array.isArray(original.customSkills) ? formulas.valid : original.customSkills)
   if ('error' in incoming) return { error: emptyImportResult([incoming.error], mode) }
   const skillMerge = mode === 'merge' ? mergeCustomSkills(snapshot.customSkills, incoming.skills) : undefined
@@ -1865,6 +1849,8 @@ export async function useSharedSchemeIntoStorage(
   const presetGroupIds = new Set(
     [...(options.presetGroupIds ?? [])].map((id) => String(id).trim()).filter(Boolean),
   )
+  const issue = schemeDependenciesIssue(preset.dependencies)
+  if (issue) return { ...emptyImportResult([issue], 'merge'), reusedExisting: false }
   // 共用方案来自 Vue 响应式列表；沿用原导入路径的 JSON 边界，去掉嵌套代理后再交给 IndexedDB。
   const storage = options.storage ?? getDefaultCalculatorStorage()
   const snapshot = await storage.readFullSnapshot()

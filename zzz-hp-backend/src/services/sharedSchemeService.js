@@ -1,5 +1,5 @@
-import { collectRecoveryDependencies, normalizeLegacyEmptyTeamSlots, schemeStructureIssue } from '../shared/schemeValidation.js'
-import { normalizeFlowVariantArchive, normalizeLegacyFlowSlots, referencedSchemeDependencies } from '../shared/skillFlowArchive.js'
+import { schemePackFormatError, schemeDependenciesIssue, collectRecoveryDependencies, normalizeLegacyEmptyTeamSlots, schemeStructureIssue } from '../shared/schemeValidation.js'
+import { normalizeSchemeDefinitions, normalizeFlowVariantArchive, normalizeLegacyFlowSlots, referencedSchemeDependencies } from '../shared/skillFlowArchive.js'
 import { normalizePersonalSkill, deduplicatePersonalSkills, personalSkillFingerprint } from '../shared/personalSkill.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import crypto from 'node:crypto'
@@ -111,19 +111,13 @@ function publicDependencies(pack, entry) {
   return dependencies
 }
 
-// 每套都会保存共享准备项。只有别套实际使用且依赖无效的准备项，才从健康套的公开副本排除。
-function omitBrokenSharedPreparations(pack, variant, variants) {
-  return variant.slots.map((slot, index) => {
+// 分套存档会复制整份准备列表。判断一条坏依赖是否阻断本套只看本套出手，
+// 不解析已隔离原文，也不要求另一套先通过结构校验。合法的备用准备项仍保留。
+function omitBrokenSharedPreparations(pack, variant) {
+  return variant.slots.map(slot => {
     const active = new Set(slot.flow.map(row => row.preparedId))
-    const siblings = variants.flatMap(other => {
-      const peer = other !== variant && other.kind === 'editable' && other.slots[index]
-      if (!peer) return []
-      const used = new Set(peer.flow.map(row => row.preparedId))
-      return peer.prepared.filter(item => used.has(item.id))
-    })
     const prepared = slot.prepared.filter(item => {
-      if (active.has(item.id) || !siblings.some(peer => peer.id === item.id &&
-          peer.skillId === item.skillId && peer.skillGroupId === item.skillGroupId)) return true
+      if (active.has(item.id)) return true
       try {
         publicDependencies(pack, { slots: [{ prepared: [item], flow: [] }] })
         return true
@@ -156,7 +150,7 @@ function inspectSharedPayload(entry, pack, identity) {
     } catch (error) {
       reason ||= error.message || '流程依赖无效'
       if (archive.variants.length < 2) continue
-      const projected = omitBrokenSharedPreparations(pack, variant, archive.variants)
+      const projected = omitBrokenSharedPreparations(pack, variant)
       if (projected.every((slot, i) => slot.prepared.length === variant.slots[i].prepared.length)) continue
       try {
         publicDependencies(pack, { slots: projected })
@@ -184,8 +178,10 @@ function inspectSharedPayload(entry, pack, identity) {
 
 function inspectStoredScheme(row) {
   const raw = parseJson(row.payload_json ?? row.payload, row.payload_json ?? row.payload)
-  const dependencies = parseJson(row.dependencies_json ?? row.dependencies, null)
-  return { ...inspectSharedPayload(raw, dependencies, row), raw, originalDependencies: dependencies }
+  const originalDependencies = parseJson(row.dependencies_json ?? row.dependencies, row.dependencies_json ?? row.dependencies)
+  const reason = schemeDependenciesIssue(originalDependencies)
+  if (reason) return { reason, raw, originalDependencies }
+  return { ...inspectSharedPayload(raw, normalizeSchemeDefinitions(originalDependencies), row), raw, originalDependencies }
 }
 
 function archivedScheme(sourceKey, raw, dependencies, reason) {
@@ -196,7 +192,9 @@ function archivedScheme(sourceKey, raw, dependencies, reason) {
 
 /** 只处理可解析的方案包；逐条校验，不把损坏条目交给发布路径。 */
 export function buildSharedSchemeRows(rawPack) {
-  if (!isPlainObject(rawPack)) throw invalid('文件不是 JSON 对象')
+  const issue = schemePackFormatError(rawPack)
+  if (issue) throw invalid(issue)
+  const definitions = normalizeSchemeDefinitions(rawPack)
   if (rawPack.type !== 'zzz-hp-schemes' || !isPlainObject(rawPack.schemes)) {
     throw invalid('文件类型错误：不是 zzz-hp-schemes 方案库导出')
   }
@@ -222,7 +220,7 @@ export function buildSharedSchemeRows(rawPack) {
     }
     const candidate = rawPack.version == null || Number(rawPack.version) < 4
       ? normalizeLegacyEmptyTeamSlots(original) : original
-    const { payload: entry, dependencies, reason } = inspectSharedPayload(candidate, rawPack, { id: key, name })
+    const { payload: entry, dependencies, reason } = inspectSharedPayload(candidate, definitions, { id: key, name })
     if (reason) preserve(reason)
     if (!entry) return
     const folder = normalizeFolder(entry.folder)

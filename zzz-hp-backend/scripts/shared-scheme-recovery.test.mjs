@@ -381,3 +381,63 @@ test('编辑器把准备项保存到每一套时，只隔离实际使用无效�
   const [saved] = (await readSharedSchemeRecovery(row.id)).entries
   assert.deepEqual(saved.raw.flowVariants, mixed.flowVariants)
 })
+
+for (const [field, value] of Object.entries({
+  customSkills: { x: privateSkill }, skillGroups: { bGroup }, version: 6, dirs: [], entries: [],
+})) {
+  test('整包格式错误不进入覆盖事务 ' + field, async t => {
+    const { trace } = fakeDb(t, { legacyBad: false })
+    const before = await listSharedSchemes()
+    const data = { ...pack({ x: { ...good('新'), slots: [singleSlot()] } }), [field]: value }
+    await assert.rejects(importSharedSchemes(data, { mode: 'replace' }), { code: 'INVALID_SHARED_SCHEME' })
+    assert.deepEqual(trace, [])
+    assert.deepEqual(await listSharedSchemes(), before)
+  })
+}
+
+test('损坏的技能组不能被当作空组覆盖或作为可用依赖公开', async t => {
+  const { seed, trace } = fakeDb(t, { legacyBad: false })
+  const item = { ...good('组'), slots: [{ ...singleSlot(), prepared: [{ id: 'p', skillGroupId: bGroup.id }] }] }
+  for (const changes of [{ name: '' }, { members: {} }, { members: [...bGroup.members, { skillId: null }] }]) {
+    const deps = { customSkills: [bSkill], skillGroups: [{ ...bGroup, ...changes }] }
+    seed('invalid', item, deps)
+    await assert.rejects(importSharedSchemes({ ...pack({ item }), ...deps }, { mode: 'replace' }), /技能组/)
+    assert.ok(!(await listSharedSchemes()).some(row => row.id === 'invalid'))
+  }
+  assert.deepEqual(trace, [])
+})
+
+test('数字招式编号经组引用后发布及存量读取都必须携带原定义', async t => {
+  const { seed } = fakeDb(t, { legacyBad: false })
+  const payload = { ...good('组'), slots: [{ ...singleSlot(), prepared: [{ id: 'p', skillGroupId: bGroup.id }] }] }
+  const deps = { customSkills: [{ ...bSkill, id: 42 }], skillGroups: [{ ...bGroup, members: [{ skillId: 42 }] }] }
+  seed('existing', payload, deps)
+  const { rows } = buildSharedSchemeRows({ ...pack({ payload }), ...deps })
+  for (const row of [rows[0], (await listSharedSchemes()).find(r => r.id === 'existing')]) {
+    assert.deepEqual(row.dependencies.customSkills.map(s => [s.id, s.baseMult]), [['42', 123]])
+    assert.equal(row.dependencies.skillGroups[0].members[0].skillId, '42')
+  }
+})
+
+for (const isolated of [false, true]) {
+  test('共享准备项同时有行错误和倍率错误仍保留健康流程，预先隔离=' + isolated, async t => {
+    const { seed } = fakeDb(t, { legacyBad: false })
+    const prepared = [...singleSlot().prepared, { id: 's', skillSource: 'custom', skillId: bSkill.id }]
+    const broken = { ...brokenFlow, slots: [{ ...brokenFlow.slots[0], prepared }] }
+    const payload = mixedEntry(isolated ? { id: 'broken', name: '坏', kind: 'isolated',
+      rawJson: JSON.stringify(broken), reason: '旧坏行' } : broken)
+    payload.flowVariants.variants[1].slots = [{ prepared, flow: [{ id: 'hit', count: 1, preparedId: 's' }] }]
+    const data = pack({ payload })
+    data.customSkills.push({ ...privateSkill, multiplierMode: 'forged' })
+    seed('existing', payload, { customSkills: data.customSkills, skillGroups: [] })
+    const { rows, quarantined } = buildSharedSchemeRows(data)
+    assert.deepEqual(quarantined[0].raw, payload)
+    for (const row of [rows[0], (await listSharedSchemes()).find(r => r.id === 'existing')]) {
+      assert.ok(row)
+      assert.deepEqual(row.payload.flowVariants.variants.map(v => v.id), ['ok'])
+      assert.deepEqual(row.payload.flowVariants.variants[0].slots[0].prepared, prepared.slice(1))
+      assert.deepEqual(row.dependencies.customSkills.map(s => s.id), [bSkill.id])
+      assert.ok(!JSON.stringify(row).includes('PRIVATE-SKILL'))
+    }
+  })
+}

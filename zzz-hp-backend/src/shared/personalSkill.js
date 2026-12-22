@@ -1,3 +1,4 @@
+import { definitionId } from './skillFlowArchive.js'
 import {
   isLegacyFixedZeroSkillDefinition,
   isSkillDamageType,
@@ -14,7 +15,7 @@ export function readOptionalFinite(value) {
 }
 
 export function personalSkillBaseFields(raw) {
-  const id = String(raw.id ?? '').trim()
+  const id = definitionId(raw.id)
   if (!id) return null
   const damageType = String(raw.damageType)
   if (!isSkillDamageType(raw.damageType)) return null

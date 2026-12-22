@@ -380,7 +380,7 @@ export interface SchemeFolderMeta {
 
 /** 方案库存储结构（对齐 zzz-dev 路径树） */
 export const SCHEME_STORE_VERSION = 4
-export const MULTI_FLOW_SCHEME_PACK_VERSION = 5
+export { MULTI_FLOW_SCHEME_PACK_VERSION } from '@shared/schemeValidation.js'
 
 export interface SchemeStore {
   version: number

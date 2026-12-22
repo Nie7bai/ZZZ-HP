@@ -1,5 +1,5 @@
 import { normalizeFlowVariantArchive, normalizeLegacyFlowSlots, normalizeSlotSkillReferences,
-  normalizeGroupSkillReferences, referencedSchemeDependencies, skillReferenceId } from './skillFlowArchive.js'
+  normalizeGroupSkillReferences, referencedSchemeDependencies, definitionId } from './skillFlowArchive.js'
 import { defaultDirectSkillType, isSkillDamageType } from './skillDefinition.js'
 
 /** 仅供旧文件、离线切换和浏览器版本升级。运行时不按职业推导。 */
@@ -18,7 +18,8 @@ export function createLegacyFlowFormulaCheck({ customSkills, skillGroups, conver
   const checkFormulas = converted.size > 0 || invalid.size > 0
   const members = new Map()
   for (const group of normalizeGroupSkillReferences(Array.isArray(skillGroups) ? skillGroups : [])) {
-    if (group?.id && Array.isArray(group.members)) members.set(skillReferenceId(group.id), group.members.map(item => item?.skillId))
+    const id = definitionId(group?.id)
+    if (id && Array.isArray(group.members)) members.set(id, group.members.map(item => item?.skillId))
   }
   return (entry, label, groupIssue = (_id) => '') => {
     if (entry.flowVariants === undefined && entry.slots == null) return entry

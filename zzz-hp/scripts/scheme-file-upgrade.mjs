@@ -5,36 +5,26 @@ import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { collectSchemeRefs, groupFingerprint } from '../src/utils/schemePack.ts'
-import { normalizeGroupSkillReferences, normalizeLegacyFlowSlots, normalizeFlowVariantArchive } from '../../zzz-hp-backend/src/shared/skillFlowArchive.js'
-import { normalizeSkillGroup } from '../src/utils/skillGroup.ts'
+import { normalizeSchemeDefinitions, normalizeLegacyFlowSlots, normalizeFlowVariantArchive } from '../../zzz-hp-backend/src/shared/skillFlowArchive.js'
 import { allEditableSchemeSlots } from '../src/utils/skillFlowVariants.ts'
 import { affixInputsForAgent, normalizeBlankAffixCounts, schemeSlotPanels } from '../src/utils/agentPanelSources.ts'
 import { migrateAttributeAnomalyNamingDeep } from '../src/utils/attributeAnomalyMigration.ts'
 import { legacyFormulaBatch } from '../src/utils/legacySkillFormulas.ts'
 import { normalizeAffixDriveDiscMainStats, resetSchemeExcludedPanelFields } from '../src/types/calculatorPanel.ts'
-import { MULTI_FLOW_SCHEME_PACK_VERSION } from '../src/types/damageCalcHistory.ts'
+import { schemePackFormatError } from '../../zzz-hp-backend/src/shared/schemeValidation.js'
 import { classifySkillDefinitionFormat, precheckSchemeConversion } from '../../zzz-hp-backend/scripts/skill-multiplier-offline-conversion.mjs'
 import { REPO_ROOT } from './_paths.mjs'
 
 function readPack(text) {
-  const pack = JSON.parse(text)
-  if (pack?.type !== 'zzz-hp-schemes' || !pack.schemes || typeof pack.schemes !== 'object' ||
-    Array.isArray(pack.schemes) || !Object.keys(pack.schemes).length || Object.hasOwn(pack, 'entries') ||
-    !Number.isInteger(pack.version) || pack.version < 1 || pack.version > MULTI_FLOW_SCHEME_PACK_VERSION) {
+  const raw = JSON.parse(text)
+  const issue = schemePackFormatError(raw)
+  if (issue) throw Error(issue)
+  if (raw.type !== 'zzz-hp-schemes' || !raw.schemes || typeof raw.schemes !== 'object' ||
+    Array.isArray(raw.schemes) || !Object.keys(raw.schemes).length || !Object.hasOwn(raw, 'version')) {
     throw Error('需要含有方案的已知版本 zzz-hp-schemes 文件')
   }
-  for (const field of ['customSkills', 'skillGroups']) {
-    if (!Object.hasOwn(pack, field)) pack[field] = []
-    if (!Array.isArray(pack[field]) || pack[field].some(item => typeof item?.id !== 'string' || !item.id.trim())) throw Error(field + ' 无效')
-  }
-  pack.customSkills = migrateAttributeAnomalyNamingDeep(pack.customSkills)
-  pack.skillGroups = normalizeGroupSkillReferences(pack.skillGroups)
-  for (const group of pack.skillGroups) {
-    const normalized = normalizeSkillGroup(group)
-    if (!normalized || !Array.isArray(group.members) || normalized.members.length !== group.members.length) {
-      throw Error('技能组或成员无效 ' + group.id)
-    }
-  }
+  const { customSkills = [], skillGroups = [] } = normalizeSchemeDefinitions(raw)
+  const pack = { ...raw, customSkills: migrateAttributeAnomalyNamingDeep(customSkills), skillGroups }
   return pack
 }
 
