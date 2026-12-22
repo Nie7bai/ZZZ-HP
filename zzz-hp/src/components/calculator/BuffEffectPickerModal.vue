@@ -17,8 +17,8 @@ import type {
   PanelSourceValues,
   ResolvedEffectParameters,
 } from '@/utils/panelBuffCalc'
-import { availableBuffGroupTabs, getBuffEffectEnabled, isEnvironmentBuffGroup, isEnvironmentBuffSourceKey, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, setBuffEffectStacks } from '@/utils/panelBuffCalc'
-import { formatConvertDetail, formatBuffEffectResultText, formatApplySituationLabel } from '@/utils/buffEffect'
+import { availableBuffGroupTabs, resolveBuffSelectionForSlot, isEnvironmentBuffGroup, isEnvironmentBuffSourceKey, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, setBuffEffectStacks } from '@/utils/panelBuffCalc'
+import { formatConvertDetail, formatBuffEffectResultText, formatApplySituationLabel, isEffectEnabled } from '@/utils/buffEffect'
 
 import { formatCalcSigned } from '@/utils/calcNumberFormat'
 import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
@@ -117,20 +117,10 @@ function changeRecipient(item: CollectedEffect, event: Event) {
     raw === '' ? null : Number(raw))
 }
 
+const selection = computed(() => resolveBuffSelectionForSlot(multiSelection.value, viewSlotIndex.value, props.effects))
+
 function isEnabled(item: CollectedEffect) {
-  if (needsRecipient(item)) return false
-  // 环境 Buff：未写入勾选时一律视为未选（与危局/防卫一致，勿用 enabledDefault）
-  const fallback =
-    isEnvironmentBuffSourceKey(item.sourceKey) || item.effect.teamProfession?.trim()
-      ? false
-      : item.effect.enabledDefault !== false
-  return getBuffEffectEnabled(
-    multiSelection.value,
-    viewSlotIndex.value,
-    item.effect.id,
-    item.effect.applyTarget,
-    fallback,
-  )
+  return !needsRecipient(item) && isEffectEnabled(item.effect, selection.value)
 }
 
 function setEnabled(
@@ -142,7 +132,7 @@ function setEnabled(
   if (isEnvironmentBuffSourceKey(item.sourceKey)) emit('editEnvironment')
   setBuffEffectEnabled(
     multiSelection.value,
-    viewSlotIndex.value,
+    item.providerSlot ?? viewSlotIndex.value,
     item.effect.id,
     item.effect.applyTarget,
     enabled,
@@ -155,7 +145,7 @@ function stacksModel(item: CollectedEffect) { return props.configurationParamete
 function setStacks(item: CollectedEffect, value: number) {
   setBuffEffectStacks(
     multiSelection.value,
-    viewSlotIndex.value,
+    item.providerSlot ?? viewSlotIndex.value,
     item.effect.id,
     item.effect.applyTarget,
     Math.max(0, value),

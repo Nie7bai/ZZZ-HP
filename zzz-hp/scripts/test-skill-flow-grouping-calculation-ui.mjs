@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict'
+import test from 'node:test'
 import { disposeStatsDomHarness, mountCalculatorComponent } from './_skillFlowStatsDomHarness.mjs'
+import { loadVueSetupImports, mountVueSetup } from './_vueSetupHarness.mjs'
 
+const { createMemoryHistory, createRouter } = await import('vue-router')
+const { nextTick, toRef } = await import('vue')
 const { createPinia, disposePinia } = await import('pinia')
 const { useCalculatorBuffStore } = await import('@/stores/calculatorBuffs')
 const { resolveFlow, flowReferenceProblem } = await import('@/utils/resolvedHit')
 const { eventFixture, eventRuntimeInput } = await import('./_eventElementHarness.mjs')
 const { createEmptyBuffEffect } = await import('@/utils/buffEffect')
 const { createBuffCalculationRuntime } = await import('@/utils/skillFlowCalculation')
+globalThis.history = window.history
 const prototype = window.HTMLDialogElement.prototype
 prototype.showModal ??= function () { this.open = true }
 prototype.close ??= function () { this.open = false }
@@ -27,8 +32,97 @@ function flowProps(flow, hitDamages) {
   const resolved = resolveFlow(options)
   return { slots, hits: resolved.hits, hitDamages, resolveFlowProblem: () => flowReferenceProblem(options, resolved) }
 }
+
+async function verifyPageResults(sectionName) {
+  const url = name => new URL(`../src/components/calculator/${name}.vue`, import.meta.url)
+  const imports = await loadVueSetupImports(url('DamageCalcPage'))
+  for (const [module, name] of [['crisisAssault', 'fetchCrisisAssaultPhases'], ['defense', 'fetchDefenseSeasons'], ['deduction', 'fetchDeductionPhases']]) {
+    const key = '@/api/' + module
+    imports[key] = { ...imports[key], [name]: async () => [] }
+  }
+  const f = eventFixture({ damageType: 'normal', effects: [], skillDefinition: { multiplierMode: 'fixed', baseMult: 100 } })
+  const pagePinia = createPinia()
+  const catalog = useCalculatorBuffStore(pagePinia)
+  catalog.agents = f.agents
+  catalog.customSkills = [f.skill]
+  catalog.loaded = true
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { render: () => null } }] })
+  await router.push('/?mode=sweep')
+  const parent = mountVueSetup(url('DamageCalcPage'), {
+    imports, plugins: [pagePinia], expose: ['teamSlots', 'slotPanels', 'schemeSlots', 'panelCalcMode', 'enemyInput', 'hits',
+      'flowCalculationRuntime', 'hitDamages', 'hitCalcResults', 'updateFlowResults', 'resolveFlowCalculationDetail'],
+  })
+  const page = parent.vm
+  let child, flowView
+  try {
+    await nextTick()
+    page.panelCalcMode = sectionName === 'PanelCalcSection' ? 'panel' : 'optimal'
+    page.enemyInput = f.context.enemyInput
+    f.teamSlots.forEach((slot, index) => Object.assign(page.teamSlots[index], slot))
+    for (const [id, panel] of Object.entries(f.panels)) page.slotPanels[id] = { active: 'imported', importedPanel: panel }
+    // 像模板一样直接读父页面，避免测试工具的 setProps 把结果再次写进深层 reactive。
+    flowView = await mountCalculatorComponent('SkillFlowSection', {
+      workspace, agents: f.agents, teamSlots: page.teamSlots, flowEditable: true,
+      slots: toRef(() => page.schemeSlots), hits: toRef(() => page.hits),
+      hitDamages: toRef(() => page.hitDamages), hitCalcResults: toRef(() => page.hitCalcResults),
+      resolveCalculationDetail: page.resolveFlowCalculationDetail,
+    }, pagePinia)
+    let batch, ordinary
+    child = mountVueSetup(url(sectionName), {
+      imports: await loadVueSetupImports(url(sectionName)), plugins: [pagePinia, router],
+      props: {
+        agents: f.agents, teamSlots: page.teamSlots, slotPanels: page.slotPanels, activeSlotPanels: f.panels,
+        wengines: [], driveDiscs: [], bangboos: [], selectedBangbooId: 'none', bangbooRefine: 1,
+        editedSlotIndex: 0, calcMode: 'panel', active: true, enemyInput: page.enemyInput,
+        hits: toRef(() => page.hits), flowCalculationRuntime: toRef(() => page.flowCalculationRuntime),
+        'onUpdate:hitDamages': value => { page.hitDamages = value },
+        'onUpdate:hitCalcResults': value => { page.updateFlowResults(value); batch.resolve() },
+      },
+    })
+    for (const id of ['ordinary', 'hasOwnProperty', '__proto__', 'constructor', '__v_raw']) {
+      batch = Promise.withResolvers()
+      page.schemeSlots = [{ prepared: [{ id: 'p', skillId: f.skill.id, skillSource: 'custom' }],
+        flow: [{ ...row, id }, { ...row, id: 'other' }] }]
+      await batch.promise
+      await flowView.settle()
+      const keys = [id, 'other']
+      const observed = {
+        total: flowView.one('.af-team-total strong').textContent,
+        damages: keys.map(key => page.hitDamages[key]),
+        results: keys.map(key => page.hitCalcResults[key]?.directDamageExpected),
+        details: keys.map(key => page.resolveFlowCalculationDetail(key)?.evaluation.total),
+      }
+      if (id === 'ordinary') {
+        assert.deepEqual(observed, { total: '932', damages: [466, 466], results: [466, 466], details: [466, 466] })
+        ordinary = observed
+      } else assert.deepEqual(observed, ordinary, id)
+    }
+    batch = Promise.withResolvers()
+    const flow = page.schemeSlots[0].flow
+    for (const entry of flow) delete entry.editorGroupId
+    flow[0].staggerPhase = 'stagger'
+    await batch.promise
+    await flowView.settle()
+    assert.equal(flowView.one('.af-team-total strong').textContent, '1,398')
+    for (const [index, expected] of [932, 466].entries()) {
+      flowView.all('.af-sequence .af-name')[index].click()
+      await flowView.settle()
+      assert.equal(flowView.one('.zone-summary-formula strong').textContent, String(expected))
+      flowView.one('[aria-label="关闭详情"]').click()
+      await flowView.settle()
+    }
+  } finally {
+    flowView?.unmount()
+    child?.unmount()
+    parent.unmount()
+    disposePinia(pagePinia)
+  }
+}
 let view, section
 try {
+  for (const name of ['PanelCalcSection', 'OptimalAffixAllocSection']) {
+    await test(name + ' 上报两张表，父页面重新计算后仍按原行号显示伤害和详情', { timeout: 30000 }, () => verifyPageResults(name))
+  }
   view = await mountCalculatorComponent('SkillFlowSection', {
     ref: instance => { section = instance },
     workspace, teamSlots, agents: [{ id: 'owner', name: '甲' }], flowEditable: true,

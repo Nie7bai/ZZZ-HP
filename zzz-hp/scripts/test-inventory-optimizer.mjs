@@ -99,14 +99,23 @@ restricted[0].limits = [{ key: 'atk', mode: 'min', threshold: 2290, eventId: f.h
 restricted[1].limits = [{ key: 'atk', mode: 'maintain', threshold: '' }]
 restricted[2].four = 'A'
 restricted[2].two = 'B'
+const alternate = { ...flow, id: 'b', weight: 3, hits: [{ ...f.hits[0], count: 0 }, f.hits[1]] }
 const multi = await run({
   rules: restricted,
-  flows: [flow, { ...flow, id: 'b', weight: 3, hits: [f.hits[1]] }],
+  flows: [flow, alternate],
 })
 assert.equal(multi.results.length, 2)
 assert.equal(multi.results[0].assignments[0].build.pieces[1].mainValue, 90)
 const [one, two] = multi.results[0].flowScore.rows
 assert.equal(multi.results[0].score, (one.improvement + 3 * two.improvement) / 4)
+const chosen = multi.results[0].assignments
+const equipped = buildDiscTeam(input.contextInput, chosen, request.sync)
+const equippedRuntime = createBuffCalculationRuntime({ ...input, contextInput: equipped })
+const [firstHit, secondHit] = f.hits.map(hit => equippedRuntime.getHitNumbers(hit).total)
+assert.deepEqual([one.damage, two.damage], [firstHit + secondHit, secondHit])
+restricted[0].limits[0].eventId = f.hits[1].id
+const swapped = await run({ rules: restricted, flows: [alternate, flow] })
+assert.deepEqual(swapped.results[0].flowScore.rows, [two, one])
 restricted[0].limits[0].eventId = 'gone'
 assert.equal((await run({ rules: restricted })).unknown, true)
 const fixed = structuredClone(rules.slice(0, 2))

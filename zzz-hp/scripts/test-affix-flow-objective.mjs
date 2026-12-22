@@ -47,7 +47,7 @@ assert.throws(() => joint.rateFlows({ eventLines: [] }), /长流程.*无法计�
 // 组外保留的零次出招不会产生伤害行。前、中、后均不得挤占下一套流程的索引。
 for (const index of [0, 1, 2]) {
   const row = { preparedId: 'prepared', ownerAgentId: 'owner', staggerPhase: 'normal' }
-  const flow = ['r', 'r#0:y'].map(id => ({ ...row, id, count: 1, editorGroupId: 'g' }))
+  const flow = [b.hits[0].id, 'r#0:y'].map(id => ({ ...row, id, count: 1, editorGroupId: 'g' }))
   flow.splice(index, 0, { ...row, id: 'unused', count: 0 })
   const { hits } = eventFixture({ effects: [], damageType: 'normal', flow,
     skillDefinition: { multiplierMode: 'fixed', baseMult: 100 } })

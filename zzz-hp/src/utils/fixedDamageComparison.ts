@@ -9,7 +9,7 @@ import { isWengineProfessionMatch } from '@/utils/calculatorUi'
 import { AGENT_PANEL_SOURCE_LABELS, normalizeBlankAffixCounts, resolveActivePanelSourceKind } from '@/utils/agentPanelSources'
 import {
   blockKeyOfCollected, buildDefaultBuffSelection, collectAllBuffEffects, createEmptyMultiSlotBuffSelection,
-  mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, syncTeamProfessionAutoEnabled,
+  mergeDefaultBuffSelectionIntoMulti, resolvePanelBuffSelectionForSlot, syncTeamProfessionAutoEnabled,
 } from '@/utils/panelBuffCalc'
 import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
 import { type ResolveFlowOptions, buildGenericPanelSkillContext, checkResolvedFlow, resolveFlow } from '@/utils/resolvedHit'
@@ -179,7 +179,7 @@ export function prepareFixedDamageComparison(
       syncTeamProfessionAutoEnabled(selections, index, effects, context.teamSlots, context.agents)
     })
     context.slotBuffSelections = selections
-    context.buffSelection = resolveBuffSelectionForSlot(selections, context.mainSlotIndex)
+    context.buffSelection = resolvePanelBuffSelectionForSlot(context, context.mainSlotIndex)
   }
 
   const flowOptions = {

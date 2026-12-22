@@ -35,6 +35,7 @@ import {
 import { combineMultFactorPercent } from '@/utils/multFactorPercent'
 import {
   cloneEffectInstance,
+  effectInstanceId,
   collectBlockEntriesFromPack,
   collectEffectsFromPack,
   countTeamProfession,
@@ -288,31 +289,50 @@ function buffStoreForEffect(
   multi: MultiSlotBuffSelection,
   slotIndex: number,
   applyTarget: string | undefined,
-): BuffSelectionState {
-  return usesSharedSelection(applyTarget)
-    ? multi.team
-    : ensureSlotSelfBuffSelection(multi, slotIndex)
+): BuffSelectionState | undefined {
+  return usesSharedSelection(applyTarget) ? multi.team : multi.bySlot[slotIndex]
 }
 
-/** 合并全队共享与槽位自身勾选，供 computeFinalPanel 使用 */
+function ensureBuffStoreForEffect(
+  multi: MultiSlotBuffSelection,
+  slotIndex: number,
+  applyTarget: string | undefined,
+): BuffSelectionState {
+  return buffStoreForEffect(multi, slotIndex, applyTarget) ?? ensureSlotSelfBuffSelection(multi, slotIndex)
+}
+
+/** 按当前作用对象逐项取值。缺省项留给效果自身的默认规则，旧作用范围的同号记录不参与。 */
 export function resolveBuffSelectionForSlot(
   multi: MultiSlotBuffSelection | null | undefined,
   slotIndex: number,
+  items: readonly CollectedEffect[],
 ): BuffSelectionState | null {
   if (!multi) return null
-  const self = multi.bySlot[slotIndex] ?? createEmptyBuffSelectionState()
+  const enabledIds: Record<string, boolean> = {}
+  const stacksByEffectId: Record<string, number> = {}
+  const manualTouchedIds: Record<string, true> = {}
+  for (const { effect, providerSlot } of items) {
+    if (effect.extraGain) continue
+    const store = buffStoreForEffect(multi, providerSlot ?? slotIndex, effect.applyTarget)
+    if (!store) continue
+    const id = effect.id
+    const enabled = store.enabledIds[id]
+    const stacks = store.stacksByEffectId[id]
+    if (enabled != null) enabledIds[id] = enabled
+    if (stacks != null) stacksByEffectId[id] = stacks
+    if (store.manualTouchedIds?.[id]) manualTouchedIds[id] = true
+  }
   return {
     ...(multi.team.singleRecipients ? { singleRecipients: multi.team.singleRecipients } : {}),
-    enabledIds: { ...multi.team.enabledIds, ...self.enabledIds },
-    stacksByEffectId: { ...multi.team.stacksByEffectId, ...self.stacksByEffectId },
-    manualTouchedIds: { ...multi.team.manualTouchedIds, ...self.manualTouchedIds },
+    enabledIds, stacksByEffectId, manualTouchedIds,
   }
 }
 
-/** 捕获的配置复用已合并输入；未捕获的低层调用保留现有实时解析。 */
 export function resolvePanelBuffSelectionForSlot(ctx: PanelCalcContext, slotIndex: number): BuffSelectionState | null {
   if (ctx.resolvedSlotBuffSelections) return ctx.resolvedSlotBuffSelections[slotIndex] ?? null
-  return ctx.slotBuffSelections ? resolveBuffSelectionForSlot(ctx.slotBuffSelections, slotIndex) : ctx.buffSelection ?? null
+  if (!ctx.slotBuffSelections) return ctx.buffSelection ?? null
+  const items = collectAllBuffEffects({ ...ctx, mainSlotIndex: slotIndex, rowBuffOverride: null })
+  return resolveBuffSelectionForSlot(ctx.slotBuffSelections, slotIndex, items)
 }
 
 export function setBuffEffectEnabled(
@@ -323,7 +343,7 @@ export function setBuffEffectEnabled(
   enabled: boolean,
   options?: { manual?: boolean },
 ): void {
-  const store = buffStoreForEffect(multi, slotIndex, applyTarget)
+  const store = ensureBuffStoreForEffect(multi, slotIndex, applyTarget)
   store.enabledIds = { ...store.enabledIds, [effectId]: enabled }
   if (options?.manual === false) {
     if (store.manualTouchedIds?.[effectId]) {
@@ -393,7 +413,7 @@ export function syncTeamProfessionAutoEnabled(
     if (item.effect.extraGain) continue
     const effect = item.effect
     if (!effect.teamProfession?.trim()) continue
-    const store = buffStoreForEffect(multi, slotIndex, effect.applyTarget)
+    const store = ensureBuffStoreForEffect(multi, slotIndex, effect.applyTarget)
     if (store.manualTouchedIds?.[effect.id]) continue
     if (isEnvironmentBuffSourceKey(item.sourceKey)) {
       if (!envBlockActive.has(environmentBlockKey(item))) {
@@ -414,7 +434,7 @@ export function setBuffEffectStacks(
   applyTarget: string | undefined,
   stacks: number,
 ): void {
-  buffStoreForEffect(multi, slotIndex, applyTarget).stacksByEffectId[effectId] = stacks
+  ensureBuffStoreForEffect(multi, slotIndex, applyTarget).stacksByEffectId[effectId] = stacks
 }
 
 export function getBuffEffectEnabled(
@@ -425,7 +445,7 @@ export function getBuffEffectEnabled(
   fallback: boolean,
 ): boolean {
   const store = buffStoreForEffect(multi, slotIndex, applyTarget)
-  if (effectId in store.enabledIds) return Boolean(store.enabledIds[effectId])
+  if (store && effectId in store.enabledIds) return Boolean(store.enabledIds[effectId])
   return fallback
 }
 
@@ -437,7 +457,7 @@ export function getBuffEffectStacks(
   fallback: number,
 ): number {
   const store = buffStoreForEffect(multi, slotIndex, applyTarget)
-  if (effectId in store.stacksByEffectId) return store.stacksByEffectId[effectId]!
+  if (store && effectId in store.stacksByEffectId) return store.stacksByEffectId[effectId]!
   return fallback
 }
 
@@ -468,13 +488,13 @@ export function mergeDefaultBuffSelectionIntoMulti(
   for (const [id, enabled] of Object.entries(defaults.enabledIds)) {
     const effect = effectById.get(id)
     if (!effect) continue
-    const store = buffStoreForEffect(multi, slotIndex, effect.applyTarget)
+    const store = ensureBuffStoreForEffect(multi, slotIndex, effect.applyTarget)
     if (!(id in store.enabledIds)) store.enabledIds[id] = enabled
   }
   for (const [id, stacks] of Object.entries(defaults.stacksByEffectId)) {
     const effect = effectById.get(id)
     if (!effect) continue
-    const store = buffStoreForEffect(multi, slotIndex, effect.applyTarget)
+    const store = ensureBuffStoreForEffect(multi, slotIndex, effect.applyTarget)
     if (!(id in store.stacksByEffectId)) store.stacksByEffectId[id] = stacks
   }
 }
@@ -1225,6 +1245,8 @@ export interface BuffModSource {
 
 export interface CollectedEffect {
   effect: BuffEffect
+  /** 完整目录中同一禁用块的全部效果。显示层裁剪后仍用于恢复单项。 */
+  blockEffectIds?: readonly string[]
   sourceKey: string
   sourceLabel: string
   /** 卡片标题用：只要昵称，如「叶瞬光」 */
@@ -1673,6 +1695,31 @@ export function collectTeamDriveDiscMods(
   return total
 }
 
+function bangbooPacks(doc: BangbooBuffDoc, refineIndex?: number) {
+  const packs = [{ sourceKey: 'bangboo-fixed', effectBlocks: doc.effectBlocks, effects: doc.effects ?? [] }]
+  const end = refineIndex == null
+    ? Math.max(doc.refinementEffectBlocks?.length ?? 0, doc.refinementEffects?.length ?? 0)
+    : refineIndex + 1
+  for (let i = refineIndex ?? 0; i < end; i++) {
+    packs.push({ sourceKey: 'bangboo-refine', effectBlocks: doc.refinementEffectBlocks?.[i], effects: doc.refinementEffects?.[i] ?? [] })
+  }
+  return packs
+}
+
+/** 旧行级键 bangboo 覆盖全部邦布和精炼档。只在编辑行时需要这份完整索引。 */
+export function bangbooBlockEffectIds(docs: readonly BangbooBuffDoc[]) {
+  const ids = new Set<string>()
+  for (const doc of docs) {
+    if (doc.id === 'none') continue
+    for (const pack of bangbooPacks(doc)) {
+      for (const block of collectBlockEntriesFromPack(pack)) {
+        for (const effect of block.effects) ids.add(effectInstanceId(pack.sourceKey, block.blockId, effect.id))
+      }
+    }
+  }
+  return [...ids]
+}
+
 /** 收集一趟所需的上下文（只含收集真正读到的字段；完整 `PanelCalcContext` 结构上兼容） */
 interface CollectPassContext {
   teamSlots: PanelCalcContext['teamSlots']
@@ -1918,35 +1965,14 @@ function collectForMainSlot(ctx: CollectPassContext): CollectedEffect[] {
     ctx.bangboo.id !== 'none'
   ) {
     const refineIndex = clampRefine(ctx.bangbooRefine) - 1
-    const fixedPack = {
-      effectBlocks: ctx.bangboo.effectBlocks?.length
-        ? ctx.bangboo.effectBlocks
-        : undefined,
-      effects: ctx.bangboo.effects ?? [],
+    for (const pack of bangbooPacks(ctx.bangboo, refineIndex)) {
+      pushPack(
+        pack, pack.sourceKey,
+        `邦布 · ${ctx.bangboo.name}（精${ctx.bangbooRefine}）`,
+        ctx.bangboo.name, ctx.bangboo.avatar_image,
+        () => '邦布', () => true,
+      )
     }
-    const refineBlocks = ctx.bangboo.refinementEffectBlocks?.[refineIndex]
-    const refinePack = {
-      effectBlocks: refineBlocks?.length ? refineBlocks : undefined,
-      effects: ctx.bangboo.refinementEffects?.[refineIndex] ?? [],
-    }
-    pushPack(
-      fixedPack,
-      'bangboo-fixed',
-      `邦布 · ${ctx.bangboo.name}（精${ctx.bangbooRefine}）`,
-      ctx.bangboo.name,
-      ctx.bangboo.avatar_image,
-      () => '邦布',
-      () => true,
-    )
-    pushPack(
-      refinePack,
-      'bangboo-refine',
-      `邦布 · ${ctx.bangboo.name}（精${ctx.bangbooRefine}）`,
-      ctx.bangboo.name,
-      ctx.bangboo.avatar_image,
-      () => '邦布',
-      () => true,
-    )
   }
 
   for (const env of ctx.environmentBuffs ?? []) {
@@ -2127,6 +2153,15 @@ export function buildBuffCatalog(config: BuffBuildConfig): BuffBuild {
       })
     }
   }
+  const blockMembers = new Map<string, string[]>()
+  for (const item of entries) {
+    const block = blockKeyOfCollected(item)
+    if (block === 'bangboo') continue
+    const members = blockMembers.get(block) ?? []
+    if (!members.length) blockMembers.set(block, members)
+    members.push(item.effect.id)
+    item.blockEffectIds = members
+  }
   const build: BuffBuild = { entries, key }
   // 淘汰策略沿用现有行为：超限删最旧
   if (buffBuildCache.size > BUFF_CATALOG_CACHE_LIMIT) {
@@ -2278,11 +2313,9 @@ export function enabledFlowEffectIds(
   activeSlot: number,
 ): Set<string> {
   const enabled = new Set<string>()
-  const selections = new Map<number, BuffSelectionState | null>()
+  const selection = resolveBuffSelectionForSlot(multi, activeSlot, items)
   for (const item of items) {
-    const slot = resolveCollectedEffectSourceSlot(item) ?? item.providerSlot ?? activeSlot
-    if (!selections.has(slot)) selections.set(slot, resolveBuffSelectionForSlot(multi, slot))
-    if (isEffectEnabled(item.effect, selections.get(slot))) enabled.add(item.effect.id)
+    if (isEffectEnabled(item.effect, selection)) enabled.add(item.effect.id)
   }
   return enabled
 }

@@ -79,6 +79,7 @@ function setThreshold(index: number, input: HTMLInputElement) {
         <option
           v-if="rule.eventId && !limitEvents.some((e) => e.id === rule.eventId)"
           :value="rule.eventId"
+          disabled
         >
           事件已失效，请重选
         </option>

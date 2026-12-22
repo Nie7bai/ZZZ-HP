@@ -86,7 +86,6 @@ import {
   type MultiSlotBuffSelection,
   type PanelCalcContext,
   type ConvertResolveInputs,
-  resolveBuffSelectionForSlot,
   resolvePanelBuffSelectionForSlot,
   buildPanelSourceValuesBySlotMap,
   collectEventCandidateEffects,
@@ -2286,27 +2285,6 @@ function affixEvalCacheKey(
   return `${affixEvalCacheCtxKey}|${affixCountsCacheKey(affixCounts, panelDeltas, valuePerCount, extraGains)}`
 }
 
-function serializeBuffSelection(state: BuffSelectionState | null | undefined): string {
-  if (!state) return ''
-  const recipients = state.singleRecipients ? JSON.stringify(state.singleRecipients) : ''
-  return recipients + Object.entries(state.enabledIds)
-    .filter(([, enabled]) => enabled)
-    .map(([id]) => id)
-    .sort()
-    .join(',')
-}
-
-function serializeMultiSlotBuffSelection(
-  multi: MultiSlotBuffSelection | null | undefined,
-): string {
-  if (!multi) return ''
-  const slotPart = Object.keys(multi.bySlot)
-    .sort((a, b) => Number(a) - Number(b))
-    .map((key) => `${key}:${serializeBuffSelection(multi.bySlot[Number(key)])}`)
-    .join('|')
-  return `${serializeBuffSelection(multi.team)}#${slotPart}`
-}
-
 /**
  * 上下文签名的记忆化。
  *
@@ -2481,7 +2459,7 @@ function computeAffixEvalContextSignature(ctx: OptimalEvalContext, fingerprints:
     JSON.stringify(ctx.extraGains ?? []),
     JSON.stringify(ctx.panelContext.activeSlotPanels ?? {}),
     events,
-    serializeMultiSlotBuffSelection(ctx.slotBuffSelections),
+    JSON.stringify(ctx.panelContext.resolvedSlotBuffSelections ?? null),
     ctx.triggerAnomalyAgentId ?? '',
     /**
      * 队伍级数据必须入签名。
@@ -3651,6 +3629,12 @@ export function buildOptimalEvalContext(input: {
       ? fillPanelStatsDefaults(mainSavedPanel)
       : null
 
+  const resolvedSlotBuffSelections = input.slotBuffSelections
+    ? Object.fromEntries(input.teamSlots.flatMap((slot, index) => slot.agentId
+        ? [[index, resolvePanelBuffSelectionForSlot({ ...input, masterDataVersion }, index)]]
+        : []))
+    : undefined
+
   return {
     isMb: input.isMb,
     isFengYu: Boolean(input.isFengYu),
@@ -3679,10 +3663,9 @@ export function buildOptimalEvalContext(input: {
       liveExternalSlotIndex: input.mainSlotIndex,
       driveDiscs: input.driveDiscs,
       skillContext: input.skillContext,
-      buffSelection: input.buffSelection,
+      buffSelection: resolvedSlotBuffSelections ? resolvedSlotBuffSelections[input.mainSlotIndex] : input.buffSelection,
       slotBuffSelections: input.slotBuffSelections,
-      resolvedSlotBuffSelections: input.slotBuffSelections ? Object.fromEntries(input.teamSlots.flatMap((slot, index) =>
-        slot.agentId ? [[index, resolveBuffSelectionForSlot(input.slotBuffSelections, index)]] : [])) : undefined,
+      resolvedSlotBuffSelections,
       activeSlotPanels: input.activeSlotPanels,
       skillTalentLevelsByAgent: input.skillTalentLevelsByAgent,
       slotExternalPanels:

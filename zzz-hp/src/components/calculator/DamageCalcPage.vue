@@ -137,7 +137,8 @@ import {
   type FlowBuffEffectTextOptions,
 } from '@/utils/flowBuffTable'
 import { pruneRecipients, recipientSlot } from '@/utils/singleBuffRecipient'
-import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, isEnvironmentBuffSourceKey, mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
+import { isEffectEnabled } from '@/utils/buffEffect'
+import { bangbooBlockEffectIds, blockKeyOfCollected, buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, isEnvironmentBuffSourceKey, mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
 import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
 import { MULTI_SLOT_BUFF_SELECTION_KEY } from '@/utils/presetBuffScope'
 import {
@@ -182,7 +183,6 @@ import {
   schemeSlotsHaveContent,
   newLocalId,
 } from '@/utils/resolvedHit'
-import type { DamageCalcResult } from '@/utils/damageCalc'
 import { createBuffCalculationRuntime, evaluateFlowHitMaps, type SkillFlowCalculationDetail } from '@/utils/skillFlowCalculation'
 import FixedDamageComparison from '@/components/calculator/FixedDamageComparison.vue'
 import { captureComparisonSkills, type FixedDamageComparisonInputs } from '@/utils/fixedDamageComparison'
@@ -351,6 +351,10 @@ const schemeSlots = computed({
   },
 })
 const flowGeneration = ref(0)
+// 两张表按批次替换。深层 ref 会把行号 __v_raw 对应的值当成整张表。
+const emptyFlowResults = evaluateFlowHitMaps(undefined)
+const hitDamages = shallowRef(emptyFlowResults.map)
+const hitCalcResults = shallowRef(emptyFlowResults.results)
 const flowSwitching = ref(false)
 const flowSwitchNotice = ref('')
 let waitingForFlowResult = false
@@ -363,7 +367,13 @@ function finishFlowSwitch() {
   clearTimeout(flowSwitchTimeout)
 }
 
-function updateFlowResults(results: Record<string, DamageCalcResult>) {
+function resetFlowResults() {
+  flowGeneration.value++
+  hitDamages.value = emptyFlowResults.map
+  hitCalcResults.value = emptyFlowResults.results
+}
+
+function updateFlowResults(results: typeof emptyFlowResults.results) {
   hitCalcResults.value = results
   if (waitingForFlowResult) finishFlowSwitch()
 }
@@ -389,9 +399,7 @@ async function switchFlow(nextId: string, change?: () => void) {
   if (generation !== flowSwitchGeneration) return
   change?.()
   flowArchive.value.activeId = nextId
-  flowGeneration.value++
-  hitDamages.value = {}
-  hitCalcResults.value = {}
+  resetFlowResults()
   waitingForFlowResult = true
   // 结算挂起/抛错时不能锁死用户；已选中的流程仍能打开编辑。
   flowSwitchTimeout = setTimeout(() => {
@@ -459,8 +467,6 @@ onBeforeUnmount(() => {
   flowSwitchGeneration++
   finishFlowSwitch()
 })
-const hitDamages = ref<Record<string, number>>({})
-const hitCalcResults = ref<Record<string, DamageCalcResult>>({})
 /**
  * 招式流程「用哪份面板」（三选项）与词条分析上报的候选来源。
  *
@@ -1164,7 +1170,6 @@ const calculationContextInput = computed(() => ({
   driveDiscMainStats: normalizeAffixDriveDiscMainStats(slotPanels[activeSlotData.value.agentId]?.affixDriveDiscMainStats),
   enemyInput: enemyInput.value,
   extraGains: extraGains.value, slotBuffSelections: multiSlotBuffSelection,
-  buffSelection: resolveBuffSelectionForSlot(multiSlotBuffSelection, mainSlotIndex.value),
   activeSlotPanels: activeSlotPanels.value, skillTalentLevelsByAgent,
   hits: hits.value, triggerAnomalyAgentId: triggerAnomalyAgentId.value,
   environmentBuffs: activeEnvironmentBuffs.value,
@@ -1218,7 +1223,6 @@ function comparisonInput(flowIds: readonly string[], contextSlot: number): Fixed
   const context = {
     ...pageContext as Omit<typeof calculationContextInput.value, 'hits'>, mainSlotIndex: contextSlot, isMb: profession === '命破', isFengYu: profession === '锋御',
     driveDiscMainStats: normalizeAffixDriveDiscMainStats(slotPanels[agentId]?.affixDriveDiscMainStats),
-    buffSelection: resolveBuffSelectionForSlot(multiSlotBuffSelection, contextSlot),
   }
   const flows: FixedDamageComparisonInputs['flows'] = comparisonFlows.value.filter(flow => flowIds.includes(flow.id)).map(flow => {
     const flowSlots = slotsWithSharedPreparation(flow.slots, flowPreparation.value).map(slot => {
@@ -1342,6 +1346,8 @@ const buffEffectsByMainSlot = computed(() =>
   teamSlots.map((_, index) => collectAllBuffEffects(buildBuffCollectContext(index))),
 )
 
+const bangbooEffectIds = computed(() => bangbooBlockEffectIds(bangboos.value))
+
 /** 编辑中槽位的流程涉及哪些角色：持有者 + 强度提供者 + 触发者 */
 const flowInvolvedSlotIndexes = computed(() => {
   const indexOfAgent = (agentId?: string | null) =>
@@ -1380,7 +1386,10 @@ const collectedEffectsForFlowTable = computed(() => {
     const items = buffEffectsByMainSlot.value[slotIndex] ?? []
     for (const item of items) {
       if (item.effect.applyTarget === 'self' && !involved.has(slotIndex)) continue
-      if (!merged.has(item.effect.id)) merged.set(item.effect.id, item)
+      if (merged.has(item.effect.id)) continue
+      merged.set(item.effect.id, blockKeyOfCollected(item) === 'bangboo'
+        ? { ...item, blockEffectIds: bangbooEffectIds.value }
+        : item)
     }
   }
   // 非本槽位提供的条目：把标签从"它的主视角"改写成队友口径（`自身 → 队友`）
@@ -1458,7 +1467,7 @@ function buffConvertResolveInputsForSlot(slotIndex: number, rowOverride?: FlowBu
 }
 
 const mainSlotBuffSelection = computed(() =>
-  resolveBuffSelectionForSlot(multiSlotBuffSelection, mainSlotIndex.value),
+  resolveBuffSelectionForSlot(multiSlotBuffSelection, mainSlotIndex.value, buffEffectsByMainSlot.value[mainSlotIndex.value] ?? []),
 )
 
 const buffEnabledCount = computed(() => {
@@ -1467,7 +1476,7 @@ const buffEnabledCount = computed(() => {
   const slot = mainSlotIndex.value
   const selected = new Set<string>()
   for (const { effect, providerSlot } of buffEffectsByMainSlot.value[slot] ?? []) {
-    if (!resolved.enabledIds[effect.id]) continue
+    if (effect.extraGain || !isEffectEnabled(effect, resolved)) continue
     if (effect.applyTarget === 'single' && recipientSlot(effect, resolved, teamSlots, providerSlot) !== slot) continue
     selected.add(effect.id)
   }
@@ -2104,9 +2113,7 @@ function applyWorkingState(entry: {
   flowSwitchGeneration++
   finishFlowSwitch()
   flowSwitchNotice.value = ''
-  flowGeneration.value++
-  hitDamages.value = {}
-  hitCalcResults.value = {}
+  resetFlowResults()
   const archive = entry.flowVariants !== undefined
     ? normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
     : normalizeLegacyFlowSlots(pickSlotsToRestore(entry, entry.fallbackSlots))

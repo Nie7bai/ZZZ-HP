@@ -27,7 +27,7 @@ import {
   FIFTH_TRIAL_OPTIONS as DRIVE_DISC_SLOT_5_OPTIONS,
   type FifthChoice, type TrialMainStats,
 } from '@/utils/driveDiscBuild'
-import { attributeWarnings, compareAttributes, unsatisfiedLoadoutReason, withConstraintEvents,
+import { attributeLimitEventIssue, attributeLimitEvents, attributeWarnings, compareAttributes, unsatisfiedLoadoutReason, withConstraintEvents,
   type AffixAttributeLimit, type AttributeComparison } from '@/utils/affixAttributeLimits'
 import { checkRollLimits, type AffixRollLimit, type RollLimitEditorState } from '@/utils/affixRollLimits'
 import { prepareFlowObjective, type AffixFlow } from '@/utils/affixFlowObjective'
@@ -2300,20 +2300,21 @@ const comboUnavailableReason = computed(() => {
 
 const extraFlowIds = ref<string[]>([])
 const flowWeights = reactive(new Map<string, number>())
+const currentFlow = computed(() => props.optimizerFlows?.find(flow => flow.current))
+const constraintFlow = computed(() => ({ id: currentFlow.value?.id ?? 'current', hits: props.hits ?? [] }))
 const flowSelection = computed(() => {
   if (!extraFlowIds.value.length) return []
   const selected = (props.optimizerFlows ?? []).filter(f => f.current || extraFlowIds.value.includes(f.id))
   return selected.sort((a, b) => Number(b.current) - Number(a.current) || a.id.localeCompare(b.id))
     .map(f => ({ id: f.id, name: f.name, weight: flowWeights.get(f.id) ?? 1, ...f.resolve() }))
 })
-const selectedFlowProblem = computed(() => extraFlowIds.value.length
-  ? flowSelection.value.find(flow => flow.problem)?.problem ?? ''
-  : props.optimizerFlows?.find(flow => flow.current)?.resolve().problem ?? '')
+const selectedFlowProblem = computed(() => {
+  if (!extraFlowIds.value.length) return currentFlow.value?.resolve().problem ?? ''
+  if (flowSelection.value.length !== extraFlowIds.value.length + 1) return '所选流程已变化，请重新选择。'
+  return flowSelection.value.find(flow => flow.problem)?.problem ?? ''
+})
 function solverContext() {
-  if (selectedFlowProblem.value) throw new Error(selectedFlowProblem.value)
-  if (extraFlowIds.value.length && flowSelection.value.length !== extraFlowIds.value.length + 1) {
-    throw new Error('所选流程已变化，请重新选择。')
-  }
+  if (theoryFlowIssue.value) throw new Error(theoryFlowIssue.value)
   return prepareFlowObjective(allocationContext.value, flowSelection.value)
 }
 function setWeight(id: string, event: Event) {
@@ -2352,9 +2353,10 @@ watch(() => [props.flowGeneration, ...props.teamSlots.map(s => s.agentId)], (cur
 }, { immediate: true })
 const limitFields = PANEL_SHOWCASE_EXTERNAL_FIELDS.flatMap(field => field.key === 'reduceDefense'
   ? [{ key: 'ignoreDefense' as const, label: '无视防御%' }, { key: field.key, label: '减防%' }] : [field])
-const limitEvents = computed(() => (props.hits ?? []).map((hit, i) => ({
-  id: hit.id, label: `第 ${i + 1} 次 · ${hit.skill.name}`, owner: hit.ownerAgentId,
-})).filter(e => e.owner === mainSlot.value.agentId))
+const limitEvents = computed(() => attributeLimitEvents(constraintFlow.value, mainSlot.value.agentId))
+const theoryFlowIssue = computed(() => selectedFlowProblem.value || attributeLimitEventIssue(
+  attributeLimits.value, limitEvents.value, flowSelection.value[0]?.id ?? constraintFlow.value.id,
+))
 const attributeLabel = (key: keyof PanelStats) => limitFields.find(f => f.key === key)?.label ?? key
 function describeAttributes(result: { comparison?: AttributeComparison; warnings?: AttributeComparison['rows'] }) {
   const rows = result.comparison?.rows ?? []
@@ -2419,7 +2421,7 @@ function theorySetStyle(id: string) {
 }
 const ruleName = computed(() => theoryModeNames[solveMode.value] + ' · ' + activeLibrary.value.name)
 const solverFlowLabel = computed(() => {
-  const current = props.optimizerFlows?.find(flow => flow.current)?.name || '当前流程'
+  const current = currentFlow.value?.name || '当前流程'
   return extraFlowIds.value.length ? current + ' 等 ' + (extraFlowIds.value.length + 1) + ' 条流程' : current
 })
 watch(availableSets, sets => {
@@ -2443,7 +2445,7 @@ const theoryRunning = ref(false)
 let theoryController: AbortController | undefined
 const solverBusy = computed(() => theoryRunning.value || affixAllocLoading.value || inventoryRunning.value)
 const solverIssue = computed(() => {
-  if (selectedFlowProblem.value) return selectedFlowProblem.value
+  if (theoryFlowIssue.value) return theoryFlowIssue.value
   if (replacing.value && comboUnavailableReason.value) return comboUnavailableReason.value
   if (props.workspace && rollEditor.value.issue) return rollEditor.value.issue
   try {
@@ -3348,7 +3350,7 @@ function theoryPreset(agentId: string, mode: TheoryMode) {
     ...search, searchPreset: affixSearchSettings.value.preset,
     attributeLimits: limits, budget: affixAllocTotalRolls.value,
     rollLimits: props.workspace ? rollRules(agentId, mode) : undefined,
-    constraintFlowId: limits.some(r => r.eventId) ? props.optimizerFlows?.find(f => f.current)?.id : undefined,
+    constraintFlowId: limits.some(r => r.eventId) ? constraintFlow.value.id : undefined,
   }
   if (mode !== 'rebuild') return { ...common, entries: allocationEntries.value,
     extraCost: mode === 'reallocate' ? gameAffixSettings.value.extraCost : undefined }
@@ -5208,8 +5210,9 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
       :limits="limitsByAgent"
       :fields="limitFields"
       :flows="flowSelection"
+      :flow-problem="selectedFlowProblem"
+      :constraint-flow="constraintFlow"
       :generation="flowGeneration"
-      :hits="hits ?? []"
     >
       <GearFlowWeights v-model="extraFlowIds" :flows="optimizerFlows" :weights="flowWeights"
         :busy="solverBusy" :arcade="!!workspace" @weight="setWeight" />

@@ -10,7 +10,7 @@ import { discSignature, inventoryStorage, type InventorySnapshot } from '@/utils
 import { AFFIX_COUNT_FIELDS } from '@/utils/affixPanelCalc'
 import { resolveActivePanelSourceKind } from '@/utils/agentPanelSources'
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
-import type { AffixAttributeLimit } from '@/utils/affixAttributeLimits'
+import { attributeLimitEventIssue, attributeLimitEvents, type AffixAttributeLimit } from '@/utils/affixAttributeLimits'
 import type { AffixFlow } from '@/utils/affixFlowObjective'
 import type { PanelStats } from '@/types/calculatorPanel'
 import type { TeamSlot } from './DamageCalcPage.vue'
@@ -35,7 +35,8 @@ const props = defineProps<{
   limits: Map<string, AffixAttributeLimit[]>
   fields: { key: keyof PanelStats; label: string }[]
   flows: AffixFlow[]
-  hits: AffixFlow['hits']
+  flowProblem: string
+  constraintFlow: Pick<AffixFlow, 'id' | 'hits'>
   generation?: number
 }>()
 type Report = Awaited<ReturnType<typeof solveInventory>>
@@ -56,14 +57,19 @@ const profession = (index: number) => props.agents.find(agent => agent.id === pr
 const eligible = (id: string) => resolveActivePanelSourceKind(props.panels?.[id]) === 'affixDerived'
 const agentName = (i: number) =>
   props.agents.find((a) => a.id === props.team[i]?.agentId)?.name ?? props.team[i]?.agentId
-const events = (id: string) =>
-  props.hits
-    .map((h, i) => ({
-      id: h.id,
-      label: '第 ' + (i + 1) + ' 次 · ' + h.skill.name,
-      owner: h.ownerAgentId,
-    }))
-    .filter((h) => h.owner === id)
+const eventsByAgent = computed(() => new Map(props.team.map(({ agentId }) =>
+  [agentId, attributeLimitEvents(props.constraintFlow, agentId)])))
+const events = (id: string) => eventsByAgent.value.get(id) ?? []
+const solverIssue = computed(() => {
+  if (props.flowProblem) return props.flowProblem
+  for (const { id, rule } of selected.value) {
+    const issue = attributeLimitEventIssue(
+      props.limits.get(id) ?? [], events(id), props.flows[0]?.id ?? props.constraintFlow.id,
+    )
+    if (issue) return agentName(rule.index) + ' 的' + issue
+  }
+  return ''
+})
 const format = (value: number) => value.toLocaleString(undefined, { maximumFractionDigits: 3 })
 function setsFor(pieces: DriveDiscPiece[]) {
   const { fourPieceDriveDiscId: four, twoPieceDriveDiscId: two, extraPairs } = discSelection(pieces)
@@ -121,7 +127,7 @@ watch(
 watch([members, excluded, () => props.limits], clear, { deep: true })
 watch(() => props.bridge.token, clear)
 watch(
-  () => (report.value || busy.value ? JSON.stringify([props.hits, props.flows]) : ''),
+  () => (report.value || busy.value ? JSON.stringify([props.constraintFlow, props.flows, props.flowProblem]) : ''),
   (v, old) => {
     if (v && old && v !== old) clear()
   },
@@ -144,7 +150,7 @@ async function refresh() {
 }
 onMounted(refresh)
 async function run() {
-  if (busy.value) return
+  if (busy.value || solverIssue.value) return
   clear()
   busy.value = true
   progress.value = 0
@@ -156,7 +162,7 @@ async function run() {
     const { input, sync } = props.bridge.source()
     const flows = props.flows.length
       ? props.flows
-      : [{ id: 'current', name: '当前流程', hits: props.hits, weight: 1 }]
+      : [{ ...props.constraintFlow, name: '当前流程', weight: 1 }]
     const rules = selected.value.map(({ rule, id }) => ({ ...rule, limits: props.limits.get(id) ?? [] }))
     const result = await solveInventory(
       { input, sync, rules, flows, pieces: db.items.map((t) => t.piece), excluded: excluded.value },
@@ -312,17 +318,17 @@ async function apply(choice: Report['results'][number]) {
       </template>
       <template #actions>
         <div class="solve-actions row">
-          <button v-if="!busy" class="primary solve-primary" :disabled="!selected.length" @click="run">
+          <button v-if="!busy" class="primary solve-primary" :disabled="!selected.length || !!solverIssue" @click="run">
             开始求解
           </button>
           <button v-else @click="controller?.abort()">停止 · 已评估 {{ progress }} 套</button>
-          <span v-if="!arcade" role="status">{{ status }}</span>
+          <span v-if="!arcade" role="status">{{ solverIssue || status }}</span>
           <small v-else>整队分配 · 确认后应用</small>
         </div>
       </template>
       <template #default>
-        <p v-if="arcade && status" class="ag-warning" role="status">{{ status }}</p>
-        <div v-if="arcade && !report && !status" class="ag-empty ag-ready">
+        <p v-if="arcade && (solverIssue || status)" class="ag-warning" role="status">{{ solverIssue || status }}</p>
+        <div v-if="arcade && !report && !status && !solverIssue" class="ag-empty ag-ready">
           <strong>库存分盘 · 已选 {{ selected.length }} 人</strong>
           <span v-if="busy">正在匹配库存…</span>
           <span v-else-if="!warehouse">正在读取库存…</span>

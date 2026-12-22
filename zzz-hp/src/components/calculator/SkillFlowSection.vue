@@ -1739,6 +1739,7 @@ function onModalKeydown(event: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onModalKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onModalKeydown))
 
+const incompleteBuffBlock = ref(false)
 const flowBoard = computed<FlowBuffBoard>(() => {
   const entries = new Map(currentSlot.value.flow.map(entry => [entry.id, entry]))
   const items = props.buffEffects ?? []
@@ -1754,6 +1755,10 @@ const flowBoard = computed<FlowBuffBoard>(() => {
     },
     apply(keys, column, action) {
       const changed = editFlowBuffRange(flowBoard.value, keys, column, action)
+      if (!changed) {
+        incompleteBuffBlock.value = true
+        return
+      }
       if (!changed.size) return
       slots.value = slots.value.map((slot, index) => index === activeSlotIndex.value
         ? { ...slot, flow: slot.flow.map(entry => changed.get(entry.id) ?? entry) } : slot)
@@ -3258,6 +3263,12 @@ function scrollToAppend(list: 'flow' | 'prep') {
           </div>
     </SkillFlowDialog>
 
+    <SkillFlowDialog v-if="incompleteBuffBlock" :arcade="!!workspace" label="未修改增益" confirm @close="incompleteBuffBlock = false">
+      <div class="scheme-confirm">
+        <p>缺少同块效果清单，无法单独恢复这一项。已保留原禁用设置。</p>
+        <button type="button" @click="incompleteBuffBlock = false">知道了</button>
+      </div>
+    </SkillFlowDialog>
     <SkillFlowDialog v-if="pendingConfirm" :arcade="!!workspace" :label="pendingConfirm.title" confirm @close="closeConfirm">
             <div class="scheme-confirm" :class="{ danger: pendingConfirm.danger }">
               <div class="scheme-confirm-title">{{ pendingConfirm.title }}</div>

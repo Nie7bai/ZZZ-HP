@@ -12,10 +12,10 @@ import {
 } from '@/utils/fixedDamageComparison'
 import { buildOptimalEvalContext, evaluateAffixCounts, yieldToMain } from '@/utils/optimalAffixAlloc'
 import { resolveSlotExternalPanel } from '@/utils/panelSourceResolution'
-import { resolveBuffSelectionForSlot } from '@/utils/panelBuffCalc'
+import { resolvePanelBuffSelectionForSlot } from '@/utils/panelBuffCalc'
 import { buildGenericPanelSkillContext } from '@/utils/resolvedHit'
 import { createBuffCalculationRuntime } from '@/utils/skillFlowCalculation'
-import { unsatisfiedLoadoutReason } from './affixAttributeLimits'
+import { attributeLimitEventIssue, attributeLimitEvents, unsatisfiedLoadoutReason } from './affixAttributeLimits'
 
 export type DamageComparisonOptimizationSettings = Omit<TheoryOptions, 'ctx' | 'rateFlows' | 'maxTotalRolls' | 'extraCost'> & {
   startFrom: TheoryMode
@@ -55,8 +55,10 @@ export async function optimizeDamageComparisonRow(
   const originalContext = prepared.context
   const slot = originalContext.teamSlots[testSlotIndex]!
   const agent = originalContext.agents.find(item => item.id === slot.agentId)!
-  if (settings.attributeLimits?.some(limit => limit.eventId && (settings.constraintFlowId !== row.flowId
-    || !prepared.hits.some(hit => hit.id === limit.eventId && hit.count > 0 && hit.ownerAgentId === slot.agentId)))) {
+  if (settings.attributeLimits?.length && attributeLimitEventIssue(
+    settings.attributeLimits, attributeLimitEvents({ id: row.flowId, hits: prepared.hits }, slot.agentId),
+    settings.constraintFlowId,
+  )) {
     throw new Error('约束来源不可用')
   }
   checkTheoryBudget(settings.budget)
@@ -74,7 +76,7 @@ export async function optimizeDamageComparisonRow(
     ...originalContext, isMb, isFengYu, mainSlotIndex: testSlotIndex, driveDiscMainStats: mains,
     hits: prepared.hits, extraGains: [...(originalContext.extraGains ?? []), ...fixedTeamGains],
     buffSelection: originalContext.slotBuffSelections
-      ? resolveBuffSelectionForSlot(originalContext.slotBuffSelections, testSlotIndex)
+      ? resolvePanelBuffSelectionForSlot(originalContext, testSlotIndex)
       : originalContext.mainSlotIndex === testSlotIndex ? originalContext.buffSelection : null,
     activeSlotPanels: {
       ...originalContext.activeSlotPanels,

@@ -36,7 +36,7 @@ for (const mainSlotIndex of [0, 1, 2]) {
 }
 function panels(selection = multi, teamSlots = team) {
   return [0, 1, 2].map(mainSlotIndex => {
-    const buffSelection = resolveBuffSelectionForSlot(selection, mainSlotIndex)
+    const buffSelection = resolveBuffSelectionForSlot(selection, mainSlotIndex, items)
     const mods = collectPanelBuffMods({ ...ctx, mainSlotIndex, teamSlots, buffSelection, slotBuffSelections: selection })
     return [mods.dmgBonus, mods.critRate, mods.critDmg]
   })
@@ -85,7 +85,7 @@ const sample = makePanelCtx({ teamSlots: team, agents: [testAgent('leader', { mi
 const group = collectAllBuffEffects(sample)
 mergeDefaultBuffSelectionIntoMulti(config, 0, group, buildDefaultBuffSelection(group))
 const atk = value => [0, 1, 2].map(mainSlotIndex => collectPanelBuffMods({
-  ...sample, mainSlotIndex, buffSelection: resolveBuffSelectionForSlot(config, mainSlotIndex),
+  ...sample, mainSlotIndex, buffSelection: resolveBuffSelectionForSlot(config, mainSlotIndex, group),
   panelSourceValuesBySlot: new Map([[0, { external: { atk: value } }], [1, { external: { atk: 100 } }]]),
 }).atk)
 assert.deepEqual(atk(2000), [0, 0, 0])
@@ -120,7 +120,7 @@ const partner = pairItems.find(i => i.effect.applyTarget === 'single').effect
 assert.ok(partner.singleTeammateOnly)
 mergeDefaultBuffSelectionIntoMulti(choice, 0, pairItems, buildDefaultBuffSelection(pairItems))
 const pairPanel = () => [0, 1, 2].map(mainSlotIndex => collectPanelBuffMods({
-  ...pairCtx, mainSlotIndex, buffSelection: resolveBuffSelectionForSlot(choice, mainSlotIndex),
+  ...pairCtx, mainSlotIndex, buffSelection: resolveBuffSelectionForSlot(choice, mainSlotIndex, pairItems),
   panelSourceValuesBySlot: new Map([[0, { external: { atk: 2000 } }], [1, { external: { atk: 100 } }]]),
 }).atk)
 assert.deepEqual(pairPanel(), [400, 0, 0])

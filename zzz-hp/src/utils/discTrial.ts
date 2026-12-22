@@ -2,7 +2,7 @@ import { createBuffCalculationRuntime, type BuffCalculationRuntimeInput } from '
 import { computeExternalPanelFromTeamSlot } from './affixPanelCalc'
 import { discInputs, discSelection, discBuildError, type DiscBuild } from './driveDiscBuild'
 import { uniqueEquippedDiscs } from './discInventory'
-import { resolveBuffSelectionForSlot, type MultiSlotBuffSelection } from './panelBuffCalc'
+import { resolvePanelBuffSelectionForSlot, type MultiSlotBuffSelection } from './panelBuffCalc'
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import { createEmptyAffixCounts } from '@/types/calculatorPanel'
 import {
@@ -44,9 +44,7 @@ export function buildDiscTeam(
     activeSlotPanels,
     driveDiscMainStats,
     slotBuffSelections,
-    buffSelection: slotBuffSelections
-      ? resolveBuffSelectionForSlot(slotBuffSelections, original.mainSlotIndex)
-      : original.buffSelection,
+    buffSelection: resolvePanelBuffSelectionForSlot({ ...original, teamSlots, slotBuffSelections }, original.mainSlotIndex),
   }
 }
 export function applyDiscTeam(

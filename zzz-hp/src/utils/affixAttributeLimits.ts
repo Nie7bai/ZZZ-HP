@@ -1,4 +1,4 @@
-import { flowObjectiveValue, type FlowScore } from './affixFlowObjective'
+import { flowObjectiveValue, type AffixFlow, type FlowScore } from './affixFlowObjective'
 import { sameCalcValue } from './calcNumberFormat'
 import type { PanelStats } from '@/types/calculatorPanel'
 import type { AffixLibraryEntry } from './affixLibrary'
@@ -9,6 +9,22 @@ export interface AffixAttributeLimit {
   eventId?: string
   mode: 'min' | 'max' | 'maintain'
   threshold: number | ''
+}
+
+export function attributeLimitEvents(flow: Pick<AffixFlow, 'id' | 'hits'>, agentId: string) {
+  return flow.hits.flatMap((hit, index) => hit.count > 0 && hit.ownerAgentId === agentId
+    ? [{ flowId: flow.id, id: hit.id, label: `第 ${index + 1} 次 · ${hit.skill.name}` }]
+    : [])
+}
+
+export function attributeLimitEventIssue(
+  limits: readonly AffixAttributeLimit[],
+  events: ReturnType<typeof attributeLimitEvents>,
+  constraintFlowId: string | undefined,
+) {
+  return limits.some(rule => rule.eventId &&
+    !events.some(event => event.flowId === constraintFlowId && event.id === rule.eventId))
+    ? '属性约束的事件已失效，请重选或移除该限制。' : ''
 }
 
 export function withConstraintEvents(ctx: OptimalEvalContext, limits: readonly AffixAttributeLimit[]) {

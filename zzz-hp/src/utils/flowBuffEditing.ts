@@ -30,14 +30,14 @@ export function flowTuning(item?: CollectedEffect) {
 // 批量写回只换一次 slots 引用，沿用同块开关与灰格限制。
 export function editFlowBuffRange(
   board: FlowBuffBoard, keys: string[], columnKey: string, action: FlowChange,
-): Map<string, FlowEntry> {
+): Map<string, FlowEntry> | null {
   const changed = new Map<string, FlowEntry>()
   const column = board.columns.find(c => c.key === columnKey)
   if (!board.editable || !column) return changed
   const tuning = flowTuning(board.effects.get(columnKey))
   if (typeof action === 'object' && (!tuning || action.key !== tuning.key ||
     !Number.isFinite(action.value) || action.value < 0 || action.value > tuning.max)) return changed
-  const siblingEffectIds = board.columns.filter(c => c.blockKey === column.blockKey && c !== column).map(c => c.key)
+  const members = board.effects.get(columnKey)?.blockEffectIds
   const selected = new Set(keys)
   for (const row of board.rows) {
     const state = board.states[row.key + '|' + columnKey]
@@ -45,10 +45,12 @@ export function editFlowBuffRange(
     const original = board.entries.get(row.entryId)
     if (!original) continue
     const entry = { ...original }
-    setFlowBuffEffectDisabled({
-      entry, effectId: columnKey, blockKey: column.blockKey, siblingEffectIds,
+    const applied = setFlowBuffEffectDisabled({
+      entry, effectId: columnKey, blockKey: column.blockKey,
+      siblingEffectIds: members?.includes(columnKey) ? members : undefined,
       disabled: action === 'off',
     })
+    if (!applied) return null
     if (action === 'inherit' || typeof action === 'object') {
       const current = entry.buffOverrides
       const next: FlowBuffOverride = {

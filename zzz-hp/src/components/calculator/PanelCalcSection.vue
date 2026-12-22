@@ -26,7 +26,7 @@ import {
   createEmptyBuffStatModifiers,
   createEmptyRefinementMods,
 } from '@/utils/calculatorUi'
-import { resolveBuffSelectionForSlot, type MultiSlotBuffSelection, type ResolvedEffectParameters } from '@/utils/panelBuffCalc'
+import type { MultiSlotBuffSelection, ResolvedEffectParameters } from '@/utils/panelBuffCalc'
 import { resolveSlotExternalPanel } from '@/utils/panelSourceResolution'
 
 import type { DamageCalcResult } from '@/utils/damageCalc'
@@ -416,7 +416,6 @@ const calculationContextInput = computed(() => ({
     driveDiscMainStats: affixDriveDiscMainStats,
     enemyInput: enemyInput.value,
     extraGains: extraGains.value,
-    buffSelection: resolveBuffSelectionForSlot(props.slotBuffSelections, mainSlotIndex.value),
     slotBuffSelections: props.slotBuffSelections,
     activeSlotPanels: resolvedActiveSlotPanels.value,
     // 非当前编辑槽位沿用本组件那份解析（激活面板 → 空面板），

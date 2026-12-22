@@ -530,10 +530,10 @@ export function setFlowBuffEffectDisabled(input: {
   entry: Pick<FlowEntry, 'buffOverrides'>
   effectId: string
   blockKey: string
-  /** 同块其它效果 id（"只留这一条"的归一化用） */
-  siblingEffectIds: string[]
+  /** 未提供完整目录时，不能拆开旧版的整块禁用。 */
+  siblingEffectIds?: readonly string[]
   disabled: boolean
-}): void {
+}): boolean {
   const { entry, effectId, blockKey, siblingEffectIds, disabled } = input
   const current = entry.buffOverrides
   const blocks = new Set(current?.disabledBlockIds ?? [])
@@ -544,6 +544,7 @@ export function setFlowBuffEffectDisabled(input: {
   } else {
     effects.delete(effectId)
     if (blocks.delete(blockKey)) {
+      if (!siblingEffectIds) return false
       for (const id of siblingEffectIds) if (id !== effectId) effects.add(id)
     }
   }
@@ -555,6 +556,7 @@ export function setFlowBuffEffectDisabled(input: {
     stacksByEffectId: current?.stacksByEffectId ?? null,
   }
   entry.buffOverrides = isFlowBuffOverrideEmpty(merged) ? null : merged
+  return true
 }
 
 /**
