@@ -1,3 +1,5 @@
+import { definitionId } from '@shared/skillFlowArchive.js'
+import { inspectSchemeDefinitions } from '@shared/schemeValidation.js'
 import {
   normalizePersonalSkill, personalSkillBaseFields, readOptionalCloneFields, readOptionalFinite,
 } from '@shared/personalSkill.js'
@@ -443,17 +445,18 @@ export function decodeLegacySkillBatch(
       '已存在的值为空字符串，无法解释为个人招式列表',
     )
   }
-  const parsed = raw == null ? [] : migrateAttributeAnomalyNamingDeep(parseLegacyStorageJson(raw, 'customSkills'))
-  if (!Array.isArray(parsed)) {
+  const originals = raw == null ? [] : parseLegacyStorageJson(raw, 'customSkills')
+  if (!Array.isArray(originals)) {
     throw new LegacyStorageDecodeError('customSkills', '个人招式存储不是数组')
   }
   const skills: Skill[] = []
   const issues: LegacyStorageDecodeIssue[] = []
+  const parsed = migrateAttributeAnomalyNamingDeep(originals)
   const formulas = legacyFormulaBatch(parsed, groups)
   formulas.records.forEach(({ value: current, error }, index) => {
     if (error) {
-      const original = parsed[index]
-      if (quarantine && original.damageType === 'direct' && typeof original.id === 'string' && original.id.trim()) {
+      const original = originals[index]
+      if (quarantine && original.damageType === 'direct' && definitionId(original.id)) {
         quarantine.push(makeQuarantineRecord({
           id: 'legacy-skill:' + index + ':' + original.id, sourceKey: error,
           source: 'storage', reason: 'invalid-record', raw: original,
@@ -500,7 +503,12 @@ export function decodeLegacySkillBatch(
       issues,
     )
   }
-  return { skills, invalid: formulas.invalid, upgrade: formulas.upgrade, upgradeDraft: formulas.upgradeDraft }
+  const definitions = inspectSchemeDefinitions({ customSkills: originals })
+  if (definitions.issue || definitions.skillConflict) {
+    throw new LegacyStorageDecodeError('customSkills', definitions.issue || definitions.skillConflict)
+  }
+  return { skills: [...new Map(skills.map(skill => [skill.id, skill])).values()], originals,
+    invalid: formulas.invalid, upgrade: formulas.upgrade, upgradeDraft: formulas.upgradeDraft }
 }
 
 export function loadCustomSkills(): Skill[] {

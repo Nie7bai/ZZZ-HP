@@ -1,5 +1,5 @@
-import { unavailableGroupMembers } from './legacySkillFormulas'
-import { makeQuarantineRecord, type SchemeQuarantineRecord } from './schemeQuarantine'
+import { quarantineUnavailableGroup, unavailableGroupMembers } from './legacySkillFormulas'
+import type { SchemeQuarantineRecord } from './schemeQuarantine'
 /**
  * 计算页旧浏览器存档的一次性迁移编排（P3）
  *
@@ -152,20 +152,20 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
   const decodedDraft: DamageCalcWorkingDraft | null = decodeLegacyWorkingDraft(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.workingDraft],
   )
+  const originalGroups = new Map<string, unknown>()
   const customGroups: SkillGroup[] = decodeLegacyCustomSkillGroups(
-    snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkillGroups],
+    snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkillGroups], originalGroups,
   )
   const skillQuarantine: SchemeQuarantineRecord[] = []
-  const { skills: customSkills, invalid, upgrade, upgradeDraft } = decodeLegacySkillBatch(
+  const { skills: customSkills, originals, invalid, upgrade, upgradeDraft } = decodeLegacySkillBatch(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkills], customGroups, skillQuarantine,
   )
   const usableGroups = customGroups.filter((group, index) => {
     const unavailable = unavailableGroupMembers(group, invalid)
     if (!unavailable.length) return true
-    skillQuarantine.push(makeQuarantineRecord({
-      id: 'legacy-group:' + index + ':' + group.id, sourceKey: '成员招式无法转换：' + unavailable.join('、'),
-      source: 'storage', reason: 'invalid-record', raw: group,
-    }))
+    skillQuarantine.push(quarantineUnavailableGroup(
+      'legacy-group:' + index + ':' + group.id, unavailable, originalGroups.get(group.id), originals,
+    ))
     return false
   })
   const loadedId = snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.loadedSchemeId]

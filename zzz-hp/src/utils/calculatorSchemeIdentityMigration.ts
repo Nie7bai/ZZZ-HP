@@ -664,9 +664,9 @@ function ensureCalculatorStorageStores(db: IDBDatabase): void {
 }
 
 /**
- * 受控打开入口：直接 `factory.open(name, 6)`，在同一个 versionchange 事务内
+ * 受控打开入口：直接 `factory.open(name, 7)`，在同一个 versionchange 事务内
  * 建缺失仓库、校验（可选）、分配本机 ID、转换、自检、提交。
- * - 成功：物理版本与正文一起提交为 v6；
+ * - 成功：物理版本与正文一起提交为 v7；
  * - 任何失败：中止该升级事务，物理版本与全部记录一起回到原版本，并原样抛错供重试；
  * - 旧连接阻塞：保持等待并触发 onBlocked，绝不提前成功或当作空库。
  */
@@ -702,7 +702,7 @@ export function openCalculatorStorageForSchemeIdentityUpgrade(
           ...options, physicalV4: previousVersion >= 4, beforeCommit: undefined,
         }).then(async result => {
           if (previousVersion < 5) await upgradeDirectories(tx, createLocalSchemeIdentityId)
-          await upgradeBrowserFormulas(tx)
+          await upgradeBrowserFormulas(tx, previousVersion < 6)
           options.beforeCommit?.()
           return result
         })

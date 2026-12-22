@@ -1,6 +1,7 @@
 import { createLegacyFlowFormulaCheck, migrateSkillFormula } from '@shared/skillFormulaMigration.js'
 import type { SchemeFlowStorage } from '@/types/damageCalcHistory'
-import { normalizeGroupSkillReferences, definitionId } from '@shared/skillFlowArchive.js'
+import { inspectSchemeDefinitions } from '@shared/schemeValidation.js'
+import { definitionId } from '@shared/skillFlowArchive.js'
 import { inheritMissingDraftFlows } from './skillFlowVariants'
 import { makeQuarantineRecord, summarizeQuarantine, isSchemeRecord } from './schemeQuarantine'
 import owners from './legacyFormulaOwners.json'
@@ -66,37 +67,56 @@ export function legacyFormulaBatch(raw: unknown, groups: unknown) {
   return { records, valid, invalid, upgrade, upgradeDraft }
 }
 
-export async function upgradeBrowserFormulas(tx: IDBTransaction) {
+export function quarantineUnavailableGroup(id: string, unavailable: string[], raw: unknown, customSkills: unknown[]) {
+  return makeQuarantineRecord({ id, sourceKey: '成员招式无法转换：' + unavailable.join('、'),
+    source: 'storage', reason: 'invalid-record', raw, customSkills })
+}
+
+// 同一版本事务内重建发生变化的键。v6 已转换过公式，只整理定义和成员引用。
+export async function upgradeBrowserFormulas(tx: IDBTransaction, upgradeFormulas = true) {
   const all = (store: string) => new Promise<Record<string, unknown>[]>((resolve, reject) => {
     const req = tx.objectStore(store).getAll()
     req.onsuccess = () => resolve(req.result)
     req.onerror = () => reject(req.error)
   })
-  const [skills, groups, schemes, draft, meta] = await Promise.all([
-    all('customSkills'), all('customGroups'), all('schemes'), all('draft'), all('meta'),
-  ])
-  const batch = legacyFormulaBatch(skills, groups)
-  for (const [index, group] of normalizeGroupSkillReferences(groups).entries()) {
-    const unavailable = unavailableGroupMembers(group, batch.invalid)
+  const [skills, groups] = await Promise.all([all('customSkills'), all('customGroups')])
+  const definitions = inspectSchemeDefinitions({ customSkills: skills, skillGroups: groups }, { allowUnnamedGroups: true })
+  if (definitions.issue || definitions.skillConflict) throw new Error(definitions.issue || definitions.skillConflict)
+  const batch = upgradeFormulas ? legacyFormulaBatch(skills, groups) : undefined
+  const archive = (record: ReturnType<typeof makeQuarantineRecord>) => {
+    tx.objectStore('schemeQuarantine').add(record)
+    tx.objectStore('schemeQuarantineList').add(summarizeQuarantine(record))
+  }
+  function removeOldKeys(store: string, rows: Record<string, unknown>[]) {
+    for (const row of rows) {
+      if (row.id !== definitionId(row.id)) tx.objectStore(store).delete(row.id as IDBValidKey)
+    }
+  }
+  removeOldKeys('customSkills', skills)
+  removeOldKeys('customGroups', groups)
+  for (const group of definitions.skillGroups) {
+    const original = groups[definitions.originalGroupIndices.get(group.id)]!
+    const unavailable = batch ? unavailableGroupMembers(group, batch.invalid) : []
     if (unavailable.length) {
-      const record = makeQuarantineRecord({ id: 't40:group:' + group.id, sourceKey: '成员招式无法转换：' + unavailable.join('、'),
-        source: 'storage', reason: 'invalid-record', raw: groups[index], customSkills: skills })
-      tx.objectStore('schemeQuarantine').add(record)
-      tx.objectStore('schemeQuarantineList').add(summarizeQuarantine(record))
+      archive(quarantineUnavailableGroup('t40-group:' + group.id, unavailable, original, skills))
       tx.objectStore('customGroups').delete(group.id)
-    } else if (group !== groups[index]) tx.objectStore('customGroups').put(group)
+    } else if (group !== original) tx.objectStore('customGroups').put(group)
   }
-  // 引用可去空白，IndexedDB 主键不可改。按原记录取本批唯一一次转换的结果。
-  for (const [index, skill] of skills.entries()) {
-    const { error: reason, value } = batch.records[index]!
-    if (reason) {
-      const record = makeQuarantineRecord({ id: 't40:' + skill.id, sourceKey: reason, source: 'storage',
-        reason: 'invalid-record', raw: skill })
-      tx.objectStore('schemeQuarantine').add(record)
-      tx.objectStore('schemeQuarantineList').add(summarizeQuarantine(record))
-      tx.objectStore('customSkills').delete(skill.id as IDBValidKey)
-    } else if (value !== skill) tx.objectStore('customSkills').put(value)
+  for (const skill of definitions.customSkills) {
+    const index = definitions.originalSkillIndices.get(skill.id)
+    const original = skills[index]!
+    const result = batch?.records[index]
+    if (result?.error) {
+      archive(makeQuarantineRecord({ id: 't40:' + original.id, sourceKey: result.error, source: 'storage',
+        reason: 'invalid-record', raw: original }))
+      tx.objectStore('customSkills').delete(skill.id)
+    } else if (original !== skill || (result && result.value !== original)) {
+      const converted = isSchemeRecord(result?.value) ? result.value : skill
+      tx.objectStore('customSkills').put({ ...converted, id: skill.id })
+    }
   }
+  if (!batch) return
+  const [schemes, draft, meta] = await Promise.all([all('schemes'), all('draft'), all('meta')])
   function cleanPanel(value: Record<string, unknown>) {
     if (isSchemeRecord(value.panelState)) delete value.panelState.baseDamageSource
   }

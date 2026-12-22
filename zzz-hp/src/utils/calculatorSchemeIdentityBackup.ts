@@ -113,8 +113,8 @@ function computeOverallDigest(stores: readonly CalculatorStorageBackupStore[]): 
 }
 
 export function planCalculatorV4Rollback(source: CalculatorStorageBackup): CalculatorStorageBackup {
-  if (![5, 6].includes(source.databaseVersion) || !source.storeRevision || source.digest !== computeOverallDigest(source.stores)) {
-    throw new CalculatorStorageBackupError('回退需要有效的 v5 或 v6 完整快照')
+  if (![5, 6, 7].includes(source.databaseVersion) || !source.storeRevision || source.digest !== computeOverallDigest(source.stores)) {
+    throw new CalculatorStorageBackupError('回退需要有效的 v5、v6 或 v7 完整快照')
   }
   const index = new Map(source.stores.map(store => [store.name, store]))
   for (const name of ['directories','schemeList','schemes','draft','meta','customSkills','customGroups','schemeQuarantine','schemeQuarantineList']) {
@@ -140,7 +140,7 @@ export function planCalculatorV4Rollback(source: CalculatorStorageBackup): Calcu
   })).sort((a,b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
   const changed = new Map<string,unknown[]>([['directories', directories],
     ['schemes', bodies.map(row => decodeBody(tree,row))], ['schemeList', list.map(row => decodeList(tree,row))]])
-  if (source.databaseVersion === 6) {
+  if (source.databaseVersion >= 6) {
     changed.set('customSkills', index.get('customSkills')!.records.map(downgradeSkillFormula))
   }
   const stores = source.stores.map(store => {

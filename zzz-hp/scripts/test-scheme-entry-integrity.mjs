@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { IDBFactory } from 'fake-indexeddb'
 import { REPO_ROOT } from './_paths.mjs'
 import { upgradeSchemeFolder } from './scheme-file-upgrade.mjs'
+import { newRoot, ROOT } from '../src/utils/calculatorDirectory.ts'
 import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { CALCULATOR_LEGACY_STORAGE_KEYS as keys, confirmCalculatorStorageMigration } from '../src/utils/calculatorStorageMigration.ts'
 import { importDamageCalcHistoryIntoStorage, useSharedSchemeIntoStorage } from '../src/utils/damageCalcHistory.ts'
@@ -128,7 +129,7 @@ const catalogue = JSON.parse(readFileSync(join(REPO_ROOT, 'zzz-hp-backend/script
 const preset = catalogue.skillGroups.find(g => g.id === 'sg-banyue-muz9gq6u')
 const saved = scheme('A', { skillGroupId: preset.id, skillSource: 'preset' }, preset.agentId)
 const unused = { ...own, damageType: 'direct' }
-async function seedPhysical(factory, version, skill = unused, groups = []) {
+async function seedPhysical(factory, version, skill = unused, groups = [], record = saved) {
   const request = factory.open('entries', version)
   request.onupgradeneeded = () => {
     for (const [name, { keyPath }] of Object.entries(CALCULATOR_STORAGE_SCHEMA.stores)) {
@@ -139,10 +140,12 @@ async function seedPhysical(factory, version, skill = unused, groups = []) {
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })
-  const tx = db.transaction(['schemes', 'schemeList', 'draft', 'customSkills', 'customGroups'], 'readwrite')
-  const { id, name, slots, ...body } = saved
-  tx.objectStore('schemes').put({ id, revision: 1, entry: saved })
-  tx.objectStore('schemeList').put({ id, name, folder: '', savedAt: 1, revision: 1, order: 0 })
+  const tx = db.transaction(['schemes', 'schemeList', 'draft', 'customSkills', 'customGroups', 'directories'], 'readwrite')
+  const { id, name, slots, ...body } = record
+  const location = version >= 5 ? { parentId: ROOT, locationRevision: 1 } : { folder: '' }
+  if (version >= 5) tx.objectStore('directories').put(newRoot(1))
+  tx.objectStore('schemes').put({ id, revision: 1, entry: record, ...location })
+  tx.objectStore('schemeList').put({ id, name, ...location, savedAt: 1, revision: 1, order: 0 })
   tx.objectStore('customSkills').put(skill)
   for (const item of groups) tx.objectStore('customGroups').put(item)
   tx.objectStore('draft').put({ part: 'body', body: { ...body, loadedSchemeId: id } })
@@ -259,6 +262,75 @@ await test('路径预检按条目报错，损坏名称不连带拒绝同文件�
   assert.deepEqual(failed.map(item => item.key), ['s:/坏名字'])
   assert.match(failed[0].reason, /名称/)
 })
+
+async function startLegacy(factory, skills, groups) {
+  const storage = open(factory)
+  const data = { [keys.schemeStore]: JSON.stringify({ ...packet([{ ...scheme('正常'), slots: [] }]), version: 3 }),
+    [keys.customSkills]: JSON.stringify(skills), [keys.customSkillGroups]: JSON.stringify(groups) }
+  try { await confirmCalculatorStorageMigration({ storage, getLegacyItem: k => data[k] ?? null }) }
+  finally { storage.close() }
+}
+
+for (const version of [2, 3, 6]) {
+  await test('实库升级后数字招式和组主键与成员引用一致 v' + version, async () => {
+    const factory = new IDBFactory()
+    const g = { ...group, id: 7, members: [{ skillId: 42, count: 1, order: 0 }] }
+    await seedPhysical(factory, version, { ...(version === 6 ? own : unused), id: 42 }, [g], scheme('A', { skillGroupId: '7' }))
+    for (let i = 0; i < 2; i++) {
+      const storage = open(factory)
+      const snap = await storage.readFullSnapshot()
+      storage.close()
+      const [entry] = Object.values(snap.store.schemes)
+      const { hits } = resolveFlow({ ...entry, findSkill: id => snap.customSkills.find(s => s.id === id),
+        findSkillGroup: id => snap.customGroups.find(g => g.id === id) })
+      assert.deepEqual(hits.map(h => h.skill.baseMult), [123])
+      assert.deepEqual(snap.customSkills.map(s => s.id), ['42'])
+      assert.deepEqual(snap.customGroups.map(g => g.id), ['7'])
+    }
+  })
+}
+
+for (const groups of [
+  [{ ...group, id: 7 }, { ...group, id: '7', members: [{ skillId: 'other' }] }],
+  [{ id: 'old-group', name: '缺少成员结构', skillIds: [own.id] }],
+]) {
+  await test('无法安全整理的旧库回退，保留原版本和全部组 ' + groups[0].id, async () => {
+    const factory = new IDBFactory()
+    await seedPhysical(factory, 6, own, groups)
+    const store = open(factory)
+    await assert.rejects(store.readFullSnapshot(), /技能组/)
+    store.close()
+    const req = factory.open('entries', 6)
+    await new Promise((resolve, reject) => { req.onsuccess = resolve; req.onerror = () => reject(req.error) })
+    const raw = req.result.transaction('customGroups').objectStore('customGroups').getAll()
+    await new Promise((resolve, reject) => { raw.onsuccess = resolve; raw.onerror = () => reject(raw.error) })
+    req.result.close()
+    assert.deepEqual(raw.result, groups)
+  })
+}
+
+for (const [version, id] of [[0, 42], [0, '42'], [3, 42], [3, 'group:g']]) {
+  await test('坏组留档保留原文和成员，隔离编号不冲突 ' + version + '/' + typeof id + '/' + id, async () => {
+    const factory = new IDBFactory()
+    const broken = { ...unused, id, agentId: 'unknown' }
+    const g = { ...group, members: [{ skillId: id, count: 1, order: 0, includeInFlow: false }] }
+    if (version) await seedPhysical(factory, version, broken, [g])
+    else await startLegacy(factory, [broken], [g])
+    for (let i = 0; i < 2; i++) {
+      const storage = open(factory)
+      const snap = await storage.readFullSnapshot()
+      const list = (await storage.readCatalogSnapshot()).quarantinedSchemes
+      const rows = await Promise.all(list.map(q => storage.readQuarantineRecord(q.id)))
+      storage.close()
+      assert.equal(Object.keys(snap.store.schemes).length, 1)
+      assert.deepEqual(snap.customGroups, [])
+      const archived = rows.find(q => q.raw.id === g.id)
+      assert.deepEqual(archived.raw, g)
+      assert.deepEqual(archived.dependencies.customSkills, [broken])
+      assert.ok(rows.some(q => q.raw.id === id))
+    }
+  })
+}
 
 for (const version of [0, 3]) {
   await test('旧档无法转换的招式和组一起留档，不损坏其他组 ' + version, async () => {

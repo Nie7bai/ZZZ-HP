@@ -37,7 +37,7 @@ import {
 /** 可读的数据库结构：对象仓库与主键。命名属于 Spec 的可裁量区。 */
 export const CALCULATOR_STORAGE_SCHEMA = {
   databaseName: 'zzz-hp-calculator-storage',
-  version: 6,
+  version: 7,
   stores: {
     /** 方案正文，按业务 ID 存整条 `DamageCalcHistoryEntry` */
     schemes: { keyPath: 'id' },
@@ -1733,7 +1733,8 @@ export class CalculatorStorage {
         }
         return database
       }, (error: unknown) => {
-        throw new StorageOpenError('打开 v4 存档数据库失败', error)
+        const detail = error instanceof Error ? '：' + error.message : ''
+        throw new StorageOpenError('打开存档数据库失败' + detail, error)
       }).finally(() => this.setUpgradeBlocked(false))
   }
 
