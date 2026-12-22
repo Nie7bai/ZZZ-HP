@@ -1,7 +1,7 @@
 import { AGENT_ELEMENTS } from '@/constants/agentElements'
 import { fifthBonusId } from './gameAffixRules'
 import type { AffixCounts, PanelStats } from '@/types/calculatorPanel'
-import { createEmptyAffixCounts } from '@/types/calculatorPanel'
+import { createEmptyAffixCounts, hasCompleteAffixCounts, normalizeBlankAffixCounts } from '@/types/calculatorPanel'
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import { resolveActivePanelSourceKind, writeAffixInputsIntoSource, writePanelSource } from './agentPanelSources'
 import type { buildAllocationRows } from './affixOptimizer'
@@ -68,7 +68,11 @@ export function buildTheoryEquipment(result: TheorySelection, source?: AgentPane
       for (const piece of discBuild.pieces) {
         for (const sub of piece.subs) counts[sub.key] += 1 + sub.upgrades
       }
-    } else Object.assign(counts, source?.affixCounts)
+    } else if (resolveActivePanelSourceKind(source) !== 'imported') {
+      const original = source?.affixCounts && normalizeBlankAffixCounts(source.affixCounts)
+      if (!hasCompleteAffixCounts(original)) throw new Error('原配装的副词条不完整，请先在角色配置中补齐档数。')
+      Object.assign(counts, original)
+    }
   }
   for (const { entry, rolls } of rows) {
     if (rebuild && entry.id.startsWith('main:slot')) continue

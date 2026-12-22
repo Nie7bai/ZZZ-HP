@@ -31,6 +31,15 @@ const input = { ctx, entries, extraCost: 1, maxTotalRolls: 8, fitRounds: 1, poli
 const subs = entries.filter(entry => entry.group === '副词条')
 const append = await solveOptimalAffixAllocationAsync({ ...input, entries: subs })
 const extra = { ctx, mode: 'append', rows: buildAllocationRows(subs, append.rollsByEntryId), after: append.panels.after }
+// 使用真实追加求解结果，缺档时不能把原配装当成零档再写回。
+for (const missing of [undefined, { ...original.affixCounts, hpFlat: undefined }]) {
+  const source = { ...original, affixCounts: missing }
+  assert.throws(() => buildTheoryEquipment(extra, source), /补齐|缺少/)
+  assert.equal(source.affixCounts?.hpFlat, undefined)
+}
+const blank = { ...original, affixCounts: { ...original.affixCounts, hpFlat: '' } }
+assert.deepEqual(buildTheoryEquipment(extra, blank).sources.affixCounts, buildTheoryEquipment(extra, original).sources.affixCounts)
+assert.equal(blank.affixCounts.hpFlat, '')
 const reallocated = await solveReallocation({ ...input, entries: subs })
 const rebuilt = await solveTheoryLoadout({ ...input, fourId: 'B', twoId: 'A' })
 const cases = [extra, ...[reallocated, rebuilt].map((result, index) => ({
