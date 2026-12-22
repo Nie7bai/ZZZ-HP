@@ -1,4 +1,5 @@
-import { groupMemberSkillId, skillReferenceId, skillGroupMemberKey as referenceKey } from '@shared/skillFlowArchive.js'
+import { compareGroupMembers, inspectSchemeDefinitions, normalizedGroupMembers } from '@shared/schemeValidation.js'
+import { definitionId, skillReferenceId, skillGroupMemberKey as referenceKey } from '@shared/skillFlowArchive.js'
 import {
   formatLegacyDecodeIssues,
   LegacyStorageDecodeError,
@@ -22,9 +23,7 @@ export function skillGroupMemberKey(member: Pick<SkillGroupMember, 'order' | 'sk
 }
 
 export function sortSkillGroupMembers(members: SkillGroupMember[]): SkillGroupMember[] {
-  return [...members].sort(
-    (a, b) => a.order - b.order || a.skillId.localeCompare(b.skillId),
-  )
+  return [...members].sort(compareGroupMembers)
 }
 
 function findGroupMember<T extends { memberKey?: string; skillId: string }>(
@@ -52,23 +51,10 @@ export function findMemberAgents(
 }
 
 export function normalizeSkillGroup(raw: Record<string, unknown>): SkillGroup | null {
-  const id = String(raw.id ?? '').trim()
+  const id = definitionId(raw.id)
   const name = String(raw.name ?? '').trim()
   if (!id || !name) return null
-  const membersRaw = Array.isArray(raw.members) ? raw.members : []
-  const members: SkillGroupMember[] = []
-  membersRaw.forEach((item, index) => {
-    if (!item || typeof item !== 'object') return
-    const row = item as Record<string, unknown>
-    const skillId = groupMemberSkillId(row.skillId)
-    if (!skillId) return
-    members.push({
-      skillId,
-      order: Number.isFinite(Number(row.order)) ? Number(row.order) : index,
-      count: Math.max(0, Number(row.count) || 1),
-      includeInFlow: true,
-    })
-  })
+  const members = normalizedGroupMembers(raw.members).map(member => ({ ...member, includeInFlow: true }))
   const sourceRaw = String(raw.source ?? 'preset')
   const source: SkillSource = sourceRaw === 'custom' ? 'custom' : 'preset'
   return {
@@ -77,7 +63,7 @@ export function normalizeSkillGroup(raw: Record<string, unknown>): SkillGroup | 
     name,
     note: raw.note == null ? '' : String(raw.note),
     source,
-    members: sortSkillGroupMembers(members),
+    members,
   }
 }
 
@@ -111,13 +97,14 @@ export function replaceCustomSkillGroups(list: SkillGroup[]): SkillGroup[] {
  *   无效记录（非对象、缺 ID / 名称）抛 `LegacyStorageDecodeError`，带来源键与索引 / 组 ID；
  * - 宽松模式只给旧公开入口使用，保留原有「坏记录跳过」的容错。
  */
-export function decodeLegacyCustomSkillGroups(raw: string | null): SkillGroup[] {
-  return decodeCustomSkillGroupsCore(raw, 'strict')
+export function decodeLegacyCustomSkillGroups(raw: string | null, originals?: Map<string, unknown>): SkillGroup[] {
+  return decodeCustomSkillGroupsCore(raw, 'strict', originals)
 }
 
 function decodeCustomSkillGroupsCore(
   raw: string | null,
   mode: LegacyDecodeMode,
+  originals?: Map<string, unknown>,
 ): SkillGroup[] {
   const strict = mode === 'strict'
   if (raw == null) return []
@@ -161,7 +148,15 @@ function decodeCustomSkillGroupsCore(
       issues,
     )
   }
-  return groups
+  if (!strict) return groups
+  const definitions = inspectSchemeDefinitions({ skillGroups: parsed })
+  if (definitions.issue) throw new LegacyStorageDecodeError('customSkillGroups', definitions.issue)
+  const unique: SkillGroup[] = []
+  for (const [id, index] of definitions.originalGroupIndices) {
+    originals?.set(id, parsed[index])
+    unique.push(groups[index]!)
+  }
+  return unique
 }
 
 export function loadCustomSkillGroups(): SkillGroup[] {

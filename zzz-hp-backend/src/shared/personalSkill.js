@@ -152,35 +152,3 @@ export function personalSkillFingerprint(skill) {
     isPolarDisorder: skill.isPolarDisorder === true,
   })
 }
-
-function normalizedOwnerGroupId(value) {
-  const text = value == null ? '' : String(value).trim()
-  return text ? text : null
-}
-
-
-/** @template T
- * @param {T[]} incoming
- * @param {(skill: T) => string} fingerprint
- * @returns {{skills: T[], conflictIds: string[]}}
- */
-export function deduplicatePersonalSkills(incoming, fingerprint) {
-  const byId = new Map()
-  const skills = []
-  const conflictIds = []
-  for (const skill of incoming) {
-    const id = String(skill.id ?? '').trim()
-    if (!id) continue
-    const existing = byId.get(id)
-    if (!existing) {
-      byId.set(id, skill)
-      skills.push(skill)
-      continue
-    }
-    const sameDefinition = fingerprint(existing) === fingerprint(skill)
-    const sameOwner =
-      normalizedOwnerGroupId(existing.ownerGroupId) === normalizedOwnerGroupId(skill.ownerGroupId)
-    if (!sameDefinition || !sameOwner) conflictIds.push(id)
-  }
-  return { skills, conflictIds: [...new Set(conflictIds)] }
-}

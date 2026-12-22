@@ -1,11 +1,12 @@
-import { definitionId, groupMemberSkillId } from './skillFlowArchive.js'
+import { normalizePersonalSkill, personalSkillFingerprint, readOptionalCloneFields, stableJson } from './personalSkill.js'
+import { definitionId, groupMemberSkillId, normalizeSchemeDefinitions } from './skillFlowArchive.js'
 import { validSlotDiscs, uniqueEquippedDiscs } from './driveDiscRules.js'
 
 const isSchemeRecord = value => value != null && typeof value === 'object' && !Array.isArray(value)
 
 export const MULTI_FLOW_SCHEME_PACK_VERSION = 5
 
-export function schemeDependenciesIssue(data) {
+function schemeDependenciesIssue(data, allowUnnamedGroups) {
   if (data == null) return ''
   if (!isSchemeRecord(data)) return '方案依赖格式错误'
   for (const [field, label] of [['customSkills', '自建招式'], ['skillGroups', '技能组']]) {
@@ -16,7 +17,7 @@ export function schemeDependenciesIssue(data) {
     }
   }
   for (const group of data.skillGroups ?? []) {
-    if (typeof group.name !== 'string' || !group.name.trim() || !Array.isArray(group.members) ||
+    if ((!allowUnnamedGroups && (typeof group.name !== 'string' || !group.name.trim())) || !Array.isArray(group.members) ||
         group.members.some(member => !isSchemeRecord(member) || !groupMemberSkillId(member.skillId))) {
       return '技能组或成员无效 ' + group.id
     }
@@ -25,7 +26,7 @@ export function schemeDependenciesIssue(data) {
 }
 
 /** 只判断整包能否解析，不在这里清洗、丢弃条目或改写追溯原文。 */
-export function schemePackFormatError(data) {
+function schemePackFormatError(data) {
   if (!isSchemeRecord(data)) return '文件不是 JSON 对象'
   if (data.type === 'zzz-hp-scheme-recovery' || data.type === 'zzz-hp-skill-flow-recovery') return '追溯文件不能作为方案库导入'
   if (Object.hasOwn(data, 'type') && data.type !== 'zzz-hp-schemes') return '文件类型错误：不是 zzz-hp-schemes 方案库文件'
@@ -35,7 +36,85 @@ export function schemePackFormatError(data) {
   if (data.dirs != null && (!isSchemeRecord(data.dirs) || !Object.values(data.dirs).every(isSchemeRecord))) {
     return '文件目录结构损坏'
   }
-  return schemeDependenciesIssue(data)
+  return ''
+}
+
+export function compareGroupMembers(a, b) {
+  return a.order - b.order || a.skillId.localeCompare(b.skillId)
+}
+
+export function normalizedGroupMembers(rows) {
+  if (!Array.isArray(rows)) return []
+  return rows.flatMap((member, index) => {
+    const skillId = groupMemberSkillId(member?.skillId)
+    if (!skillId) return []
+    return [{ skillId, order: Number.isFinite(Number(member.order)) ? Number(member.order) : index,
+      count: Math.max(0, Number(member.count) || 1) }]
+  }).sort(compareGroupMembers)
+}
+
+export function groupFingerprint(group) {
+  const members = normalizedGroupMembers(group.members)
+  return stableJson({
+    name: String(group.name ?? '').trim(), agentId: String(group.agentId ?? '').trim(),
+    note: String(group.note ?? '').trim(), members,
+  })
+}
+
+// 文件、浏览器升级、共用方案和数据库预检在检查引用前使用相同的编号与定义。
+// 冲突的招式不选边，发布器按实际使用的流程隔离，其余入口在写入前停止。
+function collapseDefinitions(rows, fingerprint) {
+  const originalIndices = new Map()
+  const conflicts = new Set()
+  for (const [index, row] of (rows ?? []).entries()) {
+    const first = originalIndices.get(row.id)
+    if (first === undefined) originalIndices.set(row.id, index)
+    else if (fingerprint(rows[first]) !== fingerprint(row)) conflicts.add(row.id)
+  }
+  // 去重后的位置已改变，追溯始终按规范编号取首次出现的原文。
+  const items = rows && !conflicts.size && originalIndices.size < rows.length
+    ? [...originalIndices.values()].map(index => rows[index]) : rows
+  return { items, originalIndices, conflicts: [...conflicts] }
+}
+
+function skillDefinitionFingerprint(row) {
+  // 旧直伤尚未转换，不能用当前默认值覆盖原始定义。
+  try {
+    const skill = normalizePersonalSkill(row, null, true)
+    return stableJson([personalSkillFingerprint(skill), skill.ownerGroupId ?? '', readOptionalCloneFields(row)])
+  } catch {
+    return stableJson(row)
+  }
+}
+
+function invalidDefinitions(issue) {
+  return { issue, skillConflict: '', customSkills: undefined, skillGroups: undefined,
+    originalGroupIndices: new Map(), originalSkillIndices: new Map() }
+}
+
+export function inspectSchemeDefinitions(data, { allowUnnamedGroups = false } = {}) {
+  const issue = schemeDependenciesIssue(data, allowUnnamedGroups)
+  if (issue) return invalidDefinitions(issue)
+  const normalized = normalizeSchemeDefinitions(data)
+  const groups = collapseDefinitions(normalized.skillGroups, groupFingerprint)
+  const skills = collapseDefinitions(normalized.customSkills, skillDefinitionFingerprint)
+  return {
+    customSkills: skills.items,
+    skillGroups: groups.items,
+    originalSkillIndices: skills.originalIndices,
+    originalGroupIndices: groups.originalIndices,
+    issue: groups.conflicts.length ? '技能组 ID 冲突：' + groups.conflicts.join('、') : '',
+    skillConflict: skills.conflicts.length ? '自建招式 ID 冲突：' + skills.conflicts.join('、') : '',
+  }
+}
+
+export function inspectSchemePack(data) {
+  const issue = schemePackFormatError(data)
+  return issue ? invalidDefinitions(issue) : inspectSchemeDefinitions(data)
+}
+
+export function schemeEntryForVersion(raw, version) {
+  return version == null || Number(version) < 4 ? normalizeLegacyEmptyTeamSlots(raw) : raw
 }
 
 /** 仅显式旧格式的空角色槽还原为空位，不能压缩/挪动后续角色。 */
@@ -100,7 +179,7 @@ export function collectRecoveryDependencies(pack, raw) {
           // 无法解析的原文仍完整留档。
         }
       }
-      readId(node.skillId, skillIds)
+      readId(groupMemberSkillId(node.skillId), skillIds)
       readId(node.skillGroupId, groupIds)
       readId(node.groupId, groupIds)
       for (const child of Object.values(node)) queue.push(child)

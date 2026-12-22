@@ -3,27 +3,28 @@ import { join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
-import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
-import { collectSchemeRefs, groupFingerprint, schemeContentFingerprint } from '../src/utils/schemePack.ts'
-import { normalizeSchemeDefinitions, normalizeLegacyFlowSlots, normalizeFlowVariantArchive } from '../../zzz-hp-backend/src/shared/skillFlowArchive.js'
+import { importedSchemeKey, exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage, previewSchemeMerge } from '../src/utils/damageCalcHistory.ts'
+import { collectSchemeRefs, groupFingerprint } from '../src/utils/schemePack.ts'
+import { normalizeLegacyFlowSlots, normalizeFlowVariantArchive } from '../../zzz-hp-backend/src/shared/skillFlowArchive.js'
 import { allEditableSchemeSlots } from '../src/utils/skillFlowVariants.ts'
 import { affixInputsForAgent, normalizeBlankAffixCounts, schemeSlotPanels } from '../src/utils/agentPanelSources.ts'
 import { migrateAttributeAnomalyNamingDeep } from '../src/utils/attributeAnomalyMigration.ts'
 import { legacyFormulaBatch, unavailableGroupMembers } from '../src/utils/legacySkillFormulas.ts'
 import { normalizeAffixDriveDiscMainStats, resetSchemeExcludedPanelFields } from '../src/types/calculatorPanel.ts'
-import { schemePackFormatError } from '../../zzz-hp-backend/src/shared/schemeValidation.js'
+import { inspectSchemePack, schemeEntryForVersion, schemeStructureIssue } from '../../zzz-hp-backend/src/shared/schemeValidation.js'
 import { classifySkillDefinitionFormat, precheckSchemeConversion } from '../../zzz-hp-backend/scripts/skill-multiplier-offline-conversion.mjs'
 import { REPO_ROOT } from './_paths.mjs'
 
 function readPack(text) {
   const raw = JSON.parse(text)
-  const issue = schemePackFormatError(raw)
+  const definitions = inspectSchemePack(raw)
+  const issue = definitions.issue || definitions.skillConflict
   if (issue) throw Error(issue)
   if (raw.type !== 'zzz-hp-schemes' || !raw.schemes || typeof raw.schemes !== 'object' ||
     Array.isArray(raw.schemes) || !Object.keys(raw.schemes).length || !Object.hasOwn(raw, 'version')) {
     throw Error('需要含有方案的已知版本 zzz-hp-schemes 文件')
   }
-  const { customSkills = [], skillGroups = [] } = normalizeSchemeDefinitions(raw)
+  const { customSkills = [], skillGroups = [] } = definitions
   const pack = { ...raw, customSkills: migrateAttributeAnomalyNamingDeep(customSkills), skillGroups }
   return pack
 }
@@ -146,22 +147,20 @@ function schemeStructure(pack) {
 async function roundTrip(pack, catalogue, mode) {
   const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'scheme-upgrade' })
   try {
-    const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), {
-      mode, storage, presetGroups: catalogue.skillGroups, presetGroupIds: catalogue.skillGroups.map(g => g.id),
-    })
+    const json = JSON.stringify(pack)
+    const all = Object.values(pack.schemes)
+    const expected = mode === 'merge' ? previewSchemeMerge(json, await storage.readFullSnapshot(), catalogue.skillGroups) : all
+    const result = await importDamageCalcHistoryIntoStorage(json, { mode, storage, presetGroups: catalogue.skillGroups })
     if (result.pendingSkillTargetCount) throw Error('有增益的招式条件待人工核对')
     if (result.missingSkillCount || result.missingGroupCount) throw Error('导入后仍有缺失的招式或技能组')
     // 覆盖输出必须逐份保留。空库合并按应用的内容去重规则验收，不能把任意跳过当作成功。
-    const all = Object.entries(pack.schemes)
-    const unique = mode === 'merge' ? [...new Map(all.map(pair => [schemeContentFingerprint(pair[1]), pair])).values()] : all
-    const expected = { ...pack, schemes: Object.fromEntries(unique) }
-    if (result.errors.length || result.quarantinedCount || result.skipped !== all.length - unique.length ||
-        result.added !== unique.length) {
+    if (result.errors.length || result.quarantinedCount || result.skipped !== all.length - expected.length ||
+        result.added !== expected.length) {
       throw Error(result.errors.join(' / ') || '导入时存在跳过或隔离的方案')
     }
     const output = JSON.parse(await exportDamageCalcHistoryFromStorage(catalogue.skillGroups, { storage }))
     if (output.warnings?.length) throw Error(output.warnings.join(' / '))
-    if (!isDeepStrictEqual(schemeStructure(expected), schemeStructure(output))) throw Error('流程、准备项引用、事件次数、面板或角色词条配置改变')
+    if (!isDeepStrictEqual(schemeStructure({ schemes: expected }), schemeStructure(output))) throw Error('流程、准备项引用、事件次数、面板或角色词条配置改变')
     return output
   } finally { storage.close() }
 }
@@ -170,7 +169,24 @@ async function convertFile(pack, sources, catalogue, report) {
   const entries = []
   const { invalid } = legacyFormulaBatch(pack.customSkills, pack.skillGroups)
   const reported = new Set()
-  for (const [key, entry] of Object.entries(pack.schemes)) {
+  const paths = new Map()
+  for (const [key, raw] of Object.entries(pack.schemes)) {
+    const entry = schemeEntryForVersion(raw, pack.version)
+    const reason = schemeStructureIssue(entry)
+    if (reason) {
+      report.failed.push({ key, reason })
+      continue
+    }
+    const path = importedSchemeKey(key, entry)
+    if (!paths.has(path)) paths.set(path, [])
+    paths.get(path).push({ key, entry })
+  }
+  for (const candidates of paths.values()) {
+    if (candidates.length > 1) {
+      for (const { key } of candidates) report.failed.push({ key, reason: '方案路径重复，请在原件副本中核对并改名' })
+      continue
+    }
+    const [{ key, entry }] = candidates
     try {
       const { additions, errors } = dependencies(entry, pack, sources, invalid, reported)
       if (errors.length) report.failed.push({ key, errors })

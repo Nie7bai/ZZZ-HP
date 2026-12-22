@@ -16,7 +16,8 @@ import type {
   SchemeFolderMeta,
   SchemeStore,
 } from '@/types/damageCalcHistory'
-import { deduplicatePersonalSkills, personalSkillFingerprint, stableJson } from '@shared/personalSkill.js'
+import { groupFingerprint } from '@shared/schemeValidation.js'
+import { personalSkillFingerprint, stableJson } from '@shared/personalSkill.js'
 import { createCustomSkillGroupId, normalizeSkillGroup } from '@/utils/skillGroup'
 
 const SCHEME_KEY_PREFIX = 's:'
@@ -107,21 +108,7 @@ function remapCandidateSkillId(incomingId: string, fingerprint: string, attempt:
   return `skill-${first}-${second}`
 }
 
-export function groupFingerprint(group: SkillGroup): string {
-  const members = [...(group.members ?? [])]
-    .map((item) => ({
-      skillId: String(item.skillId ?? ''),
-      order: Number(item.order) || 0,
-      count: Number(item.count) || 1,
-    }))
-    .sort((a, b) => a.order - b.order || a.skillId.localeCompare(b.skillId))
-  return stableJson({
-    name: String(group.name ?? '').trim(),
-    agentId: String(group.agentId ?? ''),
-    note: String(group.note ?? '').trim(),
-    members,
-  })
-}
+export { groupFingerprint }
 
 export function schemeContentFingerprint(entry: DamageCalcHistoryEntry): string {
   const {
@@ -209,14 +196,6 @@ function mintGroupId(agentId: string, used: Set<string>): string {
   }
   used.add(id)
   return id
-}
-
-/** 同包重复 ID 预校验（Spec §3.4.4）：定义及 ownerGroupId 一致才折叠。 */
-export function dedupeIncomingCustomSkills(incoming: Skill[]): {
-  skills: Skill[]
-  conflictIds: string[]
-} {
-  return deduplicatePersonalSkills(incoming, skillFingerprint)
 }
 
 function selectRemappedSkillId(

@@ -4,7 +4,7 @@
  * 切换前停写并备份。目标连接必须显式指定，不加载 .env。
  */
 import fs from 'node:fs'
-import { normalizeSchemeDefinitions } from '../src/shared/skillFlowArchive.js'
+import { inspectSchemeDefinitions } from '../src/shared/schemeValidation.js'
 import mysql from 'mysql2/promise'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
@@ -70,21 +70,24 @@ export async function planSkillFormulas(db) {
     const [shared] = await db.query('SELECT * FROM calculator_shared_scheme')
     for (const row of shared) {
       const deps = typeof row.dependencies === 'string' ? JSON.parse(row.dependencies) : row.dependencies
-      if (!deps?.customSkills) continue
-      const normalized = normalizeSchemeDefinitions(deps)
-      const next = convert(normalized.customSkills, professions, 'calculator_shared_scheme/' + row.id, report)
-      if (next.some((item, i) => item !== normalized.customSkills[i])) {
-        const label = 'calculator_shared_scheme/' + row.id
+      if (!deps) continue
+      const label = 'calculator_shared_scheme/' + row.id
+      const normalized = inspectSchemeDefinitions(deps, { allowUnnamedGroups: true })
+      if (normalized.issue || normalized.skillConflict) throw new Error(label + ' ' + (normalized.issue || normalized.skillConflict))
+      const skills = normalized.customSkills ?? []
+      const next = convert(skills, professions, label, report)
+      if (normalized.customSkills !== deps.customSkills || normalized.skillGroups !== deps.skillGroups ||
+          next.some((item, i) => item !== skills[i])) {
         const payload = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload
         assertSafeUpgradeNumbers(deps, label + '.dependencies')
         assertSafeUpgradeNumbers(payload, label + '.payload')
         const converted = new Map(next.flatMap((skill, i) =>
-          deps.customSkills[i].damageType === 'direct' ? [[skill.id, skill.damageType]] : []))
+          skills[i].damageType === 'direct' ? [[skill.id, skill.damageType]] : []))
         const check = createLegacyFlowFormulaCheck({
           customSkills: deps.customSkills, skillGroups: deps.skillGroups, converted, professions,
         })
         const checked = payload && check(payload, label)
-        const fields = { dependencies: JSON.stringify({ ...deps, customSkills: next, skillGroups: normalized.skillGroups }) }
+        const fields = { dependencies: JSON.stringify({ ...deps, customSkills: normalized.customSkills && next, skillGroups: normalized.skillGroups }) }
         if (checked !== payload) fields.payload = JSON.stringify(checked)
         updates.push({ id: row.id, fields })
       }

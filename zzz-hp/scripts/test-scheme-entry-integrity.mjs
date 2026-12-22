@@ -105,6 +105,25 @@ await test('未知角色的旧招式被隔离，不能留下能误绑本机同�
   assert.ok(report.quarantinedCount)
 })
 
+await test('折叠等价组后坏组原文与依赖仍对应，不混入本机同号定义', async () => {
+  const factory = new IDBFactory()
+  await reopen(factory, packet([scheme('A')], [{ ...own, id: '42', baseMult: 999 }], []), 'replace')
+  const broken = { ...own, damageType: 'direct', agentId: 'unknown', id: 42 }
+  const badGroup = { ...group, id: 'bad', members: [{ skillId: 42, count: 1, includeInFlow: false }] }
+  const pack = packet([{ ...scheme('B'), slots: [] }], [own, broken],
+    [{ ...group, id: '7' }, { ...group, id: 7 }, badGroup])
+  const { report } = await reopen(factory, pack)
+  assert.ok(report.quarantinedCount)
+  const storage = open(factory)
+  try {
+    const rows = (await storage.readCatalogSnapshot()).quarantinedSchemes
+    const summary = rows.find(q => q.sourceKey.includes('bad'))
+    const archived = await storage.readQuarantineRecord(summary.id)
+    assert.deepEqual(archived.raw, badGroup)
+    assert.deepEqual(archived.dependencies.customSkills, [broken])
+  } finally { storage.close() }
+})
+
 const catalogue = JSON.parse(readFileSync(join(REPO_ROOT, 'zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json'), 'utf8'))
 const preset = catalogue.skillGroups.find(g => g.id === 'sg-banyue-muz9gq6u')
 const saved = scheme('A', { skillGroupId: preset.id, skillSource: 'preset' }, preset.agentId)
@@ -156,6 +175,90 @@ for (const version of [0, 2, 3]) {
     }
   })
 }
+
+const { exportDamageCalcHistoryFromStorage } = await import('../src/utils/damageCalcHistory.ts')
+const duplicateGroups = [
+  { ...group, id: 7 },
+  { ...group, id: '7', members: [{ skillId: 'b', count: 1, order: 0 }] },
+]
+const withConflict = groups => packet([scheme('冲突', { skillGroupId: '7' })], [own, { ...own, id: 'b', baseMult: 789 }], groups)
+for (const mode of ['merge', 'replace', 'shared']) {
+  await test('拒绝技能组编号归一后的冲突，交换顺序不改变本机库 ' + mode, async () => {
+    const factory = new IDBFactory()
+    const { snap } = await reopen(factory, packet([scheme('健康')]))
+    const storage = open(factory)
+    for (const groups of [duplicateGroups, [...duplicateGroups].reverse()]) {
+      const pack = withConflict(groups)
+      const report = mode === 'shared'
+        ? await useSharedSchemeIntoStorage({ id: 'pub', name: '公用', dependencies: pack,
+          payload: Object.values(pack.schemes)[0] }, { storage })
+        : await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { storage, mode })
+      assert.match(report.errors.join(), /技能组.*7/)
+      assert.deepEqual(await storage.readFullSnapshot(), snap)
+    }
+    storage.close()
+  })
+}
+
+async function convertInFolder(pack) {
+  const input = mkdtempSync(join(tmpdir(), 'scheme-verify-'))
+  try {
+    const out = join(input, 'out')
+    writeFileSync(join(input, 'in.json'), JSON.stringify(pack))
+    const result = await upgradeSchemeFolder({ input, out })
+    const [{ failed }] = JSON.parse(readFileSync(result.report, 'utf8')).results
+    return { failed, output: result.converted ? JSON.parse(readFileSync(join(out, 'converted/in.json'), 'utf8')) : null }
+  } finally { rmSync(input, { recursive: true, force: true }) }
+}
+
+await test('离线转换同样拒绝冲突组，不允许先删除坏组再误绑好组', async () => {
+  for (const rows of [duplicateGroups, [...duplicateGroups].reverse()]) {
+    const pack = withConflict(rows)
+    pack.customSkills[0] = { ...own, damageType: 'direct', agentId: 'unknown' }
+    const { failed, output } = await convertInFolder(pack)
+    assert.equal(output, null)
+    assert.match(JSON.stringify(failed), /技能组.*7/)
+  }
+})
+
+await test('补组再导出，合并去重不能误伤覆盖输出中的原组编号和两份方案', async () => {
+  for (const other of ['aa', 'other']) {
+    const factory = new IDBFactory()
+    const a = scheme('A')
+    await reopen(factory, packet([a], [own], [{ ...group, id: other }]), 'replace')
+    await reopen(factory, packet([a]))
+    const storage = open(factory)
+    const pack = JSON.parse(await exportDamageCalcHistoryFromStorage([], { storage }))
+    storage.close()
+    assert.deepEqual(pack.warnings ?? [], [])
+    pack.schemes['s:/B'] = scheme('B', { skillGroupId: other })
+    const { failed, output } = await convertInFolder(pack)
+    assert.deepEqual(failed, [])
+    assert.deepEqual(Object.values(output.schemes).map(e => e.slots[0].prepared[0].skillGroupId).sort(), ['g', other].sort())
+    const { entries, snap } = await reopen(new IDBFactory(), output)
+    assert.equal(entries.length, 1)
+    const { hits } = resolveFlow({ ...entries[0], findSkill: id => snap.customSkills.find(s => s.id === id),
+      findSkillGroup: id => snap.customGroups.find(g => g.id === id) })
+    assert.deepEqual(hits.map(h => [h.skill.baseMult, h.count]), [[123, 2]])
+  }
+})
+
+await test('同目录同名的旧别名不拖累健康方案，重复位置须明确报告', async () => {
+  const pack = packet([scheme('A'), scheme('C')])
+  pack.schemes['s:/别名'] = scheme('A')
+  const { output, failed } = await convertInFolder(pack)
+  assert.ok(output?.schemes['s:/C'])
+  assert.ok(failed.some(item => item.key && /同名|重复|冲突/.test(item.reason)))
+})
+
+await test('路径预检按条目报错，损坏名称不连带拒绝同文件的健康方案', async () => {
+  const pack = packet([scheme('坏名字'), scheme('正常')])
+  pack.schemes['s:/坏名字'].name = { raw: '损坏' }
+  const { output, failed } = await convertInFolder(pack)
+  assert.ok(output?.schemes['s:/正常'])
+  assert.deepEqual(failed.map(item => item.key), ['s:/坏名字'])
+  assert.match(failed[0].reason, /名称/)
+})
 
 for (const version of [0, 3]) {
   await test('旧档无法转换的招式和组一起留档，不损坏其他组 ' + version, async () => {

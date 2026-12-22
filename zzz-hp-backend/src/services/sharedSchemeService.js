@@ -1,6 +1,6 @@
-import { schemePackFormatError, schemeDependenciesIssue, collectRecoveryDependencies, normalizeLegacyEmptyTeamSlots, schemeStructureIssue } from '../shared/schemeValidation.js'
-import { normalizeSchemeDefinitions, normalizeFlowVariantArchive, normalizeLegacyFlowSlots, referencedSchemeDependencies } from '../shared/skillFlowArchive.js'
-import { normalizePersonalSkill, deduplicatePersonalSkills, personalSkillFingerprint } from '../shared/personalSkill.js'
+import { inspectSchemePack, inspectSchemeDefinitions, collectRecoveryDependencies, schemeEntryForVersion, schemeStructureIssue } from '../shared/schemeValidation.js'
+import { normalizeFlowVariantArchive, normalizeLegacyFlowSlots, referencedSchemeDependencies } from '../shared/skillFlowArchive.js'
+import { normalizePersonalSkill } from '../shared/personalSkill.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import crypto from 'node:crypto'
 import pool from '../config/db.js'
@@ -105,10 +105,10 @@ function publicDependencies(pack, entry) {
   const dependencies = migrateAttributeAnomalyNamingDeep(
     prepareCurrentSkillTargetDocument(referenced, '共用方案依赖'),
   )
-  const normalized = dependencies.customSkills.map((skill) => normalizePersonalSkill(skill, null, true))
-  const { conflictIds } = deduplicatePersonalSkills(normalized, personalSkillFingerprint)
-  if (conflictIds.length) throw invalid('个人招式定义冲突：' + conflictIds.join('、'))
-  return dependencies
+  const checked = inspectSchemeDefinitions(dependencies)
+  if (checked.issue || checked.skillConflict) throw invalid(checked.issue || checked.skillConflict)
+  for (const skill of checked.customSkills) normalizePersonalSkill(skill, null, true)
+  return { customSkills: checked.customSkills, skillGroups: checked.skillGroups }
 }
 
 // 分套存档会复制整份准备列表。判断一条坏依赖是否阻断本套只看本套出手，
@@ -179,9 +179,10 @@ function inspectSharedPayload(entry, pack, identity) {
 function inspectStoredScheme(row) {
   const raw = parseJson(row.payload_json ?? row.payload, row.payload_json ?? row.payload)
   const originalDependencies = parseJson(row.dependencies_json ?? row.dependencies, row.dependencies_json ?? row.dependencies)
-  const reason = schemeDependenciesIssue(originalDependencies)
+  const definitions = inspectSchemeDefinitions(originalDependencies)
+  const reason = definitions.issue
   if (reason) return { reason, raw, originalDependencies }
-  return { ...inspectSharedPayload(raw, normalizeSchemeDefinitions(originalDependencies), row), raw, originalDependencies }
+  return { ...inspectSharedPayload(raw, definitions, row), raw, originalDependencies }
 }
 
 function archivedScheme(sourceKey, raw, dependencies, reason) {
@@ -192,9 +193,8 @@ function archivedScheme(sourceKey, raw, dependencies, reason) {
 
 /** 只处理可解析的方案包；逐条校验，不把损坏条目交给发布路径。 */
 export function buildSharedSchemeRows(rawPack) {
-  const issue = schemePackFormatError(rawPack)
-  if (issue) throw invalid(issue)
-  const definitions = normalizeSchemeDefinitions(rawPack)
+  const definitions = inspectSchemePack(rawPack)
+  if (definitions.issue) throw invalid(definitions.issue)
   if (rawPack.type !== 'zzz-hp-schemes' || !isPlainObject(rawPack.schemes)) {
     throw invalid('文件类型错误：不是 zzz-hp-schemes 方案库导出')
   }
@@ -218,8 +218,7 @@ export function buildSharedSchemeRows(rawPack) {
       preserve('单条方案超出发布大小上限')
       return
     }
-    const candidate = rawPack.version == null || Number(rawPack.version) < 4
-      ? normalizeLegacyEmptyTeamSlots(original) : original
+    const candidate = schemeEntryForVersion(original, rawPack.version)
     const { payload: entry, dependencies, reason } = inspectSharedPayload(candidate, definitions, { id: key, name })
     if (reason) preserve(reason)
     if (!entry) return

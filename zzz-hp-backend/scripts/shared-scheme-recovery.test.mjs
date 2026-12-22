@@ -341,6 +341,34 @@ for (const changes of [{ multiplierMode: 'forged' }, { multiplierCorrectionPerce
   })
 }
 
+test('发布、存量读取和替换都拒绝同号异义组，同号同义依赖只保留一份', async t => {
+  const { seed, trace } = fakeDb(t, { legacyBad: false })
+  const payload = { ...good('同号组'), slots: [{ ...singleSlot(), prepared: [{ id: 'p', skillGroupId: '7' }] }] }
+  const groups = [{ id: '7', name: '同号', members: [{ skillId: '42' }] },
+    { id: 7, name: '同号', members: [{ skillId: 'skill-b' }] }]
+  const deps = { skillGroups: groups, customSkills: [bSkill, { ...bSkill, id: '42', baseMult: 999 }] }
+  for (const ordered of [groups, [...groups].reverse()]) {
+    const data = { ...deps, skillGroups: ordered }
+    seed('conflict', payload, data)
+    await assert.rejects(importSharedSchemes({ ...pack({ payload }), ...data }, { mode: 'replace' }), /技能组.*7/)
+    assert.ok(!(await listSharedSchemes()).some(r => r.id === 'conflict'))
+  }
+  assert.deepEqual(trace, [])
+})
+
+test('数字和字符串的同一招式及同一组只发布一份', async t => {
+  const { seed } = fakeDb(t, { legacyBad: false })
+  const payload = { ...good('重复'), slots: [{ ...singleSlot(), prepared: [{ id: 'p', skillGroupId: '7' }] }] }
+  const data = { skillGroups: [7, '7'].map(id => ({ id, name: '重复组', members: [{ skillId: id === 7 ? 42 : '42' }] })),
+    customSkills: [42, '42'].map(id => ({ ...bSkill, id })) }
+  seed('double', payload, data)
+  const { rows } = buildSharedSchemeRows({ ...pack({ payload }), ...data })
+  for (const row of [rows[0], (await listSharedSchemes()).find(r => r.id === 'double')]) {
+    assert.deepEqual(row.dependencies.customSkills.map(s => s.id), ['42'])
+    assert.deepEqual(row.dependencies.skillGroups.map(g => g.id), ['7'])
+  }
+})
+
 test('已隔离的原文只供追溯提取依赖，空原因也不能丢失', async t => {
   fakeDb(t, { legacyBad: false })
   const isolated = { id: 'bad', name: '坏', kind: 'isolated', rawJson: JSON.stringify(brokenFlow), reason: '' }

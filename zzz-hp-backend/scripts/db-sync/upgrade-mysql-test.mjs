@@ -397,3 +397,25 @@ test('旧版计算器离线切换、冲突拦截、重复执行和回退', async
     rmSync(backup, { recursive: true, force: true })
   }
 })
+
+test('共用方案同号同定义可折叠，冲突预检不写入，折叠后再升级为空且可回退', t => withUpgradeFixture(async (db, _, run) => {
+  useTestConnection(t, db)
+  const skill = { ...oldSkills[0], id: '42', damageType: 'normal', multiplierMode: 'fixed', baseMult: 123 }
+  const group = { id: '7', name: '组', members: [{ skillId: '42' }] }
+  const read = await seedSharedSchemes(db, { A: { ...sharedEntry, slots: [sharedSlot({ skillGroupId: '7' })] } },
+    { customSkills: [skill, { ...skill, id: 42 }], skillGroups: [group, { ...group, id: 7 }] })
+  const before = await read()
+  assert.equal(before[0].dependencies.customSkills.length, 2)
+  await db.query("UPDATE calculator_shared_scheme SET dependencies=JSON_SET(dependencies,'$.skillGroups[1].members[0].skillId','other')")
+  const bad = await read()
+  await assert.rejects(run(false), /技能组.*7/)
+  assert.deepEqual(await read(), bad)
+  await db.query('UPDATE calculator_shared_scheme SET dependencies=?', [JSON.stringify(before[0].dependencies)])
+  const result = await run(true)
+  const [row] = await read()
+  assert.deepEqual(row.dependencies.customSkills, [skill])
+  assert.deepEqual(row.dependencies.skillGroups, [group])
+  assert.deepEqual((await run(false)).pending, [])
+  for (const statement of readFileSync(result.rollback, 'utf8').trim().split(';\n')) await db.query(statement)
+  assert.deepEqual(await read(), before)
+}, { allowSwitch: true }))
