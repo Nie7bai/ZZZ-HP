@@ -402,12 +402,19 @@ export function computeExternalPanelFromAffixes(input: AffixPanelCalcInput): Pan
 // 旧方案把各套装增伤全部写进局外面板。必须用原始输入重放旧精度和现行精度，逐字段核对。
 function legacyAffixPanelMatch(input: AffixPanelCalcInput, saved: PanelStats) {
   const legacy = buildAffixExternalFixedParts(input, true)
+  // 旧版保存的是盘的主属性贡献，不是当前角色的总冲击力。
+  const build = input.driveDiscSelection.discBuild
+  const oldImpact = build?.individual ? sumDiscs(build.pieces, input.driveDiscMainStats).stats.impact
+    : collectAffixDriveDiscMainStatContribution(input.driveDiscMainStats).impact
   for (const round of [roundCalc, (value: number) => roundCalc(value, 2)]) {
     const projected = projectAffixPanel(legacy, input.affixCounts, AFFIX_VALUE_PER_COUNT, round)
     if (!firstPanelDifference(projected, saved)) return 'complete'
-    // 旧版掌控可能保留截断前的小数。只认按原装备精确重放的值，保留旧掌控供手动核对。
-    if (legacy.anomalyControl != null && sameCalcValue(round(legacy.anomalyControl), saved.anomalyControl) &&
-        !firstPanelDifference({ ...projected, anomalyControl: saved.anomalyControl }, saved)) return 'fractional-control'
+    // 只有能按这一版配装还原的历史字段才参与核对。保留旧值，仅修正套装增伤。
+    if (sameCalcValue(round(oldImpact), saved.impact)) projected.impact = saved.impact
+    if (legacy.anomalyControl != null && sameCalcValue(round(legacy.anomalyControl), saved.anomalyControl)) {
+      projected.anomalyControl = saved.anomalyControl
+    }
+    if (!firstPanelDifference(projected, saved)) return 'set-bonus-only'
   }
   return null
 }
@@ -448,7 +455,7 @@ export function restoreAffixPanelPrecision(input: TeamSlotPanelInput, saved: Pan
   if (!firstPanelDifference(current, saved)) return saved
   const match = legacyAffixPanelMatch(config, saved)
   if (match === 'complete') return current
-  if (match === 'fractional-control' && !sameCalcValue(current.dmgBonus, saved.dmgBonus)) {
+  if (match === 'set-bonus-only' && !sameCalcValue(current.dmgBonus, saved.dmgBonus)) {
     return { ...saved, dmgBonus: current.dmgBonus }
   }
   return saved

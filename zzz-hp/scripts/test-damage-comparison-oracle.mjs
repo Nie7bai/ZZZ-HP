@@ -310,13 +310,15 @@ await test('旧小数掌控不影响冰套增伤修正，单来源、双来源�
     driveDiscs: polar, overrideAffix: { affixCounts: counts, affixDriveDiscMainStats: mains },
   })
   assert.equal(expectedPanel.anomalyControl, 122)
-  for (const hpFlat of [0, '', undefined]) for (const single of [true, false]) {
+  for (const [hpFlat, impact, anomalyControl] of [
+    [0, null, 122.2], ['', null, 122.2], [undefined, null, 122.2], [0, 0, 122], [0, 0, 122.2],
+  ]) for (const single of [true, false]) {
     const owner = { ...weaponComparison.panelSources.owner, affixCounts: { ...counts, hpFlat }, affixDriveDiscMainStats: mains,
-      affixDerivedPanel: { ...expectedPanel, anomalyControl: 122.2, dmgBonus: 10 } }
+      affixDerivedPanel: { ...expectedPanel, impact, anomalyControl, dmgBonus: 10 } }
     const input = await restorePanel({ owner }, polar, single)
     const restored = input.panelSources.owner.affixDerivedPanel
     assert.equal(restored.pen, 27)
-    assert.equal(restored.anomalyControl, 122.2)
+    assert.equal(restored.anomalyControl, anomalyControl)
     for (const [elementOverride, expected] of [['电', 6266], ['冰', 6893]]) {
       const slots = input.flows[0].slots
       slots[0].flow[0].elementOverride = elementOverride
@@ -328,6 +330,11 @@ await test('旧小数掌控不影响冰套增伤修正，单来源、双来源�
       const asyncRow = await calculateFixedDamageComparisonRowAsync(input, 0, row, new AbortController().signal)
       assert.deepEqual([runtime.getHitNumbers(hits[0]).total, runtime.getHitDetail(hits[0]).evaluation.total,
         fixed.analysis.total, asyncRow.analysis.total], Array(4).fill(expected))
+      if (impact === 0) {
+        const result = await optimizeDamageComparisonRow(input, 0, row, { startFrom: 'append', budget: 1,
+          entries: createGameAffixLibraryEntries().filter(e => e.id === 'substat:pen') }, { signal: new AbortController().signal })
+        assert.equal(result.analysis.total, elementOverride === '电' ? 6299 : 6929)
+      }
     }
   }
   for (const overrides of [{ atk: expectedPanel.atk + 1 }, { anomalyControl: 122.3 }]) {
