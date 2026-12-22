@@ -500,7 +500,7 @@ export function decodeLegacySkillBatch(
       issues,
     )
   }
-  return { skills, upgrade: formulas.upgrade, upgradeDraft: formulas.upgradeDraft }
+  return { skills, invalid: formulas.invalid, upgrade: formulas.upgrade, upgradeDraft: formulas.upgradeDraft }
 }
 
 export function loadCustomSkills(): Skill[] {

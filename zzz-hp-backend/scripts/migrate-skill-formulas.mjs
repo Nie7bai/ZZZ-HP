@@ -4,7 +4,7 @@
  * 切换前停写并备份。目标连接必须显式指定，不加载 .env。
  */
 import fs from 'node:fs'
-import { normalizeGroupSkillReferences, skillReferenceId } from '../src/shared/skillFlowArchive.js'
+import { normalizeSchemeDefinitions } from '../src/shared/skillFlowArchive.js'
 import mysql from 'mysql2/promise'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
@@ -71,19 +71,20 @@ export async function planSkillFormulas(db) {
     for (const row of shared) {
       const deps = typeof row.dependencies === 'string' ? JSON.parse(row.dependencies) : row.dependencies
       if (!deps?.customSkills) continue
-      const next = convert(deps.customSkills, professions, 'calculator_shared_scheme/' + row.id, report)
-      if (next.some((item, i) => item !== deps.customSkills[i])) {
+      const normalized = normalizeSchemeDefinitions(deps)
+      const next = convert(normalized.customSkills, professions, 'calculator_shared_scheme/' + row.id, report)
+      if (next.some((item, i) => item !== normalized.customSkills[i])) {
         const label = 'calculator_shared_scheme/' + row.id
         const payload = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload
         assertSafeUpgradeNumbers(deps, label + '.dependencies')
         assertSafeUpgradeNumbers(payload, label + '.payload')
         const converted = new Map(next.flatMap((skill, i) =>
-          deps.customSkills[i].damageType === 'direct' ? [[skillReferenceId(skill.id), skill.damageType]] : []))
+          deps.customSkills[i].damageType === 'direct' ? [[skill.id, skill.damageType]] : []))
         const check = createLegacyFlowFormulaCheck({
           customSkills: deps.customSkills, skillGroups: deps.skillGroups, converted, professions,
         })
         const checked = payload && check(payload, label)
-        const fields = { dependencies: JSON.stringify({ ...deps, customSkills: next, skillGroups: normalizeGroupSkillReferences(deps.skillGroups) }) }
+        const fields = { dependencies: JSON.stringify({ ...deps, customSkills: next, skillGroups: normalized.skillGroups }) }
         if (checked !== payload) fields.payload = JSON.stringify(checked)
         updates.push({ id: row.id, fields })
       }

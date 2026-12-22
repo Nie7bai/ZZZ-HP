@@ -4,6 +4,20 @@ import { normalizeGroupSkillReferences, definitionId } from '@shared/skillFlowAr
 import { inheritMissingDraftFlows } from './skillFlowVariants'
 import { makeQuarantineRecord, summarizeQuarantine, isSchemeRecord } from './schemeQuarantine'
 import owners from './legacyFormulaOwners.json'
+import presetMembers from './legacyFormulaGroupMembers.json'
+
+// GitHub 旧库 97754a05 的组成员快照。浏览器升级发生在业务库可用之前，实际提供的组优先。
+// 只用于检查旧公式，不作为可用招式或组导入。
+const fallbackGroups = Object.entries(presetMembers).map(([id, members]) => ({
+  id, members: members.map(skillId => ({ skillId })),
+}))
+
+/** 所有导入都排除已判坏的成员。离线整包转换还要求每个成员都有可用来源。 */
+export function unavailableGroupMembers(group: { members?: unknown }, invalid: ReadonlyMap<string, string>, available?: ReadonlySet<string>) {
+  if (!Array.isArray(group.members)) return []
+  return group.members.map(member => definitionId(member?.skillId))
+    .filter(id => invalid.has(id) || (available && !available.has(id)))
+}
 
 // T40 切换时的职业快照，仅用于历史定义。不依赖当前页面是否已加载角色。
 const professions = new Map(Object.entries(owners))
@@ -35,7 +49,9 @@ export function legacyFormulaBatch(raw: unknown, groups: unknown) {
     }
   })
   const valid = records.flatMap(record => 'value' in record ? [record.value] : [])
-  const check = createLegacyFlowFormulaCheck({ customSkills: raw, skillGroups: groups, converted, invalid, professions })
+  const supplied = Array.isArray(groups) ? groups : []
+  const skillGroups = converted.size || invalid.size ? [...fallbackGroups, ...supplied] : supplied
+  const check = createLegacyFlowFormulaCheck({ customSkills: raw, skillGroups, converted, invalid, professions })
   function upgrade<T extends SchemeFlowStorage>(entry: T, label: string, groupIssue?: (id: string) => string): T {
     return check(entry, label, groupIssue) as T
   }
@@ -61,7 +77,14 @@ export async function upgradeBrowserFormulas(tx: IDBTransaction) {
   ])
   const batch = legacyFormulaBatch(skills, groups)
   for (const [index, group] of normalizeGroupSkillReferences(groups).entries()) {
-    if (group !== groups[index]) tx.objectStore('customGroups').put(group)
+    const unavailable = unavailableGroupMembers(group, batch.invalid)
+    if (unavailable.length) {
+      const record = makeQuarantineRecord({ id: 't40:group:' + group.id, sourceKey: '成员招式无法转换：' + unavailable.join('、'),
+        source: 'storage', reason: 'invalid-record', raw: groups[index], customSkills: skills })
+      tx.objectStore('schemeQuarantine').add(record)
+      tx.objectStore('schemeQuarantineList').add(summarizeQuarantine(record))
+      tx.objectStore('customGroups').delete(group.id)
+    } else if (group !== groups[index]) tx.objectStore('customGroups').put(group)
   }
   // 引用可去空白，IndexedDB 主键不可改。按原记录取本批唯一一次转换的结果。
   for (const [index, skill] of skills.entries()) {

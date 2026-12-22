@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { IDBFactory } from 'fake-indexeddb'
-import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { REPO_ROOT } from './_paths.mjs'
+import { upgradeSchemeFolder } from './scheme-file-upgrade.mjs'
+import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { CALCULATOR_LEGACY_STORAGE_KEYS as keys, confirmCalculatorStorageMigration } from '../src/utils/calculatorStorageMigration.ts'
 import { importDamageCalcHistoryIntoStorage, useSharedSchemeIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 
@@ -86,3 +92,110 @@ await test('本机另有同内容的组时补齐指定组，重复导入不改�
     assert.equal(entries[0].flowVariants.variants[0].slots[0].prepared[0].skillGroupId, 'g')
   }
 })
+
+await test('未知角色的旧招式被隔离，不能留下能误绑本机同号招式的组', async () => {
+  const factory = new IDBFactory()
+  await reopen(factory, packet([scheme('A')], [{ ...own, baseMult: 888 }], []), 'replace')
+  const b = { ...scheme('B'), slots: [] }
+  const { report, entries, snap } = await reopen(factory, packet([b], [{ ...own, damageType: 'direct', agentId: 'unknown' }]))
+  assert.equal(entries.length, 2)
+  assert.equal(snap.customSkills[0].baseMult, 888)
+  assert.deepEqual(snap.customGroups, [])
+  assert.equal(report.missingGroupCount, 1)
+  assert.ok(report.quarantinedCount)
+})
+
+const catalogue = JSON.parse(readFileSync(join(REPO_ROOT, 'zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json'), 'utf8'))
+const preset = catalogue.skillGroups.find(g => g.id === 'sg-banyue-muz9gq6u')
+const saved = scheme('A', { skillGroupId: preset.id, skillSource: 'preset' }, preset.agentId)
+const unused = { ...own, damageType: 'direct' }
+async function seedPhysical(factory, version, skill = unused, groups = []) {
+  const request = factory.open('entries', version)
+  request.onupgradeneeded = () => {
+    for (const [name, { keyPath }] of Object.entries(CALCULATOR_STORAGE_SCHEMA.stores)) {
+      request.result.createObjectStore(name, { keyPath })
+    }
+  }
+  const db = await new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+  const tx = db.transaction(['schemes', 'schemeList', 'draft', 'customSkills', 'customGroups'], 'readwrite')
+  const { id, name, slots, ...body } = saved
+  tx.objectStore('schemes').put({ id, revision: 1, entry: saved })
+  tx.objectStore('schemeList').put({ id, name, folder: '', savedAt: 1, revision: 1, order: 0 })
+  tx.objectStore('customSkills').put(skill)
+  for (const item of groups) tx.objectStore('customGroups').put(item)
+  tx.objectStore('draft').put({ part: 'body', body: { ...body, loadedSchemeId: id } })
+  tx.objectStore('draft').put({ part: 'slots', present: true, slots })
+  tx.objectStore('draft').put({ part: 'meta', savedAt: 1, revision: 1 })
+  await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error) })
+  db.close()
+}
+for (const version of [0, 2, 3]) {
+  await test('旧档中的无关自建招式不影响预设组，升级重开 ' + (version || 'localStorage'), async () => {
+    const factory = new IDBFactory()
+    if (version) await seedPhysical(factory, version)
+    else {
+      const storage = open(factory)
+      const data = { [keys.schemeStore]: JSON.stringify({ ...packet([saved]), version: 3 }),
+        [keys.customSkills]: JSON.stringify([unused]), [keys.customSkillGroups]: '[]' }
+      await confirmCalculatorStorageMigration({ storage, getLegacyItem: k => data[k] ?? null })
+      storage.close()
+    }
+    for (let i = 0; i < 2; i++) {
+      const storage = open(factory)
+      const snap = await storage.readFullSnapshot()
+      storage.close()
+      assert.equal(Object.keys(snap.store.schemes).length, 1)
+      for (const record of [...Object.values(snap.store.schemes), ...(version ? [snap.draft] : [])]) {
+        const { hits } = resolveFlow({ slots: record.slots ?? [], teamSlots: record.teamSlots,
+          findSkill: id => catalogue.skills.find(s => s.id === id), findSkillGroup: id => catalogue.skillGroups.find(g => g.id === id) })
+        assert.equal(hits.length, preset.members.length, record.flowVariants?.variants[0]?.reason)
+      }
+    }
+  })
+}
+
+for (const version of [0, 3]) {
+  await test('旧档无法转换的招式和组一起留档，不损坏其他组 ' + version, async () => {
+    const factory = new IDBFactory()
+    const broken = { ...unused, agentId: 'unknown' }
+    const groups = [group, { ...group, id: 'ok', members: [{ ...group.members[0], skillId: preset.members[0].skillId }] }]
+    if (version) await seedPhysical(factory, version, broken, groups)
+    else {
+      const storage = open(factory)
+      const data = { [keys.customSkills]: JSON.stringify([broken]), [keys.customSkillGroups]: JSON.stringify(groups) }
+      await confirmCalculatorStorageMigration({ storage, getLegacyItem: k => data[k] ?? null })
+      storage.close()
+    }
+    const storage = open(factory)
+    const snap = await storage.readFullSnapshot()
+    assert.deepEqual(snap.customGroups.map(g => g.id), ['ok'])
+    const quarantined = (await storage.readCatalogSnapshot()).quarantinedSchemes
+    const originals = await Promise.all(quarantined.map(q => storage.readQuarantineRecord(q.id)))
+    assert.ok(originals.some(q => q.raw.id === 'g' && q.raw.members[0].skillId === 'own'))
+    assert.ok(originals.some(q => q.raw.agentId === 'unknown'))
+    storage.close()
+  })
+}
+
+for (const version of [4, 5]) {
+  await test('同内容不同名的方案与独立方案均能完成转换 v' + version, async () => {
+    const input = mkdtempSync(join(tmpdir(), 'scheme-copies-'))
+    const out = join(input, 'converted-output')
+    try {
+      const entries = ['A', 'B', 'C'].map(name => scheme(name, { skillId: own.id }))
+      entries[2].slots[0].flow[0].count = 3
+      if (version === 5) for (const e of entries) {
+        e.flowVariants = { activeId: 'x', variants: [{ id: 'x', name: 'X', kind: 'editable', slots: e.slots }] }
+        delete e.slots
+      }
+      writeFileSync(join(input, 'in.json'), JSON.stringify({ ...packet(entries, [own], []), version }))
+      const result = await upgradeSchemeFolder({ input, out })
+      assert.deepEqual([result.converted, result.failed], [3, 0])
+      const output = JSON.parse(readFileSync(join(out, 'converted/in.json'), 'utf8'))
+      assert.deepEqual(Object.keys(output.schemes).sort(), ['s:/A', 's:/B', 's:/C'])
+    } finally { rmSync(input, { recursive: true, force: true }) }
+  })
+}

@@ -4,12 +4,12 @@ import { isDeepStrictEqual } from 'node:util'
 import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
-import { collectSchemeRefs, groupFingerprint } from '../src/utils/schemePack.ts'
+import { collectSchemeRefs, groupFingerprint, schemeContentFingerprint } from '../src/utils/schemePack.ts'
 import { normalizeSchemeDefinitions, normalizeLegacyFlowSlots, normalizeFlowVariantArchive } from '../../zzz-hp-backend/src/shared/skillFlowArchive.js'
 import { allEditableSchemeSlots } from '../src/utils/skillFlowVariants.ts'
 import { affixInputsForAgent, normalizeBlankAffixCounts, schemeSlotPanels } from '../src/utils/agentPanelSources.ts'
 import { migrateAttributeAnomalyNamingDeep } from '../src/utils/attributeAnomalyMigration.ts'
-import { legacyFormulaBatch } from '../src/utils/legacySkillFormulas.ts'
+import { legacyFormulaBatch, unavailableGroupMembers } from '../src/utils/legacySkillFormulas.ts'
 import { normalizeAffixDriveDiscMainStats, resetSchemeExcludedPanelFields } from '../src/types/calculatorPanel.ts'
 import { schemePackFormatError } from '../../zzz-hp-backend/src/shared/schemeValidation.js'
 import { classifySkillDefinitionFormat, precheckSchemeConversion } from '../../zzz-hp-backend/scripts/skill-multiplier-offline-conversion.mjs'
@@ -151,12 +151,17 @@ async function roundTrip(pack, catalogue, mode) {
     })
     if (result.pendingSkillTargetCount) throw Error('有增益的招式条件待人工核对')
     if (result.missingSkillCount || result.missingGroupCount) throw Error('导入后仍有缺失的招式或技能组')
-    if (result.errors.length || result.quarantinedCount || result.skipped || result.added !== Object.keys(pack.schemes).length) {
+    // 覆盖输出必须逐份保留。空库合并按应用的内容去重规则验收，不能把任意跳过当作成功。
+    const all = Object.entries(pack.schemes)
+    const unique = mode === 'merge' ? [...new Map(all.map(pair => [schemeContentFingerprint(pair[1]), pair])).values()] : all
+    const expected = { ...pack, schemes: Object.fromEntries(unique) }
+    if (result.errors.length || result.quarantinedCount || result.skipped !== all.length - unique.length ||
+        result.added !== unique.length) {
       throw Error(result.errors.join(' / ') || '导入时存在跳过或隔离的方案')
     }
     const output = JSON.parse(await exportDamageCalcHistoryFromStorage(catalogue.skillGroups, { storage }))
     if (output.warnings?.length) throw Error(output.warnings.join(' / '))
-    if (!isDeepStrictEqual(schemeStructure(pack), schemeStructure(output))) throw Error('流程、准备项引用、事件次数、面板或角色词条配置改变')
+    if (!isDeepStrictEqual(schemeStructure(expected), schemeStructure(output))) throw Error('流程、准备项引用、事件次数、面板或角色词条配置改变')
     return output
   } finally { storage.close() }
 }
@@ -183,7 +188,7 @@ async function convertFile(pack, sources, catalogue, report) {
     const available = new Set([...sources.skills.keys(), ...candidate.customSkills.map(skill => skill.id.trim())])
     const rejectedGroups = []
     candidate.skillGroups = candidate.skillGroups.filter(group => {
-      const missing = group.members.map(member => member.skillId).filter(id => !available.has(id) || invalid.has(id))
+      const missing = unavailableGroupMembers(group, invalid, available)
       if (!missing.length) return true
       rejectedGroups.push({ field: 'skillGroups', id: group.id, reason: '成员招式无法转换：' + missing.join('、') })
       return false

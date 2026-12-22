@@ -1,6 +1,6 @@
 import { schemeDependenciesIssue, schemePackFormatError } from '@shared/schemeValidation.js'
 import { normalizeSchemeDefinitions } from '@shared/skillFlowArchive.js'
-import { legacyFormulaBatch } from './legacySkillFormulas'
+import { legacyFormulaBatch, unavailableGroupMembers } from './legacySkillFormulas'
 import { normalizeStoredFlows } from './skillFlowVariants'
 import { projectLocalSchemesForExchange } from './calculatorSchemeExchangeProjection'
 import { migrateAttributeAnomalyNamingDeep } from '@/utils/attributeAnomalyMigration'
@@ -1535,6 +1535,15 @@ function parseIndexedDbImportPack(
   for (const [id, message] of formulas.invalid) {
     rejected.push({ sourceKey: message, raw: { id, customSkills: original.customSkills }, reason: 'invalid-record' })
   }
+  // 公式检查保留原始关系，写库时只接收成员可用的组，禁止本机同号招式接管坏组。
+  const usableGroups = supplied.filter(group => {
+    const unavailable = unavailableGroupMembers(group, formulas.invalid)
+    if (!unavailable.length) return true
+    const index = definitions.skillGroups.findIndex((item: { id: string }) => item.id === group.id)
+    const raw = Array.isArray(original.skillGroups) ? original.skillGroups[index] : group
+    rejected.push({ sourceKey: group.id + ' 成员招式无法转换：' + unavailable.join('、'), raw, reason: 'invalid-record' })
+    return false
+  })
   const modernEntries: [string, DamageCalcHistoryEntry][] = []
   const legacyEntries: DamageCalcHistoryEntry[] = []
   const packagePaths = new Set<string>()
@@ -1592,7 +1601,7 @@ function parseIndexedDbImportPack(
     ...(Array.isArray(original.customSkills) ? { customSkills: formulas.valid } : {}),
     ...(legacy ? { entries: legacyEntries, schemes: undefined } : { schemes: Object.fromEntries(modernEntries) }),
   }
-  const parsed = parseImportPackData(filtered, supplied, mode)
+  const parsed = parseImportPackData(filtered, usableGroups, mode)
   if ('error' in parsed) return parsed
   return { ...parsed, sourceSchemeCount: entries.length, rejected, original, incomingSkills: incoming.skills, skillMerge }
 }

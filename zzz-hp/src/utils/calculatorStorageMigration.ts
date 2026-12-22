@@ -1,4 +1,5 @@
-import type { SchemeQuarantineRecord } from './schemeQuarantine'
+import { unavailableGroupMembers } from './legacySkillFormulas'
+import { makeQuarantineRecord, type SchemeQuarantineRecord } from './schemeQuarantine'
 /**
  * 计算页旧浏览器存档的一次性迁移编排（P3）
  *
@@ -155,9 +156,18 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkillGroups],
   )
   const skillQuarantine: SchemeQuarantineRecord[] = []
-  const { skills: customSkills, upgrade, upgradeDraft } = decodeLegacySkillBatch(
+  const { skills: customSkills, invalid, upgrade, upgradeDraft } = decodeLegacySkillBatch(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.customSkills], customGroups, skillQuarantine,
   )
+  const usableGroups = customGroups.filter((group, index) => {
+    const unavailable = unavailableGroupMembers(group, invalid)
+    if (!unavailable.length) return true
+    skillQuarantine.push(makeQuarantineRecord({
+      id: 'legacy-group:' + index + ':' + group.id, sourceKey: '成员招式无法转换：' + unavailable.join('、'),
+      source: 'storage', reason: 'invalid-record', raw: group,
+    }))
+    return false
+  })
   const loadedId = snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.loadedSchemeId]
   const schemes = decodeLegacySchemesForMigration(
     snapshot[CALCULATOR_LEGACY_STORAGE_KEYS.schemeStore],
@@ -184,7 +194,7 @@ function decodeLegacySnapshot(snapshot: LegacySnapshot): CalculatorStorageMigrat
     loadedSchemeId: schemes.loadedId && Object.hasOwn(schemes.store.schemes, schemes.loadedId)
       ? schemes.loadedId : null,
     customSkills,
-    customGroups,
+    customGroups: usableGroups,
   }
 }
 

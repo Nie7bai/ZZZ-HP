@@ -158,6 +158,27 @@ const oldSkills = [{ id: 'own', name: '自用', agentId: 'yixuan', damageType: '
   { id: 'pub', name: '公共', agentId: '', damageType: 'direct' }]
 const sharedVariant = (id, ref) => ({ id, name: id, kind: 'editable', slots: [sharedSlot(ref)] })
 
+test('共用方案升级先统一数字定义、组和组成员编号，保留冲突旧定义并能原样回退', t => withUpgradeFixture(async (db, _, run) => {
+  useTestConnection(t, db)
+  await upsertAgent({ id: 'yixuan', name: '仪玄', profession: '命破' }, null)
+  const variants = [sharedVariant('group', { skillGroupId: '7' }), sharedVariant('safe', { skillId: 'own' })]
+  const read = await seedSharedSchemes(db, { A: { ...sharedEntry, flowVariants: { activeId: 'group', variants } } },
+    { customSkills: [oldSkills[0], { ...oldSkills[1], id: 42 }], skillGroups: [{ id: 7, name: '组', members: [{ skillId: 42 }] }] })
+  const before = await read()
+  assert.equal(before[0].dependencies.customSkills[1].id, 42)
+  const result = await run(true)
+  const [{ payload: { flowVariants }, dependencies }] = await read()
+  assert.equal(flowVariants.activeId, 'safe')
+  assert.match(flowVariants.variants[0].reason, /42 跨持有者公式冲突/)
+  assert.deepEqual(JSON.parse(flowVariants.variants[0].rawJson).customSkills, [before[0].dependencies.customSkills[1]])
+  assert.equal(dependencies.customSkills[1].id, '42')
+  assert.equal(dependencies.skillGroups[0].id, '7')
+  assert.equal(dependencies.skillGroups[0].members[0].skillId, '42')
+  assert.deepEqual((await run(false)).pending, [])
+  for (const statement of readFileSync(result.rollback, 'utf8').trim().split(';\n')) await db.query(statement)
+  assert.deepEqual(await read(), before)
+}, { allowSwitch: true }))
+
 test('真实共用方案的损坏套单独保留，正常套继续转换，可以完整回退', t => withUpgradeFixture(async (db, _, run) => {
   useTestConnection(t, db)
   await upsertAgent({ id: 'yixuan', name: '仪玄', profession: '命破' }, null)
