@@ -272,6 +272,14 @@ function resolveDirectSubKind(skill: Skill): 'normal' | 'pierce' | 'sharpen' {
   return 'normal'
 }
 
+export function resolvePreparedSkill(prepared: PreparedSkill, findSkill: ResolveFlowOptions['findSkill']): Skill | null {
+  if (isLegacyGroupPreparation(prepared)) return null
+  const id = skillReferenceId(prepared.skillId)
+  if (!id) return null
+  const skill = findSkill(id)
+  return skill && (!prepared.skillSource || prepared.skillSource === skill.source) ? skill : null
+}
+
 function resolveOne(
   entry: FlowEntry,
   prepared: PreparedSkill,
@@ -356,7 +364,7 @@ export function resolveFlow(options: ResolveFlowOptions): ResolveFlowResult {
       if (!prepared || isLegacyGroupPreparation(prepared) || hasLegacyMemberOverrides(entry)) continue
       const skillId = skillReferenceId(prepared.skillId)
       if (!skillId) continue
-      const skill = options.findSkill(skillId)
+      const skill = resolvePreparedSkill(prepared, options.findSkill)
       if (!skill) {
         missing.add(skillId)
         continue
@@ -396,10 +404,7 @@ export function resolveSkillPreviews(options: ResolveFlowOptions): ResolvedHit[]
     if (!ownerAgentId) return
 
     for (const prepared of slot.prepared) {
-      if (isLegacyGroupPreparation(prepared)) continue
-      const skillId = skillReferenceId(prepared.skillId)
-      if (!skillId) continue
-      const skill = options.findSkill(skillId)
+      const skill = resolvePreparedSkill(prepared, options.findSkill)
       if (!skill || !isSkillDamageType(skill.damageType)) continue
       hits.push(
         resolveOne(

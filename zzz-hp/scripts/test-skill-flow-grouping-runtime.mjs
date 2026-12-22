@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import test from 'node:test'
 import { resolveFlow, resolveSkillPreviews, checkResolvedFlow, flowReferenceProblem, summarizeFlowHit } from '../src/utils/resolvedHit.ts'
 import { sumHitDamagesForEntry, hitBelongsToFlowEntry } from '../src/utils/skillGroup.ts'
 import { buildSkillFlowDamageAnalysis } from '../src/utils/skillFlowDamageAnalysis.ts'
@@ -32,6 +33,18 @@ assert.equal(sumHitDamagesForEntry({ r: 0 }, 'r'), 0)
 assert.equal(sumHitDamagesForEntry({ 'r#0:y': 20 }, 'r'), null)
 assert.equal(hitBelongsToFlowEntry(second.id, 'r'), false)
 const pair = input([first, second])
+for (const source of ['preset', 'custom']) {
+  await test('正式出招和预览都不能用同号的其他来源招式 ' + source, () => {
+    const options = input([first], [{ ...prepared[0], skillSource: source }])
+    options.findSkill = () => ({ ...skills.x, source: source === 'custom' ? 'preset' : 'custom', baseMult: 999 })
+    const resolved = resolveFlow(options)
+    assert.equal(resolved.hits.length, 0)
+    assert.match(flowReferenceProblem(options, resolved), /x/)
+    assert.equal(resolveSkillPreviews(options).length, 0)
+    options.findSkill = () => ({ ...skills.x, source })
+    assert.equal(resolveFlow(options).hits[0].effectiveBaseMult, 100)
+  })
+}
 const analysis = buildSkillFlowDamageAnalysis({ ...pair, slotCount: 1, hits: resolveFlow(pair).hits, hitDamages: amounts })
 assert.equal(analysis.total, 30)
 assert.deepEqual(analysis.lines.map(line => [line.flowEntryId, line.flowEntryIndex, line.total]), [['r', 0, 10], [second.id, 1, 20]])

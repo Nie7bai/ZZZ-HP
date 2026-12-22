@@ -113,7 +113,8 @@ export function parseSkillGroupList(raw: unknown): SkillGroup[] | null {
 
 export function collectSchemeRefs(schemes: Record<string, DamageCalcHistoryEntry | DamageCalcWorkingDraft>): {
   skillIds: Set<string>
-  groupIds: Set<string>
+  customSkillIds: Set<string>
+  presetSkillIds: Set<string>
 } {
   return collectReferences(schemes)
 }

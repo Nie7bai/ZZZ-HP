@@ -418,6 +418,24 @@ for (const mode of ['merge', 'replace', 'shared']) {
       assert.deepEqual(await storage.readFullSnapshot(), snap)
     } finally { storage.close() }
   })
+  for (const source of ['preset', 'custom']) {
+    await test('同编号其他来源不能代替缺失的招式 ' + mode + source, async () => {
+      const factory = new IDBFactory()
+      const other = { ...own, id: 'foo', baseMult: 999 }
+      const custom = source === 'preset'
+      const { snap } = await reopen(factory, packet([scheme('本机')], custom ? [own, other] : [own]))
+      const storage = open(factory)
+      try {
+        const incoming = packet([scheme('外部', { skillId: 'foo', skillSource: source })],
+          custom && mode === 'replace' ? [other] : [], [])
+        const result = await importOne(storage, incoming, mode, {
+          presetSkills: custom ? [] : [{ ...other, source: 'preset' }], presetGroups: [],
+        })
+        assert.match(result.errors.join(), /招式.*foo/)
+        assert.deepEqual(await storage.readFullSnapshot(), snap)
+      } finally { storage.close() }
+    })
+  }
 }
 for (const [pack, error] of conflictCases) {
   for (const mode of ['merge', 'replace', 'shared']) {

@@ -18,6 +18,19 @@ const entry = { id: 'source', name: '示例', teamSlots: [], savedAt: 1, panelSt
 const pack = { type: 'zzz-hp-schemes', version: 5, schemes: { source: entry }, customSkills: [skill, { ...skill, id: 'private', ownerGroupId: 'g' }],
   skillGroups: [{ id: 'g', name: '原组', members: [{ skillId: 'private' }] }] }
 
+test('共用发布不能把同编号的预设和自建准备项合成一个定义', () => {
+  const payload = { ...entry, flowVariants: { activeId: 'a', variants: [
+    { ...a, slots: [{ prepared: [
+      { id: 'p', skillId: 's', skillSource: 'custom' },
+      { id: 'other', skillId: 's', skillSource: 'preset' },
+    ], flow: [{ id: 'a', preparedId: 'p', count: 1 }, { id: 'b', preparedId: 'other', count: 1 }] }] },
+  ] } }
+  const { rows, quarantined } = buildSharedSchemeRows({ ...pack, schemes: { source: payload } })
+  assert.equal(rows.length, 0)
+  assert.match(quarantined[0].reason, /招式 s 来源冲突/)
+  assert.deepEqual(quarantined[0].raw, payload)
+})
+
 test('实际发布不得剥离额外增益所引用的私有招式归属并保留悬空引用', () => {
   const payload = { ...entry, flowVariants: { activeId: 'a', variants: [
     { ...a, slots: [{ ...a.slots[0], prepared: [prepared[0]] }] },

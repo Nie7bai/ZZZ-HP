@@ -1,4 +1,4 @@
-import { definitionId } from '@shared/skillFlowArchive.js'
+import { collectSchemeRefs, definitionId, skillReferenceSourceConflicts } from '@shared/skillFlowArchive.js'
 import { presetDefinitionIssue, privateSkillOwnerIssue, schemePresetIndex, inspectSchemeDefinitions, inspectSchemePack, schemeEntryForVersion } from '@shared/schemeValidation.js'
 import { legacyFormulaBatch, unavailableGroupMembers } from './legacySkillFormulas'
 import { inspectStoredFlows, normalizeStoredFlows } from './skillFlowVariants'
@@ -1600,6 +1600,7 @@ function parseIndexedDbImportPack(
   const parsed = parseImportPackData(filtered, usableGroups, mode)
   if ('error' in parsed) return parsed
   const dependencyIssue = privateSkillOwnerIssue(incoming.skills, usableGroups)
+    || skillReferenceSourceConflicts(collectSchemeRefs(parsed.schemes), skillMerge?.skills ?? incoming.skills, presets.skills)[0]?.reason
   if (dependencyIssue) return { error: emptyImportResult([dependencyIssue + '，未改动本机数据'], mode) }
   return { ...parsed, sourceSchemeCount: entries.length, rejected, original, incomingSkills: incoming.skills, skillMerge }
 }

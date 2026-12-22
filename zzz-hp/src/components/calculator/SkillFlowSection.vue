@@ -52,6 +52,7 @@ import {
   getHitSkipReason,
   newLocalId,
   resolveFlowEntryCount,
+  resolvePreparedSkill,
   skillNeedsDualAgents,
   summarizeFlowHit,
   type ResolvedHit,
@@ -462,10 +463,7 @@ function hydratePreparedAnomalyAgents() {
     const ownerId = props.teamSlots[index]?.agentId
     if (!ownerId) return
     for (const item of slot.prepared) {
-      if (isLegacyGroupPreparation(item)) continue
-      const skillId = item.skillId?.trim()
-      if (!skillId) continue
-      const skill = buffStore.findSkill(skillId)
+      const skill = preparedSkill(item)
       if (!skill || !skillNeedsDualAgents(skill.damageType)) continue
       const defaults = defaultAnomalyAgents(skill.damageType, ownerId)
       if (!item.anomalyPowerAgentId && defaults.anomalyPowerAgentId) {
@@ -549,13 +547,13 @@ const teamAgentOptions = computed(() =>
     .filter((item): item is AgentBuffDoc => Boolean(item)),
 )
 
-const preparedSkillIds = computed(() => {
-  const ids = new Set<string>()
+const preparedBySkillId = computed(() => {
+  const byId = new Map<string, PreparedSkill>()
   for (const item of currentSlot.value.prepared) {
-    const sid = item.skillId?.trim()
-    if (sid) ids.add(sid)
+    const skill = preparedSkill(item)
+    if (skill && !byId.has(skill.id)) byId.set(skill.id, item)
   }
-  return ids
+  return byId
 })
 
 const flowPreparedIds = computed(
@@ -669,7 +667,7 @@ const preparedColHint = computed(() =>
 
 /** 「全部加入」只补还没加过的招式（同一招式可以多次单独加入准备，用于不同异常强度提供者） */
 const unpreparedFilteredCount = computed(
-  () => librarySkills.value.filter((skill) => !preparedSkillIds.value.has(skill.id)).length,
+  () => librarySkills.value.filter((skill) => !preparedBySkillId.value.has(skill.id)).length,
 )
 
 function damageTypeLabel(type: SkillDamageType) {
@@ -716,7 +714,7 @@ function skillMultSourceText(skill: Skill, result?: DamageCalcResult) {
 }
 
 function libraryPreview(skill: Skill) {
-  const prepared = currentSlot.value.prepared.find((item) => item.skillId === skill.id)
+  const prepared = preparedBySkillId.value.get(skill.id)
   if (!prepared || (skillNeedsDualAgents(skill.damageType) &&
     (!prepared.anomalyPowerAgentId || !prepared.triggerAgentId ||
       anomalyTriggerMultHint(skill, prepared.triggerAgentId)))) return
@@ -724,7 +722,7 @@ function libraryPreview(skill: Skill) {
 }
 
 function libraryMultWarn(skill: Skill): string | null {
-  const prepared = currentSlot.value.prepared.find((item) => item.skillId === skill.id)
+  const prepared = preparedBySkillId.value.get(skill.id)
   if (!prepared?.triggerAgentId) return null
   return anomalyTriggerMultHint(skill, prepared.triggerAgentId)
 }
@@ -897,8 +895,9 @@ const detailPrepared = computed((): PreparedSkill | null => {
 
 const detailTitle = computed(() => {
   const current = detail.value
-  const skillId = current && 'skillId' in current ? current.skillId : detailPrepared.value?.skillId
+  const skillId = current?.kind === 'library' ? current.skillId : null
   return detailSkill.value?.name
+    || (detailPrepared.value && preparedDisplayName(detailPrepared.value))
     || (skillId && buffStore.findSkillRecord(skillId)?.name)
     || '招式详情'
 })
@@ -917,7 +916,7 @@ const detailCalcKey = computed(() => {
   if (current.kind === 'flow') return current.entryId
   if (current.kind === 'prepared') return current.preparedId
   if (current.kind === 'library') {
-    const prepared = currentSlot.value.prepared.find((item) => item.skillId === current.skillId)
+    const prepared = preparedBySkillId.value.get(current.skillId)
     return prepared?.id ?? null
   }
   return null
@@ -933,7 +932,7 @@ const detailSkipReason = computed(() => {
   const prepared = detailPrepared.value
   const skill = detailSkill.value
   if (prepared && skill) return dualAgentHint(prepared, skill)
-  return missingCloneSourceMessage(prepared?.skillId)
+  return prepared ? unavailablePreparationReason(prepared) : null
 })
 
 const detailAgentPowerId = computed(() =>
@@ -1117,13 +1116,15 @@ function dualAgentHint(prepared: PreparedSkill, skill: Skill): string | null {
 }
 
 function preparedSkill(prepared: PreparedSkill): Skill | null {
-  if (isLegacyGroupPreparation(prepared)) return null
-  const skillId = prepared.skillId?.trim()
-  if (!skillId) return null
-  return buffStore.findSkill(skillId)
+  return resolvePreparedSkill(prepared, buffStore.findSkill)
 }
 
-function missingCloneSourceMessage(skillId: string | null | undefined): string | null {
+function unavailablePreparationReason(prepared: PreparedSkill): string | null {
+  const skillId = prepared.skillId?.trim()
+  if (skillId && prepared.skillSource && buffStore.findSkillRecord(skillId)
+    && !resolvePreparedSkill(prepared, buffStore.findSkillRecord)) {
+    return `来源冲突 · ${skillId} 需要${prepared.skillSource === 'custom' ? '自建' : '预设'}招式，请核对原件`
+  }
   if (!skillId || buffStore.skillRelationState(skillId) !== 'missing') return null
   return buffStore.findSkillRecord(skillId)?.cloneRelationMode === 'follow'
     ? '源招式缺失，暂不可用'
@@ -1133,9 +1134,9 @@ function missingCloneSourceMessage(skillId: string | null | undefined): string |
 function preparedDisplayName(prepared: PreparedSkill): string {
   const alias = prepared.alias?.trim()
   if (alias) return alias
-  const skill = prepared.skillId ? buffStore.findSkillRecord(prepared.skillId) : null
+  const skill = resolvePreparedSkill(prepared, buffStore.findSkillRecord)
   if (skill) return skill.name
-  if (prepared.skillId) return '招式已删除'
+  if (prepared.skillId) return unavailablePreparationReason(prepared) ?? '招式已删除'
   return '未知'
 }
 
@@ -1166,9 +1167,7 @@ function addPrepared(skill: Skill) {
 function addFilteredToPrepared() {
   const ownerId = currentAgentId.value
   if (!ownerId) return
-  const existingIds = new Set(
-    currentSlot.value.prepared.map((item) => item.skillId).filter(Boolean) as string[],
-  )
+  const existingIds = new Set(preparedBySkillId.value.keys())
   const next = ensureSchemeSlots(slots.value, Math.max(3, props.teamSlots.length))
   const slot = next[activeSlotIndex.value]
   if (!slot) return
@@ -1387,7 +1386,7 @@ function flowSkipReason(entry: FlowEntry): string | null {
   }
   const hit = props.hits?.find((item) => item.id === entry.id)
   if (!hit) {
-    if (!preparedSkill(prepared)) return missingCloneSourceMessage(prepared.skillId) ?? '招式已从库中删除'
+    if (!preparedSkill(prepared)) return unavailablePreparationReason(prepared) ?? '招式已从库中删除'
     return null
   }
   return getHitSkipReason(hit, { teamSlots: props.teamSlots, agents: props.agents })
@@ -1542,7 +1541,7 @@ function syncPreparedAgentsForSkill(skillId: string, damageType: SkillDamageType
     const defaults = defaultAnomalyAgents(damageType, ownerId)
     const needsDual = skillNeedsDualAgents(damageType)
     for (const item of slot.prepared) {
-      if (item.skillId !== skillId) continue
+      if (preparedSkill(item)?.id !== skillId) continue
       if (!needsDual) {
         if (item.anomalyPowerAgentId || item.triggerAgentId) {
           item.anomalyPowerAgentId = null
@@ -2359,7 +2358,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
                   :name="skill.name"
                   :type-icon="flowTypeIcon(skill)"
                   :arcade="workspace ? 'library' : undefined"
-                  :context="[skill.source === 'custom' ? '自建' : '', preparedSkillIds.has(skill.id) ? '已准备' : ''].filter(Boolean).join(' · ')"
+                  :context="[skill.source === 'custom' ? '自建' : '', preparedBySkillId.has(skill.id) ? '已准备' : ''].filter(Boolean).join(' · ')"
                   @open-detail="openLibraryDetail(skill.id)"
                   :note="displaySkillNote(skill)"
                   :pop-mult="skillMultText(skill, libraryPreview(skill))"
@@ -2382,10 +2381,10 @@ function scrollToAppend(list: 'flow' | 'prep') {
                     <button
                       type="button"
                       class="mini-btn add-prepared-btn"
-                      :class="{ 'af-again': workspace && preparedSkillIds.has(skill.id) }"
+                      :class="{ 'af-again': workspace && preparedBySkillId.has(skill.id) }"
                       @click.stop="addPrepared(skill)"
                     >
-                      {{ workspace && preparedSkillIds.has(skill.id) ? '再加' : '加入' }}
+                      {{ workspace && preparedBySkillId.has(skill.id) ? '再加' : '加入' }}
                     </button>
                     <button
                       v-if="skill.source === 'custom'"
@@ -2527,13 +2526,13 @@ function scrollToAppend(list: 'flow' | 'prep') {
                   <SkillFlowCard
                     v-else
                     v-bind="flowCardBindings(prepared.id)"
-                    :name="missingCloneSourceMessage(prepared.skillId) ? preparedDisplayName(prepared) : '招式已删除'"
+                    :name="preparedDisplayName(prepared)"
                     :arcade="workspace ? 'prepared' : undefined"
                     :reference-count="references.get(prepared.id)"
                     :can-open="false"
                     @position="choosePosition(prepared.id, preparedDisplayName(prepared), 'prep')"
                     skip
-                    :skip-reason="missingCloneSourceMessage(prepared.skillId)"
+                    :skip-reason="unavailablePreparationReason(prepared)"
                     :row-draggable="(workspace || modalTab === 'prep') && prepDragEnabled"
                     :dragging="prepDraggingId === prepared.id"
                     @dragstart="onPrepDragStart(prepared.id, $event)"

@@ -4,8 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import { importedSchemeKey, exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage, previewSchemeMerge } from '../src/utils/damageCalcHistory.ts'
-import { collectSchemeRefs, groupFingerprint } from '../src/utils/schemePack.ts'
-import { normalizeLegacyFlowSlots, normalizeFlowVariantArchive } from '../../zzz-hp-backend/src/shared/skillFlowArchive.js'
+import { collectSchemeRefs, normalizeLegacyFlowSlots, normalizeFlowVariantArchive, skillReferenceSourceConflicts } from '../../zzz-hp-backend/src/shared/skillFlowArchive.js'
 import { allEditableSchemeSlots } from '../src/utils/skillFlowVariants.ts'
 import { affixInputsForAgent, normalizeBlankAffixCounts, schemeSlotPanels } from '../src/utils/agentPanelSources.ts'
 import { migrateAttributeAnomalyNamingDeep } from '../src/utils/attributeAnomalyMigration.ts'
@@ -30,15 +29,14 @@ function readPack(text) {
 }
 
 // 只允许用同 ID 且内容一致的备份补缺。旧版的空 multSource 有省略和 null 两种写法。
-function donorIndex(files, field) {
-  const fingerprint = field === 'customSkills' ? skillDefinitionFingerprint : groupFingerprint
+function donorIndex(files) {
   const index = new Map()
   for (const { file, pack } of files) {
-    for (const item of pack[field]) {
+    for (const item of pack.customSkills) {
       const value = item
       const prior = index.get(item.id)
       if (!prior) index.set(item.id, { file, value })
-      else if (fingerprint(prior.value) !== fingerprint(value)) prior.conflict = true
+      else if (skillDefinitionFingerprint(prior.value) !== skillDefinitionFingerprint(value)) prior.conflict = true
     }
   }
   return index
@@ -46,48 +44,36 @@ function donorIndex(files, field) {
 
 function dependencies(entry, pack, sources, invalidSkills, reportedSkills) {
   const additions = []
-  const errors = []
   const archive = entry.flowVariants === undefined
     ? normalizeLegacyFlowSlots(entry.slots) : normalizeFlowVariantArchive(entry.flowVariants)
   const damaged = archive.variants.find(variant => variant.kind === 'isolated')
   if (damaged) throw Error('存在隔离流程 ' + damaged.name + ' ' + damaged.reason)
-  const { skillIds, groupIds } = collectSchemeRefs({ entry })
-  const forcedCustom = new Set()
-  const forcedPreset = new Set()
+  const refs = collectSchemeRefs({ entry })
+  const errors = skillReferenceSourceConflicts(refs, pack.customSkills, sources.skills)
+  if (errors.length) return { additions, errors }
   for (const slot of allEditableSchemeSlots(entry)) {
     const preparedIds = new Set((slot.prepared ?? []).map(item => item.id))
     for (const row of slot.flow ?? []) {
       if (!preparedIds.has(row.preparedId)) errors.push({ field: 'preparedId', id: row.preparedId, reason: '流程缺少准备项' })
     }
-    for (const item of slot.prepared ?? []) {
-      if (item.skillSource === 'custom' && item.skillId) forcedCustom.add(item.skillId)
-      if (item.skillSource === 'preset' && item.skillId) forcedPreset.add(item.skillId)
-    }
   }
-  function find(field, id, preset) {
-    const local = pack[field].find(item => item.id === id)
-    if (local || preset) return local ?? preset
-    const donor = sources[field].get(id)
+  function findCustomSkill(id) {
+    const local = pack.customSkills.find(item => item.id === id)
+    if (local) return local
+    const donor = sources.customSkills.get(id)
     if (!donor || donor.conflict) {
-      errors.push({ field, id, reason: donor ? '同 ID 定义冲突' : '缺少定义' })
+      errors.push({ field: 'customSkills', id, reason: donor ? '同 ID 定义冲突' : '缺少定义' })
       return
     }
-    additions.push({ field, id, from: donor.file, value: donor.value })
+    additions.push({ field: 'customSkills', id, from: donor.file, value: donor.value })
     return donor.value
   }
-  for (const id of groupIds) {
-    const preset = sources.groups.get(id)
-    const group = find('skillGroups', id, preset)
-    const issue = group && presetDefinitionIssue({ skillGroups: [group] }, sources)
-    if (issue) errors.push({ field: 'skillGroups', id, reason: issue })
-    for (const member of group?.members ?? []) skillIds.add(member.skillId)
-  }
-  for (const id of skillIds) {
+  for (const id of refs.skillIds) {
     const preset = sources.skills.get(id)
-    if (!preset && forcedPreset.has(id)) errors.push({ field: 'preset', id, reason: '当前库缺少预设招式' })
-    else {
-      const selected = find('customSkills', id, !forcedCustom.has(id) && preset)
-      if (!selected || selected === preset) continue
+    if (!preset && refs.presetSkillIds.has(id)) errors.push({ field: 'preset', id, reason: '当前库缺少预设招式' })
+    else if (!preset || pack.customSkills.some(skill => skill.id === id)) {
+      const selected = findCustomSkill(id)
+      if (!selected) continue
       const reason = presetDefinitionIssue({ customSkills: [selected] }, sources) || invalidSkills.get(id) || (pack.customSkills.includes(selected)
         ? undefined : legacyFormulaBatch([selected], []).invalid.get(id))
       if (reason) {
@@ -262,7 +248,7 @@ export async function upgradeSchemeFolder({ input, out }) {
   const sources = {
     skills: new Map(catalogue.skills.map(skill => [skill.id, skill])),
     groups: new Map(catalogue.skillGroups.map(group => [group.id, group])),
-    customSkills: donorIndex(files, 'customSkills'), skillGroups: donorIndex(files, 'skillGroups'),
+    customSkills: donorIndex(files),
   }
   mkdirSync(out)
   const dest = join(out, 'converted')

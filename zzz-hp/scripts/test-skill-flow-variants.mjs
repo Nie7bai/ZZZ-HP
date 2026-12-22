@@ -219,7 +219,7 @@ const missing = normalizeFlowVariantArchive({ activeId: 'B', variants: [flow('B'
 assert.equal(missing.activeId, 'B')
 const resolve = slots => resolveFlow({
   teamSlots, slots,
-  findSkill: id => id === 'missing' ? null : { id, name: id, baseMult: 100, multiplierMode: 'fixed', damageType: 'normal', skillTypes: ['basic'] },
+  findSkill: id => id === 'missing' ? null : { id, name: id, source: 'custom', baseMult: 100, multiplierMode: 'fixed', damageType: 'normal', skillTypes: ['basic'] },
 })
 assert.deepEqual(resolve(activeFlowVariant(missing).slots).missingSkillIds, ['missing'])
 for (const id of ['A', 'C', 'copy-of-a']) {

@@ -104,7 +104,7 @@ for (const invalid of [
     reader.close()
   }
 }
-assert.deepEqual(collectSchemeRefs({ entry }), { skillIds: new Set(['own']), groupIds: new Set() })
+assert.deepEqual(collectSchemeRefs({ entry }), { skillIds: new Set(['own']), customSkillIds: new Set(['own']), presetSkillIds: new Set() })
 assert.deepEqual(countMissingCustomRefs({ schemes: { entry }, customSkills: [skill], groups: [], presetGroupIds: new Set() }),
   { missingSkillCount: 0, missingGroupCount: 0 })
 const remapped = rewriteScheme(entry, { own: 'changed', private: 'wrong' }, { 'old-g': 'wrong' })

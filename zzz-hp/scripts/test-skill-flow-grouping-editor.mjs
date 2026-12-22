@@ -322,6 +322,15 @@ try {
   await separateGroups()
   await unavailableFlows()
   for (const arcade of [true, false]) {
+    await test('旧档同号异源的招式不能用预设代替、回填代理人或显示成已准备 ' + arcade, async () => {
+      const slots = slotsFor([row('old')])
+      slots[0].prepared = [{ id: 'p', skillId: 'dual', skillSource: 'custom' }]
+      await mount(slots, arcade)
+      await view.settle()
+      assert.deepEqual(view.state.slots[0].prepared, slots[0].prepared)
+      assert.match(card(0).textContent, /来源冲突.*dual/)
+      assert.doesNotMatch(card(0).textContent, /异放/)
+    })
     await test('组栏换行后按真实缝定位 ' + arcade, async () => {
       const member = (id, editorGroupId) => row(id, { editorGroupId, preparedId: 'x' })
       await mount(slotsFor([row('A'), row('B'), member('G1', 'g'), member('G2', 'g'),

@@ -116,6 +116,7 @@ try {
   assert.equal(find('i.json').failed.length, 1)
   assert.equal(find('j.json').failed.length, 1)
   assert.match(find('k.json').failed[0].errors[0].reason, /预设/)
+  assert.equal(find('k.json').failed[0].errors[0].id, 'old')
   assert.equal(find('l.json').failed[0].errors[0].id, 'removed')
   assert.equal(result.failed, 8, JSON.stringify(report.results))
   const converted = JSON.parse(readFileSync(join(out, 'converted', 'c.json'), 'utf8'))

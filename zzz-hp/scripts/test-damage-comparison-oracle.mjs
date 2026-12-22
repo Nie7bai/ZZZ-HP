@@ -59,12 +59,13 @@ const comparison = {
   ],
 }
 // 固定对比从普通准备项捕获定义。旧准备项即使同号定义存在仍不可用。
-for (const reference of [{ skillId: ' event-skill ' }, { skillGroupId: ' group ' }]) {
+for (const reference of [{ skillId: ' event-skill ' }, { skillGroupId: ' group ' },
+  { skillId: 'event-skill', skillSource: 'preset' }]) {
   const lookup = {
     findSkill: id => id === fixture.skill.id ? fixture.skill : null,
     findSkillGroup: () => assert.fail('固定比较不得访问旧组定义'),
   }
-  const slots = [{ prepared: [{ id: 'shared', skillSource: 'preset', ...reference }], flow: flowA }]
+  const slots = [{ prepared: [{ id: 'shared', skillSource: fixture.skill.source, ...reference }], flow: flowA }]
   const flows = [{ id: 'a', name: 'A', slots }]
   const { hits } = resolveFlow({ slots, teamSlots: context.teamSlots, ...lookup })
   const captured = captureComparisonSkills(flows, lookup)
@@ -73,6 +74,11 @@ for (const reference of [{ skillId: ' event-skill ' }, { skillGroupId: ' group '
   if (reference.skillGroupId) {
     assert.deepEqual(hits, [])
     assert.throws(calculate, /旧技能组.*自行重建.*group/)
+    continue
+  }
+  if (reference.skillSource === 'preset') {
+    assert.deepEqual(hits, [])
+    assert.throws(calculate, /event-skill/)
     continue
   }
   assert.equal(hits.length, 1)

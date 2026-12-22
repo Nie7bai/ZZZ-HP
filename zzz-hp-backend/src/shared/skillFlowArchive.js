@@ -246,7 +246,7 @@ export function skillGroupMemberKey(member) {
 
 function normalizeReference(row, maps) {
   if (!record(row) || typeof row.skillId !== 'string') return row
-  const skillId = mappedId(row.skillId, maps?.skillIdMap)
+  const skillId = mappedId(row.skillId, row.skillSource === 'preset' ? undefined : maps?.skillIdMap)
   return skillId === row.skillId ? row : { ...row, skillId }
 }
 
@@ -296,7 +296,8 @@ function referenceSlots(entry) {
 /** 方案导出、共用发布和文件升级共用。旧档未标来源的引用也要尝试在个人定义中查找。 */
 export function collectSchemeRefs(schemes, { includePresets = true } = {}) {
   const skillIds = new Set()
-  const groupIds = new Set()
+  const customSkillIds = new Set()
+  const presetSkillIds = new Set()
   function add(ids, value) {
     const id = skillReferenceId(value)
     if (id) ids.add(id)
@@ -305,6 +306,8 @@ export function collectSchemeRefs(schemes, { includePresets = true } = {}) {
     for (const slot of referenceSlots(entry)) {
       for (const item of array(slot?.prepared)) {
         if (includePresets || item?.skillSource !== 'preset') add(skillIds, item?.skillId)
+        if (item?.skillSource === 'custom') add(customSkillIds, item.skillId)
+        if (item?.skillSource === 'preset') add(presetSkillIds, item.skillId)
       }
     }
     for (const gain of array(entry?.panelState?.extraGains)) {
@@ -315,12 +318,31 @@ export function collectSchemeRefs(schemes, { includePresets = true } = {}) {
       }
     }
   }
-  return { skillIds, groupIds }
+  return { skillIds, customSkillIds, presetSkillIds }
+}
+
+/** 先按原编号检查明确的来源，再允许对自建招式改号。未标来源的旧引用保留原语义。 */
+export function skillReferenceSourceConflicts(refs, customSkills, presetIds = new Set()) {
+  const conflicts = []
+  const customIds = new Set(customSkills.map(skill => definitionId(skill.id)))
+  for (const id of refs.presetSkillIds) {
+    if (customIds.has(id) || refs.customSkillIds.has(id)) {
+      conflicts.push({ field: 'preset', id, reason: `招式 ${id} 来源冲突，不能用同号自建招式代替预设招式` })
+    }
+  }
+  for (const id of refs.customSkillIds) {
+    if (presetIds.has(id)) {
+      conflicts.push({ field: 'customSkills', id, reason: `招式 ${id} 来源冲突，不能用同号预设招式代替自建招式` })
+    }
+  }
+  return conflicts
 }
 
 /** 公开依赖只含普通准备项和额外增益目标。旧组和成员由只读追溯入口收集。 */
 export function referencedSchemeDependencies(pack, entry) {
-  const { skillIds } = collectSchemeRefs({ entry }, { includePresets: false })
-  const customSkills = array(pack?.customSkills).filter(skill => skillIds.has(definitionId(skill?.id)))
+  const refs = collectSchemeRefs({ entry }, { includePresets: false })
+  const customSkills = array(pack?.customSkills).filter(skill => refs.skillIds.has(definitionId(skill?.id)))
+  const [conflict] = skillReferenceSourceConflicts(refs, customSkills)
+  if (conflict) throw new Error(conflict.reason)
   return { customSkills, skillGroups: [] }
 }

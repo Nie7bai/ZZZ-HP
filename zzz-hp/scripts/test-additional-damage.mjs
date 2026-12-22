@@ -39,7 +39,7 @@ function eq(label, actual, expected, detail) {
 }
 
 function singlePrepared(skill) {
-  return { id: `prep-${skill.id}`, skillId: skill.id, skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }
+  return { id: `prep-${skill.id}`, skillId: skill.id, skillSource: skill.source, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }
 }
 function flowRow(preparedId, overrides = {}) {
   return { id: `flow-${preparedId}`, ownerAgentId: 'owner', preparedId, count: 1, staggerPhase: 'normal', critMode: 'expected', ...overrides }

@@ -33,7 +33,7 @@ function record(testId, label, condition, detail) {
 
 // —— 复用 test-additional-damage.mjs 的夹具函数（不加载执行原脚本） ——
 function singlePrepared(skill) {
-  return { id: `prep-${skill.id}`, skillId: skill.id, skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }
+  return { id: `prep-${skill.id}`, skillId: skill.id, skillSource: skill.source, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }
 }
 function flowRow(preparedId, overrides = {}) {
   return { id: `flow-${preparedId}`, ownerAgentId: 'owner', preparedId, count: 1, staggerPhase: 'normal', critMode: 'expected', ...overrides }
