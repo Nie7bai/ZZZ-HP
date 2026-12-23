@@ -105,6 +105,32 @@ export async function downloadOriginalArchive() {
   }
 }
 
+/** 仅供用户明确确认后调用。deleteDatabase 被阻塞时请求仍有效，不能当作失败重发。 */
+export async function clearConfirmedLegacyArchive({
+  factory = globalThis.indexedDB,
+  getLegacyItem = readKey,
+  removeLegacyItem = key => globalThis.localStorage.removeItem(key),
+  onBlocked,
+}: Pick<ArchiveOptions, 'factory' | 'getLegacyItem'> & {
+  removeLegacyItem?: (key: string) => void
+  onBlocked?: () => void
+} = {}) {
+  const keys = Object.values(CALCULATOR_LEGACY_STORAGE_KEYS)
+  const confirmed = keys.map(key => [key, getLegacyItem(key)] as const)
+  if (await databaseInfo(factory)) {
+    const request = factory.deleteDatabase(OLD_DATABASE)
+    request.onblocked = () => onBlocked?.()
+    await requestResult(request)
+  }
+  // 等待期间旧页面可能写入新内容，留给用户重新取回和确认。
+  for (const [key, value] of confirmed) {
+    if (value !== null && getLegacyItem(key) === value) removeLegacyItem(key)
+  }
+  if (await databaseInfo(factory) || keys.some(key => getLegacyItem(key) !== null)) {
+    throw new Error('仍有旧档残留，请关闭旧页面，核对备份后重试。')
+  }
+}
+
 function independentCatalog(values: unknown[]): { skills: Skill[]; omitted: number } {
   const skills = new Map<string,Skill>()
   const reserved = new Set<string>()
@@ -128,12 +154,13 @@ export async function checkCalculatorStorage({
 }: ArchiveOptions & { readPresetSkills: () => Promise<Skill[]> }) {
   const copied = await storage.importedSkillCatalog()
   let notice = ''
+  let legacySource = ''
   try {
     const db = await databaseInfo(factory)
     const keys = Object.values(CALCULATOR_LEGACY_STORAGE_KEYS).filter(key => getLegacyItem(key) !== null)
     if (db || keys.length) {
-      const position = [db && (OLD_DATABASE + ' v' + db.version),...keys].filter(Boolean).join('、')
-      notice = `旧档（${position}）${INCOMPATIBLE_SCHEME}。在方案库的「更多」中可取回原件。`
+      legacySource = [db && (OLD_DATABASE + ' v' + db.version), ...keys].filter(Boolean).join('、')
+      notice = `旧档${INCOMPATIBLE_SCHEME}。在「方案库 → 更多」中可取回旧版原件。`
     }
     if (!copied && (db || keys.length)) {
       const saved = db ? await readOriginalStores(factory, ['customSkills']) : null
@@ -149,5 +176,5 @@ export async function checkCalculatorStorage({
   } catch (err) {
     notice = '旧档读取未完成，原件仍在原位置。' + String(err) + '。请在方案库取回原件或刷新重试。'
   }
-  return { status: 'ready' as const, notice }
+  return { status: 'ready' as const, notice, legacySource }
 }

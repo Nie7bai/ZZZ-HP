@@ -425,6 +425,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   const localArchiveError = ref('')
   const localArchiveUpgradeBlocked = ref(false)
   const localArchiveNotice = ref('')
+  const legacyArchiveSource = ref('')
   // 预设和个人库可按任意顺序到达。合并前与已落盘数据使用同一套判断。
   const presets = computed(() => schemePresetIndex(presetSkills.value, presetSkillGroups.value))
   const conflicts = computed(() => {
@@ -511,7 +512,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
   }
 
   /**
-   * 首次进入损伤页时探测个人存档：已完成迁移时只读 IndexedDB，不再访问旧 localStorage 键。
+   * 进入计算页时核对旧档位置。独立招式只补入一次，旧档提示仍按实际存在情况显示。
    * 并发调用复用同一个任务；重试或确认会推进 generation，旧任务的结果不再落回状态。
    */
   async function initializeLocalArchive(force = false): Promise<void> {
@@ -521,6 +522,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     localArchiveStatus.value = 'checking'
     localArchiveError.value = ''
     localArchiveNotice.value = ''
+    legacyArchiveSource.value = ''
     const unsubscribe = getDefaultCalculatorStorage().subscribeUpgradeBlocked((blocked) => {
       if (generation === localArchiveGeneration) localArchiveUpgradeBlocked.value = blocked
     })
@@ -535,6 +537,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
         })
         if (generation !== localArchiveGeneration) return
         localArchiveNotice.value = result.notice
+        legacyArchiveSource.value = result.legacySource
         const catalog = await readCustomCatalogFromIndexedDb()
         if (generation !== localArchiveGeneration) return
         applyCustomCatalog(catalog)
@@ -1098,6 +1101,7 @@ export const useCalculatorBuffStore = defineStore('calculatorBuffs', () => {
     localArchiveConflict,
     localArchiveError,
     localArchiveNotice,
+    legacyArchiveSource,
     initializeLocalArchive,
     retryLocalArchive,
     loading,

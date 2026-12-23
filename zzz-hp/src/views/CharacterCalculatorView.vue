@@ -5,6 +5,7 @@ import { storeToRefs } from 'pinia'
 import BuffEffectBlocksDisplay from '@/components/calculator/BuffEffectBlocksDisplay.vue'
 import CalculatorAvatar from '@/components/calculator/CalculatorAvatar.vue'
 import DamageCalcPage from '@/components/calculator/DamageCalcPage.vue'
+import LegacyArchiveNotice from '@/components/calculator/LegacyArchiveNotice.vue'
 import { DAMAGE_CALC_SECTIONS, type DamageCalcSectionId } from '@/constants/damageCalcNav'
 import {
   CHARACTER_CALC_PAGES,
@@ -51,6 +52,7 @@ const {
   localArchiveConflict,
   localArchiveError,
   localArchiveNotice,
+  legacyArchiveSource,
 } = storeToRefs(calculatorBuffStore)
 
 onMounted(() => {
@@ -426,7 +428,14 @@ const filteredDriveDiscDocs = computed(() =>
       <p v-if="activePage === 'damage' && localArchiveConflict" class="load-error" role="alert">
         {{ localArchiveConflict }}。这些编号已停用，引用它们的流程伤害不完整。请导出方案备份，核对并修正冲突编号及引用。
       </p>
-      <p v-if="localArchiveReady && localArchiveNotice" class="load-hint" role="status">{{ localArchiveNotice }}</p>
+      <LegacyArchiveNotice
+        v-if="localArchiveReady && localArchiveNotice"
+        v-show="activePage === 'damage'"
+        class="load-hint"
+        :notice="localArchiveNotice"
+        :source="legacyArchiveSource"
+        @cleared="localArchiveNotice = ''; legacyArchiveSource = ''"
+      />
       <p v-if="error" class="load-error">{{ error }}</p>
       <p v-else-if="loading || !loaded" class="load-hint">正在从数据库加载计算器数据...</p>
       <template v-else>
