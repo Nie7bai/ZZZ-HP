@@ -106,8 +106,9 @@ async function requestOriginalArchive() {
   packBusy.value = true
   try {
     await downloadOriginalArchive()
+    reportAction('旧档原件已生成，请查看浏览器下载记录。')
   } catch (err) {
-    reportAction('无法取回旧档：' + String(err))
+    reportAction('无法取回旧档：' + (err instanceof Error ? err.message : String(err)))
   } finally { packBusy.value = false }
 }
 

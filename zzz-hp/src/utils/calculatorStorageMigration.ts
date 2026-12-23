@@ -50,16 +50,38 @@ async function readOriginalStores(factory: IDBFactory, selected?: string[]) {
   } finally { db.close() }
 }
 
-function assertJsonValue(value: unknown, path: string, stack = new Set<object>()) {
-  if (value === null || typeof value === 'boolean' || typeof value === 'string' ||
-    (typeof value === 'number' && Number.isFinite(value) && !Object.is(value,-0))) return
-  if (typeof value !== 'object' || stack.has(value) ||
-      (Array.isArray(value) ? Object.keys(value).length !== value.length : Object.getPrototypeOf(value) !== Object.prototype)) {
-    throw new Error(path + ' 无法无损导出，请保留原始浏览器资料')
+function serializeOriginalArchive(payload: object) {
+  // IndexedDB 保留显式 undefined，JSON 会省略对象键或把数组项改成 null。
+  const undefinedPaths: string[][] = []
+  const path: string[] = []
+  const ancestors = new Set<object>()
+  function unsupported(): never {
+    throw new Error('旧档中有无法无损导出的值，请保留浏览器数据（' + path.join('.') + '）')
   }
-  stack.add(value)
-  for (const [key, item] of Object.entries(value)) assertJsonValue(item, path + '.' + key, stack)
-  stack.delete(value)
+  function inspect(value: unknown) {
+    if (value === undefined) {
+      undefinedPaths.push([...path])
+      return
+    }
+    if (value === null || typeof value === 'boolean' || typeof value === 'string' ||
+      (typeof value === 'number' && Number.isFinite(value) && !Object.is(value, -0))) return
+    if (typeof value !== 'object' || ancestors.has(value)) unsupported()
+    const entries = Object.entries(value)
+    if (Array.isArray(value)) {
+      // JSON 只保留连续数组下标，空位和其他自有字段都不能无损写出。
+      if (entries.length !== value.length || entries.some(([key], index) => key !== String(index))) unsupported()
+    } else if (Object.getPrototypeOf(value) !== Object.prototype) unsupported()
+    ancestors.add(value)
+    for (const [key, item] of entries) {
+      path.push(key)
+      inspect(item)
+      path.pop()
+    }
+    ancestors.delete(value)
+  }
+  inspect(payload)
+  if (!undefinedPaths.length) return JSON.stringify(payload)
+  return JSON.stringify({ ...payload, undefinedPaths }, (_key, value) => value === undefined ? null : value)
 }
 
 export async function exportOriginalArchive({ factory = globalThis.indexedDB, getLegacyItem = readKey }: ArchiveOptions = {}) {
@@ -67,9 +89,7 @@ export async function exportOriginalArchive({ factory = globalThis.indexedDB, ge
   const localStorage = Object.fromEntries(keys.map(key => [key, getLegacyItem(key)]))
   const database = await databaseInfo(factory) ? await readOriginalStores(factory) : null
   if (!database && Object.values(localStorage).every(value => value === null)) throw new Error('未找到旧版原件，请核对站点和浏览器配置')
-  const payload = { type:'zzz-hp-scheme-recovery', source: OLD_DATABASE, localStorage, database }
-  assertJsonValue(payload, OLD_DATABASE)
-  return JSON.stringify(payload)
+  return serializeOriginalArchive({ type: 'zzz-hp-scheme-recovery', source: OLD_DATABASE, localStorage, database })
 }
 
 export async function downloadOriginalArchive() {

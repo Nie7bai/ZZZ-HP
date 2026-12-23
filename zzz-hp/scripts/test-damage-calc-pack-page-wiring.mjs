@@ -111,7 +111,8 @@ try {
   const newer = await requestResult(factory.open(databaseName, version + 1))
   newer.close()
   const openLegacy = factory.open('zzz-hp-calculator-storage', 7)
-  openLegacy.onupgradeneeded = () => openLegacy.result.createObjectStore('schemes').put({ original: 7 }, 'old')
+  const legacyRecord = { entry: { slots: [{ prepared: [{ memberAgents: undefined }] }] } }
+  openLegacy.onupgradeneeded = () => openLegacy.result.createObjectStore('schemes').put(legacyRecord, 'old')
   const legacy = await requestResult(openLegacy)
   legacy.close()
   const originals = Object.fromEntries(Object.values(CALCULATOR_LEGACY_STORAGE_KEYS).map(key => [key, '{原文-' + key]))
@@ -128,7 +129,12 @@ try {
   assert.equal(originalArchiveError.value, '')
   const recovered = JSON.parse(await download.text())
   assert.deepEqual(recovered.localStorage, originals)
-  assert.deepEqual(recovered.database, { version: 7, stores: { schemes: { keys: ['old'], values: [{ original: 7 }] } } })
+  assert.deepEqual(recovered.undefinedPaths, [
+    ['database', 'stores', 'schemes', 'values', '0', 'entry', 'slots', '0', 'prepared', '0', 'memberAgents'],
+  ])
+  assert.deepEqual(recovered.database, { version: 7, stores: { schemes: {
+    keys: ['old'], values: [{ entry: { slots: [{ prepared: [{ memberAgents: null }] }] } }],
+  } } })
   check('新版库打开失败后，备用入口仍能原样下载五个旧键和旧库记录', recovered.type === 'zzz-hp-scheme-recovery')
 
   globalThis.fetch = async () => Response.json({ schemes: [] })
@@ -155,6 +161,11 @@ try {
   await view.settle()
   const retrieve = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '取回旧版原件')
   check('目录快照缺失时仍可取回旧版原件', retrieve && !retrieve.disabled)
+  download = undefined
+  retrieve.click()
+  for (let retry = 0; retry < 30 && !download; retry++) await view.settle()
+  assert.deepEqual(JSON.parse(await download.text()), recovered)
+  check('方案库与备用入口取回相同原件并提示下载', document.querySelector('.scheme-header-message')?.textContent.includes('下载'))
   const reading = selectFile('读取中')
   library.closeModal()
   await library.openModal()

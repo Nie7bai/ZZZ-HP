@@ -37,6 +37,7 @@ for(const version of [6,3,7])await check('只读旧库 '+version, async()=>{
   assert.equal(inPlace.status, 'ready')
   assert.ok(inPlace.notice.includes(legacy+' v'+version))
   const saved = JSON.parse(await archive.exportOriginalArchive(options))
+  assert.equal(Object.hasOwn(saved, 'undefinedPaths'), false)
   assert.deepEqual(saved.database.stores.schemes, {keys:['s'],values:[{id:'s',entry,revision:9}]})
   assert.deepEqual(saved.database.stores.customSkills.values,[custom])
   assert.deepEqual((await storage.readFullSnapshot()).customSkills,[])
@@ -50,6 +51,73 @@ for(const version of [6,3,7])await check('只读旧库 '+version, async()=>{
   assert.deepEqual(record,{id:'s',entry,revision:9})
   assert.deepEqual(await request(reopened.transaction('customSkills').objectStore('customSkills').getAll()),[custom])
   reopened.close()
+})
+await check('旧库普通出招含显式未设置的组字段，仍可完整取回且不改动两代存档', async () => {
+  const factory = new IDBFactory()
+  const opening = factory.open(legacy, 7)
+  opening.onupgradeneeded = () => {
+    opening.result.createObjectStore('schemes', { keyPath: 'id' })
+    opening.result.createObjectStore('draft', { keyPath: 'part' })
+  }
+  const db = await request(opening)
+  // 旧版 rewritePrepared 和 rewriteFlow 即使没有组信息也会写出这些自有属性。
+  const prepared = { ...slots[0].prepared[0], skillGroupId: null, memberAgents: undefined }
+  const old = { id: 'a', entry: { ...entry, slots: [{
+    prepared: [prepared], flow: [{ ...row, memberOverrides: undefined }],
+  }] } }
+  const healthy = { id: 'b', entry }
+  const draft = { part: 'body', body: { 'x.y': [undefined, null, 'undefined', 0, false] } }
+  const tx = db.transaction(['schemes', 'draft'], 'readwrite')
+  tx.objectStore('schemes').put(old)
+  tx.objectStore('schemes').put(healthy)
+  tx.objectStore('draft').put(draft)
+  await new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error) })
+  const storage = createCalculatorStorage({ factory })
+  const before = await storage.readFullSnapshot()
+  const options = { factory, getLegacyItem: key => key === archive.CALCULATOR_LEGACY_STORAGE_KEYS.workingDraft ? '{原文' : null }
+  const json = await archive.exportOriginalArchive(options)
+  const file = JSON.parse(json)
+  assert.equal(file.localStorage[archive.CALCULATOR_LEGACY_STORAGE_KEYS.workingDraft], '{原文')
+  assert.equal(file.undefinedPaths.length, 3)
+  for (const path of file.undefinedPaths) {
+    const parent = path.slice(0, -1).reduce((obj, key) => obj[key], file)
+    assert.equal(parent[path.at(-1)], null)
+    parent[path.at(-1)] = undefined
+  }
+  assert.deepEqual(file.database.stores.schemes, { keys: ['a', 'b'], values: [old, healthy] })
+  assert.deepEqual(file.database.stores.draft.values, [draft])
+  const refused = await importDamageCalcHistoryIntoStorage(json, { storage, mode: 'replace' })
+  assert.match(refused.errors.join(), /不兼容/)
+  assert.deepEqual(await storage.readFullSnapshot(), before)
+  storage.close()
+  db.close()
+  assert.equal(await archive.exportOriginalArchive(options), json)
+  const reopened = await request(factory.open(legacy))
+  assert.equal(reopened.version, 7)
+  assert.deepEqual(await request(reopened.transaction('schemes').objectStore('schemes').getAll()), [old, healthy])
+  assert.deepEqual(await request(reopened.transaction('draft').objectStore('draft').getAll()), [draft])
+  reopened.close()
+})
+await check('无法表示的类型仍须拒绝，不能将日期悄悄变为字符串', async () => {
+  const factory = new IDBFactory()
+  const opening = factory.open(legacy, 7)
+  const original = { unset: undefined, date: new Date(0) }
+  opening.onupgradeneeded = () => opening.result.createObjectStore('schemes').put(original, 's')
+  const db = await request(opening)
+  await assert.rejects(archive.exportOriginalArchive({ factory, getLegacyItem: () => null }), /schemes\.values\.0\.date/)
+  assert.deepEqual(await request(db.transaction('schemes').objectStore('schemes').get('s')), original)
+  db.close()
+})
+await check('带额外字段的稀疏数组不能伪装为可无损取回的数组', async () => {
+  const factory = new IDBFactory()
+  const opening = factory.open(legacy, 7)
+  const items = new Array(1)
+  items.note = undefined
+  opening.onupgradeneeded = () => opening.result.createObjectStore('draft').put(items, 'items')
+  const db = await request(opening)
+  await assert.rejects(archive.exportOriginalArchive({ factory, getLegacyItem: () => null }), /draft\.values\.0/)
+  assert.deepEqual(await request(db.transaction('draft').objectStore('draft').get('items')), items)
+  db.close()
 })
 await check('旧键不转存',async()=>{
   const factory=new IDBFactory()
