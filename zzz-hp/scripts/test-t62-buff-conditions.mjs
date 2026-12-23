@@ -7,13 +7,18 @@ import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.
 import { buildOptimalEvalContext, evaluateAffixCounts } from '../src/utils/optimalAffixAlloc.ts'
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { normalizeSelfTeamBuffs } from '../src/utils/calculatorUi.ts'
+import { effectInstanceId } from '../src/utils/buffEffect.ts'
 
 const { agents, skills, wengines } = JSON.parse(readFileSync(BUFFS_JSON, 'utf8'))
 const ex = 'sk-yanagi-disorder-mv0l7pqa'
 const ultimate = 'sk-yanagi-disorder-mv0l80ea'
 const agent = id => agents.find(a => a.id === id)
 const polarStat = 'custom:disorderSkillCorrectionBonus'
-const grenadeId = 'agent-0-6::blk-ms4oag6c-pzzlxs::grace-6-full-energy-grenade'
+function mindscapeEffect(agentId, rank, id) {
+  const block = agent(agentId).mindscapeBuffs[rank].effectBlocks.find(b => b.effects.some(e => e.id === id))
+  return effectInstanceId(`agent-0-${rank}`, block.id, block.effects.find(e => e.id === id), 'owner')
+}
+const grenadeId = mindscapeEffect('grace', 6, 'grace-6-full-energy-grenade')
 const grenadeOn = {
   team: { enabledIds: {}, stacksByEffectId: {} },
   bySlot: { 0: { enabledIds: { [grenadeId]: true }, stacksByEffectId: {}, manualTouchedIds: { [grenadeId]: true } } },
@@ -55,8 +60,8 @@ function calculate(skillId, rank, { power = 'owner', factor = 100, row, selectio
   return detail
 }
 
-const first = 'agent-0-2::blk-ms4qhaez-8sfxa3::eff-ms4qkjzo-r424yz'
-const last = 'agent-0-6::blk-ms4qn0z7-6fc8g6::eff-ms4qob0d-mk1bgo'
+const first = mindscapeEffect('yanagi', 2, 'eff-ms4qkjzo-r424yz')
+const last = mindscapeEffect('yanagi', 6, 'eff-ms4qob0d-mk1bgo')
 for (const power of ['owner', 'power']) {
   for (const [rank, expected] of [[0, [15]], [1, [15]], [2, [20, 35, 50]], [5, [20, 35, 50]], [6, [20, 35, 50, 65, 80]]]) {
     for (const [count, percent] of expected.entries()) {

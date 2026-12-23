@@ -75,6 +75,8 @@ import {
 } from '@/utils/panelViewPolicy'
 import { mergeIntrinsicMultipliersOverrides, normalizeIntrinsicMultipliers } from '@/utils/skillIntrinsicMultipliers'
 import { isEffectEnabled } from '@/utils/buffEffect'
+import { resolveRowBeneficiarySlots } from '@/utils/flowBuffTable'
+import { recipientSlot } from '@/utils/singleBuffRecipient'
 import {
   collectAllBuffEffects,
   computeFinalPanel,
@@ -86,6 +88,7 @@ import {
   type MultiSlotBuffSelection,
   type PanelCalcContext,
   type ConvertResolveInputs,
+  bindPanelBuffSelections,
   resolvePanelBuffSelectionForSlot,
   buildPanelSourceValuesBySlotMap,
   collectEventCandidateEffects,
@@ -1139,7 +1142,7 @@ export function resolveEventBuffPreviewInputs(
       ...base,
       contextKind: 'unavailable',
       configurationOnly: true,
-      configurationParameters: resolveContextConfigurationParameters(ctx, context, slotIndex),
+      ...resolveContextConfigurationParameters(ctx, context, hit),
     }
   }
 
@@ -1150,18 +1153,13 @@ export function resolveEventBuffPreviewInputs(
     if (summary.amount != null) effectAmounts[effectId] = summary.amount
     else if (summary.state === 'inactive') effectAmounts[effectId] = 0
   }
-  // 未进入本次求值视图的候选（未启用/未匹配且没有记录）沿用既有「非生效显示位」= 0
-  const candidates = collectEventCandidateEffects(context)
-  for (const item of [...candidates.items, ...candidates.excluded.map(entry => entry.item)]) {
-    effectAmounts[item.effect.id] ??= 0
-  }
   return {
     ...base,
     contextKind: 'event',
     configurationOnly: false,
     effectAmounts,
     effectSummaries,
-    configurationParameters: resolveContextConfigurationParameters(ctx, context, slotIndex),
+    ...resolveContextConfigurationParameters(ctx, context, hit, effectSummaries),
   }
 }
 
@@ -1180,20 +1178,28 @@ export function resolveConfigurationParameters(
     mainExternal,
     hit,
     slotIndex,
+    true,
   )
-  return resolveContextConfigurationParameters(ctx, context, slotIndex)
+  return resolveContextConfigurationParameters(ctx, context, hit).configurationParameters
 }
 
-/** 目录候选与生效状态分离；查询禁用条目不重启来源，合并表覆盖所有受益槽位。 */
+/** 事件只取本次出招的受益者。全局配置保留各槽自己的视角。禁用效果仍可读取参数。 */
 export function resolveContextConfigurationParameters(
   ctx: OptimalEvalContext,
   query: PanelCalcContext,
-  slotIndex: number,
-): Record<string, ResolvedEffectParameters> {
-  const contexts = new Map<number, PanelCalcContext>([[slotIndex, query]])
-  function forSlot(index: number) {
-    let context = contexts.get(index)
-    if (!context) {
+  hit?: ResolvedHit,
+  summaries?: Record<string, EventEffectSummary>,
+) {
+  const { teamSlots } = query
+  const slots = hit
+    ? resolveRowBeneficiarySlots({ hits: [hit], teamSlots }).get(hit.id) ?? []
+    : teamSlots.map((_, index) => index)
+  const configurationBySlot: Record<number, Record<string, ResolvedEffectParameters>> = {}
+  const candidatesByEffect = new Map<string, { slot: number; enabled: boolean; params: ResolvedEffectParameters }[]>()
+  for (const index of slots) {
+    if (!teamSlots[index]?.agentId) continue
+    let context = query
+    if (index !== query.mainSlotIndex) {
       const main = query.mainExternalPanel ?? ctx.panelContext.slotExternalPanels![ctx.panelContext.mainSlotIndex]!
       const external = resolveExternalForAgent(ctx, ctx.panelContext.teamSlots[index]?.agentId ?? '', index, main)
       context = buildPanelContextForSlot(ctx, index, external, main, {
@@ -1204,22 +1210,37 @@ export function resolveContextConfigurationParameters(
         deferSourceValues: true,
       })
       if (!query.skillContext?.generic) context.panelSourceValuesBySlot = query.panelSourceValuesBySlot
-      contexts.set(index, context)
     }
-    return context
-  }
-  const parameters: Record<string, ResolvedEffectParameters> = {}
-  for (let index = 0; index < ctx.panelContext.teamSlots.length; index++) {
-    if (!ctx.panelContext.teamSlots[index]?.agentId) continue
-    const context = forSlot(index)
+    const byEffect: Record<string, ResolvedEffectParameters> = {}
+    configurationBySlot[index] = byEffect
     const candidates = collectEventCandidateEffects(context)
     for (const item of [...candidates.items, ...candidates.excluded.map(entry => entry.item)]) {
-      const beneficiary = item.applicableSlots?.length === 1 ? item.applicableSlots[0]! : slotIndex
-      if (index !== beneficiary) continue
-      parameters[item.effect.id] = resolveCollectedEffectParameters(item, forSlot(beneficiary))
+      const { effect } = item
+      if (hit && effect.applyTarget === 'single' &&
+          recipientSlot(effect, context.buffSelection, teamSlots, item.providerSlot) !== index) continue
+      const params = resolveCollectedEffectParameters(item, context)
+      byEffect[effect.id] = params
+      const group = candidatesByEffect.get(effect.id) ?? []
+      group.push({ slot: index, enabled: isEffectEnabled(effect, context.buffSelection), params })
+      candidatesByEffect.set(effect.id, group)
     }
   }
-  return parameters
+  const configurationParameters: Record<string, ResolvedEffectParameters> = {}
+  for (const [id, candidates] of candidatesByEffect) {
+    const recipients = summaries?.[id]?.recipients
+    // 行级层数覆盖所有受益槽，不能用某一个实际贡献槽代替共同值。只读转模按实际采用的来源展示。
+    const preferredRecipients = candidates.filter(({ slot, params }) => hit
+      ? params.convertBase && recipients?.some(recipient => recipient.slotIndex === slot)
+      : slot === query.mainSlotIndex)
+    const enabled = candidates.filter(candidate => candidate.enabled)
+    const choices = preferredRecipients.length ? preferredRecipients : enabled.length ? enabled : candidates
+    const first = choices[0]!.params
+    if (choices.every(({ params }) => params.stacks === first.stacks && params.amount === first.amount &&
+      params.convertBase?.value === first.convertBase?.value && params.convertBase?.source === first.convertBase?.source)) {
+      configurationParameters[id] = first
+    }
+  }
+  return { configurationParameters, configurationBySlot }
 }
 
 
@@ -2459,7 +2480,8 @@ function computeAffixEvalContextSignature(ctx: OptimalEvalContext, fingerprints:
     JSON.stringify(ctx.extraGains ?? []),
     JSON.stringify(ctx.panelContext.activeSlotPanels ?? {}),
     events,
-    JSON.stringify(ctx.panelContext.resolvedSlotBuffSelections ?? null),
+    JSON.stringify(ctx.panelContext.boundBuffSelections?.bySlot ?? null),
+    JSON.stringify(ctx.panelContext.slotExternalPanels ?? null),
     ctx.triggerAnomalyAgentId ?? '',
     /**
      * 队伍级数据必须入签名。
@@ -3629,12 +3651,6 @@ export function buildOptimalEvalContext(input: {
       ? fillPanelStatsDefaults(mainSavedPanel)
       : null
 
-  const resolvedSlotBuffSelections = input.slotBuffSelections
-    ? Object.fromEntries(input.teamSlots.flatMap((slot, index) => slot.agentId
-        ? [[index, resolvePanelBuffSelectionForSlot({ ...input, masterDataVersion }, index)]]
-        : []))
-    : undefined
-
   return {
     isMb: input.isMb,
     isFengYu: Boolean(input.isFengYu),
@@ -3652,7 +3668,7 @@ export function buildOptimalEvalContext(input: {
     },
     driveDiscMainStats: input.driveDiscMainStats,
     driveDiscs: input.driveDiscs,
-    panelContext: {
+    panelContext: bindPanelBuffSelections({
       masterDataVersion,
       teamSlots: input.teamSlots,
       agents: input.agents,
@@ -3663,9 +3679,8 @@ export function buildOptimalEvalContext(input: {
       liveExternalSlotIndex: input.mainSlotIndex,
       driveDiscs: input.driveDiscs,
       skillContext: input.skillContext,
-      buffSelection: resolvedSlotBuffSelections ? resolvedSlotBuffSelections[input.mainSlotIndex] : input.buffSelection,
+      buffSelection: input.buffSelection,
       slotBuffSelections: input.slotBuffSelections,
-      resolvedSlotBuffSelections,
       activeSlotPanels: input.activeSlotPanels,
       skillTalentLevelsByAgent: input.skillTalentLevelsByAgent,
       slotExternalPanels:
@@ -3690,7 +3705,7 @@ export function buildOptimalEvalContext(input: {
                   overrideAffix:
                     index === input.mainSlotIndex
                       ? {
-                          // 词条数来自「词条导入」那份来源记录（老方案经 v4 迁移后同在一处）
+                          // 词条数来自「词条导入」的来源记录
                           affixCounts: {
                             ...createEmptyAffixCounts(),
                             ...input.mainAffixCounts,
@@ -3705,7 +3720,7 @@ export function buildOptimalEvalContext(input: {
         ),
       environmentBuffs: input.environmentBuffs,
       extraGains: input.extraGains,
-    },
+    }),
     enemyInput: input.enemyInput,
     mainAgentElement: mainAgent?.element ?? '',
     mainAgentId: mainAgent?.id ?? '',

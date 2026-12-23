@@ -1,10 +1,11 @@
 import type { AgentPanelSources } from '@/types/damageCalcHistory'
 import { normalizeBlankAffixCounts, resolveActivePanelSourceKind } from './agentPanelSources'
-import { computeExternalPanelFromAffixes, firstPanelDifference, hasAvailableAffixEquipment, matchesLegacyAffixPanel } from './affixPanelCalc'
+import { computeExternalPanelFromAffixes, firstPanelDifference, hasAvailableAffixEquipment, matchesRoundedAffixPanel } from './affixPanelCalc'
 import { formatCalcDecimal } from './calcNumberFormat'
 import { AGENT_ELEMENTS, type AgentElement } from '@/constants/agentElements'
 import { resolveEventElement } from './resolvedHit'
 import { hypotheticalDiscBuild, withoutDiscSubs } from './driveDiscBuild'
+import { bindPanelBuffSelections } from './panelBuffCalc'
 import type { AffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import { flowObjectiveValue, type RateFlows } from './affixFlowObjective'
 import { recoverAffixBudget } from './affixRecovery'
@@ -57,7 +58,7 @@ export function theoryContext(ctx: OptimalEvalContext, pair: Pair): OptimalEvalC
   return {
     ...ctx, mainBaseExternalPanel: null, driveDiscSelection: pair,
     driveDiscMainStats: { slot4MainStat: '', slot5MainStat: '', slot6MainStat: '' },
-    panelContext: { ...panel, teamSlots },
+    panelContext: bindPanelBuffSelections({ ...panel, teamSlots }),
   }
 }
 
@@ -69,7 +70,7 @@ export function withTheoryMains(ctx: OptimalEvalContext, rolls: Record<string, n
   const teamSlots = panel.teamSlots.map((slot, index) =>
     index === panel.mainSlotIndex ? { ...slot, usesImportedPanel: false, discBuild } : slot)
   return isolateAffixCandidate({
-    ...ctx, panelContext: { ...panel, teamSlots },
+    ...ctx, panelContext: bindPanelBuffSelections({ ...panel, teamSlots }),
     driveDiscSelection: { ...ctx.driveDiscSelection, discBuild },
     driveDiscMainStats: {
       slot4MainStat: DRIVE_DISC_SLOT_4_OPTIONS.find(o => rolls['main:slot4:' + o.id])?.id ?? '',
@@ -113,8 +114,7 @@ export function loadoutProblem(
   const input = { ...ctx, affixCounts: counts }
   const original = computeExternalPanelFromAffixes(input)
   const diff = firstPanelDifference(original, base)
-  // 独立对比也可能直接读入尚未在计算器页面打开过的旧方案。
-  if (diff && matchesLegacyAffixPanel(input, base)) return ''
+  if (diff && matchesRoundedAffixPanel(input, base)) return ''
   const show = (value: number | null) => value == null ? '未知' : formatCalcDecimal(value)
   return diff ? '当前配装与已保存面板不一致，' + label(diff) + '按配装为 ' + show(original[diff]) + '，已保存为 ' + show(base[diff]) + '。请核对装备并重新确认词条导入。' : ''
 }
@@ -159,7 +159,9 @@ export async function solveReallocation(input: TheoryOptions, options: AffixOpti
   const discBuild = withoutDiscSubs(original.driveDiscSelection.discBuild)
   const ctx = isolateAffixCandidate({ ...original, mainBaseExternalPanel: null,
     driveDiscSelection: { ...original.driveDiscSelection, discBuild },
-    panelContext: { ...panel, teamSlots: panel.teamSlots.map((s,i) => i === panel.mainSlotIndex ? { ...s, usesImportedPanel: false, discBuild } : s) },
+    panelContext: bindPanelBuffSelections({
+      ...panel, teamSlots: panel.teamSlots.map((s,i) => i === panel.mainSlotIndex ? { ...s, usesImportedPanel: false, discBuild } : s),
+    }),
   })
   const allocation = await solveOptimalAffixAllocationAsync({ ...input, ctx, entries,
     maxTotalRolls: availableRolls, attributeBaseline: baseline }, options)
@@ -339,10 +341,10 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     const values = rollsToEvalInput([...deltaEntries, ...selected(pair)], rolls, createEmptyAffixCounts())
     return { rolls, values }
   }
-  const score = (pair: Pair, source: Rolls, resolveMains = withTheoryMains) => {
+  const score = (pair: Pair, source: Rolls, resolveMains = withTheoryMains, base = contextFor(pair)) => {
     const { rolls, values } = valuesFor(pair, source)
     const { value: actual, cacheHit } = evaluateAffixCountsWithCacheInfo(
-      resolveMains(contextFor(pair), rolls),
+      resolveMains(base, rolls),
       values.counts, values.panelDeltas, values.valuePerCount, values.extraGains,
     )
     const flowScore = input.rateFlows?.(actual)
@@ -423,9 +425,10 @@ export async function solveTheoryLoadout(input: TheoryOptions, options: AffixOpt
     searchStats.screened = searchStats.enumerated - count
     for (const { pair, candidates } of batches) {
       const resolveMains = mainStatsForPair()
+      const base = contextFor(pair)
       for (const row of candidates) {
         check()
-        const rated = score(pair, row, resolveMains)
+        const rated = score(pair, row, resolveMains, base)
         if (rated.comparison?.rows.some(rule => rule.unknown)) unknown = true
         if (!best || compareLoadouts(rated, best) < 0) best = { pair, ...rated }
         if (rated.cacheHit) cacheHits++

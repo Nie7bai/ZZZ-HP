@@ -214,7 +214,7 @@ for(const mode of ['ordinary','extra-slot','extra-team','environment']){
     f.context.panelContext.slotBuffSelections = selection
   }
   const a=source,b={...source,id:'b'}
-  const prepared=[{id:'pa',skillId:a.id},{id:'pb',skillId:b.id}]
+  const prepared=[{id:'pa',skillSource: 'custom', skillId:a.id},{id:'pb',skillSource: 'custom', skillId:b.id}]
   const flow=[row('a1','pa'),row('b1','pb'),row('a2','pa',{disabledEffectIds:[item.effect.id]}),
     {...row('g1','pa'),editorGroupId:'g'}, {...row('g2','pb'),editorGroupId:'g'}]
   const resolved=hits(f,[a,b],prepared,flow)

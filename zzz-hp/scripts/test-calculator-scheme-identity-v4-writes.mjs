@@ -1,3 +1,4 @@
+import { fixtureSlot, withFixtureCatalog } from './_seedCalculatorStorage.mjs'
 /**
  * 单元五专项：v4 方案身份写事务契约（真实 IndexedDB 事务）
  *
@@ -27,10 +28,6 @@ function check(name, ok, detail = '') {
   }
 }
 
-const STORE_SCHEMA = {
-  schemes: 'id', schemeList: 'id', schemeQuarantine: 'id', schemeQuarantineList: 'id',
-  directories: 'path', draft: 'part', meta: 'key', customSkills: 'id', customGroups: 'id',
-}
 
 const UUID_SEED = '11111111-1111-4111-8111-111111111111'
 const UUID_FRESH = '22222222-2222-4222-8222-222222222222'
@@ -48,7 +45,7 @@ function entry({ name, folder = '', body = 'body', savedAt = 1000, order = 0 }) 
     bangbooRefine: 1,
     panelCalcMode: 'optimal',
     panelState: { externalPanel: {}, enemyInput: { bossName: body } },
-    slots: [{ prepared: [], flow: [{ id: 'f1' }] }],
+    slots: [fixtureSlot('f1')],
     folder,
     order,
   }
@@ -59,7 +56,7 @@ function draft(loadedSchemeId, marker = 'draft') {
     savedAt: 1, loadedSchemeId, teamSlots: [], activeSlot: 0, selectedBangbooId: 'none',
     bangbooRefine: 1, panelCalcMode: 'optimal',
     panelState: { externalPanel: {}, enemyInput: { bossName: marker } },
-    slots: [{ prepared: [], flow: [{ id: marker }] }],
+    slots: [fixtureSlot(marker)],
   }
 }
 
@@ -77,27 +74,16 @@ function transactionDone(tx) {
   })
 }
 
-function openV3Database(factory, name) {
-  return new Promise((resolve, reject) => {
-    const request = factory.open(name, 3)
-    request.onupgradeneeded = () => {
-      const db = request.result
-      for (const [storeName, keyPath] of Object.entries(STORE_SCHEMA)) {
-        db.createObjectStore(storeName, { keyPath })
-      }
-      request.transaction.objectStore('directories').put({ path: '', createdAt: 0, order: 0, revision: 1 })
-      request.transaction.objectStore('directories').put({ path: '/d', createdAt: 0, order: 0, revision: 1 })
-      request.transaction.objectStore('directories').put({ path: '/e', createdAt: 0, order: 0, revision: 1 })
-      request.transaction.objectStore('directories').put({ path: '/r', createdAt: 0, order: 0, revision: 1 })
-    }
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
+async function initializeFolders(factory, databaseName) {
+  const storage = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
+  const put = ['d', 'e', 'r'].map((dir, order) => ({ path: '/' + dir, createdAt: 1, order }))
+  await storage.commitSchemeIdentityBatchV4({directories:{put},expected:await storage.readVersion()})
+  storage.close()
 }
 
 async function openRaw(factory, name) {
   return await new Promise((resolve, reject) => {
-    const request = factory.open(name, 7)
+    const request = factory.open(name)
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error)
   })
@@ -126,10 +112,9 @@ function rejectedWith(error, reason) {
   return error instanceof CalculatorV4WriteRejectedError && error.reason === reason
 }
 async function openV4Pair(factory, name) {
-  const v3 = await openV3Database(factory, name)
-  v3.close()
-  const a = createCalculatorStorage({ factory, databaseName: name })
-  const b = createCalculatorStorage({ factory, databaseName: name })
+  await initializeFolders(factory, name)
+  const a = withFixtureCatalog(createCalculatorStorage({ factory, databaseName: name }))
+  const b = withFixtureCatalog(createCalculatorStorage({ factory, databaseName: name }))
   await a.readVersion()
   await b.readVersion()
   return { a, b, raw: await openRaw(factory, name) }
@@ -364,6 +349,9 @@ console.log('单元五：v4 方案身份写事务')
     tx.objectStore('schemes').delete(schemeId)
     tx.objectStore('schemeList').delete(schemeId)
   })
+  check('草稿不受影响，但过期的招式目录不能保存方案',
+    /自建招式目录已变化/.test((await rejection(a.createSchemeV4({ entry: entry({ name: '旧目录', folder: '/d' }) }))).message))
+  withFixtureCatalog(a, undefined, (await a.readFullSnapshot()).customCatalogRevision)
   const replacement = await a.createSchemeV4({
     entry: entry({ name: '甲', folder: '/d', body: 'replacement' }),
     expectedFolderRevisions: [{ path: '/d', revision: (await a.readCatalogSnapshot()).folderRevisions['/d'] }],
@@ -518,14 +506,7 @@ console.log('单元五：v4 方案身份写事务')
       && (await a.readWorkingDraft()).revision === before.draftRevision)
   a.close(); raw.close()
 
-  const v3Name = databaseName('v3-compat')
-  const v3 = await openV3Database(factory, v3Name)
-  v3.close()
-  const compat = createCalculatorStorage({ factory, databaseName: v3Name })
-  const saved = await compat.createSchemeV4({ entry: entry({ name: '升级后', folder: '/d', body: 'v4' }) })
-  check('默认实例自动升级旧库并按 UUID 保存',
-    saved.entry.name === '升级后' && saved.schemeRevision === 1 && isLocalSchemeIdentityId(saved.entry.id))
-  compat.close()
+
 }
 
 console.log(`\n结果：${passed} 通过，${failed} 失败`)

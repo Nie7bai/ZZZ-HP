@@ -45,7 +45,7 @@ try {
     teamSlots: [{ agentId: 'a' }, { agentId: '' }, { agentId: '' }],
     agents: [{ id: 'a', name: '甲' }],
     slots: [
-      { prepared: [{ id: 'p', skillId: 's' }], flow: [{ id: 'f', preparedId: 'p', count: 1, staggerPhase: 'normal' }] },
+      { prepared: [{ id: 'p', skillSource: 'preset', skillId: 's' }], flow: [{ id: 'f', preparedId: 'p', count: 1, staggerPhase: 'normal' }] },
       { prepared: [], flow: [] }, { prepared: [], flow: [] },
     ],
     'onUpdate:slots': slots => { view.state.slots = slots },

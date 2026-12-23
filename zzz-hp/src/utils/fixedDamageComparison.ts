@@ -2,14 +2,14 @@ import { buildOptimalEvalContext } from './optimalAffixAlloc'
 import { loadoutProblem } from './theoryLoadout'
 import { isLegacyGroupPreparation, skillReferenceId } from '@shared/skillFlowArchive.js'
 import { restoreFifthElement } from './driveDiscBuild'
-import type { AgentPanelSources, FlowBuffOverride, SchemeSlot } from '@/types/damageCalcHistory'
+import type { AgentPanelSources, SchemeSlot } from '@/types/damageCalcHistory'
 import { normalizeAffixDriveDiscMainStats } from '@/types/calculatorPanel'
 import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
 import { isWengineProfessionMatch } from '@/utils/calculatorUi'
 import { AGENT_PANEL_SOURCE_LABELS, normalizeBlankAffixCounts, resolveActivePanelSourceKind } from '@/utils/agentPanelSources'
 import {
-  blockKeyOfCollected, buildDefaultBuffSelection, collectAllBuffEffects, createEmptyMultiSlotBuffSelection,
-  mergeDefaultBuffSelectionIntoMulti, resolvePanelBuffSelectionForSlot, syncTeamProfessionAutoEnabled,
+  buildDefaultBuffSelection, collectAllBuffEffects, createEmptyMultiSlotBuffSelection,
+  mergeDefaultBuffSelectionIntoMulti, syncTeamProfessionAutoEnabled,
 } from '@/utils/panelBuffCalc'
 import { snapshotCalculationInput } from '@/utils/reactiveUnwrap'
 import { type ResolveFlowOptions, buildGenericPanelSkillContext, checkResolvedFlow, resolveFlow } from '@/utils/resolvedHit'
@@ -120,28 +120,6 @@ export function prepareFixedDamageComparison(
   const offset = skillTalentLevelBoundsForRank(row.rank).min - skillTalentLevelBoundsForRank(slot.rank).min
   for (const key of SKILL_TALENT_LEVEL_KEYS) levels[key] = clampSkillTalentLevel(levels[key] + offset, row.rank)
   context.skillTalentLevelsByAgent = { ...context.skillTalentLevelsByAgent, [originalId]: levels }
-  const replacedWeaponEffects = new Set<string>()
-  const replacedWeaponBlocks = new Set<string>()
-  if (weaponChanged) {
-    context.teamSlots.forEach((member, index) => {
-      if (!member.agentId) return
-      for (const item of collectAllBuffEffects({ ...context, mainSlotIndex: index })) {
-        if (!item.sourceKey.startsWith(`wengine-${testSlotIndex}-`)) continue
-        replacedWeaponEffects.add(item.effect.id)
-        replacedWeaponBlocks.add(blockKeyOfCollected(item))
-      }
-    })
-    const selections = context.slotBuffSelections
-    if (selections) {
-      for (const state of [selections.team, ...Object.values(selections.bySlot)]) {
-        for (const id of replacedWeaponEffects) {
-          delete state.enabledIds[id]
-          delete state.stacksByEffectId[id]
-          if (state.manualTouchedIds) delete state.manualTouchedIds[id]
-        }
-      }
-    }
-  }
   Object.assign(slot, { rank: row.rank, wengineId: weaponId, wengineRefine: newRefine })
 
   // 固定配装和精炼对比始终从角色配置开始。精炼试算只优化测试角色。
@@ -179,7 +157,7 @@ export function prepareFixedDamageComparison(
       syncTeamProfessionAutoEnabled(selections, index, effects, context.teamSlots, context.agents)
     })
     context.slotBuffSelections = selections
-    context.buffSelection = resolvePanelBuffSelectionForSlot(context, context.mainSlotIndex)
+    context.buffSelection = null
   }
 
   const flowOptions = {
@@ -190,21 +168,6 @@ export function prepareFixedDamageComparison(
   const problem = checkResolvedFlow(flowOptions, resolved)
   if (problem) throw new Error(problem)
   const { hits } = resolved
-  if (replacedWeaponEffects.size > 0 || replacedWeaponBlocks.size > 0) {
-    for (const hit of hits) {
-      const override = hit.buffOverride
-      if (!override) continue
-      const removeReplacedValues = (entries: Record<string, number> | null | undefined) => entries
-        ? Object.fromEntries(Object.entries(entries).filter(([id]) => !replacedWeaponEffects.has(id))) : entries
-      // 实例 ID 含槽位而非装备 ID；不能把旧音擎的手填参数带到同 ID 的新音擎。
-      hit.buffOverride = {
-        ...override,
-        disabledBlockIds: override.disabledBlockIds?.filter(id => !replacedWeaponBlocks.has(id)) ?? override.disabledBlockIds,
-        disabledEffectIds: override.disabledEffectIds?.filter(id => !replacedWeaponEffects.has(id)) ?? override.disabledEffectIds,
-        stacksByEffectId: removeReplacedValues(override.stacksByEffectId),
-      } satisfies FlowBuffOverride
-    }
-  }
   const runtime = createBuffCalculationRuntime({
     contextInput: { ...context, hits }, externalPanelPolicy: 'configured', mainExternal, sourceExtraGains,
     staggerPhase: inputs.staggerPhase, globalDamageKind: inputs.globalDamageKind,

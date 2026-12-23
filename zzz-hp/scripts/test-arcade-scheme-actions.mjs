@@ -40,6 +40,7 @@ try {
       return success()
     },
     clearLoaded: async () => { calls.push(['clear']); return success() },
+    previewImport: async () => { throw new Error('街机版快捷操作不应启动导入') },
     loadScheme: success, importSchemePack: success, useSharedSchemePreset: success, retrySchemePack: success,
   }, pinia)
 

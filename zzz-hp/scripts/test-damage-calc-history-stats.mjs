@@ -26,9 +26,9 @@ check(
   schemeStats({
     teamSlots: [{ agentId: 'alice' }, { agentId: '' }, { agentId: 'carol' }],
     slots: [
-      { prepared: [], flow: [{ id: 'a' }, { id: 'b' }] },
+      { prepared: [], flow: [{ id: 'a', count: 1 }, { id: 'b', count: 1 }] },
       { prepared: [], flow: [] },
-      { prepared: [], flow: [{ id: 'c' }] },
+      { prepared: [], flow: [{ id: 'c', count: 1 }] },
     ],
   }),
   { charN: 2, skillN: 3 },
@@ -65,7 +65,7 @@ const importAndReadStats = async (entry) => {
   const importResult = await importPack(
     JSON.stringify({
       type: 'zzz-hp-schemes',
-      version: 3,
+      version: 6,
       exportedAt: Date.now(),
       dirs: {},
       schemes: { [entry.id]: entry },
@@ -118,7 +118,7 @@ check(
     id: 's:/partial-team',
     name: 'partial-team',
     savedAt: 2,
-    teamSlots: [null, { agentId: 'alice' }],
+    teamSlots: [{agentId:''}, { agentId: 'alice' }],
     slots: [],
   }),
   acceptedPartialStats,
@@ -134,7 +134,7 @@ const readBackPanel = async (entry) => {
   await importPack(
     JSON.stringify({
       type: 'zzz-hp-schemes',
-      version: 3,
+      version: 6,
       exportedAt: Date.now(),
       dirs: {},
       schemes: { [entry.id]: entry },

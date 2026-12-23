@@ -1,7 +1,6 @@
-import { convertPanelSource } from '@shared/convertSource.js'
 import {
   invalidFlowOption, isLegacyGroupPreparation, ordinaryFlowSlots, normalizeSlotSkillReferences,
-  normalizeFlowVariantArchive as readArchive, normalizeLegacyFlowSlots as readLegacySlots,
+  normalizeFlowVariantArchive as readArchive, normalizeSingleFlow as readSingleSlots,
 } from '@shared/skillFlowArchive.js'
 import type {
   SchemeFlowStorage,
@@ -17,9 +16,9 @@ const record = (value: unknown): value is Record<string, unknown> =>
   value != null && typeof value === 'object' && !Array.isArray(value)
 
 export const normalizeFlowVariantArchive = readArchive as (value: unknown) => SkillFlowVariantArchive
-export const normalizeLegacyFlowSlots = readLegacySlots as (slots: unknown) => SkillFlowVariantArchive
+export const normalizeSingleFlow = readSingleSlots as (slots: unknown) => SkillFlowVariantArchive
 
-/** 恢复与迁移共用。仅缺省时继承，显式清空的流程属于草稿。 */
+/** 恢复部分草稿。仅缺省时继承，显式清空的流程属于草稿。 */
 export function inheritMissingDraftFlows<T extends SchemeFlowStorage>(draft: T, scheme?: SchemeFlowStorage | null): T {
   if (!scheme || draft.slots !== undefined || draft.flowVariants !== undefined) return draft
   if (scheme.flowVariants !== undefined) return { ...draft, flowVariants: scheme.flowVariants }
@@ -27,16 +26,16 @@ export function inheritMissingDraftFlows<T extends SchemeFlowStorage>(draft: T, 
   return draft
 }
 
-/** 旧单流程先保留原文再进入旧字段清洗；健康旧格式不改写。 */
-export function isolateInvalidLegacyFlowOptions<T extends SchemeFlowStorage>(value: T): T {
+/** 单流程的非法选项原样隔离，健康单流程不改写。 */
+export function isolateInvalidFlowOptions<T extends SchemeFlowStorage>(value: T): T {
   if (value.flowVariants !== undefined || !invalidFlowOption(value.slots)) return value
   const { slots, ...rest } = value
-  return { ...rest, flowVariants: normalizeLegacyFlowSlots(slots) } as T
+  return { ...rest, flowVariants: normalizeSingleFlow(slots) } as T
 }
 
-/** 同版本旧库的只读投影。只识别流程边界，不清洗正文或回写 IndexedDB。 */
+/** 当前格式的只读投影。只识别流程边界，不清洗正文或回写 IndexedDB。 */
 export function inspectStoredFlows<T extends SchemeFlowStorage>(value: T): T {
-  if (value.flowVariants === undefined) return isolateInvalidLegacyFlowOptions(value)
+  if (value.flowVariants === undefined) return isolateInvalidFlowOptions(value)
   const { slots: _legacy, ...rest } = value
   return { ...rest, flowVariants: normalizeFlowVariantArchive(value.flowVariants) } as T
 }
@@ -65,45 +64,12 @@ export function allEditableSchemeSlots(value: SchemeFlowStorage | null | undefin
   return normalizeSlotSkillReferences(ordinaryFlowSlots(slots)) as SchemeSlot[]
 }
 
-// 只清理旧方案中的转模指定值，保留同名自定义数据、面板、层数、启停和隔离原文。
-function cleanStoredConversionFields(rest: Record<string, unknown>) {
-  delete rest.convertSlotPanels
-  function selection(value: unknown) {
-    if (!record(value)) return value
-    const { convertInputs: _discard, ...state } = value
-    return state
-  }
-  const multi = rest.multiSlotBuffSelection
-  if (record(multi)) {
-    const cleaned = { ...multi }
-    if (multi.team) cleaned.team = selection(multi.team)
-    if (record(multi.bySlot)) {
-      cleaned.bySlot = Object.fromEntries(Object.entries(multi.bySlot).map(([id, state]) => [id, selection(state)]))
-    }
-    rest.multiSlotBuffSelection = cleaned
-  }
-  const panel = rest.panelState
-  if (record(panel) && Array.isArray(panel.extraGains)) {
-    const extraGains = panel.extraGains.map(card => {
-      if (!record(card) || !Array.isArray(card.effects)) return card
-      const effects = card.effects.map(effect => {
-        if (!record(effect) || !record(effect.convert)) return effect
-        const { defaultBase: _discard, ...convert } = effect.convert
-        if (convert.panelSource === 'manual') convert.panelSource = convertPanelSource('manual', convert.from, String(effect.note ?? ''))
-        return { ...effect, convert }
-      })
-      return { ...card, effects }
-    })
-    rest.panelState = { ...panel, extraGains }
-  }
-}
-
-// 校验后再移除退役的覆盖和表示自动/继承的空元素。
 function normalizeRow<T extends { elementOverride?: unknown; buffOverrides?: unknown }>(item: T): T {
   const copy = { ...item }
   if (item.elementOverride == null) delete copy.elementOverride
-  if (record(item.buffOverrides) && Object.hasOwn(item.buffOverrides, 'convertInputsByEffectId')) {
-    const { convertInputsByEffectId: _discard, ...override } = item.buffOverrides
+  if (record(item.buffOverrides) && Array.isArray(item.buffOverrides.disabledBlockIds) &&
+      !item.buffOverrides.disabledBlockIds.length) {
+    const { disabledBlockIds: _discard, ...override } = item.buffOverrides
     copy.buffOverrides = Object.keys(override).length ? override : null
   }
   return copy
@@ -112,17 +78,15 @@ function normalizeRow<T extends { elementOverride?: unknown; buffOverrides?: unk
 /** 草稿、方案和方案包共用。先隔离，再标准化可编辑数据，最后才允许改写招式引用。 */
 export function normalizeStoredFlows<T extends SchemeFlowStorage>(
   value: T,
-  references?: 'beforeFormulaCheck' | { skillIdMap: Record<string, string> },
+  references?: { skillIdMap: Record<string, string> },
 ): T {
   const { slots, flowVariants, ...rest } = inspectStoredFlows(value)
-  cleanStoredConversionFields(rest)
   function normalizeSlots(input: SchemeSlot[]) {
-    // 初次解码仍须保留原始引用，公式校验后才可将正常流程的编号写实。
     const normalized = input.map(slot => ({
       ...slot,
       flow: (slot.flow ?? []).map(normalizeRow),
     }))
-    return references === 'beforeFormulaCheck' ? normalized : normalizeSlotSkillReferences(normalized, references)
+    return normalizeSlotSkillReferences(normalized, references)
   }
   if (flowVariants === undefined) {
     // 缺失的草稿流程需从命名方案恢复，不能写成显式空流程。

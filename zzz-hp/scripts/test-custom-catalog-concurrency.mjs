@@ -1,3 +1,4 @@
+import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 /**
  * 自建招式/组目录事务与并发回归（P4A2 收尾）
  *
@@ -110,7 +111,7 @@ async function withPutFault(storeName, run) {
 }
 
 const defaultStorage = getDefaultCalculatorStorage()
-await defaultStorage.initializeMigration({
+await seedCalculatorStorage(defaultStorage, {
   data: {
     store: { version: 4, dirs: {}, schemes: {} },
     customSkills: [],
@@ -234,7 +235,7 @@ console.log('[6] 两实例同版本拒绝陈旧提交')
   const databaseName = 'zzz-hp-test-custom-catalog-concurrency'
   const storageA = createCalculatorStorage({ factory, databaseName })
   const storageB = createCalculatorStorage({ factory, databaseName })
-  await storageA.initializeMigration({
+  await seedCalculatorStorage(storageA, {
     data: { store: { version: 4, dirs: {}, schemes: {} }, customGroups: [groupDoc()] },
   })
   const readA = await storageA.readCustomSkillsAndGroups()

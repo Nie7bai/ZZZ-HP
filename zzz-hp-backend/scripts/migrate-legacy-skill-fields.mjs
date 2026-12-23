@@ -2,7 +2,7 @@
  * 一次性数据迁移：#141 招式小类退役后，库内仍残留旧招式字段的记录。
  * 不迁移会直接让「导入 / 导出」500：词条 / 环境 Buff / 怪物图鉴 / 推演节点任一读即校验失败。
  *
- * 处理范围：buff / boss_info / deduction_node / calculator_shared_scheme
+ * 处理范围：buff / boss_info / deduction_node
  * 规则（与快照口径一致）：
  *  - skillCategory + skillSubcategoryId（sub 均为 all-<category>-<hash>）→ skillTargets [{kind:'skillType', skillType}]
  *  - 旧 skillTargets [{category, subcategoryId}] → 新 [{kind:'skillType', skillType}]
@@ -48,7 +48,6 @@ const TARGET_TABLES = {
   buff: ['effect_blocks'],
   boss_info: ['field_buff_sets', 'field_buff_effect_blocks'],
   deduction_node: ['buffs_json'],
-  calculator_shared_scheme: ['payload', 'dependencies'],
   calculator_damage_event_modes: ['events_json'],
 }
 

@@ -17,9 +17,10 @@ import { resolveFlow } from '@/utils/resolvedHit'
 import { createBuffCalculationRuntime } from '@/utils/skillFlowCalculation'
 import {
   blockKeyOfCollected, collectAllBuffEffects, createEmptyMultiSlotBuffSelection,
-  collectPanelBuffMods, enabledFlowEffectIds, invalidateBuffCatalogCache, resolveBuffSelectionForSlot,
+  collectPanelBuffMods, invalidateBuffCatalogCache, resolveBuffSelectionForSlot,
   resolvePanelBuffSelectionForSlot, setBuffEffectEnabled, setBuffEffectStacks, toTeammateView,
 } from '@/utils/panelBuffCalc'
+import { enabledFlowEffectsBySlot } from '@/utils/flowBuffTable'
 import { editFlowBuffRange } from '@/utils/flowBuffEditing'
 
 const { createPinia, disposePinia } = await import('pinia')
@@ -47,8 +48,8 @@ async function mountFlow(provider, effects, check, { normal = !provider, saved, 
   }
   const row = { preparedId: 'p', ownerAgentId: 'owner', count: 1, staggerPhase: 'normal', editorGroupId: 'g' }
   const slots = [{
-    prepared: [{ id: 'p', skillId: f.skill.id, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }],
-    flow: [{ ...row, id: 'r', buffOverrides: ids[1] ? { disabledBlockIds: [blockKeyOfCollected(items[0])] } : null },
+    prepared: [{ id: 'p', skillId: f.skill.id, skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }],
+    flow: [{ ...row, id: 'r', buffOverrides: ids[1] ? { disabledEffectIds: [...ids] } : null },
       { ...row, id: 'r#0:y', anomalyPowerAgentId: 'owner' }],
   }, { prepared: [], flow: [] }, { prepared: [], flow: [] }]
   store.customSkills = [f.skill]
@@ -134,7 +135,7 @@ function selectionResult(f, selection, provider) {
     contextInput: { slotBuffSelections: selection, buffSelection },
   }))
   return {
-    available: enabledFlowEffectIds(f.items, selection, 0).has(id),
+    available: enabledFlowEffectsBySlot(f.items, ctx).get(0).has(id),
     manual: Boolean(resolvePanelBuffSelectionForSlot(ctx, provider).manualTouchedIds?.[id]),
     stacks: runtime.getConfigurationInputs(0, 'global').configurationParameters[id].stacks,
     directAttack: collectPanelBuffMods({ ...ctx, buffSelection }).atk,
@@ -169,20 +170,20 @@ try {
       } finally { editor.unmount() }
     })
     const selection = JSON.parse(saved)
-    const [id] = Object.keys(selection.bySlot[1].enabledIds)
-    setBuffEffectEnabled(selection, 0, id, 'team', true)
+    const [oldId] = Object.keys(selection.bySlot[1].enabledIds)
     await mountFlow(1, [effect], async flow => {
-      assert.equal(flow.ids[0], id)
+      const [id] = flow.ids
+      assert.notEqual(id, oldId)
       const picker = await pickerFor(flow, 0)
       try {
         assert.equal(picker.one('.bc-toggle').getAttribute('aria-checked'), 'true')
         await checkRowToggles(flow)
         assert.deepEqual(flow.selection, selection)
-        setBuffEffectEnabled(flow.view.state.multiBuffSelection, 1, id, 'self', true)
+        setBuffEffectEnabled(flow.view.state.multiBuffSelection, 1, oldId, 'self', true)
         picker.one('.bc-toggle').click()
         await picker.settle()
         assert.equal(flow.selection.team.enabledIds[id], false)
-        assert.equal(flow.selection.bySlot[1].enabledIds[id], true)
+        assert.equal(flow.selection.bySlot[1].enabledIds[oldId], true)
         assert.equal(flow.section.flowBoard.states['r|' + id], 'na')
         assert.equal(editFlowBuffRange(flow.section.flowBoard, ['r'], id, 'on').size, 0)
         assert.equal(flow.damage(flow.view.state.slots[0].flow[0]), 466)
@@ -199,7 +200,7 @@ try {
   })
 
   for (const bangbooCase of [false, true]) await test(bangbooCase
-    ? '拆开旧邦布块后换邦布或改变精炼，不额外恢复其他效果'
+    ? '更换邦布和精炼后，旧邦布的行级禁用不串给新效果'
     : '计算页重开草稿后直接使用当前全队增益，行级例外与详情可往返', async () => {
     globalThis.indexedDB = new IDBFactory()
     const storage = getDefaultCalculatorStorage()
@@ -220,7 +221,6 @@ try {
     }
     if (bangbooCase) {
       draft.selectedBangbooId = 'one'
-      draft.slots[0].flow[0].buffOverrides = { disabledBlockIds: ['bangboo'] }
     }
     await storage.saveWorkingDraftV4({ draft, expectedDraftRevision: 0 })
     storage.close()
@@ -280,18 +280,22 @@ try {
           if (bangbooCase) {
             view.one('.col-title-row--flow .chip--control').click()
             await view.settle()
-            view.one('.fbt-cell.is-off').click()
+            const [firstBangboo] = page.collectedEffectsForFlowTable.filter(e => blockKeyOfCollected(e) === 'bangboo')
+            const index = page.collectedEffectsForFlowTable.indexOf(firstBangboo)
+            view.all('.fbt-cell')[index].click()
             await view.settle()
             const edited = page.schemeSlots[0].flow[0]
-            assert.equal(page.flowCalculationRuntime.getHitNumbers(page.hits[0]).total,
-              page.flowCalculationRuntime.getHitNumbers(page.hits[1]).total)
+            assert.deepEqual(edited.buffOverrides.disabledEffectIds, [firstBangboo.effect.id])
+            assert.equal(page.flowCalculationRuntime.getHitNumbers(page.hits[0]).total, 699)
+            assert.ok(page.flowCalculationRuntime.getHitNumbers(page.hits[1]).total > 699)
             page.selectedBangbooId = 'two'
             page.bangbooRefine = 2
             await view.settle()
             const other = page.collectedEffectsForFlowTable.filter(e => blockKeyOfCollected(e) === 'bangboo')
             assert.equal(other.length, 2)
-            for (const item of other) assert.ok(edited.buffOverrides?.disabledEffectIds.includes(item.effect.id), item.effect.id)
-            assert.equal(page.flowCalculationRuntime.getHitNumbers(page.hits[0]).total, 699)
+            for (const item of other) assert.ok(!edited.buffOverrides.disabledEffectIds.includes(item.effect.id), item.effect.id)
+            assert.equal(page.flowCalculationRuntime.getHitNumbers(page.hits[0]).total,
+              page.flowCalculationRuntime.getHitNumbers(page.hits[1]).total)
             assert.ok(page.flowCalculationRuntime.getHitNumbers(page.hits[1]).total > 699)
             continue
           }
@@ -385,7 +389,7 @@ try {
     })
   })
 
-  await test('旧块禁用只恢复选中的一项，全局重新启用同块其他项时保留行例外', async () => {
+  await test('多条禁用只恢复选中的一项，全局重新启用同块其他项时保留行例外', async () => {
     const effects = ['atk', 'dmgBonus'].map(stat => createEmptyBuffEffect({
       id: stat, stat, applyTarget: 'self', kind: 'fixed', value: 100, enabledDefault: true,
     }))

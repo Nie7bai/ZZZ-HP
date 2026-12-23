@@ -6,7 +6,6 @@ import { mindscapeWithEffects } from './_effectPipelineHarness.mjs'
 import { createEmptyBuffEffect } from '@/utils/buffEffect'
 import { resolveFlow } from '@/utils/resolvedHit'
 import { createBuffCalculationRuntime } from '@/utils/skillFlowCalculation'
-import { normalizeLegacyFlowSlots } from '@/utils/skillFlowVariants'
 import {
   blockKeyOfCollected, collectAllBuffEffects, createEmptyMultiSlotBuffSelection,
   invalidateBuffCatalogCache, setBuffEffectEnabled,
@@ -36,12 +35,11 @@ async function restoreOne(mode) {
   const selection = createEmptyMultiSlotBuffSelection()
   for (const { effect } of all) setBuffEffectEnabled(selection, 1, effect.id, effect.applyTarget, true)
   const row = { preparedId: 'p', ownerAgentId: 'owner', count: 1, staggerPhase: 'normal' }
-  const unrelated = { disabledBlockIds: [block, 'agent-2-0-blk'], disabledEffectIds: ['other'],
-    convertInputsByEffectId: { other: 24 }, stacksByEffectId: { other: 2 } }
-  const slots = normalizeLegacyFlowSlots([{
-    prepared: [{ id: 'p', skillId: f.skill.id, anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }],
+  const unrelated = { disabledEffectIds: [team, self, 'other'], stacksByEffectId: { other: 2 } }
+  const slots = [{
+    prepared: [{ id: 'p', skillId: f.skill.id, skillSource: 'custom', anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }],
     flow: [{ ...row, id: 'r', buffOverrides: unrelated }, { ...row, id: 'r2' }],
-  }, { prepared: [], flow: [] }, { prepared: [], flow: [] }]).variants[0].slots
+  }, { prepared: [], flow: [] }, { prepared: [], flow: [] }]
   store.customSkills = [f.skill]
   const resolve = slots => resolveFlow({ slots, teamSlots: f.teamSlots, findSkill: store.findSkill }).hits
   let hits = resolve(slots)
@@ -91,9 +89,7 @@ async function restoreOne(mode) {
     const calc = runtime()
     assert.deepEqual(hits.map(hit => calc.getHitNumbers(hit).total), [954, 1182])
     const overrides = stored[0].flow[0].buffOverrides
-    assert.deepEqual(overrides.disabledBlockIds, ['agent-2-0-blk'])
     assert.deepEqual(overrides.disabledEffectIds.sort(), ['other', self].sort())
-    assert.equal(overrides.convertInputsByEffectId, undefined)
     assert.deepEqual(overrides.stacksByEffectId, unrelated.stacksByEffectId)
   } finally {
     view?.unmount()

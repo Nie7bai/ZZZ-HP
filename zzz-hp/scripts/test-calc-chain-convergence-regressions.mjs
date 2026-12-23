@@ -6,7 +6,7 @@ import { eventFixture, eventRuntimeInput, eventResultValues } from './_eventElem
 import { testAgent } from './_effectPipelineHarness.mjs'
 import { loadVueSetupImports, mountVueSetup } from './_vueSetupHarness.mjs'
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
-import { collectAllBuffEffects, invalidateBuffCatalogCache, blockKeyOfCollected } from '../src/utils/panelBuffCalc.ts'
+import { collectAllBuffEffects, invalidateBuffCatalogCache } from '../src/utils/panelBuffCalc.ts'
 import { buildEventValueTips } from '../src/utils/eventDamageSourceTips.ts'
 import { createBuffCalculationRuntime, evaluateSkillFlowHit } from '../src/utils/skillFlowCalculation.ts'
 import { resolveEventBuffPreviewInputs, projectEventEffectRecords } from '../src/utils/optimalAffixAlloc.ts'
@@ -286,12 +286,12 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
     fixed('config-source', 'atk', 500),
     convert('config-derived', { convert: { from: 'atk', panelSource: 'final', ratioPercent: 10, initialBase: 0, cap: null } }),
   ] })
-  await check(`${mode}: disabling a source preserves actual configuration inputs, including block overrides`, () => {
+  await check(`${mode}: disabling a source preserves actual configuration inputs`, () => {
     const f = build()
     const items = collectAllBuffEffects(f.context.panelContext)
     const source = items.find(i => i.effect.id.endsWith('config-source'))
     const derived = items.find(i => i.effect.id.endsWith('config-derived'))
-    for (const override of [null, { disabledEffectIds: [source.effect.id] }, { disabledBlockIds: [blockKeyOfCollected(source)] }, { disabledEffectIds: [derived.effect.id] }]) {
+    for (const override of [null, { disabledEffectIds: [source.effect.id] }, { disabledEffectIds: [derived.effect.id] }]) {
       const hit = { ...f.hits[0], multOverrides: { directDmgMult: 100 }, buffOverride: override }
       const d = evaluateSkillFlowHit(f.context, null, hit, true)
       const p = resolveEventBuffPreviewInputs(f.context, null, hit, 0, d)

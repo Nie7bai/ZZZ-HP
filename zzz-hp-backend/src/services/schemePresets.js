@@ -1,3 +1,4 @@
+import { currentSkillDefinitionsFromRows } from './skillLibraryService.js'
 import { collectSchemeRefs, definitionId } from '../shared/skillFlowArchive.js'
 import { normalizedGroupMembers, schemePresetIndex } from '../shared/schemeValidation.js'
 
@@ -20,7 +21,7 @@ export function skillGroupFromRow(row) {
   }
 }
 
-export async function readSchemePresets(db, packs, entries, { historical = false } = {}) {
+export async function readSchemePresets(db, packs, entries) {
   async function lookup(field, sql) {
     const ids = field === 'customSkills' ? collectSchemeRefs(entries).skillIds : new Set()
     for (const pack of packs) {
@@ -28,18 +29,19 @@ export async function readSchemePresets(db, packs, entries, { historical = false
       for (const row of pack[field]) {
         const id = definitionId(row?.id)
         if (id) ids.add(id)
+        if (field === 'customSkills' && row?.clonedFromSkillId) ids.add(row.clonedFromSkillId)
       }
     }
     if (!ids.size) return []
-    try {
-      const [rows] = await db.query(sql, [[...ids]])
-      return rows
-    } catch (error) {
-      if (historical && field === 'skillGroups' && error.code === 'ER_NO_SUCH_TABLE') return []
-      throw error
-    }
+    const [rows] = await db.query(sql, [[...ids]])
+    return rows
   }
-  const skills = await lookup('customSkills', 'SELECT id FROM calculator_skills WHERE id IN (?)')
+  const query = 'SELECT * FROM calculator_skills WHERE id IN (?)'
+  const rows = await lookup('customSkills', query)
+  const loaded = new Set(rows.map(row => row.id))
+  const sources = [...new Set(rows.map(row => row.cloned_from_skill_id).filter(id => id && !loaded.has(id)))]
+  if (sources.length) rows.push(...(await db.query(query, [sources]))[0])
+  const skills = currentSkillDefinitionsFromRows(rows)
   const groups = await lookup('skillGroups', 'SELECT id, agent_id, name, note, members FROM calculator_skill_groups WHERE id IN (?)')
   return schemePresetIndex(skills, groups.map(skillGroupFromRow))
 }

@@ -137,6 +137,8 @@ export interface PreparedSkill {
   skillId?: string | null
   /** 旧组编号。实际使用此准备项的流程需隔离。 */
   skillGroupId?: string | null
+  /** 来件缺少定义时保留原因。仅用户重选合法招式后解除。 */
+  unboundReason?: string
   skillSource: SkillSource
   /** 本方案内的显示名称覆盖，留空用招式原名。 */
   alias?: string | null
@@ -151,8 +153,6 @@ export interface PreparedSkill {
 
 /** 一条流程行的 buff 例外（只存"与全局不同"的禁用项；缺省/空 = 全部继承全局） */
 export interface FlowBuffOverride {
-  /** 按效果块禁用 */
-  disabledBlockIds?: string[] | null
   /** 按单条效果禁用（下钻） */
   disabledEffectIds?: string[] | null
   /**
@@ -322,7 +322,7 @@ export interface DamageCalcHistoryEntry extends SchemeFlowStorage {
   envBuffPhaseId?: string
   envBuffFrontierId?: string
   envBuffNodeId?: string
-  /** 环境 Buff 勾选快照：期数或效果 id 失效时按名称 + 数值重建 */
+  /** 环境 Buff 勾选快照，仅按当前目录中相同来源、效果身份和作用范围恢复 */
   envBuffChecks?: import('@/utils/schemeEnvironmentBuff').SchemeEnvironmentBuffChecks
   /** 方案库目录分组（路径，根目录为空串） */
   folder: string
@@ -349,7 +349,7 @@ export interface SchemeFolderMeta {
 
 /** 方案库存储结构（对齐 zzz-dev 路径树） */
 export const SCHEME_STORE_VERSION = 4
-export { MULTI_FLOW_SCHEME_PACK_VERSION } from '@shared/schemeValidation.js'
+export { SCHEME_PACK_VERSION } from '@shared/schemeValidation.js'
 
 export interface SchemeStore {
   version: number
@@ -392,6 +392,5 @@ export interface DamageCalcHistoryImportResult {
   pendingSkillTargetCount?: number
   mode: SchemePackImportMode
   /** 旧导出包没有自建招式字段，覆盖后流程可能变成「招式已删除」 */
-  legacyPack: boolean
   loadedId: string
 }

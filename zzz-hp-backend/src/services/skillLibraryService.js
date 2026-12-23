@@ -416,7 +416,7 @@ function rowToDocFromStored(stored) {
   }
 }
 
-function docsToResponse(rows) {
+export function currentSkillDefinitionsFromRows(rows) {
   const docs = rows.map(rowToStoredDoc)
   assertRowsUseCurrentSkillDefinition(rows, docs)
   return resolveEffectiveDocs(docs)
@@ -426,7 +426,7 @@ export async function listSkills() {
   const [rows] = await pool.query(
     `SELECT * FROM ${TABLE} ORDER BY agent_id ASC, damage_type ASC, sort_order ASC, name ASC, id ASC`,
   )
-  return docsToResponse(rows)
+  return currentSkillDefinitionsFromRows(rows)
 }
 
 /** 增益采集预览只读对应角色的招式，避免触发公共招式初始化。 */
@@ -437,7 +437,7 @@ export async function listAgentSkills(agentId) {
       `SELECT * FROM ${TABLE} WHERE agent_id = ? ORDER BY damage_type, sort_order, name, id`,
       [agentId],
     )
-    return docsToResponse(rows)
+    return currentSkillDefinitionsFromRows(rows)
   } catch (err) {
     if (err?.code === 'ER_NO_SUCH_TABLE') return []
     throw err

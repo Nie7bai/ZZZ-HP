@@ -14,6 +14,7 @@ import {
 import { getSidebarPanelLocation } from '@/router/sidebarPanelRoutes'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import { useThemeStore } from '@/stores/theme'
+import { downloadOriginalArchive } from '@/utils/calculatorStorageMigration'
 
 import '@/assets/calculatorLight.css'
 import '@/assets/calculatorArcade.css'
@@ -49,8 +50,7 @@ const {
   localArchiveReady,
   localArchiveConflict,
   localArchiveError,
-  localArchiveRenames,
-  localArchiveNeedsSchemeSelection,
+  localArchiveNotice,
 } = storeToRefs(calculatorBuffStore)
 
 onMounted(() => {
@@ -128,11 +128,25 @@ watch(
   { immediate: true },
 )
 
-function requestLocalArchiveMigration() {
-  void calculatorBuffStore.confirmLocalArchiveMigration()
+
+const downloadingOriginalArchive = ref(false)
+const originalArchiveError = ref('')
+
+async function requestOriginalArchive() {
+  if (downloadingOriginalArchive.value) return
+  downloadingOriginalArchive.value = true
+  originalArchiveError.value = ''
+  try {
+    await downloadOriginalArchive()
+  } catch (error) {
+    originalArchiveError.value = '无法取回旧档：' + String(error)
+  } finally {
+    downloadingOriginalArchive.value = false
+  }
 }
 
 function requestLocalArchiveRetry() {
+  originalArchiveError.value = ''
   void calculatorBuffStore.retryLocalArchive()
 }
 
@@ -395,34 +409,24 @@ const filteredDriveDiscDocs = computed(() =>
             ? '其他标签页仍在使用旧版存档，正在等待升级。请先保存这些页面的编辑，关闭旧页后会自动继续。'
             : '正在检查本地计算器存档...' }}
         </p>
-        <template v-else-if="localArchiveStatus === 'needs-confirmation'">
-          <p class="load-hint">
-            检测到旧版计算器存档，请关闭或刷新同站点的其他旧版计算页，然后点击「迁移存档」。
-          </p>
-          <p v-if="localArchiveError" class="load-error">{{ localArchiveError }}</p>
-          <button type="button" class="archive-action" @click="requestLocalArchiveMigration">
-            {{ localArchiveError ? '重新确认迁移' : '迁移存档' }}
-          </button>
-        </template>
+
         <template v-else-if="localArchiveStatus === 'failed'">
           <p class="load-error">本地计算器存档准备失败：{{ localArchiveError || '未知错误' }}</p>
           <button type="button" class="archive-action" @click="requestLocalArchiveRetry">重试</button>
         </template>
+        <button
+          v-if="localArchiveStatus === 'failed' || localArchiveUpgradeBlocked"
+          type="button"
+          class="archive-action"
+          :disabled="downloadingOriginalArchive"
+          @click="requestOriginalArchive"
+        >取回旧版原件</button>
       </section>
+      <p v-if="originalArchiveError" class="load-error" role="alert">{{ originalArchiveError }}</p>
       <p v-if="activePage === 'damage' && localArchiveConflict" class="load-error" role="alert">
         {{ localArchiveConflict }}。这些编号已停用，引用它们的流程伤害不完整。请导出方案备份，核对并修正冲突编号及引用。
       </p>
-      <p v-if="localArchiveReady && localArchiveNeedsSchemeSelection" class="load-hint" role="status">
-        有旧引用无法确认对应哪条方案，已保留草稿内容；需要时可在方案库重新选择。
-      </p>
-      <details v-if="localArchiveReady && localArchiveRenames.length" class="local-archive-status">
-        <summary>已保留重名方案：{{ localArchiveRenames.length }} 条自动加了序号</summary>
-        <ul>
-          <li v-for="item in localArchiveRenames" :key="item.newPath">
-            {{ item.oldPath }} → {{ item.newPath }}
-          </li>
-        </ul>
-      </details>
+      <p v-if="localArchiveReady && localArchiveNotice" class="load-hint" role="status">{{ localArchiveNotice }}</p>
       <p v-if="error" class="load-error">{{ error }}</p>
       <p v-else-if="loading || !loaded" class="load-hint">正在从数据库加载计算器数据...</p>
       <template v-else>

@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict'
 import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { testAgent } from './_effectPipelineHarness.mjs'
-import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
+import { createEmptyBuffEffect, packFromBlocks } from '../src/utils/buffEffect.ts'
 import { createEmptyBuffStatModifiers } from '../src/utils/calculatorUi.ts'
 import { inventoryRule, solveInventory } from '../src/utils/inventoryOptimizer.ts'
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
 import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
 import { discInputs, discSelection } from '../src/utils/driveDiscBuild.ts'
-import { buildDiscTeam } from '../src/utils/discTrial.ts'
+import { applyDiscTeam, buildDiscTeam, compareEquippedDiscs } from '../src/utils/discTrial.ts'
+import {
+  buildDefaultBuffSelection, collectAllBuffEffects, createEmptyMultiSlotBuffSelection,
+  mergeDefaultBuffSelectionIntoMulti, setBuffEffectEnabled,
+} from '../src/utils/panelBuffCalc.ts'
 
 const agents = ['owner', 'power', 'third'].map((id) => testAgent(id))
 const effect = createEmptyBuffEffect({
@@ -153,8 +157,47 @@ config[0].positions[5].mains = ['impact']
 await assert.rejects(run({ rules: config }), /6 号位/)
 console.log('limited search OK', wide.count)
 
-const { applyDiscTeam } = await import('../src/utils/discTrial.ts')
-const { isUsableScheme } = await import('../src/utils/schemeQuarantine.ts')
+// 两套装备的块号、效果号均相同，试穿时同步勾选只操作临时副本。
+{
+  const catalog = driveDiscs.map(disc => ({
+    ...disc, fourPieceBuffs: packFromBlocks([{ id: 'block', name: '套装', effects: [
+      createEmptyBuffEffect({ id: 'atk', stat: 'atk', value: 500, applyTarget: 'self', enabledDefault: true }),
+    ] }]),
+  }))
+  const selection = createEmptyMultiSlotBuffSelection()
+  const wear = pieces => {
+    const runtime = real([pieces, sets[1], sets[2]])
+    return { ...runtime, contextInput: { ...runtime.contextInput, driveDiscs: catalog, slotBuffSelections: selection } }
+  }
+  const base = wear(sets[0])
+  const items = teamSlots => collectAllBuffEffects({ ...base.contextInput, teamSlots })
+  const { effect } = items(base.contextInput.teamSlots).find(item => item.sourceKey === 'drive-disc-0-4set')
+  setBuffEffectEnabled(selection, 0, effect.id, effect.applyTarget, false)
+  const sync = (team, multi) => {
+    const all = items(team)
+    mergeDefaultBuffSelectionIntoMulti(multi, 0, all, buildDefaultBuffSelection(all))
+  }
+  const swapped = sets[0].map(piece => ({ ...piece, setId: piece.setId === 'A' ? 'B' : 'A' }))
+  const total = pieces => {
+    const runtime = createBuffCalculationRuntime(wear(pieces))
+    return f.hits.reduce((sum, hit) => sum + runtime.getHitDetail(hit).evaluation.total, 0)
+  }
+  const baseline = total(sets[0])
+  const improved = total(swapped)
+  assert.ok(improved > baseline)
+  const snapshot = structuredClone(base.contextInput)
+  for (const pieces of [swapped, sets[0], swapped]) {
+    const trial = compareEquippedDiscs(base, 0, build(pieces).discBuild, sync)
+    assert.deepEqual(trial, { before: baseline, after: total(pieces) })
+  }
+  const result = await run({ input: base, pieces: swapped, rules: [inventoryRule(0)], sync })
+  assert.equal(result.results[0].damage, improved)
+  assert.deepEqual(base.contextInput, snapshot, '连续试穿和取消不修改面板、装备与开关')
+}
+
+const { IDBFactory } = await import('fake-indexeddb')
+const { createCalculatorStorage } = await import('../src/utils/calculatorStorage.ts')
+const { buildDamageCalcHistoryPack, importDamageCalcHistoryIntoStorage } = await import('../src/utils/damageCalcHistory.ts')
 const { resolveActivePanel } = await import('../src/utils/agentPanelSources.ts')
 const ctx = input.contextInput
 const panels = Object.fromEntries(
@@ -164,22 +207,28 @@ const originalGear = ctx.teamSlots.map((s) => [s.wengineId, s.wengineRefine])
 assert.throws(() => applyDiscTeam(ctx, { ...panels, third: undefined }, top.assignments, request.sync))
 assert.equal(JSON.stringify(ctx.teamSlots), before)
 applyDiscTeam(ctx, panels, top.assignments, request.sync)
-const reopened = JSON.parse(
-  JSON.stringify({
-    id: 'joint',
-    name: 'test',
-    savedAt: 123,
-    teamSlots: ctx.teamSlots,
-    panelState: { slotPanels: panels },
-    slots: [],
-  }),
-)
-assert.equal(isUsableScheme(reopened), true)
+const entry = {
+  id: 'joint', name: 'test', savedAt: 123, teamSlots: ctx.teamSlots, panelState: {}, slotPanels: panels,
+  slots: [{ prepared: [{ id: 'p', skillId: f.skill.id, skillSource: 'preset' }],
+    flow: f.hits.map(hit => ({ id: hit.id, preparedId: 'p', count: hit.count, ownerAgentId: 'owner' })) }],
+}
+const pack = buildDamageCalcHistoryPack({
+  store: { schemes: { [entry.id]: entry }, dirs: {} }, currentSchemeId: entry.id, customSkills: [], customGroups: [],
+})
+const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'joint' })
+const report = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), {
+  storage, mode: 'merge', presetSkills: [{ ...f.skill, source: 'preset' }],
+})
+assert.deepEqual(report.errors, [])
+assert.equal(report.added, 1)
+storage.close()
+const reopened = Object.values((await storage.readFullSnapshot()).store.schemes)[0]
+storage.close()
 assert.deepEqual(
   reopened.teamSlots.map((s) => [s.wengineId, s.wengineRefine]),
   originalGear,
 )
-const restored = reopened.panelState.slotPanels
+const restored = reopened.slotPanels
 const final = createBuffCalculationRuntime({
   ...input,
   contextInput: {

@@ -1,10 +1,11 @@
+import { fixtureSlot, withFixtureCatalog } from './_seedCalculatorStorage.mjs'
 import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 
 const factory = new IDBFactory()
 const databaseName = 'zzz-identity-v4-boundaries'
-const storage = createCalculatorStorage({ factory, databaseName })
+const storage = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
 const entry = {
   id: '', folder: '', name: 'Root', order: 0, savedAt: 10,
   teamSlots: [], activeSlot: 0, selectedBangbooId: 'none',
@@ -40,7 +41,7 @@ const originalDraft = {
 }
 const saved = await storage.saveWorkingDraftV4({ draft: originalDraft, expectedDraftRevision: 0 })
 const raw = await new Promise((ok, fail) => {
-  const request = factory.open(databaseName, 7)
+  const request = factory.open(databaseName)
   request.onsuccess = () => ok(request.result)
   request.onerror = () => fail(request.error)
 })
@@ -55,7 +56,7 @@ raw.close()
 const result = await storage.saveWorkingDraftV4({
   draft: {
     ...originalDraft, panelState: { externalPanel: {}, enemyInput: { bossName: 'do not write body' } },
-    slots: [{ prepared: [], flow: [{ id: 'updated-flow' }] }],
+    slots: [fixtureSlot('updated-flow')],
   },
   expectedDraftRevision: saved.draftRevision,
   writeMode: 'slots-only',

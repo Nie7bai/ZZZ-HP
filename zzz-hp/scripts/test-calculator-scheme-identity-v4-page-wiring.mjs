@@ -1,3 +1,4 @@
+import { fixtureSlot, withFixtureCatalog } from './_seedCalculatorStorage.mjs'
 import fs from 'node:fs'
 import { IDBFactory } from 'fake-indexeddb'
 
@@ -14,41 +15,32 @@ function check(name, ok, detail = '') {
   if (ok) { passed += 1; console.log(`  PASS  ${name}${detail ? ` — ${detail}` : ''}`) }
   else { failed += 1; console.log(`  FAIL  ${name}${detail ? ` — ${detail}` : ''}`) }
 }
-const STORE_SCHEMA = {
-  schemes: 'id', schemeList: 'id', schemeQuarantine: 'id', schemeQuarantineList: 'id',
-  directories: 'path', draft: 'part', meta: 'key', customSkills: 'id', customGroups: 'id',
-}
 function entry(name, folder = '', body = 'body') {
   return { id: schemeKey(folder, name), name, savedAt: 1000,
     teamSlots: [{ agentId: 'a', rank: 0, wengineId: 'w-a', wengineRefine: 1,
       twoPieceDriveDiscId: '', fourPieceDriveDiscId: '' }],
     activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'optimal',
     panelState: { externalPanel: {}, enemyInput: { bossName: body } },
-    slots: [{ prepared: [], flow: [{ id: 'f1' }] }], folder, order: 0 }
+    slots: [fixtureSlot('f1')], folder, order: 0 }
 }
 function draft(loadedSchemeId, marker) {
   return { savedAt: 1, loadedSchemeId, teamSlots: [], activeSlot: 0, selectedBangbooId: 'none',
     bangbooRefine: 1, panelCalcMode: 'optimal',
     panelState: { externalPanel: {}, enemyInput: { bossName: marker } },
-    slots: [{ prepared: [], flow: [{ id: marker }] }] }
+    slots: [fixtureSlot(marker)] }
 }
-function openV3(factory, name) {
-  return new Promise((resolve, reject) => {
-    const r = factory.open(name, 3)
-    r.onupgradeneeded = () => {
-      for (const [s, k] of Object.entries(STORE_SCHEMA)) r.result.createObjectStore(s, { keyPath: k })
-      r.transaction.objectStore('directories').put({ path: '', createdAt: 0, order: 0, revision: 1 })
-      r.transaction.objectStore('directories').put({ path: '/d', createdAt: 0, order: 0, revision: 1 })
-    }
-    r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error)
-  })
+async function initializeFolders(factory, databaseName) {
+  const storage = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
+  const put = ['d'].map((dir, order) => ({ path: '/' + dir, createdAt: 1, order }))
+  await storage.commitSchemeIdentityBatchV4({directories:{put},expected:await storage.readVersion()})
+  storage.close()
 }
 async function rejection(promise) { try { await promise; return null } catch (e) { return e } }
 const factory = new IDBFactory()
 const name = 'zzz-hp-v4-page-' + Date.now()
-const base = await openV3(factory, name); base.close()
-const a = createCalculatorStorage({ factory, databaseName: name })
-const b = createCalculatorStorage({ factory, databaseName: name })
+await initializeFolders(factory, name)
+const a = withFixtureCatalog(createCalculatorStorage({ factory, databaseName: name }))
+const b = withFixtureCatalog(createCalculatorStorage({ factory, databaseName: name }))
 await a.readVersion(); await b.readVersion()
 check('v4 入口标记', typeof a.overwriteSchemeV4 === 'function' && !('saveScheme' in a))
 

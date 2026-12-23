@@ -17,8 +17,8 @@ import type {
   PanelSourceValues,
   ResolvedEffectParameters,
 } from '@/utils/panelBuffCalc'
-import { availableBuffGroupTabs, resolveBuffSelectionForSlot, isEnvironmentBuffGroup, isEnvironmentBuffSourceKey, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, setBuffEffectStacks } from '@/utils/panelBuffCalc'
-import { formatConvertDetail, formatBuffEffectResultText, formatApplySituationLabel, isEffectEnabled } from '@/utils/buffEffect'
+import { availableBuffGroupTabs, resolveLoadoutSelection, isEnvironmentBuffGroup, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, setBuffEffectStacks } from '@/utils/panelBuffCalc'
+import { formatConvertDetail, formatBuffEffectResultText, formatApplySituationLabel, isEffectEnabled, isEnvironmentBuffSourceKey } from '@/utils/buffEffect'
 
 import { formatCalcSigned } from '@/utils/calcNumberFormat'
 import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
@@ -117,7 +117,9 @@ function changeRecipient(item: CollectedEffect, event: Event) {
     raw === '' ? null : Number(raw))
 }
 
-const selection = computed(() => resolveBuffSelectionForSlot(multiSelection.value, viewSlotIndex.value, props.effects))
+const selection = computed(() => resolveLoadoutSelection({
+  slotBuffSelections: multiSelection.value, teamSlots: props.teamSlots ?? [], agents: props.agents ?? [],
+}, viewSlotIndex.value, props.effects))
 
 function isEnabled(item: CollectedEffect) {
   return !needsRecipient(item) && isEffectEnabled(item.effect, selection.value)

@@ -17,8 +17,8 @@ const store = useCalculatorBuffStore(pinia)
 const basic = { id: 'basic', name: '普攻', source: 'preset', agentId: 'a', element: '火',
   damageType: 'normal', skillTypes: ['basic'], multiplierMode: 'fixed', baseMult: 100 }
 store.presetSkills = [basic, { ...basic, id: 'dual', name: '异放', damageType: 'anomalyRelease' }]
-const prepared = [{ id: 'p', skillId: 'basic' }, { id: 'q', skillId: 'basic', alias: '普攻二' },
-  { id: 'x', skillId: 'dual', anomalyPowerAgentId: 'a', triggerAgentId: 'a' }]
+const prepared = [{ id: 'p', skillSource: 'preset', skillId: 'basic' }, { id: 'q', skillSource: 'preset', skillId: 'basic', alias: '普攻二' },
+  { id: 'x', skillSource: 'preset', skillId: 'dual', anomalyPowerAgentId: 'a', triggerAgentId: 'a' }]
 const row = (id, patch = {}) => ({ id, preparedId: 'p', ownerAgentId: 'a', count: 1,
   staggerPhase: 'normal', critMode: 'expected', ...patch })
 const slotsFor = (flow, second = []) => duplicateFlowSlots([
@@ -288,11 +288,11 @@ async function separateGroups() {
   console.log('PASS K6 同号跨槽、同槽多组、非相邻成员和空白行')
 }
 async function unavailableFlows() {
-  const { normalizeLegacyFlowSlots, flowVariantRecoveryFile } = await import('@/utils/skillFlowVariants')
+  const { normalizeSingleFlow, flowVariantRecoveryFile } = await import('@/utils/skillFlowVariants')
   const source = '本机工作草稿'
   const raw = slotsFor([row('old')])
   raw[0].prepared[0].skillGroupId = 'legacy-g'
-  const archive = normalizeLegacyFlowSlots(raw)
+  const archive = normalizeSingleFlow(raw)
   assert.equal(archive.activeId, null)
   for (const arcade of [true, false]) {
     let file
@@ -350,10 +350,10 @@ try {
       assert.equal(rows()[3].editorGroupId, 'g')
     })
     await test('旧行沿用历史失衡口径，单行编辑和组栏能看出差异 ' + arcade, async () => {
-      const { normalizeLegacyFlowSlots } = await import('@/utils/skillFlowVariants')
+      const { normalizeSingleFlow } = await import('@/utils/skillFlowVariants')
       const original = [row('A'), row('B')]
       delete original[0].staggerPhase
-      await mount(normalizeLegacyFlowSlots(slotsFor(original)).variants[0].slots, arcade)
+      await mount(normalizeSingleFlow(slotsFor(original)).variants[0].slots, arcade)
       await select(0, 1)
       await create()
       assert.ok(mixed('staggerPhase'))

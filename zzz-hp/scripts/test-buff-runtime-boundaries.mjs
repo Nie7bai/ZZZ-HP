@@ -13,7 +13,7 @@ import { useCalculatorBuffStore } from '../src/stores/calculatorBuffs.ts'
 
 import { testAgent, mindscapeWithEffects } from './_effectPipelineHarness.mjs'
 import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
-import { createEmptyMultiSlotBuffSelection, collectAllBuffEffects, blockKeyOfCollected } from '../src/utils/panelBuffCalc.ts'
+import { createEmptyMultiSlotBuffSelection, collectAllBuffEffects } from '../src/utils/panelBuffCalc.ts'
 import { createBuffCalculationRuntime, evaluateSkillFlowHit } from '../src/utils/skillFlowCalculation.ts'
 import { solveOptimalAffixAllocation } from '../src/utils/affixOptimizer.ts'
 import { createAffixLibraryStateForOrigin } from '../src/utils/affixLibrary.ts'
@@ -71,7 +71,7 @@ cases.set('K18', async () => {
     for (const [override, expectedBase, expectedAmount, expectedActual] of [
       [null, 1500, 150, 150],
       [{ disabledEffectIds: [source.effect.id] }, 1000, 100, 100],
-      [{ disabledBlockIds: [blockKeyOfCollected(source)] }, 1000, 100, 100],
+
       [{ disabledEffectIds: [derived.effect.id] }, 1500, 150, 0],
       [null, 1500, 150, 150],
     ]) {
@@ -248,7 +248,7 @@ async function checkRealPageRouting(mode='ordinary') {
   globalThis.window={addEventListener(){},removeEventListener(){},localStorage:storage}
   globalThis.document={addEventListener(){},removeEventListener(){},visibilityState:'visible'}
   const f=eventFixture({mode,damageType:'normal',effects:[fixed('page-global','dmgBonus',25)]}),pinia=createPinia(),store=useCalculatorBuffStore(pinia)
-  store.agents=f.agents;store.wengines=[];store.driveDiscs=[];store.bangboos=[f.context.panelContext.bangboo];store.loaded=true;store.customSkills=[{...f.skill,baseMult:100}]
+  store.agents=f.agents;store.wengines=[];store.driveDiscs=[];store.bangboos=[f.context.panelContext.bangboo];store.loaded=true;store.skillTargetCatalogReady=true;store.customSkills=[{...f.skill,baseMult:100}]
   store.findSkillGroup=()=>assert.fail('流程求值、预览和比较不能读取旧组定义')
   const url=urlFor('DamageCalcPage'),imports=await loadVueSetupImports(url)
   imports['@/api/crisisAssault']={...imports['@/api/crisisAssault'],fetchCrisisAssaultPhases:async()=>[]}
@@ -331,14 +331,14 @@ async function checkRealPageRouting(mode='ordinary') {
     equal(hit.id,'prepared')
     ok(vm.previewResults.map.prepared>0)
     ok(vm.flowCalculationRuntime.getHitNumbers(hit).total>vm.previewResults.map.prepared)
-    for (const preparedId of ['missing-prepared','missing-skill']) {
-      vm.schemeSlots=[{prepared:[vm.schemeSlots[0].prepared[0],{id:'missing-skill',skillId:'absent'}],
+    for (const [preparedId,reason] of [['missing-prepared',/准备项.*missing-prepared.*不存在/],['missing-skill',/缺少可用招式 absent/]]) {
+      vm.schemeSlots=[{prepared:[vm.schemeSlots[0].prepared[0],{id:'missing-skill',skillId:'absent',skillSource:'custom'}],
         flow:[source,{...source,id:'other',preparedId}]}]
       await nextTick()
-      ok(vm.referenceProblem.includes('缺少'))
+      assert.match(vm.referenceProblem,reason)
       equal(vm.hits.length,1)
       ok(vm.resolveFlowCalculationDetail(source.id).evaluation.total>0)
-      assert.throws(()=>vm.discCalculationSource(),/缺少/)
+      assert.throws(()=>vm.discCalculationSource(),reason)
       const blocked=vm.optimizerFlows.find(flow=>flow.current).resolve()
       equal(blocked.problem,vm.referenceProblem)
       deepEqual(blocked.hits,[])
@@ -365,7 +365,7 @@ cases.set('K21',async()=>{await sectionRoutingCase();for(const mode of ['ordinar
 cases.set('K22', async () => {
   for (const mode of ['ordinary','extra-team']) {
     const f=eventFixture({mode,damageType:'normal',effects:[fixed('modal-gain','dmgBonus',25)]}),runtime=runtimeFor(f),d=runtime.getHitDetail(f.hits[0]);
-    const pinia=createPinia(),store=useCalculatorBuffStore(pinia);store.customSkills=[f.skill];store.agents=f.agents;store.loaded=true;
+    const pinia=createPinia(),store=useCalculatorBuffStore(pinia);store.customSkills=[f.skill];store.agents=f.agents;store.loaded=true;store.skillTargetCatalogReady=true;
     const url=urlFor('SkillFlowSection'),previousWindow=globalThis.window,previousDocument=globalThis.document;
     globalThis.window={addEventListener(){},removeEventListener(){}};globalThis.document={addEventListener(){},removeEventListener(){}};
     const ui=mountVueSetup(url,{imports:await loadVueSetupImports(url),plugins:[pinia],expose:['openDetailRoot','zoneTipGroupLabel','zoneTipGroups','detailZoneRows'],props:{teamSlots:f.teamSlots,agents:f.agents,hits:f.hits,slots:[{prepared:[{id:'prepared',skillId:f.skill.id,skillSource:'custom',anomalyPowerAgentId:'power',triggerAgentId:'owner'}],flow:[{id:'A',ownerAgentId:'owner',preparedId:'prepared',count:1,staggerPhase:'stagger'}]}],hitCalcResults:{[f.hits[0].id]:d.evaluation.result},resolveCalculationDetail:()=>d}});

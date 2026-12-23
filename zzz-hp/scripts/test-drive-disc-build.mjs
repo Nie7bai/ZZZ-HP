@@ -186,7 +186,7 @@ bad.teamSlots[0].discBuild.pieces[0].level = 30
 assert.equal(isUsableScheme(bad), false)
 const pack = JSON.stringify({
   type: 'zzz-hp-schemes',
-  version: 4,
+  version: 6,
   exportedAt: 1,
   dirs: {},
   schemes: { 's:/disc': entry },

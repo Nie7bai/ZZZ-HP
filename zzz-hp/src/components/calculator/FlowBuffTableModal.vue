@@ -170,8 +170,7 @@ function showTitleTip(event: MouseEvent, row: FlowBuffTableRow) {
  * **不带**状态词，也**不带**那条长长的触发说明（其他维持现状）。
  */
 function showCellTip(event: MouseEvent, row: FlowBuffTableRow, column: FlowBuffTableColumn) {
-  // 数值行按**这一行**的有效值取（行级/组级覆盖）；列级说明只作为列头那份“全局口径”保留
-  const rowLine = props.cellText?.(row.key, column.key) ?? column.details?.[0]
+  const rowLine = props.cellText?.(row.key, column.key) ?? '事件参数未确定'
   const note = props.cellNote?.(row.key, column.key) ?? null
   const details = [...(rowLine ? [rowLine] : []), ...(note ? [note] : []), ...(column.details ?? []).slice(1)]
   showTipParts(

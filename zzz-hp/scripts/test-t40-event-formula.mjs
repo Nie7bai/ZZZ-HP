@@ -33,17 +33,17 @@ function record(testId, label, condition, detail) {
 
 // —— 复用 test-additional-damage.mjs 的夹具函数（不加载执行原脚本） ——
 function singlePrepared(skill) {
-  return { id: `prep-${skill.id}`, skillId: skill.id, skillSource: skill.source, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }
+  return { id: `prep-${skill.id}`, skillId: skill.id, skillSource: skill.source, anomalyPowerAgentId: 'power', triggerAgentId: mainSkill.agentId }
 }
 function flowRow(preparedId, overrides = {}) {
-  return { id: `flow-${preparedId}`, ownerAgentId: 'owner', preparedId, count: 1, staggerPhase: 'normal', critMode: 'expected', ...overrides }
+  return { id: `flow-${preparedId}`, ownerAgentId: mainSkill.agentId, preparedId, count: 1, staggerPhase: 'normal', critMode: 'expected', ...overrides }
 }
 function baseAgents({ ownerElement = '风', powerElement = '风' } = {}) {
-  return [testAgent('owner', { element: ownerElement }), testAgent('power', { element: powerElement })]
+  return [testAgent(mainSkill.agentId, { element: ownerElement }), testAgent('power', { element: powerElement })]
 }
 function basePanels({ mastery = 400, powerAtk = 2000, powerMastery = 100, critRate = 0, critDmg = 0 } = {}) {
   return {
-    owner: makePanel({ mastery, disorderCritRate: critRate, disorderCritDmg: critDmg }),
+    [mainSkill.agentId]: makePanel({ mastery, disorderCritRate: critRate, disorderCritDmg: critDmg }),
     power: makePanel({ atk: powerAtk, mastery: powerMastery, disorderBaseMult: 450, disorderCompMult: 125, anomalyDuration: 4 }),
   }
 }

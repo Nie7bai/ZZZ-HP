@@ -1,9 +1,6 @@
-import { normalizeFlowVariantArchive, normalizeLegacyFlowSlots, normalizeSlotSkillReferences,
-  invalidFlowOption } from './skillFlowArchive.js'
-import { collectRecoveryDependencies } from './schemeValidation.js'
 import { defaultDirectSkillType, isSkillDamageType } from './skillDefinition.js'
 
-/** 仅供旧文件、离线切换和浏览器版本升级。运行时不按职业推导。 */
+/** 仅供业务资料的离线切换。运行时不按职业推导。 */
 export function migrateSkillFormula(skill, professions) {
   if (isSkillDamageType(skill?.damageType)) return skill
   const id = skill?.id || 'skills[].damageType'
@@ -12,60 +9,6 @@ export function migrateSkillFormula(skill, professions) {
   const profession = professions.get(agent)
   if (agent !== '' && (!agent || !profession)) throw new Error(id + ' 缺少所属角色或职业：' + String(agent))
   return { ...skill, damageType: defaultDirectSkillType(profession) }
-}
-
-/** 旧文件、旧浏览器存档和数据库共用。只检查事件实际使用的旧定义，保留同方案内其他流程。 */
-export function createLegacyFlowFormulaCheck({
-  customSkills, skillGroups, converted, invalid = new Map(), professions, originals = { customSkills, skillGroups },
-}) {
-  const checkFormulas = converted.size > 0 || invalid.size > 0
-  return (entry, label) => {
-    if (entry.flowVariants === undefined && entry.slots == null) return entry
-    const legacy = entry.flowVariants === undefined
-    const source = legacy ? normalizeLegacyFlowSlots(entry.slots) : normalizeFlowVariantArchive(entry.flowVariants)
-    // 旧单流程允许缺省字段。无需核对旧公式时，保持原先的容错与原文，交给单流程读取端处理。
-    if (legacy && !checkFormulas && source.variants[0].kind === 'isolated' && !invalidFlowOption(entry.slots)) return entry
-    let changed = false
-    const variants = source.variants.map((variant, index) => {
-      if (variant.kind === 'isolated') {
-        const prior = entry.flowVariants?.variants?.[index]
-        if (prior?.kind !== 'isolated' || prior.rawJson !== variant.rawJson) changed = true
-        return variant
-      }
-      const slots = normalizeSlotSkillReferences(variant.slots)
-      const reasons = []
-      // 旧组实际出招已在原档识别时隔离。公式检查只核对普通行。
-      slots.forEach((slot, index) => {
-        const prepared = new Map((slot.prepared ?? []).map(item => [item.id, item]))
-        const events = slot.flow ?? []
-        events.forEach((row, line) => {
-          const prep = prepared.get(row.preparedId)
-          if (!checkFormulas || !prep?.skillId) return
-          const profession = professions.get(entry.teamSlots?.[index]?.agentId || row.ownerAgentId)
-          const id = prep.skillId
-          const conflict = profession && converted.has(id) && converted.get(id) !== defaultDirectSkillType(profession)
-          if (invalid.has(id) || conflict) reasons.push(
-            label + ' / ' + variant.name + ' 槽' + (index + 1) + ' 行' + (line + 1) + ' 成员1 ' +
-            (invalid.get(id) ?? id + ' 跨持有者公式冲突'))
-        })
-      })
-      if (!reasons.length) {
-        if (slots === variant.slots) return variant
-        changed = true
-        return { ...variant, slots }
-      }
-      changed = true
-      const { customSkills, skillGroups } = collectRecoveryDependencies(originals, variant)
-      return { id: variant.id, name: variant.name, kind: 'isolated', reason: reasons.join('、'),
-        rawJson: JSON.stringify({ variant, customSkills, skillGroups }) }
-    })
-    if (!changed) return entry
-    if (legacy && variants[0].kind === 'editable') return { ...entry, slots: variants[0].slots }
-    const editable = variants.filter(item => item.kind === 'editable')
-    const activeId = editable.find(item => item.id === source.activeId)?.id ?? editable[0]?.id ?? null
-    const { slots: _slots, ...rest } = entry
-    return { ...rest, flowVariants: { ...source, activeId, variants } }
-  }
 }
 
 export function migrateSkillCatalogue(skills, professions) {

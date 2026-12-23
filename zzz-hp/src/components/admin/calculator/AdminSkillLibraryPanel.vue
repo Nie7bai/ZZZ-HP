@@ -1029,12 +1029,7 @@ defineExpose({
         <button type="button" aria-label="提高预览等级" :disabled="previewLevel >= 16" @click="previewLevel++">＋</button>
       </div>
     </div>
-    <p v-if="localArchiveStatus === 'needs-confirmation'" class="form-error" role="alert">
-      本机还有旧版招式 / 技能组存档，需先到
-      <RouterLink to="/character-calculator">计算页</RouterLink>
-      确认迁移后才能在这里管理自建数据。
-    </p>
-    <p v-else-if="localArchiveStatus === 'failed'" class="form-error" role="alert">
+    <p v-if="localArchiveStatus === 'failed'" class="form-error" role="alert">
       本机招式 / 技能组存档读取失败：{{ localArchiveError }}
       <button type="button" class="secondary-btn" @click="retryLocalArchive">重试</button>
     </p>

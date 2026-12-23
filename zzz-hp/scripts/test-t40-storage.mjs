@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
 import { CALCULATOR_STORAGE_SCHEMA } from '../src/utils/calculatorStorage.ts'
-import { openCalculatorStorageForSchemeIdentityUpgrade as upgrade } from '../src/utils/calculatorSchemeIdentityMigration.ts'
-import { normalizeSkillForWrite } from '../src/utils/skillLibrary.ts'
-import { downgradeSkillFormula } from '../src/utils/legacySkillFormulas.ts'
 import { importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 
@@ -37,39 +34,24 @@ for (const skill of skills.slice(0,7)) tx.objectStore('customSkills').put(skill)
 tx.objectStore('schemes').put({id:'s',entry,revision:9})
 await new Promise(resolve=>{tx.oncomplete=resolve})
 old.close()
-await assert.rejects(upgrade(factory,'t40',{beforeCommit(){ throw Error('rollback') }}))
+const storage = createCalculatorStorage({factory})
+const before = await storage.readFullSnapshot()
+const original = { type:'zzz-hp-schemes', version:5, dirs:{}, schemes:{ s:entry }, customSkills:skills }
+for (const mode of ['merge','replace']) {
+  const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(original), {mode,storage})
+  assert.match(result.errors.join(), /不兼容/)
+  assert.deepEqual(await storage.readFullSnapshot(),before)
+}
 const v5 = await open()
 assert.deepEqual(await read(v5,'customSkills'),skills.slice(0,7))
-let blocked = false
-const {database} = await upgrade(factory,'t40',{onBlocked(){blocked=true;v5.close()}})
-assert.ok(blocked)
-assert.throws(()=>v5.transaction('customSkills','readwrite'))
-await assert.rejects(open(),{name:'VersionError'})
-assert.deepEqual((await read(database,'customSkills')).map(s=>s.damageType),['pierce','sharpen','normal','normal'])
-assert.equal((await read(database,'schemeQuarantine')).length,3)
-const [row] = await read(database,'schemes')
-assert.equal(row.revision,9)
-assert.equal(row.entry.flowVariants.activeId,'a')
-assert.equal('baseDamageSource' in row.entry.panelState,false)
-assert.deepEqual(row.entry.flowVariants.variants.map(v=>v.kind),['isolated','isolated','isolated','editable','isolated','editable'])
-assert.throws(()=>downgradeSkillFormula(skills[3]))
-database.close()
-const again = await upgrade(factory,'t40')
-assert.equal(again.upgrade,null)
-assert.deepEqual(await read(again.database,'schemes'),[row])
-again.database.close()
-
-for (const damageType of [undefined,'bad','direct']) {
-  assert.throws(()=>normalizeSkillForWrite({...skills[0],damageType},null,0),/伤害类型/)
-}
-const storage = createCalculatorStorage({factory,databaseName:'import-t40'})
-const pack = {type:'zzz-hp-schemes',version:4,dirs:{},customSkills:skills,schemes:{'s:/test':entry}}
-const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack),{mode:'replace',storage})
+assert.deepEqual(await read(v5,'schemes'),[{id:'s',entry,revision:9}])
+v5.close()
+const current = {...entry,teamSlots:[{agentId:skills[3].agentId}],panelState:{},flowVariants:{activeId:'d',variants:[variant('d')]}}
+const pack = {...original,version:6,schemes:{ s:current },customSkills:[skills[3]]}
+const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { mode:'replace',storage })
 assert.deepEqual(result.errors,[])
-const snap = await storage.readFullSnapshot()
-const [saved] = Object.values(snap.store.schemes)
-assert.equal(saved.flowVariants.activeId,'a')
-assert.match(saved.flowVariants.variants[0].reason,/行1 成员1/)
-assert.equal(snap.customSkills.find(s=>s.id==='h')?.damageType,'attributeAnomaly')
 storage.close()
-console.log('PASS T40 浏览器 v5 升级、事务回滚、跨职业保护、隔离、旧连接、旧文件导入')
+const saved = await storage.readFullSnapshot()
+assert.equal(saved.customSkills[0].damageType,'normal')
+assert.equal(Object.values(saved.store.schemes).length,1)
+storage.close()

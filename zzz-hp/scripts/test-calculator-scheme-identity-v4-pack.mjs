@@ -16,12 +16,12 @@ function scheme(name, id, marker = name) {
     teamSlots: [{ agentId: 'alice', rank: 0, wengineId: '', wengineRefine: 1,
       twoPieceDriveDiscId: '', fourPieceDriveDiscId: '' }],
     activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel',
-    panelState: {}, slots: [{ prepared: [], flow: [{ id: marker }] }],
+    panelState: {enemyInput:{bossName:marker}}, slots: [{ prepared: [], flow: [] }],
   }
 }
 function pack(schemes, currentId = null) {
   return JSON.stringify({
-    type: 'zzz-hp-schemes', version: 4, exportedAt: 1, dirs: {},
+    type: 'zzz-hp-schemes', version: 6, exportedAt: 1, dirs: {},
     schemes, currentId, customSkills: [], skillGroups: [],
   })
 }
@@ -39,7 +39,7 @@ merged = await importDamageCalcHistoryIntoStorage(input, { storage, mode: 'merge
 assert.equal(merged.added, 0)
 assert.equal((await storage.readCatalogSnapshot()).schemeList.length, 2)
 
-const preset = {
+const preset = { version: 6,
   id: 'preset-id', name: '本机原件', folder: '',
   payload: scheme('本机原件', seedId, 'different-content'),
   dependencies: { customSkills: [], skillGroups: [] },
@@ -56,7 +56,7 @@ const afterFirstPreset = await storage.readRestoreSnapshot()
 assert.equal(afterFirstPreset.currentSchemeId, shared1.loadedId)
 assert.equal(afterFirstPreset.draft.loadedSchemeId, shared1.loadedId)
 assert.equal(afterFirstPreset.draft.loadedSchemeRevision, afterFirstPreset.schemeRevision)
-assert.equal(afterFirstPreset.draft.slots[0].flow[0].id, 'different-content')
+assert.equal(afterFirstPreset.draft.panelState.enemyInput.bossName, 'different-content')
 assert.deepEqual(afterFirstPreset.draft.teamSlots, afterFirstPreset.scheme.teamSlots)
 assert.deepEqual(afterFirstPreset.draft.panelState, afterFirstPreset.scheme.panelState)
 assert.equal(afterFirstPreset.draftRevision, beforePreset.draftRevision + 1)
@@ -109,19 +109,9 @@ for (const mode of ['merge', 'replace']) {
     type: 'zzz-hp-schemes', version: 3, dirs: {}, schemes: { [key]: entry }, currentId: key,
   })
   const importedLegacy = await importDamageCalcHistoryIntoStorage(source, { storage: older, mode })
-  assert.deepEqual(importedLegacy.errors, [])
-  assert.equal(importedLegacy.added, 1)
-  older.close()
-  const result = await older.readFullSnapshot()
-  assert.ok(result.store.dirs['/父'])
-  assert.ok(result.store.dirs['/父/子'])
-  const [restored] = Object.values(result.store.schemes)
-  assert.equal(restored.teamSlots[0].agentId, '')
-  assert.equal(restored.teamSlots[1].agentId, 'alice')
-  assert.equal(restored.folder, '/父/子')
-  const modernInvalid = JSON.stringify({ type: 'zzz-hp-schemes', version: 5, dirs: {}, schemes: { [key]: entry } })
-  assert.equal((await importDamageCalcHistoryIntoStorage(modernInvalid, { storage: older, mode: 'replace' })).quarantinedCount, 1)
-  assert.equal(Object.values((await older.readFullSnapshot()).store.schemes)[0].id, restored.id)
+  assert.match(importedLegacy.errors[0], /不兼容/)
+  assert.equal(importedLegacy.added, 0)
+  assert.deepEqual(Object.keys((await older.readFullSnapshot()).store.schemes), [])
   older.close()
 }
-console.log('v4 exchange path: merge/UUID collision, repeat, preset, legacy implicit directories and empty slots, full replacement and export pass')
+console.log('v4 exchange path: merge/UUID collision, repeat, preset, legacy rejection, full replacement and export pass')

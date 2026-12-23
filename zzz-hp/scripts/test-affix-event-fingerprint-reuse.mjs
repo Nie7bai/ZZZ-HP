@@ -14,7 +14,7 @@
  */
 import { eventFixture } from './_eventElementHarness.mjs'
 import { testAgent, makePanel, fixedEffect } from './_effectPipelineHarness.mjs'
-import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
+import { createEmptyBuffEffect, effectInstanceId as instanceId } from '../src/utils/buffEffect.ts'
 import { isProxy } from 'vue'
 import {
   affixEventIdentityDebugStats,
@@ -111,7 +111,7 @@ function twoHitFlow() {
  * 于是「同内容」= 用同一组 options 再建一次；「事件内容变化」由用例显式就地修改。
  */
 const ENV_BUFF_SELECTION = {
-  enabledIds: { 'crisis-buff-crisis-1::b1::e1': true },
+  enabledIds: { [instanceId('crisis-buff-crisis-1', 'b1', envBuff(30).effectBlocks[0].effects[0])]: true },
   stacksByEffectId: {},
   convertInputs: {},
   manualTouchedIds: {},

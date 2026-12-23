@@ -2,7 +2,7 @@
  * 行级增益例外（按流程行禁用增益）的守卫测试。
  *
  * 三件事必须钉住：
- * 1. **展开器**：块禁用 → 该块下所有效果；单条禁用 → 该条；空 → null（调用方据此零开销跳过）
+ * 1. **开关**：同一效果块内按独立效果编号记录，恢复一个保留其余设置
  * 2. **指纹**：`buffOverride` 必须进结算记忆表的键 —— 否则两行会互相命中对方的缓存，
  *    数字看着像对的但是错的，且不会有任何报错
  * 3. **归一**：缺省与显式 null 等价（老数据零迁移）
@@ -10,7 +10,6 @@
  * 运行：npx vite-node scripts/test-buff-row-override.mjs
  */
 import {
-  expandBuffOverrideToEffectIds,
   formatBuffEffectResultText,
   resolveEffectsToMods,
 } from '../src/utils/buffEffect.ts'
@@ -35,47 +34,12 @@ function check(label, condition, detail) {
   }
 }
 
-function sorted(set) {
-  return set ? [...set].sort().join(',') : 'null'
-}
-
-console.log('=== 1. 展开器 expandBuffOverrideToEffectIds ===')
-
-const items = [
-  { effect: { id: 'e1' }, blockKey: 'src-a-b1' },
-  { effect: { id: 'e2' }, blockKey: 'src-a-b1' },
-  { effect: { id: 'e3' }, blockKey: 'src-b-b2' },
-]
-
-check(
-  '块禁用 → 展开成该块下全部效果',
-  sorted(expandBuffOverrideToEffectIds({ disabledBlockIds: ['src-a-b1'] }, items)) === 'e1,e2',
-  sorted(expandBuffOverrideToEffectIds({ disabledBlockIds: ['src-a-b1'] }, items)),
-)
-
-check(
-  '单条禁用 → 只有该条',
-  sorted(expandBuffOverrideToEffectIds({ disabledEffectIds: ['e3'] }, items)) === 'e3',
-)
-
-check(
-  '块 + 单条混合 → 并集',
-  sorted(
-    expandBuffOverrideToEffectIds({ disabledBlockIds: ['src-b-b2'], disabledEffectIds: ['e1'] }, items),
-  ) === 'e1,e3',
-)
-
-check('缺省（undefined）→ null', expandBuffOverrideToEffectIds(undefined, items) === null)
-check('空对象 → null', expandBuffOverrideToEffectIds({}, items) === null)
-check(
-  '禁用了不存在的 id → null（调用方零开销跳过）',
-  expandBuffOverrideToEffectIds({ disabledEffectIds: ['nope'] }, items) === null,
-)
-check(
-  '没给 blockKey 的条目不会被块禁用误伤',
-  sorted(expandBuffOverrideToEffectIds({ disabledBlockIds: ['src-a-b1'] }, [{ effect: { id: 'x' } }])) ===
-    'null',
-)
+console.log('=== 1. 同块效果可以独立禁用和恢复 ===')
+const paired = { buffOverrides: { disabledEffectIds: ['e1', 'e2', 'other'] } }
+setFlowBuffEffectDisabled({ entry: paired, effectId: 'e1', disabled: false })
+check('只恢复选中效果，其余禁用项不变', paired.buffOverrides.disabledEffectIds.join(',') === 'e2,other')
+setFlowBuffEffectDisabled({ entry: paired, effectId: 'e2', disabled: true })
+check('重复禁用不重复记录', paired.buffOverrides.disabledEffectIds.join(',') === 'e2,other')
 
 console.log('=== 2. 结算指纹必须随行级例外变化 ===')
 
@@ -94,12 +58,13 @@ const { hits: [baseHit] } = resolveFlow({
     prepared: [{
       id: 'prepared-1',
       skillId: testSkill.id,
+      skillSource: 'preset',
       anomalyPowerAgentId: 'piper',
       triggerAgentId: 'remiel',
     }],
     flow: [{ id: 'flow-1', preparedId: 'prepared-1', count: 3, staggerPhase: 'stagger' }],
   }],
-  teamSlots: [{ agentId: testSkill.agentId }],
+  teamSlots: [{ agentId: testSkill.agentId }, { agentId: 'piper' }, { agentId: 'remiel' }],
   findSkill: (id) => id === testSkill.id ? testSkill : null,
 })
 
@@ -108,13 +73,13 @@ const fNull = buildHitEvalFingerprint({ ...baseHit, buffOverride: null })
 const fE1 = buildHitEvalFingerprint({ ...baseHit, buffOverride: { disabledEffectIds: ['e1'] } })
 const fE1Again = buildHitEvalFingerprint({ ...baseHit, buffOverride: { disabledEffectIds: ['e1'] } })
 const fE2 = buildHitEvalFingerprint({ ...baseHit, buffOverride: { disabledEffectIds: ['e2'] } })
-const fBlock = buildHitEvalFingerprint({ ...baseHit, buffOverride: { disabledBlockIds: ['src-a-b1'] } })
+const fBoth = buildHitEvalFingerprint({ ...baseHit, buffOverride: { disabledEffectIds: ['e1', 'e2'] } })
 
 check('缺省 vs 显式 null → 指纹相同（归一）', fNone === fNull)
 check('无例外 vs 有例外 → 指纹不同', fNone !== fE1)
 check('相同例外 → 指纹相同（同配置的行仍共用缓存）', fE1 === fE1Again)
 check('不同例外 → 指纹不同（两行不互串）', fE1 !== fE2)
-check('块禁用 vs 单条禁用 → 指纹不同', fBlock !== fE1)
+check('多条禁用 vs 单条禁用 → 指纹不同', fBoth !== fE1)
 
 // 第一轮遗留待办：层数 / 转模覆盖也必须在指纹里，否则「同一例外、不同层数」的两行会串缓存
 const fStacks3 = buildHitEvalFingerprint({
@@ -229,7 +194,7 @@ check(
   availableBuffGroupTabs(['额外 Buff', '自身']).join(','),
 )
 
-console.log('=== 6. 勾选写回不得吞掉层数 / 转模覆盖（setFlowBuffEffectDisabled） ===')
+console.log('=== 6. 勾选写回保留层数并忽略旧转模覆盖（setFlowBuffEffectDisabled） ===')
 
 const overrideEntry = {
   id: 'flow-1',
@@ -238,8 +203,6 @@ const overrideEntry = {
 setFlowBuffEffectDisabled({
   entry: overrideEntry,
   effectId: 'e9',
-  blockKey: 'src-a-b1',
-  siblingEffectIds: ['e9'],
   disabled: true,
 })
 check(
@@ -256,8 +219,6 @@ check(
 setFlowBuffEffectDisabled({
   entry: overrideEntry,
   effectId: 'e9',
-  blockKey: 'src-a-b1',
-  siblingEffectIds: ['e9'],
   disabled: false,
 })
 check(
@@ -274,8 +235,6 @@ const plainEntry = { id: 'flow-2', buffOverrides: { disabledEffectIds: ['e1'] } 
 setFlowBuffEffectDisabled({
   entry: plainEntry,
   effectId: 'e1',
-  blockKey: 'src-a-b1',
-  siblingEffectIds: ['e1'],
   disabled: false,
 })
 check('没有数值覆盖 → 清空后仍是 null（老口径不变）', plainEntry.buffOverrides === null)
@@ -288,8 +247,6 @@ const groupEntry = {
 setFlowBuffEffectDisabled({
   entry: groupEntry,
   effectId: 'e5',
-  blockKey: 'src-a-b1',
-  siblingEffectIds: ['e5'],
   disabled: true,
 })
 check(
@@ -346,7 +303,6 @@ for (const value of [undefined, 0, 2000, 4000]) {
 console.log('=== 8. 编排分组中每行独立保留自己的禁用和层数 ===')
 
 const firstOverride = {
-  disabledBlockIds: ['blk-g'],
   disabledEffectIds: ['eg'],
   stacksByEffectId: { s1: 2 },
   convertInputsByEffectId: { c1: 100 },
@@ -360,19 +316,19 @@ const entries = [firstOverride, secondOverride, null].map((buffOverrides, i) => 
   id: 'row-' + i, editorGroupId: 'g', preparedId: 'p', count: 1, buffOverrides,
 }))
 const resolveRows = () => resolveFlow({
-  slots: [{ prepared: [{ id: 'p', skillId: testSkill.id }], flow: entries }],
-  teamSlots: [{ agentId: testSkill.agentId }], findSkill: () => testSkill,
+  slots: [{ prepared: [{ id: 'p', skillId: testSkill.id, skillSource: 'preset' }], flow: entries }],
+  teamSlots: [{ agentId: testSkill.agentId }, { agentId: 'piper' }, { agentId: 'remiel' }], findSkill: () => testSkill,
 }).hits
 const [first, second, third] = resolveRows()
 check('同组三次出招各自解析', resolveRows().length === 3)
-check('第一行保留块和效果禁用', first.buffOverride.disabledBlockIds[0] === 'blk-g' && first.buffOverride.disabledEffectIds[0] === 'eg')
+check('第一行保留效果禁用', first.buffOverride.disabledEffectIds[0] === 'eg')
 check('第二行只关闭自己指定的效果', second.buffOverride.disabledEffectIds.join(',') === 'em')
 check('两行不互相继承层数', first.buffOverride.stacksByEffectId.s2 === undefined && second.buffOverride.stacksByEffectId.s1 === undefined)
 check('第三行继承全局', third.buffOverride === null)
-setFlowBuffEffectDisabled({ entry: entries[1], effectId: 'em', blockKey: 'blk-g', siblingEffectIds: ['eg'], disabled: false })
+setFlowBuffEffectDisabled({ entry: entries[1], effectId: 'em', disabled: false })
 const updated = resolveRows()
 check('开回第二行后保留其层数', updated[1].buffOverride.stacksByEffectId.s2 === 5)
-check('切换单格不带入其它禁用', !updated[1].buffOverride.disabledEffectIds.length && !updated[1].buffOverride.disabledBlockIds.length)
+check('切换单格不带入其它禁用', !updated[1].buffOverride.disabledEffectIds.length)
 check('写回不复制退役转模参数', !updated[1].buffOverride.convertInputsByEffectId)
 check('第一行原始例外和层数不变', updated[0].buffOverride === firstOverride && firstOverride.stacksByEffectId.s1 === 2)
 check('其它行仍继承全局', updated[2].buffOverride === null)

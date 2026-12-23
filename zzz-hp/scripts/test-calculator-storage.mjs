@@ -1,3 +1,4 @@
+import { seedCalculatorStorage, fixtureSlot, withFixtureCatalog } from './_seedCalculatorStorage.mjs'
 /**
  * 计算页共享 IndexedDB 存档模块回归（P2）
  *
@@ -48,7 +49,7 @@ const scheme = (over = {}) => ({
   panelCalcMode: 'optimal',
   panelState: { externalPanel: {}, enemyInput: {} },
   slots: [
-    { prepared: [], flow: [{ id: 'f1' }] },
+    fixtureSlot('f1'),
     { prepared: [], flow: [] },
   ],
   folder: '',
@@ -70,7 +71,7 @@ let dbSeq = 0
 function makeStorage() {
   const factory = new IDBFactory()
   const databaseName = `zzz-hp-test-${++dbSeq}`
-  return { factory, databaseName, storage: createCalculatorStorage({ factory, databaseName }) }
+  return { factory, databaseName, storage: withFixtureCatalog(createCalculatorStorage({ factory, databaseName })) }
 }
 
 async function withPutObserver(run) {
@@ -100,8 +101,7 @@ console.log('[1] 打开与空库读取')
 {
   const { storage } = makeStorage()
   const version = await storage.readVersion()
-  check('空库整库版本为 1、草稿版本为 0', version.storeRevision === 1 && version.draftRevision === 0)
-  check('完成标记尚未登记', (await storage.readMigrationCompleted()) === false)
+  check('空库整库版本为 0、草稿版本为 0', version.storeRevision === 0 && version.draftRevision === 0)
   check('列表为空', (await storage.readSchemeList()).length === 0)
   check('单份正文为空', (await storage.readScheme('/nope')) === null)
   const snapshot = await storage.readFullSnapshot()
@@ -110,15 +110,14 @@ console.log('[1] 打开与空库读取')
     snapshot.store.version === 4 &&
       Object.keys(snapshot.store.schemes).length === 0 &&
       snapshot.draft === null &&
-      snapshot.currentSchemeId === null &&
-      snapshot.migrationCompleted === false,
+      snapshot.currentSchemeId === null,
   )
 }
 
 console.log('[2] 条件初始化写入完整数据')
 {
   const { storage } = makeStorage()
-  const init = await storage.initializeMigration({
+  await seedCalculatorStorage(storage, {
     data: {
       store: {
         version: 4,
@@ -134,8 +133,6 @@ console.log('[2] 条件初始化写入完整数据')
       customGroups: [{ id: 'g1', name: '自建组' }],
     },
   })
-  check('初始化一次写入', init.initialized === true && init.alreadyCompleted === false)
-  check('完成标记已登记', (await storage.readMigrationCompleted()) === true)
   const list = await storage.readSchemeList()
   const listedA = list.find((item) => item.name === '方案A')
   check(
@@ -165,23 +162,10 @@ console.log('[2] 条件初始化写入完整数据')
   )
 }
 
-console.log('[3] 已完成时条件初始化保留现有库')
-{
-  const { storage } = makeStorage()
-  await storage.initializeMigration({ data: { store: emptyStore(), loadedSchemeId: null } })
-  const second = await storage.initializeMigration({
-    data: { store: { version: 4, dirs: {}, schemes: { '/覆盖': scheme({ id: '/覆盖', name: '覆盖' }) } } },
-  })
-  check(
-    '已完成返回 alreadyCompleted',
-    second.alreadyCompleted === true && second.initialized === false,
-  )
-  check('已有库未被覆盖', (await storage.readSchemeList()).length === 0)
-}
 console.log('[4] slots-only 写入范围')
 {
   const { storage } = makeStorage()
-  await storage.initializeMigration({ data: { store: emptyStore(), draft: draft() } })
+  await seedCalculatorStorage(storage, { data: { store: emptyStore(), draft: draft() } })
   const before = await storage.readVersion()
   const records = await withPutObserver(async () => {
     await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision,
@@ -218,7 +202,7 @@ console.log('[4] slots-only 写入范围')
 
 {
   const { storage } = makeStorage()
-  await storage.initializeMigration({ data: { store: emptyStore() } })
+  await seedCalculatorStorage(storage, { data: { store: emptyStore() } })
   await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision,
     // 选中的命名方案已恢复到页面，但此前从未提交过工作草稿。
     draft: draft({ activeSlot: 1, slots: [{ prepared: [], flow: [] }] }),
@@ -233,7 +217,7 @@ console.log('[4] slots-only 写入范围')
 console.log('[5] slots 缺省与显式空值可区分')
 {
   const { storage } = makeStorage()
-  await storage.initializeMigration({ data: { store: emptyStore() } })
+  await seedCalculatorStorage(storage, { data: { store: emptyStore() } })
   await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision, draft: draft({ savedAt: 4000 }) })
   const withoutSlots = await storage.readWorkingDraft()
   check('缺省 slots 读取无该字段', !Object.prototype.hasOwnProperty.call(withoutSlots.draft, 'slots'))
@@ -249,7 +233,7 @@ console.log('[5] slots 缺省与显式空值可区分')
 console.log('[6] body-only 不触碰 slots 记录')
 {
   const { storage } = makeStorage()
-  await storage.initializeMigration({ data: { store: emptyStore(), draft: draft({ slots: [] }) } })
+  await seedCalculatorStorage(storage, { data: { store: emptyStore(), draft: draft({ slots: [] }) } })
   const records = await withPutObserver(async () => {
     await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision,
       draft: draft({ savedAt: 6000, activeSlot: 2 }),
@@ -267,9 +251,9 @@ console.log('[6] body-only 不触碰 slots 记录')
 console.log('[7] 方案保存与列表投影')
 {
   const { storage } = makeStorage()
-  await storage.initializeMigration({ data: { store: emptyStore() } })
+  await seedCalculatorStorage(storage, { data: { store: emptyStore() } })
   const saved = await storage.createSchemeV4({ makeCurrent: true, entry: scheme({ id: '/新方案', name: '新方案', order: 1 }) })
-  check('首次保存正文版本独立于整库版本', saved.schemeRevision === 1 && saved.folderRevisions[''] === 3)
+  check('首次保存正文版本独立于整库版本', saved.schemeRevision === 1 && saved.folderRevisions[''] === 2)
   const list = await storage.readSchemeList()
   const listed = list.find((item) => item.id === saved.entry.id)
   check('列表跟随方案变更', !!listed && listed.name === '新方案' && listed.stats.charN === 2)
@@ -286,9 +270,9 @@ console.log('[7] 方案保存与列表投影')
 console.log('[8] 两实例同版本并发保存只成功一个')
 {
   const { factory, databaseName } = makeStorage()
-  const first = createCalculatorStorage({ factory, databaseName })
-  const second = createCalculatorStorage({ factory, databaseName })
-  await first.initializeMigration({ data: { store: emptyStore() } })
+  const first = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
+  const second = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
+  await seedCalculatorStorage(first, { data: { store: emptyStore() } })
   const firstSave = await first.createSchemeV4({ entry: scheme({ id: '/s', name: 's' }) })
   const base = await second.readScheme(firstSave.entry.id)
   await first.overwriteSchemeV4({
@@ -315,7 +299,7 @@ console.log('[8] 两实例同版本并发保存只成功一个')
 console.log('[9] 无关草稿与方案操作互不覆盖')
 {
   const { storage } = makeStorage()
-  await storage.initializeMigration({ data: { store: emptyStore(), draft: draft() } })
+  await seedCalculatorStorage(storage, { data: { store: emptyStore(), draft: draft() } })
   const current = await storage.createSchemeV4({ entry: scheme({ id: '/s', name: 's' }) })
   const draftRecords = await withPutObserver(async () => {
     await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision, draft: draft({ savedAt: 7000, slots: [] }) })
@@ -338,7 +322,7 @@ console.log('[9] 无关草稿与方案操作互不覆盖')
 console.log('[10] 事务中途失败不部分提交')
 {
   const { storage } = makeStorage()
-  await storage.initializeMigration({ data: { store: emptyStore(), draft: draft({ slots: [] }) } })
+  await seedCalculatorStorage(storage, { data: { store: emptyStore(), draft: draft({ slots: [] }) } })
   const before = await cloneSnapshot(storage)
   const badEntry = scheme({ id: '/坏', name: '坏' })
   badEntry.teamSlots = [() => {}]
@@ -356,7 +340,7 @@ console.log('[10] 事务中途失败不部分提交')
 console.log('[11] 恢复草稿的单事务读取视图')
 {
   const { storage } = makeStorage()
-  await storage.initializeMigration({
+  await seedCalculatorStorage(storage, {
     data: {
       store: {
         version: 4,
@@ -383,7 +367,7 @@ console.log('[11] 恢复草稿的单事务读取视图')
 console.log('[12] 自建招式与组一次读出')
 {
   const { storage } = makeStorage()
-  await storage.initializeMigration({
+  await seedCalculatorStorage(storage, {
     data: {
       store: emptyStore(),
       customSkills: [{ id: 's1', damageType: 'normal', name: '招式' }],
@@ -393,47 +377,10 @@ console.log('[12] 自建招式与组一次读出')
   const { customSkills, customGroups } = await storage.readCustomSkillsAndGroups()
   check('自建招式与组完整', customSkills.length === 1 && customGroups.length === 1)
 }
-console.log('[13] 并发初始化只写入一次')
-{
-  const { factory, databaseName } = makeStorage()
-  const first = createCalculatorStorage({ factory, databaseName })
-  const second = createCalculatorStorage({ factory, databaseName })
-  const dataA = { store: { version: 4, dirs: {}, schemes: { '/A': scheme({ id: '/A', name: 'A' }) } } }
-  const dataB = { store: { version: 4, dirs: {}, schemes: { '/B': scheme({ id: '/B', name: 'B' }) } } }
-  const [resultA, resultB] = await Promise.all([
-    first.initializeMigration({ data: dataA }),
-    second.initializeMigration({ data: dataB }),
-  ])
-  const initialized = [resultA, resultB].filter((result) => result.initialized).length
-  check('并发初始化只有一次写入', initialized === 1, `A=${resultA.initialized} B=${resultB.initialized}`)
-  const list = await first.readSchemeList()
-  const expectedId = resultA.initialized ? '/A' : '/B'
-  check('并发初始化只保留一份数据', list.length === 1 && list[0].name === expectedId.slice(1))
-}
-
-console.log('[14] 复核抛错中止初始化')
-{
-  const { storage } = makeStorage()
-  const before = await cloneSnapshot(storage)
-  let thrown = null
-  try {
-    await storage.initializeMigration({
-      data: { store: { version: 4, dirs: {}, schemes: { '/A': scheme({ id: '/A', name: 'A' }) } } },
-      verifyLegacySnapshot: () => {
-        throw new Error('旧档在采集后发生了变化')
-      },
-    })
-  } catch (error) {
-    thrown = error
-  }
-  check('复核抛错传播给调用方', !!thrown && thrown.message === '旧档在采集后发生了变化')
-  check('复核失败未登记标记', (await storage.readMigrationCompleted()) === false)
-  check('复核失败未写入数据', (await cloneSnapshot(storage)) === before)
-}
 console.log('[15] versionchange 释放连接')
 {
   const { factory, databaseName } = makeStorage()
-  const storage = createCalculatorStorage({ factory, databaseName })
+  const storage = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
   await storage.readVersion()
   const upgrade = factory.open(databaseName, CALCULATOR_STORAGE_SCHEMA.version + 1)
   upgrade.onupgradeneeded = () => {}
@@ -449,58 +396,6 @@ console.log('[15] versionchange 释放连接')
     closedError = error
   }
   check('versionchange 后连接关闭', closedError instanceof StorageConnectionClosedError)
-}
-
-console.log('[15b] v1 升级被占用时不读作空库；升级后只隔离损坏的 B')
-{
-  const factory = new IDBFactory()
-  const databaseName = 'scheme-isolation-v1'
-  const open = factory.open(databaseName, 1)
-  open.onupgradeneeded = () => {
-    const db = open.result
-    for (const [name, definition] of Object.entries(CALCULATOR_STORAGE_SCHEMA.stores)) {
-      if (!name.startsWith('schemeQuarantine')) db.createObjectStore(name, definition)
-    }
-    const tx = open.transaction
-    const a = scheme({ id: 'A', name: 'A' })
-    const b = scheme({ id: 'B', name: 'B', teamSlots: null, slots: [{ prepared: [{ skillId: 'keep' }] }] })
-    const c = scheme({ id: 'C', name: 'C' })
-    for (const entry of [a, b, c]) {
-      tx.objectStore('schemes').put({ id: entry.id, revision: 4, entry })
-      tx.objectStore('schemeList').put({ id: entry.id, revision: 4, name: entry.name })
-    }
-    tx.objectStore('meta').put({ key: 'storeRevision', value: 4 })
-    tx.objectStore('meta').put({ key: 'currentSchemeId', value: 'A' })
-    tx.objectStore('meta').put({ key: 'migration', completed: true, completedAt: 12 })
-    tx.objectStore('draft').put({ part: 'body', body: draft({ loadedSchemeId: 'A' }) })
-    tx.objectStore('draft').put({ part: 'meta', savedAt: 22, revision: 3 })
-    tx.objectStore('customSkills').put({ id: 'keep', name: 'B 的依赖' })
-  }
-  const oldDb = await new Promise((resolve, reject) => {
-    open.onsuccess = () => resolve(open.result)
-    open.onerror = () => reject(open.error)
-  })
-  const storage = createCalculatorStorage({ factory, databaseName })
-  let notifyBlocked
-  const waiting = new Promise(resolve => { notifyBlocked = resolve })
-  const stop = storage.subscribeUpgradeBlocked(value => { if (value) notifyBlocked() })
-  const opening = storage.readCatalogSnapshot()
-  const blocked = await Promise.race([waiting.then(() => true), opening.then(() => false)])
-  check('旧标签占用时提示阻塞，不返回空库', blocked)
-  oldDb.close()
-  const catalog = await opening
-  stop()
-  const summary = catalog.quarantinedSchemes[0]
-  const quarantine = summary && await storage.readQuarantineRecord(summary.id)
-  const after = await storage.readFullSnapshot()
-  check('v1 原子升级后 A/C、A 的草稿、迁移标记均完整',
-    catalog.schemeList.map((record) => record.name).sort().join(',') === 'A,C'
-    && catalog.currentSchemeId === catalog.schemeList.find(row => row.name === 'A').id && after.draft?.loadedSchemeId === catalog.currentSchemeId
-    && after.draftRevision === 3 && after.migrationCompleted)
-  check('B 重开后依旧可追溯，方案读取不可用',
-    summary?.sourceKey === 'B' && quarantine?.raw?.entry.teamSlots === null
-    && quarantine?.dependencies.customSkills[0]?.id === 'keep'
-    && await storage.readScheme('B') === null)
 }
 
 console.log('[15c] 打开或恢复时发现新增损坏，仅隔离目标')
@@ -556,15 +451,15 @@ console.log('[16] 打开失败与 blocked 可结束并重试')
 
   // [15b] 以真实的旧连接阻塞并恢复，v4 等待旧连接释放，不提前报错。
   const { factory, databaseName } = makeStorage()
-  const retried = createCalculatorStorage({ factory, databaseName })
-  await retried.initializeMigration({ data: { store: emptyStore() } })
+  const retried = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
+  await seedCalculatorStorage(retried, { data: { store: emptyStore() } })
   check('失败后可重试打开', (await retried.readVersion()).storeRevision >= 1)
 }
 
 console.log('[17] 同名重建分配新 ID，单事务与分次重建都拒绝旧覆盖')
 for (const together of [true, false]) {
   const { storage } = makeStorage()
-  await storage.initializeMigration({ data: { store: emptyStore() } })
+  await seedCalculatorStorage(storage, { data: { store: emptyStore() } })
   const original = await storage.createSchemeV4({ entry: scheme() })
   const deletion = { schemeId: original.entry.id, expectedSchemeRevision: original.schemeRevision }
   const entry = scheme({ savedAt: 6000 })
@@ -587,7 +482,7 @@ for (const together of [true, false]) {
 console.log('[18] 目录连同方案删除不被方案 bump 重建')
 {
   const { storage } = makeStorage()
-  await storage.initializeMigration({
+  await seedCalculatorStorage(storage, {
     data: {
       store: {
         version: 4,
@@ -602,11 +497,12 @@ console.log('[18] 目录连同方案删除不被方案 bump 重建')
     },
   })
   const [row] = await storage.readSchemeList()
+  const previous = await storage.readCatalogSnapshot()
   const commit = await storage.commitSchemeIdentityBatchV4({ expected: { storeRevision: (await storage.readVersion()).storeRevision },
-    directories: { delete: ['/目录', '/目录/子'].map(path => ({ path, expectedRevision: 2 })) },
+    directories: { delete: ['/目录', '/目录/子'].map(path => ({ path, expectedRevision: previous.folderNodes[path].revision })) },
     deleteSchemes: [{ schemeId: row.id, expectedSchemeRevision: row.revision }],
   })
-  check('删除目录与方案同次提交', commit.storeRevision === 3)
+  check('删除目录与方案同次提交', commit.storeRevision === previous.storeRevision + 1)
   const directories = await storage.readDirectories()
   check(
     '删除的目录未被方案 bump 或父目录联动重建',
@@ -624,11 +520,11 @@ console.log('[18] 目录连同方案删除不被方案 bump 重建')
 console.log('[19] 批量命令清空草稿保留递增版本并拒绝陈旧草稿')
 {
   const { storage } = makeStorage()
-  await storage.initializeMigration({
+  await seedCalculatorStorage(storage, {
     data: { store: emptyStore(), draft: draft({ slots: [{ prepared: [], flow: [] }] }) },
   })
   const saved = await storage.saveWorkingDraftV4({ expectedDraftRevision: (await storage.readWorkingDraft()).revision,
-    draft: draft({ savedAt: 3000, slots: [{ prepared: [], flow: [{ id: 'f2' }] }] }),
+    draft: draft({ savedAt: 3000, slots: [fixtureSlot('f2')] }),
   })
   const beforeClearVersion = await storage.readVersion()
   const beforeClear = await storage.readWorkingDraft()
@@ -670,8 +566,8 @@ console.log('[20] v4 跨页草稿首次写入、确认重试与来源身份')
   const { renameCatalogScheme, deleteCatalogItems } = await import('../src/utils/damageCalcCatalog.ts')
   const factory = new IDBFactory()
   const databaseName = 'storage-v4-editor-source'
-  const a = createCalculatorStorage({ factory, databaseName })
-  const b = createCalculatorStorage({ factory, databaseName })
+  const a = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
+  const b = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
   const original = await a.createSchemeV4({ entry: scheme({ id: '', name: '原名', savedAt: 2100 }), makeCurrent: true })
   const id = original.entry.id
   const initial = await a.readRestoreSnapshot()

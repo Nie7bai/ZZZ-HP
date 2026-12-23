@@ -242,6 +242,14 @@ console.log('== K2a 采用筛选（两个面板都 applied，只有一边被事�
   check('summary 不是 multiple，金额取被采用的那 20',
     summary?.state === 'single' && near(summary.amount, 20),
     JSON.stringify(summary && { state: summary.state, amount: summary.amount }))
+  for (const slot of [0, 1]) {
+    const preview = resolveEventBuffPreviewInputs(fixture.context, null, hit, slot, detail)
+    check('切换查看角色保留两份独立转模配置，同时标明事件实际采用的基数',
+      preview.configurationBySlot[0][effectId].convertBase.value === 1000 &&
+      preview.configurationBySlot[1][effectId].convertBase.value === 2000 &&
+      preview.configurationParameters[effectId].convertBase.value === 2000 &&
+      preview.effectAmounts[effectId] === 20, JSON.stringify(preview.configurationBySlot))
+  }
   check('事件总伤 4363（两面板都生效，仅 power 被采用）', near(numeric.total, 4363), String(numeric.total))
 }
 

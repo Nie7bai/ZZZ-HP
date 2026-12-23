@@ -1,7 +1,7 @@
 import {
   deleteSharedScheme,
   importSharedSchemes,
-  listAdminSharedSchemes,
+  listAdminSharedSchemes, readOriginalSharedSchemes,
   readSharedSchemeRecovery,
   listSharedSchemes,
   updateSharedScheme,
@@ -25,6 +25,12 @@ export async function getAdminSharedSchemes(_req, res) {
   } catch (err) {
     return failInternal(res, err, '获取共用方案失败')
   }
+}
+
+export async function getOriginalSharedSchemes(_req, res) {
+  res.set('Cache-Control', 'no-store')
+  try { return success(res, await readOriginalSharedSchemes()) }
+  catch (err) { return failInternal(res, err, '无法取回旧共用方案，请保留原库') }
 }
 
 export async function getSharedSchemeRecovery(req, res) {

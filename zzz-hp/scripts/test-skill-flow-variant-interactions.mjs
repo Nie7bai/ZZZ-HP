@@ -1,3 +1,4 @@
+import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
 import { disposeStatsDomHarness, mountCalculatorComponent } from './_skillFlowStatsDomHarness.mjs'
@@ -98,7 +99,7 @@ async function menuAndRename() {
 async function retiredGroupSafety() {
   const storage = getDefaultCalculatorStorage()
   const group = { id: 'group-g', source: 'custom', agentId: 'alice', name: '测试组 G', members: [] }
-  await storage.initializeMigration({ data: {
+  await seedCalculatorStorage(storage, { data: {
     store: { version: 4, dirs: {}, schemes: {} }, customSkills: [], customGroups: [group],
   } })
   const pinia = createPinia()
@@ -107,7 +108,7 @@ async function retiredGroupSafety() {
   const skill = { id: 's', name: '普通招式', agentId: 'alice', source: 'preset', damageType: 'normal',
     skillTypes: ['basic'], multiplierMode: 'fixed', baseMult: 100 }
   catalog.presetSkills = [skill, { ...skill, id: 'private', name: '私有招式', ownerGroupId: group.id }]
-  const prep = { id: 'p', skillId: skill.id }
+  const prep = { id: 'p', skillId: skill.id, skillSource:skill.source }
   const hit = { id: 'r', preparedId: 'p', count: 1, ownerAgentId: 'alice', staggerPhase: 'normal', editorGroupId: 'g' }
   let calls = 0
   catalog.removeCustomSkillGroupDoc = async () => { calls++ }
@@ -139,7 +140,8 @@ async function retiredGroupSafety() {
     assert.equal(view.state.slots[0].flow[0].count, 4)
     assert.equal(calls, 0)
     assert.ok(catalog.findSkillGroup(group.id))
-    assert.equal(catalog.findSkill('private').ownerGroupId, group.id)
+    assert.equal(catalog.findSkill('private'),null)
+    assert.equal(catalog.findSkillRecord('private').ownerGroupId, group.id)
     assert.ok(!catalog.skillsForAgent('alice').some(item => item.id === 'private'))
     assert.ok(catalog.skillsSelectableForGroup('alice', group.id).some(item => item.id === 'private'))
     assert.equal((await storage.readCustomSkillsAndGroups()).customGroups[0].id, group.id)

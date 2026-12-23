@@ -104,10 +104,11 @@ try {
   const rows = ['a','b','c'].map(key => ({ key, entryId:key, kind:'skill', label:key }))
   const calls = []
   const board = {
-    rows, columns:[{ key:'x', label:'增益', tipTitle:'效果', groupKey:'other', groupLabel:'其它', blockKey:'t' }],
+    rows, columns:[{ key:'x', label:'增益', tipTitle:'效果', groupKey:'other', groupLabel:'其它' }],
     entries:new Map(rows.map(r => [r.key, { id:r.key }])),
     states:{ 'a|x':'on', 'b|x':'na', 'c|x':'off' }, enabled:new Set(['x']), editable:true,
     effects:new Map([['x', { effect:{ kind:'stacked', maxStacks:7 }, sourceKey:'agent-1' }]]),
+    parameters: () => ({ stacks: 1, amount: 0 }),
     apply:(...args) => calls.push(args),
   }
   view = await mountCalculatorComponent('ArcadeFlowBuffTable', {

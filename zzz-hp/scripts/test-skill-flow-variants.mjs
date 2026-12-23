@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
 import {
-  decodeLegacyWorkingDraft, exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage, schemeStats,
+  exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage, schemeStats,
 } from '../src/utils/damageCalcHistory.ts'
 import { resolveDraftWriteMode } from '../src/utils/draftWriteMode.ts'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
@@ -11,7 +11,7 @@ import { eventFixture, eventRuntimeInput } from './_eventElementHarness.mjs'
 import { collectSchemeRefs, rewriteScheme } from '../src/utils/schemePack.ts'
 import {
   activeFlowVariant, duplicateFlowSlots, flowArchiveForStorage, flowVariantRecoveryFile,
-  normalizeFlowVariantArchive, normalizeLegacyFlowSlots, slotsWithSharedPreparation, splitSharedPreparation,
+  normalizeFlowVariantArchive, normalizeSingleFlow, slotsWithSharedPreparation, splitSharedPreparation,
 } from '../src/utils/skillFlowVariants.ts'
 
 const teamSlots = [{ agentId: 'alice', rank: 0, wengineId: '', wengineRefine: 1 }]
@@ -36,7 +36,7 @@ assert.deepEqual(recovered.raw, malformed)
 assert.equal(archive.activeId, 'C')
 assert.deepEqual(archive.variants.map(v => v.kind), ['editable', 'isolated', 'editable'])
 assert.deepEqual(normalizeFlowVariantArchive(archive), archive)
-assert.equal(normalizeFlowVariantArchive({ activeId: 'B', variants: archive.variants }).activeId, 'A')
+assert.equal(normalizeFlowVariantArchive({ activeId: 'B', variants: archive.variants }).activeId, null)
 assert.equal(normalizeFlowVariantArchive({ activeId: 'B', variants: [malformed] }).activeId, null)
 
 function withRowCount(count, isGroup = false) {
@@ -52,14 +52,14 @@ for (const isGroup of [false, true]) {
   for (const count of [undefined, null, '3', { toString: null }, Infinity, NaN]) {
     const bad = withRowCount(count, isGroup)
     const parsed = normalizeFlowVariantArchive({ activeId: 'B', variants: [a, bad, c] })
-    assert.equal(parsed.activeId, 'A')
+    assert.equal(parsed.activeId, null)
     assert.deepEqual(parsed.variants.map(v => v.kind), ['editable', 'isolated', 'editable'])
     assert.deepEqual(JSON.parse(flowVariantRecoveryFile(parsed.variants[1])).raw, JSON.parse(JSON.stringify(bad)))
   }
   for (const count of [0, 3]) {
     const parsed = normalizeFlowVariantArchive({ activeId: 'B', variants: [a, withRowCount(count, isGroup), c] })
     if (isGroup) {
-      assert.equal(parsed.activeId, 'A')
+      assert.equal(parsed.activeId, null)
       assert.equal(JSON.parse(parsed.variants[1].rawJson).slots[0].flow[0].count, count)
     } else assert.equal(activeFlowVariant(parsed).slots[0].flow[0].count, count)
   }
@@ -109,7 +109,7 @@ for (const [field, label, invalidValues] of badOptions) {
     for (const value of invalidValues) {
       const b = optionVariant(field, value, isMember)
       const checked = normalizeFlowVariantArchive({ activeId: 'B', variants: [a, b, c] })
-      assert.equal(checked.activeId, 'A')
+      assert.equal(checked.activeId, null)
       assert.deepEqual(checked.variants.map(v => v.kind), ['editable', 'isolated', 'editable'])
       const savedBad = JSON.parse(flowVariantRecoveryFile(checked.variants[1]))
       assert.ok(savedBad.reason.includes(label))
@@ -117,7 +117,7 @@ for (const [field, label, invalidValues] of badOptions) {
       assert.deepEqual(savedBad.raw, b)
       const split = splitSharedPreparation(checked)
       assert.deepEqual(split.prepared[0].map(item => item.skillId), ['one', 'three'])
-      assert.deepEqual(JSON.parse(flowVariantRecoveryFile(normalizeLegacyFlowSlots(b.slots).variants[0])).raw.slots, b.slots)
+      assert.deepEqual(JSON.parse(flowVariantRecoveryFile(normalizeSingleFlow(b.slots).variants[0])).raw.slots, b.slots)
     }
     for (const value of [undefined, null]) {
       const b = optionVariant(field, value, isMember)
@@ -142,7 +142,7 @@ for (const key of ['baseMult', 'settlementMult', 'dmgBonus', 'critRate', 'critDm
       b.slots[0].flow = [] // 未引用的准备项一样不能污染健康流程
       const parsed = normalizeFlowVariantArchive({ activeId, variants: [a, b, c] })
       const invalid = value != null && !Number.isFinite(value)
-      assert.equal(parsed.activeId, invalid && activeId === 'B' ? 'A' : activeId)
+      assert.equal(parsed.activeId, invalid && activeId === 'B' ? null : activeId)
       const { archive: split, prepared } = splitSharedPreparation(parsed)
       const reverted = flowArchiveForStorage(split, prepared)
       assert.deepEqual(normalizeFlowVariantArchive(reverted), reverted)
@@ -158,7 +158,7 @@ for (const key of ['baseMult', 'settlementMult', 'dmgBonus', 'critRate', 'critDm
 }
 for (const count of [2, 0, { toString: null }, '2', null, undefined]) {
   const legacySlots = withRowCount(count).slots
-  const parsed = normalizeLegacyFlowSlots(legacySlots)
+  const parsed = normalizeSingleFlow(legacySlots)
   if (typeof count === 'number') {
     assert.equal(activeFlowVariant(parsed).slots[0].flow[0].count, count)
   } else {
@@ -166,8 +166,8 @@ for (const count of [2, 0, { toString: null }, '2', null, undefined]) {
     assert.deepEqual(JSON.parse(flowVariantRecoveryFile(parsed.variants[0])).raw.slots, legacySlots)
   }
 }
-assert.equal(activeFlowVariant(normalizeLegacyFlowSlots([])).slots.length, 0)
-assert.deepEqual(activeFlowVariant(normalizeLegacyFlowSlots([{ flow: [] }])).slots, [{ prepared: [], flow: [] }])
+assert.equal(activeFlowVariant(normalizeSingleFlow([])).slots.length, 0)
+assert.deepEqual(activeFlowVariant(normalizeSingleFlow([{ flow: [] }])).slots, [{ prepared: [], flow: [] }])
 
 const copy = duplicateFlowSlots(a.slots)
 copy[0].flow[0].buffOverrides.disabledEffectIds.push('only-copy')
@@ -256,7 +256,7 @@ assert.equal(damageFor('first'), aDamage)
 const flatSkill = { ...hitFixture.skill, baseMult: 100, multiplierMode: 'fixed' }
 const row = optionVariant('staggerPhase', null, false).slots[0].flow[0]
 const flat = { id: 'flat', name: 'flat', kind: 'editable', slots: [{
-  prepared: [{ id: 'p1', skillId: 'two' }, { id: 'p2', skillId: 'three' }],
+  prepared: [{ id: 'p1', skillId: 'two', skillSource:flatSkill.source }, { id: 'p2', skillId: 'three',skillSource:flatSkill.source }],
   flow: [
     { ...row, id: 'direct-1', preparedId: 'p1', count: 1, staggerPhase: 'normal', elementOverride: '冰' },
     { ...row, id: 'direct-2', preparedId: 'p2', count: 1, staggerPhase: 'stagger', elementOverride: '火' },
@@ -301,9 +301,10 @@ const body = { ...switched, savedAt: 3, bangbooRefine: 5 }
 assert.equal(resolveDraftWriteMode(body, switched), 'body-only')
 await reopened.saveWorkingDraftV4({ draft: body, expectedDraftRevision: (await reopened.readWorkingDraft()).revision, writeMode: 'body-only' })
 assert.deepEqual((await reopened.readWorkingDraft()).draft.flowVariants, switched.flowVariants)
+await storage.commitSchemeIdentityBatchV4({customSkills:{put:['one','two','three'].map(id=>({id,name:id,source:'custom',damageType:'normal',multiplierMode:'fixed',baseMult:100}))}})
 await storage.createSchemeV4({ entry: scheme })
 const exported = await exportDamageCalcHistoryFromStorage({ storage })
-assert.equal(JSON.parse(exported).version, 5)
+assert.equal(JSON.parse(exported).version, 6)
 const dest = createCalculatorStorage({ factory, databaseName: 'skill-flow-pack-round-trip' })
 const imported = await importDamageCalcHistoryIntoStorage(exported, { storage: dest, mode: 'replace' })
 assert.equal(imported.added, 1)
@@ -314,11 +315,11 @@ const mixed = JSON.stringify({ ...JSON.parse(exported), schemes: {
 } })
 assert.equal((await importDamageCalcHistoryIntoStorage(mixed, { storage: dest, mode: 'replace' })).added, 1)
 assert.deepEqual(Object.values((await dest.readFullSnapshot()).store.schemes)[0].flowVariants, archive)
-assert.match((await importDamageCalcHistoryIntoStorage(JSON.stringify(recovered), { storage: dest })).errors[0], /追溯/)
+assert.match((await importDamageCalcHistoryIntoStorage(JSON.stringify(recovered), { storage: dest })).errors[0], /不兼容/)
 const badCount = withRowCount({ toString: null })
 for (const mode of ['merge', 'replace']) {
   const countDest = createCalculatorStorage({ factory, databaseName: 'skill-flow-count-' + mode })
-  const raw = { activeId: mode === 'merge' ? 'B' : 'C', variants: [a, badCount, c] }
+  const raw = { activeId: mode === 'merge' ? 'A' : 'C', variants: [a, badCount, c] }
   const pack = JSON.stringify({ ...JSON.parse(exported), schemes: {
     [base.id]: { ...base, flowVariants: raw },
   } })
@@ -342,7 +343,7 @@ for (const [field, value] of [['staggerPhase', 'staggered'], ['elementOverride',
   const restored = normalizeFlowVariantArchive((await reloadedDb.readWorkingDraft()).draft.flowVariants)
   assert.deepEqual(restored.variants.map(v => v.kind), ['editable', 'isolated', 'editable'])
   assert.deepEqual(JSON.parse(flowVariantRecoveryFile(restored.variants[1])).raw, badGroup)
-  assert.equal(restored.activeId, 'A')
+  assert.equal(restored.activeId, null)
   for (const id of ['A', 'C']) {
     const healthy = restored.variants.find(v => v.id === id)
     healthy.slots[0].flow[0].count += 1
@@ -354,49 +355,11 @@ for (const [field, value] of [['staggerPhase', 'staggered'], ['elementOverride',
   assert.deepEqual((await verifyDb.readWorkingDraft()).draft.flowVariants, restored)
   verifyDb.close()
 
-  const legacyDraft = decodeLegacyWorkingDraft(JSON.stringify({ ...draftBody, slots: badGroup.slots }))
-  assert.equal(legacyDraft.flowVariants.activeId, null)
-  assert.deepEqual(JSON.parse(flowVariantRecoveryFile(legacyDraft.flowVariants.variants[0])).raw.slots, badGroup.slots)
-  for (const mode of ['merge', 'replace']) {
-    const importedDb = createCalculatorStorage({ factory: caseFactory, databaseName: field + mode })
-    for (const version of [4, 5]) {
-      const body = version === 4 ? { slots: badGroup.slots } : { flowVariants: incoming }
-      const schemeFile = JSON.stringify({ ...JSON.parse(exported), version, schemes: { [base.id]: { ...base, ...body } } })
-      assert.equal((await importDamageCalcHistoryIntoStorage(schemeFile, { storage: importedDb, mode })).added, 1)
-      const records = Object.values((await importedDb.readFullSnapshot()).store.schemes)
-      const variants = records.find(entry => entry.flowVariants?.variants.length === (version === 4 ? 1 : 3)).flowVariants.variants
-      const raw = JSON.parse(flowVariantRecoveryFile(variants.find(v => v.kind === 'isolated'))).raw
-      if (version === 4) assert.deepEqual(raw.slots, badGroup.slots)
-      else assert.deepEqual(raw, badGroup)
-    }
-    importedDb.close()
-  }
 }
-console.log('两种现场问题：合并与覆盖导入 v4/v5、旧草稿恢复、健康套路编辑保存与重开、原始 JSON 保留通过')
-
 const factoryV2 = new IDBFactory()
-const dbName = 'skill-flow-v2'
-let v2Closed = false
-const oldDb = await new Promise((resolve, reject) => {
-  const request = factoryV2.open(dbName, 2)
-  request.onupgradeneeded = () => {
-    for (const [name, opts] of Object.entries(CALCULATOR_STORAGE_SCHEMA.stores)) request.result.createObjectStore(name, opts)
-    request.transaction.objectStore('draft').put({ part: 'body', body: draftBody })
-    request.transaction.objectStore('draft').put({ part: 'slots', present: true, slots: a.slots })
-  }
-  request.onsuccess = () => resolve(request.result)
-  request.onerror = () => reject(request.error)
-})
-oldDb.onversionchange = () => { v2Closed = true; oldDb.close() }
-const upgraded = createCalculatorStorage({ factory: factoryV2, databaseName: dbName })
-const oldDraft = await upgraded.readWorkingDraft()
-assert.equal(v2Closed, true)
-assert.deepEqual(oldDraft.draft.slots, a.slots)
-const firstWrite = await upgraded.saveWorkingDraftV4({ draft, expectedDraftRevision: (await upgraded.readWorkingDraft()).revision })
-await assert.rejects(
-  upgraded.saveWorkingDraftV4({ draft: switched, expectedDraftRevision: firstWrite.draftRevision - 1 }),
-  /版本冲突/,
-)
+const dbName='current-variants'
+const upgraded = createCalculatorStorage({factory:factoryV2,databaseName:dbName})
+await upgraded.saveWorkingDraftV4({draft, expectedDraftRevision:0})
 const put = IDBObjectStore.prototype.put
 try {
   IDBObjectStore.prototype.put = function (record, ...args) {

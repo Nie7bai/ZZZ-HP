@@ -25,7 +25,7 @@ const teamSlots = [{ agentId: 'owner' }, { agentId: '' }, { agentId: '' }]
 const row = { id: 'r', preparedId: 'p', ownerAgentId: 'owner', count: 1, staggerPhase: 'normal', editorGroupId: 'g' }
 function flowProps(flow, hitDamages) {
   const slots = [
-    { prepared: [{ id: 'p', skillId: 's' }, { id: 'bad', skillId: 'lost' }], flow },
+    { prepared: [{ id: 'p', skillId: 's', skillSource: 'preset' }, { id: 'bad', skillId: 'lost', skillSource: 'preset' }], flow },
     { prepared: [], flow: [] }, { prepared: [], flow: [] },
   ]
   const options = { slots, teamSlots, findSkill: store.findSkill }
@@ -131,7 +131,7 @@ try {
   }, pinia)
   const total = () => view.one('.af-team-total strong').textContent
   assert.equal(total(), '0')
-  for (const [preparedId, reason] of [['bad', /lost/], ['absent', /准备招式/]]) {
+  for (const [preparedId, reason] of [['bad', /lost/], ['absent', /准备项.*absent.*不存在/]]) {
     await view.setProps(flowProps([row, { ...row, id: 'broken', preparedId }], { r: 1234 }))
     assert.equal(total(), '—', '不能将健康行 1234 当作残缺流程总伤')
     assert.match(view.one('[role="alert"]').textContent, reason)
@@ -149,7 +149,7 @@ try {
     const runtime = createBuffCalculationRuntime(eventRuntimeInput(f))
     const convertResolveInputs = (slot, override, key) => runtime.getHitBuffPreview(slot,
       view.state.hits.find(hit => hit.id === key), override)
-    await view.setProps({ workspace: undefined, buffEffects: f.items, convertResolveInputs,
+    await view.setProps({ workspace: undefined, buffEffects: f.items, convertResolveInputs, buffAnalysisRuntime: runtime,
       ...flowProps([{ ...row }, { ...row, id: 'r#0:s' }, { ...row, id: 'A3', editorGroupId: undefined }], { r: 10, 'r#0:s': 20, A3: 10 }) })
     const buttons = view.all('button[title^="本行增益例外"]')
     assert.equal(buttons.length, 3)
@@ -204,7 +204,7 @@ try {
   const dual = { ...skill, id: 'dual', name: '异放', damageType: 'anomalyRelease' }
   store.presetSkills = [skill, dual]
   const agents = ['owner', 'power', 'trigger'].map(id => ({ id, name: id }))
-  const defaults = { id: 'p', skillId: dual.id, alias: '甲出招', anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }
+  const defaults = { id: 'p', skillId: dual.id, skillSource: dual.source, alias: '甲出招', anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }
   const prepared = [defaults, { ...defaults, id: 'q', alias: '乙出招', triggerAgentId: 'power' }]
   const entries = [{ ...row, buffOverrides: { disabledEffectIds: ['untouched'] } },
     { ...row, id: 'r#0:s', preparedId: 'q' }, { ...row, id: 'W', editorGroupId: undefined }]
@@ -234,7 +234,7 @@ try {
   await setActor(1, '')
   assert.deepEqual(actualActors(), [['owner','owner'], ['owner','power'], ['owner','owner']])
   assert.deepEqual(view.state.slots[0].flow[0], { ...row, buffOverrides: { disabledEffectIds: ['untouched'] } })
-  assert.deepEqual(view.state.slots[0].prepared[0], { id: 'p', skillId: 'dual', alias: '甲出招',
+  assert.deepEqual(view.state.slots[0].prepared[0], { id: 'p', skillId: 'dual', skillSource: 'preset', alias: '甲出招',
     anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' })
   console.log('PASS K2/K7 详情按行修改与清除代理人，准备别名、共享默认和例外独立')
 } finally {

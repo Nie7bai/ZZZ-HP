@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { bindPanelBuffSelections } from '@/utils/panelBuffCalc'
 import GearLayout from './GearLayout.vue'
 import GearFlowWeights from './GearFlowWeights.vue'
 import GearLimits from './GearLimits.vue'
@@ -3172,7 +3173,7 @@ function evaluateMainStatComboDamage(
     ? { ...slot, usesImportedPanel: false, discBuild, twoPieceDriveDiscId: nextTwoPieceId } : slot)
   const candidate = {
     ...ctx,
-    panelContext: { ...ctx.panelContext, teamSlots },
+    panelContext: bindPanelBuffSelections({ ...ctx.panelContext, teamSlots }),
     driveDiscMainStats: canonicalMainStats(mainStats),
     driveDiscSelection: { ...ctx.driveDiscSelection, discBuild, twoPieceDriveDiscId: nextTwoPieceId },
   }

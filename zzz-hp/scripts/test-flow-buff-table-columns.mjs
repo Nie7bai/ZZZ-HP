@@ -31,7 +31,7 @@ function check(label, condition, detail) {
   }
 }
 
-function item({ id, stat = 'dmgBonus', value = 0, applyTarget = 'team', sourceKey, blockName, sourceLabel = '', providerName = '', applicableSlots, providerSlot = null }) {
+function item({ id, stat = 'dmgBonus', value = 0, applyTarget = 'team', sourceKey, blockName, sourceLabel = '', providerName = '', applicableSlots = [0, 1, 2], providerSlot = null }) {
   return {
     effect: { id, stat, value, applyTarget },
     sourceKey,
@@ -39,8 +39,7 @@ function item({ id, stat = 'dmgBonus', value = 0, applyTarget = 'team', sourceKe
     blockName,
     sourceLabel,
     providerName,
-    // 阶段 1 起收集器必填这两项；不传 applicableSlots 用来覆盖"老调用回退"那条路径
-    ...(applicableSlots === undefined ? {} : { applicableSlots }),
+    applicableSlots,
     providerSlot,
   }
 }
@@ -50,7 +49,7 @@ const columns = buildFlowBuffTableColumns({
     item({ id: 'e1', value: 25, sourceKey: 'agent-0-0', blockName: '核心被动：风华盈袖', sourceLabel: '自身 · 维琳娜', providerName: '维琳娜' }),
     item({ id: 'e2', sourceKey: 'wengine-0-refine', blockName: '精5', sourceLabel: '自身 · 维琳娜 · 音擎 · 某音擎（精5）', providerName: '某音擎' }),
     item({ id: 'e2b', sourceKey: 'drive-disc-0-2set', blockName: '2件套', sourceLabel: '自身 · 维琳娜 · 驱动盘 · 某套装（2件）', providerName: '某套装' }),
-    item({ id: 'e3', applyTarget: 'self', sourceKey: 'agent-1-0', blockName: '额外能力：芳菲之邀', sourceLabel: '队友 · 蕾米埃尔', providerName: '蕾米埃尔' }),
+    item({ id: 'e3', applyTarget: 'self', providerSlot: 1, applicableSlots: [1], sourceKey: 'agent-1-0', blockName: '额外能力：芳菲之邀', sourceLabel: '队友 · 蕾米埃尔', providerName: '蕾米埃尔' }),
     // 与 e1 同组同名（用来验「同组才编号」）
     item({ id: 'e4', value: 10, sourceKey: 'agent-0-1', blockName: '核心被动：风华盈袖', sourceLabel: '自身 · 维琳娜 · 1影', providerName: '维琳娜' }),
     // 另一个角色组里的同名（跨组不算重名）
@@ -159,31 +158,32 @@ check(
   teamBySlots?.beneficiaryLabel === '全队' && teamBySlots?.beneficiarySlots == null,
   JSON.stringify([teamBySlots?.beneficiaryLabel, teamBySlots?.beneficiarySlots]),
 )
-// 老调用没填该字段 → 回退解析来源标记（保持旧结果）
-const legacy = buildFlowBuffTableColumns({
+const own = buildFlowBuffTableColumns({
   items: [
     item({
       id: 'e12',
       applyTarget: 'self',
       sourceKey: 'agent-2-0',
-      blockName: '老调用',
-      providerName: '老调用',
+      blockName: '自身效果',
+      providerName: '派派',
+      providerSlot: 2,
+      applicableSlots: [2],
     }),
   ],
   slotLabels: ['维琳娜', '蕾米埃尔', '派派'],
 })[0]
 check(
-  '缺 applicableSlots → 退回按来源标记解析（老调用不变）',
-  legacy?.beneficiaryLabel === '派派' &&
-    JSON.stringify(legacy?.beneficiarySlots) === JSON.stringify([2]),
-  JSON.stringify([legacy?.beneficiaryLabel, legacy?.beneficiarySlots]),
+  '自身效果按目录内的受益槽位标注',
+  own?.beneficiaryLabel === '派派' &&
+    JSON.stringify(own?.beneficiarySlots) === JSON.stringify([2]),
+  JSON.stringify([own?.beneficiaryLabel, own?.beneficiarySlots]),
 )
 
 console.log('')
 console.log('--- 单元格三态：同组不同出招互不影响 ---')
 {
   const effect = { id: 'e1', stat: 'dmgBonus', value: 10, applyTarget: 'team' }
-  const column = { key: 'e1', blockKey: 'blk', label: '增益', beneficiarySlots: [0, 1] }
+  const column = { key: 'e1', label: '增益', beneficiarySlots: [0, 1] }
   const flow = ['f1', 'f1#0:s1'].map(id => ({ id, preparedId: 'p1', editorGroupId: 'g', count: 1 }))
   const rows = buildFlowBuffTableRows({ flow, preparedName: () => '同名' })
   const base = {
@@ -202,7 +202,7 @@ console.log('--- 单元格三态：同组不同出招互不影响 ---')
         providerSlot: 0,
       },
     ],
-    enabled: new Set(['e1']),
+    enabledBySlot: new Map([[0, new Set(['e1'])], [1, new Set(['e1'])]]),
     beneficiarySlotsOf: () => [0, 1],
   }
 

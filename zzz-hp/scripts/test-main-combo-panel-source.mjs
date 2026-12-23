@@ -288,7 +288,7 @@ await check('单流程拒绝部分缺失的招式，多流程按需解析并在�
     assert.equal(resolved, 1, '仅解析当前流程')
     const partialFlow = {
       teamSlots: f.teamSlots, findSkill: id => id === f.skill.id ? f.skill : null,
-      slots: [{ prepared: [{ id: 'prepared', skillId: f.skill.id }, { id: 'lost', skillId: 'deleted' }],
+      slots: [{ prepared: [{ id: 'prepared', skillSource: f.skill.source, skillId: f.skill.id }, { id: 'lost', skillSource: 'preset', skillId: 'deleted' }],
         flow: [...flow, { ...flow[0], id: 'missing', preparedId: 'lost' }] }],
     }
     const partial = resolveFlow(partialFlow)

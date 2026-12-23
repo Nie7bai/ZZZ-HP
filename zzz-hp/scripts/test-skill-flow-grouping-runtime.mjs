@@ -17,7 +17,7 @@ import { testAgent, makePanel } from './_effectPipelineHarness.mjs'
 const base = { ownerAgentId: 'owner', preparedId: 'A', count: 1, staggerPhase: 'normal', critMode: 'expected' }
 const first = { ...base, id: 'r', editorGroupId: 'g' }
 const second = { ...base, id: 'r#0:y', preparedId: 'B', editorGroupId: 'g', staggerPhase: 'stagger' }
-const prepared = [{ id: 'A', skillId: 'x' }, { id: 'B', skillId: 'y' }, { id: 'old', skillGroupId: 'legacy' }]
+const prepared = [{ id: 'A', skillId: 'x', skillSource: 'custom' }, { id: 'B', skillId: 'y', skillSource: 'custom' }, { id: 'old', skillGroupId: 'legacy' }]
 const plain = flow => flow.map(row => { const copy = { ...row }; delete copy.editorGroupId; return copy })
 const fixture = eventFixture({ damageType: 'normal', effects: [], skillDefinition: { multiplierMode: 'fixed', baseMult: 100 } })
 const skills = { x: { ...fixture.skill, id: 'x' }, y: { ...fixture.skill, id: 'y', baseMult: 200 } }
@@ -97,11 +97,11 @@ for (const [row, reason] of [
   [{ preparedId: 'old' }, /旧技能组.*自行重建.*legacy/],
   [{ preparedId: 'both' }, /旧技能组.*自行重建.*legacy/],
   [{ memberOverrides: [{ skillId: 'x' }] }, /旧技能组.*自行重建/],
-  [{ preparedId: 'absent' }, /准备招式/],
+  [{ preparedId: 'absent' }, /准备项.*absent.*不存在/],
   [{ preparedId: 'bad' }, /missing/],
 ]) {
   const options = input([first, { ...base, id: 'broken', ...row }],
-    [...prepared, { id: 'both', skillId: 'x', skillGroupId: 'legacy' }, { id: 'bad', skillId: 'missing' }])
+    [...prepared, { id: 'both', skillId: 'x', skillSource: 'custom', skillGroupId: 'legacy' }, { id: 'bad', skillId: 'missing', skillSource: 'custom' }])
   const resolved = resolveFlow(options)
   assert.deepEqual(resolved.hits.map(hit => hit.id), ['r'])
   assert.match(flowReferenceProblem(options, resolved), reason)
@@ -116,7 +116,7 @@ assert.deepEqual(resolveSkillPreviews(pair).map(hit => hit.id), ['A', 'B'])
 assert.deepEqual(resolveSkillPreviews(pair), resolveSkillPreviews(input(plain([first, second]))))
 console.log('PASS K4/K8/K9/K10 预览忽略旧准备项，残缺输入阻断固定比较和求解')
 
-const noDamage = input([{ ...base, id: 'valid-zero' }], [{ id: 'A', skillId: 'zero' }])
+const noDamage = input([{ ...base, id: 'valid-zero' }], [{ id: 'A', skillId: 'zero', skillSource: 'custom' }])
 const zeroReport = compare(fixture, noDamage)
 assert.equal(zeroReport.analysis.total, 0)
 assert.equal(zeroReport.analysis.lines.length, 1)
@@ -160,10 +160,10 @@ for (const mode of ['ordinary', 'extra-team']) {
   const rows = rowsOf(repeated)
   assert.deepEqual(rows.map(row => row.key), ['r', second.id, 'A3'])
   assert.deepEqual(rows, rowsOf(plain(repeated)))
-  const board = { rows, columns, editable: true, entries: new Map(repeated.map(row => [row.id, row])),
+  const board = { rows, columns, editable: true, parameters: () => ({ stacks: 1, amount: 0 }), entries: new Map(repeated.map(row => [row.id, row])),
     effects: new Map(f.items.map(item => [item.effect.id, item])) }
   function change(ids, effect, action) {
-    board.states = buildFlowBuffTableStates({ rows, columns, enabled: new Set(board.effects.keys()), flow: [...board.entries.values()],
+    board.states = buildFlowBuffTableStates({ rows, columns, enabledBySlot: new Map([[0, new Set(board.effects.keys())]]), flow: [...board.entries.values()],
       beneficiarySlotsOf: () => [0] })
     const edits = editFlowBuffRange(board, ids, effect, action)
     assert.deepEqual([...edits.keys()], ids)
@@ -195,7 +195,7 @@ for (const mode of ['ordinary', 'extra-team']) {
 
 const dual = eventFixture({ effects: [], agents: ['owner','power','trigger'].map(id => testAgent(id)),
   panels: { owner: makePanel({ atk: 1000, anomalyReleaseMult: 40 }), power: makePanel({ atk: 1500, anomalyReleaseMult: 30 }), trigger: makePanel({ atk: 1200, anomalyReleaseMult: 50 }) } })
-const defaults = { skillId: dual.skill.id, anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }
+const defaults = { skillId: dual.skill.id, skillSource: dual.skill.source, anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }
 const instances = [{ id: 'A', ...defaults, alias: '甲' }, { id: 'B', ...defaults, alias: '乙', triggerAgentId: 'power' }]
 const actors = { anomalyPowerAgentId: 'power', triggerAgentId: 'trigger' }
 const mixed = [{ ...first, ...actors }, { ...second, ...actors }, { ...base, id: 'W' }, { ...base, id: 'V', preparedId: 'B' }]

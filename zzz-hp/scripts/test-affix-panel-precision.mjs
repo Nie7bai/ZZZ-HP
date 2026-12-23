@@ -43,34 +43,34 @@ assert.throws(() => buildTheoryEquipment({ ...request, ctx: { ...ctx, mainAgentE
 assert.equal(patch.sources.affixDerivedPanel.def, 2873.384)
 assert.deepEqual(patch.sources.affixCounts, counts)
 assert.throws(() => buildTheoryEquipment({ ...request, after: { ...after, def: 2873.38 } }),
-  /防御力.*2,873\.38.*2,873\.384/, '新结果不允许用旧精度放宽校验')
+  /防御力.*2,873\.38.*2,873\.384/, '求解结果按四位精度校验')
 
 const slot = { agentId: 'sunbringer', wengineId: wengine.id, ...driveDiscSelection }
 const inputs = {
   agents: [{ id: slot.agentId, basePanel }], wengines: [wengine], driveDiscs, slot,
   overrideAffix: { affixCounts: counts, affixDriveDiscMainStats: mains },
 }
-const old = Object.freeze({ ...computed, def: 2873.38 })
-const restored = restoreAffixPanelPrecision(inputs, old)
+const roundedPanel = Object.freeze({ ...computed, def: 2873.38 })
+const restored = restoreAffixPanelPrecision(inputs, roundedPanel)
 assert.deepEqual(restored, computed)
-assert.equal(old.def, 2873.38, '只恢复副本，原记录不变')
-const inconsistent = { ...old, critDmg: computed.critDmg + 0.0001 }
+assert.equal(roundedPanel.def, 2873.38, '只恢复副本，原记录不变')
+const inconsistent = { ...roundedPanel, critDmg: computed.critDmg + 0.0001 }
 assert.equal(restoreAffixPanelPrecision(inputs, inconsistent), inconsistent, '另一项不符时不修正任何字段')
-assert.equal(restoreAffixPanelPrecision({ ...inputs, wengines: [] }, old), old)
-assert.equal(restoreAffixPanelPrecision({ ...inputs, driveDiscs: [] }, old), old)
-assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: undefined }, old), old)
+assert.equal(restoreAffixPanelPrecision({ ...inputs, wengines: [] }, roundedPanel), roundedPanel)
+assert.equal(restoreAffixPanelPrecision({ ...inputs, driveDiscs: [] }, roundedPanel), roundedPanel)
+assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: undefined }, roundedPanel), roundedPanel)
 const partial = { ...inputs.overrideAffix, affixDriveDiscMainStats: { ...mains, slot5MainStat: '' } }
-assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: partial }, { ...old, dmgBonus: 10 }).def, computed.def)
-assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: partial }, old), old, '空位不能补出旧面板里的增伤')
-// 1.29496 直接保留两位为 1.29。先保留四位得到 1.295，再转两位会误判旧值。
+assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: partial }, { ...roundedPanel, dmgBonus: 10 }).def, computed.def)
+assert.equal(restoreAffixPanelPrecision({ ...inputs, overrideAffix: partial }, roundedPanel), roundedPanel, '空位不能补出面板里的增伤')
+// 1.29496 直接保留两位为 1.29。先保留四位得到 1.295，再转两位会误判直接舍入值。
 const boundary = { ...inputs, agents: [{ id: slot.agentId, basePanel: { ...basePanel, energyRegen: 1.29496 } }] }
-const oldBoundary = { ...old, energyRegen: 1.29 }
-assert.equal(restoreAffixPanelPrecision(boundary, oldBoundary).energyRegen, 1.295)
-const doubleRounded = { ...old, energyRegen: 1.3 }
+const roundedBoundary = { ...roundedPanel, energyRegen: 1.29 }
+assert.equal(restoreAffixPanelPrecision(boundary, roundedBoundary).energyRegen, 1.295)
+const doubleRounded = { ...roundedPanel, energyRegen: 1.3 }
 assert.equal(restoreAffixPanelPrecision(boundary, doubleRounded), doubleRounded)
-const source = { ...inputs.overrideAffix, active: 'affixDerived', affixDerivedPanel: old }
+const source = { ...inputs.overrideAffix, active: 'affixDerived', affixDerivedPanel: roundedPanel }
 const panelContext = { ...inputs, teamSlots: [slot], mainSlotIndex: 0 }
-assert.equal(loadoutProblem({ ...ctx, panelContext, mainBaseExternalPanel: old }, source), '')
+assert.equal(loadoutProblem({ ...ctx, panelContext, mainBaseExternalPanel: roundedPanel }, source), '')
 assert.match(loadoutProblem({ ...ctx, panelContext, mainBaseExternalPanel: inconsistent },
   { ...source, affixDerivedPanel: inconsistent }), /不一致/)
 
@@ -78,4 +78,4 @@ assert.match(loadoutProblem({ ...ctx, panelContext, mainBaseExternalPanel: incon
 assert.equal(applyPanelDeltas({ ...base, anomalyControl: 99.99996 }, { anomalyControl: 1 }, { anomalyControl: 0 }).anomalyControl, 99)
 assert.equal(roundPanelValue(99.123456), roundCalc(99.123456))
 assert.equal(applyPanelDeltas({ ...base, def: 10 }, { defPercent: 1.23456 }, { def: 100 }).def, 11.2346)
-console.log('PASS 词条四位精度、重建防御、旧面板恢复、真实差异拦截和异常掌控截断')
+console.log('PASS 词条四位精度、重建防御、两位舍入面板恢复、真实差异拦截和异常掌控截断')

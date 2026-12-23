@@ -1,6 +1,7 @@
+import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME } from '../shared/schemeValidation.js'
 import { readSchemePresets } from './schemePresets.js'
-import { presetDefinitionIssue, privateSkillOwnerIssue, inspectSchemePack, inspectSchemeDefinitions, collectRecoveryDependencies, schemeEntryForVersion, schemeStructureIssue } from '../shared/schemeValidation.js'
-import { normalizeFlowVariantArchive, normalizeLegacyFlowSlots, referencedSchemeDependencies } from '../shared/skillFlowArchive.js'
+import { presetDefinitionIssue, privateSkillOwnerIssue, inspectSchemePack, inspectSchemeDefinitions, collectRecoveryDependencies, schemeStructureIssue } from '../shared/schemeValidation.js'
+import { inspectSchemeFlows, buildSkillDirectory, referencedSchemeDependencies } from '../shared/skillFlowArchive.js'
 import { normalizePersonalSkill } from '../shared/personalSkill.js'
 import { prepareCurrentSkillTargetDocument } from '../utils/calculatorSkillConditionValidation.js'
 import crypto from 'node:crypto'
@@ -15,8 +16,29 @@ import { migrateAttributeAnomalyNamingDeep } from '../utils/attributeAnomalyMigr
  * - 公开依赖仅含可用流程和额外增益用到的自建招式。旧组定义仅供管理追溯。
  */
 
-const TABLE = 'calculator_shared_scheme'
-const RECOVERY_TABLE = 'calculator_shared_scheme_recovery'
+const TABLE = 'calculator_shared_scheme_v' + SCHEME_PACK_VERSION
+const RECOVERY_TABLE = TABLE + '_recovery'
+const ORIGINAL_TABLES = ['calculator_shared_scheme', 'calculator_shared_scheme_recovery']
+
+// 只读追溯，不建旧表。JSON 列按原始文本返回，避免把旧档中的大整数转成 JS 数字。
+export async function readOriginalSharedSchemes() {
+  const tables = {}
+  for (const table of ORIGINAL_TABLES) {
+    try {
+      const [rows] = await pool.query({
+        sql: 'SELECT * FROM ' + table,
+        typeCast(field, next) {
+          return ['JSON','LONGLONG','NEWDECIMAL','TIMESTAMP','DATETIME','DATE'].includes(field.type)
+            ? field.string('utf8') : next()
+        },
+      })
+      tables[table] = rows
+    } catch (error) {
+      if (error.code !== 'ER_NO_SUCH_TABLE') throw error
+    }
+  }
+  return { type: 'zzz-hp-scheme-recovery', reason: '旧共用方案' + INCOMPATIBLE_SCHEME, tables }
+}
 const MAX_PACK_BYTES = 8 * 1024 * 1024
 const MAX_SCHEMES = 200
 const MAX_SCHEME_BYTES = 1024 * 1024
@@ -26,10 +48,6 @@ const MAX_DESCRIPTION_LENGTH = 500
 
 let ensured = false
 let recoveryTableReady = false
-
-function isPlainObject(value) {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
 
 function invalid(message) {
   return Object.assign(new Error(message), { code: 'INVALID_SHARED_SCHEME' })
@@ -98,11 +116,11 @@ export function sharedSchemeId(folder, name) {
     .update(`${normalizeFolder(folder)}\n${readString(name)}`)
     .digest('hex')
     .slice(0, 16)
-  return `schv1-${hash}`
+  return `schv${SCHEME_PACK_VERSION}-${hash}`
 }
 
-function publicDependencies(pack, entry, presets) {
-  const referenced = referencedSchemeDependencies(pack, entry, presets)
+function publicDependencies(pack, entry) {
+  const referenced = referencedSchemeDependencies(pack, entry)
   const dependencies = migrateAttributeAnomalyNamingDeep(
     prepareCurrentSkillTargetDocument(referenced, '共用方案依赖'),
   )
@@ -114,65 +132,23 @@ function publicDependencies(pack, entry, presets) {
   return { customSkills: checked.customSkills, skillGroups: checked.skillGroups }
 }
 
-// 分套存档会复制整份准备列表。判断一条坏依赖是否阻断本套只看本套出手，
-// 不解析已隔离原文，也不要求另一套先通过结构校验。合法的备用准备项仍保留。
-function omitBrokenSharedPreparations(pack, variant, presets) {
-  return variant.slots.map(slot => {
-    const active = new Set(slot.flow.map(row => row.preparedId))
-    const prepared = slot.prepared.filter(item => {
-      if (active.has(item.id)) return true
-      try {
-        publicDependencies(pack, { slots: [{ prepared: [item], flow: [] }] }, presets)
-        return true
-      } catch {
-        return false
-      }
-    })
-    return { ...slot, prepared }
-  })
+// 仅在公开投影时去除隔离原文。审核与写入使用同一逐套结论。
+function buildPublicationDirectory(pack, presets) {
+  const skills = (pack.customSkills ?? []).map(skill => normalizePersonalSkill(skill, null, true))
+  return buildSkillDirectory(presets?.definitions ?? [], skills)
 }
 
-// 发布和存量读取共用同一投影。损坏流程只参与管理员追溯，不参与公开依赖校验。
-function inspectSharedPayload(entry, pack, identity, presets) {
-  const candidate = isPlainObject(entry) ? { id: identity.id, name: identity.name, ...entry } : entry
-  const issue = schemeStructureIssue(candidate)
+export function inspectSharedPayload(entry, pack, presets, directory) {
+  const issue = schemeStructureIssue(entry)
   if (issue) return { reason: issue }
-  const { slots, flowVariants, rawJson, customSkills, skillGroups, ...config } = candidate
-  const single = flowVariants === undefined
-  const archive = single ? normalizeLegacyFlowSlots(slots) : normalizeFlowVariantArchive(flowVariants)
-  const variants = []
-  let reason = ''
-  for (const variant of archive.variants) {
-    if (variant.kind !== 'editable') {
-      reason ||= variant.reason || '流程已隔离'
-      continue
-    }
-    try {
-      publicDependencies(pack, variant, presets)
-      variants.push(variant)
-    } catch (error) {
-      reason ||= variant.name + ' ' + (error.message || '流程依赖无效')
-      const projected = omitBrokenSharedPreparations(pack, variant, presets)
-      if (projected.every((slot, i) => slot.prepared.length === variant.slots[i].prepared.length)) continue
-      try {
-        publicDependencies(pack, { slots: projected }, presets)
-        variants.push({ ...variant, slots: projected })
-      } catch {
-        // 本套仍依赖损坏的定义，原文只留在追溯记录。
-      }
-    }
-  }
-  if (!variants.length) return { reason: readString(reason, 500) || '没有可公开的流程' }
   try {
-    const payload = migrateAttributeAnomalyNamingDeep(prepareCurrentSkillTargetDocument(config, '共用方案'))
-    if (single) {
-      if (slots !== undefined) payload.slots = variants[0].slots
-    } else {
-      const activeId = variants.find(v => v.id === archive.activeId)?.id ?? variants[0].id
-      payload.flowVariants = { activeId, variants }
-    }
-    const dependencies = publicDependencies(pack, payload, presets)
-    return { payload, dependencies, reason: reason ? readString('部分流程已隔离：' + reason, 500) : '' }
+    const report = inspectSchemeFlows(entry, directory ?? buildPublicationDirectory(pack, presets))
+    if (report.blockingReason) return { reason: report.blockingReason }
+    const { rawJson, customSkills, skillGroups, ...config } = report.entry
+    if (config.flowVariants) config.flowVariants = { activeId: report.activeId, variants: report.healthy }
+    const payload = prepareCurrentSkillTargetDocument(config, '共用方案')
+    const dependencies = publicDependencies(pack, payload)
+    return { payload, dependencies, notices: report.notices, reason: report.reason ? readString('部分流程已隔离：' + report.reason, 500) : '' }
   } catch (error) {
     return { reason: readString(error.message, 500) || '方案或依赖校验失败' }
   }
@@ -189,10 +165,21 @@ async function inspectStoredSchemes(db, rows) {
 }
 
 function inspectStoredScheme({ row, raw, originalDependencies }, presets) {
+  if (row.format_version !== SCHEME_PACK_VERSION) return { reason: row.id + ' ' + INCOMPATIBLE_SCHEME }
   const definitions = inspectSchemeDefinitions(originalDependencies)
-  const reason = definitions.issue || presetDefinitionIssue(definitions, presets)
+  const reason = definitions.issue || definitions.skillConflict || presetDefinitionIssue(definitions, presets)
   if (reason) return { reason }
-  return inspectSharedPayload(raw, definitions, row, presets)
+  return inspectSharedPayload(raw, definitions, presets)
+}
+
+export async function preflightSharedSchemes(db) {
+  const [tables] = await db.query('SELECT TABLE_NAME FROM information_schema.tables WHERE table_schema=DATABASE() AND TABLE_NAME=?', [TABLE])
+  if (!tables.some(row => row.TABLE_NAME === TABLE)) return []
+  const [rows] = await db.query(`SELECT id, name, format_version, payload, dependencies FROM ${TABLE}`)
+  const inspected = await inspectStoredSchemes(db, rows)
+  const issues = inspected.filter(item => item.reason).map(item => item.row.id + ' ' + item.reason)
+  if (issues.length) throw new Error(issues.join('；'))
+  return inspected.flatMap(item => item.notices ?? [])
 }
 
 function archivedScheme(sourceKey, raw, dependencies, reason) {
@@ -204,10 +191,7 @@ function archivedScheme(sourceKey, raw, dependencies, reason) {
 /** 只处理可解析的方案包；逐条校验，不把损坏条目交给发布路径。 */
 function checkSharedSchemePack(rawPack) {
   const definitions = inspectSchemePack(rawPack)
-  if (definitions.issue) throw invalid(definitions.issue)
-  if (rawPack.type !== 'zzz-hp-schemes' || !isPlainObject(rawPack.schemes)) {
-    throw invalid('文件类型错误：不是 zzz-hp-schemes 方案库导出')
-  }
+  if (definitions.issue || definitions.skillConflict) throw invalid(definitions.issue || definitions.skillConflict)
   const entries = Object.entries(rawPack.schemes)
   if (!entries.length) throw invalid('方案包里没有方案')
   if (entries.length > MAX_SCHEMES) throw invalid(`方案数量过多（上限 ${MAX_SCHEMES}）`)
@@ -223,6 +207,11 @@ export function buildSharedSchemeRows(rawPack) {
 }
 
 function projectSharedSchemeRows({ rawPack, definitions, entries }, presets) {
+  const ownerIssue = privateSkillOwnerIssue(definitions.customSkills, definitions.skillGroups, presets?.groups)
+  if (ownerIssue) throw invalid(ownerIssue)
+  let directory
+  try { directory = buildPublicationDirectory(definitions, presets) }
+  catch (error) { throw invalid(error.message) }
   const usedIds = new Set()
   const rows = []
   const quarantined = []
@@ -230,16 +219,15 @@ function projectSharedSchemeRows({ rawPack, definitions, entries }, presets) {
     const preserve = (reason) => quarantined.push(
       archivedScheme(key, original, collectRecoveryDependencies(rawPack, original), reason),
     )
-    const name = readString(original?.name || key.split('/').pop(), MAX_NAME_LENGTH)
-    if (!name) { preserve('方案名为空'); return }
     if (Buffer.byteLength(JSON.stringify(original), 'utf8') > MAX_SCHEME_BYTES) {
       preserve('单条方案超出发布大小上限')
       return
     }
-    const candidate = schemeEntryForVersion(original, rawPack.version)
-    const { payload: entry, dependencies, reason } = inspectSharedPayload(candidate, definitions, { id: key, name }, presets)
+    const { payload: entry, dependencies, reason } = inspectSharedPayload(original, definitions, presets, directory)
+    if (!entry) { preserve(reason); return }
+    const name = readString(entry.name, MAX_NAME_LENGTH)
+    if (!name) { preserve('方案名为空'); return }
     if (reason) preserve(reason)
-    if (!entry) return
     const folder = normalizeFolder(entry.folder)
     let id = sharedSchemeId(folder, name)
     if (usedIds.has(id)) {
@@ -278,12 +266,13 @@ async function ensureTable() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS ${TABLE} (
       id VARCHAR(64) NOT NULL PRIMARY KEY,
+      format_version INT NOT NULL,
       name VARCHAR(120) NOT NULL,
       folder VARCHAR(255) NOT NULL DEFAULT '',
       description VARCHAR(500) NOT NULL DEFAULT '',
       payload JSON NOT NULL,
       dependencies JSON NULL,
-      sort_order INT NOT NULL DEFAULT 0,
+      sort_order DOUBLE NOT NULL DEFAULT 0,
       enabled TINYINT(1) NOT NULL DEFAULT 1,
       created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
       updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -296,6 +285,7 @@ async function ensureTable() {
 function mapRow(row) {
   return {
     id: row.id,
+    version: row.format_version,
     name: row.name,
     folder: row.folder || '',
     description: row.description || '',
@@ -342,10 +332,11 @@ async function runSharedSchemeWrite(write) {
 async function protectStoredSchemes(conn, ids, deleting = false) {
   const where = ids ? ' WHERE id IN (' + ids.map(() => '?').join(', ') + ')' : ''
   const [existing] = await conn.query(`
-    SELECT id, name, CAST(payload AS CHAR CHARACTER SET utf8mb4) AS payload_json,
+    SELECT id, name, format_version, CAST(payload AS CHAR CHARACTER SET utf8mb4) AS payload_json,
            CAST(dependencies AS CHAR CHARACTER SET utf8mb4) AS dependencies_json
     FROM ${TABLE}${where} FOR UPDATE
   `, ids ?? [])
+  for (const row of existing) if (row.format_version !== SCHEME_PACK_VERSION) throw invalid(row.id + ' ' + INCOMPATIBLE_SCHEME)
   for (const { row, raw, originalDependencies, reason, payload } of await inspectStoredSchemes(conn, existing)) {
     if (deleting && !payload) throw invalid('损坏方案只读，请导出追溯文件')
     if (!reason) continue
@@ -366,17 +357,16 @@ export async function importSharedSchemes(pack, options = {}) {
     const conflict = presetDefinitionIssue(checked.definitions, presets)
     if (conflict) throw invalid(conflict)
     const { rows, skipped, quarantined } = projectSharedSchemeRows(checked, presets)
-    if (rows.length) {
-      // 合并只锁定本次会覆盖的旧行，替换则检查整库；旧坏行须先留档。
-      const ids = rows.map((row) => row.id).sort()
-      await protectStoredSchemes(conn, mode === 'merge' ? ids : null)
-      if (mode === 'replace') await conn.query(`DELETE FROM ${TABLE}`)
-    }
+    if (!rows.length) throw invalid(quarantined[0]?.reason || '方案中没有可用流程')
+    // 合并只锁定本次会覆盖的旧行，替换则检查整库。
+    const ids = rows.map((row) => row.id).sort()
+    await protectStoredSchemes(conn, mode === 'merge' ? ids : null)
+    if (mode === 'replace') await conn.query(`DELETE FROM ${TABLE}`)
     for (const row of rows) {
       await conn.query(
         `INSERT INTO ${TABLE}
-           (id, name, folder, description, payload, dependencies, sort_order, enabled)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+           (id, name, folder, description, payload, dependencies, sort_order, enabled, format_version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ${SCHEME_PACK_VERSION})
          ON DUPLICATE KEY UPDATE
            name = VALUES(name),
            folder = VALUES(folder),
@@ -399,7 +389,7 @@ export async function importSharedSchemes(pack, options = {}) {
     return {
       mode, imported: rows.length, skipped, ids: rows.map((row) => row.id),
       quarantined: quarantined.length,
-      replaced: mode === 'replace' && rows.length > 0,
+      replaced: mode === 'replace',
     }
   })
 }
@@ -407,9 +397,9 @@ export async function importSharedSchemes(pack, options = {}) {
 async function readSharedRows(enabledOnly) {
   await ensureTable()
   const [rows] = await pool.query(
-    `SELECT id, name, folder, description, payload, dependencies, sort_order, enabled, updated_at
+    `SELECT id, format_version, name, folder, description, payload, dependencies, sort_order, enabled, updated_at
      FROM ${TABLE}
-     ${enabledOnly ? 'WHERE enabled = 1' : ''}
+     WHERE format_version = ${SCHEME_PACK_VERSION} ${enabledOnly ? 'AND enabled = 1' : ''}
      ORDER BY sort_order ASC, updated_at DESC, id ASC`,
   )
   return rows
@@ -461,7 +451,7 @@ export async function readSharedSchemeRecovery(id) {
   if (key.startsWith('existing:')) {
     await ensureTable()
     const [[row]] = await pool.query(
-      `SELECT id, name, payload, updated_at,
+      `SELECT id, name, format_version, payload, updated_at,
               CAST(payload AS CHAR CHARACTER SET utf8mb4) AS payload_json,
               CAST(dependencies AS CHAR CHARACTER SET utf8mb4) AS dependencies_json
        FROM ${TABLE} WHERE id = ? LIMIT 1`, [key.slice('existing:'.length)],
@@ -487,7 +477,7 @@ export async function readSharedSchemeRecovery(id) {
 }
 
 async function assertWritableSharedScheme(key) {
-  const [[existing]] = await pool.query(`SELECT id, name, payload, dependencies FROM ${TABLE} WHERE id = ? LIMIT 1`, [key])
+  const [[existing]] = await pool.query(`SELECT id, name, format_version, payload, dependencies FROM ${TABLE} WHERE id = ? LIMIT 1`, [key])
   if (!existing) return false
   const [inspected] = await inspectStoredSchemes(pool, [existing])
   if (!inspected.payload) throw invalid('损坏方案只读，请导出追溯文件')
@@ -524,7 +514,7 @@ export async function updateSharedScheme(id, patch = {}) {
   const [result] = await pool.query(`UPDATE ${TABLE} SET ${fields.join(', ')} WHERE id = ?`, params)
   if (!result?.affectedRows) return null
   const [rows] = await pool.query(
-    `SELECT id, name, folder, description, sort_order, enabled, updated_at
+    `SELECT id, format_version, name, folder, description, sort_order, enabled, updated_at
      FROM ${TABLE} WHERE id = ? LIMIT 1`,
     [key],
   )

@@ -6,9 +6,9 @@
  * 这个脚本从**真实方案**出发，直接盯"伤害数字有没有变"，把那条 bug 钉住。
  *
  * 基础断言：
- * 1. 整行禁用全部效果块 → 该行伤害**必须变**（证明例外真的走到数字）
+ * 1. 整行禁用全部效果 → 该行伤害**必须变**（证明例外真的走到数字）
  * 2. 恢复全局（override = null）→ 伤害**回到原值**（证明无污染）
- * 3. 单块禁用 → 存在能改变伤害的块（证明粒度生效，不是"一刀切全禁"）
+ * 3. 单条禁用 → 存在能改变伤害的效果（证明粒度生效，不是"一刀切全禁"）
  * 4. 跨行隔离：给 A 行设例外，B 行伤害**不变**（证明目录缓存没串味）
  *
  * 用法：npx vite-node scripts/test-buff-row-e2e.mjs [方案JSON]
@@ -18,7 +18,7 @@ import { rowBuffFixture } from './_rowBuffFixture.mjs'
 import { convertEffect } from './_effectPipelineHarness.mjs'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
 import { buildOptimalEvalContext, evaluateOptimalEventDetail } from '../src/utils/optimalAffixAlloc.ts'
-import { blockKeyOfCollected, collectAllBuffEffects } from '../src/utils/panelBuffCalc.ts'
+import { collectAllBuffEffects } from '../src/utils/panelBuffCalc.ts'
 import { setFlowBuffEffectDisabled } from '../src/utils/flowBuffTable.ts'
 
 let passed = 0
@@ -51,8 +51,8 @@ console.log(`  方案：${scheme.name ?? '(无名)'}`)
 console.log(`  流程命中数：${flowResult.hits.length}`)
 console.log(`  全队勾选表：true ${enabledTrue} 条 / false ${enabledFalse} 条`)
 const allEffects = collectAllBuffEffects(ctx.panelContext)
-const blockKeys = [...new Set(allEffects.map((item) => blockKeyOfCollected(item)))]
-console.log(`  效果条目：${allEffects.length} 条 / 效果块：${blockKeys.length} 个`)
+const effectIds = [...new Set(allEffects.map(item => item.effect.id))]
+console.log(`  效果条目：${allEffects.length} 条 / 效果编号：${effectIds.length} 个`)
 
 // 挑一条能出伤害的命中作为 A 行
 let hitA = null
@@ -72,8 +72,8 @@ if (!hitA) {
 }
 console.log(`  A 行：${hitA.id}（perHit = ${dA0.toFixed(4)}）`)
 
-console.log('=== 1. 整行禁用全部效果块 → 伤害必须变 ===')
-hitA.buffOverride = { disabledBlockIds: blockKeys }
+console.log('=== 1. 整行禁用全部效果 → 伤害必须变 ===')
+hitA.buffOverride = { disabledEffectIds: effectIds }
 const dAAll = evalPerHit(hitA)
 console.log(`  禁用后 perHit = ${dAAll == null ? 'null' : dAAll.toFixed(4)}`)
 check('整行禁用后仍有有效的伤害数字', Number.isFinite(dAAll) && dAAll >= 0)
@@ -84,21 +84,21 @@ hitA.buffOverride = null
 const dARestore = evalPerHit(hitA)
 check('恢复后与基准逐位相同', dARestore === dA0, `基准 ${dA0} / 恢复 ${dARestore}`)
 
-console.log('=== 3. 单块禁用 → 存在能改变伤害的块 ===')
-let foundKey = null
+console.log('=== 3. 单条禁用 → 存在能改变伤害的效果 ===')
+let foundEffectId = null
 let foundValue = null
-for (const key of blockKeys) {
-  hitA.buffOverride = { disabledBlockIds: [key] }
+for (const key of effectIds) {
+  hitA.buffOverride = { disabledEffectIds: [key] }
   const value = evalPerHit(hitA)
   if (Number.isFinite(value) && value !== dA0) {
-    foundKey = key
+    foundEffectId = key
     foundValue = value
     break
   }
 }
 hitA.buffOverride = null
-console.log(`  命中块：${foundKey ?? '(无)'}${foundValue == null ? '' : ` → perHit = ${foundValue.toFixed(4)}`}`)
-check('存在单块禁用即可改变伤害的块', foundKey != null)
+console.log(`  命中效果：${foundEffectId ?? '(无)'}${foundValue == null ? '' : ` → perHit = ${foundValue.toFixed(4)}`}`)
+check('存在单条禁用即可改变伤害的效果', foundEffectId != null)
 
 console.log('=== 4. 跨行隔离：给 A 行设例外，B 行不变 ===')
 let hitB = null
@@ -114,7 +114,7 @@ for (const hit of flowResult.hits) {
 }
 if (hitB) {
   console.log(`  B 行：${hitB.id}（perHit = ${dB0.toFixed(4)}）`)
-  hitA.buffOverride = { disabledBlockIds: [foundKey ?? blockKeys[0]] }
+  hitA.buffOverride = { disabledEffectIds: [foundEffectId ?? effectIds[0]] }
   const dBAfter = evalPerHit(hitB)
   hitA.buffOverride = null
   check('B 行伤害不受 A 行例外影响', dBAfter === dB0, `基准 ${dB0} / 现在 ${dBAfter}`)
@@ -130,7 +130,7 @@ function evalPerHitNumbers(hit) {
 // 先跑一次"无例外"把目录缓存喂上 —— 旧实现正是在这一步之后失效（缓存命中 → 用没过滤的清单）
 hitA.buffOverride = null
 const numbersNone = evalPerHitNumbers(hitA)
-hitA.buffOverride = { disabledBlockIds: [foundKey ?? blockKeys[0]] }
+hitA.buffOverride = { disabledEffectIds: [foundEffectId ?? effectIds[0]] }
 const numbersSome = evalPerHitNumbers(hitA)
 hitA.buffOverride = null
 console.log(`  numbers-only：无例外 ${numbersNone} / 有例外 ${numbersSome}`)
@@ -141,9 +141,9 @@ check('numbers-only 路径：恢复后逐位回到基准（缓存未被污染）
 
 console.log('=== 6. 切换行级例外时，反复命中缓存也不能串值 ===')
 for (const disabled of [true, true, false, false, true, false]) {
-  hitA.buffOverride = disabled ? { disabledBlockIds: [foundKey] } : null
+  hitA.buffOverride = disabled ? { disabledEffectIds: [foundEffectId] } : null
   const expected = disabled ? foundValue : dA0
-  check(`重复求值（${disabled ? '单块禁用' : '全局'}）明细与数字一致`,
+  check(`重复求值（${disabled ? '单条禁用' : '全局'}）明细与数字一致`,
     evalPerHit(hitA) === expected && evalPerHitNumbers(hitA) === expected)
 }
 
@@ -186,8 +186,6 @@ if (stackId) {
   setFlowBuffEffectDisabled({
     entry: flowRow,
     effectId: 'e2e-effect',
-    blockKey: 'e2e-block',
-    siblingEffectIds: [],
     disabled: true,
   })
   check(
@@ -228,16 +226,16 @@ check('旧默认 0 和行级 500 都被忽略，转模按真实面板产生增�
 check('页面数字、明细和零值残留都取同一面板', manualDamage(500, false) === base && manualDamage(0, true) === base)
 check('清除旧输入前后伤害相同', manualDamage(null, false) === base && manualDamage(null, true) === base)
 
-console.log('=== 9. 同组普通出招保留各自的禁用块与层数 ===')
+console.log('=== 9. 同组普通出招保留各自的禁用效果与层数 ===')
 const slot0 = scheme.slots[0]
 const srcEntry = (slot0.flow ?? []).find((item) => item.id === hitA.id)
 const srcPrepared = (slot0.prepared ?? []).find((item) => item.id === srcEntry?.preparedId)
-const disabledKey = foundKey ?? blockKeys[0]
+const disabledId = foundEffectId ?? effectIds[0]
 check('同组样本可以复用原行准备项', Boolean(srcPrepared))
 {
   const rows = ['first', 'second'].map((id, index) => ({
     ...srcEntry, id, count: 1, editorGroupId: 'g',
-    buffOverrides: { disabledBlockIds: [disabledKey],
+    buffOverrides: { disabledEffectIds: [disabledId],
       ...(index === 0 && stackId ? { stacksByEffectId: { [stackId]: 0 } } : {}) },
   }))
   const groupResult = resolveFlow({
@@ -250,7 +248,7 @@ check('同组样本可以复用原行准备项', Boolean(srcPrepared))
   check('同组两行按原编号结算', seg0?.id === 'first' && seg1?.id === 'second')
   check(
     '第一行禁用和层数同时生效',
-    Boolean(seg0?.buffOverride?.disabledBlockIds?.includes(disabledKey)),
+    Boolean(seg0?.buffOverride?.disabledEffectIds?.includes(disabledId)),
     JSON.stringify(seg0?.buffOverride),
   )
   if (stackId) {
@@ -261,8 +259,8 @@ check('同组样本可以复用原行准备项', Boolean(srcPrepared))
     )
   }
   check(
-    '第二行保留自身禁用块，不受第一行层数影响',
-    Boolean(seg1?.buffOverride?.disabledBlockIds?.includes(disabledKey) && !seg1.buffOverride.stacksByEffectId),
+    '第二行保留自身禁用效果，不受第一行层数影响',
+    Boolean(seg1?.buffOverride?.disabledEffectIds?.includes(disabledId) && !seg1.buffOverride.stacksByEffectId),
     JSON.stringify(seg1?.buffOverride),
   )
   if (seg0) {
@@ -274,7 +272,7 @@ check('同组样本可以复用原行准备项', Boolean(srcPrepared))
         : null,
     })
     check(
-      '数字层面：修改层数后同一行禁用的块依然在减伤',
+      '数字层面：修改层数后同一行禁用的效果依然在减伤',
       withDisable != null && withoutDisable != null && withDisable < withoutDisable,
       `关着 ${withDisable} / 放开 ${withoutDisable}`,
     )

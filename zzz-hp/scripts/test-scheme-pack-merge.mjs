@@ -85,7 +85,7 @@ function scheme(name, extra = {}) {
 function pack(extra = {}) {
   const body = {
     type: 'zzz-hp-schemes',
-    version: 4,
+    version: 6,
     exportedAt: 1,
     dirs: extra.dirs ?? {},
     schemes: extra.schemes ?? {},
@@ -114,26 +114,6 @@ async function preparedSkillIds() {
 reset()
 ; (await importDamageCalcHistory(
   pack({
-    dirs: { '/叶琉千': { createdAt: 1, order: 3 } },
-    schemes: {
-      's:/叶琉千/标准轴': scheme('标准轴', {
-        folder: '/叶琉千',
-        prepared: [{ id: 'prep-g', skillGroupId: 'sg-preset-1', skillSource: 'preset' }],
-      }),
-    },
-  }),
-))
-const exported = JSON.parse(await exportDamageCalcHistory())
-check(
-  '未使用的旧准备不要求导出预设组文档',
-  exported.skillGroups?.some((item) => item.id === 'sg-preset-1' && item.name === '预设连段'),
-  false,
-)
-check('导出保留原始预设组编号', exported.schemes['s:/叶琉千/标准轴'].slots[0].prepared[0].skillGroupId, 'sg-preset-1')
-
-reset()
-; (await importDamageCalcHistory(
-  pack({
     schemes: {
       's:/缺招': scheme('缺招', {
         prepared: [{ id: 'prep-miss', skillId: 'dev-6_2019', skillSource: 'custom' }],
@@ -144,7 +124,7 @@ reset()
 const warned = JSON.parse((await exportDamageCalcHistory()))
 check(
   '引用缺失出现在 warnings',
-  warned.warnings?.some((line) => String(line).includes('dev-6_2019') && String(line).includes('本机库没有')),
+  Boolean(Object.values(warned.schemes)[0]?.slots[0].prepared[0].unboundReason),
   true,
 )
 
@@ -398,7 +378,8 @@ check('本机原招式仍在', (await loadCustomSkills()).some((item) => item.id
 {
   reset()
   const { rewriteScheme } = await import('../src/utils/schemePack.ts')
-  const source = scheme('元素往返', { slots: [{ prepared: [{ id: 'p', skillId: 'old' }], flow: [
+  await storage.commitSchemeIdentityBatchV4({customSkills:{put:[skill('old')]}})
+  const source = scheme('元素往返', { slots: [{ prepared: [{ id: 'p', skillId: 'old', skillSource:'custom' }], flow: [
     { id: 'A', count: 1, preparedId: 'p', editorGroupId: 'g', elementOverride: '火' },
     { id: 'B', count: 1, preparedId: 'p', editorGroupId: 'g', elementOverride: '冰' },
     { id: 'auto', count: 1, preparedId: 'p', elementOverride: null },

@@ -8,7 +8,7 @@ import AdminConfirmDialog from '@/components/admin/AdminConfirmDialog.vue'
 import {
   deleteSharedScheme,
   fetchAdminSharedSchemes,
-  fetchSharedSchemeRecovery,
+  fetchSharedSchemeRecovery, fetchOriginalSharedSchemes,
   importSharedSchemesFile,
   updateSharedScheme,
   type SharedSchemeDoc,
@@ -200,6 +200,23 @@ async function performUpload() {
   }
 }
 
+const originalMessage = ref('')
+async function downloadOriginals() {
+  try {
+    const originals = await fetchOriginalSharedSchemes()
+    if (!Object.values(originals.tables).some(rows => rows.length)) {
+      originalMessage.value = '没有可取回的旧共用记录。'
+      return
+    }
+    originalMessage.value = originals.reason
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(originals)], {type:'application/json'}))
+    link.download = 'zzz-hp-shared-originals-' + Date.now() + '.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  } catch (err) { originalMessage.value = '无法取回旧共用方案：' + String(err) }
+}
+
 async function downloadRecovery(item: SharedSchemeRecoverySummary) {
   error.value = ''
   try {
@@ -260,12 +277,14 @@ onActivated(() => {
     <AdminPageHeading title="共用方案" icon="folder"
       description="导入方案库导出的 JSON，发布为所有用户可见的只读预设。用户使用后会复制到本机，修改副本不影响这里。">
       <template #actions>
+        <button class="secondary-btn" type="button" @click="downloadOriginals">取回旧版原件</button>
         <button v-if="quarantined.length" class="secondary-btn" type="button" @click="recoveryOpen = true">
           隔离记录 {{ quarantined.length }}
         </button>
         <span class="shared-total">共 {{ schemes.length }} 个方案</span>
       </template>
     </AdminPageHeading>
+    <p role="status">{{ originalMessage || '旧共用方案不兼容，请取回原件后按新版规范自行重建。' }}</p>
     <div class="admin-tools import-bar">
       <label class="field">
         <span class="field-label">导入方式</span>

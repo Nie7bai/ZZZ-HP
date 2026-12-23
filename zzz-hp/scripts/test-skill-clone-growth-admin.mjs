@@ -86,7 +86,7 @@ try {
   const teamSlots = [testSlot(owner)]
   const skillTalentLevelsByAgent = { [owner]: { basic: 12 } }
   function settleFlow(skillIds, repeatedIds = []) {
-    const prepared = skillIds.map(skillId => ({ id: 'prepare-' + skillId, skillId }))
+    const prepared = skillIds.map(skillId => ({ id: 'prepare-' + skillId, skillId, skillSource: 'preset' }))
     const flow = prepared.map(item => ({
       id: 'flow-' + item.id, preparedId: item.id, count: 1, staggerPhase: 'normal',
     }))

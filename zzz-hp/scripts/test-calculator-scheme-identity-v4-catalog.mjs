@@ -1,3 +1,4 @@
+import { fixtureSlot, withFixtureCatalog } from './_seedCalculatorStorage.mjs'
 /**
  * 单元八专项：v4 本机目录、批量整理与草稿关联（真实 IndexedDB 事务）
  *
@@ -20,39 +21,25 @@ function check(name, ok, detail = '') {
   if (ok) { passed += 1; console.log(`  PASS  ${name}${detail ? ` — ${detail}` : ''}`) }
   else { failed += 1; console.log(`  FAIL  ${name}${detail ? ` — ${detail}` : ''}`) }
 }
-const STORE_SCHEMA = {
-  schemes: 'id', schemeList: 'id', schemeQuarantine: 'id', schemeQuarantineList: 'id',
-  directories: 'path', draft: 'part', meta: 'key', customSkills: 'id', customGroups: 'id',
-}
 function entry(name, folder = '', body = 'body') {
   return { id: '', name, folder, savedAt: 1000, order: 0,
     teamSlots: [{ agentId: 'a', rank: 0, wengineId: 'w-a', wengineRefine: 1,
       twoPieceDriveDiscId: '', fourPieceDriveDiscId: '' }],
     activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'optimal',
     panelState: { externalPanel: {}, enemyInput: { bossName: body } },
-    slots: [{ prepared: [], flow: [{ id: 'f1' }] }] }
+    slots: [fixtureSlot('f1')] }
 }
 function draft(loadedSchemeId, marker) {
   return { savedAt: 1, loadedSchemeId, teamSlots: [], activeSlot: 0, selectedBangbooId: 'none',
     bangbooRefine: 1, panelCalcMode: 'optimal',
     panelState: { externalPanel: {}, enemyInput: { bossName: marker } },
-    slots: [{ prepared: [], flow: [{ id: marker }] }] }
+    slots: [fixtureSlot(marker)] }
 }
-function openV3(factory, name) {
-  return new Promise((resolve, reject) => {
-    const request = factory.open(name, 3)
-    request.onupgradeneeded = () => {
-      for (const [store, key] of Object.entries(STORE_SCHEMA)) {
-        request.result.createObjectStore(store, { keyPath: key })
-      }
-      const tx = request.transaction.objectStore('directories')
-      tx.put({ path: '', createdAt: 0, order: 0, revision: 1 })
-      tx.put({ path: '/A', createdAt: 0, order: 0, revision: 1 })
-      tx.put({ path: '/B', createdAt: 0, order: 1, revision: 1 })
-    }
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
+async function initializeFolders(factory, databaseName) {
+  const storage = withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
+  const put = ['A', 'B'].map((dir, order) => ({ path: '/' + dir, createdAt: 1, order }))
+  await storage.commitSchemeIdentityBatchV4({directories:{put},expected:await storage.readVersion()})
+  storage.close()
 }
 async function rejection(promise) {
   try { await promise; return null } catch (error) { return error }
@@ -60,9 +47,8 @@ async function rejection(promise) {
 
 const factory = new IDBFactory()
 const name = 'zzz-hp-v4-catalog-' + Date.now()
-const seed = await openV3(factory, name)
-seed.close()
-const storage = createCalculatorStorage({ factory, databaseName: name })
+await initializeFolders(factory, name)
+const storage = withFixtureCatalog(createCalculatorStorage({ factory, databaseName: name }))
 await storage.readVersion()
 
 const a = await createCatalogSchemeV4({ storage, entry: entry('方案甲', '/A', 'body-a'), makeCurrent: true })
@@ -151,7 +137,7 @@ const oldVersions = {
   folderRevisions: [{ path: '/B', revision: observed.folderRevisions['/B'] }],
 }
 const target = { kind: 'scheme', id: staleId }
-const otherTab = createCalculatorStorage({ factory, databaseName: name })
+const otherTab = withFixtureCatalog(createCalculatorStorage({ factory, databaseName: name }))
 await deleteCatalogItems({ storage: otherTab, targets: [target] })
 const beforeStaleBatch = await otherTab.readFullSnapshot()
 for (const command of [
@@ -164,7 +150,7 @@ for (const command of [
   check('过期方案命令明确拒绝，绝不解析为 UUID 同名目录', err?.reason === 'scheme-missing')
 }
 otherTab.close()
-const reopened = createCalculatorStorage({ factory, databaseName: name })
+const reopened = withFixtureCatalog(createCalculatorStorage({ factory, databaseName: name }))
 check('批处理异常后重开，目录、方案、正文、草稿和版本完全保持', JSON.stringify(await reopened.readFullSnapshot()) === JSON.stringify(beforeStaleBatch))
 check('显式选择 UUID 同名目录仍可删除', (await deleteCatalogItems({
   storage: reopened, targets: [{ kind: 'folder', path: uuidFolder }],

@@ -1,3 +1,4 @@
+import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 /**
  * 命名方案与目录的 IndexedDB 数据操作回归（P4B）
  *
@@ -95,7 +96,7 @@ function scheme(id, folder, order, over = {}) {
     bangbooRefine: 1,
     panelCalcMode: 'optimal',
     panelState: { externalPanel: {}, enemyInput: {} },
-    slots: [{ prepared: [{ id: 'p1', skillId: 'skill-a', skillSource: 'custom' }], flow: [{ id: 'f1' }] }],
+    slots: [{ prepared: [{ id: 'p1', skillId: 'skill-a', skillSource: 'custom' }], flow: [{ id: 'f1', preparedId: 'p1', count: 1 }] }],
     folder,
     order,
     ...over,
@@ -117,13 +118,21 @@ const seedStore = {
   },
 }
 
+const catalogSkills = [{ id: 'skill-a', source: 'custom', name: '招式', damageType: 'normal' }]
+
+async function seedCatalogSkills(storage) {
+  await storage.commitSchemeIdentityBatchV4({
+    customSkills: { put: catalogSkills }, expected: await storage.readVersion(),
+  })
+}
+
 let dbSeq = 0
 async function makeMigratedStorage() {
   const factory = new IDBFactory()
   const databaseName = `zzz-hp-catalog-test-${++dbSeq}`
   const storage = createCalculatorStorage({ factory, databaseName })
-  await storage.initializeMigration({
-    data: { store: seedStore, loadedSchemeId: 's:/组A/方案一' },
+  await seedCalculatorStorage(storage, {
+    data: { store: seedStore, customSkills: catalogSkills, loadedSchemeId: 's:/组A/方案一' },
   })
   const ids = Object.fromEntries((await storage.readSchemeList()).map(row => [row.name, row.id]))
   return { factory, databaseName, storage, ids }
@@ -428,6 +437,7 @@ console.log('[12] 新建核对 revision=0 与同 ID 设当前项的显式预期'
   const identity = createCalculatorStorage({
     factory: new IDBFactory(), databaseName: 'catalog-current-v4',
   })
+  await seedCatalogSkills(identity)
   const created = await identity.createSchemeV4({ entry: scheme('', '', 0, { name: '当前' }), makeCurrent: true })
   const id = created.entry.id
   const oldDraft = await identity.readWorkingDraft()
@@ -498,6 +508,7 @@ console.log('[R4] v4 目录操作保留 UUID；只在真实删除时原子解绑
   const storage = createCalculatorStorage({ factory, databaseName })
   const otherTab = createCalculatorStorage({ factory, databaseName })
   for (const path of ['/组A', '/组A/子', '/组B']) await createCatalogFolder({ storage, path })
+  await seedCatalogSkills(storage)
   const first = await storage.createSchemeV4({ entry: scheme('s:/组A/方案一', '/组A', 0), makeCurrent: true })
   const source = await storage.createSchemeV4({ entry: scheme('s:/组A/子/方案三', '/组A/子', 0) })
   const id = source.entry.id

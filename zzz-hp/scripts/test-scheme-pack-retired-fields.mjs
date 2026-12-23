@@ -22,7 +22,7 @@ const check = (name, ok, detail = '') => {
 // 1) 旧扁平额外增益里的退役字段不再整包拦截（读取时本就丢弃）
 const flatPack = {
   type: 'zzz-hp-schemes',
-  version: 4,
+  version: 6,
   exportedAt: 1,
   dirs: {},
   schemes: {
@@ -59,7 +59,7 @@ check('导出的包能再导回去', (await importDamageCalcHistory(JSON.stringi
 
 // 3) 真正承载招式条件的旧数据仍必须拒绝
 const live = {
-  type: 'zzz-hp-schemes', version: 4, exportedAt: 1, dirs: {},
+  type: 'zzz-hp-schemes', version: 6, exportedAt: 1, dirs: {},
   schemes: {
     's:/真旧': {
       id: 's:/真旧', name: '真旧', folder: '', savedAt: 1,
@@ -77,7 +77,7 @@ check('含该字段的包仍被拒绝', (await importDamageCalcHistory(JSON.stri
 
 // 4) 词条条目上的退役字段仍必须拒绝
 const affix = {
-  type: 'zzz-hp-schemes', version: 4, exportedAt: 1, dirs: {},
+  type: 'zzz-hp-schemes', version: 6, exportedAt: 1, dirs: {},
   schemes: {
     's:/词条': {
       id: 's:/词条', name: '词条', folder: '', savedAt: 1,
@@ -131,32 +131,9 @@ const oldPack = {
     },
   },
 }
-const t38Import = (await importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'replace' }))
-check('T38 与健康方案同时导入并提示旧组', t38Import.errors.length === 0 && t38Import.added === 2
-  && t38Import.isolatedFlowWarnings?.[0].includes('自行重建'), JSON.stringify(t38Import.errors))
-const t38Export = JSON.parse((await exportDamageCalcHistory([])))
-const archived = t38Export.schemes[schemeId]
-const retired = archived.flowVariants.variants[0]
-check('T38 旧组不可直接使用', archived.flowVariants.activeId === null && retired.reason.includes('自行重建'))
-const t38Restored = { ...archived, slots: JSON.parse(retired.rawJson).slots }
-// 与 PanelCalcSection.loadSnapshot 一致，打开方案时沿现有入口归一化。
-const restoredEffects = normalizeExtraGains(t38Restored?.panelState?.extraGains).gains[0]?.effects ?? []
-check('T38 仅保留同卡的合法固定效果', restoredEffects.length === 1 &&
-  restoredEffects[0].id === 't38-legal' && restoredEffects[0].value === 99)
-check('T38 旧流程仍按保存的次数与准备项', t38Restored?.slots?.[0]?.flow?.length === 2 &&
-  t38Restored.slots[0].flow.every((row, index) => row.count === flow[index].count && row.preparedId === flow[index].preparedId))
-check('T38 原招式和组在准备项与成员中按 ID 保留',
-  t38Restored?.slots?.[0]?.prepared?.[0]?.skillId === mainSkillId &&
-  t38Restored.slots[0].prepared[1]?.skillGroupId === groupId &&
-  t38Export.skillGroups.find(({ id }) => id === groupId)?.members?.[0]?.skillId === mainSkillId)
-const restoredSkill = t38Export.customSkills.find(({ id }) => id === newSkill.id)
-check('T38 新类型的固定 0 与独立修正读回一致', restoredSkill?.damageType === 'additionalDamage' &&
-  restoredSkill.multiplierMode === 'fixed' && restoredSkill.baseMult === 0 && restoredSkill.multiplierCorrectionPercent === 80)
-check('T38 导出方案可以再次导入', (await importDamageCalcHistory(JSON.stringify(t38Export), { mode: 'replace' })).errors.length === 0)
-
-
-if (failed) {
-  console.error(`\n${failed} failed`)
-  process.exit(1)
-}
-console.log('\nall passed')
+const before = await exportDamageCalcHistory([])
+const t38Import = await importDamageCalcHistory(JSON.stringify(oldPack), { mode: 'merge' })
+check('现行文件混入旧执行字段时整包拒绝', t38Import.errors.some(message=>message.includes('skillGroupId')))
+const clean = value => { const parsed = JSON.parse(value); delete parsed.exportedAt; return JSON.stringify(parsed) }
+check('拒绝不破坏库中原有记录', clean(before)===clean(await exportDamageCalcHistory([])))
+if (failed) process.exitCode=1

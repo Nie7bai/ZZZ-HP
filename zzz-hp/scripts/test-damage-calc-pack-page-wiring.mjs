@@ -5,13 +5,21 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { resolveObjectURL } from 'node:buffer'
+import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
+import { IDBFactory } from 'fake-indexeddb'
 import { bindVueFunctions } from './_vueSetupHarness.mjs'
+import { disposeStatsDomHarness, mountCalculatorComponent } from './_skillFlowStatsDomHarness.mjs'
+import { requestResult } from '../src/utils/calculatorDirectory.ts'
+import { CALCULATOR_STORAGE_SCHEMA, createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { CALCULATOR_LEGACY_STORAGE_KEYS, checkCalculatorStorage, downloadOriginalArchive } from '../src/utils/calculatorStorageMigration.ts'
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const read = (rel) => fs.readFileSync(path.join(SCRIPT_DIR, '..', rel), 'utf8')
 const section = read('src/components/calculator/DamageCalcHistorySection.vue')
 const page = read('src/components/calculator/DamageCalcPage.vue')
+const calculator = read('src/views/CharacterCalculatorView.vue')
 const sectionScript = section.slice(0, section.indexOf('</script>'))
 
 let failed = 0
@@ -31,7 +39,7 @@ check(
   '导出所选等待 IDB API',
   /await exportDamageCalcHistoryFromStorage\([\s\S]{0,200}schemeIds: ids/.test(section),
 )
-check('合并/覆盖走父页面 async prop', /await props\.importSchemePack\(\{ json, mode \}\)/.test(section))
+check('合并/覆盖走父页面 async prop', /await props\.importSchemePack\(\{ json, mode, expected \}\)/.test(section))
 check('共用方案走父页面 async prop', /await props\.useSharedSchemePreset\(preset\)/.test(section))
 check('冲突再次提交走父页面', /await props\.retrySchemePack\(\)/.test(section))
 check(
@@ -79,6 +87,129 @@ check(
   ),
 )
 check('页面不再读旧键方案', !/findDamageCalcHistory|setLoadedSchemeId/.test(page))
+check('新库失败或升级受阻时，父页面直接提供取回入口',
+  /<button\s+v-if="localArchiveStatus === 'failed' \|\| localArchiveUpgradeBlocked"[^>]*@click="requestOriginalArchive"[^>]*>取回旧版原件/.test(calculator)
+  && calculator.includes('await downloadOriginalArchive()'))
+
+const previousFetch = globalThis.fetch
+const previousReader = globalThis.FileReader
+const previousFactory = globalThis.indexedDB
+const previews = new Map()
+const imported = []
+let library, view, reader
+function selectFile(name) {
+  const input = document.querySelector('.scheme-file-input')
+  Object.defineProperty(input, 'files', { configurable: true, value: [{ name }] })
+  input.dispatchEvent(new Event('change'))
+  return reader
+}
+const preview = { errors: [], notices: [], expected: { storeRevision: 7 } }
+try {
+  const factory = new IDBFactory()
+  globalThis.indexedDB = factory
+  const { databaseName, version } = CALCULATOR_STORAGE_SCHEMA
+  const newer = await requestResult(factory.open(databaseName, version + 1))
+  newer.close()
+  const openLegacy = factory.open('zzz-hp-calculator-storage', 7)
+  openLegacy.onupgradeneeded = () => openLegacy.result.createObjectStore('schemes').put({ original: 7 }, 'old')
+  const legacy = await requestResult(openLegacy)
+  legacy.close()
+  const originals = Object.fromEntries(Object.values(CALCULATOR_LEGACY_STORAGE_KEYS).map(key => [key, '{原文-' + key]))
+  for (const [key, value] of Object.entries(originals)) localStorage.setItem(key, value)
+  const storage = createCalculatorStorage({ factory })
+  await assert.rejects(checkCalculatorStorage({ storage, factory }), /打开存档数据库失败/)
+  storage.close()
+  const originalArchiveError = { value: '' }
+  const { requestOriginalArchive } = bindVueFunctions(new URL('../src/views/CharacterCalculatorView.vue', import.meta.url),
+    ['requestOriginalArchive'], { downloadOriginalArchive, originalArchiveError, downloadingOriginalArchive: { value: false } })
+  let download
+  window.HTMLAnchorElement.prototype.click = function () { download = resolveObjectURL(this.href) }
+  await requestOriginalArchive()
+  assert.equal(originalArchiveError.value, '')
+  const recovered = JSON.parse(await download.text())
+  assert.deepEqual(recovered.localStorage, originals)
+  assert.deepEqual(recovered.database, { version: 7, stores: { schemes: { keys: ['old'], values: [{ original: 7 }] } } })
+  check('新版库打开失败后，备用入口仍能原样下载五个旧键和旧库记录', recovered.type === 'zzz-hp-scheme-recovery')
+
+  globalThis.fetch = async () => Response.json({ schemes: [] })
+  globalThis.FileReader = class {
+    static LOADING = 1
+    readAsText(file) { reader = this; this.readyState = 1; this.result = file.name }
+    abort() { this.aborted = true }
+    finish() { this.readyState = 2; return this.onload() }
+  }
+  const success = async () => ({ ok: true })
+  view = await mountCalculatorComponent('DamageCalcHistorySection', {
+    ref: value => { library = value },
+    catalogSnapshot: null, agents: [], wengines: [], driveDiscs: [],
+    refreshCatalog: success, saveScheme: success, overwriteScheme: success, clearLoaded: success,
+    loadScheme: success, useSharedSchemePreset: success, retrySchemePack: success,
+    previewImport(json) {
+      const request = Promise.withResolvers()
+      previews.set(json, request)
+      return request.promise
+    },
+    importSchemePack: async request => { imported.push(request); return success() },
+  })
+  await library.openModal()
+  await view.settle()
+  const retrieve = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === '取回旧版原件')
+  check('目录快照缺失时仍可取回旧版原件', retrieve && !retrieve.disabled)
+  const reading = selectFile('读取中')
+  library.closeModal()
+  await library.openModal()
+  void reading.finish()
+  check('关闭重开后，旧读取回调不发起预览', reading.aborted && !previews.size)
+
+  const pending = selectFile('预览中').finish()
+  window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' }))
+  check('关闭立即释放预览的忙状态', !library.saving)
+  library.confirmAlways({ title: '其他操作', message: '保留这次确认' }, () => {})
+  previews.get('预览中').resolve(preview)
+  await pending
+  await view.settle()
+  check('按 Escape 后，迟到的预览不会替换新确认', !document.querySelector('.scheme-modal')
+    && document.querySelector('.scheme-confirm-title')?.textContent === '其他操作' && !library.saving)
+  document.querySelector('.scheme-confirm-cancel').click()
+  await library.openModal()
+  await view.settle()
+  const old = selectFile('旧文件').finish()
+  const current = selectFile('新文件').finish()
+  previews.get('旧文件').reject(new Error('已失效'))
+  await old
+  await view.settle()
+  check('重选后旧预览失败不显示错误，不释放新预览的忙状态', library.saving
+    && !document.querySelector('.scheme-header-message') && !document.querySelector('.scheme-confirm-overlay'))
+  previews.get('新文件').resolve(preview)
+  await current
+  await view.settle()
+  check('仅最新预览能发起覆盖确认', !library.saving && !imported.length
+    && document.querySelector('.scheme-confirm-msg')?.textContent.includes('新文件'))
+  document.querySelector('.scheme-confirm-ok').click()
+  await view.settle()
+  check('明确确认后仅提交新文件及其预览版本', imported.length === 1
+    && imported[0].json === '新文件' && imported[0].expected.storeRevision === 7)
+  const waiting = selectFile('已关闭').finish()
+  library.closeModal()
+  await library.openModal()
+  previews.get('已关闭').resolve(preview)
+  await waiting
+  await view.settle()
+  check('关闭重开后旧预览不再弹出覆盖确认', !document.querySelector('.scheme-confirm-overlay') && !library.saving)
+  const last = selectFile('卸载前')
+  view.unmount()
+  view = null
+  void last.finish()
+  check('卸载后不再读取文件或发起预览', last.aborted && !previews.has('卸载前'))
+} finally {
+  view?.unmount()
+  globalThis.fetch = previousFetch
+  if (previousReader) globalThis.FileReader = previousReader
+  else delete globalThis.FileReader
+  if (previousFactory) globalThis.indexedDB = previousFactory
+  else delete globalThis.indexedDB
+  await disposeStatsDomHarness()
+}
 
 async function playCommittedRecovery({ kind, retry, draftRevision, currentSchemeId, storeRevision = 3, count = 13, hasDraft = true, targetRevision = storeRevision, previousSchemeId = 's:/旧方案' }) {
   const calls = []

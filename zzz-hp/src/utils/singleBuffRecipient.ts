@@ -9,7 +9,7 @@ export interface RecipientChoice {
   providerId: string | null
 }
 
-/** 只放在方案勾选状态内。旧方案没有字段时保持未指定。 */
+/** 仅在方案勾选状态记录已指定的受益者。 */
 export interface RecipientSelection {
   singleRecipients?: Record<string, RecipientChoice>
 }
@@ -18,7 +18,7 @@ export interface RecipientSelection {
 export function recipientKey(effect: BuffEffect): string {
   const [source, block] = effect.id.split('::')
   if (effect.singleGroup) {
-    const owner = source?.replace(/^(agent-\d+)-\d+$/, '$1')
+    const owner = source?.replace(/^(agent-\d+)-\d+(@.*)$/, '$1$2')
     return JSON.stringify([owner, 'state', effect.singleGroup])
   }
   return JSON.stringify([source, 'block', block || effect.id])
@@ -30,7 +30,6 @@ function validChoice(choice: RecipientChoice | undefined, team: Team) {
   return Number.isInteger(choice.providerSlot) && !!choice.providerId && team[choice.providerSlot]?.agentId === choice.providerId
 }
 
-// 同一项已同时给自身时，另一份只能选择队友。读取旧方案也要校验归属。
 export function canChooseRecipient(effect: BuffEffect, team: Team, providerSlot: number | null, slot: number) {
   if (effect.applyTarget !== 'single' || !Number.isInteger(slot) || !team[slot]?.agentId) return false
   if (!effect.singleTeammateOnly) return true

@@ -1,3 +1,4 @@
+import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 /**
  * 方案包 IndexedDB 数据入口回归（P4C1 / P4C2-A）
  *
@@ -8,9 +9,10 @@
  */
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb'
 import { packConflictExpected } from '../src/utils/schemePackRetry.ts'
+import { isDeepStrictEqual } from 'node:util'
 import { reactive } from 'vue'
 import {
-  flowVariantRecoveryFile, normalizeFlowVariantArchive, normalizeLegacyFlowSlots, splitSharedPreparation,
+  flowVariantRecoveryFile, normalizeFlowVariantArchive, normalizeSingleFlow, splitSharedPreparation,
 } from '../src/utils/skillFlowVariants.ts'
 
 const {
@@ -121,14 +123,14 @@ const draft = (over = {}) => ({
   selectedBangbooId: 'none',
   bangbooRefine: 1,
   panelCalcMode: 'panel',
-  slots: [{ prepared: [], flow: [{ id: 'draft-flow' }] }],
+  slots: [{ prepared: [], flow: [{ id: 'draft-flow', count: 1, preparedId: 'p' }] }],
   ...over,
 })
 
 function pack(extra = {}) {
   const body = {
     type: 'zzz-hp-schemes',
-    version: 4,
+    version: 6,
     exportedAt: 1,
     dirs: extra.dirs ?? {},
     schemes: extra.schemes ?? {},
@@ -143,7 +145,7 @@ async function seed(storage, over = {}) {
   for (const [key, entry] of Object.entries(over.schemes ?? {})) {
     if (key.startsWith("s:") && entry && typeof entry === "object") entry.id = key
   }
-  await storage.initializeMigration({
+  await seedCalculatorStorage(storage, {
     data: {
       store: {
         version: 4,
@@ -218,14 +220,13 @@ console.log('[2] 旧包缺少 skillGroups：覆盖不碰本机自建组')
   })
   const oldPack = JSON.stringify({
     type: 'zzz-hp-schemes',
-    version: 4,
+    version: 6,
     exportedAt: 1,
     dirs: {},
     schemes: { 's:/旧包方案': scheme('旧包方案') },
   })
   const result = await importDamageCalcHistoryIntoStorage(oldPack, { mode: 'replace', storage })
   check('旧包覆盖无错误', result.errors.length === 0, JSON.stringify(result.errors))
-  check('标记 legacyPack', result.legacyPack === true)
   const snapshot = await storage.readFullSnapshot()
   check('旧包没有自建招式，本机招式被清空', snapshot.customSkills.length === 0, String(snapshot.customSkills.length))
   check('本机自建组保留', snapshot.customGroups.map((item) => item.id).join(',') === 'keep-group')
@@ -259,8 +260,8 @@ console.log('[2c] 非空损坏包或缺少方案列表不得清空 IndexedDB')
   const files = [
     ['全部损坏的方案条目', pack({ schemes: { 's:/坏条目': null } })],
     ['全部损坏的旧格式条目', JSON.stringify([null])],
-    ['缺少方案列表', JSON.stringify({ type: 'zzz-hp-schemes', version: 4, customSkills: [], skillGroups: [] })],
-    ['方案列表不是对象', JSON.stringify({ type: 'zzz-hp-schemes', version: 4, schemes: 5, customSkills: [], skillGroups: [] })],
+    ['缺少方案列表', JSON.stringify({ type: 'zzz-hp-schemes', version: 6, customSkills: [], skillGroups: [] })],
+    ['方案列表不是对象', JSON.stringify({ type: 'zzz-hp-schemes', version: 6, schemes: 5, customSkills: [], skillGroups: [] })],
   ]
   for (const [name, file] of files) {
     const storage = makeStorage()
@@ -274,7 +275,7 @@ console.log('[2c] 非空损坏包或缺少方案列表不得清空 IndexedDB')
     const before = await storage.readFullSnapshot()
     const result = await importDamageCalcHistoryIntoStorage(file, { mode: 'replace', storage })
     const after = await storage.readFullSnapshot()
-    const isolated = name.startsWith('全部损坏') ? 1 : 0
+    const isolated = name === '全部损坏的方案条目' ? 1 : 0
     check(name + '明确报告正常区域未写入', result.errors.length > 0)
     check(name + '只隔离可识别的坏记录', (result.quarantinedCount ?? 0) === isolated
       && (await storage.readCatalogSnapshot()).quarantinedSchemes.length === isolated)
@@ -309,8 +310,7 @@ for (const mode of ['replace', 'merge']) {
   delete valid.type
   delete valid.version
   const unmarkedLegacy = await importDamageCalcHistoryIntoStorage(JSON.stringify(valid), { mode, storage })
-  check(`${mode} 无类型或版本字段的旧格式仍可导入`,
-    unmarkedLegacy.errors.length === 0 && (await storage.readScheme(byPath(await storage.readFullSnapshot(), 's:/兼容').id))?.entry.name === '兼容')
+  check(`${mode} 无类型或版本字段的旧格式明确拒绝`, unmarkedLegacy.errors.length > 0)
   storage.close()
 }
 
@@ -322,7 +322,7 @@ for (const mode of ['replace', 'merge']) {
     loadedSchemeId: 's:/旧',
     draft: draft({ loadedSchemeId: 's:/旧' }),
   })
-  const broken = { ...scheme('B'), slots: [null, { prepared: [{ skillId: 'forensic-skill', skillGroupId: 'forensic-group' }] }] }
+  const broken = { ...scheme('B'), slots: [null, { prepared: [{ skillId: 'forensic-skill', skillSource: 'custom' }] }] }
   const file = pack({
     schemes: {
       's:/A': { ...scheme('A'), teamSlots: [teamSlot('alpha')] },
@@ -375,7 +375,7 @@ for (const mode of ['replace', 'merge']) {
   check(mode + '：追溯导出原样保留 B 与已知依赖', recovery?.type === 'zzz-hp-scheme-recovery'
     && JSON.stringify(recovery.entries[0].raw) === JSON.stringify(broken)
     && recovery.entries[0].dependencies.customSkills[0]?.id === 'forensic-skill'
-    && recovery.entries[0].dependencies.skillGroups[0]?.id === 'forensic-group')
+    && recovery.entries[0].dependencies.skillGroups.length === 0)
   check(mode + '：追溯文件不能直接导入且普通导出不含 B',
     !!exportText && (await importDamageCalcHistoryIntoStorage(exportText, { mode, storage })).errors.length > 0
     && !Object.hasOwn(JSON.parse(await exportDamageCalcHistoryFromStorage({ storage })).schemes, 's:/B'))
@@ -418,7 +418,6 @@ console.log('[3] 合并导入：保留草稿/未选数据，换号重映射且�
           {
             prepared: [
               { id: 'p-skill', skillId: 'dup', skillSource: 'custom' },
-              { id: 'p-group', skillGroupId: 'g-dup', skillSource: 'custom' },
             ],
             flow: [],
           },
@@ -439,9 +438,8 @@ console.log('[3] 合并导入：保留草稿/未选数据，换号重映射且�
   check('同 ID 不同内容组换号', Boolean(remappedGroupId))
   const mergedEntry = byPath(afterFirst, 's:/外来')
   check(
-    '普通准备行和库中组成员跟随换号，未用旧组原编号不变',
+    '普通准备行和库中组成员跟随换号',
     mergedEntry?.slots?.[0]?.prepared?.[0]?.skillId === remappedSkillId &&
-      mergedEntry?.slots?.[0]?.prepared?.[1]?.skillGroupId === 'g-dup' &&
       afterFirst.customGroups.find(item => item.id === remappedGroupId).members[0].skillId === remappedSkillId,
     JSON.stringify(mergedEntry?.slots?.[0]?.prepared),
   )
@@ -468,7 +466,7 @@ console.log('[4] 整库写冲突：按显式版本拒绝并保留原状，按现
   let conflict = null
   try {
     await importDamageCalcHistoryIntoStorage(
-      pack({ schemes: { 's:/加入': scheme('加入', { slots: [{ prepared: [], flow: [{ id: 'add-flow' }] }] }) }, customSkills: [] }),
+      pack({ schemes: { 's:/加入': scheme('加入', { panelState: { enemyLevel: 64 } }) }, customSkills: [] }),
       { mode: 'merge', storage, expected: { storeRevision: snapshot.storeRevision } },
     )
   } catch (error) {
@@ -482,7 +480,7 @@ console.log('[4] 整库写冲突：按显式版本拒绝并保留原状，按现
   const afterConflict = await storage.readFullSnapshot()
   check('冲突后未写入外来方案', !byPath(afterConflict, 's:/加入'))
   const retry = await importDamageCalcHistoryIntoStorage(
-    pack({ schemes: { 's:/加入': scheme('加入', { slots: [{ prepared: [], flow: [{ id: 'add-flow' }] }] }) }, customSkills: [] }),
+    pack({ schemes: { 's:/加入': scheme('加入', { panelState: { enemyLevel: 64 } }) }, customSkills: [] }),
     { mode: 'merge', storage },
   )
   check('按现场版本重试成功', retry.errors.length === 0 && retry.added === 1)
@@ -614,7 +612,6 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
           {
             prepared: [
               { id: 'pa', skillId: 'custom-a', skillSource: 'custom', extraMods: { dmgBonus: 12 } },
-              { id: 'old', skillGroupId: 'group-a', skillSource: 'custom' },
             ],
             flow: [
               {
@@ -661,7 +658,7 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
   check('夹具按现行导入归一化落库', seeded.errors.length === 0, JSON.stringify(seeded.errors))
 
   const full = JSON.parse(await exportDamageCalcHistoryFromStorage({ storage: source }))
-  check('导出类型与版本', full.type === 'zzz-hp-schemes' && full.version === 4)
+  check('导出类型与版本', full.type === 'zzz-hp-schemes' && full.version === 6)
   check('导出含全部方案', Object.keys(full.schemes).sort().join(',') === 's:/乙/乙方案,s:/甲/甲方案')
   check('导出含自建招式与组', full.customSkills.length === 1 && full.skillGroups.length === 1)
   check('导出当前方案', full.currentId === 's:/乙/乙方案')
@@ -705,7 +702,7 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
   check(
     '导回后准备行引用本机自建招式与组',
     preparedRows.some((row) => row.skillId && restoredSkillIds.has(row.skillId)) &&
-      preparedRows.some((row) => row.skillGroupId && restoredGroupIds.has(row.skillGroupId)),
+      restoredGroupIds.has('group-a'),
     JSON.stringify(preparedRows),
   )
   check(
@@ -718,7 +715,7 @@ console.log('[7] 导出：选择范围含目录与依赖，导回同口径（整
 
 for (const agentId of ['yixuan', 'ellen']) {
   const storage = makeStorage()
-  const preset = {
+  const preset = { version: 6,
     id: 'old-preset', name: '旧版共用',
     payload: { ...scheme('旧版共用'), teamSlots: [teamSlot(agentId)], slots: [{
       prepared: [{ id: 'p', skillId: 'old-public', skillSource: 'custom' }],
@@ -728,13 +725,8 @@ for (const agentId of ['yixuan', 'ellen']) {
   }
   const result = await useSharedSchemeIntoStorage(reactive(preset), { storage })
   const snapshot = await storage.readFullSnapshot()
-  const saved = snapshot.store.schemes[result.loadedId]
-  const first = saved?.flowVariants?.variants[0]
-  check('共用方案直接使用时也按实际持有者核对旧直伤 ' + agentId,
-    !result.errors.length && snapshot.customSkills[0]?.damageType === 'normal' &&
-    (agentId === 'ellen' ? saved?.slots?.[0].flow[0].count === 1
-      : first?.kind === 'isolated' && first.reason.includes('跨持有者公式冲突')
-        && JSON.parse(first.rawJson).customSkills[0].damageType === 'direct'), JSON.stringify(result.errors))
+  check('旧直伤定义不能混入共用方案 ' + agentId,
+    result.errors.some(message => message.includes('伤害类型')) && snapshot.customSkills.length === 0)
   storage.close()
 }
 
@@ -742,7 +734,7 @@ for (const agentId of ['yixuan', 'ellen']) {
   const storage = makeStorage()
   const payload = scheme('无内部编号')
   delete payload.id
-  const preset = { id: 'server-only', name: payload.name, folder: '/公开', payload }
+  const preset = { version: 6, id: 'server-only', name: payload.name, folder: '/公开', payload }
   const first = await useSharedSchemeIntoStorage(preset, { storage })
   const next = await useSharedSchemeIntoStorage(preset, { storage })
   const snap = await storage.readFullSnapshot()
@@ -758,7 +750,7 @@ console.log('[8] 共用方案：标记与选中随正文同次提交，重复使
 {
   const storage = makeStorage()
   await seed(storage, { schemes: { 's:/本机': scheme('本机') } })
-  const preset = {
+  const preset = { version: 6,
     id: 'preset-1',
     name: '共享方案',
     folder: '/共享',
@@ -766,7 +758,7 @@ console.log('[8] 共用方案：标记与选中随正文同次提交，重复使
       folder: '/共享',
       slots: [
         {
-          prepared: [{ id: 'pp', skillId: 'dep-skill', skillSource: 'custom', skillGroupId: 'dep-group' }],
+          prepared: [{ id: 'pp', skillId: 'dep-skill', skillSource: 'custom' }],
           flow: [],
         },
       ],
@@ -809,10 +801,9 @@ console.log('[9] 同名预设：由重映射后的实际匹配决定选中项')
 {
   const storage = makeStorage()
   const legacyId = 's:/本机同名'
-  const slots = (count, skillId = 'same-skill', skillGroupId = 'same-group') => [{
+  const slots = (count, skillId = 'same-skill') => [{
     prepared: [
       { id: 'shared-prepared', skillId, skillSource: 'custom' },
-      { id: 'shared-group-prepared', skillGroupId, skillSource: 'custom' },
     ],
     flow: [{ id: 'shared-flow', preparedId: 'shared-prepared', count }],
   }]
@@ -824,7 +815,7 @@ console.log('[9] 同名预设：由重映射后的实际匹配决定选中项')
     customGroups: [group('same-group', { name: '本机组', memberSkillId: 'same-skill' })],
   })
   const localId = byPath(await storage.readFullSnapshot(), legacyId).id
-  const preset = {
+  const preset = { version: 6,
     id: 'preset-same-name',
     name: '本机同名',
     folder: '',
@@ -842,7 +833,7 @@ console.log('[9] 同名预设：由重映射后的实际匹配决定选中项')
   check('同名首次复制且依赖各换号一次', first.errors.length === 0 && first.loadedId !== localId &&
     first.remappedSkills === 1 && first.remappedGroups === 1 &&
     copy?.slots?.[0]?.prepared?.[0]?.skillId === remappedSkill?.id &&
-    copy?.slots?.[0]?.prepared?.[1]?.skillGroupId === 'same-group' && remappedGroup?.members[0].skillId === remappedSkill?.id)
+    remappedGroup?.members[0].skillId === remappedSkill?.id)
   const second = await useSharedSchemeIntoStorage(preset, { storage })
   const afterSecond = await storage.readFullSnapshot()
   check('同名第二次仍选中正确副本且不重复复制', second.errors.length === 0 && second.reusedExisting &&
@@ -871,46 +862,23 @@ console.log('[9] 同名预设：由重映射后的实际匹配决定选中项')
 
 console.log('')
 {
-  const prepared = [{ id: 'prep', skillId: 'built-in', skillSource: 'preset' }]
+  const prepared = [{ id: 'prep', skillId: 'fixture-custom', skillSource: 'custom' }]
   const flow = [{ id: 'f', preparedId: 'prep', count: 2 }]
   const a = { id: 'A', name: '健康 A', kind: 'editable', slots: [{ prepared, flow }] }
   const b = { id: 'B', name: '损坏 B', kind: 'editable', slots: [{
     prepared: [{ ...prepared[0], extraMods: { baseMult: { toString: null } } }], flow,
   }] }
   const c = { ...a, id: 'C', name: '健康 C' }
-  const oldHealthy = scheme('旧健康', { slots: [{ prepared, flow }] })
-  const oldDamaged = scheme('旧损坏', { slots: [{ prepared, flow: [{ ...flow[0], count: { toString: null } }] }] })
-  const modern = { ...scheme('多流程'), flowVariants: { activeId: 'B', variants: [a, b, c] } }
-  delete modern.slots
-  for (const mode of ['merge', 'replace']) {
-    const storage = makeStorage()
-    await seed(storage)
-    for (const [version, schemes] of [[4, [oldHealthy, oldDamaged]], [5, [modern]]]) {
-      const body = JSON.parse(pack({ schemes: Object.fromEntries(schemes.map(s => [s.id, s])) }))
-      body.version = version
-      const outcome = await importDamageCalcHistoryIntoStorage(JSON.stringify(body), { mode, storage })
-      const reopen = await storage.readFullSnapshot()
-      const catalog = await storage.readCatalogSnapshot()
-      check(mode + '：合法方案仍导入，坏编排不隔离整份方案', outcome.added === schemes.length && !outcome.errors.length
-        && catalog.quarantinedSchemes.length === 0)
-      for (const expected of schemes) {
-        const actual = Object.values(reopen.store.schemes).find(row => row.name === expected.name)
-        const archive = actual.flowVariants === undefined
-          ? normalizeLegacyFlowSlots(actual.slots) : normalizeFlowVariantArchive(actual.flowVariants)
-        if (expected === oldHealthy) {
-          check(mode + '：v4 健康编排仍保留次数', archive.activeId === 'initial' && archive.variants[0].slots[0].flow[0].count === 2)
-        } else if (expected === oldDamaged) {
-          const raw = JSON.parse(flowVariantRecoveryFile(archive.variants[0])).raw
-          check(mode + '：v4 单套隔离仍保留原始次数', archive.activeId === null && raw.slots[0].flow[0].count.toString === null)
-        } else {
-          const { prepared: shared } = splitSharedPreparation(archive)
-          const raw = JSON.parse(flowVariantRecoveryFile(archive.variants[1])).raw
-          check(mode + '：v5 隔离 B 原文、A/C 健康且不共享坏招式',
-            archive.activeId === 'A' && archive.variants.map(f => f.kind).join() === 'editable,isolated,editable'
-            && shared[0].length === 1 && shared[0][0].extraMods == null && raw.slots[0].prepared[0].extraMods.baseMult.toString === null)
-        }
-      }
-    }
+  for (const mode of ['merge','replace']) {
+    const storage=makeStorage()
+    const modern={ ...scheme('多流程'),flowVariants:{activeId:'A',variants:[a,b,c]} }
+    delete modern.slots
+    const file=pack({schemes:{[modern.id]:modern},customSkills:[skill(prepared[0].skillId)]})
+    const report=await importDamageCalcHistoryIntoStorage(file,{mode,storage})
+    check(mode+'：保留正常套、仅隔离坏套',report.added===1 && report.isolatedFlowWarnings?.length===1,JSON.stringify(report))
+    const reopened=await storage.readFullSnapshot()
+    const archived=Object.values(reopened.store.schemes)[0]?.flowVariants?.variants[1]
+    check(mode+'：可取坏套原文',archived?.kind==='isolated' && isDeepStrictEqual(JSON.parse(archived.rawJson),b))
     storage.close()
   }
 }

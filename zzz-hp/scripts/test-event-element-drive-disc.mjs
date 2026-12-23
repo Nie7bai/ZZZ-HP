@@ -92,7 +92,7 @@ function setup(gear, imported = false, definition = skill, effects = []) {
 }
 
 {
-  // 旧方案没有指定五号盘元素，按朱鸢的以太增伤 30% 处理。物理段只吃獠牙两件的 10%。
+  // 五号盘按朱鸢的以太增伤 30% 处理。物理段只吃獠牙两件的 10%。
   const gear = { ...slot(phys, 'none'), agentId: 'zhuyuan' }
   const shots = skills.filter(s => s.agentId === 'zhuyuan' && /^(普通攻击：请勿抵抗|冲刺攻击：火力压制)·/.test(s.name))
   assert.equal(shots.length, 8)
@@ -133,7 +133,7 @@ function setup(gear, imported = false, definition = skill, effects = []) {
   assert.ok(flame[0] > base[0])
 }
 for (const [gear, expected] of [
-  // 旧汇总档有五号增伤但没写元素，挽昼的五号盘只对火生效。
+  // 汇总配置未另选五号盘增伤元素时，挽昼的五号盘只对火生效。
   [slot(wind), [30, 10, 0, 0]],
   [slot(fire), [40, 0, 0, 0]],
   [slot('none', wind), [30, 10, 0, 0]],
@@ -200,7 +200,7 @@ for (const [gear, expected] of [
 }
 
 {
-  // 旧存档曾手动勾选过同一条两件增伤。界面切换面板来源后不应重复计入或丢失勾选。
+  // 手动勾选同一条两件增伤。界面切换面板来源后不应重复计入或丢失勾选。
   const manual = setup(slot(fire), true)
   const pair = collectAllBuffEffects(manual.ctx.panelContext).find(e => e.effect.stat === 'dmgBonus')
   const selection = createEmptyMultiSlotBuffSelection()
@@ -237,14 +237,14 @@ for (const [gear, expected] of [
 const current = panel(slot(wind))
 const old = { ...current, dmgBonus: 40 }
 for (const value of [old, Object.fromEntries(Object.entries(old).map(([key, v]) => [key, v == null ? v : roundCalc(v, 2)]))]) {
-  assert.deepEqual(restoreAffixPanelPrecision(input(slot(wind)), value), current)
+  assert.equal(restoreAffixPanelPrecision(input(slot(wind)), value), value, '不把全元素套装加成推断为舍入误差')
 }
 assert.equal(old.dmgBonus, 40)
-for (const [gear, legacyValue] of [[slot(wind, 'none', summary), 60], [slot(ice, wind), 50]]) {
+for (const [gear, unfilteredBonus] of [[slot(wind, 'none', summary), 60], [slot(ice, wind), 50]]) {
   const corrected = panel(gear)
-  const restored = restoreAffixPanelPrecision(input(gear), { ...corrected, dmgBonus: legacyValue })
-  assert.deepEqual(restored, corrected)
-  assert.equal(restoreAffixPanelPrecision(input(gear), restored), restored)
+  const inconsistent = { ...corrected, dmgBonus: unfilteredBonus }
+  assert.equal(restoreAffixPanelPrecision(input(gear), inconsistent), inconsistent)
+  assert.equal(restoreAffixPanelPrecision(input(gear), corrected), corrected)
 }
 const altered = { ...old, atk: old.atk + 1 }
 assert.equal(restoreAffixPanelPrecision(input(slot(wind)), altered), altered)
@@ -278,9 +278,12 @@ for (const order of [[wind, ice, fire], [fire, ice, wind]]) {
     }, { prepared: [], flow: [] }] }],
   }
   const row = { id: '1', rank: 0, refine: 1, flowId: 'flow', wengineId: 'none' }
+  assert.throws(() => prepareFixedDamageComparison(inputs, 0, row, 'rebuild'), /面板不一致/)
+  assert.equal(context.activeSlotPanels.owner.dmgBonus, 40)
+  context.activeSlotPanels.owner = current
+  inputs.panelSources.owner.affixDerivedPanel = current
   const fixed = prepareFixedDamageComparison(inputs, 0, row)
   assert.equal(fixed.runtime.getHitDetail(fixed.hits[0]).evaluation.external.dmgBonus, 30)
-  assert.equal(context.activeSlotPanels.owner.dmgBonus, 40)
   const optimized = await optimizeDamageComparisonRow(inputs, 0, row, {
     ...options, startFrom: 'rebuild', budget: 8,
   }, { signal: new AbortController().signal })
@@ -495,4 +498,4 @@ async function compareFifthSearch(input) {
   const imported = createBuffCalculationRuntime(manual.args).getHitDetail(manual.hit).evaluation
   assert.deepEqual(imported.dmgBonusSources.map(s => [s.kind, s.amount]), [['imported', 21]])
 }
-console.log('PASS 七种五号盘与来源、招式元素、10 套限定增伤、逐盘和 2+2+2、旧方案、详情、缓存、候选筛选与反超、求解与伤害对比')
+console.log('PASS 七种五号盘与来源、招式元素、10 套限定增伤、逐盘和 2+2+2、面板冲突、详情、缓存、候选筛选与反超、求解与伤害对比')

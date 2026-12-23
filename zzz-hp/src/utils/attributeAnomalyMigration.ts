@@ -3,8 +3,7 @@
  *
  * 背景：属性异常子类的英文字段、类型 id、词条目标后缀由 `anomaly*` 改为
  * `attributeAnomaly*`；「异常类」合集仍叫 `anomaly`（`DamageCalcKind`、
- * 事件模式 `modeType`）。旧个人存档 / 导入文件里的旧名必须在**字段白名单、
- * 类型校验、默认值填充、合并指纹**之前换成新名，之后才进原有逻辑。
+ * 事件模式 `modeType`）。仅用于词条、效果和历史记录等独立模块，禁止用它改写方案或招式标识。
  *
  * 契约（Spec §4.4.1 / §4.4.3 / §3.5）：
  * - 同一对象含新字段时保留新值（新值为 0 也保留）；只有旧字段时把旧值搬到新字段；
@@ -14,10 +13,6 @@
  *   游戏原文、条目名、招式名、用户自由备注一律不动。
  */
 import type { BuffDamageType } from '@/types/calculator'
-import { isLegacyGroupPreparation } from '@shared/skillFlowArchive.js'
-import { isolateInvalidLegacyFlowOptions, normalizeFlowVariantArchive } from './skillFlowVariants'
-import type { SchemeFlowStorage } from '@/types/damageCalcHistory'
-
 /** 属性异常子类字段旧名 → 新名 */
 export const ATTRIBUTE_ANOMALY_FIELD_RENAMES: Readonly<Record<string, string>> = {
   anomalyDmgBonus: 'attributeAnomalyDmgBonus',
@@ -122,7 +117,6 @@ export function migrateAttributeAnomalyNamingDeep<T>(value: T): T {
 }
 
 function migrateNode(value: unknown, parentKey: string | null): unknown {
-  if (parentKey === 'prepared' && isLegacyGroupPreparation(value)) return value
   if (typeof value === 'string') return migrateString(value, parentKey)
   if (Array.isArray(value)) {
     let changed = false
@@ -134,19 +128,14 @@ function migrateNode(value: unknown, parentKey: string | null): unknown {
     return changed ? next : value
   }
   if (value && typeof value === 'object') {
-    const candidate = value as Record<string, unknown> & SchemeFlowStorage
-    // 旧草稿与旧方案都带 teamSlots；先隔离坏流程，避免改名迁移改变恢复原文。
-    const source = Array.isArray(candidate.teamSlots) ? isolateInvalidLegacyFlowOptions(candidate) : candidate
-    let changed = source !== value
+    const source = value
+    let changed = false
     const next: Record<string, unknown> = {}
     for (const [key, item] of Object.entries(source)) {
       const renamedKey = OLD_FIELD_NAMES.has(key)
         ? ATTRIBUTE_ANOMALY_FIELD_RENAMES[key]!
         : key
-      // 编排标识可能与历史字段同名，按原字符串匹配。隔离信封的原文也不可改写。
-      const identity = key === 'rawJson' || key === 'editorGroupId' || key === 'preparedId' ||
-        (key === 'id' && (parentKey === 'flow' || parentKey === 'prepared'))
-      const migrated = identity ? item : migrateNode(key === 'flowVariants' ? normalizeFlowVariantArchive(item) : item, key)
+      const migrated = migrateNode(item, key)
       if (renamedKey !== key) changed = true
       if (migrated !== item) changed = true
       if (renamedKey !== key && hasOwn(source, renamedKey)) {

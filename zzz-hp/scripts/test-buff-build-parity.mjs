@@ -24,7 +24,7 @@ import path from 'node:path'
 
 import { isLegacyGroupPreparation } from '@shared/skillFlowArchive.js'
 import { resolveFlow } from '../src/utils/resolvedHit.ts'
-import { flowVariantRecoveryFile } from '../src/utils/skillFlowVariants.ts'
+import { flowVariantRecoveryFile, inspectStoredFlows } from '../src/utils/skillFlowVariants.ts'
 import {
   buildOptimalEvalContext,
   clearAffixEvalCache,
@@ -33,9 +33,8 @@ import {
 import {
   buildBuffCatalog,
   collectAllBuffEffects,
-  isEnvironmentBuffSourceKey,
 } from '../src/utils/panelBuffCalc.ts'
-import { createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
+import { isEnvironmentBuffSourceKey, createEmptyBuffEffect } from '../src/utils/buffEffect.ts'
 import { createEmptyAffixCounts } from '../src/types/calculatorPanel.ts'
 import { schemeActivePanels, schemeAffixInputs } from '../src/utils/agentPanelSources.ts'
 import { BUFFS_JSON, DEV_ROOT, FRONTEND_ROOT, resolveSchemePath } from './_paths.mjs'
@@ -162,7 +161,7 @@ function buildContext(scheme, pack) {
   })
   const mainSlotIndex = Number(scheme.activeSlot ?? 0)
   const mainAgent = buffs.agents.find((a) => a.id === scheme.teamSlots[mainSlotIndex]?.agentId)
-  const ctx = buildOptimalEvalContext({
+  const input = {
     isMb: mainAgent?.profession === '命破',
     isFengYu: mainAgent?.profession === '锋御',
     teamSlots: scheme.teamSlots,
@@ -201,7 +200,25 @@ function buildContext(scheme, pack) {
     activeSlotPanels: schemeActivePanels(scheme),
     hits: flowResult.hits,
     followUpSkillRules: buffs.followUpSkillRules,
-  })
+  }
+  // 仅给固定快照夹具重建同一件装备的效果身份，不修改原件或期望伤害。
+  const names = new Map()
+  for (const { effect } of buildBuffCatalog(input).entries) {
+    const parts = effect.id.split('::')
+    if (parts.length !== 4) continue
+    const old = [parts[0].split('@')[0], parts[1], parts[3]].map(decodeURIComponent).join('::')
+    assert.ok(!names.has(old) || names.get(old) === effect.id, old)
+    names.set(old, effect.id)
+  }
+  function bindFixture(value) {
+    if (Array.isArray(value)) return value.map(bindFixture)
+    if (value && typeof value === 'object') return Object.fromEntries(
+      Object.entries(value).map(([id, field]) => [names.get(id) ?? id, bindFixture(field)]))
+    return names.get(value) ?? value
+  }
+  input.slotBuffSelections = bindFixture(input.slotBuffSelections)
+  for (const hit of input.hits) if (hit.rowBuffOverride) hit.rowBuffOverride = bindFixture(hit.rowBuffOverride)
+  const ctx = buildOptimalEvalContext(input)
   return { ctx, hits: flowResult.hits }
 }
 
@@ -309,7 +326,15 @@ function snapshotExtraGainsCase(evalCtx) {
   return {
     grandTotal,
     lineTotals: eventLines.map((line) => line.total),
-    channel: collected.map((item) => `${item.sourceKey}|${item.group}|${item.effect.id}`).sort(),
+    channel: collected.map(({sourceKey, group, effect}) => {
+      // 比对原始效果身份，另核实实例键中的来源、卡片及目标，快照不随编码变化。
+      const [origin, card, target, effectId, ...extra] = effect.id.split('::').map(decodeURIComponent)
+      assert.equal(extra.length, 0)
+      assert.equal('extra-' + card, sourceKey)
+      assert.equal(target, effect.applyTarget)
+      assert.equal(origin, card === EXTRA_GAIN_PROBES.slot1.cardId ? 'extra-0-1' : 'extra-0-team')
+      return `${sourceKey}|${group}|${effectId}`
+    }).sort(),
   }
 }
 
@@ -319,15 +344,16 @@ for (const fixture of FIXTURES) {
     console.log(`  [skip] 夹具不存在（跳过）：${fixture.file}`)
     continue
   }
-  // 旧个人方案包：与 App 读取入口一致，先做属性异常改名转换再参与结算
+  // 历史数值基线仅供测试。独立构造现行事件，不调用产品导入或改写原件。
   const originalPack = JSON.parse(fs.readFileSync(fixture.file, 'utf8'))
   const pack = migrateAttributeAnomalyNamingDeep(originalPack)
   const schemes = Object.values(pack.schemes ?? {})
   if (fixture === PEN_RATE_FIXTURE) {
     const original = Object.values(originalPack.schemes)[0]
     assert.ok(original && original.id === originalPack.currentId && originalPack.schemes[original.id] === original)
-    assertPenRateIsolation(original, schemes[0])
-    schemes[0] = makePenRateSnapshotScheme(original, schemes[0])
+    const isolated = inspectStoredFlows(original)
+    assertPenRateIsolation(original, isolated)
+    schemes[0] = makePenRateSnapshotScheme(original, migrateAttributeAnomalyNamingDeep(isolated))
   }
   const picked = fixture.allSchemes ? schemes : [schemes[0]]
   picked.forEach((scheme, index) => {

@@ -1,10 +1,11 @@
+import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME } from '../shared/schemeValidation.js'
 import { requireSkillFormulaVersion } from '../middleware/skillFormulaVersion.js'
 import { Router } from 'express'
 import multer from 'multer'
 import {
   getAdminSharedSchemes,
   getSharedSchemes,
-  getSharedSchemeRecovery,
+  getSharedSchemeRecovery, getOriginalSharedSchemes,
   importSharedSchemesHandler,
   removeSharedSchemeHandler,
   updateSharedSchemeHandler,
@@ -43,12 +44,15 @@ function handleImportUpload(req, res, next) {
 
 const router = Router()
 
-router.get('/', getSharedSchemes)
+router.get(`/v${SCHEME_PACK_VERSION}/`, getSharedSchemes)
 
-router.get('/admin', requireAdmin, getAdminSharedSchemes)
-router.get('/admin/recovery/:id', requireAdmin, getSharedSchemeRecovery)
-router.post('/admin/import', requireAdmin, requireSkillFormulaVersion, handleImportUpload, importSharedSchemesHandler)
-router.patch('/admin/:id', requireAdmin, requireSkillFormulaVersion, updateSharedSchemeHandler)
-router.delete('/admin/:id', requireAdmin, requireSkillFormulaVersion, removeSharedSchemeHandler)
+router.get(`/v${SCHEME_PACK_VERSION}/admin`, requireAdmin, getAdminSharedSchemes)
+router.get(`/v${SCHEME_PACK_VERSION}/admin/originals`, requireAdmin, getOriginalSharedSchemes)
+router.get(`/v${SCHEME_PACK_VERSION}/admin/recovery/:id`, requireAdmin, getSharedSchemeRecovery)
+router.post(`/v${SCHEME_PACK_VERSION}/admin/import`, requireAdmin, requireSkillFormulaVersion, handleImportUpload, importSharedSchemesHandler)
+router.patch(`/v${SCHEME_PACK_VERSION}/admin/:id`, requireAdmin, requireSkillFormulaVersion, updateSharedSchemeHandler)
+router.delete(`/v${SCHEME_PACK_VERSION}/admin/:id`, requireAdmin, requireSkillFormulaVersion, removeSharedSchemeHandler)
+
+router.use((_req, res) => res.status(426).json({ code: 426, message: '共用方案接口版本' + INCOMPATIBLE_SCHEME }))
 
 export default router

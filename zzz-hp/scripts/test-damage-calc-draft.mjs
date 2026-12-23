@@ -1,3 +1,4 @@
+import { fixtureSlot, withFixtureCatalog } from './_seedCalculatorStorage.mjs'
 /**
  * 伤害计算页状态存储：工作草稿的三态落盘 + 恢复兜底（源码守卫）
  *
@@ -25,7 +26,6 @@ globalThis.localStorage = {
   },
 }
 
-const { listAllDamageCalcHistory } = await import('../src/utils/damageCalcHistory.ts')
 
 let fixtureCounter = 0
 let fixture, fixturePeer
@@ -73,26 +73,25 @@ const snapshot = (extraGains, enemyInput) => ({
   enemyInput,
 })
 
-console.log('[0] 旧草稿不再携带转模指定值，保留开关、层数、额外效果和导入面板')
+console.log('[0] 新版拒收旧转模指定值，保留开关、层数、额外效果和导入面板')
 {
   resetDraftFixture()
-  const legacy = { enabledIds: { e: false }, stacksByEffectId: { s: 3 }, convertInputs: { e: 999 } }
-  const override = { disabledEffectIds: ['d'], stacksByEffectId: { s: 0 }, convertInputsByEffectId: { e: 0 } }
+  const selection = { enabledIds: { e: false }, stacksByEffectId: { s: 3 } }
+  const override = { disabledEffectIds: ['d'], stacksByEffectId: { s: 0 } }
   const original = draftBase({
     slotPanels: { a: { active: 'imported', importedPanel: { atk: 1234 } } },
-    convertSlotPanels: { a: { level: 17, atk: 890 } },
-    multiSlotBuffSelection: { team: legacy, bySlot: { 0: legacy } },
+    multiSlotBuffSelection: { team: selection, bySlot: { 0: selection } },
     slots: [{ prepared: [{ id: 'p' }], flow: [{ id: 'f', count: 1, preparedId: 'p',
       buffOverrides: override, editorGroupId: 'g' }, { id: 'g', count: 1, preparedId: 'p',
       buffOverrides: override, editorGroupId: 'g' }] }],
     panelState: snapshot([{ id: 'g', applySlot: 0, sourceSlot: 1, effects: [{
-      id: 'e', stat: 'atk', kind: 'convert', convert: { from: 'impact', panelSource: 'manual', defaultBase: 270, initialBase: 170, ratioPercent: 50 },
+      id: 'e', stat: 'atk', kind: 'convert', convert: { from: 'impact', panelSource: 'final', initialBase: 170, ratioPercent: 50 },
     }] }], { level: 30 }),
   })
   const before = JSON.stringify(original)
   await saveDraft(original)
   const restored = await readDraft()
-  check('保留原件并移除旧转模字段', before === JSON.stringify(original)
+  check('当前格式不生成旧转模字段', before === JSON.stringify(original)
     && !/convertInputs|convertSlotPanels|defaultBase|"manual"/.test(JSON.stringify(restored)))
   check('分组成员的启用状态、零层数均保留', restored.slots[0].flow.length === 2 && restored.slots[0].flow.every(r =>
     r.buffOverrides.stacksByEffectId.s === 0 && r.buffOverrides.disabledEffectIds[0] === 'd'))
@@ -100,14 +99,29 @@ console.log('[0] 旧草稿不再携带转模指定值，保留开关、层数、
   check('保留全局及槽位启停、层数和实际面板', [multi.team, multi.bySlot[0]].every(s =>
     s.enabledIds.e === false && s.stacksByEffectId.s === 3) && restored.slotPanels.a.importedPanel.atk === 1234)
   const conversion = restored.panelState.extraGains[0].effects[0].convert
-  check('额外效果转为局内并保留门槛', conversion.panelSource === 'final' && conversion.initialBase === 170)
+  check('额外效果维持局内并保留门槛', conversion.panelSource === 'final' && conversion.initialBase === 170)
   await saveDraft(restored)
   check('再保存一次结果不变', JSON.stringify(await readDraft()) === JSON.stringify(restored))
+  for (const [field, insert] of [
+    ['convertSlotPanels', v => { v.convertSlotPanels = { a: { atk: 890 } } }],
+    ['convertInputs', v => { v.multiSlotBuffSelection.bySlot[0].convertInputs = { e: 999 } }],
+    ['convertInputsByEffectId', v => { v.slots[0].flow[0].buffOverrides.convertInputsByEffectId = { e: 0 } }],
+    ['panelSource', v => { v.panelState.extraGains[0].effects[0].convert.panelSource = 'manual' }],
+    ['defaultBase', v => { v.panelState.extraGains[0].effects[0].convert.defaultBase = 270 }],
+  ]) {
+    const mixed = structuredClone(original)
+    insert(mixed)
+    const saved = await fixturePeer.readWorkingDraft()
+    let message = ''
+    try { await saveDraft(mixed) } catch (e) { message = e.message }
+    check('拒收旧字段且草稿与修订未变 ' + field, message.includes(field) && message.includes('不兼容')
+      && JSON.stringify(saved) === JSON.stringify(await fixturePeer.readWorkingDraft()), message)
+  }
   const retired = structuredClone(original)
   retired.slots[0].flow[0].memberOverrides = [{ memberKey: 'm', buffOverrides: override }]
   await saveDraft(retired)
   const isolated = (await readDraft()).flowVariants.variants[0]
-  check('旧成员覆盖在转模清洗前隔离并保留原文', isolated.kind === 'isolated'
+  check('旧成员覆盖隔离并保留原文', isolated.kind === 'isolated'
     && JSON.stringify(JSON.parse(isolated.rawJson).slots) === JSON.stringify(retired.slots))
 }
 
@@ -273,68 +287,6 @@ check(
   searchSource.includes('searchQuery.value') && !searchSource.includes('refreshStorageEstimate'),
 )
 
-console.log('[6] 读盘不再回写（省 IO，且不会用陈旧视图覆盖别的标签页）')
-
-const storeKey = 'zzz-hp-damage-calc-history'
-const entryBase = (name, extra = {}) => ({
-  id: `/${name}`,
-  name,
-  savedAt: 1,
-  teamSlots: [],
-  activeSlot: 0,
-  selectedBangbooId: 'none',
-  bangbooRefine: 1,
-  panelCalcMode: 'optimal',
-  panelState: { externalPanel: {}, extraMods: {}, extraGains: [], enemyInput: {} },
-  folder: '',
-  order: 0,
-  ...extra,
-})
-
-// 6.1 读盘不产生写入
-memory.clear()
-memory.set(
-  storeKey,
-  JSON.stringify({ version: 4, dirs: {}, schemes: { '/A': entryBase('A') } }),
-)
-let writeCount = 0
-const countingSetItem = globalThis.localStorage.setItem
-globalThis.localStorage.setItem = (k, v) => {
-  writeCount += 1
-  return countingSetItem.call(globalThis.localStorage, k, v)
-}
-const listed = listAllDamageCalcHistory()
-globalThis.localStorage.setItem = countingSetItem
-check('listAllDamageCalcHistory() 读到方案', listed.length === 1 && listed[0]?.name === 'A')
-check('读盘不写盘（原实现每次读都全量回写）', writeCount === 0, `writes=${writeCount}`)
-
-// 6.2 旧数组结构（一次性迁移）仍然要写盘 —— 那是真正的形状变化
-memory.clear()
-memory.set(
-  storeKey,
-  JSON.stringify([
-    {
-      id: '/B',
-      name: 'B',
-      savedAt: 1,
-      teamSlots: [],
-      activeSlot: 0,
-      selectedBangbooId: 'none',
-      bangbooRefine: 1,
-      panelCalcMode: 'optimal',
-      panelState: {},
-      folder: '',
-      order: 0,
-    },
-  ]),
-)
-const migrated = listAllDamageCalcHistory()
-check('旧数组结构仍能迁移读出来', migrated.length === 1, `len=${migrated.length}`)
-check(
-  '兼容读取旧数组不回写原键（迁移统一走 IndexedDB）',
-  !!memory.get(storeKey) && memory.get(storeKey).trimStart().startsWith('['),
-)
-
 console.log('[6] 额外 Buff 草稿往返：结构完整、空数组不回退旧扁平值')
 
 {
@@ -481,7 +433,8 @@ console.log('\n[七类修复 R7] 真实 loadSnapshot 的加载/重放/关闭生�
   resetDraftFixture()
   const flow = ['火', '冰', null].map((elementOverride, i) =>
     ({ id: 'r' + i, count: 1, preparedId: 'p', editorGroupId: 'g', elementOverride }))
-  const current = draftBase({ slots: [{ prepared: [{ id: 'p', skillId: 's' }], flow }], panelState: snapshot([], {}) })
+  withFixtureCatalog(fixture)
+  const current = draftBase({ slots: [{ ...fixtureSlot(), flow }], panelState: snapshot([], {}) })
   check('E7 event element draft save', (await saveDraft(current)).draftRevision > 0)
   const restored = (await readDraft()).slots[0].flow
   check('E7 draft preserves own group/member element', restored[0].elementOverride === '火' && restored[1].elementOverride === '冰')
@@ -500,7 +453,7 @@ console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不�
   const { resolveDraftWriteMode } = await import('../src/utils/draftWriteMode.ts')
   const baseline = draftBase({
     savedAt: 100,
-    slots: [{ prepared: [], flow: [{ id: 'a' }] }],
+    slots: [{ prepared: [], flow: [{ id: 'a', count: 1 }] }],
   })
   check(
     '只有 savedAt 变化（采集时间）→ 不写盘',
@@ -509,7 +462,7 @@ console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不�
   check(
     '单行流程改动 → slots-only',
     resolveDraftWriteMode(
-      { ...baseline, savedAt: 300, slots: [{ prepared: [], flow: [{ id: 'b' }] }] },
+      { ...baseline, savedAt: 300, slots: [{ prepared: [], flow: [{ id: 'b', count: 1 }] }] },
       baseline,
     ) === 'slots-only',
   )
@@ -525,7 +478,7 @@ console.log('[8] 写入范围：单行流程改动走 slots-only，无变化不�
   check(
     '主体与流程同时改 → full',
     resolveDraftWriteMode(
-      { ...baseline, savedAt: 700, activeSlot: 2, slots: [{ prepared: [], flow: [{ id: 'c' }] }] },
+      { ...baseline, savedAt: 700, activeSlot: 2, slots: [{ prepared: [], flow: [{ id: 'c', count: 1 }] }] },
       baseline,
     ) === 'full',
   )
@@ -613,7 +566,7 @@ console.log('[9] 原生写入边界：面板字段里的响应式代理先深拷
       flowPreparation,
       flowArchiveForStorage,
       staggerPhase: { value: 'stagger' },
-      multiSlotBuffSelection: reactive({ team: [], bySlot: {} }),
+      multiSlotBuffSelection: reactive({ team: { enabledIds: {}, stacksByEffectId: {} }, bySlot: {} }),
       envBuffMode: { value: 'none' },
       envBuffVersion: { value: '' },
       envBuffPhaseId: { value: '' },

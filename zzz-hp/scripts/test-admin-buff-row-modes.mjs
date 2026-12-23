@@ -1,3 +1,4 @@
+import { cloneEffectInstance } from '../src/utils/buffEffect.ts'
 /**
  * 共享效果行的两种模式没有互相污染（Spec §7.2 第 9 项、§7.3 第 9 项）。
  *
@@ -380,8 +381,8 @@ console.log('\n[4] 同一招式编辑入口的实际交互与保存往返')
     const teamSlots = [{ agentId: 'a' }, { agentId: 'b' }, {}]
     const slotOptions = ['甲', '乙', '空位'].map((label, index) => ({ label, index }))
     const effects = [0, 1].map(rank => ({
-      effect: createEmptyBuffEffect({ applyTarget: 'single', singleGroup: '月光', id: 'agent-0-' + rank + '::block::gain',
-        stat: 'critRate', value: 10, enabledDefault: true }),
+      effect: cloneEffectInstance(createEmptyBuffEffect({ applyTarget: 'single', singleGroup: '月光', id: 'gain',
+        stat: 'critRate', value: 10, enabledDefault: true }), 'agent-0-'+rank, 'block', teamSlots[0].agentId),
       sourceKey: 'agent-0-' + rank, providerSlot: 0, group: '单角色增益', blockName: '月光', providerName: '甲',
     }))
     const multi = ref(createEmptyMultiSlotBuffSelection())

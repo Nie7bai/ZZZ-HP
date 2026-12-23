@@ -1,4 +1,4 @@
-import { hasLegacyMemberOverrides, isLegacyGroupPreparation, skillReferenceId } from '@shared/skillFlowArchive.js'
+import { eventParticipants, inspectFlowReferences, resolvePreparedReference } from '@shared/skillFlowArchive.js'
 import type {
   AgentBuffDoc,
   AnomalyDamageSubKind,
@@ -94,7 +94,6 @@ export interface ResolvedHit {
   id: string
   /**
    * 该行的增益例外（原始覆盖；缺省/空 = 全部继承全局）。
-   * 块 → 效果的展开在消费循环前做。
    */
   buffOverride?: FlowBuffOverride | null
   skill: Skill
@@ -217,7 +216,7 @@ export interface ResolveFlowOptions {
   /** 按下标对齐 teamSlots */
   slots: SchemeSlot[]
   teamSlots: Array<{ agentId: string; rank?: number }>
-  findSkill: (skillId: string) => Skill | null
+  findSkill: (skillId: string) => Skill | { unavailableReason: string } | null
   /** 每人五大类技能等级；缺省按 L12，并按该槽影画上下限钳制 */
   skillTalentLevelsByAgent?: Record<string, SkillTalentLevels | Partial<SkillTalentLevels> | null>
 }
@@ -227,28 +226,15 @@ export interface ResolveFlowResult {
   hits: ResolvedHit[]
   missingSkillIds: string[]
   invalidSkillTypes: string[]
+  referenceProblem?: string
 }
 
 export function flowReferenceProblem(
-  { slots, teamSlots }: Pick<ResolveFlowOptions, 'slots' | 'teamSlots'>,
+  { slots }: Pick<ResolveFlowOptions, 'slots' | 'teamSlots'>,
   result: ResolveFlowResult,
 ) {
   const hits = new Set(result.hits.map(hit => hit.id))
-  for (const [index, slot] of slots.entries()) {
-    const prepared = new Map(slot.prepared.map(item => [item.id, item]))
-    for (const row of slot.flow) {
-      const source = prepared.get(row.preparedId)
-      const position = `槽位 ${index + 1} 的流程行「${row.id}」（准备项 ${row.preparedId}）`
-      if (isLegacyGroupPreparation(source) || hasLegacyMemberOverrides(row)) {
-        const group = source?.skillGroupId ? '旧组 ' + source.skillGroupId : '旧成员覆盖，组编号未知'
-        const skill = source?.skillId ? '，招式 ' + source.skillId : ''
-        return `新版无法直接使用旧技能组，请自行重建。${position}，${group}${skill}`
-      }
-      if (!teamSlots[index]?.agentId || !skillReferenceId(source?.skillId)) {
-        return position + '缺少角色或准备招式'
-      }
-    }
-  }
+  if (result.referenceProblem) return result.referenceProblem
   if (result.invalidSkillTypes.length) return result.invalidSkillTypes.join('；')
   if (result.missingSkillIds.length) return '缺少招式：' + result.missingSkillIds.join('、')
   if (hits.size !== result.hits.length) return '流程存在重复的事件编号'
@@ -277,12 +263,8 @@ export function resolveFlowStaggerPhase(entry: FlowEntry): StaggerPhase {
   return entry.staggerPhase ?? 'stagger'
 }
 
-export function resolvePreparedSkill(prepared: PreparedSkill, findSkill: ResolveFlowOptions['findSkill']): Skill | null {
-  if (isLegacyGroupPreparation(prepared)) return null
-  const id = skillReferenceId(prepared.skillId)
-  if (!id) return null
-  const skill = findSkill(id)
-  return skill && (!prepared.skillSource || prepared.skillSource === skill.source) ? skill : null
+export function resolvePreparedSkill(prepared: PreparedSkill, findSkill: ResolveFlowOptions['findSkill'], agentId: string): Skill | null {
+  return resolvePreparedReference(prepared, findSkill, agentId).skill
 }
 
 function resolveOne(
@@ -293,9 +275,6 @@ function resolveOne(
   options: ResolveFlowOptions,
 ): ResolvedHit {
   const { damageKind, anomalySubKind } = mapEventKindToCalc(skill.damageType)
-  const defaults = defaultAnomalyAgents(skill.damageType, ownerAgentId)
-  const power = entry.anomalyPowerAgentId?.trim() || prepared.anomalyPowerAgentId?.trim()
-  const trigger = entry.triggerAgentId?.trim() || prepared.triggerAgentId?.trim()
   const levels = options.skillTalentLevelsByAgent?.[ownerAgentId]
   const ownerRank =
     options.teamSlots.find((slot) => slot.agentId === ownerAgentId)?.rank ?? 0
@@ -311,8 +290,7 @@ function resolveOne(
     buffOverride: entry.buffOverrides,
     skill,
     ownerAgentId,
-    anomalyPowerAgentId: power || defaults.anomalyPowerAgentId,
-    triggerAgentId: trigger || defaults.triggerAgentId,
+    ...eventParticipants(entry, prepared, damageKind === 'anomaly' ? ownerAgentId : null),
     count: resolveFlowEntryCount(entry),
     staggerPhase: resolveFlowStaggerPhase(entry),
     critMode: resolveFlowHitCritMode(),
@@ -358,31 +336,19 @@ export function resolveFlow(options: ResolveFlowOptions): ResolveFlowResult {
   const missing = new Set<string>()
   const invalidSkillTypes: string[] = []
 
-  options.slots.forEach((slot, index) => {
-    if (!slot) return
-    const ownerAgentId = options.teamSlots[index]?.agentId ?? ''
-    if (!ownerAgentId) return
-    const preparedById = new Map(slot.prepared.map((item) => [item.id, item]))
-
-    for (const [row, entry] of slot.flow.entries()) {
-      const prepared = preparedById.get(entry.preparedId)
-      if (!prepared || isLegacyGroupPreparation(prepared) || hasLegacyMemberOverrides(entry)) continue
-      const skillId = skillReferenceId(prepared.skillId)
-      if (!skillId) continue
-      const skill = resolvePreparedSkill(prepared, options.findSkill)
-      if (!skill) {
-        missing.add(skillId)
-        continue
-      }
-      if (!isSkillDamageType(skill.damageType)) {
-        invalidSkillTypes.push(`槽位 ${index + 1}，第 ${row + 1} 行「${skill.name}」(${skill.id}) 伤害类型无效（${String(skill.damageType)}）`)
-        continue
-      }
-      hits.push(resolveOne(entry, prepared, skill, ownerAgentId, options))
+  const inspection = inspectFlowReferences(options.slots, options.teamSlots, options.findSkill)
+  for (const ref of inspection.required) {
+    if (ref.reason) {
+      if (ref.invalidType) invalidSkillTypes.push(ref.where + ' ' + ref.reason)
+      else if (ref.id) missing.add(ref.id)
+      continue
     }
-  })
-
-  return { hits, missingSkillIds: [...missing], invalidSkillTypes }
+    hits.push(resolveOne(ref.row, ref.item, ref.skill, options.teamSlots[ref.slotIndex]!.agentId!, options))
+  }
+  return {
+    hits, missingSkillIds: [...missing], invalidSkillTypes,
+    ...(inspection.reason ? { referenceProblem: inspection.reason } : {}),
+  }
 }
 
 function previewFlowEntry(id: string, ownerAgentId: string, preparedId: string): FlowEntry {
@@ -409,8 +375,8 @@ export function resolveSkillPreviews(options: ResolveFlowOptions): ResolvedHit[]
     if (!ownerAgentId) return
 
     for (const prepared of slot.prepared) {
-      const skill = resolvePreparedSkill(prepared, options.findSkill)
-      if (!skill || !isSkillDamageType(skill.damageType)) continue
+      const skill = resolvePreparedSkill(prepared, options.findSkill, ownerAgentId)
+      if (!skill) continue
       hits.push(
         resolveOne(
           previewFlowEntry(prepared.id, ownerAgentId, prepared.id),

@@ -1,5 +1,5 @@
 import { createEmptyBuffEffect, packFromBlocks } from '../src/utils/buffEffect.ts'
-import { blockKeyOfCollected, collectAllBuffEffects, createEmptyMultiSlotBuffSelection, setBuffEffectEnabled } from '../src/utils/panelBuffCalc.ts'
+import { collectAllBuffEffects, createEmptyMultiSlotBuffSelection, setBuffEffectEnabled } from '../src/utils/panelBuffCalc.ts'
 import { createEmptySelfTeamBuffs, createEmptyWengineAdvancedStats } from '../src/utils/calculatorUi.ts'
 import { captureComparisonSkills, calculateFixedDamageComparisonRow, calculateFixedDamageComparisonRowAsync, damageComparisonDelta } from '../src/utils/fixedDamageComparison.ts'
 import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
@@ -100,7 +100,7 @@ for (const rank of [6, 0, 1, 2, 3, 4, 5, 6]) {
 assert.equal(JSON.stringify(comparison), serialized, 'does not mutate baseline, teammates, or flow')
 assert.throws(() => calculateFixedDamageComparisonRow(comparison, 0, {
   id: 'bad', rank: 0, wengineId: 'none', refine: 1, flowId: 'bad',
-}), /准备招式/)
+}), /准备项「absent」.*不存在/)
 
 const weapons = [
   { id: 'alpha', name: 'Alpha', profession: '强攻', baseAtk: 500, advancedStats: { ...createEmptyWengineAdvancedStats(), atkPercent: 20 }, fixedBuffs: createEmptySelfTeamBuffs(), refinementBuffs: [] },
@@ -169,7 +169,7 @@ console.log('PASS batch parity: 7 ranks, 2 weapons, retained formal details, inv
     ...weaponComparison,
     context: { ...weaponComparison.context, wengines: collidingWeapons, slotBuffSelections: selections },
     flows: [{ id: 'a', name: '测试流程 A', slots: makeSlots([
-      { ...flowA[0], buffOverrides: { disabledEffectIds: [oldEffect.effect.id], disabledBlockIds: [blockKeyOfCollected(oldEffect)] } },
+      { ...flowA[0], buffOverrides: { disabledEffectIds: [oldEffect.effect.id] } },
     ]) }],
   }
   const fixedRow = { id: 'a', rank: 0, wengineId: 'bravo', refine: 5, flowId: 'a' }
@@ -196,7 +196,8 @@ console.log('PASS batch parity: 7 ranks, 2 weapons, retained formal details, inv
 const { default: test } = await import('node:test')
 const { IDBFactory } = await import('fake-indexeddb')
 const { createCalculatorStorage } = await import('../src/utils/calculatorStorage.ts')
-const { importDamageCalcHistoryIntoStorage } = await import('../src/utils/damageCalcHistory.ts')
+const { activeSchemeSlots } = await import('../src/utils/skillFlowVariants.ts')
+const { buildDamageCalcHistoryPack, importDamageCalcHistoryIntoStorage } = await import('../src/utils/damageCalcHistory.ts')
 const { optimizeDamageComparisonRow } = await import('../src/utils/damageComparisonOptimization.ts')
 const { createGameAffixLibraryEntries } = await import('../src/utils/gameAffixRules.ts')
 const { mountVueSetup, loadVueSetupImports, bindVueFunctions } = await import('./_vueSetupHarness.mjs')
@@ -214,17 +215,18 @@ const swap = { id: 'bravo', comparisonMode: 'wengine', rank: 0, wengineId: 'brav
 const append = input => optimizeDamageComparisonRow(input, 0, swap, { startFrom: 'append', budget: 1,
   entries: createGameAffixLibraryEntries().filter(e => e.id === 'substat:pen') }, { signal: new AbortController().signal })
 
-async function restorePanel(panelSources, discs = [], singleSource = false, original = originalSlot) {
+async function restorePanel(panelSources, discs = [], original = originalSlot) {
   const slots = comparison.flows[0].slots
-  const owner = panelSources.owner
   const slot = { ...original, twoPieceDriveDiscId: discs[0]?.id ?? 'none' }
-  if (singleSource) Object.assign(slot, { affixCounts: owner.affixCounts, affixDriveDiscMainStats: owner.affixDriveDiscMainStats })
   const entry = { id: 's:/A', name: 'A', folder: '', savedAt: 1, panelState: {}, teamSlots: [slot, teamSlots[1]], slots,
-    ...(singleSource ? { panelCalcMode: 'affix', anomalySlotPanels: { owner: owner.affixDerivedPanel } } : { slotPanels: panelSources }) }
+    slotPanels: panelSources }
   const factory = new IDBFactory()
   const storage = createCalculatorStorage({ factory })
-  const report = await importDamageCalcHistoryIntoStorage(JSON.stringify({ type: 'zzz-hp-schemes', version: 4,
-    schemes: { a: entry } }), { mode: 'merge', storage })
+  const pack = buildDamageCalcHistoryPack({
+    store: { schemes: { [entry.id]: entry }, dirs: {} }, currentSchemeId: entry.id,
+    customSkills: [fixture.skill], customGroups: [],
+  })
+  const report = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { mode: 'merge', storage })
   storage.close()
   assert.deepEqual(report.errors, [])
   const reopened = createCalculatorStorage({ factory })
@@ -238,7 +240,7 @@ async function restorePanel(panelSources, discs = [], singleSource = false, orig
   applySlotPanels(loaded.slotPanels)
   const ctx = { ...weaponComparison.context, teamSlots: loaded.teamSlots, driveDiscs: discs,
     activeSlotPanels: { ...context.activeSlotPanels, owner: slotPanels.owner.affixDerivedPanel } }
-  return { ...weaponComparison, panelSources: slotPanels, context: ctx, flows: [{ id: 'a', name: 'A', slots: loaded.slots }] }
+  return { ...weaponComparison, panelSources: slotPanels, context: ctx, flows: [{ id: 'a', name: 'A', slots: activeSchemeSlots(loaded) }] }
 }
 
 await test('原配装与面板冲突时固定换装、异步对比和优化都要求核对，修正后可算', async () => {
@@ -265,32 +267,30 @@ await test('双来源显式清空与零档在固定和优化中相同', async ()
 })
 
 for (const hpFlat of ['absent', undefined, '', 0]) {
-  await test('旧冰套增伤只按事件计一次，生命档数=' + JSON.stringify(hpFlat), async () => {
+  await test('冰套增伤只按事件计一次，生命档数=' + JSON.stringify(hpFlat), async () => {
     const source = structuredClone(weaponComparison.panelSources)
     Object.assign(source.owner.affixCounts, { hpFlat, pen: 3 })
     if (hpFlat === 'absent') delete source.owner.affixCounts
-    Object.assign(source.owner.affixDerivedPanel, { pen: 27, dmgBonus: 10 })
-    for (const single of [false, true]) {
-      const input = await restorePanel(source, polar, single)
-      const owner = input.panelSources.owner
-      assert.equal(owner.affixDerivedPanel.pen, 27)
-      if (hpFlat === 'absent') assert.equal(owner.affixCounts, undefined)
-      if (hpFlat === undefined) assert.ok(!Object.hasOwn(owner.affixCounts, 'hpFlat'))
-      for (const [elementOverride, expected] of [['电',6266], ['冰',6893]]) {
-        const slots = input.flows[0].slots
-        slots[0].flow[0].elementOverride = elementOverride
-        const { hits } = resolveFlow({ slots, teamSlots: input.context.teamSlots, findSkill: () => fixture.skill,
-          skillTalentLevelsByAgent: input.context.skillTalentLevelsByAgent })
-        const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture, { contextInput: { ...input.context, hits } }))
-        const fixed = calculateFixedDamageComparisonRow(input, 0, { ...swap, wengineId: 'alpha', refine: 1 })
-        assert.deepEqual([runtime.getHitNumbers(hits[0]).total, runtime.getHitDetail(hits[0]).evaluation.total,
-          fixed.analysis.total], [expected, expected, expected])
-      }
+    Object.assign(source.owner.affixDerivedPanel, { pen: 27, dmgBonus: 0 })
+    const input = await restorePanel(source, polar)
+    const owner = input.panelSources.owner
+    assert.equal(owner.affixDerivedPanel.pen, 27)
+    if (hpFlat === 'absent') assert.equal(owner.affixCounts, undefined)
+    if (hpFlat === undefined) assert.ok(!Object.hasOwn(owner.affixCounts, 'hpFlat'))
+    for (const [elementOverride, expected] of [['电',6266], ['冰',6893]]) {
+      const slots = input.flows[0].slots
+      slots[0].flow[0].elementOverride = elementOverride
+      const { hits } = resolveFlow({ slots, teamSlots: input.context.teamSlots, findSkill: () => fixture.skill,
+        skillTalentLevelsByAgent: input.context.skillTalentLevelsByAgent })
+      const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture, { contextInput: { ...input.context, hits } }))
+      const fixed = calculateFixedDamageComparisonRow(input, 0, { ...swap, wengineId: 'alpha', refine: 1 })
+      assert.deepEqual([runtime.getHitNumbers(hits[0]).total, runtime.getHitDetail(hits[0]).evaluation.total,
+        fixed.analysis.total], [expected, expected, expected])
     }
   })
 }
 
-await test('旧词条存在缺档时仅改影画不能静默清零，补上原档可确认', async () => {
+await test('词条存在缺档时仅改影画不能静默清零，补上原档可确认', async () => {
   const path = new URL('../src/components/calculator/UnifiedPresetPicker.vue', import.meta.url)
   let received
   const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
@@ -313,7 +313,7 @@ await test('旧词条存在缺档时仅改影画不能静默清零，补上原�
   } finally { view.unmount() }
 })
 
-await test('旧小数掌控不影响冰套增伤修正，单来源、双来源、固定、详情一致', async () => {
+await test('面板按当前词条计算掌控，冰套增伤在固定、详情、优化中一致', async () => {
   const mains = { ...driveDiscMainStats, slot6MainStat: 'anomalyControl' }
   const counts = { ...affixCounts, pen: 3 }
   const expectedPanel = computeExternalPanelFromTeamSlot({
@@ -321,15 +321,13 @@ await test('旧小数掌控不影响冰套增伤修正，单来源、双来源�
     driveDiscs: polar, overrideAffix: { affixCounts: counts, affixDriveDiscMainStats: mains },
   })
   assert.equal(expectedPanel.anomalyControl, 122)
-  for (const [hpFlat, impact, anomalyControl] of [
-    [0, null, 122.2], ['', null, 122.2], [undefined, null, 122.2], [0, 0, 122], [0, 0, 122.2],
-  ]) for (const single of [true, false]) {
+  for (const hpFlat of [0, '', undefined]) {
     const owner = { ...weaponComparison.panelSources.owner, affixCounts: { ...counts, hpFlat }, affixDriveDiscMainStats: mains,
-      affixDerivedPanel: { ...expectedPanel, impact, anomalyControl, dmgBonus: 10 } }
-    const input = await restorePanel({ owner }, polar, single)
+      affixDerivedPanel: { ...expectedPanel } }
+    const input = await restorePanel({ owner }, polar)
     const restored = input.panelSources.owner.affixDerivedPanel
     assert.equal(restored.pen, 27)
-    assert.equal(restored.anomalyControl, anomalyControl)
+    assert.equal(restored.anomalyControl, expectedPanel.anomalyControl)
     for (const [elementOverride, expected] of [['电', 6266], ['冰', 6893]]) {
       const slots = input.flows[0].slots
       slots[0].flow[0].elementOverride = elementOverride
@@ -341,15 +339,15 @@ await test('旧小数掌控不影响冰套增伤修正，单来源、双来源�
       const asyncRow = await calculateFixedDamageComparisonRowAsync(input, 0, row, new AbortController().signal)
       assert.deepEqual([runtime.getHitNumbers(hits[0]).total, runtime.getHitDetail(hits[0]).evaluation.total,
         fixed.analysis.total, asyncRow.analysis.total], Array(4).fill(expected))
-      if (impact === 0) {
+      if (hpFlat !== undefined) {
         const result = await optimizeDamageComparisonRow(input, 0, row, { startFrom: 'append', budget: 1,
           entries: createGameAffixLibraryEntries().filter(e => e.id === 'substat:pen') }, { signal: new AbortController().signal })
         assert.equal(result.analysis.total, elementOverride === '电' ? 6299 : 6929)
       }
     }
   }
-  for (const overrides of [{ atk: expectedPanel.atk + 1 }, { anomalyControl: 122.3 }]) {
-    const inconsistent = { ...expectedPanel, anomalyControl: 122.2, dmgBonus: 10, ...overrides }
+  for (const overrides of [{ atk: expectedPanel.atk + 1 }, { anomalyControl: 122.2 }, { dmgBonus: 10 }]) {
+    const inconsistent = { ...expectedPanel, ...overrides }
     assert.equal(restoreAffixPanelPrecision({ slot: { ...originalSlot, twoPieceDriveDiscId: 'polar' },
       agents: context.agents, wengines: weapons, driveDiscs: polar, overrideAffix: { affixCounts: counts, affixDriveDiscMainStats: mains } },
     inconsistent), inconsistent)
@@ -364,7 +362,7 @@ await test('未装备音擎的三种写法都可换装，真实缺少的型号�
   for (const wengineId of ['none', '', undefined, 'missing-engine']) {
     const source = structuredClone(weaponComparison.panelSources)
     source.owner.affixDerivedPanel = takePanel({ ...originalSlot, wengineId: 'none' })
-    const input = await restorePanel(source, [], false, { ...originalSlot, wengineId })
+    const input = await restorePanel(source, [], { ...originalSlot, wengineId })
     const sync = () => calculateFixedDamageComparisonRow(input, 0, swap)
     const asyncRow = () => calculateFixedDamageComparisonRowAsync(input, 0, swap, new AbortController().signal)
     if (wengineId === 'missing-engine') {
@@ -401,28 +399,26 @@ await test('缺少穿透档数打开即提示并停用预览，补齐后立即�
 await test('角色配置不可把缺失型号默认为未装备，主动卸下可恢复预览和保存', async () => {
   const path = new URL('../src/components/calculator/UnifiedPresetPicker.vue', import.meta.url)
   const slot = { ...originalSlot, wengineId: 'missing-engine' }
-  for (const single of [true, false]) {
-    let received
-    const input = await restorePanel(weaponComparison.panelSources, [], single, slot)
-    const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
-      expose: ['selected', 'confirm', 'confirmHint', 'liveFinalPanel', 'summary'],
-      props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots: input.context.teamSlots,
-        activeSlot: 0, slotPanels: input.panelSources, open: false, resolveFinalPanel: p => p, onConfirm: v => { received = v } } })
-    try {
-      view.props.open = true
-      await nextTick()
-      view.vm.selected.rank = 1
-      await nextTick()
-      view.vm.confirm()
-      assert.equal(received?.externalPanel?.atk, undefined)
-      assert.equal(view.vm.liveFinalPanel, null)
-      assert.match(view.vm.confirmHint, /音擎/)
-      assert.match(view.vm.summary.character, /missing-engine/)
-      view.vm.selected.wengineId = 'none'
-      await nextTick()
-      view.vm.confirm()
-      assert.equal(received.wengineId, 'none')
-      assert.equal(received.externalPanel.atk, takePanel({ ...slot, wengineId: 'none' }).atk)
-    } finally { view.unmount() }
-  }
+  let received
+  const input = await restorePanel(weaponComparison.panelSources, [], slot)
+  const view = mountVueSetup(path, { imports: await loadVueSetupImports(path),
+    expose: ['selected', 'confirm', 'confirmHint', 'liveFinalPanel', 'summary'],
+    props: { agents: context.agents, wengines: weapons, driveDiscs: [], teamSlots: input.context.teamSlots,
+      activeSlot: 0, slotPanels: input.panelSources, open: false, resolveFinalPanel: p => p, onConfirm: v => { received = v } } })
+  try {
+    view.props.open = true
+    await nextTick()
+    view.vm.selected.rank = 1
+    await nextTick()
+    view.vm.confirm()
+    assert.equal(received?.externalPanel?.atk, undefined)
+    assert.equal(view.vm.liveFinalPanel, null)
+    assert.match(view.vm.confirmHint, /音擎/)
+    assert.match(view.vm.summary.character, /missing-engine/)
+    view.vm.selected.wengineId = 'none'
+    await nextTick()
+    view.vm.confirm()
+    assert.equal(received.wengineId, 'none')
+    assert.equal(received.externalPanel.atk, takePanel({ ...slot, wengineId: 'none' }).atk)
+  } finally { view.unmount() }
 })

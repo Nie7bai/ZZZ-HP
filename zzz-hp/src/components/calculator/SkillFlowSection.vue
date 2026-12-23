@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { resolvePreparedReference } from '@shared/skillFlowArchive.js'
 import { hasLegacyMemberOverrides, isLegacyGroupPreparation } from '@shared/skillFlowArchive.js'
 import { resourceRecoveryRows } from '@/utils/calculatorUi'
 import { isDirectSkillType, defaultDirectSkillType } from '@shared/skillDefinition.js'
@@ -96,7 +97,6 @@ import type { AgentPanelSourceKind } from '@/types/damageCalcHistory'
 import { AGENT_PANEL_SOURCE_LABELS, AGENT_PANEL_SOURCE_ORDER } from '@/utils/agentPanelSources'
 import type { SkillFlowDisplayOption } from '@/utils/skillFlowPanelSource'
 import {
-  enabledFlowEffectIds,
   type CollectedEffect,
   type ConvertResolveInputs,
   type MultiSlotBuffSelection,
@@ -109,6 +109,7 @@ import {
   buildFlowBuffTableColumns,
   buildFlowBuffTableRows,
   buildFlowBuffTableStates,
+  enabledFlowEffectsBySlot,
   flowBuffOverrideExceptionCount,
   resolveRowBeneficiarySlots,
 } from '@/utils/flowBuffTable'
@@ -256,17 +257,18 @@ const flowBuffRowBeneficiarySlots = computed(() =>
   resolveRowBeneficiarySlots({ hits: props.hits ?? [], teamSlots: props.teamSlots }),
 )
 
-const enabledEffects = computed(() =>
-  enabledFlowEffectIds(props.buffEffects ?? [], props.multiBuffSelection, activeSlotIndex.value),
+const enabledBySlot = computed(() =>
+  enabledFlowEffectsBySlot(props.buffEffects ?? [], {
+    slotBuffSelections: props.multiBuffSelection, teamSlots: props.teamSlots, agents: props.agents,
+  }),
 )
 const flowBuffTableStates = computed(() =>
   buildFlowBuffTableStates({
     rows: flowBuffTableRows.value,
     columns: flowBuffTableColumns.value,
     flow: currentSlot.value?.flow ?? [],
-    enabled: enabledEffects.value,
-    beneficiarySlotsOf: (rowKey) =>
-      flowBuffRowBeneficiarySlots.value.get(rowKey) ?? [activeSlotIndex.value],
+    enabledBySlot: enabledBySlot.value,
+    beneficiarySlotsOf: (rowKey) => flowBuffRowBeneficiarySlots.value.get(rowKey) ?? [],
   }),
 )
 
@@ -445,7 +447,7 @@ function hydratePreparedAnomalyAgents() {
     const ownerId = props.teamSlots[index]?.agentId
     if (!ownerId) return
     for (const item of slot.prepared) {
-      const skill = preparedSkill(item)
+      const skill = preparedSkill(item, ownerId)
       if (!skill || !skillNeedsDualAgents(skill.damageType)) continue
       const defaults = defaultAnomalyAgents(skill.damageType, ownerId)
       if (!item.anomalyPowerAgentId && defaults.anomalyPowerAgentId) {
@@ -1097,26 +1099,18 @@ function dualAgentHint(prepared: PreparedSkill, skill: Skill): string | null {
   return dualAgentHintForAgents(skill, prepared.anomalyPowerAgentId, prepared.triggerAgentId)
 }
 
-function preparedSkill(prepared: PreparedSkill): Skill | null {
-  return resolvePreparedSkill(prepared, buffStore.findSkill)
+function preparedSkill(prepared: PreparedSkill, agentId = currentAgentId.value): Skill | null {
+  return resolvePreparedSkill(prepared, buffStore.skillDirectory.lookup, agentId)
 }
 
 function unavailablePreparationReason(prepared: PreparedSkill): string | null {
-  const skillId = prepared.skillId?.trim()
-  if (skillId && prepared.skillSource && buffStore.findSkillRecord(skillId)
-    && !resolvePreparedSkill(prepared, buffStore.findSkillRecord)) {
-    return `来源冲突 · ${skillId} 需要${prepared.skillSource === 'custom' ? '自建' : '预设'}招式，请核对原件`
-  }
-  if (!skillId || buffStore.skillRelationState(skillId) !== 'missing') return null
-  return buffStore.findSkillRecord(skillId)?.cloneRelationMode === 'follow'
-    ? '源招式缺失，暂不可用'
-    : null
+  return resolvePreparedReference(prepared, buffStore.skillDirectory.lookup, currentAgentId.value).reason || null
 }
 
 function preparedDisplayName(prepared: PreparedSkill): string {
   const alias = prepared.alias?.trim()
   if (alias) return alias
-  const skill = resolvePreparedSkill(prepared, buffStore.findSkillRecord)
+  const skill = resolvePreparedSkill(prepared, buffStore.findSkillRecord, currentAgentId.value)
   if (skill) return skill.name
   if (prepared.skillId) return unavailablePreparationReason(prepared) ?? '招式已删除'
   return '未知'
@@ -1523,7 +1517,7 @@ function syncPreparedAgentsForSkill(skillId: string, damageType: SkillDamageType
     const defaults = defaultAnomalyAgents(damageType, ownerId)
     const needsDual = skillNeedsDualAgents(damageType)
     for (const item of slot.prepared) {
-      if (preparedSkill(item)?.id !== skillId) continue
+      if (preparedSkill(item, ownerId)?.id !== skillId) continue
       if (!needsDual) {
         if (item.anomalyPowerAgentId || item.triggerAgentId) {
           item.anomalyPowerAgentId = null
@@ -1739,26 +1733,24 @@ function onModalKeydown(event: KeyboardEvent) {
 onMounted(() => window.addEventListener('keydown', onModalKeydown))
 onUnmounted(() => window.removeEventListener('keydown', onModalKeydown))
 
-const incompleteBuffBlock = ref(false)
 const flowBoard = computed<FlowBuffBoard>(() => {
   const entries = new Map(currentSlot.value.flow.map(entry => [entry.id, entry]))
+  const hits = new Map(props.hits?.map(hit => [hit.id, hit]))
   const items = props.buffEffects ?? []
   return {
     rows: flowBuffTableRows.value, columns: flowBuffTableColumns.value, states: flowBuffTableStates.value,
     entries, effects: new Map(items.map(item => [item.effect.id, item])),
-    enabled: enabledEffects.value,
+    enabled: new Set([...enabledBySlot.value.values()].flatMap(ids => [...ids])),
     editable: props.flowEditable !== false && !props.flowSwitching,
     cellText: flowBuffCellText, cellNote: flowBuffCellNote,
     parameters(row, effectId) {
-      const override = entries.get(row.entryId)?.buffOverrides ?? null
-      return props.convertResolveInputs?.(activeSlotIndex.value, override, row.key).configurationParameters[effectId]
+      const hit = hits.get(row.key)
+      if (!hit) return
+      const buffOverride = entries.get(row.entryId)?.buffOverrides ?? null
+      return props.buffAnalysisRuntime?.getHitConfiguration(activeSlotIndex.value, { ...hit, buffOverride })[effectId]
     },
     apply(keys, column, action) {
       const changed = editFlowBuffRange(flowBoard.value, keys, column, action)
-      if (!changed) {
-        incompleteBuffBlock.value = true
-        return
-      }
       if (!changed.size) return
       slots.value = slots.value.map((slot, index) => index === activeSlotIndex.value
         ? { ...slot, flow: slot.flow.map(entry => changed.get(entry.id) ?? entry) } : slot)
@@ -2777,6 +2769,8 @@ function scrollToAppend(list: 'flow' | 'prep') {
               :effects="buffOverrideEffects"
               :row-label="buffOverrideRowLabel"
               @toggle-effect="buffOverrideEntryId != null && toggleFlowBuffCell(buffOverrideEntryId, $event)"
+              @change-stacks="(id, value) => buffOverrideEntryId != null && flowBoard.apply([buffOverrideEntryId], id,
+                value == null ? 'inheritStacks' : { key: 'stacksByEffectId', value })"
               :row-key="buffOverrideEntryId"
               :slot-index="activeSlotIndex"
               :convert-resolve-inputs="convertResolveInputs"
@@ -3263,12 +3257,6 @@ function scrollToAppend(list: 'flow' | 'prep') {
           </div>
     </SkillFlowDialog>
 
-    <SkillFlowDialog v-if="incompleteBuffBlock" :arcade="!!workspace" label="未修改增益" confirm @close="incompleteBuffBlock = false">
-      <div class="scheme-confirm">
-        <p>缺少同块效果清单，无法单独恢复这一项。已保留原禁用设置。</p>
-        <button type="button" @click="incompleteBuffBlock = false">知道了</button>
-      </div>
-    </SkillFlowDialog>
     <SkillFlowDialog v-if="pendingConfirm" :arcade="!!workspace" :label="pendingConfirm.title" confirm @close="closeConfirm">
             <div class="scheme-confirm" :class="{ danger: pendingConfirm.danger }">
               <div class="scheme-confirm-title">{{ pendingConfirm.title }}</div>

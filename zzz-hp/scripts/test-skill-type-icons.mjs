@@ -72,7 +72,7 @@ async function checkEditor() {
     flowEditable: true,
     teamSlots: [{ agentId: 'a' }, { agentId: '' }, { agentId: '' }],
     agents: [{ id: 'a', name: '甲' }],
-    slots: [{ prepared: [{ id: 'p', skillId: 's', alias: '另一个名字' }],
+    slots: [{ prepared: [{ id: 'p', skillSource: 'preset', skillId: 's', alias: '另一个名字' }],
       flow: [{ id: 'f', preparedId: 'p', count: 1, staggerPhase: 'normal' }] },
     { prepared: [], flow: [] }, { prepared: [], flow: [] }],
   }, pinia)

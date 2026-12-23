@@ -184,7 +184,7 @@ check('真实 resolveFlow：同招式重复出招合并，次数只计一次', (
     baseMult: 100,
   }
   const slots = [{
-    prepared: [{ id: 'prep', skillId: skill.id }],
+    prepared: [{ id: 'prep', skillSource: 'custom', skillId: skill.id }],
     flow: [4, 8].map(count => ({ id: 'flow-' + count, ownerAgentId: 'a', preparedId: 'prep', count, staggerPhase: 'normal' })),
   }]
   const hits = resolveFlow({

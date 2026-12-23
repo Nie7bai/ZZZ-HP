@@ -1,3 +1,4 @@
+import { fixtureSlot, withFixtureCatalog } from './_seedCalculatorStorage.mjs'
 import { bindVueFunctions } from './_vueSetupHarness.mjs'
 import assert from 'node:assert/strict'
 import { IDBFactory } from 'fake-indexeddb'
@@ -41,11 +42,11 @@ const entry = (name, folder = '', marker = 2) => ({
   bangbooRefine: 1,
   panelCalcMode: 'optimal',
   panelState: { externalPanel: {}, enemyInput: { level: marker } },
-  slots: [{ prepared: [], flow: [{ id: 'hit' }] }],
+  slots: [fixtureSlot('hit')],
 })
 const target = (id) => ({ kind: 'scheme', id })
 function pair(databaseName) {
-  const open = () => createCalculatorStorage({ factory, databaseName })
+  const open = () => withFixtureCatalog(createCalculatorStorage({ factory, databaseName }))
   return { a: open(), b: open(), open }
 }
 async function populate(a) {
@@ -386,26 +387,10 @@ for (const version of [1, 2, 3, 4]) {
     req.onerror = () => reject(req.error)
   })
   db.close()
-  const { a, open } = pair(name)
-  const snap = await a.readCatalogSnapshot()
-  assert.equal(snap.storeRevision, 13)
-  assert.equal(snap.folderNodes['/空'].createdAt, 12)
-  assert.ok(snap.folderNodes['/父'])
-  assert.equal(snap.currentSchemeId, snap.schemeList.find((row) => row.name === '甲').id)
-  const order = snap.schemeList
-    .slice()
-    .sort((a, b) => a.order - b.order)
-    .map((row) => row.name)
-  assert.deepEqual(order, ['A', 'B', 'C', 'D', '甲'])
-  if (version === 4) assert.equal(snap.currentSchemeId, id)
-  const restored = await a.readScheme(snap.currentSchemeId)
-  assert.equal(restored.entry.folder, body.folder)
-  assert.equal(restored.revision, 6)
-  a.close()
-  const re = open()
-  assert.deepEqual(await re.readCatalogSnapshot(), snap)
-  re.close()
-  console.log('PASS K8', version, snap.currentSchemeId)
+  const { a } = pair(name)
+  await assert.rejects(a.readCatalogSnapshot())
+  assert.equal((await factory.databases()).find(item => item.name === name).version,version)
+  console.log('PASS K8 旧库拒绝写入',version)
 }
 
 {

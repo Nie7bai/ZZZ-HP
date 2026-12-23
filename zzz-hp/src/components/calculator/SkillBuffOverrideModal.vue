@@ -30,7 +30,6 @@ import { formatConvertDetail, formatBuffEffectResultText } from '@/utils/buffEff
 import {
   effectRecipientNote as buildEffectRecipientNote,
   flowBuffOverrideExceptionCount,
-  isFlowBuffOverrideEmpty,
 } from '@/utils/flowBuffTable'
 import { formatCalcSigned } from '@/utils/calcNumberFormat'
 import type { SkillTalentLevels } from '@/utils/skillTalentLevels'
@@ -55,7 +54,10 @@ const props = defineProps<{
   teamSlots?: Array<{ agentId?: string | null }>
 }>()
 
-const emit = defineEmits<{ 'toggle-effect': [effectId: string] }>()
+const emit = defineEmits<{
+  'toggle-effect': [effectId: string]
+  'change-stacks': [effectId: string, stacks: number | null]
+}>()
 const open = defineModel<boolean>('open', { default: false })
 const override = defineModel<FlowBuffOverride | null>('override', { default: null })
 
@@ -129,15 +131,8 @@ const disabledEffects = computed(() => new Set(override.value?.disabledEffectIds
 /** 例外条数与流程行使用同一份计数。 */
 const exceptionCount = computed(() => flowBuffOverrideExceptionCount(override.value))
 
-/** 效果 id → 所属块键（与流程增益表同一套 `blockKeyOfCollected`） */
-const blockKeyByEffectId = computed(() => {
-  const map = new Map<string, string>()
-  for (const item of props.effects) map.set(item.effect.id, blockKeyOfCollected(item))
-  return map
-})
 function isEffectOff(id: string): boolean {
-  const blockKey = blockKeyByEffectId.value.get(id)
-  return disabledEffects.value.has(id) || Boolean(blockKey && override.value?.disabledBlockIds?.includes(blockKey))
+  return disabledEffects.value.has(id)
 }
 
 function isStackable(effect: BuffEffect): boolean {
@@ -148,9 +143,7 @@ function isStackable(effect: BuffEffect): boolean {
 function stacksModel(effect: BuffEffect) { return resolveInputs.value?.configurationParameters[effect.id]?.stacks }
 
 function setStacks(effect: BuffEffect, value: number) {
-  const next = { ...override.value?.stacksByEffectId }
-  next[effect.id] = Math.max(0, value)
-  write({ stacksByEffectId: next })
+  if (value !== stacksModel(effect)) emit('change-stacks', effect.id, value)
 }
 
 function convertBaseModel(item: CollectedEffect) {
@@ -159,24 +152,11 @@ function convertBaseModel(item: CollectedEffect) {
 
 /** 单条恢复继承：删掉该效果的行级覆盖值 */
 function restoreEffectInherit(effect: BuffEffect) {
-  if (!override.value) return
-  const stacks = { ...override.value.stacksByEffectId }
-  delete stacks[effect.id]
-  write({ stacksByEffectId: stacks })
+  emit('change-stacks', effect.id, null)
 }
 
 function hasEffectOverride(effect: BuffEffect): boolean {
   return override.value?.stacksByEffectId?.[effect.id] != null
-}
-
-function write(next: Partial<FlowBuffOverride>) {
-  const merged: FlowBuffOverride = {
-    disabledBlockIds: next.disabledBlockIds ?? override.value?.disabledBlockIds ?? [],
-    disabledEffectIds: next.disabledEffectIds ?? override.value?.disabledEffectIds ?? [],
-    stacksByEffectId: next.stacksByEffectId ?? override.value?.stacksByEffectId ?? null,
-  }
-  // 空 = 回归"全部继承"，写 null（老数据同一口径）；判据与结算那边同一份
-  override.value = isFlowBuffOverrideEmpty(merged) ? null : merged
 }
 
 function restoreGlobal() {
@@ -326,7 +306,7 @@ const { onMaskPointerDown, onMaskClick } = useMaskClose(() => {
                       :disabled="isEffectOff(item.effect.id)"
                       @update:model-value="setStacks(item.effect, $event)"
                     />
-                    <span v-else>—</span>
+                    <span v-else>参数未确定，无法调层</span>
                   </label>
                   <span v-else-if="item.effect.kind === 'convert'" class="bo-effect-control" :title="item.providerName + ' · ' + (convertBaseModel(item) ?? '—')">
                     {{ formatConvertDetail(item.effect, resolveInputs?.configurationParameters[item.effect.id]) }}

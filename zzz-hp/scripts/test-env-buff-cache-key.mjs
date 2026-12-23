@@ -57,7 +57,7 @@ function envBuff(dmgBonus) {
 import { effectInstanceId } from '../src/utils/buffEffect.ts'
 
 const selection = {
-  enabledIds: { [effectInstanceId('crisis-buff-crisis-1', 'b1', 'e1')]: true },
+  enabledIds: { [effectInstanceId('crisis-buff-crisis-1', 'b1', envBuff(30).effectBlocks[0].effects[0])]: true },
   stacksByEffectId: {},
   convertInputs: {},
   manualTouchedIds: {},

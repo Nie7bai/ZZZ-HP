@@ -13,14 +13,15 @@ import { buildOptimalEvalContext, evaluateAffixCounts, projectEventEffectRecords
 import { createBuffCalculationRuntime } from '../src/utils/skillFlowCalculation.ts'
 import { IDBFactory } from 'fake-indexeddb'
 import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
-import { importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
+import { activeSchemeSlots } from '../src/utils/skillFlowVariants.ts'
+import { buildDamageCalcHistoryPack, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import {
   buildDefaultBuffSelection, collectAllBuffEffects, createEmptyMultiSlotBuffSelection,
   mergeDefaultBuffSelectionIntoMulti,
 } from '../src/utils/panelBuffCalc.ts'
 
 const { driveDiscs } = JSON.parse(readFileSync(join(REPO_ROOT, 'zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json'), 'utf8'))
-function evaluatePair(skillType, pairId, position, enabled = true, stored) {
+function evaluatePair(skillType, pairId, position, enabled = true, stored, discs = driveDiscs) {
   const fixture = eventFixture({ damageType: 'normal', effects: [],
     skillDefinition: { multiplierMode: 'fixed', baseMult: 100, skillTypes: [skillType].flat() } })
   const slot = {
@@ -29,7 +30,7 @@ function evaluatePair(skillType, pairId, position, enabled = true, stored) {
     twoPieceDriveDiscId: position === 'first' ? pairId : 'SuitSoulRock',
     discBuild: { individual: false, extraPairs: position === 'second' ? [pairId] : [], pieces: [] },
   }
-  const contextInput = { ...eventRuntimeInput(fixture).contextInput, driveDiscs, teamSlots: [slot, fixture.teamSlots[1]] }
+  const contextInput = { ...eventRuntimeInput(fixture).contextInput, driveDiscs: discs, teamSlots: [slot, fixture.teamSlots[1]] }
   contextInput.activeSlotPanels = { ...contextInput.activeSlotPanels,
     owner: computeExternalPanelFromTeamSlot({ ...contextInput, slot }) }
   const effects = collectAllBuffEffects(contextInput)
@@ -38,7 +39,7 @@ function evaluatePair(skillType, pairId, position, enabled = true, stored) {
     if (sourceKey.endsWith('-4set') || !enabled) defaults.enabledIds[effect.id] = false
   }
   const selections = structuredClone(stored?.multiSlotBuffSelection ?? createEmptyMultiSlotBuffSelection())
-  if (stored) fixture.hits[0].buffOverride = stored.slots[0].flow[0].buffOverrides
+  if (stored) fixture.hits[0].buffOverride = activeSchemeSlots(stored)[0].flow[0].buffOverrides
   mergeDefaultBuffSelectionIntoMulti(selections, 0, effects, defaults)
   contextInput.slotBuffSelections = selections
   const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture, { contextInput }))
@@ -47,7 +48,7 @@ function evaluatePair(skillType, pairId, position, enabled = true, stored) {
   const total = evaluateAffixCounts(buildOptimalEvalContext(contextInput), createEmptyAffixCounts()).grandTotal
   assert.equal(runtime.getHitNumbers(hit).total, details.total)
   assert.equal(total, fixture.hits.reduce((sum, item) => sum + runtime.getHitNumbers(item).total, 0))
-  return { details, runtime, hit, total }
+  return { details, runtime, hit, total, effects, skill: fixture.skill }
 }
 
 function checkPair(...args) {
@@ -64,38 +65,54 @@ for (const position of ['second', 'first', 'four']) {
   assert.deepEqual(checkPair(['dash', 'followUp'], 'SuitShadow', position, false), [0, 4316])
 }
 
-// 老版本有两个独立选择，测试真实存档经过导入、刷新和默认勾选同步后的效果。
-const observed = []
-for (const [disabled, firstOnly] of [['dash'], ['followUp'], [null, 'dash'], ['both']]) {
-  const key = 'drive-disc-0-2set::blk-ms0codb9-lx4iit::'
-  const ids = { followUp: key + 'legacy-self-skillDmgBonus', dash: key + 'eff-ms0dofiv-t59ar0' }
+// 同一效果的两个命中条件共享一个开关，方案写出、导入、重新打开和换位置后保持一致。
+const shadow = evaluatePair('dash', 'SuitShadow', 'first')
+const [bonus] = shadow.effects.filter(item => item.effect.stat === 'skillDmgBonus')
+assert.equal(bonus.effect.skillTargets.length, 2)
+const id = bonus.effect.id
+for (const [enabled, firstOnly, expected] of [[true, false, 4964], [true, true, 4640], [false, false, 4316]]) {
   const selection = createEmptyMultiSlotBuffSelection()
-  const mine = selection.bySlot[0] = structuredClone(selection.team)
-  for (const [tag, id] of Object.entries(ids)) {
-    mine.enabledIds[id] = tag !== disabled && disabled !== 'both'
-    if (!mine.enabledIds[id]) mine.manualTouchedIds[id] = true
-  }
+  selection.bySlot[0] = { ...structuredClone(selection.team), enabledIds: { [id]: enabled }, manualTouchedIds: { [id]: true } }
   const entry = { id: 's:/A', name: 'A', savedAt: 1, panelState: {}, multiSlotBuffSelection: selection,
     teamSlots: [{ agentId: 'owner', twoPieceDriveDiscId: 'SuitShadow', fourPieceDriveDiscId: 'none' }],
-    slots: [{ prepared: [{ id: 'p', skillId: 'event-skill', skillSource: 'preset' }],
-      flow: [{ id: 'r', preparedId: 'p', count: 1,
-        ...(firstOnly ? { buffOverrides: { disabledEffectIds: [ids[firstOnly]] } } : {}) }] }] }
+    slots: [{ prepared: [{ id: 'p', skillId: shadow.skill.id, skillSource: 'preset' }],
+      flow: [{ id: 'r', ownerAgentId: 'owner', preparedId: 'p', count: 1,
+        ...(firstOnly ? { buffOverrides: { disabledEffectIds: [id] } } : {}) }] }] }
   const factory = new IDBFactory()
   const open = () => createCalculatorStorage({ factory, databaseName: 'shadow' })
   const storage = open()
-  const result = await importDamageCalcHistoryIntoStorage(JSON.stringify({ type: 'zzz-hp-schemes', version: 4,
-    schemes: { [entry.id]: entry }, dirs: {}, customSkills: [], skillGroups: [] }), { storage, mode: 'merge' })
+  const pack = buildDamageCalcHistoryPack({
+    store: { schemes: { [entry.id]: entry }, dirs: {} }, currentSchemeId: entry.id, customSkills: [], customGroups: [],
+  })
+  const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), {
+    storage, mode: 'merge', presetSkills: [{ ...shadow.skill, source: 'preset' }],
+  })
+  assert.deepEqual(result.errors, [])
   assert.equal(result.added, 1)
   storage.close()
   const reopened = open()
   const saved = Object.values((await reopened.readFullSnapshot()).store.schemes)[0]
-  observed.push(['dash', 'followUp', ['dash', 'followUp']].map(type => checkPair(type, 'SuitShadow', 'first', true, saved)[1]))
+  assert.equal(saved.multiSlotBuffSelection.bySlot[0].manualTouchedIds[id], true)
+  for (const type of ['dash', 'followUp', ['dash', 'followUp']]) {
+    for (const position of ['first', 'second', 'four']) {
+      assert.equal(checkPair(type, 'SuitShadow', position, true, saved)[1], expected)
+    }
+  }
   reopened.close()
 }
-assert.deepEqual(observed, [[4316, 4964, 4964], [4964, 4316, 4964], [4640, 4964, 4964], [4316, 4316, 4316]])
 
+// 独立的两条效果显式声明共用一次加成，分析必须区分命中、重复和未命中。
+const pairedDiscs = driveDiscs.map(disc => disc.id !== 'SuitShadow' ? disc : {
+  ...disc,
+  twoPieceEffectBlocks: disc.twoPieceEffectBlocks.map(block => ({
+    ...block,
+    effects: block.effects.flatMap(effect => effect.skillTargets.map(target => ({
+      ...effect, id: target.skillType, skillTargets: [target], sharedApplicationId: 'attack-bonus',
+    }))),
+  })),
+})
 for (const position of ['first', 'second', 'four']) {
-  const { runtime, hit, details } = evaluatePair(['dash', 'followUp'], 'SuitShadow', position)
+  const { runtime, hit, details } = evaluatePair(['dash', 'followUp'], 'SuitShadow', position, true, undefined, pairedDiscs)
   const signal = new AbortController().signal
   const scope = { single: true, lines: [{ hit, total: details.total }] }
   const report = await analyzeBuffCoverage(scope, runtime, signal)
@@ -106,7 +123,7 @@ for (const position of ['first', 'second', 'four']) {
   const summaries = projectEventEffectRecords(details.effectRecords)
   assert.equal(effectRecipientNote(summaries[winner], 0), '')
   assert.equal(effectRecipientNote(summaries[other], 0), '已命中，同一增益只计一次')
-  const single = evaluatePair('followUp', 'SuitShadow', position)
+  const single = evaluatePair('followUp', 'SuitShadow', position, true, undefined, pairedDiscs)
   const missed = projectEventEffectRecords(single.details.effectRecords)[other]
   assert.equal(effectRecipientNote(missed, 0), '未命中生效条件')
   const remove = ids => simulateEffectRemoval(scope, runtime, ids, signal)

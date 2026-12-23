@@ -14,7 +14,8 @@ export interface SkillFlowDamageSnapshotContext {
   anomalyPowerAgentId: string | null
   triggerAgentId: string | null
   buffOverride: {
-    disabledBlockIds: string[]
+    /** 仅保留既有独立伤害记录的历史条件，供对照展示。 */
+    disabledBlockIds?: string[]
     disabledEffectIds: string[]
     stacksByEffectId: Record<string, number>
   }
@@ -84,7 +85,7 @@ export function normalizeSkillFlowDamageSnapshotContext(
     anomalyPowerAgentId: raw.anomalyPowerAgentId,
     triggerAgentId: raw.triggerAgentId,
     buffOverride: {
-      disabledBlockIds,
+      ...(disabledBlockIds.length ? { disabledBlockIds } : {}),
       disabledEffectIds,
       stacksByEffectId,
     },
@@ -99,7 +100,10 @@ export function captureSkillFlowDamageSnapshotContext(line: SkillFlowDamageLine)
     critMode: line.hit.critMode ?? 'expected',
     anomalyPowerAgentId: line.hit.damageKind === 'anomaly' ? line.hit.anomalyPowerAgentId : null,
     triggerAgentId: line.hit.damageKind === 'anomaly' ? line.hit.triggerAgentId : null,
-    buffOverride: line.hit.buffOverride,
+    buffOverride: {
+      disabledEffectIds: line.hit.buffOverride?.disabledEffectIds,
+      stacksByEffectId: line.hit.buffOverride?.stacksByEffectId,
+    },
   })
 }
 

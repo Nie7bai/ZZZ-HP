@@ -20,11 +20,11 @@ export function eventFixture({ mode = 'ordinary', damageType = 'anomalyRelease',
   const panelContext = makePanelCtx({ teamSlots, agents, mainSlotIndex: 0, extraGains, activeSlotPanels: panels,
     mainExternalPanel: panels.owner, skillTalentLevelsByAgent: { power: { basic: 12 } } })
   const items = collectAllBuffEffects(panelContext)
-  const skill = { id: 'event-skill', name: 'event', agentId: 'owner', source: 'custom', damageType, skillTypes: ['basic'],
+  const skill = { id: 'event-skill', name: 'event', agentId: agents[0].id, source: 'custom', damageType, skillTypes: ['basic'],
     multiplierMode: 'event', baseMult: 0, ...skillDefinition }
   const resolvedFlow = resolveFlow({ teamSlots, slots: [{ prepared: prepared ?? [{ id: 'prepared', skillId: skill.id, skillSource: 'custom',
-    anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }],
-    flow: flow ?? ['A', 'B'].map(id => ({ id, ownerAgentId: 'owner', preparedId: 'prepared', count: 1, staggerPhase: 'stagger', critMode: 'expected',
+    anomalyPowerAgentId: 'power', triggerAgentId: agents[0].id }],
+    flow: flow ?? ['A', 'B'].map(id => ({ id, ownerAgentId: agents[0].id, preparedId: 'prepared', count: 1, staggerPhase: 'stagger', critMode: 'expected',
       ...(id === 'A' && effects.some(effect => effect.id === 'fixed') ? { buffOverrides: { disabledEffectIds: [items.find(item => item.effect.id.endsWith('fixed')).effect.id] } } : {}) })) }],
     findSkill: () => skill })
   const context = buildOptimalEvalContext({ isMb: false, teamSlots, agents, wengines: [], bangboo: dummyBangboo(), bangbooRefine: 1,

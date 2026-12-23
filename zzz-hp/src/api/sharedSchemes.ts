@@ -1,3 +1,4 @@
+import { SCHEME_PACK_VERSION, INCOMPATIBLE_SCHEME } from '@shared/schemeValidation.js'
 import { SKILL_FORMULA_VERSION } from '@shared/skillDefinition.js'
 import type { Skill, SkillGroup } from '@/types/calculator'
 import type { DamageCalcHistoryEntry } from '@/types/damageCalcHistory'
@@ -17,6 +18,7 @@ export interface SharedSchemeDependencies {
 }
 
 export interface SharedSchemeDoc {
+  version: number
   id: string
   name: string
   folder: string
@@ -61,6 +63,9 @@ async function requestJson<T>(
   const requestHeaders = new Headers(headers)
   if (init?.method && init.method !== 'GET') requestHeaders.set('X-Skill-Formula-Version', SKILL_FORMULA_VERSION)
   const response = await fetch(input, { ...init, headers: requestHeaders })
+  if (response.status === 404 || response.status === 426) {
+    throw new CalculatorBuffApiError('共用方案服务或记录不可用，请核对前后端版本。' + INCOMPATIBLE_SCHEME, response.status)
+  }
   let json: ApiResponse<T>
   try {
     json = (await response.json()) as ApiResponse<T>
@@ -78,7 +83,7 @@ async function requestJson<T>(
 }
 
 export async function fetchSharedSchemes(): Promise<SharedSchemeDoc[]> {
-  const data = await requestJson<{ schemes: SharedSchemeDoc[] }>('/api/shared-schemes')
+  const data = await requestJson<{ schemes: SharedSchemeDoc[] }>(`/api/shared-schemes/v${SCHEME_PACK_VERSION}`)
   return data.schemes ?? []
 }
 
@@ -86,11 +91,11 @@ export async function fetchAdminSharedSchemes(): Promise<{
   schemes: SharedSchemeDoc[]
   quarantined?: SharedSchemeRecoverySummary[]
 }> {
-  return requestJson('/api/shared-schemes/admin', {}, { admin: true })
+  return requestJson(`/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin`, {}, { admin: true })
 }
 
 export function fetchSharedSchemeRecovery(id: string): Promise<unknown> {
-  return requestJson(`/api/shared-schemes/admin/recovery/${encodeURIComponent(id)}`, {}, { admin: true })
+  return requestJson(`/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/recovery/${encodeURIComponent(id)}`, {}, { admin: true })
 }
 
 export async function importSharedSchemesFile(
@@ -101,7 +106,7 @@ export async function importSharedSchemesFile(
   form.append('file', file)
   form.append('mode', mode)
   return requestJson<SharedSchemeImportSummary>(
-    '/api/shared-schemes/admin/import',
+    `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/import`,
     { method: 'POST', body: form },
     { admin: true },
   )
@@ -112,7 +117,7 @@ export async function updateSharedScheme(
   patch: { enabled?: boolean; name?: string; description?: string; sortOrder?: number },
 ): Promise<SharedSchemeDoc> {
   return requestJson<SharedSchemeDoc>(
-    `/api/shared-schemes/admin/${encodeURIComponent(id)}`,
+    `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/${encodeURIComponent(id)}`,
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -124,8 +129,13 @@ export async function updateSharedScheme(
 
 export async function deleteSharedScheme(id: string): Promise<void> {
   await requestJson<{ id: string }>(
-    `/api/shared-schemes/admin/${encodeURIComponent(id)}`,
+    `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/${encodeURIComponent(id)}`,
     { method: 'DELETE' },
     { admin: true },
   )
+}
+
+export async function fetchOriginalSharedSchemes() {
+  return requestJson<{ reason: string; tables: Record<string, unknown[]> }>(
+    `/api/shared-schemes/v${SCHEME_PACK_VERSION}/admin/originals`, {}, { admin: true })
 }

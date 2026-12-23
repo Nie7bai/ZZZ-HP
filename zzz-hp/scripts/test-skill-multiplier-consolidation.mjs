@@ -5,12 +5,8 @@ import { JSDOM } from 'jsdom'
 import { loadVueSetupImports } from './_vueSetupHarness.mjs'
 import {
   CustomSkillValidationError,
-  loadCustomSkills,
   normalizeCustomSkillBatchForWrite,
   parseCustomSkillList,
-  removeCustomSkill,
-  replaceCustomSkills,
-  upsertCustomSkill,
 } from '../src/utils/skillLibrary.ts'
 import { exportDamageCalcHistoryFromStorage, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { IDBFactory as PackFixtureFactory } from 'fake-indexeddb'
@@ -25,7 +21,6 @@ function packFixture() {
     dump: () => exportDamageCalcHistoryFromStorage({ storage }),
   }
 }
-import { schemeStorageKey } from '../src/utils/schemePack.ts'
 
 const data = JSON.parse(readFileSync(new URL(
   '../../zzz-hp-backend/scripts/data/zzz-hp-calculator-buffs.json',
@@ -206,7 +201,7 @@ function evaluate(skill, options = {}) {
   }
   const extraGains = options.extraGains ?? []
   const prepared = [{
-    id: 'test-prepared', skillId: skill.id, anomalyPowerAgentId: producerId, triggerAgentId: ownerId,
+    id: 'test-prepared', skillId: skill.id, skillSource: 'preset', anomalyPowerAgentId: producerId, triggerAgentId: ownerId,
     ...(options.preparedBase !== undefined ? { extraMods: { baseMult: options.preparedBase } } : {}),
   }]
   const current = { id: 'test-event', preparedId: 'test-prepared', count: 1, staggerPhase: 'stagger' }
@@ -219,7 +214,7 @@ function evaluate(skill, options = {}) {
   }
   const flow = options.previous || options.precedingLine ? [previous, current] : [current]
   const { hits } = resolveFlow({
-    slots: [{ prepared, flow }], teamSlots, findSkill: skillId => skillId === skill.id ? skill : null,
+    slots: [{ prepared, flow }], teamSlots, findSkill: skillId => skillId === skill.id ? { ...skill, source: 'preset' } : null,
   })
   assert.equal(hits.length, flow.length)
   const contextInput = {
@@ -360,7 +355,7 @@ await check('K1 固定零倍率通过七种实际伤害事件的求值与详情'
     const fixture = eventFixture({
       damageType, effects: [], agents: [owner, power], panels: { owner: panel, power: panel },
       skillDefinition: { multiplierMode: 'fixed', baseMult: 0 },
-      prepared: [{ id: 'prepared', skillId: 'event-skill', anomalyPowerAgentId: radiance ? 'owner' : 'power',
+      prepared: [{ id: 'prepared', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: radiance ? 'owner' : 'power',
         triggerAgentId: 'owner' }],
     })
     const runtime = createBuffCalculationRuntime(eventRuntimeInput(fixture))
@@ -505,7 +500,7 @@ await check('P2B 现行字段、克隆版本与显式决算 0 经导入导出往
     intrinsicMultipliers: { settlementDmgMult: 0 },
   }
   const result = (await io.load(JSON.stringify({
-    type: 'zzz-hp-schemes', schemes: {}, customSkills: [incoming],
+    type: 'zzz-hp-schemes', version:6, schemes: {}, customSkills: [incoming],
   }), 'merge'))
   assert.deepEqual(result.errors, [])
   const [stored] = (await io.storage.readFullSnapshot()).customSkills
@@ -534,74 +529,6 @@ await check('P2B 现行字段、克隆版本与显式决算 0 经导入导出往
   assert.equal(exportedSkill.cloneSourceRevision, 'rev-1')
   assert.equal(exportedSkill.definitionRevision, 'rev-2')
   assert.ok(!('baseMultFactor' in exportedSkill), '导出不含退役字段')
-})
-
-await check('P2B 局部保存省略决算沿用原值，显式 null 关闭', async () => {
-  useTestStorage()
-  const base = {
-    id: 'p2b-partial', name: '局部保存', damageType: 'normal', multiplierMode: 'fixed',
-    baseMult: 250, multiplierCorrectionPercent: 25, isPolarDisorder: false,
-    intrinsicMultipliers: { settlementDmgMult: 12 }, settlementMult: 40,
-  }
-  replaceCustomSkills([base])
-  upsertCustomSkill({ id: 'p2b-partial', name: '仅改名', damageType: 'normal' })
-  const [renamed] = loadCustomSkills()
-  assert.equal(renamed.name, '仅改名')
-  assert.equal(renamed.multiplierMode, 'fixed')
-  assert.equal(renamed.multiplierCorrectionPercent, 25)
-  assert.equal(renamed.settlementMult, 40, '省略的结算倍率沿用原值')
-  assert.deepEqual(renamed.intrinsicMultipliers, { settlementDmgMult: 12 }, '省略决算沿用原对象')
-  upsertCustomSkill({ id: 'p2b-partial', name: '关闭决算', damageType: 'normal', intrinsicMultipliers: null })
-  const [closed] = loadCustomSkills()
-  assert.equal('intrinsicMultipliers' in closed, false, '显式 null 关闭并清除决算对象')
-})
-
-await check('P2B 未切换的本机批次拒绝读、改单条或删除并保留原字节', async () => {
-  useTestStorage()
-  const legacy = {
-    id: 'old-local', name: '旧本机招式', source: 'custom', damageType: 'normal',
-    baseMult: 250, baseMultFactor: 80,
-  }
-  const current = {
-    id: 'p2b-keep', name: '现行招式', damageType: 'normal', multiplierMode: 'fixed',
-    baseMult: 250, multiplierCorrectionPercent: 100, isPolarDisorder: false,
-  }
-  const original = JSON.stringify([legacy, current], null, 2)
-  localStorage.setItem(STORAGE_CUSTOM_KEY, original)
-  assert.throws(() => loadCustomSkills(), /old-local.*迁移/)
-  assert.throws(() => upsertCustomSkill({ ...current, name: '现行改名' }), /old-local.*迁移/)
-  assert.throws(() => removeCustomSkill('p2b-keep'), /old-local.*迁移/)
-  assert.equal(localStorage.getItem(STORAGE_CUSTOM_KEY), original)
-
-  replaceCustomSkills([current])
-  upsertCustomSkill({ ...current, name: '现行改名' })
-  assert.equal(loadCustomSkills()[0].name, '现行改名')
-  removeCustomSkill('p2b-keep')
-  assert.deepEqual(loadCustomSkills(), [])
-})
-
-await check('P2B 无法合法写入时保存前拒绝且存储不变', async () => {
-  useTestStorage()
-  const valid = {
-    id: 'p2b-valid-before', name: '现行招式', source: 'custom', damageType: 'normal',
-    baseMult: 250, multiplierMode: 'fixed', multiplierCorrectionPercent: 100, isPolarDisorder: false,
-  }
-  replaceCustomSkills([valid])
-  const before = storageSnapshot()
-  assert.throws(
-    () => upsertCustomSkill({
-      id: 'p2b-bad', name: '固定倍率留空', damageType: 'normal', multiplierMode: 'fixed',
-    }),
-    error => error instanceof CustomSkillValidationError && error.issues[0].field === 'baseMult',
-  )
-  assert.equal(storageSnapshot(), before)
-  assert.throws(
-    () => upsertCustomSkill({
-      id: 'p2b-bad', name: '未知模式', damageType: 'normal', multiplierMode: 'other', baseMult: 250,
-    }),
-    error => error instanceof CustomSkillValidationError,
-  )
-  assert.equal(storageSnapshot(), before, '拒绝保存时保留原存储')
 })
 
 function collectSkillIds(value, out = []) {
@@ -642,10 +569,10 @@ await check('P2B 合并按定义重写同 ID 引用并保留字段', async () =>
     id: `s:${name}`, folder: '', name, order: 0, savedAt: 1,
     teamSlots: [{ id: 'slot-0', agentId: 'p2b-agent' }],
     panelState: {},
-    slots: [{ prepared: [{ id: `${name}-prepared`, skillId }], flow: [{ id: `${name}-line`, preparedId: `${name}-prepared`, count: 1 }] }],
+    slots: [{ prepared: [{ id: `${name}-prepared`, skillId,skillSource:'custom' }], flow: [{ id: `${name}-line`, preparedId: `${name}-prepared`, count: 1 }] }],
   })
   const result = (await io.load(JSON.stringify({
-    type: 'zzz-hp-schemes',
+    type: 'zzz-hp-schemes', version:6,
     schemes: {
       's:同定义': scheme('同定义', 'p2b-shared'),
       's:异定义': scheme('异定义', 'p2b-split'),
@@ -667,154 +594,6 @@ await check('P2B 合并按定义重写同 ID 引用并保留字段', async () =>
   const skills = (await io.storage.readFullSnapshot()).customSkills
   assert.equal(skills.filter(skill => skill.id === 'p2b-shared').length, 1)
   assert.ok(skills.some(skill => skill.id === splitRef && skill.multiplierCorrectionPercent === 25))
-})
-
-await check('P2B 合并失败不部分写入任何存储键', async () => {
-  const io = packFixture()
-  const legacy = {
-    id: 'old-local', name: '旧本机招式', source: 'custom', damageType: 'normal',
-    baseMult: 250, baseMultFactor: 80,
-  }
-  await io.storage.commitSchemeIdentityBatchV4({ customSkills: { put: [legacy] } })
-  const before = await io.storage.readFullSnapshot()
-  const result = (await io.load(JSON.stringify({
-    type: 'zzz-hp-schemes',
-    schemes: {
-      's:新方案': {
-        id: 's:新方案', folder: '', name: '新方案', order: 0, savedAt: 1,
-        teamSlots: [{ id: 'slot-0', agentId: 'p2b-agent' }], panelState: {}, slots: [],
-      },
-    },
-    customSkills: [{
-      id: 'p2b-event', name: '事件直伤', damageType: 'normal', multiplierMode: 'event',
-      baseMult: 0, multiplierCorrectionPercent: 100, isPolarDisorder: false,
-    }],
-  }), 'merge'))
-  assert.ok(result.errors.length, '本机旧记录未迁移时合并失败应返回错误')
-  assert.equal(result.added, 0)
-  assert.deepEqual(await io.storage.readFullSnapshot(), before, '失败批次不得写入方案、组或招式')
-  assert.deepEqual((await io.storage.readFullSnapshot()).store.schemes, {})
-})
-
-await check('P4c 本机旧招式存储合并导入在返回结构内报迁移且不改字节', async () => {
-  const io = packFixture()
-  const legacy = {
-    id: 'p4c-local-legacy', name: '本机旧招式', agentId: 'p4c-agent', source: 'custom',
-    damageType: 'normal', skillTypes: ['basic'], baseMult: 250, baseMultFactor: 100,
-  }
-  await io.storage.commitSchemeIdentityBatchV4({ customSkills: { put: [legacy] } })
-  const before = await io.storage.readFullSnapshot()
-  const incoming = {
-    id: 'p4c-incoming-current', name: '导入现行招式', agentId: 'p4c-agent', source: 'custom',
-    damageType: 'normal', skillTypes: ['basic'], baseMult: 250, multiplierMode: 'fixed',
-    multiplierTalentLevelKey: null, multiplierCorrectionPercent: 100, isPolarDisorder: false,
-  }
-  const result = (await io.load(JSON.stringify({
-    type: 'zzz-hp-schemes', schemes: {}, customSkills: [incoming],
-  }), 'merge'))
-  assert.equal(result.added, 0)
-  assert.match(result.errors.join(' '), /自建招式数据无法写入/)
-  assert.match(result.errors.join(' '), /p4c-local-legacy/)
-  assert.deepEqual(await io.storage.readFullSnapshot(), before)
-})
-await check('K9 离线转换后的个人方案经正常导入、重开和导出仍指向同一招式', async () => {
-  const { existsSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } = await import('node:fs')
-  const { spawnSync } = await import('node:child_process')
-  const { tmpdir } = await import('node:os')
-  const { join } = await import('node:path')
-  const io = packFixture()
-  const name = '转换后的个人方案'
-  const id = schemeStorageKey('', name)
-  const skill = {
-    id: 'k9-local', name: '旧自建招式', agentId: 'k9-owner', source: 'custom',
-    damageType: 'normal', skillTypes: ['basic'], baseMult: 250, baseMultFactor: 100,
-  }
-  const group = {
-    id: 'k9-group', name: '方案招式组', agentId: skill.agentId, source: 'custom',
-    members: [{ skillId: skill.id, order: 0, count: 1 }],
-  }
-  const prepared = { id: 'k9-prepare', skillGroupId: group.id, skillSource: 'custom' }
-  const scheme = {
-    id, name, folder: '', savedAt: 1, order: 0,
-    teamSlots: [testSlot(skill.agentId)], panelState: {},
-    slots: [{ prepared: [prepared], flow: [{ id: 'k9-flow', preparedId: prepared.id, count: 1 }] }],
-  }
-  const ordinaryId = schemeStorageKey('', '普通出招')
-  const ordinary = { ...scheme, id: ordinaryId, name: '普通出招', slots: [{
-    prepared: [{ id: 'ordinary', skillId: skill.id, skillSource: 'custom' }],
-    flow: [{ id: 'strike', preparedId: 'ordinary', count: 1 }],
-  }] }
-  const oldFile = JSON.stringify({ type: 'zzz-hp-schemes',
-    schemes: { [id]: scheme, [ordinaryId]: ordinary }, customSkills: [skill], skillGroups: [group] })
-  const before = await io.storage.readFullSnapshot()
-  const early = (await io.load(oldFile, 'merge'))
-  assert.equal(early.added, 0)
-  assert.match(early.errors.join(' '), /baseMultFactor/)
-  assert.deepEqual(await io.storage.readFullSnapshot(), before)
-
-  const directory = mkdtempSync(join(tmpdir(), 'zzz-hp-skill-multiplier-'))
-  const [catalogue, schemes, output] = ['catalogue.json', 'schemes.json', 'candidate.json']
-    .map(filename => join(directory, filename))
-  try {
-    writeFileSync(catalogue, '{"skills":[]}', 'utf8')
-    writeFileSync(schemes, oldFile, 'utf8')
-    const cli = fileURLToPath(new URL(
-      '../../zzz-hp-backend/scripts/skill-multiplier-offline-conversion.mjs', import.meta.url,
-    ))
-    const result = spawnSync(process.execPath, [cli,
-      '--catalogue', catalogue, '--schemes', schemes, '--out', output,
-    ], { encoding: 'utf8', windowsHide: true, timeout: 15000 })
-    assert.equal(result.status, 0, result.error?.message ?? result.stderr ?? result.stdout)
-    const report = JSON.parse(result.stdout)
-    assert.equal(report.acceptedCount, 1)
-    assert.equal(report.rejectedCount, 0)
-    assert.equal(readFileSync(schemes, 'utf8'), oldFile)
-    assert.equal(readFileSync(catalogue, 'utf8'), '{"skills":[]}')
-
-    const candidate = readFileSync(output, 'utf8')
-    const imported = (await io.load(candidate, 'merge'))
-    assert.deepEqual(imported.errors, [])
-    assert.equal(imported.added, 2)
-    assert.equal(imported.remappedSkills, 0)
-    const [local] = (await io.storage.readCatalogSnapshot()).schemeList.filter(row => row.name === name)
-    io.storage.close()
-    const reopened = (await io.storage.readScheme(local.id))?.entry
-    assert.ok(reopened, '按保存的方案 ID 重开')
-    assert.equal(reopened.flowVariants.activeId, null)
-    const [isolated] = reopened.flowVariants.variants
-    assert.match(isolated.reason, /旧技能组.*自行重建/)
-    assert.deepEqual(JSON.parse(isolated.rawJson).slots, scheme.slots)
-    const editable = Object.values((await io.storage.readFullSnapshot()).store.schemes).find(item => item.name === ordinary.name)
-    const skillAfter = (await io.storage.readFullSnapshot()).customSkills[0]
-    const groupAfter = (await io.storage.readFullSnapshot()).customGroups[0]
-    assert.equal(skillAfter.id, skill.id)
-    assert.equal(groupAfter.id, group.id)
-    const { hits, missingSkillIds } = resolveFlow({
-      slots: editable.slots, teamSlots: editable.teamSlots,
-      findSkill: id => id === skillAfter.id ? skillAfter : null,
-    })
-    assert.deepEqual(missingSkillIds, [])
-    assert.deepEqual(hits.map(hit => [hit.skill.id, hit.effectiveBaseMult]), [[skill.id, 250]])
-    assert.equal(evaluate(skillAfter).directDmgMultZone, 2.5)
-    const exported = JSON.parse((await io.dump()))
-    const exportedScheme = Object.values(exported.schemes).find(item => item.id === id)
-    assert.equal(exportedScheme.flowVariants.variants[0].rawJson, isolated.rawJson)
-    assert.equal(JSON.parse(isolated.rawJson).slots[0].prepared[0].skillGroupId, group.id)
-    assert.equal(exported.schemes[ordinaryId].slots[0].prepared[0].skillId, skill.id)
-    assert.equal(exported.skillGroups[0].members[0].skillId, skill.id)
-    assert.equal(exported.customSkills[0].multiplierMode, 'fixed')
-    assert.equal(Object.hasOwn(exported.customSkills[0], 'baseMultFactor'), false)
-
-    await io.storage.commitSchemeIdentityBatchV4({ customSkills: { put: [skill] } })
-    const replacement = (await io.load(candidate))
-    assert.deepEqual(replacement.errors, [])
-    assert.equal(replacement.added, 2)
-    assert.equal((await io.storage.readFullSnapshot()).customSkills[0].id, skill.id)
-    assert.ok((await io.storage.readCatalogSnapshot()).schemeList.some(row => row.name === name))
-  } finally {
-    for (const file of [catalogue, schemes, output]) if (existsSync(file)) unlinkSync(file)
-    rmdirSync(directory)
-  }
 })
 
 await check('K10 源修改后同一运行时热缓存只更新持续跟随事件', async () => {
@@ -844,7 +623,7 @@ await check('K10 源修改后同一运行时热缓存只更新持续跟随事件
   const teamSlots = actors.map(actor => testSlot(actor.id))
   const slots = [{
     prepared: [follower, snapshot].map(skill => ({
-      id: 'prepare-' + skill.id, skillId: skill.id, anomalyPowerAgentId: actors[1].id, triggerAgentId: actors[0].id,
+      id: 'prepare-' + skill.id, skillId: skill.id, skillSource: skill.source, anomalyPowerAgentId: actors[1].id, triggerAgentId: actors[0].id,
     })),
     flow: [follower, snapshot].map(skill => ({ id: 'hit-' + skill.id, preparedId: 'prepare-' + skill.id, count: 1 })),
   }]

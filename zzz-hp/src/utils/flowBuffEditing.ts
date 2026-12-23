@@ -5,7 +5,7 @@ import {
   type FlowBuffTableColumn, type FlowBuffTableRow, type FlowBuffCellState,
 } from '@/utils/flowBuffTable'
 
-export type FlowChange = 'on' | 'off' | 'inherit' | { key: 'stacksByEffectId'; value: number }
+export type FlowChange = 'on' | 'off' | 'inherit' | 'inheritStacks' | { key: 'stacksByEffectId'; value: number }
 export interface FlowBuffBoard {
   rows: FlowBuffTableRow[]
   columns: FlowBuffTableColumn[]
@@ -27,17 +27,21 @@ export function flowTuning(item?: CollectedEffect) {
   }
 }
 
-// 批量写回只换一次 slots 引用，沿用同块开关与灰格限制。
+/** 已开启且能确定层数的出招，才参与调层。 */
+export function editableFlowStacks(board: FlowBuffBoard, row: FlowBuffTableRow, effectId: string) {
+  if (!board.editable || board.states[row.key + '|' + effectId] !== 'on') return
+  return board.parameters(row, effectId)?.stacks
+}
+
 export function editFlowBuffRange(
   board: FlowBuffBoard, keys: string[], columnKey: string, action: FlowChange,
-): Map<string, FlowEntry> | null {
+): Map<string, FlowEntry> {
   const changed = new Map<string, FlowEntry>()
   const column = board.columns.find(c => c.key === columnKey)
   if (!board.editable || !column) return changed
   const tuning = flowTuning(board.effects.get(columnKey))
   if (typeof action === 'object' && (!tuning || action.key !== tuning.key ||
     !Number.isFinite(action.value) || action.value < 0 || action.value > tuning.max)) return changed
-  const members = board.effects.get(columnKey)?.blockEffectIds
   const selected = new Set(keys)
   for (const row of board.rows) {
     const state = board.states[row.key + '|' + columnKey]
@@ -45,16 +49,14 @@ export function editFlowBuffRange(
     const original = board.entries.get(row.entryId)
     if (!original) continue
     const entry = { ...original }
-    const applied = setFlowBuffEffectDisabled({
-      entry, effectId: columnKey, blockKey: column.blockKey,
-      siblingEffectIds: members?.includes(columnKey) ? members : undefined,
-      disabled: action === 'off',
-    })
-    if (!applied) return null
-    if (action === 'inherit' || typeof action === 'object') {
+    if (typeof action === 'object') {
+      if (editableFlowStacks(board, row, columnKey) == null) continue
+    } else if (action !== 'inheritStacks') {
+      setFlowBuffEffectDisabled({ entry, effectId: columnKey, disabled: action === 'off' })
+    }
+    if (action === 'inherit' || action === 'inheritStacks' || typeof action === 'object') {
       const current = entry.buffOverrides
       const next: FlowBuffOverride = {
-        disabledBlockIds: current?.disabledBlockIds ?? [],
         disabledEffectIds: current?.disabledEffectIds ?? [],
         stacksByEffectId: { ...current?.stacksByEffectId },
       }

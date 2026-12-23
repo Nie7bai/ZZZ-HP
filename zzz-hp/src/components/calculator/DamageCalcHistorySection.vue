@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import InfoTip from '@/components/common/InfoTip.vue'
 import SchemeTeamDetails from '@/components/calculator/SchemeTeamDetails.vue'
-import SchemeAffixUpgradeDialog from '@/components/calculator/SchemeAffixUpgradeDialog.vue'
+import { downloadOriginalArchive } from '@/utils/calculatorStorageMigration'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { AgentBuffDoc, DriveDiscBuffDoc, WengineBuffDoc } from '@/types/calculator'
 import { summarizeSchemeTeam } from '@/utils/schemeTeamSummary'
@@ -82,7 +82,8 @@ const props = defineProps<{
   /** 清空当前页面配置；等 IndexedDB 当前引用实际更新成功后才清空内存 */
   clearLoaded: () => Promise<SchemeSaveOutcome>
   /** 本机文件合并 / 覆盖：父页面统一协调草稿暂停、版本核对与目标方案恢复 */
-  importSchemePack: (request: { json: string; mode: 'replace' | 'merge' }) => Promise<SchemePackOutcome>
+  previewImport: (json:string, mode:'replace'|'merge') => Promise<import('@/utils/damageCalcHistory').SchemeImportPreview>
+  importSchemePack: (request: { json: string; mode: 'replace' | 'merge'; expected: ExpectedStorageVersions }) => Promise<SchemePackOutcome>
   /** 使用共用方案：父页面统一协调，数据层一次提交选中项与标记 */
   useSharedSchemePreset: (preset: SharedSchemeDoc) => Promise<SchemePackOutcome>
   /** 导入 / 共用方案冲突后按提示版本明确再次提交 */
@@ -100,13 +101,14 @@ const emit = defineEmits<{
 const importMode = ref<'replace' | 'merge'>('replace')
 /** 导出 / 导入 / 共用方案同一时段只跑一个，按钮真的开始后才置忙并防重复 */
 const packBusy = ref(false)
-const upgradingAffixes = ref(false)
-
-async function finishAffixUpgrade(count: number) {
-  upgradingAffixes.value = false
-  if (!count) return
-  const refreshed = await reloadCatalogSnapshot()
-  reportAction(`已另存 ${count} 份新版方案。` + (refreshed ? '请加载原目录中带「新配装」的副本。' : '请刷新目录查看。'))
+async function requestOriginalArchive() {
+  if (packBusy.value) return
+  packBusy.value = true
+  try {
+    await downloadOriginalArchive()
+  } catch (err) {
+    reportAction('无法取回旧档：' + String(err))
+  } finally { packBusy.value = false }
 }
 
 // ============ 2次确认锁 + 自定义弹窗（替代浏览器原生 confirm / prompt） ============
@@ -135,6 +137,7 @@ interface PendingConfirm {
   confirmText?: string
   cancelText?: string
   highlight?: string
+  importPreview?: boolean
   onConfirm: () => void
 }
 const pendingConfirm = ref<PendingConfirm | null>(null)
@@ -599,6 +602,7 @@ async function handleRetryPackConflict() {
 }
 
 function closeModal() {
+  cancelImportPreview()
   modalOpen.value = false
   searchQuery.value = ''
   formMessage.value = ''
@@ -1120,8 +1124,7 @@ function formatImportResult(result: DamageCalcHistoryImportResult): string {
     const renameHint = result.renamed ? `（其中改名 ${result.renamed}）` : ''
     return `已合并 ${result.added} 个方案${renameHint}；自建招式 +${result.customSkillCount}，技能组 +${result.customGroupCount}，招式换号 ${result.remappedSkills}${pendingHint}`
   }
-  const legacyHint = result.legacyPack ? '（旧文件不含自建招式，流程可能显示招式已删除）' : ''
-  return `已覆盖导入 ${result.added} 个方案、${result.customSkillCount} 条自建招式、${result.customGroupCount} 个技能组${legacyHint}${pendingHint}`
+  return `已覆盖导入 ${result.added} 个方案、${result.customSkillCount} 条自建招式、${result.customGroupCount} 个技能组${pendingHint}`
 }
 
 function describePackFailure(error: unknown): string {
@@ -1276,21 +1279,64 @@ function triggerMergeImport() {
   )
 }
 
+// 每次选文件都创建独立的读取器，直到预览返回前，只有当前读取器可以释放忙状态。
+let pendingImportReader: FileReader | null = null
+
+function cancelImportPreview() {
+  if (pendingConfirm.value?.importPreview) closeConfirm()
+  const reader = pendingImportReader
+  if (!reader) return
+  pendingImportReader = null
+  if (reader.readyState === FileReader.LOADING) reader.abort()
+  packBusy.value = false
+}
+
 function onFilePicked(event: Event) {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
-  if (!file) return
   const mode = importMode.value
+  input.value = ''
+  importMode.value = 'replace'
+  if (!file || !modalOpen.value) return
+  cancelImportPreview()
+  if (packBusy.value || pendingConfirm.value) return
   const reader = new FileReader()
-  reader.onload = () => {
+  pendingImportReader = reader
+  packBusy.value = true
+  reader.onerror = () => {
+    if (pendingImportReader !== reader) return
+    formMessage.value = file.name + '。' + (reader.error?.message || '文件读取失败')
+    cancelImportPreview()
+  }
+  reader.onload = async () => {
+    if (pendingImportReader !== reader) return
     const json = String(reader.result)
+    let preview
+    try {
+      preview = await props.previewImport(json, mode)
+      if (pendingImportReader !== reader || pendingConfirm.value) return
+      if (preview.errors.length) {
+        formMessage.value = file.name + '。' + preview.errors.join('；')
+        return
+      }
+    } catch (error) {
+      if (pendingImportReader === reader) formMessage.value = file.name + '。' + String(error)
+      return
+    } finally {
+      if (pendingImportReader === reader) {
+        pendingImportReader = null
+        packBusy.value = false
+      }
+    }
+    const {expected, notices} = preview
+    const details = notices.length ? '\n' + notices.join('\n') : ''
     const run = async () => {
       if (packBusy.value) return
       packBusy.value = true
       formMessage.value =
         mode === 'merge' ? '正在合并导入…' : '正在覆盖导入…'
       try {
-        const outcome = await props.importSchemePack({ json, mode })
+        const outcome = await props.importSchemePack({ json, mode, expected })
         applyPackOutcome(outcome, 'import')
       } finally {
         packBusy.value = false
@@ -1300,9 +1346,10 @@ function onFilePicked(event: Event) {
       confirmAlways(
         {
           title: '合并导入',
-          message: `即将把「${file.name}」合并进本机。不删除已有方案。重名方案会改成「原名-复制」。`,
+          message: `即将把「${file.name}」合并进本机。不删除已有方案。重名方案会改成「原名-复制」。${details}`,
           confirmText: '合并导入',
           highlight: file.name,
+          importPreview: true,
         },
         run,
       )
@@ -1310,18 +1357,17 @@ function onFilePicked(event: Event) {
       confirmAlways(
         {
           title: '用文件覆盖本机',
-          message: `即将用「${file.name}」替换本机全部方案、自建招式和自建技能组。此操作无法撤销。`,
+          message: `即将用「${file.name}」替换本机全部方案、自建招式和自建技能组。此操作无法撤销。${details}`,
           danger: true,
           confirmText: '覆盖导入',
           highlight: file.name,
+          importPreview: true,
         },
         run,
       )
     }
   }
   reader.readAsText(file)
-  input.value = ''
-  importMode.value = 'replace'
 }
 
 // ============ 过滤 / 排序 / 显示 ============
@@ -1343,7 +1389,7 @@ function dirStats(path: string) {
 
 // ============ 键盘 ============
 function onKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || upgradingAffixes.value) return
+  if (event.key !== 'Escape') return
   if (pendingConfirm.value) {
     closeConfirm()
     return
@@ -1380,6 +1426,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  cancelImportPreview()
   clearTimeout(noticeTimer)
   window.removeEventListener('keydown', onKeydown)
   document.body.style.overflow = ''
@@ -1549,7 +1596,7 @@ defineExpose({
           <ul>
             <li v-for="item in catalogSnapshot.quarantinedSchemes" :key="item.id">
               <span>
-                {{ item.name }} · {{ schemeQuarantineReasonLabel(item.reason) }}
+                {{ item.name }} · {{ item.detail || schemeQuarantineReasonLabel(item.reason) }}
                 （{{ item.source === 'import' ? '文件导入' : '本机存档' }}：{{ item.sourceKey }}）
               </span>
               <button type="button" @click="downloadQuarantinedScheme(item.id)">导出追溯</button>
@@ -1597,8 +1644,8 @@ defineExpose({
           <details ref="toolbarMenu" class="scheme-toolbar-menu">
             <summary class="save-btn">更多</summary>
             <div class="scheme-toolbar-menu-panel">
-              <button v-if="!manageMode" type="button" class="save-btn" :disabled="saving || !catalogSnapshot"
-                @click="toolbarMenu?.removeAttribute('open'); upgradingAffixes = true">转换旧配装</button>
+              <button v-if="!manageMode" type="button" class="save-btn" :disabled="saving"
+                @click="toolbarMenu?.removeAttribute('open'); requestOriginalArchive()">取回旧版原件</button>
               <template v-if="arcadeManaging">
                 <button type="button" class="save-btn" :disabled="packBusy || !selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); exportSelected()">导出所选</button>
                 <button type="button" class="save-btn batch-bdel" :disabled="!selectedItems.length" @click="toolbarMenu?.removeAttribute('open'); batchDelete()">删除所选</button>
@@ -1935,8 +1982,7 @@ defineExpose({
     </div>
   </Teleport>
 
-  <SchemeAffixUpgradeDialog v-if="upgradingAffixes" :agents="agents" :wengines="wengines"
-    :drive-discs="driveDiscs" @close="finishAffixUpgrade" />
+
 
   <!-- 顶栏与队伍卡片也可独立唤起确认，不需要打开方案库。 -->
   <Teleport to="body">

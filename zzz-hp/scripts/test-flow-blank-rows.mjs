@@ -39,7 +39,7 @@ const base = {
   selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel', panelState: {},
 }
 const plain = { id: 'flow-1', kind: 'editable', name: '旧流程', slots: [
-  { prepared: [{ id: 'p', skillId: 'skill' }], flow }, { prepared: [], flow: [] }, { prepared: [], flow: [] },
+  { prepared: [{ id: 'p', skillId: 'skill',skillSource:'custom' }], flow }, { prepared: [], flow: [] }, { prepared: [], flow: [] },
 ] }
 const blankRows = JSON.parse(JSON.stringify(notes.value))
 const annotated = { ...plain, id: 'flow-2', name: '有备注', blankRows }
@@ -48,7 +48,7 @@ const restored = splitSharedPreparation(normalizeFlowVariantArchive(archive))
 assert.deepEqual(flowArchiveForStorage(restored.archive, restored.prepared), archive)
 const invalid = { ...annotated, blankRows: [{ ...blankRows[0], id: 'a' }] }
 const mixed = normalizeFlowVariantArchive({ ...archive, variants: [plain, invalid] })
-assert.equal(mixed.activeId, plain.id)
+assert.equal(mixed.activeId, null)
 assert.equal(mixed.variants[1].kind, 'isolated')
 assert.deepEqual(JSON.parse(mixed.variants[1].rawJson), invalid)
 
@@ -64,6 +64,7 @@ await storage.saveWorkingDraftV4({ draft: updated, writeMode: 'slots-only',
   expectedDraftRevision: (await storage.readWorkingDraft()).revision })
 assert.deepEqual((await open('blank-draft').readWorkingDraft()).draft.flowVariants, updated.flowVariants)
 
+await storage.commitSchemeIdentityBatchV4({customSkills:{put:[{id:'skill', name:'普攻',source:'custom',damageType:'normal',multiplierMode:'fixed',baseMult:100}]}})
 await storage.createSchemeV4({ entry: { ...base, id: 's:/空白行', name: '空白行', order: 0, folder: '', flowVariants: archive } })
 const pack = await exportDamageCalcHistoryFromStorage({ storage })
 for (const mode of ['merge', 'replace']) {

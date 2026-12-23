@@ -6,10 +6,10 @@ import ArcadeLayer from './ArcadeLayer.vue'
 import CalculatorAvatar from './CalculatorAvatar.vue'
 import InfoTip from '@/components/common/InfoTip.vue'
 import NumberStepper from '@/components/common/NumberStepper.vue'
-import { flowTuning, type FlowBuffBoard, type FlowChange } from '@/utils/flowBuffEditing'
+import { editableFlowStacks, flowTuning, type FlowBuffBoard, type FlowChange } from '@/utils/flowBuffEditing'
 import { flowBuffColumnMatchesName, type FlowBuffTableColumn } from '@/utils/flowBuffTable'
 import { formatCalcDecimal } from '@/utils/calcNumberFormat'
-import { isEnvironmentBuffSourceKey } from '@/utils/panelBuffCalc'
+import { isEnvironmentBuffSourceKey } from '@/utils/buffEffect'
 
 const props = defineProps<{
   board: FlowBuffBoard
@@ -34,7 +34,8 @@ const scroller = ref<HTMLElement>()
 const width = ref(214)
 const range = shallowRef<{ anchor: number; to: number } | null>(null)
 const dialog = ref<'locked' | 'number' | 'column' | null>(null)
-const amount = ref(0)
+const initialAmount = ref<number>()
+const amount = ref<number>()
 const status = ref('')
 const groups = computed(() => {
   const out: { key: string; label: string; slot: number | null; span: number }[] = []
@@ -51,8 +52,20 @@ const start = computed(() => Math.min(range.value?.anchor ?? 0, range.value?.to 
 const end = computed(() => Math.max(range.value?.anchor ?? 0, range.value?.to ?? 0))
 const pad = (n: number) => String(n + 1).padStart(2, '0')
 const state = (i: number, j: number) => props.board.states[rows.value[i]!.key + '|' + columns.value[j]!.key] ?? 'na'
-const editable = computed(() => rows.value.filter((_, i) => state(i, currentColumn.value) !== 'na' &&
+const editable = computed(() => rows.value.filter((_, i) => props.board.editable && state(i, currentColumn.value) !== 'na' &&
   (!range.value || (i >= start.value && i <= end.value))))
+const adjustable = computed(() => {
+  const values = new Map<string, number>()
+  if (!tuning.value || !column.value) return values
+  for (const row of editable.value) {
+    const stacks = editableFlowStacks(props.board, row, column.value.key)
+    if (stacks != null) values.set(row.key, stacks)
+  }
+  return values
+})
+const missingStacks = computed(() => tuning.value &&
+  editable.value.some(row => props.board.states[row.key + '|' + column.value!.key] === 'on' &&
+    !adjustable.value.has(row.key)))
 const matches = computed(() => columns.value.filter(c => flowBuffColumnMatchesName(c, query.value)))
 const position = computed(() => matches.value.findIndex(c => c.key === column.value?.key) + 1)
 function heading(c: FlowBuffTableColumn) {
@@ -150,16 +163,25 @@ function adjustEdge(which: 'start' | 'end', event: Event) {
 }
 function apply(action: FlowChange) {
   if (!column.value || !editable.value.length) return
-  props.board.apply(editable.value.map(r => r.key), column.value.key, action)
+  const keys = typeof action === 'object' ? [...adjustable.value.keys()] : editable.value.map(r => r.key)
+  props.board.apply(keys, column.value.key, action)
   range.value = null
   dialog.value = null
 }
 function editNumber() {
-  const row = editable.value[0]
-  if (!row || !column.value || !tuning.value) return
-  const params = props.board.parameters(row, column.value.key)
-  amount.value = params?.stacks ?? 0
+  if (!adjustable.value.size) return
+  const values = new Set(adjustable.value.values())
+  initialAmount.value = values.size === 1 ? values.values().next().value : undefined
+  amount.value = initialAmount.value
   dialog.value = 'number'
+}
+function applyNumber() {
+  if (amount.value == null || amount.value === initialAmount.value) {
+    dialog.value = null
+    range.value = null
+    return
+  }
+  apply({ key: 'stacksByEffectId', value: amount.value })
 }
 function defaults() {
   const c = column.value
@@ -202,8 +224,7 @@ function hover(event: MouseEvent, j: number, i?: number) {
     const r = i == null ? null : rows.value[i]
     const lines = [...(c.details ?? [])]
     if (r && i != null) {
-      const value = props.board.cellText(r.key, c.key)
-      if (value) lines[0] = value
+      lines[0] = props.board.cellText(r.key, c.key) ?? '事件参数未确定'
       const note = props.board.cellNote(r.key, c.key)
       if (note) lines.push(note)
       if (state(i,j) === 'na') lines.unshift(lockReason(j))
@@ -365,12 +386,13 @@ function resize(e: PointerEvent) {
               <option v-for="(r,i) in rows" :key="r.key" :value="i">{{ pad(i) }}</option>
             </select>
           </template>
-          <small>可调 {{ editable.length }} 步</small>
+          <small v-if="tuning">可调层 {{ adjustable.size }} 步{{ missingStacks ? '，参数未确定的出招将跳过' : '' }}</small>
+          <small v-else>可调 {{ editable.length }} 步</small>
         </div>
         <div class="bt-actions">
           <button type="button" class="arc-btn" :disabled="!editable.length" @click="apply('inherit')">恢复继承</button>
           <button type="button" class="arc-btn" :disabled="!editable.length" @click="apply('off')">区间关闭</button>
-          <button v-if="tuning" type="button" class="arc-btn arc-primary" :disabled="!editable.length" @click="editNumber">设{{ tuning.label }}</button>
+          <button v-if="tuning" type="button" class="arc-btn arc-primary" :disabled="!adjustable.size" @click="editNumber">设{{ tuning.label }}</button>
         </div>
       </template>
       <template v-else>
@@ -390,25 +412,29 @@ function resize(e: PointerEvent) {
     <ArcadeLayer v-if="dialog && column" open kind="sheet" class="bt-settings" icon="buff"
       :title="dialog === 'locked' ? lock : dialog === 'number' ? '调整' + tuning?.label : '整条设置'" @close="dialog = null">
       <h4>{{ fullHeading(column) }}</h4>
+      <p v-if="dialog !== 'locked' && missingStacks">部分出招参数未确定，调层时将跳过。</p>
       <p v-for="(detail, i) in column.details?.flatMap(effectLines)" :key="i">{{ detail }}</p>
       <ArcadeBuffNote v-if="column.note && column.note.length > 80" :title="fullHeading(column)" :note="column.note" />
       <p v-else-if="column.note" class="bt-note">{{ column.note }}</p>
       <p v-if="dialog === 'locked'">{{ lock === '方案未启用' ? (isField ? '场地效果取决于当前目标和队伍条件。' : '先在方案默认中启用此项。') : '此步的参与角色不适用这项增益。' }}</p>
       <template v-if="dialog === 'number' && tuning">
         <label>{{ range ? pad(start) + ' 至 ' + pad(end) : '全流程' }} · {{ tuning.label }}
-          <NumberStepper v-model="amount" :min="0" :max="tuning.max" :step="tuning.step" :button-step="1" />
+          <NumberStepper v-if="initialAmount != null" :model-value="amount!" :min="0" :max="tuning.max"
+            :step="tuning.step" :button-step="1" @update:model-value="amount = $event" />
+          <input v-else type="number" min="0" :max="tuning.max" :step="tuning.step"
+            placeholder="层数不同，请输入" @input="amount = ($event.target as HTMLInputElement).valueAsNumber" />
         </label>
       </template>
       <div v-if="dialog === 'column'" class="bt-bulk">
         <button v-for="(label, action) in {on:'全部开启', off:'全部关闭', inherit:'恢复继承'}" :key="action"
           type="button" class="arc-btn" :disabled="!editable.length" @click="apply(action)">{{ label }}</button>
         <button type="button" class="arc-btn" :disabled="!editable.length" @click="toggleRange">选取区间</button>
-        <button v-if="tuning" type="button" class="arc-btn" :disabled="!editable.length" @click="editNumber">设{{ tuning.label }}</button>
+        <button v-if="tuning" type="button" class="arc-btn" :disabled="!adjustable.size" @click="editNumber">设{{ tuning.label }}</button>
       </div>
       <template #footer>
         <template v-if="dialog === 'number' && tuning">
           <button type="button" class="arc-btn" @click="dialog = null">取消</button>
-          <button type="button" class="arc-btn arc-primary" @click="apply({ key:tuning.key, value:amount })">应用</button>
+          <button type="button" class="arc-btn arc-primary" @click="applyNumber">应用</button>
         </template>
         <button v-else type="button" class="arc-btn" @click="defaults">{{ isField ? '查看场地' : column.groupKey === 'extra' ? '编辑额外增益' : '查看方案默认' }}</button>
       </template>

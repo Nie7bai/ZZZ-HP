@@ -9,7 +9,7 @@ import { pickEventDamage } from '../src/utils/damageEvent.ts'
 import { buildEventZoneDisplay } from '../src/utils/eventDamageSourceTips.ts'
 import { skillCalcZoneGroup } from '../src/utils/skillCalcZones.ts'
 import { createDefaultAffixDriveDiscMainStats } from '../src/types/calculatorPanel.ts'
-import { invalidateBuffCatalogCache } from '../src/utils/panelBuffCalc.ts'
+import { collectAllBuffEffects, invalidateBuffCatalogCache } from '../src/utils/panelBuffCalc.ts'
 import { makePanel, dummyBangboo, testAgent, testSlot, extraCard } from './_effectPipelineHarness.mjs'
 import { eventResultValues } from './_eventElementHarness.mjs'
 
@@ -172,8 +172,9 @@ check('分配的局内增益出现在公式数值和来源中', () => {
   assert.ok(JSON.stringify(modified.breakdown.sources).includes(gain.id))
 })
 check('行级禁用额外增益时，数字与完整来源同步排除', () => {
-  const row = { ...hits[0], buffOverride: { disabledBlockIds: ['extra-allocated-dmg'] } }
   const contextWithGain = withAffixLibraryExtraGains(context(), [gain])
+  const [item] = collectAllBuffEffects({ ...contextWithGain.panelContext, extraGains: contextWithGain.extraGains })
+  const row = { ...hits[0], buffOverride: { disabledEffectIds: [item.effect.id] } }
   const disabled = resolveSkillFlowCalculationDetail(contextWithGain, panel, row).evaluation
   const baseline = evaluateSkillFlowHit(context(), panel, hits[0])
   assert.equal(disabled.perHit, baseline.perHit)

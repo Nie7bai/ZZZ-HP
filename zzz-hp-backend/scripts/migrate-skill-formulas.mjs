@@ -4,13 +4,10 @@
  * 切换前停写并备份。目标连接必须显式指定，不加载 .env。
  */
 import fs from 'node:fs'
-import { collectSchemeRefs, skillReferenceSourceConflicts } from '../src/shared/skillFlowArchive.js'
-import { readSchemePresets } from '../src/services/schemePresets.js'
-import { inspectSchemeDefinitions, presetDefinitionIssue } from '../src/shared/schemeValidation.js'
 import mysql from 'mysql2/promise'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
-import { createLegacyFlowFormulaCheck, migrateSkillCatalogue } from '../src/shared/skillFormulaMigration.js'
+import { migrateSkillCatalogue } from '../src/shared/skillFormulaMigration.js'
 
 function convert(items, professions, location, report) {
   const result = migrateSkillCatalogue(items, professions)
@@ -65,47 +62,10 @@ export async function planSkillFormulas(db) {
   const [rows] = await db.query('SELECT id, agent_id agentId, damage_type damageType, clone_relation_mode cloneRelationMode, cloned_from_skill_id clonedFromSkillId FROM calculator_skills ORDER BY BINARY id')
   const skills = convert(rows, professions, 'calculator_skills', report)
   const [columns] = await db.query("SHOW COLUMNS FROM calculator_skills LIKE 'damage_type'")
-  const [tables] = await db.query("SELECT TABLE_NAME FROM information_schema.tables WHERE table_schema = DATABASE() AND TABLE_NAME = 'calculator_shared_scheme'")
-  const updates = []
-  if (tables.length) {
-    // 早期表可能只有 dependencies，读取已存在的列并只回写变化的字段。
-    const [shared] = await db.query('SELECT * FROM calculator_shared_scheme')
-    const dependencies = shared.map(row => typeof row.dependencies === 'string' ? JSON.parse(row.dependencies) : row.dependencies)
-    const payloads = shared.map(row => typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload)
-    const presets = await readSchemePresets(db, dependencies, payloads, { historical: true })
-    for (const [index, row] of shared.entries()) {
-      const deps = dependencies[index]
-      const payload = payloads[index]
-      const label = 'calculator_shared_scheme/' + row.id
-      const normalized = inspectSchemeDefinitions(deps, { allowUnnamedGroups: true })
-      const issue = normalized.issue || normalized.skillConflict || presetDefinitionIssue(normalized, presets)
-      if (issue) throw new Error(label + ' ' + issue)
-      const skills = normalized.customSkills ?? []
-      if (payload) {
-        const refs = collectSchemeRefs([payload], { usedOnly: true })
-        const [conflict] = skillReferenceSourceConflicts(refs, skills, presets.skills, { requireAvailable: true })
-        if (conflict) throw new Error(label + ' ' + conflict.reason)
-      }
-      if (!deps) continue
-      const next = convert(skills, professions, label, report)
-      if (normalized.customSkills !== deps.customSkills || normalized.skillGroups !== deps.skillGroups ||
-          next.some((item, i) => item !== skills[i])) {
-        assertSafeUpgradeNumbers(deps, label + '.dependencies')
-        assertSafeUpgradeNumbers(payload, label + '.payload')
-        const converted = new Map(next.flatMap((skill, i) =>
-          skills[i].damageType === 'direct' ? [[skill.id, skill.damageType]] : []))
-        const check = createLegacyFlowFormulaCheck({
-          customSkills: deps.customSkills, skillGroups: deps.skillGroups, converted, professions,
-        })
-        const checked = payload && check(payload, label)
-        const fields = { dependencies: JSON.stringify({ ...deps, customSkills: normalized.customSkills && next, skillGroups: normalized.skillGroups }) }
-        if (checked !== payload) fields.payload = JSON.stringify(checked)
-        updates.push({ id: row.id, fields })
-      }
-    }
-  }
+  const { preflightSharedSchemes } = await import('../src/services/sharedSchemeService.js')
+  const schemeNotices = await preflightSharedSchemes(db)
   const changeSkills = columns[0].Default !== 'normal' || skills.some((s, i) => s.damageType !== rows[i].damageType)
-  return { report, rows, skills, updates, changeSkills }
+  return { report, rows, skills, changeSkills, schemeNotices }
 }
 
 export async function writeSkillFormulas(db, target, { rows, skills }) {
@@ -117,13 +77,6 @@ export async function writeSkillFormulas(db, target, { rows, skills }) {
   }
   const [check] = await db.query('SELECT id,damage_type FROM ?? ORDER BY BINARY id', [target])
   if (check.length !== skills.length || check.some((x,i) => x.id !== skills[i].id || x.damage_type !== skills[i].damageType)) throw new Error('候选表核对失败')
-}
-
-export async function writeSharedFormulas(db, shared, { updates }) {
-  for (const { fields, id } of updates) {
-    const [result] = await db.query('UPDATE ?? SET ?, updated_at=updated_at WHERE id=?', [shared, fields, id])
-    if (result.affectedRows !== 1) throw new Error('共用方案迁移失败：' + id)
-  }
 }
 
 export function databaseOptions(name) {
@@ -149,14 +102,9 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     try {
       const plan = await planSkillFormulas(db)
       report = plan.report
-      if (values['offline-write'] && (plan.changeSkills || plan.updates.length)) {
+      if (values['offline-write'] && plan.changeSkills) {
         await writeSkillFormulas(db, await stageUpgradeTable(db, 'calculator_skills'), plan)
-        let rename = 'RENAME TABLE calculator_skills TO calculator_skills_t40_before, calculator_skills_t40_next TO calculator_skills'
-        if (plan.updates.length) {
-          await writeSharedFormulas(db, await stageUpgradeTable(db, 'calculator_shared_scheme'), plan)
-          rename += ', calculator_shared_scheme TO calculator_shared_scheme_t40_before, calculator_shared_scheme_t40_next TO calculator_shared_scheme'
-        }
-        await db.query(rename)
+        await db.query('RENAME TABLE calculator_skills TO calculator_skills_t40_before, calculator_skills_t40_next TO calculator_skills')
       }
     } finally { await db.end() }
   } else throw new Error('请明确选择 --file 或 --database')

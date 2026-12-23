@@ -9,7 +9,7 @@ import { resolveEventElement, resolveFlow, resolveSkillPreviews, buildGenericPan
 import { normalizeStoredFlows } from '../src/utils/skillFlowVariants.ts'
 import { resolveEventBuffPreviewInputs, buildEventPanelContext, withAffixLibraryExtraGains } from '../src/utils/optimalAffixAlloc.ts'
 import { resolveSkillFlowPanelSource } from '../src/utils/skillFlowPanelSource.ts'
-import { computeFinalPanel, blockKeyOfCollected } from '../src/utils/panelBuffCalc.ts'
+import { computeFinalPanel } from '../src/utils/panelBuffCalc.ts'
 import { makePanel, testAgent } from './_effectPipelineHarness.mjs'
 import { evaluateAffixCounts, clearAffixEvalCache } from '../src/utils/optimalAffixAlloc.ts'
 import { AFFIX_VALUE_PER_COUNT } from '../src/utils/affixPanelCalc.ts'
@@ -92,7 +92,7 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
     id: 'row-' + i, preparedId: 'p' + i, count: 1, staggerPhase: 'normal', critMode: 'expected', elementOverride, editorGroupId: 'g',
   }))
   const options = { teamSlots: f.teamSlots, slots: [{
-    prepared: flow.map(row => ({ id: row.preparedId, skillId: f.skill.id })), flow,
+    prepared: flow.map(row => ({ id: row.preparedId, skillId: f.skill.id, skillSource: f.skill.source })), flow,
   }], findSkill: () => f.skill }
   check('E3 group/member own values', resolveFlow(options).hits.map(hit => hit.elementOverride), ['火', '冰'])
   delete flow[1].elementOverride
@@ -106,7 +106,7 @@ for (const mode of ['ordinary', 'extra-slot', 'extra-team']) {
     for (const member of [true, false]) {
       const flow = [member ? null : value, member ? value : null].map((elementOverride, i) =>
         ({ id: 'e' + i, preparedId: 'p', count: 1, editorGroupId: 'g', elementOverride }))
-      const slots = [{ prepared: [{ id: 'p', skillId: 'x' }], flow }]
+      const slots = [{ prepared: [{ id: 'p', skillId: 'x', skillSource: 'custom' }], flow }]
       const result = normalizeStoredFlows({ slots })
       if (value === null) {
         check('E7 automatic grouped rows', result.slots[0].flow.map(row => Object.hasOwn(row, 'elementOverride')), [false, false])
@@ -129,7 +129,8 @@ for (const mode of ['ordinary', 'extra-slot']) for (const damageType of ['normal
   const fixed = f.items.find(item => item.effect.id.endsWith('fixed'))
   const convert = f.items.find(item => item.effect.id.endsWith('convert'))
   const a = f.hits[0], b = f.hits[1]
-  for (const override of [{ disabledEffectIds: [fixed.effect.id] }, { disabledBlockIds: [blockKeyOfCollected(fixed)] }]) {
+  {
+    const override = { disabledEffectIds: [fixed.effect.id] }
     const hit = { ...a, buffOverride: override }
     const preview = resolveEventBuffPreviewInputs(f.context, null, hit, 0)
     check(`E5 ${mode} ${damageType} ${Object.keys(override)[0]} contribution`, preview.effectAmounts[convert.effect.id], 100)
@@ -236,7 +237,7 @@ check('E6 luminous keeps existing filter semantics', effectMatchesElement(create
     convert: { from: 'atk', panelSource: 'manual', defaultBase: 1000, ratioPercent: 10, initialBase: 0, cap: null } })
   const f = eventFixture({ damageType: 'radiance', effects: [effect],
     agents: [testAgent('owner', { element: '流明', name: '蕾米埃尔' }), testAgent('power', { element: '冰' })],
-    prepared: [{ id: 'prepared', skillId: 'event-skill', anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }],
+    prepared: [{ id: 'prepared', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'owner', triggerAgentId: 'owner' }],
     panels: { owner: makePanel({ atk: 1000, mastery: 100, radianceMult: 360, mutationCoeff: 100 }), power: makePanel({ atk: 2000 }) },
   })
   const eid = f.items.find(item => item.effect.id.endsWith('self-atk')).effect.id
@@ -273,13 +274,13 @@ check('E6 luminous keeps existing filter semantics', effectMatchesElement(create
   check('E3 clearing the first row removes its override', Object.hasOwn(entry, 'elementOverride'), false)
   check('E3 both members use auto and outside keeps ice', evaluatedElements(), ['电', '电', '冰'])
 }
-for (const mode of ['ordinary', 'extra-slot']) for (const disabledBy of ['both-effect', 'both-block', 'single-effect', 'single-block']) {
+for (const mode of ['ordinary', 'extra-slot']) for (const disabledBy of ['both-effect', 'single-effect']) {
   const f = r5Fixture(mode)
   const fixed = f.items.find(item => item.effect.id.endsWith('fixed'))
-  const own = disabledBy.endsWith('effect') ? { disabledEffectIds: [fixed.effect.id] } : { disabledBlockIds: [blockKeyOfCollected(fixed)] }
+  const own = { disabledEffectIds: [fixed.effect.id] }
   const flow = [0, 1].map(index => ({ id: 'row-' + index, preparedId: 'gp', count: 1, staggerPhase: 'stagger', editorGroupId: 'g',
     buffOverrides: disabledBy.startsWith('both') || index === 0 ? own : null }))
-  const hits = resolveFlow({ teamSlots: f.teamSlots, slots: [{ prepared: [{ id: 'gp', skillId: f.skill.id, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }], flow }],
+  const hits = resolveFlow({ teamSlots: f.teamSlots, slots: [{ prepared: [{ id: 'gp', skillId: f.skill.id, skillSource: f.skill.source, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }], flow }],
     findSkill: () => f.skill }).hits
   check('E5 two ordinary rows', hits.length, 2)
   for (const [index, hit] of hits.entries()) {
@@ -363,7 +364,7 @@ for (const mode of ['ordinary', 'extra-team']) {
   const effect = createEmptyBuffEffect({ id: 'event-mutation', stat: 'mutationCoeff', value: 100, applyTarget: 'team', elementFilter: ['电'], enabledDefault: true })
   const f = eventFixture({ mode, damageType: 'radiance', effects: [effect],
     agents: [testAgent('owner', { element: '流明', name: '蕾米埃尔' }), testAgent('power', { element: '电' })],
-    prepared: [{ id: 'prepared', skillId: 'event-skill', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }],
+    prepared: [{ id: 'prepared', skillId: 'event-skill', skillSource: 'custom', anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }],
     panels: { owner: makePanel({ atk: 1000, radianceMult: 360 }), power: makePanel({ atk: 2000, mastery: 100 }) },
   })
   const hit = f.hits[0], eid = f.items.find(item => item.effect.id.endsWith('event-mutation')).effect.id

@@ -69,7 +69,6 @@ export function collectAffixTwoPieceMods(
   driveDiscs: DriveDiscBuffDoc[],
   selection: AffixDriveDiscSelection,
   element?: string,
-  legacyTotals = false,
 ): BuffStatModifiers {
   let total = createEmptyBuffStatModifiers()
 
@@ -77,7 +76,7 @@ export function collectAffixTwoPieceMods(
     const disc = driveDiscs.find(item => item.id === id)
     if (!disc) continue
     const mods = normalizeTwoPieceMods(disc.twoPieceMods)
-    if (!legacyTotals) mods.dmgBonus = pairDamageBonus(disc, element)
+    mods.dmgBonus = pairDamageBonus(disc, element)
     total = mergeBuffStatModifiers(total, mods)
   }
   return total
@@ -222,11 +221,10 @@ export type AffixExternalFixedParts = {
 
 export function buildAffixExternalFixedParts(
   input: Omit<AffixPanelCalcInput, 'affixCounts'>,
-  legacyTotals = false,
 ): AffixExternalFixedParts {
   const agentBase = input.agentBase ?? createEmptyAgentBasePanel()
   const wengineAdvanced = input.wengineAdvanced ?? createEmptyWengineAdvancedStats()
-  const twoPieceMods = collectAffixTwoPieceMods(input.driveDiscs, input.driveDiscSelection, input.mainAgentElement, legacyTotals)
+  const twoPieceMods = collectAffixTwoPieceMods(input.driveDiscs, input.driveDiscSelection, input.mainAgentElement)
   const build = input.driveDiscSelection.discBuild
   const individual = build?.individual ? sumDiscs(build.pieces, input.driveDiscMainStats) : null
   const sub = individual?.subs ?? createEmptyAffixCounts()
@@ -399,38 +397,12 @@ export function computeExternalPanelFromAffixes(input: AffixPanelCalcInput): Pan
   return applyAffixCountsToFixedParts(buildAffixExternalFixedParts(fixedInput), affixCounts)
 }
 
-// 旧方案把各套装增伤全部写进局外面板。必须用原始输入重放旧精度和现行精度，逐字段核对。
-function legacyAffixPanelMatch(input: AffixPanelCalcInput, saved: PanelStats) {
-  const legacy = buildAffixExternalFixedParts(input, true)
-  // 旧版保存的是盘的主属性贡献，不是当前角色的总冲击力。
-  const build = input.driveDiscSelection.discBuild
-  const oldImpact = build?.individual ? sumDiscs(build.pieces, input.driveDiscMainStats).stats.impact
-    : collectAffixDriveDiscMainStatContribution(input.driveDiscMainStats).impact
-  for (const round of [roundCalc, (value: number) => roundCalc(value, 2)]) {
-    const projected = projectAffixPanel(legacy, input.affixCounts, AFFIX_VALUE_PER_COUNT, round)
-    if (!firstPanelDifference(projected, saved)) return 'complete'
-    // 只有能按这一版配装还原的历史字段才参与核对。保留旧值，仅修正套装增伤。
-    if (sameCalcValue(round(oldImpact), saved.impact)) projected.impact = saved.impact
-    if (legacy.anomalyControl != null && sameCalcValue(round(legacy.anomalyControl), saved.anomalyControl)) {
-      projected.anomalyControl = saved.anomalyControl
-    }
-    if (!firstPanelDifference(projected, saved)) return 'set-bonus-only'
-  }
-  return null
-}
-
-export function matchesLegacyAffixPanel(input: AffixPanelCalcInput, saved: PanelStats): boolean {
-  return legacyAffixPanelMatch(input, saved) === 'complete'
-}
-
-/** 增伤只取决于角色、套装和主属性。无法整盘还原时只校正可确认的旧套装增伤。 */
-function restoreLegacySetBonus(config: AffixPanelCalcInput, saved: PanelStats): PanelStats {
-  const current = roundCalc(buildAffixExternalFixedParts(config).dmgBonus)
-  if (sameCalcValue(saved.dmgBonus, current)) return saved
-  const old = buildAffixExternalFixedParts(config, true).dmgBonus
-  if (sameCalcValue(old, current)) return saved
-  return sameCalcValue(saved.dmgBonus, roundCalc(old)) || sameCalcValue(saved.dmgBonus, roundCalc(old, 2))
-    ? { ...saved, dmgBonus: current } : saved
+/** 仅接受同一配装的整份面板按原数直接舍入两位，避免从四位结果再次舍入。 */
+export function matchesRoundedAffixPanel(input: AffixPanelCalcInput, saved: PanelStats): boolean {
+  const rounded = projectAffixPanel(
+    buildAffixExternalFixedParts(input), input.affixCounts, AFFIX_VALUE_PER_COUNT, value => roundCalc(value, 2),
+  )
+  return !firstPanelDifference(rounded, saved)
 }
 
 /** 未装备与引用了不存在的装备必须分开处理。 */
@@ -452,16 +424,11 @@ export function restoreAffixPanelPrecision(input: TeamSlotPanelInput, saved: Pan
   if (!agents.some(a => a.id === slot.agentId) || !hasAvailableAffixEquipment(slot, wengines, driveDiscs)) return saved
   const config = teamSlotAffixInput(input)
   const counts = overrideAffix.affixCounts && normalizeBlankAffixCounts(overrideAffix.affixCounts)
-  if (!hasCompleteAffixCounts(counts)) return restoreLegacySetBonus(config, saved)
+  if (!hasCompleteAffixCounts(counts)) return saved
   config.affixCounts = counts
   const current = computeExternalPanelFromAffixes(config)
   if (!firstPanelDifference(current, saved)) return saved
-  const match = legacyAffixPanelMatch(config, saved)
-  if (match === 'complete') return current
-  if (match === 'set-bonus-only' && !sameCalcValue(current.dmgBonus, saved.dmgBonus)) {
-    return { ...saved, dmgBonus: current.dmgBonus }
-  }
-  return saved
+  return matchesRoundedAffixPanel(config, saved) ? current : saved
 }
 
 /** 百分比词条折算所用的基础值：角色基础 + 音擎基础，不含任何词条。 */

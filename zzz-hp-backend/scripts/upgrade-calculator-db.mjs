@@ -9,11 +9,10 @@ import { readTables, saveBackup, schemaPlan } from './db-sync/synchronize.mjs'
 import { checkLegacyZones, legacyZoneTables } from './migrate-damage-zone-config.mjs'
 import {
   assertCanReplaceTable, assertSafeUpgradeNumbers, databaseOptions, planSkillFormulas, stageUpgradeTable,
-  writeSharedFormulas, writeSkillFormulas,
+  writeSkillFormulas,
 } from './migrate-skill-formulas.mjs'
 
 const skillTable = 'calculator_skills'
-const sharedTable = 'calculator_shared_scheme'
 
 async function preflight(db, database, catalog) {
   const [[identity]] = await db.query('SELECT DATABASE() AS name, @@port AS port, @@server_uuid AS server')
@@ -26,7 +25,6 @@ async function preflight(db, database, catalog) {
   const columns = plan.filter(step => present.has(step.name))
   const replace = new Set(columns.map(step => step.name))
   if (formulas.changeSkills) replace.add(skillTable)
-  if (formulas.updates.length) replace.add(sharedTable)
   const affected = [...replace, ...zones]
   const tables = await readTables(db, present)
   const differences = {}
@@ -52,7 +50,7 @@ async function preflight(db, database, catalog) {
   const summary = {
     database: identity, pending: affected, columns: columns.map(step => step.reason),
     skills: formulas.skills.length, converted: formulas.report.filter(r => r.before !== r.after).length,
-    sharedSchemes: formulas.updates.length, differences,
+    differences, schemeNotices: formulas.schemeNotices,
   }
   return { summary, columns, replace, formulas, backup: { database: identity, structures, tables } }
 }
@@ -89,7 +87,6 @@ export async function upgradeCalculatorDatabase(db, { database, apply, backup, o
       await db.query(step.sql, [target, ...step.args.slice(1)])
     }
     if (table === skillTable) await writeSkillFormulas(db, target, plan.formulas)
-    if (table === sharedTable) await writeSharedFormulas(db, target, plan.formulas)
     const [[{ total }]] = await db.query('SELECT COUNT(*) AS total FROM ??', [target])
     if (Number(total) !== plan.backup.tables[table].length) throw Error(table + ' 候选表行数不符')
   }

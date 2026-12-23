@@ -154,7 +154,7 @@ check('K3 四种等级下，采集、自建和克隆招式都按本次事件的�
   const zeroGrowth = { ...a, id: 'zero-growth', damagePercentageGrowth: 0 }
   const skills = [a, manual, copy, fixed, zeroGrowth]
   store.presetSkills = skills
-  const prepared = skills.map(skill => ({ id: 'prepare-' + skill.id, skillId: skill.id }))
+  const prepared = skills.map(skill => ({ id: 'prepare-' + skill.id, skillId: skill.id, skillSource: skill.source }))
   const flow = prepared.map(prep => ({ id: 'flow-' + prep.skillId, preparedId: prep.id, count: 1, staggerPhase: 'normal' }))
   for (const [level, rank, expected] of [[1, 0, 200], [12, 0, 310], [14, 3, 330], [16, 5, 350]]) {
     const teamSlots = [testSlot(owner, rank)]

@@ -4,7 +4,9 @@ import assert from 'node:assert/strict'
 import {
   createDefaultAffixDriveDiscMainStats, createEmptyAffixDriveDiscMainStats, createEmptyAffixCounts, normalizeAffixDriveDiscMainStats,
 } from '../src/types/calculatorPanel.ts'
-import { decodeLegacySchemeStore } from '../src/utils/damageCalcHistory.ts'
+import { IDBFactory } from 'fake-indexeddb'
+import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import { buildDamageCalcHistoryPack, importDamageCalcHistoryIntoStorage } from '../src/utils/damageCalcHistory.ts'
 import { bindVueFunctions } from './_vueSetupHarness.mjs'
 import { restoreFifthElement } from '../src/utils/driveDiscBuild.ts'
 import { createGameAffixLibraryEntries } from '../src/utils/gameAffixRules.ts'
@@ -192,28 +194,38 @@ const { applySlotPanels } = bindVueFunctions(
   },
 )
 const { slot4MainStat, slot5MainStat } = mains
-const legacyPanels = {
+const slotPanels = {
   owner: { ...inputs.panelSources.owner, affixDriveDiscMainStats: { slot4MainStat, slot5MainStat } },
   other: { ...inputs.panelSources.owner, affixDriveDiscMainStats: { ...mains } },
+  power: { ...inputs.panelSources.owner, affixDriveDiscMainStats: { slot5MainStat } },
 }
-const originalLegacyPanels = JSON.stringify(legacyPanels)
-const legacy = decodeLegacySchemeStore(JSON.stringify([{
-  name: '空位', id: 'test', savedAt: 1, panelState: {}, slotPanels: legacyPanels,
-  teamSlots: [{ agentId: 'owner' }, { agentId: 'old', affixDriveDiscMainStats: { slot5MainStat } }],
-}]), null)
-const decoded = Object.values(legacy.store.schemes)[0]
-assert.equal(decoded.slotPanels.owner.affixDriveDiscMainStats.slot6MainStat, '')
-assert.deepEqual(decoded.slotPanels.old.affixDriveDiscMainStats, { ...createEmptyAffixDriveDiscMainStats(), slot5MainStat })
-applySlotPanels(legacyPanels)
+const entry = {
+  name: '空位', id: 'test', savedAt: 1, panelState: {}, slotPanels,
+  teamSlots: gear.context.teamSlots, slots: gear.flows[0].slots,
+}
+const pack = buildDamageCalcHistoryPack({
+  store: { schemes: { [entry.id]: entry }, dirs: {} }, currentSchemeId: entry.id,
+  customSkills: Object.values(gear.skills), customGroups: [],
+})
+const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: 'partial-mains' })
+const imported = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), { storage, mode: 'merge' })
+assert.deepEqual(imported.errors, [])
+assert.equal(imported.added, 1)
+storage.close()
+const decoded = Object.values((await storage.readFullSnapshot()).store.schemes)[0]
+storage.close()
+const originalPanels = JSON.stringify(decoded.slotPanels)
+applySlotPanels(decoded.slotPanels)
 assert.equal(restoredPanels.owner.affixDriveDiscMainStats.slot6MainStat, '', 'restore must not invent an equipped main')
 assert.deepEqual(JSON.parse(JSON.stringify(restoredPanels.other.affixDriveDiscMainStats)), mains)
-assert.equal(JSON.stringify(legacyPanels), originalLegacyPanels, 'restoring the scheme does not mutate its stored source')
+assert.deepEqual(JSON.parse(JSON.stringify(restoredPanels.power.affixDriveDiscMainStats)), { ...createEmptyAffixDriveDiscMainStats(), slot5MainStat })
+assert.equal(JSON.stringify(decoded.slotPanels), originalPanels, 'restoring the scheme does not mutate its stored source')
 await assert.rejects(optimizeDamageComparisonRow({ ...inputs, panelSources: restoredPanels }, 0, row(), af, {
   signal: new AbortController().signal,
 }), /缺少当前生效的词条导入面板/)
 for (const [key, value, slot] of [
   ['slot4MainStat', 'energyRegen', 4], ['slot5MainStat', 'anomalyControl', 5], ['slot6MainStat', 'critRate', 6],
-  ['slot6MainStat', 'unknown-legacy-stat', 6],
+  ['slot6MainStat', 'unknown-stat', 6],
 ]) {
   const invalid = { ...inputs, panelSources: { owner: {
     ...inputs.panelSources.owner, affixDriveDiscMainStats: { ...mains, [key]: value },

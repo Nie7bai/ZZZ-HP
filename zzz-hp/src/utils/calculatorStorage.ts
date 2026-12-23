@@ -1,3 +1,6 @@
+import { buildSkillDirectory, inspectSchemeFlows } from '@shared/skillFlowArchive.js'
+import { retiredExecutionField, selectionStructureIssue, INCOMPATIBLE_SCHEME } from '@shared/schemeValidation.js'
+import { SCHEME_PACK_VERSION, schemeVersionIssue } from '@shared/schemeValidation.js'
 import { requireSkillDamageType } from '@shared/skillDefinition.js'
 import { allEditableSchemeSlots, inspectStoredFlows, normalizeStoredFlows } from './skillFlowVariants'
 /**
@@ -35,8 +38,8 @@ import {
 
 /** 可读的数据库结构：对象仓库与主键。命名属于 Spec 的可裁量区。 */
 export const CALCULATOR_STORAGE_SCHEMA = {
-  databaseName: 'zzz-hp-calculator-storage',
-  version: 7,
+  databaseName: 'zzz-hp-calculator-schemes-v' + SCHEME_PACK_VERSION,
+  version: 1,
   stores: {
     /** 方案正文，按业务 ID 存整条 `DamageCalcHistoryEntry` */
     schemes: { keyPath: 'id' },
@@ -62,7 +65,7 @@ const ALL_STORAGE_STORES = Object.keys(CALCULATOR_STORAGE_SCHEMA.stores) as Stor
 
 const META_STORE_REVISION = 'storeRevision'
 const META_CURRENT_SCHEME_ID = 'currentSchemeId'
-const META_MIGRATION = 'migration'
+const META_SKILL_CATALOG = 'independentSkillsImported'
 const META_CUSTOM_CATALOG_REVISION = 'customCatalogRevision'
 
 const DRAFT_BODY_PART = 'body'
@@ -143,7 +146,7 @@ export interface SchemeListEntry {
 
 /** 目录节点记录 */
 export type { CalculatorStorageDirectoryRecord } from './calculatorDirectory'
-import { ROOT, migrationOrders, readTree, refreshTree, decodeBody, decodeList, encodeBody, encodeList,
+import { ROOT, newRoot, readTree, refreshTree, decodeBody, decodeList, encodeBody, encodeList,
   type Location, type StoredBody, type StoredList, type CalculatorStorageDirectoryRecord, type DirectoryTree } from './calculatorDirectory'
 
 /** 方案正文记录（版本随正文一起落盘，读取单份即可拿到） */
@@ -190,12 +193,6 @@ interface CurrentSchemeIdRecord {
   value: string | null
 }
 
-interface MigrationRecord {
-  key: typeof META_MIGRATION
-  completed: boolean
-  completedAt: number | null
-}
-
 /** 读版本接口返回的完整版本视图 */
 export interface CalculatorStorageVersions {
   storeRevision: number
@@ -206,6 +203,7 @@ export interface CalculatorStorageVersions {
 
 /** 普通保存可选带的预期版本（只用到的字段才会被检查） */
 export interface ExpectedStorageVersions {
+  presetSnapshot?: string
   basis?: CalculatorCatalogSnapshot
   destination?: CalculatorCatalogSnapshot
   locations?: Array<{ kind: 'folder' | 'scheme'; id: string; name: string; parentId: string | null; locationRevision: number }>
@@ -263,6 +261,7 @@ export interface RestoreSnapshot {
 
 /** 一致的全量快照：导入、导出、人工恢复共用 */
 export interface CalculatorStorageSnapshot {
+  customCatalogRevision: number
   store: SchemeStore
   schemeList: SchemeListEntry[]
   directories: Record<string, SchemeFolderMeta>
@@ -272,7 +271,6 @@ export interface CalculatorStorageSnapshot {
   customSkills: Skill[]
   customGroups: SkillGroup[]
   storeRevision: number
-  migrationCompleted: boolean
 }
 
 /** 草稿落盘范围：full = 主体 + slots；slots-only = 只写 slots 与保存元数据；body-only = 只写主体 */
@@ -291,26 +289,6 @@ export interface CalculatorStorageChanges {
   quarantine?: SchemeQuarantineRecord[]
   customSkills?: { put?: Skill[]; delete?: string[] }
   customGroups?: { put?: SkillGroup[]; delete?: string[] }
-}
-
-export interface CalculatorStorageMigrationData {
-  store: SchemeStore
-  quarantine?: SchemeQuarantineRecord[]
-  draft?: DamageCalcWorkingDraft | null
-  loadedSchemeId?: string | null
-  customSkills?: Skill[]
-  customGroups?: SkillGroup[]
-}
-
-export interface InitializeMigrationInput {
-  data: CalculatorStorageMigrationData
-  /** 登记完成标记前的同步复核；抛错即中止整个事务 */
-  verifyLegacySnapshot?: () => void
-}
-
-export interface InitializeMigrationResult {
-  initialized: boolean
-  alreadyCompleted: boolean
 }
 
 export interface CalculatorStorageOptions {
@@ -409,6 +387,8 @@ function assembleDraft(
     if (slotsRecord.flowVariants !== undefined) draft.flowVariants = slotsRecord.flowVariants
     else draft.slots = slotsRecord.slots
   }
+  const issue = selectionStructureIssue(draft)
+  if (issue) throw new Error(issue)
   return inspectStoredFlows(draft)
 }
 
@@ -441,12 +421,6 @@ async function readCurrentSchemeId(tx: IDBTransaction): Promise<string | null> {
     tx.objectStore('meta').get(META_CURRENT_SCHEME_ID),
   )) as CurrentSchemeIdRecord | undefined
   return record?.value ?? null
-}
-
-async function readMigrationRecord(tx: IDBTransaction): Promise<MigrationRecord | undefined> {
-  return (await requestToPromise(tx.objectStore('meta').get(META_MIGRATION))) as
-    | MigrationRecord
-    | undefined
 }
 
 async function readStoredBody(tx: IDBTransaction, id: string, tree?: DirectoryTree): Promise<StoredSchemeRecord | undefined> {
@@ -582,6 +556,10 @@ function writeDraftRecords(
   const snapshot = draft.panelState == null && previousDraft?.panelState != null
     ? { ...draft, panelState: previousDraft.panelState }
     : draft
+  const issue = selectionStructureIssue(writeMode === 'slots-only'
+    ? { slots: snapshot.slots, flowVariants: snapshot.flowVariants }
+    : snapshot)
+  if (issue) throw new Error(issue)
   const { body, savedAt, slotsPresent, slots, flowVariants } = splitDraft(normalizeStoredFlows(snapshot))
   const store = tx.objectStore('draft')
   if (writeMode !== 'slots-only') {
@@ -604,32 +582,6 @@ function clearDraftRecords(tx: IDBTransaction, revision: number): void {
   store.delete(DRAFT_BODY_PART)
   store.delete(DRAFT_SLOTS_PART)
   store.put({ part: DRAFT_META_PART, savedAt: Date.now(), revision } satisfies DraftMetaRecord)
-}
-/**
- * 未登记迁移标记的 v4 是否已有任何业务内容（目录根记录不算）。
- * 首次启动写入前用它守住「不清库、不覆盖已有数据」的边界。
- */
-async function hasExistingV4Content(tx: IDBTransaction): Promise<boolean> {
-  const [
-    schemeKeys,
-    listKeys,
-    draftKeys,
-    skillKeys,
-    groupKeys,
-    quarantineKeys,
-    directoryKeys,
-  ] = await Promise.all([
-    requestToPromise(tx.objectStore('schemes').getAllKeys()),
-    requestToPromise(tx.objectStore('schemeList').getAllKeys()),
-    requestToPromise(tx.objectStore('draft').getAllKeys()),
-    requestToPromise(tx.objectStore('customSkills').getAllKeys()),
-    requestToPromise(tx.objectStore('customGroups').getAllKeys()),
-    requestToPromise(tx.objectStore('schemeQuarantine').getAllKeys()),
-    requestToPromise(tx.objectStore('directories').getAllKeys()),
-  ])
-  return schemeKeys.length > 0 || listKeys.length > 0 || draftKeys.length > 0
-    || skillKeys.length > 0 || groupKeys.length > 0 || quarantineKeys.length > 0
-    || directoryKeys.some((key) => key !== ROOT)
 }
 function putQuarantine(tx: IDBTransaction, record: SchemeQuarantineRecord): void {
   tx.objectStore('schemeQuarantine').add(record)
@@ -707,12 +659,6 @@ export class CalculatorV4WriteRejectedError extends Error {
 /**
  * 未登记迁移完成标记的 v4 库已有内容：不清库、也不用旧键覆盖，交由调用方可见地失败并保留。
  */
-export class CalculatorV4InitializationConflictError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'CalculatorV4InitializationConflictError'
-  }
-}
 type SchemeIdentityModule = typeof import('./calculatorSchemeIdentityMigration')
 let schemeIdentityModulePromise: Promise<SchemeIdentityModule> | null = null
 
@@ -1242,6 +1188,7 @@ export interface CalculatorV4BatchDirectoryDeleteInput {
  * 目录、草稿、自建招式/组与隔离记录与方案同一事务提交；只写显式提供的操作。
  */
 export interface CalculatorV4BatchCommitInput {
+  presetSkills?: Skill[]
   createSchemes?: CalculatorV4BatchCreateSchemeInput[]
   updateSchemes?: CalculatorV4BatchUpdateSchemeInput[]
   deleteSchemes?: CalculatorV4BatchDeleteSchemeInput[]
@@ -1665,6 +1612,52 @@ function commitV4IdentityBatchInTransaction(
  * 调用方可修正环境后重试（下一次调用会重新尝试打开）。
  */
 export class CalculatorStorage {
+  private liveCatalog?: () => { ready: boolean; presetSkills: Skill[]; customRevision: number }
+
+  attachSkillCatalog(read: NonNullable<CalculatorStorage['liveCatalog']>) {
+    this.liveCatalog = read
+    return () => {
+      if (this.liveCatalog === read) this.liveCatalog = undefined
+    }
+  }
+
+  private checkedCatalog(customRevision: number) {
+    const catalog = this.liveCatalog?.()
+    if (catalog && !catalog.ready) throw new Error('招式目录尚未核实，请重新加载')
+    if (catalog && catalog.customRevision !== customRevision) throw new Error('自建招式目录已变化，请刷新后重新核对')
+    return catalog
+  }
+
+  presetSkillsForExport(customRevision: number) {
+    return this.checkedCatalog(customRevision)?.presetSkills ?? []
+  }
+
+  private async prepareSchemeWrites(
+    tx: IDBTransaction,
+    entries: DamageCalcHistoryEntry[],
+    change?: CalculatorV4BatchCommitInput['customSkills'],
+    presetSkills: Skill[] = [],
+  ) {
+    if (!entries.length) return entries
+    for (const entry of entries) {
+      const issue = selectionStructureIssue(entry)
+      if (issue) throw new Error(issue)
+      const field = retiredExecutionField(entry)
+      if (field) throw new Error(field + ' ' + INCOMPATIBLE_SCHEME)
+    }
+    const catalog = this.checkedCatalog(await readCustomCatalogRevision(tx))
+    const skills = await requestToPromise(tx.objectStore('customSkills').getAll()) as Skill[]
+    const updated = new Map(skills.map(skill => [skill.id,skill]))
+    for (const id of change?.delete ?? []) updated.delete(id)
+    for (const skill of change?.put ?? []) updated.set(skill.id,skill)
+    const directory = buildSkillDirectory(catalog?.presetSkills ?? presetSkills, [...updated.values()])
+    return entries.map(entry => {
+      const report = inspectSchemeFlows(entry, directory)
+      if (report.blockingReason) throw new Error(report.blockingReason)
+      return report.entry as DamageCalcHistoryEntry
+    })
+  }
+
   private readonly factory?: IDBFactory
   private readonly databaseName: string
   private database: IDBDatabase | null = null
@@ -1721,10 +1714,34 @@ export class CalculatorStorage {
     if (!factory) {
       return Promise.reject(new StorageOpenError('当前环境没有可用的 IndexedDB'))
     }
-    return loadSchemeIdentityModule()
-      .then((identity) => identity.openCalculatorStorageForSchemeIdentityUpgrade(
-        factory, this.databaseName, { onBlocked: () => this.setUpgradeBlocked(true) }))
-      .then(({ database }) => {
+    return new Promise<IDBDatabase>((resolve, reject) => {
+      if (this.databaseName === 'zzz-hp-calculator-storage') {
+        reject(new Error('旧档仅供取回，禁止升级或写入'))
+        return
+      }
+      const req = factory.open(this.databaseName, CALCULATOR_STORAGE_SCHEMA.version)
+      req.onblocked = () => this.setUpgradeBlocked(true)
+      req.onerror = () => reject(req.error)
+      req.onupgradeneeded = event => {
+        if (event.oldVersion !== 0) { req.transaction?.abort(); return }
+        const db = req.result
+        for (const [name, schema] of Object.entries(CALCULATOR_STORAGE_SCHEMA.stores)) {
+          const store = db.createObjectStore(name, schema)
+          if (name === 'schemes') store.createIndex('parentId', 'parentId')
+          if (name === 'directories') store.add(newRoot(0))
+          if (name === 'meta') store.add({ key: 'schemePackVersion', value: SCHEME_PACK_VERSION })
+        }
+      }
+      req.onsuccess = async () => {
+        const db = req.result
+        try {
+          const marker = await requestToPromise(db.transaction('meta').objectStore('meta').get('schemePackVersion'))
+          const issue = schemeVersionIssue(marker?.value, db.name)
+          if (issue) throw new Error(issue)
+          resolve(db)
+        } catch (err) { db.close(); reject(err) }
+      }
+    }).then(database => {
         database.onversionchange = () => {
           database.close()
           if (this.database === database) this.database = null
@@ -1824,10 +1841,32 @@ export class CalculatorStorage {
     )
   }
 
-  async readMigrationCompleted(): Promise<boolean> {
-    return this.runTransaction(['meta'], 'readonly', async (tx) => {
-      const record = await readMigrationRecord(tx)
-      return record?.completed === true
+  async importedSkillCatalog(): Promise<boolean> {
+    return this.runTransaction(['meta'], 'readonly', async tx =>
+      Boolean(await requestToPromise(tx.objectStore('meta').get(META_SKILL_CATALOG))))
+  }
+
+  /** 首次成功时仅补入同号未占用的独立招式。标记和目录在同一个事务内提交。 */
+  async addIndependentSkillsOnce(skills: Skill[], presetIds: ReadonlySet<string>): Promise<string[]> {
+    return this.runTransaction(['meta','customSkills'], 'readwrite', async tx => {
+      const meta = tx.objectStore('meta')
+      if (await requestToPromise(meta.get(META_SKILL_CATALOG))) return []
+      const store = tx.objectStore('customSkills')
+      const skipped: string[] = []
+      for (const skill of skills) {
+        if (skill.ownerGroupId != null || presetIds.has(skill.id) || await requestToPromise(store.getKey(skill.id)) != null) {
+          skipped.push(skill.id)
+          continue
+        }
+        store.add(skill)
+      }
+      if (skills.length > skipped.length) {
+        const revision = await requestToPromise(meta.get(META_CUSTOM_CATALOG_REVISION))
+        meta.put({ key: META_CUSTOM_CATALOG_REVISION, value: (revision?.value ?? 0) + 1 })
+        meta.put({ key: META_STORE_REVISION, value: await readStoreRevision(tx) + 1 })
+      }
+      meta.add({ key: META_SKILL_CATALOG, skipped })
+      return skipped
     })
   }
 
@@ -2039,11 +2078,10 @@ export class CalculatorStorage {
         ])
       if (!isolate && schemeRecords.some(storedSchemeReason)) return null
       const isolated = isolate ? await isolateDamagedStoredSchemes(tx, schemeRecords) : new Set<string>()
-      const [storeRevision, currentSchemeId, migrationRecord, draftRead] = await Promise.all([
+      const [storeRevision, currentSchemeId, draftRead, customCatalogRevision] = await Promise.all([
         readStoreRevision(tx),
         readCurrentSchemeId(tx),
-        readMigrationRecord(tx),
-        readDraftRecords(tx),
+        readDraftRecords(tx), readCustomCatalogRevision(tx),
       ])
       const dirs: Record<string, SchemeFolderMeta> = {}
       for (const record of directoryRecords) {
@@ -2063,8 +2101,7 @@ export class CalculatorStorage {
         draftRevision: draftRead.revision,
         customSkills: skillRecords,
         customGroups: groupRecords,
-        storeRevision,
-        migrationCompleted: migrationRecord?.completed === true,
+        customCatalogRevision, storeRevision,
       }
     })
   }
@@ -2090,9 +2127,12 @@ export class CalculatorStorage {
   async createSchemeV4(input: CalculatorV4CreateSchemeInput): Promise<CalculatorV4CreateSchemeResult> {
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(
-      ['schemes', 'schemeList', 'directories', 'meta', 'draft'],
+      ['schemes', 'schemeList', 'directories', 'meta', 'draft', 'customSkills'],
       'readwrite',
-      (tx) => createSchemeInV4Transaction(tx, identity, input),
+      async (tx) => {
+        const [entry] = await this.prepareSchemeWrites(tx, [input.entry])
+        return createSchemeInV4Transaction(tx, identity, { ...input, entry: entry! })
+      },
     )
   }
 
@@ -2102,9 +2142,12 @@ export class CalculatorStorage {
   ): Promise<CalculatorV4OverwriteSchemeResult> {
     const identity = await loadSchemeIdentityModule()
     return this.runTransaction(
-      ['schemes', 'schemeList', 'directories', 'meta', 'draft'],
+      ['schemes', 'schemeList', 'directories', 'meta', 'draft', 'customSkills'],
       'readwrite',
-      (tx) => overwriteSchemeInV4Transaction(tx, identity, input),
+      async (tx) => {
+        const [entry] = await this.prepareSchemeWrites(tx, [input.entry])
+        return overwriteSchemeInV4Transaction(tx, identity, { ...input, entry: entry! })
+      },
     )
   }
 
@@ -2163,8 +2206,16 @@ export class CalculatorStorage {
     input: CalculatorV4BatchCommitInput,
   ): Promise<CalculatorV4BatchCommitResult> {
     const identity = await loadSchemeIdentityModule()
-    return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', (tx) =>
-      commitV4IdentityBatchInTransaction(tx, identity, input))
+    return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', async tx => {
+      const writes = [...input.createSchemes ?? [], ...input.updateSchemes ?? []]
+      const entries = await this.prepareSchemeWrites(tx, writes.map(row => row.entry), input.customSkills, input.presetSkills)
+      let index = 0
+      return commitV4IdentityBatchInTransaction(tx, identity, {
+        ...input,
+        createSchemes: input.createSchemes?.map(item => ({ ...item, entry: entries[index++]! })),
+        updateSchemes: input.updateSchemes?.map(item => ({ ...item, entry: entries[index++]! })),
+      })
+    })
   }
 
   /** v4 纯自建库事务：只写自建招式/组与隔离记录，不触碰方案、目录、草稿与当前项。 */
@@ -2184,80 +2235,7 @@ export class CalculatorStorage {
       }))
   }
 
-  /**
-   * v4 首次启动：同一事务写入目录、方案本机 UUID、原坏记录隔离、当前项、
-   * 草稿来源重映射、自建依赖与迁移完成标记。未标记却已有内容的库显式失败，
-   * 既不清库也不用旧键覆盖；旧键复核失败时整体回滚，可再次确认重试。
-   */
-  async initializeMigration(
-    input: InitializeMigrationInput,
-  ): Promise<InitializeMigrationResult> {
-    const identity = await loadSchemeIdentityModule()
-    return this.runTransaction(ALL_STORAGE_STORES, 'readwrite', async (tx) => {
-      const migration = await readMigrationRecord(tx)
-      if (migration?.completed) return { initialized: false, alreadyCompleted: true }
-      if (await hasExistingV4Content(tx)) {
-        throw new CalculatorV4InitializationConflictError(
-          '本机 v4 存档已有内容但缺少迁移完成标记，已保留原数据，不使用旧键覆盖；请先导出备份后再处理',
-        )
-      }
-      const storeRevision = await readStoreRevision(tx)
-      const directoryStore = tx.objectStore('directories')
-      const tree = await readTree(tx)
-      const version = storeRevision + 1
-      tree.require('').membersRevision = version
-      for (const [path, meta] of Object.entries(input.data.store.dirs)) {
-        tree.ensure(path, version, identity.createLocalSchemeIdentityId, meta)
-      }
-      const legacyIdToLocalId = identity.buildLegacySchemeIdentityMap(Object.keys(input.data.store.schemes))
-      const resolveReference = identity.createLegacyReferenceResolver(
-        Object.entries(input.data.store.schemes).map(([legacyId, entry]) => ({ legacyId, entry })),
-        legacyIdToLocalId,
-      )
-      const schemeStore = tx.objectStore('schemes')
-      const listStore = tx.objectStore('schemeList')
-      const orders = migrationOrders(Object.values(input.data.store.schemes), entry => entry.folder)
-      for (const [key, entry] of Object.entries(input.data.store.schemes)) {
-        const id = legacyIdToLocalId[key]
-        if (!id) throw new Error(`旧方案 ${entry.id} 缺少本机身份映射`)
-        const convertedEntry: DamageCalcHistoryEntry = { ...entry, id, order: orders.get(entry) ?? entry.order }
-        const parentId = tree.ensure(entry.folder, version, identity.createLocalSchemeIdentityId).id
-        const location = { parentId, locationRevision: version }
-        schemeStore.put(encodeBody({ id, revision: 1, entry: convertedEntry }, location))
-        listStore.put(encodeList(buildSchemeListEntry(convertedEntry, 1), location))
-      }
-      const dirOrders = migrationOrders([...tree.nodes.values()], node => node.parentId ?? '')
-      for (const node of tree.nodes.values()) directoryStore.put({ ...node, order: dirOrders.get(node) ?? node.order })
-      for (const record of input.data.quarantine ?? []) putQuarantine(tx, record)
-      if (input.data.draft) {
-        writeDraftRecords(tx, {
-          ...input.data.draft,
-          loadedSchemeId: resolveReference(input.data.draft.loadedSchemeId).identityId ?? '',
-        }, 'full', 1)
-      }
-      tx.objectStore('meta').put({
-        key: META_CURRENT_SCHEME_ID,
-        value: resolveReference(input.data.loadedSchemeId).identityId,
-      } satisfies CurrentSchemeIdRecord)
-      for (const skill of input.data.customSkills ?? []) {
-        requireSkillDamageType(skill.damageType, skill.id)
-        tx.objectStore('customSkills').put(skill)
-      }
-      for (const group of input.data.customGroups ?? []) tx.objectStore('customGroups').put(group)
-      // 已迁移空库不回读旧键；真正写入前才同步复核采集时的五个原始值（沿用 v3 约束）。
-      input.verifyLegacySnapshot?.()
-      tx.objectStore('meta').put({
-        key: META_MIGRATION,
-        completed: true,
-        completedAt: Date.now(),
-      } satisfies MigrationRecord)
-      tx.objectStore('meta').put({
-        key: META_STORE_REVISION,
-        value: storeRevision + 1,
-      } satisfies StoreRevisionRecord)
-      return { initialized: true, alreadyCompleted: false }
-    })
-  }
+
 }
 
 /** 目录版本 +1；目录记录不存在时补一条（方案所在目录始终有版本可核对） */

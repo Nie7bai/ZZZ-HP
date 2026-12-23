@@ -275,16 +275,18 @@ export function flatModsToEffects(
   return effects
 }
 
-/** 收集/结算时生成全局唯一实例 ID，避免不同来源同 id 互相捆绑 */
+/** 选择与行例外共用实例身份。来源键中的槽位不代表实际装备，受益槽也不拆分全队开关。 */
 export function effectInstanceId(
   sourceKey: string,
   blockId: string,
-  effectId: string,
+  effect: Pick<BuffEffect, 'id' | 'applyTarget'>,
+  sourceId?: string,
 ) {
-  return `${sourceKey}::${blockId}::${effectId}`
+  const source = encodeURIComponent(sourceKey) + (sourceId == null ? '' : '@' + encodeURIComponent(sourceId))
+  return [source, encodeURIComponent(blockId), effect.applyTarget, encodeURIComponent(effect.id)].join('::')
 }
 
-/** 只清理退役字段，保留旧方案里其余配置，也不修改输入。 */
+/** 规范化效果实例的转模来源，保留原始定义。 */
 export function cleanConvertSource(convert: BuffEffect['convert'], note?: string) {
   if (!convert) return undefined
   const copy = { ...convert }
@@ -297,12 +299,15 @@ export function cloneEffectInstance(
   effect: BuffEffect,
   sourceKey: string,
   blockId: string,
+  sourceId?: string,
   blockNote = '',
 ): BuffEffect {
   return {
     ...effect,
-    id: effectInstanceId(sourceKey, blockId, effect.id),
-    sharedApplicationId: effect.sharedApplicationId && effectInstanceId(sourceKey, blockId, effect.sharedApplicationId),
+    id: effectInstanceId(sourceKey, blockId, effect, sourceId),
+    sharedApplicationId: effect.sharedApplicationId && effectInstanceId(
+      sourceKey, blockId, { id: effect.sharedApplicationId, applyTarget: effect.applyTarget }, sourceId,
+    ),
     teammateProfessions: effect.teammateProfessions?.slice(),
     skillTargets: effect.skillTargets?.map((item) => ({ ...item })),
     elementFilter: Array.isArray(effect.elementFilter)
@@ -689,6 +694,16 @@ export function formatElementFilterLabel(
   return `[${names.join('、')}]`
 }
 
+export function isEnvironmentBuffSourceKey(sourceKey: string) {
+  return (
+    sourceKey.startsWith('crisis-buff-') ||
+    sourceKey.startsWith('boss-field-') ||
+    sourceKey.startsWith('defense-buff-') ||
+    sourceKey.startsWith('deduction-buff-') ||
+    sourceKey.startsWith('deduction-field-')
+  )
+}
+
 export function isEffectEnabled(
   effect: BuffEffect,
   selection: ({ enabledIds?: Record<string, boolean> } & RecipientSelection) | null | undefined,
@@ -700,15 +715,7 @@ export function isEffectEnabled(
     // 有队内职业人数条件：未同步前默认不启用，避免条件未满足却全开
     if (effect.teamProfession?.trim()) return false
     // 危局 / Boss 场地 / 防线 / 临界：目录默认不勾；缺省勿回退 enabledDefault（否则换期清空后会「全选」）
-    if (
-      effect.id.startsWith('crisis-buff-') ||
-      effect.id.startsWith('boss-field-') ||
-      effect.id.startsWith('defense-buff-') ||
-      effect.id.startsWith('deduction-buff-') ||
-      effect.id.startsWith('deduction-field-')
-    ) {
-      return false
-    }
+    if (isEnvironmentBuffSourceKey(effect.id)) return false
     return effect.enabledDefault !== false
   }
   return Boolean(selection.enabledIds[effect.id])
@@ -875,32 +882,6 @@ export function resolveEffectsToMods(
     emit('applied', parameters, matchElement)
   }
   return total
-}
-
-/**
- * 把一条行级例外展开成"禁用的效果 id"集合（**只展开，不判定**）。
- *
- * - 单条禁用：直接命中
- * - 块禁用：按调用方给的 blockKey 命中（与收集侧一致：`${sourceKey}::${blockName ?? ''}`）
- * - 传 null / 空结果 → 返回 null（调用方据此跳过判定，零开销）
- */
-export function expandBuffOverrideToEffectIds(
-  override:
-    | { disabledBlockIds?: string[] | null; disabledEffectIds?: string[] | null }
-    | null
-    | undefined,
-  items: Array<{ effect: { id: string }; blockKey?: string | null }>,
-): Set<string> | null {
-  if (!override) return null
-  const blockIds = new Set(override.disabledBlockIds ?? [])
-  const effectIds = new Set(override.disabledEffectIds ?? [])
-  if (!blockIds.size && !effectIds.size) return null
-  const out = new Set<string>()
-  for (const item of items) {
-    if (effectIds.has(item.effect.id)) out.add(item.effect.id)
-    else if (item.blockKey && blockIds.has(item.blockKey)) out.add(item.effect.id)
-  }
-  return out.size ? out : null
 }
 
 function normalizeApplyTarget(value: unknown): BuffApplyTarget {

@@ -1,10 +1,5 @@
 import { collectSchemeRefs as collectReferences } from '@shared/skillFlowArchive.js'
 import { allEditableSchemeSlots, normalizeStoredFlows } from './skillFlowVariants'
-import {
-  migrateAttributeAnomalyNamingDeep,
-  migrateAttributeAnomalyNoteText,
-  migrateAttributeAnomalyTypeValue,
-} from '@/utils/attributeAnomalyMigration'
 /**
  * 方案包：收集引用、招式/组指纹、合并改写。
  * 不读写 localStorage；IO 在 damageCalcHistory.ts。
@@ -41,11 +36,7 @@ export function schemeStorageKey(folder: string, name: string): string {
 
 /** 自建招式比较复用方案校验的定义指纹，包含私有归属。 */
 export function skillFingerprint(skill: Skill): string {
-  return skillDefinitionFingerprint({
-    ...skill,
-    damageType: migrateAttributeAnomalyTypeValue(skill.damageType),
-    note: migrateAttributeAnomalyNoteText(String(skill.note ?? '').trim()),
-  })
+  return skillDefinitionFingerprint(skill)
 }
 
 function fnv1a32(text: string): number {
@@ -77,7 +68,7 @@ export function schemeContentFingerprint(entry: DamageCalcHistoryEntry): string 
     sharedPresetId: _sharedPresetId,
     ...rest
   } = entry
-  return stableJson(migrateAttributeAnomalyNamingDeep(rest))
+  return stableJson(rest)
 }
 
 export function parseSkillGroupList(raw: unknown): SkillGroup[] | null {
@@ -96,26 +87,6 @@ export function collectSchemeRefs(schemes: Record<string, DamageCalcHistoryEntry
 } {
   const { skillIds, customSkillIds, presetSkillIds } = collectReferences(schemes)
   return { skillIds, customSkillIds, presetSkillIds }
-}
-
-export function collectExportWarnings(input: {
-  schemes: Record<string, DamageCalcHistoryEntry>
-  customSkills: Skill[]
-}): string[] {
-  const customIds = new Set(input.customSkills.map((item) => item.id))
-  const warnings: string[] = []
-  for (const [path, entry] of Object.entries(input.schemes)) {
-    const label = entry?.name || path
-    for (const slot of allEditableSchemeSlots(entry)) {
-      for (const prepared of slot.prepared ?? []) {
-        const skillId = String(prepared.skillId ?? '').trim()
-        if (prepared.skillSource === 'custom' && skillId && !customIds.has(skillId)) {
-          warnings.push(`方案「${label}」引用自建招式 ${skillId}，本机库没有`)
-        }
-      }
-    }
-  }
-  return [...new Set(warnings)]
 }
 
 function mintGroupId(agentId: string, used: Set<string>): string {
@@ -341,19 +312,7 @@ export function groupsForCustomStore(groups: SkillGroup[], presetIds: Set<string
     .map((item) => ({ ...item, source: 'custom' as const }))
 }
 
-export function countMissingCustomRefs(input: {
-  schemes: Record<string, DamageCalcHistoryEntry>
-  customSkills: Skill[]
-}) {
-  const skillIds = new Set(input.customSkills.map((item) => item.id))
-  let missingSkillCount = 0
-  for (const entry of Object.values(input.schemes)) {
-    for (const slot of allEditableSchemeSlots(entry)) {
-      for (const prepared of slot.prepared ?? []) {
-        const skillId = String(prepared.skillId ?? '').trim()
-        if (prepared.skillSource === 'custom' && skillId && !skillIds.has(skillId)) missingSkillCount++
-      }
-    }
-  }
-  return missingSkillCount
+export function countUnboundPreparations(entries: DamageCalcHistoryEntry[]) {
+  return entries.reduce((count, entry) => count + allEditableSchemeSlots(entry).reduce(
+    (total, slot) => total + slot.prepared.filter(item => item.unboundReason).length, 0), 0)
 }

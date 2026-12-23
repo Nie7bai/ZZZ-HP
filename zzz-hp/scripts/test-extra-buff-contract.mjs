@@ -349,7 +349,7 @@ console.log('\n[8] 词条入口：卡片绑定评估主角槽位（§7.2 第 22 
 
 console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻击 1000/2000/3000）')
 {
-  const { collectPanelBuffMods, computeFinalPanel, buildBuffCatalog } = await import('../src/utils/panelBuffCalc.ts')
+  const { collectAllBuffEffects, collectPanelBuffMods, computeFinalPanel, buildBuffCatalog } = await import('../src/utils/panelBuffCalc.ts')
   const { makePanelCtx, makePanel, testAgent, testSlot, dummyBangboo } = await import('./_effectPipelineHarness.mjs')
   const { createEmptyBuffEffect } = await import('../src/utils/buffEffect.ts')
 
@@ -421,17 +421,19 @@ console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻
       mk(id, { kind: 'stacked', value: 50, valuePerStack: 10, maxStacks: 5, ...over })
     check('#4 默认 3 层 → 30', near(atkOf(0, [stacked('p4a', { defaultStacks: 3 })]), 30), String(atkOf(0, [stacked('p4b', { defaultStacks: 3 })])))
     check('#4 默认 1.33 层 → 13.3', near(atkOf(0, [stacked('p4c', { defaultStacks: 1.33 })]), 13.3))
+    const card = stacked('p4d', { defaultStacks: 1.33 })
+    const id = collectAllBuffEffects(ctxFor(0, [card]))[0].effect.id
     check(
       '#4 选择器残留层数 4 不改变结果',
-      near(atkOf(0, [stacked('p4d', { defaultStacks: 1.33 })], { buffSelection: { enabledIds: {}, stacksByEffectId: { 'p4d-e': 4 }, convertInputs: {} } }), 13.3),
+      near(atkOf(0, [card], { buffSelection: { enabledIds: {}, stacksByEffectId: { [id]: 4 }, convertInputs: {} } }), 13.3),
     )
     check(
       '#4 行级 1.66 层 → 16.6',
-      near(atkOf(0, [stacked('p4e', { defaultStacks: 1.33 })], { rowBuffOverride: { stacksByEffectId: { 'p4e-e': 1.66 } } }), 16.6),
+      near(atkOf(0, [card], { rowBuffOverride: { stacksByEffectId: { [id]: 1.66 } } }), 16.6),
     )
     check(
       '#4 行级 8 层 → 夹到 5 层 = 50',
-      near(atkOf(0, [stacked('p4f', { defaultStacks: 1.33 })], { rowBuffOverride: { stacksByEffectId: { 'p4f-e': 8 } } }), 50),
+      near(atkOf(0, [card], { rowBuffOverride: { stacksByEffectId: { [id]: 8 } } }), 50),
     )
   }
 
@@ -613,15 +615,13 @@ console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻
     )
   }
 
-  // 16. 行级写回结构：整块禁用后只恢复一条（§5.1 第 10 项、§7.2 第 16 项）
+  // 16. 行级写回结构：同卡效果均禁用后只恢复一条（§5.1 第 10 项、§7.2 第 16 项）
   {
     const { setFlowBuffEffectDisabled } = await import('../src/utils/flowBuffTable.ts')
-    const blockKey = 'extra-写回卡'
     const makeEntry = () => ({
       id: 'entry-a',
       buffOverrides: {
-        disabledBlockIds: [blockKey],
-        disabledEffectIds: [],
+        disabledEffectIds: ['wb-anomaly', 'wb-turbulence'],
         stacksByEffectId: { 'wb-anomaly': 2 },
         convertInputsByEffectId: { 'wb-turbulence': 3 },
       },
@@ -630,12 +630,10 @@ console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻
     setFlowBuffEffectDisabled({
       entry,
       effectId: 'wb-anomaly',
-      blockKey,
-      siblingEffectIds: ['wb-anomaly', 'wb-turbulence'],
       disabled: false,
     })
     const after = entry.buffOverrides
-    check('#16 恢复一条后不再有块级禁用', JSON.stringify(after.disabledBlockIds), '[]')
+    check('#16 恢复一条只保留效果开关与层数', JSON.stringify(Object.keys(after).sort()), '["disabledEffectIds","stacksByEffectId"]')
     check('#16 同块其它效果保留为单条禁用', JSON.stringify(after.disabledEffectIds), '["wb-turbulence"]')
     check('#16 层数覆盖保留', JSON.stringify(after.stacksByEffectId), '{"wb-anomaly":2}')
     check('#16 转模覆盖清除', !after.convertInputsByEffectId)
@@ -645,8 +643,6 @@ console.log('\n[9] §7.2 第 1–12 项：固定夹具（甲/乙/丙，局外攻
     setFlowBuffEffectDisabled({
       entry: normalEntry,
       effectId: 'wb-anomaly',
-      blockKey,
-      siblingEffectIds: ['wb-anomaly', 'wb-turbulence'],
       disabled: false,
     })
     check(

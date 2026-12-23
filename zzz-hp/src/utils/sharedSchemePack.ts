@@ -1,9 +1,10 @@
 import type { Skill, SkillGroup } from '@/types/calculator'
 import type { DamageCalcHistoryEntry, DamageCalcHistoryExport } from '@/types/damageCalcHistory'
-import { MULTI_FLOW_SCHEME_PACK_VERSION, SCHEME_STORE_VERSION } from '@/types/damageCalcHistory'
+import { schemeVersionIssue } from '@shared/schemeValidation.js'
 
 /** 服务端共用方案的最小形状（与 api/sharedSchemes.ts 的 SharedSchemeDoc 对齐） */
 export interface SharedSchemePackInput {
+  version: number
   id: string
   name: string
   folder: string
@@ -19,6 +20,8 @@ export interface SharedSchemePackInput {
  * 只含这一条方案与它引用的自建招式 / 技能组，不会把别人的整库带进来。
  */
 export function buildSharedSchemePack(preset: SharedSchemePackInput): DamageCalcHistoryExport {
+  const issue = schemeVersionIssue(preset.version, '共用方案 ' + preset.name)
+  if (issue) throw new Error(issue)
   const payload = preset.payload
   if (!payload) throw new Error('该预设缺少方案内容')
   const folder = preset.folder || payload.folder || ''
@@ -26,7 +29,7 @@ export function buildSharedSchemePack(preset: SharedSchemePackInput): DamageCalc
   const key = payload.id || `${folder}/${name}`
   return {
     type: 'zzz-hp-schemes',
-    version: payload.flowVariants !== undefined ? MULTI_FLOW_SCHEME_PACK_VERSION : SCHEME_STORE_VERSION,
+    version: preset.version,
     exportedAt: Date.now(),
     dirs: {},
     schemes: {

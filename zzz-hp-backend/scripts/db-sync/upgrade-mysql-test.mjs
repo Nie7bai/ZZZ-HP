@@ -6,12 +6,11 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import dotenv from 'dotenv'
 import mysql from 'mysql2/promise'
 import pool from '../../src/config/db.js'
 import { upsertAgent } from '../../src/services/calculatorBuffService.js'
 import { upsertDamageEventMode } from '../../src/services/damageEventModeService.js'
-import { referencedSchemeDependencies } from '../../src/shared/skillFlowArchive.js'
+import { SHARED_SCHEME_TABLE, importSharedSchemes, listSharedSchemes, preflightSharedSchemes } from '../../src/services/sharedSchemeService.js'
 import { migrateSkillCatalogue } from '../../src/shared/skillFormulaMigration.js'
 import { convertSnapshot } from '../migrate-damage-zone-config.mjs'
 import { upgradeCalculatorDatabase } from '../upgrade-calculator-db.mjs'
@@ -57,7 +56,8 @@ async function loadOldDatabase(db, connect, directory) {
 
 async function withUpgradeFixture(check, { allowSwitch = false } = {}) {
   const database = 'zzz_upgrade_test_' + randomUUID().replaceAll('-', '')
-  const env = { ...dotenv.parse(readFileSync(join(root, '.env'))), ...process.env }
+  const env = process.env
+  assert.ok(env.DB_PORT && env.DB_USER && env.DB_HOST === '127.0.0.1', '仅使用显式指定的本机测试实例')
   const options = { host: '127.0.0.1', port: Number(env.DB_PORT || 3306),
     user: env.DB_USER, password: env.DB_PASSWORD, dateStrings: true }
   const admin = await mysql.createConnection(options)
@@ -101,76 +101,13 @@ test('公共伤害模式的事件持有者和触发者都阻止角色改 ID', t 
   assert.deepEqual((await db.query('SELECT id FROM `character` ORDER BY id'))[0].map(x => x.id), ['a','b','c2'])
 }))
 
-test('共用方案在改写依赖前按实际持有者隔离冲突，保留正常流程及回退原件', t => withUpgradeFixture(async (db, _, run) => {
-  useTestConnection(t, db)
-  await upsertAgent({ id: 'yixuan', name: '仪玄', profession: '命破' }, null)
-  await db.query('CREATE TABLE calculator_shared_scheme (id VARCHAR(64) PRIMARY KEY, dependencies JSON, payload JSON, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP)')
-  const deps = { customSkills: [{ id: 'p1', agentId: '', damageType: 'direct' }],
-    skillGroups: [{ id: 'g', members: [{ skillId: 'p1' }] }] }
-  const slot = { prepared: [{ id: 'p', skillId: 'p1', skillSource: 'custom' }],
-    flow: [{ id: 'r', ownerAgentId: '', preparedId: 'p', count: 1 }] }
-  const teamSlots = [{ agentId: 'yixuan' }]
-  const group = { ...slot, prepared: [{ id: 'p', skillGroupId: 'g' }] }
-  const variants = [{ kind: 'editable', id: 'g', name: '冲突', slots: [group] },
-    { kind: 'editable', id: 'safe', name: '保留', slots: [] }]
-  const payloads = [{ teamSlots, slots: [slot] }, { teamSlots, flowVariants: { activeId: 'g', variants } }]
-  for (const [i, payload] of payloads.entries()) await db.query('INSERT INTO calculator_shared_scheme(id,dependencies,payload) VALUES (?,?,?)',
-    [String(i), JSON.stringify(deps), JSON.stringify(payload)])
-  const read = async () => (await db.query('SELECT * FROM calculator_shared_scheme ORDER BY id'))[0]
-  const before = await read()
-  const result = await run(true)
-  const after = await read()
-  for (const [i, row] of after.entries()) {
-    assert.equal(row.dependencies.customSkills[0].damageType, 'normal')
-    assert.equal(row.updated_at, before[i].updated_at)
-    assert.equal(row.payload.slots, undefined)
-    const archive = row.payload.flowVariants
-    assert.equal(archive.activeId, i ? 'safe' : null)
-    assert.equal(archive.variants[0].kind, 'isolated')
-    assert.match(archive.variants[0].reason, /跨持有者公式冲突/)
-    assert.deepEqual(JSON.parse(archive.variants[0].rawJson).customSkills, deps.customSkills)
-    if (i) assert.deepEqual(archive.variants[1], variants[1])
-  }
-  assert.deepEqual((await run(false)).pending, [])
-  for (const statement of readFileSync(result.rollback, 'utf8').trim().split(';\n')) await db.query(statement)
-  assert.deepEqual(await read(), before)
-}, { allowSwitch: true }))
-
-test('数据库预检拒绝同号零次和一次的技能组，保留旧定义和引用', () => withUpgradeFixture(async (db, _, run) => {
-  const slots = [sharedSlot({ skillGroupId: '7' })]
-  const skillGroups = [7, '7'].map((id, count) => ({ id, name: '同号', members: [{ skillId: 'a', order: 0, count }] }))
-  const read = await seedSharedSchemes(db, { a: { ...sharedEntry, slots } }, { skillGroups })
-  const before = await read()
-  assert.equal(before[0].dependencies.skillGroups.length, 2)
-  for (const apply of [false, true]) {
-    await assert.rejects(run(apply), /技能组.*7/)
-    assert.deepEqual(await read(), before)
-  }
-}))
-
-test('历史库预设组与共用组逐条比较，预设为 0 次不能覆盖 1 次', () => withUpgradeFixture(async (db, _, run) => {
-  await db.query(tables.calculator_skill_groups.ddl)
-  const members = [{ skillId: 'own', order: 0, count: 0 }]
-  await db.query('INSERT INTO calculator_skill_groups(id, name, members) VALUES (?,?,?)', ['g', '组', JSON.stringify(members)])
-  const slots = [sharedSlot({ skillGroupId: 'g' })]
-  const read = await seedSharedSchemes(db, { a: { ...sharedEntry, slots } },
-    { skillGroups: [{ id: 'g', name: '组', members: [{ ...members[0], count: 1 }] }] })
-  const before = await read()
-  await assert.rejects(run(true), /预设技能组.*g/)
-  assert.deepEqual(await read(), before)
-}))
-
 async function seedSharedSchemes(db, schemes, dependencies) {
-  // 旧库夹具必须保留升级前的公式和坏流程，不能通过新版发布器预先隔离。
-  const rows = Object.entries(schemes).map(([id, payload]) => ({
-    id, payload, dependencies: referencedSchemeDependencies(dependencies, payload),
-  }))
-  await db.query('CREATE TABLE calculator_shared_scheme (id VARCHAR(64) PRIMARY KEY, dependencies JSON, payload JSON, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)')
-  for (const row of rows) {
-    await db.query('INSERT INTO calculator_shared_scheme(id,dependencies,payload) VALUES (?,?,?)',
-      [row.id, JSON.stringify(row.dependencies), JSON.stringify(row.payload)])
+  await db.query('CREATE TABLE ?? (id VARCHAR(64) PRIMARY KEY, dependencies JSON, payload JSON, format_version INT)', [SHARED_SCHEME_TABLE])
+  for (const [id, payload] of Object.entries(schemes)) {
+    await db.query('INSERT INTO ?? (id,dependencies,payload,format_version) VALUES (?,?,?,6)',
+      [SHARED_SCHEME_TABLE, id, JSON.stringify(dependencies), JSON.stringify(payload)])
   }
-  return async () => (await db.query('SELECT payload,dependencies FROM calculator_shared_scheme ORDER BY id'))[0]
+  return async () => (await db.query('SELECT payload,dependencies FROM ?? ORDER BY id',[SHARED_SCHEME_TABLE]))[0]
 }
 
 const sharedSlot = ref => ({
@@ -178,72 +115,11 @@ const sharedSlot = ref => ({
   flow: [{ id: 'r', preparedId: 'p', count: 1 }],
 })
 const sharedEntry = { name: '预设', savedAt: 1, panelState: {}, teamSlots: [{ agentId: 'yixuan' }] }
-const oldSkills = [{ id: 'own', name: '自用', agentId: 'yixuan', damageType: 'direct' },
-  { id: 'pub', name: '公共', agentId: '', damageType: 'direct' }]
-const sharedVariant = (id, ref) => ({ id, name: id, kind: 'editable', slots: [sharedSlot(ref)] })
-
-test('共用方案升级先统一数字定义、组和组成员编号，保留冲突旧定义并能原样回退', t => withUpgradeFixture(async (db, _, run) => {
-  useTestConnection(t, db)
-  await upsertAgent({ id: 'yixuan', name: '仪玄', profession: '命破' }, null)
-  const variants = [sharedVariant('group', { skillGroupId: '7' }), sharedVariant('safe', { skillId: 'own' })]
-  const read = await seedSharedSchemes(db, { A: { ...sharedEntry, flowVariants: { activeId: 'group', variants } } },
-    { customSkills: [oldSkills[0], { ...oldSkills[1], id: 42 }], skillGroups: [{ id: 7, name: '组', members: [{ skillId: 42 }] }] })
-  const before = await read()
-  assert.equal(before[0].dependencies.customSkills[1].id, 42)
-  const result = await run(true)
-  const [{ payload: { flowVariants }, dependencies }] = await read()
-  assert.equal(flowVariants.activeId, 'safe')
-  assert.match(flowVariants.variants[0].reason, /42 跨持有者公式冲突/)
-  assert.deepEqual(JSON.parse(flowVariants.variants[0].rawJson).customSkills, [before[0].dependencies.customSkills[1]])
-  assert.equal(dependencies.customSkills[1].id, '42')
-  assert.equal(dependencies.skillGroups[0].id, '7')
-  assert.equal(dependencies.skillGroups[0].members[0].skillId, '42')
-  assert.deepEqual((await run(false)).pending, [])
-  for (const statement of readFileSync(result.rollback, 'utf8').trim().split(';\n')) await db.query(statement)
-  assert.deepEqual(await read(), before)
-}, { allowSwitch: true }))
-
-test('真实共用方案的损坏套单独保留，正常套继续转换，可以完整回退', t => withUpgradeFixture(async (db, _, run) => {
-  useTestConnection(t, db)
-  await upsertAgent({ id: 'yixuan', name: '仪玄', profession: '命破' }, null)
-  const ok = sharedVariant('ok', { skillId: 'own' })
-  const bad = [{ kind: 'editable', id: 'bad', name: '坏', slots: null }, null,
-    { ...ok, id: 'broken', slots: [{ prepared: [null], flow: [] }] }]
-  const read = await seedSharedSchemes(db, { A: { ...sharedEntry,
-    flowVariants: { activeId: 'bad', variants: [ok, ...bad] } } }, { customSkills: oldSkills })
-  const original = await read()
-  const result = await run(true)
-  const [{ payload, dependencies }] = await read()
-  assert.equal(dependencies.customSkills[0].damageType, 'pierce')
-  assert.equal(payload.flowVariants.activeId, 'ok')
-  assert.deepEqual(payload.flowVariants.variants[0], ok)
-  assert.deepEqual(payload.flowVariants.variants.slice(1).map(v => JSON.parse(v.rawJson)), bad)
-  assert.deepEqual((await run(false)).pending, [])
-  for (const s of readFileSync(result.rollback, 'utf8').trim().split(';\n')) await db.query(s)
-  assert.deepEqual(await read(), original)
-}, { allowSwitch: true }))
-
-test('共用方案按去空格后的招式、技能组和组成员判定公式冲突', t => withUpgradeFixture(async (db, _, run) => {
-  useTestConnection(t, db)
-  await upsertAgent({ id: 'yixuan', name: '仪玄', profession: '命破' }, null)
-  const variants = [sharedVariant('direct', { skillId: ' pub ' }), sharedVariant('group', { skillGroupId: ' g ' }),
-    sharedVariant('member', { skillGroupId: 'padded' }), sharedVariant('safe', { skillId: ' own ' })]
-  const read = await seedSharedSchemes(db, { A: { ...sharedEntry, flowVariants: { activeId: 'direct', variants } } },
-    { customSkills: oldSkills, skillGroups: [{ id: 'g', members: [{ skillId: 'pub' }] },
-      { id: 'padded', members: [{ skillId: ' pub ' }] }] })
-  await run(true)
-  const [{ payload: { flowVariants } }] = await read()
-  assert.deepEqual(flowVariants.variants.map(v => v.kind), ['isolated', 'isolated', 'isolated', 'editable'])
-  assert.equal(flowVariants.activeId, 'safe')
-  assert.equal(flowVariants.variants[3].slots[0].prepared[0].skillId, 'own')
-  assert.deepEqual(JSON.parse(flowVariants.variants[0].rawJson).variant, variants[0])
-}, { allowSwitch: true }))
-
 test('角色 ID 改名前检查共用方案队伍、招式、技能组和事件中的引用，不匹配普通文字', t => withUpgradeFixture(async db => {
   useTestConnection(t, db)
   for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) await upsertAgent({ id, name: id, profession: '强攻' }, null)
-  const slot = sharedSlot({ skillGroupId: 'g' })
-  Object.assign(slot.flow[0], { triggerAgentId: 'd', memberOverrides: [{ skillId: 's', anomalyPowerAgentId: 'e' }] })
+  const slot = sharedSlot({ skillId: 's' })
+  Object.assign(slot.flow[0], { triggerAgentId: 'd', anomalyPowerAgentId: 'e' })
   const read = await seedSharedSchemes(db, { A: { ...sharedEntry, name: 'f', teamSlots: [{ agentId: 'a' }],
     flowVariants: { activeId: 'v', variants: [{ id: 'v', kind: 'editable', slots: [slot] }] } } },
   { customSkills: [{ id: 's', agentId: 'b', damageType: 'normal' }],
@@ -305,24 +181,6 @@ test('非严格 SQL 模式也要在备份和切换前拒绝防御值溢出', () 
   assert.equal((await db.query('SELECT defense FROM boss'))[0][0].defense, 10000000)
 }))
 
-test('共用方案中的非安全整数不能被四舍五入后写进备份或新表', () => withUpgradeFixture(async (db, _, run) => {
-  await db.query('CREATE TABLE calculator_shared_scheme (id VARCHAR(64) PRIMARY KEY, dependencies JSON, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)')
-  await db.query('INSERT INTO calculator_shared_scheme(id,dependencies) VALUES (?,?)', ['sample',
-    '{"customSkills":[{"id":"c","agentId":"","damageType":"direct"}],"other":9007199254740993}'])
-  const before = async () => (await db.query('SELECT CAST(dependencies AS CHAR) AS raw FROM calculator_shared_scheme'))[0][0].raw
-  const original = await before()
-  assert.match(original, /9007199254740993/)
-  await assert.rejects(run(false), /calculator_shared_scheme.*安全整数/)
-  await assert.rejects(run(true), /calculator_shared_scheme.*安全整数/)
-  assert.equal(await before(), original)
-  await db.query("UPDATE calculator_shared_scheme SET dependencies=JSON_SET(dependencies, '$.other', 9007199254740991)")
-  assert.equal((await run(false)).sharedSchemes, 1)
-  await db.query('ALTER TABLE calculator_shared_scheme ADD COLUMN payload JSON')
-  await db.query('UPDATE calculator_shared_scheme SET payload=?', ['{"nested":[-9007199254740993]}'])
-  await assert.rejects(run(false), /calculator_shared_scheme.*payload.*安全整数/)
-  await assert.rejects(run(true), /calculator_shared_scheme.*payload.*安全整数/)
-}))
-
 test('自增主键零值不能在复制候选表时被重新分配', () => withUpgradeFixture(async (db, _, run) => {
   await db.query(tables.boss.ddl)
   await db.query('ALTER TABLE boss MODIFY COLUMN defense INT NOT NULL DEFAULT 0')
@@ -350,7 +208,8 @@ test('另一数据库的外键引用正式表时禁止切换', () => withUpgrade
 
 test('旧版计算器离线切换、冲突拦截、重复执行和回退', async () => {
   const database = 'zzz_upgrade_test_' + randomUUID().replaceAll('-', '')
-  const env = { ...dotenv.parse(readFileSync(join(root, '.env'))), ...process.env }
+  const env = process.env
+  assert.ok(env.DB_PORT && env.DB_USER && env.DB_HOST === '127.0.0.1', '仅使用显式指定的本机测试实例')
   const options = { host: '127.0.0.1', port: Number(env.DB_PORT || 3306), user: env.DB_USER,
     password: env.DB_PASSWORD, charset: 'utf8mb4', dateStrings: true }
   const admin = await mysql.createConnection(options)
@@ -364,12 +223,17 @@ test('旧版计算器离线切换、冲突拦截、重复执行和回退', async
     try {
       assert.equal((await db.query('SELECT DATABASE() AS db'))[0][0].db, database)
       const expected = await loadOldDatabase(db, connect, backup)
+      await db.query('CREATE TABLE calculator_shared_scheme_recovery LIKE calculator_shared_scheme')
+      await db.query("INSERT INTO calculator_shared_scheme_recovery (id,payload) VALUES ('broken',JSON_OBJECT('value',9007199254740993))")
+      const originals = () => Promise.all(['calculator_shared_scheme', 'calculator_shared_scheme_recovery'].map(async table =>
+        (await db.query('SELECT id, CAST(payload AS CHAR) AS payload, CAST(dependencies AS CHAR) AS deps, updated_at FROM ?? ORDER BY id', [table]))[0]))
+      const before = await originals()
       const run = args => upgradeCalculatorDatabase(db, { database, apply: true, backup, ...args })
       await db.query("UPDATE calculator_skills SET note='local edit' WHERE id=?", [expected[0].id])
       const preview = await run({ apply: false })
       assert.equal(preview.skills, 1340)
-      assert.equal(preview.converted, 1243)
-      assert.equal(preview.sharedSchemes, 1)
+      assert.equal(preview.converted, 1242)
+      assert.deepEqual(await originals(), before)
       assert.equal(preview.columns.length, 2)
       await assert.rejects(run({ database: 'wrong' }), /目标库不符/)
       await assert.rejects(run({ backup: '' }), /--backup/)
@@ -377,9 +241,10 @@ test('旧版计算器离线切换、冲突拦截、重复执行和回退', async
       await db.query('RENAME TABLE calculator_damage_chains TO missing_chain')
       await assert.rejects(run(), /旧表不完整/)
       await db.query('RENAME TABLE missing_chain TO calculator_damage_chains')
-      await db.query("UPDATE calculator_shared_scheme SET dependencies=JSON_SET(dependencies,'$.customSkills[0].agentId','unknown')")
+      const [[first]] = await db.query("SELECT id,agent_id FROM calculator_skills WHERE damage_type='direct' AND agent_id IS NOT NULL LIMIT 1")
+      await db.query("UPDATE calculator_skills SET agent_id='unknown' WHERE id=?", [first.id])
       await assert.rejects(run(), /缺少所属角色或职业/)
-      await db.query("UPDATE calculator_shared_scheme SET dependencies=JSON_SET(dependencies,'$.customSkills[0].agentId','yixuan')")
+      await db.query('UPDATE calculator_skills SET agent_id=? WHERE id=?', [first.agent_id, first.id])
       await db.query('UPDATE calculator_zone_schemes SET priority = priority + 1')
       await assert.rejects(run(), /配置不符/)
       await db.query('UPDATE calculator_zone_schemes SET priority = priority - 1')
@@ -387,33 +252,37 @@ test('旧版计算器离线切换、冲突拦截、重复执行和回退', async
       await assert.rejects(run(), /候选表或备份表/)
       await db.query('DROP TABLE calculator_skills_t40_next')
       assert.deepEqual(await run({ apply: false }), preview)
+      assert.deepEqual(await originals(), before)
       const cli = (...args) => JSON.parse(execFileSync(process.execPath, ['scripts/upgrade-calculator-db.mjs', '--database', database, ...args], {
         cwd: root, encoding: 'utf8', env: { ...process.env, DB_NAME: database, DB_HOST: options.host,
           DB_PORT: String(options.port), DB_USER: options.user, DB_PASSWORD: options.password },
       }))
       const result = cli('--apply', '--backup', backup)
       assert.deepEqual(result.pending, [])
-      assert.equal(result.applied.converted, 1243)
+      assert.equal(result.applied.converted, 1242)
       assert.equal(createHash('sha256').update(readFileSync(result.backup.file)).digest('hex'), result.backup.sha256)
       const saved = JSON.parse(readFileSync(result.backup.file))
       assert.equal(saved.tables.calculator_skills.filter(s => s.damage_type === 'direct').length, 1242)
       assert.equal(saved.tables.calculator_zone_definitions.length, 3)
-      assert.equal(saved.tables.calculator_shared_scheme[0].dependencies.customSkills[0].damageType, 'direct')
+      assert.equal(saved.tables.calculator_shared_scheme, undefined)
+      assert.deepEqual(await originals(), before)
       const [skills] = await db.query('SELECT id, damage_type, note FROM calculator_skills')
       assert.deepEqual(new Map(skills.map(s => [s.id, s.damage_type])), new Map(expected.map(s => [s.id, s.damageType])))
       assert.equal(skills.find(s => s.id === expected[0].id).note, 'local edit')
       const [[shared]] = await db.query('SELECT * FROM calculator_shared_scheme')
-      assert.equal(shared.dependencies.customSkills[0].damageType, 'pierce')
+      assert.equal(shared.dependencies.customSkills[0].damageType, 'direct')
       assert.equal(shared.dependencies.other, 3)
       assert.deepEqual(shared.payload, { untouched: 1 })
       assert.deepEqual(cli().pending, [])
       assert.equal((await run()).backup, undefined)
       for (const statement of readFileSync(result.rollback, 'utf8').trim().split(';\n')) await db.query(statement)
       assert.deepEqual(await run({ apply: false }), preview)
+      assert.deepEqual(await originals(), before)
       const retry = await run()
       assert.deepEqual(retry.pending, [])
       for (const statement of readFileSync(retry.rollback, 'utf8').trim().split(';\n')) await db.query(statement)
       assert.deepEqual(await run({ apply: false }), preview)
+      assert.deepEqual(await originals(), before)
     } finally { await db.end() }
   } finally {
     if (created) await admin.query('DROP DATABASE ??', [database])
@@ -422,24 +291,17 @@ test('旧版计算器离线切换、冲突拦截、重复执行和回退', async
   }
 })
 
-test('共用方案同号同定义可折叠，冲突预检不写入，折叠后再升级为空且可回退', t => withUpgradeFixture(async (db, _, run) => {
+test('网页新建方案的毫秒排序值在合并、替换、预检和读取后保持不变', t => withUpgradeFixture(async db => {
   useTestConnection(t, db)
-  const skill = { ...oldSkills[0], id: '42', damageType: 'normal', multiplierMode: 'fixed', baseMult: 123 }
-  const group = { id: '7', name: '组', members: [{ skillId: '42' }] }
-  const read = await seedSharedSchemes(db, { A: { ...sharedEntry, slots: [sharedSlot({ skillGroupId: '7' })] } },
-    { customSkills: [skill, { ...skill, id: 42 }], skillGroups: [group, { ...group, id: 7 }] })
-  const before = await read()
-  assert.equal(before[0].dependencies.customSkills.length, 2)
-  await db.query("UPDATE calculator_shared_scheme SET dependencies=JSON_SET(dependencies,'$.skillGroups[1].members[0].skillId','other')")
-  const bad = await read()
-  await assert.rejects(run(false), /技能组.*7/)
-  assert.deepEqual(await read(), bad)
-  await db.query('UPDATE calculator_shared_scheme SET dependencies=?', [JSON.stringify(before[0].dependencies)])
-  const result = await run(true)
-  const [row] = await read()
-  assert.deepEqual(row.dependencies.customSkills, [skill])
-  assert.deepEqual(row.dependencies.skillGroups, [group])
-  assert.deepEqual((await run(false)).pending, [])
-  for (const statement of readFileSync(result.rollback, 'utf8').trim().split(';\n')) await db.query(statement)
-  assert.deepEqual(await read(), before)
-}, { allowSwitch: true }))
+  const order = 1798000032501
+  const entry = { ...sharedEntry, id: 'local', order, savedAt: order + 1, slots: [{ prepared: [], flow: [] }] }
+  const pack = { type: 'zzz-hp-schemes', version: 6, dirs: {}, schemes: { local: entry }, customSkills: [], skillGroups: [] }
+  for (const mode of ['merge', 'replace']) {
+    const result = await importSharedSchemes(pack, { mode })
+    assert.equal(result.imported, 1)
+    assert.deepEqual(await preflightSharedSchemes(db), [])
+    const [row] = await listSharedSchemes()
+    assert.equal(row.sortOrder, order)
+    assert.equal(row.payload.order, order)
+  }
+}))

@@ -12,7 +12,6 @@ import {
 } from '@/utils/fixedDamageComparison'
 import { buildOptimalEvalContext, evaluateAffixCounts, yieldToMain } from '@/utils/optimalAffixAlloc'
 import { resolveSlotExternalPanel } from '@/utils/panelSourceResolution'
-import { resolvePanelBuffSelectionForSlot } from '@/utils/panelBuffCalc'
 import { buildGenericPanelSkillContext } from '@/utils/resolvedHit'
 import { createBuffCalculationRuntime } from '@/utils/skillFlowCalculation'
 import { attributeLimitEventIssue, attributeLimitEvents, unsatisfiedLoadoutReason } from './affixAttributeLimits'
@@ -75,9 +74,8 @@ export async function optimizeDamageComparisonRow(
   const context = {
     ...originalContext, isMb, isFengYu, mainSlotIndex: testSlotIndex, driveDiscMainStats: mains,
     hits: prepared.hits, extraGains: [...(originalContext.extraGains ?? []), ...fixedTeamGains],
-    buffSelection: originalContext.slotBuffSelections
-      ? resolvePanelBuffSelectionForSlot(originalContext, testSlotIndex)
-      : originalContext.mainSlotIndex === testSlotIndex ? originalContext.buffSelection : null,
+    buffSelection: !originalContext.slotBuffSelections && originalContext.mainSlotIndex === testSlotIndex
+      ? originalContext.buffSelection : null,
     activeSlotPanels: {
       ...originalContext.activeSlotPanels,
       ...(teammateId && teammatePanel ? { [teammateId]: teammatePanel } : {}),

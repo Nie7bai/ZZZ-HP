@@ -4,6 +4,7 @@ import { normalizeBuffEffectBlocks, resolveConvertValueDetail, formatConvertDeta
 import { collectAllBuffEffects, collectPanelBuffMods, resolveCollectedEffectParameters } from '../src/utils/panelBuffCalc.ts'
 import { flowTuning, editFlowBuffRange } from '../src/utils/flowBuffEditing.ts'
 import { flowBuffOverrideExceptionCount, isFlowBuffOverrideEmpty } from '../src/utils/flowBuffTable.ts'
+import { selectionStructureIssue } from '@shared/schemeValidation.js'
 import { normalizeStoredFlows } from '../src/utils/skillFlowVariants.ts'
 import { convertEffect, makePanelCtx, dummyBangboo } from './_effectPipelineHarness.mjs'
 
@@ -42,12 +43,20 @@ const slots = [{ prepared: [{ id: 'p' }], flow: [
   { id: 'm', count: 1, preparedId: 'p', editorGroupId: 'g', buffOverrides: legacy },
 ] }]
 const scheme = { flowVariants: { activeId: 'v', variants: [{ id: 'v', name: '甲', kind: 'editable', slots }] } }
-const cleaned = normalizeStoredFlows(scheme)
-const row = cleaned.flowVariants.variants[0].slots[0].flow[0]
-assert.equal(row.buffOverrides, null)
-assert.equal(cleaned.flowVariants.variants[0].slots[0].flow[1].buffOverrides, null)
+// 旧指定值在正文校验时拒绝，流程投影不能把它悄悄删掉变成合法数据。
+assert.match(selectionStructureIssue(scheme), /convertInputsByEffectId.*不兼容/)
+for (const row of normalizeStoredFlows(scheme).flowVariants.variants[0].slots[0].flow) {
+  assert.deepEqual(row.buffOverrides, legacy)
+}
 assert.equal(slots[0].flow[0].buffOverrides, legacy)
-assert.deepEqual(normalizeStoredFlows(cleaned), cleaned)
+const current = structuredClone(scheme)
+for (const row of current.flowVariants.variants[0].slots[0].flow) {
+  row.buffOverrides = { stacksByEffectId: { c: 0 } }
+}
+assert.equal(selectionStructureIssue(current), '')
+const normalized = normalizeStoredFlows(current)
+assert.deepEqual(normalizeStoredFlows(normalized), normalized)
+assert.deepEqual(normalized.flowVariants.variants[0].slots[0].flow.map(row => row.buffOverrides.stacksByEffectId.c), [0, 0])
 const retired = structuredClone(scheme)
 retired.flowVariants.variants[0].slots[0].flow[0].memberOverrides = [{ memberKey: 'm', buffOverrides: legacy }]
 const [isolated] = normalizeStoredFlows(retired).flowVariants.variants

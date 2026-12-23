@@ -39,17 +39,17 @@ function eq(label, actual, expected, detail) {
 }
 
 function singlePrepared(skill) {
-  return { id: `prep-${skill.id}`, skillId: skill.id, skillSource: skill.source, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }
+  return { id: `prep-${skill.id}`, skillId: skill.id, skillSource: skill.source, anomalyPowerAgentId: 'power', triggerAgentId: mainSkill.agentId }
 }
 function flowRow(preparedId, overrides = {}) {
-  return { id: `flow-${preparedId}`, ownerAgentId: 'owner', preparedId, count: 1, staggerPhase: 'normal', critMode: 'expected', ...overrides }
+  return { id: `flow-${preparedId}`, ownerAgentId: mainSkill.agentId, preparedId, count: 1, staggerPhase: 'normal', critMode: 'expected', ...overrides }
 }
 function baseAgents({ ownerElement = '风', powerElement = '风' } = {}) {
-  return [testAgent('owner', { element: ownerElement }), testAgent('power', { element: powerElement })]
+  return [testAgent(mainSkill.agentId, { element: ownerElement }), testAgent('power', { element: powerElement })]
 }
 function basePanels({ mastery = 400, powerAtk = 2000, powerMastery = 100, critRate = 0, critDmg = 0 } = {}) {
   return {
-    owner: makePanel({ mastery, disorderCritRate: critRate, disorderCritDmg: critDmg }),
+    [mainSkill.agentId]: makePanel({ mastery, disorderCritRate: critRate, disorderCritDmg: critDmg }),
     power: makePanel({ atk: powerAtk, mastery: powerMastery, disorderBaseMult: 450, disorderCompMult: 125, anomalyDuration: 4 }),
   }
 }
@@ -206,8 +206,8 @@ const extraWithBonus = segment(extraSkill, { effects: [extraBonus] })
 eq('绑定新段时主段不受影响 = 2,591', Math.round(mainWithExtraBonus.rows[0].perHit), 2591)
 eq('绑定新段时附加段 = 13,962', Math.round(extraWithBonus.rows[0].perHit), 13962)
 
-const twoExtraPrepared = [{ id: 'prep-a', skillId: extraSkill.id, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' },
-  { id: 'prep-b', skillId: extraSkill.id, anomalyPowerAgentId: 'power', triggerAgentId: 'owner' }]
+const twoExtraPrepared = [{ id: 'prep-a', skillSource: 'preset', skillId: extraSkill.id, anomalyPowerAgentId: 'power', triggerAgentId: mainSkill.agentId },
+  { id: 'prep-b', skillSource: 'preset', skillId: extraSkill.id, anomalyPowerAgentId: 'power', triggerAgentId: mainSkill.agentId }]
 const twoRows = run({ skills: [extraSkill], prepared: twoExtraPrepared, effects: [extraBonus],
   flow: (items) => {
     const item = items.find((entry) => entry.effect.id.endsWith(extraBonus.id))

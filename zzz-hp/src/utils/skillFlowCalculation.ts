@@ -5,6 +5,7 @@ import {
   buildOptimalEvalContext,
   buildGlobalPanelContext,
   resolveEventBuffPreviewInputs,
+  resolveConfigurationParameters,
   resolveContextConfigurationParameters,
   withAffixLibraryExtraGains,
   evaluateOptimalEventDetail,
@@ -37,6 +38,7 @@ export interface BuffCalculationRuntime {
   getConfigurationInputs(slotIndex: number, scope: 'global' | 'unavailable', rowOverride?: FlowBuffOverride | null): ConvertResolveInputs
   getHitNumbers(hit: ResolvedHit): HitEvalCacheEntry | null
   getHitDetail(hit: ResolvedHit): SkillFlowCalculationDetail | null
+  getHitConfiguration(slotIndex: number, hit: ResolvedHit): ConvertResolveInputs['configurationParameters']
   getHitBuffPreview(slotIndex: number, hit: ResolvedHit | null, rowOverride?: FlowBuffOverride | null): ConvertResolveInputs
 }
 
@@ -122,7 +124,7 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
     ctx.panelSourceValuesBySlot = new Map(Object.entries(sources).map(([slot, values]) => [Number(slot), values]))
     return { contextKind: scope, configurationOnly: true, attrDefaults: ctx.attrValues ?? {},
       panelSourceValues: sources[slotIndex], panelSourceValuesBySlot: sources,
-      configurationParameters: resolveContextConfigurationParameters(context, ctx, slotIndex),
+      ...resolveContextConfigurationParameters(context, ctx),
     }
   }
   function detail(inputHit: ResolvedHit) {
@@ -149,6 +151,9 @@ export function createBuffCalculationRuntime(input: BuffCalculationRuntimeInput)
       return entry
     },
     getHitDetail: detail,
+    getHitConfiguration(slotIndex: number, hit: ResolvedHit) {
+      return resolveConfigurationParameters(context, hit, slotIndex, mainExternal)
+    },
     getHitBuffPreview(slotIndex: number, hit: ResolvedHit | null, rowOverride?: FlowBuffOverride | null) {
       if (!hit || !isSkillDamageType(hit.skill.damageType)) return configuration(slotIndex, 'unavailable', rowOverride)
       const effectiveHit = rowOverride === undefined ? snapshotCalculationInput(hit) : { ...snapshotCalculationInput(hit), buffOverride: snapshotCalculationInput(rowOverride) }

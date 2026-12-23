@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { inspectSchemeFlows } from '@shared/skillFlowArchive.js'
 import type { InventoryBridge } from '@/utils/inventoryOptimizer'
 import { applyDiscTeam, compareEquippedDiscs, type DiscTrial } from '@/utils/discTrial'
 import { buildTheoryEquipment, type PrepareTheory, type TheorySelection } from '@/utils/theoryEquipment'
@@ -31,7 +32,7 @@ import SkillFlowSection from '@/components/calculator/SkillFlowSection.vue'
 import SkillFlowVariantControls from '@/components/calculator/SkillFlowVariantControls.vue'
 import {
   activeFlowVariant, duplicateFlowSlots, flowVariantRecoveryFile, inheritMissingDraftFlows, isEditableFlow,
-  flowArchiveForStorage, normalizeFlowVariantArchive, normalizeLegacyFlowSlots, slotsWithSharedPreparation, splitSharedPreparation,
+  flowArchiveForStorage, normalizeFlowVariantArchive, normalizeSingleFlow, slotsWithSharedPreparation, splitSharedPreparation,
   uniqueFlowName, type IsolatedSkillFlowVariant, type SharedPreparation,
 } from '@/utils/skillFlowVariants'
 import type { FlowBlankRow, SkillFlowVariantArchive } from '@/types/damageCalcHistory'
@@ -96,7 +97,7 @@ import {
 import { lookupBossInfo } from '@/api/bossInfo'
 import { useCalculatorBuffStore } from '@/stores/calculatorBuffs'
 import {
-  importDamageCalcHistoryIntoStorage,
+  previewSchemeImport, importDamageCalcHistoryIntoStorage,
   type DamageCalcHistoryIndexedDbImportResult,
   useSharedSchemeIntoStorage,
   schemePath,
@@ -135,10 +136,12 @@ import {
   effectRecipientNote,
   buildFlowBuffEffectTexts,
   type FlowBuffEffectTextOptions,
+  resolveRowBeneficiarySlots,
 } from '@/utils/flowBuffTable'
 import { pruneRecipients, recipientSlot } from '@/utils/singleBuffRecipient'
 import { isEffectEnabled } from '@/utils/buffEffect'
-import { bangbooBlockEffectIds, blockKeyOfCollected, buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, isEnvironmentBuffSourceKey, mergeDefaultBuffSelectionIntoMulti, resolveBuffSelectionForSlot, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
+import { isEnvironmentBuffSourceKey } from '@/utils/buffEffect'
+import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, mergeDefaultBuffSelectionIntoMulti, resolveLoadoutSelection, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
 import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
 import { MULTI_SLOT_BUFF_SELECTION_KEY } from '@/utils/presetBuffScope'
 import {
@@ -324,7 +327,7 @@ const activeSlotPanels = computed<Record<string, PanelStats>>(() => {
 })
 const skillTalentLevelsByAgent = reactive<Record<string, SkillTalentLevels>>({})
 const extraGains = ref<ExtraBuffGain[]>([])
-const flowArchive = ref<SkillFlowVariantArchive>(normalizeLegacyFlowSlots(undefined))
+const flowArchive = ref<SkillFlowVariantArchive>(normalizeSingleFlow(undefined))
 const flowPreparation = ref<SharedPreparation>([[], [], []])
 const currentFlow = computed(() => activeFlowVariant(flowArchive.value))
 function setFlowBlankRows(rows: FlowBlankRow[]) {
@@ -480,7 +483,7 @@ function resolveCalculatorFlow(slots: SchemeSlot[]) {
   return resolveFlow({
     slots,
     teamSlots,
-    findSkill: (id) => calculatorBuffStore.findSkill(id),
+    findSkill: calculatorBuffStore.skillDirectory.lookup,
     skillTalentLevelsByAgent,
   })
 }
@@ -506,7 +509,7 @@ const previewHits = computed(() =>
   resolveSkillPreviews({
     slots: schemeSlots.value,
     teamSlots,
-    findSkill: (id) => calculatorBuffStore.findSkill(id),
+    findSkill: calculatorBuffStore.skillDirectory.lookup,
     skillTalentLevelsByAgent,
   }),
 )
@@ -534,7 +537,7 @@ const envBuffVersion = ref('')
 const envBuffPhaseId = ref('')
 const envBuffFrontierId = ref('')
 const envBuffNodeId = ref('')
-/** 方案加载时环境恢复的提示（期数不可用 / 勾选按名称重建） */
+/** 方案加载时环境恢复的提示（期数不可用 / 勾选按效果身份匹配） */
 const envSchemeNotice = ref('')
 const crisisPhases = ref<PhaseData[]>([])
 const defenseSeasons = ref<DefenseSeason[]>([])
@@ -1197,6 +1200,7 @@ const comparisonWeapons = computed(() => [
 ])
 const comparisonFlows = computed(() => flowArchive.value.variants.filter(isEditableFlow))
 const referenceProblem = computed(() => {
+  if (!calculatorBuffStore.skillTargetCatalogReady) return '招式目录尚未核实，请重新加载'
   if (!currentFlow.value) return '没有可用流程，请从流程列表导出原文并自行重建。'
   return flowReferenceProblem({ slots: schemeSlots.value, teamSlots }, resolvedFlow.value)
 })
@@ -1211,7 +1215,7 @@ const optimizerFlows = computed(() => comparisonFlows.value.map(flow => ({
     const active = flow.id === flowArchive.value.activeId
     const slots = active ? schemeSlots.value : slotsWithSharedPreparation(flow.slots, flowPreparation.value)
     const result = active ? resolvedFlow.value : resolveCalculatorFlow(slots)
-    const problem = checkResolvedFlow({ slots, teamSlots }, result)
+    const problem = !calculatorBuffStore.skillTargetCatalogReady ? '招式目录尚未核实' : checkResolvedFlow({ slots, teamSlots }, result)
     return { hits: problem ? [] : result.hits, problem }
   },
 })))
@@ -1249,7 +1253,7 @@ function comparisonInput(flowIds: readonly string[], contextSlot: number): Fixed
     }
   })
   return { context, panelSources: slotPanels, flows, staggerPhase: staggerPhase.value,
-    globalDamageKind: damageKind.value, ...captureComparisonSkills(flows, calculatorBuffStore) }
+    globalDamageKind: damageKind.value, ...captureComparisonSkills(flows, { findSkill: calculatorBuffStore.skillDirectory.lookup }) }
 }
 function captureComparisonInputs(flowIds: readonly string[], contextSlot: number) {
   return snapshotCalculationInput(comparisonInput(flowIds, contextSlot))
@@ -1346,21 +1350,14 @@ const buffEffectsByMainSlot = computed(() =>
   teamSlots.map((_, index) => collectAllBuffEffects(buildBuffCollectContext(index))),
 )
 
-const bangbooEffectIds = computed(() => bangbooBlockEffectIds(bangboos.value))
 
 /** 编辑中槽位的流程涉及哪些角色：持有者 + 强度提供者 + 触发者 */
 const flowInvolvedSlotIndexes = computed(() => {
-  const indexOfAgent = (agentId?: string | null) =>
-    agentId ? teamSlots.findIndex((slot) => slot.agentId === agentId) : -1
-  const slots = new Set<number>([activeSlot.value])
-  for (const hit of hits.value) {
-    if (indexOfAgent(hit.ownerAgentId) !== activeSlot.value) continue
-    for (const agentId of [hit.anomalyPowerAgentId, hit.triggerAgentId]) {
-      const index = indexOfAgent(agentId)
-      if (index >= 0) slots.add(index)
-    }
-  }
-  return slots
+  const byRow = resolveRowBeneficiarySlots({
+    hits: hits.value.filter(hit => hit.ownerAgentId === teamSlots[activeSlot.value]?.agentId),
+    teamSlots,
+  })
+  return new Set([activeSlot.value, ...Array.from(byRow.values()).flat()])
 })
 
 /**
@@ -1387,9 +1384,7 @@ const collectedEffectsForFlowTable = computed(() => {
     for (const item of items) {
       if (item.effect.applyTarget === 'self' && !involved.has(slotIndex)) continue
       if (merged.has(item.effect.id)) continue
-      merged.set(item.effect.id, blockKeyOfCollected(item) === 'bangboo'
-        ? { ...item, blockEffectIds: bangbooEffectIds.value }
-        : item)
+      merged.set(item.effect.id, item)
     }
   }
   // 非本槽位提供的条目：把标签从"它的主视角"改写成队友口径（`自身 → 队友`）
@@ -1467,7 +1462,7 @@ function buffConvertResolveInputsForSlot(slotIndex: number, rowOverride?: FlowBu
 }
 
 const mainSlotBuffSelection = computed(() =>
-  resolveBuffSelectionForSlot(multiSlotBuffSelection, mainSlotIndex.value, buffEffectsByMainSlot.value[mainSlotIndex.value] ?? []),
+  resolveLoadoutSelection({ slotBuffSelections: multiSlotBuffSelection, teamSlots, agents: agents.value }, mainSlotIndex.value, buffEffectsByMainSlot.value[mainSlotIndex.value] ?? []),
 )
 
 const buffEnabledCount = computed(() => {
@@ -2054,12 +2049,11 @@ function describeEnvironmentRestore(
   const parts: string[] = []
   if (phaseMissing) parts.push('方案记录的环境期数已不可用，请重新选择期数')
   // 完全命中就不打扰：只在重建 / 缺失时说明
-  if (result.remapped) parts.push(`已按名称重建 ${result.remapped} 条环境 Buff 勾选`)
   if (result.missing) parts.push(`${result.missing} 条效果在当前期数找不到，已跳过`)
   return parts.join('；')
 }
 
-function applyWorkingState(entry: {
+async function applyWorkingState(entry: {
   teamSlots: DamageCalcHistoryEntry['teamSlots']
   activeSlot: number
   selectedBangbooId: string
@@ -2080,95 +2074,101 @@ function applyWorkingState(entry: {
   envBuffPhaseId?: string
   envBuffFrontierId?: string
   envBuffNodeId?: string
-  /** 命名方案及首次载入的草稿可按名称恢复环境 Buff 勾选。 */
+  /** 命名方案及首次载入的草稿按当前效果身份恢复环境 Buff 勾选。 */
   envBuffChecks?: SchemeEnvironmentBuffChecks
   /** 老草稿缺 slots 时，从事务快照取命名方案的流程作为回退 */
   fallbackSlots?: SchemeSlot[]
 }): Promise<void> {
   restoringWorkingState = true
   comparisonRestoring.value = true
-  envSchemeNotice.value = ''
-  panelCalcSectionRef.value?.beginRestore()
-  const restoredBuff = entry.multiSlotBuffSelection
-    ? (JSON.parse(JSON.stringify(entry.multiSlotBuffSelection)) as MultiSlotBuffSelection)
-    : createEmptyMultiSlotBuffSelection()
-  activeSlot.value = entry.activeSlot
-  applyTeamSlots(entry.teamSlots)
-  selectedBangbooId.value = entry.selectedBangbooId
-  bangbooRefine.value = entry.bangbooRefine
-  // 计算方式恒为「最优词条分配」（2026-09-13 起常驻）：方案加载不再改动它。
+  try {
+    envSchemeNotice.value = ''
+    panelCalcSectionRef.value?.beginRestore()
+    const restoredBuff = entry.multiSlotBuffSelection
+      ? (JSON.parse(JSON.stringify(entry.multiSlotBuffSelection)) as MultiSlotBuffSelection)
+      : createEmptyMultiSlotBuffSelection()
+    activeSlot.value = entry.activeSlot
+    applyTeamSlots(entry.teamSlots)
+    selectedBangbooId.value = entry.selectedBangbooId
+    bangbooRefine.value = entry.bangbooRefine
+    // 计算方式恒为「最优词条分配」（2026-09-13 起常驻）：方案加载不再改动它。
 
-  const restoredSlotPanels = schemeSlotPanels(entry)
-  // 老数据的「面板导入」没记过折算：按当前角色文档补算一次，避免旧方案继续二次转模
-  applySlotPanels(
-    backfillImportedConvertBaked({
-      slotPanels: restoredSlotPanels,
-      teamSlots: entry.teamSlots,
-      agents: agents.value,
-      wengines: wengines.value,
-      driveDiscs: driveDiscs.value,
-      skillTalentLevelsByAgent: entry.panelState?.skillTalentLevelsByAgent,
-    }),
-  )
-  flowSwitchGeneration++
-  finishFlowSwitch()
-  flowSwitchNotice.value = ''
-  resetFlowResults()
-  const archive = entry.flowVariants !== undefined
-    ? normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
-    : normalizeLegacyFlowSlots(pickSlotsToRestore(entry, entry.fallbackSlots))
-  const restored = splitSharedPreparation(archive)
-  flowPreparation.value = restored.prepared
-  flowArchive.value = restored.archive
-  staggerPhase.value = entry.staggerPhase ?? 'stagger'
-  if (entry.envBuffMode != null) envBuffMode.value = entry.envBuffMode
-  if (entry.envBuffVersion != null) envBuffVersion.value = entry.envBuffVersion
-  if (entry.envBuffPhaseId != null) envBuffPhaseId.value = entry.envBuffPhaseId
-  if (entry.envBuffFrontierId != null) envBuffFrontierId.value = entry.envBuffFrontierId
-  if (entry.envBuffNodeId != null) envBuffNodeId.value = entry.envBuffNodeId
-  // 方案记录的期数在当前目录里找不到（下架 / 重导）：说清楚，别只留一个空下拉。
-  // 目录还没加载完时不判定，避免把「正在加载」误报成「期数不可用」。
-  const envModeCatalogLoaded =
-    entry.envBuffMode === 'crisis'
-      ? crisisPhases.value.length > 0
-      : entry.envBuffMode === 'defense'
-        ? defenseSeasons.value.length > 0
-        : entry.envBuffMode === 'deduction'
-          ? deductionPeriods.value.length > 0
-          : false
-  const envPhaseMissing =
-    envModeCatalogLoaded &&
-    !!entry.envBuffPhaseId &&
-    !envPhaseOptions.value.some((option) => option.id === entry.envBuffPhaseId)
-
-  const applyPanelSnapshot = (isRestoreReplay = false) => {
-    if (!entry.panelState) return
-    const panelState = {
-      ...entry.panelState,
-      externalPanel: resetSchemeExcludedPanelFields({
-        ...entry.panelState.externalPanel,
+    const restoredSlotPanels = schemeSlotPanels(entry)
+    // 老数据的「面板导入」没记过折算：按当前角色文档补算一次，避免旧方案继续二次转模
+    applySlotPanels(
+      backfillImportedConvertBaked({
+        slotPanels: restoredSlotPanels,
+        teamSlots: entry.teamSlots,
+        agents: agents.value,
+        wengines: wengines.value,
+        driveDiscs: driveDiscs.value,
+        skillTalentLevelsByAgent: entry.panelState?.skillTalentLevelsByAgent,
       }),
-    }
-    panelCalcSectionRef.value?.loadSnapshot(panelState, {
-      isRestoreReplay,
-    })
-    for (const key of Object.keys(skillTalentLevelsByAgent)) delete skillTalentLevelsByAgent[key]
-    const talentMap = entry.panelState.skillTalentLevelsByAgent
-    if (talentMap) {
-      for (const [agentId, levels] of Object.entries(talentMap)) {
-        const rank = teamSlots.find((slot) => slot.agentId === agentId)?.rank ?? 0
-        skillTalentLevelsByAgent[agentId] = fillSkillTalentLevels(levels, rank)
+    )
+    flowSwitchGeneration++
+    finishFlowSwitch()
+    flowSwitchNotice.value = ''
+    resetFlowResults()
+    const archive = entry.flowVariants !== undefined
+      ? normalizeFlowVariantArchive(cloneDraftAsPlainJson(entry.flowVariants))
+      : normalizeSingleFlow(pickSlotsToRestore(entry, entry.fallbackSlots))
+    const inspected = calculatorBuffStore.skillTargetCatalogReady
+      ? inspectSchemeFlows({teamSlots:entry.teamSlots,flowVariants:archive}, calculatorBuffStore.skillDirectory)
+      : null
+    const restored = splitSharedPreparation(inspected?.editableArchive ?? archive)
+    flowSwitchNotice.value = inspected
+      ? [inspected.reason,...inspected.notices].filter(Boolean).join('；')
+      : '招式目录尚未核实，保留原件，请重新加载'
+    flowPreparation.value = restored.prepared
+    flowArchive.value = restored.archive
+    staggerPhase.value = entry.staggerPhase ?? 'stagger'
+    if (entry.envBuffMode != null) envBuffMode.value = entry.envBuffMode
+    if (entry.envBuffVersion != null) envBuffVersion.value = entry.envBuffVersion
+    if (entry.envBuffPhaseId != null) envBuffPhaseId.value = entry.envBuffPhaseId
+    if (entry.envBuffFrontierId != null) envBuffFrontierId.value = entry.envBuffFrontierId
+    if (entry.envBuffNodeId != null) envBuffNodeId.value = entry.envBuffNodeId
+    // 方案记录的期数在当前目录里找不到（下架 / 重导）：说清楚，别只留一个空下拉。
+    // 目录还没加载完时不判定，避免把「正在加载」误报成「期数不可用」。
+    const envModeCatalogLoaded =
+      entry.envBuffMode === 'crisis'
+        ? crisisPhases.value.length > 0
+        : entry.envBuffMode === 'defense'
+          ? defenseSeasons.value.length > 0
+          : entry.envBuffMode === 'deduction'
+            ? deductionPeriods.value.length > 0
+            : false
+    const envPhaseMissing =
+      envModeCatalogLoaded &&
+      !!entry.envBuffPhaseId &&
+      !envPhaseOptions.value.some((option) => option.id === entry.envBuffPhaseId)
+
+    const applyPanelSnapshot = (isRestoreReplay = false) => {
+      if (!entry.panelState) return
+      const panelState = {
+        ...entry.panelState,
+        externalPanel: resetSchemeExcludedPanelFields({
+          ...entry.panelState.externalPanel,
+        }),
+      }
+      panelCalcSectionRef.value?.loadSnapshot(panelState, {
+        isRestoreReplay,
+      })
+      for (const key of Object.keys(skillTalentLevelsByAgent)) delete skillTalentLevelsByAgent[key]
+      const talentMap = entry.panelState.skillTalentLevelsByAgent
+      if (talentMap) {
+        for (const [agentId, levels] of Object.entries(talentMap)) {
+          const rank = teamSlots.find((slot) => slot.agentId === agentId)?.rank ?? 0
+          skillTalentLevelsByAgent[agentId] = fillSkillTalentLevels(levels, rank)
+        }
       }
     }
-  }
-  // 必须在换人 watch 同一轮里写回快照，不能拖到 nextTick：
-  // 否则新角色的面板要等下一帧才进快照，槽位卡片与预览会先用旧角色的面板渲染一帧。
-  applyPanelSnapshot()
+    // 必须在换人 watch 同一轮里写回快照，不能拖到 nextTick：
+    // 否则新角色的面板要等下一帧才进快照，槽位卡片与预览会先用旧角色的面板渲染一帧。
+    applyPanelSnapshot()
 
-  // Buff 默认同步仍等队伍签名 watch 跑完再覆盖。
-  // 返回的 Promise 在恢复（含面板快照与 Buff 重放）真正结束后才 resolve：
-  // 调用方必须等它再取比较用面板，避免与恢复内部的 nextTick 同一拍拿到尚未恢复的面板。
-  return (async () => {
+    // Buff 默认同步仍等队伍签名 watch 跑完再覆盖。
+    // 返回的 Promise 在恢复（含面板快照与 Buff 重放）真正结束后才 resolve：
+    // 调用方必须等它再取比较用面板，避免与恢复内部的 nextTick 同一拍拿到尚未恢复的面板。
     await nextTick()
     multiSlotBuffSelection.team = restoredBuff.team
     multiSlotBuffSelection.bySlot = restoredBuff.bySlot
@@ -2186,10 +2186,11 @@ function applyWorkingState(entry: {
     }
     applyPanelSnapshot(true)
     await nextTick()
+  } finally {
     restoringWorkingState = false
     comparisonRestoring.value = false
     panelCalcSectionRef.value?.endRestore()
-  })()
+  }
 }
 
 function captureSchemePanelState(): DamageCalcSchemePanelSnapshot | null {
@@ -2922,6 +2923,7 @@ async function retrySchemeSaveConflict(): Promise<SchemeSaveOutcome> {
 
 /** 导入 / 共用方案时用于识别预设自建组，交给数据层保持既有重映射口径 */
 function presetsForPack() {
+  if (!calculatorBuffStore.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重新加载后再导入')
   return { presetGroups: calculatorBuffStore.presetSkillGroups, presetSkills: calculatorBuffStore.presetSkills }
 }
 
@@ -3176,7 +3178,13 @@ async function executeSchemePackAction(
   return restoreCommittedSchemePack()
 }
 /** 本机文件合并 / 覆盖：由父页面统一协调草稿、版本与目标方案恢复 */
+async function previewImport(json:string, mode:SchemePackImportMode) {
+  await waitForDraftWrites()
+  return previewSchemeImport(json, { ...presetsForPack(), mode, expected: pageSeenPackExpected() })
+}
+
 function importSchemePack(request: {
+  expected: ExpectedStorageVersions
   json: string
   mode: SchemePackImportMode
 }): Promise<SchemePackOutcome> {
@@ -3184,8 +3192,8 @@ function importSchemePack(request: {
     kind: 'import',
     json: request.json,
     mode: request.mode,
-    expected: {},
-  })
+    expected: request.expected,
+  }, request.expected)
 }
 
 /** 使用共用方案：数据层一次提交选中项与标记，页面只负责应用与刷新 */
@@ -3250,13 +3258,10 @@ const linkedTarget = computed(() => {
 })
 
 const enabledEnvironment = computed(() => {
-  const enabled = new Set<string>()
-  for (const store of [multiSlotBuffSelection.team, ...Object.values(multiSlotBuffSelection.bySlot)]) {
-    for (const [key, on] of Object.entries(store?.enabledIds ?? {})) {
-      if (on && isEnvironmentBuffSourceKey(key)) enabled.add(key.split('::')[0]!)
-    }
-  }
-  return activeEnvironmentBuffs.value.filter(e => enabled.has(e.sourceKey))
+  const checks = captureSchemeEnvironmentBuffChecks(multiSlotBuffSelection, activeEnvironmentBuffs.value)
+  const enabled = new Set([checks.team, ...Object.values(checks.bySlot)]
+    .flat().filter(card => card.effects.some(item => item.enabled)).map(card => card.sourceKey))
+  return activeEnvironmentBuffs.value.filter(entry => enabled.has(entry.sourceKey))
 })
 
 const battleContext = computed<BattleContext>(() => {
@@ -3696,6 +3701,7 @@ defineExpose({ scrollToSection })
       :reload-save-conflict="reloadSchemeSaveConflict"
       :refresh-catalog="() => refreshCatalogSnapshot(true)"
       :clear-loaded="onClearLoadedScheme"
+      :preview-import="previewImport"
       :import-scheme-pack="importSchemePack"
       :use-shared-scheme-preset="useSharedSchemePreset"
       :retry-scheme-pack="retrySchemePack"

@@ -59,7 +59,7 @@ for (const ownerProfession of ['强攻','命破','锋御']) {
      assert.equal(runtime.getHitBuffPreview(0,hit).contextKind,'unavailable')
      const invalidFlow=buildDirectCase('锋御',mainSlotIndex,ownerProfession).resolved
      assert.equal(invalidFlow.hits.length,0)
-     assert.match(invalidFlow.invalidSkillTypes[0],/槽位 1，第 1 行/)
+     assert.match(invalidFlow.invalidSkillTypes[0],/槽位 1 行1/)
      hit.skill.damageType=kind
      assert.equal(runtime.getHitNumbers(hit).perHit,perHit)
    }

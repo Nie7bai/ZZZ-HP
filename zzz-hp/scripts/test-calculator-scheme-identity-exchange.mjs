@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { buildDamageCalcHistoryPack, schemeKey } from '../src/utils/damageCalcHistory.ts'
-import { SCHEME_STORE_VERSION, MULTI_FLOW_SCHEME_PACK_VERSION } from '../src/types/damageCalcHistory.ts'
+import { SCHEME_STORE_VERSION, SCHEME_PACK_VERSION } from '../src/types/damageCalcHistory.ts'
 
 const uuid = (value) => `00000000-0000-4000-8000-00000000000${value}`
 const folder = '/实验'
@@ -23,7 +23,7 @@ const input = {
   customGroups: [],
 }
 const all = buildDamageCalcHistoryPack(input)
-assert.equal(all.version, MULTI_FLOW_SCHEME_PACK_VERSION)
+assert.equal(all.version, SCHEME_PACK_VERSION)
 assert.deepEqual(Object.keys(all.schemes).sort(), ['方案', '方案 (2)', '方案 (3)'].map((name) => schemeKey(folder, name)).sort())
 assert.equal(all.currentId, schemeKey(folder, '方案 (3)'))
 assert.equal(all.schemes[all.currentId].id, all.currentId)
@@ -33,7 +33,7 @@ assert.equal(input.store.schemes[uuid(2)].name, '方案')
 assert.ok(!JSON.stringify(all).includes(uuid(2)))
 
 const one = buildDamageCalcHistoryPack({ ...input, schemeIds: [uuid(1)] })
-assert.equal(one.version, SCHEME_STORE_VERSION)
+assert.equal(one.version, SCHEME_PACK_VERSION)
 assert.deepEqual(Object.keys(one.schemes), [schemeKey(folder, '方案')])
 assert.equal(one.currentId, null)
-console.log('exchange v4/v5: local UUID selection, path-key output, duplicate names and current ID pass')
+console.log('exchange v6: local UUID selection, path-key output, duplicate names and current ID pass')

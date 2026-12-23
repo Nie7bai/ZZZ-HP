@@ -175,7 +175,6 @@ try {
   check('上下文冻结增益覆盖，保存读回后仍与当前对象隔离', () => {
     const source = buildSkillFlowDamageAnalysis({ ...fixture, slotCount: 2 })
     source.lines[0].hit.buffOverride = {
-      disabledBlockIds: ['block'],
       disabledEffectIds: ['effect'],
       stacksByEffectId: { stack: 2 },
       convertInputsByEffectId: { conversion: 3 },
@@ -184,7 +183,7 @@ try {
       const captured = captureSkillFlowDamageSnapshot(source, ['a', 'b'])
       source.lines[0].hit.buffOverride.disabledEffectIds.push('later')
       source.lines[0].hit.buffOverride.stacksByEffectId.stack = 5
-      assert.deepEqual(captured.lines[0].context.buffOverride.disabledEffectIds, ['effect'])
+      assert.deepEqual(captured.lines[0].context.buffOverride, { disabledEffectIds: ['effect'], stacksByEffectId: { stack: 2 } })
       assert.equal(captured.lines[0].context.buffOverride.stacksByEffectId.stack, 2)
       saveSkillFlowDamageRecords([{ ...before, snapshot: captured }])
       const loaded = loadSkillFlowDamageRecords()[0].snapshot.lines[0].context
@@ -194,6 +193,19 @@ try {
     } finally {
       delete source.lines[0].hit.buffOverride
     }
+  })
+  check('历史块禁用可在原记录追溯，重新生成快照只保留逐效果例外', () => {
+    const original = structuredClone(before.snapshot)
+    const override = original.lines[0].context.buffOverride
+    override.disabledBlockIds = ['historical-block']
+    override.disabledEffectIds = ['effect']
+    const loaded = normalizeSkillFlowDamageSnapshot(original, before.team)
+    assert.deepEqual(loaded.lines[0].context.buffOverride, override)
+    const view = buildSkillFlowDamageAnalysisFromSnapshot(loaded)
+    assert.equal(view.total, before.team)
+    const current = captureSkillFlowDamageSnapshot(view, loaded.agentIds)
+    assert.deepEqual(current.lines[0].context.buffOverride, { disabledEffectIds: ['effect'], stacksByEffectId: {} })
+    assert.deepEqual(loaded.lines[0].context.buffOverride.disabledBlockIds, ['historical-block'])
   })
   check('旧快照和损坏上下文保留原始数值，不猜配逐段涨跌', () => {
     const old = structuredClone(before)

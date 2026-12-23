@@ -30,7 +30,7 @@ const deps = {
   skillGroups: [{ id: 'grp-a', name: '组' }],
 }
 
-const pack = buildSharedSchemePack({
+const pack = buildSharedSchemePack({ version: 6,
   id: 'schv1-abc',
   name: '方案A',
   folder: '/测试',
@@ -39,7 +39,7 @@ const pack = buildSharedSchemePack({
 })
 
 check('type 为 zzz-hp-schemes', pack.type === 'zzz-hp-schemes')
-check('version 为当前方案库版本', pack.version === 4, String(pack.version))
+check('version 为当前方案库版本', pack.version === 6, String(pack.version))
 check('只含一条方案', Object.keys(pack.schemes).length === 1)
 check('方案 key 沿用 payload.id', Object.keys(pack.schemes)[0] === '/测试/方案A')
 check(
@@ -53,7 +53,7 @@ check(
     'customSkills,dirs,exportedAt,schemes,skillGroups,type,version',
 )
 
-const rootPack = buildSharedSchemePack({
+const rootPack = buildSharedSchemePack({ version: 6,
   id: 'x',
   name: '根方案',
   folder: '',
@@ -63,7 +63,7 @@ check('根目录 key 为 /名称', Object.keys(rootPack.schemes)[0] === '/根方
 
 let threw = false
 try {
-  buildSharedSchemePack({ id: 'x', name: '空', folder: '', payload: undefined })
+  buildSharedSchemePack({ version: 6, id: 'x', name: '空', folder: '', payload: undefined })
 } catch {
   threw = true
 }

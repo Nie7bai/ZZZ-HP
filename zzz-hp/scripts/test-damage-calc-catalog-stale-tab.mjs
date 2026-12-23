@@ -1,3 +1,4 @@
+import { seedCalculatorStorage } from './_seedCalculatorStorage.mjs'
 /**
  * 陈旧标签整理写入的并发保护回归（P4B4）
  *
@@ -59,7 +60,7 @@ function scheme(id, folder, order, over = {}) {
     bangbooRefine: 1,
     panelCalcMode: 'optimal',
     panelState: { externalPanel: {}, enemyInput: {} },
-    slots: [{ prepared: [{ id: 'p1', skillId: 'skill-a', skillSource: 'custom' }], flow: [{ id: 'f1' }] }],
+    slots: [{ prepared: [{ id: 'p1', skillId: 'skill-a', skillSource: 'custom' }], flow: [{ id: 'f1', preparedId: 'p1', count: 1 }] }],
     folder,
     order,
     ...over,
@@ -84,8 +85,8 @@ async function makeMigratedStorage() {
   const factory = new IDBFactory()
   const databaseName = `zzz-hp-catalog-stale-test-${++dbSeq}`
   const storage = createCalculatorStorage({ factory, databaseName })
-  await storage.initializeMigration({
-    data: { store: seedStore, loadedSchemeId: 's:/组A/方案一' },
+  await seedCalculatorStorage(storage, {
+    data: { store: seedStore, customSkills: [{ id: 'skill-a', source: 'custom', name: '招式', damageType: 'normal' }], loadedSchemeId: 's:/组A/方案一' },
   })
   return { factory, databaseName, storage }
 }
