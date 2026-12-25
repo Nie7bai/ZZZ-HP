@@ -44,6 +44,7 @@ const imports = {
   '@/utils/panelBuffCalc': await import('../src/utils/panelBuffCalc.ts'),
   '@/utils/panelImportConvertBaked': await import('../src/utils/panelImportConvertBaked.ts'),
   '@/utils/panelSourceResolution': await import('../src/utils/panelSourceResolution.ts'),
+  '@/utils/teamPanelPreview': await import('../src/utils/teamPanelPreview.ts'),
   '@/utils/skillFlowPanelSource': await import('../src/utils/skillFlowPanelSource.ts'),
   '@/utils/optimalAffixAlloc': await import('../src/utils/optimalAffixAlloc.ts'),
   '@/utils/skillFlowCalculation': await import('../src/utils/skillFlowCalculation.ts'),
