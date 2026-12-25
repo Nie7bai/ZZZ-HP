@@ -542,7 +542,7 @@
       "boss_image": "/boss_image/新生之结.webp",
       "stagger_multiplier": 1.25,
       "stagger_time": 12,
-      "field_buff_set_id": "set_mx021mzm_ixh5re",
+      "field_buff_set_id": "set_mxsehpi6_bjwe0p",
       "weakness_set_id": "legacy",
       "scoring_note_set_id": null,
       "scoring_note": null,
@@ -19342,13 +19342,13 @@
       "crisis_base_hp": 91788967.5,
       "stagger_multiplier": 1.25,
       "stagger_time": 12,
-      "field_buff_name": "场地 Buff",
+      "field_buff_name": "场地 Buff——双部位破坏",
       "field_buff_text": null,
       "field_buff_image": null,
       "field_buff_effect_blocks": [
         {
           "id": "blk-mx021s1p-4qwiem",
-          "name": "场地 Buff",
+          "name": "场地 Buff——双部位破坏",
           "note": "· 发动招架支援破除首领的强化部位或者击破其分裂体可以获得1层[裂核]，每层使首领的失衡易伤倍率提升10%，并使全队代理人获得锐化伤害提升15%，[裂核]最多叠加2层。\n· 首领受到的异常伤害降低40%。",
           "effects": [
             {
@@ -19427,14 +19427,14 @@
       "field_buff_sets": [
         {
           "id": "set_mx021mzm_ixh5re",
-          "label": null,
-          "name": "场地 Buff",
+          "name": "场地 Buff——双部位破坏",
           "text": "",
           "image": null,
+          "label": null,
           "effectBlocks": [
             {
               "id": "blk-mx021s1p-4qwiem",
-              "name": "场地 Buff",
+              "name": "场地 Buff——双部位破坏",
               "note": "· 发动招架支援破除首领的强化部位或者击破其分裂体可以获得1层[裂核]，每层使首领的失衡易伤倍率提升10%，并使全队代理人获得锐化伤害提升15%，[裂核]最多叠加2层。\n· 首领受到的异常伤害降低40%。",
               "effects": [
                 {
@@ -19479,6 +19479,112 @@
                 },
                 {
                   "id": "eff-mx024oys-kmyjxz",
+                  "kind": "fixed",
+                  "note": "",
+                  "stat": "anomalyDmgReduction",
+                  "value": -40,
+                  "origin": "",
+                  "maxStacks": 1,
+                  "stackable": false,
+                  "conditions": {
+                    "damageTypes": [
+                      "attributeAnomaly",
+                      "turbulence",
+                      "disorder",
+                      "radiance",
+                      "anomalyRelease"
+                    ]
+                  },
+                  "applyTarget": "team",
+                  "defaultStacks": 1,
+                  "elementFilter": "all",
+                  "valuePerStack": 0,
+                  "applySituation": "global",
+                  "enabledDefault": true,
+                  "teamProfession": null,
+                  "applyProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null
+                }
+              ],
+              "enabledDefault": true
+            }
+          ]
+        },
+        {
+          "id": "set_mxsehpi6_bjwe0p",
+          "name": "场地 Buff——锐爆提升",
+          "text": "",
+          "image": null,
+          "label": null,
+          "effectBlocks": [
+            {
+              "id": "blk-mxsek2fn-trf0j6",
+              "name": "场地 Buff——锐爆提升",
+              "note": "· [完美反制]首领的[控制技]时，使首领的失衡易伤倍率提升35%，并使全队代理人锐暴伤害提升30%，首领失衡期间，全队代理人锐暴伤害提升15%。\n· 首领受到的异常伤害降低40%。",
+              "effects": [
+                {
+                  "id": "eff-mxsekv9g-2",
+                  "kind": "fixed",
+                  "note": "",
+                  "stat": "staggerVulnerable",
+                  "value": 35,
+                  "origin": "",
+                  "maxStacks": 1,
+                  "stackable": false,
+                  "applyTarget": "team",
+                  "defaultStacks": 1,
+                  "elementFilter": "all",
+                  "valuePerStack": 0,
+                  "applySituation": "global",
+                  "enabledDefault": true,
+                  "teamProfession": null,
+                  "applyProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null
+                },
+                {
+                  "id": "eff-mxsel6bw-u0bl79",
+                  "kind": "fixed",
+                  "note": "",
+                  "stat": "sharpenCritDmgBonus",
+                  "value": 30,
+                  "origin": "",
+                  "maxStacks": 1,
+                  "stackable": false,
+                  "applyTarget": "team",
+                  "defaultStacks": 1,
+                  "elementFilter": "all",
+                  "valuePerStack": 0,
+                  "applySituation": "global",
+                  "enabledDefault": true,
+                  "teamProfession": null,
+                  "applyProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null
+                },
+                {
+                  "id": "eff-mxselg97-y1xx2g",
+                  "kind": "fixed",
+                  "note": "",
+                  "stat": "sharpenCritDmgBonus",
+                  "value": 15,
+                  "origin": "",
+                  "maxStacks": 1,
+                  "stackable": false,
+                  "applyTarget": "team",
+                  "defaultStacks": 1,
+                  "elementFilter": "all",
+                  "valuePerStack": 0,
+                  "applySituation": "stagger",
+                  "enabledDefault": true,
+                  "teamProfession": null,
+                  "applyProfession": null,
+                  "teamProfessionValues": null,
+                  "teamProfessionMinCount": null
+                },
+                {
+                  "id": "eff-mxsem2xy-x014dk",
                   "kind": "fixed",
                   "note": "",
                   "stat": "anomalyDmgReduction",
