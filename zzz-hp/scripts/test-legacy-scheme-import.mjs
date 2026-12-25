@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict'
+import { IDBFactory } from 'fake-indexeddb'
+import { createCalculatorStorage } from '../src/utils/calculatorStorage.ts'
+import {
+  importDamageCalcHistoryIntoStorage,
+  previewSchemeImport,
+} from '../src/utils/damageCalcHistory.ts'
+import { buildSkillDirectory, inspectSchemeFlows } from '../../zzz-hp-backend/src/shared/skillFlowArchive.js'
+
+const presetSkills = [
+  { id: 'preset-skill', source: 'preset', name: '预设招式', damageType: 'normal', skillTypes: ['basic'], multiplierMode: 'fixed', baseMult: 100 },
+  { id: 'preset-skill-2', source: 'preset', name: '预设招式二', damageType: 'normal', skillTypes: ['basic'], multiplierMode: 'fixed', baseMult: 80 },
+]
+const presetGroups = [
+  {
+    id: 'preset-group', name: '预设旧组', agentId: 'claret', source: 'preset',
+    members: [
+      { skillId: 'preset-skill', order: 0, count: 1, includeInFlow: true },
+      { skillId: 'custom-old', order: 1, count: 2, includeInFlow: true },
+    ],
+  },
+  {
+    id: 'preset-group-1', name: '单次旧组', agentId: 'claret', source: 'preset',
+    members: [
+      { skillId: 'preset-skill', order: 0, count: 1, includeInFlow: true },
+      { skillId: 'preset-skill-2', order: 1, count: 1, includeInFlow: true },
+    ],
+  },
+]
+const presetAgents = [{ id: 'claret', profession: '锋御' }]
+const customSkills = [{
+  id: 'custom-old', name: '旧自建', agentId: 'claret', damageType: 'direct',
+  skillTypes: ['basic'], source: 'custom', multiplierMode: 'fixed', baseMult: 120,
+}]
+
+function legacyScheme(overrides = {}) {
+  return {
+    id: 's:/旧目录/旧方案', name: '旧方案', folder: '/旧目录', order: 0, savedAt: 1,
+    teamSlots: [{ agentId: 'claret', rank: 0, wengineId: 'none', wengineRefine: 1, twoPieceDriveDiscId: 'none', fourPieceDriveDiscId: 'none' }],
+    activeSlot: 0, selectedBangbooId: 'none', bangbooRefine: 1, panelCalcMode: 'panel',
+    panelState: { extraGains: [], enemyInput: { level: 60, defense: 953 } },
+    convertSlotPanels: { claret: { partial: true } },
+    multiSlotBuffSelection: {
+      team: { enabledIds: { a: true }, stacksByEffectId: {}, convertInputs: { c: 12 }, manualTouchedIds: {} },
+      bySlot: { 0: { enabledIds: {}, stacksByEffectId: {}, convertInputs: {}, manualTouchedIds: {} } },
+    },
+    envBuffChecks: {
+      team: [{ sourceKey: 'crisis-buff-1', name: '旧环境', kind: 'crisis', effects: [{ id: 'crisis-buff-1::blk::eff', stat: 'dmgBonus', value: 20, blockName: '旧环境' }] }],
+      bySlot: {},
+    },
+    slots: [
+      {
+        prepared: [
+          { id: 'p-group', skillId: null, skillGroupId: 'preset-group', skillSource: 'preset', anomalyPowerAgentId: null, triggerAgentId: null,
+            memberAgents: [{ memberKey: '1:custom-old', skillId: 'custom-old', anomalyPowerAgentId: 'claret', triggerAgentId: 'claret' }] },
+          { id: 'p-group-1', skillId: null, skillGroupId: 'preset-group-1', skillSource: 'preset', anomalyPowerAgentId: null, triggerAgentId: null },
+          { id: 'p-plain', skillId: 'preset-skill', skillGroupId: null, skillSource: 'preset', memberAgents: [] },
+        ],
+        flow: [
+          { id: 'row-group', ownerAgentId: 'claret', preparedId: 'p-group', count: 1, staggerPhase: 'stagger', critMode: 'expected',
+            memberOverrides: [{ memberKey: '1:custom-old', skillId: 'custom-old', count: null, staggerPhase: null, critMode: null, anomalyPowerAgentId: 'claret', triggerAgentId: null, buffOverrides: null }] },
+          { id: 'row-group-1', ownerAgentId: 'claret', preparedId: 'p-group-1', count: 1, staggerPhase: 'stagger', critMode: 'expected' },
+          { id: 'row-plain', ownerAgentId: 'claret', preparedId: 'p-plain', count: 2, staggerPhase: 'stagger', critMode: 'expected',
+            memberOverrides: [],
+            buffOverrides: { disabledBlockIds: [], disabledEffectIds: ['eff-1'], stacksByEffectId: {}, convertInputsByEffectId: null } },
+        ],
+      },
+      { prepared: [], flow: [] },
+      { prepared: [], flow: [] },
+    ],
+    ...overrides,
+  }
+}
+
+function legacyPack(schemes = { 's:/旧目录/旧方案': legacyScheme() }, extra = {}) {
+  return {
+    type: 'zzz-hp-schemes', version: 4, exportedAt: 1, dirs: { '/旧目录': { createdAt: 1, order: 0 } },
+    schemes, currentId: 's:/旧目录/旧方案', customSkills, skillGroups: [presetGroups[0]], ...extra,
+  }
+}
+
+function makeStorage(name) {
+  const storage = createCalculatorStorage({ factory: new IDBFactory(), databaseName: name + '-' + Date.now() })
+  storage.attachSkillCatalog(() => ({ ready: true, presetSkills, customRevision: 0 }))
+  return storage
+}
+
+// 1) 未启用旧版兼容：仍按原规则拒绝
+{
+  const storage = makeStorage('legacy-off')
+  const preview = await previewSchemeImport(JSON.stringify(legacyPack()), { storage, mode: 'replace', presetSkills, presetGroups, presetAgents })
+  assert.match(preview.errors.join(), /不兼容/)
+  const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(legacyPack()), {
+    storage, mode: 'replace', presetSkills, presetGroups, presetAgents,
+  })
+  assert.match(result.errors.join(), /不兼容/)
+  assert.equal(result.added, 0)
+  storage.close()
+}
+
+// 2) 启用旧版兼容：旧 v4 包转换后可导入
+{
+  const storage = makeStorage('legacy-on')
+  const text = JSON.stringify(legacyPack())
+  const options = { storage, mode: 'replace', presetSkills, presetGroups, presetAgents, convertLegacy: true }
+  const preview = await previewSchemeImport(text, options)
+  assert.deepEqual(preview.errors, [])
+  assert.ok(preview.notices.some((line) => line.includes('旧版方案包') && line.includes('已转换为新版格式')), preview.notices.join('\n'))
+  assert.ok(preview.notices.some((line) => line.includes('旧技能组准备项已展开')), preview.notices.join('\n'))
+  const result = await importDamageCalcHistoryIntoStorage(text, options)
+  assert.deepEqual(result.errors, [])
+  assert.equal(result.added, 1)
+  const full = await storage.readFullSnapshot()
+  assert.equal(full.customSkills[0].damageType, 'sharpen')
+  const entry = Object.values(full.store.schemes)[0]
+  assert.equal(entry.convertSlotPanels, undefined)
+  assert.equal(entry.multiSlotBuffSelection.team.convertInputs, undefined)
+  assert.equal(entry.multiSlotBuffSelection.bySlot['0'].convertInputs, undefined)
+  assert.deepEqual(entry.envBuffChecks.team[0].effects, [{ id: 'crisis-buff-1::blk::eff', enabled: true, manual: false }])
+  const preparedIds = entry.slots[0].prepared.map((item) => item.id)
+  assert.equal(new Set(preparedIds).size, preparedIds.length)
+  assert.ok(entry.slots[0].prepared.every((item) => item.skillGroupId === undefined && item.memberAgents === undefined))
+  const flowRows = entry.slots[0].flow
+  assert.equal(flowRows.length, 5)
+  const groupRows = flowRows.filter((row) => row.editorGroupId)
+  assert.equal(groupRows.length, 2)
+  assert.ok(groupRows.every((row) => row.count === 1))
+  const countedRows = flowRows.filter((row) => row.id.startsWith('row-group~'))
+  assert.equal(countedRows.length, 2)
+  assert.ok(countedRows.every((row) => row.editorGroupId === undefined))
+  const customRow = flowRows.find((row) => row.preparedId.includes('~m1'))
+  assert.equal(customRow.count, 2)
+  assert.equal(customRow.anomalyPowerAgentId, 'claret')
+  const plainRow = flowRows.find((row) => row.id === 'row-plain')
+  assert.deepEqual(plainRow.buffOverrides, { disabledEffectIds: ['eff-1'] })
+  assert.ok(flowRows.every((row) => row.memberOverrides === undefined))
+  const directory = buildSkillDirectory(presetSkills, full.customSkills)
+  assert.equal(inspectSchemeFlows(entry, directory).blockingReason, '')
+  storage.close()
+}
+
+// 3) 旧环境原件（浏览器旧档原件）可转换导入
+{
+  const storage = makeStorage('legacy-recovery')
+  const recovery = {
+    type: 'zzz-hp-scheme-recovery',
+    source: 'zzz-hp-calculator-storage',
+    localStorage: {
+      'zzz-hp-damage-calc-history': JSON.stringify({ version: 4, dirs: { '/旧目录': { createdAt: 1, order: 0 } }, schemes: { 's:/旧目录/旧方案': legacyScheme() } }),
+      'zzz-hp-scheme-loaded': 's:/旧目录/旧方案',
+      'zzz-hp-skill-library-custom': JSON.stringify(customSkills),
+      'zzz-hp-skill-groups-custom': '[]',
+    },
+    database: { version: 2, stores: {} },
+  }
+  const options = { storage, mode: 'replace', presetSkills, presetGroups, presetAgents, convertLegacy: true }
+  const preview = await previewSchemeImport(JSON.stringify(recovery), options)
+  assert.deepEqual(preview.errors, [])
+  assert.ok(preview.notices.some((line) => line.includes('旧版浏览器原件')), preview.notices.join('\n'))
+  const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(recovery), options)
+  assert.deepEqual(result.errors, [])
+  assert.equal(result.added, 1)
+  const full = await storage.readFullSnapshot()
+  assert.equal(Object.values(full.store.schemes)[0].name, '旧方案')
+  storage.close()
+}
+
+// 4) 缺少旧技能组定义的方案被跳过并提示，其余方案仍导入
+{
+  const storage = makeStorage('legacy-skip')
+  const missing = legacyScheme({ id: 's:/旧目录/缺组', name: '缺组方案', folder: '/旧目录' })
+  missing.slots[0].prepared[0].skillGroupId = 'missing-group'
+  const ok = legacyScheme({ id: 's:/旧目录/正常', name: '正常方案', folder: '/旧目录' })
+  const pack = legacyPack({ 's:/旧目录/缺组': missing, 's:/旧目录/正常': ok }, { currentId: 's:/旧目录/正常' })
+  const options = { storage, mode: 'replace', presetSkills, presetGroups, presetAgents, convertLegacy: true }
+  const preview = await previewSchemeImport(JSON.stringify(pack), options)
+  assert.deepEqual(preview.errors, [])
+  assert.ok(preview.notices.some((line) => line.includes('缺组方案') && line.includes('已跳过')), preview.notices.join('\n'))
+  const result = await importDamageCalcHistoryIntoStorage(JSON.stringify(pack), options)
+  assert.deepEqual(result.errors, [])
+  assert.equal(result.added, 1)
+  const full = await storage.readFullSnapshot()
+  assert.equal(Object.values(full.store.schemes).map((entry) => entry.name).join(), '正常方案')
+  storage.close()
+}
+
+console.log('旧版方案包兼容导入专项测试通过')

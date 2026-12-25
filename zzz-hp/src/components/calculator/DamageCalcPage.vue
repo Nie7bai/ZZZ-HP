@@ -2924,7 +2924,12 @@ async function retrySchemeSaveConflict(): Promise<SchemeSaveOutcome> {
 /** 导入 / 共用方案时用于识别预设自建组，交给数据层保持既有重映射口径 */
 function presetsForPack() {
   if (!calculatorBuffStore.skillTargetCatalogReady) throw new Error('招式目录尚未核实，请重新加载后再导入')
-  return { presetGroups: calculatorBuffStore.presetSkillGroups, presetSkills: calculatorBuffStore.presetSkills }
+  return {
+    presetGroups: calculatorBuffStore.presetSkillGroups,
+    presetSkills: calculatorBuffStore.presetSkills,
+    presetAgents: agents.value.map((agent) => ({ id: agent.id, profession: agent.profession })),
+    convertLegacy: true,
+  }
 }
 
 /** 页面所见版本：目录快照版本 + 最近一次成功落盘的草稿版本 */
