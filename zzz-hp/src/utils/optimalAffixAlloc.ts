@@ -744,14 +744,14 @@ export function buildGlobalPanelContext(
     rowBuffOverride: null,
     deferSourceValues: true,
     skillContext: isFengYu
-      // 锋御的直伤固定是锐化：面板要汇总带 sharpen 类型条件的增益（锐暴/锐化），
-      // 招式限定效果仍因没有具体招式而不命中。
+      // 锋御的直伤固定是锐化：通用面板仍只放行「锐爆伤害加成」这一项按锐化匹配，
+      // 其余类型限定效果（如减防、增伤）保持事件内结算，招式限定效果同样不命中。
       ? buildGenericPanelSkillContext({
         element: agent?.element,
         damageKind: 'direct',
         staggerPhase: skill?.staggerPhase ?? 'stagger',
         directSubKind: 'sharpen',
-        generic: false,
+        genericAllowedStats: ['sharpenCritDmgBonus'],
       })
       : buildGenericPanelSkillContext({
         element: agent?.element,

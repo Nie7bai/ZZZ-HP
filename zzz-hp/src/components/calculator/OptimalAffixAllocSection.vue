@@ -581,8 +581,10 @@ function buildAnalysisInput(sweep: boolean) {
       element: mainAgent.value?.element,
       staggerPhase: props.staggerPhase ?? 'stagger',
       damageKind: (sweep ? sweepDamageKind.value : props.damageKind) ?? 'direct',
-      // 锋御的直伤固定是锐化：面板汇总要能吃到带 sharpen 类型条件的锐暴/锐化增益
-      ...(isFengYu.value ? { directSubKind: 'sharpen' as const, generic: false } : {}),
+      // 锋御的直伤固定是锐化：通用面板只放行锐爆伤害加成按锐化匹配，其他类型限定效果仍不进面板
+      ...(isFengYu.value
+        ? { directSubKind: 'sharpen' as const, genericAllowedStats: ['sharpenCritDmgBonus'] }
+        : {}),
     }),
     buffSelection: props.buffSelection ?? null,
     slotBuffSelections: props.slotBuffSelections ?? null,

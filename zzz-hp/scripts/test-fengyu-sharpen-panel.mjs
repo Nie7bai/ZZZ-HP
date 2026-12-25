@@ -147,5 +147,40 @@ const scopedGlobal = buildGlobalPanelContext(scopedCtx, null, 0)
 const scopedFinal = computePanelStages(panel(), scopedGlobal).finalBreakdown.finalPanel
 check('招式限定锐化 99 不面板', scopedFinal.sharpenCritDmgBonus === 150, String(scopedFinal.sharpenCritDmgBonus))
 
+console.log('\n[5] 其它锐化类型限定效果仍不进面板（只有锐爆伤害加成例外）')
+const sharpenDefenseAgent = {
+  ...SUNBRINGER,
+  id: 'fengyu-sharpen-defense',
+  name: '锋御测试',
+  mindscapeBuffs: Array.from({ length:7 }, (_, index) =>
+    index === 0
+      ? normalizeSelfTeamBuffs({
+          effectBlocks: [
+            {
+              id: 'blk-sharpen-defense',
+              name: '锐化减防',
+              effects: [
+                {
+                  id: 'eff-sharpen-defense',
+                  kind: 'fixed',
+                  stat: 'reduceDefense',
+                  value: 20,
+                  applyTarget: 'self',
+                  applySituation: 'global',
+                  enabledDefault: true,
+                  conditions: { damageTypes: ['sharpen'] },
+                },
+              ],
+            },
+          ],
+        })
+      : normalizeSelfTeamBuffs({}),
+  ),
+}
+const defenseCtx = makeEvalContext([slot('fengyu-sharpen-defense')], [sharpenDefenseAgent])
+const defenseGlobal = buildGlobalPanelContext(defenseCtx, null, 0)
+const defenseFinal = computePanelStages(panel(), defenseGlobal).finalBreakdown.finalPanel
+check('锐化减防 20 不进全局面板', defenseFinal.reduceDefense === 0, String(defenseFinal.reduceDefense))
+
 console.log(`\n结果：${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)
