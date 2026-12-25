@@ -233,7 +233,7 @@ function convertSlots(
           const agents = agentByKey.get(memberKey) ?? {}
           const override = overrideByKey.get(memberKey) ?? {}
           const countRaw = override.count ?? member.count
-          const count = Number.isFinite(Number(countRaw)) && Number(countRaw) > 0 ? Number(countRaw) : 1
+          const count = countRaw != null && Number.isFinite(Number(countRaw)) ? Number(countRaw) : 1
           const staggerPhase = override.staggerPhase ?? row.staggerPhase ?? 'stagger'
           const critMode = override.critMode ?? row.critMode ?? 'expected'
           const anomalyPowerAgentId = override.anomalyPowerAgentId ?? agents.anomalyPowerAgentId ?? row.anomalyPowerAgentId ?? null

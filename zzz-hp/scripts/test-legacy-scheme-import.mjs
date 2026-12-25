@@ -26,6 +26,13 @@ const presetGroups = [
       { skillId: 'preset-skill-2', order: 1, count: 1, includeInFlow: true },
     ],
   },
+  {
+    id: 'preset-group-zero', name: '零次旧组', agentId: 'claret', source: 'preset',
+    members: [
+      { skillId: 'preset-skill', order: 0, count: 1, includeInFlow: true },
+      { skillId: 'preset-skill-2', order: 1, count: 1, includeInFlow: true },
+    ],
+  },
 ]
 const presetAgents = [{ id: 'claret', profession: '锋御' }]
 const customSkills = [{
@@ -54,12 +61,15 @@ function legacyScheme(overrides = {}) {
           { id: 'p-group', skillId: null, skillGroupId: 'preset-group', skillSource: 'preset', anomalyPowerAgentId: null, triggerAgentId: null,
             memberAgents: [{ memberKey: '1:custom-old', skillId: 'custom-old', anomalyPowerAgentId: 'claret', triggerAgentId: 'claret' }] },
           { id: 'p-group-1', skillId: null, skillGroupId: 'preset-group-1', skillSource: 'preset', anomalyPowerAgentId: null, triggerAgentId: null },
+          { id: 'p-group-zero', skillId: null, skillGroupId: 'preset-group-zero', skillSource: 'preset', anomalyPowerAgentId: null, triggerAgentId: null },
           { id: 'p-plain', skillId: 'preset-skill', skillGroupId: null, skillSource: 'preset', memberAgents: [] },
         ],
         flow: [
           { id: 'row-group', ownerAgentId: 'claret', preparedId: 'p-group', count: 1, staggerPhase: 'stagger', critMode: 'expected',
             memberOverrides: [{ memberKey: '1:custom-old', skillId: 'custom-old', count: null, staggerPhase: null, critMode: null, anomalyPowerAgentId: 'claret', triggerAgentId: null, buffOverrides: null }] },
           { id: 'row-group-1', ownerAgentId: 'claret', preparedId: 'p-group-1', count: 1, staggerPhase: 'stagger', critMode: 'expected' },
+          { id: 'row-group-zero', ownerAgentId: 'claret', preparedId: 'p-group-zero', count: 1, staggerPhase: 'stagger', critMode: 'expected',
+            memberOverrides: [{ memberKey: '1:preset-skill-2', skillId: 'preset-skill-2', count: 0, staggerPhase: null, critMode: null }] },
           { id: 'row-plain', ownerAgentId: 'claret', preparedId: 'p-plain', count: 2, staggerPhase: 'stagger', critMode: 'expected',
             memberOverrides: [],
             buffOverrides: { disabledBlockIds: [], disabledEffectIds: ['eff-1'], stacksByEffectId: {}, convertInputsByEffectId: null } },
@@ -121,13 +131,17 @@ function makeStorage(name) {
   assert.equal(new Set(preparedIds).size, preparedIds.length)
   assert.ok(entry.slots[0].prepared.every((item) => item.skillGroupId === undefined && item.memberAgents === undefined))
   const flowRows = entry.slots[0].flow
-  assert.equal(flowRows.length, 5)
+  assert.equal(flowRows.length, 7)
   const groupRows = flowRows.filter((row) => row.editorGroupId)
   assert.equal(groupRows.length, 2)
   assert.ok(groupRows.every((row) => row.count === 1))
   const countedRows = flowRows.filter((row) => row.id.startsWith('row-group~'))
   assert.equal(countedRows.length, 2)
   assert.ok(countedRows.every((row) => row.editorGroupId === undefined))
+  const zeroRows = flowRows.filter((row) => row.id.startsWith('row-group-zero~'))
+  assert.equal(zeroRows.length, 2)
+  assert.deepEqual(zeroRows.map((row) => row.count), [1, 0])
+  assert.ok(zeroRows.every((row) => row.editorGroupId === undefined))
   const customRow = flowRows.find((row) => row.preparedId.includes('~m1'))
   assert.equal(customRow.count, 2)
   assert.equal(customRow.anomalyPowerAgentId, 'claret')
