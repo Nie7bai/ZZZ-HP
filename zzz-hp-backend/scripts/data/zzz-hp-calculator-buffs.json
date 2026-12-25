@@ -9738,7 +9738,8 @@
                   "valuePerStack": 0,
                   "defaultStacks": 1,
                   "enabledDefault": true,
-                  "note": ""
+                  "note": "",
+                  "teammateProfessions": ["击破", "锋御"]
                 }
               ],
               "enabledDefault": true
@@ -9853,7 +9854,8 @@
               "valuePerStack": 0,
               "defaultStacks": 1,
               "enabledDefault": true,
-              "note": ""
+              "note": "",
+              "teammateProfessions": ["击破", "锋御"]
             }
           ],
           "selfMods": {
@@ -35608,12 +35610,12 @@
         "disorderCritRate": 0,
         "disorderCritDmg": 0,
         "directDmgMult": 100,
-        "attributeAnomalyMult": 50,
+        "attributeAnomalyMult": 500,
         "disorderBaseMult": 450,
         "anomalyDuration": 10,
-        "disorderCompMult": 50,
+        "disorderCompMult": 0,
         "turbulenceBaseMult": 900,
-        "turbulenceCompMult": 50,
+        "turbulenceCompMult": 0,
         "disorderDmgBonus": 0,
         "turbulenceDmgBonus": 0,
         "radianceMult": 0,
