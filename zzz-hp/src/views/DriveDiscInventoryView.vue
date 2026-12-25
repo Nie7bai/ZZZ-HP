@@ -369,31 +369,53 @@ async function accept() {
               <span><ArcadeIcon name="grid" :size="18" /></span>
               驱动盘库存
             </h3>
-            <span v-if="current" class="arc-wh-total">共 {{ current.items.length }} 张</span>
+            <div class="arc-wh-head-actions">
+              <span v-if="current" class="arc-wh-total">共 {{ current.items.length }} 张</span>
+              <button
+                type="button"
+                class="arc-btn arc-primary"
+                :disabled="busy || !current || !sets.length"
+                @click="open()"
+              >
+                <ArcadeIcon name="plus" :size="15" />新增单盘
+              </button>
+            </div>
           </header>
           <div class="arc-wh-card-body">
-            <InventoryDiscGrid v-if="current" :items="current.items" :sets="sets" v-slot="{ item }">
-              <button type="button" :disabled="busy || item.locked" @click="open(item)">编辑</button>
-              <button type="button" :disabled="busy" @click="open(item, true)">复制</button>
-              <button
-                type="button"
-                :disabled="busy"
-                @click="
-                  run((items) =>
-                    changeInventory(items, item.piece.id, { ...item, locked: !item.locked }),
-                  )
-                "
-              >
-                {{ item.locked ? '解锁' : '锁定' }}
-              </button>
-              <button
-                type="button"
-                class="danger"
-                :disabled="busy || item.locked"
-                @click="deleteTarget = item"
-              >
-                删除
-              </button>
+            <InventoryDiscGrid v-if="current" :items="current.items" :sets="sets">
+              <template #empty-actions>
+                <button
+                  type="button"
+                  class="arc-wh-btn arc-wh-btn-primary"
+                  :disabled="busy || !current || !sets.length"
+                  @click="open()"
+                >
+                  ＋ 新增单盘
+                </button>
+              </template>
+              <template #default="{ item }">
+                <button type="button" :disabled="busy || item.locked" @click="open(item)">编辑</button>
+                <button type="button" :disabled="busy" @click="open(item, true)">复制</button>
+                <button
+                  type="button"
+                  :disabled="busy"
+                  @click="
+                    run((items) =>
+                      changeInventory(items, item.piece.id, { ...item, locked: !item.locked }),
+                    )
+                  "
+                >
+                  {{ item.locked ? '解锁' : '锁定' }}
+                </button>
+                <button
+                  type="button"
+                  class="danger"
+                  :disabled="busy || item.locked"
+                  @click="deleteTarget = item"
+                >
+                  删除
+                </button>
+              </template>
             </InventoryDiscGrid>
             <p class="storage-note">仓库仅保存在当前浏览器，清理数据前请导出备份。</p>
           </div>
@@ -850,6 +872,12 @@ async function accept() {
   background: #141517;
   color: #d7d8da;
   border: 1px solid #ffffff2a;
+}
+
+.arc-wh-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
 }
 
 .arc-wh-total {

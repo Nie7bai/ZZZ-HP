@@ -700,9 +700,9 @@ function onSave() {
 
 .wh-ed-chip {
   min-height: 30px;
-  padding: 3px 11px;
+  padding: 2px 10px;
   border-radius: 20px;
-  border: 1px solid var(--arc-control-border);
+  border: 2px solid var(--arc-control-border);
   background: var(--arc-control);
   color: var(--arc-ink);
   box-shadow: var(--arc-control-shadow);
@@ -715,7 +715,7 @@ function onSave() {
 .wh-ed-chip[aria-pressed='true'] {
   background: var(--arc-solid);
   color: #111;
-  border: 2px solid #0b0b0c;
+  border-color: #0b0b0c;
   box-shadow: 0 2px #0b0b0c;
 }
 

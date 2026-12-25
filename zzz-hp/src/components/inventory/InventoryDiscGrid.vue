@@ -222,9 +222,9 @@ onBeforeUnmount(() => {
             </option>
           </select>
           <button
-            v-if="hasActiveFilters"
             type="button"
             class="wh-clear-filters"
+            :disabled="!hasActiveFilters"
             @click="clearAllFilters"
           >
             清空筛选
@@ -354,9 +354,14 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <p v-if="!filtered.length" class="wh-empty-tip">
-      {{ items.length ? '没有符合当前条件的驱动盘。' : '仓库为空，先新增、导入或通过 OCR 扫盘收录。' }}
-    </p>
+    <div v-if="!filtered.length" class="wh-empty-box">
+      <p class="wh-empty-tip">
+        {{ items.length ? '没有符合当前条件的驱动盘。' : '仓库为空，先新增、导入或通过 OCR 扫盘收录。' }}
+      </p>
+      <div v-if="!items.length && $slots['empty-actions']" class="wh-empty-actions">
+        <slot name="empty-actions" />
+      </div>
+    </div>
 
     <div v-else class="wh-cards">
       <article v-for="item in filtered.slice(0, limit)" :key="item.piece.id" class="wh-disc-card">
@@ -537,9 +542,9 @@ onBeforeUnmount(() => {
 
 .wh-chip-btn {
   min-height: 30px;
-  padding: 3px 11px;
+  padding: 2px 10px;
   border-radius: 20px;
-  border: 1px solid var(--arc-control-border);
+  border: 2px solid var(--arc-control-border);
   background: var(--arc-control);
   color: var(--arc-ink);
   box-shadow: var(--arc-control-shadow);
@@ -557,7 +562,7 @@ onBeforeUnmount(() => {
 .wh-chip-btn[aria-pressed='true'] {
   background: var(--arc-solid);
   color: #111;
-  border: 2px solid #0b0b0c;
+  border-color: #0b0b0c;
   box-shadow: 0 2px #0b0b0c;
 }
 
@@ -745,6 +750,31 @@ onBeforeUnmount(() => {
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.wh-clear-filters:disabled {
+  color: var(--arc-secondary);
+  opacity: 0.45;
+  text-decoration: none;
+  cursor: default;
+}
+
+.wh-empty-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: #fffefa;
+  border: 1px dashed var(--arc-control-border);
+}
+
+.wh-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .wh-filters-count {
