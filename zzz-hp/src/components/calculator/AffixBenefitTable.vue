@@ -32,9 +32,23 @@ const props = withDefaults(
     loading?: boolean
     arcade?: boolean
     flowName?: string
+    mode?: 'new' | 'current'
   }>(),
-  { rollsPerStep: 1, loading: false },
+  { rollsPerStep: 1, loading: false, mode: 'new' },
 )
+
+function activeDamageDelta(row: AffixBenefitRow) {
+  return props.mode === 'current' ? row.currentDamageDelta : row.damageDelta
+}
+
+function activePercentDelta(row: AffixBenefitRow) {
+  return props.mode === 'current' ? row.currentPercentDelta : row.percentDelta
+}
+
+function formatCurrentRolls(value: number) {
+  if (!Number.isFinite(value)) return '—'
+  return Number.isInteger(value) ? String(value) : value.toFixed(2)
+}
 
 const emit = defineEmits<{ select: [entryId: string]; recalculate: [] }>()
 
@@ -121,7 +135,7 @@ watch(
  * 表格会静默跟着变。排序是显示层的事，就写在显示层。
  */
 const sortedRows = computed(() =>
-  [...(props.table?.rows ?? [])].sort((a, b) => b.percentDelta - a.percentDelta),
+  [...(props.table?.rows ?? [])].sort((a, b) => activePercentDelta(b) - activePercentDelta(a)),
 )
 
 /** 条目 id → 组名（空串 = 未分组）；筛选条与分组统计都用它 */
@@ -194,7 +208,7 @@ function groupNameOf(row: AffixBenefitRow): string {
  */
 const rowDisplay = computed(() => {
   const afterBenefit = sortedRows.value.filter(
-    (row) => !hideNoBenefit.value || row.percentDelta > 0,
+    (row) => !hideNoBenefit.value || activePercentDelta(row) > 0,
   )
   const afterGroup = afterBenefit.filter((row) => !hiddenGroups.value.has(groupNameOf(row)))
 
@@ -233,7 +247,7 @@ const filteringActive = computed(() => {
  */
 const displayWeights = computed(() => {
   const rows = visibleRows.value
-  const weights = affixRelativeWeights(rows)
+  const weights = affixRelativeWeights(rows.map((row) => ({ percentDelta: activePercentDelta(row) })))
   const map = new Map<string, number>()
   rows.forEach((row, index) => map.set(row.entryId, weights[index] ?? 0))
   return map
@@ -309,12 +323,14 @@ const benefitColumns = computed(() => [
   { key: 'perRoll', label: '每档', numeric: true },
   {
     key: 'damageDelta',
-    label: props.arcade ? `新增 ${props.rollsPerStep} 档的伤害增量` : `+${props.rollsPerStep} 档伤害增量`,
-    compact: '增量 / 收益率',
+    label: props.mode === 'current'
+      ? '当前词条伤害增量'
+      : props.arcade ? `新增 ${props.rollsPerStep} 档的伤害增量` : `+${props.rollsPerStep} 档伤害增量`,
+    compact: props.mode === 'current' ? '当前伤害增量' : '增量 / 收益率',
     numeric: true,
   },
-  { key: 'percentDelta', label: '收益率', numeric: true },
-  { key: 'weight', label: '相对权重', numeric: true },
+  { key: 'percentDelta', label: props.mode === 'current' ? '当前收益率' : '收益率', numeric: true },
+  { key: 'weight', label: props.mode === 'current' ? '当前相对权重' : '相对权重', numeric: true },
 ])
 
 
@@ -395,7 +411,9 @@ function formatWeight(value: number) {
       <p v-else class="baseline-line">
         基线总伤：<strong>{{ Math.round(table.baselineDamage).toLocaleString('en-US') }}</strong>
         <span class="summary-hint">
-          （每条按 +{{ rollsPerStep }} 档单独评估，共 {{ table.evaluatedCount }} 条<span
+          （{{ mode === 'current'
+            ? `按当前词条数单独评估，共 ${table.evaluatedCount} 条`
+            : `每条按 +${rollsPerStep} 档单独评估，共 ${table.evaluatedCount} 条` }}<span
             v-if="visibleRows.length !== table.rows.length"
           >
             ，当前显示 {{ visibleRows.length }} 行<span v-if="hasFoldedRows">
@@ -448,19 +466,21 @@ function formatWeight(value: number) {
               class="benefit-row"
               @click="emit('select', row.entryId)"
             >
-              <td :title="row.label">{{ row.label }}</td>
+              <td :title="row.label">
+                {{ row.label }}<small v-if="mode === 'current' && row.currentRolls" class="current-rolls"> · 当前 {{ formatCurrentRolls(row.currentRolls) }} 档</small>
+              </td>
               <td class="num-cell">{{ formatAffixPerRoll(row.target, row.perRoll) }}</td>
               <td
                 class="num-cell"
-                :class="row.damageDelta > 0 ? 'pos' : row.damageDelta < 0 ? 'neg' : ''"
+                :class="activeDamageDelta(row) > 0 ? 'pos' : activeDamageDelta(row) < 0 ? 'neg' : ''"
               >
-                {{ formatDelta(row.damageDelta) }}
+                {{ formatDelta(activeDamageDelta(row)) }}
               </td>
               <td
                 class="num-cell"
-                :class="row.percentDelta > 0 ? 'pos' : row.percentDelta < 0 ? 'neg' : ''"
+                :class="activePercentDelta(row) > 0 ? 'pos' : activePercentDelta(row) < 0 ? 'neg' : ''"
               >
-                {{ formatPercent(row.percentDelta) }}
+                {{ formatPercent(activePercentDelta(row)) }}
               </td>
               <td class="num-cell weight-cell">
                 <div v-if="arcade" class="ag-weight">
@@ -482,7 +502,7 @@ function formatWeight(value: number) {
 
     <footer v-if="arcade" class="ag-actions">
       <small>
-        <span>同效果合并显示 · </span>{{ (visibleRows[0]?.percentDelta ?? 0) > 0 ? '当前可见最高收益的权重为 1.000' : '仅正收益显示权重' }}
+        <span>同效果合并显示 · </span>{{ (visibleRows[0] ? activePercentDelta(visibleRows[0]) : 0) > 0 ? '当前可见最高收益的权重为 1.000' : '仅正收益显示权重' }}
       </small>
       <button type="button" class="ag-text-action" :disabled="!filteringActive" @click="resetFilters">清除筛选</button>
       <div class="ag-benefit-tools">
@@ -651,6 +671,12 @@ td.pos {
 
 td.neg {
   color: #b42318;
+}
+
+.current-rolls {
+  color: var(--calc-muted, #6b7280);
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .benefit-row {

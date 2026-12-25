@@ -2082,6 +2082,7 @@ const FLOW_ANALYSIS_UI_KEY = 'zzz-hp-flow-analysis-ui'
 interface FlowAnalysisUiState {
   totalRolls?: number
   benefitStep?: number
+  benefitMode?: 'new' | 'current'
   sweepMainStats?: { slot4MainStat: string; slot5MainStat: string; slot6MainStat: string }
   sweepMainStatsTouched?: boolean
   sweepDamageKind?: 'direct' | 'anomaly'
@@ -2211,6 +2212,7 @@ const affixBenefitSeriesRolls = ref(0)
 const affixBenefitSeriesLoading = ref(false)
 const affixBenefitLoading = ref(false)
 const affixBenefitStep = ref(1)
+const affixBenefitMode = ref<'new' | 'current'>('new')
 
 /* ---------- 恢复持久化的 UI 状态（在所有相关 ref 声明之后执行一次） ---------- */
 const savedFlowUi = loadFlowAnalysisUi()
@@ -2223,6 +2225,9 @@ if (savedFlowUi) {
     [1, 4, 6, 10].includes(savedFlowUi.benefitStep)
   ) {
     affixBenefitStep.value = savedFlowUi.benefitStep
+  }
+  if (savedFlowUi.benefitMode === 'new' || savedFlowUi.benefitMode === 'current') {
+    affixBenefitMode.value = savedFlowUi.benefitMode
   }
   if (savedFlowUi.sweepMainStats) {
     const m = savedFlowUi.sweepMainStats
@@ -2256,6 +2261,7 @@ function persistFlowAnalysisUi() {
   saveFlowAnalysisUi({
     totalRolls: affixAllocTotalRolls.value,
     benefitStep: affixBenefitStep.value,
+    benefitMode: affixBenefitMode.value,
     sweepMainStats: { ...sweepMainStats.value },
     sweepMainStatsTouched: sweepMainStatsTouched.value,
     sweepDamageKind: sweepDamageKind.value ?? undefined,
@@ -2277,6 +2283,7 @@ watch(
   [
     affixAllocTotalRolls,
     affixBenefitStep,
+    affixBenefitMode,
     sweepMainStats,
     sweepMainStatsTouched,
     sweepDamageKind,
@@ -2601,7 +2608,9 @@ function runAffixBenefitOnly() {
         baseCounts: affixAllocBaseCounts.value,
         entries: affixLibraryEntries.value,
         rollsPerStep: affixBenefitStep.value,
-    maxCurveRolls: affixAllocCurveMaxRolls.value,
+        currentCounts: mainAffixCounts.value,
+        currentMainStats: canonicalMainStats(driveDiscMainStats.value),
+        maxCurveRolls: affixAllocCurveMaxRolls.value,
         includeSeries: false,
       })
       affixBenefitSeries.value = null
@@ -3503,6 +3512,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                 <h3><i><ArcadeIcon name="stat" :size="19" /></i>词条收益</h3>
                 <InfoTip label="词条收益说明" :items="[
                   analysisTabs[0].hint,
+                  '当前词条收益按词条导入的当前档数，计算已投入词条各自带来的伤害增量。',
                   '同效果条目合并显示，不影响计算。筛选后，权重以当前可见的最高正收益为 1.000。',
                   '拖动表头分隔线调整列宽，双击恢复单列宽度。',
                 ]" />
@@ -3510,17 +3520,36 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               </template>
               <h3 v-if="!workspace" class="block-title">全词条收益</h3>
               <div class="benefit-step-row">
-                <span v-if="!workspace" class="ctl-label">收益评估档位</span>
+                <span class="ctl-label">收益口径</span>
                 <button
-                  v-for="step in [1, 4, 6, 10]"
-                  :key="`step-${step}`"
                   type="button"
                   class="chip"
-                  :class="{ active: affixBenefitStep === step }" :aria-pressed="affixBenefitStep === step"
-                  @click="setAffixBenefitStep(step)"
-                  >
-                  +{{ step }} 档
+                  :class="{ active: affixBenefitMode === 'new' }" :aria-pressed="affixBenefitMode === 'new'"
+                  @click="affixBenefitMode = 'new'"
+                >
+                  新增词条收益
                 </button>
+                <button
+                  type="button"
+                  class="chip"
+                  :class="{ active: affixBenefitMode === 'current' }" :aria-pressed="affixBenefitMode === 'current'"
+                  @click="affixBenefitMode = 'current'"
+                >
+                  当前词条收益
+                </button>
+                <template v-if="affixBenefitMode === 'new'">
+                  <span v-if="!workspace" class="ctl-label">收益评估档位</span>
+                  <button
+                    v-for="step in [1, 4, 6, 10]"
+                    :key="`step-${step}`"
+                    type="button"
+                    class="chip"
+                    :class="{ active: affixBenefitStep === step }" :aria-pressed="affixBenefitStep === step"
+                    @click="setAffixBenefitStep(step)"
+                    >
+                    +{{ step }} 档
+                  </button>
+                </template>
                 <span v-if="!workspace" class="ctl-spacer" />
                 <button v-if="!workspace" type="button" class="ghost-btn" @click="runAffixBenefitOnly">重新计算收益</button>
               </div>
@@ -3533,6 +3562,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
               :library="affixLibraryEntries"
               :groups="library.groups"
               :rolls-per-step="affixBenefitStep"
+              :mode="affixBenefitMode"
               :loading="affixBenefitLoading"
               @recalculate="runAffixBenefitOnly"
             >

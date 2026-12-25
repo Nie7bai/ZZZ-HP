@@ -927,5 +927,43 @@ console.log('\n[9] 组规则：不占词条数（2026-09-18 用户口径，普�
   )
 }
 
+// ---------- 10. 当前词条收益 ----------
+console.log('\n[10] 当前词条收益（与新增档收益可切换）')
+{
+  const currentTable = computeAffixBenefitTable({
+    ctx,
+    baseCounts,
+    entries: library,
+    rollsPerStep: 1,
+    currentCounts: baseCounts,
+    currentMainStats: driveDiscMainStats,
+  })
+  const crit = currentTable.rows.find((row) => row.target === 'panel:critRate')
+  check('当前暴击词条档数回填', crit?.currentRolls === 3, String(crit?.currentRolls))
+  const expected = evaluateAffixCounts(ctx, baseCounts).grandTotal -
+    evaluateAffixCounts(ctx, { ...baseCounts, critRate: 0 }).grandTotal
+  check(
+    '当前暴击词条收益 = 移除 3 档暴击的伤害差',
+    crit != null && Math.abs(crit.currentDamageDelta - expected) < 1e-4,
+    `${crit?.currentDamageDelta} vs ${expected}`,
+  )
+  check('当前词条收益率 > 0', crit != null && crit.currentPercentDelta > 0, String(crit?.currentPercentDelta))
+  const mainTable = computeAffixBenefitTable({
+    ctx,
+    baseCounts,
+    entries: createDriveDiscMainStatAffixEntries(),
+    rollsPerStep: 1,
+    currentCounts: baseCounts,
+    currentMainStats: driveDiscMainStats,
+  })
+  const main = mainTable.rows.find((row) => row.entryId === 'main:slot4:critDmg')
+  check('当前 4 号位主属性条目识别为已投入 1 档', main?.currentRolls === 1, String(main?.currentRolls))
+  const withoutCurrent = computeAffixBenefitTable({ ctx, baseCounts, entries: library, rollsPerStep: 1 })
+  check(
+    '未提供当前词条时当前收益全为 0',
+    withoutCurrent.rows.every((row) => row.currentRolls === 0 && row.currentDamageDelta === 0),
+  )
+}
+
 console.log(`\n结果：${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)
