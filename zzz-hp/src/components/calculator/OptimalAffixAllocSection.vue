@@ -158,7 +158,7 @@ import {
   type AffixSearchSettings,
 } from '@/utils/affixSearchSettings'
 import { formatCalcDecimal, roundCalc } from '@/utils/calcNumberFormat'
-import { formatStat as formatPanelShowcaseStat } from '@/utils/teamPanelPreview'
+import { formatStat as formatPanelShowcaseStat, withBaseSharpenForDisplay } from '@/utils/teamPanelPreview'
 import {
   clampGameExtraCost,
   loadGameAffixRulesSettings,
@@ -1291,7 +1291,17 @@ function displayPanelOf(panel: PanelStats, mode: 'allocation' | 'sweep'): PanelS
 /** 柱图「查看面板」的局外面板（展示还原后） */
 const showcaseExternalPanel = computed(() => {
   const external = displayEval.value?.external
-  return external ? displayPanelOf(external, 'sweep') : null
+  if (!external) return null
+  return withBaseSharpenForDisplay(
+    displayPanelOf(external, 'sweep'),
+    mainAgent.value?.profession,
+    mainAgent.value?.basePanel.sharpenCritDmgBonus,
+  )
+})
+
+const barPanelShowcaseExternalFields = computed(() => {
+  if (!isFengYu.value) return PANEL_SHOWCASE_EXTERNAL_FIELDS
+  return [...PANEL_SHOWCASE_EXTERNAL_FIELDS, PANEL_SHOWCASE_FINAL_EXTRA_FIELDS[0]!]
 })
 
 /**
@@ -4600,7 +4610,7 @@ function previewFinalPanel(external: PanelStats, slotIndex?: number, teamSlots =
                       <p class="bar-panel-showcase-sub">局外面板</p>
                       <dl class="bar-panel-showcase-grid">
                         <div
-                          v-for="field in PANEL_SHOWCASE_EXTERNAL_FIELDS"
+                          v-for="field in barPanelShowcaseExternalFields"
                           :key="`bext-${field.key}`"
                           class="bar-panel-showcase-item"
                         >

@@ -29,6 +29,7 @@ import {
 import type { MultiSlotBuffSelection, ResolvedEffectParameters } from '@/utils/panelBuffCalc'
 import { EMPTY_BANGBOO_DOC, restoreAffixDerivedConvertForDisplay } from '@/utils/panelImportConvertBaked'
 import { resolveSlotExternalPanel } from '@/utils/panelSourceResolution'
+import { withBaseSharpenForDisplay } from '@/utils/teamPanelPreview'
 
 import type { DamageCalcResult } from '@/utils/damageCalc'
 import {
@@ -270,13 +271,17 @@ const slotExternalPanelsMap = computed<Record<number, PanelStats>>(() => {
  */
 function displayExternalPanelForSlot(slotIndex: number): PanelStats {
   const agentId = props.teamSlots[slotIndex]?.agentId
+  const agent = agentId ? props.agents.find((item) => item.id === agentId) : undefined
+  const withSharpen = (panel: PanelStats) => withBaseSharpenForDisplay(
+    panel, agent?.profession, agent?.basePanel.sharpenCritDmgBonus,
+  )
   const sources = agentId ? props.slotPanels?.[agentId] : undefined
   const kind = resolveActivePanelSourceKind(sources)
   const stored = kind ? panelOfSource(sources, kind) : undefined
   const panel = stored ?? resolveExternalPanelForSlotIndex(slotIndex)
   // 词条导入那份是折算前的初始面板；展示时按当前面板补上转模折算，和游戏角色面板一致
-  if (kind !== 'affixDerived' || !agentId) return panel
-  return restoreAffixDerivedConvertForDisplay(
+  if (kind !== 'affixDerived' || !agentId) return withSharpen(panel)
+  return withSharpen(restoreAffixDerivedConvertForDisplay(
     panel,
     {
       teamSlots: props.teamSlots,
@@ -289,7 +294,7 @@ function displayExternalPanelForSlot(slotIndex: number): PanelStats {
     },
     slotIndex,
     { skillTalentLevels: props.skillTalentLevelsByAgent?.[agentId] ?? null },
-  )
+  ))
 }
 
 /**

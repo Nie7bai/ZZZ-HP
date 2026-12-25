@@ -91,7 +91,7 @@ import {
 } from '@/utils/skillTalentLevels'
 
 import { teamSlotDisplayLabel } from '@/utils/teamSlotLabel'
-import { formatStat as formatPanelStat } from '@/utils/teamPanelPreview'
+import { formatStat as formatPanelStat, withBaseSharpenForDisplay } from '@/utils/teamPanelPreview'
 import type { PanelStats } from '@/types/calculatorPanel'
 import type { AgentPanelSourceKind } from '@/types/damageCalcHistory'
 import { AGENT_PANEL_SOURCE_LABELS, AGENT_PANEL_SOURCE_ORDER } from '@/utils/agentPanelSources'
@@ -1852,6 +1852,15 @@ const FINAL_EXTRA_PREVIEW_FIELDS: { key: keyof PanelStats; label: string }[] = [
   { key: 'turbulenceDmgBonus', label: '乱流增伤%' },
 ]
 
+/** 局外展示字段：通用 12 项 + 锋御初始锐爆伤害 */
+const showcaseExternalFields = computed(() => {
+  const slot = props.teamSlots[activeSlotIndex.value]
+  const agent = slot?.agentId ? props.agents.find((item) => item.id === slot.agentId) : undefined
+  return agent?.profession === '锋御'
+    ? [...EXTERNAL_PREVIEW_FIELDS, FINAL_EXTRA_PREVIEW_FIELDS[0]!]
+    : EXTERNAL_PREVIEW_FIELDS
+})
+
 /** 局内展示字段：通用 12 项 + （锋御加锐爆）+ 异常系 5 项（同顶部「局内面板」） */
 const showcaseFinalFields = computed(() => {
   const slot = props.teamSlots[activeSlotIndex.value]
@@ -1887,10 +1896,20 @@ const showcaseUnavailableReason = computed<string | null>(() => {
 /** 当前展示的对象：局外 + 局内（②③ 有签名判定；config 就是顶部卡片同源数据） */
 const showcasePanel = computed<{ external: PanelStats; final: PanelStats | null } | null>(() => {
   const mode = showcaseMode.value
-  if (mode === 'config') return props.configPanelPreview ?? null
-  const option = showcaseDisplayOption.value
-  if (!option || showcaseUnavailableReason.value) return null
-  return { external: option.mainExternal, final: option.finalPanel }
+  const raw = mode === 'config'
+    ? (props.configPanelPreview ?? null)
+    : (() => {
+        const option = showcaseDisplayOption.value
+        if (!option || showcaseUnavailableReason.value) return null
+        return { external: option.mainExternal, final: option.finalPanel }
+      })()
+  if (!raw) return null
+  return {
+    ...raw,
+    external: withBaseSharpenForDisplay(
+      raw.external, currentAgent.value?.profession, currentAgent.value?.basePanel.sharpenCritDmgBonus,
+    ),
+  }
 })
 
 const showcaseTitle = computed(() => {
@@ -2129,7 +2148,7 @@ function scrollToAppend(list: 'flow' | 'prep') {
           <p class="sf-panel-showcase-sub">局外面板</p>
           <dl class="sf-panel-showcase-grid">
             <div
-              v-for="field in EXTERNAL_PREVIEW_FIELDS"
+              v-for="field in showcaseExternalFields"
               :key="`ext-${field.key}`"
               class="sf-panel-showcase-item"
             >

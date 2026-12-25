@@ -191,6 +191,18 @@ const displayDerivedExternal = computed(() => {
   )
 })
 
+/** 锋御的初始锐爆伤害只读展示：旧面板没存值时回落到角色基础值。 */
+const externalSharpenDisplay = computed<number | null>(() => {
+  if (agent.value?.profession !== '锋御') return null
+  if (isAffixMode.value) {
+    return displayDerivedExternal.value?.sharpenCritDmgBonus ?? agent.value.basePanel.sharpenCritDmgBonus
+  }
+  const value = externalPanel.value.sharpenCritDmgBonus
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? value
+    : agent.value.basePanel.sharpenCritDmgBonus
+})
+
 /** 录入项留空（清空输入框）= null，不是 0 —— 「没填」和「填了 0」是两回事 */
 function onExternalPanelInput(key: ExternalPanelInputKey, raw: string) {
   externalPanel.value[key] = raw === '' ? null : Number(raw)
@@ -464,6 +476,10 @@ const visibleFinalFields = computed(() => {
             readonly
             :disabled="disabled"
           />
+        </label>
+        <label v-if="externalSharpenDisplay != null" class="field">
+          <span>锐爆伤害%</span>
+          <input :value="formatValue('sharpenCritDmgBonus', externalSharpenDisplay)" type="text" readonly :disabled="disabled" />
         </label>
         <label v-for="row in resourceRecoveryRows(agent?.basePanel)" :key="row.key" class="field">
           <span>{{ row.label }}</span>

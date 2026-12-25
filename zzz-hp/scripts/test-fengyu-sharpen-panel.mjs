@@ -19,6 +19,8 @@ import {
 } from '../src/utils/optimalAffixAlloc.ts'
 import { buildGenericPanelSkillContext } from '../src/utils/resolvedHit.ts'
 import { EMPTY_BANGBOO_DOC } from '../src/utils/panelImportConvertBaked.ts'
+import { computeExternalPanelFromTeamSlot } from '../src/utils/affixPanelCalc.ts'
+import { externalPreviewFields } from '../src/utils/teamPanelPreview.ts'
 
 const data = readJson(BUFFS_JSON)
 let passed = 0
@@ -181,6 +183,26 @@ const defenseCtx = makeEvalContext([slot('fengyu-sharpen-defense')], [sharpenDef
 const defenseGlobal = buildGlobalPanelContext(defenseCtx, null, 0)
 const defenseFinal = computePanelStages(panel(), defenseGlobal).finalBreakdown.finalPanel
 check('锐化减防 20 不进全局面板', defenseFinal.reduceDefense === 0, String(defenseFinal.reduceDefense))
+
+console.log('\n[6] 锋御局外面板显示初始锐爆伤害')
+for (const [agent, name] of [[SUNBRINGER, '挽昼'], [CLARET, '克拉蕾']]) {
+  const external = computeExternalPanelFromTeamSlot({
+    slot: slot(agent.id),
+    agents: [agent],
+    wengines: [],
+    driveDiscs: [],
+  })
+  check(`${name} 词条推导局外锐爆 = 基础 150`, external.sharpenCritDmgBonus === 150, String(external.sharpenCritDmgBonus))
+  check(`${name} 局外展示含锐爆字段`, externalPreviewFields(agent.profession).some((field) => field.key === 'sharpenCritDmgBonus'))
+}
+const normalExternal = computeExternalPanelFromTeamSlot({
+  slot: slot('soldier11'),
+  agents: [SOLDIER11],
+  wengines: [],
+  driveDiscs: [],
+})
+check('非锋御局外锐爆仍为 0', normalExternal.sharpenCritDmgBonus === 0, String(normalExternal.sharpenCritDmgBonus))
+check('非锋御局外展示不含锐爆字段', !externalPreviewFields(SOLDIER11.profession).some((field) => field.key === 'sharpenCritDmgBonus'))
 
 console.log(`\n结果：${passed} passed, ${failed} failed`)
 if (failed) process.exit(1)

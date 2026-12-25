@@ -143,6 +143,7 @@ import { isEffectEnabled } from '@/utils/buffEffect'
 import { isEnvironmentBuffSourceKey } from '@/utils/buffEffect'
 import { buildDefaultBuffSelection, collectAllBuffEffects, excludeExtraGainEntries, createEmptyMultiSlotBuffSelection, getBuffEffectEnabled, mergeDefaultBuffSelectionIntoMulti, resolveLoadoutSelection, resolveEnvironmentBlockItemEnabled, setBuffEffectEnabled, slotHasPanelConvertEffect, syncTeamProfessionAutoEnabled, toTeammateView, type MultiSlotBuffSelection, type ConvertResolveInputs, type ResolvedEffectParameters, type BuffSelectionState } from '@/utils/panelBuffCalc'
 import { computeExternalPanelFromTeamSlot, restoreAffixPanelPrecision } from '@/utils/affixPanelCalc'
+import { withBaseSharpenForDisplay } from '@/utils/teamPanelPreview'
 import { MULTI_SLOT_BUFF_SELECTION_KEY } from '@/utils/presetBuffScope'
 import {
   applySchemeEnvironmentBuffChecks,
@@ -1823,6 +1824,7 @@ const stickySlotPanelPreviews = computed(() => {
   return teamSlots.map((slot) => {
     if (!slot.agentId) return null
     const saved = activeSlotPanels.value[slot.agentId]
+    const agent = agents.value.find((item) => item.id === slot.agentId)
     const external =
       saved ??
       computeExternalPanelFromTeamSlot({
@@ -1831,7 +1833,10 @@ const stickySlotPanelPreviews = computed(() => {
         wengines: wengines.value,
         driveDiscs: driveDiscs.value,
       })
-    return { external, final: null as PanelStats | null }
+    return {
+      external: withBaseSharpenForDisplay(external, agent?.profession, agent?.basePanel.sharpenCritDmgBonus),
+      final: null as PanelStats | null,
+    }
   })
 })
 

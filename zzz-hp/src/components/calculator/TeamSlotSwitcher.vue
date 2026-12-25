@@ -11,7 +11,7 @@ import type { PanelStats } from '@/types/calculatorPanel'
 import { isWengineProfessionMatch } from '@/utils/calculatorUi'
 import { AGENT_PANEL_SOURCE_LABELS, AGENT_PANEL_SOURCE_ORDER } from '@/utils/agentPanelSources'
 import { teamSlotDisplayLabel } from '@/utils/teamSlotLabel'
-import { EXTERNAL_PREVIEW_FIELDS, FINAL_PREVIEW_FIELDS, formatStat } from '@/utils/teamPanelPreview'
+import { FINAL_PREVIEW_FIELDS, externalPreviewFields, formatStat } from '@/utils/teamPanelPreview'
 
 export type SlotPanelPreview = {
   external: PanelStats
@@ -171,6 +171,12 @@ function finalPreviewFieldsFor(index: number) {
   const agent = agentOf(props.teamSlots[index]!)
   if (agent?.profession === '锋御') return FINAL_PREVIEW_FIELDS
   return FINAL_PREVIEW_FIELDS.filter((field) => field.key !== 'sharpenCritDmgBonus')
+}
+
+function externalPreviewFieldsFor(index: number) {
+  const slot = props.teamSlots[index]
+  const agent = slot ? agentOf(slot) : undefined
+  return externalPreviewFields(agent?.profession)
 }
 
 const activeSlot = computed(() => props.teamSlots[props.activeIndex])
@@ -374,7 +380,7 @@ const identityChips = computed<IdentityChip[]>(() => {
           </div>
           <dl class="panel-hover-grid">
             <div
-              v-for="field in EXTERNAL_PREVIEW_FIELDS"
+              v-for="field in externalPreviewFieldsFor(index)"
               :key="`ext-${field.key}`"
               class="panel-hover-item"
             >
