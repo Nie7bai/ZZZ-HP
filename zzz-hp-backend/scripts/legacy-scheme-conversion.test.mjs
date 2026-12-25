@@ -98,7 +98,8 @@ test('旧版转换：旧方案包展开技能组、清理退役字段并映射�
   const rows = entry.slots[0].flow
   assert.equal(rows.length, 2)
   assert.deepEqual(rows.map((row) => row.count), [1, 2])
-  assert.ok(rows.every((row) => row.editorGroupId === undefined && row.memberOverrides === undefined))
+  assert.ok(rows.every((row) => row.editorGroupId && row.memberOverrides === undefined))
+  assert.equal(rows[0].editorGroupId, rows[1].editorGroupId)
   assert.equal(rows[1].anomalyPowerAgentId, 'claret')
 })
 

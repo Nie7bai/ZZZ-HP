@@ -253,7 +253,7 @@ function convertSlots(rawSlots, context) {
           if (buffOverrides) nextRow.buffOverrides = buffOverrides
           expanded.push(nextRow)
         })
-        if (expanded.length > 1 && expanded.every((entry) => entry.count === 1)) {
+        if (expanded.length > 1) {
           const groupIdForRows = `eg-${baseId}`
           for (const entry of expanded) entry.editorGroupId = groupIdForRows
         }
@@ -567,7 +567,7 @@ export function convertLegacySchemeInput(raw, options = {}) {
     `检测到${isRecovery ? '旧版浏览器原件' : `旧版方案包（版本 ${Number.isFinite(version) ? version : '未标版本'}）`}，已转换为新版格式：${Object.keys(schemes).length} 个方案、${customSkills.length} 个自建招式。`,
   )
   if (draftConverted) notices.push('旧工作草稿已另存为新版方案「旧工作草稿」。')
-  if (expandedRows) notices.push(`旧技能组准备项已展开为普通出招行：${expandedGroups} 处、共 ${expandedRows} 行。`)
+  if (expandedRows) notices.push(`旧技能组准备项已展开为普通出招行并保留为可收起的编排组：${expandedGroups} 处、共 ${expandedRows} 行。`)
   if (droppedConvertPanels) notices.push(`已丢弃 ${droppedConvertPanels} 个方案的手工转模基数（新版改用实际面板）。`)
   if (removedManualConvert) notices.push(`已移除 ${removedManualConvert} 条旧手填转模基数增益（新版改用实际面板）。`)
   if (convertedEnvChecks) notices.push(`已转换 ${convertedEnvChecks} 个方案的旧环境增益勾选记录。`)
